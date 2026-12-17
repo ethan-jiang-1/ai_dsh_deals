@@ -1,0 +1,27 @@
+# Agent Note: 首页面板先读取只读 Host 路由
+
+Status: implemented
+
+## Problem
+
+三问首页是 DSH 的 root-scoped `main` 面板，没有天然会话上下文；而 `workspaceFiles` 等 Client 服务以 session 为轴。首页需要读配置文件并展示确定性结果，不能读取浏览器本地文件，也不能信任 URL 传来的路径。
+
+## Decision
+
+V0.1 增加一个 owner-only 的精确只读 HTTP 资源路由 `/deals-butler/snapshot`。Host 端调用同一套引擎，返回结构化三问结果；面板只渲染，不计算、不接受路径参数。数据目录由插件行配置、`DEALS_DATA_DIR` 或演示默认值决定。
+
+路由只接受 GET；不为这一个只读查询引入 Typert Remote 或新的业务服务，也不把它扩成第二套通用 API。
+
+## Alternatives considered
+
+**在 Client 端读取工作区文件。** 会让浏览器承担数据访问、证据校验与计算，权限边界也不清楚；拒绝。
+
+**引入 Typert Remote 并生成会话级面板。** 对 M1/M2/M5 的只读查询过重，且 V0.1 还没有会话上下文消费方；暂不采用。
+
+**做通用 Host 文件 API，由前端传路径。** 扩大权限面，也把「该读哪份数据」的判断交给不可信输入；拒绝。
+
+## Consequences
+
+面板读取的配置目录与会话工具默认读的会话工作区可能不同；这是已知缺口，见 [_backlog/issues/2026-12-17-home-workspace-binding.md](../../../_backlog/issues/2026-12-17-home-workspace-binding.md)。在真正统一之前，面板必须显示数据目录，并在文档里说明两者是不同的读取面。
+
+路由的 owner 校验是临时安全边界，不替代未来完整的权限模型。若以后需要动作、权限细分或更多 Host 数据，重新评估会话级面板或 Typert Remote，不把只读路由无边界扩张。

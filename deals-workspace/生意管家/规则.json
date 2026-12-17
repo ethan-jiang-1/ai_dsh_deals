@@ -1,0 +1,19 @@
+{
+  "highConfidenceMinBps": 6000,
+  "risk": {
+    "stagnationDays": 21,
+    "signalWindowDays": 90,
+    "promiseBubbleDays": 14,
+    "pipelineIncreaseBps": 1500,
+    "healthRiskMinRisks": 3
+  },
+  "quote": {
+    "floorMarginBps": 1200,
+    "targetMarginBps": 1800,
+    "maxStandardWarrantyYears": 2,
+    "minAdvanceRatioBps": 3000,
+    "fundingDaysAlert": 120,
+    "historyDeviationThresholdBps": 1500,
+    "minHistoricalSamples": 2
+  }
+}

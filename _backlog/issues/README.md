@@ -1,0 +1,81 @@
+# issues/ · 还没结束的问题
+
+一文件一张卡。先找已有问题；缺陷记在 [bugs](../bugs/README.md)。完整流程与关闭条件在 [backlog 入口](../README.md)；本区子树指令 = [门牌](../AGENTS.md)。
+
+## 活跃清单
+
+当前没有 `待落地` 卡；除用户直派或先把卡片翻到 `待落地` 外，不自行开始内容迭代。
+
+| 卡 | 类型 | 状态 | 结论倾向 |
+|---|---|---|---|
+| [首页三问与生意管家会话的数据源绑定](2026-12-17-home-workspace-binding.md) | Feature | 推敲中 | 未定 |
+| [L0：直接读取老板现有的 Excel 工作簿](2026-12-17-l0-xlsx-direct-read.md) | Feature | 推敲中 | 未定 |
+| [L1：邮箱、飞书与会议纪要的只读采证边界](2026-12-17-l1-evidence-intake.md) | Feature | 推敲中 | 未定 |
+| [每周三次主动开口的落地方式](2026-12-17-weekly-rhythm.md) | Feature | 推敲中 | 未定 |
+| [规则阈值与财务口径的校准](2026-12-17-rule-threshold-calibration.md) | Task | 等人拍板 | 未定 |
+| [证据从面板点开真实原文](2026-12-17-evidence-open-original.md) | Feature | 推敲中 | 未定 |
+| [验收指标的记录与统计载体](2026-12-17-acceptance-metrics.md) | Task | 推敲中 | 未定 |
+| [后续内容迭代：框架交付评审遗留](2026-12-17-post-framework-review-iteration.md) | Task | 推敲中 | 以后做 |
+
+已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
+
+## 最近归档
+
+- [研发 backlog 工作流落地](../_archived/settled_issues/2026-12-17-backlog-workflow-adoption.md) — 已结；持久决定载体改为 DSH 原生 Agent Notes
+- [生意管家 V0.1 框架初始交付](../_archived/settled_issues/2026-12-17-v01-framework-initial-delivery.md) — 已结；验证边界见 [验证记录](../../docs/VERIFICATION.md)
+
+## 写一张卡
+
+文件名为 `YYYY-MM-DD-<slug>.md`。开头先让下一位读者知道：解决什么、现在什么情况、还缺什么、下一步是什么。讨论中的事实、假设和建议分别写清。
+
+`Feature` 表示可观察行为会变，`Task` 表示要交出代码、文档、配置或结论；还分不清就写 `未定`。新卡参考骨架：
+
+```markdown
+---
+status: 推敲中
+opened: YYYY-MM-DD
+---
+
+# <标题>
+
+> 立卡：YYYY-MM-DD ｜ 状态：推敲中 ｜ 类型：未定 ｜ 结论倾向：未定 ｜ 可关闭：否
+
+**问题与期望结果：** 什么情况引出问题，用户应得到什么，怎么算完成。
+**当前情况：** 已经确定什么。
+**未决问题：** 还缺什么事实或选择。
+**下一步：** 谁来做什么，或等待什么具体条件。
+
+## 已知与未决
+
+- **历史 Agent Note 与否决边界核对：** 相关 Agent Note、`GLOSSARY.md` 或所属文档的核对结果
+
+## 方案与取舍
+
+## 验收标准
+
+## 关闭条件
+```
+
+**结论倾向**是状态行上的闭集值（`pnpm backlog:verify` 检查）：`未定 | 现在做 | 以后做 | 不做 | 并入已有`。它是推敲期的出口命名，不是状态；`frontmatter.status` 仍是当前阶段的唯一家。`现在做` 且票齐 → `待落地`（准备进开发，不是授权）。`## 验收标准` 描述做成什么样算合格；它不是授权，也不要求未来检查已经执行。
+
+## 状态生命周期
+
+frontmatter `status` 是当前阶段的唯一家；状态行 `状态：` 镜像它。翻转表与守卫 = [_backlog/AGENTS](../AGENTS.md) 与 [backlog 入口](../README.md)。新卡字段顺序固定为 `status`、`opened`；离开活跃区时只改本目录内的 `status`（归档时改为 `已结`/`叫停`）并保留正文。
+
+## frontmatter
+
+```yaml
+---
+status: 推敲中
+opened: YYYY-MM-DD
+---
+```
+
+| 字段 | 内容 |
+|---|---|
+| `status` | 活跃区：`推敲中` / `待落地` / `等人拍板`；归档区：`已结` / `叫停` |
+| `opened` | 立卡日，与文件名日期与状态行一致 |
+
+## 🔒 只有用户能判定触发
+
+状态行带 🔒 的卡，agent 只报告和建议，不自行判定触发、删卡或实施。

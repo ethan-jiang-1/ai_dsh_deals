@@ -1,0 +1,22 @@
+{
+  "name": "ai-dsh-deals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "生意管家 V0.1 framework for DeepSeek Harness: deterministic deal judgment, evidence, skills, and a three-question home panel.",
+  "type": "module",
+  "packageManager": "pnpm@11.28.5",
+  "scripts": {
+    "test": "node --test tests/*/*.test.js",
+    "verify": "node checks/verify.mjs",
+    "notes:verify": "node checks/agent-notes.mjs",
+    "backlog:verify": "node checks/backlog.mjs verify",
+    "backlog:next-bug-id": "node checks/backlog.mjs next-bug-id",
+    "demo": "node tools/demo.mjs",
+    "harness": "node tools/harness.mjs",
+    "probe:harness": "node probes/harness-smoke.mjs",
+    "check": "pnpm test && pnpm verify"
+  },
+  "devDependencies": {
+    "yaml": "2.9.1"
+  }
+}

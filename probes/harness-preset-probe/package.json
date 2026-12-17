@@ -1,0 +1,20 @@
+{
+  "name": "@local/deals-harness-probe",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Probe bundle used by probes/harness-smoke.mjs to read the preset roster through the Host API.",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.2",
+    "node": ">=22.19"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

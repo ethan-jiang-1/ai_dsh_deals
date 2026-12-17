@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "capturedAt": "2026-12-10",
+  "note": "演示：上一周基线",
+  "opportunities": {
+    "OPP-1101": { "amountCents": 1000000000, "stage": "商务谈判" },
+    "OPP-1102": { "amountCents": 1000000000, "stage": "方案报价" },
+    "OPP-1103": { "amountCents": 700000000, "stage": "需求确认" },
+    "OPP-1104": { "amountCents": 600000000, "stage": "商务谈判" },
+    "OPP-1105": { "amountCents": 400000000, "stage": "方案报价" },
+    "OPP-1106": { "amountCents": 300000000, "stage": "方案报价" },
+    "OPP-1107": { "amountCents": 200000000, "stage": "已中标待签约" }
+  }
+}

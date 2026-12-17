@@ -1,0 +1,222 @@
+/**
+ * Exact money and ratio arithmetic. All stored amounts are integer cents, and
+ * all stored rates are integer basis points. The only rounding happens at the
+ * explicit helpers below (half away from zero).
+ */
+
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER)
+const MIN_SAFE = -MAX_SAFE
+
+function fail(reason) {
+  return { ok: false, reason }
+}
+
+function safeBigInt(value, label) {
+  if (!Number.isSafeInteger(value)) throw new Error(`${label} 必须是安全整数`)
+  return BigInt(value)
+}
+
+function roundedDiv(numerator, denominator) {
+  const negative = (numerator < 0n) !== (denominator < 0n)
+  const n = numerator < 0n ? -numerator : numerator
+  const d = denominator < 0n ? -denominator : denominator
+  if (d === 0n) throw new Error('不能除以 0')
+  const quotient = n / d
+  const remainder = n % d
+  const rounded = remainder * 2n >= d ? quotient + 1n : quotient
+  return negative ? -rounded : rounded
+}
+
+function ceilDiv(numerator, denominator) {
+  const negative = (numerator < 0n) !== (denominator < 0n)
+  const n = numerator < 0n ? -numerator : numerator
+  const d = denominator < 0n ? -denominator : denominator
+  if (d === 0n) throw new Error('不能除以 0')
+  const quotient = n / d
+  const remainder = n % d
+  const rounded = remainder === 0n ? quotient : quotient + 1n
+  return negative ? -rounded : rounded
+}
+
+function toSafeNumber(value) {
+  if (value > MAX_SAFE || value < MIN_SAFE) return { ok: false, reason: '数值超出安全整数范围' }
+  return { ok: true, value: Number(value) }
+}
+
+function assertSafeResult(value) {
+  if (value > MAX_SAFE || value < MIN_SAFE) throw new Error('计算结果超出安全整数范围')
+  return Number(value)
+}
+
+/**
+ * Parse a decimal number into an integer scaled by 10^scale. Extra digits are
+ * rounded half away from zero. Currency symbols and thousands separators are
+ * accepted only when requested; a bare % is accepted for percent fields.
+ *
+ * @param {unknown} value
+ * @param {number} scale
+ * @param {{ currency?: boolean, percent?: boolean }} [options]
+ * @returns {{ ok: true, value: number } | { ok: false, reason: string }}
+ */
+export function parseScaledDecimal(value, scale, options = {}) {
+  if (!Number.isInteger(scale) || scale < 0 || scale > 8) return fail('无效的缩放位数')
+  if (typeof value !== 'string' && typeof value !== 'number') return fail('不是数字')
+  if (typeof value === 'number' && !Number.isFinite(value)) return fail('不是有限数字')
+  let input = String(value).trim()
+  if (input === '') return fail('空值')
+  if (options.currency) input = input.replace(/[¥￥元]/g, '')
+  if (options.percent) input = input.replace(/%/g, '')
+  input = input.replace(/[,\s，]/g, '')
+  if (input === '') return fail('空值')
+
+  let sign = 1n
+  if (input.startsWith('-')) {
+    sign = -1n
+    input = input.slice(1)
+  } else if (input.startsWith('+')) {
+    input = input.slice(1)
+  }
+  if (!/^\d+(?:\.\d+)?$/.test(input)) return fail('无法解析为数字')
+
+  const [whole, fraction = ''] = input.split('.')
+  const padded = `${fraction}${'0'.repeat(scale + 1)}`.slice(0, scale + 1)
+  const kept = padded.slice(0, scale) || '0'
+  const nextDigit = padded[scale] ?? '0'
+  let magnitude = BigInt(whole) * 10n ** BigInt(scale) + BigInt(kept)
+  if (nextDigit >= '5') magnitude += 1n
+  const signed = sign * magnitude
+  return toSafeNumber(signed)
+}
+
+/** @param {unknown} value */
+export function parseMoneyToCents(value) {
+  return parseScaledDecimal(value, 2, { currency: true })
+}
+
+/** @param {unknown} value */
+export function parsePercentToBps(value) {
+  return parseScaledDecimal(value, 2, { percent: true })
+}
+
+/** @param {unknown} value */
+export function parseDecimalHundredths(value) {
+  return parseScaledDecimal(value, 2)
+}
+
+/**
+ * Parse a strict integer, optionally bounded.
+ * @param {unknown} value
+ * @param {{ min?: number, max?: number }} [options]
+ */
+export function parseInteger(value, options = {}) {
+  if (typeof value !== 'string' && typeof value !== 'number') return fail('不是整数')
+  if (typeof value === 'number' && !Number.isFinite(value)) return fail('不是有限数字')
+  const input = String(value).trim().replace(/[,，\s]/g, '')
+  if (!/^[+-]?\d+$/.test(input)) return fail('不是整数')
+  const number = Number(input)
+  if (!Number.isSafeInteger(number)) return fail('整数超出安全范围')
+  if (options.min !== undefined && number < options.min) return fail(`必须不小于 ${options.min}`)
+  if (options.max !== undefined && number > options.max) return fail(`必须不大于 ${options.max}`)
+  return { ok: true, value: number }
+}
+
+/**
+ * @param {number} value
+ * @param {number} numerator
+ * @param {number} denominator
+ * @returns {number} rounded half away from zero
+ */
+export function mulDivRound(value, numerator, denominator) {
+  const n = safeBigInt(value, 'value') * safeBigInt(numerator, 'numerator')
+  const d = safeBigInt(denominator, 'denominator')
+  return assertSafeResult(roundedDiv(n, d))
+}
+
+/**
+ * @param {number} value
+ * @param {number} numerator
+ * @param {number} denominator
+ * @returns {number} rounded up
+ */
+export function mulDivCeil(value, numerator, denominator) {
+  const n = safeBigInt(value, 'value') * safeBigInt(numerator, 'numerator')
+  const d = safeBigInt(denominator, 'denominator')
+  return assertSafeResult(ceilDiv(n, d))
+}
+
+/**
+ * @param {number} numerator
+ * @param {number} denominator
+ * @returns {number} rounded half away from zero
+ */
+export function divRound(numerator, denominator) {
+  return assertSafeResult(roundedDiv(safeBigInt(numerator, 'numerator'), safeBigInt(denominator, 'denominator')))
+}
+
+/**
+ * @param {number} numerator
+ * @param {number} denominator
+ * @returns {number} rounded up
+ */
+export function divCeil(numerator, denominator) {
+  return assertSafeResult(ceilDiv(safeBigInt(numerator, 'numerator'), safeBigInt(denominator, 'denominator')))
+}
+
+/**
+ * @param {number[]} values
+ * @returns {number | null}
+ */
+export function medianInteger(values) {
+  if (values.length === 0) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  if (sorted.length % 2 === 1) return sorted[middle]
+  const sum = sorted[middle - 1] + sorted[middle]
+  return divRound(sum, 2)
+}
+
+function groupThousands(digits) {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
+/**
+ * Format cents as CNY. Whole-yuan values omit the decimal tail; values with
+ * fen keep two decimals.
+ * @param {number} cents
+ */
+export function formatCents(cents) {
+  if (!Number.isSafeInteger(cents)) throw new Error('金额必须是安全整数分')
+  const sign = cents < 0 ? '-' : ''
+  const abs = Math.abs(cents)
+  const yuan = Math.floor(abs / 100)
+  const fen = abs % 100
+  return `${sign}¥${groupThousands(String(yuan))}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
+}
+
+/**
+ * Format basis points as a percentage with two decimals.
+ * @param {number} bps
+ */
+export function formatBps(bps) {
+  if (!Number.isSafeInteger(bps)) throw new Error('比例必须是安全整数基点')
+  const sign = bps < 0 ? '-' : ''
+  const abs = Math.abs(bps)
+  const whole = Math.floor(abs / 100)
+  const fraction = abs % 100
+  return `${sign}${whole}.${String(fraction).padStart(2, '0')}%`
+}
+
+/**
+ * Render a natural-unit decimal (hundredths) without float artifacts.
+ * @param {number} hundredths
+ */
+export function formatHundredths(hundredths) {
+  if (!Number.isSafeInteger(hundredths)) throw new Error('小数必须是安全整数')
+  const sign = hundredths < 0 ? '-' : ''
+  const abs = Math.abs(hundredths)
+  const whole = Math.floor(abs / 100)
+  const fraction = abs % 100
+  return `${sign}${groupThousands(String(whole))}${fraction === 0 ? '' : `.${String(fraction).padStart(2, '0')}`}`
+}
+
+export { roundedDiv, ceilDiv }

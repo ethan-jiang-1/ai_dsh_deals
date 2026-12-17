@@ -1,0 +1,457 @@
+#!/usr/bin/env node
+/**
+ * Repository checks that do not need a running DSH profile: bundle manifest and
+ * exports, skills/locales/icon, client syntax, module boundaries, local
+ * Markdown links, and backlog structure. Semantics and engine behavior are
+ * covered by `pnpm test`; installation is verified separately after install.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseDocument } from 'yaml'
+import { verifyAgentNotes } from './agent-notes.mjs'
+import { verifyBacklog } from './backlog.mjs'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const BUNDLE = join(ROOT, 'packages', 'dsh-deals-butler')
+const problems = []
+const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value) => value }
+
+function fail(message) {
+  problems.push(message)
+}
+
+function read(file) {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+function isDir(file) {
+  try {
+    return statSync(file).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function jsonFile(file) {
+  const raw = read(file)
+  if (raw === null) {
+    fail(`缺少文件：${relative(ROOT, file)}`)
+    return null
+  }
+  try {
+    return JSON.parse(raw)
+  } catch (error) {
+    fail(`${relative(ROOT, file)} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
+    return null
+  }
+}
+
+function parseYamlPatch(relativeFile) {
+  const text = read(join(ROOT, relativeFile))
+  if (text === null) {
+    fail(`缺少 YAML patch：${relativeFile}`)
+    return null
+  }
+  const document = parseDocument(text, { schema: 'core', customTags: [YAML_JS_TAG] })
+  if (document.errors.length > 0) {
+    const error = document.errors[0]
+    const position = error.linePos?.[0] ? `（${error.linePos[0].line}:${error.linePos[0].col}）` : ''
+    fail(`${relativeFile} YAML 解析失败${position}：${error.message}`)
+    return null
+  }
+  if (document.warnings.length > 0) {
+    fail(`${relativeFile} YAML 警告：${document.warnings[0].message}`)
+    return null
+  }
+  let value
+  try {
+    value = document.toJS()
+  } catch (error) {
+    fail(`${relativeFile} YAML 转值失败：${error instanceof Error ? error.message : String(error)}`)
+    return null
+  }
+  if (!Array.isArray(value)) {
+    fail(`${relativeFile} 顶层必须是 YAML 数组`)
+    return null
+  }
+  return value
+}
+
+function insertedEntry(patch, id) {
+  for (const row of patch ?? []) {
+    if (row === null || typeof row !== 'object' || !Array.isArray(row.insert)) continue
+    const found = row.insert.find((entry) => entry?.id === id)
+    if (found !== undefined) return found
+  }
+  return null
+}
+
+function presetPlugin(config, id) {
+  return Array.isArray(config?.plugins) ? config.plugins.find((plugin) => plugin?.id === id) : undefined
+}
+
+function validateBundlePatches(manifest) {
+  const patchValue = manifest.dsh?.bundle?.patch
+  const patchList = Array.isArray(patchValue) ? patchValue : typeof patchValue === 'string' ? [patchValue] : []
+  const normalized = patchList.map((entry) => String(entry).replace(/^\.\//, ''))
+  if (!normalized.includes('cordis.patch.yml')) fail('bundle patch 缺少 cordis.patch.yml')
+  if (!normalized.includes('presets/deals.patch.yml')) fail('bundle patch 缺少 presets/deals.patch.yml')
+
+  const parsed = new Map()
+  for (const entry of normalized) {
+    const value = parseYamlPatch(`packages/dsh-deals-butler/${entry}`)
+    if (value !== null) parsed.set(entry, value)
+  }
+
+  const hostPatch = parsed.get('cordis.patch.yml')
+  if (hostPatch !== undefined) {
+    const hostRow = insertedEntry(hostPatch, 'deals-butler')
+    if (hostRow === null) fail('cordis.patch.yml 缺少插入行 deals-butler')
+    else {
+      if (hostRow.name !== '@local/dsh-deals-butler') fail('cordis.patch.yml 的 deals-butler 行必须指向 @local/dsh-deals-butler')
+      if (hostRow.config === null || typeof hostRow.config !== 'object' || Array.isArray(hostRow.config)) {
+        fail('cordis.patch.yml 的 deals-butler 行 config 必须是对象')
+      }
+    }
+  }
+
+  const presetPatch = parsed.get('presets/deals.patch.yml')
+  if (presetPatch === undefined) return
+  const preset = insertedEntry(presetPatch, 'preset-deals')
+  if (preset === null) {
+    fail('presets/deals.patch.yml 缺少插入行 preset-deals')
+    return
+  }
+  if (preset.name !== '@deepseek-ai/dsh-agent-preset') fail('preset-deals 行必须使用 @deepseek-ai/dsh-agent-preset')
+  const config = preset.config
+  if (config === null || typeof config !== 'object') {
+    fail('preset-deals 缺少 config 对象')
+    return
+  }
+  if (config.id !== 'deals') fail('preset-deals.config.id 必须是 deals')
+  if (config.name !== '生意管家') fail('preset-deals.config.name 必须是 生意管家')
+  if (typeof config.description !== 'string' || config.description.trim() === '') fail('preset-deals.config.description 不能为空')
+  if (!Number.isInteger(config.order)) fail('preset-deals.config.order 必须是整数')
+  if (!Array.isArray(config.plugins)) {
+    fail('preset-deals.config.plugins 必须是数组')
+    return
+  }
+  const plugins = config.plugins
+  const ids = plugins.map((plugin) => plugin?.id)
+  if (new Set(ids).size !== ids.length) fail('preset-deals.config.plugins 存在重复的插件 id')
+  for (const required of ['persona', 'time-context', 'tool-fs', 'tool-fs-search', 'skill-filesystem', 'tool-skill', 'tool-schedule', 'tool-ask-user', 'deals-tools', 'compaction']) {
+    if (presetPlugin(config, required) === undefined) fail(`preset-deals 缺少子插件 ${required}`)
+  }
+  const persona = presetPlugin(config, 'persona')
+  if (persona !== undefined && (typeof persona.config?.prefix !== 'string' || persona.config.prefix.trim() === '')) {
+    fail('preset-deals 的 persona 缺少 prefix')
+  }
+  const toolFs = presetPlugin(config, 'tool-fs')
+  if (toolFs !== undefined) {
+    if (toolFs.name !== '@deepseek-ai/dsh-tool-fs') fail('preset-deals 的 tool-fs 名称不正确')
+    const toolConfig = toolFs.config ?? {}
+    if (toolConfig.read !== true || toolConfig.readImage !== false || toolConfig.write !== false || toolConfig.edit !== false || toolConfig.applyPatch !== false) {
+      fail('preset-deals 的 tool-fs 必须保持只读配置（read true；readImage/write/edit/applyPatch false）')
+    }
+  }
+  const skillFilesystem = presetPlugin(config, 'skill-filesystem')
+  if (skillFilesystem !== undefined) {
+    if (skillFilesystem.name !== '@deepseek-ai/dsh-skill-filesystem') fail('preset-deals 的 skill-filesystem 名称不正确')
+    const skillConfig = skillFilesystem.config ?? {}
+    if (skillConfig.includeDefaultRoots !== false) fail('preset-deals 的 skill-filesystem 必须 includeDefaultRoots: false')
+    const dirs = skillConfig.customSkillDirs
+    if (!Array.isArray(dirs) || dirs.length !== 1 || typeof dirs[0] !== 'string'
+      || !dirs[0].includes('@local/dsh-deals-butler/package.json')
+      || !dirs[0].includes('presets/deals/skills')) {
+      fail('preset-deals 的 skill-filesystem 必须只指向已安装包内的 presets/deals/skills')
+    }
+  }
+  const dealsTools = presetPlugin(config, 'deals-tools')
+  if (dealsTools !== undefined && dealsTools.name !== '@local/dsh-deals-butler/tools') {
+    fail('preset-deals 的 deals-tools 必须指向 @local/dsh-deals-butler/tools')
+  }
+  const compaction = presetPlugin(config, 'compaction')
+  if (compaction !== undefined) {
+    if (compaction.name !== 'cordis:group' || compaction.group !== true) fail('preset-deals 的 compaction 必须是隔离 group')
+    if (compaction.isolate?.compaction !== true || compaction.isolate?.toolResultPruner !== true) {
+      fail('preset-deals 的 compaction 必须隔离 compaction 与 toolResultPruner')
+    }
+    if (!Array.isArray(compaction.config) || compaction.config.length === 0) fail('preset-deals 的 compaction 缺少子插件列表')
+  }
+  const disallowed = plugins.filter((plugin) => /(?:tool-shell|bash|write-file|edit-file|apply-patch)/i.test(plugin?.name ?? ''))
+  if (disallowed.length > 0) fail(`preset-deals 不应挂载写文件或 shell 工具：${disallowed.map((plugin) => plugin.name).join('、')}`)
+}
+
+function walk(dir, predicate, found = []) {
+  if (!isDir(dir)) return found
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.harness' || entry.name === '.pnpm-store' || entry.name === 'runtime') continue
+    const child = join(dir, entry.name)
+    if (entry.isDirectory()) walk(child, predicate, found)
+    else if (predicate(child)) found.push(child)
+  }
+  return found
+}
+
+function checkManifest() {
+  const manifest = jsonFile(join(BUNDLE, 'package.json'))
+  if (manifest === null) return
+  if (!/^@local\/[a-z0-9-]+$/.test(manifest.name ?? '')) fail('bundle package name 必须是 @local/<kebab-case>')
+  if (manifest.type !== 'module') fail('bundle 必须是 type: module')
+  if (typeof manifest.engines?.dsh !== 'string' || manifest.engines.dsh === '') fail('bundle 必须声明 engines.dsh')
+  if (typeof manifest.engines?.node !== 'string' || manifest.engines.node === '') fail('bundle 必须声明 engines.node')
+  const patchValue = manifest.dsh?.bundle?.patch
+  const patchList = Array.isArray(patchValue) ? patchValue : typeof patchValue === 'string' ? [patchValue] : []
+  if (patchList.length === 0) fail('bundle 必须声明 dsh.bundle.patch')
+  for (const entry of patchList) {
+    if (!existsSync(join(BUNDLE, entry))) fail(`dsh.bundle.patch 指向不存在的文件：${entry}`)
+  }
+  if (manifest.dsh?.client?.platform !== 'web') fail('bundle 必须声明 dsh.client.platform = web')
+  for (const dependency of ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-sidebar']) {
+    if (!manifest.dsh?.client?.inject?.includes(dependency)) fail(`dsh.client.inject 缺少 ${dependency}`)
+  }
+  for (const [subpath, target] of Object.entries(manifest.exports ?? {})) {
+    if (typeof target === 'string' && !target.includes('*')) {
+      const file = resolve(BUNDLE, target)
+      if (!existsSync(file)) fail(`exports['${subpath}'] 指向不存在的文件：${target}`)
+    }
+  }
+  for (const required of [
+    'cordis.patch.yml',
+    'icon.svg',
+    'README.md',
+    'src/host/index.js',
+    'src/tools/index.js',
+    'src/client/index.js',
+    'src/engine',
+    'presets/deals.patch.yml',
+    'presets/deals/skills',
+    'content',
+    'locale',
+  ]) {
+    if (!existsSync(join(BUNDLE, required))) fail(`bundle 缺少 ${required}`)
+  }
+  for (const entry of manifest.files ?? []) {
+    if (entry.includes('*')) continue
+    if (!existsSync(join(BUNDLE, entry))) fail(`manifest.files 指向不存在的条目：${entry}`)
+  }
+  validateBundlePatches(manifest)
+  const icon = join(BUNDLE, 'icon.svg')
+  if (existsSync(icon)) {
+    const size = statSync(icon).size
+    const svg = read(icon) ?? ''
+    if (size > 256 * 1024) fail('icon.svg 超过 256 KiB')
+    if (!svg.includes('<svg') || !svg.includes('</svg>')) fail('icon.svg 不是完整 SVG')
+    if (/<script|onload=|onerror=|<foreignObject/i.test(svg)) fail('icon.svg 含有不允许的脚本/外链元素')
+  }
+}
+
+function checkLocales() {
+  const en = jsonFile(join(BUNDLE, 'locale/en.json'))
+  const zh = jsonFile(join(BUNDLE, 'locale/zh.json'))
+  if (en === null || zh === null) return
+  if (typeof en.meta?.title !== 'string' || en.meta.title === '') fail('locale/en.json 缺少 meta.title')
+  if (typeof en.meta?.description !== 'string' || en.meta.description === '') fail('locale/en.json 缺少 meta.description')
+  if (typeof zh.meta?.title !== 'string' || zh.meta.title === '') fail('locale/zh.json 缺少 meta.title')
+  if (typeof zh.meta?.description !== 'string' || zh.meta.description === '') fail('locale/zh.json 缺少 meta.description')
+  if (en.meta?.title === zh.meta?.title) fail('en/zh 的 meta.title 不应相同')
+}
+
+function checkSkills() {
+  const skillsDir = join(BUNDLE, 'presets', 'deals', 'skills')
+  const required = ['deals-weekly', 'deals-health-triage', 'deals-quote-negotiation', 'deals-data-contract']
+  if (!isDir(skillsDir)) {
+    fail('缺少 preset 技能目录 presets/deals/skills')
+    return
+  }
+  const actual = readdirSync(skillsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+  for (const name of required) {
+    if (!actual.includes(name)) fail(`缺少 skill：${name}`)
+  }
+  for (const name of actual) {
+    const file = join(skillsDir, name, 'SKILL.md')
+    const text = read(file)
+    if (text === null) {
+      fail(`${name}/ 缺少 SKILL.md`)
+      continue
+    }
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1]
+    if (!frontmatter) {
+      fail(`${name}/SKILL.md 缺少 frontmatter`)
+      continue
+    }
+    const document = parseDocument(frontmatter, { schema: 'core' })
+    if (document.errors.length > 0) {
+      fail(`${name}/SKILL.md frontmatter 不是合法 YAML：${document.errors[0].message}`)
+      continue
+    }
+    const fields = document.toJS()
+    if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
+      fail(`${name}/SKILL.md frontmatter 必须是映射`)
+      continue
+    }
+    if (fields.name !== name) fail(`${name}/SKILL.md 的 name 必须等于目录名`)
+    if (typeof fields.description !== 'string' || fields.description.trim().length < 20) fail(`${name}/SKILL.md 缺少清晰 description`)
+    if (Buffer.byteLength(text, 'utf8') > 8192) fail(`${name}/SKILL.md 超过 8 KiB，应拆分或压缩`)
+  }
+}
+
+function checkEdges() {
+  const entries = walk(BUNDLE, (file) => file.endsWith('.js'), [])
+  for (const file of entries) {
+    const text = read(file) ?? ''
+    const specs = [...text.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((match) => match[1])
+    for (const spec of specs) {
+      if (spec.startsWith('.') || spec.startsWith('node:')) continue
+      fail(`${relative(ROOT, file)} 引用了未声明的外部模块：${spec}`)
+    }
+    const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })
+    if (result.status !== 0) fail(`${relative(ROOT, file)} 语法检查失败：${result.stderr.trim()}`)
+  }
+  const client = read(join(BUNDLE, 'src', 'client', 'index.js')) ?? ''
+  if (!client.includes("ctx.slots.inject('main'")) fail('client 入口没有注册 main 面板')
+  if (!client.includes("ctx.slots.inject('sidebar.panellist'")) fail('client 入口没有注册侧栏入口')
+  if (/require\(['"]@deepseek-ai\//.test(client)) fail('client 入口不得直接 require Harness Client 包')
+  if (/<script|onload=|onerror=/.test(client)) fail('client 入口不得注入脚本')
+  if (/window\.__ModuleLoader__\.load/.test(client) === false) fail('client 入口缺少模块加载入口')
+}
+
+function checkLayout() {
+  for (const file of [
+    'README.md',
+    'AGENTS.md',
+    'GLOSSARY.md',
+    'package.json',
+    'checks/README.md',
+    'tests/README.md',
+    'probes/README.md',
+    'probes/harness-smoke.mjs',
+    'probes/harness-preset-probe/package.json',
+    'probes/harness-preset-probe/cordis.patch.yml',
+    'probes/harness-preset-probe/index.js',
+    'tools/README.md',
+    'runtime/README.md',
+    'snapshots/README.md',
+    'docs/README.md',
+    '.agents/skills/README.md',
+  ]) {
+    if (!existsSync(join(ROOT, file))) fail(`布局缺少 ${file}`)
+  }
+  for (const dir of ['packages', 'deals-workspace', 'docs', 'notes', '_backlog', 'checks', 'tests', 'probes', 'tools', 'runtime', 'snapshots', '.agents/skills']) {
+    if (!isDir(join(ROOT, dir))) fail(`布局缺少目录 ${dir}/`)
+  }
+  for (const legacy of ['packages/dsh-deals-butler/index.js', 'packages/dsh-deals-butler/client.js', 'packages/dsh-deals-butler/tools.js', 'packages/dsh-deals-butler/skills', 'examples', 'scripts']) {
+    if (existsSync(join(ROOT, legacy))) fail(`已迁移的旧路径不应保留：${legacy}`)
+  }
+}
+
+function checkDocsAndData() {
+  for (const file of [
+    'docs/PRODUCT.md',
+    'docs/AGENTS.md',
+    'docs/ARCHITECTURE.md',
+    'docs/DATA-CONTRACT.md',
+    'docs/EVIDENCE.md',
+    'docs/OPERATIONS.md',
+    'docs/ROADMAP.md',
+    'docs/VERIFICATION.md',
+    'GLOSSARY.md',
+    'notes/README.md',
+    'notes/AGENTS.md',
+    'notes/implemented/architecture/2026-12-17-numbers-run-in-code.md',
+    'notes/implemented/architecture/2026-12-17-read-only-until-v1.md',
+    'notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md',
+    'notes/implemented/process/2026-12-17-dsh-native-notes-and-gates.md',
+    'notes/implemented/process/2026-12-17-plugin-provides-own-harness.md',
+  ]) {
+    if (!existsSync(join(ROOT, file))) fail(`缺少文档：${file}`)
+  }
+  if (existsSync(join(ROOT, 'docs', 'adr'))) fail('docs/adr 已迁移为 notes；不要保留两套决定记录')
+  for (const file of [
+    'packages/dsh-deals-butler/content/README.md',
+    'packages/dsh-deals-butler/presets/deals/skills',
+  ]) {
+    if (!existsSync(join(ROOT, file))) fail(`缺少包内 harness 结构：${file}`)
+  }
+  const dataRoot = join(ROOT, 'deals-workspace', '生意管家')
+  for (const file of [
+    '销售/目标.csv',
+    '销售/商机表.csv',
+    '销售/合同.csv',
+    '销售/回款计划.csv',
+    '销售/互动态.csv',
+    '销售/信号.csv',
+    '报价/报价单.csv',
+    '报价/历史项目.csv',
+    '快照/2026-12-10.json',
+    '规则.json',
+  ]) {
+    if (!existsSync(join(dataRoot, file))) fail(`演示数据缺少 ${file}`)
+  }
+}
+
+function stripFences(text) {
+  const output = []
+  let fence = null
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    if (fence !== null) {
+      if (new RegExp(`^ {0,3}${fence.char}{${fence.length},}[ \\t]*$`).test(line)) fence = null
+      continue
+    }
+    const opened = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+    if (opened !== null) {
+      fence = { char: opened[1][0], length: opened[1].length }
+      continue
+    }
+    output.push(line)
+  }
+  return output.join('\n')
+}
+
+function checkLinks() {
+  const files = walk(ROOT, (file) => file.endsWith('.md'), [])
+  for (const file of files) {
+    const text = stripFences(read(file) ?? '').replace(/`[^`\n]*`/g, '')
+    const pattern = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
+    let match
+    while ((match = pattern.exec(text)) !== null) {
+      let destination = match[1]
+      if (destination.startsWith('<') && destination.endsWith('>')) destination = destination.slice(1, -1)
+      if (destination.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(destination)) continue
+      const clean = destination.split(/[?#]/)[0]
+      if (clean === '') continue
+      const target = resolve(dirname(file), clean)
+      if (!existsSync(target)) fail(`${relative(ROOT, file)}: 本地链接不存在：${clean}`)
+    }
+  }
+}
+
+checkManifest()
+checkLocales()
+checkSkills()
+checkEdges()
+checkDocsAndData()
+checkLinks()
+checkLayout()
+
+const backlog = verifyBacklog({ root: ROOT })
+problems.push(...backlog.problems)
+const notes = verifyAgentNotes(ROOT)
+problems.push(...notes.errors)
+
+if (problems.length > 0) {
+  for (const message of problems) console.error(`✗ ${message}`)
+  console.error(`verify: ${problems.length} problem(s)`)
+  process.exitCode = 1
+} else {
+  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods)`)
+}

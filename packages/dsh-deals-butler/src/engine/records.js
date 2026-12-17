@@ -1,0 +1,92 @@
+import { parseIsoDate } from './dates.js'
+import { parseMoneyToCents } from './money.js'
+import { parseBoolean } from './values.js'
+
+/**
+ * Parse one 商机表 row. Missing business values are represented as null plus an
+ * error string; the caller decides whether that blocks a conclusion.
+ *
+ * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
+ * @param {{ stageProbabilitiesBps: Record<string, number> }} rules
+ */
+export function parseOpportunityRecord(record, rules) {
+  const fields = record.fields
+  const errors = []
+  const amount = parseMoneyToCents(fields.amount)
+  if (!amount.ok) errors.push(`金额无法解析：${amount.reason}`)
+  if (fields.id === '') errors.push('缺少商机ID')
+  if (fields.stage === '') errors.push('缺少阶段')
+  const probability = rules.stageProbabilitiesBps[fields.stage]
+  if (fields.stage !== '' && probability === undefined) errors.push(`阶段不在规则中：${fields.stage}`)
+  const expectedMs = parseIsoDate(fields.expectedClose)
+  if (expectedMs === null) errors.push('预计签约日不是有效的 YYYY-MM-DD 日期')
+  return {
+    record,
+    id: fields.id,
+    name: fields.name,
+    customer: fields.customer,
+    owner: fields.owner,
+    amountCents: amount.ok ? amount.value : null,
+    stage: fields.stage,
+    probabilityBps: probability ?? null,
+    expectedCloseDate: fields.expectedClose,
+    expectedCloseMs: expectedMs,
+    decisionMakerSeen: parseBoolean(fields.decisionMakerSeen),
+    budgetSeen: parseBoolean(fields.budgetSeen),
+    missingCondition: fields.missingCondition,
+    amountChangeReason: fields.amountChangeReason,
+    notes: fields.notes,
+    errors,
+  }
+}
+
+/**
+ * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
+ */
+export function parseInteractionRecord(record) {
+  const fields = record.fields
+  const errors = []
+  const dateMs = parseIsoDate(fields.date)
+  if (dateMs === null) errors.push('日期不是有效的 YYYY-MM-DD 日期')
+  if (fields.oppId === '') errors.push('缺少商机ID')
+  return {
+    record,
+    id: fields.id,
+    oppId: fields.oppId,
+    date: fields.date,
+    dateMs,
+    type: fields.type,
+    substantive: parseBoolean(fields.substantive),
+    roles: fields.roles,
+    summary: fields.summary,
+    sourceFile: fields.sourceFile,
+    locator: fields.locator,
+    excerpt: fields.excerpt,
+    errors,
+  }
+}
+
+/**
+ * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
+ */
+export function parseSignalRecord(record) {
+  const fields = record.fields
+  const errors = []
+  const dateMs = parseIsoDate(fields.date)
+  if (dateMs === null) errors.push('日期不是有效的 YYYY-MM-DD 日期')
+  if (fields.oppId === '') errors.push('缺少商机ID')
+  if (fields.type === '') errors.push('缺少信号类型')
+  return {
+    record,
+    id: fields.id,
+    oppId: fields.oppId,
+    date: fields.date,
+    dateMs,
+    type: fields.type,
+    content: fields.content,
+    sourceFile: fields.sourceFile,
+    locator: fields.locator,
+    excerpt: fields.excerpt,
+    errors,
+  }
+}

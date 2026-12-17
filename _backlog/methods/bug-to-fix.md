@@ -1,0 +1,54 @@
+---
+name: bug-to-fix
+description: Fix one or a batch of defects in this repo from 排查中 to 已修, choosing the real DSH boundary, proving red/green, and adding a guard.
+whenToUse: A deferred bug card exists and the work is to diagnose and fix it in this repository. Not for in-scope fixes that need no card.
+---
+
+# Fix a DSH plugin defect: boundary first, evidence before state
+
+**Input:** an active bug card (`_backlog/bugs/BUG-<NNN>-<slug>.md`) with symptom and severity.
+**Output:** the fix in the tree, a `json fix-evidence` block, a permanent guard at the same boundary, and an archived `已修` card.
+
+## 0. Why boundary first
+
+This repo has several real surfaces. A fix can be green in the engine and broken in a DSH-hosted tool, or green in tests and broken at installation. The first question is which surface owns the failure and what is the lowest real boundary that can see it.
+
+## 1. Surfaces and lowest boundaries
+
+| Surface | First owner | Lowest real boundary | Typical false green |
+|---|---|---|---|
+| Data contract / engine (`packages/dsh-deals-butler/src`) | pure modules + tests | deterministic behavior via `pnpm test` | testing a helper but not the engine entry |
+| Host tools (`src/tools/index.js`, `src/tools/tooling.js`) | DSH tool registration + execution | registered and executed through a real or faithful DSH tool host | calling the execute function directly without registration |
+| Preset / skills | `cordis.patch.yml` + `skills/` | real preset mounting with the 生意管家 preset | YAML parses but plugin does not activate |
+| Client panel (`client.js`) | client module + slots | real client module load and slot registration; rendered check only when browser control exists | node syntax check as proof of rendering |
+| Bundle installation / DSH version | package manifest + profile | `plugin_manager` install result and actual activation | local import works but package refuses to install |
+| DSH behavior / mechanism | installed DSH docs/source | read the running version; use `cordis_inspect` where available | assuming global `dsh` or remembered API |
+
+Do not patch the DSH installation; it is external and read-only for this repo. If the defect is in DSH itself, record the seam and the blocked step.
+
+## 2. Triage
+
+Write on the card: severity, surface/boundary, DSH invariant at stake (fail-loud, model-visible ⟺ logged, registrations are effects, read-only), authorization, and the reproducible path. P0 or any fix touching the entry chain, gates/acceptance contract, docs contract, public behavior, or a recorded decision goes to `等人拍板`.
+
+## 3. Reproduce and root-cause
+
+Reproduce at the boundary, not just the function. Capture the real command/entry and exit. Root cause is a hypothesis until confirmed by a trace, experiment, or contrast. If disproved, keep the withdrawn hypothesis on the card.
+
+## 4. Class decision and fix criteria
+
+Decide whether this is an instance fix or a class fix. Write `## 修复判据` with the reproducer, at least one adjacent variant for a class fix, and a negative/complementary state. A criterion that only checks the exact reported string is a regression test, not a class criterion.
+
+When the card reaches `修复就绪` with a filled `## 修复判据`, a P1/P2 fix is authorized by the card; P0/touching surfaces above still wait for the user.
+
+## 5. Red, green, guard
+
+1. Make the criterion fail at the same boundary for the right reason (exit ≠ 0).
+2. Fix the owning mechanism, then rerun the same command to green (exit 0).
+3. Add a permanent guard at the same boundary. Use `{ "notMechanizable": "...", "trigger": "..." }` only when a durable mechanism truly cannot exist.
+4. Put the three pieces into the card's `json fix-evidence` block. `changes` must include the fix and test/guard asset; `red.exit` must be non-zero; `green.exit` must be 0.
+
+## 6. Close
+
+Review or record the skip, write the disposition (usually `none` for mechanical fixes; an Agent Note only if the fix creates a durable rule), and `git mv` the card to `_archived/fixed_bugs/` in the same change. Update the active and archive indexes. New recurrence = a new card referencing the old one; never reopen a fixed card.
+
+**Done:** the bug is reproduced at the real boundary, fixed, guarded, and archived with usable evidence.

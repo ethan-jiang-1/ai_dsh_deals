@@ -1,0 +1,87 @@
+# AGENTS.md — 本仓常驻指令
+
+这个仓库是「生意管家 V0.1」的 DSH 原生实现。产品意图和边界见 [docs/PRODUCT.md](docs/PRODUCT.md)，结构与 DSH 映射见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，数据与算账口径见 [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md)，证据规则见 [docs/EVIDENCE.md](docs/EVIDENCE.md)。
+
+## 先读什么
+
+1. 本文件与产品/架构文档。
+2. 要动工具、preset、skills 或 client 面板时，加载 `dsh-doc` skill，按运行版本的文档核对 DSH 机制；不要凭记忆写扩展代码。
+3. 要动 backlog 时读 [_backlog/README.md](_backlog/README.md) 与 [_backlog/AGENTS.md](_backlog/AGENTS.md)；持久决定查 [notes/](notes/README.md) 与 [GLOSSARY.md](GLOSSARY.md)。
+4. 写或改 `docs/` 前读 [docs/AGENTS.md](docs/AGENTS.md)。
+5. 演示数据与测试夹具在 `deals-workspace/`。
+
+## 目录布局
+
+仓库层和插件包层都按 DSH 的 harness 习惯分层；新增或移动根部目录要先和用户商定。完整图见 [README.md](README.md#目录结构)。
+
+| 目录 | 职责 |
+|---|---|
+| `packages/dsh-deals-butler/` | 唯一自写插件包：`src/host/`、`src/client/`、`src/tools/`、`src/engine/`、`presets/deals.patch.yml`、`presets/deals/skills/`、`content/`、`locale/` |
+| `deals-workspace/` | 开发/演示工作区（会话 cwd），含 `生意管家/` L0 数据 |
+| `docs/` | 现行产品/架构/数据/证据/运营入口；[docs/README.md](docs/README.md) 是入口表 |
+| `notes/` | 持久决定（DSH 原生 Agent Notes） |
+| `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
+| `checks/` | 质量门禁；YAML 真解析、preset/技能检查、`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify` |
+| `tests/` | keyless 回归：`engine/`、`tools/`、`host/`、`client/` |
+| `probes/` | 运行态取证：`harness-smoke.mjs` 与 preset 挂载探针 |
+| `tools/` | `harness.mjs` 独立 harness 启动、`demo.mjs` 终端三问 |
+| `runtime/` | 本地运行残留（默认 `DSH_HOME` = `runtime/harness-home/`），除 README 外 gitignored |
+| `snapshots/` | 可回放的证据资产（当前仅 README） |
+| `.agents/skills/` | 开发侧技能（当前仅 README）；业务 preset 只读自己的 `presets/deals/skills/` |
+
+## 技术硬约束
+
+1. **数字必须由代码算。** 引擎用整数分/基点；不要引入浮点金额或比例路径；不要让模型心算或把估算写进结论。改算法时同步改 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md) 与测试。
+2. **只读边界。** V0.1 不写 CRM/财务/邮箱，不发消息、不生成对外文件。唯一写入口是 `deals_snapshot` → `快照/`。不要在 preset 中打开 fs write/edit/bash 或引入会对外发送的工具。
+3. **证据与降级。** 风险只有在原文摘录校验通过后才能标「已发现」；缺来源、缺快照、缺字段就写「待核实」。不要为了让输出好看把未知升格为结论，也不要改口径来赢争论。
+4. **运行时不依赖外部 npm 包。** Host 端只用 Node 内置模块与相对导入；client 通过 `window.__ModuleLoader__` 取 `react`。不要 require Harness Client 包，也不要在 UI 里塞 iframe/HTML。
+5. **DSH 结构按官方边界走。** bundle 清单 + preset 声明 + preset 作用域内的工具；skills 放在包内由 `skill-filesystem` 发现；首页用 `main` + `sidebar.panellist` slot；Host 数据走只读、owner-only 的精确路由。扩展前先用 `cordis_inspect` 或运行版本源码确认 API。
+6. **不碰全局 harness。** 这个仓库交付的是插件和它自己的独立 harness，不是给全局 DSH 打补丁。开发/验证只用隔离的 `DSH_HOME` 或专用 profile；不要把插件装进全局 `web` profile，不要改别人的 profile。`node tools/harness.mjs setup/start` 是默认的完整 harness 路径。安装/启用/卸载 bundle、改 preset、创建 schedule 都必须有用户明确授权；不要手写 profile 的 `package.json` 或 `cordis.patch.yml`。用 `plugin_manager` 做当前 profile 的安装/卸载；默认 harness 用 `dsh plugin` 装进自己的 profile。
+7. **不要绕过数据/文件沙箱。** 会话工具的参数 `dataDir` 只能在会话工作区内；管理员配置的绝对路径只作为受信任默认值。首页数据通过 `DEALS_DATA_DIR` 或由 owner 在专用 profile 配置；开发 agent 不要手改 profile 文件。证据文件路径必须校验目录逃逸与符号链接。
+8. **验证要按表面说。** 引擎测试、`pnpm verify`、真安装、真会话、真页面是不同证据面；没有浏览器控制就不要声称页面已视觉验证。未跑的验证标为未跑。
+
+## 日常流程
+
+- **框架先于内容。** 先让插件 bundle、独立 harness、preset、工具、skills、client 接口与安装启动闭环；M1/M2/M5 的规则、UI 细节、阈值校准和评审修复按 backlog 迭代，不在框架未成时继续堆内容。
+- **改之前：** 先找有没有对应的活跃 backlog 卡；用户直派的工作按授权执行，不必为了开卡而开卡。
+- **改之中：** 数字/规则先改 `packages/dsh-deals-butler/src/engine/` 与 `tests/`，再改 `packages/dsh-deals-butler/src/tools/`、`src/host/`、`src/client/`，再改 `packages/dsh-deals-butler/presets/deals.patch.yml` 与 `presets/deals/skills/`；数据结构变了同步改 `docs/DATA-CONTRACT.md`、`docs/EVIDENCE.md` 与夹具。
+- **改之后：** `pnpm test`、`pnpm verify` 必须绿；涉及安装或页面的改动要记录实际验证到的边界，按 `_backlog/methods/bug-to-fix.md` / `_backlog/methods/validation-judgment.md` 处理。
+- **结论去向：** 难以回退的架构/边界取舍写 DSH 原生 Agent Note（`notes/implemented/<class>/yyyy-mm-dd-topic.md`，格式见 [notes/README.md](notes/README.md)），已确认的术语写 `GLOSSARY.md`，机械/局部修复记 `none`。backlog 的 `去向` 只指向真实存在的载体；`待落地` 不是实施授权。
+- **backlog 状态：** 新 issue 文件名 `YYYY-MM-DD-<slug>.md`，`status` 在首字段；`待落地` 需要 `结论倾向：现在做`、非空 `## 验收标准`/`## 方案与取舍`/`## 关闭条件` 与 `去向`；翻 `已结` 前先 `可关闭：是`，再 `git mv` 进 `_archived/settled_issues/` 并更新索引。当前没有冷归档账本；不要承诺 `backlog:gc`。
+- **不要沉默翻转状态。** 用户拍板的事项等用户；不要自行把 `等人拍板` 改掉。
+
+## 命令
+
+```sh
+pnpm install                   # 门禁开发依赖（YAML 解析）
+pnpm test
+pnpm verify
+pnpm notes:verify
+pnpm check                     # test + verify
+pnpm backlog:verify
+pnpm backlog:next-bug-id
+pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载探针（需 DSH）
+node tools/demo.mjs --asOf 2026-12-17
+node tools/harness.mjs setup
+node tools/harness.mjs start
+```
+
+测试用 Node 内置测试运行器（`node:test`），不引入 vitest/jest。`tools/demo.mjs` 默认取今天，演示夹具的业务日期是 2026Q4。
+
+## 常见改动面
+
+| 要改什么 | 先看哪里 | 要同步什么 |
+|---|---|---|
+| 表格字段/解析 | `packages/dsh-deals-butler/src/engine/table-specs.js`、`.../data.js`、`.../records.js` | `docs/DATA-CONTRACT.md`、`deals-workspace/`、`tests/engine/` |
+| 算账/风险规则 | `packages/dsh-deals-butler/src/engine/` 的 `overview.js`、`health.js`、`quote.js`、`rules.js`、`risks.js` | 规则 JSON、假设文本、render、测试 |
+| 新工具 | `packages/dsh-deals-butler/src/tools/`、`packages/dsh-deals-butler/presets/deals.patch.yml` 的 `deals-tools` 行、工具说明 | 测试、skills、文档、验证范围 |
+| 新 skill | `packages/dsh-deals-butler/presets/deals/skills/<name>/SKILL.md` | `pnpm verify` 的 skills 检查、对应 issue/Agent Note |
+| 首页/面板 | `packages/dsh-deals-butler/src/client/index.js`、`packages/dsh-deals-butler/src/host/index.js`、`packages/dsh-deals-butler/src/engine/home.js` | 主题 token、locale、README、手动页面验证 |
+| 安装/DSH 版本 | `packages/dsh-deals-butler/package.json` 的 `engines.dsh`、`packages/dsh-deals-butler/cordis.patch.yml`、`packages/dsh-deals-butler/presets/deals.patch.yml` | 用运行版本核对、重新安装验证 |
+| backlog/流程 | `_backlog/AGENTS.md`、`_backlog/README.md` | 索引、checks/backlog.mjs 检查 |
+
+## 归属与边界
+
+- `docs/` 记录现行产品/架构/数据/证据/运营入口；`notes/` 记录持久决定；`_backlog/` 记录未决问题与判断过程；`_backlog/_archived/` 是历史证据，不重写、不重开。
+- `deals-workspace/` 是数据夹具：可以改夹具来测新场景，但不要在某次模型会话里静默改它来让测试变绿；要同步更新测试/说明或先与用户确认。
+- 这是一个私有仓，无 LICENSE 文件；不要对外发布包、tarball 或把真实经营数据带进提交。

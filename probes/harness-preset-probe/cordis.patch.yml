@@ -1,0 +1,3 @@
+- insert:
+    - id: deals-harness-preset-probe
+      name: '@local/deals-harness-probe'
