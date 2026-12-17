@@ -8,6 +8,7 @@
 | [tools/](tools/) | `deals_*` 工具注册、输出可渲染、参数边界、harness profile 保护与数据默认值 |
 | [host/](host/) | Host 只读路由、owner 校验、数据目录解析 |
 | [client/](client/) | client 模块的 slot 注册、本地化键、纯 view-model 与 ReactDOMServer 组件渲染（空态/风险排序/刷新失败） |
+| [checks/](checks/) | 仓库门禁辅助逻辑的反例/回归（模块说明符扫描） |
 
 演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（`node --test tests/*/*.test.js`）；`pnpm install` 安装根 devDependencies 后才能跑。
 

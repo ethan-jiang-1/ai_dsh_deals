@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Business butler",
-    "description": "Turns the deal folder (opportunities, contracts, payments, interactions, and quotes) into three questions a boss asks: is the quarter covered, which deals are at risk, and can this quote be accepted. Every judgment carries a source and a confidence level; arithmetic is computed by code and the plugin never writes back to CRM, email, or finance systems. Open Business butler in the sidebar for the home panel, or pick the 生意管家 preset in a new session for follow-ups. The home panel reads the configured data folder (a demo folder by default); session tools read the current workspace's 生意管家 folder. V0.1 scope: M1 overview, M2 deal health, M5 quote assessment."
+    "description": "Turns the deal folder (opportunities, contracts, payments, interactions, and quotes) into three questions a boss asks: is the quarter covered, which deals are at risk, and can this quote be accepted. Every judgment carries a source and a confidence level; arithmetic is computed by code and the plugin never writes back to CRM, email, or finance systems. Open Business butler in the sidebar for the home panel, or pick the 生意管家 preset in a new session for follow-ups. The home panel reads the configured data folder or the DEALS_DATA_DIR environment variable (the repository harness's start command points at the demo folder when unset); session tools read the current workspace's 生意管家 folder. V0.1 scope: M1 overview, M2 deal health, M5 quote assessment."
   }
 }

@@ -1,6 +1,6 @@
 # AGENTS.md — 文档标准（`docs/` 子树）
 
-本文件约束 `docs/` 下的人读文档。Agent Note 的格式由 [notes/README.md](../notes/README.md) 拥有；backlog 由 [_backlog/AGENTS.md](../_backlog/AGENTS.md) 拥有。标准对照 DSH 上游的 `docs/AGENTS.md`，本仓只保留与当前规模相关的条款。
+本文件约束 `docs/` 下的人读文档。Agent Note 的格式由 [notes/README.md](../notes/README.md) 拥有；backlog 由 [_backlog/AGENTS.md](../_backlog/AGENTS.md) 拥有。标准对照 DSH 上游的 `docs/AGENTS.md`；上游文档不在本仓，只作来源，本仓规则以本文件为准。
 
 ## 一个事实一个家
 

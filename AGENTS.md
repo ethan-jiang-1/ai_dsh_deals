@@ -37,18 +37,34 @@
 3. **证据与降级。** 风险只有在原文摘录校验通过后才能标「已发现」；缺来源、缺快照、缺字段就写「待核实」。不要为了让输出好看把未知升格为结论，也不要改口径来赢争论。
 4. **运行时不依赖外部 npm 包。** Host 端只用 Node 内置模块与相对导入；client 通过 `window.__ModuleLoader__` 取 `react`。不要 require Harness Client 包，也不要在 UI 里塞 iframe/HTML。
 5. **DSH 结构按官方边界走。** bundle 清单 + preset 声明 + preset 作用域内的工具；skills 放在包内由 `skill-filesystem` 发现；首页用 `main` + `sidebar.panellist` slot；Host 数据走只读、owner-only 的精确路由。扩展前先用 `cordis_inspect` 或运行版本源码确认 API。
-6. **不碰全局 harness。** 这个仓库交付的是插件和它自己的独立 harness，不是给全局 DSH 打补丁。开发/验证只用隔离的 `DSH_HOME` 或专用 profile；不要把插件装进全局 `web` profile，不要改别人的 profile。`node tools/harness.mjs setup/start` 是默认的完整 harness 路径。安装/启用/卸载 bundle、改 preset、创建 schedule 都必须有用户明确授权；不要手写 profile 的 `package.json` 或 `cordis.patch.yml`。用 `plugin_manager` 做当前 profile 的安装/卸载；默认 harness 用 `dsh plugin` 装进自己的 profile。
+6. **不碰全局 harness。** 这个仓库交付的是插件和它自己的独立 harness，不是给全局 DSH 打补丁。开发/验证只用隔离的 `DSH_HOME` 或专用 profile；不要把插件装进全局 `web` profile，不要改别人的 profile。`node tools/harness.mjs setup/start` 是默认的完整 harness 路径。隔离临时/仓库自有 home 与临时 profile 内的验证、对已有/共享/全局 profile 的写入、安装/改 preset/创建 schedule，按下面的[操作权限矩阵](#操作权限矩阵)区分；不要手写 profile 的 `package.json` 或 `cordis.patch.yml`。用 `plugin_manager` 做当前 profile 的安装/卸载（需要对应授权）；默认 harness 用 `dsh plugin` 装进自己的 profile。
 7. **不要绕过数据/文件沙箱。** 会话工具的参数 `dataDir` 只能在会话工作区内；管理员配置的绝对路径只作为受信任默认值。首页数据通过 `DEALS_DATA_DIR` 或由 owner 在专用 profile 配置；开发 agent 不要手改 profile 文件。证据文件路径必须校验目录逃逸与符号链接。
 8. **验证要按表面说。** 引擎测试、`pnpm verify`、真安装、真会话、真页面是不同证据面；没有浏览器控制就不要声称页面已视觉验证。未跑的验证标为未跑。
 
+## 操作权限矩阵
+
+本表是操作授权的正本。它区分「在已授权任务内可做的隔离验证」与「会写用户环境的操作」；决定理由见 [隔离验证与 profile 操作授权](notes/implemented/process/2026-12-17-harness-authorization-boundary.md)。
+
+| 操作 | 在已授权任务内可直接做 | 必须用户明确授权 |
+|---|---|---|
+| 改本仓非 preset 声明源文件：`packages/` 里的 host/client/tools/engine 与 skills 源文件、`docs/`、`tests/`、`notes/`、`_backlog/` | 按任务范围和缺陷卡规则 | 超出任务范围；改已记录决定、门禁/验收合同、文档合同或公共行为时按流程等你拍板 |
+| 改仓库内 preset 声明（`packages/dsh-deals-butler/presets/*.patch.yml`） | — | 必须先获得用户明确授权 |
+| 运行仓库门禁：`pnpm test`、`pnpm check`、`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm probe:harness` | 是 | — |
+| 隔离验证：只使用仓库自有 `runtime/harness-home/` 或新建临时 `DSH_HOME`，通过 `tools/harness.mjs` 或 `dsh` CLI 做 `setup`/`start`、安装/启停本仓 bundle，并检查 preset/skill 挂载 | 是 | — |
+| 写入任何已有/共享/全局 DSH profile：在其中安装/启停/卸载 bundle，`--home ~/.dsh`（含新建 profile）、`--reuse-existing`，修改 profile 的 preset/config 或手写 profile 文件 | — | 必须先获得用户明确授权，且只限指定 profile |
+| 创建 schedule / 定时任务 | — | 必须先获得用户明确授权 |
+| `git commit` | 仅在用户明确要求或任务明确包含提交时 | 否则不提交 |
+| `git push` | — | 必须单独获得用户明确授权 |
+
+**P1/P2 缺陷自授权**覆盖本仓普通源码、测试、文档和 skills 源文件的修理型修复；不覆盖 preset 声明文件、profile/安装/调度/推送操作，也不覆盖 P0，或触及入口链、门禁与验收合同、文档合同、公共行为、已记录决定的修复。需要这些操作或出现这些触碰时，缺陷卡转 `等人拍板`。这个自授权沿用本仓已记录的用户裁定（参考仓缺陷流程），本仓的证据与边界见 [授权边界 Note](notes/implemented/process/2026-12-17-harness-authorization-boundary.md) 与 [_backlog/README.md](_backlog/README.md)。
+
 ## 日常流程
 
-- **框架先于内容。** 先让插件 bundle、独立 harness、preset、工具、skills、client 接口与安装启动闭环；M1/M2/M5 的规则、UI 细节、阈值校准和评审修复按 backlog 迭代，不在框架未成时继续堆内容。
+- **内容优先级：** 设计上数字/引擎先于展示、框架边界先于内容；后续内容（M1/M2/M5 规则、UI 细节、阈值校准和评审修复）只能按 [ROADMAP 当前阶段](docs/ROADMAP.md#当前阶段) 与授权口径推进，没有授权不自行开始内容迭代。
 - **改之前：** 先找有没有对应的活跃 backlog 卡；用户直派的工作按授权执行，不必为了开卡而开卡。
 - **改之中：** 数字/规则先改 `packages/dsh-deals-butler/src/engine/` 与 `tests/`，再改 `packages/dsh-deals-butler/src/tools/`、`packages/dsh-deals-butler/src/host/`、`packages/dsh-deals-butler/src/client/`，再改 `packages/dsh-deals-butler/presets/deals.patch.yml` 与 `packages/dsh-deals-butler/presets/deals/skills/`；数据结构变了同步改 `docs/DATA-CONTRACT.md`、`docs/EVIDENCE.md` 与夹具。
 - **改之后：** `pnpm test`、`pnpm verify` 必须绿；涉及安装或页面的改动要记录实际验证到的边界，按 `_backlog/methods/bug-to-fix.md` / `_backlog/methods/validation-judgment.md` 处理。
-- **提交与推送：** 没有用户明确要求时不自动 `git commit`；收到提交要求时在当前分支提交并报告提交号。`git push` 必须单独获得明确授权；交付时说明工作树是否干净、是否已提交、是否已推送。
-- **结论去向：** 难以回退的架构/边界取舍写 DSH 原生 Agent Note（`notes/implemented/<class>/yyyy-mm-dd-topic.md`，格式见 [notes/README.md](notes/README.md)），已确认的术语写 `GLOSSARY.md`，机械/局部修复记 `none`。backlog 的 `去向` 只指向真实存在的载体；`待落地` 不是实施授权，自授权例外、内容迭代边界与缺陷通道见 [_backlog/README.md](_backlog/README.md)。
+- **结论去向：** 难以回退的架构/边界取舍写 DSH 原生 Agent Note（`notes/implemented/<class>/yyyy-mm-dd-topic.md`，格式见 [notes/README.md](notes/README.md)），已确认的术语写 `GLOSSARY.md`，机械/局部修复记 `none`。backlog 的 `去向` 只指向真实存在的载体；`待落地` 不是实施授权；操作授权见[操作权限矩阵](#操作权限矩阵)，缺陷通道与内容迭代边界见 [_backlog/README.md](_backlog/README.md)。
 - **backlog 状态：** 新 issue 文件名 `YYYY-MM-DD-<slug>.md`，`status` 在首字段；`待落地` 需要 `结论倾向：现在做`、非空 `## 验收标准`/`## 方案与取舍`/`## 关闭条件` 与 `去向`；翻 `已结` 前先 `可关闭：是`，再 `git mv` 进 `_archived/settled_issues/` 并更新索引。任何卡的 `待落地` 状态变化时，同步更新 [ROADMAP 的当前阶段](docs/ROADMAP.md#当前阶段)。当前没有冷归档账本；不要承诺 `backlog:gc`。
 - **不要沉默翻转状态。** 用户拍板的事项等用户；不要自行把 `等人拍板` 改掉。
 

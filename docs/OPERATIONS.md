@@ -15,7 +15,7 @@ node tools/harness.mjs start
 
 - 默认 `DSH_HOME` 是仓库内的 `runtime/harness-home/`；它不读写全局 DSH profile，也不要求先安装进现有 `web` profile。
 - 脚本只在目标 profile 不存在时从 shipped `web` 模板创建它，然后把本仓 bundle 装进该 profile；已有 profile 不会被重建。默认隔离 home 里重复 `setup` 只会更新这个 harness 自己的 profile。
-- 如果想复用自己 DSH home 的模型登录态，可以加 `--home ~/.dsh` 和一个尚不存在的专用 profile 名，脚本只会在那里新建；共享 home 中目标 profile 已存在时 `setup` 会拒绝，除非显式加 `--reuse-existing`。shipped profile（`web`、`desktop`、`sdk` 等）始终被拒绝；不要把插件安装到全局 `web` profile。
+- 如果想复用自己 DSH home 的模型登录态，要先获得用户明确授权，再加 `--home ~/.dsh` 和一个尚不存在的专用 profile 名，脚本只会在那里新建；共享 home 中目标 profile 已存在时 `setup` 会拒绝，除非显式加 `--reuse-existing`。shipped profile（`web`、`desktop`、`sdk` 等）始终被拒绝；不要把插件安装到全局 `web` profile。隔离/共享 home 和 profile 的授权边界见 [AGENTS.md 的操作权限矩阵](../AGENTS.md#操作权限矩阵)。
 - 在 harness 里首次跑会话需要模型登录或 API key；启动本身不调用模型。安装后新建会话，在 agent preset 中选择「生意管家」。
 - `start` 在未设置 `DEALS_DATA_DIR` 时把首页面板默认指到本仓 `deals-workspace/生意管家/` 演示数据；看真实数据请在启动前设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。
 - 本地 `file:` 安装会链接仓库 checkout（具体为符号链接还是包管理器硬链接取决于 pnpm），单个已存在文件可能直接反映修改；但新增/删除文件、profile 组合变化和运行中进程的加载状态不可靠。更新本仓代码后仍请重跑 `setup`、重启 harness，并在新会话里验证。

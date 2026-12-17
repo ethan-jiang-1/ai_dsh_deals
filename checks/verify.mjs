@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { parseDocument } from 'yaml'
 import { verifyAgentNotes } from './agent-notes.mjs'
 import { verifyBacklog } from './backlog.mjs'
+import { moduleSpecifiers } from './module-specifiers.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUNDLE = join(ROOT, 'packages', 'dsh-deals-butler')
@@ -309,13 +310,16 @@ function checkEdges() {
   const entries = walk(BUNDLE, (file) => file.endsWith('.js'), [])
   for (const file of entries) {
     const text = read(file) ?? ''
-    const specs = [...text.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((match) => match[1])
+    const relativeFile = relative(ROOT, file).replaceAll('\\', '/')
+    // Client code gets React from the page's shared module table under this id.
+    const allowed = relativeFile.startsWith('packages/dsh-deals-butler/src/client/') ? new Set(['react']) : new Set()
+    const specs = moduleSpecifiers(text)
     for (const spec of specs) {
-      if (spec.startsWith('.') || spec.startsWith('node:')) continue
-      fail(`${relative(ROOT, file)} 引用了未声明的外部模块：${spec}`)
+      if (spec.startsWith('.') || spec.startsWith('node:') || allowed.has(spec)) continue
+      fail(`${relativeFile} 引用了未声明的外部模块：${spec}`)
     }
     const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })
-    if (result.status !== 0) fail(`${relative(ROOT, file)} 语法检查失败：${result.stderr.trim()}`)
+    if (result.status !== 0) fail(`${relativeFile} 语法检查失败：${result.stderr.trim()}`)
   }
   const client = read(join(BUNDLE, 'src', 'client', 'index.js')) ?? ''
   if (!client.includes("ctx.slots.inject('main'")) fail('client 入口没有注册 main 面板')
@@ -372,6 +376,7 @@ function checkDocsAndData() {
     'notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md',
     'notes/implemented/process/2026-12-17-dsh-native-notes-and-gates.md',
     'notes/implemented/process/2026-12-17-plugin-provides-own-harness.md',
+    'notes/implemented/process/2026-12-17-harness-authorization-boundary.md',
   ]) {
     if (!existsSync(join(ROOT, file))) fail(`缺少文档：${file}`)
   }

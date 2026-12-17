@@ -43,7 +43,7 @@ node tools/harness.mjs start
 
 `tools/harness.mjs start` 在 `DEALS_DATA_DIR` 未设置时，会把本仓 `deals-workspace/生意管家/` 交给首页面板作为演示数据；要看真实数据，设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家` 后再启动。
 
-如果你确实想复用自己 DSH home 的登录态，可以显式指定 `--home ~/.dsh` 和一个尚不存在的专用 profile 名；脚本只会在那里新建 profile。共享 DSH home 中目标 profile 已存在时，`setup` 会拒绝，除非显式加 `--reuse-existing`；`web`、`desktop`、`sdk` 等 shipped profile 始终拒绝。不要把插件装进全局的 `web` profile。
+如果你确实想复用自己 DSH home 的登录态，可以先取得用户明确授权，再显式指定 `--home ~/.dsh` 和一个尚不存在的专用 profile 名；脚本只会在那里新建 profile。共享 DSH home 中目标 profile 已存在时，`setup` 会拒绝，除非显式加 `--reuse-existing`；`web`、`desktop`、`sdk` 等 shipped profile 始终拒绝。不要把插件装进全局的 `web` profile。
 
 启动后打开终端打印的本机 URL；侧栏会出现「生意管家」，首页读取插件配置的数据目录或演示目录。新建会话时，Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
 
@@ -133,7 +133,7 @@ packages/dsh-deals-butler/
 
 当前交付实际跑过的验证与未验证边界见 [VERIFICATION.md](docs/VERIFICATION.md)。
 
-提交与推送按用户指令：默认不自动 commit；push 必须单独获得明确授权。
+操作授权（隔离验证、profile 写入、提交/推送）见 [AGENTS.md 的操作权限矩阵](AGENTS.md#操作权限矩阵)。
 
 ## 边界
 

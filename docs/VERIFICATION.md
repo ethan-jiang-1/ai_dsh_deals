@@ -6,9 +6,9 @@
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 37 项通过（Node 内置测试运行器） |
-| 目录布局、YAML patch 解析与结构、preset、skills 源目录/frontmatter、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog | `pnpm verify` | 5 篇 Agent Note、10 张 issue（活跃 8 + 归档 2）、10 个 method 通过 |
-| Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（5 篇 implemented） |
+| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 38 项通过（Node 内置测试运行器） |
+| 目录布局、YAML patch 解析与结构、preset、skills 源目录/frontmatter、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog | `pnpm verify` | 6 篇 Agent Note、10 张 issue（活跃 8 + 归档 2）、10 个 method 通过 |
+| Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（6 篇 implemented） |
 | 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；预设 scope 列出全部随包 skill，来源 `custom`/`filesystem`；项目/用户 root 诱饵未泄漏） |
 | 演示三问终端输出 | `node tools/demo.mjs --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
 
@@ -24,7 +24,8 @@
 - harness 拒绝 shipped/既有 profile、不覆盖不完整 profile 目录，以及 `start` 默认/显式 `DEALS_DATA_DIR`。
 - 客户端模块在测试沙箱内注册 `main:deals` 与 `sidebar.panellist:deals`，确认界面文本 key 在 en/zh 字典中；纯 view-model 覆盖商机表缺失/空、全未知、无已发现风险和“已证实风险优先”的主风险选择；ReactDOMServer 组件渲染覆盖刷新失败、非法快照、空数据目录、缺失商机表、待核实风险、健康空态和主风险顺序。
 - Host 只读 resource 的 owner 校验、快照、非法日期、数据目录缺失处理。
-- 门禁反证：临时把 ROADMAP 的 `待落地` 计数改错、把 `_backlog/issues/README.md` 的索引状态改错后，`pnpm verify` / `pnpm backlog:verify` 分别失败；恢复后转绿。
+- 模块说明符扫描的单元测试覆盖静态/副作用/动态 import、require、相对路径和内置模块；客户端仅对共享模块表中的 `react` 豁免。
+- 门禁反证：临时把 ROADMAP 的 `待落地` 计数改错、把 `_backlog/issues/README.md` 的索引状态改错、向 bundle 注入外部 `import` 后，`pnpm verify` / `pnpm backlog:verify` 分别失败；恢复后转绿。
 
 ## 独立 harness 的历史边界
 
