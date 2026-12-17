@@ -13,3 +13,12 @@ opened: 2026-12-17
 |---|---|---|
 | [2026-12-17-ux-ui-first-version.md](2026-12-17-ux-ui-first-version.md) | 原型思路、首屏草案、第一版范围与验证计划 | 2026-12-17 |
 | [2026-12-17-dsh-ui-capabilities.md](2026-12-17-dsh-ui-capabilities.md) | DSH 0.3.0-rc.2 可用的界面载体、导航与会话能力及限制 | 2026-12-17 |
+
+## 资产
+
+| 文件 | 作用 | 日期 |
+|---|---|---|
+| [first-look.html](first-look.html) | 第一版「本周三问」可点击原型：演示数据、证据抽屉、数据与口径、无数据首启态 | 2026-12-17 |
+| [first-look.png](first-look.png) | 初始首启页的 1440 宽静态截图（有数据/演示状态） | 2026-12-17 |
+
+> first-look.html 直接用浏览器打开即可；下面这个链接之外，`?view=empty`、`?theme=dark`、`?expand=all`、`?drawer=figures` 等查询参数可用于直接打开对应审查状态。
