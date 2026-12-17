@@ -48,19 +48,19 @@ opened: 2026-12-17
 - pre-04 HEAD worktree：只放 `销售/目标.xlsx` 时，旧 `loadTable` 返回 `status: missing` 而不是 `read`（1 项失败）；证明新行为测试能挡住旧实现。
 - UI 显示：先加 DataDrawer 的工作簿/工作表断言与 EvidenceDrawer 的 `columns` 断言，在改 client `sourceLabel`/列显示前两项失败；恢复显示后 12/12 通过。
 
-**变更：** 新增 `src/engine/xlsx.js`（ZIP/XML、类型/日期/百分比/公式缓存、支持矩阵拒绝），`data.js` 增加 xlsx 优先/CSV 兼容与来源跳过、`table-specs.js` 增加 xlsx 路径/工作表名辅助、`evidence.js`/`evidence-view.js` 增加 xlsx 证据坐标与原表行读取、`scan.js`/`render.js` 与 client 显示工作表/列/告警；`probes/page-smoke.mjs` 支持 `PAGE_SMOKE_DATA_DIR`；新增 `tests/engine/xlsx.test.js` 与 `tests/helpers/xlsx.js`，客户端断言同步；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/README/engine AGENTS 与 Agent Note 同步；xlsx 演示数据的真实页面数据与口径截图见 [04-xlsx-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png)。
+**变更：** 新增 `src/engine/xlsx.ts`（ZIP/XML、类型/日期/百分比/公式缓存、支持矩阵拒绝），`data.ts` 增加 xlsx 优先/CSV 兼容与来源跳过、`table-specs.ts` 增加 xlsx 路径/工作表名辅助、`evidence.ts`/`evidence-view.ts` 增加 xlsx 证据坐标与原表行读取、`scan.ts`/`render.ts` 与 client 显示工作表/列/告警；`probes/page-smoke.ts` 支持 `PAGE_SMOKE_DATA_DIR`；新增 `tests/engine/xlsx.test.ts` 与 `tests/helpers/xlsx.ts`，客户端断言同步；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/README/engine AGENTS 与 Agent Note 同步；xlsx 演示数据的真实页面数据与口径截图见 [04-xlsx-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png)。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
 |---|---|---|
-| xlsx 可作 L0 源；xlsx 优先、CSV 跳过、不可读不回退 | pass | `tests/engine/xlsx.test.js` 的优先级/坏 xlsx/演示数据同结果测试；`loadTable`/`runScan` 断言 |
-| 只用 Node 内置；支持矩阵与拒绝条件明确 | pass | `src/engine/xlsx.js` 无外部 import；`tests/engine/xlsx.test.js` 覆盖合并/隐藏/ZIP/1904/错误值/公式无缓存/表头缺失；DATA-CONTRACT 支持矩阵 |
+| xlsx 可作 L0 源；xlsx 优先、CSV 跳过、不可读不回退 | pass | `tests/engine/xlsx.test.ts` 的优先级/坏 xlsx/演示数据同结果测试；`loadTable`/`runScan` 断言 |
+| 只用 Node 内置；支持矩阵与拒绝条件明确 | pass | `src/engine/xlsx.ts` 无外部 import；`tests/engine/xlsx.test.ts` 覆盖合并/隐藏/ZIP/1904/错误值/公式无缓存/表头缺失；DATA-CONTRACT 支持矩阵 |
 | 证据带 sheet/row/columns；03 路由可读 xlsx 原行；UI 显示工作簿/工作表 | pass | xlsx 测试断言 `format/sheet/columns` 与 `readOriginalEvidence`；client 测试；[04-xlsx-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png) |
 | 合成夹具/演示等价/xlsx 页面探针通过 | pass | `pnpm test` 78/78；`PAGE_SMOKE_DATA_DIR=<xlsx demo> pnpm probe:page` exit 0；截图见上 |
 | UI 记录/文档/Note 同步 | pass | [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 04 实现记录；[xlsx Note](../../../notes/implemented/architecture/2026-12-17-xlsx-reader-boundary.md)；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS 更新 |
 | 无写入/对外动作/运行时外部依赖；边界记录 | pass | 读取器只用 Node 内置；无新写入面；真实工作簿与共享多表工作簿列入未验证/不支持 |
 
-**验证命令：** `node --test tests/engine/xlsx.test.js`、`node --test tests/client/view-render.test.js`、`pnpm test`（78/78）、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与 xlsx demo 数据目录）均 exit 0。
+**验证命令：** `node --test tests/engine/xlsx.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test`（78/78）、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与 xlsx demo 数据目录）均 exit 0。
 
 审查：通过 — 自审（2026-12-17；范围：xlsx 路径/工作表选择、ZIP/XML 安全限制、不支持的拒绝条件、CSV 兼容、证据坐标与原文路由、无外部依赖与只读边界）。
 
@@ -69,18 +69,18 @@ opened: 2026-12-17
 ```json issue-evidence
 {
   "changes": [
-    "packages/dsh-deals-butler/src/engine/xlsx.js",
-    "packages/dsh-deals-butler/src/engine/data.js",
-    "packages/dsh-deals-butler/src/engine/table-specs.js",
-    "packages/dsh-deals-butler/src/engine/evidence.js",
-    "packages/dsh-deals-butler/src/engine/evidence-view.js",
-    "packages/dsh-deals-butler/src/engine/scan.js",
-    "packages/dsh-deals-butler/src/tools/render.js",
-    "packages/dsh-deals-butler/src/client/index.js",
-    "probes/page-smoke.mjs",
-    "tests/engine/xlsx.test.js",
-    "tests/helpers/xlsx.js",
-    "tests/client/view-render.test.js",
+    "packages/dsh-deals-butler/src/engine/xlsx.ts",
+    "packages/dsh-deals-butler/src/engine/data.ts",
+    "packages/dsh-deals-butler/src/engine/table-specs.ts",
+    "packages/dsh-deals-butler/src/engine/evidence.ts",
+    "packages/dsh-deals-butler/src/engine/evidence-view.ts",
+    "packages/dsh-deals-butler/src/engine/scan.ts",
+    "packages/dsh-deals-butler/src/tools/render.ts",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "probes/page-smoke.ts",
+    "tests/engine/xlsx.test.ts",
+    "tests/helpers/xlsx.ts",
+    "tests/client/view-render.test.ts",
     "docs/design/DATA-CONTRACT.md",
     "docs/design/EVIDENCE.md",
     "docs/design/ARCHITECTURE.md",
@@ -96,16 +96,16 @@ opened: 2026-12-17
     "_backlog/research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png"
   ],
   "criteria": [
-    { "criterion": "xlsx 可作 L0 源；xlsx 优先、CSV 跳过、不可读不回退", "result": "pass", "evidence": "tests/engine/xlsx.test.js 优先级/坏 xlsx/演示数据同结果测试；loadTable/runScan 断言" },
-    { "criterion": "只用 Node 内置；支持矩阵与拒绝条件明确", "result": "pass", "evidence": "src/engine/xlsx.js 无外部 import；xlsx 测试覆盖合并/隐藏/ZIP/1904/错误值/公式无缓存/表头缺失；DATA-CONTRACT 支持矩阵" },
+    { "criterion": "xlsx 可作 L0 源；xlsx 优先、CSV 跳过、不可读不回退", "result": "pass", "evidence": "tests/engine/xlsx.test.ts 优先级/坏 xlsx/演示数据同结果测试；loadTable/runScan 断言" },
+    { "criterion": "只用 Node 内置；支持矩阵与拒绝条件明确", "result": "pass", "evidence": "src/engine/xlsx.ts 无外部 import；xlsx 测试覆盖合并/隐藏/ZIP/1904/错误值/公式无缓存/表头缺失；DATA-CONTRACT 支持矩阵" },
     { "criterion": "证据带 sheet/row/columns；03 路由可读 xlsx 原行；UI 显示工作簿/工作表", "result": "pass", "evidence": "xlsx 测试断言 format/sheet/columns 与 readOriginalEvidence；client 测试；04-xlsx-data-drawer.png" },
     { "criterion": "合成夹具/演示等价/xlsx 页面探针通过", "result": "pass", "evidence": "pnpm test 78/78；PAGE_SMOKE_DATA_DIR=<xlsx demo> pnpm probe:page exit 0" },
     { "criterion": "UI 记录/文档/Note 同步", "result": "pass", "evidence": "UI/UX 设计演进 04 实现记录；xlsx Note；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS 更新" },
     { "criterion": "无写入/对外动作/运行时外部依赖；边界记录", "result": "pass", "evidence": "读取器只用 Node 内置；无新写入面；真实工作簿与共享多表工作簿列入未验证/不支持" }
   ],
   "gates": [
-    { "command": "node --test tests/engine/xlsx.test.js", "exit": 0 },
-    { "command": "node --test tests/client/view-render.test.js", "exit": 0 },
+    { "command": "node --test tests/engine/xlsx.test.ts", "exit": 0 },
+    { "command": "node --test tests/client/view-render.test.ts", "exit": 0 },
     { "command": "pnpm test", "exit": 0 },
     { "command": "pnpm check", "exit": 0 },
     { "command": "pnpm probe:harness", "exit": 0 },

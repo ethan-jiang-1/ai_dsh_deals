@@ -24,7 +24,7 @@ opened: 2026-12-17
 - 采用参考仓的状态机与卡片语言：issue `推敲中 / 待落地 / 等人拍板 / 已结`，bug `排查中 / 修复就绪 / 修复落地 / 等人拍板 / 已修`，研究题 `调研中 / 已定性`。
 - 保留 `issues/`、`bugs/`、`research/`、`methods/`、`triggers.md`、`_archived/{settled_issues,suspended_issues,fixed_bugs,suspended_bugs,research}` 结构。
 - backlog 只做推敲；持久决定按用户后续指示改用 DSH 原生 `notes/`，术语归 `GLOSSARY.md`，现行行为归 `docs/`。不再保留 `docs/adr/` 这一套决定账本。
-- 用 `checks/backlog.mjs` 实现结构检查与 BUG 取号；不引入参考仓的 `ledger.json`、`backlog:gc` 与冷归档，直到有实际归档量。
+- 用 `checks/backlog.ts` 实现结构检查与 BUG 取号；不引入参考仓的 `ledger.json`、`backlog:gc` 与冷归档，直到有实际归档量。
 
 ## 验收标准
 
@@ -37,7 +37,7 @@ opened: 2026-12-17
 ## 验收记录
 
 - `_backlog` 的入口、协议、issue/bug/research/methods/triggers 与归档池均在场；`pnpm backlog:verify` 通过。
-- `pnpm verify` 已包含 backlog、Agent Note 与本地链接检查；`checks/backlog.mjs` 负责形状检查与 BUG 取号。冷归档账本仍按本卡取舍暂不启用。
+- `pnpm verify` 已包含 backlog、Agent Note 与本地链接检查；`checks/backlog.ts` 负责形状检查与 BUG 取号。冷归档账本仍按本卡取舍暂不启用。
 - 用户后续明确的持久决定载体是 DSH 原生 Agent Notes；本卡的 backlog 工作流保留，但不再以 `docs/adr/` 为决定载体。书面结论见 [DSH 原生 Agent Notes](../../../notes/implemented/process/2026-12-17-dsh-native-notes-and-gates.md)。
 - `docs/`、根 `AGENTS.md`、`README.md`、backlog 方法与活跃卡已改链到 `notes/`。
 

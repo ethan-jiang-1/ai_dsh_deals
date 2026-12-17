@@ -10,32 +10,34 @@
 老板的 生意管家/ 数据
        │  只读 CSV / JSON / Markdown
        ▼
-src/engine/{csv,dates,money,rules,data,snapshot}.js
+src/engine/{csv,dates,money,rules,data,snapshot}.ts
        │
-       ├── overview.js   M1 钱够不够
-       ├── health.js     M2 哪单要出事
-       └── quote.js      M5 这笔报价能不能接
+       ├── overview.ts   M1 钱够不够
+       ├── health.ts     M2 哪单要出事
+       └── quote.ts      M5 这笔报价能不能接
        │
        ├── 证据 / 置信度 / 未知 / 来源清单（同一套结构）
        │
        ├── src/tools/ → preset 内的 deals_* 工具（agent 用）
-       └── home.js → src/host/index.js 的 /deals-butler/snapshot（首页 panel 用）
+       └── home.ts → src/host/index.ts 的 /deals-butler/snapshot（首页 panel 用）
 ```
 
 ## DSH 落点
 
 路径约定：本节与「DSH 原生维度全表」中，`src/…`、`presets/…`、`content/…`、`cordis.patch.yml` 指 `packages/dsh-deals-butler/` 包内路径；`tools/…`、`runtime/…`、`deals-workspace/` 等指仓库根；写全 `packages/…` 的也照常从仓库根算。
 
+**源码与构建：** 仓库手写源码、测试、工具与探针只用 TypeScript（`.ts`/`.d.ts`），不提交手写 `.js/.mjs/.cjs`。插件的 `src/` 通过 `tsconfig.build.json` 编译到 gitignored 的 `lib/`，包清单的 `main`/`exports` 指向 `lib/*.js`；探针包也各自编译到 `lib/`。`pnpm build` 生成这些构建产物，`pnpm typecheck` 检查全部 TS；root `package.json` 的 harness/probe 脚本会先构建。详见 [TypeScript only Note](../../notes/implemented/process/2026-12-18-typescript-only.md)。
+
 | 需求 | 落点 | 本仓位置 |
 |---|---|---|
 | 老板用的专用 agent | DSH agent preset `deals` | `packages/dsh-deals-butler/presets/deals.patch.yml` |
-| 算账必须精确 | 无依赖 Node ESM 引擎 + `deals_*` 工具 | `packages/dsh-deals-butler/src/engine/{overview,health,quote,money}.js`、`src/tools/` |
+| 算账必须精确 | 无依赖 Node ESM 引擎 + `deals_*` 工具 | `packages/dsh-deals-butler/src/engine/{overview,health,quote,money}.ts`、`src/tools/` |
 | 时间感 | `@deepseek-ai/dsh-time-context` | 同一 preset |
 | 零录入、只读 | 只读 `tool-fs` + `deals_*` 的工作区数据目录约束 | preset + `src/tools/` |
 | 主动节奏 | `@deepseek-ai/dsh-tool-schedule`；节奏写在 skill 中，**不自动创建任务** | preset + `presets/deals/skills/deals-weekly` |
 | 行业方法 | 随包 skills | `packages/dsh-deals-butler/presets/deals/skills/` |
-| 三问首页 | `main` 面板 + 侧栏入口；owner-only 只读 Host 路由；答案先行的「本周三问」简报与证据/数据抽屉 | `packages/dsh-deals-butler/src/client/index.js`、`src/host/index.js` |
-| 完整独立 harness | 专用 `DSH_HOME` + 专用 profile；默认从 shipped `web` 模板组合，不注册到全局 Web profile | `tools/harness.mjs`、`docs/operations/OPERATIONS.md` |
+| 三问首页 | `main` 面板 + 侧栏入口；owner-only 只读 Host 路由；答案先行的「本周三问」简报与证据/数据抽屉 | `packages/dsh-deals-butler/src/client/index.ts`、`src/host/index.ts` |
+| 完整独立 harness | 专用 `DSH_HOME` + 专用 profile；默认从 shipped `web` 模板组合，不注册到全局 Web profile | `tools/harness.ts`、`docs/operations/OPERATIONS.md` |
 | 会话内可重建 | DSH 仅追加会话日志记录提示、模型可见上下文、工具调用与结果（provider 未返回的 CoT、首页计算、Trajectory live-only 原始值不在其中）；项目另保留本地周快照与来源清单 | DSH 会话日志 + `快照/` |
 
 ## DSH 原生维度全表
@@ -49,15 +51,15 @@ src/engine/{csv,dates,money,rules,data,snapshot}.js
 | persona | preset 内 `persona` 的 `config.prefix` | 只写角色边界、回答方式与红线；数据口径、算法和规则正文留在 docs/skills/tools，不靠 persona 复述。 |
 | 时间感 | preset 内 `time-context`（`@deepseek-ai/dsh-time-context`） | 按 DSH 默认节流（最小 10 分钟刷新间隔）注入时间读数；当前 preset 没有设置 `refreshIntervalMs: 0`，不是每步都刷新。不要让模型凭浏览器或记忆猜日期。 |
 | 只读 fs | `tool-fs`（read true、write/edit/applyPatch/readImage false）+ `tool-fs-search` | 会话可以找文件、读文本，不能改文件；但 `read`/`glob`/`grep` 可触达 Host 可达范围，不受会话工作区限制。只有 `deals_*` 的 `dataDir` 强制会话工作区内路径；绝对管理员配置只作受信任默认值。 |
-| 工具面 | `deals-tools` → `@local/dsh-deals-butler/tools` → `src/tools/index.js` | `deals_*` 工具只注册在这个 preset 里；工具输入、计算和渲染由 `src/tools/` 与 `src/engine/` 完成，模型不手算。 |
+| 工具面 | `deals-tools` → `@local/dsh-deals-butler/tools` → `src/tools/index.ts` | `deals_*` 工具只注册在这个 preset 里；工具输入、计算和渲染由 `src/tools/` 与 `src/engine/` 完成，模型不手算。 |
 | skills | `skill-filesystem` 的 `includeDefaultRoots: false` + `customSkillDirs` → `presets/deals/skills/`；`tool-skill` 按需加载正文 | 角色技能与仓库/用户技能的**发现**隔离；角色 skills 是 preset 独占，`.agents/skills/` 不进入老板会话。`pnpm probe:harness` 在临时项目/用户 root 放诱饵，运行时验证这些默认来源不会泄漏。发现隔离不等于读隔离：通用 `read` 仍可能读取其他文件。DSH 在首个请求前会发送持久 catalog 消息（技能名称+截断描述）；只有正文按需加载，所以要控制技能数量和描述长度。 |
 | 指令面 | preset 没有 `agent-instructions` 行（当前 DSH web 模板的 Host 基座行也设为 disabled） | 老板工作区的 `AGENTS.md`/`CLAUDE.md` 不注入会话指令；persona 和随包 skills 是受控指令源。不要为了“让工作区说明生效”补挂这个插件；需要时先取得用户授权并做安全评审。 |
 | 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建；它是 Host 会话定时任务，不是业务数据写回。 |
 | compaction | preset 内隔离 `cordis:group`：`compaction-basic`、`command-compact`、`tool-result-pruner`（`thresholdChars` 8192、head 4096、tail 1024） | 给本角色控制长工具输出和上下文压力；`isolate.compaction` / `isolate.toolResultPruner` 让它只作用于这个 preset。不要把它移到全局或随意删除。 |
-| Host 路由 | `src/host/index.js`：`/deals-butler/snapshot` 与 `/deals-butler/evidence`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；证据原文按 `evidenceId` 从当前快照证据集解析，不接受路径/`dataDir`；`asOf`/`quarter` 查询参数校验，不写回。 |
-| client UI | `src/client/index.js` + `src/client` 导出 | 注册 `main` 面板与 `sidebar.panellist` 入口；本周三问答案层 → 展开依据 → 证据抽屉 / 数据与口径抽屉；演示数据由 Host 的显式 `demo` 事实标记；只用主题 token 与双语字典，不读本地文件、不注入脚本/iframe。 |
-| 工作区与存储 | `src/engine/data.js`、`safe-path.js`、`snapshot.js`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界。通用 fs 读取仍是宿主可达范围。 |
-| 独立 harness | `tools/harness.mjs`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
+| Host 路由 | `src/host/index.ts`：`/deals-butler/snapshot` 与 `/deals-butler/evidence`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；证据原文按 `evidenceId` 从当前快照证据集解析，不接受路径/`dataDir`；`asOf`/`quarter` 查询参数校验，不写回。 |
+| client UI | `src/client/index.ts` + `src/client` 导出 | 注册 `main` 面板与 `sidebar.panellist` 入口；本周三问答案层 → 展开依据 → 证据抽屉 / 数据与口径抽屉；演示数据由 Host 的显式 `demo` 事实标记；只用主题 token 与双语字典，不读本地文件、不注入脚本/iframe。 |
+| 工作区与存储 | `src/engine/data.ts`、`safe-path.ts`、`snapshot.ts`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界。通用 fs 读取仍是宿主可达范围。 |
+| 独立 harness | `tools/harness.ts`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
 
 ### compaction 为什么保留
 
@@ -73,34 +75,36 @@ packages/dsh-deals-butler/
     deals.patch.yml        agent preset 行：persona、工具、技能、compaction
     deals/skills/          这个角色独占的 skill
   content/                 随包只读知识（当前无消费者，仅边界说明）
+  tsconfig.build.json      TypeScript 构建配置（src → lib）
+  lib/                     编译产物（gitignored；DSH 加载）
   src/
-    host/index.js          Host 插件：/deals-butler/snapshot 与 /deals-butler/evidence
-    client/index.js        首页 React 面板 + 侧栏入口 + 双语文案
+    host/index.ts          Host 插件：/deals-butler/snapshot 与 /deals-butler/evidence
+    client/index.ts        首页 React 面板 + 侧栏入口 + 双语文案
     tools/
-      index.js             preset 工具插件入口
-      tooling.js           工具定义与参数校验
-      render.js            工具模型可见文本
+      index.ts             preset 工具插件入口
+      tooling.ts           工具定义与参数校验
+      render.ts            工具模型可见文本
     engine/
-      csv.js               无依赖 CSV 解析
-      xlsx.js              无外部依赖的受限 xlsx 读取器
-      dates.js             日期/季度
-      values.js            是否/文本解析
-      money.js             整数分/基点运算与格式化
-      rules.js             默认规则与 规则.json 合并
-      table-specs.js       L0 表头契约
-      data.js              读表、输入哈希、来源清单
-      safe-path.js         工作区内路径、真实路径与符号链接 containment
-      records.js           商机/互动/信号行解析
-      evidence.js          证据对象 + 原文摘录校验 + 安全源读取
-      l1.js                L1 本地导出只读扫描与关键词派生
-      evidence-view.js     证据原文读取（文档/表格行/快照条目）
-      snapshot.js          周快照读取与唯一本地文件写入口
-      overview.js          M1
-      health.js            M2
-      quote.js             M5
-      risks.js             M2 风险类别登记表
-      scan.js              数据可用性
-      home.js              首页三问聚合
+      csv.ts               无依赖 CSV 解析
+      xlsx.ts              无外部依赖的受限 xlsx 读取器
+      dates.ts             日期/季度
+      values.ts            是否/文本解析
+      money.ts             整数分/基点运算与格式化
+      rules.ts             默认规则与 规则.json 合并
+      table-specs.ts       L0 表头契约
+      data.ts              读表、输入哈希、来源清单
+      safe-path.ts         工作区内路径、真实路径与符号链接 containment
+      records.ts           商机/互动/信号行解析
+      evidence.ts          证据对象 + 原文摘录校验 + 安全源读取
+      l1.ts                L1 本地导出只读扫描与关键词派生
+      evidence-view.ts     证据原文读取（文档/表格行/快照条目）
+      snapshot.ts          周快照读取与唯一本地文件写入口
+      overview.ts          M1
+      health.ts            M2
+      quote.ts             M5
+      risks.ts             M2 风险类别登记表
+      scan.ts              数据可用性
+      home.ts              首页三问聚合
   locale/                  Plugin Manager 元数据
   icon.svg
   README.md
@@ -112,7 +116,7 @@ _backlog/                   推敲、问题与缺陷
 checks/                     质量门禁
 tests/                      keyless 回归（引擎/工具/Host/client/checks）
 probes/
-  harness-smoke.mjs         临时 DSH_HOME 的安装/启动/preset/skill 探针
+  harness-smoke.ts         临时 DSH_HOME 的安装/启动/preset/skill 探针
   harness-preset-probe/     只被 smoke 安装的 preset roster/skill catalog 探针 bundle
 tools/                      独立 harness 启动与演示
 runtime/                    本地运行残留（gitignored；仅 README）
@@ -131,7 +135,7 @@ snapshots/                  可回放的证据资产
 - `buildHomeSnapshot(rootDir, { asOf, quarter })`：三问与展示快照。
 - `captureSnapshot(rootDir, asOf)`：唯一的本地写入口，只写 `<root>/快照/`。
 
-每个分析结果都带 `sources`（已读/跳过/原因）、`unknowns` 与 `assumptions`。数字字段内部是整数分/基点；展示层负责格式化。`src/engine/rules.js` 的默认值、`规则.json` 覆盖值和生效结果都进入输出，方便核对。
+每个分析结果都带 `sources`（已读/跳过/原因）、`unknowns` 与 `assumptions`。数字字段内部是整数分/基点；展示层负责格式化。`src/engine/rules.ts` 的默认值、`规则.json` 覆盖值和生效结果都进入输出，方便核对。
 
 ## 四条不可换的边界
 
@@ -150,11 +154,11 @@ snapshots/                  可回放的证据资产
 
 ## 首页界面（01）
 
-首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板仍没有会话内追问入口。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板仍没有会话内追问入口。客户端注册 `main` 面板后，若当前没有激活的全局面板，会调用 `ctx.layout.selectPanel('deals')` 把首页设为启动页；已经激活的面板不被抢占。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 工具与 preset 的作用域
 
-- `src/tools/index.js` 只在 `deals` preset 内挂载，因此 `deals_*` 不进入普通 coding/chat 会话。
+- `src/tools/index.ts` 只在 `deals` preset 内挂载，因此 `deals_*` 不进入普通 coding/chat 会话。
 - preset 不挂通用写文件工具和 bash；它只有只读 fs/fs-search、时间上下文、persona、技能、schedule、ask-user、`deals_*` 工具（其中 `deals_snapshot` 只写本地 `快照/`）与上述隔离 compaction。完整维度见表。
 - 每个 `deals_*` 工具对 agent 的 `dataDir` 参数只接受当前会话工作区内的路径；管理员在 preset 的 `deals-tools` 行配置中的绝对 `dataDir` 才可指向其他目录。首页路由不接受请求路径；通用 fs 读取不受这个约束，见上方读范围注。
 - skills 由角色 preset 的 `skill-filesystem` 从 `presets/deals/skills/` 发现，并设 `includeDefaultRoots: false` 与仓库/用户技能隔离；正文按需加载。DSH 会在首个请求前发送一条持久 catalog 消息（技能名称与截断描述），不是 system prompt，但会进入默认上下文。

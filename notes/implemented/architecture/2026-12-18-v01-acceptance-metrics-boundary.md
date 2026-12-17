@@ -13,10 +13,10 @@ owner 2026-12-17 决定：V0.1 不自动记录点击/采纳，不新增本地账
 - V0.1 不自动记录证据点击、采纳、转发或操作；不新增本地验收账本；不新增面板反馈控件或仪表盘。证据点击率在 V0.1 不测，不埋点。
 - 先提供纸面/JSON 人工记录：最小字段为 `id`（建议 ID，手动分配）、`subject`、`judgment`、`confidence`、`evidence`、`feedback`（采纳/未采纳/未反馈）、`actualResult`；可选 `recordedAt`、`recordedBy`。建议 ID 不自动生成，`actualResult` 未出结果可写空/待补。
 - 记录由老板或指定评审人手动填写；真实结果后补；工具/模型不推断采纳，不用点赞/点击替代反馈。
-- 只读统计工具 [`tools/metrics.mjs`](../../../tools/metrics.mjs) 只在用户显式 `--input` 时读取人工 JSON，校验字段并汇总反馈计数、采纳率（仅采纳/(采纳+未采纳)）、置信度计数、实际结果已填/待补、证据引用和无效记录；没有默认数据目录、没有网络、没有写入。
+- 只读统计工具 [`tools/metrics.ts`](../../../tools/metrics.ts) 只在用户显式 `--input` 时读取人工 JSON，校验字段并汇总反馈计数、采纳率（仅采纳/(采纳+未采纳)）、置信度计数、实际结果已填/待补、证据引用和无效记录；没有默认数据目录、没有网络、没有写入。
 - 指标按版本拆：V0.1 只看人工采纳/反馈和记录完整性；标前判断命中率、方案人天、报价偏差后置到 M3/M4 或真实结算；证据点击率/自动采纳信号需要用户同意和单独卡。
 - 任何长期保存验收记录到本地的做法都需要用户明确同意，并先确定范围、访问者、保留期和撤回方式；V0.1 不做。
-- 没有新增 UI；没有改动业务数据合同、工具 schema、preset 或只读边界。测试先红（`tools/metrics.mjs` 不存在，`tests/tools/metrics.test.js` ERR_MODULE_NOT_FOUND），后绿 3/3。
+- 没有新增 UI；没有改动业务数据合同、工具 schema、preset 或只读边界。测试先红（`tools/metrics.ts` 不存在，`tests/tools/metrics.test.ts` ERR_MODULE_NOT_FOUND），后绿 3/3。
 
 ## Alternatives considered
 

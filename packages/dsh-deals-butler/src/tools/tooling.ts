@@ -1,0 +1,211 @@
+import { isAbsolute, resolve } from 'node:path'
+import { normalizeAsOf } from '../engine/dates.ts'
+import { runHealth } from '../engine/health.ts'
+import { runOverview } from '../engine/overview.ts'
+import { runQuotes } from '../engine/quote.ts'
+import { RISK_DEFINITIONS } from '../engine/risks.ts'
+import { confineToDirectory, realpathIfExists } from '../engine/safe-path.ts'
+import { renderHealth, renderOverview, renderQuotes, renderScan, renderSnapshot } from './render.ts'
+import { runScan } from '../engine/scan.ts'
+import { captureSnapshot } from '../engine/snapshot.ts'
+
+const DATA_DIR = {
+  type: 'string',
+  description: '可选。数据目录，相对于会话工作区；默认依次是预设配置、管理员设置的 DEALS_DATA_DIR、工作区的 生意管家/。显式参数不得指向工作区外。',
+}
+const AS_OF = {
+  type: 'string',
+  description: '可选。业务日期 YYYY-MM-DD；省略时为今天。',
+}
+
+function assertArgs(args, allowed) {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    throw new Error('工具参数必须是一个对象')
+  }
+  for (const key of Object.keys(args)) {
+    if (!allowed.includes(key)) throw new Error(`未知参数：${key}`)
+  }
+}
+
+function optionalString(args, key) {
+  const value = args[key]
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') throw new Error(`${key} 必须是字符串`)
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+async function dataRoot({ ctx, exec, args, config }) {
+  const base = exec.agent === undefined
+    ? process.cwd()
+    : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+  const requested = optionalString(args, 'dataDir')
+  if (requested !== undefined) {
+    try {
+      return await confineToDirectory(base, requested)
+    } catch {
+      throw new Error('dataDir 必须位于当前会话工作区之内，且不能经符号链接指向工作区外')
+    }
+  }
+  const configured = typeof config?.dataDir === 'string' && config.dataDir.trim() !== ''
+    ? config.dataDir.trim()
+    : undefined
+  if (configured !== undefined) {
+    if (isAbsolute(configured)) return (await realpathIfExists(configured)) ?? resolve(configured)
+    try {
+      return await confineToDirectory(base, configured)
+    } catch {
+      throw new Error('预设配置的 dataDir 越出了会话工作区，或经符号链接指向工作区外')
+    }
+  }
+  const env = typeof process.env.DEALS_DATA_DIR === 'string' ? process.env.DEALS_DATA_DIR.trim() : ''
+  if (env !== '') {
+    return isAbsolute(env) ? resolve(env) : resolve(process.cwd(), env)
+  }
+  try {
+    return await confineToDirectory(base, '生意管家')
+  } catch {
+    throw new Error('工作区的 生意管家 目录不能经符号链接指向工作区外')
+  }
+}
+
+function textResult(text) {
+  return [{ type: 'text', text }]
+}
+
+function readTool({ name, description, parameters, render, run, allowed, concurrencySafe = true }) {
+  return {
+    name,
+    description,
+    parameters,
+    output: {
+      schema: { type: 'object' },
+      render: (_args, value) => textResult(render(value)),
+    },
+    ...(concurrencySafe ? { isConcurrencySafe: () => true } : {}),
+    async execute(args, exec) {
+      assertArgs(args, allowed)
+      return run(args, exec)
+    },
+  }
+}
+
+/**
+ * Register the 生意管家 tools in the calling (preset) scope.
+ * @param {import('node:module').ModuleContext | any} ctx
+ * @param {{ dataDir?: string }} [config]
+ */
+export function registerTools(ctx, config = {}) {
+  const register = (tool) => ctx.tools.register(tool)
+
+  register(readTool({
+    name: 'deals_scan',
+    description: '检查生意管家数据目录：哪些表能读、哪些被跳过及原因、规则文件是否生效。做任何判断前先调用它；只读，不改数据。',
+    allowed: ['dataDir'],
+    parameters: {
+      type: 'object',
+      properties: { dataDir: DATA_DIR },
+      additionalProperties: false,
+    },
+    render: renderScan,
+    run: async (args, exec) => {
+      const root = await dataRoot({ ctx, exec, args, config })
+      return runScan(root)
+    },
+  }))
+
+  register(readTool({
+    name: 'deals_overview',
+    description: '回答「钱够不够」：本季目标、已签、高置信在途、缺口、缺口靠哪三单补，以及与上一份周快照相比的金额/阶段变化。所有数字由代码按数据计算，不要心算。',
+    allowed: ['dataDir', 'asOf', 'quarter'],
+    parameters: {
+      type: 'object',
+      properties: {
+        dataDir: DATA_DIR,
+        asOf: AS_OF,
+        quarter: { type: 'string', description: '可选。季度，格式 YYYYQ1..YYYYQ4；省略时由 asOf 推断。' },
+      },
+      additionalProperties: false,
+    },
+    render: renderOverview,
+    run: async (args, exec) => {
+      const root = await dataRoot({ ctx, exec, args, config })
+      return runOverview(root, {
+        asOf: optionalString(args, 'asOf'),
+        quarter: optionalString(args, 'quarter'),
+      })
+    },
+  }))
+
+  register(readTool({
+    name: 'deals_health',
+    description: `回答「哪单要出事」：逐单给健康度与商机风险（${RISK_DEFINITIONS.map((item) => item.label).join('、')}）。只把有原文证据的风险标为已发现；证据不足的标为待核实。`,
+    allowed: ['dataDir', 'asOf', 'opportunityId'],
+    parameters: {
+      type: 'object',
+      properties: {
+        dataDir: DATA_DIR,
+        asOf: AS_OF,
+        opportunityId: { type: 'string', description: '可选。只评估指定的商机ID。' },
+      },
+      additionalProperties: false,
+    },
+    render: renderHealth,
+    run: async (args, exec) => {
+      const root = await dataRoot({ ctx, exec, args, config })
+      const opportunityId = optionalString(args, 'opportunityId')
+      const result = await runHealth(root, { asOf: optionalString(args, 'asOf'), opportunityId })
+      if (opportunityId !== undefined && result.opportunityTableRead && result.requestedOpportunityFound === false) {
+        throw new Error(`未找到商机 ${opportunityId}`)
+      }
+      return result
+    },
+  }))
+
+  register(readTool({
+    name: 'deals_quote',
+    description: '回答「这笔报价能不能接」：四类成本、真实毛利率、含税底线价、历史同类偏差、敏感性，以及必须谈的条款。真实毛利率和底线必须来自本工具的计算，不得手算。有可计算报价时回答最后一句必须是最后一条报价的 mustNegotiateText；没有可计算报价时如实说明原因。',
+    allowed: ['dataDir', 'asOf', 'quoteId'],
+    parameters: {
+      type: 'object',
+      properties: {
+        dataDir: DATA_DIR,
+        asOf: AS_OF,
+        quoteId: { type: 'string', description: '可选。只评估指定的报价ID。' },
+      },
+      additionalProperties: false,
+    },
+    render: renderQuotes,
+    run: async (args, exec) => {
+      const root = await dataRoot({ ctx, exec, args, config })
+      const quoteId = optionalString(args, 'quoteId')
+      const result = await runQuotes(root, { asOf: optionalString(args, 'asOf'), quoteId })
+      if (quoteId !== undefined && result.quotesTableRead && result.requestedQuoteFound === false) {
+        throw new Error(`未找到报价 ${quoteId}`)
+      }
+      return result
+    },
+  }))
+
+  register(readTool({
+    name: 'deals_snapshot',
+    description: '把当前商机金额与阶段写入本地周快照（生意管家/快照/YYYY-MM-DD.json），供下一次周环比和 Pipeline 虚高判断。只写这个本地分析账本，不写回 CRM/财务/邮箱；同一天已有快照时不覆盖。',
+    allowed: ['dataDir', 'asOf'],
+    parameters: {
+      type: 'object',
+      properties: {
+        dataDir: DATA_DIR,
+        asOf: AS_OF,
+      },
+      additionalProperties: false,
+    },
+    render: renderSnapshot,
+    concurrencySafe: false,
+    run: async (args, exec) => {
+      const root = await dataRoot({ ctx, exec, args, config })
+      return captureSnapshot(root, normalizeAsOf(optionalString(args, 'asOf')))
+    },
+  }))
+}
+
+export { dataRoot, assertArgs }

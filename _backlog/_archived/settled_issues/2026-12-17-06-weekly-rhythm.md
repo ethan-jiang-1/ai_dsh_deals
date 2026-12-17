@@ -43,19 +43,19 @@ DSH 0.3.0-rc.2 的日程工具支持 `this_session`（投递到调用会话）�
 
 **开工：** 2026-12-18（05/08 已交付）。范围：更新 `deals-weekly` skill 与 OPERATIONS 的创建/时间/目标/无数据/投递边界；补契约测试；新增隔离 schedule 探针；写 Note 与 UI 记录；不创建真实用户任务、不改 preset。
 
-**红：** `tests/checks/weekly-rhythm.test.js` 在更新 skill/OPERATIONS 前 2 项失败（缺少精确时间、`this_session`、用户明确要求、无数据/Host 不在条款）。补文档后 2/2 通过。隔离探针是本卡的运行态验证，不声称是模型主动创建任务的红/绿。
+**红：** `tests/checks/weekly-rhythm.test.ts` 在更新 skill/OPERATIONS 前 2 项失败（缺少精确时间、`this_session`、用户明确要求、无数据/Host 不在条款）。补文档后 2/2 通过。隔离探针是本卡的运行态验证，不声称是模型主动创建任务的红/绿。
 
-**变更：** `deals-weekly` skill 增加三条 rrule、prompt、查重/核对、无数据与投递限制；OPERATIONS 同步时间/目标/创建确认/查重/投递边界并加入 `pnpm probe:schedule`；新增 `tests/checks/weekly-rhythm.test.js`；新增 `probes/schedule-smoke.mjs` 与 `probes/schedule-probe/`，package 增加 `probe:schedule`；probes README 记录；新增 Agent Note [每周三次主动开口的 schedule 设计](../../../notes/implemented/architecture/2026-12-18-weekly-rhythm-schedule-design.md)；UI 记录 06「无 UI 变化」。
+**变更：** `deals-weekly` skill 增加三条 rrule、prompt、查重/核对、无数据与投递限制；OPERATIONS 同步时间/目标/创建确认/查重/投递边界并加入 `pnpm probe:schedule`；新增 `tests/checks/weekly-rhythm.test.ts`；新增 `probes/schedule-smoke.ts` 与 `probes/schedule-probe/`，package 增加 `probe:schedule`；probes README 记录；新增 Agent Note [每周三次主动开口的 schedule 设计](../../../notes/implemented/architecture/2026-12-18-weekly-rhythm-schedule-design.md)；UI 记录 06「无 UI 变化」。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
 |---|---|---|
-| skill/OPERATIONS 写清时间、this_session、用户明确要求/不自动创建、查重核对、无数据与 Host 不在 | pass | `tests/checks/weekly-rhythm.test.js` 2/2；skill/OPERATIONS 正文 |
+| skill/OPERATIONS 写清时间、this_session、用户明确要求/不自动创建、查重核对、无数据与 Host 不在 | pass | `tests/checks/weekly-rhythm.test.ts` 2/2；skill/OPERATIONS 正文 |
 | 隔离探针创建专用 deals 会话 + 三条 weekly RRULE、同一 target、下次本地时间正确、删除无活动 | pass | `pnpm probe:schedule` exit 0（专用会话 `session-f20ea201-cc3f-43f3-b3af-f0da72a9e3ca`；三条任务随后删除，remaining active 0） |
 | 无真实用户 schedule/无 preset 改动/无 UI 变化且记录 | pass | 未调用真实 profile schedule；preset 未改；UI 记录 06「无 UI 变化」 |
 | 真实老板工作区/用户请求创建/首两轮投递执行未验证 | pass（记录） | 列入未验证边界；未声称已创建真实任务或已验证模型执行 |
 
-**验证命令：** `node --test tests/checks/weekly-rhythm.test.js`、`pnpm probe:schedule`、`pnpm test`、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（均在交付前运行；见最终验证记录）。
+**验证命令：** `node --test tests/checks/weekly-rhythm.test.ts`、`pnpm probe:schedule`、`pnpm test`、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（均在交付前运行；见最终验证记录）。
 
 审查：通过 — 自审（2026-12-18；范围：三条时间/目标/this_session、用户明确要求与不自动创建、无数据/Host 不在边界、隔离 schedule 探针、无真实用户 schedule、无 preset 改动、无 UI 变化）。
 
@@ -66,10 +66,10 @@ DSH 0.3.0-rc.2 的日程工具支持 `this_session`（投递到调用会话）�
   "changes": [
     "packages/dsh-deals-butler/presets/deals/skills/deals-weekly/SKILL.md",
     "docs/operations/OPERATIONS.md",
-    "tests/checks/weekly-rhythm.test.js",
-    "probes/schedule-smoke.mjs",
+    "tests/checks/weekly-rhythm.test.ts",
+    "probes/schedule-smoke.ts",
     "probes/schedule-probe/package.json",
-    "probes/schedule-probe/index.js",
+    "probes/schedule-probe/index.ts",
     "probes/schedule-probe/cordis.patch.yml",
     "probes/README.md",
     "package.json",
@@ -77,13 +77,13 @@ DSH 0.3.0-rc.2 的日程工具支持 `this_session`（投递到调用会话）�
     "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
   ],
   "criteria": [
-    { "criterion": "skill/OPERATIONS 写清时间、this_session、用户明确要求/不自动创建、查重核对、无数据与 Host 不在", "result": "pass", "evidence": "tests/checks/weekly-rhythm.test.js 2/2；skill/OPERATIONS 正文" },
+    { "criterion": "skill/OPERATIONS 写清时间、this_session、用户明确要求/不自动创建、查重核对、无数据与 Host 不在", "result": "pass", "evidence": "tests/checks/weekly-rhythm.test.ts 2/2；skill/OPERATIONS 正文" },
     { "criterion": "隔离探针创建专用 deals 会话 + 三条 weekly RRULE、同一 target、下次本地时间正确、删除无活动", "result": "pass", "evidence": "pnpm probe:schedule exit 0；三条任务随后删除，remaining active 0" },
     { "criterion": "无真实用户 schedule/无 preset 改动/无 UI 变化且记录", "result": "pass", "evidence": "未调用真实 profile schedule；preset 未改；UI 记录 06「无 UI 变化」" },
     { "criterion": "真实老板工作区/用户请求创建/首两轮投递执行未验证", "result": "pass", "evidence": "列入未验证边界；未声称已创建真实任务或已验证模型执行" }
   ],
   "gates": [
-    { "command": "node --test tests/checks/weekly-rhythm.test.js", "exit": 0 },
+    { "command": "node --test tests/checks/weekly-rhythm.test.ts", "exit": 0 },
     { "command": "pnpm probe:schedule", "exit": 0 },
     { "command": "pnpm test", "exit": 0 },
     { "command": "pnpm check", "exit": 0 },

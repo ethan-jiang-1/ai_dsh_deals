@@ -42,21 +42,21 @@ opened: 2026-12-17
 
 **开工：** 2026-12-17（02 已交付，单一公司目录 + `DEALS_DATA_DIR` 生效）。范围：首页证据 ID、只读证据路由、文档/表格行/快照条目读取、证据抽屉原地预览与页面探针；不动 04 的 xlsx、05 的远程来源、07 的点击记录。
 
-**红：** 先加 `tests/engine/home.test.js` 的 `evidenceId`/`findEvidenceById`、`tests/host/host-route.test.js` 的 `/deals-butler/evidence` 权限/三类来源/错误、`tests/client/view-render.test.js` 的打开按钮与 `OriginalContent`；旧实现缺这些导出/路由/组件（home 导入失败、host 报 missing `/deals-butler/evidence`、client 缺 `OriginalContent`/打开按钮），相应测试失败后实现。
+**红：** 先加 `tests/engine/home.test.ts` 的 `evidenceId`/`findEvidenceById`、`tests/host/host-route.test.ts` 的 `/deals-butler/evidence` 权限/三类来源/错误、`tests/client/view-render.test.ts` 的打开按钮与 `OriginalContent`；旧实现缺这些导出/路由/组件（home 导入失败、host 报 missing `/deals-butler/evidence`、client 缺 `OriginalContent`/打开按钮），相应测试失败后实现。
 
-**变更：** `src/engine/home.js` 给首页快照证据附加稳定 `evidenceId` 并导出 `findEvidenceById`；`src/engine/evidence.js` 抽出 `readSourceFile` 与 `inspect`（复用路径 containment、符号链接与大小限制，支持截断摘录的匹配）；新增 `src/engine/evidence-view.js` 读取文档全文、表格原行与快照条目；`src/host/index.js` 新增 owner-only 只读 `/deals-butler/evidence`（只接受 `id`/`asOf`/`quarter`，重算快照并解析当前证据集）；`src/client/index.js` 在证据抽屉加原地「打开原文」/「收起原文」预览（文档高亮、表格行、快照条目、错误原因）；`probes/page-smoke.mjs` 实际点击并断言原文；测试、EVIDENCE/ARCHITECTURE/OPERATIONS/README/probes 文档、Agent Note 与 UI 记录同步。
+**变更：** `src/engine/home.ts` 给首页快照证据附加稳定 `evidenceId` 并导出 `findEvidenceById`；`src/engine/evidence.ts` 抽出 `readSourceFile` 与 `inspect`（复用路径 containment、符号链接与大小限制，支持截断摘录的匹配）；新增 `src/engine/evidence-view.ts` 读取文档全文、表格原行与快照条目；`src/host/index.ts` 新增 owner-only 只读 `/deals-butler/evidence`（只接受 `id`/`asOf`/`quarter`，重算快照并解析当前证据集）；`src/client/index.ts` 在证据抽屉加原地「打开原文」/「收起原文」预览（文档高亮、表格行、快照条目、错误原因）；`probes/page-smoke.ts` 实际点击并断言原文；测试、EVIDENCE/ARCHITECTURE/OPERATIONS/README/probes 文档、Agent Note 与 UI 记录同步。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
 |---|---|---|
-| 首页快照证据带稳定 `evidenceId`；路由按 id 返回文档全文/表格行/快照条目，只接受 id/asOf/quarter | pass | `tests/engine/home.test.js` 的稳定性/查找测试；`tests/host/host-route.test.js` 的 document/table/snapshot 响应；路由代码不接受路径/dataDir |
-| 路由 owner-only、只读、exact；非 owner 403，缺/非法 id 400，未知/缺来源有明确错误 | pass | `tests/host/host-route.test.js` 的 403/400/404 与缺文件 `EVIDENCE_SOURCE_UNAVAILABLE`；Host 注册 exact/read-only |
-| 证据抽屉显示「打开原文」，原地只读预览并保留摘录/定位/上下文；不写入/不嵌入 HTML | pass | `tests/client/view-render.test.js` 的按钮与 `OriginalContent`；`pnpm probe:page` 点击打开原文并断言原文独有句子出现，再收起 |
+| 首页快照证据带稳定 `evidenceId`；路由按 id 返回文档全文/表格行/快照条目，只接受 id/asOf/quarter | pass | `tests/engine/home.test.ts` 的稳定性/查找测试；`tests/host/host-route.test.ts` 的 document/table/snapshot 响应；路由代码不接受路径/dataDir |
+| 路由 owner-only、只读、exact；非 owner 403，缺/非法 id 400，未知/缺来源有明确错误 | pass | `tests/host/host-route.test.ts` 的 403/400/404 与缺文件 `EVIDENCE_SOURCE_UNAVAILABLE`；Host 注册 exact/read-only |
+| 证据抽屉显示「打开原文」，原地只读预览并保留摘录/定位/上下文；不写入/不嵌入 HTML | pass | `tests/client/view-render.test.ts` 的按钮与 `OriginalContent`；`pnpm probe:page` 点击打开原文并断言原文独有句子出现，再收起 |
 | 引擎/Host/客户端测试覆盖三类来源、错误与权限；check/probe:harness/probe:page 通过 | pass | 下方 gates；页面探针输出与 [03-evidence-original.png](../../research/ux-ui-v1-prototype/screenshots/03-evidence-original.png) |
 | 03 的 UI 记录追加设计演进；EVIDENCE/ARCHITECTURE/OPERATIONS 与 Note 同步 | pass | [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 03 实现记录；[证据路由 Note](../../../notes/implemented/architecture/2026-12-17-evidence-open-by-route.md)；文档同步 |
 | 没有新增写入面、路径参数、会话内面板或追问入口；xlsx/远程来源不在本卡 | pass | 新路由只读、按当前证据集解析；未改 04/05/07 范围 |
 
-**验证命令：** `node --test tests/engine/home.test.js`、`node --test tests/host/host-route.test.js`、`node --test tests/client/view-render.test.js`、`pnpm test`（72/72）、`pnpm check`、`pnpm probe:harness`、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` 均 exit 0。
+**验证命令：** `node --test tests/engine/home.test.ts`、`node --test tests/host/host-route.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test`（72/72）、`pnpm check`、`pnpm probe:harness`、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` 均 exit 0。
 
 审查：通过 — 自审（2026-12-17；范围：证据 ID 派生与当前证据集解析、owner 校验、无路径参数、来源 containment/大小限制、错误码、客户端原地预览和只读/不记录点击边界）。
 
@@ -65,17 +65,17 @@ opened: 2026-12-17
 ```json issue-evidence
 {
   "changes": [
-    "packages/dsh-deals-butler/src/engine/evidence.js",
-    "packages/dsh-deals-butler/src/engine/evidence-view.js",
-    "packages/dsh-deals-butler/src/engine/home.js",
-    "packages/dsh-deals-butler/src/host/index.js",
+    "packages/dsh-deals-butler/src/engine/evidence.ts",
+    "packages/dsh-deals-butler/src/engine/evidence-view.ts",
+    "packages/dsh-deals-butler/src/engine/home.ts",
+    "packages/dsh-deals-butler/src/host/index.ts",
     "packages/dsh-deals-butler/src/host/AGENTS.md",
-    "packages/dsh-deals-butler/src/client/index.js",
-    "probes/page-smoke.mjs",
-    "tests/engine/home.test.js",
-    "tests/host/host-route.test.js",
-    "tests/client/view-render.test.js",
-    "tests/tools/tooling.test.js",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "probes/page-smoke.ts",
+    "tests/engine/home.test.ts",
+    "tests/host/host-route.test.ts",
+    "tests/client/view-render.test.ts",
+    "tests/tools/tooling.test.ts",
     "docs/design/EVIDENCE.md",
     "docs/design/ARCHITECTURE.md",
     "docs/operations/OPERATIONS.md",
@@ -90,17 +90,17 @@ opened: 2026-12-17
     "_backlog/research/ux-ui-v1-prototype/screenshots/03-evidence-original.png"
   ],
   "criteria": [
-    { "criterion": "首页快照证据带稳定 evidenceId；路由按 id 返回文档全文/表格行/快照条目，只接受 id/asOf/quarter", "result": "pass", "evidence": "tests/engine/home.test.js 与 tests/host/host-route.test.js 的三类来源与 ID 测试" },
-    { "criterion": "路由 owner-only、只读、exact；非 owner 403，缺/非法 id 400，未知/缺来源有明确错误", "result": "pass", "evidence": "tests/host/host-route.test.js 权限/错误/缺文件测试；Host 路由注册为 exact 只读 resource" },
-    { "criterion": "证据抽屉显示打开原文，原地只读预览并保留摘录/定位/上下文；不写入/不嵌入 HTML", "result": "pass", "evidence": "tests/client/view-render.test.js 的按钮与 OriginalContent；pnpm probe:page 实际打开并收起原文" },
+    { "criterion": "首页快照证据带稳定 evidenceId；路由按 id 返回文档全文/表格行/快照条目，只接受 id/asOf/quarter", "result": "pass", "evidence": "tests/engine/home.test.ts 与 tests/host/host-route.test.ts 的三类来源与 ID 测试" },
+    { "criterion": "路由 owner-only、只读、exact；非 owner 403，缺/非法 id 400，未知/缺来源有明确错误", "result": "pass", "evidence": "tests/host/host-route.test.ts 权限/错误/缺文件测试；Host 路由注册为 exact 只读 resource" },
+    { "criterion": "证据抽屉显示打开原文，原地只读预览并保留摘录/定位/上下文；不写入/不嵌入 HTML", "result": "pass", "evidence": "tests/client/view-render.test.ts 的按钮与 OriginalContent；pnpm probe:page 实际打开并收起原文" },
     { "criterion": "引擎/Host/客户端测试覆盖三类来源、错误与权限；check/probe:harness/probe:page 通过", "result": "pass", "evidence": "gates 与 03-evidence-original.png" },
     { "criterion": "03 的 UI 记录追加设计演进；EVIDENCE/ARCHITECTURE/OPERATIONS 与 Note 同步", "result": "pass", "evidence": "UI/UX 设计演进 03 实现记录；2026-12-17-evidence-open-by-route.md；文档同步" },
     { "criterion": "没有新增写入面、路径参数、会话内面板或追问入口；xlsx/远程来源不在本卡", "result": "pass", "evidence": "新路由只读并按当前证据集解析；未改 04/05/07 范围" }
   ],
   "gates": [
-    { "command": "node --test tests/engine/home.test.js", "exit": 0 },
-    { "command": "node --test tests/host/host-route.test.js", "exit": 0 },
-    { "command": "node --test tests/client/view-render.test.js", "exit": 0 },
+    { "command": "node --test tests/engine/home.test.ts", "exit": 0 },
+    { "command": "node --test tests/host/host-route.test.ts", "exit": 0 },
+    { "command": "node --test tests/client/view-render.test.ts", "exit": 0 },
     { "command": "pnpm test", "exit": 0 },
     { "command": "pnpm check", "exit": 0 },
     { "command": "pnpm probe:harness", "exit": 0 },

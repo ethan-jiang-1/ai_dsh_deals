@@ -1,6 +1,6 @@
 # tests/ · keyless 回归
 
-这里的测试依赖 Node 内置模块、仓库夹具和根 devDependencies（`yaml`，以及组件渲染用的 `react`/`react-dom`）；不调模型、不连网、不启真实 DSH。
+这里的测试是 TypeScript（`.test.ts`），依赖 Node 内置模块（Node 原生 TS stripping）、仓库夹具和根 devDependencies（`typescript`、`yaml`，以及组件渲染用的 `react`/`react-dom`）；不调模型、不连网、不启真实 DSH。`pnpm test` 会先 `pnpm build`，因为 client 测试读取编译后的 `lib/client/index.js`。
 
 | 目录 | 覆盖 |
 |---|---|
@@ -11,6 +11,6 @@
 | [checks/](checks/) | 门禁正反例：backlog issue/bug 形状与 evidence/审查、Agent Note 格式、开发宪章路由、被跟踪文件卫生、模块说明符扫描 |
 | [helpers/](helpers/) | 测试夹具生成器（如内存 xlsx 工作簿；不由测试运行器直接执行） |
 
-演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（`node --test "tests/**/*.test.js"`，递归发现 `tests/` 下的测试，包括根级文件）；`pnpm install` 安装根 devDependencies 后才能跑。
+演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（先编译，再 `node --test "tests/**/*.test.ts"`，递归发现 `tests/` 下的测试，包括根级文件）；`pnpm install` 安装根 devDependencies 后才能跑。
 
 keyless 测试不能证明真实浏览器渲染、真实 DSH 会话或真模型回答；这些表面记录在 [docs/verification/VERIFICATION.md](../docs/verification/VERIFICATION.md)，由 `probes/` 的真实边界探针与人工检查补充。

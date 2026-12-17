@@ -41,9 +41,9 @@ opened: 2026-12-17
 
 **开工：** 2026-12-17；用户要求按阶段一计划推进。范围：首页简报、证据抽屉、数据与口径、演示事实、刷新/空态与首页信任项；不动 02 的会话入口、03 的打开原文、04 的 Excel、05 的 L1、06 的节奏、07 的反馈埋点。
 
-**红：** 先写 `tests/client/view-render.test.js`（10 项）与 `tests/engine/home.test.js`、`tests/engine/overview.test.js`、`tests/host/host-route.test.js`、`tests/tools/harness.test.js` 的新断言；旧界面缺答案层、演示事实、数据抽屉与多报价状态（客户端 9 项失败），旧引擎/宿主缺 `demo` 字段、仍出现「最可能」、`start` 未设置 `DEALS_DEMO`（4 项失败）。见下方 gates 的当前绿结果。
+**红：** 先写 `tests/client/view-render.test.ts`（10 项）与 `tests/engine/home.test.ts`、`tests/engine/overview.test.ts`、`tests/host/host-route.test.ts`、`tests/tools/harness.test.ts` 的新断言；旧界面缺答案层、演示事实、数据抽屉与多报价状态（客户端 9 项失败），旧引擎/宿主缺 `demo` 字段、仍出现「最可能」、`start` 未设置 `DEALS_DEMO`（4 项失败）。见下方 gates 的当前绿结果。
 
-**变更：** `src/client/index.js` 重写为「本周三问」简报；`src/host/index.js` 与 `src/engine/home.js` 增加显式 `demo` 事实（`config.demo` / `DEALS_DEMO`，不按路径猜）；`src/engine/overview.js` 去掉无计算依据的「最可能」；`tools/harness.mjs` 在默认演示目录时设置 `DEALS_DEMO=1`；`probes/page-smoke.mjs` 增加真实页面首屏/数据抽屉/风险证据抽屉断言与可选截图；组件、引擎、宿主、harness 测试同步；DATA-CONTRACT/ARCHITECTURE/OPERATIONS/包 README/tools/probes README 与设计演进同步；真实页面截图在 [screenshots/](../../research/ux-ui-v1-prototype/screenshots/)。
+**变更：** `src/client/index.ts` 重写为「本周三问」简报；`src/host/index.ts` 与 `src/engine/home.ts` 增加显式 `demo` 事实（`config.demo` / `DEALS_DEMO`，不按路径猜）；`src/engine/overview.ts` 去掉无计算依据的「最可能」；`tools/harness.ts` 在默认演示目录时设置 `DEALS_DEMO=1`；`probes/page-smoke.ts` 增加真实页面首屏/数据抽屉/风险证据抽屉断言与可选截图；组件、引擎、宿主、harness 测试同步；DATA-CONTRACT/ARCHITECTURE/OPERATIONS/包 README/tools/probes README 与设计演进同步；真实页面截图在 [screenshots/](../../research/ux-ui-v1-prototype/screenshots/)。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
@@ -56,7 +56,7 @@ opened: 2026-12-17
 | 关闭与进度同变更更新；阶段一计划同步 | pass | 活跃/归档索引、ROADMAP、阶段一计划同步；本卡 `git mv` 归档 |
 | 更新 ARCHITECTURE 首页 UI 说明 | pass | ARCHITECTURE 新增「首页界面（01）」并更新 DSH 维度表 |
 
-**验证命令：** `node --test tests/client/view-render.test.js`（10/10）、`node --test tests/client/client-module.test.js`（3/3）、`pnpm test`（66/66）、`pnpm verify`、`pnpm check`、`pnpm probe:harness`、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` 均 exit 0。
+**验证命令：** `node --test tests/client/view-render.test.ts`（10/10）、`node --test tests/client/client-module.test.ts`（3/3）、`pnpm test`（66/66）、`pnpm verify`、`pnpm check`、`pnpm probe:harness`、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` 均 exit 0。
 
 审查：通过 — 自审（2026-12-17；范围：入口链、Host 响应新增 `demo` 字段、页面状态与只读边界、数据目录只在数据与口径、与 02/03/08 的边界）。
 
@@ -65,18 +65,18 @@ opened: 2026-12-17
 ```json issue-evidence
 {
   "changes": [
-    "packages/dsh-deals-butler/src/client/index.js",
-    "packages/dsh-deals-butler/src/host/index.js",
-    "packages/dsh-deals-butler/src/engine/home.js",
-    "packages/dsh-deals-butler/src/engine/overview.js",
-    "tools/harness.mjs",
-    "probes/page-smoke.mjs",
-    "tests/client/view-render.test.js",
-    "tests/client/client-module.test.js",
-    "tests/engine/home.test.js",
-    "tests/engine/overview.test.js",
-    "tests/host/host-route.test.js",
-    "tests/tools/harness.test.js",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "packages/dsh-deals-butler/src/host/index.ts",
+    "packages/dsh-deals-butler/src/engine/home.ts",
+    "packages/dsh-deals-butler/src/engine/overview.ts",
+    "tools/harness.ts",
+    "probes/page-smoke.ts",
+    "tests/client/view-render.test.ts",
+    "tests/client/client-module.test.ts",
+    "tests/engine/home.test.ts",
+    "tests/engine/overview.test.ts",
+    "tests/host/host-route.test.ts",
+    "tests/tools/harness.test.ts",
     "docs/design/DATA-CONTRACT.md",
     "docs/design/ARCHITECTURE.md",
     "docs/operations/OPERATIONS.md",
@@ -101,8 +101,8 @@ opened: 2026-12-17
     { "criterion": "更新 ARCHITECTURE 的首页 UI 说明并保留设计记录 01 条目", "result": "pass", "evidence": "ARCHITECTURE 新增首页界面（01）并更新 DSH 维度表" }
   ],
   "gates": [
-    { "command": "node --test tests/client/view-render.test.js", "exit": 0 },
-    { "command": "node --test tests/client/client-module.test.js", "exit": 0 },
+    { "command": "node --test tests/client/view-render.test.ts", "exit": 0 },
+    { "command": "node --test tests/client/client-module.test.ts", "exit": 0 },
     { "command": "pnpm test", "exit": 0 },
     { "command": "pnpm verify", "exit": 0 },
     { "command": "pnpm check", "exit": 0 },

@@ -23,7 +23,7 @@ opened: 2026-12-17
 
 ## 方案与取舍
 
-- **单一公司目录：** `DEALS_DATA_DIR` 是 V0.1 的统一设置；`tools/harness.mjs start` 未设置时指向仓库演示目录。Host `deals-butler` 行的 `dataDir` 保留为高级覆盖；若只设置它，owner 必须在 preset `deals-tools` 行镜像同一目录，否则不保证两边一致。
+- **单一公司目录：** `DEALS_DATA_DIR` 是 V0.1 的统一设置；`tools/harness.ts start` 未设置时指向仓库演示目录。Host `deals-butler` 行的 `dataDir` 保留为高级覆盖；若只设置它，owner 必须在 preset `deals-tools` 行镜像同一目录，否则不保证两边一致。
 - **会话工具解析顺序：** 调用参数 `dataDir`（只能工作区内）→ preset `deals-tools` 行 `config.dataDir` → `DEALS_DATA_DIR`（管理员受信任默认）→ `<workspace>/生意管家/`。环境变量不是模型可控参数。
 - **面板：** 保留 root `main`；V0.1 不做当前工作区自动发现、多公司/多工作区、会话内面板或直接追问入口。
 - **只读边界不变：** Host 路由仍不接受路径参数、不做写入；不改公共工具 schema；不把环境变量变成会话参数。
@@ -31,7 +31,7 @@ opened: 2026-12-17
 ## 验收标准
 
 - `DEALS_DATA_DIR` 设置时，首页 Host 路由与会话 `deals_*` 工具读同一目录；测试证明环境变量在 preset 配置之后、工作区回退之前生效。
-- `pnpm check`、`pnpm probe:harness` 绿；`tools/harness.mjs start` 未设置时仍指向演示目录。
+- `pnpm check`、`pnpm probe:harness` 绿；`tools/harness.ts start` 未设置时仍指向演示目录。
 - `DATA-CONTRACT`、`OPERATIONS`、`ARCHITECTURE`、根 `README` 的读取面描述一致，不再把「两本账」写成当前已知缺口。
 - 没有新增请求路径参数、写入面、对外动作、多公司/会话内面板或直接追问入口。
 - 若只设置 Host `dataDir` 而不镜像 preset 配置，文档明确说明两边不保证一致。
@@ -44,20 +44,20 @@ opened: 2026-12-17
 
 **开工：** 2026-12-17；范围：`DEALS_DATA_DIR` 回到会话工具读取面，仍保留工具参数与 preset 配置的优先级；同步文档、技能与 Note。不做多公司、当前工作区自动发现、会话内面板或直接追问入口。
 
-**红：** 先加 `tests/tools/tooling.test.js` 的新测试，证明 Host 路由与会话工具共享 `DEALS_DATA_DIR`：旧 tools 返回仓库工作区的 `生意管家/` 而不是临时 env 目录（1 项失败）；preset 配置优先与显式参数优先的断言通过。
+**红：** 先加 `tests/tools/tooling.test.ts` 的新测试，证明 Host 路由与会话工具共享 `DEALS_DATA_DIR`：旧 tools 返回仓库工作区的 `生意管家/` 而不是临时 env 目录（1 项失败）；preset 配置优先与显式参数优先的断言通过。
 
-**变更：** `src/tools/tooling.js` 在 preset 配置之后、工作区回退之前读取 `DEALS_DATA_DIR`（绝对路径或相对 Host 进程 cwd），更新模型可见的工具描述；`tests/tools/tooling.test.js` 增加 env 同源与优先级断言；[V0.1 单一公司数据目录](../../../notes/implemented/architecture/2026-12-17-single-company-data-directory.md) 从 proposed 搬到 implemented；DATA-CONTRACT / ARCHITECTURE / OPERATIONS / 根 README / 包 README / tools README / deals-workspace README / deals-data-contract skill 同步读取面描述；triggers 改为多公司/当前工作区触发；02 的 UI 记录（无 UI 变化）追加到设计演进。
+**变更：** `src/tools/tooling.ts` 在 preset 配置之后、工作区回退之前读取 `DEALS_DATA_DIR`（绝对路径或相对 Host 进程 cwd），更新模型可见的工具描述；`tests/tools/tooling.test.ts` 增加 env 同源与优先级断言；[V0.1 单一公司数据目录](../../../notes/implemented/architecture/2026-12-17-single-company-data-directory.md) 从 proposed 搬到 implemented；DATA-CONTRACT / ARCHITECTURE / OPERATIONS / 根 README / 包 README / tools README / deals-workspace README / deals-data-contract skill 同步读取面描述；triggers 改为多公司/当前工作区触发；02 的 UI 记录（无 UI 变化）追加到设计演进。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
 |---|---|---|
-| `DEALS_DATA_DIR` 设置时，Host 路由与会话 `deals_*` 工具读同一目录；测试证明 env 在 preset 配置之后、工作区回退之前生效 | pass | `tests/tools/tooling.test.js` 的 Host/tool 同源测试与 env/preset/显式参数优先级测试；临时 env 目录同时被 Host 路由与 `deals_scan` 读出 |
+| `DEALS_DATA_DIR` 设置时，Host 路由与会话 `deals_*` 工具读同一目录；测试证明 env 在 preset 配置之后、工作区回退之前生效 | pass | `tests/tools/tooling.test.ts` 的 Host/tool 同源测试与 env/preset/显式参数优先级测试；临时 env 目录同时被 Host 路由与 `deals_scan` 读出 |
 | `pnpm check`、`pnpm probe:harness` 绿；`start` 未设置时仍指向演示目录 | pass | `pnpm check` exit 0（68 tests）；`pnpm probe:harness` exit 0；既有 harness start 测试仍断言默认目录 |
 | 读取面描述一致，不再把「两本账」写成当前已知缺口 | pass | DATA-CONTRACT、OPERATIONS、ARCHITECTURE、根 README、包 README、tools README、skill 与 Note 同步 |
 | 没有新增请求路径参数、写入面、对外动作、多公司/会话内面板或直接追问入口 | pass | 只改工具默认目录解析与描述；无新路由参数、无写入或 UI 变化 |
 | 只设置 Host `dataDir` 而不镜像 preset 配置时，文档明确说明不保证一致 | pass | DATA-CONTRACT、ARCHITECTURE、OPERATIONS、根 README、包 README、tools README 均写明需镜像 preset 行或环境变量 |
 
-**验证命令：** `node --test tests/tools/tooling.test.js`（4/4）、`pnpm test`（68/68）、`pnpm check`、`pnpm probe:harness` 均 exit 0。
+**验证命令：** `node --test tests/tools/tooling.test.ts`（4/4）、`pnpm test`（68/68）、`pnpm check`、`pnpm probe:harness` 均 exit 0。
 
 审查：通过 — 自审（2026-12-17；范围：工具默认目录优先级、管理员 env 信任边界、显式参数仍受工作区限制、文档与技能同步、无公共 schema 字段变化）。
 
@@ -66,8 +66,8 @@ opened: 2026-12-17
 ```json issue-evidence
 {
   "changes": [
-    "packages/dsh-deals-butler/src/tools/tooling.js",
-    "tests/tools/tooling.test.js",
+    "packages/dsh-deals-butler/src/tools/tooling.ts",
+    "tests/tools/tooling.test.ts",
     "notes/implemented/architecture/2026-12-17-single-company-data-directory.md",
     "docs/design/DATA-CONTRACT.md",
     "docs/design/ARCHITECTURE.md",
@@ -81,14 +81,14 @@ opened: 2026-12-17
     "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
   ],
   "criteria": [
-    { "criterion": "DEALS_DATA_DIR 设置时 Host 路由与会话 deals_* 工具读同一目录；env 在 preset 配置之后、工作区回退之前生效", "result": "pass", "evidence": "tests/tools/tooling.test.js 的共享目录测试与优先级测试；临时 env 目录同时被 Host 路由与 deals_scan 读出" },
+    { "criterion": "DEALS_DATA_DIR 设置时 Host 路由与会话 deals_* 工具读同一目录；env 在 preset 配置之后、工作区回退之前生效", "result": "pass", "evidence": "tests/tools/tooling.test.ts 的共享目录测试与优先级测试；临时 env 目录同时被 Host 路由与 deals_scan 读出" },
     { "criterion": "pnpm check、pnpm probe:harness 绿；start 未设置时仍指向演示目录", "result": "pass", "evidence": "pnpm check exit 0（68 tests）；pnpm probe:harness exit 0；harness start 默认目录测试保留" },
     { "criterion": "读取面描述一致，不再把两本账写成当前已知缺口", "result": "pass", "evidence": "DATA-CONTRACT、OPERATIONS、ARCHITECTURE、根 README、包 README、tools README、skill 与 implemented Note 同步" },
     { "criterion": "没有新增请求路径参数、写入面、对外动作、多公司/会话内面板或直接追问入口", "result": "pass", "evidence": "只改工具默认目录解析与描述；无新路由参数、无写入或 UI 变化" },
     { "criterion": "只设置 Host dataDir 而不镜像 preset 配置时文档明确说明不保证一致", "result": "pass", "evidence": "DATA-CONTRACT、ARCHITECTURE、OPERATIONS、根 README、包 README、tools README 的说明" }
   ],
   "gates": [
-    { "command": "node --test tests/tools/tooling.test.js", "exit": 0 },
+    { "command": "node --test tests/tools/tooling.test.ts", "exit": 0 },
     { "command": "pnpm test", "exit": 0 },
     { "command": "pnpm check", "exit": 0 },
     { "command": "pnpm probe:harness", "exit": 0 }

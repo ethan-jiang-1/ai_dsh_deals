@@ -1,6 +1,6 @@
 # 数据与计算合同
 
-> V0.1 的 L0 数据目录、字段、规则与计算口径。实现正本是 `packages/dsh-deals-butler/src/engine/`；改字段或算法时同变更更新本文件、`tests/` 和 `table-specs.js`。
+> V0.1 的 L0 数据目录、字段、规则与计算口径。实现正本是 `packages/dsh-deals-butler/src/engine/`；改字段或算法时同变更更新本文件、`tests/` 和 `table-specs.ts`。
 
 ## 目录与读取面
 
@@ -29,8 +29,8 @@
 | 首页面板（Host `/deals-butler/snapshot`） | 专用 profile 的 Host `deals-butler` 行 `config.dataDir`；环境变量 `DEALS_DATA_DIR` | `config.dataDir` → `DEALS_DATA_DIR` → 仓库演示目录（存在才用） → `<Host cwd>/生意管家`（存在才用） → 仓库演示目录路径（可能不存在） |
 | 会话 `deals_*` 工具 | 调用参数 `dataDir`；preset `deals-tools` 行 `config.dataDir`；环境变量 `DEALS_DATA_DIR`；会话工作区 | 调用参数（只能工作区内相对路径） → preset `deals-tools` 行 `config.dataDir`（相对路径受工作区约束；管理员绝对路径受信任） → `DEALS_DATA_DIR`（管理员受信任默认） → `<workspace>/生意管家/` |
 
-- `tools/harness.mjs start` 在未设置 `DEALS_DATA_DIR` 时把它设为仓库演示目录，所以本仓 harness 的首页有演示数据；其他启动方式请显式设置环境变量或由管理员配置 Host 行 `dataDir`，不要依赖回退路径。
-- 演示标记是显式事实，不按路径猜：首页 Host 路由读取 `deals-butler` 行 `config.demo`（true/false）或环境变量 `DEALS_DEMO`（`1`/`true`/`yes`/`on` 为真，其余为假）；`buildHomeSnapshot` 输出 `demo` 字段。`tools/harness.mjs start` 在把 `DEALS_DATA_DIR` 默认指向演示目录时同时设置 `DEALS_DEMO=1`；显式设置 `DEALS_DATA_DIR` 时由管理员决定是否设置。面板仅在 `demo` 为真时显示演示横幅。
+- `tools/harness.ts start` 在未设置 `DEALS_DATA_DIR` 时把它设为仓库演示目录，所以本仓 harness 的首页有演示数据；其他启动方式请显式设置环境变量或由管理员配置 Host 行 `dataDir`，不要依赖回退路径。
+- 演示标记是显式事实，不按路径猜：首页 Host 路由读取 `deals-butler` 行 `config.demo`（true/false）或环境变量 `DEALS_DEMO`（`1`/`true`/`yes`/`on` 为真，其余为假）；`buildHomeSnapshot` 输出 `demo` 字段。`tools/harness.ts start` 在把 `DEALS_DATA_DIR` 默认指向演示目录时同时设置 `DEALS_DEMO=1`；显式设置 `DEALS_DATA_DIR` 时由管理员决定是否设置。面板仅在 `demo` 为真时显示演示横幅。
 - Host 行、`DEALS_DATA_DIR` 与 preset 的绝对 `dataDir` 按 Host 进程 cwd/绝对路径解析；工具显式参数只能在工作区内解析。管理员在专用 profile 修改 Host 行或 `deals-tools` 行属于 profile 管理操作，开发 agent 不手改 profile。面板路由不接受请求中的路径参数。
 - V0.1 用 `DEALS_DATA_DIR` 作为两个读取面的统一设置：设置它时首页和会话工具读同一目录（除非工具参数或 preset `config.dataDir` 覆盖）。如果只设置 Host `dataDir` 而不镜像 preset `config.dataDir` 或 `DEALS_DATA_DIR`，两边仍不保证一致；文档与 `deals_*` 返回的数据目录可用于核对。决定见 [V0.1 单一公司数据目录](../../notes/implemented/architecture/2026-12-17-single-company-data-directory.md)。
 - L0 直读 CSV、同名 `.xlsx`（受限）、JSON 与 Markdown；xlsx 的支持与拒绝条件见 [同名 `.xlsx` 工作簿](#同名-xlsx-工作簿)。L1 只读本地导出，见 [L1 本地只读导出](#l1-本地只读导出)。
@@ -112,7 +112,7 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 
 - **重复 ID：** 同一张表里重复的商机ID/报价ID，`deals_overview`/`deals_health`/`deals_quote` 只取第一行，后续行忽略并写入对应 `unknowns`（`商机表`/`报价单`）；`deals_scan` 仍报告原始行数。重复行不参与金额、风险或报价计算。
 - **规则警告：** `deals_overview`/`deals_health`/`deals_quote` 都携带 `rulesSource`/`rulesWarnings`；工具文本与数据与口径显示。非法 JSON、越界数值、未知键按默认值处理并给警告，不静默。
-- **异常隔离：** 坏信号/互动行只影响相关风险并降为待核实；坏报价进入 `invalidQuotes`，不阻塞其他报价；证据来源不能是中间表/快照，也不能经符号链接逃出数据目录；重复 ID、规则域、符号链接、报价边界与回放事实有回归测试（`tests/engine/hardening.test.js`、`tests/engine/rules.test.js` 等）。
+- **异常隔离：** 坏信号/互动行只影响相关风险并降为待核实；坏报价进入 `invalidQuotes`，不阻塞其他报价；证据来源不能是中间表/快照，也不能经符号链接逃出数据目录；重复 ID、规则域、符号链接、报价边界与回放事实有回归测试（`tests/engine/hardening.test.ts`、`tests/engine/rules.test.ts` 等）。
 
 ## 规则文件 `规则.json`
 

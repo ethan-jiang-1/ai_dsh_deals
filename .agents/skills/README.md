@@ -10,5 +10,6 @@
 | [deals-bug-fix](deals-bug-fix/SKILL.md) | 缺陷通道：排查中 → 修复就绪 → 修复落地 → 已修 |
 | [deals-gates](deals-gates/SKILL.md) | 按改动表面选择门禁，说明每个门禁证明/不证明什么 |
 | [deals-tdd-bdd](deals-tdd-bdd/SKILL.md) | 改代码或 agent 行为前先写红样例/BDD 场景；见开发宪章 |
+| [deals-run](deals-run/SKILL.md) | 启动/重启独立 harness，报告可打开的 URL，区分演示与真实数据 |
 
 规则见 [AGENTS.md](AGENTS.md)；技能 frontmatter 与大小由 `pnpm verify` 校验。

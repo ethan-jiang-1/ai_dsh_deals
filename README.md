@@ -13,13 +13,14 @@
 ## 当前交付
 
 - 一个可安装的 DSH bundle：`packages/dsh-deals-butler`
-  - 侧栏「生意管家」三问首页（`main` 面板）
+  - 「生意管家」三问首页（`main` 面板；启动时默认选中，侧栏可切换）
   - agent preset「生意管家」：只读 fs、随包 skills、`deals_*` 工具
   - owner-only 只读 Host 路由 `/deals-butler/snapshot` 与 `/deals-butler/evidence`（证据抽屉按 ID 打开原文）
   - 双语 Plugin Manager 元数据与图标
 - 确定性引擎：CSV 与受限 `.xlsx` 解析、M1 生意总览、M2 商机体检、M5 报价算账、L1 本地导出关键词派生、周快照、证据校验与原文读取
 - L0/L1 演示工作区：`deals-workspace/`
-- 独立 harness 启动脚本：`node tools/harness.mjs setup` / `start`（隔离的 `DSH_HOME` 与专用 profile，不修改全局 DSH profile）
+- 独立 harness：`pnpm harness setup` 建好隔离的 `DSH_HOME` 与专用 profile，`pnpm start` 启动并直接进入首页（自动选端口、不自动打开浏览器、不修改全局 DSH profile）
+- 仓库源码全部 TypeScript；`pnpm build` 生成 DSH 加载的 `lib/`（构建产物，gitignored）
 - 周节奏创建流程：`deals-weekly` skill / OPERATIONS 写明专用会话 `this_session` 与三条时间；隔离 schedule 探针；不自动创建真实任务
 - 验收指标：V0.1 纸面/JSON 模板与只读统计工具；不自动记录点击/采纳、不落本地账本、不做仪表盘
 - 文档、DSH 原生 Agent Notes、术语表、运行时单测与仓库结构检查
@@ -28,28 +29,34 @@
 
 这里的「不要求老板填表」是指不新增业务录入动作；本地 `原始资料/L1/` 的会议纪要/邮件导出已能由引擎按关键词规则只读派生信号与互动（见 [L1 采证边界](_backlog/_archived/settled_issues/2026-12-17-05-l1-evidence-intake.md)）。邮箱/飞书连接器与真实来源授权仍未接入，所以它还不是端到端零录入的产品。
 
-发布暂存：`node tools/build-dist.mjs` 生成 `_dist/`（可安装 bundle 目录、npm 风格 TGZ、发布 README 与 `SHA256SUMS`）；见 [_dist/README.md](_dist/README.md)。私有仓，不对外发布。
+发布暂存：`pnpm build:dist` 生成 `_dist/`（可安装 bundle 目录、npm 风格 TGZ、发布 README 与 `SHA256SUMS`）；见 [_dist/README.md](_dist/README.md)。私有仓，不对外发布。
 
 ## 快速开始
 
-需要已安装的 DSH（当前按 `0.3.0-rc.2` 验证）与 Node `>=22.19`；本机命令行可用 `pnpm`。
+需要已安装的 DSH（当前按 `0.3.0-rc.2` 验证）与 Node `>=22.19`；本机命令行可用 `pnpm`。源码是 TypeScript，先安装根依赖（构建用 TypeScript，运行时插件无外部依赖）：
 
 ```sh
-# 1. 建一个专用 harness：本地 DSH_HOME + 专用 profile + 本仓插件
-node tools/harness.mjs setup
+pnpm install
 
-# 2. 启动
-node tools/harness.mjs start
+# 1. 建一个专用 harness：本地 DSH_HOME + 专用 profile + 本仓插件（首次）
+pnpm harness setup
+
+# 2. 启动；自动选空闲端口并打印 URL（不自动打开浏览器）
+pnpm start
 ```
 
-`start` 是前台长驻 Web 服务；自动化请放后台或另一个终端。默认 harness 在 `runtime/harness-home/`，有自己的 `DSH_HOME` 与 `business-butler` profile，不触碰全局 profile；`start` 未设 `DEALS_DATA_DIR` 时指向仓库演示目录。看真实数据设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。复用自己 DSH home 的登录态需用户明确授权并指定专用 profile；`web`/`desktop`/`sdk` 等 shipped profile 始终拒绝。更多安装、排障与回退见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
+`pnpm harness setup` 与 `pnpm start` 都会先 `pnpm build`。若直接运行 `node tools/harness.ts`，请先自己跑 `pnpm build`。手写源码、测试、工具和探针只收 `.ts`/`.d.ts`；DSH 插件要加载的 JS 是 `lib/` 构建产物，不提交、不手改。
 
-启动后打开终端打印的本机 URL；侧栏出现「生意管家」。新建会话时 Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
+`start` 是前台长驻 Web 服务；默认不打开浏览器，只打印本机 URL，需要自动打开时用 `pnpm start --open`。自动化请放后台或另一个终端。它默认用系统分配的空闲端口，不抢占本机其他 DSH 的端口；需要固定端口时用 `pnpm start --port <port>`。默认 harness 在 `runtime/harness-home/`，有自己的 `DSH_HOME` 与 `business-butler` profile，不触碰全局 profile；`start` 未设 `DEALS_DATA_DIR` 时指向仓库演示目录。看真实数据设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。复用自己 DSH home 的登录态需用户明确授权并指定专用 profile；`web`/`desktop`/`sdk` 等 shipped profile 始终拒绝。更多安装、排障与回退见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
+
+harness 的 `start` 会叠加 `tools/harness.patch.yml`，不自动弹出模型登录引导；打开修复后的 URL 首屏就是「本周三问」首页。要跑模型会话仍在设置里登录或配置 API key。更新插件文件后先重跑 `pnpm harness setup`（会重新安装本包），再重启 harness。
+
+打开终端打印的本机 URL；首屏是「生意管家」首页，侧栏也能切换。新建会话时 Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
 
 ### 不用页面，先在终端看演示
 
 ```sh
-node tools/demo.mjs --asOf 2026-12-17
+node tools/demo.ts --asOf 2026-12-17
 ```
 
 它会用演示数据打印三问结果、证据和必须谈的条款。
@@ -57,8 +64,10 @@ node tools/demo.mjs --asOf 2026-12-17
 ### 开发验证
 
 ```sh
-pnpm install                 # 首次运行：装门禁用的 YAML 与组件测试用 React/ReactDOM（插件运行时无依赖）
-pnpm check                   # test + verify + gate-negative 的完整本地门禁
+pnpm install                 # 首次运行：TypeScript 编译器、YAML、React/ReactDOM（插件运行时无依赖）
+pnpm typecheck               # 全部 TS 源的类型检查
+pnpm build                   # 编译插件与探针到 gitignored lib/
+pnpm check                   # typecheck + test + verify + gate-negative 的完整本地门禁
 pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性（需要已安装 DSH）
 pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面渲染探针（需要 DSH 与 Chrome）
 ```
@@ -93,7 +102,7 @@ pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面�
 | `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
 | `checks/` | 质量门禁：布局、YAML patch、bundle/preset、skills、链接、notes、backlog、被跟踪文件卫生 |
 | `tests/` | keyless 回归：引擎/工具/Host/client/checks |
-| `probes/` | 运行态探针：`harness-smoke.mjs`、`page-smoke.mjs` 与 `harness-preset-probe/` |
+| `probes/` | 运行态探针：`harness-smoke.ts`、`page-smoke.ts` 与 `harness-preset-probe/` |
 | `tools/` | 独立 harness 启动与终端演示 |
 | `runtime/` | 运行残留（harness `DSH_HOME`、日志），gitignored |
 | `snapshots/` | 可回放的证据资产位置（当前仅 README，尚无资产） |

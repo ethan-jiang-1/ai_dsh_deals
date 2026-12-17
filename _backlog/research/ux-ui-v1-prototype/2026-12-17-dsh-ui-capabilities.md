@@ -34,9 +34,9 @@ intent: DSH 0.3.0-rc.2 界面载体、导航与会话能力的第一版 UX/UI �
 ## 1. 主面板与侧栏
 
 - `main` 是 root 作用域的 keyed slot，注册字段只有必填 `key`；catalog 写明「The reserved `conversation` key hosts the Conversation; other keys receive no Session binding.」（live `Slots.listSubTree(root="main")`）。`main` 的 owner props 为空；标准 props 含 `useSessions`、`useWorkspaces`、`usePanelInfo`、`useResource`、`useTheme` 等，但不含 `useSession`/`useChat`/`sessionId`（`docs/subsystems/slots.md:145-170`）。
-- 当前插件在 `main` 注册 `key: 'deals'`，并注册 `sidebar.panellist` 的 `id: 'deals'`、`order: 5`、`label: () => t('panel')`；`main` 注册不带 owner props（`packages/dsh-deals-butler/src/client/index.js:1079-1090`）。
+- 当前插件在 `main` 注册 `key: 'deals'`，并注册 `sidebar.panellist` 的 `id: 'deals'`、`order: 5`、`label: () => t('panel')`；`main` 注册不带 owner props（`packages/dsh-deals-butler/src/client/index.ts:1079-1090`）。
 - `sidebar.panellist` 是 root 作用域的 list slot，注册字段 `id`、`order`、`label`；侧栏自己拥有按钮，label 是可见文字、可访问名和折叠态 tooltip。其组件收到的 owner props 是 `{ size: number; active: boolean }`（`SidebarPanelIconOwnerProps`）。同一 `id` 指向 `main` 的对应 key；选一个没有 `main` 注册的 id 会抛错且不改变选择。没有任何 panel 注册时，整段导航列表不渲染（`dsh-client-ui-sidebar/README.md:42-46`；`src/client/contract/slots.ts:50-61,115-129`）。
-- 当前插件给 `sidebar.panellist` 注册的组件是 `Icon({ size = 16 })`，只用了 `size`，没有用 `active`（`.../client/index.js:602,1090`）。
+- 当前插件给 `sidebar.panellist` 注册的组件是 `Icon({ size = 16 })`，只用了 `size`，没有用 `active`（`.../client/index.ts:602,1090`）。
 - 图标没有单独的 metadata 字段：`sidebar.panel.icon` Factory 拥有 `sidebar.panellist` 列表，按 `id`、`size`、`active` 渲染已注册组件，侧栏行与 More 菜单共用（`sidebar/README.md:85`；`docs/subsystems/slots.md:13`）。label 只用于行标题/可访问名，图标完全由组件决定。
 - `sidebar.panellist.trailing` 是 root 作用域的 list slot，`inline: true`，用同一个 panel `id` 注册，owner props 是 `{ wide: boolean; active: boolean }`。catalog 与 README 都明确：它是「非交互」的行内内容（例如计数），渲染在行按钮内部，文字会成为按钮的可访问描述，装饰部分必须 `aria-hidden`，不能包含可交互元素；展开时排在标题后、悬停让位给 unpin 操作，折叠 rail 时叠在图标右上角（`sidebar/README.md:44`；`sidebar/src/client/contract/slots.ts:53-61,123-129`；live `Slots.listSubTree(root="sidebar.panellist.trailing")`）。当前插件未注册。
 - 若要给侧栏加「More」菜单，应使用 `sidebar.panellist.actions`（root list）；但一旦有注册，侧栏会出现 More 且普通面板可被 unpin，行内会出现 unpin 操作（`sidebar/README.md:46`）。第一版不必碰。
@@ -59,7 +59,7 @@ intent: DSH 0.3.0-rc.2 界面载体、导航与会话能力的第一版 UX/UI �
 ## 3. 证据文件打开
 
 - **root 面板没有可用的宿主文件查看器 API。** 右侧栏的 `ctx.sidebarRight`（`openResource` / `openTab` / `openContent`）全部操作「on-screen Session」；`mounted` 在全局 `main` 面板占据主列时为 `undefined`，`openResource`/`openTab` 在无 Session surface 时抛 `sidebarRight: no session surface is mounted`。`rightbar.session` 也只在 Conversation 被选中时渲染；README 明确「No surface without a session. State is keyed by session id, so the hero screen shows nothing on the right.」（`dsh-client-ui-sidebar-right/src/client/service.ts:224-234,402-407,918-925`；`README.md:63,154`；`dsh-client-ui-layout/README.md:65`）。
-- `workspaceFiles` 是 Host 服务，但每个方法都把 Session 身份带上 wire：`remote.workspaceFiles.read(sessionId, path, range, signal)`、`stat`、`readBytes`、`list`、`search`、`changes`。文件资源地址是 `dsh-resource://file/session/<sessionId>/<path>`；`absolute/<path>` 没有授权 Session，会以 `workspace-file/unknown-workspace` 失败（`dsh-api-workspace-files/README.md:28,39,95-97`）。Client 侧 `useResource<'file'>(address)` 也依赖该地址（标准 prop 可见，但 root 面板没有 Session 绑定）。因此 root 面板若想读证据文件，要么让用户/插件先确定一个授权 Session id（不属于 root 面板的天然上下文），要么由插件自己的 Host 路由提供内容；后者正是当前 `/deals-butler/snapshot` 的做法（`packages/dsh-deals-butler/src/host/index.js:52-108`）。
+- `workspaceFiles` 是 Host 服务，但每个方法都把 Session 身份带上 wire：`remote.workspaceFiles.read(sessionId, path, range, signal)`、`stat`、`readBytes`、`list`、`search`、`changes`。文件资源地址是 `dsh-resource://file/session/<sessionId>/<path>`；`absolute/<path>` 没有授权 Session，会以 `workspace-file/unknown-workspace` 失败（`dsh-api-workspace-files/README.md:28,39,95-97`）。Client 侧 `useResource<'file'>(address)` 也依赖该地址（标准 prop 可见，但 root 面板没有 Session 绑定）。因此 root 面板若想读证据文件，要么让用户/插件先确定一个授权 Session id（不属于 root 面板的天然上下文），要么由插件自己的 Host 路由提供内容；后者正是当前 `/deals-butler/snapshot` 的做法（`packages/dsh-deals-butler/src/host/index.ts:52-108`）。
 - **会话内**有文件打开能力：Chat 节点与 toolview 的 owner props 都含 `openFile(path, options?)`，Chat 的实现是 `fileAddressFor(sessionId, directory, path)` 后调用 `ctx.sidebarRight.openResource(url)`（`dsh-client-ui-chat/src/client/apply.ts:284-300`；`.../contract/slots.ts:63,251,358`；`dsh-client-ui-tool/README.md:40-54`）。另有 `deliverables.file.actions`（session list）用于按授权的 Session 事件坐标打开交付文件，以及 `sidebar.right.pane.tab` 的 `files` 页面与 `sidebar.files.*` Factory（`dsh-client-ui-deliverables/README.md`；`dsh-client-ui-sidebar-files/README.md`）。这些都不是 root 面板能直接调用的。
 - 原生打开：`remote.desktopFiles.open({ path, action? })`（以及 `applications`、`canOpen`）可把已校验的 Host 路径交给桌面应用，仅桌面可用且要求文件系统映射；它不是产品内文件预览（`dsh-api-workspace-files/README.md:39,93-101`；`dsh-client-ui-open-in-app/src/client/index.ts:49`）。
 - 结论：v1 的证据查看若要留在 root 面板，必须在面板内自绘（或放进 root 作用域的 `shell.overlay` 浮层），内容由插件 Host 路由提供；无法调用宿主右侧栏文件预览。
@@ -92,7 +92,7 @@ intent: DSH 0.3.0-rc.2 界面载体、导航与会话能力的第一版 UX/UI �
 - `cordis_inspect` client `Theme.listTokens` 当前返回 14 个颜色 token，全部 `requiresLightAndDark: true`：`--dsw-alias-bg-base`、`--dsw-alias-bg-layer-1`、`--dsw-alias-bg-layer-2`、`--dsw-alias-bg-overlay`、`--dsw-alias-border-l1`、`--dsw-alias-border-l2`、`--dsw-alias-brand-primary`、`--dsw-alias-label-primary`、`--dsw-alias-label-secondary`、`--dsw-alias-state-error-primary`、`--dsw-alias-state-idle-primary`、`--dsw-alias-state-success-primary`、`--dsw-alias-state-warn-primary`、`--dsw-specific-sidebar-fill`。列表只含颜色，不含字号、间距或圆角 token。
 - 指导：插件应使用 `--dsw-alias-*` 主题 token，字面颜色只用于 artwork；复制同类宿主页面的间距、字号与行模式；不要 `require('@deepseek-ai/dsh-client-ui-primitives')` 或其他 Client 包，自己写控件并沿用 `--dsw-alias-*`；不要用 iframe 嵌入 Host 提供的 HTML 页（会丢主题 token、明暗切换与 `ctx.locale`）；不要替换应用根或向 `document.body` 追加第二个应用（`references/practices.md:31-38`；`references/ui-plugin.md:9-13`；`references/verification.md:5-7`）。
 - `ui-theme` 提供主题/字号/字体设置，并发布 `--dsh-content-font-size`、`--dsh-code-font-size`、`--dsh-font-family-*` 等；字体字号由宿主设置控制（`dsh-client-ui-theme/README.md:28,34,68,92`）。主题 README 引用的 `docs/web-styling.md` 在本 npm 安装中未随包提供，无法核对其中圆角/间距细节。
-- 当前插件使用的 CSS 变量：12 个 `--dsw-alias-*`（均在 token 列表内）加 `--dsh-frame-top-clearance`。后者不是颜色 token，是 layout 在根元素上发布的框架顶部预留高度（macOS 48px / Windows 标题栏高度），供 main 面板里的入口页做顶部内边距（`dsh-client-ui-layout/README.md:43,47`；`AppFrame.module.css:102-114`）。当前插件没有字面颜色；字号使用 10.5–26px 的字面 px，未接 `--dsh-content-font-size`，因此宿主字号设置不会缩放该页面（据 `.../client/index.js:204-511` 与 theme README 推断）。
+- 当前插件使用的 CSS 变量：12 个 `--dsw-alias-*`（均在 token 列表内）加 `--dsh-frame-top-clearance`。后者不是颜色 token，是 layout 在根元素上发布的框架顶部预留高度（macOS 48px / Windows 标题栏高度），供 main 面板里的入口页做顶部内边距（`dsh-client-ui-layout/README.md:43,47`；`AppFrame.module.css:102-114`）。当前插件没有字面颜色；字号使用 10.5–26px 的字面 px，未接 `--dsh-content-font-size`，因此宿主字号设置不会缩放该页面（据 `.../client/index.ts:204-511` 与 theme README 推断）。
 
 ## 7. 约束
 
@@ -107,15 +107,15 @@ intent: DSH 0.3.0-rc.2 界面载体、导航与会话能力的第一版 UX/UI �
 
 ## 当前插件现状（对照）
 
-- Client：`window.__ModuleLoader__.load({ id: '@local/dsh-deals-butler', ... })`；`inject: ['slots','locale']`；在 `main` 注册 `key: 'deals'`，在 `sidebar.panellist` 注册 `id: 'deals'`、`order: 5`、`label` 与 `Icon` 组件；未使用 `sidebar.panellist.trailing`，未注册任何会话槽位或 toolview（`packages/dsh-deals-butler/src/client/index.js:1-6,1072-1091`）。
-- Host：`ctx.webServer.register` 一个 `kind: 'exact'`、`auth: 'required'`、owner-only 的只读 GET `/deals-butler/snapshot`，不接收路径参数，不写回（`packages/dsh-deals-butler/src/host/index.js:52-108`）。这是 root 面板当前唯一的数据入口。
-- 面板页脚只有「需要解释或追问时，在新会话里选择『生意管家』」的静态文案（`.../client/index.js:184,1009-1013`），没有调用 `uiWorkspace` 的代码。
+- Client：`window.__ModuleLoader__.load({ id: '@local/dsh-deals-butler', ... })`；`inject: ['slots','locale']`；在 `main` 注册 `key: 'deals'`，在 `sidebar.panellist` 注册 `id: 'deals'`、`order: 5`、`label` 与 `Icon` 组件；未使用 `sidebar.panellist.trailing`，未注册任何会话槽位或 toolview（`packages/dsh-deals-butler/src/client/index.ts:1-6,1072-1091`）。
+- Host：`ctx.webServer.register` 一个 `kind: 'exact'`、`auth: 'required'`、owner-only 的只读 GET `/deals-butler/snapshot`，不接收路径参数，不写回（`packages/dsh-deals-butler/src/host/index.ts:52-108`）。这是 root 面板当前唯一的数据入口。
+- 面板页脚只有「需要解释或追问时，在新会话里选择『生意管家』」的静态文案（`.../client/index.ts:184,1009-1013`），没有调用 `uiWorkspace` 的代码。
 - 客户端清单 `dsh.client`：`platform: 'web'`、`immediately: true`、`inject` 顺序依赖 locale/layout/sidebar；`./client` 导出在 `package.json:38-46`。未使用 iframe。
 
 ## 对第一版 UX/UI 的含义（事实层面，不做视觉方案）
 
 - 三问周报放 root `main` 面板是 DSH 现有机制的常规用法；当前实现已经覆盖主面板、侧栏入口、owner-only Host 路由与双语。
-- 当前页脚只有文案「需要解释或追问时，在新会话里选择『生意管家』」（`client/index.js:184,1009-1013`），没有可点击的会话入口。若第一版要「问管家」，可用 `ctx.uiWorkspace.startSession(undefined, { agentPreset: 'deals', prompt, whenDraftExists: 'replace' })` 之类的跳转+预填，而不是嵌入聊天；若需要拿到新会话 id，用 `connectWorkspace`/`openWorkspace`。工作区可通过 `useWorkspaces` 选择后显式传入。
+- 当前页脚只有文案「需要解释或追问时，在新会话里选择『生意管家』」（`client/index.ts:184,1009-1013`），没有可点击的会话入口。若第一版要「问管家」，可用 `ctx.uiWorkspace.startSession(undefined, { agentPreset: 'deals', prompt, whenDraftExists: 'replace' })` 之类的跳转+预填，而不是嵌入聊天；若需要拿到新会话 id，用 `connectWorkspace`/`openWorkspace`。工作区可通过 `useWorkspaces` 选择后显式传入。
 - 证据查看若要一键打开原文，第一版只能做成面板内证据抽屉/浮层，文件内容需由插件 Host 路由提供（或先建立会话再用 session 授权读取）；不能承诺打开宿主右侧栏文件预览。
 - 侧栏可加一个非交互计数/状态（`sidebar.panellist.trailing`），但它不能点击；交互入口只能是侧栏的 panel 行本身或面板内按钮。
 - 将来若要在会话里呈现三问富卡片，用 `tool.call.toolview` 以 `deals_*` wire name 注册是文档化路径；需要从 `block` 的 `args`、`content`、`meta` 取数据并处理 preparing/start/result 三个阶段。

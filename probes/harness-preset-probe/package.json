@@ -3,10 +3,10 @@
   "version": "0.0.2",
   "private": true,
   "type": "module",
-  "description": "Probe bundle used by probes/harness-smoke.mjs to read the preset roster and preset-scoped skill catalog through the Host API.",
-  "main": "./index.js",
+  "description": "Probe bundle used by probes/harness-smoke.ts to read the preset roster and preset-scoped skill catalog through the Host API.",
+  "main": "./lib/index.js",
   "exports": {
-    ".": "./index.js"
+    ".": "./lib/index.js"
   },
   "engines": {
     "dsh": "^0.3.0-rc.2",

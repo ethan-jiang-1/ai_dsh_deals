@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const pluginDir = join(repoRoot, 'packages', 'dsh-deals-butler')
+const defaultHome = join(repoRoot, 'runtime', 'harness-home')
+const defaultProfile = 'business-butler'
+const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
+const harnessOverlay = join(repoRoot, 'tools', 'harness.patch.yml')
+const pluginPackageName = JSON.parse(readFileSync(join(pluginDir, 'package.json'), 'utf8')).name
+// Shipped DSH profile templates plus the Electron-owned desktop profile and the
+// CLI's management command name. These are never valid targets for this tool.
+const reservedProfiles = new Set(['web', 'headless', 'acp', 'sdk', 'sdk-preset', 'sdk-minimal', 'cua-mcp', 'desktop', 'plugin', 'tui'])
+
+function usage() {
+  console.log(`Usage:
+  node tools/harness.ts setup [--profile <name>] [--home <dir>] [--reuse-existing]
+  node tools/harness.ts start [--profile <name>] [--home <dir>] [--port <port>] [--open]
+
+setup  Create the dedicated harness profile (from the shipped web template)
+       and install this workspace's plugin into it. Refuses to replace an
+       existing profile directory. An existing profile in a shared DSH home
+       is modified only with explicit --reuse-existing; shipped DSH profiles
+       (web, desktop, sdk, ...) are always refused.
+start  Start that dedicated harness. Uses an OS-assigned free port unless
+       --port is passed, so another DSH Web UI can keep its port. It prints
+       the URL without opening a browser; pass --open to open the default
+       browser. Applies tools/harness.patch.yml to keep the landing view clear
+       of automatic model-credential onboarding.
+
+Defaults: profile=${defaultProfile}, home=${defaultHome}
+The default home is isolated under this repository; re-running setup there
+updates its own harness without --reuse-existing.`)
+}
+
+function expandHome(value) {
+  if (value === '~') return process.env.HOME ?? value
+  if (value.startsWith('~/')) return join(process.env.HOME ?? '', value.slice(2))
+  return value
+}
+
+function resolveHome(value) {
+  return resolve(isAbsolute(value) ? value : join(repoRoot, value))
+}
+
+const { values, positionals } = parseArgs({
+  options: {
+    profile: { type: 'string' },
+    home: { type: 'string' },
+    'reuse-existing': { type: 'boolean' },
+    port: { type: 'string' },
+    open: { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
+  },
+  allowPositionals: true,
+})
+
+if (values.help || positionals.length === 0) {
+  usage()
+  process.exit(values.help ? 0 : 1)
+}
+
+const command = positionals[0]
+const profile = values.profile ?? defaultProfile
+if (reservedProfiles.has(profile.toLowerCase())) {
+  console.error(`Refusing to use the shipped profile "${profile}". Choose a dedicated profile name.`)
+  process.exit(1)
+}
+const home = resolveHome(expandHome(values.home ?? defaultHome))
+const isolatedHome = resolve(home) === resolve(defaultHome)
+const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home }
+
+function runDsh(args, { quiet = false, env: commandEnv = env } = {}) {
+  const result = spawnSync('dsh', args, {
+    cwd: repoRoot,
+    env: commandEnv,
+    encoding: 'utf8',
+    stdio: quiet ? 'pipe' : 'inherit',
+  })
+  if (result.error) {
+    console.error(`Unable to run dsh: ${result.error.message}`)
+    process.exit(1)
+  }
+  if (result.status !== 0) {
+    if (quiet) {
+      if (result.stdout) process.stderr.write(result.stdout)
+      if (result.stderr) process.stderr.write(result.stderr)
+    }
+    process.exit(result.status ?? 1)
+  }
+  return result
+}
+
+const profileDir = join(home, 'profiles', profile)
+const profileManifest = join(profileDir, 'package.json')
+
+if (command === 'setup') {
+  if (existsSync(profileDir) && !existsSync(profileManifest)) {
+    console.error(`Profile directory exists but is not a DSH profile (missing package.json): ${profileDir}`)
+    console.error('Refusing to replace it. Remove the directory or choose another profile name/home.')
+    process.exit(1)
+  }
+  if (existsSync(profileDir) && !isolatedHome && values['reuse-existing'] !== true) {
+    console.error(`Refusing to modify existing profile "${profile}" under ${home}.`)
+    console.error('Pass --reuse-existing to explicitly allow installing the plugin into this existing profile.')
+    console.error('Otherwise choose a new dedicated profile name or omit --home to use the isolated repository harness.')
+    process.exit(1)
+  }
+  mkdirSync(home, { recursive: true })
+  if (!existsSync(profileManifest)) {
+    console.log(`Creating dedicated profile "${profile}" under ${home}`)
+    runDsh(['--profile', profile, '--from-default-profile', 'web', '--dump-default-config'], { quiet: true })
+  } else {
+    console.log(`Using existing profile "${profile}" (not recreating it)`)
+  }
+  const profileManifestData = existsSync(profileManifest)
+    ? JSON.parse(readFileSync(profileManifest, 'utf8'))
+    : undefined
+  if (profileManifestData?.dependencies?.[pluginPackageName] !== undefined) {
+    // pnpm can treat an unchanged file: dependency as already installed, so
+    // modified plugin files would stay stale in the profile. Reinstall it.
+    console.log(`Refreshing installed plugin "${pluginPackageName}"...`)
+    runDsh(['plugin', '--profile', profile, 'remove', pluginPackageName])
+  }
+  console.log('Installing the deals-butler plugin into the harness...')
+  runDsh(['plugin', '--profile', profile, 'add', `file:${pluginDir}`])
+  console.log('')
+  console.log(`Harness home: ${home}`)
+  console.log(`Profile:      ${profile}`)
+  console.log('Next:         pnpm start')
+  if (isolatedHome) {
+    console.log('')
+    console.log('This harness is isolated under the repository. Model login/credentials are configured inside this harness.')
+  }
+} else if (command === 'start') {
+  if (!existsSync(profileManifest)) {
+    console.error(`Harness profile not found: ${profile} under ${home}`)
+    console.error('Run: pnpm harness setup')
+    process.exit(1)
+  }
+  const startEnv = { ...env }
+  if (typeof startEnv.DEALS_DATA_DIR !== 'string' || startEnv.DEALS_DATA_DIR.trim() === '') {
+    startEnv.DEALS_DATA_DIR = demoDataDir
+    if (typeof startEnv.DEALS_DEMO !== 'string' || startEnv.DEALS_DEMO.trim() === '') {
+      startEnv.DEALS_DEMO = '1'
+    }
+  }
+  console.log(`Starting harness "${profile}" from ${home}`)
+  console.log(`Home panel data: ${startEnv.DEALS_DATA_DIR}`)
+  const args = ['--profile', profile, '--patch', harnessOverlay, '--port', values.port ?? '0']
+  if (values.open !== true) args.push('--no-open')
+  runDsh(args, { env: startEnv })
+} else {
+  console.error(`Unknown command: ${command}`)
+  usage()
+  process.exit(1)
+}

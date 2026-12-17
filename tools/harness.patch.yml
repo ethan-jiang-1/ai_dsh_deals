@@ -1,0 +1,7 @@
+# Overlay applied by tools/harness.mjs start, after the profile layer.
+# The repository harness exists to open the 生意管家 home panel without model
+# credentials; signing in or adding an API key remains available in Settings.
+- id: ui-settings-models
+  name: '@deepseek-ai/dsh-client-ui-settings-models'
+  config:
+    credentialOnboarding: false

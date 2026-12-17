@@ -11,7 +11,7 @@
 - 证据只有在原文摘录校验通过后才能标「已发现」；校验目录逃逸、符号链接和自引用；中间表/快照不能当原文证据。
 - `RISK_DEFINITIONS` 是风险类别登记表；`healthRiskMinRisks` 上限随登记表数量推导，不要手写另一个数字。`deals_health` 工具说明由它自动派生。
 - 改规则/阈值/口径时同步：`docs/design/DATA-CONTRACT.md`、`docs/design/EVIDENCE.md`、`docs/GLOSSARY.md`、`deals-workspace/生意管家/规则.json`、`presets/deals/skills/deals-health-triage/SKILL.md`、相关 tests。
-- 表格字段/解析改动同步：`table-specs.js`、`data.js`、`records.js`、`docs/design/DATA-CONTRACT.md`、`docs/design/EVIDENCE.md`、`deals-workspace/`、`tests/engine/`、`presets/deals/skills/deals-data-contract/SKILL.md`。
+- 表格字段/解析改动同步：`table-specs.ts`、`data.ts`、`records.ts`、`docs/design/DATA-CONTRACT.md`、`docs/design/EVIDENCE.md`、`deals-workspace/`、`tests/engine/`、`presets/deals/skills/deals-data-contract/SKILL.md`。
 
 ## 测试
 

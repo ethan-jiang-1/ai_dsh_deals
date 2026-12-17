@@ -12,7 +12,7 @@ Status: implemented
 
 backlog 仍是问题、证据和未决判断的唯一入口；结案时若产生了长期决定理由，就按 [_backlog/methods/issue-to-note.md](../../../_backlog/methods/issue-to-note.md) 写成 Note。`docs/` 继续拥有现行行为、合同和运行手册。`docs/adr/` 中的前三条决定迁入 Note；「不复制 notes 树」的旧 ADR-0004 被本篇取代并删除。
 
-质量门禁移植 DSH 上游的 Agent Note 格式与目录检查：`checks/agent-notes.mjs` 检查生命周期、类别、文件名、状态行和必需章节；`pnpm notes:verify` 与 `pnpm verify` 都会执行。没有解决的判断仍在 backlog，不先把它们包装成已实现 Note。
+质量门禁移植 DSH 上游的 Agent Note 格式与目录检查：`checks/agent-notes.ts` 检查生命周期、类别、文件名、状态行和必需章节；`pnpm notes:verify` 与 `pnpm verify` 都会执行。没有解决的判断仍在 backlog，不先把它们包装成已实现 Note。
 
 ## Alternatives considered
 
@@ -30,4 +30,4 @@ backlog 仍是问题、证据和未决判断的唯一入口；结案时若产生
 
 本仓的 Note 正文是中文单语，机器 token 保持英文；没有 i18n 配对门禁。归档封存暂未启用，这不是「可以随意改 Note」的许可；实现归档层前必须补上封存规则。
 
-以后新增类别或改变生命周期需要改闭集与 `checks/agent-notes.mjs`，不能把门禁当成装饰。
+以后新增类别或改变生命周期需要改闭集与 `checks/agent-notes.ts`，不能把门禁当成装饰。

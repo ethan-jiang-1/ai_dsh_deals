@@ -4,18 +4,18 @@
   "description": "Read-only 生意管家 for DSH: turns a deal folder into three evidence-backed answers and a three-question home panel.",
   "private": true,
   "type": "module",
-  "main": "./src/host/index.js",
+  "main": "./lib/host/index.js",
   "exports": {
-    ".": "./src/host/index.js",
-    "./client": "./src/client/index.js",
-    "./tools": "./src/tools/index.js",
+    ".": "./lib/host/index.js",
+    "./client": "./lib/client/index.js",
+    "./tools": "./lib/tools/index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
-    "src",
+    "lib",
     "presets",
     "content",
     "cordis.patch.yml",

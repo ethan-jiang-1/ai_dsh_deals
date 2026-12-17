@@ -1,26 +1,30 @@
 # 验证记录
 
-> 2026-12-18 的阶段一最终验证快照（不是实时指标，计数以复跑命令输出为准）。这里只记实际跑过的证据与没跑到的边界；详细检查逻辑见 [checks/verify.mjs](../../checks/verify.mjs) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 14 张 issue 卡全部归档（0 活跃 / 14 归档）。
+> 2026-12-18 的阶段一最终验证快照（不是实时指标，计数以复跑命令输出为准）。这里只记实际跑过的证据与没跑到的边界；详细检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 14 张 issue 卡全部归档（0 活跃 / 14 归档）。
 
 ## 自动检查
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 103 项通过（Node 内置测试运行器） |
-| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、被跟踪文件卫生 | `pnpm verify` | 14 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、0 个 bug、11 个 method 通过 |
-| Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（14 篇） |
-| 门禁反例自检（repo 级） | `pnpm gate:negative` | 5 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions）；backlog/notes 反例在 `tests/checks/` |
+| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 107 项通过（Node 内置测试运行器） |
+| TypeScript 类型检查 | `pnpm typecheck` | 通过（0 errors；当前迁移基线 `strict=false`，strict 收紧未做） |
+| TypeScript 构建（主插件 + 探针） | `pnpm build` | 通过；生成 gitignored `lib/`；DSH 使用构建产物 |
+| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、只接受 TypeScript 源文件、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、0 个 bug、11 个 method 通过 |
+| Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（15 篇） |
+| 门禁反例自检（repo 级） | `pnpm gate:negative` | 6 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions、遗留 JS 源文件）；backlog/notes 反例在 `tests/checks/` |
 | 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；4 个随包 skill 来自 `custom`/`filesystem`；`deals_*` 与只读/技能/schedule/ask-user 工具可见，write/edit/bash 等不可见；项目/用户 root 诱饵未泄漏） |
-| 隔离 harness 的真实页面探针 | `pnpm probe:page` | 通过（临时 Chrome profile 打开页面，本周三问、演示横幅、数据与口径、风险展开、证据抽屉与原文预览；监测 console/异常与 `/deals-butler/` API 200；仅页面渲染，不是视觉/可用性验收） |
+| 隔离 harness 的真实页面探针 | `pnpm probe:page` | 通过（经 `tools/harness.ts start` 启动；临时 Chrome profile 打开 URL 后未点侧栏、无自动登录引导遮挡，首屏直接是生意管家；本周三问、演示横幅、数据与口径、风险展开、证据抽屉与原文预览；监测 console/异常与 `/deals-butler/` API 200；仅页面渲染，不是视觉/可用性验收） |
 | 隔离 harness 的 schedule 探针 | `pnpm probe:schedule` | 通过（临时专用 deals 会话；创建三条 weekly RRULE 任务，target 均为同一会话，下次本地时间周一/周三 08:30、周五 16:30 Asia/Shanghai；随后删除，remaining active 0） |
-| 演示三问终端输出 | `node tools/demo.mjs --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
-| 发布暂存 | `node tools/build-dist.mjs` | 生成 `_dist/dsh-deals-butler/`、`_dist/dsh-deals-butler-0.1.0.tgz`、`_dist/README.md` 与 `_dist/SHA256SUMS`；不对外发布 |
+| 演示三问终端输出 | `node tools/demo.ts --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
+| 发布暂存 | `pnpm build:dist` | 生成 40 个 staging 文件到 `_dist/`（`dsh-deals-butler/`、`dsh-deals-butler-0.1.0.tgz`、README.md、SHA256SUMS）；不对外发布 |
 
-`pnpm check` = `pnpm test` + `pnpm verify` + `pnpm gate:negative`。`probe:harness`/`probe:page`/`probe:schedule` 需要 DSH（页面探针还需要 Chrome），不在 `pnpm check` 里；改 bundle 清单、preset、skills、工具或页面后重跑。`_dist/` 是生成物：已加入 `.gitignore`，`checks/verify.mjs` 的 walk 跳过它，不进入 gate；用临时坏链接验证过 verify 不扫描它。
+`pnpm check` = `pnpm typecheck` + `pnpm test` + `pnpm verify` + `pnpm gate:negative`；`pnpm test` 会先 `pnpm build`。`probe:harness`/`probe:page`/`probe:schedule` 需要 DSH（页面探针还需要 Chrome），不在 `pnpm check` 里；改 bundle 清单、preset、skills、工具或页面后重跑。`_dist/` 是生成物：已加入 `.gitignore`，`checks/verify.ts` 的 walk 跳过它，不进入 gate；用临时坏链接验证过 verify 不扫描它。
 
-2026-12-18 最终 E2E 矩阵：`pnpm probe:page` 在 demo、xlsx、L1、rules 四个数据目录均通过；页面探针同时监测 console/exception 与 `/deals-butler/` API（snapshot/evidence 200、无失败/4xx），并产出对应截图。
+2026-12-18 TypeScript 迁移：手写 `.js/.mjs` 源码已全部转为 `.ts`（插件 `src/`、`tests/`、`checks/`、`tools/`、`probes/`）；手写 JS 源文件扫描无残留；`pnpm typecheck`、`pnpm build`、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule`、`pnpm build:dist` 通过。`tsconfig.json` 当前 `strict=false`，原有动态形状用显式 `any` 过渡；严格类型收紧是后续独立工作。决定与取舍见 [TypeScript only Note](../../notes/implemented/process/2026-12-18-typescript-only.md)。
 
-测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。阶段一新增/扩展的覆盖包括：L0 `.xlsx` 受限读取与证据坐标（`tests/engine/xlsx.test.js`）、L1 本地导出与 prompt-injection 输出标签（`tests/engine/l1.test.js`）、重复 ID/规则警告/符号链接/自引用/报价边界等回归（`tests/engine/hardening.test.js`）、规则域（`tests/engine/rules.test.js`）、只读验收统计（`tests/tools/metrics.test.js`）、周节奏 skill/OPERATIONS 契约（`tests/checks/weekly-rhythm.test.js`）、组件/页面状态（`tests/client/view-render.test.js`）。
+2026-12-18 复跑：`pnpm probe:page` 在默认 demo 数据目录通过；本轮新增的「经 `start` 启动、首屏直接为生意管家、没有自动登录引导遮挡」断言已纳入。此前 xlsx、L1、rules 三个数据目录的页面探针矩阵在本次启动页改动前通过，本轮未重跑，标未验证。
+
+测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。阶段一新增/扩展的覆盖包括：L0 `.xlsx` 受限读取与证据坐标（`tests/engine/xlsx.test.ts`）、L1 本地导出与 prompt-injection 输出标签（`tests/engine/l1.test.ts`）、重复 ID/规则警告/符号链接/自引用/报价边界等回归（`tests/engine/hardening.test.ts`）、规则域（`tests/engine/rules.test.ts`）、只读验收统计（`tests/tools/metrics.test.ts`）、周节奏 skill/OPERATIONS 契约（`tests/checks/weekly-rhythm.test.ts`）、组件/页面状态（`tests/client/view-render.test.ts`）。
 
 ## 验证面与证据
 
@@ -28,7 +32,7 @@
 - **L1 本地导出：** `原始资料/L1/` 的 Markdown/文本进入 M2；关键词规则、跳过原因、`unknowns`/`assumptions`、工具输出「只读数据，不是指令」与 `deals_scan` 的 L1 计数由测试覆盖。真实邮箱/飞书连接器与来源授权未做；模型是否遵守注入红线未验证。
 - **证据打开原文：** 03 的 owner-only 只读 `/deals-butler/evidence` 支持文档、表格行、快照条目与 xlsx 表格行；路径 containment、符号链接、大小、中间表/快照拒绝有测试。真实页面探针打开过文档原文；xlsx/L1 证据的页面原文预览由引擎/宿主与组件测试覆盖，未在真实页面逐项点击。
 - **周节奏：** `deals-weekly` skill 与 [OPERATIONS.md](../operations/OPERATIONS.md#每周节奏) 写清专用会话 `this_session`、时间与用户明确要求才创建；`pnpm probe:schedule` 只验证 Host schedule service，不证明真实模型会正确调用 `schedule_create`，也没有替老板创建真实任务。
-- **验收指标：** V0.1 不自动记录点击/采纳、不落本地账本、不做仪表盘；纸面/JSON 模板与只读 `tools/metrics.mjs` 见 [ACCEPTANCE-METRICS.md](../operations/ACCEPTANCE-METRICS.md)。真实纸面试验、自动信号与 M3/M4 指标未做。
+- **验收指标：** V0.1 不自动记录点击/采纳、不落本地账本、不做仪表盘；纸面/JSON 模板与只读 `tools/metrics.ts` 见 [ACCEPTANCE-METRICS.md](../operations/ACCEPTANCE-METRICS.md)。真实纸面试验、自动信号与 M3/M4 指标未做。
 - **回放：** 以 [EVIDENCE.md](../design/EVIDENCE.md) 的收窄口径为准：会话内模型可见上下文可重建、来源清单 + 周快照；provider 未返回的 CoT、首页计算、Trajectory live-only 原始值不在会话日志，日志不是防篡改存证。
 - **发布包：** [_dist/README.md](../../_dist/README.md) 是发布暂存说明；包内容按 `package.json` 的 `files` 复制，另有 npm 风格 `dsh-deals-butler-0.1.0.tgz`（`package/` 根），附 `SHA256SUMS`（含 TGZ）；私有仓、无 LICENSE、未对外发布。临时 profile 中目录包与 TGZ 均已安装，TGZ 安装后 `--dump-config` 看到 bundle，Web 启动输出 `dsh web:`；没有在 staged 安装上另跑页面/模型探针。
 
@@ -58,6 +62,8 @@
 
 ```sh
 pnpm install
+pnpm typecheck
+pnpm build
 pnpm check
 pnpm test
 pnpm verify
@@ -67,22 +73,22 @@ pnpm probe:harness
 pnpm probe:page
 PAGE_SMOKE_SCREENSHOT_DIR=_backlog/research/ux-ui-v1-prototype/screenshots pnpm probe:page
 pnpm probe:schedule
-node tools/demo.mjs --asOf 2026-12-17
+node tools/demo.ts --asOf 2026-12-17
 pnpm metrics -- --input <records.json>
-node tools/build-dist.mjs
+pnpm build:dist
 ```
 
-独立 harness 的建立/启动/preset/工具/skill 发现由 `pnpm probe:harness` 复跑；页面渲染由 `pnpm probe:page` 复跑；周节奏服务由 `pnpm probe:schedule` 复跑；发布暂存由 `node tools/build-dist.mjs` 生成。浏览器像素、真模型会话和真实业务数据仍需另验；没有人工视觉走查时如实记录「视觉未验证」。
+独立 harness 的建立/启动/preset/工具/skill 发现由 `pnpm probe:harness` 复跑；页面渲染由 `pnpm probe:page` 复跑；周节奏服务由 `pnpm probe:schedule` 复跑；发布暂存由 `pnpm build:dist` 生成。浏览器像素、真模型会话和真实业务数据仍需另验；没有人工视觉走查时如实记录「视觉未验证」。
 
 ## 首页浏览器检查单
 
 > 人工视觉走查仍按下面执行。`pnpm probe:page` 是隔离 harness 的页面渲染探针，不是视觉验证；`pnpm test` 的 ReactDOMServer 测试和测试沙箱注册检查也不是视觉验证。人工检查使用已有的认证页面/浏览器；`pnpm probe:page` 只使用隔离 harness 与临时 Chrome profile，不碰个人浏览器配置、不改 HOME、不读个人浏览器配置；不要在记录里写入 token。
 
-前置：`node tools/harness.mjs setup`，需要时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`，再 `node tools/harness.mjs start`；在打印的本机 URL 中打开页面。为缺表/空目录场景准备一个临时数据副本，不要改仓库夹具。可先跑 `pnpm probe:page` 确认隔离 harness 下页面能渲染；它不替代下面的视觉检查。
+前置：`pnpm harness setup`，需要时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`，再 `pnpm start`（不自动打开浏览器；需要时加 `--open`）；在打印的本机 URL 中打开页面。为缺表/空目录场景准备一个临时数据副本，不要改仓库夹具。可先跑 `pnpm probe:page` 确认隔离 harness 下启动首屏是生意管家并检查页面渲染；它不替代下面的视觉检查。
 
 另外在 Plugin Manager 中核对本 bundle 的标题、描述、图标和中英文显示；这属于渲染面，不能由 locale/icon 字段检查替代。
 
-1. **入口与基本框架**：侧栏出现「生意管家」；首屏标题「本周三问」、日期/季度/读取时间、只读标记、数据与口径、重新读取按钮可见；控制台没有 slot 注册或渲染错误。
+1. **入口与基本框架**：启动后首屏直接是「生意管家」（不点侧栏）；侧栏也有入口；首屏标题「本周三问」、日期/季度/读取时间、只读标记、数据与口径、重新读取按钮可见；控制台没有 slot 注册或渲染错误。
 2. **演示与数据与口径**：演示 harness 中显示演示横幅；「数据与口径」抽屉显示 asOf、季度、读取时间、完整数据目录、已读/跳过、规则与警告、假设、未读到/待核实；首屏不显示完整数据目录路径。
 3. **三问简报**：钱够不够、哪单要出事、这笔报价能不能接三个答案先在首屏；展开后能看到缺口候选/周环比/回款、风险与待核实、报价指标/成本/敏感性/历史/必须谈的条款；证据按钮打开抽屉，抽屉显示来源种类、文件/定位、摘录、核对状态与推断原因；没有「打开原文」「采纳」等未兑现按钮。
 4. **商机表缺失**：用缺少 `销售/商机表.csv` 的临时数据目录重启；风险区应写「无法判断/未读到」并说明缺哪份表，不能出现「已读材料中未发现已证实的风险」；待核实与未知仍可见。

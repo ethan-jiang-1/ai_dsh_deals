@@ -76,7 +76,7 @@ opened: 2026-12-17
 阶段一执行中；子卡 01–08 各自在自己的 `## 落地记录` 收证据；本卡在阶段一交付时汇总，收口时补 `json issue-evidence` 与 `审查：` 行。2026-12-17：01 已结并归档（本周三问简报、证据/数据抽屉、演示事实）；02 已结并归档（`DEALS_DATA_DIR` 统一首页与会话工具，无 UI 变化）；03 已结并归档（证据抽屉原地打开原文）；04 已结并归档（受限 xlsx 直读与工作表/行/列证据）；08 已转 `待落地`；08 的 owner 决定记录在 Note、文档事实已修正；05 已结并归档（本地 L1 导出与工具面评审记录）；08 已结并归档（引擎/证据/回放加固）；06 已结并归档（周节奏设计/隔离探针，真实用户任务待明确请求）；07 已结并归档（纸面/只读验收载体；真实试验/自动记录/本地存储后置）。阶段一 01–08 全部收口，本计划待最终验证与发布包。
 
 
-**收口（2026-12-18）：** 00a 与 01–08 均已结并归档；本卡归档后本仓 14 张 issue 卡全部归档（0 活跃 / 14 归档），0 个 bug，11 个 method，14 篇 Agent Notes。最终验证：`pnpm test` 103/103；`pnpm check`（verify 14 notes / 14 issues / 0 bugs / 11 methods、gate-negative 5 个反例）；`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule` 均通过；`node tools/demo.mjs --asOf 2026-12-17` 输出三问；`node tools/build-dist.mjs` 生成 [_dist/README.md](../../../_dist/README.md) 与 `SHA256SUMS`。最终记录以 [VERIFICATION.md](../../../docs/verification/VERIFICATION.md) 为准。
+**收口（2026-12-18）：** 00a 与 01–08 均已结并归档；本卡归档后本仓 14 张 issue 卡全部归档（0 活跃 / 14 归档），0 个 bug，11 个 method，14 篇 Agent Notes。最终验证：`pnpm test` 103/103；`pnpm check`（verify 14 notes / 14 issues / 0 bugs / 11 methods、gate-negative 5 个反例）；`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule` 均通过；`node tools/demo.ts --asOf 2026-12-17` 输出三问；`node tools/build-dist.ts` 生成 [_dist/README.md](../../../_dist/README.md) 与 `SHA256SUMS`。最终记录以 [VERIFICATION.md](../../../docs/verification/VERIFICATION.md) 为准。
 
 **过程偏差：** 04/05/06/07 在用户 2026-12-17 的直派指令与 owner 决定下连续实现并收口，未单独翻到 `待落地`；各卡均补齐验收标准、方案与取舍、红/绿证据、`json issue-evidence` 与审查。用户 2026-12-17 的「落地全部活跃 issue」和 2026-12-18 继续执行作为阶段一交付授权；真实老板数据/真实工作簿/真实 L1 来源授权/真实用户 schedule 创建与首两轮投递/真实模型会话/视觉与真实纸面试验未验证，未编造。
 
@@ -121,8 +121,8 @@ opened: 2026-12-17
     { "command": "pnpm probe:harness", "exit": 0 },
     { "command": "pnpm probe:page", "exit": 0 },
     { "command": "pnpm probe:schedule", "exit": 0 },
-    { "command": "node tools/demo.mjs --asOf 2026-12-17", "exit": 0 },
-    { "command": "node tools/build-dist.mjs", "exit": 0 }
+    { "command": "node tools/demo.ts --asOf 2026-12-17", "exit": 0 },
+    { "command": "node tools/build-dist.ts", "exit": 0 }
   ],
   "unverified": [
     "真实老板数据与真实工作簿",

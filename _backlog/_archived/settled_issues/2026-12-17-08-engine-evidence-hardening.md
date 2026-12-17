@@ -40,22 +40,22 @@ opened: 2026-12-17
 **开工：** 2026-12-17（05 已交付）。范围：补齐评审缺口的负向回归、overview/quote 规则警告、重复商机/报价 ID 去重提示、UI 数据与口径合并规则警告、回放文档事实复核；不改数字口径、只读边界或工具 schema。
 
 **红：**
-- `tests/engine/hardening.test.js`：overview/quote 规则警告断言在实现前失败（`rulesSource` 为 `undefined`，读取 `status` 报错）；重复商机 ID 测试失败（高置信在途 `300000000 !== 100000000`）；重复报价 ID 测试失败（`2 !== 1`）。
-- `tests/client/view-render.test.js`：DataDrawer 规则合并测试在实现前失败（只显示 health 的规则警告，overview/quotes 警告不可见）。
+- `tests/engine/hardening.test.ts`：overview/quote 规则警告断言在实现前失败（`rulesSource` 为 `undefined`，读取 `status` 报错）；重复商机 ID 测试失败（高置信在途 `300000000 !== 100000000`）；重复报价 ID 测试失败（`2 !== 1`）。
+- `tests/client/view-render.test.ts`：DataDrawer 规则合并测试在实现前失败（只显示 health 的规则警告，overview/quotes 警告不可见）。
 - 其余既有修复的负向守卫（坏信号行降级、决策链字段优先级、证据自引用/中间表、符号链接 containment、来源哈希/字节、规则域校验、报价边界/无解隔离、底线/目标价最低整数分）在补测试时已为绿；它们是本卡的回归守卫，不再重复声称红。
 
-**变更：** `records.js` 增加 `dedupeById`（保留第一行、报告重复）；`health.js`/`overview.js`/`quote.js` 使用重复 ID 去重并把重复写入 `unknowns`；`overview`/`quote` 输出补 `rulesSource`/`rulesWarnings`；`src/tools/render.js` 为三问输出增加规则行；client DataDrawer 合并 overview/health/quotes 的规则警告；新增 `tests/engine/hardening.test.js`，扩充 `tests/engine/rules.test.js` 与 client 测试；DATA-CONTRACT 增加重复 ID/规则警告/异常隔离合同；EVIDENCE 补重复/异常行提示；UI 记录与截图 [08-rules-warnings.png](../../research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png)；`probes/page-smoke.mjs` 增加可选 `PAGE_SMOKE_SCROLL_DRAWER` 以便截取数据与口径底部。文档事实复核：`docs/design/EVIDENCE.md`/`ARCHITECTURE.md` 不再出现「完整思维链/全量可回放」的承诺，首页计算不在会话日志。
+**变更：** `records.ts` 增加 `dedupeById`（保留第一行、报告重复）；`health.ts`/`overview.ts`/`quote.ts` 使用重复 ID 去重并把重复写入 `unknowns`；`overview`/`quote` 输出补 `rulesSource`/`rulesWarnings`；`src/tools/render.ts` 为三问输出增加规则行；client DataDrawer 合并 overview/health/quotes 的规则警告；新增 `tests/engine/hardening.test.ts`，扩充 `tests/engine/rules.test.ts` 与 client 测试；DATA-CONTRACT 增加重复 ID/规则警告/异常隔离合同；EVIDENCE 补重复/异常行提示；UI 记录与截图 [08-rules-warnings.png](../../research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png)；`probes/page-smoke.ts` 增加可选 `PAGE_SMOKE_SCROLL_DRAWER` 以便截取数据与口径底部。文档事实复核：`docs/design/EVIDENCE.md`/`ARCHITECTURE.md` 不再出现「完整思维链/全量可回放」的承诺，首页计算不在会话日志。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
 |---|---|---|
-| 评审缺口各有可复跑负向回归 | pass | `tests/engine/hardening.test.js`（坏信号降级、决策链优先级、自引用/中间表、符号链接、来源哈希/字节、报价边界/无解、底线/目标价、规则警告、重复 ID）；`tests/engine/rules.test.js`（规则域）；`tests/client/view-render.test.js`（UI 规则合并） |
+| 评审缺口各有可复跑负向回归 | pass | `tests/engine/hardening.test.ts`（坏信号降级、决策链优先级、自引用/中间表、符号链接、来源哈希/字节、报价边界/无解、底线/目标价、规则警告、重复 ID）；`tests/engine/rules.test.ts`（规则域）；`tests/client/view-render.test.ts`（UI 规则合并） |
 | overview/quote 规则警告、重复 ID/异常隔离与 health 一致或有说明 | pass | 三问都输出 `rulesSource`/`rulesWarnings` 且渲染；重复商机/报价只取第一行并进入 `unknowns`；`deals_scan` 仍报告原始行数（合同已写）；坏信号/坏报价降级/隔离 |
 | 证据/回放文档不过度承诺 | pass | 复核 `docs/design/EVIDENCE.md`/`ARCHITECTURE.md`；会话日志只记录 provider 实际交付的 reasoning 前缀；首页计算不在会话日志；无新增产品级 append-only 来源记录 |
 | 不改数字口径/只读边界/工具 schema | pass | 未改算法、只读边界、工具参数 schema；新增输出字段与重复 ID 行为按本卡验收；无新写入面 |
 | UI 记录 | pass | [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 08 实现记录；[08-rules-warnings.png](../../research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png)；无版面重做 |
 
-**验证命令：** `node --test tests/engine/hardening.test.js`、`node --test tests/engine/rules.test.js`、`node --test tests/client/view-render.test.js`、`pnpm test`（98/98）、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时无效规则文件）均 exit 0。
+**验证命令：** `node --test tests/engine/hardening.test.ts`、`node --test tests/engine/rules.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test`（98/98）、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时无效规则文件）均 exit 0。
 
 审查：通过 — 自审（2026-12-17；范围：重复 ID 去重、规则警告输出与显示、异常隔离、回放文档事实、回归测试；未改数字口径/只读边界/工具 schema）。
 
@@ -64,33 +64,33 @@ opened: 2026-12-17
 ```json issue-evidence
 {
   "changes": [
-    "packages/dsh-deals-butler/src/engine/records.js",
-    "packages/dsh-deals-butler/src/engine/health.js",
-    "packages/dsh-deals-butler/src/engine/overview.js",
-    "packages/dsh-deals-butler/src/engine/quote.js",
-    "packages/dsh-deals-butler/src/tools/render.js",
-    "packages/dsh-deals-butler/src/client/index.js",
-    "tests/engine/hardening.test.js",
-    "tests/engine/rules.test.js",
-    "tests/client/view-render.test.js",
+    "packages/dsh-deals-butler/src/engine/records.ts",
+    "packages/dsh-deals-butler/src/engine/health.ts",
+    "packages/dsh-deals-butler/src/engine/overview.ts",
+    "packages/dsh-deals-butler/src/engine/quote.ts",
+    "packages/dsh-deals-butler/src/tools/render.ts",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "tests/engine/hardening.test.ts",
+    "tests/engine/rules.test.ts",
+    "tests/client/view-render.test.ts",
     "docs/design/DATA-CONTRACT.md",
     "docs/design/EVIDENCE.md",
-    "probes/page-smoke.mjs",
+    "probes/page-smoke.ts",
     "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
     "_backlog/research/ux-ui-v1-prototype/README.md",
     "_backlog/research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png"
   ],
   "criteria": [
-    { "criterion": "评审缺口各有可复跑负向回归", "result": "pass", "evidence": "tests/engine/hardening.test.js、tests/engine/rules.test.js、tests/client/view-render.test.js" },
+    { "criterion": "评审缺口各有可复跑负向回归", "result": "pass", "evidence": "tests/engine/hardening.test.ts、tests/engine/rules.test.ts、tests/client/view-render.test.ts" },
     { "criterion": "overview/quote 规则警告、重复 ID/异常隔离与 health 一致或有说明", "result": "pass", "evidence": "三问输出 rulesSource/rulesWarnings 且渲染；重复商机/报价只取第一行并进入 unknowns；scan 原始行数差异写入 DATA-CONTRACT；坏信号/坏报价隔离" },
     { "criterion": "证据/回放文档不过度承诺", "result": "pass", "evidence": "复核 EVIDENCE/ARCHITECTURE；provider 未返回的 CoT/首页计算/Trajectory live-only 值不在日志；无新增 append-only 来源记录" },
     { "criterion": "不改数字口径/只读边界/工具 schema", "result": "pass", "evidence": "未改算法、只读边界、工具参数 schema；新增输出字段与重复 ID 行为按本卡验收；无新写入面" },
     { "criterion": "UI 记录", "result": "pass", "evidence": "UI/UX 设计演进 08 实现记录；08-rules-warnings.png；无版面重做" }
   ],
   "gates": [
-    { "command": "node --test tests/engine/hardening.test.js", "exit": 0 },
-    { "command": "node --test tests/engine/rules.test.js", "exit": 0 },
-    { "command": "node --test tests/client/view-render.test.js", "exit": 0 },
+    { "command": "node --test tests/engine/hardening.test.ts", "exit": 0 },
+    { "command": "node --test tests/engine/rules.test.ts", "exit": 0 },
+    { "command": "node --test tests/client/view-render.test.ts", "exit": 0 },
     { "command": "pnpm test", "exit": 0 },
     { "command": "pnpm check", "exit": 0 },
     { "command": "pnpm probe:harness", "exit": 0 },

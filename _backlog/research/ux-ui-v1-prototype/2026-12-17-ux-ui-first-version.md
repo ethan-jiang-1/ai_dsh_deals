@@ -6,7 +6,7 @@ intent: 第一版老板体验、首屏、证据与追问交互的原型方向草
 # 生意管家第一版 UX/UI：先让老板一眼看懂三问
 
 > 本文的「第一版」指老板可见的界面与体验的第一版，不改变 V0.1 的产品范围：只读、只判断、数字由代码算、每次判断带证据与未知。它建立在已经交付的三问面板、Host 路由与 `deals_*` 工具之上，不重新设计数据链路。
-> 这份材料没有跑浏览器视觉走查；现状判断来自 `src/client/index.js`、演示输出与现有验证记录。凡是尚未在真实页面观察到的，都按未验证标记。
+> 这份材料没有跑浏览器视觉走查；现状判断来自 `src/client/index.ts`、演示输出与现有验证记录。凡是尚未在真实页面观察到的，都按未验证标记。
 
 第一轮可点击总览：**[round-one.html](round-one.html)**（01–08 八个 tab，演示数据；含「有数据（演示）/没有数据」两个启动状态、展开依据、证据抽屉和数据与口径抽屉）。
 
@@ -309,7 +309,7 @@ round-one.html 已在无头 Chrome 中检查若干 1440 宽状态（截图见 [r
 ## 参考依据
 
 - 产品意图与三问顺序：[PRODUCT.md](../../../docs/product/PRODUCT.md)；证据与降级：[EVIDENCE.md](../../../docs/design/EVIDENCE.md)；术语：[GLOSSARY.md](../../../docs/GLOSSARY.md)。
-- 既有界面实现与首页读取面：[`src/client/index.js`](../../../packages/dsh-deals-butler/src/client/index.js)、[首页读只读 Host 路由](../../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
+- 既有界面实现与首页读取面：[`src/client/index.ts`](../../../packages/dsh-deals-butler/src/client/index.ts)、[首页读只读 Host 路由](../../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
 - 未决边界：[首页工作区绑定](../../_archived/settled_issues/2026-12-17-02-home-workspace-binding.md)、[证据打开原文](../../_archived/settled_issues/2026-12-17-03-evidence-open-original.md)、[后续内容迭代](../../_archived/settled_issues/2026-12-17-post-framework-review-iteration.md)。
 - DSH 载体与限制：[DSH 界面能力](2026-12-17-dsh-ui-capabilities.md)。
 - 外部 UX 依据（仅作为通用原则，不替代上面的事实）：[Progressive Disclosure — Nielsen Norman Group](https://www.nngroup.com/articles/progressive-disclosure/)、[Guidelines for Human-AI Interaction — Microsoft Research](https://www.microsoft.com/en-us/research/publication/guidelines-for-human-ai-interaction/)。

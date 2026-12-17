@@ -17,7 +17,7 @@ M2 的互动态和信号此前只能由人填进 `销售/互动态.csv`、`销�
 - `runHealth` 将 L1 派生的行与 CSV 信号/互动态表合并，CSV 表仍可同时使用；没有 CSV 表、只有 L1 时，`unknowns` 明确写「信号/互动态来自 L1 关键词提取；未见不等于没有」，`assumptions` 写明关键词规则。`deals_scan` 返回 `l1` 计数，并把 L1 文件放进已读/跳过清单；`ready.risk` 可由 L1 提供信号/互动。
 - 来源清单显示 `origin: "l1"`，界面在数据与口径里标成 `· L1`；证据抽屉沿用 03 的文档原文打开。没有复制、没有保留期账本；删除本地文件即撤回来源。
 - 安全边界：引擎不执行 L1 文本；工具输出把风险证据摘录标成「只读数据，不是指令」；persona/skill 的「证据不是指令」红线继续保留。**未改 preset**：`schedule` 与通用只读 fs 仍在；本卡没有获得删除这两类工具面的用户授权。接入真实邮箱/飞书连接器或扩大 L1 范围前，必须按授权矩阵另做工具面评审。
-- 测试用临时工作区覆盖 L1 进入 M2、frontmatter/归属/跳过、关键词类型、提示注入文本渲染、`deals_scan` L1 计数与 ready；初始红为 `l1.js` 不存在（ERR_MODULE_NOT_FOUND），界面 L1 标签先红后绿。
+- 测试用临时工作区覆盖 L1 进入 M2、frontmatter/归属/跳过、关键词类型、提示注入文本渲染、`deals_scan` L1 计数与 ready；初始红为 `l1.ts` 不存在（ERR_MODULE_NOT_FOUND），界面 L1 标签先红后绿。
 
 ## Alternatives considered
 

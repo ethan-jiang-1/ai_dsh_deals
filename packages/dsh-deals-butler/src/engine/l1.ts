@@ -1,0 +1,324 @@
+import { createHash } from 'node:crypto'
+import { readdir, realpath, stat } from 'node:fs/promises'
+import { basename, extname, join, posix } from 'node:path'
+import { parseIsoDate } from './dates.ts'
+import { readSourceFile } from './evidence.ts'
+import { isPathInside } from './safe-path.ts'
+
+export const L1_DIR = '原始资料/L1'
+
+export const L1_SIGNAL_RULES = Object.freeze([
+  Object.freeze({ type: '竞品提及', pattern: /(竞品|友商|竞争对手|竞对)/ }),
+  Object.freeze({ type: '比价', pattern: /(比价|比较[^。！？\n]{0,8}报价|两家报价|报价[^。！？\n]{0,6}比较)/ }),
+  Object.freeze({ type: '关键人失联', pattern: /(离职|失联|联系不上|退信|换岗|换人)/ }),
+  Object.freeze({ type: '销售承诺', pattern: /(承诺|保证|答应)/ }),
+  Object.freeze({ type: '事实进展', pattern: /(完成|已提交|提交了|中标|已收到|通过评审|评审通过|验收通过|已确认)/ }),
+])
+
+const L1_EXTENSIONS = new Set(['.md', '.markdown', '.txt'])
+const MAX_DEPTH = 5
+const COURTESY = /(感谢|问候|礼节|致谢|祝好)/
+
+function hashId(prefix, parts) {
+  return `${prefix}-${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12)}`
+}
+
+function metaValue(data, names) {
+  for (const name of names) {
+    const key = Object.keys(data).find((item) => item.toLowerCase() === name.toLowerCase())
+    if (key !== undefined) return data[key]
+  }
+  return undefined
+}
+
+function parseFrontmatter(text) {
+  const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const lines = normalized.split('\n')
+  if (lines[0]?.trim() !== '---') return { data: {}, body: normalized }
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
+  if (end === -1) return { data: {}, body: normalized }
+  const data = {}
+  for (let index = 1; index < end; index += 1) {
+    const line = lines[index].trim()
+    if (line === '' || line.startsWith('#')) continue
+    const colon = line.indexOf(':')
+    if (colon === -1) continue
+    const key = line.slice(0, colon).trim()
+    const value = line.slice(colon + 1).trim().replace(/^(['"])([\s\S]*)\1$/, '$2')
+    if (key !== '') data[key] = value
+  }
+  return { data, body: lines.slice(end + 1).join('\n') }
+}
+
+function normalizeSourceKind(value) {
+  const normalized = String(value ?? '').trim().toLowerCase()
+  if (['email', 'mail', '邮件'].includes(normalized)) return 'email'
+  if (['meeting', '会议', '纪要', '沟通', '拜访'].includes(normalized)) return 'meeting'
+  if (['phone', 'call', '电话'].includes(normalized)) return 'phone'
+  if (['document', 'doc', '文本', '文档'].includes(normalized)) return 'document'
+  return null
+}
+
+function inferSourceKind(relativePath, title) {
+  const text = `${basename(relativePath)} ${title ?? ''}`.toLowerCase()
+  if (text.includes('邮件') || text.includes('mail') || text.includes('email')) return 'email'
+  if (text.includes('电话') || text.includes('phone') || text.includes('call')) return 'phone'
+  if (text.includes('纪要') || text.includes('会议') || text.includes('meeting') || text.includes('沟通') || text.includes('拜访')) return 'meeting'
+  return 'document'
+}
+
+function parseSubstantive(value) {
+  const normalized = String(value ?? '').trim().toLowerCase()
+  if (['true', '1', '是', 'yes'].includes(normalized)) return '是'
+  if (['false', '0', '否', 'no'].includes(normalized)) return '否'
+  return null
+}
+
+function interactionType(sourceKind) {
+  if (sourceKind === 'email') return '邮件'
+  if (sourceKind === 'meeting') return '会议'
+  if (sourceKind === 'phone') return '电话'
+  return '文本'
+}
+
+function firstHeading(body) {
+  for (const line of body.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed === '') continue
+    if (/^#{1,6}\s/.test(trimmed)) return trimmed.replace(/^#{1,6}\s+/, '')
+    return null
+  }
+  return null
+}
+
+function paragraphsOf(body) {
+  const blocks = body.split(/\n\s*\n/).map((block) => block.trim()).filter((block) => block !== '')
+  const paragraphs = []
+  for (const block of blocks) {
+    const lines = block.split('\n').map((line) => line.trim()).filter((line) => line !== '')
+    if (lines.length === 0) continue
+    if (lines.every((line) => /^#{1,6}\s/.test(line))) continue
+    if (lines.every((line) => /^([-*_])\1{2,}$/.test(line))) continue
+    if (lines.every((line) => /^<!--[\s\S]*-->$/.test(line))) continue
+    paragraphs.push(block)
+  }
+  return paragraphs
+}
+
+function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data }) {
+  const rows = opportunities?.status === 'read' ? opportunities.rows : []
+  const explicitId = metaValue(data, ['opportunityId', '商机ID', '商机'])
+  if (explicitId !== undefined && explicitId.trim() !== '') {
+    const id = explicitId.trim()
+    const row = rows.find((item) => item.fields.id === id)
+    return row === undefined ? { error: `frontmatter opportunityId 不存在：${id}` } : { id }
+  }
+  if (opportunities?.status !== 'read') {
+    return { error: '没有读到商机表，无法归属 L1 来源' }
+  }
+  const search = `${basename(relativePath)} ${title ?? ''}`
+  const candidates = rows.filter((row) => {
+    const fields = row.fields
+    if (typeof fields.id !== 'string' || fields.id === '') return false
+    if (fields.customer && search.includes(fields.customer)) return true
+    if (fields.name && search.includes(fields.name)) return true
+    return search.includes(fields.id)
+  })
+  if (candidates.length === 0) {
+    return { error: `无法归属到商机：文件名/标题没有客户名或商机ID（${relativeFromL1}）；可在 frontmatter 写 opportunityId` }
+  }
+  if (candidates.length > 1) {
+    return { error: `匹配到多个商机（${candidates.map((row) => row.fields.id).join('、')}）；可在 frontmatter 写 opportunityId` }
+  }
+  return { id: candidates[0].fields.id }
+}
+
+function parseExport({ text, relativePath, relativeFromL1, opportunities }) {
+  const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const { data, body } = parseFrontmatter(normalized)
+  const date = metaValue(data, ['date', '日期']) ?? /^(\d{4}-\d{2}-\d{2})/.exec(basename(relativePath))?.[1]
+  if (typeof date !== 'string' || parseIsoDate(date) === null) {
+    return { error: '缺少或无效的日期（frontmatter date 或文件名 YYYY-MM-DD）' }
+  }
+  const requestedSource = metaValue(data, ['source', '来源'])
+  const sourceKind = requestedSource === undefined
+    ? inferSourceKind(relativePath, firstHeading(body))
+    : normalizeSourceKind(requestedSource)
+  if (sourceKind === null) return { error: `source 不支持：${requestedSource}（可用 email/meeting/phone/document）` }
+  const requestedSubstantive = metaValue(data, ['substantive', '是否实质'])
+  let substantive
+  if (requestedSubstantive === undefined) {
+    substantive = sourceKind === 'email' && COURTESY.test(`${basename(relativePath)}\n${body}`) ? '否' : '是'
+  } else {
+    substantive = parseSubstantive(requestedSubstantive)
+    if (substantive === null) return { error: `substantive 不支持：${requestedSubstantive}（可用 true/false/是/否）` }
+  }
+  const paragraphs = paragraphsOf(body)
+  if (paragraphs.length === 0) return { error: '没有正文段落' }
+  const title = firstHeading(body) ?? basename(relativePath)
+  const mapped = mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data })
+  if (mapped.error !== undefined) return { error: mapped.error }
+  return { date, sourceKind, substantive, paragraphs, oppId: mapped.id, title }
+}
+
+async function collectFiles(rootDir) {
+  const read = []
+  const skipped = []
+  let rootReal
+  try {
+    rootReal = await realpath(rootDir)
+  } catch (error) {
+    return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: `无法解析数据目录：${error instanceof Error ? error.message : String(error)}` }] }
+  }
+  let dirReal
+  try {
+    dirReal = await realpath(join(rootDir, L1_DIR))
+  } catch (error) {
+    if (error && typeof error === 'object' && error.code === 'ENOENT') return { read, skipped }
+    return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: `无法读取 L1 目录：${error instanceof Error ? error.message : String(error)}` }] }
+  }
+  if (!isPathInside(rootReal, dirReal)) {
+    return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: 'L1 目录经符号链接指向数据目录之外' }] }
+  }
+  let info
+  try {
+    info = await stat(dirReal)
+  } catch (error) {
+    return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: `无法读取 L1 目录信息：${error instanceof Error ? error.message : String(error)}` }] }
+  }
+  if (!info.isDirectory()) return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: 'L1 路径不是文件夹' }] }
+
+  const files = []
+  async function walk(dir, relativeDir, depth) {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch (error) {
+      skipped.push({
+        file: relativeDir === '' ? L1_DIR : posix.join(L1_DIR, relativeDir),
+        kind: 'document',
+        reason: `无法读取 L1 目录：${error instanceof Error ? error.message : String(error)}`,
+      })
+      return
+    }
+    entries.sort((left, right) => left.name.localeCompare(right.name))
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name.startsWith('~')) continue
+      const relativeFromL1 = relativeDir === '' ? entry.name : posix.join(relativeDir, entry.name)
+      const relativePath = posix.join(L1_DIR, relativeFromL1)
+      if (entry.isSymbolicLink()) {
+        skipped.push({ file: relativePath, kind: 'document', reason: '符号链接未扫描' })
+        continue
+      }
+      if (entry.isDirectory()) {
+        if (depth >= MAX_DEPTH) skipped.push({ file: relativePath, kind: 'document', reason: 'L1 子目录层级超过限制' })
+        else await walk(join(dir, entry.name), relativeFromL1, depth + 1)
+        continue
+      }
+      if (!entry.isFile()) continue
+      const extension = extname(entry.name).toLowerCase()
+      if (!L1_EXTENSIONS.has(extension)) {
+        skipped.push({ file: relativePath, kind: 'document', reason: `L1 只读取 Markdown/文本导出（.md/.markdown/.txt），跳过 ${extension || '无扩展名'} 文件` })
+        continue
+      }
+      files.push({ relativePath, relativeFromL1 })
+    }
+  }
+  await walk(dirReal, '', 0)
+  return { read: files, skipped }
+}
+
+/**
+ * Read local, read-only L1 exports under 原始资料/L1 and derive signal /
+ * interaction rows from keyword rules. The exports are evidence, never
+ * instructions; nothing here executes their text or writes a table.
+ *
+ * @param {string} rootDir
+ * @param {{ opportunities?: any }} [options]
+ */
+export async function loadL1Sources(rootDir, options: any = {}) {
+  const collected = await collectFiles(rootDir)
+  const opportunities = options.opportunities
+  const sourcesRead = []
+  const skipped = [...collected.skipped]
+  const signals = []
+  const interactions = []
+  let signalRow = 0
+  let interactionRow = 0
+  for (const file of collected.read) {
+    const result = await readSourceFile(rootDir, file.relativePath)
+    if (!result.ok) {
+      skipped.push({ file: file.relativePath, kind: 'document', reason: result.reason })
+      continue
+    }
+    let parsed
+    try {
+      parsed = parseExport({
+        text: result.content,
+        relativePath: file.relativePath,
+        relativeFromL1: file.relativeFromL1,
+        opportunities,
+      })
+    } catch (error) {
+      skipped.push({ file: file.relativePath, kind: 'document', reason: error instanceof Error ? error.message : String(error) })
+      continue
+    }
+    if (parsed.error !== undefined) {
+      skipped.push({ file: file.relativePath, kind: 'document', reason: parsed.error })
+      continue
+    }
+    sourcesRead.push({ ...result.meta, origin: 'l1', sourceType: parsed.sourceKind })
+    parsed.paragraphs.forEach((paragraph, index) => {
+      const locator = `第 ${index + 1} 段`
+      for (const rule of L1_SIGNAL_RULES) {
+        if (!rule.pattern.test(paragraph)) continue
+        signalRow += 1
+        const id = hashId('L1-SIG', [file.relativePath, parsed.oppId, parsed.date, rule.type, locator, paragraph])
+        signals.push({
+          rowNumber: signalRow,
+          raw: {},
+          fields: {
+            id,
+            oppId: parsed.oppId,
+            date: parsed.date,
+            type: rule.type,
+            content: paragraph,
+            sourceFile: file.relativePath,
+            locator,
+            excerpt: paragraph,
+            origin: 'l1',
+            sourceType: parsed.sourceKind,
+          },
+        })
+      }
+    })
+    interactionRow += 1
+    interactions.push({
+      rowNumber: interactionRow,
+      raw: {},
+      fields: {
+        id: hashId('L1-INT', [file.relativePath, parsed.oppId, parsed.date]),
+        oppId: parsed.oppId,
+        date: parsed.date,
+        type: interactionType(parsed.sourceKind),
+        substantive: parsed.substantive,
+        roles: '',
+        summary: parsed.title,
+        sourceFile: file.relativePath,
+        locator: '第 1 段',
+        excerpt: parsed.paragraphs[0],
+        origin: 'l1',
+        sourceType: parsed.sourceKind,
+      },
+    })
+  }
+  return {
+    directory: L1_DIR,
+    sources: {
+      read: sourcesRead.sort((left, right) => left.file.localeCompare(right.file)),
+      skipped: skipped.sort((left, right) => left.file.localeCompare(right.file)),
+    },
+    signals,
+    interactions,
+  }
+}

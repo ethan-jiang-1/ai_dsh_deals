@@ -1,6 +1,6 @@
 # AGENTS.md — Web 首页面板
 
-`src/client/index.js` 是 DSH client 模块：通过 `window.__ModuleLoader__` 取 `react`，注册 `main` 与 `sidebar.panellist` slot，locale namespace `dealsButler`。面板只读、只呈现引擎结果，不自己算数、不读浏览器本地文件。
+`src/client/index.ts` 是 DSH client 模块：通过 `window.__ModuleLoader__` 取 `react`，注册 `main` 与 `sidebar.panellist` slot，locale namespace `dealsButler`。面板只读、只呈现引擎结果，不自己算数、不读浏览器本地文件。
 
 ## 硬约束
 
@@ -10,6 +10,7 @@
 - 展开/折叠、抽屉焦点、Esc、键盘、窄屏要可用；文本和按钮不横向溢出。
 - 数据目录完整路径放「数据与口径」，不占首屏；演示标记由引擎/配置给出事实，不靠路径猜。
 - 多报价沿用既有快照口径，不在 UI 新造默认选中规则。
+- 启动默认页：注册 `main` 面板后，仅当 `ctx.layout.panelInfo` 的 `activePanelId` 为 `null` 时用 `ctx.layout.selectPanel('deals')` 选中首页；已有面板激活时不要抢占用户选择。
 
 ## 测试与验收
 

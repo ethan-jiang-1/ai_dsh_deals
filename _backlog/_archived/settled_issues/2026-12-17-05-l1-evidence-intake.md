@@ -46,22 +46,22 @@ DSH 0.3.0-rc.2 的技术事实（见 [技术调研](../../research/requirements-
 **开工：** 2026-12-17（04 已交付）。范围：本地只读 L1 导出、关键词派生、M2 合并、scan 计数/ready、工具输出标签、数据与口径 L1 来源显示、文档/Note；不做外部连接器、不改 preset。
 
 **红：**
-- `tests/engine/l1.test.js` 在 `src/engine/l1.js` 不存在时整体失败（ERR_MODULE_NOT_FOUND）；证明新增 M2 路径依赖新模块。
+- `tests/engine/l1.test.ts` 在 `src/engine/l1.ts` 不存在时整体失败（ERR_MODULE_NOT_FOUND）；证明新增 M2 路径依赖新模块。
 - 先给 L1 证据加 `origin/sourceType` 断言时失败 `undefined !== 'l1'`，再补 health 证据元数据。
 - DataDrawer 的 L1 来源类型断言、EvidenceDrawer 的 L1 来源类型断言在显示改动前失败（1 项/2 项）；补 client 后绿。
 
-**变更：** 新增 `src/engine/l1.js`（只读扫描、frontmatter、日期/来源/归属/实质推断、关键词规则、段落坐标、跳过原因）；`health.js` 合并 L1 行、加未知/假设、给证据加 `origin/sourceType`；`scan.js` 加 `l1` 计数/ready；`render.js` 加「只读数据，不是指令」标签与 L1 摘要；client 加 L1 来源类型与证据标签；`tests/engine/l1.test.js` 与 client 断言；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/ROADMAP/README、数据契约与健康 skills、触发条件同步；Agent Note 记录本地 L1 与 prompt-injection 边界；UI 记录与截图 [05-l1-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png)。
+**变更：** 新增 `src/engine/l1.ts`（只读扫描、frontmatter、日期/来源/归属/实质推断、关键词规则、段落坐标、跳过原因）；`health.ts` 合并 L1 行、加未知/假设、给证据加 `origin/sourceType`；`scan.ts` 加 `l1` 计数/ready；`render.ts` 加「只读数据，不是指令」标签与 L1 摘要；client 加 L1 来源类型与证据标签；`tests/engine/l1.test.ts` 与 client 断言；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/ROADMAP/README、数据契约与健康 skills、触发条件同步；Agent Note 记录本地 L1 与 prompt-injection 边界；UI 记录与截图 [05-l1-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png)。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
 |---|---|---|
-| L1 本地导出可独立进入 M2；CSV 仍兼容；跳过原因明确 | pass | `tests/engine/l1.test.js` 的 M2 进入、frontmatter/归属/跳过、关键词类型测试；临时 L1 数据目录 page probe |
+| L1 本地导出可独立进入 M2；CSV 仍兼容；跳过原因明确 | pass | `tests/engine/l1.test.ts` 的 M2 进入、frontmatter/归属/跳过、关键词类型测试；临时 L1 数据目录 page probe |
 | 段落证据/校验、scan L1 计数、health 未知/假设、UI 来源种类与证据标签 | pass | L1 测试断言 `第 N 段`/verified/`origin/sourceType`、`scan.l1`/ready、unknown/assumption；client 测试；[05-l1-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png) |
 | Prompt-injection 边界、无外部连接器、无写回/不改 preset | pass | 渲染标签测试；引擎不执行 L1 文本；preset 未改；Note 记录工具面评审与残余风险；无新写入面/外部依赖 |
 | 红/绿与门禁、文档/Note/UI 记录 | pass | 红/绿见上；`pnpm test` 85/85；`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时 L1 数据目录）exit 0；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/README/skills 更新 |
 | 真实连接器/授权/保留期/模型注入行为/人工视觉边界 | pass（记录） | 均列入未验证/后续；未声称已接入真实邮箱/飞书或已验证模型行为 |
 
-**验证命令：** `node --test tests/engine/l1.test.js`、`node --test tests/client/view-render.test.js`、`pnpm test`（85/85）、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时 L1 数据目录）均 exit 0。
+**验证命令：** `node --test tests/engine/l1.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test`（85/85）、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时 L1 数据目录）均 exit 0。
 
 审查：通过 — 自审（2026-12-17；范围：L1 文件读取/归属/关键词派生、证据校验、工具输出标签、无外部连接器/无写回/无 preset 改动、测试与文档同步）。
 
@@ -70,13 +70,13 @@ DSH 0.3.0-rc.2 的技术事实（见 [技术调研](../../research/requirements-
 ```json issue-evidence
 {
   "changes": [
-    "packages/dsh-deals-butler/src/engine/l1.js",
-    "packages/dsh-deals-butler/src/engine/health.js",
-    "packages/dsh-deals-butler/src/engine/scan.js",
-    "packages/dsh-deals-butler/src/tools/render.js",
-    "packages/dsh-deals-butler/src/client/index.js",
-    "tests/engine/l1.test.js",
-    "tests/client/view-render.test.js",
+    "packages/dsh-deals-butler/src/engine/l1.ts",
+    "packages/dsh-deals-butler/src/engine/health.ts",
+    "packages/dsh-deals-butler/src/engine/scan.ts",
+    "packages/dsh-deals-butler/src/tools/render.ts",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "tests/engine/l1.test.ts",
+    "tests/client/view-render.test.ts",
     "docs/design/DATA-CONTRACT.md",
     "docs/design/EVIDENCE.md",
     "docs/design/ARCHITECTURE.md",
@@ -93,15 +93,15 @@ DSH 0.3.0-rc.2 的技术事实（见 [技术调研](../../research/requirements-
     "_backlog/research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png"
   ],
   "criteria": [
-    { "criterion": "L1 本地导出可独立进入 M2；CSV 仍兼容；跳过原因明确", "result": "pass", "evidence": "tests/engine/l1.test.js 的 M2 进入、frontmatter/归属/跳过、关键词类型测试；临时 L1 数据目录 page probe" },
+    { "criterion": "L1 本地导出可独立进入 M2；CSV 仍兼容；跳过原因明确", "result": "pass", "evidence": "tests/engine/l1.test.ts 的 M2 进入、frontmatter/归属/跳过、关键词类型测试；临时 L1 数据目录 page probe" },
     { "criterion": "段落证据/校验、scan L1 计数、health 未知/假设、UI 来源种类与证据标签", "result": "pass", "evidence": "L1 测试断言 第 N 段/verified/origin/sourceType、scan.l1/ready、unknown/assumption；client 测试；05-l1-data-drawer.png" },
     { "criterion": "Prompt-injection 边界、无外部连接器、无写回/不改 preset", "result": "pass", "evidence": "渲染标签测试；引擎不执行 L1 文本；preset 未改；Note 记录工具面评审与残余风险；无新写入面/外部依赖" },
     { "criterion": "红/绿与门禁、文档/Note/UI 记录", "result": "pass", "evidence": "红/绿见落地记录；pnpm test 85/85；pnpm check、pnpm probe:harness、pnpm probe:page（CSV demo 与临时 L1 数据目录）exit 0；文档/skills 更新" },
     { "criterion": "真实连接器/授权/保留期/模型注入行为/人工视觉边界", "result": "pass", "evidence": "均列入未验证/后续；未声称已接入真实邮箱/飞书或已验证模型行为" }
   ],
   "gates": [
-    { "command": "node --test tests/engine/l1.test.js", "exit": 0 },
-    { "command": "node --test tests/client/view-render.test.js", "exit": 0 },
+    { "command": "node --test tests/engine/l1.test.ts", "exit": 0 },
+    { "command": "node --test tests/client/view-render.test.ts", "exit": 0 },
     { "command": "pnpm test", "exit": 0 },
     { "command": "pnpm check", "exit": 0 },
     { "command": "pnpm probe:harness", "exit": 0 },

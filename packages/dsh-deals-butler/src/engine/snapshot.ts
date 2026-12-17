@@ -1,0 +1,216 @@
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { parseIsoDate } from './dates.ts'
+import { loadTable } from './data.ts'
+import { parseMoneyToCents } from './money.ts'
+import { isPathInside, realpathIfExists } from './safe-path.ts'
+
+export const SNAPSHOT_DIR = '快照'
+
+function sourceOfSnapshot(snapshot) {
+  return {
+    file: snapshot.file,
+    kind: 'snapshot',
+    capturedAt: snapshot.capturedAt,
+    opportunities: Object.keys(snapshot.entries).length,
+    bytes: snapshot.bytes,
+    sha256: snapshot.sha256,
+    modifiedAt: snapshot.modifiedAt,
+  }
+}
+
+/**
+ * Read and validate all weekly snapshots. Malformed files are reported as
+ * skipped; they never silently become an empty baseline.
+ *
+ * @param {string} rootDir
+ * @returns {Promise<{ snapshots: { file: string, capturedAt: string, entries: Record<string, { amountCents: number, stage: string }>, bytes: number, sha256: string, modifiedAt: string }[], skipped: { file: string, reason: string }[] }>}
+ */
+export async function listSnapshots(rootDir) {
+  let rootReal
+  try {
+    rootReal = await realpath(rootDir)
+  } catch (error) {
+    if (error && typeof error === 'object' && error.code === 'ENOENT') return { snapshots: [], skipped: [] }
+    return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法解析数据目录：${error instanceof Error ? error.message : String(error)}` }] }
+  }
+  let dir
+  try {
+    dir = await realpath(join(rootReal, SNAPSHOT_DIR))
+  } catch (error) {
+    if (error && typeof error === 'object' && error.code === 'ENOENT') return { snapshots: [], skipped: [] }
+    return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法解析快照目录：${error instanceof Error ? error.message : String(error)}` }] }
+  }
+  if (!isPathInside(rootReal, dir)) {
+    return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: '快照目录经符号链接指向数据目录之外' }] }
+  }
+  let names
+  try {
+    names = (await readdir(dir))
+      .filter((name) => name.endsWith('.json'))
+      .sort()
+  } catch (error) {
+    if (error && typeof error === 'object' && error.code === 'ENOENT') return { snapshots: [], skipped: [] }
+    return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法读取快照目录：${error instanceof Error ? error.message : String(error)}` }] }
+  }
+
+  const snapshots = []
+  const skipped = []
+  for (const name of names) {
+    const file = `${SNAPSHOT_DIR}/${name}`
+    let realFile
+    try {
+      realFile = await realpath(join(dir, name))
+    } catch {
+      skipped.push({ file, reason: '无法解析快照文件真实路径' })
+      continue
+    }
+    if (!isPathInside(rootReal, realFile)) {
+      skipped.push({ file, reason: '快照文件经符号链接指向数据目录之外' })
+      continue
+    }
+    let fileInfo
+    try {
+      fileInfo = await stat(realFile)
+    } catch {
+      skipped.push({ file, reason: '无法读取文件信息' })
+      continue
+    }
+    if (!fileInfo.isFile()) {
+      skipped.push({ file, reason: '快照路径不是普通文件' })
+      continue
+    }
+    let raw
+    try {
+      raw = await readFile(realFile, 'utf8')
+    } catch (error) {
+      skipped.push({ file, reason: `读取失败：${error instanceof Error ? error.message : String(error)}` })
+      continue
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      skipped.push({ file, reason: '不是合法 JSON' })
+      continue
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
+      || typeof parsed.capturedAt !== 'string' || parseIsoDate(parsed.capturedAt) === null) {
+      skipped.push({ file, reason: '缺少有效的 capturedAt' })
+      continue
+    }
+    if (parsed.opportunities === null || typeof parsed.opportunities !== 'object' || Array.isArray(parsed.opportunities)) {
+      skipped.push({ file, reason: '缺少 opportunities 对象' })
+      continue
+    }
+    const entries: Record<string, any> = {}
+    let valid = true
+    for (const [id, rawEntry] of Object.entries(parsed.opportunities)) {
+      const entry = rawEntry as any
+      if (entry === null || typeof entry !== 'object'
+        || !Number.isSafeInteger(entry.amountCents) || typeof entry.stage !== 'string') {
+        valid = false
+        break
+      }
+      entries[id] = { amountCents: entry.amountCents, stage: entry.stage }
+    }
+    if (!valid) {
+      skipped.push({ file, reason: 'opportunities 中有金额或阶段无效的记录' })
+      continue
+    }
+    snapshots.push({
+      file,
+      capturedAt: parsed.capturedAt,
+      entries,
+      bytes: Buffer.byteLength(raw, 'utf8'),
+      sha256: createHash('sha256').update(raw, 'utf8').digest('hex'),
+      modifiedAt: fileInfo.mtime.toISOString(),
+    })
+  }
+  snapshots.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt) || a.file.localeCompare(b.file))
+  return { snapshots, skipped }
+}
+
+/**
+ * Latest snapshot captured strictly before `asOf`. A snapshot from the same day
+ * is not a previous-week baseline.
+ *
+ * @param {string} rootDir
+ * @param {string} asOf
+ */
+export async function latestSnapshotBefore(rootDir, asOf) {
+  if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
+  const { snapshots, skipped } = await listSnapshots(rootDir)
+  const candidates = snapshots.filter((snapshot) => snapshot.capturedAt < asOf)
+  return { snapshot: candidates.at(-1) ?? null, skipped }
+}
+
+/**
+ * Record the current opportunity amounts/stages as the week's local baseline.
+ * This is the only write in V0.1 and stays inside `<data>/快照/`.
+ *
+ * @param {string} rootDir
+ * @param {string} asOf
+ */
+export async function captureSnapshot(rootDir, asOf) {
+  if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
+  let rootReal
+  try {
+    rootReal = await realpath(rootDir)
+  } catch {
+    throw new Error('数据目录不存在，无法创建快照')
+  }
+  let info
+  try {
+    info = await stat(rootReal)
+  } catch {
+    throw new Error('数据目录不存在，无法创建快照')
+  }
+  if (!info.isDirectory()) throw new Error('数据目录不是文件夹，无法创建快照')
+  const table = await loadTable(rootDir, 'opportunities')
+  if (table.status !== 'read') throw new Error(`${table.file}: ${table.reason}`)
+
+  const entries: Record<string, any> = {}
+  const skipped = []
+  for (const record of table.rows) {
+    const id = record.fields.id
+    const amount = parseMoneyToCents(record.fields.amount)
+    if (id === '' || !amount.ok) {
+      skipped.push({ row: record.rowNumber, reason: id === '' ? '缺少商机ID' : '金额无法解析' })
+      continue
+    }
+    entries[id] = { amountCents: amount.value, stage: record.fields.stage }
+  }
+  if (Object.keys(entries).length === 0) {
+    return { status: 'empty', file: `${SNAPSHOT_DIR}/${asOf}.json`, capturedAt: asOf, count: 0, skipped }
+  }
+
+  const file = `${SNAPSHOT_DIR}/${asOf}.json`
+  const snapshotDirCandidate = join(rootReal, SNAPSHOT_DIR)
+  const existingSnapshotDir = await realpathIfExists(snapshotDirCandidate)
+  if (existingSnapshotDir !== null && !isPathInside(rootReal, existingSnapshotDir)) {
+    throw new Error('快照目录经符号链接指向数据目录之外，拒绝写入')
+  }
+  await mkdir(existingSnapshotDir ?? snapshotDirCandidate, { recursive: true })
+  const snapshotDir = (await realpathIfExists(existingSnapshotDir ?? snapshotDirCandidate)) ?? snapshotDirCandidate
+  if (!isPathInside(rootReal, snapshotDir)) throw new Error('快照目录不在数据目录内，拒绝写入')
+  const absolute = join(snapshotDir, `${asOf}.json`)
+  const payload = {
+    format: 1,
+    capturedAt: asOf,
+    note: '生意管家本地分析快照；不是业务系统写回',
+    opportunities: entries,
+  }
+  try {
+    await writeFile(absolute, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' })
+  } catch (error) {
+    if (error && typeof error === 'object' && error.code === 'EEXIST') {
+      return { status: 'exists', file, capturedAt: asOf, count: Object.keys(entries).length, skipped }
+    }
+    throw new Error(`写入快照失败：${error instanceof Error ? error.message : String(error)}`)
+  }
+  return { status: 'written', file, capturedAt: asOf, count: Object.keys(entries).length, skipped }
+}
+
+export { sourceOfSnapshot }

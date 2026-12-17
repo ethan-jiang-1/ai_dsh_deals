@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "moduleDetection": "legacy",
+    "types": ["node"],
+    "strict": false,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true
+  },
+  "include": [
+    "packages/dsh-deals-butler/src/**/*.ts",
+    "tests/**/*.ts",
+    "tools/**/*.ts",
+    "checks/**/*.ts",
+    "probes/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "packages/dsh-deals-butler/lib",
+    "probes/harness-preset-probe/lib",
+    "probes/schedule-probe/lib",
+    "_dist",
+    "runtime",
+    ".pnpm-store"
+  ]
+}

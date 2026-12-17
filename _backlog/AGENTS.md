@@ -50,4 +50,4 @@
 
 本仓归档暂只保留工作树（L0）与 Git 历史，不启参考仓的 L1/L2 冷账本；归档量增长后按参考仓引入 `ledger.json` 与 `backlog:gc`。`pnpm backlog:next-bug-id` 目前从盘上 BUG 卡取号。
 
-机械契约由 [checks/backlog.mjs](../checks/backlog.mjs) 检查（`pnpm backlog:verify`）：文件名、frontmatter、状态行镜像、ready 门工件、索引点名。机器检查通过不证明判断、证据、授权或实施验收。
+机械契约由 [checks/backlog.ts](../checks/backlog.ts) 检查（`pnpm backlog:verify`）：文件名、frontmatter、状态行镜像、ready 门工件、索引点名。机器检查通过不证明判断、证据、授权或实施验收。

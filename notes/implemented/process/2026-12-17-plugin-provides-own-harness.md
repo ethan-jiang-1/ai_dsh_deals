@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-插件本体仍是自包含的 `packages/dsh-deals-butler` bundle。默认交付方式在仓库根 `tools/harness.mjs`：使用仓库内 `runtime/harness-home/` 作为独立 `DSH_HOME`，从 shipped `web` 模板建专用 `business-butler` profile，再把本仓插件装进该 profile；`start` 启动这个完整 Web harness。默认不读写全局 DSH profile，不把插件装进全局 `web` profile。
+插件本体仍是自包含的 `packages/dsh-deals-butler` bundle。默认交付方式在仓库根 `tools/harness.ts`：使用仓库内 `runtime/harness-home/` 作为独立 `DSH_HOME`，从 shipped `web` 模板建专用 `business-butler` profile，再把本仓插件装进该 profile；`start` 启动这个完整 Web harness。默认不读写全局 DSH profile，不把插件装进全局 `web` profile。
 
 需要复用已有模型登录态时，可以显式传 `--home ~/.dsh`，并给一个尚不存在的专用 profile 名；脚本只会在其中新建。若共享 home 中目标 profile 已存在，脚本默认拒绝，只有显式 `--reuse-existing` 才允许加装；shipped profile 始终拒绝。开发验证使用临时 `DSH_HOME` 或专用 profile，结束后清理。
 

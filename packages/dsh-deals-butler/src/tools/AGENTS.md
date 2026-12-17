@@ -1,11 +1,11 @@
 # AGENTS.md — preset 作用域工具
 
-`src/tools/tooling.js` 注册 `deals_scan`、`deals_overview`、`deals_health`、`deals_quote`、`deals_snapshot`；`render.js` 负责模型可见文本。工具只在生意管家 preset 内可见。
+`src/tools/tooling.ts` 注册 `deals_scan`、`deals_overview`、`deals_health`、`deals_quote`、`deals_snapshot`；`render.ts` 负责模型可见文本。工具只在生意管家 preset 内可见。
 
 ## 规则
 
 - 工具名/参数/输出 schema 是公共行为；新增/删除字段或改语义需用户授权。
-- 新工具：改 `tooling.js`（必要时 `render.js`），同步 `tests/tools/tooling.test.js` 的精确工具清单、参数/渲染/权限测试、`docs/operations/OPERATIONS.md` 工具表、包 README/ARCHITECTURE、相关 skills。**不用改** preset 的 `deals-tools` 行（它挂载整个插件）；这不构成授权。
+- 新工具：改 `tooling.ts`（必要时 `render.ts`），同步 `tests/tools/tooling.test.ts` 的精确工具清单、参数/渲染/权限测试、`docs/operations/OPERATIONS.md` 工具表、包 README/ARCHITECTURE、相关 skills。**不用改** preset 的 `deals-tools` 行（它挂载整个插件）；这不构成授权。
 - 输入校验：未知参数拒绝；`dataDir` 只能是会话工作区内相对路径，拒绝逃逸、绝对路径和符号链接越界；管理员配置的绝对路径只作受信任默认值。
 - 只读：只有 `deals_snapshot` 写 `<dataDir>/快照/<日期>.json`，不覆盖同日快照；其他工具不写业务数据。
 - 数字/判断来自 engine；工具不自己算数、不把推断写成已证实。

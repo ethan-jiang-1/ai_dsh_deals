@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-仓库把 `tools/harness.mjs setup` 和 `pnpm probe:harness` 当作常规验证；它们会安装本仓 bundle、创建临时 profile，并检查 preset/skill 挂载。另一方面，`AGENTS.md` 又要求安装/启用/卸载 bundle、改 preset、创建 schedule 必须获得用户明确授权。双方都没有说明“隔离验证”和“写入用户环境”的边界；P1/P2 缺陷卡的自授权能否触及 preset、bundle 安装或 profile 也不清楚。此前“P1/P2 修理型缺陷可自授权”沿用参考仓做法，本仓只有 `_backlog` 的转述，没有本地决定记录。
+仓库把 `tools/harness.ts setup` 和 `pnpm probe:harness` 当作常规验证；它们会安装本仓 bundle、创建临时 profile，并检查 preset/skill 挂载。另一方面，`AGENTS.md` 又要求安装/启用/卸载 bundle、改 preset、创建 schedule 必须获得用户明确授权。双方都没有说明“隔离验证”和“写入用户环境”的边界；P1/P2 缺陷卡的自授权能否触及 preset、bundle 安装或 profile 也不清楚。此前“P1/P2 修理型缺陷可自授权”沿用参考仓做法，本仓只有 `_backlog` 的转述，没有本地决定记录。
 
 ## Decision
 

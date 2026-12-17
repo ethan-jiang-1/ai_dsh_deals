@@ -75,7 +75,7 @@ Status: <status>
 
 ## 门禁
 
-`pnpm notes:verify`（也包含在 `pnpm verify` 中）执行生命周期/类别/文件格式检查，对应 DSH 上游的 `verify-agent-note-classification` 与 `verify-agent-note-format`。检查实现见 `checks/agent-notes.mjs`。
+`pnpm notes:verify`（也包含在 `pnpm verify` 中）执行生命周期/类别/文件格式检查，对应 DSH 上游的 `verify-agent-note-classification` 与 `verify-agent-note-format`。检查实现见 `checks/agent-notes.ts`。
 
 ## 与 DSH 上游的偏差
 

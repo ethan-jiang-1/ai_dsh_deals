@@ -68,9 +68,9 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
 - 吸收 [归档的框架评审](../../_archived/settled_issues/2026-12-17-post-framework-review-iteration.md) 里的首页信任项：演示标识、证据 kind 标签、推断原因、周环比/回款证据、去掉无计算依据的「最可能」、待核实/空态/重试/过期提示。
 - **不在 01：** 从面板直接进会话（依赖 02；原型里不出现假入口）、点开真实原文（03）、Excel 直读（04）、L1 来源（05）、主动节奏（06）、验收埋点（07）。
 - **实现记录（2026-12-17，issue 01 已归档）：**
-  - 变更面：`src/client/index.js` 重写为「本周三问」简报：三问答案先行、可展开依据、证据抽屉、数据与口径抽屉、演示横幅、首次加载/首启失败/刷新失败（保留旧结果并标 stale）/空目录状态、多报价紧凑列表；移除「最可能」措辞，补齐证据 kind 标签、推断原因、数字/周环比/回款证据与未知入口。Host/engine 增加显式 `demo` 事实（`config.demo` 或 `DEALS_DEMO`，不按路径猜）；`tools/harness.mjs start` 默认演示目录时设置 `DEALS_DEMO=1`。页面探针同步验证三问、演示横幅、数据与口径抽屉、风险展开与证据抽屉。
+  - 变更面：`src/client/index.ts` 重写为「本周三问」简报：三问答案先行、可展开依据、证据抽屉、数据与口径抽屉、演示横幅、首次加载/首启失败/刷新失败（保留旧结果并标 stale）/空目录状态、多报价紧凑列表；移除「最可能」措辞，补齐证据 kind 标签、推断原因、数字/周环比/回款证据与未知入口。Host/engine 增加显式 `demo` 事实（`config.demo` 或 `DEALS_DEMO`，不按路径猜）；`tools/harness.ts start` 默认演示目录时设置 `DEALS_DEMO=1`。页面探针同步验证三问、演示横幅、数据与口径抽屉、风险展开与证据抽屉。
   - 截图（隔离 harness，临时 Chrome profile，深色，1440×1000）：[首屏](screenshots/01-home.png) · [数据与口径](screenshots/01-data-drawer.png) · [风险证据抽屉](screenshots/01-risk-evidence.png)。首屏不显示数据目录；路径只在数据与口径；数据目录与演示事实来自 snapshots，不靠路径猜。
-  - 验证：先写 `tests/client/view-render.test.js` 与 demo/host/harness 断言（红：旧界面缺答案层/demo 事实/抽屉与多报价状态，旧 engine 仍出现「最可能」），再实现；绿为 `node --test tests/client/view-render.test.js`（10 项）、`tests/client/client-module.test.js`（3 项）、`pnpm test` 66/66、`pnpm check` exit 0、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` exit 0。无头 Chrome 截图前关闭了预览提示与登录引导。
+  - 验证：先写 `tests/client/view-render.test.ts` 与 demo/host/harness 断言（红：旧界面缺答案层/demo 事实/抽屉与多报价状态，旧 engine 仍出现「最可能」），再实现；绿为 `node --test tests/client/view-render.test.ts`（10 项）、`tests/client/client-module.test.ts`（3 项）、`pnpm test` 66/66、`pnpm check` exit 0、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` exit 0。无头 Chrome 截图前关闭了预览提示与登录引导。
   - 未验证边界：浅色主题、窄屏、真实键盘/焦点与真人可用性；真实业务数据、真实模型会话。无数据/缺表/刷新失败用组件测试覆盖，未在真实页面逐项操作。02 的会话入口、03 的打开原文、04 的 Excel、05 的 L1、06 的节奏、07 的反馈埋点均未进入本卡。
   - 后续归属：02 数据同源；03 证据打开原文；04 工作簿/表/行证据；05 外部来源状态；08 规则警告/重复 ID 进入数据与口径。
 
@@ -95,7 +95,7 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
 - **实现记录（2026-12-17，issue 03 已归档）：**
   - 变更面：首页快照证据加不透明 `evidenceId`；新增 owner-only 只读 `/deals-butler/evidence`（只接受 `id`/`asOf`/`quarter`，不接受路径），返回文档全文 + 摘录高亮、表格原行、快照条目；证据抽屉加「打开原文」原地预览与收起，保留摘录/定位与当前简报；无写入/会话跳转。
   - 截图（隔离 harness，深色，1440×1000）：[03-evidence-original.png](screenshots/03-evidence-original.png)（从风险证据抽屉打开 `原始资料/2026-11-03-岚山港-方案交流.md` 的真实全文，摘录高亮）。
-  - 验证：先写 `tests/engine/home.test.js`（evidenceId/findEvidenceById）、`tests/host/host-route.test.js`（document/table/snapshot + 权限/错误/缺文件）、`tests/client/view-render.test.js`（带 evidenceId 的打开按钮、OriginalContent 高亮与表格）红后实现；绿为 `node --test` 对应文件、`pnpm test` 72/72、`pnpm check` exit 0、`pnpm probe:harness`、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` exit 0。页面探针实际点击「打开原文」并断言原文独有句子出现，再收起。
+  - 验证：先写 `tests/engine/home.test.ts`（evidenceId/findEvidenceById）、`tests/host/host-route.test.ts`（document/table/snapshot + 权限/错误/缺文件）、`tests/client/view-render.test.ts`（带 evidenceId 的打开按钮、OriginalContent 高亮与表格）红后实现；绿为 `node --test` 对应文件、`pnpm test` 72/72、`pnpm check` exit 0、`pnpm probe:harness`、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` exit 0。页面探针实际点击「打开原文」并断言原文独有句子出现，再收起。
   - 未验证边界：浅色/窄屏/键盘焦点与真人可用性；真实数据；xlsx 原工作簿、PDF/Word、飞书/邮件远程原文；未走会话/工作区文件服务（本实现有意不用会话路径）。
   - 后续：04 扩展 xlsx 原工作簿原文；05 远程来源；07 仍不记录点击率。
 
@@ -110,7 +110,7 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
 - **实现记录（2026-12-17，issue 04 已归档）：**
   - 变更面：L0 表读取支持同路径 `.xlsx`（同名工作表，单表回退；xlsx 优先，CSV 兼容入口进跳过清单）；自写受限读取器只读缓存值并拒绝合并单元格、隐藏行列/表、加密、ZIP64、1904、错误值、公式无缓存等；xlsx 表格证据带 `format/sheet/row/columns`，03 原文路由可读原表行；数据与口径显示工作簿/工作表、读取警告与跳过原因。
   - 截图（隔离 harness，深色，1440×1000，xlsx 数据目录）：[04-xlsx-data-drawer.png](screenshots/04-xlsx-data-drawer.png)（数据源列表显示 `销售/目标.xlsx · 目标 · 2` 等）。
-  - 验证：pre-04 的 HEAD worktree 中只放 xlsx 时旧 `loadTable` 返回 missing（红）；先写 DataDrawer 工作簿/工作表与 EvidenceDrawer columns 断言，在改显示前 2 项失败（红）。绿为 `node --test tests/engine/xlsx.test.js`、`node --test tests/client/view-render.test.js`、`pnpm test` 78/78、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与 xlsx demo 数据目录）exit 0。
+  - 验证：pre-04 的 HEAD worktree 中只放 xlsx 时旧 `loadTable` 返回 missing（红）；先写 DataDrawer 工作簿/工作表与 EvidenceDrawer columns 断言，在改显示前 2 项失败（红）。绿为 `node --test tests/engine/xlsx.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test` 78/78、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与 xlsx demo 数据目录）exit 0。
   - 未验证边界：老板真实工作簿、共享多表工作簿布局、支持矩阵之外的 Excel 特性、浅色/窄屏/键盘焦点与真人可用性；真实页面未逐项点击 xlsx 表格证据原文（引擎/宿主测试覆盖行读取）。
   - 后续：真实工作簿样例若要求共享多表布局或更多格式，另开卡并按支持矩阵扩展；05 接远程来源。
 
@@ -125,7 +125,7 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
 - **实现记录（2026-12-17，issue 05 已归档）：**
   - 变更面：本地 `原始资料/L1/` 的 Markdown/文本导出进入 M2；数据与口径把 L1 来源标成 `· L1 · Meeting/邮件/电话/文档`，并显示无日期/无法归属等跳过原因；证据抽屉的 L1 证据项显示 `L1 · Meeting` 等来源类型；沿用 03 的原文打开。无远程连接器、无授权 UI、无 prompt-injection 开关、无版面重做。
   - 截图（隔离 harness，深色，1440×1000，临时 L1 数据目录；演示数据 + 一份有效 L1 + 一份跳过 L1）：[05-l1-data-drawer.png](screenshots/05-l1-data-drawer.png)。图中 L1 文件在 Read 中标为 `L1 · Meeting`，无日期文件在 Skipped 中给出原因。
-  - 验证：`tests/engine/l1.test.js` 在 `l1.js` 不存在时红（ERR_MODULE_NOT_FOUND）；L1 来源类型断言先红（`undefined !== 'l1'`）后绿；DataDrawer/EvidenceDrawer 的 L1 标签先红后绿。绿为 `node --test tests/engine/l1.test.js`、`node --test tests/client/view-render.test.js`、`pnpm test` 85/85、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时 L1 数据目录）exit 0。
+  - 验证：`tests/engine/l1.test.ts` 在 `l1.ts` 不存在时红（ERR_MODULE_NOT_FOUND）；L1 来源类型断言先红（`undefined !== 'l1'`）后绿；DataDrawer/EvidenceDrawer 的 L1 标签先红后绿。绿为 `node --test tests/engine/l1.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test` 85/85、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时 L1 数据目录）exit 0。
   - 未验证边界：真实邮箱/飞书连接器与真实来源授权；真实模型会话中的 prompt-injection 行为；保留期/撤回账本；当前 preset 的 schedule/只读 fs 工具面重审（需用户授权）；浅色/窄屏/键盘焦点与真人可用性。无 UI 版面重做。
 
 ### [06 每周三次主动开口](../../_archived/settled_issues/2026-12-17-06-weekly-rhythm.md)
@@ -144,7 +144,7 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
 - 证据点击（打开证据抽屉/原文）如果需要计量，先明确同意、范围和保留；界面若显示记录状态，要在数据与口径里有解释。
 - 采纳率需要明确的「采纳/不采纳」或事后回访载体，不能用点赞按钮草率代替；原文的标前命中率/方案人天/报价偏差分别属于 M3/M4/真实结算后，不能在第一版面板上假装已经量到。
 - 设计上不新增仪表盘；如果要做反馈控件，应贴近对应结论、可撤销、可跳过。
-- **实现记录（2026-12-18，issue 07 已归档）：无 UI 变化。** V0.1 不自动记录证据点击/采纳、不落本地账本、不新增反馈控件/仪表盘；记录载体是纸面/JSON 模板与只读统计工具 `tools/metrics.mjs`，由老板/指定评审人手动填。证据点击率不测；自动采纳信号、本地存储、M3/M4 指标都后置到用户同意/后续卡。没有在界面新增同意开关或记录状态。
+- **实现记录（2026-12-18，issue 07 已归档）：无 UI 变化。** V0.1 不自动记录证据点击/采纳、不落本地账本、不新增反馈控件/仪表盘；记录载体是纸面/JSON 模板与只读统计工具 `tools/metrics.ts`，由老板/指定评审人手动填。证据点击率不测；自动采纳信号、本地存储、M3/M4 指标都后置到用户同意/后续卡。没有在界面新增同意开关或记录状态。
 
 ### [08 引擎、证据与回放的加固](../../_archived/settled_issues/2026-12-17-08-engine-evidence-hardening.md)
 
@@ -156,7 +156,7 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
 - **实现记录（2026-12-17，issue 08 已归档）：**
   - 变更面：数据与口径合并 `overview`/`health`/`quotes` 的 `rulesSource`/`rulesWarnings`（不再只看 health）；重复商机/报价 ID 进入对应 `unknowns`；坏信号/坏报价异常隔离；三问层级、首屏和证据抽屉标签未改。文档侧已确认不再声称完整思维链/全量可回放，首页计算不在会话日志。
   - 截图（隔离 harness，深色，1440×1000，临时无效 `规则.json`，数据与口径滚动到底部）：[08-rules-warnings.png](screenshots/08-rules-warnings.png)（显示 `risk.stagnationDays` 越界与未知键警告）。
-  - 验证：先加 `tests/engine/hardening.test.js` 的 overview/quote 规则警告、重复商机/报价 ID 断言，在实现前 3 项失败；client DataDrawer 规则合并断言先失败；补实现后绿。其余既有修复的负向回归（坏信号降级、决策链优先级、证据自引用、符号链接、规则域、报价边界、来源哈希）已补守卫。`pnpm test` 98/98、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时规则文件）exit 0。
+  - 验证：先加 `tests/engine/hardening.test.ts` 的 overview/quote 规则警告、重复商机/报价 ID 断言，在实现前 3 项失败；client DataDrawer 规则合并断言先失败；补实现后绿。其余既有修复的负向回归（坏信号降级、决策链优先级、证据自引用、符号链接、规则域、报价边界、来源哈希）已补守卫。`pnpm test` 98/98、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时规则文件）exit 0。
   - 未验证边界：真实 DSH 会话中的模型可见上下文回放（provider 未返回的 CoT、首页计算、Trajectory live-only 值不在日志）；没有新增产品级 append-only 来源记录或 who-to-fill 字段；浅色/窄屏/键盘焦点与真人可用性。
   - 后续：若要把来源记录或 who-to-fill 变成产品功能，另开卡并写 Note；不把本卡当授权。
 

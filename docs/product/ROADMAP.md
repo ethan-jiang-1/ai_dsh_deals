@@ -21,7 +21,7 @@
 - DSH bundle `@local/dsh-deals-butler`：Host 只读路由（快照 + 按证据 ID 打开原文）、client 本周三问简报（证据与数据口径抽屉、演示事实）、agent preset、预设内工具、随包 skills、双语元数据与图标；`DEALS_DATA_DIR` 统一首页与会话工具的数据目录。
 - 确定性引擎：CSV 与受限 xlsx 解析、L1 本地导出关键词派生、整数分/基点算账、M1 生意总览、M2 商机体检、M5 报价算账、证据与未知结构、原文摘录校验、证据原文读取、重复 ID/规则警告、本地周快照；周节奏创建流程与隔离 schedule 探针；V0.1 验收纸面模板与只读统计工具。
 - L0 演示工作区与数据合同；Node 内置测试；`pnpm verify` 包含布局、YAML patch/preset、技能、Agent Notes 与 backlog 检查；参考仓 backlog 只做推敲。
-- 插件交付自己的独立 harness：`tools/harness.mjs` 用隔离 `DSH_HOME` 与专用 profile 安装/启动完整 Web harness，不触碰全局 DSH；全局 `web` profile 未被修改。
+- 插件交付自己的独立 harness：`tools/harness.ts` 用隔离 `DSH_HOME` 与专用 profile 安装/启动完整 Web harness，不触碰全局 DSH；全局 `web` profile 未被修改。
 - 安装、启动与可用边界见 [VERIFICATION.md](../verification/VERIFICATION.md)；`pnpm probe:page` 做隔离 harness 的页面渲染探针，视觉/可用性仍需人工确认，没有人工视觉走查时不声称页面已视觉验证。
 
 **尚未交付（活跃 backlog）**

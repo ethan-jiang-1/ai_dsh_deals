@@ -15,7 +15,7 @@
 - `deals_*` 工具名/参数/输出 schema、Host 路由响应、包导出、数据文件格式、bundle/preset 可见名称是公共行为；新增/删除字段或改承诺语义需用户明确授权。
 - `presets/*.patch.yml` 是矩阵右侧；没有用户明确授权不改。不要挂 fs write/edit/bash、`agent-instructions` 或对外发送工具；preset 必须保持只读 fs、`includeDefaultRoots: false`、隔离 compaction、schedule 只在用户明确要求时使用。
 - 新增工具通常不需要改 preset 的 `deals-tools` 行（它挂载整个工具插件）；但工具名/参数/输出是公共行为，仍按上面授权。
-- 新增/删除 preset 强制 skill 会改 `checks/verify.mjs` 的 `required`（门禁/验收合同），需用户授权。
+- 新增/删除 preset 强制 skill 会改 `checks/verify.ts` 的 `required`（门禁/验收合同），需用户授权。
 
 ## 子目录指令
 

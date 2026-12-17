@@ -4,5 +4,5 @@
 
 - 每个技能一个目录：`<name>/SKILL.md`；`name` 必须等于目录名（kebab-case），frontmatter 写 `description`，可写 `whenToUse`；文件保持短（< 8 KiB）。
 - 技能是路由：指向 `_backlog/methods/`、`docs/` 或对应目录 `AGENTS.md`，不要复制整篇合同。
-- 当前技能与用途见 [README.md](README.md)。新增技能同步本 README/AGENTS 与 `checks/verify.mjs` 的校验（`pnpm verify`）。
+- 当前技能与用途见 [README.md](README.md)。新增技能同步本 README/AGENTS 与 `checks/verify.ts` 的校验（`pnpm verify`）。
 - 不写 token、真实经营数据或个人路径；不要求改 preset。

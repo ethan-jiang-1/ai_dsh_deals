@@ -30,7 +30,7 @@ opened: 2026-12-17
 
 ## 验收标准
 
-- 本仓可通过 `node tools/harness.mjs setup` 建独立 harness 专用 profile 并安装 `packages/dsh-deals-butler`，不触碰全局 Web profile；bundle 清单、图标、locales、preset 与 skills 均有效。
+- 本仓可通过 `node tools/harness.ts setup` 建独立 harness 专用 profile 并安装 `packages/dsh-deals-butler`，不触碰全局 Web profile；bundle 清单、图标、locales、preset 与 skills 均有效。
 - preset「生意管家」实际挂载：`deals_scan`、`deals_overview`、`deals_health`、`deals_quote`、`deals_snapshot` 可见，工具只在 preset 内注册；会话工具读当前工作区的 `生意管家/`，页面读已知配置路径。
 - 引擎可在演示工作区上产出 M1/M2/M5 结果：金额与比例用整数分/bps 计算，每个判断带证据、置信度、未知与来源清单；缺少来源时风险降级为待核实。
 - 单元测试覆盖 CSV、金额/比例、概率/缺口、商机风险、报价四类成本、底线、敏感性、证据验证与周快照；`pnpm test` 全绿。

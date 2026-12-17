@@ -12,7 +12,7 @@
 | 结论采纳率 | 手工反馈 `采纳`/`未采纳`/`未反馈`，可用只读工具汇总 | 自动采纳信号（点击/转发/照做）需用户明确同意并另开卡 |
 | 证据点击率 | 不测；不埋点、不落点击记录 | 若用户同意记录点击，另开卡，先做同意范围与保留期 |
 
-V0.1 能人工看的是：记录是否完整、老板是否采纳、实际结果是否已补。`tools/metrics.mjs` 只统计显式提供的人工记录；它不统计证据点击，也不推断采纳。
+V0.1 能人工看的是：记录是否完整、老板是否采纳、实际结果是否已补。`tools/metrics.ts` 只统计显式提供的人工记录；它不统计证据点击，也不推断采纳。
 
 ## 最小记录字段
 
@@ -41,11 +41,11 @@ V0.1 能人工看的是：记录是否完整、老板是否采纳、实际结果
 
 ## 只读统计工具
 
-工具：[`tools/metrics.mjs`](../../tools/metrics.mjs)。输入是人工填写的 JSON 数组，显式用 `--input` 提供；没有默认数据目录、没有网络、没有写入。
+工具：[`tools/metrics.ts`](../../tools/metrics.ts)。输入是人工填写的 JSON 数组，显式用 `--input` 提供；没有默认数据目录、没有网络、没有写入。
 
 ```sh
-node tools/metrics.mjs --input <records.json>
-node tools/metrics.mjs --input <records.json> --json
+node tools/metrics.ts --input <records.json>
+node tools/metrics.ts --input <records.json> --json
 ```
 
 输入示例：

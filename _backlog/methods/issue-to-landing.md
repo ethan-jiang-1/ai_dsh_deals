@@ -61,7 +61,7 @@ Then add the machine-readable block. The verifier checks its shape, not whether 
 
 ````json issue-evidence
 {
-  "changes": ["packages/dsh-deals-butler/src/client/index.js", "tests/client/view-render.test.js"],
+  "changes": ["packages/dsh-deals-butler/src/client/index.ts", "tests/client/view-render.test.ts"],
   "criteria": [
     { "criterion": "<the acceptance criterion>", "result": "pass", "evidence": "<command or artifact>" }
   ],

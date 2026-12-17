@@ -4,16 +4,21 @@
 
 | 文件 | 作用 |
 |---|---|
-| [harness.mjs](harness.mjs) | 建/启动独立 harness：默认 `runtime/harness-home` + 专用 `business-butler` profile，不触碰全局 DSH profile |
-| [demo.mjs](demo.mjs) | 用 `deals-workspace/生意管家/` 在终端打印三问结果 |
-| [metrics.mjs](metrics.mjs) | 只读汇总人工验收记录：显式 `--input` 的 JSON 数组；不自动记录、不读默认目录、不写文件 |
-| [build-dist.mjs](build-dist.mjs) | 按包 `files` 把 DSH bundle 暂存到 `_dist/`，生成 npm 风格 TGZ、`SHA256SUMS` 与发布 README；不对外发布 |
+| [harness.ts](harness.ts) | 建/启动独立 harness：默认 `runtime/harness-home` + 专用 `business-butler` profile，不触碰全局 DSH profile |
+| [harness.patch.yml](harness.patch.yml) | `start` 叠加的 DSH 配置层：关闭 `ui-settings-models` 的首次自动登录引导，让 URL 打开后直接显示生意管家首页 |
+| [demo.ts](demo.ts) | 用 `deals-workspace/生意管家/` 在终端打印三问结果 |
+| [metrics.ts](metrics.ts) | 只读汇总人工验收记录：显式 `--input` 的 JSON 数组；不自动记录、不读默认目录、不写文件 |
+| [build-dist.ts](build-dist.ts) | 按包 `files` 把 DSH bundle 暂存到 `_dist/`，生成 npm 风格 TGZ、`SHA256SUMS` 与发布 README；不对外发布 |
 
-常用入口：`pnpm harness setup`、`pnpm harness start`、`pnpm demo -- --asOf 2026-12-17`、`pnpm metrics -- --input <records.json>`、`pnpm build:dist`。默认 harness 的会话状态、模型登录与临时文件都在 `runtime/`（gitignored）。
+常用入口：`pnpm harness setup`、`pnpm start`、`pnpm demo -- --asOf 2026-12-17`、`pnpm metrics -- --input <records.json>`、`pnpm build:dist`。默认 harness 的会话状态、模型登录与临时文件都在 `runtime/`（gitignored）。
 
-`setup` 永远拒绝 shipped profile（`web`、`desktop`、`sdk` 等）。在共享 DSH home 中复用已存在的 profile 必须显式传 `--reuse-existing`；默认的仓库隔离 home（`runtime/harness-home/`）重复 `setup` 只更新自己的 profile。可用 `--home <dir>` 指向另一个专用 home。
+本目录和插件源码都是 TypeScript；`pnpm harness setup` 与 `pnpm start` 会先 `pnpm build`，直接运行 `node tools/harness.ts ...` 前需先构建。DSH 加载的 JS 只存在于 gitignored 的 `lib/` 构建产物。
+
+`setup` 永远拒绝 shipped profile（`web`、`desktop`、`sdk` 等）。在共享 DSH home 中复用已存在的 profile 必须显式传 `--reuse-existing`；默认的仓库隔离 home（`runtime/harness-home/`）重复 `setup` 只更新自己的 profile。它会对已安装的本仓插件先 remove 再 add，避免 pnpm 对未改版本的 `file:` 依赖跳过快照、留在旧代码上。可用 `--home <dir>` 指向另一个专用 home。
 
 `start` 在 `DEALS_DATA_DIR` 未设置时把首页面板的数据默认指向本仓 `deals-workspace/生意管家/`，并设置 `DEALS_DEMO=1`；看真实数据时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家` 后再启动。演示标记由 Host `config.demo` 或 `DEALS_DEMO` 提供，不按路径猜。
+
+`start` 默认让 DSH 监听系统分配的空闲端口（`--port 0`），所以本机别的 DSH Web UI 占着默认端口时也能启动；不要为它停掉别的 DSH。需要固定端口时加 `--port <port>`。它默认不自动打开浏览器，只打印带 token 的本机 URL；需要自动打开时加 `--open`。`start` 同时叠加 [harness.patch.yml](harness.patch.yml)，只关闭首次自动弹出的模型登录引导，不动 profile 文件；登录/API key 仍在设置里配置。
 
 `DEALS_DATA_DIR` 是 V0.1 的单一公司数据目录设置：首页 Host 路由与会话 `deals_*` 工具都读它（各自更高优先级配置除外）。如果只设置 Host `deals-butler` 行的 `dataDir` 而不镜像 preset `deals-tools` 行或环境变量，两边仍不保证一致；见 [数据合同](../docs/design/DATA-CONTRACT.md#目录与读取面) 与 [V0.1 单一公司数据目录](../notes/implemented/architecture/2026-12-17-single-company-data-directory.md)。
 

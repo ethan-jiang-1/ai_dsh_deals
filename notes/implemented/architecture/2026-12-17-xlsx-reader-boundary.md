@@ -10,13 +10,13 @@ Status: implemented
 
 L0 每张合同表可用同名 `.xlsx` 替代 `.csv`（如 `销售/商机表.xlsx`；工作表名取表名，只有一张表时回退到该表）。`.xlsx` 与 `.csv` 同时存在时优先读取 `.xlsx`，CSV 进入 `sources.skipped` 并说明兼容入口未使用；`.xlsx` 存在但不可读时不回退 CSV。
 
-读取器 `src/engine/xlsx.js` 只使用 Node 内置 `zlib` 与路径模块：
+读取器 `src/engine/xlsx.ts` 只使用 Node 内置 `zlib` 与路径模块：
 
 - 支持 stored/deflate ZIP、sharedStrings/inline 字符串、数字、布尔（转为 `是`/`否`）、公式缓存值（不求值；读取时给警告）、常见日期/百分比数字格式（1900 日期系统）、多工作表按名选择、空表头列忽略、空行跳过、额外列忽略；表头必须在第 1 行。
 - 合并单元格、隐藏行/列、隐藏表、加密工作簿、ZIP64、未知压缩、1904 日期系统、>5 MiB、缺表头/缺必需列/重复表头、错误值、公式无缓存、日期/百分比转换失败、多表无同名表：整表跳过并带原因。
 - 一个工作簿只对应一张合同表；不做「一个工作簿放多张合同表」的共享布局。
 - xlsx 表格证据带 `format: "xlsx"`、`sheet`、`row`、`columns`（列字母），定位是 `工作表「商机表」第 2 行`；03 的原文路由按原表行读取。
-- 支持矩阵与错误边界写在 [DATA-CONTRACT](../../../docs/design/DATA-CONTRACT.md#同名-xlsx-工作簿)；测试用内存生成器（`tests/helpers/xlsx.js`）覆盖类型/不支持项/与 CSV 优先级，并把演示数据转换成 xlsx 验证同一三问结果。
+- 支持矩阵与错误边界写在 [DATA-CONTRACT](../../../docs/design/DATA-CONTRACT.md#同名-xlsx-工作簿)；测试用内存生成器（`tests/helpers/xlsx.ts`）覆盖类型/不支持项/与 CSV 优先级，并把演示数据转换成 xlsx 验证同一三问结果。
 
 ## Alternatives considered
 

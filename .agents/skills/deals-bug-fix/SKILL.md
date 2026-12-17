@@ -14,4 +14,4 @@ whenToUse: A defect is reported or a bug card exists and the work is to triage, 
 4. **红 → 绿 → 守卫。** 在同一判据/边界上先红（exit≠0），修 owning 机制后绿（exit 0），加永久守卫；把三件写进 `json fix-evidence`（changes/red/green/guard）。守卫可用 `notMechanizable + trigger`，但不能空。
 5. **到 `已修`。** 写 `审查：通过 — …` 或 `审查：跳过 — 理由`；补去向（通常 `none`；形成持久规则才写 Agent Note）；`git mv` 到 `_backlog/_archived/fixed_bugs/`，更新活跃/归档索引。复发 = 引用旧卡的新卡，不重开已修卡。
 
-`pnpm check`（test + verify + gate-negative）必须绿；`pnpm backlog:verify` 只查形状，不证明根因或证据质量。
+`pnpm check`（typecheck + test + verify + gate-negative）必须绿；`pnpm test` 会先 `pnpm build`；`pnpm backlog:verify` 只查形状，不证明根因或证据质量。

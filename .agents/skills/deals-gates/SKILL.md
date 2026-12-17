@@ -11,13 +11,14 @@ whenToUse: A change is being verified, a gate/acceptance contract is touched, or
 | 改了什么 | 跑什么 | 证明什么 | 不证明什么 |
 |---|---|---|---|
 | engine/tools/host/client 逻辑 | `pnpm test` | 已覆盖的确定性行为 | DSH 挂载、真实页面、模型 |
+| TypeScript 源码、构建配置、脚本扩展名 | `pnpm typecheck`、`pnpm build`、`pnpm check` | TS 类型检查、DSH 加载的 `lib/` 可构建、仓库只收 TS 源 | DSH 真安装、真实页面、模型 |
 | 文档/链接/backlog/notes/仓库形状 | `pnpm verify`、`pnpm backlog:verify`、`pnpm notes:verify` | 形状与结构 | 判断、证据质量、业务验收 |
 | bundle/preset/skills/工具可见性 | `pnpm probe:harness` | 隔离 `DSH_HOME` 下真安装、启动、preset 挂载、skill/工具发现 | 真实页面视觉、真实模型回合、真实业务数据 |
 | client 面板/页面 | `pnpm probe:page` + 浏览器检查单 | 页面能打开、关键内容能渲染、无加载错误 | 视觉设计、可用性、业务判断 |
 | 模型/skill 措辞 | 生意管家 preset 的真实会话 | 该场景下模型/输出实际发生什么 | 普遍可靠性 |
 | 门禁本身 | `pnpm gate:negative` + `tests/checks/` | 反例会被拒绝 | 门禁语义充分性 |
 
-`pnpm check` = `pnpm test` + `pnpm verify` + `pnpm gate:negative`。涉及安装/preset/工具/skill 再加 `pnpm probe:harness`；涉及 client/页面再加 `pnpm probe:page` 与真实页面记录。
+`pnpm check` = `pnpm typecheck` + `pnpm test` + `pnpm verify` + `pnpm gate:negative`；`pnpm test` 会先 `pnpm build`。仓库只接受 TypeScript 源码，手写 `.js/.mjs/.cjs` 会被 `pnpm verify` 与 `pnpm gate:negative` 拒绝。涉及安装/preset/工具/skill 再加 `pnpm probe:harness`；涉及 client/页面再加 `pnpm probe:page` 与真实页面记录。
 
 - 没跑的面写「未验证」，不把组件测试/静态检查当成页面或模型已验证。
 - 只用隔离的 `DSH_HOME` 或仓库自有 harness；不碰全局/共享 profile；不打印 token；探针只读本次 harness 的 token。
