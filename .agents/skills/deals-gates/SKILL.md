@@ -1,0 +1,24 @@
+---
+name: deals-gates
+description: Choose the right repository gates for a change surface in this repo and report what each gate does and does not prove. Use before claiming a change is done, when a preset/skill/client/page/install surface changed, or when the user asks what was verified.
+whenToUse: A change is being verified, a gate/acceptance contract is touched, or a fresh agent needs to know which commands prove which surface.
+---
+
+# 生意管家门禁路由
+
+先读 [checks/AGENTS.md](../../../checks/AGENTS.md)、[probes/AGENTS.md](../../../probes/AGENTS.md) 与 [docs/verification/VERIFICATION.md](../../../docs/verification/VERIFICATION.md)。
+
+| 改了什么 | 跑什么 | 证明什么 | 不证明什么 |
+|---|---|---|---|
+| engine/tools/host/client 逻辑 | `pnpm test` | 已覆盖的确定性行为 | DSH 挂载、真实页面、模型 |
+| 文档/链接/backlog/notes/仓库形状 | `pnpm verify`、`pnpm backlog:verify`、`pnpm notes:verify` | 形状与结构 | 判断、证据质量、业务验收 |
+| bundle/preset/skills/工具可见性 | `pnpm probe:harness` | 隔离 `DSH_HOME` 下真安装、启动、preset 挂载、skill/工具发现 | 真实页面视觉、真实模型回合、真实业务数据 |
+| client 面板/页面 | `pnpm probe:page` + 浏览器检查单 | 页面能打开、关键内容能渲染、无加载错误 | 视觉设计、可用性、业务判断 |
+| 模型/skill 措辞 | 生意管家 preset 的真实会话 | 该场景下模型/输出实际发生什么 | 普遍可靠性 |
+| 门禁本身 | `pnpm gate:negative` + `tests/checks/` | 反例会被拒绝 | 门禁语义充分性 |
+
+`pnpm check` = `pnpm test` + `pnpm verify` + `pnpm gate:negative`。涉及安装/preset/工具/skill 再加 `pnpm probe:harness`；涉及 client/页面再加 `pnpm probe:page` 与真实页面记录。
+
+- 没跑的面写「未验证」，不把组件测试/静态检查当成页面或模型已验证。
+- 只用隔离的 `DSH_HOME` 或仓库自有 harness；不碰全局/共享 profile；不打印 token；探针只读本次 harness 的 token。
+- 门禁/验收合同、`REQUIRED_*`、`pnpm check` 组成的变化需要用户明确授权；改门禁先补正反例。

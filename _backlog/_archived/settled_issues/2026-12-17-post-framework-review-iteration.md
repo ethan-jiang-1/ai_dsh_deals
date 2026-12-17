@@ -16,7 +16,7 @@ opened: 2026-12-17
 
 ## 已知与未决
 
-- **历史 Agent Note 与否决边界核对：** 持久决定见 [数字由代码计算](../../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)、[V0.1 只读](../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md) 与 [首页读只读 Host 路由](../../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)；交付边界见 [验证记录](../../../docs/VERIFICATION.md)。
+- **历史 Agent Note 与否决边界核对：** 持久决定见 [数字由代码计算](../../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)、[V0.1 只读](../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md) 与 [首页读只读 Host 路由](../../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)；交付边界见 [验证记录](../../../docs/verification/VERIFICATION.md)。
 - **仍需回归测试：** 坏信号行降级、决策链字段优先级、证据来源哈希/自引用拒绝、符号链接 containment、规则域校验、报价异常隔离与有界数值；这些代码改动目前主要靠原有测试与人工评审，尚未各自有负向样例。
 - **引擎仍待补：** `overview`/`quote` 输出还没有像 `health` 一样携带规则警告；重复商机/报价 ID 的去重与提示未做；英文界面只翻译外壳，引擎正文仍为中文（目标用户是中文老板，可延后）；外部材料的结构化提示注入边界继续在 [L1 采证卡](../../issues/2026-12-17-05-l1-evidence-intake.md) 里处理。
 - **首页仍待修：** 缺口标题「最可能」是没有计算依据的措辞；周环比变化和回款数字需要可展开证据；演示数据需要显眼标识；证据 kind 标签应区分「表格行已读/原文摘录已核对/快照条目已读」；推断原因要显示；风险详情/未知列表/重试与过期提示等按评审清单逐项处理。

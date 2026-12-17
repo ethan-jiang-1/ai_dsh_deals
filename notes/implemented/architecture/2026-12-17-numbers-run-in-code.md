@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-M1 生意总览、M2 商机体检、M5 报价算账的计算全部在 `packages/dsh-deals-butler/src/engine/` 的确定性引擎里完成，运行时只依赖 Node 内置模块。金额用整数分，比例用整数基点，乘除通过 BigInt 精确舍入；数据口径和舍入规则写在 [DATA-CONTRACT.md](../../../docs/DATA-CONTRACT.md)。
+M1 生意总览、M2 商机体检、M5 报价算账的计算全部在 `packages/dsh-deals-butler/src/engine/` 的确定性引擎里完成，运行时只依赖 Node 内置模块。金额用整数分，比例用整数基点，乘除通过 BigInt 精确舍入；数据口径和舍入规则写在 [DATA-CONTRACT.md](../../../docs/design/DATA-CONTRACT.md)。
 
 DSH 工具只解析参数、调用引擎并把结果渲染为文本；模型不得心算，也不得把未经工具计算的数字写成结论。价格底线/目标价使用与毛利判定相同的舍入后基点口径：报价是满足对应毛利率门槛的最小整数分。
 

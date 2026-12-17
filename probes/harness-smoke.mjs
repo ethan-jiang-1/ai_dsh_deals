@@ -160,6 +160,7 @@ async function main() {
   const deadline = Date.now() + timeoutMs
   let deals
   let skillRows
+  let toolRows
   while (Date.now() < deadline) {
     const presets = latestJsonLine(stdoutText, 'PRESET_PROBE')
     if (Array.isArray(presets)) {
@@ -167,7 +168,9 @@ async function main() {
     }
     const skills = latestJsonLine(stdoutText, 'SKILL_PROBE')
     if (Array.isArray(skills)) skillRows = skills
-    if (deals !== undefined && skillRows !== undefined) {
+    const tools = latestJsonLine(stdoutText, 'TOOL_PROBE')
+    if (Array.isArray(tools)) toolRows = tools
+    if (deals !== undefined && skillRows !== undefined && toolRows !== undefined) {
       break
     }
     if (!serverRunning()) {
@@ -176,9 +179,9 @@ async function main() {
     }
     await sleep(250)
   }
-  if (deals === undefined || skillRows === undefined) {
+  if (deals === undefined || skillRows === undefined || toolRows === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
-    const missing = deals === undefined ? 'preset roster' : 'deals skill discovery'
+    const missing = deals === undefined ? 'preset roster' : skillRows === undefined ? 'deals skill discovery' : 'deals tool visibility'
     throw new Error(`等待 ${missing} 超时（${timeoutMs}ms）：\n${tail(detail)}`)
   }
   if (deals.broken !== null) throw new Error(`preset deals 挂载失败：${String(deals.broken)}`)
@@ -198,6 +201,19 @@ async function main() {
       throw new Error(`skill ${name} 来自错误来源：${String(skill.source)}/${String(skill.provider)}`)
     }
   }
+  const visibleTools = new Set(toolRows)
+  const requiredTools = [
+    'deals_scan', 'deals_overview', 'deals_health', 'deals_quote', 'deals_snapshot',
+    'read', 'glob', 'grep', 'skill',
+    'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view', 'ask_user_question',
+  ]
+  const forbiddenTools = ['write', 'edit', 'apply_patch', 'read_image', 'bash', 'run_code']
+  for (const name of requiredTools) {
+    if (!visibleTools.has(name)) throw new Error(`deals preset 缺少工具：${name}；实际工具：${toolRows.join('、') || '无'}`)
+  }
+  for (const name of forbiddenTools) {
+    if (visibleTools.has(name)) throw new Error(`deals preset 不应暴露工具：${name}`)
+  }
   if (!stdoutText.includes('dsh web:')) throw new Error('没有观察到 dsh web: 启动横幅')
   if (/did not activate|ERR_MODULE_NOT_FOUND/.test(stdoutText + stderrText)) {
     throw new Error('启动输出包含激活或模块加载错误')
@@ -206,7 +222,7 @@ async function main() {
 
 try {
   await main()
-  console.log(`harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount, live skill discovery and default-root isolation (deals broken:null, ${expectedSkillCount} skills)`)
+  console.log(`harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount, live skill discovery, preset tool visibility and default-root isolation (deals broken:null, ${expectedSkillCount} skills)`)
 } catch (error) {
   failure = error
   console.error(`harness-smoke: failed — ${redact(error instanceof Error ? error.message : String(error))}`)

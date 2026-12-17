@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -12,12 +12,13 @@ const copy = join(scratch, 'repo')
 function copyFilter(source) {
   const rel = relative(repoRoot, source)
   if (rel === '') return true
-  if (rel === '.git' || rel.startsWith('.git/')) return false
-  if (rel === 'node_modules' || rel.startsWith('node_modules/')) return false
-  if (rel === '.pnpm-store' || rel.startsWith('.pnpm-store/')) return false
-  if (rel === 'runtime' || rel === 'runtime/README.md') return true
-  if (rel.startsWith('runtime/')) return false
-  if (rel === '.DS_Store' || rel.endsWith('.log')) return false
+  const normalized = rel.split(sep).join('/')
+  if (/(^|\/)\.git(\/|$)/.test(normalized)) return false
+  if (/(^|\/)(node_modules|\.pnpm-store|\.harness|coverage|\.nyc_output|\.cache|\.vite|dist)(\/|$)/.test(normalized)) return false
+  if (normalized === 'runtime' || normalized === 'runtime/README.md') return true
+  if (normalized.startsWith('runtime/')) return false
+  if (normalized === '.DS_Store' || /\.(?:log|tsbuildinfo|cpuprofile|heapprofile|tgz|pem|key)$/.test(normalized)) return false
+  if (/(^|\/)\.env(\.|$)/.test(normalized)) return false
   return true
 }
 
@@ -64,24 +65,17 @@ try {
 
   expectFailure(
     'ROADMAP 待落地计数与活跃卡不一致',
-    'docs/ROADMAP.md',
+    'docs/product/ROADMAP.md',
     (text) => text.replace(/卡为 (\d+) 张/, (_, count) => `卡为 ${Number(count) + 1} 张`),
     ['checks/verify.mjs'],
     '当前阶段写待落地卡',
   )
   expectFailure(
-    'issue 索引状态与卡片不一致',
-    '_backlog/issues/README.md',
-    (text) => text.replace('| Feature | 推敲中 | 未定 |', '| Feature | 已结 | 未定 |'),
-    ['checks/backlog.mjs', 'verify'],
-    '索引状态',
-  )
-  expectFailure(
-    '活跃 issue 使用出口结论倾向',
-    '_backlog/issues/2026-12-17-02-home-workspace-binding.md',
-    (text) => text.replace('结论倾向：未定', '结论倾向：以后做'),
-    ['checks/backlog.mjs', 'verify'],
-    '活跃 issue 的结论倾向',
+    '根 AGENTS.md 超过行数上限',
+    'AGENTS.md',
+    (text) => `${text}${'补充行\n'.repeat(20)}`,
+    ['checks/verify.mjs'],
+    'AGENTS.md 有',
   )
   expectFailure(
     'bundle 源码引入未声明的外部模块',

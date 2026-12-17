@@ -116,7 +116,7 @@ V0.1 只给内部判断与谈判要点，不生成对外文件；发送或提交
 ## 分层术语
 
 **数据层级（L0 / L1 / L2）**:
-数据入口的分层：L0 是当前可用的本地文件/中间表，L1 是邮箱、飞书、会议纪要等原始消息的只读采证，L2 是 CRM、项目核算和财务接口。当前 V0.1 主要使用 L0，L1/L2 尚未接入。见 [OPERATIONS](docs/OPERATIONS.md)。
+数据入口的分层：L0 是当前可用的本地文件/中间表，L1 是邮箱、飞书、会议纪要等原始消息的只读采证，L2 是 CRM、项目核算和财务接口。当前 V0.1 主要使用 L0，L1/L2 尚未接入。见 [OPERATIONS](operations/OPERATIONS.md)。
 
 **归档冷账本层级（L0 / L1 / L2，参考仓）**:
-参考仓 backlog 的分级归档/冷账本做法；本仓暂未启用，归档一律留在工作树与 Git 历史中。见 [_backlog/README](_backlog/README.md)。
+参考仓 backlog 的分级归档/冷账本做法；本仓暂未启用，归档一律留在工作树与 Git 历史中。见 [_backlog/README](../_backlog/README.md)。

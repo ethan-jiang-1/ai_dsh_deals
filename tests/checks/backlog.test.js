@@ -1,0 +1,145 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { verifyBacklog, nextBugId } from '../../checks/backlog.mjs'
+import { addCard, BUG_FULL, cleanup, ISSUE_ARCHIVED, ISSUE_READY, makeBacklog } from './fixtures.js'
+
+function verify(root) {
+  return verifyBacklog({ root, backlog: root + '/_backlog' })
+}
+
+function hasProblem(result, fragment) {
+  return result.problems.some((problem) => problem.includes(fragment))
+}
+
+test('backlog fixture accepts a valid 待落地 issue and 修复就绪 bug', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'issues', '2026-12-17-fixture.md', ISSUE_READY)
+    addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL)
+    const result = verify(root)
+    assert.deepEqual(result.problems, [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('待落地 requires a landing record', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'issues', '2026-12-17-fixture.md', ISSUE_READY.replace('## 落地记录\n\nfixture start\n', ''))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '待落地 需要非空的 ## 落地记录'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('已结 with a landing record requires issue-evidence and a review line', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'settled_issues', '2026-12-17-fixture.md', ISSUE_ARCHIVED.replace(/\n审查：通过 — fixture review\n/, '\n'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '已结 issue 需要 `审查：'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('已结 issue-evidence rejects fail and blocked criteria', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'settled_issues', '2026-12-17-fixture.md', ISSUE_ARCHIVED.replace('"result": "pass"', '"result": "fail"'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '不能有 fail/blocked'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('已结 with a landing record requires a valid issue-evidence block', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'settled_issues', '2026-12-17-fixture.md', ISSUE_ARCHIVED.replace(/\n```json issue-evidence[\s\S]*?```\n/, '\n'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '缺少 json issue-evidence'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('已结 requires a live disposition link', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'settled_issues', '2026-12-17-fixture.md', ISSUE_ARCHIVED.replace('implemented — [Fixture](2026-12-17-fixture.md)', 'implemented — none'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '去向 需要 live Markdown link'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('已结 with a landing record requires non-empty acceptance criteria', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'settled_issues', '2026-12-17-fixture.md', ISSUE_ARCHIVED.replace('## 验收标准\n\n- fixture criterion\n', ''))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '需要非空的 ## 验收标准'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('修复就绪 requires reproducer, root cause, fix, class and authorization', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL.replace('## 根因（假设 → 已证）\n\nfixture\n', ''))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '修复就绪 需要非空的 ## 根因'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('修复就绪 requires an authorization line', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL.replace('- 授权：自授权（P1/P2 修理型）\n', ''))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '修复就绪 需要一行 授权'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('修复落地 requires a valid fix-evidence block', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL.replace('status: 修复就绪', 'status: 修复落地').replace('状态：修复就绪', '状态：修复落地').replace(/\n```json fix-evidence[\s\S]*?```\n/, '\n'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '缺少 json fix-evidence'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('已修 requires a review line', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'fixed_bugs', 'BUG-001-fixture.md', BUG_FULL.replace('status: 修复就绪', 'status: 已修').replace('状态：修复就绪', '状态：已修').replace(/\n审查：通过 — fixture review\n/, '\n'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '已修卡需要 `审查：'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('nextBugId takes the maximum number across active and archived cards', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'bugs', 'BUG-002-fixture.md', BUG_FULL.replace('BUG-001', 'BUG-002'))
+    addCard(root, 'fixed_bugs', 'BUG-007-fixture.md', BUG_FULL.replace('BUG-001', 'BUG-007').replace('status: 修复就绪', 'status: 已修').replace('状态：修复就绪', '状态：已修'))
+    assert.equal(nextBugId({ root }), 'BUG-008')
+  } finally {
+    cleanup(root)
+  }
+})

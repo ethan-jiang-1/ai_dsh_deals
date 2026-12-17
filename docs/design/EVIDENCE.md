@@ -56,7 +56,7 @@
 - **Pipeline 虚高**：上一份更早的快照与当前商机行都必须可读；当前阶段和上一份阶段都要能映射到规则里的概率。
 - **决策链缺口**：商机表字段「已见决策人 / 已见预算口」。任一明确为否即缺口；只有字段未知/空白、没有明确否时才是待核实。空白不默认为「否」。
 
-风险类别的代码登记表是 `packages/dsh-deals-butler/src/engine/risks.js`。新增或移除风险时从那里改起，并按 [AGENTS.md 常见改动面](../AGENTS.md#常见改动面) 的“算账/风险规则”行同步评估、阈值、文档、相关 skills 和测试；`healthRiskMinRisks` 的上限随登记表数量推导，不要手写另一个数字。`deals_health` 的工具说明由登记表自动生成，不需要手改。
+风险类别的代码登记表是 `packages/dsh-deals-butler/src/engine/risks.js`。新增或移除风险时从那里改起，并按 [engine AGENTS](../../packages/dsh-deals-butler/src/engine/AGENTS.md) 的“算账/风险规则”同步评估、阈值、文档、相关 skills 和测试；`healthRiskMinRisks` 的上限随登记表数量推导，不要手写另一个数字。`deals_health` 的工具说明由登记表自动生成，不需要手改。
 
 ## 未知、需要谁补
 
@@ -68,14 +68,15 @@
 
 不可验证的风险会连同 `confidence: "缺失"` 与原因给出。数据不全时，输出必须能回答三件事：已知什么、未知什么、需要谁补。不要在 UI 或回答里把它压成一句「数据不足」。
 
-遇到怀疑一条判断时，先读该判断的证据；如果原文确实不支持，应报告数据或规则问题，不要通过改口径或猜一个值来「修好」。需要跨轮处理时按 [_backlog](../_backlog/README.md) 建卡。
+遇到怀疑一条判断时，先读该判断的证据；如果原文确实不支持，应报告数据或规则问题，不要通过改口径或猜一个值来「修好」。需要跨轮处理时按 [_backlog](../../_backlog/README.md) 建卡。
 
 ## 回放与审计
 
-- DSH 会话日志仅追加地记录系统提示、上下文注入、模型思维链、每次工具调用及其结果；工具结果是模型可见的文本，包含数字、风险、出处与未知。`pnpm test` 与 `src/tools/render.js` 保证推导所需字段进入结果文本。
-- 首页 `/deals-butler/snapshot` 是只读计算，不进入某个会话日志；它每次从同一数据目录重算，结果可由 `src/engine/home.js` 重建。
+- DSH 会话日志仅追加地记录系统提示、上下文注入（模型可见的）、provider 实际交付的 reasoning 前缀（不保证包含完整思维链）、每次工具调用及其结果；工具结果是模型可见的文本，包含数字、风险、出处与未知。`pnpm test` 与 `src/tools/render.js` 保证推导所需字段进入结果文本。
+- 可回放范围是「会话内模型可见上下文可重建」：工具调用/结果、系统提示与注入（模型可见的）有记录；provider 未返回的 CoT、首页/面板等会话外计算、Trajectory 的 live-only 原始值不在其中；会话日志是审计底稿，不是防篡改存证，也没有确定性重跑。
+- 首页 `/deals-butler/snapshot` 是只读计算，不进入某个会话日志；它每次从同一数据目录重算，结果可由 `src/engine/home.js` 重建。V0.1 不为首页计算新增产品级 append-only 来源记录；审计依据是来源清单 + 本地周快照。这个取舍见 [回放与来源记录范围](../../notes/implemented/architecture/2026-12-17-replay-and-source-record-scope.md)。
 - 输入文件的字节数、行数与 sha256 会进入 `sources` / `evidenceChecks`；本地周快照保留金额与阶段。数据变更是可追踪的，但本仓尚未实现完整的历史文件快照账本。
-- 证据出处可在会话记录和首页结果中读到；当前 UI **还没有**「点击打开原件」的动作，只有摘录/定位可展开。这个缺口见 [_backlog/issues/2026-12-17-03-evidence-open-original.md](../_backlog/issues/2026-12-17-03-evidence-open-original.md)。
+- 证据出处可在会话记录和首页结果中读到；当前 UI **还没有**「点击打开原件」的动作，只有摘录/定位可展开。这个缺口见 [_backlog/issues/2026-12-17-03-evidence-open-original.md](../../_backlog/issues/2026-12-17-03-evidence-open-original.md)。
 
 ## 已知限制
 

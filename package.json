@@ -15,7 +15,8 @@
     "demo": "node tools/demo.mjs",
     "harness": "node tools/harness.mjs",
     "probe:harness": "node probes/harness-smoke.mjs",
-    "check": "pnpm test && pnpm verify"
+    "probe:page": "node probes/page-smoke.mjs",
+    "check": "pnpm test && pnpm verify && pnpm gate:negative"
   },
   "devDependencies": {
     "react": "19.3.1",

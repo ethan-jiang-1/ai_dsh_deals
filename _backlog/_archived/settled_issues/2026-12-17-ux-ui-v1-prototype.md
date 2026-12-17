@@ -17,7 +17,7 @@ opened: 2026-12-17
 ## 已知与未决
 
 - **历史 Agent Note 与否决边界核对：** [首页读只读 Host 路由](../../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md) 决定首版先做 root 面板读 Host 路由，不引入会话级面板；本轮 UX 研究可以提出改变该决定的条件，但不能把它当作已允许的改动。[数字由代码算](../../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md) 与 [V0.1 只读](../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md) 仍是硬边界。
-- **相关：** [首页工作区绑定](../../issues/2026-12-17-02-home-workspace-binding.md) · [证据打开原文](../../issues/2026-12-17-03-evidence-open-original.md) · [后续内容迭代](2026-12-17-post-framework-review-iteration.md) · [产品意图](../../../docs/PRODUCT.md)
+- **相关：** [首页工作区绑定](../../issues/2026-12-17-02-home-workspace-binding.md) · [证据打开原文](../../issues/2026-12-17-03-evidence-open-original.md) · [后续内容迭代](2026-12-17-post-framework-review-iteration.md) · [产品意图](../../../docs/product/PRODUCT.md)
 
 ## 方案与取舍
 

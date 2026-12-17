@@ -12,12 +12,49 @@ import { fileURLToPath } from 'node:url'
 import { parseDocument } from 'yaml'
 import { verifyAgentNotes } from './agent-notes.mjs'
 import { verifyBacklog } from './backlog.mjs'
+import { verifyTrackedHygiene } from './hygiene.mjs'
 import { moduleSpecifiers } from './module-specifiers.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUNDLE = join(ROOT, 'packages', 'dsh-deals-butler')
 const problems = []
 const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value) => value }
+const AGENTS_MAX_LINES = 80
+const AGENTS_MAX_BYTES = 10 * 1024
+const AGENTS_SUBDIR_MAX_LINES = 80
+const AGENTS_SUBDIR_MAX_BYTES = 8 * 1024
+const REQUIRED_AGENTS = [
+  'docs/AGENTS.md',
+  'docs/design/AGENTS.md',
+  '_backlog/AGENTS.md',
+  'notes/AGENTS.md',
+  'packages/dsh-deals-butler/AGENTS.md',
+  'packages/dsh-deals-butler/src/engine/AGENTS.md',
+  'packages/dsh-deals-butler/src/client/AGENTS.md',
+  'packages/dsh-deals-butler/src/host/AGENTS.md',
+  'packages/dsh-deals-butler/src/tools/AGENTS.md',
+  'packages/dsh-deals-butler/presets/AGENTS.md',
+  'packages/dsh-deals-butler/presets/deals/skills/AGENTS.md',
+  'checks/AGENTS.md',
+  'tests/AGENTS.md',
+  'probes/AGENTS.md',
+  'tools/AGENTS.md',
+  'deals-workspace/AGENTS.md',
+  '.agents/skills/AGENTS.md',
+]
+const ROOT_AGENTS_LINKS = [
+  'docs/AGENTS.md',
+  '_backlog/AGENTS.md',
+  'notes/AGENTS.md',
+  'packages/dsh-deals-butler/AGENTS.md',
+  'checks/AGENTS.md',
+  'tests/AGENTS.md',
+  'probes/AGENTS.md',
+  'tools/AGENTS.md',
+  'deals-workspace/AGENTS.md',
+  '.agents/skills/AGENTS.md',
+  'docs/operations/AUTHORIZATION.md',
+]
 
 function fail(message) {
   problems.push(message)
@@ -308,6 +345,73 @@ function checkSkills() {
   }
 }
 
+function checkDevSkills() {
+  const skillsDir = join(ROOT, '.agents', 'skills')
+  if (!isDir(skillsDir)) return
+  for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
+    if (entry.name === 'README.md' || entry.name === 'AGENTS.md' || entry.name.startsWith('.')) continue
+    if (entry.isFile()) {
+      if (entry.name.endsWith('.md')) fail(`.agents/skills/${entry.name}: 开发技能必须是目录 <name>/SKILL.md`)
+      continue
+    }
+    if (!entry.isDirectory()) continue
+    const name = entry.name
+    const file = join(skillsDir, name, 'SKILL.md')
+    const text = read(file)
+    if (text === null) {
+      fail(`.agents/skills/${name}/ 缺少 SKILL.md`)
+      continue
+    }
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1]
+    if (!frontmatter) {
+      fail(`.agents/skills/${name}/SKILL.md 缺少 frontmatter`)
+      continue
+    }
+    const document = parseDocument(frontmatter, { schema: 'core' })
+    if (document.errors.length > 0) {
+      fail(`.agents/skills/${name}/SKILL.md frontmatter 不是合法 YAML：${document.errors[0].message}`)
+      continue
+    }
+    const fields = document.toJS()
+    if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
+      fail(`.agents/skills/${name}/SKILL.md frontmatter 必须是映射`)
+      continue
+    }
+    if (fields.name !== name) fail(`.agents/skills/${name}/SKILL.md 的 name 必须等于目录名`)
+    if (typeof fields.description !== 'string' || fields.description.trim().length < 20) fail(`.agents/skills/${name}/SKILL.md 缺少清晰 description`)
+    if (Buffer.byteLength(text, 'utf8') > 8192) fail(`.agents/skills/${name}/SKILL.md 超过 8 KiB，应拆分或压缩`)
+  }
+}
+
+function lineCount(text) {
+  const normalized = text.replace(/\r\n?/g, '\n')
+  return normalized.endsWith('\n') ? normalized.split('\n').length - 1 : normalized.split('\n').length
+}
+
+function checkAgents() {
+  for (const file of REQUIRED_AGENTS) {
+    if (!existsSync(join(ROOT, file))) fail(`缺少目录级 AGENTS：${file}`)
+  }
+  const text = read(join(ROOT, 'AGENTS.md'))
+  if (text === null) return
+  const lines = lineCount(text)
+  const bytes = Buffer.byteLength(text, 'utf8')
+  if (lines > AGENTS_MAX_LINES) fail(`AGENTS.md 有 ${lines} 行，超过上限 ${AGENTS_MAX_LINES}；把细节分流到目录级 AGENTS.md/README`)
+  if (bytes > AGENTS_MAX_BYTES) fail(`AGENTS.md 有 ${bytes} 字节，超过上限 ${AGENTS_MAX_BYTES}；把细节分流到目录级 AGENTS.md/README`)
+  for (const link of ROOT_AGENTS_LINKS) {
+    if (!text.includes(link)) fail(`AGENTS.md 没有路由到 ${link}`)
+  }
+  for (const file of walk(ROOT, (candidate) => candidate.endsWith('AGENTS.md'), [])) {
+    const rel = relative(ROOT, file)
+    if (rel === 'AGENTS.md') continue
+    const content = read(file) ?? ''
+    const fileLines = lineCount(content)
+    const fileBytes = Buffer.byteLength(content, 'utf8')
+    if (fileLines > AGENTS_SUBDIR_MAX_LINES) fail(`${rel} 有 ${fileLines} 行，超过目录级 AGENTS 上限 ${AGENTS_SUBDIR_MAX_LINES}`)
+    if (fileBytes > AGENTS_SUBDIR_MAX_BYTES) fail(`${rel} 有 ${fileBytes} 字节，超过目录级 AGENTS 上限 ${AGENTS_SUBDIR_MAX_BYTES}`)
+  }
+}
+
 function checkEdges() {
   const entries = walk(BUNDLE, (file) => file.endsWith('.js'), [])
   for (const file of entries) {
@@ -335,12 +439,14 @@ function checkLayout() {
   for (const file of [
     'README.md',
     'AGENTS.md',
-    'GLOSSARY.md',
+    'docs/GLOSSARY.md',
     'package.json',
     'checks/README.md',
+    'checks/hygiene.mjs',
     'tests/README.md',
     'probes/README.md',
     'probes/harness-smoke.mjs',
+    'probes/page-smoke.mjs',
     'probes/harness-preset-probe/package.json',
     'probes/harness-preset-probe/cordis.patch.yml',
     'probes/harness-preset-probe/index.js',
@@ -348,6 +454,11 @@ function checkLayout() {
     'runtime/README.md',
     'snapshots/README.md',
     'docs/README.md',
+    'docs/product/README.md',
+    'docs/design/README.md',
+    'docs/design/AGENTS.md',
+    'docs/operations/README.md',
+    'docs/verification/README.md',
     '.agents/skills/README.md',
   ]) {
     if (!existsSync(join(ROOT, file))) fail(`布局缺少 ${file}`)
@@ -355,22 +466,24 @@ function checkLayout() {
   for (const dir of ['packages', 'deals-workspace', 'docs', 'notes', '_backlog', 'checks', 'tests', 'probes', 'tools', 'runtime', 'snapshots', '.agents/skills']) {
     if (!isDir(join(ROOT, dir))) fail(`布局缺少目录 ${dir}/`)
   }
-  for (const legacy of ['packages/dsh-deals-butler/index.js', 'packages/dsh-deals-butler/client.js', 'packages/dsh-deals-butler/tools.js', 'packages/dsh-deals-butler/skills', 'examples', 'scripts']) {
+  for (const legacy of ['packages/dsh-deals-butler/index.js', 'packages/dsh-deals-butler/client.js', 'packages/dsh-deals-butler/tools.js', 'packages/dsh-deals-butler/skills', 'examples', 'scripts', 'docs/PRODUCT.md', 'docs/ARCHITECTURE.md', 'docs/DATA-CONTRACT.md', 'docs/EVIDENCE.md', 'docs/OPERATIONS.md', 'docs/ROADMAP.md', 'docs/VERIFICATION.md', 'GLOSSARY.md']) {
     if (existsSync(join(ROOT, legacy))) fail(`已迁移的旧路径不应保留：${legacy}`)
   }
 }
 
 function checkDocsAndData() {
   for (const file of [
-    'docs/PRODUCT.md',
+    'docs/product/PRODUCT.md',
     'docs/AGENTS.md',
-    'docs/ARCHITECTURE.md',
-    'docs/DATA-CONTRACT.md',
-    'docs/EVIDENCE.md',
-    'docs/OPERATIONS.md',
-    'docs/ROADMAP.md',
-    'docs/VERIFICATION.md',
-    'GLOSSARY.md',
+    'docs/design/ARCHITECTURE.md',
+    'docs/design/DATA-CONTRACT.md',
+    'docs/design/EVIDENCE.md',
+    'docs/design/AGENTS.md',
+    'docs/operations/OPERATIONS.md',
+    'docs/operations/AUTHORIZATION.md',
+    'docs/product/ROADMAP.md',
+    'docs/verification/VERIFICATION.md',
+    'docs/GLOSSARY.md',
     'notes/README.md',
     'notes/AGENTS.md',
   ]) {
@@ -432,12 +545,12 @@ function activeWaitingIssueCount() {
 }
 
 function checkRoadmapPhase() {
-  const roadmap = read(join(ROOT, 'docs', 'ROADMAP.md'))
+  const roadmap = read(join(ROOT, 'docs', 'product', 'ROADMAP.md'))
   if (roadmap === null) return
   const lines = roadmap.split(/\r?\n/)
   const start = lines.findIndex((line) => /^## 当前阶段\s*$/.test(line))
   if (start === -1) {
-    fail('docs/ROADMAP.md 缺少 ## 当前阶段')
+    fail('docs/product/ROADMAP.md 缺少 ## 当前阶段')
     return
   }
   let end = lines.findIndex((line, index) => index > start && /^## /.test(line))
@@ -446,7 +559,7 @@ function checkRoadmapPhase() {
   const match = /活跃 backlog 中 `待落地` 卡为 (\d+) 张/.exec(section)
   const actual = activeWaitingIssueCount()
   if (match === null) {
-    fail('docs/ROADMAP.md 的当前阶段缺少“活跃 backlog 中 `待落地` 卡为 N 张”标记')
+    fail('docs/product/ROADMAP.md 的当前阶段缺少“活跃 backlog 中 `待落地` 卡为 N 张”标记')
     return
   }
   if (actual === null) {
@@ -454,7 +567,7 @@ function checkRoadmapPhase() {
     return
   }
   if (Number(match[1]) !== actual) {
-    fail(`docs/ROADMAP.md 当前阶段写待落地卡 ${match[1]} 张，但 active issue 中有 ${actual} 张`)
+    fail(`docs/product/ROADMAP.md 当前阶段写待落地卡 ${match[1]} 张，但 active issue 中有 ${actual} 张`)
   }
 }
 
@@ -479,6 +592,8 @@ function checkLinks() {
 checkManifest()
 checkLocales()
 checkSkills()
+checkDevSkills()
+checkAgents()
 checkEdges()
 checkDocsAndData()
 checkRoadmapPhase()
@@ -489,6 +604,8 @@ const backlog = verifyBacklog({ root: ROOT })
 problems.push(...backlog.problems)
 const notes = verifyAgentNotes(ROOT)
 problems.push(...notes.errors)
+const hygiene = verifyTrackedHygiene({ root: ROOT })
+problems.push(...hygiene.problems)
 
 if (problems.length > 0) {
   for (const message of problems) console.error(`✗ ${message}`)

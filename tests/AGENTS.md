@@ -1,0 +1,13 @@
+# AGENTS.md — keyless 回归
+
+`tests/` 只跑 Node 内置测试运行器（`node:test`），不引入 vitest/jest；不调模型、不连网、不启真实 DSH。测试证明确定性行为，不证明真实页面/模型/安装。
+
+测试布局、覆盖与入口见 [README.md](README.md)；本页只放写测试的规则。
+
+## 规则
+
+- 行为改动先写失败样例/邻接变体/负控，再修；类级守卫按 `_backlog/methods/class-level-guards.md`。
+- 用 `deals-workspace/` 夹具；不要为了让测试变绿静默改夹具（规则见 [deals-workspace/AGENTS.md](../deals-workspace/AGENTS.md)）。
+- 工具测试用 fake host；client 测试用 vm/ReactDOMServer；真实 DSH 安装/页面在 `probes/`。
+- 测试必须确定、可重复、无真实经营数据；不写 token/凭据。
+- 改完跑 `pnpm test`；`pnpm check` 还会跑 verify 与 gate-negative。

@@ -1,6 +1,6 @@
 # 架构
 
-> 生意管家 V0.1 的框架结构、边界与扩展点。产品意图见 [PRODUCT.md](PRODUCT.md)，数据与计算口径见 [DATA-CONTRACT.md](DATA-CONTRACT.md)，证据规则见 [EVIDENCE.md](EVIDENCE.md)。
+> 生意管家 V0.1 的框架结构、边界与扩展点。产品意图见 [PRODUCT.md](../product/PRODUCT.md)，数据与计算口径见 [DATA-CONTRACT.md](DATA-CONTRACT.md)，证据规则见 [EVIDENCE.md](EVIDENCE.md)。
 
 ## 一句话架构
 
@@ -35,8 +35,8 @@ src/engine/{csv,dates,money,rules,data,snapshot}.js
 | 主动节奏 | `@deepseek-ai/dsh-tool-schedule`；节奏写在 skill 中，**不自动创建任务** | preset + `presets/deals/skills/deals-weekly` |
 | 行业方法 | 随包 skills | `packages/dsh-deals-butler/presets/deals/skills/` |
 | 三问首页 | `main` 面板 + 侧栏入口；owner-only 只读 Host 路由 | `packages/dsh-deals-butler/src/client/index.js`、`src/host/index.js` |
-| 完整独立 harness | 专用 `DSH_HOME` + 专用 profile；默认从 shipped `web` 模板组合，不注册到全局 Web profile | `tools/harness.mjs`、`docs/OPERATIONS.md` |
-| 全量可回放 | DSH 仅追加会话日志记录提示、工具调用与结果；项目另保留本地周快照与来源清单 | DSH 会话日志 + `快照/` |
+| 完整独立 harness | 专用 `DSH_HOME` + 专用 profile；默认从 shipped `web` 模板组合，不注册到全局 Web profile | `tools/harness.mjs`、`docs/operations/OPERATIONS.md` |
+| 会话内可重建 | DSH 仅追加会话日志记录提示、模型可见上下文、工具调用与结果（provider 未返回的 CoT、首页计算、Trajectory live-only 原始值不在其中）；项目另保留本地周快照与来源清单 | DSH 会话日志 + `快照/` |
 
 ## DSH 原生维度全表
 
@@ -44,7 +44,7 @@ src/engine/{csv,dates,money,rules,data,snapshot}.js
 
 | 维度 | 本仓落点 | 作用与边界 |
 |---|---|---|
-| bundle / patch | [package.json](../packages/dsh-deals-butler/package.json) 的 `dsh.bundle.patch` 数组 → `cordis.patch.yml`、`presets/deals.patch.yml` | Host 共享行与角色 preset 行分开；两项都随包装载。`pnpm verify` 用 YAML 解析并核对行结构，不只看关键字。 |
+| bundle / patch | [package.json](../../packages/dsh-deals-butler/package.json) 的 `dsh.bundle.patch` 数组 → `cordis.patch.yml`、`presets/deals.patch.yml` | Host 共享行与角色 preset 行分开；两项都随包装载。`pnpm verify` 用 YAML 解析并核对行结构，不只看关键字。 |
 | agent preset | `presets/deals.patch.yml` 的 `preset-deals` 行（`@deepseek-ai/dsh-agent-preset`） | `id: deals`、名称「生意管家」、排序；DSH 无 patch 继承，角色要用的子插件必须自包含。 |
 | persona | preset 内 `persona` 的 `config.prefix` | 只写角色边界、回答方式与红线；数据口径、算法和规则正文留在 docs/skills/tools，不靠 persona 复述。 |
 | 时间感 | preset 内 `time-context`（`@deepseek-ai/dsh-time-context`） | 按 DSH 默认节流（最小 10 分钟刷新间隔）注入时间读数；当前 preset 没有设置 `refreshIntervalMs: 0`，不是每步都刷新。不要让模型凭浏览器或记忆猜日期。 |
@@ -132,18 +132,18 @@ snapshots/                  可回放的证据资产
 
 ## 四条不可换的边界
 
-1. **数字不进模型心算。** 引擎是唯一算账处；agent 只能用工具结果。见 [Agent Note](../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
-2. **V0.1 不写回业务系统。** 本地文件写入只有 `<root>/快照/` 的分析账本；预置的 fs 工具是只读的。Host 的 schedule 工具可由用户明确要求创建或修改定时任务，它不是业务数据写入。见 [Agent Note](../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。
+1. **数字不进模型心算。** 引擎是唯一算账处；agent 只能用工具结果。见 [Agent Note](../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
+2. **V0.1 不写回业务系统。** 本地文件写入只有 `<root>/快照/` 的分析账本；预置的 fs 工具是只读的。Host 的 schedule 工具可由用户明确要求创建或修改定时任务，它不是业务数据写入。见 [Agent Note](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。
 3. **每条风险要原文。** 只有通过原文摘录校验的证据才能把风险标为已发现；给不出证据的只能标待核实。见 [EVIDENCE.md](EVIDENCE.md)。
 4. **对外动作停在判断。** V0.1 不生成对外报价/邮件/投标文件，不自动创建 schedule。节奏或定时任务只在用户明确要求时才设置。
 
-> **读范围注：** “只读”约束写，不约束读取范围。通用 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束；`skill-filesystem` 的隔离只限制技能发现来源。见 [OPERATIONS.md](OPERATIONS.md#隐私权限与边界)。
+> **读范围注：** “只读”约束写，不约束读取范围。通用 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束；`skill-filesystem` 的隔离只限制技能发现来源。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
 
 ## 为什么首页先用 Host 路由
 
-首页 panel 是 DSH 的 root-scoped `main` 入口，没有天然会话上下文。V0.1 用一个 owner-only 的只读精确路由 `/deals-butler/snapshot` 把三问快照送到面板；面板不做计算，不信任浏览器传来的路径。Host 路由与工具调用同一个引擎，避免两套数字。这个取舍见 [Agent Note](../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
+首页 panel 是 DSH 的 root-scoped `main` 入口，没有天然会话上下文。V0.1 用一个 owner-only 的只读精确路由 `/deals-butler/snapshot` 把三问快照送到面板；面板不做计算，不信任浏览器传来的路径。Host 路由与工具调用同一个引擎，避免两套数字。这个取舍见 [Agent Note](../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
 
-**已知不一致：** 首页读 Host `deals-butler` 行的 `dataDir`、`DEALS_DATA_DIR` 或演示/目录回退，会话工具读 preset `deals-tools` 行或会话工作区；配置不一对时两者会显示不同数据。解析顺序见 [DATA-CONTRACT.md](DATA-CONTRACT.md#目录与读取面)。该缺口在 [_backlog/issues/2026-12-17-02-home-workspace-binding.md](../_backlog/issues/2026-12-17-02-home-workspace-binding.md) 跟踪，不在 UI 里假装两者已经相同。
+**已知不一致：** 首页读 Host `deals-butler` 行的 `dataDir`、`DEALS_DATA_DIR` 或演示/目录回退，会话工具读 preset `deals-tools` 行或会话工作区；配置不一对时两者会显示不同数据。解析顺序见 [DATA-CONTRACT.md](DATA-CONTRACT.md#目录与读取面)。该缺口在 [_backlog/issues/2026-12-17-02-home-workspace-binding.md](../../_backlog/issues/2026-12-17-02-home-workspace-binding.md) 跟踪，不在 UI 里假装两者已经相同。
 
 ## 工具与 preset 的作用域
 
@@ -180,13 +180,13 @@ snapshots/                  可回放的证据资产
 - `pnpm test` 跑 `tests/` 下引擎、工具、Host 与 client 的 keyless 回归（Node 内置测试运行器）。
 - `pnpm verify` 跑目录布局、YAML patch 结构、bundle 元数据、preset、skills 源目录/frontmatter、locale、图标、客户端存在性、外部依赖边界、本地链接、Agent Notes 与 backlog 形状。
 - `pnpm probe:harness` 在临时 `DSH_HOME` 里实际安装、导出配置、启动，读取 Host preset roster 与 deals generation scope 的 skill 发现结果；它是独立探针，不在默认 `pnpm check` 里。
-- 安装/挂载和真实 UI 渲染要在独立 harness/profile 中观察；在没有浏览器控制的会话里，不能把「文件写好了」说成「页面已验证」。
+- 安装/挂载和真实 UI 渲染要在独立 harness/profile 中观察；`pnpm probe:page` 可证明隔离 harness 下页面能打开并渲染，不等于视觉/可用性验证；没有人工视觉走查时不能把「文件写好了」或「探针通过」说成「页面已视觉验证」。
 - 当前未做的：`.xlsx` 直读、邮箱/飞书接入、会话工作区绑定、证据点击原文、采纳/点击指标、schedule 自动创建、对外文件生成。
 
 ## 决策记录
 
-- [数字由代码计算](../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)
-- [V0.1 只读](../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)
-- [首页读只读 Host 路由](../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)
-- [持久决定回到 DSH 原生 Agent Notes](../notes/implemented/process/2026-12-17-dsh-native-notes-and-gates.md)
-- [插件交付自己的 harness](../notes/implemented/process/2026-12-17-plugin-provides-own-harness.md)
+- [数字由代码计算](../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)
+- [V0.1 只读](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)
+- [首页读只读 Host 路由](../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)
+- [持久决定回到 DSH 原生 Agent Notes](../../notes/implemented/process/2026-12-17-dsh-native-notes-and-gates.md)
+- [插件交付自己的 harness](../../notes/implemented/process/2026-12-17-plugin-provides-own-harness.md)

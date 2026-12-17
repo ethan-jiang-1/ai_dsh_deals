@@ -1,5 +1,5 @@
 export const name = 'deals-harness-preset-probe'
-export const inject = ['agentPresets', 'skills']
+export const inject = ['agentPresets', 'skills', 'tools']
 
 /**
  * Printing the roster from the live Host proves that the preset declarations
@@ -34,6 +34,8 @@ export function apply(ctx) {
         source: skill.source,
         provider: skill.provider,
       })))}`)
+      const tools = ctx.tools.getAll(scope)
+      console.log(`TOOL_PROBE ${JSON.stringify(tools.map((tool) => tool.name).sort())}`)
     } catch (error) {
       console.log(`SKILL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
     }

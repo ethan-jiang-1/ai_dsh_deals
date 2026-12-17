@@ -1,15 +1,14 @@
 # 文档入口
 
-`docs/` 放现行的产品、架构、合同与运行文档。决定理由在 [notes/](../notes/README.md)，未决问题在 [_backlog/](../_backlog/README.md)；文档标准见 [AGENTS.md](AGENTS.md)。
+`docs/` 放现行产品、架构、合同与运行文档。决定理由在 [notes/](../notes/README.md)，未决问题在 [_backlog/](../_backlog/README.md)；文档标准见 [AGENTS.md](AGENTS.md)。
 
-| 文档 | 用途 |
-|---|---|
-| [PRODUCT.md](PRODUCT.md) | 产品意图、边界与取舍 |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 框架分层、DSH 落点、包结构与接口 |
-| [DATA-CONTRACT.md](DATA-CONTRACT.md) | 数据形状、金额/比例口径、M1/M2/M5 计算规则 |
-| [EVIDENCE.md](EVIDENCE.md) | 证据与置信度规则、降级方式 |
-| [OPERATIONS.md](OPERATIONS.md) | 独立 harness 的安装、使用、排障与回退 |
-| [ROADMAP.md](ROADMAP.md) | V0.1 已落地与后续范围 |
-| [VERIFICATION.md](VERIFICATION.md) | 最近一次交付验证实际跑过的表面与未验证边界 |
-| [AGENTS.md](AGENTS.md) | 文档标准与事实归属 |
-| [GLOSSARY.md](../GLOSSARY.md) | 稳定术语，包括数据层级与归档冷账本层级的区别 |
+按 DSH 的文档分层组织：每个子目录有自己的 README 索引；复杂子目录另有 `AGENTS.md`。一条事实只在一个页面讲透，其他页面链接过去。
+
+| 层 | 入口 | 内容 |
+|---|---|---|
+| 产品 | [product/README.md](product/README.md) | 产品意图、边界、版本范围 |
+| 设计与合同 | [design/README.md](design/README.md) | 架构与 DSH 映射、数据合同、证据规则 |
+| 运行 | [operations/README.md](operations/README.md) | 安装、使用、排障、回退 |
+| 验证 | [verification/README.md](verification/README.md) | 最近一次交付验证的实际证据与未验证边界 |
+| 术语 | [GLOSSARY.md](GLOSSARY.md) | 稳定术语 |
+| 标准 | [AGENTS.md](AGENTS.md) | 文档标准与事实归属 |

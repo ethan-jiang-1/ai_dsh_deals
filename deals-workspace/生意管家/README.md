@@ -14,7 +14,7 @@
 - `原始资料/` — 证据原文（Markdown）
 - `规则.json` — 可调的业务假设
 
-完整字段说明、证据格式与计算口径见 [数据合同](../../docs/DATA-CONTRACT.md) 与 [证据规则](../../docs/EVIDENCE.md)。
+完整字段说明、证据格式与计算口径见 [数据合同](../../docs/design/DATA-CONTRACT.md) 与 [证据规则](../../docs/design/EVIDENCE.md)。
 
 ## 这是合成数据
 

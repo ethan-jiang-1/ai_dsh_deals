@@ -2,7 +2,7 @@
 
 > 这份文件是工作章程，不是逐条复刻的原始需求文档。若后续用户确认或 issue 与本文冲突，以更新的确认与 Agent Note 为准。
 
-> 用户 2026-12-17 提供的原始需求全文保存在 [_backlog/research/requirements-v01-review/2026-12-17-original-requirements.md](../_backlog/research/requirements-v01-review/2026-12-17-original-requirements.md)；本文是现行工作章程，原始需求与现行实现/拆分的差异、取舍见 [需求对照](../_backlog/research/requirements-v01-review/2026-12-17-requirements-coverage.md) 与 [阶段一计划](../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md)。
+> 用户 2026-12-17 提供的原始需求全文保存在 [_backlog/research/requirements-v01-review/2026-12-17-original-requirements.md](../../_backlog/research/requirements-v01-review/2026-12-17-original-requirements.md)；本文是现行工作章程，原始需求与现行实现/拆分的差异、取舍见 [需求对照](../../_backlog/research/requirements-v01-review/2026-12-17-requirements-coverage.md) 与 [阶段一计划](../../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md)。
 
 ## 一句话
 
@@ -53,12 +53,12 @@ V0.1 的“只读”指不写回业务数据：本地文件只写周快照，Hos
 
 ## 验收指标（后续需要载体）
 
-标前判断命中率、方案人天、报价偏差、结论采纳率、证据点击率。当前 V0.1 脚手架只产出判断与证据，尚未记录采纳与点击；载体设计见 [_backlog/issues/2026-12-17-07-acceptance-metrics.md](../_backlog/issues/2026-12-17-07-acceptance-metrics.md)。
+标前判断命中率、方案人天、报价偏差、结论采纳率、证据点击率。当前 V0.1 脚手架只产出判断与证据，尚未记录采纳与点击；载体设计见 [_backlog/issues/2026-12-17-07-acceptance-metrics.md](../../_backlog/issues/2026-12-17-07-acceptance-metrics.md)。
 
 ## 设计含义
 
-- 数字由代码算，模型不得心算；见 [Agent Note](../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
-- 只读是红线；见 [Agent Note](../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。
-- “只读”约束的是不写，不是工作区读取隔离：通用 fs 的 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束，skills 发现隔离也不等于读隔离。见 [ARCHITECTURE.md](ARCHITECTURE.md) 与 [OPERATIONS.md](OPERATIONS.md)。
-- 证据不足要降级，而不是把推断写成事实；见 [EVIDENCE.md](EVIDENCE.md)。
-- 行业方法进入 skills，规则与财务口径进入 `规则.json`；见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+- 数字由代码算，模型不得心算；见 [Agent Note](../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
+- 只读是红线；见 [Agent Note](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。
+- “只读”约束的是不写，不是工作区读取隔离：通用 fs 的 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束，skills 发现隔离也不等于读隔离。见 [ARCHITECTURE.md](../design/ARCHITECTURE.md) 与 [OPERATIONS.md](../operations/OPERATIONS.md)。
+- 证据不足要降级，而不是把推断写成事实；见 [EVIDENCE.md](../design/EVIDENCE.md)。
+- 行业方法进入 skills，规则与财务口径进入 `规则.json`；见 [ARCHITECTURE.md](../design/ARCHITECTURE.md)。

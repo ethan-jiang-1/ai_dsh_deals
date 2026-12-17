@@ -1,0 +1,17 @@
+---
+name: deals-bug-fix
+description: "Route a defect through this repository's bug channel: 排查中 → 修复就绪 → 修复落地 → 已修, with red/green evidence, a permanent guard, review, and archive. Use when a bug is observed, a bug card exists, or a P1/P2 repair needs the card channel."
+whenToUse: A defect is reported or a bug card exists and the work is to triage, reproduce, fix, guard, and archive it. Not for an in-scope immediate repair inside an already user-authorized task.
+---
+
+# 生意管家缺陷通道
+
+先读 [bug-to-fix](../../../_backlog/methods/bug-to-fix.md)、[_backlog/bugs/README.md](../../../_backlog/bugs/README.md) 与根 [AGENTS.md](../../../AGENTS.md#操作权限矩阵)。
+
+1. **先判是否当场修。** 已获用户授权任务内、职责范围内的即时修复随任务执行，不要求先建卡。延后且需要自授权处理的缺陷才建卡。
+2. **建卡（`排查中`）。** 写症状、入口、严重级（P0/P1/P2）、表面/边界（engine/tools/host/preset/client/安装/DSH 版本）、触及面与授权。编号用 `pnpm backlog:next-bug-id`。
+3. **到 `修复就绪`。** 补 `## 复现`、`## 根因`、`## 修法`、`## 牵出的失败类`、`## 修复判据` 与 `授权：` 行。根因是假设直到有证据；P0 或矩阵右侧/门禁/验收合同/公共行为/已记录决定 → `等人拍板`。
+4. **红 → 绿 → 守卫。** 在同一判据/边界上先红（exit≠0），修 owning 机制后绿（exit 0），加永久守卫；把三件写进 `json fix-evidence`（changes/red/green/guard）。守卫可用 `notMechanizable + trigger`，但不能空。
+5. **到 `已修`。** 写 `审查：通过 — …` 或 `审查：跳过 — 理由`；补去向（通常 `none`；形成持久规则才写 Agent Note）；`git mv` 到 `_backlog/_archived/fixed_bugs/`，更新活跃/归档索引。复发 = 引用旧卡的新卡，不重开已修卡。
+
+`pnpm check`（test + verify + gate-negative）必须绿；`pnpm backlog:verify` 只查形状，不证明根因或证据质量。

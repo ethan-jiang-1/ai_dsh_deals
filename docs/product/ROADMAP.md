@@ -1,20 +1,20 @@
 # 路线图与当前状态
 
-> 这是 V0.1 的工程路线图，不是交付承诺。产品意图见 [PRODUCT.md](PRODUCT.md)；下一步具体问题在 [_backlog/issues](../_backlog/issues/README.md)。
+> 这是 V0.1 的工程路线图，不是交付承诺。产品意图见 [PRODUCT.md](PRODUCT.md)；下一步具体问题在 [_backlog/issues](../../_backlog/issues/README.md)。
 
 ## 当前阶段
 
-**2026-12-17：** 框架骨架已交付，活跃 backlog 中 `待落地` 卡为 2 张：阶段一计划与 01 第一版 UX 实现。`待落地` 只表示票齐，不是实施授权。当前默认不自行开始内容迭代；用户直派/明确授权，或矩阵允许的 P1/P2 缺陷修复是例外。内容迭代范围和授权边界见 [_backlog/README.md](../_backlog/README.md)。
+**2026-12-17：** 框架骨架已交付，活跃 backlog 中 `待落地` 卡为 4 张：阶段一计划、01 第一版 UX 实现、02 首页与会话数据源绑定与 08 引擎/证据/回放加固。`待落地` 只表示票齐，不是实施授权。当前默认不自行开始内容迭代；用户直派/明确授权，或矩阵允许的 P1/P2 缺陷修复是例外。用户 2026-12-17 已授权 owner 决定流程与产品取舍；00a 业务阈值、真实工作簿、外部来源授权、schedule 创建仍需明确来源。内容迭代范围和授权边界见 [_backlog/README.md](../../_backlog/README.md)。
 
-- **下一步：** 2026-12-17 用户要求按阶段一计划推进。01 第一版 UX 实现已待落地，可先开工；其他执行卡按 [阶段一计划](../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md) 的顺序和各自前置门推进。对照与 DSH 能力依据见 [_backlog/research/requirements-v01-review/](../_backlog/research/requirements-v01-review/README.md)。
-- **缺陷通道：** 发现 P1/P2 缺陷可以建 bug 卡；卡到 `修复就绪` 且不触碰 [AGENTS.md 操作权限矩阵](../AGENTS.md#操作权限矩阵) 右侧、门禁/验收合同、公共行为等需用户决策的面时，可按矩阵自授权修复。P0 或需用户决策的触碰面转 `等人拍板`。
+- **下一步：** 2026-12-17 用户要求按阶段一计划推进。01 第一版 UX 实现已待落地，可先开工；02 已待落地（owner 决定单一公司目录 + `DEALS_DATA_DIR`）；08 已待落地（owner 决定已记录，文档事实已修正，回归测试/规则警告/重复 ID 待实现）；02/08 可与 01 并行。04/05/06/07 的外部/业务项仍待。其他执行卡按 [阶段一计划](../../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md) 的顺序和各自前置门推进。对照与 DSH 能力依据见 [_backlog/research/requirements-v01-review/](../../_backlog/research/requirements-v01-review/README.md)。
+- **缺陷通道：** 发现 P1/P2 缺陷可以建 bug 卡；卡到 `修复就绪` 且不触碰 [AGENTS.md 操作权限矩阵](../../AGENTS.md#操作权限矩阵) 右侧、门禁/验收合同、公共行为等需用户决策的面时，可按矩阵自授权修复。P0 或需用户决策的触碰面转 `等人拍板`。
 - **不允许：** 没有用户授权时，不自行开始内容迭代、不自行改门禁或公共行为；只读查证可以随时做，但写仓库仍按上面两类授权。
 
 此段是当前状态的唯一正本；卡片状态变化时同步这里，`pnpm verify` 会校验 `待落地` 计数。
 
 ## V0.1 · 只读、只判断、不生成
 
-> 执行顺序与阶段边界以 [阶段一计划](../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md) 为准；下面的「尚未交付」是技术缺口摘要，不是执行顺序。
+> 执行顺序与阶段边界以 [阶段一计划](../../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md) 为准；下面的「尚未交付」是技术缺口摘要，不是执行顺序。
 
 **已落地的框架（本次交付）**
 
@@ -22,18 +22,18 @@
 - 确定性引擎：CSV 解析、整数分/基点算账、M1 生意总览、M2 商机体检、M5 报价算账、证据与未知结构、原文摘录校验、本地周快照。
 - L0 演示工作区与数据合同；Node 内置测试；`pnpm verify` 包含布局、YAML patch/preset、技能、Agent Notes 与 backlog 检查；参考仓 backlog 只做推敲。
 - 插件交付自己的独立 harness：`tools/harness.mjs` 用隔离 `DSH_HOME` 与专用 profile 安装/启动完整 Web harness，不触碰全局 DSH；全局 `web` profile 未被修改。
-- 安装、启动与可用边界见 [VERIFICATION.md](VERIFICATION.md)；没有浏览器控制时不声称页面已视觉验证。
+- 安装、启动与可用边界见 [VERIFICATION.md](../verification/VERIFICATION.md)；`pnpm probe:page` 做隔离 harness 的页面渲染探针，视觉/可用性仍需人工确认，没有人工视觉走查时不声称页面已视觉验证。
 
 **尚未交付（活跃 backlog）**
 
-1. 首页与会话工具绑定到同一个工作区/数据目录（首页读 Host 行/环境变量，会话工具读 preset 行/工作区；解析顺序见 [DATA-CONTRACT](DATA-CONTRACT.md#目录与读取面)）。
+1. 首页与会话工具绑定到同一个工作区/数据目录（首页读 Host 行/环境变量，会话工具读 preset 行/工作区；解析顺序见 [DATA-CONTRACT](../design/DATA-CONTRACT.md#目录与读取面)）。
 2. 直接读 `.xlsx`，减少 CSV 导出的手工环节。
 3. L1 邮箱/飞书/会议纪要的只读采证（权限、证据坐标、防 prompt injection）。
 4. 每周三次主动节奏的实际创建流程与验证。
 5. 规则阈值、毛利底线、质保与垫资口径由老板/财务确认。
 6. 证据在面板里点开真实原文。
 7. 采纳率、证据点击率等验收指标的记录载体。
-8. 框架交付评审遗留的信任、证据与回归测试项，已拆分并入 [01](../_backlog/issues/2026-12-17-01-first-version-ux.md) 与 [08](../_backlog/issues/2026-12-17-08-engine-evidence-hardening.md)；原汇总见 [归档](../_backlog/_archived/settled_issues/2026-12-17-post-framework-review-iteration.md)。
+8. 框架交付评审遗留的信任、证据与回归测试项，已拆分并入 [01](../../_backlog/issues/2026-12-17-01-first-version-ux.md) 与 [08](../../_backlog/issues/2026-12-17-08-engine-evidence-hardening.md)；原汇总见 [归档](../../_backlog/_archived/settled_issues/2026-12-17-post-framework-review-iteration.md)。
 
 ## V0.2 · M3 标前判断
 

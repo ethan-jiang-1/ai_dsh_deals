@@ -1,0 +1,18 @@
+---
+name: deals-issue-landing
+description: Land an approved 待落地 issue in this repository with per-criterion evidence, review, and archive. Use when an issue card is ready and authorized, or when a repair is in scope under the operation-permission matrix.
+whenToUse: The issue card is 待落地 and the user authorized the work, or the repair is in scope under the operation-permission matrix. Not for a 推敲中 card and not for an unapproved content iteration.
+---
+
+# 生意管家 issue 落地
+
+先读 [issue-to-landing](../../../_backlog/methods/issue-to-landing.md) 与根 [AGENTS.md](../../../AGENTS.md#操作权限矩阵)。
+
+1. **确认授权与范围。** 卡的 `待落地` 只是票齐，不是授权。看 `## 验收标准`、`## 方案与取舍`、`## 关闭条件`、`## 去向`；需要改公共行为、门禁/验收合同、已记录决定或 preset 声明而没授权时，停在卡上等用户。
+2. **写 `## 落地记录`。** 开工时写日期、范围、预期触及面；保持 `status: 待落地`，卡就是进度记录。
+3. **按表面改。** 引擎/测试 → tools → host → client → preset/skills；改 DSH 结构前加载 `dsh-doc`。同步 owning docs、skills、夹具与 Note。
+4. **逐条验收。** 每条验收标准对应真实证据面：`pnpm test`、`pnpm verify`、`pnpm probe:harness`、`pnpm probe:page`、真实会话/页面；没跑就写未验证，不写 verified。
+5. **收口。** 在 `## 落地记录` 填变更、逐条结果（pass/fail/blocked/human-pending）、验证命令、`审查：通过/跳过`、未验证边界，并放 `json issue-evidence`（changes/criteria/gates/unverified）。有 fail/blocked 不关。
+6. **归档。** `可关闭：是`、`status: 已结`、`git mv` 到 `_backlog/_archived/settled_issues/`，更新 issue 索引、归档索引、`docs/product/ROADMAP.md#当前阶段`；UI 变化追加设计演进；持久决定写 Agent Note；交付证据更新 `docs/verification/VERIFICATION.md`。
+
+机械门禁只查形状，不证明判断或证据质量；业务验收由用户拍板。

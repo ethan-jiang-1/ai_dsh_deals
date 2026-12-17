@@ -7,7 +7,7 @@ opened: 2026-12-17
 
 > 立卡：2026-12-17 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [Agent Notes](../../../notes/README.md) · [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md)
+去向：implemented — [Agent Notes](../../../notes/README.md) · [ARCHITECTURE.md](../../../docs/design/ARCHITECTURE.md)
 
 **问题与期望结果：** 把《生意管家 V0.1》从需求文档变成一个可以运行、可以继续迭代的 DSH 原生框架。它不是聊天框或看板，而是一个只读的生意参谋环境：首页回答三个入口问题，agent 用确定性工具和可追溯证据给出判断，流程与行业知识沉淀在 skills 与预设里。
 **当前情况：** DSH `0.3.0-rc.2` 运行在当前 Web profile；本仓已落盘 bundle、确定性引擎、preset、工具、skills、client 面板、Host route、独立 harness 脚本与 DSH 原生 Agent Notes。开发早期曾临时装进当前 Web profile，现已移除；插件不再注册到全局 DSH，独立 harness 只在专用 profile 中安装和启动。M1/M2/M5 的实现作为初始内容保留，细节修复与新增内容按 backlog 迭代。
@@ -45,7 +45,7 @@ opened: 2026-12-17
 - `pnpm test`：25 项通过；`pnpm verify`：通过（含 Agent Notes 与 backlog 检查）；`pnpm notes:verify`：通过。
 - 独立 harness：在临时 `DSH_HOME` 用 `setup` 建专属 profile 并安装本包；启动时输出 `dsh web:`，无 `did not activate` / `ERR_MODULE_NOT_FOUND`。临时 home 与 token 已清理，未触碰全局 Web profile。
 - 当前 Web profile 的旧开发安装已用 `plugin_manager remove_bundle` 卸载；DSH 报 `restart-required`，运行中的 DSH 需要重启才能完全卸载旧注册。`web` profile 的 `package.json` 已不引用本包。
-- 没有验证到：页面真实视觉、真实模型会话、带认证浏览器对 Host 路由的 GET、真实 Excel/飞书数据。边界见 [验证记录](../../../docs/VERIFICATION.md)。
+- 没有验证到：页面真实视觉、真实模型会话、带认证浏览器对 Host 路由的 GET、真实 Excel/飞书数据。边界见 [验证记录](../../../docs/verification/VERIFICATION.md)。
 - 评审遗留（不阻塞框架外壳）见 [后续内容迭代](2026-12-17-post-framework-review-iteration.md)。
 
 ## 关闭条件

@@ -28,7 +28,7 @@ content/                  随包只读知识（当前无消费者，仅 README�
 ## 用之前要准备什么
 
 1. 有一个装着 `生意管家/` 的工作区或目录。会话工具默认读当前会话工作区的 `生意管家/`，也会读 preset `deals-tools` 行的 `config.dataDir`；首页读 Host `deals-butler` 行的 `dataDir` 或 `DEALS_DATA_DIR`。独立 harness 的 `start` 会在未设置时指向仓库演示目录；其他启动方式请显式设置，否则不保证能找到演示目录。
-2. 按 L0 数据合同放好 CSV/JSON 文件：`销售/`、`报价/`、`快照/`、`原始资料/` 与可选的 `规则.json`。完整表头与计算口径在仓库的 `docs/DATA-CONTRACT.md`。
+2. 按 L0 数据合同放好 CSV/JSON 文件：`销售/`、`报价/`、`快照/`、`原始资料/` 与可选的 `规则.json`。完整表头与计算口径在仓库的 `docs/design/DATA-CONTRACT.md`。
 3. 选「生意管家」agent preset 的新会话使用。工具只在该 preset 内注册，普通 coding/chat 会话看不到它们。
 
 演示数据可以在仓库的 `deals-workspace/生意管家/` 找到；终端可用 `node tools/demo.mjs --asOf 2026-12-17` 先看结果。
@@ -41,7 +41,7 @@ content/                  随包只读知识（当前无消费者，仅 README�
 - 数字由 `src/engine/` 里的代码用整数分/基点计算；模型只调用与解释。
 - 原始风险证据必须能在 `来源文件` 中校验到原文摘录；校验不过就只能标「待核实」。
 - 当前数据入口是 CSV/JSON/Markdown；`.xlsx` 直读、邮箱/飞书接入、工作区绑定和证据点开原文是后续 backlog。
-- 面板会展示证据摘录与出处，但还没有从面板直接打开原文件的动作；页面视觉行为需要在有浏览器控制的 DSH 环境中观察。
+- 面板会展示证据摘录与出处，但还没有从面板直接打开原文件的动作；`pnpm probe:page` 可在隔离 harness 下确认页面能渲染，视觉/可用性仍需人工按 [浏览器检查单](../../docs/verification/VERIFICATION.md#首页浏览器检查单) 观察。
 
 ## 自检
 

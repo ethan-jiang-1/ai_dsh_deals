@@ -1,6 +1,39 @@
+# Dependencies and package-manager state
 node_modules/
 .pnpm-store/
+.pnpm-debug.log*
+package-lock.json
+yarn.lock
+
+# Local harness state (contains login/session data); only the README is tracked
 runtime/*
 !runtime/README.md
+
+# OS/editor noise
 .DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# Generated outputs and local caches
+coverage/
+.nyc_output/
+.cache/
+.vite/
+dist/
+*.tsbuildinfo
+*.cpuprofile
+*.heapprofile
+*.tgz
+
+# Logs
 *.log
+
+# Local credentials; never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key

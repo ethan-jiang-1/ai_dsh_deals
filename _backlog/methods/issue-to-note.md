@@ -22,7 +22,7 @@ Before `proposed` or `implemented`, the card needs testable acceptance criteria.
 This repo uses DSH-native Agent Notes. Use:
 
 - `notes/implemented/<class>/yyyy-mm-dd-topic.md` — a hard-to-reverse decision that was a real trade-off and would surprise a future reader without context. Put the rationale, alternatives actually rejected, consequences, and verification in it. Before implementation, the proposed record lives under `notes/proposed/`.
-- `GLOSSARY.md` — a settled domain term or anti-term. Keep implementation details out.
+- `docs/GLOSSARY.md` — a settled domain term or anti-term. Keep implementation details out.
 - the owning `docs/*.md` — an active contract, runbook, or operational rule that future work will read.
 - `none` — a mechanical or local issue whose conclusion is already captured by code, tests, or the issue itself.
 
@@ -34,6 +34,7 @@ Do not write an Agent Note for every issue. The admission test is marginal value
 - For `implemented`, wait until the change lands; carrier and card close in the same change.
 - Set `可关闭：是` only when the conditions are met, then `git mv` to the matching archive pool and update both indexes.
 - If the conclusion was "later", record the observable re-open condition; if "not doing", record the reason and scope.
+- If the conclusion was `并入已有`, use `去向：proposed — <live link to the target card/research>` or `none` when only a merge record remains; the target must be a live link, and no separate ledger is created.
 - If the issue resulted in an Agent Note/GLOSSARY/docs change, link it from the card and ensure the card's evidence points to the actual verification.
 
 **Done:** a future reader can start from the card or the carrier and find the decision, the alternatives that died, and the evidence — without the original conversation.

@@ -52,6 +52,7 @@ const REQUIRED_METHODS = [
   'validation-design',
   'validation-evidence',
   'validation-judgment',
+  'issue-to-landing',
   'issue-to-note',
   'bug-to-fix',
   'judgment-design',
@@ -203,6 +204,14 @@ function sectionOf(text, heading) {
   const rest = normalized.slice(match.index + match[0].length)
   const next = rest.search(/^##\s+/m)
   return (next === -1 ? rest : rest.slice(0, next)).trim()
+}
+
+function reviewRecorded(text) {
+  return /^审查[：:]\s*(通过|跳过)(?:\s|—|-|$)/m.test(stripFencedCode(text))
+}
+
+function authorizationRecorded(text) {
+  return /(^|\n)\s*(?:[-*]\s*)?(?:\*\*)?授权[：:]\s*\S/.test(stripFencedCode(text))
 }
 
 function dispositionOf(text) {
@@ -401,6 +410,7 @@ function verifyIssueCard(problem, file, shelfName, allowedStates, backlogDir) {
     if (!(sectionOf(text, '验收标准') ?? '').trim()) problem('待落地 需要非空的 ## 验收标准')
     if (!(sectionOf(text, '方案与取舍') ?? '').trim()) problem('待落地 需要非空的 ## 方案与取舍')
     if (!(sectionOf(text, '关闭条件') ?? '').trim()) problem('待落地 需要非空的 ## 关闭条件')
+    if (!(sectionOf(text, '落地记录') ?? '').trim()) problem('待落地 需要非空的 ## 落地记录（开工/进行中记录）')
     if (disposition === null) problem('待落地 需要一行 去向：')
     else if (!['proposed', 'implemented'].includes(dispositionValue(disposition))) {
       problem('待落地的 去向 只能是 proposed 或 implemented')
@@ -408,6 +418,19 @@ function verifyIssueCard(problem, file, shelfName, allowedStates, backlogDir) {
   }
   if (status === '已结' && disposition === null) problem('已结卡需要记录 去向：')
   if (status === '已结' && canClose !== '是') problem('已结卡必须写 可关闭：是')
+  if (status === '已结' && disposition !== null && !/\]\([^)]+\)/.test(disposition)) {
+    problem('已结卡的 去向 需要 live Markdown link（载体成立）')
+  }
+  const landing = sectionOf(text, '落地记录')
+  if (status === '已结' && landing !== null && landing.trim() !== '') {
+    if (!(sectionOf(text, '验收标准') ?? '').trim()) problem('有 ## 落地记录 的已结 issue 需要非空的 ## 验收标准')
+    const evidence = issueEvidence(text)
+    if (evidence.error) problem(evidence.error)
+    else if (evidence.value.criteria.some((item) => item.result === 'fail' || item.result === 'blocked')) {
+      problem('已结 issue 的 issue-evidence 不能有 fail/blocked 判据')
+    }
+    if (!reviewRecorded(text)) problem('已结 issue 需要 `审查：通过 — …` 或 `审查：跳过 — 理由`')
+  }
 }
 
 function fixEvidence(text) {
@@ -440,6 +463,41 @@ function fixEvidence(text) {
     return { value }
   } catch (error) {
     return { error: `fix-evidence 不是合法 JSON：${error instanceof Error ? error.message : String(error)}` }
+  }
+}
+
+function issueEvidence(text) {
+  const match = /```json\s+issue-evidence\s*\n([\s\S]*?)\n```/.exec(normalizeText(text))
+  if (match === null) return { error: '缺少 json issue-evidence 代码块' }
+  try {
+    const value = JSON.parse(match[1])
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'issue-evidence 必须是 JSON 对象' }
+    if (!Array.isArray(value.changes) || value.changes.length === 0
+      || value.changes.some((item) => typeof item !== 'string' || item.length === 0)) {
+      return { error: 'issue-evidence.changes 必须是非空字符串数组' }
+    }
+    if (!Array.isArray(value.criteria) || value.criteria.length === 0) {
+      return { error: 'issue-evidence.criteria 必须是非空数组' }
+    }
+    const results = new Set(['pass', 'fail', 'blocked', 'human-pending'])
+    for (const item of value.criteria) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return { error: 'issue-evidence.criteria 的每一项必须是对象' }
+      if (typeof item.criterion !== 'string' || item.criterion.trim() === '') return { error: 'issue-evidence.criteria 需要非空 criterion' }
+      if (!results.has(item.result)) return { error: 'issue-evidence.criteria 的 result 必须是 pass/fail/blocked/human-pending' }
+      if (typeof item.evidence !== 'string' || item.evidence.trim() === '') return { error: 'issue-evidence.criteria 需要非空 evidence' }
+    }
+    if (!Array.isArray(value.gates) || value.gates.length === 0) return { error: 'issue-evidence.gates 必须是非空数组' }
+    for (const gate of value.gates) {
+      if (!gate || typeof gate !== 'object' || Array.isArray(gate)) return { error: 'issue-evidence.gates 的每一项必须是对象' }
+      if (typeof gate.command !== 'string' || gate.command.trim() === '') return { error: 'issue-evidence.gates 需要非空 command' }
+      if (!Number.isInteger(gate.exit)) return { error: 'issue-evidence.gates 需要整数 exit' }
+    }
+    if (!Array.isArray(value.unverified) || value.unverified.some((item) => typeof item !== 'string')) {
+      return { error: 'issue-evidence.unverified 必须是字符串数组' }
+    }
+    return { value }
+  } catch (error) {
+    return { error: `issue-evidence 不是合法 JSON：${error instanceof Error ? error.message : String(error)}` }
   }
 }
 
@@ -490,13 +548,19 @@ function verifyBugCard(problem, file, shelfName, allowedStates, backlogDir, seen
   }
   if (header.fields.has('发现') && header.fields.get('发现') !== opened) problem('状态行的发现日期与 opened 不一致')
 
-  if (['修复就绪', '修复落地', '已修'].includes(status ?? '')
-    && !(sectionOf(text, '修复判据') ?? '').trim()) {
-    problem(`${status} 需要非空的 ## 修复判据`)
+  if (['修复就绪', '修复落地', '已修'].includes(status ?? '')) {
+    for (const heading of ['复现', '根因', '修法', '牵出的失败类', '修复判据']) {
+      if (!(sectionOf(text, heading) ?? '').trim()) problem(`${status} 需要非空的 ## ${heading}`)
+    }
+    if (!authorizationRecorded(text)) problem(`${status} 需要一行 授权：…`)
   }
   if (['修复落地', '已修'].includes(status ?? '')) {
+    if (!(sectionOf(text, '修复落地') ?? '').trim()) problem(`${status} 需要非空的 ## 修复落地`)
     const evidence = fixEvidence(text)
     if (evidence.error) problem(evidence.error)
+  }
+  if (status === '已修' && !reviewRecorded(text)) {
+    problem('已修卡需要 `审查：通过 — …` 或 `审查：跳过 — 理由`')
   }
 }
 

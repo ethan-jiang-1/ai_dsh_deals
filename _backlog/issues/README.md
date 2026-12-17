@@ -4,7 +4,7 @@
 
 ## 活跃清单
 
-当前阶段以 [ROADMAP 当前阶段](../../docs/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
+当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
 执行顺序以 [阶段一计划](2026-12-17-00-v01-stage-one-plan.md) 为准；活跃卡全部带序号：`00` 计划、`00a` 并行规则 gate、`01–08` 执行卡。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
 
@@ -13,20 +13,20 @@
 | [阶段一计划：从框架到第一次可用的三问](2026-12-17-00-v01-stage-one-plan.md) | Task | 待落地 | 现在做 |
 | [规则阈值与财务口径的校准](2026-12-17-00a-rule-threshold-calibration.md) | Task | 等人拍板 | 未定 |
 | [第一版 UX 实现：把本周三问落进 DSH 面板](2026-12-17-01-first-version-ux.md) | Feature | 待落地 | 现在做 |
-| [首页三问与生意管家会话的数据源绑定](2026-12-17-02-home-workspace-binding.md) | Feature | 推敲中 | 未定 |
+| [首页三问与生意管家会话的数据源绑定](2026-12-17-02-home-workspace-binding.md) | Feature | 待落地 | 现在做 |
 | [证据从面板点开真实原文](2026-12-17-03-evidence-open-original.md) | Feature | 推敲中 | 未定 |
 | [L0：直接读取老板现有的 Excel 工作簿](2026-12-17-04-l0-xlsx-direct-read.md) | Feature | 推敲中 | 未定 |
 | [L1：邮箱、飞书与会议纪要的只读采证边界](2026-12-17-05-l1-evidence-intake.md) | Feature | 推敲中 | 未定 |
 | [每周三次主动开口的落地方式](2026-12-17-06-weekly-rhythm.md) | Feature | 推敲中 | 未定 |
 | [验收指标的记录与统计载体](2026-12-17-07-acceptance-metrics.md) | Task | 推敲中 | 未定 |
-| [引擎、证据与回放的加固](2026-12-17-08-engine-evidence-hardening.md) | Task | 推敲中 | 未定 |
+| [引擎、证据与回放的加固](2026-12-17-08-engine-evidence-hardening.md) | Task | 待落地 | 现在做 |
 
 已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
 
 ## 最近归档
 
 - [研发 backlog 工作流落地](../_archived/settled_issues/2026-12-17-backlog-workflow-adoption.md) — 已结；持久决定载体改为 DSH 原生 Agent Notes
-- [生意管家 V0.1 框架初始交付](../_archived/settled_issues/2026-12-17-v01-framework-initial-delivery.md) — 已结；验证边界见 [验证记录](../../docs/VERIFICATION.md)
+- [生意管家 V0.1 框架初始交付](../_archived/settled_issues/2026-12-17-v01-framework-initial-delivery.md) — 已结；验证边界见 [验证记录](../../docs/verification/VERIFICATION.md)
 - [第一版 UX/UI 原型与界面方向](../_archived/settled_issues/2026-12-17-ux-ui-v1-prototype.md) — 已结；设计回顾留在 research，执行见 01
 - [后续内容迭代：框架交付评审遗留](../_archived/settled_issues/2026-12-17-post-framework-review-iteration.md) — 已结；拆分并入 01 与 08
 
@@ -53,16 +53,37 @@ opened: YYYY-MM-DD
 
 ## 已知与未决
 
-- **历史 Agent Note 与否决边界核对：** 相关 Agent Note、`GLOSSARY.md` 或所属文档的核对结果
+- **历史 Agent Note 与否决边界核对：** 相关 Agent Note、`docs/GLOSSARY.md` 或所属文档的核对结果
 
 ## 方案与取舍
 
 ## 验收标准
 
+## 落地记录
+
+（开工时写开始日期、范围与预期触及面；实现后写变更、逐条验收结果、验证命令、审查与未验证边界；收口时补 `json issue-evidence` 和 `审查：` 行。）
+
 ## 关闭条件
 ```
 
 **结论倾向**是状态行上的闭集值（`pnpm backlog:verify` 检查）：`未定 | 现在做 | 以后做 | 不做 | 并入已有`。它是推敲期的出口命名，不是状态；`frontmatter.status` 仍是当前阶段的唯一家。`现在做` 且票齐 → `待落地`（准备进开发，不是授权）。`## 验收标准` 描述做成什么样算合格；它不是授权，也不要求未来检查已经执行。
+
+**落地记录与 `json issue-evidence`：** 有 `## 落地记录` 的 `待落地` 卡开工后保持活跃，收口时在记录里放：
+
+````json issue-evidence
+{
+  "changes": ["<仓内文件路径>", "<对应测试/文档路径>"],
+  "criteria": [
+    { "criterion": "<验收标准>", "result": "pass", "evidence": "<命令/产物>" }
+  ],
+  "gates": [
+    { "command": "pnpm check", "exit": 0 }
+  ],
+  "unverified": ["<没有观察到的边界>"]
+}
+````
+
+`result` 只能是 `pass`、`fail`、`blocked`、`human-pending`；有 `fail`/`blocked` 的卡不能关。`已结` 卡还需要 `审查：通过 — …` 或 `审查：跳过 — 理由`。旧卡没有 `## 落地记录` 的不回填。方法见 [issue 落地](../methods/issue-to-landing.md)。
 
 ## 状态生命周期
 

@@ -1,0 +1,8 @@
+# 运行文档
+
+安装、日常使用、每周节奏、排障与回退。权限边界见根 [AGENTS.md](../../AGENTS.md#操作权限矩阵)；产品范围见 [product/](../product/README.md)；数据格式见 [design/DATA-CONTRACT.md](../design/DATA-CONTRACT.md)。
+
+| 文档 | 用途 |
+|---|---|
+| [OPERATIONS.md](OPERATIONS.md) | 独立 harness 的安装、使用、排障与回退 |
+| [AUTHORIZATION.md](AUTHORIZATION.md) | 操作授权细则、即时修复与「公共行为」定义 |

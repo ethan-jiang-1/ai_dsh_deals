@@ -1,0 +1,13 @@
+# AGENTS.md — 运行态探针
+
+`probes/` 是真实边界取证：临时 `DSH_HOME`、真安装、真启动、preset/skill/工具发现、受控页面检查。它不碰全局 profile，不读用户浏览器 cookie，不打印 token。
+
+探针、用法与结果边界见 [README.md](README.md)；本页只放 agent 操作规则。
+
+## 规则
+
+- 只用仓库自有或新建临时 `DSH_HOME`；`--keep` 仅调试，保留目录里可能有登录态，不要提交/外传。
+- token 只来自本次 harness 启动输出，不搜索用户浏览器/个人配置；日志和错误输出必须 redact。
+- 页面探针只证明“能打开/能渲染/无错误”，不等于视觉设计、真人可用性、真实模型会话；结论按 [docs/verification/VERIFICATION.md](../docs/verification/VERIFICATION.md) 写边界。
+- 改 bundle 清单/preset/skills/工具/页面后重跑对应探针；DSH 升级后先读运行版本文档再重跑。
+- 探针失败要 fail loud，不把缺少 Chrome/DSH 当成通过。
