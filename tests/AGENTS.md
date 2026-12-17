@@ -7,6 +7,7 @@
 ## 规则
 
 - 行为改动先写失败样例/邻接变体/负控，再修；类级守卫按 `_backlog/methods/class-level-guards.md`。
+- 测试名和断言描述 Given/When/Then 行为、失败态与边界，不锁实现。agent 可见行为（工具输出、skill/persona 条款、host 载荷、页面）在对应测试面断言实际进入模型/页面的内容；纯模型行为留给真实 preset 会话观察。见 [开发宪章](../CHARTER.md)。
 - 用 `deals-workspace/` 夹具；不要为了让测试变绿静默改夹具（规则见 [deals-workspace/AGENTS.md](../deals-workspace/AGENTS.md)）。
 - 工具测试用 fake host；client 测试用 vm/ReactDOMServer；真实 DSH 安装/页面在 `probes/`。
 - 测试必须确定、可重复、无真实经营数据；不写 token/凭据。

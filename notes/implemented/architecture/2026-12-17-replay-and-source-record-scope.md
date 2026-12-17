@@ -14,7 +14,7 @@ DSH 技术支持调研确认：会话日志只追加地记录系统提示、模�
 
 **保留 `needed` 字段，V0.1 不新增 who-to-fill 结构化字段。** 未知项继续用 `needed` 描述缺什么；界面可以在有数据时用文案表达「需要谁补」，但不新增数据合同字段，也不要求老板填表。
 
-**相关文档同步收窄。** [EVIDENCE.md](../../../docs/design/EVIDENCE.md) 与 [ARCHITECTURE.md](../../../docs/design/ARCHITECTURE.md) 不再声称 DSH 记录完整思维链或全量可回放；[08 卡](../../../_backlog/issues/2026-12-17-08-engine-evidence-hardening.md) 保留回归测试与实现验收，不再等这三个产品取舍。
+**相关文档同步收窄。** [EVIDENCE.md](../../../docs/design/EVIDENCE.md) 与 [ARCHITECTURE.md](../../../docs/design/ARCHITECTURE.md) 不再声称 DSH 记录完整思维链或全量可回放；[08 卡](../../../_backlog/_archived/settled_issues/2026-12-17-08-engine-evidence-hardening.md) 保留回归测试与实现验收，不再等这三个产品取舍。
 
 ## Alternatives considered
 

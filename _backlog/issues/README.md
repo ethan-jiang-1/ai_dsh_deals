@@ -6,25 +6,25 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序以 [阶段一计划](2026-12-17-00-v01-stage-one-plan.md) 为准；活跃卡全部带序号：`00` 计划、`00a` 并行规则 gate、`01–08` 执行卡。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
+执行顺序以 [阶段一计划](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 为准；阶段一执行卡按 `00` 计划、`01–08` 编号。已完成的 `00a` 与 `01` 已归档；已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
-| [阶段一计划：从框架到第一次可用的三问](2026-12-17-00-v01-stage-one-plan.md) | Task | 待落地 | 现在做 |
-| [规则阈值与财务口径的校准](2026-12-17-00a-rule-threshold-calibration.md) | Task | 等人拍板 | 未定 |
-| [第一版 UX 实现：把本周三问落进 DSH 面板](2026-12-17-01-first-version-ux.md) | Feature | 待落地 | 现在做 |
-| [首页三问与生意管家会话的数据源绑定](2026-12-17-02-home-workspace-binding.md) | Feature | 待落地 | 现在做 |
-| [证据从面板点开真实原文](2026-12-17-03-evidence-open-original.md) | Feature | 推敲中 | 未定 |
-| [L0：直接读取老板现有的 Excel 工作簿](2026-12-17-04-l0-xlsx-direct-read.md) | Feature | 推敲中 | 未定 |
-| [L1：邮箱、飞书与会议纪要的只读采证边界](2026-12-17-05-l1-evidence-intake.md) | Feature | 推敲中 | 未定 |
-| [每周三次主动开口的落地方式](2026-12-17-06-weekly-rhythm.md) | Feature | 推敲中 | 未定 |
-| [验收指标的记录与统计载体](2026-12-17-07-acceptance-metrics.md) | Task | 推敲中 | 未定 |
-| [引擎、证据与回放的加固](2026-12-17-08-engine-evidence-hardening.md) | Task | 待落地 | 现在做 |
 
-已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
+当前没有活跃 issue；阶段一 00a/01–08 与计划卡均已归档。已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
 
 ## 最近归档
 
+- [阶段一计划：从框架到第一次可用的三问](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) — 已结；阶段一 00a/01–08 全部归档；真实数据/授权/真实用户 schedule 创建等列为未验证
+- [验收指标的记录与统计载体](../_archived/settled_issues/2026-12-17-07-acceptance-metrics.md) — 已结；V0.1 纸面/JSON 模板与只读统计工具，不自动记录/不落本地账本/不做 UI；真实试验与自动信号后置
+- [每周三次主动开口的落地方式](../_archived/settled_issues/2026-12-17-06-weekly-rhythm.md) — 已结；专用会话 `this_session`、周一/周三 08:30、周五 16:30 的创建流程写入 skill/OPERATIONS，隔离 schedule 探针验证后删除；未替老板创建真实任务
+- [引擎、证据与回放的加固](../_archived/settled_issues/2026-12-17-08-engine-evidence-hardening.md) — 已结；评审缺口负向回归、overview/quote 规则警告、重复 ID 去重提示、回放事实复核
+- [L1：邮箱、飞书与会议纪要的只读采证边界](../_archived/settled_issues/2026-12-17-05-l1-evidence-intake.md) — 已结；`原始资料/L1/` 本地只读导出进入 M2，关键词派生、来源类型与跳过原因；远程连接器后置
+- [L0：直接读取老板现有的 Excel 工作簿](../_archived/settled_issues/2026-12-17-04-l0-xlsx-direct-read.md) — 已结；同名 `.xlsx` 受限直读，xlsx 优先/CSV 兼容，证据带 sheet/row/columns
+- [证据从面板点开真实原文](../_archived/settled_issues/2026-12-17-03-evidence-open-original.md) — 已结；证据抽屉原地打开文档/表格行/快照条目，owner-only 只读 `/deals-butler/evidence`
+- [首页三问与生意管家会话的数据源绑定](../_archived/settled_issues/2026-12-17-02-home-workspace-binding.md) — 已结；`DEALS_DATA_DIR` 统一首页与会话工具，无 UI 变化
+- [第一版 UX 实现：把本周三问落进 DSH 面板](../_archived/settled_issues/2026-12-17-01-first-version-ux.md) — 已结；真实 DSH 面板与证据/数据抽屉见 [设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)
+- [规则阈值与财务口径的校准](../_archived/settled_issues/2026-12-17-00a-rule-threshold-calibration.md) — 已结；V0.1 沿用默认规则作为显式假设，业务校准按 trigger 延后
 - [研发 backlog 工作流落地](../_archived/settled_issues/2026-12-17-backlog-workflow-adoption.md) — 已结；持久决定载体改为 DSH 原生 Agent Notes
 - [生意管家 V0.1 框架初始交付](../_archived/settled_issues/2026-12-17-v01-framework-initial-delivery.md) — 已结；验证边界见 [验证记录](../../docs/verification/VERIFICATION.md)
 - [第一版 UX/UI 原型与界面方向](../_archived/settled_issues/2026-12-17-ux-ui-v1-prototype.md) — 已结；设计回顾留在 research，执行见 01
@@ -32,7 +32,7 @@
 
 ## 写一张卡
 
-文件名为 `YYYY-MM-DD-<slug>.md`。阶段一活跃卡在日期后编号：`00` 计划、`00a` 并行规则 gate、`01–08` 执行卡（如 `2026-12-17-01-<slug>.md`）；序号与完成顺序以 [阶段一计划](2026-12-17-00-v01-stage-one-plan.md) 为准。设计/汇总输入并入研究或已有执行卡后归档，不留在活跃区。开头先让下一位读者知道：解决什么、现在什么情况、还缺什么、下一步是什么。讨论中的事实、假设和建议分别写清。
+文件名为 `YYYY-MM-DD-<slug>.md`。阶段一活跃卡在日期后编号：`00` 计划、`00a` 并行规则 gate、`01–08` 执行卡（如 `2026-12-17-01-<slug>.md`）；序号与完成顺序以 [阶段一计划](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 为准。设计/汇总输入并入研究或已有执行卡后归档，不留在活跃区。开头先让下一位读者知道：解决什么、现在什么情况、还缺什么、下一步是什么。讨论中的事实、假设和建议分别写清。
 
 `Feature` 表示可观察行为会变，`Task` 表示要交出代码、文档、配置或结论；还分不清就写 `未定`。新卡参考骨架：
 
@@ -83,7 +83,7 @@ opened: YYYY-MM-DD
 }
 ````
 
-`result` 只能是 `pass`、`fail`、`blocked`、`human-pending`；有 `fail`/`blocked` 的卡不能关。`已结` 卡还需要 `审查：通过 — …` 或 `审查：跳过 — 理由`。旧卡没有 `## 落地记录` 的不回填。方法见 [issue 落地](../methods/issue-to-landing.md)。
+`result` 只能是 `pass`、`fail`、`blocked`、`human-pending`；有 `fail`/`blocked` 的卡不能关。`已结` 卡还需要 `审查：通过 — …` 或 `审查：跳过 — 理由`。行为改动先在落地记录里写红样例/BDD 场景与失败信号，再写绿证据（纯文档/形状改动写明豁免理由）；agent 行为按 [开发宪章](../../CHARTER.md) 在模型/页面真实可见面取证。旧卡没有 `## 落地记录` 的不回填。方法见 [issue 落地](../methods/issue-to-landing.md)。
 
 ## 状态生命周期
 

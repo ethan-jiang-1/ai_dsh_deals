@@ -14,7 +14,7 @@
  *   pnpm probe:page -- --keep
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,12 +23,14 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.mjs')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
+const dataDir = process.env.PAGE_SMOKE_DATA_DIR?.trim() || demoDataDir
 const profile = 'business-butler-page-smoke'
 const keep = process.argv.includes('--keep')
+const screenshotDir = process.env.PAGE_SMOKE_SCREENSHOT_DIR?.trim() || null
 const timeoutMs = Number(process.env.PAGE_SMOKE_TIMEOUT_MS ?? 90000)
 const root = mkdtempSync(join(tmpdir(), 'deals-page-smoke-'))
 const home = join(root, 'home')
-const env = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: demoDataDir }
+const env = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: dataDir, DEALS_DEMO: '1' }
 
 let server
 let chrome
@@ -147,6 +149,9 @@ async function main() {
   const pending = new Map()
   const consoleErrors = []
   const exceptions = []
+  const apiResponses = []
+  const networkFailures = []
+  const requestUrls = new Map()
   ws.onmessage = (event) => {
     const message = JSON.parse(event.data)
     if (message.id && pending.has(message.id)) {
@@ -160,6 +165,22 @@ async function main() {
     if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
       const text = (message.params.args ?? []).map((arg) => arg.value ?? arg.description ?? '').join(' ')
       consoleErrors.push(text)
+    }
+    if (message.method === 'Network.requestWillBeSent') {
+      const url = message.params?.request?.url
+      if (typeof url === 'string' && url.includes('/deals-butler/')) requestUrls.set(message.params.requestId, url)
+    }
+    if (message.method === 'Network.responseReceived') {
+      const url = message.params?.response?.url
+      if (typeof url === 'string' && url.includes('/deals-butler/')) {
+        apiResponses.push({ url, status: message.params.response.status })
+      }
+    }
+    if (message.method === 'Network.loadingFailed') {
+      const url = requestUrls.get(message.params?.requestId)
+      if (typeof url === 'string' && url.includes('/deals-butler/')) {
+        networkFailures.push({ url, error: message.params?.errorText ?? 'unknown' })
+      }
     }
   }
   function send(method, params = {}) {
@@ -175,8 +196,86 @@ async function main() {
     return response.result?.result?.value
   }
 
+  async function waitForText(needles, attempts = 20) {
+    let text = ''
+    for (let index = 0; index < attempts; index += 1) {
+      text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+      if (needles.some((needle) => text.includes(needle))) return text
+      await sleep(250)
+    }
+    return text
+  }
+
+  async function screenshot(name) {
+    if (screenshotDir === null) return
+    const captured = await send('Page.captureScreenshot', { format: 'png' })
+    const data = captured.result?.data
+    if (typeof data !== 'string' || data === '') throw new Error(`截图失败：${name}`)
+    mkdirSync(screenshotDir, { recursive: true })
+    writeFileSync(join(screenshotDir, name), Buffer.from(data, 'base64'))
+  }
+
+  async function clickButton(labels) {
+    return evaluate(`(() => {
+      const labels = ${JSON.stringify(labels)};
+      const button = [...document.querySelectorAll('button, a, [role="button"]')]
+        .find((element) => labels.includes((element.textContent || '').trim()));
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`)
+  }
+
+  async function closeDrawer() {
+    return evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')]
+        .find((element) => ['Close', '关闭'].includes((element.getAttribute('aria-label') || '').trim()));
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`)
+  }
+
+  async function dismissOnboarding() {
+    for (let index = 0; index < 20; index += 1) {
+      const state = await evaluate(`(() => {
+        const text = document.body?.innerText ?? '';
+        const needsOnboarding = text.includes('Get started') || text.includes('Add API Key') || text.includes('Sign in') || text.includes('开始使用') || text.includes('添加 API 密钥');
+        const buttons = [...document.querySelectorAll('button')]
+          .filter((element) => ['Close', '关闭'].includes((element.getAttribute('aria-label') || '').trim()) && element.getClientRects().length > 0);
+        const button = buttons[0];
+        if (!needsOnboarding || !button) return { present: needsOnboarding, clicked: false };
+        button.click();
+        return { present: true, clicked: true };
+      })()`)
+      if (!state.clicked) return !state.present
+      await sleep(300)
+    }
+    return false
+  }
+
+  async function dismissWelcome() {
+    for (let index = 0; index < 40; index += 1) {
+      const state = await evaluate(`(() => {
+        const buttons = [...document.querySelectorAll('button')]
+          .filter((element) => ['Continue', '继续'].includes((element.textContent || '').trim()));
+        const button = buttons.find((element) => !element.disabled && element.getClientRects().length > 0);
+        const present = (document.body?.innerText ?? '').includes('Preview Notice');
+        if (!button) return { present, clicked: false };
+        button.click();
+        return { present, clicked: true };
+      })()`)
+      if (!state.present) return true
+      await sleep(state.clicked ? 300 : 200)
+    }
+    const text = await evaluate('document.body?.innerText ?? ""')
+    throw new Error(`Preview Notice 没有关闭：\n${tail(text, 12)}`)
+  }
+
+  await send('Network.enable')
   await send('Page.enable')
   await send('Runtime.enable')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   await send('Page.navigate', { url })
 
   let body = ''
@@ -185,13 +284,9 @@ async function main() {
     body = await evaluate('document.body?.innerText ?? ""').catch(() => '')
     if (body.includes('Continue') || body.includes('Business butler') || body.includes('生意管家')) break
   }
-  await evaluate(`(() => {
-    const button = [...document.querySelectorAll('button, a, [role="button"]')]
-      .find((element) => (element.textContent || '').trim() === 'Continue')
-    if (button) button.click()
-    return true
-  })()`)
-  await sleep(1000)
+  await dismissWelcome()
+  await sleep(1200)
+  await dismissWelcome()
 
   const opened = await evaluate(`(() => {
     const button = document.querySelector('button[aria-label="Business butler"], button[aria-label="生意管家"]')
@@ -200,6 +295,9 @@ async function main() {
     return true
   })()`)
   if (!opened) throw new Error('没有找到 Business butler 侧栏入口')
+  await sleep(600)
+  await dismissWelcome()
+  await dismissOnboarding()
 
   let panelText = ''
   for (let index = 0; index < 40; index += 1) {
@@ -212,6 +310,74 @@ async function main() {
   }
   if (!panelText.includes('2026Q4')) throw new Error('首页面板没有显示演示数据的季度')
   if (!panelText.includes('Read-only') && !panelText.includes('只读')) throw new Error('首页面板没有显示只读边界')
+  if (!panelText.includes('Which deals are at risk?') && !panelText.includes('哪单要出事')) throw new Error('首页没有显示第二问')
+  if (!panelText.includes('Can this quote be accepted?') && !panelText.includes('这笔报价能不能接')) throw new Error('首页没有显示第三问')
+  if (!panelText.includes('Demo data') && !panelText.includes('演示数据')) throw new Error('首页没有显示演示数据标记')
+  if (!panelText.includes('This is example data') && !panelText.includes('示例数据')) throw new Error('首页没有解释演示数据来自哪里')
+  await dismissWelcome()
+  await dismissOnboarding()
+  await screenshot('01-home.png')
+
+  const openedData = await clickButton(['Data & basis', '数据与口径'])
+  if (!openedData) throw new Error('没有找到数据与口径入口')
+  const dataText = await waitForText([dataDir])
+  if (!dataText.includes(dataDir)) throw new Error('数据与口径抽屉没有显示当前数据目录')
+  if (!dataText.includes('Read information') && !dataText.includes('读取信息')) throw new Error('数据与口径抽屉没有读取信息')
+  if (process.env.PAGE_SMOKE_SCROLL_DRAWER === '1') {
+    await evaluate(`(() => { const element = document.querySelector('.dbt-drawer-content'); if (!element) return false; element.scrollTop = element.scrollHeight; return true; })()`)
+    await sleep(200)
+  }
+  await sleep(350)
+  await screenshot('01-data-drawer.png')
+  if (!(await closeDrawer())) throw new Error('没有找到抽屉关闭按钮')
+
+  const openedRisk = await evaluate(`(() => {
+    const heading = [...document.querySelectorAll('h2')]
+      .find((element) => ['Which deals are at risk?', '哪单要出事'].includes((element.textContent || '').trim()));
+    if (!heading) return false;
+    const button = heading.closest('section')?.querySelector('button[aria-expanded]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`)
+  if (!openedRisk) throw new Error('没有找到风险分区的展开按钮')
+  await sleep(250)
+  const openedEvidence = await evaluate(`(() => {
+    const heading = [...document.querySelectorAll('h2')]
+      .find((element) => ['Which deals are at risk?', '哪单要出事'].includes((element.textContent || '').trim()));
+    if (!heading) return false;
+    const article = heading.closest('section')?.querySelector('article');
+    const button = article?.querySelector('button');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`)
+  if (!openedEvidence) throw new Error('没有找到商机证据按钮')
+  const evidenceText = await waitForText(['Table row read', '表格行已读', 'Original excerpt verified', '原文摘录已核对'])
+  if (!evidenceText.includes('Table row read') && !evidenceText.includes('表格行已读')
+    && !evidenceText.includes('Original excerpt verified') && !evidenceText.includes('原文摘录已核对')) {
+    throw new Error(`证据抽屉没有显示来源类型：\n${tail(evidenceText, 15)}`)
+  }
+  if (!evidenceText.includes('Open original') && !evidenceText.includes('打开原文')) {
+    throw new Error('证据抽屉没有打开原文入口')
+  }
+  await sleep(350)
+  await screenshot('01-risk-evidence.png')
+
+  if (!(await clickButton(['Open original', '打开原文']))) throw new Error('没有找到打开原文按钮')
+  const originalText = await waitForText(['客户技术与采购参加'])
+  if (!originalText.includes('客户技术与采购参加')) {
+    throw new Error(`原文预览没有显示真实原文：\n${tail(originalText, 15)}`)
+  }
+  await sleep(350)
+  await screenshot('03-evidence-original.png')
+  if (!(await clickButton(['Close original', '收起原文']))) throw new Error('没有找到收起原文按钮')
+  for (let index = 0; index < 20; index += 1) {
+    const collapsed = await evaluate('document.body?.innerText ?? ""')
+    if (!collapsed.includes('客户技术与采购参加')) break
+    await sleep(150)
+  }
+  await closeDrawer()
 
   const pageErrorText = ['Could not load the local data.', '无法加载本地数据', 'did not activate', 'ERR_MODULE_NOT_FOUND']
   for (const marker of pageErrorText) {
@@ -220,9 +386,18 @@ async function main() {
   if (exceptions.length > 0) throw new Error(`页面出现未捕获异常：\n${tail(exceptions.join('\n'))}`)
   const relevantConsoleErrors = consoleErrors.filter((line) => /deals-butler|dsh-deals-butler|ERR_MODULE_NOT_FOUND|slot|Cannot read properties/i.test(line))
   if (relevantConsoleErrors.length > 0) throw new Error(`页面控制台错误：\n${tail(relevantConsoleErrors.join('\n'))}`)
+  const apiErrors = apiResponses.filter((item) => item.status >= 400)
+  if (apiErrors.length > 0) throw new Error(`/deals-butler/ API 返回错误：\n${tail(JSON.stringify(apiErrors))}`)
+  if (networkFailures.length > 0) throw new Error(`/deals-butler/ 网络请求失败：\n${tail(JSON.stringify(networkFailures))}`)
+  if (!apiResponses.some((item) => item.url.includes('/deals-butler/snapshot') && item.status === 200)) {
+    throw new Error('没有观察到 /deals-butler/snapshot 200')
+  }
+  if (!apiResponses.some((item) => item.url.includes('/deals-butler/evidence') && item.status === 200)) {
+    throw new Error('没有观察到 /deals-butler/evidence 200')
+  }
 
   ws.close()
-  console.log('page-smoke: ok — isolated harness page opened, Business butler panel rendered, demo snapshot loaded (page render only; visual design still needs a human/browser checklist)')
+  console.log('page-smoke: ok — isolated harness page opened, brief, demo banner, data drawer, risk evidence drawer and original evidence preview rendered; console/exceptions and /deals-butler/ API 200 monitored (page render only; visual design still needs a human/browser checklist)')
   try {
     rmSync(chromeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
   } catch {

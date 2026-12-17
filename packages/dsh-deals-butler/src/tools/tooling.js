@@ -11,7 +11,7 @@ import { captureSnapshot } from '../engine/snapshot.js'
 
 const DATA_DIR = {
   type: 'string',
-  description: '可选。数据目录，相对于会话工作区；默认是预设配置或工作区里的 生意管家/。不得指向工作区外。',
+  description: '可选。数据目录，相对于会话工作区；默认依次是预设配置、管理员设置的 DEALS_DATA_DIR、工作区的 生意管家/。显式参数不得指向工作区外。',
 }
 const AS_OF = {
   type: 'string',
@@ -58,6 +58,10 @@ async function dataRoot({ ctx, exec, args, config }) {
       throw new Error('预设配置的 dataDir 越出了会话工作区，或经符号链接指向工作区外')
     }
   }
+  const env = typeof process.env.DEALS_DATA_DIR === 'string' ? process.env.DEALS_DATA_DIR.trim() : ''
+  if (env !== '') {
+    return isAbsolute(env) ? resolve(env) : resolve(process.cwd(), env)
+  }
   try {
     return await confineToDirectory(base, '生意管家')
   } catch {
@@ -96,7 +100,7 @@ export function registerTools(ctx, config = {}) {
 
   register(readTool({
     name: 'deals_scan',
-    description: '检查当前会话工作区里的生意管家数据目录：哪些表能读、哪些被跳过及原因、规则文件是否生效。做任何判断前先调用它；只读，不改数据。',
+    description: '检查生意管家数据目录：哪些表能读、哪些被跳过及原因、规则文件是否生效。做任何判断前先调用它；只读，不改数据。',
     allowed: ['dataDir'],
     parameters: {
       type: 'object',

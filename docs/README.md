@@ -12,3 +12,4 @@
 | 验证 | [verification/README.md](verification/README.md) | 最近一次交付验证的实际证据与未验证边界 |
 | 术语 | [GLOSSARY.md](GLOSSARY.md) | 稳定术语 |
 | 标准 | [AGENTS.md](AGENTS.md) | 文档标准与事实归属 |
+| 开发宪章 | [../CHARTER.md](../CHARTER.md) | 先红后绿、代码与 agent 行为的证据面、BDD 场景 |

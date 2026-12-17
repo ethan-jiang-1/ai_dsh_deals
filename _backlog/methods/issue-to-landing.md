@@ -17,6 +17,10 @@ Before editing, replace the placeholder in `## 落地记录` with the start date
 
 If the work reveals a product choice that is not in the card, return to the card or `_backlog/` before inventing it. Do not change the acceptance criteria to match what was implemented.
 
+### 1.5 Write the red example before the implementation
+
+For behavior changes, add the failing test, probe, or Given/When/Then BDD scenario first and observe it fail; record the red command and failure signal in the landing record. Agent-facing contracts (tool output, render text, skill/persona clauses, route payloads, page states) must assert what the model or page actually sees; pure model behavior is observed in a real preset session and never claimed from a unit test. See [CHARTER](../../CHARTER.md) and the [deals-tdd-bdd skill](../../.agents/skills/deals-tdd-bdd/SKILL.md).
+
 ## 2. Implement at the right surface
 
 Follow the owning directory's `AGENTS.md` and the repository order:

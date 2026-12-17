@@ -1,0 +1,20 @@
+{
+  "name": "@local/deals-schedule-probe",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Probe bundle used by probes/schedule-smoke.mjs to create and delete three isolated weekly schedules through the Host schedule service.",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.2",
+    "node": ">=22.19"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

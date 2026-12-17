@@ -18,6 +18,7 @@ Thumbs.db
 .vscode/
 
 # Generated outputs and local caches
+_dist/
 coverage/
 .nyc_output/
 .cache/

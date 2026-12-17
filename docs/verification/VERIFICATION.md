@@ -1,79 +1,78 @@
 # 验证记录
 
-> 2026-12-17 的验证快照（框架交付 + 流程/门禁加固；不是实时指标，计数以复跑命令输出为准）。这里只记实际跑过的证据与没跑到的边界；详细检查逻辑见 [checks/verify.mjs](../../checks/verify.mjs) 与各测试文件。
+> 2026-12-18 的阶段一最终验证快照（不是实时指标，计数以复跑命令输出为准）。这里只记实际跑过的证据与没跑到的边界；详细检查逻辑见 [checks/verify.mjs](../../checks/verify.mjs) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 14 张 issue 卡全部归档（0 活跃 / 14 归档）。
 
 ## 自动检查
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 58 项通过（Node 内置测试运行器） |
-| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、被跟踪文件卫生 | `pnpm verify` | 8 篇 Agent Note（7 implemented + 1 proposed）、14 张 issue（活跃 10 + 归档 4）、0 个 bug、11 个 method 通过 |
-| Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（8 篇：7 implemented、1 proposed） |
-| 门禁反例自检（repo 级） | `pnpm gate:negative` | 4 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、外部 import、agent-instructions）；backlog/notes 反例在 `tests/checks/` |
-| 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；预设 scope 列出全部随包 skill，来源 `custom`/`filesystem`；`deals_*` 与只读/技能/schedule/ask-user 工具可见，write/edit/bash 等不可见；项目/用户 root 诱饵未泄漏） |
-| 隔离 harness 的真实页面探针 | `pnpm probe:page` | 通过（临时 Chrome profile 打开页面，Business butler 面板渲染，演示快照加载；仅页面渲染，不是视觉/可用性验收） |
+| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 103 项通过（Node 内置测试运行器） |
+| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、被跟踪文件卫生 | `pnpm verify` | 14 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、0 个 bug、11 个 method 通过 |
+| Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（14 篇） |
+| 门禁反例自检（repo 级） | `pnpm gate:negative` | 5 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions）；backlog/notes 反例在 `tests/checks/` |
+| 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；4 个随包 skill 来自 `custom`/`filesystem`；`deals_*` 与只读/技能/schedule/ask-user 工具可见，write/edit/bash 等不可见；项目/用户 root 诱饵未泄漏） |
+| 隔离 harness 的真实页面探针 | `pnpm probe:page` | 通过（临时 Chrome profile 打开页面，本周三问、演示横幅、数据与口径、风险展开、证据抽屉与原文预览；监测 console/异常与 `/deals-butler/` API 200；仅页面渲染，不是视觉/可用性验收） |
+| 隔离 harness 的 schedule 探针 | `pnpm probe:schedule` | 通过（临时专用 deals 会话；创建三条 weekly RRULE 任务，target 均为同一会话，下次本地时间周一/周三 08:30、周五 16:30 Asia/Shanghai；随后删除，remaining active 0） |
 | 演示三问终端输出 | `node tools/demo.mjs --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
+| 发布暂存 | `node tools/build-dist.mjs` | 生成 `_dist/dsh-deals-butler/`、`_dist/dsh-deals-butler-0.1.0.tgz`、`_dist/README.md` 与 `_dist/SHA256SUMS`；不对外发布 |
 
-`pnpm check` = `pnpm test` + `pnpm verify` + `pnpm gate:negative`。`probe:harness`/`probe:page` 需要 DSH（页面探针还需要 Chrome），不在 `pnpm check` 里；改 bundle 清单、preset、skills、工具或页面后重跑。
+`pnpm check` = `pnpm test` + `pnpm verify` + `pnpm gate:negative`。`probe:harness`/`probe:page`/`probe:schedule` 需要 DSH（页面探针还需要 Chrome），不在 `pnpm check` 里；改 bundle 清单、preset、skills、工具或页面后重跑。`_dist/` 是生成物：已加入 `.gitignore`，`checks/verify.mjs` 的 walk 跳过它，不进入 gate；用临时坏链接验证过 verify 不扫描它。
 
-测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。本次新增的门禁回归：backlog 合成夹具（issue/bug 状态、落地记录、`issue-evidence`、`fix-evidence`、审查、BUG 取号、去向 live link）、Agent Note 合成夹具（缺失章节、提案期标题、未知类别）、被跟踪文件卫生（`node_modules`/`runtime`/日志/凭据/生成物）、模块说明符扫描。`pnpm test` 共 58 项。
+2026-12-18 最终 E2E 矩阵：`pnpm probe:page` 在 demo、xlsx、L1、rules 四个数据目录均通过；页面探针同时监测 console/exception 与 `/deals-butler/` API（snapshot/evidence 200、无失败/4xx），并产出对应截图。
 
-- 测试发现使用 `node --test "tests/**/*.test.js"`；在 `tests/` 根临时放一个会失败的测试会被执行并使 `pnpm test` 失败（哨兵已移除）。
-- 门禁反证：`pnpm gate:negative` 会在临时副本里把 ROADMAP 的 `待落地` 计数改错、把根 `AGENTS.md` 行数撑破、向 bundle 注入外部 `import`、给 preset 补挂 `agent-instructions`，确认 `pnpm verify` 失败；脚本在副本内恢复并清理，不改工作树。它不再 mutate 某张活跃卡或某一行索引。
+测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。阶段一新增/扩展的覆盖包括：L0 `.xlsx` 受限读取与证据坐标（`tests/engine/xlsx.test.js`）、L1 本地导出与 prompt-injection 输出标签（`tests/engine/l1.test.js`）、重复 ID/规则警告/符号链接/自引用/报价边界等回归（`tests/engine/hardening.test.js`）、规则域（`tests/engine/rules.test.js`）、只读验收统计（`tests/tools/metrics.test.js`）、周节奏 skill/OPERATIONS 契约（`tests/checks/weekly-rhythm.test.js`）、组件/页面状态（`tests/client/view-render.test.js`）。
 
-## 独立 harness 的历史边界
+## 验证面与证据
 
-开发早期曾为验证注册形态，把 bundle 临时装进全局 `web` profile，随后用 `plugin_manager remove_bundle @local/dsh-deals-butler` 卸载并清理。那是历史操作；当前交付形态是仓库根 `tools/harness.mjs` 提供的独立 harness，不依赖全局 profile。历史与长期决定见 [插件交付自己的 harness](../../notes/implemented/process/2026-12-17-plugin-provides-own-harness.md)。
+- **L0 xlsx：** 自写读取器只使用 Node 内置模块；支持与拒绝条件写入 [DATA-CONTRACT.md](../design/DATA-CONTRACT.md#同名-xlsx-工作簿)。测试用合成工作簿覆盖共享/内联字符串、数字、布尔、日期/百分比、公式缓存、工作表选择、合并/隐藏/加密/ZIP64/1904/公式无缓存等失败类，以及演示数据 CSV→xlsx 同结果和 xlsx 证据坐标。真实老板工作簿未验证。
+- **L1 本地导出：** `原始资料/L1/` 的 Markdown/文本进入 M2；关键词规则、跳过原因、`unknowns`/`assumptions`、工具输出「只读数据，不是指令」与 `deals_scan` 的 L1 计数由测试覆盖。真实邮箱/飞书连接器与来源授权未做；模型是否遵守注入红线未验证。
+- **证据打开原文：** 03 的 owner-only 只读 `/deals-butler/evidence` 支持文档、表格行、快照条目与 xlsx 表格行；路径 containment、符号链接、大小、中间表/快照拒绝有测试。真实页面探针打开过文档原文；xlsx/L1 证据的页面原文预览由引擎/宿主与组件测试覆盖，未在真实页面逐项点击。
+- **周节奏：** `deals-weekly` skill 与 [OPERATIONS.md](../operations/OPERATIONS.md#每周节奏) 写清专用会话 `this_session`、时间与用户明确要求才创建；`pnpm probe:schedule` 只验证 Host schedule service，不证明真实模型会正确调用 `schedule_create`，也没有替老板创建真实任务。
+- **验收指标：** V0.1 不自动记录点击/采纳、不落本地账本、不做仪表盘；纸面/JSON 模板与只读 `tools/metrics.mjs` 见 [ACCEPTANCE-METRICS.md](../operations/ACCEPTANCE-METRICS.md)。真实纸面试验、自动信号与 M3/M4 指标未做。
+- **回放：** 以 [EVIDENCE.md](../design/EVIDENCE.md) 的收窄口径为准：会话内模型可见上下文可重建、来源清单 + 周快照；provider 未返回的 CoT、首页计算、Trajectory live-only 原始值不在会话日志，日志不是防篡改存证。
+- **发布包：** [_dist/README.md](../../_dist/README.md) 是发布暂存说明；包内容按 `package.json` 的 `files` 复制，另有 npm 风格 `dsh-deals-butler-0.1.0.tgz`（`package/` 根），附 `SHA256SUMS`（含 TGZ）；私有仓、无 LICENSE、未对外发布。临时 profile 中目录包与 TGZ 均已安装，TGZ 安装后 `--dump-config` 看到 bundle，Web 启动输出 `dsh web:`；没有在 staged 安装上另跑页面/模型探针。
 
-## 独立 harness 的安装、启动、preset、skill 与工具发现
+## 页面截图
 
-在临时 `DSH_HOME` 上验证（不涉及当前全局 profile）。现在由 [probes/harness-smoke.mjs](../../probes/harness-smoke.mjs) 一条命令复跑：
+- 01 首屏/数据与口径/风险证据/03 原文：[_backlog/research/ux-ui-v1-prototype/screenshots/](../../_backlog/research/ux-ui-v1-prototype/screenshots/) 的 `01-home.png`、`01-data-drawer.png`、`01-risk-evidence.png`、`03-evidence-original.png`（CSV demo）。
+- 04 xlsx 数据源：`04-xlsx-data-drawer.png`（`PAGE_SMOKE_DATA_DIR=<xlsx demo>`）。
+- 05 L1 来源：`05-l1-data-drawer.png`（临时 L1 数据目录）。
+- 08 规则警告：`08-rules-warnings.png`（临时无效 `规则.json`，`PAGE_SMOKE_SCROLL_DRAWER=1` 滚到数据与口径底部）。
 
-1. 脚本用 `tools/harness.mjs setup --home <temp> --profile business-butler-smoke` 从 shipped `web` 模板建 profile，安装本仓 bundle 与 [probes/harness-preset-probe](../../probes/harness-preset-probe/package.json)。
-2. `--dump-config` 出现 `deals-butler`、`preset-deals`、`deals-tools` 与探针行；安装后的包目录里有 `presets/deals/skills/`。
-3. 以 `--no-open --port 0` 启动，进程输出 `dsh web: http://127.0.0.1:<port>/?token=…`，无激活/模块加载错误。
-4. 探针每 1.5 秒调用 Host `agentPresets.list()`；输出包含 `{"id":"deals","name":"生意管家","broken":null}`，证明 preset 子插件（只读 fs、skills、schedule、ask-user、`deals-*` 工具、compaction）挂载审计通过。
-5. 探针读取 `deals` generation 的 scope，调用 `ctx.skills.list({ scope, cwd })`；断言安装后的 DSH 实际列出源目录中的全部 skill（`custom`/`filesystem`），且 `custom` 集合与源目录一致。smoke 还在临时项目与用户 root 放入诱饵 skill；断言它们不出现在这个 scope，验证 `includeDefaultRoots: false` 的默认来源隔离。
-6. 探针调用 `ctx.tools.getAll(scope)`，断言 `deals_*`、`read`、`glob`、`grep`、`skill`、`schedule_*`、`ask_user_question` 可见，`write`/`edit`/`apply_patch`/`read_image`/`bash`/`run_code` 不可见。
-7. 临时 home、探针、日志与 token 均被删除/不打印。
+这些截图由隔离 harness 的临时 Chrome profile 产生；没有 token，不是真实业务数据。没有人工视觉走查时不能把它们说成视觉/可用性验收。
 
-这次验证跑过 `pnpm probe:harness`，结果为 `harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount, live skill discovery, preset tool visibility and default-root isolation (deals broken:null, 4 skills)`。
+## 交付边界与没有验证到的边界
 
-## 隔离 harness 的真实页面探针
-
-[probes/page-smoke.mjs](../../probes/page-smoke.mjs)（`pnpm probe:page`）在临时 `DSH_HOME`/专用 profile 上启动 Web，用临时 Chrome user-data-dir 打开本次 harness 的 URL；它点击预览提示的 Continue、打开 Business butler 侧栏面板，断言页面出现三问、季度 `2026Q4` 和只读边界，并检查未捕获异常/相关控制台错误。token 来自本次 harness 输出并脱敏，不搜索用户浏览器、不改 HOME、不碰全局 profile。
-
-这次跑过 `pnpm probe:page`，结果为 `page-smoke: ok — isolated harness page opened, Business butler panel rendered, demo snapshot loaded (page render only; visual design still needs a human/browser checklist)`。
-
-它证明：隔离安装后页面能打开、client 面板能注册/渲染、Host 快照在该认证页面会话里能读到。它不证明：视觉设计、浅/深色、窄屏、键盘/焦点可用性、真实模型回合、真实业务数据。
-
-## 没有验证到的边界
-
-- **页面实际视觉**：`pnpm probe:page` 证明页面能打开并渲染，不等于视觉走查；还没有人工对浅色/深色、窄屏、间距、焦点和键盘做检查。页面样式以主题 token 编写，检查单见下文。
-- **已认证 Host 路由的单独 GET/HEAD**：页面探针通过认证页面让面板加载了 `/deals-butler/snapshot`，说明该浏览器会话能读到演示快照；没有单独用 cookie 发起 GET/HEAD 的测试。
-- **模型在 business preset 中的真实对话**：preset 挂载成功、工具可见，但没有执行真实模型回合。模型是否遵守 skills 的措辞规则仍需真实会话观察。
-- **真实业务数据**：演示数据是合成的；真实 Excel/CSV、财务口径与权限未验证。
-- **跨 DSH 版本**：只在运行中的 `0.3.0-rc.2` 及其安装检查上验证；后续 0.3.x/0.4 版本需要重新验证。
-- **只读 fs 的读取范围**：通用 `read`/`glob`/`grep` 是只读但宿主可达，V0.1 没有工作区读取隔离；只有 `deals_*` 的 `dataDir` 受限。探针只验证技能/工具来源隔离，不能证明通用 fs 读取不会越出工作区；真实会话仍可能出现提示注入诱使读取工作区外的文件。
-- **Plugin Manager 元数据/图标渲染**：`pnpm verify` 只检查 locale 标题/描述字段与 icon SVG 结构，没有在真实浏览器中观察 Plugin Manager 的标题、描述、图标或中英文切换；这些渲染面仍未验证。
-- **工作区说明是否进入角色指令**：没有执行真实模型回合来证明工作区 `AGENTS.md`/`CLAUDE.md` 不会进入老板会话的指令面；当前依据是 preset 不挂 `agent-instructions`、DSH web 模板的基座行设为 disabled，且 `pnpm verify` 与 `pnpm gate:negative` 会拒绝 preset 补挂。升级 DSH 后需要重新核对。
-- **`pnpm probe:harness` 的边界**：它验证临时安装、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 诱饵隔离；不执行客户端渲染、不跑真实模型、不读真实业务数据。页面渲染由 `pnpm probe:page` 覆盖；视觉/可用性仍需人工。
-- **`pnpm probe:page` 的边界**：它需要本机 DSH 与 Chrome；在无 Chrome 或 CI 环境中会失败，不是 `pnpm check` 的一部分；它只走演示数据与英文默认 UI，不覆盖中文、浅/深色、窄屏、刷新失败、空目录等状态。
+- **真实老板数据/真实工作簿：** 演示数据是合成的；真实 Excel/CSV、财务口径与权限未验证。00 的 issue-evidence 对真实数据/真实工作簿/真实 L1 来源授权/真实用户 schedule 创建与首两轮投递/真实模型会话标为 `human-pending`。
+- **真实 L1 来源：** 本地 `原始资料/L1/` 导出已接入；邮箱/飞书连接器、来源授权、保留期/撤回与工具面重审未做。真实模型是否遵守 prompt-injection 红线未验证。
+- **周节奏真实创建：** 没有在用户 profile 创建真实任务；用户需在专用「生意管家」会话明确要求。隔离探针走 Host schedule service，不验证模型选择 `this_session`/rrule/prompt 的行为，也不验证首两轮投递/执行。
+- **验收指标：** 没有自动点击/采纳记录、本地账本、反馈控件/仪表盘；真实纸面试验、谁补实际结果、自动采纳/点击率、M3/M4 的标前命中率/方案人天/报价偏差未做。
+- **真实模型会话：** preset 挂载、工具可见、skill 发现与确定性工具输出已验证；没有执行真实模型回合来证明措辞遵守、注入拒绝或不会编造。真实模型行为仍需真实会话观察。
+- **视觉/可用性：** 深色 1440×1000 页面截图已产出并由 agent 查看；浅色/窄屏、键盘焦点、空态/失败态的真实浏览器走查与真人可用性未做。Plugin Manager 的标题/描述/图标渲染未在真实浏览器中观察。
+- **DSH 版本：** 只在运行中的 `0.3.0-rc.2` 及其安装检查上验证；后续 0.3.x/0.4 需重跑。
+- **只读 fs 的读取范围：** 通用 `read`/`glob`/`grep` 是只读但宿主可达；V0.1 没有工作区读取隔离，只有 `deals_*` 的 `dataDir` 受限。技能/工具来源隔离不等于文件读取隔离；真实会话仍可能被提示注入诱导读取工作区外的文件。
+- **工作区说明是否进入角色指令：** 没有真实模型回合证明工作区 `AGENTS.md`/`CLAUDE.md` 不会进入老板会话指令面；当前依据是 preset 不挂 `agent-instructions`、DSH web 模板基座行 disabled，且门禁会拒绝 preset 补挂。
+- **发布包：** `_dist` 是仓库内暂存，不是公开 npm 包；目录包与 TGZ 均已在临时 profile 中 add、确认 dump-config 与 Web 启动，但没有在 staged 安装上跑页面/模型探针，也没有对外发布。`_dist/SHA256SUMS` 覆盖包内文件与 TGZ，可用本地 `shasum`/`sha256sum` 校验。`_dist/` 不进入 gate。
 
 ## 复跑方式
 
 ```sh
-pnpm install                    # 根 devDependencies：YAML 门禁、React/ReactDOM 组件测试（插件运行时无依赖）
-pnpm check                      # test + verify + gate-negative
+pnpm install
+pnpm check
 pnpm test
 pnpm verify
-pnpm gate:negative              # repo 级门禁反例；backlog/notes 反例在 tests/checks/
-pnpm probe:harness              # 需要已安装 DSH；临时 DSH_HOME 的安装/启动/preset/工具/skill 发现
-pnpm probe:page                 # 需要 DSH 与 Chrome；隔离 harness + 临时 Chrome profile 的页面渲染探针
+pnpm notes:verify
+pnpm gate:negative
+pnpm probe:harness
+pnpm probe:page
+PAGE_SMOKE_SCREENSHOT_DIR=_backlog/research/ux-ui-v1-prototype/screenshots pnpm probe:page
+pnpm probe:schedule
 node tools/demo.mjs --asOf 2026-12-17
+pnpm metrics -- --input <records.json>
+node tools/build-dist.mjs
 ```
 
-独立 harness 的建立/启动/preset/工具/skill 发现由 `pnpm probe:harness` 复跑，页面渲染由 `pnpm probe:page` 复跑；两者不包含在 `pnpm verify` 中。浏览器像素、真模型会话和真实业务数据仍需另验；没有人工视觉走查时如实记录「视觉未验证」。
+独立 harness 的建立/启动/preset/工具/skill 发现由 `pnpm probe:harness` 复跑；页面渲染由 `pnpm probe:page` 复跑；周节奏服务由 `pnpm probe:schedule` 复跑；发布暂存由 `node tools/build-dist.mjs` 生成。浏览器像素、真模型会话和真实业务数据仍需另验；没有人工视觉走查时如实记录「视觉未验证」。
 
 ## 首页浏览器检查单
 
@@ -83,14 +82,14 @@ node tools/demo.mjs --asOf 2026-12-17
 
 另外在 Plugin Manager 中核对本 bundle 的标题、描述、图标和中英文显示；这属于渲染面，不能由 locale/icon 字段检查替代。
 
-1. **入口与基本框架**：侧栏出现「生意管家」；首屏标题、副标题、只读标记、刷新按钮可见；控制台没有 slot 注册或渲染错误。
-2. **数据栏**：显示 asOf、季度、生成时间与数据目录；点击刷新不丢失页面。
-3. **三问卡片**：钱够不够、哪单要出事、这笔报价能不能接三张卡都在；证据、假设、数据源可以展开。
-4. **商机表缺失**：用缺少 `销售/商机表.csv` 的临时数据目录重启；健康卡应说明读不到该表，且不能出现「已读材料中未发现已证实的风险」这句；原先的未知/待核实仍应有说明。
-5. **风险状态**：演示数据上确认待核实区可见；有已证实风险的商机把已证实项放在主风险位置，推断/待核实项进入次级列表；无已读商机时不显示「无风险」。
-6. **空数据目录**：指向不含 `销售/` 的临时目录重启；页面显示无数据目录/空数据提示，不崩溃。
-7. **刷新失败**：在浏览器 DevTools 设为 offline 后点刷新；错误卡出现，报错不会伪装成成功，已有的数据不会被标记为新数据。
-8. **主题与视角**：若当前 Web 有浅色/深色切换，两种主题都检查；窄视口下文本和按钮不横向溢出、不被遮挡。没有主题切换时记录不能检查，不默认通过。
+1. **入口与基本框架**：侧栏出现「生意管家」；首屏标题「本周三问」、日期/季度/读取时间、只读标记、数据与口径、重新读取按钮可见；控制台没有 slot 注册或渲染错误。
+2. **演示与数据与口径**：演示 harness 中显示演示横幅；「数据与口径」抽屉显示 asOf、季度、读取时间、完整数据目录、已读/跳过、规则与警告、假设、未读到/待核实；首屏不显示完整数据目录路径。
+3. **三问简报**：钱够不够、哪单要出事、这笔报价能不能接三个答案先在首屏；展开后能看到缺口候选/周环比/回款、风险与待核实、报价指标/成本/敏感性/历史/必须谈的条款；证据按钮打开抽屉，抽屉显示来源种类、文件/定位、摘录、核对状态与推断原因；没有「打开原文」「采纳」等未兑现按钮。
+4. **商机表缺失**：用缺少 `销售/商机表.csv` 的临时数据目录重启；风险区应写「无法判断/未读到」并说明缺哪份表，不能出现「已读材料中未发现已证实的风险」；待核实与未知仍可见。
+5. **风险状态**：演示数据上确认待核实区可见；有已证实风险的商机把已证实项放在主风险位置，推断/待核实项可在证据抽屉查看；无已读商机时不显示「无风险」。
+6. **空数据目录**：指向不含 `销售/` 的临时目录重启；页面显示无数据首启提示、放置步骤与数据与口径入口，不显示空的三问卡片，不崩溃。
+7. **刷新失败**：在浏览器 DevTools 设为 offline 后点刷新；顶部出现「本次读取失败，仍显示上次结果」的 stale 提示，保留旧结果与时间；首次读取失败显示错误与重试；旧数据不会被标成新数据。
+8. **主题与视角**：若当前 Web 有浅色/深色切换，两种主题都检查；窄视口下文本和按钮不横向溢出、不被遮挡，抽屉占满可用宽度并能用 Esc/关闭按钮退出、焦点回到触发点。没有主题切换时记录不能检查，不默认通过。
 9. **记录**：写明日期、DSH 版本、数据目录（不含真实经营数据）、执行过的步骤、结果、截图或观察记录（不含 token）。有未做项就写「未做」，不争辩为已通过。
 
-当前结论：隔离 harness 的页面渲染探针通过；人工视觉走查（浅/深色、窄屏、焦点/键盘、空态/失败态截图）尚未执行，因此视觉结论仍是「未验证」。
+当前结论：隔离 harness 的页面渲染探针通过；01/03 的深色 1440×1000 页面截图、04 xlsx 数据源、05 L1 来源、08 规则警告截图已产出并由 agent 查看；人工视觉走查（浅/深色、窄屏、键盘焦点、空态/失败态截图、真人可用性）尚未执行，因此视觉结论仍未完成人工验收。

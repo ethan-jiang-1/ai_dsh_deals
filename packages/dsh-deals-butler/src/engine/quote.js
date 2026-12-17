@@ -13,6 +13,7 @@ import {
   parseMoneyToCents,
   parsePercentToBps,
 } from './money.js'
+import { dedupeById } from './records.js'
 import { parseBoolean } from './values.js'
 
 function unknown(item, reason, needed = '') {
@@ -461,8 +462,13 @@ export async function runQuotes(rootDir, options = {}) {
   const invalidQuotes = []
   const computed = []
   if (quotes.status === 'read') {
-    for (const record of quotes.rows) {
-      const parsed = parseQuoteRecord(record)
+    const parsedAll = quotes.rows.map((record) => parseQuoteRecord(record))
+    const deduped = dedupeById(parsedAll, (item) => item.quoteId)
+    if (deduped.duplicates.length > 0) {
+      unknowns.push(unknown('报价单', `报价单有重复报价ID：${deduped.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicate.record.rowNumber} 行与第 ${item.first.record.rowNumber} 行重复，保留第 ${item.first.record.rowNumber} 行）`).join('；')}`, '核对重复报价ID'))
+    }
+    for (const parsed of deduped.unique) {
+      const record = parsed.record
       if (parsed.errors.length > 0) {
         invalidQuotes.push({
           row: record.rowNumber,
@@ -513,6 +519,8 @@ export async function runQuotes(rootDir, options = {}) {
     invalidQuotes,
     unknowns,
     assumptions: assumptionLines(context.rules, asOf),
+    rulesSource: context.rulesInfo.source,
+    rulesWarnings: context.rulesInfo.warnings,
     sources: context.sources,
   }
 }

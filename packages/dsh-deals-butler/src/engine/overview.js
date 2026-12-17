@@ -2,7 +2,7 @@ import { loadContext } from './data.js'
 import { parseIsoDate, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.js'
 import { tableEvidence, snapshotEvidence } from './evidence.js'
 import { formatCents, mulDivRound, parseMoneyToCents } from './money.js'
-import { parseOpportunityRecord } from './records.js'
+import { dedupeById, parseOpportunityRecord } from './records.js'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.js'
 
 function unknown(item, reason, needed = '') {
@@ -173,14 +173,18 @@ export function computeOverview(context, options) {
     unknowns.push(unknown('已签金额', `合同表有 ${contractsResult.problems.length} 行无法解析：${contractsResult.problems.slice(0, 3).join('；')}`, '核对合同表相关行'))
   }
 
-  const parsedOpportunities = []
-  const opportunityProblems = []
+  let parsedOpportunities = []
+  let opportunityProblems = []
   if (opportunities.status === 'read') {
-    for (const record of opportunities.rows) {
-      const parsed = parseOpportunityRecord(record, rules)
-      parsedOpportunities.push(parsed)
-      if (parsed.errors.length > 0) opportunityProblems.push(`第 ${record.rowNumber} 行：${parsed.errors.join('、')}`)
+    const parsedAll = opportunities.rows.map((record) => parseOpportunityRecord(record, rules))
+    const deduped = dedupeById(parsedAll)
+    parsedOpportunities = deduped.unique
+    if (deduped.duplicates.length > 0) {
+      unknowns.push(unknown('商机表', `商机表有重复商机ID：${deduped.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicate.record.rowNumber} 行与第 ${item.first.record.rowNumber} 行重复，保留第 ${item.first.record.rowNumber} 行）`).join('；')}`, '核对重复商机ID'))
     }
+    opportunityProblems = parsedOpportunities
+      .filter((item) => item.errors.length > 0)
+      .map((item) => `第 ${item.record.rowNumber} 行：${item.errors.join('、')}`)
     if (opportunityProblems.length > 0) {
       unknowns.push(unknown('在途商机', `商机表有 ${opportunityProblems.length} 行无法完整解析：${opportunityProblems.slice(0, 3).join('；')}`, '核对商机表相关行'))
     }
@@ -268,7 +272,7 @@ export function computeOverview(context, options) {
   } else if (gapCents > 0) {
     const names = topDeals.map((deal) => deal.name).join('、')
     headline = `本季目标 ${formatCents(targetCents)}；已签 ${formatCents(signedCents)}，高置信在途 ${formatCents(highConfidenceCents)}，缺口 ${formatCents(gapCents)}。`
-      + (topDeals.length > 0 ? `缺口最可能靠 ${topDeals.length} 单补：${names}。` : '目前没有可依赖的补口单。')
+      + (topDeals.length > 0 ? `缺口候选（按金额，不代表最终会签）：${names}。` : '目前没有可依赖的补口单。')
   } else if (gapCents === 0) {
     headline = `本季目标 ${formatCents(targetCents)} 已刚好被已签与高置信在途覆盖。`
   } else {
@@ -326,6 +330,8 @@ export async function runOverview(rootDir, options = {}) {
   const context = await loadContext(rootDir, ['targets', 'opportunities', 'contracts', 'receivables'])
   const { snapshot, skipped } = await latestSnapshotBefore(rootDir, asOf)
   const result = computeOverview(context, { asOf, quarter, snapshot })
+  result.rulesSource = context.rulesInfo.source
+  result.rulesWarnings = context.rulesInfo.warnings
   if (snapshot !== null) {
     result.sources = {
       read: [...result.sources.read, sourceOfSnapshot(snapshot)],

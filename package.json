@@ -16,7 +16,10 @@
     "harness": "node tools/harness.mjs",
     "probe:harness": "node probes/harness-smoke.mjs",
     "probe:page": "node probes/page-smoke.mjs",
-    "check": "pnpm test && pnpm verify && pnpm gate:negative"
+    "check": "pnpm test && pnpm verify && pnpm gate:negative",
+    "probe:schedule": "node probes/schedule-smoke.mjs",
+    "metrics": "node tools/metrics.mjs",
+    "build:dist": "node tools/build-dist.mjs"
   },
   "devDependencies": {
     "react": "19.3.1",

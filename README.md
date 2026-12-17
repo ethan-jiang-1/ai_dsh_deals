@@ -15,16 +15,20 @@
 - 一个可安装的 DSH bundle：`packages/dsh-deals-butler`
   - 侧栏「生意管家」三问首页（`main` 面板）
   - agent preset「生意管家」：只读 fs、随包 skills、`deals_*` 工具
-  - owner-only 只读 Host 路由 `/deals-butler/snapshot`
+  - owner-only 只读 Host 路由 `/deals-butler/snapshot` 与 `/deals-butler/evidence`（证据抽屉按 ID 打开原文）
   - 双语 Plugin Manager 元数据与图标
-- 确定性引擎：M1 生意总览、M2 商机体检、M5 报价算账、周快照、证据校验
-- L0 演示工作区：`deals-workspace/`
+- 确定性引擎：CSV 与受限 `.xlsx` 解析、M1 生意总览、M2 商机体检、M5 报价算账、L1 本地导出关键词派生、周快照、证据校验与原文读取
+- L0/L1 演示工作区：`deals-workspace/`
 - 独立 harness 启动脚本：`node tools/harness.mjs setup` / `start`（隔离的 `DSH_HOME` 与专用 profile，不修改全局 DSH profile）
+- 周节奏创建流程：`deals-weekly` skill / OPERATIONS 写明专用会话 `this_session` 与三条时间；隔离 schedule 探针；不自动创建真实任务
+- 验收指标：V0.1 纸面/JSON 模板与只读统计工具；不自动记录点击/采纳、不落本地账本、不做仪表盘
 - 文档、DSH 原生 Agent Notes、术语表、运行时单测与仓库结构检查
 
-> 当前版本是脚手架：数据入口先读取 CSV/JSON/Markdown，`.xlsx` 直读、邮箱/飞书接入、工作区绑定、证据点开原文等仍在 backlog 中。V0.1 的边界见 [PRODUCT.md](docs/product/PRODUCT.md) 与 [ROADMAP.md](docs/product/ROADMAP.md)。
+> V0.1 阶段一已交付：L0 读取 CSV、同名 `.xlsx`（受限）、JSON 与 Markdown，L1 读取 `原始资料/L1/` 的本地只读导出；证据可打开原文；周节奏创建流程与隔离探针、验收纸面载体已交付。邮箱/飞书连接器等仍在 backlog；真实老板数据/真实来源授权/真实用户 schedule 创建等未验证。V0.1 的边界见 [PRODUCT.md](docs/product/PRODUCT.md) 与 [ROADMAP.md](docs/product/ROADMAP.md)。
 
-这里的「不要求老板填表」是指不新增业务录入动作；L0 的互动态/信号表目前是中间表，V0.1 还没有从邮箱、飞书或会议纪要自动抽取它们（见 [L1 采证边界](_backlog/issues/2026-12-17-05-l1-evidence-intake.md)）。这也是为什么它还不是一个端到端零录入的产品。
+这里的「不要求老板填表」是指不新增业务录入动作；本地 `原始资料/L1/` 的会议纪要/邮件导出已能由引擎按关键词规则只读派生信号与互动（见 [L1 采证边界](_backlog/_archived/settled_issues/2026-12-17-05-l1-evidence-intake.md)）。邮箱/飞书连接器与真实来源授权仍未接入，所以它还不是端到端零录入的产品。
+
+发布暂存：`node tools/build-dist.mjs` 生成 `_dist/`（可安装 bundle 目录、npm 风格 TGZ、发布 README 与 `SHA256SUMS`）；见 [_dist/README.md](_dist/README.md)。私有仓，不对外发布。
 
 ## 快速开始
 
@@ -76,7 +80,7 @@ pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面�
 
 ## 数据在哪里
 
-演示数据在 `deals-workspace/生意管家/`。会话工具与首页面板的解析顺序见 [DATA-CONTRACT.md#目录与读取面](docs/design/DATA-CONTRACT.md#目录与读取面)；当前两者可能读不同目录（02 待落地会统一为单一公司目录 + `DEALS_DATA_DIR`）。字段、金额单位、规则文件、计算公式与快照格式见 [DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md)；证据与置信度见 [EVIDENCE.md](docs/design/EVIDENCE.md)；安装、每周节奏与排障见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
+演示数据在 `deals-workspace/生意管家/`。会话工具与首页面板的解析顺序见 [DATA-CONTRACT.md#目录与读取面](docs/design/DATA-CONTRACT.md#目录与读取面)；V0.1 用单一公司目录 + `DEALS_DATA_DIR` 作为统一设置（只设置 Host `dataDir` 时需镜像 preset 行，否则不保证两边一致）。字段、金额单位、规则文件、计算公式与快照格式见 [DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md)；证据与置信度见 [EVIDENCE.md](docs/design/EVIDENCE.md)；安装、每周节奏与排障见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
 
 ## 目录结构
 
@@ -99,7 +103,7 @@ pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面�
 
 ## 研发流程
 
-仓库常驻指令见 [AGENTS.md](AGENTS.md)；backlog 流程见 [_backlog/README.md](_backlog/README.md) 与 [_backlog/AGENTS.md](_backlog/AGENTS.md)；持久决定见 [notes/](notes/README.md)，术语见 [GLOSSARY.md](docs/GLOSSARY.md)。当前交付验证见 [VERIFICATION.md](docs/verification/VERIFICATION.md)；操作授权见 [AGENTS.md 的操作权限矩阵](AGENTS.md#操作权限矩阵)。
+仓库常驻指令见 [AGENTS.md](AGENTS.md)；开发宪章（先红后绿、agent 行为 BDD）见 [CHARTER.md](CHARTER.md)；backlog 流程见 [_backlog/README.md](_backlog/README.md) 与 [_backlog/AGENTS.md](_backlog/AGENTS.md)；持久决定见 [notes/](notes/README.md)，术语见 [GLOSSARY.md](docs/GLOSSARY.md)。当前交付验证见 [VERIFICATION.md](docs/verification/VERIFICATION.md)；操作授权见 [AGENTS.md 的操作权限矩阵](AGENTS.md#操作权限矩阵)。
 
 ## 边界
 

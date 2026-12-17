@@ -1,4 +1,5 @@
 import { loadContext } from './data.js'
+import { loadL1Sources } from './l1.js'
 import { TABLE_NAMES } from './table-specs.js'
 
 const MONEY_TABLES = ['targets', 'opportunities', 'contracts']
@@ -12,12 +13,16 @@ const QUOTE_TABLES = ['quotes', 'history']
  */
 export async function runScan(rootDir) {
   const context = await loadContext(rootDir, TABLE_NAMES)
+  const l1 = await loadL1Sources(rootDir, { opportunities: context.tables.opportunities })
+  const l1Read = l1.sources.read.length > 0
   const tables = Object.values(context.tables).map((table) => ({
     name: table.name,
     file: table.file,
     status: table.status,
     rows: table.status === 'read' ? table.rows.length : null,
     reason: table.reason ?? null,
+    ...(table.format === undefined ? {} : { format: table.format }),
+    ...(table.sheet === undefined ? {} : { sheet: table.sheet }),
   }))
   const isRead = (name) => context.tables[name]?.status === 'read'
   return {
@@ -32,10 +37,16 @@ export async function runScan(rootDir) {
     },
     ready: {
       money: MONEY_TABLES.every(isRead),
-      risk: RISK_TABLES.every(isRead),
+      risk: isRead('opportunities') && (isRead('interactions') || l1Read) && (isRead('signals') || l1Read),
       quote: QUOTE_TABLES.every(isRead),
     },
-    filesRead: context.sources.read,
-    filesSkipped: context.sources.skipped,
+    l1: {
+      read: l1.sources.read.length,
+      skipped: l1.sources.skipped.length,
+      signals: l1.signals.length,
+      interactions: l1.interactions.length,
+    },
+    filesRead: [...context.sources.read, ...l1.sources.read],
+    filesSkipped: [...context.sources.skipped, ...l1.sources.skipped],
   }
 }

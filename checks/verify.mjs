@@ -54,6 +54,7 @@ const ROOT_AGENTS_LINKS = [
   'deals-workspace/AGENTS.md',
   '.agents/skills/AGENTS.md',
   'docs/operations/AUTHORIZATION.md',
+  'CHARTER.md',
 ]
 
 function fail(message) {
@@ -231,6 +232,8 @@ function validateBundlePatches(manifest) {
 function walk(dir, predicate, found = []) {
   if (!isDir(dir)) return found
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    // _dist is a generated release artifact (and gitignored); it must not enter the gate.
+    if (entry.name === '_dist') continue
     if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.harness' || entry.name === '.pnpm-store' || entry.name === 'runtime') continue
     const child = join(dir, entry.name)
     if (entry.isDirectory()) walk(child, predicate, found)
@@ -460,6 +463,8 @@ function checkLayout() {
     'docs/operations/README.md',
     'docs/verification/README.md',
     '.agents/skills/README.md',
+    'CHARTER.md',
+    '.agents/skills/deals-tdd-bdd/SKILL.md',
   ]) {
     if (!existsSync(join(ROOT, file))) fail(`布局缺少 ${file}`)
   }

@@ -1,0 +1,32 @@
+---
+name: deals-tdd-bdd
+description: Use before changing any code or agent-visible behavior in this repository. Requires a failing red example or BDD scenario first, then minimal implementation, class guard, and evidence on the real surface.
+whenToUse: Any behavior change to engine, tools, host, client, presets, skills, persona, docs contracts, fixtures, or agent-facing output. Not for pure file moves or wording fixes with no behavior.
+---
+
+# 先行为，后实现
+
+本技能指向 [开发宪章](../../../CHARTER.md)。开始改代码或 agent 行为前，先按这里的顺序做。
+
+## 1. 写红
+
+- **代码行为**：先加会失败的 `node:test` 样例。测试名写业务行为，不写实现。样例要覆盖邻接变体或失败/降级状态。
+- **Agent 行为**：先写 Given/When/Then 场景，并确定它落在哪个证据面：
+  - 确定性 agent 契约（工具 schema/参数、输出字段、render 文本、必须出现的证据/未知、skill 必需条款、host 载荷、页面状态）：写进 `tests/` 或探针，先让断言失败。
+  - 纯模型行为（是否照 skill 作答、是否调用正确工具、是否拒绝注入/编造）：不能靠单测证明；准备真实 preset 会话的输入、数据和观察要点，并记录未验证边界。
+- 先跑红命令并记下失败信号；没有红不要进入实现。
+- 先例：bug 修复沿用 `fix-evidence.red`；issue 用落地记录的红/绿段。
+
+## 2. 最小实现
+
+按表面顺序改：engine → tools → host → client → preset/skill → docs/fixtures。改 DSH 结构前加载 `dsh-doc`。同步测试、夹具、合同、skill/persona 与 Agent Note。
+
+## 3. 绿与守卫
+
+- 复跑红命令变绿，再跑所属门禁：`pnpm check`；涉及安装/skill/工具/preset 加 `pnpm probe:harness`；涉及页面加 `pnpm probe:page`。
+- 给失败类加一个类级守卫（见 [class-level-guards](../../../_backlog/methods/class-level-guards.md)）；真实边界缺陷在真实边界验证。
+- 页面/模型/业务验收没跑就写未验证，不拿组件测试或静态检查冒充。
+
+## 4. 收口
+
+在 issue/bug 卡的落地记录里写：红命令与失败信号、绿命令与退出码、证据面、未验证边界。没有红证据的行为改动不能以完成/已修归档。

@@ -120,6 +120,12 @@ test('literal t() keys and dynamic badge keys exist in both dictionaries', () =>
     'health.watch',
     'health.healthy',
     'health.unverified',
+    'evidenceKind.table',
+    'evidenceKind.tableUnverified',
+    'evidenceKind.documentVerified',
+    'evidenceKind.documentUnverified',
+    'evidenceKind.snapshot',
+    'evidenceKind.snapshotUnverified',
   ]
   for (const key of [...literalKeys, ...dynamicKeys]) {
     assert.ok(Object.hasOwn(localeDicts.en, key), `missing en key: ${key}`)

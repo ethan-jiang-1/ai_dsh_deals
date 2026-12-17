@@ -1,12 +1,13 @@
 # AGENTS.md — 确定性引擎
 
-`src/engine/` 是纯 Node ESM 模块：CSV 解析、整数分/基点算账、M1/M2/M5、证据校验、周快照、首页 view-model。没有外部依赖，不读 DSH、不调模型、不写业务数据。
+`src/engine/` 是纯 Node ESM 模块：CSV 与受限 xlsx 解析、整数分/基点算账、M1/M2/M5、证据校验与原文读取、周快照、首页 view-model。没有外部依赖，不读 DSH、不调模型、不写业务数据。
 
 ## 规则
 
 - 金额用整数分、比例用基点；不要引入浮点金额/比例；舍入只在明确规则处发生。
 - 数字/风险/报价的判断只能来自这里的确定性代码；不要让模型心算或把估算写进结论。
 - 缺文件、缺列、解析失败、原文摘录找不到：返回未知/跳过/待核实，不要补默认值或静默忽略。
+- xlsx 只用 Node 内置 ZIP/XML 读取；支持矩阵在 DATA-CONTRACT。只读缓存值，不求值；合并单元格、隐藏行列、加密、ZIP64、1904 日期系统、公式无缓存等要整表跳过并带原因，不静默回退 CSV。
 - 证据只有在原文摘录校验通过后才能标「已发现」；校验目录逃逸、符号链接和自引用；中间表/快照不能当原文证据。
 - `RISK_DEFINITIONS` 是风险类别登记表；`healthRiskMinRisks` 上限随登记表数量推导，不要手写另一个数字。`deals_health` 工具说明由它自动派生。
 - 改规则/阈值/口径时同步：`docs/design/DATA-CONTRACT.md`、`docs/design/EVIDENCE.md`、`docs/GLOSSARY.md`、`deals-workspace/生意管家/规则.json`、`presets/deals/skills/deals-health-triage/SKILL.md`、相关 tests。

@@ -61,3 +61,9 @@ test('M1 reports missing inputs instead of fabricating figures', async () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('M1 gap wording does not call amount-sorted candidates a most-likely outcome', async () => {
+  const result = await runOverview(DEMO, { asOf: AS_OF })
+  assert.doesNotMatch(result.headline, /最可能/)
+  assert.match(result.headline, /缺口/)
+})

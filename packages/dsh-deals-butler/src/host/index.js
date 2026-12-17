@@ -3,10 +3,12 @@ import { stat } from 'node:fs/promises'
 import { isAbsolute, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizeAsOf, parseIsoDate, parseQuarter } from '../engine/dates.js'
-import { buildHomeSnapshot } from '../engine/home.js'
+import { buildHomeSnapshot, findEvidenceById } from '../engine/home.js'
+import { readOriginalEvidence } from '../engine/evidence-view.js'
 
 const PACKAGE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 const HOME_PATH = '/deals-butler/snapshot'
+const EVIDENCE_PATH = '/deals-butler/evidence'
 
 export const name = 'deals-butler'
 export const inject = ['webServer']
@@ -30,6 +32,19 @@ export function resolveDataDir(config) {
   const cwdCandidate = resolve(process.cwd(), '生意管家')
   if (existsSync(cwdCandidate)) return cwdCandidate
   return demo
+}
+
+/**
+ * Demo is a fact supplied by the owner's config or the process environment,
+ * never inferred from the data path. The harness start command sets
+ * DEALS_DEMO=1 only when it defaults DEALS_DATA_DIR to the repository demo.
+ *
+ * @param {{ demo?: boolean } | undefined} config
+ */
+export function resolveDemo(config) {
+  if (typeof config?.demo === 'boolean') return config.demo
+  const env = typeof process.env.DEALS_DEMO === 'string' ? process.env.DEALS_DEMO.trim().toLowerCase() : ''
+  return ['1', 'true', 'yes', 'on'].includes(env)
 }
 
 function jsonResponse(payload, status = 200) {
@@ -94,7 +109,11 @@ export function apply(ctx, config = {}) {
       }
       try {
         const asOf = normalizeAsOf(asOfParam)
-        const payload = await buildHomeSnapshot(dataDir, { asOf, ...(quarterParam === undefined ? {} : { quarter: quarterParam }) })
+        const payload = await buildHomeSnapshot(dataDir, {
+          asOf,
+          demo: resolveDemo(config),
+          ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
+        })
         return jsonResponse({ ok: true, ...payload })
       } catch (error) {
         return jsonResponse({
@@ -105,6 +124,64 @@ export function apply(ctx, config = {}) {
       }
     },
   }), `deals-butler: GET ${HOME_PATH}`)
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: EVIDENCE_PATH,
+    auth: 'required',
+    resource: async (request, peer) => {
+      if (peer?.principal.kind !== 'owner') {
+        return jsonResponse({ ok: false, code: 'FORBIDDEN', message: '只有老板（owner）可以读取这份证据。' }, 403)
+      }
+      const url = new URL(request.url)
+      const id = url.searchParams.get('id') ?? ''
+      if (!/^ev_[0-9a-f]{20}$/.test(id)) {
+        return jsonResponse({ ok: false, code: 'INVALID_EVIDENCE_ID', message: '证据 ID 无效。' }, 400)
+      }
+      const asOfParam = url.searchParams.get('asOf') ?? undefined
+      const quarterParam = url.searchParams.get('quarter') ?? undefined
+      if (asOfParam !== undefined && parseIsoDate(asOfParam) === null) {
+        return jsonResponse({ ok: false, code: 'INVALID_AS_OF', message: 'asOf 必须是有效的 YYYY-MM-DD 日期。' }, 400)
+      }
+      if (quarterParam !== undefined) {
+        try {
+          parseQuarter(quarterParam)
+        } catch (error) {
+          return jsonResponse({ ok: false, code: 'INVALID_QUARTER', message: error instanceof Error ? error.message : String(error) }, 400)
+        }
+      }
+
+      const dataDir = resolveDataDir(config)
+      let info
+      try {
+        info = await stat(dataDir)
+      } catch {
+        return jsonResponse({ ok: false, code: 'DATA_DIR_NOT_FOUND', dataDir, message: '没有找到数据目录，无法读取证据原文。' }, 404)
+      }
+      if (!info.isDirectory()) {
+        return jsonResponse({ ok: false, code: 'DATA_DIR_NOT_DIRECTORY', dataDir, message: '插件配置的数据目录不是文件夹。' }, 404)
+      }
+      let snapshot
+      try {
+        snapshot = await buildHomeSnapshot(dataDir, {
+          asOf: normalizeAsOf(asOfParam),
+          demo: resolveDemo(config),
+          ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
+        })
+      } catch (error) {
+        return jsonResponse({ ok: false, code: 'SNAPSHOT_FAILED', message: error instanceof Error ? error.message : String(error) }, 500)
+      }
+      const evidence = findEvidenceById(snapshot, id)
+      if (evidence === null) {
+        return jsonResponse({ ok: false, code: 'EVIDENCE_NOT_FOUND', message: '当前快照里没有这条证据；数据可能已变化，请重新读取后再试。' }, 404)
+      }
+      const result = await readOriginalEvidence(dataDir, evidence)
+      if (!result.ok) {
+        return jsonResponse({ ok: false, evidenceId: id, ...result }, result.code === 'EVIDENCE_KIND_UNSUPPORTED' ? 422 : 404)
+      }
+      return jsonResponse({ ok: true, evidenceId: id, ...result })
+    },
+  }), `deals-butler: GET ${EVIDENCE_PATH}`)
 }
 
-export { HOME_PATH }
+export { HOME_PATH, EVIDENCE_PATH }

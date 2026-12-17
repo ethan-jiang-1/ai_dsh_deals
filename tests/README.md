@@ -4,11 +4,12 @@
 
 | 目录 | 覆盖 |
 |---|---|
-| [engine/](engine/) | CSV、金额/基点、M1/M2/M5、证据降级、周快照 |
+| [engine/](engine/) | CSV/xlsx、金额/基点、M1/M2/M5、证据降级、周快照、原文读取 |
 | [tools/](tools/) | `deals_*` 工具注册、输出可渲染、参数边界、harness profile 保护与数据默认值 |
 | [host/](host/) | Host 只读路由、owner 校验、数据目录解析 |
 | [client/](client/) | client 模块的 slot 注册、本地化键、纯 view-model 与 ReactDOMServer 组件渲染（空态/风险排序/刷新失败） |
-| [checks/](checks/) | 门禁正反例：backlog issue/bug 形状与 evidence/审查、Agent Note 格式、被跟踪文件卫生、模块说明符扫描 |
+| [checks/](checks/) | 门禁正反例：backlog issue/bug 形状与 evidence/审查、Agent Note 格式、开发宪章路由、被跟踪文件卫生、模块说明符扫描 |
+| [helpers/](helpers/) | 测试夹具生成器（如内存 xlsx 工作簿；不由测试运行器直接执行） |
 
 演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（`node --test "tests/**/*.test.js"`，递归发现 `tests/` 下的测试，包括根级文件）；`pnpm install` 安装根 devDependencies 后才能跑。
 

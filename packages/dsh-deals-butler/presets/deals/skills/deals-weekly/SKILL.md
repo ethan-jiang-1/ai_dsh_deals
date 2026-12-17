@@ -35,7 +35,34 @@ description: 运行生意管家的每周三问：先盘点数据，再跑总览�
 
 ## 主动节奏（仅在用户明确要求时）
 
-可以用 DSH 的 schedule 工具建立三条每周提醒：周一晨报（`deals_overview`）、周三风险体检（`deals_health`）、周五报价与条款回看（`deals_quote`）。创建前先和用户确认时间、工作区以及每个提醒进入的会话，再动手；不要在用户没要求时创建或改动定时任务。
+三条提醒只在用户明确要求后创建；不要在安装、打开面板或周检时自动创建、修改或删除定时任务。
+
+目标：专用「生意管家」会话，使用 `schedule_create` 的 `this_session`（不是 `new_once`/`new`），让三条提醒都回到这个会话。时间（Asia/Shanghai）：周一 08:30「钱够不够」、周三 08:30「哪单要出事」、周五 16:30「报价与条款回看」。
+
+创建前先确认用户明确要创建、目标工作区/数据目录、专用会话和时间；不确定就问。先用 `schedule_list` 看是否已有这三条；有就报告，不重复创建。然后创建三条（rrule 两行之间是换行；DTSTART 可写过去的本地时间，工具从创建后的下一个发生时点开始）：
+
+周一：
+```
+DTSTART;TZID=Asia/Shanghai:20260105T083000
+RRULE:FREQ=WEEKLY;BYDAY=MO
+```
+周三：
+```
+DTSTART;TZID=Asia/Shanghai:20260107T083000
+RRULE:FREQ=WEEKLY;BYDAY=WE
+```
+周五：
+```
+DTSTART;TZID=Asia/Shanghai:20260102T163000
+RRULE:FREQ=WEEKLY;BYDAY=FR
+```
+
+`title` 用「钱够不够」「哪单要出事」「报价与条款回看」；`target` 用 `this_session`；`prompt` 用：
+- 周一：按 deals-weekly skill 执行周一的钱够不够：先 deals_scan，再 deals_overview。只回答钱够不够，先给判断和关键数字，附出处/置信度；缺数据或读不到就说明哪一问受影响，不要编造。
+- 周三：按 deals-weekly skill 执行周三的哪单要出事：先 deals_scan，再 deals_health。按工具顺序最多挑 5 单，每单一句原因和一条证据；待核实/读不到要说明，不要把未见异常说成一定安全。
+- 周五：按 deals-weekly skill 执行周五的报价与条款回看：先 deals_scan，再 deals_quote；没有可计算报价就说明原因；有报价时最后一句必须是 mustNegotiateText。
+
+创建后用 `schedule_list`/`schedule_view` 核对三条的 target、preset、下次时间；报告 task id 和下次时间。若发现错误，用 `schedule_edit` 修改或删除，不要重复创建。首两轮观察是否到达专用会话；Host 不在时不会投递，投递记录只说明进入收件箱，不等于模型已执行。主动投递也按本 skill 的回答方式：结论先行，最多 3 行结论 + 3 件待办，不贴工具全文；缺数据/读不到明确说，不编造。
 
 ## 红线
 

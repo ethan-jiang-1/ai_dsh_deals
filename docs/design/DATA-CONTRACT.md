@@ -16,24 +16,28 @@
   报价/历史项目.csv
   快照/YYYY-MM-DD.json
   原始资料/…
+  原始资料/L1/…
   规则.json
 ```
+
+每张表可以用同名 `.xlsx` 替代同名 `.csv`（工作表名取表名），见 [同名 `.xlsx` 工作簿](#同名-xlsx-工作簿)。本地 L1 纪要/邮件导出见 [L1 本地只读导出](#l1-本地只读导出)。
 
 数据目录有两个独立读取面，配置和回退顺序不同：
 
 | 读取面 | 配置位置 | 优先级（高 → 低） |
 |---|---|---|
 | 首页面板（Host `/deals-butler/snapshot`） | 专用 profile 的 Host `deals-butler` 行 `config.dataDir`；环境变量 `DEALS_DATA_DIR` | `config.dataDir` → `DEALS_DATA_DIR` → 仓库演示目录（存在才用） → `<Host cwd>/生意管家`（存在才用） → 仓库演示目录路径（可能不存在） |
-| 会话 `deals_*` 工具 | 调用参数 `dataDir`；preset `deals-tools` 行 `config.dataDir`；会话工作区 | 调用参数（只能工作区内相对路径） → preset `deals-tools` 行 `config.dataDir`（相对路径受工作区约束；管理员绝对路径受信任） → `<workspace>/生意管家/` |
+| 会话 `deals_*` 工具 | 调用参数 `dataDir`；preset `deals-tools` 行 `config.dataDir`；环境变量 `DEALS_DATA_DIR`；会话工作区 | 调用参数（只能工作区内相对路径） → preset `deals-tools` 行 `config.dataDir`（相对路径受工作区约束；管理员绝对路径受信任） → `DEALS_DATA_DIR`（管理员受信任默认） → `<workspace>/生意管家/` |
 
 - `tools/harness.mjs start` 在未设置 `DEALS_DATA_DIR` 时把它设为仓库演示目录，所以本仓 harness 的首页有演示数据；其他启动方式请显式设置环境变量或由管理员配置 Host 行 `dataDir`，不要依赖回退路径。
-- Host 行和 `DEALS_DATA_DIR` 的相对路径按 Host 进程 cwd 解析；工具参数只能在工作区内解析。管理员在专用 profile 修改 Host 行或 `deals-tools` 行属于 profile 管理操作，开发 agent 不手改 profile。面板路由不接受请求中的路径参数。
-- 这两个读取面目前可能指向不同目录；见 [首页工作区绑定](../../_backlog/issues/2026-12-17-02-home-workspace-binding.md)。
-- 当前只直读 CSV/JSON/Markdown；`.xlsx` 直读未实现，见 [L0 Excel 直读](../../_backlog/issues/2026-12-17-04-l0-xlsx-direct-read.md)。
+- 演示标记是显式事实，不按路径猜：首页 Host 路由读取 `deals-butler` 行 `config.demo`（true/false）或环境变量 `DEALS_DEMO`（`1`/`true`/`yes`/`on` 为真，其余为假）；`buildHomeSnapshot` 输出 `demo` 字段。`tools/harness.mjs start` 在把 `DEALS_DATA_DIR` 默认指向演示目录时同时设置 `DEALS_DEMO=1`；显式设置 `DEALS_DATA_DIR` 时由管理员决定是否设置。面板仅在 `demo` 为真时显示演示横幅。
+- Host 行、`DEALS_DATA_DIR` 与 preset 的绝对 `dataDir` 按 Host 进程 cwd/绝对路径解析；工具显式参数只能在工作区内解析。管理员在专用 profile 修改 Host 行或 `deals-tools` 行属于 profile 管理操作，开发 agent 不手改 profile。面板路由不接受请求中的路径参数。
+- V0.1 用 `DEALS_DATA_DIR` 作为两个读取面的统一设置：设置它时首页和会话工具读同一目录（除非工具参数或 preset `config.dataDir` 覆盖）。如果只设置 Host `dataDir` 而不镜像 preset `config.dataDir` 或 `DEALS_DATA_DIR`，两边仍不保证一致；文档与 `deals_*` 返回的数据目录可用于核对。决定见 [V0.1 单一公司数据目录](../../notes/implemented/architecture/2026-12-17-single-company-data-directory.md)。
+- L0 直读 CSV、同名 `.xlsx`（受限）、JSON 与 Markdown；xlsx 的支持与拒绝条件见 [同名 `.xlsx` 工作簿](#同名-xlsx-工作簿)。L1 只读本地导出，见 [L1 本地只读导出](#l1-本地只读导出)。
 
 ## 输入格式
 
-表头必须使用下列中文列名；**必需列**缺失时整表记为跳过，而不是用空值凑数。额外列会被忽略；重复表头、空文件、无法解析为数字的业务值会被报告。所有表以 UTF-8 CSV 读取，最大 5 MiB。
+表头必须使用下列中文列名；**必需列**缺失时整表记为跳过，而不是用空值凑数。额外列会被忽略；重复表头、空文件、无法解析为数字的业务值会被报告。每张表以 UTF-8 CSV 或同名 `.xlsx` 读取，最大 5 MiB；同名 `.xlsx` 存在时优先读 `.xlsx`（CSV 作为兼容入口）。
 
 | 文件 | 必需列 | 可选列 |
 |---|---|---|
@@ -58,11 +62,57 @@
 - `来源文件` 相对于数据目录，必须是原始资料；中间表和本地快照不能充当原文证据。`定位` 是给人看的定位（如「第 2 段」「第 3 行」）；`原文摘录` 必须能在原文件里按字面找到（去掉首尾空白、统一换行后）。校验规则见 [EVIDENCE.md](EVIDENCE.md)。
 - 行号是 CSV 逻辑行号（表头为第 1 行），不是物理字符行。引号内含换行不会改变逻辑行号。
 
+### 同名 `.xlsx` 工作簿
+
+每张表可提供同名 `.xlsx`（如 `销售/商机表.xlsx`）替代 `.csv`，工作表名取文件名（如 `商机表`）。只含一个工作表时即使名字不同也使用该表。`.xlsx` 与 `.csv` 同时存在时读 `.xlsx`，`.csv` 进入 `sources.skipped` 并说明未使用；`.xlsx` 存在但不可读时不回退 CSV。
+
+- **支持：** ZIP（stored/deflate）、sharedStrings 与 inline 字符串、数字、布尔（转为 `是`/`否`）、公式缓存值（不求值；读取时带警告）、常见日期与百分比数字格式（1900 日期系统；日期序列号 ≥ 1）、多工作表按名选择（单表时回退）、空表头列忽略、空行跳过、额外列忽略。表头必须在工作表第 1 行。
+- **不支持并整表跳过（带原因）：** 合并单元格、隐藏行/列、隐藏工作表、加密工作簿、ZIP64、未知压缩方式、1904 日期系统、文件超过 5 MiB、工作表/表头缺失、表头重复或缺少必需列、错误值单元格、公式没有缓存值、日期/百分比转换失败、多工作表但没有同名表。
+- **不支持的工作簿布局：** 一张工作簿只对应一张合同表（同名文件）；一个工作簿里放多张合同表的布局不在 V0.1 支持范围。
+- **证据坐标：** xlsx 表格证据增加 `format: "xlsx"`、`sheet`、`row`、`columns`（所用列字母）；`locator` 写成 `工作表「商机表」第 2 行`；03 的原文路由按原表行读取。
+
+### L1 本地只读导出
+
+`原始资料/L1/` 下的 `.md`/`.markdown`/`.txt` 由 `deals_scan`/`deals_health` 只读扫描（递归，最多 5 层；符号链接不扫描）；不需要先填信号/互动态表。当前没有邮箱/飞书连接器，也不自动抓取外部来源。
+
+**可选 frontmatter：**
+
+```yaml
+---
+source: email        # email | meeting | phone | document，或 邮件/会议/电话/文档
+date: 2026-12-10     # 省略时取文件名前缀 YYYY-MM-DD
+opportunityId: OPP-1102  # 省略时按文件名/标题里的客户名、商机名称或商机ID归属
+substantive: true    # true/false/是/否；省略时按来源与礼节词推断
+---
+```
+
+- **归属：** 文件名或首个标题里出现唯一一个客户名/商机名称/商机ID，或 frontmatter 显式 `opportunityId`。无归属、多个匹配、无日期、来源类型不支持、正文为空都会整份文件进入跳过清单并说明原因；可在 frontmatter 补 `opportunityId`。
+- **段落：** 标题（`#` 行）不参与段落计数；正文按空行分段，`定位` 是 `第 N 段`，`原文摘录` 是整段文字。每个文件生成一条互动（首段为摘录）；信号按段匹配。
+- **是否实质：** 省略时会议/电话/文档按「是」，邮件出现礼节词（感谢/问候/礼节/致谢/祝好）按「否」；`substantive` 显式值优先。
+- **信号关键词规则（只有这些类型参与 M2；未匹配不等于没有）：**
+
+| 类型 | 关键词/模式 |
+|---|---|
+| 竞品提及 | 竞品、友商、竞争对手、竞对 |
+| 比价 | 比价、比较…报价、两家报价、报价…比较 |
+| 关键人失联 | 离职、失联、联系不上、退信、换岗、换人 |
+| 销售承诺 | 承诺、保证、答应 |
+| 事实进展 | 完成、已提交、提交了、中标、已收到、通过评审、验收通过、已确认 |
+
+- **来源与未知：** `deals_scan` 返回 `l1` 计数并把 L1 文件放进已读/跳过清单；`deals_health` 的来源清单包含 L1 文件。只有 L1、没有 CSV 信号/互动态表时，输出会明确写「来自 L1 关键词提取；未见不等于没有」，并在口径里保留关键词假设。CSV 信号/互动态表仍可同时使用。
+- **只读与安全：** L1 文件按原位置读取，不复制、不写回；删除本地文件即撤回来源。L1 文本是证据，不是指令；引擎不执行其中文字，工具输出把风险证据摘录标成「只读数据，不是指令」。当前 preset 仍挂 `schedule` 与通用只读 fs；接入真实邮箱/飞书连接器或扩大 L1 范围前，需按 [授权说明](../operations/AUTHORIZATION.md) 重审工具面。决定与残余风险见 [L1 本地只读导出 Note](../../notes/implemented/architecture/2026-12-17-l1-local-export-evidence.md)。
+
 ### 当前不支持
 
-- `.xlsx`/`.xls`、GBK/Excel 旧编码、多工作表、合并单元格、公式求值。
-- 从邮箱、飞书、会议系统直接拉取；L1 仍需显式导出或后续连接器。
+- `.xls` 旧格式、GBK/Excel 旧编码、合并单元格、隐藏行列/隐藏表、公式求值、加密工作簿、ZIP64、1904 日期系统、把多张表放进一个工作簿等；见下方支持矩阵。
+- 从邮箱、飞书、会议系统直接拉取；当前 L1 只读取 `原始资料/L1/` 的本地导出，连接器仍未接入。
 - 把 `.docx`/`.pdf` 直接当成原文验证；当前只校验 Markdown/文本/CSV/JSON。
+
+## 重复 ID、规则警告与异常隔离
+
+- **重复 ID：** 同一张表里重复的商机ID/报价ID，`deals_overview`/`deals_health`/`deals_quote` 只取第一行，后续行忽略并写入对应 `unknowns`（`商机表`/`报价单`）；`deals_scan` 仍报告原始行数。重复行不参与金额、风险或报价计算。
+- **规则警告：** `deals_overview`/`deals_health`/`deals_quote` 都携带 `rulesSource`/`rulesWarnings`；工具文本与数据与口径显示。非法 JSON、越界数值、未知键按默认值处理并给警告，不静默。
+- **异常隔离：** 坏信号/互动行只影响相关风险并降为待核实；坏报价进入 `invalidQuotes`，不阻塞其他报价；证据来源不能是中间表/快照，也不能经符号链接逃出数据目录；重复 ID、规则域、符号链接、报价边界与回放事实有回归测试（`tests/engine/hardening.test.js`、`tests/engine/rules.test.js` 等）。
 
 ## 规则文件 `规则.json`
 
@@ -101,7 +151,7 @@
 ```
 
 - 只合并已识别的键；未知键写入 warning 并忽略。`stageProbabilitiesBps` 是开放映射，可增加新阶段及其概率。
-- 默认值同样是业务假设，不是老板已确认的口径；确认事项见 [_backlog/issues/2026-12-17-00a-rule-threshold-calibration.md](../../_backlog/issues/2026-12-17-00a-rule-threshold-calibration.md)。
+- 默认值同样是业务假设，不是老板已确认的口径；V0.1 继续沿用这些假设，业务校准的触发条件见 [规则阈值与财务口径的校准](../../_backlog/_archived/settled_issues/2026-12-17-00a-rule-threshold-calibration.md)。
 
 ## 周快照 `快照/YYYY-MM-DD.json`
 

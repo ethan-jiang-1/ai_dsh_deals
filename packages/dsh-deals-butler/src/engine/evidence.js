@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { extname, relative, resolve, sep } from 'node:path'
 import { SNAPSHOT_DIR } from './snapshot.js'
-import { TABLE_SPECS } from './table-specs.js'
+import { TABLE_SPECS, xlsxFileOf } from './table-specs.js'
 
 const VERIFIABLE_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.csv', '.json'])
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024
-const INTERMEDIATE_SOURCE_FILES = new Set(Object.values(TABLE_SPECS).map((spec) => spec.file))
+const INTERMEDIATE_SOURCE_FILES = new Set(Object.values(TABLE_SPECS).flatMap((spec) => [spec.file, xlsxFileOf(spec)]))
 
 function clip(text, max = 700) {
   if (text.length <= max) return text
@@ -28,10 +28,23 @@ export function tableEvidence(table, record, options = {}) {
     .map((header) => `${header}=${record.raw[header]}`)
     .filter((part) => !part.endsWith('='))
     .join('；')
+  const isXlsx = table.format === 'xlsx'
+  const columns = isXlsx
+    ? headers.map((header) => {
+      const index = Array.isArray(table.headers) ? table.headers.indexOf(header) : -1
+      return index === -1 ? '' : (table.columnLetters?.[index] ?? '')
+    }).filter((letter) => letter !== '')
+    : undefined
   return {
     kind: 'table',
     file: table.file,
-    locator: `第 ${record.rowNumber} 行`,
+    ...(isXlsx ? {
+      format: 'xlsx',
+      sheet: table.sheet,
+      row: record.rowNumber,
+      ...(columns !== undefined && columns.length > 0 ? { columns } : {}),
+    } : {}),
+    locator: isXlsx ? `工作表「${table.sheet}」第 ${record.rowNumber} 行` : `第 ${record.rowNumber} 行`,
     excerpt: clip(excerpt || '（该行无文字内容）'),
     verified: true,
   }
@@ -71,6 +84,79 @@ export function snapshotEvidence(snapshotFile, opportunityId, entry) {
 }
 
 /**
+ * Read a source file with the same data-folder containment and size checks as
+ * evidence verification. Callers choose whether contract tables and local
+ * snapshots are allowed; those files are never valid excerpt sources.
+ *
+ * @param {string} rootDir
+ * @param {string} file
+ * @param {{ allowIntermediate?: boolean, maxBytes?: number }} [options]
+ */
+export async function readSourceFile(rootDir, file, options = {}) {
+  const allowIntermediate = options.allowIntermediate === true
+  const maxBytes = Number.isSafeInteger(options.maxBytes) && options.maxBytes > 0 ? options.maxBytes : MAX_SOURCE_BYTES
+  if (typeof file !== 'string' || file.trim() === '') return { ok: false, reason: '缺少来源文件' }
+  const key = file.trim()
+  const target = resolve(rootDir, key)
+  const root = resolve(rootDir)
+  if (target !== root && !target.startsWith(`${root}${sep}`)) {
+    return { ok: false, reason: '来源文件在数据目录之外' }
+  }
+  let real
+  try {
+    real = await realpath(target)
+  } catch {
+    return { ok: false, reason: '原文文件不存在或无法访问' }
+  }
+  let actualRoot
+  try {
+    actualRoot = await realpath(rootDir)
+  } catch {
+    return { ok: false, reason: '数据目录不存在' }
+  }
+  if (real !== actualRoot && !real.startsWith(`${actualRoot}${sep}`)) {
+    return { ok: false, reason: '来源文件经符号链接指向数据目录之外' }
+  }
+  const relativePath = relative(actualRoot, real).split(sep).join('/')
+  if (!allowIntermediate && (INTERMEDIATE_SOURCE_FILES.has(relativePath)
+    || relativePath === SNAPSHOT_DIR
+    || relativePath.startsWith(`${SNAPSHOT_DIR}/`))) {
+    return { ok: false, reason: '来源文件是中间表或本地快照，不能作为原文证据' }
+  }
+  if (!VERIFIABLE_EXTENSIONS.has(extname(real).toLowerCase())) {
+    return { ok: false, reason: `暂不能校验 ${extname(real) || '无扩展名'} 原文` }
+  }
+  let info
+  try {
+    info = await stat(real)
+  } catch {
+    return { ok: false, reason: '无法读取原文文件信息' }
+  }
+  if (!info.isFile()) return { ok: false, reason: '原文不是普通文件' }
+  if (info.size > maxBytes) {
+    return { ok: false, reason: `原文文件超过 ${Math.max(1, Math.round(maxBytes / 1024 / 1024))}MB，未读取` }
+  }
+  try {
+    const buffer = await readFile(real)
+    return {
+      ok: true,
+      file: key,
+      relativePath,
+      content: buffer.toString('utf8').replace(/\r\n?/g, '\n'),
+      meta: {
+        file: key,
+        kind: 'document',
+        bytes: buffer.length,
+        sha256: createHash('sha256').update(buffer).digest('hex'),
+        modifiedAt: info.mtime.toISOString(),
+      },
+    }
+  } catch (error) {
+    return { ok: false, reason: `原文读取失败：${error instanceof Error ? error.message : String(error)}` }
+  }
+}
+
+/**
  * Check that an evidence excerpt actually occurs in the original file, without
  * allowing a table value to point outside the data folder or through a symlink.
  *
@@ -80,12 +166,6 @@ export function createEvidenceChecker(rootDir) {
   const cache = new Map()
   const totals = new Map()
   const loadedSources = new Map()
-  let rootPromise
-
-  async function realRoot() {
-    if (rootPromise === undefined) rootPromise = realpath(rootDir)
-    return rootPromise
-  }
 
   function record(file, verified, reason) {
     const key = typeof file === 'string' && file.trim() !== '' ? file : '(未提供来源文件)'
@@ -103,59 +183,37 @@ export function createEvidenceChecker(rootDir) {
     if (typeof file !== 'string' || file.trim() === '') return { ok: false, reason: '缺少来源文件' }
     const key = file.trim()
     if (cache.has(key)) return cache.get(key)
-    const result = await (async () => {
-      const target = resolve(rootDir, key)
-      const root = resolve(rootDir)
-      if (target !== root && !target.startsWith(`${root}${sep}`)) {
-        return { ok: false, reason: '来源文件在数据目录之外' }
-      }
-      let real
-      try {
-        real = await realpath(target)
-      } catch {
-        return { ok: false, reason: '原文文件不存在或无法访问' }
-      }
-      let actualRoot
-      try {
-        actualRoot = await realRoot()
-      } catch {
-        return { ok: false, reason: '数据目录不存在' }
-      }
-      if (real !== actualRoot && !real.startsWith(`${actualRoot}${sep}`)) {
-        return { ok: false, reason: '来源文件经符号链接指向数据目录之外' }
-      }
-      const relativePath = relative(actualRoot, real).split(sep).join('/')
-      if (INTERMEDIATE_SOURCE_FILES.has(relativePath) || relativePath === SNAPSHOT_DIR || relativePath.startsWith(`${SNAPSHOT_DIR}/`)) {
-        return { ok: false, reason: '来源文件是中间表或本地快照，不能作为原文证据' }
-      }
-      if (!VERIFIABLE_EXTENSIONS.has(extname(real).toLowerCase())) {
-        return { ok: false, reason: `暂不能校验 ${extname(real) || '无扩展名'} 原文` }
-      }
-      let info
-      try {
-        info = await stat(real)
-      } catch {
-        return { ok: false, reason: '无法读取原文文件信息' }
-      }
-      if (!info.isFile()) return { ok: false, reason: '原文不是普通文件' }
-      if (info.size > MAX_SOURCE_BYTES) return { ok: false, reason: '原文文件超过 2MB，未做摘录校验' }
-      try {
-        const buffer = await readFile(real)
-        const meta = {
-          file: key,
-          kind: 'document',
-          bytes: buffer.length,
-          sha256: createHash('sha256').update(buffer).digest('hex'),
-          modifiedAt: info.mtime.toISOString(),
-        }
-        loadedSources.set(key, meta)
-        return { ok: true, content: buffer.toString('utf8').replace(/\r\n?/g, '\n') }
-      } catch (error) {
-        return { ok: false, reason: `原文读取失败：${error instanceof Error ? error.message : String(error)}` }
-      }
-    })()
+    const result = await readSourceFile(rootDir, key)
+    if (result.ok) {
+      loadedSources.set(key, result.meta)
+      const slim = { ok: true, content: result.content }
+      cache.set(key, slim)
+      return slim
+    }
     cache.set(key, result)
     return result
+  }
+
+  async function inspect({ file, excerpt }) {
+    const text = typeof excerpt === 'string' ? excerpt.trim().replace(/\r\n?/g, '\n') : ''
+    const source = await loadSource(file)
+    if (!source.ok) return { verified: false, reason: source.reason }
+    if (text === '') return { verified: false, reason: '缺少原文摘录', content: source.content }
+    let matchText = text
+    if (!source.content.includes(text) && text.endsWith('…')) {
+      const prefix = text.slice(0, -1)
+      if (prefix !== '' && source.content.includes(prefix)) matchText = prefix
+    }
+    const index = source.content.indexOf(matchText)
+    if (index === -1) {
+      return { verified: false, reason: '原文摘录在当前原文文件中找不到', content: source.content }
+    }
+    return {
+      verified: true,
+      content: source.content,
+      matchStart: index,
+      matchEnd: index + matchText.length,
+    }
   }
 
   async function check({ file, excerpt }) {
@@ -188,5 +246,5 @@ export function createEvidenceChecker(rootDir) {
     return [...loadedSources.values()].sort((a, b) => a.file.localeCompare(b.file))
   }
 
-  return { check, summaries, sourceEntries }
+  return { check, inspect, summaries, sourceEntries }
 }

@@ -1,0 +1,3 @@
+- insert:
+    - id: deals-schedule-probe
+      name: '@local/deals-schedule-probe'

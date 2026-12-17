@@ -90,3 +90,32 @@ export function parseSignalRecord(record) {
     errors,
   }
 }
+
+/**
+ * Keep the first record for each non-empty ID and report later duplicates.
+ * Records without an ID are kept (their parser already reports the missing ID).
+ *
+ * @template T
+ * @param {T[]} items
+ * @param {(item: T) => string} [idOf]
+ * @returns {{ unique: T[], duplicates: { id: string, first: T, duplicate: T }[] }}
+ */
+export function dedupeById(items, idOf = (item) => item.id) {
+  const seen = new Map()
+  const unique = []
+  const duplicates = []
+  for (const item of items) {
+    const id = idOf(item)
+    if (typeof id !== 'string' || id === '') {
+      unique.push(item)
+      continue
+    }
+    if (seen.has(id)) {
+      duplicates.push({ id, first: seen.get(id), duplicate: item })
+      continue
+    }
+    seen.set(id, item)
+    unique.push(item)
+  }
+  return { unique, duplicates }
+}

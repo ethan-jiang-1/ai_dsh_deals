@@ -34,7 +34,7 @@ src/engine/{csv,dates,money,rules,data,snapshot}.js
 | 零录入、只读 | 只读 `tool-fs` + `deals_*` 的工作区数据目录约束 | preset + `src/tools/` |
 | 主动节奏 | `@deepseek-ai/dsh-tool-schedule`；节奏写在 skill 中，**不自动创建任务** | preset + `presets/deals/skills/deals-weekly` |
 | 行业方法 | 随包 skills | `packages/dsh-deals-butler/presets/deals/skills/` |
-| 三问首页 | `main` 面板 + 侧栏入口；owner-only 只读 Host 路由 | `packages/dsh-deals-butler/src/client/index.js`、`src/host/index.js` |
+| 三问首页 | `main` 面板 + 侧栏入口；owner-only 只读 Host 路由；答案先行的「本周三问」简报与证据/数据抽屉 | `packages/dsh-deals-butler/src/client/index.js`、`src/host/index.js` |
 | 完整独立 harness | 专用 `DSH_HOME` + 专用 profile；默认从 shipped `web` 模板组合，不注册到全局 Web profile | `tools/harness.mjs`、`docs/operations/OPERATIONS.md` |
 | 会话内可重建 | DSH 仅追加会话日志记录提示、模型可见上下文、工具调用与结果（provider 未返回的 CoT、首页计算、Trajectory live-only 原始值不在其中）；项目另保留本地周快照与来源清单 | DSH 会话日志 + `快照/` |
 
@@ -54,8 +54,8 @@ src/engine/{csv,dates,money,rules,data,snapshot}.js
 | 指令面 | preset 没有 `agent-instructions` 行（当前 DSH web 模板的 Host 基座行也设为 disabled） | 老板工作区的 `AGENTS.md`/`CLAUDE.md` 不注入会话指令；persona 和随包 skills 是受控指令源。不要为了“让工作区说明生效”补挂这个插件；需要时先取得用户授权并做安全评审。 |
 | 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建；它是 Host 会话定时任务，不是业务数据写回。 |
 | compaction | preset 内隔离 `cordis:group`：`compaction-basic`、`command-compact`、`tool-result-pruner`（`thresholdChars` 8192、head 4096、tail 1024） | 给本角色控制长工具输出和上下文压力；`isolate.compaction` / `isolate.toolResultPruner` 让它只作用于这个 preset。不要把它移到全局或随意删除。 |
-| Host 路由 | `src/host/index.js`：`/deals-butler/snapshot`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；不接受数据目录路径参数；`asOf`/`quarter` 查询参数可用并校验，不写回。路由与工具调用同一引擎。 |
-| client UI | `src/client/index.js` + `src/client` 导出 | 注册 `main` 面板与 `sidebar.panellist` 入口；只用主题 token 与双语字典，不读本地文件、不注入脚本/iframe。 |
+| Host 路由 | `src/host/index.js`：`/deals-butler/snapshot` 与 `/deals-butler/evidence`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；证据原文按 `evidenceId` 从当前快照证据集解析，不接受路径/`dataDir`；`asOf`/`quarter` 查询参数校验，不写回。 |
+| client UI | `src/client/index.js` + `src/client` 导出 | 注册 `main` 面板与 `sidebar.panellist` 入口；本周三问答案层 → 展开依据 → 证据抽屉 / 数据与口径抽屉；演示数据由 Host 的显式 `demo` 事实标记；只用主题 token 与双语字典，不读本地文件、不注入脚本/iframe。 |
 | 工作区与存储 | `src/engine/data.js`、`safe-path.js`、`snapshot.js`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界。通用 fs 读取仍是宿主可达范围。 |
 | 独立 harness | `tools/harness.mjs`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
 
@@ -74,7 +74,7 @@ packages/dsh-deals-butler/
     deals/skills/          这个角色独占的 skill
   content/                 随包只读知识（当前无消费者，仅边界说明）
   src/
-    host/index.js          Host 插件：/deals-butler/snapshot
+    host/index.js          Host 插件：/deals-butler/snapshot 与 /deals-butler/evidence
     client/index.js        首页 React 面板 + 侧栏入口 + 双语文案
     tools/
       index.js             preset 工具插件入口
@@ -82,6 +82,7 @@ packages/dsh-deals-butler/
       render.js            工具模型可见文本
     engine/
       csv.js               无依赖 CSV 解析
+      xlsx.js              无外部依赖的受限 xlsx 读取器
       dates.js             日期/季度
       values.js            是否/文本解析
       money.js             整数分/基点运算与格式化
@@ -90,7 +91,9 @@ packages/dsh-deals-butler/
       data.js              读表、输入哈希、来源清单
       safe-path.js         工作区内路径、真实路径与符号链接 containment
       records.js           商机/互动/信号行解析
-      evidence.js          证据对象 + 原文摘录校验
+      evidence.js          证据对象 + 原文摘录校验 + 安全源读取
+      l1.js                L1 本地导出只读扫描与关键词派生
+      evidence-view.js     证据原文读取（文档/表格行/快照条目）
       snapshot.js          周快照读取与唯一本地文件写入口
       overview.js          M1
       health.js            M2
@@ -143,7 +146,11 @@ snapshots/                  可回放的证据资产
 
 首页 panel 是 DSH 的 root-scoped `main` 入口，没有天然会话上下文。V0.1 用一个 owner-only 的只读精确路由 `/deals-butler/snapshot` 把三问快照送到面板；面板不做计算，不信任浏览器传来的路径。Host 路由与工具调用同一个引擎，避免两套数字。这个取舍见 [Agent Note](../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
 
-**已知不一致：** 首页读 Host `deals-butler` 行的 `dataDir`、`DEALS_DATA_DIR` 或演示/目录回退，会话工具读 preset `deals-tools` 行或会话工作区；配置不一对时两者会显示不同数据。解析顺序见 [DATA-CONTRACT.md](DATA-CONTRACT.md#目录与读取面)。该缺口在 [_backlog/issues/2026-12-17-02-home-workspace-binding.md](../../_backlog/issues/2026-12-17-02-home-workspace-binding.md) 跟踪，不在 UI 里假装两者已经相同。
+**读取面与统一设置：** V0.1 用单一公司数据目录和 `DEALS_DATA_DIR` 作为首页 Host 路由与会话 `deals_*` 工具的共同默认（具体优先级见 [DATA-CONTRACT.md](DATA-CONTRACT.md#目录与读取面)）。Host `deals-butler` 行的 `dataDir` 与 preset `deals-tools` 行的 `config.dataDir` 仍是管理员高级覆盖；如果只设置 Host `dataDir` 而没有镜像 preset 或环境变量，两个读取面仍可能不一致，文档和 `deals_*` 返回的数据目录用于核对。决定见 [V0.1 单一公司数据目录](../../notes/implemented/architecture/2026-12-17-single-company-data-directory.md)。V0.1 不做当前工作区自动发现、多公司/多工作区或会话内面板。
+
+## 首页界面（01）
+
+首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板仍没有会话内追问入口。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 工具与 preset 的作用域
 
@@ -160,17 +167,17 @@ snapshots/                  可回放的证据资产
 
 ## 数据、快照与写入
 
-- 读取数据时每个文件计算 sha256、字节数与行数，进入 `sources.read`；跳过时带原因进入 `sources.skipped`。
+- 读取数据时每个文件计算 sha256、字节数与行数，进入 `sources.read`；跳过时带原因进入 `sources.skipped`。L1 本地导出（`原始资料/L1/`）按只读文档进入 M2，不复制、不写回；`origin: l1` 让来源清单与数据与口径区分它。
 - 周快照是唯一被写入的本地文件；它记录金额与阶段，用于下一周的金额/阶段比较和 Pipeline 虚高判断。
 - 不该写回 CRM、财务、邮箱。后续若引入写回，必须先有新的 Agent Note、用户明确放行和审计步骤。
 
 ## 扩展点
 
 - **M3/M4/M6/M7：** 在 `src/engine/` 增加确定性的数据读取与计算模块，在 `src/tools/` 加工具、在 `presets/deals/skills/` 加 skill；不要在 persona 里塞算法。
-- **L0 Excel 直读：** 需要 `.xlsx` 适配器并补证据坐标（工作表/单元格范围）；见 backlog 卡。
-- **L1 邮箱/飞书：** 先解决权限、来源坐标、prompt-injection 边界和保留策略，再谈连接器。
-- **工作区绑定：** 在 Host 端获取当前工作区或给面板加显式工作区选择；不要在浏览器里绕开 Host 直接读文件。
-- **证据点击原文：** 复用工作区文件服务，与工作区绑定一起设计。
+- **L0 Excel 直读：** 受限 `.xlsx` 读取器已随 04 落地；扩展更多 Excel 特性（如隐藏行列、合并表头、共享工作簿）要先扩展 DATA-CONTRACT 支持矩阵与测试。
+- **L1 邮箱/飞书：** 本地只读导出已随 05 接入（`原始资料/L1/` 的关键词派生信号/互动）；真实邮箱/飞书连接器仍需先解决权限、来源坐标、prompt-injection 工具面评审和保留策略。
+- **多公司/当前工作区切换：** V0.1 用单一公司目录；若以后需要，在 Host 端获取当前工作区或给面板加显式工作区选择，不要在浏览器里绕开 Host 直接读文件。
+- **证据原文的更多格式/来源：** 当前由 owner-only 只读路由按 `evidenceId` 提供文本原文与 xlsx 表格行；邮箱/飞书等远程来源随 05，均不扩成通用文件 API。
 - **Typert Remote / 更多 Host API：** 当首页需要动作、更多权限面或实时数据时再评估；不要扩展只读快照路由成第二套 API。
 - **PTC/Code mode：** 当临时分析确实超出固定工具时再引入；基础三问仍必须来自已测试的工具。
 - **Subagents：** 留到投标流水线（M3/M4）需要并行时。
@@ -180,8 +187,8 @@ snapshots/                  可回放的证据资产
 - `pnpm test` 跑 `tests/` 下引擎、工具、Host 与 client 的 keyless 回归（Node 内置测试运行器）。
 - `pnpm verify` 跑目录布局、YAML patch 结构、bundle 元数据、preset、skills 源目录/frontmatter、locale、图标、客户端存在性、外部依赖边界、本地链接、Agent Notes 与 backlog 形状。
 - `pnpm probe:harness` 在临时 `DSH_HOME` 里实际安装、导出配置、启动，读取 Host preset roster 与 deals generation scope 的 skill 发现结果；它是独立探针，不在默认 `pnpm check` 里。
-- 安装/挂载和真实 UI 渲染要在独立 harness/profile 中观察；`pnpm probe:page` 可证明隔离 harness 下页面能打开并渲染，不等于视觉/可用性验证；没有人工视觉走查时不能把「文件写好了」或「探针通过」说成「页面已视觉验证」。
-- 当前未做的：`.xlsx` 直读、邮箱/飞书接入、会话工作区绑定、证据点击原文、采纳/点击指标、schedule 自动创建、对外文件生成。
+- 安装/挂载和真实 UI 渲染要在独立 harness/profile 中观察；`pnpm probe:page` 在隔离 harness 下检查本周三问首屏、演示横幅、数据与口径抽屉、风险展开、证据抽屉与原地打开原文预览，并可输出截图；它仍不证明浅/深色、窄屏、键盘焦点或真人可用性。没有人工视觉走查时不能把「文件写好了」或「探针通过」说成「页面已视觉验证」。
+- 当前未做的：邮箱/飞书连接器、采纳/点击指标、schedule 自动创建、对外文件生成；xlsx 支持矩阵之外的 Excel 特性仍会跳过；L1 远程来源的授权/保留期/防注入工具面重审未做。
 
 ## 决策记录
 

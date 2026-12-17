@@ -128,6 +128,9 @@ if (command === 'setup') {
   const startEnv = { ...env }
   if (typeof startEnv.DEALS_DATA_DIR !== 'string' || startEnv.DEALS_DATA_DIR.trim() === '') {
     startEnv.DEALS_DATA_DIR = demoDataDir
+    if (typeof startEnv.DEALS_DEMO !== 'string' || startEnv.DEALS_DEMO.trim() === '') {
+      startEnv.DEALS_DEMO = '1'
+    }
   }
   console.log(`Starting harness "${profile}" from ${home}`)
   console.log(`Home panel data: ${startEnv.DEALS_DATA_DIR}`)

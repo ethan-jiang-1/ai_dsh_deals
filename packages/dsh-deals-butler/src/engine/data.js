@@ -4,17 +4,30 @@ import { join } from 'node:path'
 import { parseCsv } from './csv.js'
 import { loadRules } from './rules.js'
 import { isPathInside } from './safe-path.js'
-import { TABLE_NAMES, TABLE_SPECS, requiredHeaders } from './table-specs.js'
+import { TABLE_NAMES, TABLE_SPECS, requiredHeaders, sheetNameOf, xlsxFileOf } from './table-specs.js'
+import { readXlsxTable } from './xlsx.js'
 
 const MAX_TABLE_BYTES = 5 * 1024 * 1024
 
-function emptyTable(name, file, status, reason) {
-  return { name, file, status, reason, rows: [], headers: [] }
+function emptyTable(name, file, status, reason, extra = {}) {
+  return { name, file, status, reason, rows: [], headers: [], ...extra }
+}
+
+async function fileInfo(rootDir, file) {
+  try {
+    const info = await stat(join(rootDir, file))
+    return { exists: true, info }
+  } catch (error) {
+    if (error && typeof error === 'object' && error.code === 'ENOENT') return { exists: false }
+    return { exists: false, error: `无法读取文件信息：${error instanceof Error ? error.message : String(error)}` }
+  }
 }
 
 /**
- * Read one contract table. Missing files and invalid headers are results, not
- * exceptions: the caller should be able to say "this file was skipped and why".
+ * Read one contract table. A same-named .xlsx takes precedence over the CSV
+ * compatibility entry; an existing .xlsx never falls back silently to CSV.
+ * Missing files and invalid headers are results, not exceptions: the caller
+ * should be able to say "this file was skipped and why".
  *
  * @param {string} rootDir
  * @param {string} name
@@ -22,54 +35,90 @@ function emptyTable(name, file, status, reason) {
 export async function loadTable(rootDir, name) {
   const spec = TABLE_SPECS[name]
   if (spec === undefined) throw new Error(`未知的数据表：${name}`)
-  const file = spec.file
-  const absolute = join(rootDir, file)
-  let info
-  try {
-    info = await stat(absolute)
-  } catch (error) {
-    if (error && typeof error === 'object' && error.code === 'ENOENT') {
-      return emptyTable(name, file, 'missing', '文件不存在')
+  const csvFile = spec.file
+  const xlsxFile = xlsxFileOf(spec)
+  const sheetName = sheetNameOf(spec)
+  const xlsxInfo = await fileInfo(rootDir, xlsxFile)
+  if (xlsxInfo.error !== undefined) return emptyTable(name, xlsxFile, 'error', xlsxInfo.error)
+  const csvInfo = await fileInfo(rootDir, csvFile)
+  if (csvInfo.error !== undefined && !xlsxInfo.exists) return emptyTable(name, csvFile, 'error', csvInfo.error)
+
+  let chosen
+  let unusedSources = []
+  if (xlsxInfo.exists) {
+    chosen = { file: xlsxFile, info: xlsxInfo.info, format: 'xlsx' }
+    if (csvInfo.exists) {
+      unusedSources = [{ file: csvFile, kind: 'table', reason: '同名 .xlsx 已存在，CSV 未使用（兼容入口）' }]
+    } else if (csvInfo.error !== undefined) {
+      unusedSources = [{ file: csvFile, kind: 'table', reason: csvInfo.error }]
     }
-    return emptyTable(name, file, 'error', `无法读取文件信息：${error instanceof Error ? error.message : String(error)}`)
+  } else if (csvInfo.exists) {
+    chosen = { file: csvFile, info: csvInfo.info, format: 'csv' }
+  } else {
+    return emptyTable(name, csvFile, 'missing', '文件不存在（也没有同名 .xlsx）')
   }
-  if (!info.isFile()) return emptyTable(name, file, 'error', '目标不是普通文件')
-  if (info.size > MAX_TABLE_BYTES) return emptyTable(name, file, 'error', `文件超过 5MB，V0.1 不直接解析（实际 ${info.size} 字节）`)
+
+  const extra = {
+    ...(chosen.format === 'xlsx' ? { format: 'xlsx', sheet: sheetName } : {}),
+    ...(unusedSources.length > 0 ? { unusedSources } : {}),
+  }
+  if (!chosen.info.isFile()) return emptyTable(name, chosen.file, 'error', '目标不是普通文件', extra)
+  if (chosen.info.size > MAX_TABLE_BYTES) {
+    return emptyTable(name, chosen.file, 'error', `文件超过 5MB，V0.1 不直接解析（实际 ${chosen.info.size} 字节）`, extra)
+  }
 
   let realRoot
   let realFile
   try {
     realRoot = await realpath(rootDir)
-    realFile = await realpath(absolute)
+    realFile = await realpath(join(rootDir, chosen.file))
   } catch (error) {
-    return emptyTable(name, file, 'error', `无法解析文件真实路径：${error instanceof Error ? error.message : String(error)}`)
+    return emptyTable(name, chosen.file, 'error', `无法解析文件真实路径：${error instanceof Error ? error.message : String(error)}`, extra)
   }
   if (!isPathInside(realRoot, realFile)) {
-    return emptyTable(name, file, 'error', '文件经符号链接指向数据目录之外，已跳过')
+    return emptyTable(name, chosen.file, 'error', '文件经符号链接指向数据目录之外，已跳过', extra)
   }
 
-  let raw
+  let buffer
   try {
-    raw = await readFile(realFile, 'utf8')
+    buffer = await readFile(realFile)
   } catch (error) {
-    return emptyTable(name, file, 'error', `读取失败：${error instanceof Error ? error.message : String(error)}`)
+    return emptyTable(name, chosen.file, 'error', `读取失败：${error instanceof Error ? error.message : String(error)}`, extra)
   }
 
   let parsed
-  try {
-    parsed = parseCsv(raw)
-  } catch (error) {
-    return emptyTable(name, file, 'error', `CSV 解析失败：${error instanceof Error ? error.message : String(error)}`)
+  if (chosen.format === 'xlsx') {
+    try {
+      const xlsx = readXlsxTable(buffer, { sheetName })
+      parsed = {
+        headers: xlsx.headers,
+        records: xlsx.records,
+        columnLetters: xlsx.columnLetters,
+        warnings: xlsx.warnings,
+      }
+    } catch (error) {
+      return emptyTable(name, chosen.file, 'error', `xlsx 读取失败：${error instanceof Error ? error.message : String(error)}`, extra)
+    }
+  } else {
+    let raw
+    try {
+      raw = buffer.toString('utf8')
+    } catch (error) {
+      return emptyTable(name, chosen.file, 'error', `读取失败：${error instanceof Error ? error.message : String(error)}`, extra)
+    }
+    try {
+      parsed = parseCsv(raw)
+    } catch (error) {
+      return emptyTable(name, chosen.file, 'error', `CSV 解析失败：${error instanceof Error ? error.message : String(error)}`, extra)
+    }
   }
 
-  if (parsed.headers.length === 0) return emptyTable(name, file, 'error', '文件为空或没有表头')
+  if (parsed.headers.length === 0) return emptyTable(name, chosen.file, 'error', '文件为空或没有表头', extra)
   const missing = requiredHeaders(name).filter((header) => !parsed.headers.includes(header))
-  if (missing.length > 0) {
-    return emptyTable(name, file, 'error', `缺少必需列：${missing.join('、')}`)
-  }
+  if (missing.length > 0) return emptyTable(name, chosen.file, 'error', `缺少必需列：${missing.join('、')}`, extra)
   const duplicateHeaders = parsed.headers.filter((header, index, all) => all.indexOf(header) !== index)
   if (duplicateHeaders.length > 0) {
-    return emptyTable(name, file, 'error', `表头重复：${[...new Set(duplicateHeaders)].join('、')}`)
+    return emptyTable(name, chosen.file, 'error', `表头重复：${[...new Set(duplicateHeaders)].join('、')}`, extra)
   }
 
   const rows = []
@@ -86,32 +135,45 @@ export async function loadTable(rootDir, name) {
     rows.push({ rowNumber: record.rowNumber, raw: rawFields, fields })
   }
 
-  const bytes = Buffer.byteLength(raw, 'utf8')
-  const sha256 = createHash('sha256').update(raw, 'utf8').digest('hex')
+  const bytes = buffer.length
+  const sha256 = createHash('sha256').update(buffer).digest('hex')
   return {
     name,
-    file,
+    file: chosen.file,
     status: 'read',
     rows,
     headers: parsed.headers,
     bytes,
     sha256,
-    modifiedAt: info.mtime.toISOString(),
+    modifiedAt: chosen.info.mtime.toISOString(),
+    ...(chosen.format === 'xlsx' ? {
+      format: 'xlsx',
+      sheet: sheetName,
+      columnLetters: parsed.columnLetters,
+      warnings: parsed.warnings,
+    } : {}),
+    ...(unusedSources.length > 0 ? { unusedSources } : {}),
   }
 }
 
 function sourceOfTable(table) {
+  const base = {
+    file: table.file,
+    kind: 'table',
+    ...(table.format === undefined ? {} : { format: table.format }),
+    ...(table.sheet === undefined ? {} : { sheet: table.sheet }),
+    ...(Array.isArray(table.warnings) && table.warnings.length > 0 ? { warnings: table.warnings } : {}),
+  }
   if (table.status === 'read') {
     return {
-      file: table.file,
-      kind: 'table',
+      ...base,
       rows: table.rows.length,
       bytes: table.bytes,
       sha256: table.sha256,
       modifiedAt: table.modifiedAt,
     }
   }
-  return { file: table.file, kind: 'table', reason: table.reason }
+  return { ...base, reason: table.reason }
 }
 
 /**
@@ -132,6 +194,7 @@ export async function loadContext(rootDir, tableNames) {
     tables[name] = table
     if (table.status === 'read') read.push(sourceOfTable(table))
     else skipped.push(sourceOfTable(table))
+    for (const unused of table.unusedSources ?? []) skipped.push(unused)
   }
 
   const rulesResult = await loadRules(rootDir)

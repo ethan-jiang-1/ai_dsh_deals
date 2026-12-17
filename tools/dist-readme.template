@@ -1,0 +1,60 @@
+# 生意管家 V0.1 · 发布包
+
+> 生成日期：__BUILD_DATE__ ｜ 包：`@local/dsh-deals-butler@__VERSION__`
+> 这是仓库内的发布暂存，不是公开 npm 包；私有仓、无 LICENSE。运行时零外部依赖。
+
+## 包内容
+
+- `dsh-deals-butler/`：可安装的 DSH bundle（`package.json`、`src/`、`presets/`、`content/`、`locale/`、`icon.svg`、`cordis.patch.yml`、`README.md`）。
+- `__TGZ_NAME__`：npm 风格的归档包（`package/` 根），可归档/分发或直接安装。
+- `SHA256SUMS`：包内文件与 TGZ 的 sha256；校验：`cd _dist && shasum -a 256 -c SHA256SUMS`（macOS）或 `sha256sum -c SHA256SUMS`。
+- 本 README。
+
+`_dist/` 是构建产物：已加入 `.gitignore`，`checks/verify.mjs` 的 walk 跳过它，不进入 gate。
+
+包内 README：[dsh-deals-butler/README.md](dsh-deals-butler/README.md)。
+
+## 安装
+
+只装进自己的隔离 harness / 专用 profile；不要装进全局或共享 profile（仓库操作矩阵要求用户明确授权）。本仓的 [tools/harness.mjs](../tools/harness.mjs) 会为源码包建隔离 harness；本暂存包可用专用 profile 安装：
+
+```sh
+# TGZ（npm 风格，package/ 根）
+dsh plugin --profile <专用profile> add "file:/absolute/path/to/_dist/__TGZ_NAME__"
+# 或目录包
+dsh plugin --profile <专用profile> add "file:/absolute/path/to/_dist/dsh-deals-butler"
+dsh --profile <专用profile> --no-open --port 0
+```
+
+需要 DSH `^0.3.0-rc.2` 与 Node `>=22.19`。页面探针/隔离 harness 的做法见 [OPERATIONS.md](../docs/operations/OPERATIONS.md)。
+
+## 数据与使用
+
+- L0：`生意管家/` 下的 CSV 或同名 `.xlsx`（受限支持矩阵）、`规则.json`、`快照/`、`原始资料/`；L1：`原始资料/L1/` 的 Markdown/文本本地导出。完整合同见 [DATA-CONTRACT.md](../docs/design/DATA-CONTRACT.md)。
+- 三问：`deals_overview`（钱够不够）、`deals_health`（哪单要出事）、`deals_quote`（这笔报价能不能接）；`deals_scan` 看数据可用性；`deals_snapshot` 只写本地 `快照/`。工具、技能与安装见包内 README。
+- 验收指标：V0.1 只做纸面/JSON 人工记录与只读统计工具；见 [ACCEPTANCE-METRICS.md](../docs/operations/ACCEPTANCE-METRICS.md) 与 [tools/metrics.mjs](../tools/metrics.mjs)。
+
+## 边界
+
+- 只读：不写 CRM/财务/邮箱，不发邮件，不生成对外文件；唯一本地写是 `deals_snapshot` 写 `快照/`。
+- L1 只读本地导出；邮箱/飞书连接器未接入。真实来源授权、保留期/撤回与工具面重审未做。
+- 不自动创建 schedule；三条周提醒只在用户明确要求后，在专用「生意管家」会话内用 `this_session` 创建（流程见包内 `deals-weekly` skill 与 [OPERATIONS.md](../docs/operations/OPERATIONS.md#每周节奏)）。隔离探针只验证 Host schedule service，不创建真实任务。
+- 不自动记录点击/采纳，不落本地验收账本，不做反馈控件/仪表盘；自动信号与本地存储需用户同意。
+- 数据不含真实经营数据；演示数据是合成的。运行时不依赖外部 npm 包。
+- 私有仓、无 LICENSE；不要公开分发/tarball/registry。
+
+## 验证
+
+本仓最终验证（构建前）：`pnpm test` __TEST_COUNT__ 项通过；`pnpm check` 通过（__NOTES_COUNT__ 篇 Agent Notes、__ISSUES_TOTAL__ 张 issue 卡：__ISSUES_ACTIVE__ 活跃 / __ISSUES_ARCHIVED__ 归档、__BUGS_COUNT__ 个 bug、__METHODS_COUNT__ 个 method）；`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule` 通过；`node tools/demo.mjs --asOf 2026-12-17` 输出三问。详细证据与边界见 [VERIFICATION.md](../docs/verification/VERIFICATION.md)。
+
+TGZ 与目录包均在临时 profile 中安装成功；TGZ 启动 Web 输出 `dsh web:`（未在 staged 安装上跑页面/模型探针）。
+
+未验证：真实老板数据/真实工作簿；真实邮箱/飞书来源授权与连接器；真实用户请求后的三条 schedule 创建与首两轮投递/模型执行；真实模型会话；浅色/窄屏/键盘焦点与真人可用性；真实纸面验收试验、自动采纳/点击与 M3/M4 指标；DSH 版本升级后的行为。
+
+## 重新构建
+
+```sh
+node tools/build-dist.mjs
+```
+
+重建会清空并重新生成 `_dist/`；不要手改生成物。构建脚本见 [tools/build-dist.mjs](../tools/build-dist.mjs)。相关文档：[ROADMAP](../docs/product/ROADMAP.md) · [Agent Notes](../notes/README.md) · [证据规则](../docs/design/EVIDENCE.md)。

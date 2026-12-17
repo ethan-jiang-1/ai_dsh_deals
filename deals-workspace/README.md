@@ -4,4 +4,4 @@
 
 数据都是虚构的，仅用于演示与测试，不是任何真实公司的经营数据。
 
-首页「生意管家」面板读插件配置的 `dataDir` 或 `DEALS_DATA_DIR`；演示时把其中一个指向这里的 `生意管家/`。真实部署请指向自己的数据目录（见 [OPERATIONS](../docs/operations/OPERATIONS.md)）。
+首页「生意管家」面板与会话 `deals_*` 工具都读 `DEALS_DATA_DIR`（各自更高优先级配置除外）；演示时把它指向这里的 `生意管家/`。真实部署请指向自己的数据目录（见 [OPERATIONS](../docs/operations/OPERATIONS.md)）。

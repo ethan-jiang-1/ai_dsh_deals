@@ -78,6 +78,13 @@ try {
     'AGENTS.md 有',
   )
   expectFailure(
+    '根 AGENTS.md 没有路由到开发宪章',
+    'AGENTS.md',
+    (text) => text.replaceAll('[开发宪章](CHARTER.md)', '').replaceAll('CHARTER.md', ''),
+    ['checks/verify.mjs'],
+    'AGENTS.md 没有路由到 CHARTER.md',
+  )
+  expectFailure(
     'bundle 源码引入未声明的外部模块',
     'packages/dsh-deals-butler/src/engine/risks.js',
     (text) => `${text}\nimport 'left-pad'\n`,

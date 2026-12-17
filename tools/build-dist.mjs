@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+/**
+ * Stage the publishable DSH bundle under _dist/.
+ *
+ * It copies the files declared in the bundle package.json `files` field, packs
+ * the staged bundle into an npm-style .tgz, writes SHA256SUMS, and generates
+ * _dist/README.md from tools/dist-readme.template. This is a local staging
+ * step; it never publishes to npm or a registry.
+ */
+import { createHash } from 'node:crypto'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const source = join(repoRoot, 'packages', 'dsh-deals-butler')
+const dist = join(repoRoot, '_dist')
+const target = join(dist, 'dsh-deals-butler')
+const templateFile = join(repoRoot, 'tools', 'dist-readme.template')
+const TEST_COUNT = 103
+
+function fail(message) {
+  throw new Error(message)
+}
+
+function walk(dir, found = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === '.DS_Store' || entry.name === '.git') continue
+    const child = join(dir, entry.name)
+    if (entry.isDirectory()) walk(child, found)
+    else if (entry.isFile()) found.push(child)
+  }
+  return found
+}
+
+function countMarkdown(dir, skip) {
+  if (!existsSync(dir)) return 0
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && !skip.has(entry.name))
+    .length
+}
+
+function countNotes() {
+  return walk(join(repoRoot, 'notes'), [])
+    .filter((file) => file.endsWith('.md'))
+    .filter((file) => !['AGENTS.md', 'README.md'].includes(basename(file)))
+    .length
+}
+
+function countIssues() {
+  const skip = new Set(['README.md'])
+  return {
+    active: countMarkdown(join(repoRoot, '_backlog', 'issues'), skip),
+    archived: countMarkdown(join(repoRoot, '_backlog', '_archived', 'settled_issues'), skip),
+  }
+}
+
+function copyPackage() {
+  if (!existsSync(source)) fail('缺少 packages/dsh-deals-butler')
+  const manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'))
+  const entries = Array.isArray(manifest.files) ? manifest.files : []
+  if (entries.length === 0) fail('package.json 的 files 为空，无法确定发布内容')
+  mkdirSync(target, { recursive: true })
+  copyFileSync(join(source, 'package.json'), join(target, 'package.json'))
+  for (const entry of entries) {
+    if (entry === 'locale/*.json') {
+      const localeDir = join(source, 'locale')
+      mkdirSync(join(target, 'locale'), { recursive: true })
+      for (const name of readdirSync(localeDir)) {
+        if (name.endsWith('.json')) copyFileSync(join(localeDir, name), join(target, 'locale', name))
+      }
+      continue
+    }
+    if (entry.includes('*')) fail(`build-dist 不支持 files 模式：${entry}`)
+    const from = join(source, entry)
+    if (!existsSync(from)) fail(`package.json files 指向不存在：${entry}`)
+    const to = join(target, entry)
+    if (statSync(from).isDirectory()) {
+      cpSync(from, to, {
+        recursive: true,
+        filter: (candidate) => {
+          const parts = relative(source, candidate).split(sep)
+          return !parts.includes('node_modules') && !parts.includes('.DS_Store') && !parts.includes('.git')
+        },
+      })
+    } else {
+      mkdirSync(dirname(to), { recursive: true })
+      copyFileSync(from, to)
+    }
+  }
+  return manifest
+}
+
+function createTarball(manifest) {
+  if (typeof manifest.name !== 'string' || typeof manifest.version !== 'string') {
+    fail('package.json 缺少 name/version，无法命名 TGZ')
+  }
+  const shortName = manifest.name.replace(/^@[^/]+\//, '')
+  const name = `${shortName}-${manifest.version}.tgz`
+  const path = join(dist, name)
+  const stageRoot = mkdtempSync(join(tmpdir(), 'deals-dist-tar-'))
+  try {
+    cpSync(target, join(stageRoot, 'package'), { recursive: true })
+    const result = spawnSync('tar', ['-czf', path, '-C', stageRoot, 'package'], { encoding: 'utf8' })
+    if (result.error) fail(`无法启动 tar：${result.error.message}`)
+    if (result.status !== 0) fail(`tar 失败（exit ${result.status}）：${(result.stderr || '').trim()}`)
+  } finally {
+    rmSync(stageRoot, { recursive: true, force: true })
+  }
+  return { name, path }
+}
+
+function writeChecksums(tgz) {
+  const files = [...walk(target), tgz.path].sort()
+  const lines = files.map((file) => {
+    const relativePath = relative(dist, file).split(sep).join('/')
+    const digest = createHash('sha256').update(readFileSync(file)).digest('hex')
+    return `${digest}  ${relativePath}`
+  })
+  writeFileSync(join(dist, 'SHA256SUMS'), `${lines.join('\n')}\n`)
+  return lines.length
+}
+
+function writeReadme(manifest, tgz) {
+  if (!existsSync(templateFile)) fail('缺少 tools/dist-readme.template')
+  const issues = countIssues()
+  const replacements = {
+    __BUILD_DATE__: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
+    __VERSION__: manifest.version ?? 'unknown',
+    __TGZ_NAME__: tgz.name,
+    __TEST_COUNT__: String(TEST_COUNT),
+    __NOTES_COUNT__: String(countNotes()),
+    __ISSUES_TOTAL__: String(issues.active + issues.archived),
+    __ISSUES_ACTIVE__: String(issues.active),
+    __ISSUES_ARCHIVED__: String(issues.archived),
+    __BUGS_COUNT__: String(countMarkdown(join(repoRoot, '_backlog', 'bugs'), new Set(['README.md']))),
+    __METHODS_COUNT__: String(countMarkdown(join(repoRoot, '_backlog', 'methods'), new Set(['README.md']))),
+  }
+  let text = readFileSync(templateFile, 'utf8')
+  for (const [key, value] of Object.entries(replacements)) text = text.replaceAll(key, value)
+  if (/__[A-Z_]+__/.test(text)) fail('README 模板还有未替换的占位符')
+  writeFileSync(join(dist, 'README.md'), text)
+}
+
+function main() {
+  if (resolve(dist) !== join(repoRoot, '_dist')) fail('拒绝写入非 _dist 目录')
+  if (!dist.startsWith(`${repoRoot}${sep}`)) fail('拒绝写入仓库外目录')
+  rmSync(dist, { recursive: true, force: true })
+  mkdirSync(dist, { recursive: true })
+  const manifest = copyPackage()
+  const tgz = createTarball(manifest)
+  const count = writeChecksums(tgz)
+  writeReadme(manifest, tgz)
+  console.log(`build-dist: ok — staged ${count} files under _dist (dsh-deals-butler/, ${tgz.name}, README.md, SHA256SUMS)`)
+}
+
+try {
+  main()
+} catch (error) {
+  console.error(`build-dist: ${error instanceof Error ? error.message : String(error)}`)
+  process.exitCode = 1
+}

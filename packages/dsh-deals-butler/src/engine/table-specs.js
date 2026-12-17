@@ -135,3 +135,14 @@ export function requiredHeaders(tableName) {
     .filter(([field]) => !optional.has(field))
     .map(([, header]) => header)
 }
+
+/** @param {{ file: string }} spec */
+export function xlsxFileOf(spec) {
+  return spec.file.replace(/\.csv$/i, '.xlsx')
+}
+
+/** @param {{ file: string }} spec */
+export function sheetNameOf(spec) {
+  const base = spec.file.split('/').at(-1) ?? spec.file
+  return base.replace(/\.csv$/i, '')
+}

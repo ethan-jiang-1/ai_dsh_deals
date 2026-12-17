@@ -74,20 +74,27 @@ test('harness start defaults the home-panel data folder but respects an explicit
     mkdirSync(profileDir, { recursive: true })
     mkdirSync(fakeBin, { recursive: true })
     writeFileSync(join(profileDir, 'package.json'), '{"name":"preview"}\n')
-    writeFileSync(fakeDsh, '#!/bin/sh\nprintf "%s" "$DEALS_DATA_DIR" > "$FAKE_DSH_OUT"\n')
+    writeFileSync(fakeDsh, '#!/bin/sh\nprintf "%s\\n%s" "$DEALS_DATA_DIR" "${DEALS_DEMO-unset}" > "$FAKE_DSH_OUT"\n')
     chmodSync(fakeDsh, 0o755)
 
     const baseEnv = { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ''}`, FAKE_DSH_OUT: output }
     delete baseEnv.DEALS_DATA_DIR
+    delete baseEnv.DEALS_DEMO
     const inherited = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile], { env: baseEnv })
     assert.equal(inherited.status, 0)
-    assert.equal(readFileSync(output, 'utf8'), DEMO_DATA_DIR.replace(/\/$/, ''))
+    assert.equal(readFileSync(output, 'utf8'), `${DEMO_DATA_DIR.replace(/\/$/, '')}\n1`)
 
     const explicit = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile], {
       env: { ...baseEnv, DEALS_DATA_DIR: '/tmp/company/生意管家' },
     })
     assert.equal(explicit.status, 0)
-    assert.equal(readFileSync(output, 'utf8'), '/tmp/company/生意管家')
+    assert.equal(readFileSync(output, 'utf8'), '/tmp/company/生意管家\nunset')
+
+    const explicitDemo = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile], {
+      env: { ...baseEnv, DEALS_DATA_DIR: '/tmp/company/生意管家', DEALS_DEMO: '0' },
+    })
+    assert.equal(explicitDemo.status, 0)
+    assert.equal(readFileSync(output, 'utf8'), '/tmp/company/生意管家\n0')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

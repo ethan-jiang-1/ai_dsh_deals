@@ -6,3 +6,4 @@
 |---|---|
 | [OPERATIONS.md](OPERATIONS.md) | 独立 harness 的安装、使用、排障与回退 |
 | [AUTHORIZATION.md](AUTHORIZATION.md) | 操作授权细则、即时修复与「公共行为」定义 |
+| [ACCEPTANCE-METRICS.md](ACCEPTANCE-METRICS.md) | V0.1 验收指标分层、纸面记录字段与只读统计工具边界 |

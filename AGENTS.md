@@ -6,8 +6,8 @@
 
 ## 先读什么
 
-1. 本文件 + 上面四份入口文档；当前阶段只看 [ROADMAP 的当前阶段](docs/product/ROADMAP.md#当前阶段)，本文件不复述状态。
-2. 动工具、preset、skills 或 client 面板前，加载 `dsh-doc` skill，按运行版本的文档核对 DSH 机制；不要凭记忆写扩展代码。
+1. 本文件 + [开发宪章](CHARTER.md) + 上面四份入口文档；当前阶段只看 [ROADMAP 的当前阶段](docs/product/ROADMAP.md#当前阶段)，本文件不复述状态。
+2. 动任何代码或 agent 行为前，加载 [deals-tdd-bdd](.agents/skills/deals-tdd-bdd/SKILL.md)：先写失败样例或 BDD 场景，再实现。动工具、preset、skills 或 client 面板前，另加载 `dsh-doc` skill，按运行版本的文档核对 DSH 机制；不要凭记忆写扩展代码。
 3. 动 backlog 读 [_backlog/AGENTS.md](_backlog/AGENTS.md) 与 [_backlog/README.md](_backlog/README.md)；持久决定查 [notes/README.md](notes/README.md)、[notes/AGENTS.md](notes/AGENTS.md) 与 [GLOSSARY.md](docs/GLOSSARY.md)；写或改 `docs/` 前读 [docs/AGENTS.md](docs/AGENTS.md)。
 4. 复杂目录的常驻指令：插件 [packages/dsh-deals-butler/AGENTS.md](packages/dsh-deals-butler/AGENTS.md)（下分 engine/client/host/tools/presets/skills）、门禁 [checks/AGENTS.md](checks/AGENTS.md)、测试 [tests/AGENTS.md](tests/AGENTS.md)、探针 [probes/AGENTS.md](probes/AGENTS.md)、harness 工具 [tools/AGENTS.md](tools/AGENTS.md)、夹具 [deals-workspace/AGENTS.md](deals-workspace/AGENTS.md)、开发技能 [.agents/skills/AGENTS.md](.agents/skills/AGENTS.md)。
 5. 演示数据与测试夹具在 `deals-workspace/`；完整目录图见 [README.md#目录结构](README.md#目录结构)。
@@ -45,6 +45,7 @@
 ## 日常流程（摘要）
 
 - **内容优先级与授权：** 按 [ROADMAP 当前阶段](docs/product/ROADMAP.md#当前阶段) 与授权口径推进；没有授权不自行开始内容迭代。
+- **行为改动：** 先红后绿（代码测试或 agent 的 BDD 场景）；红/绿证据与未验证边界写回卡；见 [开发宪章](CHARTER.md)。
 - **改之前/之后：** 先找活跃 backlog 卡；按对应目录 `AGENTS.md` 同步；`pnpm check` 必须绿；issue/bug 按 [_backlog/methods/](_backlog/methods/README.md) 收证据、审查、归档。
 - **结论去向与状态：** 持久决定写 DSH 原生 Agent Note；术语写 `docs/GLOSSARY.md`；机械修复记 `none`；`待落地` 不是授权；状态机与翻转守卫以 [_backlog/AGENTS.md](_backlog/AGENTS.md) 为准，任何 `待落地` 变化同步 ROADMAP。
 

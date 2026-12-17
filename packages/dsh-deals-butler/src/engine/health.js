@@ -1,14 +1,25 @@
 import { loadContext } from './data.js'
+import { L1_DIR, loadL1Sources } from './l1.js'
 import { DAY_MS, daysBetween, normalizeAsOf, parseIsoDate } from './dates.js'
 import { createEvidenceChecker, documentEvidence, snapshotEvidence, tableEvidence } from './evidence.js'
 import { mulDivRound, formatCents } from './money.js'
-import { parseInteractionRecord, parseOpportunityRecord, parseSignalRecord } from './records.js'
+import { dedupeById, parseInteractionRecord, parseOpportunityRecord, parseSignalRecord } from './records.js'
 import { RISK_LABELS } from './risks.js'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.js'
 
 export { RISK_LABELS } from './risks.js'
 
 const COMPETITOR_TYPES = new Set(['竞品提及', '比价'])
+
+function mergeL1Table(base, l1Rows) {
+  const baseRead = base.status === 'read'
+  return {
+    ...base,
+    status: 'read',
+    rows: baseRead ? [...base.rows, ...l1Rows] : [...l1Rows],
+    ...(baseRead ? {} : { file: L1_DIR, reason: undefined }),
+  }
+}
 
 function unknown(item, reason, needed = '') {
   return { item, reason, needed }
@@ -26,13 +37,19 @@ function risk(id, state, detail, extra = {}) {
 
 async function verifiedEvidence(checker, source, { recordedIn = null } = {}) {
   const check = await checker.check({ file: source.sourceFile, excerpt: source.excerpt })
-  const evidence = documentEvidence({
-    file: source.sourceFile,
-    locator: source.locator,
-    excerpt: source.excerpt,
-    verified: check.verified,
-    ...(check.reason === undefined ? {} : { reason: check.reason }),
-  })
+  const origin = source.record?.fields?.origin
+  const sourceType = source.record?.fields?.sourceType
+  const evidence = {
+    ...documentEvidence({
+      file: source.sourceFile,
+      locator: source.locator,
+      excerpt: source.excerpt,
+      verified: check.verified,
+      ...(check.reason === undefined ? {} : { reason: check.reason }),
+    }),
+    ...(typeof origin === 'string' ? { origin } : {}),
+    ...(typeof sourceType === 'string' ? { sourceType } : {}),
+  }
   return {
     evidence,
     verified: check.verified,
@@ -290,7 +307,12 @@ export async function computeHealth(context, options) {
   if (opportunities.status !== 'read') {
     unknowns.push(unknown('商机表', `未读到 ${opportunities.file}：${opportunities.reason}`, '补充商机表'))
   } else {
-    parsedOpportunities = opportunities.rows.map((record) => parseOpportunityRecord(record, rules))
+    const parsedAll = opportunities.rows.map((record) => parseOpportunityRecord(record, rules))
+    const deduped = dedupeById(parsedAll)
+    parsedOpportunities = deduped.unique
+    if (deduped.duplicates.length > 0) {
+      unknowns.push(unknown('商机表', `商机表有重复商机ID：${deduped.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicate.record.rowNumber} 行与第 ${item.first.record.rowNumber} 行重复，保留第 ${item.first.record.rowNumber} 行）`).join('；')}`, '核对重复商机ID'))
+    }
     const problems = parsedOpportunities.filter((item) => item.errors.length > 0)
     if (problems.length > 0) {
       unknowns.push(unknown('商机表', `商机表有 ${problems.length} 行无法完整解析：${problems.slice(0, 3).map((item) => `第 ${item.record.rowNumber} 行`).join('；')}`, '核对商机表相关行'))
@@ -445,14 +467,51 @@ export async function computeHealth(context, options) {
 export async function runHealth(rootDir, options = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const context = await loadContext(rootDir, ['opportunities', 'interactions', 'signals'])
+  const l1 = await loadL1Sources(rootDir, { opportunities: context.tables.opportunities })
+  const l1Read = l1.sources.read.length > 0
+  const baseSignalsRead = context.tables.signals.status === 'read'
+  const baseInteractionsRead = context.tables.interactions.status === 'read'
+  const tables = { ...context.tables }
+  if (l1Read) {
+    tables.signals = mergeL1Table(context.tables.signals, l1.signals)
+    tables.interactions = mergeL1Table(context.tables.interactions, l1.interactions)
+  }
+  const mergedContext = {
+    ...context,
+    tables,
+    sources: {
+      read: [...context.sources.read, ...l1.sources.read],
+      skipped: [...context.sources.skipped, ...l1.sources.skipped],
+    },
+  }
   const { snapshot, skipped } = await latestSnapshotBefore(rootDir, asOf)
   const checker = createEvidenceChecker(rootDir)
-  const result = await computeHealth(context, {
+  const result = await computeHealth(mergedContext, {
     asOf,
     snapshot,
     checker,
     opportunityId: options.opportunityId,
   })
+  if (l1Read) {
+    result.assumptions = [
+      ...result.assumptions,
+      'L1 本地导出按固定关键词规则提取信号/互动；未提取到不等于没有（规则见 DATA-CONTRACT）。',
+    ]
+    if (!baseSignalsRead) {
+      result.unknowns = [...result.unknowns, unknown(
+        '信号表',
+        '没有 CSV 信号表；M2 信号来自 L1 本地导出的关键词提取；未见某类信号不等于没有',
+        '核对 L1 导出或补信号表',
+      )]
+    }
+    if (!baseInteractionsRead) {
+      result.unknowns = [...result.unknowns, unknown(
+        '互动态',
+        '没有 CSV 互动态表；互动来自 L1 本地导出，按来源与礼节词推断是否实质；未见记录不等于没有',
+        '核对 L1 导出或补互动态表',
+      )]
+    }
+  }
   if (snapshot !== null) {
     result.sources = {
       read: [...result.sources.read, sourceOfSnapshot(snapshot)],
