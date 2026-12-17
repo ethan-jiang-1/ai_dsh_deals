@@ -28,7 +28,7 @@ Status: implemented
 
 默认 harness 是仓库内 `runtime/harness-home/`；`runtime/` 除 README 外已 gitignored。它包含会话与登录数据，不能提交，也不应当作可分享的交付物。
 
-本仓更新后要在 harness 里再跑一次 `setup`，因为 profile 里安装的是插件副本，不是自动热更新的软链。
+本仓更新后要在 harness 里再跑一次 `setup`。本地 `file:` 安装会链接仓库 checkout（可能由 pnpm 做符号/硬链接），但新增或删除文件、profile 组合变化和运行中进程的加载状态都不可靠；重跑 `setup`、重启并在新会话验证是稳妥流程。
 
 独立 harness 默认使用自己的登录态；需要复用全局登录时用显式 `--home`。全局 `web` profile 保持干净，插件不出现在那里。
 

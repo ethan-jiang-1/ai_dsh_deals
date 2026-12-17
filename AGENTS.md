@@ -47,7 +47,8 @@
 - **改之前：** 先找有没有对应的活跃 backlog 卡；用户直派的工作按授权执行，不必为了开卡而开卡。
 - **改之中：** 数字/规则先改 `packages/dsh-deals-butler/src/engine/` 与 `tests/`，再改 `packages/dsh-deals-butler/src/tools/`、`packages/dsh-deals-butler/src/host/`、`packages/dsh-deals-butler/src/client/`，再改 `packages/dsh-deals-butler/presets/deals.patch.yml` 与 `packages/dsh-deals-butler/presets/deals/skills/`；数据结构变了同步改 `docs/DATA-CONTRACT.md`、`docs/EVIDENCE.md` 与夹具。
 - **改之后：** `pnpm test`、`pnpm verify` 必须绿；涉及安装或页面的改动要记录实际验证到的边界，按 `_backlog/methods/bug-to-fix.md` / `_backlog/methods/validation-judgment.md` 处理。
-- **结论去向：** 难以回退的架构/边界取舍写 DSH 原生 Agent Note（`notes/implemented/<class>/yyyy-mm-dd-topic.md`，格式见 [notes/README.md](notes/README.md)），已确认的术语写 `GLOSSARY.md`，机械/局部修复记 `none`。backlog 的 `去向` 只指向真实存在的载体；`待落地` 不是实施授权。
+- **提交与推送：** 没有用户明确要求时不自动 `git commit`；收到提交要求时在当前分支提交并报告提交号。`git push` 必须单独获得明确授权；交付时说明工作树是否干净、是否已提交、是否已推送。
+- **结论去向：** 难以回退的架构/边界取舍写 DSH 原生 Agent Note（`notes/implemented/<class>/yyyy-mm-dd-topic.md`，格式见 [notes/README.md](notes/README.md)），已确认的术语写 `GLOSSARY.md`，机械/局部修复记 `none`。backlog 的 `去向` 只指向真实存在的载体；`待落地` 不是实施授权，自授权例外、内容迭代边界与缺陷通道见 [_backlog/README.md](_backlog/README.md)。
 - **backlog 状态：** 新 issue 文件名 `YYYY-MM-DD-<slug>.md`，`status` 在首字段；`待落地` 需要 `结论倾向：现在做`、非空 `## 验收标准`/`## 方案与取舍`/`## 关闭条件` 与 `去向`；翻 `已结` 前先 `可关闭：是`，再 `git mv` 进 `_archived/settled_issues/` 并更新索引。任何卡的 `待落地` 状态变化时，同步更新 [ROADMAP 的当前阶段](docs/ROADMAP.md#当前阶段)。当前没有冷归档账本；不要承诺 `backlog:gc`。
 - **不要沉默翻转状态。** 用户拍板的事项等用户；不要自行把 `等人拍板` 改掉。
 

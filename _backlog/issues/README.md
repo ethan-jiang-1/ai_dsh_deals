@@ -4,7 +4,7 @@
 
 ## 活跃清单
 
-当前阶段以 [ROADMAP 当前阶段](../../docs/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。
+当前阶段以 [ROADMAP 当前阶段](../../docs/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|

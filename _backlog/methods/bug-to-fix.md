@@ -18,9 +18,9 @@ This repo has several real surfaces. A fix can be green in the engine and broken
 | Surface | First owner | Lowest real boundary | Typical false green |
 |---|---|---|---|
 | Data contract / engine (`packages/dsh-deals-butler/src`) | pure modules + tests | deterministic behavior via `pnpm test` | testing a helper but not the engine entry |
-| Host tools (`src/tools/index.js`, `src/tools/tooling.js`) | DSH tool registration + execution | registered and executed through a real or faithful DSH tool host | calling the execute function directly without registration |
-| Preset / skills | `cordis.patch.yml` + `skills/` | real preset mounting with the 生意管家 preset | YAML parses but plugin does not activate |
-| Client panel (`client.js`) | client module + slots | real client module load and slot registration; rendered check only when browser control exists | node syntax check as proof of rendering |
+| Host tools (`packages/dsh-deals-butler/src/tools/index.js`, `packages/dsh-deals-butler/src/tools/tooling.js`) | DSH tool registration + execution | registered and executed through a real or faithful DSH tool host | calling the execute function directly without registration |
+| Preset / skills ([presets/deals.patch.yml](../../packages/dsh-deals-butler/presets/deals.patch.yml) + [presets/deals/skills/](../../packages/dsh-deals-butler/presets/deals/skills/)) | real preset mounting with the 生意管家 preset | YAML parses but plugin does not activate |
+| Client panel ([src/client/index.js](../../packages/dsh-deals-butler/src/client/index.js)) | client module + slots | real client module load and slot registration; rendered check only when browser control exists | node syntax check as proof of rendering |
 | Bundle installation / DSH version | package manifest + profile | `plugin_manager` install result and actual activation | local import works but package refuses to install |
 | DSH behavior / mechanism | installed DSH docs/source | read the running version; use `cordis_inspect` where available | assuming global `dsh` or remembered API |
 

@@ -278,6 +278,47 @@ function indexProblems(backlogDir, shelf, summary) {
   }
 }
 
+function activeIssueIndexProblems(backlogDir, summary) {
+  const index = join(backlogDir, 'issues', 'README.md')
+  const indexText = readText(index)
+  if (indexText === null) return
+  const rows = new Map()
+  for (const line of normalizeText(indexText).split('\n')) {
+    if (!line.trim().startsWith('|')) continue
+    const cells = line.split('|').slice(1, -1).map((cell) => cell.trim())
+    if (cells.length < 4) continue
+    const link = /^\[[^\]]+\]\(([^)]+)\)$/.exec(cells[0].replaceAll('**', '').replaceAll('`', ''))
+    if (link === null) continue
+    const target = resolve(dirname(index), link[1].split(/[?#]/)[0])
+    rows.set(target, {
+      type: cells[1].replaceAll('**', '').replaceAll('`', '').trim(),
+      status: cells[2].replaceAll('**', '').replaceAll('`', '').trim(),
+      tendency: cells[3].replaceAll('**', '').replaceAll('`', '').trim(),
+    })
+  }
+  for (const name of cardNames(join(backlogDir, 'issues'))) {
+    const file = join(backlogDir, 'issues', name)
+    const row = rows.get(file)
+    if (row === undefined) continue
+    const text = readText(file) ?? ''
+    const fm = parseFrontmatter(text)
+    const header = headerOf(text)
+    if (fm.error || header === null) continue
+    const status = fm.fields.get('status') ?? ''
+    const type = headToken(header.fields.get('类型'))
+    const tendency = headToken(header.fields.get('结论倾向'))
+    if (row.status !== status) {
+      summary.problems.push(`${relative(summary.root, index)}: ${name} 的索引状态「${row.status}」与卡片「${status}」不一致`)
+    }
+    if (type !== '' && row.type !== type) {
+      summary.problems.push(`${relative(summary.root, index)}: ${name} 的索引类型「${row.type}」与卡片「${type}」不一致`)
+    }
+    if (tendency !== '' && row.tendency !== tendency) {
+      summary.problems.push(`${relative(summary.root, index)}: ${name} 的索引结论倾向「${row.tendency}」与卡片「${tendency}」不一致`)
+    }
+  }
+}
+
 function cardNames(dirPath) {
   if (!isDirectory(dirPath)) return []
   return readdirSync(dirPath, { withFileTypes: true })
@@ -608,6 +649,7 @@ export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_D
     indexProblems(backlogDir, shelf, summary)
   }
 
+  activeIssueIndexProblems(backlogDir, summary)
   verifyResearch(backlogDir, summary)
   verifyMethods(backlogDir, summary)
   verifyLinks(backlogDir, summary)

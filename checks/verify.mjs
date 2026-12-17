@@ -417,6 +417,46 @@ function stripFences(text) {
   return output.join('\n')
 }
 
+function activeWaitingIssueCount() {
+  const issuesDir = join(ROOT, '_backlog', 'issues')
+  if (!isDir(issuesDir)) return null
+  let count = 0
+  for (const entry of readdirSync(issuesDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.md') || entry.name === 'README.md') continue
+    const text = read(join(issuesDir, entry.name)) ?? ''
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1]
+    if (frontmatter !== undefined && /^status:\s*"?待落地"?\s*$/m.test(frontmatter)) count += 1
+  }
+  return count
+}
+
+function checkRoadmapPhase() {
+  const roadmap = read(join(ROOT, 'docs', 'ROADMAP.md'))
+  if (roadmap === null) return
+  const lines = roadmap.split(/\r?\n/)
+  const start = lines.findIndex((line) => /^## 当前阶段\s*$/.test(line))
+  if (start === -1) {
+    fail('docs/ROADMAP.md 缺少 ## 当前阶段')
+    return
+  }
+  let end = lines.findIndex((line, index) => index > start && /^## /.test(line))
+  if (end === -1) end = lines.length
+  const section = lines.slice(start + 1, end).join('\n')
+  const match = /活跃 backlog 中 `待落地` 卡为 (\d+) 张/.exec(section)
+  const actual = activeWaitingIssueCount()
+  if (match === null) {
+    fail('docs/ROADMAP.md 的当前阶段缺少“活跃 backlog 中 `待落地` 卡为 N 张”标记')
+    return
+  }
+  if (actual === null) {
+    fail('无法读取 _backlog/issues/ 来核对 ROADMAP 当前阶段')
+    return
+  }
+  if (Number(match[1]) !== actual) {
+    fail(`docs/ROADMAP.md 当前阶段写待落地卡 ${match[1]} 张，但 active issue 中有 ${actual} 张`)
+  }
+}
+
 function checkLinks() {
   const files = walk(ROOT, (file) => file.endsWith('.md'), [])
   for (const file of files) {
@@ -440,6 +480,7 @@ checkLocales()
 checkSkills()
 checkEdges()
 checkDocsAndData()
+checkRoadmapPhase()
 checkLinks()
 checkLayout()
 

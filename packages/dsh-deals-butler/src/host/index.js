@@ -12,9 +12,11 @@ export const name = 'deals-butler'
 export const inject = ['webServer']
 
 /**
- * Resolve the one data folder the owner-only home panel reads. The default is
- * the bundled demo folder so a fresh install has something visible; a real
- * deployment sets `config.dataDir` or `DEALS_DATA_DIR`.
+ * Resolve the one data folder the owner-only home panel reads. It tries the
+ * repo-relative demo folder and then cwd/生意管家 as fallbacks; an installation
+ * moved into a profile should not rely on those, so a deployment sets
+ * `config.dataDir` or `DEALS_DATA_DIR` (the harness start command defaults the
+ * environment to this repository's demo folder).
  *
  * @param {{ dataDir?: string } | undefined} config
  */

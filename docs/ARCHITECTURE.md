@@ -50,7 +50,7 @@ src/engine/{csv,dates,money,rules,data,snapshot}.js
 | 时间感 | preset 内 `time-context`（`@deepseek-ai/dsh-time-context`） | 每步注入可追溯的时间读数；不要让模型凭浏览器或记忆猜日期。 |
 | 只读 fs | `tool-fs`（read true、write/edit/applyPatch/readImage false）+ `tool-fs-search` | 会话可以找文件、读文本，不能改文件；数据参数只允许会话工作区内路径，绝对管理员配置只作受信任默认值。 |
 | 工具面 | `deals-tools` → `@local/dsh-deals-butler/tools` → `src/tools/index.js` | `deals_*` 工具只注册在这个 preset 里；工具输入、计算和渲染由 `src/tools/` 与 `src/engine/` 完成，模型不手算。 |
-| skills | `skill-filesystem` 的 `includeDefaultRoots: false` + `customSkillDirs` → `presets/deals/skills/`；`tool-skill` 按需加载 | 角色技能与仓库/用户技能硬隔离；角色 skills 是 preset 独占，`.agents/skills/` 不进入老板会话。 |
+| skills | `skill-filesystem` 的 `includeDefaultRoots: false` + `customSkillDirs` → `presets/deals/skills/`；`tool-skill` 按需加载 | 角色技能与仓库/用户技能硬隔离；角色 skills 是 preset 独占，`.agents/skills/` 不进入老板会话。`pnpm probe:harness` 在临时项目/用户 root 放诱饵，运行时验证这些默认来源不会泄漏。 |
 | 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建。 |
 | compaction | preset 内隔离 `cordis:group`：`compaction-basic`、`command-compact`、`tool-result-pruner`（`thresholdChars` 8192、head 4096、tail 1024） | 给本角色控制长工具输出和上下文压力；`isolate.compaction` / `isolate.toolResultPruner` 让它只作用于这个 preset。不要把它移到全局或随意删除。 |
 | Host 路由 | `src/host/index.js`：`/deals-butler/snapshot`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；不接受 URL 路径参数，不写回。路由与工具调用同一引擎。 |

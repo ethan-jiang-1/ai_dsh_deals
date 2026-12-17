@@ -87,7 +87,7 @@ pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与
 演示数据在 `deals-workspace/生意管家/`。真实使用时：
 
 - **会话工具**默认读当前会话工作区的 `生意管家/`；也可以用工具参数 `dataDir` 指向工作区内其他相对路径。
-- **首页面板**读插件行配置的 `dataDir`；未配置时读 `DEALS_DATA_DIR`，再回落到演示目录。`tools/harness.mjs start` 在未设置 `DEALS_DATA_DIR` 时会自动指向 `deals-workspace/生意管家/`。插件行 `dataDir` 属于专用 profile 的管理员配置，开发 agent 不手改 profile。它不接受 URL 路径。
+- **首页面板**读插件行配置的 `dataDir`；未配置时读 `DEALS_DATA_DIR`。`tools/harness.mjs start` 在未设置 `DEALS_DATA_DIR` 时会自动指向 `deals-workspace/生意管家/`；直接以 `dsh --profile ...` 启动时请显式设置环境变量或由管理员配置 `dataDir`，不保证能找到演示目录。插件行 `dataDir` 属于专用 profile 的管理员配置，开发 agent 不手改 profile。它不接受 URL 路径。
 - 两边暂时是两个读取面，可能指向不同目录；这是已知缺口，见 [backlog](_backlog/issues/2026-12-17-home-workspace-binding.md)。
 
 字段、金额单位、规则文件、计算公式和快照格式见 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md)；证据与置信度见 [EVIDENCE.md](docs/EVIDENCE.md)；安装、每周节奏与排障见 [OPERATIONS.md](docs/OPERATIONS.md)。
@@ -132,6 +132,8 @@ packages/dsh-deals-butler/
 仓库常驻指令（给接手的 agent）见 [AGENTS.md](AGENTS.md)。术语见 [GLOSSARY.md](GLOSSARY.md)。持久决定见 [notes/](notes/README.md)。
 
 当前交付实际跑过的验证与未验证边界见 [VERIFICATION.md](docs/VERIFICATION.md)。
+
+提交与推送按用户指令：默认不自动 commit；push 必须单独获得明确授权。
 
 ## 边界
 

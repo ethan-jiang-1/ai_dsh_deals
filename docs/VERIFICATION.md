@@ -7,9 +7,9 @@
 | 检查 | 命令 | 结果 |
 |---|---|---|
 | 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 37 项通过（Node 内置测试运行器） |
-| 目录布局、YAML patch 解析与结构、preset、skills 源目录/frontmatter、locale、图标、链接、Agent Notes、backlog | `pnpm verify` | 5 篇 Agent Note、10 张 issue（活跃 8 + 归档 2）、10 个 method 通过 |
+| 目录布局、YAML patch 解析与结构、preset、skills 源目录/frontmatter、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog | `pnpm verify` | 5 篇 Agent Note、10 张 issue（活跃 8 + 归档 2）、10 个 method 通过 |
 | Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（5 篇 implemented） |
-| 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载与实时 skill 发现 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；预设 scope 列出全部随包 skill，来源 `custom`/`filesystem`） |
+| 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；预设 scope 列出全部随包 skill，来源 `custom`/`filesystem`；项目/用户 root 诱饵未泄漏） |
 | 演示三问终端输出 | `node tools/demo.mjs --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
 
 测试覆盖：
@@ -24,6 +24,7 @@
 - harness 拒绝 shipped/既有 profile、不覆盖不完整 profile 目录，以及 `start` 默认/显式 `DEALS_DATA_DIR`。
 - 客户端模块在测试沙箱内注册 `main:deals` 与 `sidebar.panellist:deals`，确认界面文本 key 在 en/zh 字典中；纯 view-model 覆盖商机表缺失/空、全未知、无已发现风险和“已证实风险优先”的主风险选择；ReactDOMServer 组件渲染覆盖刷新失败、非法快照、空数据目录、缺失商机表、待核实风险、健康空态和主风险顺序。
 - Host 只读 resource 的 owner 校验、快照、非法日期、数据目录缺失处理。
+- 门禁反证：临时把 ROADMAP 的 `待落地` 计数改错、把 `_backlog/issues/README.md` 的索引状态改错后，`pnpm verify` / `pnpm backlog:verify` 分别失败；恢复后转绿。
 
 ## 独立 harness 的历史边界
 
@@ -34,13 +35,13 @@
 在临时 `DSH_HOME` 上验证（不涉及当前全局 profile）。现在由 [probes/harness-smoke.mjs](../probes/harness-smoke.mjs) 一条命令复跑：
 
 1. 脚本用 `tools/harness.mjs setup --home <temp> --profile business-butler-smoke` 从 shipped `web` 模板建 profile，安装本仓 bundle 与 [probes/harness-preset-probe](../probes/harness-preset-probe/package.json)。
-2. `--dump-config` 出现 `deals-butler`、`preset-deals`、`deals-tools` 与探针行；安装副本里有 `presets/deals/skills/`。
+2. `--dump-config` 出现 `deals-butler`、`preset-deals`、`deals-tools` 与探针行；安装后的包目录里有 `presets/deals/skills/`。
 3. 以 `--no-open --port 0` 启动，进程输出 `dsh web: http://127.0.0.1:<port>/?token=…`，无激活/模块加载错误。
 4. 探针每 1.5 秒调用 Host `agentPresets.list()`；输出包含 `{"id":"deals","name":"生意管家","broken":null}`，证明 preset 子插件（只读 fs、skills、schedule、ask-user、`deals-*` 工具、compaction）挂载审计通过。
-5. 探针读取 `deals` generation 的 scope，调用 `ctx.skills.list({ scope })`；断言安装后的 DSH 实际列出源目录中的全部 skill（`custom`/`filesystem`），不只是目录存在。
+5. 探针读取 `deals` generation 的 scope，调用 `ctx.skills.list({ scope, cwd })`；断言安装后的 DSH 实际列出源目录中的全部 skill（`custom`/`filesystem`），且 `custom` 集合与源目录一致。smoke 还在临时项目与用户 root 放入诱饵 skill；断言它们不出现在这个 scope，验证 `includeDefaultRoots: false` 的默认来源隔离。
 6. 临时 home、探针、日志与 token 均被删除/不打印。
 
-本轮跑过 `pnpm probe:harness`，结果为 `harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount and live skill discovery (deals broken:null, 4 skills)`。
+本轮跑过 `pnpm probe:harness`，结果为 `harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount, live skill discovery and default-root isolation (deals broken:null, 4 skills)`。
 
 ## 没有验证到的边界
 
@@ -49,6 +50,7 @@
 - **模型在 business preset 中的真实对话**：preset 挂载成功、工具注册存在，但没有执行真实模型回合（本任务没有要求消耗模型凭据做验收，且没有浏览器控制）。模型是否遵守 skills 的措辞规则仍需真实会话观察。
 - **真实业务数据**：演示数据是合成的；真实 Excel/CSV、财务口径与权限未验证。
 - **跨 DSH 版本**：只在运行中的 `0.3.0-rc.2` 及其安装检查上验证；后续 0.3.x/0.4 版本需要重新验证。
+- **`pnpm probe:harness` 的边界**：它验证临时安装、preset 挂载、实时 skill 发现与默认 root 诱饵隔离；不枚举工具清单、不发起已认证的 Host 路由请求、不执行客户端 slot/渲染。工具清单由 `tests/tools/` 覆盖，Host 路由由 `tests/host/` 覆盖，组件逻辑由 `tests/client/` 覆盖；真实页面仍按下方检查单。
 
 ## 复跑方式
 

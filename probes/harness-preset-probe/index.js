@@ -27,7 +27,8 @@ export function apply(ctx) {
       const preset = ctx.agentPresets?.definitions?.get?.('deals')
       const scope = preset?.generation?.key
       if (scope === undefined) throw new Error('deals preset has no live generation scope')
-      const skills = await ctx.skills.list({ scope })
+      const cwd = process.env.DEALS_PROBE_WORKSPACE
+      const skills = await ctx.skills.list({ scope, ...(cwd === undefined ? {} : { cwd }) })
       console.log(`SKILL_PROBE ${JSON.stringify(skills.map((skill) => ({
         name: skill.name,
         source: skill.source,

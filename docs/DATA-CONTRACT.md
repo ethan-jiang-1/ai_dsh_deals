@@ -20,7 +20,7 @@
 ```
 
 - **会话工具**默认读当前会话工作区的 `生意管家/`；工具参数 `dataDir` 可指定工作区内其他相对路径，不能逃出工作区。管理员可在 preset 配置里放绝对 `dataDir`。
-- **首页面板**读插件配置的 `dataDir`；未配置时读环境变量 `DEALS_DATA_DIR`，再回落到仓库演示目录 `deals-workspace/生意管家/`。`tools/harness.mjs start` 未设 `DEALS_DATA_DIR` 时会自动指向这个演示目录。管理员在专用 profile 行的 `dataDir` 用于正式部署，开发 agent 不手改 profile。面板路由不接受请求中的路径参数。
+- **首页面板**读插件配置的 `dataDir`；未配置时读环境变量 `DEALS_DATA_DIR`。`tools/harness.mjs start` 未设 `DEALS_DATA_DIR` 时会自动指向 `deals-workspace/生意管家/`；其他启动方式请显式设置环境变量或由管理员配置 `dataDir`，否则不保证能找到演示目录。管理员在专用 profile 行的 `dataDir` 用于正式部署，开发 agent 不手改 profile。面板路由不接受请求中的路径参数。
 - 这两个读取面目前可能指向不同目录；见 [首页工作区绑定](../_backlog/issues/2026-12-17-home-workspace-binding.md)。
 - 当前只直读 CSV/JSON/Markdown；`.xlsx` 直读未实现，见 [L0 Excel 直读](../_backlog/issues/2026-12-17-l0-xlsx-direct-read.md)。
 
