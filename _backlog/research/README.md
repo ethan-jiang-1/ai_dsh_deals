@@ -49,7 +49,7 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| （暂无活跃研究题） | — |
+| [第一版 UX/UI 原型：老板先看哪三眼](ux-ui-v1-prototype/README.md) | 第一版老板体验、首屏、证据与追问交互的草案 |
 
 归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 

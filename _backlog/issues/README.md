@@ -16,6 +16,7 @@
 | [证据从面板点开真实原文](2026-12-17-evidence-open-original.md) | Feature | 推敲中 | 未定 |
 | [验收指标的记录与统计载体](2026-12-17-acceptance-metrics.md) | Task | 推敲中 | 未定 |
 | [后续内容迭代：框架交付评审遗留](2026-12-17-post-framework-review-iteration.md) | Task | 推敲中 | 未定 |
+| [第一版 UX/UI 原型与界面方向](2026-12-17-ux-ui-v1-prototype.md) | Feature | 推敲中 | 未定 |
 
 已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
 
