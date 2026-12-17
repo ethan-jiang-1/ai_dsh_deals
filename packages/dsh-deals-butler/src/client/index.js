@@ -962,6 +962,64 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function HomeView({ t, data, error, loading, onRefresh }) {
+      const ready = data?.ok === true
+      const unavailable = data?.ok === false
+
+      return h('div', { className: 'dbt-root' },
+        h('style', null, CSS),
+        h('div', { className: 'dbt-shell' },
+          h('header', { className: 'dbt-header' },
+            h('div', { className: 'dbt-heading' },
+              h('div', { className: 'dbt-eyebrow' }, t('eyebrow')),
+              h('div', { className: 'dbt-brandrow' },
+                h('span', { className: 'dbt-mark' }, h(Icon, { size: 22 })),
+                h('h1', { className: 'dbt-title' }, t('title')),
+              ),
+              h('p', { className: 'dbt-subtitle' }, t('subtitle')),
+            ),
+            h('div', { className: 'dbt-header-actions' },
+              h('span', { className: 'dbt-readonly' }, t('readonly')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-button',
+                onClick: onRefresh,
+                disabled: loading,
+              }, loading ? t('refreshing') : t('refresh')),
+            ),
+          ),
+          error
+            ? h('section', { className: 'dbt-card dbt-error', role: 'alert' },
+              h('strong', null, t('loadFailed')),
+              h('p', { className: 'dbt-muted' }, error === 'INVALID_SNAPSHOT' ? t('invalidSnapshot') : error),
+            )
+            : null,
+          loading && data === null
+            ? h('section', { className: 'dbt-card dbt-unavailable', role: 'status', 'aria-live': 'polite' }, t('loading'))
+            : null,
+          unavailable
+            ? h(Unavailable, { data, t })
+            : null,
+          ready
+            ? [
+              h(DataStrip, { key: 'strip', data, t }),
+              h(OverviewCard, { key: 'money', value: data.overview, t }),
+              h(HealthCard, { key: 'risk', value: data.health, t }),
+              h(QuoteCard, { key: 'quote', value: data.quotes, t }),
+              h('footer', { key: 'footer', className: 'dbt-footer' },
+                h('p', null, t('legend')),
+                h('p', null, t('footerNote')),
+                h('p', null, t('footerAgent')),
+              ),
+            ]
+            : null,
+          !ready && !unavailable && !loading && error === null
+            ? h('section', { className: 'dbt-card dbt-unavailable' }, t('loadFailed'))
+            : null,
+        ),
+      )
+    }
+
     function Home({ t }) {
       const [state, setState] = useState({ data: null, error: null, loading: true })
       const load = useCallback(async (signal) => {
@@ -1002,67 +1060,19 @@ window.__ModuleLoader__.load({
         return () => controller.abort()
       }, [load])
 
-      const data = state.data
-      const ready = data?.ok === true
-      const unavailable = data?.ok === false
-
-      return h('div', { className: 'dbt-root' },
-        h('style', null, CSS),
-        h('div', { className: 'dbt-shell' },
-          h('header', { className: 'dbt-header' },
-            h('div', { className: 'dbt-heading' },
-              h('div', { className: 'dbt-eyebrow' }, t('eyebrow')),
-              h('div', { className: 'dbt-brandrow' },
-                h('span', { className: 'dbt-mark' }, h(Icon, { size: 22 })),
-                h('h1', { className: 'dbt-title' }, t('title')),
-              ),
-              h('p', { className: 'dbt-subtitle' }, t('subtitle')),
-            ),
-            h('div', { className: 'dbt-header-actions' },
-              h('span', { className: 'dbt-readonly' }, t('readonly')),
-              h('button', {
-                type: 'button',
-                className: 'dbt-button',
-                onClick: () => { void load(undefined) },
-                disabled: state.loading,
-              }, state.loading ? t('refreshing') : t('refresh')),
-            ),
-          ),
-          state.error
-            ? h('section', { className: 'dbt-card dbt-error', role: 'alert' },
-              h('strong', null, t('loadFailed')),
-              h('p', { className: 'dbt-muted' }, state.error === 'INVALID_SNAPSHOT' ? t('invalidSnapshot') : state.error),
-            )
-            : null,
-          state.loading && state.data === null
-            ? h('section', { className: 'dbt-card dbt-unavailable', role: 'status', 'aria-live': 'polite' }, t('loading'))
-            : null,
-          unavailable
-            ? h(Unavailable, { data, t })
-            : null,
-          ready
-            ? [
-              h(DataStrip, { key: 'strip', data, t }),
-              h(OverviewCard, { key: 'money', value: data.overview, t }),
-              h(HealthCard, { key: 'risk', value: data.health, t }),
-              h(QuoteCard, { key: 'quote', value: data.quotes, t }),
-              h('footer', { key: 'footer', className: 'dbt-footer' },
-                h('p', null, t('legend')),
-                h('p', null, t('footerNote')),
-                h('p', null, t('footerAgent')),
-              ),
-            ]
-            : null,
-          !ready && !unavailable && !state.loading && state.error === null
-            ? h('section', { className: 'dbt-card dbt-unavailable' }, t('loadFailed'))
-            : null,
-        ),
-      )
+      return h(HomeView, {
+        data: state.data,
+        error: state.error,
+        loading: state.loading,
+        onRefresh: () => { void load(undefined) },
+        t,
+      })
     }
 
     return {
       inject: ['slots', 'locale'],
       viewModel: { healthNoRisksMessageKey, primaryRiskOf },
+      components: { HomeView, HealthCard, OverviewCard, QuoteCard, Unavailable },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en: flattenLocale(en), zh: flattenLocale(zh) }), 'deals-butler: dictionaries')
         const t = ctx.locale.bind(NS)

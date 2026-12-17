@@ -1,19 +1,40 @@
 export const name = 'deals-harness-preset-probe'
-export const inject = ['agentPresets']
+export const inject = ['agentPresets', 'skills']
 
 /**
  * Printing the roster from the live Host proves that the preset declarations
- * survived Loader mounting. This package is installed only into the temporary
- * profile created by probes/harness-smoke.mjs.
+ * survived Loader mounting. Printing the skills visible in the deals
+ * generation's scope proves that skill-filesystem discovered the packaged
+ * skill directories, not merely that a directory exists. This package is
+ * installed only into the temporary profile created by
+ * probes/harness-smoke.mjs; it is not part of the product preset.
  */
 export function apply(ctx) {
   const timer = setInterval(async () => {
+    let presets
     try {
-      const presets = await ctx.agentPresets.list()
+      presets = await ctx.agentPresets.list()
       const rows = presets.map((preset) => ({ id: preset.id, name: preset.name ?? null, broken: preset.broken ?? null }))
       console.log(`PRESET_PROBE ${JSON.stringify(rows)}`)
     } catch (error) {
       console.log(`PRESET_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
+      return
+    }
+    try {
+      // DSH 0.3.0-rc.2 exposes no public "skill scope for preset" read. The
+      // test-only probe reads the current registry generation scope so the
+      // skills are listed exactly as an agent using this preset sees them.
+      const preset = ctx.agentPresets?.definitions?.get?.('deals')
+      const scope = preset?.generation?.key
+      if (scope === undefined) throw new Error('deals preset has no live generation scope')
+      const skills = await ctx.skills.list({ scope })
+      console.log(`SKILL_PROBE ${JSON.stringify(skills.map((skill) => ({
+        name: skill.name,
+        source: skill.source,
+        provider: skill.provider,
+      })))}`)
+    } catch (error) {
+      console.log(`SKILL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
     }
   }, 1500)
   ctx.effect(() => () => clearInterval(timer))

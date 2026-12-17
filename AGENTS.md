@@ -9,6 +9,7 @@
 3. 要动 backlog 时读 [_backlog/README.md](_backlog/README.md) 与 [_backlog/AGENTS.md](_backlog/AGENTS.md)；持久决定查 [notes/](notes/README.md) 与 [GLOSSARY.md](GLOSSARY.md)。
 4. 写或改 `docs/` 前读 [docs/AGENTS.md](docs/AGENTS.md)。
 5. 演示数据与测试夹具在 `deals-workspace/`。
+6. 当前阶段（是否允许自行开始内容迭代、活跃卡里有没有 `待落地`）只看 [ROADMAP 的当前阶段](docs/ROADMAP.md#当前阶段)；本文件与其他入口只链接，不复述状态。
 
 ## 目录布局
 
@@ -23,7 +24,7 @@
 | `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
 | `checks/` | 质量门禁；YAML 真解析、preset/技能检查、`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify` |
 | `tests/` | keyless 回归：`engine/`、`tools/`、`host/`、`client/` |
-| `probes/` | 运行态取证：`harness-smoke.mjs` 与 preset 挂载探针 |
+| `probes/` | 运行态取证：`harness-smoke.mjs` 与 preset/skill 发现探针 |
 | `tools/` | `harness.mjs` 独立 harness 启动、`demo.mjs` 终端三问 |
 | `runtime/` | 本地运行残留（默认 `DSH_HOME` = `runtime/harness-home/`），除 README 外 gitignored |
 | `snapshots/` | 可回放的证据资产（当前仅 README） |
@@ -44,23 +45,23 @@
 
 - **框架先于内容。** 先让插件 bundle、独立 harness、preset、工具、skills、client 接口与安装启动闭环；M1/M2/M5 的规则、UI 细节、阈值校准和评审修复按 backlog 迭代，不在框架未成时继续堆内容。
 - **改之前：** 先找有没有对应的活跃 backlog 卡；用户直派的工作按授权执行，不必为了开卡而开卡。
-- **改之中：** 数字/规则先改 `packages/dsh-deals-butler/src/engine/` 与 `tests/`，再改 `packages/dsh-deals-butler/src/tools/`、`src/host/`、`src/client/`，再改 `packages/dsh-deals-butler/presets/deals.patch.yml` 与 `presets/deals/skills/`；数据结构变了同步改 `docs/DATA-CONTRACT.md`、`docs/EVIDENCE.md` 与夹具。
+- **改之中：** 数字/规则先改 `packages/dsh-deals-butler/src/engine/` 与 `tests/`，再改 `packages/dsh-deals-butler/src/tools/`、`packages/dsh-deals-butler/src/host/`、`packages/dsh-deals-butler/src/client/`，再改 `packages/dsh-deals-butler/presets/deals.patch.yml` 与 `packages/dsh-deals-butler/presets/deals/skills/`；数据结构变了同步改 `docs/DATA-CONTRACT.md`、`docs/EVIDENCE.md` 与夹具。
 - **改之后：** `pnpm test`、`pnpm verify` 必须绿；涉及安装或页面的改动要记录实际验证到的边界，按 `_backlog/methods/bug-to-fix.md` / `_backlog/methods/validation-judgment.md` 处理。
 - **结论去向：** 难以回退的架构/边界取舍写 DSH 原生 Agent Note（`notes/implemented/<class>/yyyy-mm-dd-topic.md`，格式见 [notes/README.md](notes/README.md)），已确认的术语写 `GLOSSARY.md`，机械/局部修复记 `none`。backlog 的 `去向` 只指向真实存在的载体；`待落地` 不是实施授权。
-- **backlog 状态：** 新 issue 文件名 `YYYY-MM-DD-<slug>.md`，`status` 在首字段；`待落地` 需要 `结论倾向：现在做`、非空 `## 验收标准`/`## 方案与取舍`/`## 关闭条件` 与 `去向`；翻 `已结` 前先 `可关闭：是`，再 `git mv` 进 `_archived/settled_issues/` 并更新索引。当前没有冷归档账本；不要承诺 `backlog:gc`。
+- **backlog 状态：** 新 issue 文件名 `YYYY-MM-DD-<slug>.md`，`status` 在首字段；`待落地` 需要 `结论倾向：现在做`、非空 `## 验收标准`/`## 方案与取舍`/`## 关闭条件` 与 `去向`；翻 `已结` 前先 `可关闭：是`，再 `git mv` 进 `_archived/settled_issues/` 并更新索引。任何卡的 `待落地` 状态变化时，同步更新 [ROADMAP 的当前阶段](docs/ROADMAP.md#当前阶段)。当前没有冷归档账本；不要承诺 `backlog:gc`。
 - **不要沉默翻转状态。** 用户拍板的事项等用户；不要自行把 `等人拍板` 改掉。
 
 ## 命令
 
 ```sh
-pnpm install                   # 门禁开发依赖（YAML 解析）
+pnpm install                   # 根 devDependencies：门禁用的 YAML 与组件测试用的 React/ReactDOM
 pnpm test
 pnpm verify
 pnpm notes:verify
 pnpm check                     # test + verify
 pnpm backlog:verify
 pnpm backlog:next-bug-id
-pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载探针（需 DSH）
+pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载与实时 skill 发现（需 DSH）
 node tools/demo.mjs --asOf 2026-12-17
 node tools/harness.mjs setup
 node tools/harness.mjs start
@@ -74,9 +75,9 @@ node tools/harness.mjs start
 |---|---|---|
 | 表格字段/解析 | `packages/dsh-deals-butler/src/engine/table-specs.js`、`.../data.js`、`.../records.js` | `docs/DATA-CONTRACT.md`、`deals-workspace/`、`tests/engine/` |
 | 算账/风险规则 | `packages/dsh-deals-butler/src/engine/` 的 `overview.js`、`health.js`、`quote.js`、`rules.js`、`risks.js` | 规则 JSON、假设文本、render、测试 |
-| 新工具 | `packages/dsh-deals-butler/src/tools/`、`packages/dsh-deals-butler/presets/deals.patch.yml` 的 `deals-tools` 行、工具说明 | 测试、skills、文档、验证范围 |
-| 新 skill | `packages/dsh-deals-butler/presets/deals/skills/<name>/SKILL.md` | `pnpm verify` 的 skills 检查、对应 issue/Agent Note |
-| 首页/面板 | `packages/dsh-deals-butler/src/client/index.js`、`packages/dsh-deals-butler/src/host/index.js`、`packages/dsh-deals-butler/src/engine/home.js` | 主题 token、locale、README、手动页面验证 |
+| 新工具 | `packages/dsh-deals-butler/src/tools/tooling.js`（必要时 `render.js`）；`tests/tools/tooling.test.js` | **不用改** preset 的 `deals-tools` 行（它挂载整个工具插件）；必须更新测试里的精确工具清单、权限/渲染测试、`docs/OPERATIONS.md` 工具表、包 README/ARCHITECTURE 与相关 skills。 |
+| 新 skill | `packages/dsh-deals-butler/presets/deals/skills/<name>/SKILL.md` | `pnpm verify` 自动校验新目录与 frontmatter；`pnpm probe:harness` 实时验证安装后 DSH 能发现；只有把它列为强制必备时才改 `checks/verify.mjs` 的 `required`；同步文档、卡/Note。 |
+| 首页/面板 | `packages/dsh-deals-butler/src/client/index.js`、`packages/dsh-deals-butler/src/host/index.js`、`packages/dsh-deals-butler/src/engine/home.js`、`tests/client/view-render.test.js` | 主题 token、locale、README；补纯视图与 React 组件渲染测试，并按 [首页浏览器检查单](docs/VERIFICATION.md#首页浏览器检查单) 在真实页面验收。没有浏览器控制时只能标“视觉未验证”，不能宣称已完成。 |
 | 安装/DSH 版本 | `packages/dsh-deals-butler/package.json` 的 `engines.dsh`、`packages/dsh-deals-butler/cordis.patch.yml`、`packages/dsh-deals-butler/presets/deals.patch.yml` | 用运行版本核对、重新安装验证 |
 | backlog/流程 | `_backlog/AGENTS.md`、`_backlog/README.md` | 索引、checks/backlog.mjs 检查 |
 

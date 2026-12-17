@@ -10,7 +10,7 @@ Status: implemented
 
 V0.1 增加一个 owner-only 的精确只读 HTTP 资源路由 `/deals-butler/snapshot`。Host 端调用同一套引擎，返回结构化三问结果；面板只渲染，不计算、不接受路径参数。数据目录由插件行配置、`DEALS_DATA_DIR` 或演示默认值决定。
 
-路由只接受 GET；不为这一个只读查询引入 Typert Remote 或新的业务服务，也不把它扩成第二套通用 API。
+路由只提供只读语义：DSH 的 resource 路由提供 GET/HEAD（HEAD 无 body），不接受写方法；不为这一个只读查询引入 Typert Remote 或新的业务服务，也不把它扩成第二套通用 API。
 
 ## Alternatives considered
 

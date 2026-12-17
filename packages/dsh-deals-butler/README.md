@@ -52,4 +52,4 @@ pnpm test
 pnpm verify
 ```
 
-`pnpm test` 覆盖仓库 `tests/` 下的 CSV、金额/比例、M1/M2/M5、原文校验降级、周快照与工具参数边界；`pnpm verify` 检查目录布局、bundle/preset、skills、locale、图标、client 边界、链接、Agent Notes 与 backlog。
+`pnpm test` 覆盖仓库 `tests/` 下的 CSV、金额/比例、M1/M2/M5、原文校验降级、周快照、工具参数边界与客户端视图/组件渲染；`pnpm verify` 检查目录布局、bundle/preset、skills 源目录、locale、图标、client 边界、链接、Agent Notes 与 backlog。真实 harness 的 preset 与 skill 发现由根目录 `pnpm probe:harness` 验证。

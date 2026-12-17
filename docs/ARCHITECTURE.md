@@ -53,10 +53,10 @@ src/engine/{csv,dates,money,rules,data,snapshot}.js
 | skills | `skill-filesystem` 的 `includeDefaultRoots: false` + `customSkillDirs` → `presets/deals/skills/`；`tool-skill` 按需加载 | 角色技能与仓库/用户技能硬隔离；角色 skills 是 preset 独占，`.agents/skills/` 不进入老板会话。 |
 | 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建。 |
 | compaction | preset 内隔离 `cordis:group`：`compaction-basic`、`command-compact`、`tool-result-pruner`（`thresholdChars` 8192、head 4096、tail 1024） | 给本角色控制长工具输出和上下文压力；`isolate.compaction` / `isolate.toolResultPruner` 让它只作用于这个 preset。不要把它移到全局或随意删除。 |
-| Host 路由 | `src/host/index.js`：`/deals-butler/snapshot`，只接受 GET，仅 owner | 首页只读三问快照；不接受 URL 路径参数，不写回。路由与工具调用同一引擎。 |
+| Host 路由 | `src/host/index.js`：`/deals-butler/snapshot`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；不接受 URL 路径参数，不写回。路由与工具调用同一引擎。 |
 | client UI | `src/client/index.js` + `src/client` 导出 | 注册 `main` 面板与 `sidebar.panellist` 入口；只用主题 token 与双语字典，不读本地文件、不注入脚本/iframe。 |
 | 工作区与存储 | `src/engine/data.js`、`safe-path.js`、`snapshot.js`；`deals-workspace/` | 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界。 |
-| 独立 harness | `tools/harness.mjs`、`runtime/harness-home/`、`tools/README.md` | 从 shipped `web` 模板建专用 profile 并总是用单独 `DSH_HOME` 启动；不碰全局 profile。shipped profile 与既有 profile 默认拒绝，除非显式 `--reuse-existing`（默认隔离 home 自己除外）。 |
+| 独立 harness | `tools/harness.mjs`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
 
 ### compaction 为什么保留
 
@@ -172,8 +172,8 @@ snapshots/                  可回放的证据资产
 ## 验证层级与已知限制
 
 - `pnpm test` 跑 `tests/` 下引擎、工具、Host 与 client 的 keyless 回归（Node 内置测试运行器）。
-- `pnpm verify` 跑目录布局、YAML patch 结构、bundle 元数据、preset、自动发现的技能、locale、图标、客户端存在性、外部依赖边界、本地链接、Agent Notes 与 backlog 形状。
-- `pnpm probe:harness` 在临时 `DSH_HOME` 里实际安装、导出配置、启动并读取 Host preset roster；它是独立探针，不在默认 `pnpm check` 里。
+- `pnpm verify` 跑目录布局、YAML patch 结构、bundle 元数据、preset、skills 源目录/frontmatter、locale、图标、客户端存在性、外部依赖边界、本地链接、Agent Notes 与 backlog 形状。
+- `pnpm probe:harness` 在临时 `DSH_HOME` 里实际安装、导出配置、启动，读取 Host preset roster 与 deals generation scope 的 skill 发现结果；它是独立探针，不在默认 `pnpm check` 里。
 - 安装/挂载和真实 UI 渲染要在独立 harness/profile 中观察；在没有浏览器控制的会话里，不能把「文件写好了」说成「页面已验证」。
 - 当前未做的：`.xlsx` 直读、邮箱/飞书接入、会话工作区绑定、证据点击原文、采纳/点击指标、schedule 自动创建、对外文件生成。
 

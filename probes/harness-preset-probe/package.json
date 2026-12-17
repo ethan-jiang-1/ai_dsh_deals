@@ -1,9 +1,9 @@
 {
   "name": "@local/deals-harness-probe",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
-  "description": "Probe bundle used by probes/harness-smoke.mjs to read the preset roster through the Host API.",
+  "description": "Probe bundle used by probes/harness-smoke.mjs to read the preset roster and preset-scoped skill catalog through the Host API.",
   "main": "./index.js",
   "exports": {
     ".": "./index.js"

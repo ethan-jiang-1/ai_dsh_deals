@@ -6,10 +6,10 @@
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 引擎/工具/客户端/路由/门禁守卫测试 | `pnpm test` | 31 项通过（Node 内置测试运行器） |
-| 目录布局、YAML patch 解析与结构、preset、自动发现 skills、locale、图标、链接、Agent Notes、backlog | `pnpm verify` | 5 篇 Agent Note、10 张 issue、10 个 method 通过 |
+| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 37 项通过（Node 内置测试运行器） |
+| 目录布局、YAML patch 解析与结构、preset、skills 源目录/frontmatter、locale、图标、链接、Agent Notes、backlog | `pnpm verify` | 5 篇 Agent Note、10 张 issue（活跃 8 + 归档 2）、10 个 method 通过 |
 | Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（5 篇 implemented） |
-| 临时 `DSH_HOME` 的安装、导出、启动与 preset 挂载 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`） |
+| 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载与实时 skill 发现 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；预设 scope 列出全部随包 skill，来源 `custom`/`filesystem`） |
 | 演示三问终端输出 | `node tools/demo.mjs --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
 
 测试覆盖：
@@ -22,20 +22,14 @@
 - 工具注册、参数边界、工作区外 `dataDir` 拒绝。
 - 风险登记表、由登记表数量推导的阈值上限与规则域校验。
 - harness 拒绝 shipped/既有 profile、不覆盖不完整 profile 目录，以及 `start` 默认/显式 `DEALS_DATA_DIR`。
-- 客户端模块在测试沙箱内注册 `main:deals` 与 `sidebar.panellist:deals`，确认界面文本 key 在 en/zh 字典中；纯 view-model 覆盖商机表缺失/空、全未知、无已发现风险和“已证实风险优先”的主风险选择。
-- Host 路由的 owner 校验、GET 快照、非法日期、数据目录缺失处理。
+- 客户端模块在测试沙箱内注册 `main:deals` 与 `sidebar.panellist:deals`，确认界面文本 key 在 en/zh 字典中；纯 view-model 覆盖商机表缺失/空、全未知、无已发现风险和“已证实风险优先”的主风险选择；ReactDOMServer 组件渲染覆盖刷新失败、非法快照、空数据目录、缺失商机表、待核实风险、健康空态和主风险顺序。
+- Host 只读 resource 的 owner 校验、快照、非法日期、数据目录缺失处理。
 
-## 当前 Web profile 的状态
+## 独立 harness 的历史边界
 
-开发早期为了验证注册形态，曾用 `plugin_manager` 把本 bundle 临时装进当前 `web` profile。用户明确要求：这是插件，插件必须提供自己的独立 harness，不能触碰全局 DSH；因此已执行 `plugin_manager remove_bundle @local/dsh-deals-butler`。结果：
+开发早期曾为验证注册形态，把 bundle 临时装进全局 `web` profile，随后用 `plugin_manager remove_bundle @local/dsh-deals-butler` 卸载并清理。那是历史操作；当前交付形态是仓库根 `tools/harness.mjs` 提供的独立 harness，不依赖全局 profile。历史与长期决定见 [插件交付自己的 harness](../notes/implemented/process/2026-12-17-plugin-provides-own-harness.md)。
 
-- `web` profile 的 `package.json` 已不再引用本 bundle；
-- DSH 对卸载返回 `restart-required`（运行中的进程可能仍保留旧注册，需重启 DSH 才会完全消失）；
-- 没有在未获授权的 profile 里留下本 bundle。
-
-交付形态不是向全局 `web` profile 安装，而是仓库根的 `tools/harness.mjs`：默认建立隔离的 `runtime/harness-home/`（独立 `DSH_HOME`）与专用 `business-butler` profile，再安装本包。
-
-## 独立 harness 的安装、启动与 preset 挂载
+## 独立 harness 的安装、启动、preset 与 skill 发现
 
 在临时 `DSH_HOME` 上验证（不涉及当前全局 profile）。现在由 [probes/harness-smoke.mjs](../probes/harness-smoke.mjs) 一条命令复跑：
 
@@ -43,14 +37,15 @@
 2. `--dump-config` 出现 `deals-butler`、`preset-deals`、`deals-tools` 与探针行；安装副本里有 `presets/deals/skills/`。
 3. 以 `--no-open --port 0` 启动，进程输出 `dsh web: http://127.0.0.1:<port>/?token=…`，无激活/模块加载错误。
 4. 探针每 1.5 秒调用 Host `agentPresets.list()`；输出包含 `{"id":"deals","name":"生意管家","broken":null}`，证明 preset 子插件（只读 fs、skills、schedule、ask-user、`deals-*` 工具、compaction）挂载审计通过。
-5. 临时 home、探针、日志与 token 均被删除/不打印。
+5. 探针读取 `deals` generation 的 scope，调用 `ctx.skills.list({ scope })`；断言安装后的 DSH 实际列出源目录中的全部 skill（`custom`/`filesystem`），不只是目录存在。
+6. 临时 home、探针、日志与 token 均被删除/不打印。
 
-本轮跑过 `pnpm probe:harness`，结果为 `harness-smoke: ok — isolated setup, dump-config, Web startup and preset mount (deals broken:null)`。
+本轮跑过 `pnpm probe:harness`，结果为 `harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount and live skill discovery (deals broken:null, 4 skills)`。
 
 ## 没有验证到的边界
 
-- **页面实际视觉**：当前环境没有浏览器控制，未对三问首页做截图、浅色/深色或窄屏视觉走查；只验证了客户端模块在测试沙箱中的 slot 注册与字典检查。页面样式以主题 token 编写，但这不等于视觉已验证。
-- **通过已认证浏览器 cookie 请求 `/deals-butler/snapshot`**：路由处理函数由单测覆盖，Host 插件行 active；没有用浏览器会话实际 GET 该路由。
+- **页面实际视觉**：当前环境没有浏览器控制，未对三问首页做截图、浅色/深色或窄屏视觉走查；组件渲染测试和测试沙箱检查不等于视觉已验证。页面样式以主题 token 编写，真实页面的检查单见下文。
+- **通过已认证浏览器 cookie 请求 `/deals-butler/snapshot`**：路由处理函数由单测覆盖，Host 插件行 active；没有用浏览器会话实际请求该只读 resource（GET/HEAD）。
 - **模型在 business preset 中的真实对话**：preset 挂载成功、工具注册存在，但没有执行真实模型回合（本任务没有要求消耗模型凭据做验收，且没有浏览器控制）。模型是否遵守 skills 的措辞规则仍需真实会话观察。
 - **真实业务数据**：演示数据是合成的；真实 Excel/CSV、财务口径与权限未验证。
 - **跨 DSH 版本**：只在运行中的 `0.3.0-rc.2` 及其安装检查上验证；后续 0.3.x/0.4 版本需要重新验证。
@@ -58,7 +53,7 @@
 ## 复跑方式
 
 ```sh
-pnpm install                    # 根 devDependency：YAML 解析门禁（插件运行时无依赖）
+pnpm install                    # 根 devDependencies：YAML 门禁、React/ReactDOM 组件测试（插件运行时无依赖）
 pnpm check                      # test + verify
 pnpm test
 pnpm verify
@@ -66,4 +61,22 @@ pnpm probe:harness              # 需要已安装 DSH；用临时 DSH_HOME 验�
 node tools/demo.mjs --asOf 2026-12-17
 ```
 
-独立 harness 的建立/启动/preset 挂载由 `pnpm probe:harness` 复跑，不包含在 `pnpm verify` 中（需要真实 DSH）；后续改 bundle 清单、preset、skills 或工具目录时重跑。浏览器像素、真模型会话和真实业务数据仍需另验；无浏览器控制时如实记录「未做视觉验证」。
+独立 harness 的建立/启动/preset 挂载与实时 skill 发现由 `pnpm probe:harness` 复跑，不包含在 `pnpm verify` 中（需要真实 DSH）；后续改 bundle 清单、preset、skills 或工具目录时重跑。浏览器像素、真模型会话和真实业务数据仍需另验；无浏览器控制时如实记录「未做视觉验证」。
+
+## 首页浏览器检查单
+
+> 仅在能操作真实浏览器时执行。`pnpm test` 的 ReactDOMServer 测试和测试沙箱注册检查不是页面视觉验证；没有浏览器控制时不要把任何 mock 渲染当作通过。打开已有的认证页面/浏览器，不从 shell 启动另一个浏览器，不改 HOME，不读取个人浏览器配置；不要在记录里写入 token。
+
+前置：`node tools/harness.mjs setup`，需要时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`，再 `node tools/harness.mjs start`；在打印的本机 URL 中打开页面。为缺表/空目录场景准备一个临时数据副本，不要改仓库夹具。
+
+1. **入口与基本框架**：侧栏出现「生意管家」；首屏标题、副标题、只读标记、刷新按钮可见；控制台没有 slot 注册或渲染错误。
+2. **数据栏**：显示 asOf、季度、生成时间与数据目录；点击刷新不丢失页面。
+3. **三问卡片**：钱够不够、哪单要出事、这笔报价能不能接三张卡都在；证据、假设、数据源可以展开。
+4. **商机表缺失**：用缺少 `销售/商机表.csv` 的临时数据目录重启；健康卡应说明读不到该表，且不能出现「已读材料中未发现已证实的风险」这句；原先的未知/待核实仍应有说明。
+5. **风险状态**：演示数据上确认待核实区可见；有已证实风险的商机把已证实项放在主风险位置，推断/待核实项进入次级列表；无已读商机时不显示「无风险」。
+6. **空数据目录**：指向不含 `销售/` 的临时目录重启；页面显示无数据目录/空数据提示，不崩溃。
+7. **刷新失败**：在浏览器 DevTools 设为 offline 后点刷新；错误卡出现，报错不会伪装成成功，已有的数据不会被标记为新数据。
+8. **主题与视角**：若当前 Web 有浅色/深色切换，两种主题都检查；窄视口下文本和按钮不横向溢出、不被遮挡。没有主题切换时记录不能检查，不默认通过。
+9. **记录**：写明日期、DSH 版本、数据目录（不含真实经营数据）、执行过的步骤、结果、截图或观察记录（不含 token）。有未做项就写「未做」，不争辩为已通过。
+
+本轮开发环境没有浏览器控制；该检查单尚未执行，因此当前结论仍是「组件逻辑有可复跑测试，页面视觉未验证」。

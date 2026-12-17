@@ -8,7 +8,7 @@
 
 它不是一个聊天框，也不是一堆仪表盘：数字由确定性代码计算，每条判断带出处与置信度，读不到就明说读不到。V0.1 只读、只判断，不写回 CRM/财务/邮箱，不发邮件，不提交标书，也不生成对外文件。
 
-> **当前阶段（2026-12-17）：** 两层框架骨架已交付；活跃 backlog 中没有 `待落地` 卡。除用户直派的新任务外，下一轮先做澄清/证据，不自动开始内容迭代。
+> 当前阶段与下一步只从 [ROADMAP 的「当前阶段」](docs/ROADMAP.md#当前阶段) 读；本文件不复述状态。
 
 ## 当前交付
 
@@ -58,16 +58,16 @@ node tools/demo.mjs --asOf 2026-12-17
 ### 开发验证
 
 ```sh
-pnpm install                 # 首次运行：装门禁用的 YAML devDependency（插件运行时无依赖）
-pnpm test                    # 引擎、工具、快照的确定性测试
-pnpm verify                  # 目录布局、YAML patch 结构、preset、技能、locale、图标、链接、notes、backlog
+pnpm install                 # 首次运行：装门禁用的 YAML 与组件测试用 React/ReactDOM（插件运行时无依赖）
+pnpm test                    # 引擎、工具、快照与客户端组件渲染的确定性测试
+pnpm verify                  # 目录布局、YAML patch 结构、preset、skills 源目录、locale、图标、链接、notes、backlog
 pnpm notes:verify            # DSH 原生 Agent Note 生命周期/类别/格式门禁
 pnpm check                   # test + verify 的完整本地门禁
 pnpm backlog:verify          # 只检查 backlog 结构
-pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载探针（需要已安装 DSH）
+pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与实时 skill 发现（需要已安装 DSH）
 ```
 
-`pnpm verify` 与 `pnpm test` 不能替代真安装与真页面观察；当前环境若没有浏览器控制，页面渲染的结论只能标为未验证。
+`pnpm verify` 与 `pnpm test` 不能替代真安装与真页面观察；当前环境若没有浏览器控制，页面渲染的结论只能标为未验证。真实页面按 [首页浏览器检查单](docs/VERIFICATION.md#首页浏览器检查单) 逐项检查。
 
 ## 为什么是这个结构
 
@@ -101,7 +101,7 @@ pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载探
 | `docs/` | 现行产品、架构、数据、证据、运营、路线图与验证记录 |
 | `notes/` | DSH 原生 Agent Notes：持久决定、被否决的方案与代价 |
 | `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
-| `checks/` | 质量门禁：布局、YAML patch、bundle/preset、自动发现技能、链接、notes、backlog |
+| `checks/` | 质量门禁：布局、YAML patch、bundle/preset、skills 源目录、链接、notes、backlog |
 | `tests/` | keyless 回归：引擎/工具/Host/client |
 | `probes/` | 运行态探针：已有 harness smoke 与 preset 挂载探针 |
 | `tools/` | 独立 harness 启动与终端演示 |

@@ -5,14 +5,15 @@
  * It creates a throwaway DSH_HOME under the system temp directory, creates a
  * dedicated profile through tools/harness.mjs, installs this repo's bundle and
  * probes/harness-preset-probe, checks the composed config, starts the Web app
- * on a random port, and waits for the live Host preset roster. It never touches
- * the repository runtime home or a user's DSH profile.
+ * on a random port, and waits for the live Host preset roster plus the skill
+ * catalog in the deals generation scope. It never touches the repository
+ * runtime home or a user's DSH profile.
  *
  *   pnpm probe:harness
  *   pnpm probe:harness -- --keep
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,6 +22,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.mjs')
 const probePlugin = join(repoRoot, 'probes', 'harness-preset-probe')
+const sourceSkillsDir = join(repoRoot, 'packages', 'dsh-deals-butler', 'presets', 'deals', 'skills')
 const profile = 'business-butler-smoke'
 const keep = process.argv.includes('--keep')
 const timeoutMs = Number(process.env.HARNESS_SMOKE_TIMEOUT_MS ?? 60000)
@@ -32,6 +34,7 @@ let server
 let stdoutText = ''
 let stderrText = ''
 let failure = null
+let expectedSkillCount = 0
 
 function redact(text) {
   return String(text).replace(/token=[^\s&]+/g, 'token=<redacted>')
@@ -39,6 +42,18 @@ function redact(text) {
 
 function tail(text, lines = 30) {
   return redact(String(text)).split('\n').slice(-lines).join('\n')
+}
+
+function latestJsonLine(text, prefix) {
+  const lines = String(text).split('\n').filter((line) => line.startsWith(`${prefix} `))
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    try {
+      return JSON.parse(lines[index].slice(prefix.length + 1))
+    } catch {
+      // An incomplete final line while the probe is writing is ignored.
+    }
+  }
+  return undefined
 }
 
 function run(label, command, args) {
@@ -85,6 +100,12 @@ async function main() {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('HARNESS_SMOKE_TIMEOUT_MS 必须是正数毫秒')
   if (!existsSync(harnessTool)) throw new Error(`缺少 ${harnessTool}`)
   if (!existsSync(probePlugin)) throw new Error(`缺少 ${probePlugin}`)
+  const expectedSkills = readdirSync(sourceSkillsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+  if (expectedSkills.length === 0) throw new Error('源 skill 目录为空，无法验证 DSH skill 发现')
+  expectedSkillCount = expectedSkills.length
 
   run('创建临时 harness', process.execPath, [
     harnessTool,
@@ -119,37 +140,38 @@ async function main() {
 
   const deadline = Date.now() + timeoutMs
   let deals
+  let skillRows
   while (Date.now() < deadline) {
-    const line = stdoutText
-      .split('\n')
-      .find((candidate) => candidate.startsWith('PRESET_PROBE '))
-    if (line !== undefined) {
-      let rows
-      try {
-        rows = JSON.parse(line.slice('PRESET_PROBE '.length))
-      } catch {
-        rows = undefined
-      }
-      if (Array.isArray(rows)) {
-        const row = rows.find((candidate) => candidate?.id === 'deals')
-        if (row !== undefined) {
-          deals = row
-          break
-        }
-      }
+    const presets = latestJsonLine(stdoutText, 'PRESET_PROBE')
+    if (Array.isArray(presets)) {
+      deals = presets.find((candidate) => candidate?.id === 'deals')
+    }
+    const skills = latestJsonLine(stdoutText, 'SKILL_PROBE')
+    if (Array.isArray(skills)) skillRows = skills
+    if (deals !== undefined && skillRows !== undefined) {
+      break
     }
     if (!serverRunning()) {
       const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
-      throw new Error(`harness 进程在 preset 就绪前退出：\n${tail(detail)}`)
+      throw new Error(`harness 进程在 preset/skill 就绪前退出：\n${tail(detail)}`)
     }
     await sleep(250)
   }
-  if (deals === undefined) {
+  if (deals === undefined || skillRows === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
-    throw new Error(`等待 preset 就绪超时（${timeoutMs}ms）：\n${tail(detail)}`)
+    const missing = deals === undefined ? 'preset roster' : 'deals skill discovery'
+    throw new Error(`等待 ${missing} 超时（${timeoutMs}ms）：\n${tail(detail)}`)
   }
   if (deals.broken !== null) throw new Error(`preset deals 挂载失败：${String(deals.broken)}`)
   if (deals.name !== '生意管家') throw new Error(`preset deals 名称不符：期望 生意管家，实际 ${String(deals.name)}`)
+  const discovered = new Map(skillRows.map((skill) => [skill.name, skill]))
+  for (const name of expectedSkills) {
+    const skill = discovered.get(name)
+    if (skill === undefined) throw new Error(`deals preset 没有发现 skill：${name}；实际发现：${[...discovered.keys()].join('、') || '无'}`)
+    if (skill.source !== 'custom' || skill.provider !== 'filesystem') {
+      throw new Error(`skill ${name} 来自错误来源：${String(skill.source)}/${String(skill.provider)}`)
+    }
+  }
   if (!stdoutText.includes('dsh web:')) throw new Error('没有观察到 dsh web: 启动横幅')
   if (/did not activate|ERR_MODULE_NOT_FOUND/.test(stdoutText + stderrText)) {
     throw new Error('启动输出包含激活或模块加载错误')
@@ -158,7 +180,7 @@ async function main() {
 
 try {
   await main()
-  console.log('harness-smoke: ok — isolated setup, dump-config, Web startup and preset mount (deals broken:null)')
+  console.log(`harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount and live skill discovery (deals broken:null, ${expectedSkillCount} skills)`)
 } catch (error) {
   failure = error
   console.error(`harness-smoke: failed — ${redact(error instanceof Error ? error.message : String(error))}`)
