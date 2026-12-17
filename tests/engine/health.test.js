@@ -5,9 +5,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.js'
+import { RISK_DEFINITIONS } from '../../packages/dsh-deals-butler/src/engine/risks.js'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 const AS_OF = '2026-12-17'
+
+test('every registered M2 risk is evaluated for every opportunity in registry order', async () => {
+  const result = await runHealth(DEMO, { asOf: AS_OF })
+  const expectedIds = RISK_DEFINITIONS.map((definition) => definition.id)
+  const expectedLabels = RISK_DEFINITIONS.map((definition) => definition.label)
+  for (const opportunity of result.opportunities) {
+    assert.deepEqual(opportunity.risks.map((risk) => risk.id), expectedIds)
+    assert.deepEqual(opportunity.risks.map((risk) => risk.label), expectedLabels)
+  }
+})
 
 test('M2 demo finds the expected flags and keeps insufficient deals as 待核实', async () => {
   const result = await runHealth(DEMO, { asOf: AS_OF })

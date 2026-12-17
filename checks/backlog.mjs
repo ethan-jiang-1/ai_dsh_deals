@@ -22,6 +22,7 @@ const ACTIVE_BUG_STATES = new Set(['排查中', '修复就绪', '修复落地', 
 const ARCHIVED_BUG_STATES = new Set(['已修', '待修'])
 const ISSUE_TYPES = new Set(['未定', 'Feature', 'Task'])
 const TENDENCIES = new Set(['未定', '现在做', '以后做', '不做', '并入已有'])
+const EXIT_TENDENCIES = new Set(['以后做', '不做', '并入已有'])
 const DISPOSITIONS = ['none', 'rejected', 'proposed', 'implemented', 'deferred']
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ISSUE_FILE_RE = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
@@ -378,6 +379,9 @@ function verifyIssueCard(problem, file, shelfName, allowedStates, backlogDir) {
   const tendency = headToken(header.fields.get('结论倾向'))
   if (tendency && !TENDENCIES.has(tendency)) {
     problem(`结论倾向「${tendency}」不在闭集 未定/现在做/以后做/不做/并入已有 内`)
+  }
+  if (status && ACTIVE_ISSUE_STATES.has(status) && tendency && EXIT_TENDENCIES.has(tendency)) {
+    problem(`活跃 issue 的结论倾向「${tendency}」是出口；应改为 未定/现在做 或按 已结 归档`)
   }
   const canClose = header.fields.get('可关闭')
   if (canClose !== undefined && canClose !== '是' && canClose !== '否') problem('可关闭 必须是 是/否')

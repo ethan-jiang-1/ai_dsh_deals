@@ -373,12 +373,6 @@ function checkDocsAndData() {
     'GLOSSARY.md',
     'notes/README.md',
     'notes/AGENTS.md',
-    'notes/implemented/architecture/2026-12-17-numbers-run-in-code.md',
-    'notes/implemented/architecture/2026-12-17-read-only-until-v1.md',
-    'notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md',
-    'notes/implemented/process/2026-12-17-dsh-native-notes-and-gates.md',
-    'notes/implemented/process/2026-12-17-plugin-provides-own-harness.md',
-    'notes/implemented/process/2026-12-17-harness-authorization-boundary.md',
   ]) {
     if (!existsSync(join(ROOT, file))) fail(`缺少文档：${file}`)
   }

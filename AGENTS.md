@@ -33,7 +33,7 @@
 ## 技术硬约束
 
 1. **数字必须由代码算。** 引擎用整数分/基点；不要引入浮点金额或比例路径；不要让模型心算或把估算写进结论。改算法时同步改 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md) 与测试。
-2. **只读边界。** V0.1 不写 CRM/财务/邮箱，不发消息、不生成对外文件。唯一写入口是 `deals_snapshot` → `快照/`。不要在 preset 中打开 fs write/edit/bash 或引入会对外发送的工具。
+2. **只读边界。** V0.1 不写 CRM/财务/邮箱，不向客户或外部发送消息、不生成对外文件。业务数据只读；本地文件写入只有 `deals_snapshot` → `快照/`。Host 的 schedule 工具可在用户明确要求时创建/修改定时任务，它不是业务数据写回；不要在 preset 中打开 fs write/edit/bash 或引入会对外发送的工具。
 3. **证据与降级。** 风险只有在原文摘录校验通过后才能标「已发现」；缺来源、缺快照、缺字段就写「待核实」。不要为了让输出好看把未知升格为结论，也不要改口径来赢争论。
 4. **运行时不依赖外部 npm 包。** Host 端只用 Node 内置模块与相对导入；client 通过 `window.__ModuleLoader__` 取 `react`。不要 require Harness Client 包，也不要在 UI 里塞 iframe/HTML。
 5. **DSH 结构按官方边界走。** bundle 清单 + preset 声明 + preset 作用域内的工具；skills 放在包内由 `skill-filesystem` 发现；首页用 `main` + `sidebar.panellist` slot；Host 数据走只读、owner-only 的精确路由。扩展前先用 `cordis_inspect` 或运行版本源码确认 API。
@@ -50,7 +50,8 @@
 |---|---|---|
 | 改本仓非 preset 声明源文件：`packages/` 里的 host/client/tools/engine 与 skills 源文件、`docs/`、`tests/`、`notes/`、`_backlog/` | 按任务范围和缺陷卡规则 | 超出任务范围；改已记录决定、门禁/验收合同、文档合同或公共行为时按流程等你拍板 |
 | 改仓库内 preset 声明（`packages/dsh-deals-butler/presets/*.patch.yml`） | — | 必须先获得用户明确授权 |
-| 运行仓库门禁：`pnpm test`、`pnpm check`、`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm probe:harness` | 是 | — |
+| 运行仓库门禁：`pnpm test`、`pnpm check`、`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`、`pnpm probe:harness` | 是 | — |
+| 只读查询/演示：`pnpm demo`、`pnpm backlog:next-bug-id` 及文档中列出的其他只读命令 | 是 | — |
 | 隔离验证：只使用仓库自有 `runtime/harness-home/` 或新建临时 `DSH_HOME`，通过 `tools/harness.mjs` 或 `dsh` CLI 做 `setup`/`start`、安装/启停本仓 bundle，并检查 preset/skill 挂载 | 是 | — |
 | 写入任何已有/共享/全局 DSH profile：在其中安装/启停/卸载 bundle，`--home ~/.dsh`（含新建 profile）、`--reuse-existing`，修改 profile 的 preset/config 或手写 profile 文件 | — | 必须先获得用户明确授权，且只限指定 profile |
 | 创建 schedule / 定时任务 | — | 必须先获得用户明确授权 |
@@ -96,8 +97,8 @@ node tools/harness.mjs start
 
 | 要改什么 | 先看哪里 | 要同步什么 |
 |---|---|---|
-| 表格字段/解析 | `packages/dsh-deals-butler/src/engine/table-specs.js`、`.../data.js`、`.../records.js` | `docs/DATA-CONTRACT.md`、`deals-workspace/`、`tests/engine/` |
-| 算账/风险规则 | `packages/dsh-deals-butler/src/engine/` 的 `overview.js`、`health.js`、`quote.js`、`rules.js`、`risks.js` | 规则 JSON、假设文本、render、测试 |
+| 表格字段/解析 | `packages/dsh-deals-butler/src/engine/table-specs.js`、`.../data.js`、`.../records.js` | `docs/DATA-CONTRACT.md`、`docs/EVIDENCE.md`、`deals-workspace/`、`tests/engine/`、`presets/deals/skills/deals-data-contract/SKILL.md` |
+| 算账/风险规则 | `packages/dsh-deals-butler/src/engine/` 的 `overview.js`、`health.js`、`quote.js`、`rules.js`、`risks.js` | 规则 JSON、假设文本、render、`docs/DATA-CONTRACT.md`、`docs/EVIDENCE.md`、`GLOSSARY.md`、`presets/deals/skills/deals-health-triage/SKILL.md`、`tests/engine/` |
 | 新工具 | `packages/dsh-deals-butler/src/tools/tooling.js`（必要时 `render.js`）；`tests/tools/tooling.test.js` | **不用改** preset 的 `deals-tools` 行（它挂载整个工具插件）；必须更新测试里的精确工具清单、权限/渲染测试、`docs/OPERATIONS.md` 工具表、包 README/ARCHITECTURE 与相关 skills。 |
 | 新 skill | `packages/dsh-deals-butler/presets/deals/skills/<name>/SKILL.md` | `pnpm verify` 自动校验新目录与 frontmatter；`pnpm probe:harness` 实时验证安装后 DSH 能发现；只有把它列为强制必备时才改 `checks/verify.mjs` 的 `required`；同步文档、卡/Note。 |
 | 首页/面板 | `packages/dsh-deals-butler/src/client/index.js`、`packages/dsh-deals-butler/src/host/index.js`、`packages/dsh-deals-butler/src/engine/home.js`、`tests/client/view-render.test.js` | 主题 token、locale、README；补纯视图与 React 组件渲染测试，并按 [首页浏览器检查单](docs/VERIFICATION.md#首页浏览器检查单) 在真实页面验收。没有浏览器控制时只能标“视觉未验证”，不能宣称已完成。 |
@@ -105,6 +106,8 @@ node tools/harness.mjs start
 | backlog/流程 | `_backlog/AGENTS.md`、`_backlog/README.md` | 索引、checks/backlog.mjs 检查 |
 
 > **授权提醒：** 本表中的新增工具/skill 属于内容迭代；新工具的名称、参数和输出 schema 属于公共行为；修改 `checks/verify.mjs` 的 `required` 等属于门禁/验收合同；修改 `presets/*.patch.yml` 属于矩阵右侧。这些都需要用户直派或明确授权。只有把实现修回现有文档合同的 P1/P2 修理型修复，才可按[操作权限矩阵](#操作权限矩阵)在用户授权范围外自授权；新工具通常不需要改 preset 的 `deals-tools` 行，这只是实现细节，不是授权依据。
+
+本表是改动同步清单的正本；其他文档只链接到这里，不再各自维护一份。`deals_health` 的工具说明由 `RISK_DEFINITIONS` 自动派生，不需要手工改文案。
 
 ## 归属与边界
 

@@ -56,7 +56,7 @@
 - **Pipeline 虚高**：上一份更早的快照与当前商机行都必须可读；当前阶段和上一份阶段都要能映射到规则里的概率。
 - **决策链缺口**：商机表字段「已见决策人 / 已见预算口」。任一明确为否即缺口；只有字段未知/空白、没有明确否时才是待核实。空白不默认为「否」。
 
-风险类别的代码登记表是 `packages/dsh-deals-butler/src/engine/risks.js`。新增或移除风险时从那里改起，再同步 `health.js` 的评估、`rules.js` 的阈值上限、`DATA-CONTRACT.md`/`EVIDENCE.md`/技能、工具说明和 `tests/engine/`；`healthRiskMinRisks` 的上限随登记表数量推导，不要手写另一个数字。
+风险类别的代码登记表是 `packages/dsh-deals-butler/src/engine/risks.js`。新增或移除风险时从那里改起，并按 [AGENTS.md 常见改动面](../AGENTS.md#常见改动面) 的“算账/风险规则”行同步评估、阈值、文档、相关 skills 和测试；`healthRiskMinRisks` 的上限随登记表数量推导，不要手写另一个数字。`deals_health` 的工具说明由登记表自动生成，不需要手改。
 
 ## 未知、需要谁补
 

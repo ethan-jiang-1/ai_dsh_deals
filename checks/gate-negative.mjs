@@ -77,6 +77,13 @@ try {
     '索引状态',
   )
   expectFailure(
+    '活跃 issue 使用出口结论倾向',
+    '_backlog/issues/2026-12-17-home-workspace-binding.md',
+    (text) => text.replace('结论倾向：未定', '结论倾向：以后做'),
+    ['checks/backlog.mjs', 'verify'],
+    '活跃 issue 的结论倾向',
+  )
+  expectFailure(
     'bundle 源码引入未声明的外部模块',
     'packages/dsh-deals-butler/src/engine/risks.js',
     (text) => `${text}\nimport 'left-pad'\n`,

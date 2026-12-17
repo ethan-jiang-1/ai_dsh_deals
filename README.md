@@ -66,7 +66,7 @@ pnpm verify                  # 目录布局、YAML patch 结构、preset、skill
 pnpm notes:verify            # DSH 原生 Agent Note 生命周期/类别/格式门禁
 pnpm check                   # test + verify 的完整本地门禁
 pnpm backlog:verify          # 只检查 backlog 结构
-pnpm gate:negative           # 临时副本里确认门禁会抓住计数、索引、外部 import 和 agent-instructions 的反例
+pnpm gate:negative           # 临时副本里确认门禁会抓住计数、索引/活跃倾向、外部 import 和 agent-instructions 的反例
 pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与实时 skill 发现（需要已安装 DSH）
 ```
 
@@ -90,7 +90,7 @@ pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与
 演示数据在 `deals-workspace/生意管家/`。真实使用时：
 
 - **会话工具**默认读当前会话工作区的 `生意管家/`；优先级是工具参数 `dataDir`（只能工作区内相对路径）→ preset 的 `deals-tools` 行 `config.dataDir` → 工作区 `生意管家/`。
-- **首页面板**读 Host `deals-butler` 行的 `config.dataDir`，否则 `DEALS_DATA_DIR`，再按仓库演示目录 / `<cwd>/生意管家` 回退。`tools/harness.mjs start` 在未设置时会自动指向 `deals-workspace/生意管家/`；直接以 `dsh --profile ...` 启动时请显式设置环境变量或由管理员配置 Host 行，不保证能找到演示目录。Host 行 `dataDir` 属于专用 profile 的管理员配置，开发 agent 不手改 profile。它不接受 URL 路径。完整解析顺序见 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md#目录与读取面)。
+- **首页面板**读 Host `deals-butler` 行的 `config.dataDir`，否则 `DEALS_DATA_DIR`，再按仓库演示目录 / `<cwd>/生意管家` 回退。`tools/harness.mjs start` 在未设置时会自动指向 `deals-workspace/生意管家/`；直接以 `dsh --profile ...` 启动时请显式设置环境变量或由管理员配置 Host 行，不保证能找到演示目录。Host 行 `dataDir` 属于专用 profile 的管理员配置，开发 agent 不手改 profile。它不接受数据目录路径参数；Host 路由的 `asOf`/`quarter` 查询参数可用。完整解析顺序见 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md#目录与读取面)。
 - 两边暂时是两个读取面，可能指向不同目录；这是已知缺口，见 [backlog](_backlog/issues/2026-12-17-home-workspace-binding.md)。
 
 字段、金额单位、规则文件、计算公式和快照格式见 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md)；证据与置信度见 [EVIDENCE.md](docs/EVIDENCE.md)；安装、每周节奏与排障见 [OPERATIONS.md](docs/OPERATIONS.md)。
@@ -124,7 +124,7 @@ packages/dsh-deals-butler/
   src/client/                   三问首页面板与侧栏入口
   src/tools/                    preset 工具适配与渲染
   src/engine/                   确定性算账、数据、证据、快照
-  content/                      随包只读知识（当前仅 README）
+  content/                      随包只读知识（当前无消费者，仅 README）
   locale/                       中英 Plugin Manager 元数据
 ```
 
@@ -140,7 +140,7 @@ packages/dsh-deals-butler/
 
 ## 边界
 
-- 只读、只判断；本地只写周快照。
+- 只读、只判断；本地文件只写周快照，Host 定时提醒只在用户明确要求时创建。
 - 只读 fs 不是工作区读取隔离：通用 `read`/`glob`/`grep` 可触达 Host 可达文件，只有 `deals_*` 的 `dataDir` 受工作区约束。见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - 数字必须由代码算，模型不得心算，见 [Agent Note](notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
 - 对外动作只停在内部判断与谈判要点；发邮件、发报价、提交标书必须由人操作。

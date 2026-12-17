@@ -6,10 +6,10 @@
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 38 项通过（Node 内置测试运行器） |
+| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 39 项通过（Node 内置测试运行器） |
 | 目录布局、YAML patch 解析与结构、preset、skills 源目录/frontmatter、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog | `pnpm verify` | 6 篇 Agent Note、10 张 issue（活跃 8 + 归档 2）、10 个 method 通过 |
 | Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（6 篇 implemented） |
-| 门禁反例自检 | `pnpm gate:negative` | 4 个临时副本反例都被拒绝（ROADMAP 计数、issue 索引、外部 import、agent-instructions） |
+| 门禁反例自检 | `pnpm gate:negative` | 5 个临时副本反例都被拒绝（ROADMAP 计数、issue 索引、活跃结论倾向、外部 import、agent-instructions） |
 | 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；预设 scope 列出全部随包 skill，来源 `custom`/`filesystem`；项目/用户 root 诱饵未泄漏） |
 | 演示三问终端输出 | `node tools/demo.mjs --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
 
@@ -27,7 +27,7 @@
 - Host 只读 resource 的 owner 校验、快照、非法日期、数据目录缺失处理。
 - 模块说明符扫描的单元测试覆盖静态/副作用/动态 import、require、相对路径和内置模块；客户端仅对共享模块表中的 `react` 豁免。
 - 测试发现使用 `node --test "tests/**/*.test.js"`；在 `tests/` 根临时放一个会失败的测试会被执行并使 `pnpm test` 失败（哨兵已移除）。
-- 门禁反证：`pnpm gate:negative` 会在临时副本里把 ROADMAP 的 `待落地` 计数改错、把 `_backlog/issues/README.md` 的索引状态改错、向 bundle 注入外部 `import`、给 preset 补挂 `agent-instructions`，确认 `pnpm verify` / `pnpm backlog:verify` 分别失败；脚本在副本内恢复并清理，不改工作树。
+- 门禁反证：`pnpm gate:negative` 会在临时副本里把 ROADMAP 的 `待落地` 计数改错、把 `_backlog/issues/README.md` 的索引状态改错、把活跃卡改成出口结论倾向、向 bundle 注入外部 `import`、给 preset 补挂 `agent-instructions`，确认 `pnpm verify` / `pnpm backlog:verify` 分别失败；脚本在副本内恢复并清理，不改工作树。
 
 ## 独立 harness 的历史边界
 

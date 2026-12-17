@@ -22,7 +22,7 @@ src/host/index.js         Host 路由
 src/client/index.js       三问首页
 src/tools/                工具适配与渲染
 src/engine/               确定性引擎
-content/                  随包只读知识
+content/                  随包只读知识（当前无消费者，仅 README）
 ```
 
 ## 用之前要准备什么
@@ -35,7 +35,7 @@ content/                  随包只读知识
 
 ## 边界
 
-- V0.1 只读、只判断：不写 CRM/财务/邮箱，不发邮件，不生成对外报价/投标文件，不自动创建 schedule。
+- V0.1 只读、只判断：不写 CRM/财务/邮箱，不发邮件，不生成对外报价/投标文件；schedule 工具只在用户明确要求时创建或修改定时任务。
 - 只读不等于读范围受限：通用 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束，skill 发现隔离也不等于读隔离。
 - 唯一写动作是 `deals_snapshot` 写入数据目录下的 `快照/YYYY-MM-DD.json`。
 - 数字由 `src/engine/` 里的代码用整数分/基点计算；模型只调用与解释。

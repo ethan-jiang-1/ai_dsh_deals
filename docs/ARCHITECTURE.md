@@ -52,9 +52,9 @@ src/engine/{csv,dates,money,rules,data,snapshot}.js
 | 工具面 | `deals-tools` → `@local/dsh-deals-butler/tools` → `src/tools/index.js` | `deals_*` 工具只注册在这个 preset 里；工具输入、计算和渲染由 `src/tools/` 与 `src/engine/` 完成，模型不手算。 |
 | skills | `skill-filesystem` 的 `includeDefaultRoots: false` + `customSkillDirs` → `presets/deals/skills/`；`tool-skill` 按需加载正文 | 角色技能与仓库/用户技能的**发现**隔离；角色 skills 是 preset 独占，`.agents/skills/` 不进入老板会话。`pnpm probe:harness` 在临时项目/用户 root 放诱饵，运行时验证这些默认来源不会泄漏。发现隔离不等于读隔离：通用 `read` 仍可能读取其他文件。DSH 在首个请求前会发送持久 catalog 消息（技能名称+截断描述）；只有正文按需加载，所以要控制技能数量和描述长度。 |
 | 指令面 | preset 没有 `agent-instructions` 行（当前 DSH web 模板的 Host 基座行也设为 disabled） | 老板工作区的 `AGENTS.md`/`CLAUDE.md` 不注入会话指令；persona 和随包 skills 是受控指令源。不要为了“让工作区说明生效”补挂这个插件；需要时先取得用户授权并做安全评审。 |
-| 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建。 |
+| 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建；它是 Host 会话定时任务，不是业务数据写回。 |
 | compaction | preset 内隔离 `cordis:group`：`compaction-basic`、`command-compact`、`tool-result-pruner`（`thresholdChars` 8192、head 4096、tail 1024） | 给本角色控制长工具输出和上下文压力；`isolate.compaction` / `isolate.toolResultPruner` 让它只作用于这个 preset。不要把它移到全局或随意删除。 |
-| Host 路由 | `src/host/index.js`：`/deals-butler/snapshot`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；不接受 URL 路径参数，不写回。路由与工具调用同一引擎。 |
+| Host 路由 | `src/host/index.js`：`/deals-butler/snapshot`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；不接受数据目录路径参数；`asOf`/`quarter` 查询参数可用并校验，不写回。路由与工具调用同一引擎。 |
 | client UI | `src/client/index.js` + `src/client` 导出 | 注册 `main` 面板与 `sidebar.panellist` 入口；只用主题 token 与双语字典，不读本地文件、不注入脚本/iframe。 |
 | 工作区与存储 | `src/engine/data.js`、`safe-path.js`、`snapshot.js`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界。通用 fs 读取仍是宿主可达范围。 |
 | 独立 harness | `tools/harness.mjs`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
@@ -72,7 +72,7 @@ packages/dsh-deals-butler/
   presets/
     deals.patch.yml        agent preset 行：persona、工具、技能、compaction
     deals/skills/          这个角色独占的 skill
-  content/                 随包只读知识（当前仅边界说明）
+  content/                 随包只读知识（当前无消费者，仅边界说明）
   src/
     host/index.js          Host 插件：/deals-butler/snapshot
     client/index.js        首页 React 面板 + 侧栏入口 + 双语文案
@@ -91,7 +91,7 @@ packages/dsh-deals-butler/
       safe-path.js         工作区内路径、真实路径与符号链接 containment
       records.js           商机/互动/信号行解析
       evidence.js          证据对象 + 原文摘录校验
-      snapshot.js          周快照读取与唯一写入口
+      snapshot.js          周快照读取与唯一本地文件写入口
       overview.js          M1
       health.js            M2
       quote.js             M5
@@ -133,7 +133,7 @@ snapshots/                  可回放的证据资产
 ## 四条不可换的边界
 
 1. **数字不进模型心算。** 引擎是唯一算账处；agent 只能用工具结果。见 [Agent Note](../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
-2. **V0.1 不写回业务系统。** 除 `<root>/快照/` 的本地分析账本外没有写动作；预置的 fs 工具是只读的。见 [Agent Note](../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。
+2. **V0.1 不写回业务系统。** 本地文件写入只有 `<root>/快照/` 的分析账本；预置的 fs 工具是只读的。Host 的 schedule 工具可由用户明确要求创建或修改定时任务，它不是业务数据写入。见 [Agent Note](../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。
 3. **每条风险要原文。** 只有通过原文摘录校验的证据才能把风险标为已发现；给不出证据的只能标待核实。见 [EVIDENCE.md](EVIDENCE.md)。
 4. **对外动作停在判断。** V0.1 不生成对外报价/邮件/投标文件，不自动创建 schedule。节奏或定时任务只在用户明确要求时才设置。
 
