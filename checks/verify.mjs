@@ -187,6 +187,8 @@ function validateBundlePatches(manifest) {
   }
   const disallowed = plugins.filter((plugin) => /(?:tool-shell|bash|write-file|edit-file|apply-patch)/i.test(plugin?.name ?? ''))
   if (disallowed.length > 0) fail(`preset-deals 不应挂载写文件或 shell 工具：${disallowed.map((plugin) => plugin.name).join('、')}`)
+  const instructions = plugins.filter((plugin) => /agent-instructions/.test(`${plugin?.id ?? ''} ${plugin?.name ?? ''}`))
+  if (instructions.length > 0) fail('preset-deals 不得启用 agent-instructions：工作区 AGENTS.md/CLAUDE.md 不能成为角色指令')
 }
 
 function walk(dir, predicate, found = []) {

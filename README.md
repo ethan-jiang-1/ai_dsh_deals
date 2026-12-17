@@ -39,6 +39,8 @@ node tools/harness.mjs setup
 node tools/harness.mjs start
 ```
 
+`start` 是前台长驻的 Web 服务，会占用当前终端直到 Ctrl+C；自动化和 agent 请在后台任务或另一个终端运行，不要等待它自行退出。停止服务不会自动清理 `runtime/harness-home/` 里的登录态和会话数据。
+
 默认 harness 放在仓库内的 `runtime/harness-home/`：它有自己的 `DSH_HOME` 和 `business-butler` profile，不触碰现有全局 DSH profile，也不要求把插件装进当前 Web profile。模型登录/凭据在这个 harness 内配置；首启不需要凭据，跑会话需要。
 
 `tools/harness.mjs start` 在 `DEALS_DATA_DIR` 未设置时，会把本仓 `deals-workspace/生意管家/` 交给首页面板作为演示数据；要看真实数据，设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家` 后再启动。
@@ -64,6 +66,7 @@ pnpm verify                  # 目录布局、YAML patch 结构、preset、skill
 pnpm notes:verify            # DSH 原生 Agent Note 生命周期/类别/格式门禁
 pnpm check                   # test + verify 的完整本地门禁
 pnpm backlog:verify          # 只检查 backlog 结构
+pnpm gate:negative           # 临时副本里确认门禁会抓住计数、索引、外部 import 和 agent-instructions 的反例
 pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与实时 skill 发现（需要已安装 DSH）
 ```
 

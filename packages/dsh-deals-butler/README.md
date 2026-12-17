@@ -9,7 +9,7 @@
 - **侧栏「生意管家」**：三问首页。它读取 Host 端 `/deals-butler/snapshot` 的只读结果，展示目标/已签/高置信在途/缺口、风险商机、报价真实毛利与必须谈的条款。
 - **agent preset「生意管家」**（新建会话时选择）：只读 fs、skill 加载、schedule、ask-user，以及 `deals_*` 工具。
 - **工具**：`deals_scan`（数据可用性）、`deals_overview`（M1）、`deals_health`（M2）、`deals_quote`（M5）、`deals_snapshot`（记录本地周快照）。
-- **skills**：周检、风险分诊、报价谈判、数据契约。技能按需加载，不占默认上下文。
+- **skills**：周检、风险分诊、报价谈判、数据契约。技能正文按需加载；名称与截断描述会在首个请求前作为持久 catalog 消息出现，因此要控制数量和描述长度。
 - 一个 owner-only、只读、不接受路径参数的 Host 路由。
 
 ## 包内结构

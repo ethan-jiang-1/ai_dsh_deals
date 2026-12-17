@@ -10,6 +10,6 @@
 | [client/](client/) | client 模块的 slot 注册、本地化键、纯 view-model 与 ReactDOMServer 组件渲染（空态/风险排序/刷新失败） |
 | [checks/](checks/) | 仓库门禁辅助逻辑的反例/回归（模块说明符扫描） |
 
-演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（`node --test tests/*/*.test.js`）；`pnpm install` 安装根 devDependencies 后才能跑。
+演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（`node --test "tests/**/*.test.js"`，递归发现 `tests/` 下的测试，包括根级文件）；`pnpm install` 安装根 devDependencies 后才能跑。
 
 keyless 测试不能证明真实浏览器渲染、真实 DSH 会话或真模型回答；这些表面记录在 [docs/VERIFICATION.md](../docs/VERIFICATION.md)。

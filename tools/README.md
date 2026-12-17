@@ -13,4 +13,6 @@
 
 `start` 在 `DEALS_DATA_DIR` 未设置时把首页面板的数据默认指向本仓 `deals-workspace/生意管家/`；看真实数据时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家` 后再启动。
 
+`start` 是前台长驻服务，会阻塞当前终端直到 Ctrl+C；自动化和 agent 请在后台任务或另一个终端运行，不要等待它自行退出。
+
 默认 harness 和临时 `DSH_HOME` 的验证可直接使用；对已有、共享或全局 DSH profile 的写入（含 `--home ~/.dsh`、`--reuse-existing`）必须获得用户明确授权，边界见 [AGENTS.md 的操作权限矩阵](../AGENTS.md#操作权限矩阵)。

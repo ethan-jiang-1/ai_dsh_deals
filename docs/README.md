@@ -10,6 +10,6 @@
 | [EVIDENCE.md](EVIDENCE.md) | 证据与置信度规则、降级方式 |
 | [OPERATIONS.md](OPERATIONS.md) | 独立 harness 的安装、使用、排障与回退 |
 | [ROADMAP.md](ROADMAP.md) | V0.1 已落地与后续范围 |
-| [VERIFICATION.md](VERIFICATION.md) | 本轮交付实际验证过的表面与未验证边界 |
+| [VERIFICATION.md](VERIFICATION.md) | 最近一次交付验证实际跑过的表面与未验证边界 |
 | [AGENTS.md](AGENTS.md) | 文档标准与事实归属 |
 | [GLOSSARY.md](../GLOSSARY.md) | 稳定术语，包括数据层级与归档冷账本层级的区别 |

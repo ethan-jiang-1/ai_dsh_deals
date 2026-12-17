@@ -6,11 +6,12 @@
   "type": "module",
   "packageManager": "pnpm@11.28.5",
   "scripts": {
-    "test": "node --test tests/*/*.test.js",
+    "test": "node --test \"tests/**/*.test.js\"",
     "verify": "node checks/verify.mjs",
     "notes:verify": "node checks/agent-notes.mjs",
     "backlog:verify": "node checks/backlog.mjs verify",
     "backlog:next-bug-id": "node checks/backlog.mjs next-bug-id",
+    "gate:negative": "node checks/gate-negative.mjs",
     "demo": "node tools/demo.mjs",
     "harness": "node tools/harness.mjs",
     "probe:harness": "node probes/harness-smoke.mjs",
