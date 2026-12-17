@@ -55,5 +55,6 @@
 
 - 数字由代码算，模型不得心算；见 [Agent Note](../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
 - 只读是红线；见 [Agent Note](../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。
+- “只读”约束的是不写，不是工作区读取隔离：通用 fs 的 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束，skills 发现隔离也不等于读隔离。见 [ARCHITECTURE.md](ARCHITECTURE.md) 与 [OPERATIONS.md](OPERATIONS.md)。
 - 证据不足要降级，而不是把推断写成事实；见 [EVIDENCE.md](EVIDENCE.md)。
 - 行业方法进入 skills，规则与财务口径进入 `规则.json`；见 [ARCHITECTURE.md](ARCHITECTURE.md)。

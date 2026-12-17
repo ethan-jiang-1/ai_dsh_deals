@@ -19,8 +19,15 @@
   规则.json
 ```
 
-- **会话工具**默认读当前会话工作区的 `生意管家/`；工具参数 `dataDir` 可指定工作区内其他相对路径，不能逃出工作区。管理员可在 preset 配置里放绝对 `dataDir`。
-- **首页面板**读插件配置的 `dataDir`；未配置时读环境变量 `DEALS_DATA_DIR`。`tools/harness.mjs start` 未设 `DEALS_DATA_DIR` 时会自动指向 `deals-workspace/生意管家/`；其他启动方式请显式设置环境变量或由管理员配置 `dataDir`，否则不保证能找到演示目录。管理员在专用 profile 行的 `dataDir` 用于正式部署，开发 agent 不手改 profile。面板路由不接受请求中的路径参数。
+数据目录有两个独立读取面，配置和回退顺序不同：
+
+| 读取面 | 配置位置 | 优先级（高 → 低） |
+|---|---|---|
+| 首页面板（Host `/deals-butler/snapshot`） | 专用 profile 的 Host `deals-butler` 行 `config.dataDir`；环境变量 `DEALS_DATA_DIR` | `config.dataDir` → `DEALS_DATA_DIR` → 仓库演示目录（存在才用） → `<Host cwd>/生意管家`（存在才用） → 仓库演示目录路径（可能不存在） |
+| 会话 `deals_*` 工具 | 调用参数 `dataDir`；preset `deals-tools` 行 `config.dataDir`；会话工作区 | 调用参数（只能工作区内相对路径） → preset `deals-tools` 行 `config.dataDir`（相对路径受工作区约束；管理员绝对路径受信任） → `<workspace>/生意管家/` |
+
+- `tools/harness.mjs start` 在未设置 `DEALS_DATA_DIR` 时把它设为仓库演示目录，所以本仓 harness 的首页有演示数据；其他启动方式请显式设置环境变量或由管理员配置 Host 行 `dataDir`，不要依赖回退路径。
+- Host 行和 `DEALS_DATA_DIR` 的相对路径按 Host 进程 cwd 解析；工具参数只能在工作区内解析。管理员在专用 profile 修改 Host 行或 `deals-tools` 行属于 profile 管理操作，开发 agent 不手改 profile。面板路由不接受请求中的路径参数。
 - 这两个读取面目前可能指向不同目录；见 [首页工作区绑定](../_backlog/issues/2026-12-17-home-workspace-binding.md)。
 - 当前只直读 CSV/JSON/Markdown；`.xlsx` 直读未实现，见 [L0 Excel 直读](../_backlog/issues/2026-12-17-l0-xlsx-direct-read.md)。
 

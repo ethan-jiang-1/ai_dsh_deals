@@ -45,7 +45,7 @@ node tools/harness.mjs start
 
 如果你确实想复用自己 DSH home 的登录态，可以先取得用户明确授权，再显式指定 `--home ~/.dsh` 和一个尚不存在的专用 profile 名；脚本只会在那里新建 profile。共享 DSH home 中目标 profile 已存在时，`setup` 会拒绝，除非显式加 `--reuse-existing`；`web`、`desktop`、`sdk` 等 shipped profile 始终拒绝。不要把插件装进全局的 `web` profile。
 
-启动后打开终端打印的本机 URL；侧栏会出现「生意管家」，首页读取插件配置的数据目录或演示目录。新建会话时，Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
+启动后打开终端打印的本机 URL；侧栏会出现「生意管家」，首页读取 Host `deals-butler` 行的 `dataDir` 或 `DEALS_DATA_DIR`（本仓 harness 的 `start` 默认注入演示目录）。新建会话时，Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
 
 ### 不用页面，先在终端看演示
 
@@ -77,7 +77,7 @@ pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与
 |---|---|
 | 零录入 | 只读现有文件；缺文件/缺列/原文找不到都报告出来，不用默认值填 |
 | 有账本 | 数字与判断进入同一套证据结构；只有原文校验通过的风险才能标为已发现 |
-| 懂分寸 | 预设不挂写文件工具；对外动作停在内部判断；只读边界见 [Agent Note](notes/implemented/architecture/2026-12-17-read-only-until-v1.md) |
+| 懂分寸 | 预设不挂通用写文件工具（`deals_snapshot` 只写本地 `快照/`）；对外动作停在内部判断；只读边界见 [Agent Note](notes/implemented/architecture/2026-12-17-read-only-until-v1.md) |
 | 有节奏 | 节奏写在 skill 里；schedule 工具只在用户明确要求时使用 |
 
 详细分层、DSH 映射与已知不一致见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。
@@ -86,8 +86,8 @@ pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与
 
 演示数据在 `deals-workspace/生意管家/`。真实使用时：
 
-- **会话工具**默认读当前会话工作区的 `生意管家/`；也可以用工具参数 `dataDir` 指向工作区内其他相对路径。
-- **首页面板**读插件行配置的 `dataDir`；未配置时读 `DEALS_DATA_DIR`。`tools/harness.mjs start` 在未设置 `DEALS_DATA_DIR` 时会自动指向 `deals-workspace/生意管家/`；直接以 `dsh --profile ...` 启动时请显式设置环境变量或由管理员配置 `dataDir`，不保证能找到演示目录。插件行 `dataDir` 属于专用 profile 的管理员配置，开发 agent 不手改 profile。它不接受 URL 路径。
+- **会话工具**默认读当前会话工作区的 `生意管家/`；优先级是工具参数 `dataDir`（只能工作区内相对路径）→ preset 的 `deals-tools` 行 `config.dataDir` → 工作区 `生意管家/`。
+- **首页面板**读 Host `deals-butler` 行的 `config.dataDir`，否则 `DEALS_DATA_DIR`，再按仓库演示目录 / `<cwd>/生意管家` 回退。`tools/harness.mjs start` 在未设置时会自动指向 `deals-workspace/生意管家/`；直接以 `dsh --profile ...` 启动时请显式设置环境变量或由管理员配置 Host 行，不保证能找到演示目录。Host 行 `dataDir` 属于专用 profile 的管理员配置，开发 agent 不手改 profile。它不接受 URL 路径。完整解析顺序见 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md#目录与读取面)。
 - 两边暂时是两个读取面，可能指向不同目录；这是已知缺口，见 [backlog](_backlog/issues/2026-12-17-home-workspace-binding.md)。
 
 字段、金额单位、规则文件、计算公式和快照格式见 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md)；证据与置信度见 [EVIDENCE.md](docs/EVIDENCE.md)；安装、每周节奏与排障见 [OPERATIONS.md](docs/OPERATIONS.md)。
@@ -102,8 +102,8 @@ pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与
 | `notes/` | DSH 原生 Agent Notes：持久决定、被否决的方案与代价 |
 | `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
 | `checks/` | 质量门禁：布局、YAML patch、bundle/preset、skills 源目录、链接、notes、backlog |
-| `tests/` | keyless 回归：引擎/工具/Host/client |
-| `probes/` | 运行态探针：已有 harness smoke 与 preset 挂载探针 |
+| `tests/` | keyless 回归：引擎/工具/Host/client/checks |
+| `probes/` | 运行态探针：`harness-smoke.mjs` 与 `harness-preset-probe/` |
 | `tools/` | 独立 harness 启动与终端演示 |
 | `runtime/` | 运行残留（harness `DSH_HOME`、日志），gitignored |
 | `snapshots/` | 可回放的证据资产位置（当前仅 README，尚无资产） |
@@ -138,6 +138,7 @@ packages/dsh-deals-butler/
 ## 边界
 
 - 只读、只判断；本地只写周快照。
+- 只读 fs 不是工作区读取隔离：通用 `read`/`glob`/`grep` 可触达 Host 可达文件，只有 `deals_*` 的 `dataDir` 受工作区约束。见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - 数字必须由代码算，模型不得心算，见 [Agent Note](notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
 - 对外动作只停在内部判断与谈判要点；发邮件、发报价、提交标书必须由人操作。
 - 不做 CRM、不做全自动投标、不管 HR/财务记账；V1 前不做多租户。

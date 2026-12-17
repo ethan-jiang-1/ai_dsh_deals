@@ -23,8 +23,8 @@
 | `notes/` | 持久决定（DSH 原生 Agent Notes） |
 | `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
 | `checks/` | 质量门禁；YAML 真解析、preset/技能检查、`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify` |
-| `tests/` | keyless 回归：`engine/`、`tools/`、`host/`、`client/` |
-| `probes/` | 运行态取证：`harness-smoke.mjs` 与 preset/skill 发现探针 |
+| `tests/` | keyless 回归：`engine/`、`tools/`、`host/`、`client/`、`checks/` |
+| `probes/` | 运行态取证：`harness-smoke.mjs` 与 `harness-preset-probe/`（preset/skill 发现探针） |
 | `tools/` | `harness.mjs` 独立 harness 启动、`demo.mjs` 终端三问 |
 | `runtime/` | 本地运行残留（默认 `DSH_HOME` = `runtime/harness-home/`），除 README 外 gitignored |
 | `snapshots/` | 可回放的证据资产（当前仅 README） |
@@ -37,8 +37,8 @@
 3. **证据与降级。** 风险只有在原文摘录校验通过后才能标「已发现」；缺来源、缺快照、缺字段就写「待核实」。不要为了让输出好看把未知升格为结论，也不要改口径来赢争论。
 4. **运行时不依赖外部 npm 包。** Host 端只用 Node 内置模块与相对导入；client 通过 `window.__ModuleLoader__` 取 `react`。不要 require Harness Client 包，也不要在 UI 里塞 iframe/HTML。
 5. **DSH 结构按官方边界走。** bundle 清单 + preset 声明 + preset 作用域内的工具；skills 放在包内由 `skill-filesystem` 发现；首页用 `main` + `sidebar.panellist` slot；Host 数据走只读、owner-only 的精确路由。扩展前先用 `cordis_inspect` 或运行版本源码确认 API。
-6. **不碰全局 harness。** 这个仓库交付的是插件和它自己的独立 harness，不是给全局 DSH 打补丁。开发/验证只用隔离的 `DSH_HOME` 或专用 profile；不要把插件装进全局 `web` profile，不要改别人的 profile。`node tools/harness.mjs setup/start` 是默认的完整 harness 路径。隔离临时/仓库自有 home 与临时 profile 内的验证、对已有/共享/全局 profile 的写入、安装/改 preset/创建 schedule，按下面的[操作权限矩阵](#操作权限矩阵)区分；不要手写 profile 的 `package.json` 或 `cordis.patch.yml`。用 `plugin_manager` 做当前 profile 的安装/卸载（需要对应授权）；默认 harness 用 `dsh plugin` 装进自己的 profile。
-7. **不要绕过数据/文件沙箱。** 会话工具的参数 `dataDir` 只能在会话工作区内；管理员配置的绝对路径只作为受信任默认值。首页数据通过 `DEALS_DATA_DIR` 或由 owner 在专用 profile 配置；开发 agent 不要手改 profile 文件。证据文件路径必须校验目录逃逸与符号链接。
+6. **不碰全局 harness。** 这个仓库交付的是插件和它自己的独立 harness，不是给全局 DSH 打补丁。开发/验证只用隔离的 `DSH_HOME` 或专用 profile；不要把插件装进全局 `web` profile，不要改别人的 profile。`node tools/harness.mjs setup/start` 是默认的完整 harness 路径。隔离临时/仓库自有 home 和临时 profile 内的安装、启停与验证可直接做；对已有/共享/全局 profile 的写入、其中的 bundle 安装/启停/卸载、preset/config 修改与创建 schedule，按下面的[操作权限矩阵](#操作权限矩阵)区分；不要手写 profile 的 `package.json` 或 `cordis.patch.yml`。用 `plugin_manager` 做当前 profile 的安装/卸载（需要对应授权）；默认 harness 用 `dsh plugin` 装进自己的 profile。
+7. **不要绕过数据/文件沙箱。** 会话工具的参数 `dataDir` 只能在会话工作区内；管理员配置的绝对路径只作为受信任默认值。首页数据通过 Host 的 `deals-butler` 行、`DEALS_DATA_DIR` 或由 owner 在专用 profile 配置；开发 agent 不要手改 profile 文件。通用 `read`/`glob`/`grep` 是只读但**宿主可达**，不受会话工作区限制；只有 `deals_*` 的 `dataDir` 受工作区约束，skill 发现隔离也不等于读隔离。证据文件路径必须校验目录逃逸与符号链接。
 8. **验证要按表面说。** 引擎测试、`pnpm verify`、真安装、真会话、真页面是不同证据面；没有浏览器控制就不要声称页面已视觉验证。未跑的验证标为未跑。
 
 ## 操作权限矩阵
@@ -56,7 +56,11 @@
 | `git commit` | 仅在用户明确要求或任务明确包含提交时 | 否则不提交 |
 | `git push` | — | 必须单独获得用户明确授权 |
 
-**P1/P2 缺陷自授权**覆盖本仓普通源码、测试、文档和 skills 源文件的修理型修复；不覆盖 preset 声明文件、profile/安装/调度/推送操作，也不覆盖 P0，或触及入口链、门禁与验收合同、文档合同、公共行为、已记录决定的修复。需要这些操作或出现这些触碰时，缺陷卡转 `等人拍板`。这个自授权沿用本仓已记录的用户裁定（参考仓缺陷流程），本仓的证据与边界见 [授权边界 Note](notes/implemented/process/2026-12-17-harness-authorization-boundary.md) 与 [_backlog/README.md](_backlog/README.md)。
+**P1/P2 缺陷自授权**覆盖本仓普通源码、测试、文档和 skills 源文件的修理型修复；不覆盖本矩阵右侧的操作（含 preset 声明、对已有/共享/全局 profile 的安装/启停/卸载与写入、调度和推送），也不覆盖 P0 或触及入口链、门禁与验收合同、文档合同、公共行为、已记录决定的修复。需要这类操作或出现这些触碰时，缺陷卡转 `等人拍板`。这个自授权沿用本仓已记录的用户裁定（参考仓缺陷流程），本仓的证据与边界见 [授权边界 Note](notes/implemented/process/2026-12-17-harness-authorization-boundary.md) 与 [_backlog/README.md](_backlog/README.md)。
+
+**在已获用户明确授权的任务内，职责范围内的即时修复随任务执行，不要求先建缺陷卡；仍不得越过本矩阵右侧或各自任务授权范围。** `修复就绪` 的 P1/P2 卡片自授权只用于尚未获得其他用户授权的延后缺陷修复。
+
+**“公共行为”**指已经对外承诺的接口或合同：`deals_*` 工具的名称/参数/输出 schema、Host 路由与响应、包导出、数据文件格式、bundle/preset 对外可见名称，以及文档写明的 DSH 维度语义。把实现修回现有文档行为不算改变公共行为；新增/删除字段或改变承诺语义才算。
 
 ## 日常流程
 

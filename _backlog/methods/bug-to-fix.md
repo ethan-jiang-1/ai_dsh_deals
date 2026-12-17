@@ -38,7 +38,7 @@ Reproduce at the boundary, not just the function. Capture the real command/entry
 
 Decide whether this is an instance fix or a class fix. Write `## 修复判据` with the reproducer, at least one adjacent variant for a class fix, and a negative/complementary state. A criterion that only checks the exact reported string is a regression test, not a class criterion.
 
-When the card reaches `修复就绪` with a filled `## 修复判据`, a P1/P2 source/test/doc fix is authorized by the card; P0/touching surfaces above still wait for the user. This card authorization does not cover preset declaration files, profile writes, bundle installation, schedules, or push; those follow the [AGENTS.md operation-permission matrix](../../AGENTS.md#操作权限矩阵).
+When the card reaches `修复就绪` with a filled `## 修复判据`, a P1/P2 repair may be authorized by the card within the [AGENTS.md operation-permission matrix](../../AGENTS.md#操作权限矩阵). Anything the matrix reserves for the user—including P0 and excluded surfaces—waits for the user. Immediate in-scope fixes inside an already user-authorized task need no card; the card channel is for deferred fixes without other authorization.
 
 ## 5. Red, green, guard
 

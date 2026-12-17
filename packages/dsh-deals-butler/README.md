@@ -27,7 +27,7 @@ content/                  随包只读知识
 
 ## 用之前要准备什么
 
-1. 有一个装着 `生意管家/` 的工作区或目录。会话工具默认读当前会话工作区的 `生意管家/`；首页默认读插件配置的 `dataDir`，未配置时读 `DEALS_DATA_DIR`。独立 harness 的 `start` 会在未设置时指向仓库演示目录；其他启动方式请显式设置，否则不保证能找到演示目录。
+1. 有一个装着 `生意管家/` 的工作区或目录。会话工具默认读当前会话工作区的 `生意管家/`，也会读 preset `deals-tools` 行的 `config.dataDir`；首页读 Host `deals-butler` 行的 `dataDir` 或 `DEALS_DATA_DIR`。独立 harness 的 `start` 会在未设置时指向仓库演示目录；其他启动方式请显式设置，否则不保证能找到演示目录。
 2. 按 L0 数据合同放好 CSV/JSON 文件：`销售/`、`报价/`、`快照/`、`原始资料/` 与可选的 `规则.json`。完整表头与计算口径在仓库的 `docs/DATA-CONTRACT.md`。
 3. 选「生意管家」agent preset 的新会话使用。工具只在该 preset 内注册，普通 coding/chat 会话看不到它们。
 
@@ -36,6 +36,7 @@ content/                  随包只读知识
 ## 边界
 
 - V0.1 只读、只判断：不写 CRM/财务/邮箱，不发邮件，不生成对外报价/投标文件，不自动创建 schedule。
+- 只读不等于读范围受限：通用 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束，skill 发现隔离也不等于读隔离。
 - 唯一写动作是 `deals_snapshot` 写入数据目录下的 `快照/YYYY-MM-DD.json`。
 - 数字由 `src/engine/` 里的代码用整数分/基点计算；模型只调用与解释。
 - 原始风险证据必须能在 `来源文件` 中校验到原文摘录；校验不过就只能标「待核实」。

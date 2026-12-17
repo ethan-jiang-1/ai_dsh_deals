@@ -14,6 +14,7 @@ Status: implemented
 - 对任何已有、共享或全局 DSH profile 的写入——包括通过 `--home ~/.dsh` 新建或 `--reuse-existing`、在其中安装/启停/卸载 bundle、修改其中的 preset/config、手写 profile 文件——必须获得用户明确授权，且只限指定 profile。创建 schedule/定时任务同样需要用户明确授权。`git commit` 只在用户明确要求或任务明确包含提交时做；`git push` 必须单独获得明确授权。
 - 上述需要授权的操作不在 P1/P2 自授权范围内；缺陷卡需要这些操作时转 `等人拍板`。
 - 参考仓只作历史背景；本仓的现行规则以本 Note、`AGENTS.md` 的操作权限矩阵和 [`_backlog/README.md`](../../../_backlog/README.md) 为准。
+- “公共行为”的定义、任务内即时修复规则和矩阵右侧操作的范围以 `AGENTS.md` 的操作权限矩阵为准；本 Note 不另立一套枚举。
 
 ## Alternatives considered
 
