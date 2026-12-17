@@ -20,4 +20,4 @@ opened: 2026-12-17
 ## 相关
 
 - [框架初始交付](../_archived/settled_issues/2026-12-17-v01-framework-initial-delivery.md)
-- [证据打开原文](2026-12-17-evidence-open-original.md)
+- [证据打开原文](2026-12-17-03-evidence-open-original.md)

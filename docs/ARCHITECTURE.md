@@ -143,7 +143,7 @@ snapshots/                  可回放的证据资产
 
 首页 panel 是 DSH 的 root-scoped `main` 入口，没有天然会话上下文。V0.1 用一个 owner-only 的只读精确路由 `/deals-butler/snapshot` 把三问快照送到面板；面板不做计算，不信任浏览器传来的路径。Host 路由与工具调用同一个引擎，避免两套数字。这个取舍见 [Agent Note](../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
 
-**已知不一致：** 首页读 Host `deals-butler` 行的 `dataDir`、`DEALS_DATA_DIR` 或演示/目录回退，会话工具读 preset `deals-tools` 行或会话工作区；配置不一对时两者会显示不同数据。解析顺序见 [DATA-CONTRACT.md](DATA-CONTRACT.md#目录与读取面)。该缺口在 [_backlog/issues/2026-12-17-home-workspace-binding.md](../_backlog/issues/2026-12-17-home-workspace-binding.md) 跟踪，不在 UI 里假装两者已经相同。
+**已知不一致：** 首页读 Host `deals-butler` 行的 `dataDir`、`DEALS_DATA_DIR` 或演示/目录回退，会话工具读 preset `deals-tools` 行或会话工作区；配置不一对时两者会显示不同数据。解析顺序见 [DATA-CONTRACT.md](DATA-CONTRACT.md#目录与读取面)。该缺口在 [_backlog/issues/2026-12-17-02-home-workspace-binding.md](../_backlog/issues/2026-12-17-02-home-workspace-binding.md) 跟踪，不在 UI 里假装两者已经相同。
 
 ## 工具与 preset 的作用域
 

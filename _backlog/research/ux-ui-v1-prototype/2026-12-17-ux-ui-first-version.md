@@ -191,7 +191,7 @@ first-look.html 已用无头 Chrome 在 1440 宽下检查过初始、无数据�
   - 证据种类标签要区分「表格行已读」「原文摘录已核对」「快照条目已读」，未核对则显示「未核对」，不暗示已经看过原文；
   - 证据为空或需要补材料时，显示「需要补什么」，不显示空白抽屉。
 - **操作：** 关闭、Esc、焦点返回触发点；打开时不让页面背景滚动；窄屏抽屉占满宽度/从底部出现。
-- **边界：** 第一版的抽屉只展示快照里已有的摘录与坐标。当前没有从面板打开原文件的动作（见 [证据打开原文](../../issues/2026-12-17-evidence-open-original.md)），因此不在抽屉里放「打开原文」这种无法兑现的按钮；将来接上文件服务时再在这里增加入口。
+- **边界：** 第一版的抽屉只展示快照里已有的摘录与坐标。当前没有从面板打开原文件的动作（见 [证据打开原文](../../issues/2026-12-17-03-evidence-open-original.md)），因此不在抽屉里放「打开原文」这种无法兑现的按钮；将来接上文件服务时再在这里增加入口。
 - **布局：** 悬在面板右侧的阅读抽屉，不另开页面、不跳走上下文；老板在抽屉里能对照当前简报。
 
 ## 8. 面板与会话的分工
@@ -201,7 +201,7 @@ first-look.html 已用无头 Chrome 在 1440 宽下检查过初始、无数据�
 | 本周三问面板 | 不输入就能看到的三问答案、证据、未知、数据来源 | 追问、建议、对外表达、生成对外文件 |
 | 生意管家会话 | 解释、追问、复核、谈判要点；调用 `deals_*` 工具与 skills | 把聊天作为唯一入口；重复面板已经展示的全量数据 |
 
-- **会话入口：** 老板可以从面板的某个分区发起追问，这是完整体验的一部分；但是面板读 Host 行的固定 `dataDir`，会话工具读当前工作区/手改配置，两者可能不同源（[首页工作区绑定](../../issues/2026-12-17-home-workspace-binding.md)）。如果直接按钮打开一个读另一份数据的会话，老板会以为自己在问刚才那张图上的数字——这比没有按钮更糟。
+- **会话入口：** 老板可以从面板的某个分区发起追问，这是完整体验的一部分；但是面板读 Host 行的固定 `dataDir`，会话工具读当前工作区/手改配置，两者可能不同源（[首页工作区绑定](../../issues/2026-12-17-02-home-workspace-binding.md)）。如果直接按钮打开一个读另一份数据的会话，老板会以为自己在问刚才那张图上的数字——这比没有按钮更糟。
 - **建议：** 第一版的原型里保留「追问」的位置与手感，但只有数据源统一后才上线；如果先上第一版，面板负责看、会话从 DSH 的新会话进入。数据源绑定是否放在第一版，是一个需要用户拍板的范围问题，不在这里默认放行。
 - **未来的桥接：** DSH 0.3.0-rc.2 的客户端服务已经允许从面板发起带 `agentPreset`、预填 `prompt` 的会话跳转（见 [DSH 界面能力](2026-12-17-dsh-ui-capabilities.md)）；跳转本身不是障碍，同源才是。一旦首页与会话能读同一份数据，入口应能带上当前问题（例如某单、某报价）并预填一句上下文，而不是裸跳到一个空白聊天框。
 
@@ -310,6 +310,6 @@ first-look.html 已用无头 Chrome 在 1440 宽下检查过初始、无数据�
 
 - 产品意图与三问顺序：[PRODUCT.md](../../../docs/PRODUCT.md)；证据与降级：[EVIDENCE.md](../../../docs/EVIDENCE.md)；术语：[GLOSSARY.md](../../../GLOSSARY.md)。
 - 既有界面实现与首页读取面：[`src/client/index.js`](../../../packages/dsh-deals-butler/src/client/index.js)、[首页读只读 Host 路由](../../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
-- 未决边界：[首页工作区绑定](../../issues/2026-12-17-home-workspace-binding.md)、[证据打开原文](../../issues/2026-12-17-evidence-open-original.md)、[后续内容迭代](../../issues/2026-12-17-post-framework-review-iteration.md)。
+- 未决边界：[首页工作区绑定](../../issues/2026-12-17-02-home-workspace-binding.md)、[证据打开原文](../../issues/2026-12-17-03-evidence-open-original.md)、[后续内容迭代](../../issues/2026-12-17-post-framework-review-iteration.md)。
 - DSH 载体与限制：[DSH 界面能力](2026-12-17-dsh-ui-capabilities.md)。
 - 外部 UX 依据（仅作为通用原则，不替代上面的事实）：[Progressive Disclosure — Nielsen Norman Group](https://www.nngroup.com/articles/progressive-disclosure/)、[Guidelines for Human-AI Interaction — Microsoft Research](https://www.microsoft.com/en-us/research/publication/guidelines-for-human-ai-interaction/)。

@@ -22,6 +22,6 @@ V0.1 增加一个 owner-only 的精确只读 HTTP 资源路由 `/deals-butler/sn
 
 ## Consequences
 
-面板读取的配置目录与会话工具默认读的会话工作区可能不同；这是已知缺口，见 [_backlog/issues/2026-12-17-home-workspace-binding.md](../../../_backlog/issues/2026-12-17-home-workspace-binding.md)。在真正统一之前，面板必须显示数据目录，并在文档里说明两者是不同的读取面。
+面板读取的配置目录与会话工具默认读的会话工作区可能不同；这是已知缺口，见 [_backlog/issues/2026-12-17-02-home-workspace-binding.md](../../../_backlog/issues/2026-12-17-02-home-workspace-binding.md)。在真正统一之前，面板必须显示数据目录，并在文档里说明两者是不同的读取面。
 
 路由的 owner 校验是临时安全边界，不替代未来完整的权限模型。若以后需要动作、权限细分或更多 Host 数据，重新评估会话级面板或 Typert Remote，不把只读路由无边界扩张。

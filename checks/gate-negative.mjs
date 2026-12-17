@@ -78,7 +78,7 @@ try {
   )
   expectFailure(
     '活跃 issue 使用出口结论倾向',
-    '_backlog/issues/2026-12-17-home-workspace-binding.md',
+    '_backlog/issues/2026-12-17-02-home-workspace-binding.md',
     (text) => text.replace('结论倾向：未定', '结论倾向：以后做'),
     ['checks/backlog.mjs', 'verify'],
     '活跃 issue 的结论倾向',

@@ -28,8 +28,8 @@
 
 - `tools/harness.mjs start` 在未设置 `DEALS_DATA_DIR` 时把它设为仓库演示目录，所以本仓 harness 的首页有演示数据；其他启动方式请显式设置环境变量或由管理员配置 Host 行 `dataDir`，不要依赖回退路径。
 - Host 行和 `DEALS_DATA_DIR` 的相对路径按 Host 进程 cwd 解析；工具参数只能在工作区内解析。管理员在专用 profile 修改 Host 行或 `deals-tools` 行属于 profile 管理操作，开发 agent 不手改 profile。面板路由不接受请求中的路径参数。
-- 这两个读取面目前可能指向不同目录；见 [首页工作区绑定](../_backlog/issues/2026-12-17-home-workspace-binding.md)。
-- 当前只直读 CSV/JSON/Markdown；`.xlsx` 直读未实现，见 [L0 Excel 直读](../_backlog/issues/2026-12-17-l0-xlsx-direct-read.md)。
+- 这两个读取面目前可能指向不同目录；见 [首页工作区绑定](../_backlog/issues/2026-12-17-02-home-workspace-binding.md)。
+- 当前只直读 CSV/JSON/Markdown；`.xlsx` 直读未实现，见 [L0 Excel 直读](../_backlog/issues/2026-12-17-04-l0-xlsx-direct-read.md)。
 
 ## 输入格式
 

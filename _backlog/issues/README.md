@@ -6,17 +6,22 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
+执行顺序以 [阶段一计划](2026-12-17-00-v01-stage-one-plan.md) 为准；执行卡在日期后带两位序号（01–08），未编号的是设计、决策或汇总输入，不占执行序号。
+
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
-| [首页三问与生意管家会话的数据源绑定](2026-12-17-home-workspace-binding.md) | Feature | 推敲中 | 未定 |
-| [L0：直接读取老板现有的 Excel 工作簿](2026-12-17-l0-xlsx-direct-read.md) | Feature | 推敲中 | 未定 |
-| [L1：邮箱、飞书与会议纪要的只读采证边界](2026-12-17-l1-evidence-intake.md) | Feature | 推敲中 | 未定 |
-| [每周三次主动开口的落地方式](2026-12-17-weekly-rhythm.md) | Feature | 推敲中 | 未定 |
+| [阶段一计划：从框架到第一次可用的三问](2026-12-17-00-v01-stage-one-plan.md) | Task | 等人拍板 | 未定 |
+| [第一版 UX 实现：把本周三问落进 DSH 面板](2026-12-17-01-first-version-ux.md) | Feature | 推敲中 | 未定 |
+| [首页三问与生意管家会话的数据源绑定](2026-12-17-02-home-workspace-binding.md) | Feature | 推敲中 | 未定 |
+| [证据从面板点开真实原文](2026-12-17-03-evidence-open-original.md) | Feature | 推敲中 | 未定 |
+| [L0：直接读取老板现有的 Excel 工作簿](2026-12-17-04-l0-xlsx-direct-read.md) | Feature | 推敲中 | 未定 |
+| [L1：邮箱、飞书与会议纪要的只读采证边界](2026-12-17-05-l1-evidence-intake.md) | Feature | 推敲中 | 未定 |
+| [每周三次主动开口的落地方式](2026-12-17-06-weekly-rhythm.md) | Feature | 推敲中 | 未定 |
+| [验收指标的记录与统计载体](2026-12-17-07-acceptance-metrics.md) | Task | 推敲中 | 未定 |
+| [引擎、证据与回放的加固](2026-12-17-08-engine-evidence-hardening.md) | Task | 推敲中 | 未定 |
 | [规则阈值与财务口径的校准](2026-12-17-rule-threshold-calibration.md) | Task | 等人拍板 | 未定 |
-| [证据从面板点开真实原文](2026-12-17-evidence-open-original.md) | Feature | 推敲中 | 未定 |
-| [验收指标的记录与统计载体](2026-12-17-acceptance-metrics.md) | Task | 推敲中 | 未定 |
-| [后续内容迭代：框架交付评审遗留](2026-12-17-post-framework-review-iteration.md) | Task | 推敲中 | 未定 |
 | [第一版 UX/UI 原型与界面方向](2026-12-17-ux-ui-v1-prototype.md) | Feature | 推敲中 | 未定 |
+| [后续内容迭代：框架交付评审遗留](2026-12-17-post-framework-review-iteration.md) | Task | 推敲中 | 未定 |
 
 已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
 
@@ -27,7 +32,7 @@
 
 ## 写一张卡
 
-文件名为 `YYYY-MM-DD-<slug>.md`。开头先让下一位读者知道：解决什么、现在什么情况、还缺什么、下一步是什么。讨论中的事实、假设和建议分别写清。
+文件名为 `YYYY-MM-DD-<slug>.md`。阶段一执行卡在日期后加两位执行序号（如 `2026-12-17-01-<slug>.md`），序号与完成顺序以 [阶段一计划](2026-12-17-00-v01-stage-one-plan.md) 为准；决策、设计、汇总卡不加执行序号。开头先让下一位读者知道：解决什么、现在什么情况、还缺什么、下一步是什么。讨论中的事实、假设和建议分别写清。
 
 `Feature` 表示可观察行为会变，`Task` 表示要交出代码、文档、配置或结论；还分不清就写 `未定`。新卡参考骨架：
 

@@ -31,7 +31,7 @@ node tools/harness.mjs start
 
 - 通过 `node tools/harness.mjs start` 启动且未设 `DEALS_DATA_DIR` 时，它默认读取 `deals-workspace/生意管家/` 演示数据。
 - 读取真实数据：首页设置环境变量 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`，或由 owner 在专用 profile 的 Host `deals-butler` 行配置 `dataDir`（优先于环境变量；开发 agent 不要手改 profile）。页面不接受数据目录路径参数；Host 路由支持 `asOf`/`quarter` 查询参数。直接用 `dsh --profile` 启动且没设环境变量时，不保证能找到仓库 demo。
-- 会话工具的优先级是工具参数 `dataDir`（工作区内相对路径）→ preset 的 `deals-tools` 行 `config.dataDir` → 会话工作区的 `生意管家/`。两者不一致时，先确认数据目录；完整优先级见 [DATA-CONTRACT.md](DATA-CONTRACT.md#目录与读取面)，追踪卡见 [_backlog/issues/2026-12-17-home-workspace-binding.md](../_backlog/issues/2026-12-17-home-workspace-binding.md)。
+- 会话工具的优先级是工具参数 `dataDir`（工作区内相对路径）→ preset 的 `deals-tools` 行 `config.dataDir` → 会话工作区的 `生意管家/`。两者不一致时，先确认数据目录；完整优先级见 [DATA-CONTRACT.md](DATA-CONTRACT.md#目录与读取面)，追踪卡见 [_backlog/issues/2026-12-17-02-home-workspace-binding.md](../_backlog/issues/2026-12-17-02-home-workspace-binding.md)。
 - 页面的证据摘录可以展开；当前还不能从页面点开真实原文件（backlog 有卡）。
 
 ### 生意管家会话
@@ -63,9 +63,9 @@ node tools/harness.mjs start
 
 ### L1 / L2（后续）
 
-- **L1**：邮箱、飞书文档/消息、会议纪要、在线文档；先解决授权、证据坐标与 prompt-injection 边界。见 [_backlog/issues/2026-12-17-l1-evidence-intake.md](../_backlog/issues/2026-12-17-l1-evidence-intake.md)。
+- **L1**：邮箱、飞书文档/消息、会议纪要、在线文档；先解决授权、证据坐标与 prompt-injection 边界。见 [_backlog/issues/2026-12-17-05-l1-evidence-intake.md](../_backlog/issues/2026-12-17-05-l1-evidence-intake.md)。
 - **L2**：CRM、项目核算、财务接口，用于校准真实毛利与承诺对账；本版本未接入。
-- `.xlsx` 直读仍是缺口，见 [_backlog/issues/2026-12-17-l0-xlsx-direct-read.md](../_backlog/issues/2026-12-17-l0-xlsx-direct-read.md)。
+- `.xlsx` 直读仍是缺口，见 [_backlog/issues/2026-12-17-04-l0-xlsx-direct-read.md](../_backlog/issues/2026-12-17-04-l0-xlsx-direct-read.md)。
 
 ## 每周节奏
 

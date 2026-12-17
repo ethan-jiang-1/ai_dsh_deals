@@ -25,7 +25,7 @@
 
 > 当前版本是脚手架：数据入口先读取 CSV/JSON/Markdown，`.xlsx` 直读、邮箱/飞书接入、工作区绑定、证据点开原文等仍在 backlog 中。V0.1 的边界见 [PRODUCT.md](docs/PRODUCT.md) 与 [ROADMAP.md](docs/ROADMAP.md)。
 
-这里的「不要求老板填表」是指不新增业务录入动作；L0 的互动态/信号表目前是中间表，V0.1 还没有从邮箱、飞书或会议纪要自动抽取它们（见 [L1 采证边界](_backlog/issues/2026-12-17-l1-evidence-intake.md)）。这也是为什么它还不是一个端到端零录入的产品。
+这里的「不要求老板填表」是指不新增业务录入动作；L0 的互动态/信号表目前是中间表，V0.1 还没有从邮箱、飞书或会议纪要自动抽取它们（见 [L1 采证边界](_backlog/issues/2026-12-17-05-l1-evidence-intake.md)）。这也是为什么它还不是一个端到端零录入的产品。
 
 ## 快速开始
 
@@ -91,7 +91,7 @@ pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载与
 
 - **会话工具**默认读当前会话工作区的 `生意管家/`；优先级是工具参数 `dataDir`（只能工作区内相对路径）→ preset 的 `deals-tools` 行 `config.dataDir` → 工作区 `生意管家/`。
 - **首页面板**读 Host `deals-butler` 行的 `config.dataDir`，否则 `DEALS_DATA_DIR`，再按仓库演示目录 / `<cwd>/生意管家` 回退。`tools/harness.mjs start` 在未设置时会自动指向 `deals-workspace/生意管家/`；直接以 `dsh --profile ...` 启动时请显式设置环境变量或由管理员配置 Host 行，不保证能找到演示目录。Host 行 `dataDir` 属于专用 profile 的管理员配置，开发 agent 不手改 profile。它不接受数据目录路径参数；Host 路由的 `asOf`/`quarter` 查询参数可用。完整解析顺序见 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md#目录与读取面)。
-- 两边暂时是两个读取面，可能指向不同目录；这是已知缺口，见 [backlog](_backlog/issues/2026-12-17-home-workspace-binding.md)。
+- 两边暂时是两个读取面，可能指向不同目录；这是已知缺口，见 [backlog](_backlog/issues/2026-12-17-02-home-workspace-binding.md)。
 
 字段、金额单位、规则文件、计算公式和快照格式见 [DATA-CONTRACT.md](docs/DATA-CONTRACT.md)；证据与置信度见 [EVIDENCE.md](docs/EVIDENCE.md)；安装、每周节奏与排障见 [OPERATIONS.md](docs/OPERATIONS.md)。
 

@@ -75,7 +75,7 @@
 - DSH 会话日志仅追加地记录系统提示、上下文注入、模型思维链、每次工具调用及其结果；工具结果是模型可见的文本，包含数字、风险、出处与未知。`pnpm test` 与 `src/tools/render.js` 保证推导所需字段进入结果文本。
 - 首页 `/deals-butler/snapshot` 是只读计算，不进入某个会话日志；它每次从同一数据目录重算，结果可由 `src/engine/home.js` 重建。
 - 输入文件的字节数、行数与 sha256 会进入 `sources` / `evidenceChecks`；本地周快照保留金额与阶段。数据变更是可追踪的，但本仓尚未实现完整的历史文件快照账本。
-- 证据出处可在会话记录和首页结果中读到；当前 UI **还没有**「点击打开原件」的动作，只有摘录/定位可展开。这个缺口见 [_backlog/issues/2026-12-17-evidence-open-original.md](../_backlog/issues/2026-12-17-evidence-open-original.md)。
+- 证据出处可在会话记录和首页结果中读到；当前 UI **还没有**「点击打开原件」的动作，只有摘录/定位可展开。这个缺口见 [_backlog/issues/2026-12-17-03-evidence-open-original.md](../_backlog/issues/2026-12-17-03-evidence-open-original.md)。
 
 ## 已知限制
 

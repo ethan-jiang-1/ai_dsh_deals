@@ -6,13 +6,15 @@
 
 **2026-12-17：** 框架骨架已交付，活跃 backlog 中 `待落地` 卡为 0 张。`待落地` 只表示票齐，不是实施授权。当前默认不自行开始内容迭代；用户直派/明确授权，或矩阵允许的 P1/P2 缺陷修复是例外。内容迭代范围和授权边界见 [_backlog/README.md](../_backlog/README.md)。
 
-- **下一步：** 2026-12-17 用户直派：先在 [_backlog/research/ux-ui-v1-prototype/](../_backlog/research/ux-ui-v1-prototype/README.md) 收口第一版 UX/UI 原型方向（见 [第一版 UX/UI 原型与界面方向](../_backlog/issues/2026-12-17-ux-ui-v1-prototype.md)）；方向确认前不进入插件实现。
+- **下一步：** 2026-12-17 用户要求先对照原始需求收口阶段一计划；对照与 DSH 能力依据见 [_backlog/research/requirements-v01-review/](../_backlog/research/requirements-v01-review/README.md)，执行顺序见 [阶段一计划](../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md)。待用户确认阶段一边界、五个假设与顺序后，从 01 开始执行；确认前不进入实现。
 - **缺陷通道：** 发现 P1/P2 缺陷可以建 bug 卡；卡到 `修复就绪` 且不触碰 [AGENTS.md 操作权限矩阵](../AGENTS.md#操作权限矩阵) 右侧、门禁/验收合同、公共行为等需用户决策的面时，可按矩阵自授权修复。P0 或需用户决策的触碰面转 `等人拍板`。
 - **不允许：** 没有用户授权时，不自行开始内容迭代、不自行改门禁或公共行为；只读查证可以随时做，但写仓库仍按上面两类授权。
 
 此段是当前状态的唯一正本；卡片状态变化时同步这里，`pnpm verify` 会校验 `待落地` 计数。
 
 ## V0.1 · 只读、只判断、不生成
+
+> 执行顺序与阶段边界以 [阶段一计划](../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md) 为准；下面的「尚未交付」是技术缺口摘要，不是执行顺序。
 
 **已落地的框架（本次交付）**
 
