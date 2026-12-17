@@ -3,9 +3,9 @@ status: 调研中
 opened: 2026-12-17
 ---
 
-# 第一版 UX/UI 原型：老板先看哪三眼
+# 第一轮 UX/UI 设计与迭代：老板先看哪三眼
 
-> 状态：调研中 ｜ 问题：第一版「生意管家」的老板体验应该是什么？入口、首屏、三问层级、证据、追问与缺数据状态怎样组织，才能既短又可信，而不是一页数据后台？ ｜ 消费者：[第一版 UX/UI 原型与界面方向](../../issues/2026-12-17-ux-ui-v1-prototype.md) ｜ 产出的卡：— ｜ 结论：— ｜ 归档：—
+> 状态：调研中 ｜ 问题：第一轮「生意管家」的老板体验应该是什么？入口、首屏、三问层级、证据、追问与缺数据状态怎样组织，才能既短又可信，而不是一页数据后台？按阶段一 01–08 的实现序号，界面每一步应怎样累加？ ｜ 消费者：[阶段一计划](../../issues/2026-12-17-00-v01-stage-one-plan.md) · [01 第一版 UX 实现](../../issues/2026-12-17-01-first-version-ux.md) ｜ 产出的卡：[01 第一版 UX 实现](../../issues/2026-12-17-01-first-version-ux.md) ｜ 结论：— ｜ 归档：—
 
 ## 材料
 
@@ -13,12 +13,13 @@ opened: 2026-12-17
 |---|---|---|
 | [2026-12-17-ux-ui-first-version.md](2026-12-17-ux-ui-first-version.md) | 原型思路、首屏草案、第一版范围与验证计划 | 2026-12-17 |
 | [2026-12-17-dsh-ui-capabilities.md](2026-12-17-dsh-ui-capabilities.md) | DSH 0.3.0-rc.2 可用的界面载体、导航与会话能力及限制 | 2026-12-17 |
+| [2026-12-17-ux-ui-design-evolution.md](2026-12-17-ux-ui-design-evolution.md) | 按实现序号 01–08 累加的 UI/UX 设计与验证台账（活账） | 2026-12-17 |
 
 ## 资产
 
 | 文件 | 作用 | 日期 |
 |---|---|---|
-| [first-look.html](first-look.html) | 第一版「本周三问」可点击原型：演示数据、证据抽屉、数据与口径、无数据首启态 | 2026-12-17 |
-| [first-look.png](first-look.png) | 初始首启页的 1440 宽静态截图（有数据/演示状态） | 2026-12-17 |
+| [round-one.html](round-one.html) | 第一轮界面设计（01–08 八个 tab，累加展示三问、证据、来源、节奏与验收） | 2026-12-17 |
+| [round-one.png](round-one.png) | 第一轮 08「加固」tab 的 1440 宽静态截图 | 2026-12-17 |
 
-> first-look.html 直接用浏览器打开即可；下面这个链接之外，`?view=empty`、`?theme=dark`、`?expand=all`、`?drawer=figures` 等查询参数可用于直接打开对应审查状态。
+> round-one.html 直接用浏览器打开即可；`?step=1`–`?step=8` 打开对应实现序号，`?view=empty`、`?theme=dark`、`?expand=all`、`?drawer=figures`、`?drawer=data`、`?drawer=rhythm`、`?original=1` 等查询参数用于直接打开审查状态。

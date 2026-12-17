@@ -4,9 +4,9 @@
 
 ## 当前阶段
 
-**2026-12-17：** 框架骨架已交付，活跃 backlog 中 `待落地` 卡为 0 张。`待落地` 只表示票齐，不是实施授权。当前默认不自行开始内容迭代；用户直派/明确授权，或矩阵允许的 P1/P2 缺陷修复是例外。内容迭代范围和授权边界见 [_backlog/README.md](../_backlog/README.md)。
+**2026-12-17：** 框架骨架已交付，活跃 backlog 中 `待落地` 卡为 2 张：阶段一计划与 01 第一版 UX 实现。`待落地` 只表示票齐，不是实施授权。当前默认不自行开始内容迭代；用户直派/明确授权，或矩阵允许的 P1/P2 缺陷修复是例外。内容迭代范围和授权边界见 [_backlog/README.md](../_backlog/README.md)。
 
-- **下一步：** 2026-12-17 用户要求先对照原始需求收口阶段一计划；对照与 DSH 能力依据见 [_backlog/research/requirements-v01-review/](../_backlog/research/requirements-v01-review/README.md)，执行顺序见 [阶段一计划](../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md)。待用户确认阶段一边界、五个假设与顺序后，从 01 开始执行；确认前不进入实现。
+- **下一步：** 2026-12-17 用户要求按阶段一计划推进。01 第一版 UX 实现已待落地，可先开工；其他执行卡按 [阶段一计划](../_backlog/issues/2026-12-17-00-v01-stage-one-plan.md) 的顺序和各自前置门推进。对照与 DSH 能力依据见 [_backlog/research/requirements-v01-review/](../_backlog/research/requirements-v01-review/README.md)。
 - **缺陷通道：** 发现 P1/P2 缺陷可以建 bug 卡；卡到 `修复就绪` 且不触碰 [AGENTS.md 操作权限矩阵](../AGENTS.md#操作权限矩阵) 右侧、门禁/验收合同、公共行为等需用户决策的面时，可按矩阵自授权修复。P0 或需用户决策的触碰面转 `等人拍板`。
 - **不允许：** 没有用户授权时，不自行开始内容迭代、不自行改门禁或公共行为；只读查证可以随时做，但写仓库仍按上面两类授权。
 
@@ -33,7 +33,7 @@
 5. 规则阈值、毛利底线、质保与垫资口径由老板/财务确认。
 6. 证据在面板里点开真实原文。
 7. 采纳率、证据点击率等验收指标的记录载体。
-8. 框架交付评审遗留的信任、证据与回归测试项，见 [后续内容迭代](../_backlog/issues/2026-12-17-post-framework-review-iteration.md)。
+8. 框架交付评审遗留的信任、证据与回归测试项，已拆分并入 [01](../_backlog/issues/2026-12-17-01-first-version-ux.md) 与 [08](../_backlog/issues/2026-12-17-08-engine-evidence-hardening.md)；原汇总见 [归档](../_backlog/_archived/settled_issues/2026-12-17-post-framework-review-iteration.md)。
 
 ## V0.2 · M3 标前判断
 

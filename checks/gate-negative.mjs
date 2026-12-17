@@ -65,7 +65,7 @@ try {
   expectFailure(
     'ROADMAP 待落地计数与活跃卡不一致',
     'docs/ROADMAP.md',
-    (text) => text.replace('卡为 0 张', '卡为 1 张'),
+    (text) => text.replace(/卡为 (\d+) 张/, (_, count) => `卡为 ${Number(count) + 1} 张`),
     ['checks/verify.mjs'],
     '当前阶段写待落地卡',
   )

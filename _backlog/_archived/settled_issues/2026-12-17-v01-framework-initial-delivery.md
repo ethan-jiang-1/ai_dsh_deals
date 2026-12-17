@@ -46,7 +46,7 @@ opened: 2026-12-17
 - 独立 harness：在临时 `DSH_HOME` 用 `setup` 建专属 profile 并安装本包；启动时输出 `dsh web:`，无 `did not activate` / `ERR_MODULE_NOT_FOUND`。临时 home 与 token 已清理，未触碰全局 Web profile。
 - 当前 Web profile 的旧开发安装已用 `plugin_manager remove_bundle` 卸载；DSH 报 `restart-required`，运行中的 DSH 需要重启才能完全卸载旧注册。`web` profile 的 `package.json` 已不引用本包。
 - 没有验证到：页面真实视觉、真实模型会话、带认证浏览器对 Host 路由的 GET、真实 Excel/飞书数据。边界见 [验证记录](../../../docs/VERIFICATION.md)。
-- 评审遗留（不阻塞框架外壳）见 [后续内容迭代](../../issues/2026-12-17-post-framework-review-iteration.md)。
+- 评审遗留（不阻塞框架外壳）见 [后续内容迭代](2026-12-17-post-framework-review-iteration.md)。
 
 ## 关闭条件
 

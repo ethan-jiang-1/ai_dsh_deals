@@ -49,7 +49,7 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| [第一版 UX/UI 原型：老板先看哪三眼](ux-ui-v1-prototype/README.md) | 第一版老板体验、首屏、证据与追问交互的草案 |
+| [第一轮 UX/UI 设计与迭代：老板先看哪三眼](ux-ui-v1-prototype/README.md) | 第一轮老板体验与按实现序号 01–08 累加的界面设计台账（8 个 tab） |
 | [原始需求与阶段一：对得上吗、先做什么](requirements-v01-review/README.md) | 原始需求↔当前实现/拆分的对照、技术边界与阶段一计划依据 |
 
 归档题名见 [_archived/research/README.md](../_archived/research/README.md)。

@@ -101,7 +101,7 @@
 ```
 
 - 只合并已识别的键；未知键写入 warning 并忽略。`stageProbabilitiesBps` 是开放映射，可增加新阶段及其概率。
-- 默认值同样是业务假设，不是老板已确认的口径；确认事项见 [_backlog/issues/2026-12-17-rule-threshold-calibration.md](../_backlog/issues/2026-12-17-rule-threshold-calibration.md)。
+- 默认值同样是业务假设，不是老板已确认的口径；确认事项见 [_backlog/issues/2026-12-17-00a-rule-threshold-calibration.md](../_backlog/issues/2026-12-17-00a-rule-threshold-calibration.md)。
 
 ## 周快照 `快照/YYYY-MM-DD.json`
 

@@ -12,6 +12,8 @@ opened: 2026-12-17
 **未决问题：** 老板应该有「一个公司目录」还是「多个公司/项目工作区」？首页应该以当前工作区、最近工作区还是显式配置为准？面板应留在全局 `main` 还是改为会话内视图？证据原文打开依赖哪条路径？
 **下一步：** 等真实部署形态（单工作区还是多工作区、数据目录位置）明确后，在「插件配置固定目录」「首页主动读取当前工作区」「会话内面板」三条路线中选一条；结论更新 [首页读只读 Host 路由](../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
 
+**界面记录：** 本卡的界面变化按序号 02 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+
 ## 已知与未决
 
 - **历史 Agent Note 与否决边界核对：** 首页用 Host 路由的现状见 [首页读只读 Host 路由](../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)；没有历史否决记录。

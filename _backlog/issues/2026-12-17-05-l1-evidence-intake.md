@@ -13,6 +13,8 @@ DSH 0.3.0-rc.2 的技术事实（见 [技术调研](../research/requirements-v01
 **未决问题：** 哪些来源先接（邮件 / 飞书消息 / 飞书文档 / 日历）？由谁授权、如何最小权限读取？邮件正文与附件怎样落成稳定证据坐标（message id、段落、引用）？外部内容可能是 prompt injection，如何保证它只是证据不是指令？保留期与撤回如何处理？
 **下一步：** 先挑一个老板真实愿意授权的来源做只读探针，记录访问方式和证据坐标；产出 L1 采证卡与 Agent Note，再决定连接器是 MCP 还是 Host 适配器。在此之前，缺来源的风险必须标为待核实。
 
+**界面记录：** 本卡的界面变化按序号 05 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+
 ## 已知与未决
 
 - **历史 Agent Note 与否决边界核对：** 只读边界见 [V0.1 只读](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)；对「不要填表」的约束无历史否决。

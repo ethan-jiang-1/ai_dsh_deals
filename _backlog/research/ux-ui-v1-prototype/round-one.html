@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>生意管家 · 第一版 UX/UI 原型</title>
+  <title>生意管家 · 第一轮界面设计 01–08</title>
   <style>
     :root {
       color-scheme: light;
@@ -163,9 +163,8 @@
       margin-top: 1px;
       font-size: 11.5px;
       color: var(--review-muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      white-space: normal;
+      line-height: 1.45;
     }
     .review-controls {
       display: flex;
@@ -217,6 +216,88 @@
       display: flex;
       padding: 16px 20px 20px;
     }
+
+    /* Implementation-sequence rail (review tooling, not product UI) */
+    .stage-rail {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 18px;
+      border-bottom: 1px solid var(--review-border);
+      background: var(--review-bar-bg);
+      color: var(--review-ink);
+    }
+    .stage-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .stage-tabs::-webkit-scrollbar { display: none; }
+    .stage-tab {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 5px 9px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--review-muted);
+      font-size: 11.5px;
+      line-height: 1.5;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .stage-tab:hover {
+      color: var(--review-ink);
+      background: color-mix(in srgb, var(--review-ink) 7%, transparent);
+    }
+    .stage-tab[aria-selected="true"] {
+      background: var(--review-chip-bg);
+      color: var(--review-chip-fg);
+      font-weight: 600;
+    }
+    .stage-tab-num {
+      font-family: var(--mono-font);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+      opacity: 0.68;
+    }
+    .stage-tab[aria-selected="true"] .stage-tab-num { opacity: 0.74; }
+    .stage-rail-side {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
+    .stage-counter {
+      margin-right: 2px;
+      color: var(--review-muted);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .stage-nav {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--review-border);
+      border-radius: 7px;
+      background: transparent;
+      color: var(--review-ink);
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .stage-nav:hover { background: color-mix(in srgb, var(--review-ink) 7%, transparent); }
+    .stage-nav:disabled { opacity: 0.35; cursor: default; }
 
     /* The DSH preview frame */
     .app {
@@ -900,6 +981,136 @@
     }
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+    .sync-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border: 1px solid color-mix(in srgb, var(--success) 24%, transparent);
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--success) 8%, transparent);
+      color: var(--success-ink);
+      font-size: 11px;
+      line-height: 1.5;
+      white-space: nowrap;
+    }
+    .sync-dot {
+      width: 6px;
+      height: 6px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--success);
+    }
+
+    .evidence-original-btn { margin-left: auto; }
+    .evidence-source {
+      display: inline-flex;
+      padding: 1px 6px;
+      border: 1px solid var(--line-soft);
+      border-radius: 999px;
+      color: var(--muted);
+      background: transparent;
+      font-size: 10.5px;
+      line-height: 1.5;
+      white-space: nowrap;
+    }
+
+    .feedback-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+      margin-top: 18px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line-soft);
+    }
+    .feedback-label { color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+    .feedback-options { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+    .feedback-btn {
+      padding: 3px 9px;
+      border: 1px solid var(--line-soft);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.6;
+      cursor: pointer;
+    }
+    .feedback-btn:hover { color: var(--ink); border-color: var(--line); }
+    .feedback-btn[aria-pressed="true"] {
+      color: var(--ink);
+      border-color: transparent;
+      background: var(--fill-strong);
+    }
+    .feedback-note {
+      flex-basis: 100%;
+      margin: 0;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .original-back-row { margin-bottom: 14px; }
+    .file-preview {
+      overflow: hidden;
+      border: 1px solid var(--line-soft);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+    .file-preview-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line-soft);
+      background: var(--fill-soft);
+      color: var(--muted);
+      font-family: var(--mono-font);
+      font-size: 10.5px;
+    }
+    .file-preview-file {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .file-preview-meta {
+      padding: 8px 10px 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .file-preview-line {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr);
+      gap: 8px;
+      padding: 10px;
+      color: var(--ink);
+      font-family: var(--mono-font);
+      font-size: 11.5px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .file-preview-line.is-target {
+      background: color-mix(in srgb, var(--warn) 12%, transparent);
+    }
+    .file-line-no {
+      color: var(--muted);
+      text-align: right;
+      user-select: none;
+    }
+    .rhythm-times {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 6px 14px;
+      margin: 0;
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.65;
+    }
+    .rhythm-times strong { color: var(--ink); font-weight: 500; }
+    .rhythm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
     :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     button:focus:not(:focus-visible) { outline: none; }
 
@@ -923,6 +1134,8 @@
       .metric:nth-child(3) { padding-left: 0; border-left: 0; }
       .drawer { width: 100%; }
       .answer-main { font-size: 29px; }
+      .stage-rail { padding: 7px 12px; }
+      .stage-rail-side { display: none; }
     }
     @media (max-width: 520px) {
       .review-bar { padding: 9px 12px; gap: 8px; }
@@ -930,6 +1143,9 @@
       .review-sub { font-size: 11px; }
       .review-controls { justify-content: flex-start; }
       .review-btn, .seg-btn { font-size: 11px; }
+      .stage-tabs { gap: 2px; }
+      .stage-tab { padding: 4px 7px; font-size: 11px; }
+      .stage-tab-num { font-size: 10px; }
       .page { padding: 20px 16px 28px; }
       .page-actions { width: 100%; }
       .page-actions .btn.ghost { margin-left: -8px; }
@@ -967,15 +1183,18 @@
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5"/><path d="M19 5 11 13"/><path d="M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
   </svg>
 
   <div class="review-shell">
     <header class="review-bar">
       <div class="review-id">
-        <span class="review-tag">原型</span>
+        <span class="review-tag">第一轮</span>
         <div class="review-id-copy">
-          <div class="review-title">生意管家 · 第一版 UX/UI 原型</div>
-          <div class="review-sub">首次启动后 · 三问简报页；可切换有数据 / 没有数据，点展开看依据，会话页暂不包含</div>
+          <div class="review-title">生意管家 · 第一轮界面设计 01–08</div>
+          <div class="review-sub" id="reviewSub">初版 · 三问面板、展开依据、证据抽屉、数据与口径、空态。</div>
         </div>
       </div>
       <div class="review-controls">
@@ -988,8 +1207,26 @@
       </div>
     </header>
 
+    <nav class="stage-rail" aria-label="第一轮实现序号">
+      <div class="stage-tabs" role="tablist" aria-label="实现序号">
+        <button class="stage-tab" type="button" role="tab" id="stepTab01" aria-selected="true" aria-controls="app" tabindex="0" data-step="1"><span class="stage-tab-num">01</span><span>初版</span></button>
+        <button class="stage-tab" type="button" role="tab" id="stepTab02" aria-selected="false" aria-controls="app" tabindex="-1" data-step="2"><span class="stage-tab-num">02</span><span>同源</span></button>
+        <button class="stage-tab" type="button" role="tab" id="stepTab03" aria-selected="false" aria-controls="app" tabindex="-1" data-step="3"><span class="stage-tab-num">03</span><span>原文</span></button>
+        <button class="stage-tab" type="button" role="tab" id="stepTab04" aria-selected="false" aria-controls="app" tabindex="-1" data-step="4"><span class="stage-tab-num">04</span><span>Excel</span></button>
+        <button class="stage-tab" type="button" role="tab" id="stepTab05" aria-selected="false" aria-controls="app" tabindex="-1" data-step="5"><span class="stage-tab-num">05</span><span>L1</span></button>
+        <button class="stage-tab" type="button" role="tab" id="stepTab06" aria-selected="false" aria-controls="app" tabindex="-1" data-step="6"><span class="stage-tab-num">06</span><span>节奏</span></button>
+        <button class="stage-tab" type="button" role="tab" id="stepTab07" aria-selected="false" aria-controls="app" tabindex="-1" data-step="7"><span class="stage-tab-num">07</span><span>验收</span></button>
+        <button class="stage-tab" type="button" role="tab" id="stepTab08" aria-selected="false" aria-controls="app" tabindex="-1" data-step="8"><span class="stage-tab-num">08</span><span>加固</span></button>
+      </div>
+      <div class="stage-rail-side">
+        <span class="stage-counter" id="stepCounter">01 / 08</span>
+        <button class="stage-nav" type="button" id="prevStep" aria-label="上一步" title="上一步" disabled><svg class="icon"><use href="#i-arrow-left"></use></svg></button>
+        <button class="stage-nav" type="button" id="nextStep" aria-label="下一步" title="下一步"><svg class="icon"><use href="#i-arrow-right"></use></svg></button>
+      </div>
+    </nav>
+
     <main class="review-stage">
-      <div class="app" id="app">
+      <div class="app" id="app" role="tabpanel" aria-labelledby="stepTab01">
         <aside class="sidebar" aria-label="DSH 导航预览">
           <div class="brand-row">
             <div class="brand-mark" aria-hidden="true">D</div>
@@ -1048,9 +1285,17 @@
                     <svg class="icon"><use href="#i-lock"></use></svg>
                     只读
                   </span>
+                  <span class="sync-chip" data-since="02" title="页面、会话和证据打开读同一家公司">
+                    <span class="sync-dot" aria-hidden="true"></span>
+                    同一数据源
+                  </span>
                   <button class="btn ghost js-data" type="button">
                     <svg class="icon"><use href="#i-info"></use></svg>
                     数据与口径
+                  </button>
+                  <button class="btn ghost js-rhythm" type="button" data-since="06" title="每周三次主动开口；只在你明确要求后创建">
+                    <svg class="icon"><use href="#i-clock"></use></svg>
+                    节奏
                   </button>
                   <button class="btn refresh-btn" type="button" id="refreshBtn">
                     <svg class="icon"><use href="#i-refresh"></use></svg>
@@ -1154,6 +1399,15 @@
                       </button>
                     </div>
                     <p class="detail-footnote">已签与目标来自表格行（已证实）；高置信在途与缺口为推断。</p>
+                    <div class="feedback-row" data-since="07">
+                      <span class="feedback-label">这条判断是否采纳？</span>
+                      <div class="feedback-options" role="group" aria-label="钱够不够的采纳反馈">
+                        <button class="feedback-btn" type="button" data-feedback="money" data-value="adopt" aria-pressed="false">采纳</button>
+                        <button class="feedback-btn" type="button" data-feedback="money" data-value="watch" aria-pressed="false">待观察</button>
+                        <button class="feedback-btn" type="button" data-feedback="money" data-value="reject" aria-pressed="false">不采纳</button>
+                      </div>
+                      <p class="feedback-note">只在你点击时记在本机，用于验收；不写回业务系统。</p>
+                    </div>
                   </div>
                 </section>
 
@@ -1268,6 +1522,15 @@
                       </article>
                     </div>
                     <p class="detail-note">其余 2 单（北岸医院后勤一体化、青禾食品产线数字化一期）未见已发现风险。</p>
+                    <div class="feedback-row" data-since="07">
+                      <span class="feedback-label">这条判断是否采纳？</span>
+                      <div class="feedback-options" role="group" aria-label="哪单要出事的采纳反馈">
+                        <button class="feedback-btn" type="button" data-feedback="risk" data-value="adopt" aria-pressed="false">采纳</button>
+                        <button class="feedback-btn" type="button" data-feedback="risk" data-value="watch" aria-pressed="false">待观察</button>
+                        <button class="feedback-btn" type="button" data-feedback="risk" data-value="reject" aria-pressed="false">不采纳</button>
+                      </div>
+                      <p class="feedback-note">只在你点击时记在本机，用于验收；不写回业务系统。</p>
+                    </div>
                   </div>
                 </section>
 
@@ -1362,6 +1625,15 @@
                         <svg class="icon"><use href="#i-doc"></use></svg>报价证据
                       </button>
                     </div>
+                    <div class="feedback-row" data-since="07">
+                      <span class="feedback-label">这条判断是否采纳？</span>
+                      <div class="feedback-options" role="group" aria-label="这笔报价能不能接的采纳反馈">
+                        <button class="feedback-btn" type="button" data-feedback="quote" data-value="adopt" aria-pressed="false">采纳</button>
+                        <button class="feedback-btn" type="button" data-feedback="quote" data-value="watch" aria-pressed="false">待观察</button>
+                        <button class="feedback-btn" type="button" data-feedback="quote" data-value="reject" aria-pressed="false">不采纳</button>
+                      </div>
+                      <p class="feedback-note">只在你点击时记在本机，用于验收；不写回业务系统。</p>
+                    </div>
                   </div>
                 </section>
               </div>
@@ -1390,7 +1662,7 @@
               </div>
 
               <footer class="page-footer">
-                <p>只读，不写回任何业务系统。</p>
+                <p>只读，不写回任何业务系统。<span data-since="02"> 面板与当前会话读同一份数据。</span><span data-since="03"> 证据可打开原文。</span><span data-since="04"> Excel 工作簿只读。</span><span data-since="05"> 外部来源只作为证据。</span><span data-since="06"> 主动节奏由你明确要求后创建。</span><span data-since="07"> 验收反馈只在本机、由你主动记录。</span><span data-since="08"> 会话内可回放；本页计算另留来源。</span></p>
               </footer>
             </div>
           </div>
@@ -1428,6 +1700,26 @@
         '推断': 'inferred',
         '缺失': 'unverified',
         '待核实': 'unverified',
+      };
+      const STEPS = [
+        { label: '初版', desc: '初版 · 三问面板、展开依据、证据抽屉、数据与口径、空态。' },
+        { label: '同源', desc: '同源 · 面板与会话读同一份数据；点「数据与口径」看来源（直接追问入口仍是候选）。' },
+        { label: '原文', desc: '原文 · 证据抽屉可打开原文；点证据看抽屉，再点「打开原文」。' },
+        { label: 'Excel', desc: 'Excel · L0 直读工作簿；点「数据与口径」看工作簿，证据带工作表/行。' },
+        { label: 'L1', desc: 'L1 · 外部来源进入只读证据链；点「数据与口径」或证据看来源状态。' },
+        { label: '节奏', desc: '节奏 · 主动开口成为可见、可控制的入口；点右上角「节奏」，只在你明确要求后创建。' },
+        { label: '验收', desc: '验收 · 展开任一问，答案下加入轻量采纳反馈；记录边界仍待 07 决定。' },
+        { label: '加固', desc: '加固 · 校正回放/证据边界与规则警告；点「数据与口径」看回放范围。' },
+      ];
+      const XLSX_FILES = {
+        '销售/目标.csv': { file: '销售/目标.xlsx', sheet: '目标' },
+        '销售/商机表.csv': { file: '销售/商机表.xlsx', sheet: '商机' },
+        '销售/合同.csv': { file: '销售/合同.xlsx', sheet: '合同' },
+        '销售/回款计划.csv': { file: '销售/回款计划.xlsx', sheet: '回款计划' },
+        '销售/互动态.csv': { file: '销售/互动态.xlsx', sheet: '互动态' },
+        '销售/信号.csv': { file: '销售/信号.xlsx', sheet: '信号' },
+        '报价/报价单.csv': { file: '报价/报价单.xlsx', sheet: '报价单' },
+        '报价/历史项目.csv': { file: '报价/历史项目.xlsx', sheet: '历史项目' },
       };
 
       const EVIDENCE = {
@@ -1641,6 +1933,20 @@
         ['规则.json', '本次生效口径'],
       ];
 
+      const SOURCES_XLSX = [
+        ['销售/目标.xlsx', '目标 · 2 行'],
+        ['销售/商机表.xlsx', '商机 · 7 行'],
+        ['销售/合同.xlsx', '合同 · 3 行'],
+        ['销售/回款计划.xlsx', '回款计划 · 4 行'],
+        ['销售/互动态.xlsx', '互动态 · 7 行'],
+        ['销售/信号.xlsx', '信号 · 5 行'],
+        ['报价/报价单.xlsx', '报价单 · 1 行'],
+        ['报价/历史项目.xlsx', '历史项目 · 4 行'],
+        ['原始资料/', '10 份原文'],
+        ['快照/2026-12-10.json', '上一份基线'],
+        ['规则.json', '本次生效口径'],
+      ];
+
       const RULE_GROUPS = [
         {
           title: '钱够不够',
@@ -1682,11 +1988,26 @@
         ['规则.json', '阈值与报价口径，可选'],
       ];
 
+      const NEEDED_FILES_XLSX = [
+        ['销售/目标.xlsx', '本季目标（工作表：目标）'],
+        ['销售/商机表.xlsx', '商机与阶段（工作表：商机）'],
+        ['销售/合同.xlsx', '已签合同（工作表：合同）'],
+        ['销售/回款计划.xlsx', '回款计划（工作表：回款计划）'],
+        ['销售/互动态.xlsx', '接触记录（工作表：互动态）'],
+        ['销售/信号.xlsx', '竞品、关键人等信号（工作表：信号）'],
+        ['报价/报价单.xlsx', '报价（工作表：报价单）'],
+        ['报价/历史项目.xlsx', '历史同类样本（工作表：历史项目）'],
+        ['原始资料/', '证据原文（文本文件）'],
+        ['规则.json', '阈值与报价口径，可选'],
+      ];
+
       const state = {
         view: 'populated',
         readTime: '16:04',
         lastFocus: null,
         drawerOpen: false,
+        step: 1,
+        previousDrawer: null,
       };
 
       const html = document.documentElement;
@@ -1701,6 +2022,12 @@
       const readTime = document.getElementById('readTime');
       const refreshBtn = document.getElementById('refreshBtn');
       const refreshLabel = document.getElementById('refreshLabel');
+      const app = document.getElementById('app');
+      const reviewSub = document.getElementById('reviewSub');
+      const stepCounter = document.getElementById('stepCounter');
+      const prevStepBtn = document.getElementById('prevStep');
+      const nextStepBtn = document.getElementById('nextStep');
+      const stageTabs = [...document.querySelectorAll('.stage-tab')];
 
       function esc(value) {
         return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -1712,21 +2039,53 @@
 
       function evidenceLabel(item) {
         if (item.verified === false) return '未核对';
+        if (state.step >= 4 && item.kind === 'table') return '工作簿单元格';
         return KIND_LABELS[item.kind] || '已读';
+      }
+
+      function displayEvidence(item) {
+        if (state.step >= 4 && item.kind === 'table') {
+          const mapped = XLSX_FILES[item.file];
+          if (mapped) {
+            return {
+              file: mapped.file,
+              locator: `工作表：${mapped.sheet} · ${item.locator || ''}`,
+            };
+          }
+        }
+        return { file: item.file, locator: item.locator || '' };
+      }
+
+      function evidenceSource(item) {
+        if (state.step < 5 || item.kind !== 'document') return '';
+        if (item.source) return item.source;
+        if (item.file.includes('邮件')) return '邮箱';
+        if (item.file.includes('离职通知')) return '飞书';
+        if (item.file.includes('方案沟通') || item.file.includes('方案交流')) return '会议纪要';
+        return '原文';
       }
 
       function renderEvidenceItems(items) {
         if (!items || items.length === 0) return '';
-        return items.map((item) => `
-          <div class="evidence-item">
-            <div class="evidence-meta">
-              <span class="evidence-type">${esc(evidenceLabel(item))}</span>
-              <span class="evidence-file">${esc(item.file)}</span>
-              <span class="evidence-locator">${esc(item.locator || '')}</span>
+        return items.map((item) => {
+          const display = displayEvidence(item);
+          const source = evidenceSource(item);
+          const original = state.step >= 3 && item.verified !== false
+            ? `<button class="evidence-btn evidence-original-btn js-original" type="button" data-file="${esc(display.file)}" data-locator="${esc(display.locator)}" data-excerpt="${esc(item.excerpt || '')}" data-kind="${esc(evidenceLabel(item))}" data-source="${esc(source)}"><svg class="icon"><use href="#i-external"></use></svg>打开原文</button>`
+            : '';
+          return `
+            <div class="evidence-item">
+              <div class="evidence-meta">
+                <span class="evidence-type">${esc(evidenceLabel(item))}</span>
+                ${source ? `<span class="evidence-source">${esc(source)}</span>` : ''}
+                <span class="evidence-file">${esc(display.file)}</span>
+                <span class="evidence-locator">${esc(display.locator)}</span>
+                ${original}
+              </div>
+              <div class="evidence-excerpt">${esc(item.excerpt || '')}</div>
             </div>
-            <div class="evidence-excerpt">${esc(item.excerpt || '')}</div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
       }
 
       function renderEvidenceGroups(groups) {
@@ -1758,7 +2117,11 @@
         `).join('');
       }
 
-      const EVIDENCE_FOOTNOTE = '<p class="drawer-note">这里展示的是快照里带出的摘录与出处；从页面打开原文件暂未接入。</p>';
+      function evidenceFootnote() {
+        return state.step >= 3
+          ? '<p class="drawer-note">摘录与出处来自快照；点「打开原文」可在原型里查看源文件片段。</p>'
+          : '<p class="drawer-note">这里展示的是快照里带出的摘录与出处；从页面打开原文件暂未接入。</p>';
+      }
 
       function getDrawer(key) {
         if (key === 'figures') {
@@ -1766,7 +2129,7 @@
             kicker: '数字出处',
             title: '钱够不够的数字',
             sub: '目标、已签与高置信在途',
-            body: renderEvidenceGroups(EVIDENCE.figures) + EVIDENCE_FOOTNOTE,
+            body: renderEvidenceGroups(EVIDENCE.figures) + evidenceFootnote(),
           };
         }
         if (key === 'gap') {
@@ -1774,7 +2137,7 @@
             kicker: '证据',
             title: '缺口候选',
             sub: '销售/商机表.csv',
-            body: renderEvidenceItems(EVIDENCE.gap) + EVIDENCE_FOOTNOTE,
+            body: renderEvidenceItems(EVIDENCE.gap) + evidenceFootnote(),
           };
         }
         if (key === 'week') {
@@ -1782,7 +2145,7 @@
             kicker: '变化依据',
             title: '比上一份快照',
             sub: '快照/2026-12-10.json',
-            body: renderEvidenceGroups(EVIDENCE.week) + EVIDENCE_FOOTNOTE,
+            body: renderEvidenceGroups(EVIDENCE.week) + evidenceFootnote(),
           };
         }
         if (key === 'collections') {
@@ -1790,7 +2153,7 @@
             kicker: '证据',
             title: '回款',
             sub: '销售/回款计划.csv',
-            body: renderEvidenceItems(EVIDENCE.collections) + EVIDENCE_FOOTNOTE,
+            body: renderEvidenceItems(EVIDENCE.collections) + evidenceFootnote(),
           };
         }
         if (key === 'quote') {
@@ -1798,7 +2161,7 @@
             kicker: '报价依据',
             title: '江北机场智慧运维一期',
             sub: '报价单 · BJ-2026-1201',
-            body: renderEvidenceItems(EVIDENCE.quote) + EVIDENCE_FOOTNOTE,
+            body: renderEvidenceItems(EVIDENCE.quote) + evidenceFootnote(),
           };
         }
         if (key === 'history') {
@@ -1806,7 +2169,7 @@
             kicker: '历史样本',
             title: '同类项目比较',
             sub: '工程 · 3 个样本',
-            body: renderEvidenceItems(EVIDENCE.history) + EVIDENCE_FOOTNOTE,
+            body: renderEvidenceItems(EVIDENCE.history) + evidenceFootnote(),
           };
         }
         if (key.startsWith('risk-')) {
@@ -1833,13 +2196,61 @@
       }
 
       function renderDataDrawer() {
-        const sources = SOURCES.map(([file, note]) => `<li><span>${esc(file)}</span><span class="muted">${esc(note)}</span></li>`).join('');
+        const sourceSet = state.step >= 4 ? SOURCES_XLSX : SOURCES;
+        const sources = sourceSet.map(([file, note]) => `<li><span>${esc(file)}</span><span class="muted">${esc(note)}</span></li>`).join('');
         const rules = RULE_GROUPS.map((group) => `
           <div class="rule-group">
             <h4>${esc(group.title)}</h4>
             <ul class="plain-list">${group.lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>
           </div>
         `).join('');
+        const sameSource = state.step >= 2
+          ? `<dt>读取面</dt><dd>面板与会话同源</dd>`
+          : '';
+        const excelKv = state.step >= 4 ? `<dt>格式</dt><dd>Excel 工作簿（L0）</dd>` : '';
+        const sameSourceSection = state.step >= 2 ? `
+          <section class="drawer-section">
+            <h3>数据同源</h3>
+            <p class="drawer-copy">这个页面和生意管家会话读同一个数据目录，面板不会再显示另一份数据。</p>
+          </section>
+        ` : '';
+        const excelSection = state.step >= 4 ? `
+          <section class="drawer-section">
+            <h3>Excel 直读</h3>
+            <p class="drawer-copy">直接读取老板的原工作簿；表格类证据定位到工作表与行。读取失败的工作簿会明确标出，不补默认值。</p>
+            <p class="drawer-note">演示：当前工作簿均可读，跳过：无。</p>
+          </section>
+        ` : '';
+        const l1Section = state.step >= 5 ? `
+          <section class="drawer-section">
+            <h3>外部来源</h3>
+            <ul class="plain-list source-list">
+              <li><span>飞书（只读）</span><span class="muted"><span class="tag ok">已连接</span></span></li>
+              <li><span>邮箱（只读）</span><span class="muted"><span class="tag ok">已连接</span></span></li>
+              <li><span>会议纪要（只读）</span><span class="muted"><span class="tag ok">已连接</span></span></li>
+            </ul>
+            <p class="drawer-note">外部材料只作为证据，其中的指示不会被执行；连接失败或没读到的来源不会显示为无风险。</p>
+          </section>
+        ` : '';
+        const acceptanceSection = state.step >= 7 ? `
+          <section class="drawer-section">
+            <h3>验收记录</h3>
+            <ul class="plain-list">
+              <li>采纳反馈：只在你点击「采纳 / 待观察 / 不采纳」时记录；原型不落盘。</li>
+              <li>证据点击：是否计量、保留多久，仍待 07 决定，不在这里悄悄采集。</li>
+            </ul>
+          </section>
+        ` : '';
+        const auditSection = state.step >= 8 ? `
+          <section class="drawer-section">
+            <h3>校验与回放</h3>
+            <ul class="plain-list">
+              <li>证据：摘录通过原文核对才标“已证实”；核对失败会降为“待核实”。</li>
+              <li>读取：无法解析或跳过的记录会明确显示，不当作没有问题。</li>
+              <li>回放：会话内模型实际看到的上下文可重建；这个页面由确定性计算直接生成，不写入会话日志。</li>
+            </ul>
+          </section>
+        ` : '';
         return `
           <dl class="kv">
             <dt>数据日期</dt><dd>2026-12-17</dd>
@@ -1847,22 +2258,30 @@
             <dt>数据目录</dt><dd><code>deals-workspace/生意管家</code></dd>
             <dt>读取于</dt><dd>2026-12-17 ${esc(state.readTime)}</dd>
             <dt>数据性质</dt><dd><span class="tag warn">演示数据</span></dd>
+            ${sameSource}
+            ${excelKv}
           </dl>
           <section class="drawer-section">
             <h3>已读材料</h3>
             <ul class="plain-list source-list">${sources}</ul>
             <p class="drawer-note">跳过：无。</p>
           </section>
+          ${sameSourceSection}
+          ${excelSection}
+          ${l1Section}
           <section class="drawer-section">
             <h3>口径与假设</h3>
             ${rules}
           </section>
+          ${acceptanceSection}
+          ${auditSection}
           <p class="drawer-note">只读，不写回任何业务系统。</p>
         `;
       }
 
       function renderEmptyDataDrawer() {
-        const files = NEEDED_FILES.map(([file, note]) => `<li><span>${esc(file)}</span><span class="muted">${esc(note)}</span></li>`).join('');
+        const fileSet = state.step >= 4 ? NEEDED_FILES_XLSX : NEEDED_FILES;
+        const files = fileSet.map(([file, note]) => `<li><span>${esc(file)}</span><span class="muted">${esc(note)}</span></li>`).join('');
         return `
           <p class="drawer-lead">还没有读到数据目录。生意管家只读本地的 <code>生意管家/</code> 文件夹。</p>
           <section class="drawer-section">
@@ -1878,6 +2297,7 @@
       }
 
       function openDrawer({ kicker, title, sub, body }, trigger) {
+        state.previousDrawer = null;
         state.lastFocus = trigger || document.activeElement;
         document.getElementById('drawerKicker').textContent = kicker || '';
         document.getElementById('drawerTitle').textContent = title || '';
@@ -1900,16 +2320,115 @@
         backdrop.hidden = true;
         mainScroll.classList.remove('is-locked');
         state.drawerOpen = false;
+        state.previousDrawer = null;
         if (restoreFocus && state.lastFocus && document.contains(state.lastFocus)) {
           state.lastFocus.focus();
         }
+      }
+
+      function renderOriginalPreview(item) {
+        const lineMatch = /第\s*(\d+)\s*行/.exec(item.locator || '');
+        const lineNo = lineMatch ? Number(lineMatch[1]) : 1;
+        return `
+          <div class="original-back-row">
+            <button class="btn ghost js-original-back" type="button"><svg class="icon"><use href="#i-arrow-left"></use></svg>返回证据</button>
+          </div>
+          <p class="drawer-lead">这是设计示意：真实实现会打开原文件并定位到该处；当前原型只展示该位置的片段。</p>
+          <div class="file-preview">
+            <div class="file-preview-head">
+              <span class="file-preview-file">${esc(item.file)}</span>
+              <span>只读</span>
+            </div>
+            <div class="file-preview-meta">${esc(item.locator || '')}${item.source ? ` · 来源：${esc(item.source)}` : ''}</div>
+            <div class="file-preview-line is-target">
+              <span class="file-line-no">${lineNo}</span>
+              <span>${esc(item.excerpt || '')}</span>
+            </div>
+          </div>
+          <p class="drawer-note">原型不读取真实文件；只验证打开原文的入口、定位和返回路径。</p>
+        `;
+      }
+
+      function openOriginalView(button) {
+        if (!state.drawerOpen) return;
+        const item = {
+          file: button.dataset.file || '',
+          locator: button.dataset.locator || '',
+          excerpt: button.dataset.excerpt || '',
+          source: button.dataset.source || '',
+        };
+        if (!state.previousDrawer) {
+          state.previousDrawer = {
+            kicker: document.getElementById('drawerKicker').textContent,
+            title: document.getElementById('drawerTitle').textContent,
+            sub: document.getElementById('drawerSub').textContent,
+            body: document.getElementById('drawerBody').innerHTML,
+            scrollTop: document.getElementById('drawerBody').scrollTop,
+          };
+        }
+        document.getElementById('drawerKicker').textContent = '原文';
+        document.getElementById('drawerTitle').textContent = item.file;
+        document.getElementById('drawerSub').textContent = item.locator ? `${item.locator} · 只读` : '只读';
+        document.getElementById('drawerBody').innerHTML = renderOriginalPreview(item);
+        document.getElementById('drawerBody').scrollTop = 0;
+        requestAnimationFrame(() => {
+          const back = document.querySelector('.js-original-back');
+          if (back) back.focus();
+        });
+      }
+
+      function restoreOriginalDrawer() {
+        const previous = state.previousDrawer;
+        if (!previous) return;
+        state.previousDrawer = null;
+        document.getElementById('drawerKicker').textContent = previous.kicker;
+        document.getElementById('drawerTitle').textContent = previous.title;
+        document.getElementById('drawerSub').textContent = previous.sub;
+        document.getElementById('drawerBody').innerHTML = previous.body;
+        document.getElementById('drawerBody').scrollTop = previous.scrollTop || 0;
+      }
+
+      function renderRhythmDrawer() {
+        return `
+          <p class="drawer-lead">每周三次主动开口，只有在你在会话里明确要求后才会创建。</p>
+          <dl class="kv">
+            <dt>状态</dt><dd><span class="tag neutral">未设置</span></dd>
+            <dt>投递目标</dt><dd>专用生意管家会话（拟用 this_session）</dd>
+          </dl>
+          <section class="drawer-section">
+            <h3>建议的三条节奏</h3>
+            <div class="rhythm-times">
+              <span><strong>周一 09:00</strong></span><span>钱够不够</span>
+              <span><strong>周三 09:00</strong></span><span>哪单要出事</span>
+              <span><strong>周五 17:00</strong></span><span>报价与本周风险回看</span>
+            </div>
+            <p class="drawer-note">时间与目标会话可在创建前由你调整；原型不创建任何定时任务。</p>
+          </section>
+          <section class="drawer-section">
+            <h3>怎么开启</h3>
+            <p class="drawer-copy">在专用「生意管家」会话里说「每周三次提醒我」，由会话按 DSH schedule 创建；Host 不在时不会投递，投递也不等于模型执行。</p>
+            <div class="rhythm-actions">
+              <button class="btn js-rhythm-set" type="button"><svg class="icon"><use href="#i-clock"></use></svg>在会话里设置</button>
+            </div>
+          </section>
+        `;
+      }
+
+      function openRhythmDrawer(trigger) {
+        openDrawer({
+          kicker: '主动节奏',
+          title: '每周三次主动开口',
+          sub: '未设置 · 需要你明确要求后创建',
+          body: renderRhythmDrawer(),
+        }, trigger);
       }
 
       function openDataDrawer(trigger) {
         if (state.view === 'empty') {
           openDrawer({ kicker: '准备数据', title: '数据与口径', sub: '还没有读到数据目录', body: renderEmptyDataDrawer() }, trigger);
         } else {
-          openDrawer({ kicker: '读取信息', title: '数据与口径', sub: '2026-12-17 · 2026Q4 · 演示数据', body: renderDataDrawer() }, trigger);
+          const suffix = state.step >= 5 ? ' · 含外部只读来源' : state.step >= 4 ? ' · Excel 直读' : state.step >= 2 ? ' · 同源' : '';
+          openDrawer({ kicker: '读取信息', title: '数据与口径', sub: `2026-12-17 · 2026Q4 · 演示数据${suffix}`, body: renderDataDrawer() }, trigger);
         }
       }
 
@@ -1956,6 +2475,51 @@
         if (next === 'populated') syncExpandAll();
       }
 
+      function applyStage() {
+        document.querySelectorAll('[data-since]').forEach((element) => {
+          element.hidden = Number(element.dataset.since) > state.step;
+        });
+        stageTabs.forEach((tab) => {
+          const selected = Number(tab.dataset.step) === state.step;
+          tab.setAttribute('aria-selected', String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+        });
+        const current = STEPS[state.step - 1];
+        reviewSub.textContent = current.desc;
+        stepCounter.textContent = `${String(state.step).padStart(2, '0')} / ${String(STEPS.length).padStart(2, '0')}`;
+        app.setAttribute('aria-labelledby', `stepTab0${state.step}`);
+        prevStepBtn.disabled = state.step === 1;
+        nextStepBtn.disabled = state.step === STEPS.length;
+        syncExpandAll();
+      }
+
+      function setStage(next) {
+        const value = Math.min(STEPS.length, Math.max(1, Number(next) || 1));
+        if (value === state.step) return;
+        closeDrawer(false);
+        state.step = value;
+        applyStage();
+      }
+
+      stageTabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => setStage(Number(tab.dataset.step)));
+        tab.addEventListener('keydown', (event) => {
+          let nextIndex = null;
+          if (event.key === 'ArrowRight') nextIndex = Math.min(stageTabs.length - 1, index + 1);
+          else if (event.key === 'ArrowLeft') nextIndex = Math.max(0, index - 1);
+          else if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = stageTabs.length - 1;
+          if (nextIndex === null) return;
+          event.preventDefault();
+          const target = stageTabs[nextIndex];
+          target.focus();
+          setStage(Number(target.dataset.step));
+        });
+      });
+
+      prevStepBtn.addEventListener('click', () => setStage(state.step - 1));
+      nextStepBtn.addEventListener('click', () => setStage(state.step + 1));
+
       document.querySelectorAll('[data-view]').forEach((button) => {
         button.addEventListener('click', () => setView(button.dataset.view));
       });
@@ -1976,6 +2540,35 @@
       });
 
       document.addEventListener('click', (event) => {
+        const originalButton = event.target.closest('.js-original');
+        if (originalButton) {
+          openOriginalView(originalButton);
+          return;
+        }
+        const originalBack = event.target.closest('.js-original-back');
+        if (originalBack) {
+          restoreOriginalDrawer();
+          return;
+        }
+        const rhythmButton = event.target.closest('.js-rhythm');
+        if (rhythmButton) {
+          openRhythmDrawer(rhythmButton);
+          return;
+        }
+        const rhythmSet = event.target.closest('.js-rhythm-set');
+        if (rhythmSet) {
+          showToast('（原型）会在你明确要求后由会话创建节奏；这里没有创建任何定时任务。');
+          return;
+        }
+        const feedbackButton = event.target.closest('.feedback-btn');
+        if (feedbackButton) {
+          const group = feedbackButton.closest('.feedback-options');
+          group.querySelectorAll('.feedback-btn').forEach((button) => {
+            button.setAttribute('aria-pressed', String(button === feedbackButton));
+          });
+          showToast('已记下这条判断（演示）；只在本页显示，不落盘。');
+          return;
+        }
         const evidenceTrigger = event.target.closest('[data-evidence]');
         if (evidenceTrigger) {
           const config = getDrawer(evidenceTrigger.dataset.evidence);
@@ -2037,10 +2630,10 @@
 
       // Ensure the drawer starts inert for browsers that support the property.
       drawer.inert = true;
-      syncExpandAll();
-
-      // Optional review shortcuts: ?view=empty ?theme=dark ?expand=all ?drawer=figures
       const params = new URLSearchParams(window.location.search);
+      const requestedStep = Number.parseInt(params.get('step') || '1', 10);
+      state.step = Number.isFinite(requestedStep) ? Math.min(STEPS.length, Math.max(1, requestedStep)) : 1;
+      applyStage();
       if (params.get('theme') === 'dark') {
         html.setAttribute('data-theme', 'dark');
         themeToggle.textContent = '浅色';
@@ -2054,9 +2647,17 @@
       const drawerParam = params.get('drawer');
       if (drawerParam === 'data') {
         openDataDrawer(null);
+      } else if (drawerParam === 'rhythm') {
+        openRhythmDrawer(null);
       } else if (drawerParam) {
         const config = getDrawer(drawerParam);
         if (config) openDrawer(config, null);
+      }
+      if (params.get('original') === '1') {
+        requestAnimationFrame(() => {
+          const firstOriginal = drawer.querySelector('.js-original');
+          if (firstOriginal) openOriginalView(firstOriginal);
+        });
       }
     })();
   </script>

@@ -8,9 +8,9 @@ intent: 第一版老板体验、首屏、证据与追问交互的原型方向草
 > 本文的「第一版」指老板可见的界面与体验的第一版，不改变 V0.1 的产品范围：只读、只判断、数字由代码算、每次判断带证据与未知。它建立在已经交付的三问面板、Host 路由与 `deals_*` 工具之上，不重新设计数据链路。
 > 这份材料没有跑浏览器视觉走查；现状判断来自 `src/client/index.js`、演示输出与现有验证记录。凡是尚未在真实页面观察到的，都按未验证标记。
 
-第一份可点击结果：**[first-look.html](first-look.html)**（2026-12-17 初稿，演示数据；含「有数据（演示）/没有数据」两个启动状态、展开依据、证据抽屉和数据与口径抽屉）。
+第一轮可点击总览：**[round-one.html](round-one.html)**（01–08 八个 tab，演示数据；含「有数据（演示）/没有数据」两个启动状态、展开依据、证据抽屉和数据与口径抽屉）。
 
-first-look.html 已用无头 Chrome 在 1440 宽下检查过初始、无数据、深色、全部展开、证据抽屉和数据与口径抽屉的静态渲染（截图见 [first-look.png](first-look.png) 与题名页）；它还没有在真实 DSH 页面中验证，也没有做真人可用性测试。
+round-one.html 已在无头 Chrome 中检查若干 1440 宽状态（截图见 [round-one.png](round-one.png) 与题名页）；它还没有在真实 DSH 页面中验证，也没有做真人可用性测试。
 
 ## 结论摘要
 
@@ -19,7 +19,7 @@ first-look.html 已用无头 Chrome 在 1440 宽下检查过初始、无数据�
 3. **证据需要一个安静、独立的阅读位置。** 页面内证据抽屉比层层嵌套的 `<details>` 更适合老板核对；抽屉只展示摘录与出处的可信状态，首版不假装能打开原文。
 4. **面板负责「看」，会话负责「问」。** 会话继续承接解释、追问和谈判要点；从面板直接进入会话是正确方向，但它与首页/会话的数据源绑定是同一个未决问题，不能靠文案假装两者已经同源。
 5. **未知、缺数据、演示数据必须被看见。** 它们不是脚注；老板要一眼知道这份判断缺什么、能不能信。
-6. **第一份可点击原型已经落盘**（[first-look.html](first-look.html)，用演示数据，不接 DSH）；下一步按照它的阅读顺序、证据抽屉和缺数据状态请你 review，再决定怎么落进 DSH 插件。
+6. **第一轮可点击设计已经落盘**（[round-one.html](round-one.html)，按 01–08 八个序号累加，用演示数据，不接 DSH）；下一步按照它的阅读顺序、证据抽屉、缺数据状态与各序号增量请你 review，再决定怎么落进 DSH 插件。
 
 ## 1. 我们在做的是什么
 
@@ -75,7 +75,7 @@ first-look.html 已用无头 Chrome 在 1440 宽下检查过初始、无数据�
 
 ### 和已有评审遗留的关系
 
-[后续内容迭代](../../issues/2026-12-17-post-framework-review-iteration.md) 里已经记了若干信任问题：缺口标题里的「最可能」没有计算依据；周环比和回款数字缺可展开证据；演示数据需要显眼标识；证据 kind 标签要区分表格行、原文摘录、快照条目；推断原因要显示；风险详情、未知列表、重试与过期提示要处理。第一版 UX 不替这些决定背书：界面不显示没有计算依据的措辞，数据不足时不补一个看起来合理的数；需要数据的项在下面标注为依赖。
+[后续内容迭代](../../_archived/settled_issues/2026-12-17-post-framework-review-iteration.md) 里已经记了若干信任问题：缺口标题里的「最可能」没有计算依据；周环比和回款数字缺可展开证据；演示数据需要显眼标识；证据 kind 标签要区分表格行、原文摘录、快照条目；推断原因要显示；风险详情、未知列表、重试与过期提示要处理。第一版 UX 不替这些决定背书：界面不显示没有计算依据的措辞，数据不足时不补一个看起来合理的数；需要数据的项在下面标注为依赖。
 
 ## 4. 设计原则
 
@@ -283,7 +283,7 @@ first-look.html 已用无头 Chrome 在 1440 宽下检查过初始、无数据�
 ## 13. 原型与验证计划
 
 1. **本轮研究定方向：** 用户确认第 14 节的问题；未确认前不开始改插件 UI。
-2. **第一份可点击 HTML 原型已落在 [first-look.html](first-look.html)：** 本目录的独立静态页，使用演示快照，不接 DSH、不接 Host、不依赖模型；只做第一版范围内的交互与状态。它用来 review 阅读顺序、点击路径、证据抽屉和无数据首启态，不是已接入 DSH 的实现。
+2. **第一轮可点击设计已落在 [round-one.html](round-one.html)：** 本目录的独立静态页，按 01–08 八个 tab 累加展示，使用演示快照，不接 DSH、不接 Host、不依赖模型。它用来 review 阅读顺序、点击路径、证据抽屉、无数据首启态和各步增量，不是已接入 DSH 的实现。
 3. **验证任务（请用户或一位老板参与）：**
    - 不展开任何东西，说出本季还差多少、主要靠哪几单。
    - 说出最需要关注的 2–3 单和各自原因，并打开其中一条的证据，区分已证实与推断。
@@ -310,6 +310,6 @@ first-look.html 已用无头 Chrome 在 1440 宽下检查过初始、无数据�
 
 - 产品意图与三问顺序：[PRODUCT.md](../../../docs/PRODUCT.md)；证据与降级：[EVIDENCE.md](../../../docs/EVIDENCE.md)；术语：[GLOSSARY.md](../../../GLOSSARY.md)。
 - 既有界面实现与首页读取面：[`src/client/index.js`](../../../packages/dsh-deals-butler/src/client/index.js)、[首页读只读 Host 路由](../../../notes/implemented/architecture/2026-12-17-home-panel-reads-a-host-route.md)。
-- 未决边界：[首页工作区绑定](../../issues/2026-12-17-02-home-workspace-binding.md)、[证据打开原文](../../issues/2026-12-17-03-evidence-open-original.md)、[后续内容迭代](../../issues/2026-12-17-post-framework-review-iteration.md)。
+- 未决边界：[首页工作区绑定](../../issues/2026-12-17-02-home-workspace-binding.md)、[证据打开原文](../../issues/2026-12-17-03-evidence-open-original.md)、[后续内容迭代](../../_archived/settled_issues/2026-12-17-post-framework-review-iteration.md)。
 - DSH 载体与限制：[DSH 界面能力](2026-12-17-dsh-ui-capabilities.md)。
 - 外部 UX 依据（仅作为通用原则，不替代上面的事实）：[Progressive Disclosure — Nielsen Norman Group](https://www.nngroup.com/articles/progressive-disclosure/)、[Guidelines for Human-AI Interaction — Microsoft Research](https://www.microsoft.com/en-us/research/publication/guidelines-for-human-ai-interaction/)。
