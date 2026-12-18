@@ -11,12 +11,12 @@ opened: 2026-12-17
 
 **问题与期望结果：** 产品原则是「有节奏」：不等老板问，每周主动开口三次，每次只说该看的几件事（建议周一钱够不够、周三哪单要出事、周五报价或风险回看）。DSH 有 scheduling 能力，但节奏还没有为老板设置。
 **当前情况：** 生意管家 preset 可挂 `schedule` 工具；技能里写有节奏建议。**没有创建任何定时任务**：用户尚未明确要求，且 DSH 的 schedule 目标会话会沿用当前会话的 preset 与工作区；需要先确认创建在哪个会话/工作区，以及反复投递时是复用同一会话还是每次新开会话。
-DSH 0.3.0-rc.2 的日程工具支持 `this_session`（投递到调用会话）、`new_once`（每条任务各自首次创建并复用一个会话）和 `new`（每次新开）三种目标；要三条提醒进同一个专用会话，应在这个「生意管家」会话里用 `this_session` 创建；从 Automation tasks 页手工创建的新会话默认用默认 preset。Host 不在时不会投递，投递记录也不证明模型已执行。详见 [技术调研](../../research/requirements-v01-review/2026-12-17-dsh-technical-support.md) §3。
+DSH 0.3.0-rc.2 的日程工具支持 `this_session`（投递到调用会话）、`new_once`（每条任务各自首次创建并复用一个会话）和 `new`（每次新开）三种目标；要三条提醒进同一个专用会话，应在这个「生意管家」会话里用 `this_session` 创建；从 Automation tasks 页手工创建的新会话默认用默认 preset。Host 不在时不会投递，投递记录也不证明模型已执行。详见 [技术调研](../research/requirements-v01-review/2026-12-17-dsh-technical-support.md) §3。
 **未决问题：** owner 2026-12-17 决定：三条提醒用专用「生意管家」会话内 `this_session`；时间先按周一 08:30、周三 08:30、周五 16:30（Asia/Shanghai）；创建仍等用户明确请求，不自动创建。仍待：用真实老板工作区做一次手动演练；没人发数据时沉默还是明确说「未读到」；推送长度；首两轮验证后再把规则写进 skill 的默认建议。
 **决策（2026-12-18 owner 授权范围内）：** 无数据时明确说「读不到/哪一问受影响」，不沉默、不编造；主动投递沿用周检回答方式（结论先行，最多 3 行结论 + 3 件待办，不贴工具全文）；创建仍只等用户明确请求，不在安装/面板/周检时自动创建。隔离探针验证 Host schedule service；真实老板工作区演练和首两轮投递/执行仍未验证。06 不新增面板状态入口，状态看 DSH 自带 Automation tasks 页。
 **下一步：** 用户在自己的专用「生意管家」会话里明确要求后，按 [deals-weekly skill](../../../packages/dsh-deals-butler/presets/deals/skills/deals-weekly/SKILL.md) 创建三条 schedule 并核对目标 preset/会话；创建前确认工作区、会话与时间；不提前创建。
 
-**界面记录：** 本卡的界面变化按序号 06 追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+**界面记录：** 本卡的界面变化按序号 06 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 已知与未决
 
@@ -74,7 +74,7 @@ DSH 0.3.0-rc.2 的日程工具支持 `this_session`（投递到调用会话）�
     "probes/README.md",
     "package.json",
     "notes/implemented/architecture/2026-12-18-weekly-rhythm-schedule-design.md",
-    "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
+    "_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
   ],
   "criteria": [
     { "criterion": "skill/OPERATIONS 写清时间、this_session、用户明确要求/不自动创建、查重核对、无数据与 Host 不在", "result": "pass", "evidence": "tests/checks/weekly-rhythm.test.ts 2/2；skill/OPERATIONS 正文" },

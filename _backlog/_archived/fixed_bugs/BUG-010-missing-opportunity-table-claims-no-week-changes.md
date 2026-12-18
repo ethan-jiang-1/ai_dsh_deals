@@ -17,7 +17,7 @@ source: e2e
 
 商机表缺失（`销售/商机表.csv` 被删除，`sources.skipped` 说明文件不存在）且存在一份基线快照时，首页展开的周环比区显示 `No amount or stage changes.`（中文「金额和阶段都没有变化」）；`deals_overview` 的返回也是 `weekOverWeek.available: true, changes: []`，尽管 `opportunityTableRead` 为 `false`。引擎把「没有读到商机表」的 `[]` 与「读到了但没有变化」混为一谈。
 
-期望依据：UX 状态表「缺某张表/列（部分可读）→ 对应那一问明确说读不到哪份材料、影响什么；不能用 0/空数据补齐」（[2026-12-17-ux-ui-first-version.md:217](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-first-version.md)）、[`client/AGENTS.md`](../../../packages/dsh-deals-butler/src/client/AGENTS.md)「读不到就说读不到」、PRODUCT「读不到就说读不到」。
+期望依据：UX 状态表「缺某张表/列（部分可读）→ 对应那一问明确说读不到哪份材料、影响什么；不能用 0/空数据补齐」（[2026-12-17-ux-ui-first-version.md:217](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-first-version.md)）、[`client/AGENTS.md`](../../../packages/dsh-deals-butler/src/client/AGENTS.md)「读不到就说读不到」、PRODUCT「读不到就说读不到」。
 
 ## 分诊与授权
 

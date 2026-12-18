@@ -6,12 +6,12 @@
 |---|---|---|
 | [研发 backlog 工作流落地](2026-12-17-backlog-workflow-adoption.md) | backlog 工作流落地；持久决定按后续用户指示改为 DSH 原生 Agent Notes | 2026-12-17 |
 | [生意管家 V0.1 框架初始交付](2026-12-17-v01-framework-initial-delivery.md) | 框架 bundle、引擎、独立 harness 与 Agent Notes 门禁落地；见 [验证记录](../../../docs/verification/VERIFICATION.md) | 2026-12-17 |
-| [第一版 UX/UI 原型与界面方向](2026-12-17-ux-ui-v1-prototype.md) | 设计输入并入研究和 01；设计演进见 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) | 2026-12-17 |
+| [第一版 UX/UI 原型与界面方向](2026-12-17-ux-ui-v1-prototype.md) | 设计输入并入研究和 01；设计演进见 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) | 2026-12-17 |
 | [后续内容迭代：框架交付评审遗留](2026-12-17-post-framework-review-iteration.md) | 拆分并入 01 与 08 | 2026-12-17 |
 | [规则阈值与财务口径的校准](2026-12-17-00a-rule-threshold-calibration.md) | 已结；V0.1 沿用默认规则作为显式假设，业务阈值/财务口径校准延后，触发条件见 [triggers](../../triggers.md) | 2026-12-17 |
-| [第一版 UX 实现：把本周三问落进 DSH 面板](2026-12-17-01-first-version-ux.md) | 已结；真实 DSH「本周三问」简报、证据抽屉、数据与口径、演示事实；见 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 与 [验证记录](../../../docs/verification/VERIFICATION.md) | 2026-12-17 |
+| [第一版 UX 实现：把本周三问落进 DSH 面板](2026-12-17-01-first-version-ux.md) | 已结；真实 DSH「本周三问」简报、证据抽屉、数据与口径、演示事实；见 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 与 [验证记录](../../../docs/verification/VERIFICATION.md) | 2026-12-17 |
 | [首页三问与生意管家会话的数据源绑定](2026-12-17-02-home-workspace-binding.md) | 已结；`DEALS_DATA_DIR` 统一首页 Host 路由与会话 `deals_*` 工具；无 UI 变化 | 2026-12-17 |
-| [证据从面板点开真实原文](2026-12-17-03-evidence-open-original.md) | 已结；证据抽屉原地打开原文，owner-only 只读 `/deals-butler/evidence` 按 `evidenceId` 解析；见 [证据规则](../../../docs/design/EVIDENCE.md#打开原文) 与 [设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) | 2026-12-17 |
+| [证据从面板点开真实原文](2026-12-17-03-evidence-open-original.md) | 已结；证据抽屉原地打开原文，owner-only 只读 `/deals-butler/evidence` 按 `evidenceId` 解析；见 [证据规则](../../../docs/design/EVIDENCE.md#打开原文) 与 [设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) | 2026-12-17 |
 | [L0：直接读取老板现有的 Excel 工作簿](2026-12-17-04-l0-xlsx-direct-read.md) | 已结；受限自写 xlsx 读取器，xlsx 优先/CSV 兼容，表格证据带工作表/行/列；真实工作簿未验证 | 2026-12-17 |
 | [L1：邮箱、飞书与会议纪要的只读采证边界](2026-12-17-05-l1-evidence-intake.md) | 已结；本地 `原始资料/L1/` 只读导出与关键词派生进入 M2；远程连接器/授权后置 | 2026-12-17 |
 | [引擎、证据与回放的加固](2026-12-17-08-engine-evidence-hardening.md) | 已结；回归测试、规则警告、重复 ID、回放事实复核；不改口径/只读边界 | 2026-12-17 |

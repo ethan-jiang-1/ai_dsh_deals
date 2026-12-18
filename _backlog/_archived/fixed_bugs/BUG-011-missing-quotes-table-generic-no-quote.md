@@ -17,7 +17,7 @@ source: e2e
 
 删除 `报价/报价单.csv` 后，首页第三问显示 `No quote can be computed.`，下方是引擎的通用句「报价单里没有可计算的报价。」，只给出一个 `Missing / needs verification · 1` 链接；没有直接说明读不到哪份报价材料。快照里 `quotesTableRead: false`，unknowns 有「报价单：未读到 报价/报价单.csv：文件不存在」，但首屏答案没有把它表达出来。
 
-期望依据：UX 状态表「没有报价 → 『没有读到报价单/报价材料』，说明是哪份；不要把它当结论」（[2026-12-17-ux-ui-first-version.md:219](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-first-version.md)）；[`client/AGENTS.md`](../../../packages/dsh-deals-butler/src/client/AGENTS.md)「读不到就说读不到」。
+期望依据：UX 状态表「没有报价 → 『没有读到报价单/报价材料』，说明是哪份；不要把它当结论」（[2026-12-17-ux-ui-first-version.md:219](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-first-version.md)）；[`client/AGENTS.md`](../../../packages/dsh-deals-butler/src/client/AGENTS.md)「读不到就说读不到」。
 
 ## 分诊与授权
 

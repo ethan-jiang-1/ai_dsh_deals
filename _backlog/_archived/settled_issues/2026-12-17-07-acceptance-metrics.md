@@ -15,7 +15,7 @@ opened: 2026-12-17
 **决策（2026-12-18 owner 授权范围内）：** V0.1 不自动记录点击/采纳、不落本地账本、不做面板反馈控件/仪表盘；最小字段用纸面/JSON 人工记录，建议 ID 由记录人手动分配；老板或指定评审人手动填反馈与实际结果；提供只读 `tools/metrics.ts`，只在显式 `--input` 时校验/汇总，不读默认数据目录、不写文件、不联网。指标按版本拆：标前命中率/方案人天/报价偏差后置到 M3/M4/真实结算；证据点击率 V0.1 不测；自动采纳信号、本地存储、保留期与撤回都需用户明确同意并另开卡。
 **下一步：** 从 V0.1 三问中挑一组建议，由老板/指定评审人用纸面模板或 JSON 手工记录，实际结果后补；真实试验与谁补结果仍未验证。任何本地账本/自动记录/UI 反馈控件另开卡并先取得同意。
 
-**界面记录：** 本卡的界面变化按序号 07 追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+**界面记录：** 本卡的界面变化按序号 07 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 已知与未决
 
@@ -38,7 +38,7 @@ opened: 2026-12-17
 - 只读统计工具显式输入、只读、无默认目录/无网络/无写入；校验并汇总有效/无效记录、采纳率（仅采纳/(采纳+未采纳)）、置信度、实际结果待补与证据引用；测试覆盖。
 - 不新增自动点击/采纳记录、本地账本、面板反馈控件或仪表盘；不改工具 schema/preset/只读边界；没有向业务系统写回。
 - 真实纸面试验、谁补实际结果、保留期/撤回与自动信号仍未验证，记录为边界；如要做，另开卡并取得用户同意。
-- 07 无 UI 变化并写入 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+- 07 无 UI 变化并写入 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 落地记录
 
@@ -56,7 +56,7 @@ opened: 2026-12-17
 | 只读统计工具显式输入/只读/无默认目录/无网络/无写入；测试覆盖 | pass | `tests/tools/metrics.test.ts` 3/3；工具只读汇总 |
 | 不新增自动记录/本地账本/UI；不改 schema/preset/只读边界 | pass | 未加埋点/账本/控件；未改工具 schema/preset；工具无写入/网络 |
 | 真实试验/谁补结果/保留期/自动信号未验证 | pass（记录） | 列入未验证边界；未声称已跑真实试验或自动记录 |
-| UI 记录 | pass | [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 07「无 UI 变化」 |
+| UI 记录 | pass | [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 07「无 UI 变化」 |
 
 **验证命令：** `node --test tests/tools/metrics.test.ts`、`pnpm test`、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（均在交付前运行；见最终验证记录）。
 
@@ -74,7 +74,7 @@ opened: 2026-12-17
     "tools/README.md",
     "package.json",
     "notes/implemented/architecture/2026-12-18-v01-acceptance-metrics-boundary.md",
-    "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
+    "_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
   ],
   "criteria": [
     { "criterion": "指标分层；V0.1 不测点击率、不冒充报价偏差验收", "result": "pass", "evidence": "docs/operations/ACCEPTANCE-METRICS.md 指标分层表；Note" },

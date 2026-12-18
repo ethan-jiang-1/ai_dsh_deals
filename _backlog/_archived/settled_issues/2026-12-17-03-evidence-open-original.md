@@ -15,7 +15,7 @@ opened: 2026-12-17
 **决策（2026-12-17 owner 授权范围内）：** 采用 owner-only 只读 Host 路由 `/deals-butler/evidence`：首页快照里的每条证据带不透明 `evidenceId`；路由只接受 `id`（可带 `asOf`/`quarter`），重算同一份首页快照并从当前证据集中解析，不接受路径或 `dataDir`，不提供会话/工作区文件访问。证据抽屉内原地打开只读预览：文档显示全文并高亮已核对摘录，表格显示原表该行，快照显示对应条目；保留摘录与定位，读取失败写清原因，不跳走当前简报上下文。证据打开按点击发生，不自动记录点击率（07 决定）；真实飞书/邮箱原文不在本卡。
 **下一步：** 为首页快照证据加 `evidenceId`，实现只读证据路由与证据原文读取（文档/表格行/快照条目），在证据抽屉加「打开原文」的原地只读预览；补引擎/宿主/组件测试与隔离 harness 页面探针，更新 EVIDENCE/ARCHITECTURE/OPERATIONS、Agent Note 与 UI/UX 设计演进，收口归档。
 
-**界面记录：** 本卡的界面变化按序号 03 追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+**界面记录：** 本卡的界面变化按序号 03 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 已知与未决
 
@@ -35,7 +35,7 @@ opened: 2026-12-17
 - 路由 owner-only、只读、exact；非 owner 403，缺/非法 id 400，当前快照没有该证据 404，来源不可读/不在数据目录/找不到定位行有明确错误，不伪装成功。
 - 证据抽屉为带 `evidenceId` 的证据显示「打开原文」；打开为原地只读预览，保留摘录、定位与返回/收起上下文；不跳转、不嵌入不可信 HTML、不出现写入/采纳动作。
 - 引擎、Host 与客户端测试覆盖 `evidenceId` 稳定、三类来源读取、错误与权限；`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（打开一条真实原文并断言）通过。
-- 03 的界面变化按序号追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)；EVIDENCE/ARCHITECTURE/OPERATIONS 与 Agent Note 同步。
+- 03 的界面变化按序号追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)；EVIDENCE/ARCHITECTURE/OPERATIONS 与 Agent Note 同步。
 - 没有新增写入面、对外动作、数据目录路径参数、会话内面板或直接追问入口；xlsx 原文支持与远程来源不在本卡。
 
 ## 落地记录
@@ -52,8 +52,8 @@ opened: 2026-12-17
 | 首页快照证据带稳定 `evidenceId`；路由按 id 返回文档全文/表格行/快照条目，只接受 id/asOf/quarter | pass | `tests/engine/home.test.ts` 的稳定性/查找测试；`tests/host/host-route.test.ts` 的 document/table/snapshot 响应；路由代码不接受路径/dataDir |
 | 路由 owner-only、只读、exact；非 owner 403，缺/非法 id 400，未知/缺来源有明确错误 | pass | `tests/host/host-route.test.ts` 的 403/400/404 与缺文件 `EVIDENCE_SOURCE_UNAVAILABLE`；Host 注册 exact/read-only |
 | 证据抽屉显示「打开原文」，原地只读预览并保留摘录/定位/上下文；不写入/不嵌入 HTML | pass | `tests/client/view-render.test.ts` 的按钮与 `OriginalContent`；`pnpm probe:page` 点击打开原文并断言原文独有句子出现，再收起 |
-| 引擎/Host/客户端测试覆盖三类来源、错误与权限；check/probe:harness/probe:page 通过 | pass | 下方 gates；页面探针输出与 [03-evidence-original.png](../../research/ux-ui-v1-prototype/screenshots/03-evidence-original.png) |
-| 03 的 UI 记录追加设计演进；EVIDENCE/ARCHITECTURE/OPERATIONS 与 Note 同步 | pass | [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 03 实现记录；[证据路由 Note](../../../notes/implemented/architecture/2026-12-17-evidence-open-by-route.md)；文档同步 |
+| 引擎/Host/客户端测试覆盖三类来源、错误与权限；check/probe:harness/probe:page 通过 | pass | 下方 gates；页面探针输出与 [03-evidence-original.png](../research/ux-ui-v1-prototype/screenshots/03-evidence-original.png) |
+| 03 的 UI 记录追加设计演进；EVIDENCE/ARCHITECTURE/OPERATIONS 与 Note 同步 | pass | [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 03 实现记录；[证据路由 Note](../../../notes/implemented/architecture/2026-12-17-evidence-open-by-route.md)；文档同步 |
 | 没有新增写入面、路径参数、会话内面板或追问入口；xlsx/远程来源不在本卡 | pass | 新路由只读、按当前证据集解析；未改 04/05/07 范围 |
 
 **验证命令：** `node --test tests/engine/home.test.ts`、`node --test tests/host/host-route.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test`（72/72）、`pnpm check`、`pnpm probe:harness`、`PAGE_SMOKE_SCREENSHOT_DIR=… pnpm probe:page` 均 exit 0。
@@ -85,9 +85,9 @@ opened: 2026-12-17
     "packages/dsh-deals-butler/README.md",
     "probes/README.md",
     "notes/implemented/architecture/2026-12-17-evidence-open-by-route.md",
-    "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
-    "_backlog/research/ux-ui-v1-prototype/README.md",
-    "_backlog/research/ux-ui-v1-prototype/screenshots/03-evidence-original.png"
+    "_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/README.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/screenshots/03-evidence-original.png"
   ],
   "criteria": [
     { "criterion": "首页快照证据带稳定 evidenceId；路由按 id 返回文档全文/表格行/快照条目，只接受 id/asOf/quarter", "result": "pass", "evidence": "tests/engine/home.test.ts 与 tests/host/host-route.test.ts 的三类来源与 ID 测试" },
@@ -104,7 +104,7 @@ opened: 2026-12-17
     { "command": "pnpm test", "exit": 0 },
     { "command": "pnpm check", "exit": 0 },
     { "command": "pnpm probe:harness", "exit": 0 },
-    { "command": "PAGE_SMOKE_SCREENSHOT_DIR=_backlog/research/ux-ui-v1-prototype/screenshots pnpm probe:page", "exit": 0 }
+    { "command": "PAGE_SMOKE_SCREENSHOT_DIR=_backlog/_archived/research/ux-ui-v1-prototype/screenshots pnpm probe:page", "exit": 0 }
   ],
   "unverified": [
     "浅色主题、窄屏、真实键盘焦点与真人可用性",

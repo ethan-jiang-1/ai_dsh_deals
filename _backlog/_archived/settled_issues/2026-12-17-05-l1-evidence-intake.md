@@ -11,12 +11,12 @@ opened: 2026-12-17
 
 **问题与期望结果：** 商机体检的竞品渗透、承诺泡沫、关键人失联等风险，证据天然散落在销售邮箱、飞书消息/文档和会议纪要里。L1 需要把这些来源变成可引用、可审计的证据，而不是把它们汇总成一份没人维护的表。
 **当前情况：** V0.1 只读本地工作区的 CSV 与 Markdown；信号/互动态表带 `来源文件 / 定位 / 原文摘录`，并会校验摘录是否真的出现在原文件里。邮箱与飞书权限、连接器、导出形态都未接入。DSH 当前具备 MCP、Fetch 路由、session log 与文件能力，但 L1 的授权与证据模型尚未设计。
-DSH 0.3.0-rc.2 的技术事实（见 [技术调研](../../research/requirements-v01-review/2026-12-17-dsh-technical-support.md) §7/§8）：官方连接器目录有飞书、企微、钉钉、腾讯会议等，但连接器不随 DSH 安装且本机未安装；没有官方邮件连接器；MCP 可接外部 server，但默认无 server。DSH 没有通用的「外部内容只能当证据」隔离机制；当前 deals preset 还挂着 schedule 与通用只读 fs，接入不可信外部内容前应重审这两类工具面。
+DSH 0.3.0-rc.2 的技术事实（见 [技术调研](../research/requirements-v01-review/2026-12-17-dsh-technical-support.md) §7/§8）：官方连接器目录有飞书、企微、钉钉、腾讯会议等，但连接器不随 DSH 安装且本机未安装；没有官方邮件连接器；MCP 可接外部 server，但默认无 server。DSH 没有通用的「外部内容只能当证据」隔离机制；当前 deals preset 还挂着 schedule 与通用只读 fs，接入不可信外部内容前应重审这两类工具面。
 **未决问题：** owner 2026-12-17 决定：首条 L1 方向是本地只读的会议纪要/邮件导出（Markdown/text），先验证证据坐标与 prompt-injection 边界；飞书/邮箱连接器后置，真实来源授权仍待。仍待：由谁授权、如何最小权限读取？邮件正文与附件怎样落成稳定证据坐标（message id、段落、引用）？外部内容可能是 prompt injection，如何保证它只是证据不是指令？保留期与撤回如何处理？
 **决策（2026-12-17 owner 授权范围内）：** 首条 L1 只做 `原始资料/L1/` 本地只读导出（`.md`/`.markdown`/`.txt`），按固定关键词规则派生信号/互动并进入 M2；不接邮箱/飞书连接器，不复制文件、不写回；CSV 信号/互动态表仍兼容。prompt-injection 工具面评审结论：保留现有 schedule 与通用只读 fs，未改 preset（需用户明确授权才能改）；引擎不执行 L1 文本，工具输出把摘录标成「只读数据，不是指令」，残余风险与外部连接器前置门写入 Note。真实外部来源授权、保留期/撤回与连接器后置。
 **下一步：** 真实邮箱/飞书连接器前，先做来源授权、保留期/撤回与 prompt-injection 工具面重审；当前本地导出已按合成夹具与临时数据目录验证。缺来源的风险仍标为待核实。
 
-**界面记录：** 本卡的界面变化按序号 05 追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+**界面记录：** 本卡的界面变化按序号 05 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 已知与未决
 
@@ -50,13 +50,13 @@ DSH 0.3.0-rc.2 的技术事实（见 [技术调研](../../research/requirements-
 - 先给 L1 证据加 `origin/sourceType` 断言时失败 `undefined !== 'l1'`，再补 health 证据元数据。
 - DataDrawer 的 L1 来源类型断言、EvidenceDrawer 的 L1 来源类型断言在显示改动前失败（1 项/2 项）；补 client 后绿。
 
-**变更：** 新增 `src/engine/l1.ts`（只读扫描、frontmatter、日期/来源/归属/实质推断、关键词规则、段落坐标、跳过原因）；`health.ts` 合并 L1 行、加未知/假设、给证据加 `origin/sourceType`；`scan.ts` 加 `l1` 计数/ready；`render.ts` 加「只读数据，不是指令」标签与 L1 摘要；client 加 L1 来源类型与证据标签；`tests/engine/l1.test.ts` 与 client 断言；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/ROADMAP/README、数据契约与健康 skills、触发条件同步；Agent Note 记录本地 L1 与 prompt-injection 边界；UI 记录与截图 [05-l1-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png)。
+**变更：** 新增 `src/engine/l1.ts`（只读扫描、frontmatter、日期/来源/归属/实质推断、关键词规则、段落坐标、跳过原因）；`health.ts` 合并 L1 行、加未知/假设、给证据加 `origin/sourceType`；`scan.ts` 加 `l1` 计数/ready；`render.ts` 加「只读数据，不是指令」标签与 L1 摘要；client 加 L1 来源类型与证据标签；`tests/engine/l1.test.ts` 与 client 断言；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/ROADMAP/README、数据契约与健康 skills、触发条件同步；Agent Note 记录本地 L1 与 prompt-injection 边界；UI 记录与截图 [05-l1-data-drawer.png](../research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png)。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
 |---|---|---|
 | L1 本地导出可独立进入 M2；CSV 仍兼容；跳过原因明确 | pass | `tests/engine/l1.test.ts` 的 M2 进入、frontmatter/归属/跳过、关键词类型测试；临时 L1 数据目录 page probe |
-| 段落证据/校验、scan L1 计数、health 未知/假设、UI 来源种类与证据标签 | pass | L1 测试断言 `第 N 段`/verified/`origin/sourceType`、`scan.l1`/ready、unknown/assumption；client 测试；[05-l1-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png) |
+| 段落证据/校验、scan L1 计数、health 未知/假设、UI 来源种类与证据标签 | pass | L1 测试断言 `第 N 段`/verified/`origin/sourceType`、`scan.l1`/ready、unknown/assumption；client 测试；[05-l1-data-drawer.png](../research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png) |
 | Prompt-injection 边界、无外部连接器、无写回/不改 preset | pass | 渲染标签测试；引擎不执行 L1 文本；preset 未改；Note 记录工具面评审与残余风险；无新写入面/外部依赖 |
 | 红/绿与门禁、文档/Note/UI 记录 | pass | 红/绿见上；`pnpm test` 85/85；`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时 L1 数据目录）exit 0；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/README/skills 更新 |
 | 真实连接器/授权/保留期/模型注入行为/人工视觉边界 | pass（记录） | 均列入未验证/后续；未声称已接入真实邮箱/飞书或已验证模型行为 |
@@ -88,9 +88,9 @@ DSH 0.3.0-rc.2 的技术事实（见 [技术调研](../../research/requirements-
     "packages/dsh-deals-butler/presets/deals/skills/deals-health-triage/SKILL.md",
     "_backlog/triggers.md",
     "notes/implemented/architecture/2026-12-17-l1-local-export-evidence.md",
-    "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
-    "_backlog/research/ux-ui-v1-prototype/README.md",
-    "_backlog/research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png"
+    "_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/README.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/screenshots/05-l1-data-drawer.png"
   ],
   "criteria": [
     { "criterion": "L1 本地导出可独立进入 M2；CSV 仍兼容；跳过原因明确", "result": "pass", "evidence": "tests/engine/l1.test.ts 的 M2 进入、frontmatter/归属/跳过、关键词类型测试；临时 L1 数据目录 page probe" },

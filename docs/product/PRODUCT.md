@@ -2,7 +2,7 @@
 
 > 这份文件是工作章程，不是逐条复刻的原始需求文档。若后续用户确认或 issue 与本文冲突，以更新的确认与 Agent Note 为准。
 
-> 用户 2026-12-17 提供的原始需求全文保存在 [_backlog/research/requirements-v01-review/2026-12-17-original-requirements.md](../../_backlog/research/requirements-v01-review/2026-12-17-original-requirements.md)；本文是现行工作章程，原始需求与现行实现/拆分的差异、取舍见 [需求对照](../../_backlog/research/requirements-v01-review/2026-12-17-requirements-coverage.md) 与 [阶段一计划](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md)。
+> 用户 2026-12-17 提供的原始需求全文保存在 [_backlog/_archived/research/requirements-v01-review/2026-12-17-original-requirements.md](../../_backlog/_archived/research/requirements-v01-review/2026-12-17-original-requirements.md)；本文是现行工作章程，原始需求与现行实现/拆分的差异、取舍见 [需求对照](../../_backlog/_archived/research/requirements-v01-review/2026-12-17-requirements-coverage.md) 与 [阶段一计划](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md)。
 
 ## 一句话
 

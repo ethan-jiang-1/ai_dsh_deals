@@ -9,7 +9,7 @@ opened: 2026-12-17
 
 去向：implemented — [回放与来源记录范围](../../../notes/implemented/architecture/2026-12-17-replay-and-source-record-scope.md) · [EVIDENCE](../../../docs/design/EVIDENCE.md) · [ARCHITECTURE](../../../docs/design/ARCHITECTURE.md)
 
-**问题与期望结果：** [已归档的框架评审汇总](2026-12-17-post-framework-review-iteration.md) 记录了一批已经改过、但缺专门回归测试的引擎/证据问题；[DSH 技术支持调研](../../research/requirements-v01-review/2026-12-17-dsh-technical-support.md) 又发现当前文档对「全量可回放」的承诺超过了 DSH 0.3.0-rc.2 的事实（面板计算不在会话日志、思维链取决于 provider、Trajectory 原始工具值只在内存、没有防篡改）。期望把引擎缺口补成可复跑的测试，并把证据/回放的产品表述收窄到真实能力，避免在真实数据或 L1 接入后才发现「以为能回放」。
+**问题与期望结果：** [已归档的框架评审汇总](2026-12-17-post-framework-review-iteration.md) 记录了一批已经改过、但缺专门回归测试的引擎/证据问题；[DSH 技术支持调研](../research/requirements-v01-review/2026-12-17-dsh-technical-support.md) 又发现当前文档对「全量可回放」的承诺超过了 DSH 0.3.0-rc.2 的事实（面板计算不在会话日志、思维链取决于 provider、Trajectory 原始工具值只在内存、没有防篡改）。期望把引擎缺口补成可复跑的测试，并把证据/回放的产品表述收窄到真实能力，避免在真实数据或 L1 接入后才发现「以为能回放」。
 **当前情况：** 已有部分代码修复（底线/目标价取满足门槛的最低整数分、无法解析的相关信号降级、符号链接 containment、规则域校验、报价溢出隔离、证据原文哈希/字节并入来源、中间表/快照不能当原文证据）。但坏信号行降级、决策链字段优先级、证据来源哈希/自引用拒绝、符号链接、规则域校验、报价异常与有界数值仍缺针对性负向样例；`overview`/`quote` 还没有像 `health` 一样携带规则警告；重复商机/报价 ID 没有去重/提示。文档方面，[EVIDENCE.md](../../../docs/design/EVIDENCE.md) 把 DSH 会话日志说成记录「模型思维链」；技术调研确认只记录 provider 实际交付的 reasoning 前缀，且首页 Host 路由的三问计算不在会话日志里。
 **未决问题（owner 2026-12-17 已决定）：** 回放范围收窄为「会话内模型可见上下文可重建 + 来源清单 + 周快照」，不声称完整思维链/防篡改；V0.1 不为首页新增产品级 append-only 来源记录；保留 `needed`，不新增 who-to-fill 结构化字段。决定与替代方案见 [回放与来源记录范围](../../../notes/implemented/architecture/2026-12-17-replay-and-source-record-scope.md)。
 **下一步：** 文档事实已按 owner 决定修正（`docs/design/EVIDENCE.md`、`docs/design/ARCHITECTURE.md` 不再声称完整思维链/全量可回放）；按验收标准补回归测试、overview/quote 规则警告与重复 ID 行为，并跑 `pnpm check`。面板级来源记录、who-to-fill 若未来要做，另开卡并写 Note，不在本卡偷偷加。
@@ -33,7 +33,7 @@ opened: 2026-12-17
 - `overview`/`quote` 的规则警告、重复 ID/异常隔离行为与 `health` 一致或有明确差异说明。
 - 证据与回放相关文档不再声称 DSH 记录 provider 未返回的思维链/全部原始工具值；明确首页计算不在会话日志；任何产品级来源记录的承诺有对应决定/卡。
 - 没有改变数字口径、只读边界或公共工具 schema；若为了修 bug 必须改公共行为，先回到用户。
-- 如界面文案或状态随之变化，按 08 追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+- 如界面文案或状态随之变化，按 08 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 落地记录
 
@@ -44,7 +44,7 @@ opened: 2026-12-17
 - `tests/client/view-render.test.ts`：DataDrawer 规则合并测试在实现前失败（只显示 health 的规则警告，overview/quotes 警告不可见）。
 - 其余既有修复的负向守卫（坏信号行降级、决策链字段优先级、证据自引用/中间表、符号链接 containment、来源哈希/字节、规则域校验、报价边界/无解隔离、底线/目标价最低整数分）在补测试时已为绿；它们是本卡的回归守卫，不再重复声称红。
 
-**变更：** `records.ts` 增加 `dedupeById`（保留第一行、报告重复）；`health.ts`/`overview.ts`/`quote.ts` 使用重复 ID 去重并把重复写入 `unknowns`；`overview`/`quote` 输出补 `rulesSource`/`rulesWarnings`；`src/tools/render.ts` 为三问输出增加规则行；client DataDrawer 合并 overview/health/quotes 的规则警告；新增 `tests/engine/hardening.test.ts`，扩充 `tests/engine/rules.test.ts` 与 client 测试；DATA-CONTRACT 增加重复 ID/规则警告/异常隔离合同；EVIDENCE 补重复/异常行提示；UI 记录与截图 [08-rules-warnings.png](../../research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png)；`probes/page-smoke.ts` 增加可选 `PAGE_SMOKE_SCROLL_DRAWER` 以便截取数据与口径底部。文档事实复核：`docs/design/EVIDENCE.md`/`ARCHITECTURE.md` 不再出现「完整思维链/全量可回放」的承诺，首页计算不在会话日志。
+**变更：** `records.ts` 增加 `dedupeById`（保留第一行、报告重复）；`health.ts`/`overview.ts`/`quote.ts` 使用重复 ID 去重并把重复写入 `unknowns`；`overview`/`quote` 输出补 `rulesSource`/`rulesWarnings`；`src/tools/render.ts` 为三问输出增加规则行；client DataDrawer 合并 overview/health/quotes 的规则警告；新增 `tests/engine/hardening.test.ts`，扩充 `tests/engine/rules.test.ts` 与 client 测试；DATA-CONTRACT 增加重复 ID/规则警告/异常隔离合同；EVIDENCE 补重复/异常行提示；UI 记录与截图 [08-rules-warnings.png](../research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png)；`probes/page-smoke.ts` 增加可选 `PAGE_SMOKE_SCROLL_DRAWER` 以便截取数据与口径底部。文档事实复核：`docs/design/EVIDENCE.md`/`ARCHITECTURE.md` 不再出现「完整思维链/全量可回放」的承诺，首页计算不在会话日志。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
@@ -53,7 +53,7 @@ opened: 2026-12-17
 | overview/quote 规则警告、重复 ID/异常隔离与 health 一致或有说明 | pass | 三问都输出 `rulesSource`/`rulesWarnings` 且渲染；重复商机/报价只取第一行并进入 `unknowns`；`deals_scan` 仍报告原始行数（合同已写）；坏信号/坏报价降级/隔离 |
 | 证据/回放文档不过度承诺 | pass | 复核 `docs/design/EVIDENCE.md`/`ARCHITECTURE.md`；会话日志只记录 provider 实际交付的 reasoning 前缀；首页计算不在会话日志；无新增产品级 append-only 来源记录 |
 | 不改数字口径/只读边界/工具 schema | pass | 未改算法、只读边界、工具参数 schema；新增输出字段与重复 ID 行为按本卡验收；无新写入面 |
-| UI 记录 | pass | [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 08 实现记录；[08-rules-warnings.png](../../research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png)；无版面重做 |
+| UI 记录 | pass | [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 08 实现记录；[08-rules-warnings.png](../research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png)；无版面重做 |
 
 **验证命令：** `node --test tests/engine/hardening.test.ts`、`node --test tests/engine/rules.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test`（98/98）、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时无效规则文件）均 exit 0。
 
@@ -76,9 +76,9 @@ opened: 2026-12-17
     "docs/design/DATA-CONTRACT.md",
     "docs/design/EVIDENCE.md",
     "probes/page-smoke.ts",
-    "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
-    "_backlog/research/ux-ui-v1-prototype/README.md",
-    "_backlog/research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png"
+    "_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/README.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/screenshots/08-rules-warnings.png"
   ],
   "criteria": [
     { "criterion": "评审缺口各有可复跑负向回归", "result": "pass", "evidence": "tests/engine/hardening.test.ts、tests/engine/rules.test.ts、tests/client/view-render.test.ts" },

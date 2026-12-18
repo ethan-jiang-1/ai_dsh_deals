@@ -17,5 +17,5 @@
 - `tests/client/`：纯 view-model、ReactDOMServer 组件渲染、`t()` 字面量/动态 key 双语字典检查；新增状态/文案补测试。
 - 改 UI 后按 [首页浏览器检查单](../../../../docs/verification/VERIFICATION.md#首页浏览器检查单) 做真实页面验收；`pnpm probe:page` 是隔离 harness 的页面探针，能证明页面能打开、关键内容能渲染，不等于视觉/可用性验收。
 - 没有浏览器/页面观察时标「视觉未验证」，不能用组件测试替代。
-- UI/UX 变化按实现序号追加到 [UI/UX 设计演进](../../../../_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)；不改界面也写「无 UI 变化」。
-- 改 client 前先读 [DSH UI 能力调研](../../../../_backlog/research/ux-ui-v1-prototype/2026-12-17-dsh-ui-capabilities.md) 与运行版本源码；slot/主题 API 不凭记忆。
+- UI/UX 变化按实现序号追加到 [UI/UX 设计演进](../../../../_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)；不改界面也写「无 UI 变化」。
+- 改 client 前先读 [DSH UI 能力调研](../../../../_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-dsh-ui-capabilities.md) 与运行版本源码；slot/主题 API 不凭记忆。

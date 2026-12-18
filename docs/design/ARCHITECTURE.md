@@ -154,7 +154,7 @@ snapshots/                  可回放的证据资产
 
 ## 首页界面（01）
 
-首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板仍没有会话内追问入口。客户端注册 `main` 面板后，若当前没有激活的全局面板，会调用 `ctx.layout.selectPanel('deals')` 把首页设为启动页；已经激活的面板不被抢占。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板仍没有会话内追问入口。客户端注册 `main` 面板后，若当前没有激活的全局面板，会调用 `ctx.layout.selectPanel('deals')` 把首页设为启动页；已经激活的面板不被抢占。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 工具与 preset 的作用域
 

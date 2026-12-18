@@ -23,7 +23,7 @@
 - [L0：直接读取老板现有的 Excel 工作簿](../_archived/settled_issues/2026-12-17-04-l0-xlsx-direct-read.md) — 已结；同名 `.xlsx` 受限直读，xlsx 优先/CSV 兼容，证据带 sheet/row/columns
 - [证据从面板点开真实原文](../_archived/settled_issues/2026-12-17-03-evidence-open-original.md) — 已结；证据抽屉原地打开文档/表格行/快照条目，owner-only 只读 `/deals-butler/evidence`
 - [首页三问与生意管家会话的数据源绑定](../_archived/settled_issues/2026-12-17-02-home-workspace-binding.md) — 已结；`DEALS_DATA_DIR` 统一首页与会话工具，无 UI 变化
-- [第一版 UX 实现：把本周三问落进 DSH 面板](../_archived/settled_issues/2026-12-17-01-first-version-ux.md) — 已结；真实 DSH 面板与证据/数据抽屉见 [设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)
+- [第一版 UX 实现：把本周三问落进 DSH 面板](../_archived/settled_issues/2026-12-17-01-first-version-ux.md) — 已结；真实 DSH 面板与证据/数据抽屉见 [设计演进](../_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)
 - [规则阈值与财务口径的校准](../_archived/settled_issues/2026-12-17-00a-rule-threshold-calibration.md) — 已结；V0.1 沿用默认规则作为显式假设，业务校准按 trigger 延后
 - [研发 backlog 工作流落地](../_archived/settled_issues/2026-12-17-backlog-workflow-adoption.md) — 已结；持久决定载体改为 DSH 原生 Agent Notes
 - [生意管家 V0.1 框架初始交付](../_archived/settled_issues/2026-12-17-v01-framework-initial-delivery.md) — 已结；验证边界见 [验证记录](../../docs/verification/VERIFICATION.md)

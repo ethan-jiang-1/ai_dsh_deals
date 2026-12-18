@@ -14,7 +14,7 @@ opened: 2026-12-17
 **未决问题（owner 2026-12-17 已决定）：** V0.1 用单一公司数据目录，`DEALS_DATA_DIR` 是统一设置；root `main` 面板保留，不做当前工作区自动发现、多公司/多工作区或会话内面板；直接追问入口不在 02。决定与替代方案见 [V0.1 单一公司数据目录](../../../notes/implemented/architecture/2026-12-17-single-company-data-directory.md)。实现细节（tools 的 `DEALS_DATA_DIR` 回退、测试、文档同步）见落地记录。
 **下一步：** 按 owner 决定实现 `DEALS_DATA_DIR` 的统一读取：会话工具在 preset 配置之后、工作区回退之前读环境变量；同步 DATA-CONTRACT/OPERATIONS/ARCHITECTURE/README 与测试；把 proposed Note 搬到 implemented，再关闭本卡。
 
-**界面记录：** 本卡的界面变化按序号 02 追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+**界面记录：** 本卡的界面变化按序号 02 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 已知与未决
 
@@ -38,7 +38,7 @@ opened: 2026-12-17
 
 ## 关闭条件
 
-实现、测试与文档同步完成；proposed Note 搬到 implemented；02 的 UI 记录（无 UI 变化也写）追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)；没有未说明的交叉。
+实现、测试与文档同步完成；proposed Note 搬到 implemented；02 的 UI 记录（无 UI 变化也写）追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)；没有未说明的交叉。
 
 ## 落地记录
 
@@ -78,7 +78,7 @@ opened: 2026-12-17
     "deals-workspace/README.md",
     "packages/dsh-deals-butler/presets/deals/skills/deals-data-contract/SKILL.md",
     "_backlog/triggers.md",
-    "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
+    "_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
   ],
   "criteria": [
     { "criterion": "DEALS_DATA_DIR 设置时 Host 路由与会话 deals_* 工具读同一目录；env 在 preset 配置之后、工作区回退之前生效", "result": "pass", "evidence": "tests/tools/tooling.test.ts 的共享目录测试与优先级测试；临时 env 目录同时被 Host 路由与 deals_scan 读出" },

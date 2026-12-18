@@ -9,7 +9,7 @@
 | 引擎/工具/客户端/路由/门禁守卫/组件渲染/探针诊断/缺陷报告工具测试 | `pnpm test` | 151 项通过（Node 内置测试运行器） |
 | TypeScript 类型检查 | `pnpm typecheck` | 通过（0 errors；当前迁移基线 `strict=false`，strict 收紧未做） |
 | TypeScript 构建（主插件 + 探针） | `pnpm build` | 通过；生成 gitignored `lib/`；DSH 使用构建产物 |
-| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、只接受 TypeScript 源文件、新测试文件名 type 段、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、24 个 bug（0 活跃 + 24 已修归档，见 [_backlog/_archived/fixed_bugs/README.md](../../_backlog/_archived/fixed_bugs/README.md)）、12 个 method、3 个 research 题通过 |
+| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、只接受 TypeScript 源文件、新测试文件名 type 段、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、24 个 bug（0 活跃 + 24 已修归档，见 [_backlog/_archived/fixed_bugs/README.md](../../_backlog/_archived/fixed_bugs/README.md)）、12 个 method、3 个 research 题（1 活跃 + 2 归档）通过 |
 | Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（15 篇） |
 | 门禁反例自检（repo 级） | `pnpm gate:negative` | 7 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions、遗留 JS 源文件、无 type 段的新测试文件名）；backlog/notes 反例在 `tests/checks/` |
 | 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；4 个随包 skill 来自 `custom`/`filesystem`；`deals_*` 与只读/技能/schedule/ask-user 工具可见，write/edit/bash 等不可见；项目/用户 root 诱饵未泄漏） |
@@ -36,6 +36,8 @@
 
 2026-12-18 批次 Retro：新增 [research 题名页](../../_backlog/research/bug-batch-retro/README.md) 与 [Retro 材料](../../_backlog/research/bug-batch-retro/2026-12-18-bug-batch-retro.md)，用 24 张已修卡聚类 6 类逃逸机制并列出 6 项预防建议（尚待用户决定是否立卡/实施）；新增 [Retro 方法](../../_backlog/methods/retro.md) 并与 methods/research 索引互链。`pnpm backlog:verify` 通过（3 research 题、12 methods）；`pnpm check` 通过（151 项测试）。
 
+2026-12-18 research 归档：用户确认后，把不再服务活跃消费者的 [原始需求与阶段一：对得上吗、先做什么](../../_backlog/_archived/research/requirements-v01-review/README.md) 与 [第一轮 UX/UI 设计与迭代：老板先看哪三眼](../../_backlog/_archived/research/ux-ui-v1-prototype/README.md) 整目录迁入 [_archived/research](../../_backlog/_archived/research/README.md)。两题的消费者与产出卡（阶段一计划与 01–08）全部归档，活跃 issue/bug 为 0；题名页改为 `已定性` 并补结论与归档日，活跃/归档 research 索引和全仓引用链接已同步（含截图/命令路径）；活跃 research 现在只剩 [bug-batch-retro](../../_backlog/research/bug-batch-retro/README.md)。`pnpm check` 通过（151 项测试）。
+
 同日纪律：`notes/README.md` 与 `notes/AGENTS.md` 按 DSH 原生 Agent Note 准入（只写代码/测试/现行文档解释不了的持久决定理由；不按严重级/大小；机械性与局部 UI 豁免），bug 卡新增 `去向` 并在 `修复落地`/`已修` 门禁强制（`none` 或 `implemented — [Agent Note](...)` live link）；本轮 24 个修复均为合同复现/机械修复或已由 docs 承载，所以全为 `去向：none`，未写新 Agent Note。测试命名规矩：新测试用 `<subject>.<type>.test.ts`（`unit`/`contract`/`client`/`host`/`e2e`/`tooling`，见 [tests/AGENTS.md](../../tests/AGENTS.md) 与 [tests/README.md](../../tests/README.md)），既有未带 type 的测试保留原路径；`checks/verify.ts` 失败关闭地拒绝新增无 type 测试，`gate:negative` 有对应反例。
 
 测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。阶段一新增/扩展的覆盖包括：L0 `.xlsx` 受限读取与证据坐标（`tests/engine/xlsx.test.ts`）、L1 本地导出与 prompt-injection 输出标签（`tests/engine/l1.test.ts`）、重复 ID/规则警告/符号链接/自引用/报价边界等回归（`tests/engine/hardening.test.ts`）、规则域（`tests/engine/rules.test.ts`）、只读验收统计（`tests/tools/metrics.test.ts`）、周节奏 skill/OPERATIONS 契约（`tests/checks/weekly-rhythm.test.ts`）、组件/页面状态（`tests/client/view-render.test.ts`）。
@@ -52,7 +54,7 @@
 
 ## 页面截图
 
-- 01 首屏/数据与口径/风险证据/03 原文：[_backlog/research/ux-ui-v1-prototype/screenshots/](../../_backlog/research/ux-ui-v1-prototype/screenshots/) 的 `01-home.png`、`01-data-drawer.png`、`01-risk-evidence.png`、`03-evidence-original.png`（CSV demo）。
+- 01 首屏/数据与口径/风险证据/03 原文：[_backlog/_archived/research/ux-ui-v1-prototype/screenshots/](../../_backlog/_archived/research/ux-ui-v1-prototype/screenshots) 的 `01-home.png`、`01-data-drawer.png`、`01-risk-evidence.png`、`03-evidence-original.png`（CSV demo）。
 - 04 xlsx 数据源：`04-xlsx-data-drawer.png`（`PAGE_SMOKE_DATA_DIR=<xlsx demo>`）。
 - 05 L1 来源：`05-l1-data-drawer.png`（临时 L1 数据目录）。
 - 08 规则警告：`08-rules-warnings.png`（临时无效 `规则.json`，`PAGE_SMOKE_SCROLL_DRAWER=1` 滚到数据与口径底部）。
@@ -86,7 +88,7 @@ pnpm gate:negative
 pnpm probe:harness
 pnpm probe:page
 pnpm probe:page --url '<本次 start 打印的 URL>'
-PAGE_SMOKE_SCREENSHOT_DIR=_backlog/research/ux-ui-v1-prototype/screenshots pnpm probe:page
+PAGE_SMOKE_SCREENSHOT_DIR=_backlog/_archived/research/ux-ui-v1-prototype/screenshots pnpm probe:page
 pnpm probe:schedule
 node tools/demo.ts --asOf 2026-12-17
 pnpm metrics -- --input <records.json>

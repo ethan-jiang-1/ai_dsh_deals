@@ -4,4 +4,5 @@
 
 | 名头 | 材料 | 历史消费者 | 产出的卡 | 归档 |
 |---|---|---|---|---|
-| （暂无归档研究题） | — | — | — | — |
+| [原始需求与阶段一：对得上吗、先做什么](requirements-v01-review/README.md) | 3 份材料 | [阶段一计划](../settled_issues/2026-12-17-00-v01-stage-one-plan.md) | [阶段一计划](../settled_issues/2026-12-17-00-v01-stage-one-plan.md)、[01 第一版 UX 实现](../settled_issues/2026-12-17-01-first-version-ux.md)、[08 引擎/证据加固](../settled_issues/2026-12-17-08-engine-evidence-hardening.md) | 2026-12-18 |
+| [第一轮 UX/UI 设计与迭代：老板先看哪三眼](ux-ui-v1-prototype/README.md) | 3 份材料、原型与截图 | [01 第一版 UX 实现](../settled_issues/2026-12-17-01-first-version-ux.md) | [01 第一版 UX 实现](../settled_issues/2026-12-17-01-first-version-ux.md) | 2026-12-18 |

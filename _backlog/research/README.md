@@ -49,8 +49,6 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| [第一轮 UX/UI 设计与迭代：老板先看哪三眼](ux-ui-v1-prototype/README.md) | 第一轮老板体验与按实现序号 01–08 累加的界面设计台账（8 个 tab） |
-| [原始需求与阶段一：对得上吗、先做什么](requirements-v01-review/README.md) | 原始需求↔当前实现/拆分的对照、技术边界与阶段一计划依据 |
 | [批次 Retro：24 个 bug 为什么在全绿门禁下一起漏过](bug-batch-retro/README.md) | 24 张已修卡的逃逸类聚类、有效防线与今后防范清单；含可重复的 Retro 方法 |
 
 归档题名见 [_archived/research/README.md](../_archived/research/README.md)。

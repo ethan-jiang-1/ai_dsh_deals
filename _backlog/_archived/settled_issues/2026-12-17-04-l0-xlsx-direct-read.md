@@ -15,7 +15,7 @@ opened: 2026-12-17
 **决策（2026-12-17 owner 授权范围内）：** 每张表可用同名 `.xlsx`（工作表名取表名；单表回退）；`.xlsx` 优先于 CSV，CSV 兼容入口在跳过清单里说明；存在但不可读的 xlsx 不回退 CSV。采用受限自写 ZIP/XML 读取器，只读缓存值；支持矩阵与拒绝条件见 DATA-CONTRACT；表格证据增加 `format/sheet/row/columns`，03 原文路由读取原表行；数据与口径显示工作簿/工作表、警告与跳过原因。真实老板工作簿未提供，样例为合成夹具；共享多表工作簿不支持。
 **下一步：** 真实老板样例仍待提供；拿到后按支持矩阵逐项核对。当前按合成夹具验证并在未验证边界中记录，CSV 导出保留为兼容入口。外部依赖约束见 [AGENTS.md](../../../AGENTS.md) 与 [engine AGENTS](../../../packages/dsh-deals-butler/src/engine/AGENTS.md)。
 
-**界面记录：** 本卡的界面变化按序号 04 追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+**界面记录：** 本卡的界面变化按序号 04 追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 已知与未决
 
@@ -37,7 +37,7 @@ opened: 2026-12-17
 - 读取器只用 Node 内置模块；支持矩阵与不可读情形写入 DATA-CONTRACT；合并单元格、隐藏行列/表、加密、ZIP64、1904、错误值、公式无缓存、表头缺失/重复等都有明确跳过原因。
 - xlsx 表格证据带 `sheet/row/columns` 与工作表定位；03 的原文路由能返回 xlsx 表格原行；数据与口径显示工作簿/工作表与告警/跳过原因。
 - 合成夹具测试覆盖类型、失败类、CSV 优先级与演示数据 xlsx 等价三问；`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（含 xlsx 数据目录截图）通过。
-- 04 界面变化追加到 [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/README 与 Agent Note 同步。
+- 04 界面变化追加到 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/README 与 Agent Note 同步。
 - 没有新增写入面、对外动作或运行时外部依赖；真实工作簿/共享多表工作簿/支持矩阵之外特性记录为未验证或不支持。
 
 ## 落地记录
@@ -48,16 +48,16 @@ opened: 2026-12-17
 - pre-04 HEAD worktree：只放 `销售/目标.xlsx` 时，旧 `loadTable` 返回 `status: missing` 而不是 `read`（1 项失败）；证明新行为测试能挡住旧实现。
 - UI 显示：先加 DataDrawer 的工作簿/工作表断言与 EvidenceDrawer 的 `columns` 断言，在改 client `sourceLabel`/列显示前两项失败；恢复显示后 12/12 通过。
 
-**变更：** 新增 `src/engine/xlsx.ts`（ZIP/XML、类型/日期/百分比/公式缓存、支持矩阵拒绝），`data.ts` 增加 xlsx 优先/CSV 兼容与来源跳过、`table-specs.ts` 增加 xlsx 路径/工作表名辅助、`evidence.ts`/`evidence-view.ts` 增加 xlsx 证据坐标与原表行读取、`scan.ts`/`render.ts` 与 client 显示工作表/列/告警；`probes/page-smoke.ts` 支持 `PAGE_SMOKE_DATA_DIR`；新增 `tests/engine/xlsx.test.ts` 与 `tests/helpers/xlsx.ts`，客户端断言同步；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/README/engine AGENTS 与 Agent Note 同步；xlsx 演示数据的真实页面数据与口径截图见 [04-xlsx-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png)。
+**变更：** 新增 `src/engine/xlsx.ts`（ZIP/XML、类型/日期/百分比/公式缓存、支持矩阵拒绝），`data.ts` 增加 xlsx 优先/CSV 兼容与来源跳过、`table-specs.ts` 增加 xlsx 路径/工作表名辅助、`evidence.ts`/`evidence-view.ts` 增加 xlsx 证据坐标与原表行读取、`scan.ts`/`render.ts` 与 client 显示工作表/列/告警；`probes/page-smoke.ts` 支持 `PAGE_SMOKE_DATA_DIR`；新增 `tests/engine/xlsx.test.ts` 与 `tests/helpers/xlsx.ts`，客户端断言同步；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS/README/engine AGENTS 与 Agent Note 同步；xlsx 演示数据的真实页面数据与口径截图见 [04-xlsx-data-drawer.png](../research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png)。
 
 **逐条验收：**
 | 验收标准 | 结果 | 证据 |
 |---|---|---|
 | xlsx 可作 L0 源；xlsx 优先、CSV 跳过、不可读不回退 | pass | `tests/engine/xlsx.test.ts` 的优先级/坏 xlsx/演示数据同结果测试；`loadTable`/`runScan` 断言 |
 | 只用 Node 内置；支持矩阵与拒绝条件明确 | pass | `src/engine/xlsx.ts` 无外部 import；`tests/engine/xlsx.test.ts` 覆盖合并/隐藏/ZIP/1904/错误值/公式无缓存/表头缺失；DATA-CONTRACT 支持矩阵 |
-| 证据带 sheet/row/columns；03 路由可读 xlsx 原行；UI 显示工作簿/工作表 | pass | xlsx 测试断言 `format/sheet/columns` 与 `readOriginalEvidence`；client 测试；[04-xlsx-data-drawer.png](../../research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png) |
+| 证据带 sheet/row/columns；03 路由可读 xlsx 原行；UI 显示工作簿/工作表 | pass | xlsx 测试断言 `format/sheet/columns` 与 `readOriginalEvidence`；client 测试；[04-xlsx-data-drawer.png](../research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png) |
 | 合成夹具/演示等价/xlsx 页面探针通过 | pass | `pnpm test` 78/78；`PAGE_SMOKE_DATA_DIR=<xlsx demo> pnpm probe:page` exit 0；截图见上 |
-| UI 记录/文档/Note 同步 | pass | [UI/UX 设计演进](../../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 04 实现记录；[xlsx Note](../../../notes/implemented/architecture/2026-12-17-xlsx-reader-boundary.md)；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS 更新 |
+| UI 记录/文档/Note 同步 | pass | [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 04 实现记录；[xlsx Note](../../../notes/implemented/architecture/2026-12-17-xlsx-reader-boundary.md)；DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS 更新 |
 | 无写入/对外动作/运行时外部依赖；边界记录 | pass | 读取器只用 Node 内置；无新写入面；真实工作簿与共享多表工作簿列入未验证/不支持 |
 
 **验证命令：** `node --test tests/engine/xlsx.test.ts`、`node --test tests/client/view-render.test.ts`、`pnpm test`（78/78）、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与 xlsx demo 数据目录）均 exit 0。
@@ -91,9 +91,9 @@ opened: 2026-12-17
     "packages/dsh-deals-butler/src/engine/AGENTS.md",
     "probes/README.md",
     "notes/implemented/architecture/2026-12-17-xlsx-reader-boundary.md",
-    "_backlog/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
-    "_backlog/research/ux-ui-v1-prototype/README.md",
-    "_backlog/research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png"
+    "_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/README.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/screenshots/04-xlsx-data-drawer.png"
   ],
   "criteria": [
     { "criterion": "xlsx 可作 L0 源；xlsx 优先、CSV 跳过、不可读不回退", "result": "pass", "evidence": "tests/engine/xlsx.test.ts 优先级/坏 xlsx/演示数据同结果测试；loadTable/runScan 断言" },
