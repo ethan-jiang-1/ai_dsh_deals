@@ -11,6 +11,8 @@ window.__ModuleLoader__.load({
 
     const en = {
       panel: 'Business butler',
+      brandName: 'Business butler',
+      sidebarLabel: 'This week',
       title: "This week's three questions",
       eyebrow: 'V0.1 · Read-only judgment',
       subtitle: 'Three questions, one weekly readout. Every conclusion points back to its source.',
@@ -177,6 +179,8 @@ window.__ModuleLoader__.load({
 
     const zh = {
       panel: '生意管家',
+      brandName: '生意管家',
+      sidebarLabel: '本周三问',
       title: '本周三问',
       eyebrow: 'V0.1 · 只读判断',
       subtitle: '三个问题，一张本周的账。每条结论都能回到原始材料。',
@@ -769,6 +773,18 @@ window.__ModuleLoader__.load({
 }
 `
 
+    // The host's workspace picker is useful in a general coding harness; in the
+    // butler harness its "Workspaces" header and folder rows only add concepts the
+    // owner does not need. Keep the session rows (the host's stable data attributes
+    // are documented integration markers) and drop that chrome.
+    const SHELL_CSS = `
+[data-sidebar-workspace-header] { display: none !important; }
+[data-row-key^="workspace:"] { display: none !important; }
+`
+
+    const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 6.5v23" stroke="#1D4ED8" stroke-width="1.8"/><path d="M16.5 13h7.5M16.5 18h7.5M16.5 23h5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="9.7" r="1" fill="#0F766E"/></svg>'
+    const FAVICON_URL = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`
+
     const CONFIDENCE = {
       '已证实': { key: 'confidence.confirmed', tone: 'success' },
       '推断': { key: 'confidence.inferred', tone: 'brand' },
@@ -919,6 +935,22 @@ window.__ModuleLoader__.load({
         'aria-hidden': true,
         focusable: 'false',
       }, children)
+    }
+
+    function BrandMark({ size = 24 }: any) {
+      return h(Icon, { name: 'book', size })
+    }
+
+    function BrandName({ t }: any) {
+      return h('span', {
+        style: {
+          fontSize: 18,
+          fontWeight: 600,
+          letterSpacing: '0.01em',
+          whiteSpace: 'nowrap',
+          color: 'inherit',
+        },
+      }, t('brandName'))
     }
 
     function UnknownList({ t, items, title }: any) {
@@ -1883,6 +1915,51 @@ window.__ModuleLoader__.load({
       apply(ctx: any) {
         ctx.effect(() => ctx.locale.register(NS, { en: flattenLocale(en), zh: flattenLocale(zh) }), 'deals-butler: dictionaries')
         const t = ctx.locale.bind(NS)
+        ctx.effect(() => {
+          if (typeof document === 'undefined') return () => {}
+          const style = document.createElement('style')
+          style.setAttribute('data-deals-butler-shell', '')
+          style.textContent = SHELL_CSS
+          document.head.appendChild(style)
+          for (const link of document.querySelectorAll('link[rel="icon"]')) link.setAttribute('href', FAVICON_URL)
+          const legacyTitle = 'DeepSeek Harness'
+          let brandTitle = ''
+          const replaceTitle = () => {
+            const current = document.title
+            const nextBrand = t('brandName')
+            let next = current
+            if (current === legacyTitle || current === brandTitle) next = nextBrand
+            else if (current.endsWith(` — ${legacyTitle}`)) {
+              next = `${current.slice(0, -legacyTitle.length - 3)} — ${nextBrand}`
+            } else if (brandTitle !== '' && current.endsWith(` — ${brandTitle}`)) {
+              next = `${current.slice(0, -brandTitle.length - 3)} — ${nextBrand}`
+            }
+            brandTitle = nextBrand
+            if (next !== current) document.title = next
+          }
+          replaceTitle()
+          const offLocale = typeof ctx.locale.subscribe === 'function' ? ctx.locale.subscribe(replaceTitle) : null
+          const titleNode = document.querySelector('title')
+          let observer: MutationObserver | null = null
+          if (typeof MutationObserver === 'function' && titleNode !== null) {
+            observer = new MutationObserver(replaceTitle)
+            observer.observe(titleNode, { childList: true, characterData: true, subtree: true })
+          }
+          return () => {
+            offLocale?.()
+            observer?.disconnect()
+            style.remove()
+          }
+        }, 'deals-butler: simplified shell')
+        ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
+          name: 'sidebar.brand.mark',
+          priority: -1,
+        }, BrandMark))
+        ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({
+          name: 'sidebar.brand.name',
+          priority: -1,
+          locale: NS,
+        }, BrandName))
         ctx.slots.inject('main', () => {
           const dispose = ctx.slots.register({
             name: 'main',
@@ -1898,7 +1975,7 @@ window.__ModuleLoader__.load({
           name: 'sidebar.panellist',
           id: PANEL_ID,
           order: 5,
-          label: () => t('panel'),
+          label: () => t('sidebarLabel'),
           locale: NS,
         }, Icon))
       },

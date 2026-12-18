@@ -43,6 +43,8 @@
 
 同日纪律：`notes/README.md` 与 `notes/AGENTS.md` 按 DSH 原生 Agent Note 准入（只写代码/测试/现行文档解释不了的持久决定理由；不按严重级/大小；机械性与局部 UI 豁免），bug 卡新增 `去向` 并在 `修复落地`/`已修` 门禁强制（`none` 或 `implemented — [Agent Note](...)` live link）；本轮 24 个修复均为合同复现/机械修复或已由 docs 承载，所以全为 `去向：none`，未写新 Agent Note。测试命名规矩：新测试用 `<subject>.<type>.test.ts`（`unit`/`contract`/`client`/`host`/`e2e`/`tooling`，见 [tests/AGENTS.md](../../tests/AGENTS.md) 与 [tests/README.md](../../tests/README.md)），既有未带 type 的测试保留原路径；`checks/verify.ts` 失败关闭地拒绝新增无 type 测试，`gate:negative` 有对应反例。
 
+2026-12-18 生意管家产品壳（用户直派，[卡](../../_backlog/issues/2026-12-18-bilingual-brand-harness-shell.md)）：bundle `cordis.patch.yml` 将 `locale.config.preference` 默认设为 `zh`（profile 的用户语言选择仍可覆盖）；客户端以 priority -1 注册 `sidebar.brand.mark` / `sidebar.brand.name`，并替换页面标题与 favicon 的 DSH 名称；`tools/harness.patch.yml` 禁用 `ui-plugin-manager`、`ui-schedule`、`entry-customization`，客户端用 host 数据属性隐藏 Workspaces 头部与 workspace folder 行。`pnpm check` 通过（164 tests、verify ok、gate-negative ok）；`pnpm probe:harness`、隔离 `pnpm probe:page`、对运行实例的 `pnpm probe:page --url` 通过；默认中文与临时英文 profile 覆盖、标题、favicon 均经实际页面确认，截图在 `/tmp/deals-shots-final/01-home.png`（未入库）。边界：引擎生成的结论理由/未知原因/口径句在英文模式仍为中文；未从 Settings 页面实际点选语言（只验证其写入的 profile 字段）。
+
 测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。阶段一新增/扩展的覆盖包括：L0 `.xlsx` 受限读取与证据坐标（`tests/engine/xlsx.test.ts`）、L1 本地导出与 prompt-injection 输出标签（`tests/engine/l1.test.ts`）、重复 ID/规则警告/符号链接/自引用/报价边界等回归（`tests/engine/hardening.test.ts`）、规则域（`tests/engine/rules.test.ts`）、只读验收统计（`tests/tools/metrics.test.ts`）、周节奏 skill/OPERATIONS 契约（`tests/checks/weekly-rhythm.test.ts`）、组件/页面状态（`tests/client/view-render.test.ts`）。
 
 ## 验证面与证据

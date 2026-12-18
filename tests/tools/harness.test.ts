@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse as parseYaml } from 'yaml'
 
 const HARNESS = fileURLToPath(new URL('../../tools/harness.ts', import.meta.url))
 const OVERLAY = fileURLToPath(new URL('../../tools/harness.patch.yml', import.meta.url))
@@ -14,6 +15,16 @@ const DEMO_DATA_DIR = fileURLToPath(new URL('../../deals-workspace/生意管家/
 function runHarness(args: any) {
   return spawnSync(process.execPath, [HARNESS, ...args], { encoding: 'utf8' })
 }
+
+test('the harness overlay removes generic DSH navigation from the Business butler sidebar', () => {
+  const rows = parseYaml(readFileSync(OVERLAY, 'utf8')) as any[]
+  for (const id of ['ui-plugin-manager', 'ui-schedule', 'entry-customization']) {
+    const row = rows.find((entry) => entry && entry.id === id)
+    assert.equal(row?.disabled, true, `${id} must disappear from the Business butler harness sidebar`)
+  }
+  const models = rows.find((entry: any) => entry && entry.id === 'ui-settings-models')
+  assert.equal(models?.config?.credentialOnboarding, false, 'the existing onboarding suppression stays in place')
+})
 
 test('harness refuses shipped profile names before touching a DSH home', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-harness-reserved-'))

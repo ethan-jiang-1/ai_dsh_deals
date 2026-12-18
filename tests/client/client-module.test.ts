@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { parse as parseYaml } from 'yaml'
 
 const source = readFileSync(new URL('../../packages/dsh-deals-butler/lib/client/index.js', import.meta.url), 'utf8')
 
@@ -74,10 +75,16 @@ test('client module registers the panel and sidebar entry and uses the configure
     },
   }
   plugin.apply(ctx)
-  assert.deepEqual(registrations.map((item) => [item.name, item.key ?? item.id]).sort(), [
+  assert.deepEqual(registrations.map((item) => [item.name, item.key ?? item.id ?? '']).sort(), [
     ['main', 'deals'],
+    ['sidebar.brand.mark', ''],
+    ['sidebar.brand.name', ''],
     ['sidebar.panellist', 'deals'],
   ])
+  const brandMark = registrations.find((item) => item.name === 'sidebar.brand.mark')
+  const brandName = registrations.find((item) => item.name === 'sidebar.brand.name')
+  assert.ok(brandMark && brandMark.priority < 0, 'the brand mark must outrank the official brand occupant')
+  assert.ok(brandName && brandName.priority < 0, 'the brand name must outrank the official brand occupant')
   assert.deepEqual(selectedPanels, ['deals'], 'the home panel is the landing view when no panel is active')
   assert.ok(localeDicts)
   const en = (localeDicts as any).en
@@ -91,6 +98,12 @@ test('client module registers the panel and sidebar entry and uses the configure
     assert.equal(typeof en[key], 'string', `en[${key}] must be a string`)
     assert.equal(typeof zh[key], 'string', `zh[${key}] must be a string`)
   }
+})
+
+test('the bundle defaults every deployment to Chinese without blocking a user language choice', () => {
+  const patch = parseYaml(readFileSync(new URL('../../packages/dsh-deals-butler/cordis.patch.yml', import.meta.url), 'utf8')) as any[]
+  const locale = patch.find((entry) => entry && entry.id === 'locale')
+  assert.deepEqual(locale.config?.['preference'], 'zh', 'locale.preference must default to Chinese in the bundle layer')
 })
 
 test('literal t() keys and dynamic badge keys exist in both dictionaries', () => {
@@ -191,16 +204,12 @@ test('client plugin registration unwinds on dispose and reapplies without duplic
     effect(fn: any) {
       const dispose = fn()
       assert.equal(typeof dispose, 'function', 'locale registration must return a disposer')
-      const wrapped = () => {
-        dispose()
-        locales -= 1
-      }
-      disposers.push(wrapped)
+      disposers.push(dispose)
     },
     locale: {
       register() {
         locales += 1
-        return () => {}
+        return () => { locales -= 1 }
       },
       bind() {
         return (key: any) => key
@@ -229,13 +238,13 @@ test('client plugin registration unwinds on dispose and reapplies without duplic
 
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 2)
+  assert.equal(slots, 4, 'the panel, sidebar entry, brand mark, and brand name each register once')
   for (const dispose of disposers.splice(0)) dispose()
   assert.equal(locales, 0)
   assert.equal(slots, 0)
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 2, 'reapplying must not double-register the main and sidebar slots')
+  assert.equal(slots, 4, 'reapplying must not double-register the main, sidebar, or brand slots')
 })
 
 test('view model does not call missing/empty or unverified risk data a clean bill of health', () => {

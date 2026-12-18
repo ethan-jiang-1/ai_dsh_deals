@@ -1,5 +1,8 @@
 # 生意管家 bundle：Host 路由行。agent 组合在 presets/deals.patch.yml，
 # 角色技能在 presets/deals/skills/。
+- id: locale
+  config:
+    preference: zh
 - insert:
     - id: deals-butler
       name: '@local/dsh-deals-butler'

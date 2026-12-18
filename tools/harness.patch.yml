@@ -5,3 +5,13 @@
   name: '@deepseek-ai/dsh-client-ui-settings-models'
   config:
     credentialOnboarding: false
+
+# This harness presents 生意管家, not the generic DSH developer console. The
+# generic sidebar pages and per-panel "More" menu would be noise (or invite
+# configuration that does not belong to the butler).
+- id: ui-plugin-manager
+  disabled: true
+- id: ui-schedule
+  disabled: true
+- id: entry-customization
+  disabled: true

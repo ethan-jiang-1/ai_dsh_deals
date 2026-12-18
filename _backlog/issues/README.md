@@ -10,8 +10,9 @@
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
+| [生意管家产品壳：默认中文、双语界面、品牌与侧栏清理](2026-12-18-bilingual-brand-harness-shell.md) | Feature | 待落地 | 现在做 |
 
-当前没有活跃 issue；阶段一 00a/01–08 与计划卡均已归档。已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
+阶段一 00a/01–08 与计划卡均已归档；当前活跃卡是上面的生意管家产品壳。已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
 
 ## 最近归档
 
