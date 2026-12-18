@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises'
-import { dirname, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, resolve, sep } from 'node:path'
 
 /**
  * @param {string} root
@@ -49,6 +49,7 @@ export async function nearestExistingRealpath(value) {
  */
 export async function confineToDirectory(baseDir, requested) {
   const base = resolve(baseDir)
+  if (isAbsolute(String(requested))) throw new Error('路径必须是允许目录内的相对路径')
   const target = resolve(base, requested)
   if (!isPathInside(base, target)) throw new Error('路径不在允许的目录内')
   const baseReal = await realpath(base)

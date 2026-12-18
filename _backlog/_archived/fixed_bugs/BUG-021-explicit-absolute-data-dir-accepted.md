@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-021：显式 `dataDir` 参数接受工作区内的绝对路径
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -30,7 +30,7 @@ accepted absolute dataDir: /Users/.../deals-workspace/生意管家/../生意管�
 - 表面 / 边界：engine/safe-path（`confineToDirectory`）+ tools（`dataRoot`） / ② 行为 + 工具输入
 - DSH 不变量：fail-loud（不合同输入要拒绝）
 - 触及面：工具参数合同；修复为拒绝，不改变工具 schema
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -53,3 +53,39 @@ node /tmp/host-tools-absolute-datadir.ts
 ## 修法（初步）
 
 在 `dataRoot` 或 `confineToDirectory` 的显式参数路径上显式拒绝绝对路径，保留 preset/env 的受信任绝对路径；补绝对路径（工作区内）、相对路径、越界路径、符号链接四类测试。
+
+## 修复判据
+
+显式 `dataDir` 若为绝对路径（即使位于工作区内）被工具拒绝并给相对路径提示；默认相对 `dataDir` 与预设配置中的管理员绝对路径仍可用。
+
+## 修复落地（2026-12-18）
+
+`confineToDirectory` 拒绝 `isAbsolute(requested)`；调用层的数据目录错误提示说明必须相对。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/safe-path.ts",
+    "packages/dsh-deals-butler/src/tools/tooling.ts",
+    "tests/tools/bugfix.tooling.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-021' tests/tools/bugfix.tooling.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-021' tests/tools/bugfix.tooling.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/tools/bugfix.tooling.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

@@ -44,7 +44,7 @@ async function dataRoot({ ctx, exec, args, config }) {
     try {
       return await confineToDirectory(base, requested)
     } catch {
-      throw new Error('dataDir 必须位于当前会话工作区之内，且不能经符号链接指向工作区外')
+      throw new Error('dataDir 必须是当前会话工作区之内的相对路径，且不能经符号链接指向工作区外')
     }
   }
   const configured = typeof config?.dataDir === 'string' && config.dataDir.trim() !== ''

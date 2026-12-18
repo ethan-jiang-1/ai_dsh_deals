@@ -123,6 +123,9 @@ export async function readSourceFile(rootDir: string, file: string, options: any
     || relativePath.startsWith(`${SNAPSHOT_DIR}/`))) {
     return { ok: false, reason: '来源文件是中间表或本地快照，不能作为原文证据' }
   }
+  if (!allowIntermediate && relativePath !== '原始资料' && !relativePath.startsWith('原始资料/')) {
+    return { ok: false, reason: '来源文件不在 原始资料/ 下，不能作为原文证据' }
+  }
   if (!VERIFIABLE_EXTENSIONS.has(extname(real).toLowerCase())) {
     return { ok: false, reason: `暂不能校验 ${extname(real) || '无扩展名'} 原文` }
   }
@@ -194,13 +197,13 @@ export function createEvidenceChecker(rootDir) {
     return result
   }
 
-  async function inspect({ file, excerpt }) {
+  async function inspect({ file, excerpt }, options: any = {}) {
     const text = typeof excerpt === 'string' ? excerpt.trim().replace(/\r\n?/g, '\n') : ''
     const source = await loadSource(file)
     if (!source.ok) return { verified: false, reason: source.reason }
     if (text === '') return { verified: false, reason: '缺少原文摘录', content: source.content }
     let matchText = text
-    if (!source.content.includes(text) && text.endsWith('…')) {
+    if (options.allowClippedPrefix === true && !source.content.includes(text) && text.endsWith('…')) {
       const prefix = text.slice(0, -1)
       if (prefix !== '' && source.content.includes(prefix)) matchText = prefix
     }

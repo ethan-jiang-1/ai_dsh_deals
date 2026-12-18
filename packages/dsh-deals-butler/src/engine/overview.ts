@@ -9,6 +9,13 @@ function unknown(item, reason, needed = '') {
   return { item, reason, needed }
 }
 
+const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
+const MIN_SAFE_BIG = -MAX_SAFE_BIG
+
+function safeNumber(value) {
+  return value <= MAX_SAFE_BIG && value >= MIN_SAFE_BIG ? Number(value) : null
+}
+
 function signedConfidence(partial) {
   return partial ? '推断' : '已证实'
 }
@@ -16,12 +23,13 @@ function signedConfidence(partial) {
 function parseContracts(table, quarter) {
   const result = {
     signedCents: null,
+    overflow: false,
     partial: false,
     evidence: [],
     problems: [],
   }
   if (table.status !== 'read') return result
-  result.signedCents = 0
+  let signedBig = 0n
   for (const record of table.rows) {
     const date = parseIsoDate(record.fields.signedDate)
     const amount = parseMoneyToCents(record.fields.amount)
@@ -31,18 +39,20 @@ function parseContracts(table, quarter) {
       continue
     }
     if (!isInQuarter(date, quarter)) continue
-    result.signedCents += amount.value
+    signedBig += BigInt(amount.value)
     result.evidence.push(tableEvidence(table, record, { columns: ['合同ID', '签约日', '合同金额'] }))
   }
+  result.signedCents = safeNumber(signedBig)
+  if (result.signedCents === null) result.overflow = true
   return result
 }
 
 function parseReceivables(table, quarter, asOf) {
   if (table.status !== 'read') return { available: false, reason: `未读到 ${table.file}：${table.reason}`, rows: [] }
-  let dueCents = 0
-  let receivedCents = 0
-  let outstandingCents = 0
-  let overdueCents = 0
+  let dueBig = 0n
+  let receivedBig = 0n
+  let outstandingBig = 0n
+  let overdueBig = 0n
   let partial = false
   const evidence = []
   for (const record of table.rows) {
@@ -54,12 +64,20 @@ function parseReceivables(table, quarter, asOf) {
       continue
     }
     if (!isInQuarter(dueDate, quarter)) continue
-    const outstanding = Math.max(0, dueAmount.value - receivedAmount.value)
-    dueCents += dueAmount.value
-    receivedCents += receivedAmount.value
-    outstandingCents += outstanding
-    if (record.fields.dueDate < asOf && outstanding > 0) overdueCents += outstanding
+    const outstanding = BigInt(dueAmount.value) - BigInt(receivedAmount.value)
+    const positiveOutstanding = outstanding > 0n ? outstanding : 0n
+    dueBig += BigInt(dueAmount.value)
+    receivedBig += BigInt(receivedAmount.value)
+    outstandingBig += positiveOutstanding
+    if (record.fields.dueDate < asOf && positiveOutstanding > 0n) overdueBig += positiveOutstanding
     evidence.push(tableEvidence(table, record, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] }))
+  }
+  const dueCents = safeNumber(dueBig)
+  const receivedCents = safeNumber(receivedBig)
+  const outstandingCents = safeNumber(outstandingBig)
+  const overdueCents = safeNumber(overdueBig)
+  if (dueCents === null || receivedCents === null || outstandingCents === null || overdueCents === null) {
+    return { available: false, reason: '回款计划金额合计超出安全整数范围', rows: [] }
   }
   return {
     available: true,
@@ -73,6 +91,13 @@ function parseReceivables(table, quarter, asOf) {
 }
 
 function weeklyChanges(parsedOpportunities, opportunitiesTable, snapshot, asOf) {
+  if (opportunitiesTable.status !== 'read') {
+    return {
+      available: false,
+      reason: `未读到 ${opportunitiesTable.file}：${opportunitiesTable.reason}`,
+      changes: [],
+    }
+  }
   if (snapshot === null) {
     return {
       available: false,
@@ -169,6 +194,8 @@ export function computeOverview(context, options): any {
   const signedCents = contracts.status === 'read' ? contractsResult.signedCents : null
   if (contracts.status !== 'read') {
     unknowns.push(unknown('已签金额', `未读到 ${contracts.file}：${contracts.reason}`, '补充合同表'))
+  } else if (contractsResult.overflow) {
+    unknowns.push(unknown('已签金额', '合同表金额合计超出安全整数范围', '核对合同表金额'))
   } else if (contractsResult.problems.length > 0) {
     unknowns.push(unknown('已签金额', `合同表有 ${contractsResult.problems.length} 行无法解析：${contractsResult.problems.slice(0, 3).join('；')}`, '核对合同表相关行'))
   }
@@ -193,7 +220,7 @@ export function computeOverview(context, options): any {
   }
 
   const threshold = rules.highConfidenceMinBps
-  let highConfidenceCents = opportunities.status === 'read' ? 0 : null
+  let highConfidenceBig = 0n
   let highConfidencePartial = opportunityProblems.length > 0
   const highConfidenceEvidence = []
   const coverageCandidates = []
@@ -202,7 +229,7 @@ export function computeOverview(context, options): any {
     if (parsed.probabilityBps <= 0 || parsed.probabilityBps >= 10000) continue
     if (!isInQuarter(parsed.expectedCloseMs, quarterInfo)) continue
     if (parsed.probabilityBps >= threshold) {
-      highConfidenceCents += parsed.amountCents
+      highConfidenceBig += BigInt(parsed.amountCents)
       highConfidenceEvidence.push(tableEvidence(opportunities, parsed.record, { columns: ['商机ID', '商机名称', '金额', '阶段'] }))
     } else {
       coverageCandidates.push(parsed)
@@ -210,9 +237,17 @@ export function computeOverview(context, options): any {
   }
   coverageCandidates.sort((a, b) => b.amountCents - a.amountCents || a.id.localeCompare(b.id))
 
-  const gapCents = targetCents !== null && signedCents !== null && highConfidenceCents !== null
-    ? targetCents - signedCents - highConfidenceCents
-    : null
+  const highConfidenceCents = opportunities.status === 'read' ? safeNumber(highConfidenceBig) : null
+  if (opportunities.status === 'read' && highConfidenceCents === null) {
+    highConfidencePartial = true
+    unknowns.push(unknown('高置信在途', '高置信在途金额合计超出安全整数范围', '核对商机金额'))
+  }
+
+  let gapCents = null
+  if (targetCents !== null && signedCents !== null && highConfidenceCents !== null) {
+    gapCents = safeNumber(BigInt(targetCents) - BigInt(signedCents) - BigInt(highConfidenceCents))
+    if (gapCents === null) unknowns.push(unknown('缺口', '缺口金额超出安全整数范围', '核对目标、已签和在途金额'))
+  }
 
   const topDeals = []
   if (gapCents !== null && gapCents > 0) {
@@ -235,8 +270,10 @@ export function computeOverview(context, options): any {
     if (coverageCandidates.length === 0) {
       unknowns.push(unknown('缺口补救', '本季没有被判为低置信的在途候选，缺口没有可依赖的补救单', '补充在途商机或调整目标'))
     } else if (topDeals.length > 0) {
-      const topSum = topDeals.reduce((sum, deal) => sum + deal.amountCents, 0)
-      if (topSum < gapCents) {
+      const topSum = safeNumber(topDeals.reduce((sum, deal) => sum + BigInt(deal.amountCents), 0n))
+      if (topSum === null) {
+        unknowns.push(unknown('缺口补救', '候选商机金额合计超出安全整数范围', '核对候选商机金额'))
+      } else if (topSum < gapCents) {
         unknowns.push(unknown('缺口补救', `按金额排序的前 ${topDeals.length} 单合计 ${formatCents(topSum)}，仍小于缺口 ${formatCents(gapCents)}`, '补充更多候选或调整目标'))
       }
     }
@@ -268,6 +305,7 @@ export function computeOverview(context, options): any {
     if (targetCents === null) missing.push('目标')
     if (signedCents === null) missing.push('已签')
     if (highConfidenceCents === null) missing.push('高置信在途')
+    if (targetCents !== null && signedCents !== null && highConfidenceCents !== null) missing.push('缺口')
     headline = `本季缺口暂时算不出来：缺少${missing.join('、')}。`
   } else if (gapCents > 0) {
     const names = topDeals.map((deal) => deal.name).join('、')

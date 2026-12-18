@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { parseIsoDate } from './dates.ts'
 import { loadTable } from './data.ts'
 import { parseMoneyToCents } from './money.ts'
+import { dedupeById } from './records.ts'
 import { isPathInside, realpathIfExists } from './safe-path.ts'
 
 export const SNAPSHOT_DIR = '快照'
@@ -173,14 +174,24 @@ export async function captureSnapshot(rootDir, asOf) {
 
   const entries: Record<string, any> = {}
   const skipped = []
-  for (const record of table.rows) {
-    const id = record.fields.id
-    const amount = parseMoneyToCents(record.fields.amount)
-    if (id === '' || !amount.ok) {
-      skipped.push({ row: record.rowNumber, reason: id === '' ? '缺少商机ID' : '金额无法解析' })
+  const parsedRows = table.rows.map((record) => ({
+    record,
+    id: record.fields.id,
+    amount: parseMoneyToCents(record.fields.amount),
+  }))
+  const deduped = dedupeById(parsedRows, (row) => row.id)
+  for (const duplicate of deduped.duplicates) {
+    skipped.push({
+      row: duplicate.duplicate.record.rowNumber,
+      reason: `重复商机ID：与第 ${duplicate.first.record.rowNumber} 行重复，保留第一行`,
+    })
+  }
+  for (const row of deduped.unique) {
+    if (row.id === '' || !row.amount.ok) {
+      skipped.push({ row: row.record.rowNumber, reason: row.id === '' ? '缺少商机ID' : '金额无法解析' })
       continue
     }
-    entries[id] = { amountCents: amount.value, stage: record.fields.stage }
+    entries[row.id] = { amountCents: row.amount.value, stage: row.record.fields.stage }
   }
   if (Object.keys(entries).length === 0) {
     return { status: 'empty', file: `${SNAPSHOT_DIR}/${asOf}.json`, capturedAt: asOf, count: 0, skipped }

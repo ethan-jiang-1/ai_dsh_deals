@@ -92,13 +92,14 @@ export function parseCsv(text) {
   if (headerIndex === -1) return { headers: [], records: [] }
 
   const headers = records[headerIndex].values.map((value) => value.trim())
+  const rowOffset = records[headerIndex].rowNumber - 1
   const body = []
   for (const record of records.slice(headerIndex + 1)) {
     if (record.values.every((value) => value.trim() === '')) continue
     const values = record.values.length > headers.length
       ? record.values.slice(0, headers.length)
       : [...record.values, ...Array(headers.length - record.values.length).fill('')]
-    body.push({ rowNumber: record.rowNumber, values })
+    body.push({ rowNumber: record.rowNumber - rowOffset, values })
   }
   return { headers, records: body }
 }

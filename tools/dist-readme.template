@@ -5,18 +5,18 @@
 
 ## 包内容
 
-- `dsh-deals-butler/`：可安装的 DSH bundle（`package.json`、`src/`、`presets/`、`content/`、`locale/`、`icon.svg`、`cordis.patch.yml`、`README.md`）。
+- `dsh-deals-butler/`：可安装的 DSH bundle（`package.json`、`lib/`、`presets/`、`content/`、`locale/`、`icon.svg`、`cordis.patch.yml`、`README.md`）。
 - `__TGZ_NAME__`：npm 风格的归档包（`package/` 根），可归档/分发或直接安装。
 - `SHA256SUMS`：包内文件与 TGZ 的 sha256；校验：`cd _dist && shasum -a 256 -c SHA256SUMS`（macOS）或 `sha256sum -c SHA256SUMS`。
 - 本 README。
 
-`_dist/` 是构建产物：已加入 `.gitignore`，`checks/verify.mjs` 的 walk 跳过它，不进入 gate。
+`_dist/` 是构建产物：已加入 `.gitignore`，`checks/verify.ts` 的 walk 跳过它，不进入 gate。
 
 包内 README：[dsh-deals-butler/README.md](dsh-deals-butler/README.md)。
 
 ## 安装
 
-只装进自己的隔离 harness / 专用 profile；不要装进全局或共享 profile（仓库操作矩阵要求用户明确授权）。本仓的 [tools/harness.mjs](../tools/harness.mjs) 会为源码包建隔离 harness；本暂存包可用专用 profile 安装：
+只装进自己的隔离 harness / 专用 profile；不要装进全局或共享 profile（仓库操作矩阵要求用户明确授权）。本仓的 [tools/harness.ts](../tools/harness.ts) 会为源码包建隔离 harness；本暂存包可用专用 profile 安装：
 
 ```sh
 # TGZ（npm 风格，package/ 根）
@@ -32,7 +32,7 @@ dsh --profile <专用profile> --no-open --port 0
 
 - L0：`生意管家/` 下的 CSV 或同名 `.xlsx`（受限支持矩阵）、`规则.json`、`快照/`、`原始资料/`；L1：`原始资料/L1/` 的 Markdown/文本本地导出。完整合同见 [DATA-CONTRACT.md](../docs/design/DATA-CONTRACT.md)。
 - 三问：`deals_overview`（钱够不够）、`deals_health`（哪单要出事）、`deals_quote`（这笔报价能不能接）；`deals_scan` 看数据可用性；`deals_snapshot` 只写本地 `快照/`。工具、技能与安装见包内 README。
-- 验收指标：V0.1 只做纸面/JSON 人工记录与只读统计工具；见 [ACCEPTANCE-METRICS.md](../docs/operations/ACCEPTANCE-METRICS.md) 与 [tools/metrics.mjs](../tools/metrics.mjs)。
+- 验收指标：V0.1 只做纸面/JSON 人工记录与只读统计工具；见 [ACCEPTANCE-METRICS.md](../docs/operations/ACCEPTANCE-METRICS.md) 与 [tools/metrics.ts](../tools/metrics.ts)。
 
 ## 边界
 
@@ -45,7 +45,7 @@ dsh --profile <专用profile> --no-open --port 0
 
 ## 验证
 
-本仓最终验证（构建前）：`pnpm test` __TEST_COUNT__ 项通过；`pnpm check` 通过（__NOTES_COUNT__ 篇 Agent Notes、__ISSUES_TOTAL__ 张 issue 卡：__ISSUES_ACTIVE__ 活跃 / __ISSUES_ARCHIVED__ 归档、__BUGS_COUNT__ 个 bug、__METHODS_COUNT__ 个 method）；`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule` 通过；`node tools/demo.mjs --asOf 2026-12-17` 输出三问。详细证据与边界见 [VERIFICATION.md](../docs/verification/VERIFICATION.md)。
+本仓最终验证（构建前）：`pnpm test`、`pnpm check` 通过（__NOTES_COUNT__ 篇 Agent Notes、__ISSUES_TOTAL__ 张 issue 卡：__ISSUES_ACTIVE__ 活跃 / __ISSUES_ARCHIVED__ 归档、__BUGS_COUNT__ 个活跃 bug 卡、__METHODS_COUNT__ 个 method）；`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule` 通过；`node tools/demo.ts --asOf 2026-12-17` 输出三问。详细证据、测试数与边界见 [VERIFICATION.md](../docs/verification/VERIFICATION.md)。
 
 TGZ 与目录包均在临时 profile 中安装成功；TGZ 启动 Web 输出 `dsh web:`（未在 staged 安装上跑页面/模型探针）。
 
@@ -54,7 +54,7 @@ TGZ 与目录包均在临时 profile 中安装成功；TGZ 启动 Web 输出 `ds
 ## 重新构建
 
 ```sh
-node tools/build-dist.mjs
+node tools/build-dist.ts
 ```
 
-重建会清空并重新生成 `_dist/`；不要手改生成物。构建脚本见 [tools/build-dist.mjs](../tools/build-dist.mjs)。相关文档：[ROADMAP](../docs/product/ROADMAP.md) · [Agent Notes](../notes/README.md) · [证据规则](../docs/design/EVIDENCE.md)。
+重建会清空并重新生成 `_dist/`；不要手改生成物。构建脚本见 [tools/build-dist.ts](../tools/build-dist.ts)。相关文档：[ROADMAP](../docs/product/ROADMAP.md) · [Agent Notes](../notes/README.md) · [证据规则](../docs/design/EVIDENCE.md)。

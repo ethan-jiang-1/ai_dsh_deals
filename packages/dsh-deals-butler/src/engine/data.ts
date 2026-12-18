@@ -89,8 +89,9 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
   let parsed
   if (chosen.format === 'xlsx') {
     try {
-      const xlsx = readXlsxTable(buffer, { sheetName })
+      const xlsx = readXlsxTable(buffer, { sheetName, columns: Object.values(spec.fields) })
       parsed = {
+        sheet: xlsx.sheet,
         headers: xlsx.headers,
         records: xlsx.records,
         columnLetters: xlsx.columnLetters,
@@ -148,7 +149,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     modifiedAt: chosen.info.mtime.toISOString(),
     ...(chosen.format === 'xlsx' ? {
       format: 'xlsx',
-      sheet: sheetName,
+      sheet: parsed.sheet ?? sheetName,
       columnLetters: parsed.columnLetters,
       warnings: parsed.warnings,
     } : {}),

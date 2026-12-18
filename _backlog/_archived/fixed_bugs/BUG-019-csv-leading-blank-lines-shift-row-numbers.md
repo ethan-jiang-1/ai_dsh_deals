@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-019：CSV 表头前有空行时，数据行逻辑行号从 3 开始而不是 2
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ CSV 文件以空行开头：
 OPP-A,项目甲,客户甲,张三,1000000,方案报价,2026-12-30,是,是
 ```
 
-`loadTable` 能读取，但第一行数据的 `rowNumber` 是 3。合同规定 CSV 证据使用逻辑行号「表头为第 1 行」（[docs/design/EVIDENCE.md](../../docs/design/EVIDENCE.md) 与 [docs/design/DATA-CONTRACT.md:62](../../docs/design/DATA-CONTRACT.md) 的行号说明）；表头在第二个物理行时，第一条数据应是第 2 行。证据定位、行号未知信息都会错位。
+`loadTable` 能读取，但第一行数据的 `rowNumber` 是 3。合同规定 CSV 证据使用逻辑行号「表头为第 1 行」（[docs/design/EVIDENCE.md](../../../docs/design/EVIDENCE.md) 与 [docs/design/DATA-CONTRACT.md:62](../../../docs/design/DATA-CONTRACT.md) 的行号说明）；表头在第二个物理行时，第一条数据应是第 2 行。证据定位、行号未知信息都会错位。
 
 ## 分诊与授权
 
@@ -31,7 +31,7 @@ OPP-A,项目甲,客户甲,张三,1000000,方案报价,2026-12-30,是,是
 - 表面 / 边界：engine/csv（`parseCsv` 的 `recordNumber`） / ② 行为
 - DSH 不变量：fail-loud / 证据坐标必须可核对
 - 触及面：现有 CSV 逻辑行号合同
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -56,3 +56,39 @@ loadTable(data, 'opportunities') -> { status: 'read', rowNumbers: [3] }
 ## 修法（初步）
 
 确定表头记录后按它重新构造逻辑行号（表头 1、每条非空数据依次递增），或彻底跳过空记录再编号；补前导空行、中间空行、引号内换行三类测试。
+
+## 修复判据
+
+CSV 有前导空行时表头仍归一为逻辑第 1 行，首个数据行 rowNumber=2；表头之后空行仍占逻辑行号（现有中间空行=4 的行为保持）。
+
+## 修复落地（2026-12-18）
+
+`parseCsv` 用表头记录号计算 offset，并从数据行号减去它；保留表头后空行计数。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/csv.ts",
+    "docs/design/DATA-CONTRACT.md",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-019' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-019' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

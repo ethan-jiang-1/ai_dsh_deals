@@ -49,8 +49,12 @@ When the card reaches `修复就绪` with a filled `## 修复判据`, a P1/P2 re
 
 ## 6. Close
 
-Put `审查：通过 — <reviewer/date/scope>` or `审查：跳过 — <reason>` in `## 修复落地`; a skipped review is not `verified`. Write the disposition (usually `none` for mechanical fixes; an Agent Note only if the fix creates a durable rule), and `git mv` the card to `_archived/fixed_bugs/` in the same change. Update the active and archive indexes. New recurrence = a new card referencing the old one; never reopen a fixed card.
+Put `审查：通过 — <reviewer/date/scope>` or `审查：跳过 — <reason>` in `## 修复落地`; a skipped review is not `verified`. Fill the card's `去向` line when entering `修复落地`: `去向：none`, or `去向：implemented — [Agent Note](...)` with a live Agent Note link.
 
-The `修复就绪` guard requires non-empty `## 复现`, `## 根因`, `## 修法`, `## 牵出的失败类`, `## 修复判据` and an `授权：` line. `修复落地`/`已修` require `## 修复落地` and `json fix-evidence`; `已修` also requires a `审查：` line. `pnpm backlog:verify` checks shape, not whether the root cause or evidence is true.
+The disposition is a Note qualification decision, not a severity or size decision. Follow the DSH Agent Note admission rule in [notes/README.md](../../notes/README.md#什么时候写): add or update an Agent Note only for lasting decision rationale that code, tests, and existing documentation do not explain; mechanical or local edits (including local UI presentation/interaction adjustments) are exempt. A fix that merely restores an existing contract/docs rule usually has `去向：none`; a fix that establishes a durable rule or real trade-off may need `notes/implemented/bug-fix/...`. Before writing, run the replacement check in [notes/AGENTS.md](../../notes/AGENTS.md) (update the existing owner Note, do not duplicate, never edit a Note into a different decision, and check supersession). If a Note is written or updated, link it from the card.
+
+Then `git mv` the card to `_archived/fixed_bugs/` in the same change. Run `pnpm bug:index` so the active bug table no longer lists it; update the archive index. The card has one path only: it is a move, not a copy. Do not keep a duplicate in `_backlog/bugs/`, a stale row in the active table, or an archived-card summary row in the active bug index; the archive index is the only archive list. The active bug index may link only to active cards (checked by `pnpm backlog:verify`). New recurrence = a new card referencing the old one; never reopen a fixed card.
+
+The `修复就绪` guard requires non-empty `## 复现`, `## 根因`, `## 修法`, `## 牵出的失败类`, `## 修复判据` and an `授权：` line. `修复落地`/`已修` require `## 修复落地`, a valid `去向` line (`none` or `implemented — [Agent Note](...)`), and `json fix-evidence`; `已修` also requires a `审查：` line. `pnpm backlog:verify` checks shape, not whether the root cause or evidence is true.
 
 **Done:** the bug is reproduced at the real boundary, fixed, guarded, and archived with usable evidence.

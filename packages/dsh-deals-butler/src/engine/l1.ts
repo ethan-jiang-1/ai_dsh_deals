@@ -84,9 +84,7 @@ function interactionType(sourceKind) {
 function firstHeading(body) {
   for (const line of body.split('\n')) {
     const trimmed = line.trim()
-    if (trimmed === '') continue
     if (/^#{1,6}\s/.test(trimmed)) return trimmed.replace(/^#{1,6}\s+/, '')
-    return null
   }
   return null
 }
@@ -95,12 +93,13 @@ function paragraphsOf(body) {
   const blocks = body.split(/\n\s*\n/).map((block) => block.trim()).filter((block) => block !== '')
   const paragraphs = []
   for (const block of blocks) {
-    const lines = block.split('\n').map((line) => line.trim()).filter((line) => line !== '')
-    if (lines.length === 0) continue
-    if (lines.every((line) => /^#{1,6}\s/.test(line))) continue
-    if (lines.every((line) => /^([-*_])\1{2,}$/.test(line))) continue
-    if (lines.every((line) => /^<!--[\s\S]*-->$/.test(line))) continue
-    paragraphs.push(block)
+    const lines = block.split('\n')
+    const nonHeading = lines.filter((line) => !/^\s*#{1,6}\s/.test(line))
+    const nonEmpty = nonHeading.map((line) => line.trim()).filter((line) => line !== '')
+    if (nonEmpty.length === 0) continue
+    if (nonEmpty.every((line) => /^([-*_])\1{2,}$/.test(line))) continue
+    if (nonEmpty.every((line) => /^<!--[\s\S]*-->$/.test(line))) continue
+    paragraphs.push(nonHeading.join('\n').trim())
   }
   return paragraphs
 }

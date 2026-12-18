@@ -27,7 +27,7 @@ export async function readOriginalEvidence(rootDir: string, evidence: any): Prom
 
   if (evidence.kind === 'document') {
     const checker = createEvidenceChecker(rootDir)
-    const result = await checker.inspect(evidence)
+    const result = await checker.inspect(evidence, { allowClippedPrefix: evidence.verified === true })
     if (result.content === undefined) {
       return failure('EVIDENCE_SOURCE_UNAVAILABLE', result.reason ?? '原文文件不可读取')
     }

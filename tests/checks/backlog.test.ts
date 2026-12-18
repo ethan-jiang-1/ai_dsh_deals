@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { verifyBacklog, nextBugId } from '../../checks/backlog.ts'
 import { addCard, BUG_FULL, cleanup, ISSUE_ARCHIVED, ISSUE_READY, makeBacklog } from './fixtures.ts'
 
@@ -131,6 +133,42 @@ test('bug frontmatter requires a known source classification', () => {
   }
 })
 
+test('修复落地 and 已修 bug cards require a disposition decision', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL
+      .replace('status: 修复就绪', 'status: 修复落地')
+      .replace('状态：修复就绪', '状态：修复落地')
+      .replace('去向：none\n', ''))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '修复落地 需要一行 去向：none 或 去向：implemented'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('bug implemented disposition requires a live Agent Note link', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL.replace('去向：none', '去向：implemented — none'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, 'bug 的 implemented 去向 需要 live Markdown Agent Note 链接'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('bug disposition rejects non-bug-note values', () => {
+  const { root } = makeBacklog()
+  try {
+    addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL.replace('去向：none', '去向：deferred — 以后再说'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, 'bug 去向 只能是 none 或 implemented'))
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('修复落地 requires a valid fix-evidence block', () => {
   const { root } = makeBacklog()
   try {
@@ -159,6 +197,23 @@ test('nextBugId takes the maximum number across active and archived cards', () =
     addCard(root, 'bugs', 'BUG-002-fixture.md', BUG_FULL.replace('BUG-001', 'BUG-002'))
     addCard(root, 'fixed_bugs', 'BUG-007-fixture.md', BUG_FULL.replace('BUG-001', 'BUG-007').replace('status: 修复就绪', 'status: 已修').replace('状态：修复就绪', '状态：已修'))
     assert.equal(nextBugId({ root }), 'BUG-008')
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('活跃 bug 索引只能链接活跃卡，不能指向已归档的卡', () => {
+  const { root, backlog } = makeBacklog()
+  try {
+    addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL)
+    addCard(root, 'fixed_bugs', 'BUG-002-fixture.md', BUG_FULL
+      .replaceAll('BUG-001', 'BUG-002')
+      .replace('status: 修复就绪', 'status: 已修')
+      .replace('状态：修复就绪', '状态：已修'))
+    const indexPath = join(backlog, 'bugs', 'README.md')
+    writeFileSync(indexPath, `${readFileSync(indexPath, 'utf8')}\n<!-- bug-index:start -->\n| 编号 |\n|---|\n| [BUG-002](../_archived/fixed_bugs/BUG-002-fixture.md) |\n<!-- bug-index:end -->\n`)
+    const result = verify(root)
+    assert.ok(hasProblem(result, '活跃 bug 索引只能链接活跃卡'))
   } finally {
     cleanup(root)
   }

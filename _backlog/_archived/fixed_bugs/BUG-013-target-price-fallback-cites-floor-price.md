@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-013：目标毛利无有限报价解时，谈判文本把底线价说成能达到目标
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -29,7 +29,7 @@ source: contract
 - 表面 / 边界：engine/quote（`mustNegotiateFor`） / ② 行为
 - DSH 不变量：fail-loud（无解时不能给一个伪价格）
 - 触及面：现有 M5 谈判条款语义
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -54,3 +54,38 @@ node /tmp/engine-core-probe/target-price-fallback.ts
 ## 修法（初步）
 
 目标价为空时不要把底线价称作目标价：改为说明目标毛利在当前假设下无有限解，并保留底线价需求（若存在）；补无解/双无解/正常三态回归。
+
+## 修复判据
+
+目标毛利无有限报价解（targetPriceCents null）且毛利率低于目标时，必须谈的价格项说明无有限解/复核假设，不把底线价说成目标价；目标价存在时仍给出正确目标价建议。
+
+## 修复落地（2026-12-18）
+
+价格条款区分 target null 与目标价可用（不再用 target ?? floor），并提示复核质保与税费假设。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/quote.ts",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-013' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-013' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

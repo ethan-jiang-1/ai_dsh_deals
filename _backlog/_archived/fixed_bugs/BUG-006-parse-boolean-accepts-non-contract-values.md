@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-006：`是否`字段接受 yes/true/1/no/0，把合同里的「未知」升格为明确判断
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：engine/values（`parseBoolean`）→ health / quote / ② 行为
 - DSH 不变量：fail-loud / 未知不升级为结论
 - 触及面：现有数据合同写明的「是否」解析
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -57,3 +57,38 @@ decisionChain with 已见决策人=no: {"state":"已发现","detail":"尚未见�
 ## 修法（初步）
 
 将 `parseBoolean` 收窄为合同值（是否仍允许空/未知 → null），同步负向测试与受影响的健康/报价断言。
+
+## 修复判据
+
+是否字段只接受去空格后的 `是`/`否`；`yes`/`true`/`1`/`no`/`0` 等返回 null 并走 Unknown 降级；`是`/`否` 决策链结论不变。
+
+## 修复落地（2026-12-18）
+
+`parseBoolean` 改回数据合同的两个值；健康决策链的未知路径沿用现有降级。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/values.ts",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-006' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-006' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

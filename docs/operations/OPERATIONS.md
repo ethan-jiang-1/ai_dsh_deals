@@ -117,7 +117,7 @@ pnpm backlog:next-bug-id       # 下一个 BUG 编号
 | 现象 | 先看什么 |
 |---|---|
 | 首屏不是生意管家 / 侧栏没有「生意管家」 | 是否已用 `pnpm harness setup` 刷新并启动；刷新页面；检查该 profile 是否启用 bundle |
-| 页面显示没有数据目录 | 用 `tools/harness.ts start` 时默认指向仓库 demo；直接 `dsh --profile` 启动时要设 `DEALS_DATA_DIR`；再核对 `DEALS_DATA_DIR` 或 Host `deals-butler` 行 `dataDir` 是否指向包含 `销售/` 的目录 |
+| 页面显示没有数据目录 | 用 `tools/harness.ts start` 时默认指向仓库 demo；直接 `dsh --profile` 启动时要设 `DEALS_DATA_DIR`；再核对 `DEALS_DATA_DIR` 或 Host `deals-butler` 行 `dataDir` 是否指向包含可读的 `销售/` 表的目录。目录存在但没有任何可读业务表时，Host 返回 `DATA_EMPTY`，页面也会显示无数据首屏而不是三张空卡 |
 | 页面只有 `forbidden` | 这是 DSH Web 的 Host/Origin 请求来源校验返回的 403，不是插件报错：从聊天侧栏/iframe/其它站点点击，或带其它 Origin 的请求会被拒绝。把 `start` 打印的 URL 直接粘贴到浏览器地址栏，或改用 `pnpm start --open`；再用 `pnpm probe:page --url '<完整 URL>'` 复核 |
 | 页面是 401 /「Connect to this Host」 | 登录 token 失效，或这次请求没有带上登录 cookie；重新运行 `pnpm start` 取得新打印的 URL，并在同一浏览器里直接打开 |
 | 工具看不到 | 当前会话是否选了「生意管家」preset；工具只在 preset 内注册，不会出现在普通 coding/chat 会话 |

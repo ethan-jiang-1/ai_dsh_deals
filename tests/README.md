@@ -14,4 +14,6 @@
 
 演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（先编译，再 `node --test "tests/**/*.test.ts"`，递归发现 `tests/` 下的测试，包括根级文件）；`pnpm install` 安装根 devDependencies 后才能跑。
 
+**新测试命名规矩：** `<subject>.<type>.test.ts`，`type` 取 `unit` / `contract` / `client` / `host` / `e2e` / `tooling`；例如 `bugfix.contract.test.ts`、`page-diagnostics.unit.test.ts`。过滤一类资产用 `tests/**/*.contract.test.ts` 这样的 glob；既有未带 type 的 `*.test.ts` 保留原路径，新增测试必须带 type。DSH 用 `.client.spec.ts` / `.host.spec.ts` / `.e2e.ts` 表达同类分类，本仓因为跑 `node:test` 而保留 `.test.ts` 后缀。
+
 keyless 测试不能证明真实浏览器渲染、真实 DSH 会话或真模型回答；这些表面记录在 [docs/verification/VERIFICATION.md](../docs/verification/VERIFICATION.md)，由 `probes/` 的真实边界探针与人工检查补充。

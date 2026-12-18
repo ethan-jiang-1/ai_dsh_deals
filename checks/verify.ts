@@ -456,6 +456,49 @@ function checkTypeScriptOnly() {
   }
 }
 
+// Legacy tests were written before the repo adopted typed test filenames. Keep
+// them addressable for historical cards and evidence; every new test file must
+// carry a type segment so `tests/**/*.<type>.test.ts` can select a test asset
+// class (mirroring DSH's .client.spec.ts / .host.spec.ts / .e2e.ts split while
+// keeping this Node repo's node:test `.test.ts` entrypoint).
+const LEGACY_UNTYPED_TEST_FILES = new Set([
+  'tests/checks/agent-notes.test.ts',
+  'tests/checks/backlog.test.ts',
+  'tests/checks/development-charter.test.ts',
+  'tests/checks/hygiene.test.ts',
+  'tests/checks/module-specifiers.test.ts',
+  'tests/checks/weekly-rhythm.test.ts',
+  'tests/client/client-module.test.ts',
+  'tests/client/view-render.test.ts',
+  'tests/engine/csv.test.ts',
+  'tests/engine/hardening.test.ts',
+  'tests/engine/health.test.ts',
+  'tests/engine/home.test.ts',
+  'tests/engine/l1.test.ts',
+  'tests/engine/money.test.ts',
+  'tests/engine/overview.test.ts',
+  'tests/engine/quote.test.ts',
+  'tests/engine/rules.test.ts',
+  'tests/engine/snapshot.test.ts',
+  'tests/engine/xlsx.test.ts',
+  'tests/host/host-route.test.ts',
+  'tests/tools/harness.test.ts',
+  'tests/tools/metrics.test.ts',
+  'tests/tools/tooling.test.ts',
+])
+const TYPED_TEST_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:unit|contract|client|host|e2e|tooling)\.test\.ts$/
+
+function checkTestNaming() {
+  for (const file of walk(join(ROOT, 'tests'), (candidate) => candidate.endsWith('.test.ts'), [])) {
+    const relativeFile = relative(ROOT, file).replaceAll('\\', '/')
+    if (LEGACY_UNTYPED_TEST_FILES.has(relativeFile)) continue
+    const name = relativeFile.split('/').at(-1) ?? relativeFile
+    if (!TYPED_TEST_FILE.test(name)) {
+      fail(`tests 新文件名必须是 <subject>.<type>.test.ts（type=unit/contract/client/host/e2e/tooling）：${relativeFile}`)
+    }
+  }
+}
+
 function checkLayout() {
   for (const file of [
     'README.md',
@@ -619,6 +662,7 @@ checkDevSkills()
 checkAgents()
 checkEdges()
 checkTypeScriptOnly()
+checkTestNaming()
 checkDocsAndData()
 checkRoadmapPhase()
 checkLinks()

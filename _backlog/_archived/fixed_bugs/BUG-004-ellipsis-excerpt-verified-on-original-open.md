@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-004：打开原文把未通过校验的省略号摘录标成 verified 并高亮
 
-> 严重级别：P1｜发现：2026-12-18｜状态：排查中
+> 严重级别：P1｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -25,7 +25,7 @@ source: contract
 - 表面 / 边界：engine/evidence（`inspect`）→ `readOriginalEvidence` → Host evidence route → 证据抽屉 / ② 行为 + 真实 route 载荷
 - DSH 不变量：fail-loud（原文不一致必须显示未通过）
 - 触及面：现有文档写明的证据核验行为
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -61,3 +61,40 @@ through evidence id: true true {"start":0,"end":6}
 ## 修法（初步）
 
 只对系统明确截断的摘录允许前缀匹配（例如带可信截断标记或来自 `documentEvidence` 的 clip 元数据），用户提供的字面摘录必须精确匹配；原文预览复用证据自身的核验状态，不另算一套。
+
+## 修复判据
+
+打开原文时，`verified:false` 的以 `…` 结尾摘录不得靠前缀匹配变成已验证/有高亮；快照中 `verified:true` 的系统截断摘录仍可按前缀定位并高亮；完整摘录照旧。
+
+## 修复落地（2026-12-18）
+
+`inspect` 增加 `allowClippedPrefix`，只在快照 `evidence.verified === true` 时启用；证据检查本身仍按字面校验。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/evidence.ts",
+    "packages/dsh-deals-butler/src/engine/evidence-view.ts",
+    "docs/design/EVIDENCE.md",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-004' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-004' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

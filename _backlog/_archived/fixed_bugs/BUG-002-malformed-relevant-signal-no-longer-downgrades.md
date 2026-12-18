@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-002：相关坏信号行在有有效候选时不再把竞品/关键人/承诺风险降为待核实
 
-> 严重级别：P1｜发现：2026-12-18｜状态：排查中
+> 严重级别：P1｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -28,7 +28,7 @@ source: contract
 - 表面 / 边界：engine/health（`evaluateSignalRisk`、`evaluatePromiseBubble`） / ② 行为
 - DSH 不变量：fail-loud（未知不能静默升级为结论）
 - 触及面：现有文档写明的风险降级行为
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -63,3 +63,38 @@ signal unknowns: [ '信号表有 1 行无法解析：第 4 行' ]
 ## 修法（初步）
 
 在返回竞品/关键人/承诺结论前检查同商机或无法归属的坏信号行；坏相关行存在时保留候选证据并把状态降为 `待核实`。修复判据应覆盖「有效 + 坏」与「无有效 + 坏」两种邻接。
+
+## 修复判据
+
+同一商机同时存在可校验候选与无法解析的相关信号行时，竞品/关键人风险仍为 `待核实`；有效承诺 + 有效事实进展 + 无法解析的事实进展时，承诺泡沫仍为 `待核实`；没有坏相关行的正常结论保持不变。
+
+## 修复落地（2026-12-18）
+
+在 `evaluateSignalRisk` 的已验证分支前、`evaluatePromiseBubble` 的事实进展早退前检查同商机/无法归属的坏相关行并降级。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/health.ts",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-002' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-002' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

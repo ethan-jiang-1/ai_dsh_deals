@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: toolchain
@@ -7,7 +7,7 @@ source: toolchain
 
 # BUG-024：`runtime/harness-home` 经符号链接指向外部时绕过隔离保护，默认 setup 修改外部 profile
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -29,7 +29,7 @@ plugin --profile business-butler add file:/private/tmp/harness-docs-symlink/pack
 - 表面 / 边界：tools/harness（默认 home 保护） / 工具运行边界
 - DSH 不变量：不适用（harness 工具隔离边界；fail-loud）
 - 触及面：现有 harness/profile 保护合同；不触碰真实 profile
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -55,3 +55,38 @@ PATH=$PWD/bin:$PATH FAKE_DSH_LOG=$PWD/calls.txt node tools/harness.ts setup
 ## 修法（初步）
 
 用 `realpath`/`realpathIfExists` 校验默认 home 与 profile 目录仍在仓库内，或在默认路径是符号链接时 fail-loud 拒绝；补 symlink 指向外部已有 profile 的负控测试。
+
+## 修复判据
+
+默认隔离 harness home（或其下 profile）是符号链接/逃出 repo runtime 时，setup/start 拒绝并明确提示“符号链接”，不触碰外部 profile；真实目录的默认 home、显式 --home 与 --reuse-existing 原路径不变。
+
+## 修复落地（2026-12-18）
+
+`tools/harness.ts` 用 lstat/realpath 检查默认 home 与隔离 profile，发现符号链接逃逸直接 fail-loud；未改外部 profile。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "tools/harness.ts",
+    "tests/tools/bugfix.tooling.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-024' tests/tools/bugfix.tooling.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-024' tests/tools/bugfix.tooling.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/tools/bugfix.tooling.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

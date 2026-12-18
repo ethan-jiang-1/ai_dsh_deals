@@ -9,11 +9,10 @@
  * @returns {boolean | null} null means unknown / not stated
  */
 export function parseBoolean(value) {
-  if (typeof value === 'boolean') return value
   if (typeof value !== 'string') return null
-  const text = value.trim().toLowerCase()
-  if (['是', 'true', 'yes', 'y', '1'].includes(text)) return true
-  if (['否', 'false', 'no', 'n', '0'].includes(text)) return false
+  const text = value.trim()
+  if (text === '是') return true
+  if (text === '否') return false
   return null
 }
 

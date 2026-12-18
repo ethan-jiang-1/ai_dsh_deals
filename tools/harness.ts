@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -71,7 +71,30 @@ if (reservedProfiles.has(profile.toLowerCase())) {
   process.exit(1)
 }
 const home = resolveHome(expandHome(values.home ?? defaultHome))
-const isolatedHome = resolve(home) === resolve(defaultHome)
+const defaultHomePath = resolve(defaultHome)
+const requestedHome = resolve(home)
+let defaultHomeEntry = null
+try {
+  defaultHomeEntry = lstatSync(defaultHomePath)
+} catch {
+  // Missing default home is normal before the first setup.
+}
+let defaultHomeReal = null
+if (defaultHomeEntry !== null) {
+  try {
+    defaultHomeReal = realpathSync(defaultHomePath)
+  } catch {
+    defaultHomeReal = null
+  }
+}
+const defaultHomeUsesSymlink = defaultHomeEntry !== null
+  && (defaultHomeEntry.isSymbolicLink() || (defaultHomeReal !== null && defaultHomeReal !== defaultHomePath))
+if (requestedHome === defaultHomePath && defaultHomeUsesSymlink) {
+  console.error(`Refusing to use the default harness home through a symlink (符号链接): ${defaultHomePath}`)
+  console.error('The isolated repository home must be a real directory; replace the symlink before running setup/start.')
+  process.exit(1)
+}
+const isolatedHome = requestedHome === defaultHomePath
 const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home }
 
 function runDsh(args, { quiet = false, env: commandEnv = env } = {}) {
@@ -97,6 +120,26 @@ function runDsh(args, { quiet = false, env: commandEnv = env } = {}) {
 
 const profileDir = join(home, 'profiles', profile)
 const profileManifest = join(profileDir, 'package.json')
+if (isolatedHome && existsSync(profileDir)) {
+  let profileEntry = null
+  try {
+    profileEntry = lstatSync(profileDir)
+  } catch {
+    profileEntry = null
+  }
+  let profileReal = null
+  try {
+    profileReal = realpathSync(profileDir)
+  } catch {
+    profileReal = null
+  }
+  const homeReal = defaultHomeReal ?? defaultHomePath
+  if ((profileEntry !== null && profileEntry.isSymbolicLink())
+    || (profileReal !== null && profileReal !== homeReal && !profileReal.startsWith(`${homeReal}${sep}`))) {
+    console.error(`Refusing to use a symlinked or escaped profile inside the isolated harness home (符号链接): ${profileDir}`)
+    process.exit(1)
+  }
+}
 
 if (command === 'setup') {
   if (existsSync(profileDir) && !existsSync(profileManifest)) {

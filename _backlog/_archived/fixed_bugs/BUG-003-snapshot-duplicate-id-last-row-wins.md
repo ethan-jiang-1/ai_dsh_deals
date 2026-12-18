@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-003：周快照取重复商机ID的最后一行，制造虚假的周环比与 Pipeline 虚高
 
-> 严重级别：P1｜发现：2026-12-18｜状态：排查中
+> 严重级别：P1｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -28,7 +28,7 @@ source: contract
 - 表面 / 边界：engine/snapshot（`captureSnapshot`） + 唯一写入工具 / ② 行为
 - DSH 不变量：fail-loud / model-visible ⟺ logged（写出的快照必须是读路径采用的那份事实）
 - 触及面：现有合同写明的重复 ID 行为与快照内容
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -52,3 +52,39 @@ node /tmp/host-tools-dup-pipeline.ts
 ## 修法（初步）
 
 快照写入复用 `dedupeById`（保留第一行），并像其他工具一样在返回或跳过清单中报告重复 ID；加读-写一致性回归。
+
+## 修复判据
+
+`deals_snapshot` 捕获同一商机ID重复行时，快照条目取首行金额/阶段，后续重复行进入 `skipped` 并说明保留首行；不重复的快照和空快照语义不变。
+
+## 修复落地（2026-12-18）
+
+快照捕获先用 `dedupeById` 按首行去重，再过滤坏金额；重复行写进 `skipped`。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/snapshot.ts",
+    "docs/design/DATA-CONTRACT.md",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-003' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-003' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

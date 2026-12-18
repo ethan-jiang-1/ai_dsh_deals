@@ -330,6 +330,25 @@ function activeIssueIndexProblems(backlogDir, summary) {
   }
 }
 
+function activeBugIndexProblems(backlogDir, summary) {
+  const index = join(backlogDir, 'bugs', 'README.md')
+  const indexText = readText(index)
+  if (indexText === null) return
+  const startMarker = '<!-- bug-index:start -->'
+  const endMarker = '<!-- bug-index:end -->'
+  const start = indexText.indexOf(startMarker)
+  const end = indexText.indexOf(endMarker)
+  if (start === -1 || end === -1 || end < start) return
+  const block = indexText.slice(start + startMarker.length, end)
+  const activeDir = join(backlogDir, 'bugs')
+  for (const target of markdownLinkTargets(block, index)) {
+    const relativeTarget = relative(activeDir, target)
+    if (relativeTarget === '' || relativeTarget.startsWith('..')) {
+      summary.problems.push(`${relative(summary.root, index)}: 活跃 bug 索引只能链接活跃卡：${relative(summary.root, target)}`)
+    }
+  }
+}
+
 function cardNames(dirPath) {
   if (!isDirectory(dirPath)) return []
   return readdirSync(dirPath, { withFileTypes: true })
@@ -565,6 +584,18 @@ function verifyBugCard(problem, file, shelfName, allowedStates, backlogDir, seen
   if (status === '已修' && !reviewRecorded(text)) {
     problem('已修卡需要 `审查：通过 — …` 或 `审查：跳过 — 理由`')
   }
+  const disposition = dispositionOf(text)
+  if (disposition !== null) {
+    const value = dispositionValue(disposition)
+    if (!['none', 'implemented'].includes(value ?? '')) {
+      problem('bug 去向 只能是 none 或 implemented — [Agent Note](...)')
+    } else if (value === 'implemented' && !/\]\([^)]+\)/.test(disposition)) {
+      problem('bug 的 implemented 去向 需要 live Markdown Agent Note 链接')
+    }
+  }
+  if (['修复落地', '已修'].includes(status ?? '') && disposition === null) {
+    problem(`${status} 需要一行 去向：none 或 去向：implemented — [Agent Note](...)`)
+  }
 }
 
 function verifyResearch(backlogDir, summary) {
@@ -721,6 +752,7 @@ export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_D
   }
 
   activeIssueIndexProblems(backlogDir, summary)
+  activeBugIndexProblems(backlogDir, summary)
   verifyResearch(backlogDir, summary)
   verifyMethods(backlogDir, summary)
   verifyLinks(backlogDir, summary)

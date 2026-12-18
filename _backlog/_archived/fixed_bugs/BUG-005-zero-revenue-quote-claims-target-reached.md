@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-005：零收入报价的 mustNegotiateText 声称已达到目标毛利，与「不能接」矛盾
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -29,7 +29,7 @@ source: contract
 - 表面 / 边界：engine/quote（`computeQuote` / `mustNegotiateFor`） + tool render / ② 行为
 - DSH 不变量：fail-loud（无法计算毛利率时不能宣称达到目标）
 - 触及面：现有 M5 判断与必须谈条款文案
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -55,3 +55,38 @@ Q-ZERO,零报价,客户A,工程,0,9%,0,0,0,0,0%,0,0%,0,0%,30%,是,0,2026-12-08
 ## 修法（初步）
 
 毛利率不可计算时不得输出「已达到目标毛利」；至少生成明确的未知/不可判定文案或把该情形排除为不可计算，并补零收入与目标价无解两类负控。
+
+## 修复判据
+
+零收入报价仍为 `不能接` 且真实毛利率为 null；`mustNegotiate` 必须给出无法算价/补金额的价格项，`mustNegotiateText` 不得声称已达到目标毛利；普通低毛利报价的目标价建议不变。
+
+## 修复落地（2026-12-18）
+
+`mustNegotiateFor` 在毛利率为 null 时补价格项，并让空条款文案在 null 时不再宣称达到目标。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/quote.ts",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-005' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-005' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

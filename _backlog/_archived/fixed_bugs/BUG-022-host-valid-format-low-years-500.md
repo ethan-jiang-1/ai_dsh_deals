@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-022：Host 对四位年份小于 1000 的合法格式 quarter/asOf 返回 500 而不是 400 或正常处理
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -25,7 +25,7 @@ Host `?quarter=0050Q4&asOf=2026-12-17` 返回 HTTP 500 `SNAPSHOT_FAILED`「季�
 - 表面 / 边界：engine/dates（`parseQuarter`）+ Host 路由 + tools / ② 行为与 Host 响应
 - DSH 不变量：fail-loud（输入校验失败应与内部错误分开）
 - 触及面：现有 asOf/quarter 校验约定
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -57,3 +57,39 @@ host /snapshot?quarter=0050Q4 => 500 {"ok":false,"code":"SNAPSHOT_FAILED","messa
 ## 修法（初步）
 
 保留四位年份（或明确只接受 1000–9999 并对低年份返回 400），`parseQuarter` 的 label 与输入保证同一形式；补 Host 400/正常路径测试，确保不出现内部 500。
+
+## 修复判据
+
+Host 对 `quarter=0050Q4`、`asOf=0100-01-01`、`asOf=0999-12-31` 等合法四位年份请求返回 200 而不是 500；日期/季度往返保留前导零，非法日期/季度仍 400。
+
+## 修复落地（2026-12-18）
+
+`parseIsoDate`/`parseQuarter` 使用不受 Date.UTC 0–99 特例影响的 UTC 构造，季度 label 补足四位；`quarterOfMs` 也补零。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/dates.ts",
+    "tests/host/bugfix.host.test.ts",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-022' tests/host/bugfix.host.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-022' tests/host/bugfix.host.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/host/bugfix.host.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

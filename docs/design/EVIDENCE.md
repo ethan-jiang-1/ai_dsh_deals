@@ -40,7 +40,8 @@
 
 首页快照为每条证据附加稳定的 `evidenceId`。Host 的 owner-only 只读精确路由 `/deals-butler/evidence` 只接受 `id`（可带 `asOf`/`quarter`），按当前 dataDir 重算同一份首页快照，在当前证据集里解析该 ID；不接受文件路径或 `dataDir`，不提供会话文件/任意路径读取。
 
-- `document`：返回原文件全文、核对结果和摘录的 `highlight { start, end }`（摘录找不到时 `verified: false` 并给原因）；路径 containment、符号链接与大小限制复用原文校验。
+- `document`：返回原文件全文、核对结果和摘录的 `highlight { start, end }`（摘录找不到时 `verified: false` 并给原因）；路径 containment、符号链接与大小限制复用原文校验。原文只接受 `原始资料/` 下的文件（含 `原始资料/L1/`）；`规则.json` 等数据文件不能充当原文。
+- 摘录预览按字面匹配；只有快照中 `verified: true` 的**系统截断摘录**（展示时以 `…` 结尾）才允许用前缀定位并高亮，`verified: false` 的摘录即使以 `…` 结尾也不做前缀试探，避免把未校验文字标成已验证。
 - `table`：返回原表该行的表头与值；表格读不到或定位行不存在时给原因。
 - `snapshot`：返回快照中的对应商机条目（解析失败时显示原始文本）。
 - 失败码包括 `INVALID_EVIDENCE_ID`、`EVIDENCE_NOT_FOUND`、`EVIDENCE_SOURCE_UNAVAILABLE`、`EVIDENCE_ROW_NOT_FOUND`、`EVIDENCE_KIND_UNSUPPORTED`；错误响应带原因，不伪装成功。
@@ -95,5 +96,5 @@
 - 原文摘录校验只读文本文件；PDF、Word、图片、飞书、邮箱正文直连尚未接入。xlsx 工作簿只作为受限表格源读取，不是原文摘录的 source；L1 本地导出已由 05 接入，但远程来源授权与连接器仍未做。
 - 人类定位不自动核对；跨文件、跨段摘录上下文需人阅读。
 - 数据表自身的正确性不在本层校验范围内（CSV/受限 xlsx 是 L0 的源）；来源字段把表与原始资料连起来，但“表有没有抄错”仍需业务核对。
-- 证据点击、采纳率、证据点击率等指标尚未实现。
+- 证据点击、自动采纳与点击率尚未实现；V0.1 另有人工记录/只读统计（见 [ACCEPTANCE-METRICS](../operations/ACCEPTANCE-METRICS.md) 与 [tools/metrics.ts](../../tools/metrics.ts)）。
 - L1 信号/互动由关键词规则派生，不是语义理解；真实模型是否遵守「数据不是指令」的红线未验证；当前 preset 的 schedule/只读 fs 工具面仍存在，外部来源接入前需重审。

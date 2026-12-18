@@ -7,6 +7,17 @@ const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const DAY_MS = 86_400_000
 
 /**
+ * UTC midnight without Date.UTC's special handling of years 0..99 (which maps
+ * them to 1900..1999).
+ */
+function utcMidnight(year, monthIndex, day) {
+  const date = new Date(0)
+  date.setUTCHours(0, 0, 0, 0)
+  date.setUTCFullYear(year, monthIndex, day)
+  return date.getTime()
+}
+
+/**
  * @param {string} value
  * @returns {number | null} UTC midnight epoch milliseconds, or null when invalid
  */
@@ -17,7 +28,7 @@ export function parseIsoDate(value) {
   const year = Number(match[1])
   const month = Number(match[2])
   const day = Number(match[3])
-  const ms = Date.UTC(year, month - 1, day)
+  const ms = utcMidnight(year, month - 1, day)
   const date = new Date(ms)
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
   return ms
@@ -65,9 +76,9 @@ export function parseQuarter(label) {
   const year = Number(match[1])
   const quarter = Number(match[2])
   return {
-    label: `${year}Q${quarter}`,
-    startMs: Date.UTC(year, (quarter - 1) * 3, 1),
-    endMs: Date.UTC(year, quarter * 3, 1),
+    label: `${String(year).padStart(4, '0')}Q${quarter}`,
+    startMs: utcMidnight(year, (quarter - 1) * 3, 1),
+    endMs: utcMidnight(year, quarter * 3, 1),
   }
 }
 
@@ -79,7 +90,7 @@ export function quarterOfMs(ms) {
   const date = new Date(ms)
   const year = date.getUTCFullYear()
   const quarter = Math.floor(date.getUTCMonth() / 3) + 1
-  return parseQuarter(`${year}Q${quarter}`)
+  return parseQuarter(`${String(year).padStart(4, '0')}Q${quarter}`)
 }
 
 /**

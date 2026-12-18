@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-017：证据来源只排除中间表/快照，`规则.json` 等非原始资料文件也能被当成已证实原文
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：engine/evidence（`readSourceFile` 的路径白名单只含扩展名和排除表/快照）+ health 证据校验 / ② 行为
 - DSH 不变量：fail-loud / 只读证据边界
 - 触及面：现有数据合同写明的来源范围
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -51,3 +51,40 @@ source: contract
 ## 修法（初步）
 
 将 document 证据来源限定在 `原始资料/`（保留 L1 子目录、符号链接/大小限制）；无法归属的路径返回明确的「不是原始资料」原因；补 `规则.json`、根目录自定义文本、合法原始资料三类测试。
+
+## 修复判据
+
+原文来源必须位于 `原始资料/` 下；将 `规则.json` 等根目录/数据文件放在信号来源时，证据校验失败且风险降为 `待核实`；`原始资料/...` 的合法原文仍能验证。
+
+## 修复落地（2026-12-18）
+
+`readSourceFile` 在非中间表模式要求 realpath 后的相对路径以 `原始资料/` 开头（含 L1）；表格/快照读取仍使用 allowIntermediate 例外。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/evidence.ts",
+    "docs/design/DATA-CONTRACT.md",
+    "docs/design/EVIDENCE.md",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-017' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-017' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-007：xlsx 额外列/空表头列里的不支持单元格会让整张表失败
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ xlsx 夹具：在额外列放 t="e" 错误值，跑 loadTable/readXlsxTable 对�
 - 表面 / 边界：engine/xlsx（`readWorksheet` / `cellValue`） / ② 行为
 - DSH 不变量：fail-loud 与支持边界需一致（被忽略列不应触发整表拒绝）
 - 触及面：现有 xlsx 支持矩阵与表读取行为
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -53,3 +53,40 @@ sources-ish format: xlsx 商机表
 ## 修法（初步）
 
 先用表头行确定有效列，再只对有效列的单元格执行类型/日期/百分比解析；额外列/空表头列完全跳过。补错误值、公式无缓存、坏日期三类邻接断言。
+
+## 修复判据
+
+xlsx 额外列（含非合同列）或空表头列中出现错误值/公式/日期等单元格时不否决整表；只对当前表的合同列进行类型解析，必需列的错误和缺列仍拒绝；CSV 额外列忽略不变。
+
+## 修复落地（2026-12-18）
+
+`readXlsxTable` 接受当前表合同列 allowlist（`loadTable` 传入），表头/数据只解析合同列；额外列不再被 `cellValue` 抛错。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/xlsx.ts",
+    "packages/dsh-deals-butler/src/engine/data.ts",
+    "docs/design/DATA-CONTRACT.md",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-007' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-007' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

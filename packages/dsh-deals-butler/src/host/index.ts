@@ -114,6 +114,17 @@ export function apply(ctx, config = {}) {
           demo: resolveDemo(config),
           ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
         })
+        const hasReadableData = [payload.overview, payload.health, payload.quotes].some((section) =>
+          (section?.sources?.read ?? []).some((source) =>
+            source.kind === 'table' || (source.kind === 'document' && source.origin === 'l1')))
+        if (!hasReadableData) {
+          return jsonResponse({
+            ok: false,
+            code: 'DATA_EMPTY',
+            dataDir,
+            message: '没有找到可读的生意数据；把包含 销售/ 表格的「生意管家」文件夹放到数据目录，或检查配置的数据目录。',
+          })
+        }
         return jsonResponse({ ok: true, ...payload })
       } catch (error) {
         return jsonResponse({

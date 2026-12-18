@@ -10,6 +10,6 @@
 - [schedule-smoke.ts](schedule-smoke.ts)：创建临时 `DSH_HOME` 与专用 profile，安装 [schedule-probe](schedule-probe/)；探针通过 Host `sessionController` 创建一个专用 deals 会话，再用 Host `schedule` service 创建三条 weekly RRULE 任务（周一 08:30 钱够不够、周三 08:30 哪单要出事、周五 16:30 报价与条款回看，Asia/Shanghai），核对三条都指向同一会话、下次本地时间正确，随后删除并确认没有活动任务。它不触碰用户 profile；验证的是 Host schedule service 与目标/时间语义，不是模型主动创建任务的行为。`SCHEDULE_SMOKE_TIMEOUT_MS` 可调超时。
 - [harness-preset-probe/](harness-preset-probe/)：只被 smoke 临时安装的探针 bundle，每 1.5 秒通过 Host API 打印 preset roster，并读取当前 DSH generation scope 打印 skill catalog 与工具清单；不是业务插件。它读取当前 0.3.0-rc.2 的内部 scope 字段做只读验证，DSH 升级后若结构变化应更新探针。
 - [schedule-probe/](schedule-probe/)：只被 schedule-smoke 临时安装的探针 bundle；仅在 `DEALS_SCHEDULE_PROBE=1` 时创建一个专用 deals 会话、三条周提醒并打印结果，然后删除任务；不是业务插件。
-- [page-diagnostics.ts](page-diagnostics.ts)：page-smoke 的参数解析、token 脱敏与 403/401 访问失败诊断纯函数；由 [tests/probes/page-diagnostics.test.ts](../tests/probes/page-diagnostics.test.ts) 覆盖，不启动浏览器或 DSH。
+- [page-diagnostics.ts](page-diagnostics.ts)：page-smoke 的参数解析、token 脱敏与 403/401 访问失败诊断纯函数；由 [tests/probes/page-diagnostics.unit.test.ts](../tests/probes/page-diagnostics.unit.test.ts) 覆盖，不启动浏览器或 DSH。
 
 运行：`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:page:inspect`、`pnpm probe:schedule`（首次先 `pnpm install`；这些脚本会先 `pnpm build`，Node 直接执行 TypeScript 探针）。它们不验证浏览器像素、真模型回合或真实业务数据；这些仍需真实 Web/模型观察并在验证记录里标明未做。

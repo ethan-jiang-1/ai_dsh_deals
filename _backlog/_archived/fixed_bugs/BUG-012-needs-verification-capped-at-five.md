@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-012：`needsVerification` 被静默截断到 5 单，合同只限制 `attention`
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：engine/health（`computeHealth`） / ② 行为 + 工具/首页载荷
 - DSH 不变量：fail-loud（未知不能省略）
 - 触及面：现有风险输出合同
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -52,3 +52,38 @@ unknownDealCount 6 opportunities 6 needsVerification 5 [ 'OPP-1', 'OPP-2', 'OPP-
 ## 修法（初步）
 
 去掉 `needsVerification` 的 slice，或按文档给上限并明确计数/展开；补 6+ 待核实商机的回归与首页显示断言。
+
+## 修复判据
+
+6 单及以上 `flaggedCount=0 && unknownCount>0` 的商机全部出现在 `needsVerification`（不截断）；`attention` 的 5 条上限保持原合同。
+
+## 修复落地（2026-12-18）
+
+删掉 `needsVerification` 的 `.slice(0,5)`，保留 `attention` 截断。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/health.ts",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-012' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-012' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

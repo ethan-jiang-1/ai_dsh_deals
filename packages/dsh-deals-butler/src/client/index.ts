@@ -153,6 +153,7 @@ window.__ModuleLoader__.load({
       historyFlag: 'Material deviation',
       quoteCount: 'quotes',
       quoteNone: 'No quote can be computed.',
+      quoteTableMissing: 'No quote table was read.',
       mustNegotiate: 'Terms that must be negotiated',
       mustCount: 'items',
       mustNone: 'No terms must be negotiated.',
@@ -318,6 +319,7 @@ window.__ModuleLoader__.load({
       historyFlag: '明显偏差',
       quoteCount: '笔报价',
       quoteNone: '没有可计算的报价。',
+      quoteTableMissing: '没有读到报价单。',
       mustNegotiate: '必须谈的条款',
       mustCount: '条',
       mustNone: '没有必须谈的条款。',
@@ -1617,7 +1619,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false)
       const quotes = Array.isArray(value?.quotes) ? value.quotes : []
       const single = quotes.length === 1 ? quotes[0] : null
-      let answer = t('quoteNone')
+      let answer = value?.quotesTableRead === false ? t('quoteTableMissing') : t('quoteNone')
       let answerConfidence = value?.confidence
       if (single) {
         const info = VERDICT[single.verdict]
@@ -1790,7 +1792,8 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'dbt-text-btn', onClick: onRefresh }, t('retry')),
             ) : null,
             loading && data === null ? h('section', { className: 'dbt-loading', role: 'status', 'aria-live': 'polite' }, t('loading')) : null,
-            empty ? h(EmptyState, { t, data, onOpenData: openData }) : null,
+            empty && error ? h(ErrorState, { t, error, onRefresh }) : null,
+            empty && !error ? h(EmptyState, { t, data, onOpenData: openData }) : null,
             !data && error && !loading ? h(ErrorState, { t, error, onRefresh }) : null,
             ready ? [
               h(OverviewSection, { key: 'money', t, value: data.overview, onOpenEvidence: openEvidence, onOpenData: openData }),

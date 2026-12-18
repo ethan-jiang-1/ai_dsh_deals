@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-014：合法分值的商机求和超过安全整数时，overview 直接抛错而非报告未知
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：engine/overview（累加）+ money 格式化 / ② 行为
 - DSH 不变量：fail-loud（要么算出安全数，要么显式未知/错误，不出现未捕获异常）
 - 触及面：现有 M1 数字合同
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -53,3 +53,39 @@ THREW: 金额必须是安全整数分
 ## 修法（初步）
 
 在聚合层用 BigInt 或显式安全范围校验；超出可报告范围时记录 unknown/fail-loud 而不是抛未捕获异常；补多行累加溢出测试。
+
+## 修复判据
+
+两份安全整数的商机金额合计超出 JS 安全整数时，overview 不抛错且 highConfidence/gap 为 null，并产出包含 `安全整数` 的 unknown；合计在安全范围内的缺口口径与已签/回款边界不变。
+
+## 修复落地（2026-12-18）
+
+overview 内部用 BigInt 做已签/在途/回款聚合，并在超出安全整数时降为 null/不可用并写 unknown；缺口与顶端候选合计同样保护。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/overview.ts",
+    "docs/design/DATA-CONTRACT.md",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-014' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-014' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

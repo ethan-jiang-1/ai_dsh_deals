@@ -126,7 +126,21 @@ function meetsMargin(input, priceCents, marginBps) {
 function solvePriceAtMargin(input, marginBps, fixedCosts) {
   const W = input.warrantyRateBps * input.warrantyYears
   const denominator = 10000 * (10000 - W - marginBps) - input.vatRateBps * input.surchargeRateBps
-  if (denominator <= 0) {
+  if (denominator < 0) {
+    return {
+      priceCents: null,
+      reason: `在当前质保与附加税费假设下，要达到 ${formatBps(marginBps)} 毛利没有有限报价解。`,
+    }
+  }
+  if (denominator === 0) {
+    // The margin asymptote meets the target exactly; rounding can still make
+    // some finite integer-cent prices reach it. Find the lowest such price.
+    const limit = Math.min(1_000_000, Number.MAX_SAFE_INTEGER)
+    for (let price = 0; price <= limit; price += 1) {
+      if (meetsMargin(input, price, marginBps)) {
+        return { priceCents: price, marginBps: marginAtPrice(input, price) }
+      }
+    }
     return {
       priceCents: null,
       reason: `在当前质保与附加税费假设下，要达到 ${formatBps(marginBps)} 毛利没有有限报价解。`,
@@ -191,14 +205,19 @@ function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCe
       demand: `垫资天数从 ${values.fundingDays} 天压到 ${quoteRules.fundingDaysAlert} 天以内，或调整付款节点`,
     })
   }
-  if (check.grossMarginBps !== null && check.grossMarginBps < quoteRules.targetMarginBps) {
-    const target = targetPriceCents ?? floorPriceCents
+  if (check.grossMarginBps === null) {
     terms.push({
       key: 'price',
       label: '报价水平',
-      demand: target === null
-        ? `含税报价需重新核到至少 ${formatBps(quoteRules.targetMarginBps)} 的目标毛利`
-        : `含税报价至少提到 ${formatCents(target)}，才能达到目标毛利 ${formatBps(quoteRules.targetMarginBps)}${floorPriceCents === null ? '' : `（底线 ${formatCents(floorPriceCents)}）`}`,
+      demand: `含税报价 ${formatCents(values.quoteAmountCents)} 的真实毛利率无法计算；先补齐报价金额与成本`,
+    })
+  } else if (check.grossMarginBps < quoteRules.targetMarginBps) {
+    terms.push({
+      key: 'price',
+      label: '报价水平',
+      demand: targetPriceCents === null
+        ? `在当前质保与附加税费假设下，${formatBps(quoteRules.targetMarginBps)} 的目标毛利没有有限报价解；先复核质保与税费假设${floorPriceCents === null ? '' : `（底线价 ${formatCents(floorPriceCents)}）`}`
+        : `含税报价至少提到 ${formatCents(targetPriceCents)}，才能达到目标毛利 ${formatBps(quoteRules.targetMarginBps)}${floorPriceCents === null ? '' : `（底线 ${formatCents(floorPriceCents)}）`}`,
     })
   }
   return terms
@@ -322,7 +341,9 @@ export function computeQuote(quote, context) {
     floorPriceCents: floor.priceCents,
   })
   const mustNegotiateText = mustNegotiate.length === 0
-    ? '必须谈的条款：无（按当前条款和假设，已达到目标毛利）'
+    ? (base.grossMarginBps === null
+        ? '必须谈的条款：真实毛利率无法计算，先补齐报价金额与成本'
+        : '必须谈的条款：无（按当前条款和假设，已达到目标毛利）')
     : `必须谈的条款：${mustNegotiate.map((item) => `${item.label}（${item.demand}）`).join('；')}`
 
   let verdict
@@ -501,11 +522,13 @@ export async function runQuotes(rootDir, options: any = {}) {
       || invalidQuotes.some((item) => item.quoteId === options.quoteId)
 
   const valid = computed.length
-  const headline = valid === 0
-    ? (options.quoteId === undefined ? '报价单里没有可计算的报价。' : `没有找到可计算的报价 ${options.quoteId}。`)
-    : valid === 1
-      ? `${computed[0].project}：${computed[0].verdict}。${computed[0].verdictReason}`
-      : `${valid} 笔报价：${computed.map((item) => `${item.project}（${item.verdict}）`).join('、')}。`
+  const headline = quotes.status !== 'read'
+    ? `未读到 ${quotes.file}：${quotes.reason}`
+    : valid === 0
+      ? (options.quoteId === undefined ? '报价单里没有可计算的报价。' : `没有找到可计算的报价 ${options.quoteId}。`)
+      : valid === 1
+        ? `${computed[0].project}：${computed[0].verdict}。${computed[0].verdictReason}`
+        : `${valid} 笔报价：${computed.map((item) => `${item.project}（${item.verdict}）`).join('、')}。`
 
   return {
     question: '这笔报价能不能接',

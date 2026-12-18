@@ -19,8 +19,6 @@ const source = join(repoRoot, 'packages', 'dsh-deals-butler')
 const dist = join(repoRoot, '_dist')
 const target = join(dist, 'dsh-deals-butler')
 const templateFile = join(repoRoot, 'tools', 'dist-readme.template')
-const TEST_COUNT = 107
-
 function fail(message) {
   throw new Error(message)
 }
@@ -131,7 +129,6 @@ function writeReadme(manifest, tgz) {
     __BUILD_DATE__: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
     __VERSION__: manifest.version ?? 'unknown',
     __TGZ_NAME__: tgz.name,
-    __TEST_COUNT__: String(TEST_COUNT),
     __NOTES_COUNT__: String(countNotes()),
     __ISSUES_TOTAL__: String(issues.active + issues.archived),
     __ISSUES_ACTIVE__: String(issues.active),

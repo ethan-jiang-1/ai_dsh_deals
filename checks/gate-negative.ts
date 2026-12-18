@@ -114,6 +114,19 @@ try {
   } finally {
     rmSync(legacySource, { force: true })
   }
+  const untypedTest = join(copy, 'tests', 'engine', 'untyped-new.test.ts')
+  writeFileSync(untypedTest, 'export const fixture = true\n')
+  try {
+    const result = run(['checks/verify.ts'])
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status === 0) throw new Error('untyped new test: gate still passed')
+    if (!output.includes('tests 新文件名必须是 <subject>.<type>.test.ts')) {
+      throw new Error(`untyped new test: gate failed without the expected message\n${output}`)
+    }
+    console.log('ok - 新测试文件名必须带 type 段')
+  } finally {
+    rmSync(untypedTest, { force: true })
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

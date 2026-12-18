@@ -121,6 +121,14 @@ async function evaluateSignalRisk({ opportunity, signals, malformedSignals, sign
     if (checked.verified) verified.push({ signal, ...checked })
     else unverified.push({ signal, ...checked })
   }
+  if (malformedRelevant.length > 0) {
+    return risk(label.id, '待核实', `${detailPrefix}：信号表有 ${malformedRelevant.length} 条相关记录无法解析，无法确定是否没有该类信号。`, {
+      confidence: '缺失',
+      ...(verified.length > 0
+        ? { evidence: verified.map((item) => item.evidence) }
+        : unverified.length > 0 ? { evidence: unverified.map((item) => item.evidence) } : {}),
+    })
+  }
   if (verified.length > 0) {
     const details = verified.map(({ signal }) => `${signal.date} ${signal.type}`).join('；')
     return risk(label.id, '已发现', `${detailPrefix}：${details}。`, {
@@ -161,6 +169,9 @@ async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, s
       evidence: [promiseCheck.evidence],
     })
   }
+  if (malformedFact) {
+    return risk('promiseBubble', '待核实', '信号表中有尚未解析清楚的事实进展记录，无法确认承诺之后是否有事实进展。', { confidence: '缺失' })
+  }
   const factsAfter = signals
     .filter((signal) => signal.oppId === opportunity.id
       && signal.type === '事实进展'
@@ -182,9 +193,6 @@ async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, s
       confidence: '缺失',
       evidence: [promiseCheck.evidence, factCheck.evidence],
     })
-  }
-  if (malformedFact) {
-    return risk('promiseBubble', '待核实', '承诺之后可能还有未能解析的事实进展记录，无法确认是否没有事实进展。', { confidence: '缺失' })
   }
   const days = daysBetween(promise.date, asOf) ?? 0
   const detail = `最新销售承诺在 ${promise.date}（「${promise.content || promise.excerpt.slice(0, 40)}」），之后未见事实进展；距 ${asOf} 已 ${days} 天（阈值 ${rules.risk.promiseBubbleDays} 天）。`
@@ -396,7 +404,7 @@ export async function computeHealth(context, options) {
       || a.opportunityId.localeCompare(b.opportunityId)
   })
   const attention = filtered.filter((item) => item.health.flaggedCount > 0).slice(0, 5)
-  const needsVerification = filtered.filter((item) => item.health.flaggedCount === 0 && item.health.unknownCount > 0).slice(0, 5)
+  const needsVerification = filtered.filter((item) => item.health.flaggedCount === 0 && item.health.unknownCount > 0)
 
   const flaggedDeals = filtered.filter((item) => item.health.flaggedCount > 0).length
   const unknownDeals = filtered.filter((item) => item.health.flaggedCount === 0 && item.health.unknownCount > 0).length

@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-016：L1 标题与正文之间没有空行时，标题被算进正文并凭标题关键词生成风险信号
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -33,7 +33,7 @@ source: contract
 - 表面 / 边界：engine/l1（`paragraphsOf`）→ health / ② 行为
 - DSH 不变量：fail-loud / 证据摘录必须对应正文
 - 触及面：现有 L1 段落合同
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -59,3 +59,38 @@ source: contract
 ## 修法（初步）
 
 按行剔除标题行（并正确保留段落分界/计数），或在分段前去掉标题行；补标题后无空行、标题单独成段、标题含关键词三类回归。
+
+## 修复判据
+
+L1 段落抽取剥离 `#` 标题行，标题行不含关键词时不会触发信号，正文摘录不包含标题；有/无空行的普通正文分块行为不变。
+
+## 修复落地（2026-12-18）
+
+`paragraphsOf` 在段落内先剔除非空标题行再按空块判断；`firstHeading` 保持独立。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/l1.ts",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-016' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-016' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```

@@ -376,8 +376,12 @@ function readWorksheet(sheetXml, context) {
     const rowNumber = rowAttrs.r === undefined ? lastRow + 1 : Number.parseInt(rowAttrs.r, 10)
     if (!Number.isSafeInteger(rowNumber) || rowNumber < 1) fail('工作表行号无效')
     lastRow = rowNumber
+    rows.set(rowNumber, rowMatch[2] ?? '')
+  }
+
+  function rowCells(rowNumber, columnFilter = undefined) {
     const cells = new Map()
-    const rowContent = rowMatch[2] ?? ''
+    const rowContent = rows.get(rowNumber) ?? ''
     const cellRe = /<(?:[A-Za-z0-9]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?c>)/g
     let cellMatch
     let lastColumn = -1
@@ -386,25 +390,30 @@ function readWorksheet(sheetXml, context) {
       const ref = parseCellReference(cellAttrs.r)
       const column = ref === null ? lastColumn + 1 : ref.column
       lastColumn = column
+      if (columnFilter !== undefined && !columnFilter.has(column)) continue
       const cellReference = cellAttrs.r ?? `${columnLetter(column)}${rowNumber}`
       const content = cellMatch[2] ?? ''
       cells.set(column, cellValue(cellAttrs, content, context, cellReference))
     }
-    rows.set(rowNumber, cells)
+    return cells
   }
 
-  const headerRow = rows.get(1)
-  if (headerRow === undefined) fail('工作表第一行必须是表头')
+  if (!rows.has(1)) fail('工作表第一行必须是表头')
+  const headerRow = rowCells(1)
   const headers = []
   for (const [column, name] of [...headerRow.entries()].sort((left, right) => left[0] - right[0])) {
     if (typeof name === 'string' && name.trim() !== '') {
-      headers.push({ name: name.trim(), column, letter: columnLetter(column) })
+      const headerName = name.trim()
+      if (context.columns === undefined || context.columns.has(headerName)) {
+        headers.push({ name: headerName, column, letter: columnLetter(column) })
+      }
     }
   }
   if (headers.length === 0) fail('工作表第一行没有表头')
+  const headerColumns = new Set(headers.map((header) => header.column))
   const records = []
   for (const rowNumber of [...rows.keys()].filter((number) => number > 1).sort((left, right) => left - right)) {
-    const cells = rows.get(rowNumber)
+    const cells = rowCells(rowNumber, headerColumns)
     const values = headers.map((header) => cells.get(header.column) ?? '')
     if (values.every((value) => String(value).trim() === '')) continue
     records.push({ rowNumber, values })
@@ -446,7 +455,13 @@ export function readXlsxTable(buffer, options: any = {}) {
   const sheetXml = readXml(zip, resolveRelationshipTarget(target), true)
   const sharedStrings = readSharedStrings(zip)
   const styles = readStyles(zip)
-  const context = { sheet: sheet.name, sharedStrings, styles, formulaCount: 0 }
+  const context = {
+    sheet: sheet.name,
+    sharedStrings,
+    styles,
+    formulaCount: 0,
+    ...(Array.isArray(options.columns) ? { columns: new Set(options.columns) } : {}),
+  }
   return readWorksheet(sheetXml, context)
 }
 

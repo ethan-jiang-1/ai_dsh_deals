@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-18
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-018：L1 文件有开场白时无法识别后面的首个标题，可归属文件被跳过
 
-> 严重级别：P2｜发现：2026-12-18｜状态：排查中
+> 严重级别：P2｜发现：2026-12-18｜状态：已修
 
 ## 抓法
 
@@ -33,7 +33,7 @@ L1 文件先有前言、后有 # 客户甲沟通 标题，调用 loadL1Sources �
 - 表面 / 边界：engine/l1（`firstHeading`）→ 归属/标题推断 / ② 行为
 - DSH 不变量：fail-loud（被跳过要有正确原因；不应误判为无法归属）
 - 触及面：现有 L1 归属合同
-- 授权：自授权（P1/P2 修理型；本轮只报不修）
+- 授权：用户 2026-12-18 直接指令按计划修复全部 24 个 bug；P1/P2 修复按本次任务范围执行
 
 ## 复现
 
@@ -58,3 +58,38 @@ node /tmp/health-l1-xlsx-probe/case-l1-heading-preamble.ts
 ## 修法（初步）
 
 扫描第一个标题行作为「首个标题」，与段落标题剔除兼容；补前言+标题、无标题等邻接测试。
+
+## 修复判据
+
+Markdown 文件前面有导出说明等 preamble、后面才出现第一个 `#` 标题时，仍以该标题参与 L1 商机归属（标题含客户名即可归属）；无标题/无匹配的原有失败行为不变。
+
+## 修复落地（2026-12-18）
+
+`firstHeading` 扫描整份正文找第一个 heading，不再要求第一个非空行就是标题。
+
+红：同一测试命令在原始 HEAD 02361b3 的临时 worktree 退出 1；绿：本树同命令退出 0。
+
+审查：通过 — lead / 2026-12-18 / 自审 diff、红绿同一命令与永久守卫
+
+去向：none
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/l1.ts",
+    "tests/engine/bugfix.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-018' tests/engine/bugfix.contract.test.ts",
+    "exit": 1
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-018' tests/engine/bugfix.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/bugfix.contract.test.ts"
+  },
+  "baseline": "02361b3"
+}
+```
