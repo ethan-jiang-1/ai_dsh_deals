@@ -58,3 +58,5 @@ Then `git mv` the card to `_archived/fixed_bugs/` in the same change. Run `pnpm 
 The `修复就绪` guard requires non-empty `## 复现`, `## 根因`, `## 修法`, `## 牵出的失败类`, `## 修复判据` and an `授权：` line. `修复落地`/`已修` require `## 修复落地`, a valid `去向` line (`none` or `implemented — [Agent Note](...)`), and `json fix-evidence`; `已修` also requires a `审查：` line. `pnpm backlog:verify` checks shape, not whether the root cause or evidence is true.
 
 **Done:** the bug is reproduced at the real boundary, fixed, guarded, and archived with usable evidence.
+
+When a batch of fixes exposes many escaped defects or a repeated failure class, run a short [batch Retro](retro.md) and leave the result under `_backlog/research/<slug>/` rather than writing a separate retrospective for every card.
