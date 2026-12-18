@@ -12,13 +12,13 @@ const CRC_TABLE = (() => {
   return table
 })()
 
-function crc32(buffer) {
+function crc32(buffer: any) {
   let crc = 0xffffffff
   for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8)
   return (crc ^ 0xffffffff) >>> 0
 }
 
-function escapeXml(value) {
+function escapeXml(value: any) {
   return String(value)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -27,7 +27,7 @@ function escapeXml(value) {
     .replaceAll("'", '&apos;')
 }
 
-export function makeZip(files, { compress = true } = {}) {
+export function makeZip(files: any, { compress = true } = {}) {
   const localParts = []
   const centralParts = []
   let offset = 0
@@ -78,7 +78,7 @@ export function makeZip(files, { compress = true } = {}) {
   return Buffer.concat([...localParts, ...centralParts, eocd])
 }
 
-export function columnLetter(index) {
+export function columnLetter(index: any) {
   let value = index + 1
   let letters = ''
   while (value > 0) {
@@ -89,8 +89,8 @@ export function columnLetter(index) {
   return letters
 }
 
-export function inlineRow(rowNumber, values) {
-  const cells = values.map((value, column) => {
+export function inlineRow(rowNumber: any, values: any) {
+  const cells = values.map((value: any, column: any) => {
     const reference = `${columnLetter(column)}${rowNumber}`
     return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`
   }).join('')
@@ -109,34 +109,34 @@ export function buildXlsx({
   numFmts = [],
   date1904 = false,
   compress = true,
-}) {
-  const sheetNames = sheets.map((sheet) => sheet.name)
+}: any) {
+  const sheetNames = sheets.map((sheet: any) => sheet.name)
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   ${date1904 ? '<workbookPr date1904="1"/>' : ''}
-  <sheets>${sheets.map((sheet, index) => `<sheet name="${escapeXml(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"${sheet.state ? ` state="${escapeXml(sheet.state)}"` : ''}/>`).join('')}</sheets>
+  <sheets>${sheets.map((sheet: any, index: any) => `<sheet name="${escapeXml(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"${sheet.state ? ` state="${escapeXml(sheet.state)}"` : ''}/>`).join('')}</sheets>
 </workbook>`
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  ${sheets.map((_sheet, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('')}
+  ${sheets.map((_sheet: any, index: any) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('')}
 </Relationships>`
-  const customNumFmts = numFmts.length === 0 ? '' : `<numFmts count="${numFmts.length}">${numFmts.map((item) => `<numFmt numFmtId="${item.id}" formatCode="${escapeXml(item.code)}"/>`).join('')}</numFmts>`
+  const customNumFmts = numFmts.length === 0 ? '' : `<numFmts count="${numFmts.length}">${numFmts.map((item: any) => `<numFmt numFmtId="${item.id}" formatCode="${escapeXml(item.code)}"/>`).join('')}</numFmts>`
   const xfs = cellXfs.length === 0 ? [0] : cellXfs
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   ${customNumFmts}
-  <cellXfs count="${xfs.length}">${xfs.map((id) => `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0" xfId="0"/>`).join('')}</cellXfs>
+  <cellXfs count="${xfs.length}">${xfs.map((id: any) => `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0" xfId="0"/>`).join('')}</cellXfs>
 </styleSheet>`
   const shared = sharedStrings.length === 0 ? '' : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sharedStrings.length}" uniqueCount="${sharedStrings.length}">
-  ${sharedStrings.map((text) => `<si><t xml:space="preserve">${escapeXml(text)}</t></si>`).join('')}
+  ${sharedStrings.map((text: any) => `<si><t xml:space="preserve">${escapeXml(text)}</t></si>`).join('')}
 </sst>`
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  ${sheets.map((_sheet, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}
+  ${sheets.map((_sheet: any, index: any) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
   ${shared === '' ? '' : '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'}
 </Types>`
@@ -151,7 +151,7 @@ export function buildXlsx({
     { name: 'xl/_rels/workbook.xml.rels', data: rels },
     { name: 'xl/styles.xml', data: styles },
     ...(shared === '' ? [] : [{ name: 'xl/sharedStrings.xml', data: shared }]),
-    ...sheets.map((sheet, index) => ({ name: `xl/worksheets/sheet${index + 1}.xml`, data: sheet.xml })),
+    ...sheets.map((sheet: any, index: any) => ({ name: `xl/worksheets/sheet${index + 1}.xml`, data: sheet.xml })),
   ]
   return makeZip(files, { compress })
 }

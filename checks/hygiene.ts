@@ -21,7 +21,7 @@ const TRACKED_FORBIDDEN = [
  * @returns {{ skipped: boolean, problems: string[], tracked: number }}
  */
 export function verifyTrackedHygiene({ root = process.cwd() } = {}) {
-  const problems = []
+  const problems: any[] = []
   if (!existsSync(join(root, '.git'))) return { skipped: true, problems, tracked: 0 }
   const result = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
   if (result.error || result.status !== 0) {

@@ -19,21 +19,21 @@ const source = join(repoRoot, 'packages', 'dsh-deals-butler')
 const dist = join(repoRoot, '_dist')
 const target = join(dist, 'dsh-deals-butler')
 const templateFile = join(repoRoot, 'tools', 'dist-readme.template')
-function fail(message) {
+function fail(message: any) {
   throw new Error(message)
 }
 
-function walk(dir, found = []) {
+function walk(dir: any, found: any[] = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name === '.DS_Store' || entry.name === '.git') continue
     const child = join(dir, entry.name)
     if (entry.isDirectory()) walk(child, found)
-    else if (entry.isFile()) found.push(child)
+    else if (entry.isFile()) found.push((child as any))
   }
   return found
 }
 
-function countMarkdown(dir, skip) {
+function countMarkdown(dir: any, skip: any) {
   if (!existsSync(dir)) return 0
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && !skip.has(entry.name))
@@ -42,7 +42,7 @@ function countMarkdown(dir, skip) {
 
 function countNotes() {
   return walk(join(repoRoot, 'notes'), [])
-    .filter((file) => file.endsWith('.md'))
+    .filter((file) => (file as any).endsWith('.md'))
     .filter((file) => !['AGENTS.md', 'README.md'].includes(basename(file)))
     .length
 }
@@ -92,7 +92,7 @@ function copyPackage() {
   return manifest
 }
 
-function createTarball(manifest) {
+function createTarball(manifest: any) {
   if (typeof manifest.name !== 'string' || typeof manifest.version !== 'string') {
     fail('package.json 缺少 name/version，无法命名 TGZ')
   }
@@ -111,7 +111,7 @@ function createTarball(manifest) {
   return { name, path }
 }
 
-function writeChecksums(tgz) {
+function writeChecksums(tgz: any) {
   const files = [...walk(target), tgz.path].sort()
   const lines = files.map((file) => {
     const relativePath = relative(dist, file).split(sep).join('/')
@@ -122,7 +122,7 @@ function writeChecksums(tgz) {
   return lines.length
 }
 
-function writeReadme(manifest, tgz) {
+function writeReadme(manifest: any, tgz: any) {
   if (!existsSync(templateFile)) fail('缺少 tools/dist-readme.template')
   const issues = countIssues()
   const replacements = {

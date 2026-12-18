@@ -11,11 +11,11 @@ const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import
 function snapshotRoute(config: any = {}) {
   let route: any
   apply({
-    effect(fn) {
+    effect(fn: any) {
       fn()
     },
     webServer: {
-      register(value) {
+      register(value: any) {
         if (value.path === '/deals-butler/snapshot') route = value
         return () => {}
       },

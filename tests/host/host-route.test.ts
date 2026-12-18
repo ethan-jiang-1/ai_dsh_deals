@@ -11,11 +11,11 @@ const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import
 function captureRoutes(config = {}) {
   const routes = new Map()
   const ctx = {
-    effect(fn) {
+    effect(fn: any) {
       fn()
     },
     webServer: {
-      register(value) {
+      register(value: any) {
         routes.set(value.path, value)
         return () => {}
       },
@@ -29,7 +29,7 @@ function captureRoute(config = {}) {
   return captureRoutes(config).get('/deals-butler/snapshot')
 }
 
-function collectEvidence(value, found = []) {
+function collectEvidence(value: any, found: any[] = []) {
   if (Array.isArray(value)) {
     for (const item of value) collectEvidence(item, found)
     return found
@@ -37,14 +37,14 @@ function collectEvidence(value, found = []) {
   if (value === null || typeof value !== 'object') return found
   if (typeof value.kind === 'string' && typeof value.file === 'string'
     && typeof value.excerpt === 'string' && typeof value.verified === 'boolean') {
-    found.push(value)
+    found.push((value as any))
   }
   for (const child of Object.values(value)) collectEvidence(child, found)
   return found
 }
 
-function evidenceOfKind(payload, kind) {
-  return collectEvidence(payload).find((item) => item.kind === kind && !item.excerpt.endsWith('…'))
+function evidenceOfKind(payload: any, kind: any) {
+  return collectEvidence(payload).find((item) => (item as any).kind === kind && !(item as any).excerpt.endsWith('…'))
 }
 
 test('Host route is an owner-only exact read-only resource that returns the three-question snapshot', async () => {
@@ -120,20 +120,20 @@ test('Host evidence route serves document, table and snapshot evidence by opaque
   const document = evidenceOfKind(snapshot, 'document')
   const table = evidenceOfKind(snapshot, 'table')
   const snapshotEntry = evidenceOfKind(snapshot, 'snapshot')
-  assert.ok(document?.evidenceId, 'document evidence needs an opaque id')
-  assert.ok(table?.evidenceId, 'table evidence needs an opaque id')
-  assert.ok(snapshotEntry?.evidenceId, 'snapshot evidence needs an opaque id')
+  assert.ok((document as any)?.evidenceId, 'document evidence needs an opaque id')
+  assert.ok((table as any)?.evidenceId, 'table evidence needs an opaque id')
+  assert.ok((snapshotEntry as any)?.evidenceId, 'snapshot evidence needs an opaque id')
 
-  const documentResponse = await evidenceRoute.resource(new Request(`http://localhost/deals-butler/evidence?id=${document.evidenceId}&asOf=2026-12-17`), owner)
+  const documentResponse = await evidenceRoute.resource(new Request(`http://localhost/deals-butler/evidence?id=${(document as any).evidenceId}&asOf=2026-12-17`), owner)
   assert.equal(documentResponse.status, 200)
   const documentPayload = await documentResponse.json()
   assert.equal(documentPayload.ok, true)
   assert.equal(documentPayload.kind, 'document')
-  assert.match(documentPayload.text, new RegExp(document.excerpt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.match(documentPayload.text, new RegExp((document as any).excerpt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.ok(Number.isInteger(documentPayload.highlight?.start))
-  assert.equal(documentPayload.text.slice(documentPayload.highlight.start, documentPayload.highlight.end), document.excerpt)
+  assert.equal(documentPayload.text.slice(documentPayload.highlight.start, documentPayload.highlight.end), (document as any).excerpt)
 
-  const tableResponse = await evidenceRoute.resource(new Request(`http://localhost/deals-butler/evidence?id=${table.evidenceId}&asOf=2026-12-17`), owner)
+  const tableResponse = await evidenceRoute.resource(new Request(`http://localhost/deals-butler/evidence?id=${(table as any).evidenceId}&asOf=2026-12-17`), owner)
   assert.equal(tableResponse.status, 200)
   const tablePayload = await tableResponse.json()
   assert.equal(tablePayload.ok, true)
@@ -141,14 +141,14 @@ test('Host evidence route serves document, table and snapshot evidence by opaque
   assert.ok(tablePayload.row.headers.length > 0)
   assert.equal(tablePayload.row.values.length, tablePayload.row.headers.length)
 
-  const snapshotResponse = await evidenceRoute.resource(new Request(`http://localhost/deals-butler/evidence?id=${snapshotEntry.evidenceId}&asOf=2026-12-17`), owner)
+  const snapshotResponse = await evidenceRoute.resource(new Request(`http://localhost/deals-butler/evidence?id=${(snapshotEntry as any).evidenceId}&asOf=2026-12-17`), owner)
   assert.equal(snapshotResponse.status, 200)
   const snapshotPayload = await snapshotResponse.json()
   assert.equal(snapshotPayload.ok, true)
   assert.equal(snapshotPayload.kind, 'snapshot')
   assert.match(snapshotPayload.text, /amountCents/)
 
-  assert.equal((await evidenceRoute.resource(new Request(`http://localhost/deals-butler/evidence?id=${document.evidenceId}&asOf=2026-12-17`), { principal: { kind: 'user' } })).status, 403)
+  assert.equal((await evidenceRoute.resource(new Request(`http://localhost/deals-butler/evidence?id=${(document as any).evidenceId}&asOf=2026-12-17`), { principal: { kind: 'user' } })).status, 403)
   assert.equal((await evidenceRoute.resource(new Request('http://localhost/deals-butler/evidence'), owner)).status, 400)
   assert.equal((await evidenceRoute.resource(new Request('http://localhost/deals-butler/evidence?id=not-an-id'), owner)).status, 400)
   assert.equal((await evidenceRoute.resource(new Request('http://localhost/deals-butler/evidence?id=ev_00000000000000000000'), owner)).status, 404)
@@ -163,9 +163,9 @@ test('Host evidence route reports an unavailable source without pretending succe
     const owner = { principal: { kind: 'owner' } }
     const snapshot = await (await routes.get('/deals-butler/snapshot').resource(new Request('http://localhost/deals-butler/snapshot?asOf=2026-12-17'), owner)).json()
     const document = evidenceOfKind(snapshot, 'document')
-    assert.ok(document?.evidenceId)
-    rmSync(join(data, document.file))
-    const response = await routes.get('/deals-butler/evidence').resource(new Request(`http://localhost/deals-butler/evidence?id=${document.evidenceId}&asOf=2026-12-17`), owner)
+    assert.ok((document as any)?.evidenceId)
+    rmSync(join(data, (document as any).file))
+    const response = await routes.get('/deals-butler/evidence').resource(new Request(`http://localhost/deals-butler/evidence?id=${(document as any).evidenceId}&asOf=2026-12-17`), owner)
     assert.equal(response.status, 404)
     const payload = await response.json()
     assert.equal(payload.ok, false)

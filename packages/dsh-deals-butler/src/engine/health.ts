@@ -11,7 +11,7 @@ export { RISK_LABELS } from './risks.ts'
 
 const COMPETITOR_TYPES = new Set(['竞品提及', '比价'])
 
-function mergeL1Table(base, l1Rows) {
+function mergeL1Table(base: any, l1Rows: any) {
   const baseRead = base.status === 'read'
   return {
     ...base,
@@ -21,11 +21,11 @@ function mergeL1Table(base, l1Rows) {
   }
 }
 
-function unknown(item, reason, needed = '') {
+function unknown(item: any, reason: any, needed = '') {
   return { item, reason, needed }
 }
 
-function risk(id, state, detail, extra = {}) {
+function risk(id: any, state: any, detail: any, extra = {}) {
   return {
     id,
     label: RISK_LABELS[id],
@@ -35,7 +35,7 @@ function risk(id, state, detail, extra = {}) {
   }
 }
 
-async function verifiedEvidence(checker, source, { recordedIn = null } = {}) {
+async function verifiedEvidence(checker: any, source: any, { recordedIn = null } = {}) {
   const check = await checker.check({ file: source.sourceFile, excerpt: source.excerpt })
   const origin = source.record?.fields?.origin
   const sourceType = source.record?.fields?.sourceType
@@ -58,22 +58,22 @@ async function verifiedEvidence(checker, source, { recordedIn = null } = {}) {
   }
 }
 
-async function evaluateStagnation({ opportunity, interactions, interactionTableRead, checker, rules, asOf }) {
+async function evaluateStagnation({ opportunity, interactions, interactionTableRead, checker, rules, asOf }: any) {
   if (!interactionTableRead) {
     return risk('stagnation', '待核实', '没有读到互动态，无法判断实质接触是否停滞。', { confidence: '缺失' })
   }
-  const own = interactions.filter((item) => item.oppId === opportunity.id)
-  if (own.some((item) => item.errors.length > 0)) {
+  const own = interactions.filter((item: any) => item.oppId === opportunity.id)
+  if (own.some((item: any) => item.errors.length > 0)) {
     return risk('stagnation', '待核实', '互动态中有本商机的记录无法解析（日期或商机ID）。', { confidence: '缺失' })
   }
-  if (own.some((item) => item.substantive === null)) {
+  if (own.some((item: any) => item.substantive === null)) {
     return risk('stagnation', '待核实', '互动态中有本商机的记录没有写明「是否实质」。', { confidence: '缺失' })
   }
-  const substantive = own.filter((item) => item.substantive === true && item.dateMs !== null && item.date <= asOf)
+  const substantive = own.filter((item: any) => item.substantive === true && item.dateMs !== null && item.date <= asOf)
   if (substantive.length === 0) {
     return risk('stagnation', '待核实', '互动态中没有本商机的实质接触记录。', { confidence: '缺失' })
   }
-  const latest = substantive.sort((a, b) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)[0]
+  const latest = substantive.sort((a: any, b: any) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)[0]
   const checked = await verifiedEvidence(checker, latest)
   if (!checked.verified) {
     return risk('stagnation', '待核实', `最近一次实质接触的出处未通过校验：${checked.reason}。`, {
@@ -84,7 +84,7 @@ async function evaluateStagnation({ opportunity, interactions, interactionTableR
   const days = daysBetween(latest.date, asOf)
   const threshold = rules.risk.stagnationDays
   const detail = `最近一次实质接触在 ${latest.date}，距 ${asOf} 已 ${days} 天（阈值 ${threshold} 天）。`
-  if (days > threshold) {
+  if (days! > threshold) {
     return risk('stagnation', '已发现', detail, {
       confidence: '推断',
       reasoning: '最近一次标为实质接触的日期已超过停滞阈值。',
@@ -94,20 +94,20 @@ async function evaluateStagnation({ opportunity, interactions, interactionTableR
   return risk('stagnation', '未见异常', detail, { confidence: '推断', evidence: [checked.evidence] })
 }
 
-async function evaluateSignalRisk({ opportunity, signals, malformedSignals, signalsRead, checker, label, windowDays, asOfMs, matchTypes, detailPrefix }) {
+async function evaluateSignalRisk({ opportunity, signals, malformedSignals, signalsRead, checker, label, windowDays, asOfMs, matchTypes, detailPrefix }: any) {
   if (!signalsRead) {
     return risk(label.id, '待核实', '没有读到信号表，无法核对该类风险。', { confidence: '缺失' })
   }
-  const malformedRelevant = malformedSignals.filter((signal) => signal.type === '' || matchTypes.has(signal.type))
+  const malformedRelevant = malformedSignals.filter((signal: any) => signal.type === '' || matchTypes.has(signal.type))
   const cutoff = asOfMs - windowDays * DAY_MS
   const candidates = signals
-    .filter((signal) => signal.oppId === opportunity.id
+    .filter((signal: any) => signal.oppId === opportunity.id
       && signal.errors.length === 0
       && matchTypes.has(signal.type)
       && signal.dateMs !== null
       && signal.dateMs >= cutoff
       && signal.dateMs <= asOfMs)
-    .sort((a, b) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
+    .sort((a: any, b: any) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
   if (candidates.length === 0) {
     if (malformedRelevant.length > 0) {
       return risk(label.id, '待核实', `${detailPrefix}；信号表有 ${malformedRelevant.length} 条相关记录无法解析，无法判断是否没有该类信号。`, { confidence: '缺失' })
@@ -143,15 +143,15 @@ async function evaluateSignalRisk({ opportunity, signals, malformedSignals, sign
   })
 }
 
-async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, signalsRead, checker, rules, asOf }) {
+async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, signalsRead, checker, rules, asOf }: any) {
   if (!signalsRead) {
     return risk('promiseBubble', '待核实', '没有读到信号表，无法比较承诺与事实进展。', { confidence: '缺失' })
   }
-  const malformedPromise = malformedSignals.some((signal) => signal.type === '' || signal.type === '销售承诺')
-  const malformedFact = malformedSignals.some((signal) => signal.type === '' || signal.type === '事实进展')
+  const malformedPromise = malformedSignals.some((signal: any) => signal.type === '' || signal.type === '销售承诺')
+  const malformedFact = malformedSignals.some((signal: any) => signal.type === '' || signal.type === '事实进展')
   const promises = signals
-    .filter((signal) => signal.oppId === opportunity.id && signal.type === '销售承诺' && signal.errors.length === 0 && signal.dateMs !== null && signal.date <= asOf)
-    .sort((a, b) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
+    .filter((signal: any) => signal.oppId === opportunity.id && signal.type === '销售承诺' && signal.errors.length === 0 && signal.dateMs !== null && signal.date <= asOf)
+    .sort((a: any, b: any) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
   if (promises.length === 0) {
     if (malformedPromise) {
       return risk('promiseBubble', '待核实', '信号表中有尚未解析清楚的销售承诺记录，无法判断是否存在承诺泡沫。', { confidence: '缺失' })
@@ -173,13 +173,13 @@ async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, s
     return risk('promiseBubble', '待核实', '信号表中有尚未解析清楚的事实进展记录，无法确认承诺之后是否有事实进展。', { confidence: '缺失' })
   }
   const factsAfter = signals
-    .filter((signal) => signal.oppId === opportunity.id
+    .filter((signal: any) => signal.oppId === opportunity.id
       && signal.type === '事实进展'
       && signal.errors.length === 0
       && signal.dateMs !== null
       && signal.dateMs > promise.dateMs
       && signal.date <= asOf)
-    .sort((a, b) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
+    .sort((a: any, b: any) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
   if (factsAfter.length > 0) {
     const fact = factsAfter[0]
     const factCheck = await verifiedEvidence(checker, fact)
@@ -206,11 +206,11 @@ async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, s
   return risk('promiseBubble', '未见异常', detail, { confidence: '推断', evidence: [promiseCheck.evidence] })
 }
 
-function stageProbability(rules, stage) {
+function stageProbability(rules: any, stage: any) {
   return rules.stageProbabilitiesBps[stage]
 }
 
-async function evaluatePipelineInflation({ opportunity, snapshot, rules, opportunitiesTable, checker }) {
+async function evaluatePipelineInflation({ opportunity, snapshot, rules, opportunitiesTable, checker }: any) {
   if (snapshot === null) {
     return risk('pipelineInflation', '待核实', '没有早于当天的快照，无法判断金额上涨是否伴随阶段推进。', { confidence: '缺失' })
   }
@@ -241,7 +241,7 @@ async function evaluatePipelineInflation({ opportunity, snapshot, rules, opportu
   return risk('pipelineInflation', '未见异常', detail, { confidence: '推断', evidence })
 }
 
-function evaluateDecisionChain({ opportunity, opportunitiesTable }) {
+function evaluateDecisionChain({ opportunity, opportunitiesTable }: any) {
   const evidence = [tableEvidence(opportunitiesTable, opportunity.record, { columns: ['商机ID', '已见决策人', '已见预算口'] })]
   const missing = []
   const unknown = []
@@ -265,9 +265,9 @@ function evaluateDecisionChain({ opportunity, opportunitiesTable }) {
   return risk('decisionChain', '未见异常', '已见决策人与预算口。', { confidence: '推断', evidence })
 }
 
-function healthLabel(risks, rules) {
-  const flagged = risks.filter((item) => item.state === '已发现').length
-  const unknown = risks.filter((item) => item.state === '待核实').length
+function healthLabel(risks: any, rules: any) {
+  const flagged = risks.filter((item: any) => item.state === '已发现').length
+  const unknown = risks.filter((item: any) => item.state === '待核实').length
   let label = '健康'
   if (flagged >= rules.risk.healthRiskMinRisks) label = '危险'
   else if (flagged > 0) label = '观察'
@@ -283,7 +283,7 @@ function healthLabel(risks, rules) {
  * @param {{ tables: Record<string, any>, rules: any, sources: { read: any[], skipped: any[] } }} context
  * @param {{ asOf: string, snapshot?: any, checker: ReturnType<typeof createEvidenceChecker>, opportunityId?: string }} options
  */
-export async function computeHealth(context, options) {
+export async function computeHealth(context: any, options: any) {
   const asOf = normalizeAsOf(options.asOf)
   const asOfMs = parseIsoDate(asOf)
   const rules = context.rules
@@ -298,24 +298,24 @@ export async function computeHealth(context, options) {
   const signalsParsed = signals.status === 'read'
     ? signals.rows.map(parseSignalRecord)
     : []
-  const interactionProblems = interactionsParsed.filter((item) => item.errors.length > 0)
-  const signalProblems = signalsParsed.filter((item) => item.errors.length > 0)
+  const interactionProblems = interactionsParsed.filter((item: any) => item.errors.length > 0)
+  const signalProblems = signalsParsed.filter((item: any) => item.errors.length > 0)
   if (interactions.status !== 'read') {
     unknowns.push(unknown('互动态', `未读到 ${interactions.file}：${interactions.reason}`, '补充互动态表'))
   } else if (interactionProblems.length > 0) {
-    unknowns.push(unknown('互动态', `互动态有 ${interactionProblems.length} 行无法解析：${interactionProblems.slice(0, 3).map((item) => `第 ${item.record.rowNumber} 行`).join('；')}`, '核对互动态相关行'))
+    unknowns.push(unknown('互动态', `互动态有 ${interactionProblems.length} 行无法解析：${interactionProblems.slice(0, 3).map((item: any) => `第 ${item.record.rowNumber} 行`).join('；')}`, '核对互动态相关行'))
   }
   if (signals.status !== 'read') {
     unknowns.push(unknown('信号表', `未读到 ${signals.file}：${signals.reason}`, '补充信号表'))
   } else if (signalProblems.length > 0) {
-    unknowns.push(unknown('信号表', `信号表有 ${signalProblems.length} 行无法解析：${signalProblems.slice(0, 3).map((item) => `第 ${item.record.rowNumber} 行`).join('；')}`, '核对信号表相关行'))
+    unknowns.push(unknown('信号表', `信号表有 ${signalProblems.length} 行无法解析：${signalProblems.slice(0, 3).map((item: any) => `第 ${item.record.rowNumber} 行`).join('；')}`, '核对信号表相关行'))
   }
 
   let parsedOpportunities = []
   if (opportunities.status !== 'read') {
     unknowns.push(unknown('商机表', `未读到 ${opportunities.file}：${opportunities.reason}`, '补充商机表'))
   } else {
-    const parsedAll = opportunities.rows.map((record) => parseOpportunityRecord(record, rules))
+    const parsedAll = opportunities.rows.map((record: any) => parseOpportunityRecord(record, rules))
     const deduped = dedupeById(parsedAll)
     parsedOpportunities = deduped.unique
     if (deduped.duplicates.length > 0) {
@@ -336,7 +336,7 @@ export async function computeHealth(context, options) {
   const evaluated = []
   for (const opportunity of parsedOpportunities) {
     if (opportunity.id === '') continue
-    const malformedSignals = signalProblems.filter((signal) => signal.oppId === '' || signal.oppId === opportunity.id)
+    const malformedSignals = signalProblems.filter((signal: any) => signal.oppId === '' || signal.oppId === opportunity.id)
     const risks = []
     risks.push(await evaluateStagnation({
       opportunity,
@@ -397,7 +397,7 @@ export async function computeHealth(context, options) {
     : evaluated.some((item) => item.opportunityId === options.opportunityId)
   const order = { 危险: 3, 观察: 2, 待核实: 1, 健康: 0 }
   filtered.sort((a, b) => {
-    return order[b.health.label] - order[a.health.label]
+    return (order as any)[b.health.label] - (order as any)[a.health.label]
       || b.health.flaggedCount - a.health.flaggedCount
       || b.health.unknownCount - a.health.unknownCount
       || (b.amountCents ?? -1) - (a.amountCents ?? -1)
@@ -472,7 +472,7 @@ export async function computeHealth(context, options) {
  * @param {string} rootDir
  * @param {{ asOf?: string, opportunityId?: string }} [options]
  */
-export async function runHealth(rootDir, options: any = {}) {
+export async function runHealth(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const context = await loadContext(rootDir, ['opportunities', 'interactions', 'signals'])
   const l1 = await loadL1Sources(rootDir, { opportunities: context.tables.opportunities })

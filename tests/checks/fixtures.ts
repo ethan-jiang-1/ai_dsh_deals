@@ -54,14 +54,14 @@ export function makeBacklog() {
   return { root, backlog }
 }
 
-export function addCard(root, shelf, name, text) {
-  const [dir, index] = SHELVES[shelf]
+export function addCard(root: any, shelf: any, name: any, text: any) {
+  const [dir, index] = (SHELVES as any)[shelf]
   const backlog = join(root, '_backlog')
   writeFileSync(join(backlog, dir, name), text)
   appendFileSync(join(backlog, index), `\n- [${name}](${name})\n`)
 }
 
-export function cleanup(root) {
+export function cleanup(root: any) {
   rmSync(root, { recursive: true, force: true })
 }
 

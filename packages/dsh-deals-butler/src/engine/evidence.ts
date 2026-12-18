@@ -8,7 +8,7 @@ const VERIFIABLE_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.csv', '.jso
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024
 const INTERMEDIATE_SOURCE_FILES = new Set(Object.values(TABLE_SPECS).flatMap((spec) => [spec.file, xlsxFileOf(spec)]))
 
-function clip(text, max = 700) {
+function clip(text: any, max = 700) {
   if (text.length <= max) return text
   return `${text.slice(0, max)}…`
 }
@@ -21,19 +21,19 @@ function clip(text, max = 700) {
  * @param {{ rowNumber: number, raw: Record<string, string> }} record
  * @param {{ columns?: string[] }} [options]
  */
-export function tableEvidence(table, record, options: any = {}) {
+export function tableEvidence(table: any, record: any, options: any = {}) {
   const headers = options.columns ?? Object.keys(record.raw)
   const excerpt = headers
-    .filter((header) => record.raw[header] !== undefined)
-    .map((header) => `${header}=${record.raw[header]}`)
-    .filter((part) => !part.endsWith('='))
+    .filter((header: any) => record.raw[header] !== undefined)
+    .map((header: any) => `${header}=${record.raw[header]}`)
+    .filter((part: any) => !part.endsWith('='))
     .join('；')
   const isXlsx = table.format === 'xlsx'
   const columns = isXlsx
-    ? headers.map((header) => {
+    ? headers.map((header: any) => {
       const index = Array.isArray(table.headers) ? table.headers.indexOf(header) : -1
       return index === -1 ? '' : (table.columnLetters?.[index] ?? '')
-    }).filter((letter) => letter !== '')
+    }).filter((letter: any) => letter !== '')
     : undefined
   return {
     kind: 'table',
@@ -56,7 +56,7 @@ export function tableEvidence(table, record, options: any = {}) {
  *
  * @param {{ file: string, locator?: string, excerpt: string, verified: boolean, reason?: string }} source
  */
-export function documentEvidence(source) {
+export function documentEvidence(source: any) {
   return {
     kind: 'document',
     file: source.file,
@@ -73,7 +73,7 @@ export function documentEvidence(source) {
  * @param {string} opportunityId
  * @param {{ amountCents: number, stage: string }} entry
  */
-export function snapshotEvidence(snapshotFile, opportunityId, entry) {
+export function snapshotEvidence(snapshotFile: any, opportunityId: any, entry: any) {
   return {
     kind: 'snapshot',
     file: snapshotFile,
@@ -165,7 +165,7 @@ export async function readSourceFile(rootDir: string, file: string, options: any
  *
  * @param {string} rootDir
  */
-export function createEvidenceChecker(rootDir) {
+export function createEvidenceChecker(rootDir: any) {
   const cache = new Map()
   const totals = new Map()
   const loadedSources = new Map()
@@ -182,7 +182,7 @@ export function createEvidenceChecker(rootDir) {
     totals.set(key, current)
   }
 
-  async function loadSource(file) {
+  async function loadSource(file: any) {
     if (typeof file !== 'string' || file.trim() === '') return { ok: false, reason: '缺少来源文件' }
     const key = file.trim()
     if (cache.has(key)) return cache.get(key)
@@ -197,7 +197,7 @@ export function createEvidenceChecker(rootDir) {
     return result
   }
 
-  async function inspect({ file, excerpt }, options: any = {}) {
+  async function inspect({ file, excerpt }: any, options: any = {}) {
     const text = typeof excerpt === 'string' ? excerpt.trim().replace(/\r\n?/g, '\n') : ''
     const source = await loadSource(file)
     if (!source.ok) return { verified: false, reason: source.reason }
@@ -219,7 +219,7 @@ export function createEvidenceChecker(rootDir) {
     }
   }
 
-  async function check({ file, excerpt }) {
+  async function check({ file, excerpt }: any) {
     const text = typeof excerpt === 'string' ? excerpt.trim().replace(/\r\n?/g, '\n') : ''
     if (text === '') {
       record(file, false, '缺少原文摘录')

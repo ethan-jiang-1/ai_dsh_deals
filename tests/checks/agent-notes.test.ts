@@ -35,7 +35,7 @@ function makeNotes(note = NOTE, { className = 'architecture', lifecycle = 'imple
   return root
 }
 
-function errors(root) {
+function errors(root: any) {
   return verifyAgentNotes(root).errors
 }
 

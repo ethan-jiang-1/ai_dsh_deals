@@ -38,19 +38,19 @@ const expected = [
   { key: 'quote', title: '报价与条款回看', weekday: 'Fri', hour: '16', minute: '30', tool: 'deals_quote', day: 'FR' },
 ]
 
-let server
+let server: any
 let stdoutText = ''
 let stderrText = ''
 
-function redact(text) {
+function redact(text: any) {
   return String(text).replace(/token=[^\s&]+/g, 'token=<redacted>')
 }
 
-function tail(text, lines = 30) {
+function tail(text: any, lines = 30) {
   return redact(String(text)).split('\n').slice(-lines).join('\n')
 }
 
-function latestJsonLine(text, prefix) {
+function latestJsonLine(text: any, prefix: any) {
   const lines = String(text).split('\n').filter((line) => line.startsWith(`${prefix} `))
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     try {
@@ -62,7 +62,7 @@ function latestJsonLine(text, prefix) {
   return undefined
 }
 
-function run(label, command, args) {
+function run(label: any, command: any, args: any) {
   const result = spawnSync(command, args, { cwd: repoRoot, env, encoding: 'utf8' })
   if (result.error) throw new Error(`${label}：无法启动命令 (${result.error.message})`)
   if (result.status !== 0) {
@@ -102,7 +102,7 @@ async function stopServer() {
   }
 }
 
-function localParts(iso) {
+function localParts(iso: any) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Shanghai',
     weekday: 'short',
@@ -129,8 +129,8 @@ async function main() {
   })
   server.stdout.setEncoding('utf8')
   server.stderr.setEncoding('utf8')
-  server.stdout.on('data', (chunk) => { stdoutText += chunk })
-  server.stderr.on('data', (chunk) => { stderrText += chunk })
+  server.stdout.on('data', (chunk: any) => { stdoutText += chunk })
+  server.stderr.on('data', (chunk: any) => { stderrText += chunk })
 
   const deadline = Date.now() + timeoutMs
   let probe
@@ -156,7 +156,7 @@ async function main() {
   if (probe.tasks.length !== 3) throw new Error(`期望 3 条任务，实际 ${probe.tasks.length}`)
   if (done.remainingActive !== 0) throw new Error(`删除后仍有 ${done.remainingActive} 条活动任务`)
   for (const spec of expected) {
-    const task = probe.tasks.find((item) => item.key === spec.key)
+    const task = probe.tasks.find((item: any) => item.key === spec.key)
     if (task === undefined) throw new Error(`缺少任务 ${spec.key}`)
     if (task.title !== spec.title) throw new Error(`任务 ${spec.key} 标题不符：${task.title}`)
     if (task.kind !== 'rrule') throw new Error(`任务 ${spec.key} 不是 rrule：${task.kind}`)

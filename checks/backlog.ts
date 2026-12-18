@@ -97,11 +97,11 @@ const SHELVES: Record<string, { kind: string; states: Set<string>; index: string
   },
 }
 
-function normalizeText(text) {
+function normalizeText(text: any) {
   return text.replace(/\r\n?/g, '\n')
 }
 
-function readText(filePath) {
+function readText(filePath: any) {
   try {
     return readFileSync(filePath, 'utf8')
   } catch {
@@ -109,7 +109,7 @@ function readText(filePath) {
   }
 }
 
-function isDirectory(filePath) {
+function isDirectory(filePath: any) {
   try {
     return statSync(filePath).isDirectory()
   } catch {
@@ -117,7 +117,7 @@ function isDirectory(filePath) {
   }
 }
 
-function markdownFiles(dirPath) {
+function markdownFiles(dirPath: any) {
   if (!isDirectory(dirPath)) return []
   return readdirSync(dirPath, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md')
@@ -125,7 +125,7 @@ function markdownFiles(dirPath) {
     .sort()
 }
 
-function directoryNames(dirPath) {
+function directoryNames(dirPath: any) {
   if (!isDirectory(dirPath)) return []
   return readdirSync(dirPath, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_') && !entry.name.startsWith('.'))
@@ -133,8 +133,8 @@ function directoryNames(dirPath) {
     .sort()
 }
 
-function allMarkdownFiles(dirPath) {
-  const found = []
+function allMarkdownFiles(dirPath: any) : any[]{
+  const found: any[] = []
   if (!isDirectory(dirPath)) return found
   for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue
@@ -145,13 +145,13 @@ function allMarkdownFiles(dirPath) {
   return found
 }
 
-function isValidDate(value) {
+function isValidDate(value: any) {
   if (!DATE_RE.test(value)) return false
   const date = new Date(`${value}T00:00:00Z`)
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-function parseFrontmatter(text) {
+function parseFrontmatter(text: any) {
   const normalized = normalizeText(text)
   const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized)
   if (match === null) return { error: '缺少 frontmatter（文件必须从 --- 开始）' }
@@ -175,29 +175,29 @@ function parseFrontmatter(text) {
   return { fields, keys }
 }
 
-function titleOf(text) {
-  return normalizeText(text).split('\n').find((line) => line.startsWith('# ')) ?? null
+function titleOf(text: any) {
+  return normalizeText(text).split('\n').find((line: any) => line.startsWith('# ')) ?? null
 }
 
-function headerOf(text) {
+function headerOf(text: any) {
   const lines = normalizeText(text).split('\n').slice(0, 12)
-  const index = lines.findIndex((line) => /^>\s*.*状态[：:]/.test(line))
+  const index = lines.findIndex((line: any) => /^>\s*.*状态[：:]/.test(line))
   if (index === -1) return null
   const line = lines[index].replaceAll('**', '').replace(/^>\s*/, '')
   const fields = new Map()
-  for (const segment of line.split(/[｜|]/).map((part) => part.trim()).filter(Boolean)) {
+  for (const segment of line.split(/[｜|]/).map((part: any) => part.trim()).filter(Boolean)) {
     const pair = /^([^：:]+)[：:]\s*(.*)$/.exec(segment)
     if (pair !== null) fields.set(pair[1].trim(), pair[2].trim())
   }
   return { line, fields }
 }
 
-function headToken(value) {
+function headToken(value: any) {
   if (typeof value !== 'string') return ''
   return value.replaceAll('🔒', '').split(/[\s（(]/)[0].trim()
 }
 
-function sectionOf(text, heading) {
+function sectionOf(text: any, heading: any) {
   const normalized = normalizeText(text)
   const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const match = new RegExp(`^##\\s*${escaped}[^\\n]*$`, 'm').exec(normalized)
@@ -207,15 +207,15 @@ function sectionOf(text, heading) {
   return (next === -1 ? rest : rest.slice(0, next)).trim()
 }
 
-function reviewRecorded(text) {
+function reviewRecorded(text: any) {
   return /^审查[：:]\s*(通过|跳过)(?:\s|—|-|$)/m.test(stripFencedCode(text))
 }
 
-function authorizationRecorded(text) {
+function authorizationRecorded(text: any) {
   return /(^|\n)\s*(?:[-*]\s*)?(?:\*\*)?授权[：:]\s*\S/.test(stripFencedCode(text))
 }
 
-function dispositionOf(text) {
+function dispositionOf(text: any) {
   for (const line of normalizeText(text).split('\n')) {
     const clean = line.replaceAll('**', '')
     const match = /^(?:>\s*)?去向[：:]\s*(.+)$/.exec(clean.trim())
@@ -224,7 +224,7 @@ function dispositionOf(text) {
   return null
 }
 
-function dispositionValue(value) {
+function dispositionValue(value: any) {
   if (typeof value !== 'string') return null
   for (const disposition of DISPOSITIONS) {
     if (value === disposition || value.startsWith(`${disposition} `) || value.startsWith(`${disposition}—`)
@@ -234,7 +234,7 @@ function dispositionValue(value) {
   return null
 }
 
-function stripFencedCode(text) {
+function stripFencedCode(text: any) {
   const lines = normalizeText(text).split('\n')
   const output = []
   let fence = null
@@ -256,7 +256,7 @@ function stripFencedCode(text) {
   return output.join('\n')
 }
 
-function markdownLinks(text) {
+function markdownLinks(text: any) {
   const withoutFences = stripFencedCode(text)
   const withoutInline = withoutFences.replace(/`[^`\n]*`/g, '')
   const links = []
@@ -273,11 +273,11 @@ function markdownLinks(text) {
   return links
 }
 
-function markdownLinkTargets(text, sourceFile) {
+function markdownLinkTargets(text: any, sourceFile: any) {
   return markdownLinks(text).map((destination) => resolve(dirname(sourceFile), destination))
 }
 
-function indexProblems(backlogDir, shelf, summary) {
+function indexProblems(backlogDir: any, shelf: any, summary: any) {
   const index = join(backlogDir, shelf.index)
   const indexText = readText(index)
   if (indexText === null) return
@@ -289,14 +289,14 @@ function indexProblems(backlogDir, shelf, summary) {
   }
 }
 
-function activeIssueIndexProblems(backlogDir, summary) {
+function activeIssueIndexProblems(backlogDir: any, summary: any) {
   const index = join(backlogDir, 'issues', 'README.md')
   const indexText = readText(index)
   if (indexText === null) return
   const rows = new Map()
   for (const line of normalizeText(indexText).split('\n')) {
     if (!line.trim().startsWith('|')) continue
-    const cells = line.split('|').slice(1, -1).map((cell) => cell.trim())
+    const cells = line.split('|').slice(1, -1).map((cell: any) => cell.trim())
     if (cells.length < 4) continue
     const link = /^\[[^\]]+\]\(([^)]+)\)$/.exec(cells[0].replaceAll('**', '').replaceAll('`', ''))
     if (link === null) continue
@@ -315,7 +315,7 @@ function activeIssueIndexProblems(backlogDir, summary) {
     const fm = parseFrontmatter(text)
     const header = headerOf(text)
     if (fm.error || header === null) continue
-    const status = fm.fields.get('status') ?? ''
+    const status = fm.fields!.get('status') ?? ''
     const type = headToken(header.fields.get('类型'))
     const tendency = headToken(header.fields.get('结论倾向'))
     if (row.status !== status) {
@@ -330,7 +330,7 @@ function activeIssueIndexProblems(backlogDir, summary) {
   }
 }
 
-function activeBugIndexProblems(backlogDir, summary) {
+function activeBugIndexProblems(backlogDir: any, summary: any) {
   const index = join(backlogDir, 'bugs', 'README.md')
   const indexText = readText(index)
   if (indexText === null) return
@@ -349,7 +349,7 @@ function activeBugIndexProblems(backlogDir, summary) {
   }
 }
 
-function cardNames(dirPath) {
+function cardNames(dirPath: any) {
   if (!isDirectory(dirPath)) return []
   return readdirSync(dirPath, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md')
@@ -357,7 +357,7 @@ function cardNames(dirPath) {
     .sort()
 }
 
-function verifyIssueCard(problem, file, shelfName, allowedStates, backlogDir) {
+function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates: any, backlogDir: any) {
   const text = readText(file)
   if (text === null) {
     problem('无法读取卡片')
@@ -369,10 +369,10 @@ function verifyIssueCard(problem, file, shelfName, allowedStates, backlogDir) {
     problem(`frontmatter 无效：${fm.error}`)
     return
   }
-  if (fm.keys[0] !== 'status' || fm.keys[1] !== 'opened') {
+  if (fm.keys![0] !== 'status' || fm.keys![1] !== 'opened') {
     problem('issue frontmatter 的字段顺序必须是 status、opened')
   }
-  const status = fm.fields.get('status')
+  const status = fm.fields!.get('status')
   if (!status || !allowedStates.has(status)) {
     problem(`issue 状态「${status ?? '缺失'}」不允许出现在 ${shelfName}`)
   }
@@ -382,7 +382,7 @@ function verifyIssueCard(problem, file, shelfName, allowedStates, backlogDir) {
   if (status && ARCHIVED_ISSUE_STATES.has(status) && !shelfName.startsWith('_archived/')) {
     problem('已结/叫停卡必须归档')
   }
-  const opened = fm.fields.get('opened')
+  const opened = fm.fields!.get('opened')
   if (!opened || !isValidDate(opened)) problem('opened 必须是 YYYY-MM-DD')
   if (opened) {
     const dated = /^(\d{4}-\d{2}-\d{2})-/.exec(relative(backlogDir, file).split('/').at(-1) ?? '')
@@ -432,7 +432,7 @@ function verifyIssueCard(problem, file, shelfName, allowedStates, backlogDir) {
     if (!(sectionOf(text, '关闭条件') ?? '').trim()) problem('待落地 需要非空的 ## 关闭条件')
     if (!(sectionOf(text, '落地记录') ?? '').trim()) problem('待落地 需要非空的 ## 落地记录（开工/进行中记录）')
     if (disposition === null) problem('待落地 需要一行 去向：')
-    else if (!['proposed', 'implemented'].includes(dispositionValue(disposition))) {
+    else if (!['proposed', 'implemented'].includes((dispositionValue(disposition) as any))) {
       problem('待落地的 去向 只能是 proposed 或 implemented')
     }
   }
@@ -446,20 +446,20 @@ function verifyIssueCard(problem, file, shelfName, allowedStates, backlogDir) {
     if (!(sectionOf(text, '验收标准') ?? '').trim()) problem('有 ## 落地记录 的已结 issue 需要非空的 ## 验收标准')
     const evidence = issueEvidence(text)
     if (evidence.error) problem(evidence.error)
-    else if (evidence.value.criteria.some((item) => item.result === 'fail' || item.result === 'blocked')) {
+    else if (evidence.value.criteria.some((item: any) => item.result === 'fail' || item.result === 'blocked')) {
       problem('已结 issue 的 issue-evidence 不能有 fail/blocked 判据')
     }
     if (!reviewRecorded(text)) problem('已结 issue 需要 `审查：通过 — …` 或 `审查：跳过 — 理由`')
   }
 }
 
-function fixEvidence(text) {
+function fixEvidence(text: any) {
   const match = /```json\s+fix-evidence\s*\n([\s\S]*?)\n```/.exec(normalizeText(text))
   if (match === null) return { error: '缺少 json fix-evidence 代码块' }
   try {
     const value = JSON.parse(match[1])
     if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'fix-evidence 必须是 JSON 对象' }
-    if (!Array.isArray(value.changes) || value.changes.length === 0 || value.changes.some((item) => typeof item !== 'string' || item.length === 0)) {
+    if (!Array.isArray(value.changes) || value.changes.length === 0 || value.changes.some((item: any) => typeof item !== 'string' || item.length === 0)) {
       return { error: 'fix-evidence.changes 必须是非空字符串数组' }
     }
     for (const key of ['red', 'green']) {
@@ -486,14 +486,14 @@ function fixEvidence(text) {
   }
 }
 
-function issueEvidence(text) {
+function issueEvidence(text: any) {
   const match = /```json\s+issue-evidence\s*\n([\s\S]*?)\n```/.exec(normalizeText(text))
   if (match === null) return { error: '缺少 json issue-evidence 代码块' }
   try {
     const value = JSON.parse(match[1])
     if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'issue-evidence 必须是 JSON 对象' }
     if (!Array.isArray(value.changes) || value.changes.length === 0
-      || value.changes.some((item) => typeof item !== 'string' || item.length === 0)) {
+      || value.changes.some((item: any) => typeof item !== 'string' || item.length === 0)) {
       return { error: 'issue-evidence.changes 必须是非空字符串数组' }
     }
     if (!Array.isArray(value.criteria) || value.criteria.length === 0) {
@@ -512,7 +512,7 @@ function issueEvidence(text) {
       if (typeof gate.command !== 'string' || gate.command.trim() === '') return { error: 'issue-evidence.gates 需要非空 command' }
       if (!Number.isInteger(gate.exit)) return { error: 'issue-evidence.gates 需要整数 exit' }
     }
-    if (!Array.isArray(value.unverified) || value.unverified.some((item) => typeof item !== 'string')) {
+    if (!Array.isArray(value.unverified) || value.unverified.some((item: any) => typeof item !== 'string')) {
       return { error: 'issue-evidence.unverified 必须是字符串数组' }
     }
     return { value }
@@ -521,7 +521,7 @@ function issueEvidence(text) {
   }
 }
 
-function verifyBugCard(problem, file, shelfName, allowedStates, backlogDir, seenBugIds) {
+function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: any, backlogDir: any, seenBugIds: any) {
   const text = readText(file)
   if (text === null) {
     problem('无法读取卡片')
@@ -534,18 +534,18 @@ function verifyBugCard(problem, file, shelfName, allowedStates, backlogDir, seen
     problem(`frontmatter 无效：${fm.error}`)
     return
   }
-  if (fm.keys[0] !== 'status' || fm.keys[1] !== 'severity' || fm.keys[2] !== 'opened' || fm.keys[3] !== 'source') {
+  if (fm.keys![0] !== 'status' || fm.keys![1] !== 'severity' || fm.keys![2] !== 'opened' || fm.keys![3] !== 'source') {
     problem('bug frontmatter 的字段顺序必须是 status、severity、opened、source')
   }
-  const status = fm.fields.get('status')
+  const status = fm.fields!.get('status')
   if (!status || !allowedStates.has(status)) problem(`bug 状态「${status ?? '缺失'}」不允许出现在 ${shelfName}`)
   if (status && ACTIVE_BUG_STATES.has(status) && shelfName.startsWith('_archived/')) problem('活跃状态不能留在归档池')
   if (status && ARCHIVED_BUG_STATES.has(status) && !shelfName.startsWith('_archived/')) problem('已修/待修卡必须归档')
-  const severity = fm.fields.get('severity')
+  const severity = fm.fields!.get('severity')
   if (!['P0', 'P1', 'P2'].includes(severity ?? '')) problem('severity 必须是 P0/P1/P2')
-  const opened = fm.fields.get('opened')
+  const opened = fm.fields!.get('opened')
   if (!opened || !isValidDate(opened)) problem('opened 必须是 YYYY-MM-DD')
-  const source = fm.fields.get('source')
+  const source = fm.fields!.get('source')
   if (!source || !BUG_SOURCES.includes(source)) problem(`source 必须是 ${BUG_SOURCES.join('/')}`)
   const match = BUG_FILE_RE.exec(fileName)
   if (match === null) {
@@ -598,7 +598,7 @@ function verifyBugCard(problem, file, shelfName, allowedStates, backlogDir, seen
   }
 }
 
-function verifyResearch(backlogDir, summary) {
+function verifyResearch(backlogDir: any, summary: any) {
   for (const [relativeDir, active] of [['research', true], ['_archived/research', false]] as const) {
     const root = join(backlogDir, relativeDir)
     for (const slug of directoryNames(root)) {
@@ -613,13 +613,13 @@ function verifyResearch(backlogDir, summary) {
       if (fm.error) {
         summary.problems.push(`${relative(summary.root, page)}: frontmatter 无效：${fm.error}`)
       } else {
-        if (fm.keys[0] !== 'status' || fm.keys[1] !== 'opened') {
+        if (fm.keys![0] !== 'status' || fm.keys![1] !== 'opened') {
           summary.problems.push(`${relative(summary.root, page)}: 研究题名页 frontmatter 顺序必须是 status、opened`)
         }
-        const status = fm.fields.get('status')
+        const status = fm.fields!.get('status')
         const expected = active ? '调研中' : '已定性'
         if (status !== expected) summary.problems.push(`${relative(summary.root, page)}: 研究题状态必须是「${expected}」`)
-        const opened = fm.fields.get('opened')
+        const opened = fm.fields!.get('opened')
         if (!opened || !isValidDate(opened)) summary.problems.push(`${relative(summary.root, page)}: opened 必须是 YYYY-MM-DD`)
         const header = headerOf(text)
         if (header === null) summary.problems.push(`${relative(summary.root, page)}: 缺少 > 状态： 题名行`)
@@ -640,8 +640,8 @@ function verifyResearch(backlogDir, summary) {
         if (materialFm.error) {
           summary.problems.push(`${relative(summary.root, materialPath)}: frontmatter 无效：${materialFm.error}`)
         } else {
-          if (materialFm.fields.has('status')) summary.problems.push(`${relative(summary.root, materialPath)}: 研究材料不能带 status`)
-          if (!materialFm.fields.has('topic') || !materialFm.fields.has('intent')) {
+          if (materialFm.fields!.has('status')) summary.problems.push(`${relative(summary.root, materialPath)}: 研究材料不能带 status`)
+          if (!materialFm.fields!.has('topic') || !materialFm.fields!.has('intent')) {
             summary.problems.push(`${relative(summary.root, materialPath)}: 研究材料需要 topic 与 intent`)
           }
         }
@@ -662,7 +662,7 @@ function verifyResearch(backlogDir, summary) {
   }
 }
 
-function verifyMethods(backlogDir, summary) {
+function verifyMethods(backlogDir: any, summary: any) {
   const methodsDir = join(backlogDir, 'methods')
   const index = join(methodsDir, 'README.md')
   const indexText = readText(index) ?? ''
@@ -680,10 +680,10 @@ function verifyMethods(backlogDir, summary) {
       summary.problems.push(`methods/${name}.md: frontmatter 无效：${fm.error}`)
     } else {
       for (const key of ['name', 'description', 'whenToUse']) {
-        if (!fm.fields.get(key)) summary.problems.push(`methods/${name}.md: 缺少 frontmatter 字段 ${key}`)
+        if (!fm.fields!.get(key)) summary.problems.push(`methods/${name}.md: 缺少 frontmatter 字段 ${key}`)
       }
-      if (fm.fields.get('name') !== name) summary.problems.push(`methods/${name}.md: name 必须等于文件名`)
-      if (fm.fields.has('status')) summary.problems.push(`methods/${name}.md: 方法不设 status`)
+      if (fm.fields!.get('name') !== name) summary.problems.push(`methods/${name}.md: name 必须等于文件名`)
+      if (fm.fields!.has('status')) summary.problems.push(`methods/${name}.md: 方法不设 status`)
     }
   }
   for (const name of markdownFiles(methodsDir)) {
@@ -694,10 +694,12 @@ function verifyMethods(backlogDir, summary) {
   }
 }
 
-function verifyLinks(backlogDir, summary) {
+function verifyLinks(backlogDir: any, summary: any) {
   for (const file of allMarkdownFiles(backlogDir)) {
     const text = readText(file) ?? ''
     for (const target of markdownLinkTargets(text, file)) {
+      const generated = relative(summary.root, target).split(/[\\/]/).includes('_dist')
+      if (generated) continue
       if (!existsSync(target)) {
         summary.problems.push(`${relative(summary.root, file)}: 本地链接目标不存在：${relative(summary.root, target)}`)
       }
@@ -713,13 +715,13 @@ function verifyLinks(backlogDir, summary) {
 export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_DIR) } = {}) {
   const summary = {
     root,
-    problems: [],
+    problems: [] as any[],
     issues: 0,
     bugs: 0,
     methods: 0,
     research: 0,
   }
-  const problem = (message) => summary.problems.push(message)
+  const problem = (message: any) => summary.problems.push((message as any))
   const backlogDir = backlog
   const seenBugIds = new Set()
 
@@ -738,7 +740,7 @@ export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_D
     for (const name of cardNames(dir)) {
       const file = join(dir, name)
       const relativePath = relative(root, file)
-      const cardProblem = (message) => problem(`${relativePath}: ${message}`)
+      const cardProblem = (message: any) => problem(`${relativePath}: ${message}`)
       const canonicalShelf = shelf.dir ?? shelfName
       if (shelf.kind === 'issue') {
         verifyIssueCard(cardProblem, file, canonicalShelf, shelf.states, backlogDir)
@@ -791,7 +793,7 @@ export function nextBugId({ root = REPO_ROOT, backlog = join(root, BACKLOG_DIR) 
   return `BUG-${String(next).padStart(3, '0')}`
 }
 
-function runCli(argv) {
+function runCli(argv: any) {
   const command = argv[2] ?? 'verify'
   if (command === 'verify') {
     const { problems, summary } = verifyBacklog()

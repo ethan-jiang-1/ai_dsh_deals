@@ -19,11 +19,11 @@ const L1_EXTENSIONS = new Set(['.md', '.markdown', '.txt'])
 const MAX_DEPTH = 5
 const COURTESY = /(感谢|问候|礼节|致谢|祝好)/
 
-function hashId(prefix, parts) {
+function hashId(prefix: any, parts: any) {
   return `${prefix}-${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12)}`
 }
 
-function metaValue(data, names) {
+function metaValue(data: any, names: any) {
   for (const name of names) {
     const key = Object.keys(data).find((item) => item.toLowerCase() === name.toLowerCase())
     if (key !== undefined) return data[key]
@@ -31,7 +31,7 @@ function metaValue(data, names) {
   return undefined
 }
 
-function parseFrontmatter(text) {
+function parseFrontmatter(text: any) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const lines = normalized.split('\n')
   if (lines[0]?.trim() !== '---') return { data: {}, body: normalized }
@@ -45,12 +45,12 @@ function parseFrontmatter(text) {
     if (colon === -1) continue
     const key = line.slice(0, colon).trim()
     const value = line.slice(colon + 1).trim().replace(/^(['"])([\s\S]*)\1$/, '$2')
-    if (key !== '') data[key] = value
+    if (key !== '') (data as any)[key] = value
   }
   return { data, body: lines.slice(end + 1).join('\n') }
 }
 
-function normalizeSourceKind(value) {
+function normalizeSourceKind(value: any) {
   const normalized = String(value ?? '').trim().toLowerCase()
   if (['email', 'mail', '邮件'].includes(normalized)) return 'email'
   if (['meeting', '会议', '纪要', '沟通', '拜访'].includes(normalized)) return 'meeting'
@@ -59,7 +59,7 @@ function normalizeSourceKind(value) {
   return null
 }
 
-function inferSourceKind(relativePath, title) {
+function inferSourceKind(relativePath: any, title: any) {
   const text = `${basename(relativePath)} ${title ?? ''}`.toLowerCase()
   if (text.includes('邮件') || text.includes('mail') || text.includes('email')) return 'email'
   if (text.includes('电话') || text.includes('phone') || text.includes('call')) return 'phone'
@@ -67,21 +67,21 @@ function inferSourceKind(relativePath, title) {
   return 'document'
 }
 
-function parseSubstantive(value) {
+function parseSubstantive(value: any) {
   const normalized = String(value ?? '').trim().toLowerCase()
   if (['true', '1', '是', 'yes'].includes(normalized)) return '是'
   if (['false', '0', '否', 'no'].includes(normalized)) return '否'
   return null
 }
 
-function interactionType(sourceKind) {
+function interactionType(sourceKind: any) {
   if (sourceKind === 'email') return '邮件'
   if (sourceKind === 'meeting') return '会议'
   if (sourceKind === 'phone') return '电话'
   return '文本'
 }
 
-function firstHeading(body) {
+function firstHeading(body: any) {
   for (const line of body.split('\n')) {
     const trimmed = line.trim()
     if (/^#{1,6}\s/.test(trimmed)) return trimmed.replace(/^#{1,6}\s+/, '')
@@ -89,34 +89,34 @@ function firstHeading(body) {
   return null
 }
 
-function paragraphsOf(body) {
-  const blocks = body.split(/\n\s*\n/).map((block) => block.trim()).filter((block) => block !== '')
+function paragraphsOf(body: any) {
+  const blocks = body.split(/\n\s*\n/).map((block: any) => block.trim()).filter((block: any) => block !== '')
   const paragraphs = []
   for (const block of blocks) {
     const lines = block.split('\n')
-    const nonHeading = lines.filter((line) => !/^\s*#{1,6}\s/.test(line))
-    const nonEmpty = nonHeading.map((line) => line.trim()).filter((line) => line !== '')
+    const nonHeading = lines.filter((line: any) => !/^\s*#{1,6}\s/.test(line))
+    const nonEmpty = nonHeading.map((line: any) => line.trim()).filter((line: any) => line !== '')
     if (nonEmpty.length === 0) continue
-    if (nonEmpty.every((line) => /^([-*_])\1{2,}$/.test(line))) continue
-    if (nonEmpty.every((line) => /^<!--[\s\S]*-->$/.test(line))) continue
+    if (nonEmpty.every((line: any) => /^([-*_])\1{2,}$/.test(line))) continue
+    if (nonEmpty.every((line: any) => /^<!--[\s\S]*-->$/.test(line))) continue
     paragraphs.push(nonHeading.join('\n').trim())
   }
   return paragraphs
 }
 
-function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data }) {
+function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data }: any) {
   const rows = opportunities?.status === 'read' ? opportunities.rows : []
   const explicitId = metaValue(data, ['opportunityId', '商机ID', '商机'])
   if (explicitId !== undefined && explicitId.trim() !== '') {
     const id = explicitId.trim()
-    const row = rows.find((item) => item.fields.id === id)
+    const row = rows.find((item: any) => item.fields.id === id)
     return row === undefined ? { error: `frontmatter opportunityId 不存在：${id}` } : { id }
   }
   if (opportunities?.status !== 'read') {
     return { error: '没有读到商机表，无法归属 L1 来源' }
   }
   const search = `${basename(relativePath)} ${title ?? ''}`
-  const candidates = rows.filter((row) => {
+  const candidates = rows.filter((row: any) => {
     const fields = row.fields
     if (typeof fields.id !== 'string' || fields.id === '') return false
     if (fields.customer && search.includes(fields.customer)) return true
@@ -127,12 +127,12 @@ function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, tit
     return { error: `无法归属到商机：文件名/标题没有客户名或商机ID（${relativeFromL1}）；可在 frontmatter 写 opportunityId` }
   }
   if (candidates.length > 1) {
-    return { error: `匹配到多个商机（${candidates.map((row) => row.fields.id).join('、')}）；可在 frontmatter 写 opportunityId` }
+    return { error: `匹配到多个商机（${candidates.map((row: any) => row.fields.id).join('、')}）；可在 frontmatter 写 opportunityId` }
   }
   return { id: candidates[0].fields.id }
 }
 
-function parseExport({ text, relativePath, relativeFromL1, opportunities }) {
+function parseExport({ text, relativePath, relativeFromL1, opportunities }: any) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const { data, body } = parseFrontmatter(normalized)
   const date = metaValue(data, ['date', '日期']) ?? /^(\d{4}-\d{2}-\d{2})/.exec(basename(relativePath))?.[1]
@@ -160,9 +160,9 @@ function parseExport({ text, relativePath, relativeFromL1, opportunities }) {
   return { date, sourceKind, substantive, paragraphs, oppId: mapped.id, title }
 }
 
-async function collectFiles(rootDir) {
-  const read = []
-  const skipped = []
+async function collectFiles(rootDir: any) {
+  const read: any[] = []
+  const skipped: any[] = []
   let rootReal
   try {
     rootReal = await realpath(rootDir)
@@ -173,7 +173,7 @@ async function collectFiles(rootDir) {
   try {
     dirReal = await realpath(join(rootDir, L1_DIR))
   } catch (error) {
-    if (error && typeof error === 'object' && error.code === 'ENOENT') return { read, skipped }
+    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { read, skipped }
     return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: `无法读取 L1 目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
   if (!isPathInside(rootReal, dirReal)) {
@@ -187,8 +187,8 @@ async function collectFiles(rootDir) {
   }
   if (!info.isDirectory()) return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: 'L1 路径不是文件夹' }] }
 
-  const files = []
-  async function walk(dir, relativeDir, depth) {
+  const files: any[] = []
+  async function walk(dir: any, relativeDir: any, depth: any) {
     let entries
     try {
       entries = await readdir(dir, { withFileTypes: true })
@@ -235,12 +235,12 @@ async function collectFiles(rootDir) {
  * @param {string} rootDir
  * @param {{ opportunities?: any }} [options]
  */
-export async function loadL1Sources(rootDir, options: any = {}) {
+export async function loadL1Sources(rootDir: any, options: any = {}) {
   const collected = await collectFiles(rootDir)
   const opportunities = options.opportunities
   const sourcesRead = []
   const skipped = [...collected.skipped]
-  const signals = []
+  const signals: any[] = []
   const interactions = []
   let signalRow = 0
   let interactionRow = 0

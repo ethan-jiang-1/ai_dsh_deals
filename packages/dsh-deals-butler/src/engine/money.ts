@@ -177,7 +177,7 @@ export function medianInteger(values: number[]): number | null {
   return divRound(sum, 2)
 }
 
-function groupThousands(digits) {
+function groupThousands(digits: any) {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 

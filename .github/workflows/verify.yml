@@ -1,0 +1,28 @@
+name: Verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.23.0"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "11.28.5"
+      - run: npm install --global @deepseek-ai/dsh@0.3.0-rc.4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:full
+        env:
+          HARNESS_SMOKE_TIMEOUT_MS: "120000"
+          PAGE_SMOKE_TIMEOUT_MS: "120000"
+          DIST_SMOKE_TIMEOUT_MS: "120000"

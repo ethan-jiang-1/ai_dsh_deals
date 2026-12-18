@@ -9,7 +9,7 @@ import { parseBoolean } from './values.ts'
  * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
  * @param {{ stageProbabilitiesBps: Record<string, number> }} rules
  */
-export function parseOpportunityRecord(record, rules) {
+export function parseOpportunityRecord(record: any, rules: any) {
   const fields = record.fields
   const errors = []
   const amount = parseMoneyToCents(fields.amount)
@@ -43,7 +43,7 @@ export function parseOpportunityRecord(record, rules) {
 /**
  * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
  */
-export function parseInteractionRecord(record) {
+export function parseInteractionRecord(record: any) {
   const fields = record.fields
   const errors = []
   const dateMs = parseIsoDate(fields.date)
@@ -69,7 +69,7 @@ export function parseInteractionRecord(record) {
 /**
  * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
  */
-export function parseSignalRecord(record) {
+export function parseSignalRecord(record: any) {
   const fields = record.fields
   const errors = []
   const dateMs = parseIsoDate(fields.date)
@@ -100,7 +100,7 @@ export function parseSignalRecord(record) {
  * @param {(item: T) => string} [idOf]
  * @returns {{ unique: T[], duplicates: { id: string, first: T, duplicate: T }[] }}
  */
-export function dedupeById(items, idOf = (item) => item.id) {
+export function dedupeById(items: any, idOf: any = (item: any) => item.id) {
   const seen = new Map()
   const unique = []
   const duplicates = []

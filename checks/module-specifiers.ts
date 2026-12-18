@@ -7,7 +7,7 @@
  * @param {string} text
  * @returns {string[]}
  */
-export function moduleSpecifiers(text) {
+export function moduleSpecifiers(text: any) {
   return [
     ...String(text).matchAll(/(?:from|import)\s*['"]([^'"]+)['"]/g),
     ...String(text).matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g),

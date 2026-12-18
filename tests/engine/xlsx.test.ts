@@ -16,11 +16,11 @@ import { buildXlsx, inlineRow, worksheetXml } from '../helpers/xlsx.ts'
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 const AS_OF = '2026-12-17'
 
-function sharedCell(reference, index) {
+function sharedCell(reference: any, index: any) {
   return `<c r="${reference}" t="s"><v>${index}</v></c>`
 }
 
-function smallWorkbook(buffer, sheetName) {
+function smallWorkbook(buffer: any, sheetName: any) {
   return readXlsxTable(buffer, { sheetName })
 }
 
@@ -136,8 +136,8 @@ test('xlsx tables take precedence over CSV and report the unused compatibility f
 
     const scan = await runScan(root)
     const target = scan.tables.find((item) => item.name === 'targets')
-    assert.equal(target.format, 'xlsx')
-    assert.equal(target.sheet, '目标')
+    assert.equal(target!.format, 'xlsx')
+    assert.equal(target!.sheet, '目标')
     assert.ok(scan.filesRead.some((item) => item.file === '销售/目标.xlsx' && item.sheet === '目标'))
     assert.ok(scan.filesSkipped.some((item) => item.file === '销售/目标.csv' && /CSV 未使用/.test(item.reason)))
 
@@ -184,7 +184,7 @@ test('demo tables as xlsx produce the same three-question snapshot and xlsx evid
     assert.equal(target.sheet, '目标')
     assert.match(target.locator, /工作表「目标」第 3 行/)
     assert.deepEqual(target.columns, ['A', 'B'])
-    assert.ok(snapshot.overview.sources.read.some((item) => item.file === '销售/目标.xlsx' && item.format === 'xlsx' && item.sheet === '目标'))
+    assert.ok(snapshot.overview.sources.read.some((item: any) => item.file === '销售/目标.xlsx' && item.format === 'xlsx' && item.sheet === '目标'))
 
     const quote = snapshot.quotes.quotes[0]
     const quoteEvidence = quote.evidence[0]

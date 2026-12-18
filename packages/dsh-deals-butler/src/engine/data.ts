@@ -18,7 +18,7 @@ async function fileInfo(rootDir: string, file: string): Promise<any> {
     const info = await stat(join(rootDir, file))
     return { exists: true, info }
   } catch (error) {
-    if (error && typeof error === 'object' && error.code === 'ENOENT') return { exists: false }
+    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { exists: false }
     return { exists: false, error: `无法读取文件信息：${error instanceof Error ? error.message : String(error)}` }
   }
 }
@@ -33,7 +33,7 @@ async function fileInfo(rootDir: string, file: string): Promise<any> {
  * @param {string} name
  */
 export async function loadTable(rootDir: string, name: string): Promise<any> {
-  const spec = TABLE_SPECS[name]
+  const spec = (TABLE_SPECS as any)[name]
   if (spec === undefined) throw new Error(`未知的数据表：${name}`)
   const csvFile = spec.file
   const xlsxFile = xlsxFileOf(spec)
@@ -44,7 +44,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
   if (csvInfo.error !== undefined && !xlsxInfo.exists) return emptyTable(name, csvFile, 'error', csvInfo.error)
 
   let chosen
-  let unusedSources = []
+  let unusedSources: any[] = []
   if (xlsxInfo.exists) {
     chosen = { file: xlsxFile, info: xlsxInfo.info, format: 'xlsx' }
     if (csvInfo.exists) {
@@ -117,7 +117,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
   if (parsed.headers.length === 0) return emptyTable(name, chosen.file, 'error', '文件为空或没有表头', extra)
   const missing = requiredHeaders(name).filter((header) => !parsed.headers.includes(header))
   if (missing.length > 0) return emptyTable(name, chosen.file, 'error', `缺少必需列：${missing.join('、')}`, extra)
-  const duplicateHeaders = parsed.headers.filter((header, index, all) => all.indexOf(header) !== index)
+  const duplicateHeaders = parsed.headers.filter((header: any, index: any, all: any) => all.indexOf(header) !== index)
   if (duplicateHeaders.length > 0) {
     return emptyTable(name, chosen.file, 'error', `表头重复：${[...new Set(duplicateHeaders)].join('、')}`, extra)
   }
@@ -149,9 +149,9 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     modifiedAt: chosen.info.mtime.toISOString(),
     ...(chosen.format === 'xlsx' ? {
       format: 'xlsx',
-      sheet: parsed.sheet ?? sheetName,
-      columnLetters: parsed.columnLetters,
-      warnings: parsed.warnings,
+      sheet: (parsed as any).sheet ?? sheetName,
+      columnLetters: (parsed as any).columnLetters,
+      warnings: (parsed as any).warnings,
     } : {}),
     ...(unusedSources.length > 0 ? { unusedSources } : {}),
   }

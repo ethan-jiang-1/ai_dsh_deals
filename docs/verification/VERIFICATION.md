@@ -1,26 +1,29 @@
 # 验证记录
 
-> 2026-12-18 的阶段一最终验证快照（不是实时指标，计数以复跑命令输出为准）。这里只记实际跑过的证据与没跑到的边界；详细检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 14 张 issue 卡全部归档（0 活跃 / 14 归档）。
+> 本文件是按日期追加的验证日志（不是实时指标，计数以复跑命令输出为准）；较早段落保留当时结论，后续条目覆盖旧状态。当前验证以本段及最新条目为准；详细检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 14 张 issue 卡全部归档（0 活跃 / 14 归档）。
+
+**当前验证（2026-12-18 GAP 收敛）：** 当前验证 DSH/Node 仅在 [current-dsh.json](current-dsh.json) 维护；`tsconfig.json` 全仓 `strict: true` 且 `pnpm typecheck` 为 0 errors；`pnpm check:full` 通过（162 项测试、verify、7 个 gate-negative 反例、隔离 `probe:harness`/`probe:page`/`probe:schedule`、`build:dist` 后 clean-profile TGZ 安装 + 真实页面），`probe:dist` 已移除了“只 dump-config、不跑页面”的旧缺口。无 node_modules/lib/_dist 的临时副本也经过 `pnpm install --frozen-lockfile` 和 `pnpm check:full`；该副本未带 `.git`，所以 tracked-hygiene 由工作树那次同命令覆盖。合同→测试追踪硬门见 [CONTRACT-TEST-MAP.md](CONTRACT-TEST-MAP.md)；读取边界守卫与重载/卸载生命周期测试见上表及对应测试。旧的 rc.2/151 等数字是历史事实，以本段及最新条目为准。
 
 ## 自动检查
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 引擎/工具/客户端/路由/门禁守卫/组件渲染/探针诊断/缺陷报告工具测试 | `pnpm test` | 151 项通过（Node 内置测试运行器） |
-| TypeScript 类型检查 | `pnpm typecheck` | 通过（0 errors；当前迁移基线 `strict=false`，strict 收紧未做） |
+| 引擎/工具/客户端/路由/门禁守卫/组件渲染/探针诊断/缺陷报告工具测试 | `pnpm test` | 162 项通过（Node 内置测试运行器） |
+| TypeScript 类型检查 | `pnpm typecheck` | 通过（0 errors；`tsconfig.json` 已启用 `strict: true`，旧动态边界的显式 `any` 已补注） |
 | TypeScript 构建（主插件 + 探针） | `pnpm build` | 通过；生成 gitignored `lib/`；DSH 使用构建产物 |
-| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、只接受 TypeScript 源文件、新测试文件名 type 段、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、24 个 bug（0 活跃 + 24 已修归档，见 [_backlog/_archived/fixed_bugs/README.md](../../_backlog/_archived/fixed_bugs/README.md)）、12 个 method、3 个 research 题（1 活跃 + 2 归档）通过 |
+| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、合同→测试追踪账、只接受 TypeScript 源文件、新测试文件名 type 段、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、24 个 bug（0 活跃 + 24 已修归档，见 [_backlog/_archived/fixed_bugs/README.md](../../_backlog/_archived/fixed_bugs/README.md)）、12 个 method、3 个 research 题（1 活跃 + 2 归档）、17 条合同追踪通过 |
 | Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（15 篇） |
 | 门禁反例自检（repo 级） | `pnpm gate:negative` | 7 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions、遗留 JS 源文件、无 type 段的新测试文件名）；backlog/notes 反例在 `tests/checks/` |
 | 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；4 个随包 skill 来自 `custom`/`filesystem`；`deals_*` 与只读/技能/schedule/ask-user 工具可见，write/edit/bash 等不可见；项目/用户 root 诱饵未泄漏） |
 | 隔离 harness 的真实页面探针 | `pnpm probe:page` | 通过（经 `tools/harness.ts start` 启动；临时 Chrome profile 打开 URL 后未点侧栏、无自动登录引导遮挡，首屏直接是生意管家；本周三问、演示横幅、数据与口径、风险展开、证据抽屉与原文预览；监测 console/异常与 `/deals-butler/` API 200；仅页面渲染，不是视觉/可用性验收） |
 | 隔离 harness 的 schedule 探针 | `pnpm probe:schedule` | 通过（临时专用 deals 会话；创建三条 weekly RRULE 任务，target 均为同一会话，下次本地时间周一/周三 08:30、周五 16:30 Asia/Shanghai；随后删除，remaining active 0） |
 | 演示三问终端输出 | `node tools/demo.ts --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
-| 发布暂存 | `pnpm build:dist` | 生成 40 个 staging 文件到 `_dist/`（`dsh-deals-butler/`、`dsh-deals-butler-0.1.0.tgz`、README.md、SHA256SUMS）；不对外发布 |
+| 发布暂存 | `pnpm build:dist` | 生成 39 个 staging 文件到 `_dist/`（`dsh-deals-butler/`、`dsh-deals-butler-0.1.0.tgz`、README.md、SHA256SUMS）；不对外发布 |
+| 完整首跑门（四底线） | `pnpm check:full` | `check` + `probe:harness` + `probe:page` + `probe:schedule` + `probe:dist` 全通过；CI 工作流 `.github/workflows/verify.yml` 必跑；TGZ clean-profile 安装 + Web 启动 + `--url` 真实页面探针通过 |
 
-`pnpm check` = `pnpm typecheck` + `pnpm test` + `pnpm verify` + `pnpm gate:negative`；`pnpm test` 会先 `pnpm build`。`probe:harness`/`probe:page`/`probe:schedule` 需要 DSH（页面探针还需要 Chrome），不在 `pnpm check` 里；改 bundle 清单、preset、skills、工具或页面后重跑。`_dist/` 是生成物：已加入 `.gitignore`，`checks/verify.ts` 的 walk 跳过它，不进入 gate；用临时坏链接验证过 verify 不扫描它。
+`pnpm check` = `pnpm typecheck` + `pnpm test` + `pnpm verify` + `pnpm gate:negative`；`pnpm test` 会先 `pnpm build`。`pnpm check:full` = `check` + `probe:harness` + `probe:page` + `probe:schedule` + `probe:dist`，是当前干净首跑/CI 的必过门。`probe:*` 需要 DSH（页面探针还需要 Chrome）；改 bundle 清单、preset、skills、工具或页面后必须重跑。`_dist/` 是生成物：已加入 `.gitignore`，`checks/verify.ts` 的 walk 跳过它，但 `probe:dist` 会重新 build-dist/TGZ 并在 clean-profile 安装启动验证。
 
-2026-12-18 TypeScript 迁移：手写 `.js/.mjs` 源码已全部转为 `.ts`（插件 `src/`、`tests/`、`checks/`、`tools/`、`probes/`）；手写 JS 源文件扫描无残留；`pnpm typecheck`、`pnpm build`、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule`、`pnpm build:dist` 通过。`tsconfig.json` 当前 `strict=false`，原有动态形状用显式 `any` 过渡；严格类型收紧是后续独立工作。决定与取舍见 [TypeScript only Note](../../notes/implemented/process/2026-12-18-typescript-only.md)。
+2026-12-18 TypeScript 迁移（历史；`strict=false` 已被本页“当前验证”段与同日 GAP 收敛覆盖）：手写 `.js/.mjs` 源码已全部转为 `.ts`（插件 `src/`、`tests/`、`checks/`、`tools/`、`probes/`）；手写 JS 源文件扫描无残留；`pnpm typecheck`、`pnpm build`、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule`、`pnpm build:dist` 通过。旧基线是 `strict=false`；GAP 收敛段已把 `tsconfig.json` 切换为 `strict: true` 并复跑 0 errors。决定与取舍见 [TypeScript only Note](../../notes/implemented/process/2026-12-18-typescript-only.md)。
 
 2026-12-18 复跑：`pnpm probe:page` 在默认 demo 数据目录通过；本轮新增的「经 `start` 启动、首屏直接为生意管家、没有自动登录引导遮挡」断言已纳入。此前 xlsx、L1、rules 三个数据目录的页面探针矩阵在本次启动页改动前通过，本轮未重跑，标未验证。
 
@@ -50,7 +53,7 @@
 - **周节奏：** `deals-weekly` skill 与 [OPERATIONS.md](../operations/OPERATIONS.md#每周节奏) 写清专用会话 `this_session`、时间与用户明确要求才创建；`pnpm probe:schedule` 只验证 Host schedule service，不证明真实模型会正确调用 `schedule_create`，也没有替老板创建真实任务。
 - **验收指标：** V0.1 不自动记录点击/采纳、不落本地账本、不做仪表盘；纸面/JSON 模板与只读 `tools/metrics.ts` 见 [ACCEPTANCE-METRICS.md](../operations/ACCEPTANCE-METRICS.md)。真实纸面试验、自动信号与 M3/M4 指标未做。
 - **回放：** 以 [EVIDENCE.md](../design/EVIDENCE.md) 的收窄口径为准：会话内模型可见上下文可重建、来源清单 + 周快照；provider 未返回的 CoT、首页计算、Trajectory live-only 原始值不在会话日志，日志不是防篡改存证。
-- **发布包：** [_dist/README.md](../../_dist/README.md) 是发布暂存说明；包内容按 `package.json` 的 `files` 复制，另有 npm 风格 `dsh-deals-butler-0.1.0.tgz`（`package/` 根），附 `SHA256SUMS`（含 TGZ）；私有仓、无 LICENSE、未对外发布。临时 profile 中目录包与 TGZ 均已安装，TGZ 安装后 `--dump-config` 看到 bundle，Web 启动输出 `dsh web:`；没有在 staged 安装上另跑页面/模型探针。
+- **发布包：** `_dist/README.md`（运行 `pnpm build:dist` 后生成）是发布暂存说明；包内容按 `package.json` 的 `files` 复制，另有 npm 风格 `dsh-deals-butler-0.1.0.tgz`（`package/` 根），附 `SHA256SUMS`（含 TGZ）；私有仓、无 LICENSE、未对外发布。`probe:dist` 在 clean profile 安装 staged TGZ、启动 Web 并用 `--url` 真页面探针验证，详见顶部“当前验证”。
 
 ## 页面截图
 
@@ -69,8 +72,8 @@
 - **验收指标：** 没有自动点击/采纳记录、本地账本、反馈控件/仪表盘；真实纸面试验、谁补实际结果、自动采纳/点击率、M3/M4 的标前命中率/方案人天/报价偏差未做。
 - **真实模型会话：** preset 挂载、工具可见、skill 发现与确定性工具输出已验证；没有执行真实模型回合来证明措辞遵守、注入拒绝或不会编造。真实模型行为仍需真实会话观察。
 - **视觉/可用性：** 深色 1440×1000 页面截图已产出并由 agent 查看；浅色/窄屏、键盘焦点、空态/失败态的真实浏览器走查与真人可用性未做。Plugin Manager 的标题/描述/图标渲染未在真实浏览器中观察。
-- **DSH 版本：** 只在运行中的 `0.3.0-rc.2` 及其安装检查上验证；后续 0.3.x/0.4 需重跑。
-- **只读 fs 的读取范围：** 通用 `read`/`glob`/`grep` 是只读但宿主可达；V0.1 没有工作区读取隔离，只有 `deals_*` 的 `dataDir` 受限。技能/工具来源隔离不等于文件读取隔离；真实会话仍可能被提示注入诱导读取工作区外的文件。
+- **DSH 版本：** 当前验证版本与 Node 要求只有 [current-dsh.json](current-dsh.json) 一处；使用未验证版本需先跑真实安装、探针与页面。
+- **只读 fs 的读取范围：** preset 的 `deals-tools` 已用同步 `ctx.tools.guard` 将通用 `read`/`glob`/`grep`/`read_image` 限制到当前会话工作区并拒绝写工具；`deals_*` 的 `dataDir` 另有同一工作区 containment。真实模型对守卫的遵守仍需真实会话观察，静态/探针证据见 [读取边界守卫测试](../../tests/tools/read-boundary.tooling.test.ts)。
 - **工作区说明是否进入角色指令：** 没有真实模型回合证明工作区 `AGENTS.md`/`CLAUDE.md` 不会进入老板会话指令面；当前依据是 preset 不挂 `agent-instructions`、DSH web 模板基座行 disabled，且门禁会拒绝 preset 补挂。
 - **发布包：** `_dist` 是仓库内暂存，不是公开 npm 包；目录包与 TGZ 均已在临时 profile 中 add、确认 dump-config 与 Web 启动，但没有在 staged 安装上跑页面/模型探针，也没有对外发布。`_dist/SHA256SUMS` 覆盖包内文件与 TGZ，可用本地 `shasum`/`sha256sum` 校验。`_dist/` 不进入 gate。
 

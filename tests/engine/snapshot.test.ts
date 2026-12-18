@@ -26,7 +26,7 @@ test('capturing a snapshot writes a local baseline, refuses to overwrite, and is
     assert.equal(second.status, 'exists')
     assert.equal((await listSnapshots(data)).snapshots.length, 1)
     assert.equal((await latestSnapshotBefore(data, '2026-12-17')).snapshot, null)
-    assert.equal((await latestSnapshotBefore(data, '2026-12-18')).snapshot.file, '快照/2026-12-17.json')
+    assert.equal((await latestSnapshotBefore(data, '2026-12-18')).snapshot!.file, '快照/2026-12-17.json')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -4,6 +4,9 @@
   "description": "Read-only 生意管家 for DSH: turns a deal folder into three evidence-backed answers and a three-question home panel.",
   "private": true,
   "type": "module",
+  "scripts": {
+    "prepack": "pnpm --dir ../.. build"
+  },
   "main": "./lib/host/index.js",
   "exports": {
     ".": "./lib/host/index.js",
@@ -17,15 +20,14 @@
   "files": [
     "lib",
     "presets",
-    "content",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.2",
-    "node": ">=22.19"
+    "dsh": "^0.3.0-rc.4",
+    "node": ">=24.22.3"
   },
   "icon": "./icon.svg",
   "dsh": {

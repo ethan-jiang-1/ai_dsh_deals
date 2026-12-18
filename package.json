@@ -24,6 +24,9 @@
     "probe:page": "pnpm build && node probes/page-smoke.ts",
     "probe:page:inspect": "pnpm build && node probes/page-inspect.ts",
     "check": "pnpm typecheck && pnpm test && pnpm verify && pnpm gate:negative",
+    "check:runtime": "pnpm probe:harness && pnpm probe:page && pnpm probe:schedule",
+    "probe:dist": "pnpm build:dist && node probes/dist-smoke.ts",
+    "check:full": "pnpm check && pnpm check:runtime && pnpm probe:dist",
     "probe:schedule": "pnpm build && node probes/schedule-smoke.ts",
     "metrics": "node tools/metrics.ts",
     "build:dist": "pnpm build && node tools/build-dist.ts"

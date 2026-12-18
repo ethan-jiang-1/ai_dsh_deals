@@ -9,7 +9,7 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const scratch = mkdtempSync(join(tmpdir(), 'deals-gate-negative-'))
 const copy = join(scratch, 'repo')
 
-function copyFilter(source) {
+function copyFilter(source: any) {
   const rel = relative(repoRoot, source)
   if (rel === '') return true
   const normalized = rel.split(sep).join('/')
@@ -22,18 +22,18 @@ function copyFilter(source) {
   return true
 }
 
-function run(args) {
+function run(args: any) {
   return spawnSync(process.execPath, args, { cwd: copy, encoding: 'utf8' })
 }
 
-function runGate(args) {
+function runGate(args: any) {
   const result = run(args)
   if (result.status !== 0) {
     throw new Error(`baseline failed: node ${args.join(' ')}\n${result.stderr ?? ''}`)
   }
 }
 
-function expectFailure(label, file, mutate, args, expected) {
+function expectFailure(label: any, file: any, mutate: any, args: any, expected: any) {
   const target = join(copy, file)
   const original = readFileSync(target, 'utf8')
   let result
@@ -66,35 +66,35 @@ try {
   expectFailure(
     'ROADMAP 待落地计数与活跃卡不一致',
     'docs/product/ROADMAP.md',
-    (text) => text.replace(/卡为 (\d+) 张/, (_, count) => `卡为 ${Number(count) + 1} 张`),
+    (text: any) => text.replace(/卡为 (\d+) 张/, (_: any, count: any) => `卡为 ${Number(count) + 1} 张`),
     ['checks/verify.ts'],
     '当前阶段写待落地卡',
   )
   expectFailure(
     '根 AGENTS.md 超过行数上限',
     'AGENTS.md',
-    (text) => `${text}${'补充行\n'.repeat(20)}`,
+    (text: any) => `${text}${'补充行\n'.repeat(20)}`,
     ['checks/verify.ts'],
     'AGENTS.md 有',
   )
   expectFailure(
     '根 AGENTS.md 没有路由到开发宪章',
     'AGENTS.md',
-    (text) => text.replaceAll('[开发宪章](CHARTER.md)', '').replaceAll('CHARTER.md', ''),
+    (text: any) => text.replaceAll('[开发宪章](CHARTER.md)', '').replaceAll('CHARTER.md', ''),
     ['checks/verify.ts'],
     'AGENTS.md 没有路由到 CHARTER.md',
   )
   expectFailure(
     'bundle 源码引入未声明的外部模块',
     'packages/dsh-deals-butler/src/engine/risks.ts',
-    (text) => `${text}\nimport 'left-pad'\n`,
+    (text: any) => `${text}\nimport 'left-pad'\n`,
     ['checks/verify.ts'],
     '未声明的外部模块',
   )
   expectFailure(
     'preset 启用 agent-instructions',
     'packages/dsh-deals-butler/presets/deals.patch.yml',
-    (text) => text.replace(
+    (text: any) => text.replace(
       '          - id: deals-tools\n',
       "          - id: agent-instructions\n            name: '@deepseek-ai/dsh-agent-instructions'\n          - id: deals-tools\n",
     ),

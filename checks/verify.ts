@@ -11,13 +11,14 @@ import { fileURLToPath } from 'node:url'
 import { parseDocument } from 'yaml'
 import { verifyAgentNotes } from './agent-notes.ts'
 import { verifyBacklog } from './backlog.ts'
+import { verifyContractTestMap } from './contract-map.ts'
 import { verifyTrackedHygiene } from './hygiene.ts'
 import { moduleSpecifiers } from './module-specifiers.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUNDLE = join(ROOT, 'packages', 'dsh-deals-butler')
 const problems = []
-const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value) => value }
+const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value: any) => value }
 const AGENTS_MAX_LINES = 80
 const AGENTS_MAX_BYTES = 10 * 1024
 const AGENTS_SUBDIR_MAX_LINES = 80
@@ -56,11 +57,11 @@ const ROOT_AGENTS_LINKS = [
   'CHARTER.md',
 ]
 
-function fail(message) {
+function fail(message: any) {
   problems.push(message)
 }
 
-function read(file) {
+function read(file: any) {
   try {
     return readFileSync(file, 'utf8')
   } catch {
@@ -68,7 +69,7 @@ function read(file) {
   }
 }
 
-function isDir(file) {
+function isDir(file: any) {
   try {
     return statSync(file).isDirectory()
   } catch {
@@ -76,7 +77,7 @@ function isDir(file) {
   }
 }
 
-function jsonFile(file) {
+function jsonFile(file: any) {
   const raw = read(file)
   if (raw === null) {
     fail(`缺少文件：${relative(ROOT, file)}`)
@@ -90,7 +91,7 @@ function jsonFile(file) {
   }
 }
 
-function parseYamlPatch(relativeFile) {
+function parseYamlPatch(relativeFile: any) {
   const text = read(join(ROOT, relativeFile))
   if (text === null) {
     fail(`缺少 YAML patch：${relativeFile}`)
@@ -121,20 +122,20 @@ function parseYamlPatch(relativeFile) {
   return value
 }
 
-function insertedEntry(patch, id) {
+function insertedEntry(patch: any, id: any) {
   for (const row of patch ?? []) {
     if (row === null || typeof row !== 'object' || !Array.isArray(row.insert)) continue
-    const found = row.insert.find((entry) => entry?.id === id)
+    const found = row.insert.find((entry: any) => entry?.id === id)
     if (found !== undefined) return found
   }
   return null
 }
 
-function presetPlugin(config, id) {
-  return Array.isArray(config?.plugins) ? config.plugins.find((plugin) => plugin?.id === id) : undefined
+function presetPlugin(config: any, id: any) {
+  return Array.isArray(config?.plugins) ? config.plugins.find((plugin: any) => plugin?.id === id) : undefined
 }
 
-function validateBundlePatches(manifest) {
+function validateBundlePatches(manifest: any) {
   const patchValue = manifest.dsh?.bundle?.patch
   const patchList = Array.isArray(patchValue) ? patchValue : typeof patchValue === 'string' ? [patchValue] : []
   const normalized = patchList.map((entry) => String(entry).replace(/^\.\//, ''))
@@ -181,7 +182,7 @@ function validateBundlePatches(manifest) {
     return
   }
   const plugins = config.plugins
-  const ids = plugins.map((plugin) => plugin?.id)
+  const ids = plugins.map((plugin: any) => plugin?.id)
   if (new Set(ids).size !== ids.length) fail('preset-deals.config.plugins 存在重复的插件 id')
   for (const required of ['persona', 'time-context', 'tool-fs', 'tool-fs-search', 'skill-filesystem', 'tool-skill', 'tool-schedule', 'tool-ask-user', 'deals-tools', 'compaction']) {
     if (presetPlugin(config, required) === undefined) fail(`preset-deals 缺少子插件 ${required}`)
@@ -222,13 +223,13 @@ function validateBundlePatches(manifest) {
     }
     if (!Array.isArray(compaction.config) || compaction.config.length === 0) fail('preset-deals 的 compaction 缺少子插件列表')
   }
-  const disallowed = plugins.filter((plugin) => /(?:tool-shell|bash|write-file|edit-file|apply-patch)/i.test(plugin?.name ?? ''))
-  if (disallowed.length > 0) fail(`preset-deals 不应挂载写文件或 shell 工具：${disallowed.map((plugin) => plugin.name).join('、')}`)
-  const instructions = plugins.filter((plugin) => /agent-instructions/.test(`${plugin?.id ?? ''} ${plugin?.name ?? ''}`))
+  const disallowed = plugins.filter((plugin: any) => /(?:tool-shell|bash|write-file|edit-file|apply-patch)/i.test(plugin?.name ?? ''))
+  if (disallowed.length > 0) fail(`preset-deals 不应挂载写文件或 shell 工具：${disallowed.map((plugin: any) => plugin.name).join('、')}`)
+  const instructions = plugins.filter((plugin: any) => /agent-instructions/.test(`${plugin?.id ?? ''} ${plugin?.name ?? ''}`))
   if (instructions.length > 0) fail('preset-deals 不得启用 agent-instructions：工作区 AGENTS.md/CLAUDE.md 不能成为角色指令')
 }
 
-function walk(dir, predicate, found = []) {
+function walk(dir: any, predicate: any, found: any[] = []) {
   if (!isDir(dir)) return found
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     // _dist is a generated release artifact (and gitignored); it must not enter the gate.
@@ -236,7 +237,7 @@ function walk(dir, predicate, found = []) {
     if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.harness' || entry.name === '.pnpm-store' || entry.name === 'runtime' || entry.name === 'lib') continue
     const child = join(dir, entry.name)
     if (entry.isDirectory()) walk(child, predicate, found)
-    else if (predicate(child)) found.push(child)
+    else if (predicate(child)) found.push((child as any))
   }
   return found
 }
@@ -279,7 +280,6 @@ function checkManifest() {
     'src/engine',
     'presets/deals.patch.yml',
     'presets/deals/skills',
-    'content',
     'locale',
   ]) {
     if (!existsSync(join(BUNDLE, required))) fail(`bundle 缺少 ${required}`)
@@ -394,7 +394,7 @@ function checkDevSkills() {
   }
 }
 
-function lineCount(text) {
+function lineCount(text: any) {
   const normalized = text.replace(/\r\n?/g, '\n')
   return normalized.endsWith('\n') ? normalized.split('\n').length - 1 : normalized.split('\n').length
 }
@@ -412,7 +412,7 @@ function checkAgents() {
   for (const link of ROOT_AGENTS_LINKS) {
     if (!text.includes(link)) fail(`AGENTS.md 没有路由到 ${link}`)
   }
-  for (const file of walk(ROOT, (candidate) => candidate.endsWith('AGENTS.md'), [])) {
+  for (const file of walk(ROOT, (candidate: any) => candidate.endsWith('AGENTS.md'), [])) {
     const rel = relative(ROOT, file)
     if (rel === 'AGENTS.md') continue
     const content = read(file) ?? ''
@@ -424,7 +424,7 @@ function checkAgents() {
 }
 
 function checkEdges() {
-  const entries = walk(BUNDLE, (file) => file.endsWith('.ts'), [])
+  const entries = walk(BUNDLE, (file: any) => file.endsWith('.ts'), [])
   for (const file of entries) {
     const text = read(file) ?? ''
     const relativeFile = relative(ROOT, file).replaceAll('\\', '/')
@@ -447,7 +447,7 @@ function checkEdges() {
 function checkTypeScriptOnly() {
   const sourceDirs = ['packages', 'tests', 'checks', 'tools', 'probes']
   for (const dir of sourceDirs) {
-    for (const file of walk(join(ROOT, dir), (candidate) => /\.(?:js|mjs|cjs|jsx)$/.test(candidate), [])) {
+    for (const file of walk(join(ROOT, dir), (candidate: any) => /\.(?:js|mjs|cjs|jsx)$/.test(candidate), [])) {
       fail(`项目只接受 TypeScript 源文件；发现遗留 JavaScript：${relative(ROOT, file)}`)
     }
   }
@@ -489,7 +489,7 @@ const LEGACY_UNTYPED_TEST_FILES = new Set([
 const TYPED_TEST_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:unit|contract|client|host|e2e|tooling)\.test\.ts$/
 
 function checkTestNaming() {
-  for (const file of walk(join(ROOT, 'tests'), (candidate) => candidate.endsWith('.test.ts'), [])) {
+  for (const file of walk(join(ROOT, 'tests'), (candidate: any) => candidate.endsWith('.test.ts'), [])) {
     const relativeFile = relative(ROOT, file).replaceAll('\\', '/')
     if (LEGACY_UNTYPED_TEST_FILES.has(relativeFile)) continue
     const name = relativeFile.split('/').at(-1) ?? relativeFile
@@ -516,7 +516,6 @@ function checkLayout() {
     'probes/harness-preset-probe/index.ts',
     'tools/README.md',
     'runtime/README.md',
-    'snapshots/README.md',
     'docs/README.md',
     'docs/product/README.md',
     'docs/design/README.md',
@@ -529,7 +528,7 @@ function checkLayout() {
   ]) {
     if (!existsSync(join(ROOT, file))) fail(`布局缺少 ${file}`)
   }
-  for (const dir of ['packages', 'deals-workspace', 'docs', 'notes', '_backlog', 'checks', 'tests', 'probes', 'tools', 'runtime', 'snapshots', '.agents/skills']) {
+  for (const dir of ['packages', 'deals-workspace', 'docs', 'notes', '_backlog', 'checks', 'tests', 'probes', 'tools', 'runtime', '.agents/skills']) {
     if (!isDir(join(ROOT, dir))) fail(`布局缺少目录 ${dir}/`)
   }
   for (const legacy of ['packages/dsh-deals-butler/index.js', 'packages/dsh-deals-butler/client.js', 'packages/dsh-deals-butler/tools.js', 'packages/dsh-deals-butler/skills', 'examples', 'scripts', 'docs/PRODUCT.md', 'docs/ARCHITECTURE.md', 'docs/DATA-CONTRACT.md', 'docs/EVIDENCE.md', 'docs/OPERATIONS.md', 'docs/ROADMAP.md', 'docs/VERIFICATION.md', 'GLOSSARY.md']) {
@@ -557,7 +556,6 @@ function checkDocsAndData() {
   }
   if (existsSync(join(ROOT, 'docs', 'adr'))) fail('docs/adr 已迁移为 notes；不要保留两套决定记录')
   for (const file of [
-    'packages/dsh-deals-butler/content/README.md',
     'packages/dsh-deals-butler/presets/deals/skills',
   ]) {
     if (!existsSync(join(ROOT, file))) fail(`缺少包内 harness 结构：${file}`)
@@ -579,7 +577,7 @@ function checkDocsAndData() {
   }
 }
 
-function stripFences(text) {
+function stripFences(text: any) {
   const output = []
   let fence = null
   for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
@@ -638,7 +636,7 @@ function checkRoadmapPhase() {
 }
 
 function checkLinks() {
-  const files = walk(ROOT, (file) => file.endsWith('.md'), [])
+  const files = walk(ROOT, (file: any) => file.endsWith('.md'), [])
   for (const file of files) {
     const text = stripFences(read(file) ?? '').replace(/`[^`\n]*`/g, '')
     const pattern = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
@@ -649,6 +647,10 @@ function checkLinks() {
       if (destination.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(destination)) continue
       const clean = destination.split(/[?#]/)[0]
       if (clean === '') continue
+      // _dist is generated, gitignored, and absent in a fresh checkout. A
+      // historical link to its README is valid only after build:dist; do not
+      // make `pnpm check` require generated output before it can run.
+      if (clean.split('/').includes('_dist')) continue
       const target = resolve(dirname(file), clean)
       if (!existsSync(target)) fail(`${relative(ROOT, file)}: 本地链接不存在：${clean}`)
     }
@@ -674,11 +676,13 @@ const notes = verifyAgentNotes(ROOT)
 problems.push(...notes.errors)
 const hygiene = verifyTrackedHygiene({ root: ROOT })
 problems.push(...hygiene.problems)
+const trace = verifyContractTestMap(ROOT)
+problems.push(...trace.problems)
 
 if (problems.length > 0) {
   for (const message of problems) console.error(`✗ ${message}`)
   console.error(`verify: ${problems.length} problem(s)`)
   process.exitCode = 1
 } else {
-  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods)`)
+  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows)`)
 }

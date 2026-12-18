@@ -29,11 +29,11 @@
 
 这里的「不要求老板填表」是指不新增业务录入动作；本地 `原始资料/L1/` 的会议纪要/邮件导出已能由引擎按关键词规则只读派生信号与互动（见 [L1 采证边界](_backlog/_archived/settled_issues/2026-12-17-05-l1-evidence-intake.md)）。邮箱/飞书连接器与真实来源授权仍未接入，所以它还不是端到端零录入的产品。
 
-发布暂存：`pnpm build:dist` 生成 `_dist/`（可安装 bundle 目录、npm 风格 TGZ、发布 README 与 `SHA256SUMS`）；见 [_dist/README.md](_dist/README.md)。私有仓，不对外发布。
+发布暂存：`pnpm build:dist` 生成 `_dist/`（可安装 bundle 目录、npm 风格 TGZ、发布 README 与 `SHA256SUMS`）；`_dist/README.md` 是生成物，运行后读取。私有仓，不对外发布。
 
 ## 快速开始
 
-需要已安装的 DSH（当前按 `0.3.0-rc.2` 验证）与 Node `>=22.19`；本机命令行可用 `pnpm`。源码是 TypeScript，先安装根依赖（构建用 TypeScript，运行时插件无外部依赖）：
+需要已安装的 DSH（当前验证版本读 [current-dsh.json](docs/verification/current-dsh.json)，安装门槛见包清单的 `engines.dsh`）与对应的 Node 要求；本机命令行可用 `pnpm`。源码是 TypeScript，先安装根依赖（构建用 TypeScript，运行时插件无外部依赖）：
 
 ```sh
 pnpm install
@@ -69,7 +69,8 @@ node tools/demo.ts --asOf 2026-12-17
 pnpm install                 # 首次运行：TypeScript 编译器、YAML、React/ReactDOM（插件运行时无依赖）
 pnpm typecheck               # 全部 TS 源的类型检查
 pnpm build                   # 编译插件与探针到 gitignored lib/
-pnpm check                   # typecheck + test + verify + gate-negative 的完整本地门禁
+pnpm check                   # typecheck + test + verify + gate-negative 的快速静态门禁
+pnpm check:full              # check + 真 harness/page/schedule + staged TGZ 的完整首跑门禁
 pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性（需要已安装 DSH）
 pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面渲染探针（需要 DSH 与 Chrome）
 pnpm probe:page --url '<URL>'  # 对已启动的实际 URL 做启动页验证（不另起 harness；需要 Chrome）
@@ -78,7 +79,7 @@ pnpm bug:new ...             # 建缺陷卡（自动取号、写 source、更新
 pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 ```
 
-完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify` 与 `pnpm test` 不能替代真安装与真页面观察；`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。
+完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify`、`pnpm check` 不能替代真安装与真页面观察；`pnpm check:full` 还会跑真实 harness/page/schedule 与 staged TGZ，CI 也跑这一条。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。
 
 ## 为什么是这个结构
 
@@ -101,7 +102,7 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 
 | 路径 | 作用 |
 |---|---|
-| [`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) | 唯一自写插件包；下面再分 host/client/tools/engine/presets/content |
+| [`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) | 唯一自写插件包；下面再分 host/client/tools/engine/presets |
 | `deals-workspace/` | 开发与演示工作区（会话 cwd）；含 `生意管家/` L0 数据 |
 | `docs/` | 现行产品、设计/合同、运营与验证记录；按 `product/`、`design/`、`operations/`、`verification/` 分层，子目录 README 是入口 |
 | `notes/` | DSH 原生 Agent Notes：`proposed/implemented/rejected` × 六类的持久决定、被否决的方案与代价 |
@@ -111,7 +112,6 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 | `probes/` | 运行态探针：`harness-smoke.ts`、`page-smoke.ts` 与 `harness-preset-probe/` |
 | `tools/` | 独立 harness 启动与终端演示 |
 | `runtime/` | 运行残留（harness `DSH_HOME`、日志），gitignored |
-| `snapshots/` | 可回放的证据资产位置（当前仅 README，尚无资产） |
 | `.agents/skills/` | 开发侧技能（`deals-issue-landing`、`deals-bug-fix`、`deals-gates`），和业务 preset 技能隔离 |
 
 插件包内的职责见 [packages/dsh-deals-butler/README.md](packages/dsh-deals-butler/README.md)。
@@ -123,7 +123,7 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 ## 边界
 
 - 只读、只判断；本地文件只写周快照，Host 定时提醒只在用户明确要求时创建。
-- 只读 fs 不是工作区读取隔离：通用 `read`/`glob`/`grep` 可触达 Host 可达文件，只有 `deals_*` 的 `dataDir` 受工作区约束。见 [ARCHITECTURE.md](docs/design/ARCHITECTURE.md)。
+- 通用 `read`/`glob`/`grep` 由会话语义 guard 限制在当前工作区内；写工具被拒绝，`deals_*` 的 `dataDir` 另有工作区校验。见 [ARCHITECTURE.md](docs/design/ARCHITECTURE.md)。
 - 数字必须由代码算，模型不得心算，见 [Agent Note](notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
 - 对外动作只停在内部判断与谈判要点；发邮件、发报价、提交标书必须由人操作。
 - 不做 CRM、不做全自动投标、不管 HR/财务记账；V1 前不做多租户。

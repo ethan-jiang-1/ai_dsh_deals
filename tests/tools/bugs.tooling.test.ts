@@ -133,7 +133,7 @@ test('bug tool stats and title helpers are deterministic', () => {
     assert.equal(stats.active, 1)
     assert.deepEqual(stats.bySeverity, { P0: 1, P1: 0, P2: 0 })
     assert.equal(stats.bySource.runtime, 1)
-    assert.equal(stats.byStatus['排查中'], 1)
+    assert.equal((stats.byStatus as any)['排查中'], 1)
     assert.equal(slugifyTitle('Hello World!'), 'hello-world')
     assert.equal(slugifyTitle('只有中文'), 'bug')
     assert.ok(titleSimilarity('快照重复 ID 最后一行', '快照重复 ID 取最后一行') >= 0.5)

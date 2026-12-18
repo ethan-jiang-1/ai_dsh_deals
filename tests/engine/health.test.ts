@@ -27,23 +27,23 @@ test('M2 demo finds the expected flags and keeps insufficient deals as 待核实
   assert.equal(result.needsVerification[0].opportunityId, 'OPP-1106')
 
   const lanshan = result.opportunities.find((deal) => deal.opportunityId === 'OPP-1102')
-  assert.equal(lanshan.health.label, '危险')
+  assert.equal(lanshan!.health.label, '危险')
   assert.deepEqual(
-    lanshan.risks.filter((risk) => risk.state === '已发现').map((risk) => risk.id),
+    lanshan!.risks.filter((risk) => risk.state === '已发现').map((risk) => risk.id),
     ['stagnation', 'competitor', 'promiseBubble', 'decisionChain'],
   )
-  assert.equal(lanshan.risks.find((risk) => risk.id === 'competitor').confidence, '已证实')
-  assert.ok(lanshan.risks.filter((risk) => risk.state === '已发现').every((risk) => risk.evidence.every((item) => item.verified)))
+  assert.equal((lanshan!.risks.find((risk) => risk.id === 'competitor')! as any).confidence, '已证实')
+  assert.ok(lanshan!.risks.filter((risk) => risk.state === '已发现').every((risk) => (risk as any).evidence.every((item: any) => item.verified)))
 
   const jiangbei = result.opportunities.find((deal) => deal.opportunityId === 'OPP-1101')
-  assert.equal(jiangbei.risks.find((risk) => risk.id === 'pipelineInflation').state, '已发现')
-  assert.equal(jiangbei.risks.find((risk) => risk.id === 'pipelineInflation').confidence, '推断')
+  assert.equal(jiangbei!.risks.find((risk) => risk.id === 'pipelineInflation')!.state, '已发现')
+  assert.equal((jiangbei!.risks.find((risk) => risk.id === 'pipelineInflation')! as any).confidence, '推断')
 
   const haichuan = result.opportunities.find((deal) => deal.opportunityId === 'OPP-1103')
-  assert.equal(haichuan.risks.find((risk) => risk.id === 'keyContact').state, '已发现')
-  assert.equal(haichuan.risks.find((risk) => risk.id === 'decisionChain').state, '待核实')
+  assert.equal(haichuan!.risks.find((risk) => risk.id === 'keyContact')!.state, '已发现')
+  assert.equal(haichuan!.risks.find((risk) => risk.id === 'decisionChain')!.state, '待核实')
   assert.equal(result.evidenceChecks.length, 10)
-  assert.ok(result.evidenceChecks.every((item) => item.failed === 0))
+  assert.ok(result.evidenceChecks.every((item: any) => item.failed === 0))
 })
 
 test('a risk whose original excerpt cannot be verified downgrades to 待核实', async () => {
@@ -63,9 +63,9 @@ test('a risk whose original excerpt cannot be verified downgrades to 待核实',
     ].join('\n'))
     const result = await runHealth(data, { asOf: AS_OF })
     const competitor = result.opportunities[0].risks.find((risk) => risk.id === 'competitor')
-    assert.equal(competitor.state, '待核实')
-    assert.equal(competitor.confidence, '缺失')
-    assert.match(competitor.detail, /未通过校验/)
+    assert.equal(competitor!.state, '待核实')
+    assert.equal((competitor! as any).confidence, '缺失')
+    assert.match(competitor!.detail, /未通过校验/)
     assert.equal(result.flaggedDealCount, 0)
   } finally {
     rmSync(root, { recursive: true, force: true })

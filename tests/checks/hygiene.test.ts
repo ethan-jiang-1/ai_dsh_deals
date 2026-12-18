@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { verifyTrackedHygiene } from '../../checks/hygiene.ts'
 
-function git(root, args) {
+function git(root: any, args: any) {
   const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
 }
 
-function repoWith(files) {
+function repoWith(files: any) {
   const root = mkdtempSync(join(tmpdir(), 'deals-hygiene-'))
   git(root, ['init', '-q'])
   git(root, ['config', 'user.email', 'test@example.invalid'])

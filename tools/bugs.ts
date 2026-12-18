@@ -29,11 +29,11 @@ const SOURCE_LABELS = Object.freeze({
   gate: '既有门禁',
 })
 
-function fail(message) {
+function fail(message: any) {
   throw new Error(message)
 }
 
-function parseFrontmatter(text) {
+function parseFrontmatter(text: any) {
   const match = /^---\n([\s\S]*?)\n---\n/.exec(text.replace(/\r\n?/g, '\n'))
   if (match === null) return null
   const fields = new Map()
@@ -45,25 +45,25 @@ function parseFrontmatter(text) {
   return fields
 }
 
-function readCard(file) {
+function readCard(file: any) {
   const text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n')
   const fields = parseFrontmatter(text)
   if (fields === null) fail(`${file}: 缺少 frontmatter`)
   const titleMatch = /^#\s+BUG-(\d{3,5})[：:]\s*(.+)$/m.exec(text)
   if (titleMatch === null) fail(`${file}: 缺少「# BUG-<NNN>：标题」`)
-  const status = fields.get('status') ?? ''
-  const severity = fields.get('severity') ?? ''
-  const opened = fields.get('opened') ?? ''
-  const source = fields.get('source') ?? ''
+  const status = fields!.get('status') ?? ''
+  const severity = fields!.get('severity') ?? ''
+  const opened = fields!.get('opened') ?? ''
+  const source = fields!.get('source') ?? ''
   if (!['P0', 'P1', 'P2'].includes(severity)) fail(`${file}: severity 无效`)
-  if (!SOURCE_LABELS[source]) fail(`${file}: source 必须是 ${BUG_SOURCES.join('/')}`)
+  if (!(SOURCE_LABELS as any)[source]) fail(`${file}: source 必须是 ${BUG_SOURCES.join('/')}`)
   if (parseIsoDate(opened) === null) fail(`${file}: opened 无效`)
   return {
     file,
     name: file.split('/').at(-1) ?? '',
-    number: titleMatch[1],
-    id: `BUG-${titleMatch[1]}`,
-    title: titleMatch[2].trim(),
+    number: titleMatch![1],
+    id: `BUG-${titleMatch![1]}`,
+    title: titleMatch![2].trim(),
     status,
     severity,
     opened,
@@ -71,7 +71,7 @@ function readCard(file) {
   }
 }
 
-function loadCards(root, directory, { required = false } = {}) {
+function loadCards(root: any, directory: any, { required = false } = {}) {
   const dir = join(root, directory)
   if (!existsSync(dir)) {
     if (required) fail(`缺少 ${directory}`)
@@ -83,15 +83,15 @@ function loadCards(root, directory, { required = false } = {}) {
     .map((name) => readCard(join(dir, name)))
 }
 
-function activeCards(root) {
+function activeCards(root: any) {
   return loadCards(root, ACTIVE_DIR)
 }
 
-function archivedCards(root) {
+function archivedCards(root: any) {
   return ARCHIVED_DIRS.flatMap((directory) => loadCards(root, directory))
 }
 
-export function slugifyTitle(title) {
+export function slugifyTitle(title: any) {
   const slug = String(title)
     .normalize('NFKD')
     .toLowerCase()
@@ -101,11 +101,11 @@ export function slugifyTitle(title) {
   return slug === '' ? 'bug' : slug
 }
 
-function normalizedTitle(title) {
+function normalizedTitle(title: any) {
   return String(title).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 }
 
-export function titleSimilarity(left, right) {
+export function titleSimilarity(left: any, right: any) {
   const a = [...normalizedTitle(left)]
   const b = [...normalizedTitle(right)]
   if (a.length === 0 || b.length === 0) return 0
@@ -119,7 +119,7 @@ export function titleSimilarity(left, right) {
   return (2 * intersection) / (leftSet.size + rightSet.size)
 }
 
-function duplicateCandidates(title, cards) {
+function duplicateCandidates(title: any, cards: any) {
   const exact = []
   const similar = []
   for (const card of cards) {
@@ -133,13 +133,13 @@ function duplicateCandidates(title, cards) {
   return { exact, similar: similar.slice(0, 5) }
 }
 
-function sourceCounts(cards) {
+function sourceCounts(cards: any) {
   const counts = Object.fromEntries(BUG_SOURCES.map((source) => [source, 0]))
   for (const card of cards) counts[card.source] = (counts[card.source] ?? 0) + 1
   return counts
 }
 
-function updateSourceCounts(text, counts) {
+function updateSourceCounts(text: any, counts: any) {
   const lines = text.split('\n')
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
@@ -180,7 +180,7 @@ export function refreshBugIndex(root = REPO_ROOT) {
   return { count: cards.length, bySource: sourceCounts(cards) }
 }
 
-function readBody(options, severity) {
+function readBody(options: any, severity: any) {
   const bodyFile = options['body-file']
   if (bodyFile !== undefined) {
     if (!existsSync(bodyFile)) fail(`body-file 不存在：${bodyFile}`)
@@ -198,12 +198,12 @@ function readBody(options, severity) {
   return `## 症状\n\n${symptom.trim()}\n\n## 分诊与授权\n\n- 严重级：${severity} — 待补\n- 表面 / 边界：待补\n- DSH 不变量：待补\n- 触及面：待补\n- 授权：待补\n\n## 复现\n\n待补。`
 }
 
-function asList(value) {
+function asList(value: any) {
   if (value === undefined) return []
   return Array.isArray(value) ? value : [value]
 }
 
-export function createBug(options, root = REPO_ROOT) {
+export function createBug(options: any, root = REPO_ROOT) {
   const title = typeof options.title === 'string' ? options.title.trim() : ''
   if (title === '' || /[\r\n]/.test(title)) fail('--title 必须是非空单行字符串')
   const severity = options.severity
@@ -264,8 +264,8 @@ export function bugStats(root = REPO_ROOT, { all = false } = {}) {
   const bySeverity = { P0: 0, P1: 0, P2: 0 }
   const byStatus = {}
   for (const card of cards) {
-    bySeverity[card.severity] += 1
-    byStatus[card.status] = (byStatus[card.status] ?? 0) + 1
+    ;(bySeverity as any)[card.severity] += (1 as any)
+    ;(byStatus as any)[card.status] = ((byStatus as any)[card.status] ?? 0) + 1
   }
   return {
     scope: all ? 'active+archived' : 'active',
@@ -291,7 +291,7 @@ new 会分配下一个 BUG 编号、写入 frontmatter（含 source）、更新 
 同一活跃标题默认拒绝新建，标题相近的卡会打印提示。`
 }
 
-async function main(argv) {
+async function main(argv: any) {
   const command = argv[0]
   if (!['new', 'index', 'stats'].includes(command)) {
     console.error(usage())

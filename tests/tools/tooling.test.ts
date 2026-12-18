@@ -10,11 +10,14 @@ import { apply as applyHost, resolveDataDir } from '../../packages/dsh-deals-but
 const WORKSPACE = fileURLToPath(new URL('../../deals-workspace/', import.meta.url))
 
 function mockContext(config = {}) {
-  const tools = []
+  const tools: any[] = []
   const ctx = {
     tools: {
-      register(tool) {
+      register(tool: any) {
         tools.push(tool)
+        return () => {}
+      },
+      guard() {
         return () => {}
       },
     },
@@ -28,7 +31,7 @@ function mockContext(config = {}) {
   return tools
 }
 
-function execute(tool, args = {}) {
+function execute(tool: any, args = {}) {
   return tool.execute(args, { agent: {}, signal: new AbortController().signal })
 }
 
@@ -75,7 +78,7 @@ test('tool input validation rejects unknown keys and escaping data directories',
   await assert.rejects(() => execute(scan, { dataDir: 1 }), /必须是字符串/)
 })
 
-function minimalDataDir(root) {
+function minimalDataDir(root: any) {
   const dataDir = join(root, 'company')
   mkdirSync(join(dataDir, '销售'), { recursive: true })
   writeFileSync(join(dataDir, '销售/目标.csv'), '季度,目标金额\n2026Q4,123456789\n')
@@ -92,13 +95,13 @@ test('DEALS_DATA_DIR is the shared admin default between the Host route and sess
     const scan = tools.find((tool) => tool.name === 'deals_scan')
     const value = await execute(scan)
     assert.equal(value.dataDir, dataDir)
-    assert.equal(value.tables.find((table) => table.name === 'targets').status, 'read')
+    assert.equal(value.tables.find((table: any) => table.name === 'targets').status, 'read')
     assert.equal(resolveDataDir({}), dataDir)
 
     const routes = new Map()
     applyHost({
-      effect(fn) { fn() },
-      webServer: { register(value) { routes.set(value.path, value); return () => {} } },
+      effect(fn: any) { fn() },
+      webServer: { register(value: any) { routes.set(value.path, value); return () => {} } },
     }, {})
     const response = await routes.get('/deals-butler/snapshot').resource(new Request('http://localhost/deals-butler/snapshot'), { principal: { kind: 'owner' } })
     const payload = await response.json()
@@ -126,7 +129,7 @@ test('preset config beats DEALS_DATA_DIR and an explicit in-workspace dataDir be
 
     const explicit = await execute(configured.find((tool) => tool.name === 'deals_scan'), { dataDir: '生意管家' })
     assert.notEqual(explicit.dataDir, realpathSync(configDir))
-    assert.equal(explicit.tables.find((table) => table.name === 'targets').status, 'read')
+    assert.equal(explicit.tables.find((table: any) => table.name === 'targets').status, 'read')
   } finally {
     if (previous === undefined) delete process.env.DEALS_DATA_DIR
     else process.env.DEALS_DATA_DIR = previous

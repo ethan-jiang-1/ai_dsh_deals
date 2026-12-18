@@ -30,7 +30,7 @@ function makeData(files: Record<string, string>) {
   return { root, data }
 }
 
-function baseFiles(opportunities, signals = [], interactions = []) {
+function baseFiles(opportunities: any, signals: any[] = [], interactions: any[] = []) {
   return {
     '销售/商机表.csv': `${OPP_HEADER}\n${opportunities.join('\n')}\n`,
     '销售/互动态.csv': `${INTERACTION_HEADER}\n${interactions.join('\n')}${interactions.length > 0 ? '\n' : ''}`,
@@ -51,10 +51,10 @@ test('malformed relevant signal rows downgrade competitor and promise risks inst
     const risks = result.opportunities[0].risks
     const competitor = risks.find((risk) => risk.id === 'competitor')
     const promise = risks.find((risk) => risk.id === 'promiseBubble')
-    assert.equal(competitor.state, '待核实')
-    assert.match(competitor.detail, /无法解析/)
-    assert.equal(promise.state, '待核实')
-    assert.match(promise.detail, /尚未解析清楚/)
+    assert.equal(competitor!.state, '待核实')
+    assert.match(competitor!.detail, /无法解析/)
+    assert.equal(promise!.state, '待核实')
+    assert.match(promise!.detail, /尚未解析清楚/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -69,14 +69,14 @@ test('decision-chain priority: a known missing side wins over an unknown side', 
   try {
     const result = await runHealth(data, { asOf: AS_OF })
     const byId = new Map(result.opportunities.map((item) => [item.opportunityId, item]))
-    const missing = byId.get('OPP-F').risks.find((risk) => risk.id === 'decisionChain')
-    const unknown = byId.get('OPP-U').risks.find((risk) => risk.id === 'decisionChain')
-    const clear = byId.get('OPP-T').risks.find((risk) => risk.id === 'decisionChain')
-    assert.equal(missing.state, '已发现')
-    assert.match(missing.detail, /拍板人/)
-    assert.match(missing.detail, /预算口字段未知/)
-    assert.equal(unknown.state, '待核实')
-    assert.equal(clear.state, '未见异常')
+    const missing = byId.get('OPP-F')!.risks.find((risk) => risk.id === 'decisionChain')
+    const unknown = byId.get('OPP-U')!.risks.find((risk) => risk.id === 'decisionChain')
+    const clear = byId.get('OPP-T')!.risks.find((risk) => risk.id === 'decisionChain')
+    assert.equal(missing!.state, '已发现')
+    assert.match(missing!.detail, /拍板人/)
+    assert.match(missing!.detail, /预算口字段未知/)
+    assert.equal(unknown!.state, '待核实')
+    assert.equal(clear!.state, '未见异常')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -98,10 +98,10 @@ test('evidence cannot point back to a contract table or a local snapshot', async
     const risks = result.opportunities[0].risks
     const competitor = risks.find((risk) => risk.id === 'competitor')
     const keyContact = risks.find((risk) => risk.id === 'keyContact')
-    assert.equal(competitor.state, '待核实')
-    assert.match(competitor.detail, /中间表或本地快照/)
-    assert.equal(keyContact.state, '待核实')
-    assert.match(keyContact.detail, /中间表或本地快照/)
+    assert.equal(competitor!.state, '待核实')
+    assert.match(competitor!.detail, /中间表或本地快照/)
+    assert.equal(keyContact!.state, '待核实')
+    assert.match(keyContact!.detail, /中间表或本地快照/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -117,12 +117,12 @@ test('valid document evidence adds bytes and sha256 to the source list', async (
   })
   try {
     const result = await runHealth(data, { asOf: AS_OF })
-    assert.equal(result.opportunities[0].risks.find((risk) => risk.id === 'competitor').state, '已发现')
+    assert.equal(result.opportunities[0].risks.find((risk) => risk.id === 'competitor')!.state, '已发现')
     const source = result.sources.read.find((item) => item.file === '原始资料/valid.md')
     assert.ok(source, 'the valid evidence source should be listed')
     assert.equal(typeof source.bytes, 'number')
     assert.match(source.sha256, /^[0-9a-f]{64}$/)
-    assert.ok(result.evidenceChecks.some((item) => item.file === '原始资料/valid.md' && item.failed === 0))
+    assert.ok(result.evidenceChecks.some((item: any) => item.file === '原始资料/valid.md' && item.failed === 0))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -150,8 +150,8 @@ test('symlinked table files and evidence sources are rejected instead of escapin
 
     const health = await runHealth(data, { asOf: AS_OF })
     const competitor = health.opportunities[0].risks.find((risk) => risk.id === 'competitor')
-    assert.equal(competitor.state, '待核实')
-    assert.match(competitor.detail, /符号链接/)
+    assert.equal(competitor!.state, '待核实')
+    assert.match(competitor!.detail, /符号链接/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -185,8 +185,8 @@ test('overview and quote outputs carry rulesSource/rulesWarnings and render them
     const quotes = await runQuotes(data, { asOf: AS_OF })
     for (const result of [overview, health, quotes]) {
       assert.equal(result.rulesSource.status, 'read')
-      assert.ok(result.rulesWarnings.some((warning) => warning.includes('risk.stagnationDays')))
-      assert.ok(result.rulesWarnings.some((warning) => warning.includes('unknownKey')))
+      assert.ok(result.rulesWarnings.some((warning: any) => warning.includes('risk.stagnationDays')))
+      assert.ok(result.rulesWarnings.some((warning: any) => warning.includes('unknownKey')))
     }
     for (const text of [renderOverview(overview), renderHealth(health), renderQuotes(quotes)]) {
       assert.match(text, /规则/)
@@ -207,7 +207,7 @@ test('duplicate opportunity IDs are deduped first-row-wins and reported by overv
   try {
     const overview = await runOverview(data, { asOf: AS_OF })
     assert.equal(overview.figures.highConfidenceCents, 100000000)
-    assert.ok(overview.unknowns.some((item) => item.item === '商机表' && /重复/.test(item.reason)))
+    assert.ok(overview.unknowns.some((item: any) => item.item === '商机表' && /重复/.test(item.reason)))
 
     const health = await runHealth(data, { asOf: AS_OF })
     assert.equal(health.opportunities.length, 1)
@@ -243,9 +243,9 @@ test('quote bounds isolate a bad row and a no-finite-solution quote still render
     assert.equal(result.quotes.length, 2)
     assert.ok(result.invalidQuotes.some((item) => item.quoteId === 'Q-BAD' && /含税报价/.test(item.reason)))
     const noSolutionQuote = result.quotes.find((item) => item.quoteId === 'Q-NOSOL')
-    assert.equal(noSolutionQuote.floorPriceCents, null)
-    assert.ok(noSolutionQuote.unknowns.some((item) => item.item === '报价底线'))
-    assert.equal(result.quotes.find((item) => item.quoteId === 'Q-GOOD').verdict, '能接')
+    assert.equal(noSolutionQuote!.floorPriceCents, null)
+    assert.ok(noSolutionQuote!.unknowns.some((item) => item.item === '报价底线'))
+    assert.equal(result.quotes.find((item) => item.quoteId === 'Q-GOOD')!.verdict, '能接')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -254,8 +254,8 @@ test('quote bounds isolate a bad row and a no-finite-solution quote still render
 test('floor and target prices are the lowest integer cents that meet their margins', async () => {
   const result = await runQuotes(DEMO, { asOf: AS_OF })
   const quote = result.quotes[0]
-  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents }).grossMarginBps >= quote.floorMarginBps)
-  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents - 1 }).grossMarginBps < quote.floorMarginBps)
-  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.targetPriceCents }).grossMarginBps >= quote.targetMarginBps)
-  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.targetPriceCents - 1 }).grossMarginBps < quote.targetMarginBps)
+  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents }).grossMarginBps! >= quote.floorMarginBps)
+  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents! - 1 }).grossMarginBps! < quote.floorMarginBps)
+  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.targetPriceCents }).grossMarginBps! >= quote.targetMarginBps)
+  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.targetPriceCents! - 1 }).grossMarginBps! < quote.targetMarginBps)
 })

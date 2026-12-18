@@ -5,28 +5,28 @@ import { formatCents, mulDivRound, parseMoneyToCents } from './money.ts'
 import { dedupeById, parseOpportunityRecord } from './records.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
 
-function unknown(item, reason, needed = '') {
+function unknown(item: any, reason: any, needed = '') {
   return { item, reason, needed }
 }
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
 const MIN_SAFE_BIG = -MAX_SAFE_BIG
 
-function safeNumber(value) {
+function safeNumber(value: any) {
   return value <= MAX_SAFE_BIG && value >= MIN_SAFE_BIG ? Number(value) : null
 }
 
-function signedConfidence(partial) {
+function signedConfidence(partial: any) {
   return partial ? '推断' : '已证实'
 }
 
-function parseContracts(table, quarter) {
+function parseContracts(table: any, quarter: any) {
   const result = {
-    signedCents: null,
+    signedCents: null as number | null,
     overflow: false,
     partial: false,
-    evidence: [],
-    problems: [],
+    evidence: [] as any[],
+    problems: [] as any[],
   }
   if (table.status !== 'read') return result
   let signedBig = 0n
@@ -35,19 +35,19 @@ function parseContracts(table, quarter) {
     const amount = parseMoneyToCents(record.fields.amount)
     if (date === null || !amount.ok) {
       result.partial = true
-      result.problems.push(`第 ${record.rowNumber} 行${date === null ? '签约日无效' : ''}${date === null && !amount.ok ? '，' : ''}${!amount.ok ? `合同金额无法解析：${amount.reason}` : ''}`)
+      result.problems.push((`第 ${record.rowNumber} 行${date === null ? '签约日无效' : ''}${date === null && !amount.ok ? '，' : ''}${!amount.ok ? `合同金额无法解析：${amount.reason}` : ''}` as any))
       continue
     }
     if (!isInQuarter(date, quarter)) continue
-    signedBig += BigInt(amount.value)
-    result.evidence.push(tableEvidence(table, record, { columns: ['合同ID', '签约日', '合同金额'] }))
+    signedBig += BigInt((amount.value as any))
+    result.evidence.push((tableEvidence(table, record, { columns: ['合同ID', '签约日', '合同金额'] }) as any))
   }
   result.signedCents = safeNumber(signedBig)
   if (result.signedCents === null) result.overflow = true
   return result
 }
 
-function parseReceivables(table, quarter, asOf) {
+function parseReceivables(table: any, quarter: any, asOf: any) {
   if (table.status !== 'read') return { available: false, reason: `未读到 ${table.file}：${table.reason}`, rows: [] }
   let dueBig = 0n
   let receivedBig = 0n
@@ -64,10 +64,10 @@ function parseReceivables(table, quarter, asOf) {
       continue
     }
     if (!isInQuarter(dueDate, quarter)) continue
-    const outstanding = BigInt(dueAmount.value) - BigInt(receivedAmount.value)
+    const outstanding = BigInt((dueAmount.value as any)) - BigInt((receivedAmount.value as any))
     const positiveOutstanding = outstanding > 0n ? outstanding : 0n
-    dueBig += BigInt(dueAmount.value)
-    receivedBig += BigInt(receivedAmount.value)
+    dueBig += BigInt((dueAmount.value as any))
+    receivedBig += BigInt((receivedAmount.value as any))
     outstandingBig += positiveOutstanding
     if (record.fields.dueDate < asOf && positiveOutstanding > 0n) overdueBig += positiveOutstanding
     evidence.push(tableEvidence(table, record, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] }))
@@ -90,7 +90,7 @@ function parseReceivables(table, quarter, asOf) {
   }
 }
 
-function weeklyChanges(parsedOpportunities, opportunitiesTable, snapshot, asOf) {
+function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapshot: any, asOf: any) {
   if (opportunitiesTable.status !== 'read') {
     return {
       available: false,
@@ -160,7 +160,7 @@ function weeklyChanges(parsedOpportunities, opportunitiesTable, snapshot, asOf) 
  * @param {{ tables: Record<string, any>, rules: any, sources: { read: any[], skipped: any[] } }} context
  * @param {{ asOf: string, quarter: string, snapshot?: any }} options
  */
-export function computeOverview(context, options): any {
+export function computeOverview(context: any, options: any): any {
   const asOf = normalizeAsOf(options.asOf)
   const quarterInfo = parseQuarter(options.quarter ?? quarterOfDate(asOf).label)
   const { targets, opportunities, contracts, receivables } = context.tables
@@ -169,11 +169,11 @@ export function computeOverview(context, options): any {
   const unknowns = []
 
   let targetCents = null
-  let targetEvidence = []
+  let targetEvidence: any[] = []
   if (targets.status !== 'read') {
     unknowns.push(unknown('本季目标', `未读到 ${targets.file}：${targets.reason}`, '补充季度目标'))
   } else {
-    const matching = targets.rows.filter((record) => record.fields.quarter === quarterInfo.label)
+    const matching = targets.rows.filter((record: any) => record.fields.quarter === quarterInfo.label)
     if (matching.length === 0) {
       unknowns.push(unknown('本季目标', `${targets.file} 中没有 ${quarterInfo.label} 的目标`, '补充本季目标'))
     } else {
@@ -203,7 +203,7 @@ export function computeOverview(context, options): any {
   let parsedOpportunities = []
   let opportunityProblems = []
   if (opportunities.status === 'read') {
-    const parsedAll = opportunities.rows.map((record) => parseOpportunityRecord(record, rules))
+    const parsedAll = opportunities.rows.map((record: any) => parseOpportunityRecord(record, rules))
     const deduped = dedupeById(parsedAll)
     parsedOpportunities = deduped.unique
     if (deduped.duplicates.length > 0) {
@@ -245,7 +245,7 @@ export function computeOverview(context, options): any {
 
   let gapCents = null
   if (targetCents !== null && signedCents !== null && highConfidenceCents !== null) {
-    gapCents = safeNumber(BigInt(targetCents) - BigInt(signedCents) - BigInt(highConfidenceCents))
+    gapCents = safeNumber(BigInt((targetCents as any)) - BigInt(signedCents) - BigInt(highConfidenceCents))
     if (gapCents === null) unknowns.push(unknown('缺口', '缺口金额超出安全整数范围', '核对目标、已签和在途金额'))
   }
 
@@ -309,12 +309,12 @@ export function computeOverview(context, options): any {
     headline = `本季缺口暂时算不出来：缺少${missing.join('、')}。`
   } else if (gapCents > 0) {
     const names = topDeals.map((deal) => deal.name).join('、')
-    headline = `本季目标 ${formatCents(targetCents)}；已签 ${formatCents(signedCents)}，高置信在途 ${formatCents(highConfidenceCents)}，缺口 ${formatCents(gapCents)}。`
+    headline = `本季目标 ${formatCents((targetCents as any))}；已签 ${formatCents((signedCents as any))}，高置信在途 ${formatCents((highConfidenceCents as any))}，缺口 ${formatCents(gapCents)}。`
       + (topDeals.length > 0 ? `缺口候选（按金额，不代表最终会签）：${names}。` : '目前没有可依赖的补口单。')
   } else if (gapCents === 0) {
-    headline = `本季目标 ${formatCents(targetCents)} 已刚好被已签与高置信在途覆盖。`
+    headline = `本季目标 ${formatCents((targetCents as any))} 已刚好被已签与高置信在途覆盖。`
   } else {
-    headline = `本季目标 ${formatCents(targetCents)}；已签 ${formatCents(signedCents)}，高置信在途 ${formatCents(highConfidenceCents)}，已覆盖并多出 ${formatCents(-gapCents)}。`
+    headline = `本季目标 ${formatCents((targetCents as any))}；已签 ${formatCents((signedCents as any))}，高置信在途 ${formatCents((highConfidenceCents as any))}，已覆盖并多出 ${formatCents(-gapCents)}。`
   }
 
   const assumptions = [
@@ -360,7 +360,7 @@ export function computeOverview(context, options): any {
  * @param {string} rootDir
  * @param {{ asOf?: string, quarter?: string }} [options]
  */
-export async function runOverview(rootDir, options: any = {}) {
+export async function runOverview(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const quarter = options.quarter === undefined
     ? quarterOfDate(asOf).label

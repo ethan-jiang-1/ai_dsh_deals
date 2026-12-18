@@ -10,7 +10,7 @@ export class CsvError extends Error {
   /**
    * @param {string} message
    */
-  constructor(message) {
+  constructor(message: any) {
     super(message)
     this.name = 'CsvError'
   }
@@ -26,13 +26,13 @@ export class CsvError extends Error {
  * @param {string} text
  * @returns {{ headers: string[], records: { rowNumber: number, values: string[] }[] }}
  */
-export function parseCsv(text) {
+export function parseCsv(text: any) {
   if (typeof text !== 'string') throw new CsvError('CSV 内容必须是文本')
   let input = text
   if (input.charCodeAt(0) === 0xfeff) input = input.slice(1)
 
-  const records = []
-  let row = []
+  const records: any[] = []
+  let row: any[] = []
   let field = ''
   let inQuotes = false
   let recordNumber = 1
@@ -88,14 +88,14 @@ export function parseCsv(text) {
   if (inQuotes) throw new CsvError(`CSV 第 ${recordNumber} 条记录存在未闭合的引号`)
   if (field !== '' || row.length > 0) pushRecord()
 
-  const headerIndex = records.findIndex((record) => record.values.some((value) => value.trim() !== ''))
+  const headerIndex = records.findIndex((record) => record.values.some((value: any) => value.trim() !== ''))
   if (headerIndex === -1) return { headers: [], records: [] }
 
-  const headers = records[headerIndex].values.map((value) => value.trim())
+  const headers = records[headerIndex].values.map((value: any) => value.trim())
   const rowOffset = records[headerIndex].rowNumber - 1
   const body = []
   for (const record of records.slice(headerIndex + 1)) {
-    if (record.values.every((value) => value.trim() === '')) continue
+    if (record.values.every((value: any) => value.trim() === '')) continue
     const values = record.values.length > headers.length
       ? record.values.slice(0, headers.length)
       : [...record.values, ...Array(headers.length - record.values.length).fill('')]

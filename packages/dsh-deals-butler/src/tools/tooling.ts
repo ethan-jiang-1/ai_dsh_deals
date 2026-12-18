@@ -4,10 +4,62 @@ import { runHealth } from '../engine/health.ts'
 import { runOverview } from '../engine/overview.ts'
 import { runQuotes } from '../engine/quote.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
-import { confineToDirectory, realpathIfExists } from '../engine/safe-path.ts'
+import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
 import { renderHealth, renderOverview, renderQuotes, renderScan, renderSnapshot } from './render.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'
+
+const READ_TOOLS = new Set(['read', 'read_image'])
+const SEARCH_TOOLS = new Set(['glob', 'grep'])
+const MUTATING_TOOLS = new Set(['write', 'edit', 'apply_patch'])
+
+function requestedReadPath(toolName: any, args: any) {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) return undefined
+  if (READ_TOOLS.has(toolName)) {
+    const value = args.file_path
+    return typeof value === 'string' ? value : undefined
+  }
+  if (SEARCH_TOOLS.has(toolName)) {
+    const value = args.path
+    return typeof value === 'string' ? value : undefined
+  }
+  return undefined
+}
+
+/**
+ * Enforce the preset's read-only promise at the tool boundary. The generic
+ * DSH read/search tools may resolve absolute paths and walk symlinks, so a
+ * persona sentence is not enough: deny writes outright and confine reads to
+ * the calling session's committed working directory.
+ *
+ * @param {any} ctx
+ */
+export function createReadBoundaryGuard(ctx: any) {
+  return (exec: any) => {
+    if (MUTATING_TOOLS.has(exec.name)) {
+      return `此 preset 是只读的；${exec.name} 未启用，调用被拒绝。`
+    }
+    if (!READ_TOOLS.has(exec.name) && !SEARCH_TOOLS.has(exec.name)) return undefined
+    const session = exec.agent?.session
+    let workspace
+    try {
+      workspace = session === undefined ? undefined : ctx.workingDirectory.get(session)
+    } catch {
+      workspace = undefined
+    }
+    if (typeof workspace !== 'string' || workspace === '') {
+      return '只读边界：无法确定当前会话工作区，拒绝文件读取。'
+    }
+    const requested = requestedReadPath(exec.name, exec.arguments)
+    if (requested === undefined) return undefined
+    try {
+      confineToDirectorySync(workspace, requested)
+      return undefined
+    } catch {
+      return '只读边界：只能读取当前会话工作区内的文件；该路径越出了工作区。'
+    }
+  }
+}
 
 const DATA_DIR = {
   type: 'string',
@@ -18,7 +70,7 @@ const AS_OF = {
   description: '可选。业务日期 YYYY-MM-DD；省略时为今天。',
 }
 
-function assertArgs(args, allowed) {
+function assertArgs(args: any, allowed: any) {
   if (args === null || typeof args !== 'object' || Array.isArray(args)) {
     throw new Error('工具参数必须是一个对象')
   }
@@ -27,7 +79,7 @@ function assertArgs(args, allowed) {
   }
 }
 
-function optionalString(args, key) {
+function optionalString(args: any, key: any) {
   const value = args[key]
   if (value === undefined) return undefined
   if (typeof value !== 'string') throw new Error(`${key} 必须是字符串`)
@@ -35,7 +87,7 @@ function optionalString(args, key) {
   return trimmed === '' ? undefined : trimmed
 }
 
-async function dataRoot({ ctx, exec, args, config }) {
+async function dataRoot({ ctx, exec, args, config }: any) {
   const base = exec.agent === undefined
     ? process.cwd()
     : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
@@ -69,21 +121,21 @@ async function dataRoot({ ctx, exec, args, config }) {
   }
 }
 
-function textResult(text) {
+function textResult(text: any) {
   return [{ type: 'text', text }]
 }
 
-function readTool({ name, description, parameters, render, run, allowed, concurrencySafe = true }) {
+function readTool({ name, description, parameters, render, run, allowed, concurrencySafe = true }: any) {
   return {
     name,
     description,
     parameters,
     output: {
       schema: { type: 'object' },
-      render: (_args, value) => textResult(render(value)),
+      render: (_args: any, value: any) => textResult(render(value)),
     },
     ...(concurrencySafe ? { isConcurrencySafe: () => true } : {}),
-    async execute(args, exec) {
+    async execute(args: any, exec: any) {
       assertArgs(args, allowed)
       return run(args, exec)
     },
@@ -95,8 +147,9 @@ function readTool({ name, description, parameters, render, run, allowed, concurr
  * @param {import('node:module').ModuleContext | any} ctx
  * @param {{ dataDir?: string }} [config]
  */
-export function registerTools(ctx, config = {}) {
-  const register = (tool) => ctx.tools.register(tool)
+export function registerTools(ctx: any, config = {}) {
+  const register = (tool: any) => ctx.tools.register(tool)
+  ctx.tools.guard(createReadBoundaryGuard(ctx))
 
   register(readTool({
     name: 'deals_scan',
@@ -108,7 +161,7 @@ export function registerTools(ctx, config = {}) {
       additionalProperties: false,
     },
     render: renderScan,
-    run: async (args, exec) => {
+    run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
       return runScan(root)
     },
@@ -128,7 +181,7 @@ export function registerTools(ctx, config = {}) {
       additionalProperties: false,
     },
     render: renderOverview,
-    run: async (args, exec) => {
+    run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
       return runOverview(root, {
         asOf: optionalString(args, 'asOf'),
@@ -151,7 +204,7 @@ export function registerTools(ctx, config = {}) {
       additionalProperties: false,
     },
     render: renderHealth,
-    run: async (args, exec) => {
+    run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const opportunityId = optionalString(args, 'opportunityId')
       const result = await runHealth(root, { asOf: optionalString(args, 'asOf'), opportunityId })
@@ -176,7 +229,7 @@ export function registerTools(ctx, config = {}) {
       additionalProperties: false,
     },
     render: renderQuotes,
-    run: async (args, exec) => {
+    run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const quoteId = optionalString(args, 'quoteId')
       const result = await runQuotes(root, { asOf: optionalString(args, 'asOf'), quoteId })
@@ -201,7 +254,7 @@ export function registerTools(ctx, config = {}) {
     },
     render: renderSnapshot,
     concurrencySafe: false,
-    run: async (args, exec) => {
+    run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
       return captureSnapshot(root, normalizeAsOf(optionalString(args, 'asOf')))
     },

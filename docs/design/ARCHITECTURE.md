@@ -24,7 +24,7 @@ src/engine/{csv,dates,money,rules,data,snapshot}.ts
 
 ## DSH 落点
 
-路径约定：本节与「DSH 原生维度全表」中，`src/…`、`presets/…`、`content/…`、`cordis.patch.yml` 指 `packages/dsh-deals-butler/` 包内路径；`tools/…`、`runtime/…`、`deals-workspace/` 等指仓库根；写全 `packages/…` 的也照常从仓库根算。
+路径约定：本节与「DSH 原生维度全表」中，`src/…`、`presets/…`、`cordis.patch.yml` 指 `packages/dsh-deals-butler/` 包内路径；`tools/…`、`runtime/…`、`deals-workspace/` 等指仓库根；写全 `packages/…` 的也照常从仓库根算。
 
 **源码与构建：** 仓库手写源码、测试、工具与探针只用 TypeScript（`.ts`/`.d.ts`），不提交手写 `.js/.mjs/.cjs`。插件的 `src/` 通过 `tsconfig.build.json` 编译到 gitignored 的 `lib/`，包清单的 `main`/`exports` 指向 `lib/*.js`；探针包也各自编译到 `lib/`。`pnpm build` 生成这些构建产物，`pnpm typecheck` 检查全部 TS；root `package.json` 的 harness/probe 脚本会先构建。详见 [TypeScript only Note](../../notes/implemented/process/2026-12-18-typescript-only.md)。
 
@@ -42,7 +42,7 @@ src/engine/{csv,dates,money,rules,data,snapshot}.ts
 
 ## DSH 原生维度全表
 
-原生形态以运行版本 `0.3.0-rc.2` 与 `dsh-doc` skill 为准；本表说明本仓怎么用这些维度，以及哪些行不能被随手改掉。
+原生形态以 [当前验证版本](../verification/current-dsh.json) 与 `dsh-doc` skill 为准；本表说明本仓怎么用这些维度，以及哪些行不能被随手改掉。
 
 | 维度 | 本仓落点 | 作用与边界 |
 |---|---|---|
@@ -50,15 +50,15 @@ src/engine/{csv,dates,money,rules,data,snapshot}.ts
 | agent preset | `presets/deals.patch.yml` 的 `preset-deals` 行（`@deepseek-ai/dsh-agent-preset`） | `id: deals`、名称「生意管家」、排序；DSH 无 patch 继承，角色要用的子插件必须自包含。 |
 | persona | preset 内 `persona` 的 `config.prefix` | 只写角色边界、回答方式与红线；数据口径、算法和规则正文留在 docs/skills/tools，不靠 persona 复述。 |
 | 时间感 | preset 内 `time-context`（`@deepseek-ai/dsh-time-context`） | 按 DSH 默认节流（最小 10 分钟刷新间隔）注入时间读数；当前 preset 没有设置 `refreshIntervalMs: 0`，不是每步都刷新。不要让模型凭浏览器或记忆猜日期。 |
-| 只读 fs | `tool-fs`（read true、write/edit/applyPatch/readImage false）+ `tool-fs-search` | 会话可以找文件、读文本，不能改文件；但 `read`/`glob`/`grep` 可触达 Host 可达范围，不受会话工作区限制。只有 `deals_*` 的 `dataDir` 强制会话工作区内路径；绝对管理员配置只作受信任默认值。 |
+| 只读 fs | `tool-fs`（read true、write/edit/applyPatch/readImage false）+ `tool-fs-search` + `deals-tools` 的同步 `tools.guard` | 会话可以找文件、读文本，不能改文件；guard 把 `read`/`glob`/`grep`/`read_image` 限在当前会话工作区并显式拒绝写工具。`deals_*` 的 `dataDir` 另有工作区校验；绝对管理员配置只作受信任默认值。 |
 | 工具面 | `deals-tools` → `@local/dsh-deals-butler/tools` → `src/tools/index.ts` | `deals_*` 工具只注册在这个 preset 里；工具输入、计算和渲染由 `src/tools/` 与 `src/engine/` 完成，模型不手算。 |
-| skills | `skill-filesystem` 的 `includeDefaultRoots: false` + `customSkillDirs` → `presets/deals/skills/`；`tool-skill` 按需加载正文 | 角色技能与仓库/用户技能的**发现**隔离；角色 skills 是 preset 独占，`.agents/skills/` 不进入老板会话。`pnpm probe:harness` 在临时项目/用户 root 放诱饵，运行时验证这些默认来源不会泄漏。发现隔离不等于读隔离：通用 `read` 仍可能读取其他文件。DSH 在首个请求前会发送持久 catalog 消息（技能名称+截断描述）；只有正文按需加载，所以要控制技能数量和描述长度。 |
+| skills | `skill-filesystem` 的 `includeDefaultRoots: false` + `customSkillDirs` → `presets/deals/skills/`；`tool-skill` 按需加载正文 | 角色技能与仓库/用户技能的**发现**隔离；角色 skills 是 preset 独占，`.agents/skills/` 不进入老板会话。通用 read/search 又受工作区守卫约束。`pnpm probe:harness` 在临时项目/用户 root 放诱饵，运行时验证这些默认来源不会泄漏。DSH 在首个请求前会发送持久 catalog 消息（技能名称+截断描述）；只有正文按需加载，所以要控制技能数量和描述长度。 |
 | 指令面 | preset 没有 `agent-instructions` 行（当前 DSH web 模板的 Host 基座行也设为 disabled） | 老板工作区的 `AGENTS.md`/`CLAUDE.md` 不注入会话指令；persona 和随包 skills 是受控指令源。不要为了“让工作区说明生效”补挂这个插件；需要时先取得用户授权并做安全评审。 |
 | 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建；它是 Host 会话定时任务，不是业务数据写回。 |
 | compaction | preset 内隔离 `cordis:group`：`compaction-basic`、`command-compact`、`tool-result-pruner`（`thresholdChars` 8192、head 4096、tail 1024） | 给本角色控制长工具输出和上下文压力；`isolate.compaction` / `isolate.toolResultPruner` 让它只作用于这个 preset。不要把它移到全局或随意删除。 |
 | Host 路由 | `src/host/index.ts`：`/deals-butler/snapshot` 与 `/deals-butler/evidence`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；证据原文按 `evidenceId` 从当前快照证据集解析，不接受路径/`dataDir`；`asOf`/`quarter` 查询参数校验，不写回。 |
 | client UI | `src/client/index.ts` + `src/client` 导出 | 注册 `main` 面板与 `sidebar.panellist` 入口；本周三问答案层 → 展开依据 → 证据抽屉 / 数据与口径抽屉；演示数据由 Host 的显式 `demo` 事实标记；只用主题 token 与双语字典，不读本地文件、不注入脚本/iframe。 |
-| 工作区与存储 | `src/engine/data.ts`、`safe-path.ts`、`snapshot.ts`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界。通用 fs 读取仍是宿主可达范围。 |
+| 工作区与存储 | `src/engine/data.ts`、`safe-path.ts`、`snapshot.ts`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界；通用 fs 读由工具守卫限制在会话工作区。 |
 | 独立 harness | `tools/harness.ts`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
 
 ### compaction 为什么保留
@@ -74,7 +74,6 @@ packages/dsh-deals-butler/
   presets/
     deals.patch.yml        agent preset 行：persona、工具、技能、compaction
     deals/skills/          这个角色独占的 skill
-  content/                 随包只读知识（当前无消费者，仅边界说明）
   tsconfig.build.json      TypeScript 构建配置（src → lib）
   lib/                     编译产物（gitignored；DSH 加载）
   src/
@@ -120,7 +119,6 @@ probes/
   harness-preset-probe/     只被 smoke 安装的 preset roster/skill catalog 探针 bundle
 tools/                      独立 harness 启动与演示
 runtime/                    本地运行残留（gitignored；仅 README）
-snapshots/                  可回放的证据资产
 .agents/skills/             开发侧技能目录（与业务 preset 技能隔离）
 ```
 
@@ -144,7 +142,7 @@ snapshots/                  可回放的证据资产
 3. **每条风险要原文。** 只有通过原文摘录校验的证据才能把风险标为已发现；给不出证据的只能标待核实。见 [EVIDENCE.md](EVIDENCE.md)。
 4. **对外动作停在判断。** V0.1 不生成对外报价/邮件/投标文件，不自动创建 schedule。节奏或定时任务只在用户明确要求时才设置。
 
-> **读范围注：** “只读”约束写，不约束读取范围。通用 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束；`skill-filesystem` 的隔离只限制技能发现来源。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
+> **读范围注：** 只在“生意管家”preset 内有效：`deals-tools` 的同步 `ctx.tools.guard` 把通用 `read`/`glob`/`grep`/`read_image` 限在当前会话工作区，并拒绝 `write`/`edit`/`apply_patch`；`deals_*` 的 `dataDir` 另有工作区校验。普通 harness 会话没有这条守卫。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
 
 ## 为什么首页先用 Host 路由
 
@@ -160,7 +158,7 @@ snapshots/                  可回放的证据资产
 
 - `src/tools/index.ts` 只在 `deals` preset 内挂载，因此 `deals_*` 不进入普通 coding/chat 会话。
 - preset 不挂通用写文件工具和 bash；它只有只读 fs/fs-search、时间上下文、persona、技能、schedule、ask-user、`deals_*` 工具（其中 `deals_snapshot` 只写本地 `快照/`）与上述隔离 compaction。完整维度见表。
-- 每个 `deals_*` 工具对 agent 的 `dataDir` 参数只接受当前会话工作区内的路径；管理员在 preset 的 `deals-tools` 行配置中的绝对 `dataDir` 才可指向其他目录。首页路由不接受请求路径；通用 fs 读取不受这个约束，见上方读范围注。
+- 每个 `deals_*` 工具对 agent 的 `dataDir` 参数只接受当前会话工作区内的路径；管理员在 preset 的 `deals-tools` 行配置中的绝对 `dataDir` 才可指向其他目录。首页路由不接受请求路径；通用 fs 读由同一 preset 的 guard 限制在工作区，见上方读范围注。
 - skills 由角色 preset 的 `skill-filesystem` 从 `presets/deals/skills/` 发现，并设 `includeDefaultRoots: false` 与仓库/用户技能隔离；正文按需加载。DSH 会在首个请求前发送一条持久 catalog 消息（技能名称与截断描述），不是 system prompt，但会进入默认上下文。
 
 ## 模型与代码的分工

@@ -10,6 +10,6 @@ export const inject = ['tools', 'workingDirectory']
  * @param {any} ctx
  * @param {{ dataDir?: string }} [config]
  */
-export function apply(ctx, config = {}) {
+export function apply(ctx: any, config = {}) {
   registerTools(ctx, config)
 }

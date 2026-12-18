@@ -5,5 +5,7 @@
 | 文档 | 用途 |
 |---|---|
 | [VERIFICATION.md](VERIFICATION.md) | 最近一次交付验证实际跑过的表面与未验证边界；含首页浏览器检查单 |
+| [current-dsh.json](current-dsh.json) | 当前验证 DSH 版本与 Node 要求的唯一机器可读源 |
+| [CONTRACT-TEST-MAP.md](CONTRACT-TEST-MAP.md) | 核心合同 → 测试/探针的追踪账；`verify` 会检查链接与覆盖 |
 
 验证按表面说：引擎测试、`pnpm verify`、真安装、真会话、真页面是不同证据面；没有浏览器/页面观察就写「视觉未验证」，不把组件测试当成页面已验证。自动门禁见 [checks/README.md](../../checks/README.md) 与 [checks/AGENTS.md](../../checks/AGENTS.md)。

@@ -55,7 +55,7 @@ const RULE_LIMITS = Object.freeze({
   'quote.minHistoricalSamples': { min: 1, max: 100000 },
 })
 
-function isPlainObject(value) {
+function isPlainObject(value: any) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
@@ -90,8 +90,8 @@ function applyOverrides(base: any, patch: any, path: string, warnings: any[]): v
       continue
     }
     if (typeof current === 'number') {
-      const limits = RULE_LIMITS[childPath] ?? { min: 0, max: Number.MAX_SAFE_INTEGER }
-      if (!Number.isSafeInteger(value) || value < limits.min || value > limits.max) {
+      const limits = (RULE_LIMITS as any)[childPath] ?? { min: 0, max: Number.MAX_SAFE_INTEGER }
+      if (!Number.isSafeInteger(value) || (value as any) < limits.min || (value as any) > limits.max) {
         warnings.push(`规则.json 的 ${childPath} 必须是 ${limits.min}–${limits.max} 的整数，已忽略`)
         continue
       }
@@ -109,9 +109,9 @@ function applyOverrides(base: any, patch: any, path: string, warnings: any[]): v
  * @param {unknown} overrides
  * @returns {{ rules: typeof DEFAULT_RULES, warnings: string[] }}
  */
-export function mergeRules(overrides) {
+export function mergeRules(overrides: any) {
   const rules = structuredClone(DEFAULT_RULES)
-  const warnings = []
+  const warnings: any[] = []
   if (!isPlainObject(overrides)) {
     if (overrides !== undefined) warnings.push('规则.json 顶层必须是对象，已使用默认规则')
     return { rules, warnings }
@@ -130,13 +130,13 @@ export function mergeRules(overrides) {
  * @param {string} rootDir
  * @returns {Promise<{ rules: typeof DEFAULT_RULES, warnings: string[], source: { file: string, status: 'read' | 'missing' | 'error', sha256?: string, bytes?: number, modifiedAt?: string, reason?: string } }>}
  */
-export async function loadRules(rootDir) {
+export async function loadRules(rootDir: any) {
   const file = join(rootDir, RULES_FILE)
   let raw
   try {
     raw = await readFile(file, 'utf8')
   } catch (error) {
-    if (error && typeof error === 'object' && error.code === 'ENOENT') {
+    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
       return {
         rules: structuredClone(DEFAULT_RULES),
         warnings: [],

@@ -2,11 +2,11 @@ import { loadTable } from './data.ts'
 import { createEvidenceChecker, readSourceFile } from './evidence.ts'
 import { TABLE_SPECS, xlsxFileOf } from './table-specs.ts'
 
-function failure(code, message) {
+function failure(code: any, message: any) {
   return { ok: false, code, message }
 }
 
-function rowNumberFor(evidence) {
+function rowNumberFor(evidence: any) {
   if (Number.isInteger(evidence.row)) return evidence.row
   const match = /第\s*(\d+)\s*行/.exec(evidence.locator ?? '')
   return match === null ? null : Number.parseInt(match[1], 10)
@@ -55,7 +55,7 @@ export async function readOriginalEvidence(rootDir: string, evidence: any): Prom
       return failure('EVIDENCE_SOURCE_UNAVAILABLE', `表格无法读取：${table.reason ?? '未知原因'}`)
     }
     const rowNumber = rowNumberFor(evidence)
-    const record = rowNumber === null ? undefined : table.rows.find((row) => row.rowNumber === rowNumber)
+    const record = rowNumber === null ? undefined : table.rows.find((row: any) => row.rowNumber === rowNumber)
     if (record === undefined) {
       return failure('EVIDENCE_ROW_NOT_FOUND', `表格里找不到定位行：${evidence.locator ?? '未提供'}`)
     }
@@ -70,7 +70,7 @@ export async function readOriginalEvidence(rootDir: string, evidence: any): Prom
       ...(table.sheet === undefined ? {} : { sheet: table.sheet }),
       row: {
         headers: table.headers,
-        values: table.headers.map((header) => record.raw[header] ?? ''),
+        values: table.headers.map((header: any) => record.raw[header] ?? ''),
         rowNumber: record.rowNumber,
       },
     }

@@ -16,11 +16,11 @@ function fail(message: string): never {
   throw new Error(message)
 }
 
-function normalizeZipName(name) {
+function normalizeZipName(name: any) {
   return name.replaceAll('\\', '/').replace(/^\/+/, '')
 }
 
-function decodeXml(text) {
+function decodeXml(text: any) {
   return String(text).replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (match, code) => {
     if (code === 'amp') return '&'
     if (code === 'lt') return '<'
@@ -39,7 +39,7 @@ function decodeXml(text) {
   })
 }
 
-function decodeXmlText(text) {
+function decodeXmlText(text: any) {
   return decodeXml(String(text).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, value) => value))
 }
 
@@ -53,21 +53,21 @@ function parseAttrs(text: string): Record<string, string> {
   return attrs
 }
 
-function stripExtension(name) {
+function stripExtension(name: any) {
   const index = name.lastIndexOf('.')
   return index === -1 ? name : name.slice(0, index)
 }
 
-function localName(name) {
+function localName(name: any) {
   const index = name.indexOf(':')
   return index === -1 ? name : name.slice(index + 1)
 }
 
-function tagPattern(name, flags = 'g') {
+function tagPattern(name: any, flags = 'g') {
   return new RegExp(`<(?:[A-Za-z0-9]+:)?${name}\\b`, flags)
 }
 
-function findEocd(buffer) {
+function findEocd(buffer: any) {
   if (buffer.length < 22) fail('xlsx 不是有效的 ZIP 文件')
   const start = Math.max(0, buffer.length - 22 - 0xffff)
   for (let offset = buffer.length - 22; offset >= start; offset -= 1) {
@@ -76,7 +76,7 @@ function findEocd(buffer) {
   fail('xlsx 不是有效的 ZIP 文件')
 }
 
-function readZip(buffer) {
+function readZip(buffer: any) {
   const eocd = findEocd(buffer)
   const entriesOnDisk = buffer.readUInt16LE(eocd + 8)
   const totalEntries = buffer.readUInt16LE(eocd + 10)
@@ -114,7 +114,7 @@ function readZip(buffer) {
     offset += 46 + nameLength + extraLength + commentLength
   }
 
-  function readEntry(name) {
+  function readEntry(name: any) {
     const entry = entries.get(normalizeZipName(name))
     if (entry === undefined) return null
     const headerOffset = entry.localOffset
@@ -141,7 +141,7 @@ function readZip(buffer) {
   return { entries, readEntry }
 }
 
-function readXml(zip, name, required = false) {
+function readXml(zip: any, name: any, required = false) {
   const buffer = zip.readEntry(name)
   if (buffer === null) {
     if (required) fail(`xlsx 缺少 ${name}`)
@@ -151,7 +151,7 @@ function readXml(zip, name, required = false) {
   return buffer.toString('utf8').replace(/^\uFEFF/, '')
 }
 
-function readWorkbook(zip) {
+function readWorkbook(zip: any) {
   const workbookXml = readXml(zip, 'xl/workbook.xml', true)
   const properties = /<(?:[A-Za-z0-9]+:)?workbookPr\b([^>]*?)\/?>/.exec(workbookXml)
   if (properties !== null) {
@@ -184,7 +184,7 @@ function readWorkbook(zip) {
   return { sheets, relationships }
 }
 
-function resolveRelationshipTarget(target) {
+function resolveRelationshipTarget(target: any) {
   const raw = target.replaceAll('\\', '/')
   const resolved = raw.startsWith('/')
     ? posix.normalize(raw.replace(/^\/+/, ''))
@@ -193,7 +193,7 @@ function resolveRelationshipTarget(target) {
   return normalizeZipName(resolved)
 }
 
-function readSharedStrings(zip) {
+function readSharedStrings(zip: any) {
   const xml = readXml(zip, 'xl/sharedStrings.xml')
   if (xml === null) return []
   const strings = []
@@ -210,7 +210,7 @@ function readSharedStrings(zip) {
   return strings
 }
 
-function classifyNumberFormat(numFmtId, formatCode) {
+function classifyNumberFormat(numFmtId: any, formatCode: any) {
   if (BUILTIN_PERCENT_FORMATS.has(numFmtId)) return 'percent'
   if (BUILTIN_DATE_FORMATS.has(numFmtId)) return 'date'
   if (typeof formatCode !== 'string' || formatCode === '') return 'number'
@@ -223,7 +223,7 @@ function classifyNumberFormat(numFmtId, formatCode) {
   return 'number'
 }
 
-function readStyles(zip) {
+function readStyles(zip: any) {
   const xml = readXml(zip, 'xl/styles.xml')
   if (xml === null) return []
   const numFmts = new Map()
@@ -250,7 +250,7 @@ function readStyles(zip) {
   return styles
 }
 
-function columnIndexFromLetters(letters) {
+function columnIndexFromLetters(letters: any) {
   let value = 0
   for (const character of letters.toUpperCase()) {
     const code = character.charCodeAt(0)
@@ -260,7 +260,7 @@ function columnIndexFromLetters(letters) {
   return value - 1
 }
 
-function columnLetter(index) {
+function columnLetter(index: any) {
   let value = index + 1
   let letters = ''
   while (value > 0) {
@@ -271,7 +271,7 @@ function columnLetter(index) {
   return letters
 }
 
-function parseCellReference(reference) {
+function parseCellReference(reference: any) {
   const match = /^([A-Z]+)(\d+)$/i.exec(reference ?? '')
   if (match === null) return null
   const column = columnIndexFromLetters(match[1])
@@ -280,12 +280,12 @@ function parseCellReference(reference) {
   return { column, row }
 }
 
-function extractElementText(xml, name) {
+function extractElementText(xml: any, name: any) {
   const match = new RegExp(`<(?:[A-Za-z0-9]+:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9]+:)?${name}>`).exec(xml)
   return match === null ? null : decodeXmlText(match[1])
 }
 
-function extractTextRuns(xml) {
+function extractTextRuns(xml: any) {
   const runs = []
   const re = /<(?:[A-Za-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?t>/g
   let match
@@ -293,7 +293,7 @@ function extractTextRuns(xml) {
   return runs.join('')
 }
 
-function excelSerialToDate(serial) {
+function excelSerialToDate(serial: any) {
   if (!Number.isFinite(serial)) return null
   const days = Math.floor(serial)
   if (days < 1 || days === 60) return null
@@ -305,16 +305,16 @@ function excelSerialToDate(serial) {
   return `${year}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`
 }
 
-function percentFromNumber(raw, cellReference) {
+function percentFromNumber(raw: any, cellReference: any) {
   const parsed = parseScaledDecimal(raw, 6)
   if (!parsed.ok) fail(`单元格 ${cellReference} 的百分比无法解析：${parsed.reason}`)
-  const bps = mulDivRound(parsed.value, 1, 100)
+  const bps = mulDivRound((parsed.value as any), 1, 100)
   const sign = bps < 0 ? '-' : ''
   const abs = Math.abs(bps)
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}%`
 }
 
-function cellValue(cellAttrs, content, context, cellReference) {
+function cellValue(cellAttrs: any, content: any, context: any, cellReference: any) {
   const type = cellAttrs.t ?? 'n'
   const styleIndex = Number.parseInt(cellAttrs.s ?? '0', 10)
   const style = context.styles[Number.isInteger(styleIndex) ? styleIndex : 0] ?? 'number'
@@ -359,7 +359,7 @@ function cellValue(cellAttrs, content, context, cellReference) {
   return value
 }
 
-function readWorksheet(sheetXml, context) {
+function readWorksheet(sheetXml: any, context: any) {
   if (/<(?:[A-Za-z0-9]+:)?mergeCell\b/i.test(sheetXml)) fail('工作表含合并单元格，V0.1 不读取')
   if (/<(?:[A-Za-z0-9]+:)?col\b[^>]*\bhidden\s*=\s*["'](?:1|true)["']/i.test(sheetXml)) fail('工作表含隐藏列，V0.1 不读取')
   if (/<(?:[A-Za-z0-9]+:)?row\b[^>]*\bhidden\s*=\s*["'](?:1|true)["']/i.test(sheetXml)) fail('工作表含隐藏行，V0.1 不读取')
@@ -379,7 +379,7 @@ function readWorksheet(sheetXml, context) {
     rows.set(rowNumber, rowMatch[2] ?? '')
   }
 
-  function rowCells(rowNumber, columnFilter = undefined) {
+  function rowCells(rowNumber: any, columnFilter = undefined) {
     const cells = new Map()
     const rowContent = rows.get(rowNumber) ?? ''
     const cellRe = /<(?:[A-Za-z0-9]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?c>)/g
@@ -390,7 +390,7 @@ function readWorksheet(sheetXml, context) {
       const ref = parseCellReference(cellAttrs.r)
       const column = ref === null ? lastColumn + 1 : ref.column
       lastColumn = column
-      if (columnFilter !== undefined && !columnFilter.has(column)) continue
+      if (columnFilter !== undefined && !(columnFilter as any).has(column)) continue
       const cellReference = cellAttrs.r ?? `${columnLetter(column)}${rowNumber}`
       const content = cellMatch[2] ?? ''
       cells.set(column, cellValue(cellAttrs, content, context, cellReference))
@@ -413,7 +413,7 @@ function readWorksheet(sheetXml, context) {
   const headerColumns = new Set(headers.map((header) => header.column))
   const records = []
   for (const rowNumber of [...rows.keys()].filter((number) => number > 1).sort((left, right) => left - right)) {
-    const cells = rowCells(rowNumber, headerColumns)
+    const cells = rowCells(rowNumber, (headerColumns as any))
     const values = headers.map((header) => cells.get(header.column) ?? '')
     if (values.every((value) => String(value).trim() === '')) continue
     records.push({ rowNumber, values })
@@ -439,7 +439,7 @@ function readWorksheet(sheetXml, context) {
  * @param {Buffer} buffer
  * @param {{ sheetName?: string }} [options]
  */
-export function readXlsxTable(buffer, options: any = {}) {
+export function readXlsxTable(buffer: any, options: any = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) fail('xlsx 文件为空')
   const zip = readZip(buffer)
   const workbook = readWorkbook(zip)
@@ -469,7 +469,7 @@ export function readXlsxTable(buffer, options: any = {}) {
  * Derive the sheet name the contract expects from a table's CSV path.
  * @param {string} file
  */
-export function sheetNameFromCsvPath(file) {
+export function sheetNameFromCsvPath(file: any) {
   const base = file.split('/').at(-1) ?? file
   return stripExtension(base)
 }

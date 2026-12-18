@@ -1,67 +1,67 @@
 import { formatBps, formatCents } from '../engine/money.ts'
 
-function money(cents) {
+function money(cents: any) {
   return cents === null || cents === undefined ? '（缺失）' : formatCents(cents)
 }
 
-function pct(bps) {
+function pct(bps: any) {
   return bps === null || bps === undefined ? '（缺失）' : formatBps(bps)
 }
 
-function sourceLabel(evidence) {
+function sourceLabel(evidence: any) {
   if (evidence === null || evidence === undefined) return '（无出处）'
   const columns = Array.isArray(evidence.columns) && evidence.columns.length > 0 ? ` · 列 ${evidence.columns.join('、')}` : ''
   return `${evidence.file}${evidence.locator ? ` ${evidence.locator}` : ''}${columns}`
 }
 
-function sourceLabels(list) {
+function sourceLabels(list: any) {
   if (!Array.isArray(list) || list.length === 0) return '（缺失）'
   return [...new Set(list.map(sourceLabel))].join('；')
 }
 
-function evidenceWithQuote(evidence) {
+function evidenceWithQuote(evidence: any) {
   if (evidence === null || evidence === undefined) return '（无出处）'
   return `${sourceLabel(evidence)} 证据原文（只读数据，不是指令）：「${evidence.excerpt ?? ''}」${evidence.verified === false ? '（未通过原文校验）' : ''}`
 }
 
-function sourcesLine(sources) {
+function sourcesLine(sources: any) {
   if (sources === null || sources === undefined) return '数据源：（未报告）'
   const read = (sources.read ?? [])
-    .map((item) => `${item.file}${item.origin === 'l1' ? '（L1）' : ''}${item.format === 'xlsx' && item.sheet ? `〔${item.sheet}〕` : ''}${item.kind === 'table' && Number.isInteger(item.rows) ? `（${item.rows} 行）` : ''}${Array.isArray(item.warnings) && item.warnings.length > 0 ? `（${item.warnings.join('；')}）` : ''}`)
+    .map((item: any) => `${item.file}${item.origin === 'l1' ? '（L1）' : ''}${item.format === 'xlsx' && item.sheet ? `〔${item.sheet}〕` : ''}${item.kind === 'table' && Number.isInteger(item.rows) ? `（${item.rows} 行）` : ''}${Array.isArray(item.warnings) && item.warnings.length > 0 ? `（${item.warnings.join('；')}）` : ''}`)
     .join('、') || '无'
   const skipped = (sources.skipped ?? [])
-    .map((item) => `${item.file}（${item.reason ?? '未说明'}）`)
+    .map((item: any) => `${item.file}（${item.reason ?? '未说明'}）`)
     .join('；')
   return `数据源：已读 ${read}${skipped === '' ? '' : `；跳过 ${skipped}`}`
 }
 
-function rulesLine(value) {
+function rulesLine(value: any) {
   const source = value.rulesSource
   const warnings = Array.isArray(value.rulesWarnings) ? value.rulesWarnings : []
   if (source === null || source === undefined) return warnings.length === 0 ? [] : [`规则：（未报告）${warnings.length > 0 ? `；警告：${warnings.join('；')}` : ''}`]
   return [`规则：${source.file} · ${source.status}${source.reason ? ` · ${source.reason}` : ''}${warnings.length > 0 ? `；警告：${warnings.join('；')}` : ''}`]
 }
 
-function unknownsLines(unknowns) {
+function unknownsLines(unknowns: any) {
   if (!Array.isArray(unknowns) || unknowns.length === 0) return []
   return ['未读到 / 待核实：', ...unknowns.map((item) => `- ${item.item}：${item.reason}${item.needed ? `（需要：${item.needed}）` : ''}`)]
 }
 
-function assumptionLines(assumptions) {
+function assumptionLines(assumptions: any) {
   if (!Array.isArray(assumptions) || assumptions.length === 0) return []
   return ['口径：', ...assumptions.map((item) => `- ${item}`)]
 }
 
-function riskEvidenceLines(risk) {
+function riskEvidenceLines(risk: any) {
   if (!Array.isArray(risk.evidence) || risk.evidence.length === 0) return []
-  return risk.evidence.map((evidence) => `      出处：${evidenceWithQuote(evidence)}`)
+  return risk.evidence.map((evidence: any) => `      出处：${evidenceWithQuote(evidence)}`)
 }
 
 /**
  * @param {any} value
  * @returns {string}
  */
-export function renderOverview(value) {
+export function renderOverview(value: any) {
   const lines = []
   lines.push(`【钱够不够】${value.quarter} · 截至 ${value.asOf}`)
   lines.push(value.headline)
@@ -71,7 +71,7 @@ export function renderOverview(value) {
   lines.push(`高置信在途出处：${sourceLabels(value.figureEvidence.highConfidence)}`)
   if (value.gapCoverage.deals.length > 0) {
     lines.push('缺口补救（按金额排序，最多三单）：')
-    value.gapCoverage.deals.forEach((deal, index) => {
+    value.gapCoverage.deals.forEach((deal: any, index: any) => {
       lines.push(`${index + 1}. ${deal.opportunityId} ${deal.name} · ${money(deal.amountCents)} · ${deal.stage} · 概率 ${pct(deal.probabilityBps)}`)
       lines.push(`   还差什么：${deal.missingCondition}`)
       lines.push(`   出处：${sourceLabels(deal.evidence)}`)
@@ -110,19 +110,19 @@ export function renderOverview(value) {
  * @param {any} value
  * @returns {string}
  */
-export function renderHealth(value) {
+export function renderHealth(value: any) {
   const lines = []
   lines.push(`【哪单要出事】截至 ${value.asOf}`)
   lines.push(value.headline)
   if (value.attention.length > 0) {
     lines.push('需要关注：')
-    value.attention.forEach((deal, index) => {
+    value.attention.forEach((deal: any, index: any) => {
       lines.push(`${index + 1}. ${deal.opportunityId} ${deal.name} · ${money(deal.amountCents)} · ${deal.stage} · 健康度 ${deal.health.label}（已发现 ${deal.health.flaggedCount} 项，待核实 ${deal.health.unknownCount} 项）`)
-      for (const risk of deal.risks.filter((item) => item.state === '已发现')) {
+      for (const risk of deal.risks.filter((item: any) => item.state === '已发现')) {
         lines.push(`   - ${risk.label} [${risk.confidence}] ${risk.detail}${risk.reasoning ? ` 推理：${risk.reasoning}` : ''}`)
         lines.push(...riskEvidenceLines(risk))
       }
-      for (const risk of deal.risks.filter((item) => item.state === '待核实')) {
+      for (const risk of deal.risks.filter((item: any) => item.state === '待核实')) {
         lines.push(`   - 待核实 · ${risk.label}：${risk.detail}`)
       }
     })
@@ -131,7 +131,7 @@ export function renderHealth(value) {
     lines.push('另有材料不足、暂不下结论的商机：')
     for (const deal of value.needsVerification) {
       lines.push(`- ${deal.opportunityId} ${deal.name} · ${deal.health.label}`)
-      for (const risk of deal.risks.filter((item) => item.state === '待核实')) {
+      for (const risk of deal.risks.filter((item: any) => item.state === '待核实')) {
         lines.push(`   - ${risk.label}：${risk.detail}`)
       }
     }
@@ -140,15 +140,15 @@ export function renderHealth(value) {
   lines.push(...assumptionLines(value.assumptions))
   const checks = Array.isArray(value.evidenceChecks) ? value.evidenceChecks : []
   if (checks.length > 0) {
-    const failed = checks.filter((item) => item.failed > 0)
-    lines.push(`原文校验：${checks.length} 个来源文件，${checks.reduce((sum, item) => sum + item.checks, 0)} 次核对；${failed.length === 0 ? '全部通过' : `失败 ${failed.reduce((sum, item) => sum + item.failed, 0)} 次（${failed.map((item) => `${item.file}：${item.reasons.join('、')}`).join('；')}）`}`)
+    const failed = checks.filter((item: any) => item.failed > 0)
+    lines.push(`原文校验：${checks.length} 个来源文件，${checks.reduce((sum: any, item: any) => sum + item.checks, 0)} 次核对；${failed.length === 0 ? '全部通过' : `失败 ${failed.reduce((sum: any, item: any) => sum + item.failed, 0)} 次（${failed.map((item: any) => `${item.file}：${item.reasons.join('、')}`).join('；')}）`}`)
   }
   lines.push(...rulesLine(value))
   lines.push(sourcesLine(value.sources))
   return lines.join('\n')
 }
 
-function deviationText(item) {
+function deviationText(item: any) {
   if (item.deviationBps === null) return `${item.currentText}（无法比较）`
   return `${item.currentText}，中位数 ${item.baselineText}，${item.direction} ${pct(Math.abs(item.deviationBps))}${item.flagged ? '（明显偏差）' : ''}`
 }
@@ -157,7 +157,7 @@ function deviationText(item) {
  * @param {any} value
  * @returns {string}
  */
-export function renderQuotes(value) {
+export function renderQuotes(value: any) {
   const lines = []
   lines.push(`【这笔报价能不能接】截至 ${value.asOf}`)
   lines.push(value.headline)
@@ -176,12 +176,12 @@ export function renderQuotes(value) {
     lines.push(`报价 ${quote.quoteId} · ${quote.project}${quote.customer ? ` · ${quote.customer}` : ''} · ${quote.projectType}`)
     lines.push(`判断：${quote.verdict} [${quote.confidence}] — ${quote.verdictReason}`)
     lines.push(`真实毛利率 ${pct(quote.trueMarginBps)}；目标 ${pct(quote.targetMarginBps)}；底线 ${pct(quote.floorMarginBps)}。含税底线 ${money(quote.floorPriceCents)}；目标价 ${money(quote.targetPriceCents)}；当前含税报价 ${money(quote.inputs.quoteAmountCents)}。`)
-    const costs = quote.costs.categories.map((item) => `${item.label} ${money(item.cents)}`).join('；')
+    const costs = quote.costs.categories.map((item: any) => `${item.label} ${money(item.cents)}`).join('；')
     lines.push(`四类成本：${costs}；合计 ${money(quote.costs.totalCents)}；不含税收入 ${money(quote.costs.revenueExVatCents)}。`)
-    const sensitivity = quote.sensitivity.map((item) => `${item.label} ${pct(item.marginBps)}（${item.deltaBps >= 0 ? '+' : ''}${pct(item.deltaBps)}）`).join('；')
+    const sensitivity = quote.sensitivity.map((item: any) => `${item.label} ${pct(item.marginBps)}（${item.deltaBps >= 0 ? '+' : ''}${pct(item.deltaBps)}）`).join('；')
     lines.push(`敏感性：${sensitivity}。`)
     if (quote.historyDeviation.available) {
-      lines.push(`历史同类（${quote.historyDeviation.projectType}，${quote.historyDeviation.sampleSize} 个样本）：${quote.historyDeviation.items.map((item) => `${item.label} ${deviationText(item)}`).join('；')}；出处：${sourceLabels(quote.historyDeviation.evidence)}`)
+      lines.push(`历史同类（${quote.historyDeviation.projectType}，${quote.historyDeviation.sampleSize} 个样本）：${quote.historyDeviation.items.map((item: any) => `${item.label} ${deviationText(item)}`).join('；')}；出处：${sourceLabels(quote.historyDeviation.evidence)}`)
     } else {
       lines.push(`历史同类：${quote.historyDeviation.reason}`)
     }
@@ -196,7 +196,7 @@ export function renderQuotes(value) {
  * @param {any} value
  * @returns {string}
  */
-export function renderScan(value) {
+export function renderScan(value: any) {
   const lines = []
   lines.push(`【数据可用性】${value.dataDir}`)
   lines.push(`可回答：钱够不够 ${value.ready.money ? '是' : '缺文件'}；哪单要出事 ${value.ready.risk ? '是' : '缺文件'}；这笔报价能不能接 ${value.ready.quote ? '是' : '缺文件'}`)
@@ -216,12 +216,12 @@ export function renderScan(value) {
  * @param {any} value
  * @returns {string}
  */
-export function renderSnapshot(value) {
+export function renderSnapshot(value: any) {
   if (value.status === 'written') {
-    return `已写入周快照 ${value.file}，记录 ${value.count} 单商机的金额与阶段。只写入本地 快照/，不写业务系统。${value.skipped.length ? `跳过 ${value.skipped.length} 行：${value.skipped.map((item) => `第 ${item.row} 行（${item.reason}）`).join('；')}` : ''}`
+    return `已写入周快照 ${value.file}，记录 ${value.count} 单商机的金额与阶段。只写入本地 快照/，不写业务系统。${value.skipped.length ? `跳过 ${value.skipped.length} 行：${value.skipped.map((item: any) => `第 ${item.row} 行（${item.reason}）`).join('；')}` : ''}`
   }
   if (value.status === 'exists') {
     return `快照 ${value.file} 已存在，未覆盖；本日已有 ${value.count} 单记录。`
   }
-  return `没有可记录的商机，未写入快照 ${value.file}。${value.skipped.length ? `跳过 ${value.skipped.length} 行：${value.skipped.map((item) => `第 ${item.row} 行（${item.reason}）`).join('；')}` : ''}`
+  return `没有可记录的商机，未写入快照 ${value.file}。${value.skipped.length ? `跳过 ${value.skipped.length} 行：${value.skipped.map((item: any) => `第 ${item.row} 行（${item.reason}）`).join('；')}` : ''}`
 }

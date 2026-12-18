@@ -6,7 +6,7 @@ import { runQuotes } from './quote.ts'
 
 const EVIDENCE_ID_PATTERN = /^ev_[0-9a-f]{20}$/
 
-function evidenceIdOf(evidence) {
+function evidenceIdOf(evidence: any) {
   const parts = [
     evidence.kind,
     evidence.file,
@@ -18,7 +18,7 @@ function evidenceIdOf(evidence) {
   return `ev_${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 20)}`
 }
 
-function decorateEvidenceIds(value, seen = new WeakSet()) {
+function decorateEvidenceIds(value: any, seen = new WeakSet()) {
   if (Array.isArray(value)) {
     for (const item of value) decorateEvidenceIds(item, seen)
     return
@@ -37,11 +37,11 @@ function decorateEvidenceIds(value, seen = new WeakSet()) {
  * @param {unknown} snapshot
  * @param {string} id
  */
-export function findEvidenceById(snapshot, id) {
+export function findEvidenceById(snapshot: any, id: any) {
   if (typeof id !== 'string' || !EVIDENCE_ID_PATTERN.test(id)) return null
-  let found = null
+  let found: any = null
   const seen = new WeakSet()
-  const visit = (value) => {
+  const visit = (value: any) => {
     if (found !== null || value === null || typeof value !== 'object' || seen.has(value)) return
     seen.add(value)
     if (Array.isArray(value)) {
@@ -67,7 +67,7 @@ export function findEvidenceById(snapshot, id) {
  * @param {string} rootDir
  * @param {{ asOf?: string, quarter?: string, quoteId?: string, demo?: boolean }} [options]
  */
-export async function buildHomeSnapshot(rootDir, options: any = {}) {
+export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const quarter = options.quarter === undefined
     ? quarterOfDate(asOf).label

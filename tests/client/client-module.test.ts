@@ -9,7 +9,7 @@ function loadModule() {
   let definition
   const window = {
     __ModuleLoader__: {
-      load(value) {
+      load(value: any) {
         definition = value
       },
     },
@@ -20,14 +20,14 @@ function loadModule() {
     AbortController,
     console,
   })
-  assert.equal(definition.id, '@local/dsh-deals-butler')
+  assert.equal(definition!.id, '@local/dsh-deals-butler')
   const react = {
     createElement: () => null,
-    useCallback: (fn) => fn,
+    useCallback: (fn: any) => fn,
     useEffect: () => {},
-    useState: (initial) => [initial, () => {}],
+    useState: (initial: any) => [initial, () => {}],
   }
-  const plugin = definition.factory((name) => {
+  const plugin = definition!.factory((name: any) => {
     if (name === 'react') return react
     throw new Error(`unexpected client module: ${name}`)
   })
@@ -37,29 +37,29 @@ function loadModule() {
 test('client module registers the panel and sidebar entry and uses the configured locale namespace', () => {
   const plugin = loadModule()
   assert.deepEqual(Array.from(plugin.inject), ['slots', 'locale', 'layout'])
-  const registrations = []
-  const selectedPanels = []
+  const registrations: any[] = []
+  const selectedPanels: any[] = []
   const registeredMain = new Set()
   let localeDicts
   const ctx = {
-    effect(fn) {
+    effect(fn: any) {
       fn()
     },
     locale: {
-      register(ns, dicts) {
+      register(ns: any, dicts: any) {
         assert.equal(ns, 'dealsButler')
         localeDicts = dicts
         return () => {}
       },
       bind() {
-        return (key) => key
+        return (key: any) => key
       },
     },
     slots: {
-      inject(name, fn) {
+      inject(name: any, fn: any) {
         fn()
       },
-      register(options) {
+      register(options: any) {
         registrations.push(options)
         if (options.name === 'main') registeredMain.add(options.key)
         return () => {}
@@ -67,7 +67,7 @@ test('client module registers the panel and sidebar entry and uses the configure
     },
     layout: {
       panelInfo: { getSnapshot: () => ({ activePanelId: null }) },
-      selectPanel(id) {
+      selectPanel(id: any) {
         assert.ok(registeredMain.has(id), 'the selected panel must already be registered')
         selectedPanels.push(id)
       },
@@ -80,8 +80,8 @@ test('client module registers the panel and sidebar entry and uses the configure
   ])
   assert.deepEqual(selectedPanels, ['deals'], 'the home panel is the landing view when no panel is active')
   assert.ok(localeDicts)
-  const en = localeDicts.en
-  const zh = localeDicts.zh
+  const en = (localeDicts as any).en
+  const zh = (localeDicts as any).zh
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
   assert.equal(typeof en.title, 'string')
   assert.equal(en['confidence.confirmed'], 'Confirmed')
@@ -97,20 +97,20 @@ test('literal t() keys and dynamic badge keys exist in both dictionaries', () =>
   const plugin = loadModule()
   let localeDicts
   const ctx = {
-    effect(fn) {
+    effect(fn: any) {
       fn()
     },
     locale: {
-      register(_ns, dicts) {
+      register(_ns: any, dicts: any) {
         localeDicts = dicts
         return () => {}
       },
       bind() {
-        return (key) => key
+        return (key: any) => key
       },
     },
     slots: {
-      inject(_name, fn) {
+      inject(_name: any, fn: any) {
         fn()
       },
       register() {
@@ -143,8 +143,8 @@ test('literal t() keys and dynamic badge keys exist in both dictionaries', () =>
     'evidenceKind.snapshotUnverified',
   ]
   for (const key of [...literalKeys, ...dynamicKeys]) {
-    assert.ok(Object.hasOwn(localeDicts.en, key), `missing en key: ${key}`)
-    assert.ok(Object.hasOwn(localeDicts.zh, key), `missing zh key: ${key}`)
+    assert.ok(Object.hasOwn(localeDicts!.en, key), `missing en key: ${key}`)
+    assert.ok(Object.hasOwn(localeDicts!.zh, key), `missing zh key: ${key}`)
   }
 })
 
@@ -152,7 +152,7 @@ test('client module leaves an already active panel alone', () => {
   const plugin = loadModule()
   let selected = 0
   const ctx = {
-    effect(fn) {
+    effect(fn: any) {
       fn()
     },
     locale: {
@@ -160,11 +160,11 @@ test('client module leaves an already active panel alone', () => {
         return () => {}
       },
       bind() {
-        return (key) => key
+        return (key: any) => key
       },
     },
     slots: {
-      inject(_name, fn) {
+      inject(_name: any, fn: any) {
         fn()
       },
       register() {
@@ -180,6 +180,62 @@ test('client module leaves an already active panel alone', () => {
   }
   plugin.apply(ctx)
   assert.equal(selected, 0, 'plugin reload must not take over the panel the user opened')
+})
+
+test('client plugin registration unwinds on dispose and reapplies without duplicate locale or slot entries', () => {
+  const plugin = loadModule()
+  let locales = 0
+  let slots = 0
+  const disposers: any[] = []
+  const ctx = {
+    effect(fn: any) {
+      const dispose = fn()
+      assert.equal(typeof dispose, 'function', 'locale registration must return a disposer')
+      const wrapped = () => {
+        dispose()
+        locales -= 1
+      }
+      disposers.push(wrapped)
+    },
+    locale: {
+      register() {
+        locales += 1
+        return () => {}
+      },
+      bind() {
+        return (key: any) => key
+      },
+    },
+    slots: {
+      inject(_name: any, fn: any) {
+        const dispose = fn()
+        assert.equal(typeof dispose, 'function', 'slot injection must return a disposer')
+        const wrapped = () => {
+          dispose()
+          slots -= 1
+        }
+        disposers.push(wrapped)
+      },
+      register() {
+        slots += 1
+        return () => {}
+      },
+    },
+    layout: {
+      panelInfo: { getSnapshot: () => ({ activePanelId: null }) },
+      selectPanel() {},
+    },
+  }
+
+  plugin.apply(ctx)
+  assert.equal(locales, 1)
+  assert.equal(slots, 2)
+  for (const dispose of disposers.splice(0)) dispose()
+  assert.equal(locales, 0)
+  assert.equal(slots, 0)
+  plugin.apply(ctx)
+  assert.equal(locales, 1)
+  assert.equal(slots, 2, 'reapplying must not double-register the main and sidebar slots')
 })
 
 test('view model does not call missing/empty or unverified risk data a clean bill of health', () => {

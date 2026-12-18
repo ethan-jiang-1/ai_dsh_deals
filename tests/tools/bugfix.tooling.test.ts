@@ -12,11 +12,14 @@ const HARNESS = fileURLToPath(new URL('../../tools/harness.ts', import.meta.url)
 const PLUGIN_PACKAGE = fileURLToPath(new URL('../../packages/dsh-deals-butler/package.json', import.meta.url))
 
 function mockContext() {
-  const tools = []
+  const tools: any[] = []
   const ctx = {
     tools: {
-      register(tool) {
+      register(tool: any) {
         tools.push(tool)
+        return () => {}
+      },
+      guard() {
         return () => {}
       },
     },

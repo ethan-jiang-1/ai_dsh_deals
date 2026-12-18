@@ -10,13 +10,13 @@ import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/ho
 const source = readFileSync(new URL('../../packages/dsh-deals-butler/lib/client/index.js', import.meta.url), 'utf8')
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 const render = ReactDOMServer.renderToStaticMarkup
-const t = (key) => key
+const t = (key: any) => key
 
 function loadPlugin() {
   let definition
   const window = {
     __ModuleLoader__: {
-      load(value) {
+      load(value: any) {
         definition = value
       },
     },
@@ -27,7 +27,7 @@ function loadPlugin() {
     AbortController,
     console,
   })
-  return definition.factory((name) => {
+  return definition!.factory((name: any) => {
     if (name === 'react') return React
     throw new Error(`unexpected client module: ${name}`)
   })
@@ -36,7 +36,7 @@ function loadPlugin() {
 const plugin = loadPlugin()
 const { HomeView, EvidenceDrawer, DataDrawer, OriginalContent } = plugin.components
 
-let snapshotCache
+let snapshotCache: any
 async function demoSnapshot() {
   if (snapshotCache === undefined) {
     snapshotCache = { ok: true, ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-17', demo: true })) }
@@ -54,7 +54,7 @@ function renderHome(data: any, options: any = {}) {
   }))
 }
 
-function textKey(html, key) {
+function textKey(html: any, key: any) {
   return html.includes(key)
 }
 
@@ -87,7 +87,7 @@ test('the evidence drawer labels source kinds and offers an original action only
     { kind: 'document', file: '原始资料/缺失.md', locator: '第 2 段', excerpt: 'missing excerpt', verified: false, reason: 'missing source' },
     { kind: 'snapshot', file: '快照/2026-12-10.json', locator: 'opportunities.OPP-1', excerpt: 'snapshot excerpt', verified: true },
   ]
-  const makeDrawer = (evidence) => ({
+  const makeDrawer = (evidence: any) => ({
     kicker: 'evidence',
     title: 'deal',
     sub: 'detail',

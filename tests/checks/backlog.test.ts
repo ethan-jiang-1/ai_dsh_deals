@@ -5,12 +5,12 @@ import { join } from 'node:path'
 import { verifyBacklog, nextBugId } from '../../checks/backlog.ts'
 import { addCard, BUG_FULL, cleanup, ISSUE_ARCHIVED, ISSUE_READY, makeBacklog } from './fixtures.ts'
 
-function verify(root) {
+function verify(root: any) {
   return verifyBacklog({ root, backlog: root + '/_backlog' })
 }
 
-function hasProblem(result, fragment) {
-  return result.problems.some((problem) => problem.includes(fragment))
+function hasProblem(result: any, fragment: any) {
+  return result.problems.some((problem: any) => problem.includes(fragment))
 }
 
 test('backlog fixture accepts a valid 待落地 issue and 修复就绪 bug', () => {

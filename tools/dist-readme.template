@@ -5,12 +5,12 @@
 
 ## 包内容
 
-- `dsh-deals-butler/`：可安装的 DSH bundle（`package.json`、`lib/`、`presets/`、`content/`、`locale/`、`icon.svg`、`cordis.patch.yml`、`README.md`）。
+- `dsh-deals-butler/`：可安装的 DSH bundle（`package.json`、`lib/`、`presets/`、`locale/`、`icon.svg`、`cordis.patch.yml`、`README.md`）。
 - `__TGZ_NAME__`：npm 风格的归档包（`package/` 根），可归档/分发或直接安装。
 - `SHA256SUMS`：包内文件与 TGZ 的 sha256；校验：`cd _dist && shasum -a 256 -c SHA256SUMS`（macOS）或 `sha256sum -c SHA256SUMS`。
 - 本 README。
 
-`_dist/` 是构建产物：已加入 `.gitignore`，`checks/verify.ts` 的 walk 跳过它，不进入 gate。
+`_dist/` 是构建产物：已加入 `.gitignore`，`checks/verify.ts` 的 walk 跳过它；`pnpm check:full` 的 `probe:dist` 会重新 build-dist、安装 TGZ 并验证真实页面。
 
 包内 README：[dsh-deals-butler/README.md](dsh-deals-butler/README.md)。
 
@@ -26,7 +26,9 @@ dsh plugin --profile <专用profile> add "file:/absolute/path/to/_dist/dsh-deals
 dsh --profile <专用profile> --no-open --port 0
 ```
 
-需要 DSH `^0.3.0-rc.2` 与 Node `>=22.19`。页面探针/隔离 harness 的做法见 [OPERATIONS.md](../docs/operations/OPERATIONS.md)。
+干净 profile 没有模型登录态时，直接启动可能显示 DSH 的登录引导；`pnpm probe:dist` 用 `tools/harness.patch.yml` 和演示数据验证页面，不把登录态写进仓库。
+
+需要满足包清单 `engines.dsh` 的 DSH 与对应 Node 要求；当前验证版本见 [current-dsh.json](../docs/verification/current-dsh.json)。页面探针/隔离 harness 的做法见 [OPERATIONS.md](../docs/operations/OPERATIONS.md)。
 
 ## 数据与使用
 
@@ -45,9 +47,9 @@ dsh --profile <专用profile> --no-open --port 0
 
 ## 验证
 
-本仓最终验证（构建前）：`pnpm test`、`pnpm check` 通过（__NOTES_COUNT__ 篇 Agent Notes、__ISSUES_TOTAL__ 张 issue 卡：__ISSUES_ACTIVE__ 活跃 / __ISSUES_ARCHIVED__ 归档、__BUGS_COUNT__ 个活跃 bug 卡、__METHODS_COUNT__ 个 method）；`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule` 通过；`node tools/demo.ts --asOf 2026-12-17` 输出三问。详细证据、测试数与边界见 [VERIFICATION.md](../docs/verification/VERIFICATION.md)。
+本仓最终验证：`pnpm check:full` 通过（`check` + 隔离 harness/page/schedule + staged TGZ clean-profile 安装与真实页面）；当前测试数、合同追踪与未验证边界见 [VERIFICATION.md](../docs/verification/VERIFICATION.md)。`node tools/demo.ts --asOf 2026-12-17` 输出三问。
 
-TGZ 与目录包均在临时 profile 中安装成功；TGZ 启动 Web 输出 `dsh web:`（未在 staged 安装上跑页面/模型探针）。
+TGZ 与目录包均曾在临时 profile 中安装成功；新增的 `probe:dist` 对 TGZ 的 clean-profile Web 启动和真实页面渲染有可复跑证据。
 
 未验证：真实老板数据/真实工作簿；真实邮箱/飞书来源授权与连接器；真实用户请求后的三条 schedule 创建与首两轮投递/模型执行；真实模型会话；浅色/窄屏/键盘焦点与真人可用性；真实纸面验收试验、自动采纳/点击与 M3/M4 指标；DSH 版本升级后的行为。
 

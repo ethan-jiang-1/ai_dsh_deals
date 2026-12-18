@@ -7,14 +7,14 @@ import React from 'react'
 import ReactDOMServer from 'react-dom/server'
 
 const source = readFileSync(fileURLToPath(new URL('../../packages/dsh-deals-butler/lib/client/index.js', import.meta.url)), 'utf8')
-const t = (key) => key
+const t = (key: any) => key
 const render = ReactDOMServer.renderToStaticMarkup
 
 function loadPlugin() {
   let definition
   const window = {
     __ModuleLoader__: {
-      load(value) {
+      load(value: any) {
         definition = value
       },
     },
@@ -25,7 +25,7 @@ function loadPlugin() {
     AbortController,
     console,
   })
-  return definition.factory((name) => {
+  return definition!.factory((name: any) => {
     if (name === 'react') return React
     throw new Error(`unexpected client module: ${name}`)
   })

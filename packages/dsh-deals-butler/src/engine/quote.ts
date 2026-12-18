@@ -16,11 +16,11 @@ import {
 import { dedupeById } from './records.ts'
 import { parseBoolean } from './values.ts'
 
-function unknown(item, reason, needed = '') {
+function unknown(item: any, reason: any, needed = '') {
   return { item, reason, needed }
 }
 
-function take(result, label, errors) {
+function take(result: any, label: any, errors: any) {
   if (!result.ok) {
     errors.push(`${label}：${result.reason}`)
     return null
@@ -28,7 +28,7 @@ function take(result, label, errors) {
   return result.value
 }
 
-function within(result, min, max, label, errors) {
+function within(result: any, min: any, max: any, label: any, errors: any) {
   if (!result.ok) {
     errors.push(`${label}：${result.reason}`)
     return null
@@ -40,7 +40,7 @@ function within(result, min, max, label, errors) {
   return result.value
 }
 
-function parseQuoteRecord(record) {
+function parseQuoteRecord(record: any) {
   const f = record.fields
   const errors = []
   const quoteId = f.id
@@ -76,7 +76,7 @@ function parseQuoteRecord(record) {
   }
 }
 
-function parseHistoryRecord(record) {
+function parseHistoryRecord(record: any) {
   const f = record.fields
   const values = {
     id: f.id,
@@ -92,7 +92,7 @@ function parseHistoryRecord(record) {
  * Deterministic cost model. All inputs are integer cents / basis points /
  * hundredths of a day. No model output enters this function.
  */
-export function computeQuoteCosts(input) {
+export function computeQuoteCosts(input: any) {
   const revenueExVatCents = mulDivRound(input.quoteAmountCents, 10000, 10000 + input.vatRateBps)
   const vatCents = input.quoteAmountCents - revenueExVatCents
   const laborCostCents = mulDivRound(input.personDaysHundredths, input.dayRateCents, 100)
@@ -114,16 +114,16 @@ export function computeQuoteCosts(input) {
   }
 }
 
-function marginAtPrice(input, priceCents) {
+function marginAtPrice(input: any, priceCents: any) {
   return computeQuoteCosts({ ...input, quoteAmountCents: priceCents }).grossMarginBps
 }
 
-function meetsMargin(input, priceCents, marginBps) {
+function meetsMargin(input: any, priceCents: any, marginBps: any) {
   const margin = marginAtPrice(input, priceCents)
   return margin !== null && margin >= marginBps
 }
 
-function solvePriceAtMargin(input, marginBps, fixedCosts) {
+function solvePriceAtMargin(input: any, marginBps: any, fixedCosts: any) {
   const W = input.warrantyRateBps * input.warrantyYears
   const denominator = 10000 * (10000 - W - marginBps) - input.vatRateBps * input.surchargeRateBps
   if (denominator < 0) {
@@ -172,7 +172,7 @@ function solvePriceAtMargin(input, marginBps, fixedCosts) {
   return { priceCents: high, marginBps: marginAtPrice(input, high) }
 }
 
-function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCents }) {
+function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCents }: any) {
   const terms = []
   const quoteRules = rules.quote
   if (values.advanceRatioBps < quoteRules.minAdvanceRatioBps) {
@@ -223,11 +223,11 @@ function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCe
   return terms
 }
 
-function historyDeviation({ history, historyRows, quote, rules, unknowns }) {
+function historyDeviation({ history, historyRows, quote, rules, unknowns }: any) {
   if (history.status !== 'read') {
     return { available: false, reason: `未读到 ${history.file}：${history.reason}` }
   }
-  const sameType = historyRows.filter((row) => row.projectType === quote.projectType && row.personDaysHundredths !== null && row.dayRateCents !== null && row.durationDays !== null)
+  const sameType = historyRows.filter((row: any) => row.projectType === quote.projectType && row.personDaysHundredths !== null && row.dayRateCents !== null && row.durationDays !== null)
   const minimumSamples = Math.max(1, rules.quote.minHistoricalSamples)
   if (sameType.length === 0 || sameType.length < minimumSamples) {
     return {
@@ -236,9 +236,9 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }) {
     }
   }
   const baseline = {
-    personDaysHundredths: medianInteger(sameType.map((row) => row.personDaysHundredths)),
-    dayRateCents: medianInteger(sameType.map((row) => row.dayRateCents)),
-    durationDays: medianInteger(sameType.map((row) => row.durationDays)),
+    personDaysHundredths: medianInteger(sameType.map((row: any) => row.personDaysHundredths)),
+    dayRateCents: medianInteger(sameType.map((row: any) => row.dayRateCents)),
+    durationDays: medianInteger(sameType.map((row: any) => row.durationDays)),
   }
   const metrics = [
     {
@@ -247,7 +247,7 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }) {
       current: quote.values.personDaysHundredths,
       baseline: baseline.personDaysHundredths,
       currentText: `${formatHundredths(quote.values.personDaysHundredths)} 人天`,
-      baselineText: `${formatHundredths(baseline.personDaysHundredths)} 人天`,
+      baselineText: `${formatHundredths((baseline.personDaysHundredths as any))} 人天`,
     },
     {
       key: 'dayRate',
@@ -255,7 +255,7 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }) {
       current: quote.values.dayRateCents,
       baseline: baseline.dayRateCents,
       currentText: `${formatCents(quote.values.dayRateCents)}/人天`,
-      baselineText: `${formatCents(baseline.dayRateCents)}/人天`,
+      baselineText: `${formatCents((baseline.dayRateCents as any))}/人天`,
     },
     {
       key: 'durationDays',
@@ -270,7 +270,7 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }) {
   const items = metrics.map((metric) => {
     const deviationBps = metric.baseline === 0
       ? null
-      : mulDivRound(metric.current - metric.baseline, 10000, metric.baseline)
+      : mulDivRound(metric.current - metric.baseline!, 10000, (metric.baseline as any))
     const flagged = deviationBps !== null && Math.abs(deviationBps) >= threshold
     if (deviationBps !== null && Math.abs(deviationBps) >= threshold) {
       unknowns.push(unknown(`历史偏差 · ${metric.label}`, `${metric.currentText} 相对同类中位数 ${metric.baselineText} 偏离 ${formatBps(deviationBps)}`, '核对人天、单价或工期估算'))
@@ -290,12 +290,12 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }) {
     thresholdBps: threshold,
     items,
     flaggedCount: items.filter((item) => item.flagged).length,
-    evidence: sameType.map((row) => tableEvidence(history, row.record, { columns: ['项目ID', '项目类型', '人天数', '人天单价', '工期天'] })),
+    evidence: sameType.map((row: any) => tableEvidence(history, row.record, { columns: ['项目ID', '项目类型', '人天数', '人天单价', '工期天'] })),
     confidence: '推断',
   }
 }
 
-function assumptionLines(rules, asOf) {
+function assumptionLines(rules: any, asOf: any) {
   const quoteRules = rules.quote
   return [
     `口径日期：${asOf}；报价按含税口径输入。`,
@@ -311,7 +311,7 @@ function assumptionLines(rules, asOf) {
  * @param {ReturnType<typeof parseQuoteRecord>} quote
  * @param {{ history: any, historyRows: ReturnType<typeof parseHistoryRecord>[], rules: any, asOf: string, quotesTable: any }} context
  */
-export function computeQuote(quote, context) {
+export function computeQuote(quote: any, context: any) {
   const { rules, history, historyRows, asOf, quotesTable } = context
   const quoteRules = rules.quote
   const values = quote.values
@@ -462,7 +462,7 @@ export function computeQuote(quote, context) {
  * @param {string} rootDir
  * @param {{ asOf?: string, quoteId?: string }} [options]
  */
-export async function runQuotes(rootDir, options: any = {}) {
+export async function runQuotes(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const context = await loadContext(rootDir, ['quotes', 'history'])
   const { quotes, history } = context.tables
@@ -475,7 +475,7 @@ export async function runQuotes(rootDir, options: any = {}) {
   }
 
   const historyRows = history.status === 'read' ? history.rows.map(parseHistoryRecord) : []
-  const badHistory = historyRows.filter((row) => row.personDaysHundredths === null || row.dayRateCents === null || row.durationDays === null)
+  const badHistory = historyRows.filter((row: any) => row.personDaysHundredths === null || row.dayRateCents === null || row.durationDays === null)
   if (badHistory.length > 0) {
     unknowns.push(unknown('历史项目表', `历史项目表有 ${badHistory.length} 行无法解析`, '核对历史项目相关行'))
   }
@@ -483,8 +483,8 @@ export async function runQuotes(rootDir, options: any = {}) {
   const invalidQuotes = []
   const computed = []
   if (quotes.status === 'read') {
-    const parsedAll = quotes.rows.map((record) => parseQuoteRecord(record))
-    const deduped = dedupeById(parsedAll, (item) => item.quoteId)
+    const parsedAll = quotes.rows.map((record: any) => parseQuoteRecord(record))
+    const deduped = dedupeById(parsedAll, (item: any) => item.quoteId)
     if (deduped.duplicates.length > 0) {
       unknowns.push(unknown('报价单', `报价单有重复报价ID：${deduped.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicate.record.rowNumber} 行与第 ${item.first.record.rowNumber} 行重复，保留第 ${item.first.record.rowNumber} 行）`).join('；')}`, '核对重复报价ID'))
     }

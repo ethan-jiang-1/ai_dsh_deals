@@ -27,7 +27,7 @@ const SPECS = [
  * RRULE schedules targeting that session, print their records, then delete the
  * schedules. It never runs when DEALS_SCHEDULE_PROBE is not exactly "1".
  */
-export function apply(ctx) {
+export function apply(ctx: any) {
   if (process.env.DEALS_SCHEDULE_PROBE !== '1') return
   let done = false
   const timer = setInterval(async () => {

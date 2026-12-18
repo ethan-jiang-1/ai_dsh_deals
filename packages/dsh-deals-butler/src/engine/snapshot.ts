@@ -9,7 +9,7 @@ import { isPathInside, realpathIfExists } from './safe-path.ts'
 
 export const SNAPSHOT_DIR = '快照'
 
-function sourceOfSnapshot(snapshot) {
+function sourceOfSnapshot(snapshot: any) {
   return {
     file: snapshot.file,
     kind: 'snapshot',
@@ -28,19 +28,19 @@ function sourceOfSnapshot(snapshot) {
  * @param {string} rootDir
  * @returns {Promise<{ snapshots: { file: string, capturedAt: string, entries: Record<string, { amountCents: number, stage: string }>, bytes: number, sha256: string, modifiedAt: string }[], skipped: { file: string, reason: string }[] }>}
  */
-export async function listSnapshots(rootDir) {
+export async function listSnapshots(rootDir: any) {
   let rootReal
   try {
     rootReal = await realpath(rootDir)
   } catch (error) {
-    if (error && typeof error === 'object' && error.code === 'ENOENT') return { snapshots: [], skipped: [] }
+    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { snapshots: [], skipped: [] }
     return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法解析数据目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
   let dir
   try {
     dir = await realpath(join(rootReal, SNAPSHOT_DIR))
   } catch (error) {
-    if (error && typeof error === 'object' && error.code === 'ENOENT') return { snapshots: [], skipped: [] }
+    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { snapshots: [], skipped: [] }
     return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法解析快照目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
   if (!isPathInside(rootReal, dir)) {
@@ -52,7 +52,7 @@ export async function listSnapshots(rootDir) {
       .filter((name) => name.endsWith('.json'))
       .sort()
   } catch (error) {
-    if (error && typeof error === 'object' && error.code === 'ENOENT') return { snapshots: [], skipped: [] }
+    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { snapshots: [], skipped: [] }
     return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法读取快照目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
 
@@ -140,7 +140,7 @@ export async function listSnapshots(rootDir) {
  * @param {string} rootDir
  * @param {string} asOf
  */
-export async function latestSnapshotBefore(rootDir, asOf) {
+export async function latestSnapshotBefore(rootDir: any, asOf: any) {
   if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
   const { snapshots, skipped } = await listSnapshots(rootDir)
   const candidates = snapshots.filter((snapshot) => snapshot.capturedAt < asOf)
@@ -154,7 +154,7 @@ export async function latestSnapshotBefore(rootDir, asOf) {
  * @param {string} rootDir
  * @param {string} asOf
  */
-export async function captureSnapshot(rootDir, asOf) {
+export async function captureSnapshot(rootDir: any, asOf: any) {
   if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
   let rootReal
   try {
@@ -174,12 +174,12 @@ export async function captureSnapshot(rootDir, asOf) {
 
   const entries: Record<string, any> = {}
   const skipped = []
-  const parsedRows = table.rows.map((record) => ({
+  const parsedRows = table.rows.map((record: any) => ({
     record,
     id: record.fields.id,
     amount: parseMoneyToCents(record.fields.amount),
   }))
-  const deduped = dedupeById(parsedRows, (row) => row.id)
+  const deduped = dedupeById(parsedRows, (row: any) => row.id)
   for (const duplicate of deduped.duplicates) {
     skipped.push({
       row: duplicate.duplicate.record.rowNumber,
@@ -216,7 +216,7 @@ export async function captureSnapshot(rootDir, asOf) {
   try {
     await writeFile(absolute, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' })
   } catch (error) {
-    if (error && typeof error === 'object' && error.code === 'EEXIST') {
+    if (error && typeof error === 'object' && (error as any).code === 'EEXIST') {
       return { status: 'exists', file, capturedAt: asOf, count: Object.keys(entries).length, skipped }
     }
     throw new Error(`写入快照失败：${error instanceof Error ? error.message : String(error)}`)

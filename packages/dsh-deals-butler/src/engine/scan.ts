@@ -11,7 +11,7 @@ const QUOTE_TABLES = ['quotes', 'history']
  * "what did you actually read?" entry point for the agent.
  * @param {string} rootDir
  */
-export async function runScan(rootDir) {
+export async function runScan(rootDir: any) {
   const context = await loadContext(rootDir, TABLE_NAMES)
   const l1 = await loadL1Sources(rootDir, { opportunities: context.tables.opportunities })
   const l1Read = l1.sources.read.length > 0
@@ -24,7 +24,7 @@ export async function runScan(rootDir) {
     ...(table.format === undefined ? {} : { format: table.format }),
     ...(table.sheet === undefined ? {} : { sheet: table.sheet }),
   }))
-  const isRead = (name) => context.tables[name]?.status === 'read'
+  const isRead = (name: any) => context.tables[name]?.status === 'read'
   return {
     question: '数据可用性',
     dataDir: rootDir,

@@ -37,13 +37,13 @@ The default home is isolated under this repository; re-running setup there
 updates its own harness without --reuse-existing.`)
 }
 
-function expandHome(value) {
+function expandHome(value: any) {
   if (value === '~') return process.env.HOME ?? value
   if (value.startsWith('~/')) return join(process.env.HOME ?? '', value.slice(2))
   return value
 }
 
-function resolveHome(value) {
+function resolveHome(value: any) {
   return resolve(isAbsolute(value) ? value : join(repoRoot, value))
 }
 
@@ -97,7 +97,7 @@ if (requestedHome === defaultHomePath && defaultHomeUsesSymlink) {
 const isolatedHome = requestedHome === defaultHomePath
 const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home }
 
-function runDsh(args, { quiet = false, env: commandEnv = env } = {}) {
+function runDsh(args: any, { quiet = false, env: commandEnv = env } = {}) {
   const result = spawnSync('dsh', args, {
     cwd: repoRoot,
     env: commandEnv,

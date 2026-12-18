@@ -22,7 +22,7 @@ export const inject = ['webServer']
  *
  * @param {{ dataDir?: string } | undefined} config
  */
-export function resolveDataDir(config) {
+export function resolveDataDir(config: any) {
   const configured = typeof config?.dataDir === 'string' ? config.dataDir.trim() : ''
   if (configured !== '') return isAbsolute(configured) ? resolve(configured) : resolve(process.cwd(), configured)
   const env = typeof process.env.DEALS_DATA_DIR === 'string' ? process.env.DEALS_DATA_DIR.trim() : ''
@@ -41,13 +41,13 @@ export function resolveDataDir(config) {
  *
  * @param {{ demo?: boolean } | undefined} config
  */
-export function resolveDemo(config) {
+export function resolveDemo(config: any) {
   if (typeof config?.demo === 'boolean') return config.demo
   const env = typeof process.env.DEALS_DEMO === 'string' ? process.env.DEALS_DEMO.trim().toLowerCase() : ''
   return ['1', 'true', 'yes', 'on'].includes(env)
 }
 
-function jsonResponse(payload, status = 200) {
+function jsonResponse(payload: any, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
@@ -64,12 +64,12 @@ function jsonResponse(payload, status = 200) {
  * @param {any} ctx
  * @param {{ dataDir?: string }} [config]
  */
-export function apply(ctx, config = {}) {
+export function apply(ctx: any, config = {}) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: HOME_PATH,
     auth: 'required',
-    resource: async (request, peer) => {
+    resource: async (request: any, peer: any) => {
       if (peer?.principal.kind !== 'owner') {
         return jsonResponse({ ok: false, code: 'FORBIDDEN', message: '只有老板（owner）可以读取这份快照。' }, 403)
       }
@@ -115,7 +115,7 @@ export function apply(ctx, config = {}) {
           ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
         })
         const hasReadableData = [payload.overview, payload.health, payload.quotes].some((section) =>
-          (section?.sources?.read ?? []).some((source) =>
+          (section?.sources?.read ?? []).some((source: any) =>
             source.kind === 'table' || (source.kind === 'document' && source.origin === 'l1')))
         if (!hasReadableData) {
           return jsonResponse({
@@ -140,7 +140,7 @@ export function apply(ctx, config = {}) {
     kind: 'exact',
     path: EVIDENCE_PATH,
     auth: 'required',
-    resource: async (request, peer) => {
+    resource: async (request: any, peer: any) => {
       if (peer?.principal.kind !== 'owner') {
         return jsonResponse({ ok: false, code: 'FORBIDDEN', message: '只有老板（owner）可以读取这份证据。' }, 403)
       }

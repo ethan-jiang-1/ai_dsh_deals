@@ -11,7 +11,7 @@ const OVERLAY = fileURLToPath(new URL('../../tools/harness.patch.yml', import.me
 const PLUGIN_DIR = fileURLToPath(new URL('../../packages/dsh-deals-butler', import.meta.url))
 const DEMO_DATA_DIR = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 
-function runHarness(args) {
+function runHarness(args: any) {
   return spawnSync(process.execPath, [HARNESS, ...args], { encoding: 'utf8' })
 }
 

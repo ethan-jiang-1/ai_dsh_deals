@@ -9,19 +9,20 @@ export const inject = ['agentPresets', 'skills', 'tools']
  * installed only into the temporary profile created by
  * probes/harness-smoke.ts; it is not part of the product preset.
  */
-export function apply(ctx) {
+export function apply(ctx: any) {
   const timer = setInterval(async () => {
     let presets
     try {
       presets = await ctx.agentPresets.list()
-      const rows = presets.map((preset) => ({ id: preset.id, name: preset.name ?? null, broken: preset.broken ?? null }))
+      const rows = presets.map((preset: any) => ({ id: preset.id, name: preset.name ?? null, broken: preset.broken ?? null }))
       console.log(`PRESET_PROBE ${JSON.stringify(rows)}`)
     } catch (error) {
       console.log(`PRESET_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
       return
     }
     try {
-      // DSH 0.3.0-rc.2 exposes no public "skill scope for preset" read. The
+      // The verified DSH (docs/verification/current-dsh.json) exposes no public
+      // "skill scope for preset" read. The
       // test-only probe reads the current registry generation scope so the
       // skills are listed exactly as an agent using this preset sees them.
       const preset = ctx.agentPresets?.definitions?.get?.('deals')
@@ -29,13 +30,13 @@ export function apply(ctx) {
       if (scope === undefined) throw new Error('deals preset has no live generation scope')
       const cwd = process.env.DEALS_PROBE_WORKSPACE
       const skills = await ctx.skills.list({ scope, ...(cwd === undefined ? {} : { cwd }) })
-      console.log(`SKILL_PROBE ${JSON.stringify(skills.map((skill) => ({
+      console.log(`SKILL_PROBE ${JSON.stringify(skills.map((skill: any) => ({
         name: skill.name,
         source: skill.source,
         provider: skill.provider,
       })))}`)
       const tools = ctx.tools.getAll(scope)
-      console.log(`TOOL_PROBE ${JSON.stringify(tools.map((tool) => tool.name).sort())}`)
+      console.log(`TOOL_PROBE ${JSON.stringify(tools.map((tool: any) => tool.name).sort())}`)
     } catch (error) {
       console.log(`SKILL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
     }

@@ -8,7 +8,7 @@ const CHARTER = new URL('../../CHARTER.md', import.meta.url)
 const SKILL = new URL('../../.agents/skills/deals-tdd-bdd/SKILL.md', import.meta.url)
 const NOTE = new URL('../../notes/implemented/process/2026-12-17-tdd-bdd-development-charter.md', import.meta.url)
 
-function read(url) {
+function read(url: any) {
   return readFileSync(fileURLToPath(url), 'utf8')
 }
 

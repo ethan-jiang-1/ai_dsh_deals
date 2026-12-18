@@ -38,17 +38,17 @@ const decoys = [
   { name: 'deals-decoy-project-agents', file: join(workspace, '.agents', 'skills', 'deals-decoy-project-agents', 'SKILL.md') },
 ]
 
-let server
+let server: any
 let stdoutText = ''
 let stderrText = ''
 let failure = null
 let expectedSkillCount = 0
 
-function redact(text) {
+function redact(text: any) {
   return String(text).replace(/token=[^\s&]+/g, 'token=<redacted>')
 }
 
-function tail(text, lines = 30) {
+function tail(text: any, lines = 30) {
   return redact(String(text)).split('\n').slice(-lines).join('\n')
 }
 
@@ -64,7 +64,7 @@ function latestJsonLine(text: string, prefix: string): any {
   return undefined
 }
 
-function run(label, command, args) {
+function run(label: any, command: any, args: any) {
   const result = spawnSync(command, args, { cwd: repoRoot, env, encoding: 'utf8' })
   if (result.error) throw new Error(`${label}：无法启动命令 (${result.error.message})`)
   if (result.status !== 0) {
@@ -154,8 +154,8 @@ async function main() {
   })
   server.stdout.setEncoding('utf8')
   server.stderr.setEncoding('utf8')
-  server.stdout.on('data', (chunk) => { stdoutText += chunk })
-  server.stderr.on('data', (chunk) => { stderrText += chunk })
+  server.stdout.on('data', (chunk: any) => { stdoutText += chunk })
+  server.stderr.on('data', (chunk: any) => { stderrText += chunk })
 
   const deadline = Date.now() + timeoutMs
   let deals

@@ -1,6 +1,6 @@
 window.__ModuleLoader__.load({
   id: '@local/dsh-deals-butler',
-  factory(require) {
+  factory(require: any) {
     const React = require('react')
     const { useCallback, useEffect, useRef, useState } = React
     const h = React.createElement
@@ -786,7 +786,7 @@ window.__ModuleLoader__.load({
       '待核实': { key: 'health.unverified', tone: 'muted' },
     }
 
-    function formatMoney(cents) {
+    function formatMoney(cents: any) {
       if (cents === null || cents === undefined) return '—'
       const sign = cents < 0 ? '-' : ''
       const abs = Math.abs(cents)
@@ -796,29 +796,29 @@ window.__ModuleLoader__.load({
       return `${sign}¥${grouped}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
     }
 
-    function formatPct(bps) {
+    function formatPct(bps: any) {
       if (bps === null || bps === undefined) return '—'
       const abs = Math.abs(bps)
       return `${bps < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}%`
     }
 
-    function formatDateTime(value) {
+    function formatDateTime(value: any) {
       if (!value) return '—'
       const date = new Date(value)
       if (Number.isNaN(date.getTime())) return value
       return date.toLocaleString()
     }
 
-    function flattenLocale(source, prefix = '', target = {}) {
+    function flattenLocale(source: any, prefix = '', target = {}) {
       for (const [key, value] of Object.entries(source)) {
         const full = prefix === '' ? key : `${prefix}.${key}`
         if (value !== null && typeof value === 'object' && !Array.isArray(value)) flattenLocale(value, full, target)
-        else target[full] = String(value)
+        else (target as any)[full] = String(value)
       }
       return target
     }
 
-    function healthNoRisksMessageKey(value) {
+    function healthNoRisksMessageKey(value: any) {
       if (value === null || typeof value !== 'object') return null
       if (value.opportunityTableRead !== true || !Number.isInteger(value.checkedCount) || value.checkedCount <= 0) return null
       if (Array.isArray(value.attention) && value.attention.length > 0) return null
@@ -826,16 +826,16 @@ window.__ModuleLoader__.load({
       return 'noRisks'
     }
 
-    function primaryRiskOf(risks) {
+    function primaryRiskOf(risks: any) {
       const flagged = (Array.isArray(risks) ? risks : []).filter((risk) => risk?.state === '已发现')
       return flagged.find((risk) => risk.confidence === '已证实') ?? flagged[0] ?? null
     }
 
-    function countPhrase(t, count, manyKey, oneKey) {
+    function countPhrase(t: any, count: any, manyKey: any, oneKey: any) {
       return `${count} ${t(count === 1 ? oneKey : manyKey)}`
     }
 
-    function evidenceKindKey(item) {
+    function evidenceKindKey(item: any) {
       const kind = item?.kind
       const verified = item?.verified !== false
       if (kind === 'table') return verified ? 'evidenceKind.table' : 'evidenceKind.tableUnverified'
@@ -843,7 +843,7 @@ window.__ModuleLoader__.load({
       return verified ? 'evidenceKind.documentVerified' : 'evidenceKind.documentUnverified'
     }
 
-    function coverageSegments(value) {
+    function coverageSegments(value: any) {
       const figures = value?.figures ?? {}
       const target = figures.targetCents
       const signed = figures.signedCents
@@ -859,26 +859,26 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function Badge({ tone = 'neutral', children }) {
+    function Badge({ tone = 'neutral', children }: any) {
       return h('span', { className: 'dbt-tag', 'data-tone': tone }, children)
     }
 
-    function ConfidenceBadge({ value, t }) {
-      const item = CONFIDENCE[value]
+    function ConfidenceBadge({ value, t }: any) {
+      const item = (CONFIDENCE as any)[value]
       return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
     }
 
-    function HealthBadge({ value, t }) {
-      const item = HEALTH[value]
+    function HealthBadge({ value, t }: any) {
+      const item = (HEALTH as any)[value]
       return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
     }
 
-    function VerdictBadge({ value, t }) {
-      const item = VERDICT[value]
+    function VerdictBadge({ value, t }: any) {
+      const item = (VERDICT as any)[value]
       return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
     }
 
-    function Icon({ name, size = 16 }) {
+    function Icon({ name, size = 16 }: any) {
       const paths = {
         book: [
           ['path', { d: 'M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round' }],
@@ -908,7 +908,7 @@ window.__ModuleLoader__.load({
           ['path', { d: 'm11 11 14 14M25 11 11 25', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', fill: 'none' }],
         ],
       }
-      const children = (paths[name] ?? []).map(([tag, attrs], index) => h(tag, { key: index, ...attrs }))
+      const children = ((paths as any)[name] ?? []).map(([tag, attrs]: any, index: any) => h(tag, { key: index, ...attrs }))
       return h('svg', {
         className: 'dbt-icon',
         xmlns: 'http://www.w3.org/2000/svg',
@@ -921,7 +921,7 @@ window.__ModuleLoader__.load({
       }, children)
     }
 
-    function UnknownList({ t, items, title }) {
+    function UnknownList({ t, items, title }: any) {
       const list = Array.isArray(items) ? items : []
       if (list.length === 0) return null
       return h('div', { className: 'dbt-unknowns' },
@@ -932,7 +932,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function HighlightedSource({ text, highlight }) {
+    function HighlightedSource({ text, highlight }: any) {
       const start = highlight?.start
       const end = highlight?.end
       if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= text.length && start < end) {
@@ -945,7 +945,7 @@ window.__ModuleLoader__.load({
       return h('pre', { className: 'dbt-original-text' }, text)
     }
 
-    function OriginalContent({ t, result }) {
+    function OriginalContent({ t, result }: any) {
       if (!result || typeof result !== 'object') return null
       const verified = result.verified !== false
       const kindKey = result.kind === 'table'
@@ -964,8 +964,8 @@ window.__ModuleLoader__.load({
         row && Array.isArray(row.headers) && Array.isArray(row.values)
           ? h('div', { className: 'dbt-original-table-wrap' },
             h('table', { className: 'dbt-original-table' },
-              h('thead', null, h('tr', null, row.headers.map((header, index) => h('th', { key: index }, header)))),
-              h('tbody', null, h('tr', null, row.headers.map((_header, index) => h('td', { key: index }, row.values[index] ?? '')))),
+              h('thead', null, h('tr', null, row.headers.map((header: any, index: any) => h('th', { key: index }, header)))),
+              h('tbody', null, h('tr', null, row.headers.map((_header: any, index: any) => h('td', { key: index }, row.values[index] ?? '')))),
             ),
           )
           : (typeof result.text === 'string' ? h(HighlightedSource, { text: result.text, highlight: result.highlight }) : null),
@@ -973,7 +973,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EvidenceItem({ t, item, asOf, quarter }) {
+    function EvidenceItem({ t, item, asOf, quarter }: any) {
       const [open, setOpen] = useState(false)
       const [state, setState] = useState({ loading: false, data: null, error: null })
       const evidenceId = typeof item?.evidenceId === 'string' ? item.evidenceId : null
@@ -1040,7 +1040,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EvidenceGroup({ t, group, asOf, quarter }) {
+    function EvidenceGroup({ t, group, asOf, quarter }: any) {
       const items = Array.isArray(group.evidence) ? group.evidence : []
       return h('section', { className: 'dbt-drawer-section dbt-evidence-group' },
         h('div', { className: 'dbt-evidence-group-head' },
@@ -1052,21 +1052,21 @@ window.__ModuleLoader__.load({
         group.reasoning ? h('p', { className: 'dbt-risk-reason' }, `${t('reasoning')}：${group.reasoning}`) : null,
         items.length === 0
           ? h('p', { className: 'dbt-drawer-note' }, t('evidenceEmpty'))
-          : h('div', { className: 'dbt-evidence-list' }, items.map((item, index) => h(EvidenceItem, { key: index, t, item, asOf, quarter }))),
+          : h('div', { className: 'dbt-evidence-list' }, items.map((item: any, index: any) => h(EvidenceItem, { key: index, t, item, asOf, quarter }))),
       )
     }
 
-    function EvidenceDrawer({ t, drawer, asOf, quarter }) {
+    function EvidenceDrawer({ t, drawer, asOf, quarter }: any) {
       const groups = Array.isArray(drawer?.groups) ? drawer.groups : []
       return h('div', { className: 'dbt-drawer-content' },
         groups.length === 0
           ? h('p', { className: 'dbt-drawer-note' }, t('evidenceEmpty'))
-          : groups.map((group, index) => h(EvidenceGroup, { key: index, t, group, asOf, quarter })),
+          : groups.map((group: any, index: any) => h(EvidenceGroup, { key: index, t, group, asOf, quarter })),
         drawer?.note ? h('p', { className: 'dbt-drawer-note' }, drawer.note) : null,
       )
     }
 
-    function sourceTypeLabel(t, sourceType) {
+    function sourceTypeLabel(t: any, sourceType: any) {
       if (sourceType === 'email') return t('sourceEmail')
       if (sourceType === 'meeting') return t('sourceMeeting')
       if (sourceType === 'phone') return t('sourcePhone')
@@ -1074,7 +1074,7 @@ window.__ModuleLoader__.load({
       return ''
     }
 
-    function sourceLabel(t, item) {
+    function sourceLabel(t: any, item: any) {
       const origin = item.origin === 'l1' ? ' · L1' : ''
       const sourceTypeText = item.sourceType ? sourceTypeLabel(t, item.sourceType) : ''
       const sourceType = item.origin === 'l1' && sourceTypeText ? ` · ${sourceTypeText}` : ''
@@ -1083,7 +1083,7 @@ window.__ModuleLoader__.load({
       return `${item.file}${origin}${sourceType}${sheet}${item.kind === 'table' && Number.isInteger(item.rows) ? ` · ${item.rows}` : ''}${item.reason ? ` · ${item.reason}` : ''}${warnings}`
     }
 
-    function collectSources(data) {
+    function collectSources(data: any) {
       const read = new Map()
       const skipped = new Map()
       for (const part of [data?.overview, data?.health, data?.quotes]) {
@@ -1099,16 +1099,16 @@ window.__ModuleLoader__.load({
       return { read: [...read.values()], skipped: [...skipped.values()] }
     }
 
-    function SourceGroup({ t, title, items }) {
+    function SourceGroup({ t, title, items }: any) {
       return h('div', { className: 'dbt-sources-group' },
         h('strong', null, title),
         items.length === 0
           ? h('span', { className: 'dbt-muted' }, '—')
-          : h('ul', null, items.map((item, index) => h('li', { key: `${item.file}-${index}` }, sourceLabel(t, item)))),
+          : h('ul', null, items.map((item: any, index: any) => h('li', { key: `${item.file}-${index}` }, sourceLabel(t, item)))),
       )
     }
 
-    function DataDrawer({ t, data }) {
+    function DataDrawer({ t, data }: any) {
       const sources = collectSources(data)
       const facts = [
         [t('dataAsOf'), data?.asOf ?? '—'],
@@ -1163,7 +1163,7 @@ window.__ModuleLoader__.load({
             ? h('p', { className: 'dbt-drawer-note' }, '—')
             : assumptionGroups.map((group) => h('div', { key: group.label },
               h('h4', null, group.label),
-              h('ul', { className: 'dbt-plain-list' }, group.items.map((item, index) => h('li', { key: index }, item))),
+              h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, index: any) => h('li', { key: index }, item))),
             )),
         ),
         h('section', { className: 'dbt-drawer-section' },
@@ -1172,7 +1172,7 @@ window.__ModuleLoader__.load({
             ? h('p', { className: 'dbt-drawer-note' }, '—')
             : unknownGroups.map((group) => h('div', { key: group.label },
               h('h4', null, group.label),
-              h('ul', { className: 'dbt-plain-list' }, group.items.map((item, index) => h('li', { key: index },
+              h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, index: any) => h('li', { key: index },
                 `${item.item}：${item.reason}${item.needed ? ` · ${t('needed')}：${item.needed}` : ''}`,
               ))),
             )),
@@ -1180,7 +1180,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function DrawerShell({ t, drawer, onClose, closeRef, drawerRef, children }) {
+    function DrawerShell({ t, drawer, onClose, closeRef, drawerRef, children }: any) {
       return h('div', { className: 'dbt-overlay' },
         h('div', { className: 'dbt-backdrop', onClick: onClose, 'aria-hidden': true }),
         h('aside', {
@@ -1209,7 +1209,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QuestionHead({ t, index, title, open, onToggle, controls }) {
+    function QuestionHead({ t, index, title, open, onToggle, controls }: any) {
       return h('div', { className: 'dbt-question-head' },
         h('div', { className: 'dbt-question-title' },
           h('span', { className: 'dbt-q-index' }, index),
@@ -1225,14 +1225,14 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EvidenceButton({ t, onClick, label }) {
+    function EvidenceButton({ t, onClick, label }: any) {
       return h('button', { type: 'button', className: 'dbt-evidence-btn', onClick },
         h(Icon, { name: 'doc' }),
         label ?? t('evidence'),
       )
     }
 
-    function OverviewSection({ t, value, onOpenEvidence, onOpenData }) {
+    function OverviewSection({ t, value, onOpenEvidence, onOpenData }: any) {
       const [open, setOpen] = useState(false)
       const figures = value?.figures ?? {}
       const gap = figures.gapCents
@@ -1263,7 +1263,7 @@ window.__ModuleLoader__.load({
         kicker: t('evidence'),
         title: t('coverageTitle'),
         sub: t('byAmount'),
-        groups: deals.map((deal) => ({
+        groups: deals.map((deal: any) => ({
           label: deal.name,
           detail: `${t('missingCondition')}：${deal.missingCondition}`,
           state: deal.stage,
@@ -1275,7 +1275,7 @@ window.__ModuleLoader__.load({
         kicker: t('evidence'),
         title: t('weekTitle'),
         sub: week?.baselineCapturedAt ?? '',
-        groups: (week?.changes ?? []).map((change) => ({
+        groups: (week?.changes ?? []).map((change: any) => ({
           label: `${change.name} · ${change.field}`,
           detail: change.reason ?? '',
           evidence: change.evidence ?? [],
@@ -1327,7 +1327,7 @@ window.__ModuleLoader__.load({
               h('h3', { className: 'dbt-detail-title' }, t('coverageTitle'), h('span', { className: 'dbt-detail-hint' }, t('byAmount'))),
               h(EvidenceButton, { t, label: t('evidence'), onClick: openGap }),
             ),
-            h('ul', { className: 'dbt-compact-list' }, deals.map((deal) => h('li', { key: deal.opportunityId },
+            h('ul', { className: 'dbt-compact-list' }, deals.map((deal: any) => h('li', { key: deal.opportunityId },
               h('div', { className: 'dbt-row-line' },
                 h('span', { className: 'dbt-row-name' }, deal.name),
                 h('span', { className: 'dbt-row-amount' }, formatMoney(deal.amountCents)),
@@ -1345,7 +1345,7 @@ window.__ModuleLoader__.load({
               ? h('p', { className: 'dbt-detail-note' }, week.reason ?? '')
               : (week.changes?.length ?? 0) === 0
                 ? h('p', { className: 'dbt-detail-note' }, t('weekNoChanges'))
-                : h('ul', { className: 'dbt-compact-list' }, week.changes.map((change, index) => h('li', { key: `${change.opportunityId}-${change.field}-${index}` },
+                : h('ul', { className: 'dbt-compact-list' }, week.changes.map((change: any, index: any) => h('li', { key: `${change.opportunityId}-${change.field}-${index}` },
                   h('div', { className: 'dbt-row-line' },
                     h('span', { className: 'dbt-row-name' }, change.name),
                     h('span', { className: 'dbt-row-amount' }, change.field === '金额'
@@ -1377,10 +1377,10 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function dealGroups(deal, pendingOnly = false) {
+    function dealGroups(deal: any, pendingOnly = false) {
       return (deal?.risks ?? [])
-        .filter((risk) => !pendingOnly || risk.state === '待核实')
-        .map((risk) => ({
+        .filter((risk: any) => !pendingOnly || risk.state === '待核实')
+        .map((risk: any) => ({
           label: risk.label,
           state: risk.state,
           confidence: risk.confidence,
@@ -1390,7 +1390,7 @@ window.__ModuleLoader__.load({
         }))
     }
 
-    function DealArticle({ t, deal, onOpenEvidence, pendingOnly = false }) {
+    function DealArticle({ t, deal, onOpenEvidence, pendingOnly = false }: any) {
       const flagged = deal?.health?.flaggedCount ?? 0
       const unknownCount = deal?.health?.unknownCount ?? 0
       const primary = pendingOnly ? null : primaryRiskOf(deal?.risks)
@@ -1421,14 +1421,14 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dbt-risk-text' }, primary.detail),
         ) : null,
         pendingOnly ? h('div', { className: 'dbt-deal-note' },
-          (deal.risks ?? []).filter((risk) => risk.state === '待核实').map((risk, index) => h('div', { key: `${risk.id}-${index}` },
+          (deal.risks ?? []).filter((risk: any) => risk.state === '待核实').map((risk: any, index: any) => h('div', { key: `${risk.id}-${index}` },
             h('strong', null, risk.label), `：${risk.detail}`,
           )),
         ) : null,
       )
     }
 
-    function RiskSection({ t, value, onOpenEvidence, onOpenData }) {
+    function RiskSection({ t, value, onOpenEvidence, onOpenData }: any) {
       const [open, setOpen] = useState(false)
       const tableRead = value?.opportunityTableRead === true
       const checked = Number.isInteger(value?.checkedCount) && value.checkedCount > 0
@@ -1445,7 +1445,7 @@ window.__ModuleLoader__.load({
       const attention = Array.isArray(value?.attention) ? value.attention : []
       const pending = Array.isArray(value?.needsVerification) ? value.needsVerification : []
       const unknowns = value?.unknowns ?? []
-      const others = (value?.opportunities ?? []).filter((deal) => (deal?.health?.flaggedCount ?? 0) === 0 && (deal?.health?.unknownCount ?? 0) === 0)
+      const others = (value?.opportunities ?? []).filter((deal: any) => (deal?.health?.flaggedCount ?? 0) === 0 && (deal?.health?.unknownCount ?? 0) === 0)
 
       return h('section', { className: 'dbt-question', 'aria-labelledby': 'dbt-q-risk' },
         h('div', { id: 'dbt-q-risk' },
@@ -1463,10 +1463,10 @@ window.__ModuleLoader__.load({
           flagged > 0 && unknownCount > 0 ? h(Badge, { tone: 'warn' }, countPhrase(t, unknownCount, 'risk.pendingCount', 'risk.pendingCountOne')) : null,
         ),
         (!tableRead || !checked) && value?.headline ? h('div', { className: 'dbt-support-line' }, h('span', null, value.headline)) : null,
-        attention.length > 0 ? h('div', { className: 'dbt-support-line' }, h('span', null, attention.map((deal) => deal.name).join(' · '))) : null,
+        attention.length > 0 ? h('div', { className: 'dbt-support-line' }, h('span', null, attention.map((deal: any) => deal.name).join(' · '))) : null,
         pending.length > 0 ? h('div', { className: 'dbt-support-line' },
           h('span', { className: 'dbt-support-label' }, `${t('needsVerification')}：`),
-          h('span', null, pending.map((deal) => deal.name).join(' · ')),
+          h('span', null, pending.map((deal: any) => deal.name).join(' · ')),
         ) : null,
         unknowns.length > 0 ? h('button', { type: 'button', className: 'dbt-unknown-link', onClick: onOpenData }, `${t('unknowns')} · ${unknowns.length}`) : null,
         h('div', { id: 'dbt-details-risk', className: 'dbt-details', hidden: !open },
@@ -1474,23 +1474,23 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dbt-detail-head' },
               h('h3', { className: 'dbt-detail-title' }, t('attention'), h('span', { className: 'dbt-detail-hint' }, `${attention.length}`)),
             ),
-            h('div', null, attention.map((deal) => h(DealArticle, { key: deal.opportunityId, t, deal, onOpenEvidence }))),
+            h('div', null, attention.map((deal: any) => h(DealArticle, { key: deal.opportunityId, t, deal, onOpenEvidence }))),
           ) : null,
           pending.length > 0 ? h('div', { className: 'dbt-detail-block' },
             h('div', { className: 'dbt-detail-head' },
               h('h3', { className: 'dbt-detail-title' }, t('needsVerification'), h('span', { className: 'dbt-detail-hint' }, `${pending.length}`)),
             ),
-            h('div', null, pending.map((deal) => h(DealArticle, { key: deal.opportunityId, t, deal, onOpenEvidence, pendingOnly: true }))),
+            h('div', null, pending.map((deal: any) => h(DealArticle, { key: deal.opportunityId, t, deal, onOpenEvidence, pendingOnly: true }))),
           ) : null,
-          others.length > 0 && tableRead ? h('p', { className: 'dbt-detail-note' }, `${t('riskOthers')}：${others.map((deal) => deal.name).join('、')}`) : null,
+          others.length > 0 && tableRead ? h('p', { className: 'dbt-detail-note' }, `${t('riskOthers')}：${others.map((deal: any) => deal.name).join('、')}`) : null,
           h(UnknownList, { t, items: unknowns }),
         ),
       )
     }
 
-    function CostBreakdown({ t, quote }) {
+    function CostBreakdown({ t, quote }: any) {
       const rows = [
-        ...((quote?.costs?.categories ?? []).map((item) => [item.label, item.cents])),
+        ...((quote?.costs?.categories ?? []).map((item: any) => [item.label, item.cents])),
         [t('quoteTotalCost'), quote?.costs?.totalCents],
         [t('quoteRevenueExVat'), quote?.costs?.revenueExVatCents],
       ]
@@ -1502,11 +1502,11 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function HistoryBlock({ t, value }) {
+    function HistoryBlock({ t, value }: any) {
       if (!value?.available) return h('p', { className: 'dbt-detail-note' }, value?.reason ?? t('quoteHistoryUnavailable'))
       return h('div', null,
         h('div', { className: 'dbt-detail-note' }, `${value.projectType ?? ''} · ${t('quoteHistorySample')} ${value.sampleSize ?? '—'}`),
-        h('ul', { className: 'dbt-plain-list' }, (value.items ?? []).map((item) => h('li', { key: item.key },
+        h('ul', { className: 'dbt-plain-list' }, (value.items ?? []).map((item: any) => h('li', { key: item.key },
           `${item.label}：${item.currentText} / ${item.baselineText}`,
           item.deviationBps === null || item.deviationBps === undefined ? '' : ` · ${item.direction} ${formatPct(Math.abs(item.deviationBps))}`,
           item.flagged ? h('strong', { className: 'dbt-muted' }, ` · ${t('historyFlag')}`) : null,
@@ -1514,7 +1514,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QuoteDetail({ t, quote, onOpenEvidence }) {
+    function QuoteDetail({ t, quote, onOpenEvidence }: any) {
       const must = Array.isArray(quote?.mustNegotiate) ? quote.mustNegotiate : []
       const history = quote?.historyDeviation
       return h('div', { className: 'dbt-quote-detail' },
@@ -1555,7 +1555,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dbt-must-count' }, `${must.length} ${t('mustCount')}`),
           ),
           must.length > 0
-            ? h('ol', { className: 'dbt-must-list' }, must.map((item, index) => h('li', { key: item.key ?? index },
+            ? h('ol', { className: 'dbt-must-list' }, must.map((item: any, index: any) => h('li', { key: item.key ?? index },
               h('span', { className: 'dbt-must-num' }, String(index + 1)),
               h('span', null, `${item.label}：${item.demand}`),
             )))
@@ -1570,7 +1570,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dbt-detail-head' }, h('h3', { className: 'dbt-detail-title' }, t('quoteCosts'))),
             h(CostBreakdown, { t, quote }),
             h('div', { className: 'dbt-detail-head' }, h('h3', { className: 'dbt-detail-title' }, t('quoteSensitivity'))),
-            h('ul', { className: 'dbt-plain-list' }, (quote.sensitivity ?? []).map((item) => h('li', { key: item.key },
+            h('ul', { className: 'dbt-plain-list' }, (quote.sensitivity ?? []).map((item: any) => h('li', { key: item.key },
               `${item.label}：${formatPct(item.marginBps)}（`,
               h('span', { className: 'dbt-delta' }, `${item.deltaBps === null || item.deltaBps === undefined ? '—' : `${item.deltaBps >= 0 ? '+' : ''}${formatPct(item.deltaBps)}`}`),
               '）',
@@ -1615,14 +1615,14 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QuoteSection({ t, value, onOpenEvidence, onOpenData }) {
+    function QuoteSection({ t, value, onOpenEvidence, onOpenData }: any) {
       const [open, setOpen] = useState(false)
       const quotes = Array.isArray(value?.quotes) ? value.quotes : []
       const single = quotes.length === 1 ? quotes[0] : null
       let answer = value?.quotesTableRead === false ? t('quoteTableMissing') : t('quoteNone')
       let answerConfidence = value?.confidence
       if (single) {
-        const info = VERDICT[single.verdict]
+        const info = (VERDICT as any)[single.verdict]
         answer = info ? t(info.key) : single.verdict
         answerConfidence = single.confidence
       } else if (quotes.length > 1) {
@@ -1657,13 +1657,13 @@ window.__ModuleLoader__.load({
         h('div', { id: 'dbt-details-quote', className: 'dbt-details', hidden: !open },
           invalid.length > 0 ? h('div', { className: 'dbt-detail-block' },
             h('div', { className: 'dbt-detail-head' }, h('h3', { className: 'dbt-detail-title' }, t('quoteInvalid'))),
-            h('ul', { className: 'dbt-compact-list' }, invalid.map((item, index) => h('li', { key: `${item.quoteId ?? 'row'}-${index}` },
+            h('ul', { className: 'dbt-compact-list' }, invalid.map((item: any, index: any) => h('li', { key: `${item.quoteId ?? 'row'}-${index}` },
               h('div', { className: 'dbt-row-name' }, item.quoteId || `#${item.row}`),
               h('div', { className: 'dbt-row-meta' }, item.reason),
             ))),
           ) : null,
           quotes.length === 1 ? h(QuoteDetail, { t, quote: quotes[0], onOpenEvidence }) : null,
-          quotes.length > 1 ? h('div', { className: 'dbt-quote-list' }, quotes.map((quote, index) => h('details', {
+          quotes.length > 1 ? h('div', { className: 'dbt-quote-list' }, quotes.map((quote: any, index: any) => h('details', {
             key: quote.quoteId ?? index,
             className: 'dbt-quote-folder',
           },
@@ -1679,7 +1679,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EmptyState({ t, data, onOpenData }) {
+    function EmptyState({ t, data, onOpenData }: any) {
       return h('section', { className: 'dbt-empty' },
         h('div', { className: 'dbt-empty-mark' }, h(Icon, { name: 'book', size: 22 })),
         h('h2', { className: 'dbt-empty-title' }, t('emptyTitle')),
@@ -1696,7 +1696,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ErrorState({ t, error, onRefresh }) {
+    function ErrorState({ t, error, onRefresh }: any) {
       return h('section', { className: 'dbt-error', role: 'alert' },
         h('strong', null, t('loadFailed')),
         h('p', null, error === 'INVALID_SNAPSHOT' ? t('invalidSnapshot') : error),
@@ -1704,7 +1704,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function HomeView({ t, data, error, loading, onRefresh }) {
+    function HomeView({ t, data, error, loading, onRefresh }: any) {
       const [drawer, setDrawer] = useState(null)
       const closeRef = useRef(null)
       const drawerRef = useRef(null)
@@ -1713,7 +1713,7 @@ window.__ModuleLoader__.load({
         if (!drawer || typeof document === 'undefined') return undefined
         const previous = document.activeElement
         closeRef.current?.focus?.()
-        const onKey = (event) => {
+        const onKey = (event: any) => {
           if (event.key === 'Escape') {
             event.preventDefault()
             setDrawer(null)
@@ -1747,7 +1747,7 @@ window.__ModuleLoader__.load({
         title: t('dataBasis'),
         sub: data?.ok === true ? `${data.asOf} · ${data.quarter}` : (data?.message ?? ''),
       })
-      const openEvidence = (value) => setDrawer({ type: 'evidence', ...value })
+      const openEvidence = (value: any) => setDrawer({ type: 'evidence', ...value })
       const headerData = data?.ok === true || empty ? data : null
 
       return h('div', { className: 'dbt-root' },
@@ -1814,10 +1814,10 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Home({ t }) {
+    function Home({ t }: any) {
       const [state, setState] = useState({ data: null, error: null, loading: true })
-      const load = useCallback(async (signal) => {
-        setState((previous) => ({ ...previous, loading: true, error: null }))
+      const load = useCallback(async (signal: any) => {
+        setState((previous: any) => ({ ...previous, loading: true, error: null }))
         try {
           const response = await fetch(SNAPSHOT_URL, {
             method: 'GET',
@@ -1839,8 +1839,8 @@ window.__ModuleLoader__.load({
           }
           setState({ data: payload, error: null, loading: false })
         } catch (error) {
-          if (error?.name === 'AbortError') return
-          setState((previous) => ({
+          if ((error as any)?.name === 'AbortError') return
+          setState((previous: any) => ({
             ...previous,
             error: error instanceof Error ? error.message : String(error),
             loading: false,
@@ -1880,7 +1880,7 @@ window.__ModuleLoader__.load({
         RiskSection,
         QuoteSection,
       },
-      apply(ctx) {
+      apply(ctx: any) {
         ctx.effect(() => ctx.locale.register(NS, { en: flattenLocale(en), zh: flattenLocale(zh) }), 'deals-butler: dictionaries')
         const t = ctx.locale.bind(NS)
         ctx.slots.inject('main', () => {

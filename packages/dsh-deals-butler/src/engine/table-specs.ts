@@ -127,8 +127,8 @@ export const TABLE_NAMES = Object.freeze(Object.keys(TABLE_SPECS))
  * @param {string} tableName
  * @returns {string[]}
  */
-export function requiredHeaders(tableName) {
-  const spec = TABLE_SPECS[tableName]
+export function requiredHeaders(tableName: any) {
+  const spec = (TABLE_SPECS as any)[tableName]
   if (spec === undefined) throw new Error(`未知的数据表：${tableName}`)
   const optional = new Set(spec.optional ?? [])
   return Object.entries(spec.fields)
@@ -137,12 +137,12 @@ export function requiredHeaders(tableName) {
 }
 
 /** @param {{ file: string }} spec */
-export function xlsxFileOf(spec) {
+export function xlsxFileOf(spec: any) {
   return spec.file.replace(/\.csv$/i, '.xlsx')
 }
 
 /** @param {{ file: string }} spec */
-export function sheetNameOf(spec) {
+export function sheetNameOf(spec: any) {
   const base = spec.file.split('/').at(-1) ?? spec.file
   return base.replace(/\.csv$/i, '')
 }

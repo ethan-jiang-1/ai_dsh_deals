@@ -59,6 +59,6 @@ V0.1 的“只读”指不写回业务数据：本地文件只写周快照，Hos
 
 - 数字由代码算，模型不得心算；见 [Agent Note](../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
 - 只读是红线；见 [Agent Note](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。
-- “只读”约束的是不写，不是工作区读取隔离：通用 fs 的 `read`/`glob`/`grep` 可触达 Host 可达文件；只有 `deals_*` 的 `dataDir` 受会话工作区约束，skills 发现隔离也不等于读隔离。见 [ARCHITECTURE.md](../design/ARCHITECTURE.md) 与 [OPERATIONS.md](../operations/OPERATIONS.md)。
+- “只读”和读范围都有守卫：通用 `read`/`glob`/`grep`/`read_image` 被限制在当前会话工作区，写工具调用被拒绝；`deals_*` 的 `dataDir` 另有工作区校验。见 [ARCHITECTURE.md](../design/ARCHITECTURE.md) 与 [OPERATIONS.md](../operations/OPERATIONS.md)。
 - 证据不足要降级，而不是把推断写成事实；见 [EVIDENCE.md](../design/EVIDENCE.md)。
 - 行业方法进入 skills，规则与财务口径进入 `规则.json`；见 [ARCHITECTURE.md](../design/ARCHITECTURE.md)。

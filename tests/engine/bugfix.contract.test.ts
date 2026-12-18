@@ -59,8 +59,8 @@ test('BUG-002: malformed relevant signal rows downgrade risks even when a valid 
   try {
     const result = await runHealth(data, { asOf: AS_OF })
     const risks = result.opportunities[0].risks
-    assert.equal(risks.find((risk) => risk.id === 'competitor').state, '待核实')
-    assert.equal(risks.find((risk) => risk.id === 'promiseBubble').state, '待核实')
+    assert.equal(risks.find((risk) => risk.id === 'competitor')!.state, '待核实')
+    assert.equal(risks.find((risk) => risk.id === 'promiseBubble')!.state, '待核实')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -131,7 +131,7 @@ test('BUG-006: non-contract boolean text stays unknown and does not create a ris
   ))
   try {
     const result = await runHealth(data, { asOf: AS_OF })
-    assert.equal(result.opportunities[0].risks.find((risk) => risk.id === 'decisionChain').state, '待核实')
+    assert.equal(result.opportunities[0].risks.find((risk) => risk.id === 'decisionChain')!.state, '待核实')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -215,7 +215,7 @@ test('BUG-014: overview reports an unknown instead of crashing when an aggregate
     const result = await runOverview(data, { asOf: AS_OF })
     assert.equal(result.figures.highConfidenceCents, null)
     assert.equal(result.figures.gapCents, null)
-    assert.ok(result.unknowns.some((item) => item.item === '高置信在途' && /安全整数/.test(item.reason)))
+    assert.ok(result.unknowns.some((item: any) => item.item === '高置信在途' && /安全整数/.test(item.reason)))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -229,8 +229,8 @@ test('BUG-015: the price solver finds a finite floor price when the degenerate d
     const result = await runQuotes(data, { asOf: AS_OF })
     const quote = result.quotes[0]
     assert.ok(quote.floorPriceCents !== null)
-    assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents }).grossMarginBps >= quote.floorMarginBps)
-    assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents - 1 }).grossMarginBps < quote.floorMarginBps)
+    assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents }).grossMarginBps! >= quote.floorMarginBps)
+    assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents - 1 }).grossMarginBps! < quote.floorMarginBps)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -261,7 +261,7 @@ test('BUG-017: evidence outside 原始资料 is not accepted as verified origina
   })
   try {
     const result = await runHealth(data, { asOf: AS_OF })
-    assert.equal(result.opportunities[0].risks.find((risk) => risk.id === 'competitor').state, '待核实')
+    assert.equal(result.opportunities[0].risks.find((risk) => risk.id === 'competitor')!.state, '待核实')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

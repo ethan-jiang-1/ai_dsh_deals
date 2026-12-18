@@ -85,11 +85,11 @@ const root = mkdtempSync(join(tmpdir(), 'deals-page-inspect-'))
 const home = join(root, 'home')
 const chromeDir = join(root, 'chrome')
 const dataRoot = join(root, 'data')
-let server
+let server: any
 let chrome
 let serverText = ''
 
-function tail(text, lines = 30) {
+function tail(text: any, lines = 30) {
   return redactToken(String(text)).split('\n').slice(-lines).join('\n')
 }
 
@@ -102,14 +102,14 @@ function chromePath() {
     'chromium-browser',
   ].filter(Boolean)
   for (const candidate of candidates) {
-    if (candidate.includes('/') && existsSync(candidate)) return candidate
-    const found = spawnSync('which', [candidate], { encoding: 'utf8' })
+    if (candidate!.includes('/') && existsSync((candidate as any))) return candidate
+    const found = spawnSync('which', [(candidate as any)], { encoding: 'utf8' })
     if (found.status === 0 && found.stdout.trim() !== '') return found.stdout.trim()
   }
   return null
 }
 
-function prepareFixture(name) {
+function prepareFixture(name: any) {
   if (name === 'demo') return { dataDir: demoDataDir, demo: true }
   if (name === 'empty-dir') {
     mkdirSync(dataRoot, { recursive: true })
@@ -168,8 +168,8 @@ async function main() {
     })
     server.stdout.setEncoding('utf8')
     server.stderr.setEncoding('utf8')
-    server.stdout.on('data', (chunk) => { serverText += chunk })
-    server.stderr.on('data', (chunk) => { serverText += chunk })
+    server.stdout.on('data', (chunk: any) => { serverText += chunk })
+    server.stderr.on('data', (chunk: any) => { serverText += chunk })
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
       const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
@@ -182,13 +182,13 @@ async function main() {
 
   const chromeBinary = chromePath()
   if (chromeBinary === null) throw new Error('找不到 Chrome；设置 CHROME_PATH 后重试')
-  chrome = spawn(chromeBinary, [
+  chrome = spawn((chromeBinary as any), [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0',
     `--user-data-dir=${chromeDir}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
-  let chromeErr = ''
-  chrome.stderr.setEncoding('utf8')
-  chrome.stderr.on('data', (chunk) => { chromeErr += chunk })
+  let chromeErr = ('' as any)
+  ;(chrome as any).stderr.setEncoding('utf8')
+  ;(chrome as any).stderr.on('data', (chunk: any) => { chromeErr += chunk })
   let browserWs
   for (let index = 0; index < 100 && browserWs === undefined; index += 1) {
     const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
@@ -198,17 +198,17 @@ async function main() {
   if (browserWs === undefined) throw new Error(`Chrome 没有暴露 DevTools：\n${tail(chromeErr)}`)
   const port = new URL(browserWs).port
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-  const page = targets.find((target) => target.type === 'page')
+  const page = targets.find((target: any) => target.type === 'page')
   if (page === undefined) throw new Error('Chrome 没有 page target')
   const ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolvePromise, rejectPromise) => { ws.onopen = resolvePromise; ws.onerror = rejectPromise })
   let nextId = 0
   const pending = new Map<number, (message: any) => void>()
-  const exceptions = []
+  const exceptions: any[] = []
   ws.onmessage = (event) => {
     const message = JSON.parse(event.data)
     if (message.id !== undefined && pending.has(message.id)) {
-      pending.get(message.id)(message)
+      (pending.get(message.id) as any)(message)
       pending.delete(message.id)
       return
     }
@@ -221,7 +221,7 @@ async function main() {
       ws.send(JSON.stringify({ id, method, params }))
     })
   }
-  async function evaluate(expression) {
+  async function evaluate(expression: any) {
     const response = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
     if (response.result?.exceptionDetails) throw new Error(JSON.stringify(response.result.exceptionDetails))
     return response.result?.result?.value
@@ -240,7 +240,7 @@ async function main() {
       await sleep(state.clicked ? 300 : 200)
     }
   }
-  async function screenshot(name) {
+  async function screenshot(name: any) {
     const screenshotDir = values['screenshot-dir'] === undefined ? undefined : resolve(String(values['screenshot-dir']))
     if (screenshotDir === undefined) return undefined
     mkdirSync(screenshotDir, { recursive: true })
@@ -346,7 +346,7 @@ try {
   process.exitCode = 1
 } finally {
   await stopServer()
-  if (chrome !== undefined) chrome.kill('SIGTERM')
+  if (chrome !== undefined) (chrome as any).kill('SIGTERM')
   try {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
   } catch {
