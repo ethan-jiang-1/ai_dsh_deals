@@ -19,6 +19,7 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
 - **第 08 步（引擎/证据/回放加固）：** 2026-12-17 已交付并归档；数据与口径合并 overview/health/quotes 的规则警告（[规则警告截图](screenshots/08-rules-warnings.png)）；重复商机/报价 ID 进入未知；坏信号/坏报价按异常隔离；无版面重做。
 - **第 06 步（每周三次主动开口）：** 2026-12-18 已交付并归档；无 UI 变化。创建/查重/核对在专用「生意管家」会话内由 schedule 工具完成，状态看 DSH 自带 Automation tasks 页；未新增面板状态入口。
 - **第 07 步（验收指标载体）：** 2026-12-18 已交付并归档；无 UI 变化。V0.1 不自动记录点击/采纳、不落本地账本、不做反馈控件或仪表盘；纸面/JSON 模板 + 只读统计工具；证据点击率不测。
+- **2026-12-18 产品壳：** 已结并归档。默认中文；侧栏品牌换成「生意管家」与账本图标，页面标题/favicon 同步；侧栏隐藏通用 Plugins / Automation tasks / 面板 More / Workspaces 头部与 folder 行。固定 UI 文案中英双语；英文引擎正文仍是已明示未决边界（见 [产品壳实现记录](#2026-12-18-产品壳默认中文品牌与侧栏清理)）。
 - **设计口径：** 只读、不生成对外文件；面板只呈现确定性引擎的结论/证据/未知；不把模型内容伪装成计算结论；不放假按钮。
 
 ## 迭代总览
@@ -159,6 +160,22 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
   - 验证：先加 `tests/engine/hardening.test.ts` 的 overview/quote 规则警告、重复商机/报价 ID 断言，在实现前 3 项失败；client DataDrawer 规则合并断言先失败；补实现后绿。其余既有修复的负向回归（坏信号降级、决策链优先级、证据自引用、符号链接、规则域、报价边界、来源哈希）已补守卫。`pnpm test` 98/98、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`（CSV demo 与临时规则文件）exit 0。
   - 未验证边界：真实 DSH 会话中的模型可见上下文回放（provider 未返回的 CoT、首页计算、Trajectory live-only 值不在日志）；没有新增产品级 append-only 来源记录或 who-to-fill 字段；浅色/窄屏/键盘焦点与真人可用性。
   - 后续：若要把来源记录或 who-to-fill 变成产品功能，另开卡并写 Note；不把本卡当授权。
+
+
+### 2026-12-18 产品壳：默认中文、品牌与侧栏清理
+
+**目标：** 启动即中文，英文可在设置中切换；启动壳是生意管家自己的品牌，不再是通用 DSH 开发者导航。
+
+- 启动即默认中文，用户仍可从设置切换 English；固定 UI 文案 en/zh key 对齐。
+- 侧栏顶部显示「生意管家」与自己的账本图标，页面标题/favicon 一致；不出现 deepseek HARNESS。
+- 通用 Plugins / Automation tasks / 面板 More / Workspaces 头部与 folder 行不出现；保留新会话、本周三问、会话列表和设置入口。
+
+**实现记录（2026-12-18，[产品壳卡](../../settled_issues/2026-12-18-bilingual-brand-harness-shell.md) 已归档）：**
+
+- 变更面：bundle `cordis.patch.yml` 的 `locale.config.preference: zh`；client brand slot priority -1 与 `brandName` / `sidebarLabel` 字典；shell effect 的侧栏隐藏 CSS、document.title 与 favicon；`tools/harness.patch.yml` 禁用 `ui-plugin-manager` / `ui-schedule` / `entry-customization`。
+- 截图（隔离 harness，浅色，1440×1000，默认中文）：[2026-12-18-shell-zh.png](screenshots/2026-12-18-shell-zh.png)。
+- 验证：`pnpm check` 164 tests、verify、gate-negative；`pnpm probe:harness`；隔离 `pnpm probe:page` 与运行实例 `pnpm probe:page --url`。临时把 profile 的 `locale.preference` 改为 `en` 并重启，实测 English chrome 与 `Business butler` 标题；随后还原中文。
+- 未验证边界：英文模式下引擎生成的理由/未知原因/口径句仍为中文；未逐项走 Settings → General → Language 的点击路径；未做真人可用性走查。
 
 
 ## 未决的界面问题（等用户/对应卡）

@@ -1,6 +1,6 @@
 # 验证记录
 
-> 本文件是按日期追加的验证日志（不是实时指标，计数以复跑命令输出为准）；较早段落保留当时结论，后续条目覆盖旧状态。当前验证以本段及最新条目为准；详细检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 14 张 issue 卡全部归档（0 活跃 / 14 归档）。
+> 本文件是按日期追加的验证日志（不是实时指标，计数以复跑命令输出为准）；较早段落保留当时结论，后续条目覆盖旧状态。当前验证以本段及最新条目为准；详细检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 15 张 issue 卡全部归档（0 活跃 / 15 归档）。
 
 **当前验证（2026-12-18 GAP 收敛）：** 当前验证 DSH/Node 仅在 [current-dsh.json](current-dsh.json) 维护；`tsconfig.json` 全仓 `strict: true` 且 `pnpm typecheck` 为 0 errors；`pnpm check:full` 通过（162 项测试、verify、7 个 gate-negative 反例、隔离 `probe:harness`/`probe:page`/`probe:schedule`、`build:dist` 后 clean-profile TGZ 安装 + 真实页面），`probe:dist` 已移除了“只 dump-config、不跑页面”的旧缺口。无 node_modules/lib/_dist 的临时副本也经过 `pnpm install --frozen-lockfile` 和 `pnpm check:full`；该副本未带 `.git`，所以 tracked-hygiene 由工作树那次同命令覆盖。合同→测试追踪硬门见 [CONTRACT-TEST-MAP.md](CONTRACT-TEST-MAP.md)；读取边界守卫与重载/卸载生命周期测试见上表及对应测试。旧的 rc.2/151 等数字是历史事实，以本段及最新条目为准。
 
@@ -11,7 +11,7 @@
 | 引擎/工具/客户端/路由/门禁守卫/组件渲染/探针诊断/缺陷报告工具测试 | `pnpm test` | 162 项通过（Node 内置测试运行器） |
 | TypeScript 类型检查 | `pnpm typecheck` | 通过（0 errors；`tsconfig.json` 已启用 `strict: true`，旧动态边界的显式 `any` 已补注） |
 | TypeScript 构建（主插件 + 探针） | `pnpm build` | 通过；生成 gitignored `lib/`；DSH 使用构建产物 |
-| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、合同→测试追踪账、只接受 TypeScript 源文件、新测试文件名 type 段、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、24 个 bug（0 活跃 + 24 已修归档，见 [_backlog/_archived/fixed_bugs/README.md](../../_backlog/_archived/fixed_bugs/README.md)）、12 个 method、3 个 research 题（1 活跃 + 2 归档）、17 条合同追踪通过 |
+| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、合同→测试追踪账、只接受 TypeScript 源文件、新测试文件名 type 段、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、15 张 issue（0 活跃 + 15 归档）、24 个 bug（0 活跃 + 24 已修归档，见 [_backlog/_archived/fixed_bugs/README.md](../../_backlog/_archived/fixed_bugs/README.md)）、12 个 method、3 个 research 题（1 活跃 + 2 归档）、17 条合同追踪通过 |
 | Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（15 篇） |
 | 门禁反例自检（repo 级） | `pnpm gate:negative` | 7 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions、遗留 JS 源文件、无 type 段的新测试文件名）；backlog/notes 反例在 `tests/checks/` |
 | 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；4 个随包 skill 来自 `custom`/`filesystem`；`deals_*` 与只读/技能/schedule/ask-user 工具可见，write/edit/bash 等不可见；项目/用户 root 诱饵未泄漏） |
@@ -43,7 +43,7 @@
 
 同日纪律：`notes/README.md` 与 `notes/AGENTS.md` 按 DSH 原生 Agent Note 准入（只写代码/测试/现行文档解释不了的持久决定理由；不按严重级/大小；机械性与局部 UI 豁免），bug 卡新增 `去向` 并在 `修复落地`/`已修` 门禁强制（`none` 或 `implemented — [Agent Note](...)` live link）；本轮 24 个修复均为合同复现/机械修复或已由 docs 承载，所以全为 `去向：none`，未写新 Agent Note。测试命名规矩：新测试用 `<subject>.<type>.test.ts`（`unit`/`contract`/`client`/`host`/`e2e`/`tooling`，见 [tests/AGENTS.md](../../tests/AGENTS.md) 与 [tests/README.md](../../tests/README.md)），既有未带 type 的测试保留原路径；`checks/verify.ts` 失败关闭地拒绝新增无 type 测试，`gate:negative` 有对应反例。
 
-2026-12-18 生意管家产品壳（用户直派，[卡](../../_backlog/issues/2026-12-18-bilingual-brand-harness-shell.md)）：bundle `cordis.patch.yml` 将 `locale.config.preference` 默认设为 `zh`（profile 的用户语言选择仍可覆盖）；客户端以 priority -1 注册 `sidebar.brand.mark` / `sidebar.brand.name`，并替换页面标题与 favicon 的 DSH 名称；`tools/harness.patch.yml` 禁用 `ui-plugin-manager`、`ui-schedule`、`entry-customization`，客户端用 host 数据属性隐藏 Workspaces 头部与 workspace folder 行。`pnpm check` 通过（164 tests、verify ok、gate-negative ok）；`pnpm probe:harness`、隔离 `pnpm probe:page`、对运行实例的 `pnpm probe:page --url` 通过；默认中文与临时英文 profile 覆盖、标题、favicon 均经实际页面确认，截图在 `/tmp/deals-shots-final/01-home.png`（未入库）。边界：引擎生成的结论理由/未知原因/口径句在英文模式仍为中文；未从 Settings 页面实际点选语言（只验证其写入的 profile 字段）。
+2026-12-18 生意管家产品壳（用户直派，[卡](../../_backlog/_archived/settled_issues/2026-12-18-bilingual-brand-harness-shell.md)）：bundle `cordis.patch.yml` 将 `locale.config.preference` 默认设为 `zh`（profile 的用户语言选择仍可覆盖）；客户端以 priority -1 注册 `sidebar.brand.mark` / `sidebar.brand.name`，并替换页面标题与 favicon 的 DSH 名称；`tools/harness.patch.yml` 禁用 `ui-plugin-manager`、`ui-schedule`、`entry-customization`，客户端用 host 数据属性隐藏 Workspaces 头部与 workspace folder 行。`pnpm check` 通过（164 tests、verify ok、gate-negative ok）；`pnpm probe:harness`、隔离 `pnpm probe:page`、对运行实例的 `pnpm probe:page --url` 通过；默认中文与临时英文 profile 覆盖、标题、favicon 均经实际页面确认，截图在 `/tmp/deals-shots-final/01-home.png`（未入库）。边界：引擎生成的结论理由/未知原因/口径句在英文模式仍为中文；未从 Settings 页面实际点选语言（只验证其写入的 profile 字段）。本卡已结并归档。
 
 测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。阶段一新增/扩展的覆盖包括：L0 `.xlsx` 受限读取与证据坐标（`tests/engine/xlsx.test.ts`）、L1 本地导出与 prompt-injection 输出标签（`tests/engine/l1.test.ts`）、重复 ID/规则警告/符号链接/自引用/报价边界等回归（`tests/engine/hardening.test.ts`）、规则域（`tests/engine/rules.test.ts`）、只读验收统计（`tests/tools/metrics.test.ts`）、周节奏 skill/OPERATIONS 契约（`tests/checks/weekly-rhythm.test.ts`）、组件/页面状态（`tests/client/view-render.test.ts`）。
 

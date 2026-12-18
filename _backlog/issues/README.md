@@ -10,12 +10,12 @@
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
-| [生意管家产品壳：默认中文、双语界面、品牌与侧栏清理](2026-12-18-bilingual-brand-harness-shell.md) | Feature | 待落地 | 现在做 |
 
-阶段一 00a/01–08 与计划卡均已归档；当前活跃卡是上面的生意管家产品壳。已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
+当前没有活跃 issue；阶段一 00a/01–08、计划卡与 2026-12-18 生意管家产品壳卡均已归档。已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
 
 ## 最近归档
 
+- [生意管家产品壳：默认中文、双语界面、品牌与侧栏清理](../_archived/settled_issues/2026-12-18-bilingual-brand-harness-shell.md) — 已结；默认中文、品牌与侧栏清理、固定 UI 文案双语；英文引擎正文为已明示的未决边界
 - [阶段一计划：从框架到第一次可用的三问](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) — 已结；阶段一 00a/01–08 全部归档；真实数据/授权/真实用户 schedule 创建等列为未验证
 - [验收指标的记录与统计载体](../_archived/settled_issues/2026-12-17-07-acceptance-metrics.md) — 已结；V0.1 纸面/JSON 模板与只读统计工具，不自动记录/不落本地账本/不做 UI；真实试验与自动信号后置
 - [每周三次主动开口的落地方式](../_archived/settled_issues/2026-12-17-06-weekly-rhythm.md) — 已结；专用会话 `this_session`、周一/周三 08:30、周五 16:30 的创建流程写入 skill/OPERATIONS，隔离 schedule 探针验证后删除；未替老板创建真实任务

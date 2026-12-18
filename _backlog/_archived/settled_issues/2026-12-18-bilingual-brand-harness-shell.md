@@ -1,25 +1,25 @@
 ---
-status: 待落地
+status: 已结
 opened: 2026-12-18
 ---
 
 # 生意管家产品壳：默认中文、双语界面、品牌与侧栏清理
 
-> 立卡：2026-12-18 ｜ 状态：待落地 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：否
+> 立卡：2026-12-18 ｜ 状态：已结 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — 本卡「落地记录」（启动说明见 [OPERATIONS.md](../../docs/operations/OPERATIONS.md)）
+去向：implemented — 本卡「落地记录」（启动说明见 [OPERATIONS.md](../../../docs/operations/OPERATIONS.md)）
 
 **问题与期望结果：** 2026-12-18 用户指出：生意管家要支持中文和英文，但启动缺省应当用中文；同时启动页还像 DSH 开发者工具——侧栏顶部是「deepseek HARNESS」，下面有 Plugins、Automation tasks、More、Workspaces、Default workspace，对老板没有意义，应当换成对生意管家有意义的内容，其余剔除。期望：默认中文、可切英文；启动壳用自己的图标和名字；侧栏只留老板用得上的入口。
 **当前情况：** DSH 客户端已有中英字典，Settings → General → Language 可切换；但首次打开默认跟随浏览器语言（本机 headless Chrome 是英文），`ui-brand-official` 占着 `sidebar.brand.mark` / `sidebar.brand.name`，侧栏还挂着通用 DSH 导航。引擎 `overview` / `health` / `quote` 生成的解释句、未知原因与口径句仍是中文。
-**未决问题：** 英文模式下的引擎生成正文（结论理由、未知原因、计算口径句）仍是中文。这是既有延后项（「英文界面只翻译外壳，引擎正文仍为中文」，见 [框架评审遗留](../_archived/settled_issues/2026-12-17-post-framework-review-iteration.md)）；本轮先交付产品壳（默认中文、品牌、导航、固定 UI 文案双语），不把外壳双语说成整包已翻译。是否全量翻译引擎正文需用户决定，另开卡或在本卡续推。
+**未决问题：** 英文模式下的引擎生成正文（结论理由、未知原因、计算口径句）仍是中文。这是既有延后项（「英文界面只翻译外壳，引擎正文仍为中文」，见 [框架评审遗留](2026-12-17-post-framework-review-iteration.md)）；本轮先交付产品壳（默认中文、品牌、导航、固定 UI 文案双语），不把外壳双语说成整包已翻译。是否全量翻译引擎正文需用户决定，另开卡或在本卡续推。
 **下一步：** 完成产品壳改动与真实页面验证；英文引擎正文的翻译范围单独确认。
 
 ## 已知与未决
 
-- **历史 Agent Note 与否决边界核对：** [notes/README.md](../../notes/README.md) 记录「当前只有一个读者语言；不引入配对/翻译门禁」，[UX 第一版方向](../_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-first-version.md) 把「中英文：中文为主，保留现有 en/zh 外壳字典」列为第一版边界。硬件没有否决默认中文/品牌变化的决定；本卡只改启动壳，不改数据合同与算数口径。
+- **历史 Agent Note 与否决边界核对：** [notes/README.md](../../../notes/README.md) 记录「当前只有一个读者语言；不引入配对/翻译门禁」，[UX 第一版方向](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-first-version.md) 把「中英文：中文为主，保留现有 en/zh 外壳字典」列为第一版边界。硬件没有否决默认中文/品牌变化的决定；本卡只改启动壳，不改数据合同与算数口径。
 - **DSH 机制依据：** 运行版 DSH 0.3.0-rc.4 的 `@deepseek-ai/dsh-client-locale` 说明：未存 `locale.preference` 时按浏览器语言，fallback 英文；`locale` 是 profile 条目，用户选择写入 profile patch；命令层 `--patch` overlay 优先于 profile patch，会拒绝被覆盖的设置写入。`@deepseek-ai/dsh-client-ui-brand-official` 的 `sidebar.brand.mark` / `sidebar.brand.name` 是 `single` slot，`priority` 更小者胜；官方同名 slot 默认 priority 0。`sidebar.workspaces` 的 `data-sidebar-workspace-header` 与 `data-row-key` 是 `dsh-client-ui-workspace` 的集成标记。
 - **仍需决定：** 引擎生成正文的英文翻译；是否把「每周节奏」等 agent 行为也改成英文回复。本轮不动 preset（preset 声明改动需用户明确授权）。
-- **相关：** [ARCHITECTURE.md](../../docs/design/ARCHITECTURE.md) · [VERIFICATION.md](../../docs/verification/VERIFICATION.md) · [ds-deals-butler client AGENTS](../../packages/dsh-deals-butler/src/client/AGENTS.md)
+- **相关：** [ARCHITECTURE.md](../../../docs/design/ARCHITECTURE.md) · [VERIFICATION.md](../../../docs/verification/VERIFICATION.md) · [ds-deals-butler client AGENTS](../../../packages/dsh-deals-butler/src/client/AGENTS.md)
 
 ## 方案与取舍
 
@@ -67,7 +67,45 @@ opened: 2026-12-18
 
 **未验证边界：** 未逐项走 Settings → General → Language 的点击路径（只验证了它写入的 profile 字段与重启后的英文界面）；未在真实模型回合/英文模式下检查工具输出与引擎正文；未做人工可用性走查。
 
-**审查：** 通过 — 自审（2026-12-18；范围：客户端品牌 slot、bundle locale 默认、harness 侧栏 overlay、测试与 OPERATIONS 同步）。
+审查：通过 — 自审（2026-12-18；范围：客户端品牌 slot、bundle locale 默认、harness 侧栏 overlay、测试与 OPERATIONS 同步）。
+
+```json issue-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/cordis.patch.yml",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "tools/harness.patch.yml",
+    "tests/client/client-module.test.ts",
+    "tests/tools/harness.test.ts",
+    "docs/operations/OPERATIONS.md",
+    "docs/product/ROADMAP.md",
+    "docs/verification/VERIFICATION.md",
+    "_backlog/_archived/settled_issues/2026-12-18-bilingual-brand-harness-shell.md",
+    "_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md"
+  ],
+  "criteria": [
+    { "criterion": "默认中文：全新隔离 harness 首屏直接中文，bundle locale.config.preference 为 zh，客户端 en/zh key 对齐", "result": "pass", "evidence": "cordis.patch.yml；tests/client/client-module.test.ts；实际 1440 截图与 document.title=生意管家" },
+    { "criterion": "仍可切英文：profile 的 locale.preference 覆盖 bundle 默认，chrome 与新增文案切英文", "result": "pass", "evidence": "临时 profile patch 写入 locale.preference: en 后重启实测 This week's three questions / Read-only；随后还原" },
+    { "criterion": "品牌：sidebar.brand.mark/name 以 priority -1 覆盖官方品牌，显示生意管家与账本图标，title/favicon 同步", "result": "pass", "evidence": "tests/client/client-module.test.ts；实际页面侧栏截图；document.title 与两条 icon link href" },
+    { "criterion": "侧栏瘦身：无 Plugins、Automation tasks、面板 More、Workspaces 标题与 folder 行，保留会话/设置入口", "result": "pass", "evidence": "tools/harness.patch.yml；tests/tools/harness.test.ts；/tmp/deals-shots-final/01-home.png 截图" },
+    { "criterion": "验证面：pnpm check、pnpm probe:harness、隔离与运行实例 pnpm probe:page 通过", "result": "pass", "evidence": "pnpm check（164 tests）；pnpm probe:harness；pnpm probe:page；pnpm probe:page --url <actual URL>" },
+    { "criterion": "边界记录：英文模式下的引擎生成正文未翻译，明确写入未验证边界", "result": "pass", "evidence": "本卡未知与未决、落地记录未验证边界、VERIFICATION.md 同日条目" }
+  ],
+  "gates": [
+    { "command": "pnpm check", "exit": 0 },
+    { "command": "pnpm probe:harness", "exit": 0 },
+    { "command": "pnpm probe:page", "exit": 0 },
+    { "command": "pnpm probe:page --url <actual URL>", "exit": 0 },
+    { "command": "pnpm verify", "exit": 0 }
+  ],
+  "unverified": [
+    "英文模式下的引擎生成正文（结论理由、未知原因、计算口径句）仍为中文",
+    "未逐项走 Settings → General → Language 的点击路径；只验证它写入的 profile 字段与重启后的英文界面",
+    "未在真实模型回合/英文模式下检查工具输出与引擎正文",
+    "未做人工可用性走查；1440 宽无头截图只证明渲染与布局，不证明视觉/可用性验收"
+  ]
+}
+```
 
 ## 关闭条件
 
