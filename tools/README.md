@@ -8,9 +8,12 @@
 | [harness.patch.yml](harness.patch.yml) | `start` 叠加的 DSH 配置层：关闭 `ui-settings-models` 的首次自动登录引导，让 URL 打开后直接显示生意管家首页 |
 | [demo.ts](demo.ts) | 用 `deals-workspace/生意管家/` 在终端打印三问结果 |
 | [metrics.ts](metrics.ts) | 只读汇总人工验收记录：显式 `--input` 的 JSON 数组；不自动记录、不读默认目录、不写文件 |
+| [bugs.ts](bugs.ts) | 缺陷通道工具：`new` 自动取号/写 frontmatter（含 `source`）/更新索引与来源计数/收取 `--repro-file`；`index` 重建索引；`stats` 汇总来源、严重级、状态 |
 | [build-dist.ts](build-dist.ts) | 按包 `files` 把 DSH bundle 暂存到 `_dist/`，生成 npm 风格 TGZ、`SHA256SUMS` 与发布 README；不对外发布 |
 
-常用入口：`pnpm harness setup`、`pnpm start`、`pnpm demo -- --asOf 2026-12-17`、`pnpm metrics -- --input <records.json>`、`pnpm build:dist`。默认 harness 的会话状态、模型登录与临时文件都在 `runtime/`（gitignored）。
+常用入口：`pnpm harness setup`、`pnpm start`、`pnpm demo -- --asOf 2026-12-17`、`pnpm metrics -- --input <records.json>`、`pnpm bug:new ...`、`pnpm bug:stats`、`pnpm build:dist`。默认 harness 的会话状态、模型登录与临时文件都在 `runtime/`（gitignored）。
+
+`bugs.ts` 是缺陷报告通道的脚手架：`pnpm bug:new --title ... --severity P0|P1|P2 --source runtime|e2e|contract|audit|toolchain|gate --how ... (--symptom ... | --body-file ...) [--repro-file ...]` 会分配下一个 BUG 编号、生成 `排查中` 卡、更新 `_backlog/bugs/README.md` 的索引和来源计数；同一活跃标题默认拒绝新建，相近标题打印候选。`--repro-file` 把复现脚本复制进 `_backlog/bugs/repro/<BUG-ID>/`，避免临时脚本留在 `/tmp`。它只建卡，不修 bug、不改变卡状态。
 
 本目录和插件源码都是 TypeScript；`pnpm harness setup` 与 `pnpm start` 会先 `pnpm build`，直接运行 `node tools/harness.ts ...` 前需先构建。DSH 加载的 JS 只存在于 gitignored 的 `lib/` 构建产物。
 

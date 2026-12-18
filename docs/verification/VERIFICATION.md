@@ -6,10 +6,10 @@
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 引擎/工具/客户端/路由/门禁守卫/组件渲染测试 | `pnpm test` | 107 项通过（Node 内置测试运行器） |
+| 引擎/工具/客户端/路由/门禁守卫/组件渲染/探针诊断/缺陷报告工具测试 | `pnpm test` | 121 项通过（Node 内置测试运行器） |
 | TypeScript 类型检查 | `pnpm typecheck` | 通过（0 errors；当前迁移基线 `strict=false`，strict 收紧未做） |
 | TypeScript 构建（主插件 + 探针） | `pnpm build` | 通过；生成 gitignored `lib/`；DSH 使用构建产物 |
-| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、只接受 TypeScript 源文件、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、0 个 bug、11 个 method 通过 |
+| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、只接受 TypeScript 源文件、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、14 张 issue（0 活跃 + 14 归档）、24 个 bug（活跃，见 [_backlog/bugs/README.md](../../_backlog/bugs/README.md)）、11 个 method 通过 |
 | Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（15 篇） |
 | 门禁反例自检（repo 级） | `pnpm gate:negative` | 6 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions、遗留 JS 源文件）；backlog/notes 反例在 `tests/checks/` |
 | 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；4 个随包 skill 来自 `custom`/`filesystem`；`deals_*` 与只读/技能/schedule/ask-user 工具可见，write/edit/bash 等不可见；项目/用户 root 诱饵未泄漏） |
@@ -23,6 +23,12 @@
 2026-12-18 TypeScript 迁移：手写 `.js/.mjs` 源码已全部转为 `.ts`（插件 `src/`、`tests/`、`checks/`、`tools/`、`probes/`）；手写 JS 源文件扫描无残留；`pnpm typecheck`、`pnpm build`、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule`、`pnpm build:dist` 通过。`tsconfig.json` 当前 `strict=false`，原有动态形状用显式 `any` 过渡；严格类型收紧是后续独立工作。决定与取舍见 [TypeScript only Note](../../notes/implemented/process/2026-12-18-typescript-only.md)。
 
 2026-12-18 复跑：`pnpm probe:page` 在默认 demo 数据目录通过；本轮新增的「经 `start` 启动、首屏直接为生意管家、没有自动登录引导遮挡」断言已纳入。此前 xlsx、L1、rules 三个数据目录的页面探针矩阵在本次启动页改动前通过，本轮未重跑，标未验证。
+
+2026-12-18 启动页验证与 `forbidden` 诊断：`pnpm check` 通过（114 项测试）；`pnpm probe:page` 隔离模式通过；`pnpm probe:page --url '<本次 start 打印的 URL>'` 对实际实例通过（直开：首屏、数据与口径抽屉、snapshot 200、无 console/异常/API 错误）；同一地址去掉 token 再跑按预期以 401 指引失败。复现：对已登录的地址带 `Sec-Fetch-Site: cross-site` 或其它 `Origin` 的请求，DSH 返回 403 纯文本 `forbidden`；直开 URL 和同站 sandbox iframe 均能渲染生意管家首页。用户实际从哪个来源点击未在本地确认；`forbidden` 按 DSH Host/Origin 校验处理，不是插件报错。token 未写入本文件。
+
+2026-12-18 端到端探索性测试（用户直派，只报不修）：`pnpm check` 通过（114 项测试）；隔离 `pnpm probe:harness`/`pnpm probe:page`/`pnpm probe:schedule` 通过。按 2026-12-17 已归档 00a–08 的验收标准做探索，发现 24 个缺陷并只按缺陷通道建卡（`_backlog/bugs/BUG-001`–`BUG-024`，全部 `排查中`；索引见 [_backlog/bugs/README.md](../../_backlog/bugs/README.md)）。其中空数据首启、xlsx 额外列/单表回退、L1 段落/归属、07 的文档限制与 08 的证据降级/证据校验等有对应验收或合同冲突；没有声称这些缺陷已修。`pnpm backlog:verify` 在 24 张活跃 bug 卡后通过；卡片只证明问题已报告，不证明根因、修复或验收通过。
+
+2026-12-18 抓/报 bug 工具化：bug frontmatter 增加 `source`（runtime/e2e/contract/audit/toolchain/gate，`backlog:verify` 校验并固定字段顺序）；新增 `tools/bugs.ts`（`bug:new` 自动取号、写 source、更新 `_backlog/bugs/README.md` 索引/来源计数、可用 `--repro-file` 收取复现脚本；`bug:index`；`bug:stats`）与 `tests/tools/bugs.test.ts`；新增 `probes/page-inspect.ts`（内置 empty-dir/missing-dir/missing-opportunities/missing-quotes/demo fixtures、custom data、expand-all、expect/reject、offline-refresh、截图/文本报告）；新增开发技能 `deals-bug-hunt`。验证：`pnpm check` 通过（121 项测试）；`pnpm bug:index` 按 24 张卡刷新索引与来源计数（runtime 0 / e2e 4 / contract 17 / audit 1 / toolchain 2 / gate 0）；手工 smoke `node probes/page-inspect.ts --fixture empty-dir --expect 'Cannot be computed' --json` 与 `--fixture missing-opportunities --expand-all --expect 'No amount or stage changes.' --json` 通过，`--fixture missing-dir --offline-refresh --json` 可运行并复现当前无数据态刷新静默；未跑全部 fixture 与视觉验收。24 张 bug 卡未修复，状态仍为 `排查中`。
 
 测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。阶段一新增/扩展的覆盖包括：L0 `.xlsx` 受限读取与证据坐标（`tests/engine/xlsx.test.ts`）、L1 本地导出与 prompt-injection 输出标签（`tests/engine/l1.test.ts`）、重复 ID/规则警告/符号链接/自引用/报价边界等回归（`tests/engine/hardening.test.ts`）、规则域（`tests/engine/rules.test.ts`）、只读验收统计（`tests/tools/metrics.test.ts`）、周节奏 skill/OPERATIONS 契约（`tests/checks/weekly-rhythm.test.ts`）、组件/页面状态（`tests/client/view-render.test.ts`）。
 
@@ -71,6 +77,7 @@ pnpm notes:verify
 pnpm gate:negative
 pnpm probe:harness
 pnpm probe:page
+pnpm probe:page --url '<本次 start 打印的 URL>'
 PAGE_SMOKE_SCREENSHOT_DIR=_backlog/research/ux-ui-v1-prototype/screenshots pnpm probe:page
 pnpm probe:schedule
 node tools/demo.ts --asOf 2026-12-17
@@ -84,7 +91,7 @@ pnpm build:dist
 
 > 人工视觉走查仍按下面执行。`pnpm probe:page` 是隔离 harness 的页面渲染探针，不是视觉验证；`pnpm test` 的 ReactDOMServer 测试和测试沙箱注册检查也不是视觉验证。人工检查使用已有的认证页面/浏览器；`pnpm probe:page` 只使用隔离 harness 与临时 Chrome profile，不碰个人浏览器配置、不改 HOME、不读个人浏览器配置；不要在记录里写入 token。
 
-前置：`pnpm harness setup`，需要时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`，再 `pnpm start`（不自动打开浏览器；需要时加 `--open`）；在打印的本机 URL 中打开页面。为缺表/空目录场景准备一个临时数据副本，不要改仓库夹具。可先跑 `pnpm probe:page` 确认隔离 harness 下启动首屏是生意管家并检查页面渲染；它不替代下面的视觉检查。
+前置：`pnpm harness setup`，需要时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`，再 `pnpm start`（不自动打开浏览器；需要时加 `--open`）；在打印的本机 URL 中打开页面。为缺表/空目录场景准备一个临时数据副本，不要改仓库夹具。可先跑 `pnpm probe:page` 确认隔离 harness 下启动首屏是生意管家并检查页面渲染；或对实际启动的 URL 跑 `pnpm probe:page --url '<URL>'` 验证启动页；它们都不替代下面的视觉检查。
 
 另外在 Plugin Manager 中核对本 bundle 的标题、描述、图标和中英文显示；这属于渲染面，不能由 locale/icon 字段检查替代。
 

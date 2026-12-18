@@ -1,0 +1,355 @@
+#!/usr/bin/env node
+/**
+ * Inspect the real Business butler page in a throwaway harness or an existing
+ * harness URL. This is the exploration companion to page-smoke: it does not
+ * assume demo data, lets the caller pick a built-in failure fixture or a custom
+ * data directory, prints the rendered body text, optionally takes screenshots,
+ * and can exercise the real offline Refresh path.
+ *
+ *   node probes/page-inspect.ts --fixture empty-dir --expect "No business data"
+ *   node probes/page-inspect.ts --fixture missing-opportunities --expect "No amount or stage changes"
+ *   node probes/page-inspect.ts --fixture missing-opportunities --expand-all --expect "No amount or stage changes"
+ *   node probes/page-inspect.ts --data-dir /tmp/custom-data --screenshot-dir /tmp/shots
+ *   node probes/page-inspect.ts --url 'http://127.0.0.1:<port>/?token=...' --json
+ *   node probes/page-inspect.ts --fixture missing-dir --offline-refresh --expect-after "Could not"
+ *
+ * Built-in fixtures: demo, empty-dir, missing-dir, missing-opportunities,
+ * missing-quotes. Fixtures other than demo are copies/empty directories under
+ * a temp root; the repository fixture is never modified. `--demo` forces the
+ * demo fact for a custom data directory; it is off by default for customs.
+ */
+import { spawn, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { parseArgs } from 'node:util'
+import { diagnoseAccessFailure, redactToken } from './page-diagnostics.ts'
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const harnessTool = join(repoRoot, 'tools', 'harness.ts')
+const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
+const profile = 'page-inspect'
+
+const parsed = parseArgs({
+  args: process.argv.slice(2),
+  options: {
+    fixture: { type: 'string' },
+    'data-dir': { type: 'string' },
+    demo: { type: 'boolean' },
+    url: { type: 'string' },
+    'screenshot-dir': { type: 'string' },
+    expect: { type: 'string', multiple: true },
+    reject: { type: 'string', multiple: true },
+    'expect-after': { type: 'string', multiple: true },
+    'reject-after': { type: 'string', multiple: true },
+    'expand-all': { type: 'boolean' },
+    'offline-refresh': { type: 'boolean' },
+    'timeout-ms': { type: 'string' },
+    json: { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
+  },
+  allowPositionals: false,
+})
+
+if (parsed.values.help === true) {
+  console.log('用法：node probes/page-inspect.ts [--fixture <demo|empty-dir|missing-dir|missing-opportunities|missing-quotes> | --data-dir <dir> | --url <url>] [--demo] [--expand-all] [--expect <text>]... [--reject <text>]... [--offline-refresh] [--expect-after <text>]... [--screenshot-dir <dir>] [--json]')
+  process.exit(0)
+}
+
+const values = parsed.values
+if (values.url !== undefined && (values.fixture !== undefined || values['data-dir'] !== undefined || values.demo === true)) {
+  console.error('--url 不能和 --fixture/--data-dir/--demo 同时使用')
+  process.exit(2)
+}
+if (values['expect-after'] !== undefined || values['reject-after'] !== undefined) {
+  if (values['offline-refresh'] !== true) {
+    console.error('--expect-after/--reject-after 需要配合 --offline-refresh')
+    process.exit(2)
+  }
+}
+const timeoutMs = Number(values['timeout-ms'] ?? 120000)
+if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+  console.error('--timeout-ms 必须是正数毫秒')
+  process.exit(2)
+}
+const fixtureNames = new Set(['demo', 'empty-dir', 'missing-dir', 'missing-opportunities', 'missing-quotes'])
+const fixtureName = values.fixture ?? (values['data-dir'] === undefined && values.url === undefined ? 'demo' : undefined)
+if (fixtureName !== undefined && !fixtureNames.has(fixtureName)) {
+  console.error(`未知 fixture：${fixtureName}（可用：${[...fixtureNames].join(', ')}）`)
+  process.exit(2)
+}
+
+const root = mkdtempSync(join(tmpdir(), 'deals-page-inspect-'))
+const home = join(root, 'home')
+const chromeDir = join(root, 'chrome')
+const dataRoot = join(root, 'data')
+let server
+let chrome
+let serverText = ''
+
+function tail(text, lines = 30) {
+  return redactToken(String(text)).split('\n').slice(-lines).join('\n')
+}
+
+function chromePath() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    'google-chrome',
+    'chromium',
+    'chromium-browser',
+  ].filter(Boolean)
+  for (const candidate of candidates) {
+    if (candidate.includes('/') && existsSync(candidate)) return candidate
+    const found = spawnSync('which', [candidate], { encoding: 'utf8' })
+    if (found.status === 0 && found.stdout.trim() !== '') return found.stdout.trim()
+  }
+  return null
+}
+
+function prepareFixture(name) {
+  if (name === 'demo') return { dataDir: demoDataDir, demo: true }
+  if (name === 'empty-dir') {
+    mkdirSync(dataRoot, { recursive: true })
+    return { dataDir: dataRoot, demo: false }
+  }
+  if (name === 'missing-dir') return { dataDir: join(root, 'missing', '生意管家'), demo: false }
+  cpSync(demoDataDir, dataRoot, { recursive: true })
+  const remove = name === 'missing-opportunities'
+    ? ['销售/商机表.csv', '销售/商机表.xlsx']
+    : ['报价/报价单.csv', '报价/报价单.xlsx']
+  for (const file of remove) rmSync(join(dataRoot, file), { force: true })
+  return { dataDir: dataRoot, demo: false }
+}
+
+async function stopServer() {
+  if (server === undefined || server.exitCode !== null || server.signalCode !== null) return
+  try {
+    process.kill(-server.pid, 'SIGTERM')
+  } catch {
+    server.kill('SIGTERM')
+  }
+  for (let index = 0; index < 30 && server.exitCode === null && server.signalCode === null; index += 1) await sleep(100)
+  if (server.exitCode === null && server.signalCode === null) {
+    try {
+      process.kill(-server.pid, 'SIGKILL')
+    } catch {
+      server.kill('SIGKILL')
+    }
+    await sleep(200)
+  }
+}
+
+async function main() {
+  const fixture = fixtureName === undefined
+    ? (values['data-dir'] === undefined ? null : { dataDir: resolve(String(values['data-dir'])), demo: values.demo === true })
+    : prepareFixture(fixtureName)
+  const dataDir = fixture?.dataDir
+  const demo = fixture?.demo === true
+  const environment = {
+    ...process.env,
+    DSH_HOME: home,
+    ...(dataDir === undefined ? {} : { DEALS_DATA_DIR: dataDir }),
+    ...(dataDir === undefined ? {} : { DEALS_DEMO: demo ? '1' : '0' }),
+  }
+
+  let url = values.url
+  if (url === undefined) {
+    if (!existsSync(harnessTool)) throw new Error(`缺少 ${harnessTool}`)
+    const setup = spawnSync(process.execPath, [harnessTool, 'setup', '--home', home, '--profile', profile], { cwd: repoRoot, env: environment, encoding: 'utf8' })
+    if (setup.status !== 0) throw new Error(`创建临时 harness 失败：\n${tail(`${setup.stdout}\n${setup.stderr}`)}`)
+    server = spawn(process.execPath, [harnessTool, 'start', '--home', home, '--profile', profile], {
+      cwd: repoRoot,
+      env: environment,
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    server.stdout.setEncoding('utf8')
+    server.stderr.setEncoding('utf8')
+    server.stdout.on('data', (chunk) => { serverText += chunk })
+    server.stderr.on('data', (chunk) => { serverText += chunk })
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
+      if (match !== null) { url = match[1]; break }
+      if (server.exitCode !== null || server.signalCode !== null) throw new Error(`harness 在启动前退出：\n${tail(serverText)}`)
+      await sleep(250)
+    }
+    if (url === undefined) throw new Error(`等待 dsh web 启动超时（${timeoutMs}ms）：\n${tail(serverText)}`)
+  }
+
+  const chromeBinary = chromePath()
+  if (chromeBinary === null) throw new Error('找不到 Chrome；设置 CHROME_PATH 后重试')
+  chrome = spawn(chromeBinary, [
+    '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0',
+    `--user-data-dir=${chromeDir}`, 'about:blank',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+  let chromeErr = ''
+  chrome.stderr.setEncoding('utf8')
+  chrome.stderr.on('data', (chunk) => { chromeErr += chunk })
+  let browserWs
+  for (let index = 0; index < 100 && browserWs === undefined; index += 1) {
+    const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
+    if (match !== null) browserWs = match[1]
+    else await sleep(100)
+  }
+  if (browserWs === undefined) throw new Error(`Chrome 没有暴露 DevTools：\n${tail(chromeErr)}`)
+  const port = new URL(browserWs).port
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+  const page = targets.find((target) => target.type === 'page')
+  if (page === undefined) throw new Error('Chrome 没有 page target')
+  const ws = new WebSocket(page.webSocketDebuggerUrl)
+  await new Promise((resolvePromise, rejectPromise) => { ws.onopen = resolvePromise; ws.onerror = rejectPromise })
+  let nextId = 0
+  const pending = new Map<number, (message: any) => void>()
+  const exceptions = []
+  ws.onmessage = (event) => {
+    const message = JSON.parse(event.data)
+    if (message.id !== undefined && pending.has(message.id)) {
+      pending.get(message.id)(message)
+      pending.delete(message.id)
+      return
+    }
+    if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params?.exceptionDetails?.text ?? 'unknown exception')
+  }
+  function send(method: string, params: Record<string, unknown> = {}): Promise<any> {
+    return new Promise((resolvePromise) => {
+      const id = ++nextId
+      pending.set(id, resolvePromise)
+      ws.send(JSON.stringify({ id, method, params }))
+    })
+  }
+  async function evaluate(expression) {
+    const response = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    if (response.result?.exceptionDetails) throw new Error(JSON.stringify(response.result.exceptionDetails))
+    return response.result?.result?.value
+  }
+  async function dismissWelcome() {
+    for (let index = 0; index < 40; index += 1) {
+      const state = await evaluate(`(() => {
+        const buttons = [...document.querySelectorAll('button')];
+        const button = buttons.find((element) => ['Continue', '继续'].includes((element.textContent || '').trim()) && !element.disabled && element.getClientRects().length > 0);
+        const present = (document.body?.innerText ?? '').includes('Preview Notice');
+        if (!button) return { present, clicked: false };
+        button.click();
+        return { present, clicked: true };
+      })()`)
+      if (state.present !== true) return
+      await sleep(state.clicked ? 300 : 200)
+    }
+  }
+  async function screenshot(name) {
+    const screenshotDir = values['screenshot-dir'] === undefined ? undefined : resolve(String(values['screenshot-dir']))
+    if (screenshotDir === undefined) return undefined
+    mkdirSync(screenshotDir, { recursive: true })
+    const captured = await send('Page.captureScreenshot', { format: 'png' })
+    const data = captured.result?.data
+    if (typeof data !== 'string' || data === '') throw new Error(`截图失败：${name}`)
+    const path = join(screenshotDir, name)
+    writeFileSync(path, Buffer.from(data, 'base64'))
+    return path
+  }
+
+  await send('Network.enable')
+  await send('Page.enable')
+  await send('Runtime.enable')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+  const navigation = await send('Page.navigate', { url })
+  if (typeof navigation.result?.errorText === 'string' && navigation.result.errorText !== '') {
+    throw new Error(`打开 URL 失败：${navigation.result.errorText}`)
+  }
+  let text = ''
+  for (let index = 0; index < 120; index += 1) {
+    await sleep(250)
+    text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+    const diagnosis = diagnoseAccessFailure(text)
+    if (diagnosis !== undefined) throw new Error(diagnosis)
+    if (text.includes('Business butler') || text.includes('This week\'s three questions') || text.includes('生意管家')) break
+  }
+  if (!text.includes('Business butler') && !text.includes('This week\'s three questions') && !text.includes('生意管家')) {
+    throw new Error(`页面没有进入生意管家：\n${tail(text)}`)
+  }
+  await dismissWelcome()
+  await sleep(1000)
+  await dismissWelcome()
+  if (values['expand-all'] === true) {
+    await evaluate(`(() => {
+      for (const button of document.querySelectorAll('button.dbt-expand-btn[aria-expanded="false"]')) button.click();
+      for (const details of document.querySelectorAll('details')) details.open = true;
+      return true;
+    })()`)
+    await sleep(300)
+  }
+  const initialText = await evaluate('document.body?.innerText ?? ""')
+  const screenshots = []
+  const homeShot = await screenshot('home.png')
+  if (homeShot !== undefined) screenshots.push(homeShot)
+  let afterText = null
+  if (values['offline-refresh'] === true) {
+    await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await sleep(250)
+    const clicked = await evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find((element) => ['Refresh', '重新读取'].includes((element.textContent || '').trim()));
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`)
+    if (clicked !== true) throw new Error('页面没有找到 Refresh 按钮')
+    await sleep(1500)
+    await dismissWelcome()
+    afterText = await evaluate('document.body?.innerText ?? ""')
+    const afterShot = await screenshot('after-refresh.png')
+    if (afterShot !== undefined) screenshots.push(afterShot)
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  }
+  ws.close()
+
+  const failures = []
+  for (const needle of values.expect ?? []) if (!initialText.includes(needle)) failures.push(`缺少期望文本：${needle}`)
+  for (const needle of values.reject ?? []) if (initialText.includes(needle)) failures.push(`出现了禁止文本：${needle}`)
+  for (const needle of values['expect-after'] ?? []) if (afterText === null || !afterText.includes(needle)) failures.push(`操作后缺少期望文本：${needle}`)
+  for (const needle of values['reject-after'] ?? []) if (afterText !== null && afterText.includes(needle)) failures.push(`操作后出现禁止文本：${needle}`)
+  if (exceptions.length > 0) failures.push(`页面未捕获异常：${exceptions.join('; ')}`)
+
+  const report = {
+    fixture: values.url === undefined ? (fixtureName ?? 'custom-data-dir') : 'live-url',
+    demo,
+    expandedAll: values['expand-all'] === true,
+    action: values['offline-refresh'] === true ? 'offline-refresh' : null,
+    expectationsFailed: failures,
+    initialText,
+    afterText,
+    screenshots,
+    exceptions,
+  }
+  if (values.json === true) console.log(JSON.stringify(report, null, 2))
+  else {
+    console.log(`page-inspect: ${report.fixture}${report.action === null ? '' : ` (${report.action})`}; expectations ${failures.length === 0 ? 'ok' : 'FAILED'}`)
+    console.log('=== initial body ===')
+    console.log(initialText)
+    if (afterText !== null) {
+      console.log('=== after action body ===')
+      console.log(afterText)
+    }
+    if (screenshots.length > 0) console.log(`screenshots: ${screenshots.join(', ')}`)
+    for (const failure of failures) console.error(`✗ ${failure}`)
+  }
+  if (failures.length > 0) process.exitCode = 1
+}
+
+try {
+  await main()
+} catch (error) {
+  console.error(`page-inspect: failed — ${redactToken(error instanceof Error ? error.message : String(error))}`)
+  process.exitCode = 1
+} finally {
+  await stopServer()
+  if (chrome !== undefined) chrome.kill('SIGTERM')
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+  } catch {
+    // Chrome may still hold a lock; the OS temp area is the fallback.
+  }
+}

@@ -28,6 +28,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ISSUE_FILE_RE = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const MATERIAL_FILE_RE = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
+export const BUG_SOURCES = Object.freeze(['runtime', 'e2e', 'contract', 'audit', 'toolchain', 'gate'])
 
 const REQUIRED_PATHS = [
   'README.md',
@@ -514,8 +515,8 @@ function verifyBugCard(problem, file, shelfName, allowedStates, backlogDir, seen
     problem(`frontmatter 无效：${fm.error}`)
     return
   }
-  if (fm.keys[0] !== 'status' || fm.keys[1] !== 'severity' || fm.keys[2] !== 'opened') {
-    problem('bug frontmatter 的字段顺序必须是 status、severity、opened')
+  if (fm.keys[0] !== 'status' || fm.keys[1] !== 'severity' || fm.keys[2] !== 'opened' || fm.keys[3] !== 'source') {
+    problem('bug frontmatter 的字段顺序必须是 status、severity、opened、source')
   }
   const status = fm.fields.get('status')
   if (!status || !allowedStates.has(status)) problem(`bug 状态「${status ?? '缺失'}」不允许出现在 ${shelfName}`)
@@ -525,6 +526,8 @@ function verifyBugCard(problem, file, shelfName, allowedStates, backlogDir, seen
   if (!['P0', 'P1', 'P2'].includes(severity ?? '')) problem('severity 必须是 P0/P1/P2')
   const opened = fm.fields.get('opened')
   if (!opened || !isValidDate(opened)) problem('opened 必须是 YYYY-MM-DD')
+  const source = fm.fields.get('source')
+  if (!source || !BUG_SOURCES.includes(source)) problem(`source 必须是 ${BUG_SOURCES.join('/')}`)
   const match = BUG_FILE_RE.exec(fileName)
   if (match === null) {
     problem('bug 文件名必须是 BUG-<NNN>-<slug>.md')

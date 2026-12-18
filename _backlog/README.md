@@ -59,12 +59,14 @@
 | [triggers](./triggers.md) | 会自然遇到、可能改变旧决定的具体观察 | 可选短索引，完整理由留 owner |
 | [_archived](./_archived/README.md) | 已离开活跃区的卡片与研究 | 按结果分池；归档 = `git mv`，正文不重写 |
 
-新 issue frontmatter 顺序为 `status`、`opened`；bug 为 `status`、`severity`、`opened`；research 题名页为 `status`、`opened`。各 README 是对应文件清单；`pnpm backlog:verify` 只证明机械形状，不证明卡片判断、证据质量、用户授权或实施验收。
+新 issue frontmatter 顺序为 `status`、`opened`；bug 为 `status`、`severity`、`opened`、`source`；research 题名页为 `status`、`opened`。各 README 是对应文件清单；`pnpm backlog:verify` 只证明机械形状，不证明卡片判断、证据质量、用户授权或实施验收。
 
 ## 常用命令
 
 - `pnpm backlog:verify` — 检查 frontmatter、状态行、ready 门工件、索引和本地链接。
 - `pnpm backlog:next-bug-id` — 取下一个 BUG 编号（从盘上活跃与归档卡取最大号 + 1）。
+- `pnpm bug:new ...` — 建一张 `排查中` bug 卡，自动更新 `_backlog/bugs/README.md` 索引与来源计数。
+- `pnpm bug:index` / `pnpm bug:stats [--all]` — 重建 bug 索引；按来源/严重级/状态汇总。
 - `pnpm verify` — 一次跑本仓框架检查、Agent Notes、backlog 检查与文档链接检查。
 
 需要用户判断时，写清已知事实、选择的影响、建议和具体问题，等答复后再继续依赖该答复的部分。事实查证由 agent 完成；人的业务选择、品味和授权不能靠猜测补齐。

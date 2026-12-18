@@ -49,6 +49,8 @@ pnpm start
 
 `start` 是前台长驻 Web 服务；默认不打开浏览器，只打印本机 URL，需要自动打开时用 `pnpm start --open`。自动化请放后台或另一个终端。它默认用系统分配的空闲端口，不抢占本机其他 DSH 的端口；需要固定端口时用 `pnpm start --port <port>`。默认 harness 在 `runtime/harness-home/`，有自己的 `DSH_HOME` 与 `business-butler` profile，不触碰全局 profile；`start` 未设 `DEALS_DATA_DIR` 时指向仓库演示目录。看真实数据设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。复用自己 DSH home 的登录态需用户明确授权并指定专用 profile；`web`/`desktop`/`sdk` 等 shipped profile 始终拒绝。更多安装、排障与回退见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
 
+把打印的 URL 交出去之前，先跑 `pnpm probe:page --url '<完整 URL>'` 验证这个实际实例的首屏；它不另起 harness，token 不落盘、日志脱敏。页面只有 `forbidden` 是 DSH 的 Host/Origin 校验（从聊天侧栏/其它站点点链接会被拒），把 URL 直接粘贴到地址栏或用 `pnpm start --open` 即可，不是插件报错。
+
 harness 的 `start` 会叠加 `tools/harness.patch.yml`，不自动弹出模型登录引导；打开修复后的 URL 首屏就是「本周三问」首页。要跑模型会话仍在设置里登录或配置 API key。更新插件文件后先重跑 `pnpm harness setup`（会重新安装本包），再重启 harness。
 
 打开终端打印的本机 URL；首屏是「生意管家」首页，侧栏也能切换。新建会话时 Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
@@ -70,6 +72,10 @@ pnpm build                   # 编译插件与探针到 gitignored lib/
 pnpm check                   # typecheck + test + verify + gate-negative 的完整本地门禁
 pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性（需要已安装 DSH）
 pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面渲染探针（需要 DSH 与 Chrome）
+pnpm probe:page --url '<URL>'  # 对已启动的实际 URL 做启动页验证（不另起 harness；需要 Chrome）
+pnpm probe:page:inspect --fixture missing-quotes   # 真实页面状态探索（fixture/自定义 data dir/离线刷新）
+pnpm bug:new ...             # 建缺陷卡（自动取号、写 source、更新索引；见 _backlog/bugs/README.md）
+pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 ```
 
 完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify` 与 `pnpm test` 不能替代真安装与真页面观察；`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。

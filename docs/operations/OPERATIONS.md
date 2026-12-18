@@ -19,6 +19,7 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 - 如果想复用自己 DSH home 的模型登录态，要先获得用户明确授权，再加 `--home ~/.dsh` 和一个尚不存在的专用 profile 名，脚本只会在那里新建；共享 home 中目标 profile 已存在时 `setup` 会拒绝，除非显式加 `--reuse-existing`。shipped profile（`web`、`desktop`、`sdk` 等）始终被拒绝；不要把插件安装到全局 `web` profile。隔离/共享 home 和 profile 的授权边界见 [AGENTS.md 的操作权限矩阵](../../AGENTS.md#操作权限矩阵)。
 - 启动本身不调用模型。`start` 叠加 `tools/harness.patch.yml` 关闭 `ui-settings-models` 的首次自动登录引导，因此打开 URL 首屏就是生意管家首页；要跑会话仍在设置里登录或配置 API key，新建会话的 agent preset 选择「生意管家」。
 - `start` 默认让 DSH 监听系统分配的空闲端口（`--port 0`），因此本机别的 DSH Web UI 占用默认端口时也不会失败；不要为它停掉别的 DSH。需要固定端口时用 `pnpm start --port <port>`。它默认不自动打开浏览器，只打印带 token 的 URL；需要自动打开时加 `--open`。
+- 把 URL 交给用户之前，对刚打印的实际实例跑 `pnpm probe:page --url '<完整 URL>'`。它不另起 harness，而是用临时 headless Chrome profile 直开该 URL，断言首屏是生意管家、三问、只读标记、数据与口径抽屉、`/deals-butler/snapshot` 200，且没有 console/异常/API 错误；token 从本次输出取得，日志中脱敏。它证明直开 URL 的启动页，不替代完整页面走查、视觉/可用性验收或真实模型会话；只跑了隔离 `pnpm probe:page` 时要说实际 URL 未验证。
 - `start` 在未设置 `DEALS_DATA_DIR` 时把首页面板和会话工具默认指到本仓 `deals-workspace/生意管家/` 演示数据，并设置 `DEALS_DEMO=1`；看真实数据请在启动前设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。
 - `start` 是前台长驻服务，直到 Ctrl+C 才退出；自动化和 agent 应在后台任务或另一个终端运行。停止后 `runtime/` 中的登录态和会话数据不会被自动清理。
 - 本地 `file:` 安装可能来自 pnpm 的旧快照，新增/删除文件、已改文件、profile 组合变化和运行中进程的加载状态都不可靠。更新本仓代码后请重跑 `setup`（会 remove 后重新 add 本包）、重启 harness，并在新会话里验证。
@@ -99,6 +100,11 @@ pnpm notes:verify              # Agent Note 格式门禁
 pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性
 pnpm probe:schedule            # 隔离 DSH_HOME：创建专用 deals 会话 + 三条周提醒、核对下次时间并删除
 pnpm probe:page                # 隔离 harness + 临时 Chrome profile 的页面渲染探针
+pnpm probe:page --url '<URL>'  # 对已启动的实际 harness URL 做启动页验证（不另起 harness；需要 Chrome）
+pnpm probe:page:inspect --fixture missing-quotes  # 真实页面状态探索（fixture/自定义 data dir/离线刷新）
+pnpm bug:new --title ... --severity P2 --source contract --how ... --symptom ...  # 建缺陷卡并更新索引
+pnpm bug:index                 # 重建 _backlog/bugs/README.md 的活跃索引与来源计数
+pnpm bug:stats                 # 按来源/严重级/状态汇总 bug
 pnpm backlog:verify            # 只检查 backlog
 node tools/demo.ts --asOf 2026-12-17   # 在演示数据上打印三问
 pnpm backlog:next-bug-id       # 下一个 BUG 编号
@@ -112,6 +118,8 @@ pnpm backlog:next-bug-id       # 下一个 BUG 编号
 |---|---|
 | 首屏不是生意管家 / 侧栏没有「生意管家」 | 是否已用 `pnpm harness setup` 刷新并启动；刷新页面；检查该 profile 是否启用 bundle |
 | 页面显示没有数据目录 | 用 `tools/harness.ts start` 时默认指向仓库 demo；直接 `dsh --profile` 启动时要设 `DEALS_DATA_DIR`；再核对 `DEALS_DATA_DIR` 或 Host `deals-butler` 行 `dataDir` 是否指向包含 `销售/` 的目录 |
+| 页面只有 `forbidden` | 这是 DSH Web 的 Host/Origin 请求来源校验返回的 403，不是插件报错：从聊天侧栏/iframe/其它站点点击，或带其它 Origin 的请求会被拒绝。把 `start` 打印的 URL 直接粘贴到浏览器地址栏，或改用 `pnpm start --open`；再用 `pnpm probe:page --url '<完整 URL>'` 复核 |
+| 页面是 401 /「Connect to this Host」 | 登录 token 失效，或这次请求没有带上登录 cookie；重新运行 `pnpm start` 取得新打印的 URL，并在同一浏览器里直接打开 |
 | 工具看不到 | 当前会话是否选了「生意管家」preset；工具只在 preset 内注册，不会出现在普通 coding/chat 会话 |
 | 某张表被跳过 | `deals_scan` 会给出原因：缺文件、缺必需列、CSV 解析失败、文件过大、表头重复。修数据源，不要改输出去掩盖 |
 | 风险都显示待核实 | 看是互动态/信号/快照缺失，还是原文摘录没在上游文件中找到；这是设计行为，不是告警失效 |

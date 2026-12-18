@@ -59,6 +59,9 @@ pnpm typecheck                 # 全部 TS 源的类型检查
 pnpm check                     # typecheck + test + verify + gate-negative
 pnpm probe:harness             # 隔离 DSH_HOME 的安装/preset/工具/skill 发现（需 DSH）
 pnpm probe:page                # 隔离 harness 的真实页面探针（需 DSH 与 Chrome）
+pnpm probe:page:inspect        # 真实页面状态探索（fixture/自定义 data dir/离线刷新/截图）
+pnpm bug:new                   # 建缺陷卡：自动取号、source 分类、索引与复现文件
+pnpm bug:stats                 # 按来源/严重级/状态汇总 bug
 pnpm harness setup             # 建隔离 harness（首次）
 pnpm start                     # 启动插件页面；自动选空闲端口、不自动开浏览器（--open 可打开）
 node tools/demo.ts --asOf 2026-12-17

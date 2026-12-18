@@ -134,6 +134,7 @@ export const BUG_FULL = `---
 status: 修复就绪
 severity: P1
 opened: 2026-12-17
+source: e2e
 ---
 
 # BUG-001：Fixture bug

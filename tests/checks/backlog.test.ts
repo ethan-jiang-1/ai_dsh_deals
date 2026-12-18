@@ -111,6 +111,26 @@ test('修复就绪 requires an authorization line', () => {
   }
 })
 
+test('bug frontmatter requires a known source classification', () => {
+  const missing = makeBacklog()
+  try {
+    addCard(missing.root, 'bugs', 'BUG-001-fixture.md', BUG_FULL.replace('source: e2e\n', ''))
+    const result = verify(missing.root)
+    assert.ok(hasProblem(result, 'bug frontmatter 的字段顺序必须是 status、severity、opened、source'))
+  } finally {
+    cleanup(missing.root)
+  }
+
+  const unknown = makeBacklog()
+  try {
+    addCard(unknown.root, 'bugs', 'BUG-001-fixture.md', BUG_FULL.replace('source: e2e', 'source: guess'))
+    const result = verify(unknown.root)
+    assert.ok(hasProblem(result, 'source 必须是 runtime/e2e/contract/audit/toolchain/gate'))
+  } finally {
+    cleanup(unknown.root)
+  }
+})
+
 test('修复落地 requires a valid fix-evidence block', () => {
   const { root } = makeBacklog()
   try {
