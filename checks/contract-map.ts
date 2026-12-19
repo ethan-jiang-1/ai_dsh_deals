@@ -1,19 +1,98 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const MAP = join('docs', 'verification', 'CONTRACT-TEST-MAP.md')
 const CONTRACTS = ['docs/design/DATA-CONTRACT.md', 'docs/design/EVIDENCE.md', 'docs/design/ARCHITECTURE.md', 'docs/operations/OPERATIONS.md']
+const CLAUSE_ID = /^[A-Z]{2}-\d{2}$/
+const LINK = /\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
 
-function linksOf(line: any) {
-  return [...line.matchAll(/\]\(([^)]+)\)/g)]
-    .map((match) => match[1].split('#')[0])
-    .filter((value) => value !== '' && !value.startsWith('http'))
+function sha256(text: any) {
+  return createHash('sha256').update(text, 'utf8').digest('hex')
+}
+
+function sectionOf(text: any, heading: any) {
+  const lines = text.split('\n')
+  const start = lines.findIndex((line: any) => line.trim() === `## ${heading}`)
+  if (start === -1) return null
+  let end = lines.findIndex((line: any, index: any) => index > start && /^##\s+/.test(line))
+  if (end === -1) end = lines.length
+  return lines.slice(start + 1, end).join('\n')
+}
+
+function cellsOf(line: any) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell: any) => cell.trim())
+}
+
+function linksOf(text: any) {
+  return [...text.matchAll(LINK)].map((match: any) => {
+    let destination = match[1]
+    if (destination.startsWith('<') && destination.endsWith('>')) destination = destination.slice(1, -1)
+    const hash = destination.indexOf('#')
+    return {
+      destination,
+      path: hash === -1 ? destination : destination.slice(0, hash),
+      fragment: hash === -1 ? '' : destination.slice(hash + 1),
+    }
+  })
+}
+
+function slugify(text: any) {
+  return text
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s+/g, '-')
+}
+
+function anchorsOf(text: any) {
+  const anchors = new Set()
+  const lines = []
+  let fence = null
+  for (const line of text.split('\n')) {
+    if (fence !== null) {
+      if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`).test(line)) fence = null
+      continue
+    }
+    const opened = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+    if (opened !== null) {
+      fence = opened[1]
+      continue
+    }
+    lines.push(line)
+  }
+  for (const match of lines.join('\n').matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
+    anchors.add(slugify(match[1]))
+  }
+  return anchors
+}
+
+function resolveLink(mapFile: any, link: any) {
+  const clean = link.path.split(/[?#]/)[0]
+  return clean === '' ? null : resolve(dirname(mapFile), clean)
+}
+
+function relativePath(root: any, target: any) {
+  return relative(root, target).split(sep).join('/')
+}
+
+function isFile(target: any) {
+  try {
+    return statSync(target).isFile()
+  } catch {
+    return false
+  }
 }
 
 /**
- * Every contract row must point at existing source docs and at at least one
- * machine-checked surface. This only proves the trace is live, not that the
- * test is semantically sufficient.
+ * Every clause row must point at a real contract heading, name machine
+ * evidence (or say why it is uncovered), and the four contract files must
+ * match the fingerprints recorded in the map. This proves the trace is live
+ * and has the right shape; it does not prove the assertion is semantically
+ * sufficient.
  *
  * @param {string} root
  * @returns {{ rows: number, problems: string[] }}
@@ -22,36 +101,158 @@ export function verifyContractTestMap(root: any) {
   const mapFile = join(root, MAP)
   const problems = []
   if (!existsSync(mapFile)) return { rows: 0, problems: [`缺少 ${MAP}`] }
-  const lines = readFileSync(mapFile, 'utf8').split('\n')
-  const rows = lines.filter((line) => line.startsWith('| [') && line.includes(']('))
-  const covered = new Set()
-  let checked = 0
+  const text = readFileSync(mapFile, 'utf8')
+  const ledger = sectionOf(text, '条款账')
+  if (ledger === null) return { rows: 0, problems: [`${MAP}: 缺少 ## 条款账`] }
 
-  for (const line of rows) {
-    const links = linksOf(line)
-    const targets = links.map((link) => resolve(dirname(mapFile), link))
-    const contracts = targets.filter((target) => CONTRACTS.includes(relative(root, target).split(sep).join('/')))
-    const evidence = targets.filter((target) => {
-      const rel = relative(root, target).split(sep).join('/')
-      return rel.startsWith('tests/') || rel.startsWith('probes/') || rel.startsWith('checks/')
+  const contractAnchors = new Map()
+  for (const contract of CONTRACTS) {
+    const file = join(root, contract)
+    if (!existsSync(file)) {
+      problems.push(`${MAP}: 合同文件不存在：${contract}`)
+      continue
+    }
+    contractAnchors.set(contract, anchorsOf(readFileSync(file, 'utf8')))
+  }
+
+  const ids = new Set()
+  const covered = new Set()
+  let rows = 0
+  for (const line of ledger.split('\n')) {
+    if (!line.trim().startsWith('|')) continue
+    const cells = cellsOf(line)
+    if (cells[0] === '条款' || /^[-:]+$/.test(cells[0])) continue
+    const id = cells[0]
+    if (cells.length < 5 || !CLAUSE_ID.test(id)) {
+      problems.push(`${MAP}: 条款账有无法解析的行（需要 5 列和 [A-Z]{2}-NN 条款 ID）：${line.slice(0, 80)}`)
+      continue
+    }
+    rows += 1
+    if (ids.has(id)) problems.push(`${MAP}: 条款 ID 重复：${id}`)
+    ids.add(id)
+
+    const anchorLinks = linksOf(cells[1])
+    const contractLinks = anchorLinks.filter((link: any) => {
+      const target = resolveLink(mapFile, link)
+      return target !== null && CONTRACTS.includes(relativePath(root, target))
     })
-    if (contracts.length === 0) {
-      problems.push(`${MAP}: 追踪行没有链接到 DATA-CONTRACT/EVIDENCE/ARCHITECTURE/OPERATIONS：${line.slice(0, 100)}`)
-    }
-    if (evidence.length === 0) {
-      problems.push(`${MAP}: 追踪行没有 tests/probes/checks 证据：${line.slice(0, 100)}`)
-    }
-    for (const target of targets) {
-      if (!existsSync(target)) {
-        problems.push(`${MAP}: 追踪目标不存在：${relative(root, target)}`)
+    if (contractLinks.length === 0) {
+      problems.push(`${MAP}: ${id} 的合同 anchor 必须链接到四份合同之一：${cells[1]}`)
+    } else {
+      for (const link of contractLinks) {
+        const target = resolveLink(mapFile, link)
+        const contract = relativePath(root, target)
+        covered.add(contract)
+        if (link.fragment === '') {
+          problems.push(`${MAP}: ${id} 的合同 anchor 需要 # 标题锚点：${link.destination}`)
+          continue
+        }
+        let fragment = link.fragment
+        try {
+          fragment = decodeURIComponent(fragment)
+        } catch {
+          // A malformed escape is still compared literally below.
+        }
+        const anchors = contractAnchors.get(contract)
+        if (anchors !== undefined && !anchors.has(slugify(fragment))) {
+          problems.push(`${MAP}: ${id} 的合同 anchor 在 ${contract} 找不到标题：${link.destination}`)
+        }
       }
     }
-    for (const contract of contracts) covered.add(relative(root, contract).split(sep).join('/'))
-    checked += 1
+
+    const evidenceLinks = linksOf(cells[3]).filter((link: any) => {
+      const target = resolveLink(mapFile, link)
+      if (target === null) return false
+      const rel = relativePath(root, target)
+      return rel.startsWith('tests/') || rel.startsWith('probes/') || rel.startsWith('checks/')
+    })
+    const hasCommand = /(?:node --test|pnpm |npm run|npx )/.test(cells[3])
+    const uncoveredReason = cells[4] ?? ''
+    const uncovered = cells[3].includes('未覆盖') && uncoveredReason !== '' && !['—', '-', '–'].includes(uncoveredReason)
+    if (evidenceLinks.length === 0 && !hasCommand && !uncovered) {
+      problems.push(`${MAP}: ${id} 需要 tests/probes/checks 断言链接、复跑命令，或「未覆盖 + 原因」`)
+    }
+    for (const link of [...anchorLinks, ...linksOf(cells[3])]) {
+      const target = resolveLink(mapFile, link)
+      if (target !== null && !existsSync(target)) {
+        problems.push(`${MAP}: ${id} 的追踪目标不存在：${relativePath(root, target)}`)
+      } else if (target !== null && !isFile(target)) {
+        problems.push(`${MAP}: ${id} 的追踪目标不是文件：${relativePath(root, target)}`)
+      }
+    }
   }
-  if (checked < 12) problems.push(`${MAP}: 只有 ${checked} 条追踪行，至少需要 12 条`)
+
+  if (rows < 12) problems.push(`${MAP}: 只有 ${rows} 条条款行，至少需要 12 条`)
   for (const contract of CONTRACTS) {
     if (!covered.has(contract)) problems.push(`${MAP}: 没有覆盖 ${contract}`)
   }
-  return { rows: checked, problems }
+
+  const boundary = sectionOf(text, '边界输入台账')
+  if (boundary === null) {
+    problems.push(`${MAP}: 缺少 ## 边界输入台账`)
+  } else {
+    const boundaryRows = boundary.split('\n')
+      .filter((line: any) => line.trim().startsWith('|'))
+      .map(cellsOf)
+      .filter((cells: any) => cells.length >= 4 && cells[0] !== '边界类' && !/^[-:]+$/.test(cells[0]))
+    if (boundaryRows.length < 6) problems.push(`${MAP}: 边界输入台账只有 ${boundaryRows.length} 行，至少需要 6 行`)
+    for (const cells of boundaryRows) {
+      const evidence = linksOf(cells[3]).filter((link: any) => {
+        const target = resolveLink(mapFile, link)
+        if (target === null) return false
+        const rel = relativePath(root, target)
+        return rel.startsWith('tests/') || rel.startsWith('probes/') || rel.startsWith('checks/')
+      })
+      if (evidence.length === 0 && !/(?:node --test|pnpm |npm run|npx )/.test(cells[3])) {
+        problems.push(`${MAP}: 边界台账「${cells[0]}」需要 tests/probes/checks 断言链接或复跑命令`)
+      }
+      for (const link of linksOf(cells[3])) {
+        const target = resolveLink(mapFile, link)
+        if (target === null) continue
+        if (!existsSync(target)) problems.push(`${MAP}: 边界台账「${cells[0]}」的追踪目标不存在：${relativePath(root, target)}`)
+        else if (!isFile(target)) problems.push(`${MAP}: 边界台账「${cells[0]}」的追踪目标不是文件：${relativePath(root, target)}`)
+      }
+    }
+  }
+
+  const fingerprintMatch = /```json\s+contract-map-fingerprints\s*\n([\s\S]*?)\n```/.exec(text)
+  if (fingerprintMatch === null) {
+    problems.push(`${MAP}: 缺少 json contract-map-fingerprints 合同指纹块`)
+  } else {
+    try {
+      const recorded = JSON.parse(fingerprintMatch[1])
+      for (const contract of CONTRACTS) {
+        const file = join(root, contract)
+        if (!existsSync(file)) continue
+        const actual = sha256(readFileSync(file, 'utf8'))
+        if (recorded[contract] !== actual) {
+          problems.push(`${MAP}: 合同指纹不匹配：${contract} 已变更；同步条款账并更新合同指纹`)
+        }
+      }
+    } catch (error) {
+      problems.push(`${MAP}: 合同指纹不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  return { rows, problems }
+}
+
+function printFingerprints() {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const value: Record<string, string | null> = {}
+  for (const contract of CONTRACTS) {
+    const file = join(root, contract)
+    value[contract] = existsSync(file) ? sha256(readFileSync(file, 'utf8')) : null
+  }
+  console.log(JSON.stringify(value, null, 2))
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--print-fingerprints')) printFingerprints()
+  else {
+    const result = verifyContractTestMap(resolve(dirname(fileURLToPath(import.meta.url)), '..'))
+    for (const problem of result.problems) console.error(`✗ ${problem}`)
+    console.log(`contract-map: ${result.rows} clause row(s), ${result.problems.length} problem(s)`)
+    if (result.problems.length > 0) process.exitCode = 1
+  }
 }

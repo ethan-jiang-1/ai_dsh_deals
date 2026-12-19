@@ -11,6 +11,7 @@
 | 需求不清楚、术语有歧义，或问题太大需要拆开讨论 | [澄清需求](requirements-elicitation.md) | 原卡上的目标、边界、已确认回答与待确认问题 |
 | 缺事实，需要调研、询问或试原型；收到的报告尚未核实 | [补充证据](requirements-probes.md) | 短结论回原卡，长依据进 [research](../research/README.md) 并链接 |
 | 需求已清楚，但不知道怎样算完成 | [设计验收标准](validation-design.md) | 原卡的 `## 验收标准` |
+| 新 Feature / 行为改动开工前，或准备收口 | [Feature 逃逸面清单与独立反例走查](escape-surface.md) | 卡的 `## 逃逸面清单`、`## 反例走查` 与逐格证据 |
 | 要加/改一个机器判据（门禁/状态推导/交付判定） | [设计判据](judgment-design.md) | 卡的 `## 判据形状` + 变异矩阵 |
 | 已建缺陷卡，要从排查中走到已修 | [修复本仓 DSH 插件缺陷](bug-to-fix.md) | 卡的表面/边界、复现、根因、类、修法、判据、fix-evidence、去向 |
 | 已修一个 BUG，要让同类邻接变体也红 | [类级守卫](class-level-guards.md) | 卡/RFC 的失败类、守卫形态与测试文件 |

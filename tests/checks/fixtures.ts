@@ -9,6 +9,7 @@ export const REQUIRED_METHODS = [
   'validation-design',
   'validation-evidence',
   'validation-judgment',
+  'escape-surface',
   'issue-to-landing',
   'issue-to-note',
   'bug-to-fix',

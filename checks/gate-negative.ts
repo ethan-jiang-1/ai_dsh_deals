@@ -101,6 +101,79 @@ try {
     ['checks/verify.ts'],
     'preset-deals 不得启用 agent-instructions',
   )
+  expectFailure(
+    '合同账的 anchor 不指向真实标题',
+    'docs/verification/CONTRACT-TEST-MAP.md',
+    (text: any) => text.replace('DATA-CONTRACT.md#目录与读取面', 'DATA-CONTRACT.md#不存在的标题'),
+    ['checks/verify.ts'],
+    '找不到标题',
+  )
+  expectFailure(
+    '合同正文变更但未更新合同指纹',
+    'docs/design/DATA-CONTRACT.md',
+    (text: any) => `${text}\n新增一条未同步的规则。\n`,
+    ['checks/verify.ts'],
+    '合同指纹不匹配',
+  )
+  expectFailure(
+    '合同条款既无断言也没有未覆盖原因',
+    'docs/verification/CONTRACT-TEST-MAP.md',
+    (text: any) => text.replace(
+      '\n## 边界输入台账',
+      '\n| ZZ-01 | [目录与读取面](../design/DATA-CONTRACT.md#目录与读取面) | fixture | — | — |\n\n## 边界输入台账',
+    ),
+    ['checks/verify.ts'],
+    'ZZ-01 需要 tests/probes/checks 断言链接',
+  )
+  const missingWalkthrough = join(copy, '_backlog', '_archived', 'settled_issues', '2026-12-19-gate-negative-fixture.md')
+  writeFileSync(missingWalkthrough, [
+    '---',
+    'status: 已结',
+    'opened: 2026-12-19',
+    '---',
+    '',
+    '# Gate negative fixture',
+    '',
+    '> 立卡：2026-12-19 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是',
+    '',
+    '去向：implemented — [Fixture](2026-12-19-gate-negative-fixture.md)',
+    '',
+    '## 验收标准',
+    '',
+    '- fixture',
+    '',
+    '## 落地记录',
+    '',
+    '审查：通过 — fixture review',
+    '',
+    '```json issue-evidence',
+    '{',
+    '  "changes": ["fixture.txt"],',
+    '  "criteria": [{ "criterion": "fixture", "result": "pass", "evidence": "fixture" }],',
+    '  "gates": [{ "command": "pnpm check", "exit": 0 }],',
+    '  "unverified": []',
+    '}',
+    '```',
+    '',
+  ].join('\n'))
+  try {
+    const result = run(['checks/verify.ts'])
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status === 0) throw new Error('missing Feature walkthrough: gate still passed')
+    if (!output.includes('需要非空的 ## 逃逸面清单')) {
+      throw new Error(`missing Feature walkthrough: gate failed without the expected message\n${output}`)
+    }
+    console.log('ok - 已结 issue 卡缺逃逸面清单与反例走查会被拒')
+  } finally {
+    rmSync(missingWalkthrough, { force: true })
+  }
+  expectFailure(
+    'check:runtime 不再跑非 demo 状态门',
+    'package.json',
+    (text: any) => text.replace(' && pnpm probe:page:states', ''),
+    ['--test', 'tests/checks/page-states.contract.test.ts'],
+    'check:runtime must include probe:page:states',
+  )
   const legacySource = join(copy, 'checks', 'legacy-source.js')
   writeFileSync(legacySource, 'export const legacy = true\n')
   try {

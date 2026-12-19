@@ -19,3 +19,4 @@
 | [验收指标的记录与统计载体](2026-12-17-07-acceptance-metrics.md) | 已结；V0.1 纸面/JSON 模板与只读统计工具；不自动记录/不落账本/不做 UI；真实试验后置 | 2026-12-18 |
 | [阶段一计划：从框架到第一次可用的三问](2026-12-17-00-v01-stage-one-plan.md) | 已结；00a/01–08 全部归档；阶段一收口；真实数据/授权/真实用户 schedule 创建等 human-pending | 2026-12-18 |
 | [生意管家产品壳：默认中文、双语界面、品牌与侧栏清理](2026-12-18-bilingual-brand-harness-shell.md) | 已结；默认中文、品牌槽、页面标题/favicon 与侧栏清理；固定 UI 文案双语，英文引擎正文明示为未决边界；见 [验证记录](../../../docs/verification/VERIFICATION.md) | 2026-12-18 |
+| [Feature 防逃逸：把 24-bug Retro 变成测试资产、门禁与流程](2026-12-19-feature-escape-prevention.md) | 已结；条款级合同—测试账 + 合同指纹、issue 逃逸面/反例走查硬门、非 demo 页面状态门、单 owner 与 Retro 回访；见 [验证记录](../../../docs/verification/VERIFICATION.md) | 2026-12-19 |

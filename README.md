@@ -70,10 +70,11 @@ pnpm install                 # 首次运行：TypeScript 编译器、YAML、Reac
 pnpm typecheck               # 全部 TS 源的类型检查
 pnpm build                   # 编译插件与探针到 gitignored lib/
 pnpm check                   # typecheck + test + verify + gate-negative 的快速静态门禁
-pnpm check:full              # check + 真 harness/page/schedule + staged TGZ 的完整首跑门禁
+pnpm check:full              # check + 真 harness/page/page:states/schedule + staged TGZ 的完整首跑门禁
 pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性（需要已安装 DSH）
 pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面渲染探针（需要 DSH 与 Chrome）
 pnpm probe:page --url '<URL>'  # 对已启动的实际 URL 做启动页验证（不另起 harness；需要 Chrome）
+pnpm probe:page:states       # 非 demo 页面状态门：missing-opportunities 与 empty-dir
 pnpm probe:page:inspect --fixture missing-quotes   # 真实页面状态探索（fixture/自定义 data dir/离线刷新）
 pnpm bug:new ...             # 建缺陷卡（自动取号、写 source、更新索引；见 _backlog/bugs/README.md）
 pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug

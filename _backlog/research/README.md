@@ -49,7 +49,6 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| [批次 Retro：24 个 bug 为什么在全绿门禁下一起漏过](bug-batch-retro/README.md) | 24 张已修卡的逃逸类聚类、有效防线与今后防范清单；含可重复的 Retro 方法 |
 | [老板的第一分钟：第二版生意管家 UX/UI 研究](boss-first-minute/README.md) | 一手研究、企业接入边界与可打开的离线四页原型；含验收和未验收范围 |
 
 归档题名见 [_archived/research/README.md](../_archived/research/README.md)。

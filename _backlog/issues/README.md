@@ -11,10 +11,11 @@
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
 
-当前没有活跃 issue；阶段一 00a/01–08、计划卡与 2026-12-18 生意管家产品壳卡均已归档。已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
+当前没有活跃 issue；阶段一 00a/01–08、计划卡、2026-12-18 生意管家产品壳卡与 2026-12-19 Feature 防逃逸卡均已归档。已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
 
 ## 最近归档
 
+- [Feature 防逃逸：把 24-bug Retro 变成测试资产、门禁与流程](../_archived/settled_issues/2026-12-19-feature-escape-prevention.md) — 已结；条款级合同—测试账 + 合同指纹、issue 逃逸面/反例走查硬门、非 demo 页面状态门、单 owner 与 Retro 回访
 - [生意管家产品壳：默认中文、双语界面、品牌与侧栏清理](../_archived/settled_issues/2026-12-18-bilingual-brand-harness-shell.md) — 已结；默认中文、品牌与侧栏清理、固定 UI 文案双语；英文引擎正文为已明示的未决边界
 - [阶段一计划：从框架到第一次可用的三问](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) — 已结；阶段一 00a/01–08 全部归档；真实数据/授权/真实用户 schedule 创建等列为未验证
 - [验收指标的记录与统计载体](../_archived/settled_issues/2026-12-17-07-acceptance-metrics.md) — 已结；V0.1 纸面/JSON 模板与只读统计工具，不自动记录/不落本地账本/不做 UI；真实试验与自动信号后置
@@ -58,16 +59,35 @@ opened: YYYY-MM-DD
 
 ## 方案与取舍
 
+## 逃逸面清单
+
+（Feature / 行为改动开工前按 [逃逸面清单](../methods/escape-surface.md) 填；纯文档/形状卡写「不适用 — 理由」。）
+
+| 逃逸面 | 结论 / 证据 |
+|---|---|
+| 合同 | |
+| 状态 | |
+| 边界 | |
+| 多出口 | |
+| 信任边界 | |
+| 漂移 | |
+
 ## 验收标准
 
 ## 落地记录
 
 （开工时写开始日期、范围与预期触及面；实现后写变更、逐条验收结果、验证命令、审查与未验证边界；收口时补 `json issue-evidence` 和 `审查：` 行。）
 
+## 反例走查
+
+（Feature 卡收口前由非实现者填写：日期/执行者、试过的输入/状态/命令、结果、发现、未覆盖。）
+
 ## 关闭条件
 ```
 
 **结论倾向**是状态行上的闭集值（`pnpm backlog:verify` 检查）：`未定 | 现在做 | 以后做 | 不做 | 并入已有`。它是推敲期的出口命名，不是状态；`frontmatter.status` 仍是当前阶段的唯一家。`现在做` 且票齐 → `待落地`（准备进开发，不是授权）。`## 验收标准` 描述做成什么样算合格；它不是授权，也不要求未来检查已经执行。
+
+**已结 issue 的逃逸面硬门（opened ≥ 2026-12-19）：** 所有该日及之后 `opened` 的 `已结` issue 卡必须有 `## 逃逸面清单`（六格）与 `## 反例走查`（执行者/命令/结果/发现/未覆盖）；纯文档/形状卡写「不适用 — 理由」。`pnpm backlog:verify` 会拒绝缺项的卡，不按 `类型` 自报豁免；旧卡按历史卡豁免。见 [逃逸面清单](../methods/escape-surface.md)。
 
 **落地记录与 `json issue-evidence`：** 有 `## 落地记录` 的 `待落地` 卡开工后保持活跃，收口时在记录里放：
 

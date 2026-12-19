@@ -97,12 +97,13 @@ pnpm build                     # 编译插件与探针的 lib/ 构建产物（gi
 pnpm test                      # 先 build，再跑引擎/工具/客户端/门禁测试（Node 内置运行器）
 pnpm verify                    # 布局、YAML patch、preset、skills 源目录、locale、图标、链接、notes、backlog
 pnpm check                     # typecheck + test + verify + gate-negative
-pnpm check:full                # check + probe:harness + probe:page + probe:schedule + probe:dist
+pnpm check:full                # check + probe:harness + probe:page + probe:page:states + probe:schedule + probe:dist
 pnpm notes:verify              # Agent Note 格式门禁
 pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性
 pnpm probe:schedule            # 隔离 DSH_HOME：创建专用 deals 会话 + 三条周提醒、核对下次时间并删除
 pnpm probe:page                # 隔离 harness + 临时 Chrome profile 的页面渲染探针
 pnpm probe:page --url '<URL>'  # 对已启动的实际 harness URL 做启动页验证（不另起 harness；需要 Chrome）
+pnpm probe:page:states         # 非 demo 状态门：missing-opportunities 与 empty-dir 的真实页面 fixture
 pnpm probe:page:inspect --fixture missing-quotes  # 真实页面状态探索（fixture/自定义 data dir/离线刷新）
 pnpm bug:new --title ... --severity P2 --source contract --how ... --symptom ...  # 建缺陷卡并更新索引
 pnpm bug:index                 # 重建 _backlog/bugs/README.md 的活跃索引与来源计数
@@ -112,7 +113,7 @@ node tools/demo.ts --asOf 2026-12-17   # 在演示数据上打印三问
 pnpm backlog:next-bug-id       # 下一个 BUG 编号
 ```
 
-演示数据的业务日期是 2026Q4（asOf 取 2026-12-17）；过了这个季度后页面与测试要用相应的日期或更新演示数据。`pnpm verify`、`pnpm check` 不替代真安装与真页面检查；`pnpm check:full` 在一个干净 DSH_HOME 上跑真实 harness/page/schedule 与 staged TGZ，CI 必须跑它。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](../verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标未验证。
+演示数据的业务日期是 2026Q4（asOf 取 2026-12-17）；过了这个季度后页面与测试要用相应的日期或更新演示数据。`pnpm verify`、`pnpm check` 不替代真安装与真页面检查；`pnpm check:full` 在一个干净 DSH_HOME 上跑真实 harness/page/schedule 与 staged TGZ，CI 必须跑它。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](../verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标未验证。`pnpm probe:page:states` 固定跑 `missing-opportunities` 与 `empty-dir` 两个非 demo 页面状态，不能由 demo 探针代替。
 
 ## 常见问题
 

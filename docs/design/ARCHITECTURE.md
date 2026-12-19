@@ -135,6 +135,20 @@ runtime/                    本地运行残留（gitignored；仅 README）
 
 每个分析结果都带 `sources`（已读/跳过/原因）、`unknowns` 与 `assumptions`。数字字段内部是整数分/基点；展示层负责格式化。`src/engine/rules.ts` 的默认值、`规则.json` 覆盖值和生效结果都进入输出，方便核对。
 
+## 同一事实一个 owner
+
+同一条事实只在一个 engine helper 里推导；写路径、工具与 UI 只读它的结果或调用同一个 helper，不重新造第二个循环。当前 owner：
+
+| 事实 | owner helper | 出口 |
+|---|---|---|
+| 重复 ID 首行胜出 | `dedupeById`（`src/engine/records.ts`） | overview / health / quote / snapshot 写入 |
+| 日期/季度 label | `parseQuarter` / `quarterOfDate`（`src/engine/dates.ts`） | Host 路由、overview、报告 |
+| xlsx 实际工作表名 | `readXlsxTable(...).sheet`（`src/engine/xlsx.ts`） | 表格元数据、证据坐标 |
+| 原文摘录 verified | `createEvidenceChecker`（`src/engine/evidence.ts`） | health、工具、原文打开 |
+| 目标价/底线价 | `computeQuote` 的 `targetPriceCents` / `floorPriceCents`（`src/engine/quote.ts`） | 报价判断与谈判文本 |
+
+新增出口时：先复用 owner helper；无法复用的，加一条跨出口等价断言（读=写、引擎=证据、抽屉=首屏）并在本表登记。首个例子见 [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)（快照写/读与 health 对同一重复商机的金额/阶段一致）。评审看到同一事实的第二个推导处，就要求复用或引用。
+
 ## 四条不可换的边界
 
 1. **数字不进模型心算。** 引擎是唯一算账处；agent 只能用工具结果。见 [Agent Note](../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
@@ -187,9 +201,9 @@ runtime/                    本地运行残留（gitignored；仅 README）
 ## 验证层级与已知限制
 
 - `pnpm test` 跑 `tests/` 下引擎、工具、Host 与 client 的 keyless 回归（Node 内置测试运行器）。
-- `pnpm verify` 跑目录布局、YAML patch 结构、bundle 元数据、preset、skills 源目录/frontmatter、locale、图标、客户端存在性、外部依赖边界、本地链接、Agent Notes 与 backlog 形状。
+- `pnpm verify` 跑目录布局、YAML patch 结构、bundle 元数据、preset、skills 源目录/frontmatter、locale、图标、客户端存在性、外部依赖边界、本地链接、Agent Notes、backlog 形状、条款级合同—测试账与合同指纹，以及新 Feature 卡的逃逸面/反例走查硬门。
 - `pnpm probe:harness` 在临时 `DSH_HOME` 里实际安装、导出配置、启动，读取 Host preset roster 与 deals generation scope 的 skill 发现结果；它是独立探针，不在默认 `pnpm check` 里。
-- 安装/挂载和真实 UI 渲染要在独立 harness/profile 中观察；`pnpm probe:page` 在隔离 harness 下检查本周三问首屏、演示横幅、数据与口径抽屉、风险展开、证据抽屉与原地打开原文预览，并可输出截图；它仍不证明浅/深色、窄屏、键盘焦点或真人可用性。没有人工视觉走查时不能把「文件写好了」或「探针通过」说成「页面已视觉验证」。
+- 安装/挂载和真实 UI 渲染要在独立 harness/profile 中观察；`pnpm probe:page` 在隔离 harness 下检查本周三问首屏、演示横幅、数据与口径抽屉、风险展开、证据抽屉与原地打开原文预览，并可输出截图；`pnpm probe:page:states` 固定检查 `missing-opportunities` 与 `empty-dir` 两个非 demo 页面状态。它们仍不证明浅/深色、窄屏、键盘焦点或真人可用性。没有人工视觉走查时不能把「文件写好了」或「探针通过」说成「页面已视觉验证」。
 - 当前未做的：邮箱/飞书连接器、采纳/点击指标、schedule 自动创建、对外文件生成；xlsx 支持矩阵之外的 Excel 特性仍会跳过；L1 远程来源的授权/保留期/防注入工具面重审未做。
 
 ## 决策记录

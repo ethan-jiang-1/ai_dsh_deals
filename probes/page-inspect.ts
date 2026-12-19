@@ -274,6 +274,13 @@ async function main() {
   await dismissWelcome()
   await sleep(1000)
   await dismissWelcome()
+  for (let index = 0; index < 80; index += 1) {
+    const body = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+    const loading = body.includes('正在读取本地数据') || body.includes('Reading local data')
+      || body.includes('读取中…') || body.includes('Loading…')
+    if (!loading) break
+    await sleep(250)
+  }
   if (values['expand-all'] === true) {
     await evaluate(`(() => {
       for (const button of document.querySelectorAll('button.dbt-expand-btn[aria-expanded="false"]')) button.click();
@@ -281,6 +288,13 @@ async function main() {
       return true;
     })()`)
     await sleep(300)
+  }
+  if (values.expect !== undefined && values.expect.length > 0) {
+    for (let index = 0; index < 80; index += 1) {
+      const body = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+      if (values.expect.every((needle: any) => body.includes(needle))) break
+      await sleep(250)
+    }
   }
   const initialText = await evaluate('document.body?.innerText ?? ""')
   const screenshots = []

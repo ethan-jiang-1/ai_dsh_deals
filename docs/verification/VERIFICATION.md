@@ -1,27 +1,28 @@
 # 验证记录
 
-> 本文件是按日期追加的验证日志（不是实时指标，计数以复跑命令输出为准）；较早段落保留当时结论，后续条目覆盖旧状态。当前验证以本段及最新条目为准；详细检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 15 张 issue 卡全部归档（0 活跃 / 15 归档）。
+> 本文件是按日期追加的验证日志（不是实时指标，计数以复跑命令输出为准）；较早段落保留当时结论，后续条目覆盖旧状态。当前验证以本段及最新条目为准；详细检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。阶段一计划卡 [00](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 已结并归档；本仓 16 张 issue 卡全部归档（0 活跃 / 16 归档）。
 
-**当前验证（2026-12-18 GAP 收敛）：** 当前验证 DSH/Node 仅在 [current-dsh.json](current-dsh.json) 维护；`tsconfig.json` 全仓 `strict: true` 且 `pnpm typecheck` 为 0 errors；`pnpm check:full` 通过（162 项测试、verify、7 个 gate-negative 反例、隔离 `probe:harness`/`probe:page`/`probe:schedule`、`build:dist` 后 clean-profile TGZ 安装 + 真实页面），`probe:dist` 已移除了“只 dump-config、不跑页面”的旧缺口。无 node_modules/lib/_dist 的临时副本也经过 `pnpm install --frozen-lockfile` 和 `pnpm check:full`；该副本未带 `.git`，所以 tracked-hygiene 由工作树那次同命令覆盖。合同→测试追踪硬门见 [CONTRACT-TEST-MAP.md](CONTRACT-TEST-MAP.md)；读取边界守卫与重载/卸载生命周期测试见上表及对应测试。旧的 rc.2/151 等数字是历史事实，以本段及最新条目为准。
+**当前验证（2026-12-19 防逃逸落地）：** 当前验证 DSH/Node 仅在 [current-dsh.json](current-dsh.json) 维护；`tsconfig.json` 全仓 `strict: true` 且 `pnpm typecheck` 为 0 errors；`pnpm check:full` 通过（176 项测试、verify、12 个 gate-negative 反例、隔离 `probe:harness`/`probe:page`/`probe:page:states`/`probe:schedule`、`build:dist` 后 clean-profile TGZ 安装 + 真实页面），`probe:dist` 已移除了“只 dump-config、不跑页面”的旧缺口。无 node_modules/lib/_dist 的临时副本也经过 `pnpm install --frozen-lockfile` 和 `pnpm check:full`（2026-12-18 历史证据；本轮未重复无 .git 副本）；该副本未带 `.git`，所以 tracked-hygiene 由工作树那次同命令覆盖。合同→测试条款账、合同指纹、issue 逃逸面硬门与 `probe:page:states` 见 [CONTRACT-TEST-MAP.md](CONTRACT-TEST-MAP.md) 与下方 2026-12-19 条目。旧的 rc.2/151/162 等数字是历史事实，以本段及最新条目为准。
 
 ## 自动检查
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 引擎/工具/客户端/路由/门禁守卫/组件渲染/探针诊断/缺陷报告工具测试 | `pnpm test` | 162 项通过（Node 内置测试运行器） |
+| 引擎/工具/客户端/路由/门禁守卫/组件渲染/探针诊断/缺陷报告工具测试 | `pnpm test` | 176 项通过（Node 内置测试运行器） |
 | TypeScript 类型检查 | `pnpm typecheck` | 通过（0 errors；`tsconfig.json` 已启用 `strict: true`，旧动态边界的显式 `any` 已补注） |
 | TypeScript 构建（主插件 + 探针） | `pnpm build` | 通过；生成 gitignored `lib/`；DSH 使用构建产物 |
-| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、合同→测试追踪账、只接受 TypeScript 源文件、新测试文件名 type 段、被跟踪文件卫生 | `pnpm verify` | 15 篇 Agent Notes、15 张 issue（0 活跃 + 15 归档）、24 个 bug（0 活跃 + 24 已修归档，见 [_backlog/_archived/fixed_bugs/README.md](../../_backlog/_archived/fixed_bugs/README.md)）、12 个 method、3 个 research 题（1 活跃 + 2 归档）、17 条合同追踪通过 |
-| Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（15 篇） |
-| 门禁反例自检（repo 级） | `pnpm gate:negative` | 7 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions、遗留 JS 源文件、无 type 段的新测试文件名）；backlog/notes 反例在 `tests/checks/` |
+| 目录布局、YAML patch 解析与结构、preset、skills、dev skills、根 AGENTS 行数/大小、必备子目录 AGENTS、ROADMAP 待落地计数、索引镜像、locale、图标、链接、Agent Notes、backlog、条款级合同→测试追踪账/合同指纹、issue 逃逸面硬门、只接受 TypeScript 源文件、新测试文件名 type 段、被跟踪文件卫生 | `pnpm verify` | 16 篇 Agent Notes、16 张 issue（0 活跃 + 16 归档）、24 个 bug（0 活跃 + 24 已修归档，见 [_backlog/_archived/fixed_bugs/README.md](../../_backlog/_archived/fixed_bugs/README.md)）、13 个 method、4 个 research 题（1 活跃 + 3 归档）、21 条合同追踪通过 |
+| Agent Note 生命周期/类别/头部/章节 | `pnpm notes:verify` | 通过（16 篇） |
+| 门禁反例自检（repo 级） | `pnpm gate:negative` | 12 个临时副本反例都被拒绝（ROADMAP 计数、根 AGENTS 行数、开发宪章路由、外部 import、agent-instructions、合同 anchor/指纹/无证据条款、issue 逃逸面硬门、`check:runtime` 接线、遗留 JS 源文件、无 type 段的新测试文件名）；backlog/notes 反例在 `tests/checks/` |
 | 临时 `DSH_HOME` 的安装、导出、启动、preset 挂载、实时 skill 发现、preset 工具可见性与默认 root 隔离 | `pnpm probe:harness` | 通过（`deals` preset `broken: null`；4 个随包 skill 来自 `custom`/`filesystem`；`deals_*` 与只读/技能/schedule/ask-user 工具可见，write/edit/bash 等不可见；项目/用户 root 诱饵未泄漏） |
 | 隔离 harness 的真实页面探针 | `pnpm probe:page` | 通过（经 `tools/harness.ts start` 启动；临时 Chrome profile 打开 URL 后未点侧栏、无自动登录引导遮挡，首屏直接是生意管家；本周三问、演示横幅、数据与口径、风险展开、证据抽屉与原文预览；监测 console/异常与 `/deals-butler/` API 200；仅页面渲染，不是视觉/可用性验收） |
+| 非 demo 页面状态门 | `pnpm probe:page:states` | 通过（真实隔离 harness 跑 `missing-opportunities`：显示「未读到商机表，无法判断哪单要出事。」与「周环比：未读到 销售/商机表.csv」、不出现「金额和阶段没有变化。」；`empty-dir`：显示「还没有读到生意数据」与「没有找到可读的生意数据」） |
 | 隔离 harness 的 schedule 探针 | `pnpm probe:schedule` | 通过（临时专用 deals 会话；创建三条 weekly RRULE 任务，target 均为同一会话，下次本地时间周一/周三 08:30、周五 16:30 Asia/Shanghai；随后删除，remaining active 0） |
 | 演示三问终端输出 | `node tools/demo.ts --asOf 2026-12-17` | 输出目标/缺口、四个风险商机、报价判断与必须谈的条款 |
 | 发布暂存 | `pnpm build:dist` | 生成 39 个 staging 文件到 `_dist/`（`dsh-deals-butler/`、`dsh-deals-butler-0.1.0.tgz`、README.md、SHA256SUMS）；不对外发布 |
-| 完整首跑门（四底线） | `pnpm check:full` | `check` + `probe:harness` + `probe:page` + `probe:schedule` + `probe:dist` 全通过；CI 工作流 `.github/workflows/verify.yml` 必跑；TGZ clean-profile 安装 + Web 启动 + `--url` 真实页面探针通过 |
+| 完整首跑门（四底线） | `pnpm check:full` | `check` + `probe:harness` + `probe:page` + `probe:page:states` + `probe:schedule` + `probe:dist` 全通过；CI 工作流 `.github/workflows/verify.yml` 必跑；TGZ clean-profile 安装 + Web 启动 + `--url` 真实页面探针通过 |
 
-`pnpm check` = `pnpm typecheck` + `pnpm test` + `pnpm verify` + `pnpm gate:negative`；`pnpm test` 会先 `pnpm build`。`pnpm check:full` = `check` + `probe:harness` + `probe:page` + `probe:schedule` + `probe:dist`，是当前干净首跑/CI 的必过门。`probe:*` 需要 DSH（页面探针还需要 Chrome）；改 bundle 清单、preset、skills、工具或页面后必须重跑。`_dist/` 是生成物：已加入 `.gitignore`，`checks/verify.ts` 的 walk 跳过它，但 `probe:dist` 会重新 build-dist/TGZ 并在 clean-profile 安装启动验证。
+`pnpm check` = `pnpm typecheck` + `pnpm test` + `pnpm verify` + `pnpm gate:negative`；`pnpm test` 会先 `pnpm build`。`pnpm check:full` = `check` + `probe:harness` + `probe:page` + `probe:page:states` + `probe:schedule` + `probe:dist`，是当前干净首跑/CI 的必过门。`probe:*` 需要 DSH（页面探针还需要 Chrome）；改 bundle 清单、preset、skills、工具或页面后必须重跑。`_dist/` 是生成物：已加入 `.gitignore`，`checks/verify.ts` 的 walk 跳过它，但 `probe:dist` 会重新 build-dist/TGZ 并在 clean-profile 安装启动验证。
 
 2026-12-18 TypeScript 迁移（历史；`strict=false` 已被本页“当前验证”段与同日 GAP 收敛覆盖）：手写 `.js/.mjs` 源码已全部转为 `.ts`（插件 `src/`、`tests/`、`checks/`、`tools/`、`probes/`）；手写 JS 源文件扫描无残留；`pnpm typecheck`、`pnpm build`、`pnpm check`、`pnpm probe:harness`、`pnpm probe:page`、`pnpm probe:schedule`、`pnpm build:dist` 通过。旧基线是 `strict=false`；GAP 收敛段已把 `tsconfig.json` 切换为 `strict: true` 并复跑 0 errors。决定与取舍见 [TypeScript only Note](../../notes/implemented/process/2026-12-18-typescript-only.md)。
 
@@ -37,13 +38,15 @@
 
 2026-12-18 归档流程复核：`_backlog/bugs/` 盘上只保留目录 [README](../../_backlog/bugs/README.md)，24 张已修卡唯一在盘位置是 [fixed_bugs](../../_backlog/_archived/fixed_bugs/README.md)；`git ls-files _backlog/bugs` 也只有 README。补上“归档是移动不是复制”的规则（AGENTS、bug-to-fix、bug README）与机械守卫：活跃 bug README 的 `bug-index` 块只能链接活跃卡，链接归档卡即被 `pnpm backlog:verify` 拒绝；对应回归在 `tests/checks/backlog.test.ts`。活跃 README 不再复述已修卡摘要。`pnpm test` 151 项通过。
 
-2026-12-18 批次 Retro：新增 [research 题名页](../../_backlog/research/bug-batch-retro/README.md) 与 [Retro 材料](../../_backlog/research/bug-batch-retro/2026-12-18-bug-batch-retro.md)，用 24 张已修卡聚类 6 类逃逸机制并列出 6 项预防建议（尚待用户决定是否立卡/实施）；新增 [Retro 方法](../../_backlog/methods/retro.md) 并与 methods/research 索引互链。`pnpm backlog:verify` 通过（3 research 题、12 methods）；`pnpm check` 通过（151 项测试）。
+2026-12-18 批次 Retro：新增 [research 题名页](../../_backlog/_archived/research/bug-batch-retro/README.md) 与 [Retro 材料](../../_backlog/_archived/research/bug-batch-retro/2026-12-18-bug-batch-retro.md)，用 24 张已修卡聚类 6 类逃逸机制并列出 6 项预防建议（尚待用户决定是否立卡/实施）；新增 [Retro 方法](../../_backlog/methods/retro.md) 并与 methods/research 索引互链。`pnpm backlog:verify` 通过（3 research 题、12 methods）；`pnpm check` 通过（151 项测试）。
 
-2026-12-18 research 归档：用户确认后，把不再服务活跃消费者的 [原始需求与阶段一：对得上吗、先做什么](../../_backlog/_archived/research/requirements-v01-review/README.md) 与 [第一轮 UX/UI 设计与迭代：老板先看哪三眼](../../_backlog/_archived/research/ux-ui-v1-prototype/README.md) 整目录迁入 [_archived/research](../../_backlog/_archived/research/README.md)。两题的消费者与产出卡（阶段一计划与 01–08）全部归档，活跃 issue/bug 为 0；题名页改为 `已定性` 并补结论与归档日，活跃/归档 research 索引和全仓引用链接已同步（含截图/命令路径）；活跃 research 现在只剩 [bug-batch-retro](../../_backlog/research/bug-batch-retro/README.md)。`pnpm check` 通过（151 项测试）。
+2026-12-18 research 归档：用户确认后，把不再服务活跃消费者的 [原始需求与阶段一：对得上吗、先做什么](../../_backlog/_archived/research/requirements-v01-review/README.md) 与 [第一轮 UX/UI 设计与迭代：老板先看哪三眼](../../_backlog/_archived/research/ux-ui-v1-prototype/README.md) 整目录迁入 [_archived/research](../../_backlog/_archived/research/README.md)。两题的消费者与产出卡（阶段一计划与 01–08）全部归档，活跃 issue/bug 为 0；题名页改为 `已定性` 并补结论与归档日，活跃/归档 research 索引和全仓引用链接已同步（含截图/命令路径）；活跃 research 现在只剩 [bug-batch-retro](../../_backlog/_archived/research/bug-batch-retro/README.md)。`pnpm check` 通过（151 项测试）。
 
 同日纪律：`notes/README.md` 与 `notes/AGENTS.md` 按 DSH 原生 Agent Note 准入（只写代码/测试/现行文档解释不了的持久决定理由；不按严重级/大小；机械性与局部 UI 豁免），bug 卡新增 `去向` 并在 `修复落地`/`已修` 门禁强制（`none` 或 `implemented — [Agent Note](...)` live link）；本轮 24 个修复均为合同复现/机械修复或已由 docs 承载，所以全为 `去向：none`，未写新 Agent Note。测试命名规矩：新测试用 `<subject>.<type>.test.ts`（`unit`/`contract`/`client`/`host`/`e2e`/`tooling`，见 [tests/AGENTS.md](../../tests/AGENTS.md) 与 [tests/README.md](../../tests/README.md)），既有未带 type 的测试保留原路径；`checks/verify.ts` 失败关闭地拒绝新增无 type 测试，`gate:negative` 有对应反例。
 
 2026-12-18 生意管家产品壳（用户直派，[卡](../../_backlog/_archived/settled_issues/2026-12-18-bilingual-brand-harness-shell.md)）：bundle `cordis.patch.yml` 将 `locale.config.preference` 默认设为 `zh`（profile 的用户语言选择仍可覆盖）；客户端以 priority -1 注册 `sidebar.brand.mark` / `sidebar.brand.name`，并替换页面标题与 favicon 的 DSH 名称；`tools/harness.patch.yml` 禁用 `ui-plugin-manager`、`ui-schedule`、`entry-customization`，客户端用 host 数据属性隐藏 Workspaces 头部与 workspace folder 行。`pnpm check` 通过（164 tests、verify ok、gate-negative ok）；`pnpm probe:harness`、隔离 `pnpm probe:page`、对运行实例的 `pnpm probe:page --url` 通过；默认中文与临时英文 profile 覆盖、标题、favicon 均经实际页面确认，截图在 `/tmp/deals-shots-final/01-home.png`（未入库）。边界：引擎生成的结论理由/未知原因/口径句在英文模式仍为中文；未从 Settings 页面实际点选语言（只验证其写入的 profile 字段）。本卡已结并归档。
+
+2026-12-19 Feature 防逃逸落地（用户批准，[卡](../../_backlog/_archived/settled_issues/2026-12-19-feature-escape-prevention.md)、[Agent Note](../../notes/implemented/process/2026-12-19-feature-escape-prevention.md)、[Retro 回访](../../_backlog/_archived/research/bug-batch-retro/README.md)）：新增 [escape-surface 方法](../../_backlog/methods/escape-surface.md) 与 issue 模板六格；[合同—测试追踪账](CONTRACT-TEST-MAP.md) 升为 21 条条款级 anchor + 边界台账证据 + 四份合同 SHA-256 指纹，`checks/contract-map.ts` 检查 anchor/证据/指纹/边界台账/畸形行/围栏；`checks/backlog.ts` 对 opened ≥ 2026-12-19 的已结 issue 硬门要求六格逃逸面与执行者/命令/结果/发现/未覆盖的反例走查；`probe:page:states` 固定跑 missing-opportunities 与 empty-dir 两个非 demo 页面状态并接入 `check:runtime`；新增同 owner 结构规则与 same-fact 跨出口断言、Retro 回访表。红：临时副本回退 contract-map/backlog/package.json 后 25 项中 7 项失败 exit 1；独立子 agent 反例走查发现类型字面绕过、章节只查非空、畸形 ID 行静默跳过、目录链接当证据、围栏假标题当 anchor，均已修并补测试。绿：`pnpm check`（176 tests、verify、gate-negative 12）、`pnpm check:full`（harness/page/page-states/schedule/dist）、`pnpm notes:verify` 通过。手动负控：删 quotesTableRead 状态分支后 BUG-011 测试 exit 1；删 weeklyChanges 的 opportunitiesTable.status 守卫后 BUG-010 测试 exit 1。未验证：真实模型、人工视觉/可用性、真实数据；合同账只证形状不证语义；状态门只覆盖两个 fixture。
 
 测试覆盖范围与测试文件分工见 [tests/README.md](../../tests/README.md)。阶段一新增/扩展的覆盖包括：L0 `.xlsx` 受限读取与证据坐标（`tests/engine/xlsx.test.ts`）、L1 本地导出与 prompt-injection 输出标签（`tests/engine/l1.test.ts`）、重复 ID/规则警告/符号链接/自引用/报价边界等回归（`tests/engine/hardening.test.ts`）、规则域（`tests/engine/rules.test.ts`）、只读验收统计（`tests/tools/metrics.test.ts`）、周节奏 skill/OPERATIONS 契约（`tests/checks/weekly-rhythm.test.ts`）、组件/页面状态（`tests/client/view-render.test.ts`）。
 
@@ -92,6 +95,7 @@ pnpm notes:verify
 pnpm gate:negative
 pnpm probe:harness
 pnpm probe:page
+pnpm probe:page:states
 pnpm probe:page --url '<本次 start 打印的 URL>'
 PAGE_SMOKE_SCREENSHOT_DIR=_backlog/_archived/research/ux-ui-v1-prototype/screenshots pnpm probe:page
 pnpm probe:schedule
@@ -100,7 +104,7 @@ pnpm metrics -- --input <records.json>
 pnpm build:dist
 ```
 
-独立 harness 的建立/启动/preset/工具/skill 发现由 `pnpm probe:harness` 复跑；页面渲染由 `pnpm probe:page` 复跑；周节奏服务由 `pnpm probe:schedule` 复跑；发布暂存由 `pnpm build:dist` 生成。浏览器像素、真模型会话和真实业务数据仍需另验；没有人工视觉走查时如实记录「视觉未验证」。
+独立 harness 的建立/启动/preset/工具/skill 发现由 `pnpm probe:harness` 复跑；页面渲染由 `pnpm probe:page` 复跑；非 demo 页面状态由 `pnpm probe:page:states` 复跑；周节奏服务由 `pnpm probe:schedule` 复跑；发布暂存由 `pnpm build:dist` 生成。浏览器像素、真模型会话和真实业务数据仍需另验；没有人工视觉走查时如实记录「视觉未验证」。
 
 ## 首页浏览器检查单
 

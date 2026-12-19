@@ -91,6 +91,47 @@ test('已结 with a landing record requires non-empty acceptance criteria', () =
   }
 })
 
+test('已结 issue（opened >= 2026-12-19）需要逃逸面清单与反例走查，Task 也不能绕过', () => {
+  const { root } = makeBacklog()
+  try {
+    const card = ISSUE_ARCHIVED.replaceAll('2026-12-17', '2026-12-19').replace('类型：Feature', '类型：Task')
+    addCard(root, 'settled_issues', '2026-12-19-fixture.md', card)
+    const result = verify(root)
+    assert.ok(hasProblem(result, '需要非空的 ## 逃逸面清单'))
+    assert.ok(hasProblem(result, '需要非空的 ## 反例走查'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('已结 issue 的逃逸面清单需要六格，反例走查需要必填字段', () => {
+  const { root } = makeBacklog()
+  try {
+    const card = ISSUE_ARCHIVED.replaceAll('2026-12-17', '2026-12-19')
+      + '\n## 逃逸面清单\n\nx\n\n## 反例走查\n\nx\n'
+    addCard(root, 'settled_issues', '2026-12-19-fixture.md', card)
+    const result = verify(root)
+    assert.ok(hasProblem(result, '## 逃逸面清单需要六格'))
+    assert.ok(hasProblem(result, '## 反例走查需要执行者/命令/结果/发现/未覆盖'))
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('已结 issue 填了六格逃逸面与完整反例走查后可以通过', () => {
+  const { root } = makeBacklog()
+  try {
+    const card = ISSUE_ARCHIVED.replaceAll('2026-12-17', '2026-12-19')
+      + '\n## 逃逸面清单\n\n| 逃逸面 | 结论 |\n|---|---|\n| 合同 | fixture |\n| 状态 | fixture |\n| 边界 | fixture |\n| 多出口 | fixture |\n| 信任边界 | fixture |\n| 漂移 | fixture |\n'
+      + '\n## 反例走查\n\n执行者：fixture；日期：2026-12-19。命令：node --test。结果：fixture。发现：无。未覆盖：fixture。\n'
+    addCard(root, 'settled_issues', '2026-12-19-fixture.md', card)
+    const result = verify(root)
+    assert.deepEqual(result.problems, [])
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('修复就绪 requires reproducer, root cause, fix, class and authorization', () => {
   const { root } = makeBacklog()
   try {

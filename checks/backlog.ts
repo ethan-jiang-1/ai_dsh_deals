@@ -53,6 +53,7 @@ const REQUIRED_METHODS = [
   'validation-design',
   'validation-evidence',
   'validation-judgment',
+  'escape-surface',
   'issue-to-landing',
   'issue-to-note',
   'bug-to-fix',
@@ -442,6 +443,24 @@ function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates:
     problem('已结卡的 去向 需要 live Markdown link（载体成立）')
   }
   const landing = sectionOf(text, '落地记录')
+  if (status === '已结' && opened >= '2026-12-19') {
+    const unfenced = stripFencedCode(text)
+    const surface = sectionOf(unfenced, '逃逸面清单') ?? ''
+    const walkthrough = sectionOf(unfenced, '反例走查') ?? ''
+    const notApplicable = (value: any) => /不适用\s*(?:[—–:：-]\s*)?.+/.test(value)
+    const surfaceLabels = ['合同', '状态', '边界', '多出口', '信任边界', '漂移']
+    const walkthroughFields = ['执行者', '命令', '结果', '发现', '未覆盖']
+    if (!surface.trim()) {
+      problem('已结 issue（opened ≥ 2026-12-19）需要非空的 ## 逃逸面清单')
+    } else if (!surfaceLabels.every((label) => surface.includes(label)) && !notApplicable(surface)) {
+      problem('已结 issue 的 ## 逃逸面清单需要六格（合同/状态/边界/多出口/信任边界/漂移）或写「不适用 — 理由」')
+    }
+    if (!walkthrough.trim()) {
+      problem('已结 issue（opened ≥ 2026-12-19）需要非空的 ## 反例走查')
+    } else if (!walkthroughFields.every((field) => walkthrough.includes(field)) && !notApplicable(walkthrough)) {
+      problem('已结 issue 的 ## 反例走查需要执行者/命令/结果/发现/未覆盖，或写「不适用 — 理由」')
+    }
+  }
   if (status === '已结' && landing !== null && landing.trim() !== '') {
     if (!(sectionOf(text, '验收标准') ?? '').trim()) problem('有 ## 落地记录 的已结 issue 需要非空的 ## 验收标准')
     const evidence = issueEvidence(text)

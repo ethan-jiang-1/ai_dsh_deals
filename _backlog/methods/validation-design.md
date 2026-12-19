@@ -11,6 +11,8 @@ whenToUse: Requirements are confirmed and the card needs to state what "done" me
 
 Do not invent acceptance criteria for an uncertain product choice. Expose the uncertainty and ask the human. Technical evidence selection is the agent's job once the behavior is confirmed.
 
+Feature / 行为改动的输入/状态列先从 [逃逸面清单](escape-surface.md) 的六格来：合同、状态、边界、多出口、信任边界、漂移；不适用的格写理由。收口前还要有非实现者的 `## 反例走查`。
+
 ## 1. Partition the behavior
 
 Classify every load-bearing behavior:
