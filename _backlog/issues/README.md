@@ -6,11 +6,13 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序以当前活跃计划卡为准：目前无活跃 issue（2026-12-19 V2 序列 `00–04` 与此前阶段一 `00/00a/01–08`、产品壳卡、Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)）。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
+执行顺序以当前活跃计划卡为准：目前无活跃 issue（2026-12-19 V2 序列 `00–05` 与此前阶段一 `00/00a/01–08`、产品壳卡、Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)）。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
 
 （当前无活跃 issue；活跃 `待落地` 卡 `0` 张。）
 
 ## 最近归档
+
+- [V2-05：七项残余缺口收口与真实运行态加固](../_archived/settled_issues/2026-12-19-05-v2-seven-gaps-hardening.md) — 已结；小数人天与 48h 临期警报、单源 `data-dir.ts` 防父目录/符号链接越界、`ctx.tools.restrict` + 热读 `ctx.tools.guard` 双层防线、增量 `规则.json` 导出、`ctx.inject(['sidebarRightTabs'])` 响应式注册、宿主主题跟随与双语零漏网、管理员 CLI `tools/export-overlay.ts`；独立反例走查 2 P0 + 5 P1 + 5 P2 全修
 
 - [V2 总计划：老板的第一分钟（DSH 原生定制化 Harness）](../_archived/settled_issues/2026-12-19-00-v2-boss-harness-plan.md) — 已结；`01–04` 全部落地归档（Layer B 真实外接/改 preset/真实 `schedule` 保留独立授权门）
 - [V2-04：外部工具默认拒绝只读守卫、定制口子与不完美现实态](../_archived/settled_issues/2026-12-19-04-v2-readonly-guard-and-customization-ports.md) — 已结；Layer A 默认拒绝守卫（含 camelCase/`load_tools`）、`财务/应收对账.csv` 双轨对账、`来源状态.json` 滞后穿透与 DSH overlay YAML 导出

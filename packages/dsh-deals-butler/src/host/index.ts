@@ -1,12 +1,9 @@
-import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { isAbsolute, dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { normalizeAsOf, parseIsoDate, parseQuarter } from '../engine/dates.ts'
+import { resolveDefaultDataDir, resolveExpectedWorkspaceDir } from '../engine/data-dir.ts'
 import { buildHomeSnapshot, findEvidenceById } from '../engine/home.ts'
 import { readOriginalEvidence } from '../engine/evidence-view.ts'
 
-const PACKAGE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 const HOME_PATH = '/deals-butler/snapshot'
 const EVIDENCE_PATH = '/deals-butler/evidence'
 
@@ -14,24 +11,13 @@ export const name = 'deals-butler'
 export const inject = ['webServer']
 
 /**
- * Resolve the one data folder the owner-only home panel reads. It tries the
- * repo-relative demo folder and then cwd/生意管家 as fallbacks; an installation
- * moved into a profile should not rely on those, so a deployment sets
- * `config.dataDir` or `DEALS_DATA_DIR` (the harness start command defaults the
- * environment to this repository's demo folder).
+ * Resolve the one data folder the owner-only home panel reads. Delegates to
+ * `resolveDefaultDataDir` so Host and Tools share a single source of truth.
  *
  * @param {{ dataDir?: string } | undefined} config
  */
 export function resolveDataDir(config: any) {
-  const configured = typeof config?.dataDir === 'string' ? config.dataDir.trim() : ''
-  if (configured !== '') return isAbsolute(configured) ? resolve(configured) : resolve(process.cwd(), configured)
-  const env = typeof process.env.DEALS_DATA_DIR === 'string' ? process.env.DEALS_DATA_DIR.trim() : ''
-  if (env !== '') return isAbsolute(env) ? resolve(env) : resolve(process.cwd(), env)
-  const demo = resolve(PACKAGE_ROOT, '..', '..', 'deals-workspace', '生意管家')
-  if (existsSync(demo)) return demo
-  const cwdCandidate = resolve(process.cwd(), '生意管家')
-  if (existsSync(cwdCandidate)) return cwdCandidate
-  return demo
+  return resolveDefaultDataDir(config)
 }
 
 /**
@@ -128,10 +114,12 @@ export function apply(ctx: any, config = {}) {
         }
         const envDataDir = typeof process.env.DEALS_DATA_DIR === 'string' && process.env.DEALS_DATA_DIR.trim() !== ''
         const configDataDir = typeof (config as any)?.dataDir === 'string' && (config as any).dataDir.trim() !== ''
+        const { expectedWorkspaceDir, autoCreateAllowed } = resolveExpectedWorkspaceDir(dataDir)
         const workspaceBinding = {
           dataDir,
           sharedViaEnv: envDataDir || configDataDir,
-          expectedWorkspaceDir: dirname(dataDir),
+          expectedWorkspaceDir,
+          autoCreateAllowed,
         }
         return jsonResponse({ ok: true, workspaceBinding, ...payload })
       } catch (error) {

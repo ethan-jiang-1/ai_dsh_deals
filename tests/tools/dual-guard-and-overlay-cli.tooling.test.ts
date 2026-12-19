@@ -1,0 +1,224 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createReadBoundaryGuard, registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
+import * as guardPolicy from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
+
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
+const CLI_PATH = join(REPO_ROOT, 'tools', 'export-overlay.ts')
+
+test('Gap 3: registerTools applies ctx.tools.restrict to hide unapproved inherited tools and refreshes on tools/change', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-restrict-'))
+  try {
+    const restrictions: any[] = []
+    let disposedCount = 0
+    const listeners = new Map<string, ((...args: any[]) => void)[]>()
+    const inheritedTools = [
+      { name: 'list_mcp_resources' },
+      { name: 'read_mcp_resource' },
+      { name: 'team_task_create' },
+      { name: 'mcp__kingdee__erp_query_receivables' },
+      { name: 'mcp__kingdee__erp_delete_row' },
+    ]
+    const ctx = {
+      workingDirectory: { get: () => dir, ensure: async () => dir },
+      on(event: string, fn: any) {
+        const list = listeners.get(event) ?? []
+        list.push(fn)
+        listeners.set(event, list)
+        return () => {}
+      },
+      effect(fn: any) {
+        return fn()
+      },
+      tools: {
+        register: () => () => {},
+        guard: () => () => {},
+        getAll: () => inheritedTools,
+        restrict(filter: any) {
+          restrictions.push(filter)
+          return () => { disposedCount += 1 }
+        },
+      },
+    }
+
+    registerTools(ctx, { dataDir: dir })
+    assert.equal(restrictions.length, 1, 'registerTools must call ctx.tools.restrict on init')
+    assert.deepEqual(restrictions[0], { allow: [] }, 'default policy hides all inherited tools')
+
+    // Update policy file on disk and fire tools/change -> allowlist refreshes while still excluding write verbs
+    writeFileSync(join(dir, 'readonly-guard-policy.json'), JSON.stringify({
+      allowedMcpTools: ['mcp__kingdee__erp_query_receivables', 'mcp__kingdee__erp_delete_row'],
+      allowedMcpResourceServers: ['kingdee'],
+    }), 'utf8')
+    for (const fn of listeners.get('tools/change') ?? []) fn()
+
+    assert.equal(restrictions.length, 2, 'tools/change should refresh inherited tool restriction')
+    assert.equal(disposedCount, 1, 'previous restriction disposer must be called before re-applying')
+    assert.deepEqual([...restrictions[1].allow].sort(), [
+      'list_mcp_resources',
+      'mcp__kingdee__erp_query_receivables',
+      'read_mcp_resource',
+    ])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Gap 3: createReadBoundaryGuard hot-reloads readonly-guard-policy.json and fails closed when corrupted', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-hot-policy-'))
+  try {
+    const guard = createReadBoundaryGuard({ workingDirectory: { get: () => dir } }, { dataDir: dir })
+    const call = { name: 'mcp__kingdee__erp_query_receivables', arguments: {}, agent: { session: {} } }
+
+    assert.equal(typeof guard(call), 'string', 'denied before policy file exists')
+
+    const policyFile = join(dir, 'readonly-guard-policy.json')
+    writeFileSync(policyFile, JSON.stringify({ allowedMcpTools: ['mcp__kingdee__erp_query_receivables'] }), 'utf8')
+    assert.equal(guard(call), undefined, 'allowed after policy file is written without restart')
+
+    // Corrupt policy JSON -> must fail closed immediately
+    writeFileSync(policyFile, '{ broken json', 'utf8')
+    assert.equal(typeof guard(call), 'string', 'corrupted policy file must fail closed')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Gap 3 & 7: overlay generator and export-overlay CLI emit DSH 0.3.0-rc.4 MCP overlay with stock presets disabled and reject secrets/write verbs', () => {
+  const genPolicy = (guardPolicy as any).generateGuardPolicyJson
+  assert.equal(typeof genPolicy, 'function', 'guard-policy must export generateGuardPolicyJson')
+
+  const badPolicy = genPolicy({ allowedMcpTools: ['mcp__erp__delete_row'], allowedMcpResourceServers: [] })
+  assert.equal(badPolicy.ok, false)
+
+  const okPolicy = genPolicy({ allowedMcpTools: ['mcp__kingdee__erp_query_receivables'], allowedMcpResourceServers: ['kingdee'] })
+  assert.equal(okPolicy.ok, true)
+
+  const outDir = mkdtempSync(join(tmpdir(), 'deals-export-cli-'))
+  try {
+    const overlayPath = join(outDir, 'company-overlay.yml')
+    const policyPath = join(outDir, 'readonly-guard-policy.json')
+    const okRun = spawnSync(process.execPath, [
+      CLI_PATH,
+      '--provider', 'deepseek',
+      '--model', 'deepseek-chat',
+      '--api-key-env', 'DEEPSEEK_API_KEY',
+      '--mcp-http', 'kingdee=https://erp.example.com/v1/items:search',
+      '--mcp-http-cred', 'kingdee=kingdee_readonly_token',
+      '--allow-mcp-tool', 'mcp__kingdee__erp_query_receivables',
+      '--allow-mcp-server', 'kingdee',
+      '--out', overlayPath,
+      '--policy-out', policyPath,
+    ], { cwd: REPO_ROOT, encoding: 'utf8' })
+    assert.equal(okRun.status, 0, `CLI failed: ${okRun.stderr}`)
+
+    const yml = readFileSync(overlayPath, 'utf8')
+    assert.match(yml, /id: llm-deepseek/)
+    assert.match(yml, /id: preset-standard[\s\S]*disabled: true/)
+    assert.match(yml, /@deepseek-ai\/dsh-mcp-client/)
+    assert.match(yml, /url: "https:\/\/erp\.example\.com\/v1\/items:search"/)
+    assert.match(yml, /toolLoading: on-demand/)
+    assert.match(yml, /expandTemplates: true/)
+    assert.match(yml, /\$\{credential:kingdee_readonly_token\}/)
+
+    const pol = JSON.parse(readFileSync(policyPath, 'utf8'))
+    assert.deepEqual(pol.allowedMcpTools, ['mcp__kingdee__erp_query_receivables'])
+    assert.deepEqual(pol.allowedMcpResourceServers, ['kingdee'])
+
+    // Reject plaintext secret with zero echo
+    const secret = 'sk-cli-leak-9876543210'
+    const badSecret = spawnSync(process.execPath, [
+      CLI_PATH, '--provider', 'deepseek', '--model', 'deepseek-chat', '--api-key-env', secret,
+    ], { cwd: REPO_ROOT, encoding: 'utf8' })
+    assert.notEqual(badSecret.status, 0)
+    assert.equal((badSecret.stdout + badSecret.stderr).includes(secret), false)
+
+    // Reject write verb in --allow-mcp-tool (including dot-delimited P0-1 and load_tools P0-2)
+    for (const badTool of ['mcp__mail__sendEmail', 'mcp__erp__order.delete', 'mcp__crm__deal.update', 'mcp__kingdee___load_tools', 'mcp__kingdee__load_tools']) {
+      const badWrite = spawnSync(process.execPath, [
+        CLI_PATH, '--provider', 'deepseek', '--model', 'deepseek-chat', '--api-key-env', 'DEEPSEEK_API_KEY',
+        '--allow-mcp-tool', badTool,
+      ], { cwd: REPO_ROOT, encoding: 'utf8' })
+      assert.notEqual(badWrite.status, 0, `expected CLI to reject ${badTool}`)
+    }
+  } finally {
+    rmSync(outDir, { recursive: true, force: true })
+  }
+})
+
+test('P0-1 & P0-2 & P1-2 & P2-2: dot-delimited write verbs, load_tools bypass, getAll() throw fail-closed, and same-mtime policy swap', async () => {
+  // P0-1: dot/colon/slash delimited write verbs blocked everywhere; server name does not false-positive
+  for (const bad of ['mcp__erp__order.delete', 'mcp__crm__deal.update', 'mcp__mail__message.send', 'mcp__erp__delete.order']) {
+    assert.equal(guardPolicy.generateGuardPolicyJson({ allowedMcpTools: [bad] }).ok, false, `policy json must reject ${bad}`)
+    assert.equal(
+      typeof guardPolicy.evaluateGuardDecision(bad, {}, { allowedMcpTools: [bad] }),
+      'string',
+      `direct call must deny ${bad} even if allowlisted`,
+    )
+    assert.equal(
+      typeof guardPolicy.evaluateGuardDecision('mcp__erp__load_tools', { names: [bad.split('__')[2]] }, { allowedMcpTools: [bad] }),
+      'string',
+      `load_tools must deny ${bad}`,
+    )
+  }
+  // Server name containing a write-like word (e.g. pay_ro) with read-only tool get_balance works consistently
+  assert.equal(
+    guardPolicy.evaluateGuardDecision('mcp__pay_ro__get_balance', {}, { allowedMcpTools: ['mcp__pay_ro__get_balance'] }),
+    null,
+  )
+
+  // P0-2: load_tools cannot be allowlisted directly and trailing/leading underscore server names still go through atomic check
+  assert.equal(guardPolicy.generateGuardPolicyJson({ allowedMcpTools: ['mcp__kingdee___load_tools'] }).ok, false)
+  assert.equal(
+    typeof guardPolicy.evaluateGuardDecision('mcp__kingdee___load_tools', { names: ['delete_all'] }, { allowedMcpTools: ['mcp__kingdee___load_tools'] }),
+    'string',
+    'must block mcp__kingdee___load_tools bypass',
+  )
+  assert.equal(
+    guardPolicy.evaluateGuardDecision('mcp___kingdee__load_tools', { names: ['query_ar'] }, { allowedMcpTools: ['mcp___kingdee__query_ar'] }),
+    null,
+    'valid leading-underscore DSH server name must pass atomic load_tools check for allowlisted read tool',
+  )
+
+  // P1-2: if ctx.tools.getAll() throws on tools/change, registerTools stays fail-closed without uncaught error
+  const dir = mkdtempSync(join(tmpdir(), 'deals-restrict-failclosed-'))
+  try {
+    const restrictions: any[] = []
+    let listeners: (() => void)[] = []
+    let throwGetAll = false
+    registerTools({
+      workingDirectory: { get: () => dir, ensure: async () => dir },
+      on: (_ev: string, fn: any) => { listeners.push(fn); return () => {} },
+      effect: (fn: any) => fn(),
+      tools: {
+        register: () => () => {},
+        guard: () => () => {},
+        getAll: () => { if (throwGetAll) throw new Error('ToolRegistryUnavailableError'); return [] },
+        restrict: (f: any) => { restrictions.push(f); return () => {} },
+      },
+    }, { dataDir: dir })
+    assert.equal(restrictions.length, 1, 'must apply restrict once after registering own tools')
+    throwGetAll = true
+    assert.doesNotThrow(() => { for (const fn of listeners) fn() })
+    assert.deepEqual(restrictions.at(-1), { allow: [] }, 'must re-install fail-closed restrict({ allow: [] }) when getAll throws')
+
+    // P2-2: same-mtime + same-size policy swap still hot-reloads
+    const { statSync, utimesSync } = await import('node:fs')
+    const pFile = join(dir, 'readonly-guard-policy.json')
+    writeFileSync(pFile, JSON.stringify({ allowedMcpTools: ['mcp__erp__get_a'] }), 'utf8')
+    const st = statSync(pFile)
+    const guard = createReadBoundaryGuard({ workingDirectory: { get: () => dir } }, { dataDir: dir })
+    assert.equal(guard({ name: 'mcp__erp__get_a', arguments: {}, agent: { session: {} } }), undefined)
+    writeFileSync(pFile, JSON.stringify({ allowedMcpTools: ['mcp__erp__get_b'] }), 'utf8')
+    utimesSync(pFile, st.atime, st.mtime)
+    assert.equal(typeof guard({ name: 'mcp__erp__get_a', arguments: {}, agent: { session: {} } }), 'string', 'revoked tool must be denied even when mtime & size match')
+    assert.equal(guard({ name: 'mcp__erp__get_b', arguments: {}, agent: { session: {} } }), undefined, 'new tool must be allowed even when mtime & size match')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

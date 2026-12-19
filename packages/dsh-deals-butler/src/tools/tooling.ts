@@ -1,7 +1,13 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
+import { resolveDefaultDataDir } from '../engine/data-dir.ts'
 import { normalizeAsOf } from '../engine/dates.ts'
-import { evaluateGuardDecision, normalizeGuardPolicy, type ReadonlyGuardPolicy } from '../engine/guard-policy.ts'
+import {
+  computeAllowedInheritedTools,
+  evaluateGuardDecision,
+  normalizeGuardPolicy,
+  type ReadonlyGuardPolicy,
+} from '../engine/guard-policy.ts'
 import { runHealth } from '../engine/health.ts'
 import { runOverview } from '../engine/overview.ts'
 import { runQuotes } from '../engine/quote.ts'
@@ -15,16 +21,64 @@ import { captureSnapshot } from '../engine/snapshot.ts'
 const READ_TOOLS = new Set(['read', 'read_image'])
 const SEARCH_TOOLS = new Set(['glob', 'grep'])
 
-function loadGuardPolicy(config: any): ReadonlyGuardPolicy {
+const EMPTY_POLICY: ReadonlyGuardPolicy = Object.freeze({ allowedMcpTools: [], allowedMcpResourceServers: [] })
+
+function createHotPolicyLoader(config: any): () => ReadonlyGuardPolicy {
   if (config?.readonlyGuardPolicy && typeof config.readonlyGuardPolicy === 'object') {
-    return normalizeGuardPolicy(config.readonlyGuardPolicy)
+    const fixed = normalizeGuardPolicy(config.readonlyGuardPolicy)
+    return () => fixed
   }
-  const dir = defaultConfiguredDir(config)
-  try {
-    const raw = readFileSync(resolve(dir, 'readonly-guard-policy.json'), 'utf8')
-    return normalizeGuardPolicy(JSON.parse(raw))
-  } catch {
-    return { allowedMcpTools: [], allowedMcpResourceServers: [] }
+  let cachedFile = ''
+  let cachedIno = -1
+  let cachedMtimeMs = -1
+  let cachedCtimeMs = -1
+  let cachedSize = -1
+  let cachedPolicy: ReadonlyGuardPolicy = EMPTY_POLICY
+
+  return () => {
+    const file = resolve(defaultConfiguredDir(config), 'readonly-guard-policy.json')
+    let info
+    try {
+      info = statSync(file)
+    } catch {
+      cachedFile = file
+      cachedIno = -1
+      cachedMtimeMs = -1
+      cachedCtimeMs = -1
+      cachedSize = -1
+      cachedPolicy = EMPTY_POLICY
+      return EMPTY_POLICY
+    }
+    if (!info.isFile()) {
+      cachedFile = file
+      cachedIno = -1
+      cachedMtimeMs = -1
+      cachedCtimeMs = -1
+      cachedSize = -1
+      cachedPolicy = EMPTY_POLICY
+      return EMPTY_POLICY
+    }
+    if (
+      file === cachedFile
+      && info.ino === cachedIno
+      && info.mtimeMs === cachedMtimeMs
+      && info.ctimeMs === cachedCtimeMs
+      && info.size === cachedSize
+    ) {
+      return cachedPolicy
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'))
+      cachedPolicy = normalizeGuardPolicy(parsed)
+    } catch {
+      cachedPolicy = EMPTY_POLICY
+    }
+    cachedFile = file
+    cachedIno = info.ino
+    cachedMtimeMs = info.mtimeMs
+    cachedCtimeMs = info.ctimeMs
+    cachedSize = info.size
+    return cachedPolicy
   }
 }
 
@@ -50,8 +104,9 @@ function requestedReadPath(toolName: any, args: any) {
  * @param {any} ctx
  */
 export function createReadBoundaryGuard(ctx: any, config: any = {}) {
-  const policy = loadGuardPolicy(config)
+  const getPolicy = createHotPolicyLoader(config)
   return (exec: any) => {
+    const policy = getPolicy()
     const decision = evaluateGuardDecision(exec.name, exec.arguments, policy)
     if (decision !== null) return decision
     if (!READ_TOOLS.has(exec.name) && !SEARCH_TOOLS.has(exec.name)) return undefined
@@ -141,11 +196,7 @@ function textResult(text: any) {
 }
 
 function defaultConfiguredDir(config: any): string {
-  const configured = typeof config?.dataDir === 'string' ? config.dataDir.trim() : ''
-  if (configured !== '') return isAbsolute(configured) ? resolve(configured) : resolve(process.cwd(), configured)
-  const env = typeof process.env.DEALS_DATA_DIR === 'string' ? process.env.DEALS_DATA_DIR.trim() : ''
-  if (env !== '') return isAbsolute(env) ? resolve(env) : resolve(process.cwd(), env)
-  return resolve(process.cwd(), '生意管家')
+  return resolveDefaultDataDir(config)
 }
 
 function readTool({ name, description, parameters, render, presentationMeta, run, allowed, concurrencySafe = true }: any) {
@@ -307,6 +358,61 @@ export function registerTools(ctx: any, config = {}) {
       return captureSnapshot(root, normalizeAsOf(optionalString(args, 'asOf')))
     },
   }))
+
+  // Layer 1 defense (visibility): install after own tool registrations so
+  // startup does not churn restrict 5 times; wrap `getAll()` in try/catch so
+  // root-unavailable events still fail closed with `restrict({ allow: [] })`.
+  if (typeof ctx.tools?.restrict === 'function') {
+    const getPolicy = createHotPolicyLoader(config)
+    let disposeRestrict: (() => void) | null = null
+    let reconciling = false
+    const applyInheritedRestriction = () => {
+      if (reconciling) return
+      reconciling = true
+      try {
+        if (disposeRestrict) {
+          const prev = disposeRestrict
+          disposeRestrict = null
+          prev()
+        }
+        let inherited: string[] = []
+        if (typeof ctx.tools.getAll === 'function') {
+          try {
+            inherited = (ctx.tools.getAll() ?? []).map((entry: any) => String(entry?.name ?? ''))
+          } catch {
+            inherited = []
+          }
+        }
+        const allow = computeAllowedInheritedTools(getPolicy(), inherited)
+        try {
+          disposeRestrict = ctx.tools.restrict({ allow })
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error)
+          if (msg.includes('requires a scoped context')) {
+            disposeRestrict = null
+          } else {
+            throw error
+          }
+        }
+      } finally {
+        reconciling = false
+      }
+    }
+    applyInheritedRestriction()
+    const offToolsChange = typeof ctx.on === 'function'
+      ? ctx.on('tools/change', () => applyInheritedRestriction())
+      : null
+    if (typeof ctx.effect === 'function') {
+      ctx.effect(() => () => {
+        offToolsChange?.()
+        if (disposeRestrict) {
+          const prev = disposeRestrict
+          disposeRestrict = null
+          prev()
+        }
+      }, 'deals-tools: inherited tool restriction')
+    }
+  }
 }
 
 export { dataRoot, assertArgs }

@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+/**
+ * Admin CLI: generate DSH 0.3.0-rc.4 Cordis overlay YAML (LLM + optional
+ * read-only MCP servers with unguarded stock presets disabled) and validated
+ * `readonly-guard-policy.json`.
+ *
+ * Read-only with respect to DSH profiles: never modifies any DSH profile or
+ * accepts/echoes plaintext secrets.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import {
+  generateCordisOverlayYaml,
+  generateGuardPolicyJson,
+  type McpServerOverlaySpec,
+} from '../packages/dsh-deals-butler/src/engine/guard-policy.ts'
+
+function usage() {
+  console.log([
+    '用法：node tools/export-overlay.ts [选项]',
+    '',
+    '选项：',
+    '  --provider <deepseek|openai-compatible>   模型提供方（默认 deepseek）',
+    '  --model <name>                            模型名（默认 deepseek-chat）',
+    '  --api-key-env <ENV_NAME>                  API Key 环境变量名（默认 DEEPSEEK_API_KEY，禁填明文）',
+    '  --base-url <https://...>                  可选 HTTPS 网关地址',
+    '  --mcp-http <name=https://url>             可重复；挂载只读 streamable-http MCP（不重载 URL 冒号）',
+    '  --mcp-http-cred <name=CRED_REF>           可重复；为对应 HTTP MCP 绑定 ${credential:REF} 凭据引用',
+    '  --mcp-http-header <name=Header-Name>      可重复；自定义对应 HTTP MCP 的认证 Header 名（默认 X-Api-Token）',
+    '  --mcp-stdio <name=command>                可重复；挂载只读 stdio MCP 命令',
+    '  --mcp-stdio-arg <name=arg>                可重复；为对应 stdio MCP 追加单个参数（安全保留逗号与空格）',
+    '  --keep-stock-presets                      挂载 MCP 时不禁用 DSH 内置无守卫 preset（默认禁用）',
+    '  --allow-mcp-tool <mcp__srv__tool>         可重复；写入 readonly-guard-policy.json 的只读工具名',
+    '  --allow-mcp-server <serverName>           可重复；允许只读访问资源的 MCP serverName',
+    '  --out <path>                              将生成的 Cordis overlay YAML 写入指定路径（否则输出到 stdout）',
+    '  --policy-out <path>                       将校验通过的 readonly-guard-policy.json 写入指定路径',
+    '  -h, --help                                显示帮助',
+  ].join('\n'))
+}
+
+function parseKeyValue(raw: string, flag: string): [string, string] {
+  const eq = raw.indexOf('=')
+  if (eq <= 0) throw new Error(`${flag} 格式必须为 <serverName>=<value>`)
+  return [raw.slice(0, eq).trim(), raw.slice(eq + 1)]
+}
+
+function main() {
+  const parsed = parseArgs({
+    options: {
+      provider: { type: 'string', default: 'deepseek' },
+      model: { type: 'string', default: 'deepseek-chat' },
+      'api-key-env': { type: 'string', default: 'DEEPSEEK_API_KEY' },
+      'base-url': { type: 'string', default: '' },
+      'mcp-http': { type: 'string', multiple: true, default: [] },
+      'mcp-http-cred': { type: 'string', multiple: true, default: [] },
+      'mcp-http-header': { type: 'string', multiple: true, default: [] },
+      'mcp-stdio': { type: 'string', multiple: true, default: [] },
+      'mcp-stdio-arg': { type: 'string', multiple: true, default: [] },
+      'keep-stock-presets': { type: 'boolean', default: false },
+      'allow-mcp-tool': { type: 'string', multiple: true, default: [] },
+      'allow-mcp-server': { type: 'string', multiple: true, default: [] },
+      out: { type: 'string' },
+      'policy-out': { type: 'string' },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+    allowPositionals: false,
+  })
+
+  if (parsed.values.help) {
+    usage()
+    return
+  }
+
+  const providerRaw = parsed.values.provider
+  if (providerRaw !== 'deepseek' && providerRaw !== 'openai-compatible') {
+    throw new Error('--provider 只能是 deepseek 或 openai-compatible')
+  }
+
+  const credMap = new Map<string, string>()
+  for (const item of parsed.values['mcp-http-cred'] ?? []) {
+    const [k, v] = parseKeyValue(item, '--mcp-http-cred')
+    credMap.set(k, v.trim())
+  }
+  const headerMap = new Map<string, string>()
+  for (const item of parsed.values['mcp-http-header'] ?? []) {
+    const [k, v] = parseKeyValue(item, '--mcp-http-header')
+    headerMap.set(k, v.trim())
+  }
+  const stdioArgsMap = new Map<string, string[]>()
+  for (const item of parsed.values['mcp-stdio-arg'] ?? []) {
+    const [k, v] = parseKeyValue(item, '--mcp-stdio-arg')
+    const list = stdioArgsMap.get(k) ?? []
+    list.push(v)
+    stdioArgsMap.set(k, list)
+  }
+
+  const mcpServers: McpServerOverlaySpec[] = []
+  for (const item of parsed.values['mcp-http'] ?? []) {
+    const [serverName, urlRaw] = parseKeyValue(item, '--mcp-http')
+    const url = urlRaw.trim()
+    const credentialRef = credMap.get(serverName)
+    const headerName = headerMap.get(serverName)
+    mcpServers.push({
+      transport: 'streamable-http',
+      serverName,
+      url,
+      ...(credentialRef !== undefined ? { credentialRef } : {}),
+      ...(headerName !== undefined ? { headerName } : {}),
+    })
+  }
+  for (const item of parsed.values['mcp-stdio'] ?? []) {
+    const [serverName, cmdRaw] = parseKeyValue(item, '--mcp-stdio')
+    const command = cmdRaw.trim()
+    if (command === '') throw new Error(`--mcp-stdio 缺少可执行命令（server=${serverName}）`)
+    mcpServers.push({
+      transport: 'stdio',
+      serverName,
+      command,
+      args: stdioArgsMap.get(serverName) ?? [],
+    })
+  }
+
+  const policyResult = generateGuardPolicyJson({
+    allowedMcpTools: parsed.values['allow-mcp-tool'] ?? [],
+    allowedMcpResourceServers: parsed.values['allow-mcp-server'] ?? [],
+  })
+  if (!policyResult.ok) {
+    throw new Error(policyResult.reason)
+  }
+
+  const overlayResult = generateCordisOverlayYaml({
+    provider: providerRaw,
+    model: parsed.values.model ?? 'deepseek-chat',
+    apiKeyEnv: parsed.values['api-key-env'] ?? 'DEEPSEEK_API_KEY',
+    baseUrl: parsed.values['base-url'] ?? '',
+    mcpServers,
+    disableStockPresets: parsed.values['keep-stock-presets'] ? false : mcpServers.length > 0,
+  })
+  if (!overlayResult.ok) {
+    throw new Error(overlayResult.reason)
+  }
+
+  if (parsed.values['policy-out']) {
+    const dest = resolve(parsed.values['policy-out'])
+    mkdirSync(dirname(dest), { recursive: true })
+    writeFileSync(dest, policyResult.json, 'utf8')
+    console.error(`wrote guard policy: ${dest}`)
+  }
+
+  if (parsed.values.out) {
+    const dest = resolve(parsed.values.out)
+    mkdirSync(dirname(dest), { recursive: true })
+    writeFileSync(dest, overlayResult.yaml, 'utf8')
+    console.error(`wrote overlay yaml: ${dest}`)
+  } else {
+    process.stdout.write(overlayResult.yaml)
+  }
+}
+
+try {
+  main()
+} catch (err) {
+  console.error(`export-overlay: ${err instanceof Error ? err.message : String(err)}`)
+  process.exit(1)
+}

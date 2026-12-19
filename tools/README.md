@@ -9,6 +9,8 @@
 | [demo.ts](demo.ts) | 用 `deals-workspace/生意管家/` 在终端打印三问结果 |
 | [metrics.ts](metrics.ts) | 只读汇总人工验收记录：显式 `--input` 的 JSON 数组；不自动记录、不读默认目录、不写文件 |
 | [bugs.ts](bugs.ts) | 缺陷通道工具：`new` 自动取号/写 frontmatter（含 `source`）/更新索引与来源计数/收取 `--repro-file`；`index` 重建索引；`stats` 汇总来源、严重级、状态 |
+| [build-plugin.ts](build-plugin.ts) | 编译插件 TS 并将 `src/client/*.ts` 打包为单一 classic script `lib/client/index.js`（仅外部 `react`） |
+| [export-overlay.ts](export-overlay.ts) | 管理员只读 CLI：生成 DSH `0.3.0-rc.4` Cordis overlay YAML（LLM + 可选只读 MCP `${credential:REF}` + 默认禁用未守卫内置 preset）与校验通过的 `readonly-guard-policy.json`；拒绝明文密钥与写动作动词，不改任何 DSH profile |
 | [build-dist.ts](build-dist.ts) | 按包 `files` 把 DSH bundle 暂存到 `_dist/`，生成 npm 风格 TGZ、`SHA256SUMS` 与发布 README；不对外发布 |
 
 常用入口：`pnpm harness setup`、`pnpm start`、`pnpm demo -- --asOf 2026-12-17`、`pnpm metrics -- --input <records.json>`、`pnpm bug:new ...`、`pnpm bug:stats`、`pnpm build:dist`。默认 harness 的会话状态、模型登录与临时文件都在 `runtime/`（gitignored）。

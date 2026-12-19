@@ -744,6 +744,7 @@ export const CSS = `
   max-height: 360px;
   white-space: pre;
 }
+.dbt-code-pre.stale { opacity: 0.5; }
 .dbt-rhythm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 .dbt-rhythm-card { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--dbt-line-soft); border-radius: 10px; background: var(--dbt-raised); }
 .dbt-rhythm-card .dbt-tag { align-self: flex-start; }

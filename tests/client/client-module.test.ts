@@ -81,6 +81,7 @@ test('client module registers the panel and sidebar entry and uses the configure
     ['sidebar.brand.name', ''],
     ['sidebar.panellist', 'deals'],
     ['sidebar.right.pane.tab', '@local/dsh-deals-butler/evidence'],
+    ['sidebar.right.pane.tab.title', '@local/dsh-deals-butler/evidence'],
     ['tool.call.toolview', 'deals_health'],
     ['tool.call.toolview', 'deals_overview'],
     ['tool.call.toolview', 'deals_quote'],
@@ -242,13 +243,13 @@ test('client plugin registration unwinds on dispose and reapplies without duplic
 
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 8, 'panel, sidebar entry, brand mark/name, sidebarRight tab, and 3 toolviews each register once')
+  assert.equal(slots, 9, 'panel, sidebar entry, brand mark/name, sidebarRight tab + title, and 3 toolviews each register once')
   for (const dispose of disposers.splice(0)) dispose()
   assert.equal(locales, 0)
   assert.equal(slots, 0)
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 8, 'reapplying must not double-register any slot')
+  assert.equal(slots, 9, 'reapplying must not double-register any slot')
 })
 
 test('view model does not call missing/empty or unverified risk data a clean bill of health', () => {

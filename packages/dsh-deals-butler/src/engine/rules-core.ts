@@ -125,3 +125,72 @@ export function mergeRules(overrides: unknown) {
   }
   return { rules, warnings }
 }
+
+/**
+ * Incrementally merge UI rule edits onto an existing `规则.json` override
+ * object so unrelated custom fields (`stageProbabilitiesBps`, `risk.*`, other
+ * `quote.*` keys) are preserved verbatim instead of being clobbered.
+ */
+export function buildIncrementalRulesExport(
+  existingOverrides: unknown,
+  edits: {
+    highConfidenceMinBps?: number
+    quote?: { floorMarginBps?: number; targetMarginBps?: number }
+  },
+): Record<string, any> {
+  const base: Record<string, any> = isPlainObject(existingOverrides)
+    ? JSON.parse(JSON.stringify(existingOverrides))
+    : {}
+
+  const out: Record<string, any> = {}
+  if (isPlainObject(base.stageProbabilitiesBps) && Object.keys(base.stageProbabilitiesBps).length > 0) {
+    const cleanStages: Record<string, number> = {}
+    for (const [stage, bps] of Object.entries(base.stageProbabilitiesBps)) {
+      if (Number.isSafeInteger(bps) && (bps as number) >= 0 && (bps as number) <= 10000) {
+        cleanStages[stage] = bps as number
+      }
+    }
+    if (Object.keys(cleanStages).length > 0) out.stageProbabilitiesBps = cleanStages
+  }
+
+  const inLimit = (key: keyof typeof RULE_LIMITS, val: unknown): val is number => {
+    const limits = RULE_LIMITS[key]
+    return typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max
+  }
+
+  if (inLimit('highConfidenceMinBps', edits.highConfidenceMinBps)) {
+    out.highConfidenceMinBps = edits.highConfidenceMinBps
+  } else if (inLimit('highConfidenceMinBps', base.highConfidenceMinBps)) {
+    out.highConfidenceMinBps = base.highConfidenceMinBps
+  }
+
+  if (isPlainObject(base.risk)) {
+    const cleanRisk: Record<string, number> = {}
+    for (const [key, val] of Object.entries(base.risk)) {
+      const limits = (RULE_LIMITS as any)[`risk.${key}`]
+      if (limits && Number.isSafeInteger(val) && (val as number) >= limits.min && (val as number) <= limits.max) {
+        cleanRisk[key] = val as number
+      }
+    }
+    if (Object.keys(cleanRisk).length > 0) out.risk = cleanRisk
+  }
+
+  const nextQuote: Record<string, number> = {}
+  if (isPlainObject(base.quote)) {
+    for (const [key, val] of Object.entries(base.quote)) {
+      const limits = (RULE_LIMITS as any)[`quote.${key}`]
+      if (limits && Number.isSafeInteger(val) && (val as number) >= limits.min && (val as number) <= limits.max) {
+        nextQuote[key] = val as number
+      }
+    }
+  }
+  if (inLimit('quote.floorMarginBps', edits.quote?.floorMarginBps)) {
+    nextQuote.floorMarginBps = edits.quote!.floorMarginBps!
+  }
+  if (inLimit('quote.targetMarginBps', edits.quote?.targetMarginBps)) {
+    nextQuote.targetMarginBps = edits.quote!.targetMarginBps!
+  }
+  if (Object.keys(nextQuote).length > 0) out.quote = nextQuote
+
+  return out
+}

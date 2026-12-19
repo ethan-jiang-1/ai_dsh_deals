@@ -1,7 +1,21 @@
 import { formatBpsBig, formatCentsBig, formatPersonDays } from '../engine/quote-core.ts'
 
 function normalizePath(value: string): string {
-  return String(value ?? '').replace(/\\/g, '/').replace(/\/+$/, '')
+  const s = String(value ?? '').trim().replace(/\\/g, '/')
+  if (s === '') return ''
+  const trimmed = s.replace(/\/+$/, '')
+  return trimmed === '' ? '/' : trimmed
+}
+
+export function formatBridgeStatusMessage(t: (key: string) => string, status: any): string {
+  if (!status || status.ok) return ''
+  switch (status.code) {
+    case 'UI_WORKSPACE_UNAVAILABLE': return t('bridgeErrUnavailable')
+    case 'WORKSPACE_UNSAFE_ROOT': return t('bridgeErrUnsafeRoot')
+    case 'WORKSPACE_CREATE_FAILED': return t('bridgeErrCreateFailed')
+    case 'WORKSPACE_MISMATCH': return t('bridgeErrMismatch')
+    default: return t('bridgeErrMismatch')
+  }
 }
 
 export async function launchDealsSession({
@@ -13,7 +27,12 @@ export async function launchDealsSession({
 }: {
   workspaces: any
   uiWorkspace: any
-  binding: { dataDir: string; sharedViaEnv: boolean; expectedWorkspaceDir: string } | null | undefined
+  binding: {
+    dataDir: string
+    sharedViaEnv: boolean
+    expectedWorkspaceDir: string
+    autoCreateAllowed?: boolean
+  } | null | undefined
   prompt: string
   whenDraftExists?: 'keep' | 'append' | 'replace'
 }): Promise<{ ok: true; workspaceId: string } | { ok: false; code: string; message: string }> {
@@ -33,6 +52,13 @@ export async function launchDealsSession({
   let matched = items.find((ws: any) => normalizePath(ws?.path ?? '') === expected)
 
   if (!matched) {
+    if (binding?.autoCreateAllowed === false || expected === '/') {
+      return {
+        ok: false,
+        code: 'WORKSPACE_UNSAFE_ROOT',
+        message: '数据目录对应的工作区路径为高危根目录或家目录，已拒绝自动创建工作区；请先在专用业务子目录中配置 DEALS_DATA_DIR。',
+      }
+    }
     if (binding?.sharedViaEnv && typeof workspaces?.create === 'function') {
       try {
         matched = await workspaces.create({ path: binding.expectedWorkspaceDir })
@@ -92,23 +118,23 @@ export function createSessionBridge(React: any, ui: any) {
     const slots = [
       {
         id: 'monday',
-        when: '周一 09:00',
-        title: '周一晨检',
-        desc: '预填周检草稿，核查本季缺口、高危商机与报价异常；不会自动创建定时任务。',
+        when: t('rhythmMondayWhen'),
+        title: t('rhythmMondayTitle'),
+        desc: t('rhythmMondayDesc'),
         prompt: '/deals-weekly 请按周一晨检口径执行本周只读巡检，先调用 deals_scan，再给三问摘要和待拍板事项。',
       },
       {
         id: 'wednesday',
-        when: '周三 16:00',
-        title: '周中跟进',
-        desc: '预填跟进草稿，核对停滞与关键人失联商机是否有新原文证据。',
+        when: t('rhythmWednesdayWhen'),
+        title: t('rhythmWednesdayTitle'),
+        desc: t('rhythmWednesdayDesc'),
         prompt: '/deals-weekly 请按周中复核口径检查红黄灯商机与最新 L1 资料变化，标注所有待核实项。',
       },
       {
         id: 'friday',
-        when: '周五 17:00',
-        title: '周五快照与复盘',
-        desc: '预填复盘草稿，由你确认后再调用 deals_snapshot 写入本地周快照。',
+        when: t('rhythmFridayWhen'),
+        title: t('rhythmFridayTitle'),
+        desc: t('rhythmFridayDesc'),
         prompt: '/deals-weekly 请按周五复盘口径总结本周变化，并提示我是否需要写入本周本地快照。',
       },
     ]
@@ -137,7 +163,7 @@ export function createSessionBridge(React: any, ui: any) {
         bridgeStatus ? h('div', {
           className: `dbt-sandbox-banner ${bridgeStatus.ok ? '' : 'invalid'}`,
           role: bridgeStatus.ok ? 'status' : 'alert',
-        }, bridgeStatus.message) : null,
+        }, formatBridgeStatusMessage(t, bridgeStatus)) : null,
       ),
       h('div', { className: 'dbt-rhythm-grid' },
         slots.map((slot) => h('article', { key: slot.id, className: 'dbt-rhythm-card' },

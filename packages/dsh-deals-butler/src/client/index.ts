@@ -24,6 +24,7 @@ import {
   buildDealHandoffPrompt,
   buildQuoteHandoffPrompt,
   createSessionBridge,
+  formatBridgeStatusMessage,
   launchDealsSession,
 } from './session-bridge.ts'
 
@@ -220,7 +221,7 @@ window.__ModuleLoader__.load({
                       : `${change.fromStage} → ${change.toStage}`),
                   ),
                   h('div', { className: 'dbt-row-meta' }, change.field === '金额'
-                    ? `金额 ${formatMoney(change.fromCents)} → ${formatMoney(change.toCents)}${change.reason ? `；${change.reason}` : ''}`
+                    ? `${t('amount')} ${formatMoney(change.fromCents)} → ${formatMoney(change.toCents)}${change.reason ? ` · ${change.reason}` : ''}`
                     : `${change.reason ?? ''}`),
                 ))),
           ) : null,
@@ -703,7 +704,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function HomeView({ t, data, error, loading, onRefresh, themeMode, onToggleTheme, onLaunchPrompt, draftMode = 'keep', onDraftModeChange, bridgeStatus }: any) {
+    function HomeView({ t, data, error, loading, onRefresh, onLaunchPrompt, draftMode = 'keep', onDraftModeChange, bridgeStatus }: any) {
       const [drawer, setDrawer] = useState(null as any)
       const [activeView, setActiveView] = useState('brief' as 'brief' | 'data' | 'rhythm')
       const [openSections, setOpenSections] = useState({ money: false, risk: false, quote: false })
@@ -829,12 +830,6 @@ window.__ModuleLoader__.load({
               ) : null,
             ),
             h('div', { className: 'dbt-topbar-right' },
-              typeof onToggleTheme === 'function' ? h('button', {
-                type: 'button',
-                className: 'dbt-btn dbt-btn-ghost',
-                'aria-label': t('themeToggleAria'),
-                onClick: onToggleTheme,
-              }, h(Icon, { name: themeMode === 'dark' ? 'sun' : 'moon', size: 14 }), themeMode === 'dark' ? t('themeLight') : t('themeDark')) : null,
               h('span', { className: 'dbt-readonly-chip' }, h(Icon, { name: 'lock', size: 12 }), t('readonly')),
               headerData ? h('button', { type: 'button', className: 'dbt-btn dbt-btn-ghost', onClick: openData }, h(Icon, { name: 'info', size: 14 }), t('dataBasis')) : null,
               h('button', {
@@ -865,7 +860,7 @@ window.__ModuleLoader__.load({
 
             ready && data.freshness?.available && data.freshness.lagDays > 0 ? h('div', { className: 'dbt-lag-banner', role: 'status', 'data-testid': 'l1-lag-banner' },
               h('strong', null, t('lagBannerPrefix')),
-              h('span', null, `${data.freshness.source} · 覆盖至 ${data.freshness.lastCoveredDate}（滞后 ${data.freshness.lagDays} 天）`),
+              h('span', null, `${data.freshness.source} · ${t('lagBannerCoveredUntil')} ${data.freshness.lastCoveredDate} (${data.freshness.lagDays} ${t('lagBannerDays')})`),
             ) : null,
             ready && data.demo ? h('div', { className: 'dbt-demo-banner', role: 'note' },
               h('span', { className: 'dbt-demo-tag' }, t('demoTag')),
@@ -894,7 +889,7 @@ window.__ModuleLoader__.load({
               onDraftModeChange: onDraftModeChange ?? (() => {}),
               bridgeStatus,
             }) : null,
-            bridgeStatus && !bridgeStatus.ok && activeView === 'brief' ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', style: { marginTop: 12 } }, bridgeStatus.message) : null,
+            bridgeStatus && !bridgeStatus.ok && activeView === 'brief' ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', style: { marginTop: 12 } }, formatBridgeStatusMessage(t, bridgeStatus)) : null,
 
             ready && activeView === 'brief' ? [
               h(AlertStrip, {
@@ -963,28 +958,8 @@ window.__ModuleLoader__.load({
     function makeHomeComponent(ctx: any) {
       return function Home({ t }: any) {
         const [state, setState] = useState({ data: null as any, error: null as any, loading: true })
-        const themeService = ctx.get?.('theme') ?? ctx.theme
-        const readThemeMode = () => {
-          const current = themeService?.getTheme?.() ?? themeService?.mode
-          if (current === 'dark' || current === 'light') return current
-          if (typeof document !== 'undefined') {
-            const attr = document.documentElement.getAttribute('data-theme') || document.body?.getAttribute('data-theme')
-            if (attr === 'dark' || attr === 'light') return attr
-          }
-          return 'light'
-        }
-        const [themeMode, setThemeMode] = useState(readThemeMode)
         const [draftMode, setDraftMode] = useState('keep' as 'keep' | 'append' | 'replace')
         const [bridgeStatus, setBridgeStatus] = useState(null as any)
-        const toggleTheme = useCallback(() => {
-          const next = themeMode === 'dark' ? 'light' : 'dark'
-          if (typeof themeService?.setTheme === 'function') {
-            themeService.setTheme(next)
-          } else if (typeof document !== 'undefined') {
-            document.documentElement.setAttribute('data-theme', next)
-          }
-          setThemeMode(next)
-        }, [themeMode])
         const handleLaunchPrompt = useCallback(async (prompt: string) => {
           setBridgeStatus(null)
           const res = await launchDealsSession({
@@ -1040,8 +1015,6 @@ window.__ModuleLoader__.load({
           error: state.error,
           loading: state.loading,
           onRefresh: () => { void load(undefined) },
-          themeMode,
-          onToggleTheme: toggleTheme,
           onLaunchPrompt: handleLaunchPrompt,
           draftMode,
           onDraftModeChange: setDraftMode,
@@ -1073,6 +1046,8 @@ window.__ModuleLoader__.load({
         RiskSection,
         QuoteSection,
         QuoteSandboxPanel,
+        CustomizationStudio,
+        RhythmView,
       },
       apply(ctx: any) {
         const Home = makeHomeComponent(ctx)

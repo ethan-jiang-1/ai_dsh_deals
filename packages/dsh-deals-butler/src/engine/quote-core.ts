@@ -119,7 +119,7 @@ export const SANDBOX_INPUT_BOUNDS = Object.freeze({
   quoteAmountYuanMax: 1_000_000_000,
   quoteAmountWanMin: 0.01,
   quoteAmountWanMax: 100_000,
-  personDaysMin: 1,
+  personDaysMin: 0.01,
   personDaysMax: 100_000,
   warrantyYearsMin: 0,
   warrantyYearsMax: 60,
@@ -230,6 +230,41 @@ export function formatPersonDays(hundredths: number | null | undefined): string 
   const whole = Math.floor(abs / 100)
   const frac = abs % 100
   return `${neg ? '-' : ''}${groupThousands(String(whole))}${frac === 0 ? '' : `.${String(frac).padStart(2, '0')}`}`
+}
+
+/** Exact integer bps → editable percent input string (e.g. 6250 -> '62.5', 6000 -> '60'). */
+export function formatBpsAsPercentInput(bps: number | null | undefined): string {
+  if (bps === null || bps === undefined || !Number.isSafeInteger(bps)) return '0'
+  const neg = bps < 0
+  const abs = Math.abs(bps)
+  const whole = Math.floor(abs / 100)
+  const frac = abs % 100
+  if (frac === 0) return `${neg ? '-' : ''}${whole}`
+  return `${neg ? '-' : ''}${whole}.${String(frac).padStart(2, '0').replace(/0$/, '')}`
+}
+
+/** Parse person-days text (up to 2 decimals = exact integer hundredths, 0.01..100,000 days). */
+export function parsePersonDaysInputToHundredths(
+  raw: string,
+): { ok: true; value: number } | { ok: false; reason: string } {
+  const text = String(raw ?? '').trim().replace(/[,，\s]+/g, '')
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) {
+    return { ok: false, reason: '实施人天须为正数（最多 2 位小数）' }
+  }
+  const [whole, frac = ''] = text.split('.')
+  if (whole.length > 9) {
+    return { ok: false, reason: '实施人天超出允许范围' }
+  }
+  const hundredths = BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0').slice(0, 2))
+  const minHundredths = 1n
+  const maxHundredths = BigInt(SANDBOX_INPUT_BOUNDS.personDaysMax) * 100n
+  if (hundredths < minHundredths || hundredths > maxHundredths) {
+    return {
+      ok: false,
+      reason: `实施人天须在 0.01–${groupThousands(String(SANDBOX_INPUT_BOUNDS.personDaysMax))} 天之间`,
+    }
+  }
+  return { ok: true, value: Number(hundredths) }
 }
 
 /** Parse wan text (up to 6 decimals = 1 fen exact) into integer cents. */

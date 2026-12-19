@@ -1,9 +1,9 @@
 import { readFile, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { DEFAULT_RULES, RULES_FILE, RULE_LIMITS, mergeRules } from './rules-core.ts'
+import { DEFAULT_RULES, RULES_FILE, RULE_LIMITS, buildIncrementalRulesExport, mergeRules } from './rules-core.ts'
 
-export { DEFAULT_RULES, RULES_FILE, RULE_LIMITS, mergeRules }
+export { DEFAULT_RULES, RULES_FILE, RULE_LIMITS, buildIncrementalRulesExport, mergeRules }
 
 /**
  * Read optional 规则.json. A missing file is not an error; a malformed one is
@@ -18,12 +18,14 @@ export async function loadRules(rootDir: any) {
     if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
       return {
         rules: structuredClone(DEFAULT_RULES),
+        overrides: {},
         warnings: [],
         source: { file: RULES_FILE, status: 'missing' },
       }
     }
     return {
       rules: structuredClone(DEFAULT_RULES),
+      overrides: {},
       warnings: [`读取规则文件失败：${error instanceof Error ? error.message : String(error)}`],
       source: { file: RULES_FILE, status: 'error', reason: '读取失败' },
     }
@@ -43,6 +45,7 @@ export async function loadRules(rootDir: any) {
   } catch (error) {
     return {
       rules: structuredClone(DEFAULT_RULES),
+      overrides: {},
       warnings: [`规则.json 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`],
       source: {
         file: RULES_FILE,
@@ -55,8 +58,10 @@ export async function loadRules(rootDir: any) {
     }
   }
   const { rules, warnings } = mergeRules(parsed)
+  const overrides = buildIncrementalRulesExport(parsed, {})
   return {
     rules,
+    overrides,
     warnings,
     source: {
       file: RULES_FILE,

@@ -208,7 +208,10 @@ async function main() {
     'read', 'glob', 'grep', 'skill',
     'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view', 'ask_user_question',
   ]
-  const forbiddenTools = ['write', 'edit', 'apply_patch', 'read_image', 'bash', 'run_code']
+  const forbiddenTools = [
+    'write', 'edit', 'apply_patch', 'read_image', 'bash', 'run_code',
+    'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
+  ]
   for (const name of requiredTools) {
     if (!visibleTools.has(name)) throw new Error(`deals preset 缺少工具：${name}；实际工具：${toolRows.join('、') || '无'}`)
   }

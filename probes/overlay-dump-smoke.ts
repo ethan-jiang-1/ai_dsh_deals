@@ -6,10 +6,14 @@
  * mutating any profile), and asserts exit 0 and zero secret echo.
  */
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { generateCordisOverlayYaml } from '../packages/dsh-deals-butler/src/engine/guard-policy.ts'
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const exportCli = join(repoRoot, 'tools', 'export-overlay.ts')
 
 const secretProbe = 'sk-overlay-secret-do-not-echo-999'
 const badCases = [
@@ -51,7 +55,40 @@ try {
       throw new Error(`overlay-dump-smoke: dump-config output missing ${variant.id} row`)
     }
   }
-  console.log('overlay-dump-smoke: ok — generated DSH 0.3.0-rc.4 llm-deepseek and llm-pi-ai overlays parsed by dsh --profile web --patch --dump-config with zero secret echo')
+
+  // Also test export-overlay CLI generating LLM + read-only streamable-http MCP + disabled stock presets
+  const mcpOverlayPath = join(root, 'company-mcp-overlay.yml')
+  const mcpPolicyPath = join(root, 'readonly-guard-policy.json')
+  const cliRes = spawnSync(process.execPath, [
+    exportCli,
+    '--provider', 'deepseek',
+    '--model', 'deepseek-chat',
+    '--api-key-env', 'DEEPSEEK_API_KEY',
+    '--mcp-http', 'kingdee=https://erp.example.com/mcp',
+    '--mcp-http-cred', 'kingdee=kingdee_readonly_token',
+    '--allow-mcp-tool', 'mcp__kingdee__erp_query_receivables',
+    '--allow-mcp-server', 'kingdee',
+    '--out', mcpOverlayPath,
+    '--policy-out', mcpPolicyPath,
+  ], { cwd: repoRoot, encoding: 'utf8' })
+  if (cliRes.status !== 0) {
+    throw new Error(`export-overlay CLI failed: ${cliRes.stderr}`)
+  }
+  const policyText = readFileSync(mcpPolicyPath, 'utf8')
+  if (!policyText.includes('mcp__kingdee__erp_query_receivables')) {
+    throw new Error('export-overlay CLI did not write allowlisted read-only tool')
+  }
+  const mcpDump = spawnSync('dsh', ['--profile', 'web', '--patch', mcpOverlayPath, '--dump-config'], {
+    encoding: 'utf8',
+    env: { ...process.env, DSH_HOME: join(root, 'dsh-home') },
+  })
+  if (mcpDump.status !== 0) {
+    throw new Error(`dsh --dump-config (mcp overlay) exited ${mcpDump.status}:\n${(mcpDump.stdout + '\n' + mcpDump.stderr).slice(-1200)}`)
+  }
+  if (!mcpDump.stdout.includes('mcp-deals-kingdee') || !mcpDump.stdout.includes('${credential:kingdee_readonly_token}')) {
+    throw new Error('dsh --dump-config (mcp overlay) missing mcp-deals-kingdee or credential template')
+  }
+  console.log('overlay-dump-smoke: ok — generated DSH 0.3.0-rc.4 llm-deepseek, llm-pi-ai, and read-only MCP + stock-preset-disabled overlays parsed by dsh --profile web --patch --dump-config with zero secret echo')
 } finally {
   rmSync(root, { recursive: true, force: true })
 }

@@ -222,6 +222,22 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
       ].filter(Boolean),
       primaryAction: { kind: 'evidence', evidenceId: primary.evidence?.[0]?.evidenceId ?? null },
     })
+  } else if (closingSoonDeals.length > 0) {
+    const primary = closingSoonDeals[0]
+    const deadlineText = primary.daysLeft === 0 ? '今日' : `${primary.daysLeft} 天内`
+    const moreText = closingSoonDeals.length > 1 ? `另有 ${closingSoonDeals.length - 1} 单同在 48h 内临期签约。` : ''
+    priorityAlerts.push({
+      id: 'closing-soon-deadline',
+      severity: 'warning',
+      eyebrow: `临期签约 · ${primary.opportunityId}`,
+      title: `${primary.customer || primary.name}（${formatWanFromCents(primary.amountCents)}）将在 ${deadlineText} 预计签约`,
+      summary: `当前阶段为「${primary.stage}」，预计签约日 ${primary.expectedCloseDate}，请确认合同盖章与卡点。${moreText}`,
+      ruleLabel: '48h 内预计签约且尚未签约',
+      linkedBadges: closingSoonDeals.map((d) => `${d.customer || d.name} · ${d.stage}`),
+      targetOpportunityId: primary.opportunityId,
+      evidenceIds: closingSoonDeals.map((d) => d.evidenceId).filter(Boolean),
+      primaryAction: { kind: 'evidence', evidenceId: primary.evidenceId, opportunityId: primary.opportunityId },
+    })
   }
 
   return {
@@ -283,6 +299,7 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     dataDir: rootDir,
     demo: options.demo === true,
     effectiveRules: loadedRules.rules,
+    rulesOverrides: loadedRules.overrides ?? {},
     freshness,
     overview,
     health,

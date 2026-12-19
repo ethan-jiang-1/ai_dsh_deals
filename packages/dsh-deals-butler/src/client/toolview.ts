@@ -165,14 +165,22 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
     )
   }
 
+  function EvidenceSidebarTitle(props: any) {
+    const t = props?.t ?? ((k: string) => k)
+    return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
+      h(Icon, { name: 'doc', size: 13 }),
+      t('evidence'),
+    )
+  }
+
   function registerToolviews(ctx: any, ns: string, t: (key: string) => string) {
     const toolEntries: [string, string][] = [
       ['deals_overview', 'questions.money'],
       ['deals_health', 'questions.risk'],
       ['deals_quote', 'questions.quote'],
     ]
-    ctx.effect(() => {
-      const tabs = ctx?.get?.('sidebarRightTabs') ?? ctx?.sidebarRightTabs
+    const registerTabDef = (targetCtx: any) => {
+      const tabs = targetCtx?.get?.('sidebarRightTabs') ?? targetCtx?.sidebarRightTabs
       if (typeof tabs?.register !== 'function') return () => {}
       return tabs.register({
         id: EVIDENCE_TAB_ID,
@@ -180,7 +188,14 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
         multiple: true,
         title: () => t('evidence'),
       })
-    }, 'deals-butler: sidebarRight evidence tab')
+    }
+    if (typeof ctx.inject === 'function') {
+      ctx.inject(['sidebarRightTabs'], (subCtx: any) => {
+        subCtx.effect(() => registerTabDef(subCtx), 'deals-butler: sidebarRight evidence tab')
+      })
+    } else {
+      ctx.effect(() => registerTabDef(ctx), 'deals-butler: sidebarRight evidence tab')
+    }
 
     for (const [toolName, titleKey] of toolEntries) {
       ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
@@ -194,7 +209,12 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
       key: EVIDENCE_TAB_ID,
       locale: ns,
     }, EvidenceSidebarTab))
+    ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+      name: 'sidebar.right.pane.tab.title',
+      key: EVIDENCE_TAB_ID,
+      locale: ns,
+    }, EvidenceSidebarTitle))
   }
 
-  return { createDealsToolView, EvidenceSidebarTab, registerToolviews }
+  return { createDealsToolView, EvidenceSidebarTab, EvidenceSidebarTitle, registerToolviews }
 }

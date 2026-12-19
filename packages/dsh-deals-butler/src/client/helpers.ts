@@ -185,13 +185,6 @@ export function createUiPrimitives(React: any) {
       x: [
         ['path', { d: 'm11 11 14 14M25 11 11 25', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', fill: 'none' }],
       ],
-      sun: [
-        ['circle', { cx: 18, cy: 18, r: 6, stroke: 'currentColor', strokeWidth: 2 }],
-        ['path', { d: 'M18 6v3M18 27v3M6 18h3M27 18h3M9.5 9.5l2.2 2.2M24.3 24.3l2.2 2.2M26.5 9.5l-2.2 2.2M11.7 24.3l-2.2 2.2', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
-      ],
-      moon: [
-        ['path', { d: 'M24.5 22.5A10.5 10.5 0 0 1 13.5 11.5c0-1.9.5-3.7 1.4-5.2A11 11 0 1 0 29.7 21.1a10.4 10.4 0 0 1-5.2 1.4Z', stroke: 'currentColor', strokeWidth: 2, strokeLinejoin: 'round' }],
-      ],
       arrow: [
         ['path', { d: 'M8 18h18M20 12l6 6-6 6', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }],
       ],

@@ -202,7 +202,7 @@ test('input parsers reject invalid formats, 7-decimal wan, and use pure BigInt y
 })
 
 test('CSV quote bounds stay separate from interactive sandbox bounds', async () => {
-  assert.equal(SANDBOX_INPUT_BOUNDS.personDaysMin, 1)
+  assert.equal(SANDBOX_INPUT_BOUNDS.personDaysMin, 0.01)
   assert.equal(SANDBOX_INPUT_BOUNDS.warrantyYearsMax, 60)
   assert.equal(SANDBOX_INPUT_BOUNDS.fundingDaysMax, 1095)
 

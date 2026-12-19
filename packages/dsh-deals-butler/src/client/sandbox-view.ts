@@ -1,12 +1,14 @@
 import {
   SANDBOX_INPUT_BOUNDS,
   evaluateQuoteSandbox,
+  formatBpsAsPercentInput,
   formatBpsBig,
   formatCentsBig,
   formatPersonDays,
   formatSignedBpsBig,
   formatSignedCentsBig,
   parsePercentInputToBps,
+  parsePersonDaysInputToHundredths,
   parseStrictInt,
   parseWanInputToCents,
   type HistoryBaseline,
@@ -171,15 +173,15 @@ export function createSandboxComponents(React: any, ui: any) {
       if (!baseInput) return { ok: false, errors: [{ field: 'quote', message: t('quoteNone') }], patch: null }
       const errors: { field: string; message: string }[] = []
       const quoteRes = parseWanInputToCents(draft.quoteWan)
-      if (!quoteRes.ok) errors.push({ field: 'quoteWan', message: quoteRes.reason })
-      const pdRes = parseStrictInt(draft.personDays, SANDBOX_INPUT_BOUNDS.personDaysMin, SANDBOX_INPUT_BOUNDS.personDaysMax, '实施人天')
-      if (!pdRes.ok) errors.push({ field: 'personDays', message: pdRes.reason })
-      const warRes = parseStrictInt(draft.warrantyYears, SANDBOX_INPUT_BOUNDS.warrantyYearsMin, SANDBOX_INPUT_BOUNDS.warrantyYearsMax, '质保年限')
-      if (!warRes.ok) errors.push({ field: 'warrantyYears', message: warRes.reason })
-      const fundRes = parseStrictInt(draft.fundingDays, SANDBOX_INPUT_BOUNDS.fundingDaysMin, SANDBOX_INPUT_BOUNDS.fundingDaysMax, '垫资账期')
-      if (!fundRes.ok) errors.push({ field: 'fundingDays', message: fundRes.reason })
+      if (!quoteRes.ok) errors.push({ field: 'quoteWan', message: t('sandboxErrQuoteWan') })
+      const pdRes = parsePersonDaysInputToHundredths(draft.personDays)
+      if (!pdRes.ok) errors.push({ field: 'personDays', message: t('sandboxErrPersonDays') })
+      const warRes = parseStrictInt(draft.warrantyYears, SANDBOX_INPUT_BOUNDS.warrantyYearsMin, SANDBOX_INPUT_BOUNDS.warrantyYearsMax, t('sandboxWarrantyYears'))
+      if (!warRes.ok) errors.push({ field: 'warrantyYears', message: t('sandboxErrWarranty') })
+      const fundRes = parseStrictInt(draft.fundingDays, SANDBOX_INPUT_BOUNDS.fundingDaysMin, SANDBOX_INPUT_BOUNDS.fundingDaysMax, t('sandboxFundingDays'))
+      if (!fundRes.ok) errors.push({ field: 'fundingDays', message: t('sandboxErrFunding') })
       const advRes = parsePercentInputToBps(draft.advancePct)
-      if (!advRes.ok) errors.push({ field: 'advancePct', message: advRes.reason })
+      if (!advRes.ok) errors.push({ field: 'advancePct', message: t('sandboxErrAdvancePct') })
 
       if (errors.length > 0 || !quoteRes.ok || !pdRes.ok || !warRes.ok || !fundRes.ok || !advRes.ok) {
         return { ok: false, errors, patch: null }
@@ -189,7 +191,7 @@ export function createSandboxComponents(React: any, ui: any) {
         errors: [],
         patch: {
           quoteAmountCents: quoteRes.value,
-          personDaysHundredths: pdRes.value * 100,
+          personDaysHundredths: pdRes.value,
           warrantyYears: warRes.value,
           fundingDays: fundRes.value,
           advanceRatioBps: advRes.value,
@@ -308,7 +310,7 @@ export function createSandboxComponents(React: any, ui: any) {
           h('input', {
             id: `dbt-sb-pd-${quote.quoteId}`,
             type: 'text',
-            inputMode: 'numeric',
+            inputMode: 'decimal',
             className: 'dbt-input',
             'data-sandbox-field': 'personDays',
             'aria-invalid': errMap.has('personDays') ? 'true' : undefined,
@@ -317,11 +319,11 @@ export function createSandboxComponents(React: any, ui: any) {
           }),
           h('div', { className: 'dbt-chip-row' },
             (() => {
-              const basePd = Math.max(1, Math.floor(baseInput.personDaysHundredths / 100))
-              const plus20 = Math.max(1, Math.floor((baseInput.personDaysHundredths * 120) / 10000))
-              const list = [String(basePd), String(plus20)]
+              const baseHundredths = Math.max(1, baseInput.personDaysHundredths)
+              const plus20Hundredths = Math.max(1, Math.round((baseHundredths * 120) / 100))
+              const list = [formatBpsAsPercentInput(baseHundredths), formatBpsAsPercentInput(plus20Hundredths)]
               if (historyBaseline && historyBaseline.personDaysHundredths > 0) {
-                list.push(String(Math.max(1, Math.floor(historyBaseline.personDaysHundredths / 100))))
+                list.push(formatBpsAsPercentInput(historyBaseline.personDaysHundredths))
               }
               return [...new Set(list)]
             })().map((preset) => h('button', {
@@ -412,7 +414,8 @@ export function createSandboxComponents(React: any, ui: any) {
       evalResult.historyStress?.triggered ? h('div', { className: 'dbt-sandbox-banner stress', role: 'status', 'data-testid': 'history-stress-guard' },
         h('strong', null, t('sandboxStressTitle')),
         ' · ',
-        `${t('sandboxStressNote')} ${formatPersonDays(evalResult.historyStress.baselinePersonDays)} 人天（偏离 ${formatBpsBig(evalResult.historyStress.deviationBps)}）→ 真实毛利 ${formatBpsBig(evalResult.historyStress.stressMarginBps)}，结论：${evalResult.historyStress.stressVerdict}。`,
+        `${t('sandboxStressNote')} ${formatPersonDays(evalResult.historyStress.baselinePersonDays)} ${t('sandboxStressPersonDaysUnit')} (${t('sandboxStressDeviation')} ${formatBpsBig(evalResult.historyStress.deviationBps)}) → ${t('sandboxStressMargin')} ${formatBpsBig(evalResult.historyStress.stressMarginBps)} · ${t('sandboxStressVerdict')}: `,
+        h(VerdictBadge, { value: evalResult.historyStress.stressVerdict, t }),
       ) : null,
 
       h('div', { className: `dbt-sandbox-results${isDirty ? ' stale' : ''}` },
@@ -435,7 +438,7 @@ export function createSandboxComponents(React: any, ui: any) {
             h('div', { className: 'dbt-metric-label' }, `${t('sandboxDeltaCol')}`),
             h('div', { className: 'dbt-metric-value' }, formatSignedBpsBig(evalResult.marginDeltaBps)),
             h('div', { className: 'dbt-detail-note', style: { marginTop: 2 } },
-              `毛利额 ${formatSignedCentsBig(evalResult.profitDeltaCents, true)}`,
+              `${t('sandboxProfitDelta')} ${formatSignedCentsBig(evalResult.profitDeltaCents, true)}`,
             ),
           ),
         ),

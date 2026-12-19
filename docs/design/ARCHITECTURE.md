@@ -57,7 +57,7 @@ src/engine/{csv,dates,money,rules,data,snapshot}.ts
 | 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建；它是 Host 会话定时任务，不是业务数据写回。 |
 | compaction | preset 内隔离 `cordis:group`：`compaction-basic`、`command-compact`、`tool-result-pruner`（`thresholdChars` 8192、head 4096、tail 1024） | 给本角色控制长工具输出和上下文压力；`isolate.compaction` / `isolate.toolResultPruner` 让它只作用于这个 preset。不要把它移到全局或随意删除。 |
 | Host 路由 | `src/host/index.ts`：`/deals-butler/snapshot` 与 `/deals-butler/evidence`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照；证据原文按 `evidenceId` 从当前快照证据集解析，不接受路径/`dataDir`；`asOf`/`quarter` 查询参数校验，不写回。 |
-| client UI | `src/client/index.ts` + `src/client` 导出 | 注册 `main` 面板与 `sidebar.panellist` 入口；本周三问答案层 → 展开依据 → 证据抽屉 / 数据与口径抽屉；演示数据由 Host 的显式 `demo` 事实标记；只用主题 token 与双语字典，不读本地文件、不注入脚本/iframe。 |
+| client UI | `src/client/index.ts` + `src/client` 导出 | 注册 `main` 面板、`sidebar.panellist` 入口、`tool.call.toolview` 与响应式 `ctx.inject(['sidebarRightTabs'])` 证据标签及标题；本周三问答案层 → 谈判沙盒（支持小数人天与防自欺压力护栏） → 停靠证据工作台 / 「数据与口径」增量规则导出；纯用 `--dsw-alias-*` 跟随宿主浅/深色主题（不放顶栏主题手切按钮），双语字典全覆盖，管理员级 MCP/模型 overlay 由 `tools/export-overlay.ts` 独立生成。 |
 | 工作区与存储 | `src/engine/data.ts`、`safe-path.ts`、`snapshot.ts`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界；通用 fs 读由工具守卫限制在会话工作区。 |
 | 独立 harness | `tools/harness.ts`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
 
@@ -147,8 +147,9 @@ runtime/                    本地运行残留（gitignored；仅 README）
 | 原文摘录 verified | `createEvidenceChecker`（`src/engine/evidence.ts`） | health、工具、原文打开 |
 | 证据 `evidenceId` 派生 | `evidenceIdOf` / `decorateEvidenceIds`（`src/engine/evidence.ts`） | `home.ts`、`/deals-butler/evidence`、`src/tools/presentation-meta.ts` |
 | 报价成本/底线/目标价/必谈条款 | `computeQuoteCostsBig` / `solvePriceAtMarginBig` / `computeMustNegotiate`（`src/engine/quote-core.ts`） | `src/engine/quote.ts`、客户端沙盒、工具 |
-| 规则默认值与合并校验 | `DEFAULT_RULES` / `RULE_LIMITS` / `mergeRules`（`src/engine/rules-core.ts`） | `src/engine/rules.ts`、客户端规则导出 |
-| 默认拒绝只读守卫与 YAML 导出 | `evaluateGuardDecision` / `generateCordisOverlayYaml`（`src/engine/guard-policy.ts`） | `src/tools/tooling.ts`、客户端「数据与接入」、`probes/overlay-dump-smoke.ts` |
+| 规则默认值与合并校验 | `DEFAULT_RULES` / `RULE_LIMITS` / `mergeRules` / `buildIncrementalRulesExport`（`src/engine/rules-core.ts`） | `src/engine/rules.ts`、客户端「规则与血缘」增量规则导出 |
+| 默认数据目录与会话工作区绑定 | `resolveDefaultDataDir` / `resolveExpectedWorkspaceDir`（`src/engine/data-dir.ts`） | `src/host/index.ts`、`src/tools/tooling.ts` |
+| 双层默认拒绝只读守卫与 Overlay 生成 | `evaluateGuardDecision` / `computeAllowedInheritedTools` / `generateGuardPolicyJson` / `generateCordisOverlayYaml`（`src/engine/guard-policy.ts`） | `src/tools/tooling.ts`、`tools/export-overlay.ts`、`probes/overlay-dump-smoke.ts` |
 
 新增出口时：先复用 owner helper；无法复用的，加一条跨出口等价断言（读=写、引擎=证据、抽屉=首屏）并在本表登记。首个例子见 [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)（快照写/读与 health 对同一重复商机的金额/阶段一致）。评审看到同一事实的第二个推导处，就要求复用或引用。
 
@@ -159,7 +160,7 @@ runtime/                    本地运行残留（gitignored；仅 README）
 3. **每条风险要原文。** 只有通过原文摘录校验的证据才能把风险标为已发现；给不出证据的只能标待核实。见 [EVIDENCE.md](EVIDENCE.md)。
 4. **对外动作停在判断。** V0.1 不生成对外报价/邮件/投标文件，不自动创建 schedule。节奏或定时任务只在用户明确要求时才设置。
 
-> **读范围注：** 只在“生意管家”preset 内有效：`deals-tools` 的同步 `ctx.tools.guard` 把通用 `read`/`glob`/`grep`/`read_image` 限在当前会话工作区，并拒绝 `write`/`edit`/`apply_patch`；`deals_*` 的 `dataDir` 另有工作区校验。普通 harness 会话没有这条守卫。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
+> **读范围注：** 只在“生意管家”preset 内有效：`deals-tools` 采用**可见性 + 执行期双层防线**——通过 `ctx.tools.restrict`（在 `tools/change` 刷新）隐藏未列入只读白名单的继承工具（如 `mcp-resources` 或全局 MCP），再由同步 `ctx.tools.guard`（支持 `readonly-guard-policy.json` 热读且损坏即 fail-closed）把通用 `read`/`glob`/`grep`/`read_image` 限在当前会话工作区并单调默认拒绝写工具、写动作动词（含 `.`/`/`/`:`/camelCase 拆分）与 `load_tools` 越权批请求；`deals_*` 的 `dataDir` 另有工作区校验。普通 harness 会话没有这条守卫。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
 
 ## 为什么首页先用 Host 路由
 
