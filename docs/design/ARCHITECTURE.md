@@ -145,7 +145,10 @@ runtime/                    本地运行残留（gitignored；仅 README）
 | 日期/季度 label | `parseQuarter` / `quarterOfDate`（`src/engine/dates.ts`） | Host 路由、overview、报告 |
 | xlsx 实际工作表名 | `readXlsxTable(...).sheet`（`src/engine/xlsx.ts`） | 表格元数据、证据坐标 |
 | 原文摘录 verified | `createEvidenceChecker`（`src/engine/evidence.ts`） | health、工具、原文打开 |
-| 目标价/底线价 | `computeQuote` 的 `targetPriceCents` / `floorPriceCents`（`src/engine/quote.ts`） | 报价判断与谈判文本 |
+| 证据 `evidenceId` 派生 | `evidenceIdOf` / `decorateEvidenceIds`（`src/engine/evidence.ts`） | `home.ts`、`/deals-butler/evidence`、`src/tools/presentation-meta.ts` |
+| 报价成本/底线/目标价/必谈条款 | `computeQuoteCostsBig` / `solvePriceAtMarginBig` / `computeMustNegotiate`（`src/engine/quote-core.ts`） | `src/engine/quote.ts`、客户端沙盒、工具 |
+| 规则默认值与合并校验 | `DEFAULT_RULES` / `RULE_LIMITS` / `mergeRules`（`src/engine/rules-core.ts`） | `src/engine/rules.ts`、客户端规则导出 |
+| 默认拒绝只读守卫与 YAML 导出 | `evaluateGuardDecision` / `generateCordisOverlayYaml`（`src/engine/guard-policy.ts`） | `src/tools/tooling.ts`、客户端「数据与接入」、`probes/overlay-dump-smoke.ts` |
 
 新增出口时：先复用 owner helper；无法复用的，加一条跨出口等价断言（读=写、引擎=证据、抽屉=首屏）并在本表登记。首个例子见 [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)（快照写/读与 health 对同一重复商机的金额/阶段一致）。评审看到同一事实的第二个推导处，就要求复用或引用。
 

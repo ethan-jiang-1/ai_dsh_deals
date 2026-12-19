@@ -85,6 +85,7 @@ export const TABLE_SPECS = {
     file: '报价/报价单.csv',
     fields: {
       id: '报价ID',
+      oppId: '商机ID',
       project: '项目',
       customer: '客户',
       projectType: '项目类型',
@@ -104,7 +105,7 @@ export const TABLE_SPECS = {
       plannedDurationDays: '计划工期天',
       quoteDate: '报价日期',
     },
-    optional: ['customer', 'quoteDate'],
+    optional: ['oppId', 'customer', 'quoteDate'],
   },
   history: {
     file: '报价/历史项目.csv',
@@ -117,6 +118,16 @@ export const TABLE_SPECS = {
       actualMargin: '实际毛利率',
     },
     optional: ['id', 'actualMargin'],
+  },
+  arReconciliation: {
+    file: '财务/应收对账.csv',
+    fields: {
+      period: '期间',
+      sourceSystem: '来源系统',
+      accountingAr: '会计应收余额',
+      note: '备注',
+    },
+    optional: ['note'],
   },
 }
 

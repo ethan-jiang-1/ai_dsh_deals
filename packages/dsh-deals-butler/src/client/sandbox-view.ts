@@ -1,0 +1,456 @@
+import {
+  SANDBOX_INPUT_BOUNDS,
+  evaluateQuoteSandbox,
+  formatBpsBig,
+  formatCentsBig,
+  formatPersonDays,
+  formatSignedBpsBig,
+  formatSignedCentsBig,
+  parsePercentInputToBps,
+  parseStrictInt,
+  parseWanInputToCents,
+  type HistoryBaseline,
+  type QuoteCalcInput,
+  type QuoteRules,
+} from '../engine/quote-core.ts'
+import { DEFAULT_RULES } from '../engine/rules-core.ts'
+import { formatPct, rulerLayout } from './helpers.ts'
+
+function draftFromQuote(quote: any) {
+  const inputs = quote?.inputs ?? {}
+  const cents = typeof inputs.quoteAmountCents === 'number' ? BigInt(inputs.quoteAmountCents) : 0n
+  const wholeWan = cents / 1_000_000n
+  const fracWan = (cents % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
+  const pdHundredths = typeof inputs.personDaysHundredths === 'number' ? inputs.personDaysHundredths : 0
+  const pdWhole = Math.floor(pdHundredths / 100)
+  const pdFrac = Math.abs(pdHundredths % 100)
+  const advBps = typeof inputs.advanceRatioBps === 'number' ? inputs.advanceRatioBps : 0
+  const advWhole = Math.floor(advBps / 100)
+  const advFrac = advBps % 100
+  return {
+    quoteWan: fracWan === '' ? wholeWan.toString() : `${wholeWan.toString()}.${fracWan}`,
+    personDays: pdFrac === 0 ? String(pdWhole) : `${pdWhole}.${String(pdFrac).padStart(2, '0').replace(/0$/, '')}`,
+    warrantyYears: String(inputs.warrantyYears ?? 0),
+    fundingDays: String(inputs.fundingDays ?? 0),
+    advancePct: advFrac === 0 ? String(advWhole) : `${advWhole}.${String(advFrac).padStart(2, '0').replace(/0$/, '')}`,
+  }
+}
+
+function rulesFromProps(quote: any, effectiveRules: any): QuoteRules {
+  const rq = effectiveRules?.quote ?? DEFAULT_RULES.quote
+  return {
+    floorMarginBps: typeof quote?.floorMarginBps === 'number' ? quote.floorMarginBps : rq.floorMarginBps,
+    targetMarginBps: typeof quote?.targetMarginBps === 'number' ? quote.targetMarginBps : rq.targetMarginBps,
+    maxStandardWarrantyYears: typeof rq.maxStandardWarrantyYears === 'number' ? rq.maxStandardWarrantyYears : DEFAULT_RULES.quote.maxStandardWarrantyYears,
+    minAdvanceRatioBps: typeof rq.minAdvanceRatioBps === 'number' ? rq.minAdvanceRatioBps : DEFAULT_RULES.quote.minAdvanceRatioBps,
+    fundingDaysAlert: typeof rq.fundingDaysAlert === 'number' ? rq.fundingDaysAlert : DEFAULT_RULES.quote.fundingDaysAlert,
+  }
+}
+
+function historyBaselineFromQuote(quote: any, effectiveRules: any): HistoryBaseline | null {
+  const dev = quote?.historyDeviation
+  if (!dev?.available || !dev?.baseline) return null
+  const pd = dev.baseline.personDaysHundredths
+  if (typeof pd !== 'number' || !Number.isSafeInteger(pd) || pd <= 0) return null
+  return {
+    projectType: String(dev.projectType ?? quote?.projectType ?? ''),
+    sampleSize: Number.isInteger(dev.sampleSize) ? dev.sampleSize : 0,
+    personDaysHundredths: pd,
+    dayRateCents: Number.isSafeInteger(dev.baseline.dayRateCents) ? dev.baseline.dayRateCents : 0,
+    durationDays: Number.isSafeInteger(dev.baseline.durationDays) ? dev.baseline.durationDays : 0,
+    thresholdBps: Number.isSafeInteger(dev.thresholdBps)
+      ? dev.thresholdBps
+      : (effectiveRules?.quote?.historyDeviationThresholdBps ?? DEFAULT_RULES.quote.historyDeviationThresholdBps),
+  }
+}
+
+function tagStyleForPercent(pct: number, staggerBottom = false) {
+  const clamped = Math.max(0, Math.min(100, pct))
+  if (clamped <= 12) return { left: '0%', transform: 'none', top: staggerBottom ? '20px' : '0' }
+  if (clamped >= 88) return { right: '0%', transform: 'none', top: staggerBottom ? '20px' : '0' }
+  return { left: `${clamped}%`, transform: 'translateX(-50%)', top: staggerBottom ? '20px' : '0' }
+}
+
+export function createSandboxComponents(React: any, ui: any) {
+  const { h, Badge, VerdictBadge } = ui
+  const { useEffect, useState } = React
+  const useMemo = React.useMemo ?? ((fn: any) => fn())
+  const useRef = React.useRef ?? ((init: any) => ({ current: init }))
+
+  function MarginRuler({ t, baseMarginBps, simMarginBps, floorMarginBps, targetMarginBps }: any) {
+    const layout = rulerLayout({ baseMarginBps, simMarginBps, floorMarginBps, targetMarginBps })
+    const segNeg = layout.zeroPercent
+    const segLow = Math.max(0, layout.floorPercent - layout.zeroPercent)
+    const segCond = Math.max(0, layout.targetPercent - layout.floorPercent)
+    const segGood = Math.max(0, 100 - layout.targetPercent)
+    const markersClose = layout.base.present && layout.sim.present
+      && Math.abs(layout.base.percent - layout.sim.percent) < 18
+
+    const baseLabel = layout.base.present
+      ? `${layout.base.clamped === 'low' ? '← ' : ''}${t('rulerBase')} ${formatPct(baseMarginBps)}${layout.base.clamped === 'high' ? ' →' : ''}`
+      : null
+    const simLabel = layout.sim.present
+      ? `${layout.sim.clamped === 'low' ? '← ' : ''}${t('rulerSim')} ${formatPct(simMarginBps)}${layout.sim.clamped === 'high' ? ' →' : ''}`
+      : null
+
+    return h('div', { className: 'dbt-ruler-wrap', 'data-testid': 'margin-ruler' },
+      h('div', {
+        className: 'dbt-ruler-labels-top',
+        style: markersClose ? { height: '42px' } : undefined,
+      },
+        baseLabel ? h('span', {
+          className: 'dbt-ruler-tag dbt-ruler-tag-base',
+          style: tagStyleForPercent(layout.base.percent, false),
+        }, baseLabel) : null,
+        simLabel ? h('span', {
+          className: 'dbt-ruler-tag dbt-ruler-tag-sim',
+          style: tagStyleForPercent(layout.sim.percent, markersClose),
+        }, simLabel) : null,
+      ),
+      h('div', { className: 'dbt-ruler-track', role: 'img', 'aria-label': `${t('quoteTrueMargin')} ${formatPct(simMarginBps)}` },
+        h('span', { className: 'dbt-ruler-seg-neg', style: { width: `${segNeg}%` } }),
+        h('span', { className: 'dbt-ruler-seg-low', style: { width: `${segLow}%` } }),
+        h('span', { className: 'dbt-ruler-seg-cond', style: { width: `${segCond}%` } }),
+        h('span', { className: 'dbt-ruler-seg-good', style: { width: `${segGood}%` } }),
+        h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.zeroPercent}%`, opacity: 0.45 } }),
+        h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.floorPercent}%`, opacity: 0.65 } }),
+        h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.targetPercent}%`, opacity: 0.65 } }),
+        layout.base.present ? h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.base.percent}%` } }) : null,
+        layout.sim.present ? h('span', { className: 'dbt-ruler-marker dbt-ruler-marker-sim', style: { left: `${layout.sim.percent}%` } }) : null,
+      ),
+      h('div', { className: 'dbt-ruler-labels-bottom' },
+        h('span', { style: { position: 'absolute', left: `${layout.zeroPercent}%`, transform: 'translateX(-50%)' } }, t('rulerBreakEven')),
+        h('span', { style: { position: 'absolute', left: `${layout.floorPercent}%`, transform: 'translateX(-50%)' } }, `${t('rulerFloor')} ${formatPct(floorMarginBps)}`),
+        h('span', { style: { position: 'absolute', left: `${layout.targetPercent}%`, transform: 'translateX(-50%)' } }, `${t('rulerTarget')} ${formatPct(targetMarginBps)}`),
+      ),
+      h('div', { className: 'dbt-ruler-ticks' },
+        h('span', null, '-10%'),
+        h('span', null, '0%'),
+        h('span', null, '10%'),
+        h('span', null, '20%'),
+        h('span', null, '30%'),
+      ),
+      layout.base.clamped === 'low' || layout.sim.clamped === 'low'
+        ? h('div', { className: 'dbt-detail-note' }, t('rulerClampedLow'))
+        : null,
+      layout.base.clamped === 'high' || layout.sim.clamped === 'high'
+        ? h('div', { className: 'dbt-detail-note' }, t('rulerClampedHigh'))
+        : null,
+    )
+  }
+
+  function QuoteSandboxPanel({
+    t,
+    quote,
+    quotes,
+    onSelectQuote,
+    effectiveRules,
+    initialDraft,
+    onSandboxStateChange,
+    sessionAction,
+  }: any) {
+    const baseDraft = useMemo(() => draftFromQuote(quote), [quote?.quoteId])
+    const [draft, setDraft] = useState(() => initialDraft ?? baseDraft)
+    const lastGoodRef = useRef(null as any)
+    const lastQuoteIdRef = useRef(quote?.quoteId)
+
+    useEffect(() => {
+      if (initialDraft !== undefined) return
+      if (lastQuoteIdRef.current !== quote?.quoteId) {
+        lastQuoteIdRef.current = quote?.quoteId
+        setDraft(draftFromQuote(quote))
+        lastGoodRef.current = null
+      }
+    }, [quote?.quoteId, initialDraft])
+
+    const baseInput = quote?.inputs as QuoteCalcInput | undefined
+    const rules = rulesFromProps(quote, effectiveRules)
+    const historyBaseline = historyBaselineFromQuote(quote, effectiveRules)
+
+    const validation = useMemo(() => {
+      if (!baseInput) return { ok: false, errors: [{ field: 'quote', message: t('quoteNone') }], patch: null }
+      const errors: { field: string; message: string }[] = []
+      const quoteRes = parseWanInputToCents(draft.quoteWan)
+      if (!quoteRes.ok) errors.push({ field: 'quoteWan', message: quoteRes.reason })
+      const pdRes = parseStrictInt(draft.personDays, SANDBOX_INPUT_BOUNDS.personDaysMin, SANDBOX_INPUT_BOUNDS.personDaysMax, '实施人天')
+      if (!pdRes.ok) errors.push({ field: 'personDays', message: pdRes.reason })
+      const warRes = parseStrictInt(draft.warrantyYears, SANDBOX_INPUT_BOUNDS.warrantyYearsMin, SANDBOX_INPUT_BOUNDS.warrantyYearsMax, '质保年限')
+      if (!warRes.ok) errors.push({ field: 'warrantyYears', message: warRes.reason })
+      const fundRes = parseStrictInt(draft.fundingDays, SANDBOX_INPUT_BOUNDS.fundingDaysMin, SANDBOX_INPUT_BOUNDS.fundingDaysMax, '垫资账期')
+      if (!fundRes.ok) errors.push({ field: 'fundingDays', message: fundRes.reason })
+      const advRes = parsePercentInputToBps(draft.advancePct)
+      if (!advRes.ok) errors.push({ field: 'advancePct', message: advRes.reason })
+
+      if (errors.length > 0 || !quoteRes.ok || !pdRes.ok || !warRes.ok || !fundRes.ok || !advRes.ok) {
+        return { ok: false, errors, patch: null }
+      }
+      return {
+        ok: true,
+        errors: [],
+        patch: {
+          quoteAmountCents: quoteRes.value,
+          personDaysHundredths: pdRes.value * 100,
+          warrantyYears: warRes.value,
+          fundingDays: fundRes.value,
+          advanceRatioBps: advRes.value,
+        },
+      }
+    }, [baseInput, draft])
+
+    const evalResult = useMemo(() => {
+      if (!baseInput) return null
+      if (!validation.ok || !validation.patch) {
+        if (lastGoodRef.current) return lastGoodRef.current
+        return evaluateQuoteSandbox(baseInput, {}, rules, historyBaseline)
+      }
+      const next = evaluateQuoteSandbox(baseInput, validation.patch, rules, historyBaseline)
+      lastGoodRef.current = next
+      return next
+    }, [baseInput, validation, rules, historyBaseline])
+
+    useEffect(() => {
+      if (typeof onSandboxStateChange !== 'function') return
+      onSandboxStateChange({
+        dirty: !validation.ok,
+        isModified: Boolean(evalResult?.isModified),
+        quoteId: quote?.quoteId ?? null,
+        patch: validation.ok ? validation.patch : null,
+        draft,
+        summary: evalResult ? {
+          simVerdict: evalResult.sim.verdict,
+          simMarginText: formatBpsBig(evalResult.sim.costs.grossMarginBps),
+          baseMarginText: formatBpsBig(evalResult.base.costs.grossMarginBps),
+          simPriceText: formatCentsBig(evalResult.sim.input.quoteAmountCents, true),
+        } : null,
+      })
+    }, [validation.ok, evalResult, quote?.quoteId, draft])
+
+    if (!quote || !baseInput || !evalResult) return null
+
+    const errMap = new Map(validation.errors.map((e: any) => [e.field, e.message]))
+    const isDirty = !validation.ok
+    const unsolvable = evalResult.sim.floor.priceCents === null || evalResult.sim.target.priceCents === null
+    const setField = (key: string, value: string) => setDraft((prev: any) => ({ ...prev, [key]: value }))
+    const baseMarginNum = evalResult.base.costs.grossMarginBps === null ? null : Number(evalResult.base.costs.grossMarginBps)
+    const simMarginNum = evalResult.sim.costs.grossMarginBps === null ? null : Number(evalResult.sim.costs.grossMarginBps)
+    const quoteList = Array.isArray(quotes) ? quotes : []
+
+    return h('div', { className: 'dbt-sandbox', 'data-testid': 'quote-sandbox' },
+      h('div', { className: 'dbt-sandbox-head' },
+        h('div', null,
+          h('h4', { className: 'dbt-sandbox-title' }, t('sandboxTitle')),
+          h('div', { className: 'dbt-detail-note', style: { marginTop: 2 } }, t('sandboxHint')),
+        ),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+          quoteList.length > 1 && typeof onSelectQuote === 'function'
+            ? h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--dbt-fs-11)', color: 'var(--dbt-muted)' } },
+              t('sandboxSelectQuote'),
+              h('select', {
+                className: 'dbt-input',
+                style: { width: 'auto', padding: '3px 6px', fontSize: 'var(--dbt-fs-11)' },
+                value: quote.quoteId,
+                onChange: (e: any) => onSelectQuote(e.target.value),
+              }, quoteList.map((q: any) => h('option', { key: q.quoteId, value: q.quoteId }, `${q.quoteId} · ${q.project}`))),
+            )
+            : null,
+          h('button', {
+            type: 'button',
+            className: 'dbt-btn',
+            onClick: () => setDraft(draftFromQuote(quote)),
+          }, t('sandboxReset')),
+          sessionAction ? sessionAction({ dirty: isDirty, evalResult, draft }) : null,
+        ),
+      ),
+
+      h(MarginRuler, {
+        t,
+        baseMarginBps: baseMarginNum,
+        simMarginBps: simMarginNum,
+        floorMarginBps: rules.floorMarginBps,
+        targetMarginBps: rules.targetMarginBps,
+      }),
+
+      h('div', { className: 'dbt-detail-title' }, t('sandboxFormulaGroup')),
+      h('div', { className: 'dbt-sandbox-grid' },
+        h('div', { className: 'dbt-field' },
+          h('label', { htmlFor: `dbt-sb-wan-${quote.quoteId}` }, t('sandboxQuoteWan')),
+          h('input', {
+            id: `dbt-sb-wan-${quote.quoteId}`,
+            type: 'text',
+            inputMode: 'decimal',
+            className: 'dbt-input',
+            'data-sandbox-field': 'quoteWan',
+            'aria-invalid': errMap.has('quoteWan') ? 'true' : undefined,
+            value: draft.quoteWan,
+            onChange: (e: any) => setField('quoteWan', e.target.value),
+          }),
+          h('div', { className: 'dbt-chip-row' },
+            (() => {
+              const baseWanBig = BigInt(baseInput.quoteAmountCents) / 1_000_000n
+              const safeBase = baseWanBig > 0n ? baseWanBig : 1n
+              const candidates = [
+                (safeBase * 95n) / 100n,
+                safeBase,
+                (safeBase * 105n + 99n) / 100n,
+              ].map((v) => String(v > 0n ? v : 1n))
+              return [...new Set(candidates)]
+            })().map((preset) => h('button', {
+              key: preset,
+              type: 'button',
+              className: 'dbt-chip-btn',
+              onClick: () => setField('quoteWan', preset),
+            }, `${preset}`)),
+          ),
+          errMap.has('quoteWan') ? h('span', { className: 'dbt-field-err' }, errMap.get('quoteWan')) : null,
+        ),
+        h('div', { className: 'dbt-field' },
+          h('label', { htmlFor: `dbt-sb-pd-${quote.quoteId}` }, t('sandboxPersonDays')),
+          h('input', {
+            id: `dbt-sb-pd-${quote.quoteId}`,
+            type: 'text',
+            inputMode: 'numeric',
+            className: 'dbt-input',
+            'data-sandbox-field': 'personDays',
+            'aria-invalid': errMap.has('personDays') ? 'true' : undefined,
+            value: draft.personDays,
+            onChange: (e: any) => setField('personDays', e.target.value),
+          }),
+          h('div', { className: 'dbt-chip-row' },
+            (() => {
+              const basePd = Math.max(1, Math.floor(baseInput.personDaysHundredths / 100))
+              const plus20 = Math.max(1, Math.floor((baseInput.personDaysHundredths * 120) / 10000))
+              const list = [String(basePd), String(plus20)]
+              if (historyBaseline && historyBaseline.personDaysHundredths > 0) {
+                list.push(String(Math.max(1, Math.floor(historyBaseline.personDaysHundredths / 100))))
+              }
+              return [...new Set(list)]
+            })().map((preset) => h('button', {
+              key: preset,
+              type: 'button',
+              className: 'dbt-chip-btn',
+              onClick: () => setField('personDays', preset),
+            }, preset)),
+          ),
+          errMap.has('personDays') ? h('span', { className: 'dbt-field-err' }, errMap.get('personDays')) : null,
+        ),
+        h('div', { className: 'dbt-field' },
+          h('label', { htmlFor: `dbt-sb-war-${quote.quoteId}` }, t('sandboxWarrantyYears')),
+          h('input', {
+            id: `dbt-sb-war-${quote.quoteId}`,
+            type: 'text',
+            inputMode: 'numeric',
+            className: 'dbt-input',
+            'data-sandbox-field': 'warrantyYears',
+            'aria-invalid': errMap.has('warrantyYears') ? 'true' : undefined,
+            value: draft.warrantyYears,
+            onChange: (e: any) => setField('warrantyYears', e.target.value),
+          }),
+          h('div', { className: 'dbt-chip-row' },
+            ['1', '2', '3', '58'].map((preset) => h('button', {
+              key: preset,
+              type: 'button',
+              className: 'dbt-chip-btn',
+              onClick: () => setField('warrantyYears', preset),
+            }, `${preset}`)),
+          ),
+          errMap.has('warrantyYears') ? h('span', { className: 'dbt-field-err' }, errMap.get('warrantyYears')) : null,
+        ),
+        h('div', { className: 'dbt-field' },
+          h('label', { htmlFor: `dbt-sb-fund-${quote.quoteId}` }, t('sandboxFundingDays')),
+          h('input', {
+            id: `dbt-sb-fund-${quote.quoteId}`,
+            type: 'text',
+            inputMode: 'numeric',
+            className: 'dbt-input',
+            'data-sandbox-field': 'fundingDays',
+            'aria-invalid': errMap.has('fundingDays') ? 'true' : undefined,
+            value: draft.fundingDays,
+            onChange: (e: any) => setField('fundingDays', e.target.value),
+          }),
+          h('div', { className: 'dbt-chip-row' },
+            ['60', '120', '180'].map((preset) => h('button', {
+              key: preset,
+              type: 'button',
+              className: 'dbt-chip-btn',
+              onClick: () => setField('fundingDays', preset),
+            }, `${preset}`)),
+          ),
+          errMap.has('fundingDays') ? h('span', { className: 'dbt-field-err' }, errMap.get('fundingDays')) : null,
+        ),
+      ),
+
+      h('div', { className: 'dbt-cashflow-group', 'data-testid': 'sandbox-cashflow-group' },
+        h('span', { className: 'dbt-cashflow-label' }, t('sandboxCashflowGroup')),
+        h('div', { className: 'dbt-field', style: { maxWidth: 260 } },
+          h('label', { htmlFor: `dbt-sb-adv-${quote.quoteId}` }, t('sandboxAdvancePct')),
+          h('input', {
+            id: `dbt-sb-adv-${quote.quoteId}`,
+            type: 'text',
+            inputMode: 'decimal',
+            className: 'dbt-input',
+            'data-sandbox-field': 'advancePct',
+            'aria-invalid': errMap.has('advancePct') ? 'true' : undefined,
+            value: draft.advancePct,
+            onChange: (e: any) => setField('advancePct', e.target.value),
+          }),
+          errMap.has('advancePct') ? h('span', { className: 'dbt-field-err' }, errMap.get('advancePct')) : null,
+        ),
+      ),
+
+      isDirty ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', 'data-testid': 'sandbox-dirty-banner' },
+        h('strong', null, t('sandboxDirtyBanner')),
+        ' ',
+        validation.errors.map((err: any) => err.message).join('；'),
+      ) : null,
+
+      unsolvable ? h('div', { className: 'dbt-sandbox-banner unsolvable', role: 'status', 'data-testid': 'unsolvable-notice' },
+        h('strong', null, t('sandboxUnsolvableTitle')),
+        '：',
+        evalResult.sim.floor.reason ?? evalResult.sim.target.reason ?? '',
+      ) : null,
+
+      evalResult.historyStress?.triggered ? h('div', { className: 'dbt-sandbox-banner stress', role: 'status', 'data-testid': 'history-stress-guard' },
+        h('strong', null, t('sandboxStressTitle')),
+        ' · ',
+        `${t('sandboxStressNote')} ${formatPersonDays(evalResult.historyStress.baselinePersonDays)} 人天（偏离 ${formatBpsBig(evalResult.historyStress.deviationBps)}）→ 真实毛利 ${formatBpsBig(evalResult.historyStress.stressMarginBps)}，结论：${evalResult.historyStress.stressVerdict}。`,
+      ) : null,
+
+      h('div', { className: `dbt-sandbox-results${isDirty ? ' stale' : ''}` },
+        h('div', { className: 'dbt-sandbox-compare' },
+          h('div', null,
+            h('div', { className: 'dbt-metric-label' }, `${t('sandboxBaseCol')} · ${t('quoteTrueMargin')}`),
+            h('div', { className: 'dbt-metric-value' }, formatBpsBig(evalResult.base.costs.grossMarginBps)),
+            h('div', { className: 'dbt-detail-note', style: { marginTop: 2 } },
+              h(VerdictBadge, { value: evalResult.base.verdict, t }),
+            ),
+          ),
+          h('div', null,
+            h('div', { className: 'dbt-metric-label' }, `${t('sandboxSimCol')} · ${t('quoteTrueMargin')}`),
+            h('div', { className: `dbt-metric-value${evalResult.sim.verdict === '不能接' ? ' negative' : ''}` }, formatBpsBig(evalResult.sim.costs.grossMarginBps)),
+            h('div', { className: 'dbt-detail-note', style: { marginTop: 2 } },
+              h(VerdictBadge, { value: evalResult.sim.verdict, t }),
+            ),
+          ),
+          h('div', null,
+            h('div', { className: 'dbt-metric-label' }, `${t('sandboxDeltaCol')}`),
+            h('div', { className: 'dbt-metric-value' }, formatSignedBpsBig(evalResult.marginDeltaBps)),
+            h('div', { className: 'dbt-detail-note', style: { marginTop: 2 } },
+              `毛利额 ${formatSignedCentsBig(evalResult.profitDeltaCents, true)}`,
+            ),
+          ),
+        ),
+        h('div', { className: 'dbt-quote-prices', style: { marginTop: 8 } },
+          `${t('quoteFloorPrice')} `,
+          h('strong', null, evalResult.sim.floor.priceCents === null ? '—' : formatCentsBig(evalResult.sim.floor.priceCents, true)),
+          ` · ${t('quoteTargetPrice')} `,
+          h('strong', null, evalResult.sim.target.priceCents === null ? '—' : formatCentsBig(evalResult.sim.target.priceCents, true)),
+          evalResult.sim.mustNegotiate.length > 0
+            ? h(Badge, { tone: 'warn' }, `${evalResult.sim.mustNegotiate.length} ${t('mustCount')}`)
+            : null,
+        ),
+      ),
+    )
+  }
+
+  return { MarginRuler, QuoteSandboxPanel }
+}

@@ -1,7 +1,6 @@
 import { loadContext } from './data.ts'
 import { normalizeAsOf, parseIsoDate } from './dates.ts'
 import { tableEvidence } from './evidence.ts'
-import { ceilDiv as bigCeilDiv } from './money.ts'
 import {
   formatBps,
   formatCents,
@@ -13,8 +12,30 @@ import {
   parseMoneyToCents,
   parsePercentToBps,
 } from './money.ts'
+import {
+  computeMustNegotiate,
+  computeQuoteCostsBig,
+  solvePriceAtMarginBig,
+  type QuoteCalcInput,
+} from './quote-core.ts'
 import { dedupeById } from './records.ts'
 import { parseBoolean } from './values.ts'
+
+const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
+const MIN_SAFE_BIG = -MAX_SAFE_BIG
+
+function toSafeNumber(value: bigint, label: string): number {
+  if (value > MAX_SAFE_BIG || value < MIN_SAFE_BIG) {
+    throw new Error(`${label}超出安全整数范围`)
+  }
+  return Number(value)
+}
+
+function toSafeNumberOrNull(value: bigint | null): number | null {
+  if (value === null) return null
+  if (value > MAX_SAFE_BIG || value < MIN_SAFE_BIG) return null
+  return Number(value)
+}
 
 function unknown(item: any, reason: any, needed = '') {
   return { item, reason, needed }
@@ -68,6 +89,7 @@ function parseQuoteRecord(record: any) {
   return {
     record,
     quoteId,
+    opportunityId: typeof f.oppId === 'string' && f.oppId.trim() !== '' ? f.oppId.trim() : null,
     project: f.project,
     customer: f.customer,
     projectType: f.projectType,
@@ -89,138 +111,55 @@ function parseHistoryRecord(record: any) {
 }
 
 /**
- * Deterministic cost model. All inputs are integer cents / basis points /
- * hundredths of a day. No model output enters this function.
+ * Deterministic cost model. Delegates to zero-dependency `quote-core.ts` and
+ * returns safe integer cents / basis points for backward compatibility.
  */
 export function computeQuoteCosts(input: any) {
-  const revenueExVatCents = mulDivRound(input.quoteAmountCents, 10000, 10000 + input.vatRateBps)
-  const vatCents = input.quoteAmountCents - revenueExVatCents
-  const laborCostCents = mulDivRound(input.personDaysHundredths, input.dayRateCents, 100)
-  const warrantyCostCents = mulDivRound(revenueExVatCents, input.warrantyRateBps * input.warrantyYears, 10000)
-  const financingCostCents = mulDivRound(input.avgFundedCents, input.annualCapitalRateBps * input.fundingDays, 10000 * 365)
-  const taxSurchargeCents = mulDivRound(vatCents, input.surchargeRateBps, 10000)
-  const totalCostCents = input.directCostCents + laborCostCents + warrantyCostCents + financingCostCents + taxSurchargeCents
-  const grossProfitCents = revenueExVatCents - totalCostCents
+  const result = computeQuoteCostsBig(input as QuoteCalcInput)
   return {
-    revenueExVatCents,
-    vatCents,
-    laborCostCents,
-    warrantyCostCents,
-    financingCostCents,
-    taxSurchargeCents,
-    totalCostCents,
-    grossProfitCents,
-    grossMarginBps: revenueExVatCents === 0 ? null : mulDivRound(grossProfitCents, 10000, revenueExVatCents),
+    revenueExVatCents: toSafeNumber(result.revenueExVatCents, '不含税收入'),
+    vatCents: toSafeNumber(result.vatCents, '增值税额'),
+    laborCostCents: toSafeNumber(result.laborCostCents, '实施人天成本'),
+    warrantyCostCents: toSafeNumber(result.warrantyCostCents, '质保成本'),
+    financingCostCents: toSafeNumber(result.financingCostCents, '资金成本'),
+    taxSurchargeCents: toSafeNumber(result.taxSurchargeCents, '税费附加'),
+    totalCostCents: toSafeNumber(result.totalCostCents, '总成本'),
+    grossProfitCents: toSafeNumber(result.grossProfitCents, '真实毛利'),
+    grossMarginBps: toSafeNumberOrNull(result.grossMarginBps),
   }
-}
-
-function marginAtPrice(input: any, priceCents: any) {
-  return computeQuoteCosts({ ...input, quoteAmountCents: priceCents }).grossMarginBps
-}
-
-function meetsMargin(input: any, priceCents: any, marginBps: any) {
-  const margin = marginAtPrice(input, priceCents)
-  return margin !== null && margin >= marginBps
 }
 
 function solvePriceAtMargin(input: any, marginBps: any, fixedCosts: any) {
-  const W = input.warrantyRateBps * input.warrantyYears
-  const denominator = 10000 * (10000 - W - marginBps) - input.vatRateBps * input.surchargeRateBps
-  if (denominator < 0) {
-    return {
-      priceCents: null,
-      reason: `在当前质保与附加税费假设下，要达到 ${formatBps(marginBps)} 毛利没有有限报价解。`,
-    }
+  const solved = solvePriceAtMarginBig(input as QuoteCalcInput, marginBps, BigInt(fixedCosts))
+  if (solved.priceCents === null) {
+    return { priceCents: null, reason: solved.reason }
   }
-  if (denominator === 0) {
-    // The margin asymptote meets the target exactly; rounding can still make
-    // some finite integer-cent prices reach it. Find the lowest such price.
-    const limit = Math.min(1_000_000, Number.MAX_SAFE_INTEGER)
-    for (let price = 0; price <= limit; price += 1) {
-      if (meetsMargin(input, price, marginBps)) {
-        return { priceCents: price, marginBps: marginAtPrice(input, price) }
-      }
-    }
-    return {
-      priceCents: null,
-      reason: `在当前质保与附加税费假设下，要达到 ${formatBps(marginBps)} 毛利没有有限报价解。`,
-    }
-  }
-  const numerator = BigInt(fixedCosts) * BigInt(10000 + input.vatRateBps) * 10000n
-  const priceBig = bigCeilDiv(numerator, BigInt(denominator))
-  if (priceBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+  const priceCents = toSafeNumberOrNull(solved.priceCents)
+  if (priceCents === null) {
     return { priceCents: null, reason: '计算出的价格超出安全整数范围。' }
   }
-  let high = Math.max(1, Number(priceBig))
-  if (meetsMargin(input, 0, marginBps)) {
-    return { priceCents: 0, marginBps: marginAtPrice(input, 0) }
-  }
-  let step = 1
-  while (!meetsMargin(input, high, marginBps)) {
-    if (high > Number.MAX_SAFE_INTEGER - step) {
-      return { priceCents: null, reason: '计算出的价格超出安全整数范围。' }
-    }
-    high += step
-    step *= 2
-  }
-  let low = 0
-  while (low + 1 < high) {
-    const middle = Math.floor((low + high) / 2)
-    if (meetsMargin(input, middle, marginBps)) high = middle
-    else low = middle
-  }
-  return { priceCents: high, marginBps: marginAtPrice(input, high) }
+  return { priceCents, marginBps: toSafeNumberOrNull(solved.marginBps) }
 }
 
 function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCents }: any) {
-  const terms = []
-  const quoteRules = rules.quote
-  if (values.advanceRatioBps < quoteRules.minAdvanceRatioBps) {
-    terms.push({
-      key: 'payment',
-      label: '付款节点',
-      demand: `首付款比例从 ${formatBps(values.advanceRatioBps)} 提到不低于 ${formatBps(quoteRules.minAdvanceRatioBps)}`,
-    })
-  }
-  if (values.scopeDefined !== true) {
-    terms.push({
-      key: 'scope',
-      label: '范围边界',
-      demand: values.scopeDefined === false
-        ? '把范围上限与排除项写进合同附件'
-        : '材料没有说明范围边界，先补齐范围上限与排除项',
-    })
-  }
-  if (values.warrantyYears > quoteRules.maxStandardWarrantyYears) {
-    terms.push({
-      key: 'warranty',
-      label: '质保范围',
-      demand: `质保年限从 ${values.warrantyYears} 年压到不超过 ${quoteRules.maxStandardWarrantyYears} 年，或单独计价`,
-    })
-  }
-  if (values.fundingDays > quoteRules.fundingDaysAlert) {
-    terms.push({
-      key: 'terms',
-      label: '账期',
-      demand: `垫资天数从 ${values.fundingDays} 天压到 ${quoteRules.fundingDaysAlert} 天以内，或调整付款节点`,
-    })
-  }
-  if (check.grossMarginBps === null) {
-    terms.push({
-      key: 'price',
-      label: '报价水平',
-      demand: `含税报价 ${formatCents(values.quoteAmountCents)} 的真实毛利率无法计算；先补齐报价金额与成本`,
-    })
-  } else if (check.grossMarginBps < quoteRules.targetMarginBps) {
-    terms.push({
-      key: 'price',
-      label: '报价水平',
-      demand: targetPriceCents === null
-        ? `在当前质保与附加税费假设下，${formatBps(quoteRules.targetMarginBps)} 的目标毛利没有有限报价解；先复核质保与税费假设${floorPriceCents === null ? '' : `（底线价 ${formatCents(floorPriceCents)}）`}`
-        : `含税报价至少提到 ${formatCents(targetPriceCents)}，才能达到目标毛利 ${formatBps(quoteRules.targetMarginBps)}${floorPriceCents === null ? '' : `（底线 ${formatCents(floorPriceCents)}）`}`,
-    })
-  }
-  return terms
+  return computeMustNegotiate(
+    values as QuoteCalcInput,
+    rules.quote,
+    {
+      revenueExVatCents: BigInt(check.revenueExVatCents),
+      vatCents: BigInt(check.vatCents),
+      laborCostCents: BigInt(check.laborCostCents),
+      warrantyCostCents: BigInt(check.warrantyCostCents),
+      financingCostCents: BigInt(check.financingCostCents),
+      taxSurchargeCents: BigInt(check.taxSurchargeCents),
+      totalCostCents: BigInt(check.totalCostCents),
+      grossProfitCents: BigInt(check.grossProfitCents),
+      grossMarginBps: check.grossMarginBps === null ? null : BigInt(check.grossMarginBps),
+    },
+    { priceCents: floorPriceCents === null ? null : BigInt(floorPriceCents), marginBps: null },
+    { priceCents: targetPriceCents === null ? null : BigInt(targetPriceCents), marginBps: null },
+    false,
+  )
 }
 
 function historyDeviation({ history, historyRows, quote, rules, unknowns }: any) {
@@ -405,6 +344,7 @@ export function computeQuote(quote: any, context: any) {
   ]
   return {
     quoteId: quote.quoteId,
+    opportunityId: quote.opportunityId ?? null,
     project: quote.project,
     customer: quote.customer,
     projectType: quote.projectType,

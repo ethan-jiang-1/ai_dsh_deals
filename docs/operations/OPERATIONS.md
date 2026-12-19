@@ -37,7 +37,9 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 - 读取真实数据：启动前设置环境变量 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`；首页 Host 路由与 `deals_*` 工具都读它（工具显式参数或 preset 行仍可覆盖）。也可以由 owner 在专用 profile 的 Host `deals-butler` 行配置 `dataDir`（优先于环境变量；开发 agent 不要手改 profile）；如果只设置这一行，必须在 preset 的 `deals-tools` 行镜像同一目录，否则不保证两边一致。页面不接受数据目录路径参数；Host 路由支持 `asOf`/`quarter` 查询参数。直接用 `dsh --profile` 启动且没设环境变量时，不保证能找到仓库 demo。
 - 演示标记由 Host `deals-butler` 行 `config.demo` 或环境变量 `DEALS_DEMO` 提供，不按路径猜；`start` 默认演示目录时会设 `DEALS_DEMO=1`。显式设置 `DEALS_DATA_DIR` 后页面默认不标演示，需要时自行设 `DEALS_DEMO=1`。完整数据目录显示在「数据与口径」抽屉里，不在首屏。
 - 会话工具的优先级是工具参数 `dataDir`（工作区内相对路径）→ preset 的 `deals-tools` 行 `config.dataDir` → `DEALS_DATA_DIR` → 会话工作区的 `生意管家/`。只有只设置 Host `dataDir` 而没镜像 preset/环境变量时才可能不一致；`deals_*` 返回的数据目录可用于核对。完整优先级见 [DATA-CONTRACT.md](../design/DATA-CONTRACT.md#目录与读取面)。
-- 证据摘录、出处与核对状态在证据抽屉里；点击「打开原文」在当前抽屉原地显示文档全文（高亮摘录）、表格原行或快照条目，可收起并保留当前简报。原文读取失败会显示原因，不假装打开；Host 路由 `/deals-butler/evidence` 只接受证据 ID，不接受路径参数，仍为 owner-only 只读。
+- preset 内的 `ctx.tools.guard` 已切换为默认拒绝只读守卫（Layer A）：除已核实的内置工具外，默认拒绝 `bash`/`run_code`/`team_task_*`、未列入白名单的外部 MCP 工具、未授权的 `read_mcp_resource` 与 `mcp__<server>__load_tools`；写动词工具即使误入白名单仍强制拒绝。注意：该守卫在执行期生效，不隐藏模型可见 schema。「数据与接入」二级 tab 提供只读策略 JSON 与 DSH `0.3.0-rc.4` Cordis overlay YAML 导出（禁填明文密钥，仅引用 `${ENV}`）。
+- 证据摘录、出处与核对状态在证据抽屉（桌面端 430px 停靠工作台）里；点击「打开原文」在当前工作台原地显示文档全文（高亮摘录）、表格原行或快照条目，按 `Escape` 关闭并归还焦点。Host 路由 `/deals-butler/evidence` 只接受证据 ID，不接受路径参数，仍为 owner-only 只读。
+- 首页「带入会话核查」「在会话中追问」与「周报节奏」预填按钮均通过 `workspaceBinding` 核对数据目录，仅调用 `uiWorkspace.startSession(workspaceId, { agentPreset: 'deals', prompt, whenDraftExists })` 预填草稿（支持 `keep` / `append` / `replace`），不会自动发送消息或自动创建定时任务。非共享且目录不匹配时会显式阻断。
 
 ### 生意管家会话
 

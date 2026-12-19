@@ -1,0 +1,217 @@
+export const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 6.5v23" stroke="#1D4ED8" stroke-width="1.8"/><path d="M16.5 13h7.5M16.5 18h7.5M16.5 23h5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="9.7" r="1" fill="#0F766E"/></svg>'
+export const FAVICON_URL = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`
+
+export const CONFIDENCE: Record<string, { key: string; tone: string }> = {
+  '已证实': { key: 'confidence.confirmed', tone: 'success' },
+  '推断': { key: 'confidence.inferred', tone: 'brand' },
+  '缺失': { key: 'confidence.missing', tone: 'muted' },
+}
+
+export const VERDICT: Record<string, { key: string; tone: string }> = {
+  '能接': { key: 'verdict.accept', tone: 'success' },
+  '有条件接': { key: 'verdict.conditional', tone: 'warn' },
+  '不能接': { key: 'verdict.reject', tone: 'danger' },
+}
+
+export const HEALTH: Record<string, { key: string; tone: string }> = {
+  '危险': { key: 'health.danger', tone: 'danger' },
+  '观察': { key: 'health.watch', tone: 'warn' },
+  '健康': { key: 'health.healthy', tone: 'success' },
+  '待核实': { key: 'health.unverified', tone: 'muted' },
+}
+
+export function formatMoney(cents: any): string {
+  if (cents === null || cents === undefined) return '—'
+  const sign = cents < 0 ? '-' : ''
+  const abs = Math.abs(cents)
+  const yuan = Math.floor(abs / 100)
+  const fen = abs % 100
+  const grouped = String(yuan).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${sign}¥${grouped}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
+}
+
+export function formatPct(bps: any): string {
+  if (bps === null || bps === undefined) return '—'
+  const abs = Math.abs(bps)
+  return `${bps < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}%`
+}
+
+export function formatDateTime(value: any): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleString()
+}
+
+export function flattenLocale(source: any, prefix = '', target: Record<string, string> = {}) {
+  for (const [key, value] of Object.entries(source)) {
+    const full = prefix === '' ? key : `${prefix}.${key}`
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) flattenLocale(value, full, target)
+    else target[full] = String(value)
+  }
+  return target
+}
+
+/** Pure UTC ISO-8601 week label (e.g. `2026-12-18` -> `W51`). */
+export function isoWeekOf(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate ?? ''))
+  if (match === null) return ''
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  const day = date.getUTCDay() || 7
+  date.setUTCDate(date.getUTCDate() + 4 - day)
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1))
+  const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7)
+  return `W${String(weekNo).padStart(2, '0')}`
+}
+
+/** Map margin basis points onto a `-10%..30%` 4-segment ruler with overflow flags. */
+export function rulerLayout({
+  baseMarginBps,
+  simMarginBps,
+  floorMarginBps,
+  targetMarginBps,
+}: {
+  baseMarginBps: number | null
+  simMarginBps: number | null
+  floorMarginBps: number
+  targetMarginBps: number
+}) {
+  const MIN = -1000
+  const MAX = 3000
+  const SPAN = MAX - MIN
+  const toPct = (bps: number) => Math.max(0, Math.min(100, ((bps - MIN) * 100) / SPAN))
+  const place = (bps: number | null) => {
+    if (bps === null || !Number.isFinite(bps)) return { present: false, percent: 0, clamped: null as 'low' | 'high' | null }
+    if (bps < MIN) return { present: true, percent: 0, clamped: 'low' as const }
+    if (bps > MAX) return { present: true, percent: 100, clamped: 'high' as const }
+    return { present: true, percent: toPct(bps), clamped: null as 'low' | 'high' | null }
+  }
+  return {
+    minBps: MIN,
+    maxBps: MAX,
+    zeroPercent: toPct(0),
+    floorPercent: toPct(floorMarginBps),
+    targetPercent: toPct(targetMarginBps),
+    base: place(baseMarginBps),
+    sim: place(simMarginBps),
+  }
+}
+
+export function healthNoRisksMessageKey(value: any) {
+  if (value === null || typeof value !== 'object') return null
+  if (value.opportunityTableRead !== true || !Number.isInteger(value.checkedCount) || value.checkedCount <= 0) return null
+  if (Array.isArray(value.attention) && value.attention.length > 0) return null
+  if (Array.isArray(value.needsVerification) && value.needsVerification.length > 0) return null
+  return 'noRisks'
+}
+
+export function primaryRiskOf(risks: any) {
+  const flagged = (Array.isArray(risks) ? risks : []).filter((risk) => risk?.state === '已发现')
+  return flagged.find((risk) => risk.confidence === '已证实') ?? flagged[0] ?? null
+}
+
+export function countPhrase(t: any, count: any, manyKey: any, oneKey: any) {
+  return `${count} ${t(count === 1 ? oneKey : manyKey)}`
+}
+
+export function evidenceKindKey(item: any) {
+  const kind = item?.kind
+  const verified = item?.verified !== false
+  if (kind === 'table') return verified ? 'evidenceKind.table' : 'evidenceKind.tableUnverified'
+  if (kind === 'snapshot') return verified ? 'evidenceKind.snapshot' : 'evidenceKind.snapshotUnverified'
+  return verified ? 'evidenceKind.documentVerified' : 'evidenceKind.documentUnverified'
+}
+
+export function coverageSegments(value: any) {
+  const figures = value?.figures ?? {}
+  const target = figures.targetCents
+  const signed = figures.signedCents
+  const high = figures.highConfidenceCents
+  if (typeof target !== 'number' || target <= 0 || typeof signed !== 'number' || typeof high !== 'number') return null
+  const signedPart = Math.max(0, Math.min(target, signed))
+  const likelyPart = Math.max(0, Math.min(target - signedPart, high))
+  return {
+    target,
+    signed: signedPart,
+    likely: likelyPart,
+    gap: Math.max(0, target - signedPart - likelyPart),
+  }
+}
+
+export function createUiPrimitives(React: any) {
+  const h = React.createElement
+
+  function Badge({ tone = 'neutral', children }: any) {
+    return h('span', { className: 'dbt-tag', 'data-tone': tone }, children)
+  }
+
+  function ConfidenceBadge({ value, t }: any) {
+    const item = CONFIDENCE[value]
+    return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
+  }
+
+  function HealthBadge({ value, t }: any) {
+    const item = HEALTH[value]
+    return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
+  }
+
+  function VerdictBadge({ value, t }: any) {
+    const item = VERDICT[value]
+    return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
+  }
+
+  function Icon({ name, size = 16 }: any) {
+    const paths: Record<string, [string, Record<string, any>][]> = {
+      book: [
+        ['path', { d: 'M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round' }],
+        ['path', { d: 'M12.5 6.5v23', stroke: 'currentColor', strokeWidth: 1.8 }],
+        ['path', { d: 'M16.5 13h7.5M16.5 18h7.5M16.5 23h5', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }],
+      ],
+      lock: [
+        ['rect', { x: 8, y: 16, width: 20, height: 15, rx: 3, stroke: 'currentColor', strokeWidth: 2 }],
+        ['path', { d: 'M12 16v-4a6 6 0 0 1 12 0v4', stroke: 'currentColor', strokeWidth: 2 }],
+      ],
+      info: [
+        ['circle', { cx: 18, cy: 18, r: 11, stroke: 'currentColor', strokeWidth: 2 }],
+        ['path', { d: 'M18 16v8M18 11.5v.5', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
+      ],
+      chevron: [
+        ['path', { d: 'm12 14 6 6 6-6', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' }],
+      ],
+      doc: [
+        ['path', { d: 'M10 7h10l6 6v17H10z', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round', fill: 'none' }],
+        ['path', { d: 'M20 7v6h6M14 19h10M14 23h7', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', fill: 'none' }],
+      ],
+      x: [
+        ['path', { d: 'm11 11 14 14M25 11 11 25', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', fill: 'none' }],
+      ],
+      sun: [
+        ['circle', { cx: 18, cy: 18, r: 6, stroke: 'currentColor', strokeWidth: 2 }],
+        ['path', { d: 'M18 6v3M18 27v3M6 18h3M27 18h3M9.5 9.5l2.2 2.2M24.3 24.3l2.2 2.2M26.5 9.5l-2.2 2.2M11.7 24.3l-2.2 2.2', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
+      ],
+      moon: [
+        ['path', { d: 'M24.5 22.5A10.5 10.5 0 0 1 13.5 11.5c0-1.9.5-3.7 1.4-5.2A11 11 0 1 0 29.7 21.1a10.4 10.4 0 0 1-5.2 1.4Z', stroke: 'currentColor', strokeWidth: 2, strokeLinejoin: 'round' }],
+      ],
+      arrow: [
+        ['path', { d: 'M8 18h18M20 12l6 6-6 6', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }],
+      ],
+      calendar: [
+        ['rect', { x: 7, y: 9, width: 22, height: 20, rx: 3, stroke: 'currentColor', strokeWidth: 2 }],
+        ['path', { d: 'M12 6v6M24 6v6M7 16h22', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
+      ],
+    }
+    const children = (paths[name] ?? []).map(([tag, attrs], index) => h(tag, { key: index, ...attrs }))
+    return h('svg', {
+      className: 'dbt-icon',
+      xmlns: 'http://www.w3.org/2000/svg',
+      width: size,
+      height: size,
+      viewBox: '0 0 36 36',
+      fill: 'none',
+      'aria-hidden': true,
+      focusable: 'false',
+    }, children)
+  }
+
+  return { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon }
+}

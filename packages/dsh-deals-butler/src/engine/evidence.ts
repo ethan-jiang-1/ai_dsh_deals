@@ -8,6 +8,36 @@ const VERIFIABLE_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.csv', '.jso
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024
 const INTERMEDIATE_SOURCE_FILES = new Set(Object.values(TABLE_SPECS).flatMap((spec) => [spec.file, xlsxFileOf(spec)]))
 
+export const EVIDENCE_ID_PATTERN = /^ev_[0-9a-f]{20}$/
+
+export function evidenceIdOf(evidence: any): string {
+  const parts = [
+    evidence.kind,
+    evidence.file,
+    evidence.locator ?? '',
+    evidence.excerpt ?? '',
+    evidence.sheet ?? '',
+    evidence.row ?? '',
+  ]
+  return `ev_${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 20)}`
+}
+
+export function decorateEvidenceIds(value: any, seen = new WeakSet()): void {
+  if (Array.isArray(value)) {
+    for (const item of value) decorateEvidenceIds(item, seen)
+    return
+  }
+  if (value === null || typeof value !== 'object' || seen.has(value)) return
+  seen.add(value)
+  if (
+    typeof value.kind === 'string' && typeof value.file === 'string'
+    && typeof value.excerpt === 'string' && typeof value.verified === 'boolean'
+  ) {
+    value.evidenceId = evidenceIdOf(value)
+  }
+  for (const child of Object.values(value)) decorateEvidenceIds(child, seen)
+}
+
 function clip(text: any, max = 700) {
   if (text.length <= max) return text
   return `${text.slice(0, max)}…`

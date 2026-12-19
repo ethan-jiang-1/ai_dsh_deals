@@ -74,7 +74,7 @@ if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
   console.error('--timeout-ms 必须是正数毫秒')
   process.exit(2)
 }
-const fixtureNames = new Set(['demo', 'empty-dir', 'missing-dir', 'missing-opportunities', 'missing-quotes'])
+const fixtureNames = new Set(['demo', 'empty-dir', 'missing-dir', 'missing-opportunities', 'missing-quotes', 'imperfect-reality'])
 const fixtureName = values.fixture ?? (values['data-dir'] === undefined && values.url === undefined ? 'demo' : undefined)
 if (fixtureName !== undefined && !fixtureNames.has(fixtureName)) {
   console.error(`未知 fixture：${fixtureName}（可用：${[...fixtureNames].join(', ')}）`)
@@ -117,6 +117,21 @@ function prepareFixture(name: any) {
   }
   if (name === 'missing-dir') return { dataDir: join(root, 'missing', '生意管家'), demo: false }
   cpSync(demoDataDir, dataRoot, { recursive: true })
+  if (name === 'imperfect-reality') {
+    mkdirSync(join(dataRoot, '财务'), { recursive: true })
+    writeFileSync(
+      join(dataRoot, '财务', '应收对账.csv'),
+      '期间,来源系统,会计应收余额,备注\n2026Q4,金蝶云星空,2450000,双轨对账演示\n',
+      'utf8',
+    )
+    mkdirSync(join(dataRoot, '原始资料', 'L1'), { recursive: true })
+    writeFileSync(
+      join(dataRoot, '原始资料', 'L1', '来源状态.json'),
+      JSON.stringify({ source: '邮箱与会议纪要导出', lastSyncAt: '2026-12-09T09:00:00Z', lastCoveredDate: '2026-12-09' }),
+      'utf8',
+    )
+    return { dataDir: dataRoot, demo: false }
+  }
   const remove = name === 'missing-opportunities'
     ? ['销售/商机表.csv', '销售/商机表.xlsx']
     : ['报价/报价单.csv', '报价/报价单.xlsx']

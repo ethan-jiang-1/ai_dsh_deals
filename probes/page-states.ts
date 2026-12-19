@@ -33,6 +33,18 @@ const cases = [
     expect: ['还没有读到生意数据', '没有找到可读的生意数据'],
     reject: ['本季缺口暂时算不出来'],
   },
+  {
+    fixture: 'missing-quotes',
+    args: ['--expand-all'],
+    expect: ['没有读到报价单', '未读到 报价/报价单.csv'],
+    reject: ['没有可计算的报价。', 'No quote can be computed.'],
+  },
+  {
+    fixture: 'imperfect-reality',
+    args: ['--expand-all'],
+    expect: ['L1 原始资料同步滞后', '金蝶云星空', '2,450,000'],
+    reject: ['演示数据'],
+  },
 ]
 
 let failed = false
@@ -67,4 +79,4 @@ for (const item of cases) {
   console.log(`page-states: ok — ${item.fixture} (${item.expect.join(' / ')})`)
 }
 if (failed) process.exitCode = 1
-else console.log('page-states: ok — missing-opportunities and empty-dir page states rendered from real harness fixtures')
+else console.log('page-states: ok — missing-opportunities, empty-dir, missing-quotes and imperfect-reality page states rendered from real harness fixtures')

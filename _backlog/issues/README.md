@@ -6,20 +6,17 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序以当前活跃计划卡为准：现行 V2 序列按 [V2 总计划](2026-12-19-00-v2-boss-harness-plan.md) 与文件名前缀 `00`（计划）、`01–04`（执行卡）编号；已归档的阶段一 `00/00a/01–08` 见 [阶段一计划](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 与 [_archived/settled_issues](../_archived/settled_issues/README.md)。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
+执行顺序以当前活跃计划卡为准：目前无活跃 issue（2026-12-19 V2 序列 `00–04` 与此前阶段一 `00/00a/01–08`、产品壳卡、Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)）。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
 
-| 卡 | 类型 | 状态 | 结论倾向 |
-|---|---|---|---|
-| [V2 总计划：老板的第一分钟（DSH 原生定制化 Harness）](2026-12-19-00-v2-boss-harness-plan.md) | Task | 等人拍板 | 现在做 |
-| [V2-01：报价内核单源（共享零依赖 quote-core.ts）](2026-12-19-01-v2-quote-core-shared-engine.md) | Task | 推敲中 | 现在做 |
-| [V2-02：老板第一分钟晨报与防自欺报价沙盒面板](2026-12-19-02-v2-boss-brief-and-quote-sandbox-ui.md) | Feature | 推敲中 | 现在做 |
-| [V2-03：会话上下文桥、结构化工具账本卡与右侧原文工作台](2026-12-19-03-v2-session-bridge-toolview-evidence-workbench.md) | Feature | 推敲中 | 现在做 |
-| [V2-04：外部工具默认拒绝只读守卫、定制口子与不完美现实态](2026-12-19-04-v2-readonly-guard-and-customization-ports.md) | Feature | 推敲中 | 现在做 |
-
-当前活跃 issue 为 V2 序列 `00–04`（执行顺序以 [V2 总计划](2026-12-19-00-v2-boss-harness-plan.md) 与文件名前缀为准）：`00` 处于 `等人拍板`（含 4 项决定点），`01–04` 处于 `推敲中`，活跃 `待落地` 卡仍为 `0` 张，全部尚未获实施授权。阶段一 00a/01–08、计划卡、2026-12-18 生意管家产品壳卡与 2026-12-19 Feature 防逃逸卡均已归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
+（当前无活跃 issue；活跃 `待落地` 卡 `0` 张。）
 
 ## 最近归档
 
+- [V2 总计划：老板的第一分钟（DSH 原生定制化 Harness）](../_archived/settled_issues/2026-12-19-00-v2-boss-harness-plan.md) — 已结；`01–04` 全部落地归档（Layer B 真实外接/改 preset/真实 `schedule` 保留独立授权门）
+- [V2-04：外部工具默认拒绝只读守卫、定制口子与不完美现实态](../_archived/settled_issues/2026-12-19-04-v2-readonly-guard-and-customization-ports.md) — 已结；Layer A 默认拒绝守卫（含 camelCase/`load_tools`）、`财务/应收对账.csv` 双轨对账、`来源状态.json` 滞后穿透与 DSH overlay YAML 导出
+- [V2-03：会话上下文桥、结构化工具账本卡与右侧原文工作台](../_archived/settled_issues/2026-12-19-03-v2-session-bridge-toolview-evidence-workbench.md) — 已结；`presentationMeta`、`tool.call.toolview`、`sidebarRight.openContent`、`workspaceBinding` 与草稿保护会话桥
+- [V2-02：老板第一分钟晨报与防自欺报价沙盒面板](../_archived/settled_issues/2026-12-19-02-v2-boss-brief-and-quote-sandbox-ui.md) — 已结；跨表警报卡、`-10%..30%` 动态标尺、防自欺报价沙盒、430px 停靠证据工作台与冷启动空态
+- [V2-01：报价内核单源（共享零依赖 quote-core.ts）](../_archived/settled_issues/2026-12-19-01-v2-quote-core-shared-engine.md) — 已结；零依赖 `quote-core.ts`/`rules-core.ts` 与 `tools/build-plugin.ts` 单文件打包
 - [Feature 防逃逸：把 24-bug Retro 变成测试资产、门禁与流程](../_archived/settled_issues/2026-12-19-feature-escape-prevention.md) — 已结；条款级合同—测试账 + 合同指纹、issue 逃逸面/反例走查硬门、非 demo 页面状态门、单 owner 与 Retro 回访
 - [生意管家产品壳：默认中文、双语界面、品牌与侧栏清理](../_archived/settled_issues/2026-12-18-bilingual-brand-harness-shell.md) — 已结；默认中文、品牌与侧栏清理、固定 UI 文案双语；英文引擎正文为已明示的未决边界
 - [阶段一计划：从框架到第一次可用的三问](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) — 已结；阶段一 00a/01–08 全部归档；真实数据/授权/真实用户 schedule 创建等列为未验证

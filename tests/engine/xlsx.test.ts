@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -165,6 +165,7 @@ test('demo tables as xlsx produce the same three-question snapshot and xlsx evid
     const expected = await buildHomeSnapshot(DEMO, { asOf: AS_OF })
     for (const spec of Object.values(TABLE_SPECS)) {
       const csvPath = join(data, spec.file)
+      if (!existsSync(csvPath)) continue
       const parsed = parseCsv(readFileSync(csvPath, 'utf8'))
       const rows = [
         { rowNumber: 1, values: parsed.headers },

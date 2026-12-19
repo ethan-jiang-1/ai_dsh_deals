@@ -24,4 +24,4 @@ V0.1 增加一个 owner-only 的精确只读 HTTP 资源路由 `/deals-butler/sn
 
 V0.1 已用单一公司数据目录和 `DEALS_DATA_DIR` 统一首页 Host 路由与会话 `deals_*` 工具的共同默认（见 [V0.1 单一公司数据目录](2026-12-17-single-company-data-directory.md)）；只设置 Host `dataDir` 而未镜像 preset/环境变量时仍可能不一致，文档与 `deals_*` 返回的数据目录用于核对。面板把完整数据目录放在「数据与口径」里。
 
-路由的 owner 校验是临时安全边界，不替代未来完整的权限模型。若以后需要动作、权限细分或更多 Host 数据，重新评估会话级面板或 Typert Remote，不把只读路由无边界扩张。
+路由的 owner 校验是临时安全边界，不替代未来完整的权限模型。V2-02 在同一只读快照之上增加了通用 `crossBrief` 与 `effectiveRules` 输出，并保持客户端沙盒完全无状态（见 [浏览器端无状态报价沙盒与共享零依赖核心](2026-12-19-client-stateless-quote-sandbox.md)）。若以后需要动作、权限细分或更多 Host 数据，重新评估会话级面板或 Typert Remote，不把只读路由无边界扩张。

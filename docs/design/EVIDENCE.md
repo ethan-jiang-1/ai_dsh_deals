@@ -22,7 +22,7 @@
 - **document**：原始资料文件（当前支持 `.md` / `.markdown` / `.txt` / `.csv` / `.json`）；必须经过摘录校验。L1 本地导出（`原始资料/L1/`）的文档证据用 `第 N 段` 定位，整段摘录；其信号/互动类型由固定关键词规则派生，来源清单会显示 `origin: l1`。
 - **snapshot**：本地周快照的一个商机条目；`locator` 为 `opportunities.<商机ID>`，`verified: true`。
 
-首页快照会在每条证据对象上附加不透明 `evidenceId`（由来源坐标派生，见 [打开原文](#打开原文)）；工具输出不附加。`evidenceId` 不是权限令牌。
+首页快照会在每条证据对象上附加不透明 `evidenceId`（由来源坐标派生，见 [打开原文](#打开原文)）；`deals_overview` / `deals_health` / `deals_quote` 的 `output.presentationMeta` 复用同一 `evidenceIdOf`（摘录 ≤ 160 字符、芯片 ≤ 12 个）并在非默认目录时标 `evidenceRouteCompatible: false`。`evidenceId` 不是权限令牌。
 
 ## 原文摘录怎么校验
 
@@ -45,7 +45,7 @@
 - `table`：返回原表该行的表头与值；表格读不到或定位行不存在时给原因。
 - `snapshot`：返回快照中的对应商机条目（解析失败时显示原始文本）。
 - 失败码包括 `INVALID_EVIDENCE_ID`、`EVIDENCE_NOT_FOUND`、`EVIDENCE_SOURCE_UNAVAILABLE`、`EVIDENCE_ROW_NOT_FOUND`、`EVIDENCE_KIND_UNSUPPORTED`；错误响应带原因，不伪装成功。
-- 证据抽屉内原地展开只读预览并保留摘录/定位，不跳走当前简报；点击不落点击率。xlsx 表格证据按原表行读取（见 DATA-CONTRACT 的支持矩阵）；L1 本地导出按文档原文读取；远程来源仍待后续连接器。
+- 证据抽屉内原地展开只读预览并保留摘录/定位，不跳走当前简报；会话 `tool.call.toolview` 仅在 `evidenceRouteCompatible: true` 时通过 `sidebarRight.openContent` 打开右栏瞬态证据标签，页面刷新后无参数时明确提示重新点击，不渲染空白页。点击不落点击率。xlsx 表格证据按原表行读取（见 DATA-CONTRACT 的支持矩阵）；L1 本地导出按文档原文读取；远程来源仍待后续连接器。
 
 ## 置信度三级
 

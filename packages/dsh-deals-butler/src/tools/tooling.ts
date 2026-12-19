@@ -1,17 +1,32 @@
+import { readFileSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import { normalizeAsOf } from '../engine/dates.ts'
+import { evaluateGuardDecision, normalizeGuardPolicy, type ReadonlyGuardPolicy } from '../engine/guard-policy.ts'
 import { runHealth } from '../engine/health.ts'
 import { runOverview } from '../engine/overview.ts'
 import { runQuotes } from '../engine/quote.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
 import { renderHealth, renderOverview, renderQuotes, renderScan, renderSnapshot } from './render.ts'
+import { buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'
 
 const READ_TOOLS = new Set(['read', 'read_image'])
 const SEARCH_TOOLS = new Set(['glob', 'grep'])
-const MUTATING_TOOLS = new Set(['write', 'edit', 'apply_patch'])
+
+function loadGuardPolicy(config: any): ReadonlyGuardPolicy {
+  if (config?.readonlyGuardPolicy && typeof config.readonlyGuardPolicy === 'object') {
+    return normalizeGuardPolicy(config.readonlyGuardPolicy)
+  }
+  const dir = defaultConfiguredDir(config)
+  try {
+    const raw = readFileSync(resolve(dir, 'readonly-guard-policy.json'), 'utf8')
+    return normalizeGuardPolicy(JSON.parse(raw))
+  } catch {
+    return { allowedMcpTools: [], allowedMcpResourceServers: [] }
+  }
+}
 
 function requestedReadPath(toolName: any, args: any) {
   if (args === null || typeof args !== 'object' || Array.isArray(args)) return undefined
@@ -34,11 +49,11 @@ function requestedReadPath(toolName: any, args: any) {
  *
  * @param {any} ctx
  */
-export function createReadBoundaryGuard(ctx: any) {
+export function createReadBoundaryGuard(ctx: any, config: any = {}) {
+  const policy = loadGuardPolicy(config)
   return (exec: any) => {
-    if (MUTATING_TOOLS.has(exec.name)) {
-      return `此 preset 是只读的；${exec.name} 未启用，调用被拒绝。`
-    }
+    const decision = evaluateGuardDecision(exec.name, exec.arguments, policy)
+    if (decision !== null) return decision
     if (!READ_TOOLS.has(exec.name) && !SEARCH_TOOLS.has(exec.name)) return undefined
     const session = exec.agent?.session
     let workspace
@@ -125,7 +140,15 @@ function textResult(text: any) {
   return [{ type: 'text', text }]
 }
 
-function readTool({ name, description, parameters, render, run, allowed, concurrencySafe = true }: any) {
+function defaultConfiguredDir(config: any): string {
+  const configured = typeof config?.dataDir === 'string' ? config.dataDir.trim() : ''
+  if (configured !== '') return isAbsolute(configured) ? resolve(configured) : resolve(process.cwd(), configured)
+  const env = typeof process.env.DEALS_DATA_DIR === 'string' ? process.env.DEALS_DATA_DIR.trim() : ''
+  if (env !== '') return isAbsolute(env) ? resolve(env) : resolve(process.cwd(), env)
+  return resolve(process.cwd(), '生意管家')
+}
+
+function readTool({ name, description, parameters, render, presentationMeta, run, allowed, concurrencySafe = true }: any) {
   return {
     name,
     description,
@@ -133,6 +156,7 @@ function readTool({ name, description, parameters, render, run, allowed, concurr
     output: {
       schema: { type: 'object' },
       render: (_args: any, value: any) => textResult(render(value)),
+      ...(typeof presentationMeta === 'function' ? { presentationMeta } : {}),
     },
     ...(concurrencySafe ? { isConcurrencySafe: () => true } : {}),
     async execute(args: any, exec: any) {
@@ -149,7 +173,13 @@ function readTool({ name, description, parameters, render, run, allowed, concurr
  */
 export function registerTools(ctx: any, config = {}) {
   const register = (tool: any) => ctx.tools.register(tool)
-  ctx.tools.guard(createReadBoundaryGuard(ctx))
+  const rootByResult = new WeakMap<object, string>()
+  const defaultDir = defaultConfiguredDir(config)
+  const rememberRoot = <T>(result: T, root: string): T => {
+    if (result !== null && typeof result === 'object') rootByResult.set(result as object, root)
+    return result
+  }
+  ctx.tools.guard(createReadBoundaryGuard(ctx, config))
 
   register(readTool({
     name: 'deals_scan',
@@ -181,12 +211,18 @@ export function registerTools(ctx: any, config = {}) {
       additionalProperties: false,
     },
     render: renderOverview,
+    presentationMeta: (args: any, value: any) => buildOverviewMeta(
+      args,
+      value,
+      (value && rootByResult.get(value)) ?? defaultDir,
+      defaultDir,
+    ),
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
-      return runOverview(root, {
+      return rememberRoot(await runOverview(root, {
         asOf: optionalString(args, 'asOf'),
         quarter: optionalString(args, 'quarter'),
-      })
+      }), root)
     },
   }))
 
@@ -204,6 +240,12 @@ export function registerTools(ctx: any, config = {}) {
       additionalProperties: false,
     },
     render: renderHealth,
+    presentationMeta: (args: any, value: any) => buildHealthMeta(
+      args,
+      value,
+      (value && rootByResult.get(value)) ?? defaultDir,
+      defaultDir,
+    ),
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const opportunityId = optionalString(args, 'opportunityId')
@@ -211,7 +253,7 @@ export function registerTools(ctx: any, config = {}) {
       if (opportunityId !== undefined && result.opportunityTableRead && result.requestedOpportunityFound === false) {
         throw new Error(`未找到商机 ${opportunityId}`)
       }
-      return result
+      return rememberRoot(result, root)
     },
   }))
 
@@ -229,6 +271,12 @@ export function registerTools(ctx: any, config = {}) {
       additionalProperties: false,
     },
     render: renderQuotes,
+    presentationMeta: (args: any, value: any) => buildQuoteMeta(
+      args,
+      value,
+      (value && rootByResult.get(value)) ?? defaultDir,
+      defaultDir,
+    ),
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const quoteId = optionalString(args, 'quoteId')
@@ -236,7 +284,7 @@ export function registerTools(ctx: any, config = {}) {
       if (quoteId !== undefined && result.quotesTableRead && result.requestedQuoteFound === false) {
         throw new Error(`未找到报价 ${quoteId}`)
       }
-      return result
+      return rememberRoot(result, root)
     },
   }))
 

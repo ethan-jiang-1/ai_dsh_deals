@@ -116,7 +116,8 @@ export function apply(ctx: any, config = {}) {
         })
         const hasReadableData = [payload.overview, payload.health, payload.quotes].some((section) =>
           (section?.sources?.read ?? []).some((source: any) =>
-            source.kind === 'table' || (source.kind === 'document' && source.origin === 'l1')))
+            (source.kind === 'table' && !String(source.file ?? '').startsWith('财务/应收对账.'))
+            || (source.kind === 'document' && source.origin === 'l1')))
         if (!hasReadableData) {
           return jsonResponse({
             ok: false,
@@ -125,7 +126,14 @@ export function apply(ctx: any, config = {}) {
             message: '没有找到可读的生意数据；把包含 销售/ 表格的「生意管家」文件夹放到数据目录，或检查配置的数据目录。',
           })
         }
-        return jsonResponse({ ok: true, ...payload })
+        const envDataDir = typeof process.env.DEALS_DATA_DIR === 'string' && process.env.DEALS_DATA_DIR.trim() !== ''
+        const configDataDir = typeof (config as any)?.dataDir === 'string' && (config as any).dataDir.trim() !== ''
+        const workspaceBinding = {
+          dataDir,
+          sharedViaEnv: envDataDir || configDataDir,
+          expectedWorkspaceDir: dirname(dataDir),
+        }
+        return jsonResponse({ ok: true, workspaceBinding, ...payload })
       } catch (error) {
         return jsonResponse({
           ok: false,
