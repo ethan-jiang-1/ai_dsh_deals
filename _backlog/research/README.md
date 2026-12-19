@@ -49,7 +49,7 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| [老板的第一分钟：第二版生意管家 UX/UI 研究](boss-first-minute/README.md) | 一手研究、企业接入边界与可打开的离线四页原型；含验收和未验收范围 |
+| [老板的第一分钟：第二版生意管家 UX/UI 研究](boss-first-minute/README.md) | 前作独立审计、中国中小 To B 接入架构、DSH 原生 V2 蓝图与直连真实引擎离线原型（含 4 个定制口子）；已产出 V2 00–04 顺序卡 |
 
 归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 

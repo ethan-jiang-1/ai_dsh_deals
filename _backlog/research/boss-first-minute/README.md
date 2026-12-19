@@ -5,35 +5,45 @@ opened: 2026-12-18
 
 # 老板的第一分钟：第二版生意管家 UX/UI 研究
 
-> 状态：调研中 ｜ 问题：要让第二版老板体验成立，需要哪些有依据的判断、哪些外部资料与准入，DSH 如何串起不同来源？怎样先证明一件真实的活做通，再打磨界面？ ｜ 消费者：2026-12-18 用户直派第二版 UX/UI 原型与数据边界研究；本题不授权装 MCP、改预设/数据合同或建立实际定时任务，不是第二版已落地或已通过真人测试的声明。 ｜ 产出的卡：—（结论、原型和验收边界都在本目录） ｜ 结论：已产出四页离线可交互研究原型：先核范围，再单独核新增费用，不让旧试算替新假设背书。模型、类型、六组引擎对照、Chrome 真实键鼠路径与截图已按 12-19 记录检查；真实接入、全量无障碍与真人验证未做，研究题保持调研中。
+> 状态：调研中 ｜ 问题：要让第二版老板体验成立，需要哪些有依据的判断、哪些外部资料与准入，DSH 如何串起不同来源？怎样先证明一件真实的活做通，再打磨界面？ ｜ 消费者：[V2 总计划 00](../../issues/2026-12-19-00-v2-boss-harness-plan.md) 及执行卡 `01–04`（待用户拍板，尚未获实施授权；本题不授权装 MCP、改预设/数据合同或建立实际定时任务） ｜ 产出的卡：[00 V2 总计划](../../issues/2026-12-19-00-v2-boss-harness-plan.md) · [01 报价内核单源](../../issues/2026-12-19-01-v2-quote-core-shared-engine.md) · [02 晨报与沙盒面板](../../issues/2026-12-19-02-v2-boss-brief-and-quote-sandbox-ui.md) · [03 会话桥与证据工作台](../../issues/2026-12-19-03-v2-session-bridge-toolview-evidence-workbench.md) · [04 只读守卫与定制口子](../../issues/2026-12-19-04-v2-readonly-guard-and-customization-ports.md) ｜ 结论：2026-12-19 已完成前作独立审计、V2 原型六轮加固（真实引擎快照、4 个定制扩展口子与真实 DSH 0.3.0-rc.4 CLI `--dump-config` 校验）及 16 张截图目视签收，旧噪点已清理并产出 V2 顺序卡 `00–04`。正式插件迁移、真实外部接入、全量无障碍与真人验证待做，研究题保持调研中。
 
-**先打开这个：[第二版离线原型 HTML](prototype/review.html)。** 单文件、虚构资料，无需服务器；刷新重置。下面是给下一个 agent 和人来读的地图。
+**先打开这个（V2 终版研究原型）：[prototype-v2/boss-harness-v2.html](prototype-v2/boss-harness-v2.html)**（单文件、零外部请求、56 份真实引擎验证原件内嵌，浅/深双主题，刷新重置）。
 
 ## 从这里进入
 
 | 你要做什么 | 先读什么 |
 |---|---|
-| 另一个 agent 要独立 review | [给下一位复核者的任务单](2026-12-19-reviewer-brief.md)：阅读顺序、优先挑战点、复验命令、发现报告格式。 |
-| 理解为什么这样选、状态模型与不变量 | [设计说明](2026-12-19-design-notes.md)：四页主线、草稿/保存/待核、来源边界、单位与公式、已知简化。 |
-| 核验结果、看红队反证怎么被修 | [2026-12-19 决策、红蓝反证与验收边界](2026-12-19-boss-first-minute-review.md)。 |
-| 打开、使用或重建原型 | [原型说明](prototype/README.md) → [review.html](prototype/review.html)（约 49 KB，生成物）。 |
-| 追理论依据、外部一手来源和中国场景研究 | [2026-12-18 研究长文](2026-12-18-boss-first-minute.md)。它是 12-18 的研究阶段稿件，不是当前实现或最终口径；与现行代码/12-19 记录冲突时以后者为准。 |
+| 看独立审计结论、中国中小 To B 真实接入架构、DSH 0.3.0-rc.4 蓝图、红蓝对抗实录与一手外部来源 | [2026-12-19 独立审计与 V2 蓝图](2026-12-19-independent-audit-and-v2-blueprint.md)（主文档） |
+| 打开、使用或重建 V2 原型 | [prototype-v2/README.md](prototype-v2/README.md) → [boss-harness-v2.html](prototype-v2/boss-harness-v2.html) |
+| 看正式 V2 落地计划与顺序卡 | [00 V2 总计划](../../issues/2026-12-19-00-v2-boss-harness-plan.md)（含 4 项待拍板） |
 
-## 文件地图
+## 产出的 V2 顺序卡（00 → 04）
 
-- `prototype/scenario.ts`：唯一虚构报价样本，含 92 个整数人天、元分与基点。
-- `prototype/core.ts`：`calc`、`createModel` 和所有状态转换；没有真实接口。
-- `prototype/view.ts`：四页 DOM/样式与交互；只调用 `core` 的公开方法。
-- `prototype/interface.ts`：底层样式；`package.ts`：生成单文件；`review.html`：可打开的产物。
-- `prototype/check/semantics.ts` / `typecheck.ts` / `core-diff.ts` / `trial.ts`：模型、类型、纯函数对照与真实浏览器验收。
-- `prototype/screenshots/v2-*.png`：最后重跑的 1440 和 390 宽截图，不是无障碍证明。
+| 序号 | 卡片 | 状态 | 必读蓝图段落 | 原型参考文件与关键截图 |
+|---|---|---|---|---|
+| 00 | [V2 总计划：老板的第一分钟](../../issues/2026-12-19-00-v2-boss-harness-plan.md) | `等人拍板` | [按执行卡快速导航](2026-12-19-independent-audit-and-v2-blueprint.md#按执行卡快速导航0004-速查) · [§3.2 工程拍板](2026-12-19-independent-audit-and-v2-blueprint.md#32-迁入-packagesdsh-deals-butler-的-4-个关键工程架构拍板) | [prototype-v2/README.md](prototype-v2/README.md) · [boss-harness-v2.html](prototype-v2/boss-harness-v2.html) |
+| 01 | [报价内核单源（共享零依赖 quote-core.ts）](../../issues/2026-12-19-01-v2-quote-core-shared-engine.md) | `推敲中` | [§1.3 算术 Bug](2026-12-19-independent-audit-and-v2-blueprint.md#13-前作代码中实证存在的-4-个算术逻辑-bug已查源码行号) · [§3.2 #1](2026-12-19-independent-audit-and-v2-blueprint.md#32-迁入-packagesdsh-deals-butler-的-4-个关键工程架构拍板) · [§四 第四轮](2026-12-19-independent-audit-and-v2-blueprint.md#第四轮深度自审捕获与修复实录逐行审查发现-11-项问题全部闭环) | [quote-engine.ts](prototype-v2/quote-engine.ts) · [build.ts](prototype-v2/build.ts) · [diff-engine.ts](prototype-v2/check/diff-engine.ts) |
+| 02 | [老板第一分钟晨报与防自欺报价沙盒面板](../../issues/2026-12-19-02-v2-boss-brief-and-quote-sandbox-ui.md) | `推敲中` | [§1.2 方向失误](2026-12-19-independent-audit-and-v2-blueprint.md#12-六大方向性失误为什么前作不能作为-v2-产品方向) · [§三 原生蓝图](2026-12-19-independent-audit-and-v2-blueprint.md#三dsh-030-rc4-原生定制化-harness-v2-蓝图) · [§四 第三轮](2026-12-19-independent-audit-and-v2-blueprint.md#第三轮视觉红蓝终审捕获与修复实录逐张目视-8-张真实截图) | [cross-links.ts](prototype-v2/cross-links.ts) · [styles.ts](prototype-v2/styles.ts) · [app.ts](prototype-v2/app.ts) · [red-team-e2e.ts](prototype-v2/check/red-team-e2e.ts) · [brief-light](prototype-v2/screenshots/v2-brief-light.png) · [quote-ruler](prototype-v2/screenshots/v2-quote-ruler.png) · [quote-sandbox](prototype-v2/screenshots/v2-quote-sandbox.png) · [empty-coldstart](prototype-v2/screenshots/v2-empty-coldstart.png) |
+| 03 | [会话上下文桥、结构化工具账本卡与右侧原文工作台](../../issues/2026-12-19-03-v2-session-bridge-toolview-evidence-workbench.md) | `推敲中` | [§三 原生蓝图](2026-12-19-independent-audit-and-v2-blueprint.md#三dsh-030-rc4-原生定制化-harness-v2-蓝图) · [§3.2 #2–#3](2026-12-19-independent-audit-and-v2-blueprint.md#32-迁入-packagesdsh-deals-butler-的-4-个关键工程架构拍板) | [cross-links.ts](prototype-v2/cross-links.ts) · [app.ts](prototype-v2/app.ts) · [draft-guard](prototype-v2/screenshots/v2-session-draft-guard.png) · [toolcard](prototype-v2/screenshots/v2-session-toolcard.png) · [rhythm](prototype-v2/screenshots/v2-rhythm.png) |
+| 04 | [外部工具默认拒绝只读守卫、定制口子与不完美现实态](../../issues/2026-12-19-04-v2-readonly-guard-and-customization-ports.md) | `推敲中` | [§二 接入架构](2026-12-19-independent-audit-and-v2-blueprint.md#二中国中小-to-b-企业真实数据现实与四层只读接入架构) · [§3.3 扩展口子](2026-12-19-independent-audit-and-v2-blueprint.md#33-面向下游定制的-4-个标准扩展口子customization-seams) · [§四 第六轮](2026-12-19-independent-audit-and-v2-blueprint.md#第六轮反复推敲与真实-dsh-030-rc4-cli-核验加固) | [extensibility.ts](prototype-v2/extensibility.ts) · [diff-engine.ts](prototype-v2/check/diff-engine.ts) · [imperfect-brief](prototype-v2/screenshots/v2-imperfect-brief.png) · [connectors-studio](prototype-v2/screenshots/v2-connectors-studio.png) · [rules-export](prototype-v2/screenshots/v2-rules-export.png) |
+
+## 材料
+
+| 文件 / 资产 | 作用 | 日期 |
+|---|---|---|
+| [2026-12-19-independent-audit-and-v2-blueprint.md](2026-12-19-independent-audit-and-v2-blueprint.md) | **主蓝图文档**：前作审计、中国中小 To B 接入架构、DSH 0.3.0-rc.4 原生 V2 蓝图、4 个定制口子、六轮对抗实录与一手外部来源表 | 2026-12-19 |
+| [prototype-v2/README.md](prototype-v2/README.md) | V2 离线原型说明、重建/验证命令与「迁入正式插件对照与避坑表」 | 2026-12-19 |
+| [prototype-v2/boss-harness-v2.html](prototype-v2/boss-harness-v2.html) | 单文件离线研究原型（452,323 字节，严格 CSP，内嵌 56 份真实引擎验证原件） | 2026-12-19 |
+| [prototype-v2/extract-snapshot.ts](prototype-v2/extract-snapshot.ts) · [generated-data.ts](prototype-v2/generated-data.ts) | 调用真实 `buildHomeSnapshot` / `readOriginalEvidence` / `loadRules` 提取快照与原件 | 2026-12-19 |
+| [prototype-v2/quote-engine.ts](prototype-v2/quote-engine.ts) · [cross-links.ts](prototype-v2/cross-links.ts) · [extensibility.ts](prototype-v2/extensibility.ts) | 零依赖 BigInt 报价引擎、跨模块联表/剧本与 4 个标准扩展口子 | 2026-12-19 |
+| [prototype-v2/styles.ts](prototype-v2/styles.ts) · [app.ts](prototype-v2/app.ts) · [build.ts](prototype-v2/build.ts) | 浅/深双主题样式、交互视图渲染与单文件 TS 构建器 | 2026-12-19 |
+| [prototype-v2/check/typecheck.ts](prototype-v2/check/typecheck.ts) · [diff-engine.ts](prototype-v2/check/diff-engine.ts) · [red-team-e2e.ts](prototype-v2/check/red-team-e2e.ts) | 严格类型检查、真实引擎/DSH CLI 差分测试与 Chrome CDP 9 段端到端断言 | 2026-12-19 |
+| [prototype-v2/screenshots/](prototype-v2/screenshots/) | 16 张真实视口 PNG 截图（全部已完成第六轮目视复验签收） | 2026-12-19 |
+
+*已清理（2026-12-19，Git 历史保留）*：旧 `prototype/`（Q-014B 孤立原型）、`2026-12-18-boss-first-minute.md`、`2026-12-19-design-notes.md`、`2026-12-19-boss-first-minute-review.md`、`2026-12-19-reviewer-brief.md`。
 
 ## 已验证与边界（摘要）
 
-- **已验证**：2026-12-19 最后运行，模型语义 12 项通过、严格类型 0 错误、六组同参数成本与既有 `computeQuoteCosts` 一致、Chrome 键鼠 7 段 `RUN_OK`（0 脚本异常、0 外部请求）、390px 无横向溢出；`pnpm backlog:verify`、`pnpm verify` 通过。详见[验收表](2026-12-19-boss-first-minute-review.md)。
-- **不是**：正式 DSH 产品、真实企业接入、可对外使用的报价、可审批/可记账的系统、真人测试或采购结论。没有改正式预设、数据合同、共享账号、公司记录或报价引擎；没有提交、推送、发信或安装新的依赖。
-- **仍缺**：真实老板完成任务的证据、完整键盘/读屏/对比度/跨浏览器验收、真实数据/权限/审计接入、多种单据与全部边界输入。
-
-## 来源与过程
-
-研究路径、理论/官方来源与行业判断见 [2026-12-18 长文](2026-12-18-boss-first-minute.md) 及其脚注（仍保留当时的不确定性与未实施方案）；实现取舍与最终验收见 [2026-12-19-design-notes.md](2026-12-19-design-notes.md) 与 [12-19 记录](2026-12-19-boss-first-minute-review.md)。实现经过多轮可证缺陷反证，失败试验文件已清理；不再保留可被误认作当前交付的旧 HTML。
+- **V2 已验证（2026-12-19，第六轮加固与目视复验签收）**：`build.ts` 通过 `loadRules(DATA_DIR)` 生成 452,323 字节离线 HTML（56 份已核对原件）；`typecheck.ts` 0 错误；`diff-engine.ts` 7/7 通过（含 28 组报价零误差、`规则.json` 经真实 `mergeRules()` 零告警回环、默认拒绝只读白名单、M1 `highConfidenceMinBps` 到分对齐、明文密钥阻断、以及真实 `dsh --profile web --patch <tmp> --dump-config` 只读校验通过）；`red-team-e2e.ts` 9/9 段通过（`errors: 0`、`remoteRequests: 0`、16 张真实截图已全部目视签收、390px 零横向溢出）。
+- **不是**：正式 DSH 插件落地、真实企业连接器/MCP 网络连通、远端 LLM 调用、可对外报价/审批/记账系统或真人测试结论。未改 `packages/`、`presets/*.patch.yml`、`docs/`、`checks/`、`tests/`、`tools/` 或任何 DSH profile，未提交、未推送。
+- **仍缺**：正式插件迁移（`00–04` 待拍板与实施）、真实数据源/授权实测、真人老板任务实测、完整键盘/读屏/对比度/跨浏览器无障碍验收。

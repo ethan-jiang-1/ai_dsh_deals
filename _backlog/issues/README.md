@@ -6,12 +6,17 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序以 [阶段一计划](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 为准；阶段一执行卡按 `00` 计划、`01–08` 编号。已完成的 `00a` 与 `01` 已归档；已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
+执行顺序以当前活跃计划卡为准：现行 V2 序列按 [V2 总计划](2026-12-19-00-v2-boss-harness-plan.md) 与文件名前缀 `00`（计划）、`01–04`（执行卡）编号；已归档的阶段一 `00/00a/01–08` 见 [阶段一计划](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 与 [_archived/settled_issues](../_archived/settled_issues/README.md)。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
+| [V2 总计划：老板的第一分钟（DSH 原生定制化 Harness）](2026-12-19-00-v2-boss-harness-plan.md) | Task | 等人拍板 | 现在做 |
+| [V2-01：报价内核单源（共享零依赖 quote-core.ts）](2026-12-19-01-v2-quote-core-shared-engine.md) | Task | 推敲中 | 现在做 |
+| [V2-02：老板第一分钟晨报与防自欺报价沙盒面板](2026-12-19-02-v2-boss-brief-and-quote-sandbox-ui.md) | Feature | 推敲中 | 现在做 |
+| [V2-03：会话上下文桥、结构化工具账本卡与右侧原文工作台](2026-12-19-03-v2-session-bridge-toolview-evidence-workbench.md) | Feature | 推敲中 | 现在做 |
+| [V2-04：外部工具默认拒绝只读守卫、定制口子与不完美现实态](2026-12-19-04-v2-readonly-guard-and-customization-ports.md) | Feature | 推敲中 | 现在做 |
 
-当前没有活跃 issue；阶段一 00a/01–08、计划卡、2026-12-18 生意管家产品壳卡与 2026-12-19 Feature 防逃逸卡均已归档。已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
+当前活跃 issue 为 V2 序列 `00–04`（执行顺序以 [V2 总计划](2026-12-19-00-v2-boss-harness-plan.md) 与文件名前缀为准）：`00` 处于 `等人拍板`（含 4 项决定点），`01–04` 处于 `推敲中`，活跃 `待落地` 卡仍为 `0` 张，全部尚未获实施授权。阶段一 00a/01–08、计划卡、2026-12-18 生意管家产品壳卡与 2026-12-19 Feature 防逃逸卡均已归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。
 
 ## 最近归档
 
@@ -34,7 +39,7 @@
 
 ## 写一张卡
 
-文件名为 `YYYY-MM-DD-<slug>.md`。阶段一活跃卡在日期后编号：`00` 计划、`00a` 并行规则 gate、`01–08` 执行卡（如 `2026-12-17-01-<slug>.md`）；序号与完成顺序以 [阶段一计划](../_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 为准。设计/汇总输入并入研究或已有执行卡后归档，不留在活跃区。开头先让下一位读者知道：解决什么、现在什么情况、还缺什么、下一步是什么。讨论中的事实、假设和建议分别写清。
+文件名为 `YYYY-MM-DD-<slug>.md`。有序序列的活跃卡在日期后编号（如当前 V2 序列 `00` 总计划 + `01–04` 执行卡，历史阶段一为 `00/00a/01–08`）；序号与依赖顺序以对应总计划卡为准。设计/汇总输入并入研究或已有执行卡后归档，不留在活跃区。开头先让下一位读者知道：解决什么、现在什么情况、还缺什么、下一步是什么。讨论中的事实、假设和建议分别写清。
 
 `Feature` 表示可观察行为会变，`Task` 表示要交出代码、文档、配置或结论；还分不清就写 `未定`。新卡参考骨架：
 
