@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { classifyLinkAccessPage, parseLinkAccessProbeOptions } from '../../probes/link-access-diagnostics.ts'
+import { classifyLinkAccessPage, isLoadedLandingPage, parseLinkAccessProbeOptions } from '../../probes/link-access-diagnostics.ts'
 
 test('link-access probe options take a live URL plus optional screenshot, Firefox path and keep flags', () => {
   const options = parseLinkAccessProbeOptions([
@@ -25,6 +25,13 @@ test('link-access probe tells apart the DSH 403 fence, the landing page, a login
   assert.equal(classifyLinkAccessPage('Business butler\nThis week\'s three questions'), 'landing')
   assert.equal(classifyLinkAccessPage('Connect to this Host\nUse one of the methods below to sign in.'), 'login')
   assert.equal(classifyLinkAccessPage('404 not found'), 'other')
+})
+
+test('a loading shell is not a loaded landing page for the screenshot evidence', () => {
+  assert.equal(isLoadedLandingPage('生意管家\n本周三问\n正在读取本地数据...'), false)
+  assert.equal(isLoadedLandingPage('生意管家\n本周三问\n钱够不够'), true)
+  assert.equal(isLoadedLandingPage('Business butler\nIs the quarter covered?'), true)
+  assert.equal(isLoadedLandingPage('forbidden'), false)
 })
 
 test('the Firefox link-access probe is wired into the workspace scripts and probes README', () => {

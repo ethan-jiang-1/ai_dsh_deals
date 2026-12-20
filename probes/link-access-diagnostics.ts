@@ -64,3 +64,10 @@ export function classifyLinkAccessPage(text: string): LinkAccessPageKind {
   if (trimmed.includes('生意管家') || trimmed.includes('本周三问') || /Business butler|This week's three questions/i.test(trimmed)) return 'landing'
   return 'other'
 }
+
+/** True only after the brief itself rendered, not while the loading shell is still visible. */
+export function isLoadedLandingPage(text: string): boolean {
+  const raw = String(text)
+  if (classifyLinkAccessPage(raw) !== 'landing') return false
+  return raw.includes('钱够不够') || raw.includes('Is the quarter covered?')
+}

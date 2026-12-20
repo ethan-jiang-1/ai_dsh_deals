@@ -25,7 +25,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { classifyLinkAccessPage, parseLinkAccessProbeOptions, type LinkAccessPageKind } from './link-access-diagnostics.ts'
+import { classifyLinkAccessPage, isLoadedLandingPage, parseLinkAccessProbeOptions, type LinkAccessPageKind } from './link-access-diagnostics.ts'
 import { redactToken } from './page-diagnostics.ts'
 
 const options = parseLinkAccessProbeOptions(process.argv.slice(2))
@@ -94,15 +94,20 @@ async function capture(context: string, name: string): Promise<void> {
   writeFileSync(join(screenshotDir, name), Buffer.from(data, 'base64'))
 }
 
-async function waitForLanding(context: string, attempts = 40): Promise<LinkAccessPageKind | undefined> {
-  let kind: LinkAccessPageKind | undefined
+async function waitForLanding(context: string, attempts = 60): Promise<LinkAccessPageKind | undefined> {
   for (let index = 0; index < attempts; index += 1) {
+    let text: string
     try {
-      kind = classifyLinkAccessPage(await pageText(context))
+      text = await pageText(context)
     } catch {
-      kind = undefined
+      await sleep(250)
+      continue
     }
-    if (kind !== undefined && kind !== 'other') return kind
+    const kind = classifyLinkAccessPage(text)
+    // Wait for the brief (钱够不够), not merely the loading chrome, so the
+    // screenshot evidence shows the actual landing view.
+    if (isLoadedLandingPage(text)) return 'landing'
+    if (kind === 'forbidden' || kind === 'login') return kind
     await sleep(250)
   }
   return undefined
