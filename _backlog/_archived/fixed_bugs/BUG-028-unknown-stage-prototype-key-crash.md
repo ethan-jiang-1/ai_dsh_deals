@@ -32,7 +32,7 @@ source: contract
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/BUG-028/repro-stage-prototype.ts
+node tests/repro/BUG-028/repro-stage-prototype.ts
 # exit 1
 # OPP-1 gap candidate? true probabilityBps type: function
 # unknowns mention stage error? false
@@ -70,7 +70,7 @@ node _backlog/repro/BUG-028/repro-stage-prototype.ts
 
 ## 复现文件
 
-- [repro-stage-prototype.ts](../../repro/BUG-028/repro-stage-prototype.ts)
+- [repro-stage-prototype.ts](../../../tests/repro/BUG-028/repro-stage-prototype.ts)
 
 
 ## 修复落地（2026-12-20）

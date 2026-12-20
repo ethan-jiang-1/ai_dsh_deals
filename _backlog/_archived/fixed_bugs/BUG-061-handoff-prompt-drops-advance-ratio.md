@@ -32,7 +32,7 @@ QuoteSandboxPanel 允许编辑 quoteAmount / personDays / warrantyYears / fundin
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-handoff-prompt-drops-advance.ts
+node tests/repro/<本卡编号>/repro-handoff-prompt-drops-advance.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -70,8 +70,8 @@ node _backlog/repro/<本卡编号>/repro-handoff-prompt-drops-advance.ts
 
 ## 复现文件
 
-- [repro-handoff-prompt-drops-advance.ts](../../repro/BUG-061/repro-handoff-prompt-drops-advance.ts)
-- [harness.ts](../../repro/BUG-061/harness.ts)
+- [repro-handoff-prompt-drops-advance.ts](../../../tests/repro/BUG-061/repro-handoff-prompt-drops-advance.ts)
+- [harness.ts](../../../tests/repro/BUG-061/harness.ts)
 
 
 ## 修复落地（2026-12-20）

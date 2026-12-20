@@ -36,7 +36,7 @@ source: contract
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/BUG-026/repro-overlay-llm-schema.ts
+node tests/repro/BUG-026/repro-overlay-llm-schema.ts
 # exit 1
 # llm-pi-ai generated config keys: ["apiKey","model","baseURL"]
 # llm-pi-ai validated providers: {}
@@ -72,7 +72,7 @@ node _backlog/repro/BUG-026/repro-overlay-llm-schema.ts
 
 ## 复现文件
 
-- [repro-overlay-llm-schema.ts](../../repro/BUG-026/repro-overlay-llm-schema.ts)
+- [repro-overlay-llm-schema.ts](../../../tests/repro/BUG-026/repro-overlay-llm-schema.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -88,12 +88,12 @@ node _backlog/repro/BUG-026/repro-overlay-llm-schema.ts
     "tests/engine/customization-ports.contract.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-026/repro-overlay-llm-schema.ts",
+    "command": "node tests/repro/BUG-026/repro-overlay-llm-schema.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-026/repro-overlay-llm-schema.ts",
+    "command": "node tests/repro/BUG-026/repro-overlay-llm-schema.ts",
     "exit": 0
   },
   "guard": {

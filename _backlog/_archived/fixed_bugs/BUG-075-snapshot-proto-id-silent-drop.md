@@ -32,7 +32,7 @@ RE-51 双投影/跨出口等价 + RE-31 差分：deals_snapshot captureSnapshot 
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-06-snapshot-proto-id.ts
+node tests/repro/<本卡编号>/repro-06-snapshot-proto-id.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -62,8 +62,8 @@ node _backlog/repro/<本卡编号>/repro-06-snapshot-proto-id.ts
 
 ## 复现文件
 
-- [repro-06-snapshot-proto-id.ts](../../repro/BUG-075/repro-06-snapshot-proto-id.ts)
-- [lib.ts](../../repro/BUG-075/lib.ts)
+- [repro-06-snapshot-proto-id.ts](../../../tests/repro/BUG-075/repro-06-snapshot-proto-id.ts)
+- [lib.ts](../../../tests/repro/BUG-075/lib.ts)
 
 
 ## 修复落地（2026-12-20）

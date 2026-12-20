@@ -59,7 +59,7 @@ CSV↔xlsx 差分/变形检查发现。Excel 公式结果常带多于 6 位小�
 
 ## 复现文件
 
-- [02-xlsx-percent-double-rounding.ts](../../repro/BUG-031/02-xlsx-percent-double-rounding.ts)
+- [02-xlsx-percent-double-rounding.ts](../../../tests/repro/BUG-031/02-xlsx-percent-double-rounding.ts)
 
 
 ## 修复落地（2026-12-20）

@@ -32,7 +32,7 @@ guard 的 policy path 用 `resolve(defaultConfiguredDir(config), 'readonly-guard
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/GCB-03-policy-file-data-dir-mismatch.ts
+node tests/repro/<本卡编号>/GCB-03-policy-file-data-dir-mismatch.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/tools/tooling.ts:39,198-200；packages/dsh-deals-b
 
 ## 复现文件
 
-- [GCB-03-policy-file-data-dir-mismatch.ts](../../repro/BUG-065/GCB-03-policy-file-data-dir-mismatch.ts)
+- [GCB-03-policy-file-data-dir-mismatch.ts](../../../tests/repro/BUG-065/GCB-03-policy-file-data-dir-mismatch.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -75,12 +75,12 @@ packages/dsh-deals-butler/src/tools/tooling.ts:39,198-200；packages/dsh-deals-b
     "tests/tools/hunt-guard-fixes.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-065/GCB-03-policy-file-data-dir-mismatch.ts",
+    "command": "node tests/repro/BUG-065/GCB-03-policy-file-data-dir-mismatch.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-065/GCB-03-policy-file-data-dir-mismatch.ts",
+    "command": "node tests/repro/BUG-065/GCB-03-policy-file-data-dir-mismatch.ts",
     "exit": 0
   },
   "guard": {

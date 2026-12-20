@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/xlsx.ts:402（rowCells(1) 无过滤）；40
 
 ## 复现文件
 
-- [04-xlsx-header-extra-column.ts](../../repro/BUG-033/04-xlsx-header-extra-column.ts)
+- [04-xlsx-header-extra-column.ts](../../../tests/repro/BUG-033/04-xlsx-header-extra-column.ts)
 
 
 ## 修复落地（2026-12-20）

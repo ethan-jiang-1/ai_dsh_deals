@@ -32,7 +32,7 @@ CSV 报价单里合法的 Q-WIDE 行经 runQuotes 判为有效（invalidQuotes=[
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-wide-quote-dirty.ts
+node tests/repro/<本卡编号>/repro-wide-quote-dirty.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -73,8 +73,8 @@ node _backlog/repro/<本卡编号>/repro-wide-quote-dirty.ts
 
 ## 复现文件
 
-- [repro-wide-quote-dirty.ts](../../repro/BUG-058/repro-wide-quote-dirty.ts)
-- [harness.ts](../../repro/BUG-058/harness.ts)
+- [repro-wide-quote-dirty.ts](../../../tests/repro/BUG-058/repro-wide-quote-dirty.ts)
+- [harness.ts](../../../tests/repro/BUG-058/harness.ts)
 
 
 ## 修复落地（2026-12-20）

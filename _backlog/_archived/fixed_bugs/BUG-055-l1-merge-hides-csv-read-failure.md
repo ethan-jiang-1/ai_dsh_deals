@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/health.ts:14-22（mergeL1Table 无条件 st
 
 ## 复现文件
 
-- [07-l1-merge-hides-csv-read-failure.ts](../../repro/BUG-055/07-l1-merge-hides-csv-read-failure.ts)
+- [07-l1-merge-hides-csv-read-failure.ts](../../../tests/repro/BUG-055/07-l1-merge-hides-csv-read-failure.ts)
 
 
 ## 修复落地（2026-12-20）

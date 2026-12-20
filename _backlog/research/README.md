@@ -49,7 +49,7 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| （当前无活跃研究题） | 已归档题名见下方链接 |
+| [bug-hunt-round-one-retro](bug-hunt-round-one-retro/README.md) | 第一轮 67 张 bug 猎取 + 修复批次 Retro：逃逸类、上轮回访与下一轮预防候选 |
 
 归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 

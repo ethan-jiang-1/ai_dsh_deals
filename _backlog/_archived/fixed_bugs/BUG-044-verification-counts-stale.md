@@ -32,7 +32,7 @@ L13 写 176 项通过；L16 写 16 篇 Agent Notes / 16 张 issue / 24 个 bug�
 复现状态：稳定 — 在仓库根执行卡内「复现文件」的 repro-AD-06.ts（同目录 audit-repro-doc-drift.ts 为共享探针）：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-AD-06.ts
+node tests/repro/<本卡编号>/repro-AD-06.ts
 # exit 1 = 缺陷复现（调用同目录 audit-repro-doc-drift.ts）
 ```
 
@@ -58,8 +58,8 @@ node _backlog/repro/<本卡编号>/repro-AD-06.ts
 
 ## 复现文件
 
-- [repro-AD-06.ts](../../repro/BUG-044/repro-AD-06.ts)
-- [audit-repro-doc-drift.ts](../../repro/BUG-044/audit-repro-doc-drift.ts)
+- [repro-AD-06.ts](../../../tests/repro/BUG-044/repro-AD-06.ts)
+- [audit-repro-doc-drift.ts](../../../tests/repro/BUG-044/audit-repro-doc-drift.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -79,12 +79,12 @@ node _backlog/repro/<本卡编号>/repro-AD-06.ts
     "docs/product/ROADMAP.md"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-044/repro-AD-06.ts",
+    "command": "node tests/repro/BUG-044/repro-AD-06.ts",
     "exit": 1,
     "output": "AD-06 drifts"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-044/repro-AD-06.ts",
+    "command": "node tests/repro/BUG-044/repro-AD-06.ts",
     "exit": 0
   },
   "guard": {

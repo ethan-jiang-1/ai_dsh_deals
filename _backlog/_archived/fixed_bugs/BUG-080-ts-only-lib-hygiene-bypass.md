@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/09-ts-only-lib-hygiene.ts
+node tests/repro/<本卡编号>/09-ts-only-lib-hygiene.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -61,8 +61,8 @@ checks/verify.ts:237（walk 跳过 lib）、:447-457（only TS）、checks/hygie
 
 ## 复现文件
 
-- [09-ts-only-lib-hygiene.ts](../../repro/BUG-080/09-ts-only-lib-hygiene.ts)
-- [repro-common.ts](../../repro/BUG-080/repro-common.ts)
+- [09-ts-only-lib-hygiene.ts](../../../tests/repro/BUG-080/09-ts-only-lib-hygiene.ts)
+- [repro-common.ts](../../../tests/repro/BUG-080/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -77,16 +77,16 @@ checks/verify.ts:237（walk 跳过 lib）、:447-457（only TS）、checks/hygie
     "checks/hygiene.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-080/09-ts-only-lib-hygiene.ts",
+    "command": "node tests/repro/BUG-080/09-ts-only-lib-hygiene.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-080/09-ts-only-lib-hygiene.ts",
+    "command": "node tests/repro/BUG-080/09-ts-only-lib-hygiene.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-080/09-ts-only-lib-hygiene.ts"
+    "path": "tests/repro/BUG-080/09-ts-only-lib-hygiene.ts"
   }
 }
 ```

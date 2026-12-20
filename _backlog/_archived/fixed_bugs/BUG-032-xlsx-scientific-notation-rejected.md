@@ -59,7 +59,7 @@ xlsx 数值 `<v>` 是 xsd:double 词法，`1.2E+6`、`1.3E-1` 应被解析；若
 
 ## 复现文件
 
-- [03-xlsx-scientific-notation.ts](../../repro/BUG-032/03-xlsx-scientific-notation.ts)
+- [03-xlsx-scientific-notation.ts](../../../tests/repro/BUG-032/03-xlsx-scientific-notation.ts)
 
 
 ## 修复落地（2026-12-20）

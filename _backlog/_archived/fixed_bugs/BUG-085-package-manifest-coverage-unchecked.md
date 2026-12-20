@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/07-package-files-coverage.ts
+node tests/repro/<本卡编号>/07-package-files-coverage.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -61,8 +61,8 @@ checks/verify.ts:287-294（只查 files 中列出的项存在）；:262-272（ex
 
 ## 复现文件
 
-- [07-package-files-coverage.ts](../../repro/BUG-085/07-package-files-coverage.ts)
-- [repro-common.ts](../../repro/BUG-085/repro-common.ts)
+- [07-package-files-coverage.ts](../../../tests/repro/BUG-085/07-package-files-coverage.ts)
+- [repro-common.ts](../../../tests/repro/BUG-085/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -77,16 +77,16 @@ checks/verify.ts:287-294（只查 files 中列出的项存在）；:262-272（ex
     "checks/verify.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-085/07-package-files-coverage.ts",
+    "command": "node tests/repro/BUG-085/07-package-files-coverage.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-085/07-package-files-coverage.ts",
+    "command": "node tests/repro/BUG-085/07-package-files-coverage.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-085/07-package-files-coverage.ts"
+    "path": "tests/repro/BUG-085/07-package-files-coverage.ts"
   }
 }
 ```

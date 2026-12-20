@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/04-settled-issue-no-landing.ts
+node tests/repro/<本卡编号>/04-settled-issue-no-landing.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -61,8 +61,8 @@ checks/backlog.ts:445, 464-472（`if (status === 已结 && landing !== null && l
 
 ## 复现文件
 
-- [04-settled-issue-no-landing.ts](../../repro/BUG-078/04-settled-issue-no-landing.ts)
-- [repro-common.ts](../../repro/BUG-078/repro-common.ts)
+- [04-settled-issue-no-landing.ts](../../../tests/repro/BUG-078/04-settled-issue-no-landing.ts)
+- [repro-common.ts](../../../tests/repro/BUG-078/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -78,16 +78,16 @@ checks/backlog.ts:445, 464-472（`if (status === 已结 && landing !== null && l
     "tests/checks/backlog.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-078/04-settled-issue-no-landing.ts",
+    "command": "node tests/repro/BUG-078/04-settled-issue-no-landing.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-078/04-settled-issue-no-landing.ts",
+    "command": "node tests/repro/BUG-078/04-settled-issue-no-landing.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-078/04-settled-issue-no-landing.ts"
+    "path": "tests/repro/BUG-078/04-settled-issue-no-landing.ts"
   }
 }
 ```

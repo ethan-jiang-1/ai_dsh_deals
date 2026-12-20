@@ -32,7 +32,7 @@ RE-31 对抗反例/差分：附带第二层不一致：DSH 的 `publicToolName` 
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/GCB-02-load-tools-argument-mismatch.ts
+node tests/repro/<本卡编号>/GCB-02-load-tools-argument-mismatch.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/guard-policy.ts:165-189（args.names）；�
 
 ## 复现文件
 
-- [GCB-02-load-tools-argument-mismatch.ts](../../repro/BUG-064/GCB-02-load-tools-argument-mismatch.ts)
+- [GCB-02-load-tools-argument-mismatch.ts](../../../tests/repro/BUG-064/GCB-02-load-tools-argument-mismatch.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -75,12 +75,12 @@ packages/dsh-deals-butler/src/engine/guard-policy.ts:165-189（args.names）；�
     "tests/tools/hunt-guard-fixes.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-064/GCB-02-load-tools-argument-mismatch.ts",
+    "command": "node tests/repro/BUG-064/GCB-02-load-tools-argument-mismatch.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-064/GCB-02-load-tools-argument-mismatch.ts",
+    "command": "node tests/repro/BUG-064/GCB-02-load-tools-argument-mismatch.ts",
     "exit": 0
   },
   "guard": {

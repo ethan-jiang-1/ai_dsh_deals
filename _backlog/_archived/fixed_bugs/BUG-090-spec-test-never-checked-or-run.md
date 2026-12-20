@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/13-test-name-spec-blind.ts
+node tests/repro/<本卡编号>/13-test-name-spec-blind.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -63,8 +63,8 @@ checks/verify.ts:492-499（只 walk .test.ts）；package.json:11（test glob te
 
 ## 复现文件
 
-- [13-test-name-spec-blind.ts](../../repro/BUG-090/13-test-name-spec-blind.ts)
-- [repro-common.ts](../../repro/BUG-090/repro-common.ts)
+- [13-test-name-spec-blind.ts](../../../tests/repro/BUG-090/13-test-name-spec-blind.ts)
+- [repro-common.ts](../../../tests/repro/BUG-090/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -79,16 +79,16 @@ checks/verify.ts:492-499（只 walk .test.ts）；package.json:11（test glob te
     "checks/verify.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-090/13-test-name-spec-blind.ts",
+    "command": "node tests/repro/BUG-090/13-test-name-spec-blind.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-090/13-test-name-spec-blind.ts",
+    "command": "node tests/repro/BUG-090/13-test-name-spec-blind.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-090/13-test-name-spec-blind.ts"
+    "path": "tests/repro/BUG-090/13-test-name-spec-blind.ts"
   }
 }
 ```

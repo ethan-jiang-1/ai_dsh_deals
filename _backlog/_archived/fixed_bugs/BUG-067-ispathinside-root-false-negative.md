@@ -32,7 +32,7 @@ RE-31 对抗反例/差分：同一 helper 也用于 evidence/data 的 containmen
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/GCB-05-ispathinside-root.ts
+node tests/repro/<本卡编号>/GCB-05-ispathinside-root.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/safe-path.ts:10-14
 
 ## 复现文件
 
-- [GCB-05-ispathinside-root.ts](../../repro/BUG-067/GCB-05-ispathinside-root.ts)
+- [GCB-05-ispathinside-root.ts](../../../tests/repro/BUG-067/GCB-05-ispathinside-root.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -75,12 +75,12 @@ packages/dsh-deals-butler/src/engine/safe-path.ts:10-14
     "tests/tools/hunt-guard-fixes.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-067/GCB-05-ispathinside-root.ts",
+    "command": "node tests/repro/BUG-067/GCB-05-ispathinside-root.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-067/GCB-05-ispathinside-root.ts",
+    "command": "node tests/repro/BUG-067/GCB-05-ispathinside-root.ts",
     "exit": 0
   },
   "guard": {

@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/data.ts:16-23,41-57
 
 ## 复现文件
 
-- [05-xlsx-dangling-symlink-fallback.ts](../../repro/BUG-034/05-xlsx-dangling-symlink-fallback.ts)
+- [05-xlsx-dangling-symlink-fallback.ts](../../../tests/repro/BUG-034/05-xlsx-dangling-symlink-fallback.ts)
 
 
 ## 修复落地（2026-12-20）

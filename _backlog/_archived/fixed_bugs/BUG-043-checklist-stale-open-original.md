@@ -32,7 +32,7 @@ audit 对照：docs/verification/VERIFICATION.md#首页浏览器检查单（L142
 复现状态：稳定 — 在仓库根执行卡内「复现文件」的 repro-AD-05.ts（同目录 audit-repro-doc-drift.ts 为共享探针）：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-AD-05.ts
+node tests/repro/<本卡编号>/repro-AD-05.ts
 # exit 1 = 缺陷复现（调用同目录 audit-repro-doc-drift.ts）
 ```
 
@@ -58,8 +58,8 @@ node _backlog/repro/<本卡编号>/repro-AD-05.ts
 
 ## 复现文件
 
-- [repro-AD-05.ts](../../repro/BUG-043/repro-AD-05.ts)
-- [audit-repro-doc-drift.ts](../../repro/BUG-043/audit-repro-doc-drift.ts)
+- [repro-AD-05.ts](../../../tests/repro/BUG-043/repro-AD-05.ts)
+- [audit-repro-doc-drift.ts](../../../tests/repro/BUG-043/audit-repro-doc-drift.ts)
 
 
 ## 修复落地（2026-12-20）

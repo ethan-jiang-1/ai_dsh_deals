@@ -32,7 +32,7 @@ source: contract
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/BUG-027/repro-quote-solver-cap.ts
+node tests/repro/BUG-027/repro-quote-solver-cap.ts
 # exit 1
 # solver result: null - 在当前质保与附加税费假设下，要达到 12.00% 毛利没有有限报价解。
 # margin @1,000,000: 1150 bps; @99,999,999: 1200 bps; @100,000,000: 1200 bps
@@ -64,7 +64,7 @@ node _backlog/repro/BUG-027/repro-quote-solver-cap.ts
 
 ## 复现文件
 
-- [repro-quote-solver-cap.ts](../../repro/BUG-027/repro-quote-solver-cap.ts)
+- [repro-quote-solver-cap.ts](../../../tests/repro/BUG-027/repro-quote-solver-cap.ts)
 
 
 ## 修复落地（2026-12-20）

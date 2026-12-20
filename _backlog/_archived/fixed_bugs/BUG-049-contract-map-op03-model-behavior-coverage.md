@@ -32,7 +32,7 @@ audit 对照：docs/verification/CONTRACT-TEST-MAP.md#条款账（L24 OP-03）�
 复现状态：稳定 — 在仓库根执行卡内「复现文件」的 repro-AD-11.ts（同目录 audit-repro-doc-drift.ts 为共享探针）：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-AD-11.ts
+node tests/repro/<本卡编号>/repro-AD-11.ts
 # exit 1 = 缺陷复现（调用同目录 audit-repro-doc-drift.ts）
 ```
 
@@ -58,8 +58,8 @@ node _backlog/repro/<本卡编号>/repro-AD-11.ts
 
 ## 复现文件
 
-- [repro-AD-11.ts](../../repro/BUG-049/repro-AD-11.ts)
-- [audit-repro-doc-drift.ts](../../repro/BUG-049/audit-repro-doc-drift.ts)
+- [repro-AD-11.ts](../../../tests/repro/BUG-049/repro-AD-11.ts)
+- [audit-repro-doc-drift.ts](../../../tests/repro/BUG-049/audit-repro-doc-drift.ts)
 
 
 ## 修复落地（2026-12-20）

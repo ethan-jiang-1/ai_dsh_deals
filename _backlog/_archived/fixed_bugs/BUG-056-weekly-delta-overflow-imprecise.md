@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/overview.ts:163-177（delta = opportunity.a
 
 ## 复现文件
 
-- [08-weekly-delta-overflow.ts](../../repro/BUG-056/08-weekly-delta-overflow.ts)
+- [08-weekly-delta-overflow.ts](../../../tests/repro/BUG-056/08-weekly-delta-overflow.ts)
 
 
 ## 修复落地（2026-12-20）

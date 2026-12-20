@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/01-concurrent-bug-ids.ts
+node tests/repro/<本卡编号>/01-concurrent-bug-ids.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -61,8 +61,8 @@ checks/backlog.ts:793-813（nextBugId 扫描目录后返回，无锁/无占位�
 
 ## 复现文件
 
-- [01-concurrent-bug-ids.ts](../../repro/BUG-081/01-concurrent-bug-ids.ts)
-- [repro-common.ts](../../repro/BUG-081/repro-common.ts)
+- [01-concurrent-bug-ids.ts](../../../tests/repro/BUG-081/01-concurrent-bug-ids.ts)
+- [repro-common.ts](../../../tests/repro/BUG-081/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -77,16 +77,16 @@ checks/backlog.ts:793-813（nextBugId 扫描目录后返回，无锁/无占位�
     "tools/bugs.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-081/01-concurrent-bug-ids.ts",
+    "command": "node tests/repro/BUG-081/01-concurrent-bug-ids.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-081/01-concurrent-bug-ids.ts",
+    "command": "node tests/repro/BUG-081/01-concurrent-bug-ids.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-081/01-concurrent-bug-ids.ts"
+    "path": "tests/repro/BUG-081/01-concurrent-bug-ids.ts"
   }
 }
 ```

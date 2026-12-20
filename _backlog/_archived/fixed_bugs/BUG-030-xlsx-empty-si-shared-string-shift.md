@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/xlsx.ts:200-208
 
 ## 复现文件
 
-- [01-xlsx-shared-string-index.ts](../../repro/BUG-030/01-xlsx-shared-string-index.ts)
+- [01-xlsx-shared-string-index.ts](../../../tests/repro/BUG-030/01-xlsx-shared-string-index.ts)
 
 
 ## 修复落地（2026-12-20）

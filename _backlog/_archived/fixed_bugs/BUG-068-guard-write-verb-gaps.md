@@ -32,7 +32,7 @@ WRITE_VERB_PATTERN（guard-policy.ts:35）仅枚举 write/edit/delete/remove/...
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/GCB-06-write-verb-gaps.ts
+node tests/repro/<本卡编号>/GCB-06-write-verb-gaps.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/guard-policy.ts:35,64-72
 
 ## 复现文件
 
-- [GCB-06-write-verb-gaps.ts](../../repro/BUG-068/GCB-06-write-verb-gaps.ts)
+- [GCB-06-write-verb-gaps.ts](../../../tests/repro/BUG-068/GCB-06-write-verb-gaps.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -75,12 +75,12 @@ packages/dsh-deals-butler/src/engine/guard-policy.ts:35,64-72
     "tests/tools/hunt-guard-fixes.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-068/GCB-06-write-verb-gaps.ts",
+    "command": "node tests/repro/BUG-068/GCB-06-write-verb-gaps.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-068/GCB-06-write-verb-gaps.ts",
+    "command": "node tests/repro/BUG-068/GCB-06-write-verb-gaps.ts",
     "exit": 0
   },
   "guard": {

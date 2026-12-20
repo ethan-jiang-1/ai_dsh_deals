@@ -59,7 +59,7 @@ frontmatter 解析按 YAML 语义处理行内注释（至少覆盖 `#` 前有空
 
 ## 复现文件
 
-- [09-l1-yaml-comment.ts](../../repro/BUG-037/09-l1-yaml-comment.ts)
+- [09-l1-yaml-comment.ts](../../../tests/repro/BUG-037/09-l1-yaml-comment.ts)
 
 
 ## 修复落地（2026-12-20）

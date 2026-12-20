@@ -32,7 +32,7 @@ Pre-created valid snapshot with 1 opportunity: result.count=7 (current 商机表
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-02-snapshot-exists-count.ts
+node tests/repro/<本卡编号>/repro-02-snapshot-exists-count.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -63,8 +63,8 @@ node _backlog/repro/<本卡编号>/repro-02-snapshot-exists-count.ts
 
 ## 复现文件
 
-- [repro-02-snapshot-exists-count.ts](../../repro/BUG-072/repro-02-snapshot-exists-count.ts)
-- [lib.ts](../../repro/BUG-072/lib.ts)
+- [repro-02-snapshot-exists-count.ts](../../../tests/repro/BUG-072/repro-02-snapshot-exists-count.ts)
+- [lib.ts](../../../tests/repro/BUG-072/lib.ts)
 
 
 ## 修复落地（2026-12-20）

@@ -32,7 +32,7 @@ For the demo asOf 2026-12-17, result.collections.items has 3 items, including {c
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-04-overview-text-collections.ts
+node tests/repro/<本卡编号>/repro-04-overview-text-collections.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -62,8 +62,8 @@ node _backlog/repro/<本卡编号>/repro-04-overview-text-collections.ts
 
 ## 复现文件
 
-- [repro-04-overview-text-collections.ts](../../repro/BUG-074/repro-04-overview-text-collections.ts)
-- [lib.ts](../../repro/BUG-074/lib.ts)
+- [repro-04-overview-text-collections.ts](../../../tests/repro/BUG-074/repro-04-overview-text-collections.ts)
+- [lib.ts](../../../tests/repro/BUG-074/lib.ts)
 
 
 ## 修复落地（2026-12-20）

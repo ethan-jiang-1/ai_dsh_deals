@@ -32,7 +32,7 @@ With the DSH value snapshot (detached copy) meta.dataDir = /Users/bowhead/ai_dsh
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-01-detach-meta.ts
+node tests/repro/<本卡编号>/repro-01-detach-meta.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -64,8 +64,8 @@ node _backlog/repro/<本卡编号>/repro-01-detach-meta.ts
 
 ## 复现文件
 
-- [repro-01-detach-meta.ts](../../repro/BUG-071/repro-01-detach-meta.ts)
-- [lib.ts](../../repro/BUG-071/lib.ts)
+- [repro-01-detach-meta.ts](../../../tests/repro/BUG-071/repro-01-detach-meta.ts)
+- [lib.ts](../../../tests/repro/BUG-071/lib.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -82,12 +82,12 @@ node _backlog/repro/<本卡编号>/repro-01-detach-meta.ts
     "tests/tools/hunt-guard-fixes.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-071/repro-01-detach-meta.ts",
+    "command": "node tests/repro/BUG-071/repro-01-detach-meta.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-071/repro-01-detach-meta.ts",
+    "command": "node tests/repro/BUG-071/repro-01-detach-meta.ts",
     "exit": 0
   },
   "guard": {

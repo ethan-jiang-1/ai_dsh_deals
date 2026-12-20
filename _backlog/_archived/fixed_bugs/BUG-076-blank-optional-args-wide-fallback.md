@@ -32,7 +32,7 @@ deals_health({asOf:'2026-12-17', opportunityId:''}) returns 7 opportunities, fil
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-07-blank-optional-args.ts
+node tests/repro/<本卡编号>/repro-07-blank-optional-args.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -63,8 +63,8 @@ node _backlog/repro/<本卡编号>/repro-07-blank-optional-args.ts
 
 ## 复现文件
 
-- [repro-07-blank-optional-args.ts](../../repro/BUG-076/repro-07-blank-optional-args.ts)
-- [lib.ts](../../repro/BUG-076/lib.ts)
+- [repro-07-blank-optional-args.ts](../../../tests/repro/BUG-076/repro-07-blank-optional-args.ts)
+- [lib.ts](../../../tests/repro/BUG-076/lib.ts)
 
 
 ## 修复落地（2026-12-20）

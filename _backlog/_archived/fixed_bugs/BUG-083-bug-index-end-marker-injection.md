@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/03-bug-index-marker-injection.ts
+node tests/repro/<本卡编号>/03-bug-index-marker-injection.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -61,8 +61,8 @@ tools/bugs.ts:174-177（text.indexOf(end) 取到标题内的首个 end 标记并
 
 ## 复现文件
 
-- [03-bug-index-marker-injection.ts](../../repro/BUG-083/03-bug-index-marker-injection.ts)
-- [repro-common.ts](../../repro/BUG-083/repro-common.ts)
+- [03-bug-index-marker-injection.ts](../../../tests/repro/BUG-083/03-bug-index-marker-injection.ts)
+- [repro-common.ts](../../../tests/repro/BUG-083/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -77,16 +77,16 @@ tools/bugs.ts:174-177（text.indexOf(end) 取到标题内的首个 end 标记并
     "tools/bugs.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-083/03-bug-index-marker-injection.ts",
+    "command": "node tests/repro/BUG-083/03-bug-index-marker-injection.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-083/03-bug-index-marker-injection.ts",
+    "command": "node tests/repro/BUG-083/03-bug-index-marker-injection.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-083/03-bug-index-marker-injection.ts"
+    "path": "tests/repro/BUG-083/03-bug-index-marker-injection.ts"
   }
 }
 ```

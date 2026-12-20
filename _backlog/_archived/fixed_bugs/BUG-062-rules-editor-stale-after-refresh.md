@@ -32,7 +32,7 @@ CustomizationStudio 的 editedRef 在第一次 onChange 置 true，useEffect 中
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-rules-editor-stale-after-refresh.ts
+node tests/repro/<本卡编号>/repro-rules-editor-stale-after-refresh.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -69,8 +69,8 @@ node _backlog/repro/<本卡编号>/repro-rules-editor-stale-after-refresh.ts
 
 ## 复现文件
 
-- [repro-rules-editor-stale-after-refresh.ts](../../repro/BUG-062/repro-rules-editor-stale-after-refresh.ts)
-- [harness.ts](../../repro/BUG-062/harness.ts)
+- [repro-rules-editor-stale-after-refresh.ts](../../../tests/repro/BUG-062/repro-rules-editor-stale-after-refresh.ts)
+- [harness.ts](../../../tests/repro/BUG-062/harness.ts)
 
 
 ## 修复落地（2026-12-20）

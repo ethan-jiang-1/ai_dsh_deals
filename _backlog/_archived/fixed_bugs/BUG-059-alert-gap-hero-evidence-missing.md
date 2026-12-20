@@ -32,7 +32,7 @@ demo snapshot 的 gap-hero-danger 警报 evidenceIds 有 6 个，其中 ev_a5118
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-alert-evidence-missing.ts
+node tests/repro/<本卡编号>/repro-alert-evidence-missing.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -71,8 +71,8 @@ node _backlog/repro/<本卡编号>/repro-alert-evidence-missing.ts
 
 ## 复现文件
 
-- [repro-alert-evidence-missing.ts](../../repro/BUG-059/repro-alert-evidence-missing.ts)
-- [harness.ts](../../repro/BUG-059/harness.ts)
+- [repro-alert-evidence-missing.ts](../../../tests/repro/BUG-059/repro-alert-evidence-missing.ts)
+- [harness.ts](../../../tests/repro/BUG-059/harness.ts)
 
 
 ## 修复落地（2026-12-20）

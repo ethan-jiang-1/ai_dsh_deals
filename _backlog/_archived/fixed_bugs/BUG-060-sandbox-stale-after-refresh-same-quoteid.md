@@ -32,7 +32,7 @@ QuoteSandboxPanel 的 baseDraft 用 useMemo(..., [quote?.quoteId]) 缓存，draf
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-sandbox-stale-after-refresh.ts
+node tests/repro/<本卡编号>/repro-sandbox-stale-after-refresh.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -70,8 +70,8 @@ node _backlog/repro/<本卡编号>/repro-sandbox-stale-after-refresh.ts
 
 ## 复现文件
 
-- [repro-sandbox-stale-after-refresh.ts](../../repro/BUG-060/repro-sandbox-stale-after-refresh.ts)
-- [harness.ts](../../repro/BUG-060/harness.ts)
+- [repro-sandbox-stale-after-refresh.ts](../../../tests/repro/BUG-060/repro-sandbox-stale-after-refresh.ts)
+- [harness.ts](../../../tests/repro/BUG-060/harness.ts)
 
 
 ## 修复落地（2026-12-20）

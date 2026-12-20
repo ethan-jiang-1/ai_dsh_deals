@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/quote-core.ts:462-478（先取解析价再�
 
 ## 复现文件
 
-- [01-solver-not-minimal.ts](../../repro/BUG-051/01-solver-not-minimal.ts)
+- [01-solver-not-minimal.ts](../../../tests/repro/BUG-051/01-solver-not-minimal.ts)
 
 
 ## 修复落地（2026-12-20）

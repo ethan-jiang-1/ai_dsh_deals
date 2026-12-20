@@ -44,7 +44,7 @@ pnpm bug:new --title "一句话标题" --severity P2 --source contract \
 ```
 
 - `--body-file` 从 `## 症状` 开始写后续分节；或给 `--symptom` 生成最小 `## 症状`/`## 复现`（缺的上下文后续补）。
-- `--repro-file` 把临时复现脚本复制到 `_backlog/repro/<BUG-ID>/` 并在卡内链接，防 `/tmp` 丢失。
+- `--repro-file` 把临时复现脚本复制到 `tests/repro/<BUG-ID>/` 并在卡内链接，防 `/tmp` 丢失。
 - 同一活跃标题默认拒绝新建，相近标题会打印候选；确属新缺陷才加 `--force`。已归档旧卡相同标题会提示复发引用。
 - 创建后 `pnpm bug:index` 可重建索引；`pnpm bug:stats` / `pnpm bug:stats --all --json` 看来源分布；最后跑 `pnpm backlog:verify`（或 `pnpm check`）。
 

@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/overview.ts:440-445（status !== 'read' 就
 
 ## 复现文件
 
-- [04-recon-bad-file-silent.ts](../../repro/BUG-053/04-recon-bad-file-silent.ts)
+- [04-recon-bad-file-silent.ts](../../../tests/repro/BUG-053/04-recon-bad-file-silent.ts)
 
 
 ## 修复落地（2026-12-20）

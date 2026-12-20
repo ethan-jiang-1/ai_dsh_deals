@@ -59,7 +59,7 @@ CDATA 段必须原样拼接后再只对非 CDATA 段做实体解码（解析成 
 
 ## 复现文件
 
-- [08-xlsx-cdata-double-decode.ts](../../repro/BUG-036/08-xlsx-cdata-double-decode.ts)
+- [08-xlsx-cdata-double-decode.ts](../../../tests/repro/BUG-036/08-xlsx-cdata-double-decode.ts)
 
 
 ## 修复落地（2026-12-20）

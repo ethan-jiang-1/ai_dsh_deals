@@ -15,7 +15,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 
 ## 症状
 
-(space) --repro-file `repro with space.ts` → 卡内写 `- [repro with space.ts](../../repro/BUG-058/repro with space.ts)`（无转义）；checks/backlog.ts 的 markdownLinks 正则 `[^)\s]+` 在空格处停住，链接既不被校验也不报错，verify exit 0（但 GitHub 渲染为断链）。(hash) `repro#hash.ts` → createBug 成功（exit 0）后 verify exit 1，报「本地链接不存在：repro/BUG-058/repro」（链接 destination 被 split(/[?#]/) 截断）。
+(space) --repro-file `repro with space.ts` → 卡内写 `- [repro with space.ts](../../../tests/repro/BUG-058/repro with space.ts)`（无转义）；checks/backlog.ts 的 markdownLinks 正则 `[^)\s]+` 在空格处停住，链接既不被校验也不报错，verify exit 0（但 GitHub 渲染为断链）。(hash) `repro#hash.ts` → createBug 成功（exit 0）后 verify exit 1，报「本地链接不存在：repro/BUG-058/repro」（链接 destination 被 split(/[?#]/) 截断）。
 
 预期：副本文件名无论是否含空格/#，卡内链接应写成可解析的 Markdown（用 <...> 或百分号编码）；新卡必须通过 backlog:verify / verify。
 
@@ -32,15 +32,15 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/02-repro-file-link.ts
+node tests/repro/<本卡编号>/02-repro-file-link.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
-合同依据：tools/README.md:18（--repro-file 把复现脚本复制进 _backlog/repro/<BUG-ID>/ 并在卡内建立链接）；tools/bugs.ts:246-249；checks/README.md:7（文档链接门禁）
+合同依据：tools/README.md:18（--repro-file 把复现脚本复制进 tests/repro/<BUG-ID>/ 并在卡内建立链接）；tools/bugs.ts:246-249；checks/README.md:7（文档链接门禁）
 
 ## 根因（假设 → 已证）
 
-tools/bugs.ts:246-249（未转义/未 encode basename 就拼 `[...](../../repro/...)`）；checks/backlog.ts:260-275（markdownLinks 正则对空格/括号/井号的处理）
+tools/bugs.ts:246-249（未转义/未 encode basename 就拼 `[...](../../../tests/repro/...)`）；checks/backlog.ts:260-275（markdownLinks 正则对空格/括号/井号的处理）
 
 用 createBug（CLI 同一函数）复现；未改 tracked _backlog。修法：生成链接前 encodeURI/尖括号，或在 --repro-file 校验文件名仅允许 [A-Za-z0-9._-]，并把 markdown link 扫描改成支持 <...>。
 
@@ -61,8 +61,8 @@ tools/bugs.ts:246-249（未转义/未 encode basename 就拼 `[...](../../repro/
 
 ## 复现文件
 
-- [02-repro-file-link.ts](../../repro/BUG-082/02-repro-file-link.ts)
-- [repro-common.ts](../../repro/BUG-082/repro-common.ts)
+- [02-repro-file-link.ts](../../../tests/repro/BUG-082/02-repro-file-link.ts)
+- [repro-common.ts](../../../tests/repro/BUG-082/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -77,16 +77,16 @@ tools/bugs.ts:246-249（未转义/未 encode basename 就拼 `[...](../../repro/
     "tools/bugs.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-082/02-repro-file-link.ts",
+    "command": "node tests/repro/BUG-082/02-repro-file-link.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-082/02-repro-file-link.ts",
+    "command": "node tests/repro/BUG-082/02-repro-file-link.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-082/02-repro-file-link.ts"
+    "path": "tests/repro/BUG-082/02-repro-file-link.ts"
   }
 }
 ```

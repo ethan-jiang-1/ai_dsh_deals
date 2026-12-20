@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/quote-core.ts:431-451（denominator<0 直�
 
 ## 复现文件
 
-- [02-solver-denominator-nonpositive.ts](../../repro/BUG-052/02-solver-denominator-nonpositive.ts)
+- [02-solver-denominator-nonpositive.ts](../../../tests/repro/BUG-052/02-solver-denominator-nonpositive.ts)
 
 
 ## 修复落地（2026-12-20）

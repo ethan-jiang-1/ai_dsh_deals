@@ -23,7 +23,7 @@
 ## 建卡工具
 
 `pnpm bug:new --title "<标题>" --severity P0|P1|P2 --source <runtime|e2e|contract|audit|toolchain|gate> --how "<怎么抓到>" (--symptom "<症状>" | --body-file <正文.md>) [--slug <slug>] [--repro-file <脚本>]...`
-会分配编号、写入 frontmatter（含 `source`）、把正文放在 `## 抓法` 后、更新下方索引与来源计数，并可以把临时复现脚本收进 `_backlog/repro/<BUG-ID>/` 加卡内链接。`pnpm bug:index` 重建索引/计数；`pnpm bug:stats [--all] [--json]` 按来源、严重级、状态汇总。来源字段由 `checks/backlog.ts` 校验，模板见下。
+会分配编号、写入 frontmatter（含 `source`）、把正文放在 `## 抓法` 后、更新下方索引与来源计数，并可以把临时复现脚本收进 `tests/repro/<BUG-ID>/` 加卡内链接。`pnpm bug:index` 重建索引/计数；`pnpm bug:stats [--all] [--json]` 按来源、严重级、状态汇总。来源字段由 `checks/backlog.ts` 校验，模板见下。
 
 ## 去向与 Agent Note
 

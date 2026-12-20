@@ -32,7 +32,7 @@ RE-31 对抗反例/差分：复现只用公开 DSH 0.3.0-rc.4 安装包里的 rg
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/GCB-01-glob-grep-symlink-dotdot-escape.ts
+node tests/repro/<本卡编号>/GCB-01-glob-grep-symlink-dotdot-escape.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/safe-path.ts:52-68,104-121；packages/dsh-d
 
 ## 复现文件
 
-- [GCB-01-glob-grep-symlink-dotdot-escape.ts](../../repro/BUG-063/GCB-01-glob-grep-symlink-dotdot-escape.ts)
+- [GCB-01-glob-grep-symlink-dotdot-escape.ts](../../../tests/repro/BUG-063/GCB-01-glob-grep-symlink-dotdot-escape.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -75,12 +75,12 @@ packages/dsh-deals-butler/src/engine/safe-path.ts:52-68,104-121；packages/dsh-d
     "tests/tools/hunt-guard-fixes.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-063/GCB-01-glob-grep-symlink-dotdot-escape.ts",
+    "command": "node tests/repro/BUG-063/GCB-01-glob-grep-symlink-dotdot-escape.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-063/GCB-01-glob-grep-symlink-dotdot-escape.ts",
+    "command": "node tests/repro/BUG-063/GCB-01-glob-grep-symlink-dotdot-escape.ts",
     "exit": 0
   },
   "guard": {

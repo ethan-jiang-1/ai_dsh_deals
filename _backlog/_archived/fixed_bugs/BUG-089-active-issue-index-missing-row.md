@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/12-active-issue-index-mirror.ts
+node tests/repro/<本卡编号>/12-active-issue-index-mirror.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -61,8 +61,8 @@ checks/backlog.ts:311-314（row === undefined 就 continue）；:281-291（只�
 
 ## 复现文件
 
-- [12-active-issue-index-mirror.ts](../../repro/BUG-089/12-active-issue-index-mirror.ts)
-- [repro-common.ts](../../repro/BUG-089/repro-common.ts)
+- [12-active-issue-index-mirror.ts](../../../tests/repro/BUG-089/12-active-issue-index-mirror.ts)
+- [repro-common.ts](../../../tests/repro/BUG-089/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -78,16 +78,16 @@ checks/backlog.ts:311-314（row === undefined 就 continue）；:281-291（只�
     "tests/checks/backlog.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-089/12-active-issue-index-mirror.ts",
+    "command": "node tests/repro/BUG-089/12-active-issue-index-mirror.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-089/12-active-issue-index-mirror.ts",
+    "command": "node tests/repro/BUG-089/12-active-issue-index-mirror.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-089/12-active-issue-index-mirror.ts"
+    "path": "tests/repro/BUG-089/12-active-issue-index-mirror.ts"
   }
 }
 ```

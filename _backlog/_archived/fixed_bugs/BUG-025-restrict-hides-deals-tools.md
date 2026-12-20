@@ -32,7 +32,7 @@ source: e2e
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/BUG-025/repro-restrict-tools.ts
+node tests/repro/BUG-025/repro-restrict-tools.ts
 # exit 1
 # REPRO tools sent to the deals model: ["cua_run_code"]
 # REPRO request roles: ["system","user","user","user","user"]
@@ -62,7 +62,7 @@ node _backlog/repro/BUG-025/repro-restrict-tools.ts
 
 ## 复现文件
 
-- [repro-restrict-tools.ts](../../repro/BUG-025/repro-restrict-tools.ts)
+- [repro-restrict-tools.ts](../../../tests/repro/BUG-025/repro-restrict-tools.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -80,12 +80,12 @@ node _backlog/repro/BUG-025/repro-restrict-tools.ts
     "tests/tools/dual-guard-and-overlay-cli.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-025/repro-restrict-tools.ts",
+    "command": "node tests/repro/BUG-025/repro-restrict-tools.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-025/repro-restrict-tools.ts",
+    "command": "node tests/repro/BUG-025/repro-restrict-tools.ts",
     "exit": 0
   },
   "guard": {

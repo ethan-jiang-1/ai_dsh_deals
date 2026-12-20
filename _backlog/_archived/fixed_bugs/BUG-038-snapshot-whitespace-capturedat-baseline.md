@@ -59,7 +59,7 @@ capturedAt 校验通过后要规范化为 trim 后的 ISO 日期再保存和比�
 
 ## 复现文件
 
-- [10-snapshot-whitespace-capturedat.ts](../../repro/BUG-038/10-snapshot-whitespace-capturedat.ts)
+- [10-snapshot-whitespace-capturedat.ts](../../../tests/repro/BUG-038/10-snapshot-whitespace-capturedat.ts)
 
 
 ## 修复落地（2026-12-20）

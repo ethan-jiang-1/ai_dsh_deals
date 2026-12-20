@@ -32,6 +32,7 @@
     "probes/schedule-probe/lib",
     "_dist",
     "runtime",
+    "tests/repro",
     ".pnpm-store"
   ]
 }

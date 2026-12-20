@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/overview.ts:159-192（weeklyChanges 遍历 
 
 ## 复现文件
 
-- [06-weekly-unknown-stage-change.ts](../../repro/BUG-054/06-weekly-unknown-stage-change.ts)
+- [06-weekly-unknown-stage-change.ts](../../../tests/repro/BUG-054/06-weekly-unknown-stage-change.ts)
 
 
 ## 修复落地（2026-12-20）

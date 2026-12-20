@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/quote.ts:34-38（toSafeNumberOrNull 把合�
 
 ## 复现文件
 
-- [09-quote-margin-overflow-null.ts](../../repro/BUG-057/09-quote-margin-overflow-null.ts)
+- [09-quote-margin-overflow-null.ts](../../../tests/repro/BUG-057/09-quote-margin-overflow-null.ts)
 
 
 ## 修复落地（2026-12-20）

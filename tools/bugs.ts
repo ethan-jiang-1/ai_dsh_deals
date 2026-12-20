@@ -18,7 +18,7 @@ import { formatLocalDate, parseIsoDate } from '../packages/dsh-deals-butler/src/
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const ACTIVE_DIR = '_backlog/bugs'
-const REPRO_DIR = '_backlog/repro'
+const REPRO_DIR = 'tests/repro'
 const ARCHIVED_DIRS = ['_backlog/_archived/fixed_bugs', '_backlog/_archived/suspended_bugs']
 const ACTIVE_STATES = new Set(['排查中', '修复就绪', '修复落地', '等人拍板'])
 const SOURCE_LABELS = Object.freeze({
@@ -243,7 +243,7 @@ function createBugUnlocked(options: any, root = REPO_ROOT) {
   mkdirSync(join(root, ACTIVE_DIR), { recursive: true })
   const reproSection = reproFiles.length === 0
     ? ''
-    : `\n\n## 复现文件\n\n${reproFiles.map((file) => `- [${file.label}](../repro/${id}/${file.name})`).join('\n')}`
+    : `\n\n## 复现文件\n\n${reproFiles.map((file) => `- [${file.label}](../../tests/repro/${id}/${file.name})`).join('\n')}`
   const text = `---\nstatus: 排查中\nseverity: ${severity}\nopened: ${opened}\nsource: ${source}\n---\n\n# ${id}：${title}\n\n> 严重级别：${severity}｜发现：${opened}｜状态：排查中\n\n## 抓法\n\n${how}\n\n${body}${reproSection}\n`
   writeFileSync(cardPath, text, { encoding: 'utf8', flag: 'wx' })
   if (reproFiles.length > 0) {
@@ -324,7 +324,7 @@ function usage() {
   --root <dir> 可指向另一个同构仓库根（测试用）；默认是当前仓库。
 
 new 会分配下一个 BUG 编号、写入 frontmatter（含 source）、更新 bugs/README.md 索引和来源计数；
---repro-file 会把临时复现脚本复制到 _backlog/repro/<BUG-ID>/ 并在卡内建立链接，避免只留在 /tmp；
+--repro-file 会把临时复现脚本复制到 tests/repro/<BUG-ID>/ 并在卡内建立链接，避免只留在 /tmp；
 同一活跃标题默认拒绝新建，标题相近的卡会打印提示。`
 }
 

@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/06-harness-parent-symlink-escape.ts
+node tests/repro/<本卡编号>/06-harness-parent-symlink-escape.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -61,8 +61,8 @@ BUG-024 只覆盖 defaultHome 自身 symlink；这里 profile 不存在时连后
 
 ## 复现文件
 
-- [06-harness-parent-symlink-escape.ts](../../repro/BUG-084/06-harness-parent-symlink-escape.ts)
-- [repro-common.ts](../../repro/BUG-084/repro-common.ts)
+- [06-harness-parent-symlink-escape.ts](../../../tests/repro/BUG-084/06-harness-parent-symlink-escape.ts)
+- [repro-common.ts](../../../tests/repro/BUG-084/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -77,16 +77,16 @@ BUG-024 只覆盖 defaultHome 自身 symlink；这里 profile 不存在时连后
     "tools/harness.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-084/06-harness-parent-symlink-escape.ts",
+    "command": "node tests/repro/BUG-084/06-harness-parent-symlink-escape.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-084/06-harness-parent-symlink-escape.ts",
+    "command": "node tests/repro/BUG-084/06-harness-parent-symlink-escape.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-084/06-harness-parent-symlink-escape.ts"
+    "path": "tests/repro/BUG-084/06-harness-parent-symlink-escape.ts"
   }
 }
 ```

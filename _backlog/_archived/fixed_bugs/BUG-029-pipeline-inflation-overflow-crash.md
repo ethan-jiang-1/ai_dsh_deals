@@ -34,7 +34,7 @@ source: contract
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/BUG-029/repro-pipeline-overflow.ts
+node tests/repro/BUG-029/repro-pipeline-overflow.ts
 # exit 1
 # runHealth threw: 计算结果超出安全整数范围
 # FAIL: a legal row aborted all deals_health calculation instead of reporting unknown/null
@@ -68,7 +68,7 @@ node _backlog/repro/BUG-029/repro-pipeline-overflow.ts
 
 ## 复现文件
 
-- [repro-pipeline-overflow.ts](../../repro/BUG-029/repro-pipeline-overflow.ts)
+- [repro-pipeline-overflow.ts](../../../tests/repro/BUG-029/repro-pipeline-overflow.ts)
 
 
 ## 修复落地（2026-12-20）

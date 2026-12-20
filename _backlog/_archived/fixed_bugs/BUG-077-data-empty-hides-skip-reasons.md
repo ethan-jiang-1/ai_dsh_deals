@@ -32,7 +32,7 @@ Host returns 200 {ok:false, code:'DATA_EMPTY', dataDir, message:'没有找到可
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/repro-08-data-empty-reasons.ts
+node tests/repro/<本卡编号>/repro-08-data-empty-reasons.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -62,8 +62,8 @@ node _backlog/repro/<本卡编号>/repro-08-data-empty-reasons.ts
 
 ## 复现文件
 
-- [repro-08-data-empty-reasons.ts](../../repro/BUG-077/repro-08-data-empty-reasons.ts)
-- [lib.ts](../../repro/BUG-077/lib.ts)
+- [repro-08-data-empty-reasons.ts](../../../tests/repro/BUG-077/repro-08-data-empty-reasons.ts)
+- [lib.ts](../../../tests/repro/BUG-077/lib.ts)
 
 
 ## 修复落地（2026-12-20）

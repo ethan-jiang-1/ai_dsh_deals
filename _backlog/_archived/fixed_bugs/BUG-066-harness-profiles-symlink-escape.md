@@ -32,7 +32,7 @@ RE-31 对抗反例/差分：复现使用临时复制的 harness.ts + 假 dsh（�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/GCB-04-harness-profiles-symlink-escape.ts
+node tests/repro/<本卡编号>/GCB-04-harness-profiles-symlink-escape.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -59,7 +59,7 @@ tools/harness.ts:76-96（只查默认 home）；tools/harness.ts:121-142（只�
 
 ## 复现文件
 
-- [GCB-04-harness-profiles-symlink-escape.ts](../../repro/BUG-066/GCB-04-harness-profiles-symlink-escape.ts)
+- [GCB-04-harness-profiles-symlink-escape.ts](../../../tests/repro/BUG-066/GCB-04-harness-profiles-symlink-escape.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -74,16 +74,16 @@ tools/harness.ts:76-96（只查默认 home）；tools/harness.ts:121-142（只�
     "tools/harness.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-066/GCB-04-harness-profiles-symlink-escape.ts",
+    "command": "node tests/repro/BUG-066/GCB-04-harness-profiles-symlink-escape.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-066/GCB-04-harness-profiles-symlink-escape.ts",
+    "command": "node tests/repro/BUG-066/GCB-04-harness-profiles-symlink-escape.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-066/GCB-04-harness-profiles-symlink-escape.ts"
+    "path": "tests/repro/BUG-066/GCB-04-harness-profiles-symlink-escape.ts"
   }
 }
 ```

@@ -17,3 +17,5 @@
 **新测试命名规矩：** `<subject>.<type>.test.ts`，`type` 取 `unit` / `contract` / `client` / `host` / `e2e` / `tooling`；例如 `bugfix.contract.test.ts`、`page-diagnostics.unit.test.ts`。过滤一类资产用 `tests/**/*.contract.test.ts` 这样的 glob；既有未带 type 的 `*.test.ts` 保留原路径，新增测试必须带 type。DSH 用 `.client.spec.ts` / `.host.spec.ts` / `.e2e.ts` 表达同类分类，本仓因为跑 `node:test` 而保留 `.test.ts` 后缀。
 
 keyless 测试不能证明真实浏览器渲染、真实 DSH 会话或真模型回答；这些表面记录在 [docs/verification/VERIFICATION.md](../docs/verification/VERIFICATION.md)，由 `probes/` 的真实边界探针与人工检查补充。
+
+`repro/` 是第一轮 bug 猎取（BUG-025–091）留下的历史复现脚本与辅助文件，属于测试证据资产，不是 keyless 回归，也不由 `pnpm test` 的 `**/*.test.ts` 扫描；其中部分需要 DSH/Chrome。永久回归守卫仍在 `tests/**/*.test.ts`。

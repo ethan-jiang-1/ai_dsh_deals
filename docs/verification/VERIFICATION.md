@@ -60,8 +60,8 @@
 
 **发现（2 张活跃 bug，均已用独立脚本复现并建卡；另经独立只读复核子代理 `adversarial-bug-review` 复跑确认成立、严重级合适；其指出的 BUG-026 复现文件名笔误已更正）：**
 
-- [BUG-025（P0）](../../_backlog/_archived/fixed_bugs/BUG-025-restrict-hides-deals-tools.md)：真实 deals 会话的 `POST /v1/chat/completions` 只有 `tools:["cua_run_code"]`；加回 `ctx.tools.restrict` 后发往模型的 `deals_scan` 等 14 个 preset 工具全部被过滤，deals 主路径在真实模型会话中不可用。`pnpm check:full` 与 `pnpm probe:harness` 在 `b79c6ea` 上仍绿（后者只查 preset generation scope 的 `getAll()`，看不到 Agent child-scope 的继承过滤），属门禁盲区。复现：`node _backlog/repro/BUG-025/repro-restrict-tools.ts`（exit 1）。
-- [BUG-026（P1）](../../_backlog/_archived/fixed_bugs/BUG-026-llm-overlay-config-schema-mismatch.md)：`generateCordisOverlayYaml` / `tools/export-overlay.ts` 的 LLM 配置写成顶层 `apiKey` / `model`；在 DSH `0.3.0-rc.4` 的真实 `Config` 下 `llm-pi-ai` 的 `providers` 为 `{}`（网关不生效），`llm-deepseek` 仍使用默认 `DEEPSEEK_API_KEY` 与默认模型 catalog。`probe:overlay` 只验证 `--dump-config` 的文本/exit 0，schema 对未知键不报错，故假绿。复现：`node _backlog/repro/BUG-026/repro-llm-overlay-schema.ts`（exit 1）。
+- [BUG-025（P0）](../../_backlog/_archived/fixed_bugs/BUG-025-restrict-hides-deals-tools.md)：真实 deals 会话的 `POST /v1/chat/completions` 只有 `tools:["cua_run_code"]`；加回 `ctx.tools.restrict` 后发往模型的 `deals_scan` 等 14 个 preset 工具全部被过滤，deals 主路径在真实模型会话中不可用。`pnpm check:full` 与 `pnpm probe:harness` 在 `b79c6ea` 上仍绿（后者只查 preset generation scope 的 `getAll()`，看不到 Agent child-scope 的继承过滤），属门禁盲区。复现：`node tests/repro/BUG-025/repro-restrict-tools.ts`（exit 1）。
+- [BUG-026（P1）](../../_backlog/_archived/fixed_bugs/BUG-026-llm-overlay-config-schema-mismatch.md)：`generateCordisOverlayYaml` / `tools/export-overlay.ts` 的 LLM 配置写成顶层 `apiKey` / `model`；在 DSH `0.3.0-rc.4` 的真实 `Config` 下 `llm-pi-ai` 的 `providers` 为 `{}`（网关不生效），`llm-deepseek` 仍使用默认 `DEEPSEEK_API_KEY` 与默认模型 catalog。`probe:overlay` 只验证 `--dump-config` 的文本/exit 0，schema 对未知键不报错，故假绿。复现：`node tests/repro/BUG-026/repro-llm-overlay-schema.ts`（exit 1）。
 
 **已核实通过的覆盖面（临时关闭 `ctx.tools.restrict` 分支的对照实验；已还原、未入库）：**
 

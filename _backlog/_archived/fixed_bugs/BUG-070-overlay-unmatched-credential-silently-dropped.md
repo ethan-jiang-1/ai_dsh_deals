@@ -32,7 +32,7 @@ CLI 用 credMap/headerMap/stdioArgsMap 按名字查对应 server（export-overla
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/GCB-08-unmatched-credential-silently-dropped.ts
+node tests/repro/<本卡编号>/GCB-08-unmatched-credential-silently-dropped.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -59,7 +59,7 @@ tools/export-overlay.ts:80-122（构建 map 后只按 serverName.get，无 unmat
 
 ## 复现文件
 
-- [GCB-08-unmatched-credential-silently-dropped.ts](../../repro/BUG-070/GCB-08-unmatched-credential-silently-dropped.ts)
+- [GCB-08-unmatched-credential-silently-dropped.ts](../../../tests/repro/BUG-070/GCB-08-unmatched-credential-silently-dropped.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -75,12 +75,12 @@ tools/export-overlay.ts:80-122（构建 map 后只按 serverName.get，无 unmat
     "tests/tools/hunt-guard-fixes.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-070/GCB-08-unmatched-credential-silently-dropped.ts",
+    "command": "node tests/repro/BUG-070/GCB-08-unmatched-credential-silently-dropped.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-070/GCB-08-unmatched-credential-silently-dropped.ts",
+    "command": "node tests/repro/BUG-070/GCB-08-unmatched-credential-silently-dropped.ts",
     "exit": 0
   },
   "guard": {

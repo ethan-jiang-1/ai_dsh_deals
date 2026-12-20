@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/l1.ts:205
 
 ## 复现文件
 
-- [07-l1-hidden-file.ts](../../repro/BUG-035/07-l1-hidden-file.ts)
+- [07-l1-hidden-file.ts](../../../tests/repro/BUG-035/07-l1-hidden-file.ts)
 
 
 ## 修复落地（2026-12-20）

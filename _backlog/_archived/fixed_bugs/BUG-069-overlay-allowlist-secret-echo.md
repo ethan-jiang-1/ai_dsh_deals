@@ -32,7 +32,7 @@ RE-31 对抗反例/差分：现有 overlay-dump-smoke 的零回显只测 apiKeyE
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/GCB-07-allowlist-secret-echo.ts
+node tests/repro/<本卡编号>/GCB-07-allowlist-secret-echo.ts
 # exit 1 = 缺陷复现
 ```
 
@@ -59,7 +59,7 @@ packages/dsh-deals-butler/src/engine/guard-policy.ts:212-237（reason 插值 too
 
 ## 复现文件
 
-- [GCB-07-allowlist-secret-echo.ts](../../repro/BUG-069/GCB-07-allowlist-secret-echo.ts)
+- [GCB-07-allowlist-secret-echo.ts](../../../tests/repro/BUG-069/GCB-07-allowlist-secret-echo.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -75,12 +75,12 @@ packages/dsh-deals-butler/src/engine/guard-policy.ts:212-237（reason 插值 too
     "tests/tools/hunt-guard-fixes.tooling.test.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-069/GCB-07-allowlist-secret-echo.ts",
+    "command": "node tests/repro/BUG-069/GCB-07-allowlist-secret-echo.ts",
     "exit": 1,
     "output": "reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-069/GCB-07-allowlist-secret-echo.ts",
+    "command": "node tests/repro/BUG-069/GCB-07-allowlist-secret-echo.ts",
     "exit": 0
   },
   "guard": {

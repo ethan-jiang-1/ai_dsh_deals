@@ -32,7 +32,7 @@ RE-31 变异式反审 + RE-51 Runner 元验证：在临时副本里故意违反�
 复现状态：稳定 — 在仓库根执行：
 
 ```sh
-node _backlog/repro/<本卡编号>/11-escape-surface-placeholder.ts
+node tests/repro/<本卡编号>/11-escape-surface-placeholder.ts
 # exit 1 = 缺陷复现（临时副本，不改真实仓库）
 ```
 
@@ -61,8 +61,8 @@ checks/backlog.ts:450（notApplicable 正则）；:455,460（六格/五字段硬
 
 ## 复现文件
 
-- [11-escape-surface-placeholder.ts](../../repro/BUG-088/11-escape-surface-placeholder.ts)
-- [repro-common.ts](../../repro/BUG-088/repro-common.ts)
+- [11-escape-surface-placeholder.ts](../../../tests/repro/BUG-088/11-escape-surface-placeholder.ts)
+- [repro-common.ts](../../../tests/repro/BUG-088/repro-common.ts)
 
 
 ## 修复落地（2026-12-20）
@@ -77,16 +77,16 @@ checks/backlog.ts:450（notApplicable 正则）；:455,460（六格/五字段硬
     "checks/backlog.ts"
   ],
   "red": {
-    "command": "node _backlog/repro/BUG-088/11-escape-surface-placeholder.ts",
+    "command": "node tests/repro/BUG-088/11-escape-surface-placeholder.ts",
     "exit": 1,
     "output": "bug reproduced"
   },
   "green": {
-    "command": "node _backlog/repro/BUG-088/11-escape-surface-placeholder.ts",
+    "command": "node tests/repro/BUG-088/11-escape-surface-placeholder.ts",
     "exit": 0
   },
   "guard": {
-    "path": "_backlog/repro/BUG-088/11-escape-surface-placeholder.ts"
+    "path": "tests/repro/BUG-088/11-escape-surface-placeholder.ts"
   }
 }
 ```
