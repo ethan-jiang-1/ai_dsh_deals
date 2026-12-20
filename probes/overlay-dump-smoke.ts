@@ -6,14 +6,43 @@
  * mutating any profile), and asserts exit 0 and zero secret echo.
  */
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parse } from 'yaml'
 import { generateCordisOverlayYaml } from '../packages/dsh-deals-butler/src/engine/guard-policy.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const exportCli = join(repoRoot, 'tools', 'export-overlay.ts')
+const whichDsh = spawnSync('which', ['dsh'], { encoding: 'utf8' })
+if (whichDsh.status !== 0) throw new Error('overlay-dump-smoke: dsh not on PATH')
+const dshRoot = dirname(dirname(realpathSync(whichDsh.stdout.trim())))
+const piAiConfig = (await import(pathToFileURL(join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-llm-pi-ai', 'lib', 'index.js')).href)).Config
+const deepseekConfig = (await import(pathToFileURL(join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-llm-deepseek-api-key', 'lib', 'index.js')).href)).Config
+
+function assertEffectiveLlmConfig(id: any, input: any, yaml: any) {
+  const entries = parse(yaml)
+  const entry = Array.isArray(entries) ? entries.find((candidate: any) => candidate?.id === id) : undefined
+  if (entry === undefined) throw new Error(`schema probe: generated overlay has no ${id} entry`)
+  if (id === 'llm-deepseek') {
+    const config = deepseekConfig(entry.config)
+    if (config.apiKeyEnv.get() !== input.apiKeyEnv) {
+      throw new Error(`schema probe: llm-deepseek apiKeyEnv is ${config.apiKeyEnv.get()} instead of ${input.apiKeyEnv}`)
+    }
+    const modelIds = config.models.get().map((model: any) => model.id)
+    if (!modelIds.includes(input.model)) throw new Error(`schema probe: llm-deepseek models missing ${input.model}`)
+  } else {
+    const config = piAiConfig(entry.config)
+    const providers = config.providers.get()
+    const provider = providers['openai-compatible']
+    if (provider === undefined) throw new Error('schema probe: llm-pi-ai has no openai-compatible provider')
+    if (provider.apiKeyEnv !== input.apiKeyEnv) throw new Error(`schema probe: llm-pi-ai apiKeyEnv mismatch`)
+    if (provider.baseURL !== input.baseUrl) throw new Error(`schema probe: llm-pi-ai baseURL mismatch`)
+    if (!provider.models.some((model: any) => model.id === input.model)) throw new Error(`schema probe: llm-pi-ai models missing ${input.model}`)
+    if (config.apiKey !== undefined || config.model !== undefined) throw new Error('schema probe: llm-pi-ai still has top-level apiKey/model')
+  }
+}
 
 const secretProbe = 'sk-overlay-secret-do-not-echo-999'
 const badCases = [
@@ -29,8 +58,8 @@ for (const c of badCases) {
 }
 
 const okVariants = [
-  { id: 'llm-deepseek', input: { provider: 'deepseek' as const, model: 'deepseek-chat', apiKeyEnv: 'DEEPSEEK_API_KEY' } },
-  { id: 'llm-pi-ai', input: { provider: 'openai-compatible' as const, model: 'gpt-4.1-mini', apiKeyEnv: 'OPENAI_API_KEY', baseUrl: 'https://api.example.com/v1' } },
+  { id: 'llm-deepseek', input: { provider: 'deepseek' as const, model: 'deepseek-chat', apiKeyEnv: 'CUSTOM_DS_KEY' } },
+  { id: 'llm-pi-ai', input: { provider: 'openai-compatible' as const, model: 'gpt-4.1-mini', apiKeyEnv: 'CUSTOM_GATEWAY_KEY', baseUrl: 'https://api.example.com/v1' } },
 ]
 const root = mkdtempSync(join(tmpdir(), 'deals-overlay-smoke-'))
 try {
@@ -54,6 +83,7 @@ try {
     if (!combined.includes(variant.id)) {
       throw new Error(`overlay-dump-smoke: dump-config output missing ${variant.id} row`)
     }
+    assertEffectiveLlmConfig(variant.id, variant.input, generated.yaml)
   }
 
   // Also test export-overlay CLI generating LLM + read-only streamable-http MCP + disabled stock presets

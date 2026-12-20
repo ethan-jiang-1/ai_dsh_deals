@@ -55,22 +55,22 @@ intent: 用本轮 67 张已修卡、GIT 历史、上轮 Retro 和现行门禁，
 
 | 上轮预防项 | 状态 | 本轮证据 |
 |---|---|---|
-| 合同到测试的追踪账 | **已落地，但只证形状** | [CONTRACT-TEST-MAP](../../../docs/verification/CONTRACT-TEST-MAP.md) 有 21 条 + 指纹；本轮 BUG-079 证明 doc README/空格/空列/散文命令可通过，048/049 证明“已覆盖”的证据文件根本没断言目标行为 |
-| 缺表/空/错误/stale 状态矩阵 | **部分落地** | [page-states.ts](../../../probes/page-states.ts) 从 2 个 fixture 长到 4 个（missing-opportunities/empty-dir/missing-quotes/imperfect-reality）；本轮仍发现 045（文档只写 2 个）、077（DATA_EMPTY 丢掉原因）；客户端刷新/编辑状态（058/060/062）不在这个矩阵里 |
+| 合同到测试的追踪账 | **已落地，但只证形状** | [CONTRACT-TEST-MAP](../../../../docs/verification/CONTRACT-TEST-MAP.md) 有 21 条 + 指纹；本轮 BUG-079 证明 doc README/空格/空列/散文命令可通过，048/049 证明“已覆盖”的证据文件根本没断言目标行为 |
+| 缺表/空/错误/stale 状态矩阵 | **部分落地** | [page-states.ts](../../../../probes/page-states.ts) 从 2 个 fixture 长到 4 个（missing-opportunities/empty-dir/missing-quotes/imperfect-reality）；本轮仍发现 045（文档只写 2 个）、077（DATA_EMPTY 丢掉原因）；客户端刷新/编辑状态（058/060/062）不在这个矩阵里 |
 | 边界输入台账 | **有表无 runner** | CONTRACT-TEST-MAP 的边界输入台账存在，但只是表格；本轮在同类里继续冒出 027/051/052（价格求解）、030–038（xlsx/L1 词法）、038（capturedAt 空白）、056（周差额溢出） |
-| 同一事实一个 owner | **部分落地** | [same-fact.contract.test.ts](../../../tests/engine/same-fact.contract.test.ts) 在，但 041/074（render 漏 collections）、071/073（presentationMeta 的 dataDir/兼容路径）、059（证据组手写枚举）说明多出口仍会分叉 |
+| 同一事实一个 owner | **部分落地** | [same-fact.contract.test.ts](../../../../tests/engine/same-fact.contract.test.ts) 在，但 041/074（render 漏 collections）、071/073（presentationMeta 的 dataDir/兼容路径）、059（证据组手写枚举）说明多出口仍会分叉 |
 | 路径、来源与生成物的 fail-closed 检查 | **部分落地** | 本轮抓到 063（symlink+`..` 绕过）、065（策略文件读错目录）、066/084（harness 祖先 symlink）、067（root `/` 判断）、069/070（overlay 参数校验） |
-| 批次 Retro 节奏 | **已落地，本次复用** | [retro 方法](../../methods/retro.md) + 这一篇；本轮仍只能事后补类别与回访 |
+| 批次 Retro 节奏 | **已落地，本次复用** | [retro 方法](../../../methods/retro.md) + 这一篇；本轮仍只能事后补类别与回访 |
 
 结论：上轮六项都“有文件”，但没有一项成为**可执行的类级 oracle**，所以本轮仍在同一批表面里反复发现实例。这是最值得刻在墙上的话：**文档里有表格 != 有门禁；门禁里有检查 != 断言语义。**
 
 ## 本轮已补的防线（不是建议，是 2026-12-20 已落地的）
 
-- 67 张卡逐卡有 `## 复现/根因/修法/牵出的失败类/修复判据`、`json fix-evidence`、红→绿命令与永久守卫路径，全部归档于 [fixed_bugs](../../_archived/fixed_bugs/README.md)；`pnpm backlog:verify` 全过。
-- 新增 50 条 `test()`（7 个 `hunt-*` 测试文件）和一个可复用的有状态 React hook 测试运行时 [client-hooks.ts](../../../tests/helpers/client-hooks.ts)；覆盖了 058/060/062/059 等原先只有 SSR 首屏的路径。
-- 门禁加强：合同账要求真实 `*.test.ts`/probe/checks 证据链接、非空行为列、以 `^node --test|pnpm ...|npx` 开始的命令；新已结 issue 必须有落地记录、验收标准、issue-evidence 与审查；活跃 issue 索引缺行会红；新测试文件名不按 `*.test.ts` 会红；manifest 校验 `files`/`main`/`exports`；`check:runtime` 6 段接线和 CI `check:full` 被测试 pin；`moduleSpecifiers` 识别注释；TS-only 追踪 `lib/` 手写 JS；门禁指纹随文档变化强制更新。证据见 [checks/](../../../checks) 与 `tests/checks/`。
+- 67 张卡逐卡有 `## 复现/根因/修法/牵出的失败类/修复判据`、`json fix-evidence`、红→绿命令与永久守卫路径，全部归档于 [fixed_bugs](../../fixed_bugs/README.md)；`pnpm backlog:verify` 全过。
+- 新增 50 条 `test()`（7 个 `hunt-*` 测试文件）和一个可复用的有状态 React hook 测试运行时 [client-hooks.ts](../../../../tests/helpers/client-hooks.ts)；覆盖了 058/060/062/059 等原先只有 SSR 首屏的路径。
+- 门禁加强：合同账要求真实 `*.test.ts`/probe/checks 证据链接、非空行为列、以 `^node --test|pnpm ...|npx` 开始的命令；新已结 issue 必须有落地记录、验收标准、issue-evidence 与审查；活跃 issue 索引缺行会红；新测试文件名不按 `*.test.ts` 会红；manifest 校验 `files`/`main`/`exports`；`check:runtime` 6 段接线和 CI `check:full` 被测试 pin；`moduleSpecifiers` 识别注释；TS-only 追踪 `lib/` 手写 JS；门禁指纹随文档变化强制更新。证据见 [checks/](../../../../checks) 与 `tests/checks/`。
 - 工具链：`bug:new` 并发取号加锁、`--repro-file` 名字安全化并保持标签、`bug:index` 用整行 marker 并转义标题里的 `<!-- bug-index:end -->`、`build-dist` 先重建 lib、harness 祖先 symlink 检查、export-overlay 未匹配映射 fail loud 且不回显密钥。
-- 复现资产归位：所有 67 个 BUG 的 repro 已从 `_backlog/bugs/repro` 一路移到 [tests/repro](../../../tests/repro/README.md)，`bug:new --repro-file` 的新默认路径也改为 `tests/repro/<BUG-ID>/`；`_backlog/bugs` 只留 BUG 卡与 README。`tests/repro` 注明不是 keyless，且不进 `pnpm test`。
+- 复现资产归位：所有 67 个 BUG 的 repro 已从 `_backlog/bugs/repro` 一路移到 [tests/repro](../../../../tests/repro/README.md)，`bug:new --repro-file` 的新默认路径也改为 `tests/repro/<BUG-ID>/`；`_backlog/bugs` 只留 BUG 卡与 README。`tests/repro` 注明不是 keyless，且不进 `pnpm test`。
 
 ## 下一轮预防候选（按杠杆排序，未立卡）
 
@@ -97,7 +97,7 @@ intent: 用本轮 67 张已修卡、GIT 历史、上轮 Retro 和现行门禁，
 
 ## 证据索引
 
-- [fixed_bugs/README](../../_archived/fixed_bugs/README.md)（91 张已修的索引）
-- [CONTRACT-TEST-MAP](../../../docs/verification/CONTRACT-TEST-MAP.md) · [VERIFICATION](../../../docs/verification/VERIFICATION.md)
-- [检查器](../../../checks) · [探针](../../../probes) · [新测试](../../../tests) · [tests/repro/README](../../../tests/repro/README.md)
-- 上轮 Retro：[2026-12-18-bug-batch-retro](../../_archived/research/bug-batch-retro/2026-12-18-bug-batch-retro.md)
+- [fixed_bugs/README](../../fixed_bugs/README.md)（91 张已修的索引）
+- [CONTRACT-TEST-MAP](../../../../docs/verification/CONTRACT-TEST-MAP.md) · [VERIFICATION](../../../../docs/verification/VERIFICATION.md)
+- [检查器](../../../../checks) · [探针](../../../../probes) · [新测试](../../../../tests) · [tests/repro/README](../../../../tests/repro/README.md)
+- 上轮 Retro：[2026-12-18-bug-batch-retro](../../research/bug-batch-retro/2026-12-18-bug-batch-retro.md)

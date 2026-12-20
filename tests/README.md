@@ -18,4 +18,6 @@
 
 keyless 测试不能证明真实浏览器渲染、真实 DSH 会话或真模型回答；这些表面记录在 [docs/verification/VERIFICATION.md](../docs/verification/VERIFICATION.md)，由 `probes/` 的真实边界探针与人工检查补充。
 
+**有状态 client 测试协议：** 只用 `ReactDOMServer` 的首屏快照不能证明刷新/编辑后的状态。新增或修改有状态组件时，用 [client-hooks.ts](helpers/client-hooks.ts) 的 `loadPlugin`/`hookReact` 载入，再用 `mount()` 返回的 `root.act()`/`root.setProps()`/`root.rerender()`/`root.unmount()` 与 `find` 覆盖：初始态、同 `quoteId` 的刷新（props 变化）、edit→revert、reset、抽屉 open/close。现有实例是 [hunt-client-fixes.client.test.ts](client/hunt-client-fixes.client.test.ts) 的 059/060/062（分别覆盖 initial、同 id refresh、edit→revert、open），reset 与 close 还没有示例，下一个状态组件要补。`mount` 是测试 harness，不渲染嵌套函数组件；发现元素后自己调用 `element.type(props)` 展开。这是测试资产约定，不证明浏览器视觉。
+
 `repro/` 是第一轮 bug 猎取（BUG-025–091）留下的历史复现脚本与辅助文件，属于测试证据资产，不是 keyless 回归，也不由 `pnpm test` 的 `**/*.test.ts` 扫描；其中部分需要 DSH/Chrome。永久回归守卫仍在 `tests/**/*.test.ts`。

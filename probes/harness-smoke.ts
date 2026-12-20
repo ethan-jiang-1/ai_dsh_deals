@@ -161,6 +161,7 @@ async function main() {
   let deals
   let skillRows
   let toolRows
+  let agentToolRows
   while (Date.now() < deadline) {
     const presets = latestJsonLine(stdoutText, 'PRESET_PROBE')
     if (Array.isArray(presets)) {
@@ -170,7 +171,9 @@ async function main() {
     if (Array.isArray(skills)) skillRows = skills
     const tools = latestJsonLine(stdoutText, 'TOOL_PROBE')
     if (Array.isArray(tools)) toolRows = tools
-    if (deals !== undefined && skillRows !== undefined && toolRows !== undefined) {
+    const agentTools = latestJsonLine(stdoutText, 'AGENT_TOOL_PROBE')
+    if (Array.isArray(agentTools)) agentToolRows = agentTools
+    if (deals !== undefined && skillRows !== undefined && toolRows !== undefined && agentToolRows !== undefined && stdoutText.includes('dsh web:')) {
       break
     }
     if (!serverRunning()) {
@@ -179,9 +182,12 @@ async function main() {
     }
     await sleep(250)
   }
-  if (deals === undefined || skillRows === undefined || toolRows === undefined) {
+  if (deals === undefined || skillRows === undefined || toolRows === undefined || agentToolRows === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
-    const missing = deals === undefined ? 'preset roster' : skillRows === undefined ? 'deals skill discovery' : 'deals tool visibility'
+    const missing = deals === undefined ? 'preset roster'
+      : skillRows === undefined ? 'deals skill discovery'
+        : toolRows === undefined ? 'deals tool visibility'
+          : 'real deals agent tool visibility'
     throw new Error(`等待 ${missing} 超时（${timeoutMs}ms）：\n${tail(detail)}`)
   }
   if (deals.broken !== null) throw new Error(`preset deals 挂载失败：${String(deals.broken)}`)
@@ -218,7 +224,16 @@ async function main() {
   for (const name of forbiddenTools) {
     if (visibleTools.has(name)) throw new Error(`deals preset 不应暴露工具：${name}`)
   }
-  if (!stdoutText.includes('dsh web:')) throw new Error('没有观察到 dsh web: 启动横幅')
+  const agentVisibleTools = new Set(agentToolRows as any[])
+  for (const name of requiredTools) {
+    if (!agentVisibleTools.has(name)) throw new Error(`真实 deals agent 的模型可见工具缺少：${name}；实际工具：${agentToolRows.join('、') || '无'}`)
+  }
+  for (const name of forbiddenTools) {
+    if (agentVisibleTools.has(name)) throw new Error(`真实 deals agent 不应暴露工具：${name}`)
+  }
+  if (!stdoutText.includes('dsh web:')) {
+    throw new Error(`没有观察到 dsh web: 启动横幅：\n${tail(stdoutText + '\n' + stderrText)}`)
+  }
   if (/did not activate|ERR_MODULE_NOT_FOUND/.test(stdoutText + stderrText)) {
     throw new Error('启动输出包含激活或模块加载错误')
   }
@@ -226,7 +241,7 @@ async function main() {
 
 try {
   await main()
-  console.log(`harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount, live skill discovery, preset tool visibility and default-root isolation (deals broken:null, ${expectedSkillCount} skills)`)
+  console.log(`harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount, live skill discovery, preset and model-visible agent tool visibility and default-root isolation (deals broken:null, ${expectedSkillCount} skills)`)
 } catch (error) {
   failure = error
   console.error(`harness-smoke: failed — ${redact(error instanceof Error ? error.message : String(error))}`)

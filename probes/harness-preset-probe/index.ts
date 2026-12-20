@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto'
+
 export const name = 'deals-harness-preset-probe'
-export const inject = ['agentPresets', 'skills', 'tools']
+export const inject = ['agentPresets', 'skills', 'tools', 'agents']
 
 /**
  * Printing the roster from the live Host proves that the preset declarations
@@ -10,6 +12,30 @@ export const inject = ['agentPresets', 'skills', 'tools']
  * probes/harness-smoke.ts; it is not part of the product preset.
  */
 export function apply(ctx: any) {
+  let agentHandle: any
+  let creatingAgent = false
+  const createAgent = async () => {
+    if (creatingAgent || agentHandle !== undefined) return
+    creatingAgent = true
+    try {
+      agentHandle = await ctx.agents.create({
+        sessionId: `probe-deals-${randomUUID()}`,
+        meta: {
+          ...(process.env.DEALS_PROBE_WORKSPACE === undefined ? {} : { cwd: process.env.DEALS_PROBE_WORKSPACE }),
+          agentPreset: 'deals',
+        },
+        setup: async (agentCtx: any) => {
+          await ctx.agentPresets.mount(agentCtx, 'deals')
+        },
+      })
+      const tools = agentHandle.agent.ctx.tools.getAll(agentHandle.agent)
+      console.log(`AGENT_TOOL_PROBE ${JSON.stringify(tools.map((tool: any) => tool.name).sort())}`)
+    } catch (error) {
+      console.log(`AGENT_TOOL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      creatingAgent = false
+    }
+  }
   const timer = setInterval(async () => {
     let presets
     try {
@@ -40,6 +66,16 @@ export function apply(ctx: any) {
     } catch (error) {
       console.log(`SKILL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
     }
+    await createAgent()
   }, 1500)
-  ctx.effect(() => () => clearInterval(timer))
+  ctx.effect(() => async () => {
+    clearInterval(timer)
+    if (agentHandle !== undefined) {
+      try {
+        await agentHandle.dispose()
+      } catch {
+        // The probe process owns the throwaway home; disposal is best effort.
+      }
+    }
+  })
 }

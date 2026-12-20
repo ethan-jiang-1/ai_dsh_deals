@@ -13,3 +13,4 @@
 - 工具测试用 fake host；client 测试用 vm/ReactDOMServer；真实 DSH 安装/页面在 `probes/`。
 - 测试必须确定、可重复、无真实经营数据；不写 token/凭据。
 - 测试与源码一样只用 TypeScript；`pnpm test` 会先 `pnpm build`（client 测试读 `lib/client/index.js`）；`pnpm check` 还会跑 typecheck、verify 与 gate-negative。
+- 有状态 client 组件不能只交 SSR 首屏快照：用 [client-hooks.ts](helpers/client-hooks.ts) 的 `mount()` 及其 `root.act()`/`root.setProps()` 覆盖 initial、同 id refresh、edit→revert、reset 与 open/close；协议见 [README.md](README.md)。

@@ -25,7 +25,7 @@
 | OP-04 | [隐私、权限与边界](../operations/OPERATIONS.md#隐私权限与边界) | Host 路由 owner-only；数据目录共有默认；通用读取边界由 guard 固定 | [host-route.test.ts](../../tests/host/host-route.test.ts)、[read-boundary.tooling.test.ts](../../tests/tools/read-boundary.tooling.test.ts) | — |
 | OP-05 | [卸载与回退](../operations/OPERATIONS.md#卸载与回退) | 卸载/重载后 route、locale、slot 不残留；数据目录与周快照不被删 | [route-lifecycle.host.test.ts](../../tests/host/route-lifecycle.host.test.ts)、[client-module.test.ts](../../tests/client/client-module.test.ts) | route/slot 生命周期有测试；数据目录与周快照不被删尚未有机器断言，属未覆盖 |
 | AR-03 | [仓库与包结构](../design/ARCHITECTURE.md#仓库与包结构) | 当前验证 DSH 只有一个机器可读源；包清单、probe engines 与文档同步；source 打包先 build | [dsh-version.contract.test.ts](../../tests/checks/dsh-version.contract.test.ts)、[package-manifest.contract.test.ts](../../tests/checks/package-manifest.contract.test.ts) | — |
-| AR-05 | [同一事实一个 owner](../design/ARCHITECTURE.md#同一事实一个-owner) | 同一事实只由一个 engine helper 推导；新出口复用或加跨出口等价断言 | [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)、[quote-core.contract.test.ts](../../tests/engine/quote-core.contract.test.ts)、[customization-ports.contract.test.ts](../../tests/engine/customization-ports.contract.test.ts)、[seven-gaps-core.contract.test.ts](../../tests/engine/seven-gaps-core.contract.test.ts) | — |
+| AR-05 | [同一事实一个 owner](../design/ARCHITECTURE.md#同一事实一个-owner) | 同一事实只由一个 engine helper 推导；新出口复用或加跨出口等价断言 | [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)、[projection-coverage.contract.test.ts](../../tests/engine/projection-coverage.contract.test.ts)、[quote-core.contract.test.ts](../../tests/engine/quote-core.contract.test.ts)、[customization-ports.contract.test.ts](../../tests/engine/customization-ports.contract.test.ts)、[seven-gaps-core.contract.test.ts](../../tests/engine/seven-gaps-core.contract.test.ts) | — |
 | AR-04 | [模型与代码的分工](../design/ARCHITECTURE.md#模型与代码的分工) | 真实模型是否遵守 persona/skill 措辞、能否拒绝提示注入 | 未覆盖 | 只能由真实「生意管家」会话观察；keyless 测试不能证明模型行为 |
 | OP-06 | [每天怎么用](../operations/OPERATIONS.md#每天怎么用) | 视觉/可用性、浅色/窄屏/键盘焦点 | 未覆盖 | 人工浏览器检查单；`probe:page` 只证明页面能打开并渲染 |
 | DC-08 | [输入格式](../design/DATA-CONTRACT.md#输入格式) | 真实老板数据/工作簿、真实外部来源授权 | 未覆盖 | 当前夹具是合成的；真实数据未提供 |
@@ -34,9 +34,9 @@
 
 | 边界类 | 固定输入/状态 | 应有结果 | 证据 |
 |---|---|---|---|
-| 金额与舍入 | 负数、分隔符、半进舍入、超过安全整数 | 不静默丢精度；溢出进入 unknown，不崩 | [money.test.ts](../../tests/engine/money.test.ts)、[bugfix.contract.test.ts](../../tests/engine/bugfix.contract.test.ts) |
+| 金额与舍入 | 负数、分隔符、半进舍入、超过安全整数 | 不静默丢精度；溢出进入 unknown，不崩 | [money.test.ts](../../tests/engine/money.test.ts)、[bugfix.contract.test.ts](../../tests/engine/bugfix.contract.test.ts)、[property-boundary-guards.contract.test.ts](../../tests/engine/property-boundary-guards.contract.test.ts) |
 | 日期/季度 | 低位四位数年份、非法日期、季度边界 | 合法值不 500；非法值 400/unknown | [bugfix.contract.test.ts](../../tests/engine/bugfix.contract.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) |
-| CSV/xlsx 解析 | 前导空行、额外列、单表回退、隐藏/加密/ZIP64 | 保留真实表头与行号；不支持整表跳过并给原因 | [csv.test.ts](../../tests/engine/csv.test.ts)、[xlsx.test.ts](../../tests/engine/xlsx.test.ts) |
+| CSV/xlsx 解析 | 前导空行、额外列、单表回退、隐藏/加密/ZIP64 | 保留真实表头与行号；不支持整表跳过并给原因 | [csv.test.ts](../../tests/engine/csv.test.ts)、[xlsx.test.ts](../../tests/engine/xlsx.test.ts)、[property-boundary-guards.contract.test.ts](../../tests/engine/property-boundary-guards.contract.test.ts) |
 | 重复 ID / 坏行 | 重复商机、重复报价、非契约布尔、坏相关信号 | 首行胜出且进 unknown；坏行不让风险误降级 | [hardening.test.ts](../../tests/engine/hardening.test.ts)、[bugfix.contract.test.ts](../../tests/engine/bugfix.contract.test.ts) |
 | 路径与来源 | `../`、绝对路径、工作区外符号链接、非 `原始资料/` 来源 | read/search/证据读取拒绝且说明原因 | [read-boundary.tooling.test.ts](../../tests/tools/read-boundary.tooling.test.ts)、[hardening.test.ts](../../tests/engine/hardening.test.ts) |
 | 页面缺失/失败 | 空数据、缺商机表、缺报价表、首次加载失败、刷新 stale | 明确空态/错误/重试；不宣称健康或成功 | [view-render.test.ts](../../tests/client/view-render.test.ts)、[page-smoke.ts](../../probes/page-smoke.ts) |
@@ -54,6 +54,6 @@
   "docs/design/DATA-CONTRACT.md": "7175499063a5b75a1318c9d4f7433515a52be129e5b45d836b47c76fc477fe88",
   "docs/design/EVIDENCE.md": "b0418d8d517d9509e433718c4b35ac7a4429fe3beda426cd3c409eb8f439937f",
   "docs/design/ARCHITECTURE.md": "9f1b5be1a38cdb2698ab09f2ced3fdf08394eac530e95a099c6549f169c92b27",
-  "docs/operations/OPERATIONS.md": "fa288a1db8e3bcf8fefcbbb094695f3626b1a7caa501bfda4bbcfac4418cd04e"
+  "docs/operations/OPERATIONS.md": "18370545bd9e311c7ec456d0182ee9d4cf647f1ac9feffd749978416502a7cf2"
 }
 ```

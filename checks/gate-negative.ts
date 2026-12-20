@@ -125,6 +125,70 @@ try {
     ['checks/verify.ts'],
     'ZZ-01 需要 tests/probes/checks 断言链接',
   )
+  expectFailure(
+    '合同账证据链接只有文档 README，不是可执行断言',
+    'docs/verification/CONTRACT-TEST-MAP.md',
+    (text: any) => text.replace(
+      '\n## 边界输入台账',
+      '\n| ZZ-02 | [目录与读取面](../design/DATA-CONTRACT.md#目录与读取面) | fixture | [README](../../tests/README.md) | — |\n\n## 边界输入台账',
+    ),
+    ['checks/verify.ts'],
+    'ZZ-02 需要 tests/probes/checks 断言链接',
+  )
+  expectFailure(
+    '合同账的行为列不能为空',
+    'docs/verification/CONTRACT-TEST-MAP.md',
+    (text: any) => text.replace('重复 ID 首行胜出并进 unknown；规则越界警告；坏行隔离', ' '),
+    ['checks/verify.ts'],
+    'DC-05 的「必须成立的行为」不能为空',
+  )
+  expectFailure(
+    'module specifier 的注释动态 import 也会被看见',
+    'packages/dsh-deals-butler/src/engine/risks.ts',
+    (text: any) => `${text}\nconst leaked = import(/* literal but annotated */ 'left-pad')\n`,
+    ['checks/verify.ts'],
+    '未声明的外部模块',
+  )
+  const noLanding = join(copy, '_backlog', '_archived', 'settled_issues', '2026-12-20-gate-negative-no-landing.md')
+  writeFileSync(noLanding, [
+    '---',
+    'status: 已结',
+    'opened: 2026-12-20',
+    '---',
+    '',
+    '# Gate negative fixture — no landing record',
+    '',
+    '> 立卡：2026-12-20 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是',
+    '',
+    '去向：implemented — [Fixture](2026-12-20-gate-negative-no-landing.md)',
+    '',
+    '## 逃逸面清单',
+    '',
+    '| 逃逸面 | 结论 / 证据 |',
+    '|---|---|',
+    '| 合同 | fixture |',
+    '| 状态 | fixture |',
+    '| 边界 | fixture |',
+    '| 多出口 | fixture |',
+    '| 信任边界 | fixture |',
+    '| 漂移 | fixture |',
+    '',
+    '## 反例走查',
+    '',
+    '执行者：fixture\n命令：fixture\n结果：fixture\n发现：fixture\n未覆盖：fixture',
+    '',
+  ].join('\n'))
+  try {
+    const result = run(['checks/verify.ts'])
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status === 0) throw new Error('settled issue without landing record: gate still passed')
+    if (!output.includes('需要非空的 ## 落地记录')) {
+      throw new Error(`settled issue without landing record: gate failed without the expected message\n${output}`)
+    }
+    console.log('ok - 已结 issue 无落地记录会被拒')
+  } finally {
+    rmSync(noLanding, { force: true })
+  }
   const missingWalkthrough = join(copy, '_backlog', '_archived', 'settled_issues', '2026-12-19-gate-negative-fixture.md')
   writeFileSync(missingWalkthrough, [
     '---',

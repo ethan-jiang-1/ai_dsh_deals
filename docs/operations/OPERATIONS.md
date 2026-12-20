@@ -102,7 +102,7 @@ pnpm verify                    # 布局、YAML patch、preset、skills 源目录
 pnpm check                     # typecheck + test + verify + gate-negative
 pnpm check:full                # check + probe:harness + probe:page + probe:page:states + probe:v2 + probe:overlay + probe:schedule + probe:dist
 pnpm notes:verify              # Agent Note 格式门禁
-pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性
+pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset + 真实 deals agent 工具可见性
 pnpm probe:schedule            # 隔离 DSH_HOME：创建专用 deals 会话 + 三条周提醒、核对下次时间并删除
 pnpm probe:page                # 隔离 harness + 临时 Chrome profile 的页面渲染探针
 pnpm probe:page --url '<URL>'  # 对已启动的实际 harness URL 做启动页验证（不另起 harness；需要 Chrome）

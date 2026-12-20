@@ -106,7 +106,8 @@ export const hookReact = {
 /**
  * Mount a component as a root with the hook runtime. This is a test harness,
  * not a browser: children returned as React elements are not rendered by
- * React; use helpers below to walk/invoke them.
+ * React; use helpers below to walk/invoke them and call a child's
+ * `element.type(props)` yourself when a nested component is needed.
  */
 export function mount(Component: any, initialProps: any) {
   const rt = new RuntimeLike()

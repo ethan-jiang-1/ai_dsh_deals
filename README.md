@@ -71,7 +71,7 @@ pnpm typecheck               # 全部 TS 源的类型检查
 pnpm build                   # 编译插件与探针到 gitignored lib/
 pnpm check                   # typecheck + test + verify + gate-negative 的快速静态门禁
 pnpm check:full              # check + 真 harness/page/page:states/v2/overlay/schedule + staged TGZ 的完整首跑门禁
-pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性（需要已安装 DSH）
+pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset + 真实 deals agent 工具可见性（需要已安装 DSH）
 pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面渲染探针（需要 DSH 与 Chrome）
 pnpm probe:page --url '<URL>'  # 对已启动的实际 URL 做启动页验证（不另起 harness；需要 Chrome）
 pnpm probe:page:states       # 非 demo 页面状态门：missing-opportunities、empty-dir、missing-quotes、imperfect-reality
