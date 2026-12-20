@@ -101,7 +101,7 @@ export function buildQuoteHandoffPrompt(quote: any, evalResult: any, freshness?:
   return [
     `请用「生意管家」只读核查报价 ${quote?.quoteId ?? ''}（${quote?.project ?? ''}）：${lag}`,
     `- 原报价真实毛利：${formatBpsBig(base?.costs?.grossMarginBps)}（结论：${base?.verdict ?? '—'}）`,
-    `- 沙盒推演报价：${formatCentsBig(sim?.input?.quoteAmountCents, true)}，人天 ${formatPersonDays(sim?.input?.personDaysHundredths)}，质保 ${sim?.input?.warrantyYears ?? 0} 年，垫资 ${sim?.input?.fundingDays ?? 0} 天`,
+    `- 沙盒推演报价：${formatCentsBig(sim?.input?.quoteAmountCents, true)}，首付 ${formatBpsBig(sim?.input?.advanceRatioBps)}，人天 ${formatPersonDays(sim?.input?.personDaysHundredths)}，质保 ${sim?.input?.warrantyYears ?? 0} 年，垫资 ${sim?.input?.fundingDays ?? 0} 天`,
     `- 推演结论：${sim?.verdict ?? '—'}（不修改原报价单，请给出谈判优先级与原文依据）`,
   ].join('\n')
 }

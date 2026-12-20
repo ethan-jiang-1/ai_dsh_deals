@@ -151,19 +151,22 @@ export function createSandboxComponents(React: any, ui: any) {
     onSandboxStateChange,
     sessionAction,
   }: any) {
-    const baseDraft = useMemo(() => draftFromQuote(quote), [quote?.quoteId])
+    const quoteInputKey = JSON.stringify(quote?.inputs ?? null)
+    const baseDraft = useMemo(() => draftFromQuote(quote), [quote?.quoteId, quoteInputKey])
     const [draft, setDraft] = useState(() => initialDraft ?? baseDraft)
     const lastGoodRef = useRef(null as any)
     const lastQuoteIdRef = useRef(quote?.quoteId)
+    const lastQuoteInputRef = useRef(quoteInputKey)
 
     useEffect(() => {
       if (initialDraft !== undefined) return
-      if (lastQuoteIdRef.current !== quote?.quoteId) {
+      if (lastQuoteIdRef.current !== quote?.quoteId || lastQuoteInputRef.current !== quoteInputKey) {
         lastQuoteIdRef.current = quote?.quoteId
+        lastQuoteInputRef.current = quoteInputKey
         setDraft(draftFromQuote(quote))
         lastGoodRef.current = null
       }
-    }, [quote?.quoteId, initialDraft])
+    }, [quote?.quoteId, quoteInputKey, initialDraft])
 
     const baseInput = quote?.inputs as QuoteCalcInput | undefined
     const rules = rulesFromProps(quote, effectiveRules)

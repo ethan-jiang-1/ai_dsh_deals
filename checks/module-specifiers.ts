@@ -8,9 +8,11 @@
  * @returns {string[]}
  */
 export function moduleSpecifiers(text: any) {
+  const between = String.raw`(?:\s|/\*[\s\S]*?\*/|//[^\n]*\n)*`
+  const pattern = (head: string) => new RegExp(`${head}['"]([^'"]+)['"]`, 'g')
   return [
-    ...String(text).matchAll(/(?:from|import)\s*['"]([^'"]+)['"]/g),
-    ...String(text).matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g),
-    ...String(text).matchAll(/\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g),
+    ...String(text).matchAll(pattern(`(?:from|import)${between}`)),
+    ...String(text).matchAll(pattern(`\\bimport\\s*\\(${between}`)),
+    ...String(text).matchAll(pattern(`\\brequire\\s*\\(${between}`)),
   ].map((match) => match[1])
 }

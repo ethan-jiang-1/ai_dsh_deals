@@ -8,16 +8,18 @@ import * as rulesCore from '../../packages/dsh-deals-butler/src/engine/rules-cor
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { apply as applyHost, HOME_PATH } from '../../packages/dsh-deals-butler/src/host/index.ts'
 
-test('Gap 1: parsePersonDaysInputToHundredths accepts up to 2 decimals and rejects 0/negative/3-decimal/overflow', () => {
+test('Gap 1: parsePersonDaysInputToHundredths accepts 0..100,000 days with up to 2 decimals and rejects negative/3-decimal/overflow', () => {
   const parsePd = (quoteCore as any).parsePersonDaysInputToHundredths
   assert.equal(typeof parsePd, 'function', 'quote-core must export parsePersonDaysInputToHundredths')
 
   assert.deepEqual(parsePd('12.5'), { ok: true, value: 1250 })
   assert.deepEqual(parsePd('0.01'), { ok: true, value: 1 })
+  assert.deepEqual(parsePd('0'), { ok: true, value: 0 })
+  assert.deepEqual(parsePd('0.00'), { ok: true, value: 0 })
   assert.deepEqual(parsePd('1,200.25'), { ok: true, value: 120025 })
   assert.deepEqual(parsePd('1600'), { ok: true, value: 160000 })
 
-  for (const bad of ['', '0', '0.00', '-50', '-0.5', '12.345', '1e3', '100000.01', 'abc']) {
+  for (const bad of ['', '-50', '-0.5', '12.345', '1e3', '100000.01', 'abc']) {
     const res = parsePd(bad)
     assert.equal(res.ok, false, `expected ${JSON.stringify(bad)} to be rejected`)
   }

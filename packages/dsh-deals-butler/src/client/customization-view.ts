@@ -25,12 +25,22 @@ export function createCustomizationStudio(React: any, ui: any, DataDrawer: any) 
     const [floorPct, setFloorPct] = useState(loadedFloor)
     const [targetPct, setTargetPct] = useState(loadedTarget)
     const editedRef = useRef(false)
+    const previousLoadedRef = useRef({ threshold: loadedThreshold, floor: loadedFloor, target: loadedTarget })
 
     useEffect(() => {
-      if (!editedRef.current) {
+      const previous = previousLoadedRef.current
+      previousLoadedRef.current = { threshold: loadedThreshold, floor: loadedFloor, target: loadedTarget }
+      const noPendingEdit = !editedRef.current
+        || (thresholdPct === previous.threshold && floorPct === previous.floor && targetPct === previous.target)
+      if (noPendingEdit) {
         setThresholdPct(loadedThreshold)
         setFloorPct(loadedFloor)
         setTargetPct(loadedTarget)
+        editedRef.current = false
+      } else {
+        if (thresholdPct === previous.threshold) setThresholdPct(loadedThreshold)
+        if (floorPct === previous.floor) setFloorPct(loadedFloor)
+        if (targetPct === previous.target) setTargetPct(loadedTarget)
       }
     }, [loadedThreshold, loadedFloor, loadedTarget])
 

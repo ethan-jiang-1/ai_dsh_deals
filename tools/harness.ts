@@ -47,6 +47,27 @@ function resolveHome(value: any) {
   return resolve(isAbsolute(value) ? value : join(repoRoot, value))
 }
 
+/** Return the first lexical component that is a symlink or resolves elsewhere. */
+function symlinkedPathComponent(value: any): string | null {
+  let current = resolve(value)
+  while (true) {
+    try {
+      const entry = lstatSync(current)
+      if (entry.isSymbolicLink()) return current
+      if (realpathSync(current) !== current) return current
+      return null
+    } catch (error) {
+      if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+        const parent = dirname(current)
+        if (parent === current) return null
+        current = parent
+        continue
+      }
+      return current
+    }
+  }
+}
+
 const { values, positionals } = parseArgs({
   options: {
     profile: { type: 'string' },
@@ -89,7 +110,8 @@ if (defaultHomeEntry !== null) {
 }
 const defaultHomeUsesSymlink = defaultHomeEntry !== null
   && (defaultHomeEntry.isSymbolicLink() || (defaultHomeReal !== null && defaultHomeReal !== defaultHomePath))
-if (requestedHome === defaultHomePath && defaultHomeUsesSymlink) {
+const defaultHomeHasSymlinkAncestor = symlinkedPathComponent(defaultHomePath) !== null
+if (requestedHome === defaultHomePath && (defaultHomeUsesSymlink || defaultHomeHasSymlinkAncestor)) {
   console.error(`Refusing to use the default harness home through a symlink (符号链接): ${defaultHomePath}`)
   console.error('The isolated repository home must be a real directory; replace the symlink before running setup/start.')
   process.exit(1)
@@ -120,6 +142,10 @@ function runDsh(args: any, { quiet = false, env: commandEnv = env } = {}) {
 
 const profileDir = join(home, 'profiles', profile)
 const profileManifest = join(profileDir, 'package.json')
+if (isolatedHome && symlinkedPathComponent(join(home, 'profiles')) !== null) {
+  console.error(`Refusing to write a profile through a symlinked profiles directory (符号链接): ${join(home, 'profiles')}`)
+  process.exit(1)
+}
 if (isolatedHome && existsSync(profileDir)) {
   let profileEntry = null
   try {

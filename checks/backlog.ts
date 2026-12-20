@@ -311,7 +311,10 @@ function activeIssueIndexProblems(backlogDir: any, summary: any) {
   for (const name of cardNames(join(backlogDir, 'issues'))) {
     const file = join(backlogDir, 'issues', name)
     const row = rows.get(file)
-    if (row === undefined) continue
+    if (row === undefined) {
+      summary.problems.push(`${relative(summary.root, index)}: 活跃 issue 索引表缺少卡片 ${name}`)
+      continue
+    }
     const text = readText(file) ?? ''
     const fm = parseFrontmatter(text)
     const header = headerOf(text)
@@ -444,10 +447,17 @@ function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates:
   }
   const landing = sectionOf(text, '落地记录')
   if (status === '已结' && opened >= '2026-12-19') {
+    if (landing === null || landing.trim() === '') {
+      problem('已结 issue（opened ≥ 2026-12-19）需要非空的 ## 落地记录')
+    }
     const unfenced = stripFencedCode(text)
     const surface = sectionOf(unfenced, '逃逸面清单') ?? ''
     const walkthrough = sectionOf(unfenced, '反例走查') ?? ''
-    const notApplicable = (value: any) => /不适用\s*(?:[—–:：-]\s*)?.+/.test(value)
+    const notApplicable = (value: any) => {
+      const trimmed = String(value ?? '').trim()
+      if (!trimmed.startsWith('不适用')) return false
+      return trimmed.slice(3).replace(/^[\s—–:：-]+/, '').trim().length > 0
+    }
     const surfaceLabels = ['合同', '状态', '边界', '多出口', '信任边界', '漂移']
     const walkthroughFields = ['执行者', '命令', '结果', '发现', '未覆盖']
     if (!surface.trim()) {

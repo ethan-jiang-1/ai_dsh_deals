@@ -247,6 +247,7 @@ function checkManifest() {
   if (manifest === null) return
   if (!/^@local\/[a-z0-9-]+$/.test(manifest.name ?? '')) fail('bundle package name 必须是 @local/<kebab-case>')
   if (manifest.type !== 'module') fail('bundle 必须是 type: module')
+  if (typeof manifest.main !== 'string' || manifest.main.trim() === '') fail('bundle 必须声明 main')
   if (typeof manifest.engines?.dsh !== 'string' || manifest.engines.dsh === '') fail('bundle 必须声明 engines.dsh')
   if (typeof manifest.engines?.node !== 'string' || manifest.engines.node === '') fail('bundle 必须声明 engines.node')
   const patchValue = manifest.dsh?.bundle?.patch
@@ -270,6 +271,17 @@ function checkManifest() {
       }
     }
   }
+  for (const required of ['.', './client', './tools']) {
+    if (typeof manifest.exports?.[required] !== 'string' || manifest.exports[required] === '') {
+      fail(`bundle exports 缺少 ${required}`)
+    }
+  }
+  if (manifest.main.startsWith('./lib/') && manifest.main.endsWith('.js')) {
+    const source = resolve(BUNDLE, 'src', manifest.main.slice('./lib/'.length).replace(/\.js$/, '.ts'))
+    if (!existsSync(source)) fail(`main 对应的 TypeScript 源文件不存在：${relative(BUNDLE, source)}`)
+  } else if (!existsSync(resolve(BUNDLE, manifest.main))) {
+    fail(`bundle main 指向不存在的文件：${manifest.main}`)
+  }
   for (const required of [
     'cordis.patch.yml',
     'icon.svg',
@@ -292,6 +304,10 @@ function checkManifest() {
     }
     if (!existsSync(join(BUNDLE, entry))) fail(`manifest.files 指向不存在的条目：${entry}`)
   }
+  const files = Array.isArray(manifest.files) ? manifest.files.map(String) : []
+  if (!files.some((entry: string) => entry === 'presets' || entry.startsWith('presets/'))) fail('manifest.files 必须包含 presets')
+  if (!files.some((entry: string) => entry === 'locale' || entry.startsWith('locale/'))) fail('manifest.files 必须包含 locale')
+  if (!files.some((entry: string) => entry === 'cordis.patch.yml' || entry === './cordis.patch.yml')) fail('manifest.files 必须包含 cordis.patch.yml')
   validateBundlePatches(manifest)
   const icon = join(BUNDLE, 'icon.svg')
   if (existsSync(icon)) {
@@ -489,8 +505,18 @@ const LEGACY_UNTYPED_TEST_FILES = new Set([
 const TYPED_TEST_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:unit|contract|client|host|e2e|tooling)\.test\.ts$/
 
 function checkTestNaming() {
-  for (const file of walk(join(ROOT, 'tests'), (candidate: any) => candidate.endsWith('.test.ts'), [])) {
+  for (const file of walk(join(ROOT, 'tests'), (candidate: any) => /\.[cm]?tsx?$/.test(candidate), [])) {
     const relativeFile = relative(ROOT, file).replaceAll('\\', '/')
+    if (relativeFile.startsWith('tests/helpers/')) continue
+    if (!relativeFile.endsWith('.test.ts')) {
+      const name = relativeFile.split('/').at(-1) ?? relativeFile
+      const looksLikeTest = /\.(?:spec|test)\.(?:[cm]?ts|tsx)$/.test(name)
+        || /\bfrom\s+['"]node:test['"]/.test(readFileSync(file, 'utf8'))
+      if (looksLikeTest) {
+        fail(`tests 下的测试文件必须使用 <subject>.<type>.test.ts（pnpm test 只执行 **/*.test.ts）：${relativeFile}`)
+      }
+      continue
+    }
     if (LEGACY_UNTYPED_TEST_FILES.has(relativeFile)) continue
     const name = relativeFile.split('/').at(-1) ?? relativeFile
     if (!TYPED_TEST_FILE.test(name)) {

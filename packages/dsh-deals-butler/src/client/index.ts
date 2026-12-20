@@ -644,6 +644,16 @@ window.__ModuleLoader__.load({
       for (const item of data?.overview?.collections?.items ?? []) {
         pushMatching(`${item.customer}${item.contractId ? ` · ${item.contractId}` : ''}`, item.evidence, `${item.dueDate} · ${formatMoney(item.outstandingCents)}`)
       }
+      for (const item of data?.overview?.collections?.reconciliation?.items ?? []) {
+        pushMatching(`${item.sourceSystem} · ${item.period}`, item.evidence, `${t('collections')} · ${formatMoney(item.accountingArCents)}`)
+      }
+      pushMatching(t('collections'), data?.overview?.collections?.evidence)
+      for (const deal of data?.overview?.gapCoverage?.deals ?? []) {
+        pushMatching(deal.name, deal.evidence, deal.missingCondition)
+      }
+      for (const change of data?.overview?.weekOverWeek?.changes ?? []) {
+        pushMatching(change.name ?? change.opportunityId, change.evidence, change.reason ?? '')
+      }
       for (const deal of data?.health?.opportunities ?? []) {
         for (const risk of deal?.risks ?? []) {
           pushMatching(`${deal.name} · ${risk.label}`, risk.evidence, risk.detail)

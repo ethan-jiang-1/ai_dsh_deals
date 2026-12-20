@@ -21,9 +21,9 @@
 | AR-02 | [四条不可换的边界](../design/ARCHITECTURE.md#四条不可换的边界) · [工具与 preset 的作用域](../design/ARCHITECTURE.md#工具与-preset-的作用域) | 通用 read/glob/grep 只能在当前会话工作区；`ctx.tools.restrict` + `ctx.tools.guard` 双层默认拒绝未授权继承工具与外部 MCP（含 `.`/camelCase 写动词、`load_tools` 原子校验与策略热读 fail-closed）；证据路径校验 | [read-boundary.tooling.test.ts](../../tests/tools/read-boundary.tooling.test.ts)、[mcp-readonly-guard.tooling.test.ts](../../tests/tools/mcp-readonly-guard.tooling.test.ts)、[dual-guard-and-overlay-cli.tooling.test.ts](../../tests/tools/dual-guard-and-overlay-cli.tooling.test.ts)、[hardening.test.ts](../../tests/engine/hardening.test.ts) | — |
 | OP-01 | [安装到 DSH](../operations/OPERATIONS.md#安装到-dsh) | 隔离 DSH_HOME / 专用 profile；真实 Loader 挂载 preset、工具、skills；拒绝 shipped profile | [harness.test.ts](../../tests/tools/harness.test.ts)、[harness-smoke.ts](../../probes/harness-smoke.ts) | — |
 | OP-02 | [首页三问](../operations/OPERATIONS.md#首页三问) | 空数据/缺商机/缺报价/首次失败/刷新变 stale/报价沙盒小数人天与无解脏输入/48h 临期警报/宿主主题与双语零漏网/窄屏防溢出 | [view-render.test.ts](../../tests/client/view-render.test.ts)、[v2-brief-sandbox.client.test.ts](../../tests/client/v2-brief-sandbox.client.test.ts)、[v2-seven-gaps-ui.client.test.ts](../../tests/client/v2-seven-gaps-ui.client.test.ts)、[page-smoke.ts](../../probes/page-smoke.ts)、[v2-page-e2e.ts](../../probes/v2-page-e2e.ts) | — |
-| OP-03 | [每周节奏](../operations/OPERATIONS.md#每周节奏) | 仅在用户明确要求后创建；三条任务回同一会话并正确删除 | [weekly-rhythm.test.ts](../../tests/checks/weekly-rhythm.test.ts)、[schedule-smoke.ts](../../probes/schedule-smoke.ts) | — |
+| OP-03 | [每周节奏](../operations/OPERATIONS.md#每周节奏) | 仅在用户明确要求后创建；三条任务回同一会话并正确删除 | [weekly-rhythm.test.ts](../../tests/checks/weekly-rhythm.test.ts)、[schedule-smoke.ts](../../probes/schedule-smoke.ts) | 「用户未要求时不创建」是模型行为，keyless 测试不能证明；证据只覆盖约束文案与 Host schedule 服务 |
 | OP-04 | [隐私、权限与边界](../operations/OPERATIONS.md#隐私权限与边界) | Host 路由 owner-only；数据目录共有默认；通用读取边界由 guard 固定 | [host-route.test.ts](../../tests/host/host-route.test.ts)、[read-boundary.tooling.test.ts](../../tests/tools/read-boundary.tooling.test.ts) | — |
-| OP-05 | [卸载与回退](../operations/OPERATIONS.md#卸载与回退) | 卸载/重载后 route、locale、slot 不残留；数据目录与周快照不被删 | [route-lifecycle.host.test.ts](../../tests/host/route-lifecycle.host.test.ts)、[client-module.test.ts](../../tests/client/client-module.test.ts) | — |
+| OP-05 | [卸载与回退](../operations/OPERATIONS.md#卸载与回退) | 卸载/重载后 route、locale、slot 不残留；数据目录与周快照不被删 | [route-lifecycle.host.test.ts](../../tests/host/route-lifecycle.host.test.ts)、[client-module.test.ts](../../tests/client/client-module.test.ts) | route/slot 生命周期有测试；数据目录与周快照不被删尚未有机器断言，属未覆盖 |
 | AR-03 | [仓库与包结构](../design/ARCHITECTURE.md#仓库与包结构) | 当前验证 DSH 只有一个机器可读源；包清单、probe engines 与文档同步；source 打包先 build | [dsh-version.contract.test.ts](../../tests/checks/dsh-version.contract.test.ts)、[package-manifest.contract.test.ts](../../tests/checks/package-manifest.contract.test.ts) | — |
 | AR-05 | [同一事实一个 owner](../design/ARCHITECTURE.md#同一事实一个-owner) | 同一事实只由一个 engine helper 推导；新出口复用或加跨出口等价断言 | [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)、[quote-core.contract.test.ts](../../tests/engine/quote-core.contract.test.ts)、[customization-ports.contract.test.ts](../../tests/engine/customization-ports.contract.test.ts)、[seven-gaps-core.contract.test.ts](../../tests/engine/seven-gaps-core.contract.test.ts) | — |
 | AR-04 | [模型与代码的分工](../design/ARCHITECTURE.md#模型与代码的分工) | 真实模型是否遵守 persona/skill 措辞、能否拒绝提示注入 | 未覆盖 | 只能由真实「生意管家」会话观察；keyless 测试不能证明模型行为 |
@@ -51,9 +51,9 @@
 
 ```json contract-map-fingerprints
 {
-  "docs/design/DATA-CONTRACT.md": "bc729409f577254134f3636ab815bb4e4d10c6b1a5a0d93bd6ee1ca8cd57dca4",
+  "docs/design/DATA-CONTRACT.md": "7175499063a5b75a1318c9d4f7433515a52be129e5b45d836b47c76fc477fe88",
   "docs/design/EVIDENCE.md": "b0418d8d517d9509e433718c4b35ac7a4429fe3beda426cd3c409eb8f439937f",
-  "docs/design/ARCHITECTURE.md": "12b9d9059d74072664fa767598173768bff59acbef56f7188618920af7e75d8d",
-  "docs/operations/OPERATIONS.md": "81fbd10086b53481fcbc9bf192abb8297b5a230ffecb734ab2b2a95a1445c4af"
+  "docs/design/ARCHITECTURE.md": "9f1b5be1a38cdb2698ab09f2ced3fdf08394eac530e95a099c6549f169c92b27",
+  "docs/operations/OPERATIONS.md": "fa288a1db8e3bcf8fefcbbb094695f3626b1a7caa501bfda4bbcfac4418cd04e"
 }
 ```

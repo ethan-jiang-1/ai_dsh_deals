@@ -86,7 +86,9 @@ export function renderOverview(value: any) {
     } else {
       for (const change of value.weekOverWeek.changes) {
         if (change.field === '金额') {
-          const delta = change.deltaCents >= 0 ? `上调 ${money(change.deltaCents)}` : `下调 ${money(-change.deltaCents)}`
+          const delta = change.deltaCents === null
+            ? '金额变化（差额超出安全整数，无法显示）'
+            : change.deltaCents >= 0 ? `上调 ${money(change.deltaCents)}` : `下调 ${money(-change.deltaCents)}`
           lines.push(`- ${change.opportunityId} ${change.name}：金额${delta}（${money(change.fromCents)} → ${money(change.toCents)}）${change.reason ? `；为什么：${change.reason}` : '；为什么：未说明'}；出处：${sourceLabels(change.evidence)}`)
         } else {
           lines.push(`- ${change.opportunityId} ${change.name}：阶段 ${change.fromStage} → ${change.toStage}${change.reason ? `；为什么：${change.reason}` : '；为什么：未说明'}；出处：${sourceLabels(change.evidence)}`)
@@ -98,6 +100,15 @@ export function renderOverview(value: any) {
   }
   if (value.collections.available) {
     lines.push(`回款：本季应回 ${money(value.collections.dueCents)}，已回 ${money(value.collections.receivedCents)}，未回 ${money(value.collections.outstandingCents)}，其中逾期 ${money(value.collections.overdueCents)}。出处：${sourceLabels(value.collections.evidence)}`)
+    for (const item of value.collections.items ?? []) {
+      const overdue = item.overdue ? `逾期 ${item.overdueDays} 天` : '未逾期'
+      lines.push(`回款明细：${item.contractId ?? '未关联合同'} ${item.customer ?? '未关联客户'} · 应回 ${money(item.dueCents)} · 已回 ${money(item.receivedCents)} · 未回 ${money(item.outstandingCents)} · ${overdue}；出处：${sourceLabels(item.evidence)}`)
+    }
+  }
+  if (value.collections.reconciliation?.available) {
+    for (const item of value.collections.reconciliation.items ?? []) {
+      lines.push(`应收对账：${item.period} · ${item.sourceSystem} · 会计应收余额 ${money(item.accountingArCents)}${item.note ? ` · 备注：${item.note}` : ''}；出处：${sourceLabels(item.evidence)}`)
+    }
   }
   lines.push(...unknownsLines(value.unknowns))
   lines.push(...assumptionLines(value.assumptions))
@@ -221,6 +232,9 @@ export function renderSnapshot(value: any) {
     return `已写入周快照 ${value.file}，记录 ${value.count} 单商机的金额与阶段。只写入本地 快照/，不写业务系统。${value.skipped.length ? `跳过 ${value.skipped.length} 行：${value.skipped.map((item: any) => `第 ${item.row} 行（${item.reason}）`).join('；')}` : ''}`
   }
   if (value.status === 'exists') {
+    if (typeof value.count !== 'number') {
+      return `快照 ${value.file} 已存在，未覆盖；但既有快照无法解析（${value.existingError ?? '未知原因'}）。`
+    }
     return `快照 ${value.file} 已存在，未覆盖；本日已有 ${value.count} 单记录。`
   }
   return `没有可记录的商机，未写入快照 ${value.file}。${value.skipped.length ? `跳过 ${value.skipped.length} 行：${value.skipped.map((item: any) => `第 ${item.row} 行（${item.reason}）`).join('；')}` : ''}`

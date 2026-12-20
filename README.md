@@ -70,17 +70,17 @@ pnpm install                 # 首次运行：TypeScript 编译器、YAML、Reac
 pnpm typecheck               # 全部 TS 源的类型检查
 pnpm build                   # 编译插件与探针到 gitignored lib/
 pnpm check                   # typecheck + test + verify + gate-negative 的快速静态门禁
-pnpm check:full              # check + 真 harness/page/page:states/schedule + staged TGZ 的完整首跑门禁
+pnpm check:full              # check + 真 harness/page/page:states/v2/overlay/schedule + staged TGZ 的完整首跑门禁
 pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset 工具可见性（需要已安装 DSH）
 pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面渲染探针（需要 DSH 与 Chrome）
 pnpm probe:page --url '<URL>'  # 对已启动的实际 URL 做启动页验证（不另起 harness；需要 Chrome）
-pnpm probe:page:states       # 非 demo 页面状态门：missing-opportunities 与 empty-dir
+pnpm probe:page:states       # 非 demo 页面状态门：missing-opportunities、empty-dir、missing-quotes、imperfect-reality
 pnpm probe:page:inspect --fixture missing-quotes   # 真实页面状态探索（fixture/自定义 data dir/离线刷新）
 pnpm bug:new ...             # 建缺陷卡（自动取号、写 source、更新索引；见 _backlog/bugs/README.md）
 pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 ```
 
-完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify`、`pnpm check` 不能替代真安装与真页面观察；`pnpm check:full` 还会跑真实 harness/page/schedule 与 staged TGZ，CI 也跑这一条。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。
+完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify`、`pnpm check` 不能替代真安装与真页面观察；`pnpm check:full` 还会跑真实 harness/page/page:states/v2/overlay/schedule 与 staged TGZ，CI 也跑这一条。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。
 
 ## 为什么是这个结构
 

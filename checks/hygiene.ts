@@ -9,6 +9,7 @@ const TRACKED_FORBIDDEN = [
   { pattern: /(^|\/)(\.env)(\.|$)/, reason: '本地环境文件不能进 git' },
   { pattern: /\.(?:log|tsbuildinfo|cpuprofile|heapprofile|tgz|pem|key)$/, reason: '生成的日志/缓存/凭据不能进 git' },
   { pattern: /(^|\/)(coverage|\.nyc_output|\.cache|\.vite|dist|\.idea|\.vscode)\//, reason: '生成物/本地 IDE 目录不能进 git' },
+  { pattern: /(^|\/)lib\/.*\.(?:js|mjs|cjs|jsx)$/, reason: 'DSH 加载的 lib/ 是 pnpm build 的生成物，手写或提交的 JavaScript 不能进 git' },
 ]
 
 /**

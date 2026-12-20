@@ -16,7 +16,9 @@ export function parseOpportunityRecord(record: any, rules: any) {
   if (!amount.ok) errors.push(`金额无法解析：${amount.reason}`)
   if (fields.id === '') errors.push('缺少商机ID')
   if (fields.stage === '') errors.push('缺少阶段')
-  const probability = rules.stageProbabilitiesBps[fields.stage]
+  const probability = Object.hasOwn(rules.stageProbabilitiesBps, fields.stage)
+    ? rules.stageProbabilitiesBps[fields.stage]
+    : undefined
   if (fields.stage !== '' && probability === undefined) errors.push(`阶段不在规则中：${fields.stage}`)
   const expectedMs = parseIsoDate(fields.expectedClose)
   if (expectedMs === null) errors.push('预计签约日不是有效的 YYYY-MM-DD 日期')

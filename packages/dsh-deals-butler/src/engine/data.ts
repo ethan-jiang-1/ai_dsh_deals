@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseCsv } from './csv.ts'
 import { loadRules } from './rules.ts'
@@ -15,11 +15,16 @@ function emptyTable(name: string, file: string, status: string, reason: string, 
 
 async function fileInfo(rootDir: string, file: string): Promise<any> {
   try {
-    const info = await stat(join(rootDir, file))
-    return { exists: true, info }
+    await lstat(join(rootDir, file))
   } catch (error) {
     if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { exists: false }
     return { exists: false, error: `无法读取文件信息：${error instanceof Error ? error.message : String(error)}` }
+  }
+  try {
+    const info = await stat(join(rootDir, file))
+    return { exists: true, info }
+  } catch (error) {
+    return { exists: true, error: `无法读取文件信息：${error instanceof Error ? error.message : String(error)}` }
   }
 }
 

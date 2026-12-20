@@ -201,10 +201,11 @@ test('input parsers reject invalid formats, 7-decimal wan, and use pure BigInt y
   assert.equal(parsePercentInputToBps('101').ok, false)
 })
 
-test('CSV quote bounds stay separate from interactive sandbox bounds', async () => {
-  assert.equal(SANDBOX_INPUT_BOUNDS.personDaysMin, 0.01)
-  assert.equal(SANDBOX_INPUT_BOUNDS.warrantyYearsMax, 60)
-  assert.equal(SANDBOX_INPUT_BOUNDS.fundingDaysMax, 1095)
+test('CSV quote bounds and interactive sandbox bounds accept the same wide legal range', async () => {
+  assert.equal(SANDBOX_INPUT_BOUNDS.personDaysMin, 0)
+  assert.equal(SANDBOX_INPUT_BOUNDS.warrantyYearsMax, 100)
+  assert.equal(SANDBOX_INPUT_BOUNDS.fundingDaysMax, 36500)
+  assert.equal(SANDBOX_INPUT_BOUNDS.quoteAmountWanMax, 1_000_000)
 
   const dir = mkdtempSync(join(tmpdir(), 'deals-quote-bounds-'))
   try {

@@ -6,7 +6,8 @@
  * not truncate), so row counts, chip counts, and excerpt lengths are strictly
  * capped and share `evidenceIdOf` with `home.ts` / `/deals-butler/evidence`.
  */
-import { basename, isAbsolute, resolve } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { basename, posix, resolve } from 'node:path'
 import { evidenceIdOf } from '../engine/evidence.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
 
@@ -58,16 +59,21 @@ function collectChips(source: unknown, out: any[] = [], seen = new Set<string>()
 }
 
 function isEvidenceRouteCompatible(args: any, resolvedDataDir: string, defaultDataDir: string): boolean {
+  const actual = (value: string) => {
+    try {
+      return realpathSync(value)
+    } catch {
+      return resolve(value)
+    }
+  }
   const req = typeof args?.dataDir === 'string' ? args.dataDir.trim() : ''
-  const normDefault = resolve(defaultDataDir)
-  const normResolved = resolve(resolvedDataDir)
   if (req !== '') {
-    if (isAbsolute(req)) return resolve(req) === normDefault
-    const normalizedReq = req.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+    const normalizedReq = posix.normalize(req.replace(/\\/g, '/')).replace(/^\.\//, '').replace(/\/+$/, '')
+    const normDefault = resolve(defaultDataDir)
     const base = basename(normDefault)
     if (normalizedReq !== base && !normDefault.endsWith(`/${normalizedReq}`)) return false
   }
-  return normResolved === normDefault
+  return actual(resolvedDataDir) === actual(defaultDataDir)
 }
 
 export function buildOverviewMeta(args: any, value: any, resolvedDataDir: string, defaultDataDir: string) {

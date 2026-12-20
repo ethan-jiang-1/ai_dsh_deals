@@ -130,6 +130,7 @@ export function verifyContractTestMap(root: any) {
     rows += 1
     if (ids.has(id)) problems.push(`${MAP}: 条款 ID 重复：${id}`)
     ids.add(id)
+    if (cells[2].trim() === '') problems.push(`${MAP}: ${id} 的「必须成立的行为」不能为空`)
 
     const anchorLinks = linksOf(cells[1])
     const contractLinks = anchorLinks.filter((link: any) => {
@@ -164,9 +165,9 @@ export function verifyContractTestMap(root: any) {
       const target = resolveLink(mapFile, link)
       if (target === null) return false
       const rel = relativePath(root, target)
-      return rel.startsWith('tests/') || rel.startsWith('probes/') || rel.startsWith('checks/')
+      return /^tests\/.*\.test\.ts$/.test(rel) || /^probes\/.+\.ts$/.test(rel) || /^checks\/.+\.ts$/.test(rel)
     })
-    const hasCommand = /(?:node --test|pnpm |npm run|npx )/.test(cells[3])
+    const hasCommand = /(^|\n)\s*(?:node --test|pnpm |npm run|npx )\S/.test(cells[3])
     const uncoveredReason = cells[4] ?? ''
     const uncovered = cells[3].includes('未覆盖') && uncoveredReason !== '' && !['—', '-', '–'].includes(uncoveredReason)
     if (evidenceLinks.length === 0 && !hasCommand && !uncovered) {
@@ -197,13 +198,14 @@ export function verifyContractTestMap(root: any) {
       .filter((cells: any) => cells.length >= 4 && cells[0] !== '边界类' && !/^[-:]+$/.test(cells[0]))
     if (boundaryRows.length < 6) problems.push(`${MAP}: 边界输入台账只有 ${boundaryRows.length} 行，至少需要 6 行`)
     for (const cells of boundaryRows) {
+      if (cells[2].trim() === '') problems.push(`${MAP}: 边界台账「${cells[0]}」的「应有结果」不能为空`)
       const evidence = linksOf(cells[3]).filter((link: any) => {
         const target = resolveLink(mapFile, link)
         if (target === null) return false
         const rel = relativePath(root, target)
-        return rel.startsWith('tests/') || rel.startsWith('probes/') || rel.startsWith('checks/')
+        return /^tests\/.*\.test\.ts$/.test(rel) || /^probes\/.+\.ts$/.test(rel) || /^checks\/.+\.ts$/.test(rel)
       })
-      if (evidence.length === 0 && !/(?:node --test|pnpm |npm run|npx )/.test(cells[3])) {
+      if (evidence.length === 0 && !/(^|\n)\s*(?:node --test|pnpm |npm run|npx )\S/.test(cells[3])) {
         problems.push(`${MAP}: 边界台账「${cells[0]}」需要 tests/probes/checks 断言链接或复跑命令`)
       }
       for (const link of linksOf(cells[3])) {

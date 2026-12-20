@@ -264,7 +264,8 @@ export function computeQuote(quote: any, context: any) {
   }
   if (floor.priceCents === null) unknowns.push(unknown('报价底线', floor.reason))
   if (target.priceCents === null) unknowns.push(unknown('目标毛利报价', target.reason))
-  if (base.grossMarginBps === null) unknowns.push(unknown('真实毛利率', '不含税收入为 0，无法计算毛利率'))
+  if (base.grossMarginBps === null) unknowns.push(unknown('真实毛利率',
+    base.revenueExVatCents === 0 ? '不含税收入为 0，无法计算毛利率' : '真实毛利率超出安全整数范围，无法给出数值'))
 
   const check = {
     ...base,
@@ -289,7 +290,9 @@ export function computeQuote(quote: any, context: any) {
   let verdictReason
   if (base.grossMarginBps === null) {
     verdict = '不能接'
-    verdictReason = '真实毛利率无法计算，不能下结论。'
+    verdictReason = base.revenueExVatCents === 0
+      ? '真实毛利率无法计算，不能下结论。'
+      : '真实毛利率超出安全整数范围，无法给出数值，按不能接处理。'
   } else if (base.grossMarginBps < quoteRules.floorMarginBps) {
     verdict = '不能接'
     verdictReason = `真实毛利率 ${formatBps(base.grossMarginBps)}，低于底线 ${formatBps(quoteRules.floorMarginBps)}。`
@@ -430,6 +433,7 @@ export async function runQuotes(rootDir: any, options: any = {}) {
     }
     for (const parsed of deduped.unique) {
       const record = parsed.record
+      if (options.quoteId !== undefined && parsed.quoteId !== options.quoteId) continue
       if (parsed.errors.length > 0) {
         invalidQuotes.push({
           row: record.rowNumber,
@@ -438,7 +442,6 @@ export async function runQuotes(rootDir: any, options: any = {}) {
         })
         continue
       }
-      if (options.quoteId !== undefined && parsed.quoteId !== options.quoteId) continue
       try {
         computed.push(computeQuote(parsed, { rules: context.rules, history, historyRows, asOf, quotesTable: quotes }))
       } catch (error) {

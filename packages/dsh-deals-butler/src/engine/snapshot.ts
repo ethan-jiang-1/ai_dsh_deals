@@ -105,7 +105,7 @@ export async function listSnapshots(rootDir: any) {
       skipped.push({ file, reason: '缺少 opportunities 对象' })
       continue
     }
-    const entries: Record<string, any> = {}
+    const entries: Record<string, any> = Object.create(null)
     let valid = true
     for (const [id, rawEntry] of Object.entries(parsed.opportunities)) {
       const entry = rawEntry as any
@@ -120,9 +120,10 @@ export async function listSnapshots(rootDir: any) {
       skipped.push({ file, reason: 'opportunities 中有金额或阶段无效的记录' })
       continue
     }
+    const capturedAt = parsed.capturedAt.trim()
     snapshots.push({
       file,
-      capturedAt: parsed.capturedAt,
+      capturedAt,
       entries,
       bytes: Buffer.byteLength(raw, 'utf8'),
       sha256: createHash('sha256').update(raw, 'utf8').digest('hex'),
@@ -172,7 +173,7 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
   const table = await loadTable(rootDir, 'opportunities')
   if (table.status !== 'read') throw new Error(`${table.file}: ${table.reason}`)
 
-  const entries: Record<string, any> = {}
+  const entries: Record<string, any> = Object.create(null)
   const skipped = []
   const parsedRows = table.rows.map((record: any) => ({
     record,
@@ -217,7 +218,22 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
     await writeFile(absolute, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' })
   } catch (error) {
     if (error && typeof error === 'object' && (error as any).code === 'EEXIST') {
-      return { status: 'exists', file, capturedAt: asOf, count: Object.keys(entries).length, skipped }
+      let count: number | null = null
+      let existingError: string | null = null
+      try {
+        const parsed = JSON.parse(await readFile(absolute, 'utf8'))
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
+          || parsed.opportunities === null || typeof parsed.opportunities !== 'object' || Array.isArray(parsed.opportunities)) {
+          existingError = '既有快照缺少 opportunities 对象'
+        } else {
+          count = Object.keys(parsed.opportunities).length
+        }
+      } catch (readError) {
+        existingError = readError instanceof SyntaxError
+          ? '既有快照不是合法 JSON'
+          : `既有快照读取失败：${readError instanceof Error ? readError.message : String(readError)}`
+      }
+      return { status: 'exists', file, capturedAt: asOf, count, skipped, ...(existingError === null ? {} : { existingError }) }
     }
     throw new Error(`写入快照失败：${error instanceof Error ? error.message : String(error)}`)
   }

@@ -11,13 +11,14 @@ import * as guardPolicy from '../../packages/dsh-deals-butler/src/engine/guard-p
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const CLI_PATH = join(REPO_ROOT, 'tools', 'export-overlay.ts')
 
-test('Gap 3: registerTools applies ctx.tools.restrict to hide unapproved inherited tools and refreshes on tools/change', () => {
+test('Gap 3 / BUG-025: registerTools restricts at agent scope and hides unapproved inherited tools', () => {
   const dir = mkdtempSync(join(tmpdir(), 'deals-restrict-'))
   try {
     const restrictions: any[] = []
-    let disposedCount = 0
     const listeners = new Map<string, ((...args: any[]) => void)[]>()
     const inheritedTools = [
+      { name: 'deals_overview' },
+      { name: 'read' },
       { name: 'list_mcp_resources' },
       { name: 'read_mcp_resource' },
       { name: 'team_task_create' },
@@ -32,38 +33,44 @@ test('Gap 3: registerTools applies ctx.tools.restrict to hide unapproved inherit
         listeners.set(event, list)
         return () => {}
       },
-      effect(fn: any) {
-        return fn()
-      },
+      effect(fn: any) { return fn() },
       tools: {
         register: () => () => {},
         guard: () => () => {},
         getAll: () => inheritedTools,
         restrict(filter: any) {
           restrictions.push(filter)
-          return () => { disposedCount += 1 }
+          return () => {}
         },
       },
     }
 
     registerTools(ctx, { dataDir: dir })
-    assert.equal(restrictions.length, 1, 'registerTools must call ctx.tools.restrict on init')
-    assert.deepEqual(restrictions[0], { allow: [] }, 'default policy hides all inherited tools')
+    assert.equal(restrictions.length, 0, 'no preset-scope restrict (it would also filter the preset own tools)')
+    const created = listeners.get('agent/created') ?? []
+    assert.equal(created.length, 1, 'registerTools must listen for agent/created')
+    const agent = {
+      session: {},
+      ctx: {
+        tools: { getAll: () => inheritedTools, restrict: (filter: any) => { restrictions.push(filter); return () => {} } },
+        effect: (fn: any) => fn(),
+      },
+    }
+    for (const fn of created) fn({ agent })
+    assert.equal(restrictions.length, 1, 'agent creation applies the inherited tool restriction')
+    assert.deepEqual([...restrictions[0].allow].sort(), ['deals_overview', 'read'])
 
-    // Update policy file on disk and fire tools/change -> allowlist refreshes while still excluding write verbs
     writeFileSync(join(dir, 'readonly-guard-policy.json'), JSON.stringify({
       allowedMcpTools: ['mcp__kingdee__erp_query_receivables', 'mcp__kingdee__erp_delete_row'],
       allowedMcpResourceServers: ['kingdee'],
     }), 'utf8')
-    for (const fn of listeners.get('tools/change') ?? []) fn()
-
-    assert.equal(restrictions.length, 2, 'tools/change should refresh inherited tool restriction')
-    assert.equal(disposedCount, 1, 'previous restriction disposer must be called before re-applying')
-    assert.deepEqual([...restrictions[1].allow].sort(), [
-      'list_mcp_resources',
-      'mcp__kingdee__erp_query_receivables',
-      'read_mcp_resource',
-    ])
+    for (const fn of created) fn({ agent })
+    assert.equal(restrictions.length, 2, 'a newly created agent reads the current policy')
+    assert.equal(restrictions[1].allow.includes('deals_overview'), true)
+    assert.equal(restrictions[1].allow.includes('read'), true)
+    assert.equal(restrictions[1].allow.includes('mcp__kingdee__erp_query_receivables'), true)
+    assert.equal(restrictions[1].allow.includes('list_mcp_resources'), true)
+    assert.equal(restrictions[1].allow.includes('mcp__kingdee__erp_delete_row'), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -185,12 +192,11 @@ test('P0-1 & P0-2 & P1-2 & P2-2: dot-delimited write verbs, load_tools bypass, g
     'valid leading-underscore DSH server name must pass atomic load_tools check for allowlisted read tool',
   )
 
-  // P1-2: if ctx.tools.getAll() throws on tools/change, registerTools stays fail-closed without uncaught error
+  // P1-2 / BUG-025: a failing agent-scope getAll must not throw out of agent/created.
   const dir = mkdtempSync(join(tmpdir(), 'deals-restrict-failclosed-'))
   try {
     const restrictions: any[] = []
-    let listeners: (() => void)[] = []
-    let throwGetAll = false
+    let listeners: ((...args: any[]) => void)[] = []
     registerTools({
       workingDirectory: { get: () => dir, ensure: async () => dir },
       on: (_ev: string, fn: any) => { listeners.push(fn); return () => {} },
@@ -198,14 +204,14 @@ test('P0-1 & P0-2 & P1-2 & P2-2: dot-delimited write verbs, load_tools bypass, g
       tools: {
         register: () => () => {},
         guard: () => () => {},
-        getAll: () => { if (throwGetAll) throw new Error('ToolRegistryUnavailableError'); return [] },
+        getAll: () => { throw new Error('ToolRegistryUnavailableError') },
         restrict: (f: any) => { restrictions.push(f); return () => {} },
       },
     }, { dataDir: dir })
-    assert.equal(restrictions.length, 1, 'must apply restrict once after registering own tools')
-    throwGetAll = true
-    assert.doesNotThrow(() => { for (const fn of listeners) fn() })
-    assert.deepEqual(restrictions.at(-1), { allow: [] }, 'must re-install fail-closed restrict({ allow: [] }) when getAll throws')
+    assert.equal(restrictions.length, 0, 'no preset-scope restrict on init')
+    const agent = { session: {}, ctx: { tools: { getAll: () => { throw new Error('ToolRegistryUnavailableError') }, restrict: (f: any) => { restrictions.push(f); return () => {} } }, effect: (fn: any) => fn() } }
+    assert.doesNotThrow(() => { for (const fn of listeners) fn({ agent }) })
+    assert.equal(restrictions.length, 0, 'a failed agent-scope restriction leaves the execution guard as backstop')
 
     // P2-2: same-mtime + same-size policy swap still hot-reloads
     const { statSync, utimesSync } = await import('node:fs')

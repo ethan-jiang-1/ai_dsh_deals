@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { verifyBacklog, nextBugId } from '../../checks/backlog.ts'
 import { addCard, BUG_FULL, cleanup, ISSUE_ARCHIVED, ISSUE_READY, makeBacklog } from './fixtures.ts'
@@ -17,6 +17,7 @@ test('backlog fixture accepts a valid 待落地 issue and 修复就绪 bug', () 
   const { root } = makeBacklog()
   try {
     addCard(root, 'issues', '2026-12-17-fixture.md', ISSUE_READY)
+    appendFileSync(join(root, '_backlog', 'issues', 'README.md'), '\n| [2026-12-17-fixture.md](2026-12-17-fixture.md) | Feature | 待落地 | 现在做 |\n')
     addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL)
     const result = verify(root)
     assert.deepEqual(result.problems, [])
@@ -29,6 +30,7 @@ test('待落地 requires a landing record', () => {
   const { root } = makeBacklog()
   try {
     addCard(root, 'issues', '2026-12-17-fixture.md', ISSUE_READY.replace('## 落地记录\n\nfixture start\n', ''))
+    appendFileSync(join(root, '_backlog', 'issues', 'README.md'), '\n| [2026-12-17-fixture.md](2026-12-17-fixture.md) | Feature | 待落地 | 现在做 |\n')
     const result = verify(root)
     assert.ok(hasProblem(result, '待落地 需要非空的 ## 落地记录'))
   } finally {

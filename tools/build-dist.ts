@@ -145,6 +145,14 @@ function writeReadme(manifest: any, tgz: any) {
 function main() {
   if (resolve(dist) !== join(repoRoot, '_dist')) fail('拒绝写入非 _dist 目录')
   if (!dist.startsWith(`${repoRoot}${sep}`)) fail('拒绝写入仓库外目录')
+  const build = spawnSync(process.execPath, [join(repoRoot, 'tools', 'build-plugin.ts')], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: 'pipe',
+  })
+  if (build.status !== 0) {
+    fail(`重新构建 lib 失败：${build.stderr || build.stdout || `exit ${build.status}`}`)
+  }
   rmSync(dist, { recursive: true, force: true })
   mkdirSync(dist, { recursive: true })
   const manifest = copyPackage()

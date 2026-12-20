@@ -121,6 +121,16 @@ function main() {
     })
   }
 
+  const declaredServers = new Set(mcpServers.map((server) => server.serverName))
+  const unmatched = [...new Set([
+    ...credMap.keys(),
+    ...headerMap.keys(),
+    ...stdioArgsMap.keys(),
+  ])].filter((serverName) => !declaredServers.has(serverName))
+  if (unmatched.length > 0) {
+    throw new Error(`--mcp-http-cred/--mcp-http-header/--mcp-stdio-arg 指向未声明的 MCP server：${unmatched.join('、')}`)
+  }
+
   const policyResult = generateGuardPolicyJson({
     allowedMcpTools: parsed.values['allow-mcp-tool'] ?? [],
     allowedMcpResourceServers: parsed.values['allow-mcp-server'] ?? [],

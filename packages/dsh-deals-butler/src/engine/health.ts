@@ -2,7 +2,8 @@ import { loadContext } from './data.ts'
 import { L1_DIR, loadL1Sources } from './l1.ts'
 import { DAY_MS, daysBetween, normalizeAsOf, parseIsoDate } from './dates.ts'
 import { createEvidenceChecker, documentEvidence, snapshotEvidence, tableEvidence } from './evidence.ts'
-import { mulDivRound, formatCents } from './money.ts'
+import { formatCents } from './money.ts'
+import { roundedDivBig } from './quote-core.ts'
 import { dedupeById, parseInteractionRecord, parseOpportunityRecord, parseSignalRecord } from './records.ts'
 import { RISK_LABELS } from './risks.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
@@ -207,7 +208,7 @@ async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, s
 }
 
 function stageProbability(rules: any, stage: any) {
-  return rules.stageProbabilitiesBps[stage]
+  return Object.hasOwn(rules.stageProbabilitiesBps, stage) ? rules.stageProbabilitiesBps[stage] : undefined
 }
 
 async function evaluatePipelineInflation({ opportunity, snapshot, rules, opportunitiesTable, checker }: any) {
@@ -225,7 +226,14 @@ async function evaluatePipelineInflation({ opportunity, snapshot, rules, opportu
   if (prevProbability === undefined || opportunity.probabilityBps === null) {
     return risk('pipelineInflation', '待核实', '当前或上一份快照的阶段不在规则中，无法判断阶段是否推进。', { confidence: '缺失' })
   }
-  const increaseBps = mulDivRound(opportunity.amountCents - previous.amountCents, 10000, previous.amountCents)
+  const increaseBig = roundedDivBig(
+    (BigInt(opportunity.amountCents) - BigInt(previous.amountCents)) * 10000n,
+    BigInt(previous.amountCents),
+  )
+  if (increaseBig > BigInt(Number.MAX_SAFE_INTEGER) || increaseBig < -BigInt(Number.MAX_SAFE_INTEGER)) {
+    return risk('pipelineInflation', '待核实', '金额涨幅超出安全整数范围，无法判断 Pipeline 是否虚高。', { confidence: '缺失' })
+  }
+  const increaseBps = Number(increaseBig)
   const detail = `金额从 ${formatCents(previous.amountCents)} 变为 ${formatCents(opportunity.amountCents)}（${increaseBps >= 0 ? '+' : ''}${increaseBps} bps），阶段从「${previous.stage}」到「${opportunity.stage}」。`
   const evidence = [
     tableEvidence(opportunitiesTable, opportunity.record, { columns: ['商机ID', '金额', '阶段'] }),
@@ -477,8 +485,10 @@ export async function runHealth(rootDir: any, options: any = {}) {
   const context = await loadContext(rootDir, ['opportunities', 'interactions', 'signals'])
   const l1 = await loadL1Sources(rootDir, { opportunities: context.tables.opportunities })
   const l1Read = l1.sources.read.length > 0
-  const baseSignalsRead = context.tables.signals.status === 'read'
-  const baseInteractionsRead = context.tables.interactions.status === 'read'
+  const baseSignals = context.tables.signals
+  const baseInteractions = context.tables.interactions
+  const baseSignalsRead = baseSignals.status === 'read'
+  const baseInteractionsRead = baseInteractions.status === 'read'
   const tables = { ...context.tables }
   if (l1Read) {
     tables.signals = mergeL1Table(context.tables.signals, l1.signals)
@@ -508,14 +518,18 @@ export async function runHealth(rootDir: any, options: any = {}) {
     if (!baseSignalsRead) {
       result.unknowns = [...result.unknowns, unknown(
         '信号表',
-        '没有 CSV 信号表；M2 信号来自 L1 本地导出的关键词提取；未见某类信号不等于没有',
+        baseSignals.status === 'missing'
+          ? '没有 CSV 信号表；M2 信号来自 L1 本地导出的关键词提取；未见某类信号不等于没有'
+          : `CSV 信号表读取失败：${baseSignals.reason ?? '未知原因'}；M2 信号仅来自 L1 本地导出的关键词提取；未见某类信号不等于没有`,
         '核对 L1 导出或补信号表',
       )]
     }
     if (!baseInteractionsRead) {
       result.unknowns = [...result.unknowns, unknown(
         '互动态',
-        '没有 CSV 互动态表；互动来自 L1 本地导出，按来源与礼节词推断是否实质；未见记录不等于没有',
+        baseInteractions.status === 'missing'
+          ? '没有 CSV 互动态表；互动来自 L1 本地导出，按来源与礼节词推断是否实质；未见记录不等于没有'
+          : `CSV 互动态表读取失败：${baseInteractions.reason ?? '未知原因'}；互动仅来自 L1 本地导出，按来源与礼节词推断是否实质；未见记录不等于没有`,
         '核对 L1 导出或补互动态表',
       )]
     }

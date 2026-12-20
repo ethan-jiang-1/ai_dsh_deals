@@ -78,6 +78,18 @@ export function parseScaledDecimal(value: unknown, scale: number, options: any =
   } else if (input.startsWith('+')) {
     input = input.slice(1)
   }
+  const exponent = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(input)
+  if (exponent !== null) {
+    const exponentValue = Number(exponent[3])
+    if (!Number.isInteger(exponentValue) || Math.abs(exponentValue) > 1000) return fail('指数超出范围')
+    const whole = exponent[1]
+    const fraction = exponent[2] ?? ''
+    const digits = `${whole}${fraction}`
+    const point = whole.length + exponentValue
+    if (point <= 0) input = `0.${'0'.repeat(-point)}${digits}`
+    else if (point >= digits.length) input = `${digits}${'0'.repeat(point - digits.length)}`
+    else input = `${digits.slice(0, point)}.${digits.slice(point)}`
+  }
   if (!/^\d+(?:\.\d+)?$/.test(input)) return fail('无法解析为数字')
 
   const [whole, fraction = ''] = input.split('.')

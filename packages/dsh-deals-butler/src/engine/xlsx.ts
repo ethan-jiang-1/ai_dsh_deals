@@ -40,7 +40,16 @@ function decodeXml(text: any) {
 }
 
 function decodeXmlText(text: any) {
-  return decodeXml(String(text).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, value) => value))
+  const raw = String(text)
+  let out = ''
+  let last = 0
+  const cdataRe = /<!\[CDATA\[([\s\S]*?)\]\]>/g
+  let match
+  while ((match = cdataRe.exec(raw)) !== null) {
+    out += decodeXml(raw.slice(last, match.index)) + match[1]
+    last = cdataRe.lastIndex
+  }
+  return out + decodeXml(raw.slice(last))
 }
 
 function parseAttrs(text: string): Record<string, string> {
@@ -197,10 +206,10 @@ function readSharedStrings(zip: any) {
   const xml = readXml(zip, 'xl/sharedStrings.xml')
   if (xml === null) return []
   const strings = []
-  const siRe = /<(?:[A-Za-z0-9]+:)?si\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?si>/g
+  const siRe = /<(?:[A-Za-z0-9]+:)?si\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?si>)/g
   let match
   while ((match = siRe.exec(xml)) !== null) {
-    const content = match[1].replace(/<(?:[A-Za-z0-9]+:)?rPh\b[\s\S]*?<\/(?:[A-Za-z0-9]+:)?rPh>/g, '')
+    const content = (match[2] ?? '').replace(/<(?:[A-Za-z0-9]+:)?rPh\b[\s\S]*?<\/(?:[A-Za-z0-9]+:)?rPh>/g, '')
     const runs = []
     const tRe = /<(?:[A-Za-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?t>/g
     let run
@@ -306,9 +315,9 @@ function excelSerialToDate(serial: any) {
 }
 
 function percentFromNumber(raw: any, cellReference: any) {
-  const parsed = parseScaledDecimal(raw, 6)
+  const parsed = parseScaledDecimal(raw, 4)
   if (!parsed.ok) fail(`单元格 ${cellReference} 的百分比无法解析：${parsed.reason}`)
-  const bps = mulDivRound((parsed.value as any), 1, 100)
+  const bps = parsed.value as number
   const sign = bps < 0 ? '-' : ''
   const abs = Math.abs(bps)
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}%`
@@ -379,7 +388,7 @@ function readWorksheet(sheetXml: any, context: any) {
     rows.set(rowNumber, rowMatch[2] ?? '')
   }
 
-  function rowCells(rowNumber: any, columnFilter = undefined) {
+  function rowCells(rowNumber: any, columnFilter = undefined, tolerateCellErrors = false) {
     const cells = new Map()
     const rowContent = rows.get(rowNumber) ?? ''
     const cellRe = /<(?:[A-Za-z0-9]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?c>)/g
@@ -393,13 +402,17 @@ function readWorksheet(sheetXml: any, context: any) {
       if (columnFilter !== undefined && !(columnFilter as any).has(column)) continue
       const cellReference = cellAttrs.r ?? `${columnLetter(column)}${rowNumber}`
       const content = cellMatch[2] ?? ''
-      cells.set(column, cellValue(cellAttrs, content, context, cellReference))
+      try {
+        cells.set(column, cellValue(cellAttrs, content, context, cellReference))
+      } catch (error) {
+        if (!tolerateCellErrors) throw error
+      }
     }
     return cells
   }
 
   if (!rows.has(1)) fail('工作表第一行必须是表头')
-  const headerRow = rowCells(1)
+  const headerRow = rowCells(1, undefined, true)
   const headers = []
   for (const [column, name] of [...headerRow.entries()].sort((left, right) => left[0] - right[0])) {
     if (typeof name === 'string' && name.trim() !== '') {

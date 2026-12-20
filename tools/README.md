@@ -15,7 +15,7 @@
 
 常用入口：`pnpm harness setup`、`pnpm start`、`pnpm demo -- --asOf 2026-12-17`、`pnpm metrics -- --input <records.json>`、`pnpm bug:new ...`、`pnpm bug:stats`、`pnpm build:dist`。默认 harness 的会话状态、模型登录与临时文件都在 `runtime/`（gitignored）。
 
-`bugs.ts` 是缺陷报告通道的脚手架：`pnpm bug:new --title ... --severity P0|P1|P2 --source runtime|e2e|contract|audit|toolchain|gate --how ... (--symptom ... | --body-file ...) [--repro-file ...]` 会分配下一个 BUG 编号、生成 `排查中` 卡、更新 `_backlog/bugs/README.md` 的索引和来源计数；同一活跃标题默认拒绝新建，相近标题打印候选。`--repro-file` 把复现脚本复制进 `_backlog/bugs/repro/<BUG-ID>/`，避免临时脚本留在 `/tmp`。它只建卡，不修 bug、不改变卡状态。
+`bugs.ts` 是缺陷报告通道的脚手架：`pnpm bug:new --title ... --severity P0|P1|P2 --source runtime|e2e|contract|audit|toolchain|gate --how ... (--symptom ... | --body-file ...) [--repro-file ...]` 会分配下一个 BUG 编号、生成 `排查中` 卡、更新 `_backlog/bugs/README.md` 的索引和来源计数；同一活跃标题默认拒绝新建，相近标题打印候选。`--repro-file` 把复现脚本复制进 `_backlog/repro/<BUG-ID>/`，避免临时脚本留在 `/tmp`。它只建卡，不修 bug、不改变卡状态。
 
 本目录和插件源码都是 TypeScript；`pnpm harness setup` 与 `pnpm start` 会先 `pnpm build`，直接运行 `node tools/harness.ts ...` 前需先构建。DSH 加载的 JS 只存在于 gitignored 的 `lib/` 构建产物。
 

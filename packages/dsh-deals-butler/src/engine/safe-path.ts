@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
 /**
  * @param {string} root
@@ -10,7 +10,9 @@ import { dirname, isAbsolute, resolve, sep } from 'node:path'
 export function isPathInside(root: any, target: any) {
   const resolvedRoot = resolve(root)
   const resolvedTarget = resolve(target)
-  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(`${resolvedRoot}${sep}`)
+  if (resolvedTarget === resolvedRoot) return true
+  const rel = relative(resolvedRoot, resolvedTarget)
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
 /**
@@ -52,19 +54,30 @@ export async function nearestExistingRealpath(value: any) {
 export async function confineToDirectory(baseDir: any, requested: any) {
   const base = resolve(baseDir)
   if (isAbsolute(String(requested))) throw new Error('路径必须是允许目录内的相对路径')
-  const target = resolve(base, requested)
-  if (!isPathInside(base, target)) throw new Error('路径不在允许的目录内')
   const baseReal = await realpath(base)
-  const realTarget = await realpathIfExists(target)
-  if (realTarget !== null) {
-    if (!isPathInside(baseReal, realTarget)) throw new Error('路径经符号链接指向允许目录之外')
-    return realTarget
+  const requestedText = String(requested)
+  const target = resolve(base, requestedText)
+  if (!isPathInside(base, target)) throw new Error('路径不在允许的目录内')
+  // Do not path.resolve() before realpath: "link/.." must be resolved by the
+  // filesystem (follow the symlink first, then go up), not lexically.
+  const candidate = requestedText === '' ? base : (base.endsWith(sep) ? `${base}${requestedText}` : `${base}${sep}${requestedText}`)
+  let current = candidate
+  while (true) {
+    let real: string | null = null
+    try {
+      real = await realpath(current)
+    } catch (error) {
+      if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+        const parent = dirname(current)
+        if (parent === current) throw new Error('路径不在允许的目录内')
+        current = parent
+        continue
+      }
+      throw error
+    }
+    if (!isPathInside(baseReal, real)) throw new Error('路径经符号链接指向允许目录之外')
+    return current === candidate ? real : target
   }
-  const ancestor = await nearestExistingRealpath(target)
-  if (ancestor === null || !isPathInside(baseReal, ancestor)) {
-    throw new Error('路径经符号链接指向允许目录之外')
-  }
-  return target
 }
 
 function realpathIfExistsSync(value: any) {
@@ -106,17 +119,29 @@ export function confineToDirectorySync(baseDir: any, requested: any) {
   const raw = String(requested ?? '')
   if (raw.trim() === '') throw new Error('路径不能为空')
   const expanded = expandHomePath(raw)
-  const target = isAbsolute(expanded) ? resolve(expanded) : resolve(base, expanded)
-  if (!isPathInside(base, target)) throw new Error('路径不在允许的目录内')
+  const lexical = isAbsolute(expanded) ? resolve(expanded) : resolve(base, expanded)
+  if (!isPathInside(base, lexical)) throw new Error('路径不在允许的目录内')
   const baseReal = realpathSync(base)
-  const realTarget = realpathIfExistsSync(target)
-  if (realTarget !== null) {
-    if (!isPathInside(baseReal, realTarget)) throw new Error('路径经符号链接指向允许目录之外')
-    return realTarget
+  // Keep the raw path for the OS-level realpath so a symlink followed by ".."
+  // is interpreted like the actual read/search tool will interpret it.
+  const candidate = isAbsolute(expanded)
+    ? expanded
+    : (base.endsWith(sep) ? `${base}${expanded}` : `${base}${sep}${expanded}`)
+  let current = candidate
+  while (true) {
+    let real: string | null = null
+    try {
+      real = realpathSync.native(current)
+    } catch (error) {
+      if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+        const parent = dirname(current)
+        if (parent === current) throw new Error('路径不在允许的目录内')
+        current = parent
+        continue
+      }
+      throw error
+    }
+    if (!isPathInside(baseReal, real)) throw new Error('路径经符号链接指向允许目录之外')
+    return current === candidate ? real : lexical
   }
-  const ancestor = nearestExistingRealpathSync(target)
-  if (ancestor === null || !isPathInside(baseReal, ancestor)) {
-    throw new Error('路径经符号链接指向允许目录之外')
-  }
-  return target
 }

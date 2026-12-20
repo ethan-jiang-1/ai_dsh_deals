@@ -141,7 +141,7 @@ function parseArReconciliation(table: any, quarterLabel: string) {
   return { available: items.length > 0, items, partial }
 }
 
-function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapshot: any, asOf: any) {
+function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapshot: any, asOf: any, unknowns: any[] = []) {
   if (opportunitiesTable.status !== 'read') {
     return {
       available: false,
@@ -161,7 +161,12 @@ function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapsh
     const previous = snapshot.entries[opportunity.id]
     if (previous === undefined) continue
     if (opportunity.amountCents !== null && previous.amountCents !== opportunity.amountCents) {
-      const delta = opportunity.amountCents - previous.amountCents
+      const deltaBig = BigInt(opportunity.amountCents) - BigInt(previous.amountCents)
+      const deltaSafe = deltaBig <= BigInt(Number.MAX_SAFE_INTEGER) && deltaBig >= -BigInt(Number.MAX_SAFE_INTEGER)
+      if (!deltaSafe) {
+        unknowns.push(unknown('周环比', `商机 ${opportunity.id} 的金额差额超出安全整数范围，差额不可用`, '核对金额或快照'))
+      }
+      const delta = deltaSafe ? Number(deltaBig) : null
       changes.push({
         opportunityId: opportunity.id,
         name: opportunity.name,
@@ -176,7 +181,7 @@ function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapsh
         ],
       })
     }
-    if (opportunity.stage !== previous.stage) {
+    if (opportunity.probabilityBps !== null && opportunity.stage !== previous.stage) {
       changes.push({
         opportunityId: opportunity.id,
         name: opportunity.name,
@@ -330,7 +335,7 @@ export function computeOverview(context: any, options: any): any {
     }
   }
 
-  const weekOverWeek = weeklyChanges(parsedOpportunities, opportunities, snapshot, asOf)
+  const weekOverWeek = weeklyChanges(parsedOpportunities, opportunities, snapshot, asOf, unknowns)
   if (!weekOverWeek.available) {
     unknowns.push(unknown('周环比', weekOverWeek.reason, '每周固定记录一份快照'))
   }
@@ -342,6 +347,12 @@ export function computeOverview(context: any, options: any): any {
     unknowns.push(unknown('回款计划', '回款计划有无法解析的行，已跳过', '核对回款计划相关行'))
   }
   const recon = parseArReconciliation(context.tables.arReconciliation, quarterInfo.label)
+  if (context.tables.arReconciliation && context.tables.arReconciliation.status !== 'read'
+    && context.tables.arReconciliation.status !== 'missing') {
+    unknowns.push(unknown('财务应收对账',
+      `未读到 ${context.tables.arReconciliation.file}：${context.tables.arReconciliation.reason ?? '未知原因'}`,
+      '核对财务应收对账表'))
+  }
   if (recon.available || recon.partial) {
     collections.reconciliation = recon
     if (recon.partial) {
@@ -436,8 +447,8 @@ export async function runOverview(rootDir: any, options: any = {}) {
   const context = await loadContext(rootDir, ['targets', 'opportunities', 'contracts', 'receivables', 'arReconciliation'])
   const { snapshot, skipped } = await latestSnapshotBefore(rootDir, asOf)
   const result = computeOverview(context, { asOf, quarter, snapshot })
-  // Optional dual-book table: keep missing file silent in skipped list only when not read.
-  if (context.tables.arReconciliation?.status !== 'read') {
+  // Optional dual-book table: keep a missing file silent, but keep real read errors visible.
+  if (context.tables.arReconciliation?.status === 'missing') {
     result.sources = {
       read: context.sources.read,
       skipped: context.sources.skipped.filter((item: any) => !String(item.file ?? '').startsWith('财务/应收对账.')),

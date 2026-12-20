@@ -23,7 +23,26 @@ const SEARCH_TOOLS = new Set(['glob', 'grep'])
 
 const EMPTY_POLICY: ReadonlyGuardPolicy = Object.freeze({ allowedMcpTools: [], allowedMcpResourceServers: [] })
 
-function createHotPolicyLoader(config: any): () => ReadonlyGuardPolicy {
+function resolveGuardPolicyRoot(ctx: any, exec: any, config: any): string {
+  const session = exec?.agent?.session
+  let workspace: any
+  try {
+    workspace = session === undefined ? undefined : ctx.workingDirectory?.get?.(session)
+  } catch {
+    workspace = undefined
+  }
+  const configured = typeof config?.dataDir === 'string' ? config.dataDir.trim() : ''
+  if (configured !== '') {
+    if (isAbsolute(configured)) return resolve(configured)
+    return typeof workspace === 'string' && workspace !== '' ? resolve(workspace, configured) : resolve(process.cwd(), configured)
+  }
+  const env = typeof process.env.DEALS_DATA_DIR === 'string' ? process.env.DEALS_DATA_DIR.trim() : ''
+  if (env !== '') return isAbsolute(env) ? resolve(env) : resolve(process.cwd(), env)
+  if (typeof workspace === 'string' && workspace !== '') return resolve(workspace, '生意管家')
+  return defaultConfiguredDir(config)
+}
+
+function createHotPolicyLoader(config: any, ctx: any): (exec?: any) => ReadonlyGuardPolicy {
   if (config?.readonlyGuardPolicy && typeof config.readonlyGuardPolicy === 'object') {
     const fixed = normalizeGuardPolicy(config.readonlyGuardPolicy)
     return () => fixed
@@ -35,8 +54,11 @@ function createHotPolicyLoader(config: any): () => ReadonlyGuardPolicy {
   let cachedSize = -1
   let cachedPolicy: ReadonlyGuardPolicy = EMPTY_POLICY
 
-  return () => {
-    const file = resolve(defaultConfiguredDir(config), 'readonly-guard-policy.json')
+  return (exec?: any) => {
+    const root = exec === undefined
+      ? defaultConfiguredDir(config)
+      : resolveGuardPolicyRoot(ctx, exec, config)
+    const file = resolve(root, 'readonly-guard-policy.json')
     let info
     try {
       info = statSync(file)
@@ -104,9 +126,9 @@ function requestedReadPath(toolName: any, args: any) {
  * @param {any} ctx
  */
 export function createReadBoundaryGuard(ctx: any, config: any = {}) {
-  const getPolicy = createHotPolicyLoader(config)
+  const getPolicy = createHotPolicyLoader(config, ctx)
   return (exec: any) => {
-    const policy = getPolicy()
+    const policy = getPolicy(exec)
     const decision = evaluateGuardDecision(exec.name, exec.arguments, policy)
     if (decision !== null) return decision
     if (!READ_TOOLS.has(exec.name) && !SEARCH_TOOLS.has(exec.name)) return undefined
@@ -155,6 +177,14 @@ function optionalString(args: any, key: any) {
   if (typeof value !== 'string') throw new Error(`${key} 必须是字符串`)
   const trimmed = value.trim()
   return trimmed === '' ? undefined : trimmed
+}
+
+function optionalSelector(args: any, key: any) {
+  if (args[key] === undefined) return undefined
+  if (typeof args[key] !== 'string') throw new Error(`${key} 必须是字符串`)
+  const trimmed = args[key].trim()
+  if (trimmed === '') throw new Error(`${key} 不能为空字符串`)
+  return trimmed
 }
 
 async function dataRoot({ ctx, exec, args, config }: any) {
@@ -225,9 +255,11 @@ function readTool({ name, description, parameters, render, presentationMeta, run
 export function registerTools(ctx: any, config = {}) {
   const register = (tool: any) => ctx.tools.register(tool)
   const rootByResult = new WeakMap<object, string>()
+  const rootByArgs = new WeakMap<object, string>()
   const defaultDir = defaultConfiguredDir(config)
-  const rememberRoot = <T>(result: T, root: string): T => {
+  const rememberRoot = <T>(result: T, root: string, args?: any): T => {
     if (result !== null && typeof result === 'object') rootByResult.set(result as object, root)
+    if (args !== null && typeof args === 'object') rootByArgs.set(args as object, root)
     return result
   }
   ctx.tools.guard(createReadBoundaryGuard(ctx, config))
@@ -265,15 +297,15 @@ export function registerTools(ctx: any, config = {}) {
     presentationMeta: (args: any, value: any) => buildOverviewMeta(
       args,
       value,
-      (value && rootByResult.get(value)) ?? defaultDir,
+      (args && rootByArgs.get(args)) ?? (value && rootByResult.get(value)) ?? defaultDir,
       defaultDir,
     ),
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
       return rememberRoot(await runOverview(root, {
-        asOf: optionalString(args, 'asOf'),
-        quarter: optionalString(args, 'quarter'),
-      }), root)
+        asOf: optionalSelector(args, 'asOf'),
+        quarter: optionalSelector(args, 'quarter'),
+      }), root, args)
     },
   }))
 
@@ -294,17 +326,17 @@ export function registerTools(ctx: any, config = {}) {
     presentationMeta: (args: any, value: any) => buildHealthMeta(
       args,
       value,
-      (value && rootByResult.get(value)) ?? defaultDir,
+      (args && rootByArgs.get(args)) ?? (value && rootByResult.get(value)) ?? defaultDir,
       defaultDir,
     ),
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
-      const opportunityId = optionalString(args, 'opportunityId')
-      const result = await runHealth(root, { asOf: optionalString(args, 'asOf'), opportunityId })
+      const opportunityId = optionalSelector(args, 'opportunityId')
+      const result = await runHealth(root, { asOf: optionalSelector(args, 'asOf'), opportunityId })
       if (opportunityId !== undefined && result.opportunityTableRead && result.requestedOpportunityFound === false) {
         throw new Error(`未找到商机 ${opportunityId}`)
       }
-      return rememberRoot(result, root)
+      return rememberRoot(result, root, args)
     },
   }))
 
@@ -325,17 +357,17 @@ export function registerTools(ctx: any, config = {}) {
     presentationMeta: (args: any, value: any) => buildQuoteMeta(
       args,
       value,
-      (value && rootByResult.get(value)) ?? defaultDir,
+      (args && rootByArgs.get(args)) ?? (value && rootByResult.get(value)) ?? defaultDir,
       defaultDir,
     ),
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
-      const quoteId = optionalString(args, 'quoteId')
-      const result = await runQuotes(root, { asOf: optionalString(args, 'asOf'), quoteId })
+      const quoteId = optionalSelector(args, 'quoteId')
+      const result = await runQuotes(root, { asOf: optionalSelector(args, 'asOf'), quoteId })
       if (quoteId !== undefined && result.quotesTableRead && result.requestedQuoteFound === false) {
         throw new Error(`未找到报价 ${quoteId}`)
       }
-      return rememberRoot(result, root)
+      return rememberRoot(result, root, args)
     },
   }))
 
@@ -355,63 +387,35 @@ export function registerTools(ctx: any, config = {}) {
     concurrencySafe: false,
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
-      return captureSnapshot(root, normalizeAsOf(optionalString(args, 'asOf')))
+      return captureSnapshot(root, normalizeAsOf(optionalSelector(args, 'asOf')))
     },
   }))
 
-  // Layer 1 defense (visibility): install after own tool registrations so
-  // startup does not churn restrict 5 times; wrap `getAll()` in try/catch so
-  // root-unavailable events still fail closed with `restrict({ allow: [] })`.
-  if (typeof ctx.tools?.restrict === 'function') {
-    const getPolicy = createHotPolicyLoader(config)
-    let disposeRestrict: (() => void) | null = null
-    let reconciling = false
-    const applyInheritedRestriction = () => {
-      if (reconciling) return
-      reconciling = true
+  // Layer 1 defense (visibility): a preset-scope restriction also applies to
+  // the preset's own tools in every child Agent scope (BUG-025). Restrict the
+  // Agent scope instead, where the preset's tools are inherited and the allow
+  // list is valid; leave the execution guard as the monotonic backstop.
+  if (typeof ctx.on === 'function') {
+    const getPolicy = createHotPolicyLoader(config, ctx)
+    ctx.on('agent/created', ({ agent }: any) => {
       try {
-        if (disposeRestrict) {
-          const prev = disposeRestrict
-          disposeRestrict = null
-          prev()
+        const presets = typeof ctx.get === 'function' ? ctx.get('agentPresets') : undefined
+        if (presets && typeof presets.composedPreset === 'function' && presets.composedPreset(agent.ctx) !== 'deals') return undefined
+        const agentTools = agent?.ctx?.tools
+        if (!agentTools || typeof agentTools.restrict !== 'function') return undefined
+        const inherited = typeof agentTools.getAll === 'function'
+          ? (agentTools.getAll(agent) ?? []).map((entry: any) => String(entry?.name ?? ''))
+          : []
+        const allow = computeAllowedInheritedTools(getPolicy({ agent }), inherited)
+        const dispose = agentTools.restrict({ allow })
+        if (typeof agent.ctx.effect === 'function') {
+          agent.ctx.effect(() => dispose, 'deals-tools: agent inherited tool restriction')
         }
-        let inherited: string[] = []
-        if (typeof ctx.tools.getAll === 'function') {
-          try {
-            inherited = (ctx.tools.getAll() ?? []).map((entry: any) => String(entry?.name ?? ''))
-          } catch {
-            inherited = []
-          }
-        }
-        const allow = computeAllowedInheritedTools(getPolicy(), inherited)
-        try {
-          disposeRestrict = ctx.tools.restrict({ allow })
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error)
-          if (msg.includes('requires a scoped context')) {
-            disposeRestrict = null
-          } else {
-            throw error
-          }
-        }
-      } finally {
-        reconciling = false
+      } catch {
+        // The execution-time guard remains the fail-closed backstop.
       }
-    }
-    applyInheritedRestriction()
-    const offToolsChange = typeof ctx.on === 'function'
-      ? ctx.on('tools/change', () => applyInheritedRestriction())
-      : null
-    if (typeof ctx.effect === 'function') {
-      ctx.effect(() => () => {
-        offToolsChange?.()
-        if (disposeRestrict) {
-          const prev = disposeRestrict
-          disposeRestrict = null
-          prev()
-        }
-      }, 'deals-tools: inherited tool restriction')
-    }
+      return undefined
+    }, { global: true })
   }
 }
 

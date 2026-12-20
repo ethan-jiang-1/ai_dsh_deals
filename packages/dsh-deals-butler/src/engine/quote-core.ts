@@ -110,21 +110,20 @@ export interface SandboxEvaluation {
 }
 
 /**
- * Interactive sandbox input bounds. Deliberately separate from CSV table
- * parsing bounds in `quote.ts` so wide spreadsheet rows (e.g. 0 person-days,
- * 85 warranty years, 5,000 funding days) keep parsing cleanly.
+ * Interactive sandbox input bounds mirror the CSV quote bounds in `quote.ts`
+ * so every legal quote can be opened in the sandbox without becoming dirty.
  */
 export const SANDBOX_INPUT_BOUNDS = Object.freeze({
   quoteAmountYuanMin: 100,
-  quoteAmountYuanMax: 1_000_000_000,
+  quoteAmountYuanMax: 10_000_000_000,
   quoteAmountWanMin: 0.01,
-  quoteAmountWanMax: 100_000,
-  personDaysMin: 0.01,
+  quoteAmountWanMax: 1_000_000,
+  personDaysMin: 0,
   personDaysMax: 100_000,
   warrantyYearsMin: 0,
-  warrantyYearsMax: 60,
+  warrantyYearsMax: 100,
   fundingDaysMin: 0,
-  fundingDaysMax: 1_095,
+  fundingDaysMax: 36_500,
   advancePercentMin: 0,
   advancePercentMax: 100,
 })
@@ -243,7 +242,7 @@ export function formatBpsAsPercentInput(bps: number | null | undefined): string 
   return `${neg ? '-' : ''}${whole}.${String(frac).padStart(2, '0').replace(/0$/, '')}`
 }
 
-/** Parse person-days text (up to 2 decimals = exact integer hundredths, 0.01..100,000 days). */
+/** Parse person-days text (up to 2 decimals = exact integer hundredths, 0..100,000 days). */
 export function parsePersonDaysInputToHundredths(
   raw: string,
 ): { ok: true; value: number } | { ok: false; reason: string } {
@@ -256,12 +255,12 @@ export function parsePersonDaysInputToHundredths(
     return { ok: false, reason: '实施人天超出允许范围' }
   }
   const hundredths = BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0').slice(0, 2))
-  const minHundredths = 1n
+  const minHundredths = BigInt(SANDBOX_INPUT_BOUNDS.personDaysMin) * 100n
   const maxHundredths = BigInt(SANDBOX_INPUT_BOUNDS.personDaysMax) * 100n
   if (hundredths < minHundredths || hundredths > maxHundredths) {
     return {
       ok: false,
-      reason: `实施人天须在 0.01–${groupThousands(String(SANDBOX_INPUT_BOUNDS.personDaysMax))} 天之间`,
+      reason: `实施人天须在 ${SANDBOX_INPUT_BOUNDS.personDaysMin}–${groupThousands(String(SANDBOX_INPUT_BOUNDS.personDaysMax))} 天之间`,
     }
   }
   return { ok: true, value: Number(hundredths) }
@@ -430,36 +429,24 @@ export function solvePriceAtMarginBig(
   const W = BigInt(input.warrantyRateBps) * BigInt(input.warrantyYears)
   const denominator = 10000n * (10000n - W - marginBps) - vatRate * surchargeRate
 
-  if (denominator < 0n) {
-    return {
-      priceCents: null,
-      marginBps: null,
-      reason: `在当前质保与附加税费假设下，要达到 ${formatBpsBig(marginBps)} 毛利没有有限报价解。`,
-    }
-  }
-  if (denominator === 0n) {
-    for (let p = 0n; p <= 1_000_000n; p += 1n) {
-      if (meetsMarginBig(input, p, marginBps)) {
-        return { priceCents: p, marginBps: marginAtPriceBig(input, p) }
-      }
-    }
-    return {
-      priceCents: null,
-      marginBps: null,
-      reason: `在当前质保与附加税费假设下，要达到 ${formatBpsBig(marginBps)} 毛利没有有限报价解。`,
-    }
-  }
-
-  const numerator = fixedCosts * (10000n + vatRate) * 10000n
-  const priceBig = ceilDivBig(numerator, denominator)
-  if (priceBig > MAX_SAFE) {
-    return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' }
-  }
   if (meetsMarginBig(input, 0n, marginBps)) {
     return { priceCents: 0n, marginBps: marginAtPriceBig(input, 0n) }
   }
 
-  let high = priceBig > 1n ? priceBig : 1n
+  let high: bigint
+  if (denominator > 0n) {
+    const numerator = fixedCosts * (10000n + vatRate) * 10000n
+    const priceBig = ceilDivBig(numerator, denominator)
+    if (priceBig > MAX_SAFE) {
+      return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' }
+    }
+    high = priceBig > 1n ? priceBig : 1n
+  } else {
+    // denominator <= 0 analytically has no finite solution, but the rounded
+    // integer bps can still reach the threshold at a finite price. Search the
+    // same predicate rather than trusting the analytic shortcut.
+    high = 1n
+  }
   let step = 1n
   while (!meetsMarginBig(input, high, marginBps)) {
     if (high > MAX_SAFE - step) {
@@ -475,6 +462,19 @@ export function solvePriceAtMarginBig(
     if (meetsMarginBig(input, mid, marginBps)) high = mid
     else low = mid
   }
+
+  // Rounding of revenue / cost components makes the integer-bps predicate
+  // non-monotonic in small bands: a lower price can satisfy the threshold
+  // again after a single failing price. Refine below the binary result so the
+  // returned price is the lowest qualifying integer-cent price.
+  const proportionalWindow = high / 10000n + 1000n
+  const window = proportionalWindow > 20000n ? 20000n : proportionalWindow
+  const floor = high > window ? high - window : 0n
+  let best = high
+  for (let p = high - 1n; p >= floor; p -= 1n) {
+    if (meetsMarginBig(input, p, marginBps)) best = p
+  }
+  if (best !== high) return { priceCents: best, marginBps: marginAtPriceBig(input, best) }
   return { priceCents: high, marginBps: marginAtPriceBig(input, high) }
 }
 
@@ -665,7 +665,7 @@ export function computeOverviewFiguresForThreshold(
   let includedCount = 0
   for (const opp of opportunities) {
     if (opp.expectedCloseDate < startDate || opp.expectedCloseDate > endDate) continue
-    const probBps = stageProbabilitiesBps[opp.stage] ?? 0
+    const probBps = Object.hasOwn(stageProbabilitiesBps, opp.stage) ? stageProbabilitiesBps[opp.stage] : 0
     if (probBps > 0 && probBps < 10000 && probBps >= highConfidenceMinBps) {
       highBig += BigInt(opp.amountCents)
       includedCount += 1

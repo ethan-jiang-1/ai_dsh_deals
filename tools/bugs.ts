@@ -9,7 +9,7 @@
  *   pnpm bug:index
  *   pnpm bug:stats [--all] [--json]
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -18,6 +18,7 @@ import { formatLocalDate, parseIsoDate } from '../packages/dsh-deals-butler/src/
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const ACTIVE_DIR = '_backlog/bugs'
+const REPRO_DIR = '_backlog/repro'
 const ARCHIVED_DIRS = ['_backlog/_archived/fixed_bugs', '_backlog/_archived/suspended_bugs']
 const ACTIVE_STATES = new Set(['排查中', '修复就绪', '修复落地', '等人拍板'])
 const SOURCE_LABELS = Object.freeze({
@@ -166,15 +167,16 @@ export function refreshBugIndex(root = REPO_ROOT) {
   const rows = [
     '| 编号 | 严重级 | 来源 | 标题 | 状态 |',
     '|---|---|---|---|---|',
-    ...cards.map((card) => `| [${card.id}](${card.name}) | ${card.severity} | ${card.source} | ${card.title.replaceAll('|', '\\|')} | ${card.status} |`),
+    ...cards.map((card) => `| [${card.id}](${card.name}) | ${card.severity} | ${card.source} | ${card.title.replaceAll('|', '\\|').replaceAll('<!--', '&lt;!--').replaceAll('-->', '--&gt;')} | ${card.status} |`),
   ].join('\n')
   let text = readFileSync(readmePath, 'utf8')
   const start = '<!-- bug-index:start -->'
   const end = '<!-- bug-index:end -->'
-  const startAt = text.indexOf(start)
-  const endAt = text.indexOf(end)
-  if (startAt === -1 || endAt === -1 || endAt < startAt) fail('bugs/README.md 缺少 bug-index:start/end 标记')
-  text = `${text.slice(0, startAt + start.length)}\n${rows}\n${text.slice(endAt)}`
+  const lines = text.split('\n')
+  const startLine = lines.findIndex((line) => line.trim() === start)
+  const endLine = lines.findIndex((line, index) => index > startLine && line.trim() === end)
+  if (startLine === -1 || endLine === -1) fail('bugs/README.md 缺少 bug-index:start/end 标记')
+  text = [...lines.slice(0, startLine + 1), rows, ...lines.slice(endLine)].join('\n')
   text = updateSourceCounts(text, sourceCounts(cards))
   writeFileSync(readmePath, text, 'utf8')
   return { count: cards.length, bySource: sourceCounts(cards) }
@@ -203,7 +205,7 @@ function asList(value: any) {
   return Array.isArray(value) ? value : [value]
 }
 
-export function createBug(options: any, root = REPO_ROOT) {
+function createBugUnlocked(options: any, root = REPO_ROOT) {
   const title = typeof options.title === 'string' ? options.title.trim() : ''
   if (title === '' || /[\r\n]/.test(title)) fail('--title 必须是非空单行字符串')
   const severity = options.severity
@@ -232,29 +234,64 @@ export function createBug(options: any, root = REPO_ROOT) {
   const id = nextBugId({ root })
   const cardPath = join(root, ACTIVE_DIR, `${id}-${slugInput}.md`)
   if (existsSync(cardPath)) fail(`卡片文件已存在：${cardPath}`)
+  const usedReproNames = new Set<string>()
   const reproFiles = asList(options['repro-file']).map((input) => {
     const source = resolve(String(input))
     if (!existsSync(source) || !statSync(source).isFile()) fail(`--repro-file 不存在或不是文件：${input}`)
-    return { source, name: basename(source) }
+    return { source, name: safeReproFileName(basename(source), usedReproNames), label: basename(source) }
   })
-  const reproNames = new Set()
-  for (const file of reproFiles) {
-    if (reproNames.has(file.name)) fail(`--repro-file 重名：${file.name}；请改文件名`)
-    reproNames.add(file.name)
-  }
   mkdirSync(join(root, ACTIVE_DIR), { recursive: true })
   const reproSection = reproFiles.length === 0
     ? ''
-    : `\n\n## 复现文件\n\n${reproFiles.map((file) => `- [${file.name}](repro/${id}/${file.name})`).join('\n')}`
+    : `\n\n## 复现文件\n\n${reproFiles.map((file) => `- [${file.label}](../repro/${id}/${file.name})`).join('\n')}`
   const text = `---\nstatus: 排查中\nseverity: ${severity}\nopened: ${opened}\nsource: ${source}\n---\n\n# ${id}：${title}\n\n> 严重级别：${severity}｜发现：${opened}｜状态：排查中\n\n## 抓法\n\n${how}\n\n${body}${reproSection}\n`
   writeFileSync(cardPath, text, { encoding: 'utf8', flag: 'wx' })
   if (reproFiles.length > 0) {
-    const reproDir = join(root, ACTIVE_DIR, 'repro', id)
+    const reproDir = join(root, REPRO_DIR, id)
     mkdirSync(reproDir, { recursive: true })
     for (const file of reproFiles) copyFileSync(file.source, join(reproDir, file.name))
   }
   const index = refreshBugIndex(root)
   return { id, file: cardPath, source, severity, title, index }
+}
+
+function safeReproFileName(name: string, used: Set<string>) {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const extension = dot > 0 ? name.slice(dot).replace(/[^A-Za-z0-9._-]/g, '') : ''
+  const cleaned = stem.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'repro'
+  let candidate = `${cleaned}${extension}`
+  let index = 2
+  while (used.has(candidate)) {
+    candidate = `${cleaned}-${index}${extension}`
+    index += 1
+  }
+  used.add(candidate)
+  return candidate
+}
+
+function acquireBugLock(root: any) {
+  const lockDir = join(root, ACTIVE_DIR, '.new.lock')
+  const deadline = Date.now() + 10_000
+  while (true) {
+    try {
+      mkdirSync(lockDir)
+      return () => rmSync(lockDir, { recursive: true, force: true })
+    } catch (error) {
+      if (!(error && typeof error === 'object' && (error as any).code === 'EEXIST')) throw error
+      if (Date.now() > deadline) fail(`等待 bug:new 锁超时：${lockDir}`)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+    }
+  }
+}
+
+export function createBug(options: any, root = REPO_ROOT) {
+  const release = acquireBugLock(root)
+  try {
+    return createBugUnlocked(options, root)
+  } finally {
+    release()
+  }
 }
 
 export function bugStats(root = REPO_ROOT, { all = false } = {}) {
@@ -287,7 +324,7 @@ function usage() {
   --root <dir> 可指向另一个同构仓库根（测试用）；默认是当前仓库。
 
 new 会分配下一个 BUG 编号、写入 frontmatter（含 source）、更新 bugs/README.md 索引和来源计数；
---repro-file 会把临时复现脚本复制到 _backlog/bugs/repro/<BUG-ID>/ 并在卡内建立链接，避免只留在 /tmp；
+--repro-file 会把临时复现脚本复制到 _backlog/repro/<BUG-ID>/ 并在卡内建立链接，避免只留在 /tmp；
 同一活跃标题默认拒绝新建，标题相近的卡会打印提示。`
 }
 

@@ -32,7 +32,7 @@ export const STOCK_PRESET_IDS: readonly string[] = Object.freeze([
 
 const BUILTIN_ALLOW_SET = new Set(PRESET_BUILTIN_ALLOWLIST)
 const MCP_RESOURCE_TOOLS = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'])
-const WRITE_VERB_PATTERN = /(?:^|[._\-\/:])(?:write|edit|delete|remove|drop|create|update|upsert|patch|send|post|put|submit|approve|reject|close|cancel|archive|exec|eval|bash|shell|run|modify|set|clear|truncate|insert|grant|revoke|invite|transfer|pay|refund|voucher|reply|forward|trigger|push|sign)(?:$|[._\-\/:])/i
+const WRITE_VERB_PATTERN = /(?:^|[._\-\/:])(?:write|edit|delete|remove|drop|create|update|upsert|patch|send|post|put|submit|approve|reject|close|cancel|archive|exec|eval|bash|shell|run|modify|set|clear|truncate|insert|grant|revoke|invite|transfer|pay|refund|voucher|reply|forward|trigger|push|sign|move|rename|copy|upload|append|save)(?:$|[._\-\/:])/i
 const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 const MCP_TOOL_NAME_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__([A-Za-z0-9_.-]{1,128})$/
 const MCP_LOADER_TOOL_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__load_tools$/
@@ -68,7 +68,20 @@ export function isWriteVerbToolName(name: string): boolean {
   const split = target
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-  return WRITE_VERB_PATTERN.test(split)
+  if (WRITE_VERB_PATTERN.test(split)) return true
+  const compact = split.replace(/[^a-z0-9]/gi, '').toLowerCase()
+  const verbs = ['write', 'edit', 'delete', 'remove', 'drop', 'create', 'update', 'upsert', 'patch', 'send', 'post', 'put',
+    'submit', 'approve', 'reject', 'close', 'cancel', 'archive', 'exec', 'eval', 'bash', 'shell', 'run', 'modify',
+    'set', 'clear', 'truncate', 'insert', 'grant', 'revoke', 'invite', 'transfer', 'pay', 'refund', 'voucher', 'reply',
+    'forward', 'trigger', 'push', 'sign', 'move', 'rename', 'copy', 'upload', 'append', 'save']
+  for (const verb of verbs) {
+    if (!compact.startsWith(verb)) continue
+    if (compact === verb) return true
+    const suffix = compact.slice(verb.length)
+    if (/^\d+$/.test(suffix)
+      || /^(?:file|files|dir|directory|folder|path|paths|object|objects|record|records|entry|entries|bucket|buckets|item|items|link|links|name|names|list|all)$/.test(suffix)) return true
+  }
+  return false
 }
 
 export function normalizeGuardPolicy(raw: unknown): ReadonlyGuardPolicy {
@@ -108,6 +121,13 @@ export function computeAllowedInheritedTools(
   }
   const policy = normalizeGuardPolicy(rawPolicy)
   const admitted = new Set<string>()
+
+  // The preset's own tools become inherited in the child Agent scope, where a
+  // preset-scope restriction applies too; keep the explicitly read-only preset
+  // built-ins visible there.
+  for (const name of PRESET_BUILTIN_ALLOWLIST) {
+    if (inheritedSet.has(name)) admitted.add(name)
+  }
 
   if ((policy.allowedMcpResourceServers?.length ?? 0) > 0) {
     for (const resTool of MCP_RESOURCE_TOOLS) {
@@ -166,9 +186,12 @@ export function evaluateGuardDecision(
   const loaderMatch = MCP_LOADER_TOOL_PATTERN.exec(name)
   if (loaderMatch) {
     const server = loaderMatch[1]
-    const names = args && typeof args === 'object' && !Array.isArray(args)
-      ? (args as Record<string, unknown>).names
+    const argsObject = args && typeof args === 'object' && !Array.isArray(args)
+      ? args as Record<string, unknown>
       : undefined
+    // DSH 0.3.0-rc.4's MCP loader declares the required argument as `tools`.
+    // Keep `names` as a legacy alias for older callers.
+    const names = argsObject !== undefined ? (argsObject.tools ?? argsObject.names) : undefined
     if (!Array.isArray(names) || names.length === 0) {
       return `只读守卫：拒绝参数不明确的 ${name} 调用。`
     }
@@ -215,19 +238,19 @@ export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
   const normalized = normalizeGuardPolicy(input)
   for (const toolName of normalized.allowedMcpTools ?? []) {
     if (MCP_LOADER_TOOL_PATTERN.test(toolName) || toolName.endsWith('__load_tools')) {
-      return { ok: false, reason: `禁止将 MCP 按需加载器 ${toolName} 直接写入白名单（请仅列出具体只读工具）。` }
+      return { ok: false, reason: '禁止将 MCP 按需加载器直接写入白名单（请仅列出具体只读工具）。' }
     }
     const parsed = MCP_TOOL_NAME_PATTERN.exec(toolName)
     if (!parsed) {
-      return { ok: false, reason: `非法 MCP 工具名（必须符合 mcp__<server>__<tool>）：${toolName}` }
+      return { ok: false, reason: '非法 MCP 工具名（必须符合 mcp__<server>__<tool>）。' }
     }
     if (isWriteVerbToolName(parsed[2])) {
-      return { ok: false, reason: `拒绝将含写动作动词的工具写入白名单：${toolName}` }
+      return { ok: false, reason: '拒绝将含写动作动词的工具写入白名单。' }
     }
   }
   for (const server of normalized.allowedMcpResourceServers ?? []) {
     if (!SERVER_NAME_PATTERN.test(server)) {
-      return { ok: false, reason: `非法 MCP 服务名（仅允许字母/数字/_/-，最长 32 位）：${server}` }
+      return { ok: false, reason: '非法 MCP 服务名（仅允许字母/数字/_/-，最长 32 位）。' }
     }
   }
   return {
@@ -378,17 +401,25 @@ export function generateCordisOverlayYaml(input: {
     lines.push(
       '- id: llm-deepseek',
       '  config:',
-      `    apiKey: "\${${apiKeyEnv}}"`,
-      `    model: ${JSON.stringify(model)}`,
+      `    apiKeyEnv: ${JSON.stringify(apiKeyEnv)}`,
+      '    models:',
+      `      - id: ${JSON.stringify(model)}`,
+      `        name: ${JSON.stringify(model)}`,
     )
     if (baseUrl !== '') lines.push(`    baseURL: ${JSON.stringify(baseUrl)}`)
   } else {
     lines.push(
       '- id: llm-pi-ai',
       '  config:',
-      `    apiKey: "\${${apiKeyEnv}}"`,
-      `    model: ${JSON.stringify(model)}`,
-      ...(baseUrl !== '' ? [`    baseURL: ${JSON.stringify(baseUrl)}`] : []),
+      '    providers:',
+      '      openai-compatible:',
+      '        displayName: 自定义网关',
+      `        apiKeyEnv: ${JSON.stringify(apiKeyEnv)}`,
+      '        api: openai-completions',
+      ...(baseUrl !== '' ? [`        baseURL: ${JSON.stringify(baseUrl)}`] : []),
+      '        models:',
+      `          - id: ${JSON.stringify(model)}`,
+      `            name: ${JSON.stringify(model)}`,
     )
   }
 

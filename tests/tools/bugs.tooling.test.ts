@@ -109,9 +109,9 @@ test('bug tool stores repro files durably with relative links in the card', () =
       slug: 'repro-file-bug',
       'repro-file': script,
     }, root)
-    const copied = join(root, '_backlog', 'bugs', 'repro', 'BUG-001', 'repro-one.ts')
+    const copied = join(root, '_backlog', 'repro', 'BUG-001', 'repro-one.ts')
     assert.equal(readFileSync(copied, 'utf8'), 'console.log("red loop")\n')
-    assert.match(readFileSync(result.file, 'utf8'), /## 复现文件\n\n- \[repro-one\.ts\]\(repro\/BUG-001\/repro-one\.ts\)/)
+    assert.match(readFileSync(result.file, 'utf8'), /## 复现文件\n\n- \[repro-one\.ts\]\(\.\.\/repro\/BUG-001\/repro-one\.ts\)/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

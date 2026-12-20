@@ -102,7 +102,7 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
   const closingSoonDeals = opportunities
     .filter((opp) => {
       if (typeof opp.expectedCloseDate !== 'string') return false
-      const prob = stageProbs[opp.stage] ?? 0
+      const prob = Object.hasOwn(stageProbs, opp.stage) ? stageProbs[opp.stage] : 0
       if (prob <= 0 || prob >= 10000) return false
       const left = daysBetween(asOf, opp.expectedCloseDate)
       return left !== null && left >= 0 && left <= 2

@@ -105,11 +105,20 @@ export function apply(ctx: any, config = {}) {
             (source.kind === 'table' && !String(source.file ?? '').startsWith('财务/应收对账.'))
             || (source.kind === 'document' && source.origin === 'l1')))
         if (!hasReadableData) {
+          const skippedEntries = [payload.overview, payload.health, payload.quotes]
+            .flatMap((section: any) => (Array.isArray(section?.sources?.skipped) ? section.sources.skipped : []))
+            .filter((item: any) => item && typeof item.reason === 'string'
+              && !String(item.file ?? '').startsWith('财务/应收对账.'))
+          const uniqueSkipped = [...new Map(skippedEntries.map((item: any) => [`${item.file}\u0000${item.reason}`, item])).values()]
+          const reasonText = uniqueSkipped.slice(0, 4)
+            .map((item: any) => `${item.file}（${item.reason}）`).join('；')
           return jsonResponse({
             ok: false,
             code: 'DATA_EMPTY',
             dataDir,
-            message: '没有找到可读的生意数据；把包含 销售/ 表格的「生意管家」文件夹放到数据目录，或检查配置的数据目录。',
+            message: '没有找到可读的生意数据；把包含 销售/ 表格的「生意管家」文件夹放到数据目录，或检查配置的数据目录。'
+              + (reasonText === '' ? '' : `读取失败原因：${reasonText}`),
+            skipped: uniqueSkipped,
           })
         }
         const envDataDir = typeof process.env.DEALS_DATA_DIR === 'string' && process.env.DEALS_DATA_DIR.trim() !== ''

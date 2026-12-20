@@ -83,7 +83,8 @@ test('V2-04 rules export merges with zero warnings and Cordis overlay YAML rejec
   assert.equal(okYaml.ok, true)
   if (okYaml.ok) {
     assert.match(okYaml.yaml, /id: llm-deepseek/)
-    assert.match(okYaml.yaml, /\$\{DEEPSEEK_API_KEY\}/)
+    assert.match(okYaml.yaml, /apiKeyEnv: "DEEPSEEK_API_KEY"/)
+    assert.match(okYaml.yaml, /models:\n\s+- id: "deepseek-chat"/)
   }
 
   const secretAttempt = 'sk-leak-1234567890secret'

@@ -31,6 +31,23 @@ function metaValue(data: any, names: any) {
   return undefined
 }
 
+function stripYamlInlineComment(value: string): string {
+  let quote = ''
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]
+    if (quote !== '') {
+      if (char === quote) quote = ''
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      continue
+    }
+    if (char === '#' && (index === 0 || /\s/.test(value[index - 1]))) return value.slice(0, index).trimEnd()
+  }
+  return value.trimEnd()
+}
+
 function parseFrontmatter(text: any) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const lines = normalized.split('\n')
@@ -44,7 +61,7 @@ function parseFrontmatter(text: any) {
     const colon = line.indexOf(':')
     if (colon === -1) continue
     const key = line.slice(0, colon).trim()
-    const value = line.slice(colon + 1).trim().replace(/^(['"])([\s\S]*)\1$/, '$2')
+    const value = stripYamlInlineComment(line.slice(colon + 1).trim()).replace(/^(['"])([\s\S]*)\1$/, '$2')
     if (key !== '') (data as any)[key] = value
   }
   return { data, body: lines.slice(end + 1).join('\n') }
@@ -202,7 +219,6 @@ async function collectFiles(rootDir: any) {
     }
     entries.sort((left, right) => left.name.localeCompare(right.name))
     for (const entry of entries) {
-      if (entry.name.startsWith('.') || entry.name.startsWith('~')) continue
       const relativeFromL1 = relativeDir === '' ? entry.name : posix.join(relativeDir, entry.name)
       const relativePath = posix.join(L1_DIR, relativeFromL1)
       if (entry.isSymbolicLink()) {
