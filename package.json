@@ -22,6 +22,7 @@
     "start": "pnpm build && node tools/harness.ts start",
     "probe:harness": "pnpm build && node probes/harness-smoke.ts",
     "probe:page": "pnpm build && node probes/page-smoke.ts",
+    "probe:firefox-link": "pnpm build && node probes/firefox-link-access.ts",
     "probe:page:states": "pnpm build && node probes/page-states.ts",
     "probe:page:inspect": "pnpm build && node probes/page-inspect.ts",
     "probe:v2": "pnpm build && node probes/v2-page-e2e.ts",
