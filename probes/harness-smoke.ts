@@ -43,6 +43,7 @@ let stdoutText = ''
 let stderrText = ''
 let failure = null
 let expectedSkillCount = 0
+let projectionInfo: any
 
 function redact(text: any) {
   return String(text).replace(/token=[^\s&]+/g, 'token=<redacted>')
@@ -173,7 +174,9 @@ async function main() {
     if (Array.isArray(tools)) toolRows = tools
     const agentTools = latestJsonLine(stdoutText, 'AGENT_TOOL_PROBE')
     if (Array.isArray(agentTools)) agentToolRows = agentTools
-    if (deals !== undefined && skillRows !== undefined && toolRows !== undefined && agentToolRows !== undefined && stdoutText.includes('dsh web:')) {
+    const proj = latestJsonLine(stdoutText, 'PROJECTION_PROBE')
+    if (proj !== undefined) projectionInfo = proj
+    if (deals !== undefined && skillRows !== undefined && toolRows !== undefined && agentToolRows !== undefined && projectionInfo !== undefined && stdoutText.includes('dsh web:')) {
       break
     }
     if (!serverRunning()) {
@@ -182,13 +185,19 @@ async function main() {
     }
     await sleep(250)
   }
-  if (deals === undefined || skillRows === undefined || toolRows === undefined || agentToolRows === undefined) {
+  if (deals === undefined || skillRows === undefined || toolRows === undefined || agentToolRows === undefined || projectionInfo === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
     const missing = deals === undefined ? 'preset roster'
       : skillRows === undefined ? 'deals skill discovery'
         : toolRows === undefined ? 'deals tool visibility'
-          : 'real deals agent tool visibility'
+          : agentToolRows === undefined ? 'real deals agent tool visibility'
+            : 'dealsMatter live projection'
     throw new Error(`等待 ${missing} 超时（${timeoutMs}ms）：\n${tail(detail)}`)
+  }
+  if (projectionInfo.missing) throw new Error('sessionProjections 服务缺失，无法验证 dealsMatter')
+  if (projectionInfo.threw) throw new Error(`dealsMatter 投影运行抛出异常：${String(projectionInfo.threw)}`)
+  if (!projectionInfo.hasDealsMatterSummary || !projectionInfo.registered || projectionInfo.error !== null) {
+    throw new Error(`dealsMatter 投影未正确注册或运行出错：${JSON.stringify(projectionInfo)}`)
   }
   if (deals.broken !== null) throw new Error(`preset deals 挂载失败：${String(deals.broken)}`)
   if (deals.name !== '生意管家') throw new Error(`preset deals 名称不符：期望 生意管家，实际 ${String(deals.name)}`)
@@ -241,7 +250,7 @@ async function main() {
 
 try {
   await main()
-  console.log(`harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount, live skill discovery, preset and model-visible agent tool visibility and default-root isolation (deals broken:null, ${expectedSkillCount} skills)`)
+  console.log(`harness-smoke: ok — isolated setup, dump-config, Web startup, preset mount, live skill discovery, preset and model-visible agent tool visibility, dealsMatter projection (kind=${projectionInfo.matterKind}) and default-root isolation (deals broken:null, ${expectedSkillCount} skills)`)
 } catch (error) {
   failure = error
   console.error(`harness-smoke: failed — ${redact(error instanceof Error ? error.message : String(error))}`)

@@ -1,0 +1,198 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
+import { evaluateSingleQuote } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
+import {
+  buildAnchorOptions,
+  detectPasteAnchors,
+  foldDealsMatterEvent,
+  INITIAL_DEALS_MATTER,
+  isSessionDrifted,
+  parseWanToCents,
+  previewPastedQuote,
+  summarizeSessionActivity,
+  dealsMatterStateSchema,
+  dealsMatterViewSchema,
+} from '../../packages/dsh-deals-butler/src/engine/session-matter-core.ts'
+import { buildHealthMeta } from '../../packages/dsh-deals-butler/src/tools/presentation-meta.ts'
+
+const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家', import.meta.url))
+
+test('parseWanToCents parses exact BigInt integer cents and rejects malformed inputs without float error', () => {
+  assert.equal(parseWanToCents('880'), 880_000_000)
+  assert.equal(parseWanToCents('935.125'), 935_125_000)
+  assert.equal(parseWanToCents('0.000001'), 1)
+  assert.equal(parseWanToCents('12.345678'), 12_345_678)
+  assert.equal(parseWanToCents('0'), null)
+  assert.equal(parseWanToCents('-50'), null)
+  assert.equal(parseWanToCents('12.3456789'), null)
+  assert.equal(parseWanToCents('12万34'), null)
+  assert.equal(parseWanToCents(''), null)
+  assert.equal(parseWanToCents('9999999999999'), null)
+})
+
+test('detectPasteAnchors derives anchors dynamically from snapshot with quote priority and zero demo hardcoding', async () => {
+  const snap = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const quoteHits = detectPasteAnchors('江北机场 BJ-2026-1201 压价到 935 万', snap)
+  assert.ok(quoteHits.length >= 1)
+  assert.equal(quoteHits[0].type, 'quote')
+  assert.equal(quoteHits[0].id, 'BJ-2026-1201')
+
+  const dealHits = detectPasteAnchors('岚山港立项还没消息', snap)
+  assert.ok(dealHits.length >= 1)
+  assert.equal(dealHits[0].type, 'opportunity')
+  assert.equal(dealHits[0].id, 'OPP-1102')
+
+  const overdueHits = detectPasteAnchors('宁海化工 HT-2026-047 逾期怎么办', snap)
+  assert.ok(overdueHits.length >= 1)
+  assert.equal(overdueHits[0].type, 'contract')
+  assert.equal(overdueHits[0].id, 'HT-2026-047')
+
+  assert.deepEqual(detectPasteAnchors('江北机场 岚山港', { ok: false, code: 'DATA_EMPTY' }), [])
+  assert.deepEqual(buildAnchorOptions(null), [])
+})
+
+test('previewPastedQuote delegates directly to quote-core.ts with exact BigInt parity', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const quote = snap.quotes.quotes[0]
+  const preview = previewPastedQuote('客户要求含税压到 935 万、质保 3 年、垫资 150 天', snap, quote.quoteId)
+  assert.ok(preview)
+  const expectedSim = evaluateSingleQuote(
+    { ...quote.inputs, quoteAmountCents: 935_000_000, warrantyYears: 3, fundingDays: 150 },
+    snap.effectiveRules.quote,
+  )
+  const expectedStress = evaluateSingleQuote(
+    { ...quote.inputs, quoteAmountCents: 935_000_000, warrantyYears: 3, fundingDays: 150, personDaysHundredths: 160000 },
+    snap.effectiveRules.quote,
+  )
+  assert.equal(preview.simMarginBps, Number(expectedSim.costs.grossMarginBps))
+  assert.equal(preview.simVerdict, expectedSim.verdict)
+  assert.equal(preview.stressMarginBps, Number(expectedStress.costs.grossMarginBps))
+  assert.equal(preview.stressVerdict, expectedStress.verdict)
+  assert.equal(preview.stressLow, true)
+  assert.equal(previewPastedQuote('今天天气不错', snap, quote.quoteId), null)
+})
+
+test('dealsMatter projection folds user/message and tool/result meta, validates via zero-dep parse schemas, and detects drift', () => {
+  const s0 = {
+    matterKind: 'general' as const,
+    anchorType: 'none' as const,
+    anchorId: '',
+    anchorLabel: '',
+    lastAsOf: '',
+    lastLedgerSignature: '',
+    lastVerdict: '',
+    lastHeadline: '',
+    evidenceRouteCompatible: true,
+    pendingAsk: false,
+    pendingAskCallId: '',
+    hasTurns: false,
+  }
+  const s1 = foldDealsMatterEvent(s0, {
+    type: 'user/message',
+    data: { source: { kind: 'user' }, content: [{ type: 'text', text: '/deals-weekly 周一晨检' }] },
+  })
+  assert.equal(s1.matterKind, 'rhythm')
+  assert.equal(s1.hasTurns, true)
+  assert.equal(dealsMatterStateSchema.parse(s1).matterKind, 'rhythm')
+
+  const s2 = foldDealsMatterEvent(s1, {
+    type: 'tool/result',
+    data: {
+      meta: {
+        schemaVersion: 1,
+        kind: 'quote',
+        asOf: '2026-12-17',
+        ledgerSignature: 'sig-old-12345678',
+        anchorType: 'quote',
+        anchorId: 'BJ-2026-1201',
+        anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',
+        headline: '8.86% 不能接',
+        evidenceRouteCompatible: true,
+      },
+    },
+  })
+  assert.equal(s2.matterKind, 'quote')
+  assert.equal(s2.anchorId, 'BJ-2026-1201')
+  assert.equal(s2.lastLedgerSignature, 'sig-old-12345678')
+  const view = dealsMatterViewSchema.parse(s2)
+  assert.equal(isSessionDrifted(view, { asOf: '2026-12-18', ledgerSignature: 'sig-new-87654321' }), true)
+  assert.equal(isSessionDrifted(view, { asOf: '2026-12-17', ledgerSignature: 'sig-old-12345678' }), false)
+  assert.equal(isSessionDrifted({ ...view, evidenceRouteCompatible: false }, { asOf: '2026-12-18', ledgerSignature: 'sig-new-87654321' }), false)
+  assert.throws(() => dealsMatterStateSchema.parse({ bad: true }))
+
+  const summary = summarizeSessionActivity([
+    { id: '1', archived: false, running: false, pendingAsk: true, matter: view },
+    { id: '2', archived: false, running: true, pendingAsk: false, matter: s0 },
+    { id: '3', archived: true, running: false, pendingAsk: true, matter: view },
+  ], { asOf: '2026-12-18', ledgerSignature: 'sig-new-87654321' })
+  assert.equal(summary.activeCount, 2)
+  assert.equal(summary.pendingCount, 1)
+  assert.equal(summary.runningCount, 1)
+  assert.equal(summary.driftedCount, 1)
+
+  // ask_user_question tool/call -> tool/result matching real DSH toolCallId clears pendingAsk
+  const sAsked = foldDealsMatterEvent(s2, {
+    type: 'tool/call',
+    data: { name: 'ask_user_question', callId: 'call-ask-1' },
+  })
+  assert.equal(sAsked.pendingAsk, true)
+  assert.equal(sAsked.pendingAskCallId, 'call-ask-1')
+  const sOtherResult = foldDealsMatterEvent(sAsked, {
+    type: 'tool/result',
+    data: { message: { toolCallId: 'call-other', source: { kind: 'tool', callId: 'call-other' } } },
+  })
+  assert.equal(sOtherResult.pendingAsk, true, 'unrelated tool/result must not clear pendingAsk')
+  assert.equal(sOtherResult, sAsked, 'unchanged fold must preserve reference identity')
+  const sAnswered = foldDealsMatterEvent(sAsked, {
+    type: 'tool/result',
+    data: { message: { toolCallId: 'call-ask-1', source: { kind: 'tool', callId: 'call-ask-1' } } },
+  })
+  assert.equal(sAnswered.pendingAsk, false)
+  assert.equal(sAnswered.pendingAskCallId, '')
+
+  // turn/end aborted clears pendingAsk
+  const sAborted = foldDealsMatterEvent(sAsked, {
+    type: 'turn/end',
+    data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } },
+  })
+  assert.equal(sAborted.pendingAsk, false)
+  assert.equal(sAborted.pendingAskCallId, '')
+
+  // user/message clears pendingAsk
+  const sUserReply = foldDealsMatterEvent(sAsked, {
+    type: 'user/message',
+    data: { source: { kind: 'user' }, content: [{ type: 'text', text: '继续按 925 万算' }] },
+  })
+  assert.equal(sUserReply.pendingAsk, false)
+  assert.equal(sUserReply.pendingAskCallId, '')
+})
+
+test('P1 #2 / P2 #2 / P2 #5: health meta folds to deal with drift, unmatched quoteId returns null, and non-ISO dates do not false-drift', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const healthMeta = buildHealthMeta({ opportunityId: 'OPP-1102', asOf: '2026-12-17' }, snap.health, DEMO, DEMO)
+  assert.equal(healthMeta.kind, 'health')
+  const folded = foldDealsMatterEvent(INITIAL_DEALS_MATTER, { type: 'tool/result', data: { meta: healthMeta } })
+  assert.equal(folded.matterKind, 'deal', 'deals_health meta.kind=health must normalize to matterKind=deal')
+  assert.equal(folded.anchorId, 'OPP-1102')
+  assert.equal(isSessionDrifted(folded, { asOf: '2026-12-18', ledgerSignature: 'different-sig-00' }), true)
+
+  // Non-ISO lastAsOf must not trigger bogus lexicographical drift
+  assert.equal(isSessionDrifted({ ...folded, lastAsOf: '2026/12/18', lastLedgerSignature: 'same' }, { asOf: '2026-12-18', ledgerSignature: 'same' }), false)
+  assert.equal(isSessionDrifted({ ...folded, lastAsOf: '2026-2-01', lastLedgerSignature: 'same' }, { asOf: '2026-12-18', ledgerSignature: 'same' }), false)
+
+  // Explicit missing quoteId must return null instead of silently falling back to quotes[0]
+  assert.equal(previewPastedQuote('客户压到 935 万', snap, 'BJ-DOES-NOT-EXIST'), null)
+  // Non-quote revenue 0 must not coerce null grossMarginBps to 0%
+  const zeroRevSnap = {
+    ...snap,
+    quotes: {
+      ...snap.quotes,
+      quotes: [{ ...snap.quotes.quotes[0], inputs: { ...snap.quotes.quotes[0].inputs, quoteAmountCents: 0 } }],
+    },
+  }
+  const zeroPreview = previewPastedQuote('质保 3 年', zeroRevSnap, snap.quotes.quotes[0].quoteId)
+  assert.ok(zeroPreview)
+  assert.equal(zeroPreview.baseMargin, '—')
+})

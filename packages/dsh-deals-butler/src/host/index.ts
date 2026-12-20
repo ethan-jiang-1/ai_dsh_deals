@@ -2,7 +2,14 @@ import { stat } from 'node:fs/promises'
 import { normalizeAsOf, parseIsoDate, parseQuarter } from '../engine/dates.ts'
 import { resolveDefaultDataDir, resolveExpectedWorkspaceDir } from '../engine/data-dir.ts'
 import { buildHomeSnapshot, findEvidenceById } from '../engine/home.ts'
+import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { readOriginalEvidence } from '../engine/evidence-view.ts'
+import {
+  INITIAL_DEALS_MATTER,
+  dealsMatterStateSchema,
+  dealsMatterViewSchema,
+  foldDealsMatterEvent,
+} from '../engine/session-matter-core.ts'
 
 const HOME_PATH = '/deals-butler/snapshot'
 const EVIDENCE_PATH = '/deals-butler/evidence'
@@ -31,6 +38,20 @@ export function resolveDemo(config: any) {
   if (typeof config?.demo === 'boolean') return config.demo
   const env = typeof process.env.DEALS_DEMO === 'string' ? process.env.DEALS_DEMO.trim().toLowerCase() : ''
   return ['1', 'true', 'yes', 'on'].includes(env)
+}
+
+/**
+ * Determine whether this Host runs inside the dedicated standalone 生意管家
+ * shell or inside a shared DSH profile. Never inferred from dataDir.
+ */
+export function resolveShellMode(config: any): 'standalone' | 'shared' {
+  if (typeof config?.standaloneShell === 'boolean') {
+    return config.standaloneShell ? 'standalone' : 'shared'
+  }
+  const env = typeof process.env.DEALS_STANDALONE_SHELL === 'string'
+    ? process.env.DEALS_STANDALONE_SHELL.trim().toLowerCase()
+    : ''
+  return ['1', 'true', 'yes', 'on'].includes(env) ? 'standalone' : 'shared'
 }
 
 function jsonResponse(payload: any, status = 200) {
@@ -74,6 +95,7 @@ export function apply(ctx: any, config = {}) {
       }
 
       const dataDir = resolveDataDir(config)
+      const shellMode = resolveShellMode(config)
       let info
       try {
         info = await stat(dataDir)
@@ -82,6 +104,7 @@ export function apply(ctx: any, config = {}) {
           ok: false,
           code: 'DATA_DIR_NOT_FOUND',
           dataDir,
+          shellMode,
           message: '没有找到数据目录；把「生意管家」文件夹放到工作区，或在插件配置里设置 dataDir。',
         })
       }
@@ -90,6 +113,7 @@ export function apply(ctx: any, config = {}) {
           ok: false,
           code: 'DATA_DIR_NOT_DIRECTORY',
           dataDir,
+          shellMode,
           message: '插件配置的数据目录不是文件夹。',
         })
       }
@@ -116,6 +140,7 @@ export function apply(ctx: any, config = {}) {
             ok: false,
             code: 'DATA_EMPTY',
             dataDir,
+            shellMode,
             message: '没有找到可读的生意数据；把包含 销售/ 表格的「生意管家」文件夹放到数据目录，或检查配置的数据目录。'
               + (reasonText === '' ? '' : `读取失败原因：${reasonText}`),
             skipped: uniqueSkipped,
@@ -130,7 +155,11 @@ export function apply(ctx: any, config = {}) {
           expectedWorkspaceDir,
           autoCreateAllowed,
         }
-        return jsonResponse({ ok: true, workspaceBinding, ...payload })
+        const ledgerSignature = computeLedgerSignature(dataDir, {
+          asOf: payload.asOf,
+          quarter: payload.quarter,
+        })
+        return jsonResponse({ ok: true, shellMode, ledgerSignature, workspaceBinding, ...payload })
       } catch (error) {
         return jsonResponse({
           ok: false,
@@ -198,6 +227,33 @@ export function apply(ctx: any, config = {}) {
       return jsonResponse({ ok: true, evidenceId: id, ...result })
     },
   }), `deals-butler: GET ${EVIDENCE_PATH}`)
+
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['sessionProjections'], (projCtx: any) => {
+      const reg = projCtx?.sessionProjections?.register
+      if (typeof reg !== 'function') return
+      const promise = reg.call(projCtx.sessionProjections, {
+        key: 'dealsMatter',
+        stateVersion: 1,
+        stateSchema: dealsMatterStateSchema,
+        init: () => INITIAL_DEALS_MATTER,
+        apply: foldDealsMatterEvent,
+        wire: {
+          viewSchema: dealsMatterViewSchema,
+          view: (state: any) => state,
+          summary: true,
+        },
+      })
+      if (promise && typeof promise.catch === 'function') {
+        promise.catch(() => {})
+      }
+      if (typeof projCtx.effect === 'function' && promise && typeof promise.then === 'function') {
+        projCtx.effect(() => () => {
+          void promise.then((handle: any) => handle?.dispose?.()).catch(() => {})
+        }, 'deals-butler: dealsMatter projection')
+      }
+    })
+  }
 }
 
 export { HOME_PATH, EVIDENCE_PATH }

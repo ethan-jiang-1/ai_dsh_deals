@@ -22,7 +22,7 @@
 - **document**：原始资料文件（当前支持 `.md` / `.markdown` / `.txt` / `.csv` / `.json`）；必须经过摘录校验。L1 本地导出（`原始资料/L1/`）的文档证据用 `第 N 段` 定位，整段摘录；其信号/互动类型由固定关键词规则派生，来源清单会显示 `origin: l1`。
 - **snapshot**：本地周快照的一个商机条目；`locator` 为 `opportunities.<商机ID>`，`verified: true`。
 
-首页快照会在每条证据对象上附加不透明 `evidenceId`（由来源坐标派生，见 [打开原文](#打开原文)）；`deals_overview` / `deals_health` / `deals_quote` 的 `output.presentationMeta` 复用同一 `evidenceIdOf`（摘录 ≤ 160 字符、芯片 ≤ 12 个）并在非默认目录时标 `evidenceRouteCompatible: false`。`evidenceId` 不是权限令牌。
+首页快照会在每条证据对象上附加不透明 `evidenceId`（由来源坐标派生，见 [打开原文](#打开原文)）；`deals_overview` / `deals_health` / `deals_quote` 的 `output.presentationMeta` 复用同一 `evidenceIdOf`（摘录 ≤ 160 字符、芯片 ≤ 12 个），并附 `ledgerSignature`（16 位 SHA-256，与 `/deals-butler/snapshot` 同源，覆盖 `asOf`、`quarter` 及 20 个关键表/规则/状态文件；不含 `原始资料/` 下除 `来源状态.json` 外的原始 `.md`/`.txt` 全文）、可选 `anchorType`/`anchorId`/`anchorLabel`/`verdict` 与非默认目录标记 `evidenceRouteCompatible: false`。`output.render` 保持不变；`tool.call.toolview` 支持可选有界 `compareRows`（≤ 4 项 `.dbt-delta-strip` 新旧对比条），旧会话历史消息永不篡改，`evidenceRouteCompatible: false` 时隐藏回首页锚点胶囊与漂移提示。`evidenceId` 不是权限令牌。
 
 ## 原文摘录怎么校验
 

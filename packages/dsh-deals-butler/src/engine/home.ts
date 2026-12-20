@@ -149,18 +149,20 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
       ...(topQuote.historyDeviation?.evidence ?? []).map((e: any) => e.evidenceId),
     ].filter(Boolean)
     const isReject = topQuote.verdict === '不能接'
+    const baseReason = String(topQuote.verdictReason ?? '').replace(/[。，；\s]+$/, '')
     const marginGap = topQuote.trueMarginBps !== null && isReject
-      ? `，低于底线 ${formatBpsBig(BigInt(topQuote.floorMarginBps) - BigInt(topQuote.trueMarginBps))}`
+      ? `，距底线差 ${formatBpsBig(BigInt(topQuote.floorMarginBps) - BigInt(topQuote.trueMarginBps))}`
       : ''
     const floorDiff = topQuote.floorPriceCents !== null && isReject
       ? `（差 ${formatCentsBig(BigInt(topQuote.floorPriceCents) - BigInt(topQuote.inputs.quoteAmountCents), true)}）`
       : ''
+    const summaryTail = `${baseReason}${marginGap}${floorDiff}`
     priorityAlerts.push({
       id: 'quote-breach',
       severity: isReject ? 'critical' : 'warning',
       eyebrow: `${isReject ? '报价跌破底线' : '报价有条件接'} · ${topQuote.quoteId}`,
       title: `${topQuote.customer || topQuote.project} ${formatWanFromCents(topQuote.inputs.quoteAmountCents)}报价毛利 ${formatBpsBig(topQuote.trueMarginBps)}，${topQuote.verdict}`,
-      summary: `${topQuote.verdictReason}${marginGap}${floorDiff}`,
+      summary: summaryTail ? `${summaryTail}。` : '',
       ruleLabel: isReject ? `真实毛利 < ${formatBpsBig(topQuote.floorMarginBps)} 底线` : `未达目标毛利或存在 ${topQuote.mustNegotiate?.length ?? 0} 项必谈条款`,
       linkedBadges,
       targetQuoteId: topQuote.quoteId,

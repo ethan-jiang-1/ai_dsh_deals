@@ -6,12 +6,20 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-（当前无活跃 issue；活跃 `待落地` 卡 `0` 张。）
+执行顺序以当前活跃计划卡为准：无活跃 `待落地` 序列；已归档的会话融合序列 `00–04`、V2 序列 `00–05`、此前阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
 
-执行顺序以当前活跃计划卡为准：2026-12-19 V2 序列 `00–05`、此前阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
+| 卡 | 类型 | 状态 | 结论倾向 |
+|---|---|---|---|
+
+当前无活跃 issue（`待落地` 卡 `0` 张；会话融合序列 `00–04` 已于 2026-12-20 落地并通过独立反例走查与 `pnpm check:full` 归档）。
 
 ## 最近归档
 
+- [会话融合总计划：新会话自然融合与活议题会话管理](../_archived/settled_issues/2026-12-20-00-session-fusion-plan.md) — 已结；`01–04` 全部落地归档，独立反例走查 5 P1 + 7 P2 修复并经 `pnpm check:full` 验证
+- [会话融合-01：专属壳默认 deals 预设、撤除侧栏 CSS 遮蔽与全文检索恢复](../_archived/settled_issues/2026-12-20-01-session-shell-defaults-and-search.md) — 已结；`tools/harness.patch.yml` 默认 `deals` + 禁用 5 内置预设 + `openAt: first-search` + `standaloneShell: true`，撤除 `SHELL_CSS` 遮蔽并隔离共享 profile
+- [会话融合-02：新会话活议题发起台、粘贴即识别与待发便签（Draft Tray）](../_archived/settled_issues/2026-12-20-02-intent-launcher-and-paste-to-anchor.md) — 已结；原生 Hero 发起台、Paste-to-Anchor BigInt 即时试算、`Draft Tray` 与对象前置标题（保留 `/deals-weekly` 行首）
+- [会话融合-03：对象级智能续聊路由、首页↔会话双向回链与底表漂移灯](../_archived/settled_issues/2026-12-20-03-smart-router-bidirectional-links-and-drift.md) — 已结；零依赖 `dealsMatter` 投影、`ledgerSignature`、`SmartRouterModal`、顶栏回首页锚点、`本单账本` 与非破坏性 Drift Banner / `compareRows`
+- [会话融合-04：侧栏活水代谢增强（Phase 1 槽位增强 / Phase 2 按事聚合卷宗）](../_archived/settled_issues/2026-12-20-04-matter-dossiers-sidebar-and-metabolism.md) — 已结；Route C 一期 4 个官方非交互槽位、跨出口计数一致性、结案只提示不自动归档与 44 会话规模回归
 - [Feature 防逃逸 II：第一轮 67-bug Retro 的测试资产、门禁与流程](../_archived/settled_issues/2026-12-20-feature-retro-prevention-round-one.md) — 已结；真实 DSH 边界探针（真实 deals agent 工具面 + overlay Config schema）、跨出口投影 oracle、属性/差分边界套件、gate-negative 4 类 mutation、客户端状态机测试协议与流程回填
 - [V2-05：七项残余缺口收口与真实运行态加固](../_archived/settled_issues/2026-12-19-05-v2-seven-gaps-hardening.md) — 已结；小数人天与 48h 临期警报、单源 `data-dir.ts` 防父目录/符号链接越界、`ctx.tools.restrict` + 热读 `ctx.tools.guard` 双层防线、增量 `规则.json` 导出、`ctx.inject(['sidebarRightTabs'])` 响应式注册、宿主主题跟随与双语零漏网、管理员 CLI `tools/export-overlay.ts`；独立反例走查 2 P0 + 5 P1 + 5 P2 全修
 

@@ -49,9 +49,8 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| （当前无活跃研究题） | 已归档题名见下方链接 |
 
-归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前无活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 

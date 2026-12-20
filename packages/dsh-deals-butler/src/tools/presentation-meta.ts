@@ -9,6 +9,7 @@
 import { realpathSync } from 'node:fs'
 import { basename, posix, resolve } from 'node:path'
 import { evidenceIdOf } from '../engine/evidence.ts'
+import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
 
 const MAX_ROWS = 8
@@ -94,11 +95,21 @@ export function buildOverviewMeta(args: any, value: any, resolvedDataDir: string
       value: formatCentsBig(deal.amountCents),
     })
   }
+  const overdueItem = (value?.collections?.items ?? []).find((item: any) => item?.overdue && item?.contractId)
+  const anchorType = overdueItem ? 'contract' : 'none'
+  const anchorId = overdueItem ? String(overdueItem.contractId) : ''
+  const anchorLabel = overdueItem ? `${overdueItem.customer ?? ''}（${overdueItem.contractId}）` : ''
+  const asOf = String(value?.asOf ?? args?.asOf ?? '')
+  const quarter = String(value?.quarter ?? args?.quarter ?? '')
   return {
     schemaVersion: 1,
     kind: 'overview',
-    asOf: String(value?.asOf ?? args?.asOf ?? ''),
-    quarter: String(value?.quarter ?? args?.quarter ?? ''),
+    asOf,
+    quarter,
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter }),
+    anchorType,
+    anchorId,
+    anchorLabel,
     dataDir: String(resolvedDataDir),
     evidenceRouteCompatible: isEvidenceRouteCompatible(args, resolvedDataDir, defaultDataDir),
     headline: String(value?.headline ?? ''),
@@ -124,11 +135,24 @@ export function buildHealthMeta(args: any, value: any, resolvedDataDir: string, 
       tone: 'muted',
     })
   }
+  const reqOppId = typeof args?.opportunityId === 'string' ? args.opportunityId.trim() : ''
+  const primaryOpp = reqOppId
+    ? [...(value?.attention ?? []), ...(value?.needsVerification ?? []), ...(value?.opportunities ?? [])]
+        .find((o: any) => o?.opportunityId === reqOppId)
+    : (value?.attention ?? [])[0]
+  const anchorType = primaryOpp?.opportunityId ? 'opportunity' : 'none'
+  const anchorId = primaryOpp?.opportunityId ? String(primaryOpp.opportunityId) : ''
+  const anchorLabel = primaryOpp?.opportunityId ? `${primaryOpp.name ?? ''}（${primaryOpp.opportunityId}）` : ''
+  const asOf = String(value?.asOf ?? args?.asOf ?? '')
   return {
     schemaVersion: 1,
     kind: 'health',
-    asOf: String(value?.asOf ?? args?.asOf ?? ''),
+    asOf,
     quarter: '',
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf }),
+    anchorType,
+    anchorId,
+    anchorLabel,
     dataDir: String(resolvedDataDir),
     evidenceRouteCompatible: isEvidenceRouteCompatible(args, resolvedDataDir, defaultDataDir),
     headline: String(value?.headline ?? ''),
@@ -161,11 +185,22 @@ export function buildQuoteMeta(args: any, value: any, resolvedDataDir: string, d
       })
     }
   }
+  const primaryQuote = quotes.length >= 1 ? quotes[0] : null
+  const anchorType = primaryQuote?.quoteId ? 'quote' : 'none'
+  const anchorId = primaryQuote?.quoteId ? String(primaryQuote.quoteId) : ''
+  const anchorLabel = primaryQuote?.quoteId ? `${primaryQuote.project ?? primaryQuote.customer ?? ''}（${primaryQuote.quoteId}）` : ''
+  const verdict = primaryQuote?.verdict ? String(primaryQuote.verdict) : ''
+  const asOf = String(value?.asOf ?? args?.asOf ?? '')
   return {
     schemaVersion: 1,
     kind: 'quote',
-    asOf: String(value?.asOf ?? args?.asOf ?? ''),
+    asOf,
     quarter: '',
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf }),
+    anchorType,
+    anchorId,
+    anchorLabel,
+    verdict,
     dataDir: String(resolvedDataDir),
     evidenceRouteCompatible: isEvidenceRouteCompatible(args, resolvedDataDir, defaultDataDir),
     headline: String(value?.headline ?? ''),

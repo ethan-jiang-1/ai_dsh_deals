@@ -19,6 +19,7 @@
  *
  *   pnpm probe:page
  *   pnpm probe:page --url 'http://127.0.0.1:<port>/?token=...'   # verify a live harness URL
+ *   pnpm probe:page --url '<url>' --screenshot-dir /tmp/shots   # + PNG evidence for the live page
  *   pnpm probe:page -- --keep
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -37,7 +38,7 @@ const profile = 'business-butler-page-smoke'
 const options = parsePageProbeOptions(process.argv.slice(2))
 const keep = options.keep
 const liveUrl = options.url
-const screenshotDir = process.env.PAGE_SMOKE_SCREENSHOT_DIR?.trim() || null
+const screenshotDir = options.screenshotDir ?? (process.env.PAGE_SMOKE_SCREENSHOT_DIR?.trim() || null)
 const timeoutMs = Number(process.env.PAGE_SMOKE_TIMEOUT_MS ?? 90000)
 const root = mkdtempSync(join(tmpdir(), 'deals-page-smoke-'))
 const home = join(root, 'home')

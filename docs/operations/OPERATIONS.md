@@ -18,9 +18,9 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 - 脚本只在目标 profile 不存在时从 shipped `web` 模板创建它，然后把本仓 bundle 装进该 profile；已有 profile 不会被重建。默认隔离 home 里重复 `setup` 只更新这个 harness 自己的 profile：已安装本插件时会先 remove 再 add，确保本地改动不被 pnpm 的 `file:` 快照跳过。
 - 如果想复用自己 DSH home 的模型登录态，要先获得用户明确授权，再加 `--home ~/.dsh` 和一个尚不存在的专用 profile 名，脚本只会在那里新建；共享 home 中目标 profile 已存在时 `setup` 会拒绝，除非显式加 `--reuse-existing`。shipped profile（`web`、`desktop`、`sdk` 等）始终被拒绝；不要把插件安装到全局 `web` profile。隔离/共享 home 和 profile 的授权边界见 [AGENTS.md 的操作权限矩阵](../../AGENTS.md#操作权限矩阵)。
 - 启动本身不调用模型。`start` 叠加 `tools/harness.patch.yml` 关闭 `ui-settings-models` 的首次自动登录引导，因此打开 URL 首屏就是生意管家首页；要跑会话仍在设置里登录或配置 API key，新建会话的 agent preset 选择「生意管家」。
-- 启动壳默认中文：本 bundle 的 `cordis.patch.yml` 把 `locale.config.preference` 设为 `zh`（bundle 层低于 profile，用户仍可在 Settings → General → Language 改成 English，选择会写进 profile patch 并覆盖默认）。`tools/harness.patch.yml` 会禁用 `ui-plugin-manager`、`ui-schedule`、`entry-customization`，并隐藏通用 Workspaces 头部与 workspace 文件夹行，侧栏只保留「本周三问」、新会话、会话列表和设置入口；启动壳的 brand slot、favicon 和 document title 显示「生意管家」的账本图标与中英文 `brandName`。界面固定文案中英双语；引擎生成的结论理由、未知原因和计算口径句仍为中文（英文模式未翻译，见 `待落地` 卡）。
-- `start` 默认让 DSH 监听系统分配的空闲端口（`--port 0`），因此本机别的 DSH Web UI 占用默认端口时也不会失败；不要为它停掉别的 DSH。需要固定端口时用 `pnpm start --port <port>`。它默认不自动打开浏览器，只打印带 token 的 URL；需要自动打开时加 `--open`。
-- 把 URL 交给用户之前，对刚打印的实际实例跑 `pnpm probe:page --url '<完整 URL>'`。它不另起 harness，而是用临时 headless Chrome profile 直开该 URL，断言首屏是生意管家、三问、只读标记、数据与口径抽屉、`/deals-butler/snapshot` 200，且没有 console/异常/API 错误；token 从本次输出取得，日志中脱敏。它证明直开 URL 的启动页，不替代完整页面走查、视觉/可用性验收或真实模型会话；只跑了隔离 `pnpm probe:page` 时要说实际 URL 未验证。
+- 启动壳默认中文：本 bundle 的 `cordis.patch.yml` 把 `locale.config.preference` 设为 `zh`（bundle 层低于 profile，用户仍可在 Settings → General → Language 改成 English，选择会写进 profile patch 并覆盖默认）。独立壳叠加层 `tools/harness.patch.yml` 设置 `agent-preset-registry.config.default: 'deals'`、禁用 `preset-standard`/`chat`/`ptc`/`minimal`/`cordis`、`session-query-sqlite` 设 `{ path: ':memory:', openAt: 'first-search' }`（整块覆盖保留 `path`）与 `deals-butler.config.standaloneShell: true`，同时禁用 `ui-plugin-manager`、`ui-schedule`、`entry-customization`；**不修改** `presets/deals.patch.yml`。`SHELL_CSS` 不再隐藏 `[data-sidebar-workspace-header]` 或 `[data-row-key^="workspace:"]`，保留原生全文搜索、`ViewOptionsMenu` 归档筛选与窄轨展开搜索；共享 profile（`shellMode === 'shared'`）下新会话按钮与 Hero 品牌标完全透传。界面固定文案中英双语；引擎生成的结论理由、未知原因和计算口径句仍为中文（英文模式未翻译，见 `待落地` 卡）。
+- `start` 默认让 DSH 监听系统分配的空闲端口（`--port 0`），因此本机别的 DSH Web UI 占用默认端口时也不会失败；不要为它停掉别的 DSH。需要固定端口时用 `pnpm start --port <port>`。它默认不自动打开浏览器，只打印带 token 的 URL。给人看的重启要加 `--open`：默认浏览器直接打开带 token 的 URL 才会落到「生意管家」首屏；只把打印的 URL 发到 DSH Web 聊天里让用户点，在 Firefox 下会带跨站 Fetch Metadata/Origin，被 DSH Host/Origin fence 拒绝为 403 纯文本 `forbidden`（2026-12-20 实测，不是插件报错）。已有旧实例要先停掉再 `pnpm start --open`。
+- 把 URL 交给用户之前，对刚打印的实际实例跑 `pnpm probe:page --url '<完整 URL>'`。它不另起 harness，而是用临时 headless Chrome profile 直开该 URL，断言首屏是生意管家、三问、只读标记、数据与口径抽屉、`/deals-butler/snapshot` 200，且没有 console/异常/API 错误；token 从本次输出取得，日志中脱敏。加 `--screenshot-dir <目录>`（或 `PAGE_SMOKE_SCREENSHOT_DIR`）可把 `01-home.png`、`01-data-drawer.png` 截图落到该目录。它证明直开 URL 的启动页，不替代完整页面走查、视觉/可用性验收或真实模型会话；只跑了隔离 `pnpm probe:page` 时要说实际 URL 未验证。
 - `start` 在未设置 `DEALS_DATA_DIR` 时把首页面板和会话工具默认指到本仓 `deals-workspace/生意管家/` 演示数据，并设置 `DEALS_DEMO=1`；看真实数据请在启动前设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。
 - `start` 是前台长驻服务，直到 Ctrl+C 才退出；自动化和 agent 应在后台任务或另一个终端运行。停止后 `runtime/` 中的登录态和会话数据不会被自动清理。
 - 本地 `file:` 安装可能来自 pnpm 的旧快照，新增/删除文件、已改文件、profile 组合变化和运行中进程的加载状态都不可靠。更新本仓代码后请重跑 `setup`（会 remove 后重新 add 本包）、重启 harness，并在新会话里验证。
@@ -40,7 +40,7 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 - preset 内的 `deals-tools` 采用双层默认拒绝只读防线（Layer A）：先由 `ctx.tools.restrict` 隐藏未授权的继承工具（`list_mcp_resources`/`read_mcp_resource` 等），再由 `ctx.tools.guard` 在执行期单调拦截 `bash`/`run_code`/`team_task_*`、未列白名单的 MCP 工具、写动作动词（含 `.`/camelCase 拆分）及 `load_tools` 越权批请求。`readonly-guard-policy.json` 支持热读（损坏时 fail-closed；新增允许项的 schema 可见性在 `tools/change` 或重启后同步）。
 - 老板 Web 界面「规则与血缘」只保留业务级「已读与血缘」和「业务规则口径」（支持精确小数百分比回填、增量保留原 `规则.json` 自定义字段与一键复制/下载），不再混入开发级 YAML/MCP 配置，且顶栏不放全局主题切换按钮、直接跟随 DSH 宿主主题；管理员级 DSH `0.3.0-rc.4` Cordis overlay YAML（LLM + 只读 MCP `${credential:REF}` + 默认禁用未守卫内置 preset）与 `readonly-guard-policy.json` 由独立 CLI `node tools/export-overlay.ts` 生成（拒绝明文密钥且零回显、预拒写动作动词）。
 - 证据摘录、出处与核对状态在证据抽屉（桌面端 430px 停靠工作台）里；点击「打开原文」在当前工作台原地显示文档全文（高亮摘录）、表格原行或快照条目，按 `Escape` 关闭并归还焦点。Host 路由 `/deals-butler/evidence` 只接受证据 ID，不接受路径参数，仍为 owner-only 只读。
-- 首页「带入会话核查」「在会话中追问」与「周报节奏」预填按钮均通过 `workspaceBinding` 核对数据目录：仅当 `basename(dataDir) === '生意管家'` 时绑定到其父目录，否则限定在 `dataDir` 自身，且对 `/`、`$HOME`、`/tmp`/`/var/tmp`/`tmpdir()` 及指向它们的符号链接拒绝自动创建工作区（`WORKSPACE_UNSAFE_ROOT`）。匹配后仅调用 `uiWorkspace.startSession(workspaceId, { agentPreset: 'deals', prompt, whenDraftExists })` 预填草稿（支持 `keep` / `append` / `replace`），不会自动发送消息或自动创建定时任务。
+- 首页「带入会话核查」「在会话中追问」「周报节奏」预填按钮与快捷追问条均通过 `workspaceBinding` 核对数据目录：仅当 `basename(dataDir) === '生意管家'` 时绑定到其父目录，否则限定在 `dataDir` 自身，且对 `/`、`$HOME`、`/tmp`/`/var/tmp`/`tmpdir()` 及指向它们的符号链接拒绝自动创建工作区（`WORKSPACE_UNSAFE_ROOT`）。若对象已有未归档 `deals` 会话，先经 `SmartRouterModal` 推荐续聊并把未发草稿保护进 `Draft Tray`；「周报节奏」已移除工程师向 `draftMode` 下拉框，只预填 `/deals-weekly` 草稿，不自动发送或创建定时任务。新建空白 `deals` 会话展示原生 Intent Launcher（脉搏条、3 个动态起手式、Paste-to-Anchor 自动锚定与 BigInt 即时试算、待发便签托盘）；旧会话底表变更时只展示非破坏性 Drift Banner，侧栏悬停对底表已结案事项仅提示手动归档，绝不自动归档。
 
 ### 生意管家会话
 
@@ -106,6 +106,7 @@ pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载�
 pnpm probe:schedule            # 隔离 DSH_HOME：创建专用 deals 会话 + 三条周提醒、核对下次时间并删除
 pnpm probe:page                # 隔离 harness + 临时 Chrome profile 的页面渲染探针
 pnpm probe:page --url '<URL>'  # 对已启动的实际 harness URL 做启动页验证（不另起 harness；需要 Chrome）
+pnpm probe:page --url '<URL>' --screenshot-dir <目录>  # 同上并保存 01-home.png / 01-data-drawer.png 截图证据
 pnpm probe:page:states         # 非 demo 状态门：missing-opportunities / empty-dir / missing-quotes / imperfect-reality 的真实页面 fixture
 pnpm probe:page:inspect --fixture missing-quotes  # 真实页面状态探索（fixture/自定义 data dir/离线刷新）
 pnpm bug:new --title ... --severity P2 --source contract --how ... --symptom ...  # 建缺陷卡并更新索引
@@ -125,7 +126,7 @@ pnpm backlog:next-bug-id       # 下一个 BUG 编号
 |---|---|
 | 首屏不是生意管家 / 侧栏没有「生意管家」 | 是否已用 `pnpm harness setup` 刷新并启动；刷新页面；检查该 profile 是否启用 bundle |
 | 页面显示没有数据目录 | 用 `tools/harness.ts start` 时默认指向仓库 demo；直接 `dsh --profile` 启动时要设 `DEALS_DATA_DIR`；再核对 `DEALS_DATA_DIR` 或 Host `deals-butler` 行 `dataDir` 是否指向包含可读的 `销售/` 表的目录。目录存在但没有任何可读业务表时，Host 返回 `DATA_EMPTY`，页面也会显示无数据首屏而不是三张空卡 |
-| 页面只有 `forbidden` | 这是 DSH Web 的 Host/Origin 请求来源校验返回的 403，不是插件报错：从聊天侧栏/iframe/其它站点点击，或带其它 Origin 的请求会被拒绝。把 `start` 打印的 URL 直接粘贴到浏览器地址栏，或改用 `pnpm start --open`；再用 `pnpm probe:page --url '<完整 URL>'` 复核 |
+| 页面只有 `forbidden` | 这是 DSH Web 的 Host/Origin 请求来源校验返回的 403，不是插件报错：从聊天侧栏/iframe/其它站点点击，或带其它 Origin 的请求会被拒绝（Firefox 从 DSH Web 聊天点带 token 的链接即可复现）。把 `start` 打印的 URL 直接粘贴到浏览器地址栏，或停掉旧实例后用 `pnpm start --open`；再用 `pnpm probe:page --url '<完整 URL>'` 复核 |
 | 页面是 401 /「Connect to this Host」 | 登录 token 失效，或这次请求没有带上登录 cookie；重新运行 `pnpm start` 取得新打印的 URL，并在同一浏览器里直接打开 |
 | 工具看不到 | 当前会话是否选了「生意管家」preset；工具只在 preset 内注册，不会出现在普通 coding/chat 会话 |
 | 某张表被跳过 | `deals_scan` 会给出原因：缺文件、缺必需列、CSV 解析失败、文件过大、表头重复。修数据源，不要改输出去掩盖 |

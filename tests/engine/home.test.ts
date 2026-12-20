@@ -56,6 +56,9 @@ test('home snapshot exposes effectiveRules, structured overdue collections, and 
   assert.equal(snap.crossBrief.quoteOpportunityLinks['BJ-2026-1201'], 'OPP-1101')
   assert.equal(snap.crossBrief.priorityAlerts.length, 3)
   assert.deepEqual(snap.crossBrief.priorityAlerts.map((a: any) => a.id), ['quote-breach', 'gap-hero-danger', 'cash-overdue-closing'])
+  for (const alert of snap.crossBrief.priorityAlerts) {
+    assert.doesNotMatch(String(alert.summary ?? ''), /[。，]{2}|。。/, `alert ${alert.id} summary has double punctuation: ${alert.summary}`)
+  }
 })
 
 test('quote-to-opportunity link prefers optional 商机ID and degrades to null on ambiguity', async () => {

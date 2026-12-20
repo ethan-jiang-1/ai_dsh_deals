@@ -15,3 +15,33 @@
   disabled: true
 - id: entry-customization
   disabled: true
+
+# Standalone 生意管家 defaults (applied ONLY in the dedicated harness shell,
+# never in bundle cordis.patch.yml so shared DSH profiles are never hijacked).
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: deals
+- id: preset-standard
+  disabled: true
+- id: preset-chat
+  disabled: true
+- id: preset-ptc
+  disabled: true
+- id: preset-minimal
+  disabled: true
+- id: preset-cordis
+  disabled: true
+
+# Opt in to on-demand SQLite full-text session search (restating `path` because
+# Cordis patches replace the entire config object).
+- id: session-query-sqlite
+  config:
+    path: ':memory:'
+    openAt: first-search
+
+# Mark this runtime as the standalone 生意管家 shell so client fusion guards
+# only intercept New Session / brand elements inside this dedicated surface.
+- id: deals-butler
+  config:
+    standaloneShell: true

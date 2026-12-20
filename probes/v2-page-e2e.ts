@@ -1,20 +1,27 @@
 #!/usr/bin/env node
 /**
- * Real-browser V2 E2E probe against an isolated throwaway DSH harness.
+ * Real-browser V2 E2E probe against isolated throwaway DSH harnesses.
  * Never touches user/global profiles or browser state; redacts harness tokens.
  *
- * Checks:
- * - assertIconsBounded: every SVG bounding box <= 48x48
- * - assertTopbarNoClip: with docked evidence workbench open at 1440x900, topbar does not clip
- * - assertRulerNoOverlap: MarginRuler tags do not overlap
- * - 58-year warranty sandbox triggers unsolvable-notice with zero NaN/Infinity/¥0.00
- * - dirty input (-50 person-days) triggers sandbox-dirty-banner and .stale
- * - Escape closes evidence workbench and returns focus to triggering button
- * - 390x844 mobile viewport has zero horizontal overflow
- * - empty-dir coldstart hides demo badge, quarter, date, and demo entries
+ * Suites:
+ * 1. runDemoAssertions: icons bounded, ruler no overlap, 58yr unsolvable, dirty .stale,
+ *    topbar no clip, Escape focus recovery, cold-boot no false activity bar, clean starter copy,
+ *    session-bridge + Paste-to-Anchor BigInt preflight, mobile 390x844 no overflow.
+ * 2. runEmptyColdstartAssertions: empty-dir home + new-session launcher zero demo leakage.
+ * 3. runSessionFusionE2E: v4-seeded active deals_quote session in a temp data copy verifying
+ *    live SHELL_CSS styling (.dbt-tv-card/.dbt-delta-strip/.dbt-kv/.dbt-btn-primary),
+ *    header capsule + 390px clamp, unanchored-free panel ledger, HoverCard dark-bg contrast,
+ *    SQLite full-text body search, Home activity count=1, SmartRouter forceNew creates a real
+ *    independent session, CSV mutation same-day Drift Banner & sidebar row drift chip, and
+ *    390x844 mobile launcher no overflow.
+ * 4. runSharedProfileAssertions: default web profile with ONLY @local/dsh-deals-butler (no
+ *    harness.patch.yml, no DEALS_STANDALONE_SHELL) verifies shellMode==='shared', no new-session
+ *    guard, and native New Session opens standard preset with zero deals slots.
+ *
+ * Optional env: V2_E2E_SCREENSHOT_DIR=/abs/dir captures PNG screenshots for visual inspection.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,8 +30,11 @@ import { redactToken } from './page-diagnostics.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
+const pluginDir = join(repoRoot, 'packages', 'dsh-deals-butler')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
 const timeoutMs = Number(process.env.V2_E2E_TIMEOUT_MS ?? 90000)
+const screenshotDir = process.env.V2_E2E_SCREENSHOT_DIR?.trim() || null
+const CONSOLE_ERROR_RE = /deals-butler|dsh-deals-butler|Cannot read properties|ERR_MODULE_NOT_FOUND|Minified React error|Hooks/i
 
 function chromePath(): string | null {
   const candidates = [
@@ -56,14 +66,31 @@ async function stopProc(proc: any) {
   }
 }
 
-async function startHarness(dataDir: string, demo: boolean, profile: string) {
+async function waitForUrl(getText: () => string, isExited: () => boolean, pattern: RegExp) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const m = pattern.exec(getText())
+    if (m) return m[1]
+    if (isExited()) throw new Error(`harness exited early:\n${tail(getText())}`)
+    await sleep(250)
+  }
+  throw new Error(`harness timed out:\n${tail(getText())}`)
+}
+
+async function startHarness(
+  dataDir: string,
+  demo: boolean,
+  profile: string,
+  setupExtra?: (home: string, env: NodeJS.ProcessEnv) => void,
+) {
   const root = mkdtempSync(join(tmpdir(), 'deals-v2-e2e-'))
   const home = join(root, 'home')
-  const env = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: dataDir, DEALS_DEMO: demo ? '1' : '0' }
+  const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: dataDir, DEALS_DEMO: demo ? '1' : '0' }
   const setup = spawnSync(process.execPath, [harnessTool, 'setup', '--home', home, '--profile', profile], {
     cwd: repoRoot, env, encoding: 'utf8',
   })
   if (setup.status !== 0) throw new Error(`setup failed:\n${tail(setup.stdout + '\n' + setup.stderr)}`)
+  if (setupExtra) setupExtra(home, env)
 
   let serverText = ''
   const server = spawn(process.execPath, [harnessTool, 'start', '--home', home, '--profile', profile], {
@@ -74,16 +101,12 @@ async function startHarness(dataDir: string, demo: boolean, profile: string) {
   server.stdout.on('data', (c: string) => { serverText += c })
   server.stderr.on('data', (c: string) => { serverText += c })
 
-  let url: string | undefined
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const m = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
-    if (m) { url = m[1]; break }
-    if (server.exitCode !== null) throw new Error(`harness exited early:\n${tail(serverText)}`)
-    await sleep(250)
-  }
-  if (!url) throw new Error(`harness timed out:\n${tail(serverText)}`)
-  return { root, server, url }
+  const url = await waitForUrl(
+    () => serverText,
+    () => server.exitCode !== null,
+    /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/,
+  )
+  return { root, home, server, url }
 }
 
 async function openChrome(chromeBinary: string) {
@@ -114,6 +137,8 @@ async function openChrome(chromeBinary: string) {
 
   let seq = 0
   const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>()
+  const exceptions: string[] = []
+  const consoleErrors: string[] = []
   ws.addEventListener('message', (event: any) => {
     const msg = JSON.parse(String(event.data))
     if (typeof msg.id === 'number' && pending.has(msg.id)) {
@@ -121,6 +146,14 @@ async function openChrome(chromeBinary: string) {
       pending.delete(msg.id)
       if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)))
       else p.resolve(msg)
+      return
+    }
+    if (msg.method === 'Runtime.exceptionThrown') {
+      exceptions.push(redactToken(msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text || 'unknown exception'))
+    }
+    if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
+      const text = (msg.params.args ?? []).map((a: any) => a.value ?? a.description ?? '').join(' ')
+      consoleErrors.push(redactToken(text))
     }
   })
   const send = (method: string, params: Record<string, any> = {}) => new Promise<any>((resolve, reject) => {
@@ -135,8 +168,25 @@ async function openChrome(chromeBinary: string) {
     }
     return res.result?.result?.value
   }
+  const screenshot = async (name: string) => {
+    if (!screenshotDir) return
+    mkdirSync(screenshotDir, { recursive: true })
+    const res = await send('Page.captureScreenshot', { format: 'png' })
+    if (typeof res.result?.data === 'string' && res.result.data !== '') {
+      writeFileSync(join(screenshotDir, name), Buffer.from(res.result.data, 'base64'))
+    }
+  }
+  const assertCleanRuntime = (suite: string) => {
+    if (exceptions.length > 0) {
+      throw new Error(`${suite}: uncaught page exception(s):\n${exceptions.slice(0, 5).join('\n')}`)
+    }
+    const relevant = consoleErrors.filter((line) => CONSOLE_ERROR_RE.test(line))
+    if (relevant.length > 0) {
+      throw new Error(`${suite}: relevant console error(s):\n${relevant.slice(0, 5).join('\n')}`)
+    }
+  }
   return {
-    chrome, chromeDir, ws, send, evaluate,
+    chrome, chromeDir, ws, send, evaluate, screenshot, assertCleanRuntime,
     close: async () => {
       try { ws.close() } catch {}
       try { chrome.kill('SIGTERM') } catch {}
@@ -159,6 +209,36 @@ async function dismissWelcome(evaluate: (expr: string) => Promise<any>) {
     if (!st.present) return
     await sleep(st.clicked ? 300 : 200)
   }
+}
+
+function parseRgb(color: string): [number, number, number] | null {
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color)
+  if (!m) return null
+  return [Number(m[1]), Number(m[2]), Number(m[3])]
+}
+
+function parseRgbLuminance(color: string): number | null {
+  const rgb = parseRgb(color)
+  if (!rgb) return null
+  const [r, g, b] = rgb
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+}
+
+function wcagLuminance(rgb: [number, number, number]): number {
+  const chan = rgb.map((v) => {
+    const c = v / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2]
+}
+
+function contrastRatio(fg: string, bg: string): number | null {
+  const fgRgb = parseRgb(fg)
+  const bgRgb = parseRgb(bg)
+  if (!fgRgb || !bgRgb) return null
+  const l1 = wcagLuminance(fgRgb)
+  const l2 = wcagLuminance(bgRgb)
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
 }
 
 async function runDemoAssertions(chromeBinary: string) {
@@ -187,6 +267,17 @@ async function runDemoAssertions(chromeBinary: string) {
     }
     if (!ready) throw new Error('demo landing page did not render')
 
+    // 0. Cold-boot untouched blank session must NOT produce a false HomeActivityBar
+    const coldActivity = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-home-activity-bar"]'))`)
+    if (coldActivity) throw new Error('cold-boot Home rendered false deals-home-activity-bar for untouched blank session')
+
+    // 0.1 Alert card copy has no double punctuation
+    const alertTexts: string[] = await browser.evaluate(`[...document.querySelectorAll('.dbt-alert-summary')].map((el) => el.textContent || '')`)
+    for (const s of alertTexts) {
+      if (/[。，]{2}|。。/.test(s)) throw new Error(`alert summary has double punctuation: ${s}`)
+    }
+    await browser.screenshot('01-cold-home-1440.png')
+
     // 1. assertIconsBounded
     const oversized = await browser.evaluate(`(() => {
       const root = document.querySelector('.dbt-root');
@@ -199,6 +290,22 @@ async function runDemoAssertions(chromeBinary: string) {
         .filter(Boolean);
     })()`)
     if (oversized.length > 0) throw new Error(`assertIconsBounded failed: ${oversized.join(', ')}`)
+
+    // 1.5 Native sidebar workspace header & search remain visible (SHELL_CSS no longer hides them)
+    const sidebarHeader = await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-sidebar-workspace-header]');
+      if (!el) return { found: false };
+      const st = window.getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return { found: true, display: st.display, width: Math.round(r.width), height: Math.round(r.height) };
+    })()`)
+    if (!sidebarHeader.found || sidebarHeader.display === 'none' || sidebarHeader.width === 0 || sidebarHeader.height === 0) {
+      throw new Error(`native sidebar workspace header hidden or missing: ${JSON.stringify(sidebarHeader)}`)
+    }
+
+    // 1.6 Home quick-ask bar visible on brief view
+    const hasQuickAsk = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-home-quick-ask"]'))`)
+    if (!hasQuickAsk) throw new Error('home quick-ask bar missing on brief view')
 
     // 2. Priority alert opens sandbox; check ruler no overlap
     const clickedSandbox = await browser.evaluate(`(() => {
@@ -303,10 +410,9 @@ async function runDemoAssertions(chromeBinary: string) {
       throw new Error(`Escape focus recovery failed: expected ${triggerCheck}, got ${focusAfterEsc.activeId}`)
     }
 
-    // 6. Optional session-bridge handoff probe (only when button is rendered in V2-03+)
+    // 6. Session-bridge handoff probe + starter copy integrity + Paste-to-Anchor BigInt preflight
     const hasSessionBtn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="session-bridge-btn"]'))`)
     if (hasSessionBtn) {
-      // Restore valid sandbox inputs so the handoff button is enabled again.
       await browser.evaluate(`(() => {
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
         const pd = document.querySelector('[data-sandbox-field="personDays"]');
@@ -328,9 +434,77 @@ async function runDemoAssertions(chromeBinary: string) {
       if (!draftCheck.includes('BJ-2026-1201')) {
         throw new Error('session-bridge click did not fill composer draft with BJ-2026-1201: ' + draftCheck.slice(0, 200))
       }
+      let launcherState: any = null
+      for (let i = 0; i < 15; i += 1) {
+        launcherState = await browser.evaluate(`(() => ({
+          hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
+          hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
+          hasAnchor: Boolean(document.querySelector('[data-testid="deals-detected-anchor"]')),
+          hasPreflight: Boolean(document.querySelector('[data-testid="deals-preflight-preview"]')),
+          eyebrowCount: document.querySelectorAll('.dbt-starter-eyebrow').length,
+          arrowCount: document.querySelectorAll('.dbt-starter-arrow').length,
+          hasWeeklyBtn: Boolean(document.querySelector('[data-testid="deals-weekly-quick-btn"]')),
+          starterSubs: [...document.querySelectorAll('.dbt-starter-sub')].map((el) => el.textContent || ''),
+        }))()`)
+        if (launcherState.hasLauncher && launcherState.hasComposerDock && launcherState.hasAnchor) break
+        await sleep(250)
+      }
+      if (!launcherState?.hasLauncher || !launcherState?.hasComposerDock) {
+        throw new Error(`intent launcher or composer dock missing on blank deals session: ${JSON.stringify(launcherState)}`)
+      }
+      if (!launcherState.hasAnchor) {
+        throw new Error(`Paste-to-Anchor pill did not detect BJ-2026-1201: ${JSON.stringify(launcherState)}`)
+      }
+      if (launcherState.eyebrowCount < 1 || launcherState.arrowCount < 1 || !launcherState.hasWeeklyBtn) {
+        throw new Error(`starter card eyebrow/arrow or /deals-weekly quick button missing: ${JSON.stringify(launcherState)}`)
+      }
+      for (const sub of launcherState.starterSubs ?? []) {
+        if (/[。，]{2}|。。/.test(sub)) throw new Error(`starter card sub has double punctuation: ${sub}`)
+        if (/¥335(?!,165)/.test(sub)) throw new Error(`starter card sub sliced currency mid-number: ${sub}`)
+      }
+      if (!launcherState.hasPreflight) {
+        await browser.evaluate(`(() => {
+          const el = document.querySelector('[data-composer-input], textarea');
+          if (!el) return;
+          el.focus();
+          if (el.tagName === 'TEXTAREA') {
+            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+            setter.call(el, '江北机场 850万 垫资180天');
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          } else {
+            document.execCommand('insertText', false, ' 850万 垫资180天');
+          }
+        })()`)
+        await sleep(350)
+        const hasPreflightAfter = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-preflight-preview"]'))`)
+        if (!hasPreflightAfter) {
+          throw new Error('Paste-to-Anchor BigInt pre-flight preview did not render after typing quote parameters')
+        }
+      }
+      await browser.screenshot('02-blank-launcher-paste.png')
+      await browser.evaluate(`document.querySelector('[data-testid="deals-weekly-quick-btn"]')?.click()`)
+      await sleep(300)
+      const weeklyDraft = await browser.evaluate(`(() => {
+        const els = [...document.querySelectorAll('[data-composer-input], textarea')];
+        return els.map((el) => (el.value ?? el.innerText ?? el.textContent ?? '').trim()).filter(Boolean).join('\\n');
+      })()`)
+      if (!weeklyDraft.startsWith('/deals-weekly')) {
+        throw new Error(`/deals-weekly quick button did not write leading /deals-weekly draft: ${weeklyDraft.slice(0, 120)}`)
+      }
+      const clickedBackHome = await browser.evaluate(`(() => {
+        const btn = document.querySelector('[data-testid="deals-launcher-pulse"] .dbt-pulse-link');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`)
+      if (clickedBackHome) {
+        await sleep(350)
+        const backOk = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-home-quick-ask"]'))`)
+        if (!backOk) throw new Error('pulse link did not navigate back to Home panel')
+      }
     }
 
-    // 7. Mobile 390x844 horizontal overflow check (reload demo home cleanly)
+    // 7. Mobile 390x844 horizontal overflow check
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await browser.send('Page.navigate', { url: h.url })
     for (let i = 0; i < 40; i += 1) {
@@ -349,7 +523,8 @@ async function runDemoAssertions(chromeBinary: string) {
       throw new Error(`mobile 390x844 horizontal overflow: ${JSON.stringify(mobileOverflow)}`)
     }
 
-    console.log(`v2-page-e2e: ok — demo (icons bounded, ruler no overlap, 58yr unsolvable, dirty .stale, topbar no clip, Escape focus -> ${triggerCheck}, 390px no overflow${hasSessionBtn ? ', session-bridge draft filled' : ''})`)
+    browser.assertCleanRuntime('demo')
+    console.log(`v2-page-e2e: ok — demo (cold-boot no false activity bar, clean alert/starter copy, icons bounded, ruler no overlap, 58yr unsolvable, dirty .stale, topbar no clip, Escape focus -> ${triggerCheck}, 390px no overflow${hasSessionBtn ? ', session-bridge draft filled' : ''})`)
   } finally {
     await browser.close()
     await stopProc(h.server)
@@ -384,7 +559,25 @@ async function runEmptyColdstartAssertions(chromeBinary: string) {
     if (!txt.includes('还没有读到生意数据') && !txt.includes('No business data')) {
       throw new Error(`empty-dir did not render coldstart state: ${tail(txt, 15)}`)
     }
-    console.log('v2-page-e2e: ok — empty-dir coldstart has zero demo leakage')
+    const clickedNew = await browser.evaluate(`(() => {
+      const btn = document.querySelector('[data-deals-new-session-guard="standalone"] button');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (clickedNew) {
+      let coldLauncher = ''
+      for (let i = 0; i < 20; i += 1) {
+        await sleep(300)
+        coldLauncher = await browser.evaluate(`document.querySelector('[data-testid="deals-launcher-coldstart"]')?.innerText ?? ''`)
+        if (coldLauncher) break
+      }
+      if (!coldLauncher) throw new Error('empty-dir New Session did not show deals-launcher-coldstart')
+      const coldLeaked = ['江北机场', '岚山港', '宁海化工', 'BJ-2026-1201', 'OPP-1102'].filter((s) => coldLauncher.includes(s))
+      if (coldLeaked.length > 0) throw new Error(`empty-dir launcher leaked demo names: ${coldLeaked.join(', ')}`)
+    }
+    browser.assertCleanRuntime('empty-coldstart')
+    console.log('v2-page-e2e: ok — empty-dir coldstart (home + launcher) has zero demo leakage')
   } finally {
     await browser.close()
     await stopProc(h.server)
@@ -393,11 +586,588 @@ async function runEmptyColdstartAssertions(chromeBinary: string) {
   }
 }
 
+async function runSessionFusionE2E(chromeBinary: string) {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'deals-v2-fusion-data-'))
+  const dataCopy = join(dataRoot, '生意管家')
+  cpSync(demoDataDir, dataCopy, { recursive: true })
+  const seederDir = mkdtempSync(join(tmpdir(), 'deals-v2-seeder-'))
+  writeFileSync(join(seederDir, 'package.json'), JSON.stringify({
+    name: '@local/e2e-deals-seeder',
+    version: '0.0.1',
+    private: true,
+    type: 'module',
+    main: './index.js',
+    exports: { '.': './index.js' },
+    engines: { dsh: '^0.3.0-rc.4', node: '>=24.22.3' },
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }), 'utf8')
+  writeFileSync(join(seederDir, 'cordis.patch.yml'), `- insert:\n    - id: e2e-deals-seeder\n      name: '@local/e2e-deals-seeder'\n`, 'utf8')
+  writeFileSync(join(seederDir, 'index.js'), `
+import { randomUUID } from 'node:crypto';
+export const name = 'e2e-deals-seeder';
+export const inject = ['webServer', 'sessions', 'sessionProjections'];
+export function apply(ctx) {
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/e2e-seed',
+    auth: 'required',
+    resource: async (request) => {
+      const url = new URL(request.url);
+      const mode = url.searchParams.get('mode') || 'list';
+      const list = ctx.sessions.list();
+      if (mode === 'list') {
+        return new Response(JSON.stringify(list.map(s => ({
+          id: s.id,
+          cwd: s.header?.cwd ?? null,
+          proj: ctx.sessionProjections.getProjections(s, ['agentPreset', 'dealsMatter']),
+        }))), { headers: { 'content-type': 'application/json' } });
+      }
+      const targetId = url.searchParams.get('sessionId') || list[list.length - 1]?.id;
+      const session = list.find(s => s.id === targetId);
+      if (!session) return new Response(JSON.stringify({ ok: false, error: 'no session' }), { status: 404, headers: { 'content-type': 'application/json' } });
+      const sig = url.searchParams.get('sig') || '0000000000000000';
+      const asOf = url.searchParams.get('asOf') || '2026-12-20';
+      const now = Date.now();
+      try {
+        if (mode === 'quote_turn') {
+          const callId = 'call_e2e_quote_' + randomUUID().slice(0, 6);
+          session.append('turn/start', { turn: 1 });
+          session.append('user/message', {
+            id: 'msg_u_' + randomUUID().slice(0, 8),
+            role: 'user',
+            createdAt: now,
+            source: { kind: 'user' },
+            content: [{ type: 'text', text: '复核江北机场报价，客户想压到 850 万垫资 180 天' }],
+          }, { surfaceOp: 'append' });
+          session.append('step/start', { turn: 1, step: 1 });
+          session.append('tool/call', {
+            turn: 1, step: 1, callId, name: 'deals_quote',
+            arguments: JSON.stringify({ quoteId: 'BJ-2026-1201' }),
+          });
+          session.append('tool/result', {
+            turn: 1, step: 1,
+            message: {
+              id: 'msg_t_' + randomUUID().slice(0, 8),
+              role: 'tool',
+              createdAt: now + 10,
+              source: { kind: 'tool', callId },
+              toolCallId: callId,
+              content: [{ type: 'text', text: 'BJ-2026-1201 真实毛利 8.86%，不能接' }],
+            },
+            meta: {
+              schemaVersion: 1,
+              kind: 'quote',
+              asOf,
+              quarter: '2026Q4',
+              ledgerSignature: sig,
+              anchorType: 'quote',
+              anchorId: 'BJ-2026-1201',
+              anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',
+              verdict: '不能接',
+              headline: '江北机场报价 880 万真实毛利 8.86%，低于底线 12.00%',
+              evidenceRouteCompatible: true,
+              rows: [
+                { label: '报价单', value: 'BJ-2026-1201' },
+                { label: '真实毛利', value: '8.86%', tone: 'danger' },
+                { label: '判定', value: '不能接', tone: 'danger' },
+              ],
+              compareRows: [
+                { label: '报价金额', before: '880 万', after: '850 万', delta: '-30 万' },
+                { label: '真实毛利', before: '8.86%', after: '5.84%', delta: '-3.02%' },
+              ],
+              evidenceChips: [],
+            },
+          }, { surfaceOp: 'append' });
+          session.append('step/end', { turn: 1, step: 1 });
+          session.append('step/start', { turn: 1, step: 2 });
+          session.append('assistant/message', {
+            turn: 1, step: 2,
+            message: {
+              id: 'msg_a_' + randomUUID().slice(0, 8),
+              role: 'assistant',
+              createdAt: now + 20,
+              source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-chat' },
+              content: [{ type: 'text', text: '按只读口径核查，BJ-2026-1201 当前真实毛利 8.86% 低于底线 12.00%，压到 850 万会进一步掉到 5.84%。' }],
+            },
+            stream: [],
+          }, { surfaceOp: 'append' });
+          session.append('step/end', { turn: 1, step: 2 });
+          session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+          await ctx.sessions.flush(session);
+        }
+      } catch (err) {
+        return new Response(JSON.stringify({ ok: false, error: String(err) }), { status: 500, headers: { 'content-type': 'application/json' } });
+      }
+      const proj = ctx.sessionProjections.getProjections(session, ['agentPreset', 'dealsMatter']);
+      return new Response(JSON.stringify({ ok: true, sessionId: session.id, proj }), { headers: { 'content-type': 'application/json' } });
+    },
+  }));
+}
+`, 'utf8')
+
+  const profile = 'v2-e2e-fusion'
+  const h = await startHarness(dataCopy, true, profile, (_home, env) => {
+    const res = spawnSync('dsh', ['plugin', '--profile', profile, 'add', `file:${seederDir}`], {
+      cwd: repoRoot, env, encoding: 'utf8',
+    })
+    if (res.status !== 0) throw new Error(`add seeder failed:\n${tail(res.stdout + '\n' + res.stderr)}`)
+  })
+  const browser = await openChrome(chromeBinary)
+  try {
+    await browser.send('Page.enable')
+    await browser.send('Runtime.enable')
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await browser.send('Page.navigate', { url: h.url })
+    for (let i = 0; i < 60; i += 1) {
+      await sleep(400)
+      const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
+      if (txt.includes('Continue') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
+    }
+    await dismissWelcome(browser.evaluate)
+    await sleep(800)
+    await dismissWelcome(browser.evaluate)
+    for (let i = 0; i < 40; i += 1) {
+      const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
+      if (txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
+      await sleep(300)
+    }
+
+    const snap1 = await browser.evaluate(`(async () => (await fetch('/deals-butler/snapshot')).json())()`)
+    if (!snap1?.ok) throw new Error(`fusion snapshot failed: ${JSON.stringify(snap1)}`)
+
+    // 1. Open blank deals session via sidebar guard and seed v4-valid completed quote turn
+    await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
+    await sleep(1200)
+    const list1 = await browser.evaluate(`(async () => (await fetch('/e2e-seed?mode=list')).json())()`)
+    const s1Id = list1[list1.length - 1]?.id
+    if (!s1Id) throw new Error('no live session created after clicking New Session')
+    const seeded1 = await browser.evaluate(`(async () => (await fetch('/e2e-seed?mode=quote_turn&sessionId=${s1Id}&sig=${snap1.ledgerSignature}&asOf=${snap1.asOf}')).json())()`)
+    if (!seeded1?.ok || seeded1.proj?.values?.dealsMatter?.anchorId !== 'BJ-2026-1201') {
+      throw new Error(`v4 quote seed failed: ${JSON.stringify(seeded1)}`)
+    }
+    await sleep(1400)
+
+    // 2. Verify active session UI & live SHELL_CSS styling outside .dbt-root
+    const activeAudit = await browser.evaluate(`(() => {
+      const card = document.querySelector('.dbt-tv-card');
+      const head = document.querySelector('.dbt-tv-head');
+      const kv = document.querySelector('.dbt-kv');
+      const panelLedger = document.querySelector('[data-testid="deals-session-panel-ledger"]');
+      const panelHtml = panelLedger?.innerHTML ?? '';
+      return {
+        hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
+        composerDockCount: document.querySelectorAll('[data-testid="deals-composer-dock"]').length,
+        hasHeaderCapsule: Boolean(document.querySelector('[data-testid="deals-header-anchor-capsule"]')),
+        hasDeltaStrip: Boolean(document.querySelector('[data-testid="deals-delta-strip"]')),
+        hasPanelLedger: Boolean(panelLedger),
+        panelHasDuplicateHeading: /<strong>\\s*(本单账本|Current item ledger)\\s*<\\/strong>/.test(panelHtml),
+        panelText: panelLedger?.innerText ?? '',
+        cardBorderTop: card ? getComputedStyle(card).borderTopWidth : null,
+        headDisplay: head ? getComputedStyle(head).display : null,
+        kvDisplay: kv ? getComputedStyle(kv).display : null,
+      };
+    })()`)
+    if (activeAudit.hasLauncher) throw new Error('active session with hasTurns=true still rendered blank launcher')
+    if (activeAudit.composerDockCount !== 1) throw new Error(`expected 1 composer dock, got ${activeAudit.composerDockCount}`)
+    if (!activeAudit.hasHeaderCapsule || !activeAudit.hasDeltaStrip || !activeAudit.hasPanelLedger) {
+      throw new Error(`active session missing fusion elements: ${JSON.stringify(activeAudit)}`)
+    }
+    if (activeAudit.panelHasDuplicateHeading) throw new Error('panel ledger duplicated section title 本单账本')
+    if (!activeAudit.panelText.includes('BJ-2026-1201') || !activeAudit.panelText.includes('8.86%')) {
+      throw new Error(`panel ledger missing quote KPIs: ${activeAudit.panelText}`)
+    }
+    if (activeAudit.cardBorderTop === '0px' || activeAudit.headDisplay !== 'flex' || activeAudit.kvDisplay !== 'grid') {
+      throw new Error(`SHELL_CSS failed to style active session toolview: ${JSON.stringify(activeAudit)}`)
+    }
+    await browser.screenshot('03-active-quote-session.png')
+
+    // 3. Check mobile 390x844 header capsule right-edge clipping
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await sleep(450)
+    const capsuleRect = await browser.evaluate(`document.querySelector('[data-testid="deals-header-anchor-capsule"]')?.getBoundingClientRect().toJSON() ?? null`)
+    if (!capsuleRect || capsuleRect.right > 391) {
+      throw new Error(`mobile 390px header capsule clipped: ${JSON.stringify(capsuleRect)}`)
+    }
+    await browser.screenshot('04-mobile-active-capsule-390.png')
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await sleep(400)
+
+    // 4. Hover sidebar session row -> verify HoverCard digest readable contrast on dark background
+    const rowPos = await browser.evaluate(`(() => {
+      const row = [...document.querySelectorAll('[data-row-key^="session:"]')].find((el) => (el.innerText || '').includes('江北机场'));
+      if (!row) return null;
+      const r = row.getBoundingClientRect();
+      return { x: Math.round(r.left + 60), y: Math.round(r.top + r.height / 2) };
+    })()`)
+    if (!rowPos) throw new Error('sidebar session row for 江北机场 not found')
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rowPos.x, y: rowPos.y })
+    await sleep(950)
+    const hoverInfo = await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-testid="deals-row-hover-digest"]');
+      if (!el) return null;
+      const strong = el.querySelector('strong');
+      return {
+        text: el.innerText,
+        strongColor: strong ? getComputedStyle(strong).color : null,
+      };
+    })()`)
+    if (!hoverInfo) throw new Error('sidebar hover digest did not render')
+    const lum = parseRgbLuminance(hoverInfo.strongColor ?? '')
+    if (lum === null || lum < 0.6) {
+      throw new Error(`hover digest contrast too low on dark HoverCard: ${JSON.stringify(hoverInfo)} (luminance=${lum})`)
+    }
+    await browser.screenshot('05-sidebar-hover-digest.png')
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 100 })
+    await sleep(250)
+
+    // 5. SQLite full-text body search for body-only keyword "BJ-2026-1201"
+    await browser.evaluate(`(() => {
+      const hdr = document.querySelector('[data-sidebar-workspace-header]');
+      const btn = [...(hdr?.querySelectorAll('button') || [])].find((b) => /search|搜索/i.test(b.getAttribute('aria-label') || ''));
+      btn?.click();
+    })()`)
+    await sleep(450)
+    await browser.evaluate(`(() => {
+      const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0);
+      if (!inp) throw new Error('sidebar search input missing');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(inp, 'BJ-2026-1201');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`)
+    await sleep(1600)
+    const searchText = await browser.evaluate(`(() => {
+      const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || ''));
+      const sb = inp?.closest('[class*="sidebar"], aside, nav') || inp?.parentElement?.parentElement?.parentElement;
+      return sb?.innerText ?? '';
+    })()`)
+    if (!searchText.includes('8.86%') && !searchText.includes('BJ-2026-1201')) {
+      throw new Error(`full-text body search did not return assistant snippet for BJ-2026-1201: ${searchText}`)
+    }
+    await browser.evaluate(`(() => {
+      const clearBtn = [...document.querySelectorAll('button')].find((b) => /清除搜索|clear search/i.test(b.getAttribute('aria-label') || ''));
+      clearBtn?.click();
+    })()`)
+    await sleep(350)
+
+    // 6. Header anchor capsule -> return to Home with count=1 (not 2!) and matter badge
+    await browser.evaluate(`document.querySelector('[data-testid="deals-header-anchor-capsule"]')?.click()`)
+    await sleep(800)
+    const homeLinked = await browser.evaluate(`({
+      activityText: document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText ?? null,
+      badgeText: document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.innerText ?? null,
+    })`)
+    if (!homeLinked.activityText || !homeLinked.activityText.includes('1 条活跃议题')) {
+      throw new Error(`Home activity bar count mismatch (expected 1 active): ${JSON.stringify(homeLinked)}`)
+    }
+    if (!homeLinked.badgeText || !homeLinked.badgeText.includes('1 条核查')) {
+      throw new Error(`BJ-2026-1201 reverse badge missing on Home: ${JSON.stringify(homeLinked)}`)
+    }
+
+    // 7. Home Quick-Ask -> SmartRouterModal -> forceNew ACTUALLY creates a fresh independent session
+    await browser.evaluate(`(() => {
+      const inp = document.querySelector('[data-testid="deals-home-quick-ask"] input');
+      if (!inp) throw new Error('home quick-ask input missing');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(inp, 'BJ-2026-1201 再算一下820万');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`)
+    await sleep(200)
+    await browser.evaluate(`document.querySelector('[data-testid="deals-home-quick-ask"] button')?.click()`)
+    await sleep(500)
+    const modalText = await browser.evaluate(`document.querySelector('[data-testid="deals-smart-router-modal"]')?.innerText ?? ''`)
+    if (!modalText) throw new Error('SmartRouterModal did not open for existing anchored quote')
+    if (!/口径|As of/.test(modalText) || !modalText.includes('不能接') || !/不混入历史对话|Keep prior context separate/.test(modalText)) {
+      throw new Error(`SmartRouterModal missing enriched metadata or secondary subtitle: ${modalText}`)
+    }
+    await browser.screenshot('06-smart-router-modal.png')
+
+    const beforeNewCount = (await browser.evaluate(`(async () => (await fetch('/e2e-seed?mode=list')).json())()`)).length
+    await browser.evaluate(`(() => {
+      const opts = [...document.querySelectorAll('[data-testid="deals-smart-router-modal"] .dbt-router-opt')];
+      opts[1]?.click();
+    })()`)
+    await sleep(1200)
+    const afterForceNew = await browser.evaluate(`(async () => {
+      const list = await (await fetch('/e2e-seed?mode=list')).json();
+      const input = document.querySelector('[data-composer-input], textarea');
+      return {
+        afterCount: list.length,
+        draft: input ? (input.value ?? input.innerText ?? '') : '',
+        hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
+      };
+    })()`)
+    if (afterForceNew.afterCount <= beforeNewCount) {
+      throw new Error(`SmartRouter forceNew did not create a new session: before=${beforeNewCount}, after=${afterForceNew.afterCount}`)
+    }
+    if (!afterForceNew.draft.includes('BJ-2026-1201') || !afterForceNew.hasLauncher) {
+      throw new Error(`SmartRouter fresh blank session missing draft or launcher: ${JSON.stringify(afterForceNew)}`)
+    }
+
+    // 8. Mutate 报价单.csv -> Refresh Home -> Drift across sidebar row, matter badge, and active session banner
+    const quoteCsvPath = join(dataCopy, '报价', '报价单.csv')
+    writeFileSync(quoteCsvPath, readFileSync(quoteCsvPath, 'utf8').replace('8800000', '9100000'), 'utf8')
+    await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /本周三问|This week/.test(b.textContent || '')))?.click()`)
+    await sleep(500)
+    await browser.evaluate(`document.querySelector('.dbt-refresh')?.click()`)
+    await sleep(1000)
+    const driftHome = await browser.evaluate(`({
+      rowDrift: document.querySelector('[data-testid="deals-row-drift"]')?.innerText ?? null,
+      badgeText: document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.innerText ?? null,
+      activityText: document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText ?? null,
+    })`)
+    if (!driftHome.rowDrift || !driftHome.badgeText?.includes('底表变')) {
+      throw new Error(`CSV mutation did not trigger drift indicators on Home/sidebar: ${JSON.stringify(driftHome)}`)
+    }
+    await browser.screenshot('07-home-drift-sidebar.png')
+
+    await browser.evaluate(`document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.click()`)
+    await sleep(900)
+    const driftSession = await browser.evaluate(`(() => {
+      const banner = document.querySelector('[data-testid="deals-drift-banner"]');
+      const primaryBtn = banner?.querySelector('.dbt-btn-primary');
+      return {
+        text: banner?.innerText ?? '',
+        primaryBg: primaryBtn ? getComputedStyle(primaryBtn).backgroundColor : null,
+      };
+    })()`)
+    if (!driftSession.text) throw new Error('drift banner missing in drifted session')
+    if (driftSession.text.includes(`${snap1.asOf} → ${snap1.asOf}`)) {
+      throw new Error(`same-day drift banner repeated identical dates: ${driftSession.text}`)
+    }
+    if (!driftSession.primaryBg || driftSession.primaryBg === 'rgba(0, 0, 0, 0)' || driftSession.primaryBg === 'transparent') {
+      throw new Error(`drift banner .dbt-btn-primary lost background styling: ${JSON.stringify(driftSession)}`)
+    }
+    await browser.screenshot('08-drifted-session-banner.png')
+    await browser.evaluate(`document.querySelector('[data-testid="deals-drift-continue-btn"]')?.click()`)
+    await sleep(350)
+    const driftDraft = await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-composer-input], textarea');
+      return el ? (el.value ?? el.innerText ?? '') : '';
+    })()`)
+    if (!driftDraft.includes('BJ-2026-1201')) {
+      throw new Error(`drift banner continue button did not fill composer: ${driftDraft}`)
+    }
+
+    // 9. Mobile 390x844 horizontal overflow check on blank deals session Intent Launcher
+    await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
+    await sleep(800)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await sleep(500)
+    const mobileLauncher = await browser.evaluate(`({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
+    })`)
+    if (!mobileLauncher.hasLauncher || mobileLauncher.scrollWidth > 392) {
+      throw new Error(`mobile 390x844 blank launcher overflow or missing: ${JSON.stringify(mobileLauncher)}`)
+    }
+    await browser.screenshot('09-mobile-launcher-390.png')
+
+    // 10. Real Dark Mode pass: WCAG contrast >= 4.5 on primary buttons, expanded ToolView, and narrow-rail search focus
+    await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /本周三问|This week/.test(b.textContent || '')))?.click()`)
+    await sleep(600)
+    const darkHomeButtons = await browser.evaluate(`(() => {
+      const readBtn = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const st = getComputedStyle(el);
+        return { fg: st.color, bg: st.backgroundColor, text: el.textContent?.trim() };
+      };
+      return {
+        alertPrimary: readBtn('.dbt-alert-actions .dbt-btn-primary'),
+        quickAskPrimary: readBtn('.dbt-quick-ask-bar .dbt-btn-primary'),
+      };
+    })()`)
+    for (const [label, btn] of Object.entries(darkHomeButtons) as [string, any][]) {
+      if (!btn) throw new Error(`dark mode Home missing ${label}`)
+      const ratio = contrastRatio(btn.fg, btn.bg)
+      if (ratio === null || ratio < 4.5) {
+        throw new Error(`dark mode Home ${label} failed WCAG 4.5:1 contrast: ${JSON.stringify(btn)} (ratio=${ratio?.toFixed(2)})`)
+      }
+    }
+    await browser.screenshot('10-dark-home-1440.png')
+
+    // 10.1 Dark mode Blank Launcher with quote paste, eyebrow badges, and /deals-weekly quick pill
+    await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
+    await sleep(800)
+    await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-composer-input], textarea');
+      if (!el) return;
+      el.focus();
+      document.execCommand('selectAll', false, null);
+      document.execCommand('insertText', false, '江北机场 850万 质保3年 垫资180天');
+    })()`)
+    await sleep(450)
+    const darkLauncherCheck = await browser.evaluate(`({
+      eyebrows: document.querySelectorAll('.dbt-starter-eyebrow').length,
+      hasWeekly: Boolean(document.querySelector('[data-testid="deals-weekly-quick-btn"]')),
+    })`)
+    if (darkLauncherCheck.eyebrows < 1 || !darkLauncherCheck.hasWeekly) {
+      throw new Error(`dark mode launcher missing starter eyebrows or /deals-weekly pill: ${JSON.stringify(darkLauncherCheck)}`)
+    }
+    await browser.screenshot('11-dark-launcher-paste.png')
+
+    // 10.2 Dark mode drifted active session: expand BOTH "已完成" and "已调用工具" to verify visible ToolView + DeltaStrip + Drift contrast
+    await browser.evaluate(`([...document.querySelectorAll('[data-row-key^="session:"]')].find((el) => (el.innerText || '').includes('江北机场')))?.click()`)
+    await sleep(800)
+    await browser.evaluate(`(() => {
+      const doneBtn = [...document.querySelectorAll('button')].find((b) => /已完成|Completed/.test(b.textContent || ''));
+      doneBtn?.click();
+    })()`)
+    await sleep(400)
+    await browser.evaluate(`(() => {
+      const toolBtn = [...document.querySelectorAll('button')].find((b) => /已调用工具|Called tools/.test(b.textContent || ''));
+      toolBtn?.click();
+    })()`)
+    await sleep(450)
+    const expandedDark = await browser.evaluate(`(() => {
+      const card = document.querySelector('.dbt-tv-card');
+      const delta = document.querySelector('[data-testid="deals-delta-strip"]');
+      const driftBtn = document.querySelector('[data-testid="deals-drift-banner"] .dbt-btn-primary');
+      const cr = card ? card.getBoundingClientRect() : null;
+      const dr = delta ? delta.getBoundingClientRect() : null;
+      return {
+        cardRect: cr ? { w: Math.round(cr.width), h: Math.round(cr.height) } : null,
+        deltaRect: dr ? { w: Math.round(dr.width), h: Math.round(dr.height) } : null,
+        driftBtn: driftBtn ? { fg: getComputedStyle(driftBtn).color, bg: getComputedStyle(driftBtn).backgroundColor } : null,
+      };
+    })()`)
+    if (!expandedDark.driftBtn) throw new Error('dark mode drift banner .dbt-btn-primary missing')
+    const driftRatio = contrastRatio(expandedDark.driftBtn.fg, expandedDark.driftBtn.bg)
+    if (driftRatio === null || driftRatio < 4.5) {
+      throw new Error(`dark mode drift banner button failed WCAG 4.5:1 contrast: ${JSON.stringify(expandedDark.driftBtn)} (ratio=${driftRatio?.toFixed(2)})`)
+    }
+    if (!expandedDark.cardRect || expandedDark.cardRect.h <= 40 || expandedDark.cardRect.w <= 200) {
+      throw new Error(`dark mode expanded .dbt-tv-card not visibly open: ${JSON.stringify(expandedDark)}`)
+    }
+    if (!expandedDark.deltaRect || expandedDark.deltaRect.h <= 40 || expandedDark.deltaRect.w <= 200) {
+      throw new Error(`dark mode expanded delta strip not visibly open: ${JSON.stringify(expandedDark)}`)
+    }
+    await browser.screenshot('12-dark-expanded-toolview-and-drift.png')
+
+    // 10.3 Narrow-rail sidebar collapse & magnifying glass click expands sidebar and focuses search input (Card 01 AC #3)
+    await browser.evaluate(`(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => /收起侧边栏|collapse sidebar|toggle sidebar/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || ''));
+      btn?.click();
+    })()`)
+    await sleep(450)
+    await browser.screenshot('13-dark-collapsed-rail.png')
+    const clickedRailSearch = await browser.evaluate(`(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => /搜索会话|search sessions/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || ''));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!clickedRailSearch) throw new Error('narrow-rail search button not found')
+    await sleep(450)
+    const railSearch = await browser.evaluate(`(() => {
+      const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0);
+      return { inputVisible: Boolean(inp), focused: inp === document.activeElement };
+    })()`)
+    if (!railSearch.inputVisible || !railSearch.focused) {
+      throw new Error(`narrow-rail search did not expand and focus search input: ${JSON.stringify(railSearch)}`)
+    }
+    await browser.screenshot('14-dark-narrow-rail-search.png')
+
+    browser.assertCleanRuntime('session-fusion')
+    console.log('v2-page-e2e: ok — session-fusion E2E (v4 toolview CSS, capsule 390px clamp, dark hover contrast, SQLite FTS body search, activity count=1, SmartRouter forceNew + metadata, same-day drift banner, mobile launcher, dark mode WCAG>=4.5 + expanded ToolView + narrow-rail search focus)')
+  } finally {
+    await browser.close()
+    await stopProc(h.server)
+    try { rmSync(h.root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+    try { rmSync(dataRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+    try { rmSync(seederDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+  }
+}
+
+async function runSharedProfileAssertions(chromeBinary: string) {
+  const root = mkdtempSync(join(tmpdir(), 'deals-v2-shared-'))
+  const home = join(root, 'home')
+  mkdirSync(home, { recursive: true })
+  const profile = 'v2-e2e-shared'
+  const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: demoDataDir, DEALS_DEMO: '1' }
+  const init = spawnSync('dsh', ['--profile', profile, '--from-default-profile', 'web', '--dump-default-config'], {
+    cwd: repoRoot, env, encoding: 'utf8',
+  })
+  if (init.status !== 0) throw new Error(`shared profile init failed:\n${tail(init.stdout + '\n' + init.stderr)}`)
+  const add = spawnSync('dsh', ['plugin', '--profile', profile, 'add', `file:${pluginDir}`], {
+    cwd: repoRoot, env, encoding: 'utf8',
+  })
+  if (add.status !== 0) throw new Error(`shared plugin add failed:\n${tail(add.stdout + '\n' + add.stderr)}`)
+  const minimalPatch = join(root, 'no-onboard.patch.yml')
+  writeFileSync(minimalPatch, `- id: ui-settings-models\n  name: '@deepseek-ai/dsh-client-ui-settings-models'\n  config:\n    credentialOnboarding: false\n`, 'utf8')
+
+  let serverText = ''
+  const server = spawn('dsh', ['--profile', profile, '--patch', minimalPatch, '--port', '0', '--no-open'], {
+    cwd: repoRoot, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  server.stdout.setEncoding('utf8')
+  server.stderr.setEncoding('utf8')
+  server.stdout.on('data', (c: string) => { serverText += c })
+  server.stderr.on('data', (c: string) => { serverText += c })
+
+  const browser = await openChrome(chromeBinary)
+  try {
+    const url = await waitForUrl(
+      () => serverText,
+      () => server.exitCode !== null,
+      /(http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/,
+    )
+    await browser.send('Page.enable')
+    await browser.send('Runtime.enable')
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await browser.send('Page.navigate', { url })
+    for (let i = 0; i < 60; i += 1) {
+      await sleep(400)
+      const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
+      if (txt.includes('Continue') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
+    }
+    await dismissWelcome(browser.evaluate)
+    await sleep(900)
+    await dismissWelcome(browser.evaluate)
+
+    const snap = await browser.evaluate(`(async () => (await fetch('/deals-butler/snapshot')).json())()`)
+    if (snap?.shellMode !== 'shared') throw new Error(`shared profile returned shellMode=${snap?.shellMode}`)
+    const hasGuard = await browser.evaluate(`Boolean(document.querySelector('[data-deals-new-session-guard]'))`)
+    if (hasGuard) throw new Error('shared profile unexpectedly mounted standalone new-session guard')
+
+    const clicked = await browser.evaluate(`(() => {
+      const btn = document.querySelector('button[aria-label="新建会话"], button[aria-label="New session"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!clicked) throw new Error('shared profile New Session button not found')
+    await sleep(1200)
+    const afterNew = await browser.evaluate(`({
+      hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
+      hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
+      bodyText: document.body?.innerText ?? '',
+    })`)
+    if (afterNew.hasLauncher || afterNew.hasComposerDock) {
+      throw new Error(`shared profile leaked deals slots into non-deals session: ${JSON.stringify({ hasLauncher: afterNew.hasLauncher, hasComposerDock: afterNew.hasComposerDock })}`)
+    }
+    if (!afterNew.bodyText.includes('标准模式') && !afterNew.bodyText.includes('Standard')) {
+      throw new Error('shared profile New Session did not open standard preset')
+    }
+    browser.assertCleanRuntime('shared-profile')
+    console.log('v2-page-e2e: ok — shared profile isolation (shellMode=shared, no guard, standard new session, zero deals slots)')
+  } finally {
+    await browser.close()
+    await stopProc(server)
+    try { rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+  }
+}
+
 async function main() {
   const chromeBinary = chromePath()
   if (!chromeBinary) throw new Error('Chrome not found; set CHROME_PATH')
   await runDemoAssertions(chromeBinary)
   await runEmptyColdstartAssertions(chromeBinary)
+  await runSessionFusionE2E(chromeBinary)
+  await runSharedProfileAssertions(chromeBinary)
 }
 
 main().catch((err) => {

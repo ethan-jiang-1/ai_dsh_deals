@@ -10,16 +10,18 @@
 export interface PageProbeOptions {
   keep: boolean
   url?: string
+  screenshotDir?: string
 }
 
 /**
- * Read `--url <harness-url>` / `--url=<harness-url>` and `--keep` from argv.
- * A leading `--` (which pnpm may forward) is ignored so it cannot hide the
- * flags after it.
+ * Read `--url <harness-url>` / `--url=<harness-url>`, `--screenshot-dir <dir>`
+ * and `--keep` from argv. A leading `--` (which pnpm may forward) is ignored
+ * so it cannot hide the flags after it.
  */
 export function parsePageProbeOptions(argv: readonly string[]): PageProbeOptions {
   let keep = false
   let url: string | undefined
+  let screenshotDir: string | undefined
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === '--') continue
@@ -38,9 +40,22 @@ export function parsePageProbeOptions(argv: readonly string[]): PageProbeOptions
       const value = arg.slice('--url='.length)
       if (value.trim() === '') throw new Error('--url 需要一个已启动 harness 的 URL')
       url = value
+      continue
+    }
+    if (arg === '--screenshot-dir') {
+      const value = argv[index + 1]
+      if (value === undefined || value.trim() === '') throw new Error('--screenshot-dir 需要一个输出目录')
+      screenshotDir = value
+      index += 1
+      continue
+    }
+    if (arg.startsWith('--screenshot-dir=')) {
+      const value = arg.slice('--screenshot-dir='.length)
+      if (value.trim() === '') throw new Error('--screenshot-dir 需要一个输出目录')
+      screenshotDir = value
     }
   }
-  return { keep, url }
+  return { keep, url, screenshotDir }
 }
 
 /** Remove harness token query values from logs and error text. */

@@ -33,7 +33,7 @@ export async function launchDealsSession({
     expectedWorkspaceDir: string
     autoCreateAllowed?: boolean
   } | null | undefined
-  prompt: string
+  prompt?: string
   whenDraftExists?: 'keep' | 'append' | 'replace'
 }): Promise<{ ok: true; workspaceId: string } | { ok: false; code: string; message: string }> {
   if (!uiWorkspace || typeof uiWorkspace.startSession !== 'function') {
@@ -86,11 +86,12 @@ export async function launchDealsSession({
   }
 
   const workspaceId = matched.workspaceId ?? matched.id
-  uiWorkspace.startSession(workspaceId, {
-    agentPreset: 'deals',
-    prompt,
-    whenDraftExists,
-  })
+  const startOptions: any = { agentPreset: 'deals' }
+  if (typeof prompt === 'string' && prompt !== '') {
+    startOptions.prompt = prompt
+    startOptions.whenDraftExists = whenDraftExists
+  }
+  uiWorkspace.startSession(workspaceId, startOptions)
   return { ok: true, workspaceId }
 }
 
@@ -98,23 +99,30 @@ export function buildQuoteHandoffPrompt(quote: any, evalResult: any, freshness?:
   const lag = freshness?.lagDays > 0 ? `\n[数据滞后提示：L1 原始资料距今已滞后 ${freshness.lagDays} 天]\n` : ''
   const sim = evalResult?.sim
   const base = evalResult?.base
+  const baseMarginBps = base?.costs?.grossMarginBps ?? base?.trueMarginBps
+  const titlePrefix = quote?.customer
+    ? `${quote.customer}（${quote?.quoteId ?? ''}）`
+    : `${quote?.quoteId ?? ''}（${quote?.project ?? ''}）`
   return [
-    `请用「生意管家」只读核查报价 ${quote?.quoteId ?? ''}（${quote?.project ?? ''}）：${lag}`,
-    `- 原报价真实毛利：${formatBpsBig(base?.costs?.grossMarginBps)}（结论：${base?.verdict ?? '—'}）`,
+    `${titlePrefix}报价核查：${lag}`,
+    `- 原报价真实毛利：${formatBpsBig(baseMarginBps)}（结论：${base?.verdict ?? '—'}）`,
     `- 沙盒推演报价：${formatCentsBig(sim?.input?.quoteAmountCents, true)}，首付 ${formatBpsBig(sim?.input?.advanceRatioBps)}，人天 ${formatPersonDays(sim?.input?.personDaysHundredths)}，质保 ${sim?.input?.warrantyYears ?? 0} 年，垫资 ${sim?.input?.fundingDays ?? 0} 天`,
-    `- 推演结论：${sim?.verdict ?? '—'}（不修改原报价单，请给出谈判优先级与原文依据）`,
+    `- 推演结论：${sim?.verdict ?? '—'}（请按只读口径给出谈判优先级与原文依据，不修改原报价单）`,
   ].join('\n')
 }
 
 export function buildDealHandoffPrompt(deal: any, freshness?: any): string {
   const lag = freshness?.lagDays > 0 ? `（注意：L1 资料已滞后 ${freshness.lagDays} 天）` : ''
-  return `请用「生意管家」只读复核商机 ${deal?.opportunityId ?? ''}（${deal?.name ?? ''}）的健康度与原文证据${lag}，并列出需要我本周核实的问题。`
+  const titlePrefix = deal?.name
+    ? `${deal.name}（${deal?.opportunityId ?? ''}）`
+    : `${deal?.opportunityId ?? ''}`
+  return `${titlePrefix}风险复核${lag}：请按只读口径核查健康度与原文证据，列出本周最该核实的问题。`
 }
 
 export function createSessionBridge(React: any, ui: any) {
   const { h, Badge, Icon } = ui
 
-  function RhythmView({ t, data, onLaunchPrompt, draftMode, onDraftModeChange, bridgeStatus }: any) {
+  function RhythmView({ t, data, onLaunchPrompt, bridgeStatus }: any) {
     const slots = [
       {
         id: 'monday',
@@ -145,19 +153,6 @@ export function createSessionBridge(React: any, ui: any) {
           h('div', null,
             h('h2', { className: 'dbt-q-label', style: { margin: 0 } }, t('rhythmTitle')),
             h('p', { className: 'dbt-detail-note', style: { marginTop: 4 } }, t('rhythmDesc')),
-          ),
-          h('label', { className: 'dbt-draft-mode' },
-            t('draftModeLabel'),
-            h('select', {
-              className: 'dbt-input',
-              style: { width: 'auto', padding: '3px 6px', fontSize: 'var(--dbt-fs-11)', marginLeft: 6 },
-              value: draftMode,
-              onChange: (e: any) => onDraftModeChange(e.target.value),
-            },
-              h('option', { value: 'keep' }, t('draftModeKeep')),
-              h('option', { value: 'append' }, t('draftModeAppend')),
-              h('option', { value: 'replace' }, t('draftModeReplace')),
-            ),
           ),
         ),
         bridgeStatus ? h('div', {

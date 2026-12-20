@@ -19,6 +19,16 @@ test('a bare -- from pnpm does not hide the flags that follow it', () => {
   assert.equal(options.url, 'http://127.0.0.1:1234/?token=x')
 })
 
+test('page probe screenshot flags cover both the space and equals forms for a live URL', () => {
+  const spaced = parsePageProbeOptions(['--url', 'http://127.0.0.1:1234/?token=secret', '--screenshot-dir', '/tmp/deals-shots'])
+  assert.equal(spaced.screenshotDir, '/tmp/deals-shots')
+  const equals = parsePageProbeOptions(['--url=http://127.0.0.1:1234/', '--screenshot-dir=/tmp/deals-shots'])
+  assert.equal(equals.screenshotDir, '/tmp/deals-shots')
+  assert.equal(parsePageProbeOptions([]).screenshotDir, undefined)
+  assert.throws(() => parsePageProbeOptions(['--screenshot-dir']), /--screenshot-dir/)
+  assert.throws(() => parsePageProbeOptions(['--screenshot-dir', '  ']), /--screenshot-dir/)
+})
+
 test('page probe logs never reveal the harness token', () => {
   const redacted = redactToken('open http://127.0.0.1:62579/?token=abc_def-123&x=1 failed; token=second')
   assert.equal(redacted.includes('abc_def-123'), false)
@@ -58,9 +68,18 @@ test('the deals-run skill requires verifying the printed URL before reporting it
   assert.match(skill, /再报告|才报告|验证/)
 })
 
+test('the deals-run skill sends a restart through a direct browser open, not a chat link', () => {
+  const skill = readFileSync(fileURLToPath(new URL('../../.agents/skills/deals-run/SKILL.md', import.meta.url)), 'utf8')
+  assert.match(skill, /pnpm start --open/)
+  assert.match(skill, /Firefox/)
+  assert.match(skill, /403/)
+  assert.match(skill, /不要.*聊天.*链接|不要把.*链接/)
+})
+
 test('the operations runbook explains the forbidden fence and the direct-open workaround', () => {
   const operations = readFileSync(fileURLToPath(new URL('../../docs/operations/OPERATIONS.md', import.meta.url)), 'utf8')
   assert.match(operations, /forbidden/)
   assert.match(operations, /Host\/Origin/)
   assert.match(operations, /probe:page --url/)
+  assert.match(operations, /Firefox/)
 })

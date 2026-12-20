@@ -30,6 +30,27 @@ export function apply(ctx: any) {
       })
       const tools = agentHandle.agent.ctx.tools.getAll(agentHandle.agent)
       console.log(`AGENT_TOOL_PROBE ${JSON.stringify(tools.map((tool: any) => tool.name).sort())}`)
+      try {
+        const proj = ctx.get?.('sessionProjections') ?? ctx.sessionProjections ?? agentHandle.agent.ctx.get?.('sessionProjections')
+        if (!proj) {
+          console.log(`PROJECTION_PROBE ${JSON.stringify({ missing: true })}`)
+        } else {
+          const summaryKeys = typeof proj.summaryKeys === 'function' ? [...proj.summaryKeys()] : []
+          const snap = typeof proj.getProjections === 'function'
+            ? proj.getProjections(agentHandle.agent.session, ['dealsMatter'])
+            : null
+          console.log(`PROJECTION_PROBE ${JSON.stringify({
+            missing: false,
+            hasDealsMatterSummary: summaryKeys.includes('dealsMatter'),
+            summaryKeys,
+            registered: snap?.meta?.dealsMatter?.registered ?? false,
+            error: snap?.error === undefined ? null : String(snap.error),
+            matterKind: snap?.values?.dealsMatter?.matterKind ?? null,
+          })}`)
+        }
+      } catch (projErr) {
+        console.log(`PROJECTION_PROBE ${JSON.stringify({ missing: false, threw: projErr instanceof Error ? projErr.message : String(projErr) })}`)
+      }
     } catch (error) {
       console.log(`AGENT_TOOL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
     } finally {

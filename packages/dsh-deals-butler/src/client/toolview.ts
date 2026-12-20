@@ -64,6 +64,7 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
         )
       }
 
+      const compareRows = Array.isArray(meta.compareRows) ? meta.compareRows.slice(0, 4) : []
       return h('div', { className: 'dbt-tv-card', 'data-toolview': props?.toolName ?? meta.kind },
         h('div', { className: 'dbt-tv-head' },
           h('strong', null, t(defaultTitleKey)),
@@ -72,6 +73,13 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
           meta.quarter ? h('span', { className: 'dbt-tv-meta' }, meta.quarter) : null,
         ),
         meta.headline ? h('p', { className: 'dbt-tv-headline' }, meta.headline) : null,
+        compareRows.length > 0 ? h('div', { className: 'dbt-delta-strip', 'data-testid': 'deals-delta-strip' },
+          compareRows.map((cr: any, idx: number) => h('div', { key: `cr-${idx}`, className: 'dbt-delta-cell' },
+            h('div', { className: 'dbt-tv-meta' }, String(cr?.label ?? '')),
+            h('div', null, `${String(cr?.before ?? '—')} → `, h('strong', null, String(cr?.after ?? '—'))),
+            cr?.delta ? h('div', { className: cr?.tone === 'danger' ? 'dbt-danger-text' : undefined }, String(cr.delta)) : null,
+          )),
+        ) : null,
         meta.rows.length > 0 ? h('dl', { className: 'dbt-kv dbt-tv-rows' },
           meta.rows.flatMap((row: any, idx: number) => [
             h('dt', { key: `dt-${idx}` }, String(row?.label ?? '')),

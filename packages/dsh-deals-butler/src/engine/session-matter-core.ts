@@ -1,0 +1,493 @@
+/**
+ * Zero-dependency shared session matter helpers for Host projection, Tools,
+ * and Client Intent Launcher / Paste-to-Anchor / Drift detection.
+ *
+ * Uses pure integer/BigInt arithmetic via `./quote-core.ts` — zero Node APIs,
+ * zero external npm packages, zero hardcoded demo entity IDs.
+ */
+import { parseIsoDate } from './dates.ts'
+import {
+  evaluateSingleQuote,
+  formatBpsBig,
+  formatCentsBig,
+  formatWanFromCents,
+  type QuoteCalcInput,
+  type QuoteRules,
+} from './quote-core.ts'
+
+export type MatterKind = 'overview' | 'deal' | 'quote' | 'rhythm' | 'general'
+export type AnchorType = 'opportunity' | 'quote' | 'contract' | 'week' | 'none'
+
+export interface AnchorOption {
+  id: string
+  type: AnchorType
+  kind: MatterKind
+  label: string
+  shortLabel: string
+  meta: string
+  keywords: string[]
+  tone: 'danger' | 'warn' | 'neutral' | 'success'
+}
+
+export interface PreflightQuotePreview {
+  quoteId: string
+  baseMarginBps: number
+  baseMargin: string
+  baseVerdict: '能接' | '有条件接' | '不能接'
+  simAmountLabel: string
+  simWarrantyYears: number
+  simFundingDays: number
+  simMarginBps: number
+  simMargin: string
+  simVerdict: '能接' | '有条件接' | '不能接'
+  stressMarginBps: number
+  stressMargin: string
+  stressVerdict: '能接' | '有条件接' | '不能接'
+  stressLow: boolean
+}
+
+export interface DealsMatterState {
+  matterKind: MatterKind
+  anchorType: AnchorType
+  anchorId: string
+  anchorLabel: string
+  lastAsOf: string
+  lastLedgerSignature: string
+  lastVerdict: string
+  lastHeadline: string
+  evidenceRouteCompatible: boolean
+  pendingAsk: boolean
+  pendingAskCallId: string
+  hasTurns: boolean
+}
+
+export type DealsMatterView = DealsMatterState
+
+export const INITIAL_DEALS_MATTER: DealsMatterState = Object.freeze({
+  matterKind: 'general',
+  anchorType: 'none',
+  anchorId: '',
+  anchorLabel: '',
+  lastAsOf: '',
+  lastLedgerSignature: '',
+  lastVerdict: '',
+  lastHeadline: '',
+  evidenceRouteCompatible: true,
+  pendingAsk: false,
+  pendingAskCallId: '',
+  hasTurns: false,
+})
+
+const MATTER_KINDS = new Set<MatterKind>(['overview', 'deal', 'quote', 'rhythm', 'general'])
+const ANCHOR_TYPES = new Set<AnchorType>(['opportunity', 'quote', 'contract', 'week', 'none'])
+const MAX_TEXT_FIELD = 160
+
+function clipStr(value: unknown, maxLen = MAX_TEXT_FIELD): string {
+  const raw = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
+  return raw.length <= maxLen ? raw : `${raw.slice(0, maxLen - 1)}…`
+}
+
+function validateDealsMatterObject(value: unknown): DealsMatterState {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('dealsMatter: expected plain object')
+  }
+  const obj = value as Record<string, unknown>
+  if (typeof obj.matterKind !== 'string' || !MATTER_KINDS.has(obj.matterKind as MatterKind)) {
+    throw new Error('dealsMatter: invalid matterKind')
+  }
+  if (typeof obj.anchorType !== 'string' || !ANCHOR_TYPES.has(obj.anchorType as AnchorType)) {
+    throw new Error('dealsMatter: invalid anchorType')
+  }
+  for (const key of ['anchorId', 'anchorLabel', 'lastAsOf', 'lastLedgerSignature', 'lastVerdict', 'lastHeadline', 'pendingAskCallId']) {
+    if (typeof obj[key] !== 'string') throw new Error(`dealsMatter: ${key} must be string`)
+  }
+  if (typeof obj.evidenceRouteCompatible !== 'boolean') {
+    throw new Error('dealsMatter: evidenceRouteCompatible must be boolean')
+  }
+  if (typeof obj.pendingAsk !== 'boolean') {
+    throw new Error('dealsMatter: pendingAsk must be boolean')
+  }
+  if (typeof obj.hasTurns !== 'boolean') {
+    throw new Error('dealsMatter: hasTurns must be boolean')
+  }
+  return {
+    matterKind: obj.matterKind as MatterKind,
+    anchorType: obj.anchorType as AnchorType,
+    anchorId: clipStr(obj.anchorId, 64),
+    anchorLabel: clipStr(obj.anchorLabel, 120),
+    lastAsOf: clipStr(obj.lastAsOf, 16),
+    lastLedgerSignature: clipStr(obj.lastLedgerSignature, 64),
+    lastVerdict: clipStr(obj.lastVerdict, 32),
+    lastHeadline: clipStr(obj.lastHeadline, MAX_TEXT_FIELD),
+    evidenceRouteCompatible: obj.evidenceRouteCompatible,
+    pendingAsk: obj.pendingAsk,
+    pendingAskCallId: clipStr(obj.pendingAskCallId, 64),
+    hasTurns: obj.hasTurns,
+  }
+}
+
+/** Zero-dependency Zod-compatible `{ parse }` schemas accepted by DSH `sessionProjections`. */
+export const dealsMatterStateSchema = { parse: validateDealsMatterObject }
+export const dealsMatterViewSchema = { parse: validateDealsMatterObject }
+
+function extractUserText(eventData: any): string {
+  const content = Array.isArray(eventData?.content) ? eventData.content : []
+  let out = ''
+  for (const part of content) {
+    if (part && part.type === 'text' && typeof part.text === 'string') {
+      out += (out ? ' ' : '') + part.text
+      if (out.length >= 240) break
+    }
+  }
+  return out.trim()
+}
+
+/** Pure synchronous event fold for `ctx.sessionProjections` (returns same ref when unchanged). */
+export function foldDealsMatterEvent(state: DealsMatterState, event: any): DealsMatterState {
+  if (!event || typeof event !== 'object') return state
+  if (event.type === 'user/message') {
+    if (event.data?.source?.kind !== 'user') return state
+    const text = extractUserText(event.data)
+    let nextKind = state.matterKind
+    let nextAnchorType = state.anchorType
+    if (!state.hasTurns && text.startsWith('/deals-weekly')) {
+      nextKind = 'rhythm'
+      nextAnchorType = state.anchorType === 'none' ? 'week' : state.anchorType
+    }
+    if (state.hasTurns && nextKind === state.matterKind && nextAnchorType === state.anchorType && !state.pendingAsk && state.pendingAskCallId === '') {
+      return state
+    }
+    return {
+      ...state,
+      matterKind: nextKind,
+      anchorType: nextAnchorType,
+      pendingAsk: false,
+      pendingAskCallId: '',
+      hasTurns: true,
+    }
+  }
+  if (event.type === 'tool/call') {
+    const name = event.data?.name
+    if (name === 'ask_user_question') {
+      const nextCallId = clipStr(event.data?.callId ?? '', 64)
+      if (state.pendingAsk && state.pendingAskCallId === nextCallId) return state
+      return { ...state, pendingAsk: true, pendingAskCallId: nextCallId }
+    }
+    return state
+  }
+  if (event.type === 'turn/end') {
+    const reasonKind = event.data?.reason?.kind
+    if (state.pendingAsk && (reasonKind === 'aborted' || reasonKind === 'error' || reasonKind === 'interrupted')) {
+      return { ...state, pendingAsk: false, pendingAskCallId: '' }
+    }
+    return state
+  }
+  if (event.type === 'tool/result') {
+    const resultCallId = clipStr(event.data?.message?.toolCallId ?? event.data?.message?.source?.callId ?? '', 64)
+    const clearsAsk = state.pendingAsk && (
+      (state.pendingAskCallId !== '' && resultCallId === state.pendingAskCallId)
+      || event.data?.message?.source?.name === 'ask_user_question'
+    )
+    const meta = event.data?.meta
+    if (meta && typeof meta === 'object' && meta.schemaVersion === 1) {
+      const normalizedKind = meta.kind === 'health' ? 'deal' : meta.kind
+      const kind = typeof normalizedKind === 'string' && MATTER_KINDS.has(normalizedKind as MatterKind)
+        ? (normalizedKind as MatterKind)
+        : state.matterKind
+      const anchorType = typeof meta.anchorType === 'string' && ANCHOR_TYPES.has(meta.anchorType as AnchorType)
+        ? (meta.anchorType as AnchorType)
+        : state.anchorType
+      const anchorId = typeof meta.anchorId === 'string' ? clipStr(meta.anchorId, 64) : state.anchorId
+      const anchorLabel = typeof meta.anchorLabel === 'string' ? clipStr(meta.anchorLabel, 120) : state.anchorLabel
+      const lastAsOf = typeof meta.asOf === 'string' ? clipStr(meta.asOf, 16) : state.lastAsOf
+      const lastLedgerSignature = typeof meta.ledgerSignature === 'string'
+        ? clipStr(meta.ledgerSignature, 64)
+        : state.lastLedgerSignature
+      const lastHeadline = typeof meta.headline === 'string' ? clipStr(meta.headline, MAX_TEXT_FIELD) : state.lastHeadline
+      const evidenceRouteCompatible = typeof meta.evidenceRouteCompatible === 'boolean'
+        ? meta.evidenceRouteCompatible
+        : state.evidenceRouteCompatible
+      const lastVerdict = typeof meta.verdict === 'string'
+        ? clipStr(meta.verdict, 32)
+        : state.lastVerdict
+      const same =
+        !clearsAsk
+        && kind === state.matterKind
+        && anchorType === state.anchorType
+        && anchorId === state.anchorId
+        && anchorLabel === state.anchorLabel
+        && lastAsOf === state.lastAsOf
+        && lastLedgerSignature === state.lastLedgerSignature
+        && lastHeadline === state.lastHeadline
+        && lastVerdict === state.lastVerdict
+        && evidenceRouteCompatible === state.evidenceRouteCompatible
+      if (same) return state
+      return {
+        ...state,
+        matterKind: kind,
+        anchorType,
+        anchorId,
+        anchorLabel,
+        lastAsOf,
+        lastLedgerSignature,
+        lastHeadline,
+        lastVerdict,
+        evidenceRouteCompatible,
+        pendingAsk: clearsAsk ? false : state.pendingAsk,
+        pendingAskCallId: clearsAsk ? '' : state.pendingAskCallId,
+        hasTurns: true,
+      }
+    }
+    if (clearsAsk) {
+      return { ...state, pendingAsk: false, pendingAskCallId: '' }
+    }
+    return state
+  }
+  return state
+}
+
+/** Pure BigInt parser converting Chinese 万元 decimal text (up to 6 fraction digits) to positive integer cents. */
+export function parseWanToCents(rawWan: string): number | null {
+  const s = String(rawWan ?? '').trim()
+  const m = /^(\d+)(?:\.(\d{1,6}))?$/.exec(s)
+  if (!m) return null
+  const whole = BigInt(m[1])
+  const frac = BigInt((m[2] ?? '').padEnd(6, '0').slice(0, 6))
+  const cents = whole * 1_000_000n + frac
+  if (cents <= 0n || cents > BigInt(Number.MAX_SAFE_INTEGER)) return null
+  return Number(cents)
+}
+
+function addKeyword(set: Set<string>, raw: unknown) {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  if (s.length >= 2) set.add(s)
+}
+
+/** Dynamically build selectable/matchable anchors solely from the live snapshot. */
+export function buildAnchorOptions(snapshot: any): AnchorOption[] {
+  if (!snapshot || snapshot.ok === false) return []
+  const options: AnchorOption[] = []
+  const seen = new Set<string>()
+
+  for (const q of snapshot.quotes?.quotes ?? []) {
+    if (!q?.quoteId || seen.has(q.quoteId)) continue
+    seen.add(q.quoteId)
+    const kws = new Set<string>()
+    addKeyword(kws, q.quoteId)
+    addKeyword(kws, q.customer)
+    addKeyword(kws, q.project)
+    if (typeof q.project === 'string' && q.project.length >= 4) addKeyword(kws, q.project.slice(0, 4))
+    const marginText = typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—'
+    options.push({
+      id: String(q.quoteId),
+      type: 'quote',
+      kind: 'quote',
+      label: `${q.project ?? q.customer ?? q.quoteId}（${q.quoteId}）`,
+      shortLabel: String(q.customer || q.project || q.quoteId),
+      meta: `${formatWanFromCents(q.inputs?.quoteAmountCents ?? 0)} · ${marginText} · ${q.verdict ?? '—'}`,
+      keywords: [...kws],
+      tone: q.verdict === '不能接' ? 'danger' : q.verdict === '有条件接' ? 'warn' : 'success',
+    })
+  }
+
+  for (const opp of snapshot.health?.opportunities ?? []) {
+    if (!opp?.opportunityId || seen.has(opp.opportunityId)) continue
+    seen.add(opp.opportunityId)
+    const kws = new Set<string>()
+    addKeyword(kws, opp.opportunityId)
+    addKeyword(kws, opp.name)
+    if (typeof opp.name === 'string' && opp.name.length >= 4) addKeyword(kws, opp.name.slice(0, 4))
+    if (typeof opp.name === 'string' && opp.name.length >= 3) addKeyword(kws, opp.name.slice(0, 3))
+    const healthLabel = opp.health?.label ?? '待核实'
+    options.push({
+      id: String(opp.opportunityId),
+      type: 'opportunity',
+      kind: 'deal',
+      label: `${opp.name ?? opp.opportunityId}（${opp.opportunityId}）`,
+      shortLabel: String(opp.name ?? opp.opportunityId).slice(0, 6),
+      meta: `${formatWanFromCents(opp.amountCents ?? 0)} · ${opp.stage ?? '—'} · ${healthLabel}`,
+      keywords: [...kws],
+      tone: healthLabel === '危险' ? 'danger' : healthLabel === '观察' ? 'warn' : healthLabel === '健康' ? 'success' : 'neutral',
+    })
+  }
+
+  for (const item of snapshot.overview?.collections?.items ?? []) {
+    if (!item?.overdue) continue
+    const id = String(item.contractId || '')
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const kws = new Set<string>()
+    addKeyword(kws, id)
+    addKeyword(kws, item.customer)
+    options.push({
+      id,
+      type: 'contract',
+      kind: 'overview',
+      label: `${item.customer ?? id}（${id}）`,
+      shortLabel: String(item.customer || id),
+      meta: `${formatCentsBig(item.outstandingCents ?? 0)} · ${item.overdueDays ?? 0}d`,
+      keywords: [...kws],
+      tone: 'warn',
+    })
+  }
+
+  return options
+}
+
+/** Match pasted text against live snapshot anchors (quote beats same-name opportunity). */
+export function detectPasteAnchors(text: string, snapshot: any): AnchorOption[] {
+  const raw = String(text ?? '').trim()
+  if (raw.length < 2) return []
+  const lower = raw.toLowerCase()
+  const matched: AnchorOption[] = []
+  for (const opt of buildAnchorOptions(snapshot)) {
+    if (opt.keywords.some((kw) => kw && lower.includes(kw.toLowerCase()))) {
+      matched.push(opt)
+    }
+  }
+  return matched
+    .sort((a, b) => (a.type === 'quote' ? -1 : b.type === 'quote' ? 1 : 0))
+    .slice(0, 2)
+}
+
+/** Real `quote-core.ts` BigInt pre-flight preview when pasted text cites quote parameters. */
+export function previewPastedQuote(
+  text: string,
+  snapshot: any,
+  quoteId?: string,
+): PreflightQuotePreview | null {
+  if (!snapshot || snapshot.ok === false) return null
+  const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+  if (quotes.length === 0) return null
+  const q = quoteId ? quotes.find((item) => item.quoteId === quoteId) : quotes[0]
+  if (!q?.inputs || !snapshot.effectiveRules?.quote) return null
+
+  const wanMatch = text.match(/(?:^|[^\d.-])(\d+(?:\.\d{1,6})?)\s*万/)
+  const warrantyMatch = text.match(/质保\s*(\d+)\s*年/)
+  const fundingMatch = text.match(/垫资\s*(\d+)\s*天/)
+  if (!wanMatch && !warrantyMatch && !fundingMatch) return null
+
+  const rules: QuoteRules = snapshot.effectiveRules.quote
+  const baseInput: QuoteCalcInput = q.inputs
+  const parsedCents = wanMatch ? parseWanToCents(wanMatch[1]) : baseInput.quoteAmountCents
+  if (parsedCents === null) return null
+  const warrantyYears = warrantyMatch
+    ? Math.min(20, Math.max(0, Number(warrantyMatch[1])))
+    : baseInput.warrantyYears
+  const fundingDays = fundingMatch
+    ? Math.min(3650, Math.max(0, Number(fundingMatch[1])))
+    : baseInput.fundingDays
+
+  const baseEval = evaluateSingleQuote(baseInput, rules)
+  const simInput: QuoteCalcInput = {
+    ...baseInput,
+    quoteAmountCents: parsedCents,
+    warrantyYears,
+    fundingDays,
+  }
+  const simEval = evaluateSingleQuote(simInput, rules)
+  const rawMedian = q.historyDeviation?.baseline?.personDaysHundredths
+    ?? q.historyDeviation?.items?.find((m: any) => m?.key === 'personDays')?.baseline
+  const medianHundredths =
+    typeof rawMedian === 'number' && rawMedian > baseInput.personDaysHundredths
+      ? rawMedian
+      : null
+  const stressLow = medianHundredths !== null
+    && baseInput.personDaysHundredths * 100 <= medianHundredths * 85
+  const stressEval = stressLow
+    ? evaluateSingleQuote({ ...simInput, personDaysHundredths: medianHundredths! }, rules)
+    : simEval
+
+  return {
+    quoteId: String(q.quoteId),
+    baseMarginBps: baseEval.costs.grossMarginBps === null ? 0 : Number(baseEval.costs.grossMarginBps),
+    baseMargin: baseEval.costs.grossMarginBps === null ? '—' : formatBpsBig(baseEval.costs.grossMarginBps),
+    baseVerdict: baseEval.verdict,
+    simAmountLabel: formatWanFromCents(parsedCents),
+    simWarrantyYears: warrantyYears,
+    simFundingDays: fundingDays,
+    simMarginBps: simEval.costs.grossMarginBps === null ? 0 : Number(simEval.costs.grossMarginBps),
+    simMargin: simEval.costs.grossMarginBps === null ? '—' : formatBpsBig(simEval.costs.grossMarginBps),
+    simVerdict: simEval.verdict,
+    stressMarginBps: stressEval.costs.grossMarginBps === null ? 0 : Number(stressEval.costs.grossMarginBps),
+    stressMargin: stressEval.costs.grossMarginBps === null ? '—' : formatBpsBig(stressEval.costs.grossMarginBps),
+    stressVerdict: stressEval.verdict,
+    stressLow,
+  }
+}
+
+export function isSessionDrifted(
+  matter: Partial<DealsMatterView> | null | undefined,
+  live: { asOf?: string; ledgerSignature?: string } | null | undefined,
+): boolean {
+  if (!matter || !live) return false
+  if (matter.evidenceRouteCompatible === false) return false
+  if (matter.matterKind !== 'quote' && matter.matterKind !== 'deal' && matter.matterKind !== 'overview') return false
+  if (matter.lastLedgerSignature && live.ledgerSignature && matter.lastLedgerSignature !== live.ledgerSignature) {
+    return true
+  }
+  if (
+    matter.lastAsOf
+    && live.asOf
+    && parseIsoDate(matter.lastAsOf) !== null
+    && parseIsoDate(live.asOf) !== null
+    && matter.lastAsOf < live.asOf
+  ) {
+    return true
+  }
+  return false
+}
+
+export interface SessionActivityEntry {
+  id: string
+  archived?: boolean
+  running?: boolean
+  pendingAsk?: boolean
+  unread?: boolean
+  matter?: Partial<DealsMatterView> | null
+}
+
+export interface SessionActivitySummary {
+  activeCount: number
+  pendingCount: number
+  runningCount: number
+  unreadCount: number
+  driftedCount: number
+  urgentCount: number
+}
+
+/** Single shared derivation used by Home activity bar AND sidebar `panellist.trailing` badge. */
+export function summarizeSessionActivity(
+  entries: readonly SessionActivityEntry[],
+  live: { asOf?: string; ledgerSignature?: string } | null | undefined,
+): SessionActivitySummary {
+  let activeCount = 0
+  let pendingCount = 0
+  let runningCount = 0
+  let unreadCount = 0
+  let driftedCount = 0
+  for (const entry of entries) {
+    if (entry.archived) continue
+    activeCount += 1
+    const pending = Boolean(entry.pendingAsk || entry.matter?.pendingAsk)
+    if (pending) pendingCount += 1
+    if (entry.running) runningCount += 1
+    if (entry.unread) unreadCount += 1
+    if (isSessionDrifted(entry.matter, live)) driftedCount += 1
+  }
+  return {
+    activeCount,
+    pendingCount,
+    runningCount,
+    unreadCount,
+    driftedCount,
+    urgentCount: pendingCount + unreadCount,
+  }
+}
+
+export function isAnchorClosedInSnapshot(anchorId: string, snapshot: any): boolean {
+  if (!anchorId || !snapshot || snapshot.ok === false) return false
+  const opp = (snapshot.health?.opportunities ?? []).find((o: any) => o.opportunityId === anchorId)
+  if (opp && typeof opp.stage === 'string' && /赢单|丢单|结案|关闭|放弃/.test(opp.stage)) return true
+  return false
+}

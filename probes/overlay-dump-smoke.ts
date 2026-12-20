@@ -118,7 +118,20 @@ try {
   if (!mcpDump.stdout.includes('mcp-deals-kingdee') || !mcpDump.stdout.includes('${credential:kingdee_readonly_token}')) {
     throw new Error('dsh --dump-config (mcp overlay) missing mcp-deals-kingdee or credential template')
   }
-  console.log('overlay-dump-smoke: ok — generated DSH 0.3.0-rc.4 llm-deepseek, llm-pi-ai, and read-only MCP + stock-preset-disabled overlays parsed by dsh --profile web --patch --dump-config with zero secret echo')
+
+  // Also verify tools/harness.patch.yml standalone shell defaults against real DSH 0.3.0-rc.4
+  const harnessPatch = join(repoRoot, 'tools', 'harness.patch.yml')
+  const harnessDump = spawnSync('dsh', ['--profile', 'web', '--patch', harnessPatch, '--dump-config'], {
+    encoding: 'utf8',
+    env: { ...process.env, DSH_HOME: join(root, 'dsh-home') },
+  })
+  if (harnessDump.status !== 0) {
+    throw new Error(`dsh --dump-config (tools/harness.patch.yml) exited ${harnessDump.status}:\n${(harnessDump.stdout + '\n' + harnessDump.stderr).slice(-1200)}`)
+  }
+  if (!harnessDump.stdout.includes('default: deals') || !harnessDump.stdout.includes('openAt: first-search')) {
+    throw new Error('dsh --dump-config (tools/harness.patch.yml) missing default: deals or openAt: first-search')
+  }
+  console.log('overlay-dump-smoke: ok — generated DSH 0.3.0-rc.4 llm-deepseek, llm-pi-ai, read-only MCP, and tools/harness.patch.yml standalone defaults parsed by dsh --profile web --patch --dump-config with zero secret echo')
 } finally {
   rmSync(root, { recursive: true, force: true })
 }
