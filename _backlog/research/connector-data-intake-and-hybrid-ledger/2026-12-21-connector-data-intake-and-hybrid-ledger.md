@@ -5,7 +5,7 @@ intent: 深度研究基于 DSH 0.3.0-rc.4 Connector/MCP/CLI 能力、WorkBuddy �
 
 # 连接器接入与混合账本：告别本地搬运 Demo，打造可实用的老板数据接入体验
 
-> **2026-12-21 合流定稿**：本研究与 [V4 外壳指挥舱研究](../executive-shell-and-workbench-ux/README.md) 的 8 处跨研究矛盾已全部裁决并固化在 [统一界面演进与 5 条预留接缝契约](2026-12-21-unified-ui-evolution-and-seams.md)；全部落地工作收敛为顺序执行的两张 `待落地` Issue 卡：[Issue 01](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)。
+> **2026-12-21 合流定稿**：本研究与 [V4 外壳指挥舱研究](../../_archived/research/executive-shell-and-workbench-ux/README.md) 的 8 处跨研究矛盾已全部裁决并固化在 [统一界面演进与 5 条预留接缝契约](2026-12-21-unified-ui-evolution-and-seams.md)；全部落地工作收敛为顺序执行的两张 `待落地` Issue 卡：[Issue 01](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)。
 > 本研究与 V4 研究并行互补：V4 解决「**四周外壳怎么去噪与激活**」，本研究解决「**数据不在本地时，怎么不靠手工搬运也能安全、真实地用起来，并把底层连接能力自然呈现在 UI 上**」。
 > 可交互离线原型：[prototype/hybrid-connectors-prototype.html](prototype/hybrid-connectors-prototype.html)（直接编译本仓真 `guard-policy.ts` / `quote-core.ts` / `risks.ts`）。
 
@@ -387,7 +387,7 @@ flowchart LR
 
 ### 11.4 与 V4 外壳指挥舱研究合流蓝图（共享单事实源，已落为 Issue 01 → 02）
 
-本研究与 [V4 外壳指挥舱研究](../executive-shell-and-workbench-ux/README.md) 并非两套独立外壳，而是同一产品的「外框 + 数据血管」。完整 8 处矛盾裁决与 5 条预留接缝规格见 [统一界面演进与 5 条预留接缝契约](2026-12-21-unified-ui-evolution-and-seams.md)：
+本研究与 [V4 外壳指挥舱研究](../../_archived/research/executive-shell-and-workbench-ux/README.md) 并非两套独立外壳，而是同一产品的「外框 + 数据血管」。完整 8 处矛盾裁决与 5 条预留接缝规格见 [统一界面演进与 5 条预留接缝契约](2026-12-21-unified-ui-evolution-and-seams.md)：
 
 | 共享表面 | Issue 01（V4 外壳 + 5 条接缝）负责 | Issue 02（连接器 + 混合账本 + 配置舱）增量挂载 |
 |---|---|---|

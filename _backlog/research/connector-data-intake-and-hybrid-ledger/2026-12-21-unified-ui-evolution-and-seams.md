@@ -5,7 +5,7 @@ intent: 统一 V4 外壳指挥舱与连接器混合账本两份研究的 8 处�
 
 # 统一界面演进与 5 条预留接缝契约（Issue 01 → Issue 02）
 
-> 本文档是 [V4 外壳与工作台研究](../executive-shell-and-workbench-ux/README.md) 与 [连接器接入与混合账本研究](README.md) 之间的**唯一跨研究裁决正本**。
+> 本文档是 [V4 外壳与工作台研究](../../_archived/research/executive-shell-and-workbench-ux/README.md) 与 [连接器接入与混合账本研究](README.md) 之间的**唯一跨研究裁决正本**。
 > 2026-12-21 用户已按推荐 **A** 确认三项收口决策：① 左下保留 `... 更多`（保住 DeepSeek OAuth 云登录），在其正上方官方 `sidebar.footer.action` 放置可扩展「信任与数据源护照」；② Issue 02 首家真实试点优先打通 **Tier 1：腾讯文档（Hosted MCP OAuth）+ 1 个只读 CRM/财务 MCP**；③ 阶段 0 只统一两份研究并立出 2 张有序 `待落地` Issue 卡，保留现有两份离线 HTML 原型，不另合总原型。
 
 ---

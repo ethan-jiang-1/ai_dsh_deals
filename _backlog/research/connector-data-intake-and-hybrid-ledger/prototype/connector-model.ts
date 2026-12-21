@@ -5,7 +5,7 @@
  * - 零影子算账：直接调用仓库真实 `quote-core.ts` 与 `generated-data.ts` 真实快照/原件（单事实源对齐 V4）
  * - 5 套企业真实场景：混合实战 / 纯云端零本地表 / 授权过期待核实补源 / 离线缓存 / 首次冷启动双路径
  */
-import { REAL_FILES, REAL_SNAPSHOT, REAL_SOURCES } from '../../executive-shell-and-workbench-ux/prototype/generated-data.ts'
+import { REAL_FILES, REAL_SNAPSHOT, REAL_SOURCES } from '../../../_archived/research/executive-shell-and-workbench-ux/prototype/generated-data.ts'
 import { formatBpsBig, formatWanFromCents } from '../../../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import {
   computeAllowedInheritedTools,

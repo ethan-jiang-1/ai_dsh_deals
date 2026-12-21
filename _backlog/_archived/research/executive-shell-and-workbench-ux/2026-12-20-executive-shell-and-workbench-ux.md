@@ -5,9 +5,9 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 
 # 专属外壳去噪与四区协同老板指挥舱：红框除终端、两处绿框激活与极致 UI/UX 研究
 
-> **2026-12-21 合流定稿**：本研究已与 [连接器接入与混合账本研究](../connector-data-intake-and-hybrid-ledger/README.md) 完成统一裁决，全部 8 处差异与 5 条预留接缝规格见 [统一界面演进与 5 条预留接缝契约](../connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，正式拆为顺序执行的 [Issue 01](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)。
+> **2026-12-21 合流定稿**：本研究已与 [连接器接入与混合账本研究](../../../research/connector-data-intake-and-hybrid-ledger/README.md) 完成统一裁决，全部 8 处差异与 5 条预留接缝规格见 [统一界面演进与 5 条预留接缝契约](../../../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，正式拆为顺序执行的 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../../settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)。
 > 发起背景：2026-12-20 用户在隔离 harness 实机暗色截图（`2593×1616`，空白 `deals` 会话 + 右侧栏展开）上圈出 **1 个红框** 与 **2 个绿框**，指出红框对生意管家完全没有意义，要求深度思考两处绿框的高价值利用方式并打造极致 UI/UX，沉淀到 `research/`。
-> 承接基线：已归档的 [会话融合研究](../../_archived/research/session-management-fusion/README.md) 与 [会话融合架构 Note](../../../notes/implemented/architecture/2026-12-20-session-fusion-and-matter-projection.md)。
+> 承接基线：已归档的 [会话融合研究](../session-management-fusion/README.md) 与 [会话融合架构 Note](../../../../notes/implemented/architecture/2026-12-20-session-fusion-and-matter-projection.md)。
 > 本轮版本锚点：运行版 `@deepseek-ai/dsh@0.3.0-rc.4`（安装路径 `/Users/bowhead/.nvm/versions/node/v24.23.0/lib/node_modules/@deepseek-ai/dsh`）。
 
 ---
@@ -21,7 +21,7 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 | 标注 | 屏幕位置与可见内容 | 源码定位 | 为什么是体验硬伤 |
 |---|---|---|---|
 | **红框（彻底移除）** | 右侧「开始」页 → `>_ 新建终端 ⌄` / `在会话工作区运行命令 ^\`` | `@deepseek-ai/dsh-web-app/cordis.patch.yml` 挂载 `ui-sidebar-terminal` 与 `terminal-controller`；`@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/index.ts:71-75` 注册 `terminal` guide 入口与 `Ctrl+\`` 快捷键 | 占视口近 **40% 宽度**的右栏停在空洞的指南针页，最醒目的按钮却是一个「运行命令」的终端。老板不会在生意管家敲 bash，且这与 V0.1「只读、不跑命令」的心智**正面冲突**。 |
-| **绿框 1（黄金主操作位重构）** | 左上角全屏最高权重按钮 → `⊕ 新会话` | `@deepseek-ai/dsh-client-ui-sidebar/src/client/SidebarRoot.tsx:360-391` 渲染 `sidebar.session.action`；本仓 [session-fusion.ts](../../../packages/dsh-deals-butler/src/client/session-fusion.ts) 的 `registerSessionActionHoc` 仅用 `div.dbt-new-session-guard` + `onClickCapture` 透明拦截点击 | 全应用视觉权重最高的按钮只说了冰冷的「新会话」，没有表达任何经营意图，也没有暴露老板高频动作（报价压价速算、周检、粘贴微信纪要、暂存便签召回），同时把核心主页 `本周三问` 压在下方。 |
+| **绿框 1（黄金主操作位重构）** | 左上角全屏最高权重按钮 → `⊕ 新会话` | `@deepseek-ai/dsh-client-ui-sidebar/src/client/SidebarRoot.tsx:360-391` 渲染 `sidebar.session.action`；本仓 [session-fusion.ts](../../../../packages/dsh-deals-butler/src/client/session-fusion.ts) 的 `registerSessionActionHoc` 仅用 `div.dbt-new-session-guard` + `onClickCapture` 透明拦截点击 | 全应用视觉权重最高的按钮只说了冰冷的「新会话」，没有表达任何经营意图，也没有暴露老板高频动作（报价压价速算、周检、粘贴微信纪要、暂存便签召回），同时把核心主页 `本周三问` 压在下方。 |
 | **绿框 2（常驻信任底栏激活）** | 左下角整列空白底端 → `... 更多` | `@deepseek-ai/dsh-client-ui-settings-account/src/client/AccountMenu.tsx:72-88` 未登录态渲染 `IconEllipsisOutlineMedium` + `更多`；实际承载的是 `@deepseek-ai/dsh-client-ui-settings-general/src/client/SettingsRoot.tsx:226-260` 内的 `settings.launcher` | 整条左侧栏最稳定、跨「首页 / 任意会话」**永不消失**的底栏，此刻只留着一个含义模糊的 `... 更多`。全应用最需要常驻的「账本日期、演示/实时态、只读护盾、L1 滞后、一键重读与规则底线入口」全部缺席。 |
 
 ### 1.2 同屏顺带抓出的 4 处连带体验硬伤
@@ -32,7 +32,7 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 4. **冷启动静默阻碍与多余控件**：
    - 输入框右下角 `请选择模型 ⌄` 禁用发送按钮，但缺少温和的一句话行动指引（去配置模型或登录账号）。
    - 左侧栏出现空的 `默认工作区`，干扰老板视线（来自上游 `ui-workspace` 默认组）。
-   - 独立壳已禁用 5 个内置 preset（见 [tools/harness.patch.yml](../../../tools/harness.patch.yml)），单预设模式下 `生意管家 ⌄` 仍显示可点击下拉箭头（来自 `@deepseek-ai/dsh-client-ui-agent-preset` 固定渲染逻辑）。
+   - 独立壳已禁用 5 个内置 preset（见 [tools/harness.patch.yml](../../../../tools/harness.patch.yml)），单预设模式下 `生意管家 ⌄` 仍显示可点击下拉箭头（来自 `@deepseek-ai/dsh-client-ui-agent-preset` 固定渲染逻辑）。
 
 ---
 
@@ -44,9 +44,9 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 
 | 关注区域 | DSH 包 / 文件与行号 | 实码确认的机制与约束 | 对设计方案的含义 |
 |---|---|---|---|
-| **禁用红框终端** | `@deepseek-ai/dsh-web-app/cordis.patch.yml`（`terminal-controller`、`ui-sidebar-terminal`）；全仓依赖检索确认仅 `ui-sidebar-terminal` 与未启用的实验包 `dsh-terminal-panel` 消费 `terminalController` / `webTerminals` | 在 [tools/harness.patch.yml](../../../tools/harness.patch.yml) 中禁用 `ui-sidebar-terminal` 与 `terminal-controller` **零副作用**，且一并消除 `terminal.new`（`Ctrl+\``）快捷键（`@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/index.ts:55-70`）与后台 PTY 能力。 | 独立壳可以干净彻底地移除终端；共享 profile 不动，不影响开发者。 |
+| **禁用红框终端** | `@deepseek-ai/dsh-web-app/cordis.patch.yml`（`terminal-controller`、`ui-sidebar-terminal`）；全仓依赖检索确认仅 `ui-sidebar-terminal` 与未启用的实验包 `dsh-terminal-panel` 消费 `terminalController` / `webTerminals` | 在 [tools/harness.patch.yml](../../../../tools/harness.patch.yml) 中禁用 `ui-sidebar-terminal` 与 `terminal-controller` **零副作用**，且一并消除 `terminal.new`（`Ctrl+\``）快捷键（`@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/index.ts:55-70`）与后台 PTY 能力。 | 独立壳可以干净彻底地移除终端；共享 profile 不动，不影响开发者。 |
 | **右栏默认页规则** | `@deepseek-ai/dsh-client-ui-sidebar-right/src/client/contract/seed.ts:27-33` | `defaultSeed(tabs)` 按 `tabs.guide().length` 决策：**仅剩 1 个 guide 入口**时自动直开该页；0 个或 ≥2 个时打开 `guide`（「开始」页）。 | 若只移终端且仅留 `files`，右栏将自动直开文件树；若新增 `deals-dossier` 与 `deals-sandbox` 共 3 个入口，则进入定制导览页。 |
-| **右栏自定义页签** | `@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-registry.ts`；本仓 [toolview.ts](../../../packages/dsh-deals-butler/src/client/toolview.ts) | `ctx.sidebarRightTabs.register({ id, kind, multiple?, keepMounted?, title, guide? })` + keyed `sidebar.right.pane.tab` / `sidebar.right.pane.tab.title`；`guide` 项支持 `icon`、`order`、`title`、`description`（≤4 项时展示描述）。 | 可原生注册「本单台账 (`deals-dossier`)」「报价试算 (`deals-sandbox`)」并与 `deals-evidence`、`files` 共用 dockkit 分屏/浮窗。 |
+| **右栏自定义页签** | `@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-registry.ts`；本仓 [toolview.ts](../../../../packages/dsh-deals-butler/src/client/toolview.ts) | `ctx.sidebarRightTabs.register({ id, kind, multiple?, keepMounted?, title, guide? })` + keyed `sidebar.right.pane.tab` / `sidebar.right.pane.tab.title`；`guide` 项支持 `icon`、`order`、`title`、`description`（≤4 项时展示描述）。 | 可原生注册「本单台账 (`deals-dossier`)」「报价试算 (`deals-sandbox`)」并与 `deals-evidence`、`files` 共用 dockkit 分屏/浮窗。 |
 | **右栏「开始」页替换** | `@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tabs/guide/GuideBody.tsx:179`；`@deepseek-ai/dsh-client-ui-renderer/src/client/scoped-slots.tsx:1506-1520` | `sidebar.right.tab.guide` 是 `chain` 槽位（可完整接管「开始」页主体），但 **`GuideBody.tsx:179` 调用 `renderSlotChain('sidebar.right.tab.guide', {}, options)` 传入了空对象 `{}`（未传 `sessionId`）**。 | 独立壳（`shellMode === 'standalone'`）全部会话均为 `deals`，可安全接管；共享 profile **不可**盲目接管该 chain，避免劫持非 `deals` 会话。 |
 | **右栏默认折叠状态** | `@deepseek-ai/dsh-client-ui-sidebar-right/src/client/stores.ts:144-160` | 新会话右栏默认 `expanded: false` 折叠；用户展开后按 `dsh.sidebar-right.v1.<sessionId>` 持久化在 `localStorage`。 | 空白会话天然不该占 40% 黑洞；截图只是主动展开了右栏后的冷态。 |
 | **左上主 CTA（绿框 1）** | `@deepseek-ai/dsh-client-ui-sidebar/src/client/SidebarRoot.tsx:360-391` & `SidebarRoot.module.css:178-183, 359-456` | `sidebar.session.action` 为 `kind: 'hoc'`, `scope: 'root'`, `owner: { wide: boolean }`。`.newSessionRow` 展开态横排 `gap: 6px`，56px 窄轨切为 `flex-direction: column; gap: 4px`。`.railIn` 动画与 Windows 标题栏定位规则依赖直接子元素与 `[data-slot-children="sidebar.session.action"]` 结构。 | 可在 `children` 旁挂接紧凑触发器（或独立壳替换包装），必须兼顾 `wide === true/false` 与 `.railIn` / Windows 标题栏。 |
@@ -94,7 +94,7 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
    - 证据：`@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tabs/guide/GuideBody.tsx:179` 执行 `renderSlotChain('sidebar.right.tab.guide', {}, options)`；`@deepseek-ai/dsh-client-ui-renderer/src/client/scoped-slots.tsx:1506-1520` 将该 `ownerProps` 直接传给 `entry.select(ownerProps)`。
    - 影响：独立壳内全部会话都是 `deals`，可安全接管；共享 profile 下若想只替 `deals` 会话替换右栏「开始」页而不影响 coding 会话，目前无法在 `select()` 内纯函数判定。
 2. **上游缺口 #2：`EmptyHero` 主标题文案无公开扩展 slot**
-   - 证据：`@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/EmptyHero.tsx:151-159` 仅开放 `conversation.hero.brand.mark`，标题文本 `headline ?? t('hero.headline')` 与 `预览版` 徽章写死在组件内部（与 [架构 Note](../../../notes/implemented/architecture/2026-12-20-session-fusion-and-matter-projection.md) 第 5 条一致）。
+   - 证据：`@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/EmptyHero.tsx:151-159` 仅开放 `conversation.hero.brand.mark`，标题文本 `headline ?? t('hero.headline')` 与 `预览版` 徽章写死在组件内部（与 [架构 Note](../../../../notes/implemented/architecture/2026-12-20-session-fusion-and-matter-projection.md) 第 5 条一致）。
    - 影响：不靠脆弱 CSS/MutationObserver 篡改 DOM，留作上游能力提案（见 §6.2）。
 
 ---
@@ -167,16 +167,16 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
   - 生效规则速览：当前 `毛利底线 / 目标毛利 / 高置信门槛` 三个 `tabular-nums` 关键数字。
   - 纯只读快捷动作（零写回）：`↻ 重读账本`、`数据与口径 / 规则与血缘`、`周报节奏`、`打开生意管家设置`、展开「V0.1 只读边界承诺」（只读什么、不碰什么、唯一写入 `快照/`）。
 - **原生 Settings 一级页（`settings.section`, `id: 'deals-butler'`, `order: -5`）**：
-  - 在原生 824×800 Settings 弹窗里提供「生意管家」一级页签（复用既有 [customization-view.ts](../../../packages/dsh-deals-butler/src/client/customization-view.ts) 的只读规则预览与增量 `规则.json` 导出、数据目录核对与只读守卫状态），让老板点开设置先看到自己的经营参数，而不是一排工程开关。
+  - 在原生 824×800 Settings 弹窗里提供「生意管家」一级页签（复用既有 [customization-view.ts](../../../../packages/dsh-deals-butler/src/client/customization-view.ts) 的只读规则预览与增量 `规则.json` 导出、数据目录核对与只读守卫状态），让老板点开设置先看到自己的经营参数，而不是一排工程开关。
   - **预留接缝（Seam #1 & Seam #5，供 Issue 02 纯增量生长）**：左下状态舱数据结构直接按 `LedgerSourceSummary[]` 数组设计（Issue 01 仅 1 项本地目录源，Issue 02 原位扩展为多源列表与 `⚙` / `管理常用资料来源 →`）；Settings 页内预留 `dataSourcesEntrySlot` 入口卡，供 Issue 02 指向独立的第 2 层「常用资料接入」与第 3 层「双视角配置舱」，绝不双头并立。
 - **56px 窄轨态**：收缩为单个 `36×36` 盾牌/账本图标按钮，右上角带 6px 状态小点（绿=实时就绪 / 琥珀=演示或滞后 / 红=缺表或失败），悬停 tooltip 显示完整一行摘要，点击仍可弹出控制浮层。
 
 ### 3.4 区域 3 · 右侧栏（彻底消灭红框）= 「老板伴读工作台 · Executive Companion Dock」
 
-- **第一步：彻底断舍离**。独立壳 [tools/harness.patch.yml](../../../tools/harness.patch.yml) 禁用 `ui-sidebar-terminal` 与 `terminal-controller`，同时去掉 `新建终端` 入口与 `Ctrl+\`` 快捷键。空白会话维持原生 `expanded: false` 默认收起——不让一片空黑框偷走老板 40% 的视野。
+- **第一步：彻底断舍离**。独立壳 [tools/harness.patch.yml](../../../../tools/harness.patch.yml) 禁用 `ui-sidebar-terminal` 与 `terminal-controller`，同时去掉 `新建终端` 入口与 `Ctrl+\`` 快捷键。空白会话维持原生 `expanded: false` 默认收起——不让一片空黑框偷走老板 40% 的视野。
 - **第二步：重构为 3 门专属伴读工作台**（全部走官方 `ctx.sidebarRightTabs.register` + dockkit 原生 2-pane 分屏与浮窗）：
   1. **本单台账（`deals-dossier`）**：自动读取当前会话 `dealsMatter.anchorId`（未锚定时切换为「本周三问速览」），并排展示本单金额、健康度/裁决、红灯明细、可点击原文证据清单、关联逾期回款与同对象历史会话；点任意证据直接原位或分屏切到既有 `deals-evidence` 原文高亮页。
-  2. **报价底线试算台（`deals-sandbox`）**：把已经零依赖验证过的 [sandbox-view.ts](../../../packages/dsh-deals-butler/src/client/sandbox-view.ts)（复用 `quote-core.ts` BigInt 算账内核）原汁原味引入右栏。** killer workflow **：老板在左侧直接粘贴客户微信压价，在右侧拖滑块/改账期与质保年限，0ms 实时看到真实毛利、12% 底线差额与必谈条款，满意后点「**填入左侧对话草稿**」（只预填，绝不自动发送）。
+  2. **报价底线试算台（`deals-sandbox`）**：把已经零依赖验证过的 [sandbox-view.ts](../../../../packages/dsh-deals-butler/src/client/sandbox-view.ts)（复用 `quote-core.ts` BigInt 算账内核）原汁原味引入右栏。** killer workflow **：老板在左侧直接粘贴客户微信压价，在右侧拖滑块/改账期与质保年限，0ms 实时看到真实毛利、12% 底线差额与必谈条款，满意后点「**填入左侧对话草稿**」（只预填，绝不自动发送）。
   3. **原始资料库（`files` + `ui-sidebar-documentpreview`）**：保留原生只读文件树和 Excel/PDF/Word/Markdown 预览，供老板亲眼翻查 `生意管家/` 原表与 L1 会议纪要。
 - **第三步：独立壳定制右栏「开始」导览页（`sidebar.right.tab.guide`）**：
   - 仅在 `shellMode === 'standalone'` 时注册（规避 §2.2 上游缺口 #1），把空洞的指南针换成「当前议题锚点微卡 + 3 张高质感入口卡」（清晰图标、一句话老板价值、无任何终端/开发术语）。
@@ -200,11 +200,11 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 
 ### 4.1 视觉 Craft 与无障碍硬规范
 
-- **100% 跟随宿主主题令牌**：所有容器、文字、边框、语义色只使用 DSH `--dsw-alias-*`（参考 [styles.ts](../../../packages/dsh-deals-butler/src/client/styles.ts)），绝不硬编码浅底黑字或暗底白字，保证暗色（如截图）与浅色模式同样精致。
+- **100% 跟随宿主主题令牌**：所有容器、文字、边框、语义色只使用 DSH `--dsw-alias-*`（参考 [styles.ts](../../../../packages/dsh-deals-butler/src/client/styles.ts)），绝不硬编码浅底黑字或暗底白字，保证暗色（如截图）与浅色模式同样精致。
 - **数字排版纪律**：所有金额、毛利率、基点、滞后天数、红灯数强制 `font-variant-numeric: tabular-nums`，确保卡片对齐与实时试算时不抖动。
 - **边框节制原则**：同一视口内不允许出现超过 2 层实线嵌套框；Hero 卡片采用微弱底色差 + `1px` 低对比度 `--dsw-alias-border-l1` 描绘层级，拒绝「表格线套盒子套胶囊」。
 - **键盘与 Portal 安全**：所有侧栏浮层（绿框 1 `⚡` 菜单、绿框 2 账本控制浮层）必须用 `position: fixed` / Portal 脱离侧栏 `overflow: hidden`；支持 `ArrowUp/Down`、`Escape` 关闭并把焦点精准还给触发按钮；装饰图标统一 `aria-hidden="true"`，纯图标窄轨控件必须提供 `aria-label` 与 tooltip。
-- **React 规则红线**：保持 [session-fusion.ts](../../../packages/dsh-deals-butler/src/client/session-fusion.ts) 的顶层无条件 Hook 纪律，以及 [client/AGENTS.md](../../../packages/dsh-deals-butler/src/client/AGENTS.md) 的零外部依赖与单文件构建约束。
+- **React 规则红线**：保持 [session-fusion.ts](../../../../packages/dsh-deals-butler/src/client/session-fusion.ts) 的顶层无条件 Hook 纪律，以及 [client/AGENTS.md](../../../../packages/dsh-deals-butler/src/client/AGENTS.md) 的零外部依赖与单文件构建约束。
 
 ### 4.2 四种形态 × 六种边界态矩阵
 
@@ -231,13 +231,13 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
    - 为什么会翻车：实码核验 `ui-settings-account/src/client/index.ts:328-352` 与 `ui-account-notifications/src/client/index.ts:18`——粗暴卸载会同时砍掉 DeepSeek OAuth 登录/登出弹窗、过期提醒和 `accountUi` 服务；如果用 `priority: -1` 硬顶掉 `settings.launcher`，用户连账号登录都找不到入口。
    - 正确做法：**默认方案**保留 `... 更多` 账号通道，在其正上方官方 `sidebar.footer.action` 落「账本护盾与状态舱」；仅在用户明确选择「纯 API Key 私有化模式」时，才在 `tools/harness.patch.yml` 成对禁用 `ui-settings-account` + `ui-account-notifications`，让左下自然回退为极其干净的 `⚙ 设置`。
 3. **伪极致 ③：用 CSS / `MutationObserver` 黑魔法改写 `EmptyHero` 的「探索未至之境 预览版」或暴力隐藏 `默认工作区`**
-   - 为什么会翻车：深度耦合上游 DOM 类名与渲染时序，DSH 升级即碎，且违背 [AGENTS.md](../../../AGENTS.md)「按官方边界走」的硬约束。
+   - 为什么会翻车：深度耦合上游 DOM 类名与渲染时序，DSH 升级即碎，且违背 [AGENTS.md](../../../../AGENTS.md)「按官方边界走」的硬约束。
    - 正确做法：不在本仓硬改 DOM，改为向 DSH 上游提交精准、轻量的扩展位提案（见 §6.2）。
 4. **伪极致 ④：在 `cordis.patch.yml` 或共享 profile 里全局禁终端、抢右栏 guide 或改权限默认**
    - 为什么会翻车：会直接打残同一 profile 下开发者的 coding 会话，越界破坏共享环境。
-   - 正确做法：禁用终端、收束 `defaultPreset: read-only` 全部只放在独立壳叠加层 [tools/harness.patch.yml](../../../tools/harness.patch.yml)；客户端接管严格以 `shellMode === 'standalone'` 为门禁。
+   - 正确做法：禁用终端、收束 `defaultPreset: read-only` 全部只放在独立壳叠加层 [tools/harness.patch.yml](../../../../tools/harness.patch.yml)；客户端接管严格以 `shellMode === 'standalone'` 为门禁。
 5. **伪极致 ⑤：在左下绿框浮层塞进「一键修改规则.json」「自动建周报任务」「一键归档所有已结案会话」**
-   - 为什么会翻车：正面击穿 V0.1 只读边界（[read-only-until-v1 Note](../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)）与「绝不自动归档」铁律，也破坏「零心理负担」的信任感。
+   - 为什么会翻车：正面击穿 V0.1 只读边界（[read-only-until-v1 Note](../../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)）与「绝不自动归档」铁律，也破坏「零心理负担」的信任感。
    - 正确做法：浮层内所有写操作仅限导出增量 `规则.json` 文本供人工核对，或预填草稿进会话由老板亲手确认发送。
 
 ---
@@ -246,14 +246,14 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 
 ### 6.1 统一交付序列映射（已合并为顺序 Issue 01 → Issue 02）
 
-原 `Wave 1–3` 全部范围已收拢进 [Issue 01](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（同时预留 Seam #1–#5 接缝），随后由 [Issue 02](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 纯增量接上连接器、混合账本与双视角配置舱（完整契约见 [统一界面演进与 5 条预留接缝契约](../connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)）：
+原 `Wave 1–3` 全部范围已收拢进 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（同时预留 Seam #1–#5 接缝），随后由 [Issue 02](../../settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 纯增量接上连接器、混合账本与双视角配置舱（完整契约见 [统一界面演进与 5 条预留接缝契约](../../../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)）：
 
 | 归属 Issue | 涵盖原阶段 | 改动面与目标 | 关键验证面 |
 |---|---|---|---|
-| **Issue 01** | Wave 1 · 止血去噪（P0） | 仅改独立壳 [tools/harness.patch.yml](../../../tools/harness.patch.yml)：禁用 `ui-sidebar-terminal` + `terminal-controller`，配置 `permission.config.defaultPreset: read-only` 与静态 `🔒 只读保护` | `pnpm probe:overlay` + `pnpm probe:harness` + `pnpm probe:page` + 共享 profile 零影响 |
+| **Issue 01** | Wave 1 · 止血去噪（P0） | 仅改独立壳 [tools/harness.patch.yml](../../../../tools/harness.patch.yml)：禁用 `ui-sidebar-terminal` + `terminal-controller`，配置 `permission.config.defaultPreset: read-only` 与静态 `🔒 只读保护` | `pnpm probe:overlay` + `pnpm probe:harness` + `pnpm probe:page` + 共享 profile 零影响 |
 | **Issue 01** | Wave 2 · 激活双绿框 + Hero 瘦身 + Seam #1/#2/#3/#5 | `sidebar.footer.action`（`LedgerSourceSummary[]` 单源护照，保留 `... 更多`）+ `settings.section`「生意管家」（预留 `dataSourcesEntrySlot`）+ `sidebar.session.action` 分体速启舱 `⊕ 新议题 ｜ ⚡` + Hero 3 卡大号 `tabular-nums` + 分段 `+` 菜单 | `tests/client/` + `probes/v2-page-e2e.ts`（冷启动空态、390px 窄屏、56px 窄轨、浅/深色截图复核） |
 | **Issue 01** | Wave 3 · 伴读工作台 + Seam #4 | `deals-dossier`（预留重授权槽）、`deals-sandbox`（`keepMounted: true` + 4 情景 + BigInt 成本条 + 必谈条款）、`files + ui-sidebar-documentpreview` 原生分屏、独立壳 `sidebar.right.tab.guide`、`deals-evidence` 预留双 Tab/来源头、`dsh-client-resources` / `shortcuts` / `context-menu` | `quote-core.ts` 同源断言 + dockkit 2-pane 分屏实机走查 + 独立反例走查 |
-| **Issue 02** | 混合账本 + 连接器 + 配置舱 | 100% 长在 Seam #1–#5 上：安全引擎升级、L0 映射与冲突仲裁、Layer 1 零黑话增量、Layer 2 常用接入、Layer 3 AI 代配顾问 × 高级控制台 | 见 [Issue 02](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) |
+| **Issue 02** | 混合账本 + 连接器 + 配置舱 | 100% 长在 Seam #1–#5 上：安全引擎升级、L0 映射与冲突仲裁、Layer 1 零黑话增量、Layer 2 常用接入、Layer 3 AI 代配顾问 × 高级控制台 | 见 [Issue 02](../../settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) |
 
 ### 6.2 给 DSH 上游的 2 项精准扩展位提案
 
@@ -264,7 +264,7 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 
 ## 七、5 个关键品味与取舍点（2026-12-21 已全部拍板）
 
-以下 5 项设计选择已于 2026-12-21 确认定稿并固化进 [Issue 01](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) 与 [统一界面演进与 5 条预留接缝契约](../connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)：
+以下 5 项设计选择已于 2026-12-21 确认定稿并固化进 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) 与 [统一界面演进与 5 条预留接缝契约](../../../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)：
 
 | # | 决策点 | 选项 A | 选项 B | 2026-12-21 已拍板结果 |
 |---|---|---|---|---|
@@ -272,7 +272,7 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 | 2 | **绿框 2（左下 `... 更多`）取舍** | 默认保留 `... 更多` 保 DeepSeek OAuth 登录，正上方落「信任与数据源护照」 | 独立壳成对禁用 `ui-settings-account` + `ui-account-notifications`，退回 `⚙ 设置` | **已拍板 A**：保留 `... 更多` 保云账号登录，正上方官方槽位放可扩展「信任与数据源护照」 |
 | 3 | **红框移除后的右栏深度** | 仅禁用终端，让右栏自动直开 `工作区文件` | 升级为「本单台账 + 报价试算台 + 原始资料库」三门伴读工作台 + 独立壳定制导览页 | **已拍板 B**：三门伴读工作台 + 独立壳导览页（`deals-evidence` 预留双 Tab/来源头给 Issue 02） |
 | 4 | **输入框左下 `工作区内修改 ⌄`** | 仅把底层 `defaultPreset` 设为 `read-only`，保留原生下拉 | 底层锁死 `read-only` + 独立壳 `conversation.input.permission` 渲染不可切换的 `🔒 只读保护` 徽标 | **已拍板 B**：锁死 `read-only` + 静态 `🔒 只读保护`（共享 profile 100% 透传） |
-| 5 | **下一步推进方式** | 先产出一份单文件离线可交互 HTML 原型评审手感 | 跳过原型直接拆卡 | **已拍板并完成**：已交付 V4 原型并合流拆出顺序卡 [Issue 01](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)，不合并新原型 |
+| 5 | **下一步推进方式** | 先产出一份单文件离线可交互 HTML 原型评审手感 | 跳过原型直接拆卡 | **已拍板并完成**：已交付 V4 原型并合流拆出顺序卡 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../../settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)，不合并新原型 |
 
 ---
 

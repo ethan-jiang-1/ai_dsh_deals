@@ -34,7 +34,7 @@ const ts = require('typescript') as TsApi
 const ROOT = import.meta.dirname
 const REPO_ROOT = findRepoRoot(ROOT)
 const ENGINE_DIR = path.join(REPO_ROOT, 'packages/dsh-deals-butler/src/engine')
-const V4_PROTO_DIR = path.resolve(ROOT, '../../executive-shell-and-workbench-ux/prototype')
+const V4_PROTO_DIR = path.resolve(ROOT, '../../../_archived/research/executive-shell-and-workbench-ux/prototype')
 const GENERATED_DATA_FILE = path.join(V4_PROTO_DIR, 'generated-data.ts')
 const OUT_HTML = path.join(ROOT, 'hybrid-connectors-prototype.html')
 
