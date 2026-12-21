@@ -3,83 +3,77 @@ status: 等人拍板
 opened: 2026-12-21
 ---
 
-# 连接器 Layer B：真实运行态接线与按户授权接入
+# 连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测
 
 > 立卡：2026-12-21 ｜ 状态：等人拍板 ｜ 类型：Feature ｜ 结论倾向：未定 ｜ 可关闭：否
 
-**问题与期望结果：** [Issue 02（Layer A）](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 已完成只读防火墙加固、混合账本纯内核、Layer 2/3 双视角界面与 21 项零黑话门禁，但 2026-12-21 实码审计确认：真实远端 RPC 接线、运行时远端账本采证与按户授权的 Layer B 试点尚未实现。本卡用于显式跟踪剩余范围，避免活跃研究题在 `0` 张活跃卡状态下悬空。
+**问题与期望结果：** 连接器底座的无外部账号工程部分已全部完成并归档——[Layer A（Issue 02）](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)、[Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) 与 [Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md) 已焊实混合账本映射、`缓存/L0/`+`缓存/L1/` 只读消费、`/deals-butler/evidence` `provenanceHeader`（≤ 32 KiB 截断）、全幅配置中心真实 DSH `0.3.0-rc.4` RPC（`saveServer`/`setServerEnabled`/`removeServer`/`probe`/`connectorAccounts`）及本地只读 Mock MCP 实机探针（`pnpm probe:connector`）。本卡仅保留依赖真实外部账号/环境与用户显式授权的 **Phase B2**，待外部条件就绪后再启动（触发条件见 [triggers.md](../triggers.md)）。
 
 **当前情况：**
-- **已落地（Layer A + Phase B1 + V6.1 配置中心）：**
-  - Layer A（[Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)）：`guard-policy.ts` 只读防火墙加固、默认 `dsh-mcp-client`（`maxInstructionBytes: 1`）、`connector-mapping.ts` 映射/冲突仲裁/SWR、`l1.ts` 别名与封顶内核及红队测试。
-  - Phase B1（[Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md)）：`engine/data.ts` 异构商机表读表、`scan.ts`/`health.ts` 消费 `aliases`/`l1Caps`、`ledger-signature.ts` 纳入映射与策略指纹、`host/index.ts` 输出 `hybridSources`，客户端严格注入 `remote.pluginManager`/`remote.connectors`/`remote.mcpManager`。
-  - V6.1 配置中心（[V6.1 全幅配置中心](../_archived/settled_issues/2026-12-21-v6-1-fullwidth-workspace-config-hub.md)）：Layer 2/3 UI 已整合进独立壳全幅 4 Tab 主面板 `deals-config-hub`（Tab 1 常用资料接入 / Tab 4 高级与 AI 代配）。
-  - Phase B1.5（[Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)）：`deals-config-hub` 按钮全线接入真实 DSH `saveServer`/`removeServer`/`setServerEnabled`/`probe`/`connectorAccounts`、`engine/remote-cache.ts` 受控只读消费 `缓存/L0/` 与 `缓存/L1/` 及真实跨源 BigInt 冲突、`/deals-butler/evidence` 返回带 32 KiB 截断的 `provenanceHeader`，并通过本地只读 Mock MCP Server 隔离 harness 端到端探针 `pnpm probe:connector`（两轮对抗终审 `PASS`）。
-- **本卡保留未落地（Phase B2 — 按户授权与外部企业试点）：**
-  - Tier 1 腾讯文档 Hosted MCP OAuth 与 1 个真实只读 CRM/财务 MCP 试点、Tier 2（飞书/企微/钉钉/腾讯会议）受控只读 MCP 包装（绝不开裸 `bash`）、真实远端 LLM 驱动的隔离版 AI 代配顾问多轮验证、受控 `presets/deals.patch.yml`/profile/凭据写入，以及非信任远端源启用 `schedule` 前的 Prompt Injection 安全评审。
+- **已落地并归档（无需再做）：**
+  - Layer A（[Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)）：只读防火墙加固、默认 `dsh-mcp-client`（`maxInstructionBytes: 1`）、混合账本映射/别名/冲突/SWR/L1 封顶内核及红队测试。
+  - Phase B1（[Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md)）：异构商机表读表、`scan.ts`/`health.ts` 消费 `aliases`/`l1Caps`、基础 DSH RPC 注入。
+  - V6.1 配置中心（[V6.1 全幅配置中心](../_archived/settled_issues/2026-12-21-v6-1-fullwidth-workspace-config-hub.md)）：Layer 2/3 UI 整合进独立壳全幅 4 Tab 主面板 `deals-config-hub`。
+  - Phase B1.5（[Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)）：`deals-config-hub` 全线接活真实 DSH RPC、`缓存/L0/` 与 `缓存/L1/` 只读消费与真实跨源 BigInt 冲突、`/deals-butler/evidence` `provenanceHeader`（≤ 32 KiB 截断）与本地 Mock MCP 实机探针。
+- **本卡保留未开工（Phase B2，外部条件尚未就绪）：**
+  1. **Tier 1 首家真实试点：** 腾讯文档 Hosted MCP OAuth 真实登录 + 1 个真实企业只读 CRM/财务 MCP 端到端只读采证；
+  2. **Tier 2 扩展取舍：** 飞书 / 企微 / 钉钉 / 腾讯会议的受控只读 MCP 包装（绝不开裸 `bash`），或明确 V0.1 暂不做 Tier 2；
+  3. **隔离版 AI 代配顾问真接远端 LLM：** 真实模型多轮配置对话、提案确认与一键撤销验证（需授权新增/修改隔离 preset）；
+  4. **受控写入与定时门：** 针对指定租户/profile 的 `presets/deals.patch.yml` / 凭据写入，以及在非信任远端源叠加 `schedule` 前的 Prompt Injection 专项评审。
 
 **未决问题：**
-- 首家真实租户试点选定的外部账号/只读 MCP 端点清单（仅 Tier 1 腾讯文档 + 1 个只读 MCP，还是包含 Tier 2 受控只读包装）？
-- 是否授权修改 `presets/deals.patch.yml`（及是否允许单独新增物理隔离的「AI 配置助手」preset）？
+- 首家真实租户试点选定的外部账号/只读 MCP 端点清单何时就绪（仅 Tier 1，还是包含 Tier 2 受控只读包装）？
+- 启动时是否授权修改 `presets/deals.patch.yml`（及是否允许新增物理隔离的「AI 配置助手」preset）与指定目标 profile？
 
-**下一步：** 2026-12-21 已按用户授权依次拆出并全部落地归档 **Phase B1** 与 **Phase B1.5**（焊实无外部企业 OAuth 门槛的端到端运行态闭环，见 [Phase B1.5 架构 Note](../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md)）；本卡继续保留 **Phase B2**（真实企业 OAuth 试点、受控 `presets/deals.patch.yml`/profile 写入与远端 `schedule` Prompt Injection 评审）处于 `等人拍板`。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
+**下一步：** 挂起等待外部环境与凭据就绪（已登记至 [triggers.md](../triggers.md)）。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
 
 ## 已知与未决
 
 - **历史 Agent Note 与否决边界核对：**
-  - [连接器接入、混合账本与双视角配置舱 Note](../../notes/implemented/architecture/2026-12-21-connector-intake-hybrid-ledger-and-config-bay.md)：固化了 Layer A 与 Layer B 的分离、两类界面分家、只读防火墙与 `maxInstructionBytes: 1` 约束。
+  - [Phase B1.5 架构 Note](../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md)：确认本地到 DSH RPC、`缓存/L0/`、`provenanceHeader` 与本地 Mock MCP 闭环已焊实，Phase B2 保留按户独立授权门。
+  - [连接器接入、混合账本与双视角配置舱 Note](../../notes/implemented/architecture/2026-12-21-connector-intake-hybrid-ledger-and-config-bay.md)：固化了 Layer A 与 Layer B 分离、两类界面分家、只读防火墙与 `maxInstructionBytes: 1` 约束。
   - [V0.1 只读边界 Note](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)：绝不开裸 CLI / `bash`、不写回 CRM/财务/邮箱、不静默保存明文密钥。
   - 授权正本：[AGENTS.md 操作权限矩阵](../../AGENTS.md#操作权限矩阵)——改 `presets/deals.patch.yml`、写入已有/共享/全局 DSH profile 与创建 `schedule` 均须用户明确授权。
 - **研究依据：** [connector-data-intake-and-hybrid-ledger 题名页](../research/connector-data-intake-and-hybrid-ledger/README.md) · [统一界面演进与 5 条预留接缝契约](../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)。
 
 ## 方案与取舍
 
-为避免把无需授权的工程接线和按户授权的外部凭据混在一张卡里阻塞，建议拆为两段：
+等外部账号、真实只读 MCP 端点与远端 LLM 条件就绪后，按户分步推进 Phase B2：
 
-1. **Phase B1（无企业 OAuth 门槛的运行态真实接线）：**
-   - 客户端接入真实 DSH `ctx.remote.connectors` / `ctx.remote.mcpManager` / `connector.account` Factory（替换内存态干跑，并做好服务缺失时的优雅降级）；
-   - [scan.ts](../../packages/dsh-deals-butler/src/engine/scan.ts) 与 [health.ts](../../packages/dsh-deals-butler/src/engine/health.ts) 接入真实 `aliases` / `caps` 与 `缓存/L0/` 远端拉取落盘语义；
-   - [host/index.ts](../../packages/dsh-deals-butler/src/host/index.ts) 打通远端原文进入 `/deals-butler/evidence` 与 `provenanceHeader` 的只读证据链路（继续严格校验目录越界/符号链接与 `32KB` 非信任边界）。
-2. **Phase B2（按户授权的真实企业连接与配置写入，必须用户按户单独拍板）：**
-   - **Tier 1 首家试点：** 腾讯文档 Hosted MCP OAuth + 1 个真实只读企业 CRM/财务 MCP；
-   - **Tier 2 扩展：** 飞书 / 企微 / 钉钉 / 腾讯会议受控只读 MCP 包装；
-   - **隔离 AI 代配实测：** 真实远端 LLM 驱动的多轮配置对话、提案确认与一键撤销验证；
-   - **受控写入与定时门：** 针对指定租户/profile 的 `presets/deals.patch.yml` / 凭据写入，以及非信任远端源叠加 `schedule` 前的 Prompt Injection 专项评审。
-
-**待拍板选项：**
-- **A：** 先拆出 Phase B1 立为 `待落地`（用隔离 harness 与假/本地 MCP 服务器跑通真 RPC 与 `缓存/L0/` 链路），Phase B2 继续留在本卡等租户凭据。
-- **B：** 整体保持 `等人拍板`，等首家真实租户授权与凭据到位后再统一实施。
-- **C：** 先推进 V6 动态呈现引擎，本卡顺延。
+1. **Tier 1 优先：** 先接入腾讯文档 Hosted MCP OAuth + 1 个真实只读 CRM/财务 MCP，全链路复用既有 `guard-policy.ts` 只读防火墙、`缓存/L0/` 与 `provenanceHeader`；
+2. **隔离 AI 代配实测：** 仅在用户明确授权后，以物理隔离的配置助手 preset（严禁读取业务群聊/邮件/经营原表，只保留 `AI_CONFIG_CONCIERGE_ALLOWLIST`）接入真实远端 LLM；
+3. **Tier 2 与远端 `schedule` 后置门：** Tier 2（飞书/企微/钉钉/腾讯会议）绝不放开裸 `bash`，必须走受控只读包装；任何非信任远端源叠加 `schedule` 前必须单独完成 Prompt Injection 红队评审签收。
 
 ## 逃逸面清单
 
-（开工前按 [逃逸面清单](../methods/escape-surface.md) 逐项细化并补齐实测证据。）
+（Phase B2 获用户授权开工前按 [逃逸面清单](../methods/escape-surface.md) 逐项细化并补齐实测证据。）
 
 | 逃逸面 | 结论 / 证据 |
 |---|---|
-| 合同 | 待核：远端 `aliases` / `caps`、`缓存/L0/` SWR 与 `provenanceHeader` 必须与 `DATA-CONTRACT.md`、`EVIDENCE.md` 同步，禁止影子口径 |
-| 状态 | 待核：远端连接态（未连/授权过期/离线缓存/撤销恢复）必须以真实 RPC 返回为准，不与内存干跑状态分叉 |
-| 边界 | 待核：`l1.ts` 抓取封顶、远端原文 `32KB` 截断、符号链接/路径逃逸及大表单位 `10,000×` 错配拦截 |
-| 多出口 | 待核：首页简报、左下护照计数、`+` 菜单开关、`deals-evidence` 与工具账本卡须共享同一连接态与快照签名 |
-| 信任边界 | 待核：严禁在聊天/overlay/日志落盘明文密钥；严禁放行写动词或裸 `bash`；非信任远端源进 Prompt 前必须走只读防火墙与注入评审 |
-| 漂移 | 待核：远端 schema 变更（Rug-Pull）与本地/云端字段单位漂移须触发待核实降级而非静默升格为结论 |
+| 合同 | 待核：真实外部连接器拉取的字段映射、单位与证据坐标须严格符合 `DATA-CONTRACT.md` 与 `EVIDENCE.md` |
+| 状态 | 待核：真实 OAuth 授权、过期重连、断网回退缓存与撤销恢复状态须与真实远端返回一致 |
+| 边界 | 待核：真实企业大表、外币/单位错配、超大附件与长文本均受既有 `<= 32 KiB`、`l1Caps` 与安全整数边界约束 |
+| 多出口 | 待核：真实远端拉取后首页简报、配置中心、证据抽屉与会话工具账本卡共享同一连接态与 `ledgerSignature` |
+| 信任边界 | 待核：严禁落盘明文密钥、严禁放行写动词或裸 `bash`；隔离 AI 代配禁止读业务内容；远端 `schedule` 须过 Prompt Injection 评审 |
+| 漂移 | 待核：远端 MCP 工具定义变更（Rug-Pull）触发 `toolCatalogHash` 暂停；远端金额/阶段差异并列展示不覆写 |
 
 ## 验收标准
 
-- （待用户拍板拆分 A/B/C 后冻结最终判据；基线要求如下：）
-- Phase B1：客户端不再依赖内存假状态，`remote.connectors` / `remote.mcpManager` / `connector.account` 在隔离 harness 中走真实 RPC 并支持缺服务降级；`scan.ts` / `health.ts` 消费 `aliases` / `caps` 与 `缓存/L0/`；`/deals-butler/evidence` 返回带 `provenanceHeader` 的远端只读原文并有越界/符号链接负测。
-- Phase B2：获用户按户授权后，完成 Tier 1（腾讯文档 + 1 个只读 CRM/财务 MCP）端到端只读采证、真实远端 LLM 多轮 AI 代配验证，以及远端源 `schedule` 的 Prompt Injection 专项评审签收。
-- 全程守住 `pnpm check`、相关探针与只读/零明文密钥防线。
+- 获用户按户授权且外部账号/端点就绪后：
+  1. 完成 Tier 1（腾讯文档 Hosted MCP OAuth + 1 个真实只读 CRM/财务 MCP）端到端只读采证与实机验证；
+  2. 完成隔离版 AI 代配顾问真实远端 LLM 多轮配置对话、提案确认、试拉验数与一键撤销验证（并验证无法读取业务群聊/邮件）；
+  3. 完成非信任远端源叠加 `schedule` 前的 Prompt Injection 专项评审签收（若启用）；
+  4. 全程守住 `pnpm check`、相关探针及只读/零明文密钥防线。
 
 ## 落地记录
 
-（等人拍板，尚未开工。）
+（等待外部环境、账号与用户授权就绪，尚未开工；触发条件见 [triggers.md](../triggers.md)。）
 
 ## 反例走查
 
-（等人拍板，尚未开工。）
+（等待开工后由独立非实现者执行。）
 
 ## 关闭条件
 
-- 用户拍板并完成本卡最终保留范围（若拆分 B1，本卡仅在 B2 全部交付或明确转入归档/叫停时关闭）；
+- 外部条件就绪并经用户授权完成 Phase B2 交付（或由用户明确裁决永久不做/叫停归档）；
 - 满足 `## 验收标准` 并补齐 `json issue-evidence`、六格 `## 逃逸面清单`、`## 反例走查` 与 `审查：通过`（或按规写明跳过理由）。
