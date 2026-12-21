@@ -11,6 +11,7 @@
 | [backlog.ts](backlog.ts) | backlog 形状、状态、索引链接与活跃 issue 索引表镜像、活跃 bug 索引只能链接活跃卡、`待落地` 的 `## 落地记录`、`已结` 的 `json issue-evidence`/`审查：`、bug 的 `修复就绪` 章节/`授权：`、`fix-evidence`、`已修` 的 `审查：`、BUG 取号 |
 | [module-specifiers.ts](module-specifiers.ts) | 静态 import/export、side-effect import、字面量 dynamic import 与 require 的模块说明符扫描 |
 | [test-architecture.ts](test-architecture.ts) | 测试架构 3.0 单一规则源：封禁 `tests/repro` / `_backlog/repro` / `_backlog/bugs/_repro`、校验 `knownBug('BUG-NNN')` 仅绑定活跃 bug 卡、禁止新建 `bugfix`/`hunt`/`repro`/`vN` 批次命名测试文件（闭集白名单豁免既有历史文件） |
+| [verification-current.ts](verification-current.ts) | 当前验证记录 freshness：`docs/verification/current-verification.json` 的 `sourceDigest` 必须覆盖当前源码/测试/门禁/探针/配置；源码变而记录未复跑就红。`--print` 输出当前 digest |
 | [gate-negative.ts](gate-negative.ts) | 在临时副本里变异 ROADMAP 计数、根 AGENTS 行数、外部 import、agent-instructions 挂载、合同账 anchor/指纹/无证据条款、issue 逃逸面硬门、`check:runtime` 接线，并验证遗留 JS 源文件、无 type 段测试、禁用 `tests/repro/`、新批次命名测试、归档卡残留 `knownBug()`、非归档文档死链会被拒绝（需先 `pnpm install`）；backlog/notes 反例在 `tests/checks/` 用合成夹具 |
 
 入口来自根 `package.json`：`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`；日常完整本地门禁用 `pnpm check`（typecheck + test + verify + gate-negative）。首次运行先 `pnpm install` 取 TypeScript、YAML 与 React/ReactDOM 依赖。本目录只做静态/源目录检查，不跑安装后的真实 harness；真实 preset/skill/工具发现由 [`pnpm probe:harness`](../probes/README.md) 负责，页面渲染由 [`pnpm probe:page`](../probes/README.md) 负责。
@@ -64,3 +65,11 @@
 - **Bad inputs：** 存在 `tests/repro` / `_backlog/repro` / `_backlog/bugs/_repro`；`tests/` 或 `probes/` 残留非活跃卡的 `knownBug('BUG-NNN')`；新建 `bugfix`/`hunt`/`repro`/`vN` 批次命名测试文件；非归档文档链接 `tests/repro/`；活跃或新归档卡把 `tests/repro/` 写入 `fix-evidence.guard.path`。
 - **Legacy exit：** 既有 15 个批次命名测试文件列入闭集白名单；`_backlog/_archived/` 中不可变历史文档的 `tests/repro/` 链接及 14 张历史卡（`BUG-066`、`BUG-078`–`085`、`BUG-087`–`091`）的 `guard.path` 仅在归档区豁免。
 - **Proof：** `tests/checks/test-architecture.contract.test.ts`（3 项）+ `gate-negative` 新增 4 条变异。
+
+### 当前验证 freshness 门（2026-12-22）
+
+- **Authority：** `docs/verification/current-verification.json` 的 `schema` / `command` / `exit` / `verifiedAt` / `sourceDigest`；owner = `checks/verification-current.ts`。
+- **Readers：** `checks/verify.ts`、`pnpm verification:digest`、`tests/checks/verification-current.contract.test.ts`、`gate-negative`。
+- **Bad inputs：** 文件缺失、JSON 畸形、非 `pnpm check:full`、`exit` 非 0、`verifiedAt` 非日期、digest 非 64 位十六进制、digest 与当前源码/测试/工具/门禁/探针/基准/包配置不一致。
+- **Legacy exit：** 无；历史 `VERIFICATION.md` 段落不参与 freshness，活跃区只认这一份机器可读记录。
+- **Proof：** `tests/checks/verification-current.contract.test.ts`（改源码后拒绝旧记录）；`gate-negative` 的 digest 变异；`pnpm verification:digest` 为更新入口。

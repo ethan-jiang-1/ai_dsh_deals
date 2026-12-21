@@ -49,3 +49,29 @@ test('host snapshot includes ledgerSignature and shellMode and registers zero-de
   assert.equal(body.shellMode, 'standalone')
   assert.match(String(body.ledgerSignature ?? ''), /^[0-9a-f]{16}$/)
 })
+
+test('projection registration rejection names deals-butler, the projection key and the cause instead of being swallowed', async () => {
+  const warnings: string[] = []
+  const ctx = {
+    logger: { warn: (message: string) => warnings.push(message) },
+    effect(fn: any) { return fn() },
+    inject(services: string[], cb: (c: any) => void) {
+      if (services.includes('sessionProjections')) cb(ctx)
+    },
+    sessionProjections: {
+      register(def: any) {
+        if (def.key === 'dealsMatter') return Promise.reject(new Error('projection store offline'))
+        return Promise.resolve({ dispose: async () => {} })
+      },
+    },
+    webServer: {
+      register() { return () => {} },
+    },
+  }
+  apply(ctx as any, { dataDir: DEMO, demo: true } as any)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(
+    warnings.some((message) => message.includes('deals-butler') && message.includes('dealsMatter') && message.includes('projection store offline')),
+    `expected a diagnostic naming plugin, key and cause; got ${JSON.stringify(warnings)}`,
+  )
+})

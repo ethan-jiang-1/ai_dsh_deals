@@ -4,9 +4,9 @@
 
 | 文件 | 作用 |
 |---|---|
-| [harness.ts](harness.ts) | 建/启动独立 harness：默认 `runtime/harness-home` + 专用 `business-butler` profile，只读继承 `~/.dsh` 默认模型/凭据，不触碰全局 DSH profile |
+| [harness.ts](harness.ts) | 建/启动独立 harness：默认 `runtime/harness-home` + 专用 `business-butler` profile；默认不读 `~/.dsh`，只有显式 `--inherit-default-model` 才继承最小 provider 凭据，不触碰全局 DSH profile |
 | [pnpm-store.ts](pnpm-store.ts) | harness 与探针共用的 pnpm store 固定：`pnpm_config_store_dir=<repo>/.pnpm-store`，沙箱内外一致 |
-| [default-model-inherit.ts](default-model-inherit.ts) | 只读提取 `~/.dsh` 的默认模型、provider 与非宿主认证凭据到隔离 home，外部 provider 以纯文件 host-only 副本暂存挂载并锁定只读开关 |
+| [default-model-inherit.ts](default-model-inherit.ts) | 显式 opt-in 时只读提取 `~/.dsh` 当前默认 provider 的模型/配置与最小凭据引用到隔离 home；外部 provider 以纯文件 host-only 副本暂存挂载并锁定只读开关 |
 | [harness.patch.yml](harness.patch.yml) | `start` 叠加的 DSH 配置层：关闭 `ui-settings-models` 的首次自动登录引导、禁用开发者 `ui-trajectory` 与终端，锁定独立壳默认只读 |
 | [demo.ts](demo.ts) | 用 `deals-workspace/生意管家/` 在终端打印三问结果 |
 | [metrics.ts](metrics.ts) | 只读汇总人工验收记录：显式 `--input` 的 JSON 数组；不自动记录、不读默认目录、不写文件 |

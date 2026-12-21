@@ -63,6 +63,15 @@ export function redactToken(text: string): string {
   return String(text).replace(/token=[^\s&"'<>]+/g, 'token=<redacted>')
 }
 
+/**
+ * A page unmount may abort its own in-flight snapshot fetch. Chrome reports
+ * that as net::ERR_ABORTED with canceled=true; it is not a failed API call.
+ * Real transport failures remain visible to the probe.
+ */
+export function isClientAbortedRequest(errorText: unknown, canceled?: unknown): boolean {
+  return canceled === true || String(errorText ?? '') === 'net::ERR_ABORTED'
+}
+
 const FORBIDDEN_MESSAGE = '页面返回 403 forbidden：DSH Web 的 Host/Origin 请求来源校验拒绝了这次请求，不是生意管家插件报错。'
   + '启动 URL 的跨站/同站入口应由 host 的 same-origin bootstrap 处理（聊天里点 URL 或地址栏直开都应到首屏）；'
   + '现在仍看到 forbidden 说明入口回归：请用 pnpm probe:firefox-link --url 复核，停掉旧实例后重新 pnpm harness setup / pnpm start，'

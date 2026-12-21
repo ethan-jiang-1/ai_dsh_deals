@@ -27,7 +27,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { diagnoseAccessFailure, parsePageProbeOptions, redactToken } from './page-diagnostics.ts'
+import { diagnoseAccessFailure, isClientAbortedRequest, parsePageProbeOptions, redactToken } from './page-diagnostics.ts'
 import { findChromePath, REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted } from './runtime-fixture.ts'
 
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
@@ -169,7 +169,9 @@ async function main() {
     if (message.method === 'Network.loadingFailed') {
       const url = requestUrls.get(message.params?.requestId)
       if (typeof url === 'string' && url.includes('/deals-butler/')) {
-        networkFailures.push({ url, error: message.params?.errorText ?? 'unknown' })
+        if (!isClientAbortedRequest(message.params?.errorText, message.params?.canceled)) {
+          networkFailures.push({ url, error: message.params?.errorText ?? 'unknown' })
+        }
       }
     }
   }

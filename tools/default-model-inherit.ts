@@ -361,10 +361,20 @@ function shouldSkipRecordKey(key: string): boolean {
   return SKIPPED_RECORD_PREFIXES.some((prefix) => key.startsWith(prefix))
 }
 
+interface CredentialSelection {
+  readonly refs: ReadonlySet<string>
+  readonly recordKeys: ReadonlySet<string>
+  readonly recordScopes: ReadonlySet<string>
+}
+
 function syncCredentialsReadOnly(
   sourceDshHome: string,
   targetHome: string,
+  selection: CredentialSelection,
 ): { syncedRefCount: number; syncedRecordCount: number } {
+  if (selection.refs.size === 0 && selection.recordKeys.size === 0 && selection.recordScopes.size === 0) {
+    return { syncedRefCount: 0, syncedRecordCount: 0 }
+  }
   const srcPath = join(sourceDshHome, '.credentials.yaml')
   if (!existsSync(srcPath)) return { syncedRefCount: 0, syncedRecordCount: 0 }
 
@@ -380,8 +390,16 @@ function syncCredentialsReadOnly(
   const srcRefs = isPlainObject(srcDoc.refs) ? srcDoc.refs : {}
   const srcRecords = isPlainObject(srcDoc.records) ? srcDoc.records : {}
 
-  const refEntries = Object.entries(srcRefs).filter(([, v]) => typeof v === 'string' && v.length > 0)
-  const recordEntries = Object.entries(srcRecords).filter(([k]) => !shouldSkipRecordKey(k))
+  const refEntries = Object.entries(srcRefs)
+    .filter(([k, v]) => selection.refs.has(k) && typeof v === 'string' && v.length > 0)
+  const recordEntries = Object.entries(srcRecords).filter(([k]) => {
+    if (shouldSkipRecordKey(k)) return false
+    if (selection.recordKeys.has(k)) return true
+    for (const scope of selection.recordScopes) {
+      if (k.startsWith(`${scope}/`)) return true
+    }
+    return false
+  })
   if (refEntries.length === 0 && recordEntries.length === 0) {
     return { syncedRefCount: 0, syncedRecordCount: 0 }
   }
@@ -417,6 +435,22 @@ function syncCredentialsReadOnly(
   return {
     syncedRefCount: refEntries.length,
     syncedRecordCount: recordEntries.length,
+  }
+}
+
+/** Collect credential reference names named by apiKeyEnv fields in copied config. */
+function collectApiKeyEnvRefs(value: unknown, out: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectApiKeyEnvRefs(item, out)
+    return
+  }
+  if (!isPlainObject(value)) return
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'apiKeyEnv' && typeof child === 'string' && child.trim() !== '') {
+      out.add(child.trim())
+      continue
+    }
+    collectApiKeyEnvRefs(child, out)
   }
 }
 
@@ -470,21 +504,35 @@ export function prepareInheritedModelOverlay({
     ? defaultCfg.reasoningEffort.trim()
     : undefined
 
-  const piAiProviders = isPlainObject(entriesById.get('llm-pi-ai')?.config?.providers)
-    ? Object.keys(entriesById.get('llm-pi-ai')!.config!.providers as Record<string, unknown>)
-    : []
-
-  const credCounts = syncCredentialsReadOnly(sourceDshHome, targetHome)
+  const piConfig = entriesById.get('llm-pi-ai')?.config
+  const piProviders = isPlainObject(piConfig?.providers) ? piConfig.providers : undefined
+  const selectedPiProvider = provider !== undefined && piProviders !== undefined && isPlainObject(piProviders[provider])
 
   let externalPlugin: ReturnType<typeof discoverExternalProviderPlugin> = null
-  if (provider && !BUILTIN_PROVIDERS.has(provider) && !piAiProviders.includes(provider)) {
+  if (provider && !BUILTIN_PROVIDERS.has(provider) && !selectedPiProvider) {
     externalPlugin = discoverExternalProviderPlugin(profileDir, provider)
   }
 
   const overlayEntries: PatchEntry[] = []
-  for (const id of ['llm-pi-ai', 'llm-deepseek', 'llm-deepseek-account', 'agent-default-model']) {
-    const entry = entriesById.get(id)
+  const defaultEntryForOverlay = entriesById.get('agent-default-model')
+  if (defaultEntryForOverlay) overlayEntries.push(defaultEntryForOverlay)
+  if (provider === 'deepseek-official') {
+    const entry = entriesById.get('llm-deepseek')
     if (entry) overlayEntries.push(entry)
+  } else if (provider === 'deepseek-account') {
+    const entry = entriesById.get('llm-deepseek-account')
+    if (entry) overlayEntries.push(entry)
+  } else if (selectedPiProvider && provider !== undefined) {
+    const piEntry = entriesById.get('llm-pi-ai')!
+    overlayEntries.push({
+      ...(piEntry.id ? { id: piEntry.id } : {}),
+      ...(piEntry.name ? { name: piEntry.name } : {}),
+      ...(piEntry.disabled !== undefined ? { disabled: piEntry.disabled } : {}),
+      config: {
+        ...piEntry.config,
+        providers: { [provider]: piProviders![provider] },
+      },
+    })
   }
 
   if (externalPlugin) {
@@ -522,18 +570,37 @@ export function prepareInheritedModelOverlay({
   }
 
   if (overlayEntries.length === 0) {
-    const enabled = credCounts.syncedRefCount > 0 || credCounts.syncedRecordCount > 0
     return {
-      enabled,
+      enabled: false,
       overlayPath: null,
-      summary: {
-        ...credCounts,
-      },
+      summary: { syncedRefCount: 0, syncedRecordCount: 0 },
     }
   }
 
+  const credentialRefs = new Set<string>()
+  collectApiKeyEnvRefs(overlayEntries, credentialRefs)
+  if (provider === 'deepseek-official' && credentialRefs.size === 0) {
+    credentialRefs.add('DEEPSEEK_API_KEY')
+  }
+  const recordKeys = new Set<string>()
+  const recordScopes = new Set<string>()
+  if (provider === 'deepseek-account') recordScopes.add('deepseek-account-platform')
+  if (selectedPiProvider && provider !== undefined) recordKeys.add(`llm-pi-ai/${provider}`)
+  if (externalPlugin) {
+    if (provider !== undefined) {
+      recordScopes.add(provider)
+      recordKeys.add(`llm-pi-ai/${provider}`)
+    }
+    recordScopes.add(externalPlugin.entryId)
+  }
+  const credCounts = syncCredentialsReadOnly(sourceDshHome, targetHome, {
+    refs: credentialRefs,
+    recordKeys,
+    recordScopes,
+  })
+
   const overlayPath = join(targetHome, 'inherited-model.patch.yml')
-  const header = '# Generated read-only from ~/.dsh for isolated deals-butler harness.\n# Do not commit or edit manually; pass --no-inherit-model to disable.\n'
+  const header = '# Generated from ~/.dsh after explicit --inherit-default-model opt-in.\n# Copies only the selected provider credential references; do not commit or edit manually.\n'
   writeFileAtomicPrivate(overlayPath, header + stringifyYaml(overlayEntries))
 
   return {

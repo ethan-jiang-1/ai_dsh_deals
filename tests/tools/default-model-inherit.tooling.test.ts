@@ -172,7 +172,7 @@ test('discovers external LLM provider plugin (e.g. dsh-agy-link) as host-only fi
   }
 })
 
-test('merges refs and non-host-auth records into target .credentials.yaml with 0600 mode, preserves target browser auth, and never modifies source or leaks secrets', () => {
+test('deepseek-official copies only its referenced API key, skips unrelated refs/records and host auth, preserves target auth, and never leaks secrets', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-inherit-creds-'))
   const sourceHome = join(root, 'src-dsh')
   const targetHome = join(root, 'target-dsh')
@@ -219,21 +219,168 @@ records:
       sourceProfile: 'web',
     })
     assert.equal(result.enabled, true)
-    assert.equal(result.summary.syncedRefCount, 2)
+    assert.equal(result.summary.syncedRefCount, 1)
+    assert.equal(result.summary.syncedRecordCount, 0)
     assert.equal(JSON.stringify(result).includes(SECRET), false, 'summary must never leak secret values')
 
     const mergedPath = join(targetHome, '.credentials.yaml')
     assert.equal((statSync(mergedPath).mode & 0o777), 0o600)
     const merged = parseYaml(readFileSync(mergedPath, 'utf8')) as any
     assert.equal(merged.refs.DEEPSEEK_API_KEY, SECRET)
-    assert.equal(merged.refs.OPENROUTER_API_KEY, 'or-secret-value-111')
+    assert.equal(merged.refs.OPENROUTER_API_KEY, undefined)
     assert.equal(merged.refs.EXISTING_LOCAL_KEY, 'local-keep')
     assert.equal(merged.records['host-authentication-token/device-credentials-target']?.token, 'target-host-token')
     assert.equal(merged.records['client-connection/browser-session']?.secret, 'target-browser-secret')
     assert.equal(merged.records['host-authentication-token/device-credentials-src'], undefined)
     assert.equal(merged.records['client-remote-connection/browser-session'], undefined)
-    assert.equal(merged.records['llm-pi-ai/oauth-demo']?.access, 'oauth-tok')
+    assert.equal(merged.records['llm-pi-ai/oauth-demo'], undefined)
+    assert.equal(merged.records['deepseek-account-platform/default'], undefined)
     assert.equal(readFileSync(join(sourceHome, '.credentials.yaml'), 'utf8'), srcCreds, 'source .credentials.yaml must remain untouched')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('deepseek-account copies only its account grant records and no API-key refs or unrelated records', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-account-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  try {
+    mkdirSync(webDir, { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-account
+    model: deepseek-flash
+- id: llm-deepseek-account
+  name: '@deepseek-ai/dsh-llm-deepseek-account'
+`)
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), `version: 1
+refs:
+  DEEPSEEK_API_KEY: sk-unused-by-account
+records:
+  deepseek-account-platform/default:
+    kind: grant
+    payload:
+      token: account-token
+  deepseek-account-platform/device:
+    kind: grant
+    payload:
+      id: device-id
+  llm-pi-ai/oauth-demo:
+    kind: grant
+    payload:
+      token: pi-oauth
+  host-authentication-token/device-credentials-src:
+    kind: grant
+    payload:
+      token: host-auth
+`)
+    const result = prepareInheritedModelOverlay({ targetHome, sourceDshHome: sourceHome, sourceProfile: 'web' })
+    assert.equal(result.enabled, true)
+    assert.equal(result.summary.syncedRefCount, 0)
+    assert.equal(result.summary.syncedRecordCount, 2)
+    const merged = parseYaml(readFileSync(join(targetHome, '.credentials.yaml'), 'utf8')) as any
+    assert.equal(merged.refs.DEEPSEEK_API_KEY, undefined)
+    assert.equal(merged.records['deepseek-account-platform/default']?.kind, 'grant')
+    assert.equal(merged.records['deepseek-account-platform/device']?.kind, 'grant')
+    assert.equal(merged.records['llm-pi-ai/oauth-demo'], undefined)
+    assert.equal(merged.records['host-authentication-token/device-credentials-src'], undefined)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('pi-ai selection narrows the providers map and copies only that provider ref and OAuth record', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-pi-allowlist-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  try {
+    mkdirSync(webDir, { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: custom-gw
+    model: gw-fast
+- id: llm-pi-ai
+  name: '@deepseek-ai/dsh-llm-pi-ai'
+  config:
+    providers:
+      custom-gw:
+        apiKeyEnv: CUSTOM_GW_KEY
+        api: openai-completions
+        baseURL: https://gw.example.com/v1
+      other-gw:
+        apiKeyEnv: OTHER_GW_KEY
+        api: openai-completions
+        baseURL: https://other.example.com/v1
+`)
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), `version: 1
+refs:
+  CUSTOM_GW_KEY: custom-secret
+  OTHER_GW_KEY: other-secret
+  UNUSED_KEY: unused-secret
+records:
+  llm-pi-ai/custom-gw:
+    kind: grant
+    payload:
+      token: custom-oauth
+  llm-pi-ai/other-gw:
+    kind: grant
+    payload:
+      token: other-oauth
+  mcp-client/foo:
+    kind: grant
+    payload:
+      token: mcp-token
+`)
+    const result = prepareInheritedModelOverlay({ targetHome, sourceDshHome: sourceHome, sourceProfile: 'web' })
+    assert.equal(result.enabled, true)
+    assert.equal(result.summary.syncedRefCount, 1)
+    assert.equal(result.summary.syncedRecordCount, 1)
+    const overlay = parseYaml(readFileSync(result.overlayPath!, 'utf8')) as any[]
+    const piRow = overlay.find((entry) => entry.id === 'llm-pi-ai')
+    assert.deepEqual(Object.keys(piRow?.config?.providers ?? {}), ['custom-gw'])
+    const merged = parseYaml(readFileSync(join(targetHome, '.credentials.yaml'), 'utf8')) as any
+    assert.equal(merged.refs.CUSTOM_GW_KEY, 'custom-secret')
+    assert.equal(merged.refs.OTHER_GW_KEY, undefined)
+    assert.equal(merged.refs.UNUSED_KEY, undefined)
+    assert.equal(merged.records['llm-pi-ai/custom-gw']?.kind, 'grant')
+    assert.equal(merged.records['llm-pi-ai/other-gw'], undefined)
+    assert.equal(merged.records['mcp-client/foo'], undefined)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('credentials are not copied when there is no selected default provider', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-no-provider-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  try {
+    mkdirSync(join(sourceHome, 'profiles', 'web'), { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), `version: 1
+refs:
+  DEEPSEEK_API_KEY: sk-not-selected
+records:
+  deepseek-account-platform/default:
+    kind: grant
+    payload:
+      token: not-selected
+`)
+    const result = prepareInheritedModelOverlay({ targetHome, sourceDshHome: sourceHome, sourceProfile: 'web' })
+    assert.equal(result.enabled, false)
+    assert.equal(result.overlayPath, null)
+    assert.equal(result.summary.syncedRefCount, 0)
+    assert.equal(result.summary.syncedRecordCount, 0)
+    assert.equal(existsSync(join(targetHome, '.credentials.yaml')), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

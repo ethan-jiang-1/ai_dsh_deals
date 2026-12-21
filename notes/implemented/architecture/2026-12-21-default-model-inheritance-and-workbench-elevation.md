@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 2026-12-22 更新：模型与凭据继承已改为显式 opt-in + 最小 allowlist，见 [新 Note](2026-12-22-model-credential-inheritance-opt-in.md)。下文第 1 条保留为历史决定，不再描述当前默认行为。
+
 ## Problem
 
 独立生意管家壳（`pnpm start`）在日常体验里暴露了三处明显短板：

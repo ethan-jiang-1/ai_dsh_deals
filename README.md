@@ -36,6 +36,9 @@
 需要已安装的 DSH（当前验证版本读 [current-dsh.json](docs/verification/current-dsh.json)，安装门槛见包清单的 `engines.dsh`）与对应的 Node 要求；本机命令行可用 `pnpm`。源码是 TypeScript，先安装根依赖（构建用 TypeScript，运行时插件无外部依赖）：
 
 ```sh
+# 0. 若尚未安装 DSH（当前验证版本 0.3.0-rc.4）
+npm install --global @deepseek-ai/dsh@0.3.0-rc.4
+
 pnpm install
 
 # 1. 建一个专用 harness：本地 DSH_HOME + 专用 profile + 本仓插件（首次）
@@ -47,11 +50,11 @@ pnpm start
 
 `pnpm harness setup` 与 `pnpm start` 都会先 `pnpm build`。若直接运行 `node tools/harness.ts`，请先自己跑 `pnpm build`。手写源码、测试、工具和探针只收 `.ts`/`.d.ts`；DSH 插件要加载的 JS 是 `lib/` 构建产物，不提交、不手改。
 
-`start` 是前台长驻 Web 服务；默认不打开浏览器，只打印本机 URL。**给用户的启动只出 URL，由用户自己选择打开**：用 `pnpm start`，不要加 `--open`（只有用户当次明确要求才自动打开）。自动化请放后台或另一个终端。它默认用系统分配的空闲端口，不抢占本机其他 DSH 的端口；需要固定端口时用 `pnpm start --port <port>`。默认 harness 在 `runtime/harness-home/`，有自己的 `DSH_HOME` 与 `business-butler` profile，不触碰全局 profile；`start` 未设 `DEALS_DATA_DIR` 时指向仓库演示目录。看真实数据设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。复用自己 DSH home 的登录态需用户明确授权并指定专用 profile；`web`/`desktop`/`sdk` 等 shipped profile 始终拒绝。更多安装、排障与回退见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
+`start` 是前台长驻 Web 服务；默认不打开浏览器，只打印本机 URL。**给用户的启动只出 URL，由用户自己选择打开**：用 `pnpm start`，不要加 `--open`（只有用户当次明确要求才自动打开）。自动化请放后台或另一个终端。它默认用系统分配的空闲端口，不抢占本机其他 DSH 的端口；需要固定端口时用 `pnpm start --port <port>`。默认 harness 在 `runtime/harness-home/`，有自己的 `DSH_HOME` 与 `business-butler` profile，不触碰全局 profile；`start` 未设 `DEALS_DATA_DIR` 时指向仓库演示目录。看真实数据设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。默认不读取 `~/.dsh` 的凭据；只有显式 `--inherit-default-model`（或 `DEALS_INHERIT_DEFAULT_MODEL=1`）才按最小 allowlist 只读继承当前默认模型 provider 的凭据引用到隔离 home，`--no-inherit-model` 优先。把插件装进已有/共享/全局 profile 仍需用户明确授权；`web`/`desktop`/`sdk` 等 shipped profile 始终拒绝。更多安装、排障与回退见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
 
 把打印的 URL 交出去之前，先跑 `pnpm probe:page --url '<完整 URL>'` 验证这个实际实例的首屏；它不另起 harness，token 不落盘、日志脱敏。启动 URL 从聊天里点（同站/跨站）或地址栏直开都应到「生意管家」首屏：host 的 same-origin bootstrap 处理 token 入口的跨站标记。若页面只有 `forbidden`，那是回归（DSH Host/Origin fence，不是插件报错），用 `pnpm probe:firefox-link --url '<完整 URL>'` 复现并报告。
 
-harness 的 `start` 会叠加 `tools/harness.patch.yml`，不自动弹出模型登录引导；打开修复后的 URL 首屏就是「本周三问」首页。要跑模型会话仍在设置里登录或配置 API key。更新插件文件后先重跑 `pnpm harness setup`（会重新安装本包），再重启 harness。
+harness 的 `start` 会叠加 `tools/harness.patch.yml`，不自动弹出模型登录引导；打开修复后的 URL 首屏就是「本周三问」首页。默认不继承 `~/.dsh` 登录态；要跑模型会话请在设置里登录或配置 API key（显式 `--inherit-default-model` 时才按最小 allowlist 继承当前默认 provider）。更新插件文件后先重跑 `pnpm harness setup`（会重新安装本包），再重启 harness。
 
 打开终端打印的本机 URL；首屏是「生意管家」首页，侧栏也能切换。新建会话时 Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
 

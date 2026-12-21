@@ -61,9 +61,11 @@ function copyPackage() {
   const manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'))
   const entries = Array.isArray(manifest.files) ? manifest.files : []
   if (entries.length === 0) fail('package.json 的 files 为空，无法确定发布内容')
+  const excluded = entries.filter((entry: any) => typeof entry === 'string' && entry.startsWith('!')).map((entry: string) => entry.slice(1))
   mkdirSync(target, { recursive: true })
   copyFileSync(join(source, 'package.json'), join(target, 'package.json'))
   for (const entry of entries) {
+    if (typeof entry === 'string' && entry.startsWith('!')) continue
     if (entry === 'locale/*.json') {
       const localeDir = join(source, 'locale')
       mkdirSync(join(target, 'locale'), { recursive: true })
@@ -88,6 +90,10 @@ function copyPackage() {
       mkdirSync(dirname(to), { recursive: true })
       copyFileSync(from, to)
     }
+  }
+  for (const entry of excluded) {
+    const to = join(target, entry)
+    if (existsSync(to)) rmSync(to, { recursive: true, force: true })
   }
   return manifest
 }

@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "verifiedAt": "2026-12-22",
+  "command": "pnpm check:full",
+  "exit": 0,
+  "dsh": "0.3.0-rc.4",
+  "node": "24.23.0",
+  "sourceDigest": "1a70df8463d7b0f55ff0a7f44069e720fcf0a25cd2494e81e404f5ea508f80a8"
+}

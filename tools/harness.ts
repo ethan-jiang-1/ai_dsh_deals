@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { repoPnpmStoreEnv } from './pnpm-store.ts'
+import { shouldInheritDefaultModel } from './harness-inherit-policy.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const pluginDir = join(repoRoot, 'packages', 'dsh-deals-butler')
@@ -21,7 +22,7 @@ const reservedProfiles = new Set(['web', 'headless', 'acp', 'sdk', 'sdk-preset',
 function usage() {
   console.log(`Usage:
   node tools/harness.ts setup [--profile <name>] [--home <dir>] [--reuse-existing]
-  node tools/harness.ts start [--profile <name>] [--home <dir>] [--port <port>] [--open] [--no-inherit-model] [--inherit-default-model]
+  node tools/harness.ts start [--profile <name>] [--home <dir>] [--port <port>] [--open] [--inherit-default-model] [--no-inherit-model]
 
 setup  Create the dedicated harness profile (from the shipped web template)
        and install this workspace's plugin into it. Refuses to replace an
@@ -32,10 +33,10 @@ start  Start that dedicated harness. Uses an OS-assigned free port unless
        --port is passed, so another DSH Web UI can keep its port. It prints
        the URL without opening a browser; pass --open to open the default
        browser. Applies tools/harness.patch.yml to keep the landing view clear
-       of automatic model-credential onboarding. Default isolated starts under
-       runtime/harness-home/ inherit default model/provider config read-only
-       from ~/.dsh; pass --no-inherit-model (or DEALS_INHERIT_DEFAULT_MODEL=0)
-       to disable, or --inherit-default-model for a custom --home.
+       of automatic model-credential onboarding. Model/provider inheritance
+       from ~/.dsh is opt-in: pass --inherit-default-model (or set
+       DEALS_INHERIT_DEFAULT_MODEL=1) to copy only the selected provider's
+       credential references; --no-inherit-model always wins.
 
 Defaults: profile=${defaultProfile}, home=${defaultHome}
 The default home is isolated under this repository; re-running setup there
@@ -228,9 +229,11 @@ if (command === 'setup') {
   console.log(`Starting harness "${profile}" from ${home}`)
   console.log(`Home panel data: ${startEnv.DEALS_DATA_DIR}`)
   const args = ['--profile', profile, '--patch', harnessOverlay]
-  const shouldInherit = (isolatedHome || values['inherit-default-model'] === true)
-    && values['no-inherit-model'] !== true
-    && process.env.DEALS_INHERIT_DEFAULT_MODEL !== '0'
+  const shouldInherit = shouldInheritDefaultModel({
+    explicitFlag: values['inherit-default-model'] === true,
+    noInheritFlag: values['no-inherit-model'] === true,
+    envValue: process.env.DEALS_INHERIT_DEFAULT_MODEL,
+  })
   if (shouldInherit) {
     const { prepareInheritedModelOverlay } = await import('./default-model-inherit.ts')
     const inherited = prepareInheritedModelOverlay({

@@ -15,13 +15,14 @@ import { verifyContractTestMap } from './contract-map.ts'
 import { verifyTrackedHygiene } from './hygiene.ts'
 import { moduleSpecifiers } from './module-specifiers.ts'
 import { verifyTestArchitecture } from './test-architecture.ts'
+import { verifyCurrentVerification } from './verification-current.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUNDLE = join(ROOT, 'packages', 'dsh-deals-butler')
 const problems = []
 const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value: any) => value }
-const AGENTS_MAX_LINES = 80
-const AGENTS_MAX_BYTES = 10 * 1024
+const AGENTS_MAX_LINES = 70
+const AGENTS_MAX_BYTES = 8 * 1024
 const AGENTS_SUBDIR_MAX_LINES = 80
 const AGENTS_SUBDIR_MAX_BYTES = 8 * 1024
 const REQUIRED_AGENTS = [
@@ -299,6 +300,10 @@ function checkManifest() {
   }
   for (const entry of manifest.files ?? []) {
     if (entry.includes('*')) continue
+    if (typeof entry === 'string' && entry.startsWith('!')) {
+      if (!existsSync(join(BUNDLE, entry.slice(1)))) fail(`manifest.files 排除条目不指向存在的文件：${entry}`)
+      continue
+    }
     if (entry === 'lib') {
       if (!existsSync(join(BUNDLE, 'tsconfig.build.json'))) fail('bundle 声明了 lib 构建产物，但缺少 tsconfig.build.json')
       continue
@@ -714,6 +719,8 @@ const trace = verifyContractTestMap(ROOT)
 problems.push(...trace.problems)
 const testArch = verifyTestArchitecture(ROOT)
 problems.push(...testArch.problems)
+const currentVerification = verifyCurrentVerification(ROOT)
+problems.push(...currentVerification.problems)
 
 if (problems.length > 0) {
   for (const message of problems) console.error(`✗ ${message}`)

@@ -305,6 +305,13 @@ try {
     ['checks/verify.ts'],
     '本地链接不存在',
   )
+  expectFailure(
+    '当前验证记录的 sourceDigest 过期',
+    'docs/verification/current-verification.json',
+    (text: any) => text.replace(/"sourceDigest":\s*"[0-9a-f]+"/, '"sourceDigest": "0000000000000000000000000000000000000000000000000000000000000000"'),
+    ['checks/verify.ts'],
+    'sourceDigest 与当前源码不一致',
+  )
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

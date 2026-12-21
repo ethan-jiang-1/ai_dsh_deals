@@ -20,6 +20,8 @@
   "files": [
     "lib",
     "presets",
+    "!presets/AGENTS.md",
+    "!presets/deals/skills/AGENTS.md",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",

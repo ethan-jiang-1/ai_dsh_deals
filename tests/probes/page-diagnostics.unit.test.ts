@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { diagnoseAccessFailure, parsePageProbeOptions, redactToken } from '../../probes/page-diagnostics.ts'
+import { diagnoseAccessFailure, isClientAbortedRequest, parsePageProbeOptions, redactToken } from '../../probes/page-diagnostics.ts'
 
 test('page probe options let the caller verify an already-running harness URL', () => {
   const options = parsePageProbeOptions(['--url', 'http://127.0.0.1:1234/?token=secret', '--keep'])
@@ -34,6 +34,13 @@ test('page probe logs never reveal the harness token', () => {
   assert.equal(redacted.includes('abc_def-123'), false)
   assert.equal(redacted.includes('second'), false)
   assert.match(redacted, /token=<redacted>/)
+})
+
+test('page probe ignores its own unmount-aborted snapshot request but still reports real network failures', () => {
+  assert.equal(isClientAbortedRequest('net::ERR_ABORTED', true), true)
+  assert.equal(isClientAbortedRequest('net::ERR_ABORTED', false), true)
+  assert.equal(isClientAbortedRequest('net::ERR_FAILED', false), false)
+  assert.equal(isClientAbortedRequest('net::ERR_CONNECTION_REFUSED', undefined), false)
 })
 
 test('a bare forbidden page is the DSH host/origin fence, not a broken plugin page', () => {

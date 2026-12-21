@@ -75,6 +75,16 @@ function jsonResponse(payload: any, status = 200) {
   })
 }
 
+function reportProjectionFailure(ctx: any, key: string, phase: 'registration' | 'disposal', error: unknown): void {
+  const detail = error instanceof Error ? error.message : String(error)
+  const message = `deals-butler: ${key} projection ${phase} failed: ${detail}`
+  if (typeof ctx?.logger?.warn === 'function') {
+    ctx.logger.warn(message)
+    return
+  }
+  if (typeof console !== 'undefined' && typeof console.warn === 'function') console.warn(message)
+}
+
 /**
  * Host half: one owner-only, read-only full-snapshot resource for the home
  * panel. It does not accept a path from the request and never writes data.
@@ -292,7 +302,28 @@ export function apply(ctx: any, config = {}) {
     ctx.inject(['sessionProjections'], (projCtx: any) => {
       const reg = projCtx?.sessionProjections?.register
       if (typeof reg !== 'function') return
-      const promise = reg.call(projCtx.sessionProjections, {
+      const registerProjection = (key: 'dealsMatter' | 'dealsCanvas', definition: any) => {
+        let promise: any
+        try {
+          promise = reg.call(projCtx.sessionProjections, definition)
+        } catch (error) {
+          reportProjectionFailure(projCtx, key, 'registration', error)
+          return
+        }
+        if (!promise || typeof promise.then !== 'function') return
+        if (typeof projCtx.effect === 'function') {
+          projCtx.effect(() => () => {
+            void promise
+              .then((handle: any) => handle?.dispose?.())
+              .catch((error: unknown) => reportProjectionFailure(projCtx, key, 'disposal', error))
+          }, `deals-butler: ${key} projection`)
+        }
+        void promise.then(
+          () => {},
+          (error: unknown) => reportProjectionFailure(projCtx, key, 'registration', error),
+        )
+      }
+      registerProjection('dealsMatter', {
         key: 'dealsMatter',
         stateVersion: 1,
         stateSchema: dealsMatterStateSchema,
@@ -304,16 +335,7 @@ export function apply(ctx: any, config = {}) {
           summary: true,
         },
       })
-      if (promise && typeof promise.catch === 'function') {
-        promise.catch(() => {})
-      }
-      if (typeof projCtx.effect === 'function' && promise && typeof promise.then === 'function') {
-        projCtx.effect(() => () => {
-          void promise.then((handle: any) => handle?.dispose?.()).catch(() => {})
-        }, 'deals-butler: dealsMatter projection')
-      }
-
-      const canvasPromise = reg.call(projCtx.sessionProjections, {
+      registerProjection('dealsCanvas', {
         key: 'dealsCanvas',
         stateVersion: 1,
         stateSchema: dealsCanvasStateSchema,
@@ -325,14 +347,6 @@ export function apply(ctx: any, config = {}) {
           summary: false,
         },
       })
-      if (canvasPromise && typeof canvasPromise.catch === 'function') {
-        canvasPromise.catch(() => {})
-      }
-      if (typeof projCtx.effect === 'function' && canvasPromise && typeof canvasPromise.then === 'function') {
-        projCtx.effect(() => () => {
-          void canvasPromise.then((handle: any) => handle?.dispose?.()).catch(() => {})
-        }, 'deals-butler: dealsCanvas projection')
-      }
     })
   }
 }
