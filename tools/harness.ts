@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -19,7 +20,7 @@ const reservedProfiles = new Set(['web', 'headless', 'acp', 'sdk', 'sdk-preset',
 function usage() {
   console.log(`Usage:
   node tools/harness.ts setup [--profile <name>] [--home <dir>] [--reuse-existing]
-  node tools/harness.ts start [--profile <name>] [--home <dir>] [--port <port>] [--open]
+  node tools/harness.ts start [--profile <name>] [--home <dir>] [--port <port>] [--open] [--no-inherit-model] [--inherit-default-model]
 
 setup  Create the dedicated harness profile (from the shipped web template)
        and install this workspace's plugin into it. Refuses to replace an
@@ -30,7 +31,10 @@ start  Start that dedicated harness. Uses an OS-assigned free port unless
        --port is passed, so another DSH Web UI can keep its port. It prints
        the URL without opening a browser; pass --open to open the default
        browser. Applies tools/harness.patch.yml to keep the landing view clear
-       of automatic model-credential onboarding.
+       of automatic model-credential onboarding. Default isolated starts under
+       runtime/harness-home/ inherit default model/provider config read-only
+       from ~/.dsh; pass --no-inherit-model (or DEALS_INHERIT_DEFAULT_MODEL=0)
+       to disable, or --inherit-default-model for a custom --home.
 
 Defaults: profile=${defaultProfile}, home=${defaultHome}
 The default home is isolated under this repository; re-running setup there
@@ -73,6 +77,8 @@ const { values, positionals } = parseArgs({
     profile: { type: 'string' },
     home: { type: 'string' },
     'reuse-existing': { type: 'boolean' },
+    'no-inherit-model': { type: 'boolean' },
+    'inherit-default-model': { type: 'boolean' },
     port: { type: 'string' },
     open: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
@@ -220,7 +226,26 @@ if (command === 'setup') {
   }
   console.log(`Starting harness "${profile}" from ${home}`)
   console.log(`Home panel data: ${startEnv.DEALS_DATA_DIR}`)
-  const args = ['--profile', profile, '--patch', harnessOverlay, '--port', values.port ?? '0']
+  const args = ['--profile', profile, '--patch', harnessOverlay]
+  const shouldInherit = (isolatedHome || values['inherit-default-model'] === true)
+    && values['no-inherit-model'] !== true
+    && process.env.DEALS_INHERIT_DEFAULT_MODEL !== '0'
+  if (shouldInherit) {
+    const { prepareInheritedModelOverlay } = await import('./default-model-inherit.ts')
+    const inherited = prepareInheritedModelOverlay({
+      targetHome: home,
+      targetProfile: profile,
+      sourceDshHome: join(homedir(), '.dsh'),
+    })
+    if (inherited.overlayPath) {
+      args.push('--patch', inherited.overlayPath)
+    }
+    if (inherited.summary.provider || inherited.summary.model) {
+      const pluginSuffix = inherited.summary.providerPlugin ? ` via ${inherited.summary.providerPlugin}` : ''
+      console.log(`Inherited default model: ${inherited.summary.provider ?? '—'} / ${inherited.summary.model ?? '—'}${pluginSuffix} (read-only from ~/.dsh)`)
+    }
+  }
+  args.push('--port', values.port ?? '0')
   if (values.open !== true) args.push('--no-open')
   runDsh(args, { env: startEnv })
 } else {

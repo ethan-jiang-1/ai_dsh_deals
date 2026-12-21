@@ -1,0 +1,550 @@
+/**
+ * Read-only inheritance of the user's default DSH model, provider config, and
+ * credentials from `~/.dsh` into an isolated harness home (e.g.
+ * `runtime/harness-home/`).
+ *
+ * Guardrails:
+ * - Strictly read-only against `sourceDshHome` (never writes or mutates it).
+ * - Never logs or returns secret values in summaries or errors.
+ * - Preserves `targetHome`'s own browser/host authentication records.
+ * - External provider plugins (e.g. `dsh-agy-link`) are staged as a host-only
+ *   plain-file copy inside `<targetHome>/profiles/<targetProfile>/.inherited-providers/<entryId>/`
+ *   with `peerDependencies` kept (so DSH's profile resolver maps `@deepseek-ai/*`
+ *   peers to DSH's own installation) and `dsh` omitted (so third-party client UI
+ *   never leaks into the standalone 生意管家 shell), with tool flags locked safe.
+ */
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+
+const BUILTIN_PROVIDERS = new Set(['deepseek-official', 'deepseek-account'])
+const MODEL_ENTRY_IDS = new Set([
+  'agent-default-model',
+  'llm-pi-ai',
+  'llm-deepseek',
+  'llm-deepseek-account',
+])
+const SKIPPED_RECORD_PREFIXES = [
+  'host-authentication-token/',
+  'client-connection/',
+  'client-remote-connection/',
+]
+const AGY_CACHE_FILES = [
+  'model-catalog.json',
+  'runtime-overrides.json',
+  'context-windows.json',
+  'effort-unsupported.json',
+  'agy-version-cache.json',
+]
+const SAFE_JS_TAG = {
+  tag: 'tag:yaml.org,2002:js',
+  resolve: (str: string) => ({ __dshJsExpr: str }),
+}
+const SAFE_JS_SHORT_TAG = {
+  tag: '!js',
+  resolve: (str: string) => ({ __dshJsExpr: str }),
+}
+
+export interface InheritedModelSummary {
+  provider?: string
+  model?: string
+  reasoningEffort?: string
+  providerPlugin?: string
+  syncedRefCount: number
+  syncedRecordCount: number
+}
+
+export interface InheritedModelResult {
+  enabled: boolean
+  overlayPath: string | null
+  summary: InheritedModelSummary
+}
+
+interface PatchEntry {
+  id?: string
+  name?: string
+  disabled?: boolean
+  config?: Record<string, unknown>
+  insert?: PatchEntry[]
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isJsExprPlaceholder(value: unknown): boolean {
+  return isPlainObject(value) && typeof value.__dshJsExpr === 'string'
+}
+
+/** Strip non-serializable `!!js` placeholders recursively. */
+function stripJsPlaceholders(value: unknown): unknown {
+  if (isJsExprPlaceholder(value)) return undefined
+  if (Array.isArray(value)) {
+    return value.map((item) => stripJsPlaceholders(item)).filter((item) => item !== undefined)
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      const cleaned = stripJsPlaceholders(v)
+      if (cleaned !== undefined) out[k] = cleaned
+    }
+    return out
+  }
+  return value
+}
+
+function parsePatchFileSafe(filePath: string): PatchEntry[] {
+  if (!existsSync(filePath)) return []
+  try {
+    const raw = readFileSync(filePath, 'utf8')
+    const parsed = parseYaml(raw, { customTags: [SAFE_JS_TAG, SAFE_JS_SHORT_TAG] })
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is PatchEntry => isPlainObject(item))
+  } catch {
+    return []
+  }
+}
+
+function readJsonSafe(filePath: string): Record<string, unknown> | null {
+  if (!existsSync(filePath)) return null
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'))
+    return isPlainObject(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function writeFileAtomicPrivate(filePath: string, content: string): void {
+  mkdirSync(dirname(filePath), { recursive: true })
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`
+  writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 })
+  chmodSync(tmpPath, 0o600)
+  renameSync(tmpPath, filePath)
+  chmodSync(filePath, 0o600)
+}
+
+function resolveProfileDir(sourceDshHome: string, preferredProfile: string): string | null {
+  const candidates = [preferredProfile]
+  if (preferredProfile !== 'web') candidates.push('web')
+  if (preferredProfile !== 'desktop') candidates.push('desktop')
+  for (const name of candidates) {
+    const dir = join(sourceDshHome, 'profiles', name)
+    if (existsSync(dir)) return dir
+  }
+  return null
+}
+
+function resolveHostEntryFile(pkgDir: string, manifest: Record<string, unknown>): string | null {
+  const exportsField = manifest.exports
+  let rel: string | undefined
+  if (typeof exportsField === 'string') {
+    rel = exportsField
+  } else if (isPlainObject(exportsField)) {
+    const root = exportsField['.']
+    if (typeof root === 'string') rel = root
+    else if (isPlainObject(root)) {
+      if (typeof root.import === 'string') rel = root.import
+      else if (typeof root.default === 'string') rel = root.default
+      else if (typeof root.node === 'string') rel = root.node
+    }
+  }
+  if (!rel && typeof manifest.main === 'string') rel = manifest.main
+  if (!rel) return null
+  const candidate = resolve(pkgDir, rel)
+  if (!existsSync(candidate)) return null
+  return candidate
+}
+
+const SKIPPED_HOST_FILENAMES = new Set(['client.js', 'client.js.map'])
+const SKIPPED_HOST_SUFFIXES = ['.d.ts', '.d.mts', '.d.cts']
+const DEFAULT_TARGET_PROFILE = 'business-butler'
+
+function assertSafeSegment(value: string, label: string): void {
+  if (!value || value === '.' || value === '..' || value.includes('/') || value.includes('\\')) {
+    throw new Error(`Invalid ${label} segment for staged provider: ${JSON.stringify(value)}`)
+  }
+}
+
+function shouldSkipHostAsset(filename: string): boolean {
+  if (SKIPPED_HOST_FILENAMES.has(filename)) return true
+  return SKIPPED_HOST_SUFFIXES.some((suffix) => filename.endsWith(suffix))
+}
+
+function copyHostDirPlain(srcDir: string, dstDir: string): void {
+  mkdirSync(dstDir, { recursive: true })
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const src = join(srcDir, entry.name)
+    const dst = join(dstDir, entry.name)
+    const st = lstatSync(src)
+    if (st.isSymbolicLink()) continue
+    if (st.isDirectory()) {
+      copyHostDirPlain(src, dst)
+      continue
+    }
+    if (!st.isFile() || shouldSkipHostAsset(entry.name)) continue
+    copyFileSync(src, dst)
+    chmodSync(dst, 0o600)
+  }
+}
+
+function stageExternalProviderHostOnly(
+  plugin: {
+    pkgDir: string
+    entryId: string
+    hostFile: string
+    manifest: Record<string, unknown>
+  },
+  targetHome: string,
+  targetProfile: string,
+): string {
+  assertSafeSegment(targetProfile, 'targetProfile')
+  assertSafeSegment(plugin.entryId, 'entryId')
+
+  const hostRel = relative(plugin.pkgDir, plugin.hostFile)
+  if (!hostRel || isAbsolute(hostRel) || hostRel.startsWith('..')) {
+    throw new Error(`External provider host entry escapes package root: ${plugin.hostFile}`)
+  }
+
+  const stageDir = join(targetHome, 'profiles', targetProfile, '.inherited-providers', plugin.entryId)
+  rmSync(stageDir, { recursive: true, force: true })
+  mkdirSync(stageDir, { recursive: true })
+
+  const srcHostDir = dirname(plugin.hostFile)
+  const hostRelDir = dirname(hostRel)
+  if (hostRelDir === '.') {
+    const st = lstatSync(plugin.hostFile)
+    if (!st.isFile() || st.isSymbolicLink()) {
+      throw new Error(`External provider host entry must be a regular file: ${plugin.hostFile}`)
+    }
+    const dstHostFile = join(stageDir, hostRel)
+    copyFileSync(plugin.hostFile, dstHostFile)
+    chmodSync(dstHostFile, 0o600)
+  } else {
+    copyHostDirPlain(srcHostDir, join(stageDir, hostRelDir))
+  }
+
+  const sanitized: Record<string, unknown> = {}
+  for (const key of ['name', 'version', 'type', 'main', 'dependencies', 'peerDependencies', 'peerDependenciesMeta']) {
+    if (plugin.manifest[key] !== undefined) sanitized[key] = plugin.manifest[key]
+  }
+  const exportsField = plugin.manifest.exports
+  if (typeof exportsField === 'string') {
+    sanitized.exports = exportsField
+  } else if (isPlainObject(exportsField) && exportsField['.'] !== undefined) {
+    sanitized.exports = { '.': exportsField['.'] }
+  }
+  // Explicitly omit `dsh` so DSH never discovers or loads third-party client UI.
+  writeFileAtomicPrivate(join(stageDir, 'package.json'), JSON.stringify(sanitized, null, 2) + '\n')
+
+  return join(stageDir, hostRel)
+}
+
+function discoverExternalProviderPlugin(
+  profileDir: string | null,
+  providerId: string,
+): {
+  pkgName: string
+  pkgDir: string
+  entryId: string
+  hostFile: string
+  manifest: Record<string, unknown>
+  isAgyLink: boolean
+} | null {
+  if (!profileDir || !providerId) return null
+  const profileManifest = readJsonSafe(join(profileDir, 'package.json'))
+  if (!profileManifest) return null
+  const depNames = new Set<string>()
+  const dshBundles = (isPlainObject(profileManifest.dsh) && isPlainObject(profileManifest.dsh.profile) && Array.isArray(profileManifest.dsh.profile.bundles))
+    ? profileManifest.dsh.profile.bundles
+    : []
+  for (const b of dshBundles) {
+    if (typeof b === 'string' && !b.startsWith('@deepseek-ai/')) depNames.add(b)
+  }
+  if (isPlainObject(profileManifest.dependencies)) {
+    for (const name of Object.keys(profileManifest.dependencies)) {
+      if (!name.startsWith('@deepseek-ai/')) depNames.add(name)
+    }
+  }
+
+  const normalizedProvider = providerId.toLowerCase()
+  const needle = normalizedProvider.replace(/[^a-z0-9]/g, '')
+
+  for (const pkgName of depNames) {
+    const pkgDir = join(profileDir, 'node_modules', pkgName)
+    const manifest = readJsonSafe(join(pkgDir, 'package.json'))
+    if (!manifest) continue
+    const deps = isPlainObject(manifest.dependencies) ? manifest.dependencies : {}
+    const peers = isPlainObject(manifest.peerDependencies) ? manifest.peerDependencies : {}
+    const usesLlm = '@deepseek-ai/dsh-llm' in deps || '@deepseek-ai/dsh-llm' in peers
+    if (!usesLlm) continue
+
+    const hostFile = resolveHostEntryFile(pkgDir, manifest)
+    if (!hostFile) continue
+
+    const desc = String(manifest.description ?? '').toLowerCase()
+    const pkgPatch = parsePatchFileSafe(join(pkgDir, 'cordis.patch.yml'))
+    let patchEntryId: string | undefined
+    for (const row of pkgPatch) {
+      if (Array.isArray(row.insert)) {
+        const hit = row.insert.find((ins) => ins?.name === pkgName && typeof ins.id === 'string')
+        if (hit?.id) {
+          patchEntryId = hit.id
+          break
+        }
+      }
+    }
+
+    const hostNameMatch = pkgName.toLowerCase().includes(normalizedProvider)
+      || (patchEntryId ?? '').toLowerCase().includes(normalizedProvider)
+      || desc.includes(normalizedProvider)
+      || (needle.length >= 4 && desc.replace(/[^a-z0-9]/g, '').includes(needle))
+
+    let contentMatch = hostNameMatch
+    if (!contentMatch) {
+      try {
+        const hostSrc = readFileSync(hostFile, 'utf8')
+        contentMatch = hostSrc.includes(`"${providerId}"`)
+          || hostSrc.includes(`'${providerId}'`)
+          || hostSrc.includes(`\`${providerId}\``)
+      } catch {
+        contentMatch = false
+      }
+    }
+    if (!contentMatch) continue
+
+    const isAgyLink = pkgName === 'dsh-agy-link' || normalizedProvider === 'antigravity'
+    return {
+      pkgName,
+      pkgDir,
+      entryId: patchEntryId ?? pkgName.replace(/[^a-zA-Z0-9_-]/g, '-'),
+      hostFile,
+      manifest,
+      isAgyLink,
+    }
+  }
+  return null
+}
+
+function copyAgyCacheFiles(sourceDshHome: string, targetHome: string): void {
+  const srcDir = join(sourceDshHome, 'agy-link')
+  if (!existsSync(srcDir)) return
+  const dstDir = join(targetHome, 'agy-link')
+  mkdirSync(dstDir, { recursive: true })
+  for (const filename of AGY_CACHE_FILES) {
+    const src = join(srcDir, filename)
+    if (!existsSync(src)) continue
+    try {
+      const st = lstatSync(src)
+      if (!st.isFile() || st.isSymbolicLink()) continue
+      const content = readFileSync(src, 'utf8')
+      writeFileAtomicPrivate(join(dstDir, filename), content)
+    } catch {
+      // Optional cache file copy failure should not block startup.
+    }
+  }
+}
+
+function shouldSkipRecordKey(key: string): boolean {
+  return SKIPPED_RECORD_PREFIXES.some((prefix) => key.startsWith(prefix))
+}
+
+function syncCredentialsReadOnly(
+  sourceDshHome: string,
+  targetHome: string,
+): { syncedRefCount: number; syncedRecordCount: number } {
+  const srcPath = join(sourceDshHome, '.credentials.yaml')
+  if (!existsSync(srcPath)) return { syncedRefCount: 0, syncedRecordCount: 0 }
+
+  let srcDoc: Record<string, unknown> | null = null
+  try {
+    const parsed = parseYaml(readFileSync(srcPath, 'utf8'))
+    if (isPlainObject(parsed)) srcDoc = parsed
+  } catch {
+    return { syncedRefCount: 0, syncedRecordCount: 0 }
+  }
+  if (!srcDoc) return { syncedRefCount: 0, syncedRecordCount: 0 }
+
+  const srcRefs = isPlainObject(srcDoc.refs) ? srcDoc.refs : {}
+  const srcRecords = isPlainObject(srcDoc.records) ? srcDoc.records : {}
+
+  const refEntries = Object.entries(srcRefs).filter(([, v]) => typeof v === 'string' && v.length > 0)
+  const recordEntries = Object.entries(srcRecords).filter(([k]) => !shouldSkipRecordKey(k))
+  if (refEntries.length === 0 && recordEntries.length === 0) {
+    return { syncedRefCount: 0, syncedRecordCount: 0 }
+  }
+
+  const dstPath = join(targetHome, '.credentials.yaml')
+  let dstDoc: Record<string, unknown> = { version: 1, refs: {}, records: {} }
+  if (existsSync(dstPath)) {
+    try {
+      const parsed = parseYaml(readFileSync(dstPath, 'utf8'))
+      if (isPlainObject(parsed)) dstDoc = parsed
+    } catch {
+      dstDoc = { version: 1, refs: {}, records: {} }
+    }
+  }
+  const nextRefs: Record<string, unknown> = isPlainObject(dstDoc.refs) ? { ...dstDoc.refs } : {}
+  const nextRecords: Record<string, unknown> = isPlainObject(dstDoc.records) ? { ...dstDoc.records } : {}
+
+  for (const [k, v] of refEntries) {
+    nextRefs[k] = v
+  }
+  for (const [k, v] of recordEntries) {
+    if (shouldSkipRecordKey(k)) continue
+    nextRecords[k] = v
+  }
+
+  const merged: Record<string, unknown> = {
+    ...dstDoc,
+    version: typeof dstDoc.version === 'number' ? dstDoc.version : 1,
+    refs: nextRefs,
+    records: nextRecords,
+  }
+  writeFileAtomicPrivate(dstPath, stringifyYaml(merged))
+  return {
+    syncedRefCount: refEntries.length,
+    syncedRecordCount: recordEntries.length,
+  }
+}
+
+export function prepareInheritedModelOverlay({
+  targetHome,
+  targetProfile = DEFAULT_TARGET_PROFILE,
+  sourceDshHome,
+  sourceProfile = 'web',
+}: {
+  targetHome: string
+  targetProfile?: string
+  sourceDshHome: string
+  sourceProfile?: string
+}): InheritedModelResult {
+  const emptySummary: InheritedModelSummary = { syncedRefCount: 0, syncedRecordCount: 0 }
+  if (!existsSync(sourceDshHome)) {
+    return { enabled: false, overlayPath: null, summary: emptySummary }
+  }
+
+  const profileDir = resolveProfileDir(sourceDshHome, sourceProfile)
+  const profilePatches = profileDir ? parsePatchFileSafe(join(profileDir, 'cordis.patch.yml')) : []
+  const homePatches = parsePatchFileSafe(join(sourceDshHome, 'cordis.patch.yml'))
+
+  // Later layers (home-level patch) override profile-level patch per DSH boot order.
+  const entriesById = new Map<string, PatchEntry>()
+  for (const list of [profilePatches, homePatches]) {
+    for (const entry of list) {
+      if (typeof entry.id === 'string' && MODEL_ENTRY_IDS.has(entry.id)) {
+        const cleanedConfig = isPlainObject(entry.config)
+          ? (stripJsPlaceholders(entry.config) as Record<string, unknown>)
+          : undefined
+        entriesById.set(entry.id, {
+          id: entry.id,
+          ...(typeof entry.name === 'string' ? { name: entry.name } : {}),
+          ...(typeof entry.disabled === 'boolean' ? { disabled: entry.disabled } : {}),
+          ...(cleanedConfig ? { config: cleanedConfig } : {}),
+        })
+      }
+    }
+  }
+
+  const defaultEntry = entriesById.get('agent-default-model')
+  const defaultCfg = isPlainObject(defaultEntry?.config) ? defaultEntry.config : undefined
+  const provider = typeof defaultCfg?.provider === 'string' && defaultCfg.provider.trim() !== ''
+    ? defaultCfg.provider.trim()
+    : undefined
+  const model = typeof defaultCfg?.model === 'string' && defaultCfg.model.trim() !== ''
+    ? defaultCfg.model.trim()
+    : undefined
+  const reasoningEffort = typeof defaultCfg?.reasoningEffort === 'string' && defaultCfg.reasoningEffort.trim() !== ''
+    ? defaultCfg.reasoningEffort.trim()
+    : undefined
+
+  const piAiProviders = isPlainObject(entriesById.get('llm-pi-ai')?.config?.providers)
+    ? Object.keys(entriesById.get('llm-pi-ai')!.config!.providers as Record<string, unknown>)
+    : []
+
+  const credCounts = syncCredentialsReadOnly(sourceDshHome, targetHome)
+
+  let externalPlugin: ReturnType<typeof discoverExternalProviderPlugin> = null
+  if (provider && !BUILTIN_PROVIDERS.has(provider) && !piAiProviders.includes(provider)) {
+    externalPlugin = discoverExternalProviderPlugin(profileDir, provider)
+  }
+
+  const overlayEntries: PatchEntry[] = []
+  for (const id of ['llm-pi-ai', 'llm-deepseek', 'llm-deepseek-account', 'agent-default-model']) {
+    const entry = entriesById.get(id)
+    if (entry) overlayEntries.push(entry)
+  }
+
+  if (externalPlugin) {
+    // Carry over non-JS config fields if user customized this plugin in source patches.
+    let sourcePluginCfg: Record<string, unknown> = {}
+    for (const list of [profilePatches, homePatches]) {
+      for (const entry of list) {
+        if (entry.id === externalPlugin.entryId && isPlainObject(entry.config)) {
+          const cleaned = stripJsPlaceholders(entry.config)
+          if (isPlainObject(cleaned)) sourcePluginCfg = { ...sourcePluginCfg, ...cleaned }
+        }
+      }
+    }
+    const safeCfg: Record<string, unknown> = externalPlugin.isAgyLink
+      ? {
+        ...sourcePluginCfg,
+        enabled: 'true',
+        imageTool: false,
+        askTool: false,
+        mcpBridge: false,
+        syncAccountCustomizations: false,
+      }
+      : sourcePluginCfg
+    const stagedHostFile = stageExternalProviderHostOnly(externalPlugin, targetHome, targetProfile)
+    overlayEntries.push({
+      insert: [{
+        id: externalPlugin.entryId,
+        name: pathToFileURL(stagedHostFile).href,
+        config: safeCfg,
+      }],
+    })
+    if (externalPlugin.isAgyLink) {
+      copyAgyCacheFiles(sourceDshHome, targetHome)
+    }
+  }
+
+  if (overlayEntries.length === 0) {
+    const enabled = credCounts.syncedRefCount > 0 || credCounts.syncedRecordCount > 0
+    return {
+      enabled,
+      overlayPath: null,
+      summary: {
+        ...credCounts,
+      },
+    }
+  }
+
+  const overlayPath = join(targetHome, 'inherited-model.patch.yml')
+  const header = '# Generated read-only from ~/.dsh for isolated deals-butler harness.\n# Do not commit or edit manually; pass --no-inherit-model to disable.\n'
+  writeFileAtomicPrivate(overlayPath, header + stringifyYaml(overlayEntries))
+
+  return {
+    enabled: true,
+    overlayPath,
+    summary: {
+      ...(provider ? { provider } : {}),
+      ...(model ? { model } : {}),
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+      ...(externalPlugin ? { providerPlugin: externalPlugin.pkgName } : {}),
+      ...credCounts,
+    },
+  }
+}

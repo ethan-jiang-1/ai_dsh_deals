@@ -1,0 +1,269 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parse as parseYaml } from 'yaml'
+import { prepareInheritedModelOverlay } from '../../tools/default-model-inherit.ts'
+
+function writeYamlFile(filePath: string, content: string) {
+  writeFileSync(filePath, content, 'utf8')
+}
+
+test('extracts agent-default-model and llm-pi-ai from source web profile with home-level patch precedence and tolerates !!js tags', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-pi-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  try {
+    mkdirSync(webDir, { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: unrelated-plugin
+  config:
+    expr: !!js "process.env.FOO ?? 'bar'"
+- id: llm-pi-ai
+  config:
+    providers:
+      custom-gw:
+        displayName: Custom GW
+        apiKeyEnv: CUSTOM_GW_KEY
+        api: openai-completions
+        baseURL: https://gw.example.com/v1
+        models:
+          - id: gw-fast
+            contextWindow: 128000
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: custom-gw
+    model: gw-fast
+    reasoningEffort: medium
+`)
+    writeYamlFile(join(sourceHome, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: custom-gw
+    model: gw-pro
+    reasoningEffort: high
+`)
+    const result = prepareInheritedModelOverlay({
+      targetHome,
+      sourceDshHome: sourceHome,
+      sourceProfile: 'web',
+    })
+    assert.equal(result.enabled, true)
+    assert.ok(result.overlayPath && existsSync(result.overlayPath))
+    assert.equal(result.summary.provider, 'custom-gw')
+    assert.equal(result.summary.model, 'gw-pro')
+    assert.equal(result.summary.reasoningEffort, 'high')
+    assert.equal(result.summary.providerPlugin, undefined)
+
+    const overlay = parseYaml(readFileSync(result.overlayPath!, 'utf8')) as any[]
+    assert.equal(overlay.some((e) => e.id === 'unrelated-plugin'), false)
+    const defaultRow = overlay.find((e) => e.id === 'agent-default-model')
+    assert.deepEqual(defaultRow?.config, {
+      provider: 'custom-gw',
+      model: 'gw-pro',
+      reasoningEffort: 'high',
+    })
+    const piRow = overlay.find((e) => e.id === 'llm-pi-ai')
+    assert.equal(piRow?.config?.providers?.['custom-gw']?.apiKeyEnv, 'CUSTOM_GW_KEY')
+    assert.equal((statSync(result.overlayPath!).mode & 0o777), 0o600)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('discovers external LLM provider plugin (e.g. dsh-agy-link) as host-only file:// insert with safe read-only overrides and copies cache files', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-agy-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  const agyPkgDir = join(webDir, 'node_modules', 'dsh-agy-link')
+  const agyDistDir = join(agyPkgDir, 'dist')
+  const agyStateDir = join(sourceHome, 'agy-link')
+  try {
+    mkdirSync(agyDistDir, { recursive: true })
+    mkdirSync(agyStateDir, { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+
+    writeFileSync(join(webDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web',
+      dependencies: { 'dsh-agy-link': '0.6.180' },
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-agy-link'] } },
+    }, null, 2))
+    writeFileSync(join(agyPkgDir, 'package.json'), JSON.stringify({
+      name: 'dsh-agy-link',
+      version: '0.6.180',
+      description: 'Google Antigravity (agy CLI) models for DeepSeek Harness',
+      exports: { '.': './dist/index.js', './client': './dist/client.js' },
+      peerDependencies: { '@deepseek-ai/dsh-llm': '^0.1.0' },
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { inject: ['slots', 'locale'], platform: 'web' } },
+    }, null, 2))
+    writeFileSync(join(agyDistDir, 'index.js'), 'export const name = "antigravity"; export function apply() {}\n')
+    writeFileSync(join(agyDistDir, 'client.js'), '// must never be loaded via host-only insert\n')
+    writeYamlFile(join(agyPkgDir, 'cordis.patch.yml'), `
+- insert:
+    - id: agy-link
+      name: 'dsh-agy-link'
+      config:
+        enabled: !!js "process.env.DSH_AGY_ENABLED ?? 'true'"
+        permissionMode: !!js "process.env.DSH_AGY_MODE ?? 'skip'"
+`)
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: antigravity
+    model: gemini-pro-orchestrator-neon
+`)
+    writeFileSync(join(agyStateDir, 'model-catalog.json'), '{"models":["gemini-pro-orchestrator-neon"]}\n')
+    writeFileSync(join(agyStateDir, 'runtime-overrides.json'), '{"defaultEffort":"high"}\n')
+    writeFileSync(join(agyStateDir, 'context-windows.json'), '{}\n')
+    writeFileSync(join(agyStateDir, 'effort-unsupported.json'), '[]\n')
+    writeFileSync(join(agyStateDir, 'agy-version-cache.json'), '{"version":"1.5.25"}\n')
+    writeFileSync(join(agyStateDir, 'sessions.json'), '{"mustNotCopy":true}\n')
+
+    const result = prepareInheritedModelOverlay({
+      targetHome,
+      sourceDshHome: sourceHome,
+      sourceProfile: 'web',
+    })
+    assert.equal(result.enabled, true)
+    assert.equal(result.summary.provider, 'antigravity')
+    assert.equal(result.summary.model, 'gemini-pro-orchestrator-neon')
+    assert.equal(result.summary.providerPlugin, 'dsh-agy-link')
+
+    const overlay = parseYaml(readFileSync(result.overlayPath!, 'utf8')) as any[]
+    const insertEntry = overlay.find((e) => Array.isArray(e?.insert))
+    assert.ok(insertEntry, 'overlay must emit host-only insert entry')
+    const agyRow = insertEntry.insert.find((r: any) => r.id === 'agy-link')
+    const stageDir = join(targetHome, 'profiles', 'business-butler', '.inherited-providers', 'agy-link')
+    const stagedHostFile = join(stageDir, 'dist', 'index.js')
+    assert.equal(agyRow.name, pathToFileURL(stagedHostFile).href)
+    assert.equal(existsSync(stagedHostFile), true, 'staged host entry must exist')
+    assert.equal(lstatSync(stagedHostFile).isSymbolicLink(), false, 'staged host entry must be a plain copy')
+    assert.equal(existsSync(join(stageDir, 'dist', 'client.js')), false, 'client.js must not be staged')
+
+    const stagedManifestPath = join(stageDir, 'package.json')
+    assert.equal(existsSync(stagedManifestPath), true, 'staged package.json must exist')
+    assert.equal(lstatSync(stagedManifestPath).isSymbolicLink(), false, 'staged package.json must be a plain file')
+    const stagedManifest = JSON.parse(readFileSync(stagedManifestPath, 'utf8'))
+    assert.equal(stagedManifest.peerDependencies?.['@deepseek-ai/dsh-llm'], '^0.1.0')
+    assert.equal(stagedManifest.dsh, undefined, 'staged package.json must omit dsh field')
+    assert.equal(stagedManifest.exports?.['./client'], undefined, 'staged package.json must omit ./client export')
+
+    assert.equal(agyRow.config.imageTool, false)
+    assert.equal(agyRow.config.askTool, false)
+    assert.equal(agyRow.config.mcpBridge, false)
+    assert.equal(agyRow.config.syncAccountCustomizations, false)
+
+    for (const file of ['model-catalog.json', 'runtime-overrides.json', 'context-windows.json', 'effort-unsupported.json', 'agy-version-cache.json']) {
+      const dst = join(targetHome, 'agy-link', file)
+      assert.equal(existsSync(dst), true, `expected ${file} copied`)
+      assert.equal(lstatSync(dst).isSymbolicLink(), false, `${file} must be a plain copy, not a symlink`)
+    }
+    assert.equal(existsSync(join(targetHome, 'agy-link', 'sessions.json')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('merges refs and non-host-auth records into target .credentials.yaml with 0600 mode, preserves target browser auth, and never modifies source or leaks secrets', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-creds-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  const SECRET = 'sk-super-secret-value-987654321'
+  try {
+    mkdirSync(webDir, { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-official
+    model: deepseek-flash
+`)
+    const srcCreds = `version: 1
+refs:
+  DEEPSEEK_API_KEY: ${SECRET}
+  OPENROUTER_API_KEY: or-secret-value-111
+records:
+  host-authentication-token/device-credentials-src:
+    token: src-host-token
+  client-connection/browser-session:
+    secret: src-browser-secret
+  client-remote-connection/browser-session:
+    secret: src-remote-secret
+  llm-pi-ai/oauth-demo:
+    access: oauth-tok
+`
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), srcCreds)
+    writeYamlFile(join(targetHome, '.credentials.yaml'), `version: 1
+refs:
+  EXISTING_LOCAL_KEY: local-keep
+records:
+  host-authentication-token/device-credentials-target:
+    token: target-host-token
+  client-connection/browser-session:
+    secret: target-browser-secret
+`)
+
+    const result = prepareInheritedModelOverlay({
+      targetHome,
+      sourceDshHome: sourceHome,
+      sourceProfile: 'web',
+    })
+    assert.equal(result.enabled, true)
+    assert.equal(result.summary.syncedRefCount, 2)
+    assert.equal(JSON.stringify(result).includes(SECRET), false, 'summary must never leak secret values')
+
+    const mergedPath = join(targetHome, '.credentials.yaml')
+    assert.equal((statSync(mergedPath).mode & 0o777), 0o600)
+    const merged = parseYaml(readFileSync(mergedPath, 'utf8')) as any
+    assert.equal(merged.refs.DEEPSEEK_API_KEY, SECRET)
+    assert.equal(merged.refs.OPENROUTER_API_KEY, 'or-secret-value-111')
+    assert.equal(merged.refs.EXISTING_LOCAL_KEY, 'local-keep')
+    assert.equal(merged.records['host-authentication-token/device-credentials-target']?.token, 'target-host-token')
+    assert.equal(merged.records['client-connection/browser-session']?.secret, 'target-browser-secret')
+    assert.equal(merged.records['host-authentication-token/device-credentials-src'], undefined)
+    assert.equal(merged.records['client-remote-connection/browser-session'], undefined)
+    assert.equal(merged.records['llm-pi-ai/oauth-demo']?.access, 'oauth-tok')
+    assert.equal(readFileSync(join(sourceHome, '.credentials.yaml'), 'utf8'), srcCreds, 'source .credentials.yaml must remain untouched')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('returns disabled cleanly when sourceDshHome is absent or has no model/credential config', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-empty-'))
+  const targetHome = join(root, 'target-dsh')
+  try {
+    mkdirSync(targetHome, { recursive: true })
+    const missing = prepareInheritedModelOverlay({
+      targetHome,
+      sourceDshHome: join(root, 'does-not-exist'),
+      sourceProfile: 'web',
+    })
+    assert.equal(missing.enabled, false)
+    assert.equal(missing.overlayPath, null)
+    assert.equal(missing.summary.syncedRefCount, 0)
+
+    const emptySrc = join(root, 'empty-src')
+    mkdirSync(join(emptySrc, 'profiles', 'web'), { recursive: true })
+    writeYamlFile(join(emptySrc, 'profiles', 'web', 'cordis.patch.yml'), '- id: locale\n  config:\n    preference: zh\n')
+    const emptyRes = prepareInheritedModelOverlay({
+      targetHome,
+      sourceDshHome: emptySrc,
+      sourceProfile: 'web',
+    })
+    assert.equal(emptyRes.enabled, false)
+    assert.equal(emptyRes.overlayPath, null)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

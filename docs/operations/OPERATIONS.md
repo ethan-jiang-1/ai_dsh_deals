@@ -14,7 +14,7 @@ pnpm harness setup   # 本地 runtime/harness-home/：DSH_HOME + business-butler
 pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏览器；也自动先 build
 ```
 
-- 默认 `DSH_HOME` 是仓库内的 `runtime/harness-home/`；它不读写全局 DSH profile，也不要求先安装进现有 `web` profile。
+- 默认 `DSH_HOME` 是仓库内的 `runtime/harness-home/`；它不读写全局 DSH profile，也不要求先安装进现有 `web` profile。启动默认以只读方式从 `~/.dsh` 继承默认模型、provider 配置与非宿主认证凭据到隔离 home（外部 provider 插件如 `dsh-agy-link` 以纯文件 host-only 副本暂存挂载且关闭生图/提问/桥接工具；零写入 `~/.dsh`），传 `--no-inherit-model` 或 `DEALS_INHERIT_DEFAULT_MODEL=0` 可关闭；显式传自定义 `--home` 时默认不继承（除非加 `--inherit-default-model`）。
 - 脚本只在目标 profile 不存在时从 shipped `web` 模板创建它，然后把本仓 bundle 装进该 profile；已有 profile 不会被重建。默认隔离 home 里重复 `setup` 只更新这个 harness 自己的 profile：已安装本插件时会先 remove 再 add，确保本地改动不被 pnpm 的 `file:` 快照跳过。
 - 如果想复用自己 DSH home 的模型登录态，要先获得用户明确授权，再加 `--home ~/.dsh` 和一个尚不存在的专用 profile 名，脚本只会在那里新建；共享 home 中目标 profile 已存在时 `setup` 会拒绝，除非显式加 `--reuse-existing`。shipped profile（`web`、`desktop`、`sdk` 等）始终被拒绝；不要把插件安装到全局 `web` profile。隔离/共享 home 和 profile 的授权边界见 [AGENTS.md 的操作权限矩阵](../../AGENTS.md#操作权限矩阵)。
 - 启动本身不调用模型。`start` 叠加 `tools/harness.patch.yml` 关闭 `ui-settings-models` 的首次自动登录引导，因此打开 URL 首屏就是生意管家首页；要跑会话仍在设置里登录或配置 API key，新建会话的 agent preset 选择「生意管家」。

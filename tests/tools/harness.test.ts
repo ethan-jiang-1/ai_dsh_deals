@@ -26,6 +26,73 @@ test('the harness overlay removes generic DSH navigation from the Business butle
   assert.equal(models?.config?.credentialOnboarding, false, 'the existing onboarding suppression stays in place')
 })
 
+test('harness start skips inheriting ~/.dsh when --no-inherit-model or DEALS_INHERIT_DEFAULT_MODEL=0 is set and for custom isolated --home', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-harness-no-inherit-'))
+  const home = join(root, 'home')
+  const fakeUserHome = join(root, 'user-home')
+  const profile = 'preview-no-inherit'
+  const profileDir = join(home, 'profiles', profile)
+  const fakeBin = join(root, 'bin')
+  const argsFile = join(root, 'args.txt')
+  const fakeDsh = join(fakeBin, 'dsh')
+  try {
+    mkdirSync(profileDir, { recursive: true })
+    mkdirSync(join(fakeUserHome, '.dsh', 'profiles', 'web'), { recursive: true })
+    mkdirSync(fakeBin, { recursive: true })
+    writeFileSync(join(profileDir, 'package.json'), '{"name":"preview"}\n')
+    writeFileSync(join(fakeUserHome, '.dsh', 'profiles', 'web', 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-official
+    model: deepseek-flash
+`)
+    writeFileSync(fakeDsh, '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_DSH_ARGS"\n')
+    chmodSync(fakeDsh, 0o755)
+
+    const baseEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: fakeUserHome,
+      PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+      FAKE_DSH_ARGS: argsFile,
+    }
+    delete baseEnv.DEALS_INHERIT_DEFAULT_MODEL
+
+    const customHomeRun = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile], {
+      env: baseEnv,
+      encoding: 'utf8',
+    })
+    assert.equal(customHomeRun.status, 0)
+    assert.deepEqual(readFileSync(argsFile, 'utf8').trim().split('\n'), [
+      '--profile', profile, '--patch', OVERLAY, '--port', '0', '--no-open',
+    ])
+
+    const explicitOptIn = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile, '--inherit-default-model'], {
+      env: baseEnv,
+      encoding: 'utf8',
+    })
+    assert.equal(explicitOptIn.status, 0)
+    const optInArgs = readFileSync(argsFile, 'utf8').trim().split('\n')
+    assert.ok(optInArgs.includes(join(home, 'inherited-model.patch.yml')), 'explicit --inherit-default-model must append inherited overlay')
+
+    const disabledByFlag = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile, '--inherit-default-model', '--no-inherit-model'], {
+      env: baseEnv,
+      encoding: 'utf8',
+    })
+    assert.equal(disabledByFlag.status, 0)
+    assert.equal(readFileSync(argsFile, 'utf8').includes('inherited-model.patch.yml'), false)
+
+    const disabledByEnv = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile, '--inherit-default-model'], {
+      env: { ...baseEnv, DEALS_INHERIT_DEFAULT_MODEL: '0' },
+      encoding: 'utf8',
+    })
+    assert.equal(disabledByEnv.status, 0)
+    assert.equal(readFileSync(argsFile, 'utf8').includes('inherited-model.patch.yml'), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('harness refuses shipped profile names before touching a DSH home', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-harness-reserved-'))
   const home = join(root, 'home')
