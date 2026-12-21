@@ -57,6 +57,8 @@ export const BOSS_BANNED_JARGON: readonly string[] = Object.freeze([
   '@deepseek-ai/',
 ])
 
+export const CONFIG_HUB_PANEL_ID = 'deals-config-hub'
+export type ConfigHubTab = 'sources' | 'lineage' | 'rules' | 'advanced'
 export type ConnectorPhase = 'uninstalled' | 'disconnected' | 'connecting' | 'connected' | 'expired'
 export type ConfigPerspective = 'ai' | 'it'
 export type ConfigTab = 'systems' | 'mapping' | 'conflicts' | 'firewall'
@@ -78,6 +80,7 @@ export interface OfficialConnectorItem {
   enabledForTurn: boolean
   cacheTag?: string
   kind: LedgerSourceKind
+  bundleStatus?: 'missing' | 'installed' | 'enabled'
 }
 
 export interface CustomMcpItem {
@@ -136,8 +139,27 @@ export interface RedTeamCase {
   detail: string
 }
 
+export type ConnectorRpcStatus = 'idle' | 'live' | 'unavailable' | 'error'
+
+export interface McpProbeResult {
+  readonly status: 'running' | 'passed' | 'failed'
+  readonly tools?: number
+  readonly truncated?: boolean
+  readonly message?: string
+}
+
+export interface HybridSourcesSummary {
+  readonly configured: boolean
+  readonly hasMapping: boolean
+  readonly mappingUnit: 'wan' | 'yuan' | null
+  readonly hasGuardPolicy: boolean
+  readonly allowlistedMcpCount: number
+}
+
 export interface ConnectorOverlayState {
   activeView: OverlayView
+  hubTab: ConfigHubTab
+  previousPanelId: string | null
   configPerspective: ConfigPerspective
   configTab: ConfigTab
   offlineMode: boolean
@@ -155,6 +177,11 @@ export interface ConnectorOverlayState {
   vendorBriefVisible: boolean
   addFormError: string | null
   lastSyncedAt: string
+  rpcStatus: ConnectorRpcStatus
+  rpcError: string | null
+  remoteRevision: string
+  hybridSources: HybridSourcesSummary | null
+  probeStates: Record<string, McpProbeResult>
 }
 
 const DEFAULT_SAMPLE_HEADERS = ['项目编号', '单子叫啥', '金额（万元）', '进度', '客户名称']
@@ -283,6 +310,8 @@ export const OFFICIAL_CONNECTOR_CATALOG: readonly OfficialConnectorItem[] = Obje
 function initialState(): ConnectorOverlayState {
   return {
     activeView: 'none',
+    hubTab: 'sources',
+    previousPanelId: 'deals',
     configPerspective: 'ai',
     configTab: 'systems',
     offlineMode: false,
@@ -320,6 +349,11 @@ function initialState(): ConnectorOverlayState {
     vendorBriefVisible: false,
     addFormError: null,
     lastSyncedAt: '09:44',
+    rpcStatus: 'idle',
+    rpcError: null,
+    remoteRevision: '',
+    hybridSources: null,
+    probeStates: {},
   }
 }
 
@@ -618,11 +652,47 @@ export function createConnectorOverlayStore(fusionStore: any) {
   }
 
   let currentT: (k: string) => string = (k) => k
+  let boundLayout: any = null
+  let configHubMounted = false
+  const remoteServices: {
+    pluginManager: any
+    connectors: any
+    mcpManager: any
+  } = { pluginManager: null, connectors: null, mcpManager: null }
+  let remoteScopeDisposers: Array<() => void> = []
   let lastSyncedShellMode: 'standalone' | 'shared' | null = null
+  let lastHybridKey = ''
   let syncing = false
+  function hydrateFromHostSnapshot(snap: any) {
+    const hs = snap?.snapshot?.hybridSources
+    if (!hs || typeof hs !== 'object') return
+    const key = JSON.stringify(hs)
+    if (key === lastHybridKey) return
+    lastHybridKey = key
+    const nextUnit = hs.mappingUnit === 'wan' || hs.mappingUnit === 'yuan' ? hs.mappingUnit : null
+    state = {
+      ...state,
+      hybridSources: {
+        configured: Boolean(hs.configured),
+        hasMapping: Boolean(hs.hasMapping),
+        mappingUnit: nextUnit,
+        hasGuardPolicy: Boolean(hs.hasGuardPolicy),
+        allowlistedMcpCount: Number(hs.allowlistedMcpCount ?? 0),
+      },
+      ...(nextUnit ? {
+        unitConfirmed: nextUnit,
+        mapping: {
+          ...state.mapping,
+          unit: nextUnit,
+          amountMultiplierToCents: nextUnit === 'wan' ? 1_000_000 : 100,
+        },
+      } : {}),
+    }
+  }
   function syncSeamExtensions(force = false) {
     const snap = fusionStore?.getSnapshot?.()
     if (!snap) return
+    hydrateFromHostSnapshot(snap)
     if (!force && lastSyncedShellMode === snap.shellMode) return
     if (syncing) return
     syncing = true
@@ -646,11 +716,64 @@ export function createConnectorOverlayStore(fusionStore: any) {
     }
   }
 
+  const userToggledIds = new Set<string>()
+  let syncInFlight: Promise<void> | null = null
+
   const api = {
     getSnapshot: () => state,
     subscribe(fn: () => void) {
       listeners.add(fn)
       return () => { listeners.delete(fn) }
+    },
+    bindContext(ctx: any) {
+      boundLayout = ctx?.layout ?? null
+      for (const dispose of remoteScopeDisposers.splice(0)) {
+        try { dispose() } catch { /* noop */ }
+      }
+      remoteServices.pluginManager = null
+      remoteServices.connectors = null
+      remoteServices.mcpManager = null
+      if (!ctx || typeof ctx.inject !== 'function') return
+      const mountRemote = (serviceKey: 'remote.pluginManager' | 'remote.connectors' | 'remote.mcpManager', field: 'pluginManager' | 'connectors' | 'mcpManager') => {
+        try {
+          const handle = ctx.inject([serviceKey], (scope: any) => {
+            let svc: any = null
+            try {
+              svc = scope?.get?.(serviceKey) ?? scope?.remote?.[field] ?? null
+            } catch {
+              svc = null
+            }
+            remoteServices[field] = svc
+            const cleanup = () => {
+              if (remoteServices[field] === svc) remoteServices[field] = null
+            }
+            if (typeof scope?.effect === 'function') {
+              scope.effect(() => cleanup, `deals-butler: ${serviceKey}`)
+            }
+            return cleanup
+          })
+          if (typeof handle === 'function') {
+            remoteScopeDisposers.push(handle)
+          } else if (handle && typeof handle.dispose === 'function') {
+            remoteScopeDisposers.push(() => { void handle.dispose() })
+          }
+        } catch {
+          remoteServices[field] = null
+        }
+      }
+      mountRemote('remote.pluginManager', 'pluginManager')
+      mountRemote('remote.connectors', 'connectors')
+      mountRemote('remote.mcpManager', 'mcpManager')
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(() => () => {
+          for (const dispose of remoteScopeDisposers.splice(0)) {
+            try { dispose() } catch { /* noop */ }
+          }
+          remoteServices.pluginManager = null
+          remoteServices.connectors = null
+          remoteServices.mcpManager = null
+        }, 'deals-butler: connector remote scopes')
+      }
     },
     bindTranslator(t: (k: string) => string) {
       currentT = t
@@ -658,6 +781,196 @@ export function createConnectorOverlayStore(fusionStore: any) {
     },
     syncWithShell() {
       syncSeamExtensions(false)
+    },
+    async syncRemoteRuntime(): Promise<void> {
+      if (syncInFlight) return syncInFlight
+      const run = async () => {
+        hydrateFromHostSnapshot(fusionStore?.getSnapshot?.())
+        const pm = remoteServices.pluginManager
+        const conns = remoteServices.connectors
+        if (!pm && !conns) {
+          state = { ...state, rpcStatus: 'unavailable', rpcError: null }
+          emit()
+          return
+        }
+        let rpcError: string | null = null
+        let anyOk = false
+
+        if (typeof pm?.listBundles === 'function') {
+          try {
+            const names = state.official.map((item) => item.packageName).filter(Boolean)
+            const answer = await pm.listBundles({ names })
+            if (answer?.ok && Array.isArray(answer.value)) {
+              anyOk = true
+              const byName = new Map(answer.value.map((b: any) => [String(b?.name ?? ''), b]))
+              // Always merge into CURRENT state.official after await; never clobber user toggles!
+              state = {
+                ...state,
+                official: state.official.map((item) => {
+                  const info = byName.get(item.packageName) as any
+                  const isPresent = Boolean(info && (info.installed === true || info.availability === 'installation'))
+                  const bundleStatus = !isPresent
+                    ? ('missing' as const)
+                    : info.enabled
+                      ? ('enabled' as const)
+                      : ('installed' as const)
+                  if (bundleStatus === 'missing' || userToggledIds.has(item.id)) {
+                    return { ...item, bundleStatus }
+                  }
+                  const phase: ConnectorPhase = bundleStatus === 'enabled' ? 'connected' : 'disconnected'
+                  return { ...item, bundleStatus, phase, enabledForTurn: phase === 'connected' }
+                }),
+              }
+            } else if (answer && !answer.ok) {
+              rpcError = String(answer.error?.message ?? 'listBundles failed')
+            }
+          } catch (err) {
+            rpcError = err instanceof Error ? err.message : String(err)
+          }
+        }
+
+        const mapRemoteServerRows = (rows: any[]): CustomMcpItem[] => rows.map((srv) => {
+          const raw = srv?.raw && typeof srv.raw === 'object' ? srv.raw : {}
+          const transport = (srv?.transport ?? raw?.transport) === 'stdio' ? 'stdio' : 'streamable-http'
+          const url = typeof srv?.url === 'string' ? srv.url : (typeof raw?.url === 'string' ? raw.url : undefined)
+          const isOff = srv?.state === 'off' || srv?.state === 'failed' || srv?.enabled === false
+          return {
+            id: String(srv?.id ?? `custom-${srv?.name ?? 'mcp'}`),
+            serverName: String(srv?.name ?? srv?.id ?? 'mcp'),
+            displayName: String(srv?.name ?? srv?.id ?? 'mcp'),
+            transport,
+            ...(url ? { url } : {}),
+            phase: isOff ? 'disconnected' : 'connected',
+            enabledForTurn: !isOff,
+            tools: [],
+          }
+        })
+
+        if (typeof conns?.watchServers === 'function') {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : undefined
+          try {
+            const iterable = conns.watchServers(ctrl?.signal)
+            const iter = iterable?.[Symbol.asyncIterator]?.()
+            if (iter && typeof iter.next === 'function') {
+              const first = await iter.next()
+              ctrl?.abort()
+              const rawVal = first?.value?.value ?? first?.value
+              if (rawVal && rawVal.available) {
+                anyOk = true
+                const nextRevision = String(rawVal.revision ?? '')
+                const remoteCustom = mapRemoteServerRows(Array.isArray(rawVal.servers) ? rawVal.servers : [])
+                state = {
+                  ...state,
+                  remoteRevision: nextRevision,
+                  custom: remoteCustom.length > 0 ? remoteCustom : state.custom,
+                }
+              }
+            }
+          } catch (err) {
+            if ((err as any)?.name !== 'AbortError') {
+              rpcError = rpcError ?? (err instanceof Error ? err.message : String(err))
+            }
+          }
+        } else if (typeof conns?.listServers === 'function') {
+          try {
+            const answer = await conns.listServers()
+            if (answer?.ok && answer.value?.available) {
+              anyOk = true
+              const nextRevision = String(answer.value.revision ?? '')
+              const remoteCustom = mapRemoteServerRows(Array.isArray(answer.value.servers) ? answer.value.servers : [])
+              state = {
+                ...state,
+                remoteRevision: nextRevision,
+                custom: remoteCustom.length > 0 ? remoteCustom : state.custom,
+              }
+            } else if (answer && !answer.ok) {
+              rpcError = rpcError ?? String(answer.error?.message ?? 'listServers failed')
+            }
+          } catch (err) {
+            rpcError = rpcError ?? (err instanceof Error ? err.message : String(err))
+          }
+        }
+
+        state = {
+          ...state,
+          rpcStatus: anyOk ? 'live' : (rpcError ? 'error' : 'unavailable'),
+          rpcError,
+        }
+        emit()
+      }
+      syncInFlight = run().finally(() => { syncInFlight = null })
+      return syncInFlight
+    },
+    async probeCustomMcp(serverName: string): Promise<McpProbeResult> {
+      const mcpMgr = remoteServices.mcpManager
+      if (typeof mcpMgr?.probe !== 'function') {
+        const res: McpProbeResult = { status: 'failed', message: 'mcpManager unavailable' }
+        state = { ...state, probeStates: { ...state.probeStates, [serverName]: res } }
+        emit()
+        return res
+      }
+      state = { ...state, probeStates: { ...state.probeStates, [serverName]: { status: 'running' } } }
+      emit()
+      try {
+        const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+        const answer = await mcpMgr.probe(serverName, controller?.signal)
+        let res: McpProbeResult
+        if (!answer?.ok) {
+          res = { status: 'failed', message: String(answer?.error?.message ?? 'probe failed') }
+        } else if (answer.value && answer.value.ok === false) {
+          res = { status: 'failed', message: String(answer.value.message ?? answer.value.stage ?? 'probe failed') }
+        } else {
+          const toolCount = Array.isArray(answer.value?.toolNames)
+            ? answer.value.toolNames.length
+            : Number(answer.value?.tools ?? 0)
+          res = { status: 'passed', tools: toolCount, truncated: Boolean(answer.value?.truncated) }
+        }
+        state = { ...state, probeStates: { ...state.probeStates, [serverName]: res } }
+        emit()
+        return res
+      } catch (err) {
+        const res: McpProbeResult = { status: 'failed', message: err instanceof Error ? err.message : String(err) }
+        state = { ...state, probeStates: { ...state.probeStates, [serverName]: res } }
+        emit()
+        return res
+      }
+    },
+    async toggleOfficialConnectLive(id: string, packageName?: string): Promise<{ ok: boolean; reason?: string }> {
+      const target = state.official.find((c) => c.id === id)
+      if (!target) return { ok: false, reason: 'unknown connector id' }
+      userToggledIds.add(id)
+      const pkg = packageName ?? target.packageName
+      const pm = remoteServices.pluginManager
+      const nextEnabled = target.phase !== 'connected'
+      const canUseLiveRpc = Boolean(pkg && typeof pm?.setBundleEnabled === 'function')
+        && (packageName !== undefined || target.bundleStatus === 'installed' || target.bundleStatus === 'enabled')
+      if (canUseLiveRpc && pkg) {
+        try {
+          const answer = await pm.setBundleEnabled(pkg, nextEnabled)
+          if (!answer?.ok || answer.value?.application === 'failed') {
+            const reason = String(answer?.error?.message ?? 'setBundleEnabled refused')
+            state = { ...state, rpcError: reason }
+            emit()
+            return { ok: false, reason }
+          }
+          state = {
+            ...state,
+            rpcError: null,
+            official: state.official.map((c) => (c.id === id
+              ? { ...c, phase: nextEnabled ? 'connected' : 'disconnected', enabledForTurn: nextEnabled, bundleStatus: nextEnabled ? 'enabled' : 'installed' }
+              : c)),
+          }
+          emit()
+          return { ok: true }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err)
+          state = { ...state, rpcError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+      }
+      api.toggleOfficialConnect(id)
+      return { ok: true }
     },
     getActiveSourceCount(): number {
       return state.official.filter((c) => c.phase === 'connected' || c.phase === 'expired').length
@@ -674,17 +987,80 @@ export function createConnectorOverlayStore(fusionStore: any) {
       }
       emit()
     },
-    openCommonIntake() {
-      state = { ...state, activeView: 'common-intake' }
-      emit()
+    setConfigHubMounted(mounted: boolean) {
+      configHubMounted = mounted
+      if (!mounted && boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId === CONFIG_HUB_PANEL_ID) {
+        try { boundLayout.selectPanel('deals') } catch { /* noop */ }
+      }
     },
-    openConfigBay(perspective: ConfigPerspective = 'ai') {
-      state = { ...state, activeView: 'config-bay', configPerspective: perspective }
+    isConfigHubMounted: () => configHubMounted,
+    openConfigHub(tab: ConfigHubTab = 'sources', perspective?: ConfigPerspective) {
+      const currentPanel = boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId
+      const nextPrevious = currentPanel !== undefined && currentPanel !== CONFIG_HUB_PANEL_ID
+        ? currentPanel
+        : state.previousPanelId
+      state = {
+        ...state,
+        activeView: 'none',
+        hubTab: tab,
+        previousPanelId: nextPrevious,
+        ...(perspective ? { configPerspective: perspective } : {}),
+      }
       emit()
+      if (configHubMounted && typeof boundLayout?.selectPanel === 'function') {
+        try { boundLayout.selectPanel(CONFIG_HUB_PANEL_ID) } catch { /* noop */ }
+      }
+      if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
+        void api.syncRemoteRuntime()
+      }
     },
-    closeOverlay() {
+    setHubTab(tab: ConfigHubTab) {
+      state = { ...state, hubTab: tab }
+      emit()
+      if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
+        void api.syncRemoteRuntime()
+      }
+    },
+    returnFromConfigHub(fallbackPanelId = 'deals') {
       state = { ...state, activeView: 'none', aiSecretError: null, addFormError: null }
       emit()
+      if (typeof boundLayout?.selectPanel === 'function') {
+        try {
+          boundLayout.selectPanel(state.previousPanelId)
+        } catch {
+          try { boundLayout.selectPanel(fallbackPanelId) } catch { /* noop */ }
+        }
+      }
+    },
+    openCommonIntake() {
+      if (configHubMounted && typeof boundLayout?.selectPanel === 'function') {
+        api.openConfigHub('sources')
+        return
+      }
+      state = { ...state, activeView: 'common-intake' }
+      emit()
+      if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
+        void api.syncRemoteRuntime()
+      }
+    },
+    openConfigBay(perspective: ConfigPerspective = 'ai') {
+      if (configHubMounted && typeof boundLayout?.selectPanel === 'function') {
+        api.openConfigHub('advanced', perspective)
+        return
+      }
+      state = { ...state, activeView: 'config-bay', configPerspective: perspective }
+      emit()
+      if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
+        void api.syncRemoteRuntime()
+      }
+    },
+    closeOverlay() {
+      const onHub = boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId === CONFIG_HUB_PANEL_ID
+      state = { ...state, activeView: 'none', aiSecretError: null, addFormError: null }
+      emit()
+      if (onHub) {
+        api.returnFromConfigHub()
+      }
     },
     setConfigPerspective(p: ConfigPerspective) {
       state = { ...state, configPerspective: p }
@@ -714,6 +1090,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
       emit()
     },
     toggleOfficialConnect(id: string) {
+      userToggledIds.add(id)
       state = {
         ...state,
         official: state.official.map((c) => {

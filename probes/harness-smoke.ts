@@ -199,6 +199,9 @@ async function main() {
   if (!projectionInfo.hasDealsMatterSummary || !projectionInfo.registered || projectionInfo.error !== null) {
     throw new Error(`dealsMatter 投影未正确注册或运行出错：${JSON.stringify(projectionInfo)}`)
   }
+  if (!projectionInfo.canvasRegistered || projectionInfo.hasDealsCanvasSummary) {
+    throw new Error(`dealsCanvas 投影注册或 summary:false 配置不符：${JSON.stringify(projectionInfo)}`)
+  }
   if (deals.broken !== null) throw new Error(`preset deals 挂载失败：${String(deals.broken)}`)
   if (deals.name !== '生意管家') throw new Error(`preset deals 名称不符：期望 生意管家，实际 ${String(deals.name)}`)
   const skillList = skillRows as any[]
@@ -219,7 +222,7 @@ async function main() {
   }
   const visibleTools = new Set(toolRows)
   const requiredTools = [
-    'deals_scan', 'deals_overview', 'deals_health', 'deals_quote', 'deals_snapshot',
+    'deals_scan', 'deals_overview', 'deals_health', 'deals_quote', 'deals_analyze_deal', 'deals_snapshot',
     'read', 'glob', 'grep', 'skill',
     'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view', 'ask_user_question',
   ]

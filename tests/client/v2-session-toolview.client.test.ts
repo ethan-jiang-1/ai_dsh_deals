@@ -69,7 +69,7 @@ test('V2-03 client registers tool.call.toolview for 3 tools plus sidebarRight ev
   plugin.apply(ctx)
 
   const toolViews = regs.filter((r) => r.opts.name === 'tool.call.toolview').map((r) => r.opts.key).sort()
-  assert.deepEqual(toolViews, ['deals_health', 'deals_overview', 'deals_quote'])
+  assert.deepEqual(toolViews, ['deals_analyze_deal', 'deals_health', 'deals_overview', 'deals_quote'])
   assert.ok(tabDefs.some((d) => d.kind === 'deals-evidence'))
   assert.ok(tabDefs.some((d) => d.kind === 'deals-dossier'))
   assert.ok(tabDefs.some((d) => d.kind === 'deals-sandbox' && d.keepMounted === true))

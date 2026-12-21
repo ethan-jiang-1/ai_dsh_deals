@@ -7,6 +7,8 @@
  * `tools/build-plugin.ts` bundles it cleanly into `lib/client/index.js`.
  */
 import {
+  computeQuoteCostsBig,
+  evaluateQuoteVerdictOnly,
   evaluateSingleQuote,
   formatBpsAsPercentInput,
   formatBpsBig,
@@ -250,6 +252,12 @@ function tr(t: ((key: string) => string) | undefined, key: string, fallback: str
   return val && val !== key ? val : fallback
 }
 
+/** Cold-start missing-data payloads returned by Host when a user hasn't populated the folder yet (not a refresh error). */
+export function isColdStartMissingError(err: any): boolean {
+  const code = typeof err === 'object' && err !== null ? String(err.code ?? '') : ''
+  return code === 'DATA_EMPTY' || code === 'DATA_DIR_NOT_FOUND'
+}
+
 /** Build `LedgerSourceSummary[]` for Seam #1 (single local source in Issue 01; appends Issue 02 sources cleanly). */
 export function buildLedgerSources(
   snapshot: any,
@@ -260,12 +268,13 @@ export function buildLedgerSources(
   const list: LedgerSourceSummary[] = []
   const localLabel = tr(t, 'localFolderLabel', '本机资料目录')
   if (!snapshot || snapshot.ok === false) {
+    const isRealError = Boolean(snapshotError) && !isColdStartMissingError(snapshotError)
     list.push({
       id: 'local-folder',
       kind: 'local',
       label: localLabel,
-      status: snapshotError ? 'error' : 'missing',
-      detail: snapshotError
+      status: isRealError ? 'error' : 'missing',
+      detail: isRealError
         ? tr(t, 'dockStatusRefreshFail', '刷新失败 · 待重试')
         : tr(t, 'dockStatusMissing', '尚未检测到可读账本'),
       readOnly: true,
@@ -599,8 +608,7 @@ function ensureStrictMarginPrice(baseInput: QuoteCalcInput, rules: QuoteRules, t
   let candidate = safeBase
   // Step upward by 10,000 cents (100 CNY) if rounding left margin 1 bps below target.
   const evalAt = (cents: bigint): bigint | null => {
-    const res = evaluateSingleQuote({ ...baseInput, quoteAmountCents: Number(cents) }, rules)
-    return res.costs.grossMarginBps
+    return computeQuoteCostsBig({ ...baseInput, quoteAmountCents: Number(cents) }).grossMarginBps
   }
   let m = evalAt(candidate)
   if (m !== null && m >= target) {
@@ -641,7 +649,7 @@ export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxS
     : ensureStrictMarginPrice(baseInput, rules, rules.floorMarginBps, baseEval.floor.priceCents)
   const floorEval = floorCents === null
     ? null
-    : evaluateSingleQuote({ ...baseInput, quoteAmountCents: Number(floorCents) }, rules)
+    : evaluateQuoteVerdictOnly({ ...baseInput, quoteAmountCents: Number(floorCents) }, rules)
 
   const targetUnsolvable = baseEval.target.priceCents === null
   const targetCents = targetUnsolvable
@@ -649,12 +657,12 @@ export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxS
     : ensureStrictMarginPrice(baseInput, rules, rules.targetMarginBps, baseEval.target.priceCents)
   const targetEval = targetCents === null
     ? null
-    : evaluateSingleQuote({ ...baseInput, quoteAmountCents: Number(targetCents) }, rules)
+    : evaluateQuoteVerdictOnly({ ...baseInput, quoteAmountCents: Number(targetCents) }, rules)
 
   // Realistic stress: ~6% haircut + +30 funding days (capped cleanly at 1095 max)
   const stressCents = (BigInt(baseInput.quoteAmountCents) * 94n) / 100n
   const stressFunding = Math.min(1095, Math.max(baseInput.fundingDays + 30, 150))
-  const stressEval = evaluateSingleQuote({
+  const stressEval = evaluateQuoteVerdictOnly({
     ...baseInput,
     quoteAmountCents: Number(stressCents > 0n ? stressCents : 100n),
     fundingDays: stressFunding,

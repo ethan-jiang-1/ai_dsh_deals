@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import {
+  applyConfirmedMappingDeterministic,
+  dryRunMappingRows,
+  parseMappingJson,
+  type DataSourceMappingSpec,
+  type EntityAliasEntry,
+} from './connector-mapping.ts'
 import { parseCsv } from './csv.ts'
 import { loadRules } from './rules.ts'
 import { isPathInside } from './safe-path.ts'
@@ -8,6 +15,62 @@ import { TABLE_NAMES, TABLE_SPECS, requiredHeaders, sheetNameOf, xlsxFileOf } fr
 import { readXlsxTable } from './xlsx.ts'
 
 const MAX_TABLE_BYTES = 5 * 1024 * 1024
+const MAX_MAPPING_BYTES = 512 * 1024
+
+function formatCentsAsExactYuan(cents: bigint): string {
+  const neg = cents < 0n
+  const abs = neg ? -cents : cents
+  const yuan = abs / 100n
+  const fen = (abs % 100n).toString().padStart(2, '0')
+  return `${neg ? '-' : ''}${yuan.toString()}.${fen}`
+}
+
+export interface HybridIntakeConfig {
+  readonly mapping: DataSourceMappingSpec | null
+  readonly aliases: readonly EntityAliasEntry[]
+  readonly l1Caps: { maxDays?: number; maxSegmentsPerDeal?: number; maxBytesPerDeal?: number } | null
+}
+
+/** Safely load optional `<rootDir>/数据源映射.json` inside dataDir containment (fail-closed on symlinks/bad JSON). */
+export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridIntakeConfig> {
+  const mappingFile = join(rootDir, '数据源映射.json')
+  try {
+    await lstat(mappingFile)
+  } catch {
+    return { mapping: null, aliases: [], l1Caps: null }
+  }
+  try {
+    const info = await stat(mappingFile)
+    if (!info.isFile() || info.size > MAX_MAPPING_BYTES) {
+      return { mapping: null, aliases: [], l1Caps: null }
+    }
+    const realRoot = await realpath(rootDir)
+    const realFile = await realpath(mappingFile)
+    if (!isPathInside(realRoot, realFile)) {
+      return { mapping: null, aliases: [], l1Caps: null }
+    }
+    const raw = await readFile(realFile, 'utf8')
+    const parsed = parseMappingJson(raw)
+    if (!parsed.ok) return { mapping: null, aliases: [], l1Caps: null }
+    const obj = JSON.parse(raw) as Record<string, any>
+    const aliases: EntityAliasEntry[] = Array.isArray(obj.aliases)
+      ? obj.aliases
+        .filter((a: any) => a && typeof a === 'object' && typeof a.alias === 'string' && typeof a.entityId === 'string' && typeof a.confirmed === 'boolean')
+        .map((a: any) => ({ alias: a.alias.trim(), entityId: a.entityId.trim(), confirmed: a.confirmed }))
+      : []
+    const rawCaps = obj.l1Caps && typeof obj.l1Caps === 'object' && !Array.isArray(obj.l1Caps) ? obj.l1Caps : null
+    const l1Caps = rawCaps
+      ? {
+          ...(typeof rawCaps.maxDays === 'number' ? { maxDays: rawCaps.maxDays } : {}),
+          ...(typeof rawCaps.maxSegmentsPerDeal === 'number' ? { maxSegmentsPerDeal: rawCaps.maxSegmentsPerDeal } : {}),
+          ...(typeof rawCaps.maxBytesPerDeal === 'number' ? { maxBytesPerDeal: rawCaps.maxBytesPerDeal } : {}),
+        }
+      : null
+    return { mapping: parsed.mapping, aliases, l1Caps }
+  } catch {
+    return { mapping: null, aliases: [], l1Caps: null }
+  }
+}
 
 function emptyTable(name: string, file: string, status: string, reason: string, extra: any = {}): any {
   return { name, file, status, reason, rows: [], headers: [], ...extra }
@@ -91,10 +154,20 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     return emptyTable(name, chosen.file, 'error', `读取失败：${error instanceof Error ? error.message : String(error)}`, extra)
   }
 
+  const hybridForOpp = name === 'opportunities' ? await loadHybridIntakeConfig(rootDir) : null
+  const extraMappedCols = hybridForOpp?.mapping
+    ? Object.values(hybridForOpp.mapping.fields)
+      .map((f) => f?.sourceColumn)
+      .filter((col): col is string => typeof col === 'string' && col !== '')
+    : []
+
   let parsed
   if (chosen.format === 'xlsx') {
     try {
-      const xlsx = readXlsxTable(buffer, { sheetName, columns: Object.values(spec.fields) })
+      const xlsx = readXlsxTable(buffer, {
+        sheetName,
+        columns: [...new Set([...Object.values(spec.fields), ...extraMappedCols])],
+      })
       parsed = {
         sheet: xlsx.sheet,
         headers: xlsx.headers,
@@ -120,11 +193,43 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
   }
 
   if (parsed.headers.length === 0) return emptyTable(name, chosen.file, 'error', '文件为空或没有表头', extra)
-  const missing = requiredHeaders(name).filter((header) => !parsed.headers.includes(header))
-  if (missing.length > 0) return emptyTable(name, chosen.file, 'error', `缺少必需列：${missing.join('、')}`, extra)
   const duplicateHeaders = parsed.headers.filter((header: any, index: any, all: any) => all.indexOf(header) !== index)
   if (duplicateHeaders.length > 0) {
     return emptyTable(name, chosen.file, 'error', `表头重复：${[...new Set(duplicateHeaders)].join('、')}`, extra)
+  }
+
+  const missing = requiredHeaders(name).filter((header) => !parsed.headers.includes(header))
+  let activeMapping: DataSourceMappingSpec | null = null
+  if (name === 'opportunities' && hybridForOpp?.mapping !== null && hybridForOpp !== null) {
+    const coreKeys: Array<keyof DataSourceMappingSpec['fields']> = ['id', 'name', 'customer', 'amount', 'stage']
+    const allCorePresent = coreKeys.every((k) => {
+      const col = hybridForOpp.mapping!.fields[k]?.sourceColumn
+      return typeof col === 'string' && parsed.headers.includes(col)
+    })
+    if (allCorePresent) {
+      activeMapping = hybridForOpp.mapping
+    }
+  }
+  if (missing.length > 0 && activeMapping === null) {
+    return emptyTable(name, chosen.file, 'error', `缺少必需列：${missing.join('、')}`, extra)
+  }
+
+  // Enforce 10,000x unit mismatch guard on mapped opportunity tables before scaling
+  if (activeMapping !== null) {
+    const sampleRawRows: Record<string, string>[] = []
+    for (const record of parsed.records) {
+      if (sampleRawRows.length >= 3) break
+      const rawFields: Record<string, string> = {}
+      for (let index = 0; index < parsed.headers.length; index += 1) {
+        rawFields[parsed.headers[index]] = record.values[index] ?? ''
+      }
+      if (Object.values(rawFields).every((value) => String(value).trim() === '')) continue
+      sampleRawRows.push(rawFields)
+    }
+    const dryRun = dryRunMappingRows(activeMapping, sampleRawRows)
+    if (!dryRun.ok && dryRun.unitAlert?.code === 'UNIT_MISMATCH_10000X') {
+      return emptyTable(name, chosen.file, 'error', `数据源映射.json 单位守卫拦截：${dryRun.unitAlert.message}`, extra)
+    }
   }
 
   const rows: any[] = []
@@ -135,8 +240,27 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     }
     if (Object.values(rawFields).every((value) => String(value).trim() === '')) continue
     const fields: Record<string, string> = {}
-    for (const [canonical, header] of Object.entries(spec.fields)) {
-      fields[canonical] = String(rawFields[String(header)] ?? '').trim()
+    if (activeMapping !== null) {
+      const mapped = applyConfirmedMappingDeterministic(activeMapping, [rawFields]).rows[0]
+      if (!mapped) continue
+      for (const [canonical, header] of Object.entries(spec.fields)) {
+        fields[canonical] = String(rawFields[String(header)] ?? '').trim()
+      }
+      fields.id = mapped.id
+      fields.name = mapped.name
+      fields.customer = mapped.customer
+      fields.amount = mapped.amountCents !== null ? formatCentsAsExactYuan(mapped.amountCents) : ''
+      fields.stage = mapped.stage
+      if (activeMapping.fields.budgetSeen?.sourceColumn !== null) {
+        fields.budgetSeen = mapped.budgetSeen ?? ''
+      }
+      if (activeMapping.fields.decisionMakerSeen?.sourceColumn !== null) {
+        fields.decisionMakerSeen = mapped.decisionMakerSeen ?? ''
+      }
+    } else {
+      for (const [canonical, header] of Object.entries(spec.fields)) {
+        fields[canonical] = String(rawFields[String(header)] ?? '').trim()
+      }
     }
     rows.push({ rowNumber: record.rowNumber, raw: rawFields, fields })
   }
@@ -152,6 +276,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     bytes,
     sha256,
     modifiedAt: chosen.info.mtime.toISOString(),
+    ...(activeMapping !== null ? { mappingApplied: true, mappingFile: '数据源映射.json' } : {}),
     ...(chosen.format === 'xlsx' ? {
       format: 'xlsx',
       sheet: (parsed as any).sheet ?? sheetName,

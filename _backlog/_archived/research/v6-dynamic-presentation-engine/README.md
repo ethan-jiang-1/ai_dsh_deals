@@ -1,11 +1,11 @@
 ---
-status: 调研中
+status: 已定性
 opened: 2026-12-21
 ---
 
 # V6 自适应动态呈现引擎：按单子性质驱动的 6 类封闭基底与声明式画布底站
 
-> 状态：调研中 ｜ 问题：V1–V5 把所有单子硬套进「工程集成报价表单」（人天/质保/垫资/首付），换到贸易背靠背、SaaS 订阅、驻场 T&M、OEM 定制生产或混合大单时既出现无关字段又丢掉真正死穴；V6 要在不违反「数字代码算、零录入只读、零外部依赖、每单必有至少一个 Match 不做无限长尾」的前提下，构建按单子性质动态装配的声明式呈现引擎，并摸清 DSH `0.3.0-rc.4` 界面与后台原生的完整支撑边界 ｜ 消费者：[2026-12-21-v6-adaptive-deal-economics-and-canvas.md](../../issues/2026-12-21-v6-adaptive-deal-economics-and-canvas.md) ｜ 产出的卡：[2026-12-21-v6-adaptive-deal-economics-and-canvas.md](../../issues/2026-12-21-v6-adaptive-deal-economics-and-canvas.md) ｜ 结论：保留「6 类封闭正交基底 + 100% 保底覆盖 + 统一声明式画布」产品内核，经 2026-12-21 红队实码审计重塑为 V6.1 深模块架构（纯 BigInt 经济核与双语 6 积木渲染分离、`≤ 8 KB` 紧凑规范载荷、真实复合子包算子与反自欺通用兜底、零 hack `uiConversation.views.register` 跨视图聚焦跳转），已获用户授权直接落入 `packages/`
+> 状态：已定性 ｜ 问题：V1–V5 把所有单子硬套进「工程集成报价表单」（人天/质保/垫资/首付），换到贸易背靠背、SaaS 订阅、驻场 T&M、OEM 定制生产或混合大单时既出现无关字段又丢掉真正死穴；V6 要在不违反「数字代码算、零录入只读、零外部依赖、每单必有至少一个 Match 不做无限长尾」的前提下，构建按单子性质动态装配的声明式呈现引擎，并摸清 DSH `0.3.0-rc.4` 界面与后台原生的完整支撑边界 ｜ 消费者：[2026-12-21-v6-adaptive-deal-economics-and-canvas.md](../../settled_issues/2026-12-21-v6-adaptive-deal-economics-and-canvas.md) ｜ 产出的卡：[2026-12-21-v6-adaptive-deal-economics-and-canvas.md](../../settled_issues/2026-12-21-v6-adaptive-deal-economics-and-canvas.md) ｜ 结论：V6.1 深模块架构（6 类纯 BigInt 经济核、`deals_analyze_deal`、`dealsCanvas` 投影、双语 6 积木画布与原生 `uiConversation.views.register` 跨视图跳转）已全部落地归档并通过三轮独立反例走查与 `pnpm check:full`，详见 [架构 Note](../../../../notes/implemented/architecture/2026-12-21-v6-adaptive-deal-economics-and-canvas.md) ｜ 归档：2026-12-21
 
 **先打开这个（V6 单文件离线 HTML 底站）：[prototype/presentation-engine-v6.html](prototype/presentation-engine-v6.html)**（零外部请求、严格 CSP，直连仓库真实 `quote-core.ts` / `risks.ts` / `rules-core.ts` 与 `deals-workspace/生意管家` 真实快照；同一套 8 积木通用渲染引擎驱动 6 类封闭基底 + 1 笔未知长尾单强制兜底共 7 笔样本，支持 3 种 DSH 承载面切换、实时粘贴新单路由测试、原生 `ask_user_question` 缺参澄清模拟、只读 `规则.json` 蓝图片段导出与 `PresentationSpec` JSON 协议透视）。
 
@@ -13,11 +13,11 @@ opened: 2026-12-21
 
 | 版本 | 研究题目录 | 离线 HTML 底站 | 核心主题 |
 |---|---|---|---|
-| V1 | [ux-ui-v1-prototype](../../_archived/research/ux-ui-v1-prototype/README.md) | `round-one.html` | 第一版三问简报与证据抽屉 |
-| V2 | [boss-first-minute](../../_archived/research/boss-first-minute/README.md) | `prototype-v2/` | 老板第一分钟与右栏试算 |
-| V3 | [session-management-fusion](../../_archived/research/session-management-fusion/README.md) | `prototype/` | 新会话融合与投影胶囊 |
-| V4 | [executive-shell-and-workbench-ux](../../_archived/research/executive-shell-and-workbench-ux/README.md) · [connector-data-intake-and-hybrid-ledger](../connector-data-intake-and-hybrid-ledger/README.md) | `executive-cockpit-v4.html`、`hybrid-connectors-prototype.html` | 专属外壳去噪、四区协同与连接器分层 |
-| V5 | [v5-decision-desk-and-workbench-elevation](../../_archived/research/v5-decision-desk-and-workbench-elevation/README.md) | `decision-desk-v5.html` | 决策研判取代轨迹、非首页工作台精修与默认模型继承 |
+| V1 | [ux-ui-v1-prototype](../ux-ui-v1-prototype/README.md) | `round-one.html` | 第一版三问简报与证据抽屉 |
+| V2 | [boss-first-minute](../boss-first-minute/README.md) | `prototype-v2/` | 老板第一分钟与右栏试算 |
+| V3 | [session-management-fusion](../session-management-fusion/README.md) | `prototype/` | 新会话融合与投影胶囊 |
+| V4 | [executive-shell-and-workbench-ux](../executive-shell-and-workbench-ux/README.md) · [connector-data-intake-and-hybrid-ledger](../../../research/connector-data-intake-and-hybrid-ledger/README.md) | `executive-cockpit-v4.html`、`hybrid-connectors-prototype.html` | 专属外壳去噪、四区协同与连接器分层 |
+| V5 | [v5-decision-desk-and-workbench-elevation](../v5-decision-desk-and-workbench-elevation/README.md) | `decision-desk-v5.html` | 决策研判取代轨迹、非首页工作台精修与默认模型继承 |
 | **V6** | **本目录** | [prototype/presentation-engine-v6.html](prototype/presentation-engine-v6.html) | **6 类封闭正交商业基底 + 100% Guaranteed Match 路由器 + BigInt 经济算子 + 8 积木声明式动态呈现引擎** |
 
 ## 材料

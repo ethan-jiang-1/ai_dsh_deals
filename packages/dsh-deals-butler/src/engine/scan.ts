@@ -1,4 +1,4 @@
-import { loadContext } from './data.ts'
+import { loadContext, loadHybridIntakeConfig } from './data.ts'
 import { loadL1Sources } from './l1.ts'
 import { TABLE_NAMES } from './table-specs.ts'
 
@@ -12,8 +12,14 @@ const QUOTE_TABLES = ['quotes', 'history']
  * @param {string} rootDir
  */
 export async function runScan(rootDir: any) {
-  const context = await loadContext(rootDir, TABLE_NAMES)
-  const l1 = await loadL1Sources(rootDir, { opportunities: context.tables.opportunities })
+  const [context, hybrid] = await Promise.all([
+    loadContext(rootDir, TABLE_NAMES),
+    loadHybridIntakeConfig(rootDir),
+  ])
+  const l1 = await loadL1Sources(rootDir, {
+    opportunities: context.tables.opportunities,
+    ...(hybrid.aliases.length > 0 ? { aliases: hybrid.aliases } : {}),
+  })
   const l1Read = l1.sources.read.length > 0
   const tables = Object.values<any>(context.tables).map((table: any) => ({
     name: table.name,

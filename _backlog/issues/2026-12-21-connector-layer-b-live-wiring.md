@@ -20,7 +20,7 @@ opened: 2026-12-21
 - 是否把「无需企业 OAuth 即可完成的运行态真实接线（Phase B1）」拆出单独排期落地，还是等首家真实租户凭据就绪后与 Layer B 试点（Phase B2）一起推进？
 - 推进优先级上，是优先处理本卡 Phase B1，还是先推进 V6（按单子性质驱动的动态呈现引擎）？
 
-**下一步：** 等用户拍板推进策略（拆分 B1 先做 / 整体等待租户授权 / 排在 V6 之后）。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
+**下一步：** 2026-12-21 已按用户授权将无需企业 OAuth 凭据的 **Phase B1** 拆出至 [2026-12-21-connector-layer-b-phase-b1-live-wiring.md](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) 并已全部落地归档（见 [架构 Note](../../notes/implemented/architecture/2026-12-21-connector-phase-b1-live-wiring.md)）；本卡保留 **Phase B2**（真实企业 OAuth 试点、受控 `presets/deals.patch.yml`/profile 写入与远端 `schedule` Prompt Injection 评审）继续 `等人拍板` 按户授权。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
 
 ## 已知与未决
 

@@ -1,4 +1,4 @@
-import { loadContext } from './data.ts'
+import { loadContext, loadHybridIntakeConfig } from './data.ts'
 import { L1_DIR, loadL1Sources } from './l1.ts'
 import { DAY_MS, daysBetween, normalizeAsOf, parseIsoDate } from './dates.ts'
 import { createEvidenceChecker, documentEvidence, snapshotEvidence, tableEvidence } from './evidence.ts'
@@ -482,8 +482,15 @@ export async function computeHealth(context: any, options: any) {
  */
 export async function runHealth(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
-  const context = await loadContext(rootDir, ['opportunities', 'interactions', 'signals'])
-  const l1 = await loadL1Sources(rootDir, { opportunities: context.tables.opportunities })
+  const [context, hybrid] = await Promise.all([
+    loadContext(rootDir, ['opportunities', 'interactions', 'signals']),
+    loadHybridIntakeConfig(rootDir),
+  ])
+  const l1 = await loadL1Sources(rootDir, {
+    opportunities: context.tables.opportunities,
+    ...(hybrid.aliases.length > 0 ? { aliases: hybrid.aliases } : {}),
+    ...(hybrid.l1Caps !== null ? { caps: { asOf, ...hybrid.l1Caps } } : {}),
+  })
   const l1Read = l1.sources.read.length > 0
   const baseSignals = context.tables.signals
   const baseInteractions = context.tables.interactions

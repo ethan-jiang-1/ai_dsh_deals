@@ -395,25 +395,6 @@ export function computeQuoteCostsBig(input: QuoteCalcInput): QuoteCostsBig {
   }
 }
 
-function marginAtPriceBig(input: QuoteCalcInput, priceCents: bigint): bigint | null {
-  const vatRate = BigInt(input.vatRateBps)
-  const revenue = mulDivRoundBig(priceCents, 10000n, 10000n + vatRate)
-  if (revenue === 0n) return null
-  const vat = priceCents - revenue
-  const labor = mulDivRoundBig(BigInt(input.personDaysHundredths), BigInt(input.dayRateCents), 100n)
-  const warranty = mulDivRoundBig(revenue, BigInt(input.warrantyRateBps) * BigInt(input.warrantyYears), 10000n)
-  const financing = mulDivRoundBig(BigInt(input.avgFundedCents), BigInt(input.annualCapitalRateBps) * BigInt(input.fundingDays), 10000n * 365n)
-  const surcharge = mulDivRoundBig(vat, BigInt(input.surchargeRateBps), 10000n)
-  const total = BigInt(input.directCostCents) + labor + warranty + financing + surcharge
-  const profit = revenue - total
-  return mulDivRoundBig(profit, 10000n, revenue)
-}
-
-function meetsMarginBig(input: QuoteCalcInput, priceCents: bigint, marginBps: bigint): boolean {
-  const margin = marginAtPriceBig(input, priceCents)
-  return margin !== null && margin >= marginBps
-}
-
 /**
  * Analytic denominator check + exponential bracketing + integer binary search
  * for the lowest integer-cent tax-included price reaching `marginBpsNum`.
@@ -425,17 +406,32 @@ export function solvePriceAtMarginBig(
 ): SolvePriceResult {
   const marginBps = BigInt(marginBpsNum)
   const vatRate = BigInt(input.vatRateBps)
+  const denomVat = 10000n + vatRate
   const surchargeRate = BigInt(input.surchargeRateBps)
   const W = BigInt(input.warrantyRateBps) * BigInt(input.warrantyYears)
   const denominator = 10000n * (10000n - W - marginBps) - vatRate * surchargeRate
 
-  if (meetsMarginBig(input, 0n, marginBps)) {
-    return { priceCents: 0n, marginBps: marginAtPriceBig(input, 0n) }
+  const marginAt = (priceCents: bigint): bigint | null => {
+    const revenue = mulDivRoundBig(priceCents, 10000n, denomVat)
+    if (revenue === 0n) return null
+    const vat = priceCents - revenue
+    const warranty = mulDivRoundBig(revenue, W, 10000n)
+    const surcharge = mulDivRoundBig(vat, surchargeRate, 10000n)
+    const profit = revenue - fixedCosts - warranty - surcharge
+    return mulDivRoundBig(profit, 10000n, revenue)
+  }
+  const meetsAt = (priceCents: bigint): boolean => {
+    const m = marginAt(priceCents)
+    return m !== null && m >= marginBps
+  }
+
+  if (meetsAt(0n)) {
+    return { priceCents: 0n, marginBps: marginAt(0n) }
   }
 
   let high: bigint
   if (denominator > 0n) {
-    const numerator = fixedCosts * (10000n + vatRate) * 10000n
+    const numerator = fixedCosts * denomVat * 10000n
     const priceBig = ceilDivBig(numerator, denominator)
     if (priceBig > MAX_SAFE) {
       return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' }
@@ -448,7 +444,7 @@ export function solvePriceAtMarginBig(
     high = 1n
   }
   let step = 1n
-  while (!meetsMarginBig(input, high, marginBps)) {
+  while (!meetsAt(high)) {
     if (high > MAX_SAFE - step) {
       return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' }
     }
@@ -459,7 +455,7 @@ export function solvePriceAtMarginBig(
   let low = 0n
   while (low + 1n < high) {
     const mid = (low + high) / 2n
-    if (meetsMarginBig(input, mid, marginBps)) high = mid
+    if (meetsAt(mid)) high = mid
     else low = mid
   }
 
@@ -472,10 +468,10 @@ export function solvePriceAtMarginBig(
   const floor = high > window ? high - window : 0n
   let best = high
   for (let p = high - 1n; p >= floor; p -= 1n) {
-    if (meetsMarginBig(input, p, marginBps)) best = p
+    if (meetsAt(p)) best = p
   }
-  if (best !== high) return { priceCents: best, marginBps: marginAtPriceBig(input, best) }
-  return { priceCents: high, marginBps: marginAtPriceBig(input, high) }
+  if (best !== high) return { priceCents: best, marginBps: marginAt(best) }
+  return { priceCents: high, marginBps: marginAt(high) }
 }
 
 /** Single-owner derivation of mandatory negotiation clauses. */
@@ -534,6 +530,32 @@ export function computeMustNegotiate(
     })
   }
   return terms
+}
+
+function hasNonPriceMustNegotiate(input: QuoteCalcInput, rules: QuoteRules): boolean {
+  return (
+    input.advanceRatioBps < rules.minAdvanceRatioBps
+    || input.scopeDefined !== true
+    || input.warrantyYears > rules.maxStandardWarrantyYears
+    || input.fundingDays > rules.fundingDaysAlert
+  )
+}
+
+/** O(1) single-owner cost + verdict evaluator (avoids re-solving floor/target prices when callers only need margin & verdict). */
+export function evaluateQuoteVerdictOnly(
+  input: QuoteCalcInput,
+  rules: QuoteRules,
+): { costs: QuoteCostsBig; verdict: '能接' | '有条件接' | '不能接' } {
+  const costs = computeQuoteCostsBig(input)
+  let verdict: '能接' | '有条件接' | '不能接'
+  if (costs.grossMarginBps === null || costs.grossMarginBps < BigInt(rules.floorMarginBps)) {
+    verdict = '不能接'
+  } else if (costs.grossMarginBps < BigInt(rules.targetMarginBps) || hasNonPriceMustNegotiate(input, rules)) {
+    verdict = '有条件接'
+  } else {
+    verdict = '能接'
+  }
+  return { costs, verdict }
 }
 
 export function evaluateSingleQuote(input: QuoteCalcInput, rules: QuoteRules): EvaluatedQuote {

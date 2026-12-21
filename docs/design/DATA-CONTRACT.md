@@ -110,11 +110,11 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 
 可选配置文件 `数据源映射.json`（由 `packages/dsh-deals-butler/src/engine/connector-mapping.ts` 统一解析与干跑，无浮点金额运算）：
 
-- **异构列映射与 10,000× 单位守卫：** `schemaVersion: 1`、`unit: "wan" | "yuan"`、`fields` 必须为包含 7 个标准字段对象（`id`/`name`/`customer`/`amount`/`stage`/`budgetSeen`/`decisionMakerSeen`）的映射，缺失列强制保持 `unmapped` / `degrade-to-unknown`（禁止补默认「是/否」）。前 3 行 BigInt 干跑尊重显式中文单位表头、排除外币列（如 `美元`/`欧元`/`日元`/`新加坡元`/`澳元`/`韩元` 等），遇 `万元` 与 `元` 10,000× 错配即返回 `UNIT_MISMATCH_10000X` 阻断保存。
-- **显式 `实体别名`：** 仅当别名条目 `confirmed: true` 且在有效实体集合中**唯一命中**时才解析；未确认条目忽略，多命中返回 `ambiguous` 绝不瞎猜。`loadL1Sources()` 已支持可选 `options.aliases` 与 `options.caps`（既有 `scan.ts`/`health.ts` 暂未传参）。
+- **异构列映射与 10,000× 单位守卫：** `schemaVersion: 1`、`unit: "wan" | "yuan"`、`fields` 必须为包含 7 个标准字段对象（`id`/`name`/`customer`/`amount`/`stage`/`budgetSeen`/`decisionMakerSeen`）的映射，缺失列强制保持 `unmapped` / `degrade-to-unknown`（禁止补默认「是/否」）。前 3 行 BigInt 干跑尊重显式中文单位表头、排除外币列（如 `美元`/`欧元`/`日元`/`新加坡元`/`澳元`/`韩元` 等），遇 `万元` 与 `元` 10,000× 错配即返回 `UNIT_MISMATCH_10000X` 阻断保存。`loadTable(rootDir, 'opportunities')` 在缺失标准中文表头且目录内存在受控合法 `数据源映射.json`（阻断符号链接逃逸）时，按该映射确定性缩放金额并转换阶段，未映射列保持空值以自然降级为待核实；标准中文表头继续优先直读。
+- **显式 `实体别名` 与 `l1Caps`：** 仅当别名条目 `confirmed: true` 且在有效实体集合中**唯一命中**时才解析；未确认条目忽略，多命中返回 `ambiguous` 绝不瞎猜。`scan.ts` 与 `health.ts` 通过 `loadHybridIntakeConfig()` 读取 `<rootDir>/数据源映射.json` 中可选的 `aliases` 与 `l1Caps` 并传入 `loadL1Sources()`；未配置 `l1Caps` 时保持既有本地 L1 行为不变。
 - **双平面标签与跨源冲突：** 已落入本地账本/缓存并经校验的源标 `hybrid-ledger`（「已入混合账本」）；会话临时直查标 `live-cloud-query`（「实时云端直查」，断网/离线模式灰化禁查并标缓存时间）。L0 冲突并列展示双方金额、阶段与差额，绝不静默覆盖或求平均。
 - **L1 拉取硬封顶（fail-closed）：** `enforceL1FetchCaps()` 默认限定 **近 30 天 / 单商机最多 5 段 / ≤2 MiB**；非法基准日、非法或日历不存在日期（如 `2026-02-31`）、未来日期及 `NaN`/负数/非有限 `byteLength` 一律过滤，`maxDays`/`maxSegmentsPerDeal`/`maxBytesPerDeal` 非法值回退默认上限。
-- **Host 摘要：** `/deals-butler/snapshot` 通过 `confineToDirectory()` 安全读取可选 `数据源映射.json` 与 `readonly-guard-policy.json`（仅对象 JSON 视为有效），附加只读 `hybridSources` 摘要，坏文件静默降级不阻塞首屏。
+- **Host 摘要与指纹：** `/deals-butler/snapshot` 通过 `confineToDirectory()` 安全读取可选 `数据源映射.json` 与 `readonly-guard-policy.json`（仅对象 JSON 视为有效），附加只读 `hybridSources` 摘要，坏文件静默降级不阻塞首屏；两份文件均纳入 `computeLedgerSignature()` 的 16 位 SHA-256 指纹。
 
 ### 当前不支持
 
@@ -246,6 +246,17 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 - **敏感性**：人天 +10%、账期 +30 天、质保 +1 年，分别重算真实毛利率并给出变化（基点）。
 - **历史同类偏差**：同 `项目类型` 的历史项目，样本数 ≥ `minHistoricalSamples` 才给基线；取人天数、人天单价、工期天的中位数。绝对偏差 ≥ `historyDeviationThresholdBps` 才标明显偏差。
 - **必须谈的条款**：首付款低于 `minAdvanceRatioBps`、范围边界不是「是」、质保年数超过 `maxStandardWarrantyYears`、垫资天数超过 `fundingDaysAlert`、真实毛利率低于 `targetMarginBps` 时分别生成付款节点、范围边界、质保范围、账期、报价水平的谈判项。`mustNegotiateText` 以「必须谈的条款：」开头并应包括全部项。
+
+### 多单型经济研判（V6.1 `deals_analyze_deal`）
+
+`deals_analyze_deal` 面向会话级只读测算（不改写 `报价/报价单.csv`，不混入 M1/M2 已核实台账），支持 6 类封闭正交商业基底（全整数分/基点 BigInt，由 `src/engine/deal-finance-core.ts` 与 `src/engine/deal-economics-core.ts` 唯一拥有）：
+
+1. **`fixed-delivery`（定制交付/工程）**：100% 委托 `quote-core.ts`（与 `deals_quote` 同口径零误差）。
+2. **`trade-epc`（设备分销/背靠背贸易）**：按时间序现金流节点对账增值税净额、附加税、未锁返点剔除、质保金与峰值净垫资，要求 `customerAdvanceBps + retentionBps ≤ 10000`。
+3. **`recurring-saas`（订阅/续费/托管运维）**：按 `billingFrequency`（`annual`/`quarterly`/`monthly`）核算真实首年现金缺口、静态回本周期（十分之一月）与锁约期净贡献率。
+4. **`time-material`（按人月驻场）**：支持 `scaleBps` 规模调整、一致口径闲置损耗 `idle/(1-idle)` 计入现金占用，与免费加班封顶条款拦截。
+5. **`milestone-mfg`（定制生产/OEM 里程碑）**：严格守卫 `0 ≤ scrapRateBps ≤ 9500`，统一不含税 NRE 摊销（100% 客户承担即 0 未覆盖），并将可变单台资金成本并入单台边际贡献以保证盈亏平衡起订量（`breakEvenQty`）不随批量漂移。
+6. **`composite`（混合拆包大单）与 `general-fallback`（通用兜底）**：`composite` 递归调用 #1–#5 子包算子，凡含未合同锁约子包，判定与核心毛利强制按「实锁保证口径」守门消除交叉补贴跳变；`general-fallback` 在存在关键未知成本/口径时主判定锁死「待核实」（仅当已知上限本身已跌破底线时允许直接判「不能接」），压力预留滑块永不将「待核实」静默升格为「有条件接/能接」。原文摘录经 `createEvidenceChecker` 在工作区只读校验。
 
 ## 证据、来源与未知
 

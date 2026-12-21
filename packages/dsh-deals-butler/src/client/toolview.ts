@@ -1,9 +1,10 @@
 import { buildSessionFileAddress } from './cockpit-seams.ts'
+import { isDealCanvasMeta } from '../engine/deal-canvas-core.ts'
 
 export const EVIDENCE_TAB_ID = '@local/dsh-deals-butler/evidence'
 export const EVIDENCE_TAB_KIND = 'deals-evidence'
 
-export function createToolviewModule(React: any, ui: any, OriginalContent: any, ctxRef?: any, fusionStore?: any) {
+export function createToolviewModule(React: any, ui: any, OriginalContent: any, ctxRef?: any, fusionStore?: any, DealCanvasPanel?: any) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
   const { useEffect, useState } = React
 
@@ -239,6 +240,59 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
     )
   }
 
+  function createAnalyzeDealToolView(ctx: any) {
+    return function DealsAnalyzeToolView(props: any) {
+      const t = props?.t ?? ((k: string) => k)
+      const phase = props?.phase ?? 'result'
+      const block = props?.block
+      if (phase === 'preparing' || phase === 'start') {
+        return h('div', { className: 'dbt-tv-card dbt-tv-pending' },
+          h('strong', null, t('questions.quote')),
+          ' · ',
+          t('loading'),
+        )
+      }
+      const meta = block?.meta
+      const isError = block?.isError === true
+      if (isError || !isDealCanvasMeta(meta) || typeof DealCanvasPanel !== 'function') {
+        const text = fallbackText(block)
+        return h('div', { className: `dbt-tv-card${isError ? ' dbt-tv-error' : ''}` },
+          h('div', { className: 'dbt-tv-head' },
+            h('strong', null, t('questions.quote')),
+            h(Badge, { tone: isError ? 'danger' : 'muted' }, isError ? t('loadFailed') : t('toolviewFallback')),
+          ),
+          text ? h('pre', { className: 'dbt-tv-fallback' }, text) : null,
+        )
+      }
+      const sidebarRight = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+      const compatible = meta.evidenceRouteCompatible === true
+      const openEvidence = (ev: any) => {
+        if (!compatible || typeof sidebarRight?.openContent !== 'function') return
+        const snap = fusionStore?.getSnapshot?.()?.snapshot
+        sidebarRight.openContent(
+          EVIDENCE_TAB_KIND,
+          {
+            evidenceId: ev.evidenceId,
+            asOf: meta.asOf,
+            file: ev.file,
+            locator: ev.locator,
+            excerpt: ev.excerpt,
+            workspaceDir: snap?.dataDir ?? snap?.workspaceBinding?.dataDir,
+          },
+          { key: ev.evidenceId },
+        )
+      }
+      const isStandalone = fusionStore?.getSnapshot?.()?.shellMode === 'standalone'
+      return h(DealCanvasPanel, {
+        t,
+        meta,
+        density: 'toolview',
+        onOpenEvidence: compatible ? openEvidence : undefined,
+        onInspect: isStandalone && typeof props?.inspect === 'function' ? props.inspect : undefined,
+      })
+    }
+  }
+
   function registerToolviews(ctx: any, ns: string, t: (key: string) => string) {
     const toolEntries: [string, string][] = [
       ['deals_overview', 'questions.money'],
@@ -270,6 +324,11 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
         locale: ns,
       }, createDealsToolView(ctx, titleKey)))
     }
+    ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+      name: 'tool.call.toolview',
+      key: 'deals_analyze_deal',
+      locale: ns,
+    }, createAnalyzeDealToolView(ctx)))
     ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name: 'sidebar.right.pane.tab',
       key: EVIDENCE_TAB_ID,

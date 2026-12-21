@@ -189,6 +189,53 @@ export function foldDealsMatterEvent(state: DealsMatterState, event: any): Deals
       || event.data?.message?.source?.name === 'ask_user_question'
     )
     const meta = event.data?.meta
+    if (meta && typeof meta === 'object' && meta.schemaVersion === 2 && meta.kind === 'deal-canvas') {
+      const anchorType = typeof meta.anchorType === 'string' && ANCHOR_TYPES.has(meta.anchorType as AnchorType)
+        ? (meta.anchorType as AnchorType)
+        : state.anchorType
+      const anchorId = typeof meta.anchorId === 'string' && meta.anchorId !== ''
+        ? clipStr(meta.anchorId, 64)
+        : state.anchorId
+      const anchorLabel = typeof meta.anchorLabel === 'string' && meta.anchorLabel !== ''
+        ? clipStr(meta.anchorLabel, 120)
+        : clipStr(meta.title ?? state.anchorLabel, 120)
+      const lastAsOf = typeof meta.asOf === 'string' ? clipStr(meta.asOf, 16) : state.lastAsOf
+      const lastLedgerSignature = typeof meta.ledgerSignature === 'string'
+        ? clipStr(meta.ledgerSignature, 64)
+        : state.lastLedgerSignature
+      const lastVerdict = typeof meta.verdict === 'string' ? clipStr(meta.verdict, 32) : state.lastVerdict
+      const lastHeadline = clipStr(`${meta.title ?? ''} · ${lastVerdict}`, MAX_TEXT_FIELD)
+      const evidenceRouteCompatible = typeof meta.evidenceRouteCompatible === 'boolean'
+        ? meta.evidenceRouteCompatible
+        : state.evidenceRouteCompatible
+      const same =
+        !clearsAsk
+        && state.matterKind === 'quote'
+        && anchorType === state.anchorType
+        && anchorId === state.anchorId
+        && anchorLabel === state.anchorLabel
+        && lastAsOf === state.lastAsOf
+        && lastLedgerSignature === state.lastLedgerSignature
+        && lastHeadline === state.lastHeadline
+        && lastVerdict === state.lastVerdict
+        && evidenceRouteCompatible === state.evidenceRouteCompatible
+      if (same) return state
+      return {
+        ...state,
+        matterKind: 'quote',
+        anchorType,
+        anchorId,
+        anchorLabel,
+        lastAsOf,
+        lastLedgerSignature,
+        lastHeadline,
+        lastVerdict,
+        evidenceRouteCompatible,
+        pendingAsk: clearsAsk ? false : state.pendingAsk,
+        pendingAskCallId: clearsAsk ? '' : state.pendingAskCallId,
+        hasTurns: true,
+      }
+    }
     if (meta && typeof meta === 'object' && meta.schemaVersion === 1) {
       const normalizedKind = meta.kind === 'health' ? 'deal' : meta.kind
       const kind = typeof normalizedKind === 'string' && MATTER_KINDS.has(normalizedKind as MatterKind)

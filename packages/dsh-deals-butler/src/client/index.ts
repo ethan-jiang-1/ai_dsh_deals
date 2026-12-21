@@ -17,6 +17,7 @@ import {
   rulerLayout,
 } from './helpers.ts'
 import { createSandboxComponents } from './sandbox-view.ts'
+import { createDealCanvasComponents } from './deal-canvas-view.ts'
 import { createEvidenceWorkbench } from './evidence-workbench.ts'
 import { createToolviewModule } from './toolview.ts'
 import { createCustomizationStudio } from './customization-view.ts'
@@ -36,6 +37,7 @@ import { createCockpitDock } from './cockpit-dock.ts'
 import { BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
 import { createConnectorIntakeView } from './connector-intake-view.ts'
 import { createConfigBayView } from './config-bay-view.ts'
+import { createConfigHubView } from './config-hub-view.ts'
 import * as connectorMapping from '../engine/connector-mapping.ts'
 import * as guardPolicy from '../engine/guard-policy.ts'
 import {
@@ -57,23 +59,35 @@ window.__ModuleLoader__.load({
     const ui = createUiPrimitives(React)
     const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
     const { QuoteSandboxPanel } = createSandboxComponents(React, ui)
+    const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
     const ctxRef = { current: null as any }
     const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui)
     const fusionStore = createSessionFusionStore()
-    const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore)
+    const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore, DealCanvasPanel)
     const { RhythmView } = createSessionBridge(React, ui)
-    const { CustomizationStudio } = createCustomizationStudio(React, ui, DataDrawer)
+    const { CustomizationStudio, LineageCardView, RulesStudioView } = createCustomizationStudio(React, ui, DataDrawer)
     const fusion = createSessionFusion(React, ui, fusionStore)
     const { SmartRouterModal, HomeActivityBar, HomeQuickAskBar, MatterReverseBadges } = fusion
     const connectorStore = createConnectorOverlayStore(fusionStore)
     const ConnectorIntakeView = createConnectorIntakeView(React, ui, connectorStore)
     const ConfigBayView = createConfigBayView(React, ui, connectorStore)
+    const ConfigHubView = createConfigHubView(React, ui, {
+      fusionStore,
+      connectorStore,
+      ConnectorIntakeView,
+      ConfigBayView,
+      LineageCardView,
+      RulesStudioView,
+    })
 
     const NS = 'dealsButler'
     const PANEL_ID = 'deals'
     const SNAPSHOT_URL = '/deals-butler/snapshot'
     const cockpitDock = createCockpitDock(React, ui, fusionStore, {
       QuoteSandboxPanel,
+      DealCanvasPanel,
+      ConfigHubView,
+      connectorStore,
       CustomizationStudio,
       OriginalContent,
       SNAPSHOT_URL,
@@ -788,7 +802,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function HomeView({ t, data, error, loading, onRefresh, onLaunchPrompt, draftMode = 'keep', onDraftModeChange, bridgeStatus, dealsSessions = [], archivedIds = [], onOpenSession }: any) {
+    function HomeView({ t, data, error, loading, onRefresh, onLaunchPrompt, draftMode = 'keep', onDraftModeChange, bridgeStatus, dealsSessions = [], archivedIds = [], onOpenSession, onOpenConfigHub }: any) {
       const fusionState = fusion.useFusionState() || {}
       const [drawer, setDrawer] = useState(null as any)
       const [activeView, setActiveView] = useState('brief' as 'brief' | 'data' | 'rhythm')
@@ -934,7 +948,10 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   className: 'dbt-nav-tab',
                   'aria-current': activeView === 'data' ? 'page' : undefined,
-                  onClick: () => setActiveView('data'),
+                  onClick: () => {
+                    if (fusionState.shellMode === 'standalone' && typeof onOpenConfigHub === 'function') onOpenConfigHub('lineage')
+                    else setActiveView('data')
+                  },
                 }, t('navData')),
                 h('button', {
                   type: 'button',
@@ -1210,6 +1227,7 @@ window.__ModuleLoader__.load({
           dealsSessions,
           archivedIds,
           onOpenSession: handleOpenSession,
+          onOpenConfigHub: (tab: any) => connectorStore.openConfigHub(tab),
           t,
         })
       }
@@ -1270,6 +1288,7 @@ window.__ModuleLoader__.load({
         }
         ctx.effect(() => ctx.locale.register(NS, { en: flattenLocale(en), zh: flattenLocale(zh) }), 'deals-butler: dictionaries')
         const t = ctx.locale.bind(NS)
+        connectorStore.bindContext(ctx)
         connectorStore.bindTranslator(t)
         ctx.effect(() => fusionStore.subscribe(() => connectorStore.syncWithShell()), 'deals-butler: connector shell sync')
         ctx.effect(() => {
@@ -1350,6 +1369,7 @@ window.__ModuleLoader__.load({
         cockpitDock.registerFooterLedgerDock(ctx, NS)
         ctx.effect(() => cockpitDock.registerDynamicPermissionLock(ctx, NS), 'deals-butler: standalone permission lock')
         ctx.effect(() => cockpitDock.registerDynamicSessionDeskView(ctx, NS, t), 'deals-butler: standalone session desk view')
+        ctx.effect(() => cockpitDock.registerDynamicConfigHubPanel(ctx, NS, t), 'deals-butler: standalone config hub panel')
         cockpitDock.registerHeroFrame(ctx)
         cockpitDock.registerComposerControls(ctx, NS)
         cockpitDock.registerCompanionTabs(ctx, NS, t)

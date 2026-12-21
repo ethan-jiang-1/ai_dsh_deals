@@ -162,7 +162,7 @@ DSH `0.3.0-rc.4` 原生提供 **60%–70%** 的基础设施底座（多视图槽
 ## 六、本阶段未验证边界
 
 - 本文与 `prototype/presentation-engine-v6.html` 属于**离线研究与设计底站**，作为 V6 概念探索留档。
-- 2026-12-21 实码红队审计发现离线原型存在 5 类正式落地前必须重塑的架构与算账缺口，已在下方 §七 固化为 **V6.1 正式落地定案** 并立卡 [2026-12-21-v6-adaptive-deal-economics-and-canvas.md](../../issues/2026-12-21-v6-adaptive-deal-economics-and-canvas.md)（用户已于 2026-12-21 授权直接落入 `packages/`）。
+- 2026-12-21 实码红队审计发现离线原型存在 5 类正式落地前必须重塑的架构与算账缺口，已在下方 §七 固化为 **V6.1 正式落地定案** 并立卡 [2026-12-21-v6-adaptive-deal-economics-and-canvas.md](../../settled_issues/2026-12-21-v6-adaptive-deal-economics-and-canvas.md)（用户已于 2026-12-21 授权直接落入 `packages/`，已结归档）。
 
 ---
 

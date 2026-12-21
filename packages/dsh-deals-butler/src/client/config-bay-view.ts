@@ -30,6 +30,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
     const t = typeof props?.t === 'function' ? props.t : (k: string) => k
     const state = props.state
     const snapshot = props.snapshot
+    const inline = Boolean(props?.inline)
     const isAi = state.configPerspective === 'ai'
     const dryRun = connectorStore.getMappingDryRun()
     const conflict = buildRealConflict(snapshot, state.conflictPreference)
@@ -50,24 +51,22 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
       setCopiedBrief(true)
     }
 
-    return h('div', {
-      className: 'dbt-overlay-backdrop',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-label': t('bayTitle'),
-      'data-testid': 'deals-config-bay',
+    const content = h('div', {
+      className: inline ? 'dbt-hub-inline-pane' : 'dbt-overlay-sheet is-wide',
+      ...(inline ? { 'data-testid': 'deals-config-bay' } : {}),
     },
-      h('div', { className: 'dbt-overlay-sheet is-wide' },
-        h('div', { className: 'dbt-overlay-head' },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
-            h('button', {
+      h('div', { className: 'dbt-overlay-head' },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+          !inline
+            ? h('button', {
               type: 'button',
               className: 'dbt-btn',
               'data-testid': 'bay-return-cockpit-btn',
               onClick: () => connectorStore.closeOverlay(),
-            }, t('bayReturnCockpit')),
-            h('h2', { className: 'dbt-overlay-title', style: { margin: 0 } }, t('bayTitle')),
-          ),
+            }, t('bayReturnCockpit'))
+            : null,
+          h('h2', { className: 'dbt-overlay-title', style: { margin: 0 } }, t('bayTitle')),
+        ),
           h('div', { className: 'dbt-bay-switcher', role: 'tablist' },
             h('button', {
               type: 'button',
@@ -134,19 +133,21 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
               state.lastDryRunRows.length > 0
                 ? h('div', { className: 'dbt-dryrun-box', 'data-testid': 'ai-dryrun-rows' },
                   h('strong', null, t('bayDryRunTitle')),
-                  h('table', { className: 'dbt-bay-table' },
-                    h('thead', null, h('tr', null,
-                      h('th', null, t('bayColContract')),
-                      h('th', null, t('bayColCustomer')),
-                      h('th', null, t('bayColDue')),
-                      h('th', null, t('bayColOutstanding')),
-                    )),
-                    h('tbody', null, state.lastDryRunRows.map((r: any, idx: number) => h('tr', { key: `${r.contractId}-${idx}` },
-                      h('td', { className: 'dbt-tabular' }, r.contractId),
-                      h('td', null, r.customer),
-                      h('td', { className: 'dbt-tabular' }, r.dueDate),
-                      h('td', { className: 'dbt-tabular' }, r.outstandingYuan),
-                    ))),
+                  h('div', { className: 'dbt-bay-table-wrap' },
+                    h('table', { className: 'dbt-bay-table' },
+                      h('thead', null, h('tr', null,
+                        h('th', null, t('bayColContract')),
+                        h('th', null, t('bayColCustomer')),
+                        h('th', null, t('bayColDue')),
+                        h('th', null, t('bayColOutstanding')),
+                      )),
+                      h('tbody', null, state.lastDryRunRows.map((r: any, idx: number) => h('tr', { key: `${r.contractId}-${idx}` },
+                        h('td', { className: 'dbt-tabular' }, r.contractId),
+                        h('td', null, r.customer),
+                        h('td', { className: 'dbt-tabular' }, r.dueDate),
+                        h('td', { className: 'dbt-tabular' }, r.outstandingYuan),
+                      ))),
+                    ),
                   ),
                 )
                 : null,
@@ -280,26 +281,30 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                     dryRun.unitAlert
                       ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert' }, dryRun.unitAlert.message)
                       : null,
-                    h('table', { className: 'dbt-bay-table' },
-                      h('thead', null, h('tr', null,
-                        h('th', null, t('bayColCanonical')),
-                        h('th', null, t('bayColSource')),
-                        h('th', null, t('bayColStatus')),
-                      )),
-                      h('tbody', null, Object.values(state.mapping.fields).map((f: any) => h('tr', { key: f.canonicalField },
-                        h('td', null, f.canonicalLabel),
-                        h('td', null, f.sourceColumn ?? '—'),
-                        h('td', null, h(Badge, { tone: f.status === 'mapped' ? 'success' : 'warn' }, f.status === 'mapped' ? t('bayMapped') : t('bayUnmapped'))),
-                      ))),
+                    h('div', { className: 'dbt-bay-table-wrap' },
+                      h('table', { className: 'dbt-bay-table' },
+                        h('thead', null, h('tr', null,
+                          h('th', null, t('bayColCanonical')),
+                          h('th', null, t('bayColSource')),
+                          h('th', null, t('bayColStatus')),
+                        )),
+                        h('tbody', null, Object.values(state.mapping.fields).map((f: any) => h('tr', { key: f.canonicalField },
+                          h('td', null, f.canonicalLabel),
+                          h('td', null, f.sourceColumn ?? '—'),
+                          h('td', null, h(Badge, { tone: f.status === 'mapped' ? 'success' : 'warn' }, f.status === 'mapped' ? t('bayMapped') : t('bayUnmapped'))),
+                        ))),
+                      ),
                     ),
-                    h('table', { className: 'dbt-bay-table', style: { marginTop: 10 } },
-                      h('thead', null, h('tr', null, h('th', null, 'ID'), h('th', null, t('bayColCustomer')), h('th', null, t('bayColRaw')), h('th', null, t('bayColCents')))),
-                      h('tbody', null, dryRun.previewRows.map((r: any) => h('tr', { key: r.rowIndex },
-                        h('td', { className: 'dbt-tabular' }, r.id),
-                        h('td', null, r.customer),
-                        h('td', { className: 'dbt-tabular' }, String(r.rawAmount).replace(/\B(?=(\d{3})+(?!\d))/g, ',')),
-                        h('td', { className: 'dbt-tabular' }, r.amountCents === null ? '—' : r.amountCents.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')),
-                      ))),
+                    h('div', { className: 'dbt-bay-table-wrap', style: { marginTop: 10 } },
+                      h('table', { className: 'dbt-bay-table' },
+                        h('thead', null, h('tr', null, h('th', null, 'ID'), h('th', null, t('bayColCustomer')), h('th', null, t('bayColRaw')), h('th', null, t('bayColCents')))),
+                        h('tbody', null, dryRun.previewRows.map((r: any) => h('tr', { key: r.rowIndex },
+                          h('td', { className: 'dbt-tabular' }, r.id),
+                          h('td', null, r.customer),
+                          h('td', { className: 'dbt-tabular' }, String(r.rawAmount).replace(/\B(?=(\d{3})+(?!\d))/g, ',')),
+                          h('td', { className: 'dbt-tabular' }, r.amountCents === null ? '—' : r.amountCents.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')),
+                        ))),
+                      ),
                     ),
                   ),
                   h('div', { className: 'dbt-bay-card' },
@@ -339,7 +344,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                       h('strong', null, t('bayFirewallHeading')),
                       h('div', { className: 'dbt-it-list' },
                         fw.toolRows.map((row: any) => h('div', { key: row.qualified, className: 'dbt-it-row' },
-                          h('span', { className: 'dbt-tabular', style: { fontSize: 12 } }, row.qualified),
+                          h('span', { className: 'dbt-tabular', style: { fontSize: 12, minWidth: 0, overflowWrap: 'anywhere' } }, row.qualified),
                           h(Badge, { tone: row.allowed ? 'success' : 'danger' }, row.allowed ? t('bayToolAllowed') : t('bayToolBlocked')),
                         )),
                       ),
@@ -369,7 +374,15 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                     ),
                   ),
           ),
-      ),
     )
+
+    if (inline) return content
+    return h('div', {
+      className: 'dbt-overlay-backdrop',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': t('bayTitle'),
+      'data-testid': 'deals-config-bay',
+    }, content)
   }
 }

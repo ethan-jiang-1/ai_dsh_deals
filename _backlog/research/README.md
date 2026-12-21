@@ -50,10 +50,9 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，Layer A 已结（[Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)），真实运行态接线与 Layer B 由活跃卡 [连接器 Layer B：真实运行态接线与按户授权接入](../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板`）跟踪 |
-| [v6-dynamic-presentation-engine](v6-dynamic-presentation-engine/README.md) | V6 自适应动态呈现引擎：6 类封闭正交商业基底 + 3 段必中路由器（100% Guaranteed Match）+ 零依赖 BigInt 算子库 + 8 积木声明式 `PresentationSpec` IR 与 DSH 0.3.0-rc.4 原生实码接线方案；含单文件离线 HTML 底站 `prototype/presentation-engine-v6.html` |
+| [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，Layer A 与 Phase B1 均已结（[Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) → [Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md)），Phase B2 按户授权接入由活跃卡 [连接器 Layer B：真实运行态接线与按户授权接入](../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板`）跟踪 |
 
-当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 

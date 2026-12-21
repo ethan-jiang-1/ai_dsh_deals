@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises'
 import { confineToDirectory } from '../engine/safe-path.ts'
-import { parseMappingJson } from '../engine/connector-mapping.ts'
+import { loadHybridIntakeConfig } from '../engine/data.ts'
 import { normalizeGuardPolicy } from '../engine/guard-policy.ts'
 import { normalizeAsOf, parseIsoDate, parseQuarter } from '../engine/dates.ts'
 import { resolveDefaultDataDir, resolveExpectedWorkspaceDir } from '../engine/data-dir.ts'
@@ -14,6 +14,12 @@ import {
   dealsMatterViewSchema,
   foldDealsMatterEvent,
 } from '../engine/session-matter-core.ts'
+import {
+  INITIAL_DEALS_CANVAS,
+  dealsCanvasStateSchema,
+  dealsCanvasViewSchema,
+  foldDealsCanvasEvent,
+} from '../engine/deal-canvas-core.ts'
 
 const HOME_PATH = '/deals-butler/snapshot'
 const EVIDENCE_PATH = '/deals-butler/evidence'
@@ -187,19 +193,21 @@ export function apply(ctx: any, config = {}) {
         let hasMapping = false
         let mappingUnit: 'wan' | 'yuan' | null = null
         try {
-          const mapFile = await confineToDirectory(dataDir, '数据源映射.json')
-          const mapParsed = parseMappingJson(await readFile(mapFile, 'utf8'))
-          if (mapParsed.ok) { hasMapping = true; mappingUnit = mapParsed.mapping.unit }
+          const hybrid = await loadHybridIntakeConfig(dataDir)
+          if (hybrid.mapping !== null) { hasMapping = true; mappingUnit = hybrid.mapping.unit }
         } catch { /* optional file */ }
         let allowlistedMcpCount = 0
         let hasGuardPolicy = false
         try {
           const polFile = await confineToDirectory(dataDir, 'readonly-guard-policy.json')
-          const rawPol = JSON.parse(await readFile(polFile, 'utf8'))
-          if (rawPol && typeof rawPol === 'object' && !Array.isArray(rawPol)) {
-            const pol = normalizeGuardPolicy(rawPol)
-            hasGuardPolicy = true
-            allowlistedMcpCount = pol.allowedMcpTools?.length ?? 0
+          const polInfo = await stat(polFile)
+          if (polInfo.isFile() && polInfo.size <= 512 * 1024) {
+            const rawPol = JSON.parse(await readFile(polFile, 'utf8'))
+            if (rawPol && typeof rawPol === 'object' && !Array.isArray(rawPol)) {
+              const pol = normalizeGuardPolicy(rawPol)
+              hasGuardPolicy = true
+              allowlistedMcpCount = pol.allowedMcpTools?.length ?? 0
+            }
           }
         } catch { /* optional file */ }
         const hybridSources = {
@@ -301,6 +309,27 @@ export function apply(ctx: any, config = {}) {
         projCtx.effect(() => () => {
           void promise.then((handle: any) => handle?.dispose?.()).catch(() => {})
         }, 'deals-butler: dealsMatter projection')
+      }
+
+      const canvasPromise = reg.call(projCtx.sessionProjections, {
+        key: 'dealsCanvas',
+        stateVersion: 1,
+        stateSchema: dealsCanvasStateSchema,
+        init: () => INITIAL_DEALS_CANVAS,
+        apply: foldDealsCanvasEvent,
+        wire: {
+          viewSchema: dealsCanvasViewSchema,
+          view: (state: any) => state,
+          summary: false,
+        },
+      })
+      if (canvasPromise && typeof canvasPromise.catch === 'function') {
+        canvasPromise.catch(() => {})
+      }
+      if (typeof projCtx.effect === 'function' && canvasPromise && typeof canvasPromise.then === 'function') {
+        projCtx.effect(() => () => {
+          void canvasPromise.then((handle: any) => handle?.dispose?.()).catch(() => {})
+        }, 'deals-butler: dealsCanvas projection')
       }
     })
   }

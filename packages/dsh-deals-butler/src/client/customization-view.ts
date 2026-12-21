@@ -186,8 +186,9 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
     )
   }
 
-  function CustomizationStudio({ t, data, initialTab = 'lineage' }: any) {
-    const [tab, setTab] = useState(initialTab as 'lineage' | 'rules')
+  function CustomizationStudio({ t, data, initialTab = 'lineage', onlyTab = null, splitLayout = false }: any) {
+    const [tabState, setTab] = useState((onlyTab ?? initialTab) as 'lineage' | 'rules')
+    const tab = onlyTab ?? tabState
     const [copyStatus, setCopyStatus] = useState(null as 'ok' | 'err' | null)
 
     const baseRules = data?.effectiveRules ?? mergeRules({}).rules
@@ -293,6 +294,116 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
       URL.revokeObjectURL(url)
     }
 
+    const rulesFormCard = h('div', { className: 'dbt-panel-card' },
+      h('div', { className: 'dbt-sandbox-head' },
+        h('div', null,
+          h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, t('studioRulesPreviewTitle')),
+          h('p', { className: 'dbt-detail-note', style: { marginTop: 4 } }, t('studioRulesPreservedNote')),
+        ),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+          h('button', {
+            type: 'button',
+            className: 'dbt-btn',
+            onClick: handleReset,
+          }, t('studioResetRules')),
+          !splitLayout ? h('button', {
+            type: 'button',
+            className: 'dbt-btn',
+            'data-testid': 'copy-rules-btn',
+            disabled: ruleValidation.errors.length > 0,
+            onClick: () => { void handleCopy() },
+          }, copyStatus === 'ok' ? t('studioCopied') : t('studioCopyJson')) : null,
+          !splitLayout ? h('button', {
+            type: 'button',
+            className: 'dbt-btn dbt-btn-primary',
+            'data-testid': 'download-rules-btn',
+            disabled: ruleValidation.errors.length > 0,
+            onClick: handleDownload,
+          }, t('studioDownloadJson')) : null,
+        ),
+      ),
+      copyStatus === 'err' ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'status' }, t('studioCopyFailed')) : null,
+      h('div', { className: 'dbt-sandbox-grid dbt-rules-input-grid' },
+        h('div', { className: 'dbt-field' },
+          h('label', { htmlFor: 'dbt-rule-th' }, t('studioHighConfLabel')),
+          h('input', {
+            id: 'dbt-rule-th',
+            className: 'dbt-input',
+            type: 'text',
+            inputMode: 'decimal',
+            value: thresholdPct,
+            onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setThresholdPct(e.target.value) },
+          }),
+        ),
+        h('div', { className: 'dbt-field' },
+          h('label', { htmlFor: 'dbt-rule-fl' }, t('quoteFloorMargin')),
+          h('input', {
+            id: 'dbt-rule-fl',
+            className: 'dbt-input',
+            type: 'text',
+            inputMode: 'decimal',
+            value: floorPct,
+            onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setFloorPct(e.target.value) },
+          }),
+        ),
+        h('div', { className: 'dbt-field' },
+          h('label', { htmlFor: 'dbt-rule-tg' }, t('quoteTargetMargin')),
+          h('input', {
+            id: 'dbt-rule-tg',
+            className: 'dbt-input',
+            type: 'text',
+            inputMode: 'decimal',
+            value: targetPct,
+            onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setTargetPct(e.target.value) },
+          }),
+        ),
+      ),
+      thresholdPreview ? h('div', { className: 'dbt-metrics-row' },
+        h('span', null, `${t('figures.highConfidence')} `, h('strong', null, formatCentsBig(thresholdPreview.highConfidenceCents))),
+        h('span', null, `${t('figures.gap')} `, h('strong', null, formatCentsBig(thresholdPreview.gapCents))),
+        h('span', null, `${t('studioMatchedDeals')} `, h('strong', null, String(thresholdPreview.includedCount))),
+      ) : null,
+      ruleValidation.errors.length > 0 ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', 'data-testid': 'rules-validation-error' },
+        ruleValidation.errors.join(' · '),
+      ) : null,
+      targetBelowFloor ? h('div', { className: 'dbt-sandbox-banner stress', role: 'status' },
+        t('studioWarnTargetBelowFloor'),
+      ) : null,
+      !splitLayout ? h('pre', { className: `dbt-code-pre${ruleValidation.errors.length > 0 ? ' stale' : ''}`, 'data-testid': 'rules-json-preview' }, serializedJson) : null,
+      h('p', { className: 'dbt-detail-note', style: { marginTop: 0 } }, t('studioRulesNote')),
+    )
+
+    const rulesBody = splitLayout
+      ? h('div', { className: 'dbt-hub-rules-split' },
+        rulesFormCard,
+        h('div', { className: 'dbt-panel-card' },
+          h('div', { className: 'dbt-sandbox-head' },
+            h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, t('studioRulesPreviewTitle')),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn',
+                'data-testid': 'copy-rules-btn',
+                disabled: ruleValidation.errors.length > 0,
+                onClick: () => { void handleCopy() },
+              }, copyStatus === 'ok' ? t('studioCopied') : t('studioCopyJson')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-primary',
+                'data-testid': 'download-rules-btn',
+                disabled: ruleValidation.errors.length > 0,
+                onClick: handleDownload,
+              }, t('studioDownloadJson')),
+            ),
+          ),
+          h('pre', { className: `dbt-code-pre${ruleValidation.errors.length > 0 ? ' stale' : ''}`, 'data-testid': 'rules-json-preview' }, serializedJson),
+        ),
+      )
+      : rulesFormCard
+
+    if (onlyTab === 'rules') return rulesBody
+    if (onlyTab === 'lineage') return h(LineageCardView, { t, data })
+
     return h('div', { className: 'dbt-studio' },
       h('div', { className: 'dbt-tabs', role: 'tablist' },
         h('button', {
@@ -314,87 +425,13 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
       ),
 
       tab === 'lineage' ? h(LineageCardView, { t, data }) : null,
-
-      tab === 'rules' ? h('div', { className: 'dbt-panel-card' },
-        h('div', { className: 'dbt-sandbox-head' },
-          h('div', null,
-            h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, t('studioRulesPreviewTitle')),
-            h('p', { className: 'dbt-detail-note', style: { marginTop: 4 } }, t('studioRulesPreservedNote')),
-          ),
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn',
-              onClick: handleReset,
-            }, t('studioResetRules')),
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn',
-              'data-testid': 'copy-rules-btn',
-              disabled: ruleValidation.errors.length > 0,
-              onClick: () => { void handleCopy() },
-            }, copyStatus === 'ok' ? t('studioCopied') : t('studioCopyJson')),
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn dbt-btn-primary',
-              'data-testid': 'download-rules-btn',
-              disabled: ruleValidation.errors.length > 0,
-              onClick: handleDownload,
-            }, t('studioDownloadJson')),
-          ),
-        ),
-        copyStatus === 'err' ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'status' }, t('studioCopyFailed')) : null,
-        h('div', { className: 'dbt-sandbox-grid', style: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' } },
-          h('div', { className: 'dbt-field' },
-            h('label', { htmlFor: 'dbt-rule-th' }, t('studioHighConfLabel')),
-            h('input', {
-              id: 'dbt-rule-th',
-              className: 'dbt-input',
-              type: 'text',
-              inputMode: 'decimal',
-              value: thresholdPct,
-              onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setThresholdPct(e.target.value) },
-            }),
-          ),
-          h('div', { className: 'dbt-field' },
-            h('label', { htmlFor: 'dbt-rule-fl' }, t('quoteFloorMargin')),
-            h('input', {
-              id: 'dbt-rule-fl',
-              className: 'dbt-input',
-              type: 'text',
-              inputMode: 'decimal',
-              value: floorPct,
-              onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setFloorPct(e.target.value) },
-            }),
-          ),
-          h('div', { className: 'dbt-field' },
-            h('label', { htmlFor: 'dbt-rule-tg' }, t('quoteTargetMargin')),
-            h('input', {
-              id: 'dbt-rule-tg',
-              className: 'dbt-input',
-              type: 'text',
-              inputMode: 'decimal',
-              value: targetPct,
-              onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setTargetPct(e.target.value) },
-            }),
-          ),
-        ),
-        thresholdPreview ? h('div', { className: 'dbt-metrics-row' },
-          h('span', null, `${t('figures.highConfidence')} `, h('strong', null, formatCentsBig(thresholdPreview.highConfidenceCents))),
-          h('span', null, `${t('figures.gap')} `, h('strong', null, formatCentsBig(thresholdPreview.gapCents))),
-          h('span', null, `${t('studioMatchedDeals')} `, h('strong', null, String(thresholdPreview.includedCount))),
-        ) : null,
-        ruleValidation.errors.length > 0 ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', 'data-testid': 'rules-validation-error' },
-          ruleValidation.errors.join(' · '),
-        ) : null,
-        targetBelowFloor ? h('div', { className: 'dbt-sandbox-banner stress', role: 'status' },
-          t('studioWarnTargetBelowFloor'),
-        ) : null,
-        h('pre', { className: `dbt-code-pre${ruleValidation.errors.length > 0 ? ' stale' : ''}`, 'data-testid': 'rules-json-preview' }, serializedJson),
-        h('p', { className: 'dbt-detail-note', style: { marginTop: 0 } }, t('studioRulesNote')),
-      ) : null,
+      tab === 'rules' ? rulesBody : null,
     )
   }
 
-  return { CustomizationStudio }
+  function RulesStudioView(props: any) {
+    return h(CustomizationStudio, { ...props, initialTab: 'rules', onlyTab: 'rules' })
+  }
+
+  return { CustomizationStudio, LineageCardView, RulesStudioView }
 }

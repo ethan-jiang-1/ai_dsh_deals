@@ -275,7 +275,7 @@ export function dryRunMappingRows(
       customer: pick('customer') ?? '',
       rawAmount,
       amountCents,
-      stage: mapping.stageMap[rawStage] ?? rawStage,
+      stage: mapping.stageMap?.[rawStage] ?? rawStage,
       budgetSeen: pick('budgetSeen'),
       decisionMakerSeen: pick('decisionMakerSeen'),
     })
@@ -346,7 +346,10 @@ export function parseMappingJson(
       return { ok: false, reason: `数据源映射.json 字段 ${spec.key} 的 sourceColumn 必须是字符串或 null。` }
     }
   }
-  return { ok: true, mapping: obj as DataSourceMappingSpec }
+  const stageMap = obj.stageMap && typeof obj.stageMap === 'object' && !Array.isArray(obj.stageMap)
+    ? obj.stageMap
+    : {}
+  return { ok: true, mapping: { ...obj, stageMap } as DataSourceMappingSpec }
 }
 
 export function applyConfirmedMappingDeterministic(

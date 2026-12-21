@@ -27,12 +27,17 @@ test('host snapshot includes ledgerSignature and shellMode and registers zero-de
     },
   }
   apply(ctx, { dataDir: DEMO, demo: true, standaloneShell: true } as any)
-  assert.equal(projections.length, 1, 'host must register dealsMatter projection')
-  const def = projections[0]
-  assert.equal(def.key, 'dealsMatter')
+  assert.equal(projections.length, 2, 'host must register dealsMatter and dealsCanvas projections')
+  const def = projections.find((p) => p.key === 'dealsMatter')
+  const canvasDef = projections.find((p) => p.key === 'dealsCanvas')
+  assert.ok(def, 'dealsMatter must be registered')
+  assert.ok(canvasDef, 'dealsCanvas must be registered')
   assert.equal(def.wire?.summary, true)
+  assert.equal(canvasDef.wire?.summary, false)
   assert.equal(typeof def.stateSchema?.parse, 'function')
   assert.equal(typeof def.wire?.viewSchema?.parse, 'function')
+  assert.equal(typeof canvasDef.stateSchema?.parse, 'function')
+  assert.equal(typeof canvasDef.wire?.viewSchema?.parse, 'function')
 
   const snapRoute = routes.get(HOME_PATH)
   const resp = await snapRoute.resource(

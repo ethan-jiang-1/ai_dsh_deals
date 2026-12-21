@@ -12,10 +12,27 @@ import {
 import { runHealth } from '../engine/health.ts'
 import { runOverview } from '../engine/overview.ts'
 import { runQuotes } from '../engine/quote.ts'
+import { createEvidenceChecker, evidenceIdOf } from '../engine/evidence.ts'
+import {
+  DEAL_ARCHETYPE_IDS,
+  evaluateDealEconomics,
+  type DealAnalyzeInput,
+  type DealEvidenceRef,
+  type DealUnknown,
+} from '../engine/deal-economics-core.ts'
+import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
-import { renderHealth, renderOverview, renderQuotes, renderScan, renderSnapshot } from './render.ts'
-import { buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
+import {
+  buildDealMustNegotiateText,
+  renderDealAnalysis,
+  renderHealth,
+  renderOverview,
+  renderQuotes,
+  renderScan,
+  renderSnapshot,
+} from './render.ts'
+import { buildDealCanvasMeta, buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'
 
@@ -418,6 +435,167 @@ export function registerTools(ctx: any, config = {}) {
       if (quoteId !== undefined && result.quotesTableRead && result.requestedQuoteFound === false) {
         throw new Error(`未找到报价 ${quoteId}`)
       }
+      return rememberRoot(result, root, args)
+    },
+  }))
+
+  register(readTool({
+    name: 'deals_analyze_deal',
+    description: '对任意商业形态单据执行确定性整数分/基点经济测算（支持定制交付 fixed-delivery、设备分销 trade-epc、订阅运维 recurring-saas、按人月驻场 time-material、定制生产 milestone-mfg、混合拆包 composite、以及未知长尾单 general-fallback）。只读不改底表；原文摘录自动做工作区校验；缺关键成本/口径时严守「待核实」不编造；回答最后一句必须是工具返回的 mustNegotiateText。',
+    allowed: [
+      'dataDir', 'asOf', 'dealId', 'title', 'customer', 'archetypeId',
+      'anchorType', 'anchorId', 'fixedDelivery', 'tradeEpc', 'recurringSaas',
+      'timeMaterial', 'milestoneMfg', 'composite', 'generalFallback', 'unknowns', 'evidence',
+    ],
+    parameters: {
+      type: 'object',
+      properties: {
+        dataDir: DATA_DIR,
+        asOf: AS_OF,
+        dealId: { type: 'string', description: '单据编号（如 BJ-2026-1201 或会话临时编号）。' },
+        title: { type: 'string', description: '单据标题。' },
+        customer: { type: 'string', description: '客户名称（可选）。' },
+        archetypeId: {
+          type: 'string',
+          enum: [...DEAL_ARCHETYPE_IDS],
+          description: '商业形态：fixed-delivery | trade-epc | recurring-saas | time-material | milestone-mfg | composite | general-fallback。',
+        },
+        anchorType: { type: 'string', enum: ['quote', 'opportunity', 'none'], description: '可选关联对象类型。' },
+        anchorId: { type: 'string', description: '可选关联商机ID或报价ID。' },
+        fixedDelivery: { type: 'object', description: '定制交付载荷（quoteInput + 可选 rules / historyBaseline）。' },
+        tradeEpc: { type: 'object', description: '设备分销/背靠背贸易载荷。' },
+        recurringSaas: { type: 'object', description: '订阅/续费/托管运维载荷。' },
+        timeMaterial: { type: 'object', description: '按人月驻场服务载荷。' },
+        milestoneMfg: { type: 'object', description: '定制生产/OEM 里程碑载荷。' },
+        composite: { type: 'object', description: '混合拆包大单载荷（subPackages 2..6 个真实子包）。' },
+        generalFallback: { type: 'object', description: '未知长尾单通用兜底载荷（含 hasCriticalCostUnknown）。' },
+        unknowns: {
+          type: 'array',
+          description: '缺口清单：每项含 item/reason/needed 与可选 impactsEconomics。',
+          items: { type: 'object' },
+        },
+        evidence: {
+          type: 'array',
+          description: '可选原文摘录数组（file 相对数据目录且在 原始资料/ 下，含 locator/excerpt）；工具自动做工作区原文校验。',
+          items: { type: 'object' },
+        },
+      },
+      required: ['dealId', 'title', 'archetypeId'],
+      additionalProperties: false,
+    },
+    render: renderDealAnalysis,
+    presentationMeta: (args: any, value: any) => buildDealCanvasMeta(
+      args,
+      value,
+      (args && rootByArgs.get(args)) ?? (value && rootByResult.get(value)) ?? defaultDir,
+      defaultDir,
+    ),
+    run: async (args: any, exec: any) => {
+      const root = await dataRoot({ ctx, exec, args, config })
+      const asOf = normalizeAsOf(optionalSelector(args, 'asOf'))
+      if (typeof args.dealId !== 'string' || args.dealId.trim() === '') {
+        throw new Error('dealId 必须是非空字符串')
+      }
+      if (typeof args.title !== 'string' || args.title.trim() === '') {
+        throw new Error('title 必须是非空字符串')
+      }
+      if (typeof args.archetypeId !== 'string' || !DEAL_ARCHETYPE_IDS.includes(args.archetypeId)) {
+        throw new Error(`archetypeId 非法：${String(args.archetypeId)}`)
+      }
+      const rawUnknowns = Array.isArray(args.unknowns) ? args.unknowns : []
+      const unknowns: DealUnknown[] = rawUnknowns.map((u: any) => ({
+        item: String(u?.item ?? '').trim() || '未命名缺口',
+        reason: String(u?.reason ?? '').trim() || '未提供原因',
+        needed: String(u?.needed ?? '').trim() || '待补充原始材料',
+        ...(u?.impactsEconomics === false ? { impactsEconomics: false } : {}),
+      }))
+
+      // Verify any supplied evidence excerpts strictly inside the workspace dataDir
+      const checker = createEvidenceChecker(root)
+      const rawEvidence = Array.isArray(args.evidence) ? args.evidence : []
+      const verifiedEvidence: Array<DealEvidenceRef & { reason?: string }> = []
+      for (const item of rawEvidence.slice(0, 12)) {
+        const file = typeof item?.file === 'string' ? item.file.trim() : ''
+        const locator = typeof item?.locator === 'string' ? item.locator.trim() : ''
+        const excerpt = typeof item?.excerpt === 'string' ? item.excerpt.trim() : ''
+        const checkRes = await checker.check({ file, excerpt })
+        const evObj = {
+          kind: 'document' as const,
+          file,
+          locator,
+          excerpt,
+          verified: checkRes.verified,
+        }
+        verifiedEvidence.push({
+          ...evObj,
+          evidenceId: evidenceIdOf(evObj),
+          ...(checkRes.reason ? { reason: checkRes.reason } : {}),
+        })
+      }
+
+      const canonicalInput: DealAnalyzeInput = {
+        archetypeId: args.archetypeId,
+        dealId: args.dealId.trim(),
+        title: args.title.trim(),
+        customer: typeof args.customer === 'string' ? args.customer.trim() : '',
+        asOf,
+        ...(args.fixedDelivery ? { fixedDelivery: args.fixedDelivery } : {}),
+        ...(args.tradeEpc ? { tradeEpc: args.tradeEpc } : {}),
+        ...(args.recurringSaas ? { recurringSaas: args.recurringSaas } : {}),
+        ...(args.timeMaterial ? { timeMaterial: args.timeMaterial } : {}),
+        ...(args.milestoneMfg ? { milestoneMfg: args.milestoneMfg } : {}),
+        ...(args.composite ? { composite: args.composite } : {}),
+        ...(args.generalFallback ? { generalFallback: args.generalFallback } : {}),
+        unknowns,
+        evidence: verifiedEvidence.map(({ reason: _reason, ...rest }) => rest),
+      }
+
+      const evaluated = evaluateDealEconomics(canonicalInput, {})
+      const mustNegotiateText = buildDealMustNegotiateText(evaluated.clauses)
+      const compositeNote = evaluated.composite?.hasUnlockedSubPackages
+        ? `交叉补贴风控：含未锁约子包，按实锁保证口径计算（账面全包含未锁子包毛利率 ${evaluated.composite.nominalMarginBps === null ? '—' : `${(Number(evaluated.composite.nominalMarginBps) / 100).toFixed(2)}%`}）。`
+        : undefined
+      const hs = evaluated.fixedDelivery?.historyStress
+      const historyNote = hs?.triggered
+        ? `历史人天压力提醒：当前估算 ${formatPersonDays(hs.currentPersonDays)} 人天，同类历史中位 ${formatPersonDays(hs.baselinePersonDays)} 人天（若回归历史中位，毛利率降至 ${hs.stressMarginBps === null ? '—' : `${(Number(hs.stressMarginBps) / 100).toFixed(2)}%`}）。`
+        : undefined
+
+      const result: any = {
+        ok: true,
+        callId: typeof exec?.callId === 'string' ? exec.callId : '',
+        asOf,
+        dataDir: root,
+        dealId: canonicalInput.dealId,
+        title: canonicalInput.title,
+        customer: canonicalInput.customer,
+        archetypeId: canonicalInput.archetypeId,
+        anchorType: args.anchorType === 'quote' || args.anchorType === 'opportunity' ? args.anchorType : 'none',
+        anchorId: typeof args.anchorId === 'string' ? args.anchorId.trim() : '',
+        anchorLabel: canonicalInput.title,
+        verdict: evaluated.verdict,
+        confidence: evaluated.confidence,
+        summary: {
+          revExVatCents: safeBigToNumber(evaluated.revExVatCents),
+          netProfitCents: safeBigToNumber(evaluated.netProfitCents),
+          peakCashOutCents: safeBigToNumber(evaluated.peakCashOutCents),
+          primaryUnit: evaluated.primaryMetric.unit,
+          primaryDirection: evaluated.primaryMetric.direction,
+          primaryValueBps: evaluated.primaryMetric.valueBps === null ? null : safeBigToNumber(evaluated.primaryMetric.valueBps),
+          primaryValueTenthsMonth: evaluated.primaryMetric.valueTenthsMonth === null ? null : safeBigToNumber(evaluated.primaryMetric.valueTenthsMonth),
+          floorVal: evaluated.primaryMetric.floorVal,
+          targetVal: evaluated.primaryMetric.targetVal,
+          uncertainUpperBoundOnly: evaluated.primaryMetric.uncertainUpperBoundOnly,
+        },
+        clauses: evaluated.clauses,
+        mustNegotiateText,
+        unknowns,
+        evidence: verifiedEvidence,
+        ...(compositeNote ? { compositeNote } : {}),
+        ...(historyNote ? { historyNote } : {}),
+        canonicalInput,
+      }
+      // Attach non-enumerable evaluated BigInt bundle for presentationMeta without leaking BigInt to JSON output schema
+      Object.defineProperty(result, '_evaluated', { value: evaluated, enumerable: false })
       return rememberRoot(result, root, args)
     },
   }))

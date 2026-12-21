@@ -21,6 +21,7 @@ export function createSessionDeskView(
   store: any,
   deps: {
     QuoteSandboxPanel: any
+    DealCanvasPanel?: any
     OriginalContent: any
     PANEL_ID: string
   },
@@ -42,6 +43,18 @@ export function createSessionDeskView(
     const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
     if (sessions?.list?.getSnapshot && sid) {
       return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.dealsMatter ?? null
+    }
+    return null
+  }
+
+  function readCanvas(props: any, ctx: any): any {
+    const sid = props?.sessionId
+    if (typeof props?.useSessions === 'function') {
+      return props.useSessions((s: any) => (sid ? (s?.byId?.[sid]?.projectionValues?.dealsCanvas ?? null) : null))
+    }
+    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+    if (sessions?.list?.getSnapshot && sid) {
+      return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.dealsCanvas ?? null
     }
     return null
   }
@@ -142,7 +155,9 @@ export function createSessionDeskView(
       state.loading
         ? h('p', { className: 'dbt-detail-note' }, t('originalLoading'))
         : state.error
-          ? h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`)
+          ? (item.verified && /EVIDENCE_NOT_FOUND|当前快照里没有这条证据|404/.test(state.error)
+            ? h('p', { className: 'dbt-detail-note' }, t('canvasAdHocEvidenceNote'))
+            : h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`))
           : state.data
             ? h(deps.OriginalContent, { t, result: state.data })
             : null,
@@ -154,23 +169,54 @@ export function createSessionDeskView(
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const matter = readMatter(props, ctx)
-      const initialAnchor = matter?.anchorId || fusion.focusAnchorId || 'overview'
+      const canvasProj = readCanvas(props, ctx)
+      const canvasEntries: any[] = Array.isArray(canvasProj?.entries) ? canvasProj.entries : []
+
+      const focusCallId = props?.viewRequest?.view === SESSION_DESK_VIEW_ID
+        && props?.viewRequest?.focus?.kind === 'tool-call'
+        ? String(props.viewRequest.focus.callId ?? '')
+        : ''
+      const matchedFocusCanvas = focusCallId
+        ? canvasEntries.find((e) => e?.callId === focusCallId) ?? null
+        : null
+
+      const t = typeof props?.t === 'function' ? props.t : fallbackT
+      const snapshot = fusion.snapshot
+      const hasSnapshot = Boolean(snapshot && snapshot.ok !== false)
+      const initialAnchor = matchedFocusCanvas
+        ? `canvas:${matchedFocusCanvas.callId}`
+        : (!hasSnapshot && canvasEntries[0]
+          ? `canvas:${canvasEntries[0].callId}`
+          : (matter?.anchorId || fusion.focusAnchorId || (canvasEntries[0] ? `canvas:${canvasEntries[0].callId}` : 'overview')))
       const [selectedAnchorId, setSelectedAnchorId] = useState(initialAnchor)
       const [activeEvidence, setActiveEvidence] = useState(null as any)
 
       useEffect(() => {
-        const nextAnchor = matter?.anchorId || fusion.focusAnchorId
+        if (focusCallId) {
+          if (matchedFocusCanvas) {
+            setSelectedAnchorId(`canvas:${matchedFocusCanvas.callId}`)
+            setActiveEvidence(null)
+          }
+          if (typeof props?.completeViewRequest === 'function') {
+            try { props.completeViewRequest() } catch { /* noop */ }
+          }
+          return
+        }
+        const nextAnchor = !hasSnapshot && canvasEntries[0]
+          ? `canvas:${canvasEntries[0].callId}`
+          : (matter?.anchorId || fusion.focusAnchorId)
         if (nextAnchor && nextAnchor !== selectedAnchorId) {
           setSelectedAnchorId(nextAnchor)
           setActiveEvidence(null)
         }
-      }, [matter?.anchorId, fusion.focusAnchorId])
+      }, [focusCallId, matchedFocusCanvas?.callId, matter?.anchorId, fusion.focusAnchorId, hasSnapshot, canvasEntries[0]?.callId])
 
-      const t = typeof props?.t === 'function' ? props.t : fallbackT
-      const snapshot = fusion.snapshot
+      const activeCanvas = selectedAnchorId.startsWith('canvas:')
+        ? canvasEntries.find((e) => `canvas:${e.callId}` === selectedAnchorId) ?? (!hasSnapshot ? (canvasEntries[0] ?? null) : null)
+        : (matchedFocusCanvas ?? (!hasSnapshot ? (canvasEntries[0] ?? null) : null))
 
-      // Cold-start empty state: strictly zero demo tokens
-      if (!snapshot || snapshot.ok === false) {
+      // Cold-start empty state (still allows rendering session-level dealsCanvas analyses!)
+      if ((!snapshot || snapshot.ok === false) && !activeCanvas && canvasEntries.length === 0) {
         return h('div', {
           className: 'dbt-desk-root',
           style: { isolation: 'isolate' },
@@ -197,16 +243,17 @@ export function createSessionDeskView(
         )
       }
 
-      const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
-      const attention: any[] = Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
-      const unverified: any[] = Array.isArray(snapshot.health?.needsVerification) ? snapshot.health.needsVerification : []
-      const collections: any[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
+      const quotes: any[] = Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const attention: any[] = Array.isArray(snapshot?.health?.attention) ? snapshot.health.attention : []
+      const unverified: any[] = Array.isArray(snapshot?.health?.needsVerification) ? snapshot.health.needsVerification : []
+      const collections: any[] = Array.isArray(snapshot?.overview?.collections?.items) ? snapshot.overview.collections.items : []
       const overdueCols = collections.filter((item) => item?.overdue === true)
-      const figures = snapshot.overview?.figures ?? {}
+      const figures = snapshot?.overview?.figures ?? {}
       const resolved = resolveDeskTarget(snapshot, selectedAnchorId)
 
       const switchItems: Array<{ id: string; label: string; kind: string }> = [
-        { id: 'overview', label: t('deskTabOverview'), kind: 'overview' },
+        ...(snapshot && snapshot.ok !== false ? [{ id: 'overview', label: t('deskTabOverview'), kind: 'overview' }] : []),
+        ...canvasEntries.map((c) => ({ id: `canvas:${c.callId}`, label: `${c.title || c.dealId}`, kind: 'canvas' })),
         ...quotes.slice(0, 3).map((q) => ({ id: String(q.quoteId), label: `${q.customer || q.project || q.quoteId} · ${q.quoteId}`, kind: 'quote' })),
         ...attention.slice(0, 3).map((d) => ({ id: String(d.opportunityId), label: `${d.customer || d.name || d.opportunityId}`, kind: 'deal' })),
         ...overdueCols.slice(0, 2).map((c) => ({ id: String(c.contractId), label: `${c.customer || c.contractId} · ${t('overdue')}`, kind: 'collection' })),
@@ -224,7 +271,7 @@ export function createSessionDeskView(
 
       const renderOverview = () => {
         const heroCards = buildHeroDecisionCards(snapshot, fusion.seamExtensions?.heroCardMetaByAnchor, t)
-        const gapDeals: any[] = Array.isArray(snapshot.overview?.gapCoverage?.deals) ? snapshot.overview.gapCoverage.deals : []
+        const gapDeals: any[] = Array.isArray(snapshot?.overview?.gapCoverage?.deals) ? snapshot.overview.gapCoverage.deals : []
         return h('div', { className: 'dbt-desk-stack' },
           h('div', { className: 'dbt-desk-kpi-grid dbt-tabular' },
             h('div', { className: 'dbt-desk-kpi' },
@@ -533,11 +580,11 @@ export function createSessionDeskView(
             h('div', null,
               h('h2', { className: 'dbt-desk-title' }, t('deskTitle')),
               h('p', { className: 'dbt-desk-sub dbt-tabular' },
-                `${snapshot.quarter ?? ''} · ${snapshot.asOf ?? ''} · ${t('readAt')} ${formatDateTime(snapshot.generatedAt)}`),
+                `${snapshot?.quarter ?? ''} · ${snapshot?.asOf ?? activeCanvas?.asOf ?? ''} · ${t('readAt')} ${formatDateTime(snapshot?.generatedAt)}`),
             ),
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
               h(Badge, { tone: 'neutral' }, t('readonly')),
-              snapshot.demo ? h(Badge, { tone: 'warn' }, t('demoTag')) : null,
+              snapshot?.demo ? h(Badge, { tone: 'warn' }, t('demoTag')) : null,
               h('button', {
                 type: 'button',
                 className: 'dbt-btn',
@@ -547,31 +594,45 @@ export function createSessionDeskView(
           ),
 
           h('div', { className: 'dbt-desk-switcher', role: 'tablist', 'aria-label': t('deskTitle') },
-            switchItems.map((item) => h('button', {
-              key: item.id,
-              type: 'button',
-              role: 'tab',
-              'aria-selected': (resolved.mode === 'overview' && item.id === 'overview') || selectedAnchorId === item.id,
-              className: `dbt-desk-pill${((resolved.mode === 'overview' && item.id === 'overview') || selectedAnchorId === item.id) ? ' is-active' : ''}`,
-              onClick: () => pickAnchor(item.id),
-            }, item.label)),
+            switchItems.map((item) => {
+              const isSelected = activeCanvas
+                ? item.id === `canvas:${activeCanvas.callId}`
+                : ((resolved.mode === 'overview' && item.id === 'overview') || selectedAnchorId === item.id)
+              return h('button', {
+                key: item.id,
+                type: 'button',
+                role: 'tab',
+                'aria-selected': isSelected,
+                className: `dbt-desk-pill${isSelected ? ' is-active' : ''}`,
+                onClick: () => pickAnchor(item.id),
+              }, item.label)
+            }),
           ),
 
           h('div', { className: `dbt-desk-body${activeEvidence ? ' has-evidence' : ''}` },
             h('div', { className: 'dbt-desk-main' },
-              resolved.mode === 'quote' && resolved.quote
-                ? renderQuote(resolved.quote)
-                : resolved.mode === 'deal' && resolved.deal
-                  ? renderDeal(resolved.deal)
-                  : resolved.mode === 'collection' && resolved.collection
-                    ? renderCollection(resolved.collection)
-                    : renderOverview(),
+              activeCanvas && typeof deps.DealCanvasPanel === 'function'
+                ? h(deps.DealCanvasPanel, {
+                  key: activeCanvas.callId,
+                  t,
+                  meta: activeCanvas,
+                  density: 'full',
+                  onOpenEvidence: openEvidenceInline,
+                  onSendToChat: (text: string) => sendDraftAndReturnToChat(ctx, props, text),
+                })
+                : resolved.mode === 'quote' && resolved.quote
+                  ? renderQuote(resolved.quote)
+                  : resolved.mode === 'deal' && resolved.deal
+                    ? renderDeal(resolved.deal)
+                    : resolved.mode === 'collection' && resolved.collection
+                      ? renderCollection(resolved.collection)
+                      : renderOverview(),
             ),
             activeEvidence ? h(InlineEvidenceViewer, {
               t,
               item: activeEvidence,
-              asOf: snapshot.asOf,
-              quarter: snapshot.quarter,
+              asOf: snapshot?.asOf ?? activeCanvas?.asOf ?? '',
+              quarter: snapshot?.quarter ?? '',
               onClose: () => setActiveEvidence(null),
             }) : null,
           ),

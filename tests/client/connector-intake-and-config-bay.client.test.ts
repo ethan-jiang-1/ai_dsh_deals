@@ -118,9 +118,9 @@ test('Issue 02 Layer A: plugin exposes connectorStore, connectorApi, 31 slots, a
   assert.equal(panellistItems.length, 1, 'must NOT add any new left-sidebar primary nav item')
   assert.equal(panellistItems[0].opts.id, 'deals')
 
-  // Single root shell.overlay slot registered (31 total slots)
+  // Single root shell.overlay slot registered (32 total static slots incl. deals_analyze_deal toolview)
   assert.equal(env.activeRegs().filter((r) => r.opts.name === 'shell.overlay' && r.opts.id === 'deals-connector-overlay').length, 1)
-  assert.equal(env.activeRegs().length, 31)
+  assert.equal(env.activeRegs().length, 32)
 
   // Shared mode: overlay stays null and Seam #1/#2 extensions remain empty
   env.plugin.fusionStore.setSnapshotData({ ...STANDALONE_SNAPSHOT, shellMode: 'shared' })
@@ -155,10 +155,11 @@ test('Issue 02 Layer A: Layer 1 seams and Layer 2 common intake pass 21-term zer
   assertNoBannedJargon(stripTags(heroHtml), 'Layer 1 hero dock', banned)
   assert.match(heroHtml, /万元/)
 
-  // Layer 2: Common Intake 3x2 grid (5 Chinese office apps + 6th bridge, NO Notion/Linear)
+  // Layer 2: Common Intake 3x2 grid inside full-width deals-config-hub (5 Chinese office apps + 6th bridge, NO Notion/Linear)
   env.plugin.connectorStore.openCommonIntake()
-  const overlayReg = env.activeRegs().find((r) => r.opts.name === 'shell.overlay' && r.opts.id === 'deals-connector-overlay')!
-  const layer2Html = renderToStaticMarkup(React.createElement(overlayReg.comp, { t: env.t }))
+  const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
+  assert.ok(hubReg, 'standalone mode must register full-width deals-config-hub main panel')
+  const layer2Html = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
   assertNoBannedJargon(stripTags(layer2Html), 'Layer 2 common intake', banned)
   for (const app of ['腾讯文档', '企业微信', '飞书', '钉钉', '腾讯会议']) {
     assert.ok(layer2Html.includes(app), `Layer 2 must include ${app}`)
@@ -173,8 +174,8 @@ test('Issue 02 Layer A: Layer 1 seams and Layer 2 common intake pass 21-term zer
   enEnv.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
   enEnv.plugin.connectorStore.seedDemoConnectedState()
   enEnv.plugin.connectorStore.openCommonIntake()
-  const enOverlayReg = enEnv.activeRegs().find((r) => r.opts.name === 'shell.overlay' && r.opts.id === 'deals-connector-overlay')!
-  const enL2Text = stripTags(renderToStaticMarkup(React.createElement(enOverlayReg.comp, { t: enEnv.t })))
+  const enHubReg = enEnv.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
+  const enL2Text = stripTags(renderToStaticMarkup(React.createElement(enHubReg.comp, { t: enEnv.t })))
   assert.equal(/[\u4e00-\u9fff]/.test(enL2Text.replace(/生意管家/g, '')), false, `EN Layer 2 leaked CJK: ${enL2Text.slice(0, 300)}`)
 })
 
@@ -207,18 +208,18 @@ test('Issue 02 Layer A: Layer 3 AI Concierge secret block, proposal dry-run + un
   assert.match(brief, /只读/)
   assert.match(brief, /周五/)
 
-  // Render Layer 3 AI Concierge and IT Console 4 tabs
+  // Render Layer 3 AI Concierge and IT Console 4 tabs inside full-width deals-config-hub
   cs.openConfigBay('ai')
-  const overlayReg = env.activeRegs().find((r) => r.opts.name === 'shell.overlay' && r.opts.id === 'deals-connector-overlay')!
-  const aiHtml = renderToStaticMarkup(React.createElement(overlayReg.comp, { t: env.t }))
-  assert.match(aiHtml, /返回老板驾驶舱/)
+  const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
+  const aiHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
+  assert.match(aiHtml, /data-testid="config-hub-return-btn"/)
   assert.match(aiHtml, /AI 代配顾问/)
   assert.match(aiHtml, /物理隔离/)
 
   for (const tab of ['systems', 'mapping', 'conflicts', 'firewall'] as const) {
     cs.setConfigTab(tab)
     cs.setConfigPerspective('it')
-    const html = renderToStaticMarkup(React.createElement(overlayReg.comp, { t: env.t }))
+    const html = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
     if (tab === 'systems') {
       assert.match(html, /Tier 1/)
       assert.match(html, /Tier 2/)

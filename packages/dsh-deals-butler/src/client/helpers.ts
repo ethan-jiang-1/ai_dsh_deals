@@ -11,6 +11,7 @@ export const VERDICT: Record<string, { key: string; tone: string }> = {
   '能接': { key: 'verdict.accept', tone: 'success' },
   '有条件接': { key: 'verdict.conditional', tone: 'warn' },
   '不能接': { key: 'verdict.reject', tone: 'danger' },
+  '待核实': { key: 'needsVerification', tone: 'warn' },
 }
 
 export const HEALTH: Record<string, { key: string; tone: string }> = {
@@ -216,6 +217,12 @@ export function createUiPrimitives(React: any) {
       ],
       folder: [
         ['path', { d: 'M6 11a2 2 0 0 1 2-2h7l3 3h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V11Z', stroke: 'currentColor', strokeWidth: 2, strokeLinejoin: 'round', fill: 'none' }],
+      ],
+      sliders: [
+        ['path', { d: 'M7 11h22M7 18h22M7 25h22', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
+        ['circle', { cx: 14, cy: 11, r: 2.8, fill: 'currentColor' }],
+        ['circle', { cx: 23, cy: 18, r: 2.8, fill: 'currentColor' }],
+        ['circle', { cx: 16, cy: 25, r: 2.8, fill: 'currentColor' }],
       ],
     }
     const children = (paths[name] ?? []).map(([tag, attrs], index) => h(tag, { key: index, ...attrs }))

@@ -11,18 +11,16 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
   return function ConnectorIntakeView(props: any) {
     const t = typeof props?.t === 'function' ? props.t : (k: string) => k
     const state = props.state
+    const inline = Boolean(props?.inline)
     const bossApps = state.official.filter((item: any) => item.bossVisible)
     const connectedCount = bossApps.filter((item: any) => item.phase === 'connected').length
 
-    return h('div', {
-      className: 'dbt-overlay-backdrop',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-label': t('intakeTitle'),
-      'data-testid': 'deals-common-intake',
+    const content = h('div', {
+      className: inline ? 'dbt-hub-inline-pane' : 'dbt-overlay-sheet',
+      ...(inline ? { 'data-testid': 'deals-common-intake' } : {}),
     },
-      h('div', { className: 'dbt-overlay-sheet' },
-        h('div', { className: 'dbt-overlay-head' },
+      !inline
+        ? h('div', { className: 'dbt-overlay-head' },
           h('div', null,
             h('h2', { className: 'dbt-overlay-title' }, t('intakeTitle')),
             h('p', { className: 'dbt-overlay-sub' }, t('intakeSubtitle')),
@@ -33,7 +31,8 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
             'data-testid': 'intake-close-btn',
             onClick: () => connectorStore.closeOverlay(),
           }, t('backToCockpit')),
-        ),
+        )
+        : null,
 
         h('div', { className: 'dbt-intake-local-card' },
           h('div', { className: 'dbt-intake-local-copy' },
@@ -113,7 +112,15 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
             }, t('intakeOpenItBtn')),
           ),
         ),
-      ),
     )
+
+    if (inline) return content
+    return h('div', {
+      className: 'dbt-overlay-backdrop',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': t('intakeTitle'),
+      'data-testid': 'deals-common-intake',
+    }, content)
   }
 }

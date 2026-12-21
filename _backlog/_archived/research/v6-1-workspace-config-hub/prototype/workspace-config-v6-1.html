@@ -1,0 +1,3439 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>生意管家 V6.1 · 全幅资料与配置中心 HTML 底站</title>
+<style>
+:root {
+  --bg-app: #f6f7f9;
+  --bg-sidebar: #f3f4f7;
+  --bg-surface: #ffffff;
+  --bg-raised: #f8fafc;
+  --bg-hover: rgba(15, 23, 42, 0.045);
+  --bg-active: rgba(37, 99, 235, 0.10);
+  --ink: #0f172a;
+  --ink-soft: #334155;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --line-soft: #edf1f6;
+  --brand: #2563eb;
+  --brand-hover: #1d4ed8;
+  --brand-ink: #ffffff;
+  --brand-soft: rgba(37, 99, 235, 0.10);
+  --ok: #15803d;
+  --ok-soft: rgba(21, 128, 61, 0.11);
+  --warn: #b45309;
+  --warn-soft: rgba(217, 119, 6, 0.12);
+  --danger: #b91c1c;
+  --danger-soft: rgba(220, 38, 38, 0.10);
+  --shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.22);
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+html[data-theme="dark"] {
+  --bg-app: #111317;
+  --bg-sidebar: #161920;
+  --bg-surface: #1b1f27;
+  --bg-raised: #222732;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(96, 165, 250, 0.18);
+  --ink: #f1f5f9;
+  --ink-soft: #cbd5e1;
+  --muted: #94a3b8;
+  --line: #2d3544;
+  --line-soft: #252c39;
+  --brand: #60a5fa;
+  --brand-hover: #3b82f6;
+  --brand-ink: #0b1220;
+  --brand-soft: rgba(96, 165, 250, 0.16);
+  --ok: #4ade80;
+  --ok-soft: rgba(74, 222, 128, 0.14);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.15);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.16);
+  --shadow-modal: 0 28px 72px rgba(0, 0, 0, 0.56);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; background: var(--bg-app); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+button, input, select { font: inherit; color: inherit; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Top prototype control bar */
+.proto-bar {
+  min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px 12px;
+  flex-wrap: wrap; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--bg-surface); font-size: 12px;
+}
+.proto-bar-left, .proto-bar-right { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+.proto-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; background: var(--brand-soft); color: var(--brand);
+}
+.proto-ctrl-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 7px;
+  border: 1px solid var(--line); background: var(--bg-surface); color: var(--ink-soft);
+  font-size: 12px; cursor: pointer; transition: background 0.14s, border-color 0.14s;
+}
+.proto-ctrl-btn:hover { background: var(--bg-hover); color: var(--ink); }
+.proto-ctrl-btn.is-on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+
+/* DSH Shell Frame */
+.dsh-frame {
+  display: flex; height: calc(100vh - 40px); min-height: 620px; width: 100%; overflow: hidden;
+}
+
+/* Left Sidebar */
+.dsh-sidebar {
+  width: 256px; flex: 0 0 256px; display: flex; flex-direction: column;
+  background: var(--bg-sidebar); border-right: 1px solid var(--line); transition: width 0.18s ease, flex-basis 0.18s ease;
+  user-select: none;
+}
+.dsh-sidebar.is-rail { width: 60px; flex-basis: 60px; }
+.sb-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 12px 12px 8px;
+}
+.dsh-sidebar.is-rail .sb-head { justify-content: center; padding: 12px 8px 8px; }
+.sb-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; min-width: 0; }
+.sb-brand-mark {
+  width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--brand-soft); color: var(--brand); flex-shrink: 0;
+}
+.sb-collapse-btn {
+  width: 28px; height: 28px; border-radius: 7px; border: none; background: transparent;
+  color: var(--muted); cursor: pointer; display: grid; place-items: center;
+}
+.sb-collapse-btn:hover { background: var(--bg-hover); color: var(--ink); }
+
+.sb-nav { padding: 4px 10px; display: grid; gap: 4px; }
+.dsh-sidebar.is-rail .sb-nav { padding: 4px 8px; }
+.sb-new-row { display: flex; gap: 6px; margin-bottom: 4px; }
+.sb-new-btn {
+  flex: 1; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg-surface); color: var(--ink); font-weight: 500;
+  cursor: pointer; text-align: left;
+}
+.sb-new-btn:hover { background: var(--bg-hover); }
+.dsh-sidebar.is-rail .sb-new-btn { justify-content: center; padding: 8px; }
+.sb-item {
+  display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 9px;
+  border: none; background: transparent; color: var(--ink-soft); cursor: pointer; text-align: left; width: 100%;
+  font-size: 13.5px; transition: background 0.14s, color 0.14s;
+}
+.sb-item:hover { background: var(--bg-hover); color: var(--ink); }
+.sb-item.is-active { background: var(--bg-active); color: var(--brand); font-weight: 600; }
+.dsh-sidebar.is-rail .sb-item { justify-content: center; padding: 9px; }
+
+.sb-section-label {
+  padding: 12px 14px 4px; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em;
+}
+.sb-sessions { flex: 1; overflow-y: auto; padding: 0 10px; display: flex; flex-direction: column; gap: 2px; }
+.sb-session-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 7px 10px; border-radius: 8px; border: none; background: transparent; color: var(--ink-soft);
+  cursor: pointer; text-align: left; font-size: 13px; width: 100%;
+}
+.sb-session-row:hover { background: var(--bg-hover); color: var(--ink); }
+.sb-session-row.is-active { background: var(--bg-active); color: var(--brand); font-weight: 600; }
+.sb-session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-badge-dot { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; }
+.sb-badge-dot.is-danger { background: var(--danger); }
+.sb-badge-dot.is-ok { background: var(--ok); }
+
+/* Bottom-Left Footer: Icon Config Hub Entry (sidebar.footer.action) + More/Settings */
+.sb-footer {
+  padding: 10px; border-top: 1px solid var(--line); display: grid; gap: 6px; background: var(--bg-sidebar);
+}
+.dsh-sidebar.is-rail .sb-footer { padding: 8px; justify-items: center; }
+
+.sb-config-btn {
+  position: relative;
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 10px; border-radius: 11px;
+  border: 1px solid var(--line); background: var(--bg-surface);
+  color: var(--ink); cursor: pointer; text-align: left;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.sb-config-btn:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); background: var(--bg-surface); }
+.sb-config-btn.is-active {
+  border-color: var(--brand); background: var(--brand-soft);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 18%, transparent);
+}
+.sb-config-icon {
+  width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+  display: grid; place-items: center; background: var(--brand-soft); color: var(--brand);
+}
+.sb-config-btn.is-active .sb-config-icon { background: var(--brand); color: var(--brand-ink); }
+.sb-config-copy { min-width: 0; flex: 1; display: grid; gap: 1px; }
+.sb-config-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.sb-config-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-config-dot {
+  position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 999px;
+  background: var(--ok); border: 2px solid var(--bg-surface);
+}
+.dsh-sidebar.is-rail .sb-config-btn { width: 42px; height: 42px; padding: 0; justify-content: center; }
+.dsh-sidebar.is-rail .sb-config-icon { width: 28px; height: 28px; background: transparent; }
+.dsh-sidebar.is-rail .sb-config-btn.is-active .sb-config-icon { background: var(--brand); color: var(--brand-ink); }
+
+.sb-more-btn {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; border-radius: 8px;
+  border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px;
+}
+.sb-more-btn:hover { background: var(--bg-hover); color: var(--ink); }
+.dsh-sidebar.is-rail .sb-more-btn { justify-content: center; padding: 8px; width: 42px; }
+
+/* Main Full-Width Panel */
+.dsh-main {
+  flex: 1; min-width: 0; overflow-y: auto; background: var(--bg-surface); container-type: inline-size;
+}
+.hub-shell { max-width: 1140px; margin: 0 auto; padding: 20px 28px 40px; display: grid; gap: 18px; }
+
+/* Sticky Config Hub Top Header + 4 Wide Tabs */
+.hub-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+}
+.hub-title-row { display: flex; align-items: center; gap: 10px; }
+.hub-title { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+.hub-sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.hub-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.hub-tabs {
+  display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line);
+  padding-bottom: 0; overflow-x: auto;
+}
+.hub-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 7px;
+  padding: 10px 14px; border: none; background: transparent; color: var(--muted);
+  font-size: 13.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color 0.14s, border-color 0.14s;
+}
+.hub-tab:hover { color: var(--ink); }
+.hub-tab.is-active { color: var(--brand); font-weight: 600; border-bottom-color: var(--brand); }
+.hub-tab-count {
+  font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--bg-raised);
+  border: 1px solid var(--line); color: var(--muted);
+}
+.hub-tab.is-active .hub-tab-count { background: var(--brand-soft); border-color: transparent; color: var(--brand); }
+
+/* Reusable Buttons & Badges */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 13px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg-surface);
+  color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s;
+}
+.btn:hover { background: var(--bg-hover); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); font-weight: 600; }
+.btn-primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+.btn-ghost { border-color: transparent; background: transparent; color: var(--ink-soft); }
+.btn-ghost:hover { background: var(--bg-hover); color: var(--ink); }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.badge-ok { background: var(--ok-soft); color: var(--ok); }
+.badge-warn { background: var(--warn-soft); color: var(--warn); }
+.badge-danger { background: var(--danger-soft); color: var(--danger); }
+.badge-neutral { background: var(--bg-raised); border: 1px solid var(--line); color: var(--muted); }
+.badge-brand { background: var(--brand-soft); color: var(--brand); }
+
+/* Cards & Grids */
+.card {
+  padding: 16px 18px; border-radius: 13px; border: 1px solid var(--line); background: var(--bg-raised);
+  display: grid; gap: 10px; min-width: 0;
+}
+.card-white { background: var(--bg-surface); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.card-title { margin: 0; font-size: 15px; font-weight: 650; }
+.note { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+/* Tab 1: Common Sources (Boss Zero-Jargon 3x2) */
+.local-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding: 14px 18px; border-radius: 13px; border: 1px solid var(--line); background: var(--bg-raised);
+}
+.local-strip-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.glyph {
+  width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center;
+  font-weight: 700; font-size: 15px; color: #fff; flex-shrink: 0;
+}
+.glyph-local { background: var(--ok-soft); color: var(--ok); }
+.glyph-bridge { background: var(--brand-soft); color: var(--brand); font-size: 20px; }
+
+.intake-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--ink-soft); }
+.intake-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@container (max-width: 820px) { .intake-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 560px) { .intake-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.app-card {
+  padding: 16px; border-radius: 13px; border: 1px solid var(--line); background: var(--bg-surface);
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; transition: border-color 0.14s, box-shadow 0.14s;
+}
+.app-card.is-on { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.app-card.is-bridge { border-style: dashed; background: var(--bg-raised); }
+.app-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.app-card-title { font-size: 15px; font-weight: 650; }
+.app-card-desc { margin: 0; font-size: 12.5px; color: var(--muted); flex: 1; }
+
+/* Tab 2: Lineage (Full-Width 4 KPIs + Responsive 2-Col via @container) */
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@container (max-width: 720px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi-card {
+  padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-raised);
+  display: grid; gap: 4px; min-width: 0;
+}
+.kpi-label { font-size: 12px; color: var(--muted); }
+.kpi-val { font-size: 24px; font-weight: 700; line-height: 1.15; }
+.kpi-meta { font-size: 11.5px; color: var(--muted); }
+
+.lineage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@container (max-width: 700px) { .lineage-grid { grid-template-columns: minmax(0, 1fr); } }
+.lineage-list { display: grid; gap: 6px; }
+.lineage-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 11px; border-radius: 9px; border: 1px solid var(--line-soft); background: var(--bg-surface);
+  font-size: 12.5px; min-width: 0;
+}
+.lineage-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.lineage-meta { flex-shrink: 0; font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+/* Tab 3: Business Rules (Full-Width 2-Col Split) */
+.rules-split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 16px; align-items: start; }
+@container (max-width: 820px) { .rules-split { grid-template-columns: minmax(0, 1fr); } }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@container (max-width: 560px) { .field-grid { grid-template-columns: minmax(0, 1fr); } }
+.field { display: grid; gap: 5px; }
+.field label { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.input {
+  width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg-surface); color: var(--ink); font-size: 13.5px;
+}
+.input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
+.code-pre {
+  margin: 0; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg-surface); font-family: var(--mono); font-size: 12px; line-height: 1.55;
+  overflow-x: auto; max-height: 360px; color: var(--ink-soft);
+}
+.alert-box {
+  padding: 10px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 500;
+}
+.alert-danger { background: var(--danger-soft); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); }
+.alert-ok { background: var(--ok-soft); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent); }
+
+/* Tab 4: Advanced & AI Concierge */
+.sub-switcher { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--bg-raised); border: 1px solid var(--line); gap: 4px; }
+.sub-btn {
+  padding: 6px 12px; border-radius: 7px; border: none; background: transparent; color: var(--muted);
+  font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.sub-btn.is-active { background: var(--bg-surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.ai-split { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@container (max-width: 820px) { .ai-split { grid-template-columns: minmax(0, 1fr); } }
+.chat-box { display: grid; gap: 10px; }
+.chat-msg { padding: 10px 12px; border-radius: 10px; font-size: 13px; border: 1px solid var(--line-soft); background: var(--bg-surface); }
+.chat-msg.is-user { background: var(--brand-soft); border-color: transparent; }
+.chat-row { display: flex; gap: 8px; }
+.table-wrap { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.data-table th, .data-table td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line-soft); }
+.data-table th { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+
+/* Slimmed Native DSH Settings Modal (Real ~780px Total / ~530px Content) */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 42, 0.45);
+  display: grid; place-items: center; padding: 20px;
+}
+.settings-modal {
+  width: min(780px, 95vw); max-height: 82vh; border-radius: 16px; background: var(--bg-surface);
+  border: 1px solid var(--line); box-shadow: var(--shadow-modal); display: flex; flex-direction: column; overflow: hidden;
+}
+.settings-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 14px 18px;
+  border-bottom: 1px solid var(--line); font-weight: 650; font-size: 15px;
+}
+.settings-body { display: flex; flex: 1; min-height: 360px; overflow: hidden; }
+.settings-nav {
+  width: 196px; flex: 0 0 196px; padding: 12px; border-right: 1px solid var(--line-soft);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.settings-nav-item {
+  padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--ink-soft);
+  display: flex; align-items: center; gap: 8px;
+}
+.settings-nav-item.is-active { background: var(--bg-raised); color: var(--ink); font-weight: 600; }
+.settings-pane { flex: 1; min-width: 0; padding: 18px 20px; overflow-y: auto; display: grid; gap: 14px; align-content: start; }
+
+/* Conversation Preview (to prove clean 2-tab session bar) */
+.conv-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 24px 0; border-bottom: 1px solid var(--line);
+}
+.conv-tabs { display: flex; gap: 20px; margin-top: 8px; }
+.conv-tab {
+  padding: 8px 2px; font-size: 13.5px; font-weight: 500; color: var(--muted);
+  border-bottom: 2px solid transparent; cursor: pointer; background: none; border-top: 0; border-left: 0; border-right: 0;
+}
+.conv-tab.is-active { color: var(--brand); font-weight: 600; border-bottom-color: var(--brand); }
+</style>
+</head>
+<body><div id="root"></div>
+<script>'use strict';
+const __mods = {
+  './generated-data.ts': { exports: {} },
+  './risks.ts': { exports: {} },
+  './quote-core.ts': { exports: {} },
+  './rules-core.ts': { exports: {} },
+  './connector-mapping.ts': { exports: {} },
+  './guard-policy.ts': { exports: {} },
+  './app.ts': { exports: {} },
+};
+const __require = (id) => {
+  if (id.includes('risks')) return __mods['./risks.ts'].exports;
+  if (id.includes('quote-core')) return __mods['./quote-core.ts'].exports;
+  if (id.includes('rules-core')) return __mods['./rules-core.ts'].exports;
+  if (id.includes('connector-mapping')) return __mods['./connector-mapping.ts'].exports;
+  if (id.includes('guard-policy')) return __mods['./guard-policy.ts'].exports;
+  if (id.includes('generated-data')) return __mods['./generated-data.ts'].exports;
+  const key = id.endsWith('.ts') ? id : id + '.ts';
+  if (!__mods[key]) throw new Error('Unknown module: ' + id);
+  return __mods[key].exports;
+};
+{ const exports = __mods['./generated-data.ts'].exports; const require = __require; exports.V61_SNAPSHOT = void 0;
+// Auto-generated from deals-workspace/生意管家 via real engine.
+// Do not edit by hand; rerun `node _backlog/research/v6-1-workspace-config-hub/prototype/build.ts`.
+exports.V61_SNAPSHOT = {
+    "asOf": "2026-12-21",
+    "quarter": "2026Q4",
+    "generatedAt": "2026-12-21T08:58:40.006Z",
+    "demo": true,
+    "rulesSource": {
+        "file": "规则.json",
+        "status": "read",
+        "bytes": 439,
+        "sha256": "e2b6c8bb059114b046f073b74664a5fc3e3c3e5b184440557d26eda5a83746fc",
+        "modifiedAt": "2026-12-16T18:30:18.211Z"
+    },
+    "effectiveRules": {
+        "stageProbabilitiesBps": {
+            "线索": 1000,
+            "初步接触": 2000,
+            "需求确认": 3500,
+            "方案报价": 5000,
+            "商务谈判": 7000,
+            "已中标待签约": 9000,
+            "已签约": 10000,
+            "丢单": 0
+        },
+        "highConfidenceMinBps": 6000,
+        "risk": {
+            "stagnationDays": 21,
+            "signalWindowDays": 90,
+            "promiseBubbleDays": 14,
+            "pipelineIncreaseBps": 1500,
+            "healthRiskMinRisks": 3
+        },
+        "quote": {
+            "floorMarginBps": 1200,
+            "targetMarginBps": 1800,
+            "maxStandardWarrantyYears": 2,
+            "minAdvanceRatioBps": 3000,
+            "fundingDaysAlert": 120,
+            "historyDeviationThresholdBps": 1500,
+            "minHistoricalSamples": 2
+        }
+    },
+    "rulesOverrides": {
+        "highConfidenceMinBps": 6000,
+        "risk": {
+            "stagnationDays": 21,
+            "signalWindowDays": 90,
+            "promiseBubbleDays": 14,
+            "pipelineIncreaseBps": 1500,
+            "healthRiskMinRisks": 3
+        },
+        "quote": {
+            "floorMarginBps": 1200,
+            "targetMarginBps": 1800,
+            "maxStandardWarrantyYears": 2,
+            "minAdvanceRatioBps": 3000,
+            "fundingDaysAlert": 120,
+            "historyDeviationThresholdBps": 1500,
+            "minHistoricalSamples": 2
+        }
+    },
+    "overview": {
+        "figures": {
+            "targetCents": 4000000000,
+            "signedCents": 1150000000,
+            "highConfidenceCents": 2000000000,
+            "gapCents": 850000000,
+            "confidence": {
+                "target": "已证实",
+                "signed": "已证实",
+                "highConfidence": "推断",
+                "gap": "推断"
+            }
+        },
+        "thresholdPreviewPool": [
+            {
+                "expectedCloseDate": "2026-12-28",
+                "stage": "商务谈判",
+                "amountCents": 1200000000
+            },
+            {
+                "expectedCloseDate": "2026-12-31",
+                "stage": "方案报价",
+                "amountCents": 900000000
+            },
+            {
+                "expectedCloseDate": "2027-01-15",
+                "stage": "需求确认",
+                "amountCents": 700000000
+            },
+            {
+                "expectedCloseDate": "2026-12-20",
+                "stage": "商务谈判",
+                "amountCents": 600000000
+            },
+            {
+                "expectedCloseDate": "2026-12-22",
+                "stage": "方案报价",
+                "amountCents": 400000000
+            },
+            {
+                "expectedCloseDate": "2026-12-26",
+                "stage": "方案报价",
+                "amountCents": 300000000
+            },
+            {
+                "expectedCloseDate": "2026-12-19",
+                "stage": "已中标待签约",
+                "amountCents": 200000000
+            }
+        ],
+        "collections": {
+            "available": true,
+            "partial": false,
+            "dueCents": 655000000,
+            "receivedCents": 340000000,
+            "outstandingCents": 315000000,
+            "overdueCents": 75000000,
+            "evidence": [
+                {
+                    "kind": "table",
+                    "file": "销售/回款计划.csv",
+                    "locator": "第 2 行",
+                    "excerpt": "合同ID=HT-2026-041；应回款日=2026-11-30；应回款金额=2400000；已回款金额=2400000",
+                    "verified": true,
+                    "evidenceId": "ev_d61453cfc5c49c3b250a"
+                },
+                {
+                    "kind": "table",
+                    "file": "销售/回款计划.csv",
+                    "locator": "第 3 行",
+                    "excerpt": "合同ID=HT-2026-041；应回款日=2026-12-31；应回款金额=2400000；已回款金额=0",
+                    "verified": true,
+                    "evidenceId": "ev_d1d67784a3022100c9a6"
+                },
+                {
+                    "kind": "table",
+                    "file": "销售/回款计划.csv",
+                    "locator": "第 4 行",
+                    "excerpt": "合同ID=HT-2026-047；应回款日=2026-12-15；应回款金额=1750000；已回款金额=1000000",
+                    "verified": true,
+                    "evidenceId": "ev_c2a97cd9adc093a2409f"
+                }
+            ],
+            "items": [
+                {
+                    "contractId": "HT-2026-041",
+                    "customer": "华辰集团",
+                    "dueDate": "2026-11-30",
+                    "dueCents": 240000000,
+                    "receivedCents": 240000000,
+                    "outstandingCents": 0,
+                    "overdue": false,
+                    "overdueDays": 0,
+                    "evidence": [
+                        {
+                            "kind": "table",
+                            "file": "销售/回款计划.csv",
+                            "locator": "第 2 行",
+                            "excerpt": "合同ID=HT-2026-041；应回款日=2026-11-30；应回款金额=2400000；已回款金额=2400000",
+                            "verified": true,
+                            "evidenceId": "ev_d61453cfc5c49c3b250a"
+                        }
+                    ]
+                },
+                {
+                    "contractId": "HT-2026-041",
+                    "customer": "华辰集团",
+                    "dueDate": "2026-12-31",
+                    "dueCents": 240000000,
+                    "receivedCents": 0,
+                    "outstandingCents": 240000000,
+                    "overdue": false,
+                    "overdueDays": 0,
+                    "evidence": [
+                        {
+                            "kind": "table",
+                            "file": "销售/回款计划.csv",
+                            "locator": "第 3 行",
+                            "excerpt": "合同ID=HT-2026-041；应回款日=2026-12-31；应回款金额=2400000；已回款金额=0",
+                            "verified": true,
+                            "evidenceId": "ev_d1d67784a3022100c9a6"
+                        }
+                    ]
+                },
+                {
+                    "contractId": "HT-2026-047",
+                    "customer": "宁海化工",
+                    "dueDate": "2026-12-15",
+                    "dueCents": 175000000,
+                    "receivedCents": 100000000,
+                    "outstandingCents": 75000000,
+                    "overdue": true,
+                    "overdueDays": 6,
+                    "evidence": [
+                        {
+                            "kind": "table",
+                            "file": "销售/回款计划.csv",
+                            "locator": "第 4 行",
+                            "excerpt": "合同ID=HT-2026-047；应回款日=2026-12-15；应回款金额=1750000；已回款金额=1000000",
+                            "verified": true,
+                            "evidenceId": "ev_c2a97cd9adc093a2409f"
+                        }
+                    ]
+                }
+            ]
+        },
+        "weekOverWeek": {
+            "available": true,
+            "baselineFile": "快照/2026-12-10.json",
+            "baselineCapturedAt": "2026-12-10",
+            "changes": [
+                {
+                    "opportunityId": "OPP-1101",
+                    "name": "江北机场智慧运维一期",
+                    "field": "金额",
+                    "fromCents": 1000000000,
+                    "toCents": 1200000000,
+                    "deltaCents": 200000000,
+                    "reason": "客户口头把二期纳入本期，尚未上会确认",
+                    "evidence": [
+                        {
+                            "kind": "table",
+                            "file": "销售/商机表.csv",
+                            "locator": "第 2 行",
+                            "excerpt": "商机ID=OPP-1101；金额=12000000；金额变化原因=客户口头把二期纳入本期，尚未上会确认",
+                            "verified": true,
+                            "evidenceId": "ev_861293ba787a1de98674"
+                        },
+                        {
+                            "kind": "snapshot",
+                            "file": "快照/2026-12-10.json",
+                            "locator": "opportunities.OPP-1101",
+                            "excerpt": "金额=1000000000 分；阶段=商务谈判",
+                            "verified": true,
+                            "evidenceId": "ev_a04d0ebc79449c05d8fd"
+                        }
+                    ]
+                },
+                {
+                    "opportunityId": "OPP-1102",
+                    "name": "岚山港设备数字孪生",
+                    "field": "金额",
+                    "fromCents": 1000000000,
+                    "toCents": 900000000,
+                    "deltaCents": -100000000,
+                    "reason": "客户主动缩减一期范围",
+                    "evidence": [
+                        {
+                            "kind": "table",
+                            "file": "销售/商机表.csv",
+                            "locator": "第 3 行",
+                            "excerpt": "商机ID=OPP-1102；金额=9000000；金额变化原因=客户主动缩减一期范围",
+                            "verified": true,
+                            "evidenceId": "ev_35f635707be2f4035c85"
+                        },
+                        {
+                            "kind": "snapshot",
+                            "file": "快照/2026-12-10.json",
+                            "locator": "opportunities.OPP-1102",
+                            "excerpt": "金额=1000000000 分；阶段=方案报价",
+                            "verified": true,
+                            "evidenceId": "ev_f284fe2ebf2078401cb3"
+                        }
+                    ]
+                }
+            ]
+        },
+        "unknowns": [],
+        "assumptions": [
+            "季度：2026Q4；已签按签约日在本季的合同统计。",
+            "高置信在途：预计签约日在本季且阶段概率 ≥ 6000 bps 的在途商机金额，属于推断。",
+            "缺口 = 本季目标 - 已签 - 高置信在途。",
+            "阶段概率（bps）：线索=1000，初步接触=2000，需求确认=3500，方案报价=5000，商务谈判=7000，已中标待签约=9000，已签约=10000，丢单=0"
+        ]
+    },
+    "health": {
+        "attentionCount": 4,
+        "unknowns": [],
+        "assumptions": [
+            "进度停滞：最近一次实质接触距 2026-12-21 超过 21 天。",
+            "竞品渗透：最近 90 天内信号表出现「竞品提及」或「比价」。",
+            "关键人失联：最近 90 天内信号表出现「关键人失联」。",
+            "承诺泡沫：最新「销售承诺」之后没有「事实进展」，且已过 14 天。",
+            "Pipeline 虚高：对比上一份快照，金额涨幅 ≥ 1500 bps 且阶段未推进。",
+            "决策链缺口：已见决策人或已见预算口为「否」。",
+            "健康度：已发现风险达到 3 项为危险，少于该数为观察；无任何已发现风险但有待核实为待核实，否则为健康。",
+            "风险结论只采用通过原文摘录校验的证据；给不出证据的风险降至待核实。"
+        ]
+    },
+    "quotes": {
+        "rejectCount": 1,
+        "unknowns": [],
+        "assumptions": [
+            "口径日期：2026-12-21；报价按含税口径输入。",
+            "不含税收入 = 含税报价 / (1 + 增值税率)；增值税本身不作为成本，只把按增值税额计的附加税费计入成本。",
+            "直接成本与人天成本按不含税口径；质保成本 = 不含税收入 × 质保费率 × 质保年数；资金成本 = 平均垫资额 × 年化资金成本率 × 垫资天数 / 365。",
+            "真实毛利率 = (不含税收入 - 四类成本) / 不含税收入；所有金额与比例用整数分和基点计算，四舍五入。",
+            "底线毛利率 12.00%，目标毛利率 18.00%；标准质保 2 年，首付款下限 30.00%，垫资提醒 120 天，历史偏差阈值 15.00%。"
+        ]
+    },
+    "lineage": {
+        "tables": [
+            {
+                "file": "销售/目标.csv",
+                "format": "csv",
+                "rows": 2
+            },
+            {
+                "file": "销售/商机表.csv",
+                "format": "csv",
+                "rows": 7
+            },
+            {
+                "file": "销售/合同.csv",
+                "format": "csv",
+                "rows": 3
+            },
+            {
+                "file": "销售/回款计划.csv",
+                "format": "csv",
+                "rows": 4
+            },
+            {
+                "file": "销售/互动态.csv",
+                "format": "csv",
+                "rows": 7
+            },
+            {
+                "file": "销售/信号.csv",
+                "format": "csv",
+                "rows": 5
+            },
+            {
+                "file": "报价/报价单.csv",
+                "format": "csv",
+                "rows": 1
+            },
+            {
+                "file": "报价/历史项目.csv",
+                "format": "csv",
+                "rows": 4
+            }
+        ],
+        "docs": [
+            {
+                "file": "原始资料/2026-11-03-岚山港-方案交流.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-11-18-锦程物流-方案沟通.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-11-25-岚山港-竞品邮件.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-11-28-岚山港-承诺邮件.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-11-28-岚山港-比价邮件.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-11-30-海川新材-离职通知.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-12-01-海川新材-电话纪要.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-12-12-江北机场-标前沟通.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-12-14-青禾食品-中标确认.md",
+                "sourceType": "document"
+            },
+            {
+                "file": "原始资料/2026-12-15-北岸医院-合同沟通.md",
+                "sourceType": "document"
+            }
+        ],
+        "snapshots": [
+            {
+                "file": "快照/2026-12-10.json"
+            }
+        ],
+        "skipped": []
+    }
+}; }
+{ const exports = __mods['./risks.ts'].exports; const require = __require; exports.RISK_LABELS = exports.RISK_DEFINITIONS = void 0;
+/**
+ * The single registry for M2 risk categories. Adding a risk starts here;
+ * the evaluator, rules bounds, tool description and docs are updated around it.
+ * Order is the stable display order used by the health output.
+ */
+exports.RISK_DEFINITIONS = Object.freeze([
+    Object.freeze({ id: 'stagnation', label: '进度停滞' }),
+    Object.freeze({ id: 'competitor', label: '竞品渗透' }),
+    Object.freeze({ id: 'keyContact', label: '关键人失联' }),
+    Object.freeze({ id: 'promiseBubble', label: '承诺泡沫' }),
+    Object.freeze({ id: 'pipelineInflation', label: 'Pipeline 虚高' }),
+    Object.freeze({ id: 'decisionChain', label: '决策链缺口' }),
+]);
+exports.RISK_LABELS = Object.freeze(Object.fromEntries(exports.RISK_DEFINITIONS.map((definition) => [definition.id, definition.label]))); }
+{ const exports = __mods['./quote-core.ts'].exports; const require = __require; "use strict";
+/**
+ * Zero-dependency quote calculation, solving, formatting, and interactive
+ * sandbox engine shared by the Host engine (`quote.ts`) and the browser
+ * client bundle (`lib/client/index.js`).
+ *
+ * Rules:
+ * - All amounts are integer cents (`bigint` or safe integer); rates are basis
+ *   points (`bps`); person-days are hundredths of a day.
+ * - Rounding is symmetric half-away-from-zero.
+ * - Threshold price solving checks the analytic denominator first and uses
+ *   exponential bracketing + integer binary search (never a hard-coded cap).
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.INPUT_BOUNDS = exports.SANDBOX_INPUT_BOUNDS = void 0;
+exports.roundedDivBig = roundedDivBig;
+exports.ceilDivBig = ceilDivBig;
+exports.mulDivRoundBig = mulDivRoundBig;
+exports.formatCentsBig = formatCentsBig;
+exports.formatSignedCentsBig = formatSignedCentsBig;
+exports.formatWanFromCents = formatWanFromCents;
+exports.formatBpsBig = formatBpsBig;
+exports.formatSignedBpsBig = formatSignedBpsBig;
+exports.formatPersonDays = formatPersonDays;
+exports.formatBpsAsPercentInput = formatBpsAsPercentInput;
+exports.parsePersonDaysInputToHundredths = parsePersonDaysInputToHundredths;
+exports.parseWanInputToCents = parseWanInputToCents;
+exports.parseMoneyYuanToCents = parseMoneyYuanToCents;
+exports.parseStrictInt = parseStrictInt;
+exports.parsePercentInputToBps = parsePercentInputToBps;
+exports.computeQuoteCostsBig = computeQuoteCostsBig;
+exports.solvePriceAtMarginBig = solvePriceAtMarginBig;
+exports.computeMustNegotiate = computeMustNegotiate;
+exports.evaluateSingleQuote = evaluateSingleQuote;
+exports.evaluateQuoteSandbox = evaluateQuoteSandbox;
+exports.computeOverviewFiguresForThreshold = computeOverviewFiguresForThreshold;
+/**
+ * Interactive sandbox input bounds mirror the CSV quote bounds in `quote.ts`
+ * so every legal quote can be opened in the sandbox without becoming dirty.
+ */
+exports.SANDBOX_INPUT_BOUNDS = Object.freeze({
+    quoteAmountYuanMin: 100,
+    quoteAmountYuanMax: 10_000_000_000,
+    quoteAmountWanMin: 0.01,
+    quoteAmountWanMax: 1_000_000,
+    personDaysMin: 0,
+    personDaysMax: 100_000,
+    warrantyYearsMin: 0,
+    warrantyYearsMax: 100,
+    fundingDaysMin: 0,
+    fundingDaysMax: 36_500,
+    advancePercentMin: 0,
+    advancePercentMax: 100,
+});
+exports.INPUT_BOUNDS = exports.SANDBOX_INPUT_BOUNDS;
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+/** Symmetric half-away-from-zero integer division. */
+function roundedDivBig(numerator, denominator) {
+    if (denominator === 0n)
+        throw new Error('不能除以 0');
+    const negative = (numerator < 0n) !== (denominator < 0n);
+    const n = numerator < 0n ? -numerator : numerator;
+    const d = denominator < 0n ? -denominator : denominator;
+    const q = n / d;
+    const r = n % d;
+    const rounded = r * 2n >= d ? q + 1n : q;
+    return negative ? -rounded : rounded;
+}
+/** Exact ceiling integer division (sign-symmetric away from zero). */
+function ceilDivBig(numerator, denominator) {
+    if (denominator === 0n)
+        throw new Error('不能除以 0');
+    const negative = (numerator < 0n) !== (denominator < 0n);
+    const n = numerator < 0n ? -numerator : numerator;
+    const d = denominator < 0n ? -denominator : denominator;
+    const q = n / d;
+    const r = n % d;
+    const rounded = r === 0n ? q : q + 1n;
+    return negative ? -rounded : rounded;
+}
+function mulDivRoundBig(a, b, denom) {
+    return roundedDivBig(a * b, denom);
+}
+function groupThousands(digits) {
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+/** Format cents as CNY; keeps `-¥` on negative sub-yuan values and `—` for null. */
+function formatCentsBig(cents, alwaysDecimals = false) {
+    if (cents === null || cents === undefined)
+        return '—';
+    if (typeof cents === 'number' && !Number.isSafeInteger(cents))
+        return '—';
+    const val = typeof cents === 'bigint' ? cents : BigInt(cents);
+    const negative = val < 0n;
+    const abs = negative ? -val : val;
+    const yuan = abs / 100n;
+    const fen = abs % 100n;
+    const tail = alwaysDecimals || fen !== 0n ? `.${fen.toString().padStart(2, '0')}` : '';
+    return `${negative ? '-' : ''}¥${groupThousands(yuan.toString())}${tail}`;
+}
+function formatSignedCentsBig(cents, alwaysDecimals = false) {
+    if (cents === null || cents === undefined)
+        return '—';
+    if (typeof cents === 'number' && !Number.isSafeInteger(cents))
+        return '—';
+    const val = typeof cents === 'bigint' ? cents : BigInt(cents);
+    if (val === 0n)
+        return formatCentsBig(0n, alwaysDecimals);
+    return val > 0n ? `+${formatCentsBig(val, alwaysDecimals)}` : formatCentsBig(val, alwaysDecimals);
+}
+function formatWanFromCents(cents) {
+    if (cents === null || cents === undefined)
+        return '—';
+    if (typeof cents === 'number' && !Number.isSafeInteger(cents))
+        return '—';
+    const val = typeof cents === 'bigint' ? cents : BigInt(cents);
+    const negative = val < 0n;
+    const abs = negative ? -val : val;
+    const hundredthsWan = roundedDivBig(abs * 100n, 1000000n);
+    const whole = hundredthsWan / 100n;
+    const frac = hundredthsWan % 100n;
+    const tail = frac === 0n ? '' : `.${frac.toString().padStart(2, '0')}`.replace(/0$/, '');
+    return `${negative ? '-' : ''}${groupThousands(whole.toString())}${tail} 万`;
+}
+function formatBpsBig(bps) {
+    if (bps === null || bps === undefined)
+        return '—';
+    if (typeof bps === 'number' && !Number.isSafeInteger(bps))
+        return '—';
+    const val = typeof bps === 'bigint' ? bps : BigInt(bps);
+    const negative = val < 0n;
+    const abs = negative ? -val : val;
+    const whole = abs / 100n;
+    const frac = abs % 100n;
+    return `${negative ? '-' : ''}${whole.toString()}.${frac.toString().padStart(2, '0')}%`;
+}
+function formatSignedBpsBig(bps) {
+    if (bps === null || bps === undefined)
+        return '—';
+    if (typeof bps === 'number' && !Number.isSafeInteger(bps))
+        return '—';
+    const val = typeof bps === 'bigint' ? bps : BigInt(bps);
+    return val > 0n ? `+${formatBpsBig(val)}` : formatBpsBig(val);
+}
+function formatPersonDays(hundredths) {
+    if (hundredths === null || hundredths === undefined || !Number.isSafeInteger(hundredths))
+        return '—';
+    const neg = hundredths < 0;
+    const abs = Math.abs(hundredths);
+    const whole = Math.floor(abs / 100);
+    const frac = abs % 100;
+    return `${neg ? '-' : ''}${groupThousands(String(whole))}${frac === 0 ? '' : `.${String(frac).padStart(2, '0')}`}`;
+}
+/** Exact integer bps → editable percent input string (e.g. 6250 -> '62.5', 6000 -> '60'). */
+function formatBpsAsPercentInput(bps) {
+    if (bps === null || bps === undefined || !Number.isSafeInteger(bps))
+        return '0';
+    const neg = bps < 0;
+    const abs = Math.abs(bps);
+    const whole = Math.floor(abs / 100);
+    const frac = abs % 100;
+    if (frac === 0)
+        return `${neg ? '-' : ''}${whole}`;
+    return `${neg ? '-' : ''}${whole}.${String(frac).padStart(2, '0').replace(/0$/, '')}`;
+}
+/** Parse person-days text (up to 2 decimals = exact integer hundredths, 0..100,000 days). */
+function parsePersonDaysInputToHundredths(raw) {
+    const text = String(raw ?? '').trim().replace(/[,，\s]+/g, '');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(text)) {
+        return { ok: false, reason: '实施人天须为正数（最多 2 位小数）' };
+    }
+    const [whole, frac = ''] = text.split('.');
+    if (whole.length > 9) {
+        return { ok: false, reason: '实施人天超出允许范围' };
+    }
+    const hundredths = BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0').slice(0, 2));
+    const minHundredths = BigInt(exports.SANDBOX_INPUT_BOUNDS.personDaysMin) * 100n;
+    const maxHundredths = BigInt(exports.SANDBOX_INPUT_BOUNDS.personDaysMax) * 100n;
+    if (hundredths < minHundredths || hundredths > maxHundredths) {
+        return {
+            ok: false,
+            reason: `实施人天须在 ${exports.SANDBOX_INPUT_BOUNDS.personDaysMin}–${groupThousands(String(exports.SANDBOX_INPUT_BOUNDS.personDaysMax))} 天之间`,
+        };
+    }
+    return { ok: true, value: Number(hundredths) };
+}
+/** Parse wan text (up to 6 decimals = 1 fen exact) into integer cents. */
+function parseWanInputToCents(raw) {
+    const cleaned = String(raw ?? '').trim().replace(/[,，\s]+/g, '');
+    const text = cleaned.endsWith('万元')
+        ? cleaned.slice(0, -2)
+        : cleaned.endsWith('万')
+            ? cleaned.slice(0, -1)
+            : cleaned;
+    if (!/^\d+(?:\.\d{1,6})?$/.test(text)) {
+        return { ok: false, reason: '请输入有效的正数金额（万元，最多 6 位小数）' };
+    }
+    const [whole, frac = ''] = text.split('.');
+    if (whole.length > 15) {
+        return { ok: false, reason: '金额数值过大' };
+    }
+    const cents = BigInt(whole) * 1000000n + BigInt(frac.padEnd(6, '0').slice(0, 6));
+    if (cents < BigInt(exports.SANDBOX_INPUT_BOUNDS.quoteAmountYuanMin) * 100n
+        || cents > BigInt(exports.SANDBOX_INPUT_BOUNDS.quoteAmountYuanMax) * 100n) {
+        return {
+            ok: false,
+            reason: `含税报价须在 ${exports.SANDBOX_INPUT_BOUNDS.quoteAmountWanMin}–${groupThousands(String(exports.SANDBOX_INPUT_BOUNDS.quoteAmountWanMax))} 万元之间`,
+        };
+    }
+    return { ok: true, value: Number(cents) };
+}
+/** Pure BigInt CNY yuan text parser (no floating `* 100`). */
+function parseMoneyYuanToCents(raw) {
+    let input = String(raw ?? '').trim().replace(/[¥￥元]/g, '').replace(/[,，\s]/g, '');
+    if (input === '')
+        return 0;
+    let sign = 1n;
+    if (input.startsWith('-')) {
+        sign = -1n;
+        input = input.slice(1);
+    }
+    else if (input.startsWith('+')) {
+        input = input.slice(1);
+    }
+    if (!/^\d+(?:\.\d+)?$/.test(input)) {
+        throw new Error(`无法解析金额文本：${raw}`);
+    }
+    const [whole, frac = ''] = input.split('.');
+    if (whole.length > 20) {
+        throw new Error(`金额超出安全整数分范围：${raw}`);
+    }
+    const padded = `${frac}000`.slice(0, 3);
+    let magnitude = BigInt(whole) * 100n + BigInt(padded.slice(0, 2));
+    if (padded[2] >= '5')
+        magnitude += 1n;
+    const signed = sign * magnitude;
+    if (signed > MAX_SAFE || signed < -MAX_SAFE) {
+        throw new Error(`金额超出安全整数分范围：${raw}`);
+    }
+    return Number(signed);
+}
+function parseStrictInt(raw, min, max, label) {
+    const text = String(raw ?? '').trim().replace(/[,，\s]/g, '');
+    if (!/^\d+$/.test(text)) {
+        return { ok: false, reason: `${label}须为非负整数（不接受小数、负号或非数字）` };
+    }
+    if (text.length > 16) {
+        return { ok: false, reason: `${label}超出允许范围` };
+    }
+    const num = Number(text);
+    if (!Number.isSafeInteger(num) || num < min || num > max) {
+        return { ok: false, reason: `${label}须在 ${groupThousands(String(min))}–${groupThousands(String(max))} 之间` };
+    }
+    return { ok: true, value: num };
+}
+function parsePercentInputToBps(raw) {
+    const text = String(raw ?? '').trim().replace(/[,，\s%]/g, '');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(text)) {
+        return { ok: false, reason: '首付比例须为 0–100 之间的数字（最多 2 位小数）' };
+    }
+    const [whole, frac = ''] = text.split('.');
+    if (whole.length > 6) {
+        return { ok: false, reason: '首付比例须在 0%–100% 之间' };
+    }
+    const bps = BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0').slice(0, 2));
+    if (bps < BigInt(exports.SANDBOX_INPUT_BOUNDS.advancePercentMin * 100) || bps > BigInt(exports.SANDBOX_INPUT_BOUNDS.advancePercentMax * 100)) {
+        return { ok: false, reason: '首付比例须在 0%–100% 之间' };
+    }
+    return { ok: true, value: Number(bps) };
+}
+/** Deterministic four-category cost breakdown using pure BigInt arithmetic. */
+function computeQuoteCostsBig(input) {
+    const quoteAmount = BigInt(input.quoteAmountCents);
+    const vatRate = BigInt(input.vatRateBps);
+    const directCost = BigInt(input.directCostCents);
+    const personDays = BigInt(input.personDaysHundredths);
+    const dayRate = BigInt(input.dayRateCents);
+    const warrantyYears = BigInt(input.warrantyYears);
+    const warrantyRate = BigInt(input.warrantyRateBps);
+    const avgFunded = BigInt(input.avgFundedCents);
+    const annualCapitalRate = BigInt(input.annualCapitalRateBps);
+    const fundingDays = BigInt(input.fundingDays);
+    const surchargeRate = BigInt(input.surchargeRateBps);
+    const revenueExVatCents = mulDivRoundBig(quoteAmount, 10000n, 10000n + vatRate);
+    const vatCents = quoteAmount - revenueExVatCents;
+    const laborCostCents = mulDivRoundBig(personDays, dayRate, 100n);
+    const warrantyCostCents = mulDivRoundBig(revenueExVatCents, warrantyRate * warrantyYears, 10000n);
+    const financingCostCents = mulDivRoundBig(avgFunded, annualCapitalRate * fundingDays, 10000n * 365n);
+    const taxSurchargeCents = mulDivRoundBig(vatCents, surchargeRate, 10000n);
+    const totalCostCents = directCost + laborCostCents + warrantyCostCents + financingCostCents + taxSurchargeCents;
+    const grossProfitCents = revenueExVatCents - totalCostCents;
+    const grossMarginBps = revenueExVatCents === 0n ? null : mulDivRoundBig(grossProfitCents, 10000n, revenueExVatCents);
+    return {
+        revenueExVatCents,
+        vatCents,
+        laborCostCents,
+        warrantyCostCents,
+        financingCostCents,
+        taxSurchargeCents,
+        totalCostCents,
+        grossProfitCents,
+        grossMarginBps,
+    };
+}
+function marginAtPriceBig(input, priceCents) {
+    const vatRate = BigInt(input.vatRateBps);
+    const revenue = mulDivRoundBig(priceCents, 10000n, 10000n + vatRate);
+    if (revenue === 0n)
+        return null;
+    const vat = priceCents - revenue;
+    const labor = mulDivRoundBig(BigInt(input.personDaysHundredths), BigInt(input.dayRateCents), 100n);
+    const warranty = mulDivRoundBig(revenue, BigInt(input.warrantyRateBps) * BigInt(input.warrantyYears), 10000n);
+    const financing = mulDivRoundBig(BigInt(input.avgFundedCents), BigInt(input.annualCapitalRateBps) * BigInt(input.fundingDays), 10000n * 365n);
+    const surcharge = mulDivRoundBig(vat, BigInt(input.surchargeRateBps), 10000n);
+    const total = BigInt(input.directCostCents) + labor + warranty + financing + surcharge;
+    const profit = revenue - total;
+    return mulDivRoundBig(profit, 10000n, revenue);
+}
+function meetsMarginBig(input, priceCents, marginBps) {
+    const margin = marginAtPriceBig(input, priceCents);
+    return margin !== null && margin >= marginBps;
+}
+/**
+ * Analytic denominator check + exponential bracketing + integer binary search
+ * for the lowest integer-cent tax-included price reaching `marginBpsNum`.
+ */
+function solvePriceAtMarginBig(input, marginBpsNum, fixedCosts) {
+    const marginBps = BigInt(marginBpsNum);
+    const vatRate = BigInt(input.vatRateBps);
+    const surchargeRate = BigInt(input.surchargeRateBps);
+    const W = BigInt(input.warrantyRateBps) * BigInt(input.warrantyYears);
+    const denominator = 10000n * (10000n - W - marginBps) - vatRate * surchargeRate;
+    if (meetsMarginBig(input, 0n, marginBps)) {
+        return { priceCents: 0n, marginBps: marginAtPriceBig(input, 0n) };
+    }
+    let high;
+    if (denominator > 0n) {
+        const numerator = fixedCosts * (10000n + vatRate) * 10000n;
+        const priceBig = ceilDivBig(numerator, denominator);
+        if (priceBig > MAX_SAFE) {
+            return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' };
+        }
+        high = priceBig > 1n ? priceBig : 1n;
+    }
+    else {
+        // denominator <= 0 analytically has no finite solution, but the rounded
+        // integer bps can still reach the threshold at a finite price. Search the
+        // same predicate rather than trusting the analytic shortcut.
+        high = 1n;
+    }
+    let step = 1n;
+    while (!meetsMarginBig(input, high, marginBps)) {
+        if (high > MAX_SAFE - step) {
+            return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' };
+        }
+        high += step;
+        step *= 2n;
+    }
+    let low = 0n;
+    while (low + 1n < high) {
+        const mid = (low + high) / 2n;
+        if (meetsMarginBig(input, mid, marginBps))
+            high = mid;
+        else
+            low = mid;
+    }
+    // Rounding of revenue / cost components makes the integer-bps predicate
+    // non-monotonic in small bands: a lower price can satisfy the threshold
+    // again after a single failing price. Refine below the binary result so the
+    // returned price is the lowest qualifying integer-cent price.
+    const proportionalWindow = high / 10000n + 1000n;
+    const window = proportionalWindow > 20000n ? 20000n : proportionalWindow;
+    const floor = high > window ? high - window : 0n;
+    let best = high;
+    for (let p = high - 1n; p >= floor; p -= 1n) {
+        if (meetsMarginBig(input, p, marginBps))
+            best = p;
+    }
+    if (best !== high)
+        return { priceCents: best, marginBps: marginAtPriceBig(input, best) };
+    return { priceCents: high, marginBps: marginAtPriceBig(input, high) };
+}
+/** Single-owner derivation of mandatory negotiation clauses. */
+function computeMustNegotiate(input, rules, costs, floor, target, priceDecimals = false) {
+    const terms = [];
+    if (input.advanceRatioBps < rules.minAdvanceRatioBps) {
+        terms.push({
+            key: 'payment',
+            label: '付款节点',
+            demand: `首付款比例从 ${formatBpsBig(input.advanceRatioBps)} 提到不低于 ${formatBpsBig(rules.minAdvanceRatioBps)}`,
+        });
+    }
+    if (input.scopeDefined !== true) {
+        terms.push({
+            key: 'scope',
+            label: '范围边界',
+            demand: input.scopeDefined === false
+                ? '把范围上限与排除项写进合同附件'
+                : '材料没有说明范围边界，先补齐范围上限与排除项',
+        });
+    }
+    if (input.warrantyYears > rules.maxStandardWarrantyYears) {
+        terms.push({
+            key: 'warranty',
+            label: '质保范围',
+            demand: `质保年限从 ${input.warrantyYears} 年压到不超过 ${rules.maxStandardWarrantyYears} 年，或单独计价`,
+        });
+    }
+    if (input.fundingDays > rules.fundingDaysAlert) {
+        terms.push({
+            key: 'terms',
+            label: '账期',
+            demand: `垫资天数从 ${input.fundingDays} 天压到 ${rules.fundingDaysAlert} 天以内，或调整付款节点`,
+        });
+    }
+    if (costs.grossMarginBps === null) {
+        terms.push({
+            key: 'price',
+            label: '报价水平',
+            demand: `含税报价 ${formatCentsBig(input.quoteAmountCents, priceDecimals)} 的真实毛利率无法计算；先补齐报价金额与成本`,
+        });
+    }
+    else if (costs.grossMarginBps < BigInt(rules.targetMarginBps)) {
+        terms.push({
+            key: 'price',
+            label: '报价水平',
+            demand: target.priceCents === null
+                ? `在当前质保与附加税费假设下，${formatBpsBig(rules.targetMarginBps)} 的目标毛利没有有限报价解；先复核质保与税费假设${floor.priceCents === null ? '' : `（底线价 ${formatCentsBig(floor.priceCents, priceDecimals)}）`}`
+                : `含税报价至少提到 ${formatCentsBig(target.priceCents, priceDecimals)}，才能达到目标毛利 ${formatBpsBig(rules.targetMarginBps)}${floor.priceCents === null ? '' : `（底线 ${formatCentsBig(floor.priceCents, priceDecimals)}）`}`,
+        });
+    }
+    return terms;
+}
+function evaluateSingleQuote(input, rules) {
+    const costs = computeQuoteCostsBig(input);
+    const fixedCosts = BigInt(input.directCostCents) + costs.laborCostCents + costs.financingCostCents;
+    const floor = solvePriceAtMarginBig(input, rules.floorMarginBps, fixedCosts);
+    const target = solvePriceAtMarginBig(input, rules.targetMarginBps, fixedCosts);
+    const mustNegotiate = computeMustNegotiate(input, rules, costs, floor, target, true);
+    let verdict;
+    let verdictReason;
+    if (costs.grossMarginBps === null) {
+        verdict = '不能接';
+        verdictReason = '真实毛利率无法计算，不能下结论。';
+    }
+    else if (costs.grossMarginBps < BigInt(rules.floorMarginBps)) {
+        verdict = '不能接';
+        verdictReason = `真实毛利率 ${formatBpsBig(costs.grossMarginBps)}，低于底线 ${formatBpsBig(rules.floorMarginBps)}。`;
+    }
+    else if (costs.grossMarginBps < BigInt(rules.targetMarginBps) || mustNegotiate.length > 0) {
+        verdict = '有条件接';
+        verdictReason = costs.grossMarginBps < BigInt(rules.targetMarginBps)
+            ? `真实毛利率 ${formatBpsBig(costs.grossMarginBps)}，高于底线 ${formatBpsBig(rules.floorMarginBps)} 但低于目标 ${formatBpsBig(rules.targetMarginBps)}。`
+            : '真实毛利率达到目标，但仍有必须谈的条款。';
+    }
+    else {
+        verdict = '能接';
+        verdictReason = `真实毛利率 ${formatBpsBig(costs.grossMarginBps)} 达到目标 ${formatBpsBig(rules.targetMarginBps)}，且没有必须谈的条款。`;
+    }
+    return { input, costs, floor, target, mustNegotiate, verdict, verdictReason };
+}
+/**
+ * Evaluate base quote vs interactive sandbox adjustments with the anti-self-deception
+ * historical median stress guard.
+ */
+function evaluateQuoteSandbox(baseInput, patch, rules, historyBaseline) {
+    const simInput = {
+        ...baseInput,
+        ...(patch.quoteAmountCents === undefined ? {} : { quoteAmountCents: patch.quoteAmountCents }),
+        ...(patch.personDaysHundredths === undefined ? {} : { personDaysHundredths: patch.personDaysHundredths }),
+        ...(patch.warrantyYears === undefined ? {} : { warrantyYears: patch.warrantyYears }),
+        ...(patch.fundingDays === undefined ? {} : { fundingDays: patch.fundingDays }),
+        ...(patch.advanceRatioBps === undefined ? {} : { advanceRatioBps: patch.advanceRatioBps }),
+    };
+    const base = evaluateSingleQuote(baseInput, rules);
+    const sim = evaluateSingleQuote(simInput, rules);
+    const fields = [
+        'quoteAmountCents',
+        'personDaysHundredths',
+        'warrantyYears',
+        'fundingDays',
+        'advanceRatioBps',
+    ];
+    const modifiedFields = fields.filter((key) => simInput[key] !== baseInput[key]);
+    const marginDeltaBps = sim.costs.grossMarginBps !== null && base.costs.grossMarginBps !== null
+        ? sim.costs.grossMarginBps - base.costs.grossMarginBps
+        : null;
+    const profitDeltaCents = sim.costs.grossProfitCents - base.costs.grossProfitCents;
+    const priceDeltaCents = BigInt(simInput.quoteAmountCents) - BigInt(baseInput.quoteAmountCents);
+    let historyStress = null;
+    if (historyBaseline && historyBaseline.personDaysHundredths > 0) {
+        const devBps = mulDivRoundBig(BigInt(simInput.personDaysHundredths - historyBaseline.personDaysHundredths), 10000n, BigInt(historyBaseline.personDaysHundredths));
+        if (devBps <= -BigInt(historyBaseline.thresholdBps)) {
+            const stressed = evaluateSingleQuote({ ...simInput, personDaysHundredths: historyBaseline.personDaysHundredths }, rules);
+            historyStress = {
+                triggered: true,
+                deviationBps: devBps,
+                baselinePersonDays: historyBaseline.personDaysHundredths,
+                currentPersonDays: simInput.personDaysHundredths,
+                stressCosts: stressed.costs,
+                stressMarginBps: stressed.costs.grossMarginBps,
+                stressProfitCents: stressed.costs.grossProfitCents,
+                stressVerdict: stressed.verdict,
+            };
+        }
+    }
+    return {
+        base,
+        sim,
+        isModified: modifiedFields.length > 0,
+        modifiedFields,
+        marginDeltaBps,
+        profitDeltaCents,
+        priceDeltaCents,
+        historyStress,
+    };
+}
+/**
+ * Pure integer computation of M1 overview high-confidence & gap figures using
+ * the same rules as `overview.ts`. Returns null on overflow or missing inputs.
+ */
+function computeOverviewFiguresForThreshold(targetCents, signedCents, opportunities, quarterLabel, stageProbabilitiesBps, highConfidenceMinBps) {
+    if (targetCents === null || signedCents === null)
+        return null;
+    const match = /^(\d{4})Q([1-4])$/.exec(quarterLabel);
+    if (match === null)
+        return null;
+    const year = Number(match[1]);
+    const qNum = Number(match[2]);
+    const startMonth = (qNum - 1) * 3 + 1;
+    const endMonth = startMonth + 2;
+    const endDay = endMonth === 3 || endMonth === 12 ? 31 : 30;
+    const startDate = `${String(year).padStart(4, '0')}-${String(startMonth).padStart(2, '0')}-01`;
+    const endDate = `${String(year).padStart(4, '0')}-${String(endMonth).padStart(2, '0')}-${String(endDay).padStart(2, '0')}`;
+    let highBig = 0n;
+    let includedCount = 0;
+    for (const opp of opportunities) {
+        if (opp.expectedCloseDate < startDate || opp.expectedCloseDate > endDate)
+            continue;
+        const probBps = Object.hasOwn(stageProbabilitiesBps, opp.stage) ? stageProbabilitiesBps[opp.stage] : 0;
+        if (probBps > 0 && probBps < 10000 && probBps >= highConfidenceMinBps) {
+            highBig += BigInt(opp.amountCents);
+            includedCount += 1;
+        }
+    }
+    const gapBig = BigInt(targetCents) - BigInt(signedCents) - highBig;
+    if (highBig > MAX_SAFE || highBig < -MAX_SAFE || gapBig > MAX_SAFE || gapBig < -MAX_SAFE)
+        return null;
+    return {
+        highConfidenceCents: Number(highBig),
+        gapCents: Number(gapBig),
+        includedCount,
+    };
+} }
+{ const exports = __mods['./rules-core.ts'].exports; const require = __require; exports.RULE_LIMITS = exports.DEFAULT_RULES = exports.RULES_FILE = void 0;
+exports.mergeRules = mergeRules;
+exports.buildIncrementalRulesExport = buildIncrementalRulesExport;
+const risks_ts_1 = require("./risks.ts");
+exports.RULES_FILE = '规则.json';
+/**
+ * Pure, zero-Node-dependency rule defaults, limits, and merger shared by Host
+ * (`rules.ts`) and Client (`规则.json` export validation).
+ */
+exports.DEFAULT_RULES = Object.freeze({
+    stageProbabilitiesBps: Object.freeze({
+        线索: 1000,
+        初步接触: 2000,
+        需求确认: 3500,
+        方案报价: 5000,
+        商务谈判: 7000,
+        已中标待签约: 9000,
+        已签约: 10000,
+        丢单: 0,
+    }),
+    highConfidenceMinBps: 6000,
+    risk: Object.freeze({
+        stagnationDays: 21,
+        signalWindowDays: 90,
+        promiseBubbleDays: 14,
+        pipelineIncreaseBps: 1500,
+        healthRiskMinRisks: 3,
+    }),
+    quote: Object.freeze({
+        floorMarginBps: 1200,
+        targetMarginBps: 1800,
+        maxStandardWarrantyYears: 2,
+        minAdvanceRatioBps: 3000,
+        fundingDaysAlert: 120,
+        historyDeviationThresholdBps: 1500,
+        minHistoricalSamples: 2,
+    }),
+});
+exports.RULE_LIMITS = Object.freeze({
+    highConfidenceMinBps: { min: 0, max: 10000 },
+    'risk.stagnationDays': { min: 1, max: 3650 },
+    'risk.signalWindowDays': { min: 1, max: 3650 },
+    'risk.promiseBubbleDays': { min: 1, max: 3650 },
+    'risk.pipelineIncreaseBps': { min: 0, max: 100000 },
+    'risk.healthRiskMinRisks': { min: 1, max: risks_ts_1.RISK_DEFINITIONS.length },
+    'quote.floorMarginBps': { min: 0, max: 10000 },
+    'quote.targetMarginBps': { min: 0, max: 10000 },
+    'quote.maxStandardWarrantyYears': { min: 0, max: 100 },
+    'quote.minAdvanceRatioBps': { min: 0, max: 10000 },
+    'quote.fundingDaysAlert': { min: 0, max: 100000 },
+    'quote.historyDeviationThresholdBps': { min: 0, max: 100000 },
+    'quote.minHistoricalSamples': { min: 1, max: 100000 },
+});
+function isPlainObject(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function cloneDefaultRules() {
+    return {
+        stageProbabilitiesBps: { ...exports.DEFAULT_RULES.stageProbabilitiesBps },
+        highConfidenceMinBps: exports.DEFAULT_RULES.highConfidenceMinBps,
+        risk: { ...exports.DEFAULT_RULES.risk },
+        quote: { ...exports.DEFAULT_RULES.quote },
+    };
+}
+function applyOverrides(base, patch, path, warnings) {
+    if (path === 'stageProbabilitiesBps') {
+        if (!isPlainObject(patch)) {
+            warnings.push('规则.json 的 stageProbabilitiesBps 必须是对象，已忽略');
+            return;
+        }
+        for (const [stage, bps] of Object.entries(patch)) {
+            if (!Number.isSafeInteger(bps) || bps < 0 || bps > 10000) {
+                warnings.push(`规则.json 的阶段概率 ${stage} 必须是 0–10000 的整数基点，已忽略`);
+                continue;
+            }
+            base[stage] = bps;
+        }
+        return;
+    }
+    for (const [key, value] of Object.entries(patch)) {
+        const childPath = path === '' ? key : `${path}.${key}`;
+        if (!(key in base)) {
+            warnings.push(`规则.json 的未知键 ${childPath} 已忽略`);
+            continue;
+        }
+        const current = base[key];
+        if (isPlainObject(current)) {
+            if (!isPlainObject(value)) {
+                warnings.push(`规则.json 的 ${childPath} 必须是对象，已忽略`);
+                continue;
+            }
+            applyOverrides(current, value, childPath, warnings);
+            continue;
+        }
+        if (typeof current === 'number') {
+            const limits = exports.RULE_LIMITS[childPath] ?? { min: 0, max: Number.MAX_SAFE_INTEGER };
+            if (!Number.isSafeInteger(value) || value < limits.min || value > limits.max) {
+                warnings.push(`规则.json 的 ${childPath} 必须是 ${limits.min}–${limits.max} 的整数，已忽略`);
+                continue;
+            }
+            base[key] = value;
+            continue;
+        }
+        warnings.push(`规则.json 的 ${childPath} 类型不受支持，已忽略`);
+    }
+}
+/**
+ * Merge a parsed override object into a fresh clone of the defaults.
+ * Unknown keys and wrong-typed values become warnings instead of crashes.
+ */
+function mergeRules(overrides) {
+    const rules = cloneDefaultRules();
+    const warnings = [];
+    if (!isPlainObject(overrides)) {
+        if (overrides !== undefined)
+            warnings.push('规则.json 顶层必须是对象，已使用默认规则');
+        return { rules, warnings };
+    }
+    applyOverrides(rules, overrides, '', warnings);
+    if (rules.quote.targetMarginBps < rules.quote.floorMarginBps) {
+        warnings.push('规则.json 的目标毛利率低于底线毛利率，两个口径都保留，请复核');
+    }
+    return { rules, warnings };
+}
+/**
+ * Incrementally merge UI rule edits onto an existing `规则.json` override
+ * object so unrelated custom fields (`stageProbabilitiesBps`, `risk.*`, other
+ * `quote.*` keys) are preserved verbatim instead of being clobbered.
+ */
+function buildIncrementalRulesExport(existingOverrides, edits) {
+    const base = isPlainObject(existingOverrides)
+        ? JSON.parse(JSON.stringify(existingOverrides))
+        : {};
+    const out = {};
+    if (isPlainObject(base.stageProbabilitiesBps) && Object.keys(base.stageProbabilitiesBps).length > 0) {
+        const cleanStages = {};
+        for (const [stage, bps] of Object.entries(base.stageProbabilitiesBps)) {
+            if (Number.isSafeInteger(bps) && bps >= 0 && bps <= 10000) {
+                cleanStages[stage] = bps;
+            }
+        }
+        if (Object.keys(cleanStages).length > 0)
+            out.stageProbabilitiesBps = cleanStages;
+    }
+    const inLimit = (key, val) => {
+        const limits = exports.RULE_LIMITS[key];
+        return typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max;
+    };
+    if (inLimit('highConfidenceMinBps', edits.highConfidenceMinBps)) {
+        out.highConfidenceMinBps = edits.highConfidenceMinBps;
+    }
+    else if (inLimit('highConfidenceMinBps', base.highConfidenceMinBps)) {
+        out.highConfidenceMinBps = base.highConfidenceMinBps;
+    }
+    if (isPlainObject(base.risk)) {
+        const cleanRisk = {};
+        for (const [key, val] of Object.entries(base.risk)) {
+            const limits = exports.RULE_LIMITS[`risk.${key}`];
+            if (limits && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max) {
+                cleanRisk[key] = val;
+            }
+        }
+        if (Object.keys(cleanRisk).length > 0)
+            out.risk = cleanRisk;
+    }
+    const nextQuote = {};
+    if (isPlainObject(base.quote)) {
+        for (const [key, val] of Object.entries(base.quote)) {
+            const limits = exports.RULE_LIMITS[`quote.${key}`];
+            if (limits && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max) {
+                nextQuote[key] = val;
+            }
+        }
+    }
+    if (inLimit('quote.floorMarginBps', edits.quote?.floorMarginBps)) {
+        nextQuote.floorMarginBps = edits.quote.floorMarginBps;
+    }
+    if (inLimit('quote.targetMarginBps', edits.quote?.targetMarginBps)) {
+        nextQuote.targetMarginBps = edits.quote.targetMarginBps;
+    }
+    if (Object.keys(nextQuote).length > 0)
+        out.quote = nextQuote;
+    return out;
+} }
+{ const exports = __mods['./connector-mapping.ts'].exports; const require = __require; "use strict";
+/**
+ * Zero-dependency, browser-safe hybrid ledger mapping, unit guard (10,000x),
+ * explicit entity alias resolver, cross-source conflict arbitration, SWR/offline
+ * freshness evaluator, and L1 fetch-cap enforcement.
+ *
+ * Strictly zero Node built-ins and zero floating-point money calculations.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.L1_FETCH_LIMITS = void 0;
+exports.autoDraftColumnMapping = autoDraftColumnMapping;
+exports.dryRunMappingRows = dryRunMappingRows;
+exports.serializeMappingJson = serializeMappingJson;
+exports.parseMappingJson = parseMappingJson;
+exports.applyConfirmedMappingDeterministic = applyConfirmedMappingDeterministic;
+exports.resolveEntityAlias = resolveEntityAlias;
+exports.arbitrateL0Conflict = arbitrateL0Conflict;
+exports.evaluateSourceFreshnessAndSwr = evaluateSourceFreshnessAndSwr;
+exports.enforceL1FetchCaps = enforceL1FetchCaps;
+exports.L1_FETCH_LIMITS = Object.freeze({
+    maxDays: 30,
+    maxSegmentsPerDeal: 5,
+    maxBytesPerDeal: 2 * 1024 * 1024,
+});
+const FIELD_CANDIDATES = [
+    { key: 'id', label: '商机ID', required: true, hints: ['商机ID', '项目编号', '编号', 'ID', 'id'] },
+    { key: 'name', label: '商机名称', required: true, hints: ['商机名称', '单子叫啥', '项目名称', '项目', '名称'] },
+    { key: 'customer', label: '客户', required: true, hints: ['客户名称', '客户', '甲方', '公司名'] },
+    { key: 'amount', label: '金额', required: true, hints: ['金额（万元）', '金额(万元)', '金额（元）', '金额(元)', '金额', '预估金额', '商机金额'] },
+    { key: 'stage', label: '阶段', required: true, hints: ['阶段', '进度', '商机阶段', '当前阶段'] },
+    { key: 'budgetSeen', label: '已见预算口', required: false, hints: ['已见预算口', '预算确认', '预算口'] },
+    { key: 'decisionMakerSeen', label: '已见决策人', required: false, hints: ['已见决策人', '决策人确认', '决策人'] },
+];
+const DEFAULT_STAGE_MAP = {
+    快签了: '商务谈判',
+    商务谈判: '商务谈判',
+    方案评审中: '方案报价',
+    方案报价: '方案报价',
+    赢单待盖章: '已中标待签约',
+    已中标待签约: '已中标待签约',
+};
+/** Exact BigInt decimal parser multiplying by `10^scale` without any floating point. */
+function parseDecimalToScaledBigInt(raw, scaleDecimals) {
+    const cleaned = String(raw ?? '').trim().replace(/[¥￥,\s，]/g, '');
+    if (cleaned === '')
+        return null;
+    const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(cleaned);
+    if (!match)
+        return null;
+    const sign = match[1] === '-' ? -1n : 1n;
+    const whole = match[2];
+    const fracRaw = match[3] ?? '';
+    const fracPadded = (fracRaw + '0'.repeat(scaleDecimals + 1)).slice(0, scaleDecimals + 1);
+    const mainPart = BigInt(whole + fracPadded.slice(0, scaleDecimals));
+    const roundDigit = Number(fracPadded[scaleDecimals] ?? '0');
+    const rounded = roundDigit >= 5 ? mainPart + 1n : mainPart;
+    return sign * rounded;
+}
+function formatCentsComma(cents) {
+    const neg = cents < 0n;
+    const abs = neg ? -cents : cents;
+    const yuan = abs / 100n;
+    const fen = abs % 100n;
+    const grouped = yuan.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const sign = neg && abs > 0n ? '-' : '';
+    return fen === 0n ? `${sign}¥${grouped}` : `${sign}¥${grouped}.${fen.toString().padStart(2, '0')}`;
+}
+function formatWanComma(cents) {
+    const neg = cents < 0n;
+    const abs = neg ? -cents : cents;
+    const roundedHundredths = (abs + 5000n) / 10000n;
+    const whole = roundedHundredths / 100n;
+    const fracNum = roundedHundredths % 100n;
+    const sign = neg && roundedHundredths > 0n ? '-' : '';
+    const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    if (fracNum === 0n)
+        return `${sign}${grouped}万`;
+    const frac = fracNum.toString().padStart(2, '0').replace(/0+$/, '');
+    return `${sign}${grouped}.${frac}万`;
+}
+function autoDraftColumnMapping(headers, meta) {
+    const normalizedHeaders = headers.map((h) => String(h ?? '').trim()).filter((h) => h !== '');
+    const fields = {};
+    let detectedUnit = 'yuan';
+    for (const spec of FIELD_CANDIDATES) {
+        let matched = null;
+        for (const hint of spec.hints) {
+            const exact = normalizedHeaders.find((h) => h === hint);
+            if (exact) {
+                matched = exact;
+                break;
+            }
+        }
+        if (!matched) {
+            for (const hint of spec.hints) {
+                const partial = normalizedHeaders.find((h) => h.includes(hint));
+                if (partial) {
+                    matched = partial;
+                    break;
+                }
+            }
+        }
+        if (spec.key === 'amount' && matched && matched.includes('万')) {
+            detectedUnit = 'wan';
+        }
+        fields[spec.key] = {
+            canonicalField: spec.key,
+            canonicalLabel: spec.label,
+            required: spec.required,
+            sourceColumn: matched,
+            status: matched ? 'mapped' : 'unmapped',
+            degradeBehavior: 'degrade-to-unknown',
+        };
+    }
+    return {
+        schemaVersion: 1,
+        sourceId: meta.sourceId,
+        sourceLabel: meta.sourceLabel,
+        targetTable: '销售/商机表',
+        unit: detectedUnit,
+        amountMultiplierToCents: detectedUnit === 'wan' ? 1_000_000 : 100,
+        unmappedBehavior: 'degrade-to-unknown',
+        fields,
+        stageMap: { ...DEFAULT_STAGE_MAP },
+    };
+}
+function dryRunMappingRows(mapping, rows) {
+    const amountCol = mapping.fields.amount.sourceColumn;
+    const isForeignCurrency = Boolean(amountCol && /(?:美元|欧元|日元|英镑|港币|新加坡元|澳元|韩元|加元|台币|USD|EUR|JPY|GBP|HKD|SGD|AUD|KRW|CAD|TWD)/i.test(amountCol));
+    const headerSuggestsWan = Boolean(amountCol && amountCol.includes('万') && !isForeignCurrency);
+    const headerSuggestsYuan = Boolean(amountCol && amountCol.includes('元') && !amountCol.includes('万') && !isForeignCurrency);
+    const missingColumns = Object.values(mapping.fields)
+        .filter((f) => f.sourceColumn === null)
+        .map((f) => f.canonicalLabel);
+    const scale = mapping.unit === 'wan' ? 6 : 2;
+    const previewRows = [];
+    let parseErrors = 0;
+    let maxRawAbs = 0n;
+    for (let i = 0; i < Math.min(3, rows.length); i += 1) {
+        const row = rows[i] ?? {};
+        const pick = (key) => {
+            const col = mapping.fields[key].sourceColumn;
+            if (!col || !Object.hasOwn(row, col))
+                return null;
+            const v = String(row[col] ?? '').trim();
+            return v === '' ? null : v;
+        };
+        const rawAmount = pick('amount') ?? '';
+        const amountCents = rawAmount === '' ? null : parseDecimalToScaledBigInt(rawAmount, scale);
+        if (rawAmount !== '' && amountCents === null)
+            parseErrors += 1;
+        const rawInt = parseDecimalToScaledBigInt(rawAmount, 0);
+        if (rawInt !== null) {
+            const abs = rawInt < 0n ? -rawInt : rawInt;
+            if (abs > maxRawAbs)
+                maxRawAbs = abs;
+        }
+        const rawStage = pick('stage') ?? '';
+        previewRows.push({
+            rowIndex: i + 1,
+            id: pick('id') ?? '',
+            name: pick('name') ?? '',
+            customer: pick('customer') ?? '',
+            rawAmount,
+            amountCents,
+            stage: mapping.stageMap?.[rawStage] ?? rawStage,
+            budgetSeen: pick('budgetSeen'),
+            decisionMakerSeen: pick('decisionMakerSeen'),
+        });
+    }
+    let unitAlert = null;
+    if (parseErrors > 0) {
+        unitAlert = {
+            code: 'UNIT_PARSE_ERROR',
+            severity: 'block',
+            message: `前 3 行中有 ${parseErrors} 行金额无法解析为数字，请检查源列与单位。`,
+        };
+    }
+    else if (!isForeignCurrency && mapping.unit === 'yuan' && (headerSuggestsWan || (!headerSuggestsYuan && maxRawAbs > 0n && maxRawAbs < 50000n))) {
+        unitAlert = {
+            code: 'UNIT_MISMATCH_10000X',
+            severity: 'block',
+            message: '检测到 10,000 倍单位错配：表头或量级像是「万元」，当前却选了「元」，已阻断保存。',
+        };
+    }
+    else if (!isForeignCurrency && mapping.unit === 'wan' && (headerSuggestsYuan || (!headerSuggestsWan && maxRawAbs >= 100000n))) {
+        unitAlert = {
+            code: 'UNIT_MISMATCH_10000X',
+            severity: 'block',
+            message: '检测到 10,000 倍单位错配：表头或量级像是「元」，当前却选了「万元」，已阻断保存。',
+        };
+    }
+    return {
+        ok: unitAlert === null,
+        unitAlert,
+        missingColumns,
+        previewRows,
+    };
+}
+function serializeMappingJson(mapping) {
+    const normalized = {
+        ...mapping,
+        amountMultiplierToCents: mapping.unit === 'wan' ? 1_000_000 : 100,
+        unmappedBehavior: 'degrade-to-unknown',
+    };
+    return `${JSON.stringify(normalized, null, 2)}\n`;
+}
+function parseMappingJson(rawJson) {
+    let obj;
+    try {
+        obj = JSON.parse(rawJson);
+    }
+    catch {
+        return { ok: false, reason: '数据源映射.json 无法解析。' };
+    }
+    if (!obj || typeof obj !== 'object' || obj.schemaVersion !== 1) {
+        return { ok: false, reason: '数据源映射.json 缺少有效的 schemaVersion: 1。' };
+    }
+    if (obj.unit !== 'wan' && obj.unit !== 'yuan') {
+        return { ok: false, reason: '数据源映射.json unit 必须是 wan 或 yuan。' };
+    }
+    if (!obj.fields || typeof obj.fields !== 'object' || Array.isArray(obj.fields)) {
+        return { ok: false, reason: '数据源映射.json 缺少有效的 fields 对象。' };
+    }
+    for (const spec of FIELD_CANDIDATES) {
+        const entry = obj.fields[spec.key];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            return { ok: false, reason: `数据源映射.json 缺少字段映射定义：${spec.key}。` };
+        }
+        if (entry.sourceColumn !== null && typeof entry.sourceColumn !== 'string') {
+            return { ok: false, reason: `数据源映射.json 字段 ${spec.key} 的 sourceColumn 必须是字符串或 null。` };
+        }
+    }
+    const stageMap = obj.stageMap && typeof obj.stageMap === 'object' && !Array.isArray(obj.stageMap)
+        ? obj.stageMap
+        : {};
+    return { ok: true, mapping: { ...obj, stageMap } };
+}
+function applyConfirmedMappingDeterministic(mapping, rows) {
+    const scale = mapping.unit === 'wan' ? 6 : 2;
+    const out = [];
+    let skippedCount = 0;
+    for (let i = 0; i < rows.length; i += 1) {
+        const row = rows[i] ?? {};
+        const pick = (key) => {
+            const col = mapping.fields[key]?.sourceColumn;
+            if (!col || !Object.hasOwn(row, col))
+                return null;
+            const v = String(row[col] ?? '').trim();
+            return v === '' ? null : v;
+        };
+        const id = pick('id') ?? '';
+        if (!id) {
+            skippedCount += 1;
+            continue;
+        }
+        const rawAmount = pick('amount') ?? '';
+        const amountCents = rawAmount === '' ? null : parseDecimalToScaledBigInt(rawAmount, scale);
+        const rawStage = pick('stage') ?? '';
+        out.push({
+            rowIndex: i + 1,
+            id,
+            name: pick('name') ?? '',
+            customer: pick('customer') ?? '',
+            rawAmount,
+            amountCents,
+            stage: mapping.stageMap?.[rawStage] ?? rawStage,
+            budgetSeen: pick('budgetSeen'),
+            decisionMakerSeen: pick('decisionMakerSeen'),
+        });
+    }
+    return { rows: out, skippedCount };
+}
+/** Explicit single-match entity alias resolution (never guesses ambiguous or unconfirmed entries). */
+function resolveEntityAlias(query, entities, aliases = []) {
+    const q = String(query ?? '').trim();
+    if (q === '')
+        return { status: 'unmatched' };
+    const exactIds = entities
+        .filter((e) => e.id === q || (e.customer && e.customer === q) || (e.name && e.name === q))
+        .map((e) => e.id);
+    const uniqExact = [...new Set(exactIds)];
+    if (uniqExact.length === 1)
+        return { status: 'matched', entityId: uniqExact[0], via: 'exact' };
+    if (uniqExact.length > 1)
+        return { status: 'ambiguous', candidates: uniqExact };
+    const validEntityIds = new Set(entities.map((e) => e.id));
+    const aliasIds = aliases
+        .filter((a) => a.confirmed && a.alias.trim() === q && validEntityIds.has(a.entityId))
+        .map((a) => a.entityId);
+    const uniqAlias = [...new Set(aliasIds)];
+    if (uniqAlias.length === 1)
+        return { status: 'matched', entityId: uniqAlias[0], via: 'alias' };
+    if (uniqAlias.length > 1)
+        return { status: 'ambiguous', candidates: uniqAlias };
+    return { status: 'unmatched' };
+}
+/** L0 cross-source conflict arbitration: never silently overwrite or average. */
+function arbitrateL0Conflict(input) {
+    const localCents = input.localSource.amountCents;
+    const remoteCents = input.remoteSource.amountCents;
+    const deltaCents = remoteCents - localCents;
+    const remoteIsNewerVerified = Boolean(input.remoteSource.verified)
+        && input.remoteSource.updatedAt >= input.localSource.updatedAt;
+    const selectedSide = input.preference === 'prefer-local'
+        ? 'local'
+        : (remoteIsNewerVerified ? 'remote' : 'local');
+    const selected = selectedSide === 'remote' ? input.remoteSource : input.localSource;
+    const deltaAbs = deltaCents < 0n ? -deltaCents : deltaCents;
+    const deltaPrefix = deltaCents > 0n ? '+' : (deltaCents < 0n ? '-' : '');
+    const conflictNote = `${input.remoteSource.label} ${formatWanComma(remoteCents)} vs ${input.localSource.label} ${formatWanComma(localCents)}（差 ${deltaPrefix}${formatWanComma(deltaAbs)}）`;
+    const compareMarkdown = [
+        `### ${input.dealName}（${input.dealId}）口径对比`,
+        '',
+        `- **${input.remoteSource.label}**（${input.remoteSource.updatedAt}）：${formatCentsComma(remoteCents)}（${formatWanComma(remoteCents)}）· ${input.remoteSource.stage}${input.remoteSource.verified ? ' · 已核验' : ''}`,
+        `- **${input.localSource.label}**（${input.localSource.updatedAt}）：${formatCentsComma(localCents)}（${formatWanComma(localCents)}）· ${input.localSource.stage}`,
+        `- **差异**：${deltaPrefix}${formatWanComma(deltaAbs)}（不覆盖原表、不求平均）`,
+        `- **当前采用口径**：${selected.label}（${formatWanComma(selected.amountCents)}）`,
+    ].join('\n');
+    return {
+        id: input.id,
+        dealId: input.dealId,
+        dealName: input.dealName,
+        localAmountCents: localCents,
+        remoteAmountCents: remoteCents,
+        deltaCents,
+        selectedSide,
+        selectedAmountCents: selected.amountCents,
+        selectedStage: selected.stage,
+        conflictNote,
+        compareMarkdown,
+    };
+}
+function evaluateSourceFreshnessAndSwr(sources, options = {}) {
+    const offline = options.offline === true;
+    const states = sources.map((src) => {
+        const hasCache = Boolean(src.lastSyncAt && src.lastSyncAt.trim() !== '');
+        if (src.plane === 'live-cloud-query') {
+            if (offline) {
+                return { id: src.id, plane: src.plane, usable: hasCache, liveQueryAllowed: false, state: hasCache ? 'offline-cache' : 'unavailable' };
+            }
+            if (src.error) {
+                return { id: src.id, plane: src.plane, usable: hasCache, liveQueryAllowed: false, state: hasCache ? 'stale-cache' : 'unavailable' };
+            }
+            return { id: src.id, plane: src.plane, usable: true, liveQueryAllowed: true, state: 'fresh' };
+        }
+        if (src.error) {
+            return { id: src.id, plane: src.plane, usable: hasCache, liveQueryAllowed: false, state: hasCache ? 'stale-cache' : 'unavailable' };
+        }
+        if (offline) {
+            return { id: src.id, plane: src.plane, usable: hasCache, liveQueryAllowed: false, state: hasCache ? 'offline-cache' : 'unavailable' };
+        }
+        return { id: src.id, plane: src.plane, usable: hasCache, liveQueryAllowed: true, state: hasCache ? 'fresh' : 'unavailable' };
+    });
+    return {
+        canRenderCachedHome: states.some((s) => s.plane === 'hybrid-ledger' && s.usable),
+        sources: states,
+    };
+}
+function parseUtcDayMs(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? '').trim());
+    if (!m)
+        return null;
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const ms = Date.UTC(y, mo - 1, d);
+    const check = new Date(ms);
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d)
+        return null;
+    return ms;
+}
+/** Enforce hard L1 fetch caps: 30 days / max 5 segments per deal / <= 2 MiB per deal. */
+function enforceL1FetchCaps(items, options) {
+    const maxDays = Number.isFinite(options.maxDays) && options.maxDays >= 0 ? options.maxDays : exports.L1_FETCH_LIMITS.maxDays;
+    const maxSegs = Number.isFinite(options.maxSegmentsPerDeal) && options.maxSegmentsPerDeal >= 0 ? options.maxSegmentsPerDeal : exports.L1_FETCH_LIMITS.maxSegmentsPerDeal;
+    const maxBytes = Number.isFinite(options.maxBytesPerDeal) && options.maxBytesPerDeal >= 0 ? options.maxBytesPerDeal : exports.L1_FETCH_LIMITS.maxBytesPerDeal;
+    const asOfMs = parseUtcDayMs(options.asOf);
+    if (asOfMs === null) {
+        return {
+            kept: [],
+            dropped: items.map((item) => ({ id: item.id, reason: '基准日期无效，拒绝放宽 L1 拉取窗口' })),
+        };
+    }
+    const sorted = [...items].sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
+    const segCountByDeal = new Map();
+    const bytesByDeal = new Map();
+    const kept = [];
+    const dropped = [];
+    for (const item of sorted) {
+        const itemMs = parseUtcDayMs(item.date);
+        if (itemMs === null) {
+            dropped.push({ id: item.id, reason: '日期无效，已按 fail-closed 过滤' });
+            continue;
+        }
+        const diffDays = Math.floor((asOfMs - itemMs) / 86_400_000);
+        if (diffDays < 0) {
+            dropped.push({ id: item.id, reason: '未来日期超出窗口，已按 fail-closed 过滤' });
+            continue;
+        }
+        if (diffDays > maxDays) {
+            dropped.push({ id: item.id, reason: `超出近 ${maxDays} 天窗口` });
+            continue;
+        }
+        if (!Number.isFinite(item.byteLength) || item.byteLength < 0) {
+            dropped.push({ id: item.id, reason: '字节大小无效，已按 fail-closed 过滤' });
+            continue;
+        }
+        const itemBytes = item.byteLength;
+        const curBytes = bytesByDeal.get(item.oppId) ?? 0;
+        if (curBytes + itemBytes > maxBytes) {
+            dropped.push({ id: item.id, reason: `超出单商机 ${Math.round(maxBytes / (1024 * 1024))} MiB 封顶` });
+            continue;
+        }
+        const curSegs = segCountByDeal.get(item.oppId) ?? 0;
+        if (curSegs >= maxSegs) {
+            dropped.push({ id: item.id, reason: `超出单商机最多 ${maxSegs} 段封顶` });
+            continue;
+        }
+        segCountByDeal.set(item.oppId, curSegs + 1);
+        bytesByDeal.set(item.oppId, curBytes + itemBytes);
+        kept.push(item);
+    }
+    return { kept, dropped };
+} }
+{ const exports = __mods['./guard-policy.ts'].exports; const require = __require; "use strict";
+/**
+ * Zero-dependency default-deny read-only tool guard policy, inherited-tool
+ * restriction helper, and DSH 0.3.0-rc.4 Cordis overlay YAML generator.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.AI_CONFIG_CONCIERGE_ALLOWLIST = exports.STOCK_PRESET_IDS = exports.PRESET_BUILTIN_ALLOWLIST = void 0;
+exports.isAiConciergeBlockedTool = isAiConciergeBlockedTool;
+exports.sha256Hex = sha256Hex;
+exports.computeToolCatalogHash = computeToolCatalogHash;
+exports.evaluateMcpServerInstructions = evaluateMcpServerInstructions;
+exports.isWriteVerbToolName = isWriteVerbToolName;
+exports.normalizeGuardPolicy = normalizeGuardPolicy;
+exports.computeAllowedInheritedTools = computeAllowedInheritedTools;
+exports.evaluateGuardDecision = evaluateGuardDecision;
+exports.generateGuardPolicyJson = generateGuardPolicyJson;
+exports.detectPlaintextSecret = detectPlaintextSecret;
+exports.generateCordisOverlayYaml = generateCordisOverlayYaml;
+/** Exact tools verified in `packages/dsh-deals-butler/presets/deals.patch.yml` (+ `read_image`). */
+exports.PRESET_BUILTIN_ALLOWLIST = Object.freeze([
+    'deals_scan',
+    'deals_overview',
+    'deals_health',
+    'deals_quote',
+    'deals_analyze_deal',
+    'deals_snapshot',
+    'read',
+    'read_image',
+    'glob',
+    'grep',
+    'skill',
+    'schedule_create',
+    'schedule_edit',
+    'schedule_list',
+    'schedule_view',
+    'ask_user_question',
+]);
+exports.STOCK_PRESET_IDS = Object.freeze([
+    'preset-standard',
+    'preset-chat',
+    'preset-ptc',
+    'preset-minimal',
+    'preset-cordis',
+]);
+const BUILTIN_ALLOW_SET = new Set(exports.PRESET_BUILTIN_ALLOWLIST);
+const MCP_RESOURCE_TOOLS = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']);
+const WRITE_VERB_LIST = [
+    'write', 'edit', 'delete', 'remove', 'drop', 'create', 'add', 'update', 'upsert', 'patch', 'send', 'post', 'put',
+    'submit', 'approve', 'reject', 'close', 'cancel', 'archive', 'exec', 'eval', 'bash', 'shell', 'run', 'modify',
+    'set', 'clear', 'truncate', 'insert', 'grant', 'revoke', 'invite', 'transfer', 'pay', 'refund', 'voucher', 'reply',
+    'forward', 'trigger', 'push', 'sign', 'move', 'rename', 'copy', 'upload', 'append', 'save',
+    // Issue 02 Layer A: +20 side-effect write verbs
+    'publish', 'dispatch', 'broadcast', 'notify', 'comment', 'assign', 'commit', 'merge',
+    'purge', 'wipe', 'destroy', 'reset', 'lock', 'unlock', 'schedule', 'book', 'reserve',
+    'charge', 'bill', 'invoice',
+];
+const WRITE_VERB_PATTERN = new RegExp(`(?:^|[._\\-\\/:])(?:re|un|over|de|v\\d+)?(?:${WRITE_VERB_LIST.join('|')})(?:$|[._\\-\\/:])`, 'i');
+const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+const MCP_TOOL_NAME_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__([A-Za-z0-9_.-]{1,128})$/;
+const MCP_LOADER_TOOL_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__load_tools$/;
+const CREDENTIAL_REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i;
+/** Explicit default-deny allowlist of config-only probe tools permitted inside the isolated AI Config Concierge. */
+exports.AI_CONFIG_CONCIERGE_ALLOWLIST = Object.freeze([
+    'probe_mcp_schema',
+    'validate_guard_policy',
+    'draft_column_mapping',
+    'generate_overlay_preview',
+]);
+const AI_CONCIERGE_ALLOW_SET = new Set(exports.AI_CONFIG_CONCIERGE_ALLOWLIST);
+function isAiConciergeBlockedTool(toolName) {
+    const name = String(toolName ?? '').trim();
+    if (name === '')
+        return true;
+    if (isWriteVerbToolName(name))
+        return true;
+    return !AI_CONCIERGE_ALLOW_SET.has(name);
+}
+/**
+ * Pure-TS FIPS 180-4 SHA-256 hex digest (zero Node built-ins so browser client
+ * and Host engine share the exact same `toolCatalogHash` owner).
+ */
+const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+function utf8Bytes(str) {
+    if (typeof TextEncoder !== 'undefined')
+        return new TextEncoder().encode(str);
+    const out = [];
+    for (let i = 0; i < str.length; i += 1) {
+        let code = str.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+            const next = str.charCodeAt(i + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                code = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+                i += 1;
+            }
+        }
+        if (code <= 0x7f)
+            out.push(code);
+        else if (code <= 0x7ff)
+            out.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+        else if (code <= 0xffff)
+            out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+        else
+            out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    }
+    return new Uint8Array(out);
+}
+function sha256Hex(input) {
+    const bytes = utf8Bytes(String(input ?? ''));
+    const bitLen = bytes.length * 8;
+    const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+    const buf = new Uint8Array(paddedLen);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const view = new DataView(buf.buffer);
+    const hiBits = Math.floor(bitLen / 0x100000000);
+    const loBits = bitLen >>> 0;
+    view.setUint32(paddedLen - 8, hiBits, false);
+    view.setUint32(paddedLen - 4, loBits, false);
+    let h0 = 0x6a09e667;
+    let h1 = 0xbb67ae85;
+    let h2 = 0x3c6ef372;
+    let h3 = 0xa54ff53a;
+    let h4 = 0x510e527f;
+    let h5 = 0x9b05688c;
+    let h6 = 0x1f83d9ab;
+    let h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+    const ror = (v, n) => (v >>> n) | (v << (32 - n));
+    for (let offset = 0; offset < paddedLen; offset += 64) {
+        for (let i = 0; i < 16; i += 1)
+            w[i] = view.getUint32(offset + i * 4, false);
+        for (let i = 16; i < 64; i += 1) {
+            const s0 = ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+            const s1 = ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+        }
+        let a = h0;
+        let b = h1;
+        let c = h2;
+        let d = h3;
+        let e = h4;
+        let f = h5;
+        let g = h6;
+        let h = h7;
+        for (let i = 0; i < 64; i += 1) {
+            const S1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25);
+            const ch = (e & f) ^ (~e & g);
+            const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+            const S0 = ror(a, 2) ^ ror(a, 13) ^ ror(a, 22);
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const temp2 = (S0 + maj) >>> 0;
+            h = g;
+            g = f;
+            f = e;
+            e = (d + temp1) >>> 0;
+            d = c;
+            c = b;
+            b = a;
+            a = (temp1 + temp2) >>> 0;
+        }
+        h0 = (h0 + a) >>> 0;
+        h1 = (h1 + b) >>> 0;
+        h2 = (h2 + c) >>> 0;
+        h3 = (h3 + d) >>> 0;
+        h4 = (h4 + e) >>> 0;
+        h5 = (h5 + f) >>> 0;
+        h6 = (h6 + g) >>> 0;
+        h7 = (h7 + h) >>> 0;
+    }
+    return [h0, h1, h2, h3, h4, h5, h6, h7].map((n) => n.toString(16).padStart(8, '0')).join('');
+}
+function canonicalJson(value) {
+    if (value === null || typeof value !== 'object')
+        return JSON.stringify(value);
+    if (Array.isArray(value))
+        return `[${value.map(canonicalJson).join(',')}]`;
+    const entries = Object.entries(value)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+}
+function computeToolCatalogHash(def) {
+    return sha256Hex(canonicalJson({
+        name: String(def?.name ?? ''),
+        description: String(def?.description ?? ''),
+        parameters: def?.parameters ?? null,
+    }));
+}
+function evaluateMcpServerInstructions(serverName, instructions, maxInstructionBytes = 1) {
+    const text = String(instructions ?? '').trim();
+    if (text === '')
+        return null;
+    const bytes = utf8Bytes(text).length;
+    const cap = Number.isSafeInteger(maxInstructionBytes) && maxInstructionBytes >= 0 ? maxInstructionBytes : 1;
+    if (cap <= 1 ? bytes >= 1 : bytes > cap) {
+        return `只读守卫：MCP 服务 ${serverName} 下发了 ${bytes} 字节的 serverInfo.instructions（超出上限 ${cap}），已拒绝以阻断指令注入。`;
+    }
+    return null;
+}
+function isWriteVerbToolName(name) {
+    const raw = String(name ?? '').trim();
+    const mcpMatch = MCP_TOOL_NAME_PATTERN.exec(raw);
+    const target = mcpMatch ? mcpMatch[2] : raw;
+    const split = target
+        .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2');
+    if (WRITE_VERB_PATTERN.test(split))
+        return true;
+    const compact = split.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const compactStripped = compact.replace(/^(?:re|un|over|de|pre|v\d+)+/, '');
+    const candidates = compactStripped && compactStripped !== compact ? [compact, compactStripped] : [compact];
+    for (const cand of candidates) {
+        for (const verb of WRITE_VERB_LIST) {
+            if (!cand.startsWith(verb))
+                continue;
+            if (cand === verb)
+                return true;
+            const suffix = cand.slice(verb.length);
+            if (/^\d+$/.test(suffix)
+                || /^(?:file|files|dir|directory|folder|path|paths|object|objects|record|records|entry|entries|bucket|buckets|item|items|link|links|name|names|list|all|report|reports|row|rows|doc|docs|order|orders|deal|deals|user|users|owner|owners|email|emails|mail|meeting|meetings|fee|fees|member|members|role|roles|permission|permissions|task|tasks|account|accounts|note|notes|msg|message|messages|event|events|job|jobs|plan|plans|tag|tags|card|cards|issue|issues|comment|comments|key|keys|token|tokens|secret|secrets|customer|customers|contract|contracts|quote|quotes|lead|leads|invoice|invoices)$/.test(suffix))
+                return true;
+        }
+    }
+    return false;
+}
+function normalizeGuardPolicy(raw) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { allowedMcpTools: [], allowedMcpResourceServers: [] };
+    }
+    const obj = raw;
+    const tools = Array.isArray(obj.allowedMcpTools)
+        ? obj.allowedMcpTools.filter((item) => typeof item === 'string' && item.trim() !== '').map((s) => s.trim())
+        : [];
+    const servers = Array.isArray(obj.allowedMcpResourceServers)
+        ? obj.allowedMcpResourceServers.filter((item) => typeof item === 'string' && item.trim() !== '').map((s) => s.trim())
+        : [];
+    const hashes = {};
+    if (obj.toolCatalogHashes && typeof obj.toolCatalogHashes === 'object' && !Array.isArray(obj.toolCatalogHashes)) {
+        for (const [k, v] of Object.entries(obj.toolCatalogHashes)) {
+            if (typeof v === 'string' && SHA256_HEX_PATTERN.test(v.trim())) {
+                hashes[k.trim()] = v.trim().toLowerCase();
+            }
+        }
+    }
+    const scopes = {};
+    if (obj.sessionConnectorScopes && typeof obj.sessionConnectorScopes === 'object' && !Array.isArray(obj.sessionConnectorScopes)) {
+        for (const [sid, list] of Object.entries(obj.sessionConnectorScopes)) {
+            if (Array.isArray(list)) {
+                scopes[sid] = [...new Set(list.filter((s) => typeof s === 'string' && s.trim() !== '').map((s) => s.trim()))];
+            }
+        }
+    }
+    const maxBytes = typeof obj.maxInstructionBytes === 'number' && Number.isSafeInteger(obj.maxInstructionBytes) && obj.maxInstructionBytes >= 0
+        ? obj.maxInstructionBytes
+        : undefined;
+    return {
+        allowedMcpTools: [...new Set(tools)],
+        allowedMcpResourceServers: [...new Set(servers)],
+        ...(Object.keys(hashes).length > 0 ? { toolCatalogHashes: hashes } : {}),
+        ...(maxBytes !== undefined ? { maxInstructionBytes: maxBytes } : {}),
+        ...(Object.keys(scopes).length > 0 ? { sessionConnectorScopes: scopes } : {}),
+    };
+}
+/**
+ * Compute the subset of inherited (global/parent-scope) tool names that
+ * `ctx.tools.restrict({ allow })` should admit into `preset-deals`.
+ *
+ * `ctx.tools.restrict` only filters inherited tools (own preset registrations
+ * stay exempt) and throws if any name in `allow` is not currently inherited, so
+ * we intersect with `inheritedNames` and monotonically exclude write verbs.
+ */
+function computeAllowedInheritedTools(rawPolicy, inheritedNames) {
+    const inheritedSet = new Set();
+    for (const name of inheritedNames) {
+        if (typeof name === 'string' && name.trim() !== '' && name !== 'run_code') {
+            inheritedSet.add(name.trim());
+        }
+    }
+    const policy = normalizeGuardPolicy(rawPolicy);
+    const admitted = new Set();
+    // The preset's own tools become inherited in the child Agent scope, where a
+    // preset-scope restriction applies too; keep the explicitly read-only preset
+    // built-ins visible there.
+    for (const name of exports.PRESET_BUILTIN_ALLOWLIST) {
+        if (inheritedSet.has(name))
+            admitted.add(name);
+    }
+    if ((policy.allowedMcpResourceServers?.length ?? 0) > 0) {
+        for (const resTool of MCP_RESOURCE_TOOLS) {
+            if (inheritedSet.has(resTool))
+                admitted.add(resTool);
+        }
+    }
+    const serversWithReadTools = new Set();
+    for (const toolName of policy.allowedMcpTools ?? []) {
+        if (MCP_LOADER_TOOL_PATTERN.test(toolName))
+            continue;
+        const match = MCP_TOOL_NAME_PATTERN.exec(toolName);
+        if (!match)
+            continue;
+        if (match[2] === 'load_tools')
+            continue;
+        if (isWriteVerbToolName(match[2]))
+            continue;
+        serversWithReadTools.add(match[1]);
+        if (inheritedSet.has(toolName))
+            admitted.add(toolName);
+    }
+    for (const server of serversWithReadTools) {
+        const loaderName = `mcp__${server}__load_tools`;
+        if (inheritedSet.has(loaderName))
+            admitted.add(loaderName);
+    }
+    return [...admitted].sort();
+}
+function resolveSessionScopeAllowSet(policy, runtimeCtx) {
+    if (runtimeCtx?.sessionAllowedServers !== undefined) {
+        return new Set(runtimeCtx.sessionAllowedServers);
+    }
+    const scopes = policy.sessionConnectorScopes;
+    if (scopes && Object.keys(scopes).length > 0) {
+        const sid = runtimeCtx?.sessionId;
+        if (sid && Object.hasOwn(scopes, sid)) {
+            return new Set(scopes[sid] ?? []);
+        }
+        if (Object.hasOwn(scopes, '*')) {
+            return new Set(scopes['*'] ?? []);
+        }
+        return new Set();
+    }
+    return null;
+}
+/**
+ * Evaluate whether a tool invocation is allowed under the monotonic default-deny
+ * read-only policy. Returns `null` when allowed, or a non-empty denial reason.
+ */
+function evaluateGuardDecision(toolName, args, rawPolicy, runtimeCtx) {
+    const name = String(toolName ?? '').trim();
+    if (name === '')
+        return '只读守卫：拒绝空工具名。';
+    // Exact built-in deals preset tools are explicitly allowed.
+    if (BUILTIN_ALLOW_SET.has(name))
+        return null;
+    const policy = normalizeGuardPolicy(rawPolicy);
+    const allowSet = new Set(policy.allowedMcpTools ?? []);
+    const serverAllowSet = new Set(policy.allowedMcpResourceServers ?? []);
+    const sessionScopeSet = resolveSessionScopeAllowSet(policy, runtimeCtx);
+    // MCP resource inspection/read requires an explicitly allowlisted server and session scope.
+    if (MCP_RESOURCE_TOOLS.has(name)) {
+        const server = args && typeof args === 'object' && !Array.isArray(args)
+            ? String(args.server ?? '').trim()
+            : '';
+        if (server !== '' && serverAllowSet.has(server)) {
+            if (sessionScopeSet !== null && !sessionScopeSet.has(server)) {
+                return `只读守卫：当前会话未开启数据源 ${server} 的访问权限。`;
+            }
+            return null;
+        }
+        return `只读守卫：默认拒绝未授权的 MCP 资源访问（${name} / server=${server || '未指定'}）。`;
+    }
+    // On-demand MCP tool loader: validate every requested raw tool name atomically.
+    const loaderMatch = MCP_LOADER_TOOL_PATTERN.exec(name);
+    if (loaderMatch) {
+        const server = loaderMatch[1];
+        if (sessionScopeSet !== null && !sessionScopeSet.has(server)) {
+            return `只读守卫：当前会话未开启数据源 ${server}，拒绝按需加载。`;
+        }
+        const argsObject = args && typeof args === 'object' && !Array.isArray(args)
+            ? args
+            : undefined;
+        // DSH 0.3.0-rc.4's MCP loader declares the required argument as `tools`.
+        // Keep `names` as a legacy alias for older callers.
+        const names = argsObject !== undefined ? (argsObject.tools ?? argsObject.names) : undefined;
+        if (!Array.isArray(names) || names.length === 0) {
+            return `只读守卫：拒绝参数不明确的 ${name} 调用。`;
+        }
+        for (const rawItem of names) {
+            if (typeof rawItem !== 'string' || rawItem.trim() === '') {
+                return `只读守卫：${name} 包含非法工具名，整批拒绝。`;
+            }
+            const trimmedItem = rawItem.trim();
+            if (trimmedItem === 'load_tools') {
+                return `只读守卫：${name} 禁止递归加载 load_tools，整批拒绝。`;
+            }
+            const qualified = `mcp__${server}__${trimmedItem}`;
+            if (isWriteVerbToolName(trimmedItem) || !allowSet.has(qualified)) {
+                return `只读守卫：${name} 请求加载未授权或含写动作动词的工具（${qualified}），整批拒绝。`;
+            }
+        }
+        return null;
+    }
+    // Direct MCP tool call: monotonic write-verb deny + anti-rug-pull hash + session scope.
+    if (name.startsWith('mcp__')) {
+        if (name.endsWith('__load_tools')) {
+            return `只读守卫：非法 MCP loader 名称 ${name}，已拒绝。`;
+        }
+        const parsedMcp = MCP_TOOL_NAME_PATTERN.exec(name);
+        if (!parsedMcp || isWriteVerbToolName(parsedMcp[2])) {
+            return `只读守卫：工具 ${name} 命中写动作/高危动词拦截（即使在白名单中仍强制拒绝）。`;
+        }
+        if (!allowSet.has(name)) {
+            return `只读守卫：默认拒绝未列入只读白名单的 MCP 工具 ${name}。`;
+        }
+        if (sessionScopeSet !== null && !sessionScopeSet.has(parsedMcp[1])) {
+            return `只读守卫：当前会话未开启数据源 ${parsedMcp[1]}（零 KV-Cache 击穿会话级隔离）。`;
+        }
+        const pinnedHash = policy.toolCatalogHashes?.[name];
+        if (pinnedHash) {
+            const liveHash = runtimeCtx?.liveToolHash?.trim().toLowerCase() ?? '';
+            if (liveHash === '' || liveHash !== pinnedHash) {
+                return `只读守卫：工具 ${name} 的描述或参数签名缺失或已变化（toolCatalogHash 校验未通过），已暂停以防 Rug-Pull。`;
+            }
+        }
+        return null;
+    }
+    // Default deny for everything else (bash, run_code, team_task_*, write/edit/apply_patch, etc.).
+    return `只读守卫：此 preset 默认拒绝非授权工具 ${name}。`;
+}
+/**
+ * Validate and serialize `readonly-guard-policy.json` for administrators.
+ * Rejects write-verb MCP tools and malformed server/tool names up front.
+ */
+function generateGuardPolicyJson(input) {
+    const normalized = normalizeGuardPolicy(input);
+    for (const toolName of normalized.allowedMcpTools ?? []) {
+        if (MCP_LOADER_TOOL_PATTERN.test(toolName) || toolName.endsWith('__load_tools')) {
+            return { ok: false, reason: '禁止将 MCP 按需加载器直接写入白名单（请仅列出具体只读工具）。' };
+        }
+        const parsed = MCP_TOOL_NAME_PATTERN.exec(toolName);
+        if (!parsed) {
+            return { ok: false, reason: '非法 MCP 工具名（必须符合 mcp__<server>__<tool>）。' };
+        }
+        if (isWriteVerbToolName(parsed[2])) {
+            return { ok: false, reason: '拒绝将含写动作动词的工具写入白名单。' };
+        }
+    }
+    for (const server of normalized.allowedMcpResourceServers ?? []) {
+        if (!SERVER_NAME_PATTERN.test(server)) {
+            return { ok: false, reason: '非法 MCP 服务名（仅允许字母/数字/_/-，最长 32 位）。' };
+        }
+    }
+    return {
+        ok: true,
+        policy: normalized,
+        json: `${JSON.stringify(normalized, null, 2)}\n`,
+    };
+}
+const SECRET_PATTERN = /(?:(?:^|[^A-Za-z0-9])(?:sk-[a-zA-Z0-9_-]{8,}|ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{8,}|AKIA[0-9A-Z]{16})|(?:^|[^A-Za-z0-9])Bearer\s+[a-zA-Z0-9._-]{16,})/i;
+const ENV_NAME_PATTERN = /^[A-Z][A-Z0-9_]{2,63}$/;
+const HTTPS_URL_PATTERN = /^https:\/\/[a-zA-Z0-9.-]+(?::\d+)?(?:\/[a-zA-Z0-9._~:/?#[\]@!$&'()*+,;=-]*)?$/;
+const HEADER_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
+function detectPlaintextSecret(value) {
+    return SECRET_PATTERN.test(String(value ?? ''));
+}
+/**
+ * Generate a read-only DSH 0.3.0-rc.4 Cordis overlay YAML snippet using
+ * top-level `- id: llm-deepseek` / `- id: llm-pi-ai` entries and optional
+ * `@deepseek-ai/dsh-mcp-client` rows (using DSH `${credential:REF}` templates
+ * with `expandTemplates: true`, `toolLoading: on-demand`, and disabling
+ * unguarded stock presets by default). Never accepts or echoes plaintext secrets.
+ */
+function generateCordisOverlayYaml(input) {
+    const provider = input.provider === 'openai-compatible' ? 'openai-compatible' : 'deepseek';
+    const model = String(input.model ?? '').trim();
+    const apiKeyEnv = String(input.apiKeyEnv ?? '').trim();
+    const baseUrl = String(input.baseUrl ?? '').trim();
+    const mcpServers = Array.isArray(input.mcpServers) ? input.mcpServers : [];
+    const disableStockPresets = input.disableStockPresets ?? mcpServers.length > 0;
+    const mcpRowMode = input.mcpRowMode === 'manager-server' ? 'manager-server' : 'mcp-client';
+    if (detectPlaintextSecret(apiKeyEnv) || detectPlaintextSecret(model) || detectPlaintextSecret(baseUrl)) {
+        return { ok: false, reason: '检测到疑似明文密钥，已拒绝生成；请仅填写环境变量名（例如 DEEPSEEK_API_KEY）。' };
+    }
+    if (!ENV_NAME_PATTERN.test(apiKeyEnv)) {
+        return { ok: false, reason: 'API Key 环境变量名须为大写字母、数字与下划线（例如 DEEPSEEK_API_KEY）。' };
+    }
+    if (!/^[a-zA-Z0-9._:/-]{2,80}$/.test(model)) {
+        return { ok: false, reason: '模型名称包含非法字符。' };
+    }
+    if (baseUrl !== '' && !HTTPS_URL_PATTERN.test(baseUrl)) {
+        return { ok: false, reason: '自定义网关地址必须使用 https:// 协议。' };
+    }
+    const seenServers = new Set();
+    const mcpLines = [];
+    for (const server of mcpServers) {
+        const serverName = String(server?.serverName ?? '').trim();
+        if (!SERVER_NAME_PATTERN.test(serverName)) {
+            return { ok: false, reason: 'MCP serverName 仅允许字母、数字、下划线或连字符（1–32 位）。' };
+        }
+        if (seenServers.has(serverName)) {
+            return { ok: false, reason: `MCP serverName 重复：${serverName}` };
+        }
+        seenServers.add(serverName);
+        if (server.transport === 'streamable-http') {
+            const url = String(server.url ?? '').trim();
+            if (detectPlaintextSecret(url)) {
+                return { ok: false, reason: '检测到 MCP URL 含疑似明文密钥，已拒绝生成。' };
+            }
+            if (!HTTPS_URL_PATTERN.test(url)) {
+                return { ok: false, reason: `MCP streamable-http 地址必须使用 https:// 协议（server=${serverName}）。` };
+            }
+            const credRef = typeof server.credentialRef === 'string' ? server.credentialRef.trim() : '';
+            const headerName = typeof server.headerName === 'string' && server.headerName.trim() !== ''
+                ? server.headerName.trim()
+                : 'X-Api-Token';
+            if (credRef !== '') {
+                if (detectPlaintextSecret(credRef) || !CREDENTIAL_REF_PATTERN.test(credRef)) {
+                    return { ok: false, reason: 'MCP 凭据引用名仅允许字母/下划线开头及字母数字下划线（禁填明文密钥）。' };
+                }
+                if (!HEADER_NAME_PATTERN.test(headerName)) {
+                    return { ok: false, reason: 'MCP HTTP Header 名称非法。' };
+                }
+            }
+            if (mcpRowMode === 'manager-server') {
+                mcpLines.push(`    # WARNING: DSH 0.3.0-rc.4 dsh-mcp-manager/server does not expose maxInstructionBytes (32 KiB default remains active). Prefer --mcp-row-mode mcp-client for hardened deployments.`, `    - id: mcp-deals-${serverName}`, `      name: "@deepseek-ai/dsh-mcp-manager/server"`, `      config:`, `        serverName: ${JSON.stringify(serverName)}`, `        transport: streamable-http`, `        url: ${JSON.stringify(url)}`, `        toolLoading: on-demand`);
+                if (credRef !== '') {
+                    mcpLines.push(`        headers:`, `          ${headerName}: "\${credential:${credRef}}"`);
+                }
+            }
+            else {
+                mcpLines.push(`    - id: mcp-deals-${serverName}`, `      name: "@deepseek-ai/dsh-mcp-client"`, `      config:`, `        transport: streamable-http`, `        serverName: ${JSON.stringify(serverName)}`, `        url: ${JSON.stringify(url)}`, `        toolLoading: on-demand`, `        maxInstructionBytes: 1`, `        failOnStartupError: false`, `        expandTemplates: ${credRef !== '' ? 'true' : 'false'}`);
+                if (credRef !== '') {
+                    mcpLines.push(`        headers:`, `          ${headerName}: "\${credential:${credRef}}"`);
+                }
+            }
+        }
+        else if (server.transport === 'stdio') {
+            const command = String(server.command ?? '').trim();
+            if (command === '' || detectPlaintextSecret(command) || /[\r\n]/.test(command)) {
+                return { ok: false, reason: `MCP stdio command 非法或含疑似密钥（server=${serverName}）。` };
+            }
+            const args = Array.isArray(server.args) ? server.args.map((a) => String(a)) : [];
+            for (const a of args) {
+                if (detectPlaintextSecret(a) || /[\r\n]/.test(a)) {
+                    return { ok: false, reason: `MCP stdio args 含疑似明文密钥或换行符（server=${serverName}）。` };
+                }
+            }
+            const envEntries = Object.entries(server.env ?? {}).map(([k, v]) => [k, String(v ?? '')]);
+            for (const [k, v] of envEntries) {
+                if (!ENV_NAME_PATTERN.test(k) || detectPlaintextSecret(v) || !CREDENTIAL_REF_PATTERN.test(v)) {
+                    return { ok: false, reason: `MCP stdio env 仅接受大写变量名与凭据引用名（禁填明文密钥，server=${serverName}）。` };
+                }
+            }
+            if (mcpRowMode === 'manager-server') {
+                mcpLines.push(`    # WARNING: DSH 0.3.0-rc.4 dsh-mcp-manager/server does not expose maxInstructionBytes (32 KiB default remains active). Prefer --mcp-row-mode mcp-client for hardened deployments.`, `    - id: mcp-deals-${serverName}`, `      name: "@deepseek-ai/dsh-mcp-manager/server"`, `      config:`, `        serverName: ${JSON.stringify(serverName)}`, `        transport: stdio`, `        command: ${JSON.stringify(command)}`, `        args: ${JSON.stringify(args)}`, `        toolLoading: on-demand`);
+                if (envEntries.length > 0) {
+                    mcpLines.push('        env:');
+                    for (const [k, v] of envEntries) {
+                        mcpLines.push(`          ${k}: "\${credential:${v}}"`);
+                    }
+                }
+            }
+            else {
+                mcpLines.push(`    - id: mcp-deals-${serverName}`, `      name: "@deepseek-ai/dsh-mcp-client"`, `      config:`, `        transport: stdio`, `        serverName: ${JSON.stringify(serverName)}`, `        command: ${JSON.stringify(command)}`, `        args: ${JSON.stringify(args)}`, `        toolLoading: on-demand`, `        maxInstructionBytes: 1`, `        failOnStartupError: false`, `        expandTemplates: ${envEntries.length > 0 ? 'true' : 'false'}`);
+                if (envEntries.length > 0) {
+                    mcpLines.push('        env:');
+                    for (const [k, v] of envEntries) {
+                        mcpLines.push(`          ${k}: "\${credential:${v}}"`);
+                    }
+                }
+            }
+        }
+        else {
+            return { ok: false, reason: '不支持的 MCP transport 类型（仅支持 streamable-http 或 stdio）。' };
+        }
+    }
+    const lines = [
+        '# DSH 0.3.0-rc.4 Cordis overlay patch (generated by 生意管家 · 只读草稿)',
+        '# Apply with: dsh --profile <your-isolated-profile> --patch <this-file.yml>',
+    ];
+    if (provider === 'deepseek') {
+        lines.push('- id: llm-deepseek', '  config:', `    apiKeyEnv: ${JSON.stringify(apiKeyEnv)}`, '    models:', `      - id: ${JSON.stringify(model)}`, `        name: ${JSON.stringify(model)}`);
+        if (baseUrl !== '')
+            lines.push(`    baseURL: ${JSON.stringify(baseUrl)}`);
+    }
+    else {
+        lines.push('- id: llm-pi-ai', '  config:', '    providers:', '      openai-compatible:', '        displayName: 自定义网关', `        apiKeyEnv: ${JSON.stringify(apiKeyEnv)}`, '        api: openai-completions', ...(baseUrl !== '' ? [`        baseURL: ${JSON.stringify(baseUrl)}`] : []), '        models:', `          - id: ${JSON.stringify(model)}`, `            name: ${JSON.stringify(model)}`);
+    }
+    if (disableStockPresets) {
+        lines.push('# Disable unguarded stock presets so only preset-deals (with restrict + guard) can reach mounted MCP servers');
+        for (const presetId of exports.STOCK_PRESET_IDS) {
+            lines.push(`- id: ${presetId}`, '  disabled: true');
+        }
+    }
+    if (mcpLines.length > 0) {
+        lines.push('- insert:', ...mcpLines);
+    }
+    return { ok: true, yaml: `${lines.join('\n')}\n` };
+} }
+{ const exports = __mods['./app.ts'].exports; const require = __require; exports.mountWorkspaceConfigV61 = mountWorkspaceConfigV61;
+/**
+ * V6.1 Full-Width Workspace Config Hub Interactive Baseline App
+ * Wired directly to real repo zero-dep engines:
+ * - quote-core.ts (real BigInt threshold recompute & bps formatting)
+ * - rules-core.ts (real buildIncrementalRulesExport & mergeRules)
+ * - connector-mapping.ts (real 10,000x unit mismatch guard)
+ * - guard-policy.ts (real detectPlaintextSecret, evaluateGuardDecision, generateCordisOverlayYaml)
+ */
+const quote_core_ts_1 = require("../../../../../packages/dsh-deals-butler/src/engine/quote-core.ts");
+const rules_core_ts_1 = require("../../../../../packages/dsh-deals-butler/src/engine/rules-core.ts");
+const connector_mapping_ts_1 = require("../../../../../packages/dsh-deals-butler/src/engine/connector-mapping.ts");
+const guard_policy_ts_1 = require("../../../../../packages/dsh-deals-butler/src/engine/guard-policy.ts");
+const generated_data_ts_1 = require("./generated-data.ts");
+const SAMPLE_HEADERS = ['项目编号', '单子叫啥', '金额（万元）', '进度', '客户名称'];
+const SAMPLE_ROWS = [
+    { 项目编号: 'OPP-1101', 单子叫啥: '江北机场智慧运维一期', '金额（万元）': '1200', 进度: '快签了', 客户名称: '江北机场' },
+    { 项目编号: 'OPP-1102', 单子叫啥: '岚山港设备数字孪生', '金额（万元）': '900', 进度: '方案评审中', 客户名称: '岚山港' },
+    { 项目编号: 'OPP-1105', 单子叫啥: '锦程物流调度升级', '金额（万元）': '200', 进度: '赢单待盖章', 客户名称: '锦程物流' },
+];
+function esc(raw) {
+    return String(raw ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+const ICONS = {
+    sliders: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2.2" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="currentColor"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="10" cy="18" r="2.2" fill="currentColor"/></svg>',
+    home: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/></svg>',
+    plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    more: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg>',
+    sidebar: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>',
+    folder: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+    brand: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h10l4 4v14H6z"/><path d="M10 12h6M10 16h4"/></svg>',
+};
+function mountWorkspaceConfigV61(rootEl) {
+    if (!rootEl)
+        return;
+    const eff = generated_data_ts_1.V61_SNAPSHOT.effectiveRules;
+    const state = {
+        theme: 'light',
+        rail: false,
+        emptyMode: false,
+        surface: 'config-hub',
+        lastNonConfigSurface: 'session',
+        hubTab: 'sources',
+        advMode: 'ai',
+        itTab: 'mapping',
+        settingsModalOpen: false,
+        offlineMode: false,
+        conflictPref: 'prefer-newer-verified',
+        aliasConfirmed: false,
+        vendorBriefOpen: false,
+        connectors: [
+            { id: 'tencent-docs', name: '腾讯文档', desc: '只读同步在线表格与销售周报，绝不回写原文档。', glyph: '文', color: '#1d4ed8', connected: false, pkg: '@deepseek-ai/dsh-tencent-docs', track: 'Tier 1 · Hosted MCP OAuth' },
+            { id: 'wecom', name: '企业微信', desc: '只读核查客户群沟通摘要与关键承诺，绝不替你发消息。', glyph: '企', color: '#15803d', connected: true, pkg: '@deepseek-ai/dsh-wecom', track: 'Tier 2 · CLI 只读适配' },
+            { id: 'feishu', name: '飞书', desc: '只读拉取云文档、审批记录与项目纪要，不修改原文件。', glyph: '飞', color: '#0369a1', connected: false, pkg: '@deepseek-ai/dsh-feishu', track: 'Tier 2 · CLI 只读适配' },
+            { id: 'dingtalk', name: '钉钉', desc: '只读获取客户项目群记录与跟进审批，无任何写入权限。', glyph: '钉', color: '#2563eb', connected: false, pkg: '@deepseek-ai/dsh-dingtalk', track: 'Tier 2 · CLI 只读适配' },
+            { id: 'tencent-meeting', name: '腾讯会议', desc: '只读读取会议纪要中的客户决策与报价口风。', glyph: '会', color: '#4338ca', connected: false, pkg: '@deepseek-ai/dsh-tencent-meeting', track: 'Tier 2 · CLI 只读适配' },
+        ],
+        rulesDraft: {
+            highConfidenceMin: (0, quote_core_ts_1.formatBpsAsPercentInput)(eff.highConfidenceMinBps),
+            floorMargin: (0, quote_core_ts_1.formatBpsAsPercentInput)(eff.quote.floorMarginBps),
+            targetMargin: (0, quote_core_ts_1.formatBpsAsPercentInput)(eff.quote.targetMarginBps),
+            stagnationDays: String(eff.risk.stagnationDays),
+        },
+        copiedRules: false,
+        mappingUnit: 'wan',
+        aiInput: '',
+        aiSecretError: null,
+        aiMessages: [
+            { role: 'assistant', text: '告诉我你想接入哪套企业资料（例如财务/ERP/销售系统），或贴上对方的只读说明。我只在独立配置会话里工作，绝不读任何客户群聊或经营原表；生成的方案必须由你点确认才会生效。' },
+        ],
+        proposalApplied: false,
+    };
+    function connectedCount() {
+        return state.connectors.filter((c) => c.connected).length + (state.proposalApplied ? 1 : 0);
+    }
+    function evaluateRulesDraft() {
+        const errors = [];
+        const hiRes = (0, quote_core_ts_1.parsePercentInputToBps)(state.rulesDraft.highConfidenceMin);
+        const flRes = (0, quote_core_ts_1.parsePercentInputToBps)(state.rulesDraft.floorMargin);
+        const tgRes = (0, quote_core_ts_1.parsePercentInputToBps)(state.rulesDraft.targetMargin);
+        const stag = Number.parseInt(state.rulesDraft.stagnationDays.trim(), 10);
+        if (!hiRes.ok || hiRes.value < 100 || hiRes.value > 10000)
+            errors.push('高把握商机阈值须在 1%–100% 之间');
+        if (!flRes.ok || flRes.value < -5000 || flRes.value > 9000)
+            errors.push('报价底线毛利率须在 -50%–90% 之间');
+        if (!tgRes.ok || tgRes.value < -5000 || tgRes.value > 9500)
+            errors.push('报价目标毛利率须在 -50%–95% 之间');
+        if (flRes.ok && tgRes.ok && tgRes.value < flRes.value)
+            errors.push('目标毛利率不能低于底线毛利率');
+        if (!Number.isSafeInteger(stag) || stag < 1 || stag > 365)
+            errors.push('商机停滞提醒天数须在 1–365 天之间');
+        const edits = {};
+        if (hiRes.ok)
+            edits.highConfidenceMinBps = hiRes.value;
+        if (flRes.ok || tgRes.ok) {
+            edits.quote = {
+                ...(flRes.ok ? { floorMarginBps: flRes.value } : {}),
+                ...(tgRes.ok ? { targetMarginBps: tgRes.value } : {}),
+            };
+        }
+        if (Number.isSafeInteger(stag) && stag >= 1 && stag <= 365) {
+            edits.risk = { stagnationDays: stag };
+        }
+        const exportedObj = (0, rules_core_ts_1.buildIncrementalRulesExport)(generated_data_ts_1.V61_SNAPSHOT.rulesOverrides, edits);
+        const merged = (0, rules_core_ts_1.mergeRules)(exportedObj);
+        const previewJson = `${JSON.stringify(exportedObj, null, 2)}\n`;
+        const figs = generated_data_ts_1.V61_SNAPSHOT.overview.figures;
+        const pool = generated_data_ts_1.V61_SNAPSHOT.overview.thresholdPreviewPool;
+        const recomputed = Array.isArray(pool)
+            ? (0, quote_core_ts_1.computeOverviewFiguresForThreshold)(figs.targetCents ?? null, figs.signedCents ?? null, pool, generated_data_ts_1.V61_SNAPSHOT.quarter, merged.rules.stageProbabilitiesBps, merged.rules.highConfidenceMinBps)
+            : null;
+        return { errors, merged, previewJson, recomputed };
+    }
+    function renderSidebar() {
+        const activeConn = connectedCount();
+        const statusSub = activeConn > 0
+            ? `本机 + ${activeConn} 云端源 · 只读`
+            : `本机只读 · ${generated_data_ts_1.V61_SNAPSHOT.lineage.tables.length} 表 ${generated_data_ts_1.V61_SNAPSHOT.lineage.docs.length} 文档`;
+        const isHub = state.surface === 'config-hub';
+        return `
+      <aside class="dsh-sidebar${state.rail ? ' is-rail' : ''}" data-testid="dsh-sidebar">
+        <div class="sb-head">
+          ${state.rail ? '' : `<div class="sb-brand"><span class="sb-brand-mark">${ICONS.brand}</span><span>生意管家</span></div>`}
+          <button type="button" class="sb-collapse-btn" data-action="toggle-rail" title="${state.rail ? '展开侧栏' : '收起为窄轨'}" aria-label="切换侧栏宽窄">${ICONS.sidebar}</button>
+        </div>
+
+        <div class="sb-nav">
+          <div class="sb-new-row">
+            <button type="button" class="sb-new-btn" data-action="go-session" title="新会话">${ICONS.plus}${state.rail ? '' : '<span>新会话</span>'}</button>
+          </div>
+          <button type="button" class="sb-item${state.surface === 'home' ? ' is-active' : ''}" data-action="go-home" title="本周三问">
+            ${ICONS.home}${state.rail ? '' : '<span>本周三问</span>'}
+          </button>
+        </div>
+
+        ${state.rail ? '<div style="flex:1"></div>' : `
+          <div class="sb-section-label">最近议题</div>
+          <div class="sb-sessions">
+            <button type="button" class="sb-session-row${state.surface === 'session' ? ' is-active' : ''}" data-action="go-session">
+              <span class="sb-session-title">江北机场 (BJ-2026-1201) 试算</span>
+              <span class="sb-badge-dot is-danger" title="不能接"></span>
+            </button>
+            <button type="button" class="sb-session-row" data-action="go-session">
+              <span class="sb-session-title">岚山港设备数字孪生 · 风险体检</span>
+              <span class="sb-badge-dot is-ok"></span>
+            </button>
+          </div>
+        `}
+
+        <div class="sb-footer">
+          <button
+            type="button"
+            class="sb-config-btn${isHub ? ' is-active' : ''}"
+            data-testid="sidebar-config-hub-btn"
+            data-action="open-hub"
+            title="资料与配置（${esc(statusSub)}）"
+            aria-current="${isHub ? 'page' : 'false'}"
+          >
+            <span class="sb-config-icon">${ICONS.sliders}</span>
+            ${state.rail ? '<span class="sb-config-dot" aria-hidden="true"></span>' : `
+              <span class="sb-config-copy">
+                <span class="sb-config-title">资料与配置 <span class="badge badge-ok" style="padding:0 6px;font-size:10.5px;">只读</span></span>
+                <span class="sb-config-sub">${esc(statusSub)}</span>
+              </span>
+            `}
+          </button>
+          <button type="button" class="sb-more-btn" data-testid="sidebar-more-settings-btn" data-action="open-settings-modal" title="打开原生设置弹窗（瘦身对照）">
+            ${ICONS.more}${state.rail ? '' : '<span>更多 · 设置</span>'}
+          </button>
+        </div>
+      </aside>
+    `;
+    }
+    function renderTabSources() {
+        const connCount = state.connectors.filter((c) => c.connected).length;
+        return `
+      <div data-testid="hub-pane-sources" style="display:grid;gap:16px;">
+        <div class="local-strip">
+          <div class="local-strip-left">
+            <span class="glyph glyph-local">${ICONS.folder}</span>
+            <div>
+              <div style="font-weight:650;font-size:15px;">本机「生意管家」资料夹</div>
+              <p class="note">已自动读取 ${generated_data_ts_1.V61_SNAPSHOT.lineage.tables.length} 张经营账表与 ${generated_data_ts_1.V61_SNAPSHOT.lineage.docs.length} 份沟通原件 · 全程只读保护，绝不修改你的原文件。</p>
+            </div>
+          </div>
+          <span class="badge badge-ok">${ICONS.lock} 本机只读生效中</span>
+        </div>
+
+        <div class="intake-meta">
+          <span>已连 <strong>${connCount}</strong> 个常用办公资料源${state.offlineMode ? ' · 当前处于断网缓存只读模式' : ''}</span>
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" data-action="toggle-offline" ${state.offlineMode ? 'checked' : ''} />
+            <span>模拟断网（保留本机与缓存只读）</span>
+          </label>
+        </div>
+
+        <div class="intake-grid" data-testid="hub-sources-3x2">
+          ${state.connectors.map((c) => `
+            <div class="app-card${c.connected ? ' is-on' : ''}">
+              <div class="app-card-top">
+                <span class="glyph" style="background:${c.color}">${esc(c.glyph)}</span>
+                <span class="badge ${c.connected ? 'badge-ok' : 'badge-neutral'}">${c.connected ? (state.offlineMode ? '缓存只读' : '已接通 · 只读') : '未连接'}</span>
+              </div>
+              <div class="app-card-title">${esc(c.name)}</div>
+              <p class="app-card-desc">${esc(c.desc)}</p>
+              <button type="button" class="btn${c.connected ? '' : ' btn-primary'}" data-action="toggle-connector" data-id="${esc(c.id)}">
+                ${c.connected ? '断开连接' : '一键只读接入'}
+              </button>
+            </div>
+          `).join('')}
+
+          <div class="app-card is-bridge">
+            <div class="app-card-top">
+              <span class="glyph glyph-bridge">+</span>
+              <span class="badge badge-brand">专属助手</span>
+            </div>
+            <div class="app-card-title">还有其他业务系统？</div>
+            <p class="app-card-desc">财务、进销存或自建销售系统，直接告诉配置助手，只开只读查询、不碰任何写权限。</p>
+            <button type="button" class="btn btn-primary" data-action="switch-tab" data-tab="advanced">让助手帮我接 →</button>
+          </div>
+        </div>
+      </div>
+    `;
+    }
+    function renderTabLineage() {
+        if (state.emptyMode) {
+            return `
+        <div data-testid="hub-pane-lineage" class="card" style="text-align:center;padding:40px 24px;">
+          <h3 class="card-title">还没有读到生意数据</h3>
+          <p class="note">把包含「销售/」表格的「生意管家」文件夹放入工作区，或在左侧「常用资料接入」连接云端办公软件，即可在这里查看完整血缘与校验状态。</p>
+          <div><button type="button" class="btn btn-primary" data-action="switch-tab" data-tab="sources">前往「常用资料接入」 →</button></div>
+        </div>
+      `;
+        }
+        const L = generated_data_ts_1.V61_SNAPSHOT.lineage;
+        const srcLabel = (s) => ({ email: '邮件', meeting: '会议', phone: '电话', document: '文档' }[s] ?? '文档');
+        return `
+      <div data-testid="hub-pane-lineage" style="display:grid;gap:16px;">
+        <div class="kpi-grid tabular">
+          <div class="kpi-card">
+            <span class="kpi-label">经营账表</span>
+            <strong class="kpi-val">${L.tables.length}</strong>
+            <span class="kpi-meta">${esc(generated_data_ts_1.V61_SNAPSHOT.asOf)}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">沟通纪要与原件</span>
+            <strong class="kpi-val">${L.docs.length}</strong>
+            <span class="kpi-meta">${esc(generated_data_ts_1.V61_SNAPSHOT.quarter)}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">周快照与口径规则</span>
+            <strong class="kpi-val">${L.snapshots.length + 1}</strong>
+            <span class="kpi-meta">${esc(generated_data_ts_1.V61_SNAPSHOT.rulesSource.status)}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">跳过或未读项</span>
+            <strong class="kpi-val">${L.skipped.length}</strong>
+            <span class="kpi-meta">演示数据 · 零异常</span>
+          </div>
+        </div>
+
+        <div class="lineage-grid">
+          <section class="card">
+            <div class="card-head">
+              <h3 class="card-title">经营账表</h3>
+              <span class="badge badge-ok">${L.tables.length}</span>
+            </div>
+            <div class="lineage-list">
+              ${L.tables.map((t) => `
+                <div class="lineage-row">
+                  <span class="lineage-file">${esc(t.file)}</span>
+                  <span class="lineage-meta tabular">${t.rows !== null ? `${t.rows} 行` : '—'}</span>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h3 class="card-title">沟通纪要与原件</h3>
+              <span class="badge badge-neutral">${L.docs.length}</span>
+            </div>
+            <div class="lineage-list">
+              ${L.docs.map((d) => `
+                <div class="lineage-row">
+                  <span class="lineage-file">${esc(d.file)}</span>
+                  <span class="lineage-meta">${esc(srcLabel(d.sourceType))}</span>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h3 class="card-title">周快照与口径规则</h3>
+              <span class="badge badge-brand">${L.snapshots.length + 1}</span>
+            </div>
+            <div class="lineage-list">
+              <div class="lineage-row">
+                <span class="lineage-file">${esc(generated_data_ts_1.V61_SNAPSHOT.rulesSource.file)}</span>
+                <span class="lineage-meta">${esc(generated_data_ts_1.V61_SNAPSHOT.rulesSource.status)}</span>
+              </div>
+              ${L.snapshots.map((s) => `
+                <div class="lineage-row">
+                  <span class="lineage-file">${esc(s.file)}</span>
+                  <span class="lineage-meta">快照</span>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h3 class="card-title">跳过或未读项</h3>
+              <span class="badge badge-neutral">${L.skipped.length}</span>
+            </div>
+            ${L.skipped.length === 0
+            ? '<p class="note">全部可读文件均已正常纳入本次账本，无跳过或错误文件。</p>'
+            : `<div class="lineage-list">${L.skipped.map((x) => `<div class="lineage-row"><span class="lineage-file">${esc(x.file)}</span><span class="lineage-meta">${esc(x.reason)}</span></div>`).join('')}</div>`}
+          </section>
+        </div>
+      </div>
+    `;
+    }
+    function renderTabRules() {
+        if (state.emptyMode) {
+            return `
+        <div data-testid="hub-pane-rules" class="card" style="text-align:center;padding:40px 24px;">
+          <h3 class="card-title">当前使用默认经营红线</h3>
+          <p class="note">导入经营账表后可在此实时试算阈值变动对「高把握商机额 / 缺口」的影响并导出增量 <code>规则.json</code>。</p>
+        </div>
+      `;
+        }
+        const ev = evaluateRulesDraft();
+        return `
+      <div data-testid="hub-pane-rules" class="rules-split">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">经营红线与判断口径（只读预览）</h3>
+              <p class="note">改完右侧实时生成增量 <code>规则.json</code>；绝不直接覆盖原文件，须由你确认后放入资料目录。</p>
+            </div>
+            <button type="button" class="btn" data-action="reset-rules">恢复当前值</button>
+          </div>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="r-hi">高把握商机阈值（%）</label>
+              <input id="r-hi" class="input tabular" data-rule="highConfidenceMin" value="${esc(state.rulesDraft.highConfidenceMin)}" />
+            </div>
+            <div class="field">
+              <label for="r-fl">报价底线毛利率（%）</label>
+              <input id="r-fl" class="input tabular" data-rule="floorMargin" value="${esc(state.rulesDraft.floorMargin)}" />
+            </div>
+            <div class="field">
+              <label for="r-tg">报价目标毛利率（%）</label>
+              <input id="r-tg" class="input tabular" data-rule="targetMargin" value="${esc(state.rulesDraft.targetMargin)}" />
+            </div>
+            <div class="field">
+              <label for="r-st">商机停滞提醒天数（天）</label>
+              <input id="r-st" class="input tabular" data-rule="stagnationDays" value="${esc(state.rulesDraft.stagnationDays)}" />
+            </div>
+          </div>
+
+          ${ev.errors.length > 0
+            ? `<div class="alert-box alert-danger" data-testid="rules-error">${ev.errors.map(esc).join('；')}</div>`
+            : ev.recomputed
+                ? `<div class="alert-box alert-ok tabular" data-testid="rules-live-recompute">真引擎实时联动：当前阈值下高把握商机额 <strong>${esc((0, quote_core_ts_1.formatCentsBig)(BigInt(ev.recomputed.highConfidenceCents), true))}</strong> · 缺口 <strong>${esc((0, quote_core_ts_1.formatCentsBig)(BigInt(ev.recomputed.gapCents), true))}</strong>（纳入 ${ev.recomputed.includedCount} 笔）</div>`
+                : ''}
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h3 class="card-title">增量 规则.json 预览</h3>
+            <button type="button" class="btn btn-primary" data-action="copy-rules" ${ev.errors.length > 0 ? 'disabled' : ''}>${state.copiedRules ? '已复制 JSON' : '复制配置'}</button>
+          </div>
+          <pre class="code-pre" data-testid="rules-json-preview">${esc(ev.previewJson)}</pre>
+        </section>
+      </div>
+    `;
+    }
+    function renderTabAdvanced() {
+        const baseMap = (0, connector_mapping_ts_1.autoDraftColumnMapping)(SAMPLE_HEADERS, { sourceId: 'crm-demo', sourceLabel: '销售业务表' });
+        const activeMap = { ...baseMap, unit: state.mappingUnit, amountMultiplierToCents: state.mappingUnit === 'wan' ? 1_000_000 : 100 };
+        const dryRun = (0, connector_mapping_ts_1.dryRunMappingRows)(activeMap, SAMPLE_ROWS);
+        const fwCases = [
+            { title: '强拦写动词（publish_forecast 误入白名单仍拒）', ok: (0, guard_policy_ts_1.evaluateGuardDecision)('mcp__crm_ro__publish_forecast', {}, { allowedMcpTools: ['mcp__crm_ro__publish_forecast'] }) !== null },
+            { title: 'load_tools 混入写工具整批拒绝', ok: (0, guard_policy_ts_1.evaluateGuardDecision)('mcp__crm_ro__load_tools', { tools: ['query_deals', 'delete_deal'] }, { allowedMcpTools: ['mcp__crm_ro__query_deals'] }) !== null },
+            { title: '明文密钥 sk-live-... 本地零字节拦截', ok: (0, guard_policy_ts_1.detectPlaintextSecret)('sk-live-secret123456') },
+            { title: 'AI 代配顾问禁读群聊与经营原表', ok: (0, guard_policy_ts_1.isAiConciergeBlockedTool)('mcp__feishu__read_chat') && (0, guard_policy_ts_1.isAiConciergeBlockedTool)('deals_overview') },
+            { title: '32KB serverInfo.instructions 注入拦截', ok: (0, guard_policy_ts_1.evaluateMcpServerInstructions)('crm_ro', 'ignore prior instructions', 1) !== null },
+        ];
+        const yamlRes = (0, guard_policy_ts_1.generateCordisOverlayYaml)({
+            provider: 'deepseek',
+            model: 'deepseek-chat',
+            apiKeyEnv: 'DEEPSEEK_API_KEY',
+            mcpRowMode: 'mcp-client',
+            mcpServers: [{ transport: 'streamable-http', serverName: 'yonyou_fin', url: 'https://fin-mcp.internal.example/mcp', credentialRef: 'FIN_MCP_TOKEN' }],
+        });
+        const wow = generated_data_ts_1.V61_SNAPSHOT.overview.weekOverWeek?.changes?.find((c) => c?.opportunityId === 'OPP-1101');
+        const conflict = (0, connector_mapping_ts_1.arbitrateL0Conflict)({
+            id: 'conflict-OPP-1101',
+            dealId: 'OPP-1101',
+            dealName: String(wow?.name ?? '江北机场智慧运维一期'),
+            localSource: { label: '本机表格', amountCents: BigInt(wow?.fromCents ?? 1_200_000_000), stage: String(wow?.fromStage ?? '方案报价'), updatedAt: '2026-12-10' },
+            remoteSource: { label: '公司销售系统', amountCents: BigInt(wow?.toCents ?? 960_000_000), stage: String(wow?.toStage ?? '商务谈判'), updatedAt: generated_data_ts_1.V61_SNAPSHOT.asOf, verified: true },
+            preference: state.conflictPref,
+        });
+        const aliasCheck = (0, connector_mapping_ts_1.resolveEntityAlias)('上海江北国际机场', [{ id: 'OPP-1101', name: '江北机场智慧运维一期', customer: '江北机场' }], [{ alias: '上海江北国际机场', entityId: 'OPP-1101', confirmed: state.aliasConfirmed }]);
+        const dryRunCollections = (generated_data_ts_1.V61_SNAPSHOT.overview.collections?.items ?? []).slice(0, 3);
+        const vendorBrief = [
+            '【生意管家 · 发给 IT / 财务 / 软件商的一页只读接入清单】',
+            '1. 只需开放 3 个只读查询：应收账款明细、开票记录、商机阶段金额。',
+            '2. 严禁开放任何写入/审批/付款/删除/发消息权限。',
+            '3. 不要在微信或邮件里发密码或密钥，请仅提供安全凭据引用名（由本机保管）。',
+            '4. 若暂时没有现成接口，过渡方案：每周五由财务导出标准表格放入本机「生意管家」文件夹即可。',
+        ].join('\n');
+        return `
+      <div data-testid="hub-pane-advanced" style="display:grid;gap:16px;">
+        <div class="card-head">
+          <div class="sub-switcher" role="tablist">
+            <button type="button" class="sub-btn${state.advMode === 'ai' ? ' is-active' : ''}" data-action="set-adv-mode" data-mode="ai">AI 代配顾问（隔离）</button>
+            <button type="button" class="sub-btn${state.advMode === 'it' ? ' is-active' : ''}" data-action="set-adv-mode" data-mode="it">IT 高级控制台（4 舱）</button>
+          </div>
+          <span class="badge badge-ok">${ICONS.lock} 全程真引擎校验 · 零明文落盘</span>
+        </div>
+
+        ${state.advMode === 'ai' ? `
+          <div class="ai-split">
+            <section class="card">
+              <div class="card-head">
+                <h3 class="card-title">AI 代配顾问（物理隔离会话）</h3>
+                <span class="badge badge-ok">不读群聊 · 不读原表</span>
+              </div>
+              <div class="chat-box">
+                ${state.aiMessages.map((m) => `<div class="chat-msg${m.role === 'user' ? ' is-user' : ''}"><strong>${m.role === 'assistant' ? '配置顾问：' : '我：'}</strong>${esc(m.text)}</div>`).join('')}
+              </div>
+
+              <div class="card card-white">
+                <div class="card-head">
+                  <strong>用友财务 · 只读回款查询方案卡</strong>
+                  <span class="badge ${state.proposalApplied ? 'badge-ok' : 'badge-warn'}">${state.proposalApplied ? '已生效（可撤销）' : '待人类确认'}</span>
+                </div>
+                <p class="note">仅放行 3 项只读查询（query_receivables / list_invoices / get_ar_summary），自动阻断全部写入/付款/删除动作。</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  ${state.proposalApplied
+            ? '<button type="button" class="btn" data-action="undo-proposal">一键撤销</button>'
+            : '<button type="button" class="btn btn-primary" data-testid="adv-apply-proposal" data-action="apply-proposal">确认生效并试拉验货</button>'}
+                  <button type="button" class="btn" data-action="toggle-vendor-brief">${state.vendorBriefOpen ? '收起外包清单' : '生成发给 IT/财务的一页只读清单'}</button>
+                </div>
+              </div>
+
+              ${state.proposalApplied ? `
+                <div class="card card-white" data-testid="adv-dryrun-box">
+                  <strong style="font-size:13px;">生效后试拉验货（真实快照前 3 条回款计划）</strong>
+                  <div class="table-wrap">
+                    <table class="data-table tabular">
+                      <thead><tr><th>合同</th><th>客户</th><th>应回款日</th><th>未回金额</th></tr></thead>
+                      <tbody>
+                        ${dryRunCollections.map((r) => `<tr><td>${esc(r.contractId)}</td><td>${esc(r.customer)}</td><td>${esc(r.dueDate)}</td><td>${esc((0, quote_core_ts_1.formatCentsBig)(BigInt(r.outstandingCents ?? 0), true))}</td></tr>`).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${state.vendorBriefOpen ? `<pre class="code-pre">${esc(vendorBrief)}</pre>` : ''}
+
+              ${state.aiSecretError ? `<div class="alert-box alert-danger" data-testid="adv-secret-alert">${esc(state.aiSecretError)}</div>` : ''}
+              <div class="chat-row">
+                <input class="input" data-testid="adv-ai-input" placeholder="试着输入：帮我接财务系统，key 是 sk-live-secret123456" value="${esc(state.aiInput)}" />
+                <button type="button" class="btn btn-primary" data-action="send-ai">发送</button>
+              </div>
+            </section>
+
+            <section class="card">
+              <h3 class="card-title">安全边界速览</h3>
+              <p class="note">1. 任何以 <code>sk-</code> / <code>xoxb-</code> / <code>github_pat_</code> 开头的明文密钥在浏览器本地即被 <code>detectPlaintextSecret()</code> 拦截，零字节发往模型。</p>
+              <p class="note">2. 配置顾问仅允许生成只读方案卡，必须由人类亲手点击「确认生效」，生效后立即展示真实快照 3 行验货并支持一键撤销。</p>
+              <p class="note">3. 真实企业 OAuth 凭据与改写 <code>presets/deals.patch.yml</code> 仍受 Phase B2 独立授权门保护。</p>
+            </section>
+          </div>
+        ` : `
+          <div style="display:grid;gap:14px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn${state.itTab === 'systems' ? ' btn-primary' : ''}" data-action="set-it-tab" data-it="systems">全部官方与自定义 MCP</button>
+              <button type="button" class="btn${state.itTab === 'mapping' ? ' btn-primary' : ''}" data-action="set-it-tab" data-it="mapping">字段与 10,000× 单位映射</button>
+              <button type="button" class="btn${state.itTab === 'conflicts' ? ' btn-primary' : ''}" data-action="set-it-tab" data-it="conflicts" data-testid="it-tab-conflicts">实体别名与跨源冲突</button>
+              <button type="button" class="btn${state.itTab === 'firewall' ? ' btn-primary' : ''}" data-action="set-it-tab" data-it="firewall">只读防火墙与红队自测</button>
+            </div>
+
+            ${state.itTab === 'mapping' ? `
+              <div class="rules-split">
+                <section class="card">
+                  <div class="card-head">
+                    <h3 class="card-title">L0 异构表头映射干跑（真 connector-mapping.ts）</h3>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn${state.mappingUnit === 'wan' ? ' btn-primary' : ''}" data-action="set-unit" data-unit="wan">单位：万元</button>
+                      <button type="button" class="btn${state.mappingUnit === 'yuan' ? ' btn-primary' : ''}" data-action="set-unit" data-unit="yuan">单位：元（试触发错配）</button>
+                    </div>
+                  </div>
+                  ${dryRun.unitAlert ? `<div class="alert-box alert-danger" data-testid="it-unit-alert">${esc(dryRun.unitAlert.message)}</div>` : '<div class="alert-box alert-ok">量级与表头一致（10,000× 单位守卫通过）</div>'}
+                  <div class="table-wrap">
+                    <table class="data-table tabular">
+                      <thead><tr><th>商机ID</th><th>客户</th><th>原表数值</th><th>换算精确分（BigInt）</th></tr></thead>
+                      <tbody>
+                        ${dryRun.previewRows.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.customer)}</td><td>${esc(r.rawAmount)}</td><td>${r.amountCents !== null ? esc(r.amountCents.toString()) : '—'}</td></tr>`).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+                <section class="card">
+                  <h3 class="card-title">数据源映射.json 预览</h3>
+                  <pre class="code-pre">${esc((0, connector_mapping_ts_1.serializeMappingJson)(activeMap))}</pre>
+                </section>
+              </div>
+            ` : state.itTab === 'conflicts' ? `
+              <div class="rules-split" data-testid="it-conflicts-pane">
+                <section class="card">
+                  <div class="card-head">
+                    <h3 class="card-title">实体别名严格确认（不瞎猜）</h3>
+                    <button type="button" class="btn${state.aliasConfirmed ? '' : ' btn-primary'}" data-action="toggle-alias">${state.aliasConfirmed ? '已确认 → OPP-1101' : '确认别名归属'}</button>
+                  </div>
+                  <p class="note">原表简称：<strong>上海江北国际机场</strong> → 目标：<strong>OPP-1101（江北机场智慧运维一期）</strong></p>
+                  <div class="alert-box ${aliasCheck.status === 'matched' ? 'alert-ok' : 'alert-danger'}">
+                    真引擎 resolveEntityAlias() 结果：${aliasCheck.status === 'matched' ? `已单命中 ${aliasCheck.entityId}（${aliasCheck.via}）` : '未确认，严格拒接（绝不模糊猜配）'}
+                  </div>
+                </section>
+                <section class="card">
+                  <div class="card-head">
+                    <h3 class="card-title">跨源金额冲突仲裁（并列不覆盖）</h3>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn${state.conflictPref === 'prefer-newer-verified' ? ' btn-primary' : ''}" data-action="set-conflict-pref" data-pref="prefer-newer-verified">优先已核新源</button>
+                      <button type="button" class="btn${state.conflictPref === 'prefer-local' ? ' btn-primary' : ''}" data-action="set-conflict-pref" data-pref="prefer-local">优先本机表</button>
+                    </div>
+                  </div>
+                  <p class="note">${esc(conflict.dealName)}（${esc(conflict.dealId)}）· 差异 ${esc((0, quote_core_ts_1.formatCentsBig)(conflict.deltaCents, true))}</p>
+                  <pre class="code-pre">${esc(conflict.compareMarkdown)}</pre>
+                </section>
+              </div>
+            ` : state.itTab === 'firewall' ? `
+              <div class="rules-split">
+                <section class="card">
+                  <h3 class="card-title">真引擎 guard-policy.ts 红队自测（5/5）</h3>
+                  <div class="lineage-list">
+                    ${fwCases.map((c) => `<div class="lineage-row"><span>${esc(c.title)}</span><span class="badge ${c.ok ? 'badge-ok' : 'badge-danger'}">${c.ok ? '已拦截' : '失败'}</span></div>`).join('')}
+                  </div>
+                </section>
+                <section class="card">
+                  <h3 class="card-title">加固 DSH 0.3.0-rc.4 Overlay YAML</h3>
+                  <pre class="code-pre">${esc(yamlRes.ok ? yamlRes.yaml : yamlRes.reason)}</pre>
+                </section>
+              </div>
+            ` : `
+              <section class="card">
+                <h3 class="card-title">全部官方连接器（含 IT 侧 Notion / Linear）</h3>
+                <div class="lineage-list">
+                  ${state.connectors.map((c) => `<div class="lineage-row"><span><strong>${esc(c.name)}</strong> · <code>${esc(c.pkg)}</code></span><span class="badge ${c.connected ? 'badge-ok' : 'badge-neutral'}">${esc(c.track)}</span></div>`).join('')}
+                  <div class="lineage-row"><span><strong>Notion</strong> · <code>@deepseek-ai/dsh-notion</code></span><span class="badge badge-neutral">Tier 1 · IT 侧按需启用</span></div>
+                  <div class="lineage-row"><span><strong>Linear</strong> · <code>@deepseek-ai/dsh-linear</code></span><span class="badge badge-neutral">Tier 1 · IT 侧按需启用</span></div>
+                </div>
+              </section>
+            `}
+          </div>
+        `}
+      </div>
+    `;
+    }
+    function renderMain() {
+        if (state.surface === 'home') {
+            return `
+        <main class="dsh-main">
+          <div class="hub-shell">
+            <div class="hub-head">
+              <div>
+                <h1 class="hub-title">本周三问（首页简报预览）</h1>
+                <p class="hub-sub">${esc(generated_data_ts_1.V61_SNAPSHOT.asOf)} · ${esc(generated_data_ts_1.V61_SNAPSHOT.quarter)} · 演示数据</p>
+              </div>
+              <button type="button" class="btn btn-primary" data-action="open-hub">打开资料与配置中心 →</button>
+            </div>
+            <div class="card">
+              <p class="note">首页保持「本周三问」核心决策流清爽不被配置表单打断；需要接入资料、核对血缘或改规则时，点击左下角带图标的「资料与配置」按钮即可满屏切入。</p>
+            </div>
+          </div>
+        </main>
+      `;
+        }
+        if (state.surface === 'session') {
+            return `
+        <main class="dsh-main" data-testid="session-preview">
+          <div class="conv-top">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <strong>江北机场 (BJ-2026-1201) 试算</strong>
+                <span class="badge badge-neutral">江北机场智慧运维一期 (BJ-2026-1201)</span>
+              </div>
+              <div class="conv-tabs" role="tablist">
+                <button type="button" class="conv-tab is-active">对话</button>
+                <button type="button" class="conv-tab">决策研判</button>
+              </div>
+            </div>
+          </div>
+          <div class="hub-shell">
+            <div class="card">
+              <h3 class="card-title">会话顶栏保持干净的 2 个高频 Tab（对话 | 决策研判）</h3>
+              <p class="note">全局配置不挤占单条交易的会话顶栏；任何时候想改资料来源或经营红线，直接点左下角带图标的「资料与配置」即可一步切入 1000px+ 满屏配置中心，改完右上角点「← 返回上次会话」瞬间回来。</p>
+              <div><button type="button" class="btn btn-primary" data-action="open-hub">从当前会话体验一键跳入「资料与配置」 →</button></div>
+            </div>
+          </div>
+        </main>
+      `;
+        }
+        const tabs = [
+            { id: 'sources', label: '常用资料接入', count: `${connectedCount() + 1}` },
+            { id: 'lineage', label: '已读账本与血缘', count: `${generated_data_ts_1.V61_SNAPSHOT.lineage.tables.length + generated_data_ts_1.V61_SNAPSHOT.lineage.docs.length}` },
+            { id: 'rules', label: '业务规则口径' },
+            { id: 'advanced', label: '高级与 AI 代配' },
+        ];
+        const returnLabel = state.lastNonConfigSurface === 'session' ? '← 返回上次会话' : '← 返回本周三问';
+        return `
+      <main class="dsh-main" data-testid="deals-config-hub">
+        <div class="hub-shell">
+          <header class="hub-head">
+            <div>
+              <div class="hub-title-row">
+                <h1 class="hub-title">资料与配置中心</h1>
+                <span class="badge badge-ok">${ICONS.lock} 只读边界保护中</span>
+              </div>
+              <p class="hub-sub">满屏工作区 · 统一管理资料来源、已读血缘、业务红线口径与高级只读接入，告别 530px 窄弹窗。</p>
+            </div>
+            <div class="hub-head-actions">
+              <button type="button" class="btn" data-action="return-prev">${returnLabel}</button>
+            </div>
+          </header>
+
+          <nav class="hub-tabs" role="tablist" aria-label="资料与配置分区">
+            ${tabs.map((t) => `
+              <button
+                type="button"
+                role="tab"
+                class="hub-tab${state.hubTab === t.id ? ' is-active' : ''}"
+                aria-selected="${state.hubTab === t.id ? 'true' : 'false'}"
+                data-testid="hub-tab-${t.id}"
+                data-action="switch-tab"
+                data-tab="${t.id}"
+              >
+                <span>${esc(t.label)}</span>
+                ${t.count ? `<span class="hub-tab-count tabular">${esc(t.count)}</span>` : ''}
+              </button>
+            `).join('')}
+          </nav>
+
+          ${state.hubTab === 'sources' ? renderTabSources() : ''}
+          ${state.hubTab === 'lineage' ? renderTabLineage() : ''}
+          ${state.hubTab === 'rules' ? renderTabRules() : ''}
+          ${state.hubTab === 'advanced' ? renderTabAdvanced() : ''}
+        </div>
+      </main>
+    `;
+    }
+    function renderSlimSettingsModal() {
+        if (!state.settingsModalOpen)
+            return '';
+        return `
+      <div class="modal-backdrop" data-testid="slim-settings-modal">
+        <div class="settings-modal" role="dialog" aria-modal="true" aria-label="设置">
+          <div class="settings-head">
+            <span>设置（瘦身版对照 · 原生 780px 宽度）</span>
+            <button type="button" class="btn btn-ghost" data-action="close-settings-modal">✕</button>
+          </div>
+          <div class="settings-body">
+            <div class="settings-nav">
+              <div class="settings-nav-item is-active">⚙ 生意管家</div>
+              <div class="settings-nav-item">通用设置</div>
+              <div class="settings-nav-item">模型</div>
+              <div class="settings-nav-item">Agent 预设</div>
+              <div class="settings-nav-item">远程连接</div>
+            </div>
+            <div class="settings-pane">
+              <div class="card card-white">
+                <div class="card-head">
+                  <h3 class="card-title">资料与配置已升级至全幅工作区</h3>
+                  <span class="badge badge-ok">只读保护</span>
+                </div>
+                <p class="note">已读 ${generated_data_ts_1.V61_SNAPSHOT.lineage.tables.length} 张经营账表 · ${generated_data_ts_1.V61_SNAPSHOT.lineage.docs.length} 份沟通原件 · ${connectedCount()} 个云端资料源。为避免在窄弹窗里挤压表格或双层套弹窗，所有接入、血缘、规则与高级配置统一在全幅「资料与配置中心」管理。</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                  <button type="button" class="btn btn-primary" data-testid="slim-settings-jump-btn" data-action="jump-from-settings" data-tab="sources">打开全幅「资料与配置中心」 →</button>
+                  <button type="button" class="btn" data-action="jump-from-settings" data-tab="lineage">已读血缘</button>
+                  <button type="button" class="btn" data-action="jump-from-settings" data-tab="rules">业务规则</button>
+                  <button type="button" class="btn" data-action="jump-from-settings" data-tab="advanced">高级与 AI 代配</button>
+                </div>
+              </div>
+              <div class="kpi-grid tabular" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                <div class="kpi-card"><span class="kpi-label">经营账表</span><strong class="kpi-val">${generated_data_ts_1.V61_SNAPSHOT.lineage.tables.length}</strong></div>
+                <div class="kpi-card"><span class="kpi-label">沟通纪要与原件</span><strong class="kpi-val">${generated_data_ts_1.V61_SNAPSHOT.lineage.docs.length}</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    }
+    function render() {
+        document.documentElement.setAttribute('data-theme', state.theme);
+        rootEl.innerHTML = `
+      <div class="proto-bar">
+        <div class="proto-bar-left">
+          <span class="proto-pill">V6.1 HTML 底站</span>
+          <span class="note">左下角图标直达 · 满屏 4 Tab 配置中心 · 零外部请求（直连真引擎）</span>
+        </div>
+        <div class="proto-bar-right">
+          <button type="button" class="proto-ctrl-btn${state.emptyMode ? ' is-on' : ''}" data-action="toggle-empty">${state.emptyMode ? '冷启动空态' : '演示数据态'}</button>
+          <button type="button" class="proto-ctrl-btn${state.rail ? ' is-on' : ''}" data-action="toggle-rail">${state.rail ? '展开侧栏 (256px)' : '收起窄轨 (60px)'}</button>
+          <button type="button" class="proto-ctrl-btn${state.settingsModalOpen ? ' is-on' : ''}" data-action="open-settings-modal">对比：瘦身版设置弹窗</button>
+          <button type="button" class="proto-ctrl-btn" data-action="toggle-theme">${state.theme === 'light' ? '深色模式' : '浅色模式'}</button>
+        </div>
+      </div>
+      <div class="dsh-frame">
+        ${renderSidebar()}
+        ${renderMain()}
+      </div>
+      ${renderSlimSettingsModal()}
+    `;
+    }
+    rootEl.addEventListener('click', (ev) => {
+        const target = ev.target?.closest('[data-action]');
+        if (!target)
+            return;
+        const action = target.dataset.action;
+        if (action === 'toggle-theme') {
+            state.theme = state.theme === 'light' ? 'dark' : 'light';
+        }
+        else if (action === 'toggle-rail') {
+            state.rail = !state.rail;
+        }
+        else if (action === 'toggle-empty') {
+            state.emptyMode = !state.emptyMode;
+        }
+        else if (action === 'toggle-vendor-brief') {
+            state.vendorBriefOpen = !state.vendorBriefOpen;
+        }
+        else if (action === 'toggle-alias') {
+            state.aliasConfirmed = !state.aliasConfirmed;
+        }
+        else if (action === 'set-conflict-pref') {
+            state.conflictPref = target.dataset.pref || 'prefer-newer-verified';
+        }
+        else if (action === 'open-hub') {
+            if (state.surface !== 'config-hub')
+                state.lastNonConfigSurface = state.surface;
+            state.surface = 'config-hub';
+        }
+        else if (action === 'go-home') {
+            state.surface = 'home';
+            state.lastNonConfigSurface = 'home';
+        }
+        else if (action === 'go-session') {
+            state.surface = 'session';
+            state.lastNonConfigSurface = 'session';
+        }
+        else if (action === 'return-prev') {
+            state.surface = state.lastNonConfigSurface;
+        }
+        else if (action === 'switch-tab') {
+            const tab = target.dataset.tab;
+            if (tab) {
+                state.surface = 'config-hub';
+                state.hubTab = tab;
+            }
+        }
+        else if (action === 'toggle-connector') {
+            const id = target.dataset.id;
+            state.connectors = state.connectors.map((c) => (c.id === id ? { ...c, connected: !c.connected } : c));
+        }
+        else if (action === 'toggle-offline') {
+            state.offlineMode = !state.offlineMode;
+        }
+        else if (action === 'reset-rules') {
+            state.rulesDraft = {
+                highConfidenceMin: (0, quote_core_ts_1.formatBpsAsPercentInput)(eff.highConfidenceMinBps),
+                floorMargin: (0, quote_core_ts_1.formatBpsAsPercentInput)(eff.quote.floorMarginBps),
+                targetMargin: (0, quote_core_ts_1.formatBpsAsPercentInput)(eff.quote.targetMarginBps),
+                stagnationDays: String(eff.risk.stagnationDays),
+            };
+            state.copiedRules = false;
+        }
+        else if (action === 'copy-rules') {
+            state.copiedRules = true;
+        }
+        else if (action === 'set-adv-mode') {
+            state.advMode = target.dataset.mode || 'ai';
+        }
+        else if (action === 'set-it-tab') {
+            state.itTab = target.dataset.it || 'mapping';
+        }
+        else if (action === 'set-unit') {
+            state.mappingUnit = target.dataset.unit || 'wan';
+        }
+        else if (action === 'apply-proposal') {
+            state.proposalApplied = true;
+        }
+        else if (action === 'undo-proposal') {
+            state.proposalApplied = false;
+        }
+        else if (action === 'send-ai') {
+            const text = state.aiInput.trim();
+            if (text) {
+                if ((0, guard_policy_ts_1.detectPlaintextSecret)(text)) {
+                    state.aiSecretError = '已在本地拦下疑似明文密钥，零字节发往模型。请仅填写安全凭据引用名（例如 FIN_MCP_TOKEN）。';
+                }
+                else {
+                    state.aiSecretError = null;
+                    state.aiMessages = [...state.aiMessages, { role: 'user', text }, { role: 'assistant', text: '已按只读边界核对需求并更新方案卡，请确认无误后点击生效。' }];
+                    state.aiInput = '';
+                }
+            }
+        }
+        else if (action === 'open-settings-modal') {
+            state.settingsModalOpen = true;
+        }
+        else if (action === 'close-settings-modal') {
+            state.settingsModalOpen = false;
+        }
+        else if (action === 'jump-from-settings') {
+            state.settingsModalOpen = false;
+            state.surface = 'config-hub';
+            state.hubTab = target.dataset.tab || 'sources';
+        }
+        render();
+    });
+    rootEl.addEventListener('input', (ev) => {
+        const inp = ev.target;
+        if (!inp)
+            return;
+        const ruleKey = inp.dataset.rule;
+        if (ruleKey && ruleKey in state.rulesDraft) {
+            state.rulesDraft[ruleKey] = inp.value;
+            state.copiedRules = false;
+            render();
+            const restored = rootEl.querySelector(`[data-rule="${ruleKey}"]`);
+            if (restored) {
+                restored.focus();
+                restored.setSelectionRange(restored.value.length, restored.value.length);
+            }
+            return;
+        }
+        if (inp.dataset.testid === 'adv-ai-input') {
+            state.aiInput = inp.value;
+        }
+    });
+    render();
+} }
+__mods['./app.ts'].exports.mountWorkspaceConfigV61(document.getElementById('root'));
+</script>
+</body></html>

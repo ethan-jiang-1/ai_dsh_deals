@@ -31,6 +31,8 @@ const SIGNATURE_FILES = [
   '财务/应收对账.csv',
   '财务/应收对账.xlsx',
   '原始资料/L1/来源状态.json',
+  '数据源映射.json',
+  'readonly-guard-policy.json',
 ]
 
 export function computeLedgerSignature(

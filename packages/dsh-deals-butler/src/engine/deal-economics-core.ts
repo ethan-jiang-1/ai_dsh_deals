@@ -1,0 +1,1653 @@
+/**
+ * V6.1 Adaptive Deal Economics Core (Pure Zero-Dep BigInt Math Only):
+ * - 6 closed orthogonal commercial archetypes:
+ *   1. fixed-delivery (100% delegates to quote-core.ts)
+ *   2. trade-epc (BOM, net VAT reconciliation, rebate lock, chronological cashflow)
+ *   3. recurring-saas (payback months, locked term contribution, real billing frequency cashflow)
+ *   4. time-material (multi-role person-months, scaleBps, idle gross-up, billing financing)
+ *   5. milestone-mfg (scrap-guarded unit cost, ex-VAT NRE, orderQty-invariant break-even MOQ)
+ *   6. composite (recursive real #1-#5 sub-packages + discontinuity-free lock gating)
+ *      & general-fallback (strict anti-self-deception: critical unknowns stay 待核实)
+ * - Strictly ZERO UI prose, ZERO Chinese UI sentences, ZERO Node built-ins.
+ */
+import {
+  SANDBOX_INPUT_BOUNDS,
+  evaluateQuoteSandbox,
+  type HistoryBaseline,
+  type QuoteCalcInput,
+  type QuoteRules,
+  type SandboxEvaluation,
+  type SandboxPatch,
+} from './quote-core.ts'
+import { DEFAULT_RULES } from './rules-core.ts'
+import {
+  assertBoolean,
+  assertSafeInt,
+  capitalCostBig,
+  ceilDivBig,
+  marginBpsBig,
+  mulDivRoundBig,
+  roundedDivBig,
+  stripVatBig,
+  vatSurchargeBig,
+} from './deal-finance-core.ts'
+
+export const DEAL_ARCHETYPE_IDS = Object.freeze([
+  'fixed-delivery',
+  'trade-epc',
+  'recurring-saas',
+  'time-material',
+  'milestone-mfg',
+  'composite',
+  'general-fallback',
+] as const)
+
+export type DealArchetypeId = (typeof DEAL_ARCHETYPE_IDS)[number]
+export type LeafArchetypeId = Exclude<DealArchetypeId, 'composite'>
+export type DealVerdict = '能接' | '有条件接' | '不能接' | '待核实'
+export type DealConfidence = '已证实' | '推断' | '缺失'
+export type MetricDirection = 'higher-better' | 'lower-better'
+
+export interface DealUnknown {
+  readonly item: string
+  readonly reason: string
+  readonly needed: string
+  readonly impactsEconomics?: boolean
+}
+
+export interface DealEvidenceRef {
+  readonly evidenceId: string
+  readonly kind: 'document' | 'table' | 'snapshot'
+  readonly file: string
+  readonly locator: string
+  readonly excerpt: string
+  readonly verified: boolean
+}
+
+export interface FixedDeliveryInput {
+  readonly quoteInput: QuoteCalcInput
+  readonly rules?: Partial<QuoteRules>
+  readonly historyBaseline?: HistoryBaseline | null
+}
+
+export interface TradeEpcInput {
+  readonly quoteAmountCents: number
+  readonly vatRateBps: number
+  readonly bomCostCents: number
+  readonly bomVatRateBps: number
+  readonly logisticsAndInstallCents: number
+  readonly logisticsVatRateBps?: number
+  readonly surchargeRateBps: number
+  readonly rebateRateBps: number
+  readonly rebateLocked: boolean
+  readonly customerAdvanceBps: number
+  readonly retentionBps: number
+  readonly upstreamPrepayBps: number
+  readonly supplierPayDays: number
+  readonly customerPayDays: number
+  readonly retentionExtraDays?: number
+  readonly annualCapitalRateBps: number
+  readonly floorNetMarginBps: number
+  readonly targetNetMarginBps: number
+  readonly peakCashCapCents: number
+}
+
+export type SaasBillingFrequency = 'annual' | 'quarterly' | 'monthly'
+
+export interface RecurringSaasInput {
+  readonly seats: number
+  readonly listAnnualPriceCents: number
+  readonly discountBps: number
+  readonly contractYears: number
+  readonly renewalLocked: boolean
+  readonly onboardingFeeCents: number
+  readonly onboardingCostCents: number
+  readonly cacCents: number
+  readonly variableCloudOpsBps: number
+  readonly vatRateBps: number
+  readonly surchargeRateBps: number
+  readonly billingFrequency: SaasBillingFrequency
+  readonly annualCapitalRateBps: number
+  readonly maxPaybackMonthsTenths: number
+  readonly targetPaybackMonthsTenths: number
+  readonly floorMarginBps: number
+  readonly targetMarginBps: number
+}
+
+export interface TimeMaterialRoleInput {
+  readonly role: string
+  readonly count: number
+  readonly months: number
+  readonly monthlyRateCents: number
+  readonly monthlyCostCents: number
+}
+
+export interface TimeMaterialInput {
+  readonly roles: readonly TimeMaterialRoleInput[]
+  readonly scaleBps?: number
+  readonly discountBps: number
+  readonly idleRateBps: number
+  readonly billingCycleDays: number
+  readonly vatRateBps: number
+  readonly surchargeRateBps: number
+  readonly annualCapitalRateBps: number
+  readonly overtimeCappedFree: boolean
+  readonly floorMarginBps: number
+  readonly targetMarginBps: number
+}
+
+export interface MilestoneMfgInput {
+  readonly orderQty: number
+  readonly unitPriceCents: number
+  readonly unitMaterialProcessCostCents: number
+  readonly scrapRateBps: number
+  readonly nreCostCents: number
+  readonly customerNreShareBps: number
+  readonly vatRateBps: number
+  readonly surchargeRateBps: number
+  readonly customerAdvanceBps: number
+  readonly prepayMaterialDays: number
+  readonly annualCapitalRateBps: number
+  readonly moqBindingClause: boolean
+  readonly floorMarginBps: number
+  readonly targetMarginBps: number
+}
+
+export interface GeneralKnownCost {
+  readonly label: string
+  readonly amountCents: number
+  readonly verified: boolean
+  readonly exVat?: boolean
+}
+
+export interface GeneralFallbackInput {
+  readonly grossRevenueCents: number
+  readonly vatRateBps: number
+  readonly surchargeRateBps: number
+  readonly knownCosts: readonly GeneralKnownCost[]
+  readonly knownFundingDays: number | null
+  readonly annualCapitalRateBps: number
+  readonly floorMarginBps: number
+  readonly targetMarginBps: number
+  readonly hasCriticalCostUnknown: boolean
+}
+
+export interface CompositeSubPackageInput {
+  readonly id: string
+  readonly label: string
+  readonly lockedByContract: boolean
+  readonly lockNote?: string
+  readonly archetypeId: LeafArchetypeId
+  readonly fixedDelivery?: FixedDeliveryInput
+  readonly tradeEpc?: TradeEpcInput
+  readonly recurringSaas?: RecurringSaasInput
+  readonly timeMaterial?: TimeMaterialInput
+  readonly milestoneMfg?: MilestoneMfgInput
+  readonly generalFallback?: GeneralFallbackInput
+}
+
+export interface CompositeInput {
+  readonly floorMarginBps: number
+  readonly targetMarginBps: number
+  readonly subPackages: readonly CompositeSubPackageInput[]
+}
+
+export interface DealAnalyzeInput {
+  readonly archetypeId: DealArchetypeId
+  readonly dealId: string
+  readonly title: string
+  readonly customer: string
+  readonly asOf: string
+  readonly fixedDelivery?: FixedDeliveryInput
+  readonly tradeEpc?: TradeEpcInput
+  readonly recurringSaas?: RecurringSaasInput
+  readonly timeMaterial?: TimeMaterialInput
+  readonly milestoneMfg?: MilestoneMfgInput
+  readonly composite?: CompositeInput
+  readonly generalFallback?: GeneralFallbackInput
+  readonly unknowns: readonly DealUnknown[]
+  readonly evidence: readonly DealEvidenceRef[]
+}
+
+export type DealLeverPatch = Record<string, number>
+
+export interface CashflowMilestone {
+  readonly day: number
+  readonly dayLabel: string
+  readonly kind: string
+  readonly deltaCents: bigint
+  readonly cumulativeCents: bigint
+}
+
+export interface BreakdownItem {
+  readonly key: string
+  readonly label?: string
+  readonly amountCents: bigint
+  readonly shareBps: bigint | null
+  readonly tone: 'brand' | 'warn' | 'danger' | 'success' | 'neutral'
+  readonly locked?: boolean
+  readonly note?: string
+}
+
+export interface DealClause {
+  readonly key: string
+  readonly severity: 'danger' | 'warn' | 'info'
+  readonly params?: Readonly<Record<string, string | number>>
+}
+
+export interface PrimaryMetricSummary {
+  readonly unit: 'bps' | 'tenths-month'
+  readonly direction: MetricDirection
+  readonly valueBps: bigint | null
+  readonly valueTenthsMonth: bigint | null
+  readonly floorVal: number
+  readonly targetVal: number
+  readonly uncertainUpperBoundOnly: boolean
+}
+
+export interface SubPackageEvalSummary {
+  readonly id: string
+  readonly label: string
+  readonly archetypeId: LeafArchetypeId
+  readonly lockedByContract: boolean
+  readonly lockNote?: string
+  readonly revExVatCents: bigint
+  readonly profitCents: bigint
+  readonly marginBps: bigint | null
+  readonly peakCashOutCents: bigint
+  readonly financingCents: bigint
+  readonly verdict: DealVerdict
+}
+
+export interface DealEvaluationResult {
+  readonly archetypeId: DealArchetypeId
+  readonly verdict: DealVerdict
+  readonly confidence: DealConfidence
+  readonly isModified: boolean
+  readonly revExVatCents: bigint
+  readonly netProfitCents: bigint
+  readonly peakCashOutCents: bigint
+  readonly primaryMetric: PrimaryMetricSummary
+  readonly breakdown: readonly BreakdownItem[]
+  readonly cashflow: readonly CashflowMilestone[]
+  readonly clauses: readonly DealClause[]
+  readonly fixedDelivery?: {
+    readonly sandbox: SandboxEvaluation
+    readonly historyStress: SandboxEvaluation['historyStress']
+  }
+  readonly tradeEpc?: {
+    readonly revExVatCents: bigint
+    readonly bomExVatCents: bigint
+    readonly logisticsExVatCents: bigint
+    readonly netVatCents: bigint
+    readonly surchargeCents: bigint
+    readonly rawRebateCents: bigint
+    readonly countedRebateCents: bigint
+    readonly peakCashOutCents: bigint
+    readonly cashTrapDays: number
+    readonly financingCents: bigint
+    readonly netProfitCents: bigint
+    readonly netMarginBps: bigint | null
+    readonly noRebateMarginBps: bigint | null
+  }
+  readonly recurringSaas?: {
+    readonly acvExVatCents: bigint
+    readonly onboardExVatCents: bigint
+    readonly monthlyGrossContribCents: bigint
+    readonly upfrontTotalCostCents: bigint
+    readonly upfrontBurdenCents: bigint
+    readonly paybackTenths: bigint | null
+    readonly effectiveYears: number
+    readonly lockedRevExVatCents: bigint
+    readonly lockedVarCostCents: bigint
+    readonly lockedSurchargeCents: bigint
+    readonly lockedProfitCents: bigint
+    readonly lockedMarginBps: bigint | null
+    readonly year1PeakOutCents: bigint
+    readonly financingCents: bigint
+  }
+  readonly timeMaterial?: {
+    readonly totalPersonMonthsHundredths: bigint
+    readonly discountedGrossCents: bigint
+    readonly revExVatCents: bigint
+    readonly directPayrollCents: bigint
+    readonly idleLeakCents: bigint
+    readonly surchargeCents: bigint
+    readonly financingCents: bigint
+    readonly netProfitCents: bigint
+    readonly marginBps: bigint | null
+    readonly blendedRateCents: bigint
+  }
+  readonly milestoneMfg?: {
+    readonly orderQty: number
+    readonly unitRevExVatCents: bigint
+    readonly effUnitCostCents: bigint
+    readonly unitSurchargeCents: bigint
+    readonly unitFinancingCents: bigint
+    readonly unitNetContribCents: bigint
+    readonly unrecoveredNreCents: bigint
+    readonly fixedBurdenCents: bigint
+    readonly totalRevExVatCents: bigint
+    readonly totalProfitCents: bigint
+    readonly marginBps: bigint | null
+    readonly breakEvenQty: bigint | null
+    readonly peakCashOutCents: bigint
+  }
+  readonly composite?: {
+    readonly subPackages: readonly SubPackageEvalSummary[]
+    readonly nominalRevExVatCents: bigint
+    readonly nominalProfitCents: bigint
+    readonly nominalMarginBps: bigint | null
+    readonly lockedRevExVatCents: bigint
+    readonly lockedProfitCents: bigint
+    readonly lockedMarginBps: bigint | null
+    readonly hasUnlockedSubPackages: boolean
+    readonly hasLossLeader: boolean
+    readonly crossSubsidyRisk: boolean
+  }
+  readonly generalFallback?: {
+    readonly revExVatCents: bigint
+    readonly surchargeCents: bigint
+    readonly knownCostTotalCents: bigint
+    readonly stressReserveCents: bigint
+    readonly financingCents: bigint
+    readonly upperBoundProfitCents: bigint
+    readonly upperBoundMarginBps: bigint | null
+    readonly uncertainUpperBoundOnly: boolean
+    readonly belowFloorEvenBeforeUnknowns: boolean
+  }
+}
+
+const MAX_MONEY_CENTS = 100_000_000_000_000 // 1e12 yuan
+const BPS_0_5000 = { min: 0, max: 5000 }
+const BPS_0_10000 = { min: 0, max: 10000 }
+const BPS_MARGIN = { min: -10000, max: 10000 }
+
+function mergeQuoteRules(override?: Partial<QuoteRules>): QuoteRules {
+  const base = DEFAULT_RULES.quote
+  return {
+    floorMarginBps: override?.floorMarginBps ?? base.floorMarginBps,
+    targetMarginBps: override?.targetMarginBps ?? base.targetMarginBps,
+    maxStandardWarrantyYears: override?.maxStandardWarrantyYears ?? base.maxStandardWarrantyYears,
+    minAdvanceRatioBps: override?.minAdvanceRatioBps ?? base.minAdvanceRatioBps,
+    fundingDaysAlert: override?.fundingDaysAlert ?? base.fundingDaysAlert,
+  }
+}
+
+function clampInt(val: number, min: number, max: number): number {
+  const rounded = Math.round(val)
+  return Math.max(min, Math.min(max, rounded))
+}
+
+function deriveConfidence(
+  unknowns: readonly DealUnknown[],
+  evidence: readonly DealEvidenceRef[],
+  hasCriticalUnknown = false,
+): DealConfidence {
+  if (hasCriticalUnknown) return '缺失'
+  if (unknowns.length === 0 && evidence.some((e) => e.verified)) return '已证实'
+  return '推断'
+}
+
+function evalFixedDelivery(
+  fd: FixedDeliveryInput,
+  patch: DealLeverPatch,
+  unknowns: readonly DealUnknown[],
+  evidence: readonly DealEvidenceRef[],
+): DealEvaluationResult {
+  const rules = mergeQuoteRules(fd.rules)
+  const q = fd.quoteInput
+  assertSafeInt(q.quoteAmountCents, 'quoteAmountCents', { min: 1, max: MAX_MONEY_CENTS })
+  assertSafeInt(q.vatRateBps, 'vatRateBps', BPS_0_5000)
+  assertSafeInt(q.directCostCents, 'directCostCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(q.personDaysHundredths, 'personDaysHundredths', { min: 0, max: SANDBOX_INPUT_BOUNDS.personDaysMax * 100 })
+  assertSafeInt(q.dayRateCents, 'dayRateCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(q.warrantyYears, 'warrantyYears', { min: SANDBOX_INPUT_BOUNDS.warrantyYearsMin, max: SANDBOX_INPUT_BOUNDS.warrantyYearsMax })
+  assertSafeInt(q.warrantyRateBps, 'warrantyRateBps', BPS_0_5000)
+  assertSafeInt(q.avgFundedCents, 'avgFundedCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(q.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_5000)
+  assertSafeInt(q.fundingDays, 'fundingDays', { min: SANDBOX_INPUT_BOUNDS.fundingDaysMin, max: SANDBOX_INPUT_BOUNDS.fundingDaysMax })
+  assertSafeInt(q.surchargeRateBps, 'surchargeRateBps', { min: 0, max: 3000 })
+  assertSafeInt(q.advanceRatioBps, 'advanceRatioBps', BPS_0_10000)
+
+  const sp: SandboxPatch = {}
+  if (typeof patch.quoteAmountCents === 'number' && Number.isFinite(patch.quoteAmountCents)) {
+    sp.quoteAmountCents = clampInt(patch.quoteAmountCents, 1, MAX_MONEY_CENTS)
+  }
+  if (typeof patch.personDaysHundredths === 'number' && Number.isFinite(patch.personDaysHundredths)) {
+    sp.personDaysHundredths = clampInt(patch.personDaysHundredths, 0, SANDBOX_INPUT_BOUNDS.personDaysMax * 100)
+  }
+  if (typeof patch.warrantyYears === 'number' && Number.isFinite(patch.warrantyYears)) {
+    sp.warrantyYears = clampInt(patch.warrantyYears, SANDBOX_INPUT_BOUNDS.warrantyYearsMin, SANDBOX_INPUT_BOUNDS.warrantyYearsMax)
+  }
+  if (typeof patch.fundingDays === 'number' && Number.isFinite(patch.fundingDays)) {
+    sp.fundingDays = clampInt(patch.fundingDays, SANDBOX_INPUT_BOUNDS.fundingDaysMin, SANDBOX_INPUT_BOUNDS.fundingDaysMax)
+  }
+  if (typeof patch.advanceRatioBps === 'number' && Number.isFinite(patch.advanceRatioBps)) {
+    sp.advanceRatioBps = clampInt(patch.advanceRatioBps, 0, 10000)
+  }
+
+  const sandbox = evaluateQuoteSandbox(q, sp, rules, fd.historyBaseline ?? null)
+  const sim = sandbox.sim
+  const rev = sim.costs.revenueExVatCents
+  const clauses: DealClause[] = sim.mustNegotiate.map((m) => ({
+    key: `fixed.${m.key}`,
+    severity: m.key === 'price' || m.key === 'scope' ? 'danger' : 'warn',
+    params: { label: m.label, demand: m.demand },
+  }))
+
+  const directCostCents = BigInt(sim.input.directCostCents)
+  const breakdown: BreakdownItem[] = [
+    { key: 'directCost', amountCents: directCostCents, shareBps: marginBpsBig(directCostCents, rev), tone: 'brand' },
+    { key: 'laborCost', amountCents: sim.costs.laborCostCents, shareBps: marginBpsBig(sim.costs.laborCostCents, rev), tone: 'brand' },
+    { key: 'warrantyCost', amountCents: sim.costs.warrantyCostCents, shareBps: marginBpsBig(sim.costs.warrantyCostCents, rev), tone: 'warn' },
+    { key: 'financingCost', amountCents: sim.costs.financingCostCents, shareBps: marginBpsBig(sim.costs.financingCostCents, rev), tone: 'warn' },
+    { key: 'taxSurcharge', amountCents: sim.costs.taxSurchargeCents, shareBps: marginBpsBig(sim.costs.taxSurchargeCents, rev), tone: 'neutral' },
+    { key: 'grossProfit', amountCents: sim.costs.grossProfitCents, shareBps: sim.costs.grossMarginBps, tone: sim.verdict === '能接' ? 'success' : sim.verdict === '不能接' ? 'danger' : 'warn' },
+  ]
+
+  const advIn = mulDivRoundBig(BigInt(sim.input.quoteAmountCents), BigInt(sim.input.advanceRatioBps), 10000n)
+  const peakNeg = -BigInt(sim.input.avgFundedCents)
+  const cashflow: CashflowMilestone[] = [
+    { day: 0, dayLabel: 'T+0', kind: 'advance', deltaCents: advIn, cumulativeCents: advIn },
+    { day: Math.max(1, Math.round(sim.input.fundingDays / 2)), dayLabel: `T+${Math.max(1, Math.round(sim.input.fundingDays / 2))}d`, kind: 'deliveryPeak', deltaCents: peakNeg - advIn, cumulativeCents: peakNeg },
+    { day: Math.max(2, sim.input.fundingDays), dayLabel: `T+${Math.max(2, sim.input.fundingDays)}d`, kind: 'settlement', deltaCents: sim.costs.grossProfitCents - peakNeg, cumulativeCents: sim.costs.grossProfitCents },
+  ]
+
+  return {
+    archetypeId: 'fixed-delivery',
+    verdict: sim.verdict,
+    confidence: deriveConfidence(unknowns, evidence),
+    isModified: sandbox.isModified,
+    revExVatCents: rev,
+    netProfitCents: sim.costs.grossProfitCents,
+    peakCashOutCents: BigInt(sim.input.avgFundedCents),
+    primaryMetric: {
+      unit: 'bps',
+      direction: 'higher-better',
+      valueBps: sim.costs.grossMarginBps,
+      valueTenthsMonth: null,
+      floorVal: rules.floorMarginBps,
+      targetVal: rules.targetMarginBps,
+      uncertainUpperBoundOnly: false,
+    },
+    breakdown,
+    cashflow,
+    clauses,
+    fixedDelivery: {
+      sandbox,
+      historyStress: sandbox.historyStress,
+    },
+  }
+}
+
+function evalTradeEpc(
+  base: TradeEpcInput,
+  patch: DealLeverPatch,
+  unknowns: readonly DealUnknown[],
+  evidence: readonly DealEvidenceRef[],
+): DealEvaluationResult {
+  assertSafeInt(base.quoteAmountCents, 'quoteAmountCents', { min: 1, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.vatRateBps, 'vatRateBps', BPS_0_5000)
+  assertSafeInt(base.bomCostCents, 'bomCostCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.bomVatRateBps, 'bomVatRateBps', BPS_0_5000)
+  assertSafeInt(base.logisticsAndInstallCents, 'logisticsAndInstallCents', { min: 0, max: MAX_MONEY_CENTS })
+  const logisticsVatRateBps = assertSafeInt(base.logisticsVatRateBps ?? 600, 'logisticsVatRateBps', BPS_0_5000)
+  assertSafeInt(base.surchargeRateBps, 'surchargeRateBps', { min: 0, max: 3000 })
+  assertSafeInt(base.rebateRateBps, 'rebateRateBps', BPS_0_5000)
+  assertBoolean(base.rebateLocked, 'rebateLocked')
+  assertSafeInt(base.customerAdvanceBps, 'customerAdvanceBps', BPS_0_10000)
+  assertSafeInt(base.retentionBps, 'retentionBps', BPS_0_5000)
+  if (base.customerAdvanceBps + base.retentionBps > 10000) {
+    throw new Error('customerAdvanceBps + retentionBps 不能超过 100% (10000 bps)')
+  }
+  assertSafeInt(base.upstreamPrepayBps, 'upstreamPrepayBps', BPS_0_10000)
+  assertSafeInt(base.supplierPayDays, 'supplierPayDays', { min: 0, max: 730 })
+  assertSafeInt(base.customerPayDays, 'customerPayDays', { min: 0, max: 730 })
+  const retentionExtraDays = assertSafeInt(base.retentionExtraDays ?? 60, 'retentionExtraDays', { min: 0, max: 730 })
+  assertSafeInt(base.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_5000)
+  assertSafeInt(base.floorNetMarginBps, 'floorNetMarginBps', BPS_MARGIN)
+  assertSafeInt(base.targetNetMarginBps, 'targetNetMarginBps', BPS_MARGIN)
+  assertSafeInt(base.peakCashCapCents, 'peakCashCapCents', { min: 0, max: MAX_MONEY_CENTS })
+
+  const quoteAmountCents = typeof patch.quoteAmountCents === 'number' && Number.isFinite(patch.quoteAmountCents)
+    ? clampInt(patch.quoteAmountCents, 1, MAX_MONEY_CENTS)
+    : base.quoteAmountCents
+  const customerPayDays = typeof patch.customerPayDays === 'number' && Number.isFinite(patch.customerPayDays)
+    ? clampInt(patch.customerPayDays, 0, 730)
+    : base.customerPayDays
+  const supplierPayDays = typeof patch.supplierPayDays === 'number' && Number.isFinite(patch.supplierPayDays)
+    ? clampInt(patch.supplierPayDays, 0, 730)
+    : base.supplierPayDays
+  const rebateRateBps = typeof patch.rebateRateBps === 'number' && Number.isFinite(patch.rebateRateBps)
+    ? clampInt(patch.rebateRateBps, 0, 5000)
+    : base.rebateRateBps
+  const rebateLocked = typeof patch.rebateLocked === 'number'
+    ? patch.rebateLocked === 1
+    : base.rebateLocked
+
+  const isModified = quoteAmountCents !== base.quoteAmountCents
+    || customerPayDays !== base.customerPayDays
+    || supplierPayDays !== base.supplierPayDays
+    || rebateRateBps !== base.rebateRateBps
+    || rebateLocked !== base.rebateLocked
+
+  const quote = BigInt(quoteAmountCents)
+  const bom = BigInt(base.bomCostCents)
+  const logistics = BigInt(base.logisticsAndInstallCents)
+
+  const { exVatCents: revExVat, vatCents: outVat } = stripVatBig(quote, BigInt(base.vatRateBps))
+  const { exVatCents: bomExVat, vatCents: bomInVat } = stripVatBig(bom, BigInt(base.bomVatRateBps))
+  const { exVatCents: logisticsExVat, vatCents: logisticsInVat } = stripVatBig(logistics, BigInt(logisticsVatRateBps))
+
+  const totalInVat = bomInVat + logisticsInVat
+  const netVat = outVat > totalInVat ? outVat - totalInVat : 0n
+  const uncreditedInVat = totalInVat > outVat ? totalInVat - outVat : 0n
+  const surcharge = vatSurchargeBig(netVat, BigInt(base.surchargeRateBps))
+
+  const rawRebate = mulDivRoundBig(bomExVat, BigInt(rebateRateBps), 10000n)
+  const countedRebate = rebateLocked ? rawRebate : 0n
+
+  const customerAdv = mulDivRoundBig(quote, BigInt(base.customerAdvanceBps), 10000n)
+  const retention = mulDivRoundBig(quote, BigInt(base.retentionBps), 10000n)
+  const midReceipt = quote - customerAdv - retention
+  const upstreamPrepay = mulDivRoundBig(bom, BigInt(base.upstreamPrepayBps), 10000n)
+  const upstreamBalance = bom - upstreamPrepay
+
+  // Chronological cashflow events (before financing) — guarantees exact cent-for-cent P&L reconciliation
+  const events: Array<{ day: number; kind: string; delta: bigint }> = [
+    { day: 0, kind: 'advance', delta: customerAdv - (supplierPayDays === 0 ? bom + logistics : upstreamPrepay) },
+  ]
+  if (supplierPayDays > 0) {
+    events.push({ day: supplierPayDays, kind: 'supplierPay', delta: -upstreamBalance - logistics })
+  }
+  events.push({ day: customerPayDays, kind: 'customerReceipt', delta: midReceipt - netVat - surcharge })
+  const finalDay = customerPayDays + retentionExtraDays
+  events.push({ day: finalDay, kind: 'retentionAndRebate', delta: retention + countedRebate + uncreditedInVat })
+
+  // Merge same-day events in chronological order
+  events.sort((a, b) => a.day - b.day)
+  const merged: Array<{ day: number; kind: string; delta: bigint }> = []
+  for (const ev of events) {
+    const prev = merged[merged.length - 1]
+    if (prev && prev.day === ev.day) {
+      prev.delta += ev.delta
+    } else {
+      merged.push({ ...ev })
+    }
+  }
+
+  let cum = 0n
+  let minCum = 0n
+  let financing = 0n
+  const cashflow: CashflowMilestone[] = []
+  for (let i = 0; i < merged.length; i++) {
+    const m = merged[i]
+    if (i > 0 && cum < 0n) {
+      const spanDays = BigInt(m.day - merged[i - 1].day)
+      financing += capitalCostBig(-cum, BigInt(base.annualCapitalRateBps), spanDays)
+    }
+    cum += m.delta
+    if (cum < minCum) minCum = cum
+    cashflow.push({
+      day: m.day,
+      dayLabel: `T+${m.day}d`,
+      kind: m.kind,
+      deltaCents: m.delta,
+      cumulativeCents: cum,
+    })
+  }
+
+  const peakCashOut = -minCum
+  const cashTrapDays = Math.max(0, customerPayDays - supplierPayDays)
+  const netProfit = revExVat - bomExVat - logisticsExVat + countedRebate - surcharge - financing
+  const netMarginBps = marginBpsBig(netProfit, revExVat)
+  const noRebateMarginBps = marginBpsBig(netProfit - countedRebate, revExVat)
+
+  let verdict: DealVerdict = '能接'
+  if (netMarginBps === null || netMarginBps < BigInt(base.floorNetMarginBps)) {
+    verdict = '不能接'
+  } else if (
+    netMarginBps < BigInt(base.targetNetMarginBps)
+    || peakCashOut > BigInt(base.peakCashCapCents)
+    || (!rebateLocked && rawRebate > 0n)
+  ) {
+    verdict = '有条件接'
+  }
+
+  const clauses: DealClause[] = []
+  if (!rebateLocked && rawRebate > 0n) {
+    clauses.push({ key: 'trade.lockRebate', severity: 'danger', params: { rebateRateBps } })
+  }
+  if (cashTrapDays > 30 || peakCashOut > BigInt(base.peakCashCapCents)) {
+    clauses.push({ key: 'trade.backToBackTerms', severity: 'danger', params: { customerPayDays, supplierPayDays } })
+  }
+  if (base.retentionBps > 0) {
+    clauses.push({ key: 'trade.arrivalAcceptance', severity: 'warn', params: { retentionBps: base.retentionBps } })
+  }
+  if (netMarginBps !== null && netMarginBps < BigInt(base.targetNetMarginBps)) {
+    clauses.push({ key: 'trade.priceFloor', severity: 'warn', params: { targetNetMarginBps: base.targetNetMarginBps } })
+  }
+
+  const breakdown: BreakdownItem[] = [
+    { key: 'bomCost', amountCents: bomExVat, shareBps: marginBpsBig(bomExVat, revExVat), tone: 'brand' },
+    { key: 'logisticsCost', amountCents: logisticsExVat, shareBps: marginBpsBig(logisticsExVat, revExVat), tone: 'neutral' },
+    { key: 'financingCost', amountCents: financing, shareBps: marginBpsBig(financing, revExVat), tone: 'warn' },
+    { key: 'taxSurcharge', amountCents: surcharge, shareBps: marginBpsBig(surcharge, revExVat), tone: 'neutral' },
+    ...(rawRebate > 0n ? [{
+      key: 'vendorRebate',
+      amountCents: countedRebate,
+      shareBps: marginBpsBig(countedRebate, revExVat),
+      tone: (rebateLocked ? 'success' : 'warn') as 'success' | 'warn',
+      locked: rebateLocked,
+    }] : []),
+    { key: 'netProfit', amountCents: netProfit, shareBps: netMarginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
+  ]
+
+  return {
+    archetypeId: 'trade-epc',
+    verdict,
+    confidence: deriveConfidence(unknowns, evidence),
+    isModified,
+    revExVatCents: revExVat,
+    netProfitCents: netProfit,
+    peakCashOutCents: peakCashOut,
+    primaryMetric: {
+      unit: 'bps',
+      direction: 'higher-better',
+      valueBps: netMarginBps,
+      valueTenthsMonth: null,
+      floorVal: base.floorNetMarginBps,
+      targetVal: base.targetNetMarginBps,
+      uncertainUpperBoundOnly: false,
+    },
+    breakdown,
+    cashflow,
+    clauses,
+    tradeEpc: {
+      revExVatCents: revExVat,
+      bomExVatCents: bomExVat,
+      logisticsExVatCents: logisticsExVat,
+      netVatCents: netVat,
+      surchargeCents: surcharge,
+      rawRebateCents: rawRebate,
+      countedRebateCents: countedRebate,
+      peakCashOutCents: peakCashOut,
+      cashTrapDays,
+      financingCents: financing,
+      netProfitCents: netProfit,
+      netMarginBps,
+      noRebateMarginBps,
+    },
+  }
+}
+
+function billingFreqToCode(freq: SaasBillingFrequency): number {
+  if (freq === 'annual') return 0
+  if (freq === 'quarterly') return 1
+  return 2
+}
+
+function codeToBillingFreq(code: number): SaasBillingFrequency {
+  if (code === 0) return 'annual'
+  if (code === 1) return 'quarterly'
+  return 'monthly'
+}
+
+function evalRecurringSaas(
+  base: RecurringSaasInput,
+  patch: DealLeverPatch,
+  unknowns: readonly DealUnknown[],
+  evidence: readonly DealEvidenceRef[],
+): DealEvaluationResult {
+  assertSafeInt(base.seats, 'seats', { min: 1, max: 10_000_000 })
+  assertSafeInt(base.listAnnualPriceCents, 'listAnnualPriceCents', { min: 1, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.discountBps, 'discountBps', { min: 0, max: 9500 })
+  assertSafeInt(base.contractYears, 'contractYears', { min: 1, max: 10 })
+  assertBoolean(base.renewalLocked, 'renewalLocked')
+  assertSafeInt(base.onboardingFeeCents, 'onboardingFeeCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.onboardingCostCents, 'onboardingCostCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.cacCents, 'cacCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.variableCloudOpsBps, 'variableCloudOpsBps', { min: 0, max: 9500 })
+  assertSafeInt(base.vatRateBps, 'vatRateBps', BPS_0_5000)
+  assertSafeInt(base.surchargeRateBps, 'surchargeRateBps', { min: 0, max: 3000 })
+  assertSafeInt(base.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_5000)
+  assertSafeInt(base.maxPaybackMonthsTenths, 'maxPaybackMonthsTenths', { min: 1, max: 600 })
+  assertSafeInt(base.targetPaybackMonthsTenths, 'targetPaybackMonthsTenths', { min: 1, max: 600 })
+  assertSafeInt(base.floorMarginBps, 'floorMarginBps', BPS_MARGIN)
+  assertSafeInt(base.targetMarginBps, 'targetMarginBps', BPS_MARGIN)
+  if (base.billingFrequency !== 'annual' && base.billingFrequency !== 'quarterly' && base.billingFrequency !== 'monthly') {
+    throw new Error('billingFrequency 必须是 annual | quarterly | monthly')
+  }
+
+  const discountBps = typeof patch.discountBps === 'number' && Number.isFinite(patch.discountBps)
+    ? clampInt(patch.discountBps, 0, 9500)
+    : base.discountBps
+  const contractYears = typeof patch.contractYears === 'number' && Number.isFinite(patch.contractYears)
+    ? clampInt(patch.contractYears, 1, 10)
+    : base.contractYears
+  const onboardingFeeCents = typeof patch.onboardingFeeCents === 'number' && Number.isFinite(patch.onboardingFeeCents)
+    ? clampInt(patch.onboardingFeeCents, 0, MAX_MONEY_CENTS)
+    : base.onboardingFeeCents
+  const renewalLocked = typeof patch.renewalLocked === 'number'
+    ? patch.renewalLocked === 1
+    : base.renewalLocked
+  const billingFrequency = typeof patch.billingFrequency === 'number'
+    ? codeToBillingFreq(clampInt(patch.billingFrequency, 0, 2))
+    : base.billingFrequency
+
+  const isModified = discountBps !== base.discountBps
+    || contractYears !== base.contractYears
+    || onboardingFeeCents !== base.onboardingFeeCents
+    || renewalLocked !== base.renewalLocked
+    || billingFrequency !== base.billingFrequency
+
+  const annualListGross = BigInt(base.seats) * BigInt(base.listAnnualPriceCents)
+  const annualNetGross = mulDivRoundBig(annualListGross, BigInt(10000 - discountBps), 10000n)
+  const { exVatCents: acvExVat, vatCents: acvVat } = stripVatBig(annualNetGross, BigInt(base.vatRateBps))
+  const { exVatCents: onboardExVat, vatCents: onboardVat } = stripVatBig(BigInt(onboardingFeeCents), BigInt(base.vatRateBps))
+
+  const acvVarCost = mulDivRoundBig(acvExVat, BigInt(base.variableCloudOpsBps), 10000n)
+  const acvSurcharge = vatSurchargeBig(acvVat, BigInt(base.surchargeRateBps))
+  const onboardSurcharge = vatSurchargeBig(onboardVat, BigInt(base.surchargeRateBps))
+  const annualNetContrib = acvExVat - acvVarCost - acvSurcharge
+  const monthlyGrossContrib = roundedDivBig(annualNetContrib, 12n)
+
+  const upfrontTotalCost = BigInt(base.onboardingCostCents) + BigInt(base.cacCents)
+  const upfrontBurdenRaw = upfrontTotalCost + onboardSurcharge - onboardExVat
+  const upfrontBurden = upfrontBurdenRaw > 0n ? upfrontBurdenRaw : 0n
+  const paybackTenths = monthlyGrossContrib > 0n
+    ? ceilDivBig(upfrontBurden * 10n, monthlyGrossContrib)
+    : null
+
+  const effectiveYears = renewalLocked ? contractYears : 1
+  const effYBig = BigInt(effectiveYears)
+  const lockedRev = acvExVat * effYBig + onboardExVat
+  const lockedVarCost = acvVarCost * effYBig
+  const lockedSurcharge = acvSurcharge * effYBig + onboardSurcharge
+
+  // Real cashflow milestones by billingFrequency (strictly unique labels, zero duplicate M12!)
+  const periodsPerYear = billingFrequency === 'annual' ? 1n : billingFrequency === 'quarterly' ? 4n : 12n
+  const initialBillIn = roundedDivBig(annualNetGross, periodsPerYear)
+  const m0Net = initialBillIn + BigInt(onboardingFeeCents) - upfrontTotalCost
+  const year1PeakOut = m0Net < 0n ? -m0Net : 0n
+  const financing = capitalCostBig(year1PeakOut, BigInt(base.annualCapitalRateBps), billingFrequency === 'annual' ? 90n : 180n)
+
+  const lockedProfit = lockedRev - lockedVarCost - lockedSurcharge - upfrontTotalCost - financing
+  const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
+
+  const y1EndCum = (acvExVat - acvVarCost - acvSurcharge) + onboardExVat - onboardSurcharge - upfrontTotalCost - financing
+  const m6Delta = roundedDivBig(y1EndCum - m0Net, 2n)
+  const m6Cum = m0Net + m6Delta
+  const cashflow: CashflowMilestone[] = [
+    { day: 0, dayLabel: 'M0', kind: 'upfront', deltaCents: m0Net, cumulativeCents: m0Net },
+    { day: 180, dayLabel: 'M6', kind: 'midYear1', deltaCents: m6Delta, cumulativeCents: m6Cum },
+    { day: 365, dayLabel: 'M12', kind: 'endYear1', deltaCents: y1EndCum - m6Cum, cumulativeCents: y1EndCum },
+  ]
+  if (effectiveYears >= 2) {
+    const yrStep = acvExVat - acvVarCost - acvSurcharge
+    let prevCum = y1EndCum
+    for (let y = 2; y <= effectiveYears; y++) {
+      const nextCum = y === effectiveYears ? lockedProfit : prevCum + yrStep
+      cashflow.push({
+        day: y * 365,
+        dayLabel: `M${y * 12}`,
+        kind: 'renewalYear',
+        deltaCents: nextCum - prevCum,
+        cumulativeCents: nextCum,
+      })
+      prevCum = nextCum
+    }
+  }
+
+  let verdict: DealVerdict = '能接'
+  if (
+    paybackTenths === null
+    || paybackTenths > BigInt(base.maxPaybackMonthsTenths)
+    || lockedMarginBps === null
+    || lockedMarginBps < BigInt(base.floorMarginBps)
+  ) {
+    verdict = '不能接'
+  } else if (
+    paybackTenths > BigInt(base.targetPaybackMonthsTenths)
+    || lockedMarginBps < BigInt(base.targetMarginBps)
+    || billingFrequency !== 'annual'
+    || (!renewalLocked && contractYears > 1)
+  ) {
+    verdict = '有条件接'
+  }
+
+  const clauses: DealClause[] = []
+  if (!renewalLocked && contractYears > 1) {
+    clauses.push({ key: 'saas.lockMultiYear', severity: 'danger', params: { contractYears } })
+  }
+  if (upfrontBurden > 0n) {
+    clauses.push({ key: 'saas.onboardingFee', severity: 'danger', params: { minFeeCents: Number(upfrontBurden) } })
+  }
+  if (billingFrequency !== 'annual') {
+    clauses.push({ key: 'saas.annualPrepay', severity: 'warn', params: { billingFrequency: billingFreqToCode(billingFrequency) } })
+  }
+  if (discountBps > 2000) {
+    clauses.push({ key: 'saas.discountCap', severity: 'warn', params: { discountBps } })
+  }
+
+  const breakdown: BreakdownItem[] = [
+    { key: 'upfrontCost', amountCents: upfrontTotalCost, shareBps: marginBpsBig(upfrontTotalCost, lockedRev), tone: 'warn' },
+    { key: 'cloudOpsCost', amountCents: lockedVarCost, shareBps: marginBpsBig(lockedVarCost, lockedRev), tone: 'brand' },
+    { key: 'taxAndFinancing', amountCents: lockedSurcharge + financing, shareBps: marginBpsBig(lockedSurcharge + financing, lockedRev), tone: 'neutral' },
+    { key: 'lockedProfit', amountCents: lockedProfit, shareBps: lockedMarginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
+  ]
+
+  return {
+    archetypeId: 'recurring-saas',
+    verdict,
+    confidence: deriveConfidence(unknowns, evidence),
+    isModified,
+    revExVatCents: lockedRev,
+    netProfitCents: lockedProfit,
+    peakCashOutCents: year1PeakOut,
+    primaryMetric: {
+      unit: 'tenths-month',
+      direction: 'lower-better',
+      valueBps: lockedMarginBps,
+      valueTenthsMonth: paybackTenths,
+      floorVal: base.maxPaybackMonthsTenths,
+      targetVal: base.targetPaybackMonthsTenths,
+      uncertainUpperBoundOnly: false,
+    },
+    breakdown,
+    cashflow,
+    clauses,
+    recurringSaas: {
+      acvExVatCents: acvExVat,
+      onboardExVatCents: onboardExVat,
+      monthlyGrossContribCents: monthlyGrossContrib,
+      upfrontTotalCostCents: upfrontTotalCost,
+      upfrontBurdenCents: upfrontBurden,
+      paybackTenths,
+      effectiveYears,
+      lockedRevExVatCents: lockedRev,
+      lockedVarCostCents: lockedVarCost,
+      lockedSurchargeCents: lockedSurcharge,
+      lockedProfitCents: lockedProfit,
+      lockedMarginBps,
+      year1PeakOutCents: year1PeakOut,
+      financingCents: financing,
+    },
+  }
+}
+
+function evalTimeMaterial(
+  base: TimeMaterialInput,
+  patch: DealLeverPatch,
+  unknowns: readonly DealUnknown[],
+  evidence: readonly DealEvidenceRef[],
+): DealEvaluationResult {
+  if (!Array.isArray(base.roles) || base.roles.length === 0) {
+    throw new Error('roles 至少包含 1 类角色')
+  }
+  const baseScaleBps = assertSafeInt(base.scaleBps ?? 10000, 'scaleBps', { min: 1000, max: 50000 })
+  assertSafeInt(base.discountBps, 'discountBps', { min: 0, max: 9500 })
+  assertSafeInt(base.idleRateBps, 'idleRateBps', { min: 0, max: 5000 })
+  assertSafeInt(base.billingCycleDays, 'billingCycleDays', { min: 0, max: 365 })
+  assertSafeInt(base.vatRateBps, 'vatRateBps', BPS_0_5000)
+  assertSafeInt(base.surchargeRateBps, 'surchargeRateBps', { min: 0, max: 3000 })
+  assertSafeInt(base.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_5000)
+  assertBoolean(base.overtimeCappedFree, 'overtimeCappedFree')
+  assertSafeInt(base.floorMarginBps, 'floorMarginBps', BPS_MARGIN)
+  assertSafeInt(base.targetMarginBps, 'targetMarginBps', BPS_MARGIN)
+
+  let rawPersonMonths = 0n
+  let rawGrossBillable = 0n
+  let rawDirectPayroll = 0n
+  for (let i = 0; i < base.roles.length; i++) {
+    const r = base.roles[i]
+    const count = assertSafeInt(r.count, `roles[${i}].count`, { min: 1, max: 10_000 })
+    const months = assertSafeInt(r.months, `roles[${i}].months`, { min: 1, max: 120 })
+    const rate = assertSafeInt(r.monthlyRateCents, `roles[${i}].monthlyRateCents`, { min: 1, max: MAX_MONEY_CENTS })
+    const cost = assertSafeInt(r.monthlyCostCents, `roles[${i}].monthlyCostCents`, { min: 0, max: MAX_MONEY_CENTS })
+    const pm = BigInt(count) * BigInt(months)
+    rawPersonMonths += pm
+    rawGrossBillable += pm * BigInt(rate)
+    rawDirectPayroll += pm * BigInt(cost)
+  }
+
+  const scaleBps = typeof patch.scaleBps === 'number' && Number.isFinite(patch.scaleBps)
+    ? clampInt(patch.scaleBps, 2500, 30000)
+    : baseScaleBps
+  const discountBps = typeof patch.discountBps === 'number' && Number.isFinite(patch.discountBps)
+    ? clampInt(patch.discountBps, 0, 9500)
+    : base.discountBps
+  const idleRateBps = typeof patch.idleRateBps === 'number' && Number.isFinite(patch.idleRateBps)
+    ? clampInt(patch.idleRateBps, 0, 5000)
+    : base.idleRateBps
+  const billingCycleDays = typeof patch.billingCycleDays === 'number' && Number.isFinite(patch.billingCycleDays)
+    ? clampInt(patch.billingCycleDays, 0, 365)
+    : base.billingCycleDays
+  const overtimeCappedFree = typeof patch.overtimeCappedFree === 'number'
+    ? patch.overtimeCappedFree === 1
+    : base.overtimeCappedFree
+
+  const isModified = scaleBps !== baseScaleBps
+    || discountBps !== base.discountBps
+    || idleRateBps !== base.idleRateBps
+    || billingCycleDays !== base.billingCycleDays
+    || overtimeCappedFree !== base.overtimeCappedFree
+
+  const totalPersonMonthsHundredths = mulDivRoundBig(rawPersonMonths * 100n, BigInt(scaleBps), 10000n)
+  const scaledGross = mulDivRoundBig(rawGrossBillable, BigInt(scaleBps), 10000n)
+  const directPayroll = mulDivRoundBig(rawDirectPayroll, BigInt(scaleBps), 10000n)
+
+  const discountedGross = mulDivRoundBig(scaledGross, BigInt(10000 - discountBps), 10000n)
+  const { exVatCents: revExVat, vatCents: vat } = stripVatBig(discountedGross, BigInt(base.vatRateBps))
+  const surcharge = vatSurchargeBig(vat, BigInt(base.surchargeRateBps))
+  // Consistent bench/idle gross-up: idle/(1-idle), matching OEM scrap gross-up
+  const idleLeak = idleRateBps > 0
+    ? roundedDivBig(directPayroll * BigInt(idleRateBps), BigInt(10000 - idleRateBps))
+    : 0n
+  const totalPayrollCash = directPayroll + idleLeak
+  const financing = capitalCostBig(totalPayrollCash, BigInt(base.annualCapitalRateBps), BigInt(billingCycleDays))
+  const netProfit = revExVat - totalPayrollCash - surcharge - financing
+  const marginBps = marginBpsBig(netProfit, revExVat)
+  const blendedRateCents = totalPersonMonthsHundredths > 0n
+    ? roundedDivBig(discountedGross * 100n, totalPersonMonthsHundredths)
+    : 0n
+
+  // Peak working capital = average monthly payroll * (billingCycleDays / 30)
+  const maxMonths = Math.max(...base.roles.map((r) => r.months))
+  const monthlyCashOut = roundedDivBig(totalPayrollCash, BigInt(Math.max(1, maxMonths)))
+  const peakCashOut = mulDivRoundBig(monthlyCashOut, BigInt(billingCycleDays), 30n)
+
+  const cashflow: CashflowMilestone[] = maxMonths <= 1
+    ? [
+        { day: billingCycleDays, dayLabel: `T+${billingCycleDays}d`, kind: 'firstSettlementPeak', deltaCents: -peakCashOut, cumulativeCents: -peakCashOut },
+        { day: 30 + billingCycleDays, dayLabel: `M1+${billingCycleDays}d`, kind: 'finalSettlement', deltaCents: netProfit + peakCashOut, cumulativeCents: netProfit },
+      ]
+    : [
+        { day: billingCycleDays, dayLabel: `T+${billingCycleDays}d`, kind: 'firstSettlementPeak', deltaCents: -peakCashOut, cumulativeCents: -peakCashOut },
+        { day: Math.max(billingCycleDays + 15, Math.round(maxMonths * 15)), dayLabel: `M${Math.max(1, Math.floor(maxMonths / 2))}`, kind: 'steadyRun', deltaCents: peakCashOut + roundedDivBig(netProfit, 2n), cumulativeCents: roundedDivBig(netProfit, 2n) },
+        { day: maxMonths * 30 + billingCycleDays, dayLabel: `M${maxMonths}+${billingCycleDays}d`, kind: 'finalSettlement', deltaCents: netProfit - roundedDivBig(netProfit, 2n), cumulativeCents: netProfit },
+      ]
+
+  let verdict: DealVerdict = '能接'
+  if (marginBps === null || marginBps < BigInt(base.floorMarginBps)) {
+    verdict = '不能接'
+  } else if (marginBps < BigInt(base.targetMarginBps) || overtimeCappedFree) {
+    verdict = '有条件接'
+  }
+
+  const clauses: DealClause[] = []
+  if (overtimeCappedFree) {
+    clauses.push({ key: 'tm.removeFreeCap', severity: 'danger' })
+  }
+  if (billingCycleDays > 60) {
+    clauses.push({ key: 'tm.monthlyTimesheet', severity: 'danger', params: { billingCycleDays } })
+  } else {
+    clauses.push({ key: 'tm.monthlyTimesheet', severity: 'warn', params: { billingCycleDays } })
+  }
+  clauses.push({ key: 'tm.handoverBuffer', severity: 'warn', params: { idleRateBps } })
+
+  const breakdown: BreakdownItem[] = [
+    { key: 'directPayroll', amountCents: directPayroll, shareBps: marginBpsBig(directPayroll, revExVat), tone: 'brand' },
+    { key: 'idleLeak', amountCents: idleLeak, shareBps: marginBpsBig(idleLeak, revExVat), tone: 'warn' },
+    { key: 'taxAndFinancing', amountCents: surcharge + financing, shareBps: marginBpsBig(surcharge + financing, revExVat), tone: 'neutral' },
+    { key: 'netProfit', amountCents: netProfit, shareBps: marginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
+  ]
+
+  return {
+    archetypeId: 'time-material',
+    verdict,
+    confidence: deriveConfidence(unknowns, evidence),
+    isModified,
+    revExVatCents: revExVat,
+    netProfitCents: netProfit,
+    peakCashOutCents: peakCashOut,
+    primaryMetric: {
+      unit: 'bps',
+      direction: 'higher-better',
+      valueBps: marginBps,
+      valueTenthsMonth: null,
+      floorVal: base.floorMarginBps,
+      targetVal: base.targetMarginBps,
+      uncertainUpperBoundOnly: false,
+    },
+    breakdown,
+    cashflow,
+    clauses,
+    timeMaterial: {
+      totalPersonMonthsHundredths,
+      discountedGrossCents: discountedGross,
+      revExVatCents: revExVat,
+      directPayrollCents: directPayroll,
+      idleLeakCents: idleLeak,
+      surchargeCents: surcharge,
+      financingCents: financing,
+      netProfitCents: netProfit,
+      marginBps,
+      blendedRateCents,
+    },
+  }
+}
+
+function evalMilestoneMfg(
+  base: MilestoneMfgInput,
+  patch: DealLeverPatch,
+  unknowns: readonly DealUnknown[],
+  evidence: readonly DealEvidenceRef[],
+): DealEvaluationResult {
+  assertSafeInt(base.orderQty, 'orderQty', { min: 1, max: 100_000_000 })
+  assertSafeInt(base.unitPriceCents, 'unitPriceCents', { min: 1, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.unitMaterialProcessCostCents, 'unitMaterialProcessCostCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.scrapRateBps, 'scrapRateBps', { min: 0, max: 9500 })
+  assertSafeInt(base.nreCostCents, 'nreCostCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.customerNreShareBps, 'customerNreShareBps', BPS_0_10000)
+  assertSafeInt(base.vatRateBps, 'vatRateBps', BPS_0_5000)
+  assertSafeInt(base.surchargeRateBps, 'surchargeRateBps', { min: 0, max: 3000 })
+  assertSafeInt(base.customerAdvanceBps, 'customerAdvanceBps', BPS_0_10000)
+  assertSafeInt(base.prepayMaterialDays, 'prepayMaterialDays', { min: 0, max: 365 })
+  assertSafeInt(base.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_5000)
+  assertBoolean(base.moqBindingClause, 'moqBindingClause')
+  assertSafeInt(base.floorMarginBps, 'floorMarginBps', BPS_MARGIN)
+  assertSafeInt(base.targetMarginBps, 'targetMarginBps', BPS_MARGIN)
+
+  const orderQty = typeof patch.orderQty === 'number' && Number.isFinite(patch.orderQty)
+    ? clampInt(patch.orderQty, 1, 100_000_000)
+    : base.orderQty
+  const unitPriceCents = typeof patch.unitPriceCents === 'number' && Number.isFinite(patch.unitPriceCents)
+    ? clampInt(patch.unitPriceCents, 1, MAX_MONEY_CENTS)
+    : base.unitPriceCents
+  const customerNreShareBps = typeof patch.customerNreShareBps === 'number' && Number.isFinite(patch.customerNreShareBps)
+    ? clampInt(patch.customerNreShareBps, 0, 10000)
+    : base.customerNreShareBps
+  const scrapRateBps = typeof patch.scrapRateBps === 'number' && Number.isFinite(patch.scrapRateBps)
+    ? clampInt(patch.scrapRateBps, 0, 9500)
+    : base.scrapRateBps
+  const moqBindingClause = typeof patch.moqBindingClause === 'number'
+    ? patch.moqBindingClause === 1
+    : base.moqBindingClause
+
+  const isModified = orderQty !== base.orderQty
+    || unitPriceCents !== base.unitPriceCents
+    || customerNreShareBps !== base.customerNreShareBps
+    || scrapRateBps !== base.scrapRateBps
+    || moqBindingClause !== base.moqBindingClause
+
+  const unitPrice = BigInt(unitPriceCents)
+  const { exVatCents: unitRevExVat, vatCents: unitVat } = stripVatBig(unitPrice, BigInt(base.vatRateBps))
+  const unitSurcharge = vatSurchargeBig(unitVat, BigInt(base.surchargeRateBps))
+  const effUnitCost = roundedDivBig(BigInt(base.unitMaterialProcessCostCents) * 10000n, BigInt(10000 - scrapRateBps))
+
+  // Consistent ex-VAT NRE basis: 100% customer share = 0 unrecovered NRE
+  const nreCost = BigInt(base.nreCostCents)
+  const customerNreExVat = mulDivRoundBig(nreCost, BigInt(customerNreShareBps), 10000n)
+  const customerNreGross = mulDivRoundBig(customerNreExVat, BigInt(10000 + base.vatRateBps), 10000n)
+  const nreSurcharge = vatSurchargeBig(customerNreGross - customerNreExVat, BigInt(base.surchargeRateBps))
+  const unrecoveredNre = nreCost - customerNreExVat
+
+  // Separate fixed vs variable financing so breakEvenQty is strictly invariant to orderQty!
+  const fixedNreAdv = mulDivRoundBig(customerNreGross, BigInt(base.customerAdvanceBps), 10000n)
+  const fixedNreCashGap = nreCost > fixedNreAdv ? nreCost - fixedNreAdv : 0n
+  const fixedNreFinancing = capitalCostBig(fixedNreCashGap, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
+  const fixedBurden = unrecoveredNre + nreSurcharge + fixedNreFinancing
+
+  const unitAdv = mulDivRoundBig(unitPrice, BigInt(base.customerAdvanceBps), 10000n)
+  const unitCashGap = effUnitCost > unitAdv ? effUnitCost - unitAdv : 0n
+  const unitFinancing = capitalCostBig(unitCashGap, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
+  const unitNetContrib = unitRevExVat - effUnitCost - unitSurcharge - unitFinancing
+
+  const qtyBig = BigInt(orderQty)
+  const totalRevExVat = unitRevExVat * qtyBig + customerNreExVat
+  const totalProfit = unitNetContrib * qtyBig - fixedBurden
+  const marginBps = marginBpsBig(totalProfit, totalRevExVat)
+  const breakEvenQty = fixedBurden <= 0n
+    ? 0n
+    : unitNetContrib > 0n
+      ? ceilDivBig(fixedBurden, unitNetContrib)
+      : null
+
+  const peakCashOut = fixedNreCashGap + unitCashGap * qtyBig
+  const grossOrder = unitPrice * qtyBig + customerNreGross
+  const totalAdv = mulDivRoundBig(grossOrder, BigInt(base.customerAdvanceBps), 10000n)
+  const totalBatchCost = effUnitCost * qtyBig
+  const cashflow: CashflowMilestone[] = [
+    { day: 0, dayLabel: 'T+0', kind: 'advance', deltaCents: totalAdv, cumulativeCents: totalAdv },
+    { day: base.prepayMaterialDays, dayLabel: `T+${base.prepayMaterialDays}d`, kind: 'toolingAndMaterial', deltaCents: -(nreCost + totalBatchCost), cumulativeCents: totalAdv - nreCost - totalBatchCost },
+    { day: base.prepayMaterialDays + 45, dayLabel: `T+${base.prepayMaterialDays + 45}d`, kind: 'batchDelivery', deltaCents: totalProfit - (totalAdv - nreCost - totalBatchCost), cumulativeCents: totalProfit },
+  ]
+
+  let verdict: DealVerdict = '能接'
+  if (
+    marginBps === null
+    || marginBps < BigInt(base.floorMarginBps)
+    || (breakEvenQty !== null && qtyBig < breakEvenQty)
+    || (breakEvenQty === null && fixedBurden > 0n)
+  ) {
+    verdict = '不能接'
+  } else if (marginBps < BigInt(base.targetMarginBps) || !moqBindingClause) {
+    verdict = '有条件接'
+  }
+
+  const clauses: DealClause[] = []
+  if (!moqBindingClause) {
+    clauses.push({ key: 'mfg.bindMoq', severity: 'danger', params: { orderQty, breakEvenQty: Number(breakEvenQty ?? 0n) } })
+  }
+  if (unrecoveredNre > 0n) {
+    clauses.push({ key: 'mfg.nreUpfront', severity: 'warn', params: { customerNreShareBps } })
+  }
+  if (scrapRateBps > 300) {
+    clauses.push({ key: 'mfg.yieldStandard', severity: 'warn', params: { scrapRateBps } })
+  }
+
+  const breakdown: BreakdownItem[] = [
+    { key: 'batchMaterial', amountCents: totalBatchCost, shareBps: marginBpsBig(totalBatchCost, totalRevExVat), tone: 'brand' },
+    { key: 'nreCost', amountCents: nreCost, shareBps: marginBpsBig(nreCost, totalRevExVat), tone: 'warn' },
+    { key: 'taxAndFinancing', amountCents: (unitSurcharge + unitFinancing) * qtyBig + nreSurcharge + fixedNreFinancing, shareBps: marginBpsBig((unitSurcharge + unitFinancing) * qtyBig + nreSurcharge + fixedNreFinancing, totalRevExVat), tone: 'neutral' },
+    { key: 'netProfit', amountCents: totalProfit, shareBps: marginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
+  ]
+
+  return {
+    archetypeId: 'milestone-mfg',
+    verdict,
+    confidence: deriveConfidence(unknowns, evidence),
+    isModified,
+    revExVatCents: totalRevExVat,
+    netProfitCents: totalProfit,
+    peakCashOutCents: peakCashOut,
+    primaryMetric: {
+      unit: 'bps',
+      direction: 'higher-better',
+      valueBps: marginBps,
+      valueTenthsMonth: null,
+      floorVal: base.floorMarginBps,
+      targetVal: base.targetMarginBps,
+      uncertainUpperBoundOnly: false,
+    },
+    breakdown,
+    cashflow,
+    clauses,
+    milestoneMfg: {
+      orderQty,
+      unitRevExVatCents: unitRevExVat,
+      effUnitCostCents: effUnitCost,
+      unitSurchargeCents: unitSurcharge,
+      unitFinancingCents: unitFinancing,
+      unitNetContribCents: unitNetContrib,
+      unrecoveredNreCents: unrecoveredNre,
+      fixedBurdenCents: fixedBurden,
+      totalRevExVatCents: totalRevExVat,
+      totalProfitCents: totalProfit,
+      marginBps,
+      breakEvenQty,
+      peakCashOutCents: peakCashOut,
+    },
+  }
+}
+
+function evalGeneralFallback(
+  base: GeneralFallbackInput,
+  patch: DealLeverPatch,
+  unknowns: readonly DealUnknown[],
+  evidence: readonly DealEvidenceRef[],
+): DealEvaluationResult {
+  assertSafeInt(base.grossRevenueCents, 'grossRevenueCents', { min: 1, max: MAX_MONEY_CENTS })
+  assertSafeInt(base.vatRateBps, 'vatRateBps', BPS_0_5000)
+  assertSafeInt(base.surchargeRateBps, 'surchargeRateBps', { min: 0, max: 3000 })
+  assertSafeInt(base.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_5000)
+  assertSafeInt(base.floorMarginBps, 'floorMarginBps', BPS_MARGIN)
+  assertSafeInt(base.targetMarginBps, 'targetMarginBps', BPS_MARGIN)
+  assertBoolean(base.hasCriticalCostUnknown, 'hasCriticalCostUnknown')
+  if (base.knownFundingDays !== null) {
+    assertSafeInt(base.knownFundingDays, 'knownFundingDays', { min: 0, max: 730 })
+  }
+  if (!Array.isArray(base.knownCosts)) {
+    throw new Error('knownCosts 必须是数组')
+  }
+
+  const grossRevenueCents = typeof patch.grossRevenueCents === 'number' && Number.isFinite(patch.grossRevenueCents)
+    ? clampInt(patch.grossRevenueCents, 1, MAX_MONEY_CENTS)
+    : base.grossRevenueCents
+  const stressReserveCents = typeof patch.stressReserveCents === 'number' && Number.isFinite(patch.stressReserveCents)
+    ? BigInt(clampInt(patch.stressReserveCents, 0, MAX_MONEY_CENTS))
+    : 0n
+  const fundingDays = typeof patch.fundingDays === 'number' && Number.isFinite(patch.fundingDays)
+    ? clampInt(patch.fundingDays, 0, 730)
+    : base.knownFundingDays
+
+  const isModified = grossRevenueCents !== base.grossRevenueCents
+    || stressReserveCents !== 0n
+    || fundingDays !== base.knownFundingDays
+
+  const { exVatCents: revExVat, vatCents: outVat } = stripVatBig(BigInt(grossRevenueCents), BigInt(base.vatRateBps))
+  const surcharge = vatSurchargeBig(outVat, BigInt(base.surchargeRateBps))
+
+  let knownCostTotal = 0n
+  const breakdown: BreakdownItem[] = []
+  for (let i = 0; i < base.knownCosts.length; i++) {
+    const c = base.knownCosts[i]
+    const rawAmt = BigInt(assertSafeInt(c.amountCents, `knownCosts[${i}].amountCents`, { min: 0, max: MAX_MONEY_CENTS }))
+    const amt = c.exVat === false ? stripVatBig(rawAmt, BigInt(base.vatRateBps)).exVatCents : rawAmt
+    knownCostTotal += amt
+    breakdown.push({
+      key: `knownCost:${i}`,
+      label: c.label,
+      amountCents: amt,
+      shareBps: marginBpsBig(amt, revExVat),
+      tone: c.verified ? 'brand' : 'warn',
+    })
+  }
+
+  const financing = fundingDays !== null && fundingDays > 0
+    ? capitalCostBig(knownCostTotal, BigInt(base.annualCapitalRateBps), BigInt(fundingDays))
+    : 0n
+
+  // Anti-self-deception: critical cost unknowns include either explicit flag or any economic unknown
+  const hasEconomicUnknown = base.hasCriticalCostUnknown
+    || unknowns.some((u) => u.impactsEconomics !== false)
+
+  const upperBoundProfit = revExVat - knownCostTotal - surcharge - financing - stressReserveCents
+  const upperBoundMarginBps = marginBpsBig(upperBoundProfit, revExVat)
+  const belowFloorEvenBeforeUnknowns = upperBoundMarginBps === null
+    || upperBoundMarginBps < BigInt(base.floorMarginBps)
+
+  let verdict: DealVerdict
+  if (belowFloorEvenBeforeUnknowns) {
+    // Even if all unknown costs were zero, known costs already breach the floor -> honestly 不能接
+    verdict = '不能接'
+  } else if (hasEconomicUnknown) {
+    // CRITICAL ANTI-SELF-DECEPTION LAW: stress reserve slider NEVER upgrades 待核实 to 有条件接/能接!
+    verdict = '待核实'
+  } else if (upperBoundMarginBps < BigInt(base.targetMarginBps)) {
+    verdict = '有条件接'
+  } else {
+    verdict = '能接'
+  }
+
+  if (stressReserveCents > 0n) {
+    breakdown.push({
+      key: 'stressReserve',
+      amountCents: stressReserveCents,
+      shareBps: marginBpsBig(stressReserveCents, revExVat),
+      tone: 'warn',
+    })
+  }
+  breakdown.push(
+    { key: 'taxAndFinancing', amountCents: surcharge + financing, shareBps: marginBpsBig(surcharge + financing, revExVat), tone: 'neutral' },
+    {
+      key: hasEconomicUnknown ? 'upperBoundProfit' : 'netProfit',
+      amountCents: upperBoundProfit,
+      shareBps: upperBoundMarginBps,
+      tone: verdict === '不能接' ? 'danger' : hasEconomicUnknown ? 'warn' : verdict === '能接' ? 'success' : 'warn',
+    },
+  )
+
+  const cashflow: CashflowMilestone[] = [
+    { day: 0, dayLabel: 'T+0', kind: 'knownOutflow', deltaCents: -knownCostTotal, cumulativeCents: -knownCostTotal },
+    { day: fundingDays ?? 60, dayLabel: fundingDays !== null ? `T+${fundingDays}d` : 'T+?', kind: 'settlement', deltaCents: upperBoundProfit + knownCostTotal, cumulativeCents: upperBoundProfit },
+  ]
+
+  // Universal clauses (zero vertical-specific livestream/ecommerce hardcoding)
+  const clauses: DealClause[] = [
+    { key: 'general.fundingCap', severity: 'danger' },
+    { key: 'general.reconciliationBasis', severity: 'danger' },
+    { key: 'general.stopLossExit', severity: 'warn' },
+  ]
+
+  return {
+    archetypeId: 'general-fallback',
+    verdict,
+    confidence: deriveConfidence(unknowns, evidence, hasEconomicUnknown),
+    isModified,
+    revExVatCents: revExVat,
+    netProfitCents: upperBoundProfit,
+    peakCashOutCents: knownCostTotal,
+    primaryMetric: {
+      unit: 'bps',
+      direction: 'higher-better',
+      valueBps: upperBoundMarginBps,
+      valueTenthsMonth: null,
+      floorVal: base.floorMarginBps,
+      targetVal: base.targetMarginBps,
+      uncertainUpperBoundOnly: hasEconomicUnknown,
+    },
+    breakdown,
+    cashflow,
+    clauses,
+    generalFallback: {
+      revExVatCents: revExVat,
+      surchargeCents: surcharge,
+      knownCostTotalCents: knownCostTotal,
+      stressReserveCents,
+      financingCents: financing,
+      upperBoundProfitCents: upperBoundProfit,
+      upperBoundMarginBps,
+      uncertainUpperBoundOnly: hasEconomicUnknown,
+      belowFloorEvenBeforeUnknowns,
+    },
+  }
+}
+
+function applyPriceDeltaToSubPackage(sub: CompositeSubPackageInput, priceDeltaBps: number, costDeltaBps: number): CompositeSubPackageInput {
+  if (priceDeltaBps === 0 && costDeltaBps === 0) return sub
+  const scalePrice = (v: number) => {
+    const scaled = mulDivRoundBig(BigInt(v), BigInt(10000 + priceDeltaBps), 10000n)
+    if (scaled < 1n) return 1
+    if (scaled > BigInt(MAX_MONEY_CENTS)) return MAX_MONEY_CENTS
+    return Number(scaled)
+  }
+  const scaleCost = (v: number) => {
+    const scaled = mulDivRoundBig(BigInt(v), BigInt(10000 + costDeltaBps), 10000n)
+    if (scaled < 0n) return 0
+    if (scaled > BigInt(MAX_MONEY_CENTS)) return MAX_MONEY_CENTS
+    return Number(scaled)
+  }
+
+  if (sub.archetypeId === 'fixed-delivery' && sub.fixedDelivery) {
+    const q = sub.fixedDelivery.quoteInput
+    return {
+      ...sub,
+      fixedDelivery: {
+        ...sub.fixedDelivery,
+        quoteInput: {
+          ...q,
+          quoteAmountCents: scalePrice(q.quoteAmountCents),
+          directCostCents: scaleCost(q.directCostCents),
+          personDaysHundredths: clampInt(Number(mulDivRoundBig(BigInt(q.personDaysHundredths), BigInt(10000 + costDeltaBps), 10000n)), 0, SANDBOX_INPUT_BOUNDS.personDaysMax * 100),
+        },
+      },
+    }
+  }
+  if (sub.archetypeId === 'trade-epc' && sub.tradeEpc) {
+    return {
+      ...sub,
+      tradeEpc: {
+        ...sub.tradeEpc,
+        quoteAmountCents: scalePrice(sub.tradeEpc.quoteAmountCents),
+        bomCostCents: scaleCost(sub.tradeEpc.bomCostCents),
+      },
+    }
+  }
+  if (sub.archetypeId === 'recurring-saas' && sub.recurringSaas) {
+    return {
+      ...sub,
+      recurringSaas: {
+        ...sub.recurringSaas,
+        listAnnualPriceCents: scalePrice(sub.recurringSaas.listAnnualPriceCents),
+        onboardingCostCents: scaleCost(sub.recurringSaas.onboardingCostCents),
+      },
+    }
+  }
+  if (sub.archetypeId === 'time-material' && sub.timeMaterial) {
+    return {
+      ...sub,
+      timeMaterial: {
+        ...sub.timeMaterial,
+        roles: sub.timeMaterial.roles.map((r) => ({
+          ...r,
+          monthlyRateCents: scalePrice(r.monthlyRateCents),
+          monthlyCostCents: scaleCost(r.monthlyCostCents),
+        })),
+      },
+    }
+  }
+  if (sub.archetypeId === 'milestone-mfg' && sub.milestoneMfg) {
+    return {
+      ...sub,
+      milestoneMfg: {
+        ...sub.milestoneMfg,
+        unitPriceCents: scalePrice(sub.milestoneMfg.unitPriceCents),
+        unitMaterialProcessCostCents: scaleCost(sub.milestoneMfg.unitMaterialProcessCostCents),
+      },
+    }
+  }
+  if (sub.archetypeId === 'general-fallback' && sub.generalFallback) {
+    return {
+      ...sub,
+      generalFallback: {
+        ...sub.generalFallback,
+        grossRevenueCents: scalePrice(sub.generalFallback.grossRevenueCents),
+        knownCosts: sub.generalFallback.knownCosts.map((c) => ({ ...c, amountCents: scaleCost(c.amountCents) })),
+      },
+    }
+  }
+  return sub
+}
+
+function evalLeafSubPackage(sub: CompositeSubPackageInput): DealEvaluationResult {
+  const leafInput: DealAnalyzeInput = {
+    archetypeId: sub.archetypeId,
+    dealId: sub.id,
+    title: sub.label,
+    customer: '',
+    asOf: '',
+    fixedDelivery: sub.fixedDelivery,
+    tradeEpc: sub.tradeEpc,
+    recurringSaas: sub.recurringSaas,
+    timeMaterial: sub.timeMaterial,
+    milestoneMfg: sub.milestoneMfg,
+    generalFallback: sub.generalFallback,
+    unknowns: [],
+    evidence: [],
+  }
+  return evaluateDealEconomics(leafInput, {})
+}
+
+function evalComposite(
+  base: CompositeInput,
+  patch: DealLeverPatch,
+  unknowns: readonly DealUnknown[],
+  evidence: readonly DealEvidenceRef[],
+): DealEvaluationResult {
+  assertSafeInt(base.floorMarginBps, 'floorMarginBps', BPS_MARGIN)
+  assertSafeInt(base.targetMarginBps, 'targetMarginBps', BPS_MARGIN)
+  if (!Array.isArray(base.subPackages) || base.subPackages.length < 2 || base.subPackages.length > 6) {
+    throw new Error('composite.subPackages 必须包含 2 到 6 个子包')
+  }
+
+  let isModified = false
+  const evaluatedSubs: SubPackageEvalSummary[] = []
+  let nominalRev = 0n
+  let nominalProfit = 0n
+  let lockedRev = 0n
+  let lockedProfit = 0n
+  let lockedPeakCash = 0n
+  let totalPeakCash = 0n
+  const seenIds = new Set<string>()
+
+  // Aggregate cashflow buckets derived strictly from real child evaluations
+  let stage0Delta = 0n
+  let stagePeakCum = 0n
+  let hasUncertainChild = false
+
+  for (let i = 0; i < base.subPackages.length; i++) {
+    const rawSub = base.subPackages[i]
+    if (!rawSub.id || seenIds.has(rawSub.id)) {
+      throw new Error(`composite.subPackages[${i}].id 必须非空且唯一`)
+    }
+    seenIds.add(rawSub.id)
+    assertBoolean(rawSub.lockedByContract, `subPackages[${i}].lockedByContract`)
+
+    const lockKey = `lock:${rawSub.id}`
+    const priceKey = `priceDeltaBps:${rawSub.id}`
+    const costKey = `costDeltaBps:${rawSub.id}`
+    const locked = typeof patch[lockKey] === 'number' ? patch[lockKey] === 1 : rawSub.lockedByContract
+    const priceDeltaBps = typeof patch[priceKey] === 'number' && Number.isFinite(patch[priceKey])
+      ? clampInt(patch[priceKey], -5000, 5000)
+      : 0
+    const costDeltaBps = typeof patch[costKey] === 'number' && Number.isFinite(patch[costKey])
+      ? clampInt(patch[costKey], -5000, 5000)
+      : 0
+    if (locked !== rawSub.lockedByContract || priceDeltaBps !== 0 || costDeltaBps !== 0) {
+      isModified = true
+    }
+
+    const adjustedSub = applyPriceDeltaToSubPackage(rawSub, priceDeltaBps, costDeltaBps)
+    const childEval = evalLeafSubPackage(adjustedSub)
+    const childMargin = marginBpsBig(childEval.netProfitCents, childEval.revExVatCents)
+    if (childEval.verdict === '待核实' || childEval.primaryMetric.uncertainUpperBoundOnly) {
+      hasUncertainChild = true
+    }
+
+    nominalRev += childEval.revExVatCents
+    nominalProfit += childEval.netProfitCents
+    totalPeakCash += childEval.peakCashOutCents
+    if (locked) {
+      lockedRev += childEval.revExVatCents
+      lockedProfit += childEval.netProfitCents
+      lockedPeakCash += childEval.peakCashOutCents
+    }
+    if (childEval.cashflow.length > 0) {
+      stage0Delta += childEval.cashflow[0].deltaCents
+      const childMin = childEval.cashflow.reduce((acc, m) => (m.cumulativeCents < acc ? m.cumulativeCents : acc), 0n)
+      if (childMin < 0n) stagePeakCum += childMin
+    }
+
+    evaluatedSubs.push({
+      id: rawSub.id,
+      label: rawSub.label,
+      archetypeId: rawSub.archetypeId,
+      lockedByContract: locked,
+      lockNote: rawSub.lockNote,
+      revExVatCents: childEval.revExVatCents,
+      profitCents: childEval.netProfitCents,
+      marginBps: childMargin,
+      peakCashOutCents: childEval.peakCashOutCents,
+      financingCents: childEval.tradeEpc?.financingCents
+        ?? childEval.recurringSaas?.financingCents
+        ?? childEval.timeMaterial?.financingCents
+        ?? childEval.fixedDelivery?.sandbox.sim.costs.financingCostCents
+        ?? 0n,
+      verdict: childEval.verdict,
+    })
+  }
+
+  const nominalMarginBps = marginBpsBig(nominalProfit, nominalRev)
+  const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
+  const hasUnlockedSubPackages = evaluatedSubs.some((s) => !s.lockedByContract)
+  const hasLossLeader = evaluatedSubs.some((s) => s.profitCents < 0n)
+  const hasUnlockedPositive = evaluatedSubs.some((s) => !s.lockedByContract && s.profitCents > 0n)
+  const crossSubsidyRisk = hasUnlockedSubPackages && (
+    hasLossLeader
+    || (lockedMarginBps !== null && nominalMarginBps !== null && lockedMarginBps < nominalMarginBps)
+  )
+
+  // DISCONTINUITY-FREE ANTI-SELF-DECEPTION LAW:
+  // Whenever ANY sub-package is unlocked, verdict gating ALWAYS evaluates guaranteed (locked) economics,
+  // never allowing a +1 yuan shift in a loss-leader to suddenly count unlocked future profit as guaranteed!
+  const effectiveRev = hasUnlockedSubPackages ? lockedRev : nominalRev
+  const effectiveProfit = hasUnlockedSubPackages ? lockedProfit : nominalProfit
+  const effectiveMarginBps = hasUnlockedSubPackages ? lockedMarginBps : nominalMarginBps
+
+  const hasEconomicUnknown = hasUncertainChild || unknowns.some((u) => u.impactsEconomics !== false)
+
+  let verdict: DealVerdict = '能接'
+  if (effectiveMarginBps === null || effectiveMarginBps < BigInt(base.floorMarginBps)) {
+    verdict = '不能接'
+  } else if (hasEconomicUnknown) {
+    // Anti-self-deception: child general-fallback 待核实 or critical unknowns NEVER launder into 能接/有条件接
+    verdict = '待核实'
+  } else if (
+    effectiveMarginBps < BigInt(base.targetMarginBps)
+    || hasLossLeader
+    || hasUnlockedPositive
+  ) {
+    verdict = '有条件接'
+  }
+
+  const breakdown: BreakdownItem[] = evaluatedSubs.map((s) => ({
+    key: `sub:${s.id}`,
+    label: s.label,
+    amountCents: s.profitCents,
+    shareBps: s.marginBps,
+    tone: !s.lockedByContract ? 'warn' : s.profitCents < 0n ? 'danger' : 'success',
+    locked: s.lockedByContract,
+    note: s.lockNote,
+  }))
+
+  const peakCashOut = totalPeakCash > 0n ? totalPeakCash : (stagePeakCum < 0n ? -stagePeakCum : 0n)
+  const midCum = -peakCashOut
+  const endCum = effectiveProfit
+  const cashflow: CashflowMilestone[] = [
+    { day: 0, dayLabel: 'T+0', kind: 'initial', deltaCents: stage0Delta, cumulativeCents: stage0Delta },
+    { day: 90, dayLabel: 'T+90d', kind: 'combinedPeak', deltaCents: midCum - stage0Delta, cumulativeCents: midCum },
+    { day: 365, dayLabel: hasUnlockedSubPackages ? 'T+1y' : 'T+End', kind: hasUnlockedSubPackages ? 'lockedClose' : 'fullClose', deltaCents: endCum - midCum, cumulativeCents: endCum },
+  ]
+
+  const clauses: DealClause[] = []
+  if (hasUnlockedSubPackages) {
+    clauses.push({ key: 'composite.masterSubContract', severity: 'danger' })
+  }
+  if (hasLossLeader) {
+    clauses.push({ key: 'composite.separateMilestones', severity: 'danger' })
+  }
+  clauses.push({ key: 'composite.slaBoundary', severity: 'warn' })
+
+  return {
+    archetypeId: 'composite',
+    verdict,
+    confidence: deriveConfidence(unknowns, evidence, hasEconomicUnknown),
+    isModified,
+    revExVatCents: effectiveRev,
+    netProfitCents: effectiveProfit,
+    peakCashOutCents: lockedPeakCash > 0n && hasUnlockedSubPackages ? lockedPeakCash : peakCashOut,
+    primaryMetric: {
+      unit: 'bps',
+      direction: 'higher-better',
+      valueBps: effectiveMarginBps,
+      valueTenthsMonth: null,
+      floorVal: base.floorMarginBps,
+      targetVal: base.targetMarginBps,
+      uncertainUpperBoundOnly: hasEconomicUnknown,
+    },
+    breakdown,
+    cashflow,
+    clauses,
+    composite: {
+      subPackages: evaluatedSubs,
+      nominalRevExVatCents: nominalRev,
+      nominalProfitCents: nominalProfit,
+      nominalMarginBps,
+      lockedRevExVatCents: lockedRev,
+      lockedProfitCents: lockedProfit,
+      lockedMarginBps,
+      hasUnlockedSubPackages,
+      hasLossLeader,
+      crossSubsidyRisk,
+    },
+  }
+}
+
+export function evaluateDealEconomics(
+  input: DealAnalyzeInput,
+  patch: DealLeverPatch = {},
+): DealEvaluationResult {
+  if (!input || typeof input !== 'object') {
+    throw new Error('缺少单据输入')
+  }
+  const unks = input.unknowns ?? []
+  const evs = input.evidence ?? []
+  switch (input.archetypeId) {
+    case 'fixed-delivery':
+      if (!input.fixedDelivery) throw new Error('fixed-delivery 缺少 fixedDelivery 载荷')
+      return evalFixedDelivery(input.fixedDelivery, patch, unks, evs)
+    case 'trade-epc':
+      if (!input.tradeEpc) throw new Error('trade-epc 缺少 tradeEpc 载荷')
+      return evalTradeEpc(input.tradeEpc, patch, unks, evs)
+    case 'recurring-saas':
+      if (!input.recurringSaas) throw new Error('recurring-saas 缺少 recurringSaas 载荷')
+      return evalRecurringSaas(input.recurringSaas, patch, unks, evs)
+    case 'time-material':
+      if (!input.timeMaterial) throw new Error('time-material 缺少 timeMaterial 载荷')
+      return evalTimeMaterial(input.timeMaterial, patch, unks, evs)
+    case 'milestone-mfg':
+      if (!input.milestoneMfg) throw new Error('milestone-mfg 缺少 milestoneMfg 载荷')
+      return evalMilestoneMfg(input.milestoneMfg, patch, unks, evs)
+    case 'composite':
+      if (!input.composite) throw new Error('composite 缺少 composite 载荷')
+      return evalComposite(input.composite, patch, unks, evs)
+    case 'general-fallback':
+      if (!input.generalFallback) throw new Error('general-fallback 缺少 generalFallback 载荷')
+      return evalGeneralFallback(input.generalFallback, patch, unks, evs)
+    default:
+      throw new Error(`不支持的单型: ${String((input as any).archetypeId)}`)
+  }
+}

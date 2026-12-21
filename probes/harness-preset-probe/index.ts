@@ -37,13 +37,15 @@ export function apply(ctx: any) {
         } else {
           const summaryKeys = typeof proj.summaryKeys === 'function' ? [...proj.summaryKeys()] : []
           const snap = typeof proj.getProjections === 'function'
-            ? proj.getProjections(agentHandle.agent.session, ['dealsMatter'])
+            ? proj.getProjections(agentHandle.agent.session, ['dealsMatter', 'dealsCanvas'])
             : null
           console.log(`PROJECTION_PROBE ${JSON.stringify({
             missing: false,
             hasDealsMatterSummary: summaryKeys.includes('dealsMatter'),
+            hasDealsCanvasSummary: summaryKeys.includes('dealsCanvas'),
             summaryKeys,
             registered: snap?.meta?.dealsMatter?.registered ?? false,
+            canvasRegistered: snap?.meta?.dealsCanvas?.registered ?? false,
             error: snap?.error === undefined ? null : String(snap.error),
             matterKind: snap?.values?.dealsMatter?.matterKind ?? null,
           })}`)

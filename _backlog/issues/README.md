@@ -10,12 +10,15 @@
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
-| [V6.1：自适应单型经济引擎、`deals_analyze_deal` 与双语决策画布](2026-12-21-v6-adaptive-deal-economics-and-canvas.md) | Feature | 待落地 | 现在做 |
 | [连接器 Layer B：真实运行态接线与按户授权接入](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
+当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
 
 ## 最近归档
+
+- [V6.1：全幅「资料与配置中心」主面板、左下角图标直达与设置弹窗瘦身](../_archived/settled_issues/2026-12-21-v6-1-fullwidth-workspace-config-hub.md) — 已结；独立壳动态 `main` 主面板 `deals-config-hub`（4 Tab：常用资料接入 / 已读账本与来源 / 业务规则口径 / 高级与 AI 代配）、左下角 `deals-ledger-dock` 图标一步直达（宽/60px 窄轨）与瘦身 `settings.section`（原生 `props.close()` 跳转零双层弹窗），补全暗黑 `--dbt-*` 作用域重绑定与 1440px/390px 零溢出（三轮对抗终审 `PASS (0 P0 / 0 P1 / 0 P2)`）
+- [连接器 Layer B · Phase B1：混合账本引擎接线与 DSH 远端 RPC 接入](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) — 已结；`engine/data.ts` 消费 `数据源映射.json`（CSV + `.xlsx` + 10,000× 单位守卫 + 保留已有标准列）、`scan.ts`/`health.ts` 接入 `aliases`/`l1Caps`、`ledger-signature.ts` 纳入映射与守卫策略指纹、客户端经 Cordis 严格 `ctx.inject(['remote.*'])` 接入真实 `pluginManager`/`connectors.watchServers`/`mcpManager.probe` 与 `snapshot.hybridSources`（Phase B2 保留按户独立授权门）
+- [V6.1：自适应单型经济引擎、`deals_analyze_deal` 与双语决策画布](../_archived/settled_issues/2026-12-21-v6-adaptive-deal-economics-and-canvas.md) — 已结；6 类封闭正交纯 BigInt 经济核（`#1` 直连 `quote-core.ts`、`#2–#5` 补全税负/现金流/不变 MOQ、`#6 composite` 递归实算与防跨包跳变、`#6 general-fallback` 反自欺）、只读工具 `deals_analyze_deal`（`schemaVersion: 2` ≤ 8 KB）、`dealsCanvas` 投影（`summary: false`）、32 静态官方 slot + standalone `uiConversation.views.register` 原生跨视图聚焦、双语 6 积木画布与 EN 零中文/零黑话门禁（三轮对抗终审 `PASS (0 P0 / 0 P1 / 0 P2)`）
 
 - [02：连接器只读接入、混合账本引擎与双视角配置舱（含 AI 代配顾问）](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) — 已结（Layer A）；加固只读防火墙与默认 `dsh-mcp-client`（`maxInstructionBytes: 1`）、混合账本映射/别名/冲突仲裁/SWR/L1 封顶、31 个官方 slot（根 `shell.overlay`）、Layer 2/3 双视角与 21 项老板层零黑话门禁；三轮对抗审计终审 `PASS (0 P0 / 0 P1 / 0 P2)`，Layer B 独立授权门不变
 - [01：专属外壳去噪、四区协同老板指挥舱与连接器预留接缝](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) — 已结；独立壳除终端与默认只读锁、30 个官方 slot 与 4 项可选原生服务、Seam #1–#5 接缝就绪；独立非实现者三轮复核终审 `PASS (0 P0 / 0 P1 / 0 P2)`，6 项门禁/探针全通过

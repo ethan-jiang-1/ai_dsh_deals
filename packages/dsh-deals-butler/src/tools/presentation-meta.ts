@@ -11,6 +11,7 @@ import { basename, posix, resolve } from 'node:path'
 import { evidenceIdOf } from '../engine/evidence.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
+import { serializeBoundedCanvasMeta } from '../engine/deal-canvas-core.ts'
 
 const MAX_ROWS = 8
 const MAX_CHIPS = 12
@@ -208,4 +209,23 @@ export function buildQuoteMeta(args: any, value: any, resolvedDataDir: string, d
     rows: rows.slice(0, MAX_ROWS),
     evidenceChips: collectChips(quotes.map((q: any) => [q.evidence, q.historyDeviation?.evidence])),
   }
+}
+
+export function buildDealCanvasMeta(args: any, value: any, resolvedDataDir: string, defaultDataDir: string) {
+  const asOf = String(value?.asOf ?? args?.asOf ?? '')
+  const anchorType = value?.anchorType === 'quote' || value?.anchorType === 'opportunity' ? value.anchorType : 'none'
+  const anchorId = typeof value?.anchorId === 'string' ? value.anchorId : ''
+  const anchorLabel = typeof value?.anchorLabel === 'string' ? value.anchorLabel : String(value?.title ?? '')
+  return serializeBoundedCanvasMeta({
+    callId: String(value?.callId ?? ''),
+    asOf,
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf }),
+    dataDir: String(resolvedDataDir),
+    evidenceRouteCompatible: isEvidenceRouteCompatible(args, resolvedDataDir, defaultDataDir),
+    anchorType,
+    anchorId,
+    anchorLabel,
+    input: value.canonicalInput,
+    evaluated: value._evaluated,
+  })
 }

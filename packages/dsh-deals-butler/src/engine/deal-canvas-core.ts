@@ -1,0 +1,284 @@
+/**
+ * V6.1 Compact Canonical Wire Contract (`schemaVersion: 2`) & Zero-Dep `dealsCanvas`
+ * Session Projection (`wire: { summary: false }`).
+ *
+ * Design invariants:
+ * - Strictly <= 8 KiB UTF-8 per tool result meta (zero `fullText`, zero pre-baked UI prose).
+ * - Ships canonical integer `input` payload so the Browser Client can run 0ms BigInt
+ *   interactive lever recalculation + 100% EN/ZH bilingual rendering identically to Host.
+ * - Zero external dependencies (no zod) & zero Node built-ins.
+ */
+import {
+  DEAL_ARCHETYPE_IDS,
+  type DealAnalyzeInput,
+  type DealArchetypeId,
+  type DealConfidence,
+  type DealEvaluationResult,
+  type DealEvidenceRef,
+  type DealUnknown,
+  type DealVerdict,
+} from './deal-economics-core.ts'
+import { safeBigToNumber, utf8ByteLength } from './deal-finance-core.ts'
+
+export const CANVAS_SCHEMA_VERSION = 2
+export const MAX_CANVAS_ENTRIES = 5
+export const MAX_CANVAS_META_BYTES = 8192
+export const MAX_CANVAS_EVIDENCE_REFS = 8
+export const MAX_CANVAS_UNKNOWNS = 8
+export const MAX_CANVAS_EXCERPT_CHARS = 160
+
+export interface DealCanvasSummaryMetrics {
+  readonly revExVatCents: number | null
+  readonly netProfitCents: number | null
+  readonly peakCashOutCents: number | null
+  readonly primaryUnit: 'bps' | 'tenths-month'
+  readonly primaryDirection: 'higher-better' | 'lower-better'
+  readonly primaryValueBps: number | null
+  readonly primaryValueTenthsMonth: number | null
+  readonly floorVal: number
+  readonly targetVal: number
+  readonly uncertainUpperBoundOnly: boolean
+  readonly clauseCount: number
+}
+
+export interface DealCanvasMeta {
+  readonly schemaVersion: 2
+  readonly kind: 'deal-canvas'
+  readonly callId: string
+  readonly dealId: string
+  readonly title: string
+  readonly customer: string
+  readonly asOf: string
+  readonly archetypeId: DealArchetypeId
+  readonly verdict: DealVerdict
+  readonly confidence: DealConfidence
+  readonly ledgerSignature: string
+  readonly dataDir: string
+  readonly evidenceRouteCompatible: boolean
+  readonly anchorType: 'quote' | 'opportunity' | 'none'
+  readonly anchorId: string
+  readonly anchorLabel: string
+  readonly summary: DealCanvasSummaryMetrics
+  readonly input: DealAnalyzeInput
+  readonly unknowns: readonly DealUnknown[]
+  readonly evidenceRefs: readonly DealEvidenceRef[]
+}
+
+export interface DealsCanvasState {
+  readonly entries: readonly DealCanvasMeta[]
+  readonly latestCallId: string | null
+}
+
+export const INITIAL_DEALS_CANVAS: DealsCanvasState = Object.freeze({
+  entries: Object.freeze([]),
+  latestCallId: null,
+})
+
+const VALID_ARCHETYPES = new Set<string>(DEAL_ARCHETYPE_IDS)
+const VALID_VERDICTS = new Set<string>(['能接', '有条件接', '不能接', '待核实'])
+const VALID_CONFIDENCES = new Set<string>(['已证实', '推断', '缺失'])
+
+function clipStr(raw: unknown, maxLen: number): string {
+  const clean = String(raw ?? '').replace(/\s+/g, ' ').trim()
+  return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1)}…`
+}
+
+function sanitizeEvidenceRefs(refs: readonly DealEvidenceRef[] | undefined, maxCount: number): DealEvidenceRef[] {
+  if (!Array.isArray(refs)) return []
+  const out: DealEvidenceRef[] = []
+  const seen = new Set<string>()
+  for (const r of refs) {
+    if (out.length >= maxCount) break
+    if (!r || typeof r !== 'object') continue
+    const id = clipStr(r.evidenceId, 64)
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push({
+      evidenceId: id,
+      kind: r.kind === 'table' || r.kind === 'snapshot' ? r.kind : 'document',
+      file: clipStr(r.file, 160),
+      locator: clipStr(r.locator, 80),
+      excerpt: clipStr(r.excerpt, MAX_CANVAS_EXCERPT_CHARS),
+      verified: Boolean(r.verified),
+    })
+  }
+  return out
+}
+
+function sanitizeUnknowns(unknowns: readonly DealUnknown[] | undefined, maxCount: number): DealUnknown[] {
+  if (!Array.isArray(unknowns)) return []
+  return unknowns.slice(0, maxCount).map((u) => ({
+    item: clipStr(u?.item, 80),
+    reason: clipStr(u?.reason, 140),
+    needed: clipStr(u?.needed, 120),
+    ...(u?.impactsEconomics === false ? { impactsEconomics: false } : {}),
+  }))
+}
+
+export function serializeBoundedCanvasMeta(params: {
+  callId: string
+  asOf: string
+  ledgerSignature: string
+  dataDir: string
+  evidenceRouteCompatible: boolean
+  anchorType?: 'quote' | 'opportunity' | 'none'
+  anchorId?: string
+  anchorLabel?: string
+  input: DealAnalyzeInput
+  evaluated: DealEvaluationResult
+}): DealCanvasMeta {
+  const { input, evaluated } = params
+  let evidenceRefs = sanitizeEvidenceRefs(input.evidence, MAX_CANVAS_EVIDENCE_REFS)
+  let unknowns = sanitizeUnknowns(input.unknowns, MAX_CANVAS_UNKNOWNS)
+
+  // Canonical input kept lean (evidence/unknowns live at top level to avoid duplication)
+  const leanInput: DealAnalyzeInput = {
+    archetypeId: input.archetypeId,
+    dealId: clipStr(input.dealId, 64),
+    title: clipStr(input.title, 120),
+    customer: clipStr(input.customer, 80),
+    asOf: clipStr(params.asOf || input.asOf, 32),
+    ...(input.fixedDelivery ? { fixedDelivery: input.fixedDelivery } : {}),
+    ...(input.tradeEpc ? { tradeEpc: input.tradeEpc } : {}),
+    ...(input.recurringSaas ? { recurringSaas: input.recurringSaas } : {}),
+    ...(input.timeMaterial ? { timeMaterial: input.timeMaterial } : {}),
+    ...(input.milestoneMfg ? { milestoneMfg: input.milestoneMfg } : {}),
+    ...(input.composite ? { composite: input.composite } : {}),
+    ...(input.generalFallback ? { generalFallback: input.generalFallback } : {}),
+    unknowns: [],
+    evidence: [],
+  }
+
+  const build = (ev: DealEvidenceRef[], unks: DealUnknown[]): DealCanvasMeta => ({
+    schemaVersion: CANVAS_SCHEMA_VERSION,
+    kind: 'deal-canvas',
+    callId: clipStr(params.callId, 120),
+    dealId: leanInput.dealId,
+    title: leanInput.title,
+    customer: leanInput.customer,
+    asOf: leanInput.asOf,
+    archetypeId: input.archetypeId,
+    verdict: evaluated.verdict,
+    confidence: evaluated.confidence,
+    ledgerSignature: clipStr(params.ledgerSignature, 32),
+    dataDir: clipStr(params.dataDir, 240),
+    evidenceRouteCompatible: Boolean(params.evidenceRouteCompatible),
+    anchorType: params.anchorType ?? 'none',
+    anchorId: clipStr(params.anchorId ?? '', 64),
+    anchorLabel: clipStr(params.anchorLabel ?? '', 120),
+    summary: {
+      revExVatCents: safeBigToNumber(evaluated.revExVatCents),
+      netProfitCents: safeBigToNumber(evaluated.netProfitCents),
+      peakCashOutCents: safeBigToNumber(evaluated.peakCashOutCents),
+      primaryUnit: evaluated.primaryMetric.unit,
+      primaryDirection: evaluated.primaryMetric.direction,
+      primaryValueBps: evaluated.primaryMetric.valueBps === null ? null : safeBigToNumber(evaluated.primaryMetric.valueBps),
+      primaryValueTenthsMonth: evaluated.primaryMetric.valueTenthsMonth === null ? null : safeBigToNumber(evaluated.primaryMetric.valueTenthsMonth),
+      floorVal: evaluated.primaryMetric.floorVal,
+      targetVal: evaluated.primaryMetric.targetVal,
+      uncertainUpperBoundOnly: evaluated.primaryMetric.uncertainUpperBoundOnly,
+      clauseCount: evaluated.clauses.length,
+    },
+    input: leanInput,
+    unknowns: unks,
+    evidenceRefs: ev,
+  })
+
+  let meta = build(evidenceRefs, unknowns)
+  while (utf8ByteLength(JSON.stringify(meta)) > MAX_CANVAS_META_BYTES && evidenceRefs.length > 0) {
+    evidenceRefs = evidenceRefs.slice(0, evidenceRefs.length - 1)
+    meta = build(evidenceRefs, unknowns)
+  }
+  while (utf8ByteLength(JSON.stringify(meta)) > MAX_CANVAS_META_BYTES && unknowns.length > 0) {
+    unknowns = unknowns.slice(0, unknowns.length - 1)
+    meta = build(evidenceRefs, unknowns)
+  }
+  if (utf8ByteLength(JSON.stringify(meta)) > MAX_CANVAS_META_BYTES) {
+    throw new Error(`dealsCanvas meta 超出 ${MAX_CANVAS_META_BYTES} 字节预算`)
+  }
+  return meta
+}
+
+export function isDealCanvasMeta(raw: unknown): raw is DealCanvasMeta {
+  if (!raw || typeof raw !== 'object') return false
+  const m = raw as Record<string, unknown>
+  if (m.schemaVersion !== CANVAS_SCHEMA_VERSION || m.kind !== 'deal-canvas') return false
+  if (typeof m.dealId !== 'string' || typeof m.title !== 'string') return false
+  if (typeof m.archetypeId !== 'string' || !VALID_ARCHETYPES.has(m.archetypeId)) return false
+  if (typeof m.verdict !== 'string' || !VALID_VERDICTS.has(m.verdict)) return false
+  if (typeof m.confidence !== 'string' || !VALID_CONFIDENCES.has(m.confidence)) return false
+  if (!m.input || typeof m.input !== 'object') return false
+  if (!m.summary || typeof m.summary !== 'object') return false
+  return true
+}
+
+export function parseDealsCanvasState(raw: unknown): DealsCanvasState {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('dealsCanvas state must be an object')
+  }
+  const obj = raw as Record<string, unknown>
+  if (!Array.isArray(obj.entries)) {
+    throw new Error('dealsCanvas.entries must be an array')
+  }
+  const entries: DealCanvasMeta[] = []
+  for (const item of obj.entries) {
+    if (entries.length >= MAX_CANVAS_ENTRIES) break
+    if (isDealCanvasMeta(item)) entries.push(item)
+  }
+  const latestCallId = typeof obj.latestCallId === 'string' && obj.latestCallId !== ''
+    ? obj.latestCallId
+    : (entries[0]?.callId ?? null)
+  return { entries, latestCallId }
+}
+
+/** Zero-dep `{ parse }` duck-type schema accepted by DSH `ctx.sessionProjections`. */
+export const dealsCanvasStateSchema = {
+  parse: parseDealsCanvasState,
+}
+
+export const dealsCanvasViewSchema = {
+  parse: parseDealsCanvasState,
+}
+
+export function foldDealsCanvasEvent(state: DealsCanvasState, event: any): DealsCanvasState {
+  if (!event || typeof event !== 'object' || event.type !== 'tool/result') {
+    return state
+  }
+  const data = event.data
+  if (!data || typeof data !== 'object' || data.isError === true || data.message?.isError === true) {
+    return state
+  }
+  const meta = data.meta
+  if (!isDealCanvasMeta(meta)) {
+    return state
+  }
+  const eventCallId = typeof data.message?.toolCallId === 'string' && data.message.toolCallId !== ''
+    ? data.message.toolCallId
+    : typeof data.message?.source?.callId === 'string' && data.message.source.callId !== ''
+      ? data.message.source.callId
+      : typeof data.toolCallId === 'string' && data.toolCallId !== ''
+        ? data.toolCallId
+        : typeof data.source?.callId === 'string' && data.source.callId !== ''
+          ? data.source.callId
+          : meta.callId || `${meta.dealId}-${state.entries.length + 1}`
+
+  const entry: DealCanvasMeta = meta.callId === eventCallId
+    ? meta
+    : { ...meta, callId: eventCallId }
+
+  const filtered = state.entries.filter((e) => e.callId !== entry.callId)
+  const nextEntries = [entry, ...filtered].slice(0, MAX_CANVAS_ENTRIES)
+  return {
+    entries: nextEntries,
+    latestCallId: entry.callId,
+  }
+}
+
+/** Rehydrate a DealAnalyzeInput with top-level unknowns & evidenceRefs for client 0ms evaluation. */
+export function hydrateCanvasInput(meta: DealCanvasMeta): DealAnalyzeInput {
+  return {
+    ...meta.input,
+    unknowns: meta.unknowns,
+    evidence: meta.evidenceRefs,
+  }
+}

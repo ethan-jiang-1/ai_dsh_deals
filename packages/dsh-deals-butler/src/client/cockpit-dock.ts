@@ -18,9 +18,11 @@ import {
   buildCoverageCounts,
   buildHeroDecisionCards,
   buildLedgerSources,
+  isColdStartMissingError,
   type InputMenuSection,
   type LedgerSourceSummary,
 } from './cockpit-seams.ts'
+import { CONFIG_HUB_PANEL_ID } from './connector-model.ts'
 import { formatMoney, formatPct } from './helpers.ts'
 import { SESSION_DESK_VIEW_ID, createSessionDeskView } from './session-desk-view.ts'
 import { EVIDENCE_TAB_KIND } from './toolview.ts'
@@ -50,6 +52,9 @@ export function createCockpitDock(
   store: any,
   deps: {
     QuoteSandboxPanel: any
+    DealCanvasPanel?: any
+    ConfigHubView?: any
+    connectorStore?: any
     CustomizationStudio: any
     OriginalContent: any
     SNAPSHOT_URL: string
@@ -62,6 +67,7 @@ export function createCockpitDock(
   const useRef = React.useRef ?? ((init: any) => ({ current: init }))
   const sessionDesk = createSessionDeskView(React, ui, store, {
     QuoteSandboxPanel: deps.QuoteSandboxPanel,
+    DealCanvasPanel: deps.DealCanvasPanel,
     OriginalContent: deps.OriginalContent,
     PANEL_ID: deps.PANEL_ID,
   })
@@ -216,7 +222,7 @@ export function createCockpitDock(
     }
   }
 
-  /** Seam #1: `sidebar.footer.action` extensible trust & data-source passport (sits directly above `... 更多`). */
+  /** Seam #1: `sidebar.footer.action` bottom-left icon jump directly to full-width `deals-config-hub` (sits directly above `... 更多`). */
   function registerFooterLedgerDock(ctx: any, ns: string) {
     return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
       name: 'sidebar.footer.action',
@@ -226,35 +232,16 @@ export function createCockpitDock(
     }, function DealsFooterLedgerDock(props: any) {
       // Unconditional top-level hooks
       const fusion = useFusionState()
-      const [open, setOpen] = useState(false)
-      const [showPromise, setShowPromise] = useState(false)
       const [refreshing, setRefreshing] = useState(false)
-      const [popPos, setPopPos] = useState({ left: 264, bottom: 56 })
-      const triggerRef = useRef(null as HTMLElement | null)
-      const popRef = useRef(null as HTMLElement | null)
+      const [activePanelId, setActivePanelId] = useState(
+        () => ctx?.layout?.panelInfo?.getSnapshot?.()?.activePanelId ?? null,
+      )
 
       useEffect(() => {
-        if (!open || typeof document === 'undefined') return undefined
-        const onKey = (ev: KeyboardEvent) => {
-          if (ev.key === 'Escape') {
-            ev.stopPropagation()
-            setOpen(false)
-            triggerRef.current?.focus?.()
-          }
-        }
-        const onDown = (ev: MouseEvent) => {
-          const target = ev.target as Node | null
-          if (!target) return
-          if (popRef.current?.contains(target) || triggerRef.current?.contains(target)) return
-          setOpen(false)
-        }
-        document.addEventListener('keydown', onKey, true)
-        document.addEventListener('mousedown', onDown, true)
-        return () => {
-          document.removeEventListener('keydown', onKey, true)
-          document.removeEventListener('mousedown', onDown, true)
-        }
-      }, [open])
+        const pi = ctx?.layout?.panelInfo
+        if (!pi || typeof pi.subscribe !== 'function') return undefined
+        return pi.subscribe(() => setActivePanelId(pi.getSnapshot?.()?.activePanelId ?? null))
+      }, [])
 
       if (fusion.shellMode !== 'standalone') return null
 
@@ -262,33 +249,27 @@ export function createCockpitDock(
       const wide = props?.wide !== false
       const extraSources = fusion.seamExtensions?.extraSources ?? []
       const sources = buildLedgerSources(fusion.snapshot, fusion.snapshotError, extraSources, t)
-      const primary = sources[0]
       const tone = toneOfPrimarySource(sources)
       const coverage = buildCoverageCounts(fusion.snapshot)
-      const eff = fusion.snapshot?.effectiveRules
-      const quoteRules = eff?.quote
       const hasMulti = sources.length > 1
-      const summaryLine = hasMulti
-        ? `${t('dockMultiPrefix')} ${sources.filter((s) => s.status !== 'missing' && s.status !== 'error').length} ${t('dockMultiSuffix')}`
-        : (primary?.detail ?? t('dockNoData'))
+      const activeSourcesCount = sources.filter((s) => s.status !== 'missing' && s.status !== 'error').length
+      const isRealRefreshError = Boolean(fusion.snapshotError) && !isColdStartMissingError(fusion.snapshotError)
       const subLine = hasMulti
-        ? t('dockProtectedShort')
-        : fusion.snapshotError
+        ? `${t('dockMultiPrefix')} ${activeSourcesCount} ${t('dockMultiSuffix')} · ${t('dockProtectedShort')}`
+        : isRealRefreshError
           ? t('dockRefreshFailed')
           : fusion.snapshot?.ok
             ? `${coverage.tables} ${t('dockTablesUnit')} · ${coverage.l1} ${t('dockDocsUnit')}`
             : t('dockNoDataHint')
 
-      const togglePopover = () => {
-        if (!open && triggerRef.current && typeof triggerRef.current.getBoundingClientRect === 'function') {
-          const rect = triggerRef.current.getBoundingClientRect()
-          const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
-          const vh = typeof window !== 'undefined' ? window.innerHeight : 900
-          const left = Math.max(12, Math.min(rect.right + 10, vw - 316))
-          const bottom = Math.max(12, Math.min(vh - rect.bottom, vh - 320))
-          setPopPos({ left, bottom })
+      const isHubActive = activePanelId === CONFIG_HUB_PANEL_ID
+      const openConfigHub = (tab: 'sources' | 'lineage' | 'rules' | 'advanced' = 'sources', perspective?: 'ai' | 'it') => {
+        if (typeof deps.connectorStore?.openConfigHub === 'function') {
+          deps.connectorStore.openConfigHub(tab, perspective)
+          return
         }
-        setOpen((v: boolean) => !v)
+        if (tab === 'advanced') fusion.seamExtensions?.onOpenConfigBay?.()
+        else fusion.seamExtensions?.onOpenCommonIntake?.()
       }
 
       const handleRefresh = (ev?: any) => {
@@ -298,40 +279,40 @@ export function createCockpitDock(
         void store.forceRefresh(fetch, deps.SNAPSHOT_URL).finally(() => setRefreshing(false))
       }
 
-      const openConfigBay = fusion.seamExtensions?.onOpenConfigBay
-      const openCommonIntake = fusion.seamExtensions?.onOpenCommonIntake
-
       return h('div', {
-        className: `dbt-ledger-dock${wide ? '' : ' is-rail'}`,
+        className: `dbt-ledger-dock${wide ? '' : ' is-rail'}${isHubActive ? ' is-active' : ''}`,
         'data-testid': 'deals-ledger-dock',
         'data-ledger-tone': tone,
         'data-rail': wide ? 'false' : 'true',
       },
         h('div', { className: 'dbt-ledger-dock-row' },
           h('button', {
-            ref: triggerRef,
             type: 'button',
-            className: 'dbt-ledger-dock-trigger',
-            'aria-expanded': open,
-            'aria-haspopup': 'dialog',
-            'aria-label': `${summaryLine} · ${t('readonly')}`,
-            title: `${summaryLine} · ${subLine}`,
-            onClick: togglePopover,
+            className: `dbt-ledger-dock-trigger${isHubActive ? ' is-active' : ''}`,
+            'aria-current': isHubActive ? 'page' : undefined,
+            'aria-label': `${t('hubNavTitle')} · ${subLine}`,
+            title: `${t('hubNavTitle')} · ${subLine}`,
+            onClick: () => openConfigHub('sources'),
           },
             wide
               ? h('span', { className: 'dbt-ledger-dock-main' },
                 h('span', { className: 'dbt-ledger-dock-line1' },
-                  h('span', { className: `dbt-ledger-dot is-${tone}`, 'aria-hidden': true }),
-                  h('span', { className: 'dbt-ledger-dock-title' }, summaryLine),
+                  h('span', { className: `dbt-ledger-icon-badge${isHubActive ? ' is-active' : ''}`, 'aria-hidden': true },
+                    h(Icon, { name: 'sliders', size: 14 }),
+                  ),
+                  h('span', { className: 'dbt-ledger-dock-title' }, t('hubNavTitle')),
                   h('span', { className: 'dbt-ledger-ro-chip' },
                     h(Icon, { name: 'lock', size: 10 }),
                     t('readonly'),
                   ),
                 ),
-                h('span', { className: 'dbt-ledger-dock-line2 dbt-tabular' }, subLine),
+                h('span', { className: 'dbt-ledger-dock-line2 dbt-tabular' },
+                  h('span', { className: `dbt-ledger-dot is-${tone}`, 'aria-hidden': true }),
+                  subLine,
+                ),
               )
               : h('span', { className: 'dbt-ledger-rail-icon' },
-                h(Icon, { name: 'shield', size: 16 }),
+                h(Icon, { name: 'sliders', size: 16 }),
                 h('span', { className: `dbt-ledger-rail-dot is-${tone}`, 'aria-hidden': true }),
               ),
           ),
@@ -346,126 +327,29 @@ export function createCockpitDock(
               onClick: handleRefresh,
             }, h(Icon, { name: 'refresh', size: 13 }))
             : null,
-          wide && typeof openConfigBay === 'function'
+          wide
             ? h('button', {
               type: 'button',
               className: 'dbt-ledger-dock-action',
               'data-testid': 'deals-ledger-config-gear',
               'aria-label': t('dockConfigGear'),
               title: t('dockConfigGear'),
-              onClick: (ev: any) => { ev?.stopPropagation?.(); openConfigBay() },
+              onClick: (ev: any) => { ev?.stopPropagation?.(); openConfigHub('advanced', 'ai') },
             }, h(Icon, { name: 'settings', size: 13 }))
             : null,
         ),
-        open
-          ? h('div', {
-            ref: popRef,
-            role: 'dialog',
-            'aria-label': t('dockPopoverTitle'),
-            className: 'dbt-ledger-popover',
-            'data-testid': 'deals-ledger-popover',
-            style: { left: `${popPos.left}px`, bottom: `${popPos.bottom}px` },
-          },
-            h('div', { className: 'dbt-pop-head' },
-              h('div', null,
-                h('strong', null, t('dockPopoverTitle')),
-                h('div', { className: 'dbt-muted', style: { fontSize: 11 } },
-                  fusion.snapshot?.asOf ? `${t('dataAsOf')} ${fusion.snapshot.asOf}` : t('dockNoData')),
-              ),
+        wide && sources.some((src) => typeof src.reconnectAction === 'function')
+          ? h('div', { className: 'dbt-source-list', style: { marginTop: 4 } },
+            sources.filter((src) => typeof src.reconnectAction === 'function').map((src) => h('div', { key: src.id, className: 'dbt-source-row' },
+              h('span', { className: 'dbt-ledger-dot is-expired', 'aria-hidden': true }),
+              h('span', { className: 'dbt-source-name' }, src.label),
               h('button', {
                 type: 'button',
-                className: 'dbt-pop-close',
-                'aria-label': t('close'),
-                onClick: () => { setOpen(false); triggerRef.current?.focus?.() },
-              }, '×'),
-            ),
-            hasMulti
-              ? h('div', { className: 'dbt-source-list', 'data-testid': 'deals-ledger-source-list' },
-                sources.map((src) => h('div', { key: src.id, className: 'dbt-source-row' },
-                  h('span', { className: `dbt-ledger-dot is-${src.status === 'ok' ? 'live' : src.status}`, 'aria-hidden': true }),
-                  h('span', { className: 'dbt-source-name' }, src.label),
-                  h('span', { className: 'dbt-source-detail dbt-tabular' }, src.cacheTag ?? src.detail),
-                  typeof src.reconnectAction === 'function'
-                    ? h('button', {
-                      type: 'button',
-                      className: 'dbt-pulse-link',
-                      'data-testid': `dock-reconnect-${src.id}`,
-                      onClick: () => { setOpen(false); src.reconnectAction!() },
-                    }, t('heroReconnect'))
-                    : null,
-                )),
-              )
-              : h('div', { className: 'dbt-cov-grid', 'data-testid': 'deals-ledger-coverage-grid' },
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-cov-cell',
-                  onClick: () => {
-                    setOpen(false)
-                    if (!safeOpenRightTab(ctx, 'files')) ctx?.layout?.selectPanel?.(deps.PANEL_ID)
-                  },
-                },
-                  h('span', { className: 'dbt-cov-label' }, t('dockCovTables')),
-                  h('strong', { className: 'dbt-tabular' }, String(coverage.tables)),
-                ),
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-cov-cell',
-                  onClick: () => {
-                    setOpen(false)
-                    if (!safeOpenRightTab(ctx, 'files')) ctx?.layout?.selectPanel?.(deps.PANEL_ID)
-                  },
-                },
-                  h('span', { className: 'dbt-cov-label' }, t('dockCovL1')),
-                  h('strong', { className: 'dbt-tabular' }, String(coverage.l1)),
-                ),
-                h('div', { className: 'dbt-cov-cell' },
-                  h('span', { className: 'dbt-cov-label' }, t('dockCovSnap')),
-                  h('strong', { className: 'dbt-tabular' }, String(coverage.snapshots)),
-                ),
-                h('div', { className: 'dbt-cov-cell' },
-                  h('span', { className: 'dbt-cov-label' }, t('dockCovRules')),
-                  h('strong', null, coverage.rulesOk ? t('dockRulesReady') : '—'),
-                ),
-              ),
-            quoteRules
-              ? h('div', { className: 'dbt-rule-strip' },
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-rule-pill',
-                  onClick: () => { setOpen(false); openSettingsSection(ctx, 'deals-butler', t('brandName')) },
-                }, `${t('rulerFloor')} `, h('strong', { className: 'dbt-tabular' }, formatBpsBig(BigInt(quoteRules.floorMarginBps ?? DEFAULT_RULES.quote.floorMarginBps)))),
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-rule-pill',
-                  onClick: () => { setOpen(false); openSettingsSection(ctx, 'deals-butler', t('brandName')) },
-                }, `${t('rulerTarget')} `, h('strong', { className: 'dbt-tabular' }, formatBpsBig(BigInt(quoteRules.targetMarginBps ?? DEFAULT_RULES.quote.targetMarginBps)))),
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-rule-pill',
-                  onClick: () => { setOpen(false); openSettingsSection(ctx, 'deals-butler', t('brandName')) },
-                }, `${t('dockHighConf')} `, h('strong', { className: 'dbt-tabular' }, formatBpsBig(BigInt(eff?.highConfidenceMinBps ?? DEFAULT_RULES.highConfidenceMinBps)))),
-              )
-              : null,
-            h('div', { className: 'dbt-pop-actions' },
-              h('button', { type: 'button', className: 'dbt-btn', onClick: () => handleRefresh() },
-                h(Icon, { name: 'refresh', size: 12 }), t('refresh')),
-              h('button', { type: 'button', className: 'dbt-btn', onClick: () => { setOpen(false); ctx?.layout?.selectPanel?.(deps.PANEL_ID) } },
-                t('fusionPulseOpenHome')),
-              h('button', { type: 'button', className: 'dbt-btn', onClick: () => { setOpen(false); openSettingsSection(ctx, 'deals-butler', t('brandName')) } },
-                t('dockOpenSettings')),
-              typeof openCommonIntake === 'function'
-                ? h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', onClick: () => { triggerRef.current?.focus?.(); setOpen(false); openCommonIntake() } },
-                  t('dockManageSources'))
-                : null,
-            ),
-            h('button', {
-              type: 'button',
-              className: 'dbt-promise-toggle',
-              onClick: () => setShowPromise((v: boolean) => !v),
-            }, showPromise ? `▾ ${t('dockReadonlyPromise')}` : `▸ ${t('dockReadonlyPromise')}`),
-            showPromise
-              ? h('p', { className: 'dbt-promise-body' }, t('dockReadonlyPromiseBody'))
-              : null,
+                className: 'dbt-pulse-link',
+                'data-testid': `dock-reconnect-${src.id}`,
+                onClick: (ev: any) => { ev?.stopPropagation?.(); src.reconnectAction!() },
+              }, t('heroReconnect')),
+            )),
           )
           : null,
       )
@@ -1266,7 +1150,7 @@ export function createCockpitDock(
     return () => { for (const d of tabDisposers.splice(0)) d() }
   }
 
-  /** Seam #5: Native Settings `settings.section` (`id: 'deals-butler'`, `order: -5`). */
+  /** Seam #5: Slim Native Settings `settings.section` (`id: 'deals-butler'`, `order: -5`) — bridges cleanly to full-width `deals-config-hub` via native `props.close()`. */
   function registerSettingsSection(ctx: any, ns: string, t: (key: string) => string) {
     return ctx.slots.inject('settings.section', () => ctx.slots.register({
       name: 'settings.section',
@@ -1277,35 +1161,82 @@ export function createCockpitDock(
     }, function DealsSettingsSection(props: any) {
       const fusion = useFusionState()
       const translate = typeof props?.t === 'function' ? props.t : t
-      const entry = fusion.seamExtensions?.settingsDataSourcesEntry
       const snapshot = fusion.snapshot
+      const isStandalone = fusion.shellMode === 'standalone'
+      const coverage = buildCoverageCounts(snapshot)
+      const extraCount = fusion.seamExtensions?.extraSources?.length ?? 0
+
+      const jumpToHub = (tab: 'sources' | 'lineage' | 'rules' | 'advanced') => {
+        if (typeof props?.close === 'function') {
+          try { props.close() } catch { /* noop */ }
+        }
+        if (typeof deps.connectorStore?.openConfigHub === 'function') {
+          deps.connectorStore.openConfigHub(tab)
+        }
+      }
+
       return h('div', { className: 'dbt-settings-section', 'data-testid': 'deals-settings-section' },
         h('div', { className: 'dbt-settings-sources-card', 'data-testid': 'settings-data-sources-entry' },
-          h('div', null,
-            h('strong', null, entry?.title ?? translate('settingsSourcesTitle')),
-            h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } },
-              entry?.subtitle ?? translate('settingsSourcesDefaultDesc')),
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+            h('strong', null, isStandalone ? translate('settingsHubUpgradeTitle') : translate('settingsSourcesTitle')),
+            h(Badge, { tone: 'success' }, translate('dockProtectedShort')),
           ),
-          entry && typeof entry.onOpen === 'function'
-            ? h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', onClick: entry.onOpen }, entry.actionLabel)
+          h('p', { className: 'dbt-detail-note', style: { margin: 0 } },
+            isStandalone ? translate('settingsHubUpgradeDesc') : translate('settingsSourcesSharedDesc')),
+          isStandalone
+            ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-primary',
+                'data-testid': 'settings-open-config-hub-btn',
+                onClick: () => jumpToHub('sources'),
+              }, translate('settingsOpenHubBtn')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn',
+                'data-testid': 'settings-quick-lineage-btn',
+                onClick: () => jumpToHub('lineage'),
+              }, translate('settingsQuickLineage')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn',
+                'data-testid': 'settings-quick-rules-btn',
+                onClick: () => jumpToHub('rules'),
+              }, translate('settingsQuickRules')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn',
+                'data-testid': 'settings-quick-advanced-btn',
+                onClick: () => jumpToHub('advanced'),
+              }, translate('settingsQuickAdvanced')),
+            )
             : h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
               h(Badge, { tone: 'neutral' }, translate('dockLocalOnlyBadge')),
-              typeof fusion.seamExtensions?.onOpenCommonIntake === 'function'
-                ? h('button', {
-                  type: 'button',
-                  className: 'dbt-btn dbt-btn-primary',
-                  'data-testid': 'settings-manage-sources-btn',
-                  onClick: fusion.seamExtensions.onOpenCommonIntake,
-                }, translate('dockManageSources'))
-                : null,
             ),
         ),
         snapshot?.ok
-          ? h(deps.CustomizationStudio, {
-            t: translate,
-            data: snapshot,
-            onRefresh: () => { if (typeof fetch === 'function') void store.forceRefresh(fetch, deps.SNAPSHOT_URL) },
-          })
+          ? h('div', { className: 'dbt-settings-kpi-grid dbt-tabular' },
+            h('div', { className: 'dbt-desk-kpi' },
+              h('span', { className: 'dbt-desk-kpi-label' }, translate('lineageTablesTitle')),
+              h('strong', { className: 'dbt-desk-kpi-val' }, String(coverage.tables)),
+              h('span', { className: 'dbt-desk-kpi-meta' }, snapshot.asOf ?? '—'),
+            ),
+            h('div', { className: 'dbt-desk-kpi' },
+              h('span', { className: 'dbt-desk-kpi-label' }, translate('lineageDocsTitle')),
+              h('strong', { className: 'dbt-desk-kpi-val' }, String(coverage.l1)),
+              h('span', { className: 'dbt-desk-kpi-meta' }, snapshot.quarter ?? '—'),
+            ),
+            h('div', { className: 'dbt-desk-kpi' },
+              h('span', { className: 'dbt-desk-kpi-label' }, translate('lineageSnapshotsTitle')),
+              h('strong', { className: 'dbt-desk-kpi-val' }, String(coverage.snapshots + (coverage.rulesOk ? 1 : 0))),
+              h('span', { className: 'dbt-desk-kpi-meta' }, coverage.rulesOk ? translate('dockRulesReady') : '—'),
+            ),
+            h('div', { className: 'dbt-desk-kpi' },
+              h('span', { className: 'dbt-desk-kpi-label' }, translate('settingsSourcesTitle')),
+              h('strong', { className: 'dbt-desk-kpi-val' }, String(extraCount + 1)),
+              h('span', { className: 'dbt-desk-kpi-meta' }, extraCount > 0 ? translate('dockProtectedShort') : translate('dockLocalOnlyBadge')),
+            ),
+          )
           : h('div', { className: 'dbt-panel-card' },
             h('p', { className: 'dbt-detail-note' }, translate('emptyCopy')),
           ),
@@ -1495,6 +1426,45 @@ export function createCockpitDock(
       const isStandalone = store.getSnapshot().shellMode === 'standalone'
       if (isStandalone && activeDispose === null) {
         let localDispose: (() => void) | null = null
+        let viewDefDispose: (() => void) | null = null
+        let uiConvScopeDispose: (() => void) | null = null
+        if (typeof ctx.inject === 'function') {
+          try {
+            const scope = ctx.inject(['uiConversation'], (convCtx: any) => {
+              const uiConv = convCtx?.get?.('uiConversation') ?? convCtx?.uiConversation
+              if (typeof uiConv?.views?.register !== 'function') return undefined
+              try {
+                const d = uiConv.views.register({
+                  target: SESSION_DESK_VIEW_ID,
+                  accepts: ['tool-call'],
+                  create: () => ({
+                    empty: null,
+                    replace: () => null,
+                    apply: () => null,
+                  }),
+                })
+                viewDefDispose = d
+                const cleanup = () => {
+                  d()
+                  if (viewDefDispose === d) viewDefDispose = null
+                }
+                if (typeof convCtx?.effect === 'function') {
+                  convCtx.effect(() => cleanup, 'deals-butler: session desk view definition')
+                }
+                return cleanup
+              } catch {
+                return undefined
+              }
+            })
+            if (typeof scope === 'function') {
+              uiConvScopeDispose = scope
+            } else if (scope && typeof scope.dispose === 'function') {
+              uiConvScopeDispose = () => { void scope.dispose() }
+            }
+          } catch {
+            uiConvScopeDispose = null
+          }
+        }
         const injectDispose = ctx.slots.inject('conversation.view', () => {
           localDispose = ctx.slots.register({
             name: 'conversation.view',
@@ -1509,6 +1479,64 @@ export function createCockpitDock(
           }
         })
         activeDispose = () => {
+          uiConvScopeDispose?.()
+          uiConvScopeDispose = null
+          viewDefDispose?.()
+          viewDefDispose = null
+          localDispose?.()
+          localDispose = null
+          if (typeof injectDispose === 'function') injectDispose()
+        }
+      } else if (!isStandalone && activeDispose !== null) {
+        const d = activeDispose
+        activeDispose = null
+        d()
+      }
+    }
+    sync()
+    const off = store.subscribe(sync)
+    return () => {
+      mounted = false
+      off()
+      if (activeDispose !== null) {
+        const d = activeDispose
+        activeDispose = null
+        d()
+      }
+    }
+  }
+
+  /**
+   * Dynamic standalone-only full-width `main` panel `deals-config-hub`.
+   * Zero registration in shared profiles; cleanly disposes on mode switch / unload.
+   */
+  function registerDynamicConfigHubPanel(ctx: any, ns: string, fallbackT: (key: string) => string) {
+    let activeDispose: (() => void) | null = null
+    let mounted = true
+    const HubComp = function DealsConfigHubPanel(props: any) {
+      if (typeof deps.ConfigHubView !== 'function') return null
+      return h(deps.ConfigHubView, { t: typeof props?.t === 'function' ? props.t : fallbackT })
+    }
+    const sync = () => {
+      if (!mounted) return
+      const isStandalone = store.getSnapshot().shellMode === 'standalone'
+      if (isStandalone && activeDispose === null) {
+        let localDispose: (() => void) | null = null
+        const injectDispose = ctx.slots.inject('main', () => {
+          localDispose = ctx.slots.register({
+            name: 'main',
+            key: CONFIG_HUB_PANEL_ID,
+            locale: ns,
+          }, HubComp)
+          deps.connectorStore?.setConfigHubMounted?.(true)
+          return () => {
+            deps.connectorStore?.setConfigHubMounted?.(false)
+            localDispose?.()
+            localDispose = null
+          }
+        })
+        activeDispose = () => {
+          deps.connectorStore?.setConfigHubMounted?.(false)
           localDispose?.()
           localDispose = null
           if (typeof injectDispose === 'function') injectDispose()
@@ -1536,6 +1564,7 @@ export function createCockpitDock(
     registerFooterLedgerDock,
     registerDynamicPermissionLock,
     registerDynamicSessionDeskView,
+    registerDynamicConfigHubPanel,
     registerHeroFrame,
     registerComposerControls,
     registerCompanionTabs,

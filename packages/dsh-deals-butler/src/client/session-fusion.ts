@@ -380,12 +380,48 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         if (!uiWorkspace || typeof uiWorkspace.startSession !== 'function') return
         event?.preventDefault?.()
         event?.stopPropagation?.()
+        const startFallback = () => {
+          const pickId = (snap: any) => (Array.isArray(snap?.items) && snap.items.length > 0
+            ? (snap.items[0]?.workspaceId ?? snap.items[0]?.id)
+            : undefined)
+          const listSnap = workspaces?.list?.getSnapshot?.()
+          const immediateId = pickId(listSnap)
+          if (immediateId !== undefined || typeof workspaces?.list?.subscribe !== 'function') {
+            uiWorkspace.startSession(immediateId, { agentPreset: 'deals' })
+            return
+          }
+          let settled = false
+          let unsub: (() => void) | null = null
+          const finish = (wsId: any) => {
+            if (settled) return
+            settled = true
+            try { unsub?.() } catch { /* noop */ }
+            uiWorkspace.startSession(wsId, { agentPreset: 'deals' })
+          }
+          const timer = setTimeout(() => finish(pickId(workspaces?.list?.getSnapshot?.())), 3000)
+          unsub = workspaces.list.subscribe(() => {
+            const id = pickId(workspaces?.list?.getSnapshot?.())
+            if (id !== undefined) {
+              clearTimeout(timer)
+              finish(id)
+            }
+          })
+          if (listSnap?.phase === 'ready' && typeof workspaces?.initializeDefault === 'function') {
+            void Promise.resolve(workspaces.initializeDefault()).then((res: any) => {
+              const id = res?.value?.workspaceId ?? res?.value?.id ?? pickId(workspaces?.list?.getSnapshot?.())
+              if (id !== undefined) {
+                clearTimeout(timer)
+                finish(id)
+              }
+            }).catch(() => {})
+          }
+        }
         if (binding?.expectedWorkspaceDir) {
           void launchDealsSession({ workspaces, uiWorkspace, binding }).then((res) => {
-            if (!res.ok) uiWorkspace.startSession(undefined, { agentPreset: 'deals' })
+            if (!res.ok) startFallback()
           })
         } else {
-          uiWorkspace.startSession(undefined, { agentPreset: 'deals' })
+          startFallback()
         }
       }
 

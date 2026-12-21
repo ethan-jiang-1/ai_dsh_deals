@@ -213,8 +213,10 @@ async function dismissWelcome(evaluate: (expr: string) => Promise<any>) {
 
 function parseRgb(color: string): [number, number, number] | null {
   const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color)
-  if (!m) return null
-  return [Number(m[1]), Number(m[2]), Number(m[3])]
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])]
+  const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(color)
+  if (srgb) return [Math.round(Number(srgb[1]) * 255), Math.round(Number(srgb[2]) * 255), Math.round(Number(srgb[3]) * 255)]
+  return null
 }
 
 function parseRgbLuminance(color: string): number | null {
@@ -471,21 +473,21 @@ async function runDemoAssertions(chromeBinary: string) {
       if (launcherState.eyebrowCount < 1 || launcherState.arrowCount < 1 || launcherState.heroCardCount < 2) {
         throw new Error(`hero starter cards/eyebrows/arrows missing: ${JSON.stringify(launcherState)}`)
       }
-      // Exercise ⚡ quick-launch popover & Escape focus return, plus ledger dock popover
+      // Exercise ⚡ quick-launch popover & Escape focus return, plus bottom-left 1-click jump to full-width Config Hub & return
       await browser.evaluate(`document.querySelector('[data-testid="deals-quick-launch-trigger"]')?.click()`)
       await sleep(200)
       const hasQuickPop = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-quick-launch-popover"]'))`)
       if (!hasQuickPop) throw new Error('quick-launch ⚡ popover did not open')
       await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
       await sleep(150)
-      await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] button')?.click()`)
-      await sleep(200)
-      const hasLedgerPop = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-ledger-popover"]'))`)
-      if (!hasLedgerPop) throw new Error('ledger dock popover did not open')
-      await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
-      await sleep(150)
-      const ledgerClosed = await browser.evaluate(`!document.querySelector('[data-testid="deals-ledger-popover"]')`)
-      if (!ledgerClosed) throw new Error('Escape did not close ledger dock popover')
+      await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
+      await sleep(250)
+      const hasConfigHub = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
+      if (!hasConfigHub) throw new Error('bottom-left footer dock did not jump directly to full-width deals-config-hub')
+      await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+      await sleep(250)
+      const hubReturned = await browser.evaluate(`!document.querySelector('[data-testid="deals-config-hub"]')`)
+      if (!hubReturned) throw new Error('config-hub-return-btn did not return from deals-config-hub')
       for (const sub of launcherState.starterSubs ?? []) {
         if (/[。，]{2}|。。/.test(sub)) throw new Error(`starter card sub has double punctuation: ${sub}`)
         if (/¥335(?!,165)/.test(sub)) throw new Error(`starter card sub sliced currency mid-number: ${sub}`)
@@ -1056,39 +1058,62 @@ export function apply(ctx) {
       const sandboxOpen = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-sandbox-tab"]'))`)
       if (!sandboxOpen) throw new Error('Paste-to-Sandbox did not open right-sidebar deals-sandbox tab')
     }
-    // 10.1b Live P1 #6 check: footer dock popover -> Open butler settings -> Settings dialog opens directly on deals-butler section
-    await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
-    await sleep(300)
-    const openedSettingsBtn = await browser.evaluate(`(() => {
-      const pop = document.querySelector('[data-testid="deals-ledger-popover"]');
-      if (!pop) return false;
-      const btn = [...pop.querySelectorAll('button')].find((b) => /打开生意管家设置|Open butler settings/i.test(b.textContent || ''));
+    // 10.1b Live V6.1 Slim Settings check: open Settings modal via native sidebar trigger -> verify slim deals-butler section -> jump to full-width Config Hub & close Settings cleanly via props.close()
+    const openedSettingsViaNav = await browser.evaluate(`(() => {
+      const btn = document.querySelector('[data-slot="sidebar.settings"] button[aria-haspopup="menu"]')
+        || document.querySelector('button[aria-haspopup="menu"][aria-label="账号菜单"], button[aria-haspopup="menu"][aria-label="Account menu"]')
+        || document.querySelector('[data-slot="sidebar.settings"] button')
+        || [...document.querySelectorAll('aside button, [data-slot="sidebar"] button')].find((b) => /更多|More|设置|Settings/i.test(b.textContent || b.getAttribute('aria-label') || ''));
       if (!btn) return false;
       btn.click();
       return true;
     })()`)
-    if (!openedSettingsBtn) throw new Error('footer dock popover missing open settings button')
+    if (!openedSettingsViaNav) throw new Error('slim Settings check: sidebar Settings/More trigger button not found')
+    await sleep(250)
+    await browser.evaluate(`(() => {
+      const menuItem = [...document.querySelectorAll('[role="menuitem"]')].find((el) => /设置|Settings/i.test(el.textContent || ''))
+        || [...document.querySelectorAll('button')].find((el) => /^(设置|Settings)\b/i.test((el.textContent || '').trim()));
+      if (menuItem && !document.querySelector('[data-shortcut-modal="settings"]')) menuItem.click();
+    })()`)
     let settingsReady = false
-    for (let i = 0; i < 15; i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       await sleep(120)
+      await browser.evaluate(`(() => {
+        const dlg = document.querySelector('[data-shortcut-modal="settings"]');
+        if (!dlg || dlg.querySelector('[data-testid="deals-settings-section"]')) return;
+        const navBtn = [...dlg.querySelectorAll('nav button, [role="tab"], button')].find((b) => /生意管家|Business butler/i.test((b.textContent || '').trim()));
+        if (navBtn) navBtn.click();
+      })()`)
       settingsReady = await browser.evaluate(`Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="deals-settings-section"]'))`)
       if (settingsReady) break
     }
     if (!settingsReady) {
-      const debug = await browser.evaluate(`({
+      const diag = await browser.evaluate(`({
         hasModal: Boolean(document.querySelector('[data-shortcut-modal="settings"]')),
-        navTexts: [...document.querySelectorAll('[data-shortcut-modal="settings"] nav button')].map((b) => b.textContent?.trim()),
-        hasSection: Boolean(document.querySelector('[data-testid="deals-settings-section"]')),
+        menuItems: [...document.querySelectorAll('[role="menuitem"]')].map((e) => (e.textContent || '').trim()),
       })`)
-      throw new Error(`openSettingsSection did not open deals-butler settings section: ${JSON.stringify(debug)}`)
+      throw new Error(`slim Settings check: deals-settings-section did not appear inside Settings modal: ${JSON.stringify(diag)}`)
     }
-    await browser.evaluate(`(() => {
-      const modal = document.querySelector('[data-shortcut-modal="settings"]');
-      const closeBtn = modal?.querySelector('button[class*="close"]');
-      if (closeBtn) closeBtn.click();
-      else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    })()`)
-    await sleep(300)
+    const slimAudit = await browser.evaluate(`({
+      hasJump: Boolean(document.querySelector('[data-testid="settings-open-config-hub-btn"]')),
+      hasCrampedLineage: Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="lineage-card-view"]')),
+      hasCrampedRules: Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="rules-json-preview"]')),
+    })`)
+    if (!slimAudit.hasJump || slimAudit.hasCrampedLineage || slimAudit.hasCrampedRules) {
+      throw new Error(`slim Settings section check failed: ${JSON.stringify(slimAudit)}`)
+    }
+    await browser.screenshot('18-slim-settings-modal.png')
+    await browser.evaluate(`document.querySelector('[data-testid="settings-open-config-hub-btn"]')?.click()`)
+    await sleep(250)
+    const jumpAudit = await browser.evaluate(`({
+      modalClosed: !document.querySelector('[data-shortcut-modal="settings"]'),
+      hubOpened: Boolean(document.querySelector('[data-testid="deals-config-hub"]')),
+    })`)
+    if (!jumpAudit.modalClosed || !jumpAudit.hubOpened) {
+      throw new Error(`slim Settings jump did not close modal and open Config Hub: ${JSON.stringify(jumpAudit)}`)
+    }
+    await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+    await sleep(250)
     await browser.screenshot('11-dark-launcher-paste.png')
 
     // 10.2 Dark mode drifted active session: expand BOTH "已完成" and "已调用工具" to verify visible ToolView + DeltaStrip + Drift contrast
@@ -1135,6 +1160,8 @@ export function apply(ctx) {
       btn?.click();
     })()`)
     await sleep(450)
+    const railDockCheck = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-ledger-dock"][data-rail="true"]'))`)
+    if (!railDockCheck) throw new Error('narrow-rail collapsed sidebar missing deals-ledger-dock[data-rail="true"]')
     await browser.screenshot('13-dark-collapsed-rail.png')
     const clickedRailSearch = await browser.evaluate(`(() => {
       const btn = [...document.querySelectorAll('button')].find((b) => /搜索会话|search sessions/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || ''));
@@ -1182,40 +1209,86 @@ export function apply(ctx) {
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
     await sleep(150)
 
-    // Open footer dock popover -> verify zero jargon -> click Manage common sources -> Layer 2
+    // Click bottom-left icon dock -> verify 1-click full-width deals-config-hub Tab 1 (zero jargon, 3x2 grid, zero overflow)
+    const l1DockBtnText = await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"]')?.innerText ?? ''`)
+    assertNoBossJargon(l1DockBtnText, 'Layer 1 bottom-left config dock')
     await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
-    await sleep(250)
-    const l1DockText = await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-popover"]')?.innerText ?? ''`)
-    if (!l1DockText) throw new Error('Layer 1 footer dock popover did not open')
-    assertNoBossJargon(l1DockText, 'Layer 1 footer dock popover')
-    const openedIntake = await browser.evaluate(`(() => {
-      const pop = document.querySelector('[data-testid="deals-ledger-popover"]');
-      const btn = [...(pop?.querySelectorAll('button') || [])].find((b) => /管理常用资料来源|Manage common sources/.test(b.textContent || ''));
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })()`)
-    if (!openedIntake) throw new Error('footer dock popover missing Manage common sources button')
     await sleep(300)
     const l2Audit = await browser.evaluate(`(() => {
+      const hub = document.querySelector('[data-testid="deals-config-hub"]');
       const el = document.querySelector('[data-testid="deals-common-intake"]');
       const cards = el ? el.querySelectorAll('[data-testid="intake-3x2-grid"] > div').length : 0;
-      return { present: Boolean(el), cards, text: el?.innerText ?? '' };
+      const overflow = hub ? (hub.scrollWidth - hub.clientWidth) : 999;
+      return { hubPresent: Boolean(hub), present: Boolean(el), cards, overflow, text: hub?.innerText ?? '' };
     })()`)
-    if (!l2Audit.present || l2Audit.cards !== 6) {
-      throw new Error(`Layer 2 common intake missing or not 3x2 grid (6 cards): ${JSON.stringify(l2Audit)}`)
+    if (!l2Audit.hubPresent || !l2Audit.present || l2Audit.cards !== 6 || l2Audit.overflow > 2) {
+      throw new Error(`Full-width Config Hub Tab 1 missing, overflowed, or not 3x2 grid (6 cards): ${JSON.stringify(l2Audit)}`)
     }
-    assertNoBossJargon(l2Audit.text, 'Layer 2 common intake')
+    assertNoBossJargon(l2Audit.text, 'Full-width Config Hub Tab 1 common intake')
     if (l2Audit.text.includes('Notion') || l2Audit.text.includes('Linear')) {
-      throw new Error(`Layer 2 common intake must omit Notion/Linear: ${l2Audit.text.slice(0, 300)}`)
+      throw new Error(`Tab 1 common intake must omit Notion/Linear: ${l2Audit.text.slice(0, 300)}`)
+    }
+    // Dark-mode WCAG >= 4.5 contrast guard on Config Hub secondary buttons & bottom-left dock title
+    const darkHubContrast = await browser.evaluate(`(() => {
+      const readStyle = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        let bg = getComputedStyle(el).backgroundColor;
+        let cur = el.parentElement;
+        while (cur && (!bg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent')) {
+          bg = getComputedStyle(cur).backgroundColor;
+          cur = cur.parentElement;
+        }
+        return { fg: getComputedStyle(el).color, bg, text: (el.textContent || '').trim() };
+      };
+      return {
+        returnBtn: readStyle('[data-testid="config-hub-return-btn"]'),
+        openItBtn: readStyle('[data-testid="intake-open-it-btn"]'),
+        dockTitle: readStyle('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-title'),
+      };
+    })()`)
+    for (const [k, s] of Object.entries(darkHubContrast) as [string, any][]) {
+      if (!s) throw new Error(`dark mode Config Hub contrast probe missing ${k}`)
+      const r = contrastRatio(s.fg, s.bg)
+      if (r === null || r < 4.5) {
+        throw new Error(`dark mode Config Hub ${k} failed WCAG 4.5:1 contrast: ${JSON.stringify(s)} (ratio=${r?.toFixed(2)})`)
+      }
     }
     await browser.screenshot('15-layer2-common-intake.png')
 
-    // Click "让 AI 帮我接 →" -> Layer 3 AI Concierge
+    // Verify Tab 2 (Read Ledger) & Tab 3 (Business Rules) render full-width with 0 horizontal overflow
+    await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-lineage"]')?.click()`)
+    await sleep(200)
+    const lineageAudit = await browser.evaluate(`(() => {
+      const hub = document.querySelector('[data-testid="deals-config-hub"]');
+      return {
+        present: Boolean(document.querySelector('[data-testid="lineage-card-view"]')),
+        overflow: hub ? (hub.scrollWidth - hub.clientWidth) : 999,
+      };
+    })()`)
+    if (!lineageAudit.present || lineageAudit.overflow > 2) {
+      throw new Error(`Config Hub Tab 2 lineage failed or overflowed: ${JSON.stringify(lineageAudit)}`)
+    }
+    await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
+    await sleep(200)
+    const rulesAudit = await browser.evaluate(`(() => {
+      const hub = document.querySelector('[data-testid="deals-config-hub"]');
+      return {
+        present: Boolean(document.querySelector('[data-testid="rules-json-preview"]')),
+        overflow: hub ? (hub.scrollWidth - hub.clientWidth) : 999,
+      };
+    })()`)
+    if (!rulesAudit.present || rulesAudit.overflow > 2) {
+      throw new Error(`Config Hub Tab 3 rules failed or overflowed: ${JSON.stringify(rulesAudit)}`)
+    }
+
+    // Return to Tab 1 and click "让 AI 帮我接 →" -> Tab 4 AI Concierge
+    await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-sources"]')?.click()`)
+    await sleep(200)
     await browser.evaluate(`document.querySelector('[data-testid="intake-open-ai-btn"]')?.click()`)
     await sleep(300)
     const aiPresent = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-bay"] [data-testid="bay-ai-pane"]'))`)
-    if (!aiPresent) throw new Error('Layer 3 AI Concierge pane did not open')
+    if (!aiPresent) throw new Error('Tab 4 AI Concierge pane did not open')
 
     // Secret interception test
     await browser.evaluate(`(() => {
@@ -1263,49 +1336,42 @@ export function apply(ctx) {
     }
     await browser.screenshot('17-layer3-it-firewall.png')
 
-    // Offline cache grey-out in + menu: return to Layer 2, connect Tencent Docs, toggle offline, close, open + menu
-    await browser.evaluate(`document.querySelector('[data-testid="bay-return-cockpit-btn"]')?.click()`)
-    await sleep(200)
-    const overlayAfterReturn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-bay"], [data-testid="deals-common-intake"]'))`)
-    if (overlayAfterReturn) throw new Error('bay-return-cockpit-btn did not close Layer 3 overlay')
-
-    // Verify Escape focus return + offline source toggle grey-out in + menu
-    await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
-    await sleep(200)
-    await browser.evaluate(`(() => {
-      const pop = document.querySelector('[data-testid="deals-ledger-popover"]');
-      const btn = [...(pop?.querySelectorAll('button') || [])].find((b) => /管理常用资料来源|Manage common sources/.test(b.textContent || ''));
-      btn?.click();
-    })()`)
-    await sleep(250)
-    // Verify initial focus lands inside dialog and Tab wraps cleanly
-    const dialogFocusAudit = await browser.evaluate(`(() => {
-      const dialog = document.querySelector('[data-testid="deals-common-intake"]');
-      if (!dialog) return { inDialog: false, wrapped: false };
-      const inDialog = dialog.contains(document.activeElement);
-      const focusables = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')];
-      const last = focusables[focusables.length - 1];
-      last?.focus?.();
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
-      const wrapped = document.activeElement === focusables[0];
-      return { inDialog, wrapped };
-    })()`)
-    if (!dialogFocusAudit.inDialog || !dialogFocusAudit.wrapped) {
-      throw new Error(`Layer 2 dialog initial focus or Tab wrap failed: ${JSON.stringify(dialogFocusAudit)}`)
+    // Mobile 390px zero-horizontal-overflow check across all 4 Config Hub tabs (including Tab 4 IT mapping & firewall)
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await sleep(300)
+    for (const tabKey of ['sources', 'lineage', 'rules', 'advanced'] as const) {
+      await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-${tabKey}"]')?.click()`)
+      await sleep(180)
+      if (tabKey === 'advanced') {
+        await browser.evaluate(`document.querySelector('[data-testid="bay-tab-mapping"]')?.click()`)
+        await sleep(150)
+      }
+      const mobOverflow = await browser.evaluate(`(() => {
+        const hub = document.querySelector('[data-testid="deals-config-hub"]');
+        return {
+          tab: '${tabKey}',
+          docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          hubOverflow: hub ? (hub.scrollWidth - hub.clientWidth) : 999,
+        };
+      })()`)
+      if (mobOverflow.docOverflow > 2 || mobOverflow.hubOverflow > 2) {
+        throw new Error(`Config Hub 390px mobile overflow on tab=${tabKey}: ${JSON.stringify(mobOverflow)}`)
+      }
     }
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await sleep(250)
+
+    // Offline cache grey-out in + menu: switch to Tab 1, connect Tencent Docs, toggle offline, click return to session, open + menu
+    await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-sources"]')?.click()`)
+    await sleep(200)
     await browser.evaluate(`document.querySelector('[data-testid="intake-toggle-tencent-docs"]')?.click()`)
     await sleep(150)
     await browser.evaluate(`document.querySelector('[data-testid="intake-offline-toggle"]')?.click()`)
     await sleep(150)
-    await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
-    await sleep(200)
-    const escAudit = await browser.evaluate(`({
-      closed: !document.querySelector('[data-testid="deals-common-intake"]'),
-      restoredToDock: Boolean(document.activeElement?.closest?.('[data-testid="deals-ledger-dock"]')),
-    })`)
-    if (!escAudit.closed || !escAudit.restoredToDock) {
-      throw new Error(`Escape close or focus return to dock trigger failed: ${JSON.stringify(escAudit)}`)
-    }
+    await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+    await sleep(250)
+    const hubAfterReturn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
+    if (hubAfterReturn) throw new Error('config-hub-return-btn did not return to session from deals-config-hub')
     await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
     await sleep(200)
     const offlineMenuAudit = await browser.evaluate(`(() => {

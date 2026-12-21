@@ -537,11 +537,10 @@ test('Issue 01 P1 #3/#4/#5/#7/#8/#9: Cordis scope, PickOutcome, draft preserve, 
   const sandboxShortcut = unmountedEnv.shortcuts.find((s) => s.id === 'deals.sandbox')
   assert.doesNotThrow(() => sandboxShortcut.resolve().run())
   const unmountedFooter = unmountedEnv.activeRegs().find((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock')!
-  const footerStates = new Map<number, any>([[1, true]]) // hook 0 = useFusionState, hook 1 = open
-  const footerTree = renderTreeWithHooks(unmountedFooter.comp, { wide: true, t: (k: string) => k }, footerStates)
-  const covBtns = findElements(footerTree, (el) => el.type === 'button' && el.props?.className === 'dbt-cov-cell')
-  assert.ok(covBtns.length >= 1, 'coverage cells should render in open footer popover')
-  assert.doesNotThrow(() => covBtns[0].props.onClick())
+  const footerTree = renderTreeWithHooks(unmountedFooter.comp, { wide: true, t: (k: string) => k })
+  const triggerBtns = findElements(footerTree, (el) => el.type === 'button' && String(el.props?.className ?? '').includes('dbt-ledger-dock-trigger'))
+  assert.ok(triggerBtns.length >= 1, 'bottom-left config hub jump button must render in footer dock')
+  assert.doesNotThrow(() => triggerBtns[0].props.onClick())
 
   // P1 #5: DealsInputQuickMenu reads draft via props.useInput and preserves it when picking an anchor
   const quickMenuReg = env.activeRegs().find((r) => r.opts.name === 'conversation.input.left' && r.opts.id === 'deals-quick-menu')
@@ -672,19 +671,19 @@ test('Issue 01 P1 #3/#4/#5/#7/#8/#9: Cordis scope, PickOutcome, draft preserve, 
   chipBtns[0].props.onClick()
   assert.equal(tvOpened[0]?.params?.workspaceDir, demoDataDir, 'toolview chip must pass dataDir, not undefined')
 
-  // Seam #1/#5 reconnectAction & dockLocalOnlyBadge
+  // Seam #1/#5 reconnectAction & slim Settings jump
   const extEnv = loadClientPlugin()
   extEnv.plugin.fusionStore.setSnapshotData(SAMPLE_SNAPSHOT)
   extEnv.plugin.fusionStore.setSeamExtensions({
     extraSources: [{ id: 'src-docs', kind: 'office', label: '腾讯文档', status: 'expired', detail: '已过期', readOnly: true, reconnectAction: () => {} }],
   })
   const extFooter = extEnv.activeRegs().find((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock')!
-  const extFooterTree = renderTreeWithHooks(extFooter.comp, { wide: true, t: (k: string) => k }, new Map([[1, true]]))
+  const extFooterTree = renderTreeWithHooks(extFooter.comp, { wide: true, t: (k: string) => k })
   const reconnectBtns = findElements(extFooterTree, (el) => el.type === 'button' && el.props?.['data-testid'] === 'dock-reconnect-src-docs')
   assert.equal(reconnectBtns.length, 1, 'Seam #1 must render reconnectAction button when provided')
   const extSettings = extEnv.activeRegs().find((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler')!
   const settingsHtml = renderToStaticMarkup(React.createElement(extSettings.comp, { t: (k: string) => k }))
-  assert.match(settingsHtml, /dockLocalOnlyBadge/, 'Seam #5 default badge must use dockLocalOnlyBadge')
+  assert.match(settingsHtml, /settings-open-config-hub-btn/, 'Seam #5 must provide full-width Config Hub jump button')
 
   // Seam #4: EvidenceSidebarTab hides tab switcher for single tab, shows provenance & dual tabs when provided
   const evReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-deals-butler/evidence')!

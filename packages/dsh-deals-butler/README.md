@@ -8,7 +8,7 @@
 
 - **「生意管家」首页**（启动时默认选中，也可从侧栏打开）：本周三问简报。它读取 Host 端 `/deals-butler/snapshot` 的只读结果，答案先行，细节按需展开；目标/已签/高置信在途/缺口、风险商机、报价真实毛利与必须谈的条款在简报里，证据和数据与口径在抽屉里。演示数据由 Host 的显式事实标记。
 - **agent preset「生意管家」**（新建会话时选择）：只读 fs、skill 加载、schedule、ask-user，以及 `deals_*` 工具。
-- **工具**：`deals_scan`（数据可用性）、`deals_overview`（M1）、`deals_health`（M2）、`deals_quote`（M5）、`deals_snapshot`（记录本地周快照）。
+- **工具**：`deals_scan`（数据可用性）、`deals_overview`（M1）、`deals_health`（M2）、`deals_quote`（M5 账表报价）、`deals_analyze_deal`（V6.1 多单型经济研判）、`deals_snapshot`（记录本地周快照）。
 - **skills**：周检、风险分诊、报价谈判、数据契约。技能正文按需加载；名称与截断描述会在首个请求前作为持久 catalog 消息出现，因此要控制数量和描述长度。
 - owner-only、只读、不接受路径参数的 Host 路由：`/deals-butler/snapshot` 与按 `evidenceId` 读取原文的 `/deals-butler/evidence`。
 
