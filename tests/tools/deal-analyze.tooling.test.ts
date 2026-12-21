@@ -184,3 +184,50 @@ test('host registers dealsCanvas projection with wire.summary === false and fold
   assert.equal(typeof canvasDef.stateSchema?.parse, 'function')
   assert.equal(typeof canvasDef.wire?.viewSchema?.parse, 'function')
 })
+
+test('deals_analyze_deal result stays lossless JSON and presentationMeta survives DSH detach (BUG-092)', async () => {
+  const { tools } = mockTools()
+  const analyze = tools.find((t) => t.name === 'deals_analyze_deal')
+  assert.ok(analyze)
+  const args = {
+    asOf: '2026-12-21',
+    dealId: 'DEAL-LOSSLESS-1',
+    title: '长尾单 lossless JSON 守卫',
+    customer: '测试客户',
+    archetypeId: 'general-fallback',
+    generalFallback: {
+      grossRevenueCents: 200_000_000, vatRateBps: 600, surchargeRateBps: 1200,
+      knownCosts: [{ label: '基础成本', amountCents: 50_000_000, verified: true }],
+      knownFundingDays: 30, annualCapitalRateBps: 600,
+      floorMarginBps: 1000, targetMarginBps: 2000, hasCriticalCostUnknown: false,
+    },
+    unknowns: [], evidence: [],
+  }
+  const value = await execTool(analyze, args, 'call_lossless_1')
+  // DSH createSuccessResult rejects any own non-enumerable key (snapshotJsonValue === undefined).
+  for (const key of Reflect.ownKeys(value)) {
+    assert.equal(Object.prototype.propertyIsEnumerable.call(value, key), true, `non-enumerable own key ${String(key)}`)
+  }
+  const detached = JSON.parse(JSON.stringify(value))
+  assert.equal(JSON.stringify(detached), JSON.stringify(value), 'value must survive a JSON round-trip losslessly')
+  // DSH hands presentationMeta the detached value: it must still produce the full canvas meta.
+  const meta = analyze.output.presentationMeta(args, detached)
+  assert.equal(isDealCanvasMeta(meta), true)
+  assert.equal(meta.verdict, value.verdict)
+  assert.equal(meta.summary.netProfitCents, value.summary.netProfitCents)
+})
+
+test('deals_analyze_deal nested payload schemas expose field names and units to the model (BUG-098)', () => {
+  const { tools } = mockTools()
+  const analyze = tools.find((t) => t.name === 'deals_analyze_deal')
+  const props = analyze.parameters.properties
+  for (const key of ['fixedDelivery', 'tradeEpc', 'recurringSaas', 'timeMaterial', 'milestoneMfg', 'composite', 'generalFallback']) {
+    assert.ok(Object.keys(props[key].properties ?? {}).length > 0, `${key} must declare its payload fields`)
+    assert.ok(Array.isArray(props[key].required) && props[key].required.length > 0, `${key} must declare required fields`)
+  }
+  const quote = props.fixedDelivery.properties.quoteInput.properties
+  for (const f of ['quoteAmountCents', 'vatRateBps', 'personDaysHundredths', 'scopeDefined']) assert.ok(quote[f], `quoteInput.${f}`)
+  for (const f of ['bomCostCents', 'customerAdvanceBps', 'rebateLocked']) assert.ok(props.tradeEpc.properties[f], `tradeEpc.${f}`)
+  assert.ok(props.composite.properties.subPackages.items.properties.archetypeId.enum.includes('trade-epc'))
+  assert.match(JSON.stringify(quote.quoteAmountCents), /分/)
+})

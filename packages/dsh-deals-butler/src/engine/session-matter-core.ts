@@ -193,12 +193,16 @@ export function foldDealsMatterEvent(state: DealsMatterState, event: any): Deals
       const anchorType = typeof meta.anchorType === 'string' && ANCHOR_TYPES.has(meta.anchorType as AnchorType)
         ? (meta.anchorType as AnchorType)
         : state.anchorType
-      const anchorId = typeof meta.anchorId === 'string' && meta.anchorId !== ''
-        ? clipStr(meta.anchorId, 64)
-        : state.anchorId
-      const anchorLabel = typeof meta.anchorLabel === 'string' && meta.anchorLabel !== ''
-        ? clipStr(meta.anchorLabel, 120)
-        : clipStr(meta.title ?? state.anchorLabel, 120)
+      // v1 semantics: anchorType 'none' clears anchorId/label (never keep a stale anchor).
+      const anchorId = anchorType === 'none'
+        ? ''
+        : (typeof meta.anchorId === 'string' ? clipStr(meta.anchorId, 64) : state.anchorId)
+      const anchorLabel = anchorType === 'none'
+        ? ''
+        : (typeof meta.anchorLabel === 'string' && meta.anchorLabel !== ''
+          ? clipStr(meta.anchorLabel, 120)
+          : clipStr(meta.title ?? state.anchorLabel, 120))
+      const nextMatterKind: MatterKind = anchorType === 'opportunity' ? 'deal' : 'quote'
       const lastAsOf = typeof meta.asOf === 'string' ? clipStr(meta.asOf, 16) : state.lastAsOf
       const lastLedgerSignature = typeof meta.ledgerSignature === 'string'
         ? clipStr(meta.ledgerSignature, 64)
@@ -210,7 +214,7 @@ export function foldDealsMatterEvent(state: DealsMatterState, event: any): Deals
         : state.evidenceRouteCompatible
       const same =
         !clearsAsk
-        && state.matterKind === 'quote'
+        && state.matterKind === nextMatterKind
         && anchorType === state.anchorType
         && anchorId === state.anchorId
         && anchorLabel === state.anchorLabel
@@ -222,7 +226,7 @@ export function foldDealsMatterEvent(state: DealsMatterState, event: any): Deals
       if (same) return state
       return {
         ...state,
-        matterKind: 'quote',
+        matterKind: nextMatterKind,
         anchorType,
         anchorId,
         anchorLabel,
@@ -409,14 +413,14 @@ export function previewPastedQuote(
   const q = quoteId ? quotes.find((item) => item.quoteId === quoteId) : quotes[0]
   if (!q?.inputs || !snapshot.effectiveRules?.quote) return null
 
-  const wanMatch = text.match(/(?:^|[^\d.-])(\d+(?:\.\d{1,6})?)\s*万/)
+  const wanMatch = text.match(/(?:^|[^\d.,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,6})?)\s*万/)
   const warrantyMatch = text.match(/质保\s*(\d+)\s*年/)
   const fundingMatch = text.match(/垫资\s*(\d+)\s*天/)
   if (!wanMatch && !warrantyMatch && !fundingMatch) return null
 
   const rules: QuoteRules = snapshot.effectiveRules.quote
   const baseInput: QuoteCalcInput = q.inputs
-  const parsedCents = wanMatch ? parseWanToCents(wanMatch[1]) : baseInput.quoteAmountCents
+  const parsedCents = wanMatch ? parseWanToCents(wanMatch[1].replace(/,/g, '')) : baseInput.quoteAmountCents
   if (parsedCents === null) return null
   const warrantyYears = warrantyMatch
     ? Math.min(20, Math.max(0, Number(warrantyMatch[1])))
@@ -439,8 +443,11 @@ export function previewPastedQuote(
     typeof rawMedian === 'number' && rawMedian > baseInput.personDaysHundredths
       ? rawMedian
       : null
+  const stressThresholdBps = Number.isFinite(q.historyDeviation?.thresholdBps)
+    ? Number(q.historyDeviation.thresholdBps)
+    : Number(snapshot.effectiveRules?.quote?.historyDeviationThresholdBps ?? 1500)
   const stressLow = medianHundredths !== null
-    && baseInput.personDaysHundredths * 100 <= medianHundredths * 85
+    && (medianHundredths - baseInput.personDaysHundredths) * 10000 >= stressThresholdBps * medianHundredths
   const stressEval = stressLow
     ? evaluateSingleQuote({ ...simInput, personDaysHundredths: medianHundredths! }, rules)
     : simEval
@@ -535,6 +542,6 @@ export function summarizeSessionActivity(
 export function isAnchorClosedInSnapshot(anchorId: string, snapshot: any): boolean {
   if (!anchorId || !snapshot || snapshot.ok === false) return false
   const opp = (snapshot.health?.opportunities ?? []).find((o: any) => o.opportunityId === anchorId)
-  if (opp && typeof opp.stage === 'string' && /赢单|丢单|结案|关闭|放弃/.test(opp.stage)) return true
+  if (opp && typeof opp.stage === 'string' && /赢单|丢单|结案|关闭|放弃|已签约/.test(opp.stage)) return true
   return false
 }

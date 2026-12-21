@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { extname, join, posix, resolve } from 'node:path'
 import { isPathInside } from './safe-path.ts'
+import { MAX_REMOTE_CACHE_FILE_BYTES, parseRemoteFrontmatter } from './remote-cache.ts'
 
 const SIGNATURE_FILES = [
   '规则.json',
@@ -82,10 +83,11 @@ function hashContainedFile(hash: ReturnType<typeof createHash>, rootDir: string,
 
 function collectRemoteL1Files(rootDir: string, realRoot: string): string[] {
   const out: string[] = []
+  let validDocs = 0
   if (hasSymlinkComponent(rootDir, REMOTE_L1_DIR)) return out
 
   function walk(relDir: string, depth: number): void {
-    if (depth > MAX_REMOTE_L1_DEPTH || out.length >= MAX_REMOTE_L1_FILES) return
+    if (depth > MAX_REMOTE_L1_DEPTH || validDocs >= MAX_REMOTE_L1_FILES) return
     const absDir = resolve(rootDir, relDir)
     let lst
     try {
@@ -109,13 +111,24 @@ function collectRemoteL1Files(rootDir: string, realRoot: string): string[] {
     }
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {
-      if (out.length >= MAX_REMOTE_L1_FILES) break
+      if (validDocs >= MAX_REMOTE_L1_FILES) break
       if (entry.isSymbolicLink()) continue
       const childRel = posix.join(relDir, entry.name)
       if (entry.isDirectory()) {
         walk(childRel, depth + 1)
       } else if (entry.isFile() && REMOTE_L1_EXTS.has(extname(entry.name).toLowerCase())) {
-        out.push(childRel)
+        // Match loadRemoteCache's 50 *valid document* cap: empty-body docs are skipped there,
+        // so they must not consume the signature's candidate budget.
+        try {
+          const abs = resolve(rootDir, childRel)
+          if (lstatSync(abs).size > MAX_REMOTE_CACHE_FILE_BYTES) continue
+          const { body } = parseRemoteFrontmatter(readFileSync(abs, 'utf8'))
+          if (body.trim() === '') continue
+          out.push(childRel)
+          validDocs += 1
+        } catch {
+          continue
+        }
       }
     }
   }

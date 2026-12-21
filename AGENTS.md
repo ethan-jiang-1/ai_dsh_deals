@@ -4,6 +4,8 @@
 
 本文件只放全仓常驻的路由、硬约束和授权。目录级细节在对应目录的 `AGENTS.md`；DSH 会在触达子目录时加载它。工作区说明不是业务角色的指令，见硬约束 9。
 
+> **启动口令（零审批）**：用户说「启动/重启一下这个插件」「把插件跑起来」→ **第一动作**直接 `pnpm harness setup` → 后台 `pnpm start`（细节在 [deals-run](.agents/skills/deals-run/SKILL.md)）。不先调 `plugin_manager`/`cordis_inspect`、不加载 `dsh-doc`、不传 `sandbox_permissions`——`plugin_manager` 每个 action 都会弹 danger-full-access 授权卡；只回验证过的 URL，不 `--open`。
+
 ## 先读什么
 
 1. 本文件 + [开发宪章](CHARTER.md) + 上面四份入口文档；当前阶段只看 [ROADMAP 的当前阶段](docs/product/ROADMAP.md#当前阶段)，本文件不复述状态。

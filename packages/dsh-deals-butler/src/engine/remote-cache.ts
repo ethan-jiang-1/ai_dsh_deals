@@ -140,7 +140,7 @@ export function truncateUtf8Bytes(text: string, maxBytes = MAX_REMOTE_EVIDENCE_B
   return { text: normalized.slice(0, end), truncated: true }
 }
 
-function parseRemoteFrontmatter(rawText: string): { data: Record<string, string>; body: string } {
+export function parseRemoteFrontmatter(rawText: string): { data: Record<string, string>; body: string } {
   const normalized = String(rawText ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const lines = normalized.split('\n')
   if (lines[0]?.trim() !== '---') return { data: {}, body: normalized }
@@ -426,6 +426,16 @@ export async function loadRemoteCache(
     }
 
     if (parsedCsv && parsedCsv.headers.length > 0) {
+      const duplicateHeaders = parsedCsv.headers.filter((h: string, i: number, all: string[]) => all.indexOf(h) !== i)
+      if (duplicateHeaders.length > 0) {
+        skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `远端商机表表头重复：${[...new Set(duplicateHeaders)].join('、')}，已整表跳过` })
+        parsedCsv = null
+      }
+    }
+    if (parsedCsv && parsedCsv.headers.length === 0) {
+      skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: '远端商机表为空或没有表头，已跳过' })
+    }
+    if (parsedCsv && parsedCsv.headers.length > 0) {
       const swr = evaluateSourceFreshnessAndSwr(
         [{ id: meta.sourceId, plane: 'hybrid-ledger', lastSyncAt: fetchedAt, error: null }],
         { offline: false },
@@ -506,7 +516,18 @@ export async function loadRemoteCache(
               amountCents = parseAmountToBigCents(String(rawFields['金额'] ?? ''))
               stage = String(rawFields['阶段'] ?? '').trim()
             }
-            if (id === '' || seenRemoteIds.has(id) || amountCents === null) continue
+            if (id === '') {
+              skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `远端商机表第 ${rec.rowNumber} 行缺少商机ID，已跳过` })
+              continue
+            }
+            if (seenRemoteIds.has(id)) {
+              skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `远端商机表第 ${rec.rowNumber} 行商机 ${id} 重复，已跳过` })
+              continue
+            }
+            if (amountCents === null) {
+              skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `远端商机表第 ${rec.rowNumber} 行商机 ${id} 金额无法解析，已跳过` })
+              continue
+            }
             seenRemoteIds.add(id)
 
             if (!isSafeBigInt(amountCents)) {

@@ -1,6 +1,7 @@
 import { loadContext, loadHybridIntakeConfig } from './data.ts'
 import { loadL1Sources } from './l1.ts'
 import { TABLE_NAMES } from './table-specs.ts'
+import { normalizeAsOf } from './dates.ts'
 
 const MONEY_TABLES = ['targets', 'opportunities', 'contracts']
 const RISK_TABLES = ['opportunities', 'interactions', 'signals']
@@ -11,14 +12,16 @@ const QUOTE_TABLES = ['quotes', 'history']
  * "what did you actually read?" entry point for the agent.
  * @param {string} rootDir
  */
-export async function runScan(rootDir: any) {
+export async function runScan(rootDir: any, options: any = {}) {
   const [context, hybrid] = await Promise.all([
     loadContext(rootDir, TABLE_NAMES),
     loadHybridIntakeConfig(rootDir),
   ])
+  const asOf = normalizeAsOf(options.asOf)
   const l1 = await loadL1Sources(rootDir, {
     opportunities: context.tables.opportunities,
     ...(hybrid.aliases.length > 0 ? { aliases: hybrid.aliases } : {}),
+    ...(hybrid.l1Caps !== null ? { caps: { asOf, ...hybrid.l1Caps } } : {}),
   })
   const l1Read = l1.sources.read.length > 0
   const tables = Object.values<any>(context.tables).map((table: any) => ({

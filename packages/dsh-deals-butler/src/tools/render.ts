@@ -280,6 +280,8 @@ export function formatDealClauseZh(clause: { key: string; params?: Record<string
       return `替补与交接缓冲期（当前闲置损耗 ${pct(Number(p.idleRateBps ?? 0))}，正常替补不扣整月人月费）`
     case 'mfg.bindMoq':
       return `刚性最低起订量约束（意向 ${p.orderQty ?? '—'} 件，盈亏平衡须 ≥${p.breakEvenQty ?? '—'} 件，砍单须补摊研发/开模费）`
+    case 'mfg.bindMoqUnreachable':
+      return `刚性最低起订量约束（意向 ${p.orderQty ?? '—'} 件，按当前单价与成本无法达到盈亏平衡，砍单须补摊研发/开模费）`
     case 'mfg.nreUpfront':
       return `开模/研发费预付分摊（当前客户承担 ${pct(Number(p.customerNreShareBps ?? 0))}，开工前先收定金）`
     case 'mfg.yieldStandard':

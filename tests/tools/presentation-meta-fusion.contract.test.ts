@@ -9,6 +9,8 @@ import React from 'react'
 import ReactDOMServer from 'react-dom/server'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
+import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
+import { INITIAL_DEALS_MATTER, foldDealsMatterEvent, isSessionDrifted } from '../../packages/dsh-deals-butler/src/engine/session-matter-core.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 const render = ReactDOMServer.renderToStaticMarkup
@@ -109,4 +111,33 @@ test('toolview renders legacy meta safely and renders bounded compareRows delta 
   assert.match(deltaHtml, /dbt-delta-strip/)
   assert.match(deltaHtml, /880 万/)
   assert.match(deltaHtml, /13\.31%/)
+})
+
+test('health/quote/analyze ledgerSignature equals the host snapshot signature and does not flag drift (BUG-093)', async () => {
+  const registered = new Map<string, any>()
+  const ctx = {
+    workingDirectory: { get: () => fileURLToPath(new URL('../../deals-workspace/', import.meta.url)), ensure: async () => fileURLToPath(new URL('../../deals-workspace/', import.meta.url)) },
+    tools: { guard() {}, register: (tool: any) => { registered.set(tool.name, tool); return () => {} } },
+  }
+  registerTools(ctx, { dataDir: DEMO })
+  const snap = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18' })
+  const hostSig = computeLedgerSignature(DEMO, { asOf: snap.asOf, quarter: snap.quarter })
+  const cases: Array<[string, any]> = [
+    ['deals_health', { asOf: '2026-12-18', opportunityId: 'OPP-1102' }],
+    ['deals_quote', { asOf: '2026-12-18', quoteId: 'BJ-2026-1201' }],
+    ['deals_analyze_deal', {
+      asOf: '2026-12-18', dealId: 'DEAL-SIG-1', title: '签名守卫', archetypeId: 'general-fallback',
+      generalFallback: { grossRevenueCents: 200_000_000, vatRateBps: 600, surchargeRateBps: 1200, knownCosts: [], knownFundingDays: 30, annualCapitalRateBps: 600, floorMarginBps: 1000, targetMarginBps: 2000, hasCriticalCostUnknown: false },
+      unknowns: [], evidence: [],
+    }],
+  ]
+  for (const [name, args] of cases) {
+    const value = await registered.get(name).execute(args, { agent: { session: {} } })
+    const meta = registered.get(name).output.presentationMeta(args, value)
+    assert.equal(meta.ledgerSignature, hostSig, `${name} must share the host snapshot ledgerSignature`)
+  }
+  const hVal = await registered.get('deals_health').execute(cases[0][1], { agent: { session: {} } })
+  const hMeta = registered.get('deals_health').output.presentationMeta(cases[0][1], hVal)
+  const matter = foldDealsMatterEvent(INITIAL_DEALS_MATTER, { type: 'tool/result', data: { meta: hMeta } })
+  assert.equal(isSessionDrifted(matter, { asOf: snap.asOf, ledgerSignature: hostSig }), false)
 })

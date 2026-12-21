@@ -229,3 +229,60 @@ test('Phase B1.5 security & precision regression: intermediate symlink dir, ledg
     rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('remote L0 malformed amount rows are reported in skipped, not silently dropped (BUG-105)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-b105-'))
+  try {
+    cpSync(DEMO, dir, { recursive: true })
+    mkdirSync(join(dir, '缓存', 'L0'), { recursive: true })
+    writeFileSync(join(dir, '缓存', 'L0', '来源元数据.json'), JSON.stringify({
+      sourceId: 'crm-cloud-ro', providerLabel: '企业销售系统', fetchedAt: '2026-12-17T09:30:00Z', readOnlyVerified: true,
+    }))
+    writeFileSync(join(dir, '缓存', 'L0', '商机表.csv'), [
+      '商机ID,商机名称,客户,金额,阶段',
+      'OPP-1101,江北机场智慧运维一期,江北机场,13500000,商务谈判',
+      'OPP-1102,岚山港设备数字孪生,岚山港,abc,方案报价',
+    ].join('\n'))
+    const snap = await buildHomeSnapshot(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
+    const skippedText = JSON.stringify(snap.remoteCache.skipped)
+    assert.ok(skippedText.includes('1102'), 'skipped must mention the malformed row')
+    assert.ok(skippedText.includes('金额'), 'skipped must explain the amount failure')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('remote L0 duplicate headers reject the whole table instead of last-column-wins (BUG-122)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-b122-'))
+  try {
+    cpSync(DEMO, dir, { recursive: true })
+    mkdirSync(join(dir, '缓存', 'L0'), { recursive: true })
+    writeFileSync(join(dir, '缓存', 'L0', '商机表.csv'), [
+      '商机ID,商机名称,客户,金额,金额,阶段',
+      'OPP-1101,江北机场智慧运维一期,江北机场,13000000,13500000,商务谈判',
+    ].join('\n'))
+    const snap = await buildHomeSnapshot(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
+    assert.equal(snap.remoteCache.conflicts.length, 0)
+    assert.ok(JSON.stringify(snap.remoteCache.skipped).includes('表头重复'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('ledgerSignature covers every remote document the snapshot includes (BUG-123)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-b123-'))
+  try {
+    cpSync(DEMO, dir, { recursive: true })
+    mkdirSync(join(dir, '缓存', 'L1'), { recursive: true })
+    for (let i = 0; i < 50; i++) writeFileSync(join(dir, '缓存', 'L1', `a${String(i).padStart(2, '0')}-empty.md`), '---\n---\n')
+    writeFileSync(join(dir, '缓存', 'L1', 'z-valid.md'), '---\nproviderLabel: X\n---\n# T\n\nvalid body one\n')
+    const snap1 = await buildHomeSnapshot(dir, { asOf: '2026-12-17' })
+    assert.ok(snap1.remoteCache.documents.some((d: any) => d.file.endsWith('z-valid.md')))
+    const sig1 = computeLedgerSignature(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
+    writeFileSync(join(dir, '缓存', 'L1', 'z-valid.md'), '---\nproviderLabel: X\n---\n# T\n\nvalid body CHANGED\n')
+    const sig2 = computeLedgerSignature(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
+    assert.notEqual(sig1, sig2, 'editing a snapshot-visible document must change ledgerSignature')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

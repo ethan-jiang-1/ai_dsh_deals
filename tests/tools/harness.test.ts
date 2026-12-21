@@ -284,3 +284,30 @@ test('harness setup only installs when the profile has no local plugin yet', () 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('harness pins the pnpm store inside the repo so a workspace-write sandbox cannot pick another store for plugin installs', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-harness-store-'))
+  const home = join(root, 'home')
+  const profile = 'preview-store'
+  const profileDir = join(home, 'profiles', profile)
+  const fakeBin = join(root, 'bin')
+  const storeFile = join(root, 'store-dir.txt')
+  const fakeDsh = join(fakeBin, 'dsh')
+  try {
+    mkdirSync(profileDir, { recursive: true })
+    mkdirSync(fakeBin, { recursive: true })
+    writeFileSync(join(profileDir, 'package.json'), '{"name":"dsh-profile-preview-store"}\n')
+    writeFileSync(fakeDsh, '#!/bin/sh\nprintf "%s" "$pnpm_config_store_dir" > "$FAKE_DSH_STORE"\n')
+    chmodSync(fakeDsh, 0o755)
+
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ''}`, FAKE_DSH_STORE: storeFile }
+    delete env.pnpm_config_store_dir
+    const result = spawnSync(process.execPath, [
+      HARNESS, 'setup', '--home', home, '--profile', profile, '--reuse-existing',
+    ], { env, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(readFileSync(storeFile, 'utf8'), join(fileURLToPath(new URL('../..', import.meta.url)), '.pnpm-store'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -139,8 +139,9 @@ export function createDealCanvasComponents(React: any, ui: any) {
   }) {
     const [patch, setPatch] = useState({} as DealLeverPatch)
     useEffect(() => { setPatch({}) }, [meta.callId])
-    const hydrated = useMemo(() => hydrateCanvasInput(meta), [meta])
+    const hydrated = useMemo(() => (meta.input ? hydrateCanvasInput(meta) : null), [meta])
     const evalState = useMemo(() => {
+      if (hydrated === null) return { ok: true as const, res: null as DealEvaluationResult | null, error: null }
       try {
         return { ok: true as const, res: evaluateDealEconomics(hydrated, patch), error: null }
       } catch (err) {
@@ -148,10 +149,74 @@ export function createDealCanvasComponents(React: any, ui: any) {
       }
     }, [hydrated, patch])
 
-    if (!evalState.ok || !evalState.res) {
+    if (!evalState.ok) {
       return h('div', { className: 'dbt-desk-card', 'data-testid': 'deal-canvas-error' },
         h('strong', null, meta.title),
         h('p', { className: 'dbt-detail-note' }, evalState.error ?? t('loadFailed')),
+      )
+    }
+
+    if (!evalState.res) {
+      // Degraded summary-only meta: the canonical input did not fit the 8 KiB budget, so the
+      // host verdict/confidence are authoritative and slider recalculation is unavailable.
+      const s = meta.summary
+      const isEnDegraded = t('canvasClauseLocale') === 'en'
+      const degradedMoney = (cents: number | null) => (cents === null || cents === undefined ? '—' : (isEnDegraded ? formatCentsBig(cents, true) : formatWanFromCents(cents)))
+      const degradedPrimary = s.primaryUnit === 'tenths-month'
+        ? `${formatTenthsMonths(s.primaryValueTenthsMonth)} ${t('canvasUnitMonths')}`
+        : s.uncertainUpperBoundOnly
+          ? `${t('needsVerification')} (${t('canvasUpperBoundLabel')} ≤ ${formatBpsBig(s.primaryValueBps)})`
+          : formatBpsBig(s.primaryValueBps)
+      const degradedKpis = [
+        { label: s.primaryUnit === 'tenths-month' ? t('canvasKpiPayback') : t('canvasKpiTrueMargin'), value: degradedPrimary, tone: verdictTone(meta.verdict) },
+        { label: t('canvasKpiNetProfit'), value: degradedMoney(s.netProfitCents), tone: 'neutral' },
+      ]
+      return h('div', {
+        className: `dbt-canvas-root is-${density}`,
+        'data-testid': 'deal-canvas-degraded',
+        'data-archetype': meta.archetypeId,
+      },
+        h('section', { className: 'dbt-canvas-card', 'data-widget': 'verdict-hero' },
+          h('div', { className: 'dbt-desk-card-head' },
+            h('div', null,
+              h('div', { className: 'dbt-desk-item-eyebrow' }, `${t(archetypeTitleKey(meta.archetypeId))} · ${meta.dealId}`),
+              h('h3', { className: 'dbt-desk-item-title' }, meta.title),
+            ),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+              h(VerdictBadge, { value: meta.verdict, t }),
+              h(ConfidenceBadge, { value: meta.confidence, t }),
+            ),
+          ),
+          h('p', { className: 'dbt-detail-note', 'data-testid': 'canvas-degraded-note' }, t('canvasDegradedNote')),
+          h('div', { className: 'dbt-canvas-kpi-grid dbt-tabular' },
+            degradedKpis.map((k, idx) => h('div', { key: `dkpi-${idx}`, className: 'dbt-desk-kpi' },
+              h('span', { className: 'dbt-desk-kpi-label' }, k.label),
+              h('strong', { className: `dbt-desk-kpi-val dbt-canvas-val-${k.tone ?? 'neutral'}` }, k.value),
+            )),
+          ),
+        ),
+        meta.unknowns.length > 0
+          ? h('section', { className: 'dbt-canvas-card', 'data-widget': 'clause-and-evidence' },
+              h('div', { className: 'dbt-desk-card-head' }, h('strong', null, `${t('needsVerification')} (${meta.unknowns.length})`)),
+              meta.unknowns.map((u, idx) => h('div', { key: `u-${idx}`, className: 'dbt-detail-note' },
+                h('strong', null, isEnDegraded ? `${u.item}: ` : `${u.item}：`),
+                isEnDegraded ? `${u.reason} (${u.needed})` : `${u.reason}（${u.needed}）`,
+              )),
+            )
+          : null,
+        meta.evidenceRefs.length > 0
+          ? h('section', { className: 'dbt-canvas-card', 'data-widget': 'clause-and-evidence' },
+              h('div', { className: 'dbt-desk-card-head' }, h('strong', null, `${t('mustNegotiate')} / ${t('evidence')}`)),
+              h('div', { className: 'dbt-chip-row' },
+                meta.evidenceRefs.map((ev, idx) => h('button', {
+                  key: ev.evidenceId ?? idx,
+                  type: 'button',
+                  className: 'dbt-evidence-btn',
+                  onClick: () => onOpenEvidence?.(ev),
+                }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${ev.locator}` : ''}`)),
+              ),
+            )
+          : null,
       )
     }
 

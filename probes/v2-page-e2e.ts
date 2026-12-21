@@ -27,6 +27,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { redactToken } from './page-diagnostics.ts'
+import { repoPnpmStoreEnv } from '../tools/pnpm-store.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
@@ -85,7 +86,7 @@ async function startHarness(
 ) {
   const root = mkdtempSync(join(tmpdir(), 'deals-v2-e2e-'))
   const home = join(root, 'home')
-  const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: dataDir, DEALS_DEMO: demo ? '1' : '0' }
+  const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: dataDir, DEALS_DEMO: demo ? '1' : '0', ...repoPnpmStoreEnv(repoRoot) }
   const setup = spawnSync(process.execPath, [harnessTool, 'setup', '--home', home, '--profile', profile], {
     cwd: repoRoot, env, encoding: 'utf8',
   })
@@ -1361,30 +1362,19 @@ export function apply(ctx) {
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await sleep(250)
 
-    // Offline cache grey-out in + menu: switch to Tab 1, connect Tencent Docs, toggle offline, click return to session, open + menu
+    // Connector bundle is absent in this isolated harness (BUG-108): the intake connect button must be
+    // disabled and must not fake-connect. (Offline disabled-source menu is covered by client unit tests.)
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-sources"]')?.click()`)
     await sleep(200)
-    await browser.evaluate(`document.querySelector('[data-testid="intake-toggle-tencent-docs"]')?.click()`)
-    await sleep(150)
-    await browser.evaluate(`document.querySelector('[data-testid="intake-offline-toggle"]')?.click()`)
-    await sleep(150)
+    const missingBundleAudit = await browser.evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="intake-toggle-tencent-docs"]');
+      return { disabled: Boolean(btn && btn.disabled), label: btn?.textContent ?? '' };
+    })()`)
+    if (!missingBundleAudit.disabled) throw new Error(`missing connector bundle connect button must be disabled (BUG-108): ${JSON.stringify(missingBundleAudit)}`)
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
     await sleep(250)
     const hubAfterReturn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
     if (hubAfterReturn) throw new Error('config-hub-return-btn did not return to session from deals-config-hub')
-    await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
-    await sleep(200)
-    const offlineMenuAudit = await browser.evaluate(`(() => {
-      const pop = document.querySelector('[data-testid="deals-input-menu-popover"]');
-      const item = [...(pop?.querySelectorAll('[role="menuitem"]') || [])].find((el) => (el.textContent || '').includes('腾讯文档'));
-      return {
-        text: pop?.innerText ?? '',
-        disabled: Boolean(item && (item.disabled || item.getAttribute('aria-disabled') === 'true')),
-      };
-    })()`)
-    if (!offlineMenuAudit.text.includes('腾讯文档') || !/断网|Offline/.test(offlineMenuAudit.text) || !offlineMenuAudit.disabled) {
-      throw new Error(`offline + menu did not keep disabled cloud source with cache note: ${JSON.stringify(offlineMenuAudit)}`)
-    }
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
     await sleep(150)
 
@@ -1404,7 +1394,7 @@ async function runSharedProfileAssertions(chromeBinary: string) {
   const home = join(root, 'home')
   mkdirSync(home, { recursive: true })
   const profile = 'v2-e2e-shared'
-  const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: demoDataDir, DEALS_DEMO: '1' }
+  const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: demoDataDir, DEALS_DEMO: '1', ...repoPnpmStoreEnv(repoRoot) }
   const init = spawnSync('dsh', ['--profile', profile, '--from-default-profile', 'web', '--dump-default-config'], {
     cwd: repoRoot, env, encoding: 'utf8',
   })

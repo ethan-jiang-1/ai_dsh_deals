@@ -13,9 +13,11 @@ import {
   dealsCanvasViewSchema,
   foldDealsCanvasEvent,
   serializeBoundedCanvasMeta,
+  hydrateCanvasInput,
 } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import { evaluateQuoteSandbox, formatPersonDays } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
+import { buildDealMustNegotiateText } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 
 const BJ_1201_QUOTE_INPUT = {
   quoteAmountCents: 880_000_000,
@@ -160,8 +162,9 @@ test('#3 recurring-saas reflects annual prepayment in cashflow, avoids duplicate
   }
   const res = evaluateDealEconomics(input)
   const saas = res.recurringSaas!
-  // With annual prepayment of ~100.8万 + 10万 onboarding >= 100万 upfront cost, M0 cash outflow is 0
-  assert.equal(saas.year1PeakOutCents, 0n)
+  // Annual prepayment covers the upfront cost at M0, but year-1 still dips by M12
+  // (variable cloud ops + VAT surcharge): peak must be the whole-year trough, not only M0.
+  assert.ok(saas.year1PeakOutCents > 0n)
   // Milestones must have strictly unique day labels (no duplicate M12!)
   const labels = res.cashflow.map((m) => m.dayLabel)
   assert.equal(new Set(labels).size, labels.length)
@@ -711,4 +714,232 @@ test('adversarial guards: composite propagates uncertain child/unknowns (P0-2), 
     evidence: [{ evidenceId: 'ev_22222222222222222222', kind: 'table', file: '报价/报价单.csv', locator: '第 2 行', excerpt: '880万', verified: true }],
   })
   assert.equal(adhocFixedWithEv.confidence, '已证实')
+})
+
+test('canvas truncation must not flip host verdict/confidence: 9 unknowns (last economic) and 9 evidence (last verified) (BUG-094)', () => {
+  const fb = {
+    grossRevenueCents: 200_000_000, vatRateBps: 600, surchargeRateBps: 1200,
+    knownCosts: [{ label: '基础成本', amountCents: 50_000_000, verified: true }],
+    knownFundingDays: 30, annualCapitalRateBps: 600,
+    floorMarginBps: 1000, targetMarginBps: 2000, hasCriticalCostUnknown: false,
+  }
+  const unknowns = Array.from({ length: 9 }, (_, i) => ({
+    item: `未知项${i + 1}`, reason: '缺材料', needed: '补成本清单',
+    ...(i < 8 ? { impactsEconomics: false } : {}),
+  }))
+  const input: DealAnalyzeInput = {
+    archetypeId: 'general-fallback', dealId: 'DEAL-TAIL-999', title: '新业务联营探索',
+    customer: '星海消费电子', asOf: '2026-12-21', generalFallback: fb, unknowns, evidence: [],
+  }
+  const host = evaluateDealEconomics(input)
+  const meta = serializeBoundedCanvasMeta({
+    callId: 'call_tail_999', asOf: '2026-12-21', ledgerSignature: '0123456789abcdef',
+    dataDir: '/tmp/deals', evidenceRouteCompatible: true, input, evaluated: host,
+  })
+  const client = evaluateDealEconomics(hydrateCanvasInput(meta))
+  assert.equal(host.verdict, '待核实')
+  assert.equal(client.verdict, host.verdict, 'hydration must keep 待核实 for the truncated unknowns')
+  assert.equal(client.confidence, host.confidence)
+
+  const evidence = Array.from({ length: 9 }, (_, i) => ({
+    evidenceId: 'ev_' + String(i).padStart(20, '0'), kind: 'document' as const,
+    file: `原始资料/说明${i + 1}.md`, locator: '第 1 段', excerpt: 'x', verified: i === 8,
+  }))
+  const input2: DealAnalyzeInput = { ...input, unknowns: [], evidence }
+  const host2 = evaluateDealEconomics(input2)
+  const meta2 = serializeBoundedCanvasMeta({
+    callId: 'call_ev_9', asOf: '2026-12-21', ledgerSignature: '0123456789abcdef',
+    dataDir: '/tmp/deals', evidenceRouteCompatible: true, input: input2, evaluated: host2,
+  })
+  const client2 = evaluateDealEconomics(hydrateCanvasInput(meta2))
+  assert.equal(host2.confidence, '已证实')
+  assert.equal(client2.confidence, host2.confidence, 'truncated evidence must keep the verified confidence')
+})
+
+test('a valid 100-role time-material payload still produces a <=8 KiB canvas meta without throwing (BUG-096)', () => {
+  const roles = Array.from({ length: 100 }, (_, i) => ({
+    role: `顾问${i}`, count: 1, months: 12, monthlyRateCents: 3_000_000, monthlyCostCents: 1_800_000,
+  }))
+  const input: DealAnalyzeInput = {
+    archetypeId: 'time-material', dealId: 'TM-100', title: '100 个角色的年度驻场测算', customer: '测试客户',
+    asOf: '2026-12-21',
+    timeMaterial: {
+      roles, scaleBps: 10000, discountBps: 0, idleRateBps: 500, billingCycleDays: 30,
+      vatRateBps: 600, surchargeRateBps: 1200, annualCapitalRateBps: 600,
+      overtimeCappedFree: false, floorMarginBps: 1500, targetMarginBps: 2500,
+    },
+    unknowns: [], evidence: [],
+  }
+  const evaluated = evaluateDealEconomics(input)
+  const meta = serializeBoundedCanvasMeta({
+    callId: 'call_tm_100', asOf: '2026-12-21', ledgerSignature: '0123456789abcdef',
+    dataDir: '/tmp/deals', evidenceRouteCompatible: true, input, evaluated,
+  })
+  assert.ok(Buffer.byteLength(JSON.stringify(meta), 'utf8') <= MAX_CANVAS_META_BYTES)
+  assert.equal(meta.verdict, evaluated.verdict)
+})
+
+test('fixed-delivery accepts the same legal quote ranges as quote-core / quote.ts CSV (BUG-097)', () => {
+  const base = {
+    quoteAmountCents: 880_000_000, vatRateBps: 900, directCostCents: 460_000_000,
+    personDaysHundredths: 120_000, dayRateCents: 180_000, warrantyYears: 3, warrantyRateBps: 150,
+    avgFundedCents: 500_000_000, annualCapitalRateBps: 600, fundingDays: 180,
+    surchargeRateBps: 1200, advanceRatioBps: 2000, scopeDefined: false, plannedDurationDays: 150,
+  }
+  for (const [field, value] of [
+    ['warrantyRateBps', 8100], ['vatRateBps', 6000], ['annualCapitalRateBps', 6000], ['surchargeRateBps', 5000],
+  ] as Array<[string, number]>) {
+    const quoteInput = { ...base, [field]: value }
+    const direct = evaluateQuoteSandbox(quoteInput, {}, DEFAULT_RULES.quote, null)
+    const input: DealAnalyzeInput = {
+      archetypeId: 'fixed-delivery', dealId: 'Q-LEGAL-1', title: '合法范围守卫', customer: '测试',
+      asOf: '2026-12-21', fixedDelivery: { quoteInput, rules: DEFAULT_RULES.quote },
+      unknowns: [], evidence: [],
+    }
+    const res = evaluateDealEconomics(input)
+    assert.equal(res.verdict, direct.sim.verdict, `${field}=${value} must match quote-core verdict`)
+    assert.equal(res.primaryMetric.valueBps, direct.sim.costs.grossMarginBps, `${field}=${value} margin must match quote-core`)
+  }
+})
+
+test('recurring-saas year-1 peak cash covers the whole year-1 trough, not only M0 (BUG-099)', () => {
+  const input: DealAnalyzeInput = {
+    archetypeId: 'recurring-saas', dealId: 'DEAL-SAAS-099', title: '年付刚好覆盖前置成本的 SaaS',
+    customer: '测试客户', asOf: '2026-12-21',
+    recurringSaas: {
+      seats: 100, listAnnualPriceCents: 1_000_000, discountBps: 0, contractYears: 3,
+      renewalLocked: true, onboardingFeeCents: 0, onboardingCostCents: 80_000_000,
+      cacCents: 20_000_000, variableCloudOpsBps: 1000, vatRateBps: 600,
+      surchargeRateBps: 1200, billingFrequency: 'annual', annualCapitalRateBps: 600,
+      maxPaybackMonthsTenths: 600, targetPaybackMonthsTenths: 600,
+      floorMarginBps: 4000, targetMarginBps: 5000,
+    },
+    unknowns: [], evidence: [],
+  }
+  const res = evaluateDealEconomics(input)
+  const saas = res.recurringSaas!
+  const minCum = res.cashflow.reduce((acc, m) => (m.cumulativeCents < acc ? m.cumulativeCents : acc), 0n)
+  assert.ok(minCum < 0n, 'this input has a negative year-1 trough')
+  assert.ok(saas.year1PeakOutCents > 0n, 'year-1 peak must reflect the trough')
+  assert.ok(saas.financingCents > 0n, 'financing must be charged on the year-1 peak')
+  assert.equal(saas.year1PeakOutCents, -minCum - saas.financingCents)
+  assert.equal(res.peakCashOutCents, saas.year1PeakOutCents)
+})
+
+test('milestone-mfg charges financing on the order-level trough, not per-bucket shortfalls (BUG-100)', () => {
+  const base = {
+    archetypeId: 'milestone-mfg' as const, dealId: 'OEM-ADV-BUCKET', title: 'OEM advance bucket', customer: 'C',
+    asOf: '2026-12-21',
+    milestoneMfg: {
+      orderQty: 2000, unitPriceCents: 100, unitMaterialProcessCostCents: 20, scrapRateBps: 0,
+      nreCostCents: 50_000, customerNreShareBps: 0, vatRateBps: 0, surchargeRateBps: 0,
+      customerAdvanceBps: 5000, prepayMaterialDays: 60, annualCapitalRateBps: 600,
+      moqBindingClause: true, floorMarginBps: 5500, targetMarginBps: 5500,
+    },
+    unknowns: [], evidence: [],
+  }
+  const res = evaluateDealEconomics(base)
+  assert.equal(res.peakCashOutCents, 0n, 'totalAdv 100000 covers nre 50000 + batch 40000: no real trough')
+  assert.equal(res.milestoneMfg!.fixedBurdenCents, 50_000n)
+  assert.equal(res.milestoneMfg!.unitFinancingCents, 0n)
+  assert.equal(res.verdict, '能接')
+
+  // Negative control: with no advance the order-level gap is real and financing is charged.
+  const noAdvance = evaluateDealEconomics({ ...base, milestoneMfg: { ...base.milestoneMfg, customerAdvanceBps: 0 } })
+  assert.equal(noAdvance.peakCashOutCents, 90_000n)
+  assert.ok(noAdvance.milestoneMfg!.unitFinancingCents + (noAdvance.milestoneMfg!.fixedBurdenCents - 50_000n) > 0n)
+  assert.equal(noAdvance.verdict, '不能接')
+})
+
+test('time-material financing is charged on peak working capital, not whole-contract payroll (BUG-101)', () => {
+  const input: DealAnalyzeInput = {
+    archetypeId: 'time-material', dealId: 'TM-FIN', title: 'TM financing', customer: 'C', asOf: '2026-12-21',
+    timeMaterial: {
+      roles: [{ role: 'dev', count: 1, months: 12, monthlyRateCents: 3_000_000, monthlyCostCents: 2_000_000 }],
+      scaleBps: 10000, discountBps: 0, idleRateBps: 0, billingCycleDays: 90, vatRateBps: 600,
+      surchargeRateBps: 1200, annualCapitalRateBps: 600, overtimeCappedFree: false,
+      floorMarginBps: 2800, targetMarginBps: 2800,
+    },
+    unknowns: [], evidence: [],
+  }
+  const res = evaluateDealEconomics(input)
+  assert.equal(res.peakCashOutCents, 6_000_000n)
+  assert.equal(res.timeMaterial!.financingCents, 88_767n, 'financing = capitalCost(peakCashOut, 600, 90)')
+  assert.equal(res.primaryMetric.valueBps, 2835n)
+  assert.equal(res.verdict, '能接')
+})
+
+test('milestone-mfg advance rounding is on the whole order, so peak equals the cashflow deficit (BUG-102)', () => {
+  const res = evaluateDealEconomics({
+    archetypeId: 'milestone-mfg', dealId: 'OEM-ROUND', title: 'OEM unit advance rounding', customer: 'C',
+    asOf: '2026-12-21',
+    milestoneMfg: {
+      orderQty: 1_000_000, unitPriceCents: 100001, unitMaterialProcessCostCents: 50001, scrapRateBps: 0,
+      nreCostCents: 0, customerNreShareBps: 0, vatRateBps: 0, surchargeRateBps: 0,
+      customerAdvanceBps: 5000, prepayMaterialDays: 60, annualCapitalRateBps: 600,
+      moqBindingClause: true, floorMarginBps: 0, targetMarginBps: 0,
+    },
+    unknowns: [], evidence: [],
+  })
+  const minCum = res.cashflow.reduce((acc, m) => (m.cumulativeCents < acc ? m.cumulativeCents : acc), 0n)
+  assert.equal(minCum, -500_000n)
+  assert.equal(res.peakCashOutCents, 500_000n)
+  assert.equal(res.peakCashOutCents, -minCum)
+})
+
+test('milestone-mfg never renders a null breakEvenQty as 0 (BUG-125)', () => {
+  const res = evaluateDealEconomics({
+    archetypeId: 'milestone-mfg', dealId: 'OEM-NULL-BEQ', title: 'OEM null break-even', customer: 'C',
+    asOf: '2026-12-21',
+    milestoneMfg: {
+      orderQty: 1000, unitPriceCents: 100, unitMaterialProcessCostCents: 500, scrapRateBps: 0,
+      nreCostCents: 1_000_000, customerNreShareBps: 2000, vatRateBps: 1300, surchargeRateBps: 1200,
+      customerAdvanceBps: 3000, prepayMaterialDays: 60, annualCapitalRateBps: 600,
+      moqBindingClause: false, floorMarginBps: 0, targetMarginBps: 0,
+    },
+    unknowns: [], evidence: [],
+  })
+  assert.equal(res.milestoneMfg!.breakEvenQty, null)
+  const text = buildDealMustNegotiateText(res.clauses)
+  assert.ok(!/盈亏平衡须 ≥0 件/.test(text), 'null breakEvenQty must not render as 0')
+  assert.match(text, /无法达到盈亏平衡/)
+  assert.ok(res.clauses.some((c) => c.key === 'mfg.bindMoqUnreachable'))
+})
+
+test('time-material patch scaleBps uses the same legal range as the base and is idempotent (BUG-126)', () => {
+  const input: any = {
+    archetypeId: 'time-material', dealId: 'TM-SCALE', title: 'TM scale clamp', customer: 'C', asOf: '2026-12-21',
+    timeMaterial: {
+      roles: [{ role: 'dev', count: 2, months: 3, monthlyRateCents: 3_000_000, monthlyCostCents: 1_800_000 }],
+      scaleBps: 50000, discountBps: 0, idleRateBps: 1000, billingCycleDays: 30,
+      vatRateBps: 600, surchargeRateBps: 1200, annualCapitalRateBps: 600, overtimeCappedFree: false,
+      floorMarginBps: 0, targetMarginBps: 0,
+    },
+    unknowns: [], evidence: [],
+  }
+  const base = evaluateDealEconomics(input)
+  const applied = evaluateDealEconomics(input, { scaleBps: 50000 })
+  assert.equal(applied.revExVatCents, base.revExVatCents, 'same value replay must not change revenue')
+  assert.equal(applied.isModified, false)
+  const low = { ...input, timeMaterial: { ...input.timeMaterial, scaleBps: 1000 } }
+  assert.equal(evaluateDealEconomics(low, { scaleBps: 1000 }).revExVatCents, evaluateDealEconomics(low).revExVatCents)
+})
+
+test('fixed-delivery peak net funding is derived from its costs, not the avg-funded input (BUG-127)', () => {
+  const q = {
+    quoteAmountCents: 880_000_000, vatRateBps: 900, directCostCents: 460_000_000,
+    personDaysHundredths: 120_000, dayRateCents: 180_000, warrantyYears: 3, warrantyRateBps: 150,
+    avgFundedCents: 500_000_000, annualCapitalRateBps: 600, fundingDays: 180,
+    surchargeRateBps: 1200, advanceRatioBps: 2000, scopeDefined: false, plannedDurationDays: 150,
+  }
+  const r = evaluateDealEconomics({
+    archetypeId: 'fixed-delivery', dealId: 'D', title: 'T', customer: 'C', asOf: '2026-12-21',
+    fixedDelivery: { quoteInput: q, rules: DEFAULT_RULES.quote }, unknowns: [], evidence: [],
+  })
+  const costTotal = r.breakdown.filter((b) => b.key !== 'grossProfit').reduce((sum, b) => sum + b.amountCents, 0n)
+  const advIn = r.cashflow[0].cumulativeCents
+  assert.notEqual(r.peakCashOutCents, BigInt(q.avgFundedCents), 'must not report the average funded input as the peak')
+  assert.equal(r.peakCashOutCents, costTotal - advIn)
+  const minCum = r.cashflow.reduce((acc, m) => (m.cumulativeCents < acc ? m.cumulativeCents : acc), 0n)
+  assert.equal(-minCum, r.peakCashOutCents)
 })

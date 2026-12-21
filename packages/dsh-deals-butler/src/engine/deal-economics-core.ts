@@ -397,17 +397,19 @@ function evalFixedDelivery(
 ): DealEvaluationResult {
   const rules = mergeQuoteRules(fd.rules)
   const q = fd.quoteInput
+  // fixed-delivery is 100% delegated to quote-core: its legal ranges are the quote.ts CSV
+  // ranges (vatRate / warrantyRate / annualCapitalRate / surchargeRate are 0..10000 bps).
   assertSafeInt(q.quoteAmountCents, 'quoteAmountCents', { min: 1, max: MAX_MONEY_CENTS })
-  assertSafeInt(q.vatRateBps, 'vatRateBps', BPS_0_5000)
+  assertSafeInt(q.vatRateBps, 'vatRateBps', BPS_0_10000)
   assertSafeInt(q.directCostCents, 'directCostCents', { min: 0, max: MAX_MONEY_CENTS })
   assertSafeInt(q.personDaysHundredths, 'personDaysHundredths', { min: 0, max: SANDBOX_INPUT_BOUNDS.personDaysMax * 100 })
   assertSafeInt(q.dayRateCents, 'dayRateCents', { min: 0, max: MAX_MONEY_CENTS })
   assertSafeInt(q.warrantyYears, 'warrantyYears', { min: SANDBOX_INPUT_BOUNDS.warrantyYearsMin, max: SANDBOX_INPUT_BOUNDS.warrantyYearsMax })
-  assertSafeInt(q.warrantyRateBps, 'warrantyRateBps', BPS_0_5000)
+  assertSafeInt(q.warrantyRateBps, 'warrantyRateBps', BPS_0_10000)
   assertSafeInt(q.avgFundedCents, 'avgFundedCents', { min: 0, max: MAX_MONEY_CENTS })
-  assertSafeInt(q.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_5000)
+  assertSafeInt(q.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_10000)
   assertSafeInt(q.fundingDays, 'fundingDays', { min: SANDBOX_INPUT_BOUNDS.fundingDaysMin, max: SANDBOX_INPUT_BOUNDS.fundingDaysMax })
-  assertSafeInt(q.surchargeRateBps, 'surchargeRateBps', { min: 0, max: 3000 })
+  assertSafeInt(q.surchargeRateBps, 'surchargeRateBps', BPS_0_10000)
   assertSafeInt(q.advanceRatioBps, 'advanceRatioBps', BPS_0_10000)
 
   const sp: SandboxPatch = {}
@@ -447,7 +449,10 @@ function evalFixedDelivery(
   ]
 
   const advIn = mulDivRoundBig(BigInt(sim.input.quoteAmountCents), BigInt(sim.input.advanceRatioBps), 10000n)
-  const peakNeg = -BigInt(sim.input.avgFundedCents)
+  // Peak net funding = all-in cost paid before any receipt, net of the customer advance.
+  // avgFundedCents is an input assumption for the financing-cost formula, not a peak.
+  const peakCashOut = sim.costs.totalCostCents > advIn ? sim.costs.totalCostCents - advIn : 0n
+  const peakNeg = -peakCashOut
   const cashflow: CashflowMilestone[] = [
     { day: 0, dayLabel: 'T+0', kind: 'advance', deltaCents: advIn, cumulativeCents: advIn },
     { day: Math.max(1, Math.round(sim.input.fundingDays / 2)), dayLabel: `T+${Math.max(1, Math.round(sim.input.fundingDays / 2))}d`, kind: 'deliveryPeak', deltaCents: peakNeg - advIn, cumulativeCents: peakNeg },
@@ -461,7 +466,7 @@ function evalFixedDelivery(
     isModified: sandbox.isModified,
     revExVatCents: rev,
     netProfitCents: sim.costs.grossProfitCents,
-    peakCashOutCents: BigInt(sim.input.avgFundedCents),
+    peakCashOutCents: peakCashOut,
     primaryMetric: {
       unit: 'bps',
       direction: 'higher-better',
@@ -770,13 +775,17 @@ function evalRecurringSaas(
   const periodsPerYear = billingFrequency === 'annual' ? 1n : billingFrequency === 'quarterly' ? 4n : 12n
   const initialBillIn = roundedDivBig(annualNetGross, periodsPerYear)
   const m0Net = initialBillIn + BigInt(onboardingFeeCents) - upfrontTotalCost
-  const year1PeakOut = m0Net < 0n ? -m0Net : 0n
+  const y1EndBeforeFinancing = (acvExVat - acvVarCost - acvSurcharge) + onboardExVat - onboardSurcharge - upfrontTotalCost
+  // The real first-year cash trough is the lower of M0 and year-end, not M0 alone:
+  // annual prepay can cover the upfront cost and still dip by M12 (variable ops + VAT surcharge).
+  const year1Trough = m0Net < y1EndBeforeFinancing ? m0Net : y1EndBeforeFinancing
+  const year1PeakOut = year1Trough < 0n ? -year1Trough : 0n
   const financing = capitalCostBig(year1PeakOut, BigInt(base.annualCapitalRateBps), billingFrequency === 'annual' ? 90n : 180n)
 
   const lockedProfit = lockedRev - lockedVarCost - lockedSurcharge - upfrontTotalCost - financing
   const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
 
-  const y1EndCum = (acvExVat - acvVarCost - acvSurcharge) + onboardExVat - onboardSurcharge - upfrontTotalCost - financing
+  const y1EndCum = y1EndBeforeFinancing - financing
   const m6Delta = roundedDivBig(y1EndCum - m0Net, 2n)
   const m6Cum = m0Net + m6Delta
   const cashflow: CashflowMilestone[] = [
@@ -913,7 +922,7 @@ function evalTimeMaterial(
   }
 
   const scaleBps = typeof patch.scaleBps === 'number' && Number.isFinite(patch.scaleBps)
-    ? clampInt(patch.scaleBps, 2500, 30000)
+    ? clampInt(patch.scaleBps, 1000, 50000)
     : baseScaleBps
   const discountBps = typeof patch.discountBps === 'number' && Number.isFinite(patch.discountBps)
     ? clampInt(patch.discountBps, 0, 9500)
@@ -946,17 +955,18 @@ function evalTimeMaterial(
     ? roundedDivBig(directPayroll * BigInt(idleRateBps), BigInt(10000 - idleRateBps))
     : 0n
   const totalPayrollCash = directPayroll + idleLeak
-  const financing = capitalCostBig(totalPayrollCash, BigInt(base.annualCapitalRateBps), BigInt(billingCycleDays))
+  // Peak working capital = average monthly payroll * (billingCycleDays / 30).
+  // Financing is charged on this average funded amount (M5 formula), not on the whole
+  // multi-month payroll: otherwise a 12-month contract pays 4x the cycle's financing.
+  const maxMonths = Math.max(...base.roles.map((r) => r.months))
+  const monthlyCashOut = roundedDivBig(totalPayrollCash, BigInt(Math.max(1, maxMonths)))
+  const peakCashOut = mulDivRoundBig(monthlyCashOut, BigInt(billingCycleDays), 30n)
+  const financing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(billingCycleDays))
   const netProfit = revExVat - totalPayrollCash - surcharge - financing
   const marginBps = marginBpsBig(netProfit, revExVat)
   const blendedRateCents = totalPersonMonthsHundredths > 0n
     ? roundedDivBig(discountedGross * 100n, totalPersonMonthsHundredths)
     : 0n
-
-  // Peak working capital = average monthly payroll * (billingCycleDays / 30)
-  const maxMonths = Math.max(...base.roles.map((r) => r.months))
-  const monthlyCashOut = roundedDivBig(totalPayrollCash, BigInt(Math.max(1, maxMonths)))
-  const peakCashOut = mulDivRoundBig(monthlyCashOut, BigInt(billingCycleDays), 30n)
 
   const cashflow: CashflowMilestone[] = maxMonths <= 1
     ? [
@@ -1084,31 +1094,54 @@ function evalMilestoneMfg(
   const nreSurcharge = vatSurchargeBig(customerNreGross - customerNreExVat, BigInt(base.surchargeRateBps))
   const unrecoveredNre = nreCost - customerNreExVat
 
-  // Separate fixed vs variable financing so breakEvenQty is strictly invariant to orderQty!
-  const fixedNreAdv = mulDivRoundBig(customerNreGross, BigInt(base.customerAdvanceBps), 10000n)
-  const fixedNreCashGap = nreCost > fixedNreAdv ? nreCost - fixedNreAdv : 0n
-  const fixedNreFinancing = capitalCostBig(fixedNreCashGap, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
-  const fixedBurden = unrecoveredNre + nreSurcharge + fixedNreFinancing
-
-  const unitAdv = mulDivRoundBig(unitPrice, BigInt(base.customerAdvanceBps), 10000n)
-  const unitCashGap = effUnitCost > unitAdv ? effUnitCost - unitAdv : 0n
-  const unitFinancing = capitalCostBig(unitCashGap, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
-  const unitNetContrib = unitRevExVat - effUnitCost - unitSurcharge - unitFinancing
-
+  // Financing is charged on the order-level cash trough, not on per-bucket shortfalls:
+  // the customer advance is one percentage of the whole order, so a unit-bucket
+  // surplus must offset an NRE-bucket gap (and vice versa).
   const qtyBig = BigInt(orderQty)
-  const totalRevExVat = unitRevExVat * qtyBig + customerNreExVat
-  const totalProfit = unitNetContrib * qtyBig - fixedBurden
-  const marginBps = marginBpsBig(totalProfit, totalRevExVat)
-  const breakEvenQty = fixedBurden <= 0n
-    ? 0n
-    : unitNetContrib > 0n
-      ? ceilDivBig(fixedBurden, unitNetContrib)
-      : null
-
-  const peakCashOut = fixedNreCashGap + unitCashGap * qtyBig
   const grossOrder = unitPrice * qtyBig + customerNreGross
   const totalAdv = mulDivRoundBig(grossOrder, BigInt(base.customerAdvanceBps), 10000n)
   const totalBatchCost = effUnitCost * qtyBig
+  const totalOutflow = nreCost + totalBatchCost
+  const peakCashOut = totalOutflow > totalAdv ? totalOutflow - totalAdv : 0n
+  const totalFinancing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
+
+  const totalRevExVat = unitRevExVat * qtyBig + customerNreExVat
+  const totalProfit = totalRevExVat - totalBatchCost - unitSurcharge * qtyBig - nreCost - nreSurcharge - totalFinancing
+  const marginBps = marginBpsBig(totalProfit, totalRevExVat)
+
+  // Report a per-unit allocation of the order-level financing for the existing breakdown fields.
+  const unitFinancing = qtyBig > 0n ? totalFinancing / qtyBig : 0n
+  const fixedFinancing = totalFinancing - unitFinancing * qtyBig
+  const fixedBurden = unrecoveredNre + nreSurcharge + fixedFinancing
+  const unitNetContrib = unitRevExVat - effUnitCost - unitSurcharge - unitFinancing
+
+  // Break-even quantity is a property of the unit economics (independent of the order's own
+  // qty): the smallest q whose order-level profit (including financing) is >= 0.
+  const profitAtQty = (q: bigint): bigint => {
+    const gross = unitPrice * q + customerNreGross
+    const adv = mulDivRoundBig(gross, BigInt(base.customerAdvanceBps), 10000n)
+    const batch = effUnitCost * q
+    const gap = nreCost + batch > adv ? nreCost + batch - adv : 0n
+    const fin = capitalCostBig(gap, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
+    return unitRevExVat * q + customerNreExVat - batch - unitSurcharge * q - nreCost - nreSurcharge - fin
+  }
+  const MAX_QTY = 100_000_000n
+  let breakEvenQty: bigint | null
+  if (profitAtQty(1n) >= 0n) {
+    breakEvenQty = 0n
+  } else if (profitAtQty(MAX_QTY) < 0n) {
+    breakEvenQty = null
+  } else {
+    let lo = 1n
+    let hi = MAX_QTY
+    while (lo < hi) {
+      const mid = (lo + hi) / 2n
+      if (profitAtQty(mid) >= 0n) hi = mid
+      else lo = mid + 1n
+    }
+    breakEvenQty = lo
+  }
+
   const cashflow: CashflowMilestone[] = [
     { day: 0, dayLabel: 'T+0', kind: 'advance', deltaCents: totalAdv, cumulativeCents: totalAdv },
     { day: base.prepayMaterialDays, dayLabel: `T+${base.prepayMaterialDays}d`, kind: 'toolingAndMaterial', deltaCents: -(nreCost + totalBatchCost), cumulativeCents: totalAdv - nreCost - totalBatchCost },
@@ -1120,7 +1153,7 @@ function evalMilestoneMfg(
     marginBps === null
     || marginBps < BigInt(base.floorMarginBps)
     || (breakEvenQty !== null && qtyBig < breakEvenQty)
-    || (breakEvenQty === null && fixedBurden > 0n)
+    || breakEvenQty === null
   ) {
     verdict = '不能接'
   } else if (marginBps < BigInt(base.targetMarginBps) || !moqBindingClause) {
@@ -1129,7 +1162,9 @@ function evalMilestoneMfg(
 
   const clauses: DealClause[] = []
   if (!moqBindingClause) {
-    clauses.push({ key: 'mfg.bindMoq', severity: 'danger', params: { orderQty, breakEvenQty: Number(breakEvenQty ?? 0n) } })
+    clauses.push(breakEvenQty === null
+      ? { key: 'mfg.bindMoqUnreachable', severity: 'danger', params: { orderQty } }
+      : { key: 'mfg.bindMoq', severity: 'danger', params: { orderQty, breakEvenQty: Number(breakEvenQty) } })
   }
   if (unrecoveredNre > 0n) {
     clauses.push({ key: 'mfg.nreUpfront', severity: 'warn', params: { customerNreShareBps } })
@@ -1141,7 +1176,7 @@ function evalMilestoneMfg(
   const breakdown: BreakdownItem[] = [
     { key: 'batchMaterial', amountCents: totalBatchCost, shareBps: marginBpsBig(totalBatchCost, totalRevExVat), tone: 'brand' },
     { key: 'nreCost', amountCents: nreCost, shareBps: marginBpsBig(nreCost, totalRevExVat), tone: 'warn' },
-    { key: 'taxAndFinancing', amountCents: (unitSurcharge + unitFinancing) * qtyBig + nreSurcharge + fixedNreFinancing, shareBps: marginBpsBig((unitSurcharge + unitFinancing) * qtyBig + nreSurcharge + fixedNreFinancing, totalRevExVat), tone: 'neutral' },
+    { key: 'taxAndFinancing', amountCents: unitSurcharge * qtyBig + nreSurcharge + totalFinancing, shareBps: marginBpsBig(unitSurcharge * qtyBig + nreSurcharge + totalFinancing, totalRevExVat), tone: 'neutral' },
     { key: 'netProfit', amountCents: totalProfit, shareBps: marginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
   ]
 

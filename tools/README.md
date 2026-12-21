@@ -5,6 +5,7 @@
 | 文件 | 作用 |
 |---|---|
 | [harness.ts](harness.ts) | 建/启动独立 harness：默认 `runtime/harness-home` + 专用 `business-butler` profile，只读继承 `~/.dsh` 默认模型/凭据，不触碰全局 DSH profile |
+| [pnpm-store.ts](pnpm-store.ts) | harness 与探针共用的 pnpm store 固定：`pnpm_config_store_dir=<repo>/.pnpm-store`，沙箱内外一致 |
 | [default-model-inherit.ts](default-model-inherit.ts) | 只读提取 `~/.dsh` 的默认模型、provider 与非宿主认证凭据到隔离 home，外部 provider 以纯文件 host-only 副本暂存挂载并锁定只读开关 |
 | [harness.patch.yml](harness.patch.yml) | `start` 叠加的 DSH 配置层：关闭 `ui-settings-models` 的首次自动登录引导、禁用开发者 `ui-trajectory` 与终端，锁定独立壳默认只读 |
 | [demo.ts](demo.ts) | 用 `deals-workspace/生意管家/` 在终端打印三问结果 |
@@ -21,6 +22,8 @@
 本目录和插件源码都是 TypeScript；`pnpm harness setup` 与 `pnpm start` 会先 `pnpm build`，直接运行 `node tools/harness.ts ...` 前需先构建。DSH 加载的 JS 只存在于 gitignored 的 `lib/` 构建产物。
 
 `setup` 永远拒绝 shipped profile（`web`、`desktop`、`sdk` 等）。在共享 DSH home 中复用已存在的 profile 必须显式传 `--reuse-existing`；默认的仓库隔离 home（`runtime/harness-home/`）重复 `setup` 只更新自己的 profile。它会对已安装的本仓插件先 remove 再 add，避免 pnpm 对未改版本的 `file:` 依赖跳过快照、留在旧代码上。可用 `--home <dir>` 指向另一个专用 home。
+
+`setup`/`start` 的 `dsh` 子进程带 `pnpm_config_store_dir=<repo>/.pnpm-store`，把 pnpm store 固定在仓库内：workspace-write 沙箱写不了 `~/Library/pnpm/store`，不固定时 pnpm 会退回仓库 store，并因旧 `node_modules` 来自另一个 store 而报 `ERR_PNPM_UNEXPECTED_STORE`。
 
 `start` 在 `DEALS_DATA_DIR` 未设置时把首页面板的数据默认指向本仓 `deals-workspace/生意管家/`，并设置 `DEALS_DEMO=1`；看真实数据时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家` 后再启动。演示标记由 Host `config.demo` 或 `DEALS_DEMO` 提供，不按路径猜。
 

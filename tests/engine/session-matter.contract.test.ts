@@ -9,6 +9,7 @@ import {
   foldDealsMatterEvent,
   INITIAL_DEALS_MATTER,
   isSessionDrifted,
+  isAnchorClosedInSnapshot,
   parseWanToCents,
   previewPastedQuote,
   summarizeSessionActivity,
@@ -195,4 +196,53 @@ test('P1 #2 / P2 #2 / P2 #5: health meta folds to deal with drift, unmatched quo
   const zeroPreview = previewPastedQuote('质保 3 年', zeroRevSnap, snap.quotes.quotes[0].quoteId)
   assert.ok(zeroPreview)
   assert.equal(zeroPreview.baseMargin, '—')
+})
+
+test('previewPastedQuote parses comma-grouped 万 amounts as the whole number (BUG-106)', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const quote = snap.quotes.quotes[0]
+  const p = previewPastedQuote('客户预算 1,250 万，质保 3 年、垫资 150 天', snap, quote.quoteId)
+  assert.ok(p)
+  assert.equal(p.simAmountLabel, '1,250 万')
+})
+
+test('schemaVersion 2 deal-canvas with anchorType none clears stale anchorId and label (BUG-107)', () => {
+  const s0 = foldDealsMatterEvent(INITIAL_DEALS_MATTER, {
+    type: 'tool/result',
+    data: { meta: { schemaVersion: 1, kind: 'quote', anchorType: 'quote', anchorId: 'BJ-2026-1201', anchorLabel: '江北机场', asOf: '2026-12-18', ledgerSignature: 'sig', headline: 'h', evidenceRouteCompatible: true, verdict: '不能接' } },
+  })
+  assert.equal(s0.anchorId, 'BJ-2026-1201')
+  const s1 = foldDealsMatterEvent(s0, {
+    type: 'tool/result',
+    data: { meta: { schemaVersion: 2, kind: 'deal-canvas', anchorType: 'none', anchorId: '', anchorLabel: '', title: '某长尾单测算', asOf: '2026-12-18', ledgerSignature: 'sig', verdict: '待核实', confidence: '推断', evidenceRouteCompatible: true } },
+  })
+  assert.equal(s1.anchorType, 'none')
+  assert.equal(s1.anchorId, '')
+  assert.equal(s1.anchorLabel, '')
+})
+
+test('previewPastedQuote stressLow follows the configured historyDeviationThresholdBps (BUG-119)', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const q = snap.quotes.quotes[0]
+  q.historyDeviation.thresholdBps = 3000
+  snap.effectiveRules.quote.historyDeviationThresholdBps = 3000
+  const p = previewPastedQuote('质保 3 年', snap, q.quoteId)
+  assert.ok(p)
+  assert.equal(p.stressLow, false)
+})
+
+test('isAnchorClosedInSnapshot treats default terminal stage 已签约 as closed (BUG-120)', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const opp = snap.health.opportunities[0]
+  const won = { ...snap, health: { ...snap.health, opportunities: snap.health.opportunities.map((o: any, i: number) => i === 0 ? { ...o, stage: '已签约' } : o) } }
+  assert.equal(isAnchorClosedInSnapshot(opp.opportunityId, won), true)
+})
+
+test('schemaVersion 2 deal-canvas anchored to an opportunity folds to matterKind deal (BUG-121)', () => {
+  const s1 = foldDealsMatterEvent(INITIAL_DEALS_MATTER, {
+    type: 'tool/result',
+    data: { meta: { schemaVersion: 2, kind: 'deal-canvas', anchorType: 'opportunity', anchorId: 'OPP-1102', anchorLabel: '岚山港', title: '岚山港设备数字孪生', asOf: '2026-12-18', ledgerSignature: 'sig', verdict: '不能接', confidence: '推断', evidenceRouteCompatible: true } },
+  })
+  assert.equal(s1.anchorType, 'opportunity')
+  assert.equal(s1.matterKind, 'deal')
 })

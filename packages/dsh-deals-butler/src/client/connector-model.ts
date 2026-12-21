@@ -431,32 +431,27 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
 
   const allAllowed: string[] = []
   const toolRows: Array<{ server: string; qualified: string; rawName: string; allowed: boolean; reason: string | null }> = []
-  const hashes: Record<string, string> = {}
   for (const s of serverEntries) {
     for (const tool of s.tools) {
       const qualified = `mcp__${s.serverName}__${tool.name}`
       if (!isWriteVerbToolName(tool.name)) {
         allAllowed.push(qualified)
-        hashes[qualified] = computeToolCatalogHash({ name: qualified, description: tool.description, parameters: {} })
       }
     }
   }
+  // The client only sees probe tool names (no real descriptions/parameters), so it cannot
+  // compute a real toolCatalogHash. Ship an empty map (no fake pins) instead of hashes that
+  // would deny the very tools this policy allowlists.
   const policyRes = generateGuardPolicyJson({
     allowedMcpTools: allAllowed,
     allowedMcpResourceServers: serverEntries.map((s) => s.serverName),
-    toolCatalogHashes: hashes,
     maxInstructionBytes: 1,
   })
   const activePolicy = policyRes.ok ? policyRes.policy : { allowedMcpTools: [], allowedMcpResourceServers: [] }
   for (const s of serverEntries) {
     for (const tool of s.tools) {
       const qualified = `mcp__${s.serverName}__${tool.name}`
-      const decision = evaluateGuardDecision(
-        qualified,
-        {},
-        activePolicy,
-        hashes[qualified] ? { liveToolHash: hashes[qualified] } : undefined,
-      )
+      const decision = evaluateGuardDecision(qualified, {}, activePolicy)
       toolRows.push({ server: s.serverName, qualified, rawName: tool.name, allowed: decision === null, reason: decision })
     }
   }
@@ -529,7 +524,7 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
   return {
     toolRows,
     redTeamCases,
-    policyJson: policyRes.ok ? policyRes.json : `// ${policyRes.reason}`,
+    policyJson: policyRes.ok ? `${JSON.stringify({ ...policyRes.policy, toolCatalogHashes: {} }, null, 2)}\n` : `// ${policyRes.reason}`,
     overlayYaml: yamlRes.ok ? yamlRes.yaml : `# ${yamlRes.reason}`,
   }
 }
@@ -734,6 +729,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
         },
       } : {}),
     }
+    emit()
   }
   function syncSeamExtensions(force = false) {
     const snap = fusionStore?.getSnapshot?.()
@@ -762,7 +758,10 @@ export function createConnectorOverlayStore(fusionStore: any) {
     }
   }
 
-  const userToggledIds = new Set<string>()
+  // Per-question source toggles survive runtime syncs (they are user intent, not remote state).
+  const sourceToggleOverrides = new Map<string, boolean>()
+  // Bumped by any local official-connector toggle so an in-flight listBundles cannot clobber it.
+  let officialEpoch = 0
   let syncInFlight: Promise<void> | null = null
   let syncQueued = false
 
@@ -920,27 +919,33 @@ export function createConnectorOverlayStore(fusionStore: any) {
         if (typeof pm?.listBundles === 'function') {
           try {
             const names = state.official.map((item) => item.packageName).filter(Boolean)
+            const epochBefore = officialEpoch
             const answer = await pm.listBundles({ names })
             if (answer?.ok && Array.isArray(answer.value)) {
               anyOk = true
               const byName = new Map(answer.value.map((b: any) => [String(b?.name ?? ''), b]))
-              // Always merge into CURRENT state.official after await; never clobber user toggles!
-              state = {
-                ...state,
-                official: state.official.map((item) => {
-                  const info = byName.get(item.packageName) as any
-                  const isPresent = Boolean(info && (info.installed === true || info.availability === 'installation'))
-                  const bundleStatus = !isPresent
-                    ? ('missing' as const)
-                    : info.enabled
-                      ? ('enabled' as const)
-                      : ('installed' as const)
-                  if (bundleStatus === 'missing' || userToggledIds.has(item.id)) {
-                    return { ...item, bundleStatus }
-                  }
-                  const phase: ConnectorPhase = bundleStatus === 'enabled' ? 'connected' : 'disconnected'
-                  return { ...item, bundleStatus, phase, enabledForTurn: phase === 'connected' }
-                }),
+              // A local toggle that happened while this listBundles was in flight wins over its stale reply.
+              if (epochBefore === officialEpoch) {
+                state = {
+                  ...state,
+                  official: state.official.map((item) => {
+                    const info = byName.get(item.packageName) as any
+                    const isPresent = Boolean(info && (info.installed === true || info.availability === 'installation'))
+                    const bundleStatus = !isPresent
+                      ? ('missing' as const)
+                      : info.enabled
+                        ? ('enabled' as const)
+                        : ('installed' as const)
+                    if (bundleStatus === 'missing') {
+                      return { ...item, bundleStatus }
+                    }
+                    const phase: ConnectorPhase = bundleStatus === 'enabled' ? 'connected' : 'disconnected'
+                    const enabledForTurn = sourceToggleOverrides.has(item.id)
+                      ? sourceToggleOverrides.get(item.id) === true
+                      : phase === 'connected'
+                    return { ...item, bundleStatus, phase, enabledForTurn }
+                  }),
+                }
               }
             } else if (answer && !answer.ok) {
               rpcError = String(answer.error?.message ?? 'listBundles failed')
@@ -959,15 +964,16 @@ export function createConnectorOverlayStore(fusionStore: any) {
             const isOff = srv?.state === 'off' || srv?.state === 'failed' || srv?.enabled === false
             const serverName = String(srv?.name ?? srv?.id ?? 'mcp')
             const prev = prevByName.get(serverName)
+            const itemId = String(srv?.id ?? `custom-${serverName}`)
             return {
-              id: String(srv?.id ?? `custom-${serverName}`),
+              id: itemId,
               serverName,
               displayName: serverName,
               transport,
               ...(url ? { url } : {}),
               inherited: Boolean(srv?.inherited),
               phase: isOff ? 'disconnected' : 'connected',
-              enabledForTurn: !isOff,
+              enabledForTurn: sourceToggleOverrides.has(itemId) ? sourceToggleOverrides.get(itemId) === true : !isOff,
               tools: prev?.tools ?? [],
             }
           })
@@ -1115,7 +1121,6 @@ export function createConnectorOverlayStore(fusionStore: any) {
     async toggleOfficialConnectLive(id: string, packageName?: string): Promise<{ ok: boolean; reason?: string }> {
       const target = state.official.find((c) => c.id === id)
       if (!target) return { ok: false, reason: 'unknown connector id' }
-      userToggledIds.add(id)
       const pkg = packageName ?? target.packageName
       const pm = remoteServices.pluginManager
       const nextEnabled = target.phase !== 'connected'
@@ -1125,12 +1130,18 @@ export function createConnectorOverlayStore(fusionStore: any) {
         try {
           const answer = await pm.setBundleEnabled(pkg, nextEnabled)
           const appStatus = answer?.value?.application
-          if (!answer?.ok || appStatus === 'failed' || appStatus === 'overridden' || appStatus === 'cancelled') {
-            const reason = String(answer?.error?.message ?? answer?.value?.error?.diagnostic ?? `setBundleEnabled ${appStatus ?? 'refused'}`)
+          // DSH's ChangeResult.application is authoritative: only 'applied' means in effect now.
+          if (!answer?.ok || (appStatus !== undefined && appStatus !== 'applied')) {
+            const notApplied = appStatus !== undefined && appStatus !== 'applied'
+            const reason = String(answer?.error?.message ?? answer?.value?.error?.diagnostic
+              ?? (notApplied
+                ? `变更已保存但尚未生效：${appStatus}${answer?.value?.restartReason ? `（${answer.value.restartReason}）` : ''}，需要重启 DSH 后生效`
+                : `setBundleEnabled ${appStatus ?? 'refused'}`))
             state = { ...state, rpcError: reason }
             emit()
             return { ok: false, reason }
           }
+          officialEpoch += 1
           state = {
             ...state,
             rpcError: null,
@@ -1158,8 +1169,12 @@ export function createConnectorOverlayStore(fusionStore: any) {
       try {
         const answer = await pm.setBundleEnabled('@deepseek-ai/dsh-client-ui-connectors', true)
         const appStatus = answer?.value?.application
-        if (!answer?.ok || appStatus === 'failed' || appStatus === 'overridden' || appStatus === 'cancelled') {
-          const reason = String(answer?.error?.message ?? answer?.value?.error?.diagnostic ?? `failed to enable connectors bundle (${appStatus ?? 'refused'})`)
+        if (!answer?.ok || (appStatus !== undefined && appStatus !== 'applied')) {
+          const notApplied = appStatus !== undefined && appStatus !== 'applied'
+          const reason = String(answer?.error?.message ?? answer?.value?.error?.diagnostic
+            ?? (notApplied
+              ? `变更已保存但尚未生效：${appStatus}，需要重启 DSH 后生效`
+              : `failed to enable connectors bundle (${appStatus ?? 'refused'})`))
           state = { ...state, rpcError: reason }
           emit()
           return { ok: false, reason }
@@ -1515,7 +1530,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
       emit()
     },
     toggleOfficialConnect(id: string) {
-      userToggledIds.add(id)
+      officialEpoch += 1
       state = {
         ...state,
         official: state.official.map((c) => {
@@ -1527,6 +1542,8 @@ export function createConnectorOverlayStore(fusionStore: any) {
       emit()
     },
     toggleSourceForTurn(id: string) {
+      const cur = state.official.find((c) => c.id === id) ?? state.custom.find((c) => c.id === id)
+      sourceToggleOverrides.set(id, !(cur?.enabledForTurn ?? false))
       state = {
         ...state,
         official: state.official.map((c) => (c.id === id ? { ...c, enabledForTurn: !c.enabledForTurn } : c)),

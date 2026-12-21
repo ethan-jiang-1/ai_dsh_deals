@@ -195,3 +195,12 @@ test('L1 fetch caps strictly enforce 30 days / 5 segments / 2 MiB and loadL1Sour
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('autoDraftColumnMapping excludes foreign-currency amount columns instead of scaling them as CNY wan (BUG-128)', () => {
+  const m = autoDraftColumnMapping(['项目编号', '单子叫啥', '客户名称', '金额（万美元）', '进度'], { sourceId: 'fx', sourceLabel: 'USD' })
+  assert.equal(m.fields.amount.sourceColumn, null, 'foreign-currency amount column must not be auto-mapped')
+  assert.equal(m.fields.amount.status, 'unmapped')
+  const run = dryRunMappingRows(m, [{ 项目编号: 'OPP-FX', 单子叫啥: 'USD deal', 客户名称: 'Global', '金额（万美元）': '50', 进度: '商务谈判' }])
+  assert.ok(run.previewRows[0].amountCents !== 50000000n, 'must not read 50 USD wan as 50,000,000 CNY cents')
+  assert.ok(run.missingColumns.includes('金额'))
+})

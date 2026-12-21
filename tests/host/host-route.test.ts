@@ -4,7 +4,8 @@ import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apply, resolveDataDir } from '../../packages/dsh-deals-butler/src/host/index.ts'
+import { apply, resolveDataDir, EVIDENCE_PATH } from '../../packages/dsh-deals-butler/src/host/index.ts'
+import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 
@@ -214,4 +215,42 @@ test('Host snapshot route reports hybridSources safely (valid, malformed JSON, a
     rmSync(root, { recursive: true, force: true })
     rmSync(outside, { recursive: true, force: true })
   }
+})
+
+test('deals_analyze_deal verified evidence opens through the host evidence route (BUG-095)', async () => {
+  const registered = new Map<string, any>()
+  const workspace = fileURLToPath(new URL('../../deals-workspace/', import.meta.url))
+  registerTools({
+    workingDirectory: { get: () => workspace, ensure: async () => workspace },
+    tools: { guard() {}, register(tool: any) { registered.set(tool.name, tool); return () => {} } },
+  } as any, { dataDir: DEMO })
+  const analyze = registered.get('deals_analyze_deal')
+  const args = {
+    asOf: '2026-12-21', dealId: 'DEAL-EV-ROUTE', title: '证据路由守卫', customer: '测试',
+    archetypeId: 'general-fallback',
+    generalFallback: {
+      grossRevenueCents: 200_000_000, vatRateBps: 600, surchargeRateBps: 1200,
+      knownCosts: [{ label: '基础成本', amountCents: 50_000_000, verified: true }],
+      knownFundingDays: 30, annualCapitalRateBps: 600,
+      floorMarginBps: 1000, targetMarginBps: 2000, hasCriticalCostUnknown: false,
+    },
+    evidence: [{ file: '原始资料/2026-12-12-江北机场-标前沟通.md', locator: '第 1 段', excerpt: '江北机场' }],
+    unknowns: [],
+  }
+  const value = await analyze.execute(args, { agent: {}, callId: 'call_ev_route', signal: new AbortController().signal })
+  const meta = analyze.output.presentationMeta(args, value)
+  assert.equal(meta.evidenceRouteCompatible, true)
+  assert.equal(meta.evidenceRefs.length, 1)
+  assert.equal(meta.evidenceRefs[0].verified, true)
+  const routes = captureRoutes({ dataDir: DEMO, demo: true })
+  const route = routes.get(EVIDENCE_PATH)
+  assert.ok(route)
+  const resp = await route.resource(
+    new Request(`http://localhost${EVIDENCE_PATH}?id=${meta.evidenceRefs[0].evidenceId}&asOf=2026-12-21`),
+    { principal: { kind: 'owner' } },
+  )
+  assert.equal(resp.status, 200, `analyze evidence route returned ${resp.status}`)
+  const body = await resp.json()
+  assert.equal(body.ok, true)
+  assert.match(String(body.text ?? ''), /江北机场/)
 })

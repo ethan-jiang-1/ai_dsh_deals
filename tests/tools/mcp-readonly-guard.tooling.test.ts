@@ -286,3 +286,29 @@ test('Issue 02 Layer A: +20 side-effect write verbs, toolCatalogHash anti-rug-pu
     assert.equal(gp.isWriteVerbToolName(safeRead), false, `safe read tool ${safeRead} must NOT false-positive`)
   }
 })
+
+test('malformed toolCatalogHashes pins fail closed instead of silently unpinning (BUG-111)', () => {
+  const tool = 'mcp__crm__query_deals'
+  const raw: any = { allowedMcpTools: [tool], toolCatalogHashes: { [tool]: `sha256:${'a'.repeat(64)}` } }
+  const norm: any = guardPolicy.normalizeGuardPolicy(raw)
+  assert.ok(norm.toolCatalogHashes && Object.prototype.hasOwnProperty.call(norm.toolCatalogHashes, tool), 'invalid pin must stay configured')
+  const decision = guardPolicy.evaluateGuardDecision(tool, {}, raw, { liveToolHash: 'b'.repeat(64) })
+  assert.equal(typeof decision, 'string', 'a malformed pin must still deny a mismatched live hash')
+})
+
+test('malformed sessionConnectorScopes values fail closed instead of dropping the whole scope map (BUG-112)', () => {
+  const tool = 'mcp__crm__query_deals'
+  const raw: any = { allowedMcpTools: [tool], sessionConnectorScopes: { 'sess-a': 'crm' } }
+  const norm: any = guardPolicy.normalizeGuardPolicy(raw)
+  assert.ok(norm.sessionConnectorScopes && Object.keys(norm.sessionConnectorScopes).length > 0, 'scopes must stay configured')
+  const other = guardPolicy.evaluateGuardDecision(tool, {}, raw, { sessionId: 'sess-unlisted' })
+  assert.equal(typeof other, 'string', 'an unlisted session must be denied when scopes are malformed')
+})
+
+test('write-verb guard blocks execute/batchdelete/READDELETE/deleteproject variants (BUG-114)', () => {
+  for (const name of ['mcp__erp__execute_sql', 'mcp__erp__execute_command', 'mcp__erp__batchdelete', 'mcp__erp__READDELETE', 'mcp__erp__deleteproject']) {
+    assert.equal(guardPolicy.isWriteVerbToolName(name), true, name)
+    assert.equal(guardPolicy.generateGuardPolicyJson({ allowedMcpTools: [name] }).ok, false, name)
+    assert.equal(typeof guardPolicy.evaluateGuardDecision(name, {}, { allowedMcpTools: [name] }), 'string', name)
+  }
+})

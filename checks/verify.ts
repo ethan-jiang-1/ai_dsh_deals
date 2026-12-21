@@ -678,6 +678,9 @@ function checkLinks() {
       // make `pnpm check` require generated output before it can run.
       if (clean.split('/').includes('_dist')) continue
       const target = resolve(dirname(file), clean)
+      const relSource = relative(ROOT, file).replaceAll('\\', '/')
+      const relTarget = relative(ROOT, target).replaceAll('\\', '/')
+      if (relSource.startsWith('_backlog/_archived/') && (relTarget === 'tests/repro' || relTarget.startsWith('tests/repro/'))) continue
       if (!existsSync(target)) fail(`${relative(ROOT, file)}: 本地链接不存在：${clean}`)
     }
   }

@@ -38,7 +38,7 @@
 
 ## 最近归档
 
-当前没有活跃 bug 卡；已修卡只在 [fixed_bugs 索引](../_archived/fixed_bugs/README.md)。
+当前没有活跃 bug 卡（BUG-092–128 已于 2026-12-22 修复归档）；已修卡只在 [fixed_bugs 索引](../_archived/fixed_bugs/README.md)。
 
 完整归档目录见 [_archived/fixed_bugs/README.md](../_archived/fixed_bugs/README.md) 与 [_archived/suspended_bugs/README.md](../_archived/suspended_bugs/README.md)。
 

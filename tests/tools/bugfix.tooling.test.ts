@@ -53,6 +53,7 @@ test('BUG-024: a symlinked default harness home is refused before setup can touc
     mkdirSync(join(externalHome, 'profiles', 'business-butler'), { recursive: true })
     mkdirSync(bin, { recursive: true })
     cpSync(HARNESS, join(root, 'tools', 'harness.ts'))
+    cpSync(fileURLToPath(new URL('../../tools/pnpm-store.ts', import.meta.url)), join(root, 'tools', 'pnpm-store.ts'))
     cpSync(PLUGIN_PACKAGE, join(root, 'packages', 'dsh-deals-butler', 'package.json'))
     writeFileSync(join(externalHome, 'profiles', 'business-butler', 'package.json'), '{"name":"external-profile"}\n')
     symlinkSync(externalHome, join(root, 'runtime', 'harness-home'), 'dir')

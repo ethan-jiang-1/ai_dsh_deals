@@ -726,11 +726,13 @@ function verifyMethods(backlogDir: any, summary: any) {
 function verifyLinks(backlogDir: any, summary: any) {
   for (const file of allMarkdownFiles(backlogDir)) {
     const text = readText(file) ?? ''
+    const relSource = relative(summary.root, file).replaceAll('\\', '/')
     for (const target of markdownLinkTargets(text, file)) {
-      const generated = relative(summary.root, target).split(/[\\/]/).includes('_dist')
-      if (generated) continue
+      const relTarget = relative(summary.root, target).replaceAll('\\', '/')
+      if (relTarget.split('/').includes('_dist')) continue
+      if (relSource.startsWith('_backlog/_archived/') && (relTarget === 'tests/repro' || relTarget.startsWith('tests/repro/'))) continue
       if (!existsSync(target)) {
-        summary.problems.push(`${relative(summary.root, file)}: 本地链接目标不存在：${relative(summary.root, target)}`)
+        summary.problems.push(`${relSource}: 本地链接目标不存在：${relTarget}`)
       }
     }
   }

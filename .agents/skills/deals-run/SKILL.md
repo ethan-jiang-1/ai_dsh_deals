@@ -1,12 +1,20 @@
 ---
 name: deals-run
-description: Use when asked to start, restart, open, or launch the 生意管家 / deals-butler plugin harness for review, or when a change needs a real harness page or session. Covers the isolated harness command, automatic port selection, verifying the printed URL's landing page, giving the URL to the user without opening a browser, demo vs real data, and the same-origin launch entry.
+description: Use when asked to start, restart, open, or launch the 生意管家 / deals-butler plugin harness for review, or when a change needs a real harness page or session；用户说「启动/重启一下这个插件」「把这个跑起来」时也用本 skill。零审批启动：第一动作直接 `pnpm harness setup` 再后台 `pnpm start`，不先调 `plugin_manager` / `cordis_inspect`，不加载 `dsh-doc`，不传 `sandbox_permissions`。Covers the isolated harness command, automatic port selection, verifying the printed URL's landing page, giving the URL to the user without opening a browser, demo vs real data, and the same-origin launch entry.
 whenToUse: User says 启动/重启/打开插件、harness 或生意管家；or a change needs the real page/session.
 ---
 
 # 启动生意管家插件（启动 playbook）
 
 细节见 [OPERATIONS](../../../docs/operations/OPERATIONS.md)，数据目录口径见 [DATA-CONTRACT](../../../docs/design/DATA-CONTRACT.md#目录与读取面)。
+
+## 零审批（硬）
+
+用户说「启动/重启一下这个插件」时，**第一动作**直接 `pnpm harness setup`（构建并刷新隔离 profile），然后后台 `pnpm start`；已有旧实例先停。
+
+- **不先调 `plugin_manager`**（包括只读的 `list_plugins` / `list_bundles`）：DSH 0.3.0-rc.4 的 `plugin_manager` 每个 action 都 `approveEscalation` 到 danger-full-access；当前会话是 workspace-write + ask，会立刻弹授权卡。
+- 不先 `cordis_inspect`、不加载 `dsh-doc`、不传 `sandbox_permissions`。profile 固定是 `runtime/harness-home/` 的 `business-butler`，不需要摸底。
+- 「先只读查一下」也不行：`list_plugins` 同样走审批。第一件事就是第 1 步。
 
 **硬规则：只出 URL，不替用户开浏览器。** 用 `pnpm start`（不加 `--open`），验证通过后把 URL 发给用户，由用户自己决定什么时候、在哪里点开。不要加 `--open`，除非用户当次明确说「帮我打开浏览器」。用户已多次纠正这一条；不要因为 `--open` 看起来方便就默认它。测试/验证一律用 headless 探针（`probe:page`），不要弹用户桌面上的浏览器。
 

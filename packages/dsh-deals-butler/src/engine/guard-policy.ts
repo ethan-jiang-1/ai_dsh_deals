@@ -35,7 +35,7 @@ const BUILTIN_ALLOW_SET = new Set(PRESET_BUILTIN_ALLOWLIST)
 const MCP_RESOURCE_TOOLS = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'])
 const WRITE_VERB_LIST = [
   'write', 'edit', 'delete', 'remove', 'drop', 'create', 'add', 'update', 'upsert', 'patch', 'send', 'post', 'put',
-  'submit', 'approve', 'reject', 'close', 'cancel', 'archive', 'exec', 'eval', 'bash', 'shell', 'run', 'modify',
+  'submit', 'approve', 'reject', 'close', 'cancel', 'archive', 'exec', 'execute', 'eval', 'bash', 'shell', 'run', 'modify',
   'set', 'clear', 'truncate', 'insert', 'grant', 'revoke', 'invite', 'transfer', 'pay', 'refund', 'voucher', 'reply',
   'forward', 'trigger', 'push', 'sign', 'move', 'rename', 'copy', 'upload', 'append', 'save',
   // Issue 02 Layer A: +20 side-effect write verbs
@@ -228,15 +228,19 @@ export function isWriteVerbToolName(name: string): boolean {
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
   if (WRITE_VERB_PATTERN.test(split)) return true
   const compact = split.replace(/[^a-z0-9]/gi, '').toLowerCase()
-  const compactStripped = compact.replace(/^(?:re|un|over|de|pre|v\d+)+/, '')
+  const compactStripped = compact.replace(/^(?:re|un|over|de|pre|v\d+)+/, '').replace(/^(?:batch|bulk|mass|multi|auto)+/, '')
   const candidates = compactStripped && compactStripped !== compact ? [compact, compactStripped] : [compact]
+  // Concatenated read+verb names like READDELETE: also inspect the tail after a read prefix.
+  for (const readPrefix of ['read', 'list', 'get', 'query', 'fetch', 'search', 'view', 'find', 'count', 'inspect', 'check', 'describe']) {
+    if (compact.startsWith(readPrefix) && compact.length > readPrefix.length) candidates.push(compact.slice(readPrefix.length))
+  }
   for (const cand of candidates) {
     for (const verb of WRITE_VERB_LIST) {
       if (!cand.startsWith(verb)) continue
       if (cand === verb) return true
       const suffix = cand.slice(verb.length)
       if (/^\d+$/.test(suffix)
-        || /^(?:file|files|dir|directory|folder|path|paths|object|objects|record|records|entry|entries|bucket|buckets|item|items|link|links|name|names|list|all|report|reports|row|rows|doc|docs|order|orders|deal|deals|user|users|owner|owners|email|emails|mail|meeting|meetings|fee|fees|member|members|role|roles|permission|permissions|task|tasks|account|accounts|note|notes|msg|message|messages|event|events|job|jobs|plan|plans|tag|tags|card|cards|issue|issues|comment|comments|key|keys|token|tokens|secret|secrets|customer|customers|contract|contracts|quote|quotes|lead|leads|invoice|invoices)$/.test(suffix)) return true
+        || /^(?:file|files|dir|directory|folder|path|paths|object|objects|record|records|entry|entries|bucket|buckets|item|items|link|links|name|names|list|all|report|reports|row|rows|doc|docs|order|orders|deal|deals|user|users|owner|owners|email|emails|mail|meeting|meetings|fee|fees|member|members|role|roles|permission|permissions|task|tasks|account|accounts|note|notes|msg|message|messages|event|events|job|jobs|plan|plans|tag|tags|card|cards|issue|issues|comment|comments|key|keys|token|tokens|secret|secrets|customer|customers|contract|contracts|quote|quotes|lead|leads|invoice|invoices|project|projects)$/.test(suffix)) return true
     }
   }
   return false
@@ -256,8 +260,14 @@ export function normalizeGuardPolicy(raw: unknown): ReadonlyGuardPolicy {
   const hashes: Record<string, string> = {}
   if (obj.toolCatalogHashes && typeof obj.toolCatalogHashes === 'object' && !Array.isArray(obj.toolCatalogHashes)) {
     for (const [k, v] of Object.entries(obj.toolCatalogHashes as Record<string, unknown>)) {
-      if (typeof v === 'string' && SHA256_HEX_PATTERN.test(v.trim())) {
-        hashes[k.trim()] = v.trim().toLowerCase()
+      const key = k.trim()
+      if (key === '') continue
+      if (typeof v === 'string' && v.trim() !== '') {
+        hashes[key] = v.trim().toLowerCase()
+      } else {
+        // A configured but malformed pin must stay configured (fail-closed):
+        // the sentinel can never equal a real 64-hex live hash, so the call is denied.
+        hashes[key] = 'invalid-tool-catalog-hash'
       }
     }
   }
@@ -266,6 +276,10 @@ export function normalizeGuardPolicy(raw: unknown): ReadonlyGuardPolicy {
     for (const [sid, list] of Object.entries(obj.sessionConnectorScopes as Record<string, unknown>)) {
       if (Array.isArray(list)) {
         scopes[sid] = [...new Set(list.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map((s) => s.trim()))]
+      } else {
+        // A malformed scope entry stays configured with an empty allow-set (fail-closed),
+        // rather than dropping the whole session isolation map.
+        scopes[sid] = []
       }
     }
   }
@@ -434,8 +448,9 @@ export function evaluateGuardDecision(
     if (sessionScopeSet !== null && !sessionScopeSet.has(parsedMcp[1])) {
       return `只读守卫：当前会话未开启数据源 ${parsedMcp[1]}（零 KV-Cache 击穿会话级隔离）。`
     }
-    const pinnedHash = policy.toolCatalogHashes?.[name]
-    if (pinnedHash) {
+    const hashes = policy.toolCatalogHashes
+    if (hashes && Object.prototype.hasOwnProperty.call(hashes, name)) {
+      const pinnedHash = hashes[name]
       const liveHash = runtimeCtx?.liveToolHash?.trim().toLowerCase() ?? ''
       if (liveHash === '' || liveHash !== pinnedHash) {
         return `只读守卫：工具 ${name} 的描述或参数签名缺失或已变化（toolCatalogHash 校验未通过），已暂停以防 Rug-Pull。`
@@ -471,6 +486,11 @@ export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
   for (const server of normalized.allowedMcpResourceServers ?? []) {
     if (!SERVER_NAME_PATTERN.test(server)) {
       return { ok: false, reason: '非法 MCP 服务名（仅允许字母/数字/_/-，最长 32 位）。' }
+    }
+  }
+  for (const [toolName, hash] of Object.entries(normalized.toolCatalogHashes ?? {})) {
+    if (!SHA256_HEX_PATTERN.test(hash)) {
+      return { ok: false, reason: `toolCatalogHashes[${toolName}] 必须是 64 位 sha256 hex。` }
     }
   }
   return {

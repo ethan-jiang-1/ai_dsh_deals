@@ -230,3 +230,87 @@ test('Phase B1 (P1-4): loadTable maps heterogeneous .xlsx, applies unit:wan even
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('mapped opportunity evidence excerpts use mapped canonical fields, not a placeholder (BUG-103)', async () => {
+  const { root, data } = makeMappingWorkspace()
+  try {
+    writeFileSync(join(data, '销售', '商机表.csv'), [
+      'deal_code,deal_title,account_name,amount_wan,deal_stage,预计签约日',
+      'OPP-901,智慧港口二期,岚山港务集团,960.5,Negotiation,2026-12-28',
+    ].join('\n'))
+    writeFileSync(join(data, '数据源映射.json'), JSON.stringify({
+      schemaVersion: 1, unit: 'wan', stageMap: { Negotiation: '商务谈判' },
+      fields: {
+        id: { sourceColumn: 'deal_code' }, name: { sourceColumn: 'deal_title' },
+        customer: { sourceColumn: 'account_name' }, amount: { sourceColumn: 'amount_wan' },
+        stage: { sourceColumn: 'deal_stage' },
+        budgetSeen: { sourceColumn: null }, decisionMakerSeen: { sourceColumn: null },
+      },
+    }))
+    const health = await runHealth(data, { asOf: '2026-12-18' })
+    const ev = health.opportunities[0]?.evidence?.[0]
+    assert.ok(ev, 'health opportunity evidence exists')
+    assert.notEqual(ev.excerpt, '（该行无文字内容）')
+    assert.ok(ev.excerpt.includes('OPP-901'), `excerpt must include mapped id: ${ev.excerpt}`)
+    assert.ok(ev.excerpt.includes('商务谈判'), `excerpt must include mapped stage: ${ev.excerpt}`)
+    assert.equal(ev.verified, true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('runScan honours 数据源映射.json l1Caps exactly like runHealth (BUG-104)', async () => {
+  const { root, data } = makeMappingWorkspace()
+  try {
+    writeFileSync(join(data, '销售', '商机表.csv'), [
+      '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注',
+      'OPP-701,港口调度升级,华东客户,张三,5000000,商务谈判,2026-12-29,是,是,,,',
+    ].join('\n'))
+    writeFileSync(join(data, '原始资料', 'L1', '2026-12-17-华东客户-会议.md'), '# 华东客户沟通\n\n客户提到友商已给出比价方案。\n')
+    writeFileSync(join(data, '原始资料', 'L1', '2026-10-01-华东客户-旧纪要.md'), '# 华东客户旧纪要\n\n关键联系人离职。\n')
+    writeFileSync(join(data, '数据源映射.json'), JSON.stringify({
+      schemaVersion: 1, unit: 'yuan',
+      fields: {
+        id: { sourceColumn: '商机ID' }, name: { sourceColumn: '商机名称' }, customer: { sourceColumn: '客户' },
+        amount: { sourceColumn: '金额' }, stage: { sourceColumn: '阶段' },
+        budgetSeen: { sourceColumn: '已见预算口' }, decisionMakerSeen: { sourceColumn: '已见决策人' },
+      },
+      l1Caps: { maxDays: 30 },
+    }))
+    const health = await runHealth(data, { asOf: '2026-12-18' })
+    assert.ok(health.sources.skipped.some((s: any) => /封顶/.test(String(s.reason))))
+    const scan = await runScan(data, { asOf: '2026-12-18' })
+    assert.equal(scan.l1.read, 1, 'scan must drop the >30d L1 file like health')
+    assert.ok(!JSON.stringify(scan.filesRead).includes('2026-10-01'))
+    assert.ok(JSON.stringify(scan.filesSkipped).includes('2026-10-01'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('mapped opportunity row with empty id stays visible as invalid, not silently dropped (BUG-124)', async () => {
+  const { root, data } = makeMappingWorkspace()
+  try {
+    writeFileSync(join(data, '销售', '商机表.csv'), [
+      'deal_code,deal_title,account_name,amount_wan,deal_stage,预计签约日',
+      'OPP-901,智慧港口二期,岚山港务集团,960.5,Negotiation,2026-12-28',
+      ',漏填ID商机,岚山港务集团,500,Negotiation,2026-12-28',
+    ].join('\n'))
+    writeFileSync(join(data, '数据源映射.json'), JSON.stringify({
+      schemaVersion: 1, unit: 'wan', stageMap: { Negotiation: '商务谈判' },
+      fields: {
+        id: { sourceColumn: 'deal_code' }, name: { sourceColumn: 'deal_title' },
+        customer: { sourceColumn: 'account_name' }, amount: { sourceColumn: 'amount_wan' },
+        stage: { sourceColumn: 'deal_stage' }, budgetSeen: { sourceColumn: null }, decisionMakerSeen: { sourceColumn: null },
+      },
+    }))
+    const table: any = await loadTable(data, 'opportunities')
+    assert.equal(table.rows.length, 2, 'the empty-id row must remain a record')
+    const health: any = await runHealth(data, { asOf: '2026-12-18' })
+    const text = JSON.stringify(health)
+    assert.ok(text.includes('第 3 行'), 'health must mention row 3')
+    assert.ok(text.includes('无法完整解析'), 'health must report the invalid row in unknowns')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { repoPnpmStoreEnv } from './pnpm-store.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const pluginDir = join(repoRoot, 'packages', 'dsh-deals-butler')
@@ -123,7 +124,7 @@ if (requestedHome === defaultHomePath && (defaultHomeUsesSymlink || defaultHomeH
   process.exit(1)
 }
 const isolatedHome = requestedHome === defaultHomePath
-const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home }
+const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, ...repoPnpmStoreEnv(repoRoot) }
 
 function runDsh(args: any, { quiet = false, env: commandEnv = env } = {}) {
   const result = spawnSync('dsh', args, {

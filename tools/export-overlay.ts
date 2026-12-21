@@ -124,13 +124,26 @@ function main() {
   }
 
   const declaredServers = new Set(mcpServers.map((server) => server.serverName))
+  const httpServers = new Set(mcpServers.filter((server) => server.transport === 'streamable-http').map((server) => server.serverName))
+  const stdioServers = new Set(mcpServers.filter((server) => server.transport === 'stdio').map((server) => server.serverName))
   const unmatched = [...new Set([
     ...credMap.keys(),
     ...headerMap.keys(),
     ...stdioArgsMap.keys(),
   ])].filter((serverName) => !declaredServers.has(serverName))
   if (unmatched.length > 0) {
-    throw new Error(`--mcp-http-cred/--mcp-http-header/--mcp-stdio-arg 指向未声明的 MCP server：${unmatched.join('、')}`)
+    // Never echo the offending key: it may itself be a secret-looking value (zero-echo rule).
+    throw new Error(`--mcp-http-cred/--mcp-http-header/--mcp-stdio-arg 指向未声明的 MCP server（${unmatched.length} 个）；请核对 server 名是否与 --mcp-http/--mcp-stdio 一致。`)
+  }
+  const credTransportMismatch = [...credMap.keys(), ...headerMap.keys()]
+    .filter((serverName) => declaredServers.has(serverName) && !httpServers.has(serverName))
+  if (credTransportMismatch.length > 0) {
+    throw new Error(`--mcp-http-cred/--mcp-http-header 只能用于 --mcp-http 声明的 HTTP server（不匹配 ${credTransportMismatch.length} 个）。`)
+  }
+  const argTransportMismatch = [...stdioArgsMap.keys()]
+    .filter((serverName) => declaredServers.has(serverName) && !stdioServers.has(serverName))
+  if (argTransportMismatch.length > 0) {
+    throw new Error(`--mcp-stdio-arg 只能用于 --mcp-stdio 声明的 stdio server（不匹配 ${argTransportMismatch.length} 个）。`)
   }
 
   const policyResult = generateGuardPolicyJson({

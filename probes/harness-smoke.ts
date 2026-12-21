@@ -19,6 +19,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+import { repoPnpmStoreEnv } from '../tools/pnpm-store.ts'
+
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
 const probePlugin = join(repoRoot, 'probes', 'harness-preset-probe')
@@ -30,7 +32,7 @@ const root = mkdtempSync(join(tmpdir(), 'deals-harness-smoke-'))
 const home = join(root, 'home')
 const workspace = join(home, 'workspace')
 const agentsHome = join(home, 'agents')
-const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home }
+const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, ...repoPnpmStoreEnv(repoRoot) }
 const decoys = [
   { name: 'deals-decoy-dsh-user', file: join(home, 'skills', 'deals-decoy-dsh-user', 'SKILL.md') },
   { name: 'deals-decoy-agents-user', file: join(agentsHome, 'skills', 'deals-decoy-agents-user', 'SKILL.md') },

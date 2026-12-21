@@ -122,3 +122,20 @@ test('BUG-073 equivalent path spellings to the default data dir stay evidence-ro
   }, realpathSync(DEMO), DEMO)
   assert.equal(meta.evidenceRouteCompatible, true)
 })
+
+test('BUG-115 export-overlay does not echo a secret-looking unmatched credential server key', () => {
+  const secret = 'sk-live-secret1234567890'
+  const r = spawnSync(process.execPath, ['tools/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
+    '--api-key-env', 'DEEPSEEK_API_KEY', '--mcp-http-cred', `${secret}=SOME_REF`], { cwd: REPO, encoding: 'utf8' })
+  assert.notEqual(r.status, 0)
+  assert.equal(`${r.stdout}${r.stderr}`.includes(secret), false)
+})
+
+test('BUG-116 export-overlay rejects credential/arg maps whose transport does not match the declared server', () => {
+  const r1 = spawnSync(process.execPath, ['tools/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
+    '--api-key-env', 'DEEPSEEK_API_KEY', '--mcp-stdio', 'localmcp=npx', '--mcp-http-cred', 'localmcp=MY_REF'], { cwd: REPO, encoding: 'utf8' })
+  assert.notEqual(r1.status, 0, 'http credential for a stdio server must fail loud')
+  const r2 = spawnSync(process.execPath, ['tools/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
+    '--api-key-env', 'DEEPSEEK_API_KEY', '--mcp-http', 'localmcp=https://example.com/mcp', '--mcp-stdio-arg', 'localmcp=--flag'], { cwd: REPO, encoding: 'utf8' })
+  assert.notEqual(r2.status, 0, 'stdio arg for an HTTP server must fail loud')
+})

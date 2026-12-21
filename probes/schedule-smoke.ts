@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { repoPnpmStoreEnv } from '../tools/pnpm-store.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
@@ -29,6 +30,7 @@ const workspace = join(root, 'workspace')
 const env = {
   ...process.env,
   DSH_HOME: home,
+  ...repoPnpmStoreEnv(repoRoot),
   DEALS_SCHEDULE_PROBE: '1',
   DEALS_PROBE_WORKSPACE: workspace,
 }

@@ -18,6 +18,10 @@ description: 解释生意管家的报价判断：四类成本、真实毛利、�
 - 未知形态通用兜底单（`general-fallback`）若存在关键未知成本/口径，判定只能停在「待核实」（除非已知成本本身已跌破底线，此时直接判「不能接」）。
 - 能接 / 有条件接 / 不能接 / 待核实以工具结果为准。不要自己发明「还能再降一点」。
 
+## `deals_analyze_deal` 载荷字段
+
+六类单型的嵌套载荷字段与单位以工具 parameters schema 为准：金额一律整数分，比例一律基点（10000 = 100%）；`fixedDelivery.quoteInput` 与 `deals_quote` 同口径，`timeMaterial.roles[]` 每项含 `role/count/months/monthlyRateCents/monthlyCostCents`。缺关键成本就放进 `unknowns`（`general-fallback` 设 `hasCriticalCostUnknown: true`），不要猜字段或填假 0。
+
 ## 给老板的解释顺序
 
 1. 先给判断和核心指标（毛利率 / 净利率 / 静态回本周期 / 盈亏平衡起订量）；低于底线直接说不建议按当前条款接，存在未锁约交叉补贴直接点破。

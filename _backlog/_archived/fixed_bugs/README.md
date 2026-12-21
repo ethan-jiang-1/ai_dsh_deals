@@ -95,3 +95,40 @@
 | [BUG-091](BUG-091-build-dist-stale-lib.md) | 发布 README 写的重建命令 `node tools/build-dist.ts` 不重建 lib：改完 src 后打印 ok 却打包旧代码（staged 包与源码漂移） | 2026-12-20 |
 | [BUG-026](BUG-026-llm-overlay-config-schema-mismatch.md) | 导出 LLM overlay 的 apiKey/model 字段不符合 DSH 0.3.0-rc.4 schema，自定义网关/模型不生效 | 2026-12-20 |
 | [BUG-044](BUG-044-verification-counts-stale.md) | VERIFICATION「自动检查」表计数过期、check:full 组成漏列 probe:v2 与 probe:overlay | 2026-12-20 |
+| [BUG-092](BUG-092-analyze-deal-hidden-evaluated-lossless-json.md) | deals_analyze_deal 结果挂不可枚举的 _evaluated，DSH lossless-JSON 校验拒绝每一次合法调用 | 2026-12-22 |
+| [BUG-093](BUG-093-ledger-signature-quarter-mismatch.md) | deals_health / deals_quote / deals_analyze_deal 的 ledgerSignature 漏 quarter，与 /deals-butler/snapshot 同源签名永不等，每次调用后误报账本漂移 | 2026-12-22 |
+| [BUG-094](BUG-094-canvas-unknown-truncation-verdict-flip.md) | 画布 hydration 只保留前 8 条 unknowns，客户端重算把 9 个未知项的 general-fallback 从「待核实」静默变成「能接」 | 2026-12-22 |
+| [BUG-096](BUG-096-canvas-8kb-valid-input-throw.md) | 合法但较大的 time-material payload（100 个 roles，全部过校验）让 serializeBoundedCanvasMeta 直接 throw「超出 8192 字节预算」，presentationMeta 失败令整次工具结果报错 | 2026-12-22 |
+| [BUG-095](BUG-095-canvas-evidence-route-404.md) | deals_analyze_deal 的原文证据芯片标了可打开（evidenceRouteCompatible:true），但 /deals-butler/evidence 只在首页快照里找，必定 404 EVIDENCE_NOT_FOUND | 2026-12-22 |
+| [BUG-098](BUG-098-analyze-deal-nested-schema-opaque.md) | deals_analyze_deal 的嵌套 payload schema 只有裸 {type:'object'}，模型可见契约不含 12–20 个字段名与单位 | 2026-12-22 |
+| [BUG-097](BUG-097-fixed-delivery-rejects-legal-quote-range.md) | fixed-delivery 拒绝 quote-core / CSV 合法的高费率报价（上界写死 5000/3000 bps），破坏「100% 委托 quote-core 同口径零误差」 | 2026-12-22 |
+| [BUG-099](BUG-099-saas-peak-cash-understated.md) | recurring-saas 的「真实首年现金缺口 / 峰值净垫资」只看 M0：年付刚好覆盖前置成本时报 0，但自身现金流 M6/M12 已 −15,773,584 分 | 2026-12-22 |
+| [BUG-100](BUG-100-mfg-bucket-advance-phantom-financing.md) | milestone-mfg 把整单预付拆桶各算缺口，忽略跨桶抵扣：订单无真实缺口仍收 493 分资金成本并把达标单判成不能接 | 2026-12-22 |
+| [BUG-101](BUG-101-tm-financing-total-payroll.md) | time-material 的融资成本基数用整段 12 个月薪资（自身 peakCashOut 的 4 倍），把 2835 bps 的能接判成 2757 bps 不能接 | 2026-12-22 |
+| [BUG-102](BUG-102-mfg-unit-advance-rounding.md) | milestone-mfg 单台预付先四舍五入再 × 批量，与整单 totalAdv 差 500,000 分：peakCashOut 报 0 但现金流 T+60 为 −500,000 | 2026-12-22 |
+| [BUG-125](BUG-125-mfg-bindmoq-null-breakeven.md) | breakEvenQty=null（永远无法平衡）被写成 0：mustNegotiateText 说「盈亏平衡须 ≥0 件」 | 2026-12-22 |
+| [BUG-126](BUG-126-tm-scale-clamp-idempotence.md) | time-material 合法 base scaleBps=50000 被 lever patch clamp 到 30000：把原值原样回放，收入少 40% 且 isModified 变 true | 2026-12-22 |
+| [BUG-127](BUG-127-fixed-delivery-peak-is-average.md) | fixed-delivery 把「平均垫资额」原样当作「峰值净垫资 / Peak cash outflow」展示 | 2026-12-22 |
+| [BUG-103](BUG-103-mapped-evidence-excerpt-placeholder.md) | 数据源映射生效后商机证据仍按标准中文列名拼摘录，全部变成「（该行无文字内容）」（verified:true） | 2026-12-22 |
+| [BUG-104](BUG-104-scan-l1caps-ignored.md) | deals_scan 没把 数据源映射.json 的 l1Caps 传给 loadL1Sources，与 deals_health 的 L1 封顶口径相反 | 2026-12-22 |
+| [BUG-124](BUG-124-mapped-blank-id-silent-drop.md) | 映射表里商机ID为空的行被静默丢弃，不进 unknowns（标准表路径会报「缺少商机ID」） | 2026-12-22 |
+| [BUG-128](BUG-128-autodraft-fx-unit.md) | autoDraftColumnMapping 把「金额（万美元）」自动判为人民币 unit:'wan'，干跑也因外币排除而不拦 → 50 万美元静默变 50,000,000 分 | 2026-12-22 |
+| [BUG-105](BUG-105-remote-bad-amount-silent.md) | 远端 L0 金额解析失败 / 无 id 的行被静默丢弃：remoteCache.skipped 无记录，source 仍报 fresh | 2026-12-22 |
+| [BUG-122](BUG-122-remote-duplicate-header-accepted.md) | 远端 L0 商机表重复「金额」表头照单全收，最后一个重名列静默生效（本地 loadTable 会整表拒绝） | 2026-12-22 |
+| [BUG-123](BUG-123-signature-l1-50-candidate-cap.md) | ledgerSignature 只取前 50 个 L1 候选文件，快照可含第 51 个有效远端文档 → 该文档改动不触发指纹 | 2026-12-22 |
+| [BUG-106](BUG-106-session-comma-wan-amount.md) | 粘贴文本里的千分位金额（1,250 万）被正则截成逗号后的 250 万，Paste-to-Anchor 预演给出错误金额与结论 | 2026-12-22 |
+| [BUG-107](BUG-107-session-v2-stale-anchor.md) | schemaVersion 2 无锚点 deal-canvas 不清旧 anchorId，还把旧 anchorId 改挂到新标题上 | 2026-12-22 |
+| [BUG-119](BUG-119-session-stress-threshold-ignored.md) | previewPastedQuote 的 history stressLow 写死 15%（≤ 中位数 85%），忽略 rules 的 quote.historyDeviationThresholdBps | 2026-12-22 |
+| [BUG-120](BUG-120-session-closed-stage-missing.md) | isAnchorClosedInSnapshot 不识别默认规则里的终态「已签约」，侧栏悬停不会提示手动归档 | 2026-12-22 |
+| [BUG-121](BUG-121-session-v2-matter-kind-quote.md) | schemaVersion 2 全部硬编码 matterKind:'quote'，opportunity 锚定的商机分析在侧栏显示成「报价」事项字标 | 2026-12-22 |
+| [BUG-108](BUG-108-config-intake-missing-bundle-fake-connect.md) | 配置中心 Tab 1 在官方连接器 bundle 未安装时点「连接」直接假造已连接（无任何 RPC） | 2026-12-22 |
+| [BUG-109](BUG-109-config-failed-toggle-freezes-state.md) | 官方连接器切换 RPC 失败后 userToggledIds 永久生效，之后 listBundles 真相被忽略，UI 仍显示 connected | 2026-12-22 |
+| [BUG-110](BUG-110-config-source-toggle-reset-on-sync.md) | 「本次提问资料」来源开关被任何一次 syncRemoteRuntime 静默重新勾上（enabledForTurn 被 listBundles 合并覆盖） | 2026-12-22 |
+| [BUG-117](BUG-117-config-restart-required-treated-applied.md) | DSH ChangeResult.application='restart-required' 被当作成功 → 连接器 / connectors bundle 立即显示 connected（实际要重启才生效） | 2026-12-22 |
+| [BUG-118](BUG-118-config-hydrate-no-notify.md) | 宿主 snapshot.hybridSources 刷新时 hydrate 改了 mappingUnit / unitConfirmed 却不通知 connectorStore 订阅者，已挂载 hub 保持旧单位 | 2026-12-22 |
+| [BUG-111](BUG-111-guard-hash-pin-invalid-fail-open.md) | normalizeGuardPolicy 静默丢弃畸形的 toolCatalogHashes 值，工具退化为「未 pin」，任何 live hash 都被放行（fail-open） | 2026-12-22 |
+| [BUG-112](BUG-112-guard-session-scope-malformed-fail-open.md) | sessionConnectorScopes 的值类型写错（string 而非 array）会使整个会话作用域配置消失，未登记会话也可访问 MCP | 2026-12-22 |
+| [BUG-113](BUG-113-guard-config-bay-hash-never-match.md) | 配置舱展示的 readonly-guard-policy.json 用 parameters:{} 与占位 description 算 toolCatalogHash，照抄后白名单工具必被 hash 校验拒绝 | 2026-12-22 |
+| [BUG-114](BUG-114-guard-write-verb-gaps.md) | 写动作动词仍被常见拼写绕过：execute_sql / execute_command / batchdelete / READDELETE / deleteproject 都通过 isWriteVerbToolName 且可写入白名单 | 2026-12-22 |
+| [BUG-115](BUG-115-export-overlay-unmatched-cred-secret-echo.md) | export-overlay 未声明 server 的 --mcp-http-cred key 被原样回显到 stderr，含 sk- 明文密钥仍输出 | 2026-12-22 |
+| [BUG-116](BUG-116-export-overlay-wrong-transport-cred-drop.md) | 已声明但 transport 不匹配的 --mcp-http-cred（stdio server）被接受后静默丢弃，exit 0、YAML 中无该凭据 | 2026-12-22 |

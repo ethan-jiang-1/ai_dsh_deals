@@ -53,9 +53,20 @@ function clip(text: any, max = 700) {
  */
 export function tableEvidence(table: any, record: any, options: any = {}) {
   const headers = options.columns ?? Object.keys(record.raw)
+  // With 数据源映射.json the raw row keeps source columns while canonical values live in
+  // record.fields. Fall back to the canonical field so mapped evidence is never blank.
+  const spec: any = (TABLE_SPECS as any)[table?.name]
+  const canonicalField = (header: any): string | undefined => spec?.fields
+    ? Object.keys(spec.fields).find((key) => spec.fields[key] === header)
+    : undefined
+  const valueOf = (header: any): any => {
+    if (record.raw[header] !== undefined) return record.raw[header]
+    const key = canonicalField(header)
+    return key !== undefined && record.fields ? record.fields[key] : undefined
+  }
   const excerpt = headers
-    .filter((header: any) => record.raw[header] !== undefined)
-    .map((header: any) => `${header}=${record.raw[header]}`)
+    .filter((header: any) => valueOf(header) !== undefined)
+    .map((header: any) => `${header}=${valueOf(header)}`)
     .filter((part: any) => !part.endsWith('='))
     .join('；')
   const isXlsx = table.format === 'xlsx'

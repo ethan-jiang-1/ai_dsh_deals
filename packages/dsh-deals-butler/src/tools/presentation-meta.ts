@@ -11,7 +11,9 @@ import { basename, posix, resolve } from 'node:path'
 import { evidenceIdOf } from '../engine/evidence.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
+import { quarterOfDate } from '../engine/dates.ts'
 import { serializeBoundedCanvasMeta } from '../engine/deal-canvas-core.ts'
+import { evaluateDealEconomics } from '../engine/deal-economics-core.ts'
 
 const MAX_ROWS = 8
 const MAX_CHIPS = 12
@@ -76,6 +78,20 @@ function isEvidenceRouteCompatible(args: any, resolvedDataDir: string, defaultDa
     if (normalizedReq !== base && !normDefault.endsWith(`/${normalizedReq}`)) return false
   }
   return actual(resolvedDataDir) === actual(defaultDataDir)
+}
+
+
+/** Same quarter basis the host snapshot feeds into computeLedgerSignature. */
+function quarterForSignature(value: any, args: any, asOf: string): string {
+  const explicit = typeof value?.quarter === 'string' && value.quarter !== ''
+    ? value.quarter
+    : (typeof args?.quarter === 'string' && args.quarter !== '' ? args.quarter : '')
+  if (explicit !== '') return explicit
+  try {
+    return quarterOfDate(asOf).label
+  } catch {
+    return ''
+  }
 }
 
 export function buildOverviewMeta(args: any, value: any, resolvedDataDir: string, defaultDataDir: string) {
@@ -150,7 +166,7 @@ export function buildHealthMeta(args: any, value: any, resolvedDataDir: string, 
     kind: 'health',
     asOf,
     quarter: '',
-    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf }),
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf) }),
     anchorType,
     anchorId,
     anchorLabel,
@@ -197,7 +213,7 @@ export function buildQuoteMeta(args: any, value: any, resolvedDataDir: string, d
     kind: 'quote',
     asOf,
     quarter: '',
-    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf }),
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf) }),
     anchorType,
     anchorId,
     anchorLabel,
@@ -216,16 +232,19 @@ export function buildDealCanvasMeta(args: any, value: any, resolvedDataDir: stri
   const anchorType = value?.anchorType === 'quote' || value?.anchorType === 'opportunity' ? value.anchorType : 'none'
   const anchorId = typeof value?.anchorId === 'string' ? value.anchorId : ''
   const anchorLabel = typeof value?.anchorLabel === 'string' ? value.anchorLabel : String(value?.title ?? '')
+  // DSH hands presentationMeta a detached JSON snapshot: no hidden BigInt carrier can ride
+  // along. Recompute the same pure evaluation from the canonical JSON input instead.
+  const evaluated = evaluateDealEconomics(value.canonicalInput)
   return serializeBoundedCanvasMeta({
     callId: String(value?.callId ?? ''),
     asOf,
-    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf }),
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf) }),
     dataDir: String(resolvedDataDir),
     evidenceRouteCompatible: isEvidenceRouteCompatible(args, resolvedDataDir, defaultDataDir),
     anchorType,
     anchorId,
     anchorLabel,
     input: value.canonicalInput,
-    evaluated: value._evaluated,
+    evaluated,
   })
 }

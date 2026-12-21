@@ -59,9 +59,16 @@ export interface DealCanvasMeta {
   readonly anchorId: string
   readonly anchorLabel: string
   readonly summary: DealCanvasSummaryMetrics
-  readonly input: DealAnalyzeInput
+  /** Absent when the canonical input itself cannot fit the 8 KiB budget (degraded summary-only meta). */
+  readonly input?: DealAnalyzeInput
   readonly unknowns: readonly DealUnknown[]
   readonly evidenceRefs: readonly DealEvidenceRef[]
+  /** Present when the bounded serialization had to drop unknowns/evidence or the input. */
+  readonly truncated?: {
+    readonly unknowns: number
+    readonly evidence: number
+    readonly input: boolean
+  }
 }
 
 export interface DealsCanvasState {
@@ -83,12 +90,11 @@ function clipStr(raw: unknown, maxLen: number): string {
   return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1)}…`
 }
 
-function sanitizeEvidenceRefs(refs: readonly DealEvidenceRef[] | undefined, maxCount: number): DealEvidenceRef[] {
+function sanitizeEvidenceRefs(refs: readonly DealEvidenceRef[] | undefined): DealEvidenceRef[] {
   if (!Array.isArray(refs)) return []
   const out: DealEvidenceRef[] = []
   const seen = new Set<string>()
   for (const r of refs) {
-    if (out.length >= maxCount) break
     if (!r || typeof r !== 'object') continue
     const id = clipStr(r.evidenceId, 64)
     if (!id || seen.has(id)) continue
@@ -102,17 +108,38 @@ function sanitizeEvidenceRefs(refs: readonly DealEvidenceRef[] | undefined, maxC
       verified: Boolean(r.verified),
     })
   }
+  // Keep verified evidence first so budget trimming never drops the only verified proof.
+  out.sort((a, b) => Number(b.verified) - Number(a.verified))
   return out
 }
 
-function sanitizeUnknowns(unknowns: readonly DealUnknown[] | undefined, maxCount: number): DealUnknown[] {
+function sanitizeUnknowns(unknowns: readonly DealUnknown[] | undefined): DealUnknown[] {
   if (!Array.isArray(unknowns)) return []
-  return unknowns.slice(0, maxCount).map((u) => ({
+  return unknowns.map((u) => ({
     item: clipStr(u?.item, 80),
     reason: clipStr(u?.reason, 140),
     needed: clipStr(u?.needed, 120),
     ...(u?.impactsEconomics === false ? { impactsEconomics: false } : {}),
   }))
+}
+
+/** Merge time-material roles with identical months/rate/cost (same totals, same maxMonths) to fit the budget. */
+function compactCanvasInput(input: DealAnalyzeInput): DealAnalyzeInput {
+  const tm = input.timeMaterial
+  if (!tm || !Array.isArray(tm.roles) || tm.roles.length < 2) return input
+  const groups = new Map<string, { role: string; count: number; months: number; monthlyRateCents: number; monthlyCostCents: number }>()
+  for (const r of tm.roles) {
+    const key = `${r.months}|${r.monthlyRateCents}|${r.monthlyCostCents}`
+    const prev = groups.get(key)
+    if (prev) {
+      if (prev.count + r.count > 10_000) return input
+      prev.count += r.count
+    } else {
+      groups.set(key, { role: r.role, count: r.count, months: r.months, monthlyRateCents: r.monthlyRateCents, monthlyCostCents: r.monthlyCostCents })
+    }
+  }
+  if (groups.size === tm.roles.length) return input
+  return { ...input, timeMaterial: { ...tm, roles: [...groups.values()] } }
 }
 
 export function serializeBoundedCanvasMeta(params: {
@@ -128,11 +155,11 @@ export function serializeBoundedCanvasMeta(params: {
   evaluated: DealEvaluationResult
 }): DealCanvasMeta {
   const { input, evaluated } = params
-  let evidenceRefs = sanitizeEvidenceRefs(input.evidence, MAX_CANVAS_EVIDENCE_REFS)
-  let unknowns = sanitizeUnknowns(input.unknowns, MAX_CANVAS_UNKNOWNS)
+  let evidenceRefs = sanitizeEvidenceRefs(input.evidence)
+  let unknowns = sanitizeUnknowns(input.unknowns)
 
   // Canonical input kept lean (evidence/unknowns live at top level to avoid duplication)
-  const leanInput: DealAnalyzeInput = {
+  let leanInput: DealAnalyzeInput = {
     archetypeId: input.archetypeId,
     dealId: clipStr(input.dealId, 64),
     title: clipStr(input.title, 120),
@@ -149,7 +176,14 @@ export function serializeBoundedCanvasMeta(params: {
     evidence: [],
   }
 
-  const build = (ev: DealEvidenceRef[], unks: DealUnknown[]): DealCanvasMeta => ({
+  let droppedEvidence = 0
+  let droppedUnknowns = 0
+  let inputDropped = false
+  const truncation = () => (droppedEvidence > 0 || droppedUnknowns > 0 || inputDropped)
+    ? { unknowns: droppedUnknowns, evidence: droppedEvidence, input: inputDropped }
+    : undefined
+
+  const build = (ev: DealEvidenceRef[], unks: DealUnknown[], inp: DealAnalyzeInput | undefined): DealCanvasMeta => ({
     schemaVersion: CANVAS_SCHEMA_VERSION,
     kind: 'deal-canvas',
     callId: clipStr(params.callId, 120),
@@ -179,21 +213,53 @@ export function serializeBoundedCanvasMeta(params: {
       uncertainUpperBoundOnly: evaluated.primaryMetric.uncertainUpperBoundOnly,
       clauseCount: evaluated.clauses.length,
     },
-    input: leanInput,
+    ...(inp === undefined ? {} : { input: inp }),
     unknowns: unks,
     evidenceRefs: ev,
+    ...(truncation() === undefined ? {} : { truncated: truncation() }),
   })
 
-  let meta = build(evidenceRefs, unknowns)
-  while (utf8ByteLength(JSON.stringify(meta)) > MAX_CANVAS_META_BYTES && evidenceRefs.length > 0) {
+  const over = (m: DealCanvasMeta) => utf8ByteLength(JSON.stringify(m)) > MAX_CANVAS_META_BYTES
+  let meta = build(evidenceRefs, unknowns, leanInput)
+  while (over(meta) && evidenceRefs.length > 0) {
     evidenceRefs = evidenceRefs.slice(0, evidenceRefs.length - 1)
-    meta = build(evidenceRefs, unknowns)
+    droppedEvidence += 1
+    meta = build(evidenceRefs, unknowns, leanInput)
   }
-  while (utf8ByteLength(JSON.stringify(meta)) > MAX_CANVAS_META_BYTES && unknowns.length > 0) {
+  while (over(meta) && unknowns.length > 0) {
+    const last = unknowns[unknowns.length - 1]
+    const lastIsEconomic = last.impactsEconomics !== false
+    if (lastIsEconomic && unknowns.length === 1) break
     unknowns = unknowns.slice(0, unknowns.length - 1)
-    meta = build(evidenceRefs, unknowns)
+    droppedUnknowns += 1
+    if (lastIsEconomic && !unknowns.some((u) => u.impactsEconomics !== false)) {
+      // Never lose the anti-self-deception semantics of a dropped economic unknown.
+      unknowns[unknowns.length - 1] = { ...unknowns[unknowns.length - 1], impactsEconomics: true }
+    }
+    meta = build(evidenceRefs, unknowns, leanInput)
   }
-  if (utf8ByteLength(JSON.stringify(meta)) > MAX_CANVAS_META_BYTES) {
+  if (over(meta)) {
+    const compact = compactCanvasInput(leanInput)
+    if (compact !== leanInput) {
+      leanInput = compact
+      meta = build(evidenceRefs, unknowns, leanInput)
+    }
+  }
+  if (over(meta)) {
+    inputDropped = true
+    meta = build(evidenceRefs, unknowns, undefined)
+  }
+  while (over(meta) && evidenceRefs.length > 0) {
+    evidenceRefs = evidenceRefs.slice(0, evidenceRefs.length - 1)
+    droppedEvidence += 1
+    meta = build(evidenceRefs, unknowns, undefined)
+  }
+  while (over(meta) && unknowns.length > 0) {
+    unknowns = unknowns.slice(0, unknowns.length - 1)
+    droppedUnknowns += 1
+    meta = build(evidenceRefs, unknowns, undefined)
+  }
+  if (over(meta)) {
     throw new Error(`dealsCanvas meta 超出 ${MAX_CANVAS_META_BYTES} 字节预算`)
   }
   return meta
@@ -207,7 +273,9 @@ export function isDealCanvasMeta(raw: unknown): raw is DealCanvasMeta {
   if (typeof m.archetypeId !== 'string' || !VALID_ARCHETYPES.has(m.archetypeId)) return false
   if (typeof m.verdict !== 'string' || !VALID_VERDICTS.has(m.verdict)) return false
   if (typeof m.confidence !== 'string' || !VALID_CONFIDENCES.has(m.confidence)) return false
-  if (!m.input || typeof m.input !== 'object') return false
+  const degraded = Boolean(m.truncated && typeof m.truncated === 'object' && (m.truncated as any).input === true)
+  if (!degraded && (!m.input || typeof m.input !== 'object')) return false
+  if (m.input !== undefined && (typeof m.input !== 'object' || m.input === null)) return false
   if (!m.summary || typeof m.summary !== 'object') return false
   return true
 }
@@ -276,6 +344,9 @@ export function foldDealsCanvasEvent(state: DealsCanvasState, event: any): Deals
 
 /** Rehydrate a DealAnalyzeInput with top-level unknowns & evidenceRefs for client 0ms evaluation. */
 export function hydrateCanvasInput(meta: DealCanvasMeta): DealAnalyzeInput {
+  if (!meta.input) {
+    throw new Error('dealsCanvas meta 缺少可重算的 canonical input（降级摘要模式）')
+  }
   return {
     ...meta.input,
     unknowns: meta.unknowns,

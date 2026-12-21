@@ -188,6 +188,12 @@ function formatWanComma(cents: bigint): string {
   return `${sign}${grouped}.${frac}万`
 }
 
+const FOREIGN_CURRENCY_HEADER_RE = /(?:美元|欧元|日元|英镑|港币|新加坡元|澳元|韩元|加元|台币|USD|EUR|JPY|GBP|HKD|SGD|AUD|KRW|CAD|TWD)/i
+
+function isForeignCurrencyHeader(header: string | null | undefined): boolean {
+  return Boolean(header && FOREIGN_CURRENCY_HEADER_RE.test(header))
+}
+
 export function autoDraftColumnMapping(
   headers: readonly string[],
   meta: { sourceId: string; sourceLabel: string },
@@ -207,6 +213,10 @@ export function autoDraftColumnMapping(
         const partial = normalizedHeaders.find((h) => h.includes(hint))
         if (partial) { matched = partial; break }
       }
+    }
+    if (spec.key === 'amount' && matched && isForeignCurrencyHeader(matched)) {
+      // Foreign-currency columns must not be silently scaled as CNY 万元/元.
+      matched = null
     }
     if (spec.key === 'amount' && matched && matched.includes('万')) {
       detectedUnit = 'wan'
@@ -239,7 +249,7 @@ export function dryRunMappingRows(
   rows: readonly Readonly<Record<string, unknown>>[],
 ): MappingDryRunResult {
   const amountCol = mapping.fields.amount.sourceColumn
-  const isForeignCurrency = Boolean(amountCol && /(?:美元|欧元|日元|英镑|港币|新加坡元|澳元|韩元|加元|台币|USD|EUR|JPY|GBP|HKD|SGD|AUD|KRW|CAD|TWD)/i.test(amountCol))
+  const isForeignCurrency = isForeignCurrencyHeader(amountCol)
   const headerSuggestsWan = Boolean(amountCol && amountCol.includes('万') && !isForeignCurrency)
   const headerSuggestsYuan = Boolean(amountCol && amountCol.includes('元') && !amountCol.includes('万') && !isForeignCurrency)
   const missingColumns = Object.values(mapping.fields)
@@ -368,7 +378,9 @@ export function applyConfirmedMappingDeterministic(
       return v === '' ? null : v
     }
     const id = pick('id') ?? ''
-    if (!id) { skippedCount += 1; continue }
+    // Keep empty-id rows as records: the standard table path reports them as
+    // invalid rows in unknowns (缺少商机ID) instead of silently dropping them.
+    if (!id) skippedCount += 1
     const rawAmount = pick('amount') ?? ''
     const amountCents = rawAmount === '' ? null : parseDecimalToScaledBigInt(rawAmount, scale)
     const rawStage = pick('stage') ?? ''

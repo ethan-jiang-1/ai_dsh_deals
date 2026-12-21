@@ -76,7 +76,10 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
                 type: 'button',
                 className: `dbt-btn${isConn ? '' : ' dbt-btn-primary'}`,
                 'data-testid': `intake-toggle-${app.id}`,
+                disabled: app.bundleStatus === 'missing',
+                title: app.bundleStatus === 'missing' ? t('bayBundleMissing') : undefined,
                 onClick: () => {
+                  if (app.bundleStatus === 'missing') return
                   if (app.bundleStatus === 'installed' || app.bundleStatus === 'enabled') {
                     void connectorStore.toggleOfficialConnectLive(app.id)
                   } else {

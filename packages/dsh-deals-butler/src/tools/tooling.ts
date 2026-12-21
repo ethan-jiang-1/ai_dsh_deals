@@ -13,6 +13,7 @@ import { runHealth } from '../engine/health.ts'
 import { runOverview } from '../engine/overview.ts'
 import { runQuotes } from '../engine/quote.ts'
 import { createEvidenceChecker, evidenceIdOf } from '../engine/evidence.ts'
+import { rememberSessionEvidence } from '../engine/session-evidence.ts'
 import {
   DEAL_ARCHETYPE_IDS,
   evaluateDealEconomics,
@@ -20,6 +21,7 @@ import {
   type DealEvidenceRef,
   type DealUnknown,
 } from '../engine/deal-economics-core.ts'
+import { ANALYZE_PAYLOAD_SCHEMAS } from './analyze-schema.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
@@ -462,22 +464,41 @@ export function registerTools(ctx: any, config = {}) {
         },
         anchorType: { type: 'string', enum: ['quote', 'opportunity', 'none'], description: '可选关联对象类型。' },
         anchorId: { type: 'string', description: '可选关联商机ID或报价ID。' },
-        fixedDelivery: { type: 'object', description: '定制交付载荷（quoteInput + 可选 rules / historyBaseline）。' },
-        tradeEpc: { type: 'object', description: '设备分销/背靠背贸易载荷。' },
-        recurringSaas: { type: 'object', description: '订阅/续费/托管运维载荷。' },
-        timeMaterial: { type: 'object', description: '按人月驻场服务载荷。' },
-        milestoneMfg: { type: 'object', description: '定制生产/OEM 里程碑载荷。' },
-        composite: { type: 'object', description: '混合拆包大单载荷（subPackages 2..6 个真实子包）。' },
-        generalFallback: { type: 'object', description: '未知长尾单通用兜底载荷（含 hasCriticalCostUnknown）。' },
+        fixedDelivery: ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery,
+        tradeEpc: ANALYZE_PAYLOAD_SCHEMAS.tradeEpc,
+        recurringSaas: ANALYZE_PAYLOAD_SCHEMAS.recurringSaas,
+        timeMaterial: ANALYZE_PAYLOAD_SCHEMAS.timeMaterial,
+        milestoneMfg: ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg,
+        composite: ANALYZE_PAYLOAD_SCHEMAS.composite,
+        generalFallback: ANALYZE_PAYLOAD_SCHEMAS.generalFallback,
         unknowns: {
           type: 'array',
           description: '缺口清单：每项含 item/reason/needed 与可选 impactsEconomics。',
-          items: { type: 'object' },
+          items: {
+            type: 'object',
+            properties: {
+              item: { type: 'string', description: '缺口名称' },
+              reason: { type: 'string', description: '为什么缺' },
+              needed: { type: 'string', description: '需要谁补什么' },
+              impactsEconomics: { type: 'boolean', description: '是否影响经济结论（默认 true）' },
+            },
+            required: ['item', 'reason', 'needed'],
+            additionalProperties: false,
+          },
         },
         evidence: {
           type: 'array',
           description: '可选原文摘录数组（file 相对数据目录且在 原始资料/ 下，含 locator/excerpt）；工具自动做工作区原文校验。',
-          items: { type: 'object' },
+          items: {
+            type: 'object',
+            properties: {
+              file: { type: 'string', description: '相对数据目录的 原始资料/ 文件路径' },
+              locator: { type: 'string', description: '段落定位（如 第 1 段）' },
+              excerpt: { type: 'string', description: '原文摘录（必须能在该文件里逐字找到）' },
+            },
+            required: ['file', 'excerpt'],
+            additionalProperties: false,
+          },
         },
       },
       required: ['dealId', 'title', 'archetypeId'],
@@ -532,6 +553,7 @@ export function registerTools(ctx: any, config = {}) {
           ...(checkRes.reason ? { reason: checkRes.reason } : {}),
         })
       }
+      for (const ev of verifiedEvidence) rememberSessionEvidence(root, ev)
 
       const canonicalInput: DealAnalyzeInput = {
         archetypeId: args.archetypeId,
@@ -594,8 +616,6 @@ export function registerTools(ctx: any, config = {}) {
         ...(historyNote ? { historyNote } : {}),
         canonicalInput,
       }
-      // Attach non-enumerable evaluated BigInt bundle for presentationMeta without leaking BigInt to JSON output schema
-      Object.defineProperty(result, '_evaluated', { value: evaluated, enumerable: false })
       return rememberRoot(result, root, args)
     },
   }))

@@ -7,6 +7,7 @@ import { resolveDefaultDataDir, resolveExpectedWorkspaceDir } from '../engine/da
 import { buildHomeSnapshot, findEvidenceById } from '../engine/home.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { readOriginalEvidence } from '../engine/evidence-view.ts'
+import { findSessionEvidence } from '../engine/session-evidence.ts'
 import { buildEntryBootstrapHtml, shouldBootstrapSameOriginEntry } from './entry-bootstrap.ts'
 import {
   INITIAL_DEALS_MATTER,
@@ -274,7 +275,8 @@ export function apply(ctx: any, config = {}) {
       } catch (error) {
         return jsonResponse({ ok: false, code: 'SNAPSHOT_FAILED', message: error instanceof Error ? error.message : String(error) }, 500)
       }
-      const evidence = findEvidenceById(snapshot, id)
+      let evidence = findEvidenceById(snapshot, id)
+      if (evidence === null) evidence = findSessionEvidence(dataDir, id) as any
       if (evidence === null) {
         return jsonResponse({ ok: false, code: 'EVIDENCE_NOT_FOUND', message: '当前快照里没有这条证据；数据可能已变化，请重新读取后再试。' }, 404)
       }
