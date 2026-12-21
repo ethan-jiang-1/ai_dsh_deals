@@ -51,9 +51,8 @@ opened: YYYY-MM-DD
 | 研究题 | 一句话 |
 |---|---|
 | [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，Layer A 已结（[Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)），真实运行态接线与 Layer B 由活跃卡 [连接器 Layer B：真实运行态接线与按户授权接入](../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板`）跟踪 |
-| [v5-decision-desk-and-workbench-elevation](v5-decision-desk-and-workbench-elevation/README.md) | V5 决策研判（取代开发者「轨迹」）、非首页工作台视觉统一与默认模型只读继承；含单文件离线 HTML 底站 `prototype/decision-desk-v5.html` 与窄屏布局 E2E 断言 |
 
-当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 
