@@ -53,6 +53,11 @@
 - id: terminal-controller
   disabled: true
 
+# Remove developer execution trajectory tab in standalone business shell;
+# replaced by the boss-facing `deals-session-desk` conversation.view tab.
+- id: ui-trajectory
+  disabled: true
+
 # Lock fresh standalone sessions to read-only by default (Cordis patches replace
 # the full config object, so the complete presets table is restated verbatim).
 - id: permission

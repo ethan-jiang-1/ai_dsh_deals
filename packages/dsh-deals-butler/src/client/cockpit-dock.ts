@@ -22,6 +22,7 @@ import {
   type LedgerSourceSummary,
 } from './cockpit-seams.ts'
 import { formatMoney, formatPct } from './helpers.ts'
+import { SESSION_DESK_VIEW_ID, createSessionDeskView } from './session-desk-view.ts'
 import { EVIDENCE_TAB_KIND } from './toolview.ts'
 
 export const DOSSIER_TAB_ID = '@local/dsh-deals-butler/dossier'
@@ -50,6 +51,7 @@ export function createCockpitDock(
   deps: {
     QuoteSandboxPanel: any
     CustomizationStudio: any
+    OriginalContent: any
     SNAPSHOT_URL: string
     PANEL_ID: string
     launchDealsSession: any
@@ -58,6 +60,11 @@ export function createCockpitDock(
   const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
   const { useEffect, useState } = React
   const useRef = React.useRef ?? ((init: any) => ({ current: init }))
+  const sessionDesk = createSessionDeskView(React, ui, store, {
+    QuoteSandboxPanel: deps.QuoteSandboxPanel,
+    OriginalContent: deps.OriginalContent,
+    PANEL_ID: deps.PANEL_ID,
+  })
 
   function useFusionState() {
     const [snap, setSnap] = useState(() => store.getSnapshot())
@@ -1475,9 +1482,60 @@ export function createCockpitDock(
     })
   }
 
+  /**
+   * Dynamic standalone-only `conversation.view` Executive Decision Desk (`决策研判`).
+   * Replaces `ui-trajectory` strictly in standalone mode and disposes cleanly on unload / mode switch.
+   */
+  function registerDynamicSessionDeskView(ctx: any, ns: string, fallbackT: (key: string) => string) {
+    let activeDispose: (() => void) | null = null
+    let mounted = true
+    const DeskComponent = sessionDesk.makeSessionDeskComponent(ctx, fallbackT)
+    const sync = () => {
+      if (!mounted) return
+      const isStandalone = store.getSnapshot().shellMode === 'standalone'
+      if (isStandalone && activeDispose === null) {
+        let localDispose: (() => void) | null = null
+        const injectDispose = ctx.slots.inject('conversation.view', () => {
+          localDispose = ctx.slots.register({
+            name: 'conversation.view',
+            id: SESSION_DESK_VIEW_ID,
+            order: 5,
+            label: () => fallbackT('deskTitle'),
+            locale: ns,
+          }, DeskComponent)
+          return () => {
+            localDispose?.()
+            localDispose = null
+          }
+        })
+        activeDispose = () => {
+          localDispose?.()
+          localDispose = null
+          if (typeof injectDispose === 'function') injectDispose()
+        }
+      } else if (!isStandalone && activeDispose !== null) {
+        const d = activeDispose
+        activeDispose = null
+        d()
+      }
+    }
+    sync()
+    const off = store.subscribe(sync)
+    return () => {
+      mounted = false
+      off()
+      if (activeDispose !== null) {
+        const d = activeDispose
+        activeDispose = null
+        d()
+      }
+    }
+  }
+
   return {
     registerFooterLedgerDock,
     registerDynamicPermissionLock,
+    registerDynamicSessionDeskView,
     registerHeroFrame,
     registerComposerControls,
     registerCompanionTabs,

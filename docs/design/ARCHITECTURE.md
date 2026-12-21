@@ -59,7 +59,7 @@ src/engine/{csv,dates,money,rules,data,snapshot}.ts
 | Host 路由 | `src/host/index.ts`：`/deals-butler/snapshot` 与 `/deals-butler/evidence`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照（附 `shellMode` 与 16 位 `ledgerSignature`）；证据原文按 `evidenceId` 从当前快照证据集解析，不接受路径/`dataDir`；`asOf`/`quarter` 查询参数校验，不写回。 |
 | 启动入口 | `src/host/entry-bootstrap.ts` + `src/host/index.ts` 的 `webserver/request` 监听（`prepend`，先于 token 交换） | DSH 的 Host/Origin fence 拒绝跨站标记。只对回环 Host、GET `/`、恰好一个 `token` 且浏览器标记为 same-site/cross-site（或 Origin 非本 authority）的入口返回同源 meta-refresh 页（加 `deals-butler-entry=same-origin` marker）；之后正常 token 交换、Cookie 与 fence 照旧，其它路由不放宽。取舍见 [Agent Note](../../notes/implemented/bug-fix/2026-12-21-launch-entry-same-origin-bootstrap.md)。 |
 | 会话投影 | `src/host/index.ts` 通过 `ctx.inject(['sessionProjections'], ...)` 注册 `dealsMatter`（`wire: { summary: true }`），纯 fold 与零依赖 `{ parse }` schema 在 `src/engine/session-matter-core.ts` | 零外部依赖（不引入 `zod`）；从 `user/message`、`tool/call`（`ask_user_question`）、`tool/result`（含 `toolCallId` 清理与 `schemaVersion: 1` 有界 `meta`）、`turn/end`（异常中断清理）同步折叠，供侧栏/头部/本单账本/首页反链与漂移检测共用。 |
-| client UI | `src/client/index.ts` + `src/client/session-fusion.ts` + `src/client/cockpit-seams.ts` + `src/client/cockpit-dock.ts` + `src/client/{connector-model,connector-intake-view,config-bay-view}.ts` | 注册 31 个官方 slot（Issue 01 Seam #1–#5 + Issue 02 根 `shell.overlay` `deals-connector-overlay`）：不增左侧一级连接器导航项（`sidebar.panellist` 保持 1 项）；`shellMode === 'standalone'` 时支持通过左下护照/Settings/输入框 `+` 菜单进入 Layer 2「常用资料接入」（3×2 对称网格，严格 21 项零黑话门禁、EN 零中文 UI 泄漏）与 Layer 3「双视角配置舱」（AI 代配顾问 64/36 分屏 + IT 高级控制台 4 舱），共享模式零泄漏；叠加层含初始聚焦、Tab 焦点环、`wasOpenRef` 锁存与 Escape 归还焦点。纯用 `--dsw-alias-*` 跟随宿主主题，双语 507/507 键全对齐。 |
+| client UI | `src/client/index.ts` + `src/client/session-fusion.ts` + `src/client/cockpit-seams.ts` + `src/client/cockpit-dock.ts` + `src/client/session-desk-view.ts` + `src/client/{connector-model,connector-intake-view,config-bay-view}.ts` | 注册 31 个常驻官方 slot + 独立壳动态挂载的 `conversation.input.permission` 只读锁与 `conversation.view`（`deals-session-desk`「决策研判」，取代被 `tools/harness.patch.yml` 禁用的 `ui-trajectory`）：不增左侧一级连接器导航项（`sidebar.panellist` 保持 1 项）；`shellMode === 'standalone'` 时支持通过左下护照/Settings/输入框「快捷」菜单进入 Layer 2「常用资料接入」（3×2 对称网格，严格 21 项零黑话门禁、EN 零中文 UI 泄漏）与 Layer 3「双视角配置舱」（AI 代配顾问 64/36 分屏 + IT 高级控制台 4 舱），共享模式零泄漏；叠加层含初始聚焦、Tab 焦点环、`wasOpenRef` 锁存与 Escape 归还焦点。`SHELL_CSS` 于 `:root` 定义 `--dbt-*`（纯引用 `--dsw-alias-*`）并承载共享标尺/沙盒/表单/卡片样式，跟随宿主主题，双语键 100% 对齐。 |
 | 工作区与存储 | `src/engine/data.ts`、`safe-path.ts`、`snapshot.ts`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界；通用 fs 读由工具守卫限制在会话工作区。 |
 | 独立 harness | `tools/harness.ts`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
 
@@ -84,7 +84,8 @@ packages/dsh-deals-butler/
     client/
       index.ts             首页 React 面板 + 侧栏入口 + 插件导出
       cockpit-seams.ts     Seam #1–#5 纯零依赖契约与安全/预设构建器
-      cockpit-dock.ts      左下护照、动态只读锁、+ 菜单、伴读台、Settings 页与可选服务
+      cockpit-dock.ts      左下护照、动态只读锁、快捷菜单、伴读台、决策研判挂载、Settings 页与可选服务
+      session-desk-view.ts 独立壳 conversation.view「决策研判」（总览/报价/商机/回款 + 原地证据）
     tools/
       index.ts             preset 工具插件入口
       tooling.ts           工具定义与参数校验

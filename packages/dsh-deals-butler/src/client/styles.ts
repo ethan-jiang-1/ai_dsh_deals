@@ -1746,8 +1746,90 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-guide-priority-main { display: grid; gap: 1px; min-width: 0; }
 .dbt-guide-priority-main strong { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Standalone conversation.view Executive Decision Desk (replaces ui-trajectory) */
+.dbt-desk-root {
+  isolation: isolate;
+  container-type: inline-size;
+  height: 100%;
+  overflow-y: auto;
+  background: var(--dbt-surface);
+  color: var(--dbt-ink);
+  font-size: var(--dbt-base);
+}
+.dbt-desk-inner {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 20px clamp(14px, 3vw, 28px) 36px;
+  box-sizing: border-box;
+  display: grid;
+  gap: 14px;
+}
+.dbt-desk-header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.dbt-desk-title { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
+.dbt-desk-sub { margin: 3px 0 0; font-size: 12px; color: var(--dbt-muted); }
+.dbt-desk-switcher { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--dbt-line-soft); }
+.dbt-desk-pill {
+  padding: 5px 11px; border-radius: 999px; border: 1px solid var(--dbt-line-soft);
+  background: var(--dbt-raised); color: var(--dbt-muted); font: inherit; font-size: 12px;
+  cursor: pointer; white-space: nowrap;
+}
+.dbt-desk-pill:hover { color: var(--dbt-ink); border-color: var(--dbt-line); }
+.dbt-desk-pill.is-active {
+  color: var(--dbt-brand); font-weight: 600;
+  border-color: color-mix(in srgb, var(--dbt-brand) 48%, transparent);
+  background: color-mix(in srgb, var(--dbt-brand) 10%, var(--dbt-surface));
+}
+.dbt-desk-body { display: grid; gap: 14px; align-items: start; }
+.dbt-desk-body.has-evidence { grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr); }
+.dbt-desk-main, .dbt-desk-stack { display: grid; gap: 14px; min-width: 0; }
+.dbt-desk-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.dbt-desk-kpi {
+  display: grid; gap: 3px; padding: 12px 14px; border-radius: 11px;
+  border: 1px solid var(--dbt-line-soft); background: var(--dbt-raised); min-width: 0;
+}
+.dbt-desk-kpi-label { font-size: 11px; color: var(--dbt-muted); }
+.dbt-desk-kpi-val { font-size: 18px; font-weight: 650; line-height: 1.2; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dbt-desk-kpi-val.is-danger { color: var(--dbt-danger); }
+.dbt-desk-kpi-val.is-warn { color: var(--dsw-alias-state-warn-label, var(--dbt-warn)); }
+.dbt-desk-kpi-meta { font-size: 11px; color: var(--dbt-muted); }
+.dbt-desk-section { display: grid; gap: 8px; }
+.dbt-desk-section h3, .dbt-desk-card h3 { margin: 0; font-size: 13px; font-weight: 650; color: var(--dbt-ink); }
+.dbt-desk-section-head, .dbt-desk-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.dbt-desk-priority-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.dbt-desk-priority-card {
+  display: grid; gap: 4px; padding: 12px 14px; border-radius: 11px;
+  border: 1px solid var(--dbt-line); background: var(--dbt-raised); color: var(--dbt-ink);
+  text-align: left; font: inherit; cursor: pointer; min-width: 0; overflow: hidden;
+}
+.dbt-desk-priority-card .dbt-starter-eyebrow { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.dbt-desk-priority-card[data-severity="critical"] { border-color: color-mix(in srgb, var(--dbt-danger) 42%, var(--dbt-line)); }
+.dbt-desk-priority-card:hover { background: var(--dbt-layer2); border-color: var(--dbt-brand); }
+.dbt-desk-two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.dbt-desk-card { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--dbt-line-soft); background: var(--dbt-raised); min-width: 0; }
+.dbt-desk-item-eyebrow { font-size: 11px; color: var(--dbt-muted); font-weight: 500; }
+.dbt-desk-item-title { margin: 2px 0 0; font-size: 17px; font-weight: 650; }
+.dbt-desk-reason { margin: 0; font-size: 12.5px; color: var(--dbt-muted); line-height: 1.6; }
+.dbt-desk-meta-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--dbt-muted); }
+.dbt-desk-list { display: grid; gap: 6px; }
+.dbt-desk-list-row {
+  width: 100%; min-width: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--dbt-line-soft);
+  background: var(--dbt-surface); color: var(--dbt-ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.dbt-desk-list-row > :last-child { flex-shrink: 0; white-space: nowrap; }
+.dbt-desk-list-row:hover { border-color: var(--dbt-brand); background: var(--dbt-layer2); }
+.dbt-desk-row-name { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbt-desk-risk-list { display: grid; gap: 8px; }
+.dbt-desk-risk-card { display: grid; gap: 4px; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--dbt-line-soft); background: var(--dbt-surface); }
+.dbt-desk-risk-card[data-state="已发现"] { border-color: color-mix(in srgb, var(--dbt-danger) 35%, var(--dbt-line-soft)); }
+.dbt-desk-evidence-card {
+  position: sticky; top: 12px; display: grid; gap: 8px; padding: 14px;
+  border-radius: 12px; border: 1px solid var(--dbt-line); background: var(--dbt-raised); min-width: 0;
+}
 .dbt-desk-progress { height: 8px; border-radius: 999px; overflow: hidden; background: var(--dbt-fill-strong); }
 .dbt-desk-progress-fill { display: block; height: 100%; background: var(--dbt-success); border-radius: 999px; }
+.dbt-desk-empty { display: grid; justify-items: center; gap: 8px; padding: 48px 20px; border-radius: 14px; border: 1px dashed var(--dbt-line); text-align: center; color: var(--dbt-muted); }
 
 /* Categorized lineage cards & enhanced rhythm checklist */
 .dbt-lineage-wrap { display: grid; gap: 14px; margin-top: 14px; }
@@ -1761,6 +1843,10 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-lineage-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .dbt-rhythm-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .dbt-rhythm-checks { margin: 4px 0 8px; padding-left: 16px; display: grid; gap: 3px; font-size: 11.5px; color: var(--dbt-muted); line-height: 1.5; }
+
+@container (max-width: 720px) {
+  .dbt-desk-body.has-evidence { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 960px) {
   .dbt-lineage-grid { grid-template-columns: minmax(0, 1fr); }

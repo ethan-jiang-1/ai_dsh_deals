@@ -16,11 +16,11 @@ function runHarness(args: any) {
   return spawnSync(process.execPath, [HARNESS, ...args], { encoding: 'utf8' })
 }
 
-test('the harness overlay removes generic DSH navigation from the Business butler sidebar', () => {
+test('the harness overlay removes generic DSH navigation and developer trajectory from the Business butler sidebar', () => {
   const rows = parseYaml(readFileSync(OVERLAY, 'utf8')) as any[]
-  for (const id of ['ui-plugin-manager', 'ui-schedule', 'entry-customization']) {
+  for (const id of ['ui-plugin-manager', 'ui-schedule', 'entry-customization', 'ui-trajectory']) {
     const row = rows.find((entry) => entry && entry.id === id)
-    assert.equal(row?.disabled, true, `${id} must disappear from the Business butler harness sidebar`)
+    assert.equal(row?.disabled, true, `${id} must disappear from the Business butler harness`)
   }
   const models = rows.find((entry: any) => entry && entry.id === 'ui-settings-models')
   assert.equal(models?.config?.credentialOnboarding, false, 'the existing onboarding suppression stays in place')

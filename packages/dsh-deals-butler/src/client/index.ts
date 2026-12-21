@@ -75,6 +75,7 @@ window.__ModuleLoader__.load({
     const cockpitDock = createCockpitDock(React, ui, fusionStore, {
       QuoteSandboxPanel,
       CustomizationStudio,
+      OriginalContent,
       SNAPSHOT_URL,
       PANEL_ID,
       launchDealsSession,
@@ -1348,6 +1349,7 @@ window.__ModuleLoader__.load({
         fusion.registerSessionRowHover(ctx, NS)
         cockpitDock.registerFooterLedgerDock(ctx, NS)
         ctx.effect(() => cockpitDock.registerDynamicPermissionLock(ctx, NS), 'deals-butler: standalone permission lock')
+        ctx.effect(() => cockpitDock.registerDynamicSessionDeskView(ctx, NS, t), 'deals-butler: standalone session desk view')
         cockpitDock.registerHeroFrame(ctx)
         cockpitDock.registerComposerControls(ctx, NS)
         cockpitDock.registerCompanionTabs(ctx, NS, t)
