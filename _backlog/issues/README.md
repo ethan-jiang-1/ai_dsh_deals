@@ -10,9 +10,10 @@
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
+| [V6.1：自适应单型经济引擎、`deals_analyze_deal` 与双语决策画布](2026-12-21-v6-adaptive-deal-economics-and-canvas.md) | Feature | 待落地 | 现在做 |
 | [连接器 Layer B：真实运行态接线与按户授权接入](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
+当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
 
 ## 最近归档
 
