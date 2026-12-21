@@ -42,6 +42,7 @@ opened: YYYY-MM-DD
 - **slug**：小写 kebab-case，不带日期；归档不改名。
 - **研究正文**：`YYYY-MM-DD-<slug>.md`，frontmatter 首字段 `topic`、第二字段 `intent`，不写 `status`。
 - **材料**：题名页要逐份点名 `.md` 材料；资产（图片、原型）在题名页里按文件或目录点名。
+- **界面版本底站（HTML Baseline）**：凡涉及界面结构、信息架构或视觉体系的版本级调整，须在 `_backlog/research/` 下新建独立版本研究题目录（严禁覆盖旧版本目录），并产出单文件离线可交互 HTML 原型（`prototype/*.html`，零外链、严格 CSP、直连仓库真实零依赖引擎与演示快照）及 headless Chrome E2E 断言与参考截图，作为该版本的设计参考与后续回归验证底站；落地收口后随研究题整目录归档冻结。
 - **消费者与产出的卡**：都写相对链接，没有就写 `—`。研究结论落地后，卡正文里再链回题名页。
 - **归档**：最后一个活跃消费者离开后，`git mv` 整个题名目录到 `_archived/research/<slug>/`；题名页补 `> 归档：YYYY-MM-DD`，`status` 保持 `已定性`。
 
@@ -51,8 +52,9 @@ opened: YYYY-MM-DD
 |---|---|
 | [executive-shell-and-workbench-ux](executive-shell-and-workbench-ux/README.md) | 去除右侧新建终端（红框）、激活两处绿框与三门伴读台；已与连接器研究合流定稿并产出顺序卡 [Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) |
 | [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，产出顺序卡 [Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)（Layer A 均已结，Layer B 待按户授权） |
+| [v5-decision-desk-and-workbench-elevation](v5-decision-desk-and-workbench-elevation/README.md) | V5 决策研判（取代开发者「轨迹」）、非首页工作台视觉统一与默认模型只读继承；含单文件离线 HTML 底站 `prototype/decision-desk-v5.html` 与窄屏布局 E2E 断言 |
 
-当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 3 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 
