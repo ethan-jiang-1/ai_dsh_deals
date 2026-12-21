@@ -226,46 +226,154 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
 
             state.configTab === 'systems'
               ? h('div', { className: 'dbt-bay-grid' },
+                h('div', { className: 'dbt-bay-card', style: { gridColumn: '1 / -1' } },
+                  h('div', { className: 'dbt-proposal-head' },
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                      h(Badge, {
+                        tone: state.connectorsServiceLive ? 'success' : (state.rpcStatus === 'error' ? 'danger' : 'warn'),
+                        'data-testid': 'bay-rpc-status',
+                      }, state.connectorsServiceLive
+                        ? t('bayRpcLive')
+                        : (state.canEnableConnectorsBundle
+                          ? t('bayRpcConnectorsOff')
+                          : (state.rpcStatus === 'error' ? t('bayRpcError') : t('bayRpcUnavailable')))),
+                      state.rpcError ? h('span', { className: 'dbt-danger-text', style: { fontSize: 12 } }, state.rpcError) : null,
+                    ),
+                    h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                      state.canEnableConnectorsBundle ? h('button', {
+                        type: 'button',
+                        className: 'dbt-btn dbt-btn-primary',
+                        'data-testid': 'bay-enable-connectors-btn',
+                        onClick: () => { void connectorStore.enableConnectorsBundleLive() },
+                      }, t('bayEnableConnectorsBtn')) : null,
+                      h('button', {
+                        type: 'button',
+                        className: 'dbt-btn',
+                        'data-testid': 'bay-rpc-sync-btn',
+                        onClick: () => { void connectorStore.syncRemoteRuntime() },
+                      }, t('bayRpcSyncBtn')),
+                    ),
+                  ),
+                ),
                 h('div', { className: 'dbt-bay-card' },
                   h('strong', null, t('bayTier1Heading')),
                   h('div', { className: 'dbt-it-list' },
-                    state.official.filter((c: any) => c.tier === 1).map((c: any) => h('div', { key: c.id, className: 'dbt-it-row' },
-                      h('div', null,
-                        h('strong', null, c.itLabel),
-                        h('div', { className: 'dbt-detail-note' }, `${c.packageName} · ${c.trackLabel}`),
-                      ),
-                      h(Badge, { tone: c.phase === 'connected' ? 'success' : 'neutral' }, c.phase),
-                    )),
+                    state.official.filter((c: any) => c.tier === 1).map((c: any) => {
+                      const acct = state.accounts?.[c.packageName]
+                      const canToggle = c.bundleStatus === 'installed' || c.bundleStatus === 'enabled'
+                      const bundleText = c.bundleStatus === 'enabled'
+                        ? t('bayBundleEnabled')
+                        : (c.bundleStatus === 'installed' ? t('bayBundleInstalled') : (c.bundleStatus === 'missing' ? t('bayBundleMissing') : c.phase))
+                      return h('div', { key: c.id, className: 'dbt-it-row' },
+                        h('div', null,
+                          h('strong', null, c.itLabel),
+                          h('div', { className: 'dbt-detail-note' }, `${c.packageName} · ${c.trackLabel}`),
+                        ),
+                        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                          acct?.signedIn ? h(Badge, { tone: 'success' }, acct.label || t('bayAccountSignedIn')) : null,
+                          h(Badge, { tone: c.phase === 'connected' ? 'success' : 'neutral' }, bundleText),
+                          canToggle ? h('button', {
+                            type: 'button',
+                            className: 'dbt-btn',
+                            'data-testid': `bay-official-toggle-${c.id}`,
+                            onClick: () => { void connectorStore.toggleOfficialConnectLive(c.id) },
+                          }, c.phase === 'connected' ? t('bayDisableBtn') : t('bayEnableBtn')) : null,
+                        ),
+                      )
+                    }),
                   ),
                 ),
                 h('div', { className: 'dbt-bay-card' },
                   h('strong', null, t('bayTier2Heading')),
                   h('div', { className: 'dbt-it-list' },
-                    state.official.filter((c: any) => c.tier === 2).map((c: any) => h('div', { key: c.id, className: 'dbt-it-row' },
-                      h('div', null,
-                        h('strong', null, c.itLabel),
-                        h('div', { className: 'dbt-detail-note' }, `${c.packageName} · ${c.trackLabel}`),
-                      ),
-                      h(Badge, { tone: c.phase === 'connected' ? 'success' : (c.phase === 'expired' ? 'warn' : 'neutral') }, c.phase),
-                    )),
+                    state.official.filter((c: any) => c.tier === 2).map((c: any) => {
+                      const acct = state.accounts?.[c.packageName]
+                      const canToggle = c.bundleStatus === 'installed' || c.bundleStatus === 'enabled'
+                      const bundleText = c.bundleStatus === 'enabled'
+                        ? t('bayBundleEnabled')
+                        : (c.bundleStatus === 'installed' ? t('bayBundleInstalled') : (c.bundleStatus === 'missing' ? t('bayBundleMissing') : c.phase))
+                      return h('div', { key: c.id, className: 'dbt-it-row' },
+                        h('div', null,
+                          h('strong', null, c.itLabel),
+                          h('div', { className: 'dbt-detail-note' }, `${c.packageName} · ${c.trackLabel}`),
+                        ),
+                        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                          acct?.signedIn ? h(Badge, { tone: 'success' }, acct.label || t('bayAccountSignedIn')) : null,
+                          h(Badge, { tone: c.phase === 'connected' ? 'success' : (c.phase === 'expired' ? 'warn' : 'neutral') }, bundleText),
+                          canToggle ? h('button', {
+                            type: 'button',
+                            className: 'dbt-btn',
+                            'data-testid': `bay-official-toggle-${c.id}`,
+                            onClick: () => { void connectorStore.toggleOfficialConnectLive(c.id) },
+                          }, c.phase === 'connected' ? t('bayDisableBtn') : t('bayEnableBtn')) : null,
+                        ),
+                      )
+                    }),
                   ),
+                ),
+                h('div', { className: 'dbt-bay-card', 'data-testid': 'bay-custom-list' },
+                  h('strong', null, t('bayCustomListHeading')),
+                  state.custom.length === 0
+                    ? h('p', { className: 'dbt-detail-note', style: { margin: '6px 0 0' } }, t('bayCustomEmpty'))
+                    : h('div', { className: 'dbt-it-list' },
+                      state.custom.map((srv: any) => {
+                        const pr = state.probeStates?.[srv.serverName]
+                        const isOn = srv.phase === 'connected'
+                        return h('div', { key: srv.id, className: 'dbt-it-row', 'data-testid': `mcp-row-${srv.serverName}` },
+                          h('div', null,
+                            h('strong', { className: 'dbt-tabular' }, srv.serverName),
+                            h('div', { className: 'dbt-detail-note' }, `${srv.transport}${srv.url ? ` · ${srv.url}` : ''}`),
+                            pr ? h('div', { className: 'dbt-detail-note', 'data-testid': `mcp-probe-status-${srv.serverName}` },
+                              pr.status === 'running'
+                                ? t('bayProbing')
+                                : (pr.status === 'passed'
+                                  ? `${t('bayProbePassed')} · ${Number(pr.tools ?? 0)} ${t('bayProbeToolsUnit')}`
+                                  : `${t('bayProbeFailed')}：${pr.message ?? ''}`),
+                            ) : null,
+                          ),
+                          h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                            h(Badge, { tone: isOn ? 'success' : 'neutral' }, isOn ? t('bayBundleEnabled') : t('bayDisableBtn')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dbt-btn',
+                              'data-testid': `mcp-probe-${srv.serverName}`,
+                              onClick: () => { void connectorStore.probeCustomMcp(srv.serverName) },
+                            }, t('bayProbeBtn')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dbt-btn',
+                              'data-testid': `mcp-toggle-${srv.serverName}`,
+                              onClick: () => { void connectorStore.setCustomMcpEnabledLive(srv.id, !isOn) },
+                            }, isOn ? t('bayDisableBtn') : t('bayEnableBtn')),
+                            !srv.inherited ? h('button', {
+                              type: 'button',
+                              className: 'dbt-btn',
+                              'data-testid': `mcp-remove-${srv.serverName}`,
+                              onClick: () => { void connectorStore.removeCustomMcpLive(srv.id) },
+                            }, t('bayRemoveBtn')) : null,
+                          ),
+                        )
+                      }),
+                    ),
                 ),
                 h('div', { className: 'dbt-bay-card' },
                   h('strong', null, t('bayCustomAddHeading')),
                   h('div', { className: 'dbt-custom-form' },
-                    h('input', { type: 'text', className: 'dbt-input', placeholder: 'serverName (e.g. erp_ro)', value: mcpName, onChange: (ev: any) => setMcpName(String(ev?.target?.value ?? '')) }),
-                    h('input', { type: 'text', className: 'dbt-input', placeholder: 'https://erp.example.com/mcp', value: mcpUrl, onChange: (ev: any) => setMcpUrl(String(ev?.target?.value ?? '')) }),
-                    h('input', { type: 'text', className: 'dbt-input', placeholder: 'CRED_REF (no plaintext secret)', value: mcpCred, onChange: (ev: any) => setMcpCred(String(ev?.target?.value ?? '')) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-name', placeholder: 'serverName (e.g. erp_ro)', value: mcpName, onChange: (ev: any) => setMcpName(String(ev?.target?.value ?? '')) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-url', placeholder: 'https://erp.example.com/mcp', value: mcpUrl, onChange: (ev: any) => setMcpUrl(String(ev?.target?.value ?? '')) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-cred', placeholder: 'CRED_REF (no plaintext secret)', value: mcpCred, onChange: (ev: any) => setMcpCred(String(ev?.target?.value ?? '')) }),
                     h('button', {
                       type: 'button',
                       className: 'dbt-btn dbt-btn-primary',
+                      'data-testid': 'mcp-add-submit',
                       onClick: () => {
-                        const res = connectorStore.addCustomMcp({ serverName: mcpName, url: mcpUrl, credentialRef: mcpCred })
-                        if (res.ok) { setMcpName(''); setMcpUrl(''); setMcpCred('') }
+                        void connectorStore.saveCustomMcpLive({ serverName: mcpName, url: mcpUrl, credentialRef: mcpCred }).then((res: any) => {
+                          if (res?.ok) { setMcpName(''); setMcpUrl(''); setMcpCred('') }
+                        })
                       },
                     }, t('bayAddMcpBtn')),
                   ),
-                  state.addFormError ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert' }, state.addFormError) : null,
+                  state.addFormError ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert', 'data-testid': 'mcp-add-error' }, state.addFormError) : null,
                 ),
               )
               : state.configTab === 'mapping'
@@ -315,7 +423,13 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                 : state.configTab === 'conflicts'
                   ? h('div', { className: 'dbt-bay-grid' },
                     h('div', { className: 'dbt-bay-card' },
-                      h('strong', null, t('bayConflictHeading')),
+                      h('div', { className: 'dbt-proposal-head' },
+                        h('strong', null, t('bayConflictHeading')),
+                        conflict
+                          ? h(Badge, { tone: conflict.origin === 'remote-cache' ? 'success' : 'neutral', 'data-testid': 'bay-conflict-origin' },
+                            conflict.origin === 'remote-cache' ? t('bayConflictSourceRemote') : t('bayConflictSourceWow'))
+                          : null,
+                      ),
                       conflict
                         ? [
                           h('p', { key: 'note', className: 'dbt-detail-note', style: { margin: '4px 0 8px' } }, conflict.conflictNote),

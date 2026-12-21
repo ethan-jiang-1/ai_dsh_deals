@@ -142,8 +142,8 @@ export function coverageSegments(value: any) {
 export function createUiPrimitives(React: any) {
   const h = React.createElement
 
-  function Badge({ tone = 'neutral', children }: any) {
-    return h('span', { className: 'dbt-tag', 'data-tone': tone }, children)
+  function Badge({ tone = 'neutral', children, ...rest }: any) {
+    return h('span', { className: 'dbt-tag', 'data-tone': tone, ...rest }, children)
   }
 
   function ConfidenceBadge({ value, t }: any) {

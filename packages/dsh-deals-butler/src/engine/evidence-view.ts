@@ -1,5 +1,6 @@
 import { loadTable } from './data.ts'
 import { createEvidenceChecker, readSourceFile } from './evidence.ts'
+import { readRemoteCachedEvidence } from './remote-cache.ts'
 import { TABLE_SPECS, xlsxFileOf } from './table-specs.ts'
 
 function failure(code: any, message: any) {
@@ -106,6 +107,10 @@ export async function readOriginalEvidence(rootDir: string, evidence: any): Prom
       text,
       ...(note === undefined ? {} : { note }),
     }
+  }
+
+  if (evidence.kind === 'remote-table' || evidence.kind === 'remote-document') {
+    return readRemoteCachedEvidence(rootDir, evidence)
   }
 
   return failure('EVIDENCE_KIND_UNSUPPORTED', `暂不支持打开该证据类型：${evidence.kind ?? '未知'}`)

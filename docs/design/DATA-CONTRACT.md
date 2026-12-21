@@ -114,7 +114,8 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 - **显式 `实体别名` 与 `l1Caps`：** 仅当别名条目 `confirmed: true` 且在有效实体集合中**唯一命中**时才解析；未确认条目忽略，多命中返回 `ambiguous` 绝不瞎猜。`scan.ts` 与 `health.ts` 通过 `loadHybridIntakeConfig()` 读取 `<rootDir>/数据源映射.json` 中可选的 `aliases` 与 `l1Caps` 并传入 `loadL1Sources()`；未配置 `l1Caps` 时保持既有本地 L1 行为不变。
 - **双平面标签与跨源冲突：** 已落入本地账本/缓存并经校验的源标 `hybrid-ledger`（「已入混合账本」）；会话临时直查标 `live-cloud-query`（「实时云端直查」，断网/离线模式灰化禁查并标缓存时间）。L0 冲突并列展示双方金额、阶段与差额，绝不静默覆盖或求平均。
 - **L1 拉取硬封顶（fail-closed）：** `enforceL1FetchCaps()` 默认限定 **近 30 天 / 单商机最多 5 段 / ≤2 MiB**；非法基准日、非法或日历不存在日期（如 `2026-02-31`）、未来日期及 `NaN`/负数/非有限 `byteLength` 一律过滤，`maxDays`/`maxSegmentsPerDeal`/`maxBytesPerDeal` 非法值回退默认上限。
-- **Host 摘要与指纹：** `/deals-butler/snapshot` 通过 `confineToDirectory()` 安全读取可选 `数据源映射.json` 与 `readonly-guard-policy.json`（仅对象 JSON 视为有效），附加只读 `hybridSources` 摘要，坏文件静默降级不阻塞首屏；两份文件均纳入 `computeLedgerSignature()` 的 16 位 SHA-256 指纹。
+- **Host 摘要与指纹：** `/deals-butler/snapshot` 通过 `confineToDirectory()` 安全读取可选 `数据源映射.json` 与 `readonly-guard-policy.json`（仅对象 JSON 视为有效），附加只读 `hybridSources` 摘要，坏文件静默降级不阻塞首屏；两份文件以及可选 `缓存/L0/商机表.csv` / `缓存/L0/来源元数据.json` 均纳入 `computeLedgerSignature()` 的 16 位 SHA-256 指纹。
+- **可选远端只读缓存（`缓存/L0/` 与 `缓存/L1/`）：** `src/engine/remote-cache.ts` 以只读、防符号链接/防穿越方式可选消费 `<rootDir>/缓存/L0/商机表.csv`、`缓存/L0/来源元数据.json` 与 `缓存/L1/*.md|*.txt`；与本地 `销售/商机表` 按纯 BigInt 整数分对账输出 `snapshot.remoteCache.conflicts`（并列展示本地 vs 远端金额/阶段/差额，绝不静默覆盖或求平均）与 SWR 状态；缺失时 `remoteCache.configured = false`，既有本地流程零回归。
 
 ### 当前不支持
 

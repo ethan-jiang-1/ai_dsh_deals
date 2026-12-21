@@ -125,11 +125,13 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
     const asOf = typeof params?.asOf === 'string' ? params.asOf : undefined
     const quarter = typeof params?.quarter === 'string' ? params.quarter : undefined
     const tabs: Array<{ id: string; label: string; content?: string }> = Array.isArray(params?.tabs) ? params.tabs : []
-    const remoteProvenance = params?.remoteProvenance && typeof params.remoteProvenance === 'object'
-      ? params.remoteProvenance
-      : null
     const [activeTabId, setActiveTabId] = useState(() => tabs[0]?.id ?? 'original')
     const [state, setState] = useState({ loading: false, data: null as any, error: null as any })
+    const remoteProvenance = params?.remoteProvenance && typeof params.remoteProvenance === 'object'
+      ? params.remoteProvenance
+      : (state.data?.provenanceHeader && typeof state.data.provenanceHeader === 'object'
+        ? state.data.provenanceHeader
+        : null)
 
     useEffect(() => {
       setActiveTabId(tabs[0]?.id ?? 'original')
@@ -189,6 +191,7 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
           remoteProvenance.readOnlyVerified ? h(Badge, { tone: 'success' }, t('readonly')) : null,
         ),
         remoteProvenance.untrustedExternal ? h('div', { className: 'dbt-ev-untrusted' }, t('evidenceUntrustedNote')) : null,
+        remoteProvenance.truncated ? h('div', { className: 'dbt-detail-note', 'data-testid': 'evidence-truncated-note' }, t('evidenceTruncatedNote')) : null,
         remoteProvenance.sourceUri && /^https?:\/\//.test(String(remoteProvenance.sourceUri))
           ? h('a', { className: 'dbt-ev-prov-link', href: String(remoteProvenance.sourceUri), target: '_blank', rel: 'noreferrer noopener' }, t('evidenceOpenSource'))
           : null,

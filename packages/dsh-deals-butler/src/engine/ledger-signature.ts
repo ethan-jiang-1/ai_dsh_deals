@@ -2,13 +2,15 @@
  * Single owner for deterministic read-only ledger signatures shared between
  * Host `/deals-butler/snapshot` and Tool `output.presentationMeta`.
  *
- * Hashes `asOf`, `quarter`, and the content digests of key table/rule files
- * so even same-day edits trigger a non-destructive drift warning in older
- * sessions without mutating historical messages.
+ * Hashes `asOf`, `quarter`, and the content digests of key table/rule/cache files
+ * strictly within `dataDir` containment (fail-closed on symlinks/escapes) so
+ * same-day edits trigger a non-destructive drift warning without leaking
+ * out-of-sandbox files.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { extname, join, posix, resolve } from 'node:path'
+import { isPathInside } from './safe-path.ts'
 
 const SIGNATURE_FILES = [
   '规则.json',
@@ -33,7 +35,94 @@ const SIGNATURE_FILES = [
   '原始资料/L1/来源状态.json',
   '数据源映射.json',
   'readonly-guard-policy.json',
+  '缓存/L0/商机表.csv',
+  '缓存/L0/来源元数据.json',
 ]
+
+const REMOTE_L1_DIR = '缓存/L1'
+const REMOTE_L1_EXTS = new Set(['.md', '.markdown', '.txt'])
+const MAX_REMOTE_L1_DEPTH = 2
+const MAX_REMOTE_L1_FILES = 50
+
+function hasSymlinkComponent(rootDir: string, relPath: string): boolean {
+  const parts = relPath.split('/').filter(Boolean)
+  let current = rootDir
+  for (const part of parts) {
+    current = join(current, part)
+    try {
+      const lst = lstatSync(current)
+      if (lst.isSymbolicLink()) return true
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+function hashContainedFile(hash: ReturnType<typeof createHash>, rootDir: string, realRoot: string, rel: string): void {
+  if (hasSymlinkComponent(rootDir, rel)) return
+  const abs = resolve(rootDir, rel)
+  try {
+    const lst = lstatSync(abs)
+    if (!lst.isFile() || lst.isSymbolicLink()) return
+    const realFile = realpathSync(abs)
+    if (!isPathInside(realRoot, realFile)) return
+    hash.update(`file=${rel}\0size=${lst.size}\0`)
+    if (lst.size <= 2 * 1024 * 1024) {
+      const body = readFileSync(realFile)
+      hash.update(body)
+    } else {
+      hash.update(`mtime=${lst.mtimeMs}`)
+    }
+    hash.update('\n')
+  } catch {
+    // Missing or unreadable optional file — skip cleanly without probing outside root
+  }
+}
+
+function collectRemoteL1Files(rootDir: string, realRoot: string): string[] {
+  const out: string[] = []
+  if (hasSymlinkComponent(rootDir, REMOTE_L1_DIR)) return out
+
+  function walk(relDir: string, depth: number): void {
+    if (depth > MAX_REMOTE_L1_DEPTH || out.length >= MAX_REMOTE_L1_FILES) return
+    const absDir = resolve(rootDir, relDir)
+    let lst
+    try {
+      lst = lstatSync(absDir)
+    } catch {
+      return
+    }
+    if (lst.isSymbolicLink() || !lst.isDirectory()) return
+    let realDir: string
+    try {
+      realDir = realpathSync(absDir)
+    } catch {
+      return
+    }
+    if (!isPathInside(realRoot, realDir)) return
+    let entries
+    try {
+      entries = readdirSync(realDir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of entries) {
+      if (out.length >= MAX_REMOTE_L1_FILES) break
+      if (entry.isSymbolicLink()) continue
+      const childRel = posix.join(relDir, entry.name)
+      if (entry.isDirectory()) {
+        walk(childRel, depth + 1)
+      } else if (entry.isFile() && REMOTE_L1_EXTS.has(extname(entry.name).toLowerCase())) {
+        out.push(childRel)
+      }
+    }
+  }
+
+  walk(REMOTE_L1_DIR, 0)
+  return out
+}
 
 export function computeLedgerSignature(
   dataDir: string,
@@ -41,23 +130,17 @@ export function computeLedgerSignature(
 ): string {
   const hash = createHash('sha256')
   hash.update(`v1\0asOf=${String(meta.asOf ?? '')}\0quarter=${String(meta.quarter ?? '')}\n`)
+  let realRoot: string
+  try {
+    realRoot = realpathSync(dataDir)
+  } catch {
+    return hash.digest('hex').slice(0, 16)
+  }
   for (const rel of SIGNATURE_FILES) {
-    const abs = resolve(dataDir, rel)
-    try {
-      if (!existsSync(abs)) continue
-      const st = statSync(abs)
-      if (!st.isFile()) continue
-      hash.update(`file=${rel}\0size=${st.size}\0`)
-      if (st.size <= 2 * 1024 * 1024) {
-        const body = readFileSync(abs)
-        hash.update(body)
-      } else {
-        hash.update(`mtime=${st.mtimeMs}`)
-      }
-      hash.update('\n')
-    } catch {
-      hash.update(`unreadable=${rel}\n`)
-    }
+    hashContainedFile(hash, dataDir, realRoot, rel)
+  }
+  for (const rel of collectRemoteL1Files(dataDir, realRoot)) {
+    hashContainedFile(hash, dataDir, realRoot, rel)
   }
   return hash.digest('hex').slice(0, 16)
 }

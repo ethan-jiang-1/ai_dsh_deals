@@ -10,17 +10,19 @@ opened: 2026-12-21
 **问题与期望结果：** [Issue 02（Layer A）](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 已完成只读防火墙加固、混合账本纯内核、Layer 2/3 双视角界面与 21 项零黑话门禁，但 2026-12-21 实码审计确认：真实远端 RPC 接线、运行时远端账本采证与按户授权的 Layer B 试点尚未实现。本卡用于显式跟踪剩余范围，避免活跃研究题在 `0` 张活跃卡状态下悬空。
 
 **当前情况：**
-- **已落地（Layer A，见已归档 [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)）：** `guard-policy.ts` 只读防火墙加固、默认 `dsh-mcp-client`（`maxInstructionBytes: 1`）、`connector-mapping.ts` 映射/冲突仲裁/SWR、`l1.ts` 中的 `resolveEntityAlias` 与 `enforceL1FetchCaps`、`host/index.ts` 读取 `数据源映射.json`、31 个官方 slot、Layer 2/3 界面与红队测试。
-- **未落地（2026-12-21 实码审计证据）：**
-  1. `packages/dsh-deals-butler/src/client/` 对 `remote.connectors`、`remote.mcpManager` 与 `connector.account` 的引用为 **0 处**：[connector-intake-view.ts](../../packages/dsh-deals-butler/src/client/connector-intake-view.ts)、[config-bay-view.ts](../../packages/dsh-deals-butler/src/client/config-bay-view.ts) 与 [connector-model.ts](../../packages/dsh-deals-butler/src/client/connector-model.ts) 对 5 个常见办公软件、自定义 MCP `probe()` 与 AI 代配确认仍运行在内存态干跑，未接真实 DSH 远端 RPC 与持久化 overlay/凭据流程。
-  2. 运行时引擎与 Host 链路尚未接通真实远端数据流：[scan.ts](../../packages/dsh-deals-butler/src/engine/scan.ts) 与 [health.ts](../../packages/dsh-deals-butler/src/engine/health.ts) 尚未消费真实远端 `aliases` / `caps` 与 `缓存/L0/` 远端拉取落盘；[host/index.ts](../../packages/dsh-deals-butler/src/host/index.ts) 尚未将远端原文接入 `/deals-butler/evidence` 的 `provenanceHeader` 完整证据链。
-  3. Layer B 按户授权交付物全部未实施：Tier 1 腾讯文档 Hosted MCP OAuth 与 1 个真实只读 CRM/财务 MCP 试点、Tier 2（飞书/企微/钉钉/腾讯会议）受控只读 MCP 包装（绝不开裸 `bash`）、真实远端 LLM 驱动的隔离版 AI 代配顾问多轮验证、受控 `presets/deals.patch.yml`/profile/凭据写入，以及非信任远端源启用 `schedule` 前的 Prompt Injection 安全评审。
+- **已落地（Layer A + Phase B1 + V6.1 配置中心）：**
+  - Layer A（[Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)）：`guard-policy.ts` 只读防火墙加固、默认 `dsh-mcp-client`（`maxInstructionBytes: 1`）、`connector-mapping.ts` 映射/冲突仲裁/SWR、`l1.ts` 别名与封顶内核及红队测试。
+  - Phase B1（[Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md)）：`engine/data.ts` 异构商机表读表、`scan.ts`/`health.ts` 消费 `aliases`/`l1Caps`、`ledger-signature.ts` 纳入映射与策略指纹、`host/index.ts` 输出 `hybridSources`，客户端严格注入 `remote.pluginManager`/`remote.connectors`/`remote.mcpManager`。
+  - V6.1 配置中心（[V6.1 全幅配置中心](../_archived/settled_issues/2026-12-21-v6-1-fullwidth-workspace-config-hub.md)）：Layer 2/3 UI 已整合进独立壳全幅 4 Tab 主面板 `deals-config-hub`（Tab 1 常用资料接入 / Tab 4 高级与 AI 代配）。
+  - Phase B1.5（[Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)）：`deals-config-hub` 按钮全线接入真实 DSH `saveServer`/`removeServer`/`setServerEnabled`/`probe`/`connectorAccounts`、`engine/remote-cache.ts` 受控只读消费 `缓存/L0/` 与 `缓存/L1/` 及真实跨源 BigInt 冲突、`/deals-butler/evidence` 返回带 32 KiB 截断的 `provenanceHeader`，并通过本地只读 Mock MCP Server 隔离 harness 端到端探针 `pnpm probe:connector`（两轮对抗终审 `PASS`）。
+- **本卡保留未落地（Phase B2 — 按户授权与外部企业试点）：**
+  - Tier 1 腾讯文档 Hosted MCP OAuth 与 1 个真实只读 CRM/财务 MCP 试点、Tier 2（飞书/企微/钉钉/腾讯会议）受控只读 MCP 包装（绝不开裸 `bash`）、真实远端 LLM 驱动的隔离版 AI 代配顾问多轮验证、受控 `presets/deals.patch.yml`/profile/凭据写入，以及非信任远端源启用 `schedule` 前的 Prompt Injection 安全评审。
 
 **未决问题：**
-- 是否把「无需企业 OAuth 即可完成的运行态真实接线（Phase B1）」拆出单独排期落地，还是等首家真实租户凭据就绪后与 Layer B 试点（Phase B2）一起推进？
-- 推进优先级上，是优先处理本卡 Phase B1，还是先推进 V6（按单子性质驱动的动态呈现引擎）？
+- 首家真实租户试点选定的外部账号/只读 MCP 端点清单（仅 Tier 1 腾讯文档 + 1 个只读 MCP，还是包含 Tier 2 受控只读包装）？
+- 是否授权修改 `presets/deals.patch.yml`（及是否允许单独新增物理隔离的「AI 配置助手」preset）？
 
-**下一步：** 2026-12-21 已按用户授权将无需企业 OAuth 凭据的 **Phase B1** 拆出至 [2026-12-21-connector-layer-b-phase-b1-live-wiring.md](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) 并已全部落地归档（见 [架构 Note](../../notes/implemented/architecture/2026-12-21-connector-phase-b1-live-wiring.md)）；本卡保留 **Phase B2**（真实企业 OAuth 试点、受控 `presets/deals.patch.yml`/profile 写入与远端 `schedule` Prompt Injection 评审）继续 `等人拍板` 按户授权。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
+**下一步：** 2026-12-21 已按用户授权依次拆出并全部落地归档 **Phase B1** 与 **Phase B1.5**（焊实无外部企业 OAuth 门槛的端到端运行态闭环，见 [Phase B1.5 架构 Note](../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md)）；本卡继续保留 **Phase B2**（真实企业 OAuth 试点、受控 `presets/deals.patch.yml`/profile 写入与远端 `schedule` Prompt Injection 评审）处于 `等人拍板`。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
 
 ## 已知与未决
 

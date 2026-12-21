@@ -25,7 +25,7 @@
 | OP-04 | [隐私、权限与边界](../operations/OPERATIONS.md#隐私权限与边界) | Host 路由 owner-only；数据目录共有默认；通用读取边界由 guard 固定 | [host-route.test.ts](../../tests/host/host-route.test.ts)、[read-boundary.tooling.test.ts](../../tests/tools/read-boundary.tooling.test.ts) | — |
 | OP-05 | [卸载与回退](../operations/OPERATIONS.md#卸载与回退) | 卸载/重载后 route、locale、slot 不残留；数据目录与周快照不被删 | [route-lifecycle.host.test.ts](../../tests/host/route-lifecycle.host.test.ts)、[client-module.test.ts](../../tests/client/client-module.test.ts) | route/slot 生命周期有测试；数据目录与周快照不被删尚未有机器断言，属未覆盖 |
 | AR-03 | [仓库与包结构](../design/ARCHITECTURE.md#仓库与包结构) | 当前验证 DSH 只有一个机器可读源；包清单、probe engines 与文档同步；source 打包先 build | [dsh-version.contract.test.ts](../../tests/checks/dsh-version.contract.test.ts)、[package-manifest.contract.test.ts](../../tests/checks/package-manifest.contract.test.ts) | — |
-| AR-05 | [同一事实一个 owner](../design/ARCHITECTURE.md#同一事实一个-owner) | 同一事实只由一个 engine helper 推导；新出口复用或加跨出口等价断言（含 `ledgerSignature`、`dealsMatter`、`dealsCanvas`、6 类单型经济算子与跨出口待办计数一致性） | [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)、[projection-coverage.contract.test.ts](../../tests/engine/projection-coverage.contract.test.ts)、[quote-core.contract.test.ts](../../tests/engine/quote-core.contract.test.ts)、[deal-economics.contract.test.ts](../../tests/engine/deal-economics.contract.test.ts)、[customization-ports.contract.test.ts](../../tests/engine/customization-ports.contract.test.ts)、[seven-gaps-core.contract.test.ts](../../tests/engine/seven-gaps-core.contract.test.ts)、[session-matter.contract.test.ts](../../tests/engine/session-matter.contract.test.ts)、[session-fusion.client.test.ts](../../tests/client/session-fusion.client.test.ts) | — |
+| AR-05 | [同一事实一个 owner](../design/ARCHITECTURE.md#同一事实一个-owner) | 同一事实只由一个 engine helper 推导；新出口复用或加跨出口等价断言（含 `ledgerSignature`、`dealsMatter`、`dealsCanvas`、6 类单型经济算子、`remote-cache.ts` 与跨出口待办计数一致性） | [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)、[projection-coverage.contract.test.ts](../../tests/engine/projection-coverage.contract.test.ts)、[quote-core.contract.test.ts](../../tests/engine/quote-core.contract.test.ts)、[deal-economics.contract.test.ts](../../tests/engine/deal-economics.contract.test.ts)、[customization-ports.contract.test.ts](../../tests/engine/customization-ports.contract.test.ts)、[seven-gaps-core.contract.test.ts](../../tests/engine/seven-gaps-core.contract.test.ts)、[session-matter.contract.test.ts](../../tests/engine/session-matter.contract.test.ts)、[session-fusion.client.test.ts](../../tests/client/session-fusion.client.test.ts)、[remote-cache-and-provenance.contract.test.ts](../../tests/engine/remote-cache-and-provenance.contract.test.ts) | — |
 | AR-04 | [模型与代码的分工](../design/ARCHITECTURE.md#模型与代码的分工) | 真实模型是否遵守 persona/skill 措辞、能否拒绝提示注入 | 未覆盖 | 只能由真实「生意管家」会话观察；keyless 测试不能证明模型行为 |
 | OP-06 | [每天怎么用](../operations/OPERATIONS.md#每天怎么用) | 视觉/可用性、浅色/窄屏/键盘焦点 | 未覆盖 | 人工浏览器检查单；`probe:page` 只证明页面能打开并渲染 |
 | DC-08 | [输入格式](../design/DATA-CONTRACT.md#输入格式) | 真实老板数据/工作簿、真实外部来源授权 | 未覆盖 | 当前夹具是合成的；真实数据未提供 |
@@ -51,9 +51,9 @@
 
 ```json contract-map-fingerprints
 {
-  "docs/design/DATA-CONTRACT.md": "eca8a9d08035814980694b29ea2e79edc8a0565b76ce6d28f92d83db36f92112",
-  "docs/design/EVIDENCE.md": "f3d7126b4966f6eb2d5dce7a61a5fe78dae45b3db3ccc28198dbc48bd2030723",
-  "docs/design/ARCHITECTURE.md": "7f8480aede9f5363280e2e3953e500916f6ccfd2b25b80b301a971569b4dcd0a",
+  "docs/design/DATA-CONTRACT.md": "6c5766005e263bc6829f7db17683b0841fb027d2a58de424dbad5efd71af3c6a",
+  "docs/design/EVIDENCE.md": "00bc44957c8ba9215ec4c5ea057798901e9a970276952cfbce63d522fe3f5cb0",
+  "docs/design/ARCHITECTURE.md": "3023964e8038ff92b2f7db5740c3844ad7650ba7f6b1ad75bb688d58d48b44c8",
   "docs/operations/OPERATIONS.md": "2035f63abac8b4e7c8cae2754b157370268c0268dd13d5569b0c63514607690a"
 }
 ```

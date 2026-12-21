@@ -26,6 +26,7 @@
     "probe:page:states": "pnpm build && node probes/page-states.ts",
     "probe:page:inspect": "pnpm build && node probes/page-inspect.ts",
     "probe:v2": "pnpm build && node probes/v2-page-e2e.ts",
+    "probe:connector": "pnpm build && node probes/connector-live-e2e.ts",
     "probe:overlay": "pnpm build && node probes/overlay-dump-smoke.ts",
     "check": "pnpm typecheck && pnpm test && pnpm verify && pnpm gate:negative",
     "check:runtime": "pnpm probe:harness && pnpm probe:page && pnpm probe:page:states && pnpm probe:v2 && pnpm probe:overlay && pnpm probe:schedule",

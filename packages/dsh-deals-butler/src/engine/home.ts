@@ -4,6 +4,7 @@ import { runHealth } from './health.ts'
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from './quote-core.ts'
 import { runOverview } from './overview.ts'
 import { runQuotes } from './quote.ts'
+import { loadRemoteCache } from './remote-cache.ts'
 import { loadRules } from './rules.ts'
 
 export { EVIDENCE_ID_PATTERN, decorateEvidenceIds, evidenceIdOf }
@@ -293,6 +294,10 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     runQuotes(rootDir, { asOf, ...(options.quoteId === undefined ? {} : { quoteId: options.quoteId }) }),
     loadL1Freshness(rootDir, asOf),
   ])
+  const remoteCache = await loadRemoteCache(rootDir, {
+    asOf,
+    localOpportunities: Array.isArray(health?.opportunities) ? health.opportunities : [],
+  })
   const snapshot: any = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -303,6 +308,7 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     effectiveRules: loadedRules.rules,
     rulesOverrides: loadedRules.overrides ?? {},
     freshness,
+    remoteCache,
     overview,
     health,
     quotes,

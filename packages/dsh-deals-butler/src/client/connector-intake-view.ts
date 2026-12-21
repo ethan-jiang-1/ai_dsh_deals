@@ -76,7 +76,13 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
                 type: 'button',
                 className: `dbt-btn${isConn ? '' : ' dbt-btn-primary'}`,
                 'data-testid': `intake-toggle-${app.id}`,
-                onClick: () => connectorStore.toggleOfficialConnect(app.id),
+                onClick: () => {
+                  if (app.bundleStatus === 'installed' || app.bundleStatus === 'enabled') {
+                    void connectorStore.toggleOfficialConnectLive(app.id)
+                  } else {
+                    connectorStore.toggleOfficialConnect(app.id)
+                  }
+                },
               }, btnLabel),
             )
           }),

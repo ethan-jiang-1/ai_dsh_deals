@@ -91,9 +91,17 @@ export interface CustomMcpItem {
   url?: string
   credentialRef?: string
   command?: string
+  inherited?: boolean
   phase: ConnectorPhase
   enabledForTurn: boolean
   tools: Array<{ name: string; description: string }>
+}
+
+export interface ConnectorAccountSummary {
+  readonly key: string
+  readonly packageName?: string
+  readonly signedIn: boolean
+  readonly label?: string
 }
 
 export interface AiConciergeMessage {
@@ -180,8 +188,11 @@ export interface ConnectorOverlayState {
   rpcStatus: ConnectorRpcStatus
   rpcError: string | null
   remoteRevision: string
+  connectorsServiceLive: boolean
+  canEnableConnectorsBundle: boolean
   hybridSources: HybridSourcesSummary | null
   probeStates: Record<string, McpProbeResult>
+  accounts: Record<string, ConnectorAccountSummary>
 }
 
 const DEFAULT_SAMPLE_HEADERS = ['项目编号', '单子叫啥', '金额（万元）', '进度', '客户名称']
@@ -352,8 +363,11 @@ function initialState(): ConnectorOverlayState {
     rpcStatus: 'idle',
     rpcError: null,
     remoteRevision: '',
+    connectorsServiceLive: false,
+    canEnableConnectorsBundle: false,
     hybridSources: null,
     probeStates: {},
+    accounts: {},
   }
 }
 
@@ -495,19 +509,21 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
     },
   ]
 
+  const httpsOverlayServers = serverEntries
+    .filter((s) => s.transport === 'streamable-http' && s.url && /^https:\/\//i.test(s.url))
+    .map((s) => ({
+      transport: 'streamable-http' as const,
+      serverName: s.serverName,
+      url: s.url!,
+      ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
+    }))
+
   const yamlRes = generateCordisOverlayYaml({
     provider: 'deepseek',
     model: 'deepseek-chat',
     apiKeyEnv: 'DEEPSEEK_API_KEY',
     mcpRowMode: 'mcp-client',
-    mcpServers: serverEntries
-      .filter((s) => s.transport === 'streamable-http' && s.url)
-      .map((s) => ({
-        transport: 'streamable-http' as const,
-        serverName: s.serverName,
-        url: s.url!,
-        ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
-      })),
+    mcpServers: httpsOverlayServers,
   })
 
   return {
@@ -519,6 +535,34 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
 }
 
 export function buildRealConflict(snapshot: any, preference: 'prefer-newer-verified' | 'prefer-local') {
+  const remoteConflict = Array.isArray(snapshot?.remoteCache?.conflicts)
+    ? snapshot.remoteCache.conflicts.find((c: any) =>
+      c && typeof c.dealId === 'string'
+      && typeof c.localSource?.amountCents === 'number' && Number.isSafeInteger(c.localSource.amountCents)
+      && typeof c.remoteSource?.amountCents === 'number' && Number.isSafeInteger(c.remoteSource.amountCents))
+    : null
+  if (remoteConflict) {
+    const arb = arbitrateL0Conflict({
+      id: String(remoteConflict.id ?? `conflict-remote-${remoteConflict.dealId}`),
+      dealId: String(remoteConflict.dealId),
+      dealName: String(remoteConflict.dealName ?? remoteConflict.dealId),
+      localSource: {
+        label: String(remoteConflict.localSource.label ?? '本机表格'),
+        amountCents: BigInt(remoteConflict.localSource.amountCents),
+        stage: String(remoteConflict.localSource.stage ?? ''),
+        updatedAt: String(remoteConflict.localSource.updatedAt ?? snapshot?.asOf ?? '—'),
+      },
+      remoteSource: {
+        label: String(remoteConflict.remoteSource.label ?? '远端只读缓存'),
+        amountCents: BigInt(remoteConflict.remoteSource.amountCents),
+        stage: String(remoteConflict.remoteSource.stage ?? ''),
+        updatedAt: String(remoteConflict.remoteSource.updatedAt ?? '—'),
+        verified: remoteConflict.remoteSource.verified !== false,
+      },
+      preference,
+    })
+    return { ...arb, origin: 'remote-cache' as const }
+  }
   const wow = snapshot?.overview?.weekOverWeek?.changes?.find((c: any) =>
     c?.opportunityId === 'OPP-1101'
     && typeof c?.fromCents === 'number' && Number.isSafeInteger(c.fromCents)
@@ -527,7 +571,7 @@ export function buildRealConflict(snapshot: any, preference: 'prefer-newer-verif
   const fromCents = BigInt(wow.fromCents)
   const toCents = BigInt(wow.toCents)
   if (fromCents === toCents) return null
-  return arbitrateL0Conflict({
+  const arb = arbitrateL0Conflict({
     id: `conflict-${wow.opportunityId}`,
     dealId: String(wow.opportunityId),
     dealName: String(wow.name ?? wow.opportunityId),
@@ -535,6 +579,7 @@ export function buildRealConflict(snapshot: any, preference: 'prefer-newer-verif
     remoteSource: { label: '公司销售系统', amountCents: toCents, stage: String(wow.toStage ?? '商务谈判'), updatedAt: String(snapshot?.asOf ?? '—'), verified: true },
     preference,
   })
+  return { ...arb, origin: 'week-over-week' as const }
 }
 
 export function createConnectorOverlayStore(fusionStore: any) {
@@ -658,7 +703,8 @@ export function createConnectorOverlayStore(fusionStore: any) {
     pluginManager: any
     connectors: any
     mcpManager: any
-  } = { pluginManager: null, connectors: null, mcpManager: null }
+    connectorAccounts: any
+  } = { pluginManager: null, connectors: null, mcpManager: null, connectorAccounts: null }
   let remoteScopeDisposers: Array<() => void> = []
   let lastSyncedShellMode: 'standalone' | 'shared' | null = null
   let lastHybridKey = ''
@@ -718,6 +764,48 @@ export function createConnectorOverlayStore(fusionStore: any) {
 
   const userToggledIds = new Set<string>()
   let syncInFlight: Promise<void> | null = null
+  let syncQueued = false
+
+  function extractLocalizedText(value: unknown): string | undefined {
+    if (typeof value === 'string') {
+      const trimmed = value.trim()
+      return trimmed === '' ? undefined : trimmed
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const obj = value as Record<string, unknown>
+      for (const k of ['zh', 'zh-CN', 'en']) {
+        if (typeof obj[k] === 'string' && obj[k].trim() !== '') return obj[k].trim()
+      }
+      for (const v of Object.values(obj)) {
+        if (typeof v === 'string' && v.trim() !== '') return v.trim()
+      }
+    }
+    return undefined
+  }
+
+  async function readFirstStreamFrame(iterable: any, ctrl: AbortController | undefined, timeoutMs = 4000): Promise<any> {
+    const iter = iterable?.[Symbol.asyncIterator]?.()
+    if (!iter || typeof iter.next !== 'function') {
+      try { iterable?.dispose?.() } catch { /* noop */ }
+      return null
+    }
+    let timer: any = null
+    try {
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          try { ctrl?.abort() } catch { /* noop */ }
+          reject(new Error('stream timeout'))
+        }, timeoutMs)
+      })
+      const first = await Promise.race([iter.next(), timeoutPromise])
+      return first?.value?.value ?? first?.value ?? null
+    } finally {
+      if (timer !== null) clearTimeout(timer)
+      try { ctrl?.abort() } catch { /* noop */ }
+      try { iterable?.dispose?.() } catch { /* noop */ }
+      try { void iter.return?.() } catch { /* noop */ }
+    }
+  }
 
   const api = {
     getSnapshot: () => state,
@@ -733,8 +821,12 @@ export function createConnectorOverlayStore(fusionStore: any) {
       remoteServices.pluginManager = null
       remoteServices.connectors = null
       remoteServices.mcpManager = null
+      remoteServices.connectorAccounts = null
       if (!ctx || typeof ctx.inject !== 'function') return
-      const mountRemote = (serviceKey: 'remote.pluginManager' | 'remote.connectors' | 'remote.mcpManager', field: 'pluginManager' | 'connectors' | 'mcpManager') => {
+      const mountRemote = (
+        serviceKey: 'remote.pluginManager' | 'remote.connectors' | 'remote.mcpManager' | 'remote.connectorAccounts',
+        field: 'pluginManager' | 'connectors' | 'mcpManager' | 'connectorAccounts',
+      ) => {
         try {
           const handle = ctx.inject([serviceKey], (scope: any) => {
             let svc: any = null
@@ -744,8 +836,25 @@ export function createConnectorOverlayStore(fusionStore: any) {
               svc = null
             }
             remoteServices[field] = svc
+            const nextConnectorsLive = Boolean(remoteServices.connectors)
+            const nextCanEnable = Boolean(!remoteServices.connectors && typeof remoteServices.pluginManager?.setBundleEnabled === 'function')
+            if (nextConnectorsLive !== state.connectorsServiceLive || nextCanEnable !== state.canEnableConnectorsBundle) {
+              state = { ...state, connectorsServiceLive: nextConnectorsLive, canEnableConnectorsBundle: nextCanEnable }
+              emit()
+            }
+            if (field === 'connectors' && svc && state.rpcStatus !== 'idle') {
+              void api.syncRemoteRuntime()
+            }
             const cleanup = () => {
-              if (remoteServices[field] === svc) remoteServices[field] = null
+              if (remoteServices[field] === svc) {
+                remoteServices[field] = null
+                const afterLive = Boolean(remoteServices.connectors)
+                const afterCanEnable = Boolean(!remoteServices.connectors && typeof remoteServices.pluginManager?.setBundleEnabled === 'function')
+                if (afterLive !== state.connectorsServiceLive || afterCanEnable !== state.canEnableConnectorsBundle) {
+                  state = { ...state, connectorsServiceLive: afterLive, canEnableConnectorsBundle: afterCanEnable }
+                  emit()
+                }
+              }
             }
             if (typeof scope?.effect === 'function') {
               scope.effect(() => cleanup, `deals-butler: ${serviceKey}`)
@@ -764,6 +873,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
       mountRemote('remote.pluginManager', 'pluginManager')
       mountRemote('remote.connectors', 'connectors')
       mountRemote('remote.mcpManager', 'mcpManager')
+      mountRemote('remote.connectorAccounts', 'connectorAccounts')
       if (typeof ctx.effect === 'function') {
         ctx.effect(() => () => {
           for (const dispose of remoteScopeDisposers.splice(0)) {
@@ -772,6 +882,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
           remoteServices.pluginManager = null
           remoteServices.connectors = null
           remoteServices.mcpManager = null
+          remoteServices.connectorAccounts = null
         }, 'deals-butler: connector remote scopes')
       }
     },
@@ -783,13 +894,23 @@ export function createConnectorOverlayStore(fusionStore: any) {
       syncSeamExtensions(false)
     },
     async syncRemoteRuntime(): Promise<void> {
-      if (syncInFlight) return syncInFlight
+      if (syncInFlight) {
+        syncQueued = true
+        return syncInFlight
+      }
       const run = async () => {
         hydrateFromHostSnapshot(fusionStore?.getSnapshot?.())
         const pm = remoteServices.pluginManager
         const conns = remoteServices.connectors
-        if (!pm && !conns) {
-          state = { ...state, rpcStatus: 'unavailable', rpcError: null }
+        const accts = remoteServices.connectorAccounts
+        if (!pm && !conns && !accts) {
+          state = {
+            ...state,
+            rpcStatus: 'unavailable',
+            rpcError: null,
+            connectorsServiceLive: false,
+            canEnableConnectorsBundle: false,
+          }
           emit()
           return
         }
@@ -829,41 +950,41 @@ export function createConnectorOverlayStore(fusionStore: any) {
           }
         }
 
-        const mapRemoteServerRows = (rows: any[]): CustomMcpItem[] => rows.map((srv) => {
-          const raw = srv?.raw && typeof srv.raw === 'object' ? srv.raw : {}
-          const transport = (srv?.transport ?? raw?.transport) === 'stdio' ? 'stdio' : 'streamable-http'
-          const url = typeof srv?.url === 'string' ? srv.url : (typeof raw?.url === 'string' ? raw.url : undefined)
-          const isOff = srv?.state === 'off' || srv?.state === 'failed' || srv?.enabled === false
-          return {
-            id: String(srv?.id ?? `custom-${srv?.name ?? 'mcp'}`),
-            serverName: String(srv?.name ?? srv?.id ?? 'mcp'),
-            displayName: String(srv?.name ?? srv?.id ?? 'mcp'),
-            transport,
-            ...(url ? { url } : {}),
-            phase: isOff ? 'disconnected' : 'connected',
-            enabledForTurn: !isOff,
-            tools: [],
-          }
-        })
+        const mapRemoteServerRows = (rows: any[]): CustomMcpItem[] => {
+          const prevByName = new Map(state.custom.map((item) => [item.serverName, item]))
+          return rows.map((srv) => {
+            const raw = srv?.raw && typeof srv.raw === 'object' ? srv.raw : {}
+            const transport = (srv?.transport ?? raw?.transport) === 'stdio' ? 'stdio' : 'streamable-http'
+            const url = typeof srv?.url === 'string' ? srv.url : (typeof raw?.url === 'string' ? raw.url : undefined)
+            const isOff = srv?.state === 'off' || srv?.state === 'failed' || srv?.enabled === false
+            const serverName = String(srv?.name ?? srv?.id ?? 'mcp')
+            const prev = prevByName.get(serverName)
+            return {
+              id: String(srv?.id ?? `custom-${serverName}`),
+              serverName,
+              displayName: serverName,
+              transport,
+              ...(url ? { url } : {}),
+              inherited: Boolean(srv?.inherited),
+              phase: isOff ? 'disconnected' : 'connected',
+              enabledForTurn: !isOff,
+              tools: prev?.tools ?? [],
+            }
+          })
+        }
 
         if (typeof conns?.watchServers === 'function') {
           const ctrl = typeof AbortController === 'function' ? new AbortController() : undefined
           try {
-            const iterable = conns.watchServers(ctrl?.signal)
-            const iter = iterable?.[Symbol.asyncIterator]?.()
-            if (iter && typeof iter.next === 'function') {
-              const first = await iter.next()
-              ctrl?.abort()
-              const rawVal = first?.value?.value ?? first?.value
-              if (rawVal && rawVal.available) {
-                anyOk = true
-                const nextRevision = String(rawVal.revision ?? '')
-                const remoteCustom = mapRemoteServerRows(Array.isArray(rawVal.servers) ? rawVal.servers : [])
-                state = {
-                  ...state,
-                  remoteRevision: nextRevision,
-                  custom: remoteCustom.length > 0 ? remoteCustom : state.custom,
-                }
+            const rawVal = await readFirstStreamFrame(conns.watchServers(ctrl?.signal), ctrl)
+            if (rawVal && rawVal.available) {
+              anyOk = true
+              const nextRevision = String(rawVal.revision ?? '')
+              const remoteCustom = mapRemoteServerRows(Array.isArray(rawVal.servers) ? rawVal.servers : [])
+              state = {
+                ...state,
+                remoteRevision: nextRevision,
+                custom: remoteCustom,
               }
             }
           } catch (err) {
@@ -881,7 +1002,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
               state = {
                 ...state,
                 remoteRevision: nextRevision,
-                custom: remoteCustom.length > 0 ? remoteCustom : state.custom,
+                custom: remoteCustom,
               }
             } else if (answer && !answer.ok) {
               rpcError = rpcError ?? String(answer.error?.message ?? 'listServers failed')
@@ -891,14 +1012,54 @@ export function createConnectorOverlayStore(fusionStore: any) {
           }
         }
 
+        if (typeof accts?.watch === 'function') {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : undefined
+          try {
+            const rawVal = await readFirstStreamFrame(accts.watch(ctrl?.signal), ctrl)
+            const list: any[] = Array.isArray(rawVal?.accounts) ? rawVal.accounts : []
+            if (rawVal && Array.isArray(rawVal.accounts)) {
+              anyOk = true
+              const nextAccounts: Record<string, ConnectorAccountSummary> = {}
+              for (const entry of list) {
+                const key = String(entry?.packageName ?? entry?.key ?? '').trim()
+                if (key === '') continue
+                // Real DSH 0.3.0-rc.4 ConnectorAccountEntry wire contract: display.phase + LocalizedText
+                const signedIn = entry?.display?.phase === 'connected'
+                const label = extractLocalizedText(entry?.display?.badge)
+                  ?? extractLocalizedText(entry?.display?.detail)
+                  ?? extractLocalizedText(entry?.display?.status)
+                nextAccounts[key] = {
+                  key: String(entry?.key ?? key),
+                  ...(typeof entry?.packageName === 'string' ? { packageName: entry.packageName } : {}),
+                  signedIn,
+                  ...(label ? { label } : {}),
+                }
+              }
+              state = { ...state, accounts: nextAccounts }
+            }
+          } catch (err) {
+            if ((err as any)?.name !== 'AbortError') {
+              rpcError = rpcError ?? (err instanceof Error ? err.message : String(err))
+            }
+          }
+        }
+
         state = {
           ...state,
           rpcStatus: anyOk ? 'live' : (rpcError ? 'error' : 'unavailable'),
           rpcError,
+          connectorsServiceLive: Boolean(remoteServices.connectors),
+          canEnableConnectorsBundle: Boolean(!remoteServices.connectors && typeof remoteServices.pluginManager?.setBundleEnabled === 'function'),
         }
         emit()
       }
-      syncInFlight = run().finally(() => { syncInFlight = null })
+      syncInFlight = run().finally(() => {
+        syncInFlight = null
+        if (syncQueued) {
+          syncQueued = false
+          void api.syncRemoteRuntime()
+        }
+      })
       return syncInFlight
     },
     async probeCustomMcp(serverName: string): Promise<McpProbeResult> {
@@ -911,21 +1072,35 @@ export function createConnectorOverlayStore(fusionStore: any) {
       }
       state = { ...state, probeStates: { ...state.probeStates, [serverName]: { status: 'running' } } }
       emit()
+      const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+      let probeTimer: any = null
       try {
-        const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+        probeTimer = setTimeout(() => { try { controller?.abort() } catch { /* noop */ } }, 15000)
         const answer = await mcpMgr.probe(serverName, controller?.signal)
         let res: McpProbeResult
+        let probedToolNames: string[] | null = null
         if (!answer?.ok) {
           res = { status: 'failed', message: String(answer?.error?.message ?? 'probe failed') }
         } else if (answer.value && answer.value.ok === false) {
           res = { status: 'failed', message: String(answer.value.message ?? answer.value.stage ?? 'probe failed') }
         } else {
-          const toolCount = Array.isArray(answer.value?.toolNames)
-            ? answer.value.toolNames.length
+          if (Array.isArray(answer.value?.toolNames)) {
+            probedToolNames = answer.value.toolNames.map((n: unknown) => String(n)).filter((n: string) => n.trim() !== '')
+          }
+          const toolCount = probedToolNames !== null
+            ? probedToolNames.length
             : Number(answer.value?.tools ?? 0)
           res = { status: 'passed', tools: toolCount, truncated: Boolean(answer.value?.truncated) }
         }
-        state = { ...state, probeStates: { ...state.probeStates, [serverName]: res } }
+        state = {
+          ...state,
+          probeStates: { ...state.probeStates, [serverName]: res },
+          ...(probedToolNames !== null ? {
+            custom: state.custom.map((item) => (item.serverName === serverName
+              ? { ...item, tools: probedToolNames!.map((name) => ({ name, description: 'Probed via DSH mcpManager' })) }
+              : item)),
+          } : {}),
+        }
         emit()
         return res
       } catch (err) {
@@ -933,6 +1108,8 @@ export function createConnectorOverlayStore(fusionStore: any) {
         state = { ...state, probeStates: { ...state.probeStates, [serverName]: res } }
         emit()
         return res
+      } finally {
+        if (probeTimer !== null) clearTimeout(probeTimer)
       }
     },
     async toggleOfficialConnectLive(id: string, packageName?: string): Promise<{ ok: boolean; reason?: string }> {
@@ -947,8 +1124,9 @@ export function createConnectorOverlayStore(fusionStore: any) {
       if (canUseLiveRpc && pkg) {
         try {
           const answer = await pm.setBundleEnabled(pkg, nextEnabled)
-          if (!answer?.ok || answer.value?.application === 'failed') {
-            const reason = String(answer?.error?.message ?? 'setBundleEnabled refused')
+          const appStatus = answer?.value?.application
+          if (!answer?.ok || appStatus === 'failed' || appStatus === 'overridden' || appStatus === 'cancelled') {
+            const reason = String(answer?.error?.message ?? answer?.value?.error?.diagnostic ?? `setBundleEnabled ${appStatus ?? 'refused'}`)
             state = { ...state, rpcError: reason }
             emit()
             return { ok: false, reason }
@@ -970,6 +1148,253 @@ export function createConnectorOverlayStore(fusionStore: any) {
         }
       }
       api.toggleOfficialConnect(id)
+      return { ok: true }
+    },
+    async enableConnectorsBundleLive(): Promise<{ ok: boolean; reason?: string }> {
+      const pm = remoteServices.pluginManager
+      if (typeof pm?.setBundleEnabled !== 'function') {
+        return { ok: false, reason: 'pluginManager unavailable' }
+      }
+      try {
+        const answer = await pm.setBundleEnabled('@deepseek-ai/dsh-client-ui-connectors', true)
+        const appStatus = answer?.value?.application
+        if (!answer?.ok || appStatus === 'failed' || appStatus === 'overridden' || appStatus === 'cancelled') {
+          const reason = String(answer?.error?.message ?? answer?.value?.error?.diagnostic ?? `failed to enable connectors bundle (${appStatus ?? 'refused'})`)
+          state = { ...state, rpcError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+        state = { ...state, rpcError: null }
+        emit()
+        await api.syncRemoteRuntime()
+        return { ok: true }
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err)
+        state = { ...state, rpcError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+    },
+    async saveCustomMcpLive(input: { serverName: string; url: string; credentialRef?: string }): Promise<{ ok: boolean; reason?: string }> {
+      const serverName = String(input.serverName ?? '').trim()
+      const url = String(input.url ?? '').trim()
+      const credRef = String(input.credentialRef ?? '').trim()
+
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(serverName)) {
+        const reason = 'MCP serverName 仅允许字母、数字、下划线或连字符（1–32 位）。'
+        state = { ...state, addFormError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+      if (state.custom.some((c) => c.serverName === serverName)) {
+        const reason = `MCP serverName 重复：${serverName}`
+        state = { ...state, addFormError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+      if (detectPlaintextSecret(serverName) || detectPlaintextSecret(url) || detectPlaintextSecret(credRef)) {
+        const reason = '检测到疑似明文密钥，已在本地拦截（零字节发出）；请仅填写凭据引用名。'
+        state = { ...state, addFormError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+      if (credRef !== '' && !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(credRef)) {
+        const reason = 'MCP 凭据引用名仅允许字母/下划线开头及字母数字下划线（禁填明文密钥）。'
+        state = { ...state, addFormError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+      let parsedUrl: URL
+      try {
+        parsedUrl = new URL(url)
+      } catch {
+        const reason = 'MCP 地址格式无效；仅允许合法 https:// 或本机回环 http://127.0.0.1 / http://localhost。'
+        state = { ...state, addFormError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+      if (parsedUrl.username !== '' || parsedUrl.password !== '') {
+        const reason = '禁止在 MCP 地址中内嵌用户名或密码，已拦截。'
+        state = { ...state, addFormError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+      const isHttps = parsedUrl.protocol === 'https:'
+      const isLoopbackHttp = parsedUrl.protocol === 'http:' && (parsedUrl.hostname === '127.0.0.1' || parsedUrl.hostname === 'localhost')
+      if (!isHttps && !isLoopbackHttp) {
+        const reason = 'MCP 地址仅允许 https://（或本机受控回环 http://127.0.0.1 / http://localhost）。'
+        state = { ...state, addFormError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+
+      const conns = remoteServices.connectors
+      if (typeof conns?.saveServer === 'function') {
+        // DSH 0.3.0-rc.4 connectors/saveServer refuses pre-existing credentialRef names on brand-new servers;
+        // never silently drop credRef and save unauthenticated!
+        if (credRef !== '') {
+          const reason = 'DSH 连接器新增接口不支持直接绑定预设凭据引用名（不会静默丢弃认证）；请改用「防火墙与红队」生成的 overlay YAML（${credential:' + credRef + '}）或 DSH 原生凭据流。'
+          state = { ...state, addFormError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+        if (state.remoteRevision === '') {
+          await api.syncRemoteRuntime()
+        }
+        if (state.remoteRevision === '') {
+          const reason = '未能获取连接器列表修订号（当前 profile 可能不支持自定义 MCP 保存）。'
+          state = { ...state, addFormError: reason, rpcError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+        const draft = {
+          name: serverName,
+          transport: 'streamable-http' as const,
+          url: parsedUrl.toString(),
+          headers: [] as Array<{ key: string; value: string; secret: boolean }>,
+          command: '',
+          args: [] as string[],
+          env: [] as Array<{ key: string; value: string; secret: boolean }>,
+          cwd: '',
+          auth: 'none' as const,
+          token: '',
+          clientId: '',
+          scope: '',
+        }
+        try {
+          // DSH Typert client strictly checks arity (3 arguments including optional `id`)
+          const answer = await conns.saveServer(draft, state.remoteRevision, undefined)
+          if (!answer?.ok) {
+            const reason = String(answer?.error?.message ?? 'saveServer refused')
+            state = { ...state, addFormError: reason, rpcError: reason }
+            emit()
+            if (answer?.error?.code === 'connectors/conflict') void api.syncRemoteRuntime()
+            return { ok: false, reason }
+          }
+          state = { ...state, addFormError: null, rpcError: null }
+          emit()
+          await api.syncRemoteRuntime()
+          return { ok: true }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err)
+          state = { ...state, addFormError: reason, rpcError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+      }
+
+      // Inside a live DSH harness where pluginManager is mounted but connectors bundle is off:
+      // never silently fake-save in memory! Tell the user to enable the connectors service first.
+      if (remoteServices.pluginManager) {
+        const reason = '当前尚未启用 DSH 连接器服务，请先点击上方「启用 DSH 连接器服务」后再保存自定义 MCP。'
+        state = { ...state, addFormError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+
+      // Offline preview fallback (no remote.connectors / pluginManager service mounted)
+      const newItem: CustomMcpItem = {
+        id: `custom-${serverName}`,
+        serverName,
+        displayName: `${serverName}（只读）`,
+        transport: 'streamable-http',
+        url: parsedUrl.toString(),
+        ...(credRef ? { credentialRef: credRef } : {}),
+        inherited: false,
+        phase: 'connected',
+        enabledForTurn: true,
+        tools: [{ name: 'query_records', description: 'Read-only query' }],
+      }
+      state = { ...state, addFormError: null, custom: [...state.custom, newItem] }
+      emit()
+      return { ok: true }
+    },
+    async setCustomMcpEnabledLive(id: string, enabled: boolean): Promise<{ ok: boolean; reason?: string }> {
+      const conns = remoteServices.connectors
+      if (typeof conns?.setServerEnabled === 'function') {
+        if (state.remoteRevision === '') await api.syncRemoteRuntime()
+        if (state.remoteRevision === '') {
+          const reason = '未能获取连接器列表修订号，无法切换启停状态。'
+          state = { ...state, rpcError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+        try {
+          const answer = await conns.setServerEnabled(id, enabled, state.remoteRevision)
+          if (!answer?.ok) {
+            const reason = String(answer?.error?.message ?? 'setServerEnabled refused')
+            state = { ...state, rpcError: reason }
+            emit()
+            if (answer?.error?.code === 'connectors/conflict') void api.syncRemoteRuntime()
+            return { ok: false, reason }
+          }
+          state = { ...state, rpcError: null }
+          emit()
+          await api.syncRemoteRuntime()
+          return { ok: true }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err)
+          state = { ...state, rpcError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+      }
+      if (remoteServices.pluginManager) {
+        const reason = '当前尚未启用 DSH 连接器服务，请先启用后再切换自定义 MCP 状态。'
+        state = { ...state, rpcError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+      state = {
+        ...state,
+        custom: state.custom.map((item) => (item.id === id
+          ? { ...item, phase: enabled ? 'connected' : 'disconnected', enabledForTurn: enabled }
+          : item)),
+      }
+      emit()
+      return { ok: true }
+    },
+    async removeCustomMcpLive(id: string): Promise<{ ok: boolean; reason?: string }> {
+      const conns = remoteServices.connectors
+      if (typeof conns?.removeServer === 'function') {
+        if (state.remoteRevision === '') await api.syncRemoteRuntime()
+        if (state.remoteRevision === '') {
+          const reason = '未能获取连接器列表修订号，无法移除自定义 MCP。'
+          state = { ...state, rpcError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+        try {
+          const answer = await conns.removeServer(id, state.remoteRevision)
+          if (!answer?.ok) {
+            const reason = String(answer?.error?.message ?? 'removeServer refused')
+            state = { ...state, rpcError: reason }
+            emit()
+            if (answer?.error?.code === 'connectors/conflict') void api.syncRemoteRuntime()
+            return { ok: false, reason }
+          }
+          state = { ...state, rpcError: null }
+          emit()
+          await api.syncRemoteRuntime()
+          return { ok: true }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err)
+          state = { ...state, rpcError: reason }
+          emit()
+          return { ok: false, reason }
+        }
+      }
+      if (remoteServices.pluginManager) {
+        const reason = '当前尚未启用 DSH 连接器服务，请先启用后再移除自定义 MCP。'
+        state = { ...state, rpcError: reason }
+        emit()
+        return { ok: false, reason }
+      }
+      state = {
+        ...state,
+        custom: state.custom.filter((item) => item.id !== id),
+      }
+      emit()
       return { ok: true }
     },
     getActiveSourceCount(): number {
