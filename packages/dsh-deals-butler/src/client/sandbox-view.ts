@@ -16,6 +16,7 @@ import {
   type QuoteRules,
 } from '../engine/quote-core.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
+import { computeCostBreakdownBars, computeSandboxPresets, normalizeQuoteCalcInput } from './cockpit-seams.ts'
 import { formatPct, rulerLayout } from './helpers.ts'
 
 function draftFromQuote(quote: any) {
@@ -148,7 +149,10 @@ export function createSandboxComponents(React: any, ui: any) {
     onSelectQuote,
     effectiveRules,
     initialDraft,
+    prefillParams,
+    onPrefillConsumed,
     onSandboxStateChange,
+    onInsertDraft,
     sessionAction,
   }: any) {
     const quoteInputKey = JSON.stringify(quote?.inputs ?? null)
@@ -168,9 +172,25 @@ export function createSandboxComponents(React: any, ui: any) {
       }
     }, [quote?.quoteId, quoteInputKey, initialDraft])
 
-    const baseInput = quote?.inputs as QuoteCalcInput | undefined
+    useEffect(() => {
+      if (!prefillParams || (prefillParams.quoteId && prefillParams.quoteId !== quote?.quoteId)) return
+      setDraft((prev: any) => ({
+        ...prev,
+        ...(prefillParams.quoteWan ? { quoteWan: String(prefillParams.quoteWan) } : {}),
+        ...(prefillParams.warrantyYears ? { warrantyYears: String(prefillParams.warrantyYears) } : {}),
+        ...(prefillParams.fundingDays ? { fundingDays: String(prefillParams.fundingDays) } : {}),
+        ...(prefillParams.advancePct ? { advancePct: String(prefillParams.advancePct) } : {}),
+      }))
+      if (typeof onPrefillConsumed === 'function') onPrefillConsumed()
+    }, [prefillParams, quote?.quoteId])
+
+    const baseInput = useMemo(
+      () => normalizeQuoteCalcInput(quote, effectiveRules),
+      [quote, effectiveRules],
+    )
     const rules = rulesFromProps(quote, effectiveRules)
     const historyBaseline = historyBaselineFromQuote(quote, effectiveRules)
+    const scenarioPresets = useMemo(() => computeSandboxPresets(quote, effectiveRules), [quote, effectiveRules])
 
     const validation = useMemo(() => {
       if (!baseInput) return { ok: false, errors: [{ field: 'quote', message: t('quoteNone') }], patch: null }
@@ -274,6 +294,39 @@ export function createSandboxComponents(React: any, ui: any) {
         floorMarginBps: rules.floorMarginBps,
         targetMarginBps: rules.targetMarginBps,
       }),
+
+      scenarioPresets.length > 0 ? h('div', { className: 'dbt-scenario-row', 'data-testid': 'sandbox-scenario-pills' },
+        scenarioPresets.map((preset: any) => {
+          const scenarioLabel = preset.id === 'base'
+            ? t('sandboxScenarioBase')
+            : preset.id === 'floor'
+              ? `${t('sandboxScenarioFloor')} ${preset.pctLabel ?? ''}`
+              : preset.id === 'target'
+                ? `${t('sandboxScenarioTarget')} ${preset.pctLabel ?? ''}`
+                : `${t('sandboxScenarioStress')} · ${preset.fundingDays}${t('fusionPreflightDays')}`
+          return h('button', {
+            key: preset.id,
+            type: 'button',
+            disabled: Boolean(preset.unsolvable || preset.quoteAmountCents === null),
+            className: `dbt-scenario-pill${preset.verdict === '不能接' ? ' is-bad' : ''}`,
+            'data-scenario-id': preset.id,
+            onClick: () => {
+              if (preset.unsolvable || preset.quoteAmountCents === null) return
+              const wholeWan = preset.quoteAmountCents / 1_000_000n
+              const fracWan = (preset.quoteAmountCents % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
+              setDraft((prev: any) => ({
+                ...prev,
+                quoteWan: fracWan === '' ? wholeWan.toString() : `${wholeWan.toString()}.${fracWan}`,
+                warrantyYears: String(preset.warrantyYears),
+                fundingDays: String(preset.fundingDays),
+              }))
+            },
+          },
+            h('span', null, scenarioLabel),
+            h('strong', { className: 'dbt-tabular' }, preset.unsolvable || preset.grossMarginBps === null ? t('sandboxUnsolvableTitle') : formatBpsBig(preset.grossMarginBps)),
+          )
+        }),
+      ) : null,
 
       h('div', { className: 'dbt-detail-title' }, t('sandboxFormulaGroup')),
       h('div', { className: 'dbt-sandbox-grid' },
@@ -454,6 +507,53 @@ export function createSandboxComponents(React: any, ui: any) {
             ? h(Badge, { tone: 'warn' }, `${evalResult.sim.mustNegotiate.length} ${t('mustCount')}`)
             : null,
         ),
+        (() => {
+          const bars = computeCostBreakdownBars(evalResult.sim)
+          if (bars.length === 0) return null
+          const hasLoss = bars.some((seg: any) => seg.tone === 'loss')
+          return h('div', { className: 'dbt-cost-bars', 'data-testid': 'sandbox-cost-bars' },
+            h('div', { className: `dbt-cost-track${hasLoss ? ' is-loss' : ''}` },
+              bars.filter((seg: any) => seg.cents > 0n && seg.tone !== 'loss').map((seg: any) => h('span', {
+                key: seg.key,
+                className: `dbt-cost-seg is-${seg.tone}`,
+                style: { width: `${Math.max(2, seg.pctTenths / 10)}%` },
+                title: `${t(seg.labelKey)} ${formatCentsBig(seg.cents, true)}`,
+              })),
+            ),
+            h('div', { className: 'dbt-cost-legend' },
+              bars.map((seg: any) => h('span', { key: seg.key, className: `dbt-cost-item is-${seg.tone}` },
+                h('i', { className: 'dbt-cost-dot', 'aria-hidden': true }),
+                `${t(seg.labelKey)} `,
+                h('strong', { className: 'dbt-tabular' }, `${seg.tone === 'loss' ? '-' : ''}${(seg.pctTenths / 10).toFixed(1)}%`),
+              )),
+            ),
+          )
+        })(),
+        evalResult.sim.mustNegotiate.length > 0 && typeof onInsertDraft === 'function' ? h('div', { className: 'dbt-must-list', 'data-testid': 'sandbox-must-negotiate' },
+          h('div', { className: 'dbt-detail-title' }, t('mustNegotiate')),
+          h('ul', null,
+            evalResult.sim.mustNegotiate.map((item: any) => h('li', { key: item.key },
+              h('strong', null, `${item.label}：`),
+              item.demand,
+            )),
+          ),
+        ) : null,
+        typeof onInsertDraft === 'function' ? h('div', { className: 'dbt-sandbox-draft-row' },
+          h('button', {
+            type: 'button',
+            className: 'dbt-btn dbt-btn-primary',
+            'data-testid': 'sandbox-insert-draft-btn',
+            disabled: isDirty,
+            onClick: () => {
+              const title = `${quote.customer || quote.project || quote.quoteId}（${quote.quoteId}）`
+              onInsertDraft([
+                `${title} 试算结果（只读模拟，未改原报价）：`,
+                `- 推演含税价：${formatCentsBig(evalResult.sim.input.quoteAmountCents, true)}，首付 ${formatBpsBig(BigInt(evalResult.sim.input.advanceRatioBps))}，质保 ${evalResult.sim.input.warrantyYears} 年，垫资 ${evalResult.sim.input.fundingDays} 天`,
+                `- 真实毛利：${formatBpsBig(evalResult.sim.costs.grossMarginBps)}（${evalResult.sim.verdict}），请给出谈判建议与原文依据。`,
+              ].join('\n'))
+            },
+          }, t('sandboxInsertDraft')),
+        ) : null,
       ),
     )
   }

@@ -22,6 +22,23 @@ import { createToolviewModule } from './toolview.ts'
 import { createCustomizationStudio } from './customization-view.ts'
 import { createSessionFusion, createSessionFusionStore } from './session-fusion.ts'
 import {
+  buildHeroDecisionCards,
+  buildLedgerSources,
+  buildQuickLaunchGroups,
+  buildSessionFileAddress,
+  compactWanLabel,
+  computeCostBreakdownBars,
+  computeSandboxPresets,
+  formatAmountLabel,
+  normalizeQuoteCalcInput,
+} from './cockpit-seams.ts'
+import { createCockpitDock } from './cockpit-dock.ts'
+import { BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
+import { createConnectorIntakeView } from './connector-intake-view.ts'
+import { createConfigBayView } from './config-bay-view.ts'
+import * as connectorMapping from '../engine/connector-mapping.ts'
+import * as guardPolicy from '../engine/guard-policy.ts'
+import {
   buildDealHandoffPrompt,
   buildQuoteHandoffPrompt,
   createSessionBridge,
@@ -40,17 +57,28 @@ window.__ModuleLoader__.load({
     const ui = createUiPrimitives(React)
     const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
     const { QuoteSandboxPanel } = createSandboxComponents(React, ui)
+    const ctxRef = { current: null as any }
     const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui)
-    const { registerToolviews } = createToolviewModule(React, ui, OriginalContent)
+    const fusionStore = createSessionFusionStore()
+    const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore)
     const { RhythmView } = createSessionBridge(React, ui)
     const { CustomizationStudio } = createCustomizationStudio(React, ui, DataDrawer)
-    const fusionStore = createSessionFusionStore()
     const fusion = createSessionFusion(React, ui, fusionStore)
     const { SmartRouterModal, HomeActivityBar, HomeQuickAskBar, MatterReverseBadges } = fusion
+    const connectorStore = createConnectorOverlayStore(fusionStore)
+    const ConnectorIntakeView = createConnectorIntakeView(React, ui, connectorStore)
+    const ConfigBayView = createConfigBayView(React, ui, connectorStore)
 
     const NS = 'dealsButler'
     const PANEL_ID = 'deals'
     const SNAPSHOT_URL = '/deals-butler/snapshot'
+    const cockpitDock = createCockpitDock(React, ui, fusionStore, {
+      QuoteSandboxPanel,
+      CustomizationStudio,
+      SNAPSHOT_URL,
+      PANEL_ID,
+      launchDealsSession,
+    })
 
     function BrandMark({ size = 24 }: any) {
       return h(Icon, { name: 'book', size })
@@ -1189,6 +1217,23 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale', 'layout'],
       fusionStore,
+      connectorStore,
+      connectorApi: {
+        BOSS_BANNED_JARGON,
+        connectorMapping,
+        guardPolicy,
+      },
+      seams: {
+        buildLedgerSources,
+        buildHeroDecisionCards,
+        buildQuickLaunchGroups,
+        compactWanLabel,
+        computeSandboxPresets,
+        computeCostBreakdownBars,
+        buildSessionFileAddress,
+        formatAmountLabel,
+        normalizeQuoteCalcInput,
+      },
       fusionActions: {
         openFreshDealsSession: fusion.openFreshDealsSession,
       },
@@ -1217,12 +1262,15 @@ window.__ModuleLoader__.load({
         SmartRouterModal,
       },
       apply(ctx: any) {
+        ctxRef.current = ctx
         const Home = makeHomeComponent(ctx)
         if (typeof fetch === 'function') {
           void fusionStore.ensureLoaded(fetch, SNAPSHOT_URL)
         }
         ctx.effect(() => ctx.locale.register(NS, { en: flattenLocale(en), zh: flattenLocale(zh) }), 'deals-butler: dictionaries')
         const t = ctx.locale.bind(NS)
+        connectorStore.bindTranslator(t)
+        ctx.effect(() => fusionStore.subscribe(() => connectorStore.syncWithShell()), 'deals-butler: connector shell sync')
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}
           const style = document.createElement('style')
@@ -1298,6 +1346,86 @@ window.__ModuleLoader__.load({
         fusion.registerSessionRowLeading(ctx, NS)
         fusion.registerSessionRowTrailing(ctx, NS)
         fusion.registerSessionRowHover(ctx, NS)
+        cockpitDock.registerFooterLedgerDock(ctx, NS)
+        ctx.effect(() => cockpitDock.registerDynamicPermissionLock(ctx, NS), 'deals-butler: standalone permission lock')
+        cockpitDock.registerHeroFrame(ctx)
+        cockpitDock.registerComposerControls(ctx, NS)
+        cockpitDock.registerCompanionTabs(ctx, NS, t)
+        cockpitDock.registerSettingsSection(ctx, NS, t)
+        cockpitDock.registerOptionalServices(ctx, t)
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'deals-connector-overlay',
+          locale: NS,
+        }, function DealsConnectorOverlay(props: any) {
+          // Unconditional top-level hooks for Rules of Hooks invariance
+          const [fusionState, setFusionState] = useState(() => fusionStore.getSnapshot())
+          const [connState, setConnState] = useState(() => connectorStore.getSnapshot())
+          const prevFocusRef = useRef(null as HTMLElement | null)
+          const wasOpenRef = useRef(false)
+          useEffect(() => fusionStore.subscribe(() => setFusionState(fusionStore.getSnapshot())), [])
+          useEffect(() => connectorStore.subscribe(() => setConnState(connectorStore.getSnapshot())), [])
+          useEffect(() => {
+            const isOpen = connState.activeView !== 'none'
+            if (!isOpen || typeof document === 'undefined') {
+              wasOpenRef.current = false
+              return undefined
+            }
+            if (!wasOpenRef.current) {
+              wasOpenRef.current = true
+              const active = document.activeElement as HTMLElement | null
+              if (active && active !== document.body && !active.closest?.('[data-testid="deals-common-intake"], [data-testid="deals-config-bay"]')) {
+                prevFocusRef.current = active
+              }
+            }
+            const focusTimer = typeof setTimeout === 'function'
+              ? setTimeout(() => {
+                const dialog = document.querySelector<HTMLElement>('[data-testid="deals-common-intake"], [data-testid="deals-config-bay"]')
+                if (!dialog || dialog.contains(document.activeElement)) return
+                const first = dialog.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
+                first?.focus?.()
+              }, 0)
+              : null
+            const onKey = (ev: KeyboardEvent) => {
+              if (ev.key === 'Escape') {
+                ev.stopPropagation()
+                connectorStore.closeOverlay()
+                return
+              }
+              if (ev.key === 'Tab') {
+                const dialog = document.querySelector<HTMLElement>('[data-testid="deals-common-intake"], [data-testid="deals-config-bay"]')
+                if (!dialog) return
+                const focusables = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')]
+                if (focusables.length === 0) return
+                const first = focusables[0]
+                const last = focusables[focusables.length - 1]
+                if (ev.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+                  ev.preventDefault()
+                  last.focus()
+                } else if (!ev.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+                  ev.preventDefault()
+                  first.focus()
+                }
+              }
+            }
+            document.addEventListener('keydown', onKey, true)
+            return () => {
+              if (focusTimer !== null) clearTimeout(focusTimer)
+              document.removeEventListener('keydown', onKey, true)
+              if (connectorStore.getSnapshot().activeView === 'none' && prevFocusRef.current?.isConnected) {
+                const target = prevFocusRef.current
+                prevFocusRef.current = null
+                try { target.focus() } catch { /* noop */ }
+              }
+            }
+          }, [connState.activeView])
+          if (fusionState.shellMode !== 'standalone' || connState.activeView === 'none') return null
+          const translate = typeof props?.t === 'function' ? props.t : t
+          if (connState.activeView === 'common-intake') {
+            return h(ConnectorIntakeView, { t: translate, state: connState, snapshot: fusionState.snapshot })
+          }
+          return h(ConfigBayView, { t: translate, state: connState, snapshot: fusionState.snapshot })
+        }))
       },
     }
   },

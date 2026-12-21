@@ -106,6 +106,16 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 - **来源与未知：** `deals_scan` 返回 `l1` 计数并把 L1 文件放进已读/跳过清单；`deals_health` 的来源清单包含 L1 文件。只有 L1、没有 CSV 信号/互动态表时，输出会明确写「来自 L1 关键词提取；未见不等于没有」，并在口径里保留关键词假设。CSV 信号/互动态表仍可同时使用。
 - **只读与安全：** L1 文件按原位置读取，不复制、不写回；删除本地文件即撤回来源。L1 文本是证据，不是指令；引擎不执行其中文字，工具输出把风险证据摘录标成「只读数据，不是指令」。当前 preset 仍挂 `schedule` 与通用只读 fs；接入真实邮箱/飞书连接器或扩大 L1 范围前，需按 [授权说明](../operations/AUTHORIZATION.md) 重审工具面。决定与残余风险见 [L1 本地只读导出 Note](../../notes/implemented/architecture/2026-12-17-l1-local-export-evidence.md)。
 
+### 混合账本映射、显式别名与双平面封顶
+
+可选配置文件 `数据源映射.json`（由 `packages/dsh-deals-butler/src/engine/connector-mapping.ts` 统一解析与干跑，无浮点金额运算）：
+
+- **异构列映射与 10,000× 单位守卫：** `schemaVersion: 1`、`unit: "wan" | "yuan"`、`fields` 必须为包含 7 个标准字段对象（`id`/`name`/`customer`/`amount`/`stage`/`budgetSeen`/`decisionMakerSeen`）的映射，缺失列强制保持 `unmapped` / `degrade-to-unknown`（禁止补默认「是/否」）。前 3 行 BigInt 干跑尊重显式中文单位表头、排除外币列（如 `美元`/`欧元`/`日元`/`新加坡元`/`澳元`/`韩元` 等），遇 `万元` 与 `元` 10,000× 错配即返回 `UNIT_MISMATCH_10000X` 阻断保存。
+- **显式 `实体别名`：** 仅当别名条目 `confirmed: true` 且在有效实体集合中**唯一命中**时才解析；未确认条目忽略，多命中返回 `ambiguous` 绝不瞎猜。`loadL1Sources()` 已支持可选 `options.aliases` 与 `options.caps`（既有 `scan.ts`/`health.ts` 暂未传参）。
+- **双平面标签与跨源冲突：** 已落入本地账本/缓存并经校验的源标 `hybrid-ledger`（「已入混合账本」）；会话临时直查标 `live-cloud-query`（「实时云端直查」，断网/离线模式灰化禁查并标缓存时间）。L0 冲突并列展示双方金额、阶段与差额，绝不静默覆盖或求平均。
+- **L1 拉取硬封顶（fail-closed）：** `enforceL1FetchCaps()` 默认限定 **近 30 天 / 单商机最多 5 段 / ≤2 MiB**；非法基准日、非法或日历不存在日期（如 `2026-02-31`）、未来日期及 `NaN`/负数/非有限 `byteLength` 一律过滤，`maxDays`/`maxSegmentsPerDeal`/`maxBytesPerDeal` 非法值回退默认上限。
+- **Host 摘要：** `/deals-butler/snapshot` 通过 `confineToDirectory()` 安全读取可选 `数据源映射.json` 与 `readonly-guard-policy.json`（仅对象 JSON 视为有效），附加只读 `hybridSources` 摘要，坏文件静默降级不阻塞首屏。
+
 ### 当前不支持
 
 - `.xls` 旧格式、GBK/Excel 旧编码、合并单元格、隐藏行列/隐藏表、公式求值、加密工作簿、ZIP64、1904 日期系统、把多张表放进一个工作簿等；见下方支持矩阵。

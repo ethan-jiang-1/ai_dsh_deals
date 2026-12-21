@@ -128,10 +128,33 @@ test('Gap 3 & 7: overlay generator and export-overlay CLI emit DSH 0.3.0-rc.4 MC
     assert.match(yml, /id: llm-deepseek/)
     assert.match(yml, /id: preset-standard[\s\S]*disabled: true/)
     assert.match(yml, /@deepseek-ai\/dsh-mcp-client/)
+    assert.match(yml, /serverName: "kingdee"/)
     assert.match(yml, /url: "https:\/\/erp\.example\.com\/v1\/items:search"/)
     assert.match(yml, /toolLoading: on-demand/)
+    assert.match(yml, /maxInstructionBytes: 1/)
     assert.match(yml, /expandTemplates: true/)
+    assert.match(yml, /failOnStartupError: false/)
     assert.match(yml, /\$\{credential:kingdee_readonly_token\}/)
+
+    // Opt-in manager-server row mode emits @deepseek-ai/dsh-mcp-manager/server with explicit warning comment
+    const managerOverlayPath = join(outDir, 'company-manager-server.yml')
+    const managerRun = spawnSync(process.execPath, [
+      CLI_PATH,
+      '--provider', 'deepseek',
+      '--model', 'deepseek-chat',
+      '--api-key-env', 'DEEPSEEK_API_KEY',
+      '--mcp-row-mode', 'manager-server',
+      '--mcp-http', 'kingdee=https://erp.example.com/v1/items:search',
+      '--mcp-http-cred', 'kingdee=kingdee_readonly_token',
+      '--out', managerOverlayPath,
+    ], { cwd: REPO_ROOT, encoding: 'utf8' })
+    assert.equal(managerRun.status, 0, `CLI manager-server failed: ${managerRun.stderr}`)
+    const managerYml = readFileSync(managerOverlayPath, 'utf8')
+    assert.match(managerYml, /@deepseek-ai\/dsh-mcp-manager\/server/)
+    assert.doesNotMatch(managerYml, /\benabled:/)
+    assert.doesNotMatch(managerYml, /expandTemplates:/)
+    assert.doesNotMatch(managerYml, /failOnStartupError:/)
+    assert.match(managerYml, /maxInstructionBytes/)
 
     const pol = JSON.parse(readFileSync(policyPath, 'utf8'))
     assert.deepEqual(pol.allowedMcpTools, ['mcp__kingdee__erp_query_receivables'])

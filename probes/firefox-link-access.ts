@@ -201,24 +201,38 @@ async function main(): Promise<void> {
   await evaluate(context, `document.getElementById('link').click(); 'clicked'`, true)
 
   let linkOutcome: { context: string; kind: LinkAccessPageKind } | undefined
-  for (let index = 0; index < 80 && linkOutcome === undefined; index += 1) {
+  for (let index = 0; index < 120 && linkOutcome === undefined; index += 1) {
     await sleep(250)
     const tree = await getTree()
     for (const candidate of tree) {
       if (typeof candidate.url !== 'string' || new URL(candidate.url).origin !== target.origin) continue
-      let kind: LinkAccessPageKind
+      let text: string
       try {
-        kind = classifyLinkAccessPage(await pageText(candidate.context))
+        text = await pageText(candidate.context)
       } catch {
         continue
       }
-      if (kind !== 'other') linkOutcome = { context: candidate.context, kind }
+      const kind = classifyLinkAccessPage(text)
+      if (kind === 'forbidden' || kind === 'login') {
+        linkOutcome = { context: candidate.context, kind }
+        break
+      }
+      // The same-origin bootstrap page mentions 生意管家 while it refreshes;
+      // only the loaded brief counts as a landing.
+      if (isLoadedLandingPage(text)) {
+        linkOutcome = { context: candidate.context, kind: 'landing' }
+        break
+      }
     }
   }
   if (linkOutcome === undefined) throw new Error('点击链接后既没有 landing 也没有 403/登录页（Firefox 未按预期导航）')
 
   if (linkOutcome.kind === 'forbidden') await capture(linkOutcome.context, 'firefox-link-click-403.png')
   else if (linkOutcome.kind === 'landing') await capture(linkOutcome.context, 'firefox-link-click-landing.png')
+
+  if (linkOutcome.kind !== 'landing') {
+    throw new Error(`聊天式链接点击没有到达「生意管家」首屏（看到 ${linkOutcome.kind}）：跨站入口的 same-origin bootstrap 没有生效，或 token 已失效`)
+  }
 
   await send('browsingContext.navigate', { context: linkOutcome.context, url, wait: 'interactive' }, 30000)
   const directKind = await waitForLanding(linkOutcome.context)
@@ -227,13 +241,7 @@ async function main(): Promise<void> {
   }
   await capture(linkOutcome.context, 'firefox-direct-landing.png')
 
-  if (linkOutcome.kind === 'forbidden') {
-    console.log('firefox-link-access: forbidden — Firefox 的聊天式链接点击停在 DSH 的 403 forbidden（Host/Origin fence），直开同一 URL 到达「生意管家」首屏。重启用 pnpm start --open，不要把聊天链接当作入口。')
-  } else if (linkOutcome.kind === 'landing') {
-    console.log('firefox-link-access: ok — Firefox 的链接点击和直开都到达了「生意管家」首屏。')
-  } else {
-    throw new Error(`链接点击到达了登录页（${linkOutcome.kind}）：token 可能已失效，先重新 pnpm start --open`)
-  }
+  console.log('firefox-link-access: ok — Firefox 的聊天式链接点击和直开都到达了「生意管家」首屏。')
   if (screenshotDir !== null) console.log(`firefox-link-access: screenshots in ${screenshotDir}`)
   if (options.keep) console.error(`firefox-link-access: fresh Firefox profile kept at ${profile}`)
 }

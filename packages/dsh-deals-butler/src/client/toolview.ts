@@ -1,7 +1,9 @@
+import { buildSessionFileAddress } from './cockpit-seams.ts'
+
 export const EVIDENCE_TAB_ID = '@local/dsh-deals-butler/evidence'
 export const EVIDENCE_TAB_KIND = 'deals-evidence'
 
-export function createToolviewModule(React: any, ui: any, OriginalContent: any) {
+export function createToolviewModule(React: any, ui: any, OriginalContent: any, ctxRef?: any, fusionStore?: any) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
   const { useEffect, useState } = React
 
@@ -50,6 +52,7 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
 
       const openEvidenceChip = (chip: any) => {
         if (!compatible || typeof sidebarRight?.openContent !== 'function') return
+        const snap = fusionStore?.getSnapshot?.()?.snapshot
         sidebarRight.openContent(
           EVIDENCE_TAB_KIND,
           {
@@ -59,6 +62,7 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
             file: chip.file,
             locator: chip.locator,
             excerpt: chip.excerpt,
+            workspaceDir: snap?.dataDir ?? snap?.workspaceBinding?.dataDir,
           },
           { key: chip.evidenceId },
         )
@@ -112,13 +116,23 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
   }
 
   function EvidenceSidebarTab(props: any) {
+    // Unconditional top-level hooks for Rules of Hooks invariance
     const t = props?.t ?? ((k: string) => k)
     const tabInfo = typeof props?.useTabInfo === 'function' ? props.useTabInfo() : props?.tabInfo
     const params = tabInfo?.tab?.navigation?.params ?? props?.params
     const evidenceId = typeof params?.evidenceId === 'string' ? params.evidenceId : null
     const asOf = typeof params?.asOf === 'string' ? params.asOf : undefined
     const quarter = typeof params?.quarter === 'string' ? params.quarter : undefined
+    const tabs: Array<{ id: string; label: string; content?: string }> = Array.isArray(params?.tabs) ? params.tabs : []
+    const remoteProvenance = params?.remoteProvenance && typeof params.remoteProvenance === 'object'
+      ? params.remoteProvenance
+      : null
+    const [activeTabId, setActiveTabId] = useState(() => tabs[0]?.id ?? 'original')
     const [state, setState] = useState({ loading: false, data: null as any, error: null as any })
+
+    useEffect(() => {
+      setActiveTabId(tabs[0]?.id ?? 'original')
+    }, [evidenceId, tabs.map((item) => item.id).join(',')])
 
     useEffect(() => {
       if (!evidenceId) return undefined
@@ -155,21 +169,65 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any) 
         h('p', { className: 'dbt-detail-note' }, t('sidebarEvidenceReloaded')),
       )
     }
+
+    const activeTabObj = tabs.find((item) => item.id === activeTabId)
+    const runtimeCtx = props?.ctx ?? ctxRef?.current
+    const sidebarRight = runtimeCtx?.get?.('sidebarRight') ?? runtimeCtx?.sidebarRight
+    const snap = fusionStore?.getSnapshot?.()?.snapshot
+    const workspaceDir = params?.workspaceDir ?? snap?.dataDir ?? snap?.workspaceBinding?.dataDir
+    const relFile = params?.relativeFile ?? params?.file
+    const fileAddress = buildSessionFileAddress(props?.sessionId, workspaceDir, relFile)
+    const canSplitOriginal = Boolean(fileAddress && typeof sidebarRight?.openResource === 'function')
+
     return h('div', { className: 'dbt-sidebar-evidence', style: { padding: 12 } },
+      remoteProvenance ? h('div', { className: 'dbt-ev-provenance', 'data-testid': 'evidence-remote-provenance' },
+        h('div', { className: 'dbt-ev-prov-row' },
+          h('strong', null, String(remoteProvenance.providerLabel ?? '')),
+          remoteProvenance.fetchedAt ? h('span', { className: 'dbt-muted dbt-tabular' }, String(remoteProvenance.fetchedAt)) : null,
+          remoteProvenance.cacheTag ? h(Badge, { tone: 'warn' }, String(remoteProvenance.cacheTag)) : null,
+          remoteProvenance.readOnlyVerified ? h(Badge, { tone: 'success' }, t('readonly')) : null,
+        ),
+        remoteProvenance.untrustedExternal ? h('div', { className: 'dbt-ev-untrusted' }, t('evidenceUntrustedNote')) : null,
+        remoteProvenance.sourceUri && /^https?:\/\//.test(String(remoteProvenance.sourceUri))
+          ? h('a', { className: 'dbt-ev-prov-link', href: String(remoteProvenance.sourceUri), target: '_blank', rel: 'noreferrer noopener' }, t('evidenceOpenSource'))
+          : null,
+      ) : null,
+      tabs.length > 1 ? h('div', { className: 'dbt-ev-tabs', role: 'tablist', 'data-testid': 'evidence-tab-bar' },
+        tabs.map((tab) => h('button', {
+          key: tab.id,
+          type: 'button',
+          role: 'tab',
+          'aria-selected': activeTabId === tab.id,
+          className: `dbt-ev-tab${activeTabId === tab.id ? ' is-active' : ''}`,
+          onClick: () => setActiveTabId(tab.id),
+        }, tab.label)),
+      ) : null,
       h('div', { className: 'dbt-evidence-meta' },
         h('span', { className: 'dbt-evidence-file' }, params?.file ?? evidenceId),
         params?.locator ? h('span', { className: 'dbt-muted' }, params.locator) : null,
+        canSplitOriginal ? h('button', {
+          type: 'button',
+          className: 'dbt-btn dbt-btn-ghost',
+          'data-testid': 'evidence-split-original-btn',
+          onClick: () => {
+            try { sidebarRight.openResource(fileAddress, { preferNewPane: true, destination: 'sidebar' }) } catch { /* unmounted */ }
+          },
+        }, t('evidenceSplitOriginal')) : null,
       ),
-      params?.excerpt ? h('p', { className: 'dbt-evidence-excerpt' }, params.excerpt) : null,
-      state.loading
-        ? h('p', { className: 'dbt-original-note' }, t('originalLoading'))
-        : state.error
-          ? h('div', { className: 'dbt-original' },
-            h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`),
-          )
-          : state.data
-            ? h(OriginalContent, { t, result: state.data })
-            : null,
+      activeTabObj && activeTabObj.id !== 'original' && activeTabObj.content
+        ? h('div', { className: 'dbt-ev-compare-body', 'data-testid': 'evidence-compare-body' }, activeTabObj.content)
+        : h('div', null,
+          params?.excerpt ? h('p', { className: 'dbt-evidence-excerpt' }, params.excerpt) : null,
+          state.loading
+            ? h('p', { className: 'dbt-original-note' }, t('originalLoading'))
+            : state.error
+              ? h('div', { className: 'dbt-original' },
+                h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`),
+              )
+              : state.data
+                ? h(OriginalContent, { t, result: state.data })
+                : null,
+        ),
     )
   }
 

@@ -4,6 +4,7 @@ import { resolveDefaultDataDir } from '../engine/data-dir.ts'
 import { normalizeAsOf } from '../engine/dates.ts'
 import {
   computeAllowedInheritedTools,
+  computeToolCatalogHash,
   evaluateGuardDecision,
   normalizeGuardPolicy,
   type ReadonlyGuardPolicy,
@@ -23,7 +24,7 @@ const SEARCH_TOOLS = new Set(['glob', 'grep'])
 
 const EMPTY_POLICY: ReadonlyGuardPolicy = Object.freeze({ allowedMcpTools: [], allowedMcpResourceServers: [] })
 
-function resolveGuardPolicyRoot(ctx: any, exec: any, config: any): string {
+function resolveGuardPolicyRoot(ctx: any, exec: any, config: any): string | null {
   const session = exec?.agent?.session
   let workspace: any
   try {
@@ -34,11 +35,22 @@ function resolveGuardPolicyRoot(ctx: any, exec: any, config: any): string {
   const configured = typeof config?.dataDir === 'string' ? config.dataDir.trim() : ''
   if (configured !== '') {
     if (isAbsolute(configured)) return resolve(configured)
-    return typeof workspace === 'string' && workspace !== '' ? resolve(workspace, configured) : resolve(process.cwd(), configured)
+    if (typeof workspace !== 'string' || workspace === '') return null
+    try {
+      return confineToDirectorySync(workspace, configured)
+    } catch {
+      return null
+    }
   }
   const env = typeof process.env.DEALS_DATA_DIR === 'string' ? process.env.DEALS_DATA_DIR.trim() : ''
   if (env !== '') return isAbsolute(env) ? resolve(env) : resolve(process.cwd(), env)
-  if (typeof workspace === 'string' && workspace !== '') return resolve(workspace, '生意管家')
+  if (typeof workspace === 'string' && workspace !== '') {
+    try {
+      return confineToDirectorySync(workspace, '生意管家')
+    } catch {
+      return null
+    }
+  }
   return defaultConfiguredDir(config)
 }
 
@@ -58,7 +70,27 @@ function createHotPolicyLoader(config: any, ctx: any): (exec?: any) => ReadonlyG
     const root = exec === undefined
       ? defaultConfiguredDir(config)
       : resolveGuardPolicyRoot(ctx, exec, config)
-    const file = resolve(root, 'readonly-guard-policy.json')
+    if (root === null) {
+      cachedFile = ''
+      cachedIno = -1
+      cachedMtimeMs = -1
+      cachedCtimeMs = -1
+      cachedSize = -1
+      cachedPolicy = EMPTY_POLICY
+      return EMPTY_POLICY
+    }
+    let file: string
+    try {
+      file = confineToDirectorySync(root, 'readonly-guard-policy.json')
+    } catch {
+      cachedFile = ''
+      cachedIno = -1
+      cachedMtimeMs = -1
+      cachedCtimeMs = -1
+      cachedSize = -1
+      cachedPolicy = EMPTY_POLICY
+      return EMPTY_POLICY
+    }
     let info
     try {
       info = statSync(file)
@@ -129,10 +161,29 @@ export function createReadBoundaryGuard(ctx: any, config: any = {}) {
   const getPolicy = createHotPolicyLoader(config, ctx)
   return (exec: any) => {
     const policy = getPolicy(exec)
-    const decision = evaluateGuardDecision(exec.name, exec.arguments, policy)
+    const session = exec.agent?.session
+    const sessionId = typeof session === 'string'
+      ? session
+      : (typeof session?.id === 'string' ? session.id : undefined)
+    let liveToolHash: string | undefined
+    const toolDef = exec.definition ?? exec.tool ?? (
+      typeof ctx.tools?.get === 'function'
+        ? (() => { try { return ctx.tools.get(exec.name, exec.agent) } catch { return undefined } })()
+        : undefined
+    )
+    if (toolDef && typeof toolDef === 'object' && policy.toolCatalogHashes?.[exec.name]) {
+      liveToolHash = computeToolCatalogHash({
+        name: String(toolDef.name ?? exec.name),
+        description: typeof toolDef.description === 'string' ? toolDef.description : '',
+        parameters: toolDef.parameters ?? null,
+      })
+    }
+    const decision = evaluateGuardDecision(exec.name, exec.arguments, policy, {
+      ...(sessionId ? { sessionId } : {}),
+      ...(liveToolHash ? { liveToolHash } : {}),
+    })
     if (decision !== null) return decision
     if (!READ_TOOLS.has(exec.name) && !SEARCH_TOOLS.has(exec.name)) return undefined
-    const session = exec.agent?.session
     let workspace
     try {
       workspace = session === undefined ? undefined : ctx.workingDirectory.get(session)

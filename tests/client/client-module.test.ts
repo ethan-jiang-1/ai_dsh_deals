@@ -78,17 +78,28 @@ test('client module registers the panel and sidebar entry and uses the configure
   assert.deepEqual(registrations.map((item) => [item.name, item.key ?? item.id ?? '']).sort(), [
     ['conversation.composer.dock', 'deals-composer-dock'],
     ['conversation.hero.brand.mark', ''],
+    ['conversation.hero.frame', 'deals-hero-frame'],
     ['conversation.input.dock', 'deals-intent-dock'],
+    ['conversation.input.left', 'deals-quick-menu'],
     ['conversation.input.placeholder', ''],
+    ['conversation.input.right', 'deals-companion-btn'],
     ['conversation.session.header.actions', 'deals-anchor-capsule'],
     ['conversation.session.panel.section', 'deals-ledger'],
     ['main', 'deals'],
+    ['settings.section', 'deals-butler'],
+    ['shell.overlay', 'deals-connector-overlay'],
     ['sidebar.brand.mark', ''],
     ['sidebar.brand.name', ''],
+    ['sidebar.footer.action', 'deals-ledger-dock'],
     ['sidebar.panellist', 'deals'],
     ['sidebar.panellist.trailing', 'deals'],
+    ['sidebar.right.pane.tab', '@local/dsh-deals-butler/dossier'],
     ['sidebar.right.pane.tab', '@local/dsh-deals-butler/evidence'],
+    ['sidebar.right.pane.tab', '@local/dsh-deals-butler/sandbox'],
+    ['sidebar.right.pane.tab.title', '@local/dsh-deals-butler/dossier'],
     ['sidebar.right.pane.tab.title', '@local/dsh-deals-butler/evidence'],
+    ['sidebar.right.pane.tab.title', '@local/dsh-deals-butler/sandbox'],
+    ['sidebar.right.tab.guide', ''],
     ['sidebar.session.action', 'deals-new-session'],
     ['sidebar.session.row.hover', 'deals-matter-digest'],
     ['sidebar.session.row.leading', 'deals-matter-glyph'],
@@ -259,13 +270,13 @@ test('client plugin registration unwinds on dispose and reapplies without duplic
 
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 20, 'all deals slots including session-fusion phase 4 sidebar slots each register once')
+  assert.equal(slots, 31, 'all deals slots including Issue 01 cockpit seams and Issue 02 shell.overlay each register once')
   for (const dispose of disposers.splice(0)) dispose()
   assert.equal(locales, 0)
   assert.equal(slots, 0)
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 20, 'reapplying must not double-register any slot')
+  assert.equal(slots, 31, 'reapplying must not double-register any slot')
 })
 
 test('view model does not call missing/empty or unverified risk data a clean bill of health', () => {

@@ -15,6 +15,12 @@ import {
   previewPastedQuote,
   summarizeSessionActivity,
 } from '../engine/session-matter-core.ts'
+import {
+  buildHeroDecisionCards,
+  buildQuickLaunchGroups,
+  type CockpitSeamExtensions,
+  type SandboxPrefillParams,
+} from './cockpit-seams.ts'
 import { launchDealsSession } from './session-bridge.ts'
 
 export interface DealsDraftNote {
@@ -45,6 +51,8 @@ export interface DealsFusionStoreState {
   lastLoadedAt: number
   drafts: DealsDraftNote[]
   pendingSeedPrompts: Record<string, string>
+  pendingSandboxPrefill: SandboxPrefillParams | null
+  seamExtensions: CockpitSeamExtensions
   focusAnchorId: string | null
   routerPrompt: DealsRouterPrompt | null
 }
@@ -62,6 +70,8 @@ export function createSessionFusionStore() {
     lastLoadedAt: 0,
     drafts: [],
     pendingSeedPrompts: {},
+    pendingSandboxPrefill: null,
+    seamExtensions: {},
     focusAnchorId: null,
     routerPrompt: null,
   }
@@ -116,6 +126,52 @@ export function createSessionFusionStore() {
         })
         .finally(() => { inflight = null })
       return inflight
+    },
+    forceRefresh(fetchFn: any, snapshotUrl: string): Promise<void> {
+      if (inflight) return inflight
+      if (typeof fetchFn !== 'function') return Promise.resolve()
+      inflight = Promise.resolve()
+        .then(() => fetchFn(snapshotUrl, { method: 'GET', cache: 'no-store', credentials: 'same-origin' }))
+        .then(async (response: any) => {
+          if (!response || typeof response.json !== 'function') return
+          let payload: any = null
+          try { payload = await response.json() } catch { payload = null }
+          if (!response.ok) {
+            if (state.snapshot) this.setRefreshError(payload?.message || `HTTP ${response.status}`)
+            else this.setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payload?.message || `HTTP ${response.status}` })
+            return
+          }
+          if (!payload || typeof payload !== 'object') return
+          if (payload.ok === false) this.setSnapshotError(payload)
+          else if (payload.ok === true) this.setSnapshotData(payload)
+        })
+        .catch((error: any) => {
+          if (error?.name === 'AbortError') return
+          if (state.snapshot) this.setRefreshError(error instanceof Error ? error.message : String(error))
+          else this.setSnapshotError({ ok: false, code: 'FETCH_FAILED', message: error instanceof Error ? error.message : String(error) })
+        })
+        .finally(() => { inflight = null })
+      return inflight
+    },
+    addDraft(note: DealsDraftNote) {
+      state = { ...state, drafts: [note, ...state.drafts].slice(0, 12) }
+      emit()
+      return note
+    },
+    setSandboxPrefill(params: SandboxPrefillParams | null) {
+      state = { ...state, pendingSandboxPrefill: params }
+      emit()
+    },
+    consumeSandboxPrefill(): SandboxPrefillParams | null {
+      const current = state.pendingSandboxPrefill
+      if (!current) return null
+      state = { ...state, pendingSandboxPrefill: null }
+      emit()
+      return current
+    },
+    setSeamExtensions(patch: Partial<CockpitSeamExtensions>) {
+      state = { ...state, seamExtensions: { ...state.seamExtensions, ...patch } }
+      emit()
     },
     parkDraft(item: { anchorId?: string; anchorLabel?: string; anchorType?: string; text: string }) {
       const trimmed = String(item.text ?? '').trim()
@@ -282,12 +338,45 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       name: 'sidebar.session.action',
       id: 'deals-new-session',
     }, function DealsNewSessionAction(props: any) {
+      // Unconditional top-level hooks
       const fusion = useFusionState()
+      const [menuOpen, setMenuOpen] = useState(false)
+      const [menuPos, setMenuPos] = useState({ left: 264, top: 52 })
+      const triggerRef = React.useRef ? React.useRef(null as HTMLElement | null) : { current: null }
+      const popRef = React.useRef ? React.useRef(null as HTMLElement | null) : { current: null }
+
+      useEffect(() => {
+        if (!menuOpen || typeof document === 'undefined') return undefined
+        const onKey = (ev: KeyboardEvent) => {
+          if (ev.key === 'Escape') {
+            ev.stopPropagation()
+            setMenuOpen(false)
+            triggerRef.current?.focus?.()
+          }
+        }
+        const onDown = (ev: MouseEvent) => {
+          const target = ev.target as Node | null
+          if (!target) return
+          if (popRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+          setMenuOpen(false)
+        }
+        document.addEventListener('keydown', onKey, true)
+        document.addEventListener('mousedown', onDown, true)
+        return () => {
+          document.removeEventListener('keydown', onKey, true)
+          document.removeEventListener('mousedown', onDown, true)
+        }
+      }, [menuOpen])
+
       if (fusion.shellMode !== 'standalone') return props?.children ?? null
+      const wide = props?.wide !== false
+      const binding = fusion.snapshot?.workspaceBinding ?? fusion.snapshotError?.workspaceBinding
+      const hasDraftDot = fusion.drafts.length > 0
+      const groups = buildQuickLaunchGroups(fusion.snapshot, fusion.drafts, t)
+
       const handleClick = (event: any) => {
         const uiWorkspace = ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace
         const workspaces = ctx?.get?.('workspaces') ?? ctx?.workspaces
-        const binding = fusion.snapshot?.workspaceBinding ?? fusion.snapshotError?.workspaceBinding
         if (!uiWorkspace || typeof uiWorkspace.startSession !== 'function') return
         event?.preventDefault?.()
         event?.stopPropagation?.()
@@ -299,12 +388,68 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
           uiWorkspace.startSession(undefined, { agentPreset: 'deals' })
         }
       }
-      return h('div', {
-        className: 'dbt-new-session-guard',
-        'data-deals-new-session-guard': 'standalone',
-        'data-deals-new-session-label': t('fusionNewSessionAria'),
-        onClickCapture: handleClick,
-      }, props?.children ?? null)
+
+      const toggleQuickLaunch = (ev: any) => {
+        ev?.stopPropagation?.()
+        if (!menuOpen && triggerRef.current && typeof triggerRef.current.getBoundingClientRect === 'function') {
+          const rect = triggerRef.current.getBoundingClientRect()
+          const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
+          setMenuPos({ left: Math.max(12, Math.min(rect.right + 10, vw - 296)), top: Math.max(12, rect.top) })
+        }
+        setMenuOpen((v: boolean) => !v)
+      }
+
+      const runQuickItem = (item: any) => {
+        setMenuOpen(false)
+        if (item.draftId) store.removeDraft(item.draftId)
+        void openFreshDealsSession(ctx, binding, item.prompt || undefined)
+      }
+
+      return h('div', { className: `dbt-session-split${wide ? '' : ' is-rail'}` },
+        h('div', {
+          className: 'dbt-new-session-guard',
+          'data-deals-new-session-guard': 'standalone',
+          'data-deals-new-session-label': t('fusionNewSessionAria'),
+          onClickCapture: handleClick,
+        }, props?.children ?? null),
+        h('button', {
+          ref: triggerRef,
+          type: 'button',
+          className: `dbt-quick-launch-btn${wide ? '' : ' is-rail'}`,
+          'data-testid': 'deals-quick-launch-trigger',
+          'aria-expanded': menuOpen,
+          'aria-haspopup': 'menu',
+          'aria-label': t('quickLaunchAria'),
+          title: t('quickLaunchAria'),
+          onClick: toggleQuickLaunch,
+        },
+          h('span', { 'aria-hidden': true }, '⚡'),
+          hasDraftDot ? h('span', { className: 'dbt-quick-launch-dot', 'data-testid': 'deals-quick-launch-dot', 'aria-hidden': true }) : null,
+        ),
+        menuOpen
+          ? h('div', {
+            ref: popRef,
+            role: 'menu',
+            className: 'dbt-quick-launch-popover',
+            'data-testid': 'deals-quick-launch-popover',
+            style: { left: `${menuPos.left}px`, top: `${menuPos.top}px` },
+          },
+            groups.map((grp) => h('div', { key: grp.id, className: 'dbt-ql-group' },
+              h('div', { className: 'dbt-ql-title' }, grp.title),
+              grp.items.map((item) => h('button', {
+                key: item.id,
+                type: 'button',
+                role: 'menuitem',
+                className: 'dbt-ql-item',
+                onClick: () => runQuickItem(item),
+              },
+                h('span', { className: 'dbt-ql-item-label' }, item.label),
+                item.detail ? h('span', { className: 'dbt-ql-item-detail' }, item.detail) : null,
+              )),
+            )),
+          )
+          : null,
+      )
     }))
   }
 
@@ -374,11 +519,11 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       }, [draftText, dismissedAuto])
 
       useEffect(() => {
-        if (!isDeals || !isBlank || !props?.sessionId || !seedPrompt) return
+        if (!isDeals || !props?.sessionId || !seedPrompt) return
         if (typeof props?.inputActions?.setDraft !== 'function') return
         const text = store.consumePendingSeedPrompt(props.sessionId)
         if (text) props.inputActions.setDraft(text)
-      }, [isDeals, isBlank, props?.sessionId, seedPrompt])
+      }, [isDeals, props?.sessionId, seedPrompt])
 
       if (!isDeals) return null
 
@@ -425,7 +570,9 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         ? previewPastedQuote(draftText, snapshot, effectiveAnchor.id)
         : null
 
-      const starters = buildStarterPrompts(snapshot)
+      const heroCards = buildHeroDecisionCards(snapshot, fusion.seamExtensions?.heroCardMetaByAnchor, translate)
+      const inlinePrompt = fusion.seamExtensions?.heroInlinePrompt ?? null
+      const isStandalone = fusion.shellMode === 'standalone'
       const figures = snapshot?.overview?.figures
       const dangerCount = Array.isArray(snapshot?.health?.attention) ? snapshot.health.attention.length : 0
       const rejectQuotes = Array.isArray(snapshot?.quotes?.quotes)
@@ -440,13 +587,13 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
           )
           : h('div', { className: 'dbt-pulse-strip', 'data-testid': 'deals-launcher-pulse' },
             h('span', null, snapshot.quarter ?? '', ' ', translate('fusionPulseGap'), ' ',
-              h('strong', { className: figures?.gapCents > 0 ? 'dbt-pulse-bad' : '' }, formatWanFromCents(figures?.gapCents ?? 0))),
+              h('strong', { className: `dbt-tabular${figures?.gapCents > 0 ? ' dbt-pulse-bad' : ''}` }, formatWanFromCents(figures?.gapCents ?? 0))),
             h('span', null, '·'),
             h('span', null, translate('fusionPulseDanger'), ' ',
-              h('strong', { className: dangerCount > 0 ? 'dbt-pulse-bad' : '' }, String(dangerCount))),
+              h('strong', { className: `dbt-tabular${dangerCount > 0 ? ' dbt-pulse-bad' : ''}` }, String(dangerCount))),
             h('span', null, '·'),
             h('span', null, translate('fusionPulseQuotes'), ' ',
-              h('strong', { className: rejectQuotes > 0 ? 'dbt-pulse-bad' : '' }, String(rejectQuotes))),
+              h('strong', { className: `dbt-tabular${rejectQuotes > 0 ? ' dbt-pulse-bad' : ''}` }, String(rejectQuotes))),
             h('span', null, '·'),
             h('button', {
               type: 'button',
@@ -454,6 +601,15 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
               onClick: () => ctx?.layout?.selectPanel?.(panelId),
             }, translate('fusionPulseOpenHome'), ' →'),
           ),
+        inlinePrompt
+          ? h('div', { className: 'dbt-hero-inline-prompt', 'data-testid': 'deals-hero-inline-prompt' },
+            h('span', null, inlinePrompt.text),
+            h('div', { style: { display: 'flex', gap: 6 } },
+              h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', onClick: inlinePrompt.onConfirm }, inlinePrompt.confirmLabel),
+              h('button', { type: 'button', className: 'dbt-btn', onClick: inlinePrompt.onReject }, inlinePrompt.rejectLabel),
+            ),
+          )
+          : null,
         effectiveAnchor
           ? h('div', { className: 'dbt-anchor-pill', 'data-testid': 'deals-detected-anchor' },
             h('strong', null, `${translate('fusionAnchorAuto')}:`),
@@ -475,9 +631,31 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
             quotePreview.stressLow
               ? h('span', null, ` · ${translate('fusionPreflightStress')} ${quotePreview.stressMargin}(${quotePreview.stressVerdict})`)
               : null,
+            h('button', {
+              type: 'button',
+              className: 'dbt-pulse-link',
+              'data-testid': 'deals-paste-to-sandbox-btn',
+              onClick: () => {
+                const wanMatch = draftText.match(/(?:^|[^\d.-])(\d+(?:\.\d{1,6})?)\s*万/)
+                const warMatch = draftText.match(/质保\s*(\d+)\s*年/)
+                const fundMatch = draftText.match(/(?:垫资|账期)\s*(\d+)\s*天/)
+                const advMatch = draftText.match(/(?:首付|预付)\s*(\d+(?:\.\d{1,2})?)\s*%/)
+                store.setSandboxPrefill({
+                  quoteId: quotePreview.quoteId,
+                  ...(wanMatch ? { quoteWan: wanMatch[1] } : {}),
+                  ...(warMatch ? { warrantyYears: warMatch[1] } : {}),
+                  ...(fundMatch ? { fundingDays: fundMatch[1] } : {}),
+                  ...(advMatch ? { advancePct: advMatch[1] } : {}),
+                })
+                const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+                if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
+                  try { sr.openTab?.('deals-sandbox') } catch { /* rightbar unmounted */ }
+                }
+              },
+            }, translate('preflightOpenSandbox'), ' →'),
           )
           : null,
-        !isEmpty && anchorOptions.length > 0
+        !isEmpty && !isStandalone && anchorOptions.length > 0
           ? h('div', { className: 'dbt-anchor-row' },
             h('select', {
               className: 'dbt-anchor-select',
@@ -536,29 +714,53 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
             )),
           )
           : null,
-        !isEmpty && starters.length > 0
+        !isEmpty && heroCards.length > 0
           ? h('div', { className: 'dbt-starter-grid' },
-            starters.map((st) => h('button', {
-              key: st.id,
-              type: 'button',
-              className: 'dbt-starter-card',
-              onClick: () => props?.inputActions?.setDraft?.(st.prompt),
-            },
-              h('span', { className: 'dbt-starter-head' },
-                st.eyebrow ? h('span', { className: 'dbt-starter-eyebrow', 'data-severity': st.severity }, st.eyebrow) : h('span', null),
-                h('span', { className: 'dbt-starter-arrow', 'aria-hidden': true }, '↗'),
+            heroCards.map((card) => h('div', { key: card.id, className: 'dbt-starter-card dbt-hero-card', 'data-hero-card': card.kind },
+              h('button', {
+                type: 'button',
+                className: 'dbt-hero-card-main',
+                onClick: () => props?.inputActions?.setDraft?.(card.prompt),
+              },
+                h('span', { className: 'dbt-starter-head' },
+                  h('span', { className: 'dbt-starter-eyebrow', 'data-severity': card.severity }, `${card.badge} · ${card.anchorId}`),
+                  h('span', { className: 'dbt-starter-arrow', 'aria-hidden': true }, '↗'),
+                ),
+                h('span', { className: 'dbt-hero-metric dbt-tabular' }, card.metric),
+                h('span', { className: 'dbt-starter-title' }, card.title),
+                h('span', { className: 'dbt-starter-sub' }, card.meta?.conflictNote ?? card.subtitle),
               ),
-              h('span', { className: 'dbt-starter-title' }, st.title),
-              st.sub ? h('span', { className: 'dbt-starter-sub' }, st.sub) : null,
+              h('div', { className: 'dbt-hero-card-foot' },
+                card.meta?.cacheTag ? h('span', { className: 'dbt-hero-cache-tag' }, card.meta.cacheTag) : h('span', null),
+                h('div', { style: { display: 'flex', gap: 8 } },
+                  card.meta?.reconnectAction
+                    ? h('button', { type: 'button', className: 'dbt-pulse-link', onClick: card.meta.reconnectAction }, card.meta.reconnectLabel ?? translate('heroReconnect'))
+                    : null,
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-pulse-link',
+                    'data-testid': `hero-open-${card.rightTabKind}`,
+                    onClick: () => {
+                      store.setFocusAnchor(card.anchorId)
+                      const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+                      if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
+                        try { sr.openTab?.(card.rightTabKind) } catch { /* rightbar unmounted */ }
+                      }
+                    },
+                  }, card.rightActionLabel),
+                ),
+              ),
             )),
           )
           : null,
-        // DSH 0.3.0-rc.4 only mounts `conversation.composer.dock` for `variant === 'composer'`,
-        // so blank Hero sessions render the matching ambient footnote inline here without duplication.
-        h('div', { className: 'dbt-composer-dock-note', 'data-testid': 'deals-composer-dock' },
-          isEmpty
-            ? translate('fusionComposerFootNoData')
-            : `${translate('fusionComposerFoot')} ${snapshot.asOf ?? ''} · ${snapshot.demo ? translate('fusionComposerFootDemo') : translate('fusionComposerFootLive')}`),
+        // Standalone mode consolidates the ambient trust anchor into Seam #1 (`sidebar.footer.action`),
+        // avoiding duplicate inline footnotes; shared mode keeps the inline footnote.
+        !isStandalone
+          ? h('div', { className: 'dbt-composer-dock-note', 'data-testid': 'deals-composer-dock' },
+            isEmpty
+              ? translate('fusionComposerFootNoData')
+              : `${translate('fusionComposerFoot')} ${snapshot.asOf ?? ''} · ${snapshot.demo ? translate('fusionComposerFootDemo') : translate('fusionComposerFootLive')}`)
+          : null,
       )
     }))
   }
@@ -571,6 +773,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       order: 10,
     }, function DealsComposerDock(props: any) {
       const fusion = useFusionState()
+      if (fusion.shellMode === 'standalone') return null
       const summary = readSummary(props?.useSessions, props?.sessionId)
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k

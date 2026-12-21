@@ -1,9 +1,13 @@
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
+import { confineToDirectory } from '../engine/safe-path.ts'
+import { parseMappingJson } from '../engine/connector-mapping.ts'
+import { normalizeGuardPolicy } from '../engine/guard-policy.ts'
 import { normalizeAsOf, parseIsoDate, parseQuarter } from '../engine/dates.ts'
 import { resolveDefaultDataDir, resolveExpectedWorkspaceDir } from '../engine/data-dir.ts'
 import { buildHomeSnapshot, findEvidenceById } from '../engine/home.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { readOriginalEvidence } from '../engine/evidence-view.ts'
+import { buildEntryBootstrapHtml, shouldBootstrapSameOriginEntry } from './entry-bootstrap.ts'
 import {
   INITIAL_DEALS_MATTER,
   dealsMatterStateSchema,
@@ -72,6 +76,27 @@ function jsonResponse(payload: any, status = 200) {
  * @param {{ dataDir?: string }} [config]
  */
 export function apply(ctx: any, config = {}) {
+  if (typeof ctx.on === 'function') {
+    // The launch URL is handed out in chat as well as opened directly. A
+    // cross-site click would be refused by DSH's Host/Origin fence after the
+    // token exchange's 303; answer that one request shape with a same-origin
+    // refresh so the normal token flow runs with same-origin browser markers.
+    // This listener runs before the token plugin's `webserver/request` hook.
+    ctx.on('webserver/request', async (request: any, response: any, next: any) => {
+      if (!shouldBootstrapSameOriginEntry(request)) {
+        await next()
+        return
+      }
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer',
+        'x-content-type-options': 'nosniff',
+      })
+      response.end(buildEntryBootstrapHtml(new URL(request.url ?? '/', 'http://dsh.invalid')))
+    }, { prepend: true })
+  }
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: HOME_PATH,
@@ -159,7 +184,32 @@ export function apply(ctx: any, config = {}) {
           asOf: payload.asOf,
           quarter: payload.quarter,
         })
-        return jsonResponse({ ok: true, shellMode, ledgerSignature, workspaceBinding, ...payload })
+        let hasMapping = false
+        let mappingUnit: 'wan' | 'yuan' | null = null
+        try {
+          const mapFile = await confineToDirectory(dataDir, '数据源映射.json')
+          const mapParsed = parseMappingJson(await readFile(mapFile, 'utf8'))
+          if (mapParsed.ok) { hasMapping = true; mappingUnit = mapParsed.mapping.unit }
+        } catch { /* optional file */ }
+        let allowlistedMcpCount = 0
+        let hasGuardPolicy = false
+        try {
+          const polFile = await confineToDirectory(dataDir, 'readonly-guard-policy.json')
+          const rawPol = JSON.parse(await readFile(polFile, 'utf8'))
+          if (rawPol && typeof rawPol === 'object' && !Array.isArray(rawPol)) {
+            const pol = normalizeGuardPolicy(rawPol)
+            hasGuardPolicy = true
+            allowlistedMcpCount = pol.allowedMcpTools?.length ?? 0
+          }
+        } catch { /* optional file */ }
+        const hybridSources = {
+          configured: hasMapping || hasGuardPolicy,
+          hasMapping,
+          mappingUnit,
+          hasGuardPolicy,
+          allowlistedMcpCount,
+        }
+        return jsonResponse({ ok: true, shellMode, ledgerSignature, workspaceBinding, hybridSources, ...payload })
       } catch (error) {
         return jsonResponse({
           ok: false,

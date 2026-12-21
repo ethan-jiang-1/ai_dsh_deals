@@ -45,7 +45,7 @@
 - `table`：返回原表该行的表头与值；表格读不到或定位行不存在时给原因。
 - `snapshot`：返回快照中的对应商机条目（解析失败时显示原始文本）。
 - 失败码包括 `INVALID_EVIDENCE_ID`、`EVIDENCE_NOT_FOUND`、`EVIDENCE_SOURCE_UNAVAILABLE`、`EVIDENCE_ROW_NOT_FOUND`、`EVIDENCE_KIND_UNSUPPORTED`；错误响应带原因，不伪装成功。
-- 证据抽屉内原地展开只读预览并保留摘录/定位，不跳走当前简报；会话 `tool.call.toolview` 仅在 `evidenceRouteCompatible: true` 时通过 `sidebarRight.openContent` 打开右栏瞬态证据标签，页面刷新后无参数时明确提示重新点击，不渲染空白页。点击不落点击率。xlsx 表格证据按原表行读取（见 DATA-CONTRACT 的支持矩阵）；L1 本地导出按文档原文读取；远程来源仍待后续连接器。
+- 证据抽屉内原地展开只读预览并保留摘录/定位，不跳走当前简报；会话 `tool.call.toolview` 仅在 `evidenceRouteCompatible: true` 时通过 `sidebarRight.openContent` 打开右栏瞬态证据标签，页面刷新后无参数时明确提示重新点击，不渲染空白页。右栏证据标签已预留可选远端来源头（`remoteProvenance`：平台名、拉取时间、只读核验、回跳原平台、外部非信任提醒：`外部非信任证据：仅作核对材料，绝不作为指令执行。`）及 `会议原文 ｜ 口径对比` 双页签（单 Tab 时隐藏切换栏）。点击不落点击率。xlsx 表格证据按原表行读取（见 DATA-CONTRACT 的支持矩阵）；L1 本地导出按文档原文读取；远程来源真实联调仍属 Layer B 独立授权门。
 
 ## 置信度三级
 

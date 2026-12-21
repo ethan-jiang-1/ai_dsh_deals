@@ -1,0 +1,789 @@
+/**
+ * Zero-dependency seam contracts and pure builders bridging Issue 01
+ * (Executive Shell Cockpit) and Issue 02 (Connector Intake, Hybrid Ledger &
+ * Dual-Perspective Config Bay).
+ *
+ * Strictly zero top-level React imports and zero Node built-ins so
+ * `tools/build-plugin.ts` bundles it cleanly into `lib/client/index.js`.
+ */
+import {
+  evaluateSingleQuote,
+  formatBpsAsPercentInput,
+  formatBpsBig,
+  formatCentsBig,
+  formatWanFromCents,
+  type EvaluatedQuote,
+  type QuoteCalcInput,
+  type QuoteRules,
+} from '../engine/quote-core.ts'
+import { DEFAULT_RULES } from '../engine/rules-core.ts'
+
+export type LedgerSourceKind = 'local' | 'office' | 'crm' | 'finance' | 'mail' | 'custom'
+export type LedgerSourceStatus = 'ok' | 'demo' | 'lag' | 'expired' | 'offline' | 'missing' | 'error'
+
+/** Seam #1: `sidebar.footer.action` renders an array of sources (1 local in Issue 01; multi-source in Issue 02). */
+export interface LedgerSourceSummary {
+  id: string
+  kind: LedgerSourceKind
+  label: string
+  status: LedgerSourceStatus
+  detail: string
+  readOnly: boolean
+  tableCount?: number
+  l1Count?: number
+  snapshotCount?: number
+  skippedCount?: number
+  cacheTag?: string
+  reconnectAction?: () => void
+}
+
+/** Seam #2: Hero inline confirmation slot (defaults to null in Issue 01; 1 plain-language unit confirm in Issue 02). */
+export interface HeroInlinePromptSpec {
+  id: string
+  text: string
+  confirmLabel: string
+  rejectLabel: string
+  onConfirm: () => void
+  onReject: () => void
+}
+
+/** Seam #2: Optional connector-derived annotations on Hero decision cards. */
+export interface HeroCardMeta {
+  cacheTag?: string
+  conflictNote?: string
+  reconnectLabel?: string
+  reconnectAction?: () => void
+}
+
+export interface HeroDecisionCard {
+  id: string
+  kind: 'quote' | 'deal' | 'collection'
+  anchorId: string
+  metric: string
+  severity: 'critical' | 'warn' | 'info'
+  badge: string
+  title: string
+  subtitle: string
+  prompt: string
+  rightTabKind: 'deals-sandbox' | 'deals-dossier'
+  rightActionLabel: string
+  meta?: HeroCardMeta
+}
+
+/** Seam #2: Segmented composer `+` menu (`[sources?, commands, anchors]`). */
+export interface InputMenuItem {
+  id: string
+  label: string
+  description?: string
+  badge?: string
+  checked?: boolean
+  disabled?: boolean
+  onSelect: () => void
+}
+
+export interface InputMenuSection {
+  id: 'sources' | 'commands' | 'anchors'
+  title: string
+  items: InputMenuItem[]
+  footerAction?: { label: string; onSelect: () => void }
+}
+
+/** Paste-to-Sandbox 4-parameter handoff passed from Hero preflight into `deals-sandbox`. */
+export interface SandboxPrefillParams {
+  quoteId: string
+  quoteWan?: string
+  warrantyYears?: string
+  fundingDays?: string
+  advancePct?: string
+}
+
+/** Seam #3: Quick-launch popover groups attached to `sidebar.session.action` split button. */
+export interface QuickLaunchItem {
+  id: string
+  label: string
+  detail?: string
+  prompt?: string
+  actionKind: 'quote' | 'weekly' | 'paste' | 'draft'
+  draftId?: string
+  anchorId?: string
+  hasDot?: boolean
+}
+
+export interface QuickLaunchGroup {
+  id: 'quote' | 'weekly' | 'paste' | 'drafts'
+  title: string
+  items: QuickLaunchItem[]
+}
+
+/** Seam #4: Optional remote provenance header & dual-tab switcher on `deals-evidence`. */
+export interface EvidenceRemoteProvenance {
+  providerLabel: string
+  fetchedAt: string
+  readOnlyVerified: boolean
+  untrustedExternal?: boolean
+  sourceUri?: string
+  cacheTag?: string
+}
+
+export interface EvidenceTabSpec {
+  id: string
+  label: string
+  content?: string
+}
+
+/** Seam #4: Optional reconnect hook on unverified rows inside `deals-dossier`. */
+export interface DossierReconnectHook {
+  sourceLabel: string
+  actionLabel: string
+  onReconnect: () => void
+}
+
+/** Seam #5: Extension card mounted inside native Settings `settings.section` ("生意管家"). */
+export interface SettingsDataSourcesEntrySpec {
+  title: string
+  subtitle: string
+  actionLabel: string
+  badge?: string
+  onOpen: () => void
+}
+
+/** Single extension registry consumed by Issue 02 without modifying Issue 01 components. */
+export interface CockpitSeamExtensions {
+  extraSources?: readonly LedgerSourceSummary[]
+  heroInlinePrompt?: HeroInlinePromptSpec | null
+  heroCardMetaByAnchor?: Readonly<Record<string, HeroCardMeta>>
+  inputMenuSourcesSection?: InputMenuSection | null
+  dossierReconnectByAnchor?: Readonly<Record<string, DossierReconnectHook>>
+  settingsDataSourcesEntry?: SettingsDataSourcesEntrySpec | null
+  onOpenCommonIntake?: (() => void) | null
+  onOpenConfigBay?: (() => void) | null
+}
+
+export interface SandboxScenarioPreset {
+  id: 'base' | 'floor' | 'target' | 'stress'
+  label: string
+  labelKey?: string
+  pctLabel?: string
+  amountLabel?: string
+  quoteAmountCents: bigint | null
+  fundingDays: number
+  warrantyYears: number
+  grossMarginBps: bigint | null
+  verdict: '能接' | '有条件接' | '不能接'
+  unsolvable?: boolean
+}
+
+export interface CostBreakdownSegment {
+  key: 'direct' | 'labor' | 'warranty' | 'fundingAndTax' | 'profit'
+  labelKey: string
+  cents: bigint
+  pctTenths: number
+  tone: 'direct' | 'labor' | 'warranty' | 'tax' | 'profit' | 'loss'
+}
+
+function rulesFromQuote(quote: any, effectiveRules: any): QuoteRules {
+  const rq = effectiveRules?.quote ?? DEFAULT_RULES.quote ?? effectiveRules ?? {}
+  const pick = (v: unknown, fallback: number) =>
+    typeof v === 'number' && Number.isSafeInteger(v) ? v : fallback
+  return {
+    floorMarginBps: pick(quote?.floorMarginBps, pick(rq.floorMarginBps, DEFAULT_RULES.quote.floorMarginBps)),
+    targetMarginBps: pick(quote?.targetMarginBps, pick(rq.targetMarginBps, DEFAULT_RULES.quote.targetMarginBps)),
+    maxStandardWarrantyYears: pick(rq.maxStandardWarrantyYears, DEFAULT_RULES.quote.maxStandardWarrantyYears),
+    minAdvanceRatioBps: pick(rq.minAdvanceRatioBps, DEFAULT_RULES.quote.minAdvanceRatioBps),
+    fundingDaysAlert: pick(rq.fundingDaysAlert, DEFAULT_RULES.quote.fundingDaysAlert),
+  }
+}
+
+/**
+ * Strictly validate quote calculation inputs from snapshot quote rows.
+ * Never invent missing financial defaults or round floats — return null if
+ * any required integer field is missing or unsafe.
+ */
+export function normalizeQuoteCalcInput(quote: any, _effectiveRules?: any): QuoteCalcInput | null {
+  const raw = quote?.inputs
+  if (!raw || typeof raw !== 'object') return null
+  const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+  const isPosInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
+  if (!isPosInt(raw.quoteAmountCents) || !isPosInt(raw.personDaysHundredths)) return null
+  if (
+    !isNonNegInt(raw.vatRateBps)
+    || !isNonNegInt(raw.directCostCents)
+    || !isNonNegInt(raw.dayRateCents)
+    || !isNonNegInt(raw.warrantyYears)
+    || !isNonNegInt(raw.warrantyRateBps)
+    || !isNonNegInt(raw.avgFundedCents)
+    || !isNonNegInt(raw.annualCapitalRateBps)
+    || !isNonNegInt(raw.fundingDays)
+    || !isNonNegInt(raw.surchargeRateBps)
+    || !isNonNegInt(raw.advanceRatioBps)
+    || !isNonNegInt(raw.plannedDurationDays)
+  ) {
+    return null
+  }
+  if (raw.scopeDefined !== null && typeof raw.scopeDefined !== 'boolean') return null
+  return {
+    quoteAmountCents: raw.quoteAmountCents,
+    vatRateBps: raw.vatRateBps,
+    directCostCents: raw.directCostCents,
+    personDaysHundredths: raw.personDaysHundredths,
+    dayRateCents: raw.dayRateCents,
+    warrantyYears: raw.warrantyYears,
+    warrantyRateBps: raw.warrantyRateBps,
+    avgFundedCents: raw.avgFundedCents,
+    annualCapitalRateBps: raw.annualCapitalRateBps,
+    fundingDays: raw.fundingDays,
+    surchargeRateBps: raw.surchargeRateBps,
+    advanceRatioBps: raw.advanceRatioBps,
+    scopeDefined: raw.scopeDefined,
+    plannedDurationDays: raw.plannedDurationDays,
+  }
+}
+
+function localeFromT(t?: (key: string) => string): 'zh' | 'en' {
+  if (typeof t === 'function' && t('readonly') === 'Read-only') return 'en'
+  return 'zh'
+}
+
+function tr(t: ((key: string) => string) | undefined, key: string, fallback: string): string {
+  if (typeof t !== 'function') return fallback
+  const val = t(key)
+  return val && val !== key ? val : fallback
+}
+
+/** Build `LedgerSourceSummary[]` for Seam #1 (single local source in Issue 01; appends Issue 02 sources cleanly). */
+export function buildLedgerSources(
+  snapshot: any,
+  snapshotError: any,
+  extraSources: readonly LedgerSourceSummary[] = [],
+  t?: (key: string) => string,
+): LedgerSourceSummary[] {
+  const list: LedgerSourceSummary[] = []
+  const localLabel = tr(t, 'localFolderLabel', '本机资料目录')
+  if (!snapshot || snapshot.ok === false) {
+    list.push({
+      id: 'local-folder',
+      kind: 'local',
+      label: localLabel,
+      status: snapshotError ? 'error' : 'missing',
+      detail: snapshotError
+        ? tr(t, 'dockStatusRefreshFail', '刷新失败 · 待重试')
+        : tr(t, 'dockStatusMissing', '尚未检测到可读账本'),
+      readOnly: true,
+      tableCount: 0,
+      l1Count: 0,
+      snapshotCount: 0,
+      skippedCount: 0,
+    })
+    return extraSources.length > 0 ? [...list, ...extraSources] : list
+  }
+  const readSet = new Set<string>()
+  const l1Set = new Set<string>()
+  const snapSet = new Set<string>()
+  const skippedSet = new Set<string>()
+  for (const sec of [snapshot.overview, snapshot.health, snapshot.quotes]) {
+    for (const src of Array.isArray(sec?.sources?.read) ? sec.sources.read : []) {
+      const f = String(src?.file ?? '')
+      if (!f) continue
+      if (src?.kind === 'table') readSet.add(f)
+      else if (src?.kind === 'document' && src?.origin === 'l1') l1Set.add(f)
+      else if (src?.kind === 'snapshot') snapSet.add(f)
+    }
+    for (const sk of Array.isArray(sec?.sources?.skipped) ? sec.sources.skipped : []) {
+      if (sk?.file) skippedSet.add(String(sk.file))
+    }
+  }
+  const lagDays = Number(snapshot?.freshness?.lagDays ?? 0)
+  const errMsg = snapshotError
+    ? (typeof snapshotError === 'string' ? snapshotError : String(snapshotError?.message ?? '')).trim()
+    : ''
+  const status: LedgerSourceStatus = snapshotError
+    ? 'error'
+    : lagDays > 0
+      ? 'lag'
+      : snapshot.demo
+        ? 'demo'
+        : 'ok'
+  const demoLbl = tr(t, 'dockStatusDemo', '演示账本')
+  const liveLbl = tr(t, 'dockStatusLive', '实时账本')
+  const lagLbl = tr(t, 'dockStatusLag', 'L1 滞后')
+  const daysUnit = tr(t, 'dockDaysUnit', '天')
+  const failPrefix = tr(t, 'dockStatusRefreshFailPrefix', '刷新失败')
+  const detail = snapshotError
+    ? (errMsg ? `${failPrefix} · ${errMsg.slice(0, 28)}` : tr(t, 'dockStatusRefreshFail', '刷新失败 · 沿用旧账'))
+    : lagDays > 0
+      ? (snapshot.demo
+        ? `${demoLbl} · ${lagLbl} ${lagDays} ${daysUnit}`
+        : `${lagLbl} ${lagDays} ${daysUnit} · ${String(snapshot.asOf ?? '').slice(5)}`)
+      : snapshot.demo
+        ? `${demoLbl} · ${String(snapshot.asOf ?? '').slice(5)}`
+        : `${liveLbl} · ${String(snapshot.asOf ?? '').slice(5)}`
+  list.push({
+    id: 'local-folder',
+    kind: 'local',
+    label: localLabel,
+    status,
+    detail,
+    readOnly: true,
+    tableCount: readSet.size,
+    l1Count: l1Set.size || Number(snapshot?.freshness?.l1Count ?? 0),
+    snapshotCount: snapSet.size,
+    skippedCount: skippedSet.size,
+  })
+  return extraSources.length > 0 ? [...list, ...extraSources] : list
+}
+
+export function buildCoverageCounts(snapshot: any): {
+  tables: number
+  l1: number
+  snapshots: number
+  rulesOk: boolean
+  skipped: number
+} {
+  const local = buildLedgerSources(snapshot, null)[0]
+  return {
+    tables: local?.tableCount ?? 0,
+    l1: local?.l1Count ?? 0,
+    snapshots: local?.snapshotCount ?? 0,
+    rulesOk: Boolean(snapshot && snapshot.ok !== false && snapshot.effectiveRules),
+    skipped: local?.skippedCount ?? 0,
+  }
+}
+
+export function compactWanLabel(cents: number | bigint | null | undefined, locale: 'zh' | 'en' = 'zh'): string {
+  if (cents === null || cents === undefined) return '—'
+  if (typeof cents === 'number' && !Number.isSafeInteger(cents)) return '—'
+  const big = typeof cents === 'bigint' ? cents : BigInt(cents)
+  const neg = big < 0n
+  const abs = neg ? -big : big
+  if (locale === 'en') {
+    if (abs >= 100_000_000n) {
+      const scaled = (abs + 500_000n) / 1_000_000n
+      const whole = scaled / 100n
+      const fracNum = scaled % 100n
+      const sign = neg && scaled > 0n ? '-' : ''
+      if (fracNum === 0n) return `${sign}¥${whole.toLocaleString('en-US')}M`
+      return `${sign}¥${whole.toLocaleString('en-US')}.${fracNum.toString().padStart(2, '0').replace(/0+$/, '')}M`
+    }
+    if (abs >= 100_000n) {
+      const k = (abs + 50_000n) / 100_000n
+      const sign = neg && k > 0n ? '-' : ''
+      return `${sign}¥${k.toLocaleString('en-US')}k`
+    }
+    const yuan = (abs + 50n) / 100n
+    const sign = neg && yuan > 0n ? '-' : ''
+    return `${sign}¥${yuan.toLocaleString('en-US')}`
+  }
+  const roundedHundredths = (abs + 5_000n) / 10_000n
+  const whole = roundedHundredths / 100n
+  const fracNum = roundedHundredths % 100n
+  const sign = neg && roundedHundredths > 0n ? '-' : ''
+  if (fracNum === 0n) return `${sign}${whole.toLocaleString('en-US')}万`
+  const frac = fracNum.toString().padStart(2, '0').replace(/0+$/, '')
+  return `${sign}${whole.toLocaleString('en-US')}.${frac}万`
+}
+
+/** Build up to 3 concise, non-truncated hero decision cards strictly from real snapshot data. */
+export function buildHeroDecisionCards(
+  snapshot: any,
+  metaByAnchor: Readonly<Record<string, HeroCardMeta>> = {},
+  t?: (key: string) => string,
+): HeroDecisionCard[] {
+  if (!snapshot || snapshot.ok === false) return []
+  const locale = localeFromT(t)
+  const cards: HeroDecisionCard[] = []
+
+  // 1. Most urgent below-floor quote
+  const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+  const rankedQuotes = [...quotes].sort((a, b) => {
+    const am = typeof a?.trueMarginBps === 'number' ? a.trueMarginBps : Number(a?.costs?.grossMarginBps ?? 999999)
+    const bm = typeof b?.trueMarginBps === 'number' ? b.trueMarginBps : Number(b?.costs?.grossMarginBps ?? 999999)
+    return am - bm
+  })
+  const topQuote = rankedQuotes[0]
+  if (topQuote?.quoteId) {
+    const rawBps = typeof topQuote.trueMarginBps === 'number'
+      ? BigInt(topQuote.trueMarginBps)
+      : typeof topQuote.costs?.grossMarginBps === 'number'
+        ? BigInt(topQuote.costs.grossMarginBps)
+        : null
+    const marginText = rawBps === null ? '—' : formatBpsBig(rawBps)
+    const shortName = String(topQuote.customer || topQuote.project || topQuote.quoteId).slice(0, 10)
+    const verdict = String(topQuote.verdict ?? '')
+    const isReject = verdict === '不能接'
+    cards.push({
+      id: `hero-quote-${topQuote.quoteId}`,
+      kind: 'quote',
+      anchorId: String(topQuote.quoteId),
+      metric: marginText,
+      severity: isReject ? 'critical' : 'warn',
+      badge: isReject ? tr(t, 'heroBadgeReject', '低于底线 · 不可接') : (verdict || tr(t, 'heroBadgeReview', '报价复核')),
+      title: `${shortName} · ${tr(t, 'heroTitleQuoteSuffix', '报价核查')}`,
+      subtitle: `${topQuote.quoteId} · ${tr(t, 'heroSubQuote', '点此核算底线与必谈条款')}`,
+      prompt: `${shortName}（${topQuote.quoteId}）真实毛利 ${marginText}：请按只读口径核查成本结构、底线价与必谈条款，并附原文依据。`,
+      rightTabKind: 'deals-sandbox',
+      rightActionLabel: tr(t, 'heroActionSandbox', '试算 →'),
+      meta: metaByAnchor[String(topQuote.quoteId)],
+    })
+  }
+
+  // 2. Highest-amount flagged deal
+  const attention: any[] = Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
+  const topDeal = [...attention].sort((a, b) => Number(b?.amountCents ?? 0) - Number(a?.amountCents ?? 0))[0]
+  if (topDeal?.opportunityId) {
+    const riskCount = Array.isArray(topDeal.risks)
+      ? topDeal.risks.filter((r: any) => r?.state === '已发现').length
+      : Number(topDeal.riskCount ?? 0)
+    const firstRisk = Array.isArray(topDeal.risks)
+      ? topDeal.risks.find((r: any) => r?.state === '已发现')?.label
+      : undefined
+    const shortName = String(topDeal.customer || topDeal.name || topDeal.opportunityId).slice(0, 10)
+    cards.push({
+      id: `hero-deal-${topDeal.opportunityId}`,
+      kind: 'deal',
+      anchorId: String(topDeal.opportunityId),
+      metric: compactWanLabel(topDeal.amountCents ?? 0, locale),
+      severity: 'warn',
+      badge: riskCount > 0
+        ? `${riskCount} ${tr(t, 'heroBadgeRisksSuffix', '项风险')}`
+        : tr(t, 'heroBadgeNeedsCheck', '需重点核查'),
+      title: `${shortName} · ${tr(t, 'heroTitleDealSuffix', '风险体检')}`,
+      subtitle: firstRisk
+        ? `${firstRisk} · ${tr(t, 'heroSubDealFallback', '核查关键证据与推进卡点')}`
+        : tr(t, 'heroSubDealFallback', '核查推进卡点与原文证据'),
+      prompt: `${topDeal.name || shortName}（${topDeal.opportunityId}）风险复核：请按只读口径核查健康度与原文证据，列出本周最该核实的问题。`,
+      rightTabKind: 'deals-dossier',
+      rightActionLabel: tr(t, 'heroActionDossier', '台账 →'),
+      meta: metaByAnchor[String(topDeal.opportunityId)],
+    })
+  }
+
+  // 3. Overdue collection (or fallback unverified deal)
+  const collectionItems: any[] = Array.isArray(snapshot.overview?.collections?.items)
+    ? snapshot.overview.collections.items
+    : []
+  const overdueItems = collectionItems
+    .filter((item) => item?.overdue === true)
+    .sort((a, b) => Number(b?.outstandingCents ?? 0) - Number(a?.outstandingCents ?? 0))
+  const topOverdue = overdueItems[0]
+  if (topOverdue) {
+    const shortName = String(topOverdue.customer || topOverdue.contractId || 'AR').slice(0, 10)
+    const outstanding = topOverdue.outstandingCents ?? 0
+    cards.push({
+      id: `hero-overdue-${topOverdue.contractId ?? '0'}`,
+      kind: 'collection',
+      anchorId: String(topOverdue.contractId ?? 'collections'),
+      metric: compactWanLabel(outstanding, locale),
+      severity: 'warn',
+      badge: overdueItems.length > 1
+        ? `${tr(t, 'heroBadgeOverdueMultiPrefix', '逾期 · 共')}${overdueItems.length}${tr(t, 'heroBadgeOverdueMultiSuffix', '笔')}`
+        : tr(t, 'heroBadgeOverdue', '回款逾期'),
+      title: `${shortName} · ${tr(t, 'heroTitleOverdueSuffix', '回款跟进')}`,
+      subtitle: `${topOverdue.contractId ? `${topOverdue.contractId} · ` : ''}${tr(t, 'heroSubOverduePrefix', '逾期')} ${Number(topOverdue.overdueDays ?? 0)} ${tr(t, 'heroSubOverdueSuffix', '天待核实')}`,
+      prompt: `${shortName}（${topOverdue.contractId ?? ''}）逾期回款 ${compactWanLabel(outstanding, 'zh')}：请按只读口径核对合同回款计划与近期沟通证据。`,
+      rightTabKind: 'deals-dossier',
+      rightActionLabel: tr(t, 'heroActionDossier', '台账 →'),
+      meta: metaByAnchor[String(topOverdue.contractId ?? '')],
+    })
+  } else {
+    const unverified = Array.isArray(snapshot.health?.needsVerification) ? snapshot.health.needsVerification[0] : null
+    if (unverified?.opportunityId) {
+      const shortName = String(unverified.customer || unverified.name || unverified.opportunityId).slice(0, 10)
+      cards.push({
+        id: `hero-unv-${unverified.opportunityId}`,
+        kind: 'deal',
+        anchorId: String(unverified.opportunityId),
+        metric: compactWanLabel(unverified.amountCents ?? 0, locale),
+        severity: 'info',
+        badge: tr(t, 'heroBadgeUnverified', '材料待核实'),
+        title: `${shortName} · ${tr(t, 'heroTitleUnverifiedSuffix', '补齐线索')}`,
+        subtitle: tr(t, 'heroSubUnverified', '关键证据不足，建议核对原表与纪要'),
+        prompt: `${unverified.name || shortName}（${unverified.opportunityId}）目前材料不足待核实：请列出缺失证据与本周需确认项。`,
+        rightTabKind: 'deals-dossier',
+        rightActionLabel: tr(t, 'heroActionDossier', '台账 →'),
+        meta: metaByAnchor[String(unverified.opportunityId)],
+      })
+    }
+  }
+
+  return cards.slice(0, 3)
+}
+
+/** Build 4 structured quick-launch groups for Seam #3 (`sidebar.session.action` split trigger). */
+export function buildQuickLaunchGroups(
+  snapshot: any,
+  drafts: readonly { id: string; anchorId?: string; anchorLabel?: string; text: string }[] = [],
+  t?: (key: string) => string,
+): QuickLaunchGroup[] {
+  const hasData = Boolean(snapshot && snapshot.ok !== false)
+  const quotes: any[] = hasData && Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+  const topQuote = [...quotes].sort((a, b) => {
+    const am = typeof a?.trueMarginBps === 'number' ? a.trueMarginBps : Number(a?.costs?.grossMarginBps ?? 999999)
+    const bm = typeof b?.trueMarginBps === 'number' ? b.trueMarginBps : Number(b?.costs?.grossMarginBps ?? 999999)
+    return am - bm
+  })[0]
+
+  const groups: QuickLaunchGroup[] = [
+    {
+      id: 'quote',
+      title: tr(t, 'qlGroupQuote', '报价速算'),
+      items: topQuote?.quoteId
+        ? [{
+          id: 'ql-top-quote',
+          label: `${String(topQuote.customer || topQuote.project || topQuote.quoteId)} · ${tr(t, 'qlQuoteLabelSuffix', '压价核查')}`,
+          detail: `${topQuote.quoteId}`,
+          prompt: `${String(topQuote.customer || topQuote.project || topQuote.quoteId)}（${topQuote.quoteId}）客户压价核查：请按只读口径给出毛利底线与必谈条款。`,
+          actionKind: 'quote',
+          anchorId: String(topQuote.quoteId),
+        }]
+        : [{
+          id: 'ql-quote-generic',
+          label: tr(t, 'qlQuoteGenericLabel', '粘贴报价单即查'),
+          detail: tr(t, 'qlQuoteGenericDetail', '先放入账本表或直接贴入数字'),
+          prompt: '',
+          actionKind: 'quote',
+        }],
+    },
+    {
+      id: 'weekly',
+      title: tr(t, 'qlGroupWeekly', '本周三问'),
+      items: [{
+        id: 'ql-weekly-check',
+        label: tr(t, 'qlWeeklyLabel', '本周三问只读周检'),
+        detail: hasData
+          ? `${snapshot.quarter ?? ''} · ${tr(t, 'qlWeeklyDetailPrefix', '账本')} ${snapshot.asOf ?? ''}`
+          : tr(t, 'qlWeeklyDetailEmpty', '接入资料后可自动对账'),
+        prompt: '/deals-weekly 请按本周只读巡检口径，先调用 deals_scan，再给三问摘要和待拍板事项。',
+        actionKind: 'weekly',
+      }],
+    },
+    {
+      id: 'paste',
+      title: tr(t, 'qlGroupPaste', '粘贴即查'),
+      items: [{
+        id: 'ql-paste-note',
+        label: tr(t, 'qlPasteLabel', '粘贴微信 / 会议纪要'),
+        detail: tr(t, 'qlPasteDetail', '打开空白议题并聚焦输入框'),
+        prompt: '',
+        actionKind: 'paste',
+      }],
+    },
+  ]
+
+  if (drafts.length > 0) {
+    groups.push({
+      id: 'drafts',
+      title: tr(t, 'qlGroupDrafts', '待发便签'),
+      items: drafts.slice(0, 4).map((d) => ({
+        id: `ql-draft-${d.id}`,
+        label: `${d.anchorLabel ? `${d.anchorLabel}: ` : ''}${d.text.slice(0, 20)}${d.text.length > 20 ? '…' : ''}`,
+        actionKind: 'draft' as const,
+        draftId: d.id,
+        anchorId: d.anchorId || undefined,
+        prompt: d.text,
+        hasDot: true,
+      })),
+    })
+  }
+  return groups
+}
+
+/**
+ * Pure integer solver guarantee: find the lowest quote amount (in integer cents)
+ * whose `evaluateSingleQuote` result strictly meets `grossMarginBps >= targetBps`.
+ */
+function ensureStrictMarginPrice(baseInput: QuoteCalcInput, rules: QuoteRules, targetBps: number, seedCents: bigint | null): bigint {
+  const target = BigInt(targetBps)
+  const safeBase = seedCents !== null && seedCents > 0n
+    ? seedCents
+    : BigInt(Math.max(100, baseInput.quoteAmountCents))
+  let candidate = safeBase
+  // Step upward by 10,000 cents (100 CNY) if rounding left margin 1 bps below target.
+  const evalAt = (cents: bigint): bigint | null => {
+    const res = evaluateSingleQuote({ ...baseInput, quoteAmountCents: Number(cents) }, rules)
+    return res.costs.grossMarginBps
+  }
+  let m = evalAt(candidate)
+  if (m !== null && m >= target) {
+    return candidate
+  }
+  let step = 10_000n
+  for (let i = 0; i < 40; i += 1) {
+    const next = candidate + step
+    if (next > BigInt(Number.MAX_SAFE_INTEGER)) break
+    const nm = evalAt(next)
+    if (nm !== null && nm >= target) {
+      let lo = candidate
+      let hi = next
+      while (hi - lo > 1n) {
+        const mid = lo + (hi - lo) / 2n
+        const mm = evalAt(mid)
+        if (mm !== null && mm >= target) hi = mid
+        else lo = mid
+      }
+      return hi
+    }
+    candidate = next
+    step *= 2n
+  }
+  return safeBase
+}
+
+/** Compute 4 negotiation scenario presets via real `quote-core.ts` BigInt arithmetic. */
+export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxScenarioPreset[] {
+  const baseInput = normalizeQuoteCalcInput(quote, effectiveRules)
+  if (!baseInput) return []
+  const rules = rulesFromQuote(quote, effectiveRules)
+  const baseEval = evaluateSingleQuote(baseInput, rules)
+
+  const floorUnsolvable = baseEval.floor.priceCents === null
+  const floorCents = floorUnsolvable
+    ? null
+    : ensureStrictMarginPrice(baseInput, rules, rules.floorMarginBps, baseEval.floor.priceCents)
+  const floorEval = floorCents === null
+    ? null
+    : evaluateSingleQuote({ ...baseInput, quoteAmountCents: Number(floorCents) }, rules)
+
+  const targetUnsolvable = baseEval.target.priceCents === null
+  const targetCents = targetUnsolvable
+    ? null
+    : ensureStrictMarginPrice(baseInput, rules, rules.targetMarginBps, baseEval.target.priceCents)
+  const targetEval = targetCents === null
+    ? null
+    : evaluateSingleQuote({ ...baseInput, quoteAmountCents: Number(targetCents) }, rules)
+
+  // Realistic stress: ~6% haircut + +30 funding days (capped cleanly at 1095 max)
+  const stressCents = (BigInt(baseInput.quoteAmountCents) * 94n) / 100n
+  const stressFunding = Math.min(1095, Math.max(baseInput.fundingDays + 30, 150))
+  const stressEval = evaluateSingleQuote({
+    ...baseInput,
+    quoteAmountCents: Number(stressCents > 0n ? stressCents : 100n),
+    fundingDays: stressFunding,
+  }, rules)
+
+  const pct = (bps: number) => `${formatBpsAsPercentInput(bps)}%`
+  return [
+    {
+      id: 'base',
+      label: '原报价',
+      labelKey: 'sandboxScenarioBase',
+      quoteAmountCents: BigInt(baseInput.quoteAmountCents),
+      fundingDays: baseInput.fundingDays,
+      warrantyYears: baseInput.warrantyYears,
+      grossMarginBps: baseEval.costs.grossMarginBps,
+      verdict: baseEval.verdict,
+    },
+    {
+      id: 'floor',
+      label: `守 ${pct(rules.floorMarginBps)} 底线价`,
+      labelKey: 'sandboxScenarioFloor',
+      pctLabel: pct(rules.floorMarginBps),
+      quoteAmountCents: floorCents,
+      fundingDays: baseInput.fundingDays,
+      warrantyYears: baseInput.warrantyYears,
+      grossMarginBps: floorEval?.costs.grossMarginBps ?? null,
+      verdict: floorEval?.verdict ?? '不能接',
+      ...(floorUnsolvable ? { unsolvable: true } : {}),
+    },
+    {
+      id: 'target',
+      label: `冲 ${pct(rules.targetMarginBps)} 目标价`,
+      labelKey: 'sandboxScenarioTarget',
+      pctLabel: pct(rules.targetMarginBps),
+      quoteAmountCents: targetCents,
+      fundingDays: baseInput.fundingDays,
+      warrantyYears: baseInput.warrantyYears,
+      grossMarginBps: targetEval?.costs.grossMarginBps ?? null,
+      verdict: targetEval?.verdict ?? '不能接',
+      ...(targetUnsolvable ? { unsolvable: true } : {}),
+    },
+    {
+      id: 'stress',
+      label: `压价${compactWanLabel(stressCents)}+${stressFunding}天`,
+      labelKey: 'sandboxScenarioStress',
+      amountLabel: compactWanLabel(stressCents),
+      quoteAmountCents: stressCents > 0n ? stressCents : 100n,
+      fundingDays: stressFunding,
+      warrantyYears: baseInput.warrantyYears,
+      grossMarginBps: stressEval.costs.grossMarginBps,
+      verdict: stressEval.verdict,
+    },
+  ]
+}
+
+/** Build BigInt-exact 4-cost + profit/loss stacked bar segments matching `revenueExVatCents` (or `totalCostCents` on loss). */
+export function computeCostBreakdownBars(evalResult: EvaluatedQuote | null | undefined): CostBreakdownSegment[] {
+  if (!evalResult?.costs) return []
+  const c = evalResult.costs
+  const rev = c.revenueExVatCents
+  const profit = c.grossProfitCents
+  const costDenom = profit >= 0n && rev > 0n ? rev : (c.totalCostCents > 0n ? c.totalCostCents : rev)
+  const lossDenom = rev > 0n ? rev : costDenom
+  if (costDenom <= 0n) return []
+  const direct = BigInt(evalResult.input.directCostCents)
+  const labor = c.laborCostCents
+  const warranty = c.warrantyCostCents
+  const fundingAndTax = c.financingCostCents + c.taxSurchargeCents
+  const pctTenths = (part: bigint, denom: bigint) => {
+    const absPart = part < 0n ? -part : part
+    return Number((absPart * 1000n + denom / 2n) / denom)
+  }
+  return [
+    { key: 'direct', labelKey: 'sandboxBarDirect', cents: direct, pctTenths: pctTenths(direct, costDenom), tone: 'direct' },
+    { key: 'labor', labelKey: 'sandboxBarLabor', cents: labor, pctTenths: pctTenths(labor, costDenom), tone: 'labor' },
+    { key: 'warranty', labelKey: 'sandboxBarWarranty', cents: warranty, pctTenths: pctTenths(warranty, costDenom), tone: 'warranty' },
+    { key: 'fundingAndTax', labelKey: 'sandboxBarTaxFund', cents: fundingAndTax, pctTenths: pctTenths(fundingAndTax, costDenom), tone: 'tax' },
+    {
+      key: 'profit',
+      labelKey: profit >= 0n ? 'sandboxBarProfit' : 'sandboxBarLoss',
+      cents: profit,
+      pctTenths: pctTenths(profit, lossDenom),
+      tone: profit >= 0n ? 'profit' : 'loss',
+    },
+  ]
+}
+
+/** Safe `dsh-resource://file/session/<sessionId>/<encodedPath>` builder matching DSH `sessionFileAddress` and blocking traversal. */
+export function buildSessionFileAddress(
+  sessionId: string | undefined,
+  workspaceDir: string | undefined,
+  relativeFile: string | undefined,
+): string | null {
+  const sid = String(sessionId ?? '').trim()
+  const base = String(workspaceDir ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  const rel = String(relativeFile ?? '').trim().replace(/\\/g, '/')
+  if (!sid || !base || !rel) return null
+  if (!/^[A-Za-z0-9._:-]+$/.test(sid) || sid.includes('..')) return null
+  const encodedBadRe = /%2e|%2f|%5c|%00/i
+  if (base.includes('\0') || rel.includes('\0')) return null
+  if (encodedBadRe.test(base) || encodedBadRe.test(rel)) return null
+  const baseSegments = base.split('/')
+  if (baseSegments.some((p) => p === '.' || p === '..')) return null
+  if (rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) return null
+  const relParts = rel.split('/')
+  for (const part of relParts) {
+    if (part === '' || part === '.' || part === '..') return null
+    try {
+      const decoded = decodeURIComponent(part)
+      if (decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\') || decoded.includes('\0')) {
+        return null
+      }
+    } catch {
+      return null
+    }
+  }
+  const encodeSegment = (seg: string) => encodeURIComponent(seg).replace(/%3A/gi, ':')
+  const fullPath = `${base}/${relParts.join('/')}`
+  const encodedPath = fullPath.split('/').map(encodeSegment).join('/')
+  return `dsh-resource://file/session/${encodeSegment(sid)}/${encodedPath}`
+}
+
+export function formatAmountLabel(cents: number | bigint | null | undefined): string {
+  if (cents === null || cents === undefined) return '—'
+  if (typeof cents === 'number' && !Number.isSafeInteger(cents)) return '—'
+  return formatCentsBig(typeof cents === 'bigint' ? cents : BigInt(cents), true)
+}
+
+export function formatWanLabel(cents: number | bigint | null | undefined): string {
+  if (cents === null || cents === undefined) return '—'
+  return formatWanFromCents(typeof cents === 'bigint' ? Number(cents) : cents)
+}

@@ -6,14 +6,17 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序以当前活跃计划卡为准：无活跃 `待落地` 序列；已归档的会话融合序列 `00–04`、V2 序列 `00–05`、此前阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。已并入已有卡或研究的设计、汇总记录按流程归档，不留在活跃区。
+执行顺序：**`01 → 02`（Layer A）已于 2026-12-21 全部落地归档**（见 [Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) 与 [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)）；此前会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
 
-当前无活跃 issue（`待落地` 卡 `0` 张；会话融合序列 `00–04` 已于 2026-12-20 落地并通过独立反例走查与 `pnpm check:full` 归档）。
+当前活跃 issue `0` 张（`待落地` 卡 `0` 张）。
 
 ## 最近归档
+
+- [02：连接器只读接入、混合账本引擎与双视角配置舱（含 AI 代配顾问）](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) — 已结（Layer A）；加固只读防火墙与默认 `dsh-mcp-client`（`maxInstructionBytes: 1`）、混合账本映射/别名/冲突仲裁/SWR/L1 封顶、31 个官方 slot（根 `shell.overlay`）、Layer 2/3 双视角与 21 项老板层零黑话门禁；三轮对抗审计终审 `PASS (0 P0 / 0 P1 / 0 P2)`，Layer B 独立授权门不变
+- [01：专属外壳去噪、四区协同老板指挥舱与连接器预留接缝](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) — 已结；独立壳除终端与默认只读锁、30 个官方 slot 与 4 项可选原生服务、Seam #1–#5 接缝就绪；独立非实现者三轮复核终审 `PASS (0 P0 / 0 P1 / 0 P2)`，6 项门禁/探针全通过
 
 - [会话融合总计划：新会话自然融合与活议题会话管理](../_archived/settled_issues/2026-12-20-00-session-fusion-plan.md) — 已结；`01–04` 全部落地归档，独立反例走查 5 P1 + 7 P2 修复并经 `pnpm check:full` 验证
 - [会话融合-01：专属壳默认 deals 预设、撤除侧栏 CSS 遮蔽与全文检索恢复](../_archived/settled_issues/2026-12-20-01-session-shell-defaults-and-search.md) — 已结；`tools/harness.patch.yml` 默认 `deals` + 禁用 5 内置预设 + `openAt: first-search` + `standaloneShell: true`，撤除 `SHELL_CSS` 遮蔽并隔离共享 profile

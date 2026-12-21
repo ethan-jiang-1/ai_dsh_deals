@@ -30,6 +30,7 @@ function usage() {
     '  --mcp-http-header <name=Header-Name>      可重复；自定义对应 HTTP MCP 的认证 Header 名（默认 X-Api-Token）',
     '  --mcp-stdio <name=command>                可重复；挂载只读 stdio MCP 命令',
     '  --mcp-stdio-arg <name=arg>                可重复；为对应 stdio MCP 追加单个参数（安全保留逗号与空格）',
+    '  --mcp-row-mode <mcp-client|manager-server> MCP 声明行格式（默认 mcp-client，强制 maxInstructionBytes: 1）',
     '  --keep-stock-presets                      挂载 MCP 时不禁用 DSH 内置无守卫 preset（默认禁用）',
     '  --allow-mcp-tool <mcp__srv__tool>         可重复；写入 readonly-guard-policy.json 的只读工具名',
     '  --allow-mcp-server <serverName>           可重复；允许只读访问资源的 MCP serverName',
@@ -57,6 +58,7 @@ function main() {
       'mcp-http-header': { type: 'string', multiple: true, default: [] },
       'mcp-stdio': { type: 'string', multiple: true, default: [] },
       'mcp-stdio-arg': { type: 'string', multiple: true, default: [] },
+      'mcp-row-mode': { type: 'string', default: 'mcp-client' },
       'keep-stock-presets': { type: 'boolean', default: false },
       'allow-mcp-tool': { type: 'string', multiple: true, default: [] },
       'allow-mcp-server': { type: 'string', multiple: true, default: [] },
@@ -139,12 +141,17 @@ function main() {
     throw new Error(policyResult.reason)
   }
 
+  const mcpRowModeRaw = parsed.values['mcp-row-mode']
+  if (mcpRowModeRaw !== 'manager-server' && mcpRowModeRaw !== 'mcp-client') {
+    throw new Error('--mcp-row-mode 只能是 manager-server 或 mcp-client')
+  }
   const overlayResult = generateCordisOverlayYaml({
     provider: providerRaw,
     model: parsed.values.model ?? 'deepseek-chat',
     apiKeyEnv: parsed.values['api-key-env'] ?? 'DEEPSEEK_API_KEY',
     baseUrl: parsed.values['base-url'] ?? '',
     mcpServers,
+    mcpRowMode: mcpRowModeRaw,
     disableStockPresets: parsed.values['keep-stock-presets'] ? false : mcpServers.length > 0,
   })
   if (!overlayResult.ok) {

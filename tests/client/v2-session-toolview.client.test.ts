@@ -70,9 +70,11 @@ test('V2-03 client registers tool.call.toolview for 3 tools plus sidebarRight ev
 
   const toolViews = regs.filter((r) => r.opts.name === 'tool.call.toolview').map((r) => r.opts.key).sort()
   assert.deepEqual(toolViews, ['deals_health', 'deals_overview', 'deals_quote'])
-  assert.equal(tabDefs.length, 1)
-  assert.equal(tabDefs[0].kind, 'deals-evidence')
-  assert.ok(regs.some((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === tabDefs[0].id))
+  assert.ok(tabDefs.some((d) => d.kind === 'deals-evidence'))
+  assert.ok(tabDefs.some((d) => d.kind === 'deals-dossier'))
+  assert.ok(tabDefs.some((d) => d.kind === 'deals-sandbox' && d.keepMounted === true))
+  const evDef = tabDefs.find((d) => d.kind === 'deals-evidence')
+  assert.ok(regs.some((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === evDef.id))
 
   // Degradation on unknown schemaVersion, isError, missing meta
   const QuoteView = regs.find((r) => r.opts.name === 'tool.call.toolview' && r.opts.key === 'deals_quote').comp

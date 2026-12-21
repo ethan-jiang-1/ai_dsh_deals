@@ -41,7 +41,8 @@ test('a bare forbidden page is the DSH host/origin fence, not a broken plugin pa
   assert.ok(message)
   assert.match(message, /forbidden/)
   assert.match(message, /Host\/Origin/)
-  assert.match(message, /地址栏/)
+  assert.match(message, /same-origin bootstrap/)
+  assert.match(message, /回归/)
   assert.match(message, /不是.*插件|不是.*业务插件/)
   assert.equal(diagnoseAccessFailure('0 deals are forbidden from being accepted.'), undefined)
 })
@@ -68,18 +69,28 @@ test('the deals-run skill requires verifying the printed URL before reporting it
   assert.match(skill, /再报告|才报告|验证/)
 })
 
-test('the deals-run skill sends a restart through a direct browser open, not a chat link', () => {
+test('the deals-run playbook only hands out the URL and never opens the browser for the user', () => {
   const skill = readFileSync(fileURLToPath(new URL('../../.agents/skills/deals-run/SKILL.md', import.meta.url)), 'utf8')
-  assert.match(skill, /pnpm start --open/)
+  assert.match(skill, /只出 URL/)
+  assert.match(skill, /不替用户开浏览器/)
+  assert.match(skill, /不加 `--open`/)
+  assert.match(skill, /由用户自己/)
+  assert.match(skill, /headless/)
+  assert.match(skill, /same-origin bootstrap/)
   assert.match(skill, /Firefox/)
   assert.match(skill, /403/)
-  assert.match(skill, /不要.*聊天.*链接|不要把.*链接/)
+  assert.doesNotMatch(skill, /必须直达浏览器/)
+  assert.doesNotMatch(skill, /pnpm start --open/)
 })
 
-test('the operations runbook explains the forbidden fence and the direct-open workaround', () => {
+test('the operations runbook explains the forbidden fence, the bootstrap fix and the URL-only handoff', () => {
   const operations = readFileSync(fileURLToPath(new URL('../../docs/operations/OPERATIONS.md', import.meta.url)), 'utf8')
   assert.match(operations, /forbidden/)
   assert.match(operations, /Host\/Origin/)
   assert.match(operations, /probe:page --url/)
   assert.match(operations, /Firefox/)
+  assert.match(operations, /same-origin bootstrap/)
+  assert.match(operations, /不要替用户弹出浏览器/)
+  assert.match(operations, /由用户自己选择/)
+  assert.match(operations, /pnpm probe:firefox-link/)
 })

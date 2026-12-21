@@ -439,25 +439,53 @@ async function runDemoAssertions(chromeBinary: string) {
         launcherState = await browser.evaluate(`(() => ({
           hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
           hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
+          hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
+          hasQuickLaunch: Boolean(document.querySelector('[data-testid="deals-quick-launch-trigger"]')),
+          hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
           hasAnchor: Boolean(document.querySelector('[data-testid="deals-detected-anchor"]')),
           hasPreflight: Boolean(document.querySelector('[data-testid="deals-preflight-preview"]')),
           eyebrowCount: document.querySelectorAll('.dbt-starter-eyebrow').length,
           arrowCount: document.querySelectorAll('.dbt-starter-arrow').length,
-          hasWeeklyBtn: Boolean(document.querySelector('[data-testid="deals-weekly-quick-btn"]')),
+          heroCardCount: document.querySelectorAll('[data-hero-card]').length,
           starterSubs: [...document.querySelectorAll('.dbt-starter-sub')].map((el) => el.textContent || ''),
+          bodyText: document.body?.innerText ?? '',
         }))()`)
-        if (launcherState.hasLauncher && launcherState.hasComposerDock && launcherState.hasAnchor) break
+        if (launcherState.hasLauncher && launcherState.hasLedgerDock && launcherState.hasAnchor) break
         await sleep(250)
       }
-      if (!launcherState?.hasLauncher || !launcherState?.hasComposerDock) {
-        throw new Error(`intent launcher or composer dock missing on blank deals session: ${JSON.stringify(launcherState)}`)
+      if (!launcherState?.hasLauncher || !launcherState?.hasLedgerDock || !launcherState?.hasQuickLaunch) {
+        throw new Error(`intent launcher, ledger dock, or ⚡ quick-launch missing on standalone blank deals session: ${JSON.stringify(launcherState)}`)
+      }
+      if (launcherState.hasComposerDock) {
+        throw new Error('standalone blank deals session must NOT duplicate inline composer dock footnote')
+      }
+      if (!launcherState.hasRoPerm) {
+        throw new Error(`standalone session missing static 🔒 只读保护 badge: ${JSON.stringify(launcherState.bodyText.slice(0, 200))}`)
+      }
+      if (launcherState.bodyText.includes('工作区内修改') || launcherState.bodyText.includes('新建终端')) {
+        throw new Error('standalone shell leaked 工作区内修改 or 新建终端')
       }
       if (!launcherState.hasAnchor) {
         throw new Error(`Paste-to-Anchor pill did not detect BJ-2026-1201: ${JSON.stringify(launcherState)}`)
       }
-      if (launcherState.eyebrowCount < 1 || launcherState.arrowCount < 1 || !launcherState.hasWeeklyBtn) {
-        throw new Error(`starter card eyebrow/arrow or /deals-weekly quick button missing: ${JSON.stringify(launcherState)}`)
+      if (launcherState.eyebrowCount < 1 || launcherState.arrowCount < 1 || launcherState.heroCardCount < 2) {
+        throw new Error(`hero starter cards/eyebrows/arrows missing: ${JSON.stringify(launcherState)}`)
       }
+      // Exercise ⚡ quick-launch popover & Escape focus return, plus ledger dock popover
+      await browser.evaluate(`document.querySelector('[data-testid="deals-quick-launch-trigger"]')?.click()`)
+      await sleep(200)
+      const hasQuickPop = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-quick-launch-popover"]'))`)
+      if (!hasQuickPop) throw new Error('quick-launch ⚡ popover did not open')
+      await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+      await sleep(150)
+      await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] button')?.click()`)
+      await sleep(200)
+      const hasLedgerPop = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-ledger-popover"]'))`)
+      if (!hasLedgerPop) throw new Error('ledger dock popover did not open')
+      await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+      await sleep(150)
+      const ledgerClosed = await browser.evaluate(`!document.querySelector('[data-testid="deals-ledger-popover"]')`)
+      if (!ledgerClosed) throw new Error('Escape did not close ledger dock popover')
       for (const sub of launcherState.starterSubs ?? []) {
         if (/[。，]{2}|。。/.test(sub)) throw new Error(`starter card sub has double punctuation: ${sub}`)
         if (/¥335(?!,165)/.test(sub)) throw new Error(`starter card sub sliced currency mid-number: ${sub}`)
@@ -482,14 +510,26 @@ async function runDemoAssertions(chromeBinary: string) {
         }
       }
       await browser.screenshot('02-blank-launcher-paste.png')
-      await browser.evaluate(`document.querySelector('[data-testid="deals-weekly-quick-btn"]')?.click()`)
+      // Issue 01: in standalone mode, /deals-weekly quick launch lives in the composer `+` menu (and ⚡ split menu).
+      await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
+      await sleep(200)
+      const clickedPlusWeekly = await browser.evaluate(`(() => {
+        const items = [...document.querySelectorAll('[data-testid="deals-input-menu-popover"] [role="menuitem"]')];
+        const weekly = items.find((el) => (el.textContent || '').includes('/deals-weekly'));
+        if (!weekly) return false;
+        weekly.click();
+        return true;
+      })()`)
+      if (!clickedPlusWeekly) {
+        throw new Error('composer + menu did not offer /deals-weekly command item')
+      }
       await sleep(300)
       const weeklyDraft = await browser.evaluate(`(() => {
         const els = [...document.querySelectorAll('[data-composer-input], textarea')];
         return els.map((el) => (el.value ?? el.innerText ?? el.textContent ?? '').trim()).filter(Boolean).join('\\n');
       })()`)
       if (!weeklyDraft.startsWith('/deals-weekly')) {
-        throw new Error(`/deals-weekly quick button did not write leading /deals-weekly draft: ${weeklyDraft.slice(0, 120)}`)
+        throw new Error(`/deals-weekly via + menu did not write leading /deals-weekly draft: ${weeklyDraft.slice(0, 120)}`)
       }
       const clickedBackHome = await browser.evaluate(`(() => {
         const btn = document.querySelector('[data-testid="deals-launcher-pulse"] .dbt-pulse-link');
@@ -768,7 +808,7 @@ export function apply(ctx) {
       };
     })()`)
     if (activeAudit.hasLauncher) throw new Error('active session with hasTurns=true still rendered blank launcher')
-    if (activeAudit.composerDockCount !== 1) throw new Error(`expected 1 composer dock, got ${activeAudit.composerDockCount}`)
+    if (activeAudit.composerDockCount !== 0) throw new Error(`standalone active session should omit duplicate composer dock, got ${activeAudit.composerDockCount}`)
     if (!activeAudit.hasHeaderCapsule || !activeAudit.hasDeltaStrip || !activeAudit.hasPanelLedger) {
       throw new Error(`active session missing fusion elements: ${JSON.stringify(activeAudit)}`)
     }
@@ -1002,11 +1042,53 @@ export function apply(ctx) {
     await sleep(450)
     const darkLauncherCheck = await browser.evaluate(`({
       eyebrows: document.querySelectorAll('.dbt-starter-eyebrow').length,
-      hasWeekly: Boolean(document.querySelector('[data-testid="deals-weekly-quick-btn"]')),
+      hasQuickLaunch: Boolean(document.querySelector('[data-testid="deals-quick-launch-trigger"]')),
+      hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
+      hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
+      hasPasteToSandbox: Boolean(document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]')),
     })`)
-    if (darkLauncherCheck.eyebrows < 1 || !darkLauncherCheck.hasWeekly) {
-      throw new Error(`dark mode launcher missing starter eyebrows or /deals-weekly pill: ${JSON.stringify(darkLauncherCheck)}`)
+    if (darkLauncherCheck.eyebrows < 1 || !darkLauncherCheck.hasQuickLaunch || !darkLauncherCheck.hasRoPerm || !darkLauncherCheck.hasLedgerDock) {
+      throw new Error(`dark mode launcher missing cockpit controls: ${JSON.stringify(darkLauncherCheck)}`)
     }
+    if (darkLauncherCheck.hasPasteToSandbox) {
+      await browser.evaluate(`document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]')?.click()`)
+      await sleep(500)
+      const sandboxOpen = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-sandbox-tab"]'))`)
+      if (!sandboxOpen) throw new Error('Paste-to-Sandbox did not open right-sidebar deals-sandbox tab')
+    }
+    // 10.1b Live P1 #6 check: footer dock popover -> Open butler settings -> Settings dialog opens directly on deals-butler section
+    await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
+    await sleep(300)
+    const openedSettingsBtn = await browser.evaluate(`(() => {
+      const pop = document.querySelector('[data-testid="deals-ledger-popover"]');
+      if (!pop) return false;
+      const btn = [...pop.querySelectorAll('button')].find((b) => /打开生意管家设置|Open butler settings/i.test(b.textContent || ''));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!openedSettingsBtn) throw new Error('footer dock popover missing open settings button')
+    let settingsReady = false
+    for (let i = 0; i < 15; i += 1) {
+      await sleep(120)
+      settingsReady = await browser.evaluate(`Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="deals-settings-section"]'))`)
+      if (settingsReady) break
+    }
+    if (!settingsReady) {
+      const debug = await browser.evaluate(`({
+        hasModal: Boolean(document.querySelector('[data-shortcut-modal="settings"]')),
+        navTexts: [...document.querySelectorAll('[data-shortcut-modal="settings"] nav button')].map((b) => b.textContent?.trim()),
+        hasSection: Boolean(document.querySelector('[data-testid="deals-settings-section"]')),
+      })`)
+      throw new Error(`openSettingsSection did not open deals-butler settings section: ${JSON.stringify(debug)}`)
+    }
+    await browser.evaluate(`(() => {
+      const modal = document.querySelector('[data-shortcut-modal="settings"]');
+      const closeBtn = modal?.querySelector('button[class*="close"]');
+      if (closeBtn) closeBtn.click();
+      else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    })()`)
+    await sleep(300)
     await browser.screenshot('11-dark-launcher-paste.png')
 
     // 10.2 Dark mode drifted active session: expand BOTH "已完成" and "已调用工具" to verify visible ToolView + DeltaStrip + Drift contrast
@@ -1071,8 +1153,177 @@ export function apply(ctx) {
     }
     await browser.screenshot('14-dark-narrow-rail-search.png')
 
+    // 10.4 Issue 02 Layer A: Zero Boss-Jargon Gate (21 terms) on Layer 1 & Layer 2 + Layer 3 AI Concierge & IT Console
+    const BANNED_BOSS_JARGON = [
+      'MCP', 'CLI', 'BigInt', '血缘', 'Schema', 'streamable-http', '${credential:',
+      '放行', '写拦', '.json', '.csv', 'CRM', '锚点', '全库', '搬迁',
+      '实体别名', '跨源仲裁', '缺口 #3A', 'Codex', 'Claude Code', '@deepseek-ai/',
+    ]
+    const assertNoBossJargon = (text: string, label: string) => {
+      const lower = text.toLowerCase()
+      for (const term of BANNED_BOSS_JARGON) {
+        if (lower.includes(term.toLowerCase())) {
+          throw new Error(`${label} leaked banned boss jargon "${term}": ${text.slice(0, 300)}`)
+        }
+      }
+    }
+    // Open a clean standalone blank session for Layer 1 check
+    await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
+    await sleep(700)
+    const l1LauncherText = await browser.evaluate(`document.querySelector('[data-testid="deals-intent-launcher"]')?.innerText ?? ''`)
+    assertNoBossJargon(l1LauncherText, 'Layer 1 blank cockpit launcher')
+
+    // Check + menu zero jargon
+    await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
+    await sleep(200)
+    const l1PlusText = await browser.evaluate(`document.querySelector('[data-testid="deals-input-menu-popover"]')?.innerText ?? ''`)
+    if (!l1PlusText) throw new Error('Layer 1 composer + menu did not open')
+    assertNoBossJargon(l1PlusText, 'Layer 1 composer + menu')
+    await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+    await sleep(150)
+
+    // Open footer dock popover -> verify zero jargon -> click Manage common sources -> Layer 2
+    await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
+    await sleep(250)
+    const l1DockText = await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-popover"]')?.innerText ?? ''`)
+    if (!l1DockText) throw new Error('Layer 1 footer dock popover did not open')
+    assertNoBossJargon(l1DockText, 'Layer 1 footer dock popover')
+    const openedIntake = await browser.evaluate(`(() => {
+      const pop = document.querySelector('[data-testid="deals-ledger-popover"]');
+      const btn = [...(pop?.querySelectorAll('button') || [])].find((b) => /管理常用资料来源|Manage common sources/.test(b.textContent || ''));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!openedIntake) throw new Error('footer dock popover missing Manage common sources button')
+    await sleep(300)
+    const l2Audit = await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-testid="deals-common-intake"]');
+      const cards = el ? el.querySelectorAll('[data-testid="intake-3x2-grid"] > div').length : 0;
+      return { present: Boolean(el), cards, text: el?.innerText ?? '' };
+    })()`)
+    if (!l2Audit.present || l2Audit.cards !== 6) {
+      throw new Error(`Layer 2 common intake missing or not 3x2 grid (6 cards): ${JSON.stringify(l2Audit)}`)
+    }
+    assertNoBossJargon(l2Audit.text, 'Layer 2 common intake')
+    if (l2Audit.text.includes('Notion') || l2Audit.text.includes('Linear')) {
+      throw new Error(`Layer 2 common intake must omit Notion/Linear: ${l2Audit.text.slice(0, 300)}`)
+    }
+    await browser.screenshot('15-layer2-common-intake.png')
+
+    // Click "让 AI 帮我接 →" -> Layer 3 AI Concierge
+    await browser.evaluate(`document.querySelector('[data-testid="intake-open-ai-btn"]')?.click()`)
+    await sleep(300)
+    const aiPresent = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-bay"] [data-testid="bay-ai-pane"]'))`)
+    if (!aiPresent) throw new Error('Layer 3 AI Concierge pane did not open')
+
+    // Secret interception test
+    await browser.evaluate(`(() => {
+      const inp = document.querySelector('[data-testid="ai-concierge-input"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(inp, '帮我接财务系统，key 是 sk-live-secret123456');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`)
+    await sleep(150)
+    await browser.evaluate(`document.querySelector('[data-testid="ai-concierge-send"]')?.click()`)
+    await sleep(200)
+    const secretBlocked = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-secret-error"]'))`)
+    if (!secretBlocked) throw new Error('AI Concierge did not block plaintext secret sk-live-secret123456 locally')
+
+    // Confirm proposal -> 3-row real snapshot dry-run -> Undo rollback
+    await browser.evaluate(`document.querySelector('[data-testid="ai-confirm-proposal-btn"]')?.click()`)
+    await sleep(250)
+    const dryRunRows = await browser.evaluate(`document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length`)
+    if (dryRunRows !== 3) throw new Error(`AI proposal post-apply expected 3 dry-run rows, got ${dryRunRows}`)
+    await browser.screenshot('16-layer3-ai-concierge.png')
+    await browser.evaluate(`document.querySelector('[data-testid="ai-undo-btn"]')?.click()`)
+    await sleep(200)
+    const afterUndoDryRun = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-dryrun-rows"]'))`)
+    if (afterUndoDryRun) throw new Error('AI Concierge Undo did not roll back dry-run verification box')
+
+    // Switch to IT Advanced Console and verify all 4 tabs
+    await browser.evaluate(`document.querySelector('[data-testid="bay-perspective-it"]')?.click()`)
+    await sleep(200)
+    for (const tabKey of ['systems', 'mapping', 'conflicts', 'firewall'] as const) {
+      await browser.evaluate(`document.querySelector('[data-testid="bay-tab-${tabKey}"]')?.click()`)
+      await sleep(150)
+      const tabText = await browser.evaluate(`document.querySelector('[data-testid="bay-it-pane"]')?.innerText ?? ''`)
+      if (tabKey === 'systems' && (!tabText.includes('Notion') || !tabText.includes('Linear'))) {
+        throw new Error('IT Console systems tab missing Notion/Linear')
+      }
+      if (tabKey === 'mapping' && !tabText.includes('1,200')) {
+        throw new Error('IT Console mapping tab missing formatted 1,200 dry-run row')
+      }
+      if (tabKey === 'conflicts' && !tabText.includes('江北机场')) {
+        throw new Error('IT Console conflicts tab missing real OPP-1101 conflict')
+      }
+      if (tabKey === 'firewall' && (!tabText.includes('真引擎拦截') || !tabText.includes('dsh-mcp-client') || !tabText.includes('maxInstructionBytes: 1'))) {
+        throw new Error('IT Console firewall tab missing real-engine label or hardened dsh-mcp-client overlay')
+      }
+    }
+    await browser.screenshot('17-layer3-it-firewall.png')
+
+    // Offline cache grey-out in + menu: return to Layer 2, connect Tencent Docs, toggle offline, close, open + menu
+    await browser.evaluate(`document.querySelector('[data-testid="bay-return-cockpit-btn"]')?.click()`)
+    await sleep(200)
+    const overlayAfterReturn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-bay"], [data-testid="deals-common-intake"]'))`)
+    if (overlayAfterReturn) throw new Error('bay-return-cockpit-btn did not close Layer 3 overlay')
+
+    // Verify Escape focus return + offline source toggle grey-out in + menu
+    await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
+    await sleep(200)
+    await browser.evaluate(`(() => {
+      const pop = document.querySelector('[data-testid="deals-ledger-popover"]');
+      const btn = [...(pop?.querySelectorAll('button') || [])].find((b) => /管理常用资料来源|Manage common sources/.test(b.textContent || ''));
+      btn?.click();
+    })()`)
+    await sleep(250)
+    // Verify initial focus lands inside dialog and Tab wraps cleanly
+    const dialogFocusAudit = await browser.evaluate(`(() => {
+      const dialog = document.querySelector('[data-testid="deals-common-intake"]');
+      if (!dialog) return { inDialog: false, wrapped: false };
+      const inDialog = dialog.contains(document.activeElement);
+      const focusables = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')];
+      const last = focusables[focusables.length - 1];
+      last?.focus?.();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      const wrapped = document.activeElement === focusables[0];
+      return { inDialog, wrapped };
+    })()`)
+    if (!dialogFocusAudit.inDialog || !dialogFocusAudit.wrapped) {
+      throw new Error(`Layer 2 dialog initial focus or Tab wrap failed: ${JSON.stringify(dialogFocusAudit)}`)
+    }
+    await browser.evaluate(`document.querySelector('[data-testid="intake-toggle-tencent-docs"]')?.click()`)
+    await sleep(150)
+    await browser.evaluate(`document.querySelector('[data-testid="intake-offline-toggle"]')?.click()`)
+    await sleep(150)
+    await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+    await sleep(200)
+    const escAudit = await browser.evaluate(`({
+      closed: !document.querySelector('[data-testid="deals-common-intake"]'),
+      restoredToDock: Boolean(document.activeElement?.closest?.('[data-testid="deals-ledger-dock"]')),
+    })`)
+    if (!escAudit.closed || !escAudit.restoredToDock) {
+      throw new Error(`Escape close or focus return to dock trigger failed: ${JSON.stringify(escAudit)}`)
+    }
+    await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
+    await sleep(200)
+    const offlineMenuAudit = await browser.evaluate(`(() => {
+      const pop = document.querySelector('[data-testid="deals-input-menu-popover"]');
+      const item = [...(pop?.querySelectorAll('[role="menuitem"]') || [])].find((el) => (el.textContent || '').includes('腾讯文档'));
+      return {
+        text: pop?.innerText ?? '',
+        disabled: Boolean(item && (item.disabled || item.getAttribute('aria-disabled') === 'true')),
+      };
+    })()`)
+    if (!offlineMenuAudit.text.includes('腾讯文档') || !/断网|Offline/.test(offlineMenuAudit.text) || !offlineMenuAudit.disabled) {
+      throw new Error(`offline + menu did not keep disabled cloud source with cache note: ${JSON.stringify(offlineMenuAudit)}`)
+    }
+    await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+    await sleep(150)
+
     browser.assertCleanRuntime('session-fusion')
-    console.log('v2-page-e2e: ok — session-fusion E2E (v4 toolview CSS, capsule 390px clamp, dark hover contrast, SQLite FTS body search, activity count=1, SmartRouter forceNew + metadata, same-day drift banner, mobile launcher, dark mode WCAG>=4.5 + expanded ToolView + narrow-rail search focus)')
+    console.log('v2-page-e2e: ok — session-fusion E2E (v4 toolview CSS, capsule 390px clamp, dark hover contrast, SQLite FTS body search, activity count=1, SmartRouter forceNew + metadata, same-day drift banner, mobile launcher, dark mode WCAG>=4.5 + expanded ToolView + narrow-rail search focus + Issue 02 Layer 1/2 21-term zero-jargon + Layer 3 AI Concierge & IT 4-tab console)')
   } finally {
     await browser.close()
     await stopProc(h.server)
@@ -1144,10 +1395,15 @@ async function runSharedProfileAssertions(chromeBinary: string) {
     const afterNew = await browser.evaluate(`({
       hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
       hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
+      hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
+      hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
+      hasCommonIntake: Boolean(document.querySelector('[data-testid="deals-common-intake"]')),
+      hasConfigBay: Boolean(document.querySelector('[data-testid="deals-config-bay"]')),
+      hasConfigGear: Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]')),
       bodyText: document.body?.innerText ?? '',
     })`)
-    if (afterNew.hasLauncher || afterNew.hasComposerDock) {
-      throw new Error(`shared profile leaked deals slots into non-deals session: ${JSON.stringify({ hasLauncher: afterNew.hasLauncher, hasComposerDock: afterNew.hasComposerDock })}`)
+    if (afterNew.hasLauncher || afterNew.hasComposerDock || afterNew.hasLedgerDock || afterNew.hasRoPerm || afterNew.hasCommonIntake || afterNew.hasConfigBay || afterNew.hasConfigGear) {
+      throw new Error(`shared profile leaked deals slots into non-deals session: ${JSON.stringify({ hasLauncher: afterNew.hasLauncher, hasComposerDock: afterNew.hasComposerDock, hasLedgerDock: afterNew.hasLedgerDock, hasRoPerm: afterNew.hasRoPerm, hasCommonIntake: afterNew.hasCommonIntake, hasConfigBay: afterNew.hasConfigBay, hasConfigGear: afterNew.hasConfigGear })}`)
     }
     if (!afterNew.bodyText.includes('标准模式') && !afterNew.bodyText.includes('Standard')) {
       throw new Error('shared profile New Session did not open standard preset')

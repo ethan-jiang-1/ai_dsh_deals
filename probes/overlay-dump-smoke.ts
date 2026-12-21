@@ -86,7 +86,10 @@ try {
     assertEffectiveLlmConfig(variant.id, variant.input, generated.yaml)
   }
 
-  // Also test export-overlay CLI generating LLM + read-only streamable-http MCP + disabled stock presets
+  // Also test export-overlay CLI generating LLM + hardened read-only streamable-http MCP (default mcp-client with maxInstructionBytes: 1, plus opt-in manager-server)
+  const managerServerConfig = (await import(pathToFileURL(join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-mcp-manager', 'lib', 'server-row.js')).href)).Config
+  const mcpClientConfig = (await import(pathToFileURL(join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-mcp-client', 'lib', 'index.js')).href)).Config
+
   const mcpOverlayPath = join(root, 'company-mcp-overlay.yml')
   const mcpPolicyPath = join(root, 'readonly-guard-policy.json')
   const cliRes = spawnSync(process.execPath, [
@@ -108,15 +111,58 @@ try {
   if (!policyText.includes('mcp__kingdee__erp_query_receivables')) {
     throw new Error('export-overlay CLI did not write allowlisted read-only tool')
   }
-  const mcpDump = spawnSync('dsh', ['--profile', 'web', '--patch', mcpOverlayPath, '--dump-config'], {
+  const mcpRows = parse(readFileSync(mcpOverlayPath, 'utf8'))
+  const insertBlock = Array.isArray(mcpRows) ? mcpRows.find((r: any) => Array.isArray(r?.insert))?.insert ?? [] : []
+  const defaultClientRow = insertBlock.find((r: any) => r?.id === 'mcp-deals-kingdee')
+  if (defaultClientRow?.name !== '@deepseek-ai/dsh-mcp-client') {
+    throw new Error(`expected default @deepseek-ai/dsh-mcp-client row, got ${String(defaultClientRow?.name)}`)
+  }
+  const validatedClient = mcpClientConfig(defaultClientRow.config)
+  const effectiveMaxBytes = typeof validatedClient?.maxInstructionBytes?.get === 'function'
+    ? validatedClient.maxInstructionBytes.get()
+    : validatedClient?.maxInstructionBytes
+  if (effectiveMaxBytes !== 1) {
+    throw new Error(`schema probe: expected maxInstructionBytes === 1, got ${String(effectiveMaxBytes)}`)
+  }
+  const clientDump = spawnSync('dsh', ['--profile', 'web', '--patch', mcpOverlayPath, '--dump-config'], {
+    encoding: 'utf8',
+    env: { ...process.env, DSH_HOME: join(root, 'dsh-home') },
+  })
+  if (clientDump.status !== 0) {
+    throw new Error(`dsh --dump-config (default mcp-client overlay) exited ${clientDump.status}:\n${(clientDump.stdout + '\n' + clientDump.stderr).slice(-1200)}`)
+  }
+  if (!clientDump.stdout.includes('mcp-deals-kingdee') || !clientDump.stdout.includes('${credential:kingdee_readonly_token}')) {
+    throw new Error('dsh --dump-config (default mcp-client overlay) missing mcp-deals-kingdee or credential template')
+  }
+
+  // Also validate opt-in manager-server row mode against real DSH Config schema
+  const managerOverlayPath = join(root, 'company-manager-server.yml')
+  const managerCliRes = spawnSync(process.execPath, [
+    exportCli,
+    '--provider', 'deepseek',
+    '--model', 'deepseek-chat',
+    '--api-key-env', 'DEEPSEEK_API_KEY',
+    '--mcp-row-mode', 'manager-server',
+    '--mcp-http', 'kingdee=https://erp.example.com/mcp',
+    '--mcp-http-cred', 'kingdee=kingdee_readonly_token',
+    '--out', managerOverlayPath,
+  ], { cwd: repoRoot, encoding: 'utf8' })
+  if (managerCliRes.status !== 0) {
+    throw new Error(`export-overlay CLI (manager-server) failed: ${managerCliRes.stderr}`)
+  }
+  const managerRows = parse(readFileSync(managerOverlayPath, 'utf8'))
+  const managerInsert = Array.isArray(managerRows) ? managerRows.find((r: any) => Array.isArray(r?.insert))?.insert ?? [] : []
+  const managerRow = managerInsert.find((r: any) => r?.id === 'mcp-deals-kingdee')
+  if (managerRow?.name !== '@deepseek-ai/dsh-mcp-manager/server') {
+    throw new Error(`expected @deepseek-ai/dsh-mcp-manager/server row, got ${String(managerRow?.name)}`)
+  }
+  managerServerConfig(managerRow.config)
+  const mcpDump = spawnSync('dsh', ['--profile', 'web', '--patch', managerOverlayPath, '--dump-config'], {
     encoding: 'utf8',
     env: { ...process.env, DSH_HOME: join(root, 'dsh-home') },
   })
   if (mcpDump.status !== 0) {
-    throw new Error(`dsh --dump-config (mcp overlay) exited ${mcpDump.status}:\n${(mcpDump.stdout + '\n' + mcpDump.stderr).slice(-1200)}`)
-  }
-  if (!mcpDump.stdout.includes('mcp-deals-kingdee') || !mcpDump.stdout.includes('${credential:kingdee_readonly_token}')) {
-    throw new Error('dsh --dump-config (mcp overlay) missing mcp-deals-kingdee or credential template')
+    throw new Error(`dsh --dump-config (mcp manager-server overlay) exited ${mcpDump.status}:\n${(mcpDump.stdout + '\n' + mcpDump.stderr).slice(-1200)}`)
   }
 
   // Also verify tools/harness.patch.yml standalone shell defaults against real DSH 0.3.0-rc.4
@@ -131,7 +177,28 @@ try {
   if (!harnessDump.stdout.includes('default: deals') || !harnessDump.stdout.includes('openAt: first-search')) {
     throw new Error('dsh --dump-config (tools/harness.patch.yml) missing default: deals or openAt: first-search')
   }
-  console.log('overlay-dump-smoke: ok — generated DSH 0.3.0-rc.4 llm-deepseek, llm-pi-ai, read-only MCP, and tools/harness.patch.yml standalone defaults parsed by dsh --profile web --patch --dump-config with zero secret echo')
+  const harnessRows = parse(readFileSync(harnessPatch, 'utf8'))
+  const uiTerminal = Array.isArray(harnessRows) ? harnessRows.find((r: any) => r?.id === 'ui-sidebar-terminal') : undefined
+  const terminalCtrl = Array.isArray(harnessRows) ? harnessRows.find((r: any) => r?.id === 'terminal-controller') : undefined
+  const permRow = Array.isArray(harnessRows) ? harnessRows.find((r: any) => r?.id === 'permission') : undefined
+  if (uiTerminal?.disabled !== true || terminalCtrl?.disabled !== true) {
+    throw new Error('tools/harness.patch.yml must disable ui-sidebar-terminal and terminal-controller')
+  }
+  if (permRow?.config?.defaultPreset !== 'read-only') {
+    throw new Error('tools/harness.patch.yml must set permission.config.defaultPreset to read-only')
+  }
+  const permMod = await import(pathToFileURL(join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-permission-presets', 'lib', 'index.js')).href)
+  if (typeof permMod?.Config === 'function') {
+    const validated = permMod.Config(permRow.config)
+    const effectiveDefault = typeof validated?.defaultPreset?.get === 'function' ? validated.defaultPreset.get() : validated?.defaultPreset
+    if (effectiveDefault !== 'read-only') {
+      throw new Error(`schema probe: permission defaultPreset is ${String(effectiveDefault)} instead of read-only`)
+    }
+  }
+  if (!harnessDump.stdout.includes('defaultPreset: read-only')) {
+    throw new Error('dsh --dump-config (tools/harness.patch.yml) missing defaultPreset: read-only')
+  }
+  console.log('overlay-dump-smoke: ok — generated DSH 0.3.0-rc.4 llm-deepseek, llm-pi-ai, read-only MCP, and tools/harness.patch.yml standalone defaults (no terminal, read-only permission) parsed by dsh --profile web --patch --dump-config with zero secret echo')
 } finally {
   rmSync(root, { recursive: true, force: true })
 }

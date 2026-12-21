@@ -75,11 +75,11 @@ test('Gap 5: toolview uses reactive ctx.inject([sidebarRightTabs]) and registers
   const plugin = loadPlugin()
   const regs: any[] = []
   const tabDefs: any[] = []
-  let injectCallback: ((sub: any) => void) | null = null
+  const injectCallbacks: Array<(sub: any) => void> = []
   const ctx = {
     effect: (fn: any) => fn(),
     inject(deps: string[], fn: (sub: any) => void) {
-      if (deps.includes('sidebarRightTabs')) injectCallback = fn
+      if (deps.includes('sidebarRightTabs')) injectCallbacks.push(fn)
       return () => {}
     },
     get: () => undefined,
@@ -91,17 +91,21 @@ test('Gap 5: toolview uses reactive ctx.inject([sidebarRightTabs]) and registers
     layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel() {} },
   }
   plugin.apply(ctx)
-  assert.equal(typeof injectCallback, 'function', 'must register sidebarRightTabs via ctx.inject')
+  assert.ok(injectCallbacks.length >= 1, 'must register sidebarRightTabs via ctx.inject')
   assert.equal(tabDefs.length, 0, 'not yet registered before sidebarRightTabs arrives')
 
   // Now simulate late arrival of sidebarRightTabs
-  injectCallback!({
-    effect: (fn: any) => fn(),
-    sidebarRightTabs: { register: (def: any) => { tabDefs.push(def); return () => {} } },
-  })
-  assert.equal(tabDefs.length, 1)
-  assert.equal(tabDefs[0].kind, 'deals-evidence')
-  assert.ok(regs.some((r) => r.opts.name === 'sidebar.right.pane.tab.title' && r.opts.key === tabDefs[0].id))
+  for (const cb of injectCallbacks) {
+    cb({
+      effect: (fn: any) => fn(),
+      sidebarRightTabs: { register: (def: any) => { tabDefs.push(def); return () => {} } },
+    })
+  }
+  assert.ok(tabDefs.some((d) => d.kind === 'deals-evidence'))
+  assert.ok(tabDefs.some((d) => d.kind === 'deals-dossier'))
+  assert.ok(tabDefs.some((d) => d.kind === 'deals-sandbox' && d.keepMounted === true))
+  const evDef = tabDefs.find((d) => d.kind === 'deals-evidence')
+  assert.ok(regs.some((r) => r.opts.name === 'sidebar.right.pane.tab.title' && r.opts.key === evDef.id))
 })
 
 test('Gap 6 & 7: HomeView has no topbar theme toggle, Boss Data view removes dev YAML/MCP editor, and English UI chrome leaks zero Chinese', async () => {

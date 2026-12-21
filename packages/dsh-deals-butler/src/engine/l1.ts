@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { basename, extname, join, posix } from 'node:path'
+import { enforceL1FetchCaps, resolveEntityAlias, type EntityAliasEntry } from './connector-mapping.ts'
 import { parseIsoDate } from './dates.ts'
 import { readSourceFile } from './evidence.ts'
 import { isPathInside } from './safe-path.ts'
@@ -121,7 +122,7 @@ function paragraphsOf(body: any) {
   return paragraphs
 }
 
-function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data }: any) {
+function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data, aliases }: any) {
   const rows = opportunities?.status === 'read' ? opportunities.rows : []
   const explicitId = metaValue(data, ['opportunityId', '商机ID', '商机'])
   if (explicitId !== undefined && explicitId.trim() !== '') {
@@ -140,16 +141,32 @@ function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, tit
     if (fields.name && search.includes(fields.name)) return true
     return search.includes(fields.id)
   })
-  if (candidates.length === 0) {
-    return { error: `无法归属到商机：文件名/标题没有客户名或商机ID（${relativeFromL1}）；可在 frontmatter 写 opportunityId` }
-  }
+  if (candidates.length === 1) return { id: candidates[0].fields.id }
   if (candidates.length > 1) {
     return { error: `匹配到多个商机（${candidates.map((row: any) => row.fields.id).join('、')}）；可在 frontmatter 写 opportunityId` }
   }
-  return { id: candidates[0].fields.id }
+  // Check explicit confirmed aliases strictly (never guesses ambiguous or unconfirmed entries)
+  const confirmedAliases: EntityAliasEntry[] = Array.isArray(aliases) ? aliases.filter((a: any) => a?.confirmed && typeof a?.alias === 'string' && a.alias.trim() !== '') : []
+  if (confirmedAliases.length > 0) {
+    const entities = rows.map((row: any) => ({ id: row.fields.id, name: row.fields.name, customer: row.fields.customer }))
+    const hitIds = new Set<string>()
+    for (const aliasEntry of confirmedAliases) {
+      if (!search.includes(aliasEntry.alias.trim())) continue
+      const res = resolveEntityAlias(aliasEntry.alias.trim(), entities, confirmedAliases)
+      if (res.status === 'matched') hitIds.add(res.entityId)
+      else if (res.status === 'ambiguous') {
+        return { error: `别名匹配到多个商机（${res.candidates.join('、')}）；可在 frontmatter 写 opportunityId` }
+      }
+    }
+    if (hitIds.size === 1) return { id: [...hitIds][0] }
+    if (hitIds.size > 1) {
+      return { error: `别名匹配到多个商机（${[...hitIds].join('、')}）；可在 frontmatter 写 opportunityId` }
+    }
+  }
+  return { error: `无法归属到商机：文件名/标题没有客户名或商机ID（${relativeFromL1}）；可在 frontmatter 写 opportunityId` }
 }
 
-function parseExport({ text, relativePath, relativeFromL1, opportunities }: any) {
+function parseExport({ text, relativePath, relativeFromL1, opportunities, aliases }: any) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const { data, body } = parseFrontmatter(normalized)
   const date = metaValue(data, ['date', '日期']) ?? /^(\d{4}-\d{2}-\d{2})/.exec(basename(relativePath))?.[1]
@@ -172,7 +189,7 @@ function parseExport({ text, relativePath, relativeFromL1, opportunities }: any)
   const paragraphs = paragraphsOf(body)
   if (paragraphs.length === 0) return { error: '没有正文段落' }
   const title = firstHeading(body) ?? basename(relativePath)
-  const mapped = mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data })
+  const mapped = mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data, aliases })
   if (mapped.error !== undefined) return { error: mapped.error }
   return { date, sourceKind, substantive, paragraphs, oppId: mapped.id, title }
 }
@@ -254,10 +271,13 @@ async function collectFiles(rootDir: any) {
 export async function loadL1Sources(rootDir: any, options: any = {}) {
   const collected = await collectFiles(rootDir)
   const opportunities = options.opportunities
-  const sourcesRead = []
+  const aliases = options.aliases
+  const caps = options.caps
+  const sourcesRead: any[] = []
   const skipped = [...collected.skipped]
   const signals: any[] = []
-  const interactions = []
+  const interactions: any[] = []
+  const parsedEntries: Array<{ file: any; result: any; parsed: any; byteLength: number }> = []
   let signalRow = 0
   let interactionRow = 0
   for (const file of collected.read) {
@@ -273,6 +293,7 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
         relativePath: file.relativePath,
         relativeFromL1: file.relativeFromL1,
         opportunities,
+        aliases,
       })
     } catch (error) {
       skipped.push({ file: file.relativePath, kind: 'document', reason: error instanceof Error ? error.message : String(error) })
@@ -282,8 +303,35 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
       skipped.push({ file: file.relativePath, kind: 'document', reason: parsed.error })
       continue
     }
+    parsedEntries.push({
+      file,
+      result,
+      parsed,
+      byteLength: Buffer.byteLength(String(result.content ?? ''), 'utf8'),
+    })
+  }
+
+  let activeEntries = parsedEntries
+  if (caps && typeof caps === 'object' && typeof caps.asOf === 'string') {
+    const byId = new Map(parsedEntries.map((entry) => [entry.file.relativePath, entry]))
+    const capRes = enforceL1FetchCaps(
+      parsedEntries.map((entry) => ({
+        id: entry.file.relativePath,
+        oppId: entry.parsed.oppId,
+        date: entry.parsed.date,
+        byteLength: entry.byteLength,
+      })),
+      caps,
+    )
+    activeEntries = capRes.kept.map((item) => byId.get(item.id)!).filter(Boolean)
+    for (const d of capRes.dropped) {
+      skipped.push({ file: d.id, kind: 'document', reason: `L1 拉取封顶跳过：${d.reason}` })
+    }
+  }
+
+  for (const { file, result, parsed } of activeEntries) {
     sourcesRead.push({ ...result.meta, origin: 'l1', sourceType: parsed.sourceKind })
-    parsed.paragraphs.forEach((paragraph, index) => {
+    parsed.paragraphs.forEach((paragraph: string, index: number) => {
       const locator = `第 ${index + 1} 段`
       for (const rule of L1_SIGNAL_RULES) {
         if (!rule.pattern.test(paragraph)) continue

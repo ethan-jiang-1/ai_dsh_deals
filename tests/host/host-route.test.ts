@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -172,5 +172,46 @@ test('Host evidence route reports an unavailable source without pretending succe
     assert.equal(payload.code, 'EVIDENCE_SOURCE_UNAVAILABLE')
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Host snapshot route reports hybridSources safely (valid, malformed JSON, and symlink escape)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-hybrid-host-'))
+  const outside = mkdtempSync(join(tmpdir(), 'deals-hybrid-out-'))
+  const data = join(root, '生意管家')
+  cpSync(DEMO, data, { recursive: true })
+  const owner = { principal: { kind: 'owner' } }
+  try {
+    const { autoDraftColumnMapping, serializeMappingJson } = await import('../../packages/dsh-deals-butler/src/engine/connector-mapping.ts')
+    const validMapping = serializeMappingJson(autoDraftColumnMapping(['项目编号', '金额（万元）'], { sourceId: 'crm', sourceLabel: 'CRM' }))
+    writeFileSync(join(data, '数据源映射.json'), validMapping, 'utf8')
+    writeFileSync(join(data, 'readonly-guard-policy.json'), JSON.stringify({ allowedMcpTools: ['mcp__crm__query_deals'] }), 'utf8')
+    const route = captureRoute({ dataDir: data })
+    const p1 = await (await route.resource(new Request('http://localhost/deals-butler/snapshot?asOf=2026-12-17'), owner)).json()
+    assert.equal(p1.hybridSources.configured, true)
+    assert.equal(p1.hybridSources.hasMapping, true)
+    assert.equal(p1.hybridSources.mappingUnit, 'wan')
+    assert.equal(p1.hybridSources.hasGuardPolicy, true)
+    assert.equal(p1.hybridSources.allowlistedMcpCount, 1)
+
+    // Malformed or non-object JSON does not crash snapshot or report hasGuardPolicy=true
+    writeFileSync(join(data, '数据源映射.json'), '{broken', 'utf8')
+    writeFileSync(join(data, 'readonly-guard-policy.json'), '[]', 'utf8')
+    const p2 = await (await route.resource(new Request('http://localhost/deals-butler/snapshot?asOf=2026-12-17'), owner)).json()
+    assert.equal(p2.ok, true)
+    assert.equal(p2.hybridSources.hasMapping, false)
+    assert.equal(p2.hybridSources.hasGuardPolicy, false)
+
+    // Symlink escape is refused cleanly
+    rmSync(join(data, 'readonly-guard-policy.json'))
+    writeFileSync(join(outside, 'pol.json'), JSON.stringify({ allowedMcpTools: ['mcp__crm__query_deals', 'mcp__crm__get_stage'] }), 'utf8')
+    symlinkSync(join(outside, 'pol.json'), join(data, 'readonly-guard-policy.json'))
+    const p3 = await (await route.resource(new Request('http://localhost/deals-butler/snapshot?asOf=2026-12-17'), owner)).json()
+    assert.equal(p3.ok, true)
+    assert.equal(p3.hybridSources.hasGuardPolicy, false)
+    assert.equal(p3.hybridSources.allowlistedMcpCount, 0)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
   }
 })

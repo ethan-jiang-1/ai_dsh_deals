@@ -45,3 +45,26 @@
 - id: deals-butler
   config:
     standaloneShell: true
+
+# Issue 01: remove the developer terminal from the standalone business shell
+# (and its Ctrl+` shortcut) without touching shared profiles.
+- id: ui-sidebar-terminal
+  disabled: true
+- id: terminal-controller
+  disabled: true
+
+# Lock fresh standalone sessions to read-only by default (Cordis patches replace
+# the full config object, so the complete presets table is restated verbatim).
+- id: permission
+  config:
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
+    defaultPreset: read-only

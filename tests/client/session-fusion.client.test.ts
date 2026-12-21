@@ -94,10 +94,22 @@ test('intent launcher slots render only on deals sessions and pass through null 
     inputActions: { setDraft: () => {} },
   }))
   assert.match(dockHtml, /data-testid="deals-intent-launcher"/)
-  // Blank Hero sessions do not mount conversation.composer.dock in DSH 0.3.0-rc.4, so the blank launcher renders the footnote inline.
-  assert.match(dockHtml, /data-testid="deals-composer-dock"/)
+  // Issue 01: standalone consolidates trust anchor into sidebar.footer.action (deals-ledger-dock),
+  // while shared mode preserves the inline composer dock footnote.
+  assert.doesNotMatch(dockHtml, /data-testid="deals-composer-dock"/, 'standalone blank Hero omits duplicate inline footnote')
+  assert.match(dockHtml, /data-testid="deals-paste-to-sandbox-btn"/)
   assert.match(dockHtml, /14\.18%/)
   assert.match(dockHtml, /5\.78%/)
+  plugin.fusionStore.setSnapshotData({ ...snap, shellMode: 'shared' })
+  const sharedDockHtml = render(React.createElement(inputDockSlot.comp, {
+    sessionId: 's-deals',
+    t,
+    useSessions: dealsUseSessions,
+    useSession: dealsUseSession,
+    useInput: (sel: any) => sel({ draft: '', attachmentIds: [] }),
+    inputActions: { setDraft: () => {} },
+  }))
+  assert.match(sharedDockHtml, /data-testid="deals-composer-dock"/, 'shared mode retains inline footnote')
 
   // Empty cold-start state must leak ZERO demo names
   plugin.fusionStore.setSnapshotError({ ok: false, code: 'DATA_EMPTY', shellMode: 'standalone' })
@@ -891,9 +903,22 @@ test('prototype parity: starter eyebrow badges, /deals-weekly quick pill, and en
     useInput: (sel: any) => sel({ draft: '', attachmentIds: [] }),
     inputActions: { setDraft: () => {} },
   }))
-  assert.match(launcherHtml, /class="dbt-starter-eyebrow"[^>]*data-severity="critical"[^>]*>报价跌破底线 · BJ-2026-1201/)
+  // Issue 01: blank Hero cards keep eyebrow severity + ↗ arrow + big tabular-nums metric;
+  // /deals-weekly quick pill moves into the ⚡ split menu in standalone mode and stays inline in shared mode.
+  assert.match(launcherHtml, /class="dbt-starter-eyebrow"[^>]*data-severity="critical"[^>]*>低于底线 · 不可接 · BJ-2026-1201/)
   assert.match(launcherHtml, /class="dbt-starter-arrow"[^>]*>↗/)
-  assert.match(launcherHtml, /data-testid="deals-weekly-quick-btn"[^>]*>fusionWeeklyQuickBtn/)
+  assert.match(launcherHtml, /class="dbt-hero-metric dbt-tabular"[^>]*>8\.86%/)
+  assert.doesNotMatch(launcherHtml, /data-testid="deals-weekly-quick-btn"/, 'standalone Hero hides redundant /deals-weekly row (lives in ⚡ split menu)')
+  plainPlugin.fusionStore.setSnapshotData({ ...snap, shellMode: 'shared' })
+  const sharedLauncherHtml = render(React.createElement(inputDockComp, {
+    sessionId: 's-blank',
+    t,
+    useSessions: blankUseSessions,
+    useSession: (sel: any) => sel({ sessionId: 's-blank', blank: true, running: false }),
+    useInput: (sel: any) => sel({ draft: '', attachmentIds: [] }),
+    inputActions: { setDraft: () => {} },
+  }))
+  assert.match(sharedLauncherHtml, /data-testid="deals-weekly-quick-btn"[^>]*>fusionWeeklyQuickBtn/)
 
   // Verify clicking /deals-weekly quick button sets draft starting with /deals-weekly at index 0
   let draftedText = ''
@@ -933,7 +958,7 @@ test('prototype parity: starter eyebrow badges, /deals-weekly quick pill, and en
     ...ctx,
     slots: { inject: (_n: string, fn: any) => fn(), register: (opts: any, comp: any) => { dockRegs.push({ opts, comp }); return () => {} } },
   })
-  dockPlugin.fusionStore.setSnapshotData(snap)
+  dockPlugin.fusionStore.setSnapshotData({ ...snap, shellMode: 'shared' })
   dockIdx = 0
   dockSpyState[0] = dockPlugin.fusionStore.getSnapshot()
   const dockComp = dockRegs.find((r) => r.opts.name === 'conversation.input.dock').comp

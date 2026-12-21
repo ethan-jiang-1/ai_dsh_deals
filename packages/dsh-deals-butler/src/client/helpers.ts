@@ -192,6 +192,31 @@ export function createUiPrimitives(React: any) {
         ['rect', { x: 7, y: 9, width: 22, height: 20, rx: 3, stroke: 'currentColor', strokeWidth: 2 }],
         ['path', { d: 'M12 6v6M24 6v6M7 16h22', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
       ],
+      shield: [
+        ['path', { d: 'M18 5 7 9.5V17c0 6.5 4.7 11.7 11 14 6.3-2.3 11-7.5 11-14V9.5L18 5Z', stroke: 'currentColor', strokeWidth: 2, strokeLinejoin: 'round', fill: 'none' }],
+        ['path', { d: 'm13.5 18 3 3 6-6.5', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' }],
+      ],
+      refresh: [
+        ['path', { d: 'M27 14a9.5 9.5 0 0 0-16.7-2.5L8 14', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', fill: 'none' }],
+        ['path', { d: 'M8 9v5h5', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' }],
+        ['path', { d: 'M9 22a9.5 9.5 0 0 0 16.7 2.5L28 22', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', fill: 'none' }],
+        ['path', { d: 'M28 27v-5h-5', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' }],
+      ],
+      settings: [
+        ['circle', { cx: 18, cy: 18, r: 4.5, stroke: 'currentColor', strokeWidth: 2 }],
+        ['path', { d: 'M18 7v3M18 26v3M7 18h3M26 18h3M10.2 10.2l2.2 2.2M23.6 23.6l2.2 2.2M25.8 10.2l-2.2 2.2M12.4 23.6l-2.2 2.2', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
+      ],
+      sidebar: [
+        ['rect', { x: 6, y: 8, width: 24, height: 20, rx: 3, stroke: 'currentColor', strokeWidth: 2 }],
+        ['path', { d: 'M22 8v20', stroke: 'currentColor', strokeWidth: 2 }],
+      ],
+      calc: [
+        ['rect', { x: 8, y: 6, width: 20, height: 24, rx: 3, stroke: 'currentColor', strokeWidth: 2 }],
+        ['path', { d: 'M12 11h12M13 17h3M20 17h3M13 22h3M20 22h3', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
+      ],
+      folder: [
+        ['path', { d: 'M6 11a2 2 0 0 1 2-2h7l3 3h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V11Z', stroke: 'currentColor', strokeWidth: 2, strokeLinejoin: 'round', fill: 'none' }],
+      ],
     }
     const children = (paths[name] ?? []).map(([tag, attrs], index) => h(tag, { key: index, ...attrs }))
     return h('svg', {

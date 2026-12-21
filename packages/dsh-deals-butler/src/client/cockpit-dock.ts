@@ -1,0 +1,1202 @@
+/**
+ * Issue 01 Executive Shell Cockpit dock & optional DSH 0.3.0-rc.4 integrations:
+ * - Seam #1: `sidebar.footer.action` extensible LedgerSourceSummary[] trust passport (above `... 更多`)
+ * - Dynamic standalone-only `conversation.input.permission` lock (zero shadowing in shared profiles)
+ * - Standalone `conversation.hero.frame` calm canvas wrapper
+ * - Seam #2: Segmented composer `+` menu (`conversation.input.left`) & `伴读台` button (`conversation.input.right`)
+ * - Seam #4: Right-sidebar `deals-dossier` & `deals-sandbox` (`keepMounted: true`) + standalone `sidebar.right.tab.guide`
+ * - Seam #5: Native Settings `settings.section` (`id: 'deals-butler'`, `order: -5`)
+ * - Optional native services: `resources` (`dsh-resource://deals-ledger/current`), `inputTriggers` (`/` & `@`),
+ *   `shortcuts` (3 commands), `contextMenus` (2 session actions).
+ *
+ * Strictly zero top-level React imports — initialized inside `factory(require)`.
+ */
+import { formatBpsBig, formatWanFromCents } from '../engine/quote-core.ts'
+import { DEFAULT_RULES } from '../engine/rules-core.ts'
+import { buildAnchorOptions } from '../engine/session-matter-core.ts'
+import {
+  buildCoverageCounts,
+  buildLedgerSources,
+  type InputMenuSection,
+  type LedgerSourceSummary,
+} from './cockpit-seams.ts'
+import { EVIDENCE_TAB_KIND } from './toolview.ts'
+
+export const DOSSIER_TAB_ID = '@local/dsh-deals-butler/dossier'
+export const DOSSIER_TAB_KIND = 'deals-dossier'
+export const SANDBOX_TAB_ID = '@local/dsh-deals-butler/sandbox'
+export const SANDBOX_TAB_KIND = 'deals-sandbox'
+export const LEDGER_RESOURCE_PROTOCOL = 'deals-ledger'
+export const LEDGER_RESOURCE_ADDRESS = 'dsh-resource://deals-ledger/current'
+
+function toneOfPrimarySource(sources: readonly LedgerSourceSummary[]): string {
+  const primary = sources[0]
+  if (!primary) return 'missing'
+  if (sources.some((s) => s.status === 'error')) return 'error'
+  if (sources.some((s) => s.status === 'expired')) return 'warn'
+  if (sources.some((s) => s.status === 'offline')) return 'offline'
+  if (sources.some((s) => s.status === 'lag')) return 'lag'
+  if (primary.status === 'missing') return 'missing'
+  if (primary.status === 'demo') return 'demo'
+  return 'live'
+}
+
+export function createCockpitDock(
+  React: any,
+  ui: any,
+  store: any,
+  deps: {
+    QuoteSandboxPanel: any
+    CustomizationStudio: any
+    SNAPSHOT_URL: string
+    PANEL_ID: string
+    launchDealsSession: any
+  },
+) {
+  const { h, Badge, Icon } = ui
+  const { useEffect, useState } = React
+  const useRef = React.useRef ?? ((init: any) => ({ current: init }))
+
+  function useFusionState() {
+    const [snap, setSnap] = useState(() => store.getSnapshot())
+    useEffect(() => store.subscribe(() => setSnap(store.getSnapshot())), [])
+    return snap
+  }
+
+  function isRightbarMounted(sr: any): boolean {
+    if (!sr) return false
+    if (typeof sr.mounted?.getSnapshot === 'function') {
+      return sr.mounted.getSnapshot() !== undefined
+    }
+    return true
+  }
+
+  function safeOpenRightTab(ctx: any, kind: string, opts?: any): boolean {
+    const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+    if (!isRightbarMounted(sr) || typeof sr.openTab !== 'function') return false
+    try {
+      sr.openTab(kind, opts)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  function safeToggleRightbar(ctx: any, fallbackKind = DOSSIER_TAB_KIND): boolean {
+    const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+    if (!isRightbarMounted(sr)) return false
+    try {
+      if (typeof sr.toggleExpanded === 'function') { sr.toggleExpanded(); return true }
+      if (typeof sr.openTab === 'function') { sr.openTab(fallbackKind); return true }
+    } catch { /* no mounted session surface */ }
+    return false
+  }
+
+  function readSessionPreset(props: any, ctx: any): string | undefined {
+    const sid = props?.sessionId
+    if (typeof props?.useSessions === 'function') {
+      return props.useSessions((s: any) => (sid ? s?.byId?.[sid]?.projectionValues?.agentPreset : undefined))
+    }
+    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+    if (sessions?.list?.getSnapshot && sid) {
+      return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.agentPreset
+    }
+    return undefined
+  }
+
+  function readSessionMatter(props: any, ctx: any): any {
+    const sid = props?.sessionId
+    if (typeof props?.useSessions === 'function') {
+      return props.useSessions((s: any) => (sid ? (s?.byId?.[sid]?.projectionValues?.dealsMatter ?? null) : null))
+    }
+    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+    if (sessions?.list?.getSnapshot && sid) {
+      return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.dealsMatter ?? null
+    }
+    return null
+  }
+
+  function openSettingsSection(ctx: any, sectionId = 'deals-butler', sectionLabel?: string) {
+    if (typeof document === 'undefined') return
+    const clickSectionNav = (): boolean => {
+      const dialog = document.querySelector<HTMLElement>('[data-shortcut-modal="settings"]')
+      if (!dialog) return false
+      const explicit = dialog.querySelector<HTMLElement>(`[data-section-id="${sectionId}"], [data-settings-section="${sectionId}"]`)
+      if (explicit) { explicit.click(); return true }
+      const navButtons = [...dialog.querySelectorAll<HTMLButtonElement>('nav button')]
+      const targetLabels = [sectionLabel, '生意管家', 'Business butler'].filter((v): v is string => Boolean(v && v.trim()))
+      const matched = navButtons.find((btn) => {
+        const text = (btn.textContent ?? '').trim()
+        return targetLabels.some((lbl) => text === lbl || text.includes(lbl))
+      })
+      if (matched) { matched.click(); return true }
+      return false
+    }
+
+    if (clickSectionNav()) return
+
+    const openViaAccountMenu = () => {
+      const menuBtn = document.querySelector<HTMLElement>(
+        '[data-slot="sidebar.settings"] button[aria-haspopup="menu"], button[aria-haspopup="menu"][aria-label="账号菜单"], button[aria-haspopup="menu"][aria-label="Account menu"]',
+      )
+      if (!menuBtn) return
+      menuBtn.click()
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => {
+          const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+          const settingsItem = items.find((el) => /^(设置|Settings)$/i.test((el.textContent ?? '').trim()) || /设置|Settings/i.test(el.textContent ?? ''))
+          if (settingsItem) {
+            settingsItem.click()
+          } else {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+          }
+        }, 40)
+      }
+    }
+
+    const triggerOpen = () => {
+      if (clickSectionNav()) return
+      const directBtn = document.querySelector<HTMLElement>(
+        'button[aria-haspopup="dialog"][aria-keyshortcuts], [data-settings-trigger], .sidebarSettings button',
+      )
+      if (directBtn) {
+        directBtn.click()
+      } else if (typeof window !== 'undefined' && typeof KeyboardEvent === 'function') {
+        const shortcuts = ctx?.get?.('shortcuts') ?? ctx?.shortcuts
+        const binding = shortcuts?.catalog?.getSnapshot?.()?.find((r: any) => r.id === 'settings.open')?.binding
+        const code = binding?.code ?? 'Comma'
+        const modifiers: string[] = Array.isArray(binding?.modifiers)
+          ? binding.modifiers
+          : (shortcuts?.runtime === 'desktop' ? ['primary'] : ['primary', 'alt'])
+        const isMac = shortcuts?.platform === 'macos'
+          || /mac/i.test(typeof navigator !== 'undefined' ? (navigator.platform || '') : '')
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+          key: ',',
+          code,
+          bubbles: true,
+          cancelable: true,
+          metaKey: modifiers.includes('meta') || (modifiers.includes('primary') && isMac),
+          ctrlKey: modifiers.includes('control') || (modifiers.includes('primary') && !isMac),
+          altKey: modifiers.includes('alt'),
+          shiftKey: modifiers.includes('shift'),
+        }))
+      } else {
+        openViaAccountMenu()
+      }
+
+      if (typeof setTimeout === 'function') {
+        let attempt = 0
+        const poll = () => {
+          attempt += 1
+          if (clickSectionNav()) return
+          if (attempt === 2 && !document.querySelector('[data-shortcut-modal="settings"]')) {
+            openViaAccountMenu()
+          }
+          if (attempt < 8) setTimeout(poll, 35)
+        }
+        setTimeout(poll, 35)
+      }
+    }
+
+    // If a non-settings dialog (like our footer popover) is currently mounted, wait one tick for React to unmount it
+    const otherDialog = document.querySelector('[role="dialog"]:not([data-shortcut-modal="settings"])')
+    if (otherDialog && typeof setTimeout === 'function') {
+      setTimeout(triggerOpen, 40)
+    } else {
+      triggerOpen()
+    }
+  }
+
+  /** Seam #1: `sidebar.footer.action` extensible trust & data-source passport (sits directly above `... 更多`). */
+  function registerFooterLedgerDock(ctx: any, ns: string) {
+    return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+      name: 'sidebar.footer.action',
+      id: 'deals-ledger-dock',
+      locale: ns,
+      order: 10,
+    }, function DealsFooterLedgerDock(props: any) {
+      // Unconditional top-level hooks
+      const fusion = useFusionState()
+      const [open, setOpen] = useState(false)
+      const [showPromise, setShowPromise] = useState(false)
+      const [refreshing, setRefreshing] = useState(false)
+      const [popPos, setPopPos] = useState({ left: 264, bottom: 56 })
+      const triggerRef = useRef(null as HTMLElement | null)
+      const popRef = useRef(null as HTMLElement | null)
+
+      useEffect(() => {
+        if (!open || typeof document === 'undefined') return undefined
+        const onKey = (ev: KeyboardEvent) => {
+          if (ev.key === 'Escape') {
+            ev.stopPropagation()
+            setOpen(false)
+            triggerRef.current?.focus?.()
+          }
+        }
+        const onDown = (ev: MouseEvent) => {
+          const target = ev.target as Node | null
+          if (!target) return
+          if (popRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+          setOpen(false)
+        }
+        document.addEventListener('keydown', onKey, true)
+        document.addEventListener('mousedown', onDown, true)
+        return () => {
+          document.removeEventListener('keydown', onKey, true)
+          document.removeEventListener('mousedown', onDown, true)
+        }
+      }, [open])
+
+      if (fusion.shellMode !== 'standalone') return null
+
+      const t = typeof props?.t === 'function' ? props.t : (k: string) => k
+      const wide = props?.wide !== false
+      const extraSources = fusion.seamExtensions?.extraSources ?? []
+      const sources = buildLedgerSources(fusion.snapshot, fusion.snapshotError, extraSources, t)
+      const primary = sources[0]
+      const tone = toneOfPrimarySource(sources)
+      const coverage = buildCoverageCounts(fusion.snapshot)
+      const eff = fusion.snapshot?.effectiveRules
+      const quoteRules = eff?.quote
+      const hasMulti = sources.length > 1
+      const summaryLine = hasMulti
+        ? `${t('dockMultiPrefix')} ${sources.filter((s) => s.status !== 'missing' && s.status !== 'error').length} ${t('dockMultiSuffix')}`
+        : (primary?.detail ?? t('dockNoData'))
+      const subLine = hasMulti
+        ? t('dockProtectedShort')
+        : fusion.snapshotError
+          ? t('dockRefreshFailed')
+          : fusion.snapshot?.ok
+            ? `${coverage.tables} ${t('dockTablesUnit')} · ${coverage.l1} ${t('dockDocsUnit')}`
+            : t('dockNoDataHint')
+
+      const togglePopover = () => {
+        if (!open && triggerRef.current && typeof triggerRef.current.getBoundingClientRect === 'function') {
+          const rect = triggerRef.current.getBoundingClientRect()
+          const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
+          const vh = typeof window !== 'undefined' ? window.innerHeight : 900
+          const left = Math.max(12, Math.min(rect.right + 10, vw - 316))
+          const bottom = Math.max(12, Math.min(vh - rect.bottom, vh - 320))
+          setPopPos({ left, bottom })
+        }
+        setOpen((v: boolean) => !v)
+      }
+
+      const handleRefresh = (ev?: any) => {
+        ev?.stopPropagation?.()
+        if (typeof fetch !== 'function' || refreshing) return
+        setRefreshing(true)
+        void store.forceRefresh(fetch, deps.SNAPSHOT_URL).finally(() => setRefreshing(false))
+      }
+
+      const openConfigBay = fusion.seamExtensions?.onOpenConfigBay
+      const openCommonIntake = fusion.seamExtensions?.onOpenCommonIntake
+
+      return h('div', {
+        className: `dbt-ledger-dock${wide ? '' : ' is-rail'}`,
+        'data-testid': 'deals-ledger-dock',
+        'data-ledger-tone': tone,
+        'data-rail': wide ? 'false' : 'true',
+      },
+        h('div', { className: 'dbt-ledger-dock-row' },
+          h('button', {
+            ref: triggerRef,
+            type: 'button',
+            className: 'dbt-ledger-dock-trigger',
+            'aria-expanded': open,
+            'aria-haspopup': 'dialog',
+            'aria-label': `${summaryLine} · ${t('readonly')}`,
+            title: `${summaryLine} · ${subLine}`,
+            onClick: togglePopover,
+          },
+            wide
+              ? h('span', { className: 'dbt-ledger-dock-main' },
+                h('span', { className: 'dbt-ledger-dock-line1' },
+                  h('span', { className: `dbt-ledger-dot is-${tone}`, 'aria-hidden': true }),
+                  h('span', { className: 'dbt-ledger-dock-title' }, summaryLine),
+                  h('span', { className: 'dbt-ledger-ro-chip' },
+                    h(Icon, { name: 'lock', size: 10 }),
+                    t('readonly'),
+                  ),
+                ),
+                h('span', { className: 'dbt-ledger-dock-line2 dbt-tabular' }, subLine),
+              )
+              : h('span', { className: 'dbt-ledger-rail-icon' },
+                h(Icon, { name: 'shield', size: 16 }),
+                h('span', { className: `dbt-ledger-rail-dot is-${tone}`, 'aria-hidden': true }),
+              ),
+          ),
+          wide
+            ? h('button', {
+              type: 'button',
+              className: 'dbt-ledger-dock-action',
+              'data-testid': 'deals-ledger-quick-refresh',
+              'aria-label': t('refresh'),
+              title: t('refresh'),
+              disabled: refreshing,
+              onClick: handleRefresh,
+            }, h(Icon, { name: 'refresh', size: 13 }))
+            : null,
+          wide && typeof openConfigBay === 'function'
+            ? h('button', {
+              type: 'button',
+              className: 'dbt-ledger-dock-action',
+              'data-testid': 'deals-ledger-config-gear',
+              'aria-label': t('dockConfigGear'),
+              title: t('dockConfigGear'),
+              onClick: (ev: any) => { ev?.stopPropagation?.(); openConfigBay() },
+            }, h(Icon, { name: 'settings', size: 13 }))
+            : null,
+        ),
+        open
+          ? h('div', {
+            ref: popRef,
+            role: 'dialog',
+            'aria-label': t('dockPopoverTitle'),
+            className: 'dbt-ledger-popover',
+            'data-testid': 'deals-ledger-popover',
+            style: { left: `${popPos.left}px`, bottom: `${popPos.bottom}px` },
+          },
+            h('div', { className: 'dbt-pop-head' },
+              h('div', null,
+                h('strong', null, t('dockPopoverTitle')),
+                h('div', { className: 'dbt-muted', style: { fontSize: 11 } },
+                  fusion.snapshot?.asOf ? `${t('dataAsOf')} ${fusion.snapshot.asOf}` : t('dockNoData')),
+              ),
+              h('button', {
+                type: 'button',
+                className: 'dbt-pop-close',
+                'aria-label': t('close'),
+                onClick: () => { setOpen(false); triggerRef.current?.focus?.() },
+              }, '×'),
+            ),
+            hasMulti
+              ? h('div', { className: 'dbt-source-list', 'data-testid': 'deals-ledger-source-list' },
+                sources.map((src) => h('div', { key: src.id, className: 'dbt-source-row' },
+                  h('span', { className: `dbt-ledger-dot is-${src.status === 'ok' ? 'live' : src.status}`, 'aria-hidden': true }),
+                  h('span', { className: 'dbt-source-name' }, src.label),
+                  h('span', { className: 'dbt-source-detail dbt-tabular' }, src.cacheTag ?? src.detail),
+                  typeof src.reconnectAction === 'function'
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dbt-pulse-link',
+                      'data-testid': `dock-reconnect-${src.id}`,
+                      onClick: () => { setOpen(false); src.reconnectAction!() },
+                    }, t('heroReconnect'))
+                    : null,
+                )),
+              )
+              : h('div', { className: 'dbt-cov-grid', 'data-testid': 'deals-ledger-coverage-grid' },
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-cov-cell',
+                  onClick: () => {
+                    setOpen(false)
+                    if (!safeOpenRightTab(ctx, 'files')) ctx?.layout?.selectPanel?.(deps.PANEL_ID)
+                  },
+                },
+                  h('span', { className: 'dbt-cov-label' }, t('dockCovTables')),
+                  h('strong', { className: 'dbt-tabular' }, String(coverage.tables)),
+                ),
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-cov-cell',
+                  onClick: () => {
+                    setOpen(false)
+                    if (!safeOpenRightTab(ctx, 'files')) ctx?.layout?.selectPanel?.(deps.PANEL_ID)
+                  },
+                },
+                  h('span', { className: 'dbt-cov-label' }, t('dockCovL1')),
+                  h('strong', { className: 'dbt-tabular' }, String(coverage.l1)),
+                ),
+                h('div', { className: 'dbt-cov-cell' },
+                  h('span', { className: 'dbt-cov-label' }, t('dockCovSnap')),
+                  h('strong', { className: 'dbt-tabular' }, String(coverage.snapshots)),
+                ),
+                h('div', { className: 'dbt-cov-cell' },
+                  h('span', { className: 'dbt-cov-label' }, t('dockCovRules')),
+                  h('strong', null, coverage.rulesOk ? t('dockRulesReady') : '—'),
+                ),
+              ),
+            quoteRules
+              ? h('div', { className: 'dbt-rule-strip' },
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-rule-pill',
+                  onClick: () => { setOpen(false); openSettingsSection(ctx, 'deals-butler', t('brandName')) },
+                }, `${t('rulerFloor')} `, h('strong', { className: 'dbt-tabular' }, formatBpsBig(BigInt(quoteRules.floorMarginBps ?? DEFAULT_RULES.quote.floorMarginBps)))),
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-rule-pill',
+                  onClick: () => { setOpen(false); openSettingsSection(ctx, 'deals-butler', t('brandName')) },
+                }, `${t('rulerTarget')} `, h('strong', { className: 'dbt-tabular' }, formatBpsBig(BigInt(quoteRules.targetMarginBps ?? DEFAULT_RULES.quote.targetMarginBps)))),
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-rule-pill',
+                  onClick: () => { setOpen(false); openSettingsSection(ctx, 'deals-butler', t('brandName')) },
+                }, `${t('dockHighConf')} `, h('strong', { className: 'dbt-tabular' }, formatBpsBig(BigInt(eff?.highConfidenceMinBps ?? DEFAULT_RULES.highConfidenceMinBps)))),
+              )
+              : null,
+            h('div', { className: 'dbt-pop-actions' },
+              h('button', { type: 'button', className: 'dbt-btn', onClick: () => handleRefresh() },
+                h(Icon, { name: 'refresh', size: 12 }), t('refresh')),
+              h('button', { type: 'button', className: 'dbt-btn', onClick: () => { setOpen(false); ctx?.layout?.selectPanel?.(deps.PANEL_ID) } },
+                t('fusionPulseOpenHome')),
+              h('button', { type: 'button', className: 'dbt-btn', onClick: () => { setOpen(false); openSettingsSection(ctx, 'deals-butler', t('brandName')) } },
+                t('dockOpenSettings')),
+              typeof openCommonIntake === 'function'
+                ? h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', onClick: () => { triggerRef.current?.focus?.(); setOpen(false); openCommonIntake() } },
+                  t('dockManageSources'))
+                : null,
+            ),
+            h('button', {
+              type: 'button',
+              className: 'dbt-promise-toggle',
+              onClick: () => setShowPromise((v: boolean) => !v),
+            }, showPromise ? `▾ ${t('dockReadonlyPromise')}` : `▸ ${t('dockReadonlyPromise')}`),
+            showPromise
+              ? h('p', { className: 'dbt-promise-body' }, t('dockReadonlyPromiseBody'))
+              : null,
+          )
+          : null,
+      )
+    }))
+  }
+
+  /**
+   * Dynamic standalone-only `conversation.input.permission` lock.
+   * Registered ONLY while `shellMode === 'standalone'` so shared DSH profiles
+   * never shadow the native permission selector on coding sessions.
+   */
+  function registerDynamicPermissionLock(ctx: any, ns: string) {
+    let activeDispose: (() => void) | null = null
+    let mounted = true
+    const sync = () => {
+      if (!mounted) return
+      const isStandalone = store.getSnapshot().shellMode === 'standalone'
+      if (isStandalone && activeDispose === null) {
+        let localDispose: (() => void) | null = null
+        const injectDispose = ctx.slots.inject('conversation.input.permission', () => {
+          localDispose = ctx.slots.register({
+            name: 'conversation.input.permission',
+            priority: -1,
+            locale: ns,
+          }, function DealsReadOnlyPermissionBadge(props: any) {
+            const t = typeof props?.t === 'function' ? props.t : (k: string) => k
+            return h('span', {
+              className: 'dbt-ro-perm-badge',
+              'data-testid': 'deals-readonly-permission-badge',
+              title: t('permissionLockedTooltip'),
+            },
+              h(Icon, { name: 'lock', size: 12 }),
+              t('permissionLockedLabel'),
+            )
+          })
+          return () => {
+            localDispose?.()
+            localDispose = null
+          }
+        })
+        activeDispose = () => {
+          localDispose?.()
+          localDispose = null
+          if (typeof injectDispose === 'function') injectDispose()
+        }
+      } else if (!isStandalone && activeDispose !== null) {
+        const d = activeDispose
+        activeDispose = null
+        d()
+      }
+    }
+    sync()
+    const off = store.subscribe(sync)
+    return () => {
+      mounted = false
+      off()
+      if (activeDispose !== null) {
+        const d = activeDispose
+        activeDispose = null
+        d()
+      }
+    }
+  }
+
+  /** Calm ambient hero wrapper in standalone mode; untouched passthrough in shared mode. */
+  function registerHeroFrame(ctx: any) {
+    return ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
+      name: 'conversation.hero.frame',
+      id: 'deals-hero-frame',
+    }, function DealsHeroFrame(props: any) {
+      const fusion = useFusionState()
+      if (fusion.shellMode !== 'standalone') return props?.children ?? null
+      return h('div', { className: 'dbt-hero-calm-frame', 'data-testid': 'deals-hero-calm-frame' }, props?.children ?? null)
+    }))
+  }
+
+  /** Seam #2: Segmented composer `+` menu (`[sources?, commands, anchors]`) & `伴读台` right button. */
+  function registerComposerControls(ctx: any, ns: string) {
+    const d1 = ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+      name: 'conversation.input.left',
+      id: 'deals-quick-menu',
+      locale: ns,
+      order: 20,
+    }, function DealsInputQuickMenu(props: any) {
+      // Unconditional top-level hooks
+      const fusion = useFusionState()
+      const [open, setOpen] = useState(false)
+      const triggerRef = useRef(null as HTMLElement | null)
+      const popRef = useRef(null as HTMLElement | null)
+      const preset = readSessionPreset(props, ctx)
+      const hookDraft = typeof props?.useInput === 'function'
+        ? props.useInput((s: any) => s?.draft)
+        : undefined
+
+      useEffect(() => {
+        if (!open || typeof document === 'undefined') return undefined
+        const onKey = (ev: KeyboardEvent) => {
+          if (ev.key === 'Escape') {
+            ev.stopPropagation()
+            setOpen(false)
+            triggerRef.current?.focus?.()
+          }
+        }
+        const onDown = (ev: MouseEvent) => {
+          const target = ev.target as Node | null
+          if (!target) return
+          if (popRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+          setOpen(false)
+        }
+        document.addEventListener('keydown', onKey, true)
+        document.addEventListener('mousedown', onDown, true)
+        return () => {
+          document.removeEventListener('keydown', onKey, true)
+          document.removeEventListener('mousedown', onDown, true)
+        }
+      }, [open])
+
+      if (preset !== 'deals') return null
+      const t = typeof props?.t === 'function' ? props.t : (k: string) => k
+      const snapshot = fusion.snapshot
+      const sections: InputMenuSection[] = []
+
+      // Segment 1 (Seam #2 reserved for Issue 02 session-scoped data source toggles)
+      const extSources = fusion.seamExtensions?.inputMenuSourcesSection
+      if (extSources) sections.push(extSources)
+
+      // Segment 2: 경영命令 (commands)
+      sections.push({
+        id: 'commands',
+        title: t('menuGroupCommands'),
+        items: [
+          {
+            id: 'cmd-weekly',
+            label: '/deals-weekly',
+            description: t('menuCmdWeeklyDesc'),
+            onSelect: () => {
+              props?.inputActions?.setDraft?.('/deals-weekly 请按本周只读巡检口径，先调用 deals_scan，再给三问摘要和待拍板事项。')
+              setOpen(false)
+            },
+          },
+          {
+            id: 'cmd-sandbox',
+            label: '/sandbox',
+            description: t('menuCmdSandboxDesc'),
+            onSelect: () => {
+              safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
+              setOpen(false)
+            },
+          },
+        ],
+      })
+
+      // Segment 3: 业务对象锚定 (anchors)
+      const anchors = snapshot?.ok ? buildAnchorOptions(snapshot).slice(0, 5) : []
+      if (anchors.length > 0) {
+        sections.push({
+          id: 'anchors',
+          title: t('menuGroupAnchors'),
+          items: anchors.map((opt) => ({
+            id: `anc-${opt.id}`,
+            label: opt.shortLabel,
+            description: opt.id,
+            onSelect: () => {
+              const cur = String(props?.input?.draft ?? hookDraft ?? '')
+              props?.inputActions?.setDraft?.(`${cur}${cur ? ' ' : ''}@${opt.shortLabel}（${opt.id}） `)
+              setOpen(false)
+            },
+          })),
+        })
+      }
+
+      const toggleMenu = () => setOpen((v: boolean) => !v)
+
+      return h('div', { className: 'dbt-input-menu-wrap' },
+        h('button', {
+          ref: triggerRef,
+          type: 'button',
+          className: 'dbt-input-plus-btn',
+          'data-testid': 'deals-input-plus-btn',
+          'aria-expanded': open,
+          'aria-haspopup': 'menu',
+          'aria-label': t('menuOpenAria'),
+          onClick: toggleMenu,
+        }, '+'),
+        open
+          ? h('div', {
+            ref: popRef,
+            role: 'menu',
+            className: 'dbt-input-popover',
+            'data-testid': 'deals-input-menu-popover',
+          },
+            sections.map((sec) => h('div', { key: sec.id, className: 'dbt-menu-sec', 'data-menu-section': sec.id },
+              h('div', { className: 'dbt-menu-sec-title' }, sec.title),
+              sec.items.map((item) => h('button', {
+                key: item.id,
+                type: 'button',
+                role: 'menuitem',
+                disabled: item.disabled,
+                className: `dbt-menu-item${item.disabled ? ' is-disabled' : ''}`,
+                onClick: item.onSelect,
+              },
+                typeof item.checked === 'boolean'
+                  ? h('span', { className: `dbt-menu-check${item.checked ? ' is-on' : ''}`, 'aria-hidden': true }, item.checked ? '✓' : '')
+                  : null,
+                h('span', { className: 'dbt-menu-item-body' },
+                  h('span', { className: 'dbt-menu-item-label' }, item.label),
+                  item.description ? h('span', { className: 'dbt-menu-item-desc' }, item.description) : null,
+                ),
+                item.badge ? h('span', { className: 'dbt-menu-item-badge' }, item.badge) : null,
+              )),
+              sec.footerAction
+                ? h('button', {
+                  type: 'button',
+                  className: 'dbt-menu-footer-btn',
+                  onClick: () => { sec.footerAction!.onSelect(); setOpen(false) },
+                }, sec.footerAction.label)
+                : null,
+            )),
+          )
+          : null,
+      )
+    }))
+
+    const d2 = ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+      name: 'conversation.input.right',
+      id: 'deals-companion-btn',
+      locale: ns,
+      order: 10,
+    }, function DealsCompanionToggleButton(props: any) {
+      const preset = readSessionPreset(props, ctx)
+      if (preset !== 'deals') return null
+      const t = typeof props?.t === 'function' ? props.t : (k: string) => k
+      const handleOpen = () => {
+        safeToggleRightbar(ctx, DOSSIER_TAB_KIND)
+      }
+      return h('button', {
+        type: 'button',
+        className: 'dbt-companion-btn',
+        'data-testid': 'deals-companion-toggle-btn',
+        onClick: handleOpen,
+      },
+        h(Icon, { name: 'sidebar', size: 13 }),
+        t('companionToggleLabel'),
+      )
+    }))
+
+    return () => { d1?.(); d2?.() }
+  }
+
+  /** Seam #4: Right-sidebar `deals-dossier`, `deals-sandbox` (`keepMounted: true`), and standalone guide chain. */
+  function registerCompanionTabs(ctx: any, ns: string, t: (key: string) => string) {
+    function DealsDossierTab(props: any) {
+      const fusion = useFusionState()
+      const translate = typeof props?.t === 'function' ? props.t : t
+      const matter = readSessionMatter(props, ctx)
+      const snapshot = fusion.snapshot
+      const anchorId = matter?.anchorId || fusion.focusAnchorId || ''
+      const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+
+      if (!snapshot || snapshot.ok === false) {
+        return h('div', { className: 'dbt-dossier', 'data-testid': 'deals-dossier-tab' },
+          h('strong', null, translate('dossierTitle')),
+          h('p', { className: 'dbt-detail-note' }, translate('emptyCopy')),
+        )
+      }
+
+      const attention: any[] = Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
+      const unverified: any[] = Array.isArray(snapshot.health?.needsVerification) ? snapshot.health.needsVerification : []
+      const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const deal = [...attention, ...unverified].find((d) => d?.opportunityId === anchorId) ?? null
+      const quote = quotes.find((q) => q?.quoteId === anchorId) ?? null
+      const reconnectHook = anchorId ? fusion.seamExtensions?.dossierReconnectByAnchor?.[anchorId] : null
+
+      const openEvidence = (ev: any) => {
+        if (!ev?.evidenceId || typeof sr?.openContent !== 'function') return
+        sr.openContent(EVIDENCE_TAB_KIND, {
+          evidenceId: ev.evidenceId,
+          asOf: snapshot.asOf,
+          quarter: snapshot.quarter,
+          file: ev.file,
+          locator: ev.locator,
+          excerpt: ev.excerpt,
+          workspaceDir: snapshot.dataDir ?? snapshot.workspaceBinding?.dataDir,
+        }, { key: ev.evidenceId })
+      }
+
+      return h('div', { className: 'dbt-dossier', 'data-testid': 'deals-dossier-tab' },
+        h('div', { className: 'dbt-dossier-head' },
+          h('h4', { style: { margin: 0 } }, deal ? (deal.name || deal.customer) : quote ? (quote.project || quote.customer) : translate('dossierOverviewFallback')),
+          h(Badge, { tone: 'neutral' }, snapshot.quarter ?? ''),
+        ),
+        deal
+          ? h('div', { className: 'dbt-dossier-body' },
+            h('div', { className: 'dbt-dossier-kv dbt-tabular' },
+              h('span', null, translate('amount')),
+              h('strong', null, formatWanFromCents(deal.amountCents ?? 0)),
+              h('span', null, translate('stage')),
+              h('strong', null, String(deal.stage ?? '—')),
+            ),
+            h('div', { className: 'dbt-dossier-risks' },
+              (Array.isArray(deal.risks) ? deal.risks : []).map((r: any, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
+                h('span', { className: 'dbt-dossier-risk-label' }, r.label),
+                h(Badge, { tone: r.state === '已发现' ? 'danger' : 'warn' }, r.state),
+                r.state === '待核实' && reconnectHook
+                  ? h('button', {
+                    type: 'button',
+                    className: 'dbt-pulse-link',
+                    'data-testid': 'dossier-reconnect-btn',
+                    onClick: reconnectHook.onReconnect,
+                  }, reconnectHook.actionLabel)
+                  : null,
+                Array.isArray(r.evidence) && r.evidence[0]
+                  ? h('button', {
+                    type: 'button',
+                    className: 'dbt-evidence-btn',
+                    onClick: () => openEvidence(r.evidence[0]),
+                  }, translate('openOriginal'))
+                  : null,
+              )),
+            ),
+          )
+          : quote
+            ? h('div', { className: 'dbt-dossier-body' },
+              h('div', { className: 'dbt-dossier-kv dbt-tabular' },
+                h('span', null, translate('quoteTrueMargin')),
+                h('strong', null, formatBpsBig(BigInt(quote.trueMarginBps ?? quote.costs?.grossMarginBps ?? 0))),
+                h('span', null, translate('fusionPanelVerdict')),
+                h('strong', null, String(quote.verdict ?? '—')),
+              ),
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-primary',
+                onClick: () => safeOpenRightTab(ctx, SANDBOX_TAB_KIND),
+              }, translate('alertActionSandbox')),
+            )
+            : h('div', { className: 'dbt-dossier-body' },
+              h('div', { className: 'dbt-dossier-kv dbt-tabular' },
+                h('span', null, translate('fusionPulseGap')),
+                h('strong', null, formatWanFromCents(snapshot.overview?.figures?.gapCents ?? snapshot.overview?.gapCents ?? 0)),
+                h('span', null, translate('fusionPulseDanger')),
+                h('strong', null, String(attention.length)),
+              ),
+              reconnectHook
+                ? h('button', {
+                  type: 'button',
+                  className: 'dbt-btn',
+                  'data-testid': 'dossier-reconnect-btn',
+                  onClick: reconnectHook.onReconnect,
+                }, reconnectHook.actionLabel)
+                : null,
+            ),
+      )
+    }
+
+    function DealsSandboxTab(props: any) {
+      const fusion = useFusionState()
+      const translate = typeof props?.t === 'function' ? props.t : t
+      const snapshot = fusion.snapshot
+      const quotes: any[] = Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const [selectedQuoteId, setSelectedQuoteId] = useState(() => quotes[0]?.quoteId ?? '')
+      const prefill = fusion.pendingSandboxPrefill
+
+      useEffect(() => {
+        if (prefill?.quoteId && prefill.quoteId !== selectedQuoteId) {
+          setSelectedQuoteId(prefill.quoteId)
+        } else if (!selectedQuoteId && quotes[0]?.quoteId) {
+          setSelectedQuoteId(quotes[0].quoteId)
+        }
+      }, [prefill?.quoteId, quotes.length])
+
+      if (!snapshot || snapshot.ok === false || quotes.length === 0) {
+        return h('div', { className: 'dbt-dossier', 'data-testid': 'deals-sandbox-tab' },
+          h('strong', null, translate('sandboxTitle')),
+          h('p', { className: 'dbt-detail-note' }, translate('quoteNone')),
+        )
+      }
+      const activeQuote = quotes.find((q) => q.quoteId === selectedQuoteId) ?? quotes[0]
+      return h('div', { className: 'dbt-sidebar-sandbox', 'data-testid': 'deals-sandbox-tab' },
+        h(deps.QuoteSandboxPanel, {
+          t: translate,
+          quote: activeQuote,
+          quotes,
+          onSelectQuote: setSelectedQuoteId,
+          effectiveRules: snapshot.effectiveRules,
+          prefillParams: prefill,
+          onPrefillConsumed: () => store.consumeSandboxPrefill(),
+          onInsertDraft: (text: string) => {
+            const sid = props?.sessionId
+            const conv = ctx?.get?.('conversation') ?? ctx?.conversation
+            const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+            if (sid && typeof conv?.input?.for === 'function' && typeof sessions?.scope === 'function') {
+              try {
+                const actx = sessions.scope(sid)
+                const inputFace = actx ? conv.input.for(actx) : null
+                if (typeof inputFace?.setDraft === 'function') {
+                  inputFace.setDraft(text)
+                  return
+                }
+              } catch { /* fallback to pending seed below */ }
+            }
+            if (sid) store.setPendingSeedPrompt(sid, text)
+          },
+        }),
+      )
+    }
+
+    function DealsCompanionGuide(props: any) {
+      const fusion = useFusionState()
+      const translate = typeof props?.t === 'function' ? props.t : t
+      const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+      const snapshot = fusion.snapshot
+      const cards = [
+        {
+          id: 'dossier',
+          icon: 'doc',
+          title: translate('dossierTitle'),
+          desc: translate('guideDossierDesc'),
+          onOpen: () => safeOpenRightTab(ctx, DOSSIER_TAB_KIND),
+        },
+        {
+          id: 'sandbox',
+          icon: 'calc',
+          title: translate('sandboxTitle'),
+          desc: translate('guideSandboxDesc'),
+          onOpen: () => safeOpenRightTab(ctx, SANDBOX_TAB_KIND),
+        },
+        {
+          id: 'files',
+          icon: 'folder',
+          title: translate('guideFilesTitle'),
+          desc: translate('guideFilesDesc'),
+          onOpen: () => safeOpenRightTab(ctx, 'files'),
+        },
+      ]
+      return h('div', { className: 'dbt-companion-guide', 'data-testid': 'deals-companion-guide' },
+        h('div', { className: 'dbt-guide-head' },
+          h('h3', null, translate('guideTitle')),
+          h('p', { className: 'dbt-muted' }, snapshot?.ok ? `${snapshot.quarter ?? ''} · ${snapshot.asOf ?? ''}` : translate('dockNoData')),
+        ),
+        h('div', { className: 'dbt-guide-cards' },
+          cards.map((c) => h('button', {
+            key: c.id,
+            type: 'button',
+            className: 'dbt-guide-card',
+            'data-guide-card': c.id,
+            onClick: c.onOpen,
+          },
+            h('span', { className: 'dbt-guide-icon' }, h(Icon, { name: c.icon, size: 16 })),
+            h('span', { className: 'dbt-guide-copy' },
+              h('strong', null, c.title),
+              h('span', null, c.desc),
+            ),
+          )),
+        ),
+      )
+    }
+
+    const registerTabs = (targetCtx: any) => {
+      const reg = targetCtx?.get?.('sidebarRightTabs') ?? targetCtx?.sidebarRightTabs
+      if (typeof reg?.register !== 'function') return () => {}
+      const dA = reg.register({
+        id: DOSSIER_TAB_ID,
+        kind: DOSSIER_TAB_KIND,
+        title: () => t('dossierTitle'),
+        guide: [{ id: 'dossier', order: 10, title: () => t('dossierTitle'), description: () => t('guideDossierDesc') }],
+      })
+      const dB = reg.register({
+        id: SANDBOX_TAB_ID,
+        kind: SANDBOX_TAB_KIND,
+        keepMounted: true,
+        title: () => t('sandboxTitle'),
+        guide: [{ id: 'sandbox', order: 20, title: () => t('sandboxTitle'), description: () => t('guideSandboxDesc') }],
+      })
+      return () => { dA?.(); dB?.() }
+    }
+
+    const tabDisposers: Array<() => void> = []
+    if (typeof ctx.inject === 'function') {
+      const dInject = ctx.inject(['sidebarRightTabs'], (subCtx: any) => {
+        subCtx.effect(() => registerTabs(subCtx), 'deals-butler: companion sidebarRight tabs')
+      })
+      if (typeof dInject === 'function') tabDisposers.push(dInject)
+    } else {
+      const dEff = ctx.effect(() => registerTabs(ctx), 'deals-butler: companion sidebarRight tabs')
+      if (typeof dEff === 'function') tabDisposers.push(dEff)
+    }
+
+    for (const [id, Comp, labelKey] of [
+      [DOSSIER_TAB_ID, DealsDossierTab, 'dossierTitle'],
+      [SANDBOX_TAB_ID, DealsSandboxTab, 'sandboxTitle'],
+    ] as const) {
+      const dPane = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab',
+        key: id,
+        locale: ns,
+      }, Comp))
+      if (typeof dPane === 'function') tabDisposers.push(dPane)
+      const dTitle = ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab.title',
+        key: id,
+        locale: ns,
+      }, (p: any) => h('span', null, (typeof p?.t === 'function' ? p.t : t)(labelKey))))
+      if (typeof dTitle === 'function') tabDisposers.push(dTitle)
+    }
+
+    // Upstream Gap #1 guard: `sidebar.right.tab.guide` lacks `{ sessionId }`, so ONLY match in standaloneShell.
+    const dGuide = ctx.slots.inject('sidebar.right.tab.guide', () => ctx.slots.register({
+      name: 'sidebar.right.tab.guide',
+      priority: -1,
+      locale: ns,
+      select: () => (store.getSnapshot().shellMode === 'standalone' ? true : null),
+    }, DealsCompanionGuide))
+    if (typeof dGuide === 'function') tabDisposers.push(dGuide)
+
+    return () => { for (const d of tabDisposers.splice(0)) d() }
+  }
+
+  /** Seam #5: Native Settings `settings.section` (`id: 'deals-butler'`, `order: -5`). */
+  function registerSettingsSection(ctx: any, ns: string, t: (key: string) => string) {
+    return ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section',
+      id: 'deals-butler',
+      order: -5,
+      label: () => t('brandName'),
+      locale: ns,
+    }, function DealsSettingsSection(props: any) {
+      const fusion = useFusionState()
+      const translate = typeof props?.t === 'function' ? props.t : t
+      const entry = fusion.seamExtensions?.settingsDataSourcesEntry
+      const snapshot = fusion.snapshot
+      return h('div', { className: 'dbt-settings-section', 'data-testid': 'deals-settings-section' },
+        h('div', { className: 'dbt-settings-sources-card', 'data-testid': 'settings-data-sources-entry' },
+          h('div', null,
+            h('strong', null, entry?.title ?? translate('settingsSourcesTitle')),
+            h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } },
+              entry?.subtitle ?? translate('settingsSourcesDefaultDesc')),
+          ),
+          entry && typeof entry.onOpen === 'function'
+            ? h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', onClick: entry.onOpen }, entry.actionLabel)
+            : h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+              h(Badge, { tone: 'neutral' }, translate('dockLocalOnlyBadge')),
+              typeof fusion.seamExtensions?.onOpenCommonIntake === 'function'
+                ? h('button', {
+                  type: 'button',
+                  className: 'dbt-btn dbt-btn-primary',
+                  'data-testid': 'settings-manage-sources-btn',
+                  onClick: fusion.seamExtensions.onOpenCommonIntake,
+                }, translate('dockManageSources'))
+                : null,
+            ),
+        ),
+        snapshot?.ok
+          ? h(deps.CustomizationStudio, {
+            t: translate,
+            data: snapshot,
+            onRefresh: () => { if (typeof fetch === 'function') void store.forceRefresh(fetch, deps.SNAPSHOT_URL) },
+          })
+          : h('div', { className: 'dbt-panel-card' },
+            h('p', { className: 'dbt-detail-note' }, translate('emptyCopy')),
+          ),
+      )
+    }))
+  }
+
+  /** Optional native DSH services: `resources`, `inputTriggers`, `shortcuts`, `contextMenus`. */
+  function registerOptionalServices(ctx: any, t: (key: string) => string) {
+    if (typeof ctx.inject !== 'function') return
+
+    // 1. Client resource protocol `dsh-resource://deals-ledger/current`
+    ctx.inject(['resources'], (subCtx: any) => {
+      subCtx.effect(() => subCtx.resources.register({
+        protocol: LEDGER_RESOURCE_PROTOCOL,
+        async *open(_address: string, { signal }: { signal?: AbortSignal } = {}) {
+          const toFrame = () => {
+            const s = store.getSnapshot()
+            if (s.snapshot?.ok) return { ok: true, value: s.snapshot }
+            if (s.snapshotError) return { ok: false, error: s.snapshotError }
+            return { ok: true, value: null }
+          }
+          yield toFrame()
+          if (signal?.aborted) return
+          let resolveWait: (() => void) | null = null
+          const wake = () => {
+            if (resolveWait) { const r = resolveWait; resolveWait = null; r() }
+          }
+          const off = store.subscribe(wake)
+          const onAbort = () => wake()
+          signal?.addEventListener?.('abort', onAbort, { once: true })
+          try {
+            while (!signal?.aborted) {
+              await new Promise<void>((res) => { resolveWait = res })
+              if (signal?.aborted) break
+              yield toFrame()
+            }
+          } finally {
+            signal?.removeEventListener?.('abort', onAbort)
+            off()
+          }
+        },
+      }), 'deals-butler: deals-ledger resource provider')
+    })
+
+    // 2. Native `/` and `@` input trigger sources (scoped to `deals` sessions only)
+    ctx.inject(['inputTriggers'], (subCtx: any) => {
+      const isDealsSession = (session: any) => {
+        const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+        const sid = session?.sessionId
+        if (!sessions?.list?.getSnapshot || !sid) return store.getSnapshot().shellMode === 'standalone'
+        return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.agentPreset === 'deals'
+      }
+      subCtx.effect(() => subCtx.inputTriggers.registerSource({
+        trigger: '/',
+        name: 'deals-commands',
+        order: 20,
+        async candidates(session: any, req: any) {
+          if (!isDealsSession(session)) return []
+          const q = String(req?.query ?? '').toLowerCase()
+          const list = [
+            { name: 'weekly', label: t('triggerWeeklyLabel'), description: t('menuCmdWeeklyDesc'), value: 'weekly' },
+            { name: 'sandbox', label: t('sandboxTitle'), description: t('menuCmdSandboxDesc'), value: 'sandbox' },
+            { name: 'quote', label: t('questions.quote'), description: t('triggerQuoteDesc'), value: 'quote' },
+          ]
+          return q ? list.filter((c) => c.name.includes(q) || c.label.toLowerCase().includes(q)) : list
+        },
+        onPick(pick: any) {
+          const val = pick?.candidate?.value
+          if (val === 'sandbox') {
+            safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
+            return 'handled'
+          }
+          if (val === 'weekly') return { text: '/deals-weekly 请按本周只读巡检口径，先调用 deals_scan，再给三问摘要和待拍板事项。' }
+          if (val === 'quote') return { text: '请按只读口径核查当前最急破底线报价的真实毛利、底线价与必谈条款。' }
+          return undefined
+        },
+      }), 'deals-butler: slash trigger source')
+
+      subCtx.effect(() => subCtx.inputTriggers.registerSource({
+        trigger: '@',
+        name: 'deals-anchors',
+        order: 30,
+        async candidates(session: any, req: any) {
+          if (!isDealsSession(session)) return []
+          const snap = store.getSnapshot().snapshot
+          if (!snap?.ok) return []
+          const q = String(req?.query ?? '').toLowerCase()
+          return buildAnchorOptions(snap)
+            .filter((o) => !q || o.shortLabel.toLowerCase().includes(q) || o.id.toLowerCase().includes(q))
+            .slice(0, 8)
+            .map((o) => ({ name: o.id, label: o.shortLabel, description: o.meta, value: o.id }))
+        },
+        onPick(pick: any) {
+          const label = pick?.candidate?.label ?? pick?.candidate?.name ?? ''
+          return label ? { text: `@${label} ` } : undefined
+        },
+      }), 'deals-butler: anchor @ trigger source')
+    })
+
+    // 3. Native cross-platform shortcuts
+    ctx.inject(['shortcuts'], (subCtx: any) => {
+      const registerCmd = (id: string, labelKey: string, code: string, run: () => void) => {
+        subCtx.effect(() => subCtx.shortcuts.register({
+          id,
+          label: () => t(labelKey),
+          aliases: ['deals'],
+          defaults: {
+            'desktop:macos': { code, modifiers: ['primary', 'alt'] },
+            'desktop:windows': { code, modifiers: ['primary', 'alt'] },
+            'web:macos': { code, modifiers: ['primary', 'alt'] },
+            'web:windows': { code, modifiers: ['primary', 'alt'] },
+          },
+          regions: ['page', 'editable'],
+          modals: [],
+          resolve: () => ({ status: 'handled', run }),
+        }), `deals-butler: shortcut ${id}`)
+      }
+      registerCmd('deals.sandbox', 'sandboxTitle', 'Digit3', () => {
+        safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
+      })
+      registerCmd('deals.weekly', 'sidebarLabel', 'Digit1', () => {
+        ctx?.layout?.selectPanel?.(deps.PANEL_ID)
+      })
+      registerCmd('deals.ledgerRefresh', 'refresh', 'Digit0', () => {
+        if (typeof fetch === 'function') void store.forceRefresh(fetch, deps.SNAPSHOT_URL)
+      })
+    })
+
+    // 4. Native session row context menu entries
+    ctx.inject(['contextMenus'], (subCtx: any) => {
+      const isDealsTarget = (target: any) => {
+        const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+        const sid = target?.sessionId
+        if (!sessions?.list?.getSnapshot || !sid) return false
+        return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.agentPreset === 'deals'
+      }
+      subCtx.effect(() => subCtx.contextMenus.register({
+        id: 'deals.open-dossier',
+        target: 'session',
+        order: 600,
+        resolve: (target: any) => isDealsTarget(target)
+          ? [{
+            id: 'deals-dossier',
+            label: t('ctxMenuOpenDossier'),
+            run: () => {
+              const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+              if (typeof sr?.openTabIn === 'function') {
+                try { sr.openTabIn(target.sessionId, DOSSIER_TAB_KIND); return } catch { /* fallback */ }
+              }
+              safeOpenRightTab(ctx, DOSSIER_TAB_KIND)
+            },
+          }]
+          : [],
+      }), 'deals-butler: session menu dossier')
+      subCtx.effect(() => subCtx.contextMenus.register({
+        id: 'deals.open-sandbox',
+        target: 'session',
+        order: 610,
+        resolve: (target: any) => isDealsTarget(target)
+          ? [{
+            id: 'deals-sandbox',
+            label: t('ctxMenuOpenSandbox'),
+            run: () => {
+              const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+              if (typeof sr?.openTabIn === 'function') {
+                try { sr.openTabIn(target.sessionId, SANDBOX_TAB_KIND); return } catch { /* fallback */ }
+              }
+              safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
+            },
+          }]
+          : [],
+      }), 'deals-butler: session menu sandbox')
+    })
+  }
+
+  return {
+    registerFooterLedgerDock,
+    registerDynamicPermissionLock,
+    registerHeroFrame,
+    registerComposerControls,
+    registerCompanionTabs,
+    registerSettingsSection,
+    registerOptionalServices,
+  }
+}

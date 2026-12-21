@@ -1,0 +1,49 @@
+---
+status: 调研中
+opened: 2026-12-21
+---
+
+# 连接器接入与混合账本：告别本地搬运 Demo、对齐 WorkBuddy/豆包工作心智与 DSH 原生安全架构
+
+> 状态：调研中 ｜ 问题：当老板的真实经营数据散落在飞书、企业微信、钉钉、腾讯会议、腾讯文档、CRM、金蝶/用友财务表与企业邮箱，不可能全量搬进本地目录时，如何充分利用 `@deepseek-ai/dsh@0.3.0-rc.4` 的官方 Connector / CLI / MCP 机制与本仓既有 `guard-policy.ts` 只读防火墙，借鉴腾讯 WorkBuddy 与豆包工作/飞书办公的用户熟悉习惯，同时守住「零录入、零心算、V0.1 只读、防注入」四条红线，打造可实用的混合账本与极致 UI/UX？ ｜ 消费者：用户 2026-12-21 实机追问与平行深研授权，[Issue 01](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) 与 [Issue 02 Layer A](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 均已于 2026-12-21 落地归档，保留以承接 Layer B 按户授权 ｜ 产出的卡：[Issue 01：专属外壳去噪、四区协同老板指挥舱与连接器预留接缝](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（已结）、[Issue 02：连接器只读接入、混合账本引擎与双视角配置舱（含 AI 代配顾问）](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)（已结，Layer A） ｜ 结论：2026-12-21 Issue 01 与 Issue 02 Layer A 已全部收口归档，Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、远端 `schedule`）保持为按户独立授权门
+
+一句话结论：**「纯本地目录只是 Demo，直接堆技术配置又会吓跑老板，给模型开裸 CLI 更会击穿只读红线」**——正确解是**两类界面彻底分家 × 三层导流 × 双视角配置舱（AI 当第 2 种人）**：第 1 层是极简安静的老板驾驶舱（零术语、100% 真实快照数字），第 2 层是第一类界面「常用资料接入」（本地目录 + 5 个常见办公软件 + 对称「找 AI」格），第 3 层是物理隔离的第二类界面，内分 **AI 代配顾问（64% 对话 + 36% 试拉验数与一键撤销，含无接口外包清单）** 与 **高级控制台（IT/审计 4 舱 + 真 `guard-policy.ts` 防火墙与 6 项红队自测）**。
+
+**先打开这个（单文件离线可交互 UI/UX 原型）：[prototype/hybrid-connectors-prototype.html](prototype/hybrid-connectors-prototype.html)**（零外部请求、严格 CSP，直接编译仓库真实 `guard-policy.ts`、`quote-core.ts`、`risks.ts` 与 `deals-workspace/生意管家` 真实快照/56 份原件；完整可点穿 **3 层导流（1.安静驾驶舱 → 2.常用资料接入 → 3.高级配置舱 + AI 配置助手）**、5 套业务态、1 句人话单位确认、AI 方案卡 `[确认生效]` 实接用友财务、聊天框明文 `sk-` 真拦截、7 行字段映射与 10,000× 单位防错、实体别名与冲突仲裁及 6 项红队攻防自测）。
+
+## 导读
+
+| 你想看什么 | 直达位置 |
+|---|---|
+| 为什么纯本地 `生意管家/` 只能是 Demo、真实数据 L0/L1 分布图 | [§一 问题本质](2026-12-21-connector-data-intake-and-hybrid-ledger.md#一问题本质为什么把数据搬进本地目录只能是-demo) |
+| WorkBuddy 与豆包工作/飞书办公的 5 套熟悉习惯与只读改造对照表 | [§二 行业标杆拆解](2026-12-21-connector-data-intake-and-hybrid-ledger.md#二行业标杆拆解腾讯-workbuddy-与豆包工作--飞书办公的用户心智) |
+| DSH `0.3.0-rc.4` 官方 7 大 Connector、自定义 MCP、`connector.account` 工厂与本仓 `guard-policy.ts` 实码盘点 | [§三 技术底座实码盘点](2026-12-21-connector-data-intake-and-hybrid-ledger.md#三dsh-030-rc4-连接器与-mcp-技术底座一手实码盘点) |
+| 混合账本架构与三道红线（破解 CLI vs 无 Bash 冲突、零心算、防注入）+ 上游缺口 #3 | [§四 混合账本与三道红线](2026-12-21-connector-data-intake-and-hybrid-ledger.md#四核心架构解混合账本hybrid-ledger与三道不可妥协的红线) |
+| 底层能力如何在 5 个 UI/UX 表面自然长出来 | [§五 界面全景映射](2026-12-21-connector-data-intake-and-hybrid-ledger.md#五界面全景映射底层能力如何在-uiux-上自然呈现) |
+| 主动排掉 5 个「接了连接器反而翻车」的伪实用陷阱 | [§六 红蓝自审](2026-12-21-connector-data-intake-and-hybrid-ledger.md#六红蓝自审主动排掉-5-个接了连接器反而翻车的伪实用陷阱) |
+| Phase A/B/C 分阶段落地路线与待拍板的 5 项决策 | [§七 演进路线与待拍板清单](2026-12-21-connector-data-intake-and-hybrid-ledger.md#七分阶段落地路线与待用户拍板的-5-项决策) |
+| 二轮深推：双平面桥接、字段映射与单位防错、零 KV-Cache 击穿、老板/IT 分层、冲突仲裁、32KB 注入与 Rug-Pull 防御、离线 SWR | [§八 二轮深度推敲](2026-12-21-connector-data-intake-and-hybrid-ledger.md#八二轮深度推敲从像回事到真能落进中国-to-b-公司的-7-项硬核拆解) |
+| 三轮收口：两类界面彻底分家、3 层导流图与术语去噪对照表 | [§九 三轮产品收口](2026-12-21-connector-data-intake-and-hybrid-ledger.md#九三轮产品收口两类界面彻底分家与驾驶舱--常用接入--高级配置舱三层导流设计) |
+| 没有专职 IT 怎么办：AI 充当「第 2 种人」（配置助手）与防注入隔离 | [§十 AI 配置助手](2026-12-21-connector-data-intake-and-hybrid-ledger.md#十ai-充当第-2-种人it-配置助手没有专职-it-也能聊着配好但绝不留提权后门) |
+| 四轮精雕：双视角配置舱（AI 代配台 × 高级控制台）、无接口外包破局、试拉验数与一键撤销、与 V4 外壳合流蓝图 | [§十一 四轮精雕](2026-12-21-connector-data-intake-and-hybrid-ledger.md#十一四轮精雕双视角配置舱无接口外包破局变更可撤销与双课题合流) |
+| 跨研究统一裁决与 5 条预留接缝契约（8 处矛盾裁决 + 上游缺口编号 + 2 张顺序 Issue 卡） | [2026-12-21-unified-ui-evolution-and-seams.md](2026-12-21-unified-ui-evolution-and-seams.md) |
+
+## 材料
+
+| 文件 | 作用 | 日期 |
+|---|---|---|
+| [2026-12-21-connector-data-intake-and-hybrid-ledger.md](2026-12-21-connector-data-intake-and-hybrid-ledger.md) | 主研究文档（含 §八 7 项深推 + §九 三层分家 + §十 AI 配置助手隔离 + §十一 四轮精雕，已于 2026-12-21 清理旧冲突并对齐统一契约） | 2026-12-21 |
+| [2026-12-21-unified-ui-evolution-and-seams.md](2026-12-21-unified-ui-evolution-and-seams.md) | 跨研究唯一裁决正本：8 处矛盾正式裁决、Seam #1–#5 预留接缝规格、4 项上游缺口统一台账与 Issue 01/02 边界 | 2026-12-21 |
+| [prototype/hybrid-connectors-prototype.html](prototype/hybrid-connectors-prototype.html) | 单文件离线可交互 UI/UX 研究原型（默认暗色、严格 CSP、真 `guard-policy.ts` + `quote-core.ts` + `risks.ts` + 真快照/原件） | 2026-12-21 |
+| [prototype/README.md](prototype/README.md) | 原型体验指南、3 分钟评审路线、真实引擎 vs 模拟层迁入边界表、重建与 E2E 命令、截图索引 | 2026-12-21 |
+| [prototype/connector-model.ts](prototype/connector-model.ts) · [prototype/styles.ts](prototype/styles.ts) · [prototype/app.ts](prototype/app.ts) · [prototype/build.ts](prototype/build.ts) | 4 场景状态模型、7 大官方连接器与 3 个自定义 MCP 目录、真 `guard-policy.ts` 防火墙与红队自测、暗/浅双主题 CSS、视图实现与单文件 TS 构建器 | 2026-12-21 |
+| [prototype/check/e2e.ts](prototype/check/e2e.ts) · [prototype/screenshots/](prototype/screenshots/) | headless Chrome CDP 端到端断言（0 JS 异常、0 外部请求、冷启动零泄漏、真防火墙与密钥防泄漏拦截）与高分辨率视口截图 | 2026-12-21 |
+
+## 调研边界
+
+- **仅做研究沉淀与离线评审原型**：未改动 `packages/`、`presets/*.patch.yml`、`tools/`、`docs/`、`notes/`、`tests/`、`checks/` 或任何 DSH profile，未执行 `git commit` / `git push`。
+- **一手核验与模拟边界**：
+  - **已核验源码事实**：所有关于 `@deepseek-ai/dsh@0.3.0-rc.4` 连接器包、API 与 UI 槽位，以及本仓 `guard-policy.ts` / `tooling.ts` / `deals.patch.yml` 的论断均来源于实读源码（安装包路径以反引号标注，不建跨 `node_modules` 的相对链接）。
+  - **外部产品调研事实**：腾讯 WorkBuddy 与豆包电脑版/豆包工作/飞书办公的数据连接习惯总结自公开官方文档与产品评测，作为用户心智参考，非逆向源码。
+  - **原型真实与模拟分层**：原型内的写动词拦截、原子 `load_tools` 校验、明文密钥拦截、`readonly-guard-policy.json` 生成、Cordis Overlay YAML 生成与金额计算均直接调用仓库真实零依赖 TS 引擎；7 大官方连接器安装/OAuth 扫码、自定义 MCP `probe()`、Codex/Claude Code 文件扫描与远端拉取片段为本地离线模拟。
+  - **待真机验证项**：真实 `@deepseek-ai/dsh-{feishu,wecom,dingtalk,tencent-meeting,tencent-docs,notion,linear}` 按需安装与企业 OAuth 授权流、真实第三方 MCP 服务器联调、`@deepseek-ai/dsh-mcp-manager/server` 行动态热重载、`schedule` 叠加非信任远端源的 Prompt Injection 安全评审与真人老板可用性测试。

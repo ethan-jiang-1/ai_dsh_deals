@@ -286,10 +286,47 @@ async function main() {
     throw new Error(`Preview Notice 没有关闭：\n${tail(text, 12)}`)
   }
 
+  // The launch URL is also clicked from another local DSH Web page (another
+  // port). Firefox labels that link click same-site and the token exchange's
+  // 303 cross-site, which used to hit DSH's Host/Origin fence (403 forbidden).
+  // The host answers that one shape with a same-origin bootstrap; exercise it
+  // in the real browser before the direct-open checks below.
+  async function enterFromCrossSiteLink(targetUrl: string) {
+    const escaped = targetUrl.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
+    const html = '<!doctype html><meta charset="utf-8"><title>chat-like page</title>'
+      + `<h1>chat-like page</h1><a id="link" href="${escaped}">open harness</a>`
+    const dataUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(html)
+    const navigation = await send('Page.navigate', { url: dataUrl })
+    if (typeof navigation.result?.errorText === 'string' && navigation.result.errorText !== '') {
+      throw new Error(`打开跨站入口测试页失败：${navigation.result.errorText}`)
+    }
+    let clicked = false
+    for (let index = 0; index < 40 && !clicked; index += 1) {
+      clicked = await evaluate(`(() => {
+        const link = document.getElementById('link');
+        if (!link) return false;
+        link.click();
+        return true;
+      })()`).catch(() => false)
+      if (!clicked) await sleep(100)
+    }
+    if (!clicked) throw new Error('跨站入口测试页没有可点击的启动链接')
+    let text = ''
+    for (let index = 0; index < 80; index += 1) {
+      await sleep(500)
+      text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+      const failure = diagnoseAccessFailure(text)
+      if (failure !== undefined) throw new Error(`从另一个本地页面点击启动 URL 没有进入生意管家：${failure}`)
+      if (text.includes('Is the quarter covered?') || text.includes('钱够不够')) return
+    }
+    throw new Error(`从另一个本地页面点击启动 URL 没有到达生意管家首屏：\n${tail(text, 15)}`)
+  }
+
   await send('Network.enable')
   await send('Page.enable')
   await send('Runtime.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+  await enterFromCrossSiteLink(url)
   const navigation = await send('Page.navigate', { url })
   if (typeof navigation.result?.errorText === 'string' && navigation.result.errorText !== '') {
     throw new Error(`打开 URL 失败：${navigation.result.errorText}`)

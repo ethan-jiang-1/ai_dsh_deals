@@ -57,8 +57,9 @@ src/engine/{csv,dates,money,rules,data,snapshot}.ts
 | 互动与推进 | `tool-ask-user`、`tool-schedule` | ask-user 只在需要拍板时提问；schedule 可用但 **V0.1 不自动创建或修改任务**，只有用户明确要求时才创建；它是 Host 会话定时任务，不是业务数据写回。 |
 | compaction | preset 内隔离 `cordis:group`：`compaction-basic`、`command-compact`、`tool-result-pruner`（`thresholdChars` 8192、`headChars` 4096、`tailChars` 1024） | 给本角色控制长工具输出和上下文压力；`isolate.compaction` / `isolate.toolResultPruner` 让它只作用于这个 preset。不要把它移到全局或随意删除。 |
 | Host 路由 | `src/host/index.ts`：`/deals-butler/snapshot` 与 `/deals-butler/evidence`，只读 resource；DSH 提供 GET/HEAD（HEAD 无 body），仅 owner | 首页只读三问快照（附 `shellMode` 与 16 位 `ledgerSignature`）；证据原文按 `evidenceId` 从当前快照证据集解析，不接受路径/`dataDir`；`asOf`/`quarter` 查询参数校验，不写回。 |
+| 启动入口 | `src/host/entry-bootstrap.ts` + `src/host/index.ts` 的 `webserver/request` 监听（`prepend`，先于 token 交换） | DSH 的 Host/Origin fence 拒绝跨站标记。只对回环 Host、GET `/`、恰好一个 `token` 且浏览器标记为 same-site/cross-site（或 Origin 非本 authority）的入口返回同源 meta-refresh 页（加 `deals-butler-entry=same-origin` marker）；之后正常 token 交换、Cookie 与 fence 照旧，其它路由不放宽。取舍见 [Agent Note](../../notes/implemented/bug-fix/2026-12-21-launch-entry-same-origin-bootstrap.md)。 |
 | 会话投影 | `src/host/index.ts` 通过 `ctx.inject(['sessionProjections'], ...)` 注册 `dealsMatter`（`wire: { summary: true }`），纯 fold 与零依赖 `{ parse }` schema 在 `src/engine/session-matter-core.ts` | 零外部依赖（不引入 `zod`）；从 `user/message`、`tool/call`（`ask_user_question`）、`tool/result`（含 `toolCallId` 清理与 `schemaVersion: 1` 有界 `meta`）、`turn/end`（异常中断清理）同步折叠，供侧栏/头部/本单账本/首页反链与漂移检测共用。 |
-| client UI | `src/client/index.ts` + `src/client/session-fusion.ts` | 注册 20 个官方 slot：除 `main`、`sidebar.panellist`、`tool.call.toolview`、`sidebar.right.pane.tab(.title)` 外，新增独立壳 HOC `sidebar.session.action`（仅 `shellMode === 'standalone'` 接管）、`conversation.hero.brand.mark`、`conversation.input.placeholder`（`chain` + `select()` 限定 `deals`）、`conversation.input.dock`（空白 Hero 意图启动器与 Paste-to-Anchor BigInt 预演 / 活跃态非破坏性 Drift Banner）、`conversation.composer.dock`（注：DSH `0.3.0-rc.4` 仅在 `variant === 'composer'` 渲染此 slot，空白 Hero 由 `DealsInputDock` 内联渲染同一脚注）、`conversation.session.header.actions`、`conversation.session.panel.section`（`本单账本`），以及 Route C 一期侧栏代谢 `sidebar.panellist.trailing`、`sidebar.session.row.{leading,trailing,hover}`（非交互、零自动归档）。纯用 `--dsw-alias-*` 跟随宿主浅/深色主题。 |
+| client UI | `src/client/index.ts` + `src/client/session-fusion.ts` + `src/client/cockpit-seams.ts` + `src/client/cockpit-dock.ts` + `src/client/{connector-model,connector-intake-view,config-bay-view}.ts` | 注册 31 个官方 slot（Issue 01 Seam #1–#5 + Issue 02 根 `shell.overlay` `deals-connector-overlay`）：不增左侧一级连接器导航项（`sidebar.panellist` 保持 1 项）；`shellMode === 'standalone'` 时支持通过左下护照/Settings/输入框 `+` 菜单进入 Layer 2「常用资料接入」（3×2 对称网格，严格 21 项零黑话门禁、EN 零中文 UI 泄漏）与 Layer 3「双视角配置舱」（AI 代配顾问 64/36 分屏 + IT 高级控制台 4 舱），共享模式零泄漏；叠加层含初始聚焦、Tab 焦点环、`wasOpenRef` 锁存与 Escape 归还焦点。纯用 `--dsw-alias-*` 跟随宿主主题，双语 507/507 键全对齐。 |
 | 工作区与存储 | `src/engine/data.ts`、`safe-path.ts`、`snapshot.ts`；`deals-workspace/` | `deals_*` 数据读自会话工作区或管理员配置的目录；唯一写入是 `<dataDir>/快照/`；证据来源与中间表有路径边界；通用 fs 读由工具守卫限制在会话工作区。 |
 | 独立 harness | `tools/harness.ts`、`runtime/harness-home/`、`tools/README.md` | 默认从 shipped `web` 模板建专用 profile，并启动仓库隔离的 `DSH_HOME`；显式 `--home` 可在共享 home 中**新建**专用 profile。shipped profile 永远拒绝；共享 home 中已存在的普通 profile 只有显式 `--reuse-existing` 才加装，默认隔离 home 的重复 setup 会更新自己的 profile。 |
 
@@ -79,7 +80,11 @@ packages/dsh-deals-butler/
   lib/                     编译产物（gitignored；DSH 加载）
   src/
     host/index.ts          Host 插件：/deals-butler/snapshot 与 /deals-butler/evidence
-    client/index.ts        首页 React 面板 + 侧栏入口 + 双语文案
+    host/entry-bootstrap.ts  启动 URL 的跨站 token 入口同源 bootstrap（webserver/request）
+    client/
+      index.ts             首页 React 面板 + 侧栏入口 + 插件导出
+      cockpit-seams.ts     Seam #1–#5 纯零依赖契约与安全/预设构建器
+      cockpit-dock.ts      左下护照、动态只读锁、+ 菜单、伴读台、Settings 页与可选服务
     tools/
       index.ts             preset 工具插件入口
       tooling.ts           工具定义与参数校验
@@ -150,7 +155,8 @@ runtime/                    本地运行残留（gitignored；仅 README）
 | 报价成本/底线/目标价/必谈条款 | `computeQuoteCostsBig` / `solvePriceAtMarginBig` / `computeMustNegotiate`（`src/engine/quote-core.ts`） | `src/engine/quote.ts`、客户端沙盒、工具 |
 | 规则默认值与合并校验 | `DEFAULT_RULES` / `RULE_LIMITS` / `mergeRules` / `buildIncrementalRulesExport`（`src/engine/rules-core.ts`） | `src/engine/rules.ts`、客户端「规则与血缘」增量规则导出 |
 | 默认数据目录与会话工作区绑定 | `resolveDefaultDataDir` / `resolveExpectedWorkspaceDir`（`src/engine/data-dir.ts`） | `src/host/index.ts`、`src/tools/tooling.ts` |
-| 双层默认拒绝只读守卫与 Overlay 生成 | `evaluateGuardDecision` / `computeAllowedInheritedTools` / `generateGuardPolicyJson` / `generateCordisOverlayYaml`（`src/engine/guard-policy.ts`） | `src/tools/tooling.ts`、`tools/export-overlay.ts`、`probes/overlay-dump-smoke.ts` |
+| 双层默认拒绝只读守卫与 Overlay 生成 | `evaluateGuardDecision` / `computeAllowedInheritedTools` / `generateGuardPolicyJson` / `generateCordisOverlayYaml` / `computeToolCatalogHash` / `isAiConciergeBlockedTool`（`src/engine/guard-policy.ts`） | `src/tools/tooling.ts`（含 `exec.definition`、`confineToDirectorySync` 目录与文件双重约束）、`tools/export-overlay.ts`（默认 `mcp-client`、`maxInstructionBytes: 1`）、`probes/overlay-dump-smoke.ts`、`src/client/connector-model.ts` |
+| 混合账本映射、别名、冲突仲裁、SWR 与 L1 封顶 | `autoDraftColumnMapping` / `dryRunMappingRows` / `parseMappingJson` / `resolveEntityAlias` / `arbitrateL0Conflict` / `evaluateSourceFreshnessAndSwr` / `enforceL1FetchCaps`（`src/engine/connector-mapping.ts`） | `src/engine/l1.ts`、`src/host/index.ts`、`src/client/connector-model.ts`、`src/client/config-bay-view.ts` |
 | 账本内容指纹 | `computeLedgerSignature`（`src/engine/ledger-signature.ts`） | `src/host/index.ts`（`/deals-butler/snapshot`）、`src/tools/presentation-meta.ts` |
 | 会话事项折叠、Paste-to-Anchor 预演与活动汇总 | `parseWanToCents` / `buildAnchorOptions` / `detectPasteAnchors` / `previewPastedQuote` / `foldDealsMatterEvent` / `isSessionDrifted` / `summarizeSessionActivity`（`src/engine/session-matter-core.ts`） | `src/host/index.ts`（`dealsMatter` 投影）、`src/client/session-fusion.ts`（`HomeActivityBar` 与 `sidebar.panellist.trailing` 跨出口同源计数） |
 
@@ -163,7 +169,7 @@ runtime/                    本地运行残留（gitignored；仅 README）
 3. **每条风险要原文。** 只有通过原文摘录校验的证据才能把风险标为已发现；给不出证据的只能标待核实。见 [EVIDENCE.md](EVIDENCE.md)。
 4. **对外动作停在判断。** V0.1 不生成对外报价/邮件/投标文件，不自动创建 schedule。节奏或定时任务只在用户明确要求时才设置。
 
-> **读范围注：** 只在“生意管家”preset 内有效：`deals-tools` 采用**可见性 + 执行期双层防线**——通过 `ctx.tools.restrict`（在 `tools/change` 刷新）隐藏未列入只读白名单的继承工具（如 `mcp-resources` 或全局 MCP），再由同步 `ctx.tools.guard`（支持 `readonly-guard-policy.json` 热读且损坏即 fail-closed）把通用 `read`/`glob`/`grep`/`read_image` 限在当前会话工作区并单调默认拒绝写工具、写动作动词（含 `.`/`/`/`:`/camelCase 拆分）与 `load_tools` 越权批请求；`deals_*` 的 `dataDir` 另有工作区校验。普通 harness 会话没有这条守卫。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
+> **读范围注：** 只在“生意管家”preset 内有效：`deals-tools` 采用**可见性 + 执行期双层防线**——通过 `ctx.tools.restrict`（在 `tools/change` 刷新）隐藏未列入只读白名单的继承工具（如 `mcp-resources` 或全局 MCP），再由同步 `ctx.tools.guard`（支持 `readonly-guard-policy.json` 热读，经 `confineToDirectorySync` 约束目录与文件符号链接及相对 `dataDir`，损坏即 fail-closed）把通用 `read`/`glob`/`grep`/`read_image` 限在当前会话工作区并单调默认拒绝写工具、写动作动词（含 +20 副作用动词、`add`、前缀与紧凑无分隔形式）、`load_tools` 越权批请求、fail-closed `toolCatalogHashes`（按 DSH `exec.definition ?? exec.tool ?? ctx.tools.get(name, agent)` 校验）及未登记 `sessionConnectorScopes` 会话。`generateCordisOverlayYaml` 与 `tools/export-overlay.ts` 默认发出 `@deepseek-ai/dsh-mcp-client`（`maxInstructionBytes: 1` 阻断所有非空远端 `serverInfo.instructions` 注入；`--mcp-row-mode manager-server` 为带告警的可选项）；隔离 AI 配置助手使用闭集 `AI_CONFIG_CONCIERGE_ALLOWLIST`；`deals_*` 的 `dataDir` 另有工作区校验。普通 harness 会话没有这条守卫。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
 
 ## 为什么首页先用 Host 路由
 
@@ -221,3 +227,4 @@ runtime/                    本地运行残留（gitignored；仅 README）
 - [持久决定回到 DSH 原生 Agent Notes](../../notes/implemented/process/2026-12-17-dsh-native-notes-and-gates.md)
 - [插件交付自己的 harness](../../notes/implemented/process/2026-12-17-plugin-provides-own-harness.md)
 - [原生会话融合、零依赖 `dealsMatter` 投影与 Route C 一期侧栏代谢](../../notes/implemented/architecture/2026-12-20-session-fusion-and-matter-projection.md)
+- [独立壳去噪、四区协同指挥舱与连接器 5 条预留接缝](../../notes/implemented/architecture/2026-12-21-executive-shell-cockpit-and-seams.md)

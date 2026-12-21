@@ -49,8 +49,10 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
+| [executive-shell-and-workbench-ux](executive-shell-and-workbench-ux/README.md) | 去除右侧新建终端（红框）、激活两处绿框与三门伴读台；已与连接器研究合流定稿并产出顺序卡 [Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) |
+| [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，产出顺序卡 [Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)（Layer A 均已结，Layer B 待按户授权） |
 
-当前无活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 

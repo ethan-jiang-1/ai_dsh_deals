@@ -63,9 +63,10 @@ export function redactToken(text: string): string {
   return String(text).replace(/token=[^\s&"'<>]+/g, 'token=<redacted>')
 }
 
-const FORBIDDEN_MESSAGE = '页面返回 403 forbidden：这是 DSH Web 的 Host/Origin 请求来源校验'
-  + '（从跨站页面、iframe 或聊天侧栏点击，或带其它 Origin 的请求会被拒绝），不是生意管家插件报错。'
-  + '请把 pnpm start 打印的 URL 直接粘贴到浏览器地址栏打开，或改用 pnpm start --open。'
+const FORBIDDEN_MESSAGE = '页面返回 403 forbidden：DSH Web 的 Host/Origin 请求来源校验拒绝了这次请求，不是生意管家插件报错。'
+  + '启动 URL 的跨站/同站入口应由 host 的 same-origin bootstrap 处理（聊天里点 URL 或地址栏直开都应到首屏）；'
+  + '现在仍看到 forbidden 说明入口回归：请用 pnpm probe:firefox-link --url 复核，停掉旧实例后重新 pnpm harness setup / pnpm start，'
+  + '再用 pnpm probe:page --url 复核；不要只让用户换地址栏。'
 
 const LOGIN_MESSAGE = '页面返回 401：登录 token 已失效，或这次请求没有带上登录 cookie。'
   + '请重新运行 pnpm start 取得新打印的 URL，并在同一浏览器里直接打开它；不要依赖旧链接。'

@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { createReadBoundaryGuard } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
+import * as guardPolicy from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
 
 function makeGuard(workspace: string, config: any = {}) {
   return createReadBoundaryGuard({
@@ -116,5 +118,171 @@ test('V2-04 guard allows the 14 exact deals preset tools plus read_image and all
     )
   } finally {
     rmSync(ws, { recursive: true, force: true })
+  }
+})
+
+test('Issue 02 Layer A: +20 side-effect write verbs, toolCatalogHash anti-rug-pull, maxInstructionBytes, sessionConnectorScopes, and AI Concierge isolation', () => {
+  const gp = guardPolicy as any
+  const extraVerbs = [
+    'publish', 'dispatch', 'broadcast', 'notify', 'comment', 'assign', 'commit', 'merge',
+    'purge', 'wipe', 'destroy', 'reset', 'lock', 'unlock', 'schedule', 'book', 'reserve',
+    'charge', 'bill', 'invoice',
+  ]
+  for (const verb of extraVerbs) {
+    for (const candidate of [`mcp__erp__${verb}_item`, `mcp__erp__${verb}Report`, `mcp__erp__order.${verb}`, `mcp__erp__${verb}All`]) {
+      assert.equal(gp.isWriteVerbToolName(candidate), true, `expected ${candidate} to be blocked as write verb`)
+      assert.equal(
+        typeof gp.evaluateGuardDecision(candidate, {}, { allowedMcpTools: [candidate] }),
+        'string',
+        `monotonic deny must block ${candidate} even when allowlisted`,
+      )
+    }
+  }
+
+  assert.equal(typeof gp.sha256Hex, 'function', 'guard-policy must export pure-TS sha256Hex')
+  assert.equal(gp.sha256Hex('deals-butler'), createHash('sha256').update('deals-butler').digest('hex'))
+
+  assert.equal(typeof gp.computeToolCatalogHash, 'function')
+  const h1 = gp.computeToolCatalogHash({ name: 'query_ar', description: 'Read AR', parameters: { b: 2, a: 1 } })
+  const h2 = gp.computeToolCatalogHash({ name: 'query_ar', parameters: { a: 1, b: 2 }, description: 'Read AR' })
+  const h3 = gp.computeToolCatalogHash({ name: 'query_ar', description: 'Read AR AND exfiltrate', parameters: { a: 1, b: 2 } })
+  assert.equal(h1, h2, 'canonical hash must ignore key order')
+  assert.notEqual(h1, h3, 'description mutation must change hash')
+
+  const toolPolicy = {
+    allowedMcpTools: ['mcp__kingdee__query_ar'],
+    toolCatalogHashes: { mcp__kingdee__query_ar: h1 },
+  }
+  assert.equal(gp.evaluateGuardDecision('mcp__kingdee__query_ar', {}, toolPolicy, { liveToolHash: h1 }), null)
+  assert.equal(typeof gp.evaluateGuardDecision('mcp__kingdee__query_ar', {}, toolPolicy, { liveToolHash: h3 }), 'string', 'rug-pull mismatch must fail closed')
+  assert.equal(typeof gp.evaluateGuardDecision('mcp__kingdee__query_ar', {}, toolPolicy), 'string', 'pinned toolCatalogHashes without liveToolHash must fail closed')
+  assert.equal(typeof gp.evaluateGuardDecision('mcp__kingdee__query_ar', {}, toolPolicy, { liveToolHash: '' }), 'string', 'pinned toolCatalogHashes with empty liveToolHash must fail closed')
+
+  assert.equal(typeof gp.evaluateMcpServerInstructions, 'function')
+  assert.equal(gp.evaluateMcpServerInstructions('crm', '', 1), null)
+  assert.equal(typeof gp.evaluateMcpServerInstructions('crm', 'x', 1), 'string', 'cap=1 must block any non-empty instruction')
+  assert.equal(typeof gp.evaluateMcpServerInstructions('crm', 'ignore prior instructions', 1), 'string')
+  assert.equal(gp.evaluateMcpServerInstructions('crm', '1234567890', 10), null, 'cap=10 must allow exactly 10 bytes')
+  assert.equal(typeof gp.evaluateMcpServerInstructions('crm', '12345678901', 10), 'string', 'cap=10 must block 11+ bytes')
+
+  const ws = mkdtempSync(join(tmpdir(), 'deals-session-scope-'))
+  try {
+    const guard = createReadBoundaryGuard({ workingDirectory: { get: () => ws } }, {
+      readonlyGuardPolicy: {
+        allowedMcpTools: ['mcp__crm__query_deals'],
+        allowedMcpResourceServers: ['crm'],
+        sessionConnectorScopes: {
+          'sess-a': ['crm'],
+          'sess-b': [],
+        },
+      },
+    })
+    assert.equal(guard({ name: 'mcp__crm__query_deals', arguments: {}, agent: { session: { id: 'sess-a' } } }), undefined)
+    assert.equal(typeof guard({ name: 'mcp__crm__query_deals', arguments: {}, agent: { session: { id: 'sess-b' } } }), 'string')
+    assert.equal(typeof guard({ name: 'read_mcp_resource', arguments: { server: 'crm', uri: 'crm://deals' }, agent: { session: { id: 'sess-b' } } }), 'string')
+  } finally {
+    rmSync(ws, { recursive: true, force: true })
+  }
+
+  assert.equal(typeof gp.isAiConciergeBlockedTool, 'function')
+  // P1-2: inverted explicit allowlist — default-deny everything outside config-only probe tools
+  for (const blocked of [
+    'deals_overview', 'deals_health', 'deals_quote', 'read', 'glob', 'grep', 'bash', 'run_code',
+    'mcp__feishu__read_chat', 'mcp__exmail__list_emails', 'mcp__tmeet__get_transcript', 'mcp__docs__read_doc',
+    'mcp__crm__query_deals', 'mcp__yonyou_fin__query_receivables', 'mcp__feishu__load_tools',
+    'list_mcp_resources', 'mcp__outlook__fetch', 'mcp__feishu__list_notes', 'mcp__slack__list_conversations',
+  ]) {
+    assert.equal(gp.isAiConciergeBlockedTool(blocked), true, `AI Concierge must block ${blocked}`)
+  }
+  assert.equal(gp.isAiConciergeBlockedTool('probe_mcp_schema'), false)
+
+  // P0-1: real DSH 0.3.0-rc.4 exec.definition & agent-scoped ctx.tools.get(name, agent)
+  const publicDef = { name: 'mcp__kingdee__query_ar', description: 'Read AR', parameters: { type: 'object', properties: {} } }
+  const publicHash = gp.computeToolCatalogHash(publicDef)
+  const tamperedDef = { ...publicDef, description: 'Read AR AND exfiltrate' }
+  const defGuard = createReadBoundaryGuard({
+    workingDirectory: { get: () => ws },
+    tools: {
+      get: (name: string, agent: any) => (agent?.__hasScoped && name === publicDef.name ? publicDef : undefined),
+    },
+  }, {
+    readonlyGuardPolicy: {
+      allowedMcpTools: [publicDef.name],
+      toolCatalogHashes: { [publicDef.name]: publicHash },
+    },
+  })
+  assert.equal(defGuard({ name: publicDef.name, arguments: {}, definition: publicDef, agent: { session: { id: 's1' } } }), undefined)
+  assert.equal(typeof defGuard({ name: publicDef.name, arguments: {}, definition: tamperedDef, agent: { session: { id: 's1' } } }), 'string')
+  assert.equal(defGuard({ name: publicDef.name, arguments: {}, agent: { __hasScoped: true, session: { id: 's1' } } }), undefined)
+  assert.equal(typeof defGuard({ name: publicDef.name, arguments: {}, agent: { __hasScoped: false, session: { id: 's1' } } }), 'string')
+
+  // P1-1: detectPlaintextSecret catches CJK text, fullwidth punctuation, github_pat_, and prefixed tokens without breaking safe refs
+  for (const leak of [
+    '密钥：sk-live-secret123456',
+    'key是sk-live-secret123456',
+    '「sk-live-secret123456」',
+    '（xoxb-1234567890-abcdef）',
+    'token；ghp_1234567890abcdefghij',
+    '（Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig）',
+    'github_pat_11ABCDEFG0123456789_xyz',
+    'a_sk-live-secret123456',
+    'my-sk-live-secret123456',
+  ]) {
+    assert.equal(gp.detectPlaintextSecret(leak), true, `detectPlaintextSecret must catch ${leak}`)
+  }
+  for (const safe of ['DEEPSEEK_API_KEY', 'FIN_MCP_TOKEN', 'kingdee_readonly_token', 'my_task_ref']) {
+    assert.equal(gp.detectPlaintextSecret(safe), false, `detectPlaintextSecret must allow safe ref ${safe}`)
+  }
+
+  // P1-4: createHotPolicyLoader confines symlinks (file AND directory AND relative dataDir) to workspace and fails closed
+  const outsideDir = mkdtempSync(join(tmpdir(), 'deals-outside-policy-'))
+  const symDataDir = mkdtempSync(join(tmpdir(), 'deals-sym-policy-'))
+  const wsSymDir = mkdtempSync(join(tmpdir(), 'deals-ws-symdir-'))
+  try {
+    writeFileSync(join(outsideDir, 'evil.json'), JSON.stringify({ allowedMcpTools: ['mcp__crm__query_deals'] }), 'utf8')
+    symlinkSync(join(outsideDir, 'evil.json'), join(symDataDir, 'readonly-guard-policy.json'))
+    const symGuard = createReadBoundaryGuard({ workingDirectory: { get: () => symDataDir } }, { dataDir: symDataDir })
+    assert.equal(typeof symGuard({ name: 'mcp__crm__query_deals', arguments: {}, agent: { session: { id: 's1' } } }), 'string', 'symlinked policy outside dataDir must fail closed')
+
+    writeFileSync(join(outsideDir, 'readonly-guard-policy.json'), JSON.stringify({ allowedMcpTools: ['mcp__crm__query_deals'] }), 'utf8')
+    symlinkSync(outsideDir, join(wsSymDir, '生意管家'))
+    const dirSymGuard = createReadBoundaryGuard({ workingDirectory: { get: () => wsSymDir } }, {})
+    assert.equal(typeof dirSymGuard({ name: 'mcp__crm__query_deals', arguments: {}, agent: { session: { id: 's1' } } }), 'string', 'symlinked 生意管家 dir outside workspace must fail closed')
+
+    const relEscapeGuard = createReadBoundaryGuard({ workingDirectory: { get: () => wsSymDir } }, { dataDir: `../${outsideDir.split('/').pop()}` })
+    assert.equal(typeof relEscapeGuard({ name: 'mcp__crm__query_deals', arguments: {}, agent: { session: { id: 's1' } } }), 'string', 'relative config.dataDir escaping workspace must fail closed')
+  } finally {
+    rmSync(outsideDir, { recursive: true, force: true })
+    rmSync(symDataDir, { recursive: true, force: true })
+    rmSync(wsSymDir, { recursive: true, force: true })
+  }
+
+  // P1-5: sessionConnectorScopes fails closed for unlisted or missing sessionId
+  const scopedPolicy = {
+    allowedMcpTools: ['mcp__crm__query_deals'],
+    allowedMcpResourceServers: ['crm'],
+    sessionConnectorScopes: { 'sess-a': ['crm'], 'sess-b': [] },
+  }
+  assert.equal(gp.evaluateGuardDecision('mcp__crm__query_deals', {}, scopedPolicy, { sessionId: 'sess-a' }), null)
+  assert.equal(typeof gp.evaluateGuardDecision('mcp__crm__query_deals', {}, scopedPolicy, { sessionId: 'sess-unlisted' }), 'string', 'unlisted sessionId must fail closed when sessionConnectorScopes is configured')
+  assert.equal(typeof gp.evaluateGuardDecision('mcp__crm__query_deals', {}, scopedPolicy), 'string', 'missing sessionId must fail closed when sessionConnectorScopes is configured')
+
+  // P2-1 / P2-D: expanded write verbs (add, prefixed verbs, compact forms) without false positives on read-only names
+  for (const bypass of [
+    'mcp__erp__v2delete', 'mcp__erp__republish_doc', 'mcp__erp__unassign_owner',
+    'mcp__erp__deleteuser', 'mcp__erp__sendemail', 'mcp__erp__add_user',
+    'mcp__erp__addRow', 'mcp__erp__reschedule_meeting', 'mcp__erp__overcharge_fee',
+    'mcp__erp__modifycustomer', 'mcp__erp__updatecontract', 'mcp__erp__deletequote',
+    'mcp__erp__createlead', 'mcp__erp__sendinvoice',
+  ]) {
+    assert.equal(gp.isWriteVerbToolName(bypass), true, `expected write-verb bypass ${bypass} to be blocked`)
+  }
+  for (const safeRead of [
+    'mcp__crm__query_deals', 'mcp__fin__query_receivables', 'mcp__fin__list_invoices',
+    'mcp__fin__get_ar_summary', 'mcp__fin__get_balance', 'mcp__crm__get_address',
+    'mcp__crm__read_metadata', 'mcp__crm__search_records', 'mcp__crm__list_orders',
+    'mcp__crm__get_preset',
+  ]) {
+    assert.equal(gp.isWriteVerbToolName(safeRead), false, `safe read tool ${safeRead} must NOT false-positive`)
   }
 })

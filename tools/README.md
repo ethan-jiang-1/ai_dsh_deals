@@ -23,7 +23,7 @@
 
 `start` 在 `DEALS_DATA_DIR` 未设置时把首页面板的数据默认指向本仓 `deals-workspace/生意管家/`，并设置 `DEALS_DEMO=1`；看真实数据时设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家` 后再启动。演示标记由 Host `config.demo` 或 `DEALS_DEMO` 提供，不按路径猜。
 
-`start` 默认让 DSH 监听系统分配的空闲端口（`--port 0`），所以本机别的 DSH Web UI 占着默认端口时也能启动；不要为它停掉别的 DSH。需要固定端口时加 `--port <port>`。它默认不自动打开浏览器，只打印带 token 的本机 URL；需要自动打开时加 `--open`。`start` 同时叠加 [harness.patch.yml](harness.patch.yml)，只关闭首次自动弹出的模型登录引导，不动 profile 文件；登录/API key 仍在设置里配置。
+`start` 默认让 DSH 监听系统分配的空闲端口（`--port 0`），所以本机别的 DSH Web UI 占着默认端口时也能启动；不要为它停掉别的 DSH。需要固定端口时加 `--port <port>`。它默认不自动打开浏览器，只打印带 token 的本机 URL；给用户启动时只出 URL，不要加 `--open`（只有用户当次明确要求才加）。`start` 同时叠加 [harness.patch.yml](harness.patch.yml)，只关闭首次自动弹出的模型登录引导，不动 profile 文件；登录/API key 仍在设置里配置。
 
 `DEALS_DATA_DIR` 是 V0.1 的单一公司数据目录设置：首页 Host 路由与会话 `deals_*` 工具都读它（各自更高优先级配置除外）。如果只设置 Host `deals-butler` 行的 `dataDir` 而不镜像 preset `deals-tools` 行或环境变量，两边仍不保证一致；见 [数据合同](../docs/design/DATA-CONTRACT.md#目录与读取面) 与 [V0.1 单一公司数据目录](../notes/implemented/architecture/2026-12-17-single-company-data-directory.md)。
 
