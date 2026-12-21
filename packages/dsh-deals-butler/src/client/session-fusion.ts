@@ -834,10 +834,10 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const drifted = isSessionDrifted(matter, snap)
       const anchorId = matter?.anchorId || ''
 
-      let kvs: { label: string; value: string }[] = [
-        { label: translate('fusionPulseGap'), value: formatWanFromCents(snap.overview?.figures?.gapCents ?? 0) },
-        { label: translate('fusionPulseDanger'), value: String((snap.health?.attention ?? []).length) },
-        { label: translate('fusionPulseQuotes'), value: String((snap.quotes?.quotes ?? []).filter((q: any) => q.verdict === '不能接').length) },
+      let kvs: { label: string; value: string; tone?: 'danger' | 'warn' }[] = [
+        { label: translate('fusionPulseGap'), value: formatWanFromCents(snap.overview?.figures?.gapCents ?? 0), tone: (snap.overview?.figures?.gapCents ?? 0) > 0 ? 'danger' : undefined },
+        { label: translate('fusionPulseDanger'), value: String((snap.health?.attention ?? []).length), tone: (snap.health?.attention ?? []).length > 0 ? 'warn' : undefined },
+        { label: translate('fusionPulseQuotes'), value: String((snap.quotes?.quotes ?? []).filter((q: any) => q.verdict === '不能接').length), tone: (snap.quotes?.quotes ?? []).some((q: any) => q.verdict === '不能接') ? 'danger' : undefined },
         { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
       ]
       if (anchorId) {
@@ -846,14 +846,14 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         if (q) {
           kvs = [
             { label: q.quoteId, value: formatWanFromCents(q.inputs?.quoteAmountCents ?? 0) },
-            { label: translate('quoteTrueMargin'), value: typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—' },
+            { label: translate('quoteTrueMargin'), value: typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—', tone: q.verdict === '不能接' ? 'danger' : undefined },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
-            { label: translate('fusionPanelVerdict'), value: String(q.verdict ?? '—') },
+            { label: translate('fusionPanelVerdict'), value: String(q.verdict ?? '—'), tone: q.verdict === '不能接' ? 'danger' : (q.verdict === '有条件接' ? 'warn' : undefined) },
           ]
         } else if (o) {
           kvs = [
             { label: o.opportunityId, value: formatWanFromCents(o.amountCents ?? 0) },
-            { label: translate('fusionPanelHealth'), value: String(o.health?.label ?? '—') },
+            { label: translate('fusionPanelHealth'), value: String(o.health?.label ?? '—'), tone: o.health?.label === '危险' ? 'danger' : (o.health?.label === '观察' ? 'warn' : undefined) },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
             { label: translate('fusionPanelStage'), value: String(o.stage ?? '—') },
           ]
@@ -865,23 +865,38 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
           .filter((s) => s && s.id !== props?.sessionId && s.projectionValues?.agentPreset === 'deals' && s.projectionValues?.dealsMatter?.anchorId === anchorId)
         : []
 
+      const openFullDossier = () => {
+        if (anchorId) store.setFocusAnchor(anchorId)
+        const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+        if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
+          try { sr.openTab?.('deals-dossier') } catch { /* rightbar unmounted */ }
+        }
+      }
+
       return h('div', { className: 'dbt-panel-matter-card', 'data-testid': 'deals-session-panel-ledger' },
         matter?.anchorLabel ? h('strong', null, matter.anchorLabel) : null,
         h('div', { className: 'dbt-panel-kv-grid' },
           kvs.map((kv, i) => h('div', { key: `kv-${i}`, className: 'dbt-panel-kv-cell' },
             h('div', { className: 'dbt-tv-meta' }, kv.label),
-            h('strong', null, kv.value),
+            h('strong', { className: kv.tone === 'danger' ? 'dbt-danger-text dbt-tabular' : (kv.tone === 'warn' ? 'dbt-warn-text dbt-tabular' : 'dbt-tabular') }, kv.value),
           )),
         ),
         drifted ? h('div', { className: 'dbt-sb-drift-chip' }, translate('fusionPanelDrift')) : null,
-        anchorId ? h('button', {
-          type: 'button',
-          className: 'dbt-btn',
-          onClick: () => {
-            store.setFocusAnchor(anchorId)
-            ctx?.layout?.selectPanel?.(panelId)
-          },
-        }, translate('fusionPanelBackHome'), ' ↗') : null,
+        h('div', { style: { display: 'grid', gap: 6 } },
+          h('button', {
+            type: 'button',
+            className: 'dbt-btn dbt-btn-primary',
+            onClick: openFullDossier,
+          }, translate('fusionPanelOpenDossier')),
+          anchorId ? h('button', {
+            type: 'button',
+            className: 'dbt-btn',
+            onClick: () => {
+              store.setFocusAnchor(anchorId)
+              ctx?.layout?.selectPanel?.(panelId)
+            },
+          }, translate('fusionPanelBackHome'), ' ↗') : null,
+        ),
         anchorId ? h('div', { className: 'dbt-tv-meta' }, `${translate('fusionPanelSiblings')} (${siblings.length})`) : null,
         anchorId
           ? (siblings.length === 0

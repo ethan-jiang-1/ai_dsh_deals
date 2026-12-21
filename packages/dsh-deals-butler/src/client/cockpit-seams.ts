@@ -285,7 +285,7 @@ export function buildLedgerSources(
       const f = String(src?.file ?? '')
       if (!f) continue
       if (src?.kind === 'table') readSet.add(f)
-      else if (src?.kind === 'document' && src?.origin === 'l1') l1Set.add(f)
+      else if (src?.kind === 'document') l1Set.add(f)
       else if (src?.kind === 'snapshot') snapSet.add(f)
     }
     for (const sk of Array.isArray(sec?.sources?.skipped) ? sec.sources.skipped : []) {

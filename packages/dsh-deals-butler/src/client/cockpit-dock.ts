@@ -16,10 +16,12 @@ import { DEFAULT_RULES } from '../engine/rules-core.ts'
 import { buildAnchorOptions } from '../engine/session-matter-core.ts'
 import {
   buildCoverageCounts,
+  buildHeroDecisionCards,
   buildLedgerSources,
   type InputMenuSection,
   type LedgerSourceSummary,
 } from './cockpit-seams.ts'
+import { formatMoney, formatPct } from './helpers.ts'
 import { EVIDENCE_TAB_KIND } from './toolview.ts'
 
 export const DOSSIER_TAB_ID = '@local/dsh-deals-butler/dossier'
@@ -53,7 +55,7 @@ export function createCockpitDock(
     launchDealsSession: any
   },
 ) {
-  const { h, Badge, Icon } = ui
+  const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
   const { useEffect, useState } = React
   const useRef = React.useRef ?? ((init: any) => ({ current: init }))
 
@@ -640,7 +642,10 @@ export function createCockpitDock(
           'aria-haspopup': 'menu',
           'aria-label': t('menuOpenAria'),
           onClick: toggleMenu,
-        }, '+'),
+        },
+          h(Icon, { name: 'book', size: 12 }),
+          h('span', null, t('menuQuickLabel')),
+        ),
         open
           ? h('div', {
             ref: popRef,
@@ -709,12 +714,19 @@ export function createCockpitDock(
   /** Seam #4: Right-sidebar `deals-dossier`, `deals-sandbox` (`keepMounted: true`), and standalone guide chain. */
   function registerCompanionTabs(ctx: any, ns: string, t: (key: string) => string) {
     function DealsDossierTab(props: any) {
+      // Unconditional top-level hooks
       const fusion = useFusionState()
-      const translate = typeof props?.t === 'function' ? props.t : t
       const matter = readSessionMatter(props, ctx)
+      const [localAnchor, setLocalAnchor] = useState(null as string | null)
+      const translate = typeof props?.t === 'function' ? props.t : t
       const snapshot = fusion.snapshot
-      const anchorId = matter?.anchorId || fusion.focusAnchorId || ''
+      const derivedAnchor = matter?.anchorId || fusion.focusAnchorId || 'overview'
+      const anchorId = localAnchor !== null ? localAnchor : derivedAnchor
       const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+
+      useEffect(() => {
+        if (fusion.focusAnchorId) setLocalAnchor(null)
+      }, [fusion.focusAnchorId])
 
       if (!snapshot || snapshot.ok === false) {
         return h('div', { className: 'dbt-dossier', 'data-testid': 'deals-dossier-tab' },
@@ -725,10 +737,16 @@ export function createCockpitDock(
 
       const attention: any[] = Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
       const unverified: any[] = Array.isArray(snapshot.health?.needsVerification) ? snapshot.health.needsVerification : []
+      const allDeals: any[] = Array.isArray(snapshot.health?.opportunities)
+        ? snapshot.health.opportunities
+        : [...attention, ...unverified]
       const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
-      const deal = [...attention, ...unverified].find((d) => d?.opportunityId === anchorId) ?? null
-      const quote = quotes.find((q) => q?.quoteId === anchorId) ?? null
-      const reconnectHook = anchorId ? fusion.seamExtensions?.dossierReconnectByAnchor?.[anchorId] : null
+      const collections: any[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
+      const overdueCols = collections.filter((c) => c?.overdue === true)
+      const deal = anchorId && anchorId !== 'overview' ? (allDeals.find((d) => d?.opportunityId === anchorId) ?? null) : null
+      const quote = anchorId && anchorId !== 'overview' ? (quotes.find((q) => q?.quoteId === anchorId) ?? null) : null
+      const collection = anchorId && anchorId !== 'overview' ? (collections.find((c) => c?.contractId === anchorId) ?? null) : null
+      const reconnectHook = anchorId && anchorId !== 'overview' ? fusion.seamExtensions?.dossierReconnectByAnchor?.[anchorId] : null
 
       const openEvidence = (ev: any) => {
         if (!ev?.evidenceId || typeof sr?.openContent !== 'function') return
@@ -743,71 +761,283 @@ export function createCockpitDock(
         }, { key: ev.evidenceId })
       }
 
+      const insertChatDraft = (text: string) => {
+        const sid = props?.sessionId
+        const conv = ctx?.get?.('conversation') ?? ctx?.conversation
+        const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+        if (sid && typeof conv?.input?.for === 'function' && typeof sessions?.scope === 'function') {
+          try {
+            const actx = sessions.scope(sid)
+            const inputFace = actx ? conv.input.for(actx) : null
+            if (typeof inputFace?.setDraft === 'function') {
+              inputFace.setDraft(text)
+              return
+            }
+          } catch { /* fallback below */ }
+        }
+        if (sid) store.setPendingSeedPrompt(sid, text)
+      }
+
+      const switcherOptions: Array<{ id: string; label: string }> = [
+        { id: 'overview', label: translate('dossierBackOverview') },
+        ...quotes.slice(0, 3).map((q) => ({ id: String(q.quoteId), label: String(q.quoteId) })),
+        ...attention.slice(0, 3).map((d) => ({ id: String(d.opportunityId), label: String(d.customer || d.name || d.opportunityId).slice(0, 6) })),
+        ...overdueCols.slice(0, 2).map((c) => ({ id: String(c.contractId), label: String(c.contractId) })),
+      ]
+
+      const renderSwitcher = () => h('div', { className: 'dbt-dossier-switcher' },
+        switcherOptions.map((opt) => {
+          const active = (opt.id === 'overview' && !deal && !quote && !collection) || anchorId === opt.id
+          return h('button', {
+            key: opt.id,
+            type: 'button',
+            className: `dbt-dossier-chip${active ? ' is-active' : ''}`,
+            onClick: () => setLocalAnchor(opt.id),
+          }, opt.label)
+        }),
+      )
+
+      const renderDealBody = (d: any) => {
+        const risks: any[] = Array.isArray(d.risks) ? d.risks : []
+        const confirmed = risks.filter((r) => r?.state === '已发现')
+        const pending = risks.filter((r) => r?.state === '待核实')
+        const clean = risks.filter((r) => r?.state !== '已发现' && r?.state !== '待核实')
+        const renderRow = (r: any, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
+          h('div', { className: 'dbt-dossier-risk-top' },
+            h('span', { className: 'dbt-dossier-risk-label' }, r.label),
+            h(Badge, { tone: r.state === '已发现' ? 'danger' : (r.state === '待核实' ? 'warn' : 'success') }, r.state),
+          ),
+          r.detail ? h('p', { className: 'dbt-dossier-risk-detail' }, r.detail) : null,
+          h('div', { className: 'dbt-dossier-risk-actions' },
+            r.state === '待核实' && reconnectHook
+              ? h('button', {
+                type: 'button',
+                className: 'dbt-pulse-link',
+                'data-testid': 'dossier-reconnect-btn',
+                onClick: reconnectHook.onReconnect,
+              }, reconnectHook.actionLabel)
+              : null,
+            Array.isArray(r.evidence) && r.evidence[0]
+              ? h('button', {
+                type: 'button',
+                className: 'dbt-evidence-btn',
+                onClick: () => openEvidence(r.evidence[0]),
+              }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
+              : null,
+          ),
+        )
+        return h('div', { className: 'dbt-dossier-body' },
+          h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
+            h('div', { className: 'dbt-dossier-kv-card' },
+              h('span', { className: 'dbt-cov-label' }, translate('amount')),
+              h('strong', null, formatWanFromCents(d.amountCents ?? 0)),
+            ),
+            h('div', { className: 'dbt-dossier-kv-card' },
+              h('span', { className: 'dbt-cov-label' }, translate('stage')),
+              h('strong', null, String(d.stage ?? '—')),
+            ),
+          ),
+          h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+            h(HealthBadge, { value: d.health?.label, t: translate }),
+            h('button', {
+              type: 'button',
+              className: 'dbt-btn dbt-btn-primary',
+              onClick: () => insertChatDraft(`${d.name}（${d.opportunityId}）风险复核：请按只读口径核查 ${confirmed.length} 项已发现风险与原文依据。`),
+            }, translate('sessionAskBtn')),
+          ),
+          confirmed.length > 0 ? h('div', { className: 'dbt-dossier-risks' },
+            h('div', { className: 'dbt-detail-title' }, `${translate('attention')} (${confirmed.length})`),
+            confirmed.map(renderRow),
+          ) : null,
+          pending.length > 0 ? h('div', { className: 'dbt-dossier-risks' },
+            h('div', { className: 'dbt-detail-title' }, `${translate('needsVerification')} (${pending.length})`),
+            pending.map(renderRow),
+          ) : null,
+          clean.length > 0 ? h('details', { className: 'dbt-subdetails' },
+            h('summary', null,
+              h('span', null, `${translate('deskCleanChecks')} (${clean.length})`),
+              h(Icon, { name: 'chevron', size: 13 }),
+            ),
+            h('div', { className: 'dbt-dossier-risks', style: { marginTop: 8 } }, clean.map(renderRow)),
+          ) : null,
+        )
+      }
+
+      const renderQuoteBody = (q: any) => {
+        const must: any[] = Array.isArray(q.mustNegotiate) ? q.mustNegotiate : []
+        return h('div', { className: 'dbt-dossier-body' },
+          h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
+            h('div', { className: 'dbt-dossier-kv-card' },
+              h('span', { className: 'dbt-cov-label' }, translate('quoteTrueMargin')),
+              h('strong', { className: q.verdict === '不能接' ? 'dbt-danger-text' : undefined }, formatBpsBig(BigInt(q.trueMarginBps ?? q.costs?.grossMarginBps ?? 0))),
+            ),
+            h('div', { className: 'dbt-dossier-kv-card' },
+              h('span', { className: 'dbt-cov-label' }, translate('quoteFloorPrice')),
+              h('strong', null, formatMoney(q.floorPriceCents)),
+            ),
+          ),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+            h(VerdictBadge, { value: q.verdict, t: translate }),
+            h(ConfidenceBadge, { value: q.confidence, t: translate }),
+          ),
+          must.length > 0 ? h('div', { className: 'dbt-dossier-risks' },
+            h('div', { className: 'dbt-detail-title' }, `${translate('mustNegotiate')} (${must.length})`),
+            must.map((item: any, idx: number) => h('div', { key: item.key ?? idx, className: 'dbt-dossier-risk-row' },
+              h('strong', { style: { fontSize: 12 } }, item.label),
+              h('p', { className: 'dbt-dossier-risk-detail' }, item.demand),
+            )),
+          ) : null,
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            h('button', {
+              type: 'button',
+              className: 'dbt-btn dbt-btn-primary',
+              onClick: () => {
+                store.setSandboxPrefill({ quoteId: String(q.quoteId) })
+                safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
+              },
+            }, translate('alertActionSandbox')),
+            Array.isArray(q.evidence) && q.evidence[0]
+              ? h('button', {
+                type: 'button',
+                className: 'dbt-evidence-btn',
+                onClick: () => openEvidence(q.evidence[0]),
+              }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
+              : null,
+          ),
+        )
+      }
+
+      const renderCollectionBody = (c: any) => {
+        const due = Number(c.dueCents ?? 0)
+        const received = Number(c.receivedCents ?? 0)
+        const outstanding = Number(c.outstandingCents ?? 0)
+        const pct = due > 0 ? Math.max(0, Math.min(100, Math.round((received * 100) / due))) : 0
+        return h('div', { className: 'dbt-dossier-body' },
+          h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
+            h('div', { className: 'dbt-dossier-kv-card' },
+              h('span', { className: 'dbt-cov-label' }, translate('outstanding')),
+              h('strong', { className: c.overdue ? 'dbt-danger-text' : undefined }, formatMoney(outstanding)),
+            ),
+            h('div', { className: 'dbt-dossier-kv-card' },
+              h('span', { className: 'dbt-cov-label' }, translate('due')),
+              h('strong', null, formatMoney(due)),
+            ),
+          ),
+          h('div', { className: 'dbt-desk-progress' },
+            h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct}%` } }),
+          ),
+          h('div', { className: 'dbt-dossier-kv dbt-tabular' },
+            h('span', null, translate('received')),
+            h('strong', null, `${formatMoney(received)} (${pct}%)`),
+            h('span', null, translate('overdue')),
+            h('strong', { className: c.overdue ? 'dbt-danger-text' : undefined }, c.overdue ? `${c.overdueDays} ${translate('overdueDays')}` : '—'),
+          ),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            h('button', {
+              type: 'button',
+              className: 'dbt-btn dbt-btn-primary',
+              onClick: () => insertChatDraft(`${c.customer}（${c.contractId}）回款跟进：未回 ${formatMoney(outstanding)}，逾期 ${c.overdueDays ?? 0} 天，请核对合同约定与沟通证据。`),
+            }, translate('sessionAskBtn')),
+            Array.isArray(c.evidence) && c.evidence[0]
+              ? h('button', {
+                type: 'button',
+                className: 'dbt-evidence-btn',
+                onClick: () => openEvidence(c.evidence[0]),
+              }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
+              : null,
+          ),
+        )
+      }
+
+      const renderOverviewBody = () => h('div', { className: 'dbt-dossier-body' },
+        h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
+          h('div', { className: 'dbt-dossier-kv-card' },
+            h('span', { className: 'dbt-cov-label' }, translate('fusionPulseGap')),
+            h('strong', { className: (snapshot.overview?.figures?.gapCents ?? 0) > 0 ? 'dbt-danger-text' : undefined },
+              formatWanFromCents(snapshot.overview?.figures?.gapCents ?? snapshot.overview?.gapCents ?? 0)),
+          ),
+          h('div', { className: 'dbt-dossier-kv-card' },
+            h('span', { className: 'dbt-cov-label' }, translate('fusionPulseDanger')),
+            h('strong', null, String(attention.length)),
+          ),
+          h('div', { className: 'dbt-dossier-kv-card' },
+            h('span', { className: 'dbt-cov-label' }, translate('fusionPulseQuotes')),
+            h('strong', { className: quotes.some((q) => q.verdict === '不能接') ? 'dbt-danger-text' : undefined },
+              String(quotes.filter((q) => q.verdict === '不能接').length)),
+          ),
+          h('div', { className: 'dbt-dossier-kv-card' },
+            h('span', { className: 'dbt-cov-label' }, translate('overdue')),
+            h('strong', { className: overdueCols.length > 0 ? 'dbt-danger-text' : undefined },
+              formatWanFromCents(snapshot.overview?.collections?.overdueCents ?? 0)),
+          ),
+        ),
+        quotes.length > 0 ? h('div', { className: 'dbt-dossier-group' },
+          h('div', { className: 'dbt-detail-title' }, translate('dossierOverviewQuotes')),
+          quotes.slice(0, 3).map((q) => h('button', {
+            key: q.quoteId,
+            type: 'button',
+            className: 'dbt-dossier-list-btn',
+            onClick: () => setLocalAnchor(String(q.quoteId)),
+          },
+            h('span', null, `${q.customer || q.project} · ${q.quoteId}`),
+            h('strong', { className: q.verdict === '不能接' ? 'dbt-danger-text dbt-tabular' : 'dbt-tabular' }, formatPct(q.trueMarginBps)),
+          )),
+        ) : null,
+        attention.length > 0 ? h('div', { className: 'dbt-dossier-group' },
+          h('div', { className: 'dbt-detail-title' }, translate('dossierOverviewDeals')),
+          attention.slice(0, 3).map((d) => h('button', {
+            key: d.opportunityId,
+            type: 'button',
+            className: 'dbt-dossier-list-btn',
+            onClick: () => setLocalAnchor(String(d.opportunityId)),
+          },
+            h('span', null, `${d.name}`),
+            h('strong', { className: 'dbt-tabular' }, formatWanFromCents(d.amountCents ?? 0)),
+          )),
+        ) : null,
+        overdueCols.length > 0 ? h('div', { className: 'dbt-dossier-group' },
+          h('div', { className: 'dbt-detail-title' }, translate('dossierOverviewOverdue')),
+          overdueCols.slice(0, 3).map((c) => h('button', {
+            key: c.contractId,
+            type: 'button',
+            className: 'dbt-dossier-list-btn',
+            onClick: () => setLocalAnchor(String(c.contractId)),
+          },
+            h('span', null, `${c.customer} · ${c.contractId}`),
+            h('strong', { className: 'dbt-danger-text dbt-tabular' }, formatMoney(c.outstandingCents)),
+          )),
+        ) : null,
+        reconnectHook
+          ? h('button', {
+            type: 'button',
+            className: 'dbt-btn',
+            'data-testid': 'dossier-reconnect-btn',
+            onClick: reconnectHook.onReconnect,
+          }, reconnectHook.actionLabel)
+          : null,
+      )
+
+      const heading = deal
+        ? (deal.name || deal.customer)
+        : quote
+          ? (quote.project || quote.customer)
+          : collection
+            ? `${collection.customer} · ${collection.contractId}`
+            : translate('dossierOverviewFallback')
+
       return h('div', { className: 'dbt-dossier', 'data-testid': 'deals-dossier-tab' },
         h('div', { className: 'dbt-dossier-head' },
-          h('h4', { style: { margin: 0 } }, deal ? (deal.name || deal.customer) : quote ? (quote.project || quote.customer) : translate('dossierOverviewFallback')),
+          h('h4', { style: { margin: 0, fontSize: 14, fontWeight: 650 } }, heading),
           h(Badge, { tone: 'neutral' }, snapshot.quarter ?? ''),
         ),
+        renderSwitcher(),
         deal
-          ? h('div', { className: 'dbt-dossier-body' },
-            h('div', { className: 'dbt-dossier-kv dbt-tabular' },
-              h('span', null, translate('amount')),
-              h('strong', null, formatWanFromCents(deal.amountCents ?? 0)),
-              h('span', null, translate('stage')),
-              h('strong', null, String(deal.stage ?? '—')),
-            ),
-            h('div', { className: 'dbt-dossier-risks' },
-              (Array.isArray(deal.risks) ? deal.risks : []).map((r: any, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
-                h('span', { className: 'dbt-dossier-risk-label' }, r.label),
-                h(Badge, { tone: r.state === '已发现' ? 'danger' : 'warn' }, r.state),
-                r.state === '待核实' && reconnectHook
-                  ? h('button', {
-                    type: 'button',
-                    className: 'dbt-pulse-link',
-                    'data-testid': 'dossier-reconnect-btn',
-                    onClick: reconnectHook.onReconnect,
-                  }, reconnectHook.actionLabel)
-                  : null,
-                Array.isArray(r.evidence) && r.evidence[0]
-                  ? h('button', {
-                    type: 'button',
-                    className: 'dbt-evidence-btn',
-                    onClick: () => openEvidence(r.evidence[0]),
-                  }, translate('openOriginal'))
-                  : null,
-              )),
-            ),
-          )
+          ? renderDealBody(deal)
           : quote
-            ? h('div', { className: 'dbt-dossier-body' },
-              h('div', { className: 'dbt-dossier-kv dbt-tabular' },
-                h('span', null, translate('quoteTrueMargin')),
-                h('strong', null, formatBpsBig(BigInt(quote.trueMarginBps ?? quote.costs?.grossMarginBps ?? 0))),
-                h('span', null, translate('fusionPanelVerdict')),
-                h('strong', null, String(quote.verdict ?? '—')),
-              ),
-              h('button', {
-                type: 'button',
-                className: 'dbt-btn dbt-btn-primary',
-                onClick: () => safeOpenRightTab(ctx, SANDBOX_TAB_KIND),
-              }, translate('alertActionSandbox')),
-            )
-            : h('div', { className: 'dbt-dossier-body' },
-              h('div', { className: 'dbt-dossier-kv dbt-tabular' },
-                h('span', null, translate('fusionPulseGap')),
-                h('strong', null, formatWanFromCents(snapshot.overview?.figures?.gapCents ?? snapshot.overview?.gapCents ?? 0)),
-                h('span', null, translate('fusionPulseDanger')),
-                h('strong', null, String(attention.length)),
-              ),
-              reconnectHook
-                ? h('button', {
-                  type: 'button',
-                  className: 'dbt-btn',
-                  'data-testid': 'dossier-reconnect-btn',
-                  onClick: reconnectHook.onReconnect,
-                }, reconnectHook.actionLabel)
-                : null,
-            ),
+            ? renderQuoteBody(quote)
+            : collection
+              ? renderCollectionBody(collection)
+              : renderOverviewBody(),
       )
     }
 
@@ -866,13 +1096,20 @@ export function createCockpitDock(
     function DealsCompanionGuide(props: any) {
       const fusion = useFusionState()
       const translate = typeof props?.t === 'function' ? props.t : t
-      const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
       const snapshot = fusion.snapshot
+      const hasData = Boolean(snapshot && snapshot.ok !== false)
+      const cov = buildCoverageCounts(snapshot)
+      const attention: any[] = hasData && Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
+      const quotes: any[] = hasData && Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const priorityCards = hasData ? buildHeroDecisionCards(snapshot, fusion.seamExtensions?.heroCardMetaByAnchor, translate) : []
+      const figures = hasData ? (snapshot.overview?.figures ?? {}) : {}
+
       const cards = [
         {
           id: 'dossier',
           icon: 'doc',
           title: translate('dossierTitle'),
+          badge: hasData ? `${attention.length} ${translate('guideCardCountDeals')}` : '',
           desc: translate('guideDossierDesc'),
           onOpen: () => safeOpenRightTab(ctx, DOSSIER_TAB_KIND),
         },
@@ -880,6 +1117,7 @@ export function createCockpitDock(
           id: 'sandbox',
           icon: 'calc',
           title: translate('sandboxTitle'),
+          badge: hasData ? `${quotes.length} ${translate('guideCardCountQuotes')}` : '',
           desc: translate('guideSandboxDesc'),
           onOpen: () => safeOpenRightTab(ctx, SANDBOX_TAB_KIND),
         },
@@ -887,15 +1125,34 @@ export function createCockpitDock(
           id: 'files',
           icon: 'folder',
           title: translate('guideFilesTitle'),
+          badge: hasData ? `${cov.tables + cov.l1} ${translate('guideCardCountDocs')}` : '',
           desc: translate('guideFilesDesc'),
           onOpen: () => safeOpenRightTab(ctx, 'files'),
         },
       ]
       return h('div', { className: 'dbt-companion-guide', 'data-testid': 'deals-companion-guide' },
         h('div', { className: 'dbt-guide-head' },
-          h('h3', null, translate('guideTitle')),
-          h('p', { className: 'dbt-muted' }, snapshot?.ok ? `${snapshot.quarter ?? ''} · ${snapshot.asOf ?? ''}` : translate('dockNoData')),
+          h('div', { className: 'dbt-dossier-head' },
+            h('h3', null, translate('guideTitle')),
+            hasData ? h(Badge, { tone: 'neutral' }, `${snapshot.quarter ?? ''}`) : null,
+          ),
+          h('p', { className: 'dbt-muted dbt-tabular' }, hasData ? `${snapshot.asOf ?? ''} · ${translate('readonly')}` : translate('dockNoData')),
         ),
+        hasData ? h('div', { className: 'dbt-guide-kpis dbt-tabular' },
+          h('div', { className: 'dbt-dossier-kv-card' },
+            h('span', { className: 'dbt-cov-label' }, translate('fusionPulseGap')),
+            h('strong', { className: (figures.gapCents ?? 0) > 0 ? 'dbt-danger-text' : undefined }, formatWanFromCents(figures.gapCents ?? 0)),
+          ),
+          h('div', { className: 'dbt-dossier-kv-card' },
+            h('span', { className: 'dbt-cov-label' }, translate('fusionPulseDanger')),
+            h('strong', null, String(attention.length)),
+          ),
+          h('div', { className: 'dbt-dossier-kv-card' },
+            h('span', { className: 'dbt-cov-label' }, translate('fusionPulseQuotes')),
+            h('strong', { className: quotes.some((q) => q.verdict === '不能接') ? 'dbt-danger-text' : undefined },
+              String(quotes.filter((q) => q.verdict === '不能接').length)),
+          ),
+        ) : null,
         h('div', { className: 'dbt-guide-cards' },
           cards.map((c) => h('button', {
             key: c.id,
@@ -906,11 +1163,39 @@ export function createCockpitDock(
           },
             h('span', { className: 'dbt-guide-icon' }, h(Icon, { name: c.icon, size: 16 })),
             h('span', { className: 'dbt-guide-copy' },
-              h('strong', null, c.title),
-              h('span', null, c.desc),
+              h('span', { className: 'dbt-guide-card-top' },
+                h('strong', null, c.title),
+                c.badge ? h(Badge, { tone: 'neutral' }, c.badge) : null,
+              ),
+              h('span', { className: 'dbt-guide-card-desc' }, c.desc),
             ),
           )),
         ),
+        priorityCards.length > 0 ? h('div', { className: 'dbt-guide-priority' },
+          h('div', { className: 'dbt-detail-title' }, translate('guidePriorityHeading')),
+          h('div', { className: 'dbt-dossier-group' },
+            priorityCards.map((pc) => h('button', {
+              key: pc.id,
+              type: 'button',
+              className: 'dbt-dossier-list-btn',
+              onClick: () => {
+                store.setFocusAnchor(pc.anchorId)
+                if (pc.rightTabKind === 'deals-sandbox') {
+                  store.setSandboxPrefill({ quoteId: pc.anchorId })
+                  safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
+                } else {
+                  safeOpenRightTab(ctx, DOSSIER_TAB_KIND)
+                }
+              },
+            },
+              h('span', { className: 'dbt-guide-priority-main' },
+                h('strong', null, pc.title),
+                h('span', { className: 'dbt-tv-meta' }, pc.anchorId),
+              ),
+              h('strong', { className: pc.severity === 'critical' ? 'dbt-danger-text dbt-tabular' : 'dbt-tabular' }, pc.metric),
+            )),
+          ),
+        ) : null,
       )
     }
 

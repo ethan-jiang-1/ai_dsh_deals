@@ -6,11 +6,185 @@ import {
 } from '../engine/quote-core.ts'
 import { buildIncrementalRulesExport, mergeRules } from '../engine/rules-core.ts'
 
-export function createCustomizationStudio(React: any, ui: any, DataDrawer: any) {
-  const { h } = ui
+import { formatDateTime } from './helpers.ts'
+
+export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any) {
+  const { h, Badge } = ui
   const { useEffect, useState } = React
   const useMemo = React.useMemo ?? ((fn: any) => fn())
   const useRef = React.useRef ?? ((init: any) => ({ current: init }))
+
+  function collectCategorizedSources(data: any) {
+    const tables = new Map<string, any>()
+    const docs = new Map<string, any>()
+    const snapshots = new Map<string, any>()
+    const skipped = new Map<string, any>()
+    for (const part of [data?.overview, data?.health, data?.quotes]) {
+      for (const item of part?.sources?.read ?? []) {
+        const key = `${item.kind ?? ''}|${item.file}`
+        if (item.kind === 'table' && !tables.has(key)) tables.set(key, item)
+        else if (item.kind === 'document' && !docs.has(key)) docs.set(key, item)
+        else if (item.kind === 'snapshot' && !snapshots.has(key)) snapshots.set(key, item)
+      }
+      for (const item of part?.sources?.skipped ?? []) {
+        const key = `${item.kind ?? ''}|${item.file}|${item.reason ?? ''}`
+        if (!skipped.has(key)) skipped.set(key, item)
+      }
+    }
+    return {
+      tables: [...tables.values()],
+      docs: [...docs.values()],
+      snapshots: [...snapshots.values()],
+      skipped: [...skipped.values()],
+    }
+  }
+
+  function LineageCardView({ t, data }: any) {
+    const grouped = collectCategorizedSources(data)
+    const rules = data?.overview?.rulesSource ?? data?.health?.rulesSource ?? data?.quotes?.rulesSource
+    const warnings = [...new Set([
+      ...(data?.overview?.rulesWarnings ?? []),
+      ...(data?.health?.rulesWarnings ?? []),
+      ...(data?.quotes?.rulesWarnings ?? []),
+    ])]
+    const questions = [
+      { label: t('questions.money'), value: data?.overview },
+      { label: t('questions.risk'), value: data?.health },
+      { label: t('questions.quote'), value: data?.quotes },
+    ]
+    const unknownGroups = questions
+      .map(({ label, value }) => ({ label, items: value?.unknowns ?? [] }))
+      .filter((g) => g.items.length > 0)
+    const assumptionGroups = questions
+      .map(({ label, value }) => ({ label, items: value?.assumptions ?? [] }))
+      .filter((g) => g.items.length > 0)
+
+    const sourceTypeLabel = (srcType: string) => {
+      if (srcType === 'email') return t('sourceEmail')
+      if (srcType === 'meeting') return t('sourceMeeting')
+      if (srcType === 'phone') return t('sourcePhone')
+      if (srcType === 'document') return t('sourceDocument')
+      return ''
+    }
+
+    return h('div', { className: 'dbt-lineage-wrap', 'data-testid': 'lineage-card-view' },
+      h('div', { className: 'dbt-desk-kpi-grid dbt-tabular' },
+        h('div', { className: 'dbt-desk-kpi' },
+          h('span', { className: 'dbt-desk-kpi-label' }, t('lineageTablesTitle')),
+          h('strong', { className: 'dbt-desk-kpi-val' }, String(grouped.tables.length)),
+          h('span', { className: 'dbt-desk-kpi-meta' }, data?.asOf ?? '—'),
+        ),
+        h('div', { className: 'dbt-desk-kpi' },
+          h('span', { className: 'dbt-desk-kpi-label' }, t('lineageDocsTitle')),
+          h('strong', { className: 'dbt-desk-kpi-val' }, String(grouped.docs.length)),
+          h('span', { className: 'dbt-desk-kpi-meta' }, data?.quarter ?? '—'),
+        ),
+        h('div', { className: 'dbt-desk-kpi' },
+          h('span', { className: 'dbt-desk-kpi-label' }, t('lineageSnapshotsTitle')),
+          h('strong', { className: 'dbt-desk-kpi-val' }, String(grouped.snapshots.length + (rules ? 1 : 0))),
+          h('span', { className: 'dbt-desk-kpi-meta' }, rules ? rules.status : '—'),
+        ),
+        h('div', { className: 'dbt-desk-kpi' },
+          h('span', { className: 'dbt-desk-kpi-label' }, t('lineageSkippedTitle')),
+          h('strong', { className: `dbt-desk-kpi-val${grouped.skipped.length > 0 ? ' is-warn' : ''}` }, String(grouped.skipped.length)),
+          h('span', { className: 'dbt-desk-kpi-meta' }, data?.ok ? (data.demo ? t('demoTag') : t('businessData')) : '—'),
+        ),
+      ),
+
+      h('div', { className: 'dbt-lineage-grid' },
+        h('section', { className: 'dbt-lineage-card' },
+          h('div', { className: 'dbt-desk-card-head' },
+            h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, t('lineageTablesTitle')),
+            h(Badge, { tone: 'success' }, String(grouped.tables.length)),
+          ),
+          grouped.tables.length === 0
+            ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
+            : h('div', { className: 'dbt-lineage-list' }, grouped.tables.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+              h('span', { className: 'dbt-lineage-file' }, item.file),
+              h('span', { className: 'dbt-tv-meta dbt-tabular' }, [
+                item.format === 'xlsx' && item.sheet ? item.sheet : '',
+                Number.isInteger(item.rows) ? `${item.rows}` : '',
+              ].filter(Boolean).join(' · ') || '—'),
+            ))),
+        ),
+
+        h('section', { className: 'dbt-lineage-card' },
+          h('div', { className: 'dbt-desk-card-head' },
+            h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, t('lineageDocsTitle')),
+            h(Badge, { tone: 'neutral' }, String(grouped.docs.length)),
+          ),
+          grouped.docs.length === 0
+            ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
+            : h('div', { className: 'dbt-lineage-list' }, grouped.docs.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+              h('span', { className: 'dbt-lineage-file' }, item.file),
+              h('span', { className: 'dbt-tv-meta' }, [
+                item.origin === 'l1' ? 'L1' : '',
+                item.sourceType ? sourceTypeLabel(item.sourceType) : '',
+              ].filter(Boolean).join(' · ') || t('sourceDocument')),
+            ))),
+        ),
+
+        h('section', { className: 'dbt-lineage-card' },
+          h('div', { className: 'dbt-desk-card-head' },
+            h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, t('lineageSnapshotsTitle')),
+            h(Badge, { tone: 'neutral' }, String(grouped.snapshots.length + (rules ? 1 : 0))),
+          ),
+          h('div', { className: 'dbt-lineage-list' },
+            rules ? h('div', { className: 'dbt-lineage-item' },
+              h('span', { className: 'dbt-lineage-file' }, rules.file),
+              h(Badge, { tone: warnings.length > 0 ? 'warn' : 'success' }, rules.status),
+            ) : null,
+            grouped.snapshots.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+              h('span', { className: 'dbt-lineage-file' }, item.file),
+              h('span', { className: 'dbt-tv-meta' }, t('originalSnapshot')),
+            )),
+            !rules && grouped.snapshots.length === 0 ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup')) : null,
+          ),
+          warnings.length > 0 ? h('ul', { className: 'dbt-plain-list', style: { marginTop: 8 } }, warnings.map((w, i) => h('li', { key: i }, w))) : null,
+        ),
+
+        h('section', { className: 'dbt-lineage-card' },
+          h('div', { className: 'dbt-desk-card-head' },
+            h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, t('lineageSkippedTitle')),
+            h(Badge, { tone: grouped.skipped.length > 0 ? 'warn' : 'neutral' }, String(grouped.skipped.length)),
+          ),
+          grouped.skipped.length === 0
+            ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
+            : h('div', { className: 'dbt-lineage-list' }, grouped.skipped.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+              h('span', { className: 'dbt-lineage-file' }, item.file),
+              h('span', { className: 'dbt-tv-meta' }, item.reason ?? '—'),
+            ))),
+        ),
+      ),
+
+      (unknownGroups.length > 0 || assumptionGroups.length > 0) ? h('div', { className: 'dbt-lineage-grid' },
+        unknownGroups.length > 0 ? h('section', { className: 'dbt-lineage-card' },
+          h('h3', { className: 'dbt-q-label', style: { margin: '0 0 8px' } }, t('unknowns')),
+          unknownGroups.map((group) => h('div', { key: group.label, style: { marginBottom: 8 } },
+            h('div', { className: 'dbt-detail-title' }, group.label),
+            h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, idx: number) => h('li', { key: idx },
+              `${item.item}：${item.reason}${item.needed ? ` · ${t('needed')}：${item.needed}` : ''}`,
+            ))),
+          )),
+        ) : null,
+        assumptionGroups.length > 0 ? h('section', { className: 'dbt-lineage-card' },
+          h('h3', { className: 'dbt-q-label', style: { margin: '0 0 8px' } }, t('assumptions')),
+          assumptionGroups.map((group) => h('div', { key: group.label, style: { marginBottom: 8 } },
+            h('div', { className: 'dbt-detail-title' }, group.label),
+            h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, idx: number) => h('li', { key: idx }, item))),
+          )),
+        ) : null,
+      ) : null,
+
+      h('details', { className: 'dbt-subdetails dbt-lineage-card' },
+        h('summary', null,
+          h('span', null, t('lineageFolderPath')),
+          h('span', { className: 'dbt-tv-meta', style: { marginLeft: 'auto' } }, `${t('readAt')} ${formatDateTime(data?.generatedAt)}`),
+        ),
+        h('p', { className: 'dbt-detail-note dbt-tabular', style: { marginTop: 8, overflowWrap: 'anywhere' } }, data?.dataDir ?? '—'),
+      ),
+    )
+  }
 
   function CustomizationStudio({ t, data, initialTab = 'lineage' }: any) {
     const [tab, setTab] = useState(initialTab as 'lineage' | 'rules')
@@ -139,7 +313,7 @@ export function createCustomizationStudio(React: any, ui: any, DataDrawer: any) 
         }, t('studioTabRules')),
       ),
 
-      tab === 'lineage' ? h('div', { className: 'dbt-panel-card' }, h(DataDrawer, { t, data })) : null,
+      tab === 'lineage' ? h(LineageCardView, { t, data }) : null,
 
       tab === 'rules' ? h('div', { className: 'dbt-panel-card' },
         h('div', { className: 'dbt-sandbox-head' },

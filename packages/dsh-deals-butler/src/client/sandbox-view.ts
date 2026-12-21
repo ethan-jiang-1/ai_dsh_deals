@@ -122,9 +122,9 @@ export function createSandboxComponents(React: any, ui: any) {
         layout.sim.present ? h('span', { className: 'dbt-ruler-marker dbt-ruler-marker-sim', style: { left: `${layout.sim.percent}%` } }) : null,
       ),
       h('div', { className: 'dbt-ruler-labels-bottom' },
-        h('span', { style: { position: 'absolute', left: `${layout.zeroPercent}%`, transform: 'translateX(-50%)' } }, t('rulerBreakEven')),
-        h('span', { style: { position: 'absolute', left: `${layout.floorPercent}%`, transform: 'translateX(-50%)' } }, `${t('rulerFloor')} ${formatPct(floorMarginBps)}`),
-        h('span', { style: { position: 'absolute', left: `${layout.targetPercent}%`, transform: 'translateX(-50%)' } }, `${t('rulerTarget')} ${formatPct(targetMarginBps)}`),
+        h('span', null, t('rulerBreakEven')),
+        h('span', null, `${t('rulerFloor')} ${formatPct(floorMarginBps)}`),
+        h('span', null, `${t('rulerTarget')} ${formatPct(targetMarginBps)}`),
       ),
       h('div', { className: 'dbt-ruler-ticks' },
         h('span', null, '-10%'),
@@ -404,7 +404,7 @@ export function createSandboxComponents(React: any, ui: any) {
             onChange: (e: any) => setField('warrantyYears', e.target.value),
           }),
           h('div', { className: 'dbt-chip-row' },
-            ['1', '2', '3', '58'].map((preset) => h('button', {
+            ['1', '2', '3', '5'].map((preset) => h('button', {
               key: preset,
               type: 'button',
               className: 'dbt-chip-btn',

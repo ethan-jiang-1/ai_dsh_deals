@@ -129,6 +129,7 @@ export function createSessionBridge(React: any, ui: any) {
         when: t('rhythmMondayWhen'),
         title: t('rhythmMondayTitle'),
         desc: t('rhythmMondayDesc'),
+        checks: t('rhythmMondayChecks'),
         prompt: '/deals-weekly 请按周一晨检口径执行本周只读巡检，先调用 deals_scan，再给三问摘要和待拍板事项。',
       },
       {
@@ -136,6 +137,7 @@ export function createSessionBridge(React: any, ui: any) {
         when: t('rhythmWednesdayWhen'),
         title: t('rhythmWednesdayTitle'),
         desc: t('rhythmWednesdayDesc'),
+        checks: t('rhythmWednesdayChecks'),
         prompt: '/deals-weekly 请按周中复核口径检查红黄灯商机与最新 L1 资料变化，标注所有待核实项。',
       },
       {
@@ -143,6 +145,7 @@ export function createSessionBridge(React: any, ui: any) {
         when: t('rhythmFridayWhen'),
         title: t('rhythmFridayTitle'),
         desc: t('rhythmFridayDesc'),
+        checks: t('rhythmFridayChecks'),
         prompt: '/deals-weekly 请按周五复盘口径总结本周变化，并提示我是否需要写入本周本地快照。',
       },
     ]
@@ -154,6 +157,7 @@ export function createSessionBridge(React: any, ui: any) {
             h('h2', { className: 'dbt-q-label', style: { margin: 0 } }, t('rhythmTitle')),
             h('p', { className: 'dbt-detail-note', style: { marginTop: 4 } }, t('rhythmDesc')),
           ),
+          data?.ok ? h(Badge, { tone: 'neutral' }, `${t('rhythmContextPrefix')} · ${data.quarter ?? ''} · ${data.asOf ?? ''}`) : null,
         ),
         bridgeStatus ? h('div', {
           className: `dbt-sandbox-banner ${bridgeStatus.ok ? '' : 'invalid'}`,
@@ -162,13 +166,18 @@ export function createSessionBridge(React: any, ui: any) {
       ),
       h('div', { className: 'dbt-rhythm-grid' },
         slots.map((slot) => h('article', { key: slot.id, className: 'dbt-rhythm-card' },
-          h(Badge, { tone: 'neutral' }, slot.when),
+          h('div', { className: 'dbt-rhythm-card-top' },
+            h(Badge, { tone: 'brand' }, slot.when),
+          ),
           h('h3', { className: 'dbt-alert-title' }, slot.title),
           h('p', { className: 'dbt-alert-summary' }, slot.desc),
+          h('ul', { className: 'dbt-rhythm-checks' },
+            String(slot.checks || '').split(' · ').filter(Boolean).map((line, i) => h('li', { key: i }, line)),
+          ),
           h('div', { className: 'dbt-alert-actions' },
             h('button', {
               type: 'button',
-              className: 'dbt-btn',
+              className: 'dbt-btn dbt-btn-primary',
               disabled: !data?.ok,
               onClick: () => onLaunchPrompt(slot.prompt),
             }, h(Icon, { name: 'calendar', size: 14 }), t('rhythmPrefillBtn')),
