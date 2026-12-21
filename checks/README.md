@@ -10,7 +10,8 @@
 | [agent-notes.ts](agent-notes.ts) | Agent Note 生命周期、目录、头部和章节检查 |
 | [backlog.ts](backlog.ts) | backlog 形状、状态、索引链接与活跃 issue 索引表镜像、活跃 bug 索引只能链接活跃卡、`待落地` 的 `## 落地记录`、`已结` 的 `json issue-evidence`/`审查：`、bug 的 `修复就绪` 章节/`授权：`、`fix-evidence`、`已修` 的 `审查：`、BUG 取号 |
 | [module-specifiers.ts](module-specifiers.ts) | 静态 import/export、side-effect import、字面量 dynamic import 与 require 的模块说明符扫描 |
-| [gate-negative.ts](gate-negative.ts) | 在临时副本里变异 ROADMAP 计数、根 AGENTS 行数、外部 import、agent-instructions 挂载、合同账 anchor/指纹/无证据条款、issue 逃逸面硬门、`check:runtime` 接线，并放入遗留 JS 源文件、无 type 段的新测试文件，确认门禁会失败（需先 `pnpm install`）；backlog/notes 反例在 `tests/checks/` 用合成夹具 |
+| [test-architecture.ts](test-architecture.ts) | 测试架构 3.0 单一规则源：封禁 `tests/repro` / `_backlog/repro` / `_backlog/bugs/_repro`、校验 `knownBug('BUG-NNN')` 仅绑定活跃 bug 卡、禁止新建 `bugfix`/`hunt`/`repro`/`vN` 批次命名测试文件（闭集白名单豁免既有历史文件） |
+| [gate-negative.ts](gate-negative.ts) | 在临时副本里变异 ROADMAP 计数、根 AGENTS 行数、外部 import、agent-instructions 挂载、合同账 anchor/指纹/无证据条款、issue 逃逸面硬门、`check:runtime` 接线，并验证遗留 JS 源文件、无 type 段测试、禁用 `tests/repro/`、新批次命名测试、归档卡残留 `knownBug()`、非归档文档死链会被拒绝（需先 `pnpm install`）；backlog/notes 反例在 `tests/checks/` 用合成夹具 |
 
 入口来自根 `package.json`：`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`；日常完整本地门禁用 `pnpm check`（typecheck + test + verify + gate-negative）。首次运行先 `pnpm install` 取 TypeScript、YAML 与 React/ReactDOM 依赖。本目录只做静态/源目录检查，不跑安装后的真实 harness；真实 preset/skill/工具发现由 [`pnpm probe:harness`](../probes/README.md) 负责，页面渲染由 [`pnpm probe:page`](../probes/README.md) 负责。
 
@@ -52,3 +53,14 @@
 | `check:runtime` 不再接 `probe:page:states` | page-states 接线测试红 | `gate-negative` |
 | 已结 issue 卡缺逃逸面/反例走查（Task 也一样） | `verify` 红 | `gate-negative` |
 | 删掉 `quotesTableRead` 状态分支 | 既有 BUG-011 测试红 | 手动负控，记录在 issue |
+| 新建 `tests/repro/` 或批次命名新测试 | `verify` 红 | `gate-negative` + `tests/checks/test-architecture.contract.test.ts` |
+| 已归档 bug 残留 `knownBug()` | `verify` 红 | `gate-negative` + `tests/checks/test-architecture.contract.test.ts` |
+| 非归档文档链接已退役 `tests/repro/` | `verify` 红 | `gate-negative` |
+
+### 测试架构 3.0 门禁（2026-12-22）
+
+- **Authority：** `checks/test-architecture.ts`（被 `checks/verify.ts` 与 `tools/bugs.ts` 共用）。
+- **Readers：** `pnpm verify`、`pnpm bug:archive`、`pnpm bug:stats`、`tests/checks/test-architecture.contract.test.ts`、`gate-negative`。
+- **Bad inputs：** 存在 `tests/repro` / `_backlog/repro` / `_backlog/bugs/_repro`；`tests/` 或 `probes/` 残留非活跃卡的 `knownBug('BUG-NNN')`；新建 `bugfix`/`hunt`/`repro`/`vN` 批次命名测试文件；非归档文档链接 `tests/repro/`；活跃或新归档卡把 `tests/repro/` 写入 `fix-evidence.guard.path`。
+- **Legacy exit：** 既有 15 个批次命名测试文件列入闭集白名单；`_backlog/_archived/` 中不可变历史文档的 `tests/repro/` 链接及 14 张历史卡（`BUG-066`、`BUG-078`–`085`、`BUG-087`–`091`）的 `guard.path` 仅在归档区豁免。
+- **Proof：** `tests/checks/test-architecture.contract.test.ts`（3 项）+ `gate-negative` 新增 4 条变异。

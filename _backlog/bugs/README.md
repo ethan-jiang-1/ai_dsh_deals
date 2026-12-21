@@ -22,8 +22,8 @@
 
 ## 建卡工具
 
-`pnpm bug:new --title "<标题>" --severity P0|P1|P2 --source <runtime|e2e|contract|audit|toolchain|gate> --how "<怎么抓到>" (--symptom "<症状>" | --body-file <正文.md>) [--slug <slug>] [--repro-file <脚本>]...`
-会分配编号、写入 frontmatter（含 `source`）、把正文放在 `## 抓法` 后、更新下方索引与来源计数，并可以把临时复现脚本收进 `tests/repro/<BUG-ID>/` 加卡内链接。`pnpm bug:index` 重建索引/计数；`pnpm bug:stats [--all] [--json]` 按来源、严重级、状态汇总。来源字段由 `checks/backlog.ts` 校验，模板见下。
+`pnpm bug:new --title "<标题>" --severity P0|P1|P2 --source <runtime|e2e|contract|audit|toolchain|gate> --how "<怎么抓到>" (--symptom "<症状>" | --body-file <正文.md>) [--slug <slug>]`
+会分配编号、写入 frontmatter（含 `source`）、把正文放在 `## 抓法` 后、更新下方索引与来源计数。`--repro-file` 与 `tests/repro/` 已于 2026-12-22 退役：确定性缺陷直接在所属正式测试文件中用 `knownBug('BUG-NNN', ...)`（[tests/helpers/xfail.ts](../../tests/helpers/xfail.ts)），跨边界缺陷在卡内 `## 复现` 写参数化探针命令。修好或挂起后用 `pnpm bug:archive <BUG-ID> [--to fixed|suspended] [--reason ...]` 原子归档（校验无残留 `knownBug()` 并同步双索引）。`pnpm bug:index` 重建索引/计数；`pnpm bug:stats [--all] [--json]` 按来源、严重级、状态汇总并输出 `reproHealth` 水位。来源字段由 `checks/backlog.ts` 校验，模板见下。
 
 ## 去向与 Agent Note
 

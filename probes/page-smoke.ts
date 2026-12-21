@@ -22,15 +22,14 @@
  *   pnpm probe:page --url '<url>' --screenshot-dir /tmp/shots   # + PNG evidence for the live page
  *   pnpm probe:page -- --keep
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { diagnoseAccessFailure, parsePageProbeOptions, redactToken } from './page-diagnostics.ts'
+import { findChromePath, REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted } from './runtime-fixture.ts'
 
-const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
 const dataDir = process.env.PAGE_SMOKE_DATA_DIR?.trim() || demoDataDir
@@ -54,33 +53,15 @@ function redact(text: any) {
 }
 
 function tail(text: any, lines = 30) {
-  return redact(String(text)).split('\n').slice(-lines).join('\n')
+  return tailRedacted(String(text), lines)
 }
 
 function chromePath() {
-  const candidates = [
-    process.env.CHROME_PATH,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    'google-chrome',
-    'chromium',
-    'chromium-browser',
-  ].filter(Boolean)
-  for (const candidate of candidates) {
-    if (candidate!.includes('/') && existsSync((candidate as any))) return candidate
-    const found = spawnSync('which', [(candidate as any)], { encoding: 'utf8' })
-    if (found.status === 0 && found.stdout.trim() !== '') return found.stdout.trim()
-  }
-  return null
+  return findChromePath()
 }
 
 function run(label: any, command: any, args: any, commandEnv = env) {
-  const result = spawnSync(command, args, { cwd: repoRoot, env: commandEnv, encoding: 'utf8' })
-  if (result.error) throw new Error(`${label}：无法启动命令 (${result.error.message})`)
-  if (result.status !== 0) {
-    const detail = [result.stdout, result.stderr].filter(Boolean).join('\n')
-    throw new Error(`${label} 失败（exit ${result.status}）：\n${tail(detail)}`)
-  }
-  return result
+  return runChecked(label, command, args, commandEnv)
 }
 
 function serverRunning() {
@@ -88,21 +69,7 @@ function serverRunning() {
 }
 
 async function stopServer() {
-  if (!serverRunning()) return
-  try {
-    process.kill(-server.pid, 'SIGTERM')
-  } catch {
-    server.kill('SIGTERM')
-  }
-  for (let index = 0; index < 30 && serverRunning(); index += 1) await sleep(100)
-  if (serverRunning()) {
-    try {
-      process.kill(-server.pid, 'SIGKILL')
-    } catch {
-      server.kill('SIGKILL')
-    }
-    await sleep(200)
-  }
+  await stopProcessTree(server)
 }
 
 async function main() {

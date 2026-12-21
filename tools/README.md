@@ -10,14 +10,16 @@
 | [harness.patch.yml](harness.patch.yml) | `start` 叠加的 DSH 配置层：关闭 `ui-settings-models` 的首次自动登录引导、禁用开发者 `ui-trajectory` 与终端，锁定独立壳默认只读 |
 | [demo.ts](demo.ts) | 用 `deals-workspace/生意管家/` 在终端打印三问结果 |
 | [metrics.ts](metrics.ts) | 只读汇总人工验收记录：显式 `--input` 的 JSON 数组；不自动记录、不读默认目录、不写文件 |
-| [bugs.ts](bugs.ts) | 缺陷通道工具：`new` 自动取号/写 frontmatter（含 `source`）/更新索引与来源计数/收取 `--repro-file`；`index` 重建索引；`stats` 汇总来源、严重级、状态 |
+| [bugs.ts](bugs.ts) | 缺陷通道工具：`new` 自动取号/写 frontmatter（含 `source`）/更新索引与来源计数（`--repro-file` 已退役）；`archive` 原子归档（校验无残留 `knownBug()`、`git mv`、更新双索引并校验 backlog）；`index` 重建索引；`stats` 汇总来源/严重级/状态与 `reproHealth` 负债水位 |
+| [run-tests.ts](run-tests.ts) | 带预算的 `node:test` 运行器（`pnpm test` 入口）：并行输出 `spec` 与 `test-telemetry-reporter.ts` 遥测，打印单行 `health:` 并强拦总耗时/单测耗时超限 |
+| [test-telemetry-reporter.ts](test-telemetry-reporter.ts) | `node:test` 自定义 reporter：汇总叶子测试数、最慢 Top 5 与 `XFAIL BUG-NNN:` 诊断计数为单行 JSON |
 | [build-plugin.ts](build-plugin.ts) | 编译插件 TS 并将 `src/client/*.ts` 打包为单一 classic script `lib/client/index.js`（仅外部 `react`） |
 | [export-overlay.ts](export-overlay.ts) | 管理员只读 CLI：生成 DSH `0.3.0-rc.4` Cordis overlay YAML（LLM + 可选只读 MCP `${credential:REF}` + 默认禁用未守卫内置 preset）与校验通过的 `readonly-guard-policy.json`；拒绝明文密钥与写动作动词，不改任何 DSH profile |
 | [build-dist.ts](build-dist.ts) | 按包 `files` 把 DSH bundle 暂存到 `_dist/`，生成 npm 风格 TGZ、`SHA256SUMS` 与发布 README；不对外发布 |
 
-常用入口：`pnpm harness setup`、`pnpm start`、`pnpm demo -- --asOf 2026-12-17`、`pnpm metrics -- --input <records.json>`、`pnpm bug:new ...`、`pnpm bug:stats`、`pnpm build:dist`。默认 harness 的会话状态、模型登录与临时文件都在 `runtime/`（gitignored）。
+常用入口：`pnpm harness setup`、`pnpm start`、`pnpm demo -- --asOf 2026-12-17`、`pnpm metrics -- --input <records.json>`、`pnpm bug:new ...`、`pnpm bug:archive <BUG-ID>`、`pnpm bug:stats`、`pnpm bench`、`pnpm build:dist`。默认 harness 的会话状态、模型登录与临时文件都在 `runtime/`（gitignored）。
 
-`bugs.ts` 是缺陷报告通道的脚手架：`pnpm bug:new --title ... --severity P0|P1|P2 --source runtime|e2e|contract|audit|toolchain|gate --how ... (--symptom ... | --body-file ...) [--repro-file ...]` 会分配下一个 BUG 编号、生成 `排查中` 卡、更新 `_backlog/bugs/README.md` 的索引和来源计数；同一活跃标题默认拒绝新建，相近标题打印候选。`--repro-file` 把复现脚本复制进 `tests/repro/<BUG-ID>/`，避免临时脚本留在 `/tmp`。它只建卡，不修 bug、不改变卡状态。
+`bugs.ts` 是缺陷报告与收口通道的脚手架：`pnpm bug:new --title ... --severity P0|P1|P2 --source runtime|e2e|contract|audit|toolchain|gate --how ... (--symptom ... | --body-file ...)` 会分配下一个 BUG 编号、生成 `排查中` 卡、更新 `_backlog/bugs/README.md` 的索引和来源计数；同一活跃标题默认拒绝新建，相近标题打印候选。`--repro-file` 已于 2026-12-22 退役（零 `tests/repro/` 架构）：确定性缺陷在所属测试文件中用 `knownBug('BUG-NNN', ...)`，跨边界缺陷在卡内 `## 复现` 写参数化探针命令。`pnpm bug:archive <BUG-ID> [--to fixed|suspended] [--reason ...] [--date YYYY-MM-DD]` 负责校验无残留 `knownBug()`、移动卡片到归档目录、更新归档与活跃双索引并校验 `backlog:verify`。
 
 本目录和插件源码都是 TypeScript；`pnpm harness setup` 与 `pnpm start` 会先 `pnpm build`，直接运行 `node tools/harness.ts ...` 前需先构建。DSH 加载的 JS 只存在于 gitignored 的 `lib/` 构建产物。
 

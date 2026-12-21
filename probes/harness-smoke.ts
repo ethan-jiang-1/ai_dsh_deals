@@ -12,16 +12,15 @@
  *   pnpm probe:harness
  *   pnpm probe:harness -- --keep
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
-
+import { redactToken } from './page-diagnostics.ts'
+import { REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted } from './runtime-fixture.ts'
 import { repoPnpmStoreEnv } from '../tools/pnpm-store.ts'
 
-const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
 const probePlugin = join(repoRoot, 'probes', 'harness-preset-probe')
 const sourceSkillsDir = join(repoRoot, 'packages', 'dsh-deals-butler', 'presets', 'deals', 'skills')
@@ -48,11 +47,11 @@ let expectedSkillCount = 0
 let projectionInfo: any
 
 function redact(text: any) {
-  return String(text).replace(/token=[^\s&]+/g, 'token=<redacted>')
+  return redactToken(String(text))
 }
 
 function tail(text: any, lines = 30) {
-  return redact(String(text)).split('\n').slice(-lines).join('\n')
+  return tailRedacted(String(text), lines)
 }
 
 function latestJsonLine(text: string, prefix: string): any {
@@ -68,13 +67,7 @@ function latestJsonLine(text: string, prefix: string): any {
 }
 
 function run(label: any, command: any, args: any) {
-  const result = spawnSync(command, args, { cwd: repoRoot, env, encoding: 'utf8' })
-  if (result.error) throw new Error(`${label}：无法启动命令 (${result.error.message})`)
-  if (result.status !== 0) {
-    const detail = [result.stdout, result.stderr].filter(Boolean).join('\n')
-    throw new Error(`${label} 失败（exit ${result.status}）：\n${tail(detail)}`)
-  }
-  return result
+  return runChecked(label, command, args, env)
 }
 
 function serverRunning() {
@@ -82,29 +75,7 @@ function serverRunning() {
 }
 
 async function stopServer() {
-  if (!serverRunning()) return
-  if (process.platform !== 'win32') {
-    try {
-      process.kill(-server.pid, 'SIGTERM')
-    } catch {
-      server.kill('SIGTERM')
-    }
-  } else {
-    server.kill('SIGTERM')
-  }
-  for (let index = 0; index < 30 && serverRunning(); index += 1) await sleep(100)
-  if (serverRunning()) {
-    if (process.platform !== 'win32') {
-      try {
-        process.kill(-server.pid, 'SIGKILL')
-      } catch {
-        server.kill('SIGKILL')
-      }
-    } else {
-      server.kill('SIGKILL')
-    }
-    await sleep(200)
-  }
+  await stopProcessTree(server)
 }
 
 async function main() {

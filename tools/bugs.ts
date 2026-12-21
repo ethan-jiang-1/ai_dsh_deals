@@ -6,20 +6,24 @@
  *   pnpm bug:new --title "..." --severity P1 --source e2e \
  *     --how "how it was caught" --symptom "what happened" [--slug ...]
  *   pnpm bug:new ... --body-file /tmp/card-body.md
+ *   pnpm bug:archive BUG-129 [--to fixed|suspended] [--reason "..."] [--date YYYY-MM-DD]
  *   pnpm bug:index
  *   pnpm bug:stats [--all] [--json]
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { BUG_SOURCES, nextBugId } from '../checks/backlog.ts'
+import { BUG_SOURCES, nextBugId, verifyBacklog } from '../checks/backlog.ts'
+import { scanKnownBugs, verifyTestArchitecture } from '../checks/test-architecture.ts'
 import { formatLocalDate, parseIsoDate } from '../packages/dsh-deals-butler/src/engine/dates.ts'
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const ACTIVE_DIR = '_backlog/bugs'
-const REPRO_DIR = 'tests/repro'
-const ARCHIVED_DIRS = ['_backlog/_archived/fixed_bugs', '_backlog/_archived/suspended_bugs']
+const FIXED_ARCHIVE_DIR = '_backlog/_archived/fixed_bugs'
+const SUSPENDED_ARCHIVE_DIR = '_backlog/_archived/suspended_bugs'
+const ARCHIVED_DIRS = [FIXED_ARCHIVE_DIR, SUSPENDED_ARCHIVE_DIR]
 const ACTIVE_STATES = new Set(['排查中', '修复就绪', '修复落地', '等人拍板'])
 const SOURCE_LABELS = Object.freeze({
   runtime: '运行态报障',
@@ -231,43 +235,124 @@ function createBugUnlocked(options: any, root = REPO_ROOT) {
   for (const { card, score } of duplicates.similar) {
     console.error(`可能相关：${card.id}（标题相似度 ${score.toFixed(2)}）${card.title}`)
   }
+  const reproInputs = asList(options['repro-file'])
+  if (reproInputs.length > 0) {
+    fail(`--repro-file 已退役（零 tests/repro/ 架构）：确定性缺陷请在所属测试文件添加 knownBug('<BUG-ID>', ...)；跨边界缺陷请在 ## 复现 写参数化探针命令`)
+  }
   const id = nextBugId({ root })
   const cardPath = join(root, ACTIVE_DIR, `${id}-${slugInput}.md`)
   if (existsSync(cardPath)) fail(`卡片文件已存在：${cardPath}`)
-  const usedReproNames = new Set<string>()
-  const reproFiles = asList(options['repro-file']).map((input) => {
-    const source = resolve(String(input))
-    if (!existsSync(source) || !statSync(source).isFile()) fail(`--repro-file 不存在或不是文件：${input}`)
-    return { source, name: safeReproFileName(basename(source), usedReproNames), label: basename(source) }
-  })
   mkdirSync(join(root, ACTIVE_DIR), { recursive: true })
-  const reproSection = reproFiles.length === 0
-    ? ''
-    : `\n\n## 复现文件\n\n${reproFiles.map((file) => `- [${file.label}](../../tests/repro/${id}/${file.name})`).join('\n')}`
-  const text = `---\nstatus: 排查中\nseverity: ${severity}\nopened: ${opened}\nsource: ${source}\n---\n\n# ${id}：${title}\n\n> 严重级别：${severity}｜发现：${opened}｜状态：排查中\n\n## 抓法\n\n${how}\n\n${body}${reproSection}\n`
+  const text = `---\nstatus: 排查中\nseverity: ${severity}\nopened: ${opened}\nsource: ${source}\n---\n\n# ${id}：${title}\n\n> 严重级别：${severity}｜发现：${opened}｜状态：排查中\n\n## 抓法\n\n${how}\n\n${body}\n`
   writeFileSync(cardPath, text, { encoding: 'utf8', flag: 'wx' })
-  if (reproFiles.length > 0) {
-    const reproDir = join(root, REPRO_DIR, id)
-    mkdirSync(reproDir, { recursive: true })
-    for (const file of reproFiles) copyFileSync(file.source, join(reproDir, file.name))
-  }
   const index = refreshBugIndex(root)
   return { id, file: cardPath, source, severity, title, index }
 }
 
-function safeReproFileName(name: string, used: Set<string>) {
-  const dot = name.lastIndexOf('.')
-  const stem = dot > 0 ? name.slice(0, dot) : name
-  const extension = dot > 0 ? name.slice(dot).replace(/[^A-Za-z0-9._-]/g, '') : ''
-  const cleaned = stem.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'repro'
-  let candidate = `${cleaned}${extension}`
-  let index = 2
-  while (used.has(candidate)) {
-    candidate = `${cleaned}-${index}${extension}`
-    index += 1
+function normalizeBugId(raw: any): string {
+  const text = String(raw ?? '').trim().toUpperCase()
+  const match = /^(?:BUG-)?(\d{3,5})$/.exec(text)
+  if (match === null) fail(`BUG 编号无效：${String(raw ?? '')}（示例：BUG-129）`)
+  return `BUG-${match![1]}`
+}
+
+function escapeTableCell(value: string): string {
+  return String(value).replaceAll('|', '\\|').replaceAll('<!--', '&lt;!--').replaceAll('-->', '--&gt;')
+}
+
+function appendArchiveReadme(readmePath: string, entry: { id: string; name: string; summary: string; date: string; isSuspended: boolean }) {
+  if (!existsSync(readmePath)) fail(`缺少归档索引：${readmePath}`)
+  let text = readFileSync(readmePath, 'utf8').replace(/\r\n?/g, '\n')
+  if (text.includes(`(${entry.name})`)) return
+  const row = `| [${entry.id}](${entry.name}) | ${escapeTableCell(entry.summary)} | ${entry.date} |`
+  const lines = text.split('\n')
+  if (entry.isSuspended) {
+    const emptyIdx = lines.findIndex((line) => /^\|\s*（空）\s*\|/.test(line.trim()))
+    if (emptyIdx !== -1) {
+      lines[emptyIdx] = row
+      writeFileSync(readmePath, lines.join('\n'), 'utf8')
+      return
+    }
   }
-  used.add(candidate)
-  return candidate
+  const trailingBlank = text.endsWith('\n') ? '' : '\n'
+  writeFileSync(readmePath, `${text}${trailingBlank}${row}\n`, 'utf8')
+}
+
+function moveCardFile(root: string, fromRel: string, toRel: string) {
+  const fromAbs = join(root, fromRel)
+  const toAbs = join(root, toRel)
+  mkdirSync(dirname(toAbs), { recursive: true })
+  if (existsSync(join(root, '.git'))) {
+    const tracked = spawnSync('git', ['ls-files', '--error-unmatch', fromRel], { cwd: root, encoding: 'utf8' })
+    if (tracked.status === 0) {
+      const mv = spawnSync('git', ['mv', fromRel, toRel], { cwd: root, encoding: 'utf8' })
+      if (mv.status !== 0) fail(`git mv 失败：${mv.stderr || mv.stdout}`)
+      return
+    }
+  }
+  renameSync(fromAbs, toAbs)
+}
+
+function archiveBugUnlocked(options: any, root = REPO_ROOT) {
+  const id = normalizeBugId(options.id)
+  const targetKind = options.to ?? 'fixed'
+  if (targetKind !== 'fixed' && targetKind !== 'suspended') {
+    fail('--to 必须是 fixed 或 suspended')
+  }
+  const date = options.date ?? formatLocalDate(new Date())
+  if (parseIsoDate(date) === null) fail('--date 必须是有效的 YYYY-MM-DD')
+  const matches = activeCards(root).filter((card) => card.id === id)
+  if (matches.length === 0) fail(`活跃区 _backlog/bugs/ 中未找到 ${id}`)
+  if (matches.length > 1) fail(`活跃区存在多张 ${id} 卡片`)
+  const card = matches[0]
+  const expectedStatus = targetKind === 'fixed' ? '已修' : '待修'
+  if (card.status !== expectedStatus) {
+    fail(`${id} 当前状态为「${card.status}」，归档到 ${targetKind} 要求 frontmatter status 为「${expectedStatus}」`)
+  }
+  const reason = typeof options.reason === 'string' ? options.reason.trim() : ''
+  if (targetKind === 'suspended' && reason === '') {
+    fail(`归档到 suspended 必须提供 --reason`)
+  }
+  const knownRefs = scanKnownBugs(root).filter((ref) => ref.bugId === id)
+  if (knownRefs.length > 0) {
+    const locations = knownRefs.map((ref) => `${ref.file}:${ref.line}`).join(', ')
+    fail(`${id} 仍有未转正的 knownBug()（${locations}），归档前请先转正为普通 test() 或移除`)
+  }
+  const cardText = readFileSync(card.file, 'utf8').replace(/\r\n?/g, '\n')
+  if (targetKind === 'fixed') {
+    if (!/```json\s+fix-evidence\s*\n/.test(cardText)) fail(`${id} 缺少 json fix-evidence 代码块，拒绝归档`)
+    if (!/^(?:[-*]\s+)?审查[：:]\s*(?:通过|跳过)/m.test(cardText)) fail(`${id} 缺少「审查：通过/跳过」记录，拒绝归档`)
+  }
+
+  const targetDir = targetKind === 'fixed' ? FIXED_ARCHIVE_DIR : SUSPENDED_ARCHIVE_DIR
+  const fromRel = `${ACTIVE_DIR}/${card.name}`
+  const toRel = `${targetDir}/${card.name}`
+  if (existsSync(join(root, toRel))) fail(`归档目标已存在：${toRel}`)
+  moveCardFile(root, fromRel, toRel)
+  appendArchiveReadme(join(root, targetDir, 'README.md'), {
+    id: card.id,
+    name: card.name,
+    summary: targetKind === 'fixed' ? card.title : reason,
+    date,
+    isSuspended: targetKind === 'suspended',
+  })
+  const index = refreshBugIndex(root)
+  if (existsSync(join(root, '_backlog', 'AGENTS.md'))) {
+    const check = verifyBacklog({ root })
+    if (check.problems.length > 0) {
+      fail(`归档后 backlog:verify 失败：\n${check.problems.join('\n')}`)
+    }
+  }
+  return { id: card.id, from: fromRel, to: toRel, targetKind, index }
+}
+
+export function archiveBug(options: any, root = REPO_ROOT) {
+  const release = acquireBugLock(root)
+  try {
+    return archiveBugUnlocked(options, root)
+  } finally {
+    release()
+  }
 }
 
 function acquireBugLock(root: any) {
@@ -304,6 +389,7 @@ export function bugStats(root = REPO_ROOT, { all = false } = {}) {
     ;(bySeverity as any)[card.severity] += (1 as any)
     ;(byStatus as any)[card.status] = ((byStatus as any)[card.status] ?? 0) + 1
   }
+  const testArch = verifyTestArchitecture(root)
   return {
     scope: all ? 'active+archived' : 'active',
     total: cards.length,
@@ -313,24 +399,32 @@ export function bugStats(root = REPO_ROOT, { all = false } = {}) {
     sourceLabels: SOURCE_LABELS,
     bySeverity,
     byStatus,
+    reproHealth: {
+      xfailCount: testArch.xfailCount,
+      xfailBugIds: testArch.xfailBugIds,
+      staleXfailBugIds: testArch.staleXfailBugIds,
+      forbiddenReproDirs: testArch.forbiddenReproDirs,
+    },
   }
 }
 
 function usage() {
   return `用法：
-  node tools/bugs.ts new --title <标题> --severity P0|P1|P2 --source ${BUG_SOURCES.join('|')} --how <怎么抓到> (--symptom <症状> | --body-file <正文.md>) [--repro-file <复现脚本>]... [--slug <slug>] [--opened YYYY-MM-DD] [--force]
+  node tools/bugs.ts new --title <标题> --severity P0|P1|P2 --source ${BUG_SOURCES.join('|')} --how <怎么抓到> (--symptom <症状> | --body-file <正文.md>) [--slug <slug>] [--opened YYYY-MM-DD] [--force]
+  node tools/bugs.ts archive <BUG-ID> [--to fixed|suspended] [--reason <迁入原因>] [--date YYYY-MM-DD]
   node tools/bugs.ts index
   node tools/bugs.ts stats [--all] [--json]
   --root <dir> 可指向另一个同构仓库根（测试用）；默认是当前仓库。
 
 new 会分配下一个 BUG 编号、写入 frontmatter（含 source）、更新 bugs/README.md 索引和来源计数；
---repro-file 会把临时复现脚本复制到 tests/repro/<BUG-ID>/ 并在卡内建立链接，避免只留在 /tmp；
+archive 校验无残留 knownBug()、移动卡片到归档目录、更新归档索引并刷新活跃索引；
+--repro-file 已退役：确定性缺陷用所属测试文件的 knownBug()，跨边界缺陷在 ## 复现 写参数化探针命令；
 同一活跃标题默认拒绝新建，标题相近的卡会打印提示。`
 }
 
 async function main(argv: any) {
   const command = argv[0]
-  if (!['new', 'index', 'stats'].includes(command)) {
+  if (!['new', 'archive', 'index', 'stats'].includes(command)) {
     console.error(usage())
     return 2
   }
@@ -347,16 +441,32 @@ async function main(argv: any) {
       'repro-file': { type: 'string', multiple: true },
       slug: { type: 'string' },
       opened: { type: 'string' },
+      to: { type: 'string' },
+      reason: { type: 'string' },
+      date: { type: 'string' },
       force: { type: 'boolean' },
       all: { type: 'boolean' },
       json: { type: 'boolean' },
     },
-    allowPositionals: false,
+    allowPositionals: command === 'archive',
   })
   const root = resolve(parsed.values.root ?? REPO_ROOT)
   if (command === 'new') {
     const result = createBug(parsed.values, root)
     console.log(`已创建 ${result.id}：${result.file}`)
+    console.log(`索引：${result.index.count} 张活跃卡；来源计数 ${JSON.stringify(result.index.bySource)}`)
+    return 0
+  }
+  if (command === 'archive') {
+    const id = parsed.positionals[0]
+    if (!id) fail('archive 需要 <BUG-ID>')
+    const result = archiveBug({
+      id,
+      to: parsed.values.to,
+      reason: parsed.values.reason,
+      date: parsed.values.date,
+    }, root)
+    console.log(`已归档 ${result.id}：${result.from} → ${result.to}`)
     console.log(`索引：${result.index.count} 张活跃卡；来源计数 ${JSON.stringify(result.index.bySource)}`)
     return 0
   }
@@ -372,6 +482,7 @@ async function main(argv: any) {
     console.log(`严重级：P0 ${stats.bySeverity.P0} / P1 ${stats.bySeverity.P1} / P2 ${stats.bySeverity.P2}`)
     console.log(`来源：${BUG_SOURCES.map((source) => `${source}=${stats.bySource[source]}`).join('，')}`)
     console.log(`状态：${Object.entries(stats.byStatus).map(([status, count]) => `${status}=${count}`).join('，') || '（无）'}`)
+    console.log(`复现负债：xfail=${stats.reproHealth.xfailCount}（过期 ${stats.reproHealth.staleXfailBugIds.length}），禁用 repro 目录=${stats.reproHealth.forbiddenReproDirs.length}`)
   }
   return 0
 }

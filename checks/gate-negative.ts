@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -264,6 +264,47 @@ try {
   } finally {
     rmSync(untypedTest, { force: true })
   }
+  const reproDir = join(copy, 'tests', 'repro', 'BUG-999')
+  mkdirSync(reproDir, { recursive: true })
+  writeFileSync(join(reproDir, 'repro.ts'), 'export const bad = true\n')
+  try {
+    const result = run(['checks/verify.ts'])
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status === 0) throw new Error('retired tests/repro directory: gate still passed')
+    if (!output.includes('禁止保留临时复现目录') && !output.includes('已迁移的旧路径')) {
+      throw new Error(`retired tests/repro directory: gate failed without the expected message\n${output}`)
+    }
+    console.log('ok - 禁止保留 tests/repro 目录')
+  } finally {
+    rmSync(join(copy, 'tests', 'repro'), { recursive: true, force: true })
+  }
+  const batchTest = join(copy, 'tests', 'engine', 'hunt-next.contract.test.ts')
+  writeFileSync(batchTest, 'export const bad = true\n')
+  try {
+    const result = run(['checks/verify.ts'])
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status === 0) throw new Error('batch-named new test: gate still passed')
+    if (!output.includes('禁止按历史批次命名')) {
+      throw new Error(`batch-named new test: gate failed without the expected message\n${output}`)
+    }
+    console.log('ok - 新测试文件禁止按历史批次命名')
+  } finally {
+    rmSync(batchTest, { force: true })
+  }
+  expectFailure(
+    '已归档 bug 不得残留 knownBug()',
+    'tests/engine/money.test.ts',
+    (text: any) => `${text}\nknownBug('BUG-025', () => { throw new Error('stale') })\n`,
+    ['checks/verify.ts'],
+    '对应的缺陷卡不在活跃区',
+  )
+  expectFailure(
+    '非归档文档不得链接已退役 tests/repro/',
+    'tests/README.md',
+    (text: any) => `${text}\n[old](repro/BUG-025/repro-restrict-tools.ts)\n`,
+    ['checks/verify.ts'],
+    '本地链接不存在',
+  )
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

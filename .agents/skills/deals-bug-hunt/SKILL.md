@@ -19,7 +19,7 @@ whenToUse: User asks to 抓 bug、探索性测试、只报 bug 先不修、做 b
 - **并行探索**：用 `subagent`（或用户明确要求大扇出时的 `workflow`）按表面分派。每个子任务只读、不改仓库；临时数据用独立 `/tmp/...` 前缀；回来时交“精确命令或脚本 + 实际输出 + 预期合同 + 来源分类”。不要只交口头猜测。
 - **运行时事实**：DSH 结构/工具/插件事实先加载 `dsh-doc`；用 `cordis_inspect` 只读查工具、服务、事件、Config、Slot 与主题，不拿记忆当 API。安装/挂载事实用 `plugin_manager` 的只读查询或隔离探针；不要为查事实改 profile。
 - **真实页面**：默认用隔离 harness。`pnpm probe:page` 是 demo 正常路径回归；换个数据目录或缺失/空/失败状态用 `pnpm probe:page:inspect`，它不用 demo 假设、打印页面文本、可截图和模拟离线刷新。需要人工视觉、键盘或桌面应用判断时，才考虑加载 `computer-use` 后使用 `cua_run_code`，并遵守其权限与前台说明。
-- **可复现反馈环优先**：借 DSH `diagnosing-bugs` 的 Phase 1：每个候选 bug 要有一条**能红、确定、快、agent 可独立运行**的命令；无法做到就把边界与缺什么写清楚，不要直接猜根因。引擎/工具边界用直接导入 TS 的临时脚本；预防/回归测试的永久守卫等进入修复阶段（见 [deals-tdd-bdd](../deals-tdd-bdd/SKILL.md)）再加。
+- **可复现反馈环优先**：借 DSH `diagnosing-bugs` 的 Phase 1：每个候选 bug 要有一条**能红、确定、快、agent 可独立运行**的复现；确定性缺陷优先在所属测试文件加 `knownBug('BUG-NNN', { expectError }, fn)`（`tests/helpers/xfail.ts`，修好自动 `XPASS` 催转正）；跨边界缺陷用参数化 `probes/` 命令写在卡内 `## 复现`；禁止创建 `tests/repro/` 或 `_repro/` 临时目录。
 - **流程证据**：归档卡验收、文档/生成物、发布 README、计数漂移用验收/流程审计，不要把它混同为真实页面测试。性能/卡顿才用 `inspector-trace`；查资料用 `research`。
 
 ## 3. 报：用缺陷通道工具
@@ -40,13 +40,13 @@ whenToUse: User asks to 抓 bug、探索性测试、只报 bug 先不修、做 b
 ```sh
 pnpm bug:new --title "一句话标题" --severity P2 --source contract \
   --how "怎么抓到的" --body-file /tmp/bug-body.md \
-  --repro-file /tmp/repro-loop.ts --slug short-english-slug
+  --slug short-english-slug
 ```
 
 - `--body-file` 从 `## 症状` 开始写后续分节；或给 `--symptom` 生成最小 `## 症状`/`## 复现`（缺的上下文后续补）。
-- `--repro-file` 把临时复现脚本复制到 `tests/repro/<BUG-ID>/` 并在卡内链接，防 `/tmp` 丢失。
+- `--repro-file` 已于 2026-12-22 退役（零 `tests/repro/` 架构）：确定性缺陷在所属正式测试文件用 `knownBug('BUG-NNN', ...)`（随 `pnpm test` 运行且进 `tsc`）；跨边界缺陷写参数化探针命令。
 - 同一活跃标题默认拒绝新建，相近标题会打印候选；确属新缺陷才加 `--force`。已归档旧卡相同标题会提示复发引用。
-- 创建后 `pnpm bug:index` 可重建索引；`pnpm bug:stats` / `pnpm bug:stats --all --json` 看来源分布；最后跑 `pnpm backlog:verify`（或 `pnpm check`）。
+- 创建后 `pnpm bug:index` 可重建索引；`pnpm bug:stats` / `pnpm bug:stats --all --json` 看来源分布与 `reproHealth` 水位；最后跑 `pnpm backlog:verify`（或 `pnpm check`）。
 
 ## 4. 不要做
 

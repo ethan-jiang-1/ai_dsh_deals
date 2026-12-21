@@ -102,8 +102,9 @@ pnpm build                     # 编译插件与探针的 lib/ 构建产物（gi
 pnpm test                      # 先 build，再跑引擎/工具/客户端/门禁测试（Node 内置运行器）
 pnpm verify                    # 布局、YAML patch、preset、skills 源目录、locale、图标、链接、notes、backlog
 pnpm check                     # typecheck + test + verify + gate-negative
-pnpm check:full                # check + probe:harness + probe:page + probe:page:states + probe:v2 + probe:overlay + probe:schedule + probe:dist
+pnpm check:full                # check + probe:dsh-contract + probe:harness + probe:page + probe:page:states + probe:v2 + probe:overlay + probe:schedule + probe:dist
 pnpm notes:verify              # Agent Note 格式门禁
+pnpm probe:dsh-contract        # 零 Chrome 真 DSH snapshotJsonValue() 工具输出契约探针
 pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset + 真实 deals agent 工具可见性
 pnpm probe:schedule            # 隔离 DSH_HOME：创建专用 deals 会话 + 三条周提醒、核对下次时间并删除
 pnpm probe:page                # 隔离 harness + 临时 Chrome profile 的页面渲染探针
@@ -112,9 +113,11 @@ pnpm probe:page --url '<URL>' --screenshot-dir <目录>  # 同上并保存 01-ho
 pnpm probe:firefox-link --url '<URL>' --screenshot-dir <目录>  # Firefox：chat-like 链接点击停在 403 forbidden，直开同一 URL 到达首屏（端到端取证）
 pnpm probe:page:states         # 非 demo 状态门：missing-opportunities / empty-dir / missing-quotes / imperfect-reality 的真实页面 fixture
 pnpm probe:page:inspect --fixture missing-quotes  # 真实页面状态探索（fixture/自定义 data dir/离线刷新）
-pnpm bug:new --title ... --severity P2 --source contract --how ... --symptom ...  # 建缺陷卡并更新索引
+pnpm bench                     # Track B 大规模墙钟基准（2k 商机 / 1k 报价 / 200 L1 / 500 行 xlsx）
+pnpm bug:new --title ... --severity P2 --source contract --how ... --symptom ...  # 建缺陷卡并更新索引（--repro-file 已退役）
+pnpm bug:archive <BUG-ID>      # 校验无残留 knownBug()、git mv 归档并刷新双索引
 pnpm bug:index                 # 重建 _backlog/bugs/README.md 的活跃索引与来源计数
-pnpm bug:stats                 # 按来源/严重级/状态汇总 bug
+pnpm bug:stats                 # 按来源/严重级/状态与 reproHealth 水位汇总 bug
 pnpm backlog:verify            # 只检查 backlog
 node tools/demo.ts --asOf 2026-12-17   # 在演示数据上打印三问
 node tools/export-overlay.ts --help    # 生成管理员级 DSH overlay YAML 与 readonly-guard-policy.json（只读、禁明文密钥）

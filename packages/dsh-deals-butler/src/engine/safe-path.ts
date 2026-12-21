@@ -1,5 +1,5 @@
-import { realpathSync } from 'node:fs'
-import { realpath } from 'node:fs/promises'
+import { lstatSync, realpathSync } from 'node:fs'
+import { lstat, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
@@ -68,6 +68,15 @@ export async function confineToDirectory(baseDir: any, requested: any) {
       real = await realpath(current)
     } catch (error) {
       if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+        try {
+          if ((await lstat(current)).isSymbolicLink()) {
+            throw new Error('路径经符号链接指向允许目录之外')
+          }
+        } catch (statError) {
+          if (!(statError && typeof statError === 'object' && (statError as any).code === 'ENOENT')) {
+            throw statError
+          }
+        }
         const parent = dirname(current)
         if (parent === current) throw new Error('路径不在允许的目录内')
         current = parent
@@ -134,6 +143,15 @@ export function confineToDirectorySync(baseDir: any, requested: any) {
       real = realpathSync.native(current)
     } catch (error) {
       if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+        try {
+          if (lstatSync(current).isSymbolicLink()) {
+            throw new Error('路径经符号链接指向允许目录之外')
+          }
+        } catch (statError) {
+          if (!(statError && typeof statError === 'object' && (statError as any).code === 'ENOENT')) {
+            throw statError
+          }
+        }
         const parent = dirname(current)
         if (parent === current) throw new Error('路径不在允许的目录内')
         current = parent

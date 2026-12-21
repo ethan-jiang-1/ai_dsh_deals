@@ -54,6 +54,6 @@
   "docs/design/DATA-CONTRACT.md": "6c5766005e263bc6829f7db17683b0841fb027d2a58de424dbad5efd71af3c6a",
   "docs/design/EVIDENCE.md": "00bc44957c8ba9215ec4c5ea057798901e9a970276952cfbce63d522fe3f5cb0",
   "docs/design/ARCHITECTURE.md": "3023964e8038ff92b2f7db5740c3844ad7650ba7f6b1ad75bb688d58d48b44c8",
-  "docs/operations/OPERATIONS.md": "6edf3ad549196fd4b56f44f16b91149963e341f26a7c04bf8ea3c2060859e4de"
+  "docs/operations/OPERATIONS.md": "76e78d9d3a405e55b71064ca831ea4c6b2e447ec145231d2bb07b2c378515b0c"
 }
 ```

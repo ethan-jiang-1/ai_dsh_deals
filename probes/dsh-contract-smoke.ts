@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+/**
+ * Fast L2 real-DSH tool output contract probe (zero Chrome, zero hardcoded paths).
+ *
+ * Loads the REAL installed `@deepseek-ai/dsh` `snapshotJsonValue()` oracle and
+ * verifies every tool registered by `registerTools()` emits lossless-JSON tool
+ * values and bounded lossless-JSON presentationMeta.
+ *
+ *   pnpm probe:dsh-contract
+ */
+import assert from 'node:assert/strict'
+import { cpSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { registerTools } from '../packages/dsh-deals-butler/src/tools/tooling.ts'
+import { MAX_CANVAS_META_BYTES } from '../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
+import { loadDshSnapshotJsonValue, REPO_ROOT } from './runtime-fixture.ts'
+
+const VALID_ARGS: Record<string, Record<string, unknown>> = {
+  deals_scan: {},
+  deals_overview: { asOf: '2026-12-17' },
+  deals_health: { asOf: '2026-12-17' },
+  deals_quote: { asOf: '2026-12-17' },
+  deals_snapshot: { asOf: '2026-12-22' },
+  deals_analyze_deal: {
+    asOf: '2026-12-21',
+    dealId: 'DSH-PROBE-EPC-01',
+    title: '真实 DSH 输出契约探针单',
+    customer: '测试客户',
+    archetypeId: 'trade-epc',
+    tradeEpc: {
+      quoteAmountCents: 1_200_000_000,
+      vatRateBps: 1300,
+      bomCostCents: 1_000_000_000,
+      bomVatRateBps: 1300,
+      logisticsAndInstallCents: 20_000_000,
+      logisticsVatRateBps: 600,
+      surchargeRateBps: 1200,
+      rebateRateBps: 400,
+      rebateLocked: false,
+      customerAdvanceBps: 1000,
+      retentionBps: 2000,
+      upstreamPrepayBps: 8000,
+      supplierPayDays: 30,
+      customerPayDays: 180,
+      retentionExtraDays: 60,
+      annualCapitalRateBps: 600,
+      floorNetMarginBps: 600,
+      targetNetMarginBps: 1200,
+      peakCashCapCents: 500_000_000,
+    },
+    unknowns: [],
+    evidence: [],
+  },
+}
+
+async function main() {
+  const snapshotJsonValue = await loadDshSnapshotJsonValue()
+  if (!snapshotJsonValue) {
+    throw new Error('无法加载本机 DSH 的 dsh-util-values snapshotJsonValue；确认 dsh 已安装并在 PATH 中')
+  }
+
+  // Self-check mutation: prove the real DSH oracle rejects hidden own properties (BUG-092 shape).
+  const mutated: Record<string, unknown> = { ok: true }
+  Object.defineProperty(mutated, '_hidden', { value: 1, enumerable: false })
+  assert.equal(snapshotJsonValue(mutated), undefined, 'DSH snapshotJsonValue self-check failed to reject non-enumerable key')
+
+  const workspace = mkdtempSync(join(tmpdir(), 'deals-dsh-contract-'))
+  try {
+    cpSync(join(REPO_ROOT, 'deals-workspace', '生意管家'), join(workspace, '生意管家'), { recursive: true })
+    const tools: any[] = []
+    registerTools({
+      tools: {
+        register(tool: any) { tools.push(tool); return () => {} },
+        guard() { return () => {} },
+      },
+      workingDirectory: {
+        async ensure() { return workspace },
+        get() { return workspace },
+      },
+    }, {})
+
+    for (const tool of tools) {
+      const args = VALID_ARGS[tool.name]
+      if (!args) throw new Error(`dsh-contract-smoke: tool ${tool.name} missing from VALID_ARGS`)
+      const value = await tool.execute(args, { agent: {}, callId: `probe_${tool.name}`, signal: new AbortController().signal })
+      const snapshot = snapshotJsonValue(value)
+      if (snapshot === undefined) {
+        throw new Error(`dsh-contract-smoke: ${tool.name} execute() value rejected by real DSH snapshotJsonValue()`)
+      }
+      const rendered = tool.output.render(args, snapshot)
+      if (!Array.isArray(rendered) || rendered.length === 0) {
+        throw new Error(`dsh-contract-smoke: ${tool.name} render() returned empty output on detached snapshot`)
+      }
+      if (typeof tool.output.presentationMeta === 'function') {
+        const meta = tool.output.presentationMeta(args, snapshot)
+        if (snapshotJsonValue(meta) === undefined) {
+          throw new Error(`dsh-contract-smoke: ${tool.name} presentationMeta rejected by real DSH snapshotJsonValue()`)
+        }
+        const cap = tool.name === 'deals_analyze_deal' ? MAX_CANVAS_META_BYTES : 32_768
+        const bytes = Buffer.byteLength(JSON.stringify(meta), 'utf8')
+        if (bytes > cap) {
+          throw new Error(`dsh-contract-smoke: ${tool.name} presentationMeta ${bytes} bytes > ${cap}`)
+        }
+      }
+    }
+    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) passed real DSH snapshotJsonValue() (self-check mutation rejected)`)
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+}
+
+main().catch((error) => {
+  console.error(`dsh-contract-smoke: failed — ${error instanceof Error ? error.message : String(error)}`)
+  process.exitCode = 1
+})

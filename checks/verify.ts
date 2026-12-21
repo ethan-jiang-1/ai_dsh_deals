@@ -14,6 +14,7 @@ import { verifyBacklog } from './backlog.ts'
 import { verifyContractTestMap } from './contract-map.ts'
 import { verifyTrackedHygiene } from './hygiene.ts'
 import { moduleSpecifiers } from './module-specifiers.ts'
+import { verifyTestArchitecture } from './test-architecture.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUNDLE = join(ROOT, 'packages', 'dsh-deals-butler')
@@ -461,9 +462,11 @@ function checkEdges() {
 }
 
 function checkTypeScriptOnly() {
-  const sourceDirs = ['packages', 'tests', 'checks', 'tools', 'probes']
+  const sourceDirs = ['packages', 'tests', 'checks', 'tools', 'probes', 'benchmarks']
   for (const dir of sourceDirs) {
-    for (const file of walk(join(ROOT, dir), (candidate: any) => /\.(?:js|mjs|cjs|jsx)$/.test(candidate), [])) {
+    const abs = join(ROOT, dir)
+    if (!existsSync(abs)) continue
+    for (const file of walk(abs, (candidate: any) => /\.(?:js|mjs|cjs|jsx)$/.test(candidate), [])) {
       fail(`项目只接受 TypeScript 源文件；发现遗留 JavaScript：${relative(ROOT, file)}`)
     }
   }
@@ -507,7 +510,7 @@ const TYPED_TEST_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:unit|contract|client|host
 function checkTestNaming() {
   for (const file of walk(join(ROOT, 'tests'), (candidate: any) => /\.[cm]?tsx?$/.test(candidate), [])) {
     const relativeFile = relative(ROOT, file).replaceAll('\\', '/')
-    if (relativeFile.startsWith('tests/helpers/') || relativeFile.startsWith('tests/repro/')) continue
+    if (relativeFile.startsWith('tests/helpers/')) continue
     if (!relativeFile.endsWith('.test.ts')) {
       const name = relativeFile.split('/').at(-1) ?? relativeFile
       const looksLikeTest = /\.(?:spec|test)\.(?:[cm]?ts|tsx)$/.test(name)
@@ -557,7 +560,7 @@ function checkLayout() {
   for (const dir of ['packages', 'deals-workspace', 'docs', 'notes', '_backlog', 'checks', 'tests', 'probes', 'tools', 'runtime', '.agents/skills']) {
     if (!isDir(join(ROOT, dir))) fail(`布局缺少目录 ${dir}/`)
   }
-  for (const legacy of ['packages/dsh-deals-butler/index.js', 'packages/dsh-deals-butler/client.js', 'packages/dsh-deals-butler/tools.js', 'packages/dsh-deals-butler/skills', 'examples', 'scripts', 'docs/PRODUCT.md', 'docs/ARCHITECTURE.md', 'docs/DATA-CONTRACT.md', 'docs/EVIDENCE.md', 'docs/OPERATIONS.md', 'docs/ROADMAP.md', 'docs/VERIFICATION.md', 'GLOSSARY.md']) {
+  for (const legacy of ['packages/dsh-deals-butler/index.js', 'packages/dsh-deals-butler/client.js', 'packages/dsh-deals-butler/tools.js', 'packages/dsh-deals-butler/skills', 'examples', 'scripts', 'docs/PRODUCT.md', 'docs/ARCHITECTURE.md', 'docs/DATA-CONTRACT.md', 'docs/EVIDENCE.md', 'docs/OPERATIONS.md', 'docs/ROADMAP.md', 'docs/VERIFICATION.md', 'GLOSSARY.md', 'tests/repro', '_backlog/repro', '_backlog/bugs/_repro']) {
     if (existsSync(join(ROOT, legacy))) fail(`已迁移的旧路径不应保留：${legacy}`)
   }
 }
@@ -680,6 +683,8 @@ function checkLinks() {
       const target = resolve(dirname(file), clean)
       const relSource = relative(ROOT, file).replaceAll('\\', '/')
       const relTarget = relative(ROOT, target).replaceAll('\\', '/')
+      // Historical archived cards/retros may reference retired tests/repro/ files;
+      // archived history is immutable. Non-archived files must never link there.
       if (relSource.startsWith('_backlog/_archived/') && (relTarget === 'tests/repro' || relTarget.startsWith('tests/repro/'))) continue
       if (!existsSync(target)) fail(`${relative(ROOT, file)}: 本地链接不存在：${clean}`)
     }
@@ -707,11 +712,13 @@ const hygiene = verifyTrackedHygiene({ root: ROOT })
 problems.push(...hygiene.problems)
 const trace = verifyContractTestMap(ROOT)
 problems.push(...trace.problems)
+const testArch = verifyTestArchitecture(ROOT)
+problems.push(...testArch.problems)
 
 if (problems.length > 0) {
   for (const message of problems) console.error(`✗ ${message}`)
   console.error(`verify: ${problems.length} problem(s)`)
   process.exitCode = 1
 } else {
-  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows)`)
+  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows, xfail ${testArch.xfailCount}, repro-dirs ${testArch.forbiddenReproDirs.length})`)
 }

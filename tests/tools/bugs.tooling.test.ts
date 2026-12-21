@@ -4,17 +4,21 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { bugStats, createBug, refreshBugIndex, slugifyTitle, titleSimilarity } from '../../tools/bugs.ts'
+import { archiveBug, bugStats, createBug, refreshBugIndex, slugifyTitle, titleSimilarity } from '../../tools/bugs.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const README = readFileSync(join(REPO_ROOT, '_backlog', 'bugs', 'README.md'), 'utf8')
+const FIXED_README = '# fixed_bugs\n\n| 卡 | 标题 | 日期 |\n|---|---|---|\n'
+const SUSPENDED_README = '# suspended_bugs\n\n| 卡 | 迁入原因 | 日期 |\n|---|---|---|\n| （空） | | |\n'
 
 function fixtureRoot() {
   const root = mkdtempSync(join(tmpdir(), 'deals-bugs-tool-'))
-  for (const dir of ['_backlog/bugs', '_backlog/_archived/fixed_bugs', '_backlog/_archived/suspended_bugs']) {
+  for (const dir of ['_backlog/bugs', '_backlog/_archived/fixed_bugs', '_backlog/_archived/suspended_bugs', 'tests/engine']) {
     mkdirSync(join(root, dir), { recursive: true })
   }
   writeFileSync(join(root, '_backlog', 'bugs', 'README.md'), README)
+  writeFileSync(join(root, '_backlog', '_archived', 'fixed_bugs', 'README.md'), FIXED_README)
+  writeFileSync(join(root, '_backlog', '_archived', 'suspended_bugs', 'README.md'), SUSPENDED_README)
   return root
 }
 
@@ -95,12 +99,12 @@ test('bug tool accepts a full body file and normalizes its slug/title', () => {
   }
 })
 
-test('bug tool stores repro files durably with relative links in the card', () => {
+test('bug tool rejects retired --repro-file option', () => {
   const root = fixtureRoot()
   try {
     const script = join(root, 'repro-one.ts')
     writeFileSync(script, 'console.log("red loop")\n')
-    const result = createBug({
+    assert.throws(() => createBug({
       title: 'Repro file bug',
       severity: 'P2',
       source: 'contract',
@@ -108,10 +112,76 @@ test('bug tool stores repro files durably with relative links in the card', () =
       symptom: '错误结果',
       slug: 'repro-file-bug',
       'repro-file': script,
+    }, root), /--repro-file 已退役/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('archiveBug moves fixed cards, refuses leftover knownBug(), and updates suspended placeholder row', () => {
+  const root = fixtureRoot()
+  try {
+    const created = createBug({
+      title: 'Fixable bug',
+      severity: 'P2',
+      source: 'contract',
+      how: 'contract check',
+      symptom: 'wrong output',
+      slug: 'fixable-bug',
     }, root)
-    const copied = join(root, 'tests', 'repro', 'BUG-001', 'repro-one.ts')
-    assert.equal(readFileSync(copied, 'utf8'), 'console.log("red loop")\n')
-    assert.match(readFileSync(result.file, 'utf8'), /## 复现文件\n\n- \[repro-one\.ts\]\(\.\.\/\.\.\/tests\/repro\/BUG-001\/repro-one\.ts\)/)
+    const testFile = join(root, 'tests', 'engine', 'sample.contract.test.ts')
+    writeFileSync(testFile, "knownBug('BUG-001', () => { throw new Error('boom') })\n")
+    writeFileSync(
+      created.file,
+      [
+        '---',
+        'status: 已修',
+        'severity: P2',
+        'opened: 2026-12-22',
+        'source: contract',
+        '---',
+        '',
+        '# BUG-001：Fixable bug',
+        '',
+        '> 严重级别：P2｜发现：2026-12-22｜状态：已修',
+        '',
+        '审查：通过 — test',
+        '',
+        '```json fix-evidence',
+        '{"changes":["a.ts"],"red":{"command":"cmd","exit":1},"green":{"command":"cmd","exit":0},"guard":{"path":"a.ts"}}',
+        '```',
+        '',
+      ].join('\n'),
+    )
+    assert.equal(bugStats(root).reproHealth.xfailCount, 1)
+    assert.throws(() => archiveBug({ id: 'BUG-001', to: 'fixed', date: '2026-12-22' }, root), /仍有未转正的 knownBug/)
+
+    // Promote knownBug() out of the test file and archive cleanly.
+    writeFileSync(testFile, "test('fixed', () => {})\n")
+    const archived = archiveBug({ id: 'BUG-001', to: 'fixed', date: '2026-12-22' }, root)
+    assert.equal(archived.to, '_backlog/_archived/fixed_bugs/BUG-001-fixable-bug.md')
+    assert.match(readFileSync(join(root, '_backlog/_archived/fixed_bugs/README.md'), 'utf8'), /\[BUG-001\]\(BUG-001-fixable-bug\.md\)/)
+    assert.equal(readFileSync(join(root, '_backlog/bugs/README.md'), 'utf8').includes('BUG-001-fixable-bug.md'), false)
+
+    // Suspended bug replaces placeholder row.
+    const susp = createBug({
+      title: 'Deferred bug',
+      severity: 'P2',
+      source: 'audit',
+      how: 'audit',
+      symptom: 'minor drift',
+      slug: 'deferred-bug',
+    }, root)
+    writeFileSync(
+      susp.file,
+      readFileSync(susp.file, 'utf8').replace('status: 排查中', 'status: 待修').replace('状态：排查中', '状态：待修'),
+    )
+    archiveBug({ id: 'BUG-002', to: 'suspended', reason: '等待上游修复', date: '2026-12-22' }, root)
+    const suspReadme = readFileSync(join(root, '_backlog/_archived/suspended_bugs/README.md'), 'utf8')
+    assert.equal(suspReadme.includes('（空）'), false)
+    assert.match(suspReadme, /\[BUG-002\]\(BUG-002-deferred-bug\.md\) \| 等待上游修复 \| 2026-12-22/)
+    assert.equal(bugStats(root).reproHealth.xfailCount, 0)
+    assert.deepEqual(bugStats(root).reproHealth.forbiddenReproDirs, [])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -158,6 +228,29 @@ test('refreshBugIndex regenerates the active table from card files', () => {
     const result = refreshBugIndex(root)
     assert.equal(result.count, 1)
     assert.match(readFileSync(readmePath, 'utf8'), /\| \[BUG-001\]\(BUG-001-first\.md\) \| P2 \| toolchain \| First \| 排查中 \|/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('refreshBugIndex escapes bug-index end marker comments in titles (BUG-083)', () => {
+  const root = fixtureRoot()
+  try {
+    createBug({
+      title: '注入测试 <!-- bug-index:end --> 后缀',
+      severity: 'P2',
+      source: 'toolchain',
+      how: '工具链自测',
+      symptom: 'marker injection',
+      slug: 'marker-injection',
+    }, root)
+    const readmePath = join(root, '_backlog', 'bugs', 'README.md')
+    const first = readFileSync(readmePath, 'utf8')
+    assert.equal(first.includes('注入测试 <!-- bug-index:end -->'), false)
+    assert.match(first, /&lt;!-- bug-index:end --&gt;/)
+    const second = refreshBugIndex(root)
+    assert.equal(second.count, 1)
+    assert.equal(readFileSync(readmePath, 'utf8'), first)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

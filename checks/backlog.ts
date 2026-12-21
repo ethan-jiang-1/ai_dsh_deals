@@ -482,7 +482,13 @@ function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates:
   }
 }
 
-function fixEvidence(text: any) {
+const LEGACY_RETIRED_REPRO_GUARD_BUG_IDS = new Set([
+  'BUG-066',
+  'BUG-078', 'BUG-079', 'BUG-080', 'BUG-081', 'BUG-082', 'BUG-083', 'BUG-084', 'BUG-085',
+  'BUG-087', 'BUG-088', 'BUG-089', 'BUG-090', 'BUG-091',
+])
+
+function fixEvidence(text: any, options: { isArchived?: boolean; bugId?: string } = {}) {
   const match = /```json\s+fix-evidence\s*\n([\s\S]*?)\n```/.exec(normalizeText(text))
   if (match === null) return { error: '缺少 json fix-evidence 代码块' }
   try {
@@ -502,7 +508,13 @@ function fixEvidence(text: any) {
     const guard = value.guard
     if (!guard || typeof guard !== 'object') return { error: 'fix-evidence.guard 缺失' }
     if (typeof guard.path === 'string' && guard.path.length > 0) {
-      if (!existsSync(resolve(REPO_ROOT, guard.path))) return { error: `fix-evidence.guard.path 不存在：${guard.path}` }
+      const retiredLegacyGuard = options.isArchived === true
+        && typeof options.bugId === 'string'
+        && LEGACY_RETIRED_REPRO_GUARD_BUG_IDS.has(options.bugId)
+        && (guard.path === 'tests/repro' || guard.path.startsWith('tests/repro/'))
+      if (!retiredLegacyGuard && !existsSync(resolve(REPO_ROOT, guard.path))) {
+        return { error: `fix-evidence.guard.path 不存在：${guard.path}` }
+      }
     } else if (typeof guard.notMechanizable === 'string' && typeof guard.trigger === 'string'
       && guard.notMechanizable.length > 0 && guard.trigger.length > 0) {
       // A documented non-mechanizable guard is acceptable.
@@ -607,7 +619,7 @@ function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: a
   }
   if (['修复落地', '已修'].includes(status ?? '')) {
     if (!(sectionOf(text, '修复落地') ?? '').trim()) problem(`${status} 需要非空的 ## 修复落地`)
-    const evidence = fixEvidence(text)
+    const evidence = fixEvidence(text, { isArchived: shelfName.startsWith('_archived/'), bugId: match ? `BUG-${match[1]}` : '' })
     if (evidence.error) problem(evidence.error)
   }
   if (status === '已修' && !reviewRecorded(text)) {
@@ -730,6 +742,8 @@ function verifyLinks(backlogDir: any, summary: any) {
     for (const target of markdownLinkTargets(text, file)) {
       const relTarget = relative(summary.root, target).replaceAll('\\', '/')
       if (relTarget.split('/').includes('_dist')) continue
+      // Archived cards/retros are immutable history; allow retired tests/repro/
+      // references there while rejecting them everywhere in active backlog.
       if (relSource.startsWith('_backlog/_archived/') && (relTarget === 'tests/repro' || relTarget.startsWith('tests/repro/'))) continue
       if (!existsSync(target)) {
         summary.problems.push(`${relSource}: 本地链接目标不存在：${relTarget}`)

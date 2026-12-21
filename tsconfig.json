@@ -23,7 +23,8 @@
     "tests/**/*.ts",
     "tools/**/*.ts",
     "checks/**/*.ts",
-    "probes/**/*.ts"
+    "probes/**/*.ts",
+    "benchmarks/**/*.ts"
   ],
   "exclude": [
     "node_modules",
@@ -32,7 +33,6 @@
     "probes/schedule-probe/lib",
     "_dist",
     "runtime",
-    "tests/repro",
     ".pnpm-store"
   ]
 }

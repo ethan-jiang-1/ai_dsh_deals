@@ -937,7 +937,8 @@ export function createConnectorOverlayStore(fusionStore: any) {
                         ? ('enabled' as const)
                         : ('installed' as const)
                     if (bundleStatus === 'missing') {
-                      return { ...item, bundleStatus }
+                      sourceToggleOverrides.delete(item.id)
+                      return { ...item, bundleStatus, phase: 'disconnected' as const, enabledForTurn: false }
                     }
                     const phase: ConnectorPhase = bundleStatus === 'enabled' ? 'connected' : 'disconnected'
                     const enabledForTurn = sourceToggleOverrides.has(item.id)
@@ -1121,6 +1122,12 @@ export function createConnectorOverlayStore(fusionStore: any) {
     async toggleOfficialConnectLive(id: string, packageName?: string): Promise<{ ok: boolean; reason?: string }> {
       const target = state.official.find((c) => c.id === id)
       if (!target) return { ok: false, reason: 'unknown connector id' }
+      if (target.bundleStatus === 'missing' && packageName === undefined) {
+        const reason = `${target.packageName || id} 尚未安装（missing），无法切换连接状态`
+        state = { ...state, rpcError: reason }
+        emit()
+        return { ok: false, reason }
+      }
       const pkg = packageName ?? target.packageName
       const pm = remoteServices.pluginManager
       const nextEnabled = target.phase !== 'connected'
@@ -1543,7 +1550,9 @@ export function createConnectorOverlayStore(fusionStore: any) {
     },
     toggleSourceForTurn(id: string) {
       const cur = state.official.find((c) => c.id === id) ?? state.custom.find((c) => c.id === id)
-      sourceToggleOverrides.set(id, !(cur?.enabledForTurn ?? false))
+      if (!cur) return
+      if ('bundleStatus' in cur && cur.bundleStatus === 'missing' && !cur.enabledForTurn) return
+      sourceToggleOverrides.set(id, !cur.enabledForTurn)
       state = {
         ...state,
         official: state.official.map((c) => (c.id === id ? { ...c, enabledForTurn: !c.enabledForTurn } : c)),
