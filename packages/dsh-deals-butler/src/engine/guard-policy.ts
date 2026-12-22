@@ -42,6 +42,8 @@ const WRITE_VERB_LIST = [
   'publish', 'dispatch', 'broadcast', 'notify', 'comment', 'assign', 'commit', 'merge',
   'purge', 'wipe', 'destroy', 'reset', 'lock', 'unlock', 'schedule', 'book', 'reserve',
   'charge', 'bill', 'invoice',
+  // BUG-159: lifecycle / approval / ownership write verbs
+  'mark', 'complete', 'enable', 'disable', 'accept', 'renew', 'confirm', 'claim',
 ] as const
 const WRITE_VERB_PATTERN = new RegExp(`(?:^|[._\\-\\/:])(?:re|un|over|de|v\\d+)?(?:${WRITE_VERB_LIST.join('|')})(?:$|[._\\-\\/:])`, 'i')
 const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/

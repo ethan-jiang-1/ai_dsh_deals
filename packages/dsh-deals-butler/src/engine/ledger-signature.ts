@@ -8,10 +8,11 @@
  * out-of-sandbox files.
  */
 import { createHash } from 'node:crypto'
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, posix, resolve } from 'node:path'
 import { isPathInside } from './safe-path.ts'
 import { MAX_REMOTE_CACHE_FILE_BYTES, parseRemoteFrontmatter } from './remote-cache.ts'
+import { quarterOfDate } from './dates.ts'
 
 const SIGNATURE_FILES = [
   '规则.json',
@@ -61,24 +62,41 @@ function hasSymlinkComponent(rootDir: string, relPath: string): boolean {
 }
 
 function hashContainedFile(hash: ReturnType<typeof createHash>, rootDir: string, realRoot: string, rel: string): void {
-  if (hasSymlinkComponent(rootDir, rel)) return
   const abs = resolve(rootDir, rel)
   try {
-    const lst = lstatSync(abs)
-    if (!lst.isFile() || lst.isSymbolicLink()) return
     const realFile = realpathSync(abs)
     if (!isPathInside(realRoot, realFile)) return
-    hash.update(`file=${rel}\0size=${lst.size}\0`)
-    if (lst.size <= 2 * 1024 * 1024) {
-      const body = readFileSync(realFile)
-      hash.update(body)
-    } else {
-      hash.update(`mtime=${lst.mtimeMs}`)
-    }
+    const info = statSync(realFile)
+    if (!info.isFile()) return
+    // In-root symlinks are allowed (loadTable reads them too); out-of-root
+    // links were rejected above. Always hash content: legal tables reach 5 MiB
+    // and a same-size edit with a restored mtime must still change the signature.
+    const body = readFileSync(realFile)
+    hash.update(`file=${rel}\0size=${info.size}\0`)
+    hash.update(body)
     hash.update('\n')
   } catch {
     // Missing or unreadable optional file — skip cleanly without probing outside root
   }
+}
+
+const SNAPSHOT_DIR = '快照'
+
+function collectSnapshotFiles(rootDir: string, realRoot: string): string[] {
+  let realDir: string
+  try {
+    realDir = realpathSync(resolve(rootDir, SNAPSHOT_DIR))
+  } catch {
+    return []
+  }
+  if (!isPathInside(realRoot, realDir)) return []
+  let names: string[]
+  try {
+    names = readdirSync(realDir).filter((name) => name.endsWith('.json')).sort()
+  } catch {
+    return []
+  }
+  return names.map((name) => posix.join(SNAPSHOT_DIR, name))
 }
 
 function collectRemoteL1Files(rootDir: string, realRoot: string): string[] {
@@ -142,7 +160,17 @@ export function computeLedgerSignature(
   meta: { asOf?: string; quarter?: string } = {},
 ): string {
   const hash = createHash('sha256')
-  hash.update(`v1\0asOf=${String(meta.asOf ?? '')}\0quarter=${String(meta.quarter ?? '')}\n`)
+  // The quarter component is the asOf quarter, the same basis the Host snapshot
+  // uses when ?quarter is omitted. Explicit-quarter queries must not look like a
+  // changed ledger: for a valid asOf, quarterOfDate(asOf) always wins; only an
+  // invalid/absent asOf falls back to the caller-supplied quarter.
+  let quarter = String(meta.quarter ?? '')
+  try {
+    quarter = quarterOfDate(meta.asOf).label
+  } catch {
+    // keep the supplied quarter when asOf is not a valid date
+  }
+  hash.update(`v1\0asOf=${String(meta.asOf ?? '')}\0quarter=${quarter}\n`)
   let realRoot: string
   try {
     realRoot = realpathSync(dataDir)
@@ -153,6 +181,9 @@ export function computeLedgerSignature(
     hashContainedFile(hash, dataDir, realRoot, rel)
   }
   for (const rel of collectRemoteL1Files(dataDir, realRoot)) {
+    hashContainedFile(hash, dataDir, realRoot, rel)
+  }
+  for (const rel of collectSnapshotFiles(dataDir, realRoot)) {
     hashContainedFile(hash, dataDir, realRoot, rel)
   }
   return hash.digest('hex').slice(0, 16)

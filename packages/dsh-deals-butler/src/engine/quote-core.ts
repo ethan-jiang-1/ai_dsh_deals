@@ -625,7 +625,15 @@ export function evaluateQuoteSandbox(
   const priceDeltaCents = BigInt(simInput.quoteAmountCents) - BigInt(baseInput.quoteAmountCents)
 
   let historyStress: HistoryStressSummary | null = null
-  if (historyBaseline && historyBaseline.personDaysHundredths > 0) {
+  // A partial historyBaseline (e.g. only personDaysHundredths) must never reach BigInt(undefined):
+  // only run the stress guard when the fields it reads are complete, safe integers.
+  if (
+    historyBaseline
+    && Number.isSafeInteger(historyBaseline.personDaysHundredths)
+    && historyBaseline.personDaysHundredths > 0
+    && Number.isSafeInteger(historyBaseline.thresholdBps)
+    && historyBaseline.thresholdBps >= 0
+  ) {
     const devBps = mulDivRoundBig(
       BigInt(simInput.personDaysHundredths - historyBaseline.personDaysHundredths),
       10000n,

@@ -23,6 +23,7 @@ import {
   type DataSourceMappingSpec,
 } from './connector-mapping.ts'
 import { parseCsv } from './csv.ts'
+import { stripYamlInlineComment } from './values.ts'
 import { loadHybridIntakeConfig } from './data.ts'
 import { parseMoneyToCents } from './money.ts'
 import { isPathInside } from './safe-path.ts'
@@ -153,7 +154,7 @@ export function parseRemoteFrontmatter(rawText: string): { data: Record<string, 
     const colon = line.indexOf(':')
     if (colon === -1) continue
     const key = line.slice(0, colon).trim()
-    const value = line.slice(colon + 1).trim().replace(/^(['"])([\s\S]*)\1$/, '$2')
+    const value = stripYamlInlineComment(line.slice(colon + 1).trim()).replace(/^(['"])([\s\S]*)\1$/, '$2')
     if (key !== '') data[key] = value
   }
   return { data, body: lines.slice(end + 1).join('\n').trim() }

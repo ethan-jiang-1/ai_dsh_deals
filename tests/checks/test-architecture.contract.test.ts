@@ -100,3 +100,28 @@ test('verifyTestArchitecture rejects forbidden repro dirs, stale knownBug refere
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('verifyTestArchitecture detects expression-form and const-id knownBug bindings, and ignores quoted fixture text', () => {
+  const root = tempRepo()
+  try {
+    writeFileSync(
+      join(root, 'tests/engine/sample.contract.test.ts'),
+      [
+        "const BUG_ID = 'BUG-999'",
+        "const expression = knownBug('BUG-999', () => { throw new Error('boom') })",
+        "knownBug(BUG_ID, () => { throw new Error('boom') })",
+        "const fixture = \"knownBug('BUG-998', () => {})\"",
+        "knownBug(dynamicId, () => { throw new Error('boom') })",
+      ].join('\n'),
+    )
+    const result = verifyTestArchitecture(root)
+    assert.equal(result.xfailCount, 3)
+    assert.deepEqual(result.xfailBugIds, ['BUG-999'])
+    assert.deepEqual(result.staleXfailBugIds, ['BUG-999'])
+    assert.ok(result.problems.some((problem) => problem.includes('BUG-999') && problem.includes('不在活跃区')))
+    assert.ok(result.problems.some((problem) => problem.includes('无法静态解析')))
+    assert.equal(result.problems.some((problem) => problem.includes('BUG-998')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

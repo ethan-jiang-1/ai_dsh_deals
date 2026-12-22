@@ -70,11 +70,24 @@ export function tableEvidence(table: any, record: any, options: any = {}) {
     .filter((part: any) => !part.endsWith('='))
     .join('；')
   const isXlsx = table.format === 'xlsx'
+  const sourceHeaderOf = (header: any): any => {
+    if (Array.isArray(table.headers) && table.headers.includes(header)) return header
+    const key = canonicalField(header)
+    const mapped = key !== undefined && table.mappingColumns ? table.mappingColumns[key] : undefined
+    return typeof mapped === 'string' && mapped !== '' ? mapped : header
+  }
+  // Mapped tables cite source columns; include every mapped source column plus
+  // the requested canonical columns that exist as-is, in workbook column order.
+  const relevantHeaders = new Set<any>(headers.map(sourceHeaderOf))
+  if (table.mappingApplied && table.mappingColumns && typeof table.mappingColumns === 'object') {
+    for (const source of Object.values(table.mappingColumns)) {
+      if (typeof source === 'string' && source !== '') relevantHeaders.add(source)
+    }
+  }
   const columns = isXlsx
-    ? headers.map((header: any) => {
-      const index = Array.isArray(table.headers) ? table.headers.indexOf(header) : -1
-      return index === -1 ? '' : (table.columnLetters?.[index] ?? '')
-    }).filter((letter: any) => letter !== '')
+    ? (Array.isArray(table.headers) ? table.headers : [])
+        .map((header: any, index: number) => relevantHeaders.has(header) ? (table.columnLetters?.[index] ?? '') : '')
+        .filter((letter: any) => letter !== '')
     : undefined
   return {
     kind: 'table',

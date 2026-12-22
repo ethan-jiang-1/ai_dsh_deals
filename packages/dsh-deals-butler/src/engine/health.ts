@@ -63,6 +63,10 @@ async function evaluateStagnation({ opportunity, interactions, interactionTableR
   if (!interactionTableRead) {
     return risk('stagnation', '待核实', '没有读到互动态，无法判断实质接触是否停滞。', { confidence: '缺失' })
   }
+  const unattributed = interactions.filter((item: any) => item.errors.length > 0 && item.oppId === '')
+  if (unattributed.length > 0) {
+    return risk('stagnation', '待核实', `互动态有 ${unattributed.length} 行无法归属到商机（缺少商机ID），可能包含更晚的实质接触，无法判断是否停滞。`, { confidence: '缺失' })
+  }
   const own = interactions.filter((item: any) => item.oppId === opportunity.id)
   if (own.some((item: any) => item.errors.length > 0)) {
     return risk('stagnation', '待核实', '互动态中有本商机的记录无法解析（日期或商机ID）。', { confidence: '缺失' })
@@ -70,7 +74,8 @@ async function evaluateStagnation({ opportunity, interactions, interactionTableR
   if (own.some((item: any) => item.substantive === null)) {
     return risk('stagnation', '待核实', '互动态中有本商机的记录没有写明「是否实质」。', { confidence: '缺失' })
   }
-  const substantive = own.filter((item: any) => item.substantive === true && item.dateMs !== null && item.date <= asOf)
+  const asOfMs = parseIsoDate(asOf)
+  const substantive = own.filter((item: any) => item.substantive === true && item.dateMs !== null && asOfMs !== null && item.dateMs <= asOfMs)
   if (substantive.length === 0) {
     return risk('stagnation', '待核实', '互动态中没有本商机的实质接触记录。', { confidence: '缺失' })
   }
@@ -148,10 +153,11 @@ async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, s
   if (!signalsRead) {
     return risk('promiseBubble', '待核实', '没有读到信号表，无法比较承诺与事实进展。', { confidence: '缺失' })
   }
+  const asOfMs = parseIsoDate(asOf)
   const malformedPromise = malformedSignals.some((signal: any) => signal.type === '' || signal.type === '销售承诺')
   const malformedFact = malformedSignals.some((signal: any) => signal.type === '' || signal.type === '事实进展')
   const promises = signals
-    .filter((signal: any) => signal.oppId === opportunity.id && signal.type === '销售承诺' && signal.errors.length === 0 && signal.dateMs !== null && signal.date <= asOf)
+    .filter((signal: any) => signal.oppId === opportunity.id && signal.type === '销售承诺' && signal.errors.length === 0 && signal.dateMs !== null && asOfMs !== null && signal.dateMs <= asOfMs)
     .sort((a: any, b: any) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
   if (promises.length === 0) {
     if (malformedPromise) {
@@ -179,7 +185,8 @@ async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, s
       && signal.errors.length === 0
       && signal.dateMs !== null
       && signal.dateMs > promise.dateMs
-      && signal.date <= asOf)
+      && asOfMs !== null
+      && signal.dateMs <= asOfMs)
     .sort((a: any, b: any) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
   if (factsAfter.length > 0) {
     const fact = factsAfter[0]

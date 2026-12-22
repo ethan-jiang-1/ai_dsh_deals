@@ -120,3 +120,30 @@ test('contract-map: a heading inside a code fence is not a valid anchor', () => 
     assert.ok(result.problems.some((problem: string) => problem.includes('找不到标题')))
   })
 })
+
+test('contract-map: a command whose pnpm script does not exist is rejected', () => {
+  withRoot((root: any) => {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }))
+    const file = join(root, MAP)
+    const text = readFileSync(file, 'utf8').replace(
+      '[tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |',
+      'pnpm no-such-script-xyz | — |',
+    )
+    writeFileSync(file, text)
+    const result = verifyContractTestMap(root)
+    assert.ok(result.problems.some((problem: string) => problem.includes('不存在的 pnpm script')))
+  })
+})
+
+test('contract-map: existing pnpm scripts and node --test targets are accepted as commands', () => {
+  withRoot((root: any) => {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }))
+    const file = join(root, MAP)
+    const original = readFileSync(file, 'utf8')
+    const evidence = '[tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |'
+    for (const command of ['pnpm test', 'node --test tests/checks/contract-map.contract.test.ts']) {
+      writeFileSync(file, original.replace(evidence, `${command} | — |`))
+      assert.deepEqual(verifyContractTestMap(root).problems, [], command)
+    }
+  })
+})

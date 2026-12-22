@@ -164,6 +164,15 @@ export interface HybridSourcesSummary {
   readonly allowlistedMcpCount: number
 }
 
+/** In-progress ConfigBay form drafts. Kept in the connector store (not the
+ * component) so switching Hub tabs or closing the overlay cannot drop them. */
+export interface AdvancedConfigDraft {
+  aiInput: string
+  mcpName: string
+  mcpUrl: string
+  mcpCred: string
+}
+
 export interface ConnectorOverlayState {
   activeView: OverlayView
   hubTab: ConfigHubTab
@@ -179,6 +188,7 @@ export interface ConnectorOverlayState {
   conflictPreference: 'prefer-newer-verified' | 'prefer-local'
   aiMessages: AiConciergeMessage[]
   aiSecretError: string | null
+  advancedDraft: AdvancedConfigDraft
   pendingProposal: AiProposalCard | null
   lastDryRunRows: DryRunVerificationRow[]
   undoStack: UndoStackEntry[]
@@ -343,6 +353,7 @@ function initialState(): ConnectorOverlayState {
       },
     ],
     aiSecretError: null,
+    advancedDraft: { aiInput: '', mcpName: '', mcpUrl: '', mcpCred: '' },
     pendingProposal: {
       id: 'prop-yonyou-ro',
       serverName: 'yonyou_fin',
@@ -577,6 +588,17 @@ export function buildRealConflict(snapshot: any, preference: 'prefer-newer-verif
   return { ...arb, origin: 'week-over-week' as const }
 }
 
+/** One predicate for "this connector is an active read-only source", shared by
+ * activeExtraSources() and getActiveSourceCount(). Official connectors may be
+ * expired (still shown, reconnectable); custom MCPs count only when connected. */
+function isActiveOfficialSource(c: OfficialConnectorItem): boolean {
+  return c.phase === 'connected' || c.phase === 'expired'
+}
+
+function isActiveCustomSource(c: CustomMcpItem): boolean {
+  return c.phase === 'connected'
+}
+
 export function createConnectorOverlayStore(fusionStore: any) {
   let state = initialState()
   const listeners = new Set<() => void>()
@@ -597,7 +619,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
     const out: LedgerSourceSummary[] = []
     const cacheLabel = `${t('offlineCacheTag')} ${s.lastSyncedAt}`
     for (const item of s.official) {
-      if (item.phase !== 'connected' && item.phase !== 'expired') continue
+      if (!isActiveOfficialSource(item)) continue
       const lbl = t(item.bossNameKey)
       out.push({
         id: item.id,
@@ -613,6 +635,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
       })
     }
     for (const c of s.custom) {
+      if (!isActiveCustomSource(c)) continue
       out.push({
         id: c.id,
         kind: 'finance',
@@ -1420,8 +1443,8 @@ export function createConnectorOverlayStore(fusionStore: any) {
       return { ok: true }
     },
     getActiveSourceCount(): number {
-      return state.official.filter((c) => c.phase === 'connected' || c.phase === 'expired').length
-        + state.custom.filter((c) => c.phase === 'connected').length
+      return state.official.filter(isActiveOfficialSource).length
+        + state.custom.filter(isActiveCustomSource).length
     },
     seedDemoConnectedState() {
       state = {
@@ -1467,6 +1490,10 @@ export function createConnectorOverlayStore(fusionStore: any) {
       if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
         void api.syncRemoteRuntime()
       }
+    },
+    setAdvancedDraft(patch: Partial<AdvancedConfigDraft>) {
+      state = { ...state, advancedDraft: { ...state.advancedDraft, ...patch } }
+      emit()
     },
     returnFromConfigHub(fallbackPanelId = 'deals') {
       state = { ...state, activeView: 'none', aiSecretError: null, addFormError: null }

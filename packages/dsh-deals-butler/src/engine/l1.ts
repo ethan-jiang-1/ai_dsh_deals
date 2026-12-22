@@ -5,6 +5,7 @@ import { enforceL1FetchCaps, resolveEntityAlias, type EntityAliasEntry } from '.
 import { parseIsoDate } from './dates.ts'
 import { readSourceFile } from './evidence.ts'
 import { isPathInside } from './safe-path.ts'
+import { stripYamlInlineComment } from './values.ts'
 
 export const L1_DIR = '原始资料/L1'
 
@@ -30,23 +31,6 @@ function metaValue(data: any, names: any) {
     if (key !== undefined) return data[key]
   }
   return undefined
-}
-
-function stripYamlInlineComment(value: string): string {
-  let quote = ''
-  for (let index = 0; index < value.length; index += 1) {
-    const char = value[index]
-    if (quote !== '') {
-      if (char === quote) quote = ''
-      continue
-    }
-    if (char === '"' || char === "'") {
-      quote = char
-      continue
-    }
-    if (char === '#' && (index === 0 || /\s/.test(value[index - 1]))) return value.slice(0, index).trimEnd()
-  }
-  return value.trimEnd()
 }
 
 function parseFrontmatter(text: any) {
@@ -169,10 +153,13 @@ function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, tit
 function parseExport({ text, relativePath, relativeFromL1, opportunities, aliases }: any) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const { data, body } = parseFrontmatter(normalized)
-  const date = metaValue(data, ['date', '日期']) ?? /^(\d{4}-\d{2}-\d{2})/.exec(basename(relativePath))?.[1]
-  if (typeof date !== 'string' || parseIsoDate(date) === null) {
+  const rawDate = metaValue(data, ['date', '日期']) ?? /^(\d{4}-\d{2}-\d{2})/.exec(basename(relativePath))?.[1]
+  if (typeof rawDate !== 'string' || parseIsoDate(rawDate) === null) {
     return { error: '缺少或无效的日期（frontmatter date 或文件名 YYYY-MM-DD）' }
   }
+  // parseIsoDate accepts surrounding whitespace; store the canonical trimmed
+  // value so every downstream string comparison sees the real date.
+  const date = rawDate.trim()
   const requestedSource = metaValue(data, ['source', '来源'])
   const sourceKind = requestedSource === undefined
     ? inferSourceKind(relativePath, firstHeading(body))

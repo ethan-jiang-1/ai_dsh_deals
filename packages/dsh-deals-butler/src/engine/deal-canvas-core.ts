@@ -221,8 +221,12 @@ export function serializeBoundedCanvasMeta(params: {
 
   const over = (m: DealCanvasMeta) => utf8ByteLength(JSON.stringify(m)) > MAX_CANVAS_META_BYTES
   let meta = build(evidenceRefs, unknowns, leanInput)
+  // Confidence 已证实 hinges on at least one verified evidence ref surviving hydration.
+  const keepVerified = evaluated.confidence === '已证实'
   while (over(meta) && evidenceRefs.length > 0) {
-    evidenceRefs = evidenceRefs.slice(0, evidenceRefs.length - 1)
+    const next = evidenceRefs.slice(0, evidenceRefs.length - 1)
+    if (keepVerified && evidenceRefs.some((e) => e.verified) && !next.some((e) => e.verified)) break
+    evidenceRefs = next
     droppedEvidence += 1
     meta = build(evidenceRefs, unknowns, leanInput)
   }
@@ -238,6 +242,27 @@ export function serializeBoundedCanvasMeta(params: {
     }
     meta = build(evidenceRefs, unknowns, leanInput)
   }
+  if (over(meta) && evidenceRefs.some((e) => e.verified)) {
+    // Keep the verified ref but shorten its excerpt to fit, instead of flipping confidence.
+    const original = evidenceRefs
+    let lo = 0
+    let hi = MAX_CANVAS_EXCERPT_CHARS - 1
+    let bestCap = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      const candidate = original.map((e) => ({ ...e, excerpt: e.excerpt.slice(0, mid) }))
+      if (!over(build(candidate, unknowns, leanInput))) {
+        bestCap = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    if (bestCap >= 0) {
+      evidenceRefs = original.map((e) => ({ ...e, excerpt: e.excerpt.slice(0, bestCap) }))
+      meta = build(evidenceRefs, unknowns, leanInput)
+    }
+  }
   if (over(meta)) {
     const compact = compactCanvasInput(leanInput)
     if (compact !== leanInput) {
@@ -250,7 +275,9 @@ export function serializeBoundedCanvasMeta(params: {
     meta = build(evidenceRefs, unknowns, undefined)
   }
   while (over(meta) && evidenceRefs.length > 0) {
-    evidenceRefs = evidenceRefs.slice(0, evidenceRefs.length - 1)
+    const next = evidenceRefs.slice(0, evidenceRefs.length - 1)
+    if (keepVerified && evidenceRefs.some((e) => e.verified) && !next.some((e) => e.verified)) break
+    evidenceRefs = next
     droppedEvidence += 1
     meta = build(evidenceRefs, unknowns, undefined)
   }

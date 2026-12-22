@@ -20,17 +20,20 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
   const { useState } = React
 
   return function ConfigBayView(props: any) {
-    // Unconditional top-level hooks for Rules of Hooks invariance
-    const [aiInput, setAiInput] = useState('')
-    const [mcpName, setMcpName] = useState('')
-    const [mcpUrl, setMcpUrl] = useState('')
-    const [mcpCred, setMcpCred] = useState('')
+    // Unconditional top-level hook for Rules of Hooks invariance. The form
+    // drafts live in connectorStore.advancedDraft, so a Hub tab switch that
+    // unmounts this component (or closing the overlay) does not erase them.
     const [copiedBrief, setCopiedBrief] = useState(false)
 
     const t = typeof props?.t === 'function' ? props.t : (k: string) => k
     const state = props.state
     const snapshot = props.snapshot
     const inline = Boolean(props?.inline)
+    const draft = state.advancedDraft ?? { aiInput: '', mcpName: '', mcpUrl: '', mcpCred: '' }
+    const aiInput = draft.aiInput ?? ''
+    const mcpName = draft.mcpName ?? ''
+    const mcpUrl = draft.mcpUrl ?? ''
+    const mcpCred = draft.mcpCred ?? ''
     const isAi = state.configPerspective === 'ai'
     const dryRun = connectorStore.getMappingDryRun()
     const conflict = buildRealConflict(snapshot, state.conflictPreference)
@@ -39,7 +42,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
 
     const handleAiSend = () => {
       const res = connectorStore.submitAiPrompt(aiInput)
-      if (!res.blocked) setAiInput('')
+      if (!res.blocked) connectorStore.setAdvancedDraft({ aiInput: '' })
     }
 
     const handleCopyBrief = () => {
@@ -170,7 +173,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                   'data-testid': 'ai-concierge-input',
                   value: aiInput,
                   placeholder: t('bayAiPlaceholder'),
-                  onChange: (ev: any) => setAiInput(String(ev?.target?.value ?? '')),
+                  onChange: (ev: any) => connectorStore.setAdvancedDraft({ aiInput: String(ev?.target?.value ?? '') }),
                   onKeyDown: (ev: any) => { if (ev?.key === 'Enter') handleAiSend() },
                 }),
                 h('button', {
@@ -359,16 +362,16 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                 h('div', { className: 'dbt-bay-card' },
                   h('strong', null, t('bayCustomAddHeading')),
                   h('div', { className: 'dbt-custom-form' },
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-name', placeholder: 'serverName (e.g. erp_ro)', value: mcpName, onChange: (ev: any) => setMcpName(String(ev?.target?.value ?? '')) }),
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-url', placeholder: 'https://erp.example.com/mcp', value: mcpUrl, onChange: (ev: any) => setMcpUrl(String(ev?.target?.value ?? '')) }),
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-cred', placeholder: 'CRED_REF (no plaintext secret)', value: mcpCred, onChange: (ev: any) => setMcpCred(String(ev?.target?.value ?? '')) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-name', placeholder: 'serverName (e.g. erp_ro)', value: mcpName, onChange: (ev: any) => connectorStore.setAdvancedDraft({ mcpName: String(ev?.target?.value ?? '') }) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-url', placeholder: 'https://erp.example.com/mcp', value: mcpUrl, onChange: (ev: any) => connectorStore.setAdvancedDraft({ mcpUrl: String(ev?.target?.value ?? '') }) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-cred', placeholder: 'CRED_REF (no plaintext secret)', value: mcpCred, onChange: (ev: any) => connectorStore.setAdvancedDraft({ mcpCred: String(ev?.target?.value ?? '') }) }),
                     h('button', {
                       type: 'button',
                       className: 'dbt-btn dbt-btn-primary',
                       'data-testid': 'mcp-add-submit',
                       onClick: () => {
                         void connectorStore.saveCustomMcpLive({ serverName: mcpName, url: mcpUrl, credentialRef: mcpCred }).then((res: any) => {
-                          if (res?.ok) { setMcpName(''); setMcpUrl(''); setMcpCred('') }
+                          if (res?.ok) connectorStore.setAdvancedDraft({ mcpName: '', mcpUrl: '', mcpCred: '' })
                         })
                       },
                     }, t('bayAddMcpBtn')),

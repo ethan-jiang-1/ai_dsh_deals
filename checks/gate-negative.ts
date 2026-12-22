@@ -143,9 +143,26 @@ try {
     'DC-05 的「必须成立的行为」不能为空',
   )
   expectFailure(
+    '合同账命令证据引用了不存在的 pnpm script',
+    'docs/verification/CONTRACT-TEST-MAP.md',
+    (text: any) => text.replace(
+      '[tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |',
+      'pnpm no-such-script-xyz | — |',
+    ),
+    ['checks/verify.ts'],
+    '不存在的 pnpm script',
+  )
+  expectFailure(
     'module specifier 的注释动态 import 也会被看见',
     'packages/dsh-deals-butler/src/engine/risks.ts',
     (text: any) => `${text}\nconst leaked = import(/* literal but annotated */ 'left-pad')\n`,
+    ['checks/verify.ts'],
+    '未声明的外部模块',
+  )
+  expectFailure(
+    'module specifier 的模板字面量动态 import 也会被看见',
+    'packages/dsh-deals-butler/src/engine/risks.ts',
+    (text: any) => `${text}\nconst leakedByTemplate = import(\`left-pad\`)\n`,
     ['checks/verify.ts'],
     '未声明的外部模块',
   )
@@ -238,6 +255,20 @@ try {
     ['--test', 'tests/checks/page-states.contract.test.ts'],
     'check:runtime must include probe:page:states',
   )
+  expectFailure(
+    'check:runtime 不再跑 DSH 输出契约探针',
+    'package.json',
+    (text: any) => text.replace('pnpm probe:dsh-contract && ', ''),
+    ['--test', 'tests/checks/page-states.contract.test.ts'],
+    'check:runtime must run probe:dsh-contract',
+  )
+  expectFailure(
+    'CI 把 check:full 改成 fail-open',
+    '.github/workflows/verify.yml',
+    (text: any) => text.replace('run: pnpm check:full', 'run: pnpm check:full || true'),
+    ['--test', 'tests/checks/page-states.contract.test.ts'],
+    'CI must run pnpm check:full',
+  )
   const legacySource = join(copy, 'checks', 'legacy-source.js')
   writeFileSync(legacySource, 'export const legacy = true\n')
   try {
@@ -299,9 +330,23 @@ try {
     '对应的缺陷卡不在活跃区',
   )
   expectFailure(
+    '表达式与常量 ID 的 knownBug() 也绑定活跃卡',
+    'tests/engine/money.test.ts',
+    (text: any) => `${text}\nconst STALE_KNOWN_BUG_ID = 'BUG-025'\nconst staleLiteral = knownBug('BUG-025', () => { throw new Error('stale') })\nconst staleConst = knownBug(STALE_KNOWN_BUG_ID, () => { throw new Error('stale') })\n`,
+    ['checks/verify.ts'],
+    '对应的缺陷卡不在活跃区',
+  )
+  expectFailure(
     '非归档文档不得链接已退役 tests/repro/',
     'tests/README.md',
     (text: any) => `${text}\n[old](repro/BUG-025/repro-restrict-tools.ts)\n`,
+    ['checks/verify.ts'],
+    '本地链接不存在',
+  )
+  expectFailure(
+    '非归档文档的引用式死链',
+    'tests/README.md',
+    (text: any) => `${text}\n[ghost][gate-negative-ghost]\n\n[gate-negative-ghost]: ./gate-negative-ghost-does-not-exist.md\n`,
     ['checks/verify.ts'],
     '本地链接不存在',
   )

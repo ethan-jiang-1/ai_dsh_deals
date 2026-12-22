@@ -21,3 +21,16 @@ test('module specifier scan catches static, side-effect, dynamic import, and req
     'node:fs',
   ])
 })
+
+test('module specifier scan catches static template literals but skips interpolated templates', () => {
+  assert.deepEqual(
+    moduleSpecifiers([
+      'const a = import(`left-pad`)',
+      'const b = import(`prefix-${name}`)',
+      'const c = await import(/* keep comment */ `package-d`)',
+    ].join('\n')),
+    ['left-pad', 'package-d'],
+  )
+  assert.deepEqual(moduleSpecifiers('const d = require(`node:path`)'), ['node:path'])
+  assert.deepEqual(moduleSpecifiers('const e = require(`./local-${name}.ts`)'), [])
+})

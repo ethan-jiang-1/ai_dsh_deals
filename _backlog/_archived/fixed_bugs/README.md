@@ -132,3 +132,56 @@
 | [BUG-114](BUG-114-guard-write-verb-gaps.md) | 写动作动词仍被常见拼写绕过：execute_sql / execute_command / batchdelete / READDELETE / deleteproject 都通过 isWriteVerbToolName 且可写入白名单 | 2026-12-22 |
 | [BUG-115](BUG-115-export-overlay-unmatched-cred-secret-echo.md) | export-overlay 未声明 server 的 --mcp-http-cred key 被原样回显到 stderr，含 sk- 明文密钥仍输出 | 2026-12-22 |
 | [BUG-116](BUG-116-export-overlay-wrong-transport-cred-drop.md) | 已声明但 transport 不匹配的 --mcp-http-cred（stdio server）被接受后静默丢弃，exit 0、YAML 中无该凭据 | 2026-12-22 |
+| [BUG-133](BUG-133-composite-child-verdict.md) | composite 顶层忽略锁约子包的 verdict 与 must-negotiate 条款：子包不能接仍判 能接、漏「范围边界」 | 2026-12-22 |
+| [BUG-134](BUG-134-mfg-unit-rounding.md) | milestone-mfg 单台先舍入再×批量：整单不含税收入少 496 分，把 不能接 判成 能接 | 2026-12-22 |
+| [BUG-135](BUG-135-fixed-peak-understated.md) | fixed-delivery 的 peakCashOutCents 仍可小于自身 cashflow 最低累计（亏损失败单报 0 垫资） | 2026-12-22 |
+| [BUG-149](BUG-149-canvas-evidence-confidence-flip.md) | 8KiB 预算把唯一 verified 证据也裁掉：hydrate 后客户端 confidence 已证实→推断 | 2026-12-22 |
+| [BUG-150](BUG-150-fixed-zero-quote-rejected.md) | deals_analyze_deal fixed-delivery 拒绝 deals_quote 合法的 0 元含税报价 | 2026-12-22 |
+| [BUG-151](BUG-151-fixed-rules-range-unvalidated.md) | fixedDelivery.rules 阈值未做 RULE_LIMITS 校验：floorMarginBps=-1000 把 不能接 翻成 能接 | 2026-12-22 |
+| [BUG-152](BUG-152-fixed-historybaseline-partial-throw.md) | analyze-schema 的 historyBaseline 没有 required：schema-valid 的部分对象让 fixed-delivery 在 BigInt(undefined) 抛错 | 2026-12-22 |
+| [BUG-165](BUG-165-tm-average-is-not-peak.md) | time-material 用 totalPayroll/maxMonths 的月均当峰值：多角色工期不等时垫资被低估并翻 verdict | 2026-12-22 |
+| [BUG-166](BUG-166-trade-danger-clause-still-can-accept.md) | trade-epc 的 danger 级必须谈条款不进 verdict：背靠背账期差 31 天或质保金>0 仍判 能接 | 2026-12-22 |
+| [BUG-167](BUG-167-composite-unlocked-profit-verdict.md) | composite 未锁子包 0→−1 分就翻转顶层 verdict（hasLossLeader/hasUnlockedPositive 用全包而非实锁口径） | 2026-12-22 |
+| [BUG-168](BUG-168-general-null-funding-days.md) | general-fallback 的 knownFundingDays=null 被静默当作 0 融资：缺关键口径仍判 能接 | 2026-12-22 |
+| [BUG-169](BUG-169-saas-financing-self-consistency.md) | recurring-saas 的 financing 未计入自身垫资基数：peakCashOut 比自身 cashflow 最低点少 281163 分，floor=4520 能接应为 不能接 | 2026-12-22 |
+| [BUG-136](BUG-136-l1-date-whitespace.md) | L1 frontmatter 带引号空白日期原样透传：未来接触通过 date <= asOf 字符串比较，停滞风险从待核实变「未见异常」 | 2026-12-22 |
+| [BUG-137](BUG-137-remote-frontmatter-comment.md) | 远端缓存 frontmatter 不剥 YAML 行内注释：readOnlyVerified: false 被读成 true | 2026-12-22 |
+| [BUG-138](BUG-138-mapped-stagemap-prototype.md) | 映射 stageMap 走原型链：stage="constructor" 变 Object 函数，deals_snapshot 报 written 却写出自读无效的快照 | 2026-12-22 |
+| [BUG-140](BUG-140-preview-warranty-clamp.md) | previewPastedQuote 把用户明说的质保 30 年/垫资 5000 天静默截到 20 年/3650 天（sandbox 合法上限 100/36500），预演判定从不能接翻成有条件接 | 2026-12-22 |
+| [BUG-141](BUG-141-stagnation-unattributed-interaction.md) | 互动态里无法归属的坏行（商机ID 为空）不降级停滞风险：仍按更早的有效接触判「已发现」 | 2026-12-22 |
+| [BUG-153](BUG-153-csv-extra-duplicate-header.md) | CSV 重复的「额外列」表头会整表拒绝，等价 xlsx 忽略额外列可读（同一张表两路径差分） | 2026-12-22 |
+| [BUG-154](BUG-154-mapped-xlsx-evidence-columns.md) | 映射后的 xlsx 证据 columns 只列未映射列（["F"]），5 个映射源列字母全丢 | 2026-12-22 |
+| [BUG-155](BUG-155-autodraft-duplicate-column.md) | autoDraftColumnMapping 子串兜底把 id/name 或 name/customer 映到同一列，仍标 mapped | 2026-12-22 |
+| [BUG-156](BUG-156-l1caps-low-year.md) | enforceL1FetchCaps 的 Date.UTC 把四位低年份 asOf 判无效，所有 L1 候选被丢弃（BUG-022 邻接） | 2026-12-22 |
+| [BUG-161](BUG-161-weekly-no-overlap-no-change.md) | 有基线快照但与当前商机表无交集时，周环比 available=true / changes=[]，render 仍宣称「金额和阶段都没有变化」 | 2026-12-22 |
+| [BUG-162](BUG-162-v2-anchor-none-matter-kind.md) | schemaVersion 2 deal-canvas 的 anchorType=none（默认）折叠成 matterKind=quote：无锚定通用单据分析在侧栏显示「报价」字标 | 2026-12-22 |
+| [BUG-163](BUG-163-ledger-symlink-blind.md) | 数据表经数据目录内符号链接提供时 loadTable 正常读、ledgerSignature 却不含它：改金额后指纹不变，漂移检测不报 | 2026-12-22 |
+| [BUG-170](BUG-170-quarter-signature-drift.md) | 显式 quarter 的 deals_overview / ?quarter= host snapshot 与 deals_health/deals_quote 的 quarterForSignature 各算一套：同一账本同一 asOf 被判「底表已变」 | 2026-12-22 |
+| [BUG-171](BUG-171-signature-large-file-mtime.md) | 合法 >2MiB 表的 ledgerSignature 只哈希 size+mtime 不读内容：同大小且 mtime 保留的改额不触发漂移 | 2026-12-22 |
+| [BUG-172](BUG-172-positive-personday-badge.md) | 首页报价警报把高于历史中位数的人天偏差写成「人天偏低 +62.50%」（方向反了） | 2026-12-22 |
+| [BUG-173](BUG-173-signature-snapshot-blind.md) | ledgerSignature 不含 快照/*.json：新增周快照使周环比从不可用变可用、结论改变，但指纹不变 | 2026-12-22 |
+| [BUG-174](BUG-174-duplicate-snapshot-tie.md) | 两份同 capturedAt 的有效快照被静默取文件名字典序最后一份：周环比基线随文件名变而变，无 unknown | 2026-12-22 |
+| [BUG-130](BUG-130-sandbox-prefill-comma-wan.md) | 粘贴预演认「1,250 万」但「打开沙盒」预填仍截成 250 万（BUG-106 同源残留） | 2026-12-22 |
+| [BUG-131](BUG-131-custom-off-active-source.md) | 已关闭的自定义 MCP（phase=disconnected）仍被列为活跃只读来源，来源数多算 | 2026-12-22 |
+| [BUG-132](BUG-132-ledger-quick-refresh-stale.md) | 侧栏账本 dock 的「重新读取」只刷新 fusion store，不刷新首页三问：点了仍显示旧快照且无 stale 提示 | 2026-12-22 |
+| [BUG-148](BUG-148-refresh-okfalse-clears-last-good.md) | 刷新收到 HTTP 200 的 ok:false 响应时清空上一次成功快照，失去 stale 展示 | 2026-12-22 |
+| [BUG-177](BUG-177-config-draft-loss.md) | ConfigHub「高级与 AI 代配」Tab 的 AI / 自定义 MCP 表单草稿切换 Hub Tab 即被静默卸载清空 | 2026-12-22 |
+| [BUG-178](BUG-178-evidence-focus-no-expand.md) | docked 证据抽屉先看「金额缺口」再点 gap-hero 警报「看证据」：focusEvidenceId 主证据不展开（同 key 复用保留 open=false） | 2026-12-22 |
+| [BUG-179](BUG-179-time-material-scale-slider-clamp.md) | time-material 合法 scaleBps=50000 超出 deal-canvas 滑块 max=20000：真 Chrome 把滑块值截成 20000 而标签仍显示 500% | 2026-12-22 |
+| [BUG-180](BUG-180-home-refresh-epoch-race.md) | HomeView.load() 与 store.forceRefresh() 两条刷新链无共享 epoch：慢的旧响应覆盖后发起的较新快照 | 2026-12-22 |
+| [BUG-181](BUG-181-client-hooks-initial-effect.md) | tests/helpers/client-hooks.ts 的 mount() 首次挂载永不执行 useEffect（[] effect 也永远不跑），状态机测试静默失效 | 2026-12-22 |
+| [BUG-129](BUG-129-bug-archive-not-atomic.md) | bug:archive 非原子：归档后 backlog:verify 失败时已把已修卡移出活跃区 | 2026-12-22 |
+| [BUG-143](BUG-143-check-runtime-pin-gap.md) | check:runtime 新接入的 probe:dsh-contract 不在接线 pin 清单里（删掉全绿）；同一 pin 的 CI 正则也接受 `pnpm check:full \|\| true` | 2026-12-22 |
+| [BUG-144](BUG-144-knownbug-scan-gap.md) | knownBug 门禁只扫行首字面量：表达式形式或常量 ID 的 knownBug 对 verify 与 archive 完全不可见 | 2026-12-22 |
+| [BUG-145](BUG-145-module-specifier-template-import.md) | moduleSpecifiers 看不见模板字面量动态 import：宿主写 import(`left-pad`) 仍 verify 绿，绕过零外部 npm 包边界 | 2026-12-22 |
+| [BUG-146](BUG-146-contract-map-fake-command.md) | 合同账只验命令形状：唯一证据换成 package.json 不存在的 `pnpm no-such-script-xyz` 仍 verifyContractTestMap 0 problems | 2026-12-22 |
+| [BUG-147](BUG-147-reference-style-link-unchecked.md) | checkLinks 不查 Markdown 引用式链接：docs 加两条引用式死链后 verify 仍 exit 0 | 2026-12-22 |
+| [BUG-139](BUG-139-symlink-session-evidence-404.md) | config.dataDir 经符号链接时 deals_analyze_deal 证据芯片 evidenceRouteCompatible=true 但 /deals-butler/evidence 404 | 2026-12-22 |
+| [BUG-142](BUG-142-scan-l1caps-asof.md) | deals_scan 的 l1Caps 基准日永远是今天（工具无 asOf），与 deals_health(asOf=...) 的 L1 封顶口径不一致 | 2026-12-22 |
+| [BUG-159](BUG-159-write-verb-gaps.md) | 写动作动词分类器仍漏 8 个写动词（mark_deal_won/complete_task/enable_user/disable_user/accept_offer/renew_contract/confirm_order/claim_lead） | 2026-12-22 |
+| [BUG-160](BUG-160-evidence-slice-12.md) | deals_analyze_deal 静默截断 evidence 数组到前 12 条：第 13 条起不校验、不返回、也无 unknowns/truncated 提示 | 2026-12-22 |
+| [BUG-164](BUG-164-fixed-rules-file-ignored.md) | deals_analyze_deal fixed-delivery 不读工作区 规则.json：同一报价 deals_quote 判 不能接、analyze 判 能接 | 2026-12-22 |
+| [BUG-175](BUG-175-analyze-evidence-checks.md) | deals_analyze_deal 结果缺合同要求的 evidenceChecks（按文件 checks/verified/failed/reasons）与原文 sha256 指纹 | 2026-12-22 |
+| [BUG-176](BUG-176-session-evidence-ring-eviction.md) | 会话级 evidence 512 ring 淘汰（或重启）后，早先 analyze 的 verified 芯片 evidenceRouteCompatible=true 却 404 EVIDENCE_NOT_FOUND | 2026-12-22 |
+| [BUG-157](BUG-157-symlink-alias-compat.md) | 指向默认数据目录的符号链接别名作为 dataDir 时 evidenceRouteCompatible 误判 false（BUG-073 残留变体） | 2026-12-22 |
+| [BUG-158](BUG-158-operations-missing-analyze.md) | docs/operations/OPERATIONS.md 的「工具」表缺 deals_analyze_deal（注册 6 个只列 5 个） | 2026-12-22 |

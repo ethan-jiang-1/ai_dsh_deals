@@ -1122,6 +1122,17 @@ window.__ModuleLoader__.load({
         const [draftMode, setDraftMode] = useState('keep' as 'keep' | 'append' | 'replace')
         const [bridgeStatus, setBridgeStatus] = useState(null as any)
         const { dealsSessions, archivedIds } = fusion.listDealsSessionsWithMeta(useSessions, useWorkspaces)
+        // The fusion store is the shared snapshot source: a ledger dock refresh
+        // updates it, so Home must read the same snapshot instead of only its
+        // own local fetch result.
+        const fusionSnapshot = fusionStore.getSnapshot()
+        const data = fusionSnapshot.snapshot ?? state.data
+        const storeError = fusionSnapshot.snapshot && fusionSnapshot.snapshotError
+          ? (typeof fusionSnapshot.snapshotError === 'string'
+            ? fusionSnapshot.snapshotError
+            : String(fusionSnapshot.snapshotError.message ?? fusionSnapshot.snapshotError.code ?? 'SNAPSHOT_FAILED'))
+          : null
+        const error = storeError ?? (fusionSnapshot.snapshot ? null : state.error)
         const handleOpenSession = useCallback((sessionId: string) => {
           fusion.openExistingSession(ctx, sessionId)
         }, [])
@@ -1159,11 +1170,11 @@ window.__ModuleLoader__.load({
             }
           }
           const res = anchorMeta?.forceNew
-            ? await fusion.openFreshDealsSession(ctx, state.data?.workspaceBinding, prompt || undefined)
+            ? await fusion.openFreshDealsSession(ctx, data?.workspaceBinding, prompt || undefined)
             : await launchDealsSession({
               workspaces: ctx.get?.('workspaces') ?? ctx.workspaces,
               uiWorkspace: ctx.get?.('uiWorkspace') ?? ctx.uiWorkspace,
-              binding: state.data?.workspaceBinding,
+              binding: data?.workspaceBinding,
               prompt: prompt || undefined,
               whenDraftExists: draftMode,
             })
@@ -1171,10 +1182,11 @@ window.__ModuleLoader__.load({
             fusionStore.removeDraft(anchorMeta.autoParkedDraftId)
           }
           if (!res.ok) setBridgeStatus(res)
-        }, [state.data, draftMode, dealsSessions, archivedIds])
+        }, [data, draftMode, dealsSessions, archivedIds])
 
         const load = useCallback(async (signal: any) => {
           setState((previous: any) => ({ ...previous, loading: true, error: null }))
+          const epoch = fusionStore.beginSnapshotRequest()
           try {
             const response = await fetch(SNAPSHOT_URL, {
               method: 'GET',
@@ -1188,17 +1200,29 @@ window.__ModuleLoader__.load({
             } catch {
               payload = null
             }
+            if (!fusionStore.isSnapshotRequestCurrent(epoch)) return
             if (!response.ok) {
               throw new Error(payload?.message || `HTTP ${response.status}`)
             }
             if (payload === null || typeof payload !== 'object') {
               throw new Error('INVALID_SNAPSHOT')
             }
-            if (payload.ok === false) fusionStore.setSnapshotError(payload)
-            else fusionStore.setSnapshotData(payload)
-            setState({ data: payload, error: null, loading: false })
+            if (payload.ok === false) {
+              if (fusionStore.getSnapshot().snapshot) {
+                const message = String(payload.message ?? payload.code ?? 'SNAPSHOT_FAILED')
+                fusionStore.setRefreshError(message)
+                setState((previous: any) => ({ ...previous, error: message, loading: false }))
+              } else {
+                fusionStore.setSnapshotError(payload)
+                setState({ data: payload, error: null, loading: false })
+              }
+            } else {
+              fusionStore.setSnapshotData(payload)
+              setState({ data: payload, error: null, loading: false })
+            }
           } catch (error) {
             if ((error as any)?.name === 'AbortError') return
+            if (!fusionStore.isSnapshotRequestCurrent(epoch)) return
             const message = error instanceof Error ? error.message : String(error)
             fusionStore.setRefreshError(message)
             setState((previous: any) => ({
@@ -1215,9 +1239,25 @@ window.__ModuleLoader__.load({
           return () => controller.abort()
         }, [load])
 
+        // Re-render when another refresh path (ledger dock forceRefresh) changes
+        // the shared snapshot/snapshotError; ignore unrelated store changes.
+        useEffect(() => {
+          let lastSnapshot = fusionStore.getSnapshot().snapshot
+          let lastError = fusionStore.getSnapshot().snapshotError
+          return fusionStore.subscribe(() => {
+            const next = fusionStore.getSnapshot()
+            if (next.snapshot === lastSnapshot && next.snapshotError === lastError) return
+            lastSnapshot = next.snapshot
+            lastError = next.snapshotError
+            // A newer store request has settled; an older Home load that is
+            // later discarded as stale must not leave the topbar stuck loading.
+            setState((previous: any) => ({ ...previous, loading: false }))
+          })
+        }, [])
+
         return h(HomeView, {
-          data: state.data,
-          error: state.error,
+          data,
+          error,
           loading: state.loading,
           onRefresh: () => { void load(undefined) },
           onLaunchPrompt: handleLaunchPrompt,

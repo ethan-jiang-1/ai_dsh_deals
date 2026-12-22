@@ -7,6 +7,7 @@ const MAP = join('docs', 'verification', 'CONTRACT-TEST-MAP.md')
 const CONTRACTS = ['docs/design/DATA-CONTRACT.md', 'docs/design/EVIDENCE.md', 'docs/design/ARCHITECTURE.md', 'docs/operations/OPERATIONS.md']
 const CLAUSE_ID = /^[A-Z]{2}-\d{2}$/
 const LINK = /\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
+const COMMAND_LINE = /^(?:node --test\s+\S|pnpm \S|npm run \S|npx \S)/
 
 function sha256(text: any) {
   return createHash('sha256').update(text, 'utf8').digest('hex')
@@ -87,6 +88,10 @@ function isFile(target: any) {
   }
 }
 
+function commandLinesOf(cell: any) {
+  return String(cell).split('\n').map((line: any) => line.trim()).filter((line: any) => COMMAND_LINE.test(line))
+}
+
 /**
  * Every clause row must point at a real contract heading, name machine
  * evidence (or say why it is uncovered), and the four contract files must
@@ -113,6 +118,73 @@ export function verifyContractTestMap(root: any) {
       continue
     }
     contractAnchors.set(contract, anchorsOf(readFileSync(file, 'utf8')))
+  }
+
+  let scripts: Set<string> | null | undefined
+  const loadScripts = () => {
+    if (scripts !== undefined) return scripts
+    const pkgFile = join(root, 'package.json')
+    if (!existsSync(pkgFile)) {
+      scripts = null
+      return scripts
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(pkgFile, 'utf8'))
+      const table = parsed !== null && typeof parsed === 'object' && parsed.scripts !== null && typeof parsed.scripts === 'object'
+        ? parsed.scripts
+        : {}
+      scripts = new Set(Object.keys(table))
+    } catch {
+      scripts = null
+    }
+    return scripts
+  }
+
+  const checkCommands = (label: any, cell: any) => {
+    const commandProblems: string[] = []
+    for (const command of commandLinesOf(cell)) {
+      const tokens = command.split(/\s+/)
+      if (tokens[0] === 'node' && tokens[1] === '--test') {
+        for (const raw of tokens.slice(2)) {
+          if (raw.startsWith('-') || raw.includes('*')) continue
+          const target = raw.replace(/^['"]|['"]$/g, '')
+          if (target === '' || target.includes('=')) continue
+          if (!existsSync(join(root, target))) {
+            commandProblems.push(`${MAP}: ${label} 的复跑命令 node --test 目标不存在：${target}`)
+          }
+        }
+        continue
+      }
+      if (tokens[0] === 'pnpm') {
+        let index = 1
+        while (index < tokens.length && tokens[index].startsWith('-')) index += 1
+        if (tokens[index] === 'run') index += 1
+        const name = tokens[index]
+        if (name === undefined || name === 'exec' || name === 'dlx') continue
+        const available = loadScripts()
+        if (available === null) commandProblems.push(`${MAP}: ${label} 的复跑命令无法核对：缺少 package.json scripts（${command}）`)
+        else if (!available.has(name)) commandProblems.push(`${MAP}: ${label} 的复跑命令引用了不存在的 pnpm script：${name}`)
+        continue
+      }
+      if (tokens[0] === 'npm' && tokens[1] === 'run') {
+        const name = tokens[2]
+        if (name === undefined) continue
+        const available = loadScripts()
+        if (available === null) commandProblems.push(`${MAP}: ${label} 的复跑命令无法核对：缺少 package.json scripts（${command}）`)
+        else if (!available.has(name)) commandProblems.push(`${MAP}: ${label} 的复跑命令引用了不存在的 npm script：${name}`)
+        continue
+      }
+      if (tokens[0] === 'npx') {
+        let index = 1
+        while (index < tokens.length && tokens[index].startsWith('-')) index += 1
+        const name = tokens[index]
+        if (name === undefined) continue
+        if (!existsSync(join(root, 'node_modules', '.bin', name))) {
+          commandProblems.push(`${MAP}: ${label} 的复跑命令 npx 找不到可执行文件：${name}`)
+        }
+      }
+    }
+    return commandProblems
   }
 
   const ids = new Set()
@@ -167,12 +239,13 @@ export function verifyContractTestMap(root: any) {
       const rel = relativePath(root, target)
       return /^tests\/.*\.test\.ts$/.test(rel) || /^probes\/.+\.ts$/.test(rel) || /^checks\/.+\.ts$/.test(rel)
     })
-    const hasCommand = /(^|\n)\s*(?:node --test|pnpm |npm run|npx )\S/.test(cells[3])
+    const hasCommand = commandLinesOf(cells[3]).length > 0
     const uncoveredReason = cells[4] ?? ''
     const uncovered = cells[3].includes('未覆盖') && uncoveredReason !== '' && !['—', '-', '–'].includes(uncoveredReason)
     if (evidenceLinks.length === 0 && !hasCommand && !uncovered) {
       problems.push(`${MAP}: ${id} 需要 tests/probes/checks 断言链接、复跑命令，或「未覆盖 + 原因」`)
     }
+    problems.push(...checkCommands(id, cells[3]))
     for (const link of [...anchorLinks, ...linksOf(cells[3])]) {
       const target = resolveLink(mapFile, link)
       if (target !== null && !existsSync(target)) {
@@ -205,9 +278,10 @@ export function verifyContractTestMap(root: any) {
         const rel = relativePath(root, target)
         return /^tests\/.*\.test\.ts$/.test(rel) || /^probes\/.+\.ts$/.test(rel) || /^checks\/.+\.ts$/.test(rel)
       })
-      if (evidence.length === 0 && !/(^|\n)\s*(?:node --test|pnpm |npm run|npx )\S/.test(cells[3])) {
+      if (evidence.length === 0 && commandLinesOf(cells[3]).length === 0) {
         problems.push(`${MAP}: 边界台账「${cells[0]}」需要 tests/probes/checks 断言链接或复跑命令`)
       }
+      problems.push(...checkCommands(`边界台账「${cells[0]}」`, cells[3]))
       for (const link of linksOf(cells[3])) {
         const target = resolveLink(mapFile, link)
         if (target === null) continue

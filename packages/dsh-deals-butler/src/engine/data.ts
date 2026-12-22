@@ -193,7 +193,11 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
   }
 
   if (parsed.headers.length === 0) return emptyTable(name, chosen.file, 'error', '文件为空或没有表头', extra)
-  const duplicateHeaders = parsed.headers.filter((header: any, index: any, all: any) => all.indexOf(header) !== index)
+  // Extra columns are ignored (xlsx filters to contract/mapped columns before
+  // its duplicate check). Mirror that here: duplicate EXTRA headers must not
+  // reject the table, while duplicate contract or mapped source columns still do.
+  const relevantHeaders = new Set<string>([...(Object.values(spec.fields) as string[]), ...extraMappedCols])
+  const duplicateHeaders = parsed.headers.filter((header: any, index: any, all: any) => all.indexOf(header) !== index && relevantHeaders.has(header))
   if (duplicateHeaders.length > 0) {
     return emptyTable(name, chosen.file, 'error', `表头重复：${[...new Set(duplicateHeaders)].join('、')}`, extra)
   }
@@ -276,7 +280,12 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     bytes,
     sha256,
     modifiedAt: chosen.info.mtime.toISOString(),
-    ...(activeMapping !== null ? { mappingApplied: true, mappingFile: '数据源映射.json' } : {}),
+    ...(activeMapping !== null ? {
+      mappingApplied: true,
+      mappingFile: '数据源映射.json',
+      // canonical field key -> source column, for evidence column letters.
+      mappingColumns: Object.fromEntries(Object.entries(activeMapping.fields).map(([key, entry]) => [key, entry?.sourceColumn ?? null])),
+    } : {}),
     ...(chosen.format === 'xlsx' ? {
       format: 'xlsx',
       sheet: (parsed as any).sheet ?? sheetName,

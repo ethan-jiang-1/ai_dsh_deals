@@ -141,25 +141,29 @@ function parseArReconciliation(table: any, quarterLabel: string) {
   return { available: items.length > 0, items, partial }
 }
 
-function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapshot: any, asOf: any, unknowns: any[] = []) {
+function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapshot: any, asOf: any, unknowns: any[] = [], snapshotReason = '') {
   if (opportunitiesTable.status !== 'read') {
     return {
       available: false,
       reason: `未读到 ${opportunitiesTable.file}：${opportunitiesTable.reason}`,
       changes: [],
+      comparedCount: 0,
     }
   }
   if (snapshot === null) {
     return {
       available: false,
-      reason: '没有早于当天的周快照；先记录一份基线，下一次才能比较。',
+      reason: snapshotReason || '没有早于当天的周快照；先记录一份基线，下一次才能比较。',
       changes: [],
+      comparedCount: 0,
     }
   }
   const changes = []
+  let comparedCount = 0
   for (const opportunity of parsedOpportunities) {
     const previous = snapshot.entries[opportunity.id]
     if (previous === undefined) continue
+    comparedCount += 1
     if (opportunity.amountCents !== null && previous.amountCents !== opportunity.amountCents) {
       const deltaBig = BigInt(opportunity.amountCents) - BigInt(previous.amountCents)
       const deltaSafe = deltaBig <= BigInt(Number.MAX_SAFE_INTEGER) && deltaBig >= -BigInt(Number.MAX_SAFE_INTEGER)
@@ -201,11 +205,15 @@ function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapsh
     const bWeight = b.field === '金额' ? Math.abs(b.deltaCents ?? 0) : 0
     return bWeight - aWeight || a.opportunityId.localeCompare(b.opportunityId) || a.field.localeCompare(b.field)
   })
+  if (comparedCount === 0) {
+    unknowns.push(unknown('周环比', `基线快照 ${snapshot.file} 与当前商机表没有可比较的商机（0 单），无法判断金额与阶段是否变化`, '核对快照与商机表是否同一批商机'))
+  }
   return {
     available: true,
     baselineFile: snapshot.file,
     baselineCapturedAt: snapshot.capturedAt,
     changes,
+    comparedCount,
   }
 }
 
@@ -335,7 +343,7 @@ export function computeOverview(context: any, options: any): any {
     }
   }
 
-  const weekOverWeek = weeklyChanges(parsedOpportunities, opportunities, snapshot, asOf, unknowns)
+  const weekOverWeek = weeklyChanges(parsedOpportunities, opportunities, snapshot, asOf, unknowns, options.snapshotReason ?? '')
   if (!weekOverWeek.available) {
     unknowns.push(unknown('周环比', weekOverWeek.reason, '每周固定记录一份快照'))
   }
@@ -445,8 +453,8 @@ export async function runOverview(rootDir: any, options: any = {}) {
     ? quarterOfDate(asOf).label
     : parseQuarter(options.quarter).label
   const context = await loadContext(rootDir, ['targets', 'opportunities', 'contracts', 'receivables', 'arReconciliation'])
-  const { snapshot, skipped } = await latestSnapshotBefore(rootDir, asOf)
-  const result = computeOverview(context, { asOf, quarter, snapshot })
+  const { snapshot, skipped, reason: snapshotReason } = await latestSnapshotBefore(rootDir, asOf)
+  const result = computeOverview(context, { asOf, quarter, snapshot, ...(snapshotReason === undefined ? {} : { snapshotReason }) })
   // Optional dual-book table: keep a missing file silent, but keep real read errors visible.
   if (context.tables.arReconciliation?.status === 'missing') {
     result.sources = {

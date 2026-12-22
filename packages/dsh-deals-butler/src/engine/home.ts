@@ -143,7 +143,12 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
       : null
     const linkedBadges: string[] = []
     if (pipeRisk) linkedBadges.push('商机 Pipeline 虚高')
-    if (pdDev) linkedBadges.push(`人天偏低 ${formatBpsBig(pdDev.deviationBps)}`)
+    if (pdDev) {
+      const direction = pdDev.direction === '低于' || pdDev.deviationBps < 0
+        ? '偏低'
+        : pdDev.direction === '高于' || pdDev.deviationBps > 0 ? '偏高' : '偏差'
+      linkedBadges.push(`人天${direction} ${formatBpsBig(pdDev.deviationBps)}`)
+    }
     const evIds = [
       ...(topQuote.evidence ?? []).map((e: any) => e.evidenceId),
       ...(pipeRisk?.evidence ?? []).map((e: any) => e.evidenceId),

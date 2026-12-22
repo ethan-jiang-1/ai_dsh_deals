@@ -7,7 +7,7 @@
  * capped and share `evidenceIdOf` with `home.ts` / `/deals-butler/evidence`.
  */
 import { realpathSync } from 'node:fs'
-import { basename, posix, resolve } from 'node:path'
+import { basename, dirname, posix, resolve } from 'node:path'
 import { evidenceIdOf } from '../engine/evidence.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
@@ -70,14 +70,24 @@ function isEvidenceRouteCompatible(args: any, resolvedDataDir: string, defaultDa
       return resolve(value)
     }
   }
+  const resolvedActual = actual(resolvedDataDir)
+  if (resolvedActual !== actual(defaultDataDir)) return false
   const req = typeof args?.dataDir === 'string' ? args.dataDir.trim() : ''
-  if (req !== '') {
-    const normalizedReq = posix.normalize(req.replace(/\\/g, '/')).replace(/^\.\//, '').replace(/\/+$/, '')
-    const normDefault = resolve(defaultDataDir)
-    const base = basename(normDefault)
-    if (normalizedReq !== base && !normDefault.endsWith(`/${normalizedReq}`)) return false
-  }
-  return actual(resolvedDataDir) === actual(defaultDataDir)
+  if (req === '') return true
+  // A symlink alias (or another equivalent spelling) that resolves to the
+  // default data directory is route-compatible. Resolve the requested path
+  // against the likely workspace parent as well as the process cwd; only when
+  // it really resolves to the default dir do we accept it.
+  const candidates = [
+    resolve(req),
+    resolve(dirname(defaultDataDir), req),
+    resolve(dirname(resolvedDataDir), req),
+  ]
+  if (candidates.some((candidate) => actual(candidate) === resolvedActual)) return true
+  // Keep the historical literal spelling guard for non-existing spellings.
+  const normalizedReq = posix.normalize(req.replace(/\\/g, '/')).replace(/^\.\//, '').replace(/\/+$/, '')
+  const normDefault = resolve(defaultDataDir)
+  return normalizedReq === basename(normDefault) || normDefault.endsWith(`/${normalizedReq}`)
 }
 
 

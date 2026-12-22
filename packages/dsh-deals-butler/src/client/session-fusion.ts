@@ -62,6 +62,17 @@ function resolvePayloadShellMode(payload: any, fallback: 'standalone' | 'shared'
   return fallback
 }
 
+/**
+ * Extract a 万-denominated amount from pasted draft text. This is the same
+ * grammar as engine previewPastedQuote (comma-grouped thousands included), so
+ * the preflight pill and the sandbox prefill never disagree about the amount.
+ * Returns the comma-free numeric string: "1,250 万" -> "1250".
+ */
+export function matchWanAmount(text: string): string | undefined {
+  const match = String(text ?? '').match(/(?:^|[^\d.,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,6})?)\s*万/)
+  return match === null ? undefined : match[1].replace(/,/g, '')
+}
+
 export function createSessionFusionStore() {
   let state: DealsFusionStoreState = {
     shellMode: 'shared',
@@ -76,82 +87,99 @@ export function createSessionFusionStore() {
     routerPrompt: null,
   }
   let inflight: Promise<void> | null = null
+  let inflightEpoch = 0
+  let snapshotEpoch = 0
   const listeners = new Set<() => void>()
   const emit = () => {
     for (const listener of listeners) listener()
   }
+
+  function setSnapshotData(data: any) {
+    const shellMode = resolvePayloadShellMode(data, state.shellMode)
+    state = { ...state, shellMode, snapshot: data, snapshotError: null, lastLoadedAt: Date.now() }
+    emit()
+  }
+
+  function setSnapshotError(err: any) {
+    const shellMode = resolvePayloadShellMode(err, state.shellMode)
+    state = { ...state, shellMode, snapshot: null, snapshotError: err, lastLoadedAt: Date.now() }
+    emit()
+  }
+
+  function setRefreshError(err: any) {
+    state = { ...state, snapshotError: err, lastLoadedAt: Date.now() }
+    emit()
+  }
+
+  /** Every snapshot fetch (store or HomeView) claims a new epoch; only the
+   * latest request may write snapshot/snapshotError, so a slow older response
+   * can never overwrite a newer one. */
+  function beginSnapshotRequest(): number {
+    snapshotEpoch += 1
+    return snapshotEpoch
+  }
+
+  function isSnapshotRequestCurrent(epoch: number): boolean {
+    return epoch === snapshotEpoch
+  }
+
+  function runSnapshotRequest(fetchFn: any, snapshotUrl: string): Promise<void> {
+    const epoch = beginSnapshotRequest()
+    const request = Promise.resolve()
+      .then(() => fetchFn(snapshotUrl, { method: 'GET', cache: 'no-store', credentials: 'same-origin' }))
+      .then(async (response: any) => {
+        if (!response || typeof response.json !== 'function') return
+        let payload: any = null
+        try { payload = await response.json() } catch { payload = null }
+        if (epoch !== snapshotEpoch) return
+        if (!response.ok) {
+          if (state.snapshot) setRefreshError(payload?.message || `HTTP ${response.status}`)
+          else setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payload?.message || `HTTP ${response.status}` })
+          return
+        }
+        if (!payload || typeof payload !== 'object') return
+        if (payload.ok === false) {
+          // A 200 with ok:false is still a refresh failure: keep the last good
+          // snapshot (stale) instead of clearing it to the empty state.
+          if (state.snapshot) setRefreshError(payload.message || payload.code || 'SNAPSHOT_FAILED')
+          else setSnapshotError(payload)
+        } else if (payload.ok === true) setSnapshotData(payload)
+      })
+      .catch((error: any) => {
+        if (error?.name === 'AbortError') return
+        if (epoch !== snapshotEpoch) return
+        if (state.snapshot) setRefreshError(error instanceof Error ? error.message : String(error))
+        else setSnapshotError({ ok: false, code: 'FETCH_FAILED', message: error instanceof Error ? error.message : String(error) })
+      })
+      .finally(() => {
+        if (inflight === request) { inflight = null; inflightEpoch = 0 }
+      })
+    inflight = request
+    inflightEpoch = epoch
+    return request
+  }
+
   return {
     getSnapshot: () => state,
     subscribe: (listener: () => void) => {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    setSnapshotData(data: any) {
-      const shellMode = resolvePayloadShellMode(data, state.shellMode)
-      state = { ...state, shellMode, snapshot: data, snapshotError: null, lastLoadedAt: Date.now() }
-      emit()
-    },
-    setSnapshotError(err: any) {
-      const shellMode = resolvePayloadShellMode(err, state.shellMode)
-      state = { ...state, shellMode, snapshot: null, snapshotError: err, lastLoadedAt: Date.now() }
-      emit()
-    },
-    setRefreshError(err: any) {
-      state = { ...state, snapshotError: err, lastLoadedAt: Date.now() }
-      emit()
-    },
+    setSnapshotData,
+    setSnapshotError,
+    setRefreshError,
+    beginSnapshotRequest,
+    isSnapshotRequestCurrent,
     ensureLoaded(fetchFn: any, snapshotUrl: string): Promise<void> {
       if (state.lastLoadedAt > 0) return Promise.resolve()
-      if (inflight) return inflight
+      if (inflight && inflightEpoch === snapshotEpoch) return inflight
       if (typeof fetchFn !== 'function') return Promise.resolve()
-      inflight = Promise.resolve()
-        .then(() => fetchFn(snapshotUrl, { method: 'GET', cache: 'no-store', credentials: 'same-origin' }))
-        .then(async (response: any) => {
-          if (!response || typeof response.json !== 'function') return
-          let payload: any = null
-          try { payload = await response.json() } catch { payload = null }
-          if (!response.ok) {
-            if (state.snapshot) this.setRefreshError(payload?.message || `HTTP ${response.status}`)
-            else this.setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payload?.message || `HTTP ${response.status}` })
-            return
-          }
-          if (!payload || typeof payload !== 'object') return
-          if (payload.ok === false) this.setSnapshotError(payload)
-          else if (payload.ok === true) this.setSnapshotData(payload)
-        })
-        .catch((error: any) => {
-          if (error?.name === 'AbortError') return
-          if (state.snapshot) this.setRefreshError(error instanceof Error ? error.message : String(error))
-          else this.setSnapshotError({ ok: false, code: 'FETCH_FAILED', message: error instanceof Error ? error.message : String(error) })
-        })
-        .finally(() => { inflight = null })
-      return inflight
+      return runSnapshotRequest(fetchFn, snapshotUrl)
     },
     forceRefresh(fetchFn: any, snapshotUrl: string): Promise<void> {
-      if (inflight) return inflight
+      if (inflight && inflightEpoch === snapshotEpoch) return inflight
       if (typeof fetchFn !== 'function') return Promise.resolve()
-      inflight = Promise.resolve()
-        .then(() => fetchFn(snapshotUrl, { method: 'GET', cache: 'no-store', credentials: 'same-origin' }))
-        .then(async (response: any) => {
-          if (!response || typeof response.json !== 'function') return
-          let payload: any = null
-          try { payload = await response.json() } catch { payload = null }
-          if (!response.ok) {
-            if (state.snapshot) this.setRefreshError(payload?.message || `HTTP ${response.status}`)
-            else this.setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payload?.message || `HTTP ${response.status}` })
-            return
-          }
-          if (!payload || typeof payload !== 'object') return
-          if (payload.ok === false) this.setSnapshotError(payload)
-          else if (payload.ok === true) this.setSnapshotData(payload)
-        })
-        .catch((error: any) => {
-          if (error?.name === 'AbortError') return
-          if (state.snapshot) this.setRefreshError(error instanceof Error ? error.message : String(error))
-          else this.setSnapshotError({ ok: false, code: 'FETCH_FAILED', message: error instanceof Error ? error.message : String(error) })
-        })
-        .finally(() => { inflight = null })
-      return inflight
+      return runSnapshotRequest(fetchFn, snapshotUrl)
     },
     addDraft(note: DealsDraftNote) {
       state = { ...state, drafts: [note, ...state.drafts].slice(0, 12) }
@@ -672,13 +700,13 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
               className: 'dbt-pulse-link',
               'data-testid': 'deals-paste-to-sandbox-btn',
               onClick: () => {
-                const wanMatch = draftText.match(/(?:^|[^\d.-])(\d+(?:\.\d{1,6})?)\s*万/)
+                const quoteWan = matchWanAmount(draftText)
                 const warMatch = draftText.match(/质保\s*(\d+)\s*年/)
                 const fundMatch = draftText.match(/(?:垫资|账期)\s*(\d+)\s*天/)
                 const advMatch = draftText.match(/(?:首付|预付)\s*(\d+(?:\.\d{1,2})?)\s*%/)
                 store.setSandboxPrefill({
                   quoteId: quotePreview.quoteId,
-                  ...(wanMatch ? { quoteWan: wanMatch[1] } : {}),
+                  ...(quoteWan ? { quoteWan } : {}),
                   ...(warMatch ? { warrantyYears: warMatch[1] } : {}),
                   ...(fundMatch ? { fundingDays: fundMatch[1] } : {}),
                   ...(advMatch ? { advancePct: advMatch[1] } : {}),

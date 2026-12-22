@@ -19,7 +19,7 @@ import {
   type SandboxEvaluation,
   type SandboxPatch,
 } from './quote-core.ts'
-import { DEFAULT_RULES } from './rules-core.ts'
+import { DEFAULT_RULES, RULE_LIMITS } from './rules-core.ts'
 import {
   assertBoolean,
   assertSafeInt,
@@ -359,18 +359,33 @@ export interface DealEvaluationResult {
 }
 
 const MAX_MONEY_CENTS = 100_000_000_000_000 // 1e12 yuan
+// quote.ts CSV legal ranges for fixed-delivery inputs (quote-core itself has no guards).
+const QUOTE_CSV_MAX_MONEY_CENTS = 1_000_000_000_000
+const QUOTE_CSV_MAX_DAY_RATE_CENTS = 100_000_000
 const BPS_0_5000 = { min: 0, max: 5000 }
 const BPS_0_10000 = { min: 0, max: 10000 }
 const BPS_MARGIN = { min: -10000, max: 10000 }
 
 function mergeQuoteRules(override?: Partial<QuoteRules>): QuoteRules {
   const base = DEFAULT_RULES.quote
+  const pick = (key: keyof QuoteRules): number => {
+    const value = override?.[key]
+    if (value === undefined) return base[key]
+    const limits = (RULE_LIMITS as Record<string, { min: number; max: number }>)[`quote.${key}`]
+    if (!limits) return base[key]
+    // Same contract as 规则.json: an out-of-range / non-integer override is refused,
+    // never allowed to lower the rule gate (e.g. floorMarginBps = -1000).
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < limits.min || value > limits.max) {
+      return base[key]
+    }
+    return value
+  }
   return {
-    floorMarginBps: override?.floorMarginBps ?? base.floorMarginBps,
-    targetMarginBps: override?.targetMarginBps ?? base.targetMarginBps,
-    maxStandardWarrantyYears: override?.maxStandardWarrantyYears ?? base.maxStandardWarrantyYears,
-    minAdvanceRatioBps: override?.minAdvanceRatioBps ?? base.minAdvanceRatioBps,
-    fundingDaysAlert: override?.fundingDaysAlert ?? base.fundingDaysAlert,
+    floorMarginBps: pick('floorMarginBps'),
+    targetMarginBps: pick('targetMarginBps'),
+    maxStandardWarrantyYears: pick('maxStandardWarrantyYears'),
+    minAdvanceRatioBps: pick('minAdvanceRatioBps'),
+    fundingDaysAlert: pick('fundingDaysAlert'),
   }
 }
 
@@ -399,14 +414,14 @@ function evalFixedDelivery(
   const q = fd.quoteInput
   // fixed-delivery is 100% delegated to quote-core: its legal ranges are the quote.ts CSV
   // ranges (vatRate / warrantyRate / annualCapitalRate / surchargeRate are 0..10000 bps).
-  assertSafeInt(q.quoteAmountCents, 'quoteAmountCents', { min: 1, max: MAX_MONEY_CENTS })
+  assertSafeInt(q.quoteAmountCents, 'quoteAmountCents', { min: 0, max: QUOTE_CSV_MAX_MONEY_CENTS })
   assertSafeInt(q.vatRateBps, 'vatRateBps', BPS_0_10000)
-  assertSafeInt(q.directCostCents, 'directCostCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(q.directCostCents, 'directCostCents', { min: 0, max: QUOTE_CSV_MAX_MONEY_CENTS })
   assertSafeInt(q.personDaysHundredths, 'personDaysHundredths', { min: 0, max: SANDBOX_INPUT_BOUNDS.personDaysMax * 100 })
-  assertSafeInt(q.dayRateCents, 'dayRateCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(q.dayRateCents, 'dayRateCents', { min: 0, max: QUOTE_CSV_MAX_DAY_RATE_CENTS })
   assertSafeInt(q.warrantyYears, 'warrantyYears', { min: SANDBOX_INPUT_BOUNDS.warrantyYearsMin, max: SANDBOX_INPUT_BOUNDS.warrantyYearsMax })
   assertSafeInt(q.warrantyRateBps, 'warrantyRateBps', BPS_0_10000)
-  assertSafeInt(q.avgFundedCents, 'avgFundedCents', { min: 0, max: MAX_MONEY_CENTS })
+  assertSafeInt(q.avgFundedCents, 'avgFundedCents', { min: 0, max: QUOTE_CSV_MAX_MONEY_CENTS })
   assertSafeInt(q.annualCapitalRateBps, 'annualCapitalRateBps', BPS_0_10000)
   assertSafeInt(q.fundingDays, 'fundingDays', { min: SANDBOX_INPUT_BOUNDS.fundingDaysMin, max: SANDBOX_INPUT_BOUNDS.fundingDaysMax })
   assertSafeInt(q.surchargeRateBps, 'surchargeRateBps', BPS_0_10000)
@@ -414,7 +429,7 @@ function evalFixedDelivery(
 
   const sp: SandboxPatch = {}
   if (typeof patch.quoteAmountCents === 'number' && Number.isFinite(patch.quoteAmountCents)) {
-    sp.quoteAmountCents = clampInt(patch.quoteAmountCents, 1, MAX_MONEY_CENTS)
+    sp.quoteAmountCents = clampInt(patch.quoteAmountCents, 0, QUOTE_CSV_MAX_MONEY_CENTS)
   }
   if (typeof patch.personDaysHundredths === 'number' && Number.isFinite(patch.personDaysHundredths)) {
     sp.personDaysHundredths = clampInt(patch.personDaysHundredths, 0, SANDBOX_INPUT_BOUNDS.personDaysMax * 100)
@@ -451,7 +466,11 @@ function evalFixedDelivery(
   const advIn = mulDivRoundBig(BigInt(sim.input.quoteAmountCents), BigInt(sim.input.advanceRatioBps), 10000n)
   // Peak net funding = all-in cost paid before any receipt, net of the customer advance.
   // avgFundedCents is an input assumption for the financing-cost formula, not a peak.
-  const peakCashOut = sim.costs.totalCostCents > advIn ? sim.costs.totalCostCents - advIn : 0n
+  const costPeak = sim.costs.totalCostCents > advIn ? sim.costs.totalCostCents - advIn : 0n
+  // A loss-making settlement can dip below the delivery peak; the reported peak must cover
+  // the lowest cumulative point of its own cashflow.
+  const lossPeak = sim.costs.grossProfitCents < 0n ? -sim.costs.grossProfitCents : 0n
+  const peakCashOut = costPeak > lossPeak ? costPeak : lossPeak
   const peakNeg = -peakCashOut
   const cashflow: CashflowMilestone[] = [
     { day: 0, dayLabel: 'T+0', kind: 'advance', deltaCents: advIn, cumulativeCents: advIn },
@@ -633,6 +652,9 @@ function evalTradeEpc(
   if (netMarginBps !== null && netMarginBps < BigInt(base.targetNetMarginBps)) {
     clauses.push({ key: 'trade.priceFloor', severity: 'warn', params: { targetNetMarginBps: base.targetNetMarginBps } })
   }
+  // DATA-CONTRACT: 能接 requires 没有必须谈的条款. Any generated must-negotiate clause
+  // (including the warn-level retention clause) downgrades an otherwise green verdict.
+  if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   const breakdown: BreakdownItem[] = [
     { key: 'bomCost', amountCents: bomExVat, shareBps: marginBpsBig(bomExVat, revExVat), tone: 'brand' },
@@ -778,9 +800,21 @@ function evalRecurringSaas(
   const y1EndBeforeFinancing = (acvExVat - acvVarCost - acvSurcharge) + onboardExVat - onboardSurcharge - upfrontTotalCost
   // The real first-year cash trough is the lower of M0 and year-end, not M0 alone:
   // annual prepay can cover the upfront cost and still dip by M12 (variable ops + VAT surcharge).
+  const financingDays = billingFrequency === 'annual' ? 90n : 180n
   const year1Trough = m0Net < y1EndBeforeFinancing ? m0Net : y1EndBeforeFinancing
-  const year1PeakOut = year1Trough < 0n ? -year1Trough : 0n
-  const financing = capitalCostBig(year1PeakOut, BigInt(base.annualCapitalRateBps), billingFrequency === 'annual' ? 90n : 180n)
+  let year1PeakOut = year1Trough < 0n ? -year1Trough : 0n
+  let financing = capitalCostBig(year1PeakOut, BigInt(base.annualCapitalRateBps), financingDays)
+  // Financing is itself paid inside year 1, so the trough includes it. Find the fixed point
+  // peak = -min(M0, y1EndBeforeFinancing - financing(peak)) instead of using the pre-financing trough.
+  for (let i = 0; i < 64; i++) {
+    const troughWithFinancing = m0Net < y1EndBeforeFinancing - financing
+      ? m0Net
+      : y1EndBeforeFinancing - financing
+    const nextPeak = troughWithFinancing < 0n ? -troughWithFinancing : 0n
+    if (nextPeak === year1PeakOut) break
+    year1PeakOut = nextPeak
+    financing = capitalCostBig(year1PeakOut, BigInt(base.annualCapitalRateBps), financingDays)
+  }
 
   const lockedProfit = lockedRev - lockedVarCost - lockedSurcharge - upfrontTotalCost - financing
   const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
@@ -909,6 +943,8 @@ function evalTimeMaterial(
   let rawPersonMonths = 0n
   let rawGrossBillable = 0n
   let rawDirectPayroll = 0n
+  let maxMonths = 0
+  const rawMonthlyPayroll = new Map<number, bigint>()
   for (let i = 0; i < base.roles.length; i++) {
     const r = base.roles[i]
     const count = assertSafeInt(r.count, `roles[${i}].count`, { min: 1, max: 10_000 })
@@ -919,6 +955,11 @@ function evalTimeMaterial(
     rawPersonMonths += pm
     rawGrossBillable += pm * BigInt(rate)
     rawDirectPayroll += pm * BigInt(cost)
+    if (months > maxMonths) maxMonths = months
+    const monthlyPayroll = BigInt(count) * BigInt(cost)
+    for (let m = 1; m <= months; m++) {
+      rawMonthlyPayroll.set(m, (rawMonthlyPayroll.get(m) ?? 0n) + monthlyPayroll)
+    }
   }
 
   const scaleBps = typeof patch.scaleBps === 'number' && Number.isFinite(patch.scaleBps)
@@ -955,14 +996,39 @@ function evalTimeMaterial(
     ? roundedDivBig(directPayroll * BigInt(idleRateBps), BigInt(10000 - idleRateBps))
     : 0n
   const totalPayrollCash = directPayroll + idleLeak
-  // Peak working capital = average monthly payroll * (billingCycleDays / 30).
-  // Financing is charged on this average funded amount (M5 formula), not on the whole
-  // multi-month payroll: otherwise a 12-month contract pays 4x the cycle's financing.
-  const maxMonths = Math.max(...base.roles.map((r) => r.months))
-  const monthlyCashOut = roundedDivBig(totalPayrollCash, BigInt(Math.max(1, maxMonths)))
-  const peakCashOut = mulDivRoundBig(monthlyCashOut, BigInt(billingCycleDays), 30n)
-  const financing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(billingCycleDays))
-  const netProfit = revExVat - totalPayrollCash - surcharge - financing
+  // Peak working capital = payroll actually due inside the first billing cycle. Roles may
+  // have different durations, so neither totalPayroll/maxMonths nor one month's payroll is valid.
+  // Equal-duration contracts keep the established average-month formula (identical values).
+  const uniformMonths = base.roles.every((r) => r.months === maxMonths)
+  let peakCashOut: bigint
+  if (uniformMonths) {
+    const monthlyCashOut = roundedDivBig(totalPayrollCash, BigInt(Math.max(1, maxMonths)))
+    peakCashOut = mulDivRoundBig(monthlyCashOut, BigInt(billingCycleDays), 30n)
+  } else {
+    const fullCycleMonths = Math.floor(billingCycleDays / 30)
+    const leftoverDays = billingCycleDays % 30
+    let firstCycleRaw = 0n
+    for (let m = 1; m <= fullCycleMonths && m <= maxMonths; m++) {
+      firstCycleRaw += rawMonthlyPayroll.get(m) ?? 0n
+    }
+    if (leftoverDays > 0 && fullCycleMonths < maxMonths) {
+      firstCycleRaw += mulDivRoundBig(rawMonthlyPayroll.get(fullCycleMonths + 1) ?? 0n, BigInt(leftoverDays), 30n)
+    }
+    const firstCycleDirect = mulDivRoundBig(firstCycleRaw, BigInt(scaleBps), 10000n)
+    const firstCycleIdle = idleRateBps > 0
+      ? roundedDivBig(firstCycleDirect * BigInt(idleRateBps), BigInt(10000 - idleRateBps))
+      : 0n
+    peakCashOut = firstCycleDirect + firstCycleIdle
+  }
+  let financing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(billingCycleDays))
+  let netProfit = revExVat - totalPayrollCash - surcharge - financing
+  // A loss-making contract's final settlement can be its lowest point: the reported peak
+  // must cover the whole cashflow trough, with financing re-solved on that trough.
+  for (let i = 0; i < 64 && netProfit < 0n && -netProfit > peakCashOut; i++) {
+    peakCashOut = -netProfit
+    financing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(billingCycleDays))
+    netProfit = revExVat - totalPayrollCash - surcharge - financing
+  }
   const marginBps = marginBpsBig(netProfit, revExVat)
   const blendedRateCents = totalPersonMonthsHundredths > 0n
     ? roundedDivBig(discountedGross * 100n, totalPersonMonthsHundredths)
@@ -1083,8 +1149,6 @@ function evalMilestoneMfg(
     || moqBindingClause !== base.moqBindingClause
 
   const unitPrice = BigInt(unitPriceCents)
-  const { exVatCents: unitRevExVat, vatCents: unitVat } = stripVatBig(unitPrice, BigInt(base.vatRateBps))
-  const unitSurcharge = vatSurchargeBig(unitVat, BigInt(base.surchargeRateBps))
   const effUnitCost = roundedDivBig(BigInt(base.unitMaterialProcessCostCents) * 10000n, BigInt(10000 - scrapRateBps))
 
   // Consistent ex-VAT NRE basis: 100% customer share = 0 unrecovered NRE
@@ -1102,13 +1166,24 @@ function evalMilestoneMfg(
   const totalAdv = mulDivRoundBig(grossOrder, BigInt(base.customerAdvanceBps), 10000n)
   const totalBatchCost = effUnitCost * qtyBig
   const totalOutflow = nreCost + totalBatchCost
-  const peakCashOut = totalOutflow > totalAdv ? totalOutflow - totalAdv : 0n
-  const totalFinancing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
-
-  const totalRevExVat = unitRevExVat * qtyBig + customerNreExVat
-  const totalProfit = totalRevExVat - totalBatchCost - unitSurcharge * qtyBig - nreCost - nreSurcharge - totalFinancing
+  // Round VAT and surcharge once on the whole-order invoice, not per unit then × qty.
+  const { exVatCents: orderRevExVat, vatCents: orderVat } = stripVatBig(unitPrice * qtyBig, BigInt(base.vatRateBps))
+  const orderSurcharge = vatSurchargeBig(orderVat, BigInt(base.surchargeRateBps))
+  let peakCashOut = totalOutflow > totalAdv ? totalOutflow - totalAdv : 0n
+  let totalFinancing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
+  const totalRevExVat = orderRevExVat + customerNreExVat
+  let totalProfit = totalRevExVat - totalBatchCost - orderSurcharge - nreCost - nreSurcharge - totalFinancing
+  // A loss-making settlement can be the cashflow trough; the peak must cover it.
+  for (let i = 0; i < 64 && totalProfit < 0n && -totalProfit > peakCashOut; i++) {
+    peakCashOut = -totalProfit
+    totalFinancing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
+    totalProfit = totalRevExVat - totalBatchCost - orderSurcharge - nreCost - nreSurcharge - totalFinancing
+  }
   const marginBps = marginBpsBig(totalProfit, totalRevExVat)
 
+  // Per-unit fields are presentation allocations of the whole-order amounts (never the rounding basis).
+  const unitRevExVat = qtyBig > 0n ? roundedDivBig(orderRevExVat, qtyBig) : 0n
+  const unitSurcharge = qtyBig > 0n ? roundedDivBig(orderSurcharge, qtyBig) : 0n
   // Report a per-unit allocation of the order-level financing for the existing breakdown fields.
   const unitFinancing = qtyBig > 0n ? totalFinancing / qtyBig : 0n
   const fixedFinancing = totalFinancing - unitFinancing * qtyBig
@@ -1123,7 +1198,9 @@ function evalMilestoneMfg(
     const batch = effUnitCost * q
     const gap = nreCost + batch > adv ? nreCost + batch - adv : 0n
     const fin = capitalCostBig(gap, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
-    return unitRevExVat * q + customerNreExVat - batch - unitSurcharge * q - nreCost - nreSurcharge - fin
+    const { exVatCents: revAtQty, vatCents: vatAtQty } = stripVatBig(unitPrice * q, BigInt(base.vatRateBps))
+    const surchargeAtQty = vatSurchargeBig(vatAtQty, BigInt(base.surchargeRateBps))
+    return revAtQty + customerNreExVat - batch - surchargeAtQty - nreCost - nreSurcharge - fin
   }
   const MAX_QTY = 100_000_000n
   let breakEvenQty: bigint | null
@@ -1277,6 +1354,7 @@ function evalGeneralFallback(
 
   // Anti-self-deception: critical cost unknowns include either explicit flag or any economic unknown
   const hasEconomicUnknown = base.hasCriticalCostUnknown
+    || fundingDays === null
     || unknowns.some((u) => u.impactsEconomics !== false)
 
   const upperBoundProfit = revExVat - knownCostTotal - surcharge - financing - stressReserveCents
@@ -1334,7 +1412,7 @@ function evalGeneralFallback(
     isModified,
     revExVatCents: revExVat,
     netProfitCents: upperBoundProfit,
-    peakCashOutCents: knownCostTotal,
+    peakCashOutCents: upperBoundProfit < 0n && -upperBoundProfit > knownCostTotal ? -upperBoundProfit : knownCostTotal,
     primaryMetric: {
       unit: 'bps',
       direction: 'higher-better',
@@ -1492,6 +1570,8 @@ function evalComposite(
   let stage0Delta = 0n
   let stagePeakCum = 0n
   let hasUncertainChild = false
+  const childClauses: DealClause[] = []
+  const seenChildClauses = new Set<string>()
 
   for (let i = 0; i < base.subPackages.length; i++) {
     const rawSub = base.subPackages[i]
@@ -1520,6 +1600,12 @@ function evalComposite(
     const childMargin = marginBpsBig(childEval.netProfitCents, childEval.revExVatCents)
     if (childEval.verdict === '待核实' || childEval.primaryMetric.uncertainUpperBoundOnly) {
       hasUncertainChild = true
+    }
+    for (const clause of childEval.clauses) {
+      const signature = `${clause.key}:${JSON.stringify(clause.params ?? {})}`
+      if (seenChildClauses.has(signature)) continue
+      seenChildClauses.add(signature)
+      childClauses.push(clause)
     }
 
     nominalRev += childEval.revExVatCents
@@ -1559,7 +1645,9 @@ function evalComposite(
   const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
   const hasUnlockedSubPackages = evaluatedSubs.some((s) => !s.lockedByContract)
   const hasLossLeader = evaluatedSubs.some((s) => s.profitCents < 0n)
-  const hasUnlockedPositive = evaluatedSubs.some((s) => !s.lockedByContract && s.profitCents > 0n)
+  const lockedHasLossLeader = evaluatedSubs.some((s) => s.lockedByContract && s.profitCents < 0n)
+  const lockedCannotAccept = evaluatedSubs.some((s) => s.lockedByContract && s.verdict === '不能接')
+  const lockedConditional = evaluatedSubs.some((s) => s.lockedByContract && s.verdict === '有条件接')
   const crossSubsidyRisk = hasUnlockedSubPackages && (
     hasLossLeader
     || (lockedMarginBps !== null && nominalMarginBps !== null && lockedMarginBps < nominalMarginBps)
@@ -1582,9 +1670,14 @@ function evalComposite(
     verdict = '待核实'
   } else if (
     effectiveMarginBps < BigInt(base.targetMarginBps)
-    || hasLossLeader
-    || hasUnlockedPositive
+    || lockedHasLossLeader
+    || lockedConditional
+    || lockedCannotAccept
+    || hasUnlockedSubPackages
   ) {
+    // Any unlocked sub-package means composite.masterSubContract must be negotiated, so the
+    // best possible verdict is 有条件接; its own profit (0 vs -1 cent) must never move the gate.
+    // A locked child that is itself 不能接 can never launder into a green composite either.
     verdict = '有条件接'
   }
 
@@ -1607,7 +1700,7 @@ function evalComposite(
     { day: 365, dayLabel: hasUnlockedSubPackages ? 'T+1y' : 'T+End', kind: hasUnlockedSubPackages ? 'lockedClose' : 'fullClose', deltaCents: endCum - midCum, cumulativeCents: endCum },
   ]
 
-  const clauses: DealClause[] = []
+  const clauses: DealClause[] = [...childClauses]
   if (hasUnlockedSubPackages) {
     clauses.push({ key: 'composite.masterSubContract', severity: 'danger' })
   }

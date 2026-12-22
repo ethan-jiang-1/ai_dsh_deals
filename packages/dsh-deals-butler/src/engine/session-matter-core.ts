@@ -11,6 +11,7 @@ import {
   formatBpsBig,
   formatCentsBig,
   formatWanFromCents,
+  SANDBOX_INPUT_BOUNDS,
   type QuoteCalcInput,
   type QuoteRules,
 } from './quote-core.ts'
@@ -202,7 +203,9 @@ export function foldDealsMatterEvent(state: DealsMatterState, event: any): Deals
         : (typeof meta.anchorLabel === 'string' && meta.anchorLabel !== ''
           ? clipStr(meta.anchorLabel, 120)
           : clipStr(meta.title ?? state.anchorLabel, 120))
-      const nextMatterKind: MatterKind = anchorType === 'opportunity' ? 'deal' : 'quote'
+      // A schemaVersion 2 deal-canvas is a deal matter for every anchor except
+      // an explicit quote anchor (anchorType 'none' is deals_analyze_deal's default).
+      const nextMatterKind: MatterKind = anchorType === 'quote' ? 'quote' : 'deal'
       const lastAsOf = typeof meta.asOf === 'string' ? clipStr(meta.asOf, 16) : state.lastAsOf
       const lastLedgerSignature = typeof meta.ledgerSignature === 'string'
         ? clipStr(meta.ledgerSignature, 64)
@@ -423,10 +426,10 @@ export function previewPastedQuote(
   const parsedCents = wanMatch ? parseWanToCents(wanMatch[1].replace(/,/g, '')) : baseInput.quoteAmountCents
   if (parsedCents === null) return null
   const warrantyYears = warrantyMatch
-    ? Math.min(20, Math.max(0, Number(warrantyMatch[1])))
+    ? Math.min(SANDBOX_INPUT_BOUNDS.warrantyYearsMax, Math.max(SANDBOX_INPUT_BOUNDS.warrantyYearsMin, Number(warrantyMatch[1])))
     : baseInput.warrantyYears
   const fundingDays = fundingMatch
-    ? Math.min(3650, Math.max(0, Number(fundingMatch[1])))
+    ? Math.min(SANDBOX_INPUT_BOUNDS.fundingDaysMax, Math.max(SANDBOX_INPUT_BOUNDS.fundingDaysMin, Number(fundingMatch[1])))
     : baseInput.fundingDays
 
   const baseEval = evaluateSingleQuote(baseInput, rules)

@@ -124,7 +124,7 @@ test('deals_analyze_deal evaluates trade-epc, verifies workspace evidence, emits
     type: 'tool/result',
     data: { message: { toolCallId: 'call_epc_01' }, meta },
   })
-  assert.equal(nextMatter.matterKind, 'quote')
+  assert.equal(nextMatter.matterKind, 'deal')
   assert.equal(nextMatter.lastVerdict, '不能接')
   assert.equal(nextMatter.hasTurns, true)
 })

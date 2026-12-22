@@ -84,6 +84,13 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     const evidenceId = typeof item?.evidenceId === 'string' ? item.evidenceId : null
     const sourceTypeText = item?.origin === 'l1' && item.sourceType ? `L1 · ${sourceTypeLabel(t, item.sourceType)}` : null
 
+    // focusEvidenceId is a request, not just an initial default: React may
+    // reuse this EvidenceItem (same evidenceId key) across drawers, keeping
+    // the old open=false state. Promote the focus flag to open when it flips.
+    useEffect(() => {
+      if (defaultOpen) setOpen(true)
+    }, [defaultOpen])
+
     useEffect(() => {
       if (!open || evidenceId === null) return undefined
       const controller = new AbortController()
@@ -298,6 +305,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
   }
 
   return {
+    EvidenceItem,
     OriginalContent,
     EvidenceDrawer,
     DataDrawer,

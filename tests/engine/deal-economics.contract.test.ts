@@ -822,7 +822,9 @@ test('recurring-saas year-1 peak cash covers the whole year-1 trough, not only M
   assert.ok(minCum < 0n, 'this input has a negative year-1 trough')
   assert.ok(saas.year1PeakOutCents > 0n, 'year-1 peak must reflect the trough')
   assert.ok(saas.financingCents > 0n, 'financing must be charged on the year-1 peak')
-  assert.equal(saas.year1PeakOutCents, -minCum - saas.financingCents)
+  // BUG-169 supersedes the old BUG-099 formula (-minCum - financingCents): financing is a
+  // cost inside year 1, so the peak must cover the trough that already includes it (fixed point).
+  assert.equal(saas.year1PeakOutCents, -minCum)
   assert.equal(res.peakCashOutCents, saas.year1PeakOutCents)
 })
 

@@ -673,25 +673,34 @@ function checkLinks() {
   const files = walk(ROOT, (file: any) => file.endsWith('.md'), [])
   for (const file of files) {
     const text = stripFences(read(file) ?? '').replace(/`[^`\n]*`/g, '')
+    const relSource = relative(ROOT, file).replaceAll('\\', '/')
+    const checkDestination = (destination: string) => {
+      if (destination.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(destination)) return
+      const clean = destination.split(/[?#]/)[0]
+      if (clean === '') return
+      // _dist is generated, gitignored, and absent in a fresh checkout. A
+      // historical link to its README is valid only after build:dist; do not
+      // make `pnpm check` require generated output before it can run.
+      if (clean.split('/').includes('_dist')) return
+      const target = resolve(dirname(file), clean)
+      const relTarget = relative(ROOT, target).replaceAll('\\', '/')
+      // Historical archived cards/retros may reference retired tests/repro/ files;
+      // archived history is immutable. Non-archived files must never link there.
+      if (relSource.startsWith('_backlog/_archived/') && (relTarget === 'tests/repro' || relTarget.startsWith('tests/repro/'))) return
+      if (!existsSync(target)) fail(`${relative(ROOT, file)}: 本地链接不存在：${clean}`)
+    }
     const pattern = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
     let match
     while ((match = pattern.exec(text)) !== null) {
       let destination = match[1]
       if (destination.startsWith('<') && destination.endsWith('>')) destination = destination.slice(1, -1)
-      if (destination.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(destination)) continue
-      const clean = destination.split(/[?#]/)[0]
-      if (clean === '') continue
-      // _dist is generated, gitignored, and absent in a fresh checkout. A
-      // historical link to its README is valid only after build:dist; do not
-      // make `pnpm check` require generated output before it can run.
-      if (clean.split('/').includes('_dist')) continue
-      const target = resolve(dirname(file), clean)
-      const relSource = relative(ROOT, file).replaceAll('\\', '/')
-      const relTarget = relative(ROOT, target).replaceAll('\\', '/')
-      // Historical archived cards/retros may reference retired tests/repro/ files;
-      // archived history is immutable. Non-archived files must never link there.
-      if (relSource.startsWith('_backlog/_archived/') && (relTarget === 'tests/repro' || relTarget.startsWith('tests/repro/'))) continue
-      if (!existsSync(target)) fail(`${relative(ROOT, file)}: 本地链接不存在：${clean}`)
+      checkDestination(destination)
+    }
+    // Standard Markdown reference-style links use a definition line:
+    //   [label]: ./destination.md "optional title"
+    const definition = /^ {0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|([^\s]+))(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$/gm
+    while ((match = definition.exec(text)) !== null) {
+      checkDestination(match[2] ?? match[3])
     }
   }
 }

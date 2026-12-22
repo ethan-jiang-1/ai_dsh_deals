@@ -121,7 +121,9 @@ export function mount(Component: any, initialProps: any) {
     for (const { index, create, deps } of pending) {
       const slot = rt.hooks[index]
       if (slot === undefined) {
-        rt.hooks[index] = { deps, cleanup: undefined }
+        // A fresh effect slot has no previous deps: leave `deps` absent so the
+        // depsChanged() check below is true and the mount effect runs once.
+        rt.hooks[index] = { cleanup: undefined }
       }
       const hook = rt.hooks[index]
       if (!('deps' in hook) || depsChanged(hook.deps, deps)) {

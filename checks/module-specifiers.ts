@@ -8,11 +8,24 @@
  * @returns {string[]}
  */
 export function moduleSpecifiers(text: any) {
+  const source = String(text)
   const between = String.raw`(?:\s|/\*[\s\S]*?\*/|//[^\n]*\n)*`
-  const pattern = (head: string) => new RegExp(`${head}['"]([^'"]+)['"]`, 'g')
-  return [
-    ...String(text).matchAll(pattern(`(?:from|import)${between}`)),
-    ...String(text).matchAll(pattern(`\\bimport\\s*\\(${between}`)),
-    ...String(text).matchAll(pattern(`\\brequire\\s*\\(${between}`)),
-  ].map((match) => match[1])
+  const literal = String.raw`(?:'([^'\n]+)'|"([^"\n]+)"|\x60([^\x60]*)\x60)`
+  const heads = [
+    `(?:from|import)${between}${literal}`,
+    `\\bimport\\s*\\(${between}${literal}`,
+    `\\brequire\\s*\\(${between}${literal}`,
+  ]
+  const specs: string[] = []
+  for (const head of heads) {
+    for (const match of source.matchAll(new RegExp(head, 'g'))) {
+      const value = match[1] ?? match[2] ?? match[3]
+      if (value === undefined) continue
+      // A template literal with `${...}` is a runtime-computed specifier, not
+      // a statically known external module.
+      if (match[3] !== undefined && value.includes('${')) continue
+      specs.push(value)
+    }
+  }
+  return specs
 }

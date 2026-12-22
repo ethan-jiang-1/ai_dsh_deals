@@ -82,7 +82,11 @@ export function renderOverview(value: any) {
   if (value.weekOverWeek.available) {
     lines.push(`周环比（基线 ${value.weekOverWeek.baselineFile}，${value.weekOverWeek.baselineCapturedAt}）：`)
     if (value.weekOverWeek.changes.length === 0) {
-      lines.push('- 金额和阶段都没有变化。')
+      if (value.weekOverWeek.comparedCount === 0) {
+        lines.push('- 基线与当前商机表没有可比较的商机（0 单），不能判断金额和阶段是否变化。')
+      } else {
+        lines.push('- 金额和阶段都没有变化。')
+      }
     } else {
       for (const change of value.weekOverWeek.changes) {
         if (change.field === '金额') {

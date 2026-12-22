@@ -465,7 +465,10 @@ export function createDealCanvasComponents(React: any, ui: any) {
         addRange('discountBps', t('canvasLeverDiscount'), curDisc, 0, 3000, 250, formatBpsBig(curDisc))
         addRange('idleRateBps', t('canvasLeverIdleRate'), curIdle, 0, 2500, 200, formatBpsBig(curIdle))
         addRange('billingCycleDays', t('canvasLeverBillingDays'), curBill, 15, 180, 15, `${curBill} ${t('canvasUnitDays')}`)
-        addRange('scaleBps', t('canvasLeverScale'), curScale, 5000, 20000, 1000, formatBpsBig(curScale))
+        // Engine legal domain for base and patch scaleBps is 1000..50000
+        // (deal-economics-core.ts assertSafeInt/clampInt) — the slider must
+        // cover it or Chrome silently clamps value=50000 down to max.
+        addRange('scaleBps', t('canvasLeverScale'), curScale, 1000, 50000, 1000, formatBpsBig(curScale))
       } else if (meta.archetypeId === 'milestone-mfg' && hydrated.milestoneMfg) {
         const m = hydrated.milestoneMfg
         const curQty = patch.orderQty ?? m.orderQty

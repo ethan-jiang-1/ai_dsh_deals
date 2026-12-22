@@ -145,7 +145,20 @@ export async function latestSnapshotBefore(rootDir: any, asOf: any) {
   if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
   const { snapshots, skipped } = await listSnapshots(rootDir)
   const candidates = snapshots.filter((snapshot) => snapshot.capturedAt < asOf)
-  return { snapshot: candidates.at(-1) ?? null, skipped }
+  const latest = candidates.at(-1)
+  if (latest === undefined) return { snapshot: null, skipped }
+  const tied = candidates.filter((snapshot) => snapshot.capturedAt === latest.capturedAt)
+  if (tied.length > 1) {
+    // Two valid snapshots share the latest capturedAt: taking the filename-last
+    // one silently would make the week-over-week baseline depend on file names.
+    const reason = `快照 capturedAt 相同（${latest.capturedAt}）：${tied.map((snapshot) => snapshot.file).join('、')}；无法确定周环比基线`
+    return {
+      snapshot: null,
+      skipped: [...skipped, ...tied.map((snapshot) => ({ file: snapshot.file, reason }))],
+      reason,
+    }
+  }
+  return { snapshot: latest, skipped }
 }
 
 /**

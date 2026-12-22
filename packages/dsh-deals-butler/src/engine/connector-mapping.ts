@@ -149,6 +149,11 @@ const DEFAULT_STAGE_MAP: Record<string, string> = {
   已中标待签约: '已中标待签约',
 }
 
+/** Own-property stage lookup: prototype keys (constructor, __proto__, ...) stay raw. */
+function mapStage(stageMap: Record<string, string> | undefined, rawStage: string): string {
+  return stageMap && Object.hasOwn(stageMap, rawStage) ? stageMap[rawStage] : rawStage
+}
+
 /** Exact BigInt decimal parser multiplying by `10^scale` without any floating point. */
 function parseDecimalToScaledBigInt(raw: string, scaleDecimals: number): bigint | null {
   const cleaned = String(raw ?? '').trim().replace(/[¥￥,\s，]/g, '')
@@ -201,23 +206,40 @@ export function autoDraftColumnMapping(
   const normalizedHeaders = headers.map((h) => String(h ?? '').trim()).filter((h) => h !== '')
   const fields = {} as DataSourceMappingSpec['fields']
   let detectedUnit: AmountUnit = 'yuan'
+  const used = new Set<string>()
+  const matchedByKey = new Map<string, string | null>()
+  const exactFound = new Set<string>()
 
+  // Exact matches win over partial hints: a later field's exact column must
+  // never be stolen by an earlier field's substring fallback.
   for (const spec of FIELD_CANDIDATES) {
     let matched: string | null = null
     for (const hint of spec.hints) {
-      const exact = normalizedHeaders.find((h) => h === hint)
+      const exact = normalizedHeaders.find((h) => h === hint && !used.has(h))
       if (exact) { matched = exact; break }
     }
-    if (!matched) {
-      for (const hint of spec.hints) {
-        const partial = normalizedHeaders.find((h) => h.includes(hint))
-        if (partial) { matched = partial; break }
-      }
-    }
-    if (spec.key === 'amount' && matched && isForeignCurrencyHeader(matched)) {
+    if (matched !== null) exactFound.add(spec.key)
+    if (spec.key === 'amount' && matched !== null && isForeignCurrencyHeader(matched)) {
       // Foreign-currency columns must not be silently scaled as CNY 万元/元.
-      matched = null
+      matchedByKey.set(spec.key, null)
+      continue
     }
+    matchedByKey.set(spec.key, matched)
+    if (matched !== null) used.add(matched)
+  }
+  for (const spec of FIELD_CANDIDATES) {
+    if (matchedByKey.get(spec.key) || exactFound.has(spec.key)) continue
+    let partial: string | null = null
+    for (const hint of spec.hints) {
+      const found = normalizedHeaders.find((h) => !used.has(h) && h.includes(hint))
+      if (found) { partial = found; break }
+    }
+    if (spec.key === 'amount' && partial !== null && isForeignCurrencyHeader(partial)) partial = null
+    matchedByKey.set(spec.key, partial)
+    if (partial !== null) used.add(partial)
+  }
+  for (const spec of FIELD_CANDIDATES) {
+    const matched = matchedByKey.get(spec.key) ?? null
     if (spec.key === 'amount' && matched && matched.includes('万')) {
       detectedUnit = 'wan'
     }
@@ -285,7 +307,7 @@ export function dryRunMappingRows(
       customer: pick('customer') ?? '',
       rawAmount,
       amountCents,
-      stage: mapping.stageMap?.[rawStage] ?? rawStage,
+      stage: mapStage(mapping.stageMap, rawStage),
       budgetSeen: pick('budgetSeen'),
       decisionMakerSeen: pick('decisionMakerSeen'),
     })
@@ -391,7 +413,7 @@ export function applyConfirmedMappingDeterministic(
       customer: pick('customer') ?? '',
       rawAmount,
       amountCents,
-      stage: mapping.stageMap?.[rawStage] ?? rawStage,
+      stage: mapStage(mapping.stageMap, rawStage),
       budgetSeen: pick('budgetSeen'),
       decisionMakerSeen: pick('decisionMakerSeen'),
     })
@@ -508,7 +530,10 @@ function parseUtcDayMs(iso: string): number | null {
   const y = Number(m[1])
   const mo = Number(m[2])
   const d = Number(m[3])
-  const ms = Date.UTC(y, mo - 1, d)
+  const date = new Date(0)
+  date.setUTCHours(0, 0, 0, 0)
+  date.setUTCFullYear(y, mo - 1, d)
+  const ms = date.getTime()
   const check = new Date(ms)
   if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null
   return ms

@@ -24,3 +24,24 @@ export function text(value: any) {
   if (value === undefined || value === null) return ''
   return String(value).trim()
 }
+
+/**
+ * Strip a YAML inline comment from a plain scalar value. `#` only starts a
+ * comment at the start of the value or after whitespace and outside quotes.
+ */
+export function stripYamlInlineComment(value: string): string {
+  let quote = ''
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]
+    if (quote !== '') {
+      if (char === quote) quote = ''
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      continue
+    }
+    if (char === '#' && (index === 0 || /\s/.test(value[index - 1]))) return value.slice(0, index).trimEnd()
+  }
+  return value.trimEnd()
+}

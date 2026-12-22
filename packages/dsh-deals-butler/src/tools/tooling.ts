@@ -37,6 +37,7 @@ import {
 import { buildDealCanvasMeta, buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'
+import { loadRules } from '../engine/rules.ts'
 
 const READ_TOOLS = new Set(['read', 'read_image'])
 const SEARCH_TOOLS = new Set(['glob', 'grep'])
@@ -336,17 +337,17 @@ export function registerTools(ctx: any, config = {}) {
 
   register(readTool({
     name: 'deals_scan',
-    description: '检查生意管家数据目录：哪些表能读、哪些被跳过及原因、规则文件是否生效。做任何判断前先调用它；只读，不改数据。',
-    allowed: ['dataDir'],
+    description: '检查生意管家数据目录：哪些表能读、哪些被跳过及原因、规则文件是否生效。可选 asOf 决定 L1 封顶窗口的基准日（省略时为今天）。做任何判断前先调用它；只读，不改数据。',
+    allowed: ['dataDir', 'asOf'],
     parameters: {
       type: 'object',
-      properties: { dataDir: DATA_DIR },
+      properties: { dataDir: DATA_DIR, asOf: AS_OF },
       additionalProperties: false,
     },
     render: renderScan,
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
-      return runScan(root)
+      return runScan(root, { asOf: optionalSelector(args, 'asOf') })
     },
   }))
 
@@ -535,7 +536,7 @@ export function registerTools(ctx: any, config = {}) {
       const checker = createEvidenceChecker(root)
       const rawEvidence = Array.isArray(args.evidence) ? args.evidence : []
       const verifiedEvidence: Array<DealEvidenceRef & { reason?: string }> = []
-      for (const item of rawEvidence.slice(0, 12)) {
+      for (const item of rawEvidence) {
         const file = typeof item?.file === 'string' ? item.file.trim() : ''
         const locator = typeof item?.locator === 'string' ? item.locator.trim() : ''
         const excerpt = typeof item?.excerpt === 'string' ? item.excerpt.trim() : ''
@@ -555,13 +556,27 @@ export function registerTools(ctx: any, config = {}) {
       }
       for (const ev of verifiedEvidence) rememberSessionEvidence(root, ev)
 
+      // fixed-delivery is 100% quote-core. deals_quote reads the workspace
+      // 规则.json; analyze must use the same rules, with explicit
+      // fixedDelivery.rules taking precedence key-by-key.
+      let fixedDelivery = args.fixedDelivery
+      if (fixedDelivery !== null && typeof fixedDelivery === 'object') {
+        const rulesResult: any = await loadRules(root)
+        if (rulesResult?.source?.status === 'read') {
+          fixedDelivery = {
+            ...fixedDelivery,
+            rules: { ...(rulesResult.rules?.quote ?? {}), ...(fixedDelivery.rules ?? {}) },
+          }
+        }
+      }
+
       const canonicalInput: DealAnalyzeInput = {
         archetypeId: args.archetypeId,
         dealId: args.dealId.trim(),
         title: args.title.trim(),
         customer: typeof args.customer === 'string' ? args.customer.trim() : '',
         asOf,
-        ...(args.fixedDelivery ? { fixedDelivery: args.fixedDelivery } : {}),
+        ...(fixedDelivery ? { fixedDelivery } : {}),
         ...(args.tradeEpc ? { tradeEpc: args.tradeEpc } : {}),
         ...(args.recurringSaas ? { recurringSaas: args.recurringSaas } : {}),
         ...(args.timeMaterial ? { timeMaterial: args.timeMaterial } : {}),
@@ -612,6 +627,8 @@ export function registerTools(ctx: any, config = {}) {
         mustNegotiateText,
         unknowns,
         evidence: verifiedEvidence,
+        evidenceChecks: checker.summaries(),
+        sources: { read: checker.sourceEntries(), skipped: [] },
         ...(compositeNote ? { compositeNote } : {}),
         ...(historyNote ? { historyNote } : {}),
         canonicalInput,

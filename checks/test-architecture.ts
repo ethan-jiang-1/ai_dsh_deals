@@ -40,7 +40,7 @@ export const LEGACY_BATCH_NAMED_TEST_FILES: ReadonlySet<string> = new Set([
 
 export const BATCH_TEST_NAME_RE = /^(?:bugfix|hunt|repro|v\d+)(?:-|\.)/
 
-const KNOWN_BUG_CALL_RE = /^\s*(?:await\s+)?knownBug\s*\(\s*['"](BUG-\d{3,5})['"]/gm
+const KNOWN_BUG_CALL_RE = /\bknownBug\s*\(/g
 const ACTIVE_BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 
 export interface KnownBugRef {
@@ -135,23 +135,107 @@ function readActiveBugIds(root: string): Set<string> {
   return ids
 }
 
-export function scanKnownBugs(root: string = REPO_ROOT): KnownBugRef[] {
-  const refs: KnownBugRef[] = []
+interface KnownBugCall {
+  readonly bugId: string | null
+  readonly file: string
+  readonly line: number
+}
+
+function skipStringLiteral(source: string, start: number): number {
+  const quote = source[start]
+  let index = start + 1
+  while (index < source.length) {
+    const ch = source[index]
+    if (ch === '\\') {
+      index += 2
+      continue
+    }
+    index += 1
+    if (ch === quote) break
+  }
+  return index
+}
+
+/**
+ * Blank out string/template literal bodies while keeping offsets and newlines,
+ * so a knownBug call quoted inside a fixture string is not a live binding.
+ */
+function maskStringLiterals(source: string): string {
+  const out = source.split('')
+  let index = 0
+  while (index < source.length) {
+    const ch = source[index]
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const end = skipStringLiteral(source, index)
+      for (let cursor = index + 1; cursor < end - 1; cursor += 1) {
+        if (out[cursor] !== '\n') out[cursor] = ' '
+      }
+      index = end
+      continue
+    }
+    index += 1
+  }
+  return out.join('')
+}
+
+function firstArgumentOf(source: string, openParen: number): string {
+  let index = openParen + 1
+  let depth = 0
+  let start = -1
+  while (index < source.length) {
+    const ch = source[index]
+    if (ch === "'" || ch === '"' || ch === '`') {
+      if (start === -1) start = index
+      index = skipStringLiteral(source, index)
+      continue
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth += 1
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      if (depth === 0 && ch === ')') break
+      depth -= 1
+    } else if (ch === ',' && depth === 0) break
+    if (start === -1 && !/\s/.test(ch)) start = index
+    index += 1
+  }
+  return start === -1 ? '' : source.slice(start, index).trim()
+}
+
+function resolveKnownBugId(source: string, expression: string): string | null {
+  const literal = /^(['"\x60])(BUG-\d{3,5})\1$/.exec(expression)
+  if (literal !== null) return literal[2]
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(expression)) return null
+  const name = expression.replaceAll('$', '\\$')
+  const declaration = new RegExp(
+    `\\b(?:const|let|var)\\s+${name}\\b[^=\\n]*=\\s*([\\x22\\x27\\x60])(BUG-\\d{3,5})\\1`,
+  ).exec(source)
+  return declaration === null ? null : declaration[2]
+}
+
+function scanKnownBugCalls(root: string = REPO_ROOT): KnownBugCall[] {
+  const refs: KnownBugCall[] = []
   for (const sub of ['tests', 'probes']) {
     const base = join(root, sub)
     for (const file of walkTsFiles(base)) {
       const rel = relative(root, file).replaceAll('\\', '/')
       if (rel === 'tests/helpers/xfail.ts') continue
       const text = stripComments(readFileSync(file, 'utf8'))
+      const masked = maskStringLiterals(text)
       KNOWN_BUG_CALL_RE.lastIndex = 0
       let match: RegExpExecArray | null
-      while ((match = KNOWN_BUG_CALL_RE.exec(text)) !== null) {
+      while ((match = KNOWN_BUG_CALL_RE.exec(masked)) !== null) {
+        const openParen = masked.indexOf('(', match.index)
+        const argument = firstArgumentOf(text, openParen)
         const line = text.slice(0, match.index).split('\n').length
-        refs.push({ bugId: match[1], file: rel, line })
+        refs.push({ bugId: resolveKnownBugId(text, argument), file: rel, line })
       }
     }
   }
   return refs
+}
+
+export function scanKnownBugs(root: string = REPO_ROOT): KnownBugRef[] {
+  return scanKnownBugCalls(root)
+    .filter((call): call is KnownBugRef => call.bugId !== null)
 }
 
 export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectureReport {
@@ -166,11 +250,15 @@ export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectu
   }
 
   const activeIds = readActiveBugIds(root)
-  const refs = scanKnownBugs(root)
+  const refs = scanKnownBugCalls(root)
   const xfailBugIdSet = new Set<string>()
   const staleBugIdSet = new Set<string>()
 
   for (const ref of refs) {
+    if (ref.bugId === null) {
+      problems.push(`${ref.file}:${ref.line}: knownBug() 的缺陷 ID 无法静态解析（需写成字面量或同文件 const 字面量）`)
+      continue
+    }
     xfailBugIdSet.add(ref.bugId)
     if (!activeIds.has(ref.bugId)) {
       staleBugIdSet.add(ref.bugId)

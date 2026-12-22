@@ -328,22 +328,87 @@ function archiveBugUnlocked(options: any, root = REPO_ROOT) {
   const fromRel = `${ACTIVE_DIR}/${card.name}`
   const toRel = `${targetDir}/${card.name}`
   if (existsSync(join(root, toRel))) fail(`归档目标已存在：${toRel}`)
-  moveCardFile(root, fromRel, toRel)
-  appendArchiveReadme(join(root, targetDir, 'README.md'), {
-    id: card.id,
-    name: card.name,
-    summary: targetKind === 'fixed' ? card.title : reason,
-    date,
-    isSuspended: targetKind === 'suspended',
-  })
-  const index = refreshBugIndex(root)
-  if (existsSync(join(root, '_backlog', 'AGENTS.md'))) {
-    const check = verifyBacklog({ root })
-    if (check.problems.length > 0) {
-      fail(`归档后 backlog:verify 失败：\n${check.problems.join('\n')}`)
+  const activeReadmePath = join(root, ACTIVE_DIR, 'README.md')
+  const archiveReadmePath = join(root, targetDir, 'README.md')
+  const originalCard = readFileSync(card.file)
+  const originalActiveReadme = readFileSync(activeReadmePath)
+  const originalArchiveReadme = existsSync(archiveReadmePath) ? readFileSync(archiveReadmePath) : null
+
+  let moved = false
+  try {
+    moveCardFile(root, fromRel, toRel)
+    moved = true
+    appendArchiveReadme(archiveReadmePath, {
+      id: card.id,
+      name: card.name,
+      summary: targetKind === 'fixed' ? card.title : reason,
+      date,
+      isSuspended: targetKind === 'suspended',
+    })
+    const index = refreshBugIndex(root)
+    if (existsSync(join(root, '_backlog', 'AGENTS.md'))) {
+      const check = verifyBacklog({ root })
+      if (check.problems.length > 0) {
+        fail(`归档后 backlog:verify 失败：\n${check.problems.join('\n')}`)
+      }
+    }
+    return { id: card.id, from: fromRel, to: toRel, targetKind, index }
+  } catch (error) {
+    const rollbackProblems = rollbackArchive(root, {
+      moved,
+      fromRel,
+      toRel,
+      originalCard,
+      activeReadmePath,
+      originalActiveReadme,
+      archiveReadmePath,
+      originalArchiveReadme,
+    })
+    if (rollbackProblems.length > 0) {
+      const original = error instanceof Error ? error.message : String(error)
+      throw new Error(`${original}\n归档回滚失败：\n${rollbackProblems.join('\n')}`)
+    }
+    throw error
+  }
+}
+
+function rollbackArchive(root: string, state: {
+  moved: boolean
+  fromRel: string
+  toRel: string
+  originalCard: Buffer
+  activeReadmePath: string
+  originalActiveReadme: Buffer
+  archiveReadmePath: string
+  originalArchiveReadme: Buffer | null
+}): string[] {
+  const problems: string[] = []
+  if (state.moved) {
+    try {
+      moveCardFile(root, state.toRel, state.fromRel)
+    } catch (error) {
+      problems.push(`移回活跃卡失败：${error instanceof Error ? error.message : String(error)}`)
+      try {
+        mkdirSync(dirname(join(root, state.fromRel)), { recursive: true })
+        writeFileSync(join(root, state.fromRel), state.originalCard)
+        rmSync(join(root, state.toRel), { force: true })
+      } catch (fallbackError) {
+        problems.push(`恢复活跃卡失败：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`)
+      }
     }
   }
-  return { id: card.id, from: fromRel, to: toRel, targetKind, index }
+  try {
+    writeFileSync(state.activeReadmePath, state.originalActiveReadme)
+  } catch (error) {
+    problems.push(`恢复活跃索引失败：${error instanceof Error ? error.message : String(error)}`)
+  }
+  try {
+    if (state.originalArchiveReadme === null) rmSync(state.archiveReadmePath, { force: true })
+    else writeFileSync(state.archiveReadmePath, state.originalArchiveReadme)
+  } catch (error) {
+    problems.push(`恢复归档索引失败：${error instanceof Error ? error.message : String(error)}`)
+  }
+  return problems
 }
 
 export function archiveBug(options: any, root = REPO_ROOT) {

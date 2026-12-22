@@ -4,6 +4,7 @@
  * These are the model-visible contract for the six closed archetypes. Amounts
  * are integer cents and ratios are basis points (10000 = 100%) everywhere.
  */
+import { RULE_LIMITS } from '../engine/rules-core.ts'
 
 const quoteInput = {
   type: 'object',
@@ -36,11 +37,26 @@ const quoteRules = {
   type: 'object',
   description: '可选规则覆盖（QuoteRules，全部为基点/年数）。',
   properties: {
-    floorMarginBps: { type: 'integer', description: '底线毛利率（基点）' },
-    targetMarginBps: { type: 'integer', description: '目标毛利率（基点）' },
-    maxStandardWarrantyYears: { type: 'integer', description: '标准质保年数上限' },
-    minAdvanceRatioBps: { type: 'integer', description: '首付款比例下限（基点）' },
-    fundingDaysAlert: { type: 'integer', description: '垫资天数预警线' },
+    floorMarginBps: {
+      type: 'integer', minimum: RULE_LIMITS['quote.floorMarginBps'].min, maximum: RULE_LIMITS['quote.floorMarginBps'].max,
+      description: '底线毛利率（基点）',
+    },
+    targetMarginBps: {
+      type: 'integer', minimum: RULE_LIMITS['quote.targetMarginBps'].min, maximum: RULE_LIMITS['quote.targetMarginBps'].max,
+      description: '目标毛利率（基点）',
+    },
+    maxStandardWarrantyYears: {
+      type: 'integer', minimum: RULE_LIMITS['quote.maxStandardWarrantyYears'].min, maximum: RULE_LIMITS['quote.maxStandardWarrantyYears'].max,
+      description: '标准质保年数上限',
+    },
+    minAdvanceRatioBps: {
+      type: 'integer', minimum: RULE_LIMITS['quote.minAdvanceRatioBps'].min, maximum: RULE_LIMITS['quote.minAdvanceRatioBps'].max,
+      description: '首付款比例下限（基点）',
+    },
+    fundingDaysAlert: {
+      type: 'integer', minimum: RULE_LIMITS['quote.fundingDaysAlert'].min, maximum: RULE_LIMITS['quote.fundingDaysAlert'].max,
+      description: '垫资天数预警线',
+    },
   },
   additionalProperties: false,
 }
@@ -56,6 +72,7 @@ const historyBaseline = {
     durationDays: { type: 'integer', description: '历史工期中位（天）' },
     thresholdBps: { type: 'integer', description: '明显偏差阈值（基点）' },
   },
+  required: ['projectType', 'sampleSize', 'personDaysHundredths', 'dayRateCents', 'durationDays', 'thresholdBps'],
   additionalProperties: false,
 }
 
