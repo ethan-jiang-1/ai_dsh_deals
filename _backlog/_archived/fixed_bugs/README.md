@@ -185,3 +185,6 @@
 | [BUG-176](BUG-176-session-evidence-ring-eviction.md) | 会话级 evidence 512 ring 淘汰（或重启）后，早先 analyze 的 verified 芯片 evidenceRouteCompatible=true 却 404 EVIDENCE_NOT_FOUND | 2026-12-22 |
 | [BUG-157](BUG-157-symlink-alias-compat.md) | 指向默认数据目录的符号链接别名作为 dataDir 时 evidenceRouteCompatible 误判 false（BUG-073 残留变体） | 2026-12-22 |
 | [BUG-158](BUG-158-operations-missing-analyze.md) | docs/operations/OPERATIONS.md 的「工具」表缺 deals_analyze_deal（注册 6 个只列 5 个） | 2026-12-22 |
+| [BUG-182](BUG-182-ledger-refresh-wiring-gap.md) | BUG-132 的页面回归守卫未接入 check:runtime/CI | 2026-12-22 |
+| [BUG-183](BUG-183-verification-digest-backlog-gap.md) | verification digest 未覆盖 _backlog 文本与 .gitignore | 2026-12-22 |
+| [BUG-184](BUG-184-dist-no-agents-assertion-gap.md) | TGZ 无内部 AGENTS 缺自动断言 | 2026-12-22 |

@@ -15,6 +15,8 @@ test('current verification digest covers code and rejects a stale record', () =>
     writeFileSync(join(root, 'packages', 'demo', 'index.ts'), 'export const value = 1\n')
     writeFileSync(join(root, 'tests', 'demo.test.ts'), 'export const test = true\n')
     writeFileSync(join(root, 'README.md'), '# demo\n')
+    writeFileSync(join(root, '.gitignore'), 'node_modules/\n')
+    writeFileSync(join(root, '_backlog', 'bugs', 'BUG-001-demo.md'), '---\nstatus: 排查中\n---\n')
     const recordPath = join(root, 'docs', 'verification', 'current-verification.json')
     const actualCounts = { bugs: 0, notes: 0, issues: 0, methods: 0, contractRows: 0, xfail: 0 }
     const writeRecord = (counts: Record<string, number> = {}) => writeFileSync(recordPath, JSON.stringify({
@@ -29,7 +31,7 @@ test('current verification digest covers code and rejects a stale record', () =>
         fail: 0,
         xfail: 0,
         bugs: 0,
-        activeBugs: 0,
+        activeBugs: 1,
         notes: 0,
         issues: 0,
         methods: 0,
@@ -44,9 +46,16 @@ test('current verification digest covers code and rejects a stale record', () =>
     writeFileSync(join(root, 'packages', 'demo', 'index.ts'), 'export const value = 2\n')
     const stale = verifyCurrentVerification(root, actualCounts)
     assert.ok(stale.problems.some((problem) => problem.includes('sourceDigest 与当前源码不一致')))
+    writeFileSync(join(root, 'packages', 'demo', 'index.ts'), 'export const value = 1\n')
     writeFileSync(join(root, 'README.md'), '# changed documentation\n')
     assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')))
     writeFileSync(join(root, 'README.md'), '# demo\n')
+    writeFileSync(join(root, '_backlog', 'bugs', 'BUG-001-demo.md'), '---\nstatus: 排查中\n---\nchanged\n')
+    assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')))
+    writeFileSync(join(root, '_backlog', 'bugs', 'BUG-001-demo.md'), '---\nstatus: 排查中\n---\n')
+    writeFileSync(join(root, '.gitignore'), 'node_modules/\nchanged\n')
+    assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')))
+    writeFileSync(join(root, '.gitignore'), 'node_modules/\n')
     writeRecord({ bugs: 7 })
     const wrongCounts = verifyCurrentVerification(root, actualCounts)
     assert.ok(wrongCounts.problems.some((problem) => problem.includes('counts.bugs')))

@@ -3,8 +3,9 @@
  *
  * The dated VERIFICATION.md log is historical; the machine-readable
  * `current-verification.json` is the only "current" state. Its sourceDigest
- * covers code, tests, tools, checks, probes, benchmarks, config, docs, notes
- * and agent instructions (everything except the record itself), so a later
+ * covers code, tests, tools, checks, probes, benchmarks, config, docs, notes,
+ * agent instructions, backlog text and .gitignore (everything except the record
+ * itself), so a later
  * change cannot silently keep an old green record. The record also carries the
  * cheap counts that `verify` can rederive; tests/pass/fail/gateNegative remain
  * self-reported and are treated as an asserted run summary.
@@ -19,10 +20,11 @@ import { verifyContractTestMap } from './contract-map.ts'
 import { verifyTestArchitecture } from './test-architecture.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const DIGEST_DIRS = ['packages', 'tests', 'tools', 'checks', 'probes', 'benchmarks', 'deals-workspace', '.github', 'docs', 'notes', '.agents']
-const DIGEST_FILES = ['package.json', 'tsconfig.json', 'pnpm-lock.yaml', 'AGENTS.md', 'README.md', 'CHARTER.md']
+const DIGEST_DIRS = ['packages', 'tests', 'tools', 'checks', 'probes', 'benchmarks', 'deals-workspace', '.github', 'docs', 'notes', '.agents', '_backlog']
+const DIGEST_FILES = ['package.json', 'tsconfig.json', 'pnpm-lock.yaml', 'AGENTS.md', 'README.md', 'CHARTER.md', '.gitignore']
 const SKIPPED_DIRS = new Set(['.git', 'node_modules', '.pnpm-store', 'runtime', '_dist', 'lib', 'dist', 'coverage', '.cache', '.vite'])
 const EXCLUDED_DIGEST_FILES = new Set(['docs/verification/current-verification.json'])
+const BACKLOG_TEXT_RE = /\.(?:md|json|ya?ml|ts|txt)$/i
 
 function collectFiles(root: string, dir: string, out: string[]): void {
   const absolute = join(root, dir)
@@ -38,7 +40,10 @@ function collectFiles(root: string, dir: string, out: string[]): void {
     const relativePath = join(dir, entry.name).replaceAll('\\', '/')
     if (EXCLUDED_DIGEST_FILES.has(relativePath)) continue
     if (entry.isDirectory()) collectFiles(root, relativePath, out)
-    else if (entry.isFile()) out.push(relativePath)
+    else if (entry.isFile()) {
+      if (relativePath.startsWith('_backlog/') && !BACKLOG_TEXT_RE.test(entry.name)) continue
+      out.push(relativePath)
+    }
   }
 }
 

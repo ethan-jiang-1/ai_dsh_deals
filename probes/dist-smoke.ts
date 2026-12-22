@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { redactToken } from './page-diagnostics.ts'
+import { findInternalAgentDocs } from './dist-diagnostics.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const distDir = join(repoRoot, '_dist')
@@ -94,6 +95,10 @@ async function main() {
   const installed = join(home, 'profiles', profile, 'node_modules', '@local', 'dsh-deals-butler')
   for (const relative of ['lib/host/index.js', 'lib/client/index.js', 'lib/tools/index.js', 'presets/deals/skills/deals-weekly/SKILL.md']) {
     if (!existsSync(join(installed, relative))) throw new Error(`TGZ 安装副本缺少 ${relative}`)
+  }
+  const internalAgentDocs = findInternalAgentDocs(installed)
+  if (internalAgentDocs.length > 0) {
+    throw new Error(`TGZ 安装副本包含内部 AGENTS 文档：${internalAgentDocs.join('、')}`)
   }
 
   const harnessOverlay = join(repoRoot, 'tools', 'harness.patch.yml')
