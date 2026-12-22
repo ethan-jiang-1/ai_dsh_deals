@@ -298,10 +298,26 @@ export function apply(ctx: any, config = {}) {
     },
   }), `deals-butler: GET ${EVIDENCE_PATH}`)
 
-  if (typeof ctx.inject === 'function') {
+  if (typeof ctx.inject !== 'function') {
+    reportProjectionFailure(ctx, 'sessionProjections', 'registration', new Error('ctx.inject is unavailable; dealsMatter/dealsCanvas projections were not registered'))
+  } else {
+    let projectionsReady = false
+    const waitTimer: any = setTimeout(() => {
+      if (projectionsReady) return
+      reportProjectionFailure(ctx, 'sessionProjections', 'registration', new Error('sessionProjections service did not become available within 15000ms; dealsMatter/dealsCanvas projections were not registered'))
+    }, 15_000)
+    if (waitTimer && typeof waitTimer.unref === 'function') waitTimer.unref()
+    if (typeof ctx.effect === 'function') {
+      ctx.effect(() => () => clearTimeout(waitTimer), 'deals-butler: sessionProjections patience')
+    }
     ctx.inject(['sessionProjections'], (projCtx: any) => {
+      projectionsReady = true
+      clearTimeout(waitTimer)
       const reg = projCtx?.sessionProjections?.register
-      if (typeof reg !== 'function') return
+      if (typeof reg !== 'function') {
+        reportProjectionFailure(projCtx, 'sessionProjections', 'registration', new Error('sessionProjections.register is missing; dealsMatter/dealsCanvas projections were not registered'))
+        return
+      }
       const registerProjection = (key: 'dealsMatter' | 'dealsCanvas', definition: any) => {
         let promise: any
         try {

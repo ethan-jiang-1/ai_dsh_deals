@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 const BUG_ID_RE = /^BUG-\d{3,5}$/
 
 export interface KnownBugOptions {
-  readonly expectError?: RegExp | string
+  /** Required failure signature: an unrelated crash must not count as XFAIL. */
+  readonly expectError: RegExp | string
   readonly summary?: string
 }
 
@@ -23,10 +24,13 @@ export interface KnownBugResult {
 export async function evaluateKnownBug(
   bugId: string,
   fn: () => unknown | Promise<unknown>,
-  options: KnownBugOptions = {},
+  options: KnownBugOptions,
 ): Promise<KnownBugResult> {
   if (!BUG_ID_RE.test(bugId)) {
     throw new Error(`knownBug bugId 必须是 BUG-<NNN> 格式，收到：${String(bugId)}`)
+  }
+  if (options?.expectError === undefined) {
+    throw new Error(`${bugId} knownBug requires expectError (a RegExp or string failure signature)`)
   }
   let threw = false
   let caught: unknown
@@ -52,6 +56,11 @@ export async function evaluateKnownBug(
   return { status: 'xfail', bugId, reason: message }
 }
 
+/** Keep more than the first line so an XFAIL diagnostic remains actionable. */
+export function formatKnownBugDiagnostic(bugId: string, reason: string): string {
+  return `XFAIL ${bugId}: ${String(reason).trim().slice(0, 2_000)}`
+}
+
 /**
  * Register a live, type-checked expected-failure test tied to an active BUG card.
  * `checks/test-architecture.ts` rejects any `knownBug('BUG-NNN')` whose card is
@@ -62,15 +71,17 @@ export function knownBug(
   optionsOrFn: KnownBugOptions | ((t: test.TestContext) => unknown | Promise<unknown>),
   maybeFn?: (t: test.TestContext) => unknown | Promise<unknown>,
 ): void {
-  const options: KnownBugOptions = typeof optionsOrFn === 'function' ? {} : optionsOrFn
+  const options = typeof optionsOrFn === 'function' ? undefined : optionsOrFn
   const fn = typeof optionsOrFn === 'function' ? optionsOrFn : maybeFn
   if (typeof fn !== 'function') {
     throw new Error(`knownBug('${bugId}') 缺少测试回调`)
   }
+  if (options?.expectError === undefined) {
+    throw new Error(`${bugId} knownBug requires expectError (a RegExp or string failure signature)`)
+  }
   const label = options.summary ? `[XFAIL ${bugId}] ${options.summary}` : `[XFAIL ${bugId}] ${bugId}`
   test(label, async (t) => {
     const result = await evaluateKnownBug(bugId, () => fn(t), options)
-    const firstLine = result.reason.split('\n')[0].slice(0, 160)
-    t.diagnostic(`XFAIL ${bugId}: ${firstLine}`)
+    t.diagnostic(formatKnownBugDiagnostic(bugId, result.reason))
   })
 }

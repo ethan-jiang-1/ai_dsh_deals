@@ -386,6 +386,60 @@ records:
   }
 })
 
+test('invalid source credentials warn without claiming success or copying a secret', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-bad-source-creds-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  try {
+    mkdirSync(webDir, { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-official
+    model: deepseek-flash
+`)
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), 'version: 1\nrefs: [\n  broken\n')
+    const result = prepareInheritedModelOverlay({ targetHome, sourceDshHome: sourceHome, sourceProfile: 'web' })
+    assert.equal(result.enabled, true)
+    assert.equal(result.summary.syncedRefCount, 0)
+    assert.ok(result.warnings.length > 0, 'bad credentials must surface a warning')
+    assert.ok(result.warnings.some((warning) => warning.includes('.credentials.yaml')), 'warning must name the unreadable file')
+    assert.equal(existsSync(join(targetHome, '.credentials.yaml')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('invalid target credentials warn and are never overwritten', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-bad-target-creds-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  const targetCreds = 'version: 1\nrefs: [\n  broken\n'
+  try {
+    mkdirSync(webDir, { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-official
+    model: deepseek-flash
+`)
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-existing-source\n')
+    writeYamlFile(join(targetHome, '.credentials.yaml'), targetCreds)
+    const result = prepareInheritedModelOverlay({ targetHome, sourceDshHome: sourceHome, sourceProfile: 'web' })
+    assert.equal(result.summary.syncedRefCount, 0)
+    assert.ok(result.warnings.some((warning) => warning.includes('target-dsh') || warning.includes('.credentials.yaml')))
+    assert.equal(readFileSync(join(targetHome, '.credentials.yaml'), 'utf8'), targetCreds)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('returns disabled cleanly when sourceDshHome is absent or has no model/credential config', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-inherit-empty-'))
   const targetHome = join(root, 'target-dsh')

@@ -357,6 +357,13 @@ try {
     ['checks/verify.ts'],
     'sourceDigest 与当前源码不一致',
   )
+  expectFailure(
+    '当前验证记录的 counts 过期',
+    'docs/verification/current-verification.json',
+    (text: any) => text.replace(/"bugs":\s*\d+/, '"bugs": 999999'),
+    ['checks/verify.ts'],
+    'counts.bugs',
+  )
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

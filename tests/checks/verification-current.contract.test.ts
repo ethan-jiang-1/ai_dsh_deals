@@ -10,20 +10,46 @@ test('current verification digest covers code and rejects a stale record', () =>
   try {
     mkdirSync(join(root, 'packages', 'demo'), { recursive: true })
     mkdirSync(join(root, 'docs', 'verification'), { recursive: true })
+    mkdirSync(join(root, 'tests'), { recursive: true })
+    mkdirSync(join(root, '_backlog', 'bugs'), { recursive: true })
     writeFileSync(join(root, 'packages', 'demo', 'index.ts'), 'export const value = 1\n')
+    writeFileSync(join(root, 'tests', 'demo.test.ts'), 'export const test = true\n')
+    writeFileSync(join(root, 'README.md'), '# demo\n')
     const recordPath = join(root, 'docs', 'verification', 'current-verification.json')
-    const writeRecord = () => writeFileSync(recordPath, JSON.stringify({
-      schema: 1,
+    const actualCounts = { bugs: 0, notes: 0, issues: 0, methods: 0, contractRows: 0, xfail: 0 }
+    const writeRecord = (counts: Record<string, number> = {}) => writeFileSync(recordPath, JSON.stringify({
+      schema: 2,
       verifiedAt: '2026-12-22',
       command: 'pnpm check:full',
       exit: 0,
       sourceDigest: computeVerificationSourceDigest(root),
+      counts: {
+        tests: 2,
+        pass: 2,
+        fail: 0,
+        xfail: 0,
+        bugs: 0,
+        activeBugs: 0,
+        notes: 0,
+        issues: 0,
+        methods: 0,
+        contractRows: 0,
+        gateNegative: 1,
+        testFiles: 1,
+        ...counts,
+      },
     }))
     writeRecord()
-    assert.deepEqual(verifyCurrentVerification(root).problems, [])
+    assert.deepEqual(verifyCurrentVerification(root, actualCounts).problems, [])
     writeFileSync(join(root, 'packages', 'demo', 'index.ts'), 'export const value = 2\n')
-    const stale = verifyCurrentVerification(root)
+    const stale = verifyCurrentVerification(root, actualCounts)
     assert.ok(stale.problems.some((problem) => problem.includes('sourceDigest 与当前源码不一致')))
+    writeFileSync(join(root, 'README.md'), '# changed documentation\n')
+    assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')))
+    writeFileSync(join(root, 'README.md'), '# demo\n')
+    writeRecord({ bugs: 7 })
+    const wrongCounts = verifyCurrentVerification(root, actualCounts)
+    assert.ok(wrongCounts.problems.some((problem) => problem.includes('counts.bugs')))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

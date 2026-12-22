@@ -5,7 +5,7 @@
  * sidebar-footer refresh after the data changed leaves the three-question
  * answers on the old snapshot (while the top-bar "刷新" button does update).
  *
- * Run: node runtime/hunt2/page-e2e/repro-ledger-quick-refresh.ts
+ * Run: node probes/ledger-quick-refresh.ts
  * Exit 1 when the bug is present (the page text still has the old data after
  * clicking the ledger quick refresh).
  */
@@ -179,7 +179,7 @@ async function main() {
     console.log('after quick refresh still shows old name:', afterQuick.includes('江北机场智慧运维一期'))
     console.log('exceptions:', JSON.stringify(exceptions))
     console.log(`FAIL: the ledger dock quick-refresh button (aria-label=${JSON.stringify(dock.label)}) left the three-question answers on the stale snapshot`)
-    console.log(`repro: node runtime/hunt2/page-e2e/repro-ledger-quick-refresh.ts → exit 1: AssertionError: quick refresh did not update HomeView (marker "${marker}" absent)`)
+    console.log(`repro: node probes/ledger-quick-refresh.ts → exit 1: AssertionError: quick refresh did not update HomeView (marker "${marker}" absent)`)
     process.exitCode = 1
     ws.close()
     return

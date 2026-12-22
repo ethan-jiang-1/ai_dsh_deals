@@ -47,6 +47,7 @@ test('harness start skips inheriting ~/.dsh when --no-inherit-model or DEALS_INH
     provider: deepseek-official
     model: deepseek-flash
 `)
+    writeFileSync(join(fakeUserHome, '.dsh', '.credentials.yaml'), 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-harness-test\n')
     writeFileSync(fakeDsh, '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_DSH_ARGS"\n')
     chmodSync(fakeDsh, 0o755)
 
@@ -74,6 +75,8 @@ test('harness start skips inheriting ~/.dsh when --no-inherit-model or DEALS_INH
     assert.equal(explicitOptIn.status, 0)
     const optInArgs = readFileSync(argsFile, 'utf8').trim().split('\n')
     assert.ok(optInArgs.includes(join(home, 'inherited-model.patch.yml')), 'explicit --inherit-default-model must append inherited overlay')
+    assert.match(explicitOptIn.stdout, /Inherited default model: deepseek-official \/ deepseek-flash/)
+    assert.match(explicitOptIn.stdout, /refs 1, records 0/)
 
     const disabledByFlag = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile, '--inherit-default-model', '--no-inherit-model'], {
       env: baseEnv,

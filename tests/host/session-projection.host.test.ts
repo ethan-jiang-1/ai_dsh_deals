@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { apply, HOME_PATH } from '../../packages/dsh-deals-butler/src/host/index.ts'
@@ -74,4 +74,48 @@ test('projection registration rejection names deals-butler, the projection key a
     warnings.some((message) => message.includes('deals-butler') && message.includes('dealsMatter') && message.includes('projection store offline')),
     `expected a diagnostic naming plugin, key and cause; got ${JSON.stringify(warnings)}`,
   )
+})
+
+test('projection setup warns when ctx.inject is unavailable', () => {
+  const warnings: string[] = []
+  const ctx = {
+    logger: { warn: (message: string) => warnings.push(message) },
+    effect(fn: any) { return fn() },
+    webServer: { register() { return () => {} } },
+  }
+  apply(ctx as any, { dataDir: DEMO, demo: true } as any)
+  assert.ok(warnings.some((message) => message.includes('deals-butler') && message.includes('sessionProjections')))
+})
+
+test('projection setup warns when sessionProjections.register is missing', () => {
+  const warnings: string[] = []
+  const ctx = {
+    logger: { warn: (message: string) => warnings.push(message) },
+    effect(fn: any) { return fn() },
+    inject(services: string[], cb: (c: any) => void) {
+      if (services.includes('sessionProjections')) cb(ctx)
+    },
+    sessionProjections: {},
+    webServer: { register() { return () => {} } },
+  }
+  apply(ctx as any, { dataDir: DEMO, demo: true } as any)
+  assert.ok(warnings.some((message) => message.includes('deals-butler') && message.includes('sessionProjections') && message.includes('register')))
+})
+
+test('projection setup warns when sessionProjections never becomes available', () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const warnings: string[] = []
+  try {
+    const ctx = {
+      logger: { warn: (message: string) => warnings.push(message) },
+      effect(fn: any) { return fn() },
+      inject() { return undefined },
+      webServer: { register() { return () => {} } },
+    }
+    apply(ctx as any, { dataDir: DEMO, demo: true } as any)
+    mock.timers.tick(60_000)
+    assert.ok(warnings.some((message) => message.includes('deals-butler') && message.includes('sessionProjections')))
+  } finally {
+    mock.timers.reset()
+  }
 })

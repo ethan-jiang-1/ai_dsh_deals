@@ -70,6 +70,7 @@ export interface InheritedModelResult {
   enabled: boolean
   overlayPath: string | null
   summary: InheritedModelSummary
+  warnings: string[]
 }
 
 interface PatchEntry {
@@ -367,25 +368,39 @@ interface CredentialSelection {
   readonly recordScopes: ReadonlySet<string>
 }
 
+interface CredentialSyncResult {
+  syncedRefCount: number
+  syncedRecordCount: number
+  warnings: string[]
+}
+
 function syncCredentialsReadOnly(
   sourceDshHome: string,
   targetHome: string,
   selection: CredentialSelection,
-): { syncedRefCount: number; syncedRecordCount: number } {
+): CredentialSyncResult {
+  const warnings: string[] = []
   if (selection.refs.size === 0 && selection.recordKeys.size === 0 && selection.recordScopes.size === 0) {
-    return { syncedRefCount: 0, syncedRecordCount: 0 }
+    return { syncedRefCount: 0, syncedRecordCount: 0, warnings }
   }
   const srcPath = join(sourceDshHome, '.credentials.yaml')
-  if (!existsSync(srcPath)) return { syncedRefCount: 0, syncedRecordCount: 0 }
+  if (!existsSync(srcPath)) {
+    warnings.push(`deals-butler: credentials file not found: ${srcPath}; no credentials were copied.`)
+    return { syncedRefCount: 0, syncedRecordCount: 0, warnings }
+  }
 
   let srcDoc: Record<string, unknown> | null = null
   try {
     const parsed = parseYaml(readFileSync(srcPath, 'utf8'))
     if (isPlainObject(parsed)) srcDoc = parsed
   } catch {
-    return { syncedRefCount: 0, syncedRecordCount: 0 }
+    warnings.push(`deals-butler: could not parse ${srcPath}; no credentials were copied. Fix or remove that file, or start with --no-inherit-model.`)
+    return { syncedRefCount: 0, syncedRecordCount: 0, warnings }
   }
-  if (!srcDoc) return { syncedRefCount: 0, syncedRecordCount: 0 }
+  if (!srcDoc) {
+    warnings.push(`deals-butler: ${srcPath} is not a credentials object; no credentials were copied.`)
+    return { syncedRefCount: 0, syncedRecordCount: 0, warnings }
+  }
 
   const srcRefs = isPlainObject(srcDoc.refs) ? srcDoc.refs : {}
   const srcRecords = isPlainObject(srcDoc.records) ? srcDoc.records : {}
@@ -401,7 +416,8 @@ function syncCredentialsReadOnly(
     return false
   })
   if (refEntries.length === 0 && recordEntries.length === 0) {
-    return { syncedRefCount: 0, syncedRecordCount: 0 }
+    warnings.push(`deals-butler: no credentials for the selected model provider were found in ${srcPath}; no credentials were copied.`)
+    return { syncedRefCount: 0, syncedRecordCount: 0, warnings }
   }
 
   const dstPath = join(targetHome, '.credentials.yaml')
@@ -411,7 +427,8 @@ function syncCredentialsReadOnly(
       const parsed = parseYaml(readFileSync(dstPath, 'utf8'))
       if (isPlainObject(parsed)) dstDoc = parsed
     } catch {
-      dstDoc = { version: 1, refs: {}, records: {} }
+      warnings.push(`deals-butler: could not parse target ${dstPath}; refusing to overwrite it, so no credentials were copied.`)
+      return { syncedRefCount: 0, syncedRecordCount: 0, warnings }
     }
   }
   const nextRefs: Record<string, unknown> = isPlainObject(dstDoc.refs) ? { ...dstDoc.refs } : {}
@@ -435,6 +452,7 @@ function syncCredentialsReadOnly(
   return {
     syncedRefCount: refEntries.length,
     syncedRecordCount: recordEntries.length,
+    warnings,
   }
 }
 
@@ -467,7 +485,7 @@ export function prepareInheritedModelOverlay({
 }): InheritedModelResult {
   const emptySummary: InheritedModelSummary = { syncedRefCount: 0, syncedRecordCount: 0 }
   if (!existsSync(sourceDshHome)) {
-    return { enabled: false, overlayPath: null, summary: emptySummary }
+    return { enabled: false, overlayPath: null, summary: emptySummary, warnings: [] }
   }
 
   const profileDir = resolveProfileDir(sourceDshHome, sourceProfile)
@@ -574,6 +592,7 @@ export function prepareInheritedModelOverlay({
       enabled: false,
       overlayPath: null,
       summary: { syncedRefCount: 0, syncedRecordCount: 0 },
+      warnings: [],
     }
   }
 
@@ -611,7 +630,9 @@ export function prepareInheritedModelOverlay({
       ...(model ? { model } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...(externalPlugin ? { providerPlugin: externalPlugin.pkgName } : {}),
-      ...credCounts,
+      syncedRefCount: credCounts.syncedRefCount,
+      syncedRecordCount: credCounts.syncedRecordCount,
     },
+    warnings: credCounts.warnings,
   }
 }

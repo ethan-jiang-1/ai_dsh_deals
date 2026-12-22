@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { evaluateKnownBug } from '../helpers/xfail.ts'
+import { evaluateKnownBug, formatKnownBugDiagnostic } from '../helpers/xfail.ts'
 import { verifyTestArchitecture } from '../../checks/test-architecture.ts'
 
 function tempRepo() {
@@ -39,9 +39,19 @@ test('evaluateKnownBug returns xfail on expected failure, rejects wrong reason, 
     /wrong reason|不匹配/,
   )
   await assert.rejects(
-    () => evaluateKnownBug('not-a-bug', () => { throw new Error('boom') }),
+    () => evaluateKnownBug('not-a-bug', () => { throw new Error('boom') }, { expectError: /boom/ }),
     /BUG-/,
   )
+  await assert.rejects(
+    () => evaluateKnownBug('BUG-108', () => { throw new Error('boom') }, {} as any),
+    /expectError/,
+  )
+})
+
+test('knownBug diagnostics keep the failure reason beyond the first line', () => {
+  const text = formatKnownBugDiagnostic('BUG-108', 'first line\nsecond line that explains the real failure')
+  assert.match(text, /first line/)
+  assert.match(text, /second line that explains the real failure/)
 })
 
 test('verifyTestArchitecture passes a clean repository and allows knownBug only for active bugs', () => {

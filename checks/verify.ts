@@ -728,7 +728,14 @@ const trace = verifyContractTestMap(ROOT)
 problems.push(...trace.problems)
 const testArch = verifyTestArchitecture(ROOT)
 problems.push(...testArch.problems)
-const currentVerification = verifyCurrentVerification(ROOT)
+const currentVerification = verifyCurrentVerification(ROOT, {
+  bugs: backlog.summary.bugs,
+  notes: notes.notes.length,
+  issues: backlog.summary.issues,
+  methods: backlog.summary.methods,
+  contractRows: trace.rows,
+  xfail: testArch.xfailCount,
+})
 problems.push(...currentVerification.problems)
 
 if (problems.length > 0) {
