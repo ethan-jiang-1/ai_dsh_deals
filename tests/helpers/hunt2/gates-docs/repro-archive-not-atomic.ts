@@ -30,9 +30,13 @@ const temp = mkdtempSync(join(tmpdir(), 'hunt2-gates-docs-archive-'))
 
 try {
   cpSync(join(ROOT, '_backlog'), join(temp, '_backlog'), { recursive: true })
+  // Copy guard-target trees so symlink containment checks in backlog.ts see real paths inside temp.
+  for (const name of ['tests', 'docs', 'probes', 'README.md']) {
+    if (existsSync(join(ROOT, name))) cpSync(join(ROOT, name), join(temp, name), { recursive: true })
+  }
   // Mirror the rest of the repo so relative links inside _backlog resolve.
   for (const name of readdirSync(ROOT)) {
-    if (['_backlog', '.git', 'node_modules', 'runtime', '_dist'].includes(name)) continue
+    if (['_backlog', '.git', 'node_modules', 'runtime', '_dist', 'tests', 'docs', 'probes', 'README.md'].includes(name)) continue
     symlinkSync(join(ROOT, name), join(temp, name))
   }
 

@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { walkTsFiles } from '../../checks/shared-fs.ts'
 import { formatKnownBugDiagnostic } from '../helpers/xfail.ts'
 import { verifyTestArchitecture } from '../../checks/test-architecture.ts'
 
@@ -178,6 +179,90 @@ test('BUG-304: verifyTestArchitecture catches computed access, destructuring, re
       ['BUG-025', 'BUG-026', 'BUG-027', 'BUG-028', 'BUG-029', 'BUG-030'],
     )
     assert.equal(result.xfailCount, 6)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('AST knownBug scan catches type-asserted, optional-chained, .call, dynamic import, and concatenated IDs', () => {
+  const root = tempRepo()
+  try {
+    writeFileSync(
+      join(root, 'tests/engine/ast-bypass.contract.test.ts'),
+      [
+        "import * as xfh from '../helpers/xfail.ts'",
+        "import { knownBug } from '../helpers/xfail.ts'",
+        "(knownBug as any)('BUG-025', { expectError: /x/ }, () => { throw new Error('x') })",
+        "xfh.knownBug?.('BUG-026', { expectError: /x/ }, () => { throw new Error('x') })",
+        "knownBug.call(null, 'BUG-027', { expectError: /x/ }, () => { throw new Error('x') })",
+        "const dynMod = await import('../helpers/xfail.ts')",
+        "dynMod.knownBug('BUG-028', { expectError: /x/ }, () => { throw new Error('x') })",
+        "knownBug('BUG-' + '029', { expectError: /x/ }, () => { throw new Error('x') })",
+      ].join('\n'),
+    )
+    const result = verifyTestArchitecture(root)
+    assert.deepEqual(
+      result.staleXfailBugIds,
+      ['BUG-025', 'BUG-026', 'BUG-027', 'BUG-028', 'BUG-029'],
+    )
+    assert.equal(result.xfailCount, 5)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('interrogate regression: catches export*as ns, Reflect.apply, .bind, .then, .js->.ts, query suffix, obj wrapper, and ignores local unrelated knownBug', () => {
+  const root = tempRepo()
+  try {
+    writeFileSync(join(root, 'tests/helpers/ns.ts'), "export * as xfailNs from './xfail.ts'\n")
+    writeFileSync(join(root, 'tests/helpers/reexp.ts'), "import { knownBug as k } from './xfail.ts'\nconst k2 = k\nexport { k2 as kb }\n")
+    writeFileSync(
+      join(root, 'tests/engine/clean.contract.test.ts'),
+      'function knownBug(x: string) { return x }\nknownBug(String(1))\n',
+    )
+    writeFileSync(
+      join(root, 'tests/engine/bypass-v2.contract.test.ts'),
+      [
+        "import { xfailNs } from '../helpers/ns.ts'",
+        "import { kb } from '../helpers/reexp.js'",
+        "import { knownBug } from '../helpers/xfail.ts?v=1'",
+        "const obj = { knownBug }",
+        "obj['knownBug']('BUG-025', { expectError: /x/ }, () => {})",
+        "Reflect.apply(knownBug, undefined, ['BUG-026', { expectError: /x/ }, () => {}])",
+        "const bound = knownBug.bind(null, 'BUG-027'); bound({ expectError: /x/ }, () => {})",
+        "await import('../helpers/xfail.ts').then((m) => m.knownBug('BUG-028', { expectError: /x/ }, () => {}))",
+        "xfailNs.knownBug('BUG-029', { expectError: /x/ }, () => {})",
+        "kb('BUG-030', { expectError: /x/ }, () => {})",
+      ].join('\n'),
+    )
+    const result = verifyTestArchitecture(root)
+    assert.deepEqual(result.staleXfailBugIds, ['BUG-025', 'BUG-026', 'BUG-027', 'BUG-028', 'BUG-029', 'BUG-030'])
+    assert.equal(result.problems.some((p) => p.includes('clean.contract.test.ts')), false, JSON.stringify(result.problems))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('interrogate regression: shared-fs scans nested src/runtime and symlinks while skipping root runtime/', () => {
+  const root = tempRepo()
+  try {
+    mkdirSync(join(root, 'runtime'), { recursive: true })
+    mkdirSync(join(root, 'packages/pkg/src/runtime'), { recursive: true })
+    mkdirSync(join(root, 'packages/pkg/src/linked-dir'), { recursive: true })
+    writeFileSync(join(root, 'runtime/ignored.ts'), 'export const skip = true\n')
+    writeFileSync(join(root, 'packages/pkg/src/runtime/nested.ts'), 'export const keep = true\n')
+    writeFileSync(join(root, 'packages/pkg/src/linked-dir/target.ts'), 'export const linked = true\n')
+    const ext = mkdtempSync(join(tmpdir(), 'deals-sym-fs-'))
+    try {
+      writeFileSync(join(ext, 'sym.ts'), 'export const sym = true\n')
+      symlinkSync(join(ext, 'sym.ts'), join(root, 'packages/pkg/src/sym.ts'))
+      const found = walkTsFiles(root, root).map((p) => p.slice(root.length + 1).replaceAll('\\', '/'))
+      assert.ok(found.includes('packages/pkg/src/runtime/nested.ts'), JSON.stringify(found))
+      assert.ok(found.includes('packages/pkg/src/sym.ts'), JSON.stringify(found))
+      assert.equal(found.includes('runtime/ignored.ts'), false, JSON.stringify(found))
+    } finally {
+      rmSync(ext, { recursive: true, force: true })
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

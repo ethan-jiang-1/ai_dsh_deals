@@ -523,7 +523,7 @@ export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
   }
 }
 
-const SECRET_PATTERN = /(?:(?:^|[^A-Za-z0-9])(?:sk-[a-zA-Z0-9_-]{8,}|ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{8,}|AKIA[0-9A-Z]{16})|(?:^|[^A-Za-z0-9])Bearer\s+[a-zA-Z0-9._-]{16,}|[?&](?:api[_-]?key|token|access[_-]?token|secret|client[_-]?secret|password|key)=[^&\s#]+)/i
+const SECRET_PATTERN = /(?:(?:^|[^A-Za-z0-9])(?:sk-[a-zA-Z0-9_-]{8,}|AIza[0-9A-Za-z_-]{16,}|gh[pousr]_[a-zA-Z0-9]{16,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{8,}|AKIA[0-9A-Z]{16})|(?:^|[^A-Za-z0-9])Bearer\s+[a-zA-Z0-9._+/=-]{16,}|[?&](?:api[_-]?key|token|access[_-]?token|secret|client[_-]?secret|password|key)=[^&\s#]+)/i
 const ENV_NAME_PATTERN = /^[A-Z][A-Z0-9_]{2,63}$/
 const HTTPS_URL_PATTERN = /^https:\/\/[a-zA-Z0-9.-]+(?::\d+)?(?:\/[a-zA-Z0-9._~:/?#[\]@!$&'()*+,;=-]*)?$/
 const HEADER_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/

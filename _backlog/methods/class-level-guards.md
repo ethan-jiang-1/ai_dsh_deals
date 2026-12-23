@@ -23,8 +23,10 @@ If these do not hold, it is an instance test; that is still useful, but do not c
 - **Replay/recovery:** a session/snapshot replayed from disk reaches the same conclusion as the live result, not a plausible substitute.
 - **Real-boundary guard:** when the bug was visible only in DSH mounting, install, or a browser, the guard must run at that boundary. A pure-function test cannot guard an activation defect.
 
-## Cost control
+## Cost control & leverage hierarchy
 
+- **Prefer higher leverage first:** L1 (make illegal state unrepresentable) → L2 (AST/lint/runtime gate with AI-friendly fix guidance & ratchet) → L3 (invariant/contract test) → L4 (blinded eval for LLM behavior) → L5 (prose last). If you stop at L3–L5, record why higher layers failed.
+- **2-strike circuit breaker:** if a `mistakeClass` recurs ≥ 2 times, stop patching instances; write down the broken premise and escalate to L1/L2 redesign.
 - One guard per failure class, not per reported symptom.
 - Start with the cheapest boundary that truly sees the failure; add a more expensive one only if the cheap one cannot see the class.
 - A guard that can never fail for a legal input is decoration. Keep a negative control.

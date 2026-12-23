@@ -6,6 +6,8 @@
  * Strictly zero Node built-ins and zero floating-point money calculations.
  */
 
+import { createNullProtoDict } from './schema-boundary.ts'
+
 export type AmountUnit = 'wan' | 'yuan'
 
 export interface FieldMappingEntry {
@@ -246,27 +248,116 @@ function formatWanComma(cents: bigint): string {
   return `${sign}${grouped}.${frac}万`
 }
 
-const UNSUPPORTED_UNIT_MULTIPLIER_RE = /(?:(?:万亿|亿|千万|百万|十万|千|百|十)元|[（(【\[][^）)】\]]*(?:万亿|亿元?|千万元?|百万元?|十万元?|千元?|百元|十元)[^）)】\]]*[）)】\]]|(?:^|[_\s/-])(?:万亿|亿|千万|百万|十万|千|百|十)(?:元)?(?:$|[_\s/-]))/
+const UNSUPPORTED_UNIT_MULTIPLIER_RE = /(?:万亿|亿|千万|百万|十万|(?:金额|价格|报价|款|费用|收入)[千百十]|(?:^|[:：.·_\s/-])[千百十](?:元)?(?:$|[:：.·_\s/-])|[千百十]元)/
+const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g
+const SCALE_TOKEN_RE = /(?:万亿|亿|千万|百万|十万|千|百|十)|^(?:k|m|b|bn|mn|thousand|million|billion)$/i
+const VALID_QUALIFIER_TOKEN_RE = /^(?:(?:人民币|RMB|CNY|¥|￥)(?:万元?|元)?|万元?|元)$/i
+const FORBIDDEN_STAGE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const NEUTRAL_HEADER_WORDS = new Set([
+  'amount', 'amt', 'deal', 'quote', 'est', 'estimated', 'total', 'value', 'price',
+  'revenue', 'cny', 'rmb', 'wan', 'yuan', 'contract', 'opportunity', 'opp',
+  'budget', 'sales', 'sum', 'net', 'gross',
+])
 
 const FOREIGN_CURRENCY_SYMBOL_RE = /(?:R\$|S\$|HK\$|A\$|C\$|NZ\$|NT\$|US\$|\$|€|£|₩|₹|₫|₱|฿|₽|₪|₴|₸|₺|₦|₲|₡|₵|₭|₮|ƒ)/
 
 const FOREIGN_CURRENCY_ISO_RE = /(?<![A-Za-z])(?:USD|EUR|GBP|JPY|KRW|HKD|SGD|AUD|CAD|CHF|NZD|TWD|MOP|MYR|THB|VND|IDR|PHP|INR|RUB|BRL|MXN|ZAR|AED|SAR|SEK|NOK|DKK|PLN|TRY|HUF|CZK|ILS|CLP|COP|PEN|ARS|EGP|NGN|KES|PKR|BDT|LKR|KZT|UAH|RON|BGN|HRK|ISK|QAR|KWD|BHD|OMR|JOD|MMK|KHR|LAK|BND|FJD)(?![A-Za-z])/i
 
-const FOREIGN_CURRENCY_CN_RE = /(?:美元|美金|欧元|日元|日币|英镑|港币|港元|新加坡元|新币|新元|澳元|澳币|韩元|韩币|加元|加币|新西兰元|纽币|新台币|台币|澳门元|葡币|马币|越南盾|印尼盾|泰铢|卢比|卢布|瑞士法郎|瑞郎|林吉特|巴西雷亚尔|雷亚尔|比索|兰特|迪拉姆|克朗|里拉|谢克尔|福林|兹罗提|里亚尔)/
+const FOREIGN_CURRENCY_CN_RE = /(?:美元|美金|美刀|万刀|港纸|坡币|欧元|日元|日币|英镑|港币|港元|新加坡元|新币|新元|澳元|澳币|韩元|韩币|加元|加币|新西兰元|纽币|新台币|台币|澳门元|葡币|马币|越南盾|印尼盾|泰铢|卢比|卢布|瑞士法郎|瑞郎|林吉特|巴西雷亚尔|雷亚尔|比索|兰特|迪拉姆|克朗|里拉|谢克尔|福林|兹罗提|里亚尔)/
 
-function isForeignCurrencyHeader(header: string | null | undefined): boolean {
-  if (!header) return false
-  return FOREIGN_CURRENCY_SYMBOL_RE.test(header)
-    || FOREIGN_CURRENCY_ISO_RE.test(header)
-    || FOREIGN_CURRENCY_CN_RE.test(header)
+export type AmountHeaderKind =
+  | 'empty'
+  | 'valid-yuan'
+  | 'valid-wan'
+  | 'valid-unspecified'
+  | 'foreign-currency'
+  | 'unsupported-scale'
+
+function hasUnbalancedBrackets(text: string): boolean {
+  const stack: string[] = []
+  const openToClose: Record<string, string> = {
+    '(': ')',
+    '（': '）',
+    '[': ']',
+    '【': '】',
+    '{': '}',
+    '<': '>',
+    '「': '」',
+    '『': '』',
+    '《': '》',
+    '〈': '〉',
+    '〔': '〕',
+  }
+  const closes = new Set(Object.values(openToClose))
+  for (const ch of text) {
+    if (Object.hasOwn(openToClose, ch)) {
+      stack.push(openToClose[ch])
+    } else if (closes.has(ch)) {
+      if (stack.pop() !== ch) return true
+    }
+  }
+  return stack.length > 0
 }
 
-function hasUnsupportedUnitMultiplier(header: string | null | undefined): boolean {
-  return Boolean(header && UNSUPPORTED_UNIT_MULTIPLIER_RE.test(header))
+/**
+ * Strict CNY/unit allowlist classifier for amount column headers.
+ * Normalizes NFKC + strips zero-width chars, inspects all bracket styles,
+ * and fails closed to `foreign-currency` or `unsupported-scale`.
+ */
+export function classifyAmountHeader(header: string | null | undefined): { kind: AmountHeaderKind } {
+  const raw = String(header ?? '').replace(ZERO_WIDTH_RE, '').normalize('NFKC').trim()
+  if (raw === '') return { kind: 'empty' }
+  if (hasUnbalancedBrackets(raw)) return { kind: 'foreign-currency' }
+
+  const qualifierTokens: string[] = []
+  const bracketRe = /[（(【\[{<「『《〈〔]([^）)】\]}>」』》〉〕]*)[）)】\]}>」』》〉〕]/g
+  let m: RegExpExecArray | null
+  while ((m = bracketRe.exec(raw)) !== null) {
+    const inner = m[1].trim()
+    if (inner === '') return { kind: 'foreign-currency' }
+    const tokens = inner.split(/[/／,，、|;；:：·+\s]+/).filter(Boolean)
+    if (tokens.length === 0) return { kind: 'foreign-currency' }
+    for (const token of tokens) {
+      if (!VALID_QUALIFIER_TOKEN_RE.test(token)) {
+        if (SCALE_TOKEN_RE.test(token)) return { kind: 'unsupported-scale' }
+        return { kind: 'foreign-currency' }
+      }
+      qualifierTokens.push(token)
+    }
+  }
+
+  const outer = raw.replace(bracketRe, ' ').trim()
+  if (
+    FOREIGN_CURRENCY_SYMBOL_RE.test(outer)
+    || FOREIGN_CURRENCY_ISO_RE.test(outer)
+    || FOREIGN_CURRENCY_CN_RE.test(outer)
+  ) {
+    return { kind: 'foreign-currency' }
+  }
+  if (UNSUPPORTED_UNIT_MULTIPLIER_RE.test(outer)) {
+    return { kind: 'unsupported-scale' }
+  }
+  const outerWords = outer.match(/[A-Za-z]+/g) ?? []
+  for (const word of outerWords) {
+    const lower = word.toLowerCase()
+    if (!NEUTRAL_HEADER_WORDS.has(lower)) {
+      if (SCALE_TOKEN_RE.test(word)) return { kind: 'unsupported-scale' }
+      return { kind: 'foreign-currency' }
+    }
+  }
+
+  const hasQualifierWan = qualifierTokens.some((tok) => tok.includes('万'))
+  const hasQualifierYuan = qualifierTokens.some((tok) => tok.includes('元'))
+  if (hasQualifierWan) return { kind: 'valid-wan' }
+  if (hasQualifierYuan) return { kind: 'valid-yuan' }
+  if (outer.includes('万') || outerWords.some((w) => w.toLowerCase() === 'wan')) return { kind: 'valid-wan' }
+  if (outer.includes('元') || outerWords.some((w) => w.toLowerCase() === 'yuan')) return { kind: 'valid-yuan' }
+  return { kind: 'valid-unspecified' }
 }
 
 function isDisallowedAmountHeader(header: string | null | undefined): boolean {
-  return isForeignCurrencyHeader(header) || hasUnsupportedUnitMultiplier(header)
+  const kind = classifyAmountHeader(header).kind
+  return kind === 'foreign-currency' || kind === 'unsupported-scale'
 }
 
 export function autoDraftColumnMapping(
@@ -274,8 +365,6 @@ export function autoDraftColumnMapping(
   meta: { sourceId: string; sourceLabel: string },
 ): DataSourceMappingSpec {
   const normalizedHeaders = headers.map((h) => String(h ?? '').trim()).filter((h) => h !== '')
-  const fields = {} as DataSourceMappingSpec['fields']
-  let detectedUnit: AmountUnit = 'yuan'
   const used = new Set<string>()
   const matchedByKey = new Map<string, string | null>()
   const exactFound = new Set<string>()
@@ -308,20 +397,30 @@ export function autoDraftColumnMapping(
     matchedByKey.set(spec.key, partial)
     if (partial !== null) used.add(partial)
   }
-  for (const spec of FIELD_CANDIDATES) {
-    const matched = matchedByKey.get(spec.key) ?? null
-    if (spec.key === 'amount' && matched && !isDisallowedAmountHeader(matched) && matched.includes('万')) {
-      detectedUnit = 'wan'
-    }
-    fields[spec.key] = {
-      canonicalField: spec.key,
-      canonicalLabel: spec.label,
-      required: spec.required,
+
+  const buildFieldEntry = (key: keyof DataSourceMappingSpec['fields'], label: string, required: boolean): FieldMappingEntry => {
+    const matched = matchedByKey.get(key) ?? null
+    return {
+      canonicalField: key,
+      canonicalLabel: label,
+      required,
       sourceColumn: matched,
       status: matched ? 'mapped' : 'unmapped',
       degradeBehavior: 'degrade-to-unknown',
     }
   }
+  const fields: DataSourceMappingSpec['fields'] = {
+    id: buildFieldEntry('id', '商机ID', true),
+    name: buildFieldEntry('name', '商机名称', true),
+    customer: buildFieldEntry('customer', '客户', true),
+    amount: buildFieldEntry('amount', '金额', true),
+    stage: buildFieldEntry('stage', '阶段', true),
+    budgetSeen: buildFieldEntry('budgetSeen', '已见预算口', false),
+    decisionMakerSeen: buildFieldEntry('decisionMakerSeen', '已见决策人', false),
+  }
+  const detectedUnit: AmountUnit = fields.amount.sourceColumn && classifyAmountHeader(fields.amount.sourceColumn).kind === 'valid-wan'
+    ? 'wan'
+    : 'yuan'
 
   return {
     schemaVersion: 1,
@@ -341,10 +440,11 @@ export function dryRunMappingRows(
   rows: readonly Readonly<Record<string, unknown>>[],
 ): MappingDryRunResult {
   const amountCol = mapping.fields.amount.sourceColumn
-  const isForeignCurrency = isForeignCurrencyHeader(amountCol)
-  const hasUnsupportedMultiplier = hasUnsupportedUnitMultiplier(amountCol)
-  const headerSuggestsWan = Boolean(amountCol && amountCol.includes('万') && !isForeignCurrency && !hasUnsupportedMultiplier)
-  const headerSuggestsYuan = Boolean(amountCol && amountCol.includes('元') && !amountCol.includes('万') && !isForeignCurrency && !hasUnsupportedMultiplier)
+  const headerKind = classifyAmountHeader(amountCol).kind
+  const isForeignCurrency = headerKind === 'foreign-currency'
+  const hasUnsupportedMultiplier = headerKind === 'unsupported-scale'
+  const headerSuggestsWan = headerKind === 'valid-wan'
+  const headerSuggestsYuan = headerKind === 'valid-yuan'
   const missingColumns = Object.values(mapping.fields)
     .filter((f) => f.sourceColumn === null)
     .map((f) => f.canonicalLabel)
@@ -452,18 +552,41 @@ export function parseMappingJson(
   if (!obj.fields || typeof obj.fields !== 'object' || Array.isArray(obj.fields)) {
     return { ok: false, reason: '数据源映射.json 缺少有效的 fields 对象。' }
   }
+  const expectedMultiplier = obj.unit === 'wan' ? 1_000_000 : 100
+  if (obj.amountMultiplierToCents !== undefined && obj.amountMultiplierToCents !== expectedMultiplier) {
+    return { ok: false, reason: `数据源映射.json amountMultiplierToCents 与 unit=${obj.unit} 不一致（期望 ${expectedMultiplier}）。` }
+  }
   for (const spec of FIELD_CANDIDATES) {
     const entry = obj.fields[spec.key]
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       return { ok: false, reason: `数据源映射.json 缺少字段映射定义：${spec.key}。` }
     }
-    if (entry.sourceColumn !== null && typeof entry.sourceColumn !== 'string') {
-      return { ok: false, reason: `数据源映射.json 字段 ${spec.key} 的 sourceColumn 必须是字符串或 null。` }
+    if (entry.sourceColumn !== null && (typeof entry.sourceColumn !== 'string' || entry.sourceColumn.trim() === '')) {
+      return { ok: false, reason: `数据源映射.json 字段 ${spec.key} 的 sourceColumn 必须是非空字符串或 null。` }
     }
   }
-  const stageMap = obj.stageMap && typeof obj.stageMap === 'object' && !Array.isArray(obj.stageMap)
-    ? obj.stageMap
-    : {}
+  const amountCol = obj.fields.amount.sourceColumn
+  if (typeof amountCol === 'string') {
+    const kind = classifyAmountHeader(amountCol).kind
+    if (kind === 'foreign-currency') {
+      return { ok: false, reason: `数据源映射.json 金额列包含不支持的外币或未识别币种：${amountCol}。` }
+    }
+    if (kind === 'unsupported-scale') {
+      return { ok: false, reason: `数据源映射.json 金额列包含不支持的量级单位：${amountCol}。` }
+    }
+    if ((kind === 'valid-wan' && obj.unit === 'yuan') || (kind === 'valid-yuan' && obj.unit === 'wan')) {
+      return { ok: false, reason: `数据源映射.json 金额列（${amountCol}）与 unit=${obj.unit} 单位矛盾。` }
+    }
+  }
+  const stageMap = createNullProtoDict<string>()
+  if (obj.stageMap && typeof obj.stageMap === 'object' && !Array.isArray(obj.stageMap)) {
+    for (const [key, val] of Object.entries(obj.stageMap)) {
+      if (FORBIDDEN_STAGE_KEYS.has(key)) {
+        return { ok: false, reason: '数据源映射.json stageMap 禁止使用原型污染键名。' }
+      }
+      if (typeof val === 'string') stageMap[key] = val
+    }
+  }
   return { ok: true, mapping: { ...obj, stageMap } as DataSourceMappingSpec }
 }
 

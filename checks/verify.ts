@@ -11,10 +11,13 @@ import { fileURLToPath } from 'node:url'
 import { parseDocument } from 'yaml'
 import { verifyAgentNotes } from './agent-notes.ts'
 import { verifyBacklog } from './backlog.ts'
+import { verifyCodeInvariants } from './code-invariants.ts'
 import { verifyContractTestMap } from './contract-map.ts'
 import { verifyTrackedHygiene } from './hygiene.ts'
 import { moduleSpecifiers } from './module-specifiers.ts'
-import { isGeneratedLibPath, verifyTestArchitecture } from './test-architecture.ts'
+import { DEFAULT_SKIPPED_DIRS, walkRepoFiles } from './shared-fs.ts'
+import { stripFencedCode } from './shared-markdown.ts'
+import { verifyTestArchitecture } from './test-architecture.ts'
 import { verifyCurrentVerification } from './verification-current.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -232,17 +235,11 @@ function validateBundlePatches(manifest: any) {
 }
 
 function walk(dir: any, predicate: any, found: any[] = []) {
-  if (!isDir(dir)) return found
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    // _dist is a generated release artifact (and gitignored); it must not enter the gate.
-    if (entry.name === '_dist') continue
-    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.harness' || entry.name === '.pnpm-store' || entry.name === 'runtime') continue
-    const child = join(dir, entry.name)
-    const rel = relative(ROOT, child).replaceAll('\\', '/')
-    if (entry.isDirectory() && isGeneratedLibPath(rel)) continue
-    if (entry.isDirectory()) walk(child, predicate, found)
-    else if (predicate(child)) found.push((child as any))
-  }
+  const results = walkRepoFiles(ROOT, dir, {
+    skippedDirs: DEFAULT_SKIPPED_DIRS,
+    predicate: (file) => predicate(file),
+  })
+  found.push(...results)
   return found
 }
 
@@ -645,21 +642,7 @@ function checkDocsAndData() {
 }
 
 function stripFences(text: any) {
-  const output = []
-  let fence = null
-  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
-    if (fence !== null) {
-      if (new RegExp(`^ {0,3}${fence.char}{${fence.length},}[ \\t]*$`).test(line)) fence = null
-      continue
-    }
-    const opened = /^ {0,3}(`{3,}|~{3,})/.exec(line)
-    if (opened !== null) {
-      fence = { char: opened[1][0], length: opened[1].length }
-      continue
-    }
-    output.push(line)
-  }
-  return output.join('\n')
+  return stripFencedCode(String(text))
 }
 
 function activeWaitingIssueCount() {
@@ -761,6 +744,8 @@ const trace = verifyContractTestMap(ROOT)
 problems.push(...trace.problems)
 const testArch = verifyTestArchitecture(ROOT)
 problems.push(...testArch.problems)
+const codeInvariants = verifyCodeInvariants(ROOT)
+problems.push(...codeInvariants.problems)
 const currentVerification = verifyCurrentVerification(ROOT, {
   bugs: backlog.summary.bugs,
   notes: notes.notes.length,
@@ -776,5 +761,5 @@ if (problems.length > 0) {
   console.error(`verify: ${problems.length} problem(s)`)
   process.exitCode = 1
 } else {
-  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows, xfail ${testArch.xfailCount}, repro-dirs ${testArch.forbiddenReproDirs.length})`)
+  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch, code-invariants (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows, xfail ${testArch.xfailCount}, repro-dirs ${testArch.forbiddenReproDirs.length}, any ${codeInvariants.counts['no-new-explicit-any']})`)
 }

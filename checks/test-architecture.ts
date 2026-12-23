@@ -1,21 +1,25 @@
 /**
  * Single source of truth for Test & Performance Architecture 3.0 gates:
  * - Zero retired temporary repro directories (`tests/repro`, `_backlog/repro`, `_backlog/bugs/_repro`).
- * - Every `knownBug('BUG-NNN', ...)` call must correspond to an active bug card in `_backlog/bugs/`.
+ * - Every `knownBug('BUG-NNN', ...)` / `evaluateKnownBug('BUG-NNN', ...)` call
+ *   imported or re-exported from `tests/helpers/xfail.ts` must bind to an active
+ *   bug card in `_backlog/bugs/` (zero false positives on unrelated local functions).
+ * - Uses TypeScript AST (`typescript@5.9.3`) with fixed-point tracking across
+ *   re-exports (`export * as ns`), namespace property re-exports, local alias
+ *   chains, `.js`→`.ts` specifiers, `?query` stripping, object wrappers, `let`
+ *   reassignment, `Reflect.apply`, `.bind`, `.then()`, `(await import())[...]`,
+ *   optional chaining, `.call`/`.apply`, type assertions, and static template/concat IDs.
  * - No new batch-named test files (`bugfix`, `hunt`, `repro`, `vN`); grandfathered legacy files stay intact.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
+import { GENERATED_LIB_RE, isGeneratedLibPath, walkTsFiles } from './shared-fs.ts'
+
+export { GENERATED_LIB_RE, isGeneratedLibPath }
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-/** Only top-level `lib/` or package/probe generated `lib/` directories are skipped. */
-export const GENERATED_LIB_RE = /^(?:packages\/[^/]+\/lib|probes\/[^/]+\/lib|lib)$/
-
-export function isGeneratedLibPath(relPath: string): boolean {
-  return GENERATED_LIB_RE.test(relPath.replaceAll('\\', '/'))
-}
 
 export const FORBIDDEN_REPRO_DIRS = Object.freeze([
   'tests/repro',
@@ -44,6 +48,10 @@ export const LEGACY_BATCH_NAMED_TEST_FILES: ReadonlySet<string> = new Set([
 export const BATCH_TEST_NAME_RE = /^(?:bugfix|hunt|repro|v\d+)(?:-|\.)/
 
 const ACTIVE_BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
+const BUG_ID_RE = /^BUG-\d{3,5}$/
+const KNOWN_BUG_CORE_EXPORTS = new Set(['knownBug', 'evaluateKnownBug'])
+const XFAIL_REL_PATH = 'tests/helpers/xfail.ts'
+const XFAIL_SPECIFIER_RE = /xfail(?:\.[cm]?[jt]s)?$/
 
 export interface KnownBugRef {
   readonly bugId: string
@@ -59,78 +67,10 @@ export interface TestArchitectureReport {
   readonly forbiddenReproDirs: string[]
 }
 
-function isDir(path: string): boolean {
-  try {
-    return statSync(path).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-function walkTsFiles(dir: string, out: string[] = [], root: string = dir): string[] {
-  if (!isDir(dir)) return out
-  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (entry.name === 'node_modules' || entry.name === '.git') continue
-    const full = join(dir, entry.name)
-    const rel = relative(root, full).replaceAll('\\', '/')
-    if (entry.isDirectory() && isGeneratedLibPath(rel)) continue
-    if (entry.isDirectory()) walkTsFiles(full, out, root)
-    else if (entry.isFile() && /\.[cm]?tsx?$/.test(entry.name)) out.push(full)
-  }
-  return out
-}
-
-/**
- * Strip JS/TS single-line and block comments while keeping newlines intact so
- * reported line numbers remain accurate. String literals are preserved so URLs
- * like `https://...` are not truncated.
- */
-export function stripComments(source: string): string {
-  let out = ''
-  let i = 0
-  while (i < source.length) {
-    const ch = source[i]
-    const next = source[i + 1]
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const quote = ch
-      out += ch
-      i += 1
-      while (i < source.length) {
-        const cur = source[i]
-        out += cur
-        i += 1
-        if (cur === '\\' && i < source.length) {
-          out += source[i]
-          i += 1
-          continue
-        }
-        if (cur === quote) break
-      }
-      continue
-    }
-    if (ch === '/' && next === '/') {
-      while (i < source.length && source[i] !== '\n') i += 1
-      continue
-    }
-    if (ch === '/' && next === '*') {
-      i += 2
-      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
-        if (source[i] === '\n') out += '\n'
-        i += 1
-      }
-      if (i < source.length) i += 2
-      continue
-    }
-    out += ch
-    i += 1
-  }
-  return out
-}
-
 function readActiveBugIds(root: string): Set<string> {
   const dir = join(root, '_backlog', 'bugs')
   const ids = new Set<string>()
-  if (!isDir(dir)) return ids
+  if (!existsSync(dir)) return ids
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isFile()) continue
     const match = ACTIVE_BUG_FILE_RE.exec(entry.name)
@@ -145,164 +85,359 @@ interface KnownBugCall {
   readonly line: number
 }
 
-function skipStringLiteral(source: string, start: number): number {
-  const quote = source[start]
-  let index = start + 1
-  while (index < source.length) {
-    const ch = source[index]
-    if (ch === '\\') {
-      index += 2
-      continue
-    }
-    index += 1
-    if (ch === quote) break
+interface XfailFileInfo {
+  readonly file: string
+  readonly rel: string
+  readonly sf: ts.SourceFile
+  readonly constStrings: Map<string, string>
+}
+
+interface ExportShape {
+  readonly direct: Set<string>
+  readonly namespaces: Map<string, Set<string>>
+}
+
+function unwrap(expr: ts.Expression): ts.Expression {
+  let cur = expr
+  while (true) {
+    if (ts.isParenthesizedExpression(cur)) cur = cur.expression
+    else if (ts.isAsExpression(cur)) cur = cur.expression
+    else if (ts.isTypeAssertionExpression(cur)) cur = cur.expression
+    else if (ts.isNonNullExpression(cur)) cur = cur.expression
+    else if (ts.isSatisfiesExpression(cur)) cur = cur.expression
+    else if (ts.isAwaitExpression(cur)) cur = cur.expression
+    else if (ts.isBinaryExpression(cur) && cur.operatorToken.kind === ts.SyntaxKind.CommaToken) cur = cur.right
+    else return cur
   }
-  return index
 }
 
-/**
- * Blank out string/template literal bodies while keeping offsets and newlines,
- * so a knownBug call quoted inside a fixture string is not a live binding.
- */
-function maskStringLiterals(source: string): string {
-  const out = source.split('')
-  let index = 0
-  while (index < source.length) {
-    const ch = source[index]
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const end = skipStringLiteral(source, index)
-      for (let cursor = index + 1; cursor < end - 1; cursor += 1) {
-        if (out[cursor] !== '\n') out[cursor] = ' '
-      }
-      index = end
-      continue
+function evalStaticString(expr: ts.Expression, constStrings: ReadonlyMap<string, string>, depth = 0): string | null {
+  if (depth > 8) return null
+  const node = unwrap(expr)
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text
+  if (ts.isTemplateExpression(node)) {
+    let acc = node.head.text
+    for (const span of node.templateSpans) {
+      const part = evalStaticString(span.expression, constStrings, depth + 1)
+      if (part === null) return null
+      acc += part + span.literal.text
     }
-    index += 1
+    return acc
   }
-  return out.join('')
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = evalStaticString(node.left, constStrings, depth + 1)
+    const right = evalStaticString(node.right, constStrings, depth + 1)
+    if (left !== null && right !== null) return `${left}${right}`
+    return null
+  }
+  if (ts.isIdentifier(node) && constStrings.has(node.text)) {
+    return constStrings.get(node.text) ?? null
+  }
+  return null
 }
 
-function firstArgumentOf(source: string, openParen: number): string {
-  let index = openParen + 1
-  let depth = 0
-  let start = -1
-  while (index < source.length) {
-    const ch = source[index]
-    if (ch === "'" || ch === '"' || ch === '`') {
-      if (start === -1) start = index
-      index = skipStringLiteral(source, index)
-      continue
+function resolveBugId(expr: ts.Expression | undefined, constStrings: ReadonlyMap<string, string>): string | null {
+  if (!expr) return null
+  const value = evalStaticString(expr, constStrings)
+  if (value !== null && BUG_ID_RE.test(value)) return value
+  return null
+}
+
+function bindingPropertyName(element: ts.BindingElement, constStrings: ReadonlyMap<string, string>): string | null {
+  if (element.propertyName) {
+    if (ts.isIdentifier(element.propertyName)) return element.propertyName.text
+    if (ts.isStringLiteral(element.propertyName) || ts.isNoSubstitutionTemplateLiteral(element.propertyName)) {
+      return element.propertyName.text
     }
-    if (ch === '(' || ch === '[' || ch === '{') depth += 1
-    else if (ch === ')' || ch === ']' || ch === '}') {
-      if (depth === 0 && ch === ')') break
-      depth -= 1
-    } else if (ch === ',' && depth === 0) break
-    if (start === -1 && !/\s/.test(ch)) start = index
-    index += 1
+    if (ts.isComputedPropertyName(element.propertyName)) {
+      return evalStaticString(element.propertyName.expression, constStrings)
+    }
+    return null
   }
-  return start === -1 ? '' : source.slice(start, index).trim()
+  return ts.isIdentifier(element.name) ? element.name.text : null
 }
 
-function resolveKnownBugId(source: string, expression: string): string | null {
-  const literal = /^(['"\x60])(BUG-\d{3,5})\1$/.exec(expression)
-  if (literal !== null) return literal[2]
-  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(expression)) return null
-  const name = expression.replaceAll('$', '\\$')
-  const declaration = new RegExp(
-    `\\b(?:const|let|var)\\s+${name}\\b[^=\\n]*=\\s*([\\x22\\x27\\x60])(BUG-\\d{3,5})\\1`,
-  ).exec(source)
-  return declaration === null ? null : declaration[2]
+function propertyAccessName(
+  expr: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+  constStrings: ReadonlyMap<string, string>,
+): string | null {
+  if (ts.isPropertyAccessExpression(expr)) return expr.name.text
+  if (!expr.argumentExpression) return null
+  return evalStaticString(expr.argumentExpression, constStrings)
 }
 
-const KNOWN_BUG_CORE_EXPORTS = new Set(['knownBug', 'evaluateKnownBug'])
-const XFAIL_REL_PATH = 'tests/helpers/xfail.ts'
-const XFAIL_SPECIFIER_RE = /xfail(?:\.[cm]?[jt]s)?$/
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function dynamicImportSpecifier(expr: ts.Expression, constStrings: ReadonlyMap<string, string>): string | null {
+  const node = unwrap(expr)
+  if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword || node.arguments.length < 1) {
+    return null
+  }
+  const arg = node.arguments[0]
+  return ts.isExpression(arg) ? evalStaticString(arg, constStrings) : null
 }
 
-function resolveRelativeModule(fromFile: string, spec: string, root: string): string | null {
+function stripSpecQuery(spec: string): string {
+  return spec.split(/[?#]/, 1)[0]
+}
+
+function resolveRelativeModule(fromFile: string, rawSpec: string, root: string): string | null {
+  const spec = stripSpecQuery(rawSpec)
   if (!spec.startsWith('.')) return null
   const base = resolve(dirname(fromFile), spec)
-  const candidates = [base, `${base}.ts`, `${base}.mts`, `${base}.cts`, `${base}.tsx`, join(base, 'index.ts')]
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.mts`,
+    `${base}.cts`,
+    `${base}.tsx`,
+    base.replace(/\.js$/, '.ts'),
+    base.replace(/\.mjs$/, '.mts'),
+    base.replace(/\.cjs$/, '.cts'),
+    join(base, 'index.ts'),
+  ]
   for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return relative(root, candidate).replaceAll('\\', '/')
-    }
+    if (existsSync(candidate)) return relative(root, candidate).replaceAll('\\', '/')
   }
   return relative(root, base).replaceAll('\\', '/')
 }
 
-function parseImportClause(clause: string): Array<{ imported: string; local: string }> {
-  const bindings: Array<{ imported: string; local: string }> = []
-  for (const part of clause.split(',')) {
-    const cleaned = part.trim().replace(/^type\s+/, '')
-    if (!cleaned) continue
-    const alias = /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(cleaned)
-    if (alias) {
-      bindings.push({ imported: alias[1], local: alias[2] })
-    } else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(cleaned)) {
-      bindings.push({ imported: cleaned, local: cleaned })
+function collectConstStrings(sf: ts.SourceFile): Map<string, string> {
+  const map = new Map<string, string>()
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const value = evalStaticString(node.initializer, map)
+      if (value !== null) map.set(node.name.text, value)
     }
+    ts.forEachChild(node, visit)
   }
-  return bindings
+  visit(sf)
+  return map
 }
 
-function parseDestructureClause(clause: string): Array<{ prop: string; local: string }> {
-  const bindings: Array<{ prop: string; local: string }> = []
-  for (const part of clause.split(',')) {
-    const cleaned = part.trim()
-    if (!cleaned) continue
-    const computed = /^\[(['"\x60])([^'"\x60]+)\1\]\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(cleaned)
-    if (computed) {
-      bindings.push({ prop: computed[2], local: computed[3] })
-      continue
-    }
-    const quoted = /^(['"])([^'"]+)\1\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(cleaned)
-    if (quoted) {
-      bindings.push({ prop: quoted[2], local: quoted[3] })
-      continue
-    }
-    const renamed = /^([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(cleaned)
-    if (renamed) {
-      bindings.push({ prop: renamed[1], local: renamed[2] })
-      continue
-    }
-    const simple = /^([A-Za-z_$][A-Za-z0-9_$]*)(?:\s*=.*)?$/.exec(cleaned)
-    if (simple) {
-      bindings.push({ prop: simple[1], local: simple[1] })
-    }
+function collectKnownBugBindings(
+  info: XfailFileInfo,
+  root: string,
+  exportsByRel: Map<string, ExportShape>,
+): {
+  directNames: Set<string>
+  namespaces: Map<string, Set<string>>
+  boundBugIds: Map<string, ts.Expression | undefined>
+  callAliases: Set<string>
+} {
+  const directNames = new Set<string>()
+  const namespaces = new Map<string, Set<string>>()
+  const boundBugIds = new Map<string, ts.Expression | undefined>()
+  const callAliases = new Set<string>()
+
+  const resolveExports = (rawSpec: string): ExportShape | null => {
+    const spec = stripSpecQuery(rawSpec)
+    const resolved = resolveRelativeModule(info.file, spec, root)
+    if (resolved !== null && exportsByRel.has(resolved)) return exportsByRel.get(resolved)!
+    if (XFAIL_SPECIFIER_RE.test(spec)) return { direct: new Set(KNOWN_BUG_CORE_EXPORTS), namespaces: new Map() }
+    return null
   }
-  return bindings
+
+  const isTarget = (expr: ts.Expression): boolean => {
+    const node = unwrap(expr)
+    if (ts.isIdentifier(node)) return directNames.has(node.text)
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const obj = unwrap(node.expression)
+      const prop = propertyAccessName(node, info.constStrings)
+      if (ts.isIdentifier(obj) && prop !== null && namespaces.get(obj.text)?.has(prop)) return true
+      const dynSpec = dynamicImportSpecifier(obj, info.constStrings)
+      if (dynSpec !== null && prop !== null) {
+        const exp = resolveExports(dynSpec)
+        if (exp?.direct.has(prop)) return true
+      }
+    }
+    return false
+  }
+
+  const walkImports = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const src = resolveExports(node.moduleSpecifier.text)
+      if (src && node.importClause) {
+        if (node.importClause.name && src.direct.has('default')) {
+          directNames.add(node.importClause.name.text)
+        }
+        const named = node.importClause.namedBindings
+        if (named && ts.isNamespaceImport(named)) {
+          const members = new Set<string>([...src.direct, ...src.namespaces.keys()])
+          if (members.size > 0) namespaces.set(named.name.text, members)
+        } else if (named && ts.isNamedImports(named)) {
+          for (const el of named.elements) {
+            const imported = el.propertyName ? el.propertyName.text : el.name.text
+            if (src.direct.has(imported)) directNames.add(el.name.text)
+            if (src.namespaces.has(imported)) namespaces.set(el.name.text, new Set(src.namespaces.get(imported)!))
+          }
+        }
+      }
+    }
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      const dynSpec = dynamicImportSpecifier(node.initializer, info.constStrings)
+      if (dynSpec !== null) {
+        const src = resolveExports(dynSpec)
+        if (src) {
+          if (ts.isIdentifier(node.name)) {
+            const members = new Set<string>([...src.direct, ...src.namespaces.keys()])
+            if (members.size > 0) namespaces.set(node.name.text, members)
+          } else if (ts.isObjectBindingPattern(node.name)) {
+            for (const el of node.name.elements) {
+              const prop = bindingPropertyName(el, info.constStrings)
+              if (prop !== null && src.direct.has(prop) && ts.isIdentifier(el.name)) {
+                directNames.add(el.name.text)
+              }
+              if (prop !== null && src.namespaces.has(prop) && ts.isIdentifier(el.name)) {
+                namespaces.set(el.name.text, new Set(src.namespaces.get(prop)!))
+              }
+            }
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, walkImports)
+  }
+  walkImports(info.sf)
+
+  // Track ambient `knownBug`/`evaluateKnownBug` calls (used by legacy fixtures and
+  // direct references) UNLESS the file declares a local unrelated binding with that name.
+  const localDeclared = new Set<string>()
+  const findLocalDecls = (node: ts.Node) => {
+    if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name && KNOWN_BUG_CORE_EXPORTS.has(node.name.text)) {
+      localDeclared.add(node.name.text)
+    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && KNOWN_BUG_CORE_EXPORTS.has(node.name.text)) {
+      localDeclared.add(node.name.text)
+    }
+    ts.forEachChild(node, findLocalDecls)
+  }
+  findLocalDecls(info.sf)
+  for (const name of KNOWN_BUG_CORE_EXPORTS) {
+    if (!localDeclared.has(name)) directNames.add(name)
+  }
+
+  const handleAssign = (lhs: ts.Node, rhs: ts.Expression): boolean => {
+    const init = unwrap(rhs)
+    let changed = false
+    if (ts.isIdentifier(lhs)) {
+      const name = lhs.text
+      if (isTarget(init) && !directNames.has(name)) {
+        directNames.add(name)
+        changed = true
+      }
+      if (ts.isIdentifier(init) && namespaces.has(init.text) && !namespaces.has(name)) {
+        namespaces.set(name, new Set(namespaces.get(init.text)!))
+        changed = true
+      }
+      if (ts.isObjectLiteralExpression(init)) {
+        let ns = namespaces.get(name)
+        for (const prop of init.properties) {
+          if (ts.isShorthandPropertyAssignment(prop) && directNames.has(prop.name.text)) {
+            if (!ns) { ns = new Set(); namespaces.set(name, ns) }
+            if (!ns.has(prop.name.text)) { ns.add(prop.name.text); changed = true }
+          } else if (ts.isPropertyAssignment(prop)) {
+            const key = ts.isIdentifier(prop.name) ? prop.name.text
+              : (ts.isStringLiteral(prop.name) || ts.isNoSubstitutionTemplateLiteral(prop.name) ? prop.name.text : null)
+            if (key !== null && isTarget(prop.initializer)) {
+              if (!ns) { ns = new Set(); namespaces.set(name, ns) }
+              if (!ns.has(key)) { ns.add(key); changed = true }
+            }
+          }
+        }
+      }
+      if (ts.isCallExpression(init)) {
+        const callee = unwrap(init.expression)
+        if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+          const method = propertyAccessName(callee, info.constStrings)
+          if (method === 'bind' && isTarget(callee.expression)) {
+            const boundArg = init.arguments[1]
+            if (boundArg && ts.isExpression(boundArg) && !boundBugIds.has(name)) {
+              boundBugIds.set(name, boundArg)
+              changed = true
+            } else if (!boundArg && !directNames.has(name)) {
+              directNames.add(name)
+              changed = true
+            }
+          }
+          if (method === 'bind' && (ts.isPropertyAccessExpression(callee.expression) || ts.isElementAccessExpression(callee.expression))) {
+            const innerMethod = propertyAccessName(callee.expression, info.constStrings)
+            if (innerMethod === 'call' && isTarget(callee.expression.expression) && !callAliases.has(name)) {
+              callAliases.add(name)
+              changed = true
+            }
+          }
+        }
+      }
+      // Track arrow wrapper forwarding args via Reflect.apply(knownBug, null, args) or knownBug(...)
+      if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) {
+        const body = init.body
+        let forwardsKnownBug = false
+        const scanBody = (n: ts.Node) => {
+          if (ts.isCallExpression(n)) {
+            const c = unwrap(n.expression)
+            if (isTarget(c)) forwardsKnownBug = true
+            if ((ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c))
+              && ts.isIdentifier(unwrap(c.expression)) && unwrap(c.expression).getText(info.sf) === 'Reflect'
+              && propertyAccessName(c, info.constStrings) === 'apply'
+              && n.arguments[0] && ts.isExpression(n.arguments[0]) && isTarget(n.arguments[0])) {
+              forwardsKnownBug = true
+            }
+          }
+          ts.forEachChild(n, scanBody)
+        }
+        scanBody(body)
+        if (forwardsKnownBug && !directNames.has(name)) {
+          directNames.add(name)
+          changed = true
+        }
+      }
+    } else if (ts.isObjectBindingPattern(lhs)) {
+      if (ts.isIdentifier(init) && namespaces.has(init.text)) {
+        const props = namespaces.get(init.text)!
+        for (const el of lhs.elements) {
+          const prop = bindingPropertyName(el, info.constStrings)
+          if (prop !== null && props.has(prop) && ts.isIdentifier(el.name) && !directNames.has(el.name.text)) {
+            directNames.add(el.name.text)
+            changed = true
+          }
+        }
+      }
+    }
+    return changed
+  }
+
+  for (let pass = 0; pass < 12; pass += 1) {
+    let changed = false
+    const walkAliases = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && node.initializer) {
+        if (handleAssign(node.name, node.initializer)) changed = true
+      } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        if (handleAssign(node.left, node.right)) changed = true
+      }
+      ts.forEachChild(node, walkAliases)
+    }
+    walkAliases(info.sf)
+    if (!changed) break
+  }
+
+  return { directNames, namespaces, boundBugIds, callAliases }
 }
 
-interface XfailFileInfo {
-  readonly file: string
-  readonly rel: string
-  readonly text: string
-  readonly masked: string
-}
-
-function buildXfailExportGraph(files: XfailFileInfo[], root: string): Map<string, Set<string>> {
-  const exportsByRel = new Map<string, Set<string>>([
-    [XFAIL_REL_PATH, new Set(KNOWN_BUG_CORE_EXPORTS)],
+function buildXfailExportGraph(files: XfailFileInfo[], root: string): Map<string, ExportShape> {
+  const exportsByRel = new Map<string, ExportShape>([
+    [XFAIL_REL_PATH, { direct: new Set(KNOWN_BUG_CORE_EXPORTS), namespaces: new Map() }],
   ])
-  const addExport = (rel: string, name: string): boolean => {
-    let set = exportsByRel.get(rel)
-    if (!set) {
-      set = new Set<string>()
-      exportsByRel.set(rel, set)
+  const ensureShape = (rel: string): ExportShape => {
+    let s = exportsByRel.get(rel)
+    if (!s) {
+      s = { direct: new Set(), namespaces: new Map() }
+      exportsByRel.set(rel, s)
     }
-    if (set.has(name)) return false
-    set.add(name)
-    return true
+    return s
   }
-  const sourceExports = (fromFile: string, spec: string): Set<string> | null => {
+  const sourceExports = (fromFile: string, rawSpec: string): ExportShape | null => {
+    const spec = stripSpecQuery(rawSpec)
     const resolved = resolveRelativeModule(fromFile, spec, root)
     if (resolved !== null && exportsByRel.has(resolved)) return exportsByRel.get(resolved)!
-    if (XFAIL_SPECIFIER_RE.test(spec)) return KNOWN_BUG_CORE_EXPORTS
+    if (XFAIL_SPECIFIER_RE.test(spec)) return { direct: new Set(KNOWN_BUG_CORE_EXPORTS), namespaces: new Map() }
     return null
   }
 
@@ -310,44 +445,65 @@ function buildXfailExportGraph(files: XfailFileInfo[], root: string): Map<string
     let changed = false
     for (const info of files) {
       if (info.rel === XFAIL_REL_PATH) continue
-      // export * from '...'
-      for (const match of info.text.matchAll(/\bexport\s*\*\s*from\s*(['"])([^'"]+)\1/g)) {
-        const src = sourceExports(info.file, match[2])
-        if (!src) continue
-        for (const name of src) {
-          if (addExport(info.rel, name)) changed = true
-        }
-      }
-      // export { a, b as c } from '...'
-      for (const match of info.text.matchAll(/\bexport\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g)) {
-        const src = sourceExports(info.file, match[3])
-        if (!src) continue
-        for (const binding of parseImportClause(match[1])) {
-          if (src.has(binding.imported) && addExport(info.rel, binding.local)) changed = true
-        }
-      }
-      // local imports re-exported via `export { local as alias }`, `export const x = local`, or `export default local`
-      const localKnown = new Set<string>()
-      for (const match of info.text.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g)) {
-        const src = sourceExports(info.file, match[3])
-        if (!src) continue
-        for (const binding of parseImportClause(match[1])) {
-          if (src.has(binding.imported)) localKnown.add(binding.local)
-        }
-      }
-      if (localKnown.size > 0) {
-        for (const match of info.text.matchAll(/\bexport\s*\{([^}]*)\}(?!\s*from\b)/g)) {
-          for (const binding of parseImportClause(match[1])) {
-            if (localKnown.has(binding.imported) && addExport(info.rel, binding.local)) changed = true
+      const bindings = collectKnownBugBindings(info, root, exportsByRel)
+      const out = ensureShape(info.rel)
+
+      for (const stmt of info.sf.statements) {
+        if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+          const src = sourceExports(info.file, stmt.moduleSpecifier.text)
+          if (!src) continue
+          if (!stmt.exportClause) {
+            for (const name of src.direct) if (!out.direct.has(name)) { out.direct.add(name); changed = true }
+            for (const [k, v] of src.namespaces) if (!out.namespaces.has(k)) { out.namespaces.set(k, new Set(v)); changed = true }
+          } else if (ts.isNamespaceExport(stmt.exportClause)) {
+            const members = new Set<string>([...src.direct, ...src.namespaces.keys()])
+            if (members.size > 0 && !out.namespaces.has(stmt.exportClause.name.text)) {
+              out.namespaces.set(stmt.exportClause.name.text, members)
+              changed = true
+            }
+          } else if (ts.isNamedExports(stmt.exportClause)) {
+            for (const el of stmt.exportClause.elements) {
+              const imported = el.propertyName ? el.propertyName.text : el.name.text
+              if (src.direct.has(imported) && !out.direct.has(el.name.text)) {
+                out.direct.add(el.name.text)
+                changed = true
+              }
+              if (src.namespaces.has(imported) && !out.namespaces.has(el.name.text)) {
+                out.namespaces.set(el.name.text, new Set(src.namespaces.get(imported)!))
+                changed = true
+              }
+            }
           }
-        }
-        for (const local of localKnown) {
-          const esc = escapeRegExp(local)
-          for (const match of info.text.matchAll(new RegExp(`\\bexport\\s+(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*${esc}\\b`, 'g'))) {
-            if (addExport(info.rel, match[1])) changed = true
+        } else if (ts.isExportDeclaration(stmt) && !stmt.moduleSpecifier && stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
+          for (const el of stmt.exportClause.elements) {
+            const local = el.propertyName ? el.propertyName.text : el.name.text
+            if (bindings.directNames.has(local) && !out.direct.has(el.name.text)) {
+              out.direct.add(el.name.text)
+              changed = true
+            }
+            if (bindings.namespaces.has(local) && !out.namespaces.has(el.name.text)) {
+              out.namespaces.set(el.name.text, new Set(bindings.namespaces.get(local)!))
+              changed = true
+            }
           }
-          if (new RegExp(`\\bexport\\s+default\\s+${esc}\\b`).test(info.text)) {
-            if (addExport(info.rel, 'default')) changed = true
+        } else if (ts.isVariableStatement(stmt) && stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
+          for (const decl of stmt.declarationList.declarations) {
+            if (!ts.isIdentifier(decl.name)) continue
+            const name = decl.name.text
+            if (bindings.directNames.has(name) && !out.direct.has(name)) {
+              out.direct.add(name)
+              changed = true
+            }
+            if (bindings.namespaces.has(name) && !out.namespaces.has(name)) {
+              out.namespaces.set(name, new Set(bindings.namespaces.get(name)!))
+              changed = true
+            }
+          }
+        } else if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) {
+          const expr = unwrap(stmt.expression)
+          if (ts.isIdentifier(expr) && bindings.directNames.has(expr.text) && !out.direct.has('default')) {
+            out.direct.add('default')
+            changed = true
           }
         }
       }
@@ -357,151 +513,112 @@ function buildXfailExportGraph(files: XfailFileInfo[], root: string): Map<string
   return exportsByRel
 }
 
-interface KnownBugBindings {
-  readonly directNames: Set<string>
-  readonly namespaces: Map<string, Set<string>>
-}
-
-function collectKnownBugBindings(
-  info: XfailFileInfo,
-  root: string,
-  exportsByRel: Map<string, Set<string>>,
-): KnownBugBindings {
-  const directNames = new Set<string>(KNOWN_BUG_CORE_EXPORTS)
-  const namespaces = new Map<string, Set<string>>()
-
-  const resolveExports = (spec: string): Set<string> | null => {
-    const resolved = resolveRelativeModule(info.file, spec, root)
-    if (resolved !== null && exportsByRel.has(resolved)) return exportsByRel.get(resolved)!
-    if (XFAIL_SPECIFIER_RE.test(spec)) return KNOWN_BUG_CORE_EXPORTS
-    return null
-  }
-
-  for (const match of info.text.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g)) {
-    const src = resolveExports(match[3])
-    if (!src) continue
-    for (const binding of parseImportClause(match[1])) {
-      if (src.has(binding.imported)) directNames.add(binding.local)
-    }
-  }
-  for (const match of info.text.matchAll(/\bimport\s*\*\s*as\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s*(['"])([^'"]+)\2/g)) {
-    const src = resolveExports(match[3])
-    if (!src) continue
-    namespaces.set(match[1], new Set(src))
-  }
-  for (const match of info.text.matchAll(/\bimport\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s*(['"])([^'"]+)\2/g)) {
-    const src = resolveExports(match[3])
-    if (src?.has('default')) directNames.add(match[1])
-  }
-  // Dynamic import destructuring: `const { knownBug: kb } = await import('../helpers/xfail.ts')`
-  for (const match of info.text.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?import\s*\(\s*(['"\x60])([^'"\x60]+)\2\s*\)/g)) {
-    const src = resolveExports(match[3])
-    if (!src) continue
-    for (const binding of parseDestructureClause(match[1])) {
-      if (src.has(binding.prop)) directNames.add(binding.local)
-    }
-  }
-
-  // Propagate local destructuring, property access, and simple variable aliases.
-  for (let pass = 0; pass < 8; pass += 1) {
-    let changed = false
-    for (const [ns, props] of namespaces) {
-      const nsEsc = escapeRegExp(ns)
-      // Destructuring from namespace: `const { knownBug: kb, ['evaluateKnownBug']: ekb } = xfh`
-      const destructRe = new RegExp(`\\b(?:const|let|var)\\s*\\{([^}]*)\\}\\s*=\\s*${nsEsc}\\b`, 'g')
-      for (const match of info.text.matchAll(destructRe)) {
-        if (!/^(?:const|let|var)\b/.test(info.masked.slice(match.index))) continue
-        for (const binding of parseDestructureClause(match[1])) {
-          if (props.has(binding.prop) && !directNames.has(binding.local)) {
-            directNames.add(binding.local)
-            changed = true
-          }
-        }
-      }
-      // Property assignment: `const kb = xfh.knownBug` or `const kb = xfh['knownBug']`
-      const propsUnion = [...props].map(escapeRegExp).join('|')
-      if (propsUnion) {
-        const propAliasRe = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*${nsEsc}(?:\\s*\\.\\s*(?:${propsUnion})\\b|\\s*\\[\\s*(['"\x60])(?:${propsUnion})\\2\\s*\\])`, 'g')
-        for (const match of info.text.matchAll(propAliasRe)) {
-          if (!/^(?:const|let|var)\b/.test(info.masked.slice(match.index))) continue
-          if (!directNames.has(match[1])) {
-            directNames.add(match[1])
-            changed = true
-          }
-        }
-      }
-    }
-    // Direct alias: `const kb = knownBug`
-    for (const name of [...directNames]) {
-      const copyRe = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*${escapeRegExp(name)}\\b`, 'g')
-      for (const match of info.masked.matchAll(copyRe)) {
-        if (!directNames.has(match[1])) {
-          directNames.add(match[1])
-          changed = true
-        }
-      }
-    }
-    if (!changed) break
-  }
-
-  return { directNames, namespaces }
-}
-
 function scanKnownBugCalls(root: string = REPO_ROOT): KnownBugCall[] {
   const files: XfailFileInfo[] = []
   for (const sub of ['tests', 'probes']) {
     const base = join(root, sub)
-    for (const file of walkTsFiles(base, [], root)) {
+    for (const file of walkTsFiles(root, base)) {
       const rel = relative(root, file).replaceAll('\\', '/')
-      const text = stripComments(readFileSync(file, 'utf8'))
-      const masked = maskStringLiterals(text)
-      files.push({ file, rel, text, masked })
+      const raw = readFileSync(file, 'utf8')
+      const sf = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+      files.push({ file, rel, sf, constStrings: collectConstStrings(sf) })
     }
   }
   const exportsByRel = buildXfailExportGraph(files, root)
   const refs: KnownBugCall[] = []
-  const seen = new Set<string>()
 
-  const record = (info: XfailFileInfo, matchIndex: number, openParen: number) => {
-    const key = `${info.rel}:${openParen}`
-    if (seen.has(key)) return
-    seen.add(key)
-    const argument = firstArgumentOf(info.text, openParen)
-    const line = info.text.slice(0, matchIndex).split('\n').length
-    refs.push({ bugId: resolveKnownBugId(info.text, argument), file: info.rel, line })
+  const resolveExports = (fromFile: string, rawSpec: string): ExportShape | null => {
+    const spec = stripSpecQuery(rawSpec)
+    const resolved = resolveRelativeModule(fromFile, spec, root)
+    if (resolved !== null && exportsByRel.has(resolved)) return exportsByRel.get(resolved)!
+    if (XFAIL_SPECIFIER_RE.test(spec)) return { direct: new Set(KNOWN_BUG_CORE_EXPORTS), namespaces: new Map() }
+    return null
   }
 
   for (const info of files) {
     if (info.rel === XFAIL_REL_PATH) continue
     const bindings = collectKnownBugBindings(info, root, exportsByRel)
-    const directUnion = [...bindings.directNames].map(escapeRegExp).join('|')
-    if (directUnion) {
-      const callPattern = new RegExp(`\\b(?:${directUnion})\\s*\\(`, 'g')
-      let match: RegExpExecArray | null
-      while ((match = callPattern.exec(info.masked)) !== null) {
-        const openParen = info.masked.indexOf('(', match.index)
-        record(info, match.index, openParen)
+    const isDirectOrMemberTarget = (expr: ts.Expression): boolean => {
+      const node = unwrap(expr)
+      if (ts.isIdentifier(node)) return bindings.directNames.has(node.text)
+      if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+        const obj = unwrap(node.expression)
+        const prop = propertyAccessName(node, info.constStrings)
+        if (ts.isIdentifier(obj) && prop !== null && bindings.namespaces.get(obj.text)?.has(prop)) return true
+        const dynSpec = dynamicImportSpecifier(obj, info.constStrings)
+        if (dynSpec !== null && prop !== null) {
+          const exp = resolveExports(info.file, dynSpec)
+          if (exp?.direct.has(prop)) return true
+        }
       }
+      return false
     }
-    for (const [ns, props] of bindings.namespaces) {
-      const propsUnion = [...props].map(escapeRegExp).join('|')
-      if (!propsUnion) continue
-      const nsEsc = escapeRegExp(ns)
-      // Dot access: `xfh.knownBug(...)`, `xfh.evaluateKnownBug(...)`
-      const dotPattern = new RegExp(`\\b${nsEsc}\\s*\\.\\s*(?:${propsUnion})\\s*\\(`, 'g')
-      let match: RegExpExecArray | null
-      while ((match = dotPattern.exec(info.masked)) !== null) {
-        const openParen = info.masked.indexOf('(', match.index)
-        record(info, match.index, openParen)
-      }
-      // Computed access: `xfh['knownBug'](...)`, `xfh["evaluateKnownBug"](...)`, `` xfh[`knownBug`](...) ``
-      const computedPattern = new RegExp(`\\b${nsEsc}\\s*\\[\\s*(['"\x60])(?:${propsUnion})\\1\\s*\\]\\s*\\(`, 'g')
-      while ((match = computedPattern.exec(info.text)) !== null) {
-        if (info.masked.slice(match.index, match.index + ns.length) !== ns) continue
-        const openParen = info.text.indexOf('(', match.index)
-        record(info, match.index, openParen)
-      }
+
+    const record = (node: ts.Node, bugIdExpr: ts.Expression | undefined) => {
+      const line = info.sf.getLineAndCharacterOfPosition(node.getStart(info.sf)).line + 1
+      refs.push({
+        bugId: resolveBugId(bugIdExpr, info.constStrings),
+        file: info.rel,
+        line,
+      })
     }
+
+    const visit = (node: ts.Node) => {
+      // Handle `import('.../xfail.ts').then(m => m.knownBug('BUG-025', ...))`
+      if (
+        ts.isCallExpression(node)
+        && (ts.isPropertyAccessExpression(node.expression) || ts.isElementAccessExpression(node.expression))
+        && propertyAccessName(node.expression, info.constStrings) === 'then'
+      ) {
+        const dynSpec = dynamicImportSpecifier(node.expression.expression, info.constStrings)
+        const exp = dynSpec ? resolveExports(info.file, dynSpec) : null
+        const cb = node.arguments[0] ? unwrap(node.arguments[0]) : null
+        if (exp && cb && (ts.isArrowFunction(cb) || ts.isFunctionExpression(cb)) && cb.parameters[0] && ts.isIdentifier(cb.parameters[0].name)) {
+          const paramName = cb.parameters[0].name.text
+          const members = new Set<string>([...exp.direct, ...exp.namespaces.keys()])
+          const prev = bindings.namespaces.get(paramName)
+          bindings.namespaces.set(paramName, members)
+          visit(cb.body)
+          if (prev) bindings.namespaces.set(paramName, prev)
+          else bindings.namespaces.delete(paramName)
+          return
+        }
+      }
+
+      if (ts.isCallExpression(node)) {
+        const callee = unwrap(node.expression)
+        if (ts.isIdentifier(callee) && bindings.boundBugIds.has(callee.text)) {
+          record(node, bindings.boundBugIds.get(callee.text))
+        } else if (ts.isIdentifier(callee) && bindings.callAliases.has(callee.text)) {
+          record(node, node.arguments[1])
+        } else if (isDirectOrMemberTarget(callee)) {
+          record(node, node.arguments[0])
+        } else if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+          const method = propertyAccessName(callee, info.constStrings)
+          if (method === 'apply' && ts.isIdentifier(unwrap(callee.expression)) && unwrap(callee.expression).getText(info.sf) === 'Reflect') {
+            if (node.arguments[0] && ts.isExpression(node.arguments[0]) && isDirectOrMemberTarget(node.arguments[0])) {
+              const argsArr = node.arguments[2] ? unwrap(node.arguments[2]) : null
+              const first = argsArr && ts.isArrayLiteralExpression(argsArr) && argsArr.elements.length > 0 && ts.isExpression(argsArr.elements[0])
+                ? argsArr.elements[0]
+                : undefined
+              record(node, first)
+            }
+          } else if ((method === 'call' || method === 'apply') && isDirectOrMemberTarget(callee.expression)) {
+            if (method === 'call') {
+              record(node, node.arguments[1])
+            } else if (node.arguments[1]) {
+              const arr = unwrap(node.arguments[1])
+              const first = ts.isArrayLiteralExpression(arr) && arr.elements.length > 0 && ts.isExpression(arr.elements[0])
+                ? arr.elements[0]
+                : undefined
+              record(node, first)
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(info.sf)
   }
   return refs
 }
@@ -539,7 +656,7 @@ export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectu
     }
   }
 
-  for (const file of walkTsFiles(join(root, 'tests'), [], root)) {
+  for (const file of walkTsFiles(root, join(root, 'tests'))) {
     const rel = relative(root, file).replaceAll('\\', '/')
     if (!rel.endsWith('.test.ts')) continue
     if (LEGACY_BATCH_NAMED_TEST_FILES.has(rel)) continue

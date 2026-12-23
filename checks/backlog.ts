@@ -9,9 +9,10 @@
  * a card's reasoning, evidence, or user authorization is good.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stripFencedCode } from './shared-markdown.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BACKLOG_DIR = '_backlog'
@@ -235,30 +236,8 @@ function dispositionValue(value: any) {
   return null
 }
 
-function stripFencedCode(text: any) {
-  const lines = normalizeText(text).split('\n')
-  const output = []
-  let fence = null
-  for (const line of lines) {
-    if (fence !== null) {
-      if (new RegExp(`^ {0,3}${fence.char}{${fence.length},}[ \\t]*$`).test(line)) fence = null
-      continue
-    }
-    const opened = /^ {0,3}(`{3,}|~{3,})/.exec(line)
-    if (opened !== null) {
-      const char = opened[1][0]
-      if (!(char === '`' && line.includes('`', 3))) {
-        fence = { char, length: opened[1].length }
-        continue
-      }
-    }
-    output.push(line)
-  }
-  return output.join('\n')
-}
-
 function markdownLinks(text: any) {
-  const withoutFences = stripFencedCode(text)
+  const withoutFences = stripFencedCode(normalizeText(text))
   const withoutInline = withoutFences.replace(/`[^`\n]*`/g, '')
   const links = []
   const pattern = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
@@ -491,9 +470,63 @@ const LEGACY_RETIRED_REPRO_GUARD_BUG_IDS = new Set([
   'BUG-087', 'BUG-088', 'BUG-089', 'BUG-090', 'BUG-091',
 ])
 
-function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; bugId?: string } = {}) {
+const NEW_EVIDENCE_CUTOFF = '2026-12-23'
+const LEGACY_PRE_V4_MAX_BUG_NUM = 311
+const MISTAKE_CLASS_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const LEVERAGE_LAYERS = new Set(['L1', 'L2', 'L3', 'L4', 'L5'])
+const DOWNGRADE_LAYERS = new Set(['L3', 'L4', 'L5'])
+
+function requiresV4FixEvidence(opened: unknown, bugId: unknown): boolean {
+  if (typeof opened !== 'string' || opened < NEW_EVIDENCE_CUTOFF) return false
+  if (opened > NEW_EVIDENCE_CUTOFF) return true
+  const numMatch = typeof bugId === 'string' ? /^BUG-(\d{3,5})$/.exec(bugId) : null
+  if (numMatch !== null && Number(numMatch[1]) <= LEGACY_PRE_V4_MAX_BUG_NUM) return false
+  return true
+}
+
+function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; bugId?: string; opened?: string } = {}) {
   const root = resolve(options.root ?? REPO_ROOT)
-  const match = /```json\s+fix-evidence\s*\n([\s\S]*?)\n```/.exec(normalizeText(text))
+  // Strip outer fenced blocks before locating `json fix-evidence` so a fake block
+  // nested inside a 4-backtick/tilde documentation fence cannot shadow the real block.
+  const withoutOuterFences = (() => {
+    const lines = normalizeText(text).split('\n')
+    const out: string[] = []
+    let outerFence: { char: string; length: number } | null = null
+    let inFixEvidence = false
+    for (const line of lines) {
+      const trimmed = line.replace(/^ {0,3}/, '')
+      if (outerFence !== null) {
+        const close = /^(`{3,}|~{3,})[ \t]*$/.exec(trimmed)
+        if (close && close[1][0] === outerFence.char && close[1].length >= outerFence.length) {
+          outerFence = null
+        }
+        continue
+      }
+      if (inFixEvidence) {
+        out.push(line)
+        if (/^`{3,}[ \t]*$/.test(trimmed)) inFixEvidence = false
+        continue
+      }
+      const open = /^(`{3,}|~{3,})(.*)$/.exec(trimmed)
+      if (open) {
+        const char = open[1][0]
+        const len = open[1].length
+        const info = open[2].trim()
+        if (char === '`' && len === 3 && /^json\s+fix-evidence\b/.test(info)) {
+          inFixEvidence = true
+          out.push(line)
+          continue
+        }
+        if (!(char === '`' && trimmed.slice(len).includes('`'))) {
+          outerFence = { char, length: len }
+        }
+        continue
+      }
+      out.push(line)
+    }
+    return out.join('\n')
+  })()
+  const match = /^ {0,3}```json\s+fix-evidence\s*\n([\s\S]*?)\n {0,3}```/m.exec(withoutOuterFences)
   if (match === null) return { error: '缺少 json fix-evidence 代码块' }
   try {
     const value = JSON.parse(match[1])
@@ -525,14 +558,40 @@ function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; 
         && typeof options.bugId === 'string'
         && LEGACY_RETIRED_REPRO_GUARD_BUG_IDS.has(options.bugId)
         && (relGuard === 'tests/repro' || relGuard.startsWith(`tests${sep}repro${sep}`) || relGuard.startsWith('tests/repro/'))
-      if (!retiredLegacyGuard && !existsSync(resolvedGuard)) {
-        return { error: `fix-evidence.guard.path 不存在：${guard.path}` }
+      if (!retiredLegacyGuard) {
+        if (!existsSync(resolvedGuard)) {
+          return { error: `fix-evidence.guard.path 不存在：${guard.path}` }
+        }
+        try {
+          if (escapes(realpathSync(root), realpathSync(resolvedGuard))) {
+            return { error: `fix-evidence.guard.path 符号链接越界（超出仓库根）：${guard.path}` }
+          }
+        } catch {
+          return { error: `fix-evidence.guard.path 无法解析真实路径：${guard.path}` }
+        }
       }
     } else if (typeof guard.notMechanizable === 'string' && typeof guard.trigger === 'string'
       && guard.notMechanizable.length > 0 && guard.trigger.length > 0) {
       // A documented non-mechanizable guard is acceptable.
     } else {
       return { error: 'fix-evidence.guard 需要 path，或 notMechanizable + trigger' }
+    }
+    if (requiresV4FixEvidence(options.opened, options.bugId)) {
+      const v4Errors: string[] = []
+      if (typeof value.mistakeClass !== 'string' || !MISTAKE_CLASS_RE.test(value.mistakeClass)) {
+        v4Errors.push('fix-evidence.mistakeClass（BUG-312 及后续或 opened > 2026-12-23 必填）必须是 kebab-case 字符串（不含前后空白）')
+      }
+      if (typeof value.leverageLayer !== 'string' || !LEVERAGE_LAYERS.has(value.leverageLayer)) {
+        v4Errors.push('fix-evidence.leverageLayer（BUG-312 及后续或 opened > 2026-12-23 必填）必须是 L1/L2/L3/L4/L5')
+      } else if (DOWNGRADE_LAYERS.has(value.leverageLayer)) {
+        const meaningful = typeof value.whyHigherLayerFailed === 'string'
+          ? value.whyHigherLayerFailed.replace(/[^\p{L}\p{N}]+/gu, '')
+          : ''
+        if (meaningful.length < 6) {
+          v4Errors.push(`fix-evidence.whyHigherLayerFailed（leverageLayer=${value.leverageLayer} 时必填）需说明为何更高层不可行（≥6 个有效字符，不含标点/零宽字符）`)
+        }
+      }
+      if (v4Errors.length > 0) return { error: v4Errors.join('；') }
     }
     return { value }
   } catch (error) {
@@ -632,7 +691,7 @@ function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: a
   }
   if (['修复落地', '已修'].includes(status ?? '')) {
     if (!(sectionOf(text, '修复落地') ?? '').trim()) problem(`${status} 需要非空的 ## 修复落地`)
-    const evidence = fixEvidence(text, { root, isArchived: shelfName.startsWith('_archived/'), bugId: match ? `BUG-${match[1]}` : '' })
+    const evidence = fixEvidence(text, { root, isArchived: shelfName.startsWith('_archived/'), bugId: match ? `BUG-${match[1]}` : '', opened })
     if (evidence.error) problem(evidence.error)
   }
   if (status === '已修' && !reviewRecorded(text)) {

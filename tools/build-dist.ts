@@ -19,7 +19,7 @@ const source = join(repoRoot, 'packages', 'dsh-deals-butler')
 const dist = join(repoRoot, '_dist')
 const target = join(dist, 'dsh-deals-butler')
 const templateFile = join(repoRoot, 'tools', 'dist-readme.template')
-function fail(message: any) {
+function fail(message: any): never {
   throw new Error(message)
 }
 
@@ -58,20 +58,41 @@ function countIssues() {
   }
 }
 
+function assertContainedRelative(baseDir: string, rawEntry: string, label: string): string {
+  const trimmed = String(rawEntry ?? '').trim()
+  if (trimmed === '' || trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[A-Za-z]:/.test(trimmed)) {
+    fail(`${label} 路径必须为包内相对路径：${rawEntry}`)
+  }
+  const base = resolve(baseDir)
+  const resolved = resolve(base, rawEntry)
+  if (resolved === base || !resolved.startsWith(`${base}${sep}`)) {
+    fail(`${label} 路径越界（拒绝访问包目录外）：${rawEntry}`)
+  }
+  return resolved
+}
+
 function copyPackage() {
   if (!existsSync(source)) fail('缺少 packages/dsh-deals-butler')
   if (!existsSync(join(source, 'lib', 'host', 'index.js'))) fail('缺少 lib 构建产物；先运行 pnpm build')
   const manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'))
   const entries = Array.isArray(manifest.files) ? manifest.files : []
   if (entries.length === 0) fail('package.json 的 files 为空，无法确定发布内容')
-  const excluded = entries.filter((entry: any) => typeof entry === 'string' && entry.startsWith('!')).map((entry: string) => entry.slice(1))
+  const excluded = entries
+    .filter((entry: unknown): entry is string => typeof entry === 'string' && entry.startsWith('!'))
+    .map((entry: string) => {
+      const rel = entry.slice(1)
+      assertContainedRelative(source, rel, 'package.json files 排除项')
+      assertContainedRelative(target, rel, 'package.json files 排除项')
+      return rel
+    })
   const excludedSet = new Set(excluded.map((entry: string) => entry.split('/').join(sep)))
   mkdirSync(target, { recursive: true })
   const manifestPath = join(source, 'package.json')
   if (lstatSync(manifestPath).isSymbolicLink()) fail('拒绝打包符号链接：package.json')
   copyFileSync(manifestPath, join(target, 'package.json'))
   for (const entry of entries) {
-    if (typeof entry === 'string' && entry.startsWith('!')) continue
+    if (typeof entry !== 'string') fail(`package.json files 条目必须是字符串：${String(entry)}`)
+    if (entry.startsWith('!')) continue
     if (entry === 'locale/*.json') {
       const localeDir = join(source, 'locale')
       if (lstatSync(localeDir).isSymbolicLink()) fail('拒绝打包符号链接：locale')
@@ -87,11 +108,11 @@ function copyPackage() {
       continue
     }
     if (entry.includes('*')) fail(`build-dist 不支持 files 模式：${entry}`)
-    const from = join(source, entry)
+    const from = assertContainedRelative(source, entry, 'package.json files')
     if (!existsSync(from)) fail(`package.json files 指向不存在：${entry}`)
     const fromStat = lstatSync(from)
     if (fromStat.isSymbolicLink()) fail(`拒绝打包符号链接：${entry}`)
-    const to = join(target, entry)
+    const to = assertContainedRelative(target, entry, 'package.json files')
     if (fromStat.isDirectory()) {
       cpSync(from, to, {
         recursive: true,
@@ -112,7 +133,7 @@ function copyPackage() {
     }
   }
   for (const entry of excluded) {
-    const to = join(target, entry)
+    const to = assertContainedRelative(target, entry, 'package.json files 排除项')
     if (existsSync(to)) rmSync(to, { recursive: true, force: true })
   }
   return manifest
@@ -168,6 +189,25 @@ function writeReadme(manifest: any, tgz: any) {
   writeFileSync(join(dist, 'README.md'), text)
 }
 
+function verifyTarball(tgzPath: string): void {
+  if (!existsSync(tgzPath) || lstatSync(tgzPath).size <= 0) {
+    fail(`生成的 TGZ 不存在或为空：${tgzPath}`)
+  }
+  const listing = spawnSync('tar', ['-tzf', tgzPath], { encoding: 'utf8' })
+  if (listing.error) fail(`无法校验 TGZ 内容：${listing.error.message}`)
+  if (listing.status !== 0) fail(`tar -tzf 失败（exit ${listing.status}）：${(listing.stderr || '').trim()}`)
+  const entries = (listing.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)
+  if (entries.length === 0) fail('TGZ 条目为空')
+  const normalized = new Set(entries.map((e) => e.replace(/^\.\//, '')))
+  for (const required of ['package/package.json', 'package/lib/host/index.js', 'package/lib/client/index.js', 'package/lib/tools/index.js']) {
+    if (!normalized.has(required)) fail(`TGZ 缺少必需运行时文件：${required}`)
+  }
+  const leakedAgentDocs = entries.filter((e) => /(^|\/)AGENTS\.md$/i.test(e))
+  if (leakedAgentDocs.length > 0) {
+    fail(`TGZ 禁止包含内部 AGENTS.md 文档：${leakedAgentDocs.join(', ')}`)
+  }
+}
+
 function main() {
   if (resolve(dist) !== join(repoRoot, '_dist')) fail('拒绝写入非 _dist 目录')
   if (!dist.startsWith(`${repoRoot}${sep}`)) fail('拒绝写入仓库外目录')
@@ -183,8 +223,24 @@ function main() {
   mkdirSync(dist, { recursive: true })
   const manifest = copyPackage()
   const stagedFiles = walk(target)
+  if (stagedFiles.length === 0) fail('staged 包目录为空，拒绝打包')
   const tgz = createTarball(manifest)
+  verifyTarball(tgz.path)
   const count = writeChecksums(tgz, stagedFiles)
+  if (count !== stagedFiles.length + 1) fail(`SHA256SUMS 条目数不一致：${count} !== ${stagedFiles.length + 1}`)
+  const sums = readFileSync(join(dist, 'SHA256SUMS'), 'utf8').trim().split('\n').filter(Boolean)
+  for (const line of sums) {
+    const match = /^([0-9a-f]{64})  (.+)$/.exec(line)
+    if (!match) fail(`SHA256SUMS 格式非法：${line}`)
+    const itemPath = assertContainedRelative(dist, match[2], 'SHA256SUMS')
+    if (!existsSync(itemPath) || lstatSync(itemPath).isSymbolicLink()) {
+      fail(`SHA256SUMS 目标不存在或为符号链接：${match[2]}`)
+    }
+    const actualDigest = createHash('sha256').update(readFileSync(itemPath)).digest('hex')
+    if (actualDigest !== match[1]) {
+      fail(`SHA256SUMS 摘要不匹配：${match[2]} (expected ${match[1]}, got ${actualDigest})`)
+    }
+  }
   writeReadme(manifest, tgz)
   console.log(`build-dist: ok — staged ${count} files under _dist (dsh-deals-butler/, ${tgz.name}, README.md, SHA256SUMS)`)
 }

@@ -23,6 +23,7 @@ function usage() {
   console.log(`Usage:
   node tools/harness.ts setup [--profile <name>] [--home <dir>] [--reuse-existing]
   node tools/harness.ts start [--profile <name>] [--home <dir>] [--port <port>] [--open] [--inherit-default-model] [--no-inherit-model]
+  node tools/harness.ts doctor [--profile <name>] [--home <dir>] [--json] [--require-profile]
 
 setup  Create the dedicated harness profile (from the shipped web template)
        and install this workspace's plugin into it. Refuses to replace an
@@ -83,6 +84,8 @@ const { values, positionals } = parseArgs({
     'inherit-default-model': { type: 'boolean' },
     port: { type: 'string' },
     open: { type: 'boolean' },
+    json: { type: 'boolean' },
+    'require-profile': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   },
   allowPositionals: true,
@@ -100,6 +103,25 @@ if (reservedProfiles.has(profile.toLowerCase())) {
   process.exit(1)
 }
 const home = resolveHome(expandHome(values.home ?? defaultHome))
+if (command === 'doctor') {
+  const { runHarnessDoctor } = await import('./harness-doctor.ts')
+  const report = runHarnessDoctor({
+    repoRoot,
+    home,
+    profile,
+    requireProfile: values['require-profile'] === true,
+  })
+  if (values.json === true) {
+    console.log(JSON.stringify(report, null, 2))
+  } else {
+    for (const item of report.checks) {
+      const prefix = item.status === 'ok' ? 'ok' : item.status === 'warn' ? 'warn' : 'fail'
+      console.log(`[${prefix}] ${item.name}: ${item.detail}${item.fix && item.status !== 'ok' ? ` — ${item.fix}` : ''}`)
+    }
+    console.log(`harness doctor: ${report.ok ? 'ok' : 'failed'} (read-only)`)
+  }
+  process.exit(report.ok ? 0 : 1)
+}
 const defaultHomePath = resolve(defaultHome)
 const requestedHome = resolve(home)
 let defaultHomeEntry = null

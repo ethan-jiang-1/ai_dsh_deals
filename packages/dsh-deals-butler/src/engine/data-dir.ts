@@ -1,7 +1,8 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, parse, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { nearestExistingRealpathSync, realpathIfExistsSync } from './safe-path.ts'
 
 const PACKAGE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 
@@ -23,14 +24,15 @@ export function resolveDefaultDataDir(config?: { dataDir?: string } | null): str
 
 function tryRealpath(candidate: string): string | null {
   try {
-    return realpathSync(candidate)
+    return realpathIfExistsSync(candidate)
   } catch {
     return null
   }
 }
 
 function resolveWithNearestRealAncestor(candidate: string): string {
-  let current = resolve(candidate)
+  const lexical = resolve(candidate)
+  let current = lexical
   const tail: string[] = []
   while (true) {
     const real = tryRealpath(current)
@@ -38,7 +40,9 @@ function resolveWithNearestRealAncestor(candidate: string): string {
       return tail.length === 0 ? real : resolve(real, ...tail.reverse())
     }
     const parent = dirname(current)
-    if (parent === current) return current
+    if (parent === current) {
+      return nearestExistingRealpathSync(lexical) ?? current
+    }
     tail.push(basename(current))
     current = parent
   }

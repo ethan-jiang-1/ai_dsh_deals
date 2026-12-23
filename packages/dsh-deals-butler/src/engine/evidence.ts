@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { readFile, realpath, stat } from 'node:fs/promises'
-import { extname, relative, resolve, sep } from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { isPathInside, realpathIfExists } from './safe-path.ts'
 import { SNAPSHOT_DIR } from './snapshot.ts'
 import { TABLE_SPECS, xlsxFileOf } from './table-specs.ts'
 
@@ -151,24 +152,31 @@ export async function readSourceFile(rootDir: string, file: string, options: any
   const maxBytes = Number.isSafeInteger(options.maxBytes) && options.maxBytes > 0 ? options.maxBytes : MAX_SOURCE_BYTES
   if (typeof file !== 'string' || file.trim() === '') return { ok: false, reason: '缺少来源文件' }
   const key = file.trim()
-  const target = resolve(rootDir, key)
   const root = resolve(rootDir)
-  if (target !== root && !target.startsWith(`${root}${sep}`)) {
+  const target = resolve(root, key)
+  if (!isPathInside(root, target)) {
     return { ok: false, reason: '来源文件在数据目录之外' }
   }
+  const rawCandidate = isAbsolute(key) ? key : (root.endsWith(sep) ? `${root}${key}` : `${root}${sep}${key}`)
   let real
   try {
-    real = await realpath(target)
+    real = await realpathIfExists(rawCandidate)
   } catch {
+    return { ok: false, reason: '原文文件不存在或无法访问' }
+  }
+  if (real === null) {
     return { ok: false, reason: '原文文件不存在或无法访问' }
   }
   let actualRoot
   try {
-    actualRoot = await realpath(rootDir)
+    actualRoot = await realpathIfExists(root)
   } catch {
     return { ok: false, reason: '数据目录不存在' }
   }
-  if (real !== actualRoot && !real.startsWith(`${actualRoot}${sep}`)) {
+  if (actualRoot === null) {
+    return { ok: false, reason: '数据目录不存在' }
+  }
+  if (!isPathInside(actualRoot, real)) {
     return { ok: false, reason: '来源文件经符号链接指向数据目录之外' }
   }
   const relativePath = relative(actualRoot, real).split(sep).join('/')

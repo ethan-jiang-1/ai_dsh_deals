@@ -11,6 +11,7 @@ import {
 import { parseCsv } from './csv.ts'
 import { loadRules } from './rules.ts'
 import { isPathInside } from './safe-path.ts'
+import { createNullProtoDict } from './schema-boundary.ts'
 import { TABLE_NAMES, TABLE_SPECS, requiredHeaders, sheetNameOf, xlsxFileOf } from './table-specs.ts'
 import { readXlsxTable } from './xlsx.ts'
 
@@ -223,7 +224,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     const sampleRawRows: Record<string, string>[] = []
     for (const record of parsed.records) {
       if (sampleRawRows.length >= 3) break
-      const rawFields: Record<string, string> = {}
+      const rawFields = createNullProtoDict<string>()
       for (let index = 0; index < parsed.headers.length; index += 1) {
         rawFields[parsed.headers[index]] = record.values[index] ?? ''
       }
@@ -244,12 +245,12 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
 
   const rows: any[] = []
   for (const record of parsed.records) {
-    const rawFields: Record<string, string> = {}
+    const rawFields = createNullProtoDict<string>()
     for (let index = 0; index < parsed.headers.length; index += 1) {
       rawFields[parsed.headers[index]] = record.values[index] ?? ''
     }
     if ([...relevantHeaders].every((header) => String(rawFields[header] ?? '').trim() === '')) continue
-    const fields: Record<string, string> = {}
+    const fields = createNullProtoDict<string>()
     if (activeMapping !== null) {
       const mapped = applyConfirmedMappingDeterministic(activeMapping, [rawFields]).rows[0]
       if (!mapped) continue
@@ -332,7 +333,7 @@ export async function loadContext(rootDir: string, tableNames: readonly string[]
   for (const name of tableNames) {
     if (!TABLE_NAMES.includes(name)) throw new Error(`未知的数据表：${name}`)
   }
-  const tables: Record<string, any> = {}
+  const tables = createNullProtoDict<any>()
   const read: any[] = []
   const skipped = []
   for (const name of tableNames) {

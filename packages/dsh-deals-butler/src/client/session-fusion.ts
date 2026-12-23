@@ -45,10 +45,18 @@ export interface DealsRouterPrompt {
   autoParkedDraftId?: string
 }
 
+export type SnapshotLoadState =
+  | { status: 'idle' }
+  | { status: 'loading'; epoch: number }
+  | { status: 'ready'; loadedAt: number }
+  | { status: 'stale'; loadedAt: number; error: unknown }
+  | { status: 'error'; error: unknown }
+
 export interface DealsFusionStoreState {
   shellMode: 'standalone' | 'shared'
   snapshot: any | null
   snapshotError: any | null
+  loadState: SnapshotLoadState
   lastLoadedAt: number
   snapshotSettledSeq: number
   drafts: DealsDraftNote[]
@@ -80,6 +88,7 @@ export function createSessionFusionStore() {
     shellMode: 'shared',
     snapshot: null,
     snapshotError: null,
+    loadState: { status: 'idle' },
     lastLoadedAt: 0,
     snapshotSettledSeq: 0,
     drafts: [],
@@ -98,25 +107,75 @@ export function createSessionFusionStore() {
   }
 
   function setSnapshotData(data: any) {
+    snapshotEpoch += 1
     const shellMode = resolvePayloadShellMode(data, state.shellMode)
-    state = { ...state, shellMode, snapshot: data, snapshotError: null, lastLoadedAt: Date.now(), snapshotSettledSeq: state.snapshotSettledSeq + 1 }
+    const loadedAt = Date.now()
+    state = {
+      ...state,
+      shellMode,
+      snapshot: data,
+      snapshotError: null,
+      loadState: { status: 'ready', loadedAt },
+      lastLoadedAt: loadedAt,
+      snapshotSettledSeq: state.snapshotSettledSeq + 1,
+    }
     emit()
   }
 
+  function normalizeError(err: unknown, fallback: string): unknown {
+    if (err === null || err === undefined) return fallback
+    if (typeof err === 'string' && err === '') return fallback
+    return err
+  }
+
   function setSnapshotError(err: any) {
-    const shellMode = resolvePayloadShellMode(err, state.shellMode)
-    state = { ...state, shellMode, snapshot: null, snapshotError: err, lastLoadedAt: Date.now(), snapshotSettledSeq: state.snapshotSettledSeq + 1 }
+    snapshotEpoch += 1
+    const normalized = normalizeError(err, 'SNAPSHOT_FAILED')
+    const shellMode = resolvePayloadShellMode(normalized, state.shellMode)
+    state = {
+      ...state,
+      shellMode,
+      snapshot: null,
+      snapshotError: normalized,
+      loadState: { status: 'error', error: normalized },
+      lastLoadedAt: Date.now(),
+      snapshotSettledSeq: state.snapshotSettledSeq + 1,
+    }
     emit()
   }
 
   function setRefreshError(err: any) {
-    state = { ...state, snapshotError: err, lastLoadedAt: Date.now(), snapshotSettledSeq: state.snapshotSettledSeq + 1 }
+    snapshotEpoch += 1
+    const normalized = normalizeError(err, 'FETCH_FAILED')
+    const loadedAt = Date.now()
+    state = {
+      ...state,
+      snapshotError: normalized,
+      loadState: state.snapshot
+        ? { status: 'stale', loadedAt, error: normalized }
+        : { status: 'error', error: normalized },
+      lastLoadedAt: loadedAt,
+      snapshotSettledSeq: state.snapshotSettledSeq + 1,
+    }
     emit()
   }
 
-  function settleSnapshotRequest() {
-    state = { ...state, snapshotSettledSeq: state.snapshotSettledSeq + 1 }
+  function settleAfterAbort() {
+    const hasError = state.snapshotError !== null && state.snapshotError !== undefined
+    const nextLoadState: SnapshotLoadState = state.snapshot
+      ? (hasError
+          ? { status: 'stale', loadedAt: state.lastLoadedAt, error: state.snapshotError }
+          : { status: 'ready', loadedAt: state.lastLoadedAt })
+      : (hasError
+          ? { status: 'error', error: state.snapshotError }
+          : { status: 'idle' })
+    state = { ...state, loadState: nextLoadState, snapshotSettledSeq: state.snapshotSettledSeq + 1 }
     emit()
+  }
+
+  function settleMalformed(err: unknown) {
+    if (state.snapshot) setRefreshError(err)
+    else setSnapshotError(err)
   }
 
   /** Every snapshot fetch (store or HomeView) claims a new epoch; only the
@@ -131,25 +190,38 @@ export function createSessionFusionStore() {
     return epoch === snapshotEpoch
   }
 
+  function abortSnapshotRequest(epoch: number): void {
+    if (epoch !== snapshotEpoch) return
+    settleAfterAbort()
+  }
+
   function runSnapshotRequest(fetchFn: any, snapshotUrl: string): Promise<void> {
     const epoch = beginSnapshotRequest()
+    state = { ...state, loadState: { status: 'loading', epoch } }
+    emit()
     const request = Promise.resolve()
       .then(() => fetchFn(snapshotUrl, { method: 'GET', cache: 'no-store', credentials: 'same-origin' }))
       .then(async (response: any) => {
+        if (epoch !== snapshotEpoch) return
         if (!response || typeof response.json !== 'function') {
-          if (epoch === snapshotEpoch) settleSnapshotRequest()
+          settleMalformed({ ok: false, code: 'MALFORMED_RESPONSE', message: 'Invalid snapshot response' })
           return
         }
         let payload: any = null
-        try { payload = await response.json() } catch { payload = null }
+        let parseError: unknown = null
+        try { payload = await response.json() } catch (err) { parseError = err; payload = null }
         if (epoch !== snapshotEpoch) return
         if (!response.ok) {
           if (state.snapshot) setRefreshError(payload?.message || `HTTP ${response.status}`)
           else setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payload?.message || `HTTP ${response.status}` })
           return
         }
-        if (!payload || typeof payload !== 'object') {
-          settleSnapshotRequest()
+        if (parseError !== null || !payload || typeof payload !== 'object' || typeof payload.ok !== 'boolean') {
+          settleMalformed({
+            ok: false,
+            code: 'MALFORMED_JSON',
+            message: parseError instanceof Error ? parseError.message : 'Malformed snapshot payload',
+          })
           return
         }
         if (payload.ok === false) {
@@ -157,17 +229,18 @@ export function createSessionFusionStore() {
           // snapshot (stale) instead of clearing it to the empty state.
           if (state.snapshot) setRefreshError(payload.message || payload.code || 'SNAPSHOT_FAILED')
           else setSnapshotError(payload)
-        } else if (payload.ok === true) setSnapshotData(payload)
-        else settleSnapshotRequest()
+        } else {
+          setSnapshotData(payload)
+        }
       })
       .catch((error: any) => {
         if (epoch !== snapshotEpoch) return
         if (error?.name === 'AbortError') {
-          settleSnapshotRequest()
+          settleAfterAbort()
           return
         }
-        if (state.snapshot) setRefreshError(error instanceof Error ? error.message : String(error))
-        else setSnapshotError({ ok: false, code: 'FETCH_FAILED', message: error instanceof Error ? error.message : String(error) })
+        if (state.snapshot) setRefreshError(error instanceof Error ? (error.message || 'FETCH_FAILED') : (String(error) || 'FETCH_FAILED'))
+        else setSnapshotError({ ok: false, code: 'FETCH_FAILED', message: error instanceof Error ? (error.message || 'FETCH_FAILED') : (String(error) || 'FETCH_FAILED') })
       })
       .finally(() => {
         if (inflight === request) { inflight = null; inflightEpoch = 0 }
@@ -188,6 +261,7 @@ export function createSessionFusionStore() {
     setRefreshError,
     beginSnapshotRequest,
     isSnapshotRequestCurrent,
+    abortSnapshotRequest,
     ensureLoaded(fetchFn: any, snapshotUrl: string): Promise<void> {
       if (state.lastLoadedAt > 0) return Promise.resolve()
       if (inflight && inflightEpoch === snapshotEpoch) return inflight

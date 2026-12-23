@@ -363,9 +363,228 @@ const MAX_MONEY_CENTS = 100_000_000_000_000 // 1e12 yuan
 // quote.ts CSV legal ranges for fixed-delivery inputs (quote-core itself has no guards).
 const QUOTE_CSV_MAX_MONEY_CENTS = 1_000_000_000_000
 const QUOTE_CSV_MAX_DAY_RATE_CENTS = 100_000_000
-const BPS_0_5000 = { min: 0, max: 5000 }
-const BPS_0_10000 = { min: 0, max: 10000 }
-const BPS_MARGIN = { min: -10000, max: 10000 }
+const BPS_0_5000 = { min: 0, max: 5000 } as const
+const BPS_0_10000 = { min: 0, max: 10000 } as const
+const BPS_MARGIN = { min: -10000, max: 10000 } as const
+
+/**
+ * Single source of truth for legal lever domains shared by engine validation
+ * (`assertSafeInt` / `clampInt`) and interactive canvas sliders.
+ */
+export const DEAL_LEVER_BOUNDS = Object.freeze({
+  fixedDelivery: Object.freeze({
+    quoteAmountCents: Object.freeze({ min: 0, max: QUOTE_CSV_MAX_MONEY_CENTS }),
+    personDaysHundredths: Object.freeze({ min: 0, max: SANDBOX_INPUT_BOUNDS.personDaysMax * 100 }),
+    warrantyYears: Object.freeze({ min: SANDBOX_INPUT_BOUNDS.warrantyYearsMin, max: SANDBOX_INPUT_BOUNDS.warrantyYearsMax }),
+    fundingDays: Object.freeze({ min: SANDBOX_INPUT_BOUNDS.fundingDaysMin, max: SANDBOX_INPUT_BOUNDS.fundingDaysMax }),
+    advanceRatioBps: Object.freeze({ min: 0, max: 10000 }),
+  }),
+  tradeEpc: Object.freeze({
+    quoteAmountCents: Object.freeze({ min: 1, max: MAX_MONEY_CENTS }),
+    customerPayDays: Object.freeze({ min: 0, max: 730 }),
+    supplierPayDays: Object.freeze({ min: 0, max: 730 }),
+    rebateRateBps: Object.freeze({ min: 0, max: 5000 }),
+  }),
+  recurringSaas: Object.freeze({
+    discountBps: Object.freeze({ min: 0, max: 9500 }),
+    contractYears: Object.freeze({ min: 1, max: 10 }),
+    onboardingFeeCents: Object.freeze({ min: 0, max: MAX_MONEY_CENTS }),
+  }),
+  timeMaterial: Object.freeze({
+    scaleBps: Object.freeze({ min: 1000, max: 50000 }),
+    discountBps: Object.freeze({ min: 0, max: 9500 }),
+    idleRateBps: Object.freeze({ min: 0, max: 5000 }),
+    billingCycleDays: Object.freeze({ min: 0, max: 365 }),
+  }),
+  milestoneMfg: Object.freeze({
+    orderQty: Object.freeze({ min: 1, max: 100_000_000 }),
+    unitPriceCents: Object.freeze({ min: 1, max: MAX_MONEY_CENTS }),
+    customerNreShareBps: Object.freeze({ min: 0, max: 10000 }),
+    scrapRateBps: Object.freeze({ min: 0, max: 9500 }),
+  }),
+  composite: Object.freeze({
+    priceDeltaBps: Object.freeze({ min: -5000, max: 5000 }),
+    costDeltaBps: Object.freeze({ min: -5000, max: 5000 }),
+  }),
+  generalFallback: Object.freeze({
+    grossRevenueCents: Object.freeze({ min: 1, max: MAX_MONEY_CENTS }),
+    stressReserveCents: Object.freeze({ min: 0, max: MAX_MONEY_CENTS }),
+    fundingDays: Object.freeze({ min: 0, max: 730 }),
+  }),
+})
+
+function clampRangeToBound(
+  rawMin: number,
+  rawMax: number,
+  bound: { readonly min: number; readonly max: number },
+): { min: number; max: number } {
+  const min = Math.max(bound.min, Math.min(bound.max, rawMin))
+  const max = Math.max(min, Math.min(bound.max, rawMax))
+  return { min, max }
+}
+
+/**
+ * Resolve `[min, max]` for a canvas slider so it covers the engine's legal domain
+ * (or scaled window around base/current for unbounded money/qty levers) without
+ * letting browsers silently clamp legal values or exceed `DEAL_LEVER_BOUNDS`.
+ */
+export function resolveCanvasLeverRange(
+  archetypeId: DealArchetypeId,
+  leverKey: string,
+  ctx: { base: number; current: number; altMax?: number },
+): { min: number; max: number } {
+  const { base, current, altMax = 0 } = ctx
+  if (archetypeId === 'fixed-delivery') {
+    const b = DEAL_LEVER_BOUNDS.fixedDelivery
+    if (leverKey === 'quoteAmountCents') {
+      return clampRangeToBound(Math.min(0, base, current), Math.max(1_000_000, Math.round(base * 1.35), base, current), b.quoteAmountCents)
+    }
+    if (leverKey === 'personDaysHundredths') {
+      return clampRangeToBound(Math.min(0, base, current), Math.max(1000, Math.round(base * 1.8), base, current), b.personDaysHundredths)
+    }
+    if (leverKey === 'warrantyYears') {
+      return clampRangeToBound(b.warrantyYears.min, Math.max(b.warrantyYears.max, base, current), b.warrantyYears)
+    }
+    if (leverKey === 'fundingDays') {
+      return clampRangeToBound(b.fundingDays.min, Math.max(b.fundingDays.max, base, current), b.fundingDays)
+    }
+    if (leverKey === 'advanceRatioBps') {
+      return clampRangeToBound(b.advanceRatioBps.min, b.advanceRatioBps.max, b.advanceRatioBps)
+    }
+  } else if (archetypeId === 'trade-epc') {
+    const b = DEAL_LEVER_BOUNDS.tradeEpc
+    if (leverKey === 'quoteAmountCents') {
+      const min = Math.max(b.quoteAmountCents.min, Math.min(current, base, Math.max(1, Math.round(base * 0.85))))
+      return clampRangeToBound(min, Math.max(min + 1_000_000, Math.round(base * 1.2), base, current), b.quoteAmountCents)
+    }
+    if (leverKey === 'customerPayDays') return clampRangeToBound(b.customerPayDays.min, b.customerPayDays.max, b.customerPayDays)
+    if (leverKey === 'supplierPayDays') return clampRangeToBound(b.supplierPayDays.min, b.supplierPayDays.max, b.supplierPayDays)
+    if (leverKey === 'rebateRateBps') return clampRangeToBound(b.rebateRateBps.min, b.rebateRateBps.max, b.rebateRateBps)
+  } else if (archetypeId === 'recurring-saas') {
+    const b = DEAL_LEVER_BOUNDS.recurringSaas
+    if (leverKey === 'discountBps') return clampRangeToBound(b.discountBps.min, b.discountBps.max, b.discountBps)
+    if (leverKey === 'contractYears') return clampRangeToBound(b.contractYears.min, b.contractYears.max, b.contractYears)
+    if (leverKey === 'onboardingFeeCents') {
+      return clampRangeToBound(b.onboardingFeeCents.min, Math.max(50_000_000, altMax, base, current), b.onboardingFeeCents)
+    }
+  } else if (archetypeId === 'time-material') {
+    const b = DEAL_LEVER_BOUNDS.timeMaterial
+    if (leverKey === 'scaleBps') return clampRangeToBound(b.scaleBps.min, b.scaleBps.max, b.scaleBps)
+    if (leverKey === 'discountBps') return clampRangeToBound(b.discountBps.min, b.discountBps.max, b.discountBps)
+    if (leverKey === 'idleRateBps') return clampRangeToBound(b.idleRateBps.min, b.idleRateBps.max, b.idleRateBps)
+    if (leverKey === 'billingCycleDays') return clampRangeToBound(b.billingCycleDays.min, b.billingCycleDays.max, b.billingCycleDays)
+  } else if (archetypeId === 'milestone-mfg') {
+    const b = DEAL_LEVER_BOUNDS.milestoneMfg
+    if (leverKey === 'orderQty') {
+      return clampRangeToBound(
+        Math.min(current, base, Math.max(1, Math.round(base * 0.25))),
+        Math.max(current, base, Math.max(10, Math.round(base * 2))),
+        b.orderQty,
+      )
+    }
+    if (leverKey === 'unitPriceCents') {
+      const min = Math.max(b.unitPriceCents.min, Math.min(current, base, Math.max(1, Math.round(base * 0.7))))
+      return clampRangeToBound(min, Math.max(min + 1000, Math.round(base * 1.4), base, current), b.unitPriceCents)
+    }
+    if (leverKey === 'customerNreShareBps') return clampRangeToBound(b.customerNreShareBps.min, b.customerNreShareBps.max, b.customerNreShareBps)
+    if (leverKey === 'scrapRateBps') return clampRangeToBound(b.scrapRateBps.min, b.scrapRateBps.max, b.scrapRateBps)
+  } else if (archetypeId === 'composite') {
+    const b = DEAL_LEVER_BOUNDS.composite
+    if (leverKey.startsWith('priceDeltaBps:')) {
+      return clampRangeToBound(Math.min(b.priceDeltaBps.min, current), Math.max(b.priceDeltaBps.max, current), b.priceDeltaBps)
+    }
+    if (leverKey.startsWith('costDeltaBps:')) {
+      return clampRangeToBound(Math.min(b.costDeltaBps.min, current), Math.max(b.costDeltaBps.max, current), b.costDeltaBps)
+    }
+  } else if (archetypeId === 'general-fallback') {
+    const b = DEAL_LEVER_BOUNDS.generalFallback
+    if (leverKey === 'grossRevenueCents') {
+      const min = Math.max(b.grossRevenueCents.min, Math.min(current, base, Math.max(1, Math.round(base * 0.5))))
+      return clampRangeToBound(min, Math.max(min + 1_000_000, Math.round(base * 1.5), base, current), b.grossRevenueCents)
+    }
+    if (leverKey === 'stressReserveCents') {
+      return clampRangeToBound(b.stressReserveCents.min, Math.max(10_000_000, Math.round(altMax * 0.6), current), b.stressReserveCents)
+    }
+    if (leverKey === 'fundingDays') return clampRangeToBound(b.fundingDays.min, b.fundingDays.max, b.fundingDays)
+  }
+  return { min: Math.min(base, current), max: Math.max(base, current, Math.min(base, current) + 1) }
+}
+
+/**
+ * Closed-form seeded exact BigInt fixed-point solver for
+ * `peak = max(minPeakCents, baseLossCents + capitalCostBig(peak, annualRateBps, days))`.
+ * Converges in O(1) iterations for any BigInt magnitude.
+ */
+function solveLinearFinancingFixedPoint(
+  baseLossCents: bigint,
+  minPeakCents: bigint,
+  annualRateBps: bigint,
+  days: bigint,
+): { peakCashOut: bigint; financing: bigint } {
+  const floorPeak = minPeakCents > 0n ? minPeakCents : 0n
+  const loss = baseLossCents > 0n ? baseLossCents : 0n
+  const denom = 365n * 10000n - annualRateBps * days
+  let peak = floorPeak
+  if (denom > 0n && loss > 0n) {
+    const seed = roundedDivBig(loss * 365n * 10000n, denom)
+    const lowerSeed = seed > 2n ? seed - 2n : 0n
+    if (lowerSeed > peak) peak = lowerSeed
+  }
+  let financing = capitalCostBig(peak, annualRateBps, days)
+  for (let i = 0; i < 256; i++) {
+    const needed = loss + financing
+    const nextPeak = needed > floorPeak ? needed : floorPeak
+    if (nextPeak === peak) break
+    peak = nextPeak
+    financing = capitalCostBig(peak, annualRateBps, days)
+  }
+  return { peakCashOut: peak, financing }
+}
+
+/**
+ * Fail-loud accounting & verdict invariant gate applied uniformly to all 7
+ * deal archetypes:
+ * 1. `能接` with any must-negotiate clause downgrades to `有条件接`.
+ * 2. `cashflow[last].cumulativeCents === netProfitCents`.
+ * 3. `peakCashOutCents >= max(0n, -min(cashflow.cumulativeCents))`.
+ * 4. `sum(breakdown) === revExVatCents` (leaf archetypes) or
+ *    `sum(breakdown) === composite.nominalProfitCents` (composite).
+ */
+export function finalizeDealEvaluation(result: DealEvaluationResult): DealEvaluationResult {
+  const verdict: DealVerdict = result.verdict === '能接' && result.clauses.length > 0
+    ? '有条件接'
+    : result.verdict
+
+  if (result.cashflow.length > 0) {
+    const lastCum = result.cashflow[result.cashflow.length - 1].cumulativeCents
+    if (lastCum !== result.netProfitCents) {
+      throw new Error(`accounting invariant failed (${result.archetypeId}): cashflow end (${lastCum}) !== netProfitCents (${result.netProfitCents})`)
+    }
+    let minCum = 0n
+    for (const point of result.cashflow) {
+      if (point.cumulativeCents < minCum) minCum = point.cumulativeCents
+    }
+    const minRequiredPeak = minCum < 0n ? -minCum : 0n
+    if (result.peakCashOutCents < minRequiredPeak) {
+      throw new Error(`accounting invariant failed (${result.archetypeId}): peakCashOutCents (${result.peakCashOutCents}) < -minCum (${minRequiredPeak})`)
+    }
+  }
+
+  let sumBreakdown = 0n
+  for (const item of result.breakdown) sumBreakdown += item.amountCents
+  if (result.archetypeId === 'composite') {
+    if (!result.composite) {
+      throw new Error('accounting invariant failed (composite): missing composite summary')
+    }
+    if (sumBreakdown !== result.composite.nominalProfitCents) {
+      throw new Error(`accounting invariant failed (composite): breakdown sum (${sumBreakdown}) !== nominalProfitCents (${result.composite.nominalProfitCents})`)
+    }
+  } else if (sumBreakdown !== result.revExVatCents) {
+    throw new Error(`accounting invariant failed (${result.archetypeId}): breakdown sum (${sumBreakdown}) !== revExVatCents (${result.revExVatCents})`)
+  }
+
+  return verdict === result.verdict ? result : { ...result, verdict }
+}
 
 function mergeQuoteRules(override?: Partial<QuoteRules>): QuoteRules {
   const base = DEFAULT_RULES.quote
@@ -832,20 +1051,13 @@ function evalRecurringSaas(
   // The real contract cash trough is the lower of M0 and end-of-horizon, not M0 alone:
   // annual prepay can cover the upfront cost and still dip by M12+ (variable ops + VAT surcharge).
   const financingDays = billingFrequency === 'annual' ? 90n : 180n
-  const termTrough = m0Net < multiYearEndBeforeFinancing ? m0Net : multiYearEndBeforeFinancing
-  let year1PeakOut = termTrough < 0n ? -termTrough : 0n
-  let financing = capitalCostBig(year1PeakOut, BigInt(base.annualCapitalRateBps), financingDays)
-  // Financing is itself paid inside the locked term, so the trough includes it. Find the fixed point
-  // peak = -min(M0, multiYearEndBeforeFinancing - financing(peak)) instead of using the pre-financing trough.
-  for (let i = 0; i < 64; i++) {
-    const troughWithFinancing = m0Net < multiYearEndBeforeFinancing - financing
-      ? m0Net
-      : multiYearEndBeforeFinancing - financing
-    const nextPeak = troughWithFinancing < 0n ? -troughWithFinancing : 0n
-    if (nextPeak === year1PeakOut) break
-    year1PeakOut = nextPeak
-    financing = capitalCostBig(year1PeakOut, BigInt(base.annualCapitalRateBps), financingDays)
-  }
+  // Financing is itself paid inside the locked term, so solve peak = max(-m0Net, -multiYearEndBeforeFinancing + financing(peak)) analytically.
+  const { peakCashOut: year1PeakOut, financing } = solveLinearFinancingFixedPoint(
+    multiYearEndBeforeFinancing < 0n ? -multiYearEndBeforeFinancing : 0n,
+    m0Net < 0n ? -m0Net : 0n,
+    BigInt(base.annualCapitalRateBps),
+    financingDays,
+  )
 
   const lockedProfit = lockedRev - lockedVarCost - lockedSurcharge - upfrontTotalCost - financing
   const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
@@ -1053,15 +1265,17 @@ function evalTimeMaterial(
       : 0n
     peakCashOut = firstCycleDirect + firstCycleIdle
   }
-  let financing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(billingCycleDays))
-  let netProfit = revExVat - totalPayrollCash - surcharge - financing
-  // A loss-making contract's final settlement can be its lowest point: the reported peak
-  // must cover the whole cashflow trough, with financing re-solved on that trough.
-  for (let i = 0; i < 64 && netProfit < 0n && -netProfit > peakCashOut; i++) {
-    peakCashOut = -netProfit
-    financing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(billingCycleDays))
-    netProfit = revExVat - totalPayrollCash - surcharge - financing
-  }
+  // A loss-making contract's final settlement can be its lowest point: solve exact fixed point analytically.
+  const baseTmProfit = revExVat - totalPayrollCash - surcharge
+  const solvedTm = solveLinearFinancingFixedPoint(
+    baseTmProfit < 0n ? -baseTmProfit : 0n,
+    peakCashOut,
+    BigInt(base.annualCapitalRateBps),
+    BigInt(billingCycleDays),
+  )
+  peakCashOut = solvedTm.peakCashOut
+  const financing = solvedTm.financing
+  const netProfit = baseTmProfit - financing
   const marginBps = marginBpsBig(netProfit, revExVat)
   const blendedRateCents = totalPersonMonthsHundredths > 0n
     ? roundedDivBig(discountedGross * 100n, totalPersonMonthsHundredths)
@@ -1203,16 +1417,19 @@ function evalMilestoneMfg(
   // Round VAT and surcharge once on the whole-order invoice, not per unit then × qty.
   const { exVatCents: orderRevExVat, vatCents: orderVat } = stripVatBig(unitPrice * qtyBig, BigInt(base.vatRateBps))
   const orderSurcharge = vatSurchargeBig(orderVat, BigInt(base.surchargeRateBps))
-  let peakCashOut = totalOutflow > totalAdv ? totalOutflow - totalAdv : 0n
-  let totalFinancing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
+  const minMfgPeak = totalOutflow > totalAdv ? totalOutflow - totalAdv : 0n
   const totalRevExVat = orderRevExVat + customerNreExVat
-  let totalProfit = totalRevExVat - totalBatchCost - orderSurcharge - nreCost - nreSurcharge - totalFinancing
-  // A loss-making settlement can be the cashflow trough; the peak must cover it.
-  for (let i = 0; i < 64 && totalProfit < 0n && -totalProfit > peakCashOut; i++) {
-    peakCashOut = -totalProfit
-    totalFinancing = capitalCostBig(peakCashOut, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
-    totalProfit = totalRevExVat - totalBatchCost - orderSurcharge - nreCost - nreSurcharge - totalFinancing
-  }
+  const baseMfgProfit = totalRevExVat - totalBatchCost - orderSurcharge - nreCost - nreSurcharge
+  // A loss-making settlement can be the cashflow trough; solve exact fixed point analytically.
+  const solvedMfg = solveLinearFinancingFixedPoint(
+    baseMfgProfit < 0n ? -baseMfgProfit : 0n,
+    minMfgPeak,
+    BigInt(base.annualCapitalRateBps),
+    BigInt(base.prepayMaterialDays),
+  )
+  const peakCashOut = solvedMfg.peakCashOut
+  const totalFinancing = solvedMfg.financing
+  const totalProfit = baseMfgProfit - totalFinancing
   const marginBps = marginBpsBig(totalProfit, totalRevExVat)
 
   // Per-unit fields are presentation allocations of the whole-order amounts (never the rounding basis).
@@ -1821,29 +2038,38 @@ export function evaluateDealEconomics(
   }
   const unks = input.unknowns ?? []
   const evs = input.evidence ?? []
+  let result: DealEvaluationResult
   switch (input.archetypeId) {
     case 'fixed-delivery':
       if (!input.fixedDelivery) throw new Error('fixed-delivery 缺少 fixedDelivery 载荷')
-      return evalFixedDelivery(input.fixedDelivery, patch, unks, evs)
+      result = evalFixedDelivery(input.fixedDelivery, patch, unks, evs)
+      break
     case 'trade-epc':
       if (!input.tradeEpc) throw new Error('trade-epc 缺少 tradeEpc 载荷')
-      return evalTradeEpc(input.tradeEpc, patch, unks, evs)
+      result = evalTradeEpc(input.tradeEpc, patch, unks, evs)
+      break
     case 'recurring-saas':
       if (!input.recurringSaas) throw new Error('recurring-saas 缺少 recurringSaas 载荷')
-      return evalRecurringSaas(input.recurringSaas, patch, unks, evs)
+      result = evalRecurringSaas(input.recurringSaas, patch, unks, evs)
+      break
     case 'time-material':
       if (!input.timeMaterial) throw new Error('time-material 缺少 timeMaterial 载荷')
-      return evalTimeMaterial(input.timeMaterial, patch, unks, evs)
+      result = evalTimeMaterial(input.timeMaterial, patch, unks, evs)
+      break
     case 'milestone-mfg':
       if (!input.milestoneMfg) throw new Error('milestone-mfg 缺少 milestoneMfg 载荷')
-      return evalMilestoneMfg(input.milestoneMfg, patch, unks, evs)
+      result = evalMilestoneMfg(input.milestoneMfg, patch, unks, evs)
+      break
     case 'composite':
       if (!input.composite) throw new Error('composite 缺少 composite 载荷')
-      return evalComposite(input.composite, patch, unks, evs)
+      result = evalComposite(input.composite, patch, unks, evs)
+      break
     case 'general-fallback':
       if (!input.generalFallback) throw new Error('general-fallback 缺少 generalFallback 载荷')
-      return evalGeneralFallback(input.generalFallback, patch, unks, evs)
+      result = evalGeneralFallback(input.generalFallback, patch, unks, evs)
+      break
     default:
       throw new Error(`不支持的单型: ${String((input as any).archetypeId)}`)
   }
+  return finalizeDealEvaluation(result)
 }

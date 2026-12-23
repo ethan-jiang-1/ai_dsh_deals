@@ -23,12 +23,12 @@
  *   pnpm probe:page -- --keep
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { diagnoseAccessFailure, isClientAbortedRequest, parsePageProbeOptions, redactToken } from './page-diagnostics.ts'
-import { findChromePath, REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted } from './runtime-fixture.ts'
+import { assertEvidenceSurvivedCleanup, captureScratchDirs, findChromePath, REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted, type CapturedScratchDir } from './runtime-fixture.ts'
 
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
@@ -47,6 +47,8 @@ let server: any
 let chrome
 let failure = null
 let serverText = ''
+const savedScreenshots: string[] = []
+let capturedScratches: CapturedScratchDir[] = captureScratchDirs([root])
 
 function redact(text: any) {
   return redactToken(String(text))
@@ -113,6 +115,7 @@ async function main() {
   }
 
   const chromeDir = mkdtempSync(join(tmpdir(), 'deals-page-chrome-'))
+  capturedScratches = captureScratchDirs([root, chromeDir])
   chrome = spawn((chromeBinary as any), [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0',
     `--user-data-dir=${chromeDir}`, 'about:blank',
@@ -200,11 +203,33 @@ async function main() {
 
   async function screenshot(name: any) {
     if (screenshotDir === null) return
+    const lexDir = resolve(screenshotDir)
+    let ancestor = lexDir
+    while (!existsSync(ancestor)) {
+      const parent = dirname(ancestor)
+      if (parent === ancestor) break
+      ancestor = parent
+    }
+    let realDir = lexDir
+    try {
+      const realAnc = realpathSync(ancestor)
+      realDir = ancestor === lexDir ? realAnc : resolve(realAnc, lexDir.slice(ancestor.length + 1))
+    } catch { /* fallback to lex */ }
+    for (const sc of capturedScratches) {
+      if (
+        lexDir === sc.lex || lexDir.startsWith(`${sc.lex}${sep}`)
+        || realDir === sc.real || realDir.startsWith(`${sc.real}${sep}`)
+      ) {
+        throw new Error(`screenshotDir 不能位于临时清理目录内：${screenshotDir}`)
+      }
+    }
     const captured = await send('Page.captureScreenshot', { format: 'png' })
     const data = captured.result?.data
     if (typeof data !== 'string' || data === '') throw new Error(`截图失败：${name}`)
     mkdirSync(screenshotDir, { recursive: true })
-    writeFileSync(join(screenshotDir, name), Buffer.from(data, 'base64'))
+    const outPath = join(screenshotDir, name)
+    writeFileSync(outPath, Buffer.from(data, 'base64'))
+    savedScreenshots.push(outPath)
   }
 
   async function clickButton(labels: any) {
@@ -462,6 +487,14 @@ try {
       rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
     } catch {
       // Leave the OS temp directory if a child still holds it.
+    }
+  }
+  if (failure === null && savedScreenshots.length > 0) {
+    try {
+      assertEvidenceSurvivedCleanup(savedScreenshots, capturedScratches)
+    } catch (err) {
+      failure = err
+      console.error(`page-smoke: failed — ${redact(err instanceof Error ? err.message : String(err))}`)
     }
   }
   if (failure !== null) process.exitCode = 1

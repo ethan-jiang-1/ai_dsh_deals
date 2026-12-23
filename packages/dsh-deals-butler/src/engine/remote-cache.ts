@@ -27,6 +27,7 @@ import { stripYamlInlineComment } from './values.ts'
 import { loadHybridIntakeConfig } from './data.ts'
 import { parseMoneyToCents } from './money.ts'
 import { isPathInside } from './safe-path.ts'
+import { createNullProtoDict } from './schema-boundary.ts'
 
 export const REMOTE_CACHE_L0_DIR = '缓存/L0'
 export const REMOTE_CACHE_L1_DIR = '缓存/L1'
@@ -156,7 +157,7 @@ export function parseRemoteFrontmatter(rawText: string): { data: Record<string, 
   if (lines[0]?.trim() !== '---') return { data: {}, body: normalized }
   const end = lines.findIndex((line, idx) => idx > 0 && line.trim() === '---')
   if (end === -1) return { data: {}, body: normalized }
-  const data: Record<string, string> = {}
+  const data = createNullProtoDict<string>()
   for (let i = 1; i < end; i += 1) {
     const line = lines[i].trim()
     if (line === '' || line.startsWith('#')) continue
@@ -475,7 +476,7 @@ export async function loadRemoteCache(
           const sampleRows: Record<string, string>[] = []
           for (const rec of parsedCsv.records) {
             if (sampleRows.length >= 3) break
-            const rawFields: Record<string, string> = {}
+            const rawFields = createNullProtoDict<string>()
             for (let i = 0; i < parsedCsv.headers.length; i += 1) rawFields[parsedCsv.headers[i]] = rec.values[i] ?? ''
             if (Object.values(rawFields).every((v) => v.trim() === '')) continue
             sampleRows.push(rawFields)
@@ -515,7 +516,7 @@ export async function loadRemoteCache(
           }
           const seenRemoteIds = new Set<string>()
           for (const rec of parsedCsv.records) {
-            const rawFields: Record<string, string> = {}
+            const rawFields = createNullProtoDict<string>()
             for (let i = 0; i < parsedCsv.headers.length; i += 1) rawFields[parsedCsv.headers[i]] = rec.values[i] ?? ''
             if (Object.values(rawFields).every((v) => v.trim() === '')) continue
 

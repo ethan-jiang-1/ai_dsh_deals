@@ -2,8 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DEAL_ARCHETYPE_IDS,
+  DEAL_LEVER_BOUNDS,
   evaluateDealEconomics,
+  resolveCanvasLeverRange,
   type DealAnalyzeInput,
+  type DealEvaluationResult,
 } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import {
   MAX_CANVAS_META_BYTES,
@@ -466,4 +469,285 @@ test('deal-economics invariants: MOQ invariance, scaleBps clamping, anti-self-de
       `${archetypeId}: canvas meta exceeded ${MAX_CANVAS_META_BYTES} bytes`,
     )
   }
+})
+
+function assertFiveAccountingAxioms(label: string, res: DealEvaluationResult): void {
+  // Axiom 1: Breakdown conservation (leaf -> revExVatCents; composite -> nominalProfitCents).
+  const sumBreakdown = res.breakdown.reduce((acc, item) => acc + item.amountCents, 0n)
+  if (res.archetypeId === 'composite') {
+    assert.ok(res.composite, `${label}: composite summary missing`)
+    assert.equal(sumBreakdown, res.composite.nominalProfitCents, `${label}: composite breakdown sum mismatch`)
+  } else {
+    assert.equal(sumBreakdown, res.revExVatCents, `${label}: breakdown sum=${sumBreakdown} !== revExVatCents=${res.revExVatCents}`)
+  }
+
+  // Axiom 2: Cashflow cumulative step-by-step & endpoint reconciliation.
+  assert.ok(res.cashflow.length >= 1, `${label}: cashflow must be non-empty`)
+  let running = 0n
+  let minCum = 0n
+  for (const pt of res.cashflow) {
+    running += pt.deltaCents
+    assert.equal(pt.cumulativeCents, running, `${label}: cashflow step ${pt.dayLabel} cumulative ${pt.cumulativeCents} !== running ${running}`)
+    if (pt.cumulativeCents < minCum) minCum = pt.cumulativeCents
+  }
+  assert.equal(running, res.netProfitCents, `${label}: cashflow end=${running} !== netProfitCents=${res.netProfitCents}`)
+
+  // Axiom 3: Peak cash trough coverage.
+  assert.ok(res.peakCashOutCents >= 0n, `${label}: peakCashOutCents negative`)
+  const minPeak = minCum < 0n ? -minCum : 0n
+  assert.ok(res.peakCashOutCents >= minPeak, `${label}: peakCashOutCents=${res.peakCashOutCents} < -minCum=${minPeak}`)
+  const negProfit = res.netProfitCents < 0n ? -res.netProfitCents : 0n
+  assert.ok(res.peakCashOutCents >= negProfit, `${label}: peakCashOutCents=${res.peakCashOutCents} < -netProfit=${negProfit}`)
+
+  // Axiom 4: Verdict-clause consistency & anti-self-deception.
+  if (res.verdict === '能接') {
+    assert.equal(res.clauses.length, 0, `${label}: 能接 must have 0 clauses`)
+  }
+  if (res.primaryMetric.uncertainUpperBoundOnly) {
+    assert.ok(res.verdict === '待核实' || res.verdict === '不能接', `${label}: uncertain upper bound leaked ${res.verdict}`)
+  }
+}
+
+function makeExtremeAdversarialInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[number], rand: () => number): DealAnalyzeInput {
+  const pick = <T>(xs: readonly T[]): T => xs[intBetween(rand, 0, xs.length - 1)]
+  const base = {
+    archetypeId,
+    dealId: `PBT-${archetypeId}`,
+    title: `极值PBT-${archetypeId}`,
+    customer: '极端测试客户',
+    asOf: '2026-12-23',
+    unknowns: [],
+    evidence: [],
+  }
+  switch (archetypeId) {
+    case 'fixed-delivery':
+      return {
+        ...base,
+        fixedDelivery: {
+          quoteInput: {
+            quoteAmountCents: pick([0, 1, 50_000_000, 1_000_000_000_000]),
+            vatRateBps: pick([0, 600, 1300, 5000, 10000]),
+            directCostCents: pick([0, 1, 10_000_000, 1_000_000_000_000]),
+            personDaysHundredths: pick([0, 1, 50_000, 10_000_000]),
+            dayRateCents: pick([0, 1, 200_000, 100_000_000]),
+            warrantyYears: pick([0, 1, 5, 100]),
+            warrantyRateBps: pick([0, 150, 5000, 10000]),
+            avgFundedCents: pick([0, 1, 100_000_000, 1_000_000_000_000]),
+            annualCapitalRateBps: pick([0, 600, 5000, 10000]),
+            fundingDays: pick([0, 1, 180, 36500]),
+            surchargeRateBps: pick([0, 1200, 10000]),
+            advanceRatioBps: pick([0, 5000, 10000]),
+            scopeDefined: pick([true, false, null]),
+            plannedDurationDays: pick([0, 30, 3650]),
+          },
+          rules: DEFAULT_RULES.quote,
+        },
+      }
+    case 'trade-epc': {
+      const adv = pick([0, 2000, 5000, 10000])
+      const ret = Math.min(10000 - adv, pick([0, 1000, 5000]))
+      return {
+        ...base,
+        tradeEpc: {
+          quoteAmountCents: pick([1, 1000, 100_000_000, 100_000_000_000_000]),
+          vatRateBps: pick([0, 1300, 5000]),
+          bomCostCents: pick([0, 1, 80_000_000, 100_000_000_000_000]),
+          bomVatRateBps: pick([0, 1300, 5000]),
+          logisticsAndInstallCents: pick([0, 1, 5_000_000, 100_000_000_000_000]),
+          logisticsVatRateBps: pick([0, 600, 5000]),
+          surchargeRateBps: pick([0, 1200, 3000]),
+          rebateRateBps: pick([0, 400, 5000]),
+          rebateLocked: pick([true, false]),
+          customerAdvanceBps: adv,
+          retentionBps: ret,
+          upstreamPrepayBps: pick([0, 5000, 10000]),
+          supplierPayDays: pick([0, 30, 730]),
+          customerPayDays: pick([0, 60, 730]),
+          retentionExtraDays: pick([0, 60, 730]),
+          annualCapitalRateBps: pick([0, 600, 5000]),
+          floorNetMarginBps: pick([-10000, 600, 5000]),
+          targetNetMarginBps: pick([600, 1500, 10000]),
+          peakCashCapCents: pick([0, 50_000_000, 100_000_000_000_000]),
+        },
+      }
+    }
+    case 'recurring-saas':
+      return {
+        ...base,
+        recurringSaas: {
+          seats: pick([1, 50, 10_000_000]),
+          listAnnualPriceCents: pick([1, 200_000, 100_000_000_000_000]),
+          discountBps: pick([0, 2000, 9500]),
+          contractYears: pick([1, 3, 10]),
+          renewalLocked: pick([true, false]),
+          onboardingFeeCents: pick([0, 10_000_000, 100_000_000_000_000]),
+          onboardingCostCents: pick([0, 20_000_000, 100_000_000_000_000]),
+          cacCents: pick([0, 10_000_000, 100_000_000_000_000]),
+          variableCloudOpsBps: pick([0, 1500, 9500]),
+          vatRateBps: pick([0, 600, 5000]),
+          surchargeRateBps: pick([0, 1200, 3000]),
+          billingFrequency: pick(['annual', 'quarterly', 'monthly'] as const),
+          annualCapitalRateBps: pick([0, 600, 5000]),
+          maxPaybackMonthsTenths: pick([1, 120, 600]),
+          targetPaybackMonthsTenths: pick([1, 80, 600]),
+          floorMarginBps: pick([-10000, 1000, 5000]),
+          targetMarginBps: pick([1000, 3000, 10000]),
+        },
+      }
+    case 'time-material':
+      return {
+        ...base,
+        timeMaterial: {
+          roles: [
+            { role: 'A', count: pick([1, 5, 10000]), months: pick([1, 6, 120]), monthlyRateCents: pick([1, 3_000_000, 100_000_000_000_000]), monthlyCostCents: pick([0, 2_000_000, 100_000_000_000_000]) },
+            { role: 'B', count: pick([1, 3, 500]), months: pick([1, 12, 60]), monthlyRateCents: pick([1, 2_500_000, 100_000_000]), monthlyCostCents: pick([0, 1_500_000, 100_000_000]) },
+          ],
+          scaleBps: pick([1000, 10000, 50000]),
+          discountBps: pick([0, 1500, 9500]),
+          idleRateBps: pick([0, 1000, 5000]),
+          billingCycleDays: pick([0, 60, 365]),
+          vatRateBps: pick([0, 600, 5000]),
+          surchargeRateBps: pick([0, 1200, 3000]),
+          annualCapitalRateBps: pick([0, 600, 5000]),
+          overtimeCappedFree: pick([true, false]),
+          floorMarginBps: pick([-10000, 1000, 5000]),
+          targetMarginBps: pick([1000, 2500, 10000]),
+        },
+      }
+    case 'milestone-mfg':
+      return {
+        ...base,
+        milestoneMfg: {
+          orderQty: pick([1, 100, 100_000_000]),
+          unitPriceCents: pick([1, 200_000, 100_000_000_000_000]),
+          unitMaterialProcessCostCents: pick([0, 100_000, 100_000_000_000_000]),
+          scrapRateBps: pick([0, 500, 9500]),
+          nreCostCents: pick([0, 10_000_000, 100_000_000_000_000]),
+          customerNreShareBps: pick([0, 5000, 10000]),
+          vatRateBps: pick([0, 1300, 5000]),
+          surchargeRateBps: pick([0, 1200, 3000]),
+          customerAdvanceBps: pick([0, 3000, 10000]),
+          prepayMaterialDays: pick([0, 60, 365]),
+          annualCapitalRateBps: pick([0, 600, 5000]),
+          moqBindingClause: pick([true, false]),
+          floorMarginBps: pick([-10000, 1000, 5000]),
+          targetMarginBps: pick([1000, 2500, 10000]),
+        },
+      }
+    case 'composite':
+      return {
+        ...base,
+        composite: {
+          floorMarginBps: pick([-10000, 1000, 3000]),
+          targetMarginBps: pick([1000, 2000, 8000]),
+          subPackages: [
+            {
+              id: 'p1',
+              label: '子包1',
+              lockedByContract: pick([true, false]),
+              archetypeId: 'trade-epc',
+              tradeEpc: makeExtremeAdversarialInput('trade-epc', rand).tradeEpc,
+            },
+            {
+              id: 'p2',
+              label: '子包2',
+              lockedByContract: pick([true, false]),
+              archetypeId: 'general-fallback',
+              generalFallback: makeExtremeAdversarialInput('general-fallback', rand).generalFallback,
+            },
+          ],
+        },
+      }
+    case 'general-fallback': {
+      const crit = pick([true, false])
+      const fundDays = pick([null, 0, 60, 730])
+      return {
+        ...base,
+        unknowns: crit ? [{ item: '隐性成本', reason: '未知', needed: '补证', impactsEconomics: true }] : [],
+        generalFallback: {
+          grossRevenueCents: pick([1, 100_000_000, 100_000_000_000_000]),
+          vatRateBps: pick([0, 600, 5000]),
+          surchargeRateBps: pick([0, 1200, 3000]),
+          knownCosts: pick([
+            [],
+            [{ label: '已知', amountCents: 100_000_000_000_000, verified: false }],
+            [{ label: '已知', amountCents: 10_000_000, verified: true }],
+          ]),
+          knownFundingDays: fundDays,
+          annualCapitalRateBps: pick([0, 600, 5000]),
+          floorMarginBps: pick([-10000, 1000, 5000]),
+          targetMarginBps: pick([1000, 2500, 10000]),
+          hasCriticalCostUnknown: crit,
+        },
+      }
+    }
+  }
+}
+
+test('extreme boundary & adversarial PBT across all 7 archetypes (5 universal accounting axioms)', () => {
+  const rand = seeded(0x20261223)
+  for (const archetypeId of DEAL_ARCHETYPE_IDS) {
+    for (let i = 0; i < 25; i += 1) {
+      const input = makeExtremeAdversarialInput(archetypeId, rand)
+      const res1 = evaluateDealEconomics(input)
+      const res2 = evaluateDealEconomics(input)
+      // Axiom 5a: Idempotence
+      assert.deepEqual(res1, res2, `${archetypeId}[${i}]: non-deterministic evaluation`)
+      assertFiveAccountingAxioms(`${archetypeId}[${i}]`, res1)
+
+      // Axiom 5b: Lever monotonicity checks on key levers
+      if (archetypeId === 'trade-epc' && input.tradeEpc) {
+        const t = input.tradeEpc
+        // When midReceipt < netVat + surcharge, deferring customerPayDays also defers net tax outflow,
+        // which can legitimately reduce financing cost; check monotonicity whenever midReceipt covers taxes.
+        const outVat = (BigInt(t.quoteAmountCents) - (BigInt(t.quoteAmountCents) * 10000n) / BigInt(10000 + t.vatRateBps))
+        const bomInVat = (BigInt(t.bomCostCents) - (BigInt(t.bomCostCents) * 10000n) / BigInt(10000 + t.bomVatRateBps))
+        const logInVat = (BigInt(t.logisticsAndInstallCents) - (BigInt(t.logisticsAndInstallCents) * 10000n) / BigInt(10000 + (t.logisticsVatRateBps ?? 600)))
+        const netVat = outVat > (bomInVat + logInVat) ? outVat - (bomInVat + logInVat) : 0n
+        const surcharge = (netVat * BigInt(t.surchargeRateBps)) / 10000n
+        const midReceipt = (BigInt(t.quoteAmountCents) * BigInt(10000 - t.customerAdvanceBps - t.retentionBps)) / 10000n
+        const worse = evaluateDealEconomics({
+          ...input,
+          tradeEpc: { ...t, customerPayDays: Math.min(730, t.customerPayDays + 60) },
+        })
+        assertFiveAccountingAxioms(`trade-epc-worse[${i}]`, worse)
+        if (midReceipt >= netVat + surcharge) {
+          assert.ok(worse.netProfitCents <= res1.netProfitCents, `trade-epc[${i}]: longer customerPayDays increased profit`)
+        }
+      } else if (archetypeId === 'time-material' && input.timeMaterial) {
+        const worse = evaluateDealEconomics({
+          ...input,
+          timeMaterial: { ...input.timeMaterial, idleRateBps: Math.min(5000, input.timeMaterial.idleRateBps + 500) },
+        })
+        assertFiveAccountingAxioms(`tm-worse[${i}]`, worse)
+        assert.ok(worse.netProfitCents <= res1.netProfitCents, `time-material[${i}]: higher idleRateBps increased profit`)
+      } else if (archetypeId === 'milestone-mfg' && input.milestoneMfg) {
+        const worse = evaluateDealEconomics({
+          ...input,
+          milestoneMfg: { ...input.milestoneMfg, scrapRateBps: Math.min(9500, input.milestoneMfg.scrapRateBps + 500) },
+        })
+        assertFiveAccountingAxioms(`mfg-worse[${i}]`, worse)
+        assert.ok(worse.netProfitCents <= res1.netProfitCents, `milestone-mfg[${i}]: higher scrapRateBps increased profit`)
+      } else if (archetypeId === 'recurring-saas' && input.recurringSaas) {
+        const s = input.recurringSaas
+        const netContribPer10k = 10000 - s.variableCloudOpsBps - Math.ceil((s.vatRateBps * s.surchargeRateBps) / 10000)
+        const worse = evaluateDealEconomics({
+          ...input,
+          recurringSaas: { ...s, discountBps: Math.min(9500, s.discountBps + 500) },
+        })
+        assertFiveAccountingAxioms(`saas-worse[${i}]`, worse)
+        if (netContribPer10k > 0) {
+          assert.ok(worse.netProfitCents <= res1.netProfitCents, `recurring-saas[${i}]: higher discountBps increased profit (${res1.netProfitCents} -> ${worse.netProfitCents}) input=${JSON.stringify(s)}`)
+        }
+      } else if (archetypeId === 'general-fallback' && input.generalFallback) {
+        const stress = evaluateDealEconomics(input, { stressReserveCents: 10_000_000 })
+        assertFiveAccountingAxioms(`gf-stress[${i}]`, stress)
+        assert.ok(stress.netProfitCents <= res1.netProfitCents, `general-fallback[${i}]: stress reserve raised profit`)
+      }
+    }
+  }
+
+  // Verify resolveCanvasLeverRange stays within DEAL_LEVER_BOUNDS for extreme out-of-range hints.
+  const boundsCheck = resolveCanvasLeverRange('time-material', 'scaleBps', { base: 10000, current: 999999 })
+  assert.ok(boundsCheck.min >= DEAL_LEVER_BOUNDS.timeMaterial.scaleBps.min && boundsCheck.max <= DEAL_LEVER_BOUNDS.timeMaterial.scaleBps.max)
 })

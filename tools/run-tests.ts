@@ -38,6 +38,7 @@ function main() {
   const telemetryPath = join(scratch, 'telemetry.json')
 
   let exitCode = 1
+  let signal: NodeJS.Signals | null = null
   let wallMs = 0
   let telemetry: {
     total: number
@@ -48,6 +49,7 @@ function main() {
     cancelled?: number
     xfailCount: number
     durationMs: number
+    hollowFiles?: string[]
     slowest: Array<{ name: string; file: string; durationMs: number; status: string }>
   } | null = null
 
@@ -66,7 +68,8 @@ function main() {
       { cwd: REPO_ROOT, stdio: 'inherit' },
     )
     wallMs = Math.round(performance.now() - start)
-    exitCode = result.status ?? 1
+    signal = result.signal ?? null
+    exitCode = signal !== null ? 1 : (result.status ?? 1)
 
     if (existsSync(telemetryPath)) {
       const raw = readFileSync(telemetryPath, 'utf8').trim()
@@ -77,6 +80,10 @@ function main() {
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
+  }
+
+  if (signal !== null) {
+    console.error(`health: test subprocess terminated by signal ${signal}`)
   }
 
   if (telemetry === null) {
@@ -113,6 +120,7 @@ function main() {
     }
   }
 
+  const allowSkipped = process.env.DEALS_ALLOW_SKIPPED === '1'
   const budgetErrors: string[] = []
   if (telemetry.total === 0) {
     budgetErrors.push(`matched 0 tests for targets: ${targets.join(' ')}`)
@@ -120,6 +128,23 @@ function main() {
     budgetErrors.push(
       `0 passing tests (total=${telemetry.total}, failed=${telemetry.failed}, skipped=${skipped}, todo=${todo}, cancelled=${cancelled})`,
     )
+  }
+  const accounted = telemetry.passed + telemetry.failed + skipped + todo + cancelled
+  if (accounted !== telemetry.total) {
+    budgetErrors.push(`reporter count mismatch (passed+failed+skipped+todo+cancelled=${accounted} !== total=${telemetry.total})`)
+  }
+  if (telemetry.failed > 0) {
+    budgetErrors.push(`${telemetry.failed} failing test(s) reported by telemetry`)
+  }
+  if (cancelled > 0) {
+    budgetErrors.push(`${cancelled} cancelled test(s) reported by telemetry`)
+  }
+  const hollowFiles = Array.isArray(telemetry.hollowFiles) ? telemetry.hollowFiles : []
+  if (hollowFiles.length > 0) {
+    budgetErrors.push(`hollow test file(s) with 0 executed tests: ${hollowFiles.map((f) => relative(REPO_ROOT, f) || f).join(', ')}`)
+  }
+  if (!allowSkipped && (skipped > 0 || todo > 0)) {
+    budgetErrors.push(`hidden non-passing test(s): skipped=${skipped}, todo=${todo} (set DEALS_ALLOW_SKIPPED=1 only for explicit temporary runs)`)
   }
   if (wallMs > wallBudgetMs) {
     budgetErrors.push(`wall-clock ${wallMs}ms exceeded DEALS_TEST_WALL_BUDGET_MS=${wallBudgetMs}ms`)

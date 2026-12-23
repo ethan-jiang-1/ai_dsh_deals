@@ -3,9 +3,9 @@
  * Zero hardcoded user paths; token output is always redacted via page-diagnostics.
  */
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { redactToken } from './page-diagnostics.ts'
@@ -60,6 +60,87 @@ export async function loadDshSnapshotJsonValue(): Promise<((value: unknown) => u
   if (!existsSync(candidate)) return null
   const mod = await import(pathToFileURL(candidate).href)
   return typeof mod.snapshotJsonValue === 'function' ? mod.snapshotJsonValue : null
+}
+
+export interface DshToolSchemaOracle {
+  assertObjectJsonSchema: (schema: unknown, label?: string) => void
+  validateJsonSchemaValue: (schema: unknown, value: unknown) => string[]
+}
+
+export async function loadDshToolSchemaOracle(): Promise<DshToolSchemaOracle | null> {
+  const pkgDir = resolveInstalledDshPackageDir()
+  if (!pkgDir) return null
+  const candidate = join(pkgDir, 'node_modules', '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')
+  if (!existsSync(candidate)) return null
+  const mod = await import(pathToFileURL(candidate).href) as Partial<DshToolSchemaOracle>
+  if (
+    typeof mod.assertObjectJsonSchema !== 'function'
+    || typeof mod.validateJsonSchemaValue !== 'function'
+  ) {
+    return null
+  }
+  return {
+    assertObjectJsonSchema: mod.assertObjectJsonSchema,
+    validateJsonSchemaValue: mod.validateJsonSchemaValue,
+  }
+}
+
+export interface CapturedScratchDir {
+  readonly lex: string
+  readonly real: string
+}
+
+/** Capture both lexical and real paths BEFORE scratch dirs are removed. */
+export function captureScratchDirs(scratchDirs: readonly string[]): CapturedScratchDir[] {
+  return scratchDirs.map((dir) => {
+    const lex = resolve(dir)
+    let real = lex
+    try { real = realpathSync(dir) } catch { /* already gone or dangling */ }
+    return { lex, real }
+  })
+}
+
+function isInsideDir(baseDir: string, targetPath: string): boolean {
+  const rel = relative(baseDir, targetPath)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+}
+
+/**
+ * Verify evidence files survived scratch cleanup: none may live inside any
+ * deleted scratch dir, and each must exist as a non-empty regular file.
+ */
+export function assertEvidenceSurvivedCleanup(
+  evidenceFiles: readonly string[],
+  scratchDirs: readonly (string | CapturedScratchDir)[],
+): void {
+  const resolvedScratches: CapturedScratchDir[] = scratchDirs.map((item) => {
+    if (typeof item !== 'string') return item
+    const lex = resolve(item)
+    let real = lex
+    try { real = realpathSync(item) } catch { /* scratch dir may already be removed */ }
+    return { lex, real }
+  })
+  for (const rawFile of evidenceFiles) {
+    const lexFile = resolve(rawFile)
+    for (const scratch of resolvedScratches) {
+      if (isInsideDir(scratch.lex, lexFile) || isInsideDir(scratch.real, lexFile)) {
+        throw new Error(`证据文件位于临时清理目录内，清理后会丢失：${rawFile} (scratch=${scratch.lex})`)
+      }
+    }
+    if (!existsSync(lexFile)) {
+      throw new Error(`证据文件在清理后不存在（missing）：${rawFile}`)
+    }
+    const realFile = realpathSync(lexFile)
+    for (const scratch of resolvedScratches) {
+      if (isInsideDir(scratch.lex, realFile) || isInsideDir(scratch.real, realFile)) {
+        throw new Error(`证据文件经符号链接指向临时清理目录内：${rawFile}`)
+      }
+    }
+    const st = statSync(realFile)
+    if (!st.isFile() || st.size <= 0) {
+      throw new Error(`证据文件在清理后为空或不是普通文件（size=${st.size}）：${rawFile}`)
+    }
+  }
 }
 
 export function tailRedacted(text: string, lines = 30): string {

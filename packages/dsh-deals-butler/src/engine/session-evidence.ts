@@ -10,8 +10,8 @@
  * lifetime of the host process: a chip shown in the session log must stay
  * resolvable after any number of later analyze calls (no ring eviction).
  */
-import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { realpathIfExistsSync } from './safe-path.ts'
 
 export interface SessionEvidenceLike {
   readonly evidenceId?: string
@@ -22,7 +22,7 @@ export interface SessionEvidenceLike {
   readonly verified?: boolean
 }
 
-const store = new Map<string, SessionEvidenceLike>()
+const store = new Map<string, Map<string, SessionEvidenceLike>>()
 
 /**
  * Tools resolve an absolute configured dataDir through `realpathIfExists`,
@@ -33,25 +33,31 @@ const store = new Map<string, SessionEvidenceLike>()
 function canonicalDataDir(dataDir: string): string {
   const raw = String(dataDir).replace(/\/+$/, '') || '/'
   try {
-    return realpathSync(raw)
+    return realpathIfExistsSync(raw) ?? resolve(raw)
   } catch {
     return resolve(raw)
   }
 }
 
-function keyOf(dataDir: string, evidenceId: string): string {
-  return `${canonicalDataDir(dataDir)}\u0000${evidenceId}`
+/** Two-level Map keyed by `session\u0000<canonicalDataDir>` then `evidenceId` (immune to `\u0000` collisions). */
+function bucketKeyOf(dataDir: string): string {
+  return `session\u0000${canonicalDataDir(dataDir)}`
 }
 
 export function rememberSessionEvidence(dataDir: string, evidence: SessionEvidenceLike): void {
   if (!evidence || typeof evidence !== 'object') return
   const id = evidence.evidenceId
   if (typeof id !== 'string' || id === '') return
-  const key = keyOf(dataDir, id)
-  store.delete(key)
-  store.set(key, { ...evidence })
+  const bKey = bucketKeyOf(dataDir)
+  let bucket = store.get(bKey)
+  if (!bucket) {
+    bucket = new Map<string, SessionEvidenceLike>()
+    store.set(bKey, bucket)
+  }
+  bucket.delete(id)
+  bucket.set(id, { ...evidence })
 }
 
 export function findSessionEvidence(dataDir: string, evidenceId: string): SessionEvidenceLike | null {
-  return store.get(keyOf(dataDir, evidenceId)) ?? null
+  return store.get(bucketKeyOf(dataDir))?.get(evidenceId) ?? null
 }

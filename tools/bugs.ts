@@ -63,6 +63,29 @@ function readCard(file: any) {
   if (!['P0', 'P1', 'P2'].includes(severity)) fail(`${file}: severity 无效`)
   if (!(SOURCE_LABELS as any)[source]) fail(`${file}: source 必须是 ${BUG_SOURCES.join('/')}`)
   if (parseIsoDate(opened) === null) fail(`${file}: opened 无效`)
+  let mistakeClass: string | null = null
+  let leverageLayer: string | null = null
+  const feMatch = /```json\s+fix-evidence\s*\n([\s\S]*?)\n```/.exec(text)
+  if (feMatch !== null) {
+    try {
+      const parsed = JSON.parse(feMatch[1])
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.mistakeClass === 'string' && parsed.mistakeClass.trim() !== '') {
+          mistakeClass = parsed.mistakeClass.trim()
+        }
+        if (typeof parsed.leverageLayer === 'string' && parsed.leverageLayer.trim() !== '') {
+          leverageLayer = parsed.leverageLayer.trim()
+        }
+      }
+    } catch {
+      // Ignore malformed JSON here; backlog:verify enforces fix-evidence shape.
+    }
+  }
+  if (mistakeClass === null) {
+    const classSection = /##\s*牵出的失败类\s*\n+([^\n#]+)/.exec(text)
+    const tokenMatch = classSection ? /\bmistakeClass[：:]\s*([a-z0-9]+(?:-[a-z0-9]+)*)/.exec(classSection[1]) : null
+    if (tokenMatch !== null) mistakeClass = tokenMatch[1]
+  }
   return {
     file,
     name: file.split('/').at(-1) ?? '',
@@ -73,6 +96,8 @@ function readCard(file: any) {
     severity,
     opened,
     source,
+    mistakeClass,
+    leverageLayer,
   }
 }
 
@@ -187,6 +212,10 @@ export function refreshBugIndex(root = REPO_ROOT) {
 }
 
 function readBody(options: any, severity: any) {
+  const mistakeClass = typeof options['mistake-class'] === 'string' ? options['mistake-class'].trim() : ''
+  if (mistakeClass !== '' && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(mistakeClass)) {
+    fail('--mistake-class 必须是 kebab-case（a-z0-9）')
+  }
   const bodyFile = options['body-file']
   if (bodyFile !== undefined) {
     if (!existsSync(bodyFile)) fail(`body-file 不存在：${bodyFile}`)
@@ -197,11 +226,15 @@ function readBody(options: any, severity: any) {
     }
     if (!/^##\s+症状\s*$/m.test(body)) fail('body-file 必须包含非空的 ## 症状 节')
     if (/^##\s+抓法\s*$/m.test(body)) fail('body-file 不要包含 ## 抓法；抓法由 --how 生成')
+    if (mistakeClass !== '' && !body.includes(`mistakeClass: ${mistakeClass}`)) {
+      return `${body}\n\n## 牵出的失败类\n\nmistakeClass: ${mistakeClass}`
+    }
     return body
   }
   const symptom = options.symptom
   if (typeof symptom !== 'string' || symptom.trim() === '') fail('需要 --symptom 或 --body-file')
-  return `## 症状\n\n${symptom.trim()}\n\n## 分诊与授权\n\n- 严重级：${severity} — 待补\n- 表面 / 边界：待补\n- DSH 不变量：待补\n- 触及面：待补\n- 授权：待补\n\n## 复现\n\n待补。`
+  const classSection = mistakeClass !== '' ? `\n\n## 牵出的失败类\n\nmistakeClass: ${mistakeClass}` : ''
+  return `## 症状\n\n${symptom.trim()}\n\n## 分诊与授权\n\n- 严重级：${severity} — 待补\n- 表面 / 边界：待补\n- DSH 不变量：待补\n- 触及面：待补\n- 授权：待补\n\n## 复现\n\n待补。${classSection}`
 }
 
 function asList(value: any) {
@@ -234,6 +267,13 @@ function createBugUnlocked(options: any, root = REPO_ROOT) {
   }
   for (const { card, score } of duplicates.similar) {
     console.error(`可能相关：${card.id}（标题相似度 ${score.toFixed(2)}）${card.title}`)
+  }
+  const mistakeClass = typeof options['mistake-class'] === 'string' ? options['mistake-class'].trim() : ''
+  if (mistakeClass !== '') {
+    const prior = [...active, ...archived].filter((card) => card.mistakeClass === mistakeClass)
+    if (prior.length >= 1) {
+      console.error(`⚠️ 二次熔断触发：mistakeClass=${mistakeClass} 已出现 ${prior.length} 次（${prior.map((c) => c.id).join('、')}）；禁止打第 3 个局部补丁，先写下隐含前提并升维至 L1/L2`)
+    }
   }
   const reproInputs = asList(options['repro-file'])
   if (reproInputs.length > 0) {
@@ -449,11 +489,23 @@ export function bugStats(root = REPO_ROOT, { all = false } = {}) {
   const cards = all ? [...active, ...archivedCards(root)] : active
   const bySource = sourceCounts(cards)
   const bySeverity = { P0: 0, P1: 0, P2: 0 }
-  const byStatus = {}
+  const byStatus: Record<string, number> = {}
+  const byMistakeClass: Record<string, number> = {}
+  const byLeverageLayer: Record<string, number> = { L1: 0, L2: 0, L3: 0, L4: 0, L5: 0 }
   for (const card of cards) {
-    ;(bySeverity as any)[card.severity] += (1 as any)
-    ;(byStatus as any)[card.status] = ((byStatus as any)[card.status] ?? 0) + 1
+    ;(bySeverity as any)[card.severity] += 1
+    byStatus[card.status] = (byStatus[card.status] ?? 0) + 1
+    if (card.mistakeClass) {
+      byMistakeClass[card.mistakeClass] = (byMistakeClass[card.mistakeClass] ?? 0) + 1
+    }
+    if (card.leverageLayer && Object.hasOwn(byLeverageLayer, card.leverageLayer)) {
+      byLeverageLayer[card.leverageLayer] += 1
+    }
   }
+  const circuitBreakerTriggered = Object.entries(byMistakeClass)
+    .filter(([, count]) => count >= 2)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([mistakeClass, count]) => ({ mistakeClass, count }))
   const testArch = verifyTestArchitecture(root)
   return {
     scope: all ? 'active+archived' : 'active',
@@ -464,6 +516,9 @@ export function bugStats(root = REPO_ROOT, { all = false } = {}) {
     sourceLabels: SOURCE_LABELS,
     bySeverity,
     byStatus,
+    byMistakeClass,
+    byLeverageLayer,
+    circuitBreakerTriggered,
     reproHealth: {
       xfailCount: testArch.xfailCount,
       xfailBugIds: testArch.xfailBugIds,
@@ -475,13 +530,13 @@ export function bugStats(root = REPO_ROOT, { all = false } = {}) {
 
 function usage() {
   return `用法：
-  node tools/bugs.ts new --title <标题> --severity P0|P1|P2 --source ${BUG_SOURCES.join('|')} --how <怎么抓到> (--symptom <症状> | --body-file <正文.md>) [--slug <slug>] [--opened YYYY-MM-DD] [--force]
+  node tools/bugs.ts new --title <标题> --severity P0|P1|P2 --source ${BUG_SOURCES.join('|')} --how <怎么抓到> (--symptom <症状> | --body-file <正文.md>) [--mistake-class <kebab-case>] [--slug <slug>] [--opened YYYY-MM-DD] [--force]
   node tools/bugs.ts archive <BUG-ID> [--to fixed|suspended] [--reason <迁入原因>] [--date YYYY-MM-DD]
   node tools/bugs.ts index
   node tools/bugs.ts stats [--all] [--json]
   --root <dir> 可指向另一个同构仓库根（测试用）；默认是当前仓库。
 
-new 会分配下一个 BUG 编号、写入 frontmatter（含 source）、更新 bugs/README.md 索引和来源计数；
+new 会分配下一个 BUG 编号、写入 frontmatter（含 source）、更新 bugs/README.md 索引和来源计数；若 --mistake-class 已有历史记录会输出二次熔断警告；
 archive 校验无残留 knownBug()、移动卡片到归档目录、更新归档索引并刷新活跃索引；
 --repro-file 已退役：确定性缺陷用所属测试文件的 knownBug()，跨边界缺陷在 ## 复现 写参数化探针命令；
 同一活跃标题默认拒绝新建，标题相近的卡会打印提示。`
@@ -504,6 +559,7 @@ async function main(argv: any) {
       symptom: { type: 'string' },
       'body-file': { type: 'string' },
       'repro-file': { type: 'string', multiple: true },
+      'mistake-class': { type: 'string' },
       slug: { type: 'string' },
       opened: { type: 'string' },
       to: { type: 'string' },
@@ -547,6 +603,8 @@ async function main(argv: any) {
     console.log(`严重级：P0 ${stats.bySeverity.P0} / P1 ${stats.bySeverity.P1} / P2 ${stats.bySeverity.P2}`)
     console.log(`来源：${BUG_SOURCES.map((source) => `${source}=${stats.bySource[source]}`).join('，')}`)
     console.log(`状态：${Object.entries(stats.byStatus).map(([status, count]) => `${status}=${count}`).join('，') || '（无）'}`)
+    console.log(`沉淀层分布：${Object.entries(stats.byLeverageLayer).map(([layer, count]) => `${layer}=${count}`).join('，')}`)
+    console.log(`二次熔断（≥2 次）：${stats.circuitBreakerTriggered.map((item) => `${item.mistakeClass}(${item.count})`).join('，') || '（无）'}`)
     console.log(`复现负债：xfail=${stats.reproHealth.xfailCount}（过期 ${stats.reproHealth.staleXfailBugIds.length}），禁用 repro 目录=${stats.reproHealth.forbiddenReproDirs.length}`)
   }
   return 0

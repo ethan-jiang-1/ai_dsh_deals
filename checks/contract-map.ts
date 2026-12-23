@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stripFencedCode } from './shared-markdown.ts'
 
 const MAP = join('docs', 'verification', 'CONTRACT-TEST-MAP.md')
 const CONTRACTS = ['docs/design/DATA-CONTRACT.md', 'docs/design/EVIDENCE.md', 'docs/design/ARCHITECTURE.md', 'docs/operations/OPERATIONS.md']
@@ -51,21 +52,7 @@ function slugify(text: any) {
 
 function anchorsOf(text: any) {
   const anchors = new Set()
-  const lines = []
-  let fence = null
-  for (const line of text.split('\n')) {
-    if (fence !== null) {
-      if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`).test(line)) fence = null
-      continue
-    }
-    const opened = /^ {0,3}(`{3,}|~{3,})/.exec(line)
-    if (opened !== null) {
-      fence = opened[1]
-      continue
-    }
-    lines.push(line)
-  }
-  for (const match of lines.join('\n').matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
+  for (const match of stripFencedCode(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
     anchors.add(slugify(match[1]))
   }
   return anchors
@@ -197,9 +184,17 @@ function globMatchesAny(root: string, rawPattern: string): boolean {
 const checkCommands = (label: any, cell: any) => {
     const commandProblems: string[] = []
     for (const commandLine of commandLinesOf(cell)) {
-      const subcommands = commandLine.split(/\s*(?:&&|\|\||;|\|)\s*/).map((part: string) => part.trim()).filter(Boolean)
+      const subcommands = commandLine.split(/\s*(?:&&|\|\||;|\|)\s*/).map((part: string) => part.trim())
+      if (subcommands.some((part: string) => part === '')) {
+        commandProblems.push(`${MAP}: ${label} 的复跑命令存在空子命令段：${commandLine}`)
+        continue
+      }
       for (const command of subcommands) {
-        const tokens = command.split(/\s+/)
+        const rawTokens = command.split(/\s+/)
+        let envIdx = 0
+        while (envIdx < rawTokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(rawTokens[envIdx])) envIdx += 1
+        const tokens = rawTokens.slice(envIdx)
+        if (tokens.length === 0) continue
         if (tokens[0] === 'node' && tokens[1] === '--test') {
           for (const raw of tokens.slice(2)) {
             if (raw.startsWith('-')) continue

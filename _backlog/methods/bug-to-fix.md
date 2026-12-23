@@ -40,12 +40,14 @@ Decide whether this is an instance fix or a class fix. Write `## 修复判据` w
 
 When the card reaches `修复就绪` with a filled `## 修复判据`, a P1/P2 repair may be authorized by the card within the [AGENTS.md operation-permission matrix](../../AGENTS.md#操作权限矩阵). Anything the matrix reserves for the user—including P0 and excluded surfaces—waits for the user. Immediate in-scope fixes inside an already user-authorized task need no card; the card channel is for deferred fixes without other authorization.
 
-## 5. Red, green, guard
+## 5. Red, green, guard (L1 → L5 hierarchy & 2-strike circuit breaker)
 
 1. Make the criterion fail at the same boundary for the right reason (exit ≠ 0).
-2. Fix the owning mechanism, then rerun the same command to green (exit 0).
-3. Add a permanent guard at the same boundary. Use `{ "notMechanizable": "...", "trigger": "..." }` only when a durable mechanism truly cannot exist.
-4. Put the three pieces into the card's `json fix-evidence` block. `changes` must include the fix and test/guard asset; `red.exit` must be non-zero; `green.exit` must be 0.
+2. Fix the owning mechanism at the **highest viable leverage layer**: **L1** architecture/type/boundary redesign → **L2** compiler/AST/CI/runtime gate → **L3** behavior/E2E guard → **L4** blinded LLM eval probe → **L5** prompt/doc rule.
+3. **2-strike premise-attack circuit breaker:** if the same `mistakeClass` has already appeared ≥ 2 times (check `pnpm bug:stats --all` or `bug:new --mistake-class` warning), **do NOT write patch #3**. Write down the shared hidden premise in one sentence, run a falsifying observation, and redesign at L1/L2 (if it touches authorization-matrix surfaces, stop at `等人拍板`).
+4. Add a permanent guard at the same boundary. Use `{ "notMechanizable": "...", "trigger": "..." }` only when a durable mechanism truly cannot exist.
+5. Put the pieces into the card's `json fix-evidence` block: `changes`, `red` (`exit ≠ 0`), `green` (`exit === 0`), `guard`, plus (for cards with `opened >= 2026-12-23`) `mistakeClass` (kebab-case), `leverageLayer` (`L1`–`L5`), and `whyHigherLayerFailed` (required when `leverageLayer` is `L3`–`L5`).
+6. **Ban mega-commits & require `interrogate` review:** fix batches should be split into small atomic commits per `mistakeClass` (never 50+ bug mega-commits). Every P0/P1 fix and multi-card batch must pass a non-implementer read-only `interrogate` run (exact failing command + real output; `no verified findings` is valid) before closeout.
 
 ## 6. Close
 

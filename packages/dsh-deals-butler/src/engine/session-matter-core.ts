@@ -333,6 +333,9 @@ export function buildAnchorOptions(snapshot: any): AnchorOption[] {
     addKeyword(kws, q.customer)
     addKeyword(kws, q.project)
     if (typeof q.project === 'string' && q.project.length >= 4) addKeyword(kws, q.project.slice(0, 4))
+    const quoteAmountText = typeof q.inputs?.quoteAmountCents === 'number' && Number.isSafeInteger(q.inputs.quoteAmountCents)
+      ? formatWanFromCents(q.inputs.quoteAmountCents)
+      : '—'
     const marginText = typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—'
     options.push({
       id: String(q.quoteId),
@@ -340,7 +343,7 @@ export function buildAnchorOptions(snapshot: any): AnchorOption[] {
       kind: 'quote',
       label: `${q.project ?? q.customer ?? q.quoteId}（${q.quoteId}）`,
       shortLabel: String(q.customer || q.project || q.quoteId),
-      meta: `${formatWanFromCents(q.inputs?.quoteAmountCents ?? 0)} · ${marginText} · ${q.verdict ?? '—'}`,
+      meta: `${quoteAmountText} · ${marginText} · ${q.verdict ?? '—'}`,
       keywords: [...kws],
       tone: q.verdict === '不能接' ? 'danger' : q.verdict === '有条件接' ? 'warn' : 'success',
     })
@@ -354,6 +357,9 @@ export function buildAnchorOptions(snapshot: any): AnchorOption[] {
     addKeyword(kws, opp.name)
     if (typeof opp.name === 'string' && opp.name.length >= 4) addKeyword(kws, opp.name.slice(0, 4))
     if (typeof opp.name === 'string' && opp.name.length >= 3) addKeyword(kws, opp.name.slice(0, 3))
+    const oppAmountText = typeof opp.amountCents === 'number' && Number.isSafeInteger(opp.amountCents)
+      ? formatWanFromCents(opp.amountCents)
+      : '—'
     const healthLabel = opp.health?.label ?? '待核实'
     options.push({
       id: String(opp.opportunityId),
@@ -361,7 +367,7 @@ export function buildAnchorOptions(snapshot: any): AnchorOption[] {
       kind: 'deal',
       label: `${opp.name ?? opp.opportunityId}（${opp.opportunityId}）`,
       shortLabel: String(opp.name ?? opp.opportunityId).slice(0, 6),
-      meta: `${formatWanFromCents(opp.amountCents ?? 0)} · ${opp.stage ?? '—'} · ${healthLabel}`,
+      meta: `${oppAmountText} · ${opp.stage ?? '—'} · ${healthLabel}`,
       keywords: [...kws],
       tone: healthLabel === '危险' ? 'danger' : healthLabel === '观察' ? 'warn' : healthLabel === '健康' ? 'success' : 'neutral',
     })
@@ -375,13 +381,19 @@ export function buildAnchorOptions(snapshot: any): AnchorOption[] {
     const kws = new Set<string>()
     addKeyword(kws, id)
     addKeyword(kws, item.customer)
+    const outstandingText = typeof item.outstandingCents === 'number' && Number.isSafeInteger(item.outstandingCents)
+      ? formatCentsBig(item.outstandingCents)
+      : '—'
+    const overdueDaysText = typeof item.overdueDays === 'number' && Number.isSafeInteger(item.overdueDays)
+      ? `${item.overdueDays}d`
+      : '—'
     options.push({
       id,
       type: 'contract',
       kind: 'overview',
       label: `${item.customer ?? id}（${id}）`,
       shortLabel: String(item.customer || id),
-      meta: `${formatCentsBig(item.outstandingCents ?? 0)} · ${item.overdueDays ?? 0}d`,
+      meta: `${outstandingText} · ${overdueDaysText}`,
       keywords: [...kws],
       tone: 'warn',
     })

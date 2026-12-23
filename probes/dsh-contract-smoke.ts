@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerTools } from '../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { MAX_CANVAS_META_BYTES } from '../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
-import { loadDshSnapshotJsonValue, REPO_ROOT } from './runtime-fixture.ts'
+import { loadDshSnapshotJsonValue, loadDshToolSchemaOracle, REPO_ROOT } from './runtime-fixture.ts'
 
 const VALID_ARGS: Record<string, Record<string, unknown>> = {
   deals_scan: {},
@@ -59,11 +59,25 @@ async function main() {
   if (!snapshotJsonValue) {
     throw new Error('无法加载本机 DSH 的 dsh-util-values snapshotJsonValue；确认 dsh 已安装并在 PATH 中')
   }
+  const schemaOracle = await loadDshToolSchemaOracle()
+  if (!schemaOracle) {
+    throw new Error('无法加载本机 DSH 的 dsh-tools JSON Schema 校验器；确认 dsh 已安装并在 PATH 中')
+  }
 
-  // Self-check mutation: prove the real DSH oracle rejects hidden own properties (BUG-092 shape).
+  // Self-check mutations: prove real DSH oracles reject hidden keys (BUG-092),
+  // unsupported minimum keywords (BUG-264), and invalid argument types.
   const mutated: Record<string, unknown> = { ok: true }
   Object.defineProperty(mutated, '_hidden', { value: 1, enumerable: false })
   assert.equal(snapshotJsonValue(mutated), undefined, 'DSH snapshotJsonValue self-check failed to reject non-enumerable key')
+  assert.throws(
+    () => schemaOracle.assertObjectJsonSchema({ type: 'object', properties: { x: { type: 'number', minimum: 0 } } }),
+    /minimum|unsupported/i,
+    'DSH assertObjectJsonSchema self-check failed to reject unsupported minimum keyword',
+  )
+  assert.ok(
+    schemaOracle.validateJsonSchemaValue({ type: 'object', properties: { x: { type: 'number' } } }, { x: 'bad' }).length > 0,
+    'DSH validateJsonSchemaValue self-check failed to reject invalid argument type',
+  )
 
   const workspace = mkdtempSync(join(tmpdir(), 'deals-dsh-contract-'))
   try {
@@ -83,6 +97,11 @@ async function main() {
     for (const tool of tools) {
       const args = VALID_ARGS[tool.name]
       if (!args) throw new Error(`dsh-contract-smoke: tool ${tool.name} missing from VALID_ARGS`)
+      schemaOracle.assertObjectJsonSchema(tool.parameters, tool.name)
+      const argErrors = schemaOracle.validateJsonSchemaValue(tool.parameters, args)
+      if (argErrors.length > 0) {
+        throw new Error(`dsh-contract-smoke: ${tool.name} VALID_ARGS rejected by real DSH validateJsonSchemaValue(): ${argErrors.join('; ')}`)
+      }
       const value = await tool.execute(args, { agent: {}, callId: `probe_${tool.name}`, signal: new AbortController().signal })
       const snapshot = snapshotJsonValue(value)
       if (snapshot === undefined) {
@@ -104,7 +123,7 @@ async function main() {
         }
       }
     }
-    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) passed real DSH snapshotJsonValue() (self-check mutation rejected)`)
+    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) passed real DSH schema + snapshotJsonValue() (self-check mutations rejected)`)
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }

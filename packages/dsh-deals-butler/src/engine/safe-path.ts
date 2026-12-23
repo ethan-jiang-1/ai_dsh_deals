@@ -89,7 +89,7 @@ export async function confineToDirectory(baseDir: any, requested: any) {
   }
 }
 
-function realpathIfExistsSync(value: any) {
+export function realpathIfExistsSync(value: any): string | null {
   try {
     return realpathSync(value)
   } catch (error) {
@@ -98,7 +98,7 @@ function realpathIfExistsSync(value: any) {
   }
 }
 
-function nearestExistingRealpathSync(value: any) {
+export function nearestExistingRealpathSync(value: any): string | null {
   let current = resolve(value)
   while (true) {
     const real = realpathIfExistsSync(current)

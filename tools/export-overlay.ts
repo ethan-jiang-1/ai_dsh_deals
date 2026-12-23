@@ -45,9 +45,19 @@ function usage() {
   ].join('\n'))
 }
 
+const KNOWN_KV_FLAGS = new Set(['--mcp-http-cred', '--mcp-http-header', '--mcp-stdio-arg', '--mcp-http', '--mcp-stdio'])
+
+const SAFE_SERVER_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/
+
+function formatServerTag(name: string): string {
+  if (detectPlaintextSecret(name)) return '[REDACTED_SECRET]'
+  if (!SAFE_SERVER_NAME_RE.test(name)) return '[INVALID_SERVER]'
+  return `[redacted-len:${name.length}]`
+}
+
 function parseKeyValue(raw: string, flag: string): [string, string] {
   const eq = raw.indexOf('=')
-  if (eq <= 0) throw new Error(`${flag} 格式必须为 <serverName>=<value>`)
+  if (eq <= 0) throw new Error(`${redactSecret(KNOWN_KV_FLAGS.has(flag) ? flag : '未知参数')} 格式必须为 <serverName>=<value>`)
   return [raw.slice(0, eq).trim(), raw.slice(eq + 1)]
 }
 
@@ -89,10 +99,10 @@ function main() {
     const [k, v] = parseKeyValue(item, '--mcp-http-cred')
     const trimmed = v.trim()
     if (trimmed === '') {
-      throw new Error(`--mcp-http-cred 凭据引用名不能为空（server=${redactSecret(k)}）`)
+      throw new Error(`--mcp-http-cred 凭据引用名不能为空（server=${formatServerTag(k)}）`)
     }
     if (credMap.has(k)) {
-      throw new Error(`--mcp-http-cred 重复声明（server=${redactSecret(k)}）`)
+      throw new Error(`--mcp-http-cred 重复声明（server=${formatServerTag(k)}）`)
     }
     credMap.set(k, trimmed)
   }
@@ -100,14 +110,14 @@ function main() {
   for (const item of parsed.values['mcp-http-header'] ?? []) {
     const [k, v] = parseKeyValue(item, '--mcp-http-header')
     if (/[\r\n]/.test(v)) {
-      throw new Error(`--mcp-http-header 包含非法换行符（server=${redactSecret(k)}）`)
+      throw new Error(`--mcp-http-header 包含非法换行符（server=${formatServerTag(k)}）`)
     }
     const trimmed = v.trim()
     if (trimmed === '') {
-      throw new Error(`--mcp-http-header Header 名称不能为空（server=${redactSecret(k)}）`)
+      throw new Error(`--mcp-http-header Header 名称不能为空（server=${formatServerTag(k)}）`)
     }
     if (headerMap.has(k)) {
-      throw new Error(`--mcp-http-header 重复声明（server=${redactSecret(k)}）`)
+      throw new Error(`--mcp-http-header 重复声明（server=${formatServerTag(k)}）`)
     }
     headerMap.set(k, trimmed)
   }
@@ -136,7 +146,7 @@ function main() {
   for (const item of parsed.values['mcp-stdio'] ?? []) {
     const [serverName, cmdRaw] = parseKeyValue(item, '--mcp-stdio')
     const command = cmdRaw.trim()
-    if (command === '') throw new Error(`--mcp-stdio 缺少可执行命令（server=${redactSecret(serverName)}）`)
+    if (command === '') throw new Error(`--mcp-stdio 缺少可执行命令（server=${formatServerTag(serverName)}）`)
     mcpServers.push({
       transport: 'stdio',
       serverName,
@@ -216,7 +226,9 @@ try {
   const message = err instanceof Error ? err.message : String(err)
   const safeMessage = detectPlaintextSecret(message)
     ? '检测到疑似明文密钥，已拒绝并隐藏错误详情。'
-    : message
+    : /^Unknown option '/.test(message)
+      ? '存在未识别的命令行选项（已隐藏原始选项名）。'
+      : message
   console.error(`export-overlay: ${safeMessage}`)
   process.exit(1)
 }

@@ -17,7 +17,8 @@ import { fileURLToPath } from 'node:url'
 import { verifyAgentNotes } from './agent-notes.ts'
 import { verifyBacklog } from './backlog.ts'
 import { verifyContractTestMap } from './contract-map.ts'
-import { isGeneratedLibPath, verifyTestArchitecture } from './test-architecture.ts'
+import { isGeneratedLibPath, walkRepoFiles } from './shared-fs.ts'
+import { verifyTestArchitecture } from './test-architecture.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DIGEST_DIRS = ['packages', 'tests', 'tools', 'checks', 'probes', 'benchmarks', 'deals-workspace', '.github', 'docs', 'notes', '.agents', '_backlog']
@@ -27,24 +28,13 @@ const EXCLUDED_DIGEST_FILES = new Set(['docs/verification/current-verification.j
 const BACKLOG_TEXT_RE = /\.(?:md|json|ya?ml|ts|txt)$/i
 
 function collectFiles(root: string, dir: string, out: string[]): void {
-  const absolute = join(root, dir)
-  if (!existsSync(absolute)) return
-  let entries
-  try {
-    entries = readdirSync(absolute, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (SKIPPED_DIRS.has(entry.name)) continue
-    const relativePath = join(dir, entry.name).replaceAll('\\', '/')
-    if (entry.isDirectory() && isGeneratedLibPath(relativePath)) continue
+  const start = join(root, dir)
+  if (!existsSync(start)) return
+  for (const full of walkRepoFiles(root, start, { skippedDirs: SKIPPED_DIRS })) {
+    const relativePath = relative(root, full).replaceAll('\\', '/')
     if (EXCLUDED_DIGEST_FILES.has(relativePath)) continue
-    if (entry.isDirectory()) collectFiles(root, relativePath, out)
-    else if (entry.isFile()) {
-      if (relativePath.startsWith('_backlog/') && !BACKLOG_TEXT_RE.test(entry.name)) continue
-      out.push(relativePath)
-    }
+    if (relativePath.startsWith('_backlog/') && !BACKLOG_TEXT_RE.test(relativePath)) continue
+    out.push(relativePath)
   }
 }
 
@@ -106,19 +96,10 @@ function countActiveBugs(root: string): number {
 function countTestFiles(root: string): number {
   const base = join(root, 'tests')
   if (!existsSync(base)) return 0
-  let count = 0
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name === '.git') continue
-      const full = join(dir, entry.name)
-      const rel = relative(root, full).replaceAll('\\', '/')
-      if (entry.isDirectory() && isGeneratedLibPath(rel)) continue
-      if (entry.isDirectory()) walk(full)
-      else if (entry.isFile() && entry.name.endsWith('.test.ts')) count += 1
-    }
-  }
-  walk(base)
-  return count
+  return walkRepoFiles(root, base, {
+    skippedDirs: new Set(['.git', 'node_modules']),
+    predicate: (file) => file.endsWith('.test.ts') && !isGeneratedLibPath(relative(root, file)),
+  }).length
 }
 
 export interface CurrentVerificationReport {

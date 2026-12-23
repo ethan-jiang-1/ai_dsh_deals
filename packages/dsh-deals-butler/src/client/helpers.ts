@@ -3,18 +3,19 @@ import { formatWanFromCents } from '../engine/quote-core.ts'
 export const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 6.5v23" stroke="#1D4ED8" stroke-width="1.8"/><path d="M16.5 13h7.5M16.5 18h7.5M16.5 23h5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="9.7" r="1" fill="#0F766E"/></svg>'
 export const FAVICON_URL = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`
 
-export function safeIntOrNull(value: any): number | null {
+export function safeIntOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) ? value : null
 }
 
-export function formatWanOrMissing(cents: any, missingLabel: string): string {
-  if (cents === null || cents === undefined || (typeof cents === 'number' && !Number.isSafeInteger(cents))) {
+export function formatWanOrMissing(cents: unknown, missingLabel: string): string {
+  if (typeof cents === 'bigint') return formatWanFromCents(cents)
+  if (typeof cents !== 'number' || !Number.isSafeInteger(cents)) {
     return missingLabel
   }
   return formatWanFromCents(cents)
 }
 
-export function formatCollectionRatio(receivedCents: any, dueCents: any): { pct: number | null; label: string } {
+export function formatCollectionRatio(receivedCents: unknown, dueCents: unknown): { pct: number | null; label: string } {
   const received = safeIntOrNull(receivedCents)
   const due = safeIntOrNull(dueCents)
   if (received === null || due === null || due <= 0) return { pct: null, label: '—' }
@@ -42,8 +43,16 @@ export const HEALTH: Record<string, { key: string; tone: string }> = {
   '待核实': { key: 'health.unverified', tone: 'muted' },
 }
 
-export function formatMoney(cents: any): string {
-  if (cents === null || cents === undefined) return '—'
+export function formatMoney(cents: unknown): string {
+  if (typeof cents === 'bigint') {
+    const sign = cents < 0n ? '-' : ''
+    const abs = cents < 0n ? -cents : cents
+    const yuan = abs / 100n
+    const fen = abs % 100n
+    const grouped = yuan.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    return `${sign}¥${grouped}${fen === 0n ? '' : `.${fen.toString().padStart(2, '0')}`}`
+  }
+  if (typeof cents !== 'number' || !Number.isFinite(cents)) return '—'
   const sign = cents < 0 ? '-' : ''
   const abs = Math.abs(cents)
   const yuan = Math.floor(abs / 100)
@@ -52,23 +61,27 @@ export function formatMoney(cents: any): string {
   return `${sign}¥${grouped}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
 }
 
-export function formatPct(bps: any): string {
-  if (bps === null || bps === undefined) return '—'
+export function formatPct(bps: unknown): string {
+  if (typeof bps === 'bigint') {
+    const abs = bps < 0n ? -bps : bps
+    return `${bps < 0n ? '-' : ''}${(abs / 100n).toString()}.${(abs % 100n).toString().padStart(2, '0')}%`
+  }
+  if (typeof bps !== 'number' || !Number.isFinite(bps)) return '—'
   const abs = Math.abs(bps)
   return `${bps < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}%`
 }
 
-export function formatDateTime(value: any): string {
+export function formatDateTime(value: unknown): string {
   if (!value) return '—'
-  const date = new Date(value)
+  const date = new Date(value as string | number | Date)
   if (Number.isNaN(date.getTime())) return String(value)
   return date.toLocaleString()
 }
 
-export function flattenLocale(source: any, prefix = '', target: Record<string, string> = {}) {
+export function flattenLocale(source: Record<string, unknown>, prefix = '', target: Record<string, string> = {}) {
   for (const [key, value] of Object.entries(source)) {
     const full = prefix === '' ? key : `${prefix}.${key}`
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) flattenLocale(value, full, target)
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) flattenLocale(value as Record<string, unknown>, full, target)
     else target[full] = String(value)
   }
   return target
@@ -119,33 +132,38 @@ export function rulerLayout({
   }
 }
 
-export function healthNoRisksMessageKey(value: any) {
+export function healthNoRisksMessageKey(value: unknown) {
   if (value === null || typeof value !== 'object') return null
-  if (value.opportunityTableRead !== true || !Number.isInteger(value.checkedCount) || value.checkedCount <= 0) return null
-  if (Array.isArray(value.attention) && value.attention.length > 0) return null
-  if (Array.isArray(value.needsVerification) && value.needsVerification.length > 0) return null
+  const rec = value as Record<string, unknown>
+  if (rec.opportunityTableRead !== true || !Number.isInteger(rec.checkedCount) || (rec.checkedCount as number) <= 0) return null
+  if (Array.isArray(rec.attention) && rec.attention.length > 0) return null
+  if (Array.isArray(rec.needsVerification) && rec.needsVerification.length > 0) return null
   return 'noRisks'
 }
 
-export function primaryRiskOf(risks: any) {
-  const flagged = (Array.isArray(risks) ? risks : []).filter((risk) => risk?.state === '已发现')
+export function primaryRiskOf(risks: unknown) {
+  const flagged = (Array.isArray(risks) ? risks : []).filter((risk): risk is Record<string, unknown> => (
+    risk !== null && typeof risk === 'object' && (risk as Record<string, unknown>).state === '已发现'
+  ))
   return flagged.find((risk) => risk.confidence === '已证实') ?? flagged[0] ?? null
 }
 
-export function countPhrase(t: any, count: any, manyKey: any, oneKey: any) {
+export function countPhrase(t: (key: string) => string, count: number, manyKey: string, oneKey: string) {
   return `${count} ${t(count === 1 ? oneKey : manyKey)}`
 }
 
-export function evidenceKindKey(item: any) {
-  const kind = item?.kind
-  const verified = item?.verified !== false
+export function evidenceKindKey(item: unknown) {
+  const rec = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+  const kind = rec.kind
+  const verified = rec.verified !== false
   if (kind === 'table') return verified ? 'evidenceKind.table' : 'evidenceKind.tableUnverified'
   if (kind === 'snapshot') return verified ? 'evidenceKind.snapshot' : 'evidenceKind.snapshotUnverified'
   return verified ? 'evidenceKind.documentVerified' : 'evidenceKind.documentUnverified'
 }
 
-export function coverageSegments(value: any) {
-  const figures = value?.figures ?? {}
+export function coverageSegments(value: unknown) {
+  const rec = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const figures = rec.figures && typeof rec.figures === 'object' ? rec.figures as Record<string, unknown> : {}
   const target = figures.targetCents
   const signed = figures.signedCents
   const high = figures.highConfidenceCents
@@ -163,27 +181,27 @@ export function coverageSegments(value: any) {
 export function createUiPrimitives(React: any) {
   const h = React.createElement
 
-  function Badge({ tone = 'neutral', children, ...rest }: any) {
+  function Badge({ tone = 'neutral', children, ...rest }: { tone?: string; children?: unknown; [key: string]: unknown }) {
     return h('span', { className: 'dbt-tag', 'data-tone': tone, ...rest }, children)
   }
 
-  function ConfidenceBadge({ value, t }: any) {
+  function ConfidenceBadge({ value, t }: { value: string; t: (key: string) => string }) {
     const item = CONFIDENCE[value]
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
 
-  function HealthBadge({ value, t }: any) {
+  function HealthBadge({ value, t }: { value: string; t: (key: string) => string }) {
     const item = HEALTH[value]
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
 
-  function VerdictBadge({ value, t }: any) {
+  function VerdictBadge({ value, t }: { value: string; t: (key: string) => string }) {
     const item = VERDICT[value]
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
 
-  function Icon({ name, size = 16 }: any) {
-    const paths: Record<string, [string, Record<string, any>][]> = {
+  function Icon({ name, size = 16 }: { name: string; size?: number }) {
+    const paths: Record<string, [string, Record<string, string | number>][]> = {
       book: [
         ['path', { d: 'M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round' }],
         ['path', { d: 'M12.5 6.5v23', stroke: 'currentColor', strokeWidth: 1.8 }],

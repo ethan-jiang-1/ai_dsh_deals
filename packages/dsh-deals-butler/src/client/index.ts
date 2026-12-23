@@ -1227,7 +1227,10 @@ window.__ModuleLoader__.load({
               setState({ data: payload, error: null, loading: false })
             }
           } catch (error) {
-            if ((error as any)?.name === 'AbortError') return
+            if ((error as any)?.name === 'AbortError') {
+              fusionStore.abortSnapshotRequest(epoch)
+              return
+            }
             if (!fusionStore.isSnapshotRequestCurrent(epoch)) return
             const message = error instanceof Error ? error.message : String(error)
             fusionStore.setRefreshError(message)

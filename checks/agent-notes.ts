@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { linesOutsideFences } from './shared-markdown.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const NOTES_DIR = 'notes'
@@ -19,36 +20,6 @@ const STATUS_GRAMMAR = {
 }
 const BANNED_IMPLEMENTED = /^## (?:Proposal\b|Plan\b|Migration plan\b|Acceptance criteria\b)/i
 const NOTE_FILE = /^\d{4}-\d{2}-\d{2}-.+\.md$/
-
-function linesOutsideFences(text: any) {
-  let fenceChar = ''
-  let fenceLen = 0
-  return text.split('\n').filter((line: any) => {
-    const trimmed = line.replace(/^ {0,3}/, '')
-    if (fenceChar === '') {
-      const open = /^(`{3,}|~{3,})/.exec(trimmed)
-      if (open) {
-        const char = open[1][0]
-        const len = open[1].length
-        // A backtick fence cannot contain backticks after its opening run;
-        // e.g. ```inline``` is a single-line code span, not a fence opener.
-        if (char === '`' && trimmed.slice(len).includes('`')) {
-          return true
-        }
-        fenceChar = char
-        fenceLen = len
-        return false
-      }
-      return true
-    }
-    const close = /^(`{3,}|~{3,})\s*$/.exec(trimmed)
-    if (close && close[1][0] === fenceChar && close[1].length >= fenceLen) {
-      fenceChar = ''
-      fenceLen = 0
-    }
-    return false
-  })
-}
 
 function checkLifecycleDirectory(notesRoot: any, lifecycle: any, errors: any) {
   const lifecycleDir = join(notesRoot, lifecycle)

@@ -364,6 +364,54 @@ try {
     ['checks/verify.ts'],
     'counts.bugs',
   )
+  expectFailure(
+    'AST module-specifiers 拦截解构 process.getBuiltinModule',
+    'packages/dsh-deals-butler/src/client/helpers.ts',
+    (text: any) => `${text}\nconst { getBuiltinModule } = process\nconst badNode = getBuiltinModule('node:fs')\n`,
+    ['checks/verify.ts'],
+    'client 代码不得引用 Node 内置模块',
+  )
+  expectFailure(
+    'AST test-architecture 拦截 (knownBug as any)',
+    'tests/engine/money.test.ts',
+    (text: any) => `${text}\n;(knownBug as any)('BUG-025', { expectError: /x/ }, () => { throw new Error('x') })\n`,
+    ['checks/verify.ts'],
+    '对应的缺陷卡不在活跃区',
+  )
+  expectFailure(
+    'code-invariants 拦截新增显式 any',
+    'packages/dsh-deals-butler/src/engine/money.ts',
+    (text: any) => `${text}\nexport const leakedAny = (x: any) => x\n`,
+    ['checks/verify.ts'],
+    'no-new-explicit-any',
+  )
+  expectFailure(
+    'code-invariants 拦截 JSON.stringify 相等比较',
+    'packages/dsh-deals-butler/src/engine/risks.ts',
+    (text: any) => `${text}\nexport const badEq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)\n`,
+    ['checks/verify.ts'],
+    'no-json-stringify-equality',
+  )
+  const rogueFsFile = join(copy, 'packages', 'dsh-deals-butler', 'src', 'engine', 'tmp-raw-fs.ts')
+  writeFileSync(rogueFsFile, "import { readFileSync } from 'node:fs'\nexport const r = (p: string) => readFileSync(p, 'utf8')\n")
+  try {
+    const result = run(['checks/verify.ts'])
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status === 0) throw new Error('raw fs without safe-path: gate still passed')
+    if (!output.includes('no-raw-fs-without-containment')) {
+      throw new Error(`raw fs without safe-path: gate failed without expected message\n${output}`)
+    }
+    console.log('ok - code-invariants 拦截未导入 safe-path.ts 的引擎 fs 文件')
+  } finally {
+    rmSync(rogueFsFile, { force: true })
+  }
+  expectFailure(
+    'code-invariants 拦截过期三锁豁免',
+    'packages/dsh-deals-butler/src/engine/risks.ts',
+    (text: any) => `${text}\n// allow-no-json-stringify-equality: temp | expires: 2020-01-01 | owner: @test\nexport const oldEq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)\n`,
+    ['checks/verify.ts'],
+    '三锁豁免已过期',
+  )
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

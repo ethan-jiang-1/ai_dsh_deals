@@ -9,8 +9,11 @@
 | [hygiene.ts](hygiene.ts) | 检查 `git ls-files` 里没有被强制加入的 `node_modules`/`.pnpm-store`/`runtime` 非 README/日志/凭据/生成物；非 git 目录跳过 |
 | [agent-notes.ts](agent-notes.ts) | Agent Note 生命周期、目录、头部和章节检查 |
 | [backlog.ts](backlog.ts) | backlog 形状、状态、索引链接与活跃 issue 索引表镜像、活跃 bug 索引只能链接活跃卡、`待落地` 的 `## 落地记录`、`已结` 的 `json issue-evidence`/`审查：`、bug 的 `修复就绪` 章节/`授权：`、`fix-evidence`、`已修` 的 `审查：`、BUG 取号 |
-| [module-specifiers.ts](module-specifiers.ts) | 静态 import/export、side-effect import、字面量 dynamic import 与 require 的模块说明符扫描；含无插值的模板字面量（`import(\`left-pad\`)`），跳过带 `${}` 的运行时拼接 |
-| [test-architecture.ts](test-architecture.ts) | 测试架构 3.0 单一规则源：封禁 `tests/repro` / `_backlog/repro` / `_backlog/bugs/_repro`、校验 `knownBug('BUG-NNN')` 仅绑定活跃 bug 卡（任意表达式位置与同文件 const 字面量 ID 也计入，字符串字面量内的样例不算）、禁止新建 `bugfix`/`hunt`/`repro`/`vN` 批次命名测试文件（闭集白名单豁免既有历史文件） |
+| [module-specifiers.ts](module-specifiers.ts) | 基于 `typescript@5.9.3` AST 的模块说明符扫描（静态 import/export、动态 import、拼接/括号、require、`process.getBuiltinModule` 解构与 `createRequire` 别名），忽略字符串/注释假阳性 |
+| [shared-fs.ts](shared-fs.ts) | 仓内共享文件遍历器（统一 `GENERATED_LIB_RE` 跳过生成 `lib/`、保留 `src/lib` 与 `tests/lib`） |
+| [shared-markdown.ts](shared-markdown.ts) | 共享 CommonMark 代码围栏状态机（兼容 `` ``` `` 与 `~~~`、行内多反引号免疫） |
+| [code-invariants.ts](code-invariants.ts) | 6 条 AST 代码不变量门禁（显式 `any`、`JSON.stringify` 相等、引擎裸 `fs`、可空金额强转、不可信裸 `{}` 字典、报错直插原始参数），配只降不升棘轮 [code-invariants-ratchet.json](code-invariants-ratchet.json)、AI-Friendly 报错与三锁豁免（`--print-ratchet` 输出基线） |
+| [test-architecture.ts](test-architecture.ts) | 测试架构 3.0 单一规则源：封禁 `tests/repro` / `_backlog/repro` / `_backlog/bugs/_repro`、基于 `typescript@5.9.3` AST 校验 `knownBug('BUG-NNN')` 仅绑定活跃 bug 卡（涵盖别名、解构、重导出、类型断言、可选链、`.call`/`.apply`、动态导入与拼接静态 ID）、禁止新建 `bugfix`/`hunt`/`repro`/`vN` 批次命名测试文件（闭集白名单豁免既有历史文件） |
 | [verification-current.ts](verification-current.ts) | 当前验证记录 freshness：`docs/verification/current-verification.json` 的 `sourceDigest` 必须覆盖当前源码/测试/门禁/探针/配置/文档/notes/agent skills/_backlog 文本/.gitignore（仅排除记录自身）；记录还带可由 verify 复核的 counts（tests/pass/fail/xfail/bugs/activeBugs/notes/issues/methods/contractRows/testFiles）。`--print` 输出当前 digest |
 | [gate-negative.ts](gate-negative.ts) | 在临时副本里变异 ROADMAP 计数、根 AGENTS 行数、外部 import（含模板字面量动态 import）、agent-instructions 挂载、合同账 anchor/指纹/无证据条款/不存在的 pnpm script、issue 逃逸面硬门、`check:runtime` 接线（含 `probe:dsh-contract` 与 CI fail-open），并验证遗留 JS 源文件、无 type 段测试、禁用 `tests/repro/`、新批次命名测试、归档卡残留 `knownBug()`（含表达式/常量 ID）、非归档文档死链（含引用式定义）会被拒绝（需先 `pnpm install`）；backlog/notes 反例在 `tests/checks/` 用合成夹具 |
 
@@ -79,3 +82,20 @@
 - **Bad inputs：** 文件缺失、JSON 畸形、schema 不足 2、非 `pnpm check:full`、`exit` 非 0、`verifiedAt` 非日期、digest 非 64 位十六进制、digest 与当前 code/tests/tools/checks/probes/benchmarks/config/docs/notes/.agents/_backlog 文本/.gitignore 不一致（记录自身除外）；counts 缺字段、tests ≠ pass+fail、exit=0 但 fail>0、tests 小于当前 `tests/*.test.ts` 数、activeBugs/notes/issues/bugs/methods/contractRows/testFiles/xfail 与当前实测不一致。
 - **Legacy exit：** 无；历史 `VERIFICATION.md` 段落不参与 freshness，活跃区只认这一份机器可读记录。
 - **Proof：** `tests/checks/verification-current.contract.test.ts`（改源码、README、污染 counts 后拒绝旧记录）；`gate-negative` 的 digest 变异；`pnpm verification:digest` 为更新入口。`tests/pass/fail/gateNegative` 仍由执行者报告的 run summary 提供，gate 只核对内部一致性与可重算的 counts。
+
+## 判据形状（2026-12-23 防逃逸 4.0 Wave 1）
+
+- **Authority：** `typescript@5.9.3` AST、`checks/code-invariants.ts`、`checks/code-invariants-ratchet.json`、`checks/shared-fs.ts`、`checks/shared-markdown.ts` 与 `checks/backlog.ts`。
+- **Readers：** `checks/verify.ts`、`checks/gate-negative.ts`、`tools/bugs.ts`、`tests/checks/`。
+- **Bad inputs：** 解构 `getBuiltinModule` / 拼接或括号动态 `import`；`(knownBug as any)` / 可选链 / `.call` / 动态导入 / 拼接 ID 的过期 `knownBug()`；新增显式 `any`；`JSON.stringify` 相等比较；引擎新文件引 `node:fs` 无 `safe-path.ts`；金额/毛利 `?? 0` 套格式化函数或超棘轮；不可信边界模块裸 `{}` 动态键字典；安全/CLI 校验报错直插原始参数；格式残缺或过期的三锁豁免；`opened >= 2026-12-23` 新卡缺少 `mistakeClass`/`leverageLayer` 或落 L3–L5 缺 `whyHigherLayerFailed`。
+- **Legacy exit：** 存量按精确文件锁定于 `code-invariants-ratchet.json`（只降不升）；`opened < 2026-12-23` 历史 bug 卡豁免新 `fix-evidence` 字段。
+- **Proof：** `tests/checks/{code-invariants,bug-circuit-breaker}.contract.test.ts`、`tests/checks/module-specifiers.test.ts`、`tests/checks/test-architecture.contract.test.ts` 与 `gate-negative` 新增 6 条变异。
+
+| 变异 | 期望门禁 | 证明 |
+|---|---|---|
+| client 解构 `process.getBuiltinModule('node:fs')` | `verify` 红（client 禁引 `node:`） | `gate-negative` + `module-specifiers.test.ts` |
+| `(knownBug as any)('BUG-025', ...)` | `verify` 红（不在活跃区） | `gate-negative` + `test-architecture.contract.test.ts` |
+| 新增 1 处显式 `any` | `verify` 红（`no-new-explicit-any` 超棘轮） | `gate-negative` + `code-invariants.contract.test.ts` |
+| 新增 `JSON.stringify(a) === JSON.stringify(b)` | `verify` 红（`no-json-stringify-equality`） | `gate-negative` + `code-invariants.contract.test.ts` |
+| 引擎新增文件引 `node:fs` 无 `safe-path.ts` | `verify` 红（`no-raw-fs-without-containment`） | `gate-negative` + `code-invariants.contract.test.ts` |
+| 过期三锁豁免 `expires: 2020-01-01` | `verify` 红（三锁豁免已过期） | `gate-negative` + `code-invariants.contract.test.ts` |

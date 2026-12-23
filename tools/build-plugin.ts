@@ -8,18 +8,26 @@
  *    Only `react` may be requested from the host module loader.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
 
 interface TsNode {
+  pos?: number
+  end?: number
+  name?: TsNode
   moduleSpecifier?: TsNode
   importClause?: { isTypeOnly?: boolean }
   isTypeOnly?: boolean
   expression?: TsNode
   arguments?: readonly TsNode[]
+  parameters?: readonly TsNode[]
+  body?: TsNode & { pos?: number; end?: number; getStart?: (sf?: TsNode) => number }
+  initializer?: TsNode
   text?: string
+  getStart?: (sf?: TsNode) => number
 }
 
 interface TsApi {
@@ -30,12 +38,18 @@ interface TsApi {
     source: string,
     options: Record<string, unknown>,
   ): { outputText: string; diagnostics?: { category: number; messageText: unknown }[] }
-  createSourceFile(fileName: string, sourceText: string, languageVersion: number): TsNode
+  createSourceFile(fileName: string, sourceText: string, languageVersion: number, setParentNodes?: boolean): TsNode
   isImportDeclaration(node: TsNode): boolean
   isExportDeclaration(node: TsNode): boolean
   isStringLiteral(node: TsNode): boolean
   isCallExpression(node: TsNode): boolean
   isIdentifier(node: TsNode): boolean
+  isMethodDeclaration(node: TsNode): boolean
+  isPropertyAssignment(node: TsNode): boolean
+  isFunctionExpression(node: TsNode): boolean
+  isArrowFunction(node: TsNode): boolean
+  isBlock(node: TsNode): boolean
+  isObjectLiteralExpression(node: TsNode): boolean
   forEachChild(node: TsNode, cb: (child: TsNode) => void): void
 }
 
@@ -59,7 +73,9 @@ function cleanStaleArtifactsInDir(dir: string): void {
   for (const name of entries) {
     const child = join(dir, name)
     const st = lstatSync(child)
-    if (st.isSymbolicLink()) continue
+    if (st.isSymbolicLink()) {
+      throw new Error(`build-plugin: refusing symlink inside generated lib directory: ${relative(REPO_ROOT, child)}`)
+    }
     if (st.isDirectory()) {
       cleanStaleArtifactsInDir(child)
       if (readdirSync(child).length === 0) rmSync(child, { recursive: true, force: true })
@@ -135,6 +151,19 @@ function collectRuntimeImports(filePath: string, sourceText: string): string[] {
   return specs
 }
 
+function assertInsideSrcDir(absPath: string, label: string): string {
+  const lst = lstatSync(absPath)
+  if (lst.isSymbolicLink()) {
+    throw new Error(`Client bundle refuses symlinked source ${label}: ${relative(REPO_ROOT, absPath)}`)
+  }
+  const realSrc = realpathSync(SRC_DIR)
+  const realTarget = realpathSync(absPath)
+  if (realTarget !== realSrc && !realTarget.startsWith(`${realSrc}${sep}`)) {
+    throw new Error(`Client bundle refuses source escaping src/: ${label} -> ${realTarget}`)
+  }
+  return realTarget
+}
+
 function resolveLocalModule(fromFile: string, specifier: string): string {
   const base = resolve(dirname(fromFile), specifier)
   const candidates = [
@@ -144,7 +173,9 @@ function resolveLocalModule(fromFile: string, specifier: string): string {
     join(base, 'index.ts'),
   ]
   for (const candidate of candidates) {
-    if (existsSync(candidate) && candidate.endsWith('.ts')) return candidate
+    if (existsSync(candidate) && candidate.endsWith('.ts')) {
+      return assertInsideSrcDir(candidate, specifier)
+    }
   }
   throw new Error(`Client bundle: cannot resolve relative import "${specifier}" from ${relative(REPO_ROOT, fromFile)}`)
 }
@@ -216,12 +247,108 @@ function collectGraph(entry: string): { order: string[]; sources: Map<string, st
   return { order, sources }
 }
 
+function injectHostRequireCaptureAst(fileName: string, entryJs: string): string {
+  const sf = ts.createSourceFile(fileName, entryJs, ts.ScriptTarget.ES2022, true)
+  const insertions: Array<{ pos: number; text: string }> = []
+  const visit = (node: TsNode): void => {
+    if (
+      ts.isCallExpression(node)
+      && node.arguments
+      && node.arguments.length >= 1
+      && ts.isObjectLiteralExpression(node.arguments[0])
+      && node.expression?.text === undefined
+    ) {
+      const exprText = typeof node.expression?.pos === 'number' && typeof node.expression?.end === 'number'
+        ? entryJs.slice(node.expression.pos, node.expression.end).trim()
+        : ''
+      if (exprText.endsWith('__ModuleLoader__.load')) {
+        ts.forEachChild(node.arguments[0], (prop) => {
+          const propName = prop.name?.text ?? ''
+          if (propName !== 'factory') return
+          let fnNode: TsNode | undefined
+          if (ts.isMethodDeclaration(prop)) fnNode = prop
+          else if (ts.isPropertyAssignment(prop) && prop.initializer && (ts.isFunctionExpression(prop.initializer) || ts.isArrowFunction(prop.initializer))) {
+            fnNode = prop.initializer
+          }
+          if (!fnNode || !fnNode.body || !ts.isBlock(fnNode.body)) return
+          const firstParam = fnNode.parameters?.[0]
+          const paramName = firstParam?.name?.text
+          if (!paramName || paramName !== 'require') return
+          const bodyStart = typeof fnNode.body.pos === 'number' ? fnNode.body.pos : -1
+          if (bodyStart < 0) return
+          const openBrace = entryJs.indexOf('{', bodyStart)
+          if (openBrace >= 0) {
+            insertions.push({ pos: openBrace + 1, text: `\n    __dealsHostRequire = ${paramName};` })
+          }
+        })
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  if (insertions.length === 0) {
+    throw new Error('build-plugin: failed to locate AST __ModuleLoader__.load({ factory(require) { ... } }) capture target in client entry')
+  }
+  insertions.sort((a, b) => b.pos - a.pos)
+  let out = entryJs
+  for (const ins of insertions) {
+    out = `${out.slice(0, ins.pos)}${ins.text}${out.slice(ins.pos)}`
+  }
+  return out
+}
+
+function assertSafeClientOutputPaths(): void {
+  if (existsSync(LIB_DIR) && lstatSync(LIB_DIR).isSymbolicLink()) {
+    throw new Error(`build-plugin: refusing symlinked lib directory: ${LIB_DIR}`)
+  }
+  try {
+    const dirStat = lstatSync(CLIENT_OUT_DIR)
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+      throw new Error(`build-plugin: refusing symlinked or non-directory lib/client: ${CLIENT_OUT_DIR}`)
+    }
+  } catch (error) {
+    if (!(error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT')) {
+      throw error
+    }
+  }
+  try {
+    const outStat = lstatSync(CLIENT_OUT)
+    if (outStat.isSymbolicLink() || !outStat.isFile()) {
+      throw new Error(`build-plugin: refusing symlinked or non-file lib/client/index.js: ${CLIENT_OUT}`)
+    }
+  } catch (error) {
+    if (!(error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT')) {
+      throw error
+    }
+  }
+}
+
+function cleanStaleClientFiles(): void {
+  if (!existsSync(CLIENT_OUT_DIR)) return
+  for (const name of readdirSync(CLIENT_OUT_DIR)) {
+    if (name === 'index.js' || !name.endsWith('.js')) continue
+    const child = join(CLIENT_OUT_DIR, name)
+    if (lstatSync(child).isSymbolicLink()) {
+      throw new Error(`build-plugin: refusing symlink inside lib/client: ${child}`)
+    }
+    rmSync(child, { force: true })
+  }
+}
+
 function buildClientBundle(): void {
+  assertSafeClientOutputPaths()
+  assertInsideSrcDir(CLIENT_ENTRY, 'src/client/index.ts')
   const entrySource = readFileSync(CLIENT_ENTRY, 'utf8')
   const entryImports = collectRuntimeImports(CLIENT_ENTRY, entrySource)
   const hasModuleImports = entryImports.some((spec) => spec.startsWith('.'))
 
-  if (!hasModuleImports) return
+  if (!hasModuleImports) {
+    cleanStaleClientFiles()
+    if (!existsSync(CLIENT_OUT)) {
+      throw new Error('build-plugin: client entry has no relative imports and lib/client/index.js is missing')
+    }
+    return
+  }
 
   const { order, sources } = collectGraph(CLIENT_ENTRY)
   const helpers = order.filter((file) => file !== CLIENT_ENTRY)
@@ -235,12 +362,9 @@ function buildClientBundle(): void {
   // Because those top-level requires run BEFORE `factory(require)` is invoked, helper modules must
   // be pure (zero top-level host `require('react')` calls outside functions), OR receive the host
   // require captured when `factory(require)` executes. We wire lazy forwarding via `__dealsHostRequire`
-  // so both cases work cleanly.
+  // using TypeScript AST (immune to comments and template literals).
   const entryRaw = transpileCommonJs(CLIENT_ENTRY, entrySource)
-  const entryWithHostCapture = entryRaw.replace(
-    /factory\s*\(\s*require\s*\)\s*\{/,
-    'factory(require) {\n    __dealsHostRequire = require;',
-  )
+  const entryWithHostCapture = injectHostRequireCaptureAst(CLIENT_ENTRY, entryRaw)
   const safeEntryJs = rewriteRequires(entryWithHostCapture, CLIENT_ENTRY, '__dealsRequire')
 
   const finalOutput = [
@@ -272,13 +396,11 @@ function buildClientBundle(): void {
     '',
   ].join('\n')
 
+  new vm.Script(finalOutput, { filename: 'lib/client/index.js' })
+  assertSafeClientOutputPaths()
   mkdirSync(CLIENT_OUT_DIR, { recursive: true })
   writeFileSync(CLIENT_OUT, finalOutput, 'utf8')
-  for (const name of readdirSync(CLIENT_OUT_DIR)) {
-    if (name !== 'index.js' && name.endsWith('.js')) {
-      rmSync(join(CLIENT_OUT_DIR, name), { force: true })
-    }
-  }
+  cleanStaleClientFiles()
   console.log(`build-plugin: bundled lib/client/index.js (${helpers.length} helper module(s), ${Buffer.byteLength(finalOutput)} bytes)`)
 }
 

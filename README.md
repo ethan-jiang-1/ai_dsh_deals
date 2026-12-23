@@ -113,7 +113,7 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 | `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
 | `checks/` | 质量门禁：布局、YAML patch、bundle/preset、skills、链接、notes、backlog、被跟踪文件卫生 |
 | `tests/` | keyless 回归：引擎/工具/Host/client/checks |
-| `probes/` | 运行态探针与辅助脚本（16 个 `.ts`，含 `harness-preset-probe/` 与 `schedule-probe/`；清单见 [`probes/README.md`](probes/README.md)） |
+| `probes/` | 运行态探针与辅助脚本（清单见 [`probes/README.md`](probes/README.md)） |
 | `tools/` | 独立 harness 启动与终端演示 |
 | `runtime/` | 运行残留（harness `DSH_HOME`、日志），gitignored |
 | `.agents/skills/` | 开发侧技能（`deals-bug-fix`、`deals-bug-hunt`、`deals-gates`、`deals-issue-landing`、`deals-run`、`deals-tdd-bdd`），和业务 preset 技能隔离 |

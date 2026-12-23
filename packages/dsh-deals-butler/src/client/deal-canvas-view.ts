@@ -7,6 +7,7 @@
  */
 import {
   evaluateDealEconomics,
+  resolveCanvasLeverRange,
   type DealClause,
   type DealEvaluationResult,
   type DealLeverPatch,
@@ -477,29 +478,26 @@ export function createDealCanvasComponents(React: any, ui: any) {
         const curPd = patch.personDaysHundredths ?? q.personDaysHundredths
         const curWar = patch.warrantyYears ?? q.warrantyYears
         const curFund = patch.fundingDays ?? q.fundingDays
-        const minQ = Math.min(0, q.quoteAmountCents, curQuote)
-        const maxQ = Math.max(1_000_000, Math.round(q.quoteAmountCents * 1.35), curQuote, q.quoteAmountCents)
-        const minPd = Math.min(0, q.personDaysHundredths, curPd)
-        const maxPd = Math.max(1000, Math.round(q.personDaysHundredths * 1.8), curPd, q.personDaysHundredths)
-        const maxWar = Math.max(SANDBOX_INPUT_BOUNDS.warrantyYearsMax, q.warrantyYears, curWar)
-        const maxFund = Math.max(SANDBOX_INPUT_BOUNDS.fundingDaysMax, q.fundingDays, curFund)
+        const { min: minQ, max: maxQ } = resolveCanvasLeverRange('fixed-delivery', 'quoteAmountCents', { base: q.quoteAmountCents, current: curQuote })
+        const { min: minPd, max: maxPd } = resolveCanvasLeverRange('fixed-delivery', 'personDaysHundredths', { base: q.personDaysHundredths, current: curPd })
+        const { min: minWar, max: maxWar } = resolveCanvasLeverRange('fixed-delivery', 'warrantyYears', { base: q.warrantyYears, current: curWar })
+        const { min: minFund, max: maxFund } = resolveCanvasLeverRange('fixed-delivery', 'fundingDays', { base: q.fundingDays, current: curFund })
         addRange('quoteAmountCents', t('quoteAmount'), curQuote, minQ, maxQ, alignedStep(Math.max(100_000, Math.round((maxQ - minQ) / 40)), minQ, curQuote, q.quoteAmountCents), moneyText(curQuote))
         addRange('personDaysHundredths', t('sandboxPersonDays'), curPd, minPd, maxPd, alignedStep(500, minPd, curPd, q.personDaysHundredths), formatPersonDays(curPd))
-        addRange('warrantyYears', t('sandboxWarrantyYears'), curWar, SANDBOX_INPUT_BOUNDS.warrantyYearsMin, maxWar, 1, `${curWar}`)
-        addRange('fundingDays', t('sandboxFundingDays'), curFund, SANDBOX_INPUT_BOUNDS.fundingDaysMin, maxFund, alignedStep(15, SANDBOX_INPUT_BOUNDS.fundingDaysMin, curFund, q.fundingDays), `${curFund}`)
+        addRange('warrantyYears', t('sandboxWarrantyYears'), curWar, minWar, maxWar, 1, `${curWar}`)
+        addRange('fundingDays', t('sandboxFundingDays'), curFund, minFund, maxFund, alignedStep(15, minFund, curFund, q.fundingDays), `${curFund}`)
       } else if (meta.archetypeId === 'trade-epc' && hydrated.tradeEpc) {
         const tr = hydrated.tradeEpc
         const curQuote = patch.quoteAmountCents ?? tr.quoteAmountCents
         const curCust = patch.customerPayDays ?? tr.customerPayDays
         const curSup = patch.supplierPayDays ?? tr.supplierPayDays
         const curLock = typeof patch.rebateLocked === 'number' ? patch.rebateLocked === 1 : tr.rebateLocked
-        const minQ = Math.min(curQuote, tr.quoteAmountCents, Math.max(1, Math.round(tr.quoteAmountCents * 0.85)))
-        const maxQ = Math.max(minQ + 1_000_000, Math.round(tr.quoteAmountCents * 1.2), curQuote, tr.quoteAmountCents)
-        const maxCust = Math.max(730, tr.customerPayDays, curCust)
-        const maxSup = Math.max(730, tr.supplierPayDays, curSup)
+        const { min: minQ, max: maxQ } = resolveCanvasLeverRange('trade-epc', 'quoteAmountCents', { base: tr.quoteAmountCents, current: curQuote })
+        const { min: minCust, max: maxCust } = resolveCanvasLeverRange('trade-epc', 'customerPayDays', { base: tr.customerPayDays, current: curCust })
+        const { min: minSup, max: maxSup } = resolveCanvasLeverRange('trade-epc', 'supplierPayDays', { base: tr.supplierPayDays, current: curSup })
         addRange('quoteAmountCents', t('quoteAmount'), curQuote, minQ, maxQ, alignedStep(Math.max(100_000, Math.round((maxQ - minQ) / 35)), minQ, curQuote, tr.quoteAmountCents), moneyText(curQuote))
-        addRange('customerPayDays', t('canvasLeverCustDays'), curCust, 0, maxCust, alignedStep(15, 0, curCust, tr.customerPayDays), `${curCust} ${t('canvasUnitDays')}`)
-        addRange('supplierPayDays', t('canvasLeverSupDays'), curSup, 0, maxSup, alignedStep(15, 0, curSup, tr.supplierPayDays), `${curSup} ${t('canvasUnitDays')}`)
+        addRange('customerPayDays', t('canvasLeverCustDays'), curCust, minCust, maxCust, alignedStep(15, minCust, curCust, tr.customerPayDays), `${curCust} ${t('canvasUnitDays')}`)
+        addRange('supplierPayDays', t('canvasLeverSupDays'), curSup, minSup, maxSup, alignedStep(15, minSup, curSup, tr.supplierPayDays), `${curSup} ${t('canvasUnitDays')}`)
         addToggle('rebateLocked', t('canvasLeverRebateLock'), curLock, t('canvasStateLocked'), t('canvasStateUnlocked'))
       } else if (meta.archetypeId === 'recurring-saas' && hydrated.recurringSaas) {
         const s = hydrated.recurringSaas
@@ -507,10 +505,12 @@ export function createDealCanvasComponents(React: any, ui: any) {
         const curYrs = patch.contractYears ?? s.contractYears
         const curFee = patch.onboardingFeeCents ?? s.onboardingFeeCents
         const curLock = typeof patch.renewalLocked === 'number' ? patch.renewalLocked === 1 : s.renewalLocked
-        const maxFee = Math.max(50_000_000, s.onboardingCostCents, s.onboardingFeeCents, curFee)
-        addRange('discountBps', t('canvasLeverDiscount'), curDisc, 0, Math.max(9500, s.discountBps, curDisc), alignedStep(250, 0, curDisc, s.discountBps), formatBpsBig(curDisc))
-        addRange('contractYears', t('canvasLeverYears'), curYrs, 1, Math.max(10, s.contractYears, curYrs), 1, `${curYrs} ${t('canvasUnitYears')}`)
-        addRange('onboardingFeeCents', t('canvasLeverOnboardFee'), curFee, 0, maxFee, alignedStep(5_000_000, 0, curFee, s.onboardingFeeCents), moneyText(curFee))
+        const { min: minDisc, max: maxDisc } = resolveCanvasLeverRange('recurring-saas', 'discountBps', { base: s.discountBps, current: curDisc })
+        const { min: minYrs, max: maxYrs } = resolveCanvasLeverRange('recurring-saas', 'contractYears', { base: s.contractYears, current: curYrs })
+        const { min: minFee, max: maxFee } = resolveCanvasLeverRange('recurring-saas', 'onboardingFeeCents', { base: s.onboardingFeeCents, current: curFee, altMax: s.onboardingCostCents })
+        addRange('discountBps', t('canvasLeverDiscount'), curDisc, minDisc, maxDisc, alignedStep(250, minDisc, curDisc, s.discountBps), formatBpsBig(curDisc))
+        addRange('contractYears', t('canvasLeverYears'), curYrs, minYrs, maxYrs, 1, `${curYrs} ${t('canvasUnitYears')}`)
+        addRange('onboardingFeeCents', t('canvasLeverOnboardFee'), curFee, minFee, maxFee, alignedStep(5_000_000, minFee, curFee, s.onboardingFeeCents), moneyText(curFee))
         addToggle('renewalLocked', t('canvasLeverRenewalLock'), curLock, t('canvasStateLocked'), t('canvasStateUnlocked'))
       } else if (meta.archetypeId === 'time-material' && hydrated.timeMaterial) {
         const tm = hydrated.timeMaterial
@@ -518,26 +518,26 @@ export function createDealCanvasComponents(React: any, ui: any) {
         const curIdle = patch.idleRateBps ?? tm.idleRateBps
         const curBill = patch.billingCycleDays ?? tm.billingCycleDays
         const curScale = patch.scaleBps ?? (tm.scaleBps ?? 10000)
-        addRange('discountBps', t('canvasLeverDiscount'), curDisc, 0, Math.max(9500, tm.discountBps, curDisc), alignedStep(250, 0, curDisc, tm.discountBps), formatBpsBig(curDisc))
-        addRange('idleRateBps', t('canvasLeverIdleRate'), curIdle, 0, Math.max(5000, tm.idleRateBps, curIdle), alignedStep(200, 0, curIdle, tm.idleRateBps), formatBpsBig(curIdle))
-        addRange('billingCycleDays', t('canvasLeverBillingDays'), curBill, 0, Math.max(365, tm.billingCycleDays, curBill), alignedStep(15, 0, curBill, tm.billingCycleDays), `${curBill} ${t('canvasUnitDays')}`)
-        // Engine legal domain for base and patch scaleBps is 1000..50000
-        // (deal-economics-core.ts assertSafeInt/clampInt) — the slider must
-        // cover it or Chrome silently clamps value=50000 down to max.
-        addRange('scaleBps', t('canvasLeverScale'), curScale, 1000, 50000, alignedStep(1000, 1000, curScale, tm.scaleBps ?? 10000), formatBpsBig(curScale))
+        const { min: minDisc, max: maxDisc } = resolveCanvasLeverRange('time-material', 'discountBps', { base: tm.discountBps, current: curDisc })
+        const { min: minIdle, max: maxIdle } = resolveCanvasLeverRange('time-material', 'idleRateBps', { base: tm.idleRateBps, current: curIdle })
+        const { min: minBill, max: maxBill } = resolveCanvasLeverRange('time-material', 'billingCycleDays', { base: tm.billingCycleDays, current: curBill })
+        const { min: minScale, max: maxScale } = resolveCanvasLeverRange('time-material', 'scaleBps', { base: tm.scaleBps ?? 10000, current: curScale })
+        addRange('discountBps', t('canvasLeverDiscount'), curDisc, minDisc, maxDisc, alignedStep(250, minDisc, curDisc, tm.discountBps), formatBpsBig(curDisc))
+        addRange('idleRateBps', t('canvasLeverIdleRate'), curIdle, minIdle, maxIdle, alignedStep(200, minIdle, curIdle, tm.idleRateBps), formatBpsBig(curIdle))
+        addRange('billingCycleDays', t('canvasLeverBillingDays'), curBill, minBill, maxBill, alignedStep(15, minBill, curBill, tm.billingCycleDays), `${curBill} ${t('canvasUnitDays')}`)
+        addRange('scaleBps', t('canvasLeverScale'), curScale, minScale, maxScale, alignedStep(1000, minScale, curScale, tm.scaleBps ?? 10000), formatBpsBig(curScale))
       } else if (meta.archetypeId === 'milestone-mfg' && hydrated.milestoneMfg) {
         const m = hydrated.milestoneMfg
         const curQty = patch.orderQty ?? m.orderQty
         const curPrice = patch.unitPriceCents ?? m.unitPriceCents
         const curNre = patch.customerNreShareBps ?? m.customerNreShareBps
         const curMoq = typeof patch.moqBindingClause === 'number' ? patch.moqBindingClause === 1 : m.moqBindingClause
-        const minQty = Math.min(curQty, m.orderQty, Math.max(1, Math.round(m.orderQty * 0.25)))
-        const maxQty = Math.max(curQty, m.orderQty, Math.max(10, Math.round(m.orderQty * 2)))
-        const minPrice = Math.min(curPrice, m.unitPriceCents, Math.max(1, Math.round(m.unitPriceCents * 0.7)))
-        const maxPrice = Math.max(minPrice + 1000, Math.round(m.unitPriceCents * 1.4), curPrice, m.unitPriceCents)
+        const { min: minQty, max: maxQty } = resolveCanvasLeverRange('milestone-mfg', 'orderQty', { base: m.orderQty, current: curQty })
+        const { min: minPrice, max: maxPrice } = resolveCanvasLeverRange('milestone-mfg', 'unitPriceCents', { base: m.unitPriceCents, current: curPrice })
+        const { min: minNre, max: maxNre } = resolveCanvasLeverRange('milestone-mfg', 'customerNreShareBps', { base: m.customerNreShareBps, current: curNre })
         addRange('orderQty', t('canvasLeverOrderQty'), curQty, minQty, maxQty, alignedStep(Math.max(1, Math.round(m.orderQty * 0.05)), minQty, curQty, m.orderQty), String(curQty))
         addRange('unitPriceCents', t('canvasLeverUnitPrice'), curPrice, minPrice, maxPrice, alignedStep(Math.max(100, Math.round((maxPrice - minPrice) / 30)), minPrice, curPrice, m.unitPriceCents), formatCentsBig(curPrice, true))
-        addRange('customerNreShareBps', t('canvasLeverNreShare'), curNre, 0, 10000, alignedStep(500, 0, curNre, m.customerNreShareBps), formatBpsBig(curNre))
+        addRange('customerNreShareBps', t('canvasLeverNreShare'), curNre, minNre, maxNre, alignedStep(500, minNre, curNre, m.customerNreShareBps), formatBpsBig(curNre))
         addToggle('moqBindingClause', t('canvasLeverMoqLock'), curMoq, t('canvasStateLocked'), t('canvasStateUnlocked'))
       } else if (meta.archetypeId === 'composite' && hydrated.composite) {
         for (const sub of hydrated.composite.subPackages) {
@@ -545,8 +545,9 @@ export function createDealCanvasComponents(React: any, ui: any) {
           const priceKey = `priceDeltaBps:${sub.id}`
           const curLock = typeof patch[lockKey] === 'number' ? patch[lockKey] === 1 : sub.lockedByContract
           const curDelta = patch[priceKey] ?? 0
+          const { min: minDelta, max: maxDelta } = resolveCanvasLeverRange('composite', priceKey, { base: 0, current: curDelta })
           addToggle(lockKey, `${sub.label} · ${t('canvasLeverContractLock')}`, curLock, t('canvasStateLocked'), t('canvasStateUnlocked'))
-          addRange(priceKey, `${sub.label} · ${t('canvasLeverPriceAdj')}`, curDelta, Math.min(-5000, curDelta), Math.max(5000, curDelta), alignedStep(100, Math.min(-5000, curDelta), curDelta, 0), `${curDelta >= 0 ? '+' : ''}${formatBpsBig(curDelta)}`)
+          addRange(priceKey, `${sub.label} · ${t('canvasLeverPriceAdj')}`, curDelta, minDelta, maxDelta, alignedStep(100, minDelta, curDelta, 0), `${curDelta >= 0 ? '+' : ''}${formatBpsBig(curDelta)}`)
         }
       } else if (hydrated.generalFallback) {
         const gf = hydrated.generalFallback
@@ -558,13 +559,12 @@ export function createDealCanvasComponents(React: any, ui: any) {
         const daysLabel = hasPatchedDays || hasBaseDays
           ? `${curDays} ${t('canvasUnitDays')}${!hasBaseDays ? ` (${t('confidence.missing')})` : ''}`
           : t('confidence.missing')
-        const minR = Math.min(curRev, gf.grossRevenueCents, Math.max(1, Math.round(gf.grossRevenueCents * 0.5)))
-        const maxR = Math.max(minR + 1_000_000, Math.round(gf.grossRevenueCents * 1.5), curRev, gf.grossRevenueCents)
-        const maxRes = Math.max(10_000_000, Math.round(gf.grossRevenueCents * 0.6), curRes)
-        const maxDays = Math.max(730, curDays, gf.knownFundingDays ?? 0)
+        const { min: minR, max: maxR } = resolveCanvasLeverRange('general-fallback', 'grossRevenueCents', { base: gf.grossRevenueCents, current: curRev })
+        const { min: minRes, max: maxRes } = resolveCanvasLeverRange('general-fallback', 'stressReserveCents', { base: 0, current: curRes, altMax: gf.grossRevenueCents })
+        const { min: minDays, max: maxDays } = resolveCanvasLeverRange('general-fallback', 'fundingDays', { base: gf.knownFundingDays ?? 0, current: curDays })
         addRange('grossRevenueCents', t('canvasLeverEstRevenue'), curRev, minR, maxR, alignedStep(Math.max(100_000, Math.round((maxR - minR) / 30)), minR, curRev, gf.grossRevenueCents), moneyText(curRev))
-        addRange('stressReserveCents', t('canvasLeverStressReserve'), curRes, 0, maxRes, alignedStep(5_000_000, 0, curRes, 0), moneyText(curRes))
-        addRange('fundingDays', t('sandboxFundingDays'), curDays, 0, maxDays, alignedStep(15, 0, curDays, gf.knownFundingDays ?? 0), daysLabel)
+        addRange('stressReserveCents', t('canvasLeverStressReserve'), curRes, minRes, maxRes, alignedStep(5_000_000, minRes, curRes, 0), moneyText(curRes))
+        addRange('fundingDays', t('sandboxFundingDays'), curDays, minDays, maxDays, alignedStep(15, minDays, curDays, gf.knownFundingDays ?? 0), daysLabel)
       }
 
       return h('section', { className: 'dbt-canvas-card', 'data-widget': 'lever-sandbox' },

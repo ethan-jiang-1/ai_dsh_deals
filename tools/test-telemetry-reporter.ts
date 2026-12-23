@@ -6,6 +6,7 @@ const XFAIL_DIAG_RE = /XFAIL BUG-\d{3,5}:/
 
 export default async function* testTelemetryReporter(source: AsyncIterable<any>) {
   const leafTests: Array<{ name: string; file: string; durationMs: number; status: 'pass' | 'fail' }> = []
+  const hollowFiles: string[] = []
   let xfailCount = 0
   let total = 0
   let passed = 0
@@ -21,10 +22,15 @@ export default async function* testTelemetryReporter(source: AsyncIterable<any>)
     } else if (event.type === 'test:pass' || event.type === 'test:fail') {
       const details = event.data?.details ?? {}
       if (details.type !== 'suite') {
+        const name = String(event.data?.name ?? '')
+        const file = String(event.data?.file ?? '')
+        if (event.type === 'test:pass' && event.data?.nesting === 0 && file !== '' && name === file) {
+          hollowFiles.push(file)
+        }
         const dur = Number(details.duration_ms ?? 0)
         leafTests.push({
-          name: String(event.data?.name ?? ''),
-          file: String(event.data?.file ?? ''),
+          name,
+          file,
           durationMs: Number.isFinite(dur) ? dur : 0,
           status: event.type === 'test:pass' ? 'pass' : 'fail',
         })
@@ -54,6 +60,7 @@ export default async function* testTelemetryReporter(source: AsyncIterable<any>)
     cancelled,
     xfailCount,
     durationMs,
+    hollowFiles,
     slowest,
   }
   yield `${JSON.stringify(payload)}\n`

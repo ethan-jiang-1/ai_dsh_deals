@@ -69,6 +69,8 @@ src/engine/{csv,dates,money,rules,data,snapshot}.ts
 
 ## 仓库与包结构
 
+（目录职责图；不手工穷举易漂移的源码文件清单——实时清单直接查源码目录与 `checks/`。）
+
 ```
 packages/dsh-deals-butler/
   package.json             DSH bundle manifest、client 声明、engines
@@ -79,67 +81,10 @@ packages/dsh-deals-butler/
   tsconfig.build.json      TypeScript 构建配置（src → lib）
   lib/                     编译产物（gitignored；DSH 加载）
   src/
-    host/index.ts          Host 插件：/deals-butler/snapshot 与 /deals-butler/evidence
-    host/entry-bootstrap.ts  启动 URL 的跨站 token 入口同源 bootstrap（webserver/request）
-    client/
-      index.ts               首页 React 面板 + 侧栏入口 + 插件导出
-      cockpit-seams.ts       Seam #1–#5 纯零依赖契约与安全/预设构建器
-      cockpit-dock.ts        左下图标直达坞、动态只读锁、快捷菜单、伴读台、决策研判与配置中心挂载
-      config-bay-view.ts     高级与 AI 代配舱（Layer 3）
-      config-hub-view.ts     独立壳全幅「资料与配置中心」（4 Tab）
-      connector-intake-view.ts 常用资料接入网格（Layer 2）
-      connector-model.ts     连接器状态机、草稿与可选远端 RPC 模型
-      customization-view.ts  业务规则口径与已读血缘工作室
-      deal-canvas-view.ts    单型经济研判画布（0ms BigInt 重算）
-      evidence-workbench.ts  右侧证据停靠工作台与原文预览
-      globals.d.ts           浏览器全局声明
-      helpers.ts             格式化与本地化辅助
-      locales.ts             EN/ZH 双语词典
-      sandbox-view.ts        报价试算沙盒面板
-      session-bridge.ts      会话桥接与周报节奏视图
-      session-desk-view.ts   独立壳 conversation.view「决策研判」（四态 + 原地证据）
-      session-fusion.ts      会话活动、快捷追问条与融合状态 store
-      styles.ts              全局 --dbt-* CSS 令牌与样式
-      toolview.ts            工具调用卡片渲染（tool.call.toolview）
-    tools/
-      index.ts               preset 工具插件入口
-      analyze-schema.ts      deals_analyze_deal 嵌套载荷 JSON schema
-      presentation-meta.ts   有界 presentationMeta 构建器
-      tooling.ts             工具定义、守卫挂载与参数校验
-      render.ts              工具模型可见文本
-    engine/
-      connector-mapping.ts   异构表映射、10,000× 单位守卫、别名与冲突仲裁
-      csv.ts                 无依赖 CSV 解析
-      data-dir.ts            默认数据目录与工作区绑定唯一 owner
-      data.ts                读表、输入哈希、来源清单与混合配置加载
-      dates.ts               日期/季度
-      deal-canvas-core.ts    8 KiB 有界画布投影与折叠
-      deal-economics-core.ts 6 类叶子单型 + composite（7 个 archetypeId）经济算子
-      deal-finance-core.ts   税率、附加税与资金成本 BigInt 纯数学
-      evidence-view.ts       证据原文读取（文档/表格行/快照条目）
-      evidence.ts            证据对象 + 原文摘录校验 + 安全源读取
-      guard-policy.ts        双层默认拒绝只读守卫与 overlay YAML 生成
-      health.ts              M2
-      home.ts                首页三问聚合与 crossBrief
-      l1.ts                  L1 本地导出只读扫描与关键词派生
-      ledger-signature.ts    16 位 SHA-256 账本内容指纹
-      money.ts               整数分/基点运算与格式化
-      overview.ts            M1
-      quote-core.ts          报价成本/求解器/沙盒纯 BigInt 内核
-      quote.ts               M5
-      records.ts             商机/互动/信号行解析与 dedupeById
-      remote-cache.ts        远端 L0/L1 只读缓存消费器
-      risks.ts               M2 风险类别登记表
-      rules-core.ts          规则默认值、上下界与增量导出纯逻辑
-      rules.ts               默认规则与 规则.json 合并
-      safe-path.ts           工作区内路径、真实路径与符号链接 containment
-      scan.ts                数据可用性
-      session-evidence.ts    进程内会话级证据索引
-      session-matter-core.ts 会话事项折叠与 Paste-to-Anchor 预演
-      snapshot.ts            周快照读取与唯一本地文件写入口
-      table-specs.ts         L0 表头契约
-      values.ts              是否/文本解析
-      xlsx.ts                无外部依赖的受限 xlsx 读取器
+    host/                  Host 插件：/deals-butler/snapshot、/deals-butler/evidence 与启动同源 bootstrap
+    client/                首页、指挥舱、配置中心、研判画布、证据工作台、工具卡与双语样式
+    tools/                 preset deals_* 工具插件、嵌套 JSON schema、presentationMeta 与模型可见 render
+    engine/                零外部依赖确定性引擎：CSV/xlsx/L1/远端缓存、经济与报价内核、守卫、路径与指纹
   locale/                  Plugin Manager 元数据
   icon.svg
   README.md
@@ -150,9 +95,7 @@ notes/                      持久决定（DSH 原生 Agent Notes）
 _backlog/                   推敲、问题与缺陷
 checks/                     质量门禁
 tests/                      keyless 回归（引擎/工具/Host/client/checks）
-probes/
-  harness-smoke.ts         临时 DSH_HOME 的安装/启动/preset/skill 探针
-  harness-preset-probe/     只被 smoke 安装的 preset roster/skill catalog 探针 bundle
+probes/                     运行态探针与夹具（清单见 probes/README.md）
 tools/                      独立 harness 启动与演示
 runtime/                    本地运行残留（gitignored；仅 README）
 .agents/skills/             开发侧技能目录（与业务 preset 技能隔离）
