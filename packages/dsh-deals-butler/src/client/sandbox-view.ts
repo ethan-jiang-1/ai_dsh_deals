@@ -19,23 +19,35 @@ import { DEFAULT_RULES } from '../engine/rules-core.ts'
 import { computeCostBreakdownBars, computeSandboxPresets, normalizeQuoteCalcInput } from './cockpit-seams.ts'
 import { formatPct, rulerLayout } from './helpers.ts'
 
+function formatWanDraft(raw: unknown): string {
+  if (typeof raw !== 'number' || !Number.isSafeInteger(raw)) return ''
+  const cents = BigInt(raw)
+  const neg = cents < 0n
+  const abs = neg ? -cents : cents
+  const wholeWan = abs / 1_000_000n
+  const fracWan = (abs % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
+  const body = fracWan === '' ? wholeWan.toString() : `${wholeWan.toString()}.${fracWan}`
+  return neg ? `-${body}` : body
+}
+
+function formatHundredthsDraft(raw: unknown): string {
+  if (typeof raw !== 'number' || !Number.isSafeInteger(raw)) return ''
+  const neg = raw < 0
+  const abs = Math.abs(raw)
+  const whole = Math.floor(abs / 100)
+  const frac = abs % 100
+  const body = frac === 0 ? String(whole) : `${whole}.${String(frac).padStart(2, '0').replace(/0$/, '')}`
+  return neg ? `-${body}` : body
+}
+
 function draftFromQuote(quote: any) {
   const inputs = quote?.inputs ?? {}
-  const cents = typeof inputs.quoteAmountCents === 'number' ? BigInt(inputs.quoteAmountCents) : 0n
-  const wholeWan = cents / 1_000_000n
-  const fracWan = (cents % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
-  const pdHundredths = typeof inputs.personDaysHundredths === 'number' ? inputs.personDaysHundredths : 0
-  const pdWhole = Math.floor(pdHundredths / 100)
-  const pdFrac = Math.abs(pdHundredths % 100)
-  const advBps = typeof inputs.advanceRatioBps === 'number' ? inputs.advanceRatioBps : 0
-  const advWhole = Math.floor(advBps / 100)
-  const advFrac = advBps % 100
   return {
-    quoteWan: fracWan === '' ? wholeWan.toString() : `${wholeWan.toString()}.${fracWan}`,
-    personDays: pdFrac === 0 ? String(pdWhole) : `${pdWhole}.${String(pdFrac).padStart(2, '0').replace(/0$/, '')}`,
-    warrantyYears: String(inputs.warrantyYears ?? 0),
-    fundingDays: String(inputs.fundingDays ?? 0),
-    advancePct: advFrac === 0 ? String(advWhole) : `${advWhole}.${String(advFrac).padStart(2, '0').replace(/0$/, '')}`,
+    quoteWan: formatWanDraft(inputs.quoteAmountCents),
+    personDays: formatHundredthsDraft(inputs.personDaysHundredths),
+    warrantyYears: typeof inputs.warrantyYears === 'number' && Number.isFinite(inputs.warrantyYears) ? String(inputs.warrantyYears) : '',
+    fundingDays: typeof inputs.fundingDays === 'number' && Number.isFinite(inputs.fundingDays) ? String(inputs.fundingDays) : '',
+    advancePct: formatHundredthsDraft(inputs.advanceRatioBps),
   }
 }
 
@@ -54,13 +66,21 @@ function historyBaselineFromQuote(quote: any, effectiveRules: any): HistoryBasel
   const dev = quote?.historyDeviation
   if (!dev?.available || !dev?.baseline) return null
   const pd = dev.baseline.personDaysHundredths
-  if (typeof pd !== 'number' || !Number.isSafeInteger(pd) || pd <= 0) return null
+  const dayRateCents = dev.baseline.dayRateCents
+  const durationDays = dev.baseline.durationDays
+  if (
+    typeof pd !== 'number' || !Number.isSafeInteger(pd) || pd <= 0
+    || typeof dayRateCents !== 'number' || !Number.isSafeInteger(dayRateCents) || dayRateCents < 0
+    || typeof durationDays !== 'number' || !Number.isSafeInteger(durationDays) || durationDays < 0
+  ) {
+    return null
+  }
   return {
     projectType: String(dev.projectType ?? quote?.projectType ?? ''),
     sampleSize: Number.isInteger(dev.sampleSize) ? dev.sampleSize : 0,
     personDaysHundredths: pd,
-    dayRateCents: Number.isSafeInteger(dev.baseline.dayRateCents) ? dev.baseline.dayRateCents : 0,
-    durationDays: Number.isSafeInteger(dev.baseline.durationDays) ? dev.baseline.durationDays : 0,
+    dayRateCents,
+    durationDays,
     thresholdBps: Number.isSafeInteger(dev.thresholdBps)
       ? dev.thresholdBps
       : (effectiveRules?.quote?.historyDeviationThresholdBps ?? DEFAULT_RULES.quote.historyDeviationThresholdBps),

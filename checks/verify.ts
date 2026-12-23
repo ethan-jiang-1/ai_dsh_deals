@@ -473,7 +473,7 @@ function checkEdges() {
     const isClient = relativeFile.startsWith('packages/dsh-deals-butler/src/client/')
     // Client code gets React from the page's shared module table under this id.
     const allowed = isClient ? new Set(['react']) : new Set()
-    const specs = moduleSpecifiers(text)
+    const specs = moduleSpecifiers(text, file)
     for (const spec of specs) {
       if (spec.includes('${')) {
         fail(`${relativeFile} 引用了动态模板模块路径（无法静态验证）：${spec}`)

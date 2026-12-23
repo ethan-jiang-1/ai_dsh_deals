@@ -40,6 +40,7 @@ const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
 
 const ZERO_TOLERANCE_RULES: ReadonlySet<InvariantRuleId> = new Set([
   'no-json-stringify-equality',
+  'no-nullable-money-coercion',
 ])
 
 const UNTRUSTED_DICT_FILES: ReadonlySet<string> = new Set([
@@ -61,6 +62,10 @@ const MONEY_FORMATTERS: ReadonlySet<string> = new Set([
   'formatPct',
   'formatWanFromCents',
   'formatWanOrMissing',
+  'formatCents',
+  'formatBps',
+  'formatCentsBig',
+  'formatBpsBig',
 ])
 
 const ERROR_CTORS: ReadonlySet<string> = new Set([
@@ -78,7 +83,7 @@ const APPROVED_SANITIZERS: ReadonlySet<string> = new Set([
   'maskSecret',
 ])
 
-const MONEY_IDENT_RE = /(?:Cents|Bps|Margin|Profit|Gap|Delta|Amount|Overdue|Received|Due|Days|Price)\b/
+const MONEY_IDENT_RE = /(?:Cents|Bps|Margin|Profit|Gap|Delta|Amount|Overdue|Received|Due|Days|daysLeft|Qty|Years|Price|daysBetween)\b/
 const RAW_ARG_IDENT_RE = /(?:raw|arg|value|cred|token|secret|key|header|url|input|entry|flag)/i
 const SAFE_META_PROP_RE = /^(?:length|size|code|type|kind|line|column|index|count)$/
 const ALLOW_DIRECTIVE_RE = /\ballow-([a-z0-9-]+)\s*:(.*)$/
@@ -265,37 +270,103 @@ function isJsonStringifyCall(expr: ts.Expression, jsonStringVars: ReadonlySet<st
   return false
 }
 
-function isZeroLiteral(expr: ts.Expression): boolean {
+function isZeroLiteral(expr: ts.Expression, zeroVars: ReadonlySet<string> = new Set()): boolean {
   const node = unwrap(expr)
   if (ts.isNumericLiteral(node)) return Number(node.text) === 0
   if (ts.isBigIntLiteral(node)) return node.text === '0n' || node.text === '0'
+  if (ts.isIdentifier(node) && zeroVars.has(node.text)) return true
   if (ts.isPrefixUnaryExpression(node) && (node.operator === ts.SyntaxKind.MinusToken || node.operator === ts.SyntaxKind.PlusToken)) {
-    return isZeroLiteral(node.operand)
+    return isZeroLiteral(node.operand, zeroVars)
   }
   return false
 }
 
-function isNullishZeroCoercion(expr: ts.Expression): ts.Expression | null {
+function isNullOrUndefinedLiteral(expr: ts.Expression): boolean {
+  const node = unwrap(expr)
+  return node.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(node) && node.text === 'undefined')
+}
+
+function isNullishCheckExpr(expr: ts.Expression, negated: boolean): boolean {
+  const node = unwrap(expr)
+  if (!ts.isBinaryExpression(node)) return false
+  const op = node.operatorToken.kind
+  if (op === ts.SyntaxKind.BarBarToken) {
+    return !negated && isNullishCheckExpr(node.left, false) && isNullishCheckExpr(node.right, false)
+  }
+  if (op === ts.SyntaxKind.AmpersandAmpersandToken) {
+    return negated && isNullishCheckExpr(node.left, true) && isNullishCheckExpr(node.right, true)
+  }
+  const hasNullishSide = isNullOrUndefinedLiteral(node.left) || isNullOrUndefinedLiteral(node.right)
+  if (!hasNullishSide) return false
+  if (negated) {
+    return op === ts.SyntaxKind.ExclamationEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken
+  }
+  return op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsEqualsToken
+}
+
+function isNumericGuardExpr(expr: ts.Expression): { readonly matchesWhenTrue: boolean } | null {
+  const node = unwrap(expr)
+  if (ts.isCallExpression(node)) {
+    const callee = unwrap(node.expression)
+    if (
+      ts.isPropertyAccessExpression(callee)
+      && ts.isIdentifier(callee.expression)
+      && callee.expression.text === 'Number'
+      && (callee.name.text === 'isFinite' || callee.name.text === 'isInteger' || callee.name.text === 'isSafeInteger')
+    ) {
+      return { matchesWhenTrue: true }
+    }
+  }
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    const inner = isNumericGuardExpr(node.operand)
+    if (inner) return { matchesWhenTrue: !inner.matchesWhenTrue }
+  }
+  if (ts.isBinaryExpression(node)) {
+    const op = node.operatorToken.kind
+    const isEq = op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsToken
+    const isNeq = op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken
+    if (isEq || isNeq) {
+      const checkSide = (a: ts.Expression, b: ts.Expression): boolean => {
+        const ua = unwrap(a)
+        const ub = unwrap(b)
+        return ts.isTypeOfExpression(ua)
+          && ts.isStringLiteral(ub)
+          && (ub.text === 'number' || ub.text === 'bigint')
+      }
+      if (checkSide(node.left, node.right) || checkSide(node.right, node.left)) {
+        return { matchesWhenTrue: isEq }
+      }
+    }
+  }
+  return null
+}
+
+function isNullishZeroCoercion(expr: ts.Expression, zeroVars: ReadonlySet<string> = new Set()): ts.Expression | null {
   const node = unwrap(expr)
   if (
     ts.isBinaryExpression(node)
-    && (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || node.operatorToken.kind === ts.SyntaxKind.BarBarToken)
-    && isZeroLiteral(node.right)
+    && (
+      node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
+      || node.operatorToken.kind === ts.SyntaxKind.BarBarToken
+      || node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionEqualsToken
+      || node.operatorToken.kind === ts.SyntaxKind.BarBarEqualsToken
+    )
+    && isZeroLiteral(node.right, zeroVars)
   ) {
     return node
   }
   if (ts.isConditionalExpression(node)) {
     const cond = unwrap(node.condition)
-    if (
-      ts.isBinaryExpression(cond)
-      && (
-        cond.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken
-        || cond.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken
-      )
-      && (cond.right.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(cond.right) && cond.right.text === 'undefined'))
-      && isZeroLiteral(node.whenTrue)
-    ) {
+    if (isNullishCheckExpr(cond, false) && isZeroLiteral(node.whenTrue, zeroVars)) {
       return node
+    }
+    if (isNullishCheckExpr(cond, true) && isZeroLiteral(node.whenFalse, zeroVars)) {
+      return node
+    }
+    const guard = isNumericGuardExpr(cond)
+    if (guard) {
+      if (guard.matchesWhenTrue && isZeroLiteral(node.whenFalse, zeroVars)) return node
+      if (!guard.matchesWhenTrue && isZeroLiteral(node.whenTrue, zeroVars)) return node
     }
   }
   return null
@@ -356,14 +427,20 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
   let fsImportLine = 0
   let hasSafePathImport = false
   const jsonStringVars = new Set<string>()
+  const zeroVars = new Set<string>()
   const plainObjVars = new Map<string, number>()
   const flaggedPlainDictVars = new Set<string>()
   const flaggedCoercions = new Set<ts.Node>()
 
-  // Pre-pass for single-file aliases used by JSON.stringify equality & plain object tracking
+  // Pre-pass for single-file aliases used by JSON.stringify equality, const-zero fallback, & plain object tracking
   const preVisit = (node: ts.Node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       const init = unwrap(node.initializer)
+      const isConstDecl = ts.isVariableDeclarationList(node.parent)
+        && (node.parent.flags & ts.NodeFlags.Const) !== 0
+      if (isConstDecl && isZeroLiteral(init, zeroVars)) {
+        zeroVars.add(node.name.text)
+      }
       if (isJsonStringifyCall(init, jsonStringVars)) {
         jsonStringVars.add(node.name.text)
       }
@@ -485,7 +562,7 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
         const fmtName = isMoneyFormatterCallee(node.expression)
         if (fmtName !== null) {
           for (const arg of node.arguments) {
-            const coerced = isNullishZeroCoercion(arg)
+            const coerced = isNullishZeroCoercion(arg, zeroVars)
             if (coerced !== null && !flaggedCoercions.has(coerced)) {
               flaggedCoercions.add(coerced)
               findings.push({
@@ -500,7 +577,7 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
         }
       }
       if (ts.isExpression(node) && !flaggedCoercions.has(node)) {
-        const coerced = isNullishZeroCoercion(node)
+        const coerced = isNullishZeroCoercion(node, zeroVars)
         if (coerced !== null && !flaggedCoercions.has(coerced)) {
           const leftText = ts.isBinaryExpression(coerced)
             ? coerced.left.getText(sf)
@@ -643,7 +720,10 @@ export function verifyCodeInvariants(
   for (const file of collectTargetFiles(root)) {
     const rel = relative(root, file).replaceAll('\\', '/')
     const source = readFileSync(file, 'utf8')
-    const sf = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const scriptKind = /\.(?:tsx|jsx)$/i.test(rel)
+      ? ts.ScriptKind.TSX
+      : ts.ScriptKind.TS
+    const sf = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, scriptKind)
     const exempt = parseExemptions(sf, rel, source, today, problems)
     const findings: Finding[] = []
     scanFile(sf, rel, findings)
@@ -660,8 +740,14 @@ export function verifyCodeInvariants(
 
   if (ratchet !== null) {
     for (const ruleId of INVARIANT_RULE_IDS) {
-      if (ZERO_TOLERANCE_RULES.has(ruleId)) continue
       const ceilings = ratchet.rules[ruleId] ?? {}
+      if (ZERO_TOLERANCE_RULES.has(ruleId)) {
+        const keys = Object.keys(ceilings)
+        if (keys.length > 0) {
+          problems.push(`${RATCHET_REL}: [${ruleId}] 零容忍规则禁止保留非空棘轮条目（发现 ${keys.length} 项） — ${RULE_GUIDANCE[ruleId]}`)
+        }
+        continue
+      }
       const actualMap = byFile[ruleId]
       for (const [file, actual] of Object.entries(actualMap)) {
         const limit = Object.hasOwn(ceilings, file) ? ceilings[file] : 0

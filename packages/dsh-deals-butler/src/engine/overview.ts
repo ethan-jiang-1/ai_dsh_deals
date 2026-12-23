@@ -4,6 +4,7 @@ import { tableEvidence, snapshotEvidence } from './evidence.ts'
 import { formatCents, mulDivRound, parseMoneyToCents } from './money.ts'
 import { dedupeById, parseOpportunityRecord } from './records.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
+import { compareNullableNumericDesc } from './schema-boundary.ts'
 
 function unknown(item: any, reason: any, needed = '') {
   return { item, reason, needed }
@@ -97,7 +98,8 @@ function parseReceivables(table: any, contractsTable: any, quarter: any, asOf: a
     evidence.push(rowEvidence)
     const contractId = typeof record.fields.contractId === 'string' ? record.fields.contractId.trim() : ''
     const customer = contractId !== '' ? (contractCustomerById.get(contractId) ?? contractId) : '未关联客户'
-    const overdueDays = overdue ? (daysBetween(record.fields.dueDate, asOf) ?? 0) : 0
+    const rawOverdueDays = overdue ? daysBetween(record.fields.dueDate, asOf) : 0
+    const overdueDays = rawOverdueDays === null ? null : rawOverdueDays
     items.push({
       contractId: contractId || null,
       customer,
@@ -213,9 +215,13 @@ function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapsh
     }
   }
   changes.sort((a, b) => {
-    const aWeight = a.field === '金额' ? Math.abs(a.deltaCents ?? 0) : 0
-    const bWeight = b.field === '金额' ? Math.abs(b.deltaCents ?? 0) : 0
-    return bWeight - aWeight || a.opportunityId.localeCompare(b.opportunityId) || a.field.localeCompare(b.field)
+    const aWeight = a.field === '金额' && typeof a.deltaCents === 'number' && Number.isFinite(a.deltaCents)
+      ? Math.abs(a.deltaCents)
+      : null
+    const bWeight = b.field === '金额' && typeof b.deltaCents === 'number' && Number.isFinite(b.deltaCents)
+      ? Math.abs(b.deltaCents)
+      : null
+    return compareNullableNumericDesc(aWeight, bWeight) || a.opportunityId.localeCompare(b.opportunityId) || a.field.localeCompare(b.field)
   })
   if (comparedCount === 0) {
     unknowns.push(unknown('周环比', `基线快照 ${snapshot.file} 与当前商机表没有可比较的商机（0 单），无法判断金额与阶段是否变化`, '核对快照与商机表是否同一批商机'))

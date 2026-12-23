@@ -20,6 +20,7 @@ import {
   type QuoteRules,
 } from '../engine/quote-core.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
+import { compareNullableNumericDesc } from '../engine/schema-boundary.ts'
 
 export type LedgerSourceKind = 'local' | 'office' | 'crm' | 'finance' | 'mail' | 'custom'
 export type LedgerSourceStatus = 'ok' | 'demo' | 'lag' | 'expired' | 'offline' | 'missing' | 'error'
@@ -301,13 +302,15 @@ export function buildLedgerSources(
       if (sk?.file) skippedSet.add(String(sk.file))
     }
   }
-  const lagDays = Number(snapshot?.freshness?.lagDays ?? 0)
+  const rawLag = snapshot?.freshness?.lagDays
+  const lagDays = typeof rawLag === 'number' && Number.isFinite(rawLag) ? rawLag : null
+  const isLagging = lagDays !== null && lagDays > 0
   const errMsg = snapshotError
     ? (typeof snapshotError === 'string' ? snapshotError : String(snapshotError?.message ?? '')).trim()
     : ''
   const status: LedgerSourceStatus = snapshotError
     ? 'error'
-    : lagDays > 0
+    : isLagging
       ? 'lag'
       : snapshot.demo
         ? 'demo'
@@ -319,7 +322,7 @@ export function buildLedgerSources(
   const failPrefix = tr(t, 'dockStatusRefreshFailPrefix', '刷新失败')
   const detail = snapshotError
     ? (errMsg ? `${failPrefix} · ${errMsg.slice(0, 28)}` : tr(t, 'dockStatusRefreshFail', '刷新失败 · 沿用旧账'))
-    : lagDays > 0
+    : isLagging
       ? (snapshot.demo
         ? `${demoLbl} · ${lagLbl} ${lagDays} ${daysUnit}`
         : `${lagLbl} ${lagDays} ${daysUnit} · ${String(snapshot.asOf ?? '').slice(5)}`)
@@ -438,7 +441,7 @@ export function buildHeroDecisionCards(
 
   // 2. Highest-amount flagged deal
   const attention: any[] = Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
-  const topDeal = [...attention].sort((a, b) => Number(b?.amountCents ?? 0) - Number(a?.amountCents ?? 0))[0]
+  const topDeal = [...attention].sort((a, b) => compareNullableNumericDesc(a?.amountCents, b?.amountCents))[0]
   if (topDeal?.opportunityId) {
     const riskCount = Array.isArray(topDeal.risks)
       ? topDeal.risks.filter((r: any) => r?.state === '已发现').length
@@ -473,7 +476,7 @@ export function buildHeroDecisionCards(
     : []
   const overdueItems = collectionItems
     .filter((item) => item?.overdue === true)
-    .sort((a, b) => Number(b?.outstandingCents ?? 0) - Number(a?.outstandingCents ?? 0))
+    .sort((a, b) => compareNullableNumericDesc(a?.outstandingCents, b?.outstandingCents))
   const topOverdue = overdueItems[0]
   if (topOverdue) {
     const shortName = String(topOverdue.customer || topOverdue.contractId || 'AR').slice(0, 10)

@@ -6,7 +6,7 @@
   "type": "module",
   "packageManager": "pnpm@11.28.5",
   "scripts": {
-    "build": "node tools/build-plugin.ts && tsc -p probes/harness-preset-probe/tsconfig.build.json && tsc -p probes/schedule-probe/tsconfig.build.json",
+    "build": "node tools/build-plugin.ts && tsc -p probes/harness-preset-probe/tsconfig.build.json && tsc -p probes/schedule-probe/tsconfig.build.json && tsc -p probes/l4-session-probe/tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm build && node tools/run-tests.ts",
     "test:raw": "pnpm build && node --test \"tests/**/*.test.ts\"",
@@ -36,6 +36,7 @@
     "probe:dsh-contract": "pnpm build && node probes/dsh-contract-smoke.ts",
     "probe:ledger-refresh": "pnpm build && node probes/ledger-quick-refresh.ts",
     "probe:l4": "pnpm build && node probes/l4-transcript-probe.ts",
+    "probe:l4:live": "pnpm build && node probes/l4-live-runner.ts",
     "check": "pnpm typecheck && pnpm test && pnpm verify && pnpm gate:negative",
     "check:runtime": "pnpm probe:dsh-contract && pnpm probe:harness && pnpm probe:page && pnpm probe:page:states && pnpm probe:v2 && pnpm probe:overlay && pnpm probe:schedule && pnpm probe:ledger-refresh",
     "probe:dist": "pnpm build:dist && node probes/dist-smoke.ts",

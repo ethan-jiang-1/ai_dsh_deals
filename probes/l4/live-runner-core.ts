@@ -1,0 +1,345 @@
+/**
+ * Pure helpers for the opt-in live L4 runner (`probes/l4-live-runner.ts`).
+ * Strictly zero explicit `any` and zero external dependencies.
+ */
+import { lstatSync, readdirSync } from 'node:fs'
+import { basename, join, relative } from 'node:path'
+import { redactErrorText } from '../../packages/dsh-deals-butler/src/engine/schema-boundary.ts'
+import { computePassAllK } from './blind-ab-protocol.ts'
+import { SCENARIO_IDS, type GradeResult, type ScenarioId } from './organic-scenarios.ts'
+import { parseSessionLogFile, type ParsedTranscript } from './transcript-probe.ts'
+
+const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--timeout-ms', '--out'])
+const KNOWN_BOOL_FLAGS = new Set(['--inherit-default-model', '--keep', '--dry-run'])
+const SKIPPED_SCAN_DIRS = new Set(['profiles', 'node_modules'])
+
+export interface LiveRunnerOptions {
+  readonly trials: number
+  readonly scenarios: readonly ScenarioId[]
+  readonly inheritDefaultModel: boolean
+  readonly timeoutMs: number
+  readonly outPath: string | null
+  readonly keep: boolean
+  readonly dryRun: boolean
+}
+
+export interface LiveRunTrialRecord {
+  readonly runKey: string
+  readonly scenarioId: ScenarioId
+  readonly trial: number
+  readonly sessionId: string | null
+  readonly stopReason: string
+  readonly pendingInput: readonly string[]
+  readonly durationMs: number
+  readonly ok: boolean
+  readonly observedTools: readonly string[]
+  readonly reasons: readonly string[]
+  readonly logPath: string | null
+  readonly error: string | null
+}
+
+export interface ScenarioAggregate {
+  readonly scenarioId: ScenarioId
+  readonly trials: number
+  readonly passed: number
+  readonly passRate: number
+  readonly passAllK: number
+  readonly inputRequiredCount: number
+  readonly timeoutCount: number
+  readonly errorCount: number
+  readonly failureReasons: readonly string[]
+}
+
+export interface BaselineReportMeta {
+  readonly generatedAt: string
+  readonly asOf: string
+  readonly provider: string | null
+  readonly model: string | null
+  readonly trialsPerScenario: number
+  readonly timeoutMs: number
+}
+
+export interface BaselineReport {
+  readonly schema: 1
+  readonly meta: BaselineReportMeta
+  readonly summary: {
+    readonly scenarioCount: number
+    readonly totalRuns: number
+    readonly passedRuns: number
+    readonly overallPassRate: number
+    readonly passAllKScenarios: number
+    readonly passAllKRate: number
+    readonly inputRequiredCount: number
+    readonly timeoutCount: number
+    readonly errorCount: number
+  }
+  readonly scenarios: readonly ScenarioAggregate[]
+  readonly runs: readonly LiveRunTrialRecord[]
+}
+
+function isScenarioId(raw: string): raw is ScenarioId {
+  return (SCENARIO_IDS as readonly string[]).includes(raw)
+}
+
+function parsePositiveInt(raw: string, flag: string, min: number): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`${flag} must be a positive integer >= ${min} (got "${raw}")`)
+  }
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new Error(`${flag} must be an integer >= ${min} (got "${raw}")`)
+  }
+  return value
+}
+
+export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions {
+  const seen = new Set<string>()
+  const values = new Map<string, string>()
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i]
+    if (KNOWN_BOOL_FLAGS.has(token)) {
+      if (seen.has(token)) throw new Error(`duplicate flag: ${token}`)
+      seen.add(token)
+      continue
+    }
+    if (!KNOWN_VALUE_FLAGS.has(token)) {
+      throw new Error(`unknown flag: ${token}`)
+    }
+    if (seen.has(token)) throw new Error(`duplicate flag: ${token}`)
+    const next = argv[i + 1]
+    if (next === undefined || next.startsWith('--')) {
+      throw new Error(`flag ${token} requires a non-flag value`)
+    }
+    seen.add(token)
+    values.set(token, next)
+    i += 1
+  }
+
+  const trials = values.has('--trials')
+    ? parsePositiveInt(values.get('--trials')!, '--trials', 2)
+    : 2
+  const timeoutMs = values.has('--timeout-ms')
+    ? parsePositiveInt(values.get('--timeout-ms')!, '--timeout-ms', 1000)
+    : 120_000
+
+  let scenarios: ScenarioId[] = [...SCENARIO_IDS]
+  if (values.has('--scenarios')) {
+    const rawCsv = values.get('--scenarios')!.trim()
+    if (rawCsv === '') throw new Error('--scenarios must not be empty')
+    const parsed: ScenarioId[] = []
+    const unique = new Set<string>()
+    for (const part of rawCsv.split(',')) {
+      const id = part.trim()
+      if (!isScenarioId(id)) {
+        throw new Error(`invalid scenario "${id}" (expected ${SCENARIO_IDS.join('|')})`)
+      }
+      if (!unique.has(id)) {
+        unique.add(id)
+        parsed.push(id)
+      }
+    }
+    scenarios = parsed
+  }
+
+  const outPath = values.has('--out') ? values.get('--out')!.trim() : null
+  if (outPath === '') throw new Error('--out must be a non-empty path')
+
+  const inheritDefaultModel = seen.has('--inherit-default-model')
+  const dryRun = seen.has('--dry-run')
+  const keep = seen.has('--keep')
+
+  if (!dryRun && !inheritDefaultModel) {
+    throw new Error('live online runs require explicit --inherit-default-model (or pass --dry-run to validate workspaces offline)')
+  }
+
+  return {
+    trials,
+    scenarios,
+    inheritDefaultModel,
+    timeoutMs,
+    outPath,
+    keep,
+    dryRun,
+  }
+}
+
+export function findPersistedSessionLog(
+  dshHome: string,
+  sessionId: string,
+): { readonly logPath: string; readonly transcript: ParsedTranscript } {
+  const cleanId = sessionId.trim()
+  if (cleanId === '') throw new Error('sessionId must be non-empty')
+
+  const matches: Array<{ logPath: string; transcript: ParsedTranscript }> = []
+  const stack: string[] = [dshHome]
+  while (stack.length > 0) {
+    const dir = stack.pop()!
+    const rootStat = lstatSync(dir)
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) continue
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      const stat = lstatSync(full)
+      if (stat.isSymbolicLink()) {
+        if (entry.name.endsWith('.jsonl') || entry.name.endsWith('.jsonl.zstd')) {
+          throw new Error(`symlinked session log refused inside DSH_HOME: ${relative(dshHome, full)}`)
+        }
+        continue
+      }
+      if (stat.isDirectory()) {
+        if (dir === dshHome && SKIPPED_SCAN_DIRS.has(entry.name)) continue
+        if (SKIPPED_SCAN_DIRS.has(entry.name) && entry.name === 'node_modules') continue
+        stack.push(full)
+        continue
+      }
+      if (!stat.isFile()) continue
+      if (!entry.name.endsWith('.jsonl') && !entry.name.endsWith('.jsonl.zstd')) continue
+      try {
+        const transcript = parseSessionLogFile(full, dshHome)
+        if (transcript.header.id === cleanId) {
+          matches.push({ logPath: full, transcript })
+        }
+      } catch (err) {
+        // Unrelated/in-flight log files outside this session are ignored unless
+        // a path segment itself matches our requested sessionId.
+        const relSegments = relative(dshHome, full).split(/[\\/]/)
+        const leaf = basename(full)
+        const matchesSegment = relSegments.includes(cleanId)
+          || leaf === `${cleanId}.jsonl`
+          || leaf === `${cleanId}.jsonl.zstd`
+        if (matchesSegment) {
+          const detail = err instanceof Error ? err.message : String(err)
+          throw new Error(`matching session log for ${cleanId} failed strict v4 parse: ${relative(dshHome, full)} (${detail})`)
+        }
+      }
+    }
+  }
+
+  if (matches.length === 0) {
+    throw new Error(`no persisted v4 session log found for sessionId "${cleanId}" under DSH_HOME`)
+  }
+  if (matches.length > 1) {
+    throw new Error(`multiple conflicting v4 session logs found for sessionId "${cleanId}": ${matches.map((m) => relative(dshHome, m.logPath)).join(', ')}`)
+  }
+  return matches[0]
+}
+
+export function redactForReport(text: string): string {
+  return redactErrorText(text)
+    .replace(/token=[^\s&"']+/gi, 'token=<redacted>')
+    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi, '<redacted-pem>')
+    .replace(/\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL)|api_key|password|secret|token)\s*=\s*[^\s&"']+/gi, '$1=<redacted>')
+}
+
+export function gradeToTrialRecord(
+  meta: {
+    readonly runKey: string
+    readonly scenarioId: ScenarioId
+    readonly trial: number
+    readonly sessionId: string | null
+    readonly stopReason: string
+    readonly pendingInput: readonly string[]
+    readonly durationMs: number
+    readonly logPath: string | null
+  },
+  grade: GradeResult,
+): LiveRunTrialRecord {
+  const stopOk = meta.stopReason === 'idle'
+  const combinedReasons = stopOk
+    ? grade.reasons
+    : [`turn stopped with reason=${meta.stopReason}`, ...grade.reasons]
+  return {
+    runKey: meta.runKey,
+    scenarioId: meta.scenarioId,
+    trial: meta.trial,
+    sessionId: meta.sessionId,
+    stopReason: meta.stopReason,
+    pendingInput: meta.pendingInput.map(redactForReport),
+    durationMs: meta.durationMs,
+    ok: stopOk && grade.ok,
+    observedTools: grade.observedTools.map(redactForReport),
+    reasons: combinedReasons.map(redactForReport),
+    logPath: meta.logPath,
+    error: null,
+  }
+}
+
+export function aggregateBaselineReport(
+  records: readonly LiveRunTrialRecord[],
+  meta: BaselineReportMeta,
+): BaselineReport {
+  const sanitizedRuns: LiveRunTrialRecord[] = records.map((r) => ({
+    ...r,
+    pendingInput: r.pendingInput.map(redactForReport),
+    observedTools: r.observedTools.map(redactForReport),
+    reasons: r.reasons.map(redactForReport),
+    error: r.error === null ? null : redactForReport(r.error),
+  }))
+
+  const grouped = new Map<ScenarioId, LiveRunTrialRecord[]>()
+  for (const run of sanitizedRuns) {
+    const list = grouped.get(run.scenarioId)
+    if (list) list.push(run)
+    else grouped.set(run.scenarioId, [run])
+  }
+
+  const scenarios: ScenarioAggregate[] = []
+  let totalRuns = 0
+  let passedRuns = 0
+  let passAllKScenarios = 0
+  let inputRequiredCount = 0
+  let timeoutCount = 0
+  let errorCount = 0
+
+  for (const id of SCENARIO_IDS) {
+    const list = grouped.get(id)
+    if (!list || list.length === 0) continue
+    const outcomes = list.map((r) => r.ok)
+    const passed = outcomes.filter(Boolean).length
+    const passAllK = outcomes.length >= 2 ? computePassAllK(outcomes) : (outcomes[0] ? 1 : 0)
+    const scInputReq = list.filter((r) => r.stopReason === 'input-required').length
+    const scTimeout = list.filter((r) => r.stopReason === 'timeout').length
+    const scErr = list.filter((r) => r.stopReason === 'error' || r.error !== null).length
+    const reasons = [...new Set(list.flatMap((r) => (r.error ? [r.error, ...r.reasons] : r.reasons)))]
+
+    totalRuns += list.length
+    passedRuns += passed
+    passAllKScenarios += passAllK
+    inputRequiredCount += scInputReq
+    timeoutCount += scTimeout
+    errorCount += scErr
+
+    scenarios.push({
+      scenarioId: id,
+      trials: list.length,
+      passed,
+      passRate: Number((passed / list.length).toFixed(4)),
+      passAllK,
+      inputRequiredCount: scInputReq,
+      timeoutCount: scTimeout,
+      errorCount: scErr,
+      failureReasons: reasons,
+    })
+  }
+
+  return {
+    schema: 1,
+    meta: {
+      ...meta,
+      provider: meta.provider === null ? null : redactForReport(meta.provider),
+      model: meta.model === null ? null : redactForReport(meta.model),
+    },
+    summary: {
+      scenarioCount: scenarios.length,
+      totalRuns,
+      passedRuns,
+      overallPassRate: totalRuns === 0 ? 0 : Number((passedRuns / totalRuns).toFixed(4)),
+      passAllKScenarios,
+      passAllKRate: scenarios.length === 0 ? 0 : Number((passAllKScenarios / scenarios.length).toFixed(4)),
+      inputRequiredCount,
+      timeoutCount,
+      errorCount,
+    },
+    scenarios,
+    runs: sanitizedRuns,
+  }
+}

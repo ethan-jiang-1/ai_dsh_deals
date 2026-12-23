@@ -221,7 +221,13 @@ async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, s
       evidence: [promiseCheck.evidence, factCheck.evidence],
     })
   }
-  const days = daysBetween(promise.date, asOf) ?? 0
+  const days = daysBetween(promise.date, asOf)
+  if (days === null) {
+    return risk('promiseBubble', '待核实', `最新销售承诺日期（${promise.date}）或基准日（${asOf}）无法计算间隔天数。`, {
+      confidence: '缺失',
+      evidence: [promiseCheck.evidence],
+    })
+  }
   const detail = `最新销售承诺在 ${promise.date}（「${promise.content || promise.excerpt.slice(0, 40)}」），之后未见事实进展；距 ${asOf} 已 ${days} 天（阈值 ${rules.risk.promiseBubbleDays} 天）。`
   if (days >= rules.risk.promiseBubbleDays) {
     return risk('promiseBubble', '已发现', detail, {

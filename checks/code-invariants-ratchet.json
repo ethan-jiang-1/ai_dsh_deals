@@ -13,7 +13,6 @@
       "packages/dsh-deals-butler/src/client/config-bay-view.ts": 23,
       "packages/dsh-deals-butler/src/client/config-hub-view.ts": 10,
       "packages/dsh-deals-butler/src/client/connector-intake-view.ts": 8,
-      "packages/dsh-deals-butler/src/client/connector-model.ts": 25,
       "packages/dsh-deals-butler/src/client/customization-view.ts": 22,
       "packages/dsh-deals-butler/src/client/deal-canvas-view.ts": 6,
       "packages/dsh-deals-butler/src/client/evidence-workbench.ts": 31,
@@ -49,11 +48,6 @@
       "packages/dsh-deals-butler/src/engine/table-specs.ts": 4,
       "packages/dsh-deals-butler/src/engine/values.ts": 2,
       "packages/dsh-deals-butler/src/engine/xlsx.ts": 38,
-      "packages/dsh-deals-butler/src/host/index.ts": 28,
-      "packages/dsh-deals-butler/src/tools/index.ts": 1,
-      "packages/dsh-deals-butler/src/tools/presentation-meta.ts": 17,
-      "packages/dsh-deals-butler/src/tools/render.ts": 46,
-      "packages/dsh-deals-butler/src/tools/tooling.ts": 30,
       "tools/bugs.ts": 29,
       "tools/build-dist.ts": 13,
       "tools/harness.ts": 5,
@@ -61,17 +55,7 @@
       "tools/test-telemetry-reporter.ts": 1
     },
     "no-raw-fs-without-containment": {},
-    "no-nullable-money-coercion": {
-      "packages/dsh-deals-butler/src/client/cockpit-seams.ts": 5,
-      "packages/dsh-deals-butler/src/client/connector-model.ts": 1,
-      "packages/dsh-deals-butler/src/client/deal-canvas-view.ts": 12,
-      "packages/dsh-deals-butler/src/client/sandbox-view.ts": 1,
-      "packages/dsh-deals-butler/src/client/session-bridge.ts": 1,
-      "packages/dsh-deals-butler/src/engine/deal-economics-core.ts": 1,
-      "packages/dsh-deals-butler/src/engine/home.ts": 2,
-      "packages/dsh-deals-butler/src/engine/overview.ts": 2,
-      "packages/dsh-deals-butler/src/tools/render.ts": 9
-    },
+    "no-nullable-money-coercion": {},
     "no-plain-object-untrusted-dict": {},
     "no-raw-arg-in-error": {}
   }

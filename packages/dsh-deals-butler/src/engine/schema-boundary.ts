@@ -137,3 +137,20 @@ export function redactErrorText(message: string, rawValues?: readonly unknown[])
 export function createSafeError(message: string, rawValues?: readonly unknown[]): Error {
   return new Error(redactErrorText(message, rawValues))
 }
+
+/**
+ * Descending comparator for nullable numeric values (e.g. cents/bps).
+ * Finite numbers always sort before missing/null/undefined/NaN entries so
+ * negative values never sink beneath absent rows.
+ */
+export function compareNullableNumericDesc(
+  a: number | null | undefined,
+  b: number | null | undefined,
+): number {
+  const aValid = typeof a === 'number' && Number.isFinite(a)
+  const bValid = typeof b === 'number' && Number.isFinite(b)
+  if (aValid && bValid) return b - a
+  if (aValid) return -1
+  if (bValid) return 1
+  return 0
+}

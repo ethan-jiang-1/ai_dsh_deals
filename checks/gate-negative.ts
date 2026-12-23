@@ -392,6 +392,13 @@ try {
     ['checks/verify.ts'],
     'no-json-stringify-equality',
   )
+  expectFailure(
+    'code-invariants 零容忍拦截可空金额 ?? 0 强转',
+    'packages/dsh-deals-butler/src/engine/money.ts',
+    (text: string) => `${text}\nexport const badNullMoney = (amountCents: number | null) => amountCents ?? 0\n`,
+    ['checks/verify.ts'],
+    'no-nullable-money-coercion',
+  )
   const rogueFsFile = join(copy, 'packages', 'dsh-deals-butler', 'src', 'engine', 'tmp-raw-fs.ts')
   writeFileSync(rogueFsFile, "import { readFileSync } from 'node:fs'\nexport const r = (p: string) => readFileSync(p, 'utf8')\n")
   try {

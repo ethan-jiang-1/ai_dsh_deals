@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { confineToDirectory } from '../engine/safe-path.ts'
 import { loadHybridIntakeConfig } from '../engine/data.ts'
@@ -28,13 +29,87 @@ const EVIDENCE_PATH = '/deals-butler/evidence'
 export const name = 'deals-butler'
 export const inject = ['webServer']
 
+export interface HostPluginConfig {
+  readonly dataDir?: string
+  readonly demo?: boolean
+  readonly standaloneShell?: boolean
+  readonly readonlyGuardPolicy?: unknown
+}
+
+interface HostPeerLike {
+  readonly principal?: { readonly kind?: string }
+}
+
+interface HostWebRoute {
+  readonly kind: 'exact'
+  readonly path: string
+  readonly auth: 'required'
+  readonly resource: (request: Request, peer: HostPeerLike | undefined) => Promise<Response>
+}
+
+interface ProjectionRegistrationDef {
+  readonly key: 'dealsMatter' | 'dealsCanvas'
+  readonly stateVersion: number
+  readonly stateSchema: unknown
+  readonly init: () => unknown
+  readonly apply: (state: unknown, event: unknown) => unknown
+  readonly wire: {
+    readonly viewSchema: unknown
+    readonly view: (state: unknown) => unknown
+    readonly summary: boolean
+  }
+}
+
+interface HostLoggerLike {
+  warn?: (message: string) => void
+}
+
+interface ProjectionHandleLike {
+  dispose?: () => unknown
+}
+
+interface ProjectionServiceLike {
+  register?: (definition: ProjectionRegistrationDef) => unknown
+}
+
+interface HostContextLike {
+  readonly logger?: HostLoggerLike
+  readonly webServer: {
+    register: (route: HostWebRoute) => () => void
+  }
+  readonly sessionProjections?: ProjectionServiceLike
+  on?: (
+    event: 'webserver/request',
+    listener: (request: IncomingMessage, response: ServerResponse, next: () => Promise<void>) => Promise<void>,
+    options?: { readonly prepend?: boolean },
+  ) => unknown
+  effect?: (fn: () => unknown, label?: string) => unknown
+  inject?: (services: string[], callback: (ctx: HostContextLike) => unknown) => unknown
+}
+
+interface SourceEntryLike {
+  readonly kind?: string
+  readonly file?: unknown
+  readonly origin?: string
+}
+
+interface SkippedEntryLike {
+  readonly file?: unknown
+  readonly reason?: unknown
+}
+
+interface SnapshotSectionLike {
+  readonly sources?: {
+    readonly read?: readonly SourceEntryLike[]
+    readonly skipped?: readonly SkippedEntryLike[]
+  }
+}
+
 /**
  * Resolve the one data folder the owner-only home panel reads. Delegates to
  * `resolveDefaultDataDir` so Host and Tools share a single source of truth.
- *
- * @param {{ dataDir?: string } | undefined} config
  */
-export function resolveDataDir(config: any) {
+export function resolveDataDir(config?: HostPluginConfig) {
   return resolveDefaultDataDir(config)
 }
 
@@ -42,10 +117,8 @@ export function resolveDataDir(config: any) {
  * Demo is a fact supplied by the owner's config or the process environment,
  * never inferred from the data path. The harness start command sets
  * DEALS_DEMO=1 only when it defaults DEALS_DATA_DIR to the repository demo.
- *
- * @param {{ demo?: boolean } | undefined} config
  */
-export function resolveDemo(config: any) {
+export function resolveDemo(config?: HostPluginConfig) {
   if (typeof config?.demo === 'boolean') return config.demo
   const env = typeof process.env.DEALS_DEMO === 'string' ? process.env.DEALS_DEMO.trim().toLowerCase() : ''
   return ['1', 'true', 'yes', 'on'].includes(env)
@@ -55,7 +128,7 @@ export function resolveDemo(config: any) {
  * Determine whether this Host runs inside the dedicated standalone 生意管家
  * shell or inside a shared DSH profile. Never inferred from dataDir.
  */
-export function resolveShellMode(config: any): 'standalone' | 'shared' {
+export function resolveShellMode(config?: HostPluginConfig): 'standalone' | 'shared' {
   if (typeof config?.standaloneShell === 'boolean') {
     return config.standaloneShell ? 'standalone' : 'shared'
   }
@@ -65,7 +138,7 @@ export function resolveShellMode(config: any): 'standalone' | 'shared' {
   return ['1', 'true', 'yes', 'on'].includes(env) ? 'standalone' : 'shared'
 }
 
-function jsonResponse(payload: any, status = 200) {
+function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
@@ -75,7 +148,7 @@ function jsonResponse(payload: any, status = 200) {
   })
 }
 
-function reportProjectionFailure(ctx: any, key: string, phase: 'registration' | 'disposal', error: unknown): void {
+function reportProjectionFailure(ctx: HostContextLike | undefined, key: string, phase: 'registration' | 'disposal', error: unknown): void {
   const detail = error instanceof Error ? error.message : String(error)
   const message = `deals-butler: ${key} projection ${phase} failed: ${detail}`
   if (typeof ctx?.logger?.warn === 'function') {
@@ -88,18 +161,22 @@ function reportProjectionFailure(ctx: any, key: string, phase: 'registration' | 
 /**
  * Host half: one owner-only, read-only full-snapshot resource for the home
  * panel. It does not accept a path from the request and never writes data.
- *
- * @param {any} ctx
- * @param {{ dataDir?: string }} [config]
  */
-export function apply(ctx: any, config = {}) {
+export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
+  const registerEffect = (fn: () => unknown, label: string) => {
+    if (typeof ctx.effect === 'function') {
+      ctx.effect(fn, label)
+      return
+    }
+    fn()
+  }
   if (typeof ctx.on === 'function') {
     // The launch URL is handed out in chat as well as opened directly. A
     // cross-site click would be refused by DSH's Host/Origin fence after the
     // token exchange's 303; answer that one request shape with a same-origin
     // refresh so the normal token flow runs with same-origin browser markers.
     // This listener runs before the token plugin's `webserver/request` hook.
-    ctx.on('webserver/request', async (request: any, response: any, next: any) => {
+    ctx.on('webserver/request', async (request, response, next) => {
       if (!shouldBootstrapSameOriginEntry(request)) {
         await next()
         return
@@ -114,12 +191,12 @@ export function apply(ctx: any, config = {}) {
     }, { prepend: true })
   }
 
-  ctx.effect(() => ctx.webServer.register({
+  registerEffect(() => ctx.webServer.register({
     kind: 'exact',
     path: HOME_PATH,
     auth: 'required',
-    resource: async (request: any, peer: any) => {
-      if (peer?.principal.kind !== 'owner') {
+    resource: async (request: Request, peer: HostPeerLike | undefined) => {
+      if (peer?.principal?.kind !== 'owner') {
         return jsonResponse({ ok: false, code: 'FORBIDDEN', message: '只有老板（owner）可以读取这份快照。' }, 403)
       }
       const url = new URL(request.url)
@@ -166,18 +243,20 @@ export function apply(ctx: any, config = {}) {
           demo: resolveDemo(config),
           ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
         })
-        const hasReadableData = [payload.overview, payload.health, payload.quotes].some((section) =>
-          (section?.sources?.read ?? []).some((source: any) =>
+        const sections: readonly SnapshotSectionLike[] = [payload.overview, payload.health, payload.quotes]
+        const hasReadableData = sections.some((section) =>
+          (section?.sources?.read ?? []).some((source) =>
             (source.kind === 'table' && !String(source.file ?? '').startsWith('财务/应收对账.'))
             || (source.kind === 'document' && source.origin === 'l1')))
         if (!hasReadableData) {
-          const skippedEntries = [payload.overview, payload.health, payload.quotes]
-            .flatMap((section: any) => (Array.isArray(section?.sources?.skipped) ? section.sources.skipped : []))
-            .filter((item: any) => item && typeof item.reason === 'string'
+          const skippedEntries = sections
+            .flatMap((section) => (Array.isArray(section?.sources?.skipped) ? section.sources.skipped : []))
+            .filter((item): item is { file?: unknown; reason: string } =>
+              Boolean(item) && typeof item.reason === 'string'
               && !String(item.file ?? '').startsWith('财务/应收对账.'))
-          const uniqueSkipped = [...new Map(skippedEntries.map((item: any) => [`${item.file}\u0000${item.reason}`, item])).values()]
+          const uniqueSkipped = [...new Map(skippedEntries.map((item) => [`${String(item.file ?? '')}\u0000${item.reason}`, item])).values()]
           const reasonText = uniqueSkipped.slice(0, 4)
-            .map((item: any) => `${item.file}（${item.reason}）`).join('；')
+            .map((item) => `${String(item.file ?? '')}（${item.reason}）`).join('；')
           return jsonResponse({
             ok: false,
             code: 'DATA_EMPTY',
@@ -189,7 +268,7 @@ export function apply(ctx: any, config = {}) {
           })
         }
         const envDataDir = typeof process.env.DEALS_DATA_DIR === 'string' && process.env.DEALS_DATA_DIR.trim() !== ''
-        const configDataDir = typeof (config as any)?.dataDir === 'string' && (config as any).dataDir.trim() !== ''
+        const configDataDir = typeof config?.dataDir === 'string' && config.dataDir.trim() !== ''
         const { expectedWorkspaceDir, autoCreateAllowed } = resolveExpectedWorkspaceDir(dataDir)
         const workspaceBinding = {
           dataDir,
@@ -239,12 +318,12 @@ export function apply(ctx: any, config = {}) {
     },
   }), `deals-butler: GET ${HOME_PATH}`)
 
-  ctx.effect(() => ctx.webServer.register({
+  registerEffect(() => ctx.webServer.register({
     kind: 'exact',
     path: EVIDENCE_PATH,
     auth: 'required',
-    resource: async (request: any, peer: any) => {
-      if (peer?.principal.kind !== 'owner') {
+    resource: async (request: Request, peer: HostPeerLike | undefined) => {
+      if (peer?.principal?.kind !== 'owner') {
         return jsonResponse({ ok: false, code: 'FORBIDDEN', message: '只有老板（owner）可以读取这份证据。' }, 403)
       }
       const url = new URL(request.url)
@@ -287,7 +366,7 @@ export function apply(ctx: any, config = {}) {
       }
       const isSessionScope = url.searchParams.get('scope') === 'session'
       const snapshotEvidence = findEvidenceById(snapshot, id)
-      const sessionEvidence = findSessionEvidence(dataDir, id) as any
+      const sessionEvidence = findSessionEvidence(dataDir, id)
       // Session-scoped requests prefer sessionEvidence so an analyze verified:false
       // claim is never laundered into verified:true + highlight (BUG-201).
       // Home-snapshot requests (no scope=session) prefer snapshotEvidence so a
@@ -313,15 +392,15 @@ export function apply(ctx: any, config = {}) {
     reportProjectionFailure(ctx, 'sessionProjections', 'registration', new Error('ctx.inject is unavailable; dealsMatter/dealsCanvas projections were not registered'))
   } else {
     let projectionsReady = false
-    const waitTimer: any = setTimeout(() => {
+    const waitTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
       if (projectionsReady) return
       reportProjectionFailure(ctx, 'sessionProjections', 'registration', new Error('sessionProjections service did not become available within 15000ms; dealsMatter/dealsCanvas projections were not registered'))
     }, 15_000)
-    if (waitTimer && typeof waitTimer.unref === 'function') waitTimer.unref()
+    if (typeof waitTimer.unref === 'function') waitTimer.unref()
     if (typeof ctx.effect === 'function') {
       ctx.effect(() => () => clearTimeout(waitTimer), 'deals-butler: sessionProjections patience')
     }
-    ctx.inject(['sessionProjections'], (projCtx: any) => {
+    ctx.inject(['sessionProjections'], (projCtx: HostContextLike) => {
       projectionsReady = true
       clearTimeout(waitTimer)
       const reg = projCtx?.sessionProjections?.register
@@ -329,19 +408,20 @@ export function apply(ctx: any, config = {}) {
         reportProjectionFailure(projCtx, 'sessionProjections', 'registration', new Error('sessionProjections.register is missing; dealsMatter/dealsCanvas projections were not registered'))
         return
       }
-      const registerProjection = (key: 'dealsMatter' | 'dealsCanvas', definition: any) => {
-        let promise: any
+      const registerProjection = (key: 'dealsMatter' | 'dealsCanvas', definition: ProjectionRegistrationDef) => {
+        let returned: unknown
         try {
-          promise = reg.call(projCtx.sessionProjections, definition)
+          returned = reg.call(projCtx.sessionProjections, definition)
         } catch (error) {
           reportProjectionFailure(projCtx, key, 'registration', error)
           return
         }
-        if (!promise || typeof promise.then !== 'function') return
+        if (!returned || typeof returned !== 'object' || typeof (returned as PromiseLike<unknown>).then !== 'function') return
+        const promise = returned as Promise<ProjectionHandleLike | undefined>
         if (typeof projCtx.effect === 'function') {
           projCtx.effect(() => () => {
             void promise
-              .then((handle: any) => handle?.dispose?.())
+              .then((handle) => handle?.dispose?.())
               .catch((error: unknown) => reportProjectionFailure(projCtx, key, 'disposal', error))
           }, `deals-butler: ${key} projection`)
         }
@@ -355,10 +435,10 @@ export function apply(ctx: any, config = {}) {
         stateVersion: 1,
         stateSchema: dealsMatterStateSchema,
         init: () => INITIAL_DEALS_MATTER,
-        apply: foldDealsMatterEvent,
+        apply: foldDealsMatterEvent as unknown as (state: unknown, event: unknown) => unknown,
         wire: {
           viewSchema: dealsMatterViewSchema,
-          view: (state: any) => state,
+          view: (state: unknown) => state,
           summary: true,
         },
       })
@@ -367,10 +447,10 @@ export function apply(ctx: any, config = {}) {
         stateVersion: 1,
         stateSchema: dealsCanvasStateSchema,
         init: () => INITIAL_DEALS_CANVAS,
-        apply: foldDealsCanvasEvent,
+        apply: foldDealsCanvasEvent as unknown as (state: unknown, event: unknown) => unknown,
         wire: {
           viewSchema: dealsCanvasViewSchema,
-          view: (state: any) => state,
+          view: (state: unknown) => state,
           summary: false,
         },
       })

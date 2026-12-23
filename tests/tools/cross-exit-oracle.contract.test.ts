@@ -88,7 +88,7 @@ function setupHarnessExits(workspace: string, dataDir: string) {
       },
     },
   }
-  apply(ctx, { dataDir, demo: true })
+  apply(ctx as Parameters<typeof apply>[0], { dataDir, demo: true })
   return { tools, routes, projections }
 }
 

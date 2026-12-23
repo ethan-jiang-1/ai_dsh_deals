@@ -1904,13 +1904,7 @@ function evalComposite(
       profitCents: childEval.netProfitCents,
       marginBps: childMargin,
       peakCashOutCents: childEval.peakCashOutCents,
-      financingCents: childEval.tradeEpc?.financingCents
-        ?? childEval.recurringSaas?.financingCents
-        ?? childEval.timeMaterial?.financingCents
-        ?? childEval.fixedDelivery?.sandbox.sim.costs.financingCostCents
-        ?? childEval.milestoneMfg?.totalFinancingCents
-        ?? childEval.generalFallback?.financingCents
-        ?? 0n,
+      financingCents: extractChildFinancingCents(rawSub.archetypeId, childEval),
       verdict: childEval.verdict,
     })
   }
@@ -2027,6 +2021,50 @@ function evalComposite(
       crossSubsidyRisk,
     },
   }
+}
+
+export function extractChildFinancingCents(archetypeId: DealArchetypeId, childEval: DealEvaluationResult): bigint {
+  let value: unknown
+  switch (archetypeId) {
+    case 'fixed-delivery': {
+      if (!childEval.fixedDelivery) throw new Error('composite child fixed-delivery missing payload')
+      value = childEval.fixedDelivery.sandbox.sim.costs.financingCostCents
+      break
+    }
+    case 'trade-epc': {
+      if (!childEval.tradeEpc) throw new Error('composite child trade-epc missing payload')
+      value = childEval.tradeEpc.financingCents
+      break
+    }
+    case 'recurring-saas': {
+      if (!childEval.recurringSaas) throw new Error('composite child recurring-saas missing payload')
+      value = childEval.recurringSaas.financingCents
+      break
+    }
+    case 'time-material': {
+      if (!childEval.timeMaterial) throw new Error('composite child time-material missing payload')
+      value = childEval.timeMaterial.financingCents
+      break
+    }
+    case 'milestone-mfg': {
+      if (!childEval.milestoneMfg) throw new Error('composite child milestone-mfg missing payload')
+      value = childEval.milestoneMfg.totalFinancingCents
+      break
+    }
+    case 'general-fallback': {
+      if (!childEval.generalFallback) throw new Error('composite child general-fallback missing payload')
+      value = childEval.generalFallback.financingCents
+      break
+    }
+    case 'composite':
+      throw new Error('composite cannot nest another composite sub-package')
+    default:
+      throw new Error(`composite child has unknown archetypeId: ${String(archetypeId)}`)
+  }
+  if (typeof value !== 'bigint') {
+    throw new Error(`composite child ${archetypeId} financing cents must be bigint`)
+  }
+  return value
 }
 
 export function evaluateDealEconomics(

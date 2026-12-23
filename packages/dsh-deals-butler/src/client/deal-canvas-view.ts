@@ -79,7 +79,21 @@ function breakdownLabelKey(key: string): string {
   }
 }
 
-function formatClauseLocalized(clause: DealClause, t: (k: string) => string): string {
+function formatOptionalBpsParam(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) ? formatBpsBig(value) : '—'
+}
+
+function formatOptionalCentsParam(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) ? formatCentsBig(value, true) : '—'
+}
+
+function formatOptionalScalarParam(value: unknown): string {
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '—'
+  if (typeof value === 'string' && value.trim() !== '') return value
+  return '—'
+}
+
+export function formatClauseLocalized(clause: DealClause, t: (k: string) => string): string {
   const p = clause.params ?? {}
   if (clause.key.startsWith('fixed.') && typeof p.label === 'string' && typeof p.demand === 'string') {
     const isEn = t('canvasClauseLocale') === 'en'
@@ -87,20 +101,20 @@ function formatClauseLocalized(clause: DealClause, t: (k: string) => string): st
   }
   const tpl = t(`canvasClause.${clause.key}`)
   return tpl
-    .replace('{rebate}', formatBpsBig(Number(p.rebateRateBps ?? 0)))
-    .replace('{custDays}', String(p.customerPayDays ?? '—'))
-    .replace('{supDays}', String(p.supplierPayDays ?? '—'))
-    .replace('{ret}', formatBpsBig(Number(p.retentionBps ?? 0)))
-    .replace('{target}', formatBpsBig(Number(p.targetNetMarginBps ?? 0)))
-    .replace('{years}', String(p.contractYears ?? '—'))
-    .replace('{fee}', formatCentsBig(Number(p.minFeeCents ?? 0), true))
-    .replace('{disc}', formatBpsBig(Number(p.discountBps ?? 0)))
-    .replace('{days}', String(p.billingCycleDays ?? '—'))
-    .replace('{idle}', formatBpsBig(Number(p.idleRateBps ?? 0)))
-    .replace('{qty}', String(p.orderQty ?? '—'))
-    .replace('{moq}', String(p.breakEvenQty ?? '—'))
-    .replace('{share}', formatBpsBig(Number(p.customerNreShareBps ?? 0)))
-    .replace('{scrap}', formatBpsBig(Number(p.scrapRateBps ?? 0)))
+    .replace('{rebate}', formatOptionalBpsParam(p.rebateRateBps))
+    .replace('{custDays}', formatOptionalScalarParam(p.customerPayDays))
+    .replace('{supDays}', formatOptionalScalarParam(p.supplierPayDays))
+    .replace('{ret}', formatOptionalBpsParam(p.retentionBps))
+    .replace('{target}', formatOptionalBpsParam(p.targetNetMarginBps))
+    .replace('{years}', formatOptionalScalarParam(p.contractYears))
+    .replace('{fee}', formatOptionalCentsParam(p.minFeeCents))
+    .replace('{disc}', formatOptionalBpsParam(p.discountBps))
+    .replace('{days}', formatOptionalScalarParam(p.billingCycleDays))
+    .replace('{idle}', formatOptionalBpsParam(p.idleRateBps))
+    .replace('{qty}', formatOptionalScalarParam(p.orderQty))
+    .replace('{moq}', formatOptionalScalarParam(p.breakEvenQty))
+    .replace('{share}', formatOptionalBpsParam(p.customerNreShareBps))
+    .replace('{scrap}', formatOptionalBpsParam(p.scrapRateBps))
 }
 
 function formatModifiedLevers(patch: DealLeverPatch | undefined, meta: DealCanvasMeta, t: (k: string) => string): string {
@@ -552,19 +566,22 @@ export function createDealCanvasComponents(React: any, ui: any) {
       } else if (hydrated.generalFallback) {
         const gf = hydrated.generalFallback
         const curRev = patch.grossRevenueCents ?? gf.grossRevenueCents
-        const curRes = patch.stressReserveCents ?? 0
-        const hasBaseDays = gf.knownFundingDays !== null
-        const hasPatchedDays = patch.fundingDays !== undefined
-        const curDays = patch.fundingDays ?? (gf.knownFundingDays ?? 0)
+        const curRes = typeof patch.stressReserveCents === 'number' && Number.isFinite(patch.stressReserveCents)
+          ? patch.stressReserveCents
+          : 0
+        const hasBaseDays = typeof gf.knownFundingDays === 'number' && Number.isFinite(gf.knownFundingDays)
+        const baseDaysAnchor = hasBaseDays ? gf.knownFundingDays : 0
+        const hasPatchedDays = typeof patch.fundingDays === 'number' && Number.isFinite(patch.fundingDays)
+        const curDays = hasPatchedDays ? patch.fundingDays : baseDaysAnchor
         const daysLabel = hasPatchedDays || hasBaseDays
           ? `${curDays} ${t('canvasUnitDays')}${!hasBaseDays ? ` (${t('confidence.missing')})` : ''}`
           : t('confidence.missing')
         const { min: minR, max: maxR } = resolveCanvasLeverRange('general-fallback', 'grossRevenueCents', { base: gf.grossRevenueCents, current: curRev })
         const { min: minRes, max: maxRes } = resolveCanvasLeverRange('general-fallback', 'stressReserveCents', { base: 0, current: curRes, altMax: gf.grossRevenueCents })
-        const { min: minDays, max: maxDays } = resolveCanvasLeverRange('general-fallback', 'fundingDays', { base: gf.knownFundingDays ?? 0, current: curDays })
+        const { min: minDays, max: maxDays } = resolveCanvasLeverRange('general-fallback', 'fundingDays', { base: baseDaysAnchor, current: curDays })
         addRange('grossRevenueCents', t('canvasLeverEstRevenue'), curRev, minR, maxR, alignedStep(Math.max(100_000, Math.round((maxR - minR) / 30)), minR, curRev, gf.grossRevenueCents), moneyText(curRev))
         addRange('stressReserveCents', t('canvasLeverStressReserve'), curRes, minRes, maxRes, alignedStep(5_000_000, minRes, curRes, 0), moneyText(curRes))
-        addRange('fundingDays', t('sandboxFundingDays'), curDays, minDays, maxDays, alignedStep(15, minDays, curDays, gf.knownFundingDays ?? 0), daysLabel)
+        addRange('fundingDays', t('sandboxFundingDays'), curDays, minDays, maxDays, alignedStep(15, minDays, curDays, baseDaysAnchor), daysLabel)
       }
 
       return h('section', { className: 'dbt-canvas-card', 'data-widget': 'lever-sandbox' },

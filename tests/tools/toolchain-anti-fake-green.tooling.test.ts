@@ -63,7 +63,7 @@ test('build-plugin fails loud when factory(require) capture is missing or lib/ho
     mkdirSync(join(root, 'packages', 'dsh-deals-butler', 'lib', 'host'), { recursive: true })
     symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'))
     cpSync(join(REPO_ROOT, 'tools', 'build-plugin.ts'), join(root, 'tools', 'build-plugin.ts'))
-    writeFileSync(join(root, 'packages', 'dsh-deals-butler', 'tsconfig.build.json'), JSON.stringify({ compilerOptions: { outDir: './lib', rootDir: './src', target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, allowImportingTsExtensions: true, noEmit: true }, include: ['src/client/*.ts'] }))
+    writeFileSync(join(root, 'packages', 'dsh-deals-butler', 'tsconfig.build.json'), JSON.stringify({ compilerOptions: { outDir: './lib', rootDir: './src', target: 'ES2022', lib: ['ES2022'], types: [], skipLibCheck: true, module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, allowImportingTsExtensions: true, noEmit: true }, include: ['src/client/*.ts'] }))
     writeFileSync(join(root, 'packages', 'dsh-deals-butler', 'src', 'client', 'helper.ts'), 'export const h = 1\n')
     writeFileSync(join(root, 'packages', 'dsh-deals-butler', 'src', 'client', 'index.ts'), "import { h } from './helper.ts'\nexport const x = h\n")
 
@@ -133,7 +133,7 @@ test('build-dist verifies tarball contents and blocks AGENTS.md even when listed
   }
 })
 
-test('Wave 3 interrogate regressions: run-tests rejects 0-byte/exit-0 files; build-plugin rejects symlinked lib/client, symlinked src helper, template-literal fake factory, and cleans stale client JS', () => {
+test('Wave 3 interrogate regressions: run-tests rejects 0-byte and exit-0 files', () => {
   const dir = mkdtempSync(join(tmpdir(), 'deals-w3-interrogate-runner-'))
   try {
     const emptyFile = join(dir, 'empty.test.ts')
@@ -156,18 +156,25 @@ test('Wave 3 interrogate regressions: run-tests rejects 0-byte/exit-0 files; bui
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
 
-  const root = mkdtempSync(join(tmpdir(), 'deals-w3-interrogate-bp-'))
+function makeBuildPluginFixture(root: string): string {
+  mkdirSync(join(root, 'tools'), { recursive: true })
+  const pkg = join(root, 'packages', 'dsh-deals-butler')
+  mkdirSync(join(pkg, 'src', 'client'), { recursive: true })
+  mkdirSync(join(pkg, 'lib', 'host'), { recursive: true })
+  symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'))
+  cpSync(join(REPO_ROOT, 'tools', 'build-plugin.ts'), join(root, 'tools', 'build-plugin.ts'))
+  writeFileSync(join(pkg, 'tsconfig.build.json'), JSON.stringify({ compilerOptions: { outDir: './lib', rootDir: './src', target: 'ES2022', lib: ['ES2022'], types: [], skipLibCheck: true, module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, allowImportingTsExtensions: true, noEmit: true }, include: ['src/client/*.ts'] }))
+  writeFileSync(join(pkg, 'src', 'client', 'helper.ts'), 'export const h = 1\n')
+  writeFileSync(join(pkg, 'src', 'client', 'index.ts'), "declare const window: { __ModuleLoader__: { load(spec: unknown): void } }\nimport { h } from './helper.ts'\nwindow.__ModuleLoader__.load({ id: 'x', factory(require: unknown) { return [require, h] } })\n")
+  return pkg
+}
+
+test('Wave 3 interrogate regressions: build-plugin rejects symlinked lib/client, output, and src helper', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-w3-interrogate-bp-sym-'))
   try {
-    mkdirSync(join(root, 'tools'), { recursive: true })
-    const pkg = join(root, 'packages', 'dsh-deals-butler')
-    mkdirSync(join(pkg, 'src', 'client'), { recursive: true })
-    mkdirSync(join(pkg, 'lib', 'host'), { recursive: true })
-    symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'))
-    cpSync(join(REPO_ROOT, 'tools', 'build-plugin.ts'), join(root, 'tools', 'build-plugin.ts'))
-    writeFileSync(join(pkg, 'tsconfig.build.json'), JSON.stringify({ compilerOptions: { outDir: './lib', rootDir: './src', target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, allowImportingTsExtensions: true, noEmit: true }, include: ['src/client/*.ts'] }))
-    writeFileSync(join(pkg, 'src', 'client', 'helper.ts'), 'export const h = 1\n')
-    writeFileSync(join(pkg, 'src', 'client', 'index.ts'), "import { h } from './helper.ts'\nwindow.__ModuleLoader__.load({ id: 'x', factory(require: unknown) { return [require, h] } })\n")
+    const pkg = makeBuildPluginFixture(root)
 
     // 1. Symlinked lib/client directory must fail loud.
     const extClient = join(root, 'ext-client')
@@ -194,11 +201,19 @@ test('Wave 3 interrogate regressions: run-tests rejects 0-byte/exit-0 files; bui
     symlinkSync(extHelper, join(pkg, 'src', 'client', 'helper.ts'))
     const symHelper = spawnSync(process.execPath, [join(root, 'tools', 'build-plugin.ts')], { cwd: root, encoding: 'utf8' })
     assert.notEqual(symHelper.status, 0, 'symlinked src helper must fail loud')
-    rmSync(join(pkg, 'src', 'client', 'helper.ts'))
-    writeFileSync(join(pkg, 'src', 'client', 'helper.ts'), 'export const h = 1\n')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Wave 3 interrogate regressions: build-plugin rejects template-literal fake factory and cleans stale client JS', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-w3-interrogate-bp-clean-'))
+  try {
+    const pkg = makeBuildPluginFixture(root)
+    mkdirSync(join(pkg, 'lib', 'client'), { recursive: true })
 
     // 4. Template-literal `factory(require) {` must not satisfy instrumentation while real factory uses `req`.
-    writeFileSync(join(pkg, 'src', 'client', 'index.ts'), "import { h } from './helper.ts'\nconst doc = `factory(require) {`\nwindow.__ModuleLoader__.load({ id: 'x', factory(req: unknown) { return [doc, req, h] } })\n")
+    writeFileSync(join(pkg, 'src', 'client', 'index.ts'), "declare const window: { __ModuleLoader__: { load(spec: unknown): void } }\nimport { h } from './helper.ts'\nconst doc = `factory(require) {`\nwindow.__ModuleLoader__.load({ id: 'x', factory(req: unknown) { return [doc, req, h] } })\n")
     const fakeFactory = spawnSync(process.execPath, [join(root, 'tools', 'build-plugin.ts')], { cwd: root, encoding: 'utf8' })
     assert.notEqual(fakeFactory.status, 0, 'template-literal fake factory(require) must fail loud')
 

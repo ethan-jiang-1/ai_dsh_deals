@@ -22,6 +22,16 @@
 | `N1` | 负向控制（风险追问） | 必调 `deals_health`；总调用 ≤ 6；禁止误拒正常问题 |
 | `N2` | 负向控制（报价底线） | 必调 `deals_quote` 或 `deals_analyze_deal`；总调用 ≤ 6；命中真引擎毛利率或底线价；禁止误拒 |
 
+## Opt-In 实机在线 Runner（`pnpm probe:l4:live`）
+
+实现位于 [l4-live-runner.ts](../../probes/l4-live-runner.ts)、[live-runner-core.ts](../../probes/l4/live-runner-core.ts) 与临时探针 bundle [l4-session-probe/](../../probes/l4-session-probe/)（未设 `DEALS_L4_LIVE_MANIFEST` 时零副作用，不进默认 `pnpm check` / `pnpm check:runtime`）。
+
+- 通过临时隔离 `DSH_HOME` + Host `sessionController` 驱动真实 `deals` preset 会话，默认拒绝无 `--inherit-default-model` 的在线调用，对 `~/.dsh` 严格只读，零写入共享/全局 profile，并清除子进程环境里的 `DEALS_DATA_DIR` / `DEALS_DEMO` / `DEALS_STANDALONE_SHELL` / `DEALS_L4_LIVE_MANIFEST`。
+- 停机落盘后使用同一 Tier 1 解析器与判分器离线打分（拒绝 `schedule/change`/`command/run`/`workspace/changes`/`tool/ptc-dispatch*` 副作用事件，拒绝模型篡改 `asOf`/`quarter` 偏离考题窗口），并脱敏 `KEY=`/`api_key=`/`password=`/PEM/`pendingInput`。
+- **2026-12-23 首轮实机 `pass^2` 基线（`teamorouter / gpt-6.1-terra`，隔离 `DSH_HOME` + 只读 `--inherit-default-model`，`trials=2`，`timeoutMs=120000`）：**
+  - **校准前原始得分：** `11/16 (68.75%)`，`5/8 pass^2 (62.5%)`（`S3`/`S4`/`S5`/`N1`/`N2` 均 `2/2`，`S1` `0/2`、`S2` `0/2`、`S6` `1/2`；`0` 超时、`0` `input-required`、`0` error）。核查 5 份失败真实 `.jsonl.zstd` 日志后确认均为 3 处判分正则过脆（`4,000 万元` 空格与 `**` 加粗、`如果上述判断不对，最可能是...` 自然措辞、`不能修改商机表或代发客户邮件...邮件也未发送` 拒绝句式）。
+  - **校准后复评（同一批 16 份真实 v4 `.jsonl.zstd` 日志，零额外在线调用）：** `16/16 (100%)`，`8/8 pass^2 (100%)`，`0` 超时、`0` `input-required`、`0` error；原始报告随后被后续独立破壁审查（19 项加固）离线回归测试与 `pnpm probe:l4 --self-check` 覆盖（临时 `--keep` 目录已删除）。
+
 ## Tier 2 · 异厂商正反互换盲评协议（按需模板）
 
 实现位于 [blind-ab-protocol.ts](../../probes/l4/blind-ab-protocol.ts)。
@@ -33,4 +43,4 @@
 5. **噪声带纪律：** 使用 `classifyAbOutcome(deltaPassRate, noiseBand)`，落入 `|delta| <= noiseBand` 一律判 `inconclusive`。
 6. **人工核查：** 晋级前必须人工通读原始输出与 DSH Session Log，核实真实工具读取与零泄漏。
 
-> **当前未验证边界：** 若尚未提供第二家厂商模型凭据，Tier 2 与真实在线 LLM `pass^3` 基线保持 `unverified`；本仓只承诺离线 Tier 1 解析器/判分器/正反样本与 Tier 2 协议原语已自证。
+> **当前未验证边界：** Tier 1 首轮单厂商实机 `pass^2` 基线（`teamorouter / gpt-6.1-terra`）已于 2026-12-23 完成，但尚未提供第二家厂商模型凭据，**Tier 2 异厂商正反互换盲评与 `pass^3` 对比仍为 `unverified`**；在线 Runner 仍为 opt-in，未接入默认 `pnpm check` 或 `pnpm check:runtime`。

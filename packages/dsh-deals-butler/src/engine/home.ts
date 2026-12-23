@@ -6,6 +6,7 @@ import { runOverview } from './overview.ts'
 import { runQuotes } from './quote.ts'
 import { loadRemoteCache } from './remote-cache.ts'
 import { loadRules } from './rules.ts'
+import { compareNullableNumericDesc } from './schema-boundary.ts'
 
 export { EVIDENCE_ID_PATTERN, decorateEvidenceIds, evidenceIdOf }
 
@@ -101,24 +102,24 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
 
   const stageProbs: Record<string, number> = effectiveRules?.stageProbabilitiesBps ?? {}
   const closingSoonDeals = opportunities
-    .filter((opp) => {
-      if (typeof opp.expectedCloseDate !== 'string') return false
+    .flatMap((opp) => {
+      if (typeof opp.expectedCloseDate !== 'string') return []
       const prob = Object.hasOwn(stageProbs, opp.stage) ? stageProbs[opp.stage] : 0
-      if (prob <= 0 || prob >= 10000) return false
+      if (prob <= 0 || prob >= 10000) return []
       const left = daysBetween(asOf, opp.expectedCloseDate)
-      return left !== null && left >= 0 && left <= 2
+      if (left === null || left < 0 || left > 2) return []
+      return [{
+        opportunityId: opp.opportunityId,
+        name: opp.name,
+        customer: opp.customer,
+        owner: opp.owner,
+        amountCents: opp.amountCents,
+        stage: opp.stage,
+        expectedCloseDate: opp.expectedCloseDate,
+        daysLeft: left,
+        evidenceId: opp.evidence?.[0]?.evidenceId ?? null,
+      }]
     })
-    .map((opp) => ({
-      opportunityId: opp.opportunityId,
-      name: opp.name,
-      customer: opp.customer,
-      owner: opp.owner,
-      amountCents: opp.amountCents,
-      stage: opp.stage,
-      expectedCloseDate: opp.expectedCloseDate,
-      daysLeft: daysBetween(asOf, opp.expectedCloseDate) ?? 0,
-      evidenceId: opp.evidence?.[0]?.evidenceId ?? null,
-    }))
     .sort((a, b) => a.expectedCloseDate.localeCompare(b.expectedCloseDate) || a.opportunityId.localeCompare(b.opportunityId))
 
   const priorityAlerts: any[] = []
@@ -209,7 +210,7 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
   // Rule 3: Overdue receivables combined with closing-soon opportunities.
   const overdueItems = (overview?.collections?.items ?? [])
     .filter((item: any) => item.overdue)
-    .sort((a: any, b: any) => (b.outstandingCents ?? 0) - (a.outstandingCents ?? 0) || a.dueDate.localeCompare(b.dueDate))
+    .sort((a: any, b: any) => compareNullableNumericDesc(a.outstandingCents, b.outstandingCents) || a.dueDate.localeCompare(b.dueDate))
   if (overdueItems.length > 0) {
     const primary = overdueItems[0]
     const closingText = closingSoonDeals.length > 0

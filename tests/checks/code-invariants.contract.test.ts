@@ -231,3 +231,77 @@ test('interrogate regression: rejects missing-reason/fake-owner/regex-desync exe
     },
   )
 })
+
+test('generic arrow <T> in .ts file does not hide subsequent any or nullable money coercion', () => {
+  withTempRepo(
+    {
+      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'packages/dsh-deals-butler/src/engine/generic-after.ts': [
+        'export const id = <T>(x: T): T => x',
+        'export const leaked = (v: any) => v',
+        'export const badMoney = (amountCents: number | null) => amountCents ?? 0',
+      ].join('\n'),
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-23' })
+      assert.equal(report.byFile['no-new-explicit-any']['packages/dsh-deals-butler/src/engine/generic-after.ts'], 1)
+      assert.equal(report.byFile['no-nullable-money-coercion']['packages/dsh-deals-butler/src/engine/generic-after.ts'], 1)
+    },
+  )
+})
+
+test('expanded no-nullable-money-coercion catches repo formatters and alternate coercions, rejects non-empty zero-tolerance ratchet, and handles uppercase .TSX', () => {
+  withTempRepo(
+    {
+      'checks/code-invariants-ratchet.json': JSON.stringify({
+        schema: 1,
+        rules: {
+          'no-nullable-money-coercion': { 'packages/dsh-deals-butler/src/engine/clean.ts': 99 },
+          'no-json-stringify-equality': { 'packages/dsh-deals-butler/src/engine/clean.ts': 99 },
+        },
+      }),
+      'packages/dsh-deals-butler/src/engine/clean.ts': 'export const ok = 1\n',
+      'packages/dsh-deals-butler/src/engine/sneaky-money.ts': [
+        'const Z = 0',
+        'export const f1 = (x: number | null) => formatCents(x ?? 0)',
+        'export const f2 = (x: number | null) => formatBps(x ?? 0)',
+        'export const f3 = (x: number | null) => formatCentsBig(x ?? 0)',
+        'export const f4 = (x: number | null) => formatBpsBig(x ?? 0)',
+        'export const f5 = (amountCents: number | null) => amountCents !== null ? amountCents : 0',
+        'export const f6 = (amountCents: number | null) => amountCents != null ? amountCents : 0',
+        'export const f7 = (amountCents: number | null) => null === amountCents ? 0 : amountCents',
+        'export function f8(amountCents: number | null) { amountCents ??= 0; return amountCents }',
+        "export const f9 = (amountCents: number | null) => typeof amountCents === 'number' ? amountCents : 0",
+        'export const f10 = (amountCents: number | null) => Number.isFinite(amountCents) ? amountCents : 0',
+        'export const f11 = (daysLeft: number | null) => daysLeft ?? 0',
+        'export const f12 = (orderQty: number | null) => orderQty ?? 0',
+        'export const f13 = (warrantyYears: number | null) => warrantyYears ?? 0',
+        "export const f14 = () => daysBetween('a', 'b') ?? 0",
+        'export const f15 = (amountCents: number | null) => amountCents ?? Z',
+        'export const f16 = (amountCents: number | null) => amountCents === null || amountCents === undefined ? 0 : amountCents',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/client/UPPER.TSX': 'export const el = (x: any) => <div>{x}</div>\n',
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-23' })
+      assert.equal(
+        report.byFile['no-nullable-money-coercion']['packages/dsh-deals-butler/src/engine/sneaky-money.ts'],
+        16,
+        `expected 16 coercions caught, got ${report.byFile['no-nullable-money-coercion']['packages/dsh-deals-butler/src/engine/sneaky-money.ts']}`,
+      )
+      assert.ok(
+        report.problems.some((p) => p.includes('no-nullable-money-coercion') && p.includes('ratchet') || (p.includes('no-nullable-money-coercion') && p.includes('棘轮'))),
+        `expected non-empty zero-tolerance ratchet failure for no-nullable-money-coercion: ${JSON.stringify(report.problems)}`,
+      )
+      assert.ok(
+        report.problems.some((p) => p.includes('no-json-stringify-equality') && p.includes('棘轮')),
+        `expected non-empty zero-tolerance ratchet failure for no-json-stringify-equality: ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-new-explicit-any']['packages/dsh-deals-butler/src/client/UPPER.TSX'],
+        1,
+        'expected uppercase .TSX file to be scanned with ScriptKind.TSX',
+      )
+    },
+  )
+})

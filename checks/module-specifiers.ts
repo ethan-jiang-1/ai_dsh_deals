@@ -237,9 +237,10 @@ function isCallOrApplyOf(
   return null
 }
 
-export function moduleSpecifiers(text: string | unknown): string[] {
+export function moduleSpecifiers(text: string | unknown, filePath = 'source.ts'): string[] {
   const source = String(text)
-  const sf = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const isJsx = /\.(?:tsx|jsx)$/i.test(filePath)
+  const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, isJsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
 
   const constStrings = new Map<string, string>()
   const collectConsts = (node: ts.Node) => {

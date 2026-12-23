@@ -96,6 +96,6 @@ export function walkTsFiles(
 ): string[] {
   return walkRepoFiles(root, startDir, {
     sort: true,
-    predicate: (file) => /\.[cm]?tsx?$/.test(file),
+    predicate: (file) => /\.[cm]?tsx?$/i.test(file),
   })
 }

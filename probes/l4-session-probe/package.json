@@ -1,0 +1,20 @@
+{
+  "name": "@local/deals-l4-session-probe",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Opt-in probe bundle used by probes/l4-live-runner.ts to drive isolated deals sessions through the Host sessionController service.",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.4",
+    "node": ">=24.22.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

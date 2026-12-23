@@ -17,9 +17,17 @@ import { rememberSessionEvidence } from '../engine/session-evidence.ts'
 import {
   DEAL_ARCHETYPE_IDS,
   evaluateDealEconomics,
+  type CompositeInput,
   type DealAnalyzeInput,
+  type DealArchetypeId,
   type DealEvidenceRef,
   type DealUnknown,
+  type FixedDeliveryInput,
+  type GeneralFallbackInput,
+  type MilestoneMfgInput,
+  type RecurringSaasInput,
+  type TimeMaterialInput,
+  type TradeEpcInput,
 } from '../engine/deal-economics-core.ts'
 import { ANALYZE_PAYLOAD_SCHEMAS } from './analyze-schema.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
@@ -33,20 +41,147 @@ import {
   renderQuotes,
   renderScan,
   renderSnapshot,
+  type RenderDealAnalysisValue,
 } from './render.ts'
 import { buildDealCanvasMeta, buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'
 import { loadRules } from '../engine/rules.ts'
 
+export interface DealsToolsConfig {
+  readonly dataDir?: string
+  readonly readonlyGuardPolicy?: unknown
+}
+
+export interface AgentSessionLike {
+  readonly id?: string
+}
+
+export interface ToolAgentLike {
+  readonly session?: string | AgentSessionLike
+  readonly ctx?: {
+    readonly tools?: {
+      readonly restrict?: (policy: { allow: string[] }) => unknown
+      readonly getAll?: (agent?: unknown) => ReadonlyArray<{ readonly name?: unknown }>
+    }
+    readonly effect?: (fn: () => unknown, label?: string) => unknown
+  }
+  readonly [key: string]: unknown
+}
+
+export interface ToolExecutionContext {
+  readonly name?: string
+  readonly arguments?: unknown
+  readonly callId?: string
+  readonly signal?: AbortSignal
+  readonly agent?: ToolAgentLike
+  readonly definition?: ToolDefinitionLike
+  readonly tool?: ToolDefinitionLike
+}
+
+export interface ToolDefinitionLike {
+  readonly name?: unknown
+  readonly description?: unknown
+  readonly parameters?: unknown
+}
+
+export interface RegisteredToolShape {
+  readonly name: string
+  readonly description: string
+  readonly parameters: Record<string, unknown>
+  readonly output: {
+    readonly schema: { readonly type: 'object' }
+    readonly render: (args: unknown, value: unknown) => Array<{ readonly type: 'text'; readonly text: string }>
+    readonly presentationMeta?: (args: Record<string, unknown>, value: Record<string, unknown>) => Record<string, unknown>
+  }
+  readonly isConcurrencySafe?: () => boolean
+  readonly execute: (args: unknown, exec: ToolExecutionContext) => Promise<Record<string, unknown>>
+}
+
+export interface GuardContext {
+  readonly tools?: {
+    readonly register?: (tool: RegisteredToolShape) => unknown
+    readonly guard?: (fn: (exec: ToolExecutionContext) => string | undefined) => unknown
+    readonly get?: (name: string, agent?: unknown) => ToolDefinitionLike | undefined
+    readonly getAll?: (agent?: unknown) => ReadonlyArray<{ readonly name?: unknown }>
+  }
+  readonly workingDirectory: {
+    readonly ensure?: (agent: ToolAgentLike, signal?: AbortSignal) => Promise<string>
+    readonly get?: (session: string | AgentSessionLike) => string | undefined
+  }
+  readonly on?: (
+    event: string,
+    listener: (payload: { readonly agent?: ToolAgentLike }) => unknown,
+    options?: { readonly global?: boolean },
+  ) => unknown
+  readonly get?: (key: string) => unknown
+  readonly effect?: (fn: () => unknown, label?: string) => unknown
+}
+
+export interface DealsToolsContext {
+  readonly tools: {
+    readonly register: (tool: RegisteredToolShape) => unknown
+    readonly guard: (fn: (exec: ToolExecutionContext) => string | undefined) => unknown
+    readonly get?: (name: string, agent?: unknown) => ToolDefinitionLike | undefined
+    readonly getAll?: (agent?: unknown) => ReadonlyArray<{ readonly name?: unknown }>
+    readonly restrict?: (policy: { allow: string[] }) => unknown
+  }
+  readonly workingDirectory: {
+    readonly ensure: (agent: ToolAgentLike, signal?: AbortSignal) => Promise<string>
+    readonly get?: (session: string | AgentSessionLike) => string | undefined
+  }
+  readonly on?: (
+    event: string,
+    listener: (payload: { readonly agent?: ToolAgentLike }) => unknown,
+    options?: { readonly global?: boolean },
+  ) => unknown
+  readonly get?: (key: string) => unknown
+  readonly effect?: (fn: () => unknown, label?: string) => unknown
+}
+
+interface RawRecord {
+  readonly [key: string]: unknown
+}
+
+type ToolArgs = Record<string, unknown>
+
+interface SourceSkippedEntry {
+  readonly file: string
+  readonly kind: string
+  readonly reason: string
+}
+
+interface RulesLoadResult {
+  readonly source?: {
+    readonly status?: string
+    readonly file?: string
+    readonly bytes?: number
+    readonly sha256?: string
+    readonly modifiedAt?: string
+    readonly reason?: string
+  }
+  readonly rules?: { readonly quote?: Record<string, unknown> }
+  readonly warnings?: readonly string[]
+}
+
+function asRawRecord(value: unknown): RawRecord | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as RawRecord
+    : null
+}
+
+function isDealArchetypeId(value: unknown): value is DealArchetypeId {
+  return typeof value === 'string' && (DEAL_ARCHETYPE_IDS as readonly string[]).includes(value)
+}
+
 const READ_TOOLS = new Set(['read', 'read_image'])
 const SEARCH_TOOLS = new Set(['glob', 'grep'])
 
 const EMPTY_POLICY: ReadonlyGuardPolicy = Object.freeze({ allowedMcpTools: [], allowedMcpResourceServers: [] })
 
-function resolveGuardPolicyRoot(ctx: any, exec: any, config: any): string | null {
+function resolveGuardPolicyRoot(ctx: GuardContext, exec: ToolExecutionContext, config: DealsToolsConfig): string | null {
   const session = exec?.agent?.session
-  let workspace: any
+  let workspace: string | undefined
   try {
     workspace = session === undefined ? undefined : ctx.workingDirectory?.get?.(session)
   } catch {
@@ -74,7 +209,7 @@ function resolveGuardPolicyRoot(ctx: any, exec: any, config: any): string | null
   return defaultConfiguredDir(config)
 }
 
-function createHotPolicyLoader(config: any, ctx: any): (exec?: any) => ReadonlyGuardPolicy {
+function createHotPolicyLoader(config: DealsToolsConfig, ctx: GuardContext): (exec?: ToolExecutionContext) => ReadonlyGuardPolicy {
   if (config?.readonlyGuardPolicy && typeof config.readonlyGuardPolicy === 'object') {
     const fixed = normalizeGuardPolicy(config.readonlyGuardPolicy)
     return () => fixed
@@ -86,7 +221,7 @@ function createHotPolicyLoader(config: any, ctx: any): (exec?: any) => ReadonlyG
   let cachedSize = -1
   let cachedPolicy: ReadonlyGuardPolicy = EMPTY_POLICY
 
-  return (exec?: any) => {
+  return (exec?: ToolExecutionContext) => {
     const root = exec === undefined
       ? defaultConfiguredDir(config)
       : resolveGuardPolicyRoot(ctx, exec, config)
@@ -208,8 +343,9 @@ function hasUnsafePathOrPattern(raw: string): boolean {
   return false
 }
 
-function validateReadOrSearchArgs(workspace: string, toolName: any, args: any): string | undefined {
-  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+function validateReadOrSearchArgs(workspace: string, toolName: string, args: unknown): string | undefined {
+  const rec = asRawRecord(args)
+  if (rec === null) {
     return '只读边界：文件读取或检索参数不合法，已拒绝。'
   }
   const checkPathInWorkspace = (candidate: string): string | undefined => {
@@ -224,48 +360,48 @@ function validateReadOrSearchArgs(workspace: string, toolName: any, args: any): 
     }
   }
   if (READ_TOOLS.has(toolName)) {
-    if (typeof args.file_path !== 'string' || args.file_path.trim() === '') {
+    if (typeof rec.file_path !== 'string' || rec.file_path.trim() === '') {
       return '只读边界：缺少合法的文件路径（file_path），已拒绝。'
     }
-    const denied = checkPathInWorkspace(args.file_path)
+    const denied = checkPathInWorkspace(rec.file_path)
     if (denied) return denied
-    if (args.path !== undefined) {
-      if (typeof args.path !== 'string') {
+    if (rec.path !== undefined) {
+      if (typeof rec.path !== 'string') {
         return '只读边界：非法路径参数（path），已拒绝。'
       }
-      const pathDenied = checkPathInWorkspace(args.path)
+      const pathDenied = checkPathInWorkspace(rec.path)
       if (pathDenied) return pathDenied
     }
     return undefined
   }
   if (SEARCH_TOOLS.has(toolName)) {
     if (toolName === 'grep') {
-      if (typeof args.path !== 'string' || args.path.trim() === '') {
+      if (typeof rec.path !== 'string' || rec.path.trim() === '') {
         return '只读边界：grep 必须指定工作区内的字符串 path，已拒绝。'
       }
-      const denied = checkPathInWorkspace(args.path)
+      const denied = checkPathInWorkspace(rec.path)
       if (denied) return denied
-      if (args.glob !== undefined) {
-        if (typeof args.glob !== 'string' || hasUnsafePathOrPattern(args.glob)) {
+      if (rec.glob !== undefined) {
+        if (typeof rec.glob !== 'string' || hasUnsafePathOrPattern(rec.glob)) {
           return '只读边界：grep.glob 参数越出了工作区或不合法，已拒绝。'
         }
       }
       return undefined
     }
     // glob
-    if (args.path !== undefined) {
-      if (typeof args.path !== 'string' || args.path.trim() === '') {
+    if (rec.path !== undefined) {
+      if (typeof rec.path !== 'string' || rec.path.trim() === '') {
         return '只读边界：glob.path 必须是工作区内的非空字符串，已拒绝。'
       }
-      const denied = checkPathInWorkspace(args.path)
+      const denied = checkPathInWorkspace(rec.path)
       if (denied) return denied
     }
-    if (args.pattern !== undefined) {
-      if (typeof args.pattern !== 'string' || hasUnsafePathOrPattern(args.pattern)) {
+    if (rec.pattern !== undefined) {
+      if (typeof rec.pattern !== 'string' || hasUnsafePathOrPattern(rec.pattern)) {
         return '只读边界：glob.pattern 参数越出了工作区或不合法，已拒绝。'
       }
     }
-    if (args.path === undefined && args.pattern === undefined) {
+    if (rec.path === undefined && rec.pattern === undefined) {
       return '只读边界：glob 缺少工作区路径或模式参数，已拒绝。'
     }
     return undefined
@@ -278,12 +414,11 @@ function validateReadOrSearchArgs(workspace: string, toolName: any, args: any): 
  * DSH read/search tools may resolve absolute paths and walk symlinks, so a
  * persona sentence is not enough: deny writes outright and confine reads to
  * the calling session's committed working directory.
- *
- * @param {any} ctx
  */
-export function createReadBoundaryGuard(ctx: any, config: any = {}) {
+export function createReadBoundaryGuard(ctx: GuardContext, config: DealsToolsConfig = {}) {
   const getPolicy = createHotPolicyLoader(config, ctx)
-  return (exec: any) => {
+  return (exec: ToolExecutionContext) => {
+    const execName = typeof exec.name === 'string' ? exec.name : ''
     const policy = getPolicy(exec)
     const session = exec.agent?.session
     const sessionId = typeof session === 'string'
@@ -292,32 +427,32 @@ export function createReadBoundaryGuard(ctx: any, config: any = {}) {
     let liveToolHash: string | undefined
     const toolDef = exec.definition ?? exec.tool ?? (
       typeof ctx.tools?.get === 'function'
-        ? (() => { try { return ctx.tools.get(exec.name, exec.agent) } catch { return undefined } })()
+        ? (() => { try { return ctx.tools.get(execName, exec.agent) } catch { return undefined } })()
         : undefined
     )
-    if (toolDef && typeof toolDef === 'object' && policy.toolCatalogHashes?.[exec.name]) {
+    if (toolDef && typeof toolDef === 'object' && policy.toolCatalogHashes?.[execName]) {
       liveToolHash = computeToolCatalogHash({
-        name: String(toolDef.name ?? exec.name),
+        name: String(toolDef.name ?? execName),
         description: typeof toolDef.description === 'string' ? toolDef.description : '',
         parameters: toolDef.parameters ?? null,
       })
     }
-    const decision = evaluateGuardDecision(exec.name, exec.arguments, policy, {
+    const decision = evaluateGuardDecision(execName, exec.arguments, policy, {
       ...(sessionId ? { sessionId } : {}),
       ...(liveToolHash ? { liveToolHash } : {}),
     })
     if (decision !== null) return decision
-    if (!READ_TOOLS.has(exec.name) && !SEARCH_TOOLS.has(exec.name)) return undefined
-    let workspace
+    if (!READ_TOOLS.has(execName) && !SEARCH_TOOLS.has(execName)) return undefined
+    let workspace: string | undefined
     try {
-      workspace = session === undefined ? undefined : ctx.workingDirectory.get(session)
+      workspace = session === undefined ? undefined : ctx.workingDirectory.get?.(session)
     } catch {
       workspace = undefined
     }
     if (typeof workspace !== 'string' || workspace === '') {
       return '只读边界：无法确定当前会话工作区，拒绝文件读取。'
     }
-    return validateReadOrSearchArgs(workspace, exec.name, exec.arguments)
+    return validateReadOrSearchArgs(workspace, execName, exec.arguments)
   }
 }
 
@@ -330,7 +465,7 @@ const AS_OF = {
   description: '可选。业务日期 YYYY-MM-DD；省略时为今天。',
 }
 
-function assertArgs(args: any, allowed: any) {
+function assertArgs(args: unknown, allowed: readonly string[]): asserts args is ToolArgs {
   if (args === null || typeof args !== 'object' || Array.isArray(args)) {
     throw new Error('工具参数必须是一个对象')
   }
@@ -339,7 +474,7 @@ function assertArgs(args: any, allowed: any) {
   }
 }
 
-function optionalString(args: any, key: any) {
+function optionalString(args: ToolArgs, key: string): string | undefined {
   const value = args[key]
   if (value === undefined) return undefined
   if (typeof value !== 'string') throw new Error(`${key} 必须是字符串`)
@@ -347,7 +482,7 @@ function optionalString(args: any, key: any) {
   return trimmed === '' ? undefined : trimmed
 }
 
-function optionalSelector(args: any, key: any) {
+function optionalSelector(args: ToolArgs, key: string): string | undefined {
   if (args[key] === undefined) return undefined
   if (typeof args[key] !== 'string') throw new Error(`${key} 必须是字符串`)
   const trimmed = args[key].trim()
@@ -355,7 +490,12 @@ function optionalSelector(args: any, key: any) {
   return trimmed
 }
 
-async function dataRoot({ ctx, exec, args, config }: any) {
+async function dataRoot({ ctx, exec, args, config }: {
+  ctx: DealsToolsContext
+  exec: ToolExecutionContext
+  args: ToolArgs
+  config: DealsToolsConfig
+}): Promise<string> {
   const base = exec.agent === undefined
     ? process.cwd()
     : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
@@ -389,45 +529,65 @@ async function dataRoot({ ctx, exec, args, config }: any) {
   }
 }
 
-function textResult(text: any) {
+function textResult(text: string): Array<{ readonly type: 'text'; readonly text: string }> {
   return [{ type: 'text', text }]
 }
 
-function defaultConfiguredDir(config: any): string {
+function defaultConfiguredDir(config: DealsToolsConfig): string {
   return resolveDefaultDataDir(config)
 }
 
-function readTool({ name, description, parameters, render, presentationMeta, run, allowed, concurrencySafe = true }: any) {
+interface ReadToolSpec<TResult> {
+  readonly name: string
+  readonly description: string
+  readonly parameters: Record<string, unknown>
+  readonly render: (value: TResult) => string
+  readonly presentationMeta?: (args: ToolArgs, value: TResult) => unknown
+  readonly run: (args: ToolArgs, exec: ToolExecutionContext) => Promise<TResult>
+  readonly allowed: readonly string[]
+  readonly concurrencySafe?: boolean
+}
+
+function readTool<TResult>({
+  name,
+  description,
+  parameters,
+  render,
+  presentationMeta,
+  run,
+  allowed,
+  concurrencySafe = true,
+}: ReadToolSpec<TResult>): RegisteredToolShape {
   return {
     name,
     description,
     parameters,
     output: {
       schema: { type: 'object' },
-      render: (_args: any, value: any) => textResult(render(value)),
-      ...(typeof presentationMeta === 'function' ? { presentationMeta } : {}),
+      render: (_args: unknown, value: unknown) => textResult(render(value as TResult)),
+      ...(typeof presentationMeta === 'function'
+        ? { presentationMeta: (args: Record<string, unknown>, value: Record<string, unknown>) => presentationMeta(args as ToolArgs, value as TResult) as Record<string, unknown> }
+        : {}),
     },
     ...(concurrencySafe ? { isConcurrencySafe: () => true } : {}),
-    async execute(args: any, exec: any) {
+    async execute(args: unknown, exec: ToolExecutionContext) {
       assertArgs(args, allowed)
-      return run(args, exec)
+      return (await run(args, exec)) as Record<string, unknown>
     },
   }
 }
 
 /**
  * Register the 生意管家 tools in the calling (preset) scope.
- * @param {import('node:module').ModuleContext | any} ctx
- * @param {{ dataDir?: string }} [config]
  */
-export function registerTools(ctx: any, config = {}) {
-  const register = (tool: any) => ctx.tools.register(tool)
+export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig = {}) {
+  const register = (tool: RegisteredToolShape) => ctx.tools.register(tool)
   const rootByResult = new WeakMap<object, string>()
   const rootByArgs = new WeakMap<object, string>()
   const defaultDir = defaultConfiguredDir(config)
-  const rememberRoot = <T>(result: T, root: string, args?: any): T => {
+  const rememberRoot = <T>(result: T, root: string, args?: object): T => {
     if (result !== null && typeof result === 'object') rootByResult.set(result as object, root)
-    if (args !== null && typeof args === 'object') rootByArgs.set(args as object, root)
+    if (args !== null && typeof args === 'object') rootByArgs.set(args, root)
     return result
   }
   ctx.tools.guard(createReadBoundaryGuard(ctx, config))
@@ -442,7 +602,7 @@ export function registerTools(ctx: any, config = {}) {
       additionalProperties: false,
     },
     render: renderScan,
-    run: async (args: any, exec: any) => {
+    run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
       return runScan(root, { asOf: optionalSelector(args, 'asOf') })
     },
@@ -462,15 +622,15 @@ export function registerTools(ctx: any, config = {}) {
       additionalProperties: false,
     },
     render: renderOverview,
-    presentationMeta: (args: any, value: any) => buildOverviewMeta(
+    presentationMeta: (args, value) => buildOverviewMeta(
       args,
       value,
-      (args && rootByArgs.get(args)) ?? (value && rootByResult.get(value)) ?? defaultDir,
+      (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
     ),
-    run: async (args: any, exec: any) => {
+    run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
-      const result: any = await runOverview(root, {
+      const result = await runOverview(root, {
         asOf: optionalSelector(args, 'asOf'),
         quarter: optionalSelector(args, 'quarter'),
       })
@@ -492,13 +652,13 @@ export function registerTools(ctx: any, config = {}) {
       additionalProperties: false,
     },
     render: renderHealth,
-    presentationMeta: (args: any, value: any) => buildHealthMeta(
+    presentationMeta: (args, value) => buildHealthMeta(
       args,
       value,
-      (args && rootByArgs.get(args)) ?? (value && rootByResult.get(value)) ?? defaultDir,
+      (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
     ),
-    run: async (args: any, exec: any) => {
+    run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const opportunityId = optionalSelector(args, 'opportunityId')
       const result = await runHealth(root, { asOf: optionalSelector(args, 'asOf'), opportunityId })
@@ -523,13 +683,13 @@ export function registerTools(ctx: any, config = {}) {
       additionalProperties: false,
     },
     render: renderQuotes,
-    presentationMeta: (args: any, value: any) => buildQuoteMeta(
+    presentationMeta: (args, value) => buildQuoteMeta(
       args,
       value,
-      (args && rootByArgs.get(args)) ?? (value && rootByResult.get(value)) ?? defaultDir,
+      (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
     ),
-    run: async (args: any, exec: any) => {
+    run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const quoteId = optionalSelector(args, 'quoteId')
       const result = await runQuotes(root, { asOf: optionalSelector(args, 'asOf'), quoteId })
@@ -540,7 +700,7 @@ export function registerTools(ctx: any, config = {}) {
     },
   }))
 
-  register(readTool({
+  register(readTool<RenderDealAnalysisValue & { readonly canonicalInput: DealAnalyzeInput }>({
     name: 'deals_analyze_deal',
     description: '对任意商业形态单据执行确定性整数分/基点经济测算（支持定制交付 fixed-delivery、设备分销 trade-epc、订阅运维 recurring-saas、按人月驻场 time-material、定制生产 milestone-mfg、混合拆包 composite、以及未知长尾单 general-fallback）。只读不改底表；原文摘录自动做工作区校验；缺关键成本/口径时严守「待核实」不编造；回答最后一句必须是工具返回的 mustNegotiateText。',
     allowed: [
@@ -604,13 +764,13 @@ export function registerTools(ctx: any, config = {}) {
       additionalProperties: false,
     },
     render: renderDealAnalysis,
-    presentationMeta: (args: any, value: any) => buildDealCanvasMeta(
+    presentationMeta: (args, value) => buildDealCanvasMeta(
       args,
       value,
-      (args && rootByArgs.get(args)) ?? (value && rootByResult.get(value)) ?? defaultDir,
+      (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
     ),
-    run: async (args: any, exec: any) => {
+    run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const asOf = normalizeAsOf(optionalSelector(args, 'asOf'))
       if (typeof args.dealId !== 'string' || args.dealId.trim() === '') {
@@ -619,22 +779,26 @@ export function registerTools(ctx: any, config = {}) {
       if (typeof args.title !== 'string' || args.title.trim() === '') {
         throw new Error('title 必须是非空字符串')
       }
-      if (typeof args.archetypeId !== 'string' || !DEAL_ARCHETYPE_IDS.includes(args.archetypeId)) {
+      if (!isDealArchetypeId(args.archetypeId)) {
         throw new Error(`archetypeId 非法：${String(args.archetypeId)}`)
       }
       const rawUnknowns = Array.isArray(args.unknowns) ? args.unknowns : []
-      const unknowns: DealUnknown[] = rawUnknowns.map((u: any) => ({
-        item: String(u?.item ?? '').trim() || '未命名缺口',
-        reason: String(u?.reason ?? '').trim() || '未提供原因',
-        needed: String(u?.needed ?? '').trim() || '待补充原始材料',
-        ...(u?.impactsEconomics === false ? { impactsEconomics: false } : {}),
-      }))
+      const unknowns: DealUnknown[] = rawUnknowns.map((entry: unknown) => {
+        const u = asRawRecord(entry)
+        return {
+          item: String(u?.item ?? '').trim() || '未命名缺口',
+          reason: String(u?.reason ?? '').trim() || '未提供原因',
+          needed: String(u?.needed ?? '').trim() || '待补充原始材料',
+          ...(u?.impactsEconomics === false ? { impactsEconomics: false } : {}),
+        }
+      })
 
       // Verify any supplied evidence excerpts strictly inside the workspace dataDir
       const checker = createEvidenceChecker(root)
       const rawEvidence = Array.isArray(args.evidence) ? args.evidence : []
       const verifiedEvidence: Array<DealEvidenceRef & { reason?: string }> = []
-      for (const item of rawEvidence) {
+      for (const rawItem of rawEvidence) {
+        const item = asRawRecord(rawItem)
         const file = typeof item?.file === 'string' ? item.file.trim() : ''
         const locator = typeof item?.locator === 'string' ? item.locator.trim() : ''
         const excerpt = typeof item?.excerpt === 'string' ? item.excerpt.trim() : ''
@@ -658,25 +822,25 @@ export function registerTools(ctx: any, config = {}) {
       // 规则.json; analyze must use the same rules (including inside composite
       // subPackages), with explicit fixedDelivery.rules taking precedence key-by-key,
       // and report the rules source.
-      let fixedDelivery = args.fixedDelivery
-      let composite = args.composite
+      let fixedDelivery = args.fixedDelivery as FixedDeliveryInput | undefined
+      let composite = args.composite as CompositeInput | undefined
       const hasTopFixed = fixedDelivery !== null && typeof fixedDelivery === 'object'
       const hasCompositeFixed = composite !== null && typeof composite === 'object'
         && Array.isArray(composite.subPackages)
-        && composite.subPackages.some((sp: any) => sp?.fixedDelivery !== null && typeof sp?.fixedDelivery === 'object')
-      let rulesResult: any = null
+        && composite.subPackages.some((sp) => sp?.fixedDelivery !== null && typeof sp?.fixedDelivery === 'object')
+      let rulesResult: RulesLoadResult | null = null
       if (hasTopFixed || hasCompositeFixed) {
-        rulesResult = await loadRules(root)
-        const mergeFdRules = (fd: any) => (
+        rulesResult = (await loadRules(root)) as RulesLoadResult
+        const mergeFdRules = (fd: FixedDeliveryInput): FixedDeliveryInput => (
           rulesResult?.source?.status === 'read' && fd !== null && typeof fd === 'object'
             ? { ...fd, rules: { ...(rulesResult.rules?.quote ?? {}), ...(fd.rules ?? {}) } }
             : fd
         )
-        if (hasTopFixed) fixedDelivery = mergeFdRules(fixedDelivery)
-        if (hasCompositeFixed) {
+        if (hasTopFixed && fixedDelivery) fixedDelivery = mergeFdRules(fixedDelivery)
+        if (hasCompositeFixed && composite) {
           composite = {
             ...composite,
-            subPackages: composite.subPackages.map((sp: any) => (
+            subPackages: composite.subPackages.map((sp) => (
               sp?.fixedDelivery !== null && typeof sp?.fixedDelivery === 'object'
                 ? { ...sp, fixedDelivery: mergeFdRules(sp.fixedDelivery) }
                 : sp
@@ -692,12 +856,12 @@ export function registerTools(ctx: any, config = {}) {
         customer: typeof args.customer === 'string' ? args.customer.trim() : '',
         asOf,
         ...(fixedDelivery ? { fixedDelivery } : {}),
-        ...(args.tradeEpc ? { tradeEpc: args.tradeEpc } : {}),
-        ...(args.recurringSaas ? { recurringSaas: args.recurringSaas } : {}),
-        ...(args.timeMaterial ? { timeMaterial: args.timeMaterial } : {}),
-        ...(args.milestoneMfg ? { milestoneMfg: args.milestoneMfg } : {}),
+        ...(args.tradeEpc ? { tradeEpc: args.tradeEpc as TradeEpcInput } : {}),
+        ...(args.recurringSaas ? { recurringSaas: args.recurringSaas as RecurringSaasInput } : {}),
+        ...(args.timeMaterial ? { timeMaterial: args.timeMaterial as TimeMaterialInput } : {}),
+        ...(args.milestoneMfg ? { milestoneMfg: args.milestoneMfg as MilestoneMfgInput } : {}),
         ...(composite ? { composite } : {}),
-        ...(args.generalFallback ? { generalFallback: args.generalFallback } : {}),
+        ...(args.generalFallback ? { generalFallback: args.generalFallback as GeneralFallbackInput } : {}),
         unknowns,
         evidence: verifiedEvidence.map(({ reason: _reason, ...rest }) => rest),
       }
@@ -731,9 +895,9 @@ export function registerTools(ctx: any, config = {}) {
         }
         if (!fixedDelivery?.historyBaseline && fixedDelivery?.quoteInput) {
           try {
-            const quoteOut: any = await runQuotes(root, { asOf })
+            const quoteOut = await runQuotes(root, { asOf }) as { quotes?: ReadonlyArray<{ inputs?: unknown; unknowns?: ReadonlyArray<RawRecord> }> }
             const targetKey = canonicalJson(fixedDelivery.quoteInput)
-            const matched = (quoteOut?.quotes ?? []).find((q: any) => canonicalJson(q.inputs) === targetKey)
+            const matched = (quoteOut?.quotes ?? []).find((q) => canonicalJson(q.inputs) === targetKey)
             if (matched && Array.isArray(matched.unknowns)) {
               for (const u of matched.unknowns) {
                 pushUnknown({
@@ -754,8 +918,8 @@ export function registerTools(ctx: any, config = {}) {
       if (finalCanonicalInput !== canonicalInput) {
         evaluated = evaluateDealEconomics(finalCanonicalInput, {})
       }
-      const sourceRead = [...checker.sourceEntries()]
-      const sourceSkipped: any[] = []
+      const sourceRead: Array<Record<string, unknown>> = [...checker.sourceEntries()]
+      const sourceSkipped: SourceSkippedEntry[] = []
       if (rulesResult?.source?.status === 'read') {
         sourceRead.push({
           file: rulesResult.source.file,
@@ -766,7 +930,7 @@ export function registerTools(ctx: any, config = {}) {
         })
       } else if (rulesResult?.source?.status === 'error') {
         sourceSkipped.push({
-          file: rulesResult.source.file,
+          file: String(rulesResult.source.file ?? ''),
           kind: 'rules',
           reason: rulesResult.source.reason ?? '读取失败',
         })
@@ -780,7 +944,7 @@ export function registerTools(ctx: any, config = {}) {
         ? `历史人天压力提醒：当前估算 ${formatPersonDays(hs.currentPersonDays)} 人天，同类历史中位 ${formatPersonDays(hs.baselinePersonDays)} 人天（若回归历史中位，毛利率降至 ${hs.stressMarginBps === null ? '—' : `${(Number(hs.stressMarginBps) / 100).toFixed(2)}%`}）。`
         : undefined
 
-      const result: any = {
+      const result = {
         ok: true,
         callId: typeof exec?.callId === 'string' ? exec.callId : '',
         asOf,
@@ -835,7 +999,7 @@ export function registerTools(ctx: any, config = {}) {
     },
     render: renderSnapshot,
     concurrencySafe: false,
-    run: async (args: any, exec: any) => {
+    run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const snap = await captureSnapshot(root, normalizeAsOf(optionalSelector(args, 'asOf')))
       return { ...snap, dataDir: root }
@@ -848,18 +1012,18 @@ export function registerTools(ctx: any, config = {}) {
   // list is valid; leave the execution guard as the monotonic backstop.
   if (typeof ctx.on === 'function') {
     const getPolicy = createHotPolicyLoader(config, ctx)
-    ctx.on('agent/created', ({ agent }: any) => {
+    ctx.on('agent/created', ({ agent }) => {
       try {
-        const presets = typeof ctx.get === 'function' ? ctx.get('agentPresets') : undefined
-        if (presets && typeof presets.composedPreset === 'function' && presets.composedPreset(agent.ctx) !== 'deals') return undefined
+        const presets = (typeof ctx.get === 'function' ? ctx.get('agentPresets') : undefined) as { composedPreset?: (c: unknown) => string | undefined } | undefined
+        if (presets && typeof presets.composedPreset === 'function' && presets.composedPreset(agent?.ctx) !== 'deals') return undefined
         const agentTools = agent?.ctx?.tools
         if (!agentTools || typeof agentTools.restrict !== 'function') return undefined
         const inherited = typeof agentTools.getAll === 'function'
-          ? (agentTools.getAll(agent) ?? []).map((entry: any) => String(entry?.name ?? ''))
+          ? (agentTools.getAll(agent) ?? []).map((entry) => String(entry?.name ?? ''))
           : []
         const allow = computeAllowedInheritedTools(getPolicy({ agent }), inherited)
         const dispose = agentTools.restrict({ allow })
-        if (typeof agent.ctx.effect === 'function') {
+        if (typeof agent?.ctx?.effect === 'function') {
           agent.ctx.effect(() => dispose, 'deals-tools: agent inherited tool restriction')
         }
       } catch {

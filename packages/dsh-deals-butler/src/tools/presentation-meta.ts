@@ -13,18 +13,118 @@ import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
 import { quarterOfDate } from '../engine/dates.ts'
 import { serializeBoundedCanvasMeta } from '../engine/deal-canvas-core.ts'
-import { evaluateDealEconomics } from '../engine/deal-economics-core.ts'
+import { evaluateDealEconomics, type DealAnalyzeInput } from '../engine/deal-economics-core.ts'
 
 const MAX_ROWS = 8
 const MAX_CHIPS = 12
 const MAX_EXCERPT = 160
+
+interface EvidenceChip {
+  readonly evidenceId: string
+  readonly kind: string
+  readonly file: string
+  readonly locator: string
+  readonly excerpt: string
+  readonly verified: boolean
+}
+
+interface MetaRow {
+  readonly label: string
+  readonly value: string
+  readonly tone?: string
+}
+
+interface OverviewMetaValue {
+  readonly asOf?: unknown
+  readonly quarter?: unknown
+  readonly headline?: unknown
+  readonly figures?: {
+    readonly targetCents?: number | null
+    readonly signedCents?: number | null
+    readonly highConfidenceCents?: number | null
+    readonly gapCents?: number | null
+    readonly confidence?: { readonly gap?: unknown }
+  }
+  readonly gapCoverage?: {
+    readonly deals?: ReadonlyArray<{ readonly name?: unknown; readonly stage?: unknown; readonly amountCents?: number | null }>
+  }
+  readonly collections?: {
+    readonly items?: ReadonlyArray<{ readonly overdue?: unknown; readonly contractId?: unknown; readonly customer?: unknown }>
+    readonly evidence?: unknown
+    readonly reconciliation?: { readonly items?: unknown }
+  }
+  readonly figureEvidence?: unknown
+  readonly weekOverWeek?: { readonly changes?: unknown }
+}
+
+interface HealthDealLike {
+  readonly opportunityId?: unknown
+  readonly name?: unknown
+  readonly health?: {
+    readonly label?: unknown
+    readonly flaggedCount?: unknown
+    readonly unknownCount?: unknown
+  }
+}
+
+interface HealthMetaValue {
+  readonly asOf?: unknown
+  readonly quarter?: unknown
+  readonly headline?: unknown
+  readonly opportunityTableRead?: unknown
+  readonly attention?: readonly HealthDealLike[]
+  readonly needsVerification?: readonly HealthDealLike[]
+  readonly opportunities?: readonly HealthDealLike[]
+}
+
+interface QuoteItemMetaLike {
+  readonly quoteId?: unknown
+  readonly project?: unknown
+  readonly customer?: unknown
+  readonly verdict?: unknown
+  readonly inputs?: { readonly quoteAmountCents?: number | null }
+  readonly trueMarginBps?: number | null
+  readonly floorMarginBps?: number | null
+  readonly targetMarginBps?: number | null
+  readonly floorPriceCents?: number | null
+  readonly targetPriceCents?: number | null
+  readonly mustNegotiate?: readonly unknown[]
+  readonly evidence?: unknown
+  readonly historyDeviation?: { readonly evidence?: unknown }
+}
+
+interface QuoteMetaValue {
+  readonly asOf?: unknown
+  readonly quarter?: unknown
+  readonly headline?: unknown
+  readonly confidence?: unknown
+  readonly quotes?: readonly QuoteItemMetaLike[]
+}
+
+interface DealCanvasMetaValue {
+  readonly callId?: unknown
+  readonly asOf?: unknown
+  readonly quarter?: unknown
+  readonly title?: unknown
+  readonly anchorType?: unknown
+  readonly anchorId?: unknown
+  readonly anchorLabel?: unknown
+  readonly canonicalInput: DealAnalyzeInput
+}
+
+interface MetaArgsLike {
+  readonly dataDir?: unknown
+  readonly asOf?: unknown
+  readonly quarter?: unknown
+  readonly opportunityId?: unknown
+}
 
 function clipExcerpt(text: unknown): string {
   const raw = String(text ?? '').replace(/\s+/g, ' ').trim()
   return raw.length <= MAX_EXCERPT ? raw : `${raw.slice(0, MAX_EXCERPT - 1)}…`
 }
 
-function collectChips(source: unknown, out: any[] = [], seen = new Set<string>()): any[] {
+function collectChips(source: unknown, out: EvidenceChip[] = [], seen = new Set<string>()): EvidenceChip[] {
   if (out.length >= MAX_CHIPS || source === null || source === undefined) return out
   if (Array.isArray(source)) {
     for (const item of source) {
@@ -34,7 +134,7 @@ function collectChips(source: unknown, out: any[] = [], seen = new Set<string>()
     return out
   }
   if (typeof source !== 'object') return out
-  const obj = source as Record<string, any>
+  const obj = source as Record<string, unknown>
   if (
     typeof obj.kind === 'string'
     && typeof obj.file === 'string'
@@ -62,7 +162,7 @@ function collectChips(source: unknown, out: any[] = [], seen = new Set<string>()
   return out
 }
 
-function isEvidenceRouteCompatible(args: any, resolvedDataDir: string, defaultDataDir: string): boolean {
+function isEvidenceRouteCompatible(args: MetaArgsLike | undefined, resolvedDataDir: string, defaultDataDir: string): boolean {
   const actual = (value: string) => {
     try {
       return realpathSync(value)
@@ -97,7 +197,7 @@ function isEvidenceRouteCompatible(args: any, resolvedDataDir: string, defaultDa
 
 
 /** Same quarter basis the host snapshot feeds into computeLedgerSignature. */
-function quarterForSignature(value: any, args: any, asOf: string): string {
+function quarterForSignature(value: { readonly quarter?: unknown } | undefined, args: MetaArgsLike | undefined, asOf: string): string {
   const explicit = typeof value?.quarter === 'string' && value.quarter !== ''
     ? value.quarter
     : (typeof args?.quarter === 'string' && args.quarter !== '' ? args.quarter : '')
@@ -109,9 +209,9 @@ function quarterForSignature(value: any, args: any, asOf: string): string {
   }
 }
 
-export function buildOverviewMeta(args: any, value: any, resolvedDataDir: string, defaultDataDir: string) {
+export function buildOverviewMeta(args: MetaArgsLike | undefined, value: OverviewMetaValue, resolvedDataDir: string, defaultDataDir: string) {
   const fig = value?.figures ?? {}
-  const rows: { label: string; value: string; tone?: string }[] = [
+  const rows: MetaRow[] = [
     { label: '本季目标', value: formatCentsBig(fig.targetCents) },
     { label: '已签', value: formatCentsBig(fig.signedCents) },
     { label: '高置信在途', value: formatCentsBig(fig.highConfidenceCents) },
@@ -123,14 +223,14 @@ export function buildOverviewMeta(args: any, value: any, resolvedDataDir: string
   ]
   for (const deal of (value?.gapCoverage?.deals ?? []).slice(0, MAX_ROWS - rows.length)) {
     rows.push({
-      label: `${deal.name}（${deal.stage}）`,
+      label: `${String(deal.name ?? '')}（${String(deal.stage ?? '')}）`,
       value: formatCentsBig(deal.amountCents),
     })
   }
-  const overdueItem = (value?.collections?.items ?? []).find((item: any) => item?.overdue && item?.contractId)
+  const overdueItem = (value?.collections?.items ?? []).find((item) => item?.overdue && item?.contractId)
   const anchorType = overdueItem ? 'contract' : 'none'
   const anchorId = overdueItem ? String(overdueItem.contractId) : ''
-  const anchorLabel = overdueItem ? `${overdueItem.customer ?? ''}（${overdueItem.contractId}）` : ''
+  const anchorLabel = overdueItem ? `${String(overdueItem.customer ?? '')}（${String(overdueItem.contractId)}）` : ''
   const asOf = String(value?.asOf ?? args?.asOf ?? '')
   const quarter = String(value?.quarter ?? args?.quarter ?? '')
   return {
@@ -157,30 +257,30 @@ export function buildOverviewMeta(args: any, value: any, resolvedDataDir: string
   }
 }
 
-export function buildHealthMeta(args: any, value: any, resolvedDataDir: string, defaultDataDir: string) {
-  const rows: { label: string; value: string; tone?: string }[] = []
+export function buildHealthMeta(args: MetaArgsLike | undefined, value: HealthMetaValue, resolvedDataDir: string, defaultDataDir: string) {
+  const rows: MetaRow[] = []
   for (const deal of (value?.attention ?? []).slice(0, MAX_ROWS)) {
     rows.push({
-      label: `${deal.name}（${deal.opportunityId}）`,
-      value: `${deal.health?.label ?? '待核实'} · ${deal.health?.flaggedCount ?? 0} 项`,
+      label: `${String(deal.name ?? '')}（${String(deal.opportunityId ?? '')}）`,
+      value: `${String(deal.health?.label ?? '待核实')} · ${String(deal.health?.flaggedCount ?? 0)} 项`,
       tone: deal.health?.label === '危险' ? 'danger' : 'warn',
     })
   }
   for (const deal of (value?.needsVerification ?? []).slice(0, MAX_ROWS - rows.length)) {
     rows.push({
-      label: `${deal.name}（${deal.opportunityId}）`,
-      value: `待核实 · ${deal.health?.unknownCount ?? 0} 项`,
+      label: `${String(deal.name ?? '')}（${String(deal.opportunityId ?? '')}）`,
+      value: `待核实 · ${String(deal.health?.unknownCount ?? 0)} 项`,
       tone: 'muted',
     })
   }
   const reqOppId = typeof args?.opportunityId === 'string' ? args.opportunityId.trim() : ''
   const primaryOpp = reqOppId
     ? [...(value?.attention ?? []), ...(value?.needsVerification ?? []), ...(value?.opportunities ?? [])]
-        .find((o: any) => o?.opportunityId === reqOppId)
+        .find((o) => o?.opportunityId === reqOppId)
     : (value?.attention ?? [])[0]
   const anchorType = primaryOpp?.opportunityId ? 'opportunity' : 'none'
   const anchorId = primaryOpp?.opportunityId ? String(primaryOpp.opportunityId) : ''
-  const anchorLabel = primaryOpp?.opportunityId ? `${primaryOpp.name ?? ''}（${primaryOpp.opportunityId}）` : ''
+  const anchorLabel = primaryOpp?.opportunityId ? `${String(primaryOpp.name ?? '')}（${String(primaryOpp.opportunityId)}）` : ''
   const asOf = String(value?.asOf ?? args?.asOf ?? '')
   return {
     schemaVersion: 1,
@@ -200,13 +300,13 @@ export function buildHealthMeta(args: any, value: any, resolvedDataDir: string, 
   }
 }
 
-export function buildQuoteMeta(args: any, value: any, resolvedDataDir: string, defaultDataDir: string) {
+export function buildQuoteMeta(args: MetaArgsLike | undefined, value: QuoteMetaValue, resolvedDataDir: string, defaultDataDir: string) {
   const quotes = Array.isArray(value?.quotes) ? value.quotes : []
-  const rows: { label: string; value: string; tone?: string }[] = []
+  const rows: MetaRow[] = []
   if (quotes.length === 1) {
     const q = quotes[0]
     rows.push(
-      { label: '报价', value: `${q.quoteId} · ${formatCentsBig(q.inputs?.quoteAmountCents, true)}` },
+      { label: '报价', value: `${String(q.quoteId ?? '')} · ${formatCentsBig(q.inputs?.quoteAmountCents, true)}` },
       { label: '真实毛利率', value: formatBpsBig(q.trueMarginBps), tone: q.verdict === '不能接' ? 'danger' : q.verdict === '能接' ? 'success' : 'warn' },
       { label: '底线毛利率', value: formatBpsBig(q.floorMarginBps) },
       { label: '目标毛利率', value: formatBpsBig(q.targetMarginBps) },
@@ -217,8 +317,8 @@ export function buildQuoteMeta(args: any, value: any, resolvedDataDir: string, d
   } else {
     for (const q of quotes.slice(0, MAX_ROWS)) {
       rows.push({
-        label: `${q.quoteId} · ${q.project}`,
-        value: `${q.verdict} · ${formatBpsBig(q.trueMarginBps)}`,
+        label: `${String(q.quoteId ?? '')} · ${String(q.project ?? '')}`,
+        value: `${String(q.verdict ?? '')} · ${formatBpsBig(q.trueMarginBps)}`,
         tone: q.verdict === '不能接' ? 'danger' : q.verdict === '能接' ? 'success' : 'warn',
       })
     }
@@ -226,7 +326,7 @@ export function buildQuoteMeta(args: any, value: any, resolvedDataDir: string, d
   const primaryQuote = quotes.length >= 1 ? quotes[0] : null
   const anchorType = primaryQuote?.quoteId ? 'quote' : 'none'
   const anchorId = primaryQuote?.quoteId ? String(primaryQuote.quoteId) : ''
-  const anchorLabel = primaryQuote?.quoteId ? `${primaryQuote.project ?? primaryQuote.customer ?? ''}（${primaryQuote.quoteId}）` : ''
+  const anchorLabel = primaryQuote?.quoteId ? `${String(primaryQuote.project ?? primaryQuote.customer ?? '')}（${String(primaryQuote.quoteId)}）` : ''
   const verdict = primaryQuote?.verdict ? String(primaryQuote.verdict) : ''
   const asOf = String(value?.asOf ?? args?.asOf ?? '')
   return {
@@ -244,11 +344,11 @@ export function buildQuoteMeta(args: any, value: any, resolvedDataDir: string, d
     headline: String(value?.headline ?? ''),
     confidence: String(value?.confidence ?? '缺失'),
     rows: rows.slice(0, MAX_ROWS),
-    evidenceChips: collectChips(quotes.map((q: any) => [q.evidence, q.historyDeviation?.evidence])),
+    evidenceChips: collectChips(quotes.map((q) => [q.evidence, q.historyDeviation?.evidence])),
   }
 }
 
-export function buildDealCanvasMeta(args: any, value: any, resolvedDataDir: string, defaultDataDir: string) {
+export function buildDealCanvasMeta(args: MetaArgsLike | undefined, value: DealCanvasMetaValue, resolvedDataDir: string, defaultDataDir: string) {
   const asOf = String(value?.asOf ?? args?.asOf ?? '')
   const anchorType = value?.anchorType === 'quote' || value?.anchorType === 'opportunity' ? value.anchorType : 'none'
   const anchorId = typeof value?.anchorId === 'string' ? value.anchorId : ''

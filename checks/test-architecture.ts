@@ -520,7 +520,7 @@ function scanKnownBugCalls(root: string = REPO_ROOT): KnownBugCall[] {
     for (const file of walkTsFiles(root, base)) {
       const rel = relative(root, file).replaceAll('\\', '/')
       const raw = readFileSync(file, 'utf8')
-      const sf = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+      const sf = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true, /\.(?:tsx|jsx)$/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
       files.push({ file, rel, sf, constStrings: collectConstStrings(sf) })
     }
   }

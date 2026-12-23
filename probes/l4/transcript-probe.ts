@@ -3,9 +3,11 @@
  * Supports plaintext `.jsonl` and DSH's concatenated-frame `.jsonl.zstd` using
  * Node 24's built-in `node:zlib` with bounded decompression (zero external deps).
  */
-import { lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { zstdDecompressSync } from 'node:zlib'
+import { resolveInstalledDshPackageDir } from '../runtime-fixture.ts'
 
 const ZSTD_MAGIC = 0xFD2FB528
 const MAX_LOG_BYTES = 32 * 1024 * 1024
@@ -24,7 +26,7 @@ const ALLOWED_HEADER_KEYS = new Set([
   'agentPreset',
 ])
 
-const KNOWN_EVENT_TYPES = new Set([
+const FALLBACK_KNOWN_EVENT_TYPES = new Set([
   'turn/start',
   'turn/end',
   'step/start',
@@ -40,6 +42,36 @@ const KNOWN_EVENT_TYPES = new Set([
   'request/context',
   'session/end-seed',
 ])
+
+async function loadDshKnownEventTypes(): Promise<ReadonlySet<string>> {
+  const pkgDir = resolveInstalledDshPackageDir()
+  if (!pkgDir) return FALLBACK_KNOWN_EVENT_TYPES
+  const candidate = join(
+    pkgDir,
+    'node_modules',
+    '@deepseek-ai',
+    'dsh-session',
+    'lib',
+    'types',
+    'known-event-types.js',
+  )
+  if (!existsSync(candidate)) return FALLBACK_KNOWN_EVENT_TYPES
+  try {
+    const mod = await import(pathToFileURL(candidate).href) as { KNOWN_SESSION_EVENT_TYPES?: unknown }
+    if (mod.KNOWN_SESSION_EVENT_TYPES instanceof Set) {
+      const out = new Set<string>(FALLBACK_KNOWN_EVENT_TYPES)
+      for (const item of mod.KNOWN_SESSION_EVENT_TYPES) {
+        if (typeof item === 'string' && item !== '') out.add(item)
+      }
+      return out
+    }
+  } catch {
+    // Fall back to core vocabulary only when installed module cannot be loaded.
+  }
+  return FALLBACK_KNOWN_EVENT_TYPES
+}
+
+const KNOWN_EVENT_TYPES: ReadonlySet<string> = await loadDshKnownEventTypes()
 
 export interface SessionLogHeader {
   readonly type: 'session'
@@ -90,7 +122,15 @@ export interface ParsedTranscript {
   readonly toolCalls: readonly ParsedToolCall[]
   readonly toolResults: readonly ParsedToolResult[]
   readonly turnEnds: readonly ParsedTurnEnd[]
+  readonly sideEffectEvents: readonly string[]
 }
+
+const SIDE_EFFECT_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'schedule/change',
+  'command/run',
+  'workspace/changes',
+  'tool/ptc-dispatch',
+])
 
 interface ZstdFrameRange {
   readonly start: number
@@ -270,6 +310,7 @@ export function parseSessionLogText(rawText: string): ParsedTranscript {
   const toolCalls: ParsedToolCall[] = []
   const toolResults: ParsedToolResult[] = []
   const turnEnds: ParsedTurnEnd[] = []
+  const sideEffectEvents: string[] = []
 
   for (let i = 1; i < lines.length; i += 1) {
     let parsed: unknown
@@ -289,8 +330,18 @@ export function parseSessionLogText(rawText: string): ParsedTranscript {
     }
 
     const eventType = parsed.type
-    if (typeof eventType !== 'string' || (!KNOWN_EVENT_TYPES.has(eventType) && !eventType.startsWith('plugin:'))) {
+    if (typeof eventType !== 'string' || eventType.trim() === '') {
+      throw new Error(`session log line ${i + 1} has empty event type: ${String(eventType)}`)
+    }
+    const isKnownOrPlugin = KNOWN_EVENT_TYPES.has(eventType) || eventType.startsWith('plugin:')
+    if (!isKnownOrPlugin && parsed.ignorable !== true) {
       throw new Error(`session log line ${i + 1} has unknown event type: ${String(eventType)}`)
+    }
+    if (!isKnownOrPlugin && parsed.ignorable === true && parsed.surfaceOp !== undefined) {
+      throw new Error(`session log line ${i + 1} unknown ignorable event must not declare surfaceOp: ${eventType}`)
+    }
+    if (SIDE_EFFECT_EVENT_TYPES.has(eventType) || eventType.startsWith('tool/ptc-dispatch')) {
+      sideEffectEvents.push(eventType)
     }
     const data = isRecord(parsed.data) ? parsed.data : null
     if (data === null) throw new Error(`session log line ${i + 1} data must be a JSON object`)
@@ -371,7 +422,7 @@ export function parseSessionLogText(rawText: string): ParsedTranscript {
     }
   }
 
-  return { header, userTexts, assistantTexts, toolCalls, toolResults, turnEnds }
+  return { header, userTexts, assistantTexts, toolCalls, toolResults, turnEnds, sideEffectEvents }
 }
 
 function assertNoSymlinkBelow(baseDir: string, targetPath: string): void {

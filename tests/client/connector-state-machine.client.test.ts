@@ -15,19 +15,9 @@ function makeBundle(name: string, availability: string, installed: boolean, enab
   return { name, availability, installed, enabled, official: true, optional: true, removable: false, rows: [], overrides: [], meta: {} }
 }
 
-async function simpleWatch(signal: AbortSignal | undefined) {
-  return {
-    [Symbol.asyncIterator]() {
-      let sent = false
-      return {
-        async next() {
-          if (sent || signal?.aborted) return { done: true, value: undefined }
-          sent = true
-          return { done: false, value: { ok: true, value: { available: true, revision: 'rev-1', servers: [] } } }
-        },
-      }
-    },
-  }
+async function* simpleWatch(signal: AbortSignal | undefined) {
+  if (signal?.aborted) return
+  yield { ok: true, value: { available: true, revision: 'rev-1', servers: [] } }
 }
 
 function makeHarness() {
@@ -192,5 +182,241 @@ test('model-based invariant: connector state machine holds safety invariants acr
     } finally {
       dispose()
     }
+  }
+})
+
+function assertRuntimeStateMirrorInvariants(snap: ReturnType<ReturnType<typeof createConnectorOverlayStore>['getSnapshot']>, label: string) {
+  const rs = (snap as unknown as { runtimeState?: Record<string, unknown> }).runtimeState
+  assert.ok(rs && typeof rs.kind === 'string', `${label}: missing discriminated runtimeState`)
+  switch (rs.kind) {
+    case 'idle':
+      assert.equal(snap.rpcStatus, 'idle', `${label}: idle rpcStatus`)
+      assert.equal(snap.rpcError, null, `${label}: idle rpcError`)
+      break
+    case 'syncing':
+      assert.equal(typeof rs.epoch, 'number', `${label}: syncing epoch`)
+      assert.equal(snap.connectorsServiceLive, rs.connectorsServiceLive, `${label}: syncing connectorsServiceLive`)
+      assert.equal(snap.canEnableConnectorsBundle, rs.canEnableConnectorsBundle, `${label}: syncing canEnableConnectorsBundle`)
+      break
+    case 'live':
+      assert.equal(snap.rpcStatus, 'live', `${label}: live rpcStatus`)
+      assert.equal(snap.remoteRevision, rs.revision, `${label}: live remoteRevision`)
+      assert.equal(snap.rpcError, rs.partialError, `${label}: live partialError`)
+      assert.equal(snap.connectorsServiceLive, rs.connectorsServiceLive, `${label}: live connectorsServiceLive`)
+      assert.equal(snap.canEnableConnectorsBundle, rs.canEnableConnectorsBundle, `${label}: live canEnableConnectorsBundle`)
+      break
+    case 'unavailable':
+      assert.equal(snap.rpcStatus, 'unavailable', `${label}: unavailable rpcStatus`)
+      assert.equal(snap.rpcError, null, `${label}: unavailable rpcError`)
+      assert.equal(snap.connectorsServiceLive, false, `${label}: unavailable connectorsServiceLive`)
+      assert.equal(snap.canEnableConnectorsBundle, rs.canEnableConnectorsBundle, `${label}: unavailable canEnableConnectorsBundle`)
+      break
+    case 'error':
+      assert.equal(snap.rpcStatus, 'error', `${label}: error rpcStatus`)
+      assert.ok(typeof snap.rpcError === 'string' && snap.rpcError.trim() !== '', `${label}: error rpcError must be non-empty`)
+      assert.equal(snap.rpcError, rs.error, `${label}: error mirror`)
+      assert.equal(snap.connectorsServiceLive, rs.connectorsServiceLive, `${label}: error connectorsServiceLive`)
+      assert.equal(snap.canEnableConnectorsBundle, rs.canEnableConnectorsBundle, `${label}: error canEnableConnectorsBundle`)
+      break
+    default:
+      assert.fail(`${label}: unexpected runtimeState kind ${String(rs.kind)}`)
+  }
+}
+
+test('ConnectorRuntimeState transitions cleanly through idle -> syncing -> live/unavailable/error and never sticks in syncing', async () => {
+  // 1. No remote services -> unavailable
+  {
+    const fusionStore = createSessionFusionStore()
+    const store = createConnectorOverlayStore(fusionStore)
+    assertRuntimeStateMirrorInvariants(store.getSnapshot(), 'initial-idle')
+    assert.equal((store.getSnapshot() as unknown as { runtimeState: { kind: string } }).runtimeState.kind, 'idle')
+    await store.syncRemoteRuntime()
+    assertRuntimeStateMirrorInvariants(store.getSnapshot(), 'after-empty-sync')
+    assert.equal((store.getSnapshot() as unknown as { runtimeState: { kind: string } }).runtimeState.kind, 'unavailable')
+  }
+
+  // 2. Empty Error('') rejection or synchronous throw never leaves syncing or empty rpcError
+  for (const mode of ['empty-reject', 'sync-throw'] as const) {
+    const fusionStore = createSessionFusionStore()
+    const store = createConnectorOverlayStore(fusionStore)
+    const seenKinds: string[] = []
+    store.subscribe(() => {
+      seenKinds.push((store.getSnapshot() as unknown as { runtimeState: { kind: string } }).runtimeState.kind)
+    })
+    const pm = {
+      listBundles() {
+        if (mode === 'sync-throw') throw new Error('')
+        return Promise.reject(new Error(''))
+      },
+    }
+    const ctx = {
+      effect(fn: () => unknown) { fn() },
+      inject(names: string[], cb: (scope: { remote?: Record<string, unknown>; get?: (k: string) => unknown; effect?: (fn: () => unknown, label?: string) => unknown }) => unknown) {
+        if (names.length === 1 && names[0] === 'remote.pluginManager') {
+          cb({ remote: { pluginManager: pm }, get: () => pm, effect() {} })
+        }
+        return { dispose() {} }
+      },
+    }
+    store.bindContext(ctx)
+    await store.syncRemoteRuntime()
+    const snap = store.getSnapshot()
+    assertRuntimeStateMirrorInvariants(snap, mode)
+    assert.equal((snap as unknown as { runtimeState: { kind: string } }).runtimeState.kind, 'error')
+    assert.equal(snap.rpcError, 'remote rpc failed')
+    assert.ok(seenKinds.includes('syncing'), `${mode}: expected syncing state during flight`)
+  }
+
+  // 3. Live sync -> concurrent mutation -> stale reply cannot clobber epoch
+  {
+    const { store, serverState, dispose } = makeHarness()
+    try {
+      serverState.availability = 'installation'
+      serverState.installed = true
+      serverState.enabled = true
+      await store.syncRemoteRuntime()
+      assertRuntimeStateMirrorInvariants(store.getSnapshot(), 'after-live-sync')
+      assert.equal((store.getSnapshot() as unknown as { runtimeState: { kind: string } }).runtimeState.kind, 'live')
+      assert.equal(store.getSnapshot().remoteRevision, 'rev-1')
+    } finally {
+      dispose()
+    }
+  }
+})
+
+test('ConnectorRuntimeState prevents re-entrant dual sync, preserves action error invariants, handles array probe tools, and preserves AbortError service flags', async () => {
+  // P0-4 & P2-4: Re-entrant syncRemoteRuntime from subscribe listener must serialize to 1 in-flight RPC at a time
+  // and queued caller must wait until the queued follow-up finishes.
+  {
+    const fusionStore = createSessionFusionStore()
+    const store = createConnectorOverlayStore(fusionStore)
+    let callCount = 0
+    const resolvers: Array<(v: unknown) => void> = []
+    const pm = {
+      listBundles() {
+        callCount += 1
+        return new Promise((resolve) => { resolvers.push(resolve) })
+      },
+    }
+    store.bindContext({
+      effect(fn: () => unknown) { fn() },
+      inject(names: string[], cb: (scope: { remote?: Record<string, unknown>; get?: (k: string) => unknown; effect?: (fn: () => unknown) => unknown }) => unknown) {
+        if (names.length === 1 && names[0] === 'remote.pluginManager') {
+          cb({ remote: { pluginManager: pm }, get: () => pm, effect() {} })
+        }
+        return { dispose() {} }
+      },
+    })
+    let triggeredReentrant = false
+    let reentrantPromise: Promise<void> | null = null
+    store.subscribe(() => {
+      if (!triggeredReentrant && store.getSnapshot().runtimeState.kind === 'syncing') {
+        triggeredReentrant = true
+        reentrantPromise = store.syncRemoteRuntime()
+      }
+    })
+    const p1 = store.syncRemoteRuntime()
+    assert.equal(callCount, 1, 're-entrant sync during syncing must not start a concurrent second RPC')
+    resolvers[0]({ ok: true, value: [makeBundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, true)] })
+    await p1
+    if (reentrantPromise) {
+      let queuedResolved = false
+      const tracked = (reentrantPromise as Promise<void>).then(() => { queuedResolved = true })
+      await Promise.resolve()
+      if (resolvers[1]) {
+        assert.equal(queuedResolved, false, 'queued sync promise must not resolve before queued RPC settles')
+        resolvers[1]({ ok: true, value: [makeBundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, true)] })
+      }
+      await tracked
+    }
+    assertRuntimeStateMirrorInvariants(store.getSnapshot(), 'after-reentrant-sync')
+    assert.equal(store.getSnapshot().runtimeState.kind, 'live')
+  }
+
+  // P1-4: Mutation action errors and clears keep runtimeState consistent.
+  {
+    const { store, serverState, dispose } = makeHarness()
+    try {
+      serverState.listFails = true
+      await store.syncRemoteRuntime()
+      assert.equal(store.getSnapshot().runtimeState.kind, 'live')
+      assert.equal(store.getSnapshot().rpcError, 'offline')
+      serverState.availability = 'installation'
+      serverState.installed = true
+      const toggleRes = await store.toggleOfficialConnectLive('tencent-docs', '@deepseek-ai/dsh-tencent-docs')
+      assert.equal(toggleRes.ok, true)
+      assertRuntimeStateMirrorInvariants(store.getSnapshot(), 'after-toggle-clears-partial-error')
+      assert.equal(store.getSnapshot().rpcError, null)
+    } finally {
+      dispose()
+    }
+  }
+  {
+    const fusionStore = createSessionFusionStore()
+    const store = createConnectorOverlayStore(fusionStore)
+    store.bindContext({
+      effect(fn: () => unknown) { fn() },
+      inject(names: string[], cb: (scope: { remote?: Record<string, unknown>; get?: (k: string) => unknown; effect?: (fn: () => unknown) => unknown }) => unknown) {
+        if (names.length === 1 && names[0] === 'remote.pluginManager') {
+          cb({ remote: { pluginManager: { async listBundles() { return { ok: true, value: [] } } } }, get: () => ({}), effect() {} })
+        }
+        return { dispose() {} }
+      },
+    })
+    await store.setCustomMcpEnabledLive('x', true)
+    assertRuntimeStateMirrorInvariants(store.getSnapshot(), 'after-missing-connectors-mutation')
+  }
+
+  // P2-3: probeCustomMcp counts array value.tools instead of coercing to NaN.
+  {
+    const fusionStore = createSessionFusionStore()
+    const store = createConnectorOverlayStore(fusionStore)
+    const mcpMgr = { async probe() { return { ok: true, value: { ok: true, tools: [{ name: 'query_deals' }] } } } }
+    store.bindContext({
+      effect(fn: () => unknown) { fn() },
+      inject(names: string[], cb: (scope: { remote?: Record<string, unknown>; get?: (k: string) => unknown; effect?: (fn: () => unknown) => unknown }) => unknown) {
+        if (names.length === 1 && names[0] === 'remote.mcpManager') {
+          cb({
+            remote: { mcpManager: mcpMgr },
+            get: () => mcpMgr,
+            effect() {},
+          })
+        }
+        return { dispose() {} }
+      },
+    })
+    const res = await store.probeCustomMcp('crm')
+    assert.equal(res.status, 'passed')
+    assert.equal(res.tools, 1)
+  }
+
+  // P2-4: AbortError with mounted remote.connectors preserves connectorsServiceLive.
+  {
+    const fusionStore = createSessionFusionStore()
+    const store = createConnectorOverlayStore(fusionStore)
+    store.bindContext({
+      effect(fn: () => unknown) { fn() },
+      inject(names: string[], cb: (scope: { remote?: Record<string, unknown>; get?: (k: string) => unknown; effect?: (fn: () => unknown) => unknown }) => unknown) {
+        if (names.length === 1 && names[0] === 'remote.connectors') {
+          cb({
+            remote: {
+              connectors: {
+                async* watchServers() {
+                  const e = new Error('aborted')
+                  e.name = 'AbortError'
+                  throw e
+                },
+              },
+            },
+            get: () => ({}),
+            effect() {},
+          })
+        }
+        return { dispose() {} }
+      },
+    })
+    await store.syncRemoteRuntime()
+    assert.equal(store.getSnapshot().connectorsServiceLive, true)
+    assertRuntimeStateMirrorInvariants(store.getSnapshot(), 'after-abort-watch')
   }
 })

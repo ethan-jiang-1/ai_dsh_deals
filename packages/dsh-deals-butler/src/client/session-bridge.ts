@@ -106,7 +106,7 @@ export function buildQuoteHandoffPrompt(quote: any, evalResult: any, freshness?:
   return [
     `${titlePrefix}报价核查：${lag}`,
     `- 原报价真实毛利：${formatBpsBig(baseMarginBps)}（结论：${base?.verdict ?? '—'}）`,
-    `- 沙盒推演报价：${formatCentsBig(sim?.input?.quoteAmountCents, true)}，首付 ${formatBpsBig(sim?.input?.advanceRatioBps)}，人天 ${formatPersonDays(sim?.input?.personDaysHundredths)}，质保 ${sim?.input?.warrantyYears ?? 0} 年，垫资 ${sim?.input?.fundingDays ?? 0} 天`,
+    `- 沙盒推演报价：${formatCentsBig(sim?.input?.quoteAmountCents, true)}，首付 ${formatBpsBig(sim?.input?.advanceRatioBps)}，人天 ${formatPersonDays(sim?.input?.personDaysHundredths)}，质保 ${typeof sim?.input?.warrantyYears === 'number' && Number.isFinite(sim.input.warrantyYears) ? `${sim.input.warrantyYears} 年` : '待核实'}，垫资 ${typeof sim?.input?.fundingDays === 'number' && Number.isFinite(sim.input.fundingDays) ? `${sim.input.fundingDays} 天` : '待核实'}`,
     `- 推演结论：${sim?.verdict ?? '—'}（请按只读口径给出谈判优先级与原文依据，不修改原报价单）`,
   ].join('\n')
 }

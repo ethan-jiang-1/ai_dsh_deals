@@ -82,6 +82,15 @@ test('AST module specifier scan catches destructured getBuiltinModule, string co
   assert.equal(specs.includes('not-a-dep'), false, `string literal should not be parsed as import: ${JSON.stringify(specs)}`)
 })
 
+test('generic arrow <T> in .ts file does not hide subsequent node:fs import', () => {
+  const source = [
+    'const id = <T>(x: T): T => x',
+    "import { readFileSync } from 'node:fs'",
+    'export const out = id(readFileSync)',
+  ].join('\n')
+  assert.deepEqual(moduleSpecifiers(source, 'sample.ts'), ['node:fs'])
+})
+
 test('interrogate regression: catches globalThis/aliased process, import=require, node:process, indirect createRequire, and ignores shadowed param or import type', () => {
   assert.deepEqual(
     moduleSpecifiers("import type { Foo } from 'external-types'\nimport { type Bar } from 'ext-type-only'\nfunction f(createRequire: any) { return createRequire('x')('not-a-pkg') }"),
