@@ -51,8 +51,9 @@ opened: YYYY-MM-DD
 | 研究题 | 一句话 |
 |---|---|
 | [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，Layer A、Phase B1 与 Phase B1.5 均已结（[Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) → [Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) → [Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)），剩余 Phase B2 按户真实企业试点由 [连接器 Layer B（Phase B2）](../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板` · 触发条件见 [triggers.md](../triggers.md)）跟踪 |
+| [explicit-archetype-customization-and-workflows](explicit-archetype-customization-and-workflows/README.md) | 6 类生意显性化、公司级定制与 DSH 原生工作流挂载深研：埋点地图、DSH `0.3.0-rc.4` 原生插件与 `dsh-workflow-ptc` 实码盘点、**文件系统即声明式知识地图（三棵同构目录树 + 信任边界隔离）**、**7 大实码落地暗坑闭环拆弹**与三期演进路线；含离线可交互 HTML 原型 [explicit-archetypes-ax.html](explicit-archetype-customization-and-workflows/prototype/explicit-archetypes-ax.html)（5 页签：含 4 根目录树浏览器、真实 BigInt 引擎、3 角色 Fresh Agent X 光、7 条排雷拆弹卡 + CDP E2E 与 7 张截图）；已 promote [Phase 1 执行卡](../issues/2026-12-23-explicit-archetype-blueprints-phase-1.md)（`待落地`） |
 
-当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 
