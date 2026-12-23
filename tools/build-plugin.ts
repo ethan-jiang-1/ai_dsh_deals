@@ -8,7 +8,7 @@
  *    Only `react` may be requested from the host module loader.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -50,6 +50,45 @@ const LIB_DIR = join(BUNDLE_DIR, 'lib')
 const CLIENT_OUT_DIR = join(LIB_DIR, 'client')
 const CLIENT_OUT = join(CLIENT_OUT_DIR, 'index.js')
 const ALLOWED_EXTERNAL = new Set(['react'])
+
+const GENERATED_LIB_SUBDIRS = ['host', 'engine', 'tools'] as const
+const GENERATED_ARTIFACT_SUFFIXES = ['.js', '.js.map', '.d.ts', '.d.ts.map']
+
+function cleanStaleArtifactsInDir(dir: string): void {
+  const entries = readdirSync(dir)
+  for (const name of entries) {
+    const child = join(dir, name)
+    const st = lstatSync(child)
+    if (st.isSymbolicLink()) continue
+    if (st.isDirectory()) {
+      cleanStaleArtifactsInDir(child)
+      if (readdirSync(child).length === 0) rmSync(child, { recursive: true, force: true })
+      continue
+    }
+    if (st.isFile() && GENERATED_ARTIFACT_SUFFIXES.some((suffix) => name.endsWith(suffix))) {
+      rmSync(child, { force: true })
+    }
+  }
+}
+
+function cleanGeneratedLibDirs(): void {
+  const libRoot = resolve(LIB_DIR)
+  if (!existsSync(libRoot)) return
+  if (lstatSync(libRoot).isSymbolicLink()) {
+    throw new Error(`build-plugin: refusing to clean symlinked lib directory: ${libRoot}`)
+  }
+  for (const sub of GENERATED_LIB_SUBDIRS) {
+    const targetDir = resolve(libRoot, sub)
+    if (targetDir !== join(libRoot, sub) || !targetDir.startsWith(`${libRoot}${sep}`)) {
+      throw new Error(`build-plugin: refusing to clean path outside lib/: ${targetDir}`)
+    }
+    if (!existsSync(targetDir)) continue
+    if (lstatSync(targetDir).isSymbolicLink()) {
+      throw new Error(`build-plugin: refusing to clean symlinked subdirectory: ${targetDir}`)
+    }
+    cleanStaleArtifactsInDir(targetDir)
+  }
+}
 
 function runTsc(): void {
   const tscBin = join(REPO_ROOT, 'node_modules', 'typescript', 'bin', 'tsc')
@@ -243,5 +282,6 @@ function buildClientBundle(): void {
   console.log(`build-plugin: bundled lib/client/index.js (${helpers.length} helper module(s), ${Buffer.byteLength(finalOutput)} bytes)`)
 }
 
+cleanGeneratedLibDirs()
 runTsc()
 buildClientBundle()

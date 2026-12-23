@@ -38,24 +38,24 @@ const quoteRules = {
   description: '可选规则覆盖（QuoteRules，全部为基点/年数）。',
   properties: {
     floorMarginBps: {
-      type: 'integer', minimum: RULE_LIMITS['quote.floorMarginBps'].min, maximum: RULE_LIMITS['quote.floorMarginBps'].max,
-      description: '底线毛利率（基点）',
+      type: 'integer',
+      description: `底线毛利率（基点，${RULE_LIMITS['quote.floorMarginBps'].min}..${RULE_LIMITS['quote.floorMarginBps'].max}）`,
     },
     targetMarginBps: {
-      type: 'integer', minimum: RULE_LIMITS['quote.targetMarginBps'].min, maximum: RULE_LIMITS['quote.targetMarginBps'].max,
-      description: '目标毛利率（基点）',
+      type: 'integer',
+      description: `目标毛利率（基点，${RULE_LIMITS['quote.targetMarginBps'].min}..${RULE_LIMITS['quote.targetMarginBps'].max}）`,
     },
     maxStandardWarrantyYears: {
-      type: 'integer', minimum: RULE_LIMITS['quote.maxStandardWarrantyYears'].min, maximum: RULE_LIMITS['quote.maxStandardWarrantyYears'].max,
-      description: '标准质保年数上限',
+      type: 'integer',
+      description: `标准质保年数上限（${RULE_LIMITS['quote.maxStandardWarrantyYears'].min}..${RULE_LIMITS['quote.maxStandardWarrantyYears'].max}）`,
     },
     minAdvanceRatioBps: {
-      type: 'integer', minimum: RULE_LIMITS['quote.minAdvanceRatioBps'].min, maximum: RULE_LIMITS['quote.minAdvanceRatioBps'].max,
-      description: '首付款比例下限（基点）',
+      type: 'integer',
+      description: `首付款比例下限（基点，${RULE_LIMITS['quote.minAdvanceRatioBps'].min}..${RULE_LIMITS['quote.minAdvanceRatioBps'].max}）`,
     },
     fundingDaysAlert: {
-      type: 'integer', minimum: RULE_LIMITS['quote.fundingDaysAlert'].min, maximum: RULE_LIMITS['quote.fundingDaysAlert'].max,
-      description: '垫资天数预警线',
+      type: 'integer',
+      description: `垫资天数预警线（${RULE_LIMITS['quote.fundingDaysAlert'].min}..${RULE_LIMITS['quote.fundingDaysAlert'].max}）`,
     },
   },
   additionalProperties: false,

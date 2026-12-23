@@ -65,6 +65,8 @@ export function renderOverview(value: any) {
   const lines = []
   lines.push(`【钱够不够】${value.quarter} · 截至 ${value.asOf}`)
   lines.push(value.headline)
+  const fig = value.figures ?? {}
+  lines.push(`核心金额：目标 ${money(fig.targetCents)}；已签 ${money(fig.signedCents)}；高置信在途 ${money(fig.highConfidenceCents)}；缺口 ${money(fig.gapCents)}`)
   lines.push(`置信度：目标 ${value.figures.confidence.target}；已签 ${value.figures.confidence.signed}；高置信在途 ${value.figures.confidence.highConfidence}；缺口 ${value.figures.confidence.gap}`)
   lines.push(`目标出处：${sourceLabels(value.figureEvidence.target)}`)
   lines.push(`已签出处：${sourceLabels(value.figureEvidence.signed)}`)
@@ -139,6 +141,7 @@ export function renderHealth(value: any) {
       }
       for (const risk of deal.risks.filter((item: any) => item.state === '待核实')) {
         lines.push(`   - 待核实 · ${risk.label}：${risk.detail}`)
+        lines.push(...riskEvidenceLines(risk))
       }
     })
   }
@@ -148,6 +151,19 @@ export function renderHealth(value: any) {
       lines.push(`- ${deal.opportunityId} ${deal.name} · ${deal.health.label}`)
       for (const risk of deal.risks.filter((item: any) => item.state === '待核实')) {
         lines.push(`   - ${risk.label}：${risk.detail}`)
+        lines.push(...riskEvidenceLines(risk))
+      }
+    }
+  }
+  if (value.attention.length === 0 && value.needsVerification.length === 0 && Array.isArray(value.opportunities) && value.opportunities.length > 0) {
+    lines.push('商机明细：')
+    for (const deal of value.opportunities) {
+      lines.push(`- ${deal.opportunityId} ${deal.name} · ${money(deal.amountCents)} · ${deal.stage} · 健康度 ${deal.health?.label ?? '待核实'}（已发现 ${deal.health?.flaggedCount ?? 0} 项，待核实 ${deal.health?.unknownCount ?? 0} 项）`)
+      for (const risk of deal.risks ?? []) {
+        lines.push(`   - ${risk.state} · ${risk.label}：${risk.detail}`)
+        if (risk.state === '已发现' || risk.state === '待核实') {
+          lines.push(...riskEvidenceLines(risk))
+        }
       }
     }
   }
@@ -193,7 +209,7 @@ export function renderQuotes(value: any) {
     lines.push(`真实毛利率 ${pct(quote.trueMarginBps)}；目标 ${pct(quote.targetMarginBps)}；底线 ${pct(quote.floorMarginBps)}。含税底线 ${money(quote.floorPriceCents)}；目标价 ${money(quote.targetPriceCents)}；当前含税报价 ${money(quote.inputs.quoteAmountCents)}。`)
     const costs = quote.costs.categories.map((item: any) => `${item.label} ${money(item.cents)}`).join('；')
     lines.push(`四类成本：${costs}；合计 ${money(quote.costs.totalCents)}；不含税收入 ${money(quote.costs.revenueExVatCents)}。`)
-    const sensitivity = quote.sensitivity.map((item: any) => `${item.label} ${pct(item.marginBps)}（${item.deltaBps >= 0 ? '+' : ''}${pct(item.deltaBps)}）`).join('；')
+    const sensitivity = quote.sensitivity.map((item: any) => `${item.label} ${pct(item.marginBps)}（${item.deltaBps === null || item.deltaBps === undefined ? '' : (item.deltaBps >= 0 ? '+' : '')}${pct(item.deltaBps)}）`).join('；')
     lines.push(`敏感性：${sensitivity}。`)
     if (quote.historyDeviation.available) {
       lines.push(`历史同类（${quote.historyDeviation.projectType}，${quote.historyDeviation.sampleSize} 个样本）：${quote.historyDeviation.items.map((item: any) => `${item.label} ${deviationText(item)}`).join('；')}；出处：${sourceLabels(quote.historyDeviation.evidence)}`)

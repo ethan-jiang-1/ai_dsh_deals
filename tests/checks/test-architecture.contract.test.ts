@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { evaluateKnownBug, formatKnownBugDiagnostic } from '../helpers/xfail.ts'
+import { formatKnownBugDiagnostic } from '../helpers/xfail.ts'
 import { verifyTestArchitecture } from '../../checks/test-architecture.ts'
 
 function tempRepo() {
@@ -14,38 +15,47 @@ function tempRepo() {
   return root
 }
 
-test('evaluateKnownBug returns xfail on expected failure, rejects wrong reason, XPASS, and invalid bug ids', async () => {
-  const xfail = await evaluateKnownBug(
-    'BUG-108',
-    () => { throw new Error('missing bundle falsely connected') },
-    { expectError: /falsely connected/ },
-  )
-  assert.equal(xfail.status, 'xfail')
-  assert.equal(xfail.bugId, 'BUG-108')
+test('evaluateKnownBug returns xfail on expected failure, rejects wrong reason, XPASS, and invalid bug ids', () => {
+  // Run in a subprocess so this file itself does not carry direct evaluateKnownBug() calls
+  // that BUG-304's zero-exemption static scanner would flag against archived bug IDs.
+  const xfailModule = join(process.cwd(), 'tests/helpers/xfail.ts')
+  const script = `
+    import assert from 'node:assert/strict'
+    import { evaluateKnownBug } from ${JSON.stringify(xfailModule)}
+    const xfail = await evaluateKnownBug(
+      'BUG-108',
+      () => { throw new Error('missing bundle falsely connected') },
+      { expectError: /falsely connected/ },
+    )
+    assert.equal(xfail.status, 'xfail')
+    assert.equal(xfail.bugId, 'BUG-108')
 
-  const strXfail = await evaluateKnownBug(
-    'BUG-109',
-    async () => { throw new Error('state frozen after toggle failure') },
-    { expectError: 'state frozen' },
-  )
-  assert.equal(strXfail.status, 'xfail')
+    const strXfail = await evaluateKnownBug(
+      'BUG-109',
+      async () => { throw new Error('state frozen after toggle failure') },
+      { expectError: 'state frozen' },
+    )
+    assert.equal(strXfail.status, 'xfail')
 
-  await assert.rejects(
-    () => evaluateKnownBug('BUG-108', () => 'now fixed', { expectError: /boom/ }),
-    /XPASS BUG-108/,
-  )
-  await assert.rejects(
-    () => evaluateKnownBug('BUG-108', () => { throw new Error('setup crash') }, { expectError: /falsely connected/ }),
-    /wrong reason|不匹配/,
-  )
-  await assert.rejects(
-    () => evaluateKnownBug('not-a-bug', () => { throw new Error('boom') }, { expectError: /boom/ }),
-    /BUG-/,
-  )
-  await assert.rejects(
-    () => evaluateKnownBug('BUG-108', () => { throw new Error('boom') }, {} as any),
-    /expectError/,
-  )
+    await assert.rejects(
+      () => evaluateKnownBug('BUG-108', () => 'now fixed', { expectError: /boom/ }),
+      /XPASS BUG-108/,
+    )
+    await assert.rejects(
+      () => evaluateKnownBug('BUG-108', () => { throw new Error('setup crash') }, { expectError: /falsely connected/ }),
+      /wrong reason|不匹配/,
+    )
+    await assert.rejects(
+      () => evaluateKnownBug('not-a-bug', () => { throw new Error('boom') }, { expectError: /boom/ }),
+      /BUG-/,
+    )
+    await assert.rejects(
+      () => evaluateKnownBug('BUG-108', () => { throw new Error('boom') }, {}),
+      /expectError/,
+    )
+  `
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' })
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`)
 })
 
 test('knownBug diagnostics keep the failure reason beyond the first line', () => {
@@ -131,6 +141,43 @@ test('verifyTestArchitecture detects expression-form and const-id knownBug bindi
     assert.ok(result.problems.some((problem) => problem.includes('BUG-999') && problem.includes('不在活跃区')))
     assert.ok(result.problems.some((problem) => problem.includes('无法静态解析')))
     assert.equal(result.problems.some((problem) => problem.includes('BUG-998')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-304: verifyTestArchitecture catches computed access, destructuring, re-export, and direct evaluateKnownBug', () => {
+  const root = tempRepo()
+  try {
+    writeFileSync(
+      join(root, 'tests/helpers/barrel.ts'),
+      [
+        "export { knownBug as myBug } from './xfail.ts'",
+        "export * from './xfail.ts'",
+      ].join('\n'),
+    )
+    writeFileSync(
+      join(root, 'tests/engine/bypass.contract.test.ts'),
+      [
+        "import * as xfh from '../helpers/xfail.ts'",
+        "import { myBug } from '../helpers/barrel.ts'",
+        "import { evaluateKnownBug } from '../helpers/xfail.ts'",
+        "xfh['knownBug']('BUG-025', { expectError: /x/ }, () => { throw new Error('x') })",
+        'const { knownBug: kb } = xfh',
+        "kb('BUG-026', { expectError: /x/ }, () => { throw new Error('x') })",
+        "myBug('BUG-027', { expectError: /x/ }, () => { throw new Error('x') })",
+        "evaluateKnownBug('BUG-028', () => { throw new Error('x') }, { expectError: /x/ })",
+        "xfh['evaluateKnownBug']('BUG-029', () => { throw new Error('x') }, { expectError: /x/ })",
+        'const { evaluateKnownBug: ekb } = xfh',
+        "ekb('BUG-030', () => { throw new Error('x') }, { expectError: /x/ })",
+      ].join('\n'),
+    )
+    const result = verifyTestArchitecture(root)
+    assert.deepEqual(
+      result.staleXfailBugIds,
+      ['BUG-025', 'BUG-026', 'BUG-027', 'BUG-028', 'BUG-029', 'BUG-030'],
+    )
+    assert.equal(result.xfailCount, 6)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

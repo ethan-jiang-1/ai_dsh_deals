@@ -8,7 +8,7 @@
  * step; it never publishes to npm or a registry.
  */
 import { createHash } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -27,8 +27,11 @@ function walk(dir: any, found: any[] = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name === '.DS_Store' || entry.name === '.git') continue
     const child = join(dir, entry.name)
-    if (entry.isDirectory()) walk(child, found)
-    else if (entry.isFile()) found.push((child as any))
+    const st = lstatSync(child)
+    if (st.isSymbolicLink()) fail(`拒绝打包符号链接：${relative(repoRoot, child)}`)
+    if (st.isDirectory()) walk(child, found)
+    else if (st.isFile()) found.push((child as any))
+    else fail(`不支持的非常规文件类型：${relative(repoRoot, child)}`)
   }
   return found
 }
@@ -62,33 +65,50 @@ function copyPackage() {
   const entries = Array.isArray(manifest.files) ? manifest.files : []
   if (entries.length === 0) fail('package.json 的 files 为空，无法确定发布内容')
   const excluded = entries.filter((entry: any) => typeof entry === 'string' && entry.startsWith('!')).map((entry: string) => entry.slice(1))
+  const excludedSet = new Set(excluded.map((entry: string) => entry.split('/').join(sep)))
   mkdirSync(target, { recursive: true })
-  copyFileSync(join(source, 'package.json'), join(target, 'package.json'))
+  const manifestPath = join(source, 'package.json')
+  if (lstatSync(manifestPath).isSymbolicLink()) fail('拒绝打包符号链接：package.json')
+  copyFileSync(manifestPath, join(target, 'package.json'))
   for (const entry of entries) {
     if (typeof entry === 'string' && entry.startsWith('!')) continue
     if (entry === 'locale/*.json') {
       const localeDir = join(source, 'locale')
+      if (lstatSync(localeDir).isSymbolicLink()) fail('拒绝打包符号链接：locale')
       mkdirSync(join(target, 'locale'), { recursive: true })
       for (const name of readdirSync(localeDir)) {
-        if (name.endsWith('.json')) copyFileSync(join(localeDir, name), join(target, 'locale', name))
+        if (!name.endsWith('.json')) continue
+        const fromLocale = join(localeDir, name)
+        const stLocale = lstatSync(fromLocale)
+        if (stLocale.isSymbolicLink()) fail(`拒绝打包符号链接：locale/${name}`)
+        if (!stLocale.isFile()) fail(`locale 条目不是常规文件：locale/${name}`)
+        copyFileSync(fromLocale, join(target, 'locale', name))
       }
       continue
     }
     if (entry.includes('*')) fail(`build-dist 不支持 files 模式：${entry}`)
     const from = join(source, entry)
     if (!existsSync(from)) fail(`package.json files 指向不存在：${entry}`)
+    const fromStat = lstatSync(from)
+    if (fromStat.isSymbolicLink()) fail(`拒绝打包符号链接：${entry}`)
     const to = join(target, entry)
-    if (statSync(from).isDirectory()) {
+    if (fromStat.isDirectory()) {
       cpSync(from, to, {
         recursive: true,
         filter: (candidate) => {
-          const parts = relative(source, candidate).split(sep)
-          return !parts.includes('node_modules') && !parts.includes('.DS_Store') && !parts.includes('.git')
+          const rel = relative(source, candidate)
+          const parts = rel.split(sep)
+          if (parts.includes('node_modules') || parts.includes('.DS_Store') || parts.includes('.git')) return false
+          if (excludedSet.has(rel)) return false
+          if (lstatSync(candidate).isSymbolicLink()) fail(`拒绝打包符号链接：${rel}`)
+          return true
         },
       })
-    } else {
+    } else if (fromStat.isFile()) {
       mkdirSync(dirname(to), { recursive: true })
       copyFileSync(from, to)
+    } else {
+      fail(`不支持的非常规文件类型：${entry}`)
     }
   }
   for (const entry of excluded) {
@@ -117,8 +137,8 @@ function createTarball(manifest: any) {
   return { name, path }
 }
 
-function writeChecksums(tgz: any) {
-  const files = [...walk(target), tgz.path].sort()
+function writeChecksums(tgz: any, stagedFiles: any[]) {
+  const files = [...stagedFiles, tgz.path].sort()
   const lines = files.map((file) => {
     const relativePath = relative(dist, file).split(sep).join('/')
     const digest = createHash('sha256').update(readFileSync(file)).digest('hex')
@@ -162,8 +182,9 @@ function main() {
   rmSync(dist, { recursive: true, force: true })
   mkdirSync(dist, { recursive: true })
   const manifest = copyPackage()
+  const stagedFiles = walk(target)
   const tgz = createTarball(manifest)
-  const count = writeChecksums(tgz)
+  const count = writeChecksums(tgz, stagedFiles)
   writeReadme(manifest, tgz)
   console.log(`build-dist: ok — staged ${count} files under _dist (dsh-deals-butler/, ${tgz.name}, README.md, SHA256SUMS)`)
 }

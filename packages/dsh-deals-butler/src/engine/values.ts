@@ -33,8 +33,20 @@ export function stripYamlInlineComment(value: string): string {
   let quote = ''
   for (let index = 0; index < value.length; index += 1) {
     const char = value[index]
-    if (quote !== '') {
-      if (char === quote) quote = ''
+    if (quote === '"') {
+      if (char === '\\' && index + 1 < value.length) {
+        index += 1
+        continue
+      }
+      if (char === '"') quote = ''
+      continue
+    }
+    if (quote === "'") {
+      if (char === "'" && value[index + 1] === "'") {
+        index += 1
+        continue
+      }
+      if (char === "'") quote = ''
       continue
     }
     if (char === '"' || char === "'") {

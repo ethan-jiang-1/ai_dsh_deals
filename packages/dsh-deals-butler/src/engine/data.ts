@@ -204,7 +204,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
 
   const missing = requiredHeaders(name).filter((header) => !parsed.headers.includes(header))
   let activeMapping: DataSourceMappingSpec | null = null
-  if (name === 'opportunities' && hybridForOpp?.mapping !== null && hybridForOpp !== null) {
+  if (name === 'opportunities' && missing.length > 0 && hybridForOpp?.mapping !== null && hybridForOpp !== null) {
     const coreKeys: Array<keyof DataSourceMappingSpec['fields']> = ['id', 'name', 'customer', 'amount', 'stage']
     const allCorePresent = coreKeys.every((k) => {
       const col = hybridForOpp.mapping!.fields[k]?.sourceColumn
@@ -231,8 +231,14 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
       sampleRawRows.push(rawFields)
     }
     const dryRun = dryRunMappingRows(activeMapping, sampleRawRows)
-    if (!dryRun.ok && dryRun.unitAlert?.code === 'UNIT_MISMATCH_10000X') {
-      return emptyTable(name, chosen.file, 'error', `数据源映射.json 单位守卫拦截：${dryRun.unitAlert.message}`, extra)
+    const alertCode = dryRun.unitAlert?.code
+    if (
+      !dryRun.ok
+      && (alertCode === 'UNIT_MISMATCH_10000X'
+        || alertCode === 'UNSUPPORTED_UNIT_MULTIPLIER'
+        || alertCode === 'FOREIGN_CURRENCY_UNSUPPORTED')
+    ) {
+      return emptyTable(name, chosen.file, 'error', `数据源映射.json 单位守卫拦截：${dryRun.unitAlert!.message}`, extra)
     }
   }
 

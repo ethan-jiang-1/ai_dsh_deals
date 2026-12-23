@@ -74,3 +74,36 @@ test('Agent Note gate rejects an unknown class folder', () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('BUG-309: Agent Note gate does not treat single-line closed backticks as an open fence', () => {
+  const note = [
+    '# Agent Note: Inline backtick span check',
+    '',
+    'Status: implemented',
+    '',
+    '## Problem',
+    '```inline```',
+    '',
+    'Status: proposed',
+    '',
+    '## Proposal',
+    'Banned section after inline triple backticks.',
+    '',
+    '## Decision',
+    'fixture',
+    '',
+    '## Alternatives considered',
+    'fixture',
+    '',
+    '## Consequences',
+    'fixture',
+  ].join('\n')
+  const root = makeNotes(note)
+  try {
+    const found = errors(root)
+    assert.ok(found.some((error) => error.includes('proposal-era heading')), JSON.stringify(found))
+    assert.ok(found.some((error) => error.includes('only Status line')), JSON.stringify(found))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

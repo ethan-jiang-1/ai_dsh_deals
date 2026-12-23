@@ -71,3 +71,59 @@ test('a risk whose original excerpt cannot be verified downgrades to 待核实',
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('BUG-261: broken signal/interaction CSV masked by keywordless L1 still degrades risks to 待核实', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug261-'))
+  const data = join(root, '生意管家')
+  try {
+    mkdirSync(join(data, '销售'), { recursive: true })
+    mkdirSync(join(data, '原始资料', 'L1'), { recursive: true })
+    mkdirSync(join(data, '快照'), { recursive: true })
+    writeFileSync(join(data, '销售/商机表.csv'), [
+      '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注',
+      'OPP-1,测试单,客户甲,张三,1000000,商务谈判,2026-12-30,是,是,,,',
+    ].join('\n'))
+    writeFileSync(join(data, '销售/信号.csv'), 'bad,header\n1,2\n')
+    writeFileSync(join(data, '销售/互动态.csv'), 'bad,header\n1,2\n')
+    writeFileSync(join(data, '原始资料/L1/2026-12-16-客户甲-纪要.md'), '# 客户甲沟通\n\n普通进度沟通，无特殊关键词。\n')
+    writeFileSync(join(data, '快照/2026-12-10.json'), JSON.stringify({
+      format: 1,
+      capturedAt: '2026-12-10',
+      opportunities: { 'OPP-1': { amountCents: 100_000_000, stage: '商务谈判' } },
+    }))
+    const result = await runHealth(data, { asOf: AS_OF })
+    const opp = result.opportunities[0]
+    assert.equal(opp.health.label, '待核实', `BUG-261: broken CSV must not show 健康: ${JSON.stringify(opp.health)}`)
+    for (const riskId of ['stagnation', 'competitor', 'keyContact', 'promiseBubble']) {
+      const r = opp.risks.find((item) => item.id === riskId)
+      assert.equal(r?.state, '待核实', `BUG-261: ${riskId} must degrade to 待核实 when its CSV failed`)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-263: pipelineInflation compares exact rational threshold without rounding false positive', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug263-'))
+  const data = join(root, '生意管家')
+  try {
+    mkdirSync(join(data, '销售'), { recursive: true })
+    mkdirSync(join(data, '快照'), { recursive: true })
+    // 1,000,000.00 -> 1,149,999.99 is +14.999999% (< 15%)
+    writeFileSync(join(data, '销售/商机表.csv'), [
+      '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注',
+      'OPP-1,边界单,客户甲,张三,1149999.99,商务谈判,2026-12-30,是,是,,,',
+    ].join('\n'))
+    writeFileSync(join(data, '快照/2026-12-10.json'), JSON.stringify({
+      format: 1,
+      capturedAt: '2026-12-10',
+      opportunities: { 'OPP-1': { amountCents: 100_000_000, stage: '商务谈判' } },
+    }))
+    const result = await runHealth(data, { asOf: AS_OF })
+    const inflation = result.opportunities[0].risks.find((item) => item.id === 'pipelineInflation')
+    assert.equal(inflation?.state, '未见异常', `BUG-263: 14.999999% must not flag 已发现: ${JSON.stringify(inflation)}`)
+    assert.doesNotMatch(inflation?.detail ?? '', /\+1500 bps/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

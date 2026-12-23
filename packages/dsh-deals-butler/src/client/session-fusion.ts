@@ -21,6 +21,7 @@ import {
   type CockpitSeamExtensions,
   type SandboxPrefillParams,
 } from './cockpit-seams.ts'
+import { formatWanOrMissing } from './helpers.ts'
 import { launchDealsSession } from './session-bridge.ts'
 
 export interface DealsDraftNote {
@@ -113,6 +114,11 @@ export function createSessionFusionStore() {
     emit()
   }
 
+  function settleSnapshotRequest() {
+    state = { ...state, snapshotSettledSeq: state.snapshotSettledSeq + 1 }
+    emit()
+  }
+
   /** Every snapshot fetch (store or HomeView) claims a new epoch; only the
    * latest request may write snapshot/snapshotError, so a slow older response
    * can never overwrite a newer one. */
@@ -130,7 +136,10 @@ export function createSessionFusionStore() {
     const request = Promise.resolve()
       .then(() => fetchFn(snapshotUrl, { method: 'GET', cache: 'no-store', credentials: 'same-origin' }))
       .then(async (response: any) => {
-        if (!response || typeof response.json !== 'function') return
+        if (!response || typeof response.json !== 'function') {
+          if (epoch === snapshotEpoch) settleSnapshotRequest()
+          return
+        }
         let payload: any = null
         try { payload = await response.json() } catch { payload = null }
         if (epoch !== snapshotEpoch) return
@@ -139,17 +148,24 @@ export function createSessionFusionStore() {
           else setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payload?.message || `HTTP ${response.status}` })
           return
         }
-        if (!payload || typeof payload !== 'object') return
+        if (!payload || typeof payload !== 'object') {
+          settleSnapshotRequest()
+          return
+        }
         if (payload.ok === false) {
           // A 200 with ok:false is still a refresh failure: keep the last good
           // snapshot (stale) instead of clearing it to the empty state.
           if (state.snapshot) setRefreshError(payload.message || payload.code || 'SNAPSHOT_FAILED')
           else setSnapshotError(payload)
         } else if (payload.ok === true) setSnapshotData(payload)
+        else settleSnapshotRequest()
       })
       .catch((error: any) => {
-        if (error?.name === 'AbortError') return
         if (epoch !== snapshotEpoch) return
+        if (error?.name === 'AbortError') {
+          settleSnapshotRequest()
+          return
+        }
         if (state.snapshot) setRefreshError(error instanceof Error ? error.message : String(error))
         else setSnapshotError({ ok: false, code: 'FETCH_FAILED', message: error instanceof Error ? error.message : String(error) })
       })
@@ -918,14 +934,14 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         const o = (snap.health?.opportunities ?? []).find((item: any) => item.opportunityId === anchorId)
         if (q) {
           kvs = [
-            { label: q.quoteId, value: formatWanFromCents(q.inputs?.quoteAmountCents ?? 0) },
+            { label: q.quoteId, value: formatWanOrMissing(q.inputs?.quoteAmountCents, translate('confidence.missing')) },
             { label: translate('quoteTrueMargin'), value: typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—', tone: q.verdict === '不能接' ? 'danger' : undefined },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
             { label: translate('fusionPanelVerdict'), value: String(q.verdict ?? '—'), tone: q.verdict === '不能接' ? 'danger' : (q.verdict === '有条件接' ? 'warn' : undefined) },
           ]
         } else if (o) {
           kvs = [
-            { label: o.opportunityId, value: formatWanFromCents(o.amountCents ?? 0) },
+            { label: o.opportunityId, value: formatWanOrMissing(o.amountCents, translate('confidence.missing')) },
             { label: translate('fusionPanelHealth'), value: String(o.health?.label ?? '—'), tone: o.health?.label === '危险' ? 'danger' : (o.health?.label === '观察' ? 'warn' : undefined) },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
             { label: translate('fusionPanelStage'), value: String(o.stage ?? '—') },

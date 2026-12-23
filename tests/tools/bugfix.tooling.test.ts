@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -80,4 +80,94 @@ test('BUG-020: the release README template uses TypeScript paths and no stale ha
   assert.doesNotMatch(template, /passing|107 项/)
   assert.match(template, /checks\/verify\.ts/)
   assert.match(template, /tools\/build-dist\.ts/)
+})
+
+test('BUG-302: build-plugin cleans stale files/empty dirs in lib/host|engine|tools before tsc runs', () => {
+  const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug302-build-plugin-'))
+  try {
+    const pkgDir = join(root, 'packages', 'dsh-deals-butler')
+    mkdirSync(join(root, 'tools'), { recursive: true })
+    mkdirSync(join(pkgDir, 'src', 'host'), { recursive: true })
+    mkdirSync(join(pkgDir, 'src', 'client'), { recursive: true })
+    mkdirSync(join(pkgDir, 'lib', 'host'), { recursive: true })
+    mkdirSync(join(pkgDir, 'lib', 'engine'), { recursive: true })
+    mkdirSync(join(pkgDir, 'lib', 'tools', 'empty-stale-dir'), { recursive: true })
+    const outsideSentinel = join(root, 'outside-keep.js')
+    writeFileSync(outsideSentinel, '// must survive\n')
+    writeFileSync(join(pkgDir, 'lib', 'host', 'stale-temp-probe.js'), '// stale\n')
+    writeFileSync(join(pkgDir, 'lib', 'engine', 'stale-temp.d.ts'), 'export declare const x: number\n')
+
+    cpSync(join(repoRoot, 'tools', 'build-plugin.ts'), join(root, 'tools', 'build-plugin.ts'))
+    symlinkSync(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir')
+    writeFileSync(join(pkgDir, 'tsconfig.build.json'), JSON.stringify({
+      compilerOptions: {
+        target: 'ES2022',
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+        outDir: 'lib',
+        rootDir: 'src',
+        declaration: true,
+        strict: true,
+        skipLibCheck: true,
+        types: [],
+      },
+      include: ['src/**/*.ts'],
+    }, null, 2))
+    writeFileSync(join(pkgDir, 'src', 'host', 'index.ts'), 'export const ok = true\n')
+    writeFileSync(join(pkgDir, 'src', 'client', 'index.ts'), 'export const clientOk = true\n')
+
+    const res = spawnSync(process.execPath, [join(root, 'tools', 'build-plugin.ts')], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+    assert.equal(res.status, 0, `build-plugin failed:\n${res.stdout}\n${res.stderr}`)
+    assert.equal(existsSync(join(pkgDir, 'lib', 'host', 'stale-temp-probe.js')), false, 'stale lib/host/*.js must be removed')
+    assert.equal(existsSync(join(pkgDir, 'lib', 'engine', 'stale-temp.d.ts')), false, 'stale lib/engine/*.d.ts must be removed')
+    assert.equal(existsSync(join(pkgDir, 'lib', 'tools', 'empty-stale-dir')), false, 'stale empty dir in lib/tools must be removed')
+    assert.equal(existsSync(join(pkgDir, 'lib', 'host', 'index.js')), true, 'current host entry must be built')
+    assert.equal(existsSync(outsideSentinel), true, 'files outside packages/dsh-deals-butler/lib must remain untouched')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-302: build-dist rejects symlinks during staging/walking instead of omitting them from SHA256SUMS', () => {
+  const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug302-build-dist-'))
+  try {
+    const pkgDir = join(root, 'packages', 'dsh-deals-butler')
+    mkdirSync(join(root, 'tools'), { recursive: true })
+    mkdirSync(join(pkgDir, 'lib', 'host'), { recursive: true })
+    mkdirSync(join(pkgDir, 'presets'), { recursive: true })
+    mkdirSync(join(pkgDir, 'locale'), { recursive: true })
+    mkdirSync(join(root, 'notes'), { recursive: true })
+    mkdirSync(join(root, '_backlog', 'issues'), { recursive: true })
+    mkdirSync(join(root, '_backlog', 'bugs'), { recursive: true })
+    mkdirSync(join(root, '_backlog', 'methods'), { recursive: true })
+
+    cpSync(join(repoRoot, 'tools', 'build-dist.ts'), join(root, 'tools', 'build-dist.ts'))
+    cpSync(join(repoRoot, 'tools', 'dist-readme.template'), join(root, 'tools', 'dist-readme.template'))
+    writeFileSync(join(root, 'tools', 'build-plugin.ts'), 'process.exit(0)\n')
+    writeFileSync(join(pkgDir, 'lib', 'host', 'index.js'), 'export const ok = true\n')
+    writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({
+      name: '@local/dsh-deals-butler',
+      version: '0.1.0',
+      files: ['lib', 'presets', 'locale/*.json'],
+    }, null, 2))
+    writeFileSync(join(pkgDir, 'locale', 'zh.json'), '{}\n')
+    const outsideSecret = join(root, 'outside-secret.md')
+    writeFileSync(outsideSecret, 'SECRET\n')
+    symlinkSync(outsideSecret, join(pkgDir, 'presets', 'leaked-link.md'))
+
+    const res = spawnSync(process.execPath, [join(root, 'tools', 'build-dist.ts')], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+    assert.notEqual(res.status, 0, 'build-dist must fail loud on symlinked package file')
+    assert.match(`${res.stdout}\n${res.stderr}`, /符号链接|symlink/i)
+    assert.equal(existsSync(join(root, '_dist', 'dsh-deals-butler-0.1.0.tgz')), false, 'must not emit TGZ containing symlink')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

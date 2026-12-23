@@ -188,3 +188,92 @@ test('offline mode keeps cloud sources in the + menu but disables them with a ca
   assert.equal(section.items[0].disabled, true)
   assert.match(String(section.items[0].description), /offlineCachePaused|断网|Offline/)
 })
+
+test('BUG-282: setMappingUnit resets unitConfirmed to pending when unit changes', () => {
+  const env = makeEnv({})
+  env.store.confirmUnit('wan')
+  assert.equal(env.store.getSnapshot().unitConfirmed, 'wan')
+  assert.equal(env.store.getSnapshot().mapping.amountMultiplierToCents, 1_000_000)
+  // Idempotent same-unit call keeps confirmation
+  env.store.setMappingUnit('wan')
+  assert.equal(env.store.getSnapshot().unitConfirmed, 'wan')
+  // Switching unit invalidates old confirmation
+  env.store.setMappingUnit('yuan')
+  assert.equal(env.store.getSnapshot().mapping.unit, 'yuan')
+  assert.equal(env.store.getSnapshot().mapping.amountMultiplierToCents, 100)
+  assert.equal(env.store.getSnapshot().unitConfirmed, 'pending')
+})
+
+test('BUG-283: reconnect clears stale sourceToggleOverrides so next syncRemoteRuntime keeps enabledForTurn=true', async () => {
+  let truth = { enabled: true }
+  const env = makeEnv({
+    pluginManager: {
+      async listBundles() { return { ok: true, value: [bundle('@deepseek-ai/dsh-tencent-docs', 'installation', false, truth.enabled)] } },
+      async setBundleEnabled(_pkg: string, next: boolean) {
+        truth.enabled = next
+        return { ok: true, value: { application: 'applied', changed: true } }
+      },
+    },
+    connectors: { watchServers(signal?: AbortSignal) { return simpleWatch(signal, { revision: 'rev-1', servers: [] }) } },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  env.store.toggleSourceForTurn('tencent-docs')
+  assert.equal(env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!.enabledForTurn, false)
+  // Disconnect then reconnect explicitly
+  await env.store.toggleOfficialConnectLive('tencent-docs')
+  await env.store.toggleOfficialConnectLive('tencent-docs')
+  assert.equal(env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!.enabledForTurn, true)
+  await env.store.syncRemoteRuntime()
+  assert.equal(env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!.enabledForTurn, true)
+})
+
+test('BUG-284: mapRemoteServerRows uses explicit ready whitelist (fail-closed on error/connecting/disconnected/unknown)', async () => {
+  const servers = [
+    { id: 's-ready', name: 'srv_ready', state: 'ready', raw: { transport: 'streamable-http' } },
+    { id: 's-conn', name: 'srv_connected', state: 'connected', raw: { transport: 'streamable-http' } },
+    { id: 's-run', name: 'srv_running', state: 'running', raw: { transport: 'streamable-http' } },
+    { id: 's-on', name: 'srv_on', state: 'on', raw: { transport: 'streamable-http' } },
+    { id: 's-ok', name: 'srv_ok', state: 'ok', raw: { transport: 'streamable-http' } },
+    { id: 's-act', name: 'srv_active', state: 'active', raw: { transport: 'streamable-http' } },
+    { id: 's-err', name: 'srv_err', state: 'error', raw: { transport: 'streamable-http' } },
+    { id: 's-fail', name: 'srv_fail', state: 'failed', raw: { transport: 'streamable-http' } },
+    { id: 's-ing', name: 'srv_ing', state: 'connecting', raw: { transport: 'streamable-http' } },
+    { id: 's-disc', name: 'srv_disc', state: 'disconnected', raw: { transport: 'streamable-http' } },
+    { id: 's-off', name: 'srv_off', state: 'off', raw: { transport: 'streamable-http' } },
+    { id: 's-stop', name: 'srv_stop', state: 'stopped', raw: { transport: 'streamable-http' } },
+    { id: 's-unk', name: 'srv_unk', state: 'mystery', raw: { transport: 'streamable-http' } },
+  ]
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: [] } } },
+    connectors: {
+      watchServers(signal?: AbortSignal) {
+        return {
+          [Symbol.asyncIterator]() {
+            let sent = false
+            return {
+              async next() {
+                if (sent || signal?.aborted) return { done: true, value: undefined }
+                sent = true
+                return { done: false, value: { ok: true, value: { available: true, revision: 'rev-1', servers } } }
+              },
+            }
+          },
+        }
+      },
+    },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  const byName = new Map(env.store.getSnapshot().custom.map((c: any) => [c.serverName, c]))
+  for (const name of ['srv_ready', 'srv_connected', 'srv_running', 'srv_on', 'srv_ok', 'srv_active']) {
+    assert.equal(byName.get(name)?.phase, 'connected', `${name} must be connected`)
+    assert.equal(byName.get(name)?.enabledForTurn, true, `${name} must default enabled`)
+  }
+  assert.equal(byName.get('srv_ing')?.phase, 'connecting')
+  assert.equal(byName.get('srv_ing')?.enabledForTurn, false)
+  for (const name of ['srv_err', 'srv_fail', 'srv_disc', 'srv_off', 'srv_stop', 'srv_unk']) {
+    assert.equal(byName.get(name)?.phase, 'disconnected', `${name} must fail closed to disconnected`)
+    assert.equal(byName.get(name)?.enabledForTurn, false, `${name} must default disabled`)
+  }
+})

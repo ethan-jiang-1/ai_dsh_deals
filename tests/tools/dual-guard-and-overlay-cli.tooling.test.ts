@@ -251,3 +251,86 @@ test('P0-1 & P0-2 & P1-2 & P2-2: dot-delimited write verbs, load_tools bypass, g
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('BUG-299: export-overlay redacts secret-like serverName in stdio empty command and duplicate server errors', () => {
+  const cases: Array<{ label: string; args: string[]; secret: string }> = [
+    {
+      label: 'stdio empty command with sk- key',
+      args: ['--mcp-stdio', 'sk-1234567890abcdef='],
+      secret: 'sk-1234567890abcdef',
+    },
+    {
+      label: 'stdio empty command with Bearer token',
+      args: ['--mcp-stdio', 'Bearer abcdef1234567890='],
+      secret: 'Bearer abcdef1234567890',
+    },
+    {
+      label: 'stdio empty command with ghp_ token',
+      args: ['--mcp-stdio', 'ghp_12345678901234567890='],
+      secret: 'ghp_12345678901234567890',
+    },
+    {
+      label: 'duplicate mcp-http serverName with sk- key',
+      args: [
+        '--mcp-http', 'sk-1234567890abcdef=https://a.example.com',
+        '--mcp-http', 'sk-1234567890abcdef=https://b.example.com',
+      ],
+      secret: 'sk-1234567890abcdef',
+    },
+  ]
+
+  for (const tc of cases) {
+    const res = spawnSync(process.execPath, [CLI_PATH, ...tc.args], { cwd: REPO_ROOT, encoding: 'utf8' })
+    assert.notEqual(res.status, 0, `${tc.label}: expected non-zero exit`)
+    const combined = `${res.stdout}\n${res.stderr}`
+    assert.equal(combined.includes(tc.secret), false, `${tc.label}: leaked secret in output: ${combined}`)
+    assert.match(combined, /REDACTED_SECRET/, `${tc.label}: expected redacted placeholder in output: ${combined}`)
+  }
+})
+
+test('BUG-300: export-overlay rejects empty cred, uncoupled/CRLF header, duplicate cred/header, and URL query secrets loudly', () => {
+  const cases: Array<{ label: string; args: string[]; forbidden?: string }> = [
+    {
+      label: 'empty --mcp-http-cred',
+      args: ['--mcp-http', 'crm=https://erp.example.com/v1', '--mcp-http-cred', 'crm='],
+    },
+    {
+      label: 'malformed header without cred (CRLF injection)',
+      args: ['--mcp-http', 'crm=https://erp.example.com/v1', '--mcp-http-header', 'crm=X-Bad: injected\r\nfoo: bar'],
+    },
+    {
+      label: 'header with trailing CRLF without cred',
+      args: ['--mcp-http', 'crm=https://erp.example.com/v1', '--mcp-http-header', 'crm=X-Api-Token\r\n'],
+    },
+    {
+      label: 'duplicate --mcp-http-cred where first is secret-like',
+      args: [
+        '--mcp-http', 'crm=https://erp.example.com/v1',
+        '--mcp-http-cred', 'crm=sk-1234567890abcdef',
+        '--mcp-http-cred', 'crm=VALID_REF',
+      ],
+      forbidden: 'sk-1234567890abcdef',
+    },
+    {
+      label: 'duplicate --mcp-http-header',
+      args: [
+        '--mcp-http', 'crm=https://erp.example.com/v1',
+        '--mcp-http-header', 'crm=X-One',
+        '--mcp-http-header', 'crm=X-Two',
+      ],
+    },
+    {
+      label: 'URL query secret parameter',
+      args: ['--mcp-http', 'crm=https://erp.example.com/v1?api_key=abc123def4567890'],
+      forbidden: 'abc123def4567890',
+    },
+  ]
+
+  for (const tc of cases) {
+    const res = spawnSync(process.execPath, [CLI_PATH, ...tc.args], { cwd: REPO_ROOT, encoding: 'utf8' })
+    assert.notEqual(res.status, 0, `${tc.label}: expected non-zero exit, got stdout=${res.stdout}`)
+    if (tc.forbidden) {
+      assert.equal(`${res.stdout}\n${res.stderr}`.includes(tc.forbidden), false, `${tc.label}: leaked secret value`)
+    }
+  }
+})

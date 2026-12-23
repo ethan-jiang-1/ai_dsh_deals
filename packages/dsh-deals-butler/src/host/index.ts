@@ -288,11 +288,13 @@ export function apply(ctx: any, config = {}) {
       const isSessionScope = url.searchParams.get('scope') === 'session'
       const snapshotEvidence = findEvidenceById(snapshot, id)
       const sessionEvidence = findSessionEvidence(dataDir, id) as any
-      // Never let a snapshot truncated-excerpt copy launder an analyze verified:false
-      // claim into verified:true + highlight (BUG-201).
-      let evidence = isSessionScope
+      // Session-scoped requests prefer sessionEvidence so an analyze verified:false
+      // claim is never laundered into verified:true + highlight (BUG-201).
+      // Home-snapshot requests (no scope=session) prefer snapshotEvidence so a
+      // session's clipped/unverified excerpt never poisons verified snapshot proof (BUG-265).
+      const evidence = isSessionScope
         ? (sessionEvidence ?? snapshotEvidence)
-        : (sessionEvidence && sessionEvidence.verified === false ? sessionEvidence : (snapshotEvidence ?? sessionEvidence))
+        : (snapshotEvidence ?? sessionEvidence)
       if (evidence === null) {
         if (isSessionScope) {
           return jsonResponse({ ok: false, code: 'SESSION_EVIDENCE_EXPIRED', message: '这条会话级证据已随服务重启失效，请重新运行研判后再打开原文。' }, 404)

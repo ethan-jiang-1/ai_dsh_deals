@@ -312,3 +312,97 @@ test('write-verb guard blocks execute/batchdelete/READDELETE/deleteproject varia
     assert.equal(typeof guardPolicy.evaluateGuardDecision(name, {}, { allowedMcpTools: [name] }), 'string', name)
   }
 })
+
+test('BUG-267: __proto__, constructor, prototype keys in guard policy never wipe maps fail-open', () => {
+  const tool = 'mcp__crm__query_deals'
+  const rawScopes = JSON.parse('{"allowedMcpTools":["mcp__crm__query_deals"],"sessionConnectorScopes":{"__proto__":["crm"]}}')
+  const normScopes: any = guardPolicy.normalizeGuardPolicy(rawScopes)
+  assert.equal(Object.getPrototypeOf(normScopes.sessionConnectorScopes), null)
+  assert.ok(Object.keys(normScopes.sessionConnectorScopes).length > 0, 'sessionConnectorScopes must stay populated')
+  assert.equal(typeof guardPolicy.evaluateGuardDecision(tool, {}, rawScopes, { sessionId: 'sess-unlisted' }), 'string')
+  assert.equal(typeof guardPolicy.evaluateGuardDecision(tool, {}, rawScopes), 'string')
+  assert.equal(typeof guardPolicy.evaluateGuardDecision(tool, {}, rawScopes, { sessionId: '__proto__' }), 'string')
+
+  const rawHashes = JSON.parse('{"allowedMcpTools":["mcp__crm__query_deals"],"toolCatalogHashes":{"__proto__":"deadbeef"}}')
+  const normHashes: any = guardPolicy.normalizeGuardPolicy(rawHashes)
+  assert.equal(Object.getPrototypeOf(normHashes.toolCatalogHashes), null)
+  assert.ok(Object.keys(normHashes.toolCatalogHashes).length > 0, 'toolCatalogHashes must stay populated')
+  assert.equal(guardPolicy.generateGuardPolicyJson(rawHashes).ok, false)
+
+  const rawCtor = { allowedMcpTools: [tool], sessionConnectorScopes: { constructor: ['crm'], prototype: ['crm'] } }
+  const normCtor: any = guardPolicy.normalizeGuardPolicy(rawCtor)
+  assert.equal(Object.getPrototypeOf(normCtor.sessionConnectorScopes), null)
+  assert.equal(typeof guardPolicy.evaluateGuardDecision(tool, {}, rawCtor, { sessionId: 'constructor' }), 'string')
+  assert.equal(typeof guardPolicy.evaluateGuardDecision(tool, {}, rawCtor, { sessionId: 'prototype' }), 'string')
+
+  const ws = mkdtempSync(join(tmpdir(), 'deals-proto-hot-'))
+  try {
+    writeFileSync(join(ws, 'readonly-guard-policy.json'), JSON.stringify(rawScopes), 'utf8')
+    const guard = createReadBoundaryGuard({ workingDirectory: { get: () => ws } }, { dataDir: ws })
+    assert.equal(typeof guard({ name: tool, arguments: {}, agent: { session: { id: 'sess-unlisted' } } }), 'string')
+  } finally {
+    rmSync(ws, { recursive: true, force: true })
+  }
+})
+
+test('BUG-299: generateCordisOverlayYaml redacts secret-like serverName in duplicate and error messages', () => {
+  const secretNames = [
+    'sk-1234567890abcdef',
+    'ghp_12345678901234567890',
+  ]
+  for (const name of secretNames) {
+    const dup = guardPolicy.generateCordisOverlayYaml({
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      apiKeyEnv: 'DEEPSEEK_API_KEY',
+      mcpServers: [
+        { transport: 'streamable-http', serverName: name, url: 'https://example.com/mcp' },
+        { transport: 'streamable-http', serverName: name, url: 'https://example.com/mcp' },
+      ],
+    })
+    assert.equal(dup.ok, false)
+    assert.equal(dup.reason.includes(name), false, `duplicate serverName error must not echo secret ${name}: ${dup.reason}`)
+  }
+})
+
+test('BUG-300: generateCordisOverlayYaml validates headerName without credRef, rejects empty credRef, and catches URL query secrets', () => {
+  const badHeader = guardPolicy.generateCordisOverlayYaml({
+    provider: 'deepseek',
+    model: 'deepseek-chat',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    mcpServers: [
+      { transport: 'streamable-http', serverName: 'crm', url: 'https://example.com/mcp', headerName: 'X-Bad: injected\r\nfoo: bar' },
+    ],
+  })
+  assert.equal(badHeader.ok, false, 'malformed headerName must fail even when credentialRef is omitted')
+
+  const emptyCred = guardPolicy.generateCordisOverlayYaml({
+    provider: 'deepseek',
+    model: 'deepseek-chat',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    mcpServers: [
+      { transport: 'streamable-http', serverName: 'crm', url: 'https://example.com/mcp', credentialRef: '' },
+    ],
+  })
+  assert.equal(emptyCred.ok, false, 'explicit empty credentialRef must fail instead of silently dropping')
+
+  for (const url of [
+    'https://example.com/mcp?api_key=abc123def4567890',
+    'https://example.com/mcp?apikey=abc123',
+    'https://example.com/mcp?token=tok_val',
+    'https://example.com/mcp?a=1&access_token=acc_val',
+    'https://example.com/mcp?secret=sec_val',
+    'https://example.com/mcp?client_secret=cs_val',
+    'https://example.com/mcp?password=pw_val',
+    'https://example.com/mcp?key=k_val',
+  ]) {
+    assert.equal(guardPolicy.detectPlaintextSecret(url), true, `URL query credential must be detected: ${url}`)
+    const res = guardPolicy.generateCordisOverlayYaml({
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      apiKeyEnv: 'DEEPSEEK_API_KEY',
+      mcpServers: [{ transport: 'streamable-http', serverName: 'crm', url }],
+    })
+    assert.equal(res.ok, false, `URL query credential must block overlay generation: ${url}`)
+  }
+})

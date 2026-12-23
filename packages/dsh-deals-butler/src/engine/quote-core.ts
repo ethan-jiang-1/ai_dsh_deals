@@ -114,9 +114,9 @@ export interface SandboxEvaluation {
  * so every legal quote can be opened in the sandbox without becoming dirty.
  */
 export const SANDBOX_INPUT_BOUNDS = Object.freeze({
-  quoteAmountYuanMin: 100,
+  quoteAmountYuanMin: 0,
   quoteAmountYuanMax: 10_000_000_000,
-  quoteAmountWanMin: 0.01,
+  quoteAmountWanMin: 0,
   quoteAmountWanMax: 1_000_000,
   personDaysMin: 0,
   personDaysMax: 100_000,
@@ -590,6 +590,35 @@ export function evaluateSingleQuote(input: QuoteCalcInput, rules: QuoteRules): E
  * Evaluate base quote vs interactive sandbox adjustments with the anti-self-deception
  * historical median stress guard.
  */
+/**
+ * Single source of truth for history person-days deviation and stress threshold check.
+ * Rounds half away from zero to basis points using exact BigInt arithmetic (BUG-257).
+ */
+export function evaluateHistoryDeviationBps(
+  currentPersonDaysHundredths: number,
+  baselinePersonDaysHundredths: number,
+  thresholdBps: number,
+): { deviationBps: bigint; triggered: boolean } | null {
+  if (
+    !Number.isSafeInteger(currentPersonDaysHundredths)
+    || !Number.isSafeInteger(baselinePersonDaysHundredths)
+    || baselinePersonDaysHundredths <= 0
+    || !Number.isSafeInteger(thresholdBps)
+    || thresholdBps < 0
+  ) {
+    return null
+  }
+  const deviationBps = mulDivRoundBig(
+    BigInt(currentPersonDaysHundredths - baselinePersonDaysHundredths),
+    10000n,
+    BigInt(baselinePersonDaysHundredths),
+  )
+  return {
+    deviationBps,
+    triggered: deviationBps <= -BigInt(thresholdBps),
+  }
+}
+
 export function evaluateQuoteSandbox(
   baseInput: QuoteCalcInput,
   patch: SandboxPatch,
@@ -627,33 +656,27 @@ export function evaluateQuoteSandbox(
   let historyStress: HistoryStressSummary | null = null
   // A partial historyBaseline (e.g. only personDaysHundredths) must never reach BigInt(undefined):
   // only run the stress guard when the fields it reads are complete, safe integers.
-  if (
-    historyBaseline
-    && Number.isSafeInteger(historyBaseline.personDaysHundredths)
-    && historyBaseline.personDaysHundredths > 0
-    && Number.isSafeInteger(historyBaseline.thresholdBps)
-    && historyBaseline.thresholdBps >= 0
-  ) {
-    const devBps = mulDivRoundBig(
-      BigInt(simInput.personDaysHundredths - historyBaseline.personDaysHundredths),
-      10000n,
-      BigInt(historyBaseline.personDaysHundredths),
+  const devCheck = historyBaseline
+    ? evaluateHistoryDeviationBps(
+      simInput.personDaysHundredths,
+      historyBaseline.personDaysHundredths,
+      historyBaseline.thresholdBps,
     )
-    if (devBps <= -BigInt(historyBaseline.thresholdBps)) {
-      const stressed = evaluateSingleQuote(
-        { ...simInput, personDaysHundredths: historyBaseline.personDaysHundredths },
-        rules,
-      )
-      historyStress = {
-        triggered: true,
-        deviationBps: devBps,
-        baselinePersonDays: historyBaseline.personDaysHundredths,
-        currentPersonDays: simInput.personDaysHundredths,
-        stressCosts: stressed.costs,
-        stressMarginBps: stressed.costs.grossMarginBps,
-        stressProfitCents: stressed.costs.grossProfitCents,
-        stressVerdict: stressed.verdict,
-      }
+    : null
+  if (devCheck?.triggered && historyBaseline) {
+    const stressed = evaluateSingleQuote(
+      { ...simInput, personDaysHundredths: historyBaseline.personDaysHundredths },
+      rules,
+    )
+    historyStress = {
+      triggered: true,
+      deviationBps: devCheck.deviationBps,
+      baselinePersonDays: historyBaseline.personDaysHundredths,
+      currentPersonDays: simInput.personDaysHundredths,
+      stressCosts: stressed.costs,
+      stressMarginBps: stressed.costs.grossMarginBps,
+      stressProfitCents: stressed.costs.grossProfitCents,
+      stressVerdict: stressed.verdict,
     }
   }
 

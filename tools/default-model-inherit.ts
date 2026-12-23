@@ -25,7 +25,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
@@ -201,6 +201,18 @@ function copyHostDirPlain(srcDir: string, dstDir: string): void {
   }
 }
 
+function assertSafePackageName(pkgName: string): void {
+  if (!pkgName || pkgName.includes('\0') || pkgName.includes('\\') || isAbsolute(pkgName)) {
+    throw new Error(`Invalid package name in source profile: ${JSON.stringify(pkgName)}`)
+  }
+  const parts = pkgName.split('/')
+  const isValidUnscoped = parts.length === 1 && !parts[0].startsWith('@')
+  const isValidScoped = parts.length === 2 && parts[0].startsWith('@') && parts[0].length > 1
+  if ((!isValidUnscoped && !isValidScoped) || parts.some((p) => !p || p === '.' || p === '..')) {
+    throw new Error(`Invalid package name in source profile: ${JSON.stringify(pkgName)}`)
+  }
+}
+
 function stageExternalProviderHostOnly(
   plugin: {
     pkgDir: string
@@ -220,37 +232,52 @@ function stageExternalProviderHostOnly(
   }
 
   const stageDir = join(targetHome, 'profiles', targetProfile, '.inherited-providers', plugin.entryId)
+  const dstHostFile = join(stageDir, hostRel)
   rmSync(stageDir, { recursive: true, force: true })
   mkdirSync(stageDir, { recursive: true })
 
-  const srcHostDir = dirname(plugin.hostFile)
-  const hostRelDir = dirname(hostRel)
-  if (hostRelDir === '.') {
-    const st = lstatSync(plugin.hostFile)
-    if (!st.isFile() || st.isSymbolicLink()) {
-      throw new Error(`External provider host entry must be a regular file: ${plugin.hostFile}`)
+  try {
+    const srcHostDir = dirname(plugin.hostFile)
+    const hostRelDir = dirname(hostRel)
+    if (hostRelDir === '.') {
+      const st = lstatSync(plugin.hostFile)
+      if (!st.isFile() || st.isSymbolicLink()) {
+        throw new Error(`External provider host entry must be a regular file: ${plugin.hostFile}`)
+      }
+      copyFileSync(plugin.hostFile, dstHostFile)
+      chmodSync(dstHostFile, 0o600)
+    } else {
+      copyHostDirPlain(srcHostDir, join(stageDir, hostRelDir))
     }
-    const dstHostFile = join(stageDir, hostRel)
-    copyFileSync(plugin.hostFile, dstHostFile)
-    chmodSync(dstHostFile, 0o600)
-  } else {
-    copyHostDirPlain(srcHostDir, join(stageDir, hostRelDir))
+
+    let stagedSt
+    try {
+      stagedSt = lstatSync(dstHostFile)
+    } catch {
+      throw new Error(`External provider staged host entry is missing (possibly symlinked): ${dstHostFile}`)
+    }
+    if (!stagedSt.isFile() || stagedSt.isSymbolicLink()) {
+      throw new Error(`External provider staged host entry must be a regular non-symlink file: ${dstHostFile}`)
+    }
+
+    const sanitized: Record<string, unknown> = {}
+    for (const key of ['name', 'version', 'type', 'main', 'dependencies', 'peerDependencies', 'peerDependenciesMeta']) {
+      if (plugin.manifest[key] !== undefined) sanitized[key] = plugin.manifest[key]
+    }
+    const exportsField = plugin.manifest.exports
+    if (typeof exportsField === 'string') {
+      sanitized.exports = exportsField
+    } else if (isPlainObject(exportsField) && exportsField['.'] !== undefined) {
+      sanitized.exports = { '.': exportsField['.'] }
+    }
+    // Explicitly omit `dsh` so DSH never discovers or loads third-party client UI.
+    writeFileAtomicPrivate(join(stageDir, 'package.json'), JSON.stringify(sanitized, null, 2) + '\n')
+  } catch (err) {
+    rmSync(stageDir, { recursive: true, force: true })
+    throw err
   }
 
-  const sanitized: Record<string, unknown> = {}
-  for (const key of ['name', 'version', 'type', 'main', 'dependencies', 'peerDependencies', 'peerDependenciesMeta']) {
-    if (plugin.manifest[key] !== undefined) sanitized[key] = plugin.manifest[key]
-  }
-  const exportsField = plugin.manifest.exports
-  if (typeof exportsField === 'string') {
-    sanitized.exports = exportsField
-  } else if (isPlainObject(exportsField) && exportsField['.'] !== undefined) {
-    sanitized.exports = { '.': exportsField['.'] }
-  }
-  // Explicitly omit `dsh` so DSH never discovers or loads third-party client UI.
-  writeFileAtomicPrivate(join(stageDir, 'package.json'), JSON.stringify(sanitized, null, 2) + '\n')
-
-  return join(stageDir, hostRel)
+  return dstHostFile
 }
 
 function discoverExternalProviderPlugin(
@@ -283,8 +310,14 @@ function discoverExternalProviderPlugin(
   const normalizedProvider = providerId.toLowerCase()
   const needle = normalizedProvider.replace(/[^a-z0-9]/g, '')
 
+  const nodeModulesRoot = resolve(profileDir, 'node_modules')
   for (const pkgName of depNames) {
-    const pkgDir = join(profileDir, 'node_modules', pkgName)
+    assertSafePackageName(pkgName)
+    const pkgDir = resolve(nodeModulesRoot, pkgName)
+    const relPkg = relative(nodeModulesRoot, pkgDir)
+    if (!relPkg || isAbsolute(relPkg) || relPkg === '..' || relPkg.startsWith(`..${sep}`)) {
+      throw new Error(`External provider package escapes node_modules: ${JSON.stringify(pkgName)}`)
+    }
     const manifest = readJsonSafe(join(pkgDir, 'package.json'))
     if (!manifest) continue
     const deps = isPlainObject(manifest.dependencies) ? manifest.dependencies : {}
@@ -422,7 +455,19 @@ function syncCredentialsReadOnly(
 
   const dstPath = join(targetHome, '.credentials.yaml')
   let dstDoc: Record<string, unknown> = { version: 1, refs: {}, records: {} }
-  if (existsSync(dstPath)) {
+  let dstStat: ReturnType<typeof lstatSync> | null = null
+  try {
+    dstStat = lstatSync(dstPath)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+  }
+  if (dstStat !== null) {
+    if (dstStat.isSymbolicLink()) {
+      throw new Error(`Refusing symlinked target credentials file: ${dstPath}`)
+    }
+    if (!dstStat.isFile()) {
+      throw new Error(`Refusing non-file target credentials path: ${dstPath}`)
+    }
     try {
       const parsed = parseYaml(readFileSync(dstPath, 'utf8'))
       if (isPlainObject(parsed)) dstDoc = parsed

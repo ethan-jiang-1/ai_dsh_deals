@@ -75,3 +75,30 @@ test('tracked hygiene allows runtime/README.md and skips outside git', () => {
     rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('BUG-310: tracked hygiene rejects credentials yaml, inherited model patch, lib source maps, and uppercase extensions', () => {
+  const forbidden = [
+    '.credentials.yaml',
+    'inherited-model.patch.yml',
+    'lib/x.js.map',
+    'packages/dsh-deals-butler/lib/index.d.ts.map',
+    'SECRET.PEM',
+    'APP.LOG',
+    'OUT.TGZ',
+    'PRIVATE.KEY',
+    '.ENV.LOCAL',
+  ]
+  const root = repoWith(forbidden)
+  try {
+    const result = verifyTrackedHygiene({ root })
+    assert.equal(result.skipped, false)
+    for (const file of forbidden) {
+      assert.ok(
+        result.problems.some((line) => line.startsWith(`${file}:`)),
+        `expected hygiene to reject ${file}, got: ${JSON.stringify(result.problems)}`,
+      )
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

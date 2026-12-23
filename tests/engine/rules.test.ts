@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_RULES, mergeRules } from '../../packages/dsh-deals-butler/src/engine/rules.ts'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DEFAULT_RULES, loadRules, mergeRules } from '../../packages/dsh-deals-butler/src/engine/rules.ts'
 import { RISK_DEFINITIONS, RISK_LABELS } from '../../packages/dsh-deals-butler/src/engine/risks.ts'
 
 test('risk registry is the shared source for labels and threshold bounds', () => {
@@ -40,4 +43,21 @@ test('rule overrides outside their allowed domains are ignored with warnings', (
   assert.equal(result.rules.risk.stagnationDays, DEFAULT_RULES.risk.stagnationDays)
   assert.equal(result.rules.quote.floorMarginBps, DEFAULT_RULES.quote.floorMarginBps)
   assert.equal(result.rules.quote.targetMarginBps, 1000)
+})
+
+test('BUG-260: loadRules rejects symlinks escaping rootDir and oversized files cleanly', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug260-root-'))
+  const outside = mkdtempSync(join(tmpdir(), 'deals-bug260-out-'))
+  try {
+    const outsideRule = join(outside, 'ext-rules.json')
+    writeFileSync(outsideRule, JSON.stringify({ risk: { pipelineIncreaseBps: 9000 } }))
+    symlinkSync(outsideRule, join(root, '规则.json'))
+    const escaped = await loadRules(root)
+    assert.equal(escaped.source.status, 'error', 'BUG-260: escaping symlink must be rejected')
+    assert.equal(escaped.rules.risk.pipelineIncreaseBps, DEFAULT_RULES.risk.pipelineIncreaseBps)
+    assert.ok(escaped.warnings.length > 0)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
 })

@@ -286,3 +286,29 @@ test('ledgerSignature covers every remote document the snapshot includes (BUG-12
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('BUG-294: skipped/blocked remote L0 table is never reported fresh and readOnlyVerified is fail-closed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-bug294-'))
+  try {
+    cpSync(DEMO, dir, { recursive: true })
+    mkdirSync(join(dir, '缓存', 'L0'), { recursive: true })
+    mkdirSync(join(dir, '缓存', 'L1'), { recursive: true })
+    // Missing standard columns in 缓存/L0/商机表.csv
+    writeFileSync(join(dir, '缓存', 'L0', '商机表.csv'), 'foo,bar\n1,2\n', 'utf8')
+    // readOnlyVerified: NO and missing readOnlyVerified in L1 docs
+    writeFileSync(join(dir, '缓存', 'L1', 'doc-no.md'), '---\nproviderLabel: X\nreadOnlyVerified: NO\n---\n\nbody one\n', 'utf8')
+    writeFileSync(join(dir, '缓存', 'L1', 'doc-missing.md'), '---\nproviderLabel: X\n---\n\nbody two\n', 'utf8')
+    writeFileSync(join(dir, '缓存', 'L1', 'doc-yes.md'), '---\nproviderLabel: X\nreadOnlyVerified: true\n---\n\nbody three\n', 'utf8')
+    const snap = await buildHomeSnapshot(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
+    assert.equal(snap.remoteCache.sources.length, 0, `BUG-294: skipped remote L0 table must not be marked fresh: ${JSON.stringify(snap.remoteCache.sources)}`)
+    assert.ok(snap.remoteCache.skipped.some((s: any) => String(s.file).includes('缓存/L0/商机表.csv')))
+    const docNo = snap.remoteCache.documents.find((d: any) => d.file.endsWith('doc-no.md'))
+    const docMissing = snap.remoteCache.documents.find((d: any) => d.file.endsWith('doc-missing.md'))
+    const docYes = snap.remoteCache.documents.find((d: any) => d.file.endsWith('doc-yes.md'))
+    assert.equal(docNo?.provenanceHeader?.readOnlyVerified, false)
+    assert.equal(docMissing?.provenanceHeader?.readOnlyVerified, false)
+    assert.equal(docYes?.provenanceHeader?.readOnlyVerified, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

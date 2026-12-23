@@ -11,7 +11,7 @@ import { readOriginalEvidence } from '../../packages/dsh-deals-butler/src/engine
 import { runScan } from '../../packages/dsh-deals-butler/src/engine/scan.ts'
 import { sheetNameOf, TABLE_SPECS, xlsxFileOf } from '../../packages/dsh-deals-butler/src/engine/table-specs.ts'
 import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
-import { buildXlsx, inlineRow, worksheetXml } from '../helpers/xlsx.ts'
+import { buildXlsx, inlineRow, makeZip, worksheetXml } from '../helpers/xlsx.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 const AS_OF = '2026-12-17'
@@ -201,4 +201,112 @@ test('demo tables as xlsx produce the same three-question snapshot and xlsx evid
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('BUG-287: xlsx rejects date1904 regardless of letter casing', () => {
+  for (const attr of ['TRUE', 'True', 'true', '1']) {
+    const buf = makeZip([
+      { name: '[Content_Types].xml', data: '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>' },
+      { name: 'xl/workbook.xml', data: `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="${attr}"/><sheets><sheet name="商机表" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', data: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+      { name: 'xl/worksheets/sheet1.xml', data: worksheetXml(inlineRow(1, ['商机ID', '日期']) + inlineRow(2, ['OPP-1', '2026-12-01'])) },
+    ])
+    assert.throws(() => smallWorkbook(buf, '商机表'), /1904/, `BUG-287: date1904="${attr}" must be rejected`)
+  }
+})
+
+test('BUG-288: classifyNumberFormat respects escaped quotes inside formatCode', () => {
+  const cases = [
+    { code: '0.00"\\"%"', expected: '50000' },
+    { code: '0.00"\\"y\\""', expected: '50000' },
+    { code: '0.00"a\\"%"', expected: '50000' },
+    { code: '0.00\\%', expected: '50000' },
+    { code: '0.00"a\\\\"%', expected: '5000000.00%' },
+  ]
+  for (const item of cases) {
+    const buf = buildXlsx({
+      sheets: [{
+        name: '数据',
+        xml: worksheetXml(
+          inlineRow(1, ['金额'])
+          + '<row r="2"><c r="A2" s="1"><v>50000</v></c></row>',
+        ),
+      }],
+      numFmts: [{ id: 164, code: item.code }],
+      cellXfs: [0, 164],
+    })
+    const parsed = smallWorkbook(buf, '数据')
+    assert.equal(parsed.records[0].values[0], item.expected, `BUG-288: code=${item.code}`)
+  }
+})
+
+test('BUG-289: inlineStr strips rPh phonetic runs identically to sharedStrings', () => {
+  const richXml = '<t>上海</t><rPh sb="0" eb="2"><t>シャンハイ</t></rPh>'
+  const inlineBuf = buildXlsx({
+    sheets: [{
+      name: '数据',
+      xml: worksheetXml(
+        inlineRow(1, ['商机ID', '客户'])
+        + `<row r="2"><c r="A2" t="inlineStr"><is><t>OPP-1</t></is></c><c r="B2" t="inlineStr"><is>${richXml}</is></c></row>`,
+      ),
+    }],
+  })
+  const sharedBuf = makeZip([
+    { name: '[Content_Types].xml', data: '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>' },
+    { name: 'xl/workbook.xml', data: '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="数据" sheetId="1" r:id="rId1"/></sheets></workbook>' },
+    { name: 'xl/_rels/workbook.xml.rels', data: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+    { name: 'xl/sharedStrings.xml', data: `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si>${richXml}</si></sst>` },
+    { name: 'xl/worksheets/sheet1.xml', data: worksheetXml(inlineRow(1, ['商机ID', '客户']) + '<row r="2"><c r="A2" t="inlineStr"><is><t>OPP-1</t></is></c><c r="B2" t="s"><v>0</v></c></row>') },
+  ])
+  const inlineVal = smallWorkbook(inlineBuf, '数据').records[0].values[1]
+  const sharedVal = smallWorkbook(sharedBuf, '数据').records[0].values[1]
+  assert.equal(sharedVal, '上海')
+  assert.equal(inlineVal, '上海')
+})
+
+test('BUG-298: readZip rejects tampered local file header encryption flag, method mismatch, and bad CRC32', () => {
+  const base = buildXlsx({
+    sheets: [{ name: '数据', xml: worksheetXml(inlineRow(1, ['商机ID', '金额']) + inlineRow(2, ['OPP-1', '100'])) }],
+    compress: false,
+  })
+  // Locate the central directory entry and local file header offset for xl/workbook.xml
+  const targetName = Buffer.from('xl/workbook.xml', 'utf8')
+  let cdEntryOffset = -1
+  let localHeaderOffset = -1
+  let scan = base.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
+  while (scan !== -1) {
+    const nameLen = base.readUInt16LE(scan + 28)
+    const extraLen = base.readUInt16LE(scan + 30)
+    const commentLen = base.readUInt16LE(scan + 32)
+    const name = base.subarray(scan + 46, scan + 46 + nameLen)
+    if (name.equals(targetName)) {
+      cdEntryOffset = scan
+      localHeaderOffset = base.readUInt32LE(scan + 42)
+      break
+    }
+    scan += 46 + nameLen + extraLen + commentLen
+  }
+  assert.ok(cdEntryOffset !== -1 && localHeaderOffset !== -1)
+
+  // Flip local file header encryption bit (offset 6 of local header)
+  const encryptedLocal = Buffer.from(base)
+  encryptedLocal.writeUInt16LE(encryptedLocal.readUInt16LE(localHeaderOffset + 6) | 0x0001, localHeaderOffset + 6)
+  assert.throws(() => smallWorkbook(encryptedLocal, '数据'), /加密/)
+
+  // Flip local file header compression method (offset 8 of local header)
+  const badMethod = Buffer.from(base)
+  badMethod.writeUInt16LE(8, localHeaderOffset + 8)
+  assert.throws(() => smallWorkbook(badMethod, '数据'), /压缩方式/)
+
+  // Corrupt local header CRC32 (offset 14 of local header)
+  const badLocalCrc = Buffer.from(base)
+  badLocalCrc.writeUInt32LE((badLocalCrc.readUInt32LE(localHeaderOffset + 14) ^ 0xffffffff) >>> 0, localHeaderOffset + 14)
+  assert.throws(() => smallWorkbook(badLocalCrc, '数据'), /CRC32/)
+
+  // Corrupt both local and central CRC32 so actual decompressed payload CRC32 check fails
+  const badPayloadCrc = Buffer.from(base)
+  const badVal = (badPayloadCrc.readUInt32LE(localHeaderOffset + 14) ^ 0x12345678) >>> 0
+  badPayloadCrc.writeUInt32LE(badVal, localHeaderOffset + 14)
+  badPayloadCrc.writeUInt32LE(badVal, cdEntryOffset + 16)
+  assert.throws(() => smallWorkbook(badPayloadCrc, '数据'), /CRC32/)
 })

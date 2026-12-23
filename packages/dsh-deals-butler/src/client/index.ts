@@ -264,7 +264,9 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'dbt-row-line' },
                     h('span', { className: 'dbt-row-name' }, change.name),
                     h('span', { className: 'dbt-row-amount' }, change.field === '金额'
-                      ? `${change.deltaCents >= 0 ? '+' : '−'}${formatMoney(Math.abs(change.deltaCents))}`
+                      ? (change.deltaCents === null || change.deltaCents === undefined || !Number.isFinite(change.deltaCents)
+                        ? '—'
+                        : `${change.deltaCents >= 0 ? '+' : '−'}${formatMoney(Math.abs(change.deltaCents))}`)
                       : `${change.fromStage} → ${change.toStage}`),
                   ),
                   h('div', { className: 'dbt-row-meta' }, change.field === '金额'

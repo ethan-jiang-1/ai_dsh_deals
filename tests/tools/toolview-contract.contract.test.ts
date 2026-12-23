@@ -1,8 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import React from 'react'
+import ReactDOMServer from 'react-dom/server'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
+import { createToolviewModule, EVIDENCE_TAB_KIND } from '../../packages/dsh-deals-butler/src/client/toolview.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 const WORKSPACE = fileURLToPath(new URL('../../deals-workspace/', import.meta.url))
@@ -76,4 +79,88 @@ test('V2-03 presentationMeta marks explicit non-default dataDir as evidenceRoute
   const mismatchArgs = { dataDir: 'other-dir', asOf: '2026-12-18' }
   const mismatchMeta = quoteTool.output.presentationMeta(mismatchArgs, value)
   assert.equal(mismatchMeta.evidenceRouteCompatible, false)
+})
+
+test('BUG-266: DealsAnalyzeToolView passes scope=session and EvidenceSidebarTab forwards scope to /deals-butler/evidence', async () => {
+  const registeredSlots = new Map<string, any>()
+  const opened: any[] = []
+  const fetchedUrls: string[] = []
+  const prevFetch = globalThis.fetch
+  const prevUseEffect = React.useEffect
+  const h = React.createElement
+  const ui = {
+    h,
+    Badge: (p: any) => h('span', null, p.children),
+    ConfidenceBadge: (p: any) => h('span', null, p.value),
+    Icon: () => h('i', null),
+  }
+  const DealCanvasPanel = (p: any) => {
+    if (typeof p.onOpenEvidence === 'function') {
+      p.onOpenEvidence({ evidenceId: 'ev_11111111111111111111', file: '原始资料/a.md', locator: '第 1 段', excerpt: '摘录' })
+    }
+    return h('div', { 'data-testid': 'canvas' })
+  }
+  const fakeReact = {
+    ...React,
+    useState: (init: any) => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect: (fn: any) => { const cleanup = fn(); if (typeof cleanup === 'function') cleanup() },
+  }
+  const mod = createToolviewModule(fakeReact, ui, () => null, undefined, undefined, DealCanvasPanel)
+  const fakeCtx = {
+    get: (name: string) => name === 'sidebarRight'
+      ? { openContent: (kind: string, params: any, opts: any) => opened.push({ kind, params, opts }) }
+      : undefined,
+    effect: (fn: any) => fn(),
+    slots: {
+      inject: (_name: string, fn: any) => fn(),
+      register: (opts: any, comp: any) => { registeredSlots.set(`${opts.name}:${opts.key}`, comp); return () => {} },
+    },
+  }
+  mod.registerToolviews(fakeCtx, 'deals', (k: string) => k)
+  const AnalyzeView = registeredSlots.get('tool.call.toolview:deals_analyze_deal')
+  assert.ok(AnalyzeView)
+  ReactDOMServer.renderToStaticMarkup(h(AnalyzeView, {
+    phase: 'result',
+    t: (k: string) => k,
+    block: {
+      meta: {
+        schemaVersion: 2,
+        kind: 'deal-canvas',
+        dealId: 'D1',
+        title: 'T1',
+        archetypeId: 'general-fallback',
+        verdict: '待核实',
+        confidence: '推断',
+        asOf: '2026-12-21',
+        evidenceRouteCompatible: true,
+        summary: { primaryUnit: 'bps', primaryDirection: 'higher-better', primaryValueBps: 1000, primaryValueTenthsMonth: null, floorVal: 1000, targetVal: 2000, uncertainUpperBoundOnly: true, revExVatCents: 100, netProfitCents: 10, peakCashOutCents: 0, clauseCount: 0 },
+        input: { archetypeId: 'general-fallback', dealId: 'D1', title: 'T1', customer: '', asOf: '2026-12-21', unknowns: [], evidence: [] },
+        unknowns: [],
+        evidenceRefs: [],
+      },
+    },
+  }))
+  assert.equal(opened.length, 1)
+  assert.equal(opened[0].kind, EVIDENCE_TAB_KIND)
+  assert.equal(opened[0].params.scope, 'session', 'DealsAnalyzeToolView must pass scope=session')
+
+  globalThis.fetch = (async (url: any) => {
+    fetchedUrls.push(String(url))
+    return new Response(JSON.stringify({ ok: true }), { status: 200 })
+  }) as any
+  try {
+    ReactDOMServer.renderToStaticMarkup(h(mod.EvidenceSidebarTab, {
+      t: (k: string) => k,
+      params: { evidenceId: 'ev_11111111111111111111', asOf: '2026-12-21', scope: 'session' },
+    }))
+    ReactDOMServer.renderToStaticMarkup(h(mod.EvidenceSidebarTab, {
+      t: (k: string) => k,
+      params: { evidenceId: 'ev_22222222222222222222', asOf: '2026-12-21' },
+    }))
+  } finally {
+    globalThis.fetch = prevFetch
+    void prevUseEffect
+  }
+  assert.match(fetchedUrls[0] ?? '', /scope=session/, 'EvidenceSidebarTab must append scope=session when passed')
+  assert.doesNotMatch(fetchedUrls[1] ?? '', /scope=/, 'EvidenceSidebarTab must omit scope when absent')
 })

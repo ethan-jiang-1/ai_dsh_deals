@@ -51,12 +51,22 @@ test('BUG-201: evidenceId includes verified flag so unverified analyze excerpt n
     const routes = new Map<string, any>()
     apply({ effect: (fn: any) => fn(), webServer: { register: (r: any) => { routes.set(r.path, r); return () => {} } } } as any, { dataDir: root })
     const res = await routes.get(EVIDENCE_PATH).resource(
-      new Request(`http://localhost${EVIDENCE_PATH}?id=${value.evidence[0].evidenceId}&asOf=2026-12-17`),
+      new Request(`http://localhost${EVIDENCE_PATH}?id=${value.evidence[0].evidenceId}&asOf=2026-12-17&scope=session`),
       { principal: { kind: 'owner' } },
     )
     const body: any = await res.json()
-    assert.equal(body.verified, false, 'analyze verified:false 芯片绝不能被打开成 verified:true')
+    assert.equal(body.verified, false, 'session-scoped analyze verified:false 芯片绝不能被打开成 verified:true')
     assert.equal(body.highlight, undefined, 'verified:false 芯片不得做前缀高亮')
+
+    // BUG-265: home snapshot request (without scope=session) must NOT be poisoned
+    // by the session-scoped clipped/unverified analyze record.
+    const homeRes = await routes.get(EVIDENCE_PATH).resource(
+      new Request(`http://localhost${EVIDENCE_PATH}?id=${ev.evidenceId}&asOf=2026-12-17`),
+      { principal: { kind: 'owner' } },
+    )
+    const homeBody: any = await homeRes.json()
+    assert.equal(homeBody.verified, true, '首页快照已核验证据不得被会话级截断摘录污染为 verified:false')
+    assert.ok(homeBody.highlight && Number.isInteger(homeBody.highlight.start), '首页快照已核验证据应保留高亮')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

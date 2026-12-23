@@ -212,3 +212,71 @@ test('SHELL_CSS configures container-type: inline-size and auto-fit grids on Dec
   assert.match(SHELL_CSS, /\.dbt-desk-priority-grid\s*\{[^}]*auto-fit/)
   assert.match(SHELL_CSS, /\.dbt-desk-two-col\s*\{[^}]*auto-fit/)
 })
+
+test('BUG-276 (desk): missing overdue/collection amounts render 缺失/— instead of 0 万 / ¥0 / 0%', async () => {
+  const { createSessionDeskView } = await import('../../packages/dsh-deals-butler/src/client/session-desk-view.ts')
+  const { createSessionFusionStore } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const ui = createUiPrimitives(React)
+  const store = createSessionFusionStore()
+  const flatZh = flattenLocale(zh)
+  const tZh = (k: string) => flatZh[k] ?? k
+  const desk = createSessionDeskView(React, ui, store, {
+    QuoteSandboxPanel: () => null,
+    OriginalContent: () => null,
+    PANEL_ID: 'deals',
+  })
+  const DeskComp = desk.makeSessionDeskComponent({ layout: { selectPanel() {} } }, tZh)
+  store.setSnapshotData({
+    ok: true,
+    shellMode: 'standalone',
+    quarter: '2026Q4',
+    asOf: '2026-12-20',
+    generatedAt: '2026-12-20T08:00:00Z',
+    overview: {
+      figures: { gapCents: null, targetCents: null, signedCents: null, highConfidenceCents: null },
+      collections: {
+        overdueCents: null,
+        items: [{
+          contractId: 'HT-NULL',
+          customer: '缺失客户',
+          dueCents: null,
+          receivedCents: null,
+          outstandingCents: null,
+          overdue: true,
+          overdueDays: null,
+        }],
+      },
+    },
+    health: { attention: [], needsVerification: [], opportunities: [] },
+    quotes: { quotes: [] },
+  })
+  const overviewHtml = renderToStaticMarkup(React.createElement(DeskComp, {
+    sessionId: 's1',
+    t: tZh,
+    useSessions: (sel: any) => sel({ byId: { s1: { projectionValues: { agentPreset: 'deals', dealsMatter: { anchorId: 'overview' } } } } }),
+  }))
+  assert.doesNotMatch(overviewHtml, /0 万/, 'overview overdueCents=null must not render 0 万')
+
+  const colHtml = renderToStaticMarkup(React.createElement(DeskComp, {
+    sessionId: 's2',
+    t: tZh,
+    useSessions: (sel: any) => sel({ byId: { s2: { projectionValues: { agentPreset: 'deals', dealsMatter: { anchorId: 'HT-NULL' } } } } }),
+  }))
+  assert.doesNotMatch(colHtml, /¥0(?!\d)/, 'collection null amounts must not render ¥0')
+  assert.doesNotMatch(colHtml, />0%<\/strong>/, 'collection null ratio must not render 0%')
+})
+
+test('BUG-286: InlineEvidenceViewer refetches when scope changes with same evidenceId/asOf/quarter', async () => {
+  const { readFileSync: rfs } = await import('node:fs')
+  const deskSrc = rfs(new URL('../../packages/dsh-deals-butler/src/client/session-desk-view.ts', import.meta.url), 'utf8')
+  const viewerStart = deskSrc.indexOf('function InlineEvidenceViewer')
+  assert.ok(viewerStart >= 0, 'InlineEvidenceViewer must exist')
+  const viewerSlice = deskSrc.slice(viewerStart, viewerStart + 1800)
+  const depMatch = viewerSlice.match(/useEffect\([\s\S]*?},\s*\[([^\]]+)\]\)/)
+  assert.ok(depMatch, 'InlineEvidenceViewer useEffect dep array must exist')
+  assert.match(depMatch[1], /\bscope\b/, `InlineEvidenceViewer useEffect must depend on scope (got [${depMatch[1]}])`)
+  assert.match(depMatch[1], /\bevidenceId\b/)
+  assert.match(depMatch[1], /\basOf\b/)
+  assert.match(depMatch[1], /\bquarter\b/)
+})

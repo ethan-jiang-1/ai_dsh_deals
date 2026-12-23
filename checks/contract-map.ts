@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -140,47 +140,127 @@ export function verifyContractTestMap(root: any) {
     return scripts
   }
 
-  const checkCommands = (label: any, cell: any) => {
-    const commandProblems: string[] = []
-    for (const command of commandLinesOf(cell)) {
-      const tokens = command.split(/\s+/)
-      if (tokens[0] === 'node' && tokens[1] === '--test') {
-        for (const raw of tokens.slice(2)) {
-          if (raw.startsWith('-') || raw.includes('*')) continue
-          const target = raw.replace(/^['"]|['"]$/g, '')
-          if (target === '' || target.includes('=')) continue
-          if (!existsSync(join(root, target))) {
-            commandProblems.push(`${MAP}: ${label} 的复跑命令 node --test 目标不存在：${target}`)
-          }
+function globToRegExp(pattern: string): RegExp {
+  const normalized = pattern.replaceAll('\\', '/').replace(/^\.\//, '')
+  let out = '^'
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i]
+    if (ch === '*') {
+      if (normalized[i + 1] === '*') {
+        if (normalized[i + 2] === '/') {
+          out += '(?:.*/)?'
+          i += 2
+        } else {
+          out += '.*'
+          i += 1
         }
-        continue
+      } else {
+        out += '[^/]*'
       }
-      if (tokens[0] === 'pnpm') {
-        let index = 1
-        while (index < tokens.length && tokens[index].startsWith('-')) index += 1
-        if (tokens[index] === 'run') index += 1
-        const name = tokens[index]
-        if (name === undefined || name === 'exec' || name === 'dlx') continue
-        const available = loadScripts()
-        if (available === null) commandProblems.push(`${MAP}: ${label} 的复跑命令无法核对：缺少 package.json scripts（${command}）`)
-        else if (!available.has(name)) commandProblems.push(`${MAP}: ${label} 的复跑命令引用了不存在的 pnpm script：${name}`)
-        continue
+    } else if (ch === '?') {
+      out += '[^/]'
+    } else {
+      out += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    }
+  }
+  out += '$'
+  return new RegExp(out)
+}
+
+function globMatchesAny(root: string, rawPattern: string): boolean {
+  const matcher = globToRegExp(rawPattern)
+  const prefix = rawPattern.replaceAll('\\', '/').replace(/^\.\//, '').split(/[*?]/)[0]
+  const startDir = prefix.includes('/') ? join(root, prefix.slice(0, prefix.lastIndexOf('/'))) : root
+  if (!existsSync(startDir)) return false
+  const walk = (dir: string): boolean => {
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return false
+    }
+    for (const entry of entries) {
+      if (entry.name === 'node_modules' || entry.name === '.git') continue
+      const full = join(dir, entry.name)
+      const rel = relativePath(root, full)
+      if (entry.isDirectory()) {
+        if (walk(full)) return true
+      } else if (entry.isFile() && matcher.test(rel)) {
+        return true
       }
-      if (tokens[0] === 'npm' && tokens[1] === 'run') {
-        const name = tokens[2]
-        if (name === undefined) continue
-        const available = loadScripts()
-        if (available === null) commandProblems.push(`${MAP}: ${label} 的复跑命令无法核对：缺少 package.json scripts（${command}）`)
-        else if (!available.has(name)) commandProblems.push(`${MAP}: ${label} 的复跑命令引用了不存在的 npm script：${name}`)
-        continue
-      }
-      if (tokens[0] === 'npx') {
-        let index = 1
-        while (index < tokens.length && tokens[index].startsWith('-')) index += 1
-        const name = tokens[index]
-        if (name === undefined) continue
-        if (!existsSync(join(root, 'node_modules', '.bin', name))) {
-          commandProblems.push(`${MAP}: ${label} 的复跑命令 npx 找不到可执行文件：${name}`)
+    }
+    return false
+  }
+  return walk(startDir)
+}
+
+const checkCommands = (label: any, cell: any) => {
+    const commandProblems: string[] = []
+    for (const commandLine of commandLinesOf(cell)) {
+      const subcommands = commandLine.split(/\s*(?:&&|\|\||;|\|)\s*/).map((part: string) => part.trim()).filter(Boolean)
+      for (const command of subcommands) {
+        const tokens = command.split(/\s+/)
+        if (tokens[0] === 'node' && tokens[1] === '--test') {
+          for (const raw of tokens.slice(2)) {
+            if (raw.startsWith('-')) continue
+            const target = raw.replace(/^['"]|['"]$/g, '')
+            if (target === '' || target.includes('=')) continue
+            if (target.includes('*') || target.includes('?')) {
+              if (!globMatchesAny(root, target)) {
+                commandProblems.push(`${MAP}: ${label} 的复跑命令 node --test glob 未匹配到任何文件：${target}`)
+              }
+              continue
+            }
+            if (!existsSync(join(root, target))) {
+              commandProblems.push(`${MAP}: ${label} 的复跑命令 node --test 目标不存在：${target}`)
+            }
+          }
+          continue
+        }
+        if (tokens[0] === 'pnpm') {
+          let index = 1
+          while (index < tokens.length && tokens[index].startsWith('-')) index += 1
+          if (tokens[index] === 'run') index += 1
+          const name = tokens[index]
+          if (name === undefined) continue
+          if (name === 'exec') {
+            const execTarget = tokens[index + 1] === '--' ? tokens[index + 2] : tokens[index + 1]
+            if (execTarget === undefined) {
+              commandProblems.push(`${MAP}: ${label} 的复跑命令 pnpm exec 缺少可执行目标：${command}`)
+            } else if (execTarget.startsWith('.') || execTarget.includes('/')) {
+              if (!existsSync(join(root, execTarget))) {
+                commandProblems.push(`${MAP}: ${label} 的复跑命令 pnpm exec 目标不存在：${execTarget}`)
+              }
+            } else if (!existsSync(join(root, 'node_modules', '.bin', execTarget))) {
+              commandProblems.push(`${MAP}: ${label} 的复跑命令 pnpm exec 找不到可执行文件：${execTarget}`)
+            }
+            continue
+          }
+          if (name === 'dlx') {
+            commandProblems.push(`${MAP}: ${label} 的复跑命令不得使用未验证的 pnpm dlx：${command}`)
+            continue
+          }
+          const available = loadScripts()
+          if (available === null) commandProblems.push(`${MAP}: ${label} 的复跑命令无法核对：缺少 package.json scripts（${command}）`)
+          else if (!available.has(name)) commandProblems.push(`${MAP}: ${label} 的复跑命令引用了不存在的 pnpm script：${name}`)
+          continue
+        }
+        if (tokens[0] === 'npm' && tokens[1] === 'run') {
+          const name = tokens[2]
+          if (name === undefined) continue
+          const available = loadScripts()
+          if (available === null) commandProblems.push(`${MAP}: ${label} 的复跑命令无法核对：缺少 package.json scripts（${command}）`)
+          else if (!available.has(name)) commandProblems.push(`${MAP}: ${label} 的复跑命令引用了不存在的 npm script：${name}`)
+          continue
+        }
+        if (tokens[0] === 'npx') {
+          let index = 1
+          while (index < tokens.length && tokens[index].startsWith('-')) index += 1
+          const name = tokens[index]
+          if (name === undefined) continue
+          if (!existsSync(join(root, 'node_modules', '.bin', name))) {
+            commandProblems.push(`${MAP}: ${label} 的复跑命令 npx 找不到可执行文件：${name}`)
+          }
         }
       }
     }
@@ -240,8 +320,8 @@ export function verifyContractTestMap(root: any) {
       return /^tests\/.*\.test\.ts$/.test(rel) || /^probes\/.+\.ts$/.test(rel) || /^checks\/.+\.ts$/.test(rel)
     })
     const hasCommand = commandLinesOf(cells[3]).length > 0
-    const uncoveredReason = cells[4] ?? ''
-    const uncovered = cells[3].includes('未覆盖') && uncoveredReason !== '' && !['—', '-', '–'].includes(uncoveredReason)
+    const uncoveredReason = (cells[4] ?? '').trim()
+    const uncovered = cells[3].includes('未覆盖') && uncoveredReason !== '' && !/^[\s\-—–_.,:;!?/\\|]+$/.test(uncoveredReason)
     if (evidenceLinks.length === 0 && !hasCommand && !uncovered) {
       problems.push(`${MAP}: ${id} 需要 tests/probes/checks 断言链接、复跑命令，或「未覆盖 + 原因」`)
     }

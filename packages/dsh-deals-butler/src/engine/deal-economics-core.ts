@@ -324,6 +324,7 @@ export interface DealEvaluationResult {
     readonly effUnitCostCents: bigint
     readonly unitSurchargeCents: bigint
     readonly unitFinancingCents: bigint
+    readonly totalFinancingCents: bigint
     readonly unitNetContribCents: bigint
     readonly unrecoveredNreCents: bigint
     readonly fixedBurdenCents: bigint
@@ -478,10 +479,16 @@ function evalFixedDelivery(
     { day: Math.max(2, sim.input.fundingDays), dayLabel: `T+${Math.max(2, sim.input.fundingDays)}d`, kind: 'settlement', deltaCents: sim.costs.grossProfitCents - peakNeg, cumulativeCents: sim.costs.grossProfitCents },
   ]
 
+  const baseConfidence = deriveConfidence(unknowns, evidence)
+  // BUG-253: missing scopeDefined is a key assumption gap — never mark 已证实.
+  const confidence: DealConfidence = q.scopeDefined === null && baseConfidence === '已证实'
+    ? '推断'
+    : baseConfidence
+
   return {
     archetypeId: 'fixed-delivery',
     verdict: sim.verdict,
-    confidence: deriveConfidence(unknowns, evidence),
+    confidence,
     isModified: sandbox.isModified,
     revExVatCents: rev,
     netProfitCents: sim.costs.grossProfitCents,
@@ -622,6 +629,20 @@ function evalTradeEpc(
     })
   }
 
+  // BUG-247: deduct accrued financing at the final milestone so cashflow[last].cumulativeCents === netProfitCents
+  // and peakCashOutCents covers both the cashflow trough and -netProfitCents.
+  if (cashflow.length > 0 && financing !== 0n) {
+    const lastIdx = cashflow.length - 1
+    const last = cashflow[lastIdx]
+    const finalCum = last.cumulativeCents - financing
+    cashflow[lastIdx] = {
+      ...last,
+      deltaCents: last.deltaCents - financing,
+      cumulativeCents: finalCum,
+    }
+    if (finalCum < minCum) minCum = finalCum
+  }
+
   const peakCashOut = -minCum
   const cashTrapDays = Math.max(0, customerPayDays - supplierPayDays)
   const netProfit = revExVat - bomExVat - logisticsExVat + countedRebate - surcharge - financing
@@ -643,7 +664,9 @@ function evalTradeEpc(
   if (!rebateLocked && rawRebate > 0n) {
     clauses.push({ key: 'trade.lockRebate', severity: 'danger', params: { rebateRateBps } })
   }
-  if (cashTrapDays > 30 || peakCashOut > BigInt(base.peakCashCapCents)) {
+  // BUG-255: backToBackTerms danger only fires when actual cash exposure exists (peak > 0 and advance < 100%)
+  // or when peak cash exceeds the configured cap.
+  if ((peakCashOut > 0n && base.customerAdvanceBps < 10000 && cashTrapDays > 30) || peakCashOut > BigInt(base.peakCashCapCents)) {
     clauses.push({ key: 'trade.backToBackTerms', severity: 'danger', params: { customerPayDays, supplierPayDays } })
   }
   if (base.retentionBps > 0) {
@@ -656,6 +679,8 @@ function evalTradeEpc(
   // (including the warn-level retention clause) downgrades an otherwise green verdict.
   if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
+  // BUG-249: emit vendorRebate as a negative credit offset so sum(breakdown) === revExVatCents.
+  const rebateOffset = countedRebate === 0n ? 0n : -countedRebate
   const breakdown: BreakdownItem[] = [
     { key: 'bomCost', amountCents: bomExVat, shareBps: marginBpsBig(bomExVat, revExVat), tone: 'brand' },
     { key: 'logisticsCost', amountCents: logisticsExVat, shareBps: marginBpsBig(logisticsExVat, revExVat), tone: 'neutral' },
@@ -663,8 +688,8 @@ function evalTradeEpc(
     { key: 'taxSurcharge', amountCents: surcharge, shareBps: marginBpsBig(surcharge, revExVat), tone: 'neutral' },
     ...(rawRebate > 0n ? [{
       key: 'vendorRebate',
-      amountCents: countedRebate,
-      shareBps: marginBpsBig(countedRebate, revExVat),
+      amountCents: rebateOffset,
+      shareBps: marginBpsBig(rebateOffset, revExVat),
       tone: (rebateLocked ? 'success' : 'warn') as 'success' | 'warn',
       locked: rebateLocked,
     }] : []),
@@ -783,9 +808,10 @@ function evalRecurringSaas(
   const upfrontTotalCost = BigInt(base.onboardingCostCents) + BigInt(base.cacCents)
   const upfrontBurdenRaw = upfrontTotalCost + onboardSurcharge - onboardExVat
   const upfrontBurden = upfrontBurdenRaw > 0n ? upfrontBurdenRaw : 0n
-  const paybackTenths = monthlyGrossContrib > 0n
-    ? ceilDivBig(upfrontBurden * 10n, monthlyGrossContrib)
-    : null
+  // BUG-252: zero upfront burden with non-negative annual net contribution recovers at T+0 (0n).
+  const paybackTenths = upfrontBurden === 0n
+    ? (annualNetContrib >= 0n ? 0n : null)
+    : (monthlyGrossContrib > 0n ? ceilDivBig(upfrontBurden * 10n, monthlyGrossContrib) : null)
 
   const effectiveYears = renewalLocked ? contractYears : 1
   const effYBig = BigInt(effectiveYears)
@@ -1212,8 +1238,11 @@ function evalMilestoneMfg(
   }
   const MAX_QTY = 100_000_000n
   let breakEvenQty: bigint | null
-  if (profitAtQty(1n) >= 0n) {
+  // BUG-254: only return 0n when q=0 itself breaks even; unrecovered NRE means q=0 loses money.
+  if (profitAtQty(0n) >= 0n) {
     breakEvenQty = 0n
+  } else if (profitAtQty(1n) >= 0n) {
+    breakEvenQty = 1n
   } else if (profitAtQty(MAX_QTY) < 0n) {
     breakEvenQty = null
   } else {
@@ -1292,6 +1321,7 @@ function evalMilestoneMfg(
       effUnitCostCents: effUnitCost,
       unitSurchargeCents: unitSurcharge,
       unitFinancingCents: unitFinancing,
+      totalFinancingCents: totalFinancing,
       unitNetContribCents: unitNetContrib,
       unrecoveredNreCents: unrecoveredNre,
       fixedBurdenCents: fixedBurden,
@@ -1368,18 +1398,25 @@ function evalGeneralFallback(
     || fundingDays === null
     || unknowns.some((u) => u.impactsEconomics !== false)
 
-  const upperBoundProfit = revExVat - knownCostTotal - surcharge - financing - stressReserveCents
+  // BUG-251: belowFloorEvenBeforeUnknowns must be derived BEFORE subtracting hypothetical stressReserveCents.
+  const preStressProfit = revExVat - knownCostTotal - surcharge - financing
+  const preStressMarginBps = marginBpsBig(preStressProfit, revExVat)
+  const belowFloorEvenBeforeUnknowns = preStressMarginBps === null
+    || preStressMarginBps < BigInt(base.floorMarginBps)
+
+  const upperBoundProfit = preStressProfit - stressReserveCents
   const upperBoundMarginBps = marginBpsBig(upperBoundProfit, revExVat)
-  const belowFloorEvenBeforeUnknowns = upperBoundMarginBps === null
-    || upperBoundMarginBps < BigInt(base.floorMarginBps)
 
   let verdict: DealVerdict
   if (belowFloorEvenBeforeUnknowns) {
     // Even if all unknown costs were zero, known costs already breach the floor -> honestly 不能接
     verdict = '不能接'
   } else if (hasEconomicUnknown) {
-    // CRITICAL ANTI-SELF-DECEPTION LAW: stress reserve slider NEVER upgrades 待核实 to 有条件接/能接!
+    // CRITICAL ANTI-SELF-DECEPTION LAW: stress reserve slider NEVER upgrades 待核实 to 有条件接/能接,
+    // and never flips 待核实 into belowFloorEvenBeforeUnknowns / 不能接!
     verdict = '待核实'
+  } else if (upperBoundMarginBps === null || upperBoundMarginBps < BigInt(base.floorMarginBps)) {
+    verdict = '不能接'
   } else if (upperBoundMarginBps < BigInt(base.targetMarginBps)) {
     verdict = '有条件接'
   } else {
@@ -1654,6 +1691,8 @@ function evalComposite(
         ?? childEval.recurringSaas?.financingCents
         ?? childEval.timeMaterial?.financingCents
         ?? childEval.fixedDelivery?.sandbox.sim.costs.financingCostCents
+        ?? childEval.milestoneMfg?.totalFinancingCents
+        ?? childEval.generalFallback?.financingCents
         ?? 0n,
       verdict: childEval.verdict,
     })
@@ -1709,10 +1748,17 @@ function evalComposite(
     note: s.lockNote,
   }))
 
-  const peakCashOut = hasUnlockedSubPackages
-    ? (lockedPeakCash > 0n ? lockedPeakCash : (lockedStagePeakCum < 0n ? -lockedStagePeakCum : 0n))
-    : (totalPeakCash > 0n ? totalPeakCash : (stagePeakCum < 0n ? -stagePeakCum : 0n))
+  // BUG-248: peakCashOut must cover the effective (locked/all per BUG-194) cashflow trough and -effectiveProfit.
+  const basePeakCash = hasUnlockedSubPackages ? lockedPeakCash : totalPeakCash
+  const stagePeakCash = hasUnlockedSubPackages
+    ? (lockedStagePeakCum < 0n ? -lockedStagePeakCum : 0n)
+    : (stagePeakCum < 0n ? -stagePeakCum : 0n)
   const effectiveStage0Delta = hasUnlockedSubPackages ? lockedStage0Delta : stage0Delta
+  const stage0Neg = effectiveStage0Delta < 0n ? -effectiveStage0Delta : 0n
+  const lossPeak = effectiveProfit < 0n ? -effectiveProfit : 0n
+  let peakCashOut = basePeakCash > stagePeakCash ? basePeakCash : stagePeakCash
+  if (stage0Neg > peakCashOut) peakCashOut = stage0Neg
+  if (lossPeak > peakCashOut) peakCashOut = lossPeak
   const midCum = -peakCashOut
   const endCum = effectiveProfit
   const cashflow: CashflowMilestone[] = [

@@ -7,6 +7,7 @@
  * `tools/build-plugin.ts` bundles it cleanly into `lib/client/index.js`.
  */
 import {
+  SANDBOX_INPUT_BOUNDS,
   computeQuoteCostsBig,
   evaluateQuoteVerdictOnly,
   evaluateSingleQuote,
@@ -450,7 +451,7 @@ export function buildHeroDecisionCards(
       id: `hero-deal-${topDeal.opportunityId}`,
       kind: 'deal',
       anchorId: String(topDeal.opportunityId),
-      metric: compactWanLabel(topDeal.amountCents ?? 0, locale),
+      metric: topDeal.amountCents === null || topDeal.amountCents === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(topDeal.amountCents, locale),
       severity: 'warn',
       badge: riskCount > 0
         ? `${riskCount} ${tr(t, 'heroBadgeRisksSuffix', '项风险')}`
@@ -476,19 +477,21 @@ export function buildHeroDecisionCards(
   const topOverdue = overdueItems[0]
   if (topOverdue) {
     const shortName = String(topOverdue.customer || topOverdue.contractId || 'AR').slice(0, 10)
-    const outstanding = topOverdue.outstandingCents ?? 0
+    const outstanding = topOverdue.outstandingCents
+    const outstandingLabel = outstanding === null || outstanding === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(outstanding, locale)
+    const overdueDaysLabel = topOverdue.overdueDays ?? '—'
     cards.push({
       id: `hero-overdue-${topOverdue.contractId ?? '0'}`,
       kind: 'collection',
       anchorId: String(topOverdue.contractId ?? 'collections'),
-      metric: compactWanLabel(outstanding, locale),
+      metric: outstandingLabel,
       severity: 'warn',
       badge: overdueItems.length > 1
         ? `${tr(t, 'heroBadgeOverdueMultiPrefix', '逾期 · 共')}${overdueItems.length}${tr(t, 'heroBadgeOverdueMultiSuffix', '笔')}`
         : tr(t, 'heroBadgeOverdue', '回款逾期'),
       title: `${shortName} · ${tr(t, 'heroTitleOverdueSuffix', '回款跟进')}`,
-      subtitle: `${topOverdue.contractId ? `${topOverdue.contractId} · ` : ''}${tr(t, 'heroSubOverduePrefix', '逾期')} ${Number(topOverdue.overdueDays ?? 0)} ${tr(t, 'heroSubOverdueSuffix', '天待核实')}`,
-      prompt: `${shortName}（${topOverdue.contractId ?? ''}）逾期回款 ${compactWanLabel(outstanding, 'zh')}：请按只读口径核对合同回款计划与近期沟通证据。`,
+      subtitle: `${topOverdue.contractId ? `${topOverdue.contractId} · ` : ''}${tr(t, 'heroSubOverduePrefix', '逾期')} ${overdueDaysLabel} ${tr(t, 'heroSubOverdueSuffix', '天待核实')}`,
+      prompt: `${shortName}（${topOverdue.contractId ?? ''}）逾期回款 ${outstanding === null || outstanding === undefined ? '缺失' : compactWanLabel(outstanding, 'zh')}：请按只读口径核对合同回款计划与近期沟通证据。`,
       rightTabKind: 'deals-dossier',
       rightActionLabel: tr(t, 'heroActionDossier', '台账 →'),
       meta: metaByAnchor[String(topOverdue.contractId ?? '')],
@@ -501,7 +504,7 @@ export function buildHeroDecisionCards(
         id: `hero-unv-${unverified.opportunityId}`,
         kind: 'deal',
         anchorId: String(unverified.opportunityId),
-        metric: compactWanLabel(unverified.amountCents ?? 0, locale),
+        metric: unverified.amountCents === null || unverified.amountCents === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(unverified.amountCents, locale),
         severity: 'info',
         badge: tr(t, 'heroBadgeUnverified', '材料待核实'),
         title: `${shortName} · ${tr(t, 'heroTitleUnverifiedSuffix', '补齐线索')}`,
@@ -659,9 +662,9 @@ export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxS
     ? null
     : evaluateQuoteVerdictOnly({ ...baseInput, quoteAmountCents: Number(targetCents) }, rules)
 
-  // Realistic stress: ~6% haircut + +30 funding days (capped cleanly at 1095 max)
+  // Realistic stress: ~6% haircut + +30 funding days (capped cleanly at engine max)
   const stressCents = (BigInt(baseInput.quoteAmountCents) * 94n) / 100n
-  const stressFunding = Math.min(1095, Math.max(baseInput.fundingDays + 30, 150))
+  const stressFunding = Math.min(SANDBOX_INPUT_BOUNDS.fundingDaysMax, Math.max(baseInput.fundingDays + 30, 150))
   const stressEval = evaluateQuoteVerdictOnly({
     ...baseInput,
     quoteAmountCents: Number(stressCents > 0n ? stressCents : 100n),

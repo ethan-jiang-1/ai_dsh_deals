@@ -51,3 +51,31 @@ test('formatters preserve exact minute units', () => {
 test('safe-integer overflow fails instead of producing a bogus number', () => {
   assert.throws(() => mulDivRound(Number.MAX_SAFE_INTEGER, 10000, 1))
 })
+
+test('BUG-256: medianInteger uses BigInt and never overflows valid safe integers', () => {
+  assert.equal(medianInteger([Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER]), Number.MAX_SAFE_INTEGER)
+  assert.equal(medianInteger([-(Number.MAX_SAFE_INTEGER - 1), -Number.MAX_SAFE_INTEGER]), -Number.MAX_SAFE_INTEGER)
+  assert.equal(medianInteger([Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]), Number.MAX_SAFE_INTEGER)
+})
+
+test('BUG-293: parseScaledDecimal rejects mid-token and duplicated currency/percent symbols', () => {
+  assert.equal(parseMoneyToCents('100元200').ok, false)
+  assert.equal(parseMoneyToCents('¥100¥200').ok, false)
+  assert.equal(parseMoneyToCents('¥¥100').ok, false)
+  assert.equal(parseMoneyToCents('100元元').ok, false)
+  assert.equal(parseMoneyToCents('元100').ok, false)
+  assert.equal(parseMoneyToCents('100¥').ok, false)
+  assert.equal(parsePercentToBps('1%2%').ok, false)
+  assert.equal(parsePercentToBps('%9').ok, false)
+  assert.equal(parsePercentToBps('9%%').ok, false)
+
+  // Valid formats remain accepted
+  assert.deepEqual(parseMoneyToCents('¥1,200,000.00'), { ok: true, value: 120000000 })
+  assert.deepEqual(parseMoneyToCents('￥1,200.50'), { ok: true, value: 120050 })
+  assert.deepEqual(parseMoneyToCents('1200元'), { ok: true, value: 120000 })
+  assert.deepEqual(parseMoneyToCents('1200 元'), { ok: true, value: 120000 })
+  assert.deepEqual(parseMoneyToCents('-¥500'), { ok: true, value: -50000 })
+  assert.deepEqual(parseMoneyToCents('¥-500'), { ok: true, value: -50000 })
+  assert.deepEqual(parsePercentToBps('9%'), { ok: true, value: 900 })
+  assert.deepEqual(parsePercentToBps('-9%'), { ok: true, value: -900 })
+})

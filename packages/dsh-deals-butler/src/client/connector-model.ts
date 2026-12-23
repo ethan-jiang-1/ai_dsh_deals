@@ -991,13 +991,22 @@ export function createConnectorOverlayStore(fusionStore: any) {
           }
         }
 
+        const READY_REMOTE_SERVER_STATES = new Set(['ready', 'connected', 'running', 'on', 'ok', 'active'])
         const mapRemoteServerRows = (rows: any[]): CustomMcpItem[] => {
           const prevByName = new Map(state.custom.map((item) => [item.serverName, item]))
           return rows.map((srv) => {
             const raw = srv?.raw && typeof srv.raw === 'object' ? srv.raw : {}
             const transport = (srv?.transport ?? raw?.transport) === 'stdio' ? 'stdio' : 'streamable-http'
             const url = typeof srv?.url === 'string' ? srv.url : (typeof raw?.url === 'string' ? raw.url : undefined)
-            const isOff = srv?.state === 'off' || srv?.state === 'failed' || srv?.enabled === false
+            const rawState = typeof srv?.state === 'string' ? srv.state.trim().toLowerCase() : ''
+            const phase: ConnectorPhase = srv?.enabled === false
+              ? 'disconnected'
+              : READY_REMOTE_SERVER_STATES.has(rawState)
+                ? 'connected'
+                : rawState === 'connecting'
+                  ? 'connecting'
+                  : 'disconnected'
+            const isConnected = phase === 'connected'
             const serverName = String(srv?.name ?? srv?.id ?? 'mcp')
             const prev = prevByName.get(serverName)
             const itemId = String(srv?.id ?? `custom-${serverName}`)
@@ -1008,8 +1017,8 @@ export function createConnectorOverlayStore(fusionStore: any) {
               transport,
               ...(url ? { url } : {}),
               inherited: Boolean(srv?.inherited),
-              phase: isOff ? 'disconnected' : 'connected',
-              enabledForTurn: sourceToggleOverrides.has(itemId) ? sourceToggleOverrides.get(itemId) === true : !isOff,
+              phase,
+              enabledForTurn: sourceToggleOverrides.has(itemId) ? sourceToggleOverrides.get(itemId) === true : isConnected,
               tools: prev?.tools ?? [],
             }
           })
@@ -1184,6 +1193,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
             return { ok: false, reason }
           }
           officialEpoch += 1
+          sourceToggleOverrides.delete(id)
           state = {
             ...state,
             rpcError: null,
@@ -1385,6 +1395,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
             if (answer?.error?.code === 'connectors/conflict') void api.syncRemoteRuntime()
             return { ok: false, reason }
           }
+          sourceToggleOverrides.delete(id)
           state = { ...state, rpcError: null }
           emit()
           await api.syncRemoteRuntime()
@@ -1402,6 +1413,7 @@ export function createConnectorOverlayStore(fusionStore: any) {
         emit()
         return { ok: false, reason }
       }
+      sourceToggleOverrides.delete(id)
       state = {
         ...state,
         custom: state.custom.map((item) => (item.id === id
@@ -1573,14 +1585,17 @@ export function createConnectorOverlayStore(fusionStore: any) {
       emit()
     },
     setMappingUnit(unit: 'wan' | 'yuan') {
+      const changed = unit !== state.mapping.unit
       state = {
         ...state,
+        ...(changed ? { unitConfirmed: 'pending' as const } : {}),
         mapping: { ...state.mapping, unit, amountMultiplierToCents: unit === 'wan' ? 1_000_000 : 100 },
       }
       emit()
     },
     toggleOfficialConnect(id: string) {
       officialEpoch += 1
+      sourceToggleOverrides.delete(id)
       state = {
         ...state,
         official: state.official.map((c) => {

@@ -26,3 +26,12 @@ test('rejects an unclosed quote', () => {
 test('empty input has no headers', () => {
   assert.deepEqual(parseCsv('\n\n'), { headers: [], records: [] })
 })
+
+test('BUG-295: rejects trailing garbage after closing quote and bare quotes inside unquoted fields', () => {
+  assert.throws(() => parseCsv('商机ID,金额\nOPP-1,"100"000\n'), CsvError)
+  assert.throws(() => parseCsv('商机ID,金额\nOPP-1,"1,000"extra\n'), CsvError)
+  assert.throws(() => parseCsv('a,b\nfoo"bar,baz\n'), CsvError)
+  // Valid RFC 4180 forms must still pass
+  const valid = parseCsv('a,b\n"100""000","x"\r\n')
+  assert.deepEqual(valid.records[0].values, ['100"000', 'x'])
+})

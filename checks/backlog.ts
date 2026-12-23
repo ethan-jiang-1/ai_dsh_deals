@@ -10,7 +10,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -491,7 +491,8 @@ const LEGACY_RETIRED_REPRO_GUARD_BUG_IDS = new Set([
   'BUG-087', 'BUG-088', 'BUG-089', 'BUG-090', 'BUG-091',
 ])
 
-function fixEvidence(text: any, options: { isArchived?: boolean; bugId?: string } = {}) {
+function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; bugId?: string } = {}) {
+  const root = resolve(options.root ?? REPO_ROOT)
   const match = /```json\s+fix-evidence\s*\n([\s\S]*?)\n```/.exec(normalizeText(text))
   if (match === null) return { error: '缺少 json fix-evidence 代码块' }
   try {
@@ -511,11 +512,20 @@ function fixEvidence(text: any, options: { isArchived?: boolean; bugId?: string 
     const guard = value.guard
     if (!guard || typeof guard !== 'object') return { error: 'fix-evidence.guard 缺失' }
     if (typeof guard.path === 'string' && guard.path.length > 0) {
+      const resolvedGuard = resolve(root, guard.path)
+      const relGuard = relative(root, resolvedGuard)
+      const escapes = (base: string, target: string) => {
+        const rel = relative(base, target)
+        return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
+      }
+      if (isAbsolute(guard.path) || escapes(root, resolvedGuard)) {
+        return { error: `fix-evidence.guard.path 越界（超出仓库根）：${guard.path}` }
+      }
       const retiredLegacyGuard = options.isArchived === true
         && typeof options.bugId === 'string'
         && LEGACY_RETIRED_REPRO_GUARD_BUG_IDS.has(options.bugId)
-        && (guard.path === 'tests/repro' || guard.path.startsWith('tests/repro/'))
-      if (!retiredLegacyGuard && !existsSync(resolve(REPO_ROOT, guard.path))) {
+        && (relGuard === 'tests/repro' || relGuard.startsWith(`tests${sep}repro${sep}`) || relGuard.startsWith('tests/repro/'))
+      if (!retiredLegacyGuard && !existsSync(resolvedGuard)) {
         return { error: `fix-evidence.guard.path 不存在：${guard.path}` }
       }
     } else if (typeof guard.notMechanizable === 'string' && typeof guard.trigger === 'string'
@@ -565,7 +575,7 @@ function issueEvidence(text: any) {
   }
 }
 
-function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: any, backlogDir: any, seenBugIds: any) {
+function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: any, backlogDir: any, seenBugIds: any, root: any = REPO_ROOT) {
   const text = readText(file)
   if (text === null) {
     problem('无法读取卡片')
@@ -622,7 +632,7 @@ function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: a
   }
   if (['修复落地', '已修'].includes(status ?? '')) {
     if (!(sectionOf(text, '修复落地') ?? '').trim()) problem(`${status} 需要非空的 ## 修复落地`)
-    const evidence = fixEvidence(text, { isArchived: shelfName.startsWith('_archived/'), bugId: match ? `BUG-${match[1]}` : '' })
+    const evidence = fixEvidence(text, { root, isArchived: shelfName.startsWith('_archived/'), bugId: match ? `BUG-${match[1]}` : '' })
     if (evidence.error) problem(evidence.error)
   }
   if (status === '已修' && !reviewRecorded(text)) {
@@ -794,7 +804,7 @@ export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_D
         verifyIssueCard(cardProblem, file, canonicalShelf, shelf.states, backlogDir)
         summary.issues += 1
       } else {
-        verifyBugCard(cardProblem, file, canonicalShelf, shelf.states, backlogDir, seenBugIds)
+        verifyBugCard(cardProblem, file, canonicalShelf, shelf.states, backlogDir, seenBugIds, root)
         summary.bugs += 1
       }
     }

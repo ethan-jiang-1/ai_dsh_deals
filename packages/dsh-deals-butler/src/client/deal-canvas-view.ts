@@ -22,6 +22,7 @@ import {
   formatTenthsMonths,
   formatWanFromCents,
 } from '../engine/deal-finance-core.ts'
+import { SANDBOX_INPUT_BOUNDS } from '../engine/quote-core.ts'
 import { VERDICT } from './helpers.ts'
 
 export type CanvasDensity = 'full' | 'toolview' | 'sidebar'
@@ -101,7 +102,47 @@ function formatClauseLocalized(clause: DealClause, t: (k: string) => string): st
     .replace('{scrap}', formatBpsBig(Number(p.scrapRateBps ?? 0)))
 }
 
-export function buildSendToChatText(meta: DealCanvasMeta, res: DealEvaluationResult, t: (k: string) => string): string {
+function formatModifiedLevers(patch: DealLeverPatch | undefined, meta: DealCanvasMeta, t: (k: string) => string): string {
+  if (!patch) return ''
+  const isEn = t('canvasClauseLocale') === 'en'
+  const money = (cents: number) => (isEn ? formatCentsBig(cents, true) : formatWanFromCents(cents))
+  const parts: string[] = []
+  for (const [key, rawVal] of Object.entries(patch)) {
+    if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue
+    if (key === 'quoteAmountCents' || key === 'grossRevenueCents') parts.push(`${t('quoteAmount')} ${money(rawVal)}`)
+    else if (key === 'personDaysHundredths') parts.push(`${t('sandboxPersonDays')} ${formatPersonDays(rawVal)}`)
+    else if (key === 'warrantyYears') parts.push(`${t('sandboxWarrantyYears')} ${rawVal} ${t('canvasUnitYears')}`)
+    else if (key === 'fundingDays') parts.push(`${t('sandboxFundingDays')} ${rawVal} ${t('canvasUnitDays')}`)
+    else if (key === 'customerPayDays') parts.push(`${t('canvasLeverCustDays')} ${rawVal} ${t('canvasUnitDays')}`)
+    else if (key === 'supplierPayDays') parts.push(`${t('canvasLeverSupDays')} ${rawVal} ${t('canvasUnitDays')}`)
+    else if (key === 'rebateRateBps') parts.push(`${t('canvasItemRebate')} ${formatBpsBig(rawVal)}`)
+    else if (key === 'rebateLocked') parts.push(`${t('canvasLeverRebateLock')} ${rawVal === 1 ? t('canvasStateLocked') : t('canvasStateUnlocked')}`)
+    else if (key === 'discountBps') parts.push(`${t('canvasLeverDiscount')} ${formatBpsBig(rawVal)}`)
+    else if (key === 'contractYears') parts.push(`${t('canvasLeverYears')} ${rawVal} ${t('canvasUnitYears')}`)
+    else if (key === 'onboardingFeeCents') parts.push(`${t('canvasLeverOnboardFee')} ${money(rawVal)}`)
+    else if (key === 'renewalLocked') parts.push(`${t('canvasLeverRenewalLock')} ${rawVal === 1 ? t('canvasStateLocked') : t('canvasStateUnlocked')}`)
+    else if (key === 'idleRateBps') parts.push(`${t('canvasLeverIdleRate')} ${formatBpsBig(rawVal)}`)
+    else if (key === 'billingCycleDays') parts.push(`${t('canvasLeverBillingDays')} ${rawVal} ${t('canvasUnitDays')}`)
+    else if (key === 'scaleBps') parts.push(`${t('canvasLeverScale')} ${formatBpsBig(rawVal)}`)
+    else if (key === 'orderQty') parts.push(`${t('canvasLeverOrderQty')} ${rawVal}`)
+    else if (key === 'unitPriceCents') parts.push(`${t('canvasLeverUnitPrice')} ${formatCentsBig(rawVal, true)}`)
+    else if (key === 'customerNreShareBps') parts.push(`${t('canvasLeverNreShare')} ${formatBpsBig(rawVal)}`)
+    else if (key === 'moqBindingClause') parts.push(`${t('canvasLeverMoqLock')} ${rawVal === 1 ? t('canvasStateLocked') : t('canvasStateUnlocked')}`)
+    else if (key === 'stressReserveCents') parts.push(`${t('canvasLeverStressReserve')} ${money(rawVal)}`)
+    else if (key.startsWith('lock:')) {
+      const subId = key.slice(5)
+      const label = meta.input?.composite?.subPackages.find((s) => s.id === subId)?.label ?? subId
+      parts.push(`${label} ${t('canvasLeverContractLock')} ${rawVal === 1 ? t('canvasStateLocked') : t('canvasStateUnlocked')}`)
+    } else if (key.startsWith('priceDeltaBps:')) {
+      const subId = key.slice(14)
+      const label = meta.input?.composite?.subPackages.find((s) => s.id === subId)?.label ?? subId
+      parts.push(`${label} ${t('canvasLeverPriceAdj')} ${rawVal >= 0 ? '+' : ''}${formatBpsBig(rawVal)}`)
+    }
+  }
+  return parts.join(isEn ? ', ' : '、')
+}
+
+export function buildSendToChatText(meta: DealCanvasMeta, res: DealEvaluationResult, t: (k: string) => string, patch?: DealLeverPatch): string {
   const isEn = t('canvasClauseLocale') === 'en'
   const verdictKey = VERDICT[res.verdict]?.key ?? 'needsVerification'
   const verdictLabel = t(verdictKey)
@@ -110,10 +151,12 @@ export function buildSendToChatText(meta: DealCanvasMeta, res: DealEvaluationRes
     : res.primaryMetric.uncertainUpperBoundOnly
       ? `${t('needsVerification')} (${t('canvasUpperBoundLabel')} ≤ ${formatBpsBig(res.primaryMetric.valueBps)})`
       : formatBpsBig(res.primaryMetric.valueBps)
+  const leverText = res.isModified ? formatModifiedLevers(patch, meta, t) : ''
+  const leverClause = leverText ? (isEn ? ` (${leverText})` : `（${leverText}）`) : ''
   if (isEn) {
-    return `${meta.title} (${meta.dealId}) ${t('canvasChatSummaryPrefix')}: ${verdictLabel}, ${primaryText}. ${t('canvasChatSummarySuffix')}`
+    return `${meta.title} (${meta.dealId}) ${t('canvasChatSummaryPrefix')}: ${verdictLabel}, ${primaryText}${leverClause}. ${t('canvasChatSummarySuffix')}`
   }
-  return `${meta.title}（${meta.dealId}）${t('canvasChatSummaryPrefix')}：${verdictLabel}，${primaryText}。${t('canvasChatSummarySuffix')}`
+  return `${meta.title}（${meta.dealId}）${t('canvasChatSummaryPrefix')}：${verdictLabel}，${primaryText}${leverClause}。${t('canvasChatSummarySuffix')}`
 }
 
 export function createDealCanvasComponents(React: any, ui: any) {
@@ -195,9 +238,9 @@ export function createDealCanvasComponents(React: any, ui: any) {
             )),
           ),
         ),
-        meta.unknowns.length > 0
+        meta.unknowns.length > 0 || (meta.truncated?.unknowns ?? 0) > 0
           ? h('section', { className: 'dbt-canvas-card', 'data-widget': 'clause-and-evidence' },
-              h('div', { className: 'dbt-desk-card-head' }, h('strong', null, `${t('needsVerification')} (${meta.unknowns.length})`)),
+              h('div', { className: 'dbt-desk-card-head' }, h('strong', null, `${t('needsVerification')} (${meta.unknowns.length + (meta.truncated?.unknowns ?? 0)})`)),
               meta.unknowns.map((u, idx) => h('div', { key: `u-${idx}`, className: 'dbt-detail-note' },
                 h('strong', null, isEnDegraded ? `${u.item}: ` : `${u.item}：`),
                 isEnDegraded ? `${u.reason} (${u.needed})` : `${u.reason}（${u.needed}）`,
@@ -254,7 +297,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
       })
       kpis.push({
         label: t('canvasKpiUnknownCount'),
-        value: String(meta.unknowns.length),
+        value: String(meta.unknowns.length + (meta.truncated?.unknowns ?? 0)),
         sub: t('canvasVerifyBeforeDecision'),
         tone: 'warn',
       })
@@ -422,29 +465,41 @@ export function createDealCanvasComponents(React: any, ui: any) {
         ))
       }
 
+      const alignedStep = (preferred: number, min: number, cur: number, base: number) => {
+        if (preferred <= 1) return 1
+        if ((cur - min) % preferred === 0 && (base - min) % preferred === 0) return preferred
+        return 1
+      }
+
       if (meta.archetypeId === 'fixed-delivery' && hydrated.fixedDelivery) {
         const q = hydrated.fixedDelivery.quoteInput
         const curQuote = patch.quoteAmountCents ?? q.quoteAmountCents
         const curPd = patch.personDaysHundredths ?? q.personDaysHundredths
         const curWar = patch.warrantyYears ?? q.warrantyYears
         const curFund = patch.fundingDays ?? q.fundingDays
-        const minQ = Math.max(100_000, Math.round(q.quoteAmountCents * 0.7))
-        const maxQ = Math.max(minQ + 1_000_000, Math.round(q.quoteAmountCents * 1.35))
-        addRange('quoteAmountCents', t('quoteAmount'), curQuote, minQ, maxQ, Math.max(100_000, Math.round((maxQ - minQ) / 40)), moneyText(curQuote))
-        addRange('personDaysHundredths', t('sandboxPersonDays'), curPd, Math.max(0, Math.round(q.personDaysHundredths * 0.5)), Math.max(1000, Math.round(q.personDaysHundredths * 1.8)), 500, formatPersonDays(curPd))
-        addRange('warrantyYears', t('sandboxWarrantyYears'), curWar, 0, 8, 1, `${curWar}`)
-        addRange('fundingDays', t('sandboxFundingDays'), curFund, 0, 365, 15, `${curFund}`)
+        const minQ = Math.min(0, q.quoteAmountCents, curQuote)
+        const maxQ = Math.max(1_000_000, Math.round(q.quoteAmountCents * 1.35), curQuote, q.quoteAmountCents)
+        const minPd = Math.min(0, q.personDaysHundredths, curPd)
+        const maxPd = Math.max(1000, Math.round(q.personDaysHundredths * 1.8), curPd, q.personDaysHundredths)
+        const maxWar = Math.max(SANDBOX_INPUT_BOUNDS.warrantyYearsMax, q.warrantyYears, curWar)
+        const maxFund = Math.max(SANDBOX_INPUT_BOUNDS.fundingDaysMax, q.fundingDays, curFund)
+        addRange('quoteAmountCents', t('quoteAmount'), curQuote, minQ, maxQ, alignedStep(Math.max(100_000, Math.round((maxQ - minQ) / 40)), minQ, curQuote, q.quoteAmountCents), moneyText(curQuote))
+        addRange('personDaysHundredths', t('sandboxPersonDays'), curPd, minPd, maxPd, alignedStep(500, minPd, curPd, q.personDaysHundredths), formatPersonDays(curPd))
+        addRange('warrantyYears', t('sandboxWarrantyYears'), curWar, SANDBOX_INPUT_BOUNDS.warrantyYearsMin, maxWar, 1, `${curWar}`)
+        addRange('fundingDays', t('sandboxFundingDays'), curFund, SANDBOX_INPUT_BOUNDS.fundingDaysMin, maxFund, alignedStep(15, SANDBOX_INPUT_BOUNDS.fundingDaysMin, curFund, q.fundingDays), `${curFund}`)
       } else if (meta.archetypeId === 'trade-epc' && hydrated.tradeEpc) {
         const tr = hydrated.tradeEpc
         const curQuote = patch.quoteAmountCents ?? tr.quoteAmountCents
         const curCust = patch.customerPayDays ?? tr.customerPayDays
         const curSup = patch.supplierPayDays ?? tr.supplierPayDays
         const curLock = typeof patch.rebateLocked === 'number' ? patch.rebateLocked === 1 : tr.rebateLocked
-        const minQ = Math.max(100_000, Math.round(tr.quoteAmountCents * 0.85))
-        const maxQ = Math.max(minQ + 1_000_000, Math.round(tr.quoteAmountCents * 1.2))
-        addRange('quoteAmountCents', t('quoteAmount'), curQuote, minQ, maxQ, Math.max(100_000, Math.round((maxQ - minQ) / 35)), moneyText(curQuote))
-        addRange('customerPayDays', t('canvasLeverCustDays'), curCust, 0, 360, 15, `${curCust} ${t('canvasUnitDays')}`)
-        addRange('supplierPayDays', t('canvasLeverSupDays'), curSup, 0, 180, 15, `${curSup} ${t('canvasUnitDays')}`)
+        const minQ = Math.min(curQuote, tr.quoteAmountCents, Math.max(1, Math.round(tr.quoteAmountCents * 0.85)))
+        const maxQ = Math.max(minQ + 1_000_000, Math.round(tr.quoteAmountCents * 1.2), curQuote, tr.quoteAmountCents)
+        const maxCust = Math.max(730, tr.customerPayDays, curCust)
+        const maxSup = Math.max(730, tr.supplierPayDays, curSup)
+        addRange('quoteAmountCents', t('quoteAmount'), curQuote, minQ, maxQ, alignedStep(Math.max(100_000, Math.round((maxQ - minQ) / 35)), minQ, curQuote, tr.quoteAmountCents), moneyText(curQuote))
+        addRange('customerPayDays', t('canvasLeverCustDays'), curCust, 0, maxCust, alignedStep(15, 0, curCust, tr.customerPayDays), `${curCust} ${t('canvasUnitDays')}`)
+        addRange('supplierPayDays', t('canvasLeverSupDays'), curSup, 0, maxSup, alignedStep(15, 0, curSup, tr.supplierPayDays), `${curSup} ${t('canvasUnitDays')}`)
         addToggle('rebateLocked', t('canvasLeverRebateLock'), curLock, t('canvasStateLocked'), t('canvasStateUnlocked'))
       } else if (meta.archetypeId === 'recurring-saas' && hydrated.recurringSaas) {
         const s = hydrated.recurringSaas
@@ -452,9 +507,10 @@ export function createDealCanvasComponents(React: any, ui: any) {
         const curYrs = patch.contractYears ?? s.contractYears
         const curFee = patch.onboardingFeeCents ?? s.onboardingFeeCents
         const curLock = typeof patch.renewalLocked === 'number' ? patch.renewalLocked === 1 : s.renewalLocked
-        addRange('discountBps', t('canvasLeverDiscount'), curDisc, 0, 5000, 250, formatBpsBig(curDisc))
-        addRange('contractYears', t('canvasLeverYears'), curYrs, 1, 5, 1, `${curYrs} ${t('canvasUnitYears')}`)
-        addRange('onboardingFeeCents', t('canvasLeverOnboardFee'), curFee, 0, Math.max(50_000_000, s.onboardingCostCents), 5_000_000, moneyText(curFee))
+        const maxFee = Math.max(50_000_000, s.onboardingCostCents, s.onboardingFeeCents, curFee)
+        addRange('discountBps', t('canvasLeverDiscount'), curDisc, 0, Math.max(9500, s.discountBps, curDisc), alignedStep(250, 0, curDisc, s.discountBps), formatBpsBig(curDisc))
+        addRange('contractYears', t('canvasLeverYears'), curYrs, 1, Math.max(10, s.contractYears, curYrs), 1, `${curYrs} ${t('canvasUnitYears')}`)
+        addRange('onboardingFeeCents', t('canvasLeverOnboardFee'), curFee, 0, maxFee, alignedStep(5_000_000, 0, curFee, s.onboardingFeeCents), moneyText(curFee))
         addToggle('renewalLocked', t('canvasLeverRenewalLock'), curLock, t('canvasStateLocked'), t('canvasStateUnlocked'))
       } else if (meta.archetypeId === 'time-material' && hydrated.timeMaterial) {
         const tm = hydrated.timeMaterial
@@ -462,24 +518,26 @@ export function createDealCanvasComponents(React: any, ui: any) {
         const curIdle = patch.idleRateBps ?? tm.idleRateBps
         const curBill = patch.billingCycleDays ?? tm.billingCycleDays
         const curScale = patch.scaleBps ?? (tm.scaleBps ?? 10000)
-        addRange('discountBps', t('canvasLeverDiscount'), curDisc, 0, 3000, 250, formatBpsBig(curDisc))
-        addRange('idleRateBps', t('canvasLeverIdleRate'), curIdle, 0, 2500, 200, formatBpsBig(curIdle))
-        addRange('billingCycleDays', t('canvasLeverBillingDays'), curBill, 15, 180, 15, `${curBill} ${t('canvasUnitDays')}`)
+        addRange('discountBps', t('canvasLeverDiscount'), curDisc, 0, Math.max(9500, tm.discountBps, curDisc), alignedStep(250, 0, curDisc, tm.discountBps), formatBpsBig(curDisc))
+        addRange('idleRateBps', t('canvasLeverIdleRate'), curIdle, 0, Math.max(5000, tm.idleRateBps, curIdle), alignedStep(200, 0, curIdle, tm.idleRateBps), formatBpsBig(curIdle))
+        addRange('billingCycleDays', t('canvasLeverBillingDays'), curBill, 0, Math.max(365, tm.billingCycleDays, curBill), alignedStep(15, 0, curBill, tm.billingCycleDays), `${curBill} ${t('canvasUnitDays')}`)
         // Engine legal domain for base and patch scaleBps is 1000..50000
         // (deal-economics-core.ts assertSafeInt/clampInt) — the slider must
         // cover it or Chrome silently clamps value=50000 down to max.
-        addRange('scaleBps', t('canvasLeverScale'), curScale, 1000, 50000, 1000, formatBpsBig(curScale))
+        addRange('scaleBps', t('canvasLeverScale'), curScale, 1000, 50000, alignedStep(1000, 1000, curScale, tm.scaleBps ?? 10000), formatBpsBig(curScale))
       } else if (meta.archetypeId === 'milestone-mfg' && hydrated.milestoneMfg) {
         const m = hydrated.milestoneMfg
         const curQty = patch.orderQty ?? m.orderQty
         const curPrice = patch.unitPriceCents ?? m.unitPriceCents
         const curNre = patch.customerNreShareBps ?? m.customerNreShareBps
         const curMoq = typeof patch.moqBindingClause === 'number' ? patch.moqBindingClause === 1 : m.moqBindingClause
-        const minPrice = Math.max(100, Math.round(m.unitPriceCents * 0.7))
-        const maxPrice = Math.max(minPrice + 1000, Math.round(m.unitPriceCents * 1.4))
-        addRange('orderQty', t('canvasLeverOrderQty'), curQty, Math.max(1, Math.round(m.orderQty * 0.25)), Math.max(10, Math.round(m.orderQty * 2)), Math.max(1, Math.round(m.orderQty * 0.05)), String(curQty))
-        addRange('unitPriceCents', t('canvasLeverUnitPrice'), curPrice, minPrice, maxPrice, Math.max(100, Math.round((maxPrice - minPrice) / 30)), formatCentsBig(curPrice, true))
-        addRange('customerNreShareBps', t('canvasLeverNreShare'), curNre, 0, 10000, 500, formatBpsBig(curNre))
+        const minQty = Math.min(curQty, m.orderQty, Math.max(1, Math.round(m.orderQty * 0.25)))
+        const maxQty = Math.max(curQty, m.orderQty, Math.max(10, Math.round(m.orderQty * 2)))
+        const minPrice = Math.min(curPrice, m.unitPriceCents, Math.max(1, Math.round(m.unitPriceCents * 0.7)))
+        const maxPrice = Math.max(minPrice + 1000, Math.round(m.unitPriceCents * 1.4), curPrice, m.unitPriceCents)
+        addRange('orderQty', t('canvasLeverOrderQty'), curQty, minQty, maxQty, alignedStep(Math.max(1, Math.round(m.orderQty * 0.05)), minQty, curQty, m.orderQty), String(curQty))
+        addRange('unitPriceCents', t('canvasLeverUnitPrice'), curPrice, minPrice, maxPrice, alignedStep(Math.max(100, Math.round((maxPrice - minPrice) / 30)), minPrice, curPrice, m.unitPriceCents), formatCentsBig(curPrice, true))
+        addRange('customerNreShareBps', t('canvasLeverNreShare'), curNre, 0, 10000, alignedStep(500, 0, curNre, m.customerNreShareBps), formatBpsBig(curNre))
         addToggle('moqBindingClause', t('canvasLeverMoqLock'), curMoq, t('canvasStateLocked'), t('canvasStateUnlocked'))
       } else if (meta.archetypeId === 'composite' && hydrated.composite) {
         for (const sub of hydrated.composite.subPackages) {
@@ -488,7 +546,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
           const curLock = typeof patch[lockKey] === 'number' ? patch[lockKey] === 1 : sub.lockedByContract
           const curDelta = patch[priceKey] ?? 0
           addToggle(lockKey, `${sub.label} · ${t('canvasLeverContractLock')}`, curLock, t('canvasStateLocked'), t('canvasStateUnlocked'))
-          addRange(priceKey, `${sub.label} · ${t('canvasLeverPriceAdj')}`, curDelta, -1500, 2000, 100, `${curDelta >= 0 ? '+' : ''}${formatBpsBig(curDelta)}`)
+          addRange(priceKey, `${sub.label} · ${t('canvasLeverPriceAdj')}`, curDelta, Math.min(-5000, curDelta), Math.max(5000, curDelta), alignedStep(100, Math.min(-5000, curDelta), curDelta, 0), `${curDelta >= 0 ? '+' : ''}${formatBpsBig(curDelta)}`)
         }
       } else if (hydrated.generalFallback) {
         const gf = hydrated.generalFallback
@@ -500,11 +558,13 @@ export function createDealCanvasComponents(React: any, ui: any) {
         const daysLabel = hasPatchedDays || hasBaseDays
           ? `${curDays} ${t('canvasUnitDays')}${!hasBaseDays ? ` (${t('confidence.missing')})` : ''}`
           : t('confidence.missing')
-        const minR = Math.max(100_000, Math.round(gf.grossRevenueCents * 0.5))
-        const maxR = Math.max(minR + 1_000_000, Math.round(gf.grossRevenueCents * 1.5))
-        addRange('grossRevenueCents', t('canvasLeverEstRevenue'), curRev, minR, maxR, Math.max(100_000, Math.round((maxR - minR) / 30)), moneyText(curRev))
-        addRange('stressReserveCents', t('canvasLeverStressReserve'), curRes, 0, Math.max(10_000_000, Math.round(gf.grossRevenueCents * 0.6)), 5_000_000, moneyText(curRes))
-        addRange('fundingDays', t('sandboxFundingDays'), curDays, 0, 240, 15, daysLabel)
+        const minR = Math.min(curRev, gf.grossRevenueCents, Math.max(1, Math.round(gf.grossRevenueCents * 0.5)))
+        const maxR = Math.max(minR + 1_000_000, Math.round(gf.grossRevenueCents * 1.5), curRev, gf.grossRevenueCents)
+        const maxRes = Math.max(10_000_000, Math.round(gf.grossRevenueCents * 0.6), curRes)
+        const maxDays = Math.max(730, curDays, gf.knownFundingDays ?? 0)
+        addRange('grossRevenueCents', t('canvasLeverEstRevenue'), curRev, minR, maxR, alignedStep(Math.max(100_000, Math.round((maxR - minR) / 30)), minR, curRev, gf.grossRevenueCents), moneyText(curRev))
+        addRange('stressReserveCents', t('canvasLeverStressReserve'), curRes, 0, maxRes, alignedStep(5_000_000, 0, curRes, 0), moneyText(curRes))
+        addRange('fundingDays', t('sandboxFundingDays'), curDays, 0, maxDays, alignedStep(15, 0, curDays, gf.knownFundingDays ?? 0), daysLabel)
       }
 
       return h('section', { className: 'dbt-canvas-card', 'data-widget': 'lever-sandbox' },
@@ -722,7 +782,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
                 type: 'button',
                 className: 'dbt-btn dbt-btn-primary',
                 'data-testid': 'canvas-send-to-chat',
-                onClick: () => onSendToChat(buildSendToChatText(meta, res, t)),
+                onClick: () => onSendToChat(buildSendToChatText(meta, res, t, patch)),
               }, t('deskSendBackToChat'))
               : null,
           ),

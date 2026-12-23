@@ -1009,3 +1009,123 @@ test('prototype parity: starter eyebrow badges, /deals-weekly quick pill, and en
   assert.equal(rp?.existingAsOf, '2026-12-20')
   assert.equal(rp?.existingVerdict, '不能接')
 })
+
+test('BUG-276 (dossier & ledger): null overdue/collection/deal/quote amounts render 缺失/— instead of 0 万 / ¥0 / 0%', async () => {
+  const { createSessionFusionStore, createSessionFusion } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
+  const { createCockpitDock, DOSSIER_TAB_ID } = await import('../../packages/dsh-deals-butler/src/client/cockpit-dock.ts')
+  const { createUiPrimitives, flattenLocale } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const { zh } = await import('../../packages/dsh-deals-butler/src/client/locales.ts')
+  const flatZh = flattenLocale(zh)
+  const tZh = (k: string) => flatZh[k] ?? k
+  const ui = createUiPrimitives(React)
+  const store = createSessionFusionStore()
+  const snap: any = {
+    ok: true,
+    shellMode: 'standalone',
+    quarter: '2026Q4',
+    asOf: '2026-12-20',
+    overview: {
+      figures: { gapCents: null },
+      collections: {
+        overdueCents: null,
+        items: [{
+          contractId: 'HT-NULL',
+          customer: '缺失客户',
+          dueCents: null,
+          receivedCents: null,
+          outstandingCents: null,
+          overdue: true,
+          overdueDays: null,
+        }],
+      },
+    },
+    health: {
+      attention: [{ opportunityId: 'OPP-NULL', name: '缺失商机', stage: '商务谈判', amountCents: null, health: { label: '观察' }, risks: [] }],
+      opportunities: [{ opportunityId: 'OPP-NULL', name: '缺失商机', stage: '商务谈判', amountCents: null, health: { label: '观察' }, risks: [] }],
+      needsVerification: [],
+    },
+    quotes: {
+      quotes: [{ quoteId: 'Q-NULL', project: '缺失报价', customer: 'C', verdict: '不能接', trueMarginBps: null, inputs: { quoteAmountCents: null } }],
+    },
+  }
+  store.setSnapshotData(snap)
+
+  const regs: any[] = []
+  const ctx: any = {
+    effect: () => {},
+    get: () => undefined,
+    inject: (_n: string[], cb: any) => cb(ctx),
+    locale: { bind: () => tZh },
+    slots: { inject: (_n: string, fn: any) => fn(), register: (opts: any, comp: any) => { regs.push({ opts, comp }); return () => {} } },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel: () => {} },
+  }
+  const fusion = createSessionFusion(React, ui, store)
+  fusion.registerSessionPanelLedger(ctx, 'dealsButler', 'deals')
+  const ledgerReg = regs.find((r) => r.opts.id === 'deals-ledger')
+  assert.ok(ledgerReg)
+
+  const ledgerOppHtml = render(React.createElement(ledgerReg.comp, {
+    sessionId: 's-opp',
+    t: tZh,
+    useSessions: (sel: any) => sel({ ids: ['s-opp'], byId: { 's-opp': { id: 's-opp', projectionValues: { agentPreset: 'deals', dealsMatter: { anchorId: 'OPP-NULL' } } } } }),
+  }))
+  assert.doesNotMatch(ledgerOppHtml, />0 万<\/strong>/, 'ledger OPP-NULL must not render 0 万')
+
+  const ledgerQuoteHtml = render(React.createElement(ledgerReg.comp, {
+    sessionId: 's-q',
+    t: tZh,
+    useSessions: (sel: any) => sel({ ids: ['s-q'], byId: { 's-q': { id: 's-q', projectionValues: { agentPreset: 'deals', dealsMatter: { anchorId: 'Q-NULL' } } } } }),
+  }))
+  assert.doesNotMatch(ledgerQuoteHtml, />0 万<\/strong>/, 'ledger Q-NULL must not render 0 万')
+
+  const dockRegs: any[] = []
+  const dockCtx: any = {
+    effect: () => {},
+    get: () => undefined,
+    inject: (_n: string[], cb: any) => cb(dockCtx),
+    locale: { bind: () => tZh },
+    slots: { inject: (_n: string, fn: any) => fn(), register: (opts: any, comp: any) => { dockRegs.push({ opts, comp }); return () => {} } },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel: () => {} },
+  }
+  const dock = createCockpitDock(React, ui, store, {
+    QuoteSandboxPanel: () => null,
+    CustomizationStudio: () => null,
+    OriginalContent: () => null,
+    SNAPSHOT_URL: '/deals-butler/snapshot',
+    PANEL_ID: 'deals',
+    launchDealsSession: async () => {},
+  })
+  dock.registerCompanionTabs(dockCtx, 'dealsButler', tZh)
+  const dossierReg = dockRegs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === DOSSIER_TAB_ID)
+  assert.ok(dossierReg, 'deals-dossier tab must register')
+
+  store.setFocusAnchor('')
+  const dossierOverview = render(React.createElement(dossierReg.comp, { t: tZh }))
+  assert.doesNotMatch(dossierOverview, />0 万<\/strong>/, 'dossier overview overdueCents=null / amountCents=null must not render 0 万')
+
+  store.setFocusAnchor('OPP-NULL')
+  const dossierDeal = render(React.createElement(dossierReg.comp, { t: tZh }))
+  assert.doesNotMatch(dossierDeal, />0 万<\/strong>/, 'dossier deal amountCents=null must not render 0 万')
+
+  store.setFocusAnchor('HT-NULL')
+  const dossierCol = render(React.createElement(dossierReg.comp, { t: tZh }))
+  assert.doesNotMatch(dossierCol, /¥0(?!\d)/, 'dossier collection null amounts must not render ¥0')
+  assert.doesNotMatch(dossierCol, /\(0%\)/, 'dossier collection null ratio must not render 0%')
+})
+
+test('BUG-277: pasted quote preflight preview and sandbox prefill agree on 账期 and 首付', async () => {
+  const { previewPastedQuote } = await import('../../packages/dsh-deals-butler/src/engine/session-matter-core.ts')
+  const { evaluateSingleQuote } = await import('../../packages/dsh-deals-butler/src/engine/quote-core.ts')
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-20', demo: true })
+  const quote = snap.quotes.quotes[0]
+  const text = `${quote.quoteId} 账期 360 天，首付 10%`
+  const preview = previewPastedQuote(text, snap, quote.quoteId)
+  assert.ok(preview, 'previewPastedQuote must parse 账期/首付')
+  assert.equal(preview.simFundingDays, 360)
+  const directEval = evaluateSingleQuote(
+    { ...quote.inputs, fundingDays: 360, advanceRatioBps: 1000 },
+    snap.effectiveRules.quote,
+  )
+  assert.equal(preview.simVerdict, directEval.verdict)
+  assert.equal(preview.simMarginBps, directEval.costs.grossMarginBps === null ? null : Number(directEval.costs.grossMarginBps))
+})

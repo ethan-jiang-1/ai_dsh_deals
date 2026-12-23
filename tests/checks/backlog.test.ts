@@ -262,3 +262,36 @@ test('活跃 bug 索引只能链接活跃卡，不能指向已归档的卡', () 
     cleanup(root)
   }
 })
+
+test('BUG-306: fixEvidence resolves guard.path against passed root and rejects traversal outside root', () => {
+  const { root } = makeBacklog()
+  try {
+    writeFileSync(join(root, 'only-in-copy.unit.test.ts'), 'export const ok = true\n')
+    const validCard = BUG_FULL
+      .replaceAll('BUG-001', 'BUG-998')
+      .replace('status: 修复就绪', 'status: 已修')
+      .replace('状态：修复就绪', '状态：已修')
+      .replace('checks/backlog.ts', 'only-in-copy.unit.test.ts')
+    addCard(root, 'fixed_bugs', 'BUG-998-root-local.md', validCard)
+
+    const escapeCard = BUG_FULL
+      .replaceAll('BUG-001', 'BUG-999')
+      .replace('status: 修复就绪', 'status: 已修')
+      .replace('状态：修复就绪', '状态：已修')
+      .replace('checks/backlog.ts', '../../../../../../../../etc/hosts')
+    addCard(root, 'fixed_bugs', 'BUG-999-escape.md', escapeCard)
+
+    const result = verify(root)
+    assert.equal(
+      hasProblem(result, 'only-in-copy.unit.test.ts'),
+      false,
+      `guard.path present in root copy must be accepted: ${JSON.stringify(result.problems)}`,
+    )
+    assert.ok(
+      result.problems.some((p: string) => p.includes('BUG-999') && p.includes('越界')),
+      `traversal guard.path must be rejected: ${JSON.stringify(result.problems)}`,
+    )
+  } finally {
+    cleanup(root)
+  }
+})

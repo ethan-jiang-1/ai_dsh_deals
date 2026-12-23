@@ -372,3 +372,34 @@ test('view model keeps risk priority and no-risk wording honest', () => {
   assert.equal(segments.gap, 850000000)
   assert.equal(coverageSegments({ figures: { targetCents: null, signedCents: 1, highConfidenceCents: 1 } }), null)
 })
+
+test('BUG-275: OverviewSection renders — instead of +¥0 when week change deltaCents is null', async () => {
+  const plugin = loadPlugin()
+  const data: any = { ok: true, ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })) }
+  data.overview = {
+    ...data.overview,
+    weekOverWeek: {
+      available: true,
+      baselineCapturedAt: '2026-12-11',
+      changes: [{
+        opportunityId: 'OPP-OVERFLOW',
+        name: '溢出测试商机',
+        field: '金额',
+        fromCents: 100,
+        toCents: 200,
+        deltaCents: null,
+        reason: 'overflow',
+      }],
+    },
+  }
+  const html = render(React.createElement(plugin.components.OverviewSection, {
+    value: data.overview,
+    open: true,
+    t,
+    onOpenData: () => {},
+    onOpenEvidence: () => {},
+  }))
+  assert.match(html, /溢出测试商机/)
+  assert.doesNotMatch(html, /\+¥0(?!\d)/, 'deltaCents=null must never render as +¥0')
+  assert.match(html, /class="dbt-row-amount">—<\/span>/)
+})

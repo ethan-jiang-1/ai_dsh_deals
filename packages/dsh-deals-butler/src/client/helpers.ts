@@ -1,5 +1,26 @@
+import { formatWanFromCents } from '../engine/quote-core.ts'
+
 export const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 6.5v23" stroke="#1D4ED8" stroke-width="1.8"/><path d="M16.5 13h7.5M16.5 18h7.5M16.5 23h5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="9.7" r="1" fill="#0F766E"/></svg>'
 export const FAVICON_URL = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`
+
+export function safeIntOrNull(value: any): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : null
+}
+
+export function formatWanOrMissing(cents: any, missingLabel: string): string {
+  if (cents === null || cents === undefined || (typeof cents === 'number' && !Number.isSafeInteger(cents))) {
+    return missingLabel
+  }
+  return formatWanFromCents(cents)
+}
+
+export function formatCollectionRatio(receivedCents: any, dueCents: any): { pct: number | null; label: string } {
+  const received = safeIntOrNull(receivedCents)
+  const due = safeIntOrNull(dueCents)
+  if (received === null || due === null || due <= 0) return { pct: null, label: '—' }
+  const pct = Math.max(0, Math.min(100, Math.round((received * 100) / due)))
+  return { pct, label: `${pct}%` }
+}
 
 export const CONFIDENCE: Record<string, { key: string; tone: string }> = {
   '已证实': { key: 'confidence.confirmed', tone: 'success' },

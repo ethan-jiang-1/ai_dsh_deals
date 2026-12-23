@@ -140,3 +140,60 @@ test('V2-02 sandbox preserves fractional CSV person-days without rounding to int
   assert.match(prompt, /¥9,130,000\.05/)
   assert.match(prompt, /12\.5/)
 })
+
+test('BUG-278: legal 0-yuan and 50-yuan quotes open cleanly in QuoteSandboxPanel with insertDraft enabled', async () => {
+  const data = { ok: true, ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })) }
+  const baseQuote = data.quotes.quotes[0]
+  for (const cents of [0, 5000]) {
+    const q = { ...baseQuote, inputs: { ...baseQuote.inputs, quoteAmountCents: cents } }
+    const html = render(React.createElement(QuoteSandboxPanel, {
+      t,
+      quote: q,
+      effectiveRules: data.effectiveRules,
+      onInsertDraft: () => {},
+    }))
+    assert.doesNotMatch(html, /sandbox-dirty|class="dbt-sandbox-err"/, `cents=${cents} must not open dirty`)
+    assert.match(html, /data-testid="sandbox-insert-draft-btn"(?![^>]*disabled)/, `cents=${cents} must keep insertDraft enabled`)
+  }
+})
+
+test('BUG-279: stress preset does not cap fundingDays below engine max (5000 -> 5030, margin worsens)', async () => {
+  const { computeSandboxPresets } = await import('../../packages/dsh-deals-butler/src/client/cockpit-seams.ts')
+  const data = { ok: true, ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })) }
+  const q = {
+    ...data.quotes.quotes[0],
+    inputs: { ...data.quotes.quotes[0].inputs, quoteAmountCents: 100_000_000, fundingDays: 5000 },
+  }
+  const presets = computeSandboxPresets(q, data.effectiveRules)
+  const base = presets.find((p) => p.id === 'base')!
+  const stress = presets.find((p) => p.id === 'stress')!
+  assert.equal(stress.fundingDays, 5030, 'stress fundingDays must be base + 30 (5030), not capped at 1095')
+  if (base.grossMarginBps !== null && stress.grossMarginBps !== null) {
+    assert.ok(stress.grossMarginBps <= base.grossMarginBps, 'stress margin must never exceed base margin')
+  }
+})
+
+test('BUG-280 (sandbox): onInsertDraft includes personDays and modified lever changes', async () => {
+  const { createSandboxComponents } = await import('../../packages/dsh-deals-butler/src/client/sandbox-view.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const { hookReact, mount, find } = await import('../helpers/client-hooks.ts')
+  const ui = createUiPrimitives(hookReact)
+  const { QuoteSandboxPanel: HookSandbox } = createSandboxComponents(hookReact, ui)
+  const data = { ok: true, ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })) }
+  const quote = { ...data.quotes.quotes[0], quoteId: 'Q-PD', inputs: { ...data.quotes.quotes[0].inputs, personDaysHundredths: 2000 } }
+  let captured = ''
+  const root = mount(HookSandbox, {
+    t,
+    quote,
+    effectiveRules: data.effectiveRules,
+    initialDraft: { quoteWan: '100', personDays: '800', warrantyYears: '1', fundingDays: '30', advancePct: '30' },
+    onInsertDraft: (text: string) => { captured = text },
+  })
+  const btn = find(root.element, (el: any) => el.props?.['data-testid'] === 'sandbox-insert-draft-btn')
+  assert.ok(btn, 'sandbox insert draft button must render')
+  assert.equal(btn.props.disabled, false)
+  btn.props.onClick()
+  assert.match(captured, /800/, 'draft text must include modified personDays=800')
+  assert.match(captured, /20\s*→\s*800/, 'draft text must include base->sim personDays change')
+  root.unmount()
+})

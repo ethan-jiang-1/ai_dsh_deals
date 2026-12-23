@@ -6,7 +6,7 @@
  * covered by `pnpm test`; installation is verified separately after install.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseDocument } from 'yaml'
 import { verifyAgentNotes } from './agent-notes.ts'
@@ -14,7 +14,7 @@ import { verifyBacklog } from './backlog.ts'
 import { verifyContractTestMap } from './contract-map.ts'
 import { verifyTrackedHygiene } from './hygiene.ts'
 import { moduleSpecifiers } from './module-specifiers.ts'
-import { verifyTestArchitecture } from './test-architecture.ts'
+import { isGeneratedLibPath, verifyTestArchitecture } from './test-architecture.ts'
 import { verifyCurrentVerification } from './verification-current.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -225,7 +225,7 @@ function validateBundlePatches(manifest: any) {
     }
     if (!Array.isArray(compaction.config) || compaction.config.length === 0) fail('preset-deals 的 compaction 缺少子插件列表')
   }
-  const disallowed = plugins.filter((plugin: any) => /(?:tool-shell|bash|write-file|edit-file|apply-patch)/i.test(plugin?.name ?? ''))
+  const disallowed = plugins.filter((plugin: any) => /(?:tool-shell|tool-exec|tool-code|cua[_-]run[_-]code|bash|write-file|edit-file|apply-patch)/i.test(`${plugin?.id ?? ''} ${plugin?.name ?? ''}`))
   if (disallowed.length > 0) fail(`preset-deals 不应挂载写文件或 shell 工具：${disallowed.map((plugin: any) => plugin.name).join('、')}`)
   const instructions = plugins.filter((plugin: any) => /agent-instructions/.test(`${plugin?.id ?? ''} ${plugin?.name ?? ''}`))
   if (instructions.length > 0) fail('preset-deals 不得启用 agent-instructions：工作区 AGENTS.md/CLAUDE.md 不能成为角色指令')
@@ -236,8 +236,10 @@ function walk(dir: any, predicate: any, found: any[] = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     // _dist is a generated release artifact (and gitignored); it must not enter the gate.
     if (entry.name === '_dist') continue
-    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.harness' || entry.name === '.pnpm-store' || entry.name === 'runtime' || entry.name === 'lib') continue
+    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.harness' || entry.name === '.pnpm-store' || entry.name === 'runtime') continue
     const child = join(dir, entry.name)
+    const rel = relative(ROOT, child).replaceAll('\\', '/')
+    if (entry.isDirectory() && isGeneratedLibPath(rel)) continue
     if (entry.isDirectory()) walk(child, predicate, found)
     else if (predicate(child)) found.push((child as any))
   }
@@ -262,19 +264,40 @@ function checkManifest() {
   for (const dependency of ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-sidebar']) {
     if (!manifest.dsh?.client?.inject?.includes(dependency)) fail(`dsh.client.inject 缺少 ${dependency}`)
   }
-  for (const [subpath, target] of Object.entries(manifest.exports ?? {})) {
-    if (typeof target === 'string' && !target.includes('*')) {
+  const validateExportTarget = (subpath: string, target: unknown) => {
+    if (typeof target === 'string') {
+      if (target.includes('*')) return
+      const resolved = resolve(BUNDLE, target)
+      const rel = relative(BUNDLE, resolved)
+      if (rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) {
+        fail(`exports['${subpath}'] 指向包目录之外：${target}`)
+        return
+      }
       if (target.startsWith('./lib/') && target.endsWith('.js')) {
         const source = resolve(BUNDLE, 'src', target.slice('./lib/'.length).replace(/\.js$/, '.ts'))
         if (!existsSync(source)) fail(`exports['${subpath}'] 对应的 TypeScript 源文件不存在：${relative(BUNDLE, source)}`)
-      } else {
-        const file = resolve(BUNDLE, target)
-        if (!existsSync(file)) fail(`exports['${subpath}'] 指向不存在的文件：${target}`)
+      } else if (!existsSync(resolved)) {
+        fail(`exports['${subpath}'] 指向不存在的文件：${target}`)
+      }
+      return
+    }
+    if (Array.isArray(target)) {
+      target.forEach((item, index) => validateExportTarget(`${subpath}[${index}]`, item))
+      return
+    }
+    if (target !== null && typeof target === 'object') {
+      for (const [condition, nested] of Object.entries(target)) {
+        validateExportTarget(`${subpath}.${condition}`, nested)
       }
     }
   }
+  for (const [subpath, target] of Object.entries(manifest.exports ?? {})) {
+    validateExportTarget(subpath, target)
+  }
   for (const required of ['.', './client', './tools']) {
-    if (typeof manifest.exports?.[required] !== 'string' || manifest.exports[required] === '') {
+    const value = manifest.exports?.[required]
+    const present = (typeof value === 'string' && value !== '') || (value !== null && typeof value === 'object')
+    if (!present) {
       fail(`bundle exports 缺少 ${required}`)
     }
   }
@@ -446,15 +469,25 @@ function checkAgents() {
 }
 
 function checkEdges() {
-  const entries = walk(BUNDLE, (file: any) => file.endsWith('.ts'), [])
+  const entries = walk(BUNDLE, (file: any) => /\.[cm]?tsx?$/.test(file), [])
   for (const file of entries) {
     const text = read(file) ?? ''
     const relativeFile = relative(ROOT, file).replaceAll('\\', '/')
+    const isClient = relativeFile.startsWith('packages/dsh-deals-butler/src/client/')
     // Client code gets React from the page's shared module table under this id.
-    const allowed = relativeFile.startsWith('packages/dsh-deals-butler/src/client/') ? new Set(['react']) : new Set()
+    const allowed = isClient ? new Set(['react']) : new Set()
     const specs = moduleSpecifiers(text)
     for (const spec of specs) {
-      if (spec.startsWith('.') || spec.startsWith('node:') || allowed.has(spec)) continue
+      if (spec.includes('${')) {
+        fail(`${relativeFile} 引用了动态模板模块路径（无法静态验证）：${spec}`)
+        continue
+      }
+      if (spec.startsWith('.')) continue
+      if (spec.startsWith('node:')) {
+        if (isClient) fail(`${relativeFile} 的 client 代码不得引用 Node 内置模块：${spec}`)
+        continue
+      }
+      if (allowed.has(spec)) continue
       fail(`${relativeFile} 引用了未声明的外部模块：${spec}`)
     }
   }

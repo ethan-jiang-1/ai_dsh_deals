@@ -56,6 +56,10 @@ export function parseCsv(text: any) {
           continue
         }
         inQuotes = false
+        const next = input[index + 1]
+        if (next !== undefined && next !== ',' && next !== '\r' && next !== '\n') {
+          throw new CsvError(`CSV 第 ${recordNumber} 条记录闭合引号后存在非法字符：${next}`)
+        }
         index += 1
         continue
       }
@@ -64,10 +68,13 @@ export function parseCsv(text: any) {
       continue
     }
 
-    if (char === '"' && field === '') {
-      inQuotes = true
-      index += 1
-      continue
+    if (char === '"') {
+      if (field === '') {
+        inQuotes = true
+        index += 1
+        continue
+      }
+      throw new CsvError(`CSV 第 ${recordNumber} 条记录未加引号的字段内出现裸引号`)
     }
     if (char === ',') {
       row.push(field)

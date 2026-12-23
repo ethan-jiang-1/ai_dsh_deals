@@ -147,3 +147,33 @@ test('contract-map: existing pnpm scripts and node --test targets are accepted a
     }
   })
 })
+
+test('BUG-308: contract-map checks chained commands, pnpm exec/dlx, node --test globs, and punctuation-only uncovered reasons', () => {
+  withRoot((root: any) => {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }))
+    const file = join(root, MAP)
+    const original = readFileSync(file, 'utf8')
+    const evidence = '[tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |'
+
+    writeFileSync(file, original.replace(evidence, 'pnpm test && pnpm no-such-script-xyz | — |'))
+    assert.ok(verifyContractTestMap(root).problems.some((p: string) => p.includes('no-such-script-xyz')), '&& chained fake pnpm script')
+
+    writeFileSync(file, original.replace(evidence, 'pnpm test ; pnpm no-such-script-semicolon | — |'))
+    assert.ok(verifyContractTestMap(root).problems.some((p: string) => p.includes('no-such-script-semicolon')), '; chained fake pnpm script')
+
+    writeFileSync(file, original.replace(evidence, 'pnpm exec no-such-cmd-xyz | — |'))
+    assert.ok(verifyContractTestMap(root).problems.some((p: string) => p.includes('no-such-cmd-xyz')), 'pnpm exec unknown bin')
+
+    writeFileSync(file, original.replace(evidence, 'pnpm dlx some-remote-pkg | — |'))
+    assert.ok(verifyContractTestMap(root).problems.some((p: string) => p.includes('dlx')), 'pnpm dlx rejected')
+
+    writeFileSync(file, original.replace(evidence, 'node --test tests/does-not-exist-*.test.ts | — |'))
+    assert.ok(verifyContractTestMap(root).problems.some((p: string) => p.includes('does-not-exist-*.test.ts')), 'zero-match node --test glob')
+
+    writeFileSync(file, original.replace(evidence, 'node --test tests/checks/*.test.ts | — |'))
+    assert.deepEqual(verifyContractTestMap(root).problems, [], 'matching node --test glob passes')
+
+    writeFileSync(file, original.replace(evidence, '未覆盖 | -- |'))
+    assert.ok(verifyContractTestMap(root).problems.some((p: string) => p.includes('DC-01 需要 tests/probes/checks 断言链接')), 'placeholder -- rejected')
+  })
+})

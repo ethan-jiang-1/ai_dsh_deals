@@ -156,15 +156,119 @@ function createHotPolicyLoader(config: any, ctx: any): (exec?: any) => ReadonlyG
   }
 }
 
-function requestedReadPath(toolName: any, args: any) {
-  if (args === null || typeof args !== 'object' || Array.isArray(args)) return undefined
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`
+}
+
+function isUnsafePathFragment(raw: string): boolean {
+  if (raw.includes('\u0000')) return true
+  const normalized = raw.replace(/\\/g, '/')
+  if (normalized.startsWith('/') || normalized === '~' || normalized.startsWith('~/')) return true
+  if (/^[A-Za-z]:/.test(normalized)) return true
+  return normalized.split('/').some((seg) => seg === '..')
+}
+
+function expandSimpleBraces(pattern: string, cap = 64): { variants: string[]; truncated: boolean } {
+  let variants = [pattern]
+  for (let pass = 0; pass < 8; pass += 1) {
+    const next: string[] = []
+    let expanded = false
+    for (const item of variants) {
+      const match = /\{([^{}]+)\}/.exec(item)
+      if (!match) {
+        next.push(item)
+        continue
+      }
+      expanded = true
+      const prefix = item.slice(0, match.index)
+      const suffix = item.slice(match.index + match[0].length)
+      for (const alt of match[1].split(',')) {
+        if (next.length >= cap) return { variants: next, truncated: true }
+        next.push(`${prefix}${alt}${suffix}`)
+      }
+    }
+    variants = next
+    if (!expanded) return { variants, truncated: false }
+  }
+  return { variants, truncated: variants.some((v) => v.includes('{') || v.includes('}')) }
+}
+
+function hasUnsafePathOrPattern(raw: string): boolean {
+  if (isUnsafePathFragment(raw)) return true
+  if (raw.includes('{') || raw.includes('}')) {
+    const { variants, truncated } = expandSimpleBraces(raw)
+    if (truncated) return true
+    if (variants.some((v) => isUnsafePathFragment(v))) return true
+  }
+  return false
+}
+
+function validateReadOrSearchArgs(workspace: string, toolName: any, args: any): string | undefined {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    return '只读边界：文件读取或检索参数不合法，已拒绝。'
+  }
+  const checkPathInWorkspace = (candidate: string): string | undefined => {
+    if (candidate === '' || hasUnsafePathOrPattern(candidate)) {
+      return '只读边界：只能读取当前会话工作区内的文件；该路径越出了工作区。'
+    }
+    try {
+      confineToDirectorySync(workspace, candidate)
+      return undefined
+    } catch {
+      return '只读边界：只能读取当前会话工作区内的文件；该路径越出了工作区。'
+    }
+  }
   if (READ_TOOLS.has(toolName)) {
-    const value = args.file_path
-    return typeof value === 'string' ? value : undefined
+    if (typeof args.file_path !== 'string' || args.file_path.trim() === '') {
+      return '只读边界：缺少合法的文件路径（file_path），已拒绝。'
+    }
+    const denied = checkPathInWorkspace(args.file_path)
+    if (denied) return denied
+    if (args.path !== undefined) {
+      if (typeof args.path !== 'string') {
+        return '只读边界：非法路径参数（path），已拒绝。'
+      }
+      const pathDenied = checkPathInWorkspace(args.path)
+      if (pathDenied) return pathDenied
+    }
+    return undefined
   }
   if (SEARCH_TOOLS.has(toolName)) {
-    const value = args.path
-    return typeof value === 'string' ? value : undefined
+    if (toolName === 'grep') {
+      if (typeof args.path !== 'string' || args.path.trim() === '') {
+        return '只读边界：grep 必须指定工作区内的字符串 path，已拒绝。'
+      }
+      const denied = checkPathInWorkspace(args.path)
+      if (denied) return denied
+      if (args.glob !== undefined) {
+        if (typeof args.glob !== 'string' || hasUnsafePathOrPattern(args.glob)) {
+          return '只读边界：grep.glob 参数越出了工作区或不合法，已拒绝。'
+        }
+      }
+      return undefined
+    }
+    // glob
+    if (args.path !== undefined) {
+      if (typeof args.path !== 'string' || args.path.trim() === '') {
+        return '只读边界：glob.path 必须是工作区内的非空字符串，已拒绝。'
+      }
+      const denied = checkPathInWorkspace(args.path)
+      if (denied) return denied
+    }
+    if (args.pattern !== undefined) {
+      if (typeof args.pattern !== 'string' || hasUnsafePathOrPattern(args.pattern)) {
+        return '只读边界：glob.pattern 参数越出了工作区或不合法，已拒绝。'
+      }
+    }
+    if (args.path === undefined && args.pattern === undefined) {
+      return '只读边界：glob 缺少工作区路径或模式参数，已拒绝。'
+    }
+    return undefined
   }
   return undefined
 }
@@ -213,14 +317,7 @@ export function createReadBoundaryGuard(ctx: any, config: any = {}) {
     if (typeof workspace !== 'string' || workspace === '') {
       return '只读边界：无法确定当前会话工作区，拒绝文件读取。'
     }
-    const requested = requestedReadPath(exec.name, exec.arguments)
-    if (requested === undefined) return undefined
-    try {
-      confineToDirectorySync(workspace, requested)
-      return undefined
-    } catch {
-      return '只读边界：只能读取当前会话工作区内的文件；该路径越出了工作区。'
-    }
+    return validateReadOrSearchArgs(workspace, exec.name, exec.arguments)
   }
 }
 
@@ -558,16 +655,32 @@ export function registerTools(ctx: any, config = {}) {
       for (const ev of verifiedEvidence) rememberSessionEvidence(root, ev)
 
       // fixed-delivery is 100% quote-core. deals_quote reads the workspace
-      // 规则.json; analyze must use the same rules, with explicit
-      // fixedDelivery.rules taking precedence key-by-key, and report the rules source.
+      // 规则.json; analyze must use the same rules (including inside composite
+      // subPackages), with explicit fixedDelivery.rules taking precedence key-by-key,
+      // and report the rules source.
       let fixedDelivery = args.fixedDelivery
+      let composite = args.composite
+      const hasTopFixed = fixedDelivery !== null && typeof fixedDelivery === 'object'
+      const hasCompositeFixed = composite !== null && typeof composite === 'object'
+        && Array.isArray(composite.subPackages)
+        && composite.subPackages.some((sp: any) => sp?.fixedDelivery !== null && typeof sp?.fixedDelivery === 'object')
       let rulesResult: any = null
-      if (fixedDelivery !== null && typeof fixedDelivery === 'object') {
+      if (hasTopFixed || hasCompositeFixed) {
         rulesResult = await loadRules(root)
-        if (rulesResult?.source?.status === 'read') {
-          fixedDelivery = {
-            ...fixedDelivery,
-            rules: { ...(rulesResult.rules?.quote ?? {}), ...(fixedDelivery.rules ?? {}) },
+        const mergeFdRules = (fd: any) => (
+          rulesResult?.source?.status === 'read' && fd !== null && typeof fd === 'object'
+            ? { ...fd, rules: { ...(rulesResult.rules?.quote ?? {}), ...(fd.rules ?? {}) } }
+            : fd
+        )
+        if (hasTopFixed) fixedDelivery = mergeFdRules(fixedDelivery)
+        if (hasCompositeFixed) {
+          composite = {
+            ...composite,
+            subPackages: composite.subPackages.map((sp: any) => (
+              sp?.fixedDelivery !== null && typeof sp?.fixedDelivery === 'object'
+                ? { ...sp, fixedDelivery: mergeFdRules(sp.fixedDelivery) }
+                : sp
+            )),
           }
         }
       }
@@ -583,13 +696,13 @@ export function registerTools(ctx: any, config = {}) {
         ...(args.recurringSaas ? { recurringSaas: args.recurringSaas } : {}),
         ...(args.timeMaterial ? { timeMaterial: args.timeMaterial } : {}),
         ...(args.milestoneMfg ? { milestoneMfg: args.milestoneMfg } : {}),
-        ...(args.composite ? { composite: args.composite } : {}),
+        ...(composite ? { composite } : {}),
         ...(args.generalFallback ? { generalFallback: args.generalFallback } : {}),
         unknowns,
         evidence: verifiedEvidence.map(({ reason: _reason, ...rest }) => rest),
       }
 
-      const evaluated = evaluateDealEconomics(canonicalInput, {})
+      let evaluated = evaluateDealEconomics(canonicalInput, {})
       const mergedUnknowns: DealUnknown[] = [...unknowns]
       const seenUnknownKeys = new Set(mergedUnknowns.map((u) => `${u.item}\u0000${u.reason}`))
       const pushUnknown = (u: DealUnknown) => {
@@ -619,8 +732,8 @@ export function registerTools(ctx: any, config = {}) {
         if (!fixedDelivery?.historyBaseline && fixedDelivery?.quoteInput) {
           try {
             const quoteOut: any = await runQuotes(root, { asOf })
-            const targetKey = JSON.stringify(fixedDelivery.quoteInput)
-            const matched = (quoteOut?.quotes ?? []).find((q: any) => JSON.stringify(q.inputs) === targetKey)
+            const targetKey = canonicalJson(fixedDelivery.quoteInput)
+            const matched = (quoteOut?.quotes ?? []).find((q: any) => canonicalJson(q.inputs) === targetKey)
             if (matched && Array.isArray(matched.unknowns)) {
               for (const u of matched.unknowns) {
                 pushUnknown({
@@ -634,6 +747,12 @@ export function registerTools(ctx: any, config = {}) {
             // Optional workspace history lookup must not break ad-hoc fixed-delivery evaluation.
           }
         }
+      }
+      const finalCanonicalInput: DealAnalyzeInput = mergedUnknowns.length === unknowns.length
+        ? canonicalInput
+        : { ...canonicalInput, unknowns: mergedUnknowns }
+      if (finalCanonicalInput !== canonicalInput) {
+        evaluated = evaluateDealEconomics(finalCanonicalInput, {})
       }
       const sourceRead = [...checker.sourceEntries()]
       const sourceSkipped: any[] = []
@@ -696,7 +815,7 @@ export function registerTools(ctx: any, config = {}) {
         ...(rulesResult ? { rulesSource: rulesResult.source, rulesWarnings: rulesResult.warnings ?? [] } : {}),
         ...(compositeNote ? { compositeNote } : {}),
         ...(historyNote ? { historyNote } : {}),
-        canonicalInput,
+        canonicalInput: finalCanonicalInput,
       }
       return rememberRoot(result, root, args)
     },

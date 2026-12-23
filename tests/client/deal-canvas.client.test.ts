@@ -435,3 +435,226 @@ test('deals-session-desk renders 6-widget canvas from dealsCanvas projection wit
 
   env.disposeAll()
 })
+
+test('BUG-274/BUG-280/BUG-285/BUG-249: deal-canvas sliders cover engine domain, chat handoff keeps levers, truncated unknowns match KPI, negative rebate renders cleanly', async () => {
+  const { createDealCanvasComponents } = await import('../../packages/dsh-deals-butler/src/client/deal-canvas-view.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const { hookReact, mount, find } = await import('../helpers/client-hooks.ts')
+  const ui = createUiPrimitives(hookReact)
+  const { DealCanvasPanel } = createDealCanvasComponents(hookReact, ui)
+  const flatZh = flattenLocale(zh)
+  const tZh = (k: string) => flatZh[k] ?? k
+  const flatEn = flattenLocale(en)
+  const tEn = (k: string) => flatEn[k] ?? k
+
+  const findAllRanges = (node: any, out: any[] = []): any[] => {
+    if (!node || typeof node !== 'object') return out
+    if (Array.isArray(node)) { for (const n of node) findAllRanges(n, out); return out }
+    if (node.type === 'input' && node.props?.type === 'range') out.push(node.props)
+    if (node.props?.children) findAllRanges(node.props.children, out)
+    return out
+  }
+
+  const assertSliderInRange = (label: string, input: DealAnalyzeInput, id: string, expectedVal: number) => {
+    const meta = makeSampleMeta(input, `call_${label}`)
+    const root = mount(DealCanvasPanel, { t: tZh, meta, density: 'full' })
+    const ranges = findAllRanges(root.element)
+    const target = ranges.find((r) => r.id === `lever-${id}`)
+    assert.ok(target, `${label}: slider lever-${id} must exist`)
+    const min = Number(target.min)
+    const max = Number(target.max)
+    const step = Number(target.step)
+    const val = Number(target.value)
+    assert.equal(val, expectedVal, `${label}: slider value must match baseline`)
+    assert.ok(min <= val && val <= max, `${label}: ${val} outside slider [${min}, ${max}]`)
+    assert.equal((val - min) % step, 0, `${label}: value ${val} is misaligned with min=${min} step=${step} (browser would snap)`)
+    root.unmount()
+  }
+
+  const fixedBase: DealAnalyzeInput = {
+    archetypeId: 'fixed-delivery',
+    dealId: 'FD-1',
+    title: 'Fixed',
+    customer: 'C',
+    asOf: '2026-12-21',
+    fixedDelivery: {
+      quoteInput: {
+        quoteAmountCents: 1_000_000,
+        vatRateBps: 600,
+        directCostCents: 100_000,
+        personDaysHundredths: 2000,
+        dayRateCents: 20_000,
+        warrantyYears: 25,
+        warrantyRateBps: 100,
+        avgFundedCents: 500_000,
+        annualCapitalRateBps: 600,
+        fundingDays: 1000,
+        surchargeRateBps: 1200,
+        advanceRatioBps: 1000,
+        scopeDefined: true,
+        plannedDurationDays: 90,
+      },
+      rules: {
+        floorMarginBps: 1500,
+        targetMarginBps: 2500,
+        maxStandardWarrantyYears: 3,
+        minAdvanceRatioBps: 3000,
+        fundingDaysAlert: 180,
+      },
+    },
+    unknowns: [],
+    evidence: [],
+  }
+  assertSliderInRange('fixed.warrantyYears=25', fixedBase, 'warrantyYears', 25)
+  assertSliderInRange('fixed.fundingDays=1000', fixedBase, 'fundingDays', 1000)
+  assertSliderInRange('fixed.quoteAmountCents=0', {
+    ...fixedBase,
+    fixedDelivery: { ...fixedBase.fixedDelivery!, quoteInput: { ...fixedBase.fixedDelivery!.quoteInput, quoteAmountCents: 0 } },
+  }, 'quoteAmountCents', 0)
+
+  const tradeHighDays: DealAnalyzeInput = {
+    ...TRADE_INPUT,
+    tradeEpc: { ...TRADE_INPUT.tradeEpc!, customerPayDays: 500, supplierPayDays: 365 },
+  }
+  assertSliderInRange('trade.customerPayDays=500', tradeHighDays, 'customerPayDays', 500)
+  assertSliderInRange('trade.supplierPayDays=365', tradeHighDays, 'supplierPayDays', 365)
+
+  const saasHigh: DealAnalyzeInput = {
+    archetypeId: 'recurring-saas',
+    dealId: 'SS-H',
+    title: 'SaaS Deal',
+    customer: 'C',
+    asOf: '2026-12-21',
+    recurringSaas: {
+      seats: 100,
+      listAnnualPriceCents: 500_000,
+      discountBps: 7000,
+      contractYears: 8,
+      renewalLocked: true,
+      onboardingFeeCents: 80_000_000,
+      onboardingCostCents: 20_000_000,
+      cacCents: 5_000_000,
+      variableCloudOpsBps: 1000,
+      vatRateBps: 600,
+      surchargeRateBps: 1200,
+      billingFrequency: 'annual',
+      annualCapitalRateBps: 600,
+      maxPaybackMonthsTenths: 120,
+      targetPaybackMonthsTenths: 80,
+      floorMarginBps: 2000,
+      targetMarginBps: 4000,
+    },
+    unknowns: [],
+    evidence: [],
+  }
+  assertSliderInRange('saas.discountBps=7000', saasHigh, 'discountBps', 7000)
+  assertSliderInRange('saas.contractYears=8', saasHigh, 'contractYears', 8)
+  assertSliderInRange('saas.onboardingFeeCents=80M', saasHigh, 'onboardingFeeCents', 80_000_000)
+
+  const tmHigh: DealAnalyzeInput = {
+    archetypeId: 'time-material',
+    dealId: 'TM-H',
+    title: 'T&M',
+    customer: 'C',
+    asOf: '2026-12-21',
+    timeMaterial: {
+      roles: [{ role: 'Eng', count: 2, months: 6, monthlyRateCents: 4_000_000, monthlyCostCents: 2_000_000 }],
+      discountBps: 5000,
+      idleRateBps: 3500,
+      billingCycleDays: 270,
+      overtimeCappedFree: false,
+      scaleBps: 10000,
+      vatRateBps: 600,
+      surchargeRateBps: 1200,
+      annualCapitalRateBps: 600,
+      floorMarginBps: 1500,
+      targetMarginBps: 2500,
+    },
+    unknowns: [],
+    evidence: [],
+  }
+  assertSliderInRange('tm.discountBps=5000', tmHigh, 'discountBps', 5000)
+  assertSliderInRange('tm.idleRateBps=3500', tmHigh, 'idleRateBps', 3500)
+  assertSliderInRange('tm.billingCycleDays=270', tmHigh, 'billingCycleDays', 270)
+  assertSliderInRange('tm.billingCycleDays=7', {
+    ...tmHigh,
+    timeMaterial: { ...tmHigh.timeMaterial!, billingCycleDays: 7 },
+  }, 'billingCycleDays', 7)
+
+  const fallbackHigh: DealAnalyzeInput = {
+    ...FALLBACK_INPUT,
+    generalFallback: { ...FALLBACK_INPUT.generalFallback!, knownFundingDays: 400 },
+  }
+  assertSliderInRange('fallback.knownFundingDays=400', fallbackHigh, 'fundingDays', 400)
+
+  // BUG-249: negative vendorRebate renders cleanly with single minus (never double minus)
+  const reactUi = createUiPrimitives(React)
+  const { DealCanvasPanel: ReactDealCanvasPanel } = createDealCanvasComponents(React, reactUi)
+  const tradeMeta = makeSampleMeta(TRADE_INPUT, 'call_rebate')
+  const tradeHtml = renderToStaticMarkup(React.createElement(ReactDealCanvasPanel, { t: tZh, meta: tradeMeta, density: 'full' }))
+  assert.doesNotMatch(tradeHtml, /--[\d¥]/, 'negative rebate must not render double minus')
+  assert.match(tradeHtml, /-\d/, 'negative rebate credit must display negative sign')
+})
+
+test('BUG-280 (canvas): buildSendToChatText includes modified lever values when res.isModified === true', () => {
+  const flatZh = flattenLocale(zh)
+  const tZh = (k: string) => flatZh[k] ?? k
+  const flatEn = flattenLocale(en)
+  const tEn = (k: string) => flatEn[k] ?? k
+  const saasHigh: DealAnalyzeInput = {
+    archetypeId: 'recurring-saas',
+    dealId: 'SS-H',
+    title: 'SaaS Deal',
+    customer: 'C',
+    asOf: '2026-12-21',
+    recurringSaas: {
+      seats: 100,
+      listAnnualPriceCents: 500_000,
+      discountBps: 7000,
+      contractYears: 8,
+      renewalLocked: true,
+      onboardingFeeCents: 80_000_000,
+      onboardingCostCents: 20_000_000,
+      cacCents: 5_000_000,
+      variableCloudOpsBps: 1000,
+      vatRateBps: 600,
+      surchargeRateBps: 1200,
+      billingFrequency: 'annual',
+      annualCapitalRateBps: 600,
+      maxPaybackMonthsTenths: 120,
+      targetPaybackMonthsTenths: 80,
+      floorMarginBps: 2000,
+      targetMarginBps: 4000,
+    },
+    unknowns: [],
+    evidence: [],
+  }
+  const saasMeta = makeSampleMeta(saasHigh, 'call_saas_mod')
+  const patch = { discountBps: 2000, contractYears: 3 }
+  const saasMod = evaluateDealEconomics(saasHigh, patch)
+  assert.equal(saasMod.isModified, true)
+  const zhSummary = (buildSendToChatText as any)(saasMeta, saasMod, tZh, patch)
+  assert.match(zhSummary, /20\.00%/)
+  assert.match(zhSummary, /3\s*年/)
+  const enSummary = (buildSendToChatText as any)(saasMeta, saasMod, tEn, patch)
+  assert.match(enSummary, /20\.00%/)
+  assert.match(enSummary, /3\s*yr/)
+  assert.equal(/[\u4e00-\u9fff]/.test(enSummary), false, `EN modified summary leaked CJK: ${enSummary}`)
+})
+
+test('BUG-285: canvasKpiUnknownCount includes truncated.unknowns matching unknowns box heading', async () => {
+  const { createDealCanvasComponents } = await import('../../packages/dsh-deals-butler/src/client/deal-canvas-view.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const ui = createUiPrimitives(React)
+  const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
+  const flatZh = flattenLocale(zh)
+  const tZh = (k: string) => flatZh[k] ?? k
+  const truncMeta: any = {
+    ...makeSampleMeta(FALLBACK_INPUT, 'call_trunc'),
+    unknowns: [{ item: 'Staffing Cost', reason: 'Missing', needed: 'Provide sheet' }],
+    truncated: { unknowns: 4, evidence: 0 },
+  }
+  const truncHtml = renderToStaticMarkup(React.createElement(DealCanvasPanel, { t: tZh, meta: truncMeta, density: 'full' }))
+  assert.match(truncHtml, /待核实 \(5\)/)
+  assert.match(truncHtml, /待核实缺口<\/span><strong[^>]*>5<\/strong>/, 'KPI unknown count must include truncated.unknowns (1+4=5)')
+})

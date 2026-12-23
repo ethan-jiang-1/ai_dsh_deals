@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -66,4 +66,25 @@ test('M1 gap wording does not call amount-sorted candidates a most-likely outcom
   const result = await runOverview(DEMO, { asOf: AS_OF })
   assert.doesNotMatch(result.headline, /最可能/)
   assert.match(result.headline, /缺口/)
+})
+
+test('BUG-262: duplicate 合同ID rows are deduplicated, flagged in unknowns, and downgrade signed confidence', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug262-'))
+  try {
+    mkdirSync(join(root, '销售'), { recursive: true })
+    writeFileSync(join(root, '销售/目标.csv'), '季度,目标金额\n2026Q4,1000000\n')
+    writeFileSync(join(root, '销售/合同.csv'), [
+      '合同ID,签约日,合同金额',
+      'C-1,2026-11-01,400000',
+      'C-1,2026-11-05,400000',
+    ].join('\n'))
+    writeFileSync(join(root, '销售/商机表.csv'), '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注\n')
+    const result = await runOverview(root, { asOf: AS_OF, quarter: '2026Q4' })
+    assert.equal(result.figures.signedCents, 40_000_000, 'BUG-262: duplicate 合同ID must not double count signed amount')
+    assert.equal(result.figures.gapCents, 60_000_000)
+    assert.equal(result.figures.confidence.signed, '推断')
+    assert.ok(result.unknowns.some((u: any) => u.item === '合同表' && /C-1/.test(u.reason)), `BUG-262: expected duplicate contract unknown, got ${JSON.stringify(result.unknowns)}`)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
-import { evaluateSingleQuote } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
+import { evaluateQuoteSandbox, evaluateSingleQuote } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import {
   buildAnchorOptions,
   detectPasteAnchors,
@@ -245,4 +245,64 @@ test('schemaVersion 2 deal-canvas anchored to an opportunity folds to matterKind
   })
   assert.equal(s1.anchorType, 'opportunity')
   assert.equal(s1.matterKind, 'deal')
+})
+
+test('BUG-257: previewPastedQuote stressLow matches quote-core evaluateQuoteSandbox rounding', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const q = snap.quotes.quotes[0]
+  // Exact deviation = (85004 - 100000) / 100000 = -14.996% -> rounds to -1500 bps
+  q.inputs = { ...q.inputs, personDaysHundredths: 85004 }
+  q.historyDeviation = {
+    thresholdBps: 1500,
+    baseline: { personDaysHundredths: 100000 },
+  }
+  const sb = evaluateQuoteSandbox(q.inputs, { warrantyYears: 3 }, snap.effectiveRules.quote, {
+    projectType: '工程',
+    sampleSize: 3,
+    personDaysHundredths: 100000,
+    dayRateCents: q.inputs.dayRateCents,
+    durationDays: 180,
+    thresholdBps: 1500,
+  })
+  const preview = previewPastedQuote('质保 3 年', snap, q.quoteId)
+  assert.ok(preview)
+  assert.equal(sb.historyStress?.triggered, true)
+  assert.equal(preview.stressLow, true)
+})
+
+test('BUG-258: previewPastedQuote preserves null margin bps instead of coercing to 0', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const q = snap.quotes.quotes[0]
+  q.inputs = { ...q.inputs, quoteAmountCents: 0 }
+  const preview = previewPastedQuote('质保 3 年', snap, q.quoteId)
+  assert.ok(preview)
+  assert.equal(preview.baseMargin, '—')
+  assert.equal(preview.baseMarginBps, null)
+  assert.equal(preview.simMargin, '—')
+  assert.equal(preview.simMarginBps, null)
+  assert.equal(preview.stressMargin, '—')
+  assert.equal(preview.stressMarginBps, null)
+})
+
+test('BUG-277: previewPastedQuote parses 账期/首付/预付 matching session-fusion prefill', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const q = snap.quotes.quotes[0]
+  const previewTerms = previewPastedQuote('账期 360 天、首付 10%', snap, q.quoteId)
+  assert.ok(previewTerms)
+  assert.equal(previewTerms.simFundingDays, 360)
+  const expected = evaluateSingleQuote(
+    { ...q.inputs, fundingDays: 360, advanceRatioBps: 1000 },
+    snap.effectiveRules.quote,
+  )
+  assert.equal(previewTerms.simMarginBps, Number(expected.costs.grossMarginBps))
+  assert.equal(previewTerms.simVerdict, expected.verdict)
+
+  const previewPrepay = previewPastedQuote('预付 35.5%', snap, q.quoteId)
+  assert.ok(previewPrepay)
+  const expectedPrepay = evaluateSingleQuote(
+    { ...q.inputs, advanceRatioBps: 3550 },
+    snap.effectiveRules.quote,
+  )
+  assert.equal(previewPrepay.simMarginBps, Number(expectedPrepay.costs.grossMarginBps))
+  assert.equal(previewPrepay.simVerdict, expectedPrepay.verdict)
 })

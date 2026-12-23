@@ -66,18 +66,45 @@ export function parseScaledDecimal(value: unknown, scale: number, options: any =
   if (typeof value === 'number' && !Number.isFinite(value)) return fail('不是有限数字')
   let input = String(value).trim()
   if (input === '') return fail('空值')
-  if (options.currency) input = input.replace(/[¥￥元]/g, '')
-  if (options.percent) input = input.replace(/%/g, '')
   input = input.replace(/[,\s，]/g, '')
   if (input === '') return fail('空值')
 
   let sign = 1n
+  let hasSign = false
   if (input.startsWith('-')) {
     sign = -1n
+    hasSign = true
     input = input.slice(1)
   } else if (input.startsWith('+')) {
+    hasSign = true
     input = input.slice(1)
   }
+  // BUG-293: only strip currency/percent symbols from valid prefix/suffix positions;
+  // reject mid-token or duplicated symbols (e.g. "100元200", "¥100¥200", "1%2%").
+  if (options.currency) {
+    if (input.startsWith('¥') || input.startsWith('￥')) {
+      input = input.slice(1)
+      if (!hasSign) {
+        if (input.startsWith('-')) {
+          sign = -1n
+          input = input.slice(1)
+        } else if (input.startsWith('+')) {
+          input = input.slice(1)
+        }
+      }
+    }
+    if (input.endsWith('元')) {
+      input = input.slice(0, -1)
+    }
+    if (/[¥￥元]/.test(input)) return fail('货币符号位置无效')
+  }
+  if (options.percent) {
+    if (input.endsWith('%')) {
+      input = input.slice(0, -1)
+    }
+    if (input.includes('%')) return fail('百分号位置无效')
+  }
+  if (input === '') return fail('空值')
   const exponent = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(input)
   if (exponent !== null) {
     const exponentValue = Number(exponent[3])
@@ -185,8 +212,9 @@ export function medianInteger(values: number[]): number | null {
   const sorted = [...values].sort((a, b) => a - b)
   const middle = Math.floor(sorted.length / 2)
   if (sorted.length % 2 === 1) return sorted[middle]
-  const sum = sorted[middle - 1] + sorted[middle]
-  return divRound(sum, 2)
+  // BUG-256: use BigInt addition so valid safe integers near MAX_SAFE_INTEGER never overflow.
+  const sum = safeBigInt(sorted[middle - 1], 'values[middle - 1]') + safeBigInt(sorted[middle], 'values[middle]')
+  return assertSafeResult(roundedDiv(sum, 2n))
 }
 
 function groupThousands(digits: any) {

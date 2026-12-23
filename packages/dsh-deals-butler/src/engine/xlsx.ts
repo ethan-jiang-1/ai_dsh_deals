@@ -1,4 +1,4 @@
-import { inflateRawSync } from 'node:zlib'
+import { crc32, inflateRawSync } from 'node:zlib'
 import { posix } from 'node:path'
 import { mulDivRound, parseScaledDecimal } from './money.ts'
 
@@ -102,6 +102,7 @@ function readZip(buffer: any) {
     if (offset + 46 > buffer.length || buffer.readUInt32LE(offset) !== 0x02014b50) fail('ZIP 中央目录损坏')
     const flags = buffer.readUInt16LE(offset + 8)
     const method = buffer.readUInt16LE(offset + 10)
+    const crc = buffer.readUInt32LE(offset + 16)
     const compressedSize = buffer.readUInt32LE(offset + 20)
     const uncompressedSize = buffer.readUInt32LE(offset + 24)
     const nameLength = buffer.readUInt16LE(offset + 28)
@@ -118,7 +119,7 @@ function readZip(buffer: any) {
     const name = normalizeZipName(buffer.subarray(offset + 46, offset + 46 + nameLength).toString('utf8'))
     if (name !== '' && !name.endsWith('/')) {
       if (entries.has(name)) fail(`工作簿内出现重复 ZIP 条目：${name}`)
-      entries.set(name, { name, method, compressedSize, uncompressedSize, localOffset })
+      entries.set(name, { name, flags, method, crc, compressedSize, uncompressedSize, localOffset })
     }
     offset += 46 + nameLength + extraLength + commentLength
   }
@@ -128,6 +129,19 @@ function readZip(buffer: any) {
     if (entry === undefined) return null
     const headerOffset = entry.localOffset
     if (headerOffset + 30 > buffer.length || buffer.readUInt32LE(headerOffset) !== 0x04034b50) fail('ZIP 本地文件头损坏')
+    const localFlags = buffer.readUInt16LE(headerOffset + 6)
+    const localMethod = buffer.readUInt16LE(headerOffset + 8)
+    const localCrc = buffer.readUInt32LE(headerOffset + 14)
+    const localCompressedSize = buffer.readUInt32LE(headerOffset + 18)
+    const localUncompressedSize = buffer.readUInt32LE(headerOffset + 22)
+    if ((localFlags & 0x1) !== 0) fail('工作簿已加密，V0.1 不读取加密文件')
+    if (localMethod !== entry.method) fail(`ZIP 本地头压缩方式与中央目录不符：${entry.name}`)
+    if ((localFlags & 0x08) === 0) {
+      if (localCrc !== entry.crc) fail(`ZIP 本地头 CRC32 与中央目录不符：${entry.name}`)
+      if (localCompressedSize !== entry.compressedSize || localUncompressedSize !== entry.uncompressedSize) {
+        fail(`ZIP 本地头大小与中央目录不符：${entry.name}`)
+      }
+    }
     const nameLength = buffer.readUInt16LE(headerOffset + 26)
     const extraLength = buffer.readUInt16LE(headerOffset + 28)
     const dataStart = headerOffset + 30 + nameLength + extraLength
@@ -144,6 +158,7 @@ function readZip(buffer: any) {
       }
     }
     if (data.length !== entry.uncompressedSize) fail(`ZIP 条目大小不符：${entry.name}`)
+    if ((crc32(data) >>> 0) !== (entry.crc >>> 0)) fail(`ZIP 条目 CRC32 校验失败：${entry.name}`)
     return data
   }
 
@@ -165,7 +180,7 @@ function readWorkbook(zip: any) {
   const properties = /<(?:[A-Za-z0-9]+:)?workbookPr\b([^>]*?)\/?>/.exec(workbookXml)
   if (properties !== null) {
     const attrs = parseAttrs(properties[1])
-    const date1904 = attrs.date1904
+    const date1904 = attrs.date1904?.trim().toLowerCase()
     if (date1904 === '1' || date1904 === 'true') fail('不支持 1904 日期系统')
   }
   const sheets = []
@@ -209,12 +224,7 @@ function readSharedStrings(zip: any) {
   const siRe = /<(?:[A-Za-z0-9]+:)?si\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?si>)/g
   let match
   while ((match = siRe.exec(xml)) !== null) {
-    const content = (match[2] ?? '').replace(/<(?:[A-Za-z0-9]+:)?rPh\b[\s\S]*?<\/(?:[A-Za-z0-9]+:)?rPh>/g, '')
-    const runs = []
-    const tRe = /<(?:[A-Za-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?t>/g
-    let run
-    while ((run = tRe.exec(content)) !== null) runs.push(decodeXmlText(run[1]))
-    strings.push(runs.join(''))
+    strings.push(extractTextRuns(match[2] ?? ''))
   }
   return strings
 }
@@ -223,10 +233,33 @@ function classifyNumberFormat(numFmtId: any, formatCode: any) {
   if (BUILTIN_PERCENT_FORMATS.has(numFmtId)) return 'percent'
   if (BUILTIN_DATE_FORMATS.has(numFmtId)) return 'date'
   if (typeof formatCode !== 'string' || formatCode === '') return 'number'
-  const cleaned = formatCode
-    .replace(/"[^"]*"/g, '')
-    .replace(/\[[^\]]*\]/g, '')
-    .replace(/\\./g, '')
+  let cleaned = ''
+  let inQuotes = false
+  let inBrackets = false
+  for (let i = 0; i < formatCode.length; i += 1) {
+    const ch = formatCode[i]
+    if (ch === '\\' && i + 1 < formatCode.length) {
+      i += 1
+      continue
+    }
+    if (inQuotes) {
+      if (ch === '"') inQuotes = false
+      continue
+    }
+    if (inBrackets) {
+      if (ch === ']') inBrackets = false
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = true
+      continue
+    }
+    if (ch === '[') {
+      inBrackets = true
+      continue
+    }
+    cleaned += ch
+  }
   if (cleaned.includes('%')) return 'percent'
   if (/[ymdhs]/i.test(cleaned)) return 'date'
   return 'number'
@@ -295,10 +328,11 @@ function extractElementText(xml: any, name: any) {
 }
 
 function extractTextRuns(xml: any) {
+  const withoutPhonetic = String(xml).replace(/<(?:[A-Za-z0-9]+:)?rPh\b[\s\S]*?<\/(?:[A-Za-z0-9]+:)?rPh>/g, '')
   const runs = []
   const re = /<(?:[A-Za-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?t>/g
   let match
-  while ((match = re.exec(xml)) !== null) runs.push(decodeXmlText(match[1]))
+  while ((match = re.exec(withoutPhonetic)) !== null) runs.push(decodeXmlText(match[1]))
   return runs.join('')
 }
 

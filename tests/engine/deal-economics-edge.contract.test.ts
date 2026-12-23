@@ -319,3 +319,150 @@ test('BUG-169 recurring-saas financing fixed point covers its own year-1 trough'
   })
   assert.equal(quarterly.peakCashOutCents, -troughOf(quarterly))
 })
+
+test('BUG-247 trade-epc cashflow endpoint and peakCashOutCents include financing cost', () => {
+  const res = evaluateDealEconomics({
+    archetypeId: 'trade-epc', dealId: 'TRADE-247', title: '247', customer: 'C', asOf: '2026-12-23',
+    unknowns: [], evidence: [],
+    tradeEpc: {
+      quoteAmountCents: 1_000_000, vatRateBps: 0, bomCostCents: 1_000_000, bomVatRateBps: 0,
+      logisticsAndInstallCents: 0, logisticsVatRateBps: 0, surchargeRateBps: 0,
+      rebateRateBps: 0, rebateLocked: true, customerAdvanceBps: 0, retentionBps: 0,
+      upstreamPrepayBps: 10000, supplierPayDays: 0, customerPayDays: 365, retentionExtraDays: 60,
+      annualCapitalRateBps: 1000, floorNetMarginBps: 0, targetNetMarginBps: 500, peakCashCapCents: 5_000_000,
+    },
+  })
+  assert.equal(res.tradeEpc!.financingCents, 100_000n)
+  assert.equal(res.cashflow[res.cashflow.length - 1].cumulativeCents, res.netProfitCents)
+  assert.ok(res.peakCashOutCents >= -troughOf(res))
+  assert.ok(res.peakCashOutCents >= -res.netProfitCents)
+})
+
+test('BUG-248 composite peak covers trade-epc financing-induced trough and negative effectiveProfit', () => {
+  const trade = {
+    quoteAmountCents: 10_000_000, vatRateBps: 0, bomCostCents: 100_000_000, bomVatRateBps: 0,
+    logisticsAndInstallCents: 0, logisticsVatRateBps: 0, surchargeRateBps: 0,
+    rebateRateBps: 0, rebateLocked: true, customerAdvanceBps: 0, retentionBps: 0,
+    upstreamPrepayBps: 10000, supplierPayDays: 0, customerPayDays: 730, retentionExtraDays: 60,
+    annualCapitalRateBps: 5000, floorNetMarginBps: 0, targetNetMarginBps: 500, peakCashCapCents: 500_000_000,
+  }
+  const res = evaluateDealEconomics({
+    archetypeId: 'composite', dealId: 'COMP-248', title: '248', customer: 'C', asOf: '2026-12-23',
+    unknowns: [], evidence: [],
+    composite: {
+      floorMarginBps: 0, targetMarginBps: 1000,
+      subPackages: [
+        { id: 't1', label: 't1', lockedByContract: true, archetypeId: 'trade-epc', tradeEpc: trade },
+        { id: 'g1', label: 'g1', lockedByContract: true, archetypeId: 'general-fallback', generalFallback: {
+          grossRevenueCents: 1_000_000, vatRateBps: 0, surchargeRateBps: 0,
+          knownCosts: [{ label: '成本', amountCents: 1_000_000, verified: true }],
+          knownFundingDays: 0, annualCapitalRateBps: 0, floorMarginBps: -10000, targetMarginBps: -10000, hasCriticalCostUnknown: false,
+        } },
+      ],
+    },
+  })
+  assert.ok(res.peakCashOutCents >= -troughOf(res), `peakCashOut=${res.peakCashOutCents} < -trough=${-troughOf(res)}`)
+  assert.ok(res.peakCashOutCents >= -res.netProfitCents, `peakCashOut=${res.peakCashOutCents} < -netProfit=${-res.netProfitCents}`)
+})
+
+test('BUG-249 trade-epc breakdown emits locked vendorRebate as negative credit offset conserving revExVat', () => {
+  const res = evaluateDealEconomics({
+    archetypeId: 'trade-epc', dealId: 'TRADE-249', title: '249', customer: 'C', asOf: '2026-12-23',
+    unknowns: [], evidence: [],
+    tradeEpc: {
+      quoteAmountCents: 10_000_000, vatRateBps: 1300, bomCostCents: 7_000_000, bomVatRateBps: 1300,
+      logisticsAndInstallCents: 0, logisticsVatRateBps: 600, surchargeRateBps: 1200,
+      rebateRateBps: 1000, rebateLocked: true, customerAdvanceBps: 0, retentionBps: 0,
+      upstreamPrepayBps: 0, supplierPayDays: 30, customerPayDays: 30, retentionExtraDays: 0,
+      annualCapitalRateBps: 0, floorNetMarginBps: 0, targetNetMarginBps: 1000, peakCashCapCents: 100_000_000,
+    },
+  })
+  const rebateItem = res.breakdown.find((b) => b.key === 'vendorRebate')!
+  assert.ok(rebateItem.amountCents < 0n, `expected negative rebate offset, got ${rebateItem.amountCents}`)
+  assert.equal(rebateItem.amountCents, -res.tradeEpc!.countedRebateCents)
+  const sum = res.breakdown.reduce((acc, b) => acc + b.amountCents, 0n)
+  assert.equal(sum, res.revExVatCents)
+})
+
+test('BUG-251 general-fallback stressReserveCents slider does not flip belowFloorEvenBeforeUnknowns or verdict from 待核实', () => {
+  const input: DealAnalyzeInput = {
+    archetypeId: 'general-fallback', dealId: 'GF-251', title: '251', customer: 'C', asOf: '2026-12-23',
+    unknowns: [{ item: '隐性费用', reason: '未报价', needed: '补充报价', impactsEconomics: true }],
+    evidence: [],
+    generalFallback: {
+      grossRevenueCents: 10_000_000, vatRateBps: 600, surchargeRateBps: 1200,
+      knownCosts: [{ label: '基础成本', amountCents: 2_000_000, verified: true }],
+      knownFundingDays: 30, annualCapitalRateBps: 600,
+      floorMarginBps: 1500, targetMarginBps: 2500, hasCriticalCostUnknown: true,
+    },
+  }
+  const base = evaluateDealEconomics(input)
+  assert.equal(base.verdict, '待核实')
+  assert.equal(base.generalFallback!.belowFloorEvenBeforeUnknowns, false)
+
+  const stressed = evaluateDealEconomics(input, { stressReserveCents: 6_000_000 })
+  assert.equal(stressed.generalFallback!.belowFloorEvenBeforeUnknowns, false)
+  assert.equal(stressed.verdict, '待核实')
+})
+
+test('BUG-252 recurring-saas zero upfront burden with non-negative annual contribution yields paybackTenths=0n', () => {
+  const res = evaluateDealEconomics({
+    archetypeId: 'recurring-saas', dealId: 'SAAS-252', title: '252', customer: 'C', asOf: '2026-12-23',
+    unknowns: [], evidence: [],
+    recurringSaas: {
+      seats: 1, listAnnualPriceCents: 1, discountBps: 0, contractYears: 1, renewalLocked: true,
+      onboardingFeeCents: 20_000_000, onboardingCostCents: 1_000_000, cacCents: 1_000_000,
+      variableCloudOpsBps: 1000, vatRateBps: 600, surchargeRateBps: 1200,
+      billingFrequency: 'annual', annualCapitalRateBps: 0,
+      maxPaybackMonthsTenths: 120, targetPaybackMonthsTenths: 60,
+      floorMarginBps: 1000, targetMarginBps: 2000,
+    },
+  })
+  assert.equal(res.recurringSaas!.upfrontBurdenCents, 0n)
+  assert.equal(res.recurringSaas!.monthlyGrossContribCents, 0n)
+  assert.equal(res.recurringSaas!.paybackTenths, 0n)
+  assert.equal(res.verdict, '能接')
+})
+
+test('BUG-253 fixed-delivery scopeDefined=null degrades confidence from 已证实 to 推断', () => {
+  const res = evaluateDealEconomics({
+    archetypeId: 'fixed-delivery', dealId: 'FD-253', title: '253', customer: 'C', asOf: '2026-12-23',
+    unknowns: [],
+    evidence: [{ evidenceId: 'ev1', kind: 'document', file: 'a.md', locator: 'L1', excerpt: 'ok', verified: true }],
+    fixedDelivery: { quoteInput: fixedQuote({ scopeDefined: null }) },
+  })
+  assert.equal(res.confidence, '推断')
+})
+
+test('BUG-254 milestone-mfg with unrecovered NRE returns breakEvenQty=1n, not 0n', () => {
+  const res = evaluateDealEconomics({
+    archetypeId: 'milestone-mfg', dealId: 'MFG-254', title: '254', customer: 'C', asOf: '2026-12-23',
+    unknowns: [], evidence: [],
+    milestoneMfg: {
+      orderQty: 10, unitPriceCents: 100_000, unitMaterialProcessCostCents: 20_000, scrapRateBps: 0,
+      nreCostCents: 10_000, customerNreShareBps: 0, vatRateBps: 0, surchargeRateBps: 0,
+      customerAdvanceBps: 0, prepayMaterialDays: 0, annualCapitalRateBps: 0,
+      moqBindingClause: false, floorMarginBps: 1000, targetMarginBps: 2000,
+    },
+  })
+  assert.equal(res.milestoneMfg!.unrecoveredNreCents, 10_000n)
+  assert.equal(res.milestoneMfg!.breakEvenQty, 1n)
+})
+
+test('BUG-255 trade-epc 100% customer advance with zero peak cash does not trigger backToBackTerms danger', () => {
+  const res = evaluateDealEconomics({
+    archetypeId: 'trade-epc', dealId: 'TRADE-255', title: '255', customer: 'C', asOf: '2026-12-23',
+    unknowns: [], evidence: [],
+    tradeEpc: {
+      quoteAmountCents: 100_000_000, vatRateBps: 1300, bomCostCents: 40_000_000, bomVatRateBps: 1300,
+      logisticsAndInstallCents: 0, logisticsVatRateBps: 600, surchargeRateBps: 1200,
+      rebateRateBps: 0, rebateLocked: true, customerAdvanceBps: 10000, retentionBps: 0,
+      upstreamPrepayBps: 0, supplierPayDays: 0, customerPayDays: 90, retentionExtraDays: 60,
+      annualCapitalRateBps: 600, floorNetMarginBps: 1000, targetNetMarginBps: 2000,
+      peakCashCapCents: 1_000_000_000,
+    },
+  })
+  assert.equal(res.peakCashOutCents, 0n)
+  assert.equal(res.clauses.some((c) => c.key === 'trade.backToBackTerms'), false)
+  assert.equal(res.verdict, '能接')
+})

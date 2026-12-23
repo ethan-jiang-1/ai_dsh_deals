@@ -5,13 +5,16 @@
  * - No new batch-named test files (`bugfix`, `hunt`, `repro`, `vN`); grandfathered legacy files stay intact.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const REPO_ROOT = resolve(dirnameCompat(fileURLToPath(import.meta.url)), '..')
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-function dirnameCompat(p: string): string {
-  return resolve(p, '..')
+/** Only top-level `lib/` or package/probe generated `lib/` directories are skipped. */
+export const GENERATED_LIB_RE = /^(?:packages\/[^/]+\/lib|probes\/[^/]+\/lib|lib)$/
+
+export function isGeneratedLibPath(relPath: string): boolean {
+  return GENERATED_LIB_RE.test(relPath.replaceAll('\\', '/'))
 }
 
 export const FORBIDDEN_REPRO_DIRS = Object.freeze([
@@ -64,12 +67,14 @@ function isDir(path: string): boolean {
   }
 }
 
-function walkTsFiles(dir: string, out: string[] = []): string[] {
+function walkTsFiles(dir: string, out: string[] = [], root: string = dir): string[] {
   if (!isDir(dir)) return out
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (entry.name === 'node_modules' || entry.name === 'lib' || entry.name === '.git') continue
+    if (entry.name === 'node_modules' || entry.name === '.git') continue
     const full = join(dir, entry.name)
-    if (entry.isDirectory()) walkTsFiles(full, out)
+    const rel = relative(root, full).replaceAll('\\', '/')
+    if (entry.isDirectory() && isGeneratedLibPath(rel)) continue
+    if (entry.isDirectory()) walkTsFiles(full, out, root)
     else if (entry.isFile() && /\.[cm]?tsx?$/.test(entry.name)) out.push(full)
   }
   return out
@@ -210,38 +215,291 @@ function resolveKnownBugId(source: string, expression: string): string | null {
   return declaration === null ? null : declaration[2]
 }
 
-function knownBugLocalNames(text: string): string[] {
-  const names = new Set<string>(['knownBug'])
-  for (const match of text.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"][^'"]*xfail(?:\.[cm]?[jt]s)?['"]/g)) {
-    for (const part of match[1].split(',')) {
-      const cleaned = part.trim().replace(/^type\s+/, '')
-      const alias = /^knownBug\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(cleaned)
-      if (alias) names.add(alias[1])
+const KNOWN_BUG_CORE_EXPORTS = new Set(['knownBug', 'evaluateKnownBug'])
+const XFAIL_REL_PATH = 'tests/helpers/xfail.ts'
+const XFAIL_SPECIFIER_RE = /xfail(?:\.[cm]?[jt]s)?$/
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function resolveRelativeModule(fromFile: string, spec: string, root: string): string | null {
+  if (!spec.startsWith('.')) return null
+  const base = resolve(dirname(fromFile), spec)
+  const candidates = [base, `${base}.ts`, `${base}.mts`, `${base}.cts`, `${base}.tsx`, join(base, 'index.ts')]
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return relative(root, candidate).replaceAll('\\', '/')
     }
   }
-  for (const match of text.matchAll(/\bimport\s*\*\s*as\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s*['"][^'"]*xfail(?:\.[cm]?[jt]s)?['"]/g)) {
-    names.add(`${match[1]}\\.knownBug`)
+  return relative(root, base).replaceAll('\\', '/')
+}
+
+function parseImportClause(clause: string): Array<{ imported: string; local: string }> {
+  const bindings: Array<{ imported: string; local: string }> = []
+  for (const part of clause.split(',')) {
+    const cleaned = part.trim().replace(/^type\s+/, '')
+    if (!cleaned) continue
+    const alias = /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(cleaned)
+    if (alias) {
+      bindings.push({ imported: alias[1], local: alias[2] })
+    } else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(cleaned)) {
+      bindings.push({ imported: cleaned, local: cleaned })
+    }
   }
-  return [...names]
+  return bindings
+}
+
+function parseDestructureClause(clause: string): Array<{ prop: string; local: string }> {
+  const bindings: Array<{ prop: string; local: string }> = []
+  for (const part of clause.split(',')) {
+    const cleaned = part.trim()
+    if (!cleaned) continue
+    const computed = /^\[(['"\x60])([^'"\x60]+)\1\]\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(cleaned)
+    if (computed) {
+      bindings.push({ prop: computed[2], local: computed[3] })
+      continue
+    }
+    const quoted = /^(['"])([^'"]+)\1\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(cleaned)
+    if (quoted) {
+      bindings.push({ prop: quoted[2], local: quoted[3] })
+      continue
+    }
+    const renamed = /^([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(cleaned)
+    if (renamed) {
+      bindings.push({ prop: renamed[1], local: renamed[2] })
+      continue
+    }
+    const simple = /^([A-Za-z_$][A-Za-z0-9_$]*)(?:\s*=.*)?$/.exec(cleaned)
+    if (simple) {
+      bindings.push({ prop: simple[1], local: simple[1] })
+    }
+  }
+  return bindings
+}
+
+interface XfailFileInfo {
+  readonly file: string
+  readonly rel: string
+  readonly text: string
+  readonly masked: string
+}
+
+function buildXfailExportGraph(files: XfailFileInfo[], root: string): Map<string, Set<string>> {
+  const exportsByRel = new Map<string, Set<string>>([
+    [XFAIL_REL_PATH, new Set(KNOWN_BUG_CORE_EXPORTS)],
+  ])
+  const addExport = (rel: string, name: string): boolean => {
+    let set = exportsByRel.get(rel)
+    if (!set) {
+      set = new Set<string>()
+      exportsByRel.set(rel, set)
+    }
+    if (set.has(name)) return false
+    set.add(name)
+    return true
+  }
+  const sourceExports = (fromFile: string, spec: string): Set<string> | null => {
+    const resolved = resolveRelativeModule(fromFile, spec, root)
+    if (resolved !== null && exportsByRel.has(resolved)) return exportsByRel.get(resolved)!
+    if (XFAIL_SPECIFIER_RE.test(spec)) return KNOWN_BUG_CORE_EXPORTS
+    return null
+  }
+
+  for (let pass = 0; pass < 16; pass += 1) {
+    let changed = false
+    for (const info of files) {
+      if (info.rel === XFAIL_REL_PATH) continue
+      // export * from '...'
+      for (const match of info.text.matchAll(/\bexport\s*\*\s*from\s*(['"])([^'"]+)\1/g)) {
+        const src = sourceExports(info.file, match[2])
+        if (!src) continue
+        for (const name of src) {
+          if (addExport(info.rel, name)) changed = true
+        }
+      }
+      // export { a, b as c } from '...'
+      for (const match of info.text.matchAll(/\bexport\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g)) {
+        const src = sourceExports(info.file, match[3])
+        if (!src) continue
+        for (const binding of parseImportClause(match[1])) {
+          if (src.has(binding.imported) && addExport(info.rel, binding.local)) changed = true
+        }
+      }
+      // local imports re-exported via `export { local as alias }`, `export const x = local`, or `export default local`
+      const localKnown = new Set<string>()
+      for (const match of info.text.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g)) {
+        const src = sourceExports(info.file, match[3])
+        if (!src) continue
+        for (const binding of parseImportClause(match[1])) {
+          if (src.has(binding.imported)) localKnown.add(binding.local)
+        }
+      }
+      if (localKnown.size > 0) {
+        for (const match of info.text.matchAll(/\bexport\s*\{([^}]*)\}(?!\s*from\b)/g)) {
+          for (const binding of parseImportClause(match[1])) {
+            if (localKnown.has(binding.imported) && addExport(info.rel, binding.local)) changed = true
+          }
+        }
+        for (const local of localKnown) {
+          const esc = escapeRegExp(local)
+          for (const match of info.text.matchAll(new RegExp(`\\bexport\\s+(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*${esc}\\b`, 'g'))) {
+            if (addExport(info.rel, match[1])) changed = true
+          }
+          if (new RegExp(`\\bexport\\s+default\\s+${esc}\\b`).test(info.text)) {
+            if (addExport(info.rel, 'default')) changed = true
+          }
+        }
+      }
+    }
+    if (!changed) break
+  }
+  return exportsByRel
+}
+
+interface KnownBugBindings {
+  readonly directNames: Set<string>
+  readonly namespaces: Map<string, Set<string>>
+}
+
+function collectKnownBugBindings(
+  info: XfailFileInfo,
+  root: string,
+  exportsByRel: Map<string, Set<string>>,
+): KnownBugBindings {
+  const directNames = new Set<string>(KNOWN_BUG_CORE_EXPORTS)
+  const namespaces = new Map<string, Set<string>>()
+
+  const resolveExports = (spec: string): Set<string> | null => {
+    const resolved = resolveRelativeModule(info.file, spec, root)
+    if (resolved !== null && exportsByRel.has(resolved)) return exportsByRel.get(resolved)!
+    if (XFAIL_SPECIFIER_RE.test(spec)) return KNOWN_BUG_CORE_EXPORTS
+    return null
+  }
+
+  for (const match of info.text.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g)) {
+    const src = resolveExports(match[3])
+    if (!src) continue
+    for (const binding of parseImportClause(match[1])) {
+      if (src.has(binding.imported)) directNames.add(binding.local)
+    }
+  }
+  for (const match of info.text.matchAll(/\bimport\s*\*\s*as\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s*(['"])([^'"]+)\2/g)) {
+    const src = resolveExports(match[3])
+    if (!src) continue
+    namespaces.set(match[1], new Set(src))
+  }
+  for (const match of info.text.matchAll(/\bimport\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s*(['"])([^'"]+)\2/g)) {
+    const src = resolveExports(match[3])
+    if (src?.has('default')) directNames.add(match[1])
+  }
+  // Dynamic import destructuring: `const { knownBug: kb } = await import('../helpers/xfail.ts')`
+  for (const match of info.text.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?import\s*\(\s*(['"\x60])([^'"\x60]+)\2\s*\)/g)) {
+    const src = resolveExports(match[3])
+    if (!src) continue
+    for (const binding of parseDestructureClause(match[1])) {
+      if (src.has(binding.prop)) directNames.add(binding.local)
+    }
+  }
+
+  // Propagate local destructuring, property access, and simple variable aliases.
+  for (let pass = 0; pass < 8; pass += 1) {
+    let changed = false
+    for (const [ns, props] of namespaces) {
+      const nsEsc = escapeRegExp(ns)
+      // Destructuring from namespace: `const { knownBug: kb, ['evaluateKnownBug']: ekb } = xfh`
+      const destructRe = new RegExp(`\\b(?:const|let|var)\\s*\\{([^}]*)\\}\\s*=\\s*${nsEsc}\\b`, 'g')
+      for (const match of info.text.matchAll(destructRe)) {
+        if (!/^(?:const|let|var)\b/.test(info.masked.slice(match.index))) continue
+        for (const binding of parseDestructureClause(match[1])) {
+          if (props.has(binding.prop) && !directNames.has(binding.local)) {
+            directNames.add(binding.local)
+            changed = true
+          }
+        }
+      }
+      // Property assignment: `const kb = xfh.knownBug` or `const kb = xfh['knownBug']`
+      const propsUnion = [...props].map(escapeRegExp).join('|')
+      if (propsUnion) {
+        const propAliasRe = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*${nsEsc}(?:\\s*\\.\\s*(?:${propsUnion})\\b|\\s*\\[\\s*(['"\x60])(?:${propsUnion})\\2\\s*\\])`, 'g')
+        for (const match of info.text.matchAll(propAliasRe)) {
+          if (!/^(?:const|let|var)\b/.test(info.masked.slice(match.index))) continue
+          if (!directNames.has(match[1])) {
+            directNames.add(match[1])
+            changed = true
+          }
+        }
+      }
+    }
+    // Direct alias: `const kb = knownBug`
+    for (const name of [...directNames]) {
+      const copyRe = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*${escapeRegExp(name)}\\b`, 'g')
+      for (const match of info.masked.matchAll(copyRe)) {
+        if (!directNames.has(match[1])) {
+          directNames.add(match[1])
+          changed = true
+        }
+      }
+    }
+    if (!changed) break
+  }
+
+  return { directNames, namespaces }
 }
 
 function scanKnownBugCalls(root: string = REPO_ROOT): KnownBugCall[] {
-  const refs: KnownBugCall[] = []
+  const files: XfailFileInfo[] = []
   for (const sub of ['tests', 'probes']) {
     const base = join(root, sub)
-    for (const file of walkTsFiles(base)) {
+    for (const file of walkTsFiles(base, [], root)) {
       const rel = relative(root, file).replaceAll('\\', '/')
-      if (rel === 'tests/helpers/xfail.ts') continue
       const text = stripComments(readFileSync(file, 'utf8'))
       const masked = maskStringLiterals(text)
-      const callNames = knownBugLocalNames(text)
-      const callPattern = new RegExp(`\\b(?:${callNames.join('|')})\\s*\\(`, 'g')
+      files.push({ file, rel, text, masked })
+    }
+  }
+  const exportsByRel = buildXfailExportGraph(files, root)
+  const refs: KnownBugCall[] = []
+  const seen = new Set<string>()
+
+  const record = (info: XfailFileInfo, matchIndex: number, openParen: number) => {
+    const key = `${info.rel}:${openParen}`
+    if (seen.has(key)) return
+    seen.add(key)
+    const argument = firstArgumentOf(info.text, openParen)
+    const line = info.text.slice(0, matchIndex).split('\n').length
+    refs.push({ bugId: resolveKnownBugId(info.text, argument), file: info.rel, line })
+  }
+
+  for (const info of files) {
+    if (info.rel === XFAIL_REL_PATH) continue
+    const bindings = collectKnownBugBindings(info, root, exportsByRel)
+    const directUnion = [...bindings.directNames].map(escapeRegExp).join('|')
+    if (directUnion) {
+      const callPattern = new RegExp(`\\b(?:${directUnion})\\s*\\(`, 'g')
       let match: RegExpExecArray | null
-      while ((match = callPattern.exec(masked)) !== null) {
-        const openParen = masked.indexOf('(', match.index)
-        const argument = firstArgumentOf(text, openParen)
-        const line = text.slice(0, match.index).split('\n').length
-        refs.push({ bugId: resolveKnownBugId(text, argument), file: rel, line })
+      while ((match = callPattern.exec(info.masked)) !== null) {
+        const openParen = info.masked.indexOf('(', match.index)
+        record(info, match.index, openParen)
+      }
+    }
+    for (const [ns, props] of bindings.namespaces) {
+      const propsUnion = [...props].map(escapeRegExp).join('|')
+      if (!propsUnion) continue
+      const nsEsc = escapeRegExp(ns)
+      // Dot access: `xfh.knownBug(...)`, `xfh.evaluateKnownBug(...)`
+      const dotPattern = new RegExp(`\\b${nsEsc}\\s*\\.\\s*(?:${propsUnion})\\s*\\(`, 'g')
+      let match: RegExpExecArray | null
+      while ((match = dotPattern.exec(info.masked)) !== null) {
+        const openParen = info.masked.indexOf('(', match.index)
+        record(info, match.index, openParen)
+      }
+      // Computed access: `xfh['knownBug'](...)`, `xfh["evaluateKnownBug"](...)`, `` xfh[`knownBug`](...) ``
+      const computedPattern = new RegExp(`\\b${nsEsc}\\s*\\[\\s*(['"\x60])(?:${propsUnion})\\1\\s*\\]\\s*\\(`, 'g')
+      while ((match = computedPattern.exec(info.text)) !== null) {
+        if (info.masked.slice(match.index, match.index + ns.length) !== ns) continue
+        const openParen = info.text.indexOf('(', match.index)
+        record(info, match.index, openParen)
       }
     }
   }
@@ -281,7 +539,7 @@ export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectu
     }
   }
 
-  for (const file of walkTsFiles(join(root, 'tests'))) {
+  for (const file of walkTsFiles(join(root, 'tests'), [], root)) {
     const rel = relative(root, file).replaceAll('\\', '/')
     if (!rel.endsWith('.test.ts')) continue
     if (LEGACY_BATCH_NAMED_TEST_FILES.has(rel)) continue

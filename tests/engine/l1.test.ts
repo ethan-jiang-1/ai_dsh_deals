@@ -166,3 +166,97 @@ test('deals_scan reports L1 files and can mark the risk question ready from L1 e
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('BUG-290: L1 opportunity ID and alias matching respects alphanumeric token boundaries', async () => {
+  const rows = [
+    'OPP-1,项目一,甲一,张三,1000000,方案报价,2026-12-30,是,是,,,',
+    'OPP-10,项目十,甲十,李四,1000000,方案报价,2026-12-30,是,是,,,',
+    'OPP-9,项目九,九号,王五,1000000,方案报价,2026-12-30,是,是,,,',
+  ].join('\n')
+  const { root, data } = workspace({
+    rows,
+    files: {
+      '2026-12-10-OPP-10-会议纪要.md': '# 纪要\n\n客户提到竞品报价低。\n',
+      '2026-12-10-email.md': '# 跟进邮件\n\n客户提到竞品方案。\n',
+    },
+  })
+  try {
+    const opportunities = await loadTable(data, 'opportunities')
+    const l1 = await loadL1Sources(data, {
+      opportunities,
+      aliases: [{ alias: 'ai', entityId: 'OPP-9', confirmed: true }],
+    })
+    assert.equal(l1.signals.filter((s) => s.fields.sourceFile.includes('OPP-10')).length, 1)
+    assert.equal(l1.signals.find((s) => s.fields.sourceFile.includes('OPP-10')).fields.oppId, 'OPP-10')
+    assert.equal(l1.signals.filter((s) => s.fields.sourceFile.includes('email.md')).length, 0, 'BUG-290: alias "ai" must not match "email.md"')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-291: leading Markdown horizontal rule --- does not swallow body and risk signals', async () => {
+  const { root, data } = workspace({
+    files: {
+      '2026-12-10-OPP-A-hr.md': [
+        '---',
+        '# 2026-12-10 OPP-A 会议纪要',
+        '',
+        '客户提到竞品报价很低。',
+        '---',
+        '收尾段落。',
+      ].join('\n'),
+    },
+  })
+  try {
+    const opportunities = await loadTable(data, 'opportunities')
+    const l1 = await loadL1Sources(data, { opportunities })
+    assert.equal(l1.sources.read.length, 1)
+    assert.ok(l1.signals.some((s) => s.fields.type === '竞品提及'), `BUG-291: expected 竞品提及 signal, got ${JSON.stringify(l1.signals)}`)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-292: # comments inside fenced code blocks are ignored by heading and paragraph extraction', async () => {
+  const { root, data } = workspace({
+    files: {
+      '2026-12-10-OPP-A-code.md': [
+        '```bash',
+        '# 讨论客户甲竞品',
+        'echo deploy',
+        '```',
+        '',
+        '客户确认下周安排技术评审。',
+      ].join('\n'),
+      '2026-12-10-code-only-comment.md': [
+        '```bash',
+        '# 讨论客户甲竞品',
+        'echo hi',
+        '```',
+        '',
+        '普通内部脚本说明。',
+      ].join('\n'),
+    },
+  })
+  try {
+    const opportunities = await loadTable(data, 'opportunities')
+    const l1 = await loadL1Sources(data, { opportunities })
+    const inter = l1.interactions.find((i) => i.fields.sourceFile.includes('OPP-A-code.md'))
+    assert.ok(inter, 'expected interaction for OPP-A-code.md')
+    assert.equal(inter.fields.summary, '2026-12-10-OPP-A-code.md', 'BUG-292: code comment must not become title')
+    assert.equal(inter.fields.excerpt, '客户确认下周安排技术评审。', 'BUG-292: code fence must not become excerpt')
+    assert.equal(l1.interactions.some((i) => i.fields.sourceFile.includes('code-only-comment.md')), false, 'BUG-292: code comment must not trigger opp attribution')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-296: stripYamlInlineComment preserves escaped quotes inside double and single quoted scalars', async () => {
+  const { stripYamlInlineComment } = await import('../../packages/dsh-deals-butler/src/engine/values.ts')
+  assert.equal(stripYamlInlineComment('"a \\" # x"'), '"a \\" # x"')
+  assert.equal(stripYamlInlineComment('"a \\" # x" # comment'), '"a \\" # x"')
+  assert.equal(stripYamlInlineComment('"a\\\\" # comment'), '"a\\\\"')
+  assert.equal(stripYamlInlineComment("'it''s # ok' # comment"), "'it''s # ok'")
+  assert.equal(stripYamlInlineComment('腾讯文档 # 只读缓存'), '腾讯文档')
+  assert.equal(stripYamlInlineComment('false # 未核验'), 'false')
+})

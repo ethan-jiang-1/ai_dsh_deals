@@ -28,8 +28,15 @@ function linesOutsideFences(text: any) {
     if (fenceChar === '') {
       const open = /^(`{3,}|~{3,})/.exec(trimmed)
       if (open) {
-        fenceChar = open[1][0]
-        fenceLen = open[1].length
+        const char = open[1][0]
+        const len = open[1].length
+        // A backtick fence cannot contain backticks after its opening run;
+        // e.g. ```inline``` is a single-line code span, not a fence opener.
+        if (char === '`' && trimmed.slice(len).includes('`')) {
+          return true
+        }
+        fenceChar = char
+        fenceLen = len
         return false
       }
       return true

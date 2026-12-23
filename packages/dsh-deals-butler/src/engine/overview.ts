@@ -27,10 +27,22 @@ function parseContracts(table: any, quarter: any) {
     partial: false,
     evidence: [] as any[],
     problems: [] as any[],
+    duplicates: [] as Array<{ id: string; firstRow: number; duplicateRow: number }>,
   }
   if (table.status !== 'read') return result
   let signedBig = 0n
+  const seenIds = new Map<string, number>()
   for (const record of table.rows) {
+    const id = typeof record.fields.id === 'string' ? record.fields.id.trim() : ''
+    if (id !== '') {
+      const firstRow = seenIds.get(id)
+      if (firstRow !== undefined) {
+        result.partial = true
+        result.duplicates.push({ id, firstRow, duplicateRow: record.rowNumber })
+        continue
+      }
+      seenIds.set(id, record.rowNumber)
+    }
     const date = parseIsoDate(record.fields.signedDate)
     const amount = parseMoneyToCents(record.fields.amount)
     if (date === null || !amount.ok) {
@@ -258,10 +270,15 @@ export function computeOverview(context: any, options: any): any {
   const signedCents = contracts.status === 'read' ? contractsResult.signedCents : null
   if (contracts.status !== 'read') {
     unknowns.push(unknown('已签金额', `未读到 ${contracts.file}：${contracts.reason}`, '补充合同表'))
-  } else if (contractsResult.overflow) {
-    unknowns.push(unknown('已签金额', '合同表金额合计超出安全整数范围', '核对合同表金额'))
-  } else if (contractsResult.problems.length > 0) {
-    unknowns.push(unknown('已签金额', `合同表有 ${contractsResult.problems.length} 行无法解析：${contractsResult.problems.slice(0, 3).join('；')}`, '核对合同表相关行'))
+  } else {
+    if (contractsResult.duplicates.length > 0) {
+      unknowns.push(unknown('合同表', `合同表有重复合同ID：${contractsResult.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicateRow} 行与第 ${item.firstRow} 行重复，保留第 ${item.firstRow} 行）`).join('；')}`, '核对重复合同ID'))
+    }
+    if (contractsResult.overflow) {
+      unknowns.push(unknown('已签金额', '合同表金额合计超出安全整数范围', '核对合同表金额'))
+    } else if (contractsResult.problems.length > 0) {
+      unknowns.push(unknown('已签金额', `合同表有 ${contractsResult.problems.length} 行无法解析：${contractsResult.problems.slice(0, 3).join('；')}`, '核对合同表相关行'))
+    }
   }
 
   let parsedOpportunities = []

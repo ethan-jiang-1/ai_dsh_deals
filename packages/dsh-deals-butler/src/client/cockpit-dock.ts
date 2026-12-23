@@ -23,7 +23,7 @@ import {
   type LedgerSourceSummary,
 } from './cockpit-seams.ts'
 import { CONFIG_HUB_PANEL_ID } from './connector-model.ts'
-import { formatMoney, formatPct } from './helpers.ts'
+import { formatCollectionRatio, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
 import { SESSION_DESK_VIEW_ID, createSessionDeskView } from './session-desk-view.ts'
 import { EVIDENCE_TAB_KIND } from './toolview.ts'
 
@@ -721,7 +721,7 @@ export function createCockpitDock(
           h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('amount')),
-              h('strong', null, formatWanFromCents(d.amountCents ?? 0)),
+              h('strong', null, formatWanOrMissing(d.amountCents, translate('confidence.missing'))),
             ),
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('stage')),
@@ -802,10 +802,11 @@ export function createCockpitDock(
       }
 
       const renderCollectionBody = (c: any) => {
-        const due = Number(c.dueCents ?? 0)
-        const received = Number(c.receivedCents ?? 0)
-        const outstanding = Number(c.outstandingCents ?? 0)
-        const pct = due > 0 ? Math.max(0, Math.min(100, Math.round((received * 100) / due))) : 0
+        const due = safeIntOrNull(c.dueCents)
+        const received = safeIntOrNull(c.receivedCents)
+        const outstanding = safeIntOrNull(c.outstandingCents)
+        const { pct, label: pctLabel } = formatCollectionRatio(received, due)
+        const overdueDaysLabel = c.overdueDays ?? '—'
         return h('div', { className: 'dbt-dossier-body' },
           h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
             h('div', { className: 'dbt-dossier-kv-card' },
@@ -818,19 +819,19 @@ export function createCockpitDock(
             ),
           ),
           h('div', { className: 'dbt-desk-progress' },
-            h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct}%` } }),
+            h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct ?? 0}%` } }),
           ),
           h('div', { className: 'dbt-dossier-kv dbt-tabular' },
             h('span', null, translate('received')),
-            h('strong', null, `${formatMoney(received)} (${pct}%)`),
+            h('strong', null, `${formatMoney(received)} (${pctLabel})`),
             h('span', null, translate('overdue')),
-            h('strong', { className: c.overdue ? 'dbt-danger-text' : undefined }, c.overdue ? `${c.overdueDays} ${translate('overdueDays')}` : '—'),
+            h('strong', { className: c.overdue ? 'dbt-danger-text' : undefined }, c.overdue ? `${overdueDaysLabel} ${translate('overdueDays')}` : '—'),
           ),
           h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
             h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-primary',
-              onClick: () => insertChatDraft(`${c.customer}（${c.contractId}）回款跟进：未回 ${formatMoney(outstanding)}，逾期 ${c.overdueDays ?? 0} 天，请核对合同约定与沟通证据。`),
+              onClick: () => insertChatDraft(`${c.customer}（${c.contractId}）回款跟进：未回 ${formatMoney(outstanding)}，逾期 ${overdueDaysLabel} 天，请核对合同约定与沟通证据。`),
             }, translate('sessionAskBtn')),
             Array.isArray(c.evidence) && c.evidence[0]
               ? h('button', {
@@ -864,7 +865,7 @@ export function createCockpitDock(
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('overdue')),
             h('strong', { className: overdueCols.length > 0 ? 'dbt-danger-text' : undefined },
-              formatWanFromCents(snapshot.overview?.collections?.overdueCents ?? 0)),
+              formatWanOrMissing(snapshot.overview?.collections?.overdueCents, translate('confidence.missing'))),
           ),
         ),
         quotes.length > 0 ? h('div', { className: 'dbt-dossier-group' },
@@ -888,7 +889,7 @@ export function createCockpitDock(
             onClick: () => setLocalAnchor(String(d.opportunityId)),
           },
             h('span', null, `${d.name}`),
-            h('strong', { className: 'dbt-tabular' }, formatWanFromCents(d.amountCents ?? 0)),
+            h('strong', { className: 'dbt-tabular' }, formatWanOrMissing(d.amountCents, translate('confidence.missing'))),
           )),
         ) : null,
         overdueCols.length > 0 ? h('div', { className: 'dbt-dossier-group' },

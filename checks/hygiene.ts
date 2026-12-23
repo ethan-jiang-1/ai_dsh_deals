@@ -6,10 +6,11 @@ const TRACKED_FORBIDDEN = [
   { pattern: /(^|\/)(node_modules|\.pnpm-store)(\/|$)/, reason: '依赖目录（node_modules/.pnpm-store）不能进 git' },
   { pattern: /(^|\/)runtime\/(?!README\.md$)/, reason: 'runtime/ 只允许 README.md 进 git' },
   { pattern: /(^|\/)\.DS_Store$/, reason: '.DS_Store 不能进 git' },
-  { pattern: /(^|\/)(\.env)(\.|$)/, reason: '本地环境文件不能进 git' },
-  { pattern: /\.(?:log|tsbuildinfo|cpuprofile|heapprofile|tgz|pem|key)$/, reason: '生成的日志/缓存/凭据不能进 git' },
+  { pattern: /(^|\/)(\.env)(\.|$)/i, reason: '本地环境文件不能进 git' },
+  { pattern: /(^|\/)(?:\.credentials\.ya?ml|inherited-model\.patch\.ya?ml)$/i, reason: '本地凭据/模型继承配置不能进 git' },
+  { pattern: /\.(?:log|tsbuildinfo|cpuprofile|heapprofile|tgz|pem|key)$/i, reason: '生成的日志/缓存/凭据不能进 git' },
   { pattern: /(^|\/)(coverage|\.nyc_output|\.cache|\.vite|_dist|dist|\.idea|\.vscode)\//, reason: '生成物/本地 IDE 目录不能进 git' },
-  { pattern: /(^|\/)lib\/.*\.(?:js|mjs|cjs|jsx)$/, reason: 'DSH 加载的 lib/ 是 pnpm build 的生成物，手写或提交的 JavaScript 不能进 git' },
+  { pattern: /(^|\/)lib\/.*\.(?:js|mjs|cjs|jsx|map)$/i, reason: 'DSH 加载的 lib/ 是 pnpm build 的生成物，手写或提交的 JavaScript/source map 不能进 git' },
 ]
 
 /**

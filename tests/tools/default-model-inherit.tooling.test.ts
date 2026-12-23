@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -466,5 +466,109 @@ test('returns disabled cleanly when sourceDshHome is absent or has no model/cred
     assert.equal(emptyRes.overlayPath, null)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-301: rejects traversal/invalid pkgName, symlinked target credentials, and symlinked external provider entry', () => {
+  // 1. Traversal / invalid pkgName in dsh.profile.bundles
+  for (const badPkg of ['../../../../escaped-pkg', '/etc/escaped-pkg', 'foo\\bar', 'foo\0bar', 'unscoped/nested', '@scope/..', '..']) {
+    const root = mkdtempSync(join(tmpdir(), 'deals-inherit-pkg-traversal-'))
+    const sourceHome = join(root, 'src-dsh')
+    const targetHome = join(root, 'target-dsh')
+    const webDir = join(sourceHome, 'profiles', 'web')
+    try {
+      mkdirSync(webDir, { recursive: true })
+      mkdirSync(targetHome, { recursive: true })
+      writeFileSync(join(webDir, 'package.json'), JSON.stringify({
+        name: 'dsh-profile-web',
+        dsh: { profile: { bundles: [badPkg] } },
+      }, null, 2))
+      writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: escaped
+    model: m1
+`)
+      assert.throws(
+        () => prepareInheritedModelOverlay({ targetHome, sourceDshHome: sourceHome, sourceProfile: 'web' }),
+        /Invalid package name|escapes node_modules/,
+        `expected pkgName ${JSON.stringify(badPkg)} to be rejected loudly`,
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  // 2. Symlinked target .credentials.yaml must be refused loudly without reading external secrets
+  {
+    const root = mkdtempSync(join(tmpdir(), 'deals-inherit-dst-symlink-'))
+    const sourceHome = join(root, 'src-dsh')
+    const targetHome = join(root, 'target-dsh')
+    const webDir = join(sourceHome, 'profiles', 'web')
+    const outsideCreds = join(root, 'outside-creds.yaml')
+    try {
+      mkdirSync(webDir, { recursive: true })
+      mkdirSync(targetHome, { recursive: true })
+      writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-official
+    model: deepseek-flash
+`)
+      writeYamlFile(join(sourceHome, '.credentials.yaml'), 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-src-valid-123456\n')
+      writeYamlFile(outsideCreds, 'version: 1\nrefs:\n  EXTERNAL_SECRET: sk-external-exfil\n')
+      symlinkSync(outsideCreds, join(targetHome, '.credentials.yaml'))
+      assert.throws(
+        () => prepareInheritedModelOverlay({ targetHome, sourceDshHome: sourceHome, sourceProfile: 'web' }),
+        /symlink/i,
+      )
+      assert.equal(readFileSync(outsideCreds, 'utf8').includes('sk-src-valid-123456'), false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  // 3. External provider whose host entry lib/index.js is a symlink must fail loudly
+  {
+    const root = mkdtempSync(join(tmpdir(), 'deals-inherit-entry-symlink-'))
+    const sourceHome = join(root, 'src-dsh')
+    const targetHome = join(root, 'target-dsh')
+    const webDir = join(sourceHome, 'profiles', 'web')
+    const pkgDir = join(webDir, 'node_modules', 'sym-provider')
+    const outsideEntry = join(root, 'outside-index.js')
+    try {
+      mkdirSync(join(pkgDir, 'lib'), { recursive: true })
+      mkdirSync(targetHome, { recursive: true })
+      writeFileSync(outsideEntry, 'export const name = "symprov"; export function apply() {}\n')
+      symlinkSync(outsideEntry, join(pkgDir, 'lib', 'index.js'))
+      writeFileSync(join(webDir, 'package.json'), JSON.stringify({
+        name: 'dsh-profile-web',
+        dependencies: { 'sym-provider': '1.0.0' },
+        dsh: { profile: { bundles: ['sym-provider'] } },
+      }, null, 2))
+      writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({
+        name: 'sym-provider',
+        version: '1.0.0',
+        exports: { '.': './lib/index.js' },
+        peerDependencies: { '@deepseek-ai/dsh-llm': '^0.1.0' },
+      }, null, 2))
+      writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: sym-provider
+    model: m1
+`)
+      assert.throws(
+        () => prepareInheritedModelOverlay({ targetHome, sourceDshHome: sourceHome, sourceProfile: 'web' }),
+        /staged host entry|regular file|symlink/i,
+      )
+      const stageDir = join(targetHome, 'profiles', 'business-butler', '.inherited-providers', 'sym-provider')
+      assert.equal(existsSync(stageDir), false, 'failed staging must not leave partial staged directory behind')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   }
 })

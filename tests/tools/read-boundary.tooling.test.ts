@@ -78,3 +78,53 @@ test('the guard denies reads when no session workspace can be resolved', () => {
   const guard = captureGuards()[0]
   assert.match(guard({ name: 'read', arguments: { file_path: 'anything' } }), /工作区/)
 })
+
+test('BUG-268: read/read_image/glob/grep fail closed on missing/non-string/escaping pattern, glob, brace, and backslash paths', () => {
+  const guard = captureGuards()[0]
+  const denied: Array<[string, any]> = [
+    ['read', { file_path: null }],
+    ['read', {}],
+    ['read', { path: '/etc/passwd' }],
+    ['read', { file_path: '生意管家/规则.json', path: '/etc/passwd' }],
+    ['read', { file_path: 'a\\..\\..\\etc\\passwd' }],
+    ['read', { file_path: '~/secret' }],
+    ['read', { file_path: 'ok.txt\u0000.md' }],
+    ['read_image', { path: '/etc/passwd' }],
+    ['read_image', { file_path: 123 }],
+    ['glob', { pattern: '/etc/*' }],
+    ['glob', { pattern: '../../etc/*' }],
+    ['glob', { pattern: '~/docs/*' }],
+    ['glob', { pattern: 'a\\..\\..\\etc\\*' }],
+    ['glob', { pattern: '*', path: null }],
+    ['glob', { pattern: '*', path: 123 }],
+    ['glob', { pattern: '../../../*', path: '.' }],
+    ['glob', { pattern: '*', path: '{ok.txt,/etc/passwd}' }],
+    ['glob', { pattern: '{ok.txt,/etc/passwd}', path: '.' }],
+    ['glob', { pattern: 'dir/{a,../b}/*.md', path: '.' }],
+    ['grep', { pattern: 'SECRET' }],
+    ['grep', { pattern: 'SECRET', path: null }],
+    ['grep', { pattern: 'SECRET', path: 123 }],
+    ['grep', { pattern: 'SECRET', path: '.', glob: '/etc/passwd' }],
+    ['grep', { pattern: 'SECRET', path: '.', glob: '../../etc/passwd' }],
+    ['grep', { pattern: 'SECRET', path: '.', glob: '{a.txt,../b.txt}' }],
+    ['grep', { pattern: 'SECRET', path: 'a\\..\\..\\etc\\passwd' }],
+  ]
+  for (const [tool, args] of denied) {
+    const reason = guard(execution(tool, args))
+    assert.equal(typeof reason, 'string', `${tool}(${JSON.stringify(args)}) must be denied`)
+  }
+
+  // Legitimate workspace calls stay allowed
+  const allowed: Array<[string, any]> = [
+    ['read', { file_path: 'README.md' }],
+    ['read', { file_path: '生意管家/规则.json' }],
+    ['glob', { pattern: '**/*.csv', path: '.' }],
+    ['glob', { pattern: '**/*.md' }],
+    ['glob', { pattern: '生意管家/{销售,报价}/*.csv', path: '.' }],
+    ['grep', { pattern: 'foo', path: '生意管家' }],
+    ['grep', { pattern: 'foo', path: '.', glob: '*.{csv,md}' }],
+  ]
+  for (const [tool, args] of allowed) {
+    assert.equal(guard(execution(tool, args)), undefined, `${tool}(${JSON.stringify(args)}) should remain allowed`)
+  }
+})

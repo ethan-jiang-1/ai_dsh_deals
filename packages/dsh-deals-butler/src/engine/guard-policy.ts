@@ -51,6 +51,7 @@ const MCP_TOOL_NAME_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__([A-Za-z0-9_.-]{1,12
 const MCP_LOADER_TOOL_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__load_tools$/
 const CREDENTIAL_REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i
+const FORBIDDEN_DICT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 /** Explicit default-deny allowlist of config-only probe tools permitted inside the isolated AI Config Concierge. */
 export const AI_CONFIG_CONCIERGE_ALLOWLIST: readonly string[] = Object.freeze([
@@ -259,11 +260,15 @@ export function normalizeGuardPolicy(raw: unknown): ReadonlyGuardPolicy {
   const servers = Array.isArray(obj.allowedMcpResourceServers)
     ? obj.allowedMcpResourceServers.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((s) => s.trim())
     : []
-  const hashes: Record<string, string> = {}
+  const hashes: Record<string, string> = Object.create(null)
   if (obj.toolCatalogHashes && typeof obj.toolCatalogHashes === 'object' && !Array.isArray(obj.toolCatalogHashes)) {
     for (const [k, v] of Object.entries(obj.toolCatalogHashes as Record<string, unknown>)) {
       const key = k.trim()
       if (key === '') continue
+      if (FORBIDDEN_DICT_KEYS.has(key)) {
+        hashes[key] = 'invalid-tool-catalog-hash'
+        continue
+      }
       if (typeof v === 'string' && v.trim() !== '') {
         hashes[key] = v.trim().toLowerCase()
       } else {
@@ -273,9 +278,14 @@ export function normalizeGuardPolicy(raw: unknown): ReadonlyGuardPolicy {
       }
     }
   }
-  const scopes: Record<string, string[]> = {}
+  const scopes: Record<string, string[]> = Object.create(null)
   if (obj.sessionConnectorScopes && typeof obj.sessionConnectorScopes === 'object' && !Array.isArray(obj.sessionConnectorScopes)) {
     for (const [sid, list] of Object.entries(obj.sessionConnectorScopes as Record<string, unknown>)) {
+      if (FORBIDDEN_DICT_KEYS.has(sid)) {
+        // Reject prototype-polluting scope keys while keeping the map non-empty (fail-closed).
+        scopes[sid] = []
+        continue
+      }
       if (Array.isArray(list)) {
         scopes[sid] = [...new Set(list.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map((s) => s.trim()))]
       } else {
@@ -357,6 +367,9 @@ function resolveSessionScopeAllowSet(policy: ReadonlyGuardPolicy, runtimeCtx?: G
   const scopes = policy.sessionConnectorScopes
   if (scopes && Object.keys(scopes).length > 0) {
     const sid = runtimeCtx?.sessionId
+    if (sid && FORBIDDEN_DICT_KEYS.has(sid)) {
+      return new Set()
+    }
     if (sid && Object.hasOwn(scopes, sid)) {
       return new Set(scopes[sid] ?? [])
     }
@@ -451,7 +464,7 @@ export function evaluateGuardDecision(
       return `只读守卫：当前会话未开启数据源 ${parsedMcp[1]}（零 KV-Cache 击穿会话级隔离）。`
     }
     const hashes = policy.toolCatalogHashes
-    if (hashes && Object.prototype.hasOwnProperty.call(hashes, name)) {
+    if (hashes && Object.hasOwn(hashes, name)) {
       const pinnedHash = hashes[name]
       const liveHash = runtimeCtx?.liveToolHash?.trim().toLowerCase() ?? ''
       if (liveHash === '' || liveHash !== pinnedHash) {
@@ -491,8 +504,16 @@ export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
     }
   }
   for (const [toolName, hash] of Object.entries(normalized.toolCatalogHashes ?? {})) {
+    if (FORBIDDEN_DICT_KEYS.has(toolName)) {
+      return { ok: false, reason: 'toolCatalogHashes 禁止使用原型污染键名。' }
+    }
     if (!SHA256_HEX_PATTERN.test(hash)) {
       return { ok: false, reason: `toolCatalogHashes[${toolName}] 必须是 64 位 sha256 hex。` }
+    }
+  }
+  for (const sessionId of Object.keys(normalized.sessionConnectorScopes ?? {})) {
+    if (FORBIDDEN_DICT_KEYS.has(sessionId)) {
+      return { ok: false, reason: 'sessionConnectorScopes 禁止使用原型污染键名。' }
     }
   }
   return {
@@ -502,13 +523,17 @@ export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
   }
 }
 
-const SECRET_PATTERN = /(?:(?:^|[^A-Za-z0-9])(?:sk-[a-zA-Z0-9_-]{8,}|ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{8,}|AKIA[0-9A-Z]{16})|(?:^|[^A-Za-z0-9])Bearer\s+[a-zA-Z0-9._-]{16,})/i
+const SECRET_PATTERN = /(?:(?:^|[^A-Za-z0-9])(?:sk-[a-zA-Z0-9_-]{8,}|ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{8,}|AKIA[0-9A-Z]{16})|(?:^|[^A-Za-z0-9])Bearer\s+[a-zA-Z0-9._-]{16,}|[?&](?:api[_-]?key|token|access[_-]?token|secret|client[_-]?secret|password|key)=[^&\s#]+)/i
 const ENV_NAME_PATTERN = /^[A-Z][A-Z0-9_]{2,63}$/
 const HTTPS_URL_PATTERN = /^https:\/\/[a-zA-Z0-9.-]+(?::\d+)?(?:\/[a-zA-Z0-9._~:/?#[\]@!$&'()*+,;=-]*)?$/
 const HEADER_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
 
 export function detectPlaintextSecret(value: string): boolean {
   return SECRET_PATTERN.test(String(value ?? ''))
+}
+
+function sanitizeForError(value: string): string {
+  return detectPlaintextSecret(value) ? '[REDACTED_SECRET]' : value
 }
 
 /**
@@ -556,7 +581,7 @@ export function generateCordisOverlayYaml(input: {
       return { ok: false, reason: 'MCP serverName 仅允许字母、数字、下划线或连字符（1–32 位）。' }
     }
     if (seenServers.has(serverName)) {
-      return { ok: false, reason: `MCP serverName 重复：${serverName}` }
+      return { ok: false, reason: `MCP serverName 重复：${sanitizeForError(serverName)}` }
     }
     seenServers.add(serverName)
 
@@ -566,12 +591,22 @@ export function generateCordisOverlayYaml(input: {
         return { ok: false, reason: '检测到 MCP URL 含疑似明文密钥，已拒绝生成。' }
       }
       if (!HTTPS_URL_PATTERN.test(url)) {
-        return { ok: false, reason: `MCP streamable-http 地址必须使用 https:// 协议（server=${serverName}）。` }
+        return { ok: false, reason: `MCP streamable-http 地址必须使用 https:// 协议（server=${sanitizeForError(serverName)}）。` }
       }
+      const hasCredProp = server.credentialRef !== undefined
       const credRef = typeof server.credentialRef === 'string' ? server.credentialRef.trim() : ''
-      const headerName = typeof server.headerName === 'string' && server.headerName.trim() !== ''
-        ? server.headerName.trim()
+      if (hasCredProp && credRef === '') {
+        return { ok: false, reason: 'MCP 凭据引用名不能为空。' }
+      }
+      const rawHeaderName = server.headerName
+      const headerName = typeof rawHeaderName === 'string' && rawHeaderName.trim() !== ''
+        ? rawHeaderName.trim()
         : 'X-Api-Token'
+      if (rawHeaderName !== undefined) {
+        if (typeof rawHeaderName !== 'string' || /[\r\n]/.test(rawHeaderName) || !HEADER_NAME_PATTERN.test(headerName)) {
+          return { ok: false, reason: 'MCP HTTP Header 名称非法。' }
+        }
+      }
       if (credRef !== '') {
         if (detectPlaintextSecret(credRef) || !CREDENTIAL_REF_PATTERN.test(credRef)) {
           return { ok: false, reason: 'MCP 凭据引用名仅允许字母/下划线开头及字母数字下划线（禁填明文密钥）。' }
@@ -620,18 +655,18 @@ export function generateCordisOverlayYaml(input: {
     } else if (server.transport === 'stdio') {
       const command = String(server.command ?? '').trim()
       if (command === '' || detectPlaintextSecret(command) || /[\r\n]/.test(command)) {
-        return { ok: false, reason: `MCP stdio command 非法或含疑似密钥（server=${serverName}）。` }
+        return { ok: false, reason: `MCP stdio command 非法或含疑似密钥（server=${sanitizeForError(serverName)}）。` }
       }
       const args = Array.isArray(server.args) ? server.args.map((a: unknown) => String(a)) : []
       for (const a of args) {
         if (detectPlaintextSecret(a) || /[\r\n]/.test(a)) {
-          return { ok: false, reason: `MCP stdio args 含疑似明文密钥或换行符（server=${serverName}）。` }
+          return { ok: false, reason: `MCP stdio args 含疑似明文密钥或换行符（server=${sanitizeForError(serverName)}）。` }
         }
       }
       const envEntries: [string, string][] = Object.entries(server.env ?? {}).map(([k, v]) => [k, String(v ?? '')])
       for (const [k, v] of envEntries) {
         if (!ENV_NAME_PATTERN.test(k) || detectPlaintextSecret(v) || !CREDENTIAL_REF_PATTERN.test(v)) {
-          return { ok: false, reason: `MCP stdio env 仅接受大写变量名与凭据引用名（禁填明文密钥，server=${serverName}）。` }
+          return { ok: false, reason: `MCP stdio env 仅接受大写变量名与凭据引用名（禁填明文密钥，server=${sanitizeForError(serverName)}）。` }
         }
       }
       if (mcpRowMode === 'manager-server') {

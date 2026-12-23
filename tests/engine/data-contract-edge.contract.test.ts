@@ -97,3 +97,40 @@ test('BUG-156: enforceL1FetchCaps 接受四位低年份 asOf，非法日期仍�
   assert.equal(tooOld.kept.length, 0)
   assert.match(tooOld.dropped[0].reason, /超出近 30 天窗口/)
 })
+
+test('BUG-259: standard Chinese opportunity headers take priority over 数据源映射.json', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug259-'))
+  try {
+    mkdirSync(join(root, '销售'), { recursive: true })
+    writeFileSync(join(root, '数据源映射.json'), JSON.stringify({
+      schemaVersion: 1,
+      sourceId: 'crm-wan',
+      sourceLabel: 'CRM',
+      targetTable: '销售/商机表',
+      unit: 'wan',
+      amountMultiplierToCents: 1_000_000,
+      unmappedBehavior: 'degrade-to-unknown',
+      fields: {
+        id: { canonicalField: 'id', canonicalLabel: '商机ID', required: true, sourceColumn: '商机ID', status: 'mapped', degradeBehavior: 'degrade-to-unknown' },
+        name: { canonicalField: 'name', canonicalLabel: '商机名称', required: true, sourceColumn: '商机名称', status: 'mapped', degradeBehavior: 'degrade-to-unknown' },
+        customer: { canonicalField: 'customer', canonicalLabel: '客户', required: true, sourceColumn: '客户', status: 'mapped', degradeBehavior: 'degrade-to-unknown' },
+        amount: { canonicalField: 'amount', canonicalLabel: '金额', required: true, sourceColumn: '金额', status: 'mapped', degradeBehavior: 'degrade-to-unknown' },
+        stage: { canonicalField: 'stage', canonicalLabel: '阶段', required: true, sourceColumn: '阶段', status: 'mapped', degradeBehavior: 'degrade-to-unknown' },
+        budgetSeen: { canonicalField: 'budgetSeen', canonicalLabel: '已见预算口', required: false, sourceColumn: null, status: 'unmapped', degradeBehavior: 'degrade-to-unknown' },
+        decisionMakerSeen: { canonicalField: 'decisionMakerSeen', canonicalLabel: '已见决策人', required: false, sourceColumn: null, status: 'unmapped', degradeBehavior: 'degrade-to-unknown' },
+      },
+      stageMap: { 商务谈判: '已中标待签约' },
+    }))
+    writeFileSync(join(root, '销售', '商机表.csv'), [
+      '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注',
+      'OPP-1,项目甲,客户甲,张三,1200000,商务谈判,2026-12-30,是,是,,,',
+    ].join('\n'))
+    const table = await loadTable(root, 'opportunities')
+    assert.equal(table.status, 'read', `BUG-259: standard table must not be rejected by mapping: ${table.reason}`)
+    assert.equal(table.mappingApplied, undefined, 'BUG-259: mapping must not override complete standard headers')
+    assert.equal(table.rows[0].fields.amount, '1200000')
+    assert.equal(table.rows[0].fields.stage, '商务谈判')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

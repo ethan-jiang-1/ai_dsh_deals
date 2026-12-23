@@ -115,8 +115,8 @@ test('#2 trade-epc reconciles P&L and cashflow including net VAT remittance and 
   const res = evaluateDealEconomics(input)
   const trade = res.tradeEpc!
   const lastNode = res.cashflow[res.cashflow.length - 1]
-  // Final cumulative cash (before financing) must equal netProfit + financing exact to the cent
-  assert.equal(lastNode.cumulativeCents, trade.netProfitCents + trade.financingCents)
+  // Final cumulative cash (after financing, BUG-247) must equal netProfit exact to the cent
+  assert.equal(lastNode.cumulativeCents, trade.netProfitCents)
   assert.ok(trade.peakCashOutCents > 0n)
   assert.equal(res.verdict, '不能接')
 

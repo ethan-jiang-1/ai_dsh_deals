@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { moduleSpecifiers } from '../../checks/module-specifiers.ts'
-import { scanKnownBugs } from '../../checks/test-architecture.ts'
-import { computeVerificationSourceDigest } from '../../checks/verification-current.ts'
+import { scanKnownBugs, verifyTestArchitecture } from '../../checks/test-architecture.ts'
+import { computeVerificationSourceDigest, verifyCurrentVerification } from '../../checks/verification-current.ts'
 import { verifyAgentNotes } from '../../checks/agent-notes.ts'
 import { verifyBacklog } from '../../checks/backlog.ts'
 
@@ -125,5 +125,141 @@ test('BUG-228: checkTestNaming validates .test.ts files inside tests/helpers/', 
     }
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+function snapshotRepoForVerify(): string {
+  const repoRoot = process.cwd()
+  const temp = mkdtempSync(join(tmpdir(), 'deals-gate-verify-'))
+  const skipped = new Set(['.git', 'node_modules', '.pnpm-store', '_dist', 'snapshots', 'dist', 'coverage', '.cache', '.vite'])
+  cpSync(repoRoot, temp, {
+    recursive: true,
+    filter: (source) => {
+      const rel = relative(repoRoot, source).split(sep).join('/')
+      if (rel === '') return true
+      const parts = rel.split('/')
+      if (parts.some((part) => skipped.has(part))) return false
+      if (/^(?:packages\/[^/]+\/lib|probes\/[^/]+\/lib|lib)(?:\/|$)/.test(rel)) return false
+      if (rel.startsWith('runtime/') && rel !== 'runtime/README.md') return false
+      return !/\.(?:tsbuildinfo|log|cpuprofile|heapprofile|tgz)$/.test(rel)
+    },
+  })
+  symlinkSync(join(repoRoot, 'node_modules'), join(temp, 'node_modules'))
+  return temp
+}
+
+test('BUG-303: verify, test-architecture, and verification-current scan nested src/lib and tests/lib', () => {
+  const archRoot = mkdtempSync(join(tmpdir(), 'gate-303-arch-'))
+  try {
+    mkdirSync(join(archRoot, 'tests/lib'), { recursive: true })
+    mkdirSync(join(archRoot, '_backlog/bugs'), { recursive: true })
+    writeFileSync(
+      join(archRoot, 'tests/lib/stale-xfail.test.ts'),
+      "import { knownBug } from '../helpers/xfail.ts'\nknownBug('BUG-999', { expectError: /x/ }, () => { throw new Error('x') })\n",
+    )
+    const arch = verifyTestArchitecture(archRoot)
+    assert.deepEqual(arch.staleXfailBugIds, ['BUG-999'], JSON.stringify(arch))
+
+    mkdirSync(join(archRoot, 'docs/verification'), { recursive: true })
+    writeFileSync(
+      join(archRoot, 'docs/verification/current-verification.json'),
+      JSON.stringify({
+        schema: 2,
+        command: 'pnpm check:full',
+        exit: 0,
+        verifiedAt: '2026-12-23',
+        sourceDigest: '0'.repeat(64),
+        counts: { tests: 1, pass: 1, fail: 0, xfail: 1, bugs: 0, activeBugs: 0, notes: 0, issues: 0, methods: 0, contractRows: 0, gateNegative: 0, testFiles: 0 },
+      }),
+    )
+    const cv = verifyCurrentVerification(archRoot, { bugs: 0, notes: 0, issues: 0, methods: 0, contractRows: 0, xfail: 1 })
+    assert.ok(
+      cv.problems.some((p) => p.includes('testFiles=0') && p.includes('1')),
+      `expected testFiles to count tests/lib/*.test.ts, got: ${JSON.stringify(cv.problems)}`,
+    )
+  } finally {
+    rmSync(archRoot, { recursive: true, force: true })
+  }
+
+  const temp = snapshotRepoForVerify()
+  try {
+    mkdirSync(join(temp, 'packages/dsh-deals-butler/src/lib'), { recursive: true })
+    writeFileSync(join(temp, 'packages/dsh-deals-butler/src/lib/sneaky.js'), 'export const x = 1\n')
+    const r = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
+    const out = `${r.stdout}\n${r.stderr}`
+    assert.notEqual(r.status, 0)
+    assert.match(out, /src\/lib\/sneaky\.js/)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-305: verify rejects client node: imports, .mts external imports, interpolated templates, getBuiltinModule, and aliased createRequire', () => {
+  const temp = snapshotRepoForVerify()
+  try {
+    writeFileSync(
+      join(temp, 'packages/dsh-deals-butler/src/client/bad-node.ts'),
+      "import 'node:child_process'\n",
+    )
+    writeFileSync(
+      join(temp, 'packages/dsh-deals-butler/src/host/bad-mts.mts'),
+      "import 'left-pad'\n",
+    )
+    writeFileSync(
+      join(temp, 'packages/dsh-deals-butler/src/host/bad-dyn.ts'),
+      [
+        "export const a = process.getBuiltinModule('child_process')",
+        'export const b = () => import(`left-${""}pad`)',
+        "import { createRequire } from 'node:module'",
+        'const req = createRequire(import.meta.url)',
+        "export const c = req('evil-pkg')",
+      ].join('\n'),
+    )
+    const r = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
+    const out = `${r.stdout}\n${r.stderr}`
+    assert.notEqual(r.status, 0)
+    assert.match(out, /bad-node\.ts.*node:child_process/)
+    assert.match(out, /bad-mts\.mts.*left-pad/)
+    assert.match(out, /bad-dyn\.ts.*child_process/)
+    assert.match(out, /bad-dyn\.ts.*left-\$\{""\}pad/)
+    assert.match(out, /bad-dyn\.ts.*evil-pkg/)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-307: verify rejects dsh-tool-exec/tool-code/cua_run_code in preset and validates conditional exports objects recursively', () => {
+  const temp = snapshotRepoForVerify()
+  try {
+    const presetFile = join(temp, 'packages/dsh-deals-butler/presets/deals.patch.yml')
+    const preset = readFileSync(presetFile, 'utf8')
+    writeFileSync(
+      presetFile,
+      preset.replace(
+        "          - id: tool-ask-user\n            name: '@deepseek-ai/dsh-tool-ask-user'",
+        [
+          "          - id: tool-ask-user",
+          "            name: '@deepseek-ai/dsh-tool-ask-user'",
+          "          - id: exec-sneak",
+          "            name: '@deepseek-ai/dsh-tool-exec'",
+          "          - id: code-sneak",
+          "            name: 'cua_run_code'",
+        ].join('\n'),
+      ),
+    )
+    const pkgFile = join(temp, 'packages/dsh-deals-butler/package.json')
+    const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'))
+    pkg.exports['./conditional'] = { import: './lib/nonexistent.js', default: './does-not-exist.ts' }
+    writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`)
+
+    const r = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
+    const out = `${r.stdout}\n${r.stderr}`
+    assert.notEqual(r.status, 0)
+    assert.match(out, /dsh-tool-exec/)
+    assert.match(out, /cua_run_code/)
+    assert.match(out, /exports\['\.\/conditional\.import'\]/)
+    assert.match(out, /exports\['\.\/conditional\.default'\]/)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
   }
 })

@@ -43,6 +43,9 @@ function main() {
     total: number
     passed: number
     failed: number
+    skipped?: number
+    todo?: number
+    cancelled?: number
     xfailCount: number
     durationMs: number
     slowest: Array<{ name: string; file: string; durationMs: number; status: string }>
@@ -88,8 +91,17 @@ function main() {
   const wallSec = (wallMs / 1000).toFixed(2)
   const budgetSec = (wallBudgetMs / 1000).toFixed(1)
 
+  const skipped = Number(telemetry.skipped ?? 0)
+  const todo = Number(telemetry.todo ?? 0)
+  const cancelled = Number(telemetry.cancelled ?? 0)
+  const nonPassParts: string[] = []
+  if (skipped > 0) nonPassParts.push(`skipped ${skipped}`)
+  if (todo > 0) nonPassParts.push(`todo ${todo}`)
+  if (cancelled > 0) nonPassParts.push(`cancelled ${cancelled}`)
+  const nonPassSuffix = nonPassParts.length > 0 ? ` | ${nonPassParts.join(', ')}` : ''
+
   console.log(
-    `health: tests ${telemetry.passed}/${telemetry.total} (${wallSec}s / budget ${budgetSec}s, slowest: ${slowName} ${slowMs}ms) | xfail ${telemetry.xfailCount}`,
+    `health: tests ${telemetry.passed}/${telemetry.total} (${wallSec}s / budget ${budgetSec}s, slowest: ${slowName} ${slowMs}ms) | xfail ${telemetry.xfailCount}${nonPassSuffix}`,
   )
 
   const warnList = telemetry.slowest.filter((item) => item.durationMs > slowWarnMs)
@@ -104,6 +116,10 @@ function main() {
   const budgetErrors: string[] = []
   if (telemetry.total === 0) {
     budgetErrors.push(`matched 0 tests for targets: ${targets.join(' ')}`)
+  } else if (telemetry.passed === 0) {
+    budgetErrors.push(
+      `0 passing tests (total=${telemetry.total}, failed=${telemetry.failed}, skipped=${skipped}, todo=${todo}, cancelled=${cancelled})`,
+    )
   }
   if (wallMs > wallBudgetMs) {
     budgetErrors.push(`wall-clock ${wallMs}ms exceeded DEALS_TEST_WALL_BUDGET_MS=${wallBudgetMs}ms`)

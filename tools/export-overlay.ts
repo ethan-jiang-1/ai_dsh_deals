@@ -11,10 +11,15 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import {
+  detectPlaintextSecret,
   generateCordisOverlayYaml,
   generateGuardPolicyJson,
   type McpServerOverlaySpec,
 } from '../packages/dsh-deals-butler/src/engine/guard-policy.ts'
+
+function redactSecret(value: string): string {
+  return detectPlaintextSecret(value) ? '[REDACTED_SECRET]' : value
+}
 
 function usage() {
   console.log([
@@ -82,12 +87,29 @@ function main() {
   const credMap = new Map<string, string>()
   for (const item of parsed.values['mcp-http-cred'] ?? []) {
     const [k, v] = parseKeyValue(item, '--mcp-http-cred')
-    credMap.set(k, v.trim())
+    const trimmed = v.trim()
+    if (trimmed === '') {
+      throw new Error(`--mcp-http-cred 凭据引用名不能为空（server=${redactSecret(k)}）`)
+    }
+    if (credMap.has(k)) {
+      throw new Error(`--mcp-http-cred 重复声明（server=${redactSecret(k)}）`)
+    }
+    credMap.set(k, trimmed)
   }
   const headerMap = new Map<string, string>()
   for (const item of parsed.values['mcp-http-header'] ?? []) {
     const [k, v] = parseKeyValue(item, '--mcp-http-header')
-    headerMap.set(k, v.trim())
+    if (/[\r\n]/.test(v)) {
+      throw new Error(`--mcp-http-header 包含非法换行符（server=${redactSecret(k)}）`)
+    }
+    const trimmed = v.trim()
+    if (trimmed === '') {
+      throw new Error(`--mcp-http-header Header 名称不能为空（server=${redactSecret(k)}）`)
+    }
+    if (headerMap.has(k)) {
+      throw new Error(`--mcp-http-header 重复声明（server=${redactSecret(k)}）`)
+    }
+    headerMap.set(k, trimmed)
   }
   const stdioArgsMap = new Map<string, string[]>()
   for (const item of parsed.values['mcp-stdio-arg'] ?? []) {
@@ -114,7 +136,7 @@ function main() {
   for (const item of parsed.values['mcp-stdio'] ?? []) {
     const [serverName, cmdRaw] = parseKeyValue(item, '--mcp-stdio')
     const command = cmdRaw.trim()
-    if (command === '') throw new Error(`--mcp-stdio 缺少可执行命令（server=${serverName}）`)
+    if (command === '') throw new Error(`--mcp-stdio 缺少可执行命令（server=${redactSecret(serverName)}）`)
     mcpServers.push({
       transport: 'stdio',
       serverName,
@@ -191,6 +213,10 @@ function main() {
 try {
   main()
 } catch (err) {
-  console.error(`export-overlay: ${err instanceof Error ? err.message : String(err)}`)
+  const message = err instanceof Error ? err.message : String(err)
+  const safeMessage = detectPlaintextSecret(message)
+    ? '检测到疑似明文密钥，已拒绝并隐藏错误详情。'
+    : message
+  console.error(`export-overlay: ${safeMessage}`)
   process.exit(1)
 }

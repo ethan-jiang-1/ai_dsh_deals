@@ -33,22 +33,60 @@ function metaValue(data: any, names: any) {
   return undefined
 }
 
+const YAML_KEY_RE = /^[A-Za-z0-9_\u4e00-\u9fff-]+$/
+const ASCII_ALNUM_RE = /[A-Za-z0-9]/
+
+function containsWithBoundary(haystack: string, needle: string): boolean {
+  if (needle === '') return false
+  const needStartBoundary = ASCII_ALNUM_RE.test(needle[0])
+  const needEndBoundary = ASCII_ALNUM_RE.test(needle[needle.length - 1])
+  if (!needStartBoundary && !needEndBoundary) return haystack.includes(needle)
+  let from = 0
+  while (from <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, from)
+    if (idx === -1) return false
+    const beforeOk = !needStartBoundary || idx === 0 || !ASCII_ALNUM_RE.test(haystack[idx - 1])
+    const afterIdx = idx + needle.length
+    const afterOk = !needEndBoundary || afterIdx === haystack.length || !ASCII_ALNUM_RE.test(haystack[afterIdx])
+    if (beforeOk && afterOk) return true
+    from = idx + 1
+  }
+  return false
+}
+
+function matchFenceOpen(line: string): { char: string; len: number } | null {
+  const m = /^\s*(`{3,}|~{3,})/.exec(line)
+  if (!m) return null
+  return { char: m[1][0], len: m[1].length }
+}
+
+function isFenceClose(line: string, fence: { char: string; len: number }): boolean {
+  const re = new RegExp(`^\\s*${fence.char === '`' ? '`' : '~'}{${fence.len},}\\s*$`)
+  return re.test(line)
+}
+
 function parseFrontmatter(text: any) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const lines = normalized.split('\n')
   if (lines[0]?.trim() !== '---') return { data: {}, body: normalized }
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
   if (end === -1) return { data: {}, body: normalized }
-  const data = {}
+  const data: Record<string, string> = {}
+  let mappingCount = 0
   for (let index = 1; index < end; index += 1) {
     const line = lines[index].trim()
     if (line === '' || line.startsWith('#')) continue
     const colon = line.indexOf(':')
-    if (colon === -1) continue
+    if (colon <= 0) return { data: {}, body: normalized }
     const key = line.slice(0, colon).trim()
-    const value = stripYamlInlineComment(line.slice(colon + 1).trim()).replace(/^(['"])([\s\S]*)\1$/, '$2')
-    if (key !== '') (data as any)[key] = value
+    if (!YAML_KEY_RE.test(key)) return { data: {}, body: normalized }
+    const afterColon = line.slice(colon + 1)
+    if (afterColon !== '' && !/^\s/.test(afterColon)) return { data: {}, body: normalized }
+    const value = stripYamlInlineComment(afterColon.trim()).replace(/^(['"])([\s\S]*)\1$/, '$2')
+    data[key] = value
+    mappingCount += 1
   }
+  if (mappingCount === 0) return { data: {}, body: normalized }
   return { data, body: lines.slice(end + 1).join('\n') }
 }
 
@@ -84,7 +122,17 @@ function interactionType(sourceKind: any) {
 }
 
 function firstHeading(body: any) {
+  let fence: { char: string; len: number } | null = null
   for (const line of body.split('\n')) {
+    if (fence !== null) {
+      if (isFenceClose(line, fence)) fence = null
+      continue
+    }
+    const open = matchFenceOpen(line)
+    if (open !== null) {
+      fence = open
+      continue
+    }
     const trimmed = line.trim()
     if (/^#{1,6}\s/.test(trimmed)) return trimmed.replace(/^#{1,6}\s+/, '')
   }
@@ -92,7 +140,6 @@ function firstHeading(body: any) {
 }
 
 function paragraphsOf(body: any) {
-  const blocks = body.split(/\n\s*\n/).map((block: any) => block.trim()).filter((block: any) => block !== '')
   const paragraphs: string[] = []
   const pushRun = (lines: string[]) => {
     const nonEmpty = lines.map((line: string) => line.trim()).filter((line: string) => line !== '')
@@ -101,18 +148,28 @@ function paragraphsOf(body: any) {
     if (nonEmpty.every((line: string) => /^<!--[\s\S]*-->$/.test(line))) return
     paragraphs.push(lines.join('\n').trim())
   }
-  for (const block of blocks) {
-    let run: string[] = []
-    for (const line of block.split('\n')) {
-      if (/^\s*#{1,6}\s/.test(line)) {
-        pushRun(run)
-        run = []
-      } else {
-        run.push(line)
-      }
+  let fence: { char: string; len: number } | null = null
+  let run: string[] = []
+  for (const line of body.split('\n')) {
+    if (fence !== null) {
+      if (isFenceClose(line, fence)) fence = null
+      continue
     }
-    pushRun(run)
+    const open = matchFenceOpen(line)
+    if (open !== null) {
+      pushRun(run)
+      run = []
+      fence = open
+      continue
+    }
+    if (line.trim() === '' || /^\s*#{1,6}\s/.test(line)) {
+      pushRun(run)
+      run = []
+      continue
+    }
+    run.push(line)
   }
+  pushRun(run)
   return paragraphs
 }
 
@@ -131,9 +188,9 @@ function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, tit
   const candidates = rows.filter((row: any) => {
     const fields = row.fields
     if (typeof fields.id !== 'string' || fields.id === '') return false
-    if (fields.customer && search.includes(fields.customer)) return true
-    if (fields.name && search.includes(fields.name)) return true
-    return search.includes(fields.id)
+    if (fields.customer && containsWithBoundary(search, fields.customer)) return true
+    if (fields.name && containsWithBoundary(search, fields.name)) return true
+    return containsWithBoundary(search, fields.id)
   })
   const uniqueCandidateIds = [...new Set(candidates.map((row: any) => row.fields.id))]
   if (uniqueCandidateIds.length === 1) return { id: uniqueCandidateIds[0] }
@@ -146,8 +203,9 @@ function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, tit
     const entities = rows.map((row: any) => ({ id: row.fields.id, name: row.fields.name, customer: row.fields.customer }))
     const hitIds = new Set<string>()
     for (const aliasEntry of confirmedAliases) {
-      if (!search.includes(aliasEntry.alias.trim())) continue
-      const res = resolveEntityAlias(aliasEntry.alias.trim(), entities, confirmedAliases)
+      const needle = aliasEntry.alias.trim()
+      if (!containsWithBoundary(search, needle)) continue
+      const res = resolveEntityAlias(needle, entities, confirmedAliases)
       if (res.status === 'matched') hitIds.add(res.entityId)
       else if (res.status === 'ambiguous') {
         return { error: `别名匹配到多个商机（${res.candidates.join('、')}）；可在 frontmatter 写 opportunityId` }

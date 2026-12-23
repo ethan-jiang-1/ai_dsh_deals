@@ -14,11 +14,13 @@ const COMPETITOR_TYPES = new Set(['竞品提及', '比价'])
 
 function mergeL1Table(base: any, l1Rows: any) {
   const baseRead = base.status === 'read'
+  const csvError = base.status === 'error'
   return {
     ...base,
     status: 'read',
     rows: baseRead ? [...base.rows, ...l1Rows] : [...l1Rows],
     ...(baseRead ? {} : { file: L1_DIR, reason: undefined }),
+    ...(csvError ? { csvError: true, csvFile: base.file, csvErrorReason: base.reason } : {}),
   }
 }
 
@@ -59,9 +61,12 @@ async function verifiedEvidence(checker: any, source: any, { recordedIn = null }
   }
 }
 
-async function evaluateStagnation({ opportunity, interactions, interactionTableRead, checker, rules, asOf }: any) {
+async function evaluateStagnation({ opportunity, interactions, interactionTableRead, interactionCsvError, interactionCsvErrorReason, checker, rules, asOf }: any) {
   if (!interactionTableRead) {
     return risk('stagnation', '待核实', '没有读到互动态，无法判断实质接触是否停滞。', { confidence: '缺失' })
+  }
+  if (interactionCsvError) {
+    return risk('stagnation', '待核实', `互动态 CSV 读取失败（${interactionCsvErrorReason || '无法解析'}），可能包含更晚的实质接触，无法判断是否停滞。`, { confidence: '缺失' })
   }
   const unattributed = interactions.filter((item: any) => item.errors.length > 0 && item.oppId === '')
   if (unattributed.length > 0) {
@@ -100,7 +105,7 @@ async function evaluateStagnation({ opportunity, interactions, interactionTableR
   return risk('stagnation', '未见异常', detail, { confidence: '推断', evidence: [checked.evidence] })
 }
 
-async function evaluateSignalRisk({ opportunity, signals, malformedSignals, signalsRead, checker, label, windowDays, asOfMs, matchTypes, detailPrefix }: any) {
+async function evaluateSignalRisk({ opportunity, signals, malformedSignals, signalsRead, signalsCsvError, signalsCsvErrorReason, checker, label, windowDays, asOfMs, matchTypes, detailPrefix }: any) {
   if (!signalsRead) {
     return risk(label.id, '待核实', '没有读到信号表，无法核对该类风险。', { confidence: '缺失' })
   }
@@ -115,6 +120,9 @@ async function evaluateSignalRisk({ opportunity, signals, malformedSignals, sign
       && signal.dateMs <= asOfMs)
     .sort((a: any, b: any) => b.dateMs - a.dateMs || b.record.rowNumber - a.record.rowNumber)
   if (candidates.length === 0) {
+    if (signalsCsvError) {
+      return risk(label.id, '待核实', `${detailPrefix}；信号表 CSV 读取失败（${signalsCsvErrorReason || '无法解析'}），无法判断是否没有该类信号。`, { confidence: '缺失' })
+    }
     if (malformedRelevant.length > 0) {
       return risk(label.id, '待核实', `${detailPrefix}；信号表有 ${malformedRelevant.length} 条相关记录无法解析，无法判断是否没有该类信号。`, { confidence: '缺失' })
     }
@@ -126,6 +134,14 @@ async function evaluateSignalRisk({ opportunity, signals, malformedSignals, sign
     const checked = await verifiedEvidence(checker, signal)
     if (checked.verified) verified.push({ signal, ...checked })
     else unverified.push({ signal, ...checked })
+  }
+  if (signalsCsvError) {
+    return risk(label.id, '待核实', `${detailPrefix}；信号表 CSV 读取失败（${signalsCsvErrorReason || '无法解析'}），无法确认完整信号。`, {
+      confidence: '缺失',
+      ...(verified.length > 0
+        ? { evidence: verified.map((item) => item.evidence) }
+        : unverified.length > 0 ? { evidence: unverified.map((item) => item.evidence) } : {}),
+    })
   }
   if (malformedRelevant.length > 0) {
     return risk(label.id, '待核实', `${detailPrefix}：信号表有 ${malformedRelevant.length} 条相关记录无法解析，无法确定是否没有该类信号。`, {
@@ -149,9 +165,12 @@ async function evaluateSignalRisk({ opportunity, signals, malformedSignals, sign
   })
 }
 
-async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, signalsRead, checker, rules, asOf }: any) {
+async function evaluatePromiseBubble({ opportunity, signals, malformedSignals, signalsRead, signalsCsvError, signalsCsvErrorReason, checker, rules, asOf }: any) {
   if (!signalsRead) {
     return risk('promiseBubble', '待核实', '没有读到信号表，无法比较承诺与事实进展。', { confidence: '缺失' })
+  }
+  if (signalsCsvError) {
+    return risk('promiseBubble', '待核实', `信号表 CSV 读取失败（${signalsCsvErrorReason || '无法解析'}），无法完整比较承诺与事实进展。`, { confidence: '缺失' })
   }
   const asOfMs = parseIsoDate(asOf)
   const malformedPromise = malformedSignals.some((signal: any) => signal.type === '' || signal.type === '销售承诺')
@@ -233,20 +252,24 @@ async function evaluatePipelineInflation({ opportunity, snapshot, snapshotReason
   if (prevProbability === undefined || opportunity.probabilityBps === null) {
     return risk('pipelineInflation', '待核实', '当前或上一份快照的阶段不在规则中，无法判断阶段是否推进。', { confidence: '缺失' })
   }
-  const increaseBig = roundedDivBig(
-    (BigInt(opportunity.amountCents) - BigInt(previous.amountCents)) * 10000n,
-    BigInt(previous.amountCents),
-  )
+  const delta = BigInt(opportunity.amountCents) - BigInt(previous.amountCents)
+  const prev = BigInt(previous.amountCents)
+  const thresholdBps = BigInt(rules.risk.pipelineIncreaseBps)
+  const increaseBig = roundedDivBig(delta * 10000n, prev)
   if (increaseBig > BigInt(Number.MAX_SAFE_INTEGER) || increaseBig < -BigInt(Number.MAX_SAFE_INTEGER)) {
     return risk('pipelineInflation', '待核实', '金额涨幅超出安全整数范围，无法判断 Pipeline 是否虚高。', { confidence: '缺失' })
   }
   const increaseBps = Number(increaseBig)
-  const detail = `金额从 ${formatCents(previous.amountCents)} 变为 ${formatCents(opportunity.amountCents)}（${increaseBps >= 0 ? '+' : ''}${increaseBps} bps），阶段从「${previous.stage}」到「${opportunity.stage}」。`
+  const exceedsThreshold = delta * 10000n >= prev * thresholdBps
+  const rateText = !exceedsThreshold && increaseBps >= rules.risk.pipelineIncreaseBps
+    ? `略低于 ${rules.risk.pipelineIncreaseBps} bps`
+    : `${increaseBps >= 0 ? '+' : ''}${increaseBps} bps`
+  const detail = `金额从 ${formatCents(previous.amountCents)} 变为 ${formatCents(opportunity.amountCents)}（${rateText}），阶段从「${previous.stage}」到「${opportunity.stage}」。`
   const evidence = [
     tableEvidence(opportunitiesTable, opportunity.record, { columns: ['商机ID', '金额', '阶段'] }),
     snapshotEvidence(snapshot.file, opportunity.id, previous),
   ]
-  if (increaseBps >= rules.risk.pipelineIncreaseBps && opportunity.probabilityBps <= prevProbability) {
+  if (exceedsThreshold && opportunity.probabilityBps <= prevProbability) {
     return risk('pipelineInflation', '已发现', detail, {
       confidence: '推断',
       reasoning: '金额涨幅达到阈值，但阶段没有向前推进（或退缩）。',
@@ -358,6 +381,8 @@ export async function computeHealth(context: any, options: any) {
       opportunity,
       interactions: interactionsParsed,
       interactionTableRead: interactions.status === 'read',
+      interactionCsvError: interactions.csvError === true,
+      interactionCsvErrorReason: interactions.csvErrorReason,
       checker,
       rules,
       asOf,
@@ -367,6 +392,8 @@ export async function computeHealth(context: any, options: any) {
       signals: signalsParsed,
       malformedSignals,
       signalsRead: signals.status === 'read',
+      signalsCsvError: signals.csvError === true,
+      signalsCsvErrorReason: signals.csvErrorReason,
       checker,
       label: { id: 'competitor' },
       windowDays: rules.risk.signalWindowDays,
@@ -379,6 +406,8 @@ export async function computeHealth(context: any, options: any) {
       signals: signalsParsed,
       malformedSignals,
       signalsRead: signals.status === 'read',
+      signalsCsvError: signals.csvError === true,
+      signalsCsvErrorReason: signals.csvErrorReason,
       checker,
       label: { id: 'keyContact' },
       windowDays: rules.risk.signalWindowDays,
@@ -386,7 +415,17 @@ export async function computeHealth(context: any, options: any) {
       matchTypes: new Set(['关键人失联']),
       detailPrefix: '出现关键人失联信号',
     }))
-    risks.push(await evaluatePromiseBubble({ opportunity, signals: signalsParsed, malformedSignals, signalsRead: signals.status === 'read', checker, rules, asOf }))
+    risks.push(await evaluatePromiseBubble({
+      opportunity,
+      signals: signalsParsed,
+      malformedSignals,
+      signalsRead: signals.status === 'read',
+      signalsCsvError: signals.csvError === true,
+      signalsCsvErrorReason: signals.csvErrorReason,
+      checker,
+      rules,
+      asOf,
+    }))
     risks.push(await evaluatePipelineInflation({ opportunity, snapshot, snapshotReason, rules, opportunitiesTable: opportunities, checker }))
     risks.push(evaluateDecisionChain({ opportunity, opportunitiesTable: opportunities }))
     const health = healthLabel(risks, rules)

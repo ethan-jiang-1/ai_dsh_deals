@@ -204,3 +204,115 @@ test('autoDraftColumnMapping excludes foreign-currency amount columns instead of
   assert.ok(run.previewRows[0].amountCents !== 50000000n, 'must not read 50 USD wan as 50,000,000 CNY cents')
   assert.ok(run.missingColumns.includes('金额'))
 })
+
+test('BUG-245: unsupported Chinese scale multipliers are excluded by autoDraft and blocked by dryRunMappingRows', () => {
+  const unsupportedHeaders = [
+    '金额（亿）', '金额（亿元）', '金额（千）', '金额（千元）',
+    '金额（百万）', '金额（百万元）', '金额（十万）', '金额（十万元）',
+    '金额（千万）', '金额（千万元）', '金额（万亿）', '金额（百元）', '金额（十元）',
+  ]
+  for (const header of unsupportedHeaders) {
+    const draft = autoDraftColumnMapping(['商机ID', '商机名称', '客户', header, '阶段'], { sourceId: 'scale', sourceLabel: 'Scale' })
+    assert.equal(draft.fields.amount.sourceColumn, null, `BUG-245: ${header} must not auto-map`)
+    const explicit = {
+      ...draft,
+      fields: {
+        ...draft.fields,
+        amount: { ...draft.fields.amount, sourceColumn: header, status: 'mapped' as const },
+      },
+    }
+    const run = dryRunMappingRows(explicit, [{ 商机ID: 'OPP-1', 商机名称: 'X', 客户: 'C', [header]: '10', 阶段: '商务谈判' }])
+    assert.equal(run.ok, false, `BUG-245: dryRun must block ${header}`)
+    assert.equal(run.unitAlert?.code, 'UNSUPPORTED_UNIT_MULTIPLIER', `BUG-245: expected UNSUPPORTED_UNIT_MULTIPLIER for ${header}`)
+    assert.equal(run.unitAlert?.severity, 'block')
+  }
+  // Bare/CNY 元 and 万元 must remain allowed
+  for (const allowed of ['金额（元）', '金额（万元）', '金额（人民币元）', '金额（CNY）', '金额（RMB）', '金额（¥）', '金额（￥）']) {
+    const draft = autoDraftColumnMapping(['商机ID', '商机名称', '客户', allowed, '阶段'], { sourceId: 'ok', sourceLabel: 'CNY' })
+    assert.equal(draft.fields.amount.sourceColumn, allowed, `${allowed} must still auto-map`)
+  }
+})
+
+test('BUG-246: foreign currency symbols, ISO 4217 codes, and Chinese aliases are blocked in autoDraft and dryRun', () => {
+  const fxHeaders = [
+    '金额（$）', '金额（€）', '金额（£）', '金额（₩）', '金额（₹）', '金额（₫）', '金额（₱）', '金额（฿）', '金额（₽）',
+    '金额（R$）', '金额（S$）', '金额（HK$）', '金额（A$）', '金额（C$）', '金额（NZ$）', '金额（NT$）',
+    '金额（USD）', '金额（eur）', '金额（GBP）', '金额（JPY）', '金额（KRW）', '金额（HKD）', '金额（SGD）',
+    '金额（AUD）', '金额（CAD）', '金额（CHF）', '金额（NZD）', '金额（TWD）', '金额（MOP）', '金额（MYR）',
+    '金额（THB）', '金额（VND）', '金额（IDR）', '金额（PHP）', '金额（INR）', '金额（RUB）', '金额（BRL）',
+    '金额（MXN）', '金额（ZAR）', '金额（AED）', '金额（SAR）', '金额（SEK）', '金额（NOK）', '金额（DKK）',
+    '金额（PLN）', '金额（TRY）',
+    '金额（美金）', '金额（美元）', '金额（欧元）', '金额（英镑）', '金额（日元）', '金额（韩元）',
+    '金额（港元）', '金额（港币）', '金额（新币）', '金额（新加坡元）', '金额（澳元）', '金额（澳币）',
+    '金额（加元）', '金额（瑞士法郎）', '金额（新西兰元）', '金额（纽币）', '金额（台币）', '金额（新台币）',
+    '金额（澳门元）', '金额（葡币）', '金额（马币）', '金额（林吉特）', '金额（泰铢）', '金额（越南盾）',
+    '金额（印尼盾）', '金额（卢比）', '金额（卢布）', '金额（巴西雷亚尔）', '金额（比索）', '金额（兰特）',
+    '金额（迪拉姆）', '金额（克朗）', '金额（里拉）',
+  ]
+  for (const header of fxHeaders) {
+    const draft = autoDraftColumnMapping(['商机ID', '商机名称', '客户', header, '阶段'], { sourceId: 'fx', sourceLabel: 'FX' })
+    assert.equal(draft.fields.amount.sourceColumn, null, `BUG-246: ${header} must not auto-map`)
+    const explicit = {
+      ...draft,
+      fields: {
+        ...draft.fields,
+        amount: { ...draft.fields.amount, sourceColumn: header, status: 'mapped' as const },
+      },
+    }
+    const run = dryRunMappingRows(explicit, [{ 商机ID: 'OPP-FX', 商机名称: 'X', 客户: 'C', [header]: '100000', 阶段: '商务谈判' }])
+    assert.equal(run.ok, false, `BUG-246: dryRun must block explicit foreign currency column ${header}`)
+    assert.equal(run.unitAlert?.severity, 'block')
+  }
+})
+
+test('BUG-293 (connector-mapping): unit=wan rejects bare 元 suffix and mid-token currency/percent symbols', () => {
+  const wanDraft = autoDraftColumnMapping(['商机ID', '商机名称', '客户', '金额（万元）', '阶段'], { sourceId: 'w', sourceLabel: 'W' })
+  assert.equal(wanDraft.unit, 'wan')
+  const wanYuanRun = dryRunMappingRows(wanDraft, [{ 商机ID: 'OPP-1', 商机名称: 'X', 客户: 'C', '金额（万元）': '12.34元', 阶段: '商务谈判' }])
+  assert.equal(wanYuanRun.ok, false, 'BUG-293: 12.34元 under unit=wan must be blocked')
+  assert.equal(wanYuanRun.previewRows[0].amountCents, null)
+
+  const transformed = applyConfirmedMappingDeterministic(wanDraft, [{ 商机ID: 'OPP-1', 商机名称: 'X', 客户: 'C', '金额（万元）': '12.34元', 阶段: '商务谈判' }])
+  assert.equal(transformed.rows[0].amountCents, null)
+
+  // Mid-token symbols must fail parsing
+  const yuanDraft = autoDraftColumnMapping(['商机ID', '商机名称', '客户', '金额（元）', '阶段'], { sourceId: 'y', sourceLabel: 'Y' })
+  for (const bad of ['100元200', '¥100¥200', '1%2%', '100万元']) {
+    const run = dryRunMappingRows(yuanDraft, [{ 商机ID: 'OPP-1', 商机名称: 'X', 客户: 'C', '金额（元）': bad, 阶段: '商务谈判' }])
+    assert.equal(run.ok, false, `BUG-293: malformed amount ${bad} under unit=yuan must be rejected`)
+    assert.equal(run.previewRows[0].amountCents, null)
+  }
+})
+
+test('BUG-294 (arbitrateL0Conflict): invalid updatedAt never wins lexicographically over valid ISO date', () => {
+  const res = arbitrateL0Conflict({
+    id: 'c-bad-date',
+    dealId: 'OPP-1',
+    dealName: '测试单',
+    localSource: { label: '本机表格', amountCents: 100_000n, stage: '商务谈判', updatedAt: '2026-12-23' },
+    remoteSource: { label: '远端', amountCents: 200_000n, stage: '商务谈判', updatedAt: 'not-a-date', verified: true },
+    preference: 'prefer-newer-verified',
+  })
+  assert.equal(res.selectedSide, 'local', 'invalid updatedAt must not beat a valid ISO date')
+  assert.equal(res.selectedAmountCents, 100_000n)
+
+  // Valid ISO timestamp vs date-only still works
+  const isoRes = arbitrateL0Conflict({
+    id: 'c-iso',
+    dealId: 'OPP-2',
+    dealName: '测试单2',
+    localSource: { label: '本机表格', amountCents: 100_000n, stage: '商务谈判', updatedAt: '2026-12-17' },
+    remoteSource: { label: '远端', amountCents: 200_000n, stage: '商务谈判', updatedAt: '2026-12-17T09:30:00Z', verified: true },
+    preference: 'prefer-newer-verified',
+  })
+  assert.equal(isoRes.selectedSide, 'remote')
+})
+
+test('BUG-297: enforceL1FetchCaps sorts by parsed/trimmed date so leading-whitespace newer doc is kept', () => {
+  const capped = enforceL1FetchCaps([
+    { id: 'old', oppId: 'O1', date: '2026-12-01', byteLength: 10 },
+    { id: 'new_ws', oppId: 'O1', date: ' 2026-12-22', byteLength: 10 },
+  ], { asOf: '2026-12-23', maxSegmentsPerDeal: 1 })
+  assert.deepEqual(capped.kept.map((item) => item.id), ['new_ws'])
+  assert.deepEqual(capped.dropped.map((item) => item.id), ['old'])
+})

@@ -11,7 +11,7 @@
  */
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from '../engine/quote-core.ts'
 import { buildHeroDecisionCards } from './cockpit-seams.ts'
-import { formatDateTime, formatMoney, formatPct } from './helpers.ts'
+import { formatCollectionRatio, formatDateTime, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
 
 export const SESSION_DESK_VIEW_ID = 'deals-session-desk'
 
@@ -141,7 +141,7 @@ export function createSessionDeskView(
           setState({ loading: false, data: null, error: err instanceof Error ? err.message : String(err) })
         })
       return () => controller.abort()
-    }, [evidenceId, asOf, quarter])
+    }, [evidenceId, asOf, quarter, scope])
 
     if (!item) return null
     return h('aside', { className: 'dbt-desk-evidence-card', 'data-testid': 'desk-inline-evidence' },
@@ -261,7 +261,7 @@ export function createSessionDeskView(
       const collections: any[] = Array.isArray(snapshot?.overview?.collections?.items) ? snapshot.overview.collections.items : []
       const overdueCols = collections.filter((item) => item?.overdue === true)
       const figures = snapshot?.overview?.figures ?? {}
-      const moneyOrMissing = (cents: any) => (cents === null || cents === undefined ? t('confidence.missing') : formatWanFromCents(cents))
+      const moneyOrMissing = (cents: any) => formatWanOrMissing(cents, t('confidence.missing'))
       const resolved = resolveDeskTarget(snapshot, selectedAnchorId)
 
       const switchItems: Array<{ id: string; label: string; kind: string }> = [
@@ -321,7 +321,7 @@ export function createSessionDeskView(
             ),
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, t('overdue')),
-              h('strong', { className: `dbt-desk-kpi-val${overdueCols.length > 0 ? ' is-danger' : ''}` }, formatWanFromCents(snapshot.overview?.collections?.overdueCents ?? 0)),
+              h('strong', { className: `dbt-desk-kpi-val${overdueCols.length > 0 ? ' is-danger' : ''}` }, moneyOrMissing(snapshot.overview?.collections?.overdueCents)),
               h('span', { className: 'dbt-desk-kpi-meta' }, `${overdueCols.length} ${t('mustCount')}`),
             ),
           ),
@@ -381,7 +381,7 @@ export function createSessionDeskView(
                   onClick: () => pickAnchor(String(c.contractId)),
                 },
                   h('span', { className: 'dbt-desk-row-name' }, `${c.customer} · ${c.contractId}`),
-                  h('span', { className: 'dbt-danger-text dbt-tabular', style: { fontWeight: 600 } }, `${formatMoney(c.outstandingCents)} · ${c.overdueDays}${t('fusionPreflightDays')}`),
+                  h('span', { className: 'dbt-danger-text dbt-tabular', style: { fontWeight: 600 } }, `${formatMoney(c.outstandingCents)} · ${c.overdueDays ?? '—'}${t('fusionPreflightDays')}`),
                 ))),
             ),
           ),
@@ -544,11 +544,12 @@ export function createSessionDeskView(
       }
 
       const renderCollection = (col: any) => {
-        const due = Number(col.dueCents ?? 0)
-        const received = Number(col.receivedCents ?? 0)
-        const outstanding = Number(col.outstandingCents ?? 0)
-        const pct = due > 0 ? Math.max(0, Math.min(100, Math.round((received * 100) / due))) : 0
-        const colPrompt = `${col.customer}（${col.contractId}）回款跟进：应回 ${formatMoney(due)}、已回 ${formatMoney(received)}、未回 ${formatMoney(outstanding)}（逾期 ${col.overdueDays ?? 0} 天），请按只读口径核对合同约定与近期沟通证据。`
+        const due = safeIntOrNull(col.dueCents)
+        const received = safeIntOrNull(col.receivedCents)
+        const outstanding = safeIntOrNull(col.outstandingCents)
+        const { pct, label: pctLabel } = formatCollectionRatio(received, due)
+        const overdueDaysLabel = col.overdueDays ?? '—'
+        const colPrompt = `${col.customer}（${col.contractId}）回款跟进：应回 ${formatMoney(due)}、已回 ${formatMoney(received)}、未回 ${formatMoney(outstanding)}（逾期 ${overdueDaysLabel} 天），请按只读口径核对合同约定与近期沟通证据。`
         return h('div', { className: 'dbt-desk-stack' },
           h('div', { className: 'dbt-desk-card' },
             h('div', { className: 'dbt-desk-card-head' },
@@ -557,7 +558,7 @@ export function createSessionDeskView(
                 h('h3', { className: 'dbt-desk-item-title' }, `${col.customer} · ${t('collections')}`),
               ),
               h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
-                h(Badge, { tone: col.overdue ? 'danger' : 'success' }, col.overdue ? `${t('overdue')} ${col.overdueDays} ${t('overdueDays')}` : t('dockRulesReady')),
+                h(Badge, { tone: col.overdue ? 'danger' : 'success' }, col.overdue ? `${t('overdue')} ${overdueDaysLabel} ${t('overdueDays')}` : t('dockRulesReady')),
                 h('button', {
                   type: 'button',
                   className: 'dbt-btn dbt-btn-primary',
@@ -581,11 +582,11 @@ export function createSessionDeskView(
               ),
               h('div', { className: 'dbt-desk-kpi' },
                 h('span', { className: 'dbt-desk-kpi-label' }, t('deskReceivedPct')),
-                h('strong', { className: 'dbt-desk-kpi-val' }, `${pct}%`),
+                h('strong', { className: 'dbt-desk-kpi-val' }, pctLabel),
               ),
             ),
-            h('div', { className: 'dbt-desk-progress', role: 'img', 'aria-label': `${t('deskReceivedPct')} ${pct}%` },
-              h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct}%` } }),
+            h('div', { className: 'dbt-desk-progress', role: 'img', 'aria-label': `${t('deskReceivedPct')} ${pctLabel}` },
+              h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct ?? 0}%` } }),
             ),
             Array.isArray(col.evidence) && col.evidence.length > 0 ? h('div', { className: 'dbt-chip-row', style: { marginTop: 10 } },
               col.evidence.map((ev: any, idx: number) => h('button', {

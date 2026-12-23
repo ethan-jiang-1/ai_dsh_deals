@@ -124,6 +124,7 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
     const evidenceId = typeof params?.evidenceId === 'string' ? params.evidenceId : null
     const asOf = typeof params?.asOf === 'string' ? params.asOf : undefined
     const quarter = typeof params?.quarter === 'string' ? params.quarter : undefined
+    const scope = typeof params?.scope === 'string' && params.scope !== '' ? params.scope : undefined
     const tabs: Array<{ id: string; label: string; content?: string }> = Array.isArray(params?.tabs) ? params.tabs : []
     const [activeTabId, setActiveTabId] = useState(() => tabs[0]?.id ?? 'original')
     const [state, setState] = useState({ loading: false, data: null as any, error: null as any })
@@ -145,6 +146,7 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
       query.set('id', evidenceId)
       if (asOf) query.set('asOf', asOf)
       if (quarter) query.set('quarter', quarter)
+      if (scope) query.set('scope', scope)
       fetch(`/deals-butler/evidence?${query.toString()}`, {
         method: 'GET',
         cache: 'no-store',
@@ -164,7 +166,7 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
           setState({ loading: false, data: null, error: err instanceof Error ? err.message : String(err) })
         })
       return () => controller.abort()
-    }, [evidenceId, asOf, quarter])
+    }, [evidenceId, asOf, quarter, scope])
 
     if (!evidenceId) {
       return h('div', { className: 'dbt-tv-card', style: { margin: 12 } },
@@ -280,6 +282,7 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
             file: ev.file,
             locator: ev.locator,
             excerpt: ev.excerpt,
+            scope: 'session',
             workspaceDir: snap?.dataDir ?? snap?.workspaceBinding?.dataDir,
           },
           { key: ev.evidenceId },

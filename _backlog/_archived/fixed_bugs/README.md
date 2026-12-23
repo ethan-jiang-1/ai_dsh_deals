@@ -248,3 +248,70 @@
 | [BUG-233](BUG-233-six-vs-seven-archetype-count.md) | 「6 类商业形态」与 7 个 archetypeId（schema enum）不一致 | 2026-12-23 |
 | [BUG-234](BUG-234-architecture-tree-missing-26-files.md) | ARCHITECTURE「仓库与包结构」树漏 26 个现行源码文件 | 2026-12-23 |
 | [BUG-239](BUG-239-operations-dangling-pending-card-link.md) | OPERATIONS 说英文模式未翻译「见 待落地 卡」，但该卡不存在 | 2026-12-23 |
+| [BUG-245](BUG-245-autodraft-cn-unit-multiplier-mismatch.md) | autoDraftColumnMapping把亿元/千元/百万元按元或万元静默缩放 | 2026-12-23 |
+| [BUG-246](BUG-246-autodraft-fx-symbols-and-currencies-gap.md) | 外币符号与币种别名漏检，$/€/£/印尼盾/新西兰元等按人民币通过干跑 | 2026-12-23 |
+| [BUG-247](BUG-247-trade-epc-cashflow-peak-omit-financing.md) | trade-epc现金流与峰值垫资漏算融资成本，终点≠netProfit且peak<-netProfit | 2026-12-23 |
+| [BUG-248](BUG-248-composite-trade-epc-peak-understated.md) | composite含trade-epc子包时峰值小于自身cashflow最低点与-netProfit | 2026-12-23 |
+| [BUG-249](BUG-249-trade-epc-breakdown-rebate-conservation.md) | trade-epc breakdown把已锁返点记为正数，合计=revExVat+2×返点 | 2026-12-23 |
+| [BUG-250](BUG-250-composite-drops-mfg-and-general-financing.md) | composite静默丢弃milestone-mfg与general-fallback子包融资成本 | 2026-12-23 |
+| [BUG-251](BUG-251-general-fallback-stress-flips-below-floor-flag.md) | general-fallback压力预留滑块把belowFloorEvenBeforeUnknowns翻真并判不能接 | 2026-12-23 |
+| [BUG-252](BUG-252-recurring-saas-zero-burden-null-payback-reject.md) | recurring-saas零前置缺口且盈利72.78%却因月均贡献舍入为0判不能接 | 2026-12-23 |
+| [BUG-253](BUG-253-fixed-delivery-scope-null-verified-confidence.md) | fixed-delivery在scopeDefined为null时仍返回confidence=已证实 | 2026-12-23 |
+| [BUG-254](BUG-254-milestone-mfg-beq-zero-with-unrecovered-nre.md) | milestone-mfg存在未覆盖NRE固定亏损时仍返回breakEvenQty=0 | 2026-12-23 |
+| [BUG-255](BUG-255-trade-epc-full-advance-back-to-back-danger.md) | trade-epc客户100%预付零垫资仍触发backToBackTerms danger降级 | 2026-12-23 |
+| [BUG-256](BUG-256-money-median-integer-overflow.md) | money.ts medianInteger对合法安全整数数组相加溢出抛错 | 2026-12-23 |
+| [BUG-257](BUG-257-history-stress-threshold-rounding-drift.md) | quote-core与session-matter-core历史人天偏差压力触发口径分裂 | 2026-12-23 |
+| [BUG-258](BUG-258-preview-pasted-quote-null-margin-zero.md) | previewPastedQuote把null毛利率静默强转为0 | 2026-12-23 |
+| [BUG-259](BUG-259-standard-opp-table-overridden-by-mapping.md) | 标准中文商机表仍被数据源映射覆盖：金额放大10000倍或整表被拒 | 2026-12-23 |
+| [BUG-260](BUG-260-rules-symlink-escape-signature-blind.md) | loadRules跟随越界符号链接读规则，且ledgerSignature对修改盲视 | 2026-12-23 |
+| [BUG-261](BUG-261-health-broken-csv-masked-by-l1.md) | 信号或互动态CSV损坏但有L1文件时，单商机健康度仍判健康且未见异常 | 2026-12-23 |
+| [BUG-262](BUG-262-contract-duplicate-id-double-counted.md) | 合同表重复合同ID静默累加双算已签金额，缺口被无警告抹平 | 2026-12-23 |
+| [BUG-263](BUG-263-pipeline-inflation-rounding-false-positive.md) | Pipeline虚高涨幅先四舍五入再比阈值，14.999999%误报已发现 | 2026-12-23 |
+| [BUG-264](BUG-264-deals-analyze-deal-schema-unsupported-min-max.md) | deals_analyze_deal schema含DSH 0.3.0-rc.4不支持的上下界关键字 | 2026-12-23 |
+| [BUG-265](BUG-265-analyze-clipped-excerpt-poisons-home-evidence.md) | analyze写入截断摘录后永久污染首页已核验快照证据为verified:false | 2026-12-23 |
+| [BUG-266](BUG-266-toolview-analyze-evidence-missing-session-scope.md) | 工具视图打开研判证据未传scope=session，重启后仍返EVIDENCE_NOT_FOUND | 2026-12-23 |
+| [BUG-267](BUG-267-guard-policy-proto-key-fail-open.md) | normalizeGuardPolicy用{}存作用域与哈希：__proto__键触发整表清空fail-open | 2026-12-23 |
+| [BUG-268](BUG-268-guard-glob-grep-read-missing-arg-bypass.md) | 只读守卫对glob/grep/read缺省或非字符串路径及pattern/glob越界参数放行 | 2026-12-23 |
+| [BUG-269](BUG-269-analyze-fixed-merged-unknowns-dropped-from-canvas.md) | deals_analyze_deal自动合并的fixed-delivery未知项未回写画布且仍标已证实 | 2026-12-23 |
+| [BUG-270](BUG-270-analyze-fixed-quote-unknowns-key-order-drop.md) | deals_analyze_deal按JSON.stringify键序匹配报价：重排键序丢弃quote.unknowns | 2026-12-23 |
+| [BUG-271](BUG-271-analyze-composite-fixed-child-ignores-rules-json.md) | deals_analyze_deal的composite内含fixed-delivery子包忽略规则.json翻转判定 | 2026-12-23 |
+| [BUG-272](BUG-272-overview-render-drops-figures-zero-or-partial-gap.md) | renderOverview在gapCents为0或null时丢弃已签/高置信/目标金额 | 2026-12-23 |
+| [BUG-273](BUG-273-render-quotes-null-delta-and-health-healthy-lossy.md) | renderQuotes将null偏差渲染为+（缺失）；renderHealth健康单丢信息及待核实证据 | 2026-12-23 |
+| [BUG-274](BUG-274-deal-canvas-slider-bounds-clamp.md) | deal-canvas五形态13个滑块窄于引擎合法域，拖动夹断并翻转结论 | 2026-12-23 |
+| [BUG-275](BUG-275-overview-delta-null-rendered-zero.md) | OverviewSection把周环比溢出deltaCents=null渲染成+¥0 | 2026-12-23 |
+| [BUG-276](BUG-276-desk-dossier-null-amounts-zero.md) | 研判台/伴读台/会话账本把缺失逾期/回款/商机金额渲染成0万或¥0 | 2026-12-23 |
+| [BUG-277](BUG-277-preflight-sandbox-ignores-terms-advance.md) | 粘贴预演忽略账期与首付，与打开的沙盒口径与结论漂移 | 2026-12-23 |
+| [BUG-278](BUG-278-sandbox-zero-quote-opens-dirty.md) | 合法0元与不足100元报价在报价沙盒首开即脏且禁用带入会话 | 2026-12-23 |
+| [BUG-279](BUG-279-sandbox-stress-preset-caps-funding.md) | 沙盒压测预设硬截断垫资至1095天，高账期单压测毛利反升至85.89% | 2026-12-23 |
+| [BUG-280](BUG-280-handoff-drafts-drop-modified-levers.md) | 沙盒「带入会话」漏人天杠杆，画布「带回对话」漏全部已调杠杆 | 2026-12-23 |
+| [BUG-281](BUG-281-home-loading-stuck-on-malformed-refresh.md) | forceRefresh收到畸形JSON抢跑后Home刷新永久卡在loading=true | 2026-12-23 |
+| [BUG-282](BUG-282-connector-unit-confirmed-stale-on-switch.md) | connector-model切换映射单位不清unitConfirmed，状态与倍率差一万倍 | 2026-12-23 |
+| [BUG-283](BUG-283-connector-reconnect-stale-turn-override.md) | 官方连接器重连不清理sourceToggleOverrides，下次同步静默翻回禁用 | 2026-12-23 |
+| [BUG-284](BUG-284-connector-remote-server-unknown-state-connected.md) | mapRemoteServerRows把error/connecting/disconnected远端MCP全标connected | 2026-12-23 |
+| [BUG-285](BUG-285-canvas-truncated-unknowns-kpi-mismatch.md) | deal-canvas裁剪unknowns后同屏KPI显示1、待核实列表显示5 | 2026-12-23 |
+| [BUG-286](BUG-286-desk-inline-evidence-scope-dep.md) | InlineEvidenceViewer的useEffect漏写scope依赖，跨作用域同ID不重拉 | 2026-12-23 |
+| [BUG-287](BUG-287-xlsx-date1904-uppercase-bypass.md) | xlsx的date1904="TRUE"大小写漏拦，所有日期静默偏移4年零1天 | 2026-12-23 |
+| [BUG-288](BUG-288-xlsx-numfmt-escaped-quote-misclassify.md) | xlsx自定义数字格式含转义引号时误判为百分比或日期，篡改金额 | 2026-12-23 |
+| [BUG-289](BUG-289-xlsx-inlinestr-rph-ruby-leak.md) | xlsx内联字符串inlineStr未剥离rPh注音，与sharedStrings结果不一致 | 2026-12-23 |
+| [BUG-290](BUG-290-l1-opportunity-substring-collision.md) | L1商机ID/别名子串匹配碰撞：OPP-10错归到OPP-1或整份跳过 | 2026-12-23 |
+| [BUG-291](BUG-291-l1-hr-swallows-markdown-body.md) | L1文件首行是Markdown分隔线---时吞掉整段正文和风险信号 | 2026-12-23 |
+| [BUG-292](BUG-292-l1-code-fence-hash-as-heading.md) | L1把代码围栏内的#注释误当标题，导致误归属商机并破坏首段摘录 | 2026-12-23 |
+| [BUG-293](BUG-293-mapped-wan-strips-yuan-and-mid-token-symbols.md) | 映射unit:wan时剥离“元”字将12.34元放大10000倍；money.ts剥离中间符号 | 2026-12-23 |
+| [BUG-294](BUG-294-remote-cache-fresh-on-skip-and-bad-meta-trust.md) | 远端缓存表被跳过仍标fresh，非法fetchedAt在冲突仲裁中赢过asOf | 2026-12-23 |
+| [BUG-295](BUG-295-csv-trailing-garbage-after-closing-quote.md) | CSV闭合引号后拼接尾随字符与字段内裸引号被静默吞并成合法数据 | 2026-12-23 |
+| [BUG-296](BUG-296-yaml-inline-comment-escaped-quote-truncate.md) | stripYamlInlineComment不识别转义引号，截断L1与远端frontmatter值 | 2026-12-23 |
+| [BUG-297](BUG-297-l1caps-whitespace-date-sort-drops-newer.md) | enforceL1FetchCaps按未去空白日期排序，丢弃较新文档保留更旧文档 | 2026-12-23 |
+| [BUG-298](BUG-298-xlsx-zip-local-header-crc-ignored.md) | xlsx的readZip不校验本地文件头加密位与CRC32，静默读取篡改ZIP | 2026-12-23 |
+| [BUG-299](BUG-299-export-overlay-stdio-dup-secret-echo.md) | export-overlay的stdio空命令与重复server分支原样回显疑似明文密钥 | 2026-12-23 |
+| [BUG-300](BUG-300-export-overlay-cred-header-silent-drop.md) | export-overlay静默吞掉空凭据引用、无凭据Header与URL密钥参数 | 2026-12-23 |
+| [BUG-301](BUG-301-inherit-external-provider-pkg-traversal.md) | default-model-inherit未拦pkgName路径穿越与目标凭据软链 | 2026-12-23 |
+| [BUG-302](BUG-302-build-dist-stale-lib-and-symlink-omitted-sums.md) | build-plugin不清旧lib/且build-dist打包软链却从SHA256SUMS漏掉 | 2026-12-23 |
+| [BUG-303](BUG-303-nested-lib-dir-skips-verify-and-test-arch.md) | verify/test-architecture/verification-current在任意深度跳过lib/ | 2026-12-23 |
+| [BUG-304](BUG-304-knownbug-scan-bypass-also-bypasses-archive.md) | knownBug扫描漏解构/计算属性/重导出与evaluateKnownBug，可带活归档 | 2026-12-23 |
+| [BUG-305](BUG-305-module-specifiers-and-client-node-builtin-bypass.md) | module-specifiers漏模板/别名/内置模块，client放行node: | 2026-12-23 |
+| [BUG-306](BUG-306-backlog-fix-evidence-uses-repo-root-and-traversal.md) | checks/backlog.ts的fixEvidence硬编码REPO_ROOT且允许guard.path越界 | 2026-12-23 |
+| [BUG-307](BUG-307-verify-preset-exec-and-exports-object-bypass.md) | verify preset黑名单漏dsh-tool-exec，exports对象不校验存在性 | 2026-12-23 |
+| [BUG-308](BUG-308-contract-map-command-and-uncovered-bypass.md) | contract-map跳过pnpm exec/链式命令/glob并放行--占位符 | 2026-12-23 |
+| [BUG-309](BUG-309-agent-notes-inline-backticks-hide-sections.md) | agent-notes把单行反引号当围栏开头，屏蔽后续违禁节 | 2026-12-23 |
+| [BUG-310](BUG-310-hygiene-misses-credentials-yaml-and-uppercase-ext.md) | hygiene.ts漏检.credentials.yaml、.js.map及大写.PEM/.LOG/.TGZ | 2026-12-23 |
+| [BUG-311](BUG-311-run-tests-all-skipped-green-and-xfail-empty-expect.md) | run-tests全skip退出0，xfail.ts空串expectError吞无关崩溃 | 2026-12-23 |

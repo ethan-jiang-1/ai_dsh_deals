@@ -108,6 +108,15 @@ export interface RemoteCacheSnapshot {
   readonly skipped: ReadonlyArray<{ readonly file: string; readonly reason: string }>
 }
 
+function parseReadOnlyVerified(value: unknown): boolean {
+  if (value === true) return true
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    return normalized === 'true' || normalized === 'yes' || normalized === '是'
+  }
+  return false
+}
+
 function sanitizeSourceUri(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
@@ -338,7 +347,7 @@ async function scanRemoteL1Docs(
       const providerLabel = (data.providerLabel || data.provider || '云端只读缓存').trim()
       const fetchedAt = (data.fetchedAt || readRes.mtimeIso).trim()
       const sourceUri = sanitizeSourceUri(data.sourceUri)
-      const readOnlyVerified = String(data.readOnlyVerified ?? 'true').trim().toLowerCase() !== 'false'
+      const readOnlyVerified = parseReadOnlyVerified(data.readOnlyVerified)
       const opportunityId = typeof data.opportunityId === 'string' && data.opportunityId.trim() !== ''
         ? data.opportunityId.trim()
         : undefined
@@ -388,7 +397,7 @@ export async function loadRemoteCache(
     sourceId: 'remote-l0-cache',
     providerLabel: '远端只读缓存',
     fetchedAt: null,
-    readOnlyVerified: true,
+    readOnlyVerified: false,
   }
   let metaLoaded = false
   const metaRes = await safeReadContainedFile(rootDir, REMOTE_CACHE_L0_META, 512 * 1024)
@@ -402,7 +411,7 @@ export async function loadRemoteCache(
           providerLabel: typeof parsed.providerLabel === 'string' && parsed.providerLabel.trim() !== '' ? parsed.providerLabel.trim() : '远端只读缓存',
           fetchedAt: typeof parsed.fetchedAt === 'string' && parsed.fetchedAt.trim() !== '' ? parsed.fetchedAt.trim() : metaRes.mtimeIso,
           ...(sanitizeSourceUri(parsed.sourceUri) ? { sourceUri: sanitizeSourceUri(parsed.sourceUri) } : {}),
-          readOnlyVerified: parsed.readOnlyVerified !== false,
+          readOnlyVerified: parseReadOnlyVerified(parsed.readOnlyVerified),
         }
       } else {
         skipped.push({ file: REMOTE_CACHE_L0_META, reason: '来源元数据.json 必须是 JSON 对象' })
@@ -445,20 +454,6 @@ export async function loadRemoteCache(
         parsedCsv = null
       }
       if (parsedCsv) {
-      const swr = evaluateSourceFreshnessAndSwr(
-        [{ id: meta.sourceId, plane: 'hybrid-ledger', lastSyncAt: fetchedAt, error: null }],
-        { offline: false },
-      ).sources[0]
-      sources.push({
-        id: meta.sourceId,
-        providerLabel: meta.providerLabel,
-        fetchedAt,
-        ...(meta.sourceUri ? { sourceUri: meta.sourceUri } : {}),
-        readOnlyVerified: meta.readOnlyVerified,
-        state: swr?.state ?? 'fresh',
-        file: REMOTE_CACHE_L0_TABLE,
-      })
-
       const hasStandard = standardCols.every((c) => parsedCsv!.headers.includes(c))
       // Match data.ts precedence: apply hybrid.mapping whenever all 5 core mapped columns exist
       // so unit:'wan' is never silently misread as yuan on standard-named headers.
@@ -486,13 +481,32 @@ export async function loadRemoteCache(
             sampleRows.push(rawFields)
           }
           const dryRun = dryRunMappingRows(activeMapping, sampleRows)
-          if (!dryRun.ok && dryRun.unitAlert?.code === 'UNIT_MISMATCH_10000X') {
+          const alertCode = dryRun.unitAlert?.code
+          if (
+            !dryRun.ok
+            && (alertCode === 'UNIT_MISMATCH_10000X'
+              || alertCode === 'UNSUPPORTED_UNIT_MULTIPLIER'
+              || alertCode === 'FOREIGN_CURRENCY_UNSUPPORTED')
+          ) {
             unitBlocked = true
-            skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `单位守卫拦截：${dryRun.unitAlert.message}` })
+            skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `单位守卫拦截：${dryRun.unitAlert!.message}` })
           }
         }
 
         if (!unitBlocked) {
+          const swr = evaluateSourceFreshnessAndSwr(
+            [{ id: meta.sourceId, plane: 'hybrid-ledger', lastSyncAt: fetchedAt, error: null }],
+            { offline: false },
+          ).sources[0]
+          sources.push({
+            id: meta.sourceId,
+            providerLabel: meta.providerLabel,
+            fetchedAt,
+            ...(meta.sourceUri ? { sourceUri: meta.sourceUri } : {}),
+            readOnlyVerified: meta.readOnlyVerified,
+            state: swr?.state ?? 'fresh',
+            file: REMOTE_CACHE_L0_TABLE,
+          })
           const localById = new Map<string, any>()
           for (const opp of options.localOpportunities ?? []) {
             if (opp && typeof opp.opportunityId === 'string' && opp.opportunityId !== '') {
@@ -643,7 +657,7 @@ export async function readRemoteCachedEvidence(rootDir: string, evidence: any): 
     ...(typeof evidence.provenanceHeader?.cacheTag === 'string' && evidence.provenanceHeader.cacheTag !== ''
       ? { cacheTag: evidence.provenanceHeader.cacheTag }
       : {}),
-    readOnlyVerified: evidence.provenanceHeader?.readOnlyVerified !== false,
+    readOnlyVerified: parseReadOnlyVerified(evidence.provenanceHeader?.readOnlyVerified),
     untrustedExternal: true,
   }
 

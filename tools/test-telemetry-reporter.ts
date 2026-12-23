@@ -10,6 +10,9 @@ export default async function* testTelemetryReporter(source: AsyncIterable<any>)
   let total = 0
   let passed = 0
   let failed = 0
+  let skipped = 0
+  let todo = 0
+  let cancelled = 0
   let durationMs = 0
 
   for await (const event of source) {
@@ -31,6 +34,9 @@ export default async function* testTelemetryReporter(source: AsyncIterable<any>)
       total = Number(counts.tests ?? leafTests.length)
       passed = Number(counts.passed ?? 0)
       failed = Number(counts.failed ?? 0)
+      skipped = Number(counts.skipped ?? 0)
+      todo = Number(counts.todo ?? 0)
+      cancelled = Number(counts.cancelled ?? 0)
       durationMs = Number(event.data?.duration_ms ?? 0)
     }
   }
@@ -43,6 +49,9 @@ export default async function* testTelemetryReporter(source: AsyncIterable<any>)
     total: total || leafTests.length,
     passed,
     failed,
+    skipped,
+    todo,
+    cancelled,
     xfailCount,
     durationMs,
     slowest,

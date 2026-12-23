@@ -183,3 +183,23 @@ test('BUG-178: a reused EvidenceItem expands when defaultOpen flips true but a m
     globalThis.fetch = previousFetch
   }
 })
+
+test('BUG-281: forceRefresh malformed JSON / AbortError / invalid ok object still bumps snapshotSettledSeq', async () => {
+  const store = createSessionFusionStore()
+  const seq0 = store.getSnapshot().snapshotSettledSeq
+  await store.forceRefresh(async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('bad json') } }), '/snapshot')
+  const seq1 = store.getSnapshot().snapshotSettledSeq
+  assert.ok(seq1 > seq0, 'malformed JSON must bump snapshotSettledSeq so Home exits loading')
+
+  await store.forceRefresh(async () => {
+    const err = new Error('aborted')
+    err.name = 'AbortError'
+    throw err
+  }, '/snapshot')
+  const seq2 = store.getSnapshot().snapshotSettledSeq
+  assert.ok(seq2 > seq1, 'AbortError must bump snapshotSettledSeq so Home exits loading')
+
+  await store.forceRefresh(async () => ({ ok: true, status: 200, json: async () => ({ foo: 'bar' }) }), '/snapshot')
+  const seq3 = store.getSnapshot().snapshotSettledSeq
+  assert.ok(seq3 > seq2, 'object without ok boolean must bump snapshotSettledSeq so Home exits loading')
+})

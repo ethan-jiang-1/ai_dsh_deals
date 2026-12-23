@@ -546,9 +546,28 @@ export function createSandboxComponents(React: any, ui: any) {
             disabled: isDirty,
             onClick: () => {
               const title = `${quote.customer || quote.project || quote.quoteId}（${quote.quoteId}）`
+              const baseIn = evalResult.base.input
+              const simIn = evalResult.sim.input
+              const changes: string[] = []
+              if (simIn.quoteAmountCents !== baseIn.quoteAmountCents) {
+                changes.push(`含税价 ${formatCentsBig(baseIn.quoteAmountCents, true)} → ${formatCentsBig(simIn.quoteAmountCents, true)}`)
+              }
+              if (simIn.personDaysHundredths !== baseIn.personDaysHundredths) {
+                changes.push(`人天 ${formatPersonDays(baseIn.personDaysHundredths)} → ${formatPersonDays(simIn.personDaysHundredths)}`)
+              }
+              if (simIn.advanceRatioBps !== baseIn.advanceRatioBps) {
+                changes.push(`首付 ${formatBpsBig(BigInt(baseIn.advanceRatioBps))} → ${formatBpsBig(BigInt(simIn.advanceRatioBps))}`)
+              }
+              if (simIn.warrantyYears !== baseIn.warrantyYears) {
+                changes.push(`质保 ${baseIn.warrantyYears} 年 → ${simIn.warrantyYears} 年`)
+              }
+              if (simIn.fundingDays !== baseIn.fundingDays) {
+                changes.push(`垫资 ${baseIn.fundingDays} 天 → ${simIn.fundingDays} 天`)
+              }
               onInsertDraft([
                 `${title} 试算结果（只读模拟，未改原报价）：`,
-                `- 推演含税价：${formatCentsBig(evalResult.sim.input.quoteAmountCents, true)}，首付 ${formatBpsBig(BigInt(evalResult.sim.input.advanceRatioBps))}，质保 ${evalResult.sim.input.warrantyYears} 年，垫资 ${evalResult.sim.input.fundingDays} 天`,
+                `- 推演含税价：${formatCentsBig(simIn.quoteAmountCents, true)}，人天 ${formatPersonDays(simIn.personDaysHundredths)}，首付 ${formatBpsBig(BigInt(simIn.advanceRatioBps))}，质保 ${simIn.warrantyYears} 年，垫资 ${simIn.fundingDays} 天`,
+                ...(changes.length > 0 ? [`- 较原报价调整：${changes.join('，')}`] : []),
                 `- 真实毛利：${formatBpsBig(evalResult.sim.costs.grossMarginBps)}（${evalResult.sim.verdict}），请给出谈判建议与原文依据。`,
               ].join('\n'))
             },

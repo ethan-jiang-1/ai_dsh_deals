@@ -15,6 +15,12 @@ export interface KnownBugResult {
   readonly reason: string
 }
 
+function assertValidExpectError(bugId: string, expectError: unknown): asserts expectError is RegExp | string {
+  if (expectError instanceof RegExp) return
+  if (typeof expectError === 'string' && expectError.trim() !== '') return
+  throw new Error(`${bugId} knownBug requires a non-empty expectError (a RegExp or non-blank string failure signature)`)
+}
+
 /**
  * Evaluate a known-bug reproduction body.
  * - While the bug exists, the body must fail (and match `expectError` if given).
@@ -29,9 +35,7 @@ export async function evaluateKnownBug(
   if (!BUG_ID_RE.test(bugId)) {
     throw new Error(`knownBug bugId 必须是 BUG-<NNN> 格式，收到：${String(bugId)}`)
   }
-  if (options?.expectError === undefined) {
-    throw new Error(`${bugId} knownBug requires expectError (a RegExp or string failure signature)`)
-  }
+  assertValidExpectError(bugId, options?.expectError)
   let threw = false
   let caught: unknown
   try {
@@ -76,9 +80,7 @@ export function knownBug(
   if (typeof fn !== 'function') {
     throw new Error(`knownBug('${bugId}') 缺少测试回调`)
   }
-  if (options?.expectError === undefined) {
-    throw new Error(`${bugId} knownBug requires expectError (a RegExp or string failure signature)`)
-  }
+  assertValidExpectError(bugId, options?.expectError)
   const label = options.summary ? `[XFAIL ${bugId}] ${options.summary}` : `[XFAIL ${bugId}] ${bugId}`
   test(label, async (t) => {
     const result = await evaluateKnownBug(bugId, () => fn(t), options)

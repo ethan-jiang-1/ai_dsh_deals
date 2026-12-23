@@ -187,15 +187,47 @@ function makeSeedInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[number], rand: (
   }
 }
 
-test('deal-economics invariants hold across all 7 archetypes for seeded inputs', () => {
+test('deal-economics invariants hold across all 7 archetypes for 50+ seeded + extreme inputs', () => {
   const rand = seeded()
+  const samplesPerArchetype = 8 // 8 * 7 = 56 seeded runs (+ extremes below)
   for (const archetypeId of DEAL_ARCHETYPE_IDS) {
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 0; i < samplesPerArchetype; i += 1) {
       const input = makeSeedInput(archetypeId, rand)
       const res = evaluateDealEconomics(input)
       assert.ok(res.peakCashOutCents >= 0n, `${archetypeId}[${i}]: peakCashOutCents must be >= 0`)
       assert.ok(res.cashflow.length >= 1, `${archetypeId}[${i}]: cashflow must be non-empty`)
       assert.ok(['能接', '有条件接', '不能接', '待核实'].includes(res.verdict))
+
+      // Cashflow endpoint reconciles with netProfitCents across all 7 archetypes (BUG-247)
+      const lastCf = res.cashflow[res.cashflow.length - 1]
+      assert.equal(
+        lastCf.cumulativeCents,
+        res.netProfitCents,
+        `${archetypeId}[${i}]: cashflow[last].cumulativeCents=${lastCf.cumulativeCents} !== netProfitCents=${res.netProfitCents}`,
+      )
+
+      // peakCashOutCents covers both cashflow trough and negative netProfitCents (BUG-247 / BUG-248)
+      const minCf = res.cashflow.reduce((acc, m) => (m.cumulativeCents < acc ? m.cumulativeCents : acc), 0n)
+      const minRequiredPeak = minCf < 0n ? -minCf : 0n
+      assert.ok(
+        res.peakCashOutCents >= minRequiredPeak,
+        `${archetypeId}[${i}]: peakCashOut=${res.peakCashOutCents} < -min(cf)=${minRequiredPeak}`,
+      )
+      const negProfit = res.netProfitCents < 0n ? -res.netProfitCents : 0n
+      assert.ok(
+        res.peakCashOutCents >= negProfit,
+        `${archetypeId}[${i}]: peakCashOut=${res.peakCashOutCents} < -netProfit=${negProfit}`,
+      )
+
+      // Breakdown conservation across all 6 leaf archetypes (composite breakdown lists sub-package profits) (BUG-249)
+      if (archetypeId !== 'composite') {
+        const sumBreakdown = res.breakdown.reduce((acc, item) => acc + item.amountCents, 0n)
+        assert.equal(
+          sumBreakdown,
+          res.revExVatCents,
+          `${archetypeId}[${i}]: sum(breakdown)=${sumBreakdown} !== revExVatCents=${res.revExVatCents}`,
+        )
+      }
 
       // Price monotonicity on leaf price archetypes.
       if (archetypeId === 'fixed-delivery' && input.fixedDelivery) {
@@ -231,6 +263,146 @@ test('deal-economics invariants hold across all 7 archetypes for seeded inputs',
       }
     }
   }
+})
+
+test('composite propagates financingCents across all 6 child archetypes (BUG-250)', () => {
+  const baseFixed = {
+    quoteInput: {
+      quoteAmountCents: 100_000_000,
+      vatRateBps: 900,
+      directCostCents: 30_000_000,
+      personDaysHundredths: 10_000,
+      dayRateCents: 150_000,
+      warrantyYears: 1,
+      warrantyRateBps: 150,
+      avgFundedCents: 40_000_000,
+      annualCapitalRateBps: 600,
+      fundingDays: 180,
+      surchargeRateBps: 1200,
+      advanceRatioBps: 1000,
+      scopeDefined: true,
+      plannedDurationDays: 90,
+    },
+    rules: DEFAULT_RULES.quote,
+  }
+  const baseTrade = {
+    quoteAmountCents: 100_000_000,
+    vatRateBps: 1300,
+    bomCostCents: 60_000_000,
+    bomVatRateBps: 1300,
+    logisticsAndInstallCents: 2_000_000,
+    logisticsVatRateBps: 600,
+    surchargeRateBps: 1200,
+    rebateRateBps: 300,
+    rebateLocked: true,
+    customerAdvanceBps: 0,
+    retentionBps: 1000,
+    upstreamPrepayBps: 10000,
+    supplierPayDays: 0,
+    customerPayDays: 180,
+    retentionExtraDays: 60,
+    annualCapitalRateBps: 600,
+    floorNetMarginBps: 500,
+    targetNetMarginBps: 1000,
+    peakCashCapCents: 500_000_000,
+  }
+  const baseSaas = {
+    seats: 50,
+    listAnnualPriceCents: 200_000,
+    discountBps: 0,
+    contractYears: 2,
+    renewalLocked: true,
+    onboardingFeeCents: 0,
+    onboardingCostCents: 20_000_000,
+    cacCents: 10_000_000,
+    variableCloudOpsBps: 1000,
+    vatRateBps: 600,
+    surchargeRateBps: 1200,
+    billingFrequency: 'monthly' as const,
+    annualCapitalRateBps: 600,
+    maxPaybackMonthsTenths: 120,
+    targetPaybackMonthsTenths: 80,
+    floorMarginBps: 1000,
+    targetMarginBps: 2000,
+  }
+  const baseTm = {
+    roles: [{ role: '开发', count: 2, months: 6, monthlyRateCents: 3_000_000, monthlyCostCents: 2_000_000 }],
+    scaleBps: 10000,
+    discountBps: 0,
+    idleRateBps: 0,
+    billingCycleDays: 90,
+    vatRateBps: 600,
+    surchargeRateBps: 1200,
+    annualCapitalRateBps: 600,
+    overtimeCappedFree: false,
+    floorMarginBps: 1000,
+    targetMarginBps: 2000,
+  }
+  const baseMfg = {
+    orderQty: 100,
+    unitPriceCents: 200_000,
+    unitMaterialProcessCostCents: 100_000,
+    scrapRateBps: 0,
+    nreCostCents: 5_000_000,
+    customerNreShareBps: 0,
+    vatRateBps: 1300,
+    surchargeRateBps: 1200,
+    customerAdvanceBps: 0,
+    prepayMaterialDays: 90,
+    annualCapitalRateBps: 600,
+    moqBindingClause: true,
+    floorMarginBps: 1000,
+    targetMarginBps: 2000,
+  }
+  const baseGf = {
+    grossRevenueCents: 50_000_000,
+    vatRateBps: 600,
+    surchargeRateBps: 1200,
+    knownCosts: [{ label: '基础成本', amountCents: 15_000_000, verified: true }],
+    knownFundingDays: 120,
+    annualCapitalRateBps: 600,
+    floorMarginBps: 1000,
+    targetMarginBps: 2000,
+    hasCriticalCostUnknown: false,
+  }
+
+  const res = evaluateDealEconomics({
+    archetypeId: 'composite',
+    dealId: 'COMP-FIN-ALL6',
+    title: '6子包融资传播',
+    customer: '测试集团',
+    asOf: '2026-12-23',
+    unknowns: [],
+    evidence: [],
+    composite: {
+      floorMarginBps: 500,
+      targetMarginBps: 1500,
+      subPackages: [
+        { id: 'fd', label: 'fixed', lockedByContract: true, archetypeId: 'fixed-delivery', fixedDelivery: baseFixed },
+        { id: 'tr', label: 'trade', lockedByContract: true, archetypeId: 'trade-epc', tradeEpc: baseTrade },
+        { id: 'ss', label: 'saas', lockedByContract: true, archetypeId: 'recurring-saas', recurringSaas: baseSaas },
+        { id: 'tm', label: 'tm', lockedByContract: true, archetypeId: 'time-material', timeMaterial: baseTm },
+        { id: 'mf', label: 'mfg', lockedByContract: true, archetypeId: 'milestone-mfg', milestoneMfg: baseMfg },
+        { id: 'gf', label: 'gf', lockedByContract: true, archetypeId: 'general-fallback', generalFallback: baseGf },
+      ],
+    },
+  })
+
+  for (const sub of res.composite!.subPackages) {
+    assert.ok(sub.financingCents > 0n, `composite child ${sub.archetypeId} financingCents must be > 0, got ${sub.financingCents}`)
+  }
+  const mfgStandalone = evaluateDealEconomics({
+    archetypeId: 'milestone-mfg', dealId: 'MFG', title: 'm', customer: 'c', asOf: '2026-12-23',
+    milestoneMfg: baseMfg, unknowns: [], evidence: [],
+  })
+  const gfStandalone = evaluateDealEconomics({
+    archetypeId: 'general-fallback', dealId: 'GF', title: 'g', customer: 'c', asOf: '2026-12-23',
+    generalFallback: baseGf, unknowns: [], evidence: [],
+  })
+  const mfgSub = res.composite!.subPackages.find((s) => s.id === 'mf')!
+  const gfSub = res.composite!.subPackages.find((s) => s.id === 'gf')!
+  assert.equal(mfgSub.financingCents, mfgStandalone.milestoneMfg!.totalFinancingCents)
+  assert.equal(gfSub.financingCents, gfStandalone.generalFallback!.financingCents)
 })
 
 test('deal-economics invariants: MOQ invariance, scaleBps clamping, anti-self-deception, and 8KB canvas meta bound', () => {

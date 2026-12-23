@@ -30,7 +30,7 @@ export interface DataSourceMappingSpec {
 }
 
 export interface UnitMismatchAlert {
-  code: 'UNIT_MISMATCH_10000X' | 'UNIT_PARSE_ERROR'
+  code: 'UNIT_MISMATCH_10000X' | 'UNIT_PARSE_ERROR' | 'UNSUPPORTED_UNIT_MULTIPLIER' | 'FOREIGN_CURRENCY_UNSUPPORTED'
   severity: 'block' | 'warn'
   message: string
 }
@@ -155,14 +155,49 @@ function mapStage(stageMap: Record<string, string> | undefined, rawStage: string
 }
 
 /** Exact BigInt decimal parser multiplying by `10^scale` without any floating point. */
-function parseDecimalToScaledBigInt(raw: string, scaleDecimals: number): bigint | null {
-  let cleaned = String(raw ?? '').trim().replace(/[¥￥元,\s，]/g, '')
+function parseDecimalToScaledBigInt(raw: string, scaleDecimals: number, unit?: AmountUnit): bigint | null {
+  let cleaned = String(raw ?? '').trim()
   if (cleaned === '') return null
+  // Reject percent signs anywhere in amount strings.
+  if (cleaned.includes('%')) return null
+
+  // Parse optional leading sign and at most one leading CNY currency symbol.
   let sign = 1n
-  if (cleaned.startsWith('-')) {
-    sign = -1n
-    cleaned = cleaned.slice(1)
-  } else if (cleaned.startsWith('+')) {
+  let hasSign = false
+  if (cleaned.startsWith('-') || cleaned.startsWith('+')) {
+    sign = cleaned.startsWith('-') ? -1n : 1n
+    hasSign = true
+    cleaned = cleaned.slice(1).trimStart()
+  }
+  if (cleaned.startsWith('¥') || cleaned.startsWith('￥')) {
+    cleaned = cleaned.slice(1).trimStart()
+    if (!hasSign && (cleaned.startsWith('-') || cleaned.startsWith('+'))) {
+      sign = cleaned.startsWith('-') ? -1n : 1n
+      hasSign = true
+      cleaned = cleaned.slice(1).trimStart()
+    }
+  }
+
+  // Enforce explicit trailing unit compatibility (never strip bare 元 under unit:'wan' or 万 under unit:'yuan').
+  if (cleaned.endsWith('万元')) {
+    if (unit === 'yuan') return null
+    cleaned = cleaned.slice(0, -2).trimEnd()
+  } else if (cleaned.endsWith('元')) {
+    if (unit === 'wan') return null
+    cleaned = cleaned.slice(0, -1).trimEnd()
+  } else if (cleaned.endsWith('万')) {
+    if (unit === 'yuan') return null
+    cleaned = cleaned.slice(0, -1).trimEnd()
+  }
+
+  // Reject any remaining currency or unit markers inside the numeric core.
+  if (/[¥￥元万]/.test(cleaned)) return null
+  // Allow ASCII/fullwidth commas as thousands separators only; whitespace between digits is rejected.
+  cleaned = cleaned.replace(/[,，]/g, '')
+  if (cleaned === '') return null
+  if (cleaned.startsWith('-') || cleaned.startsWith('+')) {
+    if (hasSign) return null
+    sign = cleaned.startsWith('-') ? -1n : 1n
     cleaned = cleaned.slice(1)
   }
   const exponent = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(cleaned)
@@ -211,10 +246,27 @@ function formatWanComma(cents: bigint): string {
   return `${sign}${grouped}.${frac}万`
 }
 
-const FOREIGN_CURRENCY_HEADER_RE = /(?:美元|美金|欧元|日元|英镑|港币|港元|新加坡元|新币|新元|澳元|韩元|加元|台币|越南盾|泰铢|卢比|卢布|瑞士法郎|瑞郎|林吉特|比索|USD|EUR|JPY|GBP|HKD|SGD|AUD|KRW|CAD|TWD|VND|THB|INR|RUB|CHF|MYR|PHP)/i
+const UNSUPPORTED_UNIT_MULTIPLIER_RE = /(?:(?:万亿|亿|千万|百万|十万|千|百|十)元|[（(【\[][^）)】\]]*(?:万亿|亿元?|千万元?|百万元?|十万元?|千元?|百元|十元)[^）)】\]]*[）)】\]]|(?:^|[_\s/-])(?:万亿|亿|千万|百万|十万|千|百|十)(?:元)?(?:$|[_\s/-]))/
+
+const FOREIGN_CURRENCY_SYMBOL_RE = /(?:R\$|S\$|HK\$|A\$|C\$|NZ\$|NT\$|US\$|\$|€|£|₩|₹|₫|₱|฿|₽|₪|₴|₸|₺|₦|₲|₡|₵|₭|₮|ƒ)/
+
+const FOREIGN_CURRENCY_ISO_RE = /(?<![A-Za-z])(?:USD|EUR|GBP|JPY|KRW|HKD|SGD|AUD|CAD|CHF|NZD|TWD|MOP|MYR|THB|VND|IDR|PHP|INR|RUB|BRL|MXN|ZAR|AED|SAR|SEK|NOK|DKK|PLN|TRY|HUF|CZK|ILS|CLP|COP|PEN|ARS|EGP|NGN|KES|PKR|BDT|LKR|KZT|UAH|RON|BGN|HRK|ISK|QAR|KWD|BHD|OMR|JOD|MMK|KHR|LAK|BND|FJD)(?![A-Za-z])/i
+
+const FOREIGN_CURRENCY_CN_RE = /(?:美元|美金|欧元|日元|日币|英镑|港币|港元|新加坡元|新币|新元|澳元|澳币|韩元|韩币|加元|加币|新西兰元|纽币|新台币|台币|澳门元|葡币|马币|越南盾|印尼盾|泰铢|卢比|卢布|瑞士法郎|瑞郎|林吉特|巴西雷亚尔|雷亚尔|比索|兰特|迪拉姆|克朗|里拉|谢克尔|福林|兹罗提|里亚尔)/
 
 function isForeignCurrencyHeader(header: string | null | undefined): boolean {
-  return Boolean(header && FOREIGN_CURRENCY_HEADER_RE.test(header))
+  if (!header) return false
+  return FOREIGN_CURRENCY_SYMBOL_RE.test(header)
+    || FOREIGN_CURRENCY_ISO_RE.test(header)
+    || FOREIGN_CURRENCY_CN_RE.test(header)
+}
+
+function hasUnsupportedUnitMultiplier(header: string | null | undefined): boolean {
+  return Boolean(header && UNSUPPORTED_UNIT_MULTIPLIER_RE.test(header))
+}
+
+function isDisallowedAmountHeader(header: string | null | undefined): boolean {
+  return isForeignCurrencyHeader(header) || hasUnsupportedUnitMultiplier(header)
 }
 
 export function autoDraftColumnMapping(
@@ -237,8 +289,8 @@ export function autoDraftColumnMapping(
       if (exact) { matched = exact; break }
     }
     if (matched !== null) exactFound.add(spec.key)
-    if (spec.key === 'amount' && matched !== null && isForeignCurrencyHeader(matched)) {
-      // Foreign-currency columns must not be silently scaled as CNY 万元/元.
+    if (spec.key === 'amount' && matched !== null && isDisallowedAmountHeader(matched)) {
+      // Foreign-currency or unsupported-multiplier columns must not be silently scaled as CNY 万元/元.
       matchedByKey.set(spec.key, null)
       continue
     }
@@ -252,13 +304,13 @@ export function autoDraftColumnMapping(
       const found = normalizedHeaders.find((h) => !used.has(h) && h.includes(hint))
       if (found) { partial = found; break }
     }
-    if (spec.key === 'amount' && partial !== null && isForeignCurrencyHeader(partial)) partial = null
+    if (spec.key === 'amount' && partial !== null && isDisallowedAmountHeader(partial)) partial = null
     matchedByKey.set(spec.key, partial)
     if (partial !== null) used.add(partial)
   }
   for (const spec of FIELD_CANDIDATES) {
     const matched = matchedByKey.get(spec.key) ?? null
-    if (spec.key === 'amount' && matched && matched.includes('万')) {
+    if (spec.key === 'amount' && matched && !isDisallowedAmountHeader(matched) && matched.includes('万')) {
       detectedUnit = 'wan'
     }
     fields[spec.key] = {
@@ -290,8 +342,9 @@ export function dryRunMappingRows(
 ): MappingDryRunResult {
   const amountCol = mapping.fields.amount.sourceColumn
   const isForeignCurrency = isForeignCurrencyHeader(amountCol)
-  const headerSuggestsWan = Boolean(amountCol && amountCol.includes('万') && !isForeignCurrency)
-  const headerSuggestsYuan = Boolean(amountCol && amountCol.includes('元') && !amountCol.includes('万') && !isForeignCurrency)
+  const hasUnsupportedMultiplier = hasUnsupportedUnitMultiplier(amountCol)
+  const headerSuggestsWan = Boolean(amountCol && amountCol.includes('万') && !isForeignCurrency && !hasUnsupportedMultiplier)
+  const headerSuggestsYuan = Boolean(amountCol && amountCol.includes('元') && !amountCol.includes('万') && !isForeignCurrency && !hasUnsupportedMultiplier)
   const missingColumns = Object.values(mapping.fields)
     .filter((f) => f.sourceColumn === null)
     .map((f) => f.canonicalLabel)
@@ -310,9 +363,9 @@ export function dryRunMappingRows(
       return v === '' ? null : v
     }
     const rawAmount = pick('amount') ?? ''
-    const amountCents = rawAmount === '' ? null : parseDecimalToScaledBigInt(rawAmount, scale)
+    const amountCents = rawAmount === '' ? null : parseDecimalToScaledBigInt(rawAmount, scale, mapping.unit)
     if (rawAmount !== '' && amountCents === null) parseErrors += 1
-    const rawInt = parseDecimalToScaledBigInt(rawAmount, 0)
+    const rawInt = parseDecimalToScaledBigInt(rawAmount, 0, mapping.unit)
     if (rawInt !== null) {
       const abs = rawInt < 0n ? -rawInt : rawInt
       if (abs > maxRawAbs) maxRawAbs = abs
@@ -332,19 +385,31 @@ export function dryRunMappingRows(
   }
 
   let unitAlert: UnitMismatchAlert | null = null
-  if (parseErrors > 0) {
+  if (isForeignCurrency) {
+    unitAlert = {
+      code: 'FOREIGN_CURRENCY_UNSUPPORTED',
+      severity: 'block',
+      message: `检测到外币金额列（${amountCol}），当前仅支持人民币「元」与「万元」，已阻断保存。`,
+    }
+  } else if (hasUnsupportedMultiplier) {
+    unitAlert = {
+      code: 'UNSUPPORTED_UNIT_MULTIPLIER',
+      severity: 'block',
+      message: `检测到不支持的金额量级单位（${amountCol}），当前仅支持「元」与「万元」，已阻断保存。`,
+    }
+  } else if (parseErrors > 0) {
     unitAlert = {
       code: 'UNIT_PARSE_ERROR',
       severity: 'block',
       message: `前 3 行中有 ${parseErrors} 行金额无法解析为数字，请检查源列与单位。`,
     }
-  } else if (!isForeignCurrency && mapping.unit === 'yuan' && (headerSuggestsWan || (!headerSuggestsYuan && maxRawAbs > 0n && maxRawAbs < 50_000n))) {
+  } else if (mapping.unit === 'yuan' && (headerSuggestsWan || (!headerSuggestsYuan && maxRawAbs > 0n && maxRawAbs < 50_000n))) {
     unitAlert = {
       code: 'UNIT_MISMATCH_10000X',
       severity: 'block',
       message: '检测到 10,000 倍单位错配：表头或量级像是「万元」，当前却选了「元」，已阻断保存。',
     }
-  } else if (!isForeignCurrency && mapping.unit === 'wan' && (headerSuggestsYuan || (!headerSuggestsWan && maxRawAbs >= 100_000n))) {
+  } else if (mapping.unit === 'wan' && (headerSuggestsYuan || (!headerSuggestsWan && maxRawAbs >= 100_000n))) {
     unitAlert = {
       code: 'UNIT_MISMATCH_10000X',
       severity: 'block',
@@ -422,7 +487,7 @@ export function applyConfirmedMappingDeterministic(
     // invalid rows in unknowns (缺少商机ID) instead of silently dropping them.
     if (!id) skippedCount += 1
     const rawAmount = pick('amount') ?? ''
-    const amountCents = rawAmount === '' ? null : parseDecimalToScaledBigInt(rawAmount, scale)
+    const amountCents = rawAmount === '' ? null : parseDecimalToScaledBigInt(rawAmount, scale, mapping.unit)
     const rawStage = pick('stage') ?? ''
     out.push({
       rowIndex: i + 1,
@@ -466,13 +531,41 @@ export function resolveEntityAlias(
   return { status: 'unmatched' }
 }
 
+function parseConflictTimestampMs(raw: string): number | null {
+  const text = String(raw ?? '').trim()
+  const dayMs = parseUtcDayMs(text)
+  if (dayMs !== null) return dayMs
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|([+-])(\d{2}):(\d{2}))?$/.exec(text)
+  if (!m) return null
+  const hh = Number(m[4])
+  const mm = Number(m[5])
+  const ss = m[6] === undefined ? 0 : Number(m[6])
+  const msPart = m[7] === undefined ? 0 : Number(m[7].padEnd(3, '0'))
+  if (hh > 23 || mm > 59 || ss > 59) return null
+  const baseDay = parseUtcDayMs(`${m[1]}-${m[2]}-${m[3]}`)
+  if (baseDay === null) return null
+  let offsetMs = 0
+  if (m[8] && m[8] !== 'Z') {
+    const oh = Number(m[10])
+    const om = Number(m[11])
+    if (oh > 23 || om > 59) return null
+    const sign = m[9] === '+' ? 1 : -1
+    offsetMs = sign * (oh * 60 + om) * 60_000
+  }
+  return baseDay + ((hh * 60 + mm) * 60 + ss) * 1000 + msPart - offsetMs
+}
+
 /** L0 cross-source conflict arbitration: never silently overwrite or average. */
 export function arbitrateL0Conflict(input: ConflictArbitrationInput): ConflictArbitrationResult {
   const localCents = input.localSource.amountCents
   const remoteCents = input.remoteSource.amountCents
   const deltaCents = remoteCents - localCents
+  const remoteMs = parseConflictTimestampMs(input.remoteSource.updatedAt)
+  const localMs = parseConflictTimestampMs(input.localSource.updatedAt)
   const remoteIsNewerVerified = Boolean(input.remoteSource.verified)
-    && input.remoteSource.updatedAt >= input.localSource.updatedAt
+    && remoteMs !== null
+    && localMs !== null
+    && remoteMs >= localMs
   const selectedSide: 'local' | 'remote' = input.preference === 'prefer-local'
     ? 'local'
     : (remoteIsNewerVerified ? 'remote' : 'local')
@@ -578,7 +671,14 @@ export function enforceL1FetchCaps<T extends L1CandidateItem>(
     }
   }
 
-  const sorted = [...items].sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))
+  const sorted = [...items].sort((a, b) => {
+    const aMs = parseUtcDayMs(a.date)
+    const bMs = parseUtcDayMs(b.date)
+    if (aMs !== null && bMs !== null) return bMs - aMs
+    if (aMs !== null) return -1
+    if (bMs !== null) return 1
+    return String(b.date ?? '').trim().localeCompare(String(a.date ?? '').trim())
+  })
   const segCountByDeal = new Map<string, number>()
   const bytesByDeal = new Map<string, number>()
   const kept: T[] = []

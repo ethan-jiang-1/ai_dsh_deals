@@ -7,10 +7,12 @@
  */
 import { parseIsoDate } from './dates.ts'
 import {
+  evaluateHistoryDeviationBps,
   evaluateSingleQuote,
   formatBpsBig,
   formatCentsBig,
   formatWanFromCents,
+  parsePercentInputToBps,
   SANDBOX_INPUT_BOUNDS,
   type QuoteCalcInput,
   type QuoteRules,
@@ -32,16 +34,16 @@ export interface AnchorOption {
 
 export interface PreflightQuotePreview {
   quoteId: string
-  baseMarginBps: number
+  baseMarginBps: number | null
   baseMargin: string
   baseVerdict: '能接' | '有条件接' | '不能接'
   simAmountLabel: string
   simWarrantyYears: number
   simFundingDays: number
-  simMarginBps: number
+  simMarginBps: number | null
   simMargin: string
   simVerdict: '能接' | '有条件接' | '不能接'
-  stressMarginBps: number
+  stressMarginBps: number | null
   stressMargin: string
   stressVerdict: '能接' | '有条件接' | '不能接'
   stressLow: boolean
@@ -418,8 +420,10 @@ export function previewPastedQuote(
 
   const wanMatch = text.match(/(?:^|[^\d.,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,6})?)\s*万/)
   const warrantyMatch = text.match(/质保\s*(\d+)\s*年/)
-  const fundingMatch = text.match(/垫资\s*(\d+)\s*天/)
-  if (!wanMatch && !warrantyMatch && !fundingMatch) return null
+  // BUG-277: match the exact same 垫资/账期 and 首付/预付 patterns as session-fusion.ts prefill.
+  const fundingMatch = text.match(/(?:垫资|账期)\s*(\d+)\s*天/)
+  const advanceMatch = text.match(/(?:首付|预付)\s*(\d+(?:\.\d{1,2})?)\s*%/)
+  if (!wanMatch && !warrantyMatch && !fundingMatch && !advanceMatch) return null
 
   const rules: QuoteRules = snapshot.effectiveRules.quote
   const baseInput: QuoteCalcInput = q.inputs
@@ -431,6 +435,8 @@ export function previewPastedQuote(
   const fundingDays = fundingMatch
     ? Math.min(SANDBOX_INPUT_BOUNDS.fundingDaysMax, Math.max(SANDBOX_INPUT_BOUNDS.fundingDaysMin, Number(fundingMatch[1])))
     : baseInput.fundingDays
+  const parsedAdvance = advanceMatch ? parsePercentInputToBps(advanceMatch[1]) : null
+  const advanceRatioBps = parsedAdvance?.ok ? parsedAdvance.value : baseInput.advanceRatioBps
 
   const baseEval = evaluateSingleQuote(baseInput, rules)
   const simInput: QuoteCalcInput = {
@@ -438,35 +444,41 @@ export function previewPastedQuote(
     quoteAmountCents: parsedCents,
     warrantyYears,
     fundingDays,
+    advanceRatioBps,
   }
   const simEval = evaluateSingleQuote(simInput, rules)
   const rawMedian = q.historyDeviation?.baseline?.personDaysHundredths
     ?? q.historyDeviation?.items?.find((m: any) => m?.key === 'personDays')?.baseline
   const medianHundredths =
-    typeof rawMedian === 'number' && rawMedian > baseInput.personDaysHundredths
+    typeof rawMedian === 'number' && Number.isSafeInteger(rawMedian) && rawMedian > 0
       ? rawMedian
       : null
   const stressThresholdBps = Number.isFinite(q.historyDeviation?.thresholdBps)
-    ? Number(q.historyDeviation.thresholdBps)
-    : Number(snapshot.effectiveRules?.quote?.historyDeviationThresholdBps ?? 1500)
-  const stressLow = medianHundredths !== null
-    && (medianHundredths - baseInput.personDaysHundredths) * 10000 >= stressThresholdBps * medianHundredths
+    ? Math.trunc(Number(q.historyDeviation.thresholdBps))
+    : Number.isFinite(snapshot.effectiveRules?.quote?.historyDeviationThresholdBps)
+      ? Math.trunc(Number(snapshot.effectiveRules.quote.historyDeviationThresholdBps))
+      : 1500
+  // BUG-257: reuse quote-core's exact BigInt rounded deviation check (single source of truth).
+  const deviationCheck = medianHundredths !== null
+    ? evaluateHistoryDeviationBps(baseInput.personDaysHundredths, medianHundredths, stressThresholdBps)
+    : null
+  const stressLow = deviationCheck?.triggered === true
   const stressEval = stressLow
     ? evaluateSingleQuote({ ...simInput, personDaysHundredths: medianHundredths! }, rules)
     : simEval
 
   return {
     quoteId: String(q.quoteId),
-    baseMarginBps: baseEval.costs.grossMarginBps === null ? 0 : Number(baseEval.costs.grossMarginBps),
+    baseMarginBps: baseEval.costs.grossMarginBps === null ? null : Number(baseEval.costs.grossMarginBps),
     baseMargin: baseEval.costs.grossMarginBps === null ? '—' : formatBpsBig(baseEval.costs.grossMarginBps),
     baseVerdict: baseEval.verdict,
     simAmountLabel: formatWanFromCents(parsedCents),
     simWarrantyYears: warrantyYears,
     simFundingDays: fundingDays,
-    simMarginBps: simEval.costs.grossMarginBps === null ? 0 : Number(simEval.costs.grossMarginBps),
+    simMarginBps: simEval.costs.grossMarginBps === null ? null : Number(simEval.costs.grossMarginBps),
     simMargin: simEval.costs.grossMarginBps === null ? '—' : formatBpsBig(simEval.costs.grossMarginBps),
     simVerdict: simEval.verdict,
-    stressMarginBps: stressEval.costs.grossMarginBps === null ? 0 : Number(stressEval.costs.grossMarginBps),
+    stressMarginBps: stressEval.costs.grossMarginBps === null ? null : Number(stressEval.costs.grossMarginBps),
     stressMargin: stressEval.costs.grossMarginBps === null ? '—' : formatBpsBig(stressEval.costs.grossMarginBps),
     stressVerdict: stressEval.verdict,
     stressLow,
