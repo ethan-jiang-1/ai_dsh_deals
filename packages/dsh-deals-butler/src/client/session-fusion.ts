@@ -49,6 +49,7 @@ export interface DealsFusionStoreState {
   snapshot: any | null
   snapshotError: any | null
   lastLoadedAt: number
+  snapshotSettledSeq: number
   drafts: DealsDraftNote[]
   pendingSeedPrompts: Record<string, string>
   pendingSandboxPrefill: SandboxPrefillParams | null
@@ -79,6 +80,7 @@ export function createSessionFusionStore() {
     snapshot: null,
     snapshotError: null,
     lastLoadedAt: 0,
+    snapshotSettledSeq: 0,
     drafts: [],
     pendingSeedPrompts: {},
     pendingSandboxPrefill: null,
@@ -96,18 +98,18 @@ export function createSessionFusionStore() {
 
   function setSnapshotData(data: any) {
     const shellMode = resolvePayloadShellMode(data, state.shellMode)
-    state = { ...state, shellMode, snapshot: data, snapshotError: null, lastLoadedAt: Date.now() }
+    state = { ...state, shellMode, snapshot: data, snapshotError: null, lastLoadedAt: Date.now(), snapshotSettledSeq: state.snapshotSettledSeq + 1 }
     emit()
   }
 
   function setSnapshotError(err: any) {
     const shellMode = resolvePayloadShellMode(err, state.shellMode)
-    state = { ...state, shellMode, snapshot: null, snapshotError: err, lastLoadedAt: Date.now() }
+    state = { ...state, shellMode, snapshot: null, snapshotError: err, lastLoadedAt: Date.now(), snapshotSettledSeq: state.snapshotSettledSeq + 1 }
     emit()
   }
 
   function setRefreshError(err: any) {
-    state = { ...state, snapshotError: err, lastLoadedAt: Date.now() }
+    state = { ...state, snapshotError: err, lastLoadedAt: Date.now(), snapshotSettledSeq: state.snapshotSettledSeq + 1 }
     emit()
   }
 
@@ -638,7 +640,12 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const inlinePrompt = fusion.seamExtensions?.heroInlinePrompt ?? null
       const isStandalone = fusion.shellMode === 'standalone'
       const figures = snapshot?.overview?.figures
-      const dangerCount = Array.isArray(snapshot?.health?.attention) ? snapshot.health.attention.length : 0
+      const dangerCount = typeof snapshot?.health?.flaggedDealCount === 'number'
+        ? snapshot.health.flaggedDealCount
+        : (Array.isArray(snapshot?.health?.attention) ? snapshot.health.attention.length : 0)
+      const gapDisplay = figures?.gapCents === null || figures?.gapCents === undefined
+        ? translate('confidence.missing')
+        : formatWanFromCents(figures.gapCents)
       const rejectQuotes = Array.isArray(snapshot?.quotes?.quotes)
         ? snapshot.quotes.quotes.filter((q: any) => q.verdict === '不能接').length
         : 0
@@ -651,7 +658,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
           )
           : h('div', { className: 'dbt-pulse-strip', 'data-testid': 'deals-launcher-pulse' },
             h('span', null, snapshot.quarter ?? '', ' ', translate('fusionPulseGap'), ' ',
-              h('strong', { className: `dbt-tabular${figures?.gapCents > 0 ? ' dbt-pulse-bad' : ''}` }, formatWanFromCents(figures?.gapCents ?? 0))),
+              h('strong', { className: `dbt-tabular${typeof figures?.gapCents === 'number' && figures.gapCents > 0 ? ' dbt-pulse-bad' : ''}` }, gapDisplay)),
             h('span', null, '·'),
             h('span', null, translate('fusionPulseDanger'), ' ',
               h('strong', { className: `dbt-tabular${dangerCount > 0 ? ' dbt-pulse-bad' : ''}` }, String(dangerCount))),
@@ -898,9 +905,11 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const drifted = isSessionDrifted(matter, snap)
       const anchorId = matter?.anchorId || ''
 
+      const snapGap = snap.overview?.figures?.gapCents
+      const snapFlagged = typeof snap.health?.flaggedDealCount === 'number' ? snap.health.flaggedDealCount : (snap.health?.attention ?? []).length
       let kvs: { label: string; value: string; tone?: 'danger' | 'warn' }[] = [
-        { label: translate('fusionPulseGap'), value: formatWanFromCents(snap.overview?.figures?.gapCents ?? 0), tone: (snap.overview?.figures?.gapCents ?? 0) > 0 ? 'danger' : undefined },
-        { label: translate('fusionPulseDanger'), value: String((snap.health?.attention ?? []).length), tone: (snap.health?.attention ?? []).length > 0 ? 'warn' : undefined },
+        { label: translate('fusionPulseGap'), value: snapGap === null || snapGap === undefined ? translate('confidence.missing') : formatWanFromCents(snapGap), tone: typeof snapGap === 'number' && snapGap > 0 ? 'danger' : undefined },
+        { label: translate('fusionPulseDanger'), value: String(snapFlagged), tone: snapFlagged > 0 ? 'warn' : undefined },
         { label: translate('fusionPulseQuotes'), value: String((snap.quotes?.quotes ?? []).filter((q: any) => q.verdict === '不能接').length), tone: (snap.quotes?.quotes ?? []).some((q: any) => q.verdict === '不能接') ? 'danger' : undefined },
         { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
       ]
@@ -1101,8 +1110,14 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     )
   }
 
-  function HomeQuickAskBar({ t, data, onLaunchPrompt }: any) {
-    const [text, setText] = useState('')
+  function HomeQuickAskBar({ t, data, onLaunchPrompt, draft, onDraftChange }: any) {
+    const [localText, setLocalText] = useState('')
+    const isControlled = typeof onDraftChange === 'function'
+    const text = isControlled ? String(draft ?? '') : localText
+    const setText = (next: string) => {
+      if (isControlled) onDraftChange(next)
+      else setLocalText(next)
+    }
     if (!data?.ok) return null
     const submit = () => {
       const trimmed = text.trim()

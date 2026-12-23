@@ -285,10 +285,19 @@ export function apply(ctx: any, config = {}) {
       } catch (error) {
         return jsonResponse({ ok: false, code: 'SNAPSHOT_FAILED', message: error instanceof Error ? error.message : String(error) }, 500)
       }
-      let evidence = findEvidenceById(snapshot, id)
-      if (evidence === null) evidence = findSessionEvidence(dataDir, id) as any
+      const isSessionScope = url.searchParams.get('scope') === 'session'
+      const snapshotEvidence = findEvidenceById(snapshot, id)
+      const sessionEvidence = findSessionEvidence(dataDir, id) as any
+      // Never let a snapshot truncated-excerpt copy launder an analyze verified:false
+      // claim into verified:true + highlight (BUG-201).
+      let evidence = isSessionScope
+        ? (sessionEvidence ?? snapshotEvidence)
+        : (sessionEvidence && sessionEvidence.verified === false ? sessionEvidence : (snapshotEvidence ?? sessionEvidence))
       if (evidence === null) {
-        return jsonResponse({ ok: false, code: 'EVIDENCE_NOT_FOUND', message: '当前快照里没有这条证据；数据可能已变化，请重新读取后再试。' }, 404)
+        if (isSessionScope) {
+          return jsonResponse({ ok: false, code: 'SESSION_EVIDENCE_EXPIRED', message: '这条会话级证据已随服务重启失效，请重新运行研判后再打开原文。' }, 404)
+        }
+        return jsonResponse({ ok: false, code: 'EVIDENCE_NOT_FOUND', message: '当前快照里没有这条证据；数据可能已变化（或会话级证据已随服务重启失效），请重新读取后再试。' }, 404)
       }
       const result = await readOriginalEvidence(dataDir, evidence)
       if (!result.ok) {

@@ -185,7 +185,7 @@ function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapsh
         ],
       })
     }
-    if (opportunity.probabilityBps !== null && opportunity.stage !== previous.stage) {
+    if (opportunity.stage !== '' && opportunity.stage !== previous.stage) {
       changes.push({
         opportunityId: opportunity.id,
         name: opportunity.name,

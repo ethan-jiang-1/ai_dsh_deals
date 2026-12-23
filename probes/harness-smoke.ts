@@ -216,6 +216,17 @@ async function main() {
   for (const name of forbiddenTools) {
     if (agentVisibleTools.has(name)) throw new Error(`真实 deals agent 不应暴露工具：${name}`)
   }
+  // BUG-235: DSH's dsh-cua provider registers `cua_run_code` directly in the
+  // agent's own scope on darwin/win32, which `tools.restrict` cannot hide.
+  // Verify the execution guard denies it unconditionally whenever present.
+  if (agentVisibleTools.has('cua_run_code')) {
+    const { evaluateGuardDecision } = await import('../packages/dsh-deals-butler/src/engine/guard-policy.ts')
+    const denial = evaluateGuardDecision('cua_run_code', {}, { allowedMcpTools: [], allowedMcpResourceServers: [] })
+    if (denial === null) {
+      throw new Error('真实 deals agent 暴露了 cua_run_code 且执行期只读守卫未拒绝它')
+    }
+    console.log(`harness-smoke: note — DSH dsh-cua injected cua_run_code into agent scope (platform boundary); execution guard denies it: ${denial}`)
+  }
   if (!stdoutText.includes('dsh web:')) {
     throw new Error(`没有观察到 dsh web: 启动横幅：\n${tail(stdoutText + '\n' + stderrText)}`)
   }

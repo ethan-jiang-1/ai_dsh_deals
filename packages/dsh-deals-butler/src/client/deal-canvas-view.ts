@@ -494,12 +494,17 @@ export function createDealCanvasComponents(React: any, ui: any) {
         const gf = hydrated.generalFallback
         const curRev = patch.grossRevenueCents ?? gf.grossRevenueCents
         const curRes = patch.stressReserveCents ?? 0
+        const hasBaseDays = gf.knownFundingDays !== null
+        const hasPatchedDays = patch.fundingDays !== undefined
         const curDays = patch.fundingDays ?? (gf.knownFundingDays ?? 0)
+        const daysLabel = hasPatchedDays || hasBaseDays
+          ? `${curDays} ${t('canvasUnitDays')}${!hasBaseDays ? ` (${t('confidence.missing')})` : ''}`
+          : t('confidence.missing')
         const minR = Math.max(100_000, Math.round(gf.grossRevenueCents * 0.5))
         const maxR = Math.max(minR + 1_000_000, Math.round(gf.grossRevenueCents * 1.5))
         addRange('grossRevenueCents', t('canvasLeverEstRevenue'), curRev, minR, maxR, Math.max(100_000, Math.round((maxR - minR) / 30)), moneyText(curRev))
         addRange('stressReserveCents', t('canvasLeverStressReserve'), curRes, 0, Math.max(10_000_000, Math.round(gf.grossRevenueCents * 0.6)), 5_000_000, moneyText(curRes))
-        addRange('fundingDays', t('sandboxFundingDays'), curDays, 0, 240, 15, `${curDays} ${t('canvasUnitDays')}`)
+        addRange('fundingDays', t('sandboxFundingDays'), curDays, 0, 240, 15, daysLabel)
       }
 
       return h('section', { className: 'dbt-canvas-card', 'data-widget': 'lever-sandbox' },
@@ -667,9 +672,14 @@ export function createDealCanvasComponents(React: any, ui: any) {
           onClick: () => onOpenEvidence?.(ev),
         }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${ev.locator}` : ''}`)),
       ) : null,
-      meta.unknowns.length > 0 ? h('div', { className: 'dbt-canvas-unknowns', 'data-testid': 'canvas-unknowns-box' },
+      (meta.truncated?.evidence ?? 0) > 0 ? h('p', { className: 'dbt-detail-note', 'data-testid': 'canvas-truncated-evidence' },
+        isEn
+          ? `${meta.truncated!.evidence} more evidence reference(s) omitted due to display limit.`
+          : `另有 ${meta.truncated!.evidence} 条证据因展示上限已裁掉，当前仅展示 ${meta.evidenceRefs.length} 条。`,
+      ) : null,
+      meta.unknowns.length > 0 || (meta.truncated?.unknowns ?? 0) > 0 ? h('div', { className: 'dbt-canvas-unknowns', 'data-testid': 'canvas-unknowns-box' },
         h('div', { className: 'dbt-desk-card-head' },
-          h('strong', null, `${t('needsVerification')} (${meta.unknowns.length})`),
+          h('strong', null, `${t('needsVerification')} (${meta.unknowns.length + (meta.truncated?.unknowns ?? 0)})`),
           typeof onSendToChat === 'function'
             ? h('button', {
               type: 'button',
@@ -684,6 +694,11 @@ export function createDealCanvasComponents(React: any, ui: any) {
           h('strong', null, isEn ? `${u.item}: ` : `${u.item}：`),
           isEn ? `${u.reason} (${u.needed})` : `${u.reason}（${u.needed}）`,
         )),
+        (meta.truncated?.unknowns ?? 0) > 0 ? h('p', { className: 'dbt-detail-note', 'data-testid': 'canvas-truncated-unknowns' },
+          isEn
+            ? `${meta.truncated!.unknowns} more open item(s) omitted due to display limit (showing ${meta.unknowns.length}).`
+            : `已裁掉 ${meta.truncated!.unknowns} 条（因展示上限，当前仅展示 ${meta.unknowns.length} 条）。`,
+        ) : null,
       ) : null,
     )
 

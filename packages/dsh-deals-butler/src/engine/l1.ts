@@ -93,15 +93,25 @@ function firstHeading(body: any) {
 
 function paragraphsOf(body: any) {
   const blocks = body.split(/\n\s*\n/).map((block: any) => block.trim()).filter((block: any) => block !== '')
-  const paragraphs = []
+  const paragraphs: string[] = []
+  const pushRun = (lines: string[]) => {
+    const nonEmpty = lines.map((line: string) => line.trim()).filter((line: string) => line !== '')
+    if (nonEmpty.length === 0) return
+    if (nonEmpty.every((line: string) => /^([-*_])\1{2,}$/.test(line))) return
+    if (nonEmpty.every((line: string) => /^<!--[\s\S]*-->$/.test(line))) return
+    paragraphs.push(lines.join('\n').trim())
+  }
   for (const block of blocks) {
-    const lines = block.split('\n')
-    const nonHeading = lines.filter((line: any) => !/^\s*#{1,6}\s/.test(line))
-    const nonEmpty = nonHeading.map((line: any) => line.trim()).filter((line: any) => line !== '')
-    if (nonEmpty.length === 0) continue
-    if (nonEmpty.every((line: any) => /^([-*_])\1{2,}$/.test(line))) continue
-    if (nonEmpty.every((line: any) => /^<!--[\s\S]*-->$/.test(line))) continue
-    paragraphs.push(nonHeading.join('\n').trim())
+    let run: string[] = []
+    for (const line of block.split('\n')) {
+      if (/^\s*#{1,6}\s/.test(line)) {
+        pushRun(run)
+        run = []
+      } else {
+        run.push(line)
+      }
+    }
+    pushRun(run)
   }
   return paragraphs
 }
@@ -125,9 +135,10 @@ function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, tit
     if (fields.name && search.includes(fields.name)) return true
     return search.includes(fields.id)
   })
-  if (candidates.length === 1) return { id: candidates[0].fields.id }
-  if (candidates.length > 1) {
-    return { error: `匹配到多个商机（${candidates.map((row: any) => row.fields.id).join('、')}）；可在 frontmatter 写 opportunityId` }
+  const uniqueCandidateIds = [...new Set(candidates.map((row: any) => row.fields.id))]
+  if (uniqueCandidateIds.length === 1) return { id: uniqueCandidateIds[0] }
+  if (uniqueCandidateIds.length > 1) {
+    return { error: `匹配到多个商机（${uniqueCandidateIds.join('、')}）；可在 frontmatter 写 opportunityId` }
   }
   // Check explicit confirmed aliases strictly (never guesses ambiguous or unconfirmed entries)
   const confirmedAliases: EntityAliasEntry[] = Array.isArray(aliases) ? aliases.filter((a: any) => a?.confirmed && typeof a?.alias === 'string' && a.alias.trim() !== '') : []

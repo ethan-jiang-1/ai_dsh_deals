@@ -40,7 +40,6 @@ export const LEGACY_BATCH_NAMED_TEST_FILES: ReadonlySet<string> = new Set([
 
 export const BATCH_TEST_NAME_RE = /^(?:bugfix|hunt|repro|v\d+)(?:-|\.)/
 
-const KNOWN_BUG_CALL_RE = /\bknownBug\s*\(/g
 const ACTIVE_BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 
 export interface KnownBugRef {
@@ -211,6 +210,21 @@ function resolveKnownBugId(source: string, expression: string): string | null {
   return declaration === null ? null : declaration[2]
 }
 
+function knownBugLocalNames(text: string): string[] {
+  const names = new Set<string>(['knownBug'])
+  for (const match of text.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"][^'"]*xfail(?:\.[cm]?[jt]s)?['"]/g)) {
+    for (const part of match[1].split(',')) {
+      const cleaned = part.trim().replace(/^type\s+/, '')
+      const alias = /^knownBug\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(cleaned)
+      if (alias) names.add(alias[1])
+    }
+  }
+  for (const match of text.matchAll(/\bimport\s*\*\s*as\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s*['"][^'"]*xfail(?:\.[cm]?[jt]s)?['"]/g)) {
+    names.add(`${match[1]}\\.knownBug`)
+  }
+  return [...names]
+}
+
 function scanKnownBugCalls(root: string = REPO_ROOT): KnownBugCall[] {
   const refs: KnownBugCall[] = []
   for (const sub of ['tests', 'probes']) {
@@ -220,9 +234,10 @@ function scanKnownBugCalls(root: string = REPO_ROOT): KnownBugCall[] {
       if (rel === 'tests/helpers/xfail.ts') continue
       const text = stripComments(readFileSync(file, 'utf8'))
       const masked = maskStringLiterals(text)
-      KNOWN_BUG_CALL_RE.lastIndex = 0
+      const callNames = knownBugLocalNames(text)
+      const callPattern = new RegExp(`\\b(?:${callNames.join('|')})\\s*\\(`, 'g')
       let match: RegExpExecArray | null
-      while ((match = KNOWN_BUG_CALL_RE.exec(masked)) !== null) {
+      while ((match = callPattern.exec(masked)) !== null) {
         const openParen = masked.indexOf('(', match.index)
         const argument = firstArgumentOf(text, openParen)
         const line = text.slice(0, match.index).split('\n').length

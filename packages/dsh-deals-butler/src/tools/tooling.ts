@@ -373,10 +373,11 @@ export function registerTools(ctx: any, config = {}) {
     ),
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
-      return rememberRoot(await runOverview(root, {
+      const result: any = await runOverview(root, {
         asOf: optionalSelector(args, 'asOf'),
         quarter: optionalSelector(args, 'quarter'),
-      }), root, args)
+      })
+      return rememberRoot({ ...result, dataDir: root }, root, args)
     },
   }))
 
@@ -407,7 +408,7 @@ export function registerTools(ctx: any, config = {}) {
       if (opportunityId !== undefined && result.opportunityTableRead && result.requestedOpportunityFound === false) {
         throw new Error(`未找到商机 ${opportunityId}`)
       }
-      return rememberRoot(result, root, args)
+      return rememberRoot({ ...result, dataDir: root }, root, args)
     },
   }))
 
@@ -438,7 +439,7 @@ export function registerTools(ctx: any, config = {}) {
       if (quoteId !== undefined && result.quotesTableRead && result.requestedQuoteFound === false) {
         throw new Error(`未找到报价 ${quoteId}`)
       }
-      return rememberRoot(result, root, args)
+      return rememberRoot({ ...result, dataDir: root }, root, args)
     },
   }))
 
@@ -558,10 +559,11 @@ export function registerTools(ctx: any, config = {}) {
 
       // fixed-delivery is 100% quote-core. deals_quote reads the workspace
       // 规则.json; analyze must use the same rules, with explicit
-      // fixedDelivery.rules taking precedence key-by-key.
+      // fixedDelivery.rules taking precedence key-by-key, and report the rules source.
       let fixedDelivery = args.fixedDelivery
+      let rulesResult: any = null
       if (fixedDelivery !== null && typeof fixedDelivery === 'object') {
-        const rulesResult: any = await loadRules(root)
+        rulesResult = await loadRules(root)
         if (rulesResult?.source?.status === 'read') {
           fixedDelivery = {
             ...fixedDelivery,
@@ -588,6 +590,68 @@ export function registerTools(ctx: any, config = {}) {
       }
 
       const evaluated = evaluateDealEconomics(canonicalInput, {})
+      const mergedUnknowns: DealUnknown[] = [...unknowns]
+      const seenUnknownKeys = new Set(mergedUnknowns.map((u) => `${u.item}\u0000${u.reason}`))
+      const pushUnknown = (u: DealUnknown) => {
+        const key = `${u.item}\u0000${u.reason}`
+        if (seenUnknownKeys.has(key)) return
+        seenUnknownKeys.add(key)
+        mergedUnknowns.push(u)
+      }
+      if (canonicalInput.archetypeId === 'fixed-delivery' && evaluated.fixedDelivery) {
+        const sim = evaluated.fixedDelivery.sandbox.sim
+        if (sim.input.scopeDefined === null) {
+          pushUnknown({ item: '范围边界', reason: '报价单没有写明范围边界是否明确', needed: '确认范围上限与排除项' })
+        }
+        if (sim.floor.priceCents === null) {
+          pushUnknown({ item: '报价底线', reason: sim.floor.reason ?? '按当前成本与税率无法解出有限底线报价', needed: '核对成本与毛利底线' })
+        }
+        if (sim.target.priceCents === null) {
+          pushUnknown({ item: '目标毛利报价', reason: sim.target.reason ?? '按当前成本与税率无法解出有限目标毛利报价', needed: '核对成本与毛利目标' })
+        }
+        if (sim.costs.grossMarginBps === null) {
+          pushUnknown({
+            item: '真实毛利率',
+            reason: sim.costs.revenueExVatCents === 0n ? '不含税收入为 0，无法计算毛利率' : '真实毛利率超出安全整数范围，无法给出数值',
+            needed: '核对含税报价与税率',
+          })
+        }
+        if (!fixedDelivery?.historyBaseline && fixedDelivery?.quoteInput) {
+          try {
+            const quoteOut: any = await runQuotes(root, { asOf })
+            const targetKey = JSON.stringify(fixedDelivery.quoteInput)
+            const matched = (quoteOut?.quotes ?? []).find((q: any) => JSON.stringify(q.inputs) === targetKey)
+            if (matched && Array.isArray(matched.unknowns)) {
+              for (const u of matched.unknowns) {
+                pushUnknown({
+                  item: String(u.item ?? ''),
+                  reason: String(u.reason ?? ''),
+                  needed: String(u.needed ?? ''),
+                })
+              }
+            }
+          } catch {
+            // Optional workspace history lookup must not break ad-hoc fixed-delivery evaluation.
+          }
+        }
+      }
+      const sourceRead = [...checker.sourceEntries()]
+      const sourceSkipped: any[] = []
+      if (rulesResult?.source?.status === 'read') {
+        sourceRead.push({
+          file: rulesResult.source.file,
+          kind: 'rules',
+          bytes: rulesResult.source.bytes,
+          sha256: rulesResult.source.sha256,
+          modifiedAt: rulesResult.source.modifiedAt,
+        })
+      } else if (rulesResult?.source?.status === 'error') {
+        sourceSkipped.push({
+          file: rulesResult.source.file,
+          kind: 'rules',
+          reason: rulesResult.source.reason ?? '读取失败',
+        })
+      }
       const mustNegotiateText = buildDealMustNegotiateText(evaluated.clauses)
       const compositeNote = evaluated.composite?.hasUnlockedSubPackages
         ? `交叉补贴风控：含未锁约子包，按实锁保证口径计算（账面全包含未锁子包毛利率 ${evaluated.composite.nominalMarginBps === null ? '—' : `${(Number(evaluated.composite.nominalMarginBps) / 100).toFixed(2)}%`}）。`
@@ -625,10 +689,11 @@ export function registerTools(ctx: any, config = {}) {
         },
         clauses: evaluated.clauses,
         mustNegotiateText,
-        unknowns,
+        unknowns: mergedUnknowns,
         evidence: verifiedEvidence,
         evidenceChecks: checker.summaries(),
-        sources: { read: checker.sourceEntries(), skipped: [] },
+        sources: { read: sourceRead, skipped: sourceSkipped },
+        ...(rulesResult ? { rulesSource: rulesResult.source, rulesWarnings: rulesResult.warnings ?? [] } : {}),
         ...(compositeNote ? { compositeNote } : {}),
         ...(historyNote ? { historyNote } : {}),
         canonicalInput,
@@ -653,7 +718,8 @@ export function registerTools(ctx: any, config = {}) {
     concurrencySafe: false,
     run: async (args: any, exec: any) => {
       const root = await dataRoot({ ctx, exec, args, config })
-      return captureSnapshot(root, normalizeAsOf(optionalSelector(args, 'asOf')))
+      const snap = await captureSnapshot(root, normalizeAsOf(optionalSelector(args, 'asOf')))
+      return { ...snap, dataDir: root }
     },
   }))
 

@@ -22,7 +22,8 @@ import { verifyTestArchitecture } from './test-architecture.ts'
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DIGEST_DIRS = ['packages', 'tests', 'tools', 'checks', 'probes', 'benchmarks', 'deals-workspace', '.github', 'docs', 'notes', '.agents', '_backlog']
 const DIGEST_FILES = ['package.json', 'tsconfig.json', 'pnpm-lock.yaml', 'AGENTS.md', 'README.md', 'CHARTER.md', '.gitignore']
-const SKIPPED_DIRS = new Set(['.git', 'node_modules', '.pnpm-store', 'runtime', '_dist', 'lib', 'dist', 'coverage', '.cache', '.vite'])
+const SKIPPED_DIRS = new Set(['.git', 'node_modules', '.pnpm-store', 'runtime', '_dist', 'dist', 'coverage', '.cache', '.vite'])
+const GENERATED_LIB_RE = /^(?:packages\/[^/]+\/lib|probes\/[^/]+\/lib|lib)$/
 const EXCLUDED_DIGEST_FILES = new Set(['docs/verification/current-verification.json'])
 const BACKLOG_TEXT_RE = /\.(?:md|json|ya?ml|ts|txt)$/i
 
@@ -38,6 +39,7 @@ function collectFiles(root: string, dir: string, out: string[]): void {
   for (const entry of entries) {
     if (SKIPPED_DIRS.has(entry.name)) continue
     const relativePath = join(dir, entry.name).replaceAll('\\', '/')
+    if (entry.isDirectory() && entry.name === 'lib' && GENERATED_LIB_RE.test(relativePath)) continue
     if (EXCLUDED_DIGEST_FILES.has(relativePath)) continue
     if (entry.isDirectory()) collectFiles(root, relativePath, out)
     else if (entry.isFile()) {

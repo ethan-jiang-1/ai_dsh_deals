@@ -13,8 +13,8 @@ export function moduleSpecifiers(text: any) {
   const literal = String.raw`(?:'([^'\n]+)'|"([^"\n]+)"|\x60([^\x60]*)\x60)`
   const heads = [
     `(?:from|import)${between}${literal}`,
-    `\\bimport\\s*\\(${between}${literal}`,
-    `\\brequire\\s*\\(${between}${literal}`,
+    `\\bimport${between}\\(${between}${literal}`,
+    `\\brequire${between}\\(${between}${literal}`,
   ]
   const specs: string[] = []
   for (const head of heads) {

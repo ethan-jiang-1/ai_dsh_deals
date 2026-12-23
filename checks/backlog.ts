@@ -342,7 +342,10 @@ function activeBugIndexProblems(backlogDir: any, summary: any) {
   const endMarker = '<!-- bug-index:end -->'
   const start = indexText.indexOf(startMarker)
   const end = indexText.indexOf(endMarker)
-  if (start === -1 || end === -1 || end < start) return
+  if (start === -1 || end === -1 || end < start) {
+    summary.problems.push(`${relative(summary.root, index)}: 缺少成对的 <!-- bug-index:start --> / <!-- bug-index:end --> 标记`)
+    return
+  }
   const block = indexText.slice(start + startMarker.length, end)
   const activeDir = join(backlogDir, 'bugs')
   for (const target of markdownLinkTargets(block, index)) {

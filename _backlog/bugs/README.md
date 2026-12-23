@@ -18,7 +18,7 @@
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 0 |
 | gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 0 |
 
-说明：本轮基线门禁全绿（`pnpm check`、`probe:harness`、`probe:page`、`probe:schedule` 均通过），所以 `R` 与 `G` 为 0；这些缺陷是门禁之外由真实页面和契约边界探索抓到的。上一轮用户报的 `forbidden` 经诊断为 DSH Host/Origin fence，不属于插件缺陷，未建 bug 卡。
+说明：第三轮（2026-12-22）基线 `pnpm check` / `pnpm check:full` 全绿；60 张卡来自 8 条只读 lane（合同边界 / 种子属性 / 差分 / 门禁 mutation / 文档对拍 / 真实页面）。`gate` 7 张是回审门禁自身的 mutation 发现，不是既有门禁自动拦住。上一轮用户报的 `forbidden` 经诊断为 DSH Host/Origin fence，不属于插件缺陷，未建 bug 卡。
 
 ## 建卡工具
 
@@ -38,7 +38,7 @@
 
 ## 最近归档
 
-当前没有活跃 bug 卡（BUG-092–128 已于 2026-12-22 修复归档）；已修卡只在 [fixed_bugs 索引](../_archived/fixed_bugs/README.md)。
+当前 60 张活跃 bug 卡（BUG-185–244，全 `排查中`）；已修卡只在 [fixed_bugs 索引](../_archived/fixed_bugs/README.md)。
 
 完整归档目录见 [_archived/fixed_bugs/README.md](../_archived/fixed_bugs/README.md) 与 [_archived/suspended_bugs/README.md](../_archived/suspended_bugs/README.md)。
 

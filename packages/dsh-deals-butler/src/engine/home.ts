@@ -130,7 +130,7 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
     .sort((a, b) => {
       const rank = (v: string) => (v === '不能接' ? 0 : 1)
       return rank(a.verdict) - rank(b.verdict)
-        || (a.trueMarginBps ?? Number.NEGATIVE_INFINITY) - (b.trueMarginBps ?? Number.NEGATIVE_INFINITY)
+        || (a.trueMarginBps ?? Number.POSITIVE_INFINITY) - (b.trueMarginBps ?? Number.POSITIVE_INFINITY)
         || a.quoteId.localeCompare(b.quoteId)
     })
   if (alertableQuotes.length > 0) {
@@ -169,7 +169,9 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
       eyebrow: `${isReject ? '报价跌破底线' : '报价有条件接'} · ${topQuote.quoteId}`,
       title: `${topQuote.customer || topQuote.project} ${formatWanFromCents(topQuote.inputs.quoteAmountCents)}报价毛利 ${formatBpsBig(topQuote.trueMarginBps)}，${topQuote.verdict}`,
       summary: summaryTail ? `${summaryTail}。` : '',
-      ruleLabel: isReject ? `真实毛利 < ${formatBpsBig(topQuote.floorMarginBps)} 底线` : `未达目标毛利或存在 ${topQuote.mustNegotiate?.length ?? 0} 项必谈条款`,
+      ruleLabel: isReject
+        ? (topQuote.trueMarginBps === null ? '真实毛利率无法计算（不含税收入为 0 或超界）' : `真实毛利 < ${formatBpsBig(topQuote.floorMarginBps)} 底线`)
+        : `未达目标毛利或存在 ${topQuote.mustNegotiate?.length ?? 0} 项必谈条款`,
       linkedBadges,
       targetQuoteId: topQuote.quoteId,
       targetOpportunityId: linkedOppId,

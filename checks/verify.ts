@@ -515,7 +515,7 @@ const TYPED_TEST_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:unit|contract|client|host
 function checkTestNaming() {
   for (const file of walk(join(ROOT, 'tests'), (candidate: any) => /\.[cm]?tsx?$/.test(candidate), [])) {
     const relativeFile = relative(ROOT, file).replaceAll('\\', '/')
-    if (relativeFile.startsWith('tests/helpers/')) continue
+    if (relativeFile.startsWith('tests/helpers/') && !relativeFile.endsWith('.test.ts') && !/\.(?:spec|test)\.(?:[cm]?ts|tsx)$/.test(relativeFile)) continue
     if (!relativeFile.endsWith('.test.ts')) {
       const name = relativeFile.split('/').at(-1) ?? relativeFile
       const looksLikeTest = /\.(?:spec|test)\.(?:[cm]?ts|tsx)$/.test(name)

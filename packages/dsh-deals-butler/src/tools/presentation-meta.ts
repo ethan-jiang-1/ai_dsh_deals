@@ -78,11 +78,16 @@ function isEvidenceRouteCompatible(args: any, resolvedDataDir: string, defaultDa
   // default data directory is route-compatible. Resolve the requested path
   // against the likely workspace parent as well as the process cwd; only when
   // it really resolves to the default dir do we accept it.
-  const candidates = [
-    resolve(req),
-    resolve(dirname(defaultDataDir), req),
-    resolve(dirname(resolvedDataDir), req),
-  ]
+  const candidates = [resolve(req)]
+  let cursor = dirname(defaultDataDir)
+  for (let i = 0; i < 6; i += 1) {
+    candidates.push(resolve(cursor, req))
+    const parent = dirname(cursor)
+    if (parent === cursor) break
+    cursor = parent
+  }
+  const resolvedParent = dirname(resolvedDataDir)
+  if (!candidates.includes(resolve(resolvedParent, req))) candidates.push(resolve(resolvedParent, req))
   if (candidates.some((candidate) => actual(candidate) === resolvedActual)) return true
   // Keep the historical literal spelling guard for non-existing spellings.
   const normalizedReq = posix.normalize(req.replace(/\\/g, '/')).replace(/^\.\//, '').replace(/\/+$/, '')
@@ -142,7 +147,13 @@ export function buildOverviewMeta(args: any, value: any, resolvedDataDir: string
     headline: String(value?.headline ?? ''),
     confidence: String(fig.confidence?.gap ?? '缺失'),
     rows: rows.slice(0, MAX_ROWS),
-    evidenceChips: collectChips([value?.figureEvidence, value?.gapCoverage?.deals, value?.collections?.evidence]),
+    evidenceChips: collectChips([
+      value?.figureEvidence,
+      value?.gapCoverage?.deals,
+      value?.collections?.evidence,
+      value?.weekOverWeek?.changes,
+      value?.collections?.reconciliation?.items,
+    ]),
   }
 }
 

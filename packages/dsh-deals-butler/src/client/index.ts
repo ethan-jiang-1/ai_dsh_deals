@@ -177,7 +177,7 @@ window.__ModuleLoader__.load({
       const openGap = () => onOpenEvidence({
         kicker: t('evidence'),
         title: t('coverageTitle'),
-        sub: t('byAmount'),
+        sub: '',
         groups: deals.map((deal: any) => ({
           label: deal.name,
           detail: `${t('missingCondition')}：${deal.missingCondition}`,
@@ -239,7 +239,7 @@ window.__ModuleLoader__.load({
         h('div', { id: 'dbt-details-money', className: 'dbt-details', hidden: !open },
           deals.length > 0 ? h('div', { className: 'dbt-detail-block' },
             h('div', { className: 'dbt-detail-head' },
-              h('h3', { className: 'dbt-detail-title' }, t('coverageTitle'), h('span', { className: 'dbt-detail-hint' }, t('byAmount'))),
+              h('h3', { className: 'dbt-detail-title' }, t('coverageTitle')),
               h(EvidenceButton, { t, label: t('evidence'), onClick: openGap }),
             ),
             h('ul', { className: 'dbt-compact-list' }, deals.map((deal: any) => h('li', { key: deal.opportunityId },
@@ -806,6 +806,8 @@ window.__ModuleLoader__.load({
       const fusionState = fusion.useFusionState() || {}
       const [drawer, setDrawer] = useState(null as any)
       const [activeView, setActiveView] = useState('brief' as 'brief' | 'data' | 'rhythm')
+      const [quickAskDraft, setQuickAskDraft] = useState('')
+      const [rulesDraft, setRulesDraft] = useState(null as any)
       const [openSections, setOpenSections] = useState({ money: false, risk: false, quote: false })
       const [selectedQuoteId, setSelectedQuoteId] = useState(null as string | null)
       const [highlightAnchorId, setHighlightAnchorId] = useState(null as string | null)
@@ -1012,7 +1014,7 @@ window.__ModuleLoader__.load({
             empty && !error ? h(EmptyState, { t, data, onOpenData: openData }) : null,
             !data && error && !loading ? h(ErrorState, { t, error, onRefresh }) : null,
 
-            ready && activeView === 'data' ? h(CustomizationStudio, { t, data }) : null,
+            ready && activeView === 'data' ? h(CustomizationStudio, { t, data, draft: rulesDraft, onDraftChange: setRulesDraft }) : null,
             ready && activeView === 'rhythm' ? h(RhythmView, {
               t,
               data,
@@ -1098,6 +1100,8 @@ window.__ModuleLoader__.load({
                 t,
                 data,
                 onLaunchPrompt,
+                draft: quickAskDraft,
+                onDraftChange: setQuickAskDraft,
               }),
               h('footer', { key: 'footer', className: 'dbt-footer' }, h('p', null, t('footerNote'))),
             ] : null,
@@ -1244,11 +1248,13 @@ window.__ModuleLoader__.load({
         useEffect(() => {
           let lastSnapshot = fusionStore.getSnapshot().snapshot
           let lastError = fusionStore.getSnapshot().snapshotError
+          let lastSettledSeq = fusionStore.getSnapshot().snapshotSettledSeq
           return fusionStore.subscribe(() => {
             const next = fusionStore.getSnapshot()
-            if (next.snapshot === lastSnapshot && next.snapshotError === lastError) return
+            if (next.snapshot === lastSnapshot && next.snapshotError === lastError && next.snapshotSettledSeq === lastSettledSeq) return
             lastSnapshot = next.snapshot
             lastError = next.snapshotError
+            lastSettledSeq = next.snapshotSettledSeq
             // A newer store request has settled; an older Home load that is
             // later discarded as stale must not leave the topbar stuck loading.
             setState((previous: any) => ({ ...previous, loading: false }))

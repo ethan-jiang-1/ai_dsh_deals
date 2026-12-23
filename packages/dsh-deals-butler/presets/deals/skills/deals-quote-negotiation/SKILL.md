@@ -20,7 +20,7 @@ description: 解释生意管家的报价判断：四类成本、真实毛利、�
 
 ## `deals_analyze_deal` 载荷字段
 
-六类单型的嵌套载荷字段与单位以工具 parameters schema 为准：金额一律整数分，比例一律基点（10000 = 100%）；`fixedDelivery.quoteInput` 与 `deals_quote` 同口径，`timeMaterial.roles[]` 每项含 `role/count/months/monthlyRateCents/monthlyCostCents`。缺关键成本就放进 `unknowns`（`general-fallback` 设 `hasCriticalCostUnknown: true`），不要猜字段或填假 0。
+7 个 `archetypeId`（6 类叶子单型 + `composite` 组合）的嵌套载荷字段与单位以工具 parameters schema 为准：金额一律整数分，比例一律基点（10000 = 100%）；`fixedDelivery.quoteInput` 与 `deals_quote` 同口径，`timeMaterial.roles[]` 每项含 `role/count/months/monthlyRateCents/monthlyCostCents`。缺关键成本就放进 `unknowns`（`general-fallback` 设 `hasCriticalCostUnknown: true`），不要猜字段或填假 0。
 
 ## 给老板的解释顺序
 

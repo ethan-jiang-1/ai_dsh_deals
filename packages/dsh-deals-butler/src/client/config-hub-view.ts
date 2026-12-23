@@ -114,7 +114,13 @@ export function createConfigHubView(
                 ))
               : activeTab === 'rules'
                 ? (snapshot?.ok
-                  ? h(deps.RulesStudioView, { t, data: snapshot, splitLayout: true })
+                  ? h(deps.RulesStudioView, {
+                    t,
+                    data: snapshot,
+                    splitLayout: true,
+                    draft: conn.rulesDraft ?? null,
+                    onDraftChange: (next: any) => deps.connectorStore.setRulesDraft(next),
+                  })
                   : h('div', { className: 'dbt-hub-empty' },
                     h(Icon, { name: 'sliders', size: 22 }),
                     h('strong', null, t('hubColdRulesTitle')),

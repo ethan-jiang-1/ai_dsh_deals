@@ -760,7 +760,10 @@ export function createCockpitDock(
           h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('quoteTrueMargin')),
-              h('strong', { className: q.verdict === '不能接' ? 'dbt-danger-text' : undefined }, formatBpsBig(BigInt(q.trueMarginBps ?? q.costs?.grossMarginBps ?? 0))),
+              h('strong', { className: q.verdict === '不能接' ? 'dbt-danger-text' : undefined }, (() => {
+                const rawMargin = q.trueMarginBps ?? q.costs?.grossMarginBps
+                return formatBpsBig(rawMargin === null || rawMargin === undefined ? null : BigInt(rawMargin))
+              })()),
             ),
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('quoteFloorPrice')),
@@ -844,12 +847,14 @@ export function createCockpitDock(
         h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseGap')),
-            h('strong', { className: (snapshot.overview?.figures?.gapCents ?? 0) > 0 ? 'dbt-danger-text' : undefined },
-              formatWanFromCents(snapshot.overview?.figures?.gapCents ?? snapshot.overview?.gapCents ?? 0)),
+            h('strong', { className: typeof snapshot.overview?.figures?.gapCents === 'number' && snapshot.overview.figures.gapCents > 0 ? 'dbt-danger-text' : undefined }, (() => {
+              const rawGap = snapshot.overview?.figures?.gapCents ?? snapshot.overview?.gapCents
+              return rawGap === null || rawGap === undefined ? translate('confidence.missing') : formatWanFromCents(rawGap)
+            })()),
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseDanger')),
-            h('strong', null, String(attention.length)),
+            h('strong', null, String(typeof snapshot.health?.flaggedDealCount === 'number' ? snapshot.health.flaggedDealCount : attention.length)),
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseQuotes')),
@@ -1000,7 +1005,7 @@ export function createCockpitDock(
           id: 'dossier',
           icon: 'doc',
           title: translate('dossierTitle'),
-          badge: hasData ? `${attention.length} ${translate('guideCardCountDeals')}` : '',
+          badge: hasData ? `${typeof snapshot?.health?.flaggedDealCount === 'number' ? snapshot.health.flaggedDealCount : attention.length} ${translate('guideCardCountDeals')}` : '',
           desc: translate('guideDossierDesc'),
           onOpen: () => safeOpenRightTab(ctx, DOSSIER_TAB_KIND),
         },
@@ -1032,11 +1037,12 @@ export function createCockpitDock(
         hasData ? h('div', { className: 'dbt-guide-kpis dbt-tabular' },
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseGap')),
-            h('strong', { className: (figures.gapCents ?? 0) > 0 ? 'dbt-danger-text' : undefined }, formatWanFromCents(figures.gapCents ?? 0)),
+            h('strong', { className: typeof figures.gapCents === 'number' && figures.gapCents > 0 ? 'dbt-danger-text' : undefined },
+              figures.gapCents === null || figures.gapCents === undefined ? translate('confidence.missing') : formatWanFromCents(figures.gapCents)),
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseDanger')),
-            h('strong', null, String(attention.length)),
+            h('strong', null, String(typeof snapshot?.health?.flaggedDealCount === 'number' ? snapshot.health.flaggedDealCount : attention.length)),
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseQuotes')),

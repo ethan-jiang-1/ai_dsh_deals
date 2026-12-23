@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { captureSnapshot, latestSnapshotBefore, listSnapshots } from '../../packages/dsh-deals-butler/src/engine/snapshot.ts'
@@ -18,6 +18,17 @@ test('capturing a snapshot writes a local baseline, refuses to overwrite, and is
     const first = await captureSnapshot(data, '2026-12-17')
     assert.equal(first.status, 'written')
     assert.equal(first.count, 1)
+    // BUG-229 / DC-06: verify captureSnapshot writes ONLY under <dataDir>/快照/ (no extra files anywhere).
+    const walkFiles = (dir: string, prefix = ''): string[] => {
+      const out: string[] = []
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+        if (entry.isDirectory()) out.push(...walkFiles(join(dir, entry.name), rel))
+        else if (entry.isFile()) out.push(rel)
+      }
+      return out.sort()
+    }
+    assert.deepEqual(walkFiles(root), ['生意管家/快照/2026-12-17.json', '生意管家/销售/商机表.csv'])
     const raw = JSON.parse(readFileSync(join(data, '快照/2026-12-17.json'), 'utf8'))
     assert.equal(raw.capturedAt, '2026-12-17')
     assert.equal(raw.opportunities['OPP-1'].amountCents, 100000000)

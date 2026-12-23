@@ -156,13 +156,31 @@ function mapStage(stageMap: Record<string, string> | undefined, rawStage: string
 
 /** Exact BigInt decimal parser multiplying by `10^scale` without any floating point. */
 function parseDecimalToScaledBigInt(raw: string, scaleDecimals: number): bigint | null {
-  const cleaned = String(raw ?? '').trim().replace(/[¥￥,\s，]/g, '')
+  let cleaned = String(raw ?? '').trim().replace(/[¥￥元,\s，]/g, '')
   if (cleaned === '') return null
-  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(cleaned)
+  let sign = 1n
+  if (cleaned.startsWith('-')) {
+    sign = -1n
+    cleaned = cleaned.slice(1)
+  } else if (cleaned.startsWith('+')) {
+    cleaned = cleaned.slice(1)
+  }
+  const exponent = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(cleaned)
+  if (exponent !== null) {
+    const expVal = Number(exponent[3])
+    if (!Number.isInteger(expVal) || Math.abs(expVal) > 1000) return null
+    const wholePart = exponent[1]
+    const fracPart = exponent[2] ?? ''
+    const digits = `${wholePart}${fracPart}`
+    const point = wholePart.length + expVal
+    if (point <= 0) cleaned = `0.${'0'.repeat(-point)}${digits}`
+    else if (point >= digits.length) cleaned = `${digits}${'0'.repeat(point - digits.length)}`
+    else cleaned = `${digits.slice(0, point)}.${digits.slice(point)}`
+  }
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(cleaned)
   if (!match) return null
-  const sign = match[1] === '-' ? -1n : 1n
-  const whole = match[2]
-  const fracRaw = match[3] ?? ''
+  const whole = match[1]
+  const fracRaw = match[2] ?? ''
   const fracPadded = (fracRaw + '0'.repeat(scaleDecimals + 1)).slice(0, scaleDecimals + 1)
   const mainPart = BigInt(whole + fracPadded.slice(0, scaleDecimals))
   const roundDigit = Number(fracPadded[scaleDecimals] ?? '0')
@@ -193,7 +211,7 @@ function formatWanComma(cents: bigint): string {
   return `${sign}${grouped}.${frac}万`
 }
 
-const FOREIGN_CURRENCY_HEADER_RE = /(?:美元|欧元|日元|英镑|港币|新加坡元|澳元|韩元|加元|台币|USD|EUR|JPY|GBP|HKD|SGD|AUD|KRW|CAD|TWD)/i
+const FOREIGN_CURRENCY_HEADER_RE = /(?:美元|美金|欧元|日元|英镑|港币|港元|新加坡元|新币|新元|澳元|韩元|加元|台币|越南盾|泰铢|卢比|卢布|瑞士法郎|瑞郎|林吉特|比索|USD|EUR|JPY|GBP|HKD|SGD|AUD|KRW|CAD|TWD|VND|THB|INR|RUB|CHF|MYR|PHP)/i
 
 function isForeignCurrencyHeader(header: string | null | undefined): boolean {
   return Boolean(header && FOREIGN_CURRENCY_HEADER_RE.test(header))

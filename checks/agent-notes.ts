@@ -21,13 +21,25 @@ const BANNED_IMPLEMENTED = /^## (?:Proposal\b|Plan\b|Migration plan\b|Acceptance
 const NOTE_FILE = /^\d{4}-\d{2}-\d{2}-.+\.md$/
 
 function linesOutsideFences(text: any) {
-  let inFence = false
+  let fenceChar = ''
+  let fenceLen = 0
   return text.split('\n').filter((line: any) => {
-    if (line.startsWith('```')) {
-      inFence = !inFence
-      return false
+    const trimmed = line.replace(/^ {0,3}/, '')
+    if (fenceChar === '') {
+      const open = /^(`{3,}|~{3,})/.exec(trimmed)
+      if (open) {
+        fenceChar = open[1][0]
+        fenceLen = open[1].length
+        return false
+      }
+      return true
     }
-    return !inFence
+    const close = /^(`{3,}|~{3,})\s*$/.exec(trimmed)
+    if (close && close[1][0] === fenceChar && close[1].length >= fenceLen) {
+      fenceChar = ''
+      fenceLen = 0
+    }
+    return false
   })
 }
 

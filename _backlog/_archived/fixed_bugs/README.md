@@ -188,3 +188,63 @@
 | [BUG-182](BUG-182-ledger-refresh-wiring-gap.md) | BUG-132 的页面回归守卫未接入 check:runtime/CI | 2026-12-22 |
 | [BUG-183](BUG-183-verification-digest-backlog-gap.md) | verification digest 未覆盖 _backlog 文本与 .gitignore | 2026-12-22 |
 | [BUG-184](BUG-184-dist-no-agents-assertion-gap.md) | TGZ 无内部 AGENTS 缺自动断言 | 2026-12-22 |
+| [BUG-185](BUG-185-tm-billing-cycle-peak-inflated.md) | time-material 等工期且 billingCycleDays 超过合同月数时峰值被放大 12 倍，能接判成不能接 | 2026-12-23 |
+| [BUG-186](BUG-186-saas-accept-with-must-negotiate-clauses.md) | recurring-saas 存在必须谈条款时仍判 能接（同一结果自相矛盾） | 2026-12-23 |
+| [BUG-187](BUG-187-time-material-accept-with-must-negotiate-clauses.md) | time-material 存在必须谈条款时仍判 能接（同一结果自相矛盾） | 2026-12-23 |
+| [BUG-188](BUG-188-milestone-mfg-accept-with-must-negotiate-clauses.md) | milestone-mfg 存在必须谈条款时仍判 能接（同一结果自相矛盾） | 2026-12-23 |
+| [BUG-189](BUG-189-general-fallback-accept-with-must-negotiate-clauses.md) | general-fallback 存在必须谈条款时仍判 能接（同一结果自相矛盾） | 2026-12-23 |
+| [BUG-190](BUG-190-composite-accept-with-must-negotiate-clauses.md) | composite 存在必须谈条款时仍判 能接（同一结果自相矛盾） | 2026-12-23 |
+| [BUG-191](BUG-191-general-fallback-null-funding-days-patch-upgrade.md) | general-fallback 的 knownFundingDays=null 经画布杠杆 patch fundingDays=0 从 待核实 升格 能接 | 2026-12-23 |
+| [BUG-193](BUG-193-recurring-saas-multiyear-peak-understated.md) | recurring-saas 多年锁约且年度净贡献为负时 peakCashOut 只算首年，小于自身 cashflow 最低点 | 2026-12-23 |
+| [BUG-194](BUG-194-composite-locked-peak-vs-cashflow-mixed-basis.md) | composite 含未锁子包时 peakCashOut 按实锁口径而 cashflow 仍计入未锁子包，峰值小于自身最低累计 | 2026-12-23 |
+| [BUG-208](BUG-208-mfg-breakdown-unit-surcharge-drift.md) | milestone-mfg breakdown 的「税费与融资」行用单台舍入的 unitSurcharge×qty，breakdown 合计 ≠ revExVat | 2026-12-23 |
+| [BUG-192](BUG-192-weekly-stage-outside-rules-swallowed.md) | 周环比把不在规则内的新阶段（probabilityBps=null）静默吞掉，仍渲染 金额和阶段都没有变化 | 2026-12-23 |
+| [BUG-195](BUG-195-mapped-amount-parser-narrower-than-standard.md) | 数据源映射后的金额解析器不认 1.2E+6 与 1200元：标准路径合法的金额在映射后变空、行失效 | 2026-12-23 |
+| [BUG-196](BUG-196-l1-mid-heading-excerpt-not-literal.md) | L1 段落中间出现 # 标题行时摘录被拼成原文不存在的字符串，整份 L1 证据降为待核实 | 2026-12-23 |
+| [BUG-197](BUG-197-l1-duplicate-opportunity-row-skip.md) | L1 归属按未去重商机行匹配：重复商机 ID 被判匹配到多个商机，整份 L1 被 skipped | 2026-12-23 |
+| [BUG-198](BUG-198-remote-unit-parse-blocks-whole-table.md) | 远端 L0 前 3 行一个金额解析错误就按单位守卫整表跳过（本地同表只坏一行） | 2026-12-23 |
+| [BUG-199](BUG-199-remote-duplicate-extra-header-blocks.md) | 远端 L0 重复额外列表头仍整表跳过，本地同表按 BUG-153 已忽略 | 2026-12-23 |
+| [BUG-200](BUG-200-snapshot-exists-symlink-read-outside.md) | captureSnapshot 的 EEXIST 分支跟随数据目录外符号链接读取并回显快照 count | 2026-12-23 |
+| [BUG-209](BUG-209-foreign-currency-alias-gap.md) | 外币列别名漏识别：金额（万美金/万港元/万新币/万越南盾）被 autoDraft 当人民币万元 | 2026-12-23 |
+| [BUG-210](BUG-210-csv-extra-only-row-unknown-drift.md) | CSV 仅额外列有内容的行被保留为无效商机行，xlsx 同表会跳过 → CSV 多出 unknown | 2026-12-23 |
+| [BUG-211](BUG-211-snapshot-tie-health-reason-lost.md) | deals_health 的 Pipeline 虚高 unknown 不接 snapshot tie 原因：仍说 没有早于当天的快照 | 2026-12-23 |
+| [BUG-212](BUG-212-remote-dup-first-invalid-still-used.md) | 远端 L0 重复 ID 的首行金额坏时，后一行重复仍被采信（本地重复 ID 只取第一行） | 2026-12-23 |
+| [BUG-201](BUG-201-evidence-id-verified-collision.md) | evidenceId 不含 verified：同一 id 在快照与 analyze 核验相反，待核实芯片被路由打开成已核验高亮 | 2026-12-23 |
+| [BUG-207](BUG-207-analyze-fixed-delivery-drops-quote-unknowns.md) | deals_analyze_deal fixed-delivery 丢掉 quote-core 的 unknowns（100% 委托同口径不成立） | 2026-12-23 |
+| [BUG-213](BUG-213-evidence-compat-nested-alias-false.md) | evidenceRouteCompatible 残余假阴性：默认 dataDir 在 workspace 子目录、显式 dataDir 是它的符号链接别名时路由 200 却标 false | 2026-12-23 |
+| [BUG-214](BUG-214-analyze-evidence-404-after-host-restart.md) | Host 重启后持久化 evidenceRouteCompatible:true 的 analyze 证据芯片永久 404（BUG-176 只修了 512 ring） | 2026-12-23 |
+| [BUG-216](BUG-216-analyze-schema-untyped-two-fields.md) | deals_analyze_deal 模型可见 schema 仍有 2 个无 type 字段、数字无上下界：DSH validator 通过的参数会在 execute 里抛范围错 | 2026-12-23 |
+| [BUG-217](BUG-217-analyze-render-drops-evidence-checks.md) | deals_analyze_deal 的 render 文本不输出 evidenceChecks / sources / sha256：BUG-175 只补了结构化 value | 2026-12-23 |
+| [BUG-218](BUG-218-datadir-claim-only-two-tools.md) | DATA-CONTRACT 说 deals_* 返回的数据目录可用于核对，但 overview/health/quote/snapshot 都不返回 dataDir | 2026-12-23 |
+| [BUG-243](BUG-243-overview-chips-miss-weekly-recon-evidence.md) | deals_overview presentationMeta 的 evidenceChips 漏掉周环比/应收对账证据（未达 12 上限也漏） | 2026-12-23 |
+| [BUG-244](BUG-244-analyze-rules-used-but-not-reported.md) | deals_analyze_deal 用了工作区 规则.json，但 sources.read 为空、无 rulesSource/rulesWarnings | 2026-12-23 |
+| [BUG-202](BUG-202-desk-view-request-focus-reverts.md) | 决策研判的一次性 viewRequest 聚焦在 completeViewRequest 后被会话锚点立刻夺回 | 2026-12-23 |
+| [BUG-203](BUG-203-config-rules-draft-lost-on-tab-switch.md) | 配置中心「业务规则口径」Tab 的规则草稿在切 Tab 或关 Hub 后静默清空（BUG-177 同类剩余） | 2026-12-23 |
+| [BUG-204](BUG-204-home-refresh-stuck-loading.md) | 顶栏「重新读取」在 epoch 丢弃 + identity 订阅下永久卡在 loading（按钮 disabled） | 2026-12-23 |
+| [BUG-219](BUG-219-home-quick-ask-draft-lost-on-nav.md) | 首页「快捷追问」输入切到「本周节奏」再回来就清空 | 2026-12-23 |
+| [BUG-220](BUG-220-desk-switcher-drops-session-anchor.md) | 决策研判 switcher 只列前 3 条：会话锚点落在窗口外时 0 个 aria-selected tab，点走后再也回不去 | 2026-12-23 |
+| [BUG-205](BUG-205-desk-gap-null-rendered-zero.md) | 决策研判 / 会话脉冲把缺失缺口显示成 0 万（首页正确显示「缺失」） | 2026-12-23 |
+| [BUG-206](BUG-206-attention-length-false-deal-count.md) | attention.length 被当已发现风险单数：风险单超 5 时客户面显示 5、flaggedDealCount 是 6 | 2026-12-23 |
+| [BUG-215](BUG-215-canvas-truncated-not-consumed.md) | dealsCanvas 8 KiB 裁剪后 meta.truncated 无人消费：50 条 unknowns 被丢 41 条，画布只显示 9 条且无提示 | 2026-12-23 |
+| [BUG-236](BUG-236-gap-coverage-title-duplicated-by-amount.md) | 首页/研判卡「缺口候选」中英双语都重复 byAmount：「缺口候选（按金额）按金额」/「Gap candidate deals (by amount)by amount」 | 2026-12-23 |
+| [BUG-240](BUG-240-client-sandbox-hides-zero-quote.md) | 合法 0 元 / 0 人天报价在客户端沙盒里整块消失（normalizeQuoteCalcInput 用 isPosInt） | 2026-12-23 |
+| [BUG-241](BUG-241-priority-alert-vs-hero-quote-mismatch.md) | 首页 priorityAlerts 与 hero 卡片选出的「最紧急报价」相反（null 毛利报价） | 2026-12-23 |
+| [BUG-242](BUG-242-cockpit-null-margin-shown-zero.md) | cockpit-dock 报价档案把 null 真实毛利率显示成 0.00% | 2026-12-23 |
+| [BUG-221](BUG-221-knownbug-import-alias-unseen.md) | knownBug 经 import alias 改名后 test-architecture 完全看不见，过期 xfail 可静默残留 | 2026-12-23 |
+| [BUG-222](BUG-222-source-digest-skips-any-lib-dir.md) | verification sourceDigest 在任意深度静默跳过名为 lib 的目录：src/lib/extra-source.ts 新增不改变 digest，verify 仍绿 | 2026-12-23 |
+| [BUG-223](BUG-223-module-specifier-comment-before-paren.md) | moduleSpecifiers 漏掉 import/* 注释 */("left-pad")：注释放在 import 与左括号之间时零外部依赖边界被绕过 | 2026-12-23 |
+| [BUG-224](BUG-224-bug-index-marker-removal-disables-check.md) | 删掉 bugs README 的 bug-index 标记后，「活跃 bug 索引只能链接活跃卡」检查静默关闭 | 2026-12-23 |
+| [BUG-225](BUG-225-hygiene-misses-dist-dir.md) | hygiene 不看 _dist：git add -f _dist/force-added.txt 后 hygiene 0 problems、verify 绿 | 2026-12-23 |
+| [BUG-226](BUG-226-agent-note-tilde-fence-required-section.md) | Agent Note 的 required section 可以藏在 ~~~ 围栏里：linesOutsideFences 只认 ``` 开头，缺 ## Decision 也过 | 2026-12-23 |
+| [BUG-227](BUG-227-run-tests-zero-tests-exit-green.md) | run-tests 在 0 个测试时也算绿：glob 不匹配 → health: tests 0/0 … exit 0 | 2026-12-23 |
+| [BUG-228](BUG-228-test-naming-skips-helpers-dir.md) | checkTestNaming 整段跳过 tests/helpers：tests/helpers/untagged.test.ts 无 type 段 verify 绿且会被 node --test 执行 | 2026-12-23 |
+| [BUG-235](BUG-235-deals-agent-sees-cua-run-code.md) | deals agent 模型可见工具含 cua_run_code：只读 preset 工具面契约被违反，harness-smoke 的 forbidden 列表漏掉它 | 2026-12-23 |
+| [BUG-237](BUG-237-page-inspect-help-fixture-count-stale.md) | page-inspect --help / probes/README / 合同测试标题仍说 5 个（差 2 个）或 2 个 fixture，实际 page-states 跑 4 个 | 2026-12-23 |
+| [BUG-238](BUG-238-page-inspect-fixture-data-dir-conflict.md) | page-inspect 同时给 --fixture 和 --data-dir 不报错，静默忽略 --data-dir（exit 0） | 2026-12-23 |
+| [BUG-229](BUG-229-dc06-snapshot-only-write-not-asserted.md) | CONTRACT-TEST-MAP DC-06 把「只写 快照/」记成已断言，实际加写界外文件仍全绿 | 2026-12-23 |
+| [BUG-230](BUG-230-check-full-docs-miss-ledger-refresh.md) | check:full 的文档组成漏掉刚接入的 probe:ledger-refresh（README 还漏 probe:dsh-contract） | 2026-12-23 |
+| [BUG-231](BUG-231-readme-stale-skill-probe-list.md) | README 目录结构表仍写 3/6 个开发技能、2/16 个探针 | 2026-12-23 |
+| [BUG-232](BUG-232-evidence-signature-file-count-stale.md) | EVIDENCE 的 ledgerSignature 覆盖文件数仍是 20，源码已 24 + 快照 + 缓存/L1 | 2026-12-23 |
+| [BUG-233](BUG-233-six-vs-seven-archetype-count.md) | 「6 类商业形态」与 7 个 archetypeId（schema enum）不一致 | 2026-12-23 |
+| [BUG-234](BUG-234-architecture-tree-missing-26-files.md) | ARCHITECTURE「仓库与包结构」树漏 26 个现行源码文件 | 2026-12-23 |
+| [BUG-239](BUG-239-operations-dangling-pending-card-link.md) | OPERATIONS 说英文模式未翻译「见 待落地 卡」，但该卡不存在 | 2026-12-23 |

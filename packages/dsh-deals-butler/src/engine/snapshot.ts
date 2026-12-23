@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseIsoDate } from './dates.ts'
 import { loadTable } from './data.ts'
@@ -234,12 +234,22 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
       let count: number | null = null
       let existingError: string | null = null
       try {
-        const parsed = JSON.parse(await readFile(absolute, 'utf8'))
-        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
-          || parsed.opportunities === null || typeof parsed.opportunities !== 'object' || Array.isArray(parsed.opportunities)) {
-          existingError = '既有快照缺少 opportunities 对象'
+        const lst = await lstat(absolute)
+        if (lst.isSymbolicLink()) {
+          existingError = '既有快照为符号链接，拒绝读取'
         } else {
-          count = Object.keys(parsed.opportunities).length
+          const existingReal = await realpath(absolute)
+          if (!isPathInside(rootReal, existingReal)) {
+            existingError = '既有快照经符号链接指向数据目录之外，拒绝读取'
+          } else {
+            const parsed = JSON.parse(await readFile(existingReal, 'utf8'))
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
+              || parsed.opportunities === null || typeof parsed.opportunities !== 'object' || Array.isArray(parsed.opportunities)) {
+              existingError = '既有快照缺少 opportunities 对象'
+            } else {
+              count = Object.keys(parsed.opportunities).length
+            }
+          }
         }
       } catch (readError) {
         existingError = readError instanceof SyntaxError

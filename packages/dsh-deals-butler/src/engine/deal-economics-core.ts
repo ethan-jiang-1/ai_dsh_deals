@@ -798,18 +798,23 @@ function evalRecurringSaas(
   const initialBillIn = roundedDivBig(annualNetGross, periodsPerYear)
   const m0Net = initialBillIn + BigInt(onboardingFeeCents) - upfrontTotalCost
   const y1EndBeforeFinancing = (acvExVat - acvVarCost - acvSurcharge) + onboardExVat - onboardSurcharge - upfrontTotalCost
-  // The real first-year cash trough is the lower of M0 and year-end, not M0 alone:
-  // annual prepay can cover the upfront cost and still dip by M12 (variable ops + VAT surcharge).
+  // Include later renewal years when annual net contribution is negative so the reported
+  // peak covers the entire locked contract cashflow trough (not only year 1).
+  const multiYearEndBeforeFinancing = effectiveYears >= 2 && annualNetContrib < 0n
+    ? y1EndBeforeFinancing + BigInt(effectiveYears - 1) * annualNetContrib
+    : y1EndBeforeFinancing
+  // The real contract cash trough is the lower of M0 and end-of-horizon, not M0 alone:
+  // annual prepay can cover the upfront cost and still dip by M12+ (variable ops + VAT surcharge).
   const financingDays = billingFrequency === 'annual' ? 90n : 180n
-  const year1Trough = m0Net < y1EndBeforeFinancing ? m0Net : y1EndBeforeFinancing
-  let year1PeakOut = year1Trough < 0n ? -year1Trough : 0n
+  const termTrough = m0Net < multiYearEndBeforeFinancing ? m0Net : multiYearEndBeforeFinancing
+  let year1PeakOut = termTrough < 0n ? -termTrough : 0n
   let financing = capitalCostBig(year1PeakOut, BigInt(base.annualCapitalRateBps), financingDays)
-  // Financing is itself paid inside year 1, so the trough includes it. Find the fixed point
-  // peak = -min(M0, y1EndBeforeFinancing - financing(peak)) instead of using the pre-financing trough.
+  // Financing is itself paid inside the locked term, so the trough includes it. Find the fixed point
+  // peak = -min(M0, multiYearEndBeforeFinancing - financing(peak)) instead of using the pre-financing trough.
   for (let i = 0; i < 64; i++) {
-    const troughWithFinancing = m0Net < y1EndBeforeFinancing - financing
+    const troughWithFinancing = m0Net < multiYearEndBeforeFinancing - financing
       ? m0Net
-      : y1EndBeforeFinancing - financing
+      : multiYearEndBeforeFinancing - financing
     const nextPeak = troughWithFinancing < 0n ? -troughWithFinancing : 0n
     if (nextPeak === year1PeakOut) break
     year1PeakOut = nextPeak
@@ -873,6 +878,7 @@ function evalRecurringSaas(
   if (discountBps > 2000) {
     clauses.push({ key: 'saas.discountCap', severity: 'warn', params: { discountBps } })
   }
+  if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   const breakdown: BreakdownItem[] = [
     { key: 'upfrontCost', amountCents: upfrontTotalCost, shareBps: marginBpsBig(upfrontTotalCost, lockedRev), tone: 'warn' },
@@ -1003,7 +1009,8 @@ function evalTimeMaterial(
   let peakCashOut: bigint
   if (uniformMonths) {
     const monthlyCashOut = roundedDivBig(totalPayrollCash, BigInt(Math.max(1, maxMonths)))
-    peakCashOut = mulDivRoundBig(monthlyCashOut, BigInt(billingCycleDays), 30n)
+    const rawPeak = mulDivRoundBig(monthlyCashOut, BigInt(billingCycleDays), 30n)
+    peakCashOut = rawPeak > totalPayrollCash ? totalPayrollCash : rawPeak
   } else {
     const fullCycleMonths = Math.floor(billingCycleDays / 30)
     const leftoverDays = billingCycleDays % 30
@@ -1062,6 +1069,7 @@ function evalTimeMaterial(
     clauses.push({ key: 'tm.monthlyTimesheet', severity: 'warn', params: { billingCycleDays } })
   }
   clauses.push({ key: 'tm.handoverBuffer', severity: 'warn', params: { idleRateBps } })
+  if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   const breakdown: BreakdownItem[] = [
     { key: 'directPayroll', amountCents: directPayroll, shareBps: marginBpsBig(directPayroll, revExVat), tone: 'brand' },
@@ -1249,11 +1257,12 @@ function evalMilestoneMfg(
   if (scrapRateBps > 300) {
     clauses.push({ key: 'mfg.yieldStandard', severity: 'warn', params: { scrapRateBps } })
   }
+  if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   const breakdown: BreakdownItem[] = [
     { key: 'batchMaterial', amountCents: totalBatchCost, shareBps: marginBpsBig(totalBatchCost, totalRevExVat), tone: 'brand' },
     { key: 'nreCost', amountCents: nreCost, shareBps: marginBpsBig(nreCost, totalRevExVat), tone: 'warn' },
-    { key: 'taxAndFinancing', amountCents: unitSurcharge * qtyBig + nreSurcharge + totalFinancing, shareBps: marginBpsBig(unitSurcharge * qtyBig + nreSurcharge + totalFinancing, totalRevExVat), tone: 'neutral' },
+    { key: 'taxAndFinancing', amountCents: orderSurcharge + nreSurcharge + totalFinancing, shareBps: marginBpsBig(orderSurcharge + nreSurcharge + totalFinancing, totalRevExVat), tone: 'neutral' },
     { key: 'netProfit', amountCents: totalProfit, shareBps: marginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
   ]
 
@@ -1352,8 +1361,10 @@ function evalGeneralFallback(
     ? capitalCostBig(knownCostTotal, BigInt(base.annualCapitalRateBps), BigInt(fundingDays))
     : 0n
 
-  // Anti-self-deception: critical cost unknowns include either explicit flag or any economic unknown
+  // Anti-self-deception: critical cost unknowns include either explicit flag, an unknown
+  // base funding horizon (a sandbox slider trial is NOT verified evidence), or any economic unknown.
   const hasEconomicUnknown = base.hasCriticalCostUnknown
+    || base.knownFundingDays === null
     || fundingDays === null
     || unknowns.some((u) => u.impactsEconomics !== false)
 
@@ -1404,6 +1415,7 @@ function evalGeneralFallback(
     { key: 'general.reconciliationBasis', severity: 'danger' },
     { key: 'general.stopLossExit', severity: 'warn' },
   ]
+  if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   return {
     archetypeId: 'general-fallback',
@@ -1569,6 +1581,8 @@ function evalComposite(
   // Aggregate cashflow buckets derived strictly from real child evaluations
   let stage0Delta = 0n
   let stagePeakCum = 0n
+  let lockedStage0Delta = 0n
+  let lockedStagePeakCum = 0n
   let hasUncertainChild = false
   const childClauses: DealClause[] = []
   const seenChildClauses = new Set<string>()
@@ -1620,6 +1634,10 @@ function evalComposite(
       stage0Delta += childEval.cashflow[0].deltaCents
       const childMin = childEval.cashflow.reduce((acc, m) => (m.cumulativeCents < acc ? m.cumulativeCents : acc), 0n)
       if (childMin < 0n) stagePeakCum += childMin
+      if (locked) {
+        lockedStage0Delta += childEval.cashflow[0].deltaCents
+        if (childMin < 0n) lockedStagePeakCum += childMin
+      }
     }
 
     evaluatedSubs.push({
@@ -1691,12 +1709,15 @@ function evalComposite(
     note: s.lockNote,
   }))
 
-  const peakCashOut = totalPeakCash > 0n ? totalPeakCash : (stagePeakCum < 0n ? -stagePeakCum : 0n)
+  const peakCashOut = hasUnlockedSubPackages
+    ? (lockedPeakCash > 0n ? lockedPeakCash : (lockedStagePeakCum < 0n ? -lockedStagePeakCum : 0n))
+    : (totalPeakCash > 0n ? totalPeakCash : (stagePeakCum < 0n ? -stagePeakCum : 0n))
+  const effectiveStage0Delta = hasUnlockedSubPackages ? lockedStage0Delta : stage0Delta
   const midCum = -peakCashOut
   const endCum = effectiveProfit
   const cashflow: CashflowMilestone[] = [
-    { day: 0, dayLabel: 'T+0', kind: 'initial', deltaCents: stage0Delta, cumulativeCents: stage0Delta },
-    { day: 90, dayLabel: 'T+90d', kind: 'combinedPeak', deltaCents: midCum - stage0Delta, cumulativeCents: midCum },
+    { day: 0, dayLabel: 'T+0', kind: 'initial', deltaCents: effectiveStage0Delta, cumulativeCents: effectiveStage0Delta },
+    { day: 90, dayLabel: 'T+90d', kind: 'combinedPeak', deltaCents: midCum - effectiveStage0Delta, cumulativeCents: midCum },
     { day: 365, dayLabel: hasUnlockedSubPackages ? 'T+1y' : 'T+End', kind: hasUnlockedSubPackages ? 'lockedClose' : 'fullClose', deltaCents: endCum - midCum, cumulativeCents: endCum },
   ]
 
@@ -1708,6 +1729,7 @@ function evalComposite(
     clauses.push({ key: 'composite.separateMilestones', severity: 'danger' })
   }
   clauses.push({ key: 'composite.slaBoundary', severity: 'warn' })
+  if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   return {
     archetypeId: 'composite',
@@ -1716,7 +1738,7 @@ function evalComposite(
     isModified,
     revExVatCents: effectiveRev,
     netProfitCents: effectiveProfit,
-    peakCashOutCents: lockedPeakCash > 0n && hasUnlockedSubPackages ? lockedPeakCash : peakCashOut,
+    peakCashOutCents: peakCashOut,
     primaryMetric: {
       unit: 'bps',
       direction: 'higher-better',

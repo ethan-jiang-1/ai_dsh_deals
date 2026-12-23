@@ -343,6 +343,19 @@ export function renderDealAnalysis(value: any): string {
     }
   }
   lines.push(...unknownsLines(value.unknowns))
+  const checks = Array.isArray(value.evidenceChecks) ? value.evidenceChecks : []
+  if (checks.length > 0) {
+    const failed = checks.filter((item: any) => item.failed > 0)
+    lines.push(`原文校验：${checks.length} 个来源文件，${checks.reduce((sum: any, item: any) => sum + item.checks, 0)} 次核对；${failed.length === 0 ? '全部通过' : `失败 ${failed.reduce((sum: any, item: any) => sum + item.failed, 0)} 次（${failed.map((item: any) => `${item.file}：${item.reasons.join('、')}`).join('；')}）`}`)
+  }
+  lines.push(...rulesLine(value))
+  if (value.sources) {
+    const readWithHash = (value.sources.read ?? [])
+      .filter((item: any) => typeof item?.sha256 === 'string' && item.sha256 !== '')
+      .map((item: any) => `${item.file} sha256=${item.sha256}`)
+    lines.push(sourcesLine(value.sources))
+    if (readWithHash.length > 0) lines.push(`来源指纹：${readWithHash.join('；')}`)
+  }
   lines.push(value.mustNegotiateText)
   return lines.join('\n')
 }

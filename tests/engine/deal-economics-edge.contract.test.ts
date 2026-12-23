@@ -98,7 +98,8 @@ test('BUG-133 composite propagates locked child verdicts and must-negotiate clau
     customer: 'C', asOf: '2026-12-22', unknowns: [], evidence: [],
     composite: { floorMarginBps: 1000, targetMarginBps: 2000, subPackages: [healthyChild('a'), healthyChild('b')] },
   })
-  assert.equal(healthy.verdict, '能接')
+  assert.equal(healthy.verdict, '有条件接')
+  assert.ok(healthy.clauses.length > 0, 'BUG-190: composite.slaBoundary present -> 有条件接')
 })
 
 test('BUG-134 milestone-mfg revenue and surcharge use the whole-order rounding', () => {
@@ -223,7 +224,8 @@ test('BUG-165 time-material peak is the real first-cycle payroll for unequal rol
   ], 2800)
   assert.equal(equal.peakCashOutCents, 6_000_000n)
   assert.equal(equal.timeMaterial?.financingCents, 88_767n)
-  assert.equal(equal.verdict, '能接')
+  assert.equal(equal.verdict, '有条件接')
+  assert.ok(equal.clauses.length > 0, 'BUG-187: time-material clauses present -> 有条件接')
 })
 
 test('BUG-166 trade-epc must-negotiate clauses downgrade 能接; clean deals stay 能接', () => {
@@ -296,8 +298,9 @@ test('BUG-168 general-fallback null knownFundingDays locks 待核实; known days
   assert.equal(unknown.verdict, '待核实')
   assert.equal(unknown.confidence, '缺失')
   assert.equal(unknown.primaryMetric.uncertainUpperBoundOnly, true)
-  assert.equal(make(0).verdict, '能接')
-  assert.equal(make(90).verdict, '能接')
+  assert.equal(make(0).verdict, '有条件接')
+  assert.equal(make(90).verdict, '有条件接')
+  assert.ok(make(0).clauses.length > 0, 'BUG-189: general-fallback clauses present -> 有条件接')
 })
 
 test('BUG-169 recurring-saas financing fixed point covers its own year-1 trough', () => {

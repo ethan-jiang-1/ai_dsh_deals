@@ -27,7 +27,7 @@ export function createSessionDeskView(
   },
 ) {
   const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
-  const { useEffect, useState } = React
+  const { useEffect, useRef, useState } = React
 
   function useFusionState() {
     const [snap, setSnap] = useState(() => store.getSnapshot())
@@ -108,7 +108,7 @@ export function createSessionDeskView(
     return { mode: 'overview', quote: null, deal: null, collection: null }
   }
 
-  function InlineEvidenceViewer({ t, item, asOf, quarter, onClose }: any) {
+  function InlineEvidenceViewer({ t, item, asOf, quarter, scope, onClose }: any) {
     const [state, setState] = useState({ loading: false, data: null as any, error: null as string | null })
     const evidenceId = item?.evidenceId
 
@@ -120,6 +120,7 @@ export function createSessionDeskView(
       params.set('id', String(evidenceId))
       if (asOf) params.set('asOf', String(asOf))
       if (quarter) params.set('quarter', String(quarter))
+      if (scope) params.set('scope', String(scope))
       fetch(`/deals-butler/evidence?${params.toString()}`, {
         method: 'GET',
         cache: 'no-store',
@@ -190,22 +191,32 @@ export function createSessionDeskView(
           : (matter?.anchorId || fusion.focusAnchorId || (canvasEntries[0] ? `canvas:${canvasEntries[0].callId}` : 'overview')))
       const [selectedAnchorId, setSelectedAnchorId] = useState(initialAnchor)
       const [activeEvidence, setActiveEvidence] = useState(null as any)
+      const focusLockedRef = useRef(Boolean(matchedFocusCanvas))
+      const prevAnchorRef = useRef(matter?.anchorId || fusion.focusAnchorId || '')
 
       useEffect(() => {
+        const nextAnchor = !hasSnapshot && canvasEntries[0]
+          ? `canvas:${canvasEntries[0].callId}`
+          : (matter?.anchorId || fusion.focusAnchorId || '')
         if (focusCallId) {
           if (matchedFocusCanvas) {
+            focusLockedRef.current = true
             setSelectedAnchorId(`canvas:${matchedFocusCanvas.callId}`)
             setActiveEvidence(null)
           }
+          prevAnchorRef.current = nextAnchor
           if (typeof props?.completeViewRequest === 'function') {
             try { props.completeViewRequest() } catch { /* noop */ }
           }
           return
         }
-        const nextAnchor = !hasSnapshot && canvasEntries[0]
-          ? `canvas:${canvasEntries[0].callId}`
-          : (matter?.anchorId || fusion.focusAnchorId)
+        // Keep the consumed viewRequest canvas focused until the session anchor
+        // actually changes (BUG-202); clearing viewRequest must not revert it.
+        const anchorChanged = Boolean(nextAnchor && nextAnchor !== prevAnchorRef.current)
+        prevAnchorRef.current = nextAnchor
+        if (focusLockedRef.current && !anchorChanged) return
         if (nextAnchor && nextAnchor !== selectedAnchorId) {
+          focusLockedRef.current = false
           setSelectedAnchorId(nextAnchor)
           setActiveEvidence(null)
         }
@@ -245,10 +256,12 @@ export function createSessionDeskView(
 
       const quotes: any[] = Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
       const attention: any[] = Array.isArray(snapshot?.health?.attention) ? snapshot.health.attention : []
+      const flaggedDealCount = typeof snapshot?.health?.flaggedDealCount === 'number' ? snapshot.health.flaggedDealCount : attention.length
       const unverified: any[] = Array.isArray(snapshot?.health?.needsVerification) ? snapshot.health.needsVerification : []
       const collections: any[] = Array.isArray(snapshot?.overview?.collections?.items) ? snapshot.overview.collections.items : []
       const overdueCols = collections.filter((item) => item?.overdue === true)
       const figures = snapshot?.overview?.figures ?? {}
+      const moneyOrMissing = (cents: any) => (cents === null || cents === undefined ? t('confidence.missing') : formatWanFromCents(cents))
       const resolved = resolveDeskTarget(snapshot, selectedAnchorId)
 
       const switchItems: Array<{ id: string; label: string; kind: string }> = [
@@ -258,8 +271,25 @@ export function createSessionDeskView(
         ...attention.slice(0, 3).map((d) => ({ id: String(d.opportunityId), label: `${d.customer || d.name || d.opportunityId}`, kind: 'deal' })),
         ...overdueCols.slice(0, 2).map((c) => ({ id: String(c.contractId), label: `${c.customer || c.contractId} · ${t('overdue')}`, kind: 'collection' })),
       ]
+      // Always keep the active/session anchor in the switcher so exactly one tab
+      // carries aria-selected="true" and users can return to it after navigating (BUG-220).
+      if (selectedAnchorId && selectedAnchorId !== 'overview' && !switchItems.some((item) => item.id === selectedAnchorId)) {
+        const allOpps: any[] = Array.isArray(snapshot?.health?.opportunities) ? snapshot.health.opportunities : []
+        const extraQuote = quotes.find((q) => String(q.quoteId) === selectedAnchorId)
+        const extraDeal = allOpps.find((d) => String(d.opportunityId) === selectedAnchorId)
+        const extraCol = overdueCols.find((c) => String(c.contractId) === selectedAnchorId)
+          ?? collections.find((c) => String(c.contractId) === selectedAnchorId)
+        if (extraQuote) {
+          switchItems.push({ id: String(extraQuote.quoteId), label: `${extraQuote.customer || extraQuote.project || extraQuote.quoteId} · ${extraQuote.quoteId}`, kind: 'quote' })
+        } else if (extraDeal) {
+          switchItems.push({ id: String(extraDeal.opportunityId), label: `${extraDeal.customer || extraDeal.name || extraDeal.opportunityId}`, kind: 'deal' })
+        } else if (extraCol) {
+          switchItems.push({ id: String(extraCol.contractId), label: `${extraCol.customer || extraCol.contractId} · ${t('overdue')}`, kind: 'collection' })
+        }
+      }
 
       const pickAnchor = (id: string) => {
+        focusLockedRef.current = false
         setSelectedAnchorId(id)
         setActiveEvidence(null)
       }
@@ -276,17 +306,17 @@ export function createSessionDeskView(
           h('div', { className: 'dbt-desk-kpi-grid dbt-tabular' },
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, t('figures.gap')),
-              h('strong', { className: `dbt-desk-kpi-val${(figures.gapCents ?? 0) > 0 ? ' is-danger' : ''}` }, formatWanFromCents(figures.gapCents ?? 0)),
-              h('span', { className: 'dbt-desk-kpi-meta' }, `${t('figures.target')} ${formatWanFromCents(figures.targetCents ?? 0)}`),
+              h('strong', { className: `dbt-desk-kpi-val${typeof figures.gapCents === 'number' && figures.gapCents > 0 ? ' is-danger' : ''}` }, moneyOrMissing(figures.gapCents)),
+              h('span', { className: 'dbt-desk-kpi-meta' }, `${t('figures.target')} ${moneyOrMissing(figures.targetCents)}`),
             ),
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, t('figures.signed')),
-              h('strong', { className: 'dbt-desk-kpi-val' }, formatWanFromCents(figures.signedCents ?? 0)),
-              h('span', { className: 'dbt-desk-kpi-meta' }, `${t('figures.highConfidence')} ${formatWanFromCents(figures.highConfidenceCents ?? 0)}`),
+              h('strong', { className: 'dbt-desk-kpi-val' }, moneyOrMissing(figures.signedCents)),
+              h('span', { className: 'dbt-desk-kpi-meta' }, `${t('figures.highConfidence')} ${moneyOrMissing(figures.highConfidenceCents)}`),
             ),
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, t('fusionPulseDanger')),
-              h('strong', { className: `dbt-desk-kpi-val${attention.length > 0 ? ' is-warn' : ''}` }, String(attention.length)),
+              h('strong', { className: `dbt-desk-kpi-val${flaggedDealCount > 0 ? ' is-warn' : ''}` }, String(flaggedDealCount)),
               h('span', { className: 'dbt-desk-kpi-meta' }, `${unverified.length} ${t('needsVerification')}`),
             ),
             h('div', { className: 'dbt-desk-kpi' },
@@ -323,7 +353,6 @@ export function createSessionDeskView(
             h('div', { className: 'dbt-desk-card' },
               h('div', { className: 'dbt-desk-card-head' },
                 h('h3', null, t('coverageTitle')),
-                h('span', { className: 'dbt-tv-meta' }, t('byAmount')),
               ),
               gapDeals.length === 0
                 ? h('p', { className: 'dbt-detail-note' }, '—')
@@ -633,6 +662,7 @@ export function createSessionDeskView(
               item: activeEvidence,
               asOf: snapshot?.asOf ?? activeCanvas?.asOf ?? '',
               quarter: snapshot?.quarter ?? '',
+              scope: activeCanvas && typeof deps.DealCanvasPanel === 'function' ? 'session' : undefined,
               onClose: () => setActiveEvidence(null),
             }) : null,
           ),

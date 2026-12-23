@@ -218,9 +218,9 @@ function stageProbability(rules: any, stage: any) {
   return Object.hasOwn(rules.stageProbabilitiesBps, stage) ? rules.stageProbabilitiesBps[stage] : undefined
 }
 
-async function evaluatePipelineInflation({ opportunity, snapshot, rules, opportunitiesTable, checker }: any) {
+async function evaluatePipelineInflation({ opportunity, snapshot, snapshotReason, rules, opportunitiesTable, checker }: any) {
   if (snapshot === null) {
-    return risk('pipelineInflation', '待核实', '没有早于当天的快照，无法判断金额上涨是否伴随阶段推进。', { confidence: '缺失' })
+    return risk('pipelineInflation', '待核实', snapshotReason || '没有早于当天的快照，无法判断金额上涨是否伴随阶段推进。', { confidence: '缺失' })
   }
   const previous = snapshot.entries[opportunity.id]
   if (previous === undefined) {
@@ -305,6 +305,7 @@ export async function computeHealth(context: any, options: any) {
   const { opportunities, interactions, signals } = context.tables
   const checker = options.checker
   const snapshot = options.snapshot ?? null
+  const snapshotReason = options.snapshotReason ?? null
   const unknowns = []
 
   const interactionsParsed = interactions.status === 'read'
@@ -343,7 +344,7 @@ export async function computeHealth(context: any, options: any) {
   }
 
   if (snapshot === null) {
-    unknowns.push(unknown('Pipeline 虚高', '没有早于当天的快照，无法比较金额与阶段变化', '每周记录一份快照'))
+    unknowns.push(unknown('Pipeline 虚高', snapshotReason || '没有早于当天的快照，无法比较金额与阶段变化', '每周记录一份快照'))
   } else if (opportunities.status !== 'read') {
     // Already reported through the missing opportunity table.
   }
@@ -386,7 +387,7 @@ export async function computeHealth(context: any, options: any) {
       detailPrefix: '出现关键人失联信号',
     }))
     risks.push(await evaluatePromiseBubble({ opportunity, signals: signalsParsed, malformedSignals, signalsRead: signals.status === 'read', checker, rules, asOf }))
-    risks.push(await evaluatePipelineInflation({ opportunity, snapshot, rules, opportunitiesTable: opportunities, checker }))
+    risks.push(await evaluatePipelineInflation({ opportunity, snapshot, snapshotReason, rules, opportunitiesTable: opportunities, checker }))
     risks.push(evaluateDecisionChain({ opportunity, opportunitiesTable: opportunities }))
     const health = healthLabel(risks, rules)
     evaluated.push({
@@ -516,11 +517,12 @@ export async function runHealth(rootDir: any, options: any = {}) {
       skipped: [...context.sources.skipped, ...l1.sources.skipped],
     },
   }
-  const { snapshot, skipped } = await latestSnapshotBefore(rootDir, asOf)
+  const { snapshot, skipped, reason: snapshotReason } = await latestSnapshotBefore(rootDir, asOf)
   const checker = createEvidenceChecker(rootDir)
   const result = await computeHealth(mergedContext, {
     asOf,
     snapshot,
+    ...(snapshotReason === undefined ? {} : { snapshotReason }),
     checker,
     opportunityId: options.opportunityId,
   })

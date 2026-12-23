@@ -82,36 +82,64 @@ packages/dsh-deals-butler/
     host/index.ts          Host 插件：/deals-butler/snapshot 与 /deals-butler/evidence
     host/entry-bootstrap.ts  启动 URL 的跨站 token 入口同源 bootstrap（webserver/request）
     client/
-      index.ts             首页 React 面板 + 侧栏入口 + 插件导出
-      cockpit-seams.ts     Seam #1–#5 纯零依赖契约与安全/预设构建器
-      cockpit-dock.ts      左下图标直达坞、动态只读锁、快捷菜单、伴读台、决策研判与配置中心挂载、瘦身 Settings 页与可选服务
-      config-hub-view.ts   独立壳全幅「资料与配置中心」（常用资料接入 / 已读账本与来源 / 业务规则口径 / 高级与 AI 代配）
-      session-desk-view.ts 独立壳 conversation.view「决策研判」（总览/报价/商机/回款 + 原地证据）
+      index.ts               首页 React 面板 + 侧栏入口 + 插件导出
+      cockpit-seams.ts       Seam #1–#5 纯零依赖契约与安全/预设构建器
+      cockpit-dock.ts        左下图标直达坞、动态只读锁、快捷菜单、伴读台、决策研判与配置中心挂载
+      config-bay-view.ts     高级与 AI 代配舱（Layer 3）
+      config-hub-view.ts     独立壳全幅「资料与配置中心」（4 Tab）
+      connector-intake-view.ts 常用资料接入网格（Layer 2）
+      connector-model.ts     连接器状态机、草稿与可选远端 RPC 模型
+      customization-view.ts  业务规则口径与已读血缘工作室
+      deal-canvas-view.ts    单型经济研判画布（0ms BigInt 重算）
+      evidence-workbench.ts  右侧证据停靠工作台与原文预览
+      globals.d.ts           浏览器全局声明
+      helpers.ts             格式化与本地化辅助
+      locales.ts             EN/ZH 双语词典
+      sandbox-view.ts        报价试算沙盒面板
+      session-bridge.ts      会话桥接与周报节奏视图
+      session-desk-view.ts   独立壳 conversation.view「决策研判」（四态 + 原地证据）
+      session-fusion.ts      会话活动、快捷追问条与融合状态 store
+      styles.ts              全局 --dbt-* CSS 令牌与样式
+      toolview.ts            工具调用卡片渲染（tool.call.toolview）
     tools/
-      index.ts             preset 工具插件入口
-      tooling.ts           工具定义与参数校验
-      render.ts            工具模型可见文本
+      index.ts               preset 工具插件入口
+      analyze-schema.ts      deals_analyze_deal 嵌套载荷 JSON schema
+      presentation-meta.ts   有界 presentationMeta 构建器
+      tooling.ts             工具定义、守卫挂载与参数校验
+      render.ts              工具模型可见文本
     engine/
-      csv.ts               无依赖 CSV 解析
-      xlsx.ts              无外部依赖的受限 xlsx 读取器
-      dates.ts             日期/季度
-      values.ts            是否/文本解析
-      money.ts             整数分/基点运算与格式化
-      rules.ts             默认规则与 规则.json 合并
-      table-specs.ts       L0 表头契约
-      data.ts              读表、输入哈希、来源清单
-      safe-path.ts         工作区内路径、真实路径与符号链接 containment
-      records.ts           商机/互动/信号行解析
-      evidence.ts          证据对象 + 原文摘录校验 + 安全源读取
-      l1.ts                L1 本地导出只读扫描与关键词派生
-      evidence-view.ts     证据原文读取（文档/表格行/快照条目）
-      snapshot.ts          周快照读取与唯一本地文件写入口
-      overview.ts          M1
-      health.ts            M2
-      quote.ts             M5
-      risks.ts             M2 风险类别登记表
-      scan.ts              数据可用性
-      home.ts              首页三问聚合
+      connector-mapping.ts   异构表映射、10,000× 单位守卫、别名与冲突仲裁
+      csv.ts                 无依赖 CSV 解析
+      data-dir.ts            默认数据目录与工作区绑定唯一 owner
+      data.ts                读表、输入哈希、来源清单与混合配置加载
+      dates.ts               日期/季度
+      deal-canvas-core.ts    8 KiB 有界画布投影与折叠
+      deal-economics-core.ts 6 类叶子单型 + composite（7 个 archetypeId）经济算子
+      deal-finance-core.ts   税率、附加税与资金成本 BigInt 纯数学
+      evidence-view.ts       证据原文读取（文档/表格行/快照条目）
+      evidence.ts            证据对象 + 原文摘录校验 + 安全源读取
+      guard-policy.ts        双层默认拒绝只读守卫与 overlay YAML 生成
+      health.ts              M2
+      home.ts                首页三问聚合与 crossBrief
+      l1.ts                  L1 本地导出只读扫描与关键词派生
+      ledger-signature.ts    16 位 SHA-256 账本内容指纹
+      money.ts               整数分/基点运算与格式化
+      overview.ts            M1
+      quote-core.ts          报价成本/求解器/沙盒纯 BigInt 内核
+      quote.ts               M5
+      records.ts             商机/互动/信号行解析与 dedupeById
+      remote-cache.ts        远端 L0/L1 只读缓存消费器
+      risks.ts               M2 风险类别登记表
+      rules-core.ts          规则默认值、上下界与增量导出纯逻辑
+      rules.ts               默认规则与 规则.json 合并
+      safe-path.ts           工作区内路径、真实路径与符号链接 containment
+      scan.ts                数据可用性
+      session-evidence.ts    进程内会话级证据索引
+      session-matter-core.ts 会话事项折叠与 Paste-to-Anchor 预演
+      snapshot.ts            周快照读取与唯一本地文件写入口
+      table-specs.ts         L0 表头契约
+      values.ts              是否/文本解析
+      xlsx.ts                无外部依赖的受限 xlsx 读取器
   locale/                  Plugin Manager 元数据
   icon.svg
   README.md
@@ -161,7 +189,7 @@ runtime/                    本地运行残留（gitignored；仅 README）
 | 混合账本映射、别名、冲突仲裁、SWR 与 L1 封顶 | `autoDraftColumnMapping` / `dryRunMappingRows` / `parseMappingJson` / `applyConfirmedMappingDeterministic` / `resolveEntityAlias` / `arbitrateL0Conflict` / `evaluateSourceFreshnessAndSwr` / `enforceL1FetchCaps`（`src/engine/connector-mapping.ts`）、`loadHybridIntakeConfig`（`src/engine/data.ts`）、`loadRemoteCache` / `readRemoteCachedEvidence`（`src/engine/remote-cache.ts`） | `src/engine/data.ts`（异构 `商机表` 读表）、`src/engine/scan.ts`、`src/engine/health.ts`、`src/engine/l1.ts`、`src/engine/home.ts`、`src/engine/evidence-view.ts`、`src/host/index.ts`、`src/client/connector-model.ts`（含 `remote.pluginManager`/`remote.connectors`/`remote.mcpManager`/`remote.connectorAccounts` 实接 RPC 与缺服务降级）、`src/client/config-bay-view.ts`、`src/client/toolview.ts` |
 | 账本内容指纹 | `computeLedgerSignature`（`src/engine/ledger-signature.ts`） | `src/host/index.ts`（`/deals-butler/snapshot`）、`src/tools/presentation-meta.ts` |
 | 会话事项折叠、Paste-to-Anchor 预演与活动汇总 | `parseWanToCents` / `buildAnchorOptions` / `detectPasteAnchors` / `previewPastedQuote` / `foldDealsMatterEvent` / `isSessionDrifted` / `summarizeSessionActivity`（`src/engine/session-matter-core.ts`） | `src/host/index.ts`（`dealsMatter` 投影）、`src/client/session-fusion.ts`（`HomeActivityBar` 与 `sidebar.panellist.trailing` 跨出口同源计数） |
-| 6 类单型经济算子与有界会话画布投影 | `stripVatBig` / `capitalCostBig`（`src/engine/deal-finance-core.ts`）、`evaluateDealEconomics`（`src/engine/deal-economics-core.ts`）、`serializeBoundedCanvasMeta` / `foldDealsCanvasEvent`（`src/engine/deal-canvas-core.ts`） | `src/tools/tooling.ts`（`deals_analyze_deal`）、`src/tools/presentation-meta.ts`、`src/host/index.ts`（`dealsCanvas` 投影 `summary: false`）、`src/client/deal-canvas-view.ts`（ToolView 与 `deals-session-desk` 双语 0ms 重算） |
+| 6 类叶子单型 + `composite`（7 个 `archetypeId`）经济算子与有界会话画布投影 | `stripVatBig` / `capitalCostBig`（`src/engine/deal-finance-core.ts`）、`evaluateDealEconomics`（`src/engine/deal-economics-core.ts`）、`serializeBoundedCanvasMeta` / `foldDealsCanvasEvent`（`src/engine/deal-canvas-core.ts`） | `src/tools/tooling.ts`（`deals_analyze_deal`）、`src/tools/presentation-meta.ts`、`src/host/index.ts`（`dealsCanvas` 投影 `summary: false`）、`src/client/deal-canvas-view.ts`（ToolView 与 `deals-session-desk` 双语 0ms 重算） |
 
 新增出口时：先复用 owner helper；无法复用的，加一条跨出口等价断言（读=写、引擎=证据、抽屉=首屏）并在本表登记。首个例子见 [same-fact.contract.test.ts](../../tests/engine/same-fact.contract.test.ts)（快照写/读与 health 对同一重复商机的金额/阶段一致）。评审看到同一事实的第二个推导处，就要求复用或引用。
 
@@ -172,7 +200,7 @@ runtime/                    本地运行残留（gitignored；仅 README）
 3. **每条风险要原文。** 只有通过原文摘录校验的证据才能把风险标为已发现；给不出证据的只能标待核实。见 [EVIDENCE.md](EVIDENCE.md)。
 4. **对外动作停在判断。** V0.1 不生成对外报价/邮件/投标文件，不自动创建 schedule。节奏或定时任务只在用户明确要求时才设置。
 
-> **读范围注：** 只在“生意管家”preset 内有效：`deals-tools` 采用**可见性 + 执行期双层防线**——通过 `ctx.tools.restrict`（在 `tools/change` 刷新）隐藏未列入只读白名单的继承工具（如 `mcp-resources` 或全局 MCP），再由同步 `ctx.tools.guard`（支持 `readonly-guard-policy.json` 热读，经 `confineToDirectorySync` 约束目录与文件符号链接及相对 `dataDir`，损坏即 fail-closed）把通用 `read`/`glob`/`grep`/`read_image` 限在当前会话工作区并单调默认拒绝写工具、写动作动词（含 +20 副作用动词、`add`、前缀与紧凑无分隔形式）、`load_tools` 越权批请求、fail-closed `toolCatalogHashes`（按 DSH `exec.definition ?? exec.tool ?? ctx.tools.get(name, agent)` 校验）及未登记 `sessionConnectorScopes` 会话。`generateCordisOverlayYaml` 与 `tools/export-overlay.ts` 默认发出 `@deepseek-ai/dsh-mcp-client`（`maxInstructionBytes: 1` 阻断所有非空远端 `serverInfo.instructions` 注入；`--mcp-row-mode manager-server` 为带告警的可选项）；隔离 AI 配置助手使用闭集 `AI_CONFIG_CONCIERGE_ALLOWLIST`；`deals_*` 的 `dataDir` 另有工作区校验。普通 harness 会话没有这条守卫。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
+> **读范围注：** 只在“生意管家”preset 内有效：`deals-tools` 采用**可见性 + 执行期双层防线**——通过 `ctx.tools.restrict`（在 `agent/created` 限制继承工具）隐藏未列入只读白名单的继承工具（如 `mcp-resources` 或全局 MCP），再由同步 `ctx.tools.guard`（支持 `readonly-guard-policy.json` 热读，经 `confineToDirectorySync` 约束目录与文件符号链接及相对 `dataDir`，损坏即 fail-closed）把通用 `read`/`glob`/`grep`/`read_image` 限在当前会话工作区并单调默认拒绝写工具、写动作动词（含 +20 副作用动词、`add`、前缀与紧凑无分隔形式）、`load_tools` 越权批请求、fail-closed `toolCatalogHashes`（按 DSH `exec.definition ?? exec.tool ?? ctx.tools.get(name, agent)` 校验）及未登记 `sessionConnectorScopes` 会话。**平台边界（BUG-235）：** DSH `0.3.0-rc.4` 的 `dsh-cua` 在 darwin/win32 直接把 `cua_run_code` 注册到 agent 自有 scope（`tools.restrict` 按契约只裁 inherited，无法隐藏自有注册），但执行期守卫无条件拒绝它（`harness-smoke.ts` 同步校验）。`generateCordisOverlayYaml` 与 `tools/export-overlay.ts` 默认发出 `@deepseek-ai/dsh-mcp-client`（`maxInstructionBytes: 1` 阻断所有非空远端 `serverInfo.instructions` 注入；`--mcp-row-mode manager-server` 为带告警的可选项）；隔离 AI 配置助手使用闭集 `AI_CONFIG_CONCIERGE_ALLOWLIST`；`deals_*` 的 `dataDir` 另有工作区校验。普通 harness 会话没有这条守卫。见 [OPERATIONS.md](../operations/OPERATIONS.md#隐私权限与边界)。
 
 ## 为什么首页先用 Host 路由
 

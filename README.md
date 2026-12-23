@@ -73,7 +73,7 @@ pnpm install                 # 首次运行：TypeScript 编译器、YAML、Reac
 pnpm typecheck               # 全部 TS 源的类型检查
 pnpm build                   # 编译插件与探针到 gitignored lib/
 pnpm check                   # typecheck + test + verify + gate-negative 的快速静态门禁
-pnpm check:full              # check + 真 harness/page/page:states/v2/overlay/schedule + staged TGZ 的完整首跑门禁
+pnpm check:full              # check + probe:dsh-contract/harness/page/page:states/v2/overlay/schedule/ledger-refresh + staged TGZ 的完整首跑门禁
 pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset + 真实 deals agent 工具可见性（需要已安装 DSH）
 pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面渲染探针（需要 DSH 与 Chrome）
 pnpm probe:page --url '<URL>'  # 对已启动的实际 URL 做启动页验证（不另起 harness；需要 Chrome）
@@ -83,7 +83,7 @@ pnpm bug:new ...             # 建缺陷卡（自动取号、写 source、更新
 pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 ```
 
-完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify`、`pnpm check` 不能替代真安装与真页面观察；`pnpm check:full` 还会跑真实 harness/page/page:states/v2/overlay/schedule 与 staged TGZ，CI 也跑这一条。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。
+完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify`、`pnpm check` 不能替代真安装与真页面观察；`pnpm check:full` 还会跑 `probe:dsh-contract`、`probe:harness`、`probe:page`、`probe:page:states`、`probe:v2`、`probe:overlay`、`probe:schedule`、`probe:ledger-refresh` 与 staged TGZ，CI 也跑这一条。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。
 
 ## 为什么是这个结构
 
@@ -113,10 +113,10 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 | `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
 | `checks/` | 质量门禁：布局、YAML patch、bundle/preset、skills、链接、notes、backlog、被跟踪文件卫生 |
 | `tests/` | keyless 回归：引擎/工具/Host/client/checks |
-| `probes/` | 运行态探针：`harness-smoke.ts`、`page-smoke.ts` 与 `harness-preset-probe/` |
+| `probes/` | 运行态探针与辅助脚本（16 个 `.ts`，含 `harness-preset-probe/` 与 `schedule-probe/`；清单见 [`probes/README.md`](probes/README.md)） |
 | `tools/` | 独立 harness 启动与终端演示 |
 | `runtime/` | 运行残留（harness `DSH_HOME`、日志），gitignored |
-| `.agents/skills/` | 开发侧技能（`deals-issue-landing`、`deals-bug-fix`、`deals-gates`），和业务 preset 技能隔离 |
+| `.agents/skills/` | 开发侧技能（`deals-bug-fix`、`deals-bug-hunt`、`deals-gates`、`deals-issue-landing`、`deals-run`、`deals-tdd-bdd`），和业务 preset 技能隔离 |
 
 插件包内的职责见 [packages/dsh-deals-butler/README.md](packages/dsh-deals-butler/README.md)。
 

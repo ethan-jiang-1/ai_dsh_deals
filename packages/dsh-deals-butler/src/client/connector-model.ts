@@ -173,6 +173,16 @@ export interface AdvancedConfigDraft {
   mcpCred: string
 }
 
+/** In-progress RulesStudio form draft. Kept in the connector store so switching
+ * ConfigHub tabs or closing the Hub cannot drop edits (BUG-203). */
+export interface RulesConfigDraft {
+  thresholdPct: string
+  floorPct: string
+  targetPct: string
+  edited: boolean
+  loaded: { threshold: string; floor: string; target: string }
+}
+
 export interface ConnectorOverlayState {
   activeView: OverlayView
   hubTab: ConfigHubTab
@@ -189,6 +199,7 @@ export interface ConnectorOverlayState {
   aiMessages: AiConciergeMessage[]
   aiSecretError: string | null
   advancedDraft: AdvancedConfigDraft
+  rulesDraft: RulesConfigDraft | null
   pendingProposal: AiProposalCard | null
   lastDryRunRows: DryRunVerificationRow[]
   undoStack: UndoStackEntry[]
@@ -354,6 +365,7 @@ function initialState(): ConnectorOverlayState {
     ],
     aiSecretError: null,
     advancedDraft: { aiInput: '', mcpName: '', mcpUrl: '', mcpCred: '' },
+    rulesDraft: null,
     pendingProposal: {
       id: 'prop-yonyou-ro',
       serverName: 'yonyou_fin',
@@ -1493,6 +1505,10 @@ export function createConnectorOverlayStore(fusionStore: any) {
     },
     setAdvancedDraft(patch: Partial<AdvancedConfigDraft>) {
       state = { ...state, advancedDraft: { ...state.advancedDraft, ...patch } }
+      emit()
+    },
+    setRulesDraft(draft: RulesConfigDraft | null) {
+      state = { ...state, rulesDraft: draft }
       emit()
     },
     returnFromConfigHub(fallbackPanelId = 'deals') {

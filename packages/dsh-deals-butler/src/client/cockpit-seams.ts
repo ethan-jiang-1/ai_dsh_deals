@@ -205,8 +205,7 @@ export function normalizeQuoteCalcInput(quote: any, _effectiveRules?: any): Quot
   const raw = quote?.inputs
   if (!raw || typeof raw !== 'object') return null
   const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
-  const isPosInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
-  if (!isPosInt(raw.quoteAmountCents) || !isPosInt(raw.personDaysHundredths)) return null
+  if (!isNonNegInt(raw.quoteAmountCents) || !isNonNegInt(raw.personDaysHundredths)) return null
   if (
     !isNonNegInt(raw.vatRateBps)
     || !isNonNegInt(raw.directCostCents)
@@ -404,9 +403,10 @@ export function buildHeroDecisionCards(
   // 1. Most urgent below-floor quote
   const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
   const rankedQuotes = [...quotes].sort((a, b) => {
+    const rank = (v: string) => (v === '不能接' ? 0 : v === '有条件接' ? 1 : 2)
     const am = typeof a?.trueMarginBps === 'number' ? a.trueMarginBps : Number(a?.costs?.grossMarginBps ?? 999999)
     const bm = typeof b?.trueMarginBps === 'number' ? b.trueMarginBps : Number(b?.costs?.grossMarginBps ?? 999999)
-    return am - bm
+    return rank(a?.verdict) - rank(b?.verdict) || am - bm || String(a?.quoteId ?? '').localeCompare(String(b?.quoteId ?? ''))
   })
   const topQuote = rankedQuotes[0]
   if (topQuote?.quoteId) {

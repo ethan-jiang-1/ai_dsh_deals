@@ -242,7 +242,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     for (let index = 0; index < parsed.headers.length; index += 1) {
       rawFields[parsed.headers[index]] = record.values[index] ?? ''
     }
-    if (Object.values(rawFields).every((value) => String(value).trim() === '')) continue
+    if ([...relevantHeaders].every((header) => String(rawFields[header] ?? '').trim() === '')) continue
     const fields: Record<string, string> = {}
     if (activeMapping !== null) {
       const mapped = applyConfirmedMappingDeterministic(activeMapping, [rawFields]).rows[0]

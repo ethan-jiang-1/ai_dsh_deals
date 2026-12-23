@@ -54,13 +54,17 @@ const parsed = parseArgs({
 })
 
 if (parsed.values.help === true) {
-  console.log('用法：node probes/page-inspect.ts [--fixture <demo|empty-dir|missing-dir|missing-opportunities|missing-quotes> | --data-dir <dir> | --url <url>] [--demo] [--expand-all] [--expect <text>]... [--reject <text>]... [--offline-refresh] [--expect-after <text>]... [--screenshot-dir <dir>] [--json]')
+  console.log('用法：node probes/page-inspect.ts [--fixture <demo|empty-dir|missing-dir|missing-opportunities|missing-quotes|imperfect-reality> | --data-dir <dir> | --url <url>] [--demo] [--expand-all] [--expect <text>]... [--reject <text>]... [--offline-refresh] [--expect-after <text>]... [--screenshot-dir <dir>] [--json]')
   process.exit(0)
 }
 
 const values = parsed.values
 if (values.url !== undefined && (values.fixture !== undefined || values['data-dir'] !== undefined || values.demo === true)) {
   console.error('--url 不能和 --fixture/--data-dir/--demo 同时使用')
+  process.exit(2)
+}
+if (values.fixture !== undefined && values['data-dir'] !== undefined) {
+  console.error('--fixture 不能和 --data-dir 同时使用')
   process.exit(2)
 }
 if (values['expect-after'] !== undefined || values['reject-after'] !== undefined) {

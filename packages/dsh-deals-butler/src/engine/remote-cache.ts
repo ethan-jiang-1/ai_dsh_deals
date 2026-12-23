@@ -426,17 +426,25 @@ export async function loadRemoteCache(
       parsedCsv = null
     }
 
-    if (parsedCsv && parsedCsv.headers.length > 0) {
-      const duplicateHeaders = parsedCsv.headers.filter((h: string, i: number, all: string[]) => all.indexOf(h) !== i)
-      if (duplicateHeaders.length > 0) {
-        skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `远端商机表表头重复：${[...new Set(duplicateHeaders)].join('、')}，已整表跳过` })
-        parsedCsv = null
-      }
-    }
     if (parsedCsv && parsedCsv.headers.length === 0) {
       skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: '远端商机表为空或没有表头，已跳过' })
     }
     if (parsedCsv && parsedCsv.headers.length > 0) {
+      const hybrid = await loadHybridIntakeConfig(rootDir)
+      let activeMapping: DataSourceMappingSpec | null = null
+      const standardCols = ['商机ID', '商机名称', '客户', '金额', '阶段']
+      const extraMappedCols = hybrid.mapping
+        ? Object.values(hybrid.mapping.fields)
+          .map((f) => f?.sourceColumn)
+          .filter((col): col is string => typeof col === 'string' && col !== '')
+        : []
+      const relevantHeaders = new Set<string>([...standardCols, ...extraMappedCols])
+      const duplicateHeaders = parsedCsv.headers.filter((h: string, i: number, all: string[]) => all.indexOf(h) !== i && relevantHeaders.has(h))
+      if (duplicateHeaders.length > 0) {
+        skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `远端商机表表头重复：${[...new Set(duplicateHeaders)].join('、')}，已整表跳过` })
+        parsedCsv = null
+      }
+      if (parsedCsv) {
       const swr = evaluateSourceFreshnessAndSwr(
         [{ id: meta.sourceId, plane: 'hybrid-ledger', lastSyncAt: fetchedAt, error: null }],
         { offline: false },
@@ -451,17 +459,14 @@ export async function loadRemoteCache(
         file: REMOTE_CACHE_L0_TABLE,
       })
 
-      const hybrid = await loadHybridIntakeConfig(rootDir)
-      let activeMapping: DataSourceMappingSpec | null = null
-      const standardCols = ['商机ID', '商机名称', '客户', '金额', '阶段']
-      const hasStandard = standardCols.every((c) => parsedCsv.headers.includes(c))
+      const hasStandard = standardCols.every((c) => parsedCsv!.headers.includes(c))
       // Match data.ts precedence: apply hybrid.mapping whenever all 5 core mapped columns exist
       // so unit:'wan' is never silently misread as yuan on standard-named headers.
       if (hybrid.mapping !== null) {
         const coreKeys: Array<keyof DataSourceMappingSpec['fields']> = ['id', 'name', 'customer', 'amount', 'stage']
         if (coreKeys.every((k) => {
           const col = hybrid.mapping!.fields[k]?.sourceColumn
-          return typeof col === 'string' && parsedCsv.headers.includes(col)
+          return typeof col === 'string' && parsedCsv!.headers.includes(col)
         })) {
           activeMapping = hybrid.mapping
         }
@@ -481,9 +486,9 @@ export async function loadRemoteCache(
             sampleRows.push(rawFields)
           }
           const dryRun = dryRunMappingRows(activeMapping, sampleRows)
-          if (!dryRun.ok) {
+          if (!dryRun.ok && dryRun.unitAlert?.code === 'UNIT_MISMATCH_10000X') {
             unitBlocked = true
-            skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `单位守卫拦截：${dryRun.unitAlert?.message ?? '远端映射干跑未通过'}` })
+            skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `单位守卫拦截：${dryRun.unitAlert.message}` })
           }
         }
 
@@ -525,11 +530,11 @@ export async function loadRemoteCache(
               skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `远端商机表第 ${rec.rowNumber} 行商机 ${id} 重复，已跳过` })
               continue
             }
+            seenRemoteIds.add(id)
             if (amountCents === null) {
               skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `远端商机表第 ${rec.rowNumber} 行商机 ${id} 金额无法解析，已跳过` })
               continue
             }
-            seenRemoteIds.add(id)
 
             if (!isSafeBigInt(amountCents)) {
               skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `商机 ${id} 远端金额超出安全整数范围，已跳过` })
@@ -606,6 +611,7 @@ export async function loadRemoteCache(
             })
           }
         }
+      }
       }
     }
   } else if (!tableRes.missing) {

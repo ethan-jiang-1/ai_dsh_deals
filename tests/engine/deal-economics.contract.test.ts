@@ -844,7 +844,8 @@ test('milestone-mfg charges financing on the order-level trough, not per-bucket 
   assert.equal(res.peakCashOutCents, 0n, 'totalAdv 100000 covers nre 50000 + batch 40000: no real trough')
   assert.equal(res.milestoneMfg!.fixedBurdenCents, 50_000n)
   assert.equal(res.milestoneMfg!.unitFinancingCents, 0n)
-  assert.equal(res.verdict, '能接')
+  assert.equal(res.verdict, '有条件接')
+  assert.ok(res.clauses.some((c) => c.key === 'mfg.nreUpfront'), 'BUG-188: unrecovered NRE clause -> 有条件接')
 
   // Negative control: with no advance the order-level gap is real and financing is charged.
   const noAdvance = evaluateDealEconomics({ ...base, milestoneMfg: { ...base.milestoneMfg, customerAdvanceBps: 0 } })
@@ -868,7 +869,8 @@ test('time-material financing is charged on peak working capital, not whole-cont
   assert.equal(res.peakCashOutCents, 6_000_000n)
   assert.equal(res.timeMaterial!.financingCents, 88_767n, 'financing = capitalCost(peakCashOut, 600, 90)')
   assert.equal(res.primaryMetric.valueBps, 2835n)
-  assert.equal(res.verdict, '能接')
+  assert.equal(res.verdict, '有条件接')
+  assert.ok(res.clauses.length > 0, 'BUG-187: time-material clauses present -> 有条件接')
 })
 
 test('milestone-mfg advance rounding is on the whole order, so peak equals the cashflow deficit (BUG-102)', () => {

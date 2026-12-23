@@ -47,7 +47,11 @@ export function makeBacklog() {
   for (const dir of ['issues', 'bugs', 'research', 'methods', '_archived', '_archived/settled_issues', '_archived/suspended_issues', '_archived/fixed_bugs', '_archived/suspended_bugs', '_archived/research']) {
     mkdirSync(join(backlog, dir), { recursive: true })
   }
-  for (const file of REQUIRED_FILES) writeFileSync(join(backlog, file), '# fixture\n')
+  for (const file of REQUIRED_FILES) {
+    writeFileSync(join(backlog, file), file === 'bugs/README.md'
+      ? '# fixture\n\n<!-- bug-index:start -->\n<!-- bug-index:end -->\n'
+      : '# fixture\n')
+  }
   for (const name of REQUIRED_METHODS) {
     writeFileSync(join(backlog, 'methods', `${name}.md`), `---\nname: ${name}\ndescription: fixture method\nwhenToUse: fixture\n---\n\nfixture\n`)
   }

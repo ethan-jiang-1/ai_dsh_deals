@@ -250,7 +250,7 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 
 ### 多单型经济研判（V6.1 `deals_analyze_deal`）
 
-`deals_analyze_deal` 面向会话级只读测算（不改写 `报价/报价单.csv`，不混入 M1/M2 已核实台账），支持 6 类封闭正交商业基底（全整数分/基点 BigInt，由 `src/engine/deal-finance-core.ts` 与 `src/engine/deal-economics-core.ts` 唯一拥有）：
+`deals_analyze_deal` 面向会话级只读测算（不改写 `报价/报价单.csv`，不混入 M1/M2 已核实台账），支持 6 类叶子单型 + `composite` 组合（共 7 个 `archetypeId`，全整数分/基点 BigInt，由 `src/engine/deal-finance-core.ts` 与 `src/engine/deal-economics-core.ts` 唯一拥有）：
 
 1. **`fixed-delivery`（定制交付/工程）**：100% 委托 `quote-core.ts`（与 `deals_quote` 同口径零误差）。
 2. **`trade-epc`（设备分销/背靠背贸易）**：按时间序现金流节点对账增值税净额、附加税、未锁返点剔除、质保金与峰值净垫资，要求 `customerAdvanceBps + retentionBps ≤ 10000`。

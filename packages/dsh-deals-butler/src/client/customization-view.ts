@@ -186,7 +186,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
     )
   }
 
-  function CustomizationStudio({ t, data, initialTab = 'lineage', onlyTab = null, splitLayout = false }: any) {
+  function CustomizationStudio({ t, data, initialTab = 'lineage', onlyTab = null, splitLayout = false, draft = null, onDraftChange }: any) {
     const [tabState, setTab] = useState((onlyTab ?? initialTab) as 'lineage' | 'rules')
     const tab = onlyTab ?? tabState
     const [copyStatus, setCopyStatus] = useState(null as 'ok' | 'err' | null)
@@ -196,11 +196,24 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
     const loadedFloor = formatBpsAsPercentInput(baseRules.quote?.floorMarginBps ?? 1200)
     const loadedTarget = formatBpsAsPercentInput(baseRules.quote?.targetMarginBps ?? 1800)
 
-    const [thresholdPct, setThresholdPct] = useState(loadedThreshold)
-    const [floorPct, setFloorPct] = useState(loadedFloor)
-    const [targetPct, setTargetPct] = useState(loadedTarget)
-    const editedRef = useRef(false)
-    const previousLoadedRef = useRef({ threshold: loadedThreshold, floor: loadedFloor, target: loadedTarget })
+    const initialDraft = draft && typeof draft === 'object' ? draft : null
+    const [thresholdPct, setThresholdPct] = useState(initialDraft?.thresholdPct ?? loadedThreshold)
+    const [floorPct, setFloorPct] = useState(initialDraft?.floorPct ?? loadedFloor)
+    const [targetPct, setTargetPct] = useState(initialDraft?.targetPct ?? loadedTarget)
+    const editedRef = useRef(Boolean(initialDraft?.edited))
+    const previousLoadedRef = useRef(initialDraft?.loaded ?? { threshold: loadedThreshold, floor: loadedFloor, target: loadedTarget })
+
+    const syncDraft = (next: { thresholdPct: string; floorPct: string; targetPct: string; edited: boolean }) => {
+      if (typeof onDraftChange === 'function') {
+        onDraftChange(next.edited ? {
+          thresholdPct: next.thresholdPct,
+          floorPct: next.floorPct,
+          targetPct: next.targetPct,
+          edited: true,
+          loaded: { threshold: loadedThreshold, floor: loadedFloor, target: loadedTarget },
+        } : null)
+      }
+    }
 
     useEffect(() => {
       const previous = previousLoadedRef.current
@@ -212,10 +225,15 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
         setFloorPct(loadedFloor)
         setTargetPct(loadedTarget)
         editedRef.current = false
+        syncDraft({ thresholdPct: loadedThreshold, floorPct: loadedFloor, targetPct: loadedTarget, edited: false })
       } else {
-        if (thresholdPct === previous.threshold) setThresholdPct(loadedThreshold)
-        if (floorPct === previous.floor) setFloorPct(loadedFloor)
-        if (targetPct === previous.target) setTargetPct(loadedTarget)
+        const nextTh = thresholdPct === previous.threshold ? loadedThreshold : thresholdPct
+        const nextFl = floorPct === previous.floor ? loadedFloor : floorPct
+        const nextTg = targetPct === previous.target ? loadedTarget : targetPct
+        if (nextTh !== thresholdPct) setThresholdPct(nextTh)
+        if (nextFl !== floorPct) setFloorPct(nextFl)
+        if (nextTg !== targetPct) setTargetPct(nextTg)
+        syncDraft({ thresholdPct: nextTh, floorPct: nextFl, targetPct: nextTg, edited: true })
       }
     }, [loadedThreshold, loadedFloor, loadedTarget])
 
@@ -265,6 +283,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
       setThresholdPct(loadedThreshold)
       setFloorPct(loadedFloor)
       setTargetPct(loadedTarget)
+      syncDraft({ thresholdPct: loadedThreshold, floorPct: loadedFloor, targetPct: loadedTarget, edited: false })
       setCopyStatus(null)
     }
 
@@ -332,7 +351,13 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
             type: 'text',
             inputMode: 'decimal',
             value: thresholdPct,
-            onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setThresholdPct(e.target.value) },
+            onChange: (e: any) => {
+              const v = e.target.value
+              editedRef.current = true
+              setCopyStatus(null)
+              setThresholdPct(v)
+              syncDraft({ thresholdPct: v, floorPct, targetPct, edited: true })
+            },
           }),
         ),
         h('div', { className: 'dbt-field' },
@@ -343,7 +368,13 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
             type: 'text',
             inputMode: 'decimal',
             value: floorPct,
-            onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setFloorPct(e.target.value) },
+            onChange: (e: any) => {
+              const v = e.target.value
+              editedRef.current = true
+              setCopyStatus(null)
+              setFloorPct(v)
+              syncDraft({ thresholdPct, floorPct: v, targetPct, edited: true })
+            },
           }),
         ),
         h('div', { className: 'dbt-field' },
@@ -354,7 +385,13 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
             type: 'text',
             inputMode: 'decimal',
             value: targetPct,
-            onChange: (e: any) => { editedRef.current = true; setCopyStatus(null); setTargetPct(e.target.value) },
+            onChange: (e: any) => {
+              const v = e.target.value
+              editedRef.current = true
+              setCopyStatus(null)
+              setTargetPct(v)
+              syncDraft({ thresholdPct, floorPct, targetPct: v, edited: true })
+            },
           }),
         ),
       ),

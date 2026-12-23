@@ -102,6 +102,9 @@ function main() {
   }
 
   const budgetErrors: string[] = []
+  if (telemetry.total === 0) {
+    budgetErrors.push(`matched 0 tests for targets: ${targets.join(' ')}`)
+  }
   if (wallMs > wallBudgetMs) {
     budgetErrors.push(`wall-clock ${wallMs}ms exceeded DEALS_TEST_WALL_BUDGET_MS=${wallBudgetMs}ms`)
   }
