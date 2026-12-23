@@ -1,0 +1,17 @@
+{
+  "id": "wf-oem-moq-stress",
+  "title": "MOQ 提货压力扫盘（40%/70%/100%/130%）",
+  "stage": "analyze-review",
+  "executor": "host-pipeline",
+  "summary": "纯代码零 LLM 扫盘 4 档实际提货量下的净利、毛利率与不变保本台数，检验 NRE 摊销风险。",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "纯 BigInt 计算，零文件写入、零网络访问、零模型幻觉",
+  "inputContract": "{ milestoneMfg }",
+  "outputContract": "{ baseOrderQty, breakEvenQty, scenarios[4] }",
+  "steps": [
+    "固定单价、成本、不良率与 NRE 净额",
+    "分别代入 40%、70%、100%、130% 实际提货量重算",
+    "校验四档结果共享同一不变保本台数并给出亏损拐点"
+  ],
+  "applicableArchetypes": ["milestone-mfg"]
+}

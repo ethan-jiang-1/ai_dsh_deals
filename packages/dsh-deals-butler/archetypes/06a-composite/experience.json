@@ -1,0 +1,13 @@
+{
+  "archetypeId": "composite",
+  "clauseRules": [
+    { "id": "composite.masterSubContract", "label": "主从合同绑定：严防客户弃包只买亏损硬件", "severity": "danger", "when": { "op": "eq", "metric": "hasUnlockedSubPackages", "value": true }, "negotiationScript": "硬件、实施与多年运维须写入同一不可拆总包或绑定交叉违约" },
+    { "id": "composite.separateMilestones", "label": "分包独立验收回款：防止尾包卡住主货款", "severity": "warn", "when": { "op": "eq", "metric": "hasLossLeader", "value": true }, "negotiationScript": "硬件到货与软件上线各自触发结算节点，避免互相绑架" },
+    { "id": "composite.slaBoundary", "label": "划清硬件质保与软件运维 SLA 边界", "severity": "warn", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "明示备品备件替换费用与日常驻场响应上限" }
+  ],
+  "clarificationCards": [
+    { "field": "subPackages[].lockedByContract", "question": "盈利的后续运维/二期包，客户是否有权在年末单方不续签？", "options": ["合同锁死不可撤销", "客户可单方解约", "未定条款"], "missingImpact": "若可解约，盈利子包不得用于补贴首包亏损" }
+  ],
+  "requiredEvidences": ["分包报价与成本明细", "主从合同绑定与解约条款", "分包独立验收里程碑"],
+  "pitfalls": ["把 3 年未锁约运维毛利提前算进首年硬件亏本单", "用一个终验节点把硬件货款和软件验收全部锁死"]
+}

@@ -250,7 +250,7 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 
 ### 多单型经济研判（V6.1 `deals_analyze_deal`）
 
-`deals_analyze_deal` 面向会话级只读测算（不改写 `报价/报价单.csv`，不混入 M1/M2 已核实台账），支持 6 类叶子单型 + `composite` 组合（共 7 个 `archetypeId`，全整数分/基点 BigInt，由 `src/engine/deal-finance-core.ts` 与 `src/engine/deal-economics-core.ts` 唯一拥有）：
+`deals_analyze_deal` 面向会话级只读测算（不改写 `报价/报价单.csv`，不混入 M1/M2 已核实台账），支持 5 类专用单型 + 1 类混合拆包 `composite` + 1 个通用兜底 `general-fallback`（合称 6+1 类、共 7 个 `archetypeId`，全整数分/基点 BigInt，由 `src/engine/deal-finance-core.ts` 与 `src/engine/deal-economics-core.ts` 唯一拥有）：
 
 1. **`fixed-delivery`（定制交付/工程）**：100% 委托 `quote-core.ts`（与 `deals_quote` 同口径零误差）。
 2. **`trade-epc`（设备分销/背靠背贸易）**：按时间序现金流节点对账增值税净额、附加税、未锁返点剔除、质保金与峰值净垫资，要求 `customerAdvanceBps + retentionBps ≤ 10000`。
@@ -258,6 +258,13 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 4. **`time-material`（按人月驻场）**：支持 `scaleBps` 规模调整、一致口径闲置损耗 `idle/(1-idle)` 计入现金占用，与免费加班封顶条款拦截。
 5. **`milestone-mfg`（定制生产/OEM 里程碑）**：严格守卫 `0 ≤ scrapRateBps ≤ 9500`，统一不含税 NRE 摊销（100% 客户承担即 0 未覆盖），并将可变单台资金成本并入单台边际贡献以保证盈亏平衡起订量（`breakEvenQty`）不随批量漂移。
 6. **`composite`（混合拆包大单）与 `general-fallback`（通用兜底）**：`composite` 递归调用 #1–#5 子包算子，凡含未合同锁约子包，判定与核心毛利强制按「实锁保证口径」守门消除交叉补贴跳变；`general-fallback` 在存在关键未知成本/口径时主判定锁死「待核实」（仅当已知上限本身已跌破底线时允许直接判「不能接」），压力预留滑块永不将「待核实」静默升格为「有条件接/能接」。原文摘录经 `createEvidenceChecker` 在工作区只读校验。
+
+### 显性商业形态蓝图与纯数据叠加层（Phase 1）
+
+- **随包 Layer 0（可信默认）**：`packages/dsh-deals-butler/archetypes/`（`MAP.md`、`registry.json`、`stages.json`、`_shared/schemas/{blueprint,override,workflow}.schema.json`、`_shared/workflows/` 与 `01-fixed-delivery/` .. `06b-general-fallback/` 共 7 个同构自完备目录，每个含 `blueprint.json`、`economics.json`、`experience.json`、`workflows.json`、`SKILL.md`（≤ 6 KiB 内联上限与门禁）与 `examples/<DEAL-ID>.json` 零漂移回归样例）。`package.json` `files` 以纯目录 `"archetypes"` 声明，禁止通配符与符号链接。
+- **工作区 Layer 1（严格纯数据、fail-closed）**：可选目录 `<dataDir>/定制叠加/archetypes/<slug>/{economics,experience,workflows}.override.json`，按硬约束 9 硬拒绝 `.md`/`.js`/`.mjs`/`.cjs`/`.ts`、非普通文件、超过 5 MiB 与符号链接越界；短标签文本统一去除 `<`/`>` 及控制字符（防闭合 `<skill_content>`）；向后兼容读取 `<dataDir>/规则.json` 的 `quote.*` 阈值。任一 `*.override.json` 变更均确定性更新 `computeLedgerSignature()`。
+- **闭集扩展与 4/4 守恒**：`src/engine/declarative-eval.ts` 零 `eval`、零浮点实现闭集 `costAdjusters`（`revExVat`/`quoteGross`/`directCost`/`bomExVat`/`fixedCents`）与 `clauseRules[]` 谓词求值；无定制叠加时与 `evaluateDealEconomics()` 保持 **0 分差**，有定制加减项时强过 `finalizeDealEvaluation()` 4/4 会计守恒。
+- **可选阈值注入与只读工具 `deals_archetypes`**：`deals_analyze_deal` 后 5 类与 `composite` 载荷阈值改可选覆盖（显式传入逐键胜出，省略字段自动从合并蓝图注入并在 `rulesSource` 回显；`composite.subPackages[]` 同步逐子包注入）。只读工具 `deals_archetypes` 支持 `list`/`get`/`stress`（`stress` 执行零模型确定性 MOQ 40%/70%/100%/130% 提货压力扫盘，所有 BigInt 以精确字符串无损返回），已登记入 `PRESET_BUILTIN_ALLOWLIST` 且 `isWriteVerbToolName('deals_archetypes') === false`。
 
 ## 证据、来源与未知
 

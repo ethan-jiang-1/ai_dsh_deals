@@ -1,0 +1,96 @@
+{
+  "expectedVerdict": "不能接",
+  "expectedNetProfitCents": "34933663",
+  "sampleDeal": {
+    "archetypeId": "composite",
+    "dealId": "DEAL-COMP-601",
+    "title": "滨海港硬件+集成+3年运维混合大单",
+    "customer": "滨海港务集团",
+    "asOf": "2026-12-21",
+    "composite": {
+      "floorMarginBps": 1200,
+      "targetMarginBps": 1800,
+      "subPackages": [
+        {
+          "id": "hw",
+          "label": "智能闸口与边缘服务器",
+          "lockedByContract": true,
+          "archetypeId": "trade-epc",
+          "tradeEpc": {
+            "quoteAmountCents": 768400000,
+            "vatRateBps": 1300,
+            "bomCostCents": 790000000,
+            "bomVatRateBps": 1300,
+            "logisticsAndInstallCents": 15000000,
+            "logisticsVatRateBps": 600,
+            "surchargeRateBps": 1200,
+            "rebateRateBps": 0,
+            "rebateLocked": true,
+            "customerAdvanceBps": 2000,
+            "retentionBps": 1000,
+            "upstreamPrepayBps": 8000,
+            "supplierPayDays": 30,
+            "customerPayDays": 120,
+            "retentionExtraDays": 60,
+            "annualCapitalRateBps": 600,
+            "floorNetMarginBps": 600,
+            "targetNetMarginBps": 1200,
+            "peakCashCapCents": 500000000
+          }
+        },
+        {
+          "id": "impl",
+          "label": "调度平台定制集成",
+          "lockedByContract": true,
+          "archetypeId": "fixed-delivery",
+          "fixedDelivery": {
+            "quoteInput": {
+              "quoteAmountCents": 457800000,
+              "vatRateBps": 900,
+              "directCostCents": 120000000,
+              "personDaysHundredths": 110000,
+              "dayRateCents": 180000,
+              "warrantyYears": 2,
+              "warrantyRateBps": 150,
+              "avgFundedCents": 180000000,
+              "annualCapitalRateBps": 600,
+              "fundingDays": 120,
+              "surchargeRateBps": 1200,
+              "advanceRatioBps": 3000,
+              "scopeDefined": true,
+              "plannedDurationDays": 150
+            }
+          }
+        },
+        {
+          "id": "om",
+          "label": "3年智慧运维年费包",
+          "lockedByContract": false,
+          "lockNote": "条款允许每年末单方不续签",
+          "archetypeId": "recurring-saas",
+          "recurringSaas": {
+            "seats": 120,
+            "listAnnualPriceCents": 1060000,
+            "discountBps": 0,
+            "contractYears": 3,
+            "renewalLocked": true,
+            "onboardingFeeCents": 0,
+            "onboardingCostCents": 20000000,
+            "cacCents": 10000000,
+            "variableCloudOpsBps": 2000,
+            "vatRateBps": 600,
+            "surchargeRateBps": 1200,
+            "billingFrequency": "annual",
+            "annualCapitalRateBps": 600,
+            "maxPaybackMonthsTenths": 120,
+            "targetPaybackMonthsTenths": 80,
+            "floorMarginBps": 2500,
+            "targetMarginBps": 4500
+          }
+        }
+      ]
+    },
+    "unknowns": [],
+    "evidence": []
+  }
+}

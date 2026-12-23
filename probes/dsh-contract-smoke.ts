@@ -21,6 +21,7 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   deals_overview: { asOf: '2026-12-17' },
   deals_health: { asOf: '2026-12-17' },
   deals_quote: { asOf: '2026-12-17' },
+  deals_archetypes: { action: 'list' },
   deals_snapshot: { asOf: '2026-12-22' },
   deals_analyze_deal: {
     asOf: '2026-12-21',

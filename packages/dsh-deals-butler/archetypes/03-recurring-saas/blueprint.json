@@ -1,0 +1,16 @@
+{
+  "id": "recurring-saas",
+  "code": "03",
+  "nameZh": "订阅 / 续费 / 托管运维",
+  "nameEn": "Subscription & managed service",
+  "kernel": "recurring-saas",
+  "summaryZh": "先投获客和上线实施、靠多年年费回本，重点防「假 3 年真 1 年」解约漏洞。",
+  "summaryEn": "Upfront CAC and onboarding recovered via renewals; guard against unlocked multi-year cancellation traps.",
+  "examplesZh": "SaaS 年费、私有化年度授权、托管运维服务",
+  "examplesEn": "SaaS subscriptions, annual licenses, managed operations",
+  "isFallback": false,
+  "primaryMetric": { "labelZh": "静态回本周期", "labelEn": "Static payback", "unit": "tenths-month", "direction": "lower-better" },
+  "signatureSignals": ["seats", "listAnnualPriceCents", "contractYears", "renewalLocked", "billingFrequency"],
+  "antiSignals": ["若含大额硬件交付或定制开发包，拆入 composite"],
+  "requiredSources": ["席位与年费报价表", "首年实施与获客成本估算", "不可撤销年限条款"]
+}

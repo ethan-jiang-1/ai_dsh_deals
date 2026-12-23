@@ -1,0 +1,16 @@
+{
+  "id": "fixed-delivery",
+  "code": "01",
+  "nameZh": "定制交付 / 工程项目",
+  "nameEn": "Fixed-price delivery",
+  "kernel": "fixed-delivery",
+  "summaryZh": "一口价包干软件、集成或工程实施，重点防人天失控、范围蔓延与长质保垫资。",
+  "summaryEn": "Fixed-price software, integration, or engineering delivery; watch person-days, scope creep, and warranty funding.",
+  "examplesZh": "定制软件、系统集成、机场/园区智能化工程",
+  "examplesEn": "Custom software, system integration, smart-campus EPC",
+  "isFallback": false,
+  "primaryMetric": { "labelZh": "真实毛利率", "labelEn": "True gross margin", "unit": "bps", "direction": "higher-better" },
+  "signatureSignals": ["quoteAmountCents", "personDaysHundredths", "warrantyYears", "scopeDefined"],
+  "antiSignals": ["若同时含独立硬件贸易包或未锁约多年维保包，改判 composite 混合拆包"],
+  "requiredSources": ["报价/报价单.csv", "报价/历史项目.csv", "规则.json"]
+}

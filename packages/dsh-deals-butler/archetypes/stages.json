@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "1.0.0",
+  "stages": [
+    { "id": "intake-clarify", "code": "S1", "label": "接单澄清", "hookTiming": "收单后、算账前：识别单型并追问缺失关键事实" },
+    { "id": "pre-analyze", "code": "S2", "label": "算前采证", "hookTiming": "核查原件、范围边界、返点函与合同约束" },
+    { "id": "analyze-review", "code": "S3", "label": "算账与复核", "hookTiming": "确定性代码算账与压力扫盘" },
+    { "id": "post-verdict", "code": "S4", "label": "判后谈判", "hookTiming": "整理内部谈判要点与必谈条款" },
+    { "id": "cadence-followup", "code": "S5", "label": "签约后节奏", "hookTiming": "仅作提醒模板，经老板明确确认后才创建定时任务" }
+  ],
+  "executors": ["guided-sop", "host-pipeline", "dsh-workflow", "schedule-template"]
+}

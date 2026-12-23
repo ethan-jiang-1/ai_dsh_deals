@@ -1,0 +1,25 @@
+{
+  "archetypeId": "fixed-delivery",
+  "formulaSteps": [
+    { "order": 1, "title": "去税收入", "expr": "不含税收入 = 含税报价 ÷ (1 + 增值税率)", "note": "增值税本身不计成本，仅附加税计入成本" },
+    { "order": 2, "title": "四类成本归集", "expr": "总成本 = 直接成本 + 人天×单价 + 质保 + 资金成本 + 附加税", "note": "100% 委托 quote-core.ts，与 deals_quote 零误差" },
+    { "order": 3, "title": "真实毛利与历史压力", "expr": "真实毛利率 = (不含税收入 - 总成本) ÷ 不含税收入", "note": "低于同类历史人天中位 ≥15% 自动触发压力提醒" }
+  ],
+  "thresholds": {
+    "floorMarginBps": 1200,
+    "targetMarginBps": 1800,
+    "maxStandardWarrantyYears": 2,
+    "minAdvanceRatioBps": 3000,
+    "fundingDaysAlert": 120
+  },
+  "parameterCatalog": [
+    { "key": "quoteAmountCents", "label": "含税报价", "unit": "分", "sourceKind": "deal-fact", "why": "每单谈判核心标的" },
+    { "key": "personDaysHundredths", "label": "实施人天", "unit": "人天×100", "sourceKind": "deal-fact", "why": "决定人工成本与历史偏差" },
+    { "key": "warrantyYears", "label": "质保年数", "unit": "年", "sourceKind": "deal-fact", "why": "超标触发质保条款" },
+    { "key": "scopeDefined", "label": "范围边界是否明确", "unit": "布尔/未知", "sourceKind": "deal-fact", "why": "未知时置信度降为推断" },
+    { "key": "floorMarginBps", "label": "底线毛利率", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "12.00%", "thresholdField": "floorMarginBps", "why": "由公司口径供给，免模型猜测" },
+    { "key": "targetMarginBps", "label": "目标毛利率", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "18.00%", "thresholdField": "targetMarginBps", "why": "由公司口径供给" },
+    { "key": "maxStandardWarrantyYears", "label": "标准质保上限", "unit": "年", "sourceKind": "company-threshold", "defaultValue": "2 年", "thresholdField": "maxStandardWarrantyYears", "why": "超标必谈收费或缩期" }
+  ],
+  "costAdjusters": []
+}

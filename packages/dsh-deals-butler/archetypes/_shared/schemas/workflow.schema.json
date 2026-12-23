@@ -1,0 +1,6 @@
+{
+  "$id": "https://deals-butler.local/schemas/workflow.schema.json",
+  "type": "object",
+  "required": ["id", "title", "stage", "executor", "readonlyGuarantee", "inputContract", "outputContract"],
+  "allowedExecutors": ["guided-sop", "host-pipeline", "dsh-workflow", "schedule-template"]
+}

@@ -1,0 +1,18 @@
+{
+  "archetypeId": "composite",
+  "formulaSteps": [
+    { "order": 1, "title": "逐包独立核算", "expr": "每个子包按各自底层单型（#01–#05）零误差独立算账", "note": "严禁用单一平均毛利率掩盖亏损硬件包" },
+    { "order": 2, "title": "区分名义与实锁双口径", "expr": "实锁毛利率仅计 lockedByContract === true 的子包", "note": "主判严防用「未锁约未来年费」补贴眼前亏损硬件" },
+    { "order": 3, "title": "合单资金与交叉条款守门", "expr": "汇总峰值净垫资并检查亏损子包与未锁约子包", "note": "至少一个子包未锁约或亏损时触发拆包必谈条款" }
+  ],
+  "thresholds": {
+    "floorMarginBps": 1200,
+    "targetMarginBps": 1800
+  },
+  "parameterCatalog": [
+    { "key": "subPackages", "label": "子包列表", "unit": "数组", "sourceKind": "deal-fact", "why": "至少 2 个独立核算子包，每个须声明 lockedByContract" },
+    { "key": "floorMarginBps", "label": "实锁毛利底线", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "12.00%", "thresholdField": "floorMarginBps", "why": "按实锁部分检验是否过线" },
+    { "key": "targetMarginBps", "label": "实锁毛利目标", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "18.00%", "thresholdField": "targetMarginBps", "why": "由公司口径供给" }
+  ],
+  "costAdjusters": []
+}

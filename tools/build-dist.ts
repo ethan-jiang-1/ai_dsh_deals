@@ -8,11 +8,69 @@
  * step; it never publishes to npm or a registry.
  */
 import { createHash } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+
+interface RegistryEntry {
+  readonly dir?: unknown
+}
+
+interface ArchetypeRegistry {
+  readonly entries?: unknown
+}
+
+const ARCHETYPE_TOP_LEVEL_FILES = [
+  'archetypes/MAP.md',
+  'archetypes/registry.json',
+  'archetypes/stages.json',
+  'archetypes/_shared/schemas/blueprint.schema.json',
+  'archetypes/_shared/schemas/override.schema.json',
+  'archetypes/_shared/schemas/workflow.schema.json',
+] as const
+
+const ARCHETYPE_ENTRY_FILES = [
+  'blueprint.json',
+  'economics.json',
+  'experience.json',
+  'workflows.json',
+  'SKILL.md',
+] as const
+
+/**
+ * Derive the required packaged files under `archetypes/` directly from
+ * `registry.json` so build-dist and dist-smoke share a single source of truth.
+ */
+export function listRequiredArchetypeDistFiles(sourceArchetypesDir: string): string[] {
+  const registryPath = join(sourceArchetypesDir, 'registry.json')
+  if (!existsSync(registryPath)) {
+    throw new Error(`缺少 archetypes/registry.json：${registryPath}`)
+  }
+  const parsed: unknown = JSON.parse(readFileSync(registryPath, 'utf8'))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`archetypes/registry.json 顶层必须是对象：${registryPath}`)
+  }
+  const entries = (parsed as ArchetypeRegistry).entries
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new Error(`archetypes/registry.json 缺少非空 entries 数组：${registryPath}`)
+  }
+  const required = new Set<string>(ARCHETYPE_TOP_LEVEL_FILES)
+  for (const raw of entries) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('archetypes/registry.json 含非法 entry')
+    }
+    const dir = (raw as RegistryEntry).dir
+    if (typeof dir !== 'string' || dir.trim() === '' || dir.includes('/') || dir.includes('\\') || dir === '..') {
+      throw new Error(`archetypes/registry.json 含非法 dir 字段：${String(dir)}`)
+    }
+    for (const file of ARCHETYPE_ENTRY_FILES) {
+      required.add(`archetypes/${dir}/${file}`)
+    }
+  }
+  return [...required].sort()
+}
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const source = join(repoRoot, 'packages', 'dsh-deals-butler')
@@ -202,6 +260,13 @@ function verifyTarball(tgzPath: string): void {
   for (const required of ['package/package.json', 'package/lib/host/index.js', 'package/lib/client/index.js', 'package/lib/tools/index.js']) {
     if (!normalized.has(required)) fail(`TGZ 缺少必需运行时文件：${required}`)
   }
+  const archDir = join(source, 'archetypes')
+  if (existsSync(join(archDir, 'registry.json'))) {
+    for (const rel of listRequiredArchetypeDistFiles(archDir)) {
+      const expected = `package/${rel}`
+      if (!normalized.has(expected)) fail(`TGZ 缺少必需 archetypes 文件：${expected}`)
+    }
+  }
   const leakedAgentDocs = entries.filter((e) => /(^|\/)AGENTS\.md$/i.test(e))
   if (leakedAgentDocs.length > 0) {
     fail(`TGZ 禁止包含内部 AGENTS.md 文档：${leakedAgentDocs.join(', ')}`)
@@ -245,9 +310,20 @@ function main() {
   console.log(`build-dist: ok — staged ${count} files under _dist (dsh-deals-butler/, ${tgz.name}, README.md, SHA256SUMS)`)
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`build-dist: ${error instanceof Error ? error.message : String(error)}`)
-  process.exitCode = 1
+function isInvokedAsScript(): boolean {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  }
+}
+
+if (isInvokedAsScript()) {
+  try {
+    main()
+  } catch (error) {
+    console.error(`build-dist: ${error instanceof Error ? error.message : String(error)}`)
+    process.exitCode = 1
+  }
 }

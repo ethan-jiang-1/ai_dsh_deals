@@ -1,0 +1,10 @@
+{
+  "archetypeId": "milestone-mfg",
+  "slots": {
+    "intake-clarify": ["wf-general-clarify-gate"],
+    "pre-analyze": [],
+    "analyze-review": ["wf-oem-moq-stress"],
+    "post-verdict": ["wf-post-boss-negotiation-brief"],
+    "cadence-followup": []
+  }
+}

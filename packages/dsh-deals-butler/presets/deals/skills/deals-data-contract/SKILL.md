@@ -19,6 +19,7 @@ description: 解释生意管家的 L0 数据目录、表头、证据来源字段
 - `报价/历史项目.csv`：项目ID、项目类型、人天数、人天单价、工期天、实际毛利率。
 - `快照/YYYY-MM-DD.json`：每周商机金额与阶段基线。
 - `规则.json`：可覆盖的阶段概率、高置信阈值、风险阈值与报价口径。
+- `定制叠加/archetypes/<slug>/*.override.json`（可选）：6+1 类（共 7 个）商业形态的纯数据 Layer 1 定制叠加（严格白名单 `economics/experience/workflows.override.json`，硬拒 `.md`/`.js`/`.ts`/符号链接；默认值与生效叠加通过 `deals_archetypes` 查询）。
 - `原始资料/`：证据原文（目前可校验 Markdown/文本/CSV/JSON）。
 - `原始资料/L1/`：本地只读会议纪要/邮件导出（`.md`/`.markdown`/`.txt`）；不需要再填信号/互动态表，见下。
 - `财务/应收对账.csv`（可选）：期间、来源系统、会计应收余额、备注；独立挂载在 `collections.reconciliation`，绝不改写缺口或回款合计。

@@ -8,7 +8,7 @@ import { buildIncrementalRulesExport, mergeRules } from '../engine/rules-core.ts
 
 import { formatDateTime } from './helpers.ts'
 
-export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any) {
+export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any, ArchetypeHubView?: unknown) {
   const { h, Badge } = ui
   const { useEffect, useState } = React
   const useMemo = React.useMemo ?? ((fn: any) => fn())
@@ -438,7 +438,15 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
       )
       : rulesFormCard
 
-    if (onlyTab === 'rules') return rulesBody
+    if (onlyTab === 'rules') {
+      if (splitLayout && data?.archetypes && ArchetypeHubView) {
+        return h('div', { className: 'dbt-hub-rules-stack' },
+          h(ArchetypeHubView, { t, projection: data.archetypes }),
+          rulesBody,
+        )
+      }
+      return rulesBody
+    }
     if (onlyTab === 'lineage') return h(LineageCardView, { t, data })
 
     return h('div', { className: 'dbt-studio' },

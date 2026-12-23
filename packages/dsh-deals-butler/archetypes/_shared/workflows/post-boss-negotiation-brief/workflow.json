@@ -1,0 +1,27 @@
+{
+  "id": "wf-post-boss-negotiation-brief",
+  "title": "判后内部谈判底牌简报",
+  "stage": "post-verdict",
+  "executor": "guided-sop",
+  "summary": "把必谈条款、筹码敏感度与未读材料风险整理成一屏内部谈判备忘，末尾原样附 mustNegotiateText。",
+  "slashTrigger": "/wf-post-boss-negotiation-brief",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "仅输出内部谈判要点，不生成对外报价单、邮件或标书",
+  "inputContract": "{ dealId, verdict, clauses[], unknowns[] }",
+  "outputContract": "内部一页谈判提纲 + 末尾原样 mustNegotiateText",
+  "steps": [
+    "按 danger → warn 排序提炼最关键的 3 条必谈条款",
+    "区分靠商务筹码能改善的数字 vs 结构性硬伤",
+    "附一句「如果这条不对，最可能是哪份材料没读到」",
+    "收尾原样输出 mustNegotiateText，之后不再追加其他句子"
+  ],
+  "applicableArchetypes": [
+    "fixed-delivery",
+    "trade-epc",
+    "recurring-saas",
+    "time-material",
+    "milestone-mfg",
+    "composite",
+    "general-fallback"
+  ]
+}

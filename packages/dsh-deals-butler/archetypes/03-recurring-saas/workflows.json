@@ -1,0 +1,10 @@
+{
+  "archetypeId": "recurring-saas",
+  "slots": {
+    "intake-clarify": [],
+    "pre-analyze": [],
+    "analyze-review": [],
+    "post-verdict": ["wf-post-boss-negotiation-brief"],
+    "cadence-followup": []
+  }
+}

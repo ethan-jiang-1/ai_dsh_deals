@@ -360,10 +360,29 @@ async function main() {
       demo: payload?.demo === true,
       dataDir: typeof payload?.dataDir === 'string' ? payload.dataDir : null,
       quarter: typeof payload?.quarter === 'string' ? payload.quarter : null,
+      archetypeIds: Array.isArray(payload?.archetypes?.blueprints)
+        ? payload.archetypes.blueprints.map((b) => b?.id).filter((id) => typeof id === 'string')
+        : [],
     };
   })()`).catch((error) => ({ error: String(error) }))
   if (snapshotProbe === undefined || snapshotProbe.error !== undefined || snapshotProbe.ok !== true) {
     throw new Error(`页面没有读到可用的 /deals-butler/snapshot：${JSON.stringify(snapshotProbe ?? null)}`)
+  }
+  const expectedArchetypeIds = [
+    'fixed-delivery',
+    'trade-epc',
+    'recurring-saas',
+    'time-material',
+    'milestone-mfg',
+    'composite',
+    'general-fallback',
+  ]
+  const actualArchetypeIds = Array.isArray(snapshotProbe.archetypeIds) ? snapshotProbe.archetypeIds : []
+  if (
+    actualArchetypeIds.length !== expectedArchetypeIds.length
+    || !expectedArchetypeIds.every((id) => actualArchetypeIds.includes(id))
+  ) {
+    throw new Error(`/deals-butler/snapshot 缺少完整 6+1 类单型蓝图：期望 ${expectedArchetypeIds.join('、')}，实际 ${actualArchetypeIds.join('、') || '无'}`)
   }
   const expectedQuarter = snapshotProbe.quarter ?? '2026Q4'
   if (!panelText.includes(expectedQuarter)) throw new Error(`首页面板没有显示数据的季度 ${expectedQuarter}`)

@@ -20,6 +20,7 @@
   "files": [
     "lib",
     "presets",
+    "archetypes",
     "!presets/AGENTS.md",
     "!presets/deals/skills/AGENTS.md",
     "cordis.patch.yml",

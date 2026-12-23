@@ -5,7 +5,7 @@ opened: 2026-12-23
 
 # 6 类生意显性化、公司级定制与工作流挂载：从隐性代码分支到一等声明蓝图
 
-> 状态：调研中 ｜ 问题：当前 V6.1 的 6 类生意算子虽已落地，但“怎么算、行业经验、业务流程与显性配置面”仍分散硬编码在 TS 引擎、渲染器、双语字典与单篇薄 Skill 中，不利于给不同公司定制与 attach workflow；如何将 6 类生意显性化为一等声明对象，并最大化借力 DSH `0.3.0-rc.4` 原生插件与扩展 seam？ ｜ 消费者：[Phase 1 执行卡](../../issues/2026-12-23-explicit-archetype-blueprints-phase-1.md)（待落地；Phase 2/3 待后续立卡） ｜ 产出的卡：[2026-12-23-explicit-archetype-blueprints-phase-1.md](../../issues/2026-12-23-explicit-archetype-blueprints-phase-1.md) ｜ 结论：三棵同构目录树 + 7 大实码暗坑闭环拆弹已定稿；已 promote Phase 1 执行卡（零改 `presets/deals.patch.yml`）
+> 状态：调研中 ｜ 问题：当前 V6.1 的 6 类生意算子虽已落地，但“怎么算、行业经验、业务流程与显性配置面”仍分散硬编码在 TS 引擎、渲染器、双语字典与单篇薄 Skill 中，不利于给不同公司定制与 attach workflow；如何将 6 类生意显性化为一等声明对象，并最大化借力 DSH `0.3.0-rc.4` 原生插件与扩展 seam？ ｜ 消费者：[Phase 1 执行卡](../../_archived/settled_issues/2026-12-23-explicit-archetype-blueprints-phase-1.md)（已结；Phase 2/3 待后续立卡） ｜ 产出的卡：[2026-12-23-explicit-archetype-blueprints-phase-1.md](../../_archived/settled_issues/2026-12-23-explicit-archetype-blueprints-phase-1.md) ｜ 结论：三棵同构目录树 + 7 大实码暗坑闭环拆弹已定稿；已 promote Phase 1 执行卡（零改 `presets/deals.patch.yml`）
 
 一句话结论：**把 6 类生意从隐性 TS 分支升格为文件系统里一等显性的声明式目录 `archetypes/`（`MAP.md` + 7 个自完备单型目录 + `_shared/`，JSON + Markdown 零外部依赖），`src/engine/` 退化为薄执行核；按「Layer 0 框架只读目录 → Layer 1 纯数据镜像叠加 `定制叠加/archetypes/*/*.override.json`（兼容 `规则.json`）→ Layer 2 同构伴生 Bundle（`ctx.dealsArchetypes`）」三层信任隔离叠加，运行期用 `opaque` 内联防撞沙箱、定制期直读目录树，并已完成 7 大实码落地暗坑闭环拆弹（含 `deals_audit_workflow` 避开 `run` 写动词、浏览器 `/` 缓存分工、`build-dist` 零通配符与跨 scope 注入），借力 DSH `0.3.0-rc.4` 原生底座丝滑落地。**
 

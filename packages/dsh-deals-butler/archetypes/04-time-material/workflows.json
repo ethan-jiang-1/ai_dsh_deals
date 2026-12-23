@@ -1,0 +1,10 @@
+{
+  "archetypeId": "time-material",
+  "slots": {
+    "intake-clarify": ["wf-general-clarify-gate"],
+    "pre-analyze": [],
+    "analyze-review": [],
+    "post-verdict": ["wf-post-boss-negotiation-brief"],
+    "cadence-followup": []
+  }
+}

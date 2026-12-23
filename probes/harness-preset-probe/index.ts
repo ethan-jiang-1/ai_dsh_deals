@@ -31,6 +31,99 @@ export function apply(ctx: any) {
       const tools = agentHandle.agent.ctx.tools.getAll(agentHandle.agent)
       console.log(`AGENT_TOOL_PROBE ${JSON.stringify(tools.map((tool: any) => tool.name).sort())}`)
       try {
+        interface ExecutableToolLike {
+          readonly name?: unknown
+          readonly execute?: (args: unknown, exec: { agent: unknown; signal: AbortSignal }) => Promise<unknown>
+          readonly output?: {
+            readonly render?: (args: unknown, value: unknown) => ReadonlyArray<{ readonly text?: unknown }>
+          }
+        }
+        interface BlueprintRowLike {
+          readonly id?: unknown
+          readonly slug?: unknown
+        }
+        interface ListResultLike {
+          readonly blueprints?: unknown
+          readonly overlayStatus?: unknown
+        }
+        interface GetResultLike {
+          readonly blueprint?: unknown
+        }
+        const archTool = (tools as readonly ExecutableToolLike[]).find((tool) => tool.name === 'deals_archetypes')
+        if (!archTool || typeof archTool.execute !== 'function') {
+          console.log(`ARCHETYPE_TOOL_EXEC_PROBE ${JSON.stringify({
+            found: false,
+            guardAllowed: false,
+            listIds: [],
+            renderedHasAllDirs: false,
+            getFound: false,
+            getSlug: null,
+            overlayStatus: null,
+            error: 'deals_archetypes missing from agent tools',
+          })}`)
+        } else {
+          const agentTools = agentHandle.agent.ctx.tools
+          const denial = typeof agentTools.checkGuards === 'function'
+            ? agentTools.checkGuards({
+              name: 'deals_archetypes',
+              arguments: { action: 'list' },
+              agent: agentHandle.agent,
+              definition: archTool,
+            })
+            : undefined
+          const guardAllowed = denial === undefined
+          const signal = new AbortController().signal
+          const listRes = (await archTool.execute({ action: 'list' }, { agent: agentHandle.agent, signal })) as ListResultLike | null
+          const rawBlueprints = Array.isArray(listRes?.blueprints) ? (listRes.blueprints as readonly BlueprintRowLike[]) : []
+          const listIds = rawBlueprints
+            .map((bp) => (typeof bp?.id === 'string' ? bp.id : ''))
+            .filter((id) => id !== '')
+          const listSlugs = rawBlueprints
+            .map((bp) => (typeof bp?.slug === 'string' ? bp.slug : ''))
+            .filter((slug) => slug !== '')
+          const renderedBlocks = typeof archTool.output?.render === 'function'
+            ? archTool.output.render({ action: 'list' }, listRes)
+            : []
+          const renderedText = renderedBlocks
+            .map((block) => (typeof block?.text === 'string' ? block.text : ''))
+            .join('\n')
+          const renderedHasAllDirs = rawBlueprints.length === 7
+            && listSlugs.length === 7
+            && listSlugs.every((slug) => renderedText.includes(slug))
+          const getRes = (await archTool.execute(
+            { action: 'get', archetypeId: 'trade-epc' },
+            { agent: agentHandle.agent, signal },
+          )) as GetResultLike | null
+          const bpRecord = (getRes?.blueprint && typeof getRes.blueprint === 'object')
+            ? (getRes.blueprint as BlueprintRowLike)
+            : null
+          const getFound = bpRecord?.id === 'trade-epc'
+          const getSlug = typeof bpRecord?.slug === 'string' ? bpRecord.slug : null
+          const overlayStatus = typeof listRes?.overlayStatus === 'string' ? listRes.overlayStatus : null
+          console.log(`ARCHETYPE_TOOL_EXEC_PROBE ${JSON.stringify({
+            found: true,
+            guardAllowed,
+            listIds,
+            renderedHasAllDirs,
+            getFound,
+            getSlug,
+            overlayStatus,
+            error: null,
+          })}`)
+        }
+      } catch (execErr) {
+        console.log(`ARCHETYPE_TOOL_EXEC_PROBE ${JSON.stringify({
+          found: true,
+          guardAllowed: false,
+          listIds: [],
+          renderedHasAllDirs: false,
+          getFound: false,
+          getSlug: null,
+          overlayStatus: null,
+          error: execErr instanceof Error ? execErr.message : String(execErr),
+        })}`)
+      }
+      try {
         const proj = ctx.get?.('sessionProjections') ?? ctx.sessionProjections ?? agentHandle.agent.ctx.get?.('sessionProjections')
         if (!proj) {
           console.log(`PROJECTION_PROBE ${JSON.stringify({ missing: true })}`)
@@ -83,7 +176,36 @@ export function apply(ctx: any) {
         name: skill.name,
         source: skill.source,
         provider: skill.provider,
+        resourceBaseKind: skill.resourceBase?.kind ?? null,
       })))}`)
+      try {
+        const stdPreset = ctx.agentPresets?.definitions?.get?.('standard')
+        const stdScope = stdPreset?.generation?.key
+        const stdSkills = await ctx.skills.list({
+          ...(stdScope === undefined ? {} : { scope: stdScope }),
+          ...(cwd === undefined ? {} : { cwd }),
+        })
+        console.log(`STANDARD_SKILL_PROBE ${JSON.stringify(stdSkills.map((skill: any) => ({
+          name: skill.name,
+          source: skill.source,
+          provider: skill.provider,
+        })))}`)
+      } catch (stdErr) {
+        console.log(`STANDARD_SKILL_PROBE_ERROR ${stdErr instanceof Error ? stdErr.message : String(stdErr)}`)
+      }
+      try {
+        const tradeDef = await ctx.skills.get('archetype-trade-epc', { scope, ...(cwd === undefined ? {} : { cwd }) })
+        const content = typeof tradeDef?.content === 'string' ? tradeDef.content : ''
+        console.log(`ARCHETYPE_SKILL_GET_PROBE ${JSON.stringify({
+          found: tradeDef !== undefined,
+          name: tradeDef?.name ?? null,
+          resourceBaseKind: tradeDef?.resourceBase?.kind ?? null,
+          hasFloorToken: content.includes('floorNetMarginBps=875'),
+          bytes: Buffer.byteLength(content, 'utf8'),
+        })}`)
+      } catch (getErr) {
+        console.log(`ARCHETYPE_SKILL_GET_PROBE_ERROR ${getErr instanceof Error ? getErr.message : String(getErr)}`)
+      }
       const tools = ctx.tools.getAll(scope)
       console.log(`TOOL_PROBE ${JSON.stringify(tools.map((tool: any) => tool.name).sort())}`)
     } catch (error) {

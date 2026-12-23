@@ -21,6 +21,7 @@ import { createDealCanvasComponents } from './deal-canvas-view.ts'
 import { createEvidenceWorkbench } from './evidence-workbench.ts'
 import { createToolviewModule } from './toolview.ts'
 import { createCustomizationStudio } from './customization-view.ts'
+import { createArchetypeHubView } from './archetype-hub-view.ts'
 import { createSessionFusion, createSessionFusionStore } from './session-fusion.ts'
 import {
   buildHeroDecisionCards,
@@ -65,7 +66,8 @@ window.__ModuleLoader__.load({
     const fusionStore = createSessionFusionStore()
     const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore, DealCanvasPanel)
     const { RhythmView } = createSessionBridge(React, ui)
-    const { CustomizationStudio, LineageCardView, RulesStudioView } = createCustomizationStudio(React, ui, DataDrawer)
+    const ArchetypeHubView = createArchetypeHubView(React, ui)
+    const { CustomizationStudio, LineageCardView, RulesStudioView } = createCustomizationStudio(React, ui, DataDrawer, ArchetypeHubView)
     const fusion = createSessionFusion(React, ui, fusionStore)
     const { SmartRouterModal, HomeActivityBar, HomeQuickAskBar, MatterReverseBadges } = fusion
     const connectorStore = createConnectorOverlayStore(fusionStore)

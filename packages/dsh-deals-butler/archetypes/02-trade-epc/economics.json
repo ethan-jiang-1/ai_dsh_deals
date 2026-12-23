@@ -1,0 +1,26 @@
+{
+  "archetypeId": "trade-epc",
+  "formulaSteps": [
+    { "order": 1, "title": "进销项增值税净额对账", "expr": "净增值税 = max(0, 销项税 - 采购进项税 - 物流进项税)", "note": "留抵税额在期末回收，附加税仅按净增值税计提" },
+    { "order": 2, "title": "返点严守锁约门禁", "expr": "计入返点 = rebateLocked ? 采购不含税×返点率 : 0", "note": "口头承诺绝不计入底线利润" },
+    { "order": 3, "title": "时间序峰值垫资与净利", "expr": "净利 = 销收 - 采购 - 物流 + 计入返点 - 附加税 - 逐日资金成本", "note": "末期现金流精确等于净利，分毫守恒" }
+  ],
+  "thresholds": {
+    "floorNetMarginBps": 600,
+    "targetNetMarginBps": 1200,
+    "peakCashCapCents": 500000000,
+    "cashTrapAlertDays": 30,
+    "logisticsVatRateBps": 600,
+    "retentionExtraDays": 60
+  },
+  "parameterCatalog": [
+    { "key": "quoteAmountCents", "label": "下游含税合同额", "unit": "分", "sourceKind": "deal-fact", "why": "收入基数" },
+    { "key": "bomCostCents", "label": "上游采购含税成本", "unit": "分", "sourceKind": "deal-fact", "why": "最大成本与进项抵扣基数" },
+    { "key": "rebateLocked", "label": "厂商返点是否书面锁约", "unit": "布尔", "sourceKind": "deal-fact", "why": "决定返点能否计入利润" },
+    { "key": "supplierPayDays / customerPayDays", "label": "上下游账期", "unit": "天", "sourceKind": "deal-fact", "why": "账期差决定峰值垫资" },
+    { "key": "floorNetMarginBps", "label": "净利率底线", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "6.00%", "thresholdField": "floorNetMarginBps", "why": "由公司口径供给，免模型猜测" },
+    { "key": "targetNetMarginBps", "label": "净利率目标", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "12.00%", "thresholdField": "targetNetMarginBps", "why": "未达标降为有条件接" },
+    { "key": "peakCashCapCents", "label": "峰值垫资上限", "unit": "分", "sourceKind": "company-threshold", "defaultValue": "500 万", "thresholdField": "peakCashCapCents", "why": "控制资金链暴露" }
+  ],
+  "costAdjusters": []
+}

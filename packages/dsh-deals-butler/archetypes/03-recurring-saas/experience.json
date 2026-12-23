@@ -1,0 +1,14 @@
+{
+  "archetypeId": "recurring-saas",
+  "clauseRules": [
+    { "id": "saas.lockMultiYear", "label": "锁死不可撤销年限", "severity": "danger", "when": { "op": "and", "items": [{ "op": "eq", "metric": "renewalLocked", "value": false }, { "op": "gt", "metric": "contractYears", "value": 1 }] }, "negotiationScript": "提前解约须补齐未摊销获客与实施成本" },
+    { "id": "saas.onboardingFee", "label": "收取一次性上线实施费", "severity": "danger", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "上线实施费至少覆盖首年实施与获客净缺口" },
+    { "id": "saas.annualPrepay", "label": "改为按年预付消除垫资", "severity": "warn", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "季付/月付须上浮单价或改为年付" },
+    { "id": "saas.discountCap", "label": "折扣上限与续费调价权", "severity": "warn", "when": { "op": "gt", "metric": "discountBps", "value": 2000 }, "negotiationScript": "续费年自动恢复标准挂牌价，不延续首年特价" }
+  ],
+  "clarificationCards": [
+    { "field": "renewalLocked", "question": "名义多年合同，客户能否在每年末无违约金退订？", "options": ["不可撤销锁死多年", "每年末可无责退订", "未看清合同文本"], "missingImpact": "允许退订时只能按 1 年期认利润与回本" }
+  ],
+  "requiredEvidences": ["席位与年费报价表", "解约与违约金条款页", "实施工时与获客估算"],
+  "pitfalls": ["用 3 年名义额除首年成本算出假高毛利", "免上线费抢单却在首年后流失"]
+}

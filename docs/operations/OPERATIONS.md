@@ -59,7 +59,8 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 | `deals_overview` | 钱够不够 | 目标、商机、合同、回款、快照 | 无 |
 | `deals_health` | 哪单要出事 | 商机、互动态、信号、快照 | 无 |
 | `deals_quote` | 这笔报价能不能接 | 报价单、历史项目 | 无 |
-| `deals_analyze_deal` | 这张单赚不赚、底线在哪、哪些条款必须谈（6 类叶子单型 + `composite` 组合，共 7 个 `archetypeId` 的确定性测算） | 单据输入、规则、可选报价/商机锚点与原文摘录 | 无 |
+| `deals_analyze_deal` | 这张单赚不赚、底线在哪、哪些条款必须谈（6 类叶子单型 + `composite` 组合，共 7 个 `archetypeId` 的确定性测算；公司阈值可省略由合并蓝图注入） | 单据输入、合并蓝图、`规则.json`、可选报价/商机锚点与原文摘录 | 无 |
+| `deals_archetypes` | 查询 6+1 类商业形态蓝图（阈值、加减项、条款、澄清卡、S1–S5 轻流程）或执行零模型 MOQ 40%/70%/100%/130% 提货压力扫盘 | 随包 `archetypes/` + `<dataDir>/定制叠加/archetypes/`（及可选 `milestoneMfg`） | 无 |
 | `deals_snapshot` | 记录本周基线 | 商机表 | 只写 `<dataDir>/快照/<日期>.json` |
 
 ## 数据准备与 L0 / L1 / L2

@@ -1,0 +1,18 @@
+{
+  "id": "wf-general-clarify-gate",
+  "title": "关键未知项澄清门禁",
+  "stage": "intake-clarify",
+  "executor": "guided-sop",
+  "summary": "遇到未知业态或缺失大头成本时，先聚焦追问关键口径，答复前判定严格锁死「待核实」。",
+  "slashTrigger": "/wf-general-clarify-gate",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "仅提问与标注待核实，绝不填假 0 凑毛利",
+  "inputContract": "{ knownRevenue, knownCosts[], unknowns[] }",
+  "outputContract": "{ clarifiedFields, remainingUnknowns[] }",
+  "steps": [
+    "检查是否存在关键未知大头成本或未知垫资天数",
+    "用 ask_user_question 发起一次聚焦澄清",
+    "答复前主判定严格保持「待核实」（除非已知硬成本已跌破底线）"
+  ],
+  "applicableArchetypes": ["general-fallback"]
+}

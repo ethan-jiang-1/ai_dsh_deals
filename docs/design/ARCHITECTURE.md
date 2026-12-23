@@ -153,7 +153,7 @@ runtime/                    本地运行残留（gitignored；仅 README）
 
 ## 首页界面（01）
 
-首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板提供「带入会话核查」「在会话中追问」「周报节奏」预填按钮：只通过 `workspaceBinding` 核对工作区并调用 `uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists })` 预填草稿，不自动发送。客户端注册 `main` 面板后，若当前没有激活的全局面板，会调用 `ctx.layout.selectPanel('deals')` 把首页设为启动页；已经激活的面板不被抢占。独立壳模式下另动态注册全幅 `main` 面板 `deals-config-hub`（「资料与配置中心」，4 横向 Tab：常用资料接入 / 已读账本与来源 / 业务规则口径 / 高级与 AI 代配），由左下角 `sidebar.footer.action` 图标入口（宽轨状态卡 / 60px 窄轨图标）一步直达，原生 `settings.section` 瘦身为摘要卡并经 `props.close()` 无缝跳转，彻底避免窄弹窗溢出与双层套弹窗（`shared` 模式零挂载）。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板提供「带入会话核查」「在会话中追问」「周报节奏」预填按钮：只通过 `workspaceBinding` 核对工作区并调用 `uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists })` 预填草稿，不自动发送。客户端注册 `main` 面板后，若当前没有激活的全局面板，会调用 `ctx.layout.selectPanel('deals')` 把首页设为启动页；已经激活的面板不被抢占。独立壳模式下另动态注册全幅 `main` 面板 `deals-config-hub`（「资料与配置中心」，4 横向 Tab：常用资料接入 / 已读账本与来源 / 生意模型与口径 / 高级与 AI 代配），由左下角 `sidebar.footer.action` 图标入口（宽轨状态卡 / 60px 窄轨图标）一步直达，原生 `settings.section` 瘦身为摘要卡并经 `props.close()` 无缝跳转，彻底避免窄弹窗溢出与双层套弹窗（`shared` 模式零挂载）。其中 Tab 3「生意模型与口径」渲染 Host 经 `/deals-butler/snapshot` 下发的只读 `archetypes` 投影（剔除 `skillMarkdown`），老板默认视图展示 6+1 生意卡、算式/阈值/条款/澄清卡与 S1–S5 轻流程挂点（过 21 词 `BOSS_BANNED_JARGON` 与 EN 零中文门禁，`schedule-template` 仅模板须老板确认），目录与 `*.override.json` 导出收进默认折叠的实施顾问抽屉；既有 `规则.json` 三字段预览与复制/下载控件原样保留。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
 
 ## 工具与 preset 的作用域
 
@@ -161,6 +161,7 @@ runtime/                    本地运行残留（gitignored；仅 README）
 - preset 不挂通用写文件工具和 bash；它只有只读 fs/fs-search、时间上下文、persona、技能、schedule、ask-user、`deals_*` 工具（其中 `deals_snapshot` 只写本地 `快照/`）与上述隔离 compaction。完整维度见表。
 - 每个 `deals_*` 工具对 agent 的 `dataDir` 参数只接受当前会话工作区内的路径；管理员在 preset 的 `deals-tools` 行配置中的绝对 `dataDir` 才可指向其他目录。首页路由不接受请求路径；通用 fs 读由同一 preset 的 guard 限制在工作区，见上方读范围注。
 - skills 由角色 preset 的 `skill-filesystem` 从 `presets/deals/skills/` 发现，并设 `includeDefaultRoots: false` 与仓库/用户技能隔离；正文按需加载。DSH 会在首个请求前发送一条持久 catalog 消息（技能名称与截断描述），不是 system prompt，但会进入默认上下文。
+- **随包 `archetypes/` 与双通道防撞动态 Skill（Phase 1）：** `deals-tools` 保持 `inject = ['tools', 'workingDirectory']`，经防御性可选 `ctx.inject?.(['skills'], ...)` 在 `deals` 私有 `ScopedLayers` 层注册 `ArchetypeSkillProvider`（`provider: 'deals-archetypes'`、`source: 'bundled'`、`invocation: { modelInvocable: false, userInvocable: true }`，不污染 `custom` 4 个静态 skill 亦不漏入 `standard`）。运行期老板会话强制 `resourceBase: { kind: 'opaque', description: '...' }` 内联精简 Markdown（≤ 6 KiB），绝不返回工作区外 `kind: 'directory'`；完整参数/样例走只读 `deals_archetypes`。`/` 命令名注册权仅归 Layer 0；Layer 1 `<dataDir>/定制叠加/archetypes/` 仅改数据，配 mtime/ino 戳与 `persistent: false` `fs.watch` + `control.invalidate()` 实现热刷新。全程零改 `presets/deals.patch.yml`。
 
 ## 模型与代码的分工
 

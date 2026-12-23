@@ -1,0 +1,39 @@
+{
+  "expectedVerdict": "不能接",
+  "expectedNetProfitCents": "71495388",
+  "sampleDeal": {
+    "archetypeId": "fixed-delivery",
+    "dealId": "BJ-2026-1201",
+    "title": "江北机场智慧运维一期",
+    "customer": "江北机场",
+    "asOf": "2026-12-17",
+    "fixedDelivery": {
+      "quoteInput": {
+        "quoteAmountCents": 880000000,
+        "vatRateBps": 900,
+        "directCostCents": 460000000,
+        "personDaysHundredths": 120000,
+        "dayRateCents": 180000,
+        "warrantyYears": 3,
+        "warrantyRateBps": 150,
+        "avgFundedCents": 500000000,
+        "annualCapitalRateBps": 600,
+        "fundingDays": 180,
+        "surchargeRateBps": 1200,
+        "advanceRatioBps": 2000,
+        "scopeDefined": false,
+        "plannedDurationDays": 150
+      },
+      "historyBaseline": {
+        "projectType": "工程",
+        "sampleSize": 3,
+        "personDaysHundredths": 160000,
+        "dayRateCents": 180000,
+        "durationDays": 180,
+        "thresholdBps": 1500
+      }
+    },
+    "unknowns": [],
+    "evidence": []
+  }
+}

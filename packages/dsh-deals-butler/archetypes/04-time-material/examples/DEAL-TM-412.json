@@ -1,0 +1,30 @@
+{
+  "expectedVerdict": "不能接",
+  "expectedNetProfitCents": "15565382",
+  "sampleDeal": {
+    "archetypeId": "time-material",
+    "dealId": "DEAL-TM-412",
+    "title": "城商行数据中台 12 人驻场服务",
+    "customer": "江南城市商业银行",
+    "asOf": "2026-12-21",
+    "timeMaterial": {
+      "roles": [
+        { "role": "高级架构师", "count": 3, "months": 6, "monthlyRateCents": 3600000, "monthlyCostCents": 2500000 },
+        { "role": "中级开发", "count": 6, "months": 6, "monthlyRateCents": 3200000, "monthlyCostCents": 2100000 },
+        { "role": "测试运维", "count": 3, "months": 6, "monthlyRateCents": 2600000, "monthlyCostCents": 1800000 }
+      ],
+      "scaleBps": 10000,
+      "discountBps": 1000,
+      "idleRateBps": 1200,
+      "billingCycleDays": 105,
+      "vatRateBps": 600,
+      "surchargeRateBps": 1200,
+      "annualCapitalRateBps": 600,
+      "overtimeCappedFree": true,
+      "floorMarginBps": 2000,
+      "targetMarginBps": 3000
+    },
+    "unknowns": [],
+    "evidence": []
+  }
+}

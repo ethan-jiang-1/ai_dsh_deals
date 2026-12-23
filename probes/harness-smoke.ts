@@ -54,6 +54,21 @@ function tail(text: any, lines = 30) {
   return tailRedacted(String(text), lines)
 }
 
+const EXPECTED_ARCHETYPE_IDS = [
+  'fixed-delivery',
+  'trade-epc',
+  'recurring-saas',
+  'time-material',
+  'milestone-mfg',
+  'composite',
+  'general-fallback',
+] as const
+
+function sameStringArray(actual: unknown, expected: readonly string[]): boolean {
+  if (!Array.isArray(actual) || actual.length !== expected.length) return false
+  return actual.every((item, idx) => item === expected[idx])
+}
+
 function latestJsonLine(text: string, prefix: string): any {
   const lines = String(text).split('\n').filter((line) => line.startsWith(`${prefix} `))
   for (let index = lines.length - 1; index >= 0; index -= 1) {
@@ -108,6 +123,9 @@ async function main() {
   if (!existsSync(join(installed, 'presets', 'deals', 'skills'))) {
     throw new Error('安装副本缺少 presets/deals/skills')
   }
+  if (!existsSync(join(installed, 'archetypes', 'MAP.md')) || !existsSync(join(installed, 'archetypes', 'registry.json'))) {
+    throw new Error('安装副本缺少随包声明式目录 archetypes/（MAP.md / registry.json）')
+  }
 
   // Default-root decoys prove that the preset's includeDefaultRoots:false
   // really excludes project and user skills; if any appear when the registered
@@ -134,8 +152,11 @@ async function main() {
   const deadline = Date.now() + timeoutMs
   let deals
   let skillRows
+  let stdSkillRows
+  let getProbe
   let toolRows
   let agentToolRows
+  let archExecInfo: Record<string, unknown> | undefined
   while (Date.now() < deadline) {
     const presets = latestJsonLine(stdoutText, 'PRESET_PROBE')
     if (Array.isArray(presets)) {
@@ -143,13 +164,19 @@ async function main() {
     }
     const skills = latestJsonLine(stdoutText, 'SKILL_PROBE')
     if (Array.isArray(skills)) skillRows = skills
+    const stdSkills = latestJsonLine(stdoutText, 'STANDARD_SKILL_PROBE')
+    if (Array.isArray(stdSkills)) stdSkillRows = stdSkills
+    const gp = latestJsonLine(stdoutText, 'ARCHETYPE_SKILL_GET_PROBE')
+    if (gp !== undefined) getProbe = gp
     const tools = latestJsonLine(stdoutText, 'TOOL_PROBE')
     if (Array.isArray(tools)) toolRows = tools
     const agentTools = latestJsonLine(stdoutText, 'AGENT_TOOL_PROBE')
     if (Array.isArray(agentTools)) agentToolRows = agentTools
+    const archExec = latestJsonLine(stdoutText, 'ARCHETYPE_TOOL_EXEC_PROBE') as Record<string, unknown> | undefined
+    if (archExec !== undefined) archExecInfo = archExec
     const proj = latestJsonLine(stdoutText, 'PROJECTION_PROBE')
     if (proj !== undefined) projectionInfo = proj
-    if (deals !== undefined && skillRows !== undefined && toolRows !== undefined && agentToolRows !== undefined && projectionInfo !== undefined && stdoutText.includes('dsh web:')) {
+    if (deals !== undefined && skillRows !== undefined && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && stdoutText.includes('dsh web:')) {
       break
     }
     if (!serverRunning()) {
@@ -158,14 +185,26 @@ async function main() {
     }
     await sleep(250)
   }
-  if (deals === undefined || skillRows === undefined || toolRows === undefined || agentToolRows === undefined || projectionInfo === undefined) {
+  if (deals === undefined || skillRows === undefined || stdSkillRows === undefined || getProbe === undefined || toolRows === undefined || agentToolRows === undefined || archExecInfo === undefined || projectionInfo === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
     const missing = deals === undefined ? 'preset roster'
       : skillRows === undefined ? 'deals skill discovery'
         : toolRows === undefined ? 'deals tool visibility'
           : agentToolRows === undefined ? 'real deals agent tool visibility'
-            : 'dealsMatter live projection'
+            : archExecInfo === undefined ? 'deals_archetypes live execution'
+              : 'dealsMatter live projection'
     throw new Error(`等待 ${missing} 超时（${timeoutMs}ms）：\n${tail(detail)}`)
+  }
+  if (
+    archExecInfo.found !== true
+    || archExecInfo.error !== null
+    || archExecInfo.guardAllowed !== true
+    || archExecInfo.renderedHasAllDirs !== true
+    || archExecInfo.getFound !== true
+    || archExecInfo.getSlug !== '02-trade-epc'
+    || !sameStringArray(archExecInfo.listIds, EXPECTED_ARCHETYPE_IDS)
+  ) {
+    throw new Error(`deals_archetypes 实机执行或守卫校验失败：${JSON.stringify(archExecInfo)}`)
   }
   if (projectionInfo.missing) throw new Error('sessionProjections 服务缺失，无法验证 dealsMatter')
   if (projectionInfo.threw) throw new Error(`dealsMatter 投影运行抛出异常：${String(projectionInfo.threw)}`)
@@ -193,9 +232,58 @@ async function main() {
       throw new Error(`skill ${name} 来自错误来源：${String(skill.source)}/${String(skill.provider)}`)
     }
   }
+  const archetypeSkills = skillList.filter((skill: any) => skill.provider === 'deals-archetypes')
+  const expectedArchetypeSkillNames = [
+    'archetype-composite',
+    'archetype-fixed-delivery',
+    'archetype-general-fallback',
+    'archetype-milestone-mfg',
+    'archetype-recurring-saas',
+    'archetype-time-material',
+    'archetype-trade-epc',
+    'wf-fixed-sow-check',
+    'wf-general-clarify-gate',
+    'wf-post-boss-negotiation-brief',
+  ]
+  const actualArchetypeSkillNames = archetypeSkills.map((s: any) => s.name).sort()
+  if (JSON.stringify(actualArchetypeSkillNames) !== JSON.stringify(expectedArchetypeSkillNames)) {
+    throw new Error(`deals-archetypes 动态 skill 集合不符：期望 ${expectedArchetypeSkillNames.join('、')}，实际 ${actualArchetypeSkillNames.join('、') || '无'}`)
+  }
+  for (const skill of archetypeSkills) {
+    if (skill.source !== 'bundled' || skill.resourceBaseKind !== 'opaque') {
+      throw new Error(`deals-archetypes skill ${skill.name} 来源或 resourceBase 非法：${String(skill.source)}/${String(skill.resourceBaseKind)}`)
+    }
+  }
+  const leakedStdSkills = (stdSkillRows as any[]).filter((s: any) => s.provider === 'deals-archetypes')
+  if (leakedStdSkills.length > 0) {
+    throw new Error(`deals-archetypes 动态 skill 泄漏到了 standard/全局层：${leakedStdSkills.map((s: any) => s.name).join('、')}`)
+  }
+  if (!getProbe.found || getProbe.resourceBaseKind !== 'opaque' || getProbe.bytes > 6144) {
+    throw new Error(`archetype-trade-epc 初次 get() 校验失败：${JSON.stringify(getProbe)}`)
+  }
+  // Live Layer 1 overlay hot-reload verification inside the isolated smoke workspace.
+  const liveOverlayDir = join(workspace, '生意管家', '定制叠加', 'archetypes', '02-trade-epc')
+  mkdirSync(liveOverlayDir, { recursive: true })
+  writeFileSync(
+    join(liveOverlayDir, 'economics.override.json'),
+    JSON.stringify({ archetypeId: 'trade-epc', thresholds: { floorNetMarginBps: 875 } }),
+  )
+  const reloadDeadline = Date.now() + 10000
+  let reloadedProbe: any = null
+  while (Date.now() < reloadDeadline) {
+    const latest = latestJsonLine(stdoutText, 'ARCHETYPE_SKILL_GET_PROBE')
+    if (latest && latest.hasFloorToken === true) {
+      reloadedProbe = latest
+      break
+    }
+    await sleep(250)
+  }
+  if (!reloadedProbe || reloadedProbe.resourceBaseKind !== 'opaque' || reloadedProbe.bytes > 6144) {
+    throw new Error(`Layer 1 热改后 archetype-trade-epc 未刷新或超限：${JSON.stringify(reloadedProbe ?? getProbe)}`)
+  }
   const visibleTools = new Set(toolRows)
   const requiredTools = [
-    'deals_scan', 'deals_overview', 'deals_health', 'deals_quote', 'deals_analyze_deal', 'deals_snapshot',
+    'deals_scan', 'deals_overview', 'deals_health', 'deals_quote', 'deals_analyze_deal', 'deals_archetypes', 'deals_snapshot',
     'read', 'glob', 'grep', 'skill',
     'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view', 'ask_user_question',
   ]

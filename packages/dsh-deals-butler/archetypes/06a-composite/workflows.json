@@ -1,0 +1,10 @@
+{
+  "archetypeId": "composite",
+  "slots": {
+    "intake-clarify": ["wf-general-clarify-gate"],
+    "pre-analyze": ["wf-fixed-sow-check"],
+    "analyze-review": [],
+    "post-verdict": ["wf-post-boss-negotiation-brief"],
+    "cadence-followup": []
+  }
+}

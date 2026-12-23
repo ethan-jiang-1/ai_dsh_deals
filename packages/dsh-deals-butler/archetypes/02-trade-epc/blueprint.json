@@ -1,0 +1,16 @@
+{
+  "id": "trade-epc",
+  "code": "02",
+  "nameZh": "设备分销 / 背靠背贸易",
+  "nameEn": "Equipment & trade",
+  "kernel": "trade-epc",
+  "summaryZh": "赚进销价差与书面返点，重点防上下游账期错配垫资与口头返点落空。",
+  "summaryEn": "Resale margin plus locked rebates; watch upstream/downstream cash gaps and unlocked rebates.",
+  "examplesZh": "医疗/IT 硬件代理、设备集成采购、大宗耗材供应链",
+  "examplesEn": "Medical/IT hardware resale, equipment procurement, supply distribution",
+  "isFallback": false,
+  "primaryMetric": { "labelZh": "真实净利率", "labelEn": "True net margin", "unit": "bps", "direction": "higher-better" },
+  "signatureSignals": ["bomCostCents", "rebateRateBps", "rebateLocked", "supplierPayDays", "customerPayDays"],
+  "antiSignals": ["若包含大比例定制开发或多年运维，拆入 composite 子包"],
+  "requiredSources": ["上游采购报价单", "下游付款与质保金条款", "原厂书面返点函"]
+}

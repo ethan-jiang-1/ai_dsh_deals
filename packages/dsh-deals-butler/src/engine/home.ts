@@ -1,3 +1,4 @@
+import { buildArchetypeProjection } from './blueprint-loader.ts'
 import { daysBetween, normalizeAsOf, parseIsoDate, quarterOfDate } from './dates.ts'
 import { EVIDENCE_ID_PATTERN, decorateEvidenceIds, evidenceIdOf, readSourceFile } from './evidence.ts'
 import { runHealth } from './health.ts'
@@ -295,12 +296,13 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
   const quarter = options.quarter === undefined
     ? quarterOfDate(asOf).label
     : options.quarter
-  const [loadedRules, overview, health, quotes, freshness] = await Promise.all([
+  const [loadedRules, overview, health, quotes, freshness, archetypes] = await Promise.all([
     loadRules(rootDir),
     runOverview(rootDir, { asOf, quarter }),
     runHealth(rootDir, { asOf }),
     runQuotes(rootDir, { asOf, ...(options.quoteId === undefined ? {} : { quoteId: options.quoteId }) }),
     loadL1Freshness(rootDir, asOf),
+    buildArchetypeProjection(rootDir),
   ])
   const remoteCache = await loadRemoteCache(rootDir, {
     asOf,
@@ -315,6 +317,7 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     demo: options.demo === true,
     effectiveRules: loadedRules.rules,
     rulesOverrides: loadedRules.overrides ?? {},
+    archetypes,
     freshness,
     remoteCache,
     overview,

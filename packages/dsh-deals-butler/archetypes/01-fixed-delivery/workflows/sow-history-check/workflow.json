@@ -1,0 +1,18 @@
+{
+  "id": "wf-fixed-sow-check",
+  "title": "范围边界与历史人天预审",
+  "stage": "pre-analyze",
+  "executor": "guided-sop",
+  "summary": "核对交付协议是否写清排除项，并将当前估算人天与历史同类项目做偏差对照。",
+  "slashTrigger": "/wf-fixed-sow-check",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "只读工作区报价单与历史项目，零写回",
+  "inputContract": "{ quoteId, projectType, personDaysHundredths }",
+  "outputContract": "{ scopeRisk, historyDeviationBps, missingDocs[] }",
+  "steps": [
+    "核验交付边界是否书面明确",
+    "对照同类型历史项目人天与工期中位数",
+    "若低于历史中位 ≥15%，强制触发历史人天压力提醒"
+  ],
+  "applicableArchetypes": ["fixed-delivery", "composite"]
+}

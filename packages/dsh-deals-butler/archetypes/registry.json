@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0.0",
+  "engineContract": "finalizeDealEvaluation-v1",
+  "entries": [
+    { "order": 1, "id": "fixed-delivery", "dir": "01-fixed-delivery", "isFallback": false },
+    { "order": 2, "id": "trade-epc", "dir": "02-trade-epc", "isFallback": false },
+    { "order": 3, "id": "recurring-saas", "dir": "03-recurring-saas", "isFallback": false },
+    { "order": 4, "id": "time-material", "dir": "04-time-material", "isFallback": false },
+    { "order": 5, "id": "milestone-mfg", "dir": "05-milestone-mfg", "isFallback": false },
+    { "order": 6, "id": "composite", "dir": "06a-composite", "isFallback": false },
+    { "order": 7, "id": "general-fallback", "dir": "06b-general-fallback", "isFallback": true }
+  ]
+}

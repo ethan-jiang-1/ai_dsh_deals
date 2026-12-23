@@ -1,0 +1,23 @@
+{
+  "archetypeId": "time-material",
+  "formulaSteps": [
+    { "order": 1, "title": "去税人月收入", "expr": "不含税收入 = Σ(角色人数×月数×折后单价) ÷ (1 + 增值税率)", "note": "折让直接压缩毛利，无物料抵扣缓冲" },
+    { "order": 2, "title": "含闲置损耗的薪资成本", "expr": "总成本 = 实付薪资 × (1 + idle/(1-idle)) + 资金占用 + 附加税", "note": "空档闲置损耗按一致性口径计入现金占用" },
+    { "order": 3, "title": "首结算周期峰值垫资", "expr": "峰值垫资按逐月应付薪资累加至首回款节点", "note": "等工期/单角色与逐月展开同口径" }
+  ],
+  "thresholds": {
+    "floorMarginBps": 2000,
+    "targetMarginBps": 3000,
+    "billingAlertDays": 90
+  },
+  "parameterCatalog": [
+    { "key": "roles", "label": "驻场角色清单", "unit": "数组", "sourceKind": "deal-fact", "why": "含人数、月数、月单价与月成本" },
+    { "key": "idleRateBps", "label": "闲置空档率", "unit": "基点", "sourceKind": "deal-fact", "why": "换人与候场损耗放大真实人力成本" },
+    { "key": "billingCycleDays", "label": "结算回款周期", "unit": "天", "sourceKind": "deal-fact", "why": "决定工资先付、回款后到的峰值垫资" },
+    { "key": "overtimeCappedFree", "label": "是否要求免费加班/封顶", "unit": "布尔", "sourceKind": "deal-fact", "why": "触发 removeFreeCap 必谈条款" },
+    { "key": "floorMarginBps", "label": "毛利率底线", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "20.00%", "thresholdField": "floorMarginBps", "why": "由公司口径供给，免模型猜测" },
+    { "key": "targetMarginBps", "label": "毛利率目标", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "30.00%", "thresholdField": "targetMarginBps", "why": "由公司口径供给" },
+    { "key": "billingAlertDays", "label": "结算周期警戒", "unit": "天", "sourceKind": "company-threshold", "defaultValue": "90 天", "thresholdField": "billingAlertDays", "why": "超过警戒线提示压缩对账周期" }
+  ],
+  "costAdjusters": []
+}

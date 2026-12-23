@@ -1,0 +1,16 @@
+{
+  "id": "time-material",
+  "code": "04",
+  "nameZh": "按人月 / 驻场服务",
+  "nameEn": "Time & material staffing",
+  "kernel": "time-material",
+  "summaryZh": "按角色人月计费驻场，重点防「免费上限」封顶条款、空档闲置损耗与长结算周期压薪资垫资。",
+  "summaryEn": "Role-based monthly staffing; guard against free overtime caps, bench idle loss, and payroll funding cycles.",
+  "examplesZh": "银行/大厂数据中台驻场、驻点运维外包、专家咨询人天池",
+  "examplesEn": "Bank data-team staffing, managed onsite engineers, T&M consulting pools",
+  "isFallback": false,
+  "primaryMetric": { "labelZh": "人月毛利率", "labelEn": "T&M gross margin", "unit": "bps", "direction": "higher-better" },
+  "signatureSignals": ["roles", "idleRateBps", "billingCycleDays", "overtimeCappedFree"],
+  "antiSignals": ["若按固定总价包干功能范围而非按人月工时结算，改判 fixed-delivery"],
+  "requiredSources": ["角色单价与人月成本表", "月度工时确认与结算账期", "是否封顶免费加班条款"]
+}

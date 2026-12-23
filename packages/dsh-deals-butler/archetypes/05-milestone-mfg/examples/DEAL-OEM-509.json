@@ -1,0 +1,29 @@
+{
+  "expectedVerdict": "有条件接",
+  "expectedNetProfitCents": "70011178",
+  "sampleDeal": {
+    "archetypeId": "milestone-mfg",
+    "dealId": "DEAL-OEM-509",
+    "title": "工业边缘网关定制研发 + 首批 2000 台 OEM",
+    "customer": "远景装备制造集团",
+    "asOf": "2026-12-21",
+    "milestoneMfg": {
+      "orderQty": 2000,
+      "unitPriceCents": 210000,
+      "unitMaterialProcessCostCents": 112000,
+      "scrapRateBps": 400,
+      "nreCostCents": 80000000,
+      "customerNreShareBps": 2500,
+      "vatRateBps": 1300,
+      "surchargeRateBps": 1200,
+      "customerAdvanceBps": 3000,
+      "prepayMaterialDays": 75,
+      "annualCapitalRateBps": 600,
+      "moqBindingClause": false,
+      "floorMarginBps": 1500,
+      "targetMarginBps": 2400
+    },
+    "unknowns": [],
+    "evidence": []
+  }
+}

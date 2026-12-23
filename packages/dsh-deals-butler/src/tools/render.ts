@@ -1,4 +1,5 @@
 import { formatBps, formatCents } from '../engine/money.ts'
+import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
 
 interface RenderEvidenceLike {
   readonly file?: string
@@ -603,6 +604,11 @@ export function formatDealClauseZh(clause: { key: string; params?: Readonly<Reco
     case 'general.stopLossExit':
       return '止损退出条款（连续不达保底或亏损超限时有权单方终止并结清垫款）'
     default:
+      if (typeof p.label === 'string' && p.label.trim() !== '') {
+        return typeof p.demand === 'string' && p.demand.trim() !== ''
+          ? `${p.label.trim()}（${p.demand.trim()}）`
+          : p.label.trim()
+      }
       return clause.key
   }
 }
@@ -658,5 +664,86 @@ export function renderDealAnalysis(value: RenderDealAnalysisValue): string {
     if (readWithHash.length > 0) lines.push(`来源指纹：${readWithHash.join('；')}`)
   }
   lines.push(value.mustNegotiateText)
+  return lines.join('\n')
+}
+
+export interface RenderArchetypesValue {
+  readonly action: string
+  readonly overlayStatus?: string
+  readonly warnings?: readonly string[]
+  readonly blueprints?: ReadonlyArray<{
+    readonly id: string
+    readonly slug: string
+    readonly code: string
+    readonly nameZh: string
+    readonly summaryZh: string
+    readonly customized: boolean
+    readonly thresholds: Readonly<Record<string, number>>
+    readonly attachedWorkflowIds: readonly string[]
+  }>
+  readonly blueprint?: {
+    readonly id: string
+    readonly slug: string
+    readonly code: string
+    readonly nameZh: string
+    readonly summaryZh: string
+    readonly customized: boolean
+    readonly thresholds: Readonly<Record<string, number>>
+    readonly defaultThresholds: Readonly<Record<string, number>>
+    readonly costAdjusters: ReadonlyArray<{ readonly id: string; readonly label: string; readonly kind: string; readonly basis: string; readonly rateBps?: number; readonly fixedCents?: number; readonly enabled: boolean }>
+    readonly clauseRules: ReadonlyArray<{ readonly id: string; readonly label: string; readonly severity: string; readonly origin: string; readonly enabled: boolean }>
+    readonly attachedWorkflowIds: readonly string[]
+    readonly requiredEvidences: readonly string[]
+  }
+  readonly baseOrderQty?: number
+  readonly breakEvenQty?: string | null
+  readonly scenarios?: ReadonlyArray<{
+    readonly ratioBps: number
+    readonly orderQty: number
+    readonly verdict: string
+    readonly netProfitCents: string
+    readonly marginBps: string | null
+    readonly breakEvenQty: string | null
+  }>
+}
+
+export function renderArchetypes(value: RenderArchetypesValue): string {
+  const lines: string[] = []
+  if (value.action === 'stress') {
+    lines.push(`【MOQ 提货压力扫盘】基准订单 ${value.baseOrderQty ?? '—'} 台 · 保本起订量 ${value.breakEvenQty ?? '不可达'} 台`)
+    for (const s of value.scenarios ?? []) {
+      const ratioPct = `${Math.round(s.ratioBps / 100)}%`
+      const margin = s.marginBps === null ? '—' : formatBpsBig(BigInt(s.marginBps))
+      const profit = formatCentsBig(BigInt(s.netProfitCents))
+      lines.push(`- 提货 ${ratioPct}（${s.orderQty} 台）：${s.verdict} · 净毛利 ${profit} · 毛利率 ${margin} · 保本 ${s.breakEvenQty ?? '不可达'} 台`)
+    }
+    return lines.join('\n')
+  }
+  if (value.action === 'get' && value.blueprint) {
+    const bp = value.blueprint
+    lines.push(`【商业形态蓝图】${bp.code} ${bp.nameZh}（${bp.slug}）${bp.customized ? ' · 已按公司口径定制' : ' · 默认随包'}`)
+    lines.push(bp.summaryZh)
+    lines.push(`生效阈值：${Object.entries(bp.thresholds).map(([k, v]) => `${k}=${v}`).join('，') || '无'}`)
+    if (bp.costAdjusters.length > 0) {
+      lines.push(`声明式加减项：${bp.costAdjusters.map((a) => `${a.label}(${a.kind}/${a.basis})`).join('；')}`)
+    }
+    if (bp.clauseRules.length > 0) {
+      lines.push(`条款守门：${bp.clauseRules.map((c) => `${c.label}[${c.severity}]`).join('；')}`)
+    }
+    if (bp.attachedWorkflowIds.length > 0) {
+      lines.push(`已挂接工作流：${bp.attachedWorkflowIds.join('、')}`)
+    }
+    if (bp.requiredEvidences.length > 0) {
+      lines.push(`必看原件：${bp.requiredEvidences.join('、')}`)
+    }
+    return lines.join('\n')
+  }
+  lines.push(`【商业形态蓝图清单】共 ${value.blueprints?.length ?? 0} 类 · 叠加状态 ${value.overlayStatus ?? 'none'}`)
+  for (const bp of value.blueprints ?? []) {
+    lines.push(`- ${bp.code} ${bp.nameZh}（${bp.slug}）${bp.customized ? ' [公司定制]' : ''}：${bp.summaryZh}`)
+  }
+  if (Array.isArray(value.warnings) && value.warnings.length > 0) {
+    lines.push(`叠加层警告：${value.warnings.join('；')}`)
+  }
   return lines.join('\n')
 }

@@ -1,0 +1,21 @@
+{
+  "archetypeId": "general-fallback",
+  "formulaSteps": [
+    { "order": 1, "title": "已知收入与已列成本对齐", "expr": "已知毛利 = 不含税收入 - 已知成本合计 - 附加税 - 可算资金成本", "note": "仅反映已知边界，严禁将未知项静默填 0" },
+    { "order": 2, "title": "不确定性强制锁死", "expr": "hasCriticalCostUnknown === true 且未跌破底线 → 主判锁定「待核实」", "note": "仅当已知上限也已跌破底线时直接判「不能接」" }
+  ],
+  "thresholds": {
+    "floorMarginBps": 1500,
+    "targetMarginBps": 2500,
+    "defaultFundingDays": 60
+  },
+  "parameterCatalog": [
+    { "key": "grossRevenueCents", "label": "预计含税收入", "unit": "分", "sourceKind": "deal-fact", "why": "收益上限测算基准" },
+    { "key": "knownCosts", "label": "已知成本列表", "unit": "数组", "sourceKind": "deal-fact", "why": "区分已核实与未核实成本项" },
+    { "key": "hasCriticalCostUnknown", "label": "是否缺失关键成本/账期", "unit": "布尔", "sourceKind": "deal-fact", "why": "为真时锁定「待核实」禁止冒进" },
+    { "key": "floorMarginBps", "label": "毛利率底线", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "15.00%", "thresholdField": "floorMarginBps", "why": "由公司口径供给" },
+    { "key": "targetMarginBps", "label": "毛利率目标", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "25.00%", "thresholdField": "targetMarginBps", "why": "由公司口径供给" },
+    { "key": "defaultFundingDays", "label": "默认垫资参考天数", "unit": "天", "sourceKind": "company-threshold", "defaultValue": "60 天", "thresholdField": "defaultFundingDays", "why": "账期未知时的参考展示值（不伪造已核实结论）" }
+  ],
+  "costAdjusters": []
+}

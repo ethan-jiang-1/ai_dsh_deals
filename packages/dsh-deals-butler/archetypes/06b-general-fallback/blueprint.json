@@ -1,0 +1,16 @@
+{
+  "id": "general-fallback",
+  "code": "06b",
+  "nameZh": "通用收支底线",
+  "nameEn": "General margin baseline",
+  "kernel": "general-fallback",
+  "summaryZh": "为长尾新业务提供 100% 兜底收支核账；只要关键成本或账期未知，主判定强锁「待核实」，绝不硬判能接。",
+  "summaryEn": "Universal baseline for novel or long-tail deals; locks verdict to 待核实 whenever critical costs or terms are missing.",
+  "examplesZh": "新业务联营探索、临时活动外包、跨界分成合作",
+  "examplesEn": "New joint-venture pilots, ad-hoc collaborations, novel revenue shares",
+  "isFallback": true,
+  "primaryMetric": { "labelZh": "已知边界毛利率", "labelEn": "Known-cost margin", "unit": "bps", "direction": "higher-better" },
+  "signatureSignals": ["grossRevenueCents", "knownCosts", "hasCriticalCostUnknown"],
+  "antiSignals": ["若已满足 #01–#05 或 #06a 任一明确商业结构，优先路由至专用单型"],
+  "requiredSources": ["收入与结算分成口径", "已确认与待核实成本清单", "资金垫付与止损退出条款"]
+}

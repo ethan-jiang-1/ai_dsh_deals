@@ -1,0 +1,32 @@
+{
+  "expectedVerdict": "不能接",
+  "expectedNetProfitCents": "-13541625",
+  "sampleDeal": {
+    "archetypeId": "recurring-saas",
+    "dealId": "DEAL-SAAS-308",
+    "title": "连锁零售 300 门店智慧巡检 SaaS",
+    "customer": "鲜果优选连锁集团",
+    "asOf": "2026-12-21",
+    "recurringSaas": {
+      "seats": 300,
+      "listAnnualPriceCents": 480000,
+      "discountBps": 3000,
+      "contractYears": 3,
+      "renewalLocked": false,
+      "onboardingFeeCents": 10000000,
+      "onboardingCostCents": 65000000,
+      "cacCents": 35000000,
+      "variableCloudOpsBps": 1800,
+      "vatRateBps": 600,
+      "surchargeRateBps": 1200,
+      "billingFrequency": "annual",
+      "annualCapitalRateBps": 600,
+      "maxPaybackMonthsTenths": 120,
+      "targetPaybackMonthsTenths": 80,
+      "floorMarginBps": 2500,
+      "targetMarginBps": 4500
+    },
+    "unknowns": [],
+    "evidence": []
+  }
+}

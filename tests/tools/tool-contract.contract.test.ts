@@ -86,6 +86,7 @@ const VALID_TOOL_ARGS: Record<string, Record<string, unknown>> = {
   deals_overview: { asOf: '2026-12-17' },
   deals_health: { asOf: '2026-12-17' },
   deals_quote: { asOf: '2026-12-17' },
+  deals_archetypes: { action: 'list' },
   deals_snapshot: { asOf: '2026-12-22' },
   deals_analyze_deal: {
     asOf: '2026-12-21',
@@ -134,7 +135,7 @@ test('universal DSH tool contract invariant holds for EVERY registered tool', as
   const { workspace } = makeTempWorkspace()
   try {
     const tools = mockRegisterTools(workspace)
-    assert.ok(tools.length >= 6, 'expected at least 6 deals tools registered')
+    assert.ok(tools.length >= 7, 'expected at least 7 deals tools registered')
 
     for (const tool of tools) {
       assert.ok(

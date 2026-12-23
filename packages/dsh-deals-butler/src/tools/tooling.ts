@@ -29,18 +29,30 @@ import {
   type TimeMaterialInput,
   type TradeEpcInput,
 } from '../engine/deal-economics-core.ts'
+import { loadArchetypeBlueprints } from '../engine/blueprint-loader.ts'
+import {
+  applyBlueprintThresholdsToInput,
+  evaluateDealWithBlueprint,
+  hydrateCompositeSubPackageThresholds,
+  isBlueprintCustomized,
+  runMoqStressSweep,
+  type DealArchetypeBlueprintRecord,
+} from '../engine/declarative-eval.ts'
 import { ANALYZE_PAYLOAD_SCHEMAS } from './analyze-schema.ts'
+import { registerArchetypeSkillProvider } from './archetype-skill-provider.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
 import {
   buildDealMustNegotiateText,
+  renderArchetypes,
   renderDealAnalysis,
   renderHealth,
   renderOverview,
   renderQuotes,
   renderScan,
   renderSnapshot,
+  type RenderArchetypesValue,
   type RenderDealAnalysisValue,
 } from './render.ts'
 import { buildDealCanvasMeta, buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
@@ -580,6 +592,51 @@ function readTool<TResult>({
 /**
  * Register the 生意管家 tools in the calling (preset) scope.
  */
+function collectKeysFromObject(obj: unknown, fields: readonly string[]): Set<string> {
+  const keys = new Set<string>()
+  const rec = asRawRecord(obj)
+  if (!rec) return keys
+  for (const f of fields) {
+    if (Object.hasOwn(rec, f) && rec[f] !== undefined) keys.add(f)
+  }
+  return keys
+}
+
+function collectExplicitThresholdKeys(args: ToolArgs): Set<string> {
+  const keys = new Set<string>()
+  const merge = (s: ReadonlySet<string>) => { for (const k of s) keys.add(k) }
+  const fd = asRawRecord(args.fixedDelivery)
+  merge(collectKeysFromObject(fd?.rules, ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert']))
+  merge(collectKeysFromObject(args.tradeEpc, ['floorNetMarginBps', 'targetNetMarginBps', 'peakCashCapCents', 'logisticsVatRateBps', 'retentionExtraDays']))
+  merge(collectKeysFromObject(args.recurringSaas, ['maxPaybackMonthsTenths', 'targetPaybackMonthsTenths', 'floorMarginBps', 'targetMarginBps']))
+  merge(collectKeysFromObject(args.timeMaterial, ['floorMarginBps', 'targetMarginBps']))
+  merge(collectKeysFromObject(args.milestoneMfg, ['floorMarginBps', 'targetMarginBps']))
+  merge(collectKeysFromObject(args.composite, ['floorMarginBps', 'targetMarginBps']))
+  merge(collectKeysFromObject(args.generalFallback, ['floorMarginBps', 'targetMarginBps']))
+  return keys
+}
+
+function collectExplicitCompositeSubKeys(args: ToolArgs): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>()
+  const comp = asRawRecord(args.composite)
+  if (!comp || !Array.isArray(comp.subPackages)) return out
+  comp.subPackages.forEach((rawSp, idx) => {
+    const sp = asRawRecord(rawSp)
+    if (!sp) return
+    const keys = new Set<string>()
+    const merge = (s: ReadonlySet<string>) => { for (const k of s) keys.add(k) }
+    const fd = asRawRecord(sp.fixedDelivery)
+    merge(collectKeysFromObject(fd?.rules, ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert']))
+    merge(collectKeysFromObject(sp.tradeEpc, ['floorNetMarginBps', 'targetNetMarginBps', 'peakCashCapCents', 'logisticsVatRateBps', 'retentionExtraDays']))
+    merge(collectKeysFromObject(sp.recurringSaas, ['maxPaybackMonthsTenths', 'targetPaybackMonthsTenths', 'floorMarginBps', 'targetMarginBps']))
+    merge(collectKeysFromObject(sp.timeMaterial, ['floorMarginBps', 'targetMarginBps']))
+    merge(collectKeysFromObject(sp.milestoneMfg, ['floorMarginBps', 'targetMarginBps']))
+    merge(collectKeysFromObject(sp.generalFallback, ['floorMarginBps', 'targetMarginBps']))
+    if (keys.size > 0) out.set(idx, keys)
+  })
+  return out
+}
+
 export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig = {}) {
   const register = (tool: RegisteredToolShape) => ctx.tools.register(tool)
   const rootByResult = new WeakMap<object, string>()
@@ -591,6 +648,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
     return result
   }
   ctx.tools.guard(createReadBoundaryGuard(ctx, config))
+  registerArchetypeSkillProvider(ctx as unknown as Parameters<typeof registerArchetypeSkillProvider>[0], config)
 
   register(readTool({
     name: 'deals_scan',
@@ -829,13 +887,37 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         && Array.isArray(composite.subPackages)
         && composite.subPackages.some((sp) => sp?.fixedDelivery !== null && typeof sp?.fixedDelivery === 'object')
       let rulesResult: RulesLoadResult | null = null
+      const loadedBlueprints = await loadArchetypeBlueprints(root)
+      const blueprintById = new Map<DealArchetypeId, DealArchetypeBlueprintRecord>(
+        loadedBlueprints.blueprints.map((bp) => [bp.id, bp]),
+      )
+      const activeBlueprint = blueprintById.get(args.archetypeId)
+      const explicitThresholdKeys = collectExplicitThresholdKeys(args)
+
       if (hasTopFixed || hasCompositeFixed) {
         rulesResult = (await loadRules(root)) as RulesLoadResult
-        const mergeFdRules = (fd: FixedDeliveryInput): FixedDeliveryInput => (
-          rulesResult?.source?.status === 'read' && fd !== null && typeof fd === 'object'
-            ? { ...fd, rules: { ...(rulesResult.rules?.quote ?? {}), ...(fd.rules ?? {}) } }
-            : fd
-        )
+        const legacyQuote = rulesResult?.source?.status === 'read' && rulesResult.rules?.quote
+          ? rulesResult.rules.quote
+          : null
+        const fdBpThresholds = blueprintById.get('fixed-delivery')?.thresholds ?? {}
+        const mergeFdRules = (fd: FixedDeliveryInput): FixedDeliveryInput => {
+          if (fd === null || typeof fd !== 'object') return fd
+          const merged: Record<string, unknown> = {}
+          // Only legacy non-blueprint keys come from 规则.json directly; the 5
+          // blueprint threshold keys strictly follow Layer 0 -> 规则.json -> Layer 1 -> caller.
+          if (legacyQuote) {
+            for (const [k, v] of Object.entries(legacyQuote)) {
+              if (k === 'historyDeviationThresholdBps' || k === 'minHistoricalSamples') merged[k] = v
+            }
+          }
+          for (const [k, v] of Object.entries(fdBpThresholds)) {
+            merged[k] = v
+          }
+          for (const [k, v] of Object.entries(fd.rules ?? {})) {
+            if (v !== undefined) merged[k] = v
+          }
+          return { ...fd, rules: merged }
+        }
         if (hasTopFixed && fixedDelivery) fixedDelivery = mergeFdRules(fixedDelivery)
         if (hasCompositeFixed && composite) {
           composite = {
@@ -849,7 +931,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         }
       }
 
-      const canonicalInput: DealAnalyzeInput = {
+      const rawCanonicalInput: DealAnalyzeInput = {
         archetypeId: args.archetypeId,
         dealId: args.dealId.trim(),
         title: args.title.trim(),
@@ -866,7 +948,27 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         evidence: verifiedEvidence.map(({ reason: _reason, ...rest }) => rest),
       }
 
-      let evaluated = evaluateDealEconomics(canonicalInput, {})
+      const explicitSubKeys = collectExplicitCompositeSubKeys(args)
+      const topHydrated: DealAnalyzeInput = activeBlueprint
+        ? applyBlueprintThresholdsToInput(rawCanonicalInput, activeBlueprint, {
+          respectInputThresholds: true,
+          explicitThresholdKeys,
+        })
+        : rawCanonicalInput
+      const canonicalInput: DealAnalyzeInput = topHydrated.archetypeId === 'composite'
+        ? hydrateCompositeSubPackageThresholds(topHydrated, blueprintById, explicitSubKeys)
+        : topHydrated
+
+      const evalWithBp = (inputObj: DealAnalyzeInput) => (
+        activeBlueprint
+          ? evaluateDealWithBlueprint(inputObj, activeBlueprint, {}, {
+            respectInputThresholds: true,
+            explicitThresholdKeys,
+          }).result
+          : evaluateDealEconomics(inputObj, {})
+      )
+
+      let evaluated = evalWithBp(canonicalInput)
       const mergedUnknowns: DealUnknown[] = [...unknowns]
       const seenUnknownKeys = new Set(mergedUnknowns.map((u) => `${u.item}\u0000${u.reason}`))
       const pushUnknown = (u: DealUnknown) => {
@@ -916,7 +1018,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         ? canonicalInput
         : { ...canonicalInput, unknowns: mergedUnknowns }
       if (finalCanonicalInput !== canonicalInput) {
-        evaluated = evaluateDealEconomics(finalCanonicalInput, {})
+        evaluated = evalWithBp(finalCanonicalInput)
       }
       const sourceRead: Array<Record<string, unknown>> = [...checker.sourceEntries()]
       const sourceSkipped: SourceSkippedEntry[] = []
@@ -943,6 +1045,29 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const historyNote = hs?.triggered
         ? `历史人天压力提醒：当前估算 ${formatPersonDays(hs.currentPersonDays)} 人天，同类历史中位 ${formatPersonDays(hs.baselinePersonDays)} 人天（若回归历史中位，毛利率降至 ${hs.stressMarginBps === null ? '—' : `${(Number(hs.stressMarginBps) / 100).toFixed(2)}%`}）。`
         : undefined
+
+      const blueprintRulesSource = {
+        file: activeBlueprint ? `archetypes/${activeBlueprint.slug}` : 'archetypes',
+        status: loadedBlueprints.overlayStatus === 'warning'
+          ? 'warning'
+          : loadedBlueprints.overlayStatus === 'applied'
+            ? 'read'
+            : 'default',
+        reason: loadedBlueprints.overlayFileCount > 0
+          ? `已合并 ${loadedBlueprints.overlayFileCount} 个公司定制叠加文件`
+          : '使用随包默认蓝图阈值',
+      }
+      const mergedRulesSource = rulesResult?.source?.status === 'read' && loadedBlueprints.overlayFileCount > 0
+        ? {
+          ...rulesResult.source,
+          file: `${String(rulesResult.source.file ?? '规则.json')} + ${blueprintRulesSource.file}`,
+          reason: `${rulesResult.source.reason ? `${rulesResult.source.reason}；` : ''}${blueprintRulesSource.reason}`,
+        }
+        : (rulesResult?.source ?? blueprintRulesSource)
+      const mergedRulesWarnings = [
+        ...(rulesResult?.warnings ?? []),
+        ...loadedBlueprints.warnings,
+      ]
 
       const result = {
         ok: true,
@@ -976,12 +1101,118 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         evidence: verifiedEvidence,
         evidenceChecks: checker.summaries(),
         sources: { read: sourceRead, skipped: sourceSkipped },
-        ...(rulesResult ? { rulesSource: rulesResult.source, rulesWarnings: rulesResult.warnings ?? [] } : {}),
+        rulesSource: mergedRulesSource,
+        rulesWarnings: mergedRulesWarnings,
         ...(compositeNote ? { compositeNote } : {}),
         ...(historyNote ? { historyNote } : {}),
         canonicalInput: finalCanonicalInput,
       }
       return rememberRoot(result, root, args)
+    },
+  }))
+
+  register(readTool<RenderArchetypesValue & { readonly ok: true; readonly dataDir: string }>({
+    name: 'deals_archetypes',
+    description: '只读查询生意管家 6+1 类显性商业形态蓝图（默认与公司叠加阈值、声明式加减项、条款规则、澄清卡与轻工作流挂点），或对定制生产 OEM 单据执行零模型确定性 MOQ 提货压力扫盘（40%/70%/100%/130%）。',
+    allowed: ['dataDir', 'action', 'archetypeId', 'milestoneMfg'],
+    parameters: {
+      type: 'object',
+      properties: {
+        dataDir: DATA_DIR,
+        action: { type: 'string', enum: ['list', 'get', 'stress'], description: '操作：list | get | stress' },
+        archetypeId: { type: 'string', enum: [...DEAL_ARCHETYPE_IDS], description: 'action=get 时必填。' },
+        milestoneMfg: ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg,
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    render: renderArchetypes,
+    concurrencySafe: true,
+    run: async (args, exec) => {
+      const root = await dataRoot({ ctx, exec, args, config })
+      const action = typeof args.action === 'string' ? args.action.trim() : ''
+      if (action === 'stress') {
+        const rawMfg = asRawRecord(args.milestoneMfg)
+        if (!rawMfg) throw new Error('action=stress 必须提供 milestoneMfg 参数')
+        const loaded = await loadArchetypeBlueprints(root)
+        const mfgBp = loaded.blueprints.find((b) => b.id === 'milestone-mfg')
+        const withDefaults: MilestoneMfgInput = {
+          ...(args.milestoneMfg as MilestoneMfgInput),
+          floorMarginBps: typeof rawMfg.floorMarginBps === 'number'
+            ? rawMfg.floorMarginBps
+            : (mfgBp?.thresholds.floorMarginBps ?? 1500),
+          targetMarginBps: typeof rawMfg.targetMarginBps === 'number'
+            ? rawMfg.targetMarginBps
+            : (mfgBp?.thresholds.targetMarginBps ?? 2400),
+        }
+        const sweep = runMoqStressSweep(withDefaults, mfgBp)
+        return {
+          ok: true,
+          dataDir: root,
+          action: 'stress',
+          baseOrderQty: sweep.baseOrderQty,
+          breakEvenQty: sweep.breakEvenQty === null ? null : sweep.breakEvenQty.toString(),
+          scenarios: sweep.scenarios.map((s) => ({
+            ratioBps: s.ratioBps,
+            orderQty: s.orderQty,
+            verdict: s.verdict,
+            netProfitCents: s.netProfitCents.toString(),
+            marginBps: s.marginBps === null ? null : s.marginBps.toString(),
+            breakEvenQty: s.breakEvenQty === null ? null : s.breakEvenQty.toString(),
+          })),
+        }
+      }
+
+      const loaded = await loadArchetypeBlueprints(root)
+      if (action === 'get') {
+        if (!isDealArchetypeId(args.archetypeId)) {
+          throw new Error('action=get 必须提供合法的 archetypeId')
+        }
+        const bp = loaded.blueprints.find((item) => item.id === args.archetypeId)
+        if (!bp) throw new Error(`未找到蓝图 ${args.archetypeId}`)
+        return {
+          ok: true,
+          dataDir: root,
+          action: 'get',
+          overlayStatus: loaded.overlayStatus,
+          warnings: [...loaded.warnings],
+          blueprint: {
+            id: bp.id,
+            slug: bp.slug,
+            code: bp.code,
+            nameZh: bp.nameZh,
+            summaryZh: bp.summaryZh,
+            customized: isBlueprintCustomized(bp),
+            thresholds: { ...bp.thresholds },
+            defaultThresholds: { ...bp.defaultThresholds },
+            costAdjusters: bp.costAdjusters.map((a) => ({ ...a })),
+            clauseRules: bp.clauseRules.map((c) => ({ ...c })),
+            attachedWorkflowIds: [...bp.attachedWorkflowIds],
+            requiredEvidences: [...bp.requiredEvidences],
+          },
+        }
+      }
+
+      if (action !== 'list') {
+        throw new Error(`不支持的 action：${action}`)
+      }
+      return {
+        ok: true,
+        dataDir: root,
+        action: 'list',
+        overlayStatus: loaded.overlayStatus,
+        warnings: [...loaded.warnings],
+        blueprints: loaded.blueprints.map((bp) => ({
+          id: bp.id,
+          slug: bp.slug,
+          code: bp.code,
+          nameZh: bp.nameZh,
+          summaryZh: bp.summaryZh,
+          customized: isBlueprintCustomized(bp),
+          thresholds: { ...bp.thresholds },
+          attachedWorkflowIds: [...bp.attachedWorkflowIds],
+        })),
+      }
     },
   }))
 

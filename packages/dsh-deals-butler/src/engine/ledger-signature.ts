@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, posix, resolve } from 'node:path'
+import { ALLOWED_OVERRIDE_FILES, MAX_OVERRIDE_BYTES, SLUG_TO_ARCHETYPE_ID } from './declarative-eval.ts'
 import { isPathInside } from './safe-path.ts'
 import { MAX_REMOTE_CACHE_FILE_BYTES, parseRemoteFrontmatter } from './remote-cache.ts'
 import { quarterOfDate } from './dates.ts'
@@ -42,9 +43,61 @@ const SIGNATURE_FILES = [
 ]
 
 const REMOTE_L1_DIR = '缓存/L1'
+const OVERLAY_ARCHETYPES_DIR = '定制叠加/archetypes'
 const REMOTE_L1_EXTS = new Set(['.md', '.markdown', '.txt'])
 const MAX_REMOTE_L1_DEPTH = 2
 const MAX_REMOTE_L1_FILES = 50
+const MAX_OVERLAY_OVERRIDE_FILES = 64
+
+function collectArchetypeOverlayFiles(rootDir: string, realRoot: string): string[] {
+  const out: string[] = []
+  if (hasSymlinkComponent(rootDir, OVERLAY_ARCHETYPES_DIR)) return out
+  const absBase = resolve(rootDir, OVERLAY_ARCHETYPES_DIR)
+  let baseLst
+  try {
+    baseLst = lstatSync(absBase)
+  } catch {
+    return out
+  }
+  if (baseLst.isSymbolicLink() || !baseLst.isDirectory()) return out
+  let realBase: string
+  try {
+    realBase = realpathSync(absBase)
+  } catch {
+    return out
+  }
+  if (!isPathInside(realRoot, realBase)) return out
+  let slugs: string[]
+  try {
+    slugs = readdirSync(realBase).sort()
+  } catch {
+    return out
+  }
+  for (const slug of slugs) {
+    if (out.length >= MAX_OVERLAY_OVERRIDE_FILES) break
+    if (!SLUG_TO_ARCHETYPE_ID.has(slug)) continue
+    const slugRel = posix.join(OVERLAY_ARCHETYPES_DIR, slug)
+    const slugAbs = resolve(rootDir, slugRel)
+    try {
+      const slst = lstatSync(slugAbs)
+      if (slst.isSymbolicLink() || !slst.isDirectory()) continue
+      const realSlug = realpathSync(slugAbs)
+      if (!isPathInside(realRoot, realSlug)) continue
+      const files = readdirSync(realSlug).filter((name) => ALLOWED_OVERRIDE_FILES.has(name)).sort()
+      for (const file of files) {
+        if (out.length >= MAX_OVERLAY_OVERRIDE_FILES) break
+        const childRel = posix.join(slugRel, file)
+        const childAbs = resolve(rootDir, childRel)
+        const clst = lstatSync(childAbs)
+        if (clst.isSymbolicLink() || !clst.isFile() || clst.size > MAX_OVERRIDE_BYTES) continue
+        out.push(childRel)
+      }
+    } catch {
+      continue
+    }
+  }
+  return out
+}
 
 function hasSymlinkComponent(rootDir: string, relPath: string): boolean {
   const parts = relPath.split('/').filter(Boolean)
@@ -181,6 +234,9 @@ export function computeLedgerSignature(
     hashContainedFile(hash, dataDir, realRoot, rel)
   }
   for (const rel of collectRemoteL1Files(dataDir, realRoot)) {
+    hashContainedFile(hash, dataDir, realRoot, rel)
+  }
+  for (const rel of collectArchetypeOverlayFiles(dataDir, realRoot)) {
     hashContainedFile(hash, dataDir, realRoot, rel)
   }
   for (const rel of collectSnapshotFiles(dataDir, realRoot)) {

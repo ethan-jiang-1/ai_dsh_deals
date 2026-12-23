@@ -10,12 +10,13 @@
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
-| [6 类生意显性化 Phase 1：文件系统知识地图、闭集定制内核、动态 Skill 与配置工作台](2026-12-23-explicit-archetype-blueprints-phase-1.md) | Feature | 待落地 | 现在做 |
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
+当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
 
 ## 最近归档
+
+- [6 类生意显性化 Phase 1：文件系统知识地图、闭集定制内核、动态 Skill 与配置工作台](../_archived/settled_issues/2026-12-23-explicit-archetype-blueprints-phase-1.md) — 已结；随包 `archetypes/`（7 目录 + `MAP.md` + schema + 零漂移样例）、薄执行核 `declarative-eval.ts`/`blueprint-loader.ts` + `ledgerSignature`、只读 `deals_archetypes` + 可选阈值注入、`ArchetypeSkillProvider`（`opaque` 内联 ≤ 6 KiB、仅落 `deals` 私有层）、Host `snapshot.archetypes` 投影与 `deals-config-hub` Tab 3 双视角工作台，零改 `presets/deals.patch.yml`；独立只读对抗审计检出 0 P0 / 6 P1 / 3 组 P2 全部先红后绿修复，详见 [Agent Note](../../notes/implemented/architecture/2026-12-23-explicit-archetype-blueprints-phase-1.md)
 
 - [防逃逸 4.0：TS-AST 门禁底座、L1 病灶重切、极值驱动与 L4 盲测底座](../_archived/settled_issues/2026-12-23-stop-recurring-bugs-v4.md) — 已结；单卡四波次（Wave 1 TS-AST 门禁 + `code-invariants` 6 规则棘轮 + 二次熔断 + `RULE-ENFORCER-MAP.md`；Wave 2 `schema-boundary.ts` + 4 类债务清零 + 白名单翻转 + `finalizeDealEvaluation()` + `SnapshotLoadState` + 两级 `Map` 证据缓存；Wave 3 极端对抗 PBT + 跨出口 oracle + 真 DSH Schema + 只读 `harness:doctor` + `FEATURE-MAP.md` + cleanup 存活断言 + 工具链防假绿；Wave 4 opt-in `probe:l4` 真 DSH v4 日志解析 + 零考场词 6+2 场景 + Tier 2 盲评协议原语）；四波独立破壁审查共拦截修复 54 项问题，详见 [Agent Note](../../notes/implemented/process/2026-12-23-stop-recurring-bugs-v4.md)
 

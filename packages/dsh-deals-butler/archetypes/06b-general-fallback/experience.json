@@ -1,0 +1,14 @@
+{
+  "archetypeId": "general-fallback",
+  "clauseRules": [
+    { "id": "general.fundingCap", "label": "资金占用封顶：限定最大先行垫资额度", "severity": "danger", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "新模式未验证前严控试水垫资上限" },
+    { "id": "general.reconciliationBasis", "label": "写清对账依据与结算周期", "severity": "warn", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "明确数据后台对账口径、税票类型与争议处理" },
+    { "id": "general.stopLossExit", "label": "设置阶段止损与无罚退出条款", "severity": "warn", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "约定试点指标未达标时双方可无违约金终止" }
+  ],
+  "clarificationCards": [
+    { "field": "knownCosts", "question": "还有哪些必须投入但目前没估出来的成本（如驻场人力、投放、物流、售后）？", "options": ["已列全", "还有大项未知", "先做小额试点"], "missingImpact": "存在关键未知时主判强锁「待核实」" },
+    { "field": "knownFundingDays", "question": "结算对账周期与回款方式是否有书面约定？", "options": ["已写明账期", "只有口头说法", "未约定"], "missingImpact": "无法算准真实资金占用成本" }
+  ],
+  "requiredEvidences": ["试点合作备忘或报价单", "已知与待补成本清单", "资金封顶与退出止损条款"],
+  "pitfalls": ["把「已知毛利率看着很高」误读为「稳赚」，忽视漏报的隐性成本", "把特定行业硬编码条款生搬硬套到新业务"]
+}

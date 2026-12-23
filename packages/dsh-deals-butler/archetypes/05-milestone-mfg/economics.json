@@ -1,0 +1,24 @@
+{
+  "archetypeId": "milestone-mfg",
+  "formulaSteps": [
+    { "order": 1, "title": "去税销售与良率修正单件成本", "expr": "有效单件物料加工成本 = 单件成本 ÷ (1 - 不良率)", "note": "不良报废直接推高实际耗料" },
+    { "order": 2, "title": "NRE 净额与保本台数", "expr": "保本起订量 = 未由客户买断的 NRE 净成本 ÷ 单台去税边际贡献", "note": "由引擎给出精确整数台数，压力扫盘不改变保本线" },
+    { "order": 3, "title": "垫资与毛利综合判定", "expr": "毛利率 = (去税总收入 - 量产成本 - 未覆盖 NRE - 资金成本 - 附加税) ÷ 去税总收入", "note": "MOQ 未写死保底采购量时触发必谈条款" }
+  ],
+  "thresholds": {
+    "floorMarginBps": 1500,
+    "targetMarginBps": 2400,
+    "scrapAlertBps": 500
+  },
+  "parameterCatalog": [
+    { "key": "orderQty", "label": "本批起订台数", "unit": "台", "sourceKind": "deal-fact", "why": "决定 NRE 能否摊平" },
+    { "key": "nreCostCents", "label": "研发/开模 NRE 总额", "unit": "分", "sourceKind": "deal-fact", "why": "一次性沉没成本" },
+    { "key": "customerNreShareBps", "label": "客户前置承担比例", "unit": "基点", "sourceKind": "deal-fact", "why": "占比越低，我方越依赖后续提货量" },
+    { "key": "scrapRateBps", "label": "预估不良报废率", "unit": "基点", "sourceKind": "deal-fact", "why": "推高单台实际制造成本" },
+    { "key": "moqBindingClause", "label": "MOQ 是否锁死保底违约责任", "unit": "布尔", "sourceKind": "deal-fact", "why": "未锁死必触发 mfg.bindMoq" },
+    { "key": "floorMarginBps", "label": "毛利率底线", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "15.00%", "thresholdField": "floorMarginBps", "why": "由公司口径供给" },
+    { "key": "targetMarginBps", "label": "毛利率目标", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "24.00%", "thresholdField": "targetMarginBps", "why": "由公司口径供给" },
+    { "key": "scrapAlertBps", "label": "不良率警戒", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "5.00%", "thresholdField": "scrapAlertBps", "why": "超出须明确保修与验货抽检标准" }
+  ],
+  "costAdjusters": []
+}

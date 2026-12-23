@@ -1,0 +1,29 @@
+{
+  "expectedVerdict": "待核实",
+  "expectedNetProfitCents": "113588680",
+  "sampleDeal": {
+    "archetypeId": "general-fallback",
+    "dealId": "DEAL-TAIL-999",
+    "title": "新业务联营探索",
+    "customer": "星海消费电子",
+    "asOf": "2026-12-21",
+    "generalFallback": {
+      "grossRevenueCents": 180000000,
+      "vatRateBps": 600,
+      "surchargeRateBps": 1200,
+      "knownCosts": [
+        { "label": "垫付投放费用", "amountCents": 55000000, "verified": false }
+      ],
+      "knownFundingDays": null,
+      "annualCapitalRateBps": 600,
+      "floorMarginBps": 1500,
+      "targetMarginBps": 2500,
+      "hasCriticalCostUnknown": true
+    },
+    "unknowns": [
+      { "item": "驻场人力成本", "reason": "未提供人员编制与月成本", "needed": "补充人力成本测算" },
+      { "item": "对账回款周期", "reason": "未约定结算账期", "needed": "确认结算条款" }
+    ],
+    "evidence": []
+  }
+}

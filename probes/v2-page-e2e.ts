@@ -1274,13 +1274,53 @@ export function apply(ctx) {
     await sleep(200)
     const rulesAudit = await browser.evaluate(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
+      const archHub = document.querySelector('[data-testid="archetype-hub-view"]');
+      const cardCount = document.querySelectorAll('[data-testid^="archetype-card-"]').length;
+      const drawer = document.querySelector('[data-testid="archetype-consultant-drawer"]');
+      const banned = ['mcp', 'cli', 'bigint', 'schema', '.json', '.csv', 'crm', 'oauth', 'token', '血缘', 'archetype', 'override'];
+      let bossText = '';
+      if (archHub) {
+        const clone = archHub.cloneNode(true);
+        const cloneDrawer = clone.querySelector?.('[data-testid="archetype-consultant-drawer"]');
+        if (cloneDrawer && cloneDrawer.remove) cloneDrawer.remove();
+        bossText = (clone.textContent || '').toLowerCase();
+      }
+      const leaked = banned.filter((term) => bossText.includes(term));
       return {
         present: Boolean(document.querySelector('[data-testid="rules-json-preview"]')),
+        archPresent: Boolean(archHub),
+        cardCount,
+        drawerPresent: Boolean(drawer),
+        drawerCollapsed: Boolean(drawer && drawer.open === false),
+        leaked,
         overflow: hub ? (hub.scrollWidth - hub.clientWidth) : 999,
       };
     })()`)
-    if (!rulesAudit.present || rulesAudit.overflow > 2) {
-      throw new Error(`Config Hub Tab 3 rules failed or overflowed: ${JSON.stringify(rulesAudit)}`)
+    if (
+      !rulesAudit.present
+      || !rulesAudit.archPresent
+      || rulesAudit.cardCount !== 7
+      || !rulesAudit.drawerPresent
+      || !rulesAudit.drawerCollapsed
+      || rulesAudit.leaked.length > 0
+      || rulesAudit.overflow > 2
+    ) {
+      throw new Error(`Config Hub Tab 3 rules/archetypes failed or overflowed: ${JSON.stringify(rulesAudit)}`)
+    }
+    await browser.evaluate(`document.querySelector('[data-testid="archetype-card-trade-epc"]')?.click()`)
+    await sleep(180)
+    const tradeSwitchAudit = await browser.evaluate(`(() => {
+      const card = document.querySelector('[data-testid="archetype-card-trade-epc"]');
+      const detail = document.querySelector('[data-testid="archetype-detail-panel"]');
+      const text = detail?.innerText ?? '';
+      return {
+        selected: card?.getAttribute('aria-selected') === 'true',
+        hasTradeName: text.includes('设备分销'),
+        hasCode02: text.includes('02'),
+      };
+    })()`)
+    if (!tradeSwitchAudit.selected || !tradeSwitchAudit.hasTradeName || !tradeSwitchAudit.hasCode02) {
+      throw new Error(`Config Hub Tab 3 card switch to trade-epc failed: ${JSON.stringify(tradeSwitchAudit)}`)
     }
 
     // Return to Tab 1 and click "让 AI 帮我接 →" -> Tab 4 AI Concierge

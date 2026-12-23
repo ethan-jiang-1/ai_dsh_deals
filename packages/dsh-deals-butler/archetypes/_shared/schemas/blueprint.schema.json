@@ -1,0 +1,8 @@
+{
+  "$id": "https://deals-butler.local/schemas/blueprint.schema.json",
+  "type": "object",
+  "required": ["id", "code", "nameZh", "nameEn", "kernel", "primaryMetric", "signatureSignals"],
+  "additionalProperties": false,
+  "moneyUnit": "integer-cents-only",
+  "ratioUnit": "integer-bps-10000"
+}

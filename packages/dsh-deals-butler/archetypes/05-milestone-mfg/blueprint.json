@@ -1,0 +1,16 @@
+{
+  "id": "milestone-mfg",
+  "code": "05",
+  "nameZh": "定制生产 / 研发里程碑",
+  "nameEn": "Custom manufacturing",
+  "kernel": "milestone-mfg",
+  "summaryZh": "含一次性研发/开模费（NRE）与小批试产/量产爬坡，重点防起订量不锁死导致研发费无法摊平。",
+  "summaryEn": "Custom R&D/tooling (NRE) plus unit manufacturing; guard against unbound MOQ leaving NRE unrecovered.",
+  "examplesZh": "工业网关 OEM、定制传感器研发+首批试产、非标设备开模",
+  "examplesEn": "Industrial gateway OEM, custom sensor tooling + pilot run, bespoke hardware runs",
+  "isFallback": false,
+  "primaryMetric": { "labelZh": "全单毛利率", "labelEn": "Blended deal margin", "unit": "bps", "direction": "higher-better" },
+  "signatureSignals": ["orderQty", "unitPriceCents", "unitMaterialProcessCostCents", "nreCostCents", "scrapRateBps", "moqBindingClause"],
+  "antiSignals": ["若无研发开模费且纯粹现成货转卖，改判 trade-epc"],
+  "requiredSources": ["BOM 与加工费核算表", "NRE 研发/开模报价及分摊约定", "MOQ 最低起订量约束条款"]
+}

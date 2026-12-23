@@ -10,6 +10,7 @@ export const PRESET_BUILTIN_ALLOWLIST: readonly string[] = Object.freeze([
   'deals_health',
   'deals_quote',
   'deals_analyze_deal',
+  'deals_archetypes',
   'deals_snapshot',
   'read',
   'read_image',

@@ -419,6 +419,27 @@ try {
     ['checks/verify.ts'],
     '三锁豁免已过期',
   )
+  expectFailure(
+    'archetypes/registry.json 缺失单型会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/registry.json',
+    (text: string) => text.replace(/\{\s*"order":\s*7[\s\S]*?\}/, ''),
+    ['checks/verify.ts'],
+    'archetypes/registry.json',
+  )
+  expectFailure(
+    'package.json files 引入非 locale 通配符会被 verify 拦截',
+    'packages/dsh-deals-butler/package.json',
+    (text: string) => text.replace('"archetypes"', '"archetypes/*"'),
+    ['checks/verify.ts'],
+    '禁止除 locale/*.json 外的通配符',
+  )
+  expectFailure(
+    'archetypes 示例 expectedNetProfitCents 漂移会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/01-fixed-delivery/examples/BJ-2026-1201.json',
+    (text: string) => text.replace('"expectedNetProfitCents": "71495388"', '"expectedNetProfitCents": "1"'),
+    ['checks/verify.ts'],
+    'expectedNetProfitCents 漂移',
+  )
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

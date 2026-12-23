@@ -5,7 +5,7 @@
  * Markdown links, and backlog structure. Semantics and engine behavior are
  * covered by `pnpm test`; installation is verified separately after install.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseDocument } from 'yaml'
@@ -19,10 +19,21 @@ import { DEFAULT_SKIPPED_DIRS, walkRepoFiles } from './shared-fs.ts'
 import { stripFencedCode } from './shared-markdown.ts'
 import { verifyTestArchitecture } from './test-architecture.ts'
 import { verifyCurrentVerification } from './verification-current.ts'
+import type { DealAnalyzeInput } from '../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+
+const EXPECTED_ARCHETYPE_SLUGS = [
+  '01-fixed-delivery',
+  '02-trade-epc',
+  '03-recurring-saas',
+  '04-time-material',
+  '05-milestone-mfg',
+  '06a-composite',
+  '06b-general-fallback',
+] as const
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUNDLE = join(ROOT, 'packages', 'dsh-deals-butler')
-const problems = []
+const problems: string[] = []
 const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value: any) => value }
 const AGENTS_MAX_LINES = 70
 const AGENTS_MAX_BYTES = 8 * 1024
@@ -319,7 +330,12 @@ function checkManifest() {
     if (!existsSync(join(BUNDLE, required))) fail(`bundle 缺少 ${required}`)
   }
   for (const entry of manifest.files ?? []) {
-    if (entry.includes('*')) continue
+    if (typeof entry === 'string' && entry.includes('*')) {
+      if (entry !== 'locale/*.json') {
+        fail(`manifest.files 禁止除 locale/*.json 外的通配符：${entry}`)
+      }
+      continue
+    }
     if (typeof entry === 'string' && entry.startsWith('!')) {
       if (!existsSync(join(BUNDLE, entry.slice(1)))) fail(`manifest.files 排除条目不指向存在的文件：${entry}`)
       continue
@@ -332,6 +348,7 @@ function checkManifest() {
   }
   const files = Array.isArray(manifest.files) ? manifest.files.map(String) : []
   if (!files.some((entry: string) => entry === 'presets' || entry.startsWith('presets/'))) fail('manifest.files 必须包含 presets')
+  if (!files.some((entry: string) => entry === 'archetypes')) fail('manifest.files 必须包含纯目录 archetypes')
   if (!files.some((entry: string) => entry === 'locale' || entry.startsWith('locale/'))) fail('manifest.files 必须包含 locale')
   if (!files.some((entry: string) => entry === 'cordis.patch.yml' || entry === './cordis.patch.yml')) fail('manifest.files 必须包含 cordis.patch.yml')
   validateBundlePatches(manifest)
@@ -721,6 +738,195 @@ function checkLinks() {
   }
 }
 
+function walkRejectSymlinks(dir: string) {
+  for (const name of readdirSync(dir)) {
+    const abs = join(dir, name)
+    const lst = lstatSync(abs)
+    if (lst.isSymbolicLink()) {
+      fail(`archetypes/ 禁止符号链接：${relative(ROOT, abs)}`)
+      continue
+    }
+    if (lst.isDirectory()) walkRejectSymlinks(abs)
+  }
+}
+
+async function checkArchetypes() {
+  const archRoot = join(BUNDLE, 'archetypes')
+  if (!isDir(archRoot)) {
+    fail('缺少随包声明式目录 packages/dsh-deals-butler/archetypes')
+    return
+  }
+  walkRejectSymlinks(archRoot)
+  const mapText = read(join(archRoot, 'MAP.md'))
+  if (mapText === null || mapText.trim().length < 20) {
+    fail('archetypes/MAP.md 缺失或内容为空')
+  }
+  const registry = jsonFile(join(archRoot, 'registry.json'))
+  const stages = jsonFile(join(archRoot, 'stages.json'))
+  if (!registry || !Array.isArray(registry.entries)) {
+    fail('archetypes/registry.json 非法或缺少 entries 数组')
+    return
+  }
+  if (!stages || !Array.isArray(stages.stages) || stages.stages.length !== 5) {
+    fail('archetypes/stages.json 非法或缺少 5 个标准阶段')
+  }
+  for (const schemaName of ['blueprint.schema.json', 'override.schema.json', 'workflow.schema.json']) {
+    const parsed = jsonFile(join(archRoot, '_shared', 'schemas', schemaName))
+    if (!parsed || typeof parsed !== 'object') {
+      fail(`archetypes/_shared/schemas/${schemaName} 缺失或非法`)
+    }
+  }
+  const seenWfIds = new Set<string>()
+  const validateWfSubdir = (wfParent: string) => {
+    if (!isDir(wfParent)) return
+    for (const wfName of readdirSync(wfParent).sort()) {
+      const wfDir = join(wfParent, wfName)
+      if (!isDir(wfDir)) continue
+      const wfJson = jsonFile(join(wfDir, 'workflow.json'))
+      if (!wfJson || typeof wfJson !== 'object' || typeof wfJson.id !== 'string' || !wfJson.id.trim()) {
+        fail(`archetypes 工作流声明缺失或缺少 id：${relative(ROOT, wfDir)}`)
+        continue
+      }
+      if (seenWfIds.has(wfJson.id)) {
+        fail(`archetypes 工作流 id 重复：${wfJson.id}`)
+      }
+      seenWfIds.add(wfJson.id)
+      const wfSkill = read(join(wfDir, 'SKILL.md'))
+      if (wfSkill !== null && Buffer.byteLength(wfSkill, 'utf8') > 6144) {
+        fail(`${relative(ROOT, join(wfDir, 'SKILL.md'))} 超过 6 KiB 内联上限`)
+      }
+    }
+  }
+  validateWfSubdir(join(archRoot, '_shared', 'workflows'))
+
+  if (problems.some((p) => p.includes('未声明的外部模块') || p.includes('client 代码不得引用'))) {
+    return
+  }
+  let declarativeEvalMod: typeof import('../packages/dsh-deals-butler/src/engine/declarative-eval.ts') | null = null
+  let blueprintLoaderMod: typeof import('../packages/dsh-deals-butler/src/engine/blueprint-loader.ts') | null = null
+  try {
+    declarativeEvalMod = await import('../packages/dsh-deals-butler/src/engine/declarative-eval.ts')
+    blueprintLoaderMod = await import('../packages/dsh-deals-butler/src/engine/blueprint-loader.ts')
+  } catch (error) {
+    fail(`archetypes 动态加载评估器失败：${error instanceof Error ? error.message : String(error)}`)
+    return
+  }
+  const { ARCHETYPE_DIR_SLUGS, evaluateDealWithBlueprint, validateClauseRule } = declarativeEvalMod
+  const { loadArchetypeBlueprints } = blueprintLoaderMod
+
+  const expectedSlugs = Object.values(ARCHETYPE_DIR_SLUGS)
+  if (expectedSlugs.length !== EXPECTED_ARCHETYPE_SLUGS.length || expectedSlugs.some((s, i) => s !== EXPECTED_ARCHETYPE_SLUGS[i])) {
+    fail(`archetypes 目录清单与 EXPECTED_ARCHETYPE_SLUGS 不一致`)
+  }
+  const entryIdBySlug = new Map<string, string>()
+  for (const e of registry.entries) {
+    if (e && typeof e === 'object' && 'dir' in e && 'id' in e) {
+      entryIdBySlug.set(String((e as { dir?: unknown }).dir ?? ''), String((e as { id?: unknown }).id ?? ''))
+    }
+  }
+  for (const slug of expectedSlugs) {
+    if (!entryIdBySlug.has(slug)) {
+      fail(`archetypes/registry.json 缺少单型目录：${slug}`)
+    }
+    if (mapText !== null && !mapText.includes(slug)) {
+      fail(`archetypes/MAP.md 未索引单型目录：${slug}`)
+    }
+    const slugDir = join(archRoot, slug)
+    if (!isDir(slugDir)) {
+      fail(`archetypes/${slug}/ 目录缺失`)
+      continue
+    }
+    validateWfSubdir(join(slugDir, 'workflows'))
+    const bpObj = jsonFile(join(slugDir, 'blueprint.json'))
+    const econObj = jsonFile(join(slugDir, 'economics.json'))
+    const expObj = jsonFile(join(slugDir, 'experience.json'))
+    const wfObj = jsonFile(join(slugDir, 'workflows.json'))
+    for (const [jsonName, obj] of [['blueprint.json', bpObj], ['economics.json', econObj], ['experience.json', expObj], ['workflows.json', wfObj]] as const) {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        fail(`archetypes/${slug}/${jsonName} 缺失或不是 JSON 对象`)
+      }
+    }
+    if (bpObj && entryIdBySlug.has(slug) && bpObj.id !== entryIdBySlug.get(slug)) {
+      fail(`archetypes/${slug}/blueprint.json 的 id（${String(bpObj.id)}）与 registry.json 不一致`)
+    }
+    if (expObj && Array.isArray(expObj.clauseRules)) {
+      for (const rawClause of expObj.clauseRules) {
+        const validated = validateClauseRule(rawClause, `archetypes/${slug}/experience.json`, 'builtin')
+        if (!validated.value) {
+          fail(validated.warning ?? `archetypes/${slug}/experience.json 包含非法 clauseRule`)
+        }
+      }
+    }
+    const skillText = read(join(slugDir, 'SKILL.md'))
+    if (skillText === null) {
+      fail(`archetypes/${slug}/SKILL.md 缺失`)
+    } else {
+      if (Buffer.byteLength(skillText, 'utf8') > 6144) {
+        fail(`archetypes/${slug}/SKILL.md 超过 6 KiB 内联上限（避免运行期静默截断）`)
+      }
+      const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(skillText)?.[1]
+      if (!frontmatter) {
+        fail(`archetypes/${slug}/SKILL.md 缺少 YAML frontmatter`)
+      } else {
+        const doc = parseDocument(frontmatter, { schema: 'core' })
+        if (doc.errors.length > 0) {
+          fail(`archetypes/${slug}/SKILL.md frontmatter 非法：${doc.errors[0].message}`)
+        }
+      }
+    }
+  }
+  const loadedBase = await loadArchetypeBlueprints(join(ROOT, '__nonexistent_layer1_check__'))
+  const bpById = new Map(loadedBase.blueprints.map((b) => [b.id, b]))
+  for (const slug of expectedSlugs) {
+    const slugDir = join(archRoot, slug)
+    const wfObj = jsonFile(join(slugDir, 'workflows.json'))
+    if (wfObj && wfObj.slots && typeof wfObj.slots === 'object') {
+      for (const list of Object.values(wfObj.slots)) {
+        if (!Array.isArray(list)) continue
+        for (const wfId of list) {
+          if (typeof wfId === 'string' && !seenWfIds.has(wfId)) {
+            fail(`archetypes/${slug}/workflows.json 引用了未注册的工作流：${wfId}`)
+          }
+        }
+      }
+    }
+    const examplesDir = join(slugDir, 'examples')
+    if (!isDir(examplesDir)) {
+      fail(`archetypes/${slug}/examples/ 目录缺失`)
+      continue
+    }
+    const exFiles = readdirSync(examplesDir).filter((n) => n.endsWith('.json')).sort()
+    if (exFiles.length === 0) {
+      fail(`archetypes/${slug}/examples/ 至少需要 1 个回归样例`)
+      continue
+    }
+    for (const exFile of exFiles) {
+      const ex = jsonFile(join(examplesDir, exFile))
+      if (!ex || typeof ex !== 'object' || !ex.sampleDeal) {
+        fail(`archetypes/${slug}/examples/${exFile} 缺少 sampleDeal`)
+        continue
+      }
+      try {
+        const deal = ex.sampleDeal as DealAnalyzeInput
+        const bp = bpById.get(deal.archetypeId)
+        if (!bp) {
+          fail(`archetypes/${slug}/examples/${exFile} 缺少对应蓝图：${deal.archetypeId}`)
+          continue
+        }
+        const evaluated = evaluateDealWithBlueprint(deal, bp, {}).result
+        if (evaluated.verdict !== ex.expectedVerdict) {
+          fail(`archetypes/${slug}/examples/${exFile} expectedVerdict 漂移：期望 ${String(ex.expectedVerdict)}，实际 ${evaluated.verdict}`)
+        }
+        if (evaluated.netProfitCents.toString() !== String(ex.expectedNetProfitCents)) {
+          fail(`archetypes/${slug}/examples/${exFile} expectedNetProfitCents 漂移：期望 ${String(ex.expectedNetProfitCents)}，实际 ${evaluated.netProfitCents.toString()}`)
+        }
+      } catch (error) {
+        fail(`archetypes/${slug}/examples/${exFile} 引擎回归失败：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+  }
+}
+
 checkManifest()
 checkLocales()
 checkSkills()
@@ -733,6 +939,7 @@ checkDocsAndData()
 checkRoadmapPhase()
 checkLinks()
 checkLayout()
+await checkArchetypes()
 
 const backlog = verifyBacklog({ root: ROOT })
 problems.push(...backlog.problems)

@@ -1,0 +1,16 @@
+{
+  "id": "composite",
+  "code": "06a",
+  "nameZh": "混合拆包大单",
+  "nameEn": "Multi-package deal",
+  "kernel": "composite",
+  "summaryZh": "同一大单含硬件贸易、定制实施与多年运维等多包，按子包拆分算账并严格区分「名义合计数」与「合同实锁数」。",
+  "summaryEn": "Multi-package deal combining hardware, delivery, and recurring services; separates nominal vs contract-locked totals.",
+  "examplesZh": "港口智能化硬件+软件集成+3 年运维包、园区总包大单",
+  "examplesEn": "Port smart hardware + integration + 3-year O&M bundles",
+  "isFallback": false,
+  "primaryMetric": { "labelZh": "实锁毛利率", "labelEn": "Locked gross margin", "unit": "bps", "direction": "higher-better" },
+  "signatureSignals": ["subPackages"],
+  "antiSignals": ["若只有一个商业子包，直接归入对应的 #01–#05 专用单型"],
+  "requiredSources": ["各子包分项报价与成本表", "主从合同交叉违约/拆单权条款", "各包验收与回款独立节点"]
+}

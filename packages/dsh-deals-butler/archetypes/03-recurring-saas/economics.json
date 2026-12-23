@@ -1,0 +1,23 @@
+{
+  "archetypeId": "recurring-saas",
+  "formulaSteps": [
+    { "order": 1, "title": "净年费与前置缺口", "expr": "前置缺口 = max(0, 实施成本 + 获客成本 + 上线附加税 - 上线费不含税)", "note": "一次性上线费不足以覆盖前期投入时形成首年现金坑" },
+    { "order": 2, "title": "静态回本周期（月）", "expr": "回本月数 = ceil(前置缺口 ÷ 月度净贡献)", "note": "月度净贡献已扣除可变云运维与增值税附加" },
+    { "order": 3, "title": "实锁年限贡献率", "expr": "有效年限 = renewalLocked ? contractYears : 1", "note": "允许年末无责解约时只能按 1 年核算" }
+  ],
+  "thresholds": {
+    "maxPaybackMonthsTenths": 120,
+    "targetPaybackMonthsTenths": 80,
+    "floorMarginBps": 2500,
+    "targetMarginBps": 4500,
+    "discountAlertBps": 2000
+  },
+  "parameterCatalog": [
+    { "key": "seats / listAnnualPriceCents", "label": "席位数 × 年挂牌价", "unit": "席 / 分", "sourceKind": "deal-fact", "why": "年经常性收入基数" },
+    { "key": "contractYears / renewalLocked", "label": "合同年限与是否锁死", "unit": "年 / 布尔", "sourceKind": "deal-fact", "why": "决定按多年还是按 1 年认利润" },
+    { "key": "billingFrequency", "label": "计费频率", "unit": "枚举", "sourceKind": "deal-fact", "why": "决定首年现金垫资" },
+    { "key": "maxPaybackMonthsTenths", "label": "回本周期上限", "unit": "0.1 月", "sourceKind": "company-threshold", "defaultValue": "12.0 个月", "thresholdField": "maxPaybackMonthsTenths", "why": "订阅现金安全红线" },
+    { "key": "floorMarginBps", "label": "锁约毛利底线", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "25.00%", "thresholdField": "floorMarginBps", "why": "防低价长周期亏损" }
+  ],
+  "costAdjusters": []
+}
