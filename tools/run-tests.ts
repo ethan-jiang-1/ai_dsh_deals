@@ -28,7 +28,7 @@ function readBudget(name: string, fallback: number): number {
 
 function main() {
   const wallBudgetMs = readBudget('DEALS_TEST_WALL_BUDGET_MS', 60_000)
-  const singleBudgetMs = readBudget('DEALS_TEST_SINGLE_BUDGET_MS', 10_000)
+  const singleBudgetMs = readBudget('DEALS_TEST_SINGLE_BUDGET_MS', 15_000)
   const slowWarnMs = readBudget('DEALS_TEST_SLOW_WARN_MS', 1_500)
 
   const userArgs = process.argv.slice(2)

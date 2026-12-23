@@ -28,7 +28,7 @@ import { computeVerificationSourceDigest } from '../../../../checks/verification
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'hunt2-gates-docs-ref-link-'))
-const SKIPPED = new Set(['.git', 'node_modules', '.pnpm-store', '_dist', 'snapshots', 'dist', 'coverage', '.cache', '.vite'])
+const SKIPPED = new Set(['.git', 'node_modules', '.pnpm-store', '_dist', 'snapshots', 'dist', 'coverage', '.cache', '.vite', '.pi'])
 
 function verifyTemp() {
   return spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
@@ -49,14 +49,16 @@ try {
   })
   symlinkSync(join(ROOT, 'node_modules'), join(temp, 'node_modules'))
 
-  // The working tree may be mid-fix with an intentionally stale digest; pin the
-  // snapshot record to the snapshot's own digest so the baseline is clean.
-  const currentPath = join(temp, 'docs', 'verification', 'current-verification.json')
-  const current = JSON.parse(readFileSync(currentPath, 'utf8'))
-  current.sourceDigest = computeVerificationSourceDigest(temp)
-  writeFileSync(currentPath, `${JSON.stringify(current, null, 2)}\n`)
-
-  const baseline = verifyTemp()
+  // 工作树记录通常是新鲜的：先直接跑基线，只有当基线仅因 digest 失配而红时才重算并重钉快照记录
+  // （未提交的修复可能让工作树记录过期），避免每次都多一遍全仓扫描。
+  let baseline = verifyTemp()
+  if (baseline.status !== 0 && /sourceDigest 与当前源码不一致/.test(`${baseline.stdout}\n${baseline.stderr}`)) {
+    const currentPath = join(temp, 'docs', 'verification', 'current-verification.json')
+    const current = JSON.parse(readFileSync(currentPath, 'utf8'))
+    current.sourceDigest = computeVerificationSourceDigest(temp)
+    writeFileSync(currentPath, `${JSON.stringify(current, null, 2)}\n`)
+    baseline = verifyTemp()
+  }
   assert.equal(baseline.status, 0, `fixture: working-tree verify must be green; got:\n${(baseline.stdout + baseline.stderr).slice(-500)}`)
 
   appendFileSync(

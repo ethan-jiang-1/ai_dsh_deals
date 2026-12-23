@@ -11,6 +11,7 @@ runtime/*
 
 # OS/editor noise
 .DS_Store
+.pi/
 Thumbs.db
 *.swp
 *~

@@ -111,20 +111,16 @@ test('BUG-227: run-tests exits non-zero when target glob matches 0 tests', () =>
 })
 
 test('BUG-228: checkTestNaming validates .test.ts files inside tests/helpers/', () => {
-  const root = mkdtempSync(join(tmpdir(), 'gate-228-'))
+  // 在快照副本里验证，避免向真实仓写入临时 .test.ts 与并发跑 verify 的 repro 撞车（曾在 BUG-147 repro 的工作树基线里出现 tmp-untagged-check.test.ts）
+  const temp = snapshotRepoForVerify()
   try {
-    mkdirSync(join(root, 'tests/helpers'), { recursive: true })
-    const target = join(process.cwd(), 'tests/helpers/tmp-untagged-check.test.ts')
+    const target = join(temp, 'tests/helpers/tmp-untagged-check.test.ts')
     writeFileSync(target, 'export const noop = 1\n')
-    try {
-      const r = spawnSync(process.execPath, ['checks/verify.ts'], { encoding: 'utf8' })
-      assert.notEqual(r.status, 0)
-      assert.match(`${r.stdout}\n${r.stderr}`, /tmp-untagged-check\.test\.ts/)
-    } finally {
-      rmSync(target, { force: true })
-    }
+    const r = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
+    assert.notEqual(r.status, 0, 'expected verify to reject an untagged .test.ts inside tests/helpers/')
+    assert.match(`${r.stdout}\n${r.stderr}`, /tmp-untagged-check\.test\.ts/)
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    rmSync(temp, { recursive: true, force: true })
   }
 })
 

@@ -37,7 +37,7 @@ intent: 复盘本仓 6 批 311 张 bug 与三轮防逃逸效果有限的根因�
 | **R1** `BUG-025..091`（12-20） | 67 | P0:1 / P1:12 / P2:54 | contract:41, audit:10, gate:9, toolchain:6, e2e:1 | 随后落地 [防逃逸 II](../../settled_issues/2026-12-20-feature-retro-prevention-round-one.md)（`0b4489f`, 22 files, +596/-44） |
 | **R1.5** `BUG-092..128`（12-21） | 37 | P0:1 / P1:21 / P2:15 | contract:37 | 紧跟 V4/V5/V6.1/B1/B1.5 大爆发（`4950310` +42,906/-209、`ee504b8` +13,480/-679）→ 随后落地 [架构 3.0](../../../../notes/implemented/testing/2026-12-22-test-and-performance-architecture-v3.md)（`5fef2c2`, 145 files, +2,570/-7,639） |
 | **R2** `BUG-129..184`（12-22） | 56 | P1:22 / P2:34 | contract:45, gate:5, audit:4, e2e:1, toolchain:1 | 批量修复提交 `2649c6b`（158 files, +8,699/-270） |
-| **R3** `BUG-185..244`（12-22） | 60 | P1:23 / P2:37 | contract:40, audit:9, gate:7, toolchain:2, e2e:2 | 批量修复提交 `6d09583`（121 files, +6,712/-217）；作业单见 [bug-hunt-round-three](../../../research/bug-hunt-round-three/README.md) |
+| **R3** `BUG-185..244`（12-22） | 60 | P1:23 / P2:37 | contract:40, audit:9, gate:7, toolchain:2, e2e:2 | 批量修复提交 `6d09583`（121 files, +6,712/-217）；作业单见 [bug-hunt-round-three](../bug-hunt-round-three/README.md) |
 | **R4** `BUG-245..311`（12-23） | 67 | **P0:2 / P1:65** / P2:0 | contract:54, gate:8, toolchain:4, runtime:1 | 批量修复提交 `073e569`（153 files, +10,506/-520） |
 
 **三个扎眼趋势：**
@@ -321,5 +321,5 @@ R2（158 files +8,699/-270）、R3（121 files +6,712/-217）、R4（153 files +
 
 - 缺陷归档全量（311 张）：[_backlog/_archived/fixed_bugs/README.md](../../fixed_bugs/README.md)
 - 过往防逃逸载体：[防逃逸 I](../../settled_issues/2026-12-19-feature-escape-prevention.md) · [防逃逸 II](../../settled_issues/2026-12-20-feature-retro-prevention-round-one.md) · [架构 3.0 Note](../../../../notes/implemented/testing/2026-12-22-test-and-performance-architecture-v3.md)
-- 过往 Retro：[24-bug Retro](../bug-batch-retro/2026-12-18-bug-batch-retro.md) · [67-bug Retro](../bug-hunt-round-one-retro/2026-12-20-bug-hunt-round-one-retro.md) · [第三轮猎取](../../../research/bug-hunt-round-three/README.md)
+- 过往 Retro：[24-bug Retro](../bug-batch-retro/2026-12-18-bug-batch-retro.md) · [67-bug Retro](../bug-hunt-round-one-retro/2026-12-20-bug-hunt-round-one-retro.md) · [第三轮猎取](../bug-hunt-round-three/README.md)
 - 现行门禁/探针/合同：[CONTRACT-TEST-MAP.md](../../../../docs/verification/CONTRACT-TEST-MAP.md) · [checks/AGENTS.md](../../../../checks/AGENTS.md) · [tests/AGENTS.md](../../../../tests/AGENTS.md) · [probes/README.md](../../../../probes/README.md) · [CHARTER.md](../../../../CHARTER.md)

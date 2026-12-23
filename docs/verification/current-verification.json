@@ -5,7 +5,7 @@
   "exit": 0,
   "dsh": "0.3.0-rc.4",
   "node": "24.23.0",
-  "sourceDigest": "56e4462d3a49df68d88f7187e8afd66cd18b5bf574c5e1a036686116cacbf848",
+  "sourceDigest": "022d56bf37889030a954241830b0912bafbed22b53b2a41225204e23158edf48",
   "counts": {
     "tests": 681,
     "pass": 681,

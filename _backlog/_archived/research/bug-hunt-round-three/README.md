@@ -1,11 +1,11 @@
 ---
-status: 调研中
+status: 已定性
 opened: 2026-12-22
 ---
 
 # 第三轮 bug 猎取：RE-31 动态五武器 × RE-51 工匠契约，按风险表面打满
 
-> 状态：调研中 ｜ 问题：第一、二轮 160 张已修卡之后，怎样用 `classics-dynamic`（变异 / 差分蜕变 / PBT / Fuzzing / 特征）与 `classics-craft`（Tests-as-Data / 双投影 / 多 Runner / 三域保护 / Runner 反审）给本仓做第三轮只报不修的深度猎取，拿到至少 20+ 张 P0/P1 且每张都有确定性复现？ ｜ 消费者：用户 2026-12-22 直派（只报不修） ｜ 产出的卡：本轮 BUG 卡见 [_backlog/bugs/README.md](../../bugs/README.md)（建卡时自动登记） ｜ 结论：—（猎取中）
+> 状态：已定性 ｜ 问题：第一、二轮 160 张已修卡之后，怎样用 `classics-dynamic`（变异 / 差分蜕变 / PBT / Fuzzing / 特征）与 `classics-craft`（Tests-as-Data / 双投影 / 多 Runner / 三域保护 / Runner 反审）给本仓做第三轮只报不修的深度猎取，拿到至少 20+ 张 P0/P1 且每张都有确定性复现？ ｜ 消费者：用户 2026-12-22 直派（只报不修） ｜ 产出的卡：本轮 BUG 卡见 [_backlog/bugs/README.md](../../../bugs/README.md)（建卡时自动登记） ｜ 结论：8 条 lane 全部回传，共立 60 张卡（BUG-185–244：P1 23 / P2 37 / P0 0，全部 `排查中`），达到 ≥20 张 P0/P1 目标；18 条确定性缺陷已固化 `knownBug()` xfail，其余在卡内留确定性复现命令；未修任何产品源码。 ｜ 归档：2026-12-23
 
 ## 一句话计划
 
@@ -83,10 +83,10 @@ opened: 2026-12-22
 - 共立 **60 张**：**BUG-185–244**；**P1 23 张 / P2 37 张 / P0 0 张**，状态全部 `排查中`，未修任何产品源码、未改 preset。
 - 确定性缺陷已按 3.0 架构用 `knownBug()` xfail 固化（18 条）：`tests/engine/economics-boundary.contract.test.ts`（BUG-185–194）、`tests/engine/intake-boundary.contract.test.ts`（BUG-195–200）、`tests/tools/evidence-route-verified.contract.test.ts`（BUG-201）、`tests/tools/analyze-boundary.contract.test.ts`（BUG-207）。未固化进 xfail 的候选在卡内 `## 复现` 写了当时的确定性命令与输出（客户端 / 门禁 / 真页面 / 文档类）。
 - 高频根因：5 个单型「能接 + 必须谈条款」自相矛盾（BUG-186–190，同 BUG-166 规则残留）；time-material 等工期峰值放大（BUG-185）；general-fallback 未知经杠杆洗白（BUG-191）；L1 段落/重复 ID 使证据 skipped（BUG-196/197）；远端 L0 守卫整表阻断（BUG-198/199）；evidenceId 不含 verified（BUG-201）；viewRequest 聚焦寿命只有一帧（BUG-202）；规则 Tab 草稿清空（BUG-203）；缺口 null 显示 0 万（BUG-205）；门禁自身的 8 处形状漏洞（BUG-221–228）。
-- 完整活跃列表见 [_backlog/bugs/README.md](../../bugs/README.md)。本轮仍未做真实模型/真实公司数据/人工视觉，也未把 `pnpm check:full` 的全探针结果外推到这些面。
+- 完整活跃列表见 [_backlog/bugs/README.md](../../../bugs/README.md)。本轮仍未做真实模型/真实公司数据/人工视觉，也未把 `pnpm check:full` 的全探针结果外推到这些面。
 
 ## 关联
 
-- 第一轮 Retro：[2026-12-20-bug-hunt-round-one-retro](../../_archived/research/bug-hunt-round-one-retro/2026-12-20-bug-hunt-round-one-retro.md)
-- 当前验证记录：[current-verification.json](../../../docs/verification/current-verification.json)
-- 已修 184 张：[fixed_bugs/README.md](../../_archived/fixed_bugs/README.md)
+- 第一轮 Retro：[2026-12-20-bug-hunt-round-one-retro](../bug-hunt-round-one-retro/2026-12-20-bug-hunt-round-one-retro.md)
+- 当前验证记录：[current-verification.json](../../../../docs/verification/current-verification.json)
+- 已修 184 张：[fixed_bugs/README.md](../../fixed_bugs/README.md)

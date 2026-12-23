@@ -25,5 +25,5 @@ opened: 2026-12-23
 - 第一轮批次 Retro：[bug-batch-retro](../bug-batch-retro/README.md) · [Feature 防逃逸 I](../../settled_issues/2026-12-19-feature-escape-prevention.md)
 - 第二轮 67-bug Retro：[bug-hunt-round-one-retro](../bug-hunt-round-one-retro/README.md) · [Feature 防逃逸 II](../../settled_issues/2026-12-20-feature-retro-prevention-round-one.md)
 - 测试与性能架构 3.0：[Agent Note](../../../../notes/implemented/testing/2026-12-22-test-and-performance-architecture-v3.md)
-- 第三轮猎取研究：[bug-hunt-round-three](../../../research/bug-hunt-round-three/README.md)
+- 第三轮猎取研究：[bug-hunt-round-three](../bug-hunt-round-three/README.md)
 - 现行合同账：[CONTRACT-TEST-MAP.md](../../../../docs/verification/CONTRACT-TEST-MAP.md)
