@@ -11,7 +11,7 @@ opened: 2026-12-23
 
 **问题与期望结果：** V6.1 已落地 6 类正交商业基底（7 个 `archetypeId`）的纯 BigInt 引擎，但算账默认值、公司红线、条款触发条件、行业心法与工作流挂点仍散落硬编码在 `tooling.ts`、`rules-core.ts`、`analyze-schema.ts`、`deal-economics-core.ts`、`render.ts`、`locales.ts` 与单篇 38 行 Skill 中，无法按公司零改源码定制，也无处挂载 workflow。期望把 6+1 类生意升格为**文件系统里一等显性的声明式目录 `archetypes/`**（`MAP.md` + 7 个自完备单型目录 + `_shared/`，JSON + Markdown 零外部依赖），建立严格隔离的纯数据叠加层 `定制叠加/archetypes/<slug>/*.override.json`（兼容 `规则.json`）、防撞沙箱的动态 Skill 与轻工作流挂点，并升级全幅配置中心显性呈现与双视角导出，全程**零改 `presets/deals.patch.yml`**。
 
-**当前情况：** Phase 1 五波实施、永久门禁与独立只读对抗审计（0 P0 / 6 P1 / 3 组 P2 全部先红后绿修复）已完成并归档；Phase 2（`ctx.dealsArchetypes` + Layer 2 伴生 Bundle）与 Phase 3（`dsh-workflow-ptc` + `deals_audit_workflow`）待后续独立立卡。详见 [研究题名页](../../research/explicit-archetype-customization-and-workflows/README.md) 与 [离线原型](../../research/explicit-archetype-customization-and-workflows/prototype/explicit-archetypes-ax.html)。
+**当前情况：** Phase 1 五波实施、永久门禁与独立只读对抗审计（0 P0 / 6 P1 / 3 组 P2 全部先红后绿修复）已完成并归档；Phase 2（`ctx.dealsArchetypes` + Layer 2 伴生 Bundle）与 Phase 3（`dsh-workflow-ptc` + `deals_audit_workflow`）待后续独立立卡。详见 [研究题名页](../research/explicit-archetype-customization-and-workflows/README.md) 与 [离线原型](../research/explicit-archetype-customization-and-workflows/prototype/explicit-archetypes-ax.html)。
 
 **未决问题（开工前已由用户拍板授权）：**
 1. **新增只读工具 `deals_archetypes`**：避开 `WRITE_VERB_LIST` 中的 `run`，加入 `PRESET_BUILTIN_ALLOWLIST`（零改 `presets/deals.patch.yml`）。
@@ -32,9 +32,9 @@ opened: 2026-12-23
   - [防逃逸 4.0](../../../notes/implemented/process/2026-12-23-stop-recurring-bugs-v4.md)：门禁基于真实 Schema/AST 校验，严禁影子契约。
   - 授权正本：[AGENTS.md 操作权限矩阵](../../../AGENTS.md#操作权限矩阵)——全程未触碰 `presets/deals.patch.yml`、未写入已有/共享/全局 DSH profile、未执行 `git commit`/`push`。
 - **研究依据与原型载体：**
-  - [explicit-archetype-customization-and-workflows 题名页](../../research/explicit-archetype-customization-and-workflows/README.md)
-  - [主研究文档](../../research/explicit-archetype-customization-and-workflows/2026-12-23-explicit-archetype-customization-and-workflows.md)
-  - [离线可交互 HTML 原型](../../research/explicit-archetype-customization-and-workflows/prototype/explicit-archetypes-ax.html) · [原型说明](../../research/explicit-archetype-customization-and-workflows/prototype/README.md)
+  - [explicit-archetype-customization-and-workflows 题名页](../research/explicit-archetype-customization-and-workflows/README.md)
+  - [主研究文档](../research/explicit-archetype-customization-and-workflows/2026-12-23-explicit-archetype-customization-and-workflows.md)
+  - [离线可交互 HTML 原型](../research/explicit-archetype-customization-and-workflows/prototype/explicit-archetypes-ax.html) · [原型说明](../research/explicit-archetype-customization-and-workflows/prototype/README.md)
 
 ## 方案与取舍
 

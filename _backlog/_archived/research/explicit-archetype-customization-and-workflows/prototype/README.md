@@ -48,8 +48,8 @@
 ## 复现命令
 
 ```bash
-node _backlog/research/explicit-archetype-customization-and-workflows/prototype/build.ts
-node _backlog/research/explicit-archetype-customization-and-workflows/prototype/check/e2e.ts
+node _backlog/_archived/research/explicit-archetype-customization-and-workflows/prototype/build.ts
+node _backlog/_archived/research/explicit-archetype-customization-and-workflows/prototype/check/e2e.ts
 ```
 
 ## 真实引擎 vs 模拟层边界
