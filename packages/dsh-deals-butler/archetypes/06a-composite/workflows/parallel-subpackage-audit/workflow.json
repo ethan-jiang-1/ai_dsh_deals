@@ -1,0 +1,396 @@
+{
+  "schemaVersion": "2.0.0",
+  "id": "wf-composite-parallel-audit",
+  "title": "混合大单多角色并行锁约与毛利复核",
+  "stage": "analyze-review",
+  "executor": "dsh-workflow",
+  "summary": "先拆包核验合同锁约，再按子包类型并行核查贸易与实施运维风险，最后由宿主纯代码归约实锁保证毛利率。",
+  "slashTrigger": "/wf-composite-parallel-audit",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "所有子角色共享只读沙箱且禁用日程、快照、提问与递归工具；金额与判定仅由宿主代码算出",
+  "applicableArchetypes": ["composite"],
+  "limits": {
+    "maxTotalAgents": 6,
+    "maxConcurrentAgents": 3,
+    "maxRetriesPerStep": 1
+  },
+  "humanApprovalGate": {
+    "requiredBeforeStart": false,
+    "requiredBeforeEscalation": true,
+    "promptZh": "当前混合大单存在需拍板的红线或未锁子包风险，请老板确认处理方案。"
+  },
+  "inputContract": {
+    "requiredKeys": ["archetypeId", "dealId", "composite.subPackages"],
+    "qualityNotes": "必须提供子包清单（subPackages）；每项应明确 lockedByContract 与对应子包金额口径。"
+  },
+  "outputContract": {
+    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "qualityNotes": "未见逐字 verified 签章摘录的子包一律按未锁约处理，绝不允许交叉补贴洗白。"
+  },
+  "steps": [
+    {
+      "stepId": "scope-lock-audit",
+      "roleId": "scope-auditor",
+      "titleZh": "拆包与锁约审校",
+      "titleEn": "Sub-package lock audit",
+      "kind": "llm-subagent",
+      "mission": "核对主从合同与附件，逐包核验 lockedByContract 是否有逐字可校验的书面签章依据。",
+      "promptRef": "roles/scope-auditor.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "title", "customer", "composite.subPackages", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/", "销售/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subPackageLocks", "crossDefaultClauseFound", "missingDocs"],
+        "properties": {
+          "subPackageLocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["subPackageId", "claimedLocked", "evidenceRefs"],
+              "properties": {
+                "subPackageId": { "type": "string" },
+                "claimedLocked": { "type": "boolean" },
+                "reason": { "type": "string" },
+                "evidenceRefs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["file", "excerpt"],
+                    "properties": {
+                      "file": { "type": "string" },
+                      "locator": { "type": "string" },
+                      "excerpt": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "crossDefaultClauseFound": { "type": "boolean" },
+          "missingDocs": { "type": "array", "items": { "type": "string" } },
+          "riskNotes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "开工前确认存在待审混合大单与非空子包清单。",
+        "checks": [
+          {
+            "id": "comp-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "子包清单齐全",
+            "labelEn": "Sub-packages present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": {
+              "paths": ["dealId", "composite.subPackages"],
+              "minArrayLength": 1
+            }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "校验结构合规、禁心算，且声称锁约的子包必须附逐字 verified 原文摘录。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "scope-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合 DSH 子集契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "scope-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算金额或下最终判定",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "trueMarginBps", "peakCashOutCents", "verdict"]
+            }
+          },
+          {
+            "id": "scope-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "锁约声明必须具备逐字核验原文",
+            "labelEn": "Locked claims require verified excerpts",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "collectionPath": "subPackageLocks",
+              "flagKey": "claimedLocked",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "trade-subpkg-audit",
+      "roleId": "trade-subpkg-auditor",
+      "titleZh": "硬件与贸易子包复核",
+      "titleEn": "Trade sub-package audit",
+      "kind": "llm-subagent",
+      "mission": "仅当包含 trade-epc 子包时，核查采购报价、返点书面承诺与上下游账期错配风险。",
+      "promptRef": "roles/trade-subpkg-auditor.md",
+      "dependsOn": ["scope-lock-audit"],
+      "runWhen": { "op": "eq", "metric": "hasSubPackage.trade-epc", "value": true },
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "composite.subPackages", "evidence"], "required": true },
+        { "from": "scope-lock-audit", "select": ["subPackageLocks", "missingDocs"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rebateLockEvidenceFound", "cashGapRiskNotes", "evidenceRefs", "missingDocs"],
+        "properties": {
+          "rebateLockEvidenceFound": { "type": "boolean" },
+          "cashGapRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对存在贸易子包事实；缺返点函可降级继续并标未锁。",
+        "checks": [
+          {
+            "id": "trade-sub-entry-source",
+            "kind": "required-sources",
+            "labelZh": "至少存在报价或原始资料目录文件",
+            "labelEn": "Quote or raw source present",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "degrade",
+            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "校验结构合规、禁心算，且声称已锁返点须附逐字核验原文。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "trade-sub-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合 DSH 子集契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "trade-sub-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算金额或下最终判定",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "netMarginBps", "peakCashOutCents", "verdict"]
+            }
+          },
+          {
+            "id": "trade-sub-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "返点锁约声明必须有原文核验",
+            "labelEn": "Rebate lock requires verified excerpt",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "rebateLockEvidenceFound",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "delivery-ops-audit",
+      "roleId": "delivery-ops-auditor",
+      "titleZh": "实施与维保子包复核",
+      "titleEn": "Delivery & O&M sub-package audit",
+      "kind": "llm-subagent",
+      "mission": "仅当包含交付/订阅/驻场/制造子包时，核查范围排除项、历史人天偏差与运维 SLA 边界。",
+      "promptRef": "roles/delivery-ops-auditor.md",
+      "dependsOn": ["scope-lock-audit"],
+      "runWhen": { "op": "eq", "metric": "hasDeliveryOrOpsSubPackage", "value": true },
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "composite.subPackages", "evidence"], "required": true },
+        { "from": "scope-lock-audit", "select": ["subPackageLocks", "missingDocs"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/", "销售/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scopeExclusionsDocumented", "slaBoundaryClear", "evidenceRefs", "missingDocs"],
+        "properties": {
+          "scopeExclusionsDocumented": { "type": "boolean" },
+          "slaBoundaryClear": { "type": "boolean" },
+          "riskNotes": { "type": "array", "items": { "type": "string" } },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对存在实施或运维子包事实。",
+        "checks": [
+          {
+            "id": "ops-sub-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "子包列表齐全",
+            "labelEn": "Sub-packages present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block",
+            "params": { "paths": ["composite.subPackages"], "minArrayLength": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "校验结构合规、禁心算，且范围排除声明须附原文核验。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "ops-sub-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合 DSH 子集契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "ops-sub-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算金额或下最终判定",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "grossMarginBps", "peakCashOutCents", "verdict"]
+            }
+          },
+          {
+            "id": "ops-sub-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "交付排除项书面声明必须经核验",
+            "labelEn": "Scope exclusion claim requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "scopeExclusionsDocumented",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "host-economics-judge",
+      "roleId": "host-economics-gate",
+      "titleZh": "宿主确定性算账与守恒裁判",
+      "titleEn": "Host economics & conservation gate",
+      "kind": "host-deterministic",
+      "hostOperator": "reconcile-composite-locks-and-evaluate",
+      "mission": "依据上游核验结果翻回未验锁约并注入阻塞缺口，再执行纯 BigInt 经济核算与 4/4 会计守恒。",
+      "dependsOn": ["scope-lock-audit", "trade-subpkg-audit", "delivery-ops-audit"],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "composite"], "required": true },
+        { "from": "scope-lock-audit", "select": ["subPackageLocks", "missingDocs"], "required": true },
+        { "from": "trade-subpkg-audit", "select": ["rebateLockEvidenceFound", "missingDocs"], "required": false },
+        { "from": "delivery-ops-audit", "select": ["scopeExclusionsDocumented", "slaBoundaryClear", "missingDocs"], "required": false }
+      ],
+      "entryGate": {
+        "description": "汇合步骤前必须收到拆包锁约审校结果。",
+        "checks": [
+          {
+            "id": "comp-judge-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "单据子包齐全",
+            "labelEn": "Deal sub-packages present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block",
+            "params": { "paths": ["composite.subPackages"], "minArrayLength": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "强过 4/4 会计守恒与「能接 ⇒ 无必谈条款」不变式。",
+        "checks": [
+          {
+            "id": "comp-judge-conservation",
+            "kind": "accounting-conserved",
+            "labelZh": "4/4 会计守恒",
+            "labelEn": "4/4 accounting conservation",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          },
+          {
+            "id": "comp-judge-verdict-clauses",
+            "kind": "verdict-matches-clauses",
+            "labelZh": "能接必无必谈条款",
+            "labelEn": "Accept verdict implies no required clauses",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          }
+        ]
+      }
+    }
+  ]
+}

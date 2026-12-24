@@ -35,11 +35,12 @@ function execute(tool: any, args = {}) {
   return tool.execute(args, { agent: {}, signal: new AbortController().signal })
 }
 
-test('registers the seven preset-scoped tools with renderable outputs', async () => {
+test('registers the eight preset-scoped tools with renderable outputs', async () => {
   const tools = mockContext()
   assert.deepEqual(tools.map((tool) => tool.name).sort(), [
     'deals_analyze_deal',
     'deals_archetypes',
+    'deals_audit_workflow',
     'deals_health',
     'deals_overview',
     'deals_quote',

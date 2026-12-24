@@ -15,3 +15,4 @@ user-invocable: true
 - 永远并列报出「名义合计数」与「合同实锁数」；主判严防用未锁约子包掩盖硬件亏损。
 - 亏损子包与未锁约子包并存时，必谈 `composite.masterSubContract` 与 `composite.separateMilestones`。
 - 明确硬件返修与软件 SLA 边界，避免终验互相卡壳。
+- 需多角色并行拆包核验锁约原文与子包风险时，调用 `deals_audit_workflow`（`workflowId: "wf-composite-parallel-audit"`，先 `mode: "dry-run"` 预演）。

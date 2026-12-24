@@ -1,6 +1,67 @@
 {
   "$id": "https://deals-butler.local/schemas/workflow.schema.json",
+  "schemaVersions": ["1.0.0", "2.0.0"],
   "type": "object",
-  "required": ["id", "title", "stage", "executor", "readonlyGuarantee", "inputContract", "outputContract"],
-  "allowedExecutors": ["guided-sop", "host-pipeline", "dsh-workflow", "schedule-template"]
+  "v1Required": ["id", "title", "stage", "executor", "readonlyGuarantee", "inputContract", "outputContract"],
+  "v2Required": ["schemaVersion", "id", "title", "stage", "executor", "readonlyGuarantee", "limits", "inputContract", "outputContract", "steps"],
+  "allowedStages": ["intake-clarify", "pre-analyze", "analyze-review", "post-verdict", "cadence-followup"],
+  "allowedExecutors": ["guided-sop", "host-pipeline", "dsh-workflow", "schedule-template"],
+  "allowedStepKinds": ["llm-subagent", "host-deterministic"],
+  "allowedHostOperators": [
+    "reconcile-composite-locks-and-evaluate",
+    "evaluate-deal-with-audit",
+    "moq-stress-sweep",
+    "aggregate-audit-verdict"
+  ],
+  "allowedGateCheckKinds": [
+    "required-fields",
+    "required-sources",
+    "output-schema",
+    "evidence-verified",
+    "no-mental-math",
+    "unknowns-budget",
+    "accounting-conserved",
+    "verdict-matches-clauses",
+    "predicate"
+  ],
+  "allowedEntryCheckKinds": [
+    "required-fields",
+    "required-sources",
+    "unknowns-budget",
+    "predicate"
+  ],
+  "allowedExitCheckKinds": [
+    "output-schema",
+    "evidence-verified",
+    "no-mental-math",
+    "accounting-conserved",
+    "verdict-matches-clauses",
+    "predicate"
+  ],
+  "allowedLockLevels": ["invariant", "policy"],
+  "allowedEntryFailActions": ["block", "clarify", "degrade"],
+  "allowedExitFailActions": ["retry", "downgrade-unverified", "escalate-boss", "block"],
+  "allowedSubagentTools": ["read", "glob", "grep", "deals_scan", "deals_health", "deals_archetypes", "structured_output"],
+  "forbiddenSubagentTools": ["schedule_create", "schedule_edit", "deals_snapshot", "ask_user_question", "deals_audit_workflow"],
+  "hardLimits": {
+    "maxTotalAgents": 6,
+    "maxConcurrentAgents": 3,
+    "maxRetriesPerStep": 1,
+    "maxRoleMarkdownBytes": 4096,
+    "maxWorkflowMarkdownBytes": 4096
+  },
+  "dshOutputSchemaAllowedKeywords": [
+    "type",
+    "oneOf",
+    "properties",
+    "required",
+    "additionalProperties",
+    "items",
+    "enum",
+    "const",
+    "description",
+    "title",
+    "default",
+    "examples"
+  ]
 }

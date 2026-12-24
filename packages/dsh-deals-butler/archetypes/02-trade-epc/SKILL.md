@@ -14,3 +14,4 @@ user-invocable: true
 ## 必查坑位
 - 未签书面返点函前，返点严格按 0 计入底线利润。
 - 必须同时核对净利率与峰值净垫资；上游先付下游晚收最易压垮现金流。
+- 需多角色核验返点函、经销授权书与账期错配时，调用 `deals_audit_workflow`（`workflowId: "wf-trade-compliance-cashflow-audit"`，先 `mode: "dry-run"` 预演）。

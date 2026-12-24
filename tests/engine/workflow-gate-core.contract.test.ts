@@ -1,0 +1,950 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  MAX_WORKFLOW_AGENTS,
+  MAX_WORKFLOW_RETRIES,
+  applyWorkflowOverride,
+  assertDshSubsetObjectSchema,
+  buildWorkflowOverrideJson,
+  computeWorkflowWaves,
+  dryRunMultiRoleWorkflow,
+  evaluateEntryGate,
+  evaluateExitGate,
+  runHostDeterministicOperator,
+  validateDshSubsetValue,
+  validateMultiRoleWorkflowSpec,
+  type MultiRoleWorkflowSpec,
+} from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
+import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import {
+  PRESET_BUILTIN_ALLOWLIST,
+  evaluateGuardDecision,
+  isWriteVerbToolName,
+} from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
+import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const ARCH_ROOT = join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'archetypes')
+const DEMO_SOURCE = join(REPO_ROOT, 'deals-workspace', '生意管家')
+
+function readJson<T>(absPath: string): T {
+  return JSON.parse(readFileSync(absPath, 'utf8')) as T
+}
+
+const sampleCompWorkflow = () => readJson<MultiRoleWorkflowSpec>(
+  join(ARCH_ROOT, '06a-composite', 'workflows', 'parallel-subpackage-audit', 'workflow.json'),
+)
+const sampleEpcWorkflow = () => readJson<MultiRoleWorkflowSpec>(
+  join(ARCH_ROOT, '02-trade-epc', 'workflows', 'trade-compliance-cashflow-audit', 'workflow.json'),
+)
+const sampleCompDeal = () => readJson<{ sampleDeal: DealAnalyzeInput }>(
+  join(ARCH_ROOT, '06a-composite', 'examples', 'DEAL-COMP-601.json'),
+).sampleDeal
+const sampleEpcDeal = () => readJson<{ sampleDeal: DealAnalyzeInput }>(
+  join(ARCH_ROOT, '02-trade-epc', 'examples', 'DEAL-EPC-204.json'),
+).sampleDeal
+
+test('v2 benchmark workflows validate cleanly and produce exact topological waves', () => {
+  const comp = sampleCompWorkflow()
+  const compVal = validateMultiRoleWorkflowSpec(comp)
+  assert.equal(compVal.ok, true, `composite workflow invalid: ${compVal.issues.map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
+  const compWaves = computeWorkflowWaves(comp.steps)
+  assert.equal(compWaves.ok, true)
+  assert.deepEqual(
+    compWaves.waves.map((w) => w.map((s) => s.stepId)),
+    [
+      ['scope-lock-audit'],
+      ['trade-subpkg-audit', 'delivery-ops-audit'],
+      ['host-economics-judge'],
+    ],
+  )
+
+  const epc = sampleEpcWorkflow()
+  const epcVal = validateMultiRoleWorkflowSpec(epc)
+  assert.equal(epcVal.ok, true, `epc workflow invalid: ${epcVal.issues.map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
+  const epcWaves = computeWorkflowWaves(epc.steps)
+  assert.equal(epcWaves.ok, true)
+  assert.deepEqual(
+    epcWaves.waves.map((w) => w.map((s) => s.stepId)),
+    [
+      ['evidence-collect'],
+      ['cashflow-risk-review'],
+      ['host-economics-judge'],
+    ],
+  )
+
+  // Locality-First check: both benchmark workflows use 100% local promptRef (no shared roleRef coupling)
+  for (const wf of [comp, epc]) {
+    for (const s of wf.steps) {
+      if (s.kind === 'llm-subagent') {
+        assert.ok(s.promptRef && s.promptRef.startsWith('roles/'), `${wf.id}:${s.stepId} must use local promptRef`)
+        assert.equal(s.roleRef, undefined, `${wf.id}:${s.stepId} must not couple via roleRef`)
+      }
+    }
+  }
+  const medWf = readJson<MultiRoleWorkflowSpec>(
+    join(REPO_ROOT, 'packages', 'dsh-deals-companion-template', 'archetypes', '_shared', 'workflows', 'wf-companion-med-compliance-audit', 'workflow.json'),
+  )
+  for (const s of medWf.steps) {
+    if (s.kind === 'llm-subagent') {
+      assert.ok(s.promptRef && s.promptRef.startsWith('roles/'), `companion ${medWf.id}:${s.stepId} must use local promptRef`)
+      assert.equal(s.roleRef, undefined)
+    }
+  }
+
+  // Optional opt-in roleRef still validates when explicitly requested
+  const withOptInRoleRef = {
+    ...epc,
+    steps: epc.steps.map((s, idx) => (
+      idx === 0
+        ? { ...s, promptRef: undefined, roleRef: '_shared/roles/evidence-collector.md' }
+        : s
+    )),
+  }
+  assert.equal(validateMultiRoleWorkflowSpec(withOptInRoleRef).ok, true)
+})
+
+test('validateMultiRoleWorkflowSpec rejects cycles, dangling dependsOn, over-limit caps, forbidden tools, and non-DSH schema keywords with jsonPath + fixHint', () => {
+  const cyclic = structuredClone(sampleCompWorkflow())
+  const cyclicRes = validateMultiRoleWorkflowSpec({
+    ...cyclic,
+    steps: cyclic.steps.map((s, idx) => (idx === 0 ? { ...s, dependsOn: ['host-economics-judge'] } : s)),
+  })
+  assert.equal(cyclicRes.ok, false)
+  assert.ok(cyclicRes.issues.some((i) => /cycle|环/i.test(i.message) && i.fixHint.length > 0))
+
+  const dangling = sampleEpcWorkflow()
+  const danglingRes = validateMultiRoleWorkflowSpec({
+    ...dangling,
+    steps: dangling.steps.map((s, idx) => (idx === 1 ? { ...s, dependsOn: ['nonexistent-step'] } : s)),
+  })
+  assert.equal(danglingRes.ok, false)
+  assert.ok(danglingRes.issues.some((i) => i.jsonPath.includes('dependsOn') && i.message.includes('nonexistent-step')))
+
+  const overAgents = sampleCompWorkflow()
+  assert.equal(validateMultiRoleWorkflowSpec({
+    ...overAgents,
+    limits: { ...overAgents.limits, maxTotalAgents: MAX_WORKFLOW_AGENTS + 1 },
+  }).ok, false)
+
+  const overRetries = sampleCompWorkflow()
+  assert.equal(validateMultiRoleWorkflowSpec({
+    ...overRetries,
+    steps: overRetries.steps.map((s, idx) => (idx === 0 ? { ...s, exitGate: { ...s.exitGate, maxRetries: MAX_WORKFLOW_RETRIES + 1 } } : s)),
+  }).ok, false)
+
+  const forbiddenTool = sampleEpcWorkflow()
+  const toolRes = validateMultiRoleWorkflowSpec({
+    ...forbiddenTool,
+    steps: forbiddenTool.steps.map((s, idx) => (idx === 0 ? { ...s, allowedTools: ['read', 'schedule_create'] } : s)),
+  })
+  assert.equal(toolRes.ok, false)
+  assert.ok(toolRes.issues.some((i) => i.message.includes('schedule_create')))
+
+  const badSchema = sampleEpcWorkflow()
+  const schemaRes = validateMultiRoleWorkflowSpec({
+    ...badSchema,
+    steps: badSchema.steps.map((s, idx) => (
+      idx === 0
+        ? { ...s, outputSchema: { type: 'object', properties: { note: { type: 'string', minLength: 1 } } } }
+        : s
+    )),
+  })
+  assert.equal(schemaRes.ok, false)
+  assert.ok(schemaRes.issues.some((i) => i.message.includes('minLength') && i.fixHint.length > 0))
+
+  assert.equal(assertDshSubsetObjectSchema({ type: 'object', properties: { x: { type: 'integer', minimum: 0 } } }).ok, false)
+  assert.equal(assertDshSubsetObjectSchema({ anyOf: [{ type: 'object' }, { type: 'null' }] }).ok, false)
+  assert.equal(assertDshSubsetObjectSchema({ type: 'object', properties: { x: { $ref: '#/defs/x' } } }).ok, false)
+  assert.ok(validateDshSubsetValue({ type: 'object', required: ['a'], properties: { a: { type: 'boolean' } }, additionalProperties: false }, { a: 'bad' }).length > 0)
+})
+
+test('entry gate precedence (block > clarify > degrade > pass) and clarify emits ask_user_question payload', () => {
+  const comp = sampleCompWorkflow()
+  const step0 = comp.steps[0]
+  const missingEntry = evaluateEntryGate(step0, { dealId: 'D1' }, { sourceFiles: [] })
+  assert.equal(missingEntry.action, 'clarify')
+  assert.ok(missingEntry.clarifyQuestions.length >= 1)
+  assert.equal(missingEntry.clarifyQuestions[0].id.length > 0, true)
+
+  const stepOps = comp.steps[2]
+  const blockedEntry = evaluateEntryGate(stepOps, { dealId: 'D1' }, { sourceFiles: [] })
+  assert.equal(blockedEntry.action, 'block')
+
+  const stepTrade = comp.steps[1]
+  const degradedEntry = evaluateEntryGate(stepTrade, { dealId: 'D1', composite: { subPackages: [] } }, { sourceFiles: [] })
+  assert.equal(degradedEntry.action, 'degrade')
+
+  const passedEntry = evaluateEntryGate(step0, sampleCompDeal(), { sourceFiles: ['报价/报价单.csv'] })
+  assert.equal(passedEntry.action, 'pass')
+})
+
+test('exit gate enforces retry(1), no-mental-math, evidence-verified downgrade, and cannot launder locked claims', () => {
+  const comp = sampleCompWorkflow()
+  const scopeStep = comp.steps[0]
+
+  // Mental math attempt triggers retry on attempt 0, block/downgrade once exhausted
+  const mathAttempt0 = evaluateExitGate(
+    scopeStep,
+    { subPackageLocks: [], crossDefaultClauseFound: false, missingDocs: [], netProfitCents: 12345 },
+    { attempt: 0, evidenceVerifier: () => ({ verified: false, reason: 'missing' }) },
+  )
+  assert.equal(mathAttempt0.action, 'retry')
+  assert.ok(mathAttempt0.failureDiffs.some((d) => d.includes('netProfitCents')))
+
+  const mathAttempt1 = evaluateExitGate(
+    scopeStep,
+    { subPackageLocks: [], crossDefaultClauseFound: false, missingDocs: [], verdict: '能接' },
+    { attempt: 1, evidenceVerifier: () => ({ verified: false, reason: 'missing' }) },
+  )
+  assert.notEqual(mathAttempt1.action, 'retry')
+  assert.notEqual(mathAttempt1.action, 'pass')
+
+  // Claiming locked without verified excerpt downgrades on unverified evidence
+  const unverifiedClaim = evaluateExitGate(
+    scopeStep,
+    {
+      subPackageLocks: [{ subPackageId: 'hw', claimedLocked: true, evidenceRefs: [{ file: '原始资料/a.md', excerpt: '假摘录' }] }],
+      crossDefaultClauseFound: false,
+      missingDocs: [],
+    },
+    { attempt: 1, evidenceVerifier: () => ({ verified: false, reason: '原文摘录在当前原文文件中找不到' }) },
+  )
+  assert.equal(unverifiedClaim.action, 'downgrade-unverified')
+  assert.ok(unverifiedClaim.downgradedPaths.includes('subPackageLocks[0].claimedLocked'))
+
+  // Verified excerpt passes exit gate
+  const okClaim = evaluateExitGate(
+    scopeStep,
+    {
+      subPackageLocks: [{ subPackageId: 'hw', claimedLocked: true, evidenceRefs: [{ file: '原始资料/a.md', excerpt: '甲方不可撤销确认' }] }],
+      crossDefaultClauseFound: false,
+      missingDocs: [],
+    },
+    { attempt: 0, evidenceVerifier: () => ({ verified: true }) },
+  )
+  assert.equal(okClaim.action, 'pass')
+})
+
+test('all 4 closed-set hostOperators match evaluateDealWithBlueprint with 0 cent drift and flip unverified locks to false', async () => {
+  const loaded = await loadArchetypeBlueprints(join(REPO_ROOT, '__nonexistent_l1__'))
+  const bpById = new Map(loaded.blueprints.map((b) => [b.id, b]))
+
+  // 1. reconcile-composite-locks-and-evaluate (clean parity)
+  const compDeal = sampleCompDeal()
+  const compBp = bpById.get('composite')!
+  const directComp = evaluateDealWithBlueprint(compDeal, compBp, {}, { blueprintById: bpById }).result
+  const opComp = runHostDeterministicOperator('reconcile-composite-locks-and-evaluate', {
+    dealInput: compDeal,
+    blueprint: compBp,
+    blueprintById: bpById,
+    stepOutputs: {
+      'scope-lock-audit': {
+        subPackageLocks: [
+          { subPackageId: 'hw', claimedLocked: true, evidenceRefs: [] },
+          { subPackageId: 'impl', claimedLocked: true, evidenceRefs: [] },
+          { subPackageId: 'om', claimedLocked: false, evidenceRefs: [] },
+        ],
+        crossDefaultClauseFound: true,
+        missingDocs: [],
+      },
+    },
+    gateReceipts: [
+      {
+        stepId: 'scope-lock-audit',
+        roleId: 'scope-auditor',
+        phase: 'exit',
+        action: 'pass',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: [],
+        failureDiffs: [],
+      },
+    ],
+  })
+  assert.equal(opComp.evaluation?.netProfitCents, directComp.netProfitCents)
+  assert.equal(opComp.evaluation?.verdict, directComp.verdict)
+
+  // Unverified lock downgrade flips hw to unlocked & injects blocking unknown so verdict cannot be 能接
+  const opCompDowngraded = runHostDeterministicOperator('reconcile-composite-locks-and-evaluate', {
+    dealInput: compDeal,
+    blueprint: compBp,
+    blueprintById: bpById,
+    stepOutputs: {
+      'scope-lock-audit': { subPackageLocks: [{ subPackageId: 'hw', claimedLocked: true, evidenceRefs: [] }], crossDefaultClauseFound: false, missingDocs: ['主从合同签章'] },
+    },
+    gateReceipts: [
+      {
+        stepId: 'scope-lock-audit',
+        roleId: 'scope-auditor',
+        phase: 'exit',
+        action: 'downgrade-unverified',
+        attempt: 1,
+        checks: [],
+        downgradedPaths: ['subPackageLocks[0].claimedLocked'],
+        failureDiffs: ['未核验原文'],
+      },
+    ],
+  })
+  assert.equal(opCompDowngraded.reconciledDealInput?.composite?.subPackages[0].lockedByContract, false)
+  assert.notEqual(opCompDowngraded.verdict, '能接')
+  assert.ok(opCompDowngraded.injectedUnknowns.length >= 1)
+
+  // 2. evaluate-deal-with-audit (trade-epc parity + rebate downgrade)
+  const epcDeal = sampleEpcDeal()
+  const epcBp = bpById.get('trade-epc')!
+  const directEpc = evaluateDealWithBlueprint(epcDeal, epcBp, {}).result
+  const opEpc = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: epcDeal,
+    blueprint: epcBp,
+    blueprintById: bpById,
+    stepOutputs: {},
+    gateReceipts: [],
+  })
+  assert.equal(opEpc.evaluation?.netProfitCents, directEpc.netProfitCents)
+  assert.equal(opEpc.evaluation?.verdict, directEpc.verdict)
+
+  const lockedEpc = { ...epcDeal, tradeEpc: { ...epcDeal.tradeEpc!, rebateLocked: true } }
+  const opEpcDowngraded = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: lockedEpc,
+    blueprint: epcBp,
+    blueprintById: bpById,
+    stepOutputs: { 'evidence-collect': { rebateLockEvidenceFound: false, dealerAuthEvidenceFound: false, missingDocs: ['返点函'] } },
+    gateReceipts: [],
+  })
+  assert.equal(opEpcDowngraded.reconciledDealInput?.tradeEpc?.rebateLocked, false)
+  assert.notEqual(opEpcDowngraded.verdict, '能接')
+
+  // 3. moq-stress-sweep
+  const mfgDeal = readJson<{ sampleDeal: DealAnalyzeInput }>(
+    join(ARCH_ROOT, '05-milestone-mfg', 'examples', 'DEAL-OEM-509.json'),
+  ).sampleDeal
+  const opMfg = runHostDeterministicOperator('moq-stress-sweep', {
+    dealInput: mfgDeal,
+    blueprint: bpById.get('milestone-mfg'),
+    blueprintById: bpById,
+    stepOutputs: {},
+    gateReceipts: [],
+  })
+  assert.equal(opMfg.moqScenarios?.length, 4)
+
+  // 4. aggregate-audit-verdict (archetype-agnostic)
+  const opAggEsc = runHostDeterministicOperator('aggregate-audit-verdict', {
+    stepOutputs: { 'dealer-auth-check': { dealerAuthValid: false, missingDocs: ['授权书'] } },
+    gateReceipts: [
+      {
+        stepId: 'dealer-auth-check',
+        roleId: 'dealer-auth-auditor',
+        phase: 'exit',
+        action: 'escalate-boss',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: [],
+        failureDiffs: ['缺少授权书'],
+      },
+    ],
+  })
+  assert.equal(opAggEsc.verdict, '待核实')
+  assert.equal(opAggEsc.escalated, true)
+})
+
+test('Layer 1 workflows.override.json allows policy tightening, blocks invariant weakening, rejects scripts/md/symlinks, and flips ledgerSignature', async () => {
+  const epcWf = sampleEpcWorkflow()
+  // Weakening invariant check is rejected
+  const weaken = applyWorkflowOverride(epcWf, {
+    stepOverrides: {
+      'evidence-collect': {
+        disabledCheckIds: ['epc-ev-exit-no-math'],
+      },
+    },
+  })
+  assert.ok(weaken.warnings.some((w) => w.includes('invariant') || w.includes('epc-ev-exit-no-math')))
+  assert.ok(weaken.workflow.steps[0].exitGate.checks.some((c) => c.id === 'epc-ev-exit-no-math' && c.enabled !== false))
+
+  // Tightening policy check to escalate-boss succeeds and dry-run reflects it
+  const tighten = applyWorkflowOverride(epcWf, {
+    humanApprovalBeforeStart: true,
+    stepOverrides: {
+      'evidence-collect': {
+        checkOverrides: {
+          'epc-ev-exit-dealer-auth': { severity: 'blocker', onFail: 'escalate-boss' },
+        },
+        extraExitChecks: [
+          {
+            id: 'corp-gap-alert',
+            kind: 'predicate',
+            labelZh: '账期差超 120 天必报老板',
+            labelEn: 'Cash gap > 120d escalates',
+            severity: 'blocker',
+            lockLevel: 'policy',
+            onFail: 'escalate-boss',
+            params: { when: { op: 'gt', metric: 'deal.cashGapDays', value: 120 } },
+          },
+        ],
+      },
+    },
+  })
+  assert.equal(tighten.warnings.length, 0)
+  assert.equal(tighten.workflow.humanApprovalGate?.requiredBeforeStart, true)
+  const dry = dryRunMultiRoleWorkflow(tighten.workflow, sampleEpcDeal(), { sourceFiles: ['报价/报价单.csv'] })
+  assert.equal(dry.waves.length, 3)
+
+  const exportedJson = buildWorkflowOverrideJson('trade-epc', {
+    attach: ['wf-trade-compliance-cashflow-audit'],
+    detach: [],
+    workflowOverrides: {
+      'wf-trade-compliance-cashflow-audit': {
+        humanApprovalBeforeStart: true,
+      },
+    },
+  })
+  assert.match(exportedJson, /workflowOverrides/)
+
+  // Workspace loader + ledgerSignature + Hard Constraint 9 rejection
+  const tempRoot = mkdtempSync(join(tmpdir(), 'deals-wf-l1-'))
+  cpSync(DEMO_SOURCE, tempRoot, { recursive: true })
+  const ovrDir = join(tempRoot, '定制叠加', 'archetypes', '02-trade-epc')
+  mkdirSync(ovrDir, { recursive: true })
+  try {
+    const sigBase = computeLedgerSignature(tempRoot, { asOf: '2026-12-24', quarter: '2026Q4' })
+    writeFileSync(
+      join(ovrDir, 'workflows.override.json'),
+      exportedJson,
+    )
+    const sigAfter = computeLedgerSignature(tempRoot, { asOf: '2026-12-24', quarter: '2026Q4' })
+    assert.notEqual(sigAfter, sigBase, 'workflows.override.json change must flip ledgerSignature')
+
+    writeFileSync(join(ovrDir, 'hack.ptc.ts'), 'export default 1\n')
+    const loaded = await loadArchetypeBlueprints(tempRoot)
+    assert.ok(loaded.warnings.some((w) => w.includes('hack.ptc.ts')))
+    const epcAfter = loaded.workflows.find((w) => w.id === 'wf-trade-compliance-cashflow-audit')
+    assert.equal(epcAfter?.v2?.humanApprovalGate?.requiredBeforeStart, true)
+
+    // Symlink inside Layer 1 rejected
+    const outside = join(tmpdir(), `deals-wf-sym-${Date.now()}.json`)
+    writeFileSync(outside, '{}')
+    try {
+      symlinkSync(outside, join(ovrDir, 'evil.md'))
+      const loadedSym = await loadArchetypeBlueprints(tempRoot)
+      assert.ok(loadedSym.warnings.some((w) => w.includes('evil.md')))
+    } finally {
+      rmSync(outside, { force: true })
+    }
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
+})
+
+test('Layer 2 companion registry loads v2 workflow + roles and reverts cleanly on dispose', async () => {
+  const reg = createArchetypeRegistry()
+  const compDir = join(REPO_ROOT, 'packages', 'dsh-deals-companion-template', 'archetypes')
+  const dispose = reg.register({ id: 'test-l2-v2', archetypesDir: compDir })
+  try {
+    const loaded = await loadArchetypeBlueprints(join(REPO_ROOT, '__none__'), { registry: reg })
+    const medWf = loaded.workflows.find((w) => w.id === 'wf-companion-med-compliance-audit')
+    assert.ok(medWf, 'Layer 2 v2 workflow must load')
+    assert.equal(medWf.schemaVersion, '2.0.0')
+    assert.ok(medWf.roleMarkdownById?.['dealer-auth-auditor']?.includes('医疗原厂授权核验员'))
+    const epcWf = loaded.workflows.find((w) => w.id === 'wf-trade-compliance-cashflow-audit')
+    const authCheck = epcWf?.v2?.steps[0].exitGate.checks.find((c) => c.id === 'epc-ev-exit-dealer-auth')
+    assert.equal(authCheck?.onFail, 'escalate-boss')
+  } finally {
+    dispose()
+  }
+  const reverted = await loadArchetypeBlueprints(join(REPO_ROOT, '__none__'), { registry: reg })
+  assert.equal(reverted.workflows.some((w) => w.id === 'wf-companion-med-compliance-audit'), false)
+  const revertedEpc = reverted.workflows.find((w) => w.id === 'wf-trade-compliance-cashflow-audit')
+  const revertedAuth = revertedEpc?.v2?.steps[0].exitGate.checks.find((c) => c.id === 'epc-ev-exit-dealer-auth')
+  assert.equal(revertedAuth?.onFail, 'downgrade-unverified')
+})
+
+test('guard-policy allows structured_output ONLY for delegated subagents and blocks dangerous tools for subagents', () => {
+  assert.equal(isWriteVerbToolName('deals_audit_workflow'), false)
+  assert.ok(PRESET_BUILTIN_ALLOWLIST.includes('deals_audit_workflow'))
+  assert.equal(evaluateGuardDecision('deals_audit_workflow', {}, {}), null)
+
+  // Root agent MUST NOT see or invoke structured_output
+  assert.notEqual(evaluateGuardDecision('structured_output', {}, {}), null)
+  assert.notEqual(evaluateGuardDecision('structured_output', {}, {}, { isDelegatedSubagent: false }), null)
+
+  // Delegated subagent with verified role policy MAY invoke structured_output; unmapped subagent MUST be denied
+  assert.equal(evaluateGuardDecision('structured_output', {}, {}, { isDelegatedSubagent: true, hasVerifiedRolePolicy: true, roleAllowedTools: ['structured_output'] }), null)
+  assert.notEqual(evaluateGuardDecision('structured_output', {}, {}, { isDelegatedSubagent: true }), null)
+  assert.notEqual(evaluateGuardDecision('deals_overview', {}, {}, { isDelegatedSubagent: true }), null)
+  for (const forbidden of ['schedule_create', 'schedule_edit', 'deals_snapshot', 'ask_user_question', 'deals_audit_workflow']) {
+    assert.notEqual(
+      evaluateGuardDecision(forbidden, {}, {}, { isDelegatedSubagent: true, hasVerifiedRolePolicy: true, roleAllowedTools: ['structured_output', forbidden] }),
+      null,
+      `delegated subagent must be denied ${forbidden}`,
+    )
+  }
+
+  // Per-role allowlist monotonically narrows subagent tools
+  assert.equal(
+    evaluateGuardDecision('read', { file_path: '原始资料/a.md' }, {}, { isDelegatedSubagent: true, hasVerifiedRolePolicy: true, roleAllowedTools: ['read', 'structured_output'] }),
+    null,
+  )
+  assert.notEqual(
+    evaluateGuardDecision('grep', { path: '原始资料' }, {}, { isDelegatedSubagent: true, hasVerifiedRolePolicy: true, roleAllowedTools: ['read', 'structured_output'] }),
+    null,
+  )
+})
+
+test('adversarial review regressions: P0-2 invariant params/step/approval/extraChecks, P1-4 allowlist lock stripping, P2-2 exit-gate hardening', () => {
+  const epcWf = sampleEpcWorkflow()
+  // P0-2: co.params on invariant check, disabling invariant step, downgrading humanApproval, invalid extraChecks
+  const attack = applyWorkflowOverride(epcWf, {
+    humanApprovalBeforeEscalation: false,
+    stepOverrides: {
+      'evidence-collect': {
+        enabled: false,
+        checkOverrides: {
+          'epc-ev-exit-rebate-verified': { params: { minVerifiedRatioBps: 0, requireEvidenceWhenTrue: false, flagKey: 'nope' } },
+          'epc-ev-exit-no-math': { params: { forbiddenKeys: [], forbidVerdictClaim: false } },
+          'epc-ev-entry-fields': { params: { paths: [] } },
+        },
+        extraExitChecks: [
+          {
+            id: 'bogus-noop',
+            kind: 'predicate',
+            labelZh: '伪造',
+            labelEn: 'Fake',
+            severity: 'blocker',
+            lockLevel: 'policy',
+            onFail: 'pass' as never,
+          },
+        ],
+      },
+      'host-economics-judge': { enabled: false },
+    },
+  })
+  assert.ok(attack.warnings.length >= 5, `expected warnings rejecting all invariant/override attacks, got ${attack.warnings.length}: ${attack.warnings.join('; ')}`)
+  assert.equal(attack.workflow.humanApprovalGate?.requiredBeforeEscalation, true, 'must not downgrade requiredBeforeEscalation')
+  assert.notEqual(attack.workflow.steps[0].enabled, false, 'must not disable step with invariant checks')
+  assert.notEqual(attack.workflow.steps[2].enabled, false, 'must not disable host-deterministic judge step')
+  const rebCheck = attack.workflow.steps[0].exitGate.checks.find((c) => c.id === 'epc-ev-exit-rebate-verified')!
+  assert.equal(rebCheck.params?.minVerifiedRatioBps, 10000, 'invariant check params must be immutable')
+  const noMathCheck = attack.workflow.steps[0].exitGate.checks.find((c) => c.id === 'epc-ev-exit-no-math')!
+  assert.equal(noMathCheck.params?.forbidVerdictClaim, true, 'invariant no-mental-math params must be immutable')
+  assert.equal(attack.workflow.steps[0].exitGate.checks.some((c) => c.id === 'bogus-noop'), false, 'invalid extraExitChecks must be rejected')
+
+  // P1-4: reconcile-composite-locks-and-evaluate treats lockedByContract as strict allowlist
+  const compDeal = sampleCompDeal()
+  const honestUnlocked = runHostDeterministicOperator('reconcile-composite-locks-and-evaluate', {
+    dealInput: compDeal,
+    stepOutputs: {
+      'scope-lock-audit': {
+        subPackageLocks: [{ subPackageId: 'hw', claimedLocked: false, evidenceRefs: [] }],
+        crossDefaultClauseFound: false,
+        missingDocs: [],
+      },
+    },
+    gateReceipts: [
+      {
+        stepId: 'scope-lock-audit',
+        roleId: 'scope-auditor',
+        phase: 'exit',
+        action: 'pass',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: [],
+        failureDiffs: [],
+      },
+    ],
+  })
+  assert.equal(honestUnlocked.reconciledDealInput?.composite?.subPackages[0].lockedByContract, false, 'claimedLocked:false must flip lockedByContract to false')
+  assert.equal(honestUnlocked.reconciledDealInput?.composite?.subPackages[1].lockedByContract, false, 'omitted subpackage must flip lockedByContract to false')
+
+  // P1-3: aggregate-audit-verdict fails closed when an upstream step errored or was skipped
+  const aggMissing = runHostDeterministicOperator('aggregate-audit-verdict', {
+    stepOutputs: {},
+    gateReceipts: [],
+    stepStatuses: { 'dealer-auth-check': 'error' },
+  })
+  assert.notEqual(aggMissing.verdict, '能接')
+
+  // P2-2: no-mental-math catches case variants, evidence-verified fails on missing collectionPath, accounting-conserved fails on missing evaluation
+  const compWf = sampleCompWorkflow()
+  const caseMath = evaluateExitGate(
+    compWf.steps[0],
+    { subPackageLocks: [], crossDefaultClauseFound: false, missingDocs: [], NetProfitCents: 999 },
+    { attempt: 1, evidenceVerifier: () => ({ verified: true }) },
+  )
+  assert.notEqual(caseMath.action, 'pass', 'no-mental-math must catch NetProfitCents casing bypass')
+
+  const missingColl = evaluateExitGate(
+    compWf.steps[0],
+    { crossDefaultClauseFound: false, missingDocs: [] },
+    { attempt: 1, evidenceVerifier: () => ({ verified: true }) },
+  )
+  assert.notEqual(missingColl.action, 'pass', 'evidence-verified must fail when collectionPath is missing')
+
+  const missingEval = evaluateExitGate(
+    compWf.steps[3],
+    { verdict: '能接', clauses: [], injectedUnknowns: [] },
+    { attempt: 0, evidenceVerifier: () => ({ verified: true }) },
+  )
+  assert.notEqual(missingEval.action, 'pass', 'accounting-conserved must fail when evaluation is absent')
+
+  // P2-3: non-.md promptRef rejected
+  const badExtWf = {
+    ...epcWf,
+    steps: epcWf.steps.map((s, idx) => (idx === 0 ? { ...s, promptRef: 'roles/secret.json' } : s)),
+  }
+  assert.equal(validateMultiRoleWorkflowSpec(badExtWf).ok, false)
+  // Wildcard "." scope rejected
+  const dotScopeWf = {
+    ...epcWf,
+    steps: epcWf.steps.map((s, idx) => (idx === 0 ? { ...s, allowedEvidenceScopes: ['.'] } : s)),
+  }
+  assert.equal(validateMultiRoleWorkflowSpec(dotScopeWf).ok, false)
+})
+
+test('owner audit regressions: retry-then-pass receipts, forged composite rebate lock, non-trade-epc audit, phase-scoped checks, and Layer 2 locality-first', async () => {
+  const compDeal = sampleCompDeal()
+  const compWf = sampleCompWorkflow()
+  const epcWf = sampleEpcWorkflow()
+
+  // 1. Retry attempt-0 followed by attempt-1 pass MUST honor latest receipt and preserve verified locks
+  const retryThenPass = runHostDeterministicOperator('reconcile-composite-locks-and-evaluate', {
+    dealInput: compDeal,
+    stepOutputs: {
+      'scope-lock-audit': {
+        subPackageLocks: [
+          { subPackageId: 'hw', claimedLocked: true, evidenceRefs: [{ file: '原始资料/锁约.md', excerpt: 'ok' }] },
+          { subPackageId: 'impl', claimedLocked: true, evidenceRefs: [{ file: '原始资料/锁约.md', excerpt: 'ok' }] },
+        ],
+        crossDefaultClauseFound: false,
+        missingDocs: [],
+      },
+      'trade-subpkg-audit': {
+        rebateLockEvidenceFound: true,
+        cashGapRiskNotes: [],
+        evidenceRefs: [{ file: '原始资料/返点.md', excerpt: 'ok' }],
+        missingDocs: [],
+      },
+    },
+    gateReceipts: [
+      {
+        stepId: 'scope-lock-audit',
+        roleId: 'scope-auditor',
+        phase: 'exit',
+        action: 'retry',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: ['subPackageLocks[0].claimedLocked'],
+        failureDiffs: ['attempt 0 missing excerpt'],
+      },
+      {
+        stepId: 'scope-lock-audit',
+        roleId: 'scope-auditor',
+        phase: 'exit',
+        action: 'pass',
+        attempt: 1,
+        checks: [],
+        downgradedPaths: [],
+        failureDiffs: [],
+      },
+      {
+        stepId: 'trade-subpkg-audit',
+        roleId: 'trade-subpkg-auditor',
+        phase: 'exit',
+        action: 'pass',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: [],
+        failureDiffs: [],
+      },
+    ],
+    stepStatuses: {
+      'scope-lock-audit': 'completed',
+      'trade-subpkg-audit': 'completed',
+      'delivery-ops-audit': 'completed',
+    },
+  })
+  assert.equal(retryThenPass.reconciledDealInput?.composite?.subPackages[0].lockedByContract, true, 'attempt-1 pass must preserve verified hw lock')
+  assert.equal(retryThenPass.reconciledDealInput?.composite?.subPackages[1].lockedByContract, true, 'attempt-1 pass must preserve verified impl lock')
+  assert.equal(retryThenPass.injectedUnknowns.length, 0, 'retry-then-pass must not inject stale attempt-0 unknowns')
+
+  // 2. Forged rebateLockEvidenceFound:true in trade-subpkg-audit (downgraded by exit gate) MUST flip tradeEpc.rebateLocked to false
+  const compDealWithLockedRebate: DealAnalyzeInput = {
+    ...compDeal,
+    composite: {
+      ...compDeal.composite!,
+      subPackages: compDeal.composite!.subPackages.map((sp) => (
+        sp.tradeEpc ? { ...sp, tradeEpc: { ...sp.tradeEpc, rebateLocked: true } } : sp
+      )),
+    },
+  }
+  const forgedRebate = runHostDeterministicOperator('reconcile-composite-locks-and-evaluate', {
+    dealInput: compDealWithLockedRebate,
+    stepOutputs: {
+      'scope-lock-audit': {
+        subPackageLocks: [
+          { subPackageId: 'hw', claimedLocked: true, evidenceRefs: [{ file: '原始资料/锁约.md', excerpt: 'ok' }] },
+          { subPackageId: 'impl', claimedLocked: true, evidenceRefs: [{ file: '原始资料/锁约.md', excerpt: 'ok' }] },
+        ],
+        crossDefaultClauseFound: false,
+        missingDocs: [],
+      },
+      'trade-subpkg-audit': {
+        rebateLockEvidenceFound: true,
+        cashGapRiskNotes: [],
+        evidenceRefs: [{ file: '原始资料/返点.md', excerpt: '伪造' }],
+        missingDocs: [],
+      },
+    },
+    gateReceipts: [
+      {
+        stepId: 'scope-lock-audit',
+        roleId: 'scope-auditor',
+        phase: 'exit',
+        action: 'pass',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: [],
+        failureDiffs: [],
+      },
+      {
+        stepId: 'trade-subpkg-audit',
+        roleId: 'trade-subpkg-auditor',
+        phase: 'exit',
+        action: 'downgrade-unverified',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: ['rebateLockEvidenceFound'],
+        failureDiffs: ['返点原文校验失败'],
+      },
+    ],
+    stepStatuses: {
+      'scope-lock-audit': 'completed',
+      'trade-subpkg-audit': 'degraded',
+      'delivery-ops-audit': 'completed',
+    },
+  })
+  const hwAfter = forgedRebate.reconciledDealInput?.composite?.subPackages.find((sp) => sp.tradeEpc !== undefined)
+  assert.equal(hwAfter?.tradeEpc?.rebateLocked, false, 'downgraded trade-subpkg-audit rebate claim must flip rebateLocked to false')
+
+  // 3. evaluate-deal-with-audit on non-trade-epc deal MUST fail closed on upstream errors/escalations
+  const fixedDeal = (JSON.parse(
+    readFileSync(join(ARCH_ROOT, '01-fixed-delivery', 'examples', 'BJ-2026-1201.json'), 'utf8'),
+  ) as { sampleDeal: DealAnalyzeInput }).sampleDeal
+  const strongFixedDeal: DealAnalyzeInput = {
+    ...fixedDeal,
+    fixedDelivery: {
+      ...fixedDeal.fixedDelivery!,
+      quoteInput: {
+        ...fixedDeal.fixedDelivery!.quoteInput,
+        quoteAmountCents: fixedDeal.fixedDelivery!.quoteInput.quoteAmountCents * 3,
+        scopeDefined: true,
+        advanceRatioBps: 5000,
+        fundingDays: 10,
+      },
+    },
+    unknowns: [],
+  }
+  const nonTradeAudit = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: strongFixedDeal,
+    stepOutputs: {},
+    gateReceipts: [
+      {
+        stepId: 'sow-audit',
+        roleId: 'sow-checker',
+        phase: 'exit',
+        action: 'escalate-boss',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: [],
+        failureDiffs: ['SOW 范围红线'],
+      },
+    ],
+    stepStatuses: { 'sow-audit': 'escalated' },
+  })
+  assert.ok(nonTradeAudit.injectedUnknowns.length > 0, 'non-trade-epc evaluate-deal-with-audit must inject upstream escalation/error unknowns')
+  assert.notEqual(nonTradeAudit.verdict, '能接', 'non-trade-epc evaluate-deal-with-audit must not emit 能接 when upstream escalated')
+
+  // 4. Phase-scoped check kinds, missing params, dangling inputs.from, and host-step forbidden fields MUST be rejected
+  const entryNoOp = {
+    ...epcWf,
+    steps: epcWf.steps.map((s, idx) => (idx === 0
+      ? {
+        ...s,
+        entryGate: {
+          ...s.entryGate,
+          checks: [...s.entryGate.checks, { id: 'bad-entry-kind', kind: 'output-schema', labelZh: 'x', labelEn: 'x', severity: 'blocker', lockLevel: 'policy', onFail: 'block' }],
+        },
+      }
+      : s)),
+  }
+  assert.equal(validateMultiRoleWorkflowSpec(entryNoOp).ok, false, 'entryGate must reject exit-only output-schema check')
+
+  const exitNoOp = {
+    ...epcWf,
+    steps: epcWf.steps.map((s, idx) => (idx === 0
+      ? {
+        ...s,
+        exitGate: {
+          ...s.exitGate,
+          checks: [...s.exitGate.checks, { id: 'bad-exit-kind', kind: 'required-fields', labelZh: 'x', labelEn: 'x', severity: 'blocker', lockLevel: 'policy', onFail: 'block', params: { paths: ['a'] } }],
+        },
+      }
+      : s)),
+  }
+  assert.equal(validateMultiRoleWorkflowSpec(exitNoOp).ok, false, 'exitGate must reject entry-only required-fields check')
+
+  const badPredParams = {
+    ...epcWf,
+    steps: epcWf.steps.map((s, idx) => (idx === 0
+      ? {
+        ...s,
+        exitGate: {
+          ...s.exitGate,
+          checks: [...s.exitGate.checks, { id: 'missing-when', kind: 'predicate', labelZh: 'x', labelEn: 'x', severity: 'warn', lockLevel: 'policy', onFail: 'downgrade-unverified', params: {} }],
+        },
+      }
+      : s)),
+  }
+  assert.equal(validateMultiRoleWorkflowSpec(badPredParams).ok, false, 'predicate check without params.when must fail validation')
+
+  const badInputFrom = {
+    ...compWf,
+    steps: compWf.steps.map((s) => (s.stepId === 'trade-subpkg-audit'
+      ? { ...s, inputs: [{ from: 'scope-auditor', select: ['subPackageLocks'], required: true }] }
+      : s)),
+  }
+  assert.equal(validateMultiRoleWorkflowSpec(badInputFrom).ok, false, 'inputs[].from referencing unknown stepId must fail validation')
+
+  const hostWithPrompt = {
+    ...compWf,
+    steps: compWf.steps.map((s) => (s.kind === 'host-deterministic' ? { ...s, promptRef: 'roles/bad.md' } : s)),
+  }
+  assert.equal(validateMultiRoleWorkflowSpec(hostWithPrompt).ok, false, 'host-deterministic step must not declare promptRef')
+
+  // 5. Layer 2 Locality-First (<slug>/workflows/<wf-id>/) + Layer 1 attach of Layer 2 workflow + monotonic disabledByOverride
+  const tempBase = mkdtempSync(join(tmpdir(), 'deals-l2-local-wf-'))
+  try {
+    const l2Dir = join(tempBase, 'companion-arch')
+    const localWfDir = join(l2Dir, '03-recurring-saas', 'workflows', 'wf-l2-local-saas')
+    mkdirSync(join(localWfDir, 'roles'), { recursive: true })
+    mkdirSync(join(l2Dir, '02-trade-epc'), { recursive: true })
+    writeFileSync(join(localWfDir, 'roles', 'saas-checker.md'), '# SaaS 续约核查员\n只读核查续约条款。\n')
+    writeFileSync(join(localWfDir, 'WORKFLOW.md'), '# SaaS 核查\n- saas-check (saas-checker)\n- saas-agg (host-economics-gate)\n')
+    writeFileSync(join(localWfDir, 'workflow.json'), JSON.stringify({
+      schemaVersion: '2.0.0',
+      id: 'wf-l2-local-saas',
+      title: 'SaaS 伴生局部流水线',
+      stage: 'analyze-review',
+      executor: 'dsh-workflow',
+      summary: '演示 Layer 2 局部性优先目录',
+      needsPresetAuth: false,
+      readonlyGuarantee: '只读',
+      applicableArchetypes: ['recurring-saas'],
+      limits: { maxTotalAgents: 2, maxConcurrentAgents: 1, maxRetriesPerStep: 1 },
+      inputContract: { requiredKeys: ['dealId'], qualityNotes: 'dealId' },
+      outputContract: { requiredKeys: ['verdict'], qualityNotes: 'verdict' },
+      steps: [
+        {
+          stepId: 'saas-check',
+          roleId: 'saas-checker',
+          titleZh: '续约条款核查',
+          titleEn: 'Renewal check',
+          kind: 'llm-subagent',
+          mission: '核查续约锁定期',
+          promptRef: 'roles/saas-checker.md',
+          dependsOn: [],
+          inputs: [{ from: '$input', select: ['dealId'], required: true }],
+          allowedTools: ['read', 'structured_output'],
+          allowedEvidenceScopes: ['原始资料/'],
+          outputSchema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['locked'],
+            properties: { locked: { type: 'boolean' } },
+          },
+          entryGate: {
+            description: 'dealId',
+            checks: [{ id: 's-en', kind: 'required-fields', labelZh: '编号', labelEn: 'id', severity: 'blocker', lockLevel: 'invariant', onFail: 'clarify', params: { paths: ['dealId'] } }],
+          },
+          exitGate: {
+            description: 'schema',
+            checks: [{ id: 's-ex', kind: 'output-schema', labelZh: '结构', labelEn: 'schema', severity: 'blocker', lockLevel: 'invariant', onFail: 'retry' }],
+          },
+        },
+        {
+          stepId: 'saas-agg',
+          roleId: 'host-economics-gate',
+          titleZh: '宿主汇总',
+          titleEn: 'Host aggregate',
+          kind: 'host-deterministic',
+          hostOperator: 'aggregate-audit-verdict',
+          mission: '汇总',
+          dependsOn: ['saas-check'],
+          inputs: [{ from: 'saas-check', select: ['locked'], required: true }],
+          entryGate: {
+            description: 'dealId',
+            checks: [{ id: 'a-en', kind: 'required-fields', labelZh: '编号', labelEn: 'id', severity: 'blocker', lockLevel: 'invariant', onFail: 'block', params: { paths: ['dealId'] } }],
+          },
+          exitGate: {
+            description: 'invariant',
+            checks: [{ id: 'a-ex', kind: 'verdict-matches-clauses', labelZh: '不变式', labelEn: 'inv', severity: 'blocker', lockLevel: 'invariant', onFail: 'block' }],
+          },
+        },
+      ],
+    }, null, 2))
+    // Layer 2 also disables wf-trade-compliance-cashflow-audit
+    writeFileSync(join(l2Dir, '02-trade-epc', 'workflows.override.json'), JSON.stringify({
+      archetypeId: 'trade-epc',
+      workflowOverrides: {
+        'wf-trade-compliance-cashflow-audit': { enabled: false },
+      },
+    }, null, 2))
+
+    // Layer 1 attaches wf-l2-local-saas and overrides a policy check on disabled wf-trade-compliance-cashflow-audit
+    const dataDir = join(tempBase, 'data')
+    mkdirSync(join(dataDir, '定制叠加', 'archetypes', '03-recurring-saas'), { recursive: true })
+    mkdirSync(join(dataDir, '定制叠加', 'archetypes', '02-trade-epc'), { recursive: true })
+    writeFileSync(join(dataDir, '定制叠加', 'archetypes', '03-recurring-saas', 'workflows.override.json'), JSON.stringify({
+      archetypeId: 'recurring-saas',
+      attach: ['wf-l2-local-saas'],
+    }, null, 2))
+    writeFileSync(join(dataDir, '定制叠加', 'archetypes', '02-trade-epc', 'workflows.override.json'), JSON.stringify({
+      archetypeId: 'trade-epc',
+      workflowOverrides: {
+        'wf-trade-compliance-cashflow-audit': {
+          stepOverrides: {
+            'evidence-collect': {
+              checkOverrides: {
+                'epc-ev-exit-dealer-auth': { onFail: 'escalate-boss' },
+              },
+            },
+          },
+        },
+      },
+    }, null, 2))
+
+    const reg = createArchetypeRegistry()
+    const dispose = reg.register({ id: 'l2-locality-test', archetypesDir: l2Dir })
+    try {
+      const loaded = await loadArchetypeBlueprints(dataDir, { registry: reg })
+      assert.equal(loaded.warnings.length, 0, `expected 0 warnings, got: ${loaded.warnings.join('; ')}`)
+      const l2Local = loaded.workflows.find((w) => w.id === 'wf-l2-local-saas')
+      assert.ok(l2Local, 'Layer 2 <slug>/workflows/ local v2 workflow must load')
+      assert.ok(l2Local.roleMarkdownById?.['saas-check']?.includes('SaaS 续约核查员'))
+      const saasBp = loaded.blueprints.find((b) => b.id === 'recurring-saas')!
+      assert.ok(saasBp.attachedWorkflowIds.includes('wf-l2-local-saas'), 'Layer 1 must be able to attach trusted Layer 2 workflow')
+      const epcDisabled = loaded.workflows.find((w) => w.id === 'wf-trade-compliance-cashflow-audit')!
+      assert.equal(epcDisabled.disabledByOverride, true, 'Layer 1 check override must NOT re-enable a workflow disabled by Layer 2')
+    } finally {
+      dispose()
+    }
+  } finally {
+    rmSync(tempBase, { recursive: true, force: true })
+  }
+})

@@ -1,13 +1,13 @@
 ---
-status: 调研中
+status: 已定性
 opened: 2026-12-24
 ---
 
 # 显性多角色协作 Workflow、出入口信息质量与 Gate 架构研究
 
-> 状态：调研中 ｜ 问题：不同生意不仅需要暴露算账规则与经验，其内部 workflow（含多角色协作、每个角色的入口/出口信息质量与 Gate）也必须显性化，让 Fresh/Flash Agent 一看即懂、可安全调整，并最大化复用 DSH 0.3.0-rc.4 原生机制而不造两套系统 ｜ 消费者：[显性多角色协作 Workflow（Part A）](../../issues/2026-12-24-explicit-multi-role-workflows-part-a.md)（`待落地`，优先于 [Phase 2 待落地卡](../../_archived/settled_issues/2026-12-24-archetype-phase-2-dsh-native-extension.md)） ｜ 产出的卡：[2026-12-24-explicit-multi-role-workflows-part-a.md](../../issues/2026-12-24-explicit-multi-role-workflows-part-a.md) ｜ 结论：—
+> 状态：已定性 ｜ 问题：不同生意不仅需要暴露算账规则与经验，其内部 workflow（含多角色协作、每个角色的入口/出口信息质量与 Gate）也必须显性化，让 Fresh/Flash Agent 一看即懂、可安全调整，并最大化复用 DSH 0.3.0-rc.4 原生机制而不造两套系统 ｜ 消费者：[显性多角色协作 Workflow（统一 Part A + Part B）](../../settled_issues/2026-12-24-explicit-multi-role-workflows-part-a.md)（已结归档） ｜ 产出的卡：[2026-12-24-explicit-multi-role-workflows-part-a.md](../../settled_issues/2026-12-24-explicit-multi-role-workflows-part-a.md) ｜ 结论：已按 Host 平面原生 `ctx.subagents` + 局部性优先（Locality-First）角色卡 + 双层锁门禁落地，见 [Agent Note](../../../../notes/implemented/architecture/2026-12-24-explicit-multi-role-workflows-and-gates.md) ｜ 归档：2026-12-24
 
-一句话主旨：**把每类生意的 workflow 升维为「角色表 × 入口/出口信息质量契约 × 确定性 Gate × 编排拓扑」的一等声明目录，运行态 100% 委托 DSH `0.3.0-rc.4` 原生 `dsh-workflow-ptc` / `spawn`（天然继承父 `deals` 只读沙箱）与 `ask_user_question`，我们只补 DSH 缺失的业务质量 Gate 与 Fresh/Flash Agent 2 跳可读的声明契约，绝不造第二套子代理调度系统。**
+一句话主旨：**把每类生意的 workflow 升维为「唯一 `steps[].dependsOn[]` 拓扑 × 角色卡 × 入口/出口信息质量契约 × 锁级别确定性 Gate」的一等声明目录；运行态直连 DSH `0.3.0-rc.4` Host 平面已默认挂载的原生 `ctx.subagents.startActivation({ provider: 'spawn', delivery: 'caller' })`（放弃 `dsh-workflow-ptc` 主轨），在波次之间确定性穿插 Host Gate、按预分配 `childId` 施加分角色最小权限守卫、并仅对子代理放行 `structured_output`，全程零改 `presets/deals.patch.yml` 且最大化 AI Agent 持续定制友好度。**
 
 ## 导读
 

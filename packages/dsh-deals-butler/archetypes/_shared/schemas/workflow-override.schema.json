@@ -1,0 +1,16 @@
+{
+  "$id": "https://deals-butler.local/schemas/workflow-override.schema.json",
+  "type": "object",
+  "description": "Strict pure-data Layer 1 workflow override contract (workflows.override.json). Hard Constraint 9 forbids markdown or scripts inside <dataDir>/定制叠加/.",
+  "allowedTopKeys": ["archetypeId", "attach", "detach", "workflowOverrides"],
+  "allowedWorkflowOverrideKeys": ["enabled", "humanApprovalBeforeStart", "humanApprovalBeforeEscalation", "stepOverrides"],
+  "allowedStepOverrideKeys": ["enabled", "maxRetries", "extraEntryChecks", "extraExitChecks", "disabledCheckIds", "checkOverrides"],
+  "allowedCheckOverrideKeys": ["enabled", "severity", "onFail", "params"],
+  "rules": {
+    "invariantLocksCannotDisable": true,
+    "invariantLocksCannotDowngradeSeverity": true,
+    "invariantLocksCannotWeakenOnFail": true,
+    "maxRetriesCap": 1,
+    "deniedExtensions": [".md", ".js", ".mjs", ".cjs", ".ts", ".ptc.ts"]
+  }
+}

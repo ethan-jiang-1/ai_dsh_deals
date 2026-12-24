@@ -38,6 +38,16 @@ import {
   type WorkflowStageSpec,
 } from './declarative-eval.ts'
 import type { DealsArchetypeRegistry } from './archetype-registry.ts'
+import {
+  MAX_ROLE_MD_BYTES,
+  MAX_WORKFLOW_MD_BYTES,
+  WORKFLOW_V2_SCHEMA_VERSION,
+  applyWorkflowOverride,
+  buildWorkflowSummaryProjection,
+  validateMultiRoleWorkflowSpec,
+  type MultiRoleWorkflowSpec,
+  type WorkflowOverrideEntry,
+} from './workflow-gate-core.ts'
 import { loadRules } from './rules.ts'
 import { isPathInside } from './safe-path.ts'
 
@@ -93,6 +103,7 @@ const VALID_EXECUTORS: ReadonlySet<string> = new Set([
 export interface LoadedArchetypesBundle {
   readonly layer0Dir: string
   readonly stages: readonly WorkflowStageSpec[]
+  readonly sharedRoles: ReadonlyMap<string, string>
   readonly workflows: readonly WorkflowSpec[]
   readonly blueprints: readonly DealArchetypeBlueprintRecord[]
   readonly warnings: readonly string[]
@@ -103,8 +114,65 @@ export interface LoadedArchetypesBundle {
 interface Layer0Cache {
   readonly dir: string
   readonly stages: readonly WorkflowStageSpec[]
+  readonly sharedRoles: ReadonlyMap<string, string>
   readonly workflows: readonly WorkflowSpec[]
   readonly blueprints: readonly DealArchetypeBlueprintRecord[]
+}
+
+const FORBIDDEN_DICT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const SAFE_WF_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
+
+function readSafeContainedFileSync(realRoot: string, targetPath: string, maxBytes: number): string | null {
+  let lst
+  try {
+    lst = lstatSync(targetPath)
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+    if (code === 'ENOENT') return null
+    throw error
+  }
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    throw new Error(`文件必须是非符号链接的普通文件：${targetPath}`)
+  }
+  const realFile = realpathSync(targetPath)
+  if (!isPathInside(realRoot, realFile)) {
+    throw new Error(`文件路径越界：${targetPath}`)
+  }
+  const info = statSync(realFile)
+  if (!info.isFile() || info.size > maxBytes) {
+    throw new Error(`文件超过 ${maxBytes} 字节上限：${targetPath}`)
+  }
+  return readFileSync(realFile, 'utf8')
+}
+
+function loadSharedRolesSync(realLayer0Dir: string, warnings: string[]): Map<string, string> {
+  const out = new Map<string, string>()
+  const rolesDir = join(realLayer0Dir, '_shared', 'roles')
+  let dirStat
+  try {
+    dirStat = lstatSync(rolesDir)
+  } catch {
+    return out
+  }
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    warnings.push('Layer 0 _shared/roles 不是普通目录，已跳过')
+    return out
+  }
+  const realRolesDir = realpathSync(rolesDir)
+  if (!isPathInside(realLayer0Dir, realRolesDir)) {
+    warnings.push('Layer 0 _shared/roles 越界，已跳过')
+    return out
+  }
+  for (const name of readdirSync(realRolesDir).sort()) {
+    if (!name.endsWith('.md')) continue
+    try {
+      const text = readSafeContainedFileSync(realLayer0Dir, join(realRolesDir, name), MAX_ROLE_MD_BYTES)
+      if (text !== null) out.set(`_shared/roles/${name}`, text)
+    } catch (error) {
+      warnings.push(`读取 Layer 0 共享角色卡失败 (${name}): ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return out
 }
 
 let cachedLayer0: Layer0Cache | null = null
@@ -123,7 +191,12 @@ function readJsonFileSync(absPath: string): unknown {
   return JSON.parse(readFileSync(absPath, 'utf8'))
 }
 
-function loadWorkflowDirSync(baseDir: string, warnings: string[]): WorkflowSpec[] {
+function loadWorkflowDirSync(
+  realLayer0Dir: string,
+  baseDir: string,
+  sharedRoles: ReadonlyMap<string, string>,
+  warnings: string[],
+): WorkflowSpec[] {
   let entries: string[]
   try {
     entries = readdirSync(baseDir).sort()
@@ -140,8 +213,89 @@ function loadWorkflowDirSync(baseDir: string, warnings: string[]): WorkflowSpec[
       continue
     }
     try {
+      const realWfDir = realpathSync(wfDir)
+      if (!isPathInside(realLayer0Dir, realWfDir)) {
+        warnings.push(`Layer 0 工作流目录越界 (${name})`)
+        continue
+      }
       const parsed = readJsonFileSync(wfJsonPath)
       if (!isPlainRecord(parsed)) continue
+      if (parsed.schemaVersion === WORKFLOW_V2_SCHEMA_VERSION) {
+        const validation = validateMultiRoleWorkflowSpec(parsed)
+        if (!validation.ok) {
+          warnings.push(`Layer 0 v2 工作流校验失败 (${name}): ${validation.issues.slice(0, 2).map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
+          continue
+        }
+        const v2 = parsed as unknown as MultiRoleWorkflowSpec
+        let workflowMarkdown: string | undefined
+        try {
+          const text = readSafeContainedFileSync(realWfDir, join(realWfDir, 'WORKFLOW.md'), MAX_WORKFLOW_MD_BYTES)
+          if (text !== null) workflowMarkdown = text
+        } catch (error) {
+          warnings.push(`读取 Layer 0 WORKFLOW.md 失败 (${name}): ${error instanceof Error ? error.message : String(error)}`)
+        }
+        const roleMarkdownById: Record<string, string> = Object.create(null)
+        for (const step of v2.steps) {
+          if (step.roleRef) {
+            const norm = step.roleRef.replace(/\\/g, '/')
+            const shared = sharedRoles.get(norm)
+            if (shared !== undefined) {
+              roleMarkdownById[step.stepId] = shared
+              roleMarkdownById[step.roleId] = shared
+            } else {
+              try {
+                const text = readSafeContainedFileSync(realLayer0Dir, join(realLayer0Dir, norm), MAX_ROLE_MD_BYTES)
+                if (text !== null) {
+                  roleMarkdownById[step.stepId] = text
+                  roleMarkdownById[step.roleId] = text
+                } else {
+                  warnings.push(`Layer 0 ${name}: roleRef 不存在 (${norm})`)
+                }
+              } catch (error) {
+                warnings.push(`读取 Layer 0 roleRef 失败 (${norm}): ${error instanceof Error ? error.message : String(error)}`)
+              }
+            }
+          } else if (step.promptRef) {
+            const norm = step.promptRef.replace(/\\/g, '/')
+            try {
+              const text = readSafeContainedFileSync(realWfDir, join(realWfDir, norm), MAX_ROLE_MD_BYTES)
+              if (text !== null) {
+                roleMarkdownById[step.stepId] = text
+                roleMarkdownById[step.roleId] = text
+              } else {
+                warnings.push(`Layer 0 ${name}: promptRef 不存在 (${norm})`)
+              }
+            } catch (error) {
+              warnings.push(`读取 Layer 0 promptRef 失败 (${name}/${norm}): ${error instanceof Error ? error.message : String(error)}`)
+            }
+          }
+        }
+        const applicable = asStringArray(v2.applicableArchetypes).filter(
+          (item): item is DealArchetypeId => Object.hasOwn(ARCHETYPE_DIR_SLUGS, item),
+        )
+        out.push({
+          schemaVersion: '2.0.0',
+          id: v2.id,
+          title: sanitizeShortLabel(v2.title, 80),
+          stage: v2.stage,
+          executor: v2.executor,
+          summary: sanitizeShortLabel(v2.summary || v2.title, 200),
+          ...(typeof v2.slashTrigger === 'string' ? { slashTrigger: v2.slashTrigger.trim() } : {}),
+          needsPresetAuth: v2.needsPresetAuth === true,
+          readonlyGuarantee: sanitizeShortLabel(v2.readonlyGuarantee || '只读', 120),
+          inputContract: v2.inputContract.qualityNotes || v2.inputContract.requiredKeys.join(', '),
+          outputContract: v2.outputContract.qualityNotes || v2.outputContract.requiredKeys.join(', '),
+          steps: v2.steps.map((s) => sanitizeShortLabel(`${s.titleZh}：${s.mission}`, 140)),
+          applicableArchetypes: applicable,
+          ...(v2.humanApprovalGate?.requiredBeforeStart === true ? { requiredApproval: true } : {}),
+          ...(workflowMarkdown !== undefined ? { workflowMarkdown } : {}),
+          ...(Object.keys(roleMarkdownById).length > 0 ? { roleMarkdownById } : {}),
+          v2,
+          v2Summary: buildWorkflowSummaryProjection(v2),
+          origin: 'builtin',
+        })
+        continue
+      }
       const id = typeof parsed.id === 'string' ? parsed.id.trim() : ''
       const title = typeof parsed.title === 'string' ? sanitizeShortLabel(parsed.title, 80) : ''
       const stage = typeof parsed.stage === 'string' && VALID_STAGES.has(parsed.stage)
@@ -192,6 +346,8 @@ function loadWorkflowDirSync(baseDir: string, warnings: string[]): WorkflowSpec[
 function loadLayer0Sync(dir: string): Layer0Cache {
   if (cachedLayer0 !== null && cachedLayer0.dir === dir) return cachedLayer0
   const warnings: string[] = []
+  const realLayer0Dir = realpathSync(dir)
+  const sharedRoles = loadSharedRolesSync(realLayer0Dir, warnings)
   const registryRaw = readJsonFileSync(join(dir, 'registry.json'))
   const stagesRaw = readJsonFileSync(join(dir, 'stages.json'))
   if (!isPlainRecord(registryRaw) || !Array.isArray(registryRaw.entries)) {
@@ -214,7 +370,7 @@ function loadLayer0Sync(dir: string): Layer0Cache {
     })
   }
 
-  const workflows: WorkflowSpec[] = [...loadWorkflowDirSync(join(dir, '_shared', 'workflows'), warnings)]
+  const workflows: WorkflowSpec[] = [...loadWorkflowDirSync(realLayer0Dir, join(dir, '_shared', 'workflows'), sharedRoles, warnings)]
   const blueprints: DealArchetypeBlueprintRecord[] = []
 
   for (const entry of registryRaw.entries) {
@@ -292,7 +448,7 @@ function loadLayer0Sync(dir: string): Layer0Cache {
       }
     }
 
-    const localWfs = loadWorkflowDirSync(join(archDir, 'workflows'), warnings)
+    const localWfs = loadWorkflowDirSync(realLayer0Dir, join(archDir, 'workflows'), sharedRoles, warnings)
     for (const w of localWfs) {
       if (!workflows.some((existing) => existing.id === w.id)) workflows.push(w)
     }
@@ -356,7 +512,7 @@ function loadLayer0Sync(dir: string): Layer0Cache {
     })
   }
 
-  cachedLayer0 = { dir, stages, workflows, blueprints }
+  cachedLayer0 = { dir, stages, sharedRoles, workflows, blueprints }
   return cachedLayer0
 }
 
@@ -459,8 +615,83 @@ export async function loadArchetypeBlueprints(
   const mergedWorkflows: WorkflowSpec[] = [...base.workflows]
   const knownWorkflowIds = new Set(base.workflows.map((w) => w.id))
   const mutable = new Map(base.blueprints.map((bp) => [bp.id, cloneBlueprint(bp)]))
+  const l1WorkflowOverrides: Array<{ readonly sourceLabel: string; readonly workflowId: string; readonly override: WorkflowOverrideEntry; readonly archId: DealArchetypeId }> = []
   let overlayFileCount = 0
   let hasLayer2Applied = false
+
+  const sanitizePlainValue = (raw: unknown, depth = 0): unknown => {
+    if (depth > 8 || raw === null || typeof raw !== 'object') return raw
+    if (Array.isArray(raw)) return raw.map((item) => sanitizePlainValue(item, depth + 1))
+    const out: Record<string, unknown> = Object.create(null)
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (FORBIDDEN_DICT_KEYS.has(k)) continue
+      out[k] = sanitizePlainValue(v, depth + 1)
+    }
+    return out
+  }
+
+  const applyWfOverrideToMerged = (sourceLabel: string, workflowId: string, override: WorkflowOverrideEntry): { readonly applied: boolean; readonly warningCount: number } => {
+    const idx = mergedWorkflows.findIndex((w) => w.id === workflowId)
+    if (idx < 0) {
+      warnings.push(`${sourceLabel}: 工作流 ${sanitizeShortLabel(workflowId, 48)} 未注册，已忽略 workflowOverrides`)
+      return { applied: false, warningCount: 1 }
+    }
+    const targetWf = mergedWorkflows[idx]
+    if (!targetWf.v2) {
+      warnings.push(`${sourceLabel}: 工作流 ${sanitizeShortLabel(workflowId, 48)} 不是 v2 多角色工作流，已忽略 workflowOverrides`)
+      return { applied: false, warningCount: 1 }
+    }
+    const cleanOverride = sanitizePlainValue(override) as WorkflowOverrideEntry
+    const applied = applyWorkflowOverride(targetWf.v2, cleanOverride)
+    for (const w of applied.warnings) warnings.push(`${sourceLabel}: ${w}`)
+    mergedWorkflows[idx] = {
+      ...targetWf,
+      v2: applied.workflow,
+      v2Summary: buildWorkflowSummaryProjection(applied.workflow),
+      workflowOverridesApplied: cleanOverride,
+      disabledByOverride: targetWf.disabledByOverride === true || !applied.enabled,
+      requiredApproval: applied.workflow.humanApprovalGate?.requiredBeforeStart === true,
+    }
+    return { applied: true, warningCount: applied.warnings.length }
+  }
+
+  // Pre-register trusted Layer 2 workflows into mergedWorkflows / knownWorkflowIds
+  // so Layer 1 workflows.override.json can attach them without false-negative warnings.
+  const l2Snapshot = options.registry?.getSnapshot()
+  if (l2Snapshot) {
+    for (const w of l2Snapshot.warnings) warnings.push(w)
+    if (l2Snapshot.activeKernels.size > 0) hasLayer2Applied = true
+    for (const entry of l2Snapshot.entries) {
+      for (const wf of entry.workflows) {
+        let hydratedWf = wf
+        if (wf.v2) {
+          const roleMap: Record<string, string> = Object.create(null)
+          if (wf.roleMarkdownById) {
+            for (const [k, v] of Object.entries(wf.roleMarkdownById)) {
+              if (!FORBIDDEN_DICT_KEYS.has(k)) roleMap[k] = v
+            }
+          }
+          for (const step of wf.v2.steps) {
+            if (step.roleRef && !Object.hasOwn(roleMap, step.stepId) && !Object.hasOwn(roleMap, step.roleId)) {
+              const shared = base.sharedRoles.get(step.roleRef.replace(/\\/g, '/'))
+              if (shared !== undefined) {
+                roleMap[step.stepId] = shared
+                roleMap[step.roleId] = shared
+              }
+            }
+          }
+          if (Object.keys(roleMap).length > 0) {
+            hydratedWf = { ...wf, roleMarkdownById: roleMap }
+          }
+        }
+        const idx = mergedWorkflows.findIndex((existing) => existing.id === hydratedWf.id)
+        if (idx >= 0) mergedWorkflows[idx] = hydratedWf
+        else mergedWorkflows.push(hydratedWf)
+        knownWorkflowIds.add(hydratedWf.id)
+        hasLayer2Applied = true
+      }
+    }
+  }
 
   // Backward compatibility: legacy <dataDir>/规则.json quote.* overrides apply to fixed-delivery
   try {
@@ -679,24 +910,33 @@ export async function loadArchetypeBlueprints(
             }
             if (!state.attachedWorkflowIds.includes(id)) state.attachedWorkflowIds.push(id)
           }
+          if (parsed.workflowOverrides !== undefined) {
+            if (!isPlainRecord(parsed.workflowOverrides)) {
+              pushSlugWarning(`${relLabel}: workflowOverrides 必须是对象，已忽略`)
+            } else {
+              for (const [rawWfId, rawEntry] of Object.entries(parsed.workflowOverrides)) {
+                const wfId = rawWfId.trim()
+                if (!SAFE_WF_ID_RE.test(wfId) || FORBIDDEN_DICT_KEYS.has(wfId) || !isPlainRecord(rawEntry)) {
+                  pushSlugWarning(`${relLabel}: 非法 workflowOverrides 条目 ${sanitizeShortLabel(rawWfId, 48)}，已忽略`)
+                  continue
+                }
+                l1WorkflowOverrides.push({
+                  sourceLabel: relLabel,
+                  workflowId: wfId,
+                  override: rawEntry as WorkflowOverrideEntry,
+                  archId,
+                })
+              }
+            }
+          }
         }
       }
     }
   }
 
-  // Layer 2: trusted companion Bundle registrations (`ctx.dealsArchetypes`).
-  const l2Snapshot = options.registry?.getSnapshot()
+  // Layer 2: apply trusted companion Bundle overrides (`ctx.dealsArchetypes`).
   if (l2Snapshot) {
-    for (const w of l2Snapshot.warnings) warnings.push(w)
-    if (l2Snapshot.activeKernels.size > 0) hasLayer2Applied = true
     for (const entry of l2Snapshot.entries) {
-      for (const wf of entry.workflows) {
-        const idx = mergedWorkflows.findIndex((existing) => existing.id === wf.id)
-        if (idx >= 0) mergedWorkflows[idx] = wf
-        else mergedWorkflows.push(wf)
-        knownWorkflowIds.add(wf.id)
-        hasLayer2Applied = true
-      }
       for (const [archId, ov] of entry.overrides.entries()) {
         const state = mutable.get(archId)
         if (!state) continue
@@ -765,12 +1005,31 @@ export async function loadArchetypeBlueprints(
             hasLayer2Applied = true
           }
         }
+        if (ov.workflowOverrides) {
+          for (const [wfId, wfOv] of Object.entries(ov.workflowOverrides)) {
+            const ovRes = applyWfOverrideToMerged(label, wfId, wfOv)
+            if (ovRes.applied) {
+              state.origin = 'company-config'
+              hasLayer2Applied = true
+            }
+            if (ovRes.warningCount > 0) state.overlayWarningCount += ovRes.warningCount
+          }
+        }
         if (typeof ov.skillMarkdown === 'string' && ov.skillMarkdown.trim() !== '') {
           state.skillMarkdown = ov.skillMarkdown
           state.origin = 'company-config'
           hasLayer2Applied = true
         }
       }
+    }
+  }
+
+  for (const item of l1WorkflowOverrides) {
+    const ovRes = applyWfOverrideToMerged(item.sourceLabel, item.workflowId, item.override)
+    const state = mutable.get(item.archId)
+    if (state) {
+      if (!ovRes.applied) state.overlayWarningCount += 1
+      else if (ovRes.warningCount > 0) state.overlayWarningCount += ovRes.warningCount
     }
   }
 
@@ -800,6 +1059,7 @@ export async function loadArchetypeBlueprints(
   return {
     layer0Dir,
     stages: base.stages,
+    sharedRoles: base.sharedRoles,
     workflows: mergedWorkflows,
     blueprints: mergedBlueprints,
     warnings,
@@ -849,7 +1109,7 @@ export async function buildArchetypeProjection(
     schemaVersion: 1,
     stages: loaded.stages,
     blueprints: items,
-    workflows: loaded.workflows.map(({ skillMarkdown: _omitted, ...rest }) => rest),
+    workflows: loaded.workflows.map(({ skillMarkdown: _s, workflowMarkdown: _w, roleMarkdownById: _r, v2: _v2, ...rest }) => rest),
     warnings: loaded.warnings,
     overlayStatus: loaded.overlayStatus,
     overlayFileCount: loaded.overlayFileCount,

@@ -1,0 +1,175 @@
+{
+  "schemaVersion": "2.0.0",
+  "id": "wf-companion-med-compliance-audit",
+  "title": "医疗合规多角色审查（伴生模板示例）",
+  "stage": "pre-analyze",
+  "executor": "dsh-workflow",
+  "summary": "演示 Layer 2 伴生 Bundle 零改宿主 TS 新增通用多角色审查流（使用 aggregate-audit-verdict 算子）。",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "只读核验原厂经销授权与投标资质，零写入业务系统",
+  "applicableArchetypes": ["trade-epc"],
+  "limits": {
+    "maxTotalAgents": 2,
+    "maxConcurrentAgents": 1,
+    "maxRetriesPerStep": 1
+  },
+  "humanApprovalGate": {
+    "requiredBeforeStart": false,
+    "requiredBeforeEscalation": true,
+    "promptZh": "医疗合规审查发现缺失授权依据，请老板确认是否继续参与投标。"
+  },
+  "inputContract": {
+    "requiredKeys": ["dealId"],
+    "qualityNotes": "只需提供单据编号即可发起通用合规核查。"
+  },
+  "outputContract": {
+    "requiredKeys": ["verdict", "gateReceipts", "unknowns"],
+    "qualityNotes": "由宿主 aggregate-audit-verdict 确定性汇总所有检查项结果。"
+  },
+  "steps": [
+    {
+      "stepId": "dealer-auth-check",
+      "roleId": "dealer-auth-auditor",
+      "titleZh": "医疗原厂授权核验",
+      "titleEn": "Medical dealer authorization check",
+      "kind": "llm-subagent",
+      "mission": "核查目标单据是否附带有效期内原厂医疗器械经销授权书。",
+      "promptRef": "roles/dealer-auth-auditor.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "title", "customer", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dealerAuthValid", "evidenceRefs", "missingDocs"],
+        "properties": {
+          "dealerAuthValid": { "type": "boolean" },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "确认有单据编号。",
+        "checks": [
+          {
+            "id": "med-auth-entry-dealid",
+            "kind": "required-fields",
+            "labelZh": "单据编号齐全",
+            "labelEn": "Deal id present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["dealId"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "结构合规、禁心算，授权声明必须经原文核验。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "med-auth-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出合法",
+            "labelEn": "Valid structured output",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "med-auth-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算金额或下最终判定",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": { "forbidVerdictClaim": true }
+          },
+          {
+            "id": "med-auth-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "授权书声明必须有原文核验",
+            "labelEn": "Authorization requires verified excerpt",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "dealerAuthValid",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          },
+          {
+            "id": "med-auth-exit-valid",
+            "kind": "predicate",
+            "labelZh": "原厂经销授权有效（缺失必报老板）",
+            "labelEn": "Valid dealer authorization required",
+            "severity": "blocker",
+            "lockLevel": "policy",
+            "onFail": "escalate-boss",
+            "params": { "when": { "op": "eq", "metric": "step.dealerAuthValid", "value": true } }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "compliance-verdict-aggregate",
+      "roleId": "host-economics-gate",
+      "titleZh": "宿主通用审查汇总",
+      "titleEn": "Host audit verdict aggregator",
+      "kind": "host-deterministic",
+      "hostOperator": "aggregate-audit-verdict",
+      "mission": "按上游 GateReceipt 与阻塞缺口确定性汇总审查结论。",
+      "dependsOn": ["dealer-auth-check"],
+      "inputs": [
+        { "from": "dealer-auth-check", "select": ["dealerAuthValid", "missingDocs"], "required": true }
+      ],
+      "entryGate": {
+        "description": "确认上游检查完成。",
+        "checks": [
+          {
+            "id": "med-agg-entry",
+            "kind": "required-fields",
+            "labelZh": "上游结论就绪",
+            "labelEn": "Upstream result ready",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block",
+            "params": { "paths": ["dealId"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "禁止汇总结果在存在阻塞缺口时标为能接。",
+        "checks": [
+          {
+            "id": "med-agg-exit-invariant",
+            "kind": "verdict-matches-clauses",
+            "labelZh": "无必谈阻塞项才可放行",
+            "labelEn": "Pass verdict requires zero blocker clauses",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          }
+        ]
+      }
+    }
+  ]
+}

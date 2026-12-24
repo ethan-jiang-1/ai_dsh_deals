@@ -299,6 +299,144 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
     }
   }
 
+  function createWorkflowAuditToolView(ctx: { readonly get?: (k: string) => unknown; readonly sidebarRight?: { readonly openContent?: (kind: string, params: Record<string, unknown>, opts: Record<string, unknown>) => void } }) {
+    const statusMap: Record<string, { labelKey: string; tone: string }> = {
+      completed: { labelKey: 'wfAuditStatusCompleted', tone: 'success' },
+      'dry-run': { labelKey: 'wfAuditStatusDryRun', tone: 'neutral' },
+      clarified: { labelKey: 'wfAuditStatusClarified', tone: 'warn' },
+      'approval-required': { labelKey: 'wfAuditStatusApproval', tone: 'warn' },
+      degraded: { labelKey: 'wfAuditStatusDegraded', tone: 'warn' },
+      escalated: { labelKey: 'wfAuditStatusEscalated', tone: 'danger' },
+      blocked: { labelKey: 'wfAuditStatusBlocked', tone: 'danger' },
+      aborted: { labelKey: 'wfAuditStatusAborted', tone: 'muted' },
+      error: { labelKey: 'wfAuditStatusError', tone: 'danger' },
+    }
+    return function DealsWorkflowAuditToolView(props: {
+      readonly t?: (k: string) => string
+      readonly phase?: string
+      readonly block?: { readonly isError?: boolean; readonly meta?: Record<string, unknown>; readonly content?: readonly unknown[] }
+    }) {
+      const t = props?.t ?? ((k: string) => k)
+      const phase = props?.phase ?? 'result'
+      const block = props?.block
+      if (phase === 'preparing' || phase === 'start') {
+        return h('div', { className: 'dbt-tv-card dbt-tv-pending' },
+          h('strong', null, t('wfAuditTitle')),
+          ' · ',
+          t('loading'),
+        )
+      }
+      const meta = block?.meta
+      const isError = block?.isError === true
+      const validMeta = !isError
+        && meta !== null
+        && typeof meta === 'object'
+        && meta.schemaVersion === 1
+        && meta.kind === 'workflow-audit'
+      if (!validMeta) {
+        const text = fallbackText(block)
+        return h('div', { className: `dbt-tv-card${isError ? ' dbt-tv-error' : ''}` },
+          h('div', { className: 'dbt-tv-head' },
+            h('strong', null, t('wfAuditTitle')),
+            h(Badge, { tone: isError ? 'danger' : 'muted' }, isError ? t('loadFailed') : t('toolviewFallback')),
+          ),
+          text ? h('pre', { className: 'dbt-tv-fallback' }, text) : null,
+        )
+      }
+      const stInfo = statusMap[String(meta.status ?? 'completed')] ?? statusMap.completed
+      const roles = Array.isArray(meta.roles) ? (meta.roles as ReadonlyArray<Record<string, unknown>>) : []
+      const gs = meta.gateSummary && typeof meta.gateSummary === 'object' ? (meta.gateSummary as Record<string, unknown>) : null
+      const chips = Array.isArray(meta.evidenceChips) ? (meta.evidenceChips as ReadonlyArray<Record<string, unknown>>) : []
+      const compatible = meta.evidenceRouteCompatible === true
+      const rawSidebar = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+      const sidebarRight = rawSidebar && typeof rawSidebar === 'object'
+        ? (rawSidebar as { readonly openContent?: (kind: string, params: Record<string, unknown>, opts: Record<string, unknown>) => void })
+        : undefined
+      const openChip = (chip: Record<string, unknown>) => {
+        if (!compatible || typeof sidebarRight?.openContent !== 'function') return
+        const snap = fusionStore?.getSnapshot?.()?.snapshot
+        sidebarRight.openContent(
+          EVIDENCE_TAB_KIND,
+          {
+            evidenceId: chip.evidenceId,
+            asOf: meta.asOf,
+            quarter: meta.quarter,
+            file: chip.file,
+            locator: chip.locator,
+            excerpt: chip.excerpt,
+            scope: 'session',
+            workspaceDir: snap?.dataDir ?? snap?.workspaceBinding?.dataDir,
+          },
+          { key: chip.evidenceId },
+        )
+      }
+      const verdictLabel = (raw: unknown): string => {
+        const v = String(raw ?? '')
+        if (v === '能接') return t('verdict.accept')
+        if (v === '有条件接') return t('verdict.conditional')
+        if (v === '不能接') return t('verdict.reject')
+        if (v === '待核实') return t('health.unverified')
+        return v
+      }
+      return h('div', { className: 'dbt-tv-card', 'data-testid': 'deals-audit-workflow-tv', 'data-toolview': 'deals_audit_workflow' },
+        h('div', { className: 'dbt-tv-head' },
+          h('strong', null, String(meta.title || t('wfAuditTitle'))),
+          h(Badge, { tone: stInfo.tone }, t(stInfo.labelKey)),
+          meta.verdict ? h(Badge, { tone: meta.verdict === '不能接' ? 'danger' : meta.verdict === '能接' ? 'success' : 'warn' }, verdictLabel(meta.verdict)) : null,
+          meta.asOf ? h('span', { className: 'dbt-tv-meta' }, String(meta.asOf)) : null,
+        ),
+        meta.headline ? h('p', { className: 'dbt-tv-headline' }, String(meta.headline)) : null,
+        meta.humanApprovalNeeded ? h('div', { className: 'dbt-sandbox-banner stress' }, t('wfAuditApprovalBanner')) : null,
+        roles.length > 0 ? h('div', { className: 'dbt-tv-wf-roles' },
+          roles.map((r: Record<string, unknown>, idx: number) => {
+            const rst = r.status === 'skipped'
+              ? { labelKey: 'wfAuditStepSkipped', tone: 'muted' }
+              : (statusMap[String(r.status ?? 'completed')] ?? statusMap.completed)
+            return h('div', { key: `${String(r.stepId ?? idx)}`, className: 'dbt-tv-wf-role-row' },
+              h('span', null, String(r.titleZh ?? r.stepId ?? '')),
+              h(Badge, { tone: rst.tone }, t(rst.labelKey)),
+            )
+          }),
+        ) : null,
+        gs ? (() => {
+          const safeCount = (v: unknown): number => {
+            const n = Number(v)
+            return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0
+          }
+          const retried = safeCount(gs.retried)
+          const downgraded = safeCount(gs.downgraded)
+          const escalated = safeCount(gs.escalated)
+          const blocked = safeCount(gs.blocked)
+          return h('div', { className: 'dbt-tv-wf-gates' },
+            h(Badge, { tone: 'success' }, `${t('wfAuditGatePassed')} ${safeCount(gs.passed)}`),
+            retried > 0 ? h(Badge, { tone: 'warn' }, `${t('wfAuditGateRetried')} ${retried}`) : null,
+            downgraded > 0 ? h(Badge, { tone: 'warn' }, `${t('wfAuditGateDowngraded')} ${downgraded}`) : null,
+            escalated > 0 ? h(Badge, { tone: 'danger' }, `${t('wfAuditGateEscalated')} ${escalated}`) : null,
+            blocked > 0 ? h(Badge, { tone: 'danger' }, `${t('wfAuditGateBlocked')} ${blocked}`) : null,
+          )
+        })() : null,
+        chips.length > 0 ? h('div', { className: 'dbt-tv-chips' },
+          !compatible ? h('div', { className: 'dbt-detail-note' }, t('toolviewExternalDirNote')) : null,
+          h('div', { className: 'dbt-chip-row' },
+            chips.map((chip: Record<string, unknown>, idx: number) => compatible && typeof sidebarRight?.openContent === 'function'
+              ? h('button', {
+                key: String(chip.evidenceId ?? idx),
+                type: 'button',
+                className: 'dbt-evidence-btn dbt-tv-chip',
+                'data-evidence-chip': chip.evidenceId,
+                onClick: () => openChip(chip),
+              }, h(Icon, { name: 'doc', size: 12 }), `${String(chip.file ?? '')}${chip.locator ? ` · ${String(chip.locator)}` : ''}`)
+              : h('span', {
+                key: String(chip.evidenceId ?? idx),
+                className: 'dbt-tag dbt-tv-chip',
+                'data-tone': chip.verified ? 'success' : 'muted',
+              }, `${String(chip.file ?? '')}${chip.locator ? ` · ${String(chip.locator)}` : ''}`)),
+          ),
+        ) : null,
+      )
+    }
+  }
+
   function registerToolviews(ctx: any, ns: string, t: (key: string) => string) {
     const toolEntries: [string, string][] = [
       ['deals_overview', 'questions.money'],
@@ -335,6 +473,11 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
       key: 'deals_analyze_deal',
       locale: ns,
     }, createAnalyzeDealToolView(ctx)))
+    ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+      name: 'tool.call.toolview',
+      key: 'deals_audit_workflow',
+      locale: ns,
+    }, createWorkflowAuditToolView(ctx)))
     ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name: 'sidebar.right.pane.tab',
       key: EVIDENCE_TAB_ID,

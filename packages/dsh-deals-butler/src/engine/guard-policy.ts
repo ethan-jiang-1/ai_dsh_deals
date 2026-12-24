@@ -11,6 +11,7 @@ export const PRESET_BUILTIN_ALLOWLIST: readonly string[] = Object.freeze([
   'deals_quote',
   'deals_analyze_deal',
   'deals_archetypes',
+  'deals_audit_workflow',
   'deals_snapshot',
   'read',
   'read_image',
@@ -22,6 +23,14 @@ export const PRESET_BUILTIN_ALLOWLIST: readonly string[] = Object.freeze([
   'schedule_list',
   'schedule_view',
   'ask_user_question',
+])
+
+const DELEGATED_SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
+  'schedule_create',
+  'schedule_edit',
+  'deals_snapshot',
+  'ask_user_question',
+  'deals_audit_workflow',
 ])
 
 export const STOCK_PRESET_IDS: readonly string[] = Object.freeze([
@@ -202,6 +211,9 @@ export interface GuardRuntimeContext {
   sessionId?: string
   liveToolHash?: string
   sessionAllowedServers?: readonly string[]
+  isDelegatedSubagent?: boolean
+  hasVerifiedRolePolicy?: boolean
+  roleAllowedTools?: readonly string[]
 }
 
 export interface McpHttpOverlaySpec {
@@ -394,6 +406,32 @@ export function evaluateGuardDecision(
 ): string | null {
   const name = String(toolName ?? '').trim()
   if (name === '') return '只读守卫：拒绝空工具名。'
+
+  // Delegated subagents get strictly scoped permissions: allow structured_output
+  // ONLY when backed by a verified ChildRolePolicyStore entry (never trust bare
+  // session.header.origin alone), unconditionally deny schedule/snapshot/ask_user/
+  // recursion, and default-restrict unmapped subagents to read/glob/grep only.
+  if (runtimeCtx?.isDelegatedSubagent === true) {
+    if (DELEGATED_SUBAGENT_FORBIDDEN_TOOLS.has(name)) {
+      return `只读守卫：子角色严禁调用 ${name}（防并发提问、递归或提示注入写日程/快照）。`
+    }
+    if (runtimeCtx.hasVerifiedRolePolicy === true && Array.isArray(runtimeCtx.roleAllowedTools)) {
+      if (!runtimeCtx.roleAllowedTools.includes(name)) {
+        return `只读守卫：子角色未获授权调用工具 ${name}。`
+      }
+      if (name === 'structured_output') return null
+    } else {
+      if (name === 'structured_output') {
+        return '只读守卫：structured_output 仅限已登记角色策略的委派子角色调用。'
+      }
+      if (name !== 'read' && name !== 'glob' && name !== 'grep') {
+        return `只读守卫：未登记角色策略的子角色默认拒绝工具 ${name}。`
+      }
+      return null
+    }
+  } else if (name === 'structured_output') {
+    return '只读守卫：structured_output 仅限委派子角色调用。'
+  }
 
   // Exact built-in deals preset tools are explicitly allowed.
   if (BUILTIN_ALLOW_SET.has(name)) return null

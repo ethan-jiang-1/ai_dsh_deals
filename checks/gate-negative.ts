@@ -475,6 +475,60 @@ try {
     ['checks/verify.ts'],
     '浏览器安全模块',
   )
+  expectFailure(
+    'v2 多角色工作流存在循环 dependsOn 会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/06a-composite/workflows/parallel-subpackage-audit/workflow.json',
+    (text: string) => text.replace('"dependsOn": [],', '"dependsOn": ["host-economics-judge"],'),
+    ['checks/verify.ts'],
+    'cycle',
+  )
+  expectFailure(
+    'v2 多角色工作流悬空 promptRef 会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/06a-composite/workflows/parallel-subpackage-audit/workflow.json',
+    (text: string) => text.replace('"roles/scope-auditor.md"', '"roles/missing-auditor.md"'),
+    ['checks/verify.ts'],
+    'promptRef 指向缺失',
+  )
+  expectFailure(
+    'v2 多角色工作流使用非 DSH 子集关键字 minLength 会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/02-trade-epc/workflows/trade-compliance-cashflow-audit/workflow.json',
+    (text: string) => text.replace('"type": "string"', '"type": "string", "minLength": 1'),
+    ['checks/verify.ts'],
+    'minLength',
+  )
+  expectFailure(
+    'v2 多角色工作流 maxTotalAgents 越界会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/06a-composite/workflows/parallel-subpackage-audit/workflow.json',
+    (text: string) => text.replace('"maxTotalAgents": 6', '"maxTotalAgents": 9'),
+    ['checks/verify.ts'],
+    'maxTotalAgents',
+  )
+  expectFailure(
+    'v2 多角色工作流在 exitGate 误配 entry-only 检查项会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/02-trade-epc/workflows/trade-compliance-cashflow-audit/workflow.json',
+    (text: string) => text.replace('"kind": "output-schema"', '"kind": "required-fields"'),
+    ['checks/verify.ts'],
+    'unsupported exitGate check kind',
+  )
+  const symOutsideFile = join(scratch, 'outside-role.md')
+  writeFileSync(symOutsideFile, '# outside\n')
+  const symRoleLink = join(copy, 'packages', 'dsh-deals-butler', 'archetypes', '06a-composite', 'workflows', 'parallel-subpackage-audit', 'roles', 'symlink-role.md')
+  const wfJsonCopyPath = join(copy, 'packages', 'dsh-deals-butler', 'archetypes', '06a-composite', 'workflows', 'parallel-subpackage-audit', 'workflow.json')
+  const origWfJson = readFileSync(wfJsonCopyPath, 'utf8')
+  try {
+    symlinkSync(symOutsideFile, symRoleLink)
+    writeFileSync(wfJsonCopyPath, origWfJson.replace('"roles/scope-auditor.md"', '"roles/symlink-role.md"'))
+    const symRes = run(['checks/verify.ts'])
+    const symOut = `${symRes.stdout ?? ''}\n${symRes.stderr ?? ''}`
+    if (symRes.status === 0 || !symOut.includes('符号链接')) {
+      throw new Error(`promptRef symlink escape: gate did not reject with expected message\n${symOut}`)
+    }
+    console.log('ok - v2 多角色工作流 promptRef 符号链接越界会被 verify 拦截')
+  } finally {
+    writeFileSync(wfJsonCopyPath, origWfJson)
+    rmSync(symRoleLink, { force: true })
+    rmSync(symOutsideFile, { force: true })
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

@@ -29,6 +29,11 @@ const ARCHETYPE_TOP_LEVEL_FILES = [
   'archetypes/_shared/schemas/blueprint.schema.json',
   'archetypes/_shared/schemas/override.schema.json',
   'archetypes/_shared/schemas/workflow.schema.json',
+  'archetypes/_shared/schemas/workflow-override.schema.json',
+  'archetypes/_shared/roles/INDEX.md',
+  'archetypes/_shared/roles/host-economics-gate.md',
+  'archetypes/_shared/roles/evidence-collector.md',
+  'archetypes/_shared/roles/unknowns-triager.md',
 ] as const
 
 const ARCHETYPE_ENTRY_FILES = [
@@ -39,9 +44,27 @@ const ARCHETYPE_ENTRY_FILES = [
   'SKILL.md',
 ] as const
 
+function collectRelativeRegularFiles(baseDir: string, relRoot: string, out: Set<string>): void {
+  const absDir = join(baseDir, relRoot)
+  if (!existsSync(absDir)) return
+  const stDir = lstatSync(absDir)
+  if (stDir.isSymbolicLink() || !stDir.isDirectory()) return
+  for (const entry of readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name === '.DS_Store' || entry.name === 'node_modules' || entry.name === '.git') continue
+    const childRel = `${relRoot}/${entry.name}`
+    const childAbs = join(baseDir, childRel)
+    const st = lstatSync(childAbs)
+    if (st.isSymbolicLink()) continue
+    if (st.isDirectory()) collectRelativeRegularFiles(baseDir, childRel, out)
+    else if (st.isFile()) out.add(`archetypes/${childRel}`)
+  }
+}
+
 /**
  * Derive the required packaged files under `archetypes/` directly from
- * `registry.json` so build-dist and dist-smoke share a single source of truth.
+ * `registry.json` plus dynamic discovery of Locality-First `workflows/` and
+ * `_shared/{roles,workflows}/` directories so build-dist and dist-smoke share
+ * a single source of truth without hardcoding per-workflow paths.
  */
 export function listRequiredArchetypeDistFiles(sourceArchetypesDir: string): string[] {
   const registryPath = join(sourceArchetypesDir, 'registry.json')
@@ -57,6 +80,8 @@ export function listRequiredArchetypeDistFiles(sourceArchetypesDir: string): str
     throw new Error(`archetypes/registry.json 缺少非空 entries 数组：${registryPath}`)
   }
   const required = new Set<string>(ARCHETYPE_TOP_LEVEL_FILES)
+  collectRelativeRegularFiles(sourceArchetypesDir, '_shared/roles', required)
+  collectRelativeRegularFiles(sourceArchetypesDir, '_shared/workflows', required)
   for (const raw of entries) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new Error('archetypes/registry.json 含非法 entry')
@@ -68,6 +93,7 @@ export function listRequiredArchetypeDistFiles(sourceArchetypesDir: string): str
     for (const file of ARCHETYPE_ENTRY_FILES) {
       required.add(`archetypes/${dir}/${file}`)
     }
+    collectRelativeRegularFiles(sourceArchetypesDir, `${dir}/workflows`, required)
   }
   return [...required].sort()
 }

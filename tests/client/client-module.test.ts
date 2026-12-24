@@ -105,6 +105,7 @@ test('client module registers the panel and sidebar entry and uses the configure
     ['sidebar.session.row.leading', 'deals-matter-glyph'],
     ['sidebar.session.row.trailing', 'deals-matter-drift'],
     ['tool.call.toolview', 'deals_analyze_deal'],
+    ['tool.call.toolview', 'deals_audit_workflow'],
     ['tool.call.toolview', 'deals_health'],
     ['tool.call.toolview', 'deals_overview'],
     ['tool.call.toolview', 'deals_quote'],
@@ -271,13 +272,13 @@ test('client plugin registration unwinds on dispose and reapplies without duplic
 
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 32, 'all deals slots including Issue 01 cockpit seams, Issue 02 shell.overlay, and V6.1 deals_analyze_deal toolview each register once')
+  assert.equal(slots, 33, 'all deals slots including Issue 01 cockpit seams, Issue 02 shell.overlay, V6.1 deals_analyze_deal, and deals_audit_workflow toolview each register once')
   for (const dispose of disposers.splice(0)) dispose()
   assert.equal(locales, 0)
   assert.equal(slots, 0)
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 32, 'reapplying must not double-register any slot')
+  assert.equal(slots, 33, 'reapplying must not double-register any slot')
 })
 
 test('view model does not call missing/empty or unverified risk data a clean bill of health', () => {

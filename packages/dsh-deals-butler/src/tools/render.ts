@@ -714,10 +714,198 @@ export interface RenderArchetypesValue {
     readonly marginBps: string | null
     readonly breakEvenQty: string | null
   }>
+  readonly workflow?: {
+    readonly id: string
+    readonly title: string
+    readonly schemaVersion?: string
+    readonly summary?: string
+    readonly v2Summary?: {
+      readonly roleCount: number
+      readonly stepCount: number
+      readonly waveCount: number
+      readonly gateCheckCount: number
+      readonly invariantCheckCount: number
+      readonly policyCheckCount: number
+      readonly requiresApprovalBeforeStart: boolean
+    }
+  }
+  readonly dryRun?: {
+    readonly workflowId: string
+    readonly title: string
+    readonly valid: boolean
+    readonly predictedAction: string
+    readonly estimatedLlmCalls: number
+    readonly waves: ReadonlyArray<ReadonlyArray<{
+      readonly stepId: string
+      readonly roleId: string
+      readonly titleZh: string
+      readonly willRun: boolean
+      readonly entryAction: string
+      readonly skipReason?: string
+    }>>
+  }
+}
+
+export interface RenderWorkflowAuditValue {
+  readonly ok?: boolean
+  readonly workflowId?: string
+  readonly title?: string
+  readonly mode?: string
+  readonly status?: string
+  readonly verdict?: string
+  readonly headline?: string
+  readonly error?: string
+  readonly humanApprovalNeeded?: boolean
+  readonly humanApprovalPrompt?: string
+  readonly steps?: ReadonlyArray<{
+    readonly stepId: string
+    readonly roleId: string
+    readonly titleZh: string
+    readonly wave: number
+    readonly status: string
+    readonly attempts: number
+    readonly skipReason?: string
+    readonly exitAction?: string
+  }>
+  readonly evaluation?: {
+    readonly archetypeId: string
+    readonly verdict: string
+    readonly confidence: string
+    readonly revExVatCents: string
+    readonly netProfitCents: string
+    readonly peakCashOutCents: string
+    readonly primaryUnit: string
+    readonly primaryDirection: string
+    readonly primaryValueBps: string | null
+    readonly primaryValueTenthsMonth: string | null
+  }
+  readonly mustNegotiateText?: string
+  readonly evidenceChips?: ReadonlyArray<{
+    readonly file: string
+    readonly locator?: string
+    readonly excerpt: string
+    readonly verified: boolean
+  }>
+  readonly askUserQuestions?: ReadonlyArray<{
+    readonly header: string
+    readonly question: string
+    readonly fieldPath: string
+  }>
+  readonly gateReceipts?: ReadonlyArray<{
+    readonly stepId: string
+    readonly phase: string
+    readonly action: string
+    readonly failureDiffs?: readonly string[]
+  }>
+  readonly unknowns?: readonly RenderUnknownItem[]
+  readonly notes?: readonly string[]
+  readonly dryRun?: {
+    readonly workflowId: string
+    readonly title: string
+    readonly valid: boolean
+    readonly predictedAction: string
+    readonly estimatedLlmCalls: number
+    readonly waves: ReadonlyArray<ReadonlyArray<{
+      readonly stepId: string
+      readonly roleId: string
+      readonly titleZh: string
+      readonly willRun: boolean
+      readonly entryAction: string
+      readonly skipReason?: string
+    }>>
+  }
+}
+
+function safeFormatBigIntCents(raw: string): string {
+  try {
+    return formatCentsBig(BigInt(raw))
+  } catch {
+    return raw
+  }
+}
+
+function safeFormatBigIntBps(raw: string | null): string {
+  if (raw === null) return '—'
+  try {
+    return formatBpsBig(BigInt(raw))
+  } catch {
+    return raw
+  }
+}
+
+export function renderWorkflowAudit(value: RenderWorkflowAuditValue): string {
+  const lines: string[] = []
+  if (value.ok === false) {
+    lines.push(`【多角色核查】${value.workflowId ?? ''} 失败：${value.error ?? '未知原因'}`)
+    return lines.join('\n')
+  }
+  if (value.mode === 'dry-run' && value.dryRun) {
+    const dr = value.dryRun
+    lines.push(`【多角色核查预演】${dr.title}（${dr.workflowId}） · 预计动作 ${dr.predictedAction} · 预计调用子角色 ${dr.estimatedLlmCalls} 次`)
+    dr.waves.forEach((wave, idx) => {
+      const items = wave.map((s) => `${s.titleZh}(${s.roleId})=${s.willRun ? s.entryAction : `跳过:${s.skipReason ?? ''}`}`).join('，')
+      lines.push(`- 波次 ${idx + 1}：${items}`)
+    })
+    return lines.join('\n')
+  }
+  lines.push(`【多角色核查】${value.title ?? value.workflowId ?? ''} · 状态 ${value.status ?? '—'} · 判定 ${value.verdict ?? '待核实'}`)
+  if (value.headline) lines.push(value.headline)
+  if (value.humanApprovalNeeded) {
+    lines.push(`需要老板拍板：${value.humanApprovalPrompt ?? '存在待确认风险项，请老板确认后再决定。'}`)
+  }
+  if (Array.isArray(value.askUserQuestions) && value.askUserQuestions.length > 0) {
+    lines.push('需先向老板澄清（请使用 ask_user_question 补齐后再启动）：')
+    for (const q of value.askUserQuestions) {
+      lines.push(`- [${q.fieldPath}] ${q.question}`)
+    }
+  }
+  if (value.evaluation) {
+    const ev = value.evaluation
+    const primaryText = ev.primaryUnit === 'tenths-month'
+      ? `回本周期 ${ev.primaryValueTenthsMonth === null ? '—' : `${(Number(ev.primaryValueTenthsMonth) / 10).toFixed(1)} 个月`}`
+      : `核心毛利率/净利率 ${safeFormatBigIntBps(ev.primaryValueBps)}`
+    lines.push(`确定性算账结果 [${ev.confidence}]：不含税收入 ${safeFormatBigIntCents(ev.revExVatCents)} ｜ 净毛利/净利 ${safeFormatBigIntCents(ev.netProfitCents)} ｜ ${primaryText} ｜ 峰值垫资 ${safeFormatBigIntCents(ev.peakCashOutCents)}`)
+  }
+  for (const s of value.steps ?? []) {
+    lines.push(`- 波次 ${s.wave + 1} · ${s.titleZh}（${s.roleId}）：${s.status}${s.skipReason ? `（${s.skipReason}）` : ''}${s.attempts > 0 ? ` · ${s.attempts} 次` : ''}${s.exitAction && s.exitAction !== 'pass' ? ` · 出口 ${s.exitAction}` : ''}`)
+  }
+  const verifiedChips = (value.evidenceChips ?? []).filter((c) => c.verified)
+  if (verifiedChips.length > 0) {
+    lines.push('已逐字核验原文依据：')
+    for (const chip of verifiedChips.slice(0, 6)) {
+      lines.push(`- ${chip.file}${chip.locator ? `（${chip.locator}）` : ''}：「${chip.excerpt}」`)
+    }
+  }
+  const failedReceipts = (value.gateReceipts ?? []).filter((r) => r.action !== 'pass' && Array.isArray(r.failureDiffs) && r.failureDiffs.length > 0)
+  if (failedReceipts.length > 0) {
+    lines.push('门禁拦截/降级明细：')
+    for (const r of failedReceipts.slice(0, 6)) {
+      lines.push(`- ${r.stepId}(${r.phase}→${r.action})：${r.failureDiffs!.slice(0, 2).join('；')}`)
+    }
+  }
+  lines.push(...unknownsLines(value.unknowns))
+  if (Array.isArray(value.notes) && value.notes.length > 0) {
+    lines.push(`说明：${value.notes.join('；')}`)
+  }
+  if (value.mustNegotiateText) {
+    lines.push(value.mustNegotiateText)
+  }
+  return lines.join('\n')
 }
 
 export function renderArchetypes(value: RenderArchetypesValue): string {
   const lines: string[] = []
+  if (value.action === 'workflow' && value.workflow) {
+    const wf = value.workflow
+    lines.push(`【多角色工作流详情】${wf.title}（${wf.id}） · schema ${wf.schemaVersion ?? '1.0.0'}`)
+    if (wf.v2Summary) {
+      lines.push(`结构：${wf.v2Summary.waveCount} 个波次 · ${wf.v2Summary.roleCount} 个角色 · ${wf.v2Summary.stepCount} 个步骤 · ${wf.v2Summary.gateCheckCount} 条门禁（底线锁定 ${wf.v2Summary.invariantCheckCount} / 公司可调 ${wf.v2Summary.policyCheckCount}）`)
+    }
+    return lines.join('\n')
+  }
+  if (value.action === 'workflow-dry-run' && value.dryRun) {
+    return renderWorkflowAudit({ ok: true, mode: 'dry-run', dryRun: value.dryRun })
+  }
   if (value.action === 'stress') {
     lines.push(`【MOQ 提货压力扫盘】基准订单 ${value.baseOrderQty ?? '—'} 台 · 保本起订量 ${value.breakEvenQty ?? '不可达'} 台`)
     for (const s of value.scenarios ?? []) {

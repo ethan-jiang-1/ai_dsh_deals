@@ -260,6 +260,96 @@ export function apply(ctx: any) {
           error: p2Err instanceof Error ? p2Err.message : String(p2Err),
         })}`)
       }
+      try {
+        const hostSubagents = ctx.get?.('subagents') as { readonly getProvider?: (n: string) => { readonly continuable?: boolean } | undefined } | undefined
+        const agentSubagents = agentHandle.agent.ctx?.get?.('subagents')
+        const spawnProv = hostSubagents?.getProvider?.('spawn')
+        const auditTool = tools.find((t: { readonly name?: unknown }) => t.name === 'deals_audit_workflow')
+        const agentTools = agentHandle.agent.ctx.tools
+        let auditDryRunOk = false
+        let auditGuardAllowed = false
+        if (auditTool && typeof auditTool.execute === 'function') {
+          const dryDenial = typeof agentTools.checkGuards === 'function'
+            ? agentTools.checkGuards({
+              name: 'deals_audit_workflow',
+              arguments: { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run' },
+              agent: agentHandle.agent,
+              definition: auditTool,
+            })
+            : undefined
+          auditGuardAllowed = dryDenial === undefined
+          const dryRes = await auditTool.execute(
+            { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run' },
+            { agent: agentHandle.agent, signal: new AbortController().signal },
+          ) as { readonly ok?: boolean; readonly dryRun?: { readonly waves?: readonly unknown[] } } | null
+          auditDryRunOk = dryRes?.ok === true && Array.isArray(dryRes?.dryRun?.waves) && dryRes.dryRun.waves.length === 3
+        }
+        let guardSubagentChecks = false
+        let rootDenyStructured = false
+        let subAllowStructured = false
+        let subDeniesDangerous = false
+        let subVisibleNames: string[] = []
+        if (typeof agentTools.checkGuards === 'function') {
+          rootDenyStructured = agentTools.checkGuards({ name: 'structured_output', arguments: {}, agent: agentHandle.agent }) !== undefined
+          let subHandle: any
+          try {
+            subHandle = await ctx.agents.create({
+              sessionId: `probe-sub-${randomUUID()}`,
+              meta: {
+                ...(process.env.DEALS_PROBE_WORKSPACE === undefined ? {} : { cwd: process.env.DEALS_PROBE_WORKSPACE }),
+                agentPreset: 'deals',
+                parentSession: agentHandle.agent.session.header.id,
+                origin: 'subagent',
+                delegationDepth: 1,
+              },
+              setup: async (subCtx: any) => {
+                await ctx.agentPresets.mount(subCtx, 'deals')
+              },
+            })
+            const subTools = subHandle.agent.ctx.tools
+            subVisibleNames = subTools.getAll(subHandle.agent).map((t: { readonly name?: unknown }) => String(t.name ?? '')).sort()
+            const subPresetVisible = subVisibleNames.filter((n) => n !== 'cua_run_code')
+            const subVisibilityNarrowed = subPresetVisible.length === 3
+              && subPresetVisible[0] === 'glob'
+              && subPresetVisible[1] === 'grep'
+              && subPresetVisible[2] === 'read'
+              && subTools.checkGuards({ name: 'cua_run_code', arguments: {}, agent: subHandle.agent }) !== undefined
+            // An unmapped subagent (without ChildRolePolicyStore entry) MUST be
+            // denied structured_output, dangerous tools, and deals_overview even
+            // when session.header.origin === 'subagent' (P1-1 defense-in-depth),
+            // AND its Layer 1 visible tools (excluding DSH's own-scope cua_run_code,
+            // which checkGuards denies) must narrow to read/glob/grep only.
+            subAllowStructured = subVisibilityNarrowed
+              && subTools.checkGuards({ name: 'structured_output', arguments: {}, agent: subHandle.agent }) !== undefined
+              && subTools.checkGuards({ name: 'deals_overview', arguments: {}, agent: subHandle.agent }) !== undefined
+            subDeniesDangerous = ['schedule_create', 'deals_snapshot', 'ask_user_question', 'deals_audit_workflow']
+              .every((name) => subTools.checkGuards({ name, arguments: {}, agent: subHandle.agent }) !== undefined)
+          } finally {
+            if (subHandle !== undefined) {
+              try { await subHandle.dispose() } catch { /* ignore */ }
+            }
+          }
+          guardSubagentChecks = rootDenyStructured && subAllowStructured && subDeniesDangerous
+        }
+        console.log(`MULTI_ROLE_WORKFLOW_PROBE ${JSON.stringify({
+          hostSubagentsVisible: Boolean(hostSubagents),
+          agentSubagentsVisible: Boolean(agentSubagents),
+          spawnProviderContinuable: spawnProv?.continuable === true,
+          auditToolVisible: Boolean(auditTool),
+          auditGuardAllowed,
+          auditDryRunOk,
+          rootDenyStructured,
+          subAllowStructured,
+          subVisibleNames,
+          subDeniesDangerous,
+          guardSubagentChecks,
+          error: null,
+        })}`)
+      } catch (mrErr) {
+        console.log(`MULTI_ROLE_WORKFLOW_PROBE ${JSON.stringify({
+          error: mrErr instanceof Error ? mrErr.message : String(mrErr),
+        })}`)
+      }
     } catch (error) {
       console.log(`AGENT_TOOL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
     } finally {

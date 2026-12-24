@@ -3,7 +3,7 @@
   "slots": {
     "intake-clarify": ["wf-general-clarify-gate"],
     "pre-analyze": ["wf-fixed-sow-check"],
-    "analyze-review": [],
+    "analyze-review": ["wf-composite-parallel-audit"],
     "post-verdict": ["wf-post-boss-negotiation-brief"],
     "cadence-followup": []
   }

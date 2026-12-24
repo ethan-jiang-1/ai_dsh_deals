@@ -44,7 +44,11 @@
     "check:full": "pnpm check && pnpm check:runtime && pnpm probe:dist",
     "probe:schedule": "pnpm build && node probes/schedule-smoke.ts",
     "metrics": "node tools/metrics.ts",
-    "build:dist": "pnpm build && node tools/build-dist.ts"
+    "build:dist": "pnpm build && node tools/build-dist.ts",
+    "wf:check": "node tools/workflow-cli.ts check",
+    "wf:explain": "node tools/workflow-cli.ts explain",
+    "wf:dry-run": "node tools/workflow-cli.ts dry-run",
+    "wf:scaffold": "node tools/workflow-cli.ts scaffold"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

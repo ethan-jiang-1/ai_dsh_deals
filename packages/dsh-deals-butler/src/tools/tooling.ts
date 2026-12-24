@@ -55,9 +55,20 @@ import {
   renderQuotes,
   renderScan,
   renderSnapshot,
+  renderWorkflowAudit,
   type RenderArchetypesValue,
   type RenderDealAnalysisValue,
+  type RenderWorkflowAuditValue,
 } from './render.ts'
+import {
+  ChildRolePolicyStore,
+  buildWorkflowAuditMeta,
+  isEvidencePathAllowedByScopes,
+  listWorkspaceSourceFiles,
+  runMultiRoleWorkflow,
+  type SubagentsServiceLike,
+} from './workflow-runner.ts'
+import { SUBAGENT_FORBIDDEN_TOOLS, dryRunMultiRoleWorkflow } from '../engine/workflow-gate-core.ts'
 import { buildDealCanvasMeta, buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'
@@ -70,6 +81,7 @@ export interface DealsToolsConfig {
 
 export interface AgentSessionLike {
   readonly id?: string
+  readonly header?: { readonly origin?: unknown }
 }
 
 export interface ToolAgentLike {
@@ -432,15 +444,24 @@ function validateReadOrSearchArgs(workspace: string, toolName: string, args: unk
  * persona sentence is not enough: deny writes outright and confine reads to
  * the calling session's committed working directory.
  */
-export function createReadBoundaryGuard(ctx: GuardContext, config: DealsToolsConfig = {}) {
+const SUBAGENT_FORBIDDEN_SET: ReadonlySet<string> = new Set(SUBAGENT_FORBIDDEN_TOOLS)
+
+export function createReadBoundaryGuard(
+  ctx: GuardContext,
+  config: DealsToolsConfig = {},
+  policyStore?: ChildRolePolicyStore,
+) {
   const getPolicy = createHotPolicyLoader(config, ctx)
   return (exec: ToolExecutionContext) => {
     const execName = typeof exec.name === 'string' ? exec.name : ''
     const policy = getPolicy(exec)
     const session = exec.agent?.session
+    const sessionObj = typeof session === 'object' && session !== null ? session : undefined
     const sessionId = typeof session === 'string'
       ? session
-      : (typeof session?.id === 'string' ? session.id : undefined)
+      : (typeof sessionObj?.id === 'string' ? sessionObj.id : undefined)
+    const rolePolicy = sessionId && policyStore ? policyStore.get(sessionId) : undefined
+    const isDelegatedSubagent = sessionObj?.header?.origin === 'subagent' || rolePolicy !== undefined
     let liveToolHash: string | undefined
     const toolDef = exec.definition ?? exec.tool ?? (
       typeof ctx.tools?.get === 'function'
@@ -457,8 +478,14 @@ export function createReadBoundaryGuard(ctx: GuardContext, config: DealsToolsCon
     const decision = evaluateGuardDecision(execName, exec.arguments, policy, {
       ...(sessionId ? { sessionId } : {}),
       ...(liveToolHash ? { liveToolHash } : {}),
+      isDelegatedSubagent,
+      hasVerifiedRolePolicy: rolePolicy !== undefined,
+      ...(rolePolicy ? { roleAllowedTools: rolePolicy.allowedTools } : {}),
     })
     if (decision !== null) return decision
+    if (rolePolicy && rolePolicy.allowedEvidenceScopes.length > 0 && (execName === 'deals_scan' || execName === 'deals_health')) {
+      return `只读边界：子角色 ${rolePolicy.roleId} 受目录范围限制，禁止调用跨目录工具 ${execName}。`
+    }
     if (!READ_TOOLS.has(execName) && !SEARCH_TOOLS.has(execName)) return undefined
     let workspace: string | undefined
     try {
@@ -469,7 +496,54 @@ export function createReadBoundaryGuard(ctx: GuardContext, config: DealsToolsCon
     if (typeof workspace !== 'string' || workspace === '') {
       return '只读边界：无法确定当前会话工作区，拒绝文件读取。'
     }
-    return validateReadOrSearchArgs(workspace, execName, exec.arguments)
+    const baseDeny = validateReadOrSearchArgs(workspace, execName, exec.arguments)
+    if (baseDeny) return baseDeny
+    if (rolePolicy && rolePolicy.allowedEvidenceScopes.length > 0) {
+      const rec = asRawRecord(exec.arguments)
+      const candidates: string[] = []
+      if (READ_TOOLS.has(execName)) {
+        if (typeof rec?.file_path === 'string' && rec.file_path.trim() !== '') candidates.push(rec.file_path)
+        if (typeof rec?.path === 'string' && rec.path.trim() !== '') candidates.push(rec.path)
+      } else if (execName === 'grep') {
+        if (typeof rec?.path === 'string' && rec.path.trim() !== '') candidates.push(rec.path)
+        else return `只读边界：子角色 ${rolePolicy.roleId} 的 grep 必须显式指定 path。`
+      } else if (execName === 'glob') {
+        if (typeof rec?.path === 'string' && rec.path.trim() !== '') {
+          candidates.push(rec.path)
+        } else {
+          return `只读边界：子角色 ${rolePolicy.roleId} 受目录范围限制，glob 必须显式指定受控 path。`
+        }
+        if (typeof rec?.pattern === 'string' && (rec.pattern.includes('/') || rec.pattern.includes('\\'))) {
+          const baseDirForGlob = confineToDirectorySync(workspace, rec.path)
+          const firstStaticSeg = rec.pattern.replace(/\\/g, '/').split('/').find((s) => s !== '')
+          if (firstStaticSeg && !firstStaticSeg.includes('*') && !firstStaticSeg.includes('?')) {
+            if (rec.pattern.includes('..')) {
+              return `只读边界：子角色 ${rolePolicy.roleId} 的 glob pattern 禁止向上逃逸。`
+            }
+            try {
+              candidates.push(confineToDirectorySync(baseDirForGlob, rec.pattern.replace(/[*?].*$/, '').replace(/\/+$/, '') || '.'))
+            } catch {
+              return `只读边界：子角色 ${rolePolicy.roleId} 的 glob pattern 越出允许范围。`
+            }
+          }
+        }
+      }
+      if (candidates.length === 0) {
+        return `只读边界：子角色 ${rolePolicy.roleId} 缺少可校验的目标路径。`
+      }
+      for (const relTarget of candidates) {
+        let absTarget: string
+        try {
+          absTarget = isAbsolute(relTarget) ? resolve(relTarget) : confineToDirectorySync(workspace, relTarget)
+        } catch {
+          return '只读边界：子角色目标路径越出工作区，已拒绝。'
+        }
+        if (!isEvidencePathAllowedByScopes(absTarget, rolePolicy.dataDir, rolePolicy.allowedEvidenceScopes)) {
+          return `只读边界：子角色 ${rolePolicy.roleId} 仅允许访问 ${rolePolicy.allowedEvidenceScopes.join('、')} 范围内的文件。`
+        }
+      }
+    }
+    return undefined
   }
 }
 
@@ -661,7 +735,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       : undefined
   }
   const getRegistryDigest = (): string => getRegistry()?.getSignatureDigest?.() ?? ''
-  ctx.tools.guard(createReadBoundaryGuard(ctx, config))
+  const policyStore = new ChildRolePolicyStore()
+  ctx.tools.guard(createReadBoundaryGuard(ctx, config, policyStore))
   registerArchetypeSkillProvider(ctx as unknown as Parameters<typeof registerArchetypeSkillProvider>[0], {
     ...config,
     getRegistry,
@@ -1195,14 +1270,16 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool<RenderArchetypesValue & { readonly ok: true; readonly dataDir: string }>({
     name: 'deals_archetypes',
-    description: '只读查询生意管家 6+1 类显性商业形态蓝图（默认与公司叠加阈值、声明式加减项、条款规则、澄清卡与轻工作流挂点），或对定制生产 OEM 单据执行零模型确定性 MOQ 提货压力扫盘（40%/70%/100%/130%）。',
-    allowed: ['dataDir', 'action', 'archetypeId', 'milestoneMfg'],
+    description: '只读查询生意管家 6+1 类显性商业形态蓝图（默认与公司叠加阈值、声明式加减项、条款规则、澄清卡与轻工作流/多角色工作流挂点），支持预演多角色工作流，或对定制生产 OEM 单据执行零模型确定性 MOQ 提货压力扫盘（40%/70%/100%/130%）。',
+    allowed: ['dataDir', 'action', 'archetypeId', 'milestoneMfg', 'workflowId', 'dealInput'],
     parameters: {
       type: 'object',
       properties: {
         dataDir: DATA_DIR,
-        action: { type: 'string', enum: ['list', 'get', 'stress'], description: '操作：list | get | stress' },
+        action: { type: 'string', enum: ['list', 'get', 'stress', 'workflow', 'workflow-dry-run'], description: '操作：list | get | stress | workflow | workflow-dry-run' },
         archetypeId: { type: 'string', enum: [...DEAL_ARCHETYPE_IDS], description: 'action=get 时必填。' },
+        workflowId: { type: 'string', description: 'action=workflow 或 workflow-dry-run 时必填。' },
+        dealInput: { type: 'object', description: 'action=workflow-dry-run 时可选的结构化单据输入。' },
         milestoneMfg: ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg,
       },
       required: ['action'],
@@ -1213,6 +1290,42 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
     run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const action = typeof args.action === 'string' ? args.action.trim() : ''
+      if (action === 'workflow' || action === 'workflow-dry-run') {
+        const wfId = optionalSelector(args, 'workflowId')
+        if (!wfId) throw new Error(`action=${action} 必须提供 workflowId`)
+        const activeRegistry = getRegistry()
+        const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
+        const wf = loaded.workflows.find((item) => item.id === wfId)
+        if (!wf) throw new Error(`未找到工作流 ${wfId}`)
+        if (action === 'workflow') {
+          return {
+            ok: true,
+            dataDir: root,
+            action: 'workflow',
+            workflow: {
+              id: wf.id,
+              title: wf.title,
+              stage: wf.stage,
+              executor: wf.executor,
+              schemaVersion: wf.schemaVersion ?? '1.0.0',
+              summary: wf.summary,
+              readonlyGuarantee: wf.readonlyGuarantee,
+              steps: [...wf.steps],
+              ...(wf.v2Summary ? { v2Summary: wf.v2Summary } : {}),
+            },
+          }
+        }
+        if (!wf.v2) throw new Error(`工作流 ${wfId} 不是 v2 多角色工作流，无法执行 workflow-dry-run`)
+        const dryRun = dryRunMultiRoleWorkflow(wf.v2, args.dealInput ?? {}, {
+          sourceFiles: listWorkspaceSourceFiles(root),
+        })
+        return {
+          ok: true,
+          dataDir: root,
+          action: 'workflow-dry-run',
+          dryRun,
+        }
+      }
       if (action === 'stress') {
         const rawMfg = asRawRecord(args.milestoneMfg)
         if (!rawMfg) throw new Error('action=stress 必须提供 milestoneMfg 参数')
@@ -1300,6 +1413,133 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
     },
   }))
 
+  register(readTool<RenderWorkflowAuditValue & Record<string, unknown>>({
+    name: 'deals_audit_workflow',
+    description: '执行只读显性多角色核查工作流（支持 dry-run 零模型预演，或 live 经宿主 ctx.subagents 波次并行编排并由宿主门禁交错核验原文与确定性算账）。不写业务系统、不创建日程或快照。',
+    allowed: ['dataDir', 'asOf', 'workflowId', 'mode', 'dealInput', 'humanApproved'],
+    parameters: {
+      type: 'object',
+      properties: {
+        dataDir: DATA_DIR,
+        asOf: AS_OF,
+        workflowId: { type: 'string', description: '目标多角色工作流 ID（如 wf-composite-parallel-audit）。' },
+        mode: { type: 'string', enum: ['dry-run', 'live'], description: '执行模式：dry-run（零模型预演，默认）或 live（需运行态挂载 ctx.subagents）。' },
+        dealInput: { type: 'object', description: '结构化单据输入（与 deals_analyze_deal 字段一致）。' },
+        humanApproved: { type: 'boolean', description: '当流程要求启动前人工确认时，仅在老板明确确认后置为 true。' },
+      },
+      required: ['workflowId'],
+      additionalProperties: false,
+    },
+    render: renderWorkflowAudit,
+    presentationMeta: (args, value) => buildWorkflowAuditMeta(
+      args,
+      value,
+      (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
+      defaultDir,
+      getRegistryDigest(),
+    ),
+    concurrencySafe: true,
+    run: async (args, exec) => {
+      const root = await dataRoot({ ctx, exec, args, config })
+      const asOf = normalizeAsOf(optionalSelector(args, 'asOf'))
+      const workflowId = optionalSelector(args, 'workflowId')
+      if (!workflowId) throw new Error('workflowId 不能为空')
+      const mode = args.mode === 'live' ? 'live' : 'dry-run'
+      const activeRegistry = getRegistry()
+      const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
+      const wf = loaded.workflows.find((item) => item.id === workflowId)
+      if (!wf || !wf.v2) {
+        return rememberRoot({
+          ok: false,
+          workflowId,
+          title: wf?.title ?? workflowId,
+          mode,
+          status: 'error',
+          verdict: '待核实',
+          asOf,
+          dataDir: root,
+          error: wf ? `工作流 ${workflowId} 不是 v2 多角色工作流` : `未找到多角色工作流 ${workflowId}`,
+        }, root, args)
+      }
+      if (wf.disabledByOverride === true || wf.workflowOverridesApplied?.enabled === false) {
+        return rememberRoot({
+          ok: false,
+          workflowId,
+          title: wf.title,
+          mode,
+          status: 'blocked',
+          verdict: '待核实',
+          asOf,
+          dataDir: root,
+          error: `工作流 ${workflowId} 已被公司叠加配置停用`,
+        }, root, args)
+      }
+      if (mode === 'dry-run') {
+        const dryRun = dryRunMultiRoleWorkflow(wf.v2, args.dealInput ?? {}, {
+          sourceFiles: listWorkspaceSourceFiles(root),
+          humanApproved: args.humanApproved === true,
+        })
+        return rememberRoot({
+          ok: true,
+          workflowId: wf.id,
+          title: wf.title,
+          mode: 'dry-run',
+          status: 'dry-run',
+          verdict: '待核实',
+          asOf,
+          dataDir: root,
+          headline: `${wf.title}：预演完成（${dryRun.waves.length} 波次，预计子角色 ${dryRun.estimatedLlmCalls} 次，动作 ${dryRun.predictedAction}）。`,
+          humanApprovalNeeded: dryRun.predictedAction === 'approval-required',
+          steps: dryRun.waves.flat().map((s) => ({
+            stepId: s.stepId,
+            roleId: s.roleId,
+            titleZh: s.titleZh,
+            wave: s.wave,
+            status: s.willRun ? 'completed' : 'skipped',
+            attempts: 0,
+            ...(s.skipReason ? { skipReason: s.skipReason } : {}),
+            entryAction: s.entryAction,
+          })),
+          gateReceipts: dryRun.waves.flat().map((s) => s.entryReceipt),
+          evidenceChips: [],
+          dryRun,
+        }, root, args)
+      }
+      const subagentsRaw = typeof ctx.get === 'function' ? ctx.get('subagents') : undefined
+      if (!subagentsRaw || typeof subagentsRaw !== 'object' || typeof (subagentsRaw as Partial<SubagentsServiceLike>).startActivation !== 'function') {
+        return rememberRoot({
+          ok: false,
+          workflowId: wf.id,
+          title: wf.title,
+          mode: 'live',
+          status: 'error',
+          verdict: '待核实',
+          asOf,
+          dataDir: root,
+          error: '当前运行态未挂载 ctx.subagents，无法执行 live 多角色工作流；请改用 mode="dry-run"。',
+        }, root, args)
+      }
+      const workspace = exec.agent === undefined
+        ? process.cwd()
+        : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+      const result = await runMultiRoleWorkflow({
+        workflow: wf.v2,
+        roleMarkdownById: wf.roleMarkdownById ?? {},
+        dealInput: args.dealInput ?? {},
+        dataDir: root,
+        workspace,
+        blueprints: loaded.blueprints,
+        parentAgent: exec.agent,
+        subagents: subagentsRaw as SubagentsServiceLike,
+        policyStore,
+        signal: exec.signal ?? new AbortController().signal,
+        asOf,
+        humanApproved: args.humanApproved === true,
+      })
+      return rememberRoot(result as unknown as Record<string, unknown>, root, args)
+    },
+  }))
+
   register(readTool({
     name: 'deals_snapshot',
     description: '把当前商机金额与阶段写入本地周快照（生意管家/快照/YYYY-MM-DD.json），供下一次周环比和 Pipeline 虚高判断。只写这个本地分析账本，不写回 CRM/财务/邮箱；同一天已有快照时不覆盖。',
@@ -1336,7 +1576,23 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         const inherited = typeof agentTools.getAll === 'function'
           ? (agentTools.getAll(agent) ?? []).map((entry) => String(entry?.name ?? ''))
           : []
-        const allow = computeAllowedInheritedTools(getPolicy({ agent }), inherited)
+        let allow = computeAllowedInheritedTools(getPolicy({ agent }), inherited)
+        const agentSession = agent?.session
+        const agentSessionObj = typeof agentSession === 'object' && agentSession !== null ? agentSession : undefined
+        const agentSessionId = typeof agentSession === 'string'
+          ? agentSession
+          : (typeof agentSessionObj?.id === 'string' ? agentSessionObj.id : undefined)
+        const rolePolicy = agentSessionId ? policyStore.get(agentSessionId) : undefined
+        const isSubagent = agentSessionObj?.header?.origin === 'subagent' || rolePolicy !== undefined
+        if (isSubagent) {
+          allow = allow.filter((name) => name !== 'structured_output' && !SUBAGENT_FORBIDDEN_SET.has(name))
+          if (rolePolicy) {
+            const roleSet = new Set(rolePolicy.allowedTools)
+            allow = allow.filter((name) => roleSet.has(name))
+          } else {
+            allow = allow.filter((name) => name === 'read' || name === 'glob' || name === 'grep')
+          }
+        }
         const dispose = agentTools.restrict({ allow })
         if (typeof agent?.ctx?.effect === 'function') {
           agent.ctx.effect(() => dispose, 'deals-tools: agent inherited tool restriction')

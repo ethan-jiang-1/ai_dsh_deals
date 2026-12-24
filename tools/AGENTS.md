@@ -6,4 +6,5 @@
 - 源码只用 TypeScript；插件/探针的 `lib/` 是 `pnpm build` 生成的 gitignored 构建产物，不要手改或提交。
 - `start` 是前台长驻，自动化放后台或另一个终端；未设 `DEALS_DATA_DIR` 时默认指向仓库演示目录。
 - 改 harness 参数/默认值同步 `docs/operations/OPERATIONS.md`、根 `README.md`、`tools/README.md`、`tests/tools/harness.test.ts` 与 `probes/page-smoke.ts`；保留 shipped profile/既有 profile 的拒绝测试。重复 `setup` 要刷新已安装插件（remove + add），`start` 默认不自动打开浏览器并叠加 `tools/harness.patch.yml`，保证打开 URL 首屏为生意管家首页。
+- `tools/workflow-cli.ts`（`pnpm wf:check` / `pnpm wf:explain <wf-id>` / `pnpm wf:dry-run <wf-id>` / `pnpm wf:scaffold <slug> <wf-id>`）是零模型、局部性优先（Locality-First）的 v2 多角色工作流校验、AI 一屏解析、预演与骨架生成入口。
 - 不引入外部依赖、不发网络请求；默认不读取真实凭据，只有显式 `--inherit-default-model` 才按最小 allowlist 读取当前默认 provider 的凭据引用；测试用临时 home 和 fake dsh。

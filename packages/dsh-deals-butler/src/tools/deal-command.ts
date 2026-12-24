@@ -192,6 +192,27 @@ export function registerDealCommand(
 
         const matchedWf = loaded.workflows.find((wf) => wf.id === normalized)
         if (matchedWf) {
+          if (matchedWf.v2Summary) {
+            const sum = matchedWf.v2Summary
+            const waveLines: string[] = []
+            for (let w = 0; w < sum.waveCount; w += 1) {
+              const wSteps = sum.steps.filter((s) => s.wave === w)
+              const label = wSteps.map((s) => `${sanitizeShortLabel(s.titleZh, 40)}(${s.roleId}, 入口${s.entryCheckCount}/出口${s.exitCheckCount})`).join(' ∥ ')
+              waveLines.push(`  波次 ${w + 1}：${label}`)
+            }
+            return {
+              kind: 'success',
+              text: [
+                `【多角色核查流程】${sanitizeShortLabel(matchedWf.title, 80)}（${matchedWf.id} · v2.0.0）`,
+                `阶段：${matchedWf.stage} ｜ 只读保证：${sanitizeShortLabel(matchedWf.readonlyGuarantee, 120)}`,
+                `编排规模：${sum.waveCount} 波次 · ${sum.roleCount} 角色 · ${sum.stepCount} 步骤 · 门禁 ${sum.gateCheckCount} 条（底线锁定 ${sum.invariantCheckCount} / 公司可调 ${sum.policyCheckCount}）`,
+                `启动前人工确认：${sum.requiresApprovalBeforeStart ? '必须' : '否'} ｜ 升级需老板拍板：${sum.requiresApprovalBeforeEscalation ? '是' : '否'}`,
+                '波次拓扑：',
+                ...waveLines,
+                `执行提示：让管家调用 deals_audit_workflow（workflowId=${matchedWf.id}，先 mode="dry-run" 预演）。`,
+              ].join('\n'),
+            }
+          }
           return {
             kind: 'success',
             text: [

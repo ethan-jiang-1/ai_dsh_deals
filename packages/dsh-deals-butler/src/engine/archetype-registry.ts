@@ -37,6 +37,15 @@ import {
   type DealEvaluationResult,
   type DealLeverPatch,
 } from './deal-economics-core.ts'
+import {
+  MAX_ROLE_MD_BYTES,
+  MAX_WORKFLOW_MD_BYTES,
+  WORKFLOW_V2_SCHEMA_VERSION,
+  buildWorkflowSummaryProjection,
+  validateMultiRoleWorkflowSpec,
+  type MultiRoleWorkflowSpec,
+  type WorkflowOverrideEntry,
+} from './workflow-gate-core.ts'
 import { isPathInside } from './safe-path.ts'
 
 export type CustomDealKernel = (
@@ -52,6 +61,7 @@ export interface Layer2ArchetypeOverride {
   readonly customClauses?: readonly DeclarativeClauseRule[]
   readonly attachWorkflows?: readonly string[]
   readonly detachWorkflows?: readonly string[]
+  readonly workflowOverrides?: Readonly<Record<string, WorkflowOverrideEntry>>
   readonly skillMarkdown?: string
 }
 
@@ -120,6 +130,8 @@ const VALID_EXECUTORS: ReadonlySet<string> = new Set([
   'schedule-template',
 ])
 
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 function asTrimmedStrings(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
   return raw
@@ -154,6 +166,7 @@ interface ParsedOverrideResult {
   readonly customClauses: DeclarativeClauseRule[]
   readonly attachWorkflows: string[]
   readonly detachWorkflows: string[]
+  readonly workflowOverrides: Record<string, WorkflowOverrideEntry>
   skillMarkdown?: string
 }
 
@@ -165,7 +178,81 @@ function emptyParsedOverride(): ParsedOverrideResult {
     customClauses: [],
     attachWorkflows: [],
     detachWorkflows: [],
+    workflowOverrides: Object.create(null) as Record<string, WorkflowOverrideEntry>,
   }
+}
+
+function sanitizeOverrideTree(raw: unknown, depth = 0): unknown {
+  if (depth > 8 || raw === null || typeof raw !== 'object') return raw
+  if (Array.isArray(raw)) return raw.map((item) => sanitizeOverrideTree(item, depth + 1))
+  const out: Record<string, unknown> = Object.create(null)
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (FORBIDDEN_RECORD_KEYS.has(k)) continue
+    out[k] = sanitizeOverrideTree(v, depth + 1)
+  }
+  return out
+}
+
+function mergeWorkflowOverrideEntry(
+  existing: WorkflowOverrideEntry | undefined,
+  incoming: WorkflowOverrideEntry,
+): WorkflowOverrideEntry {
+  const cleanIncoming = sanitizeOverrideTree(incoming) as WorkflowOverrideEntry
+  if (!existing) return cleanIncoming
+  const mergedSteps: Record<string, NonNullable<WorkflowOverrideEntry['stepOverrides']>[string]> = Object.create(null)
+  if (existing.stepOverrides) {
+    for (const [k, v] of Object.entries(existing.stepOverrides)) {
+      if (!FORBIDDEN_RECORD_KEYS.has(k)) mergedSteps[k] = v
+    }
+  }
+  if (cleanIncoming.stepOverrides) {
+    for (const [k, v] of Object.entries(cleanIncoming.stepOverrides)) {
+      if (FORBIDDEN_RECORD_KEYS.has(k)) continue
+      const prev = mergedSteps[k]
+      if (!prev) {
+        mergedSteps[k] = v
+      } else {
+        const mergedCheckOv: Record<string, NonNullable<typeof v.checkOverrides>[string]> = Object.create(null)
+        if (prev.checkOverrides) {
+          for (const [ck, cv] of Object.entries(prev.checkOverrides)) {
+            if (!FORBIDDEN_RECORD_KEYS.has(ck)) mergedCheckOv[ck] = cv
+          }
+        }
+        if (v.checkOverrides) {
+          for (const [ck, cv] of Object.entries(v.checkOverrides)) {
+            if (!FORBIDDEN_RECORD_KEYS.has(ck)) mergedCheckOv[ck] = cv
+          }
+        }
+        const nextStep: Record<string, unknown> = Object.create(null)
+        for (const [sk, sv] of Object.entries(prev)) {
+          if (!FORBIDDEN_RECORD_KEYS.has(sk)) nextStep[sk] = sv
+        }
+        for (const [sk, sv] of Object.entries(v)) {
+          if (!FORBIDDEN_RECORD_KEYS.has(sk)) nextStep[sk] = sv
+        }
+        if (prev.disabledCheckIds || v.disabledCheckIds) {
+          nextStep.disabledCheckIds = [...new Set([...(prev.disabledCheckIds ?? []), ...(v.disabledCheckIds ?? [])])]
+        }
+        if (prev.extraEntryChecks || v.extraEntryChecks) {
+          nextStep.extraEntryChecks = [...(prev.extraEntryChecks ?? []), ...(v.extraEntryChecks ?? [])]
+        }
+        if (prev.extraExitChecks || v.extraExitChecks) {
+          nextStep.extraExitChecks = [...(prev.extraExitChecks ?? []), ...(v.extraExitChecks ?? [])]
+        }
+        if (Object.keys(mergedCheckOv).length > 0) nextStep.checkOverrides = mergedCheckOv
+        mergedSteps[k] = nextStep as NonNullable<WorkflowOverrideEntry['stepOverrides']>[string]
+      }
+    }
+  }
+  const mergedTop: Record<string, unknown> = Object.create(null)
+  for (const [tk, tv] of Object.entries(existing)) {
+    if (!FORBIDDEN_RECORD_KEYS.has(tk)) mergedTop[tk] = tv
+  }
+  for (const [tk, tv] of Object.entries(cleanIncoming)) {
+    if (!FORBIDDEN_RECORD_KEYS.has(tk)) mergedTop[tk] = tv
+  }
+  if (Object.keys(mergedSteps).length > 0) mergedTop.stepOverrides = mergedSteps
+  return mergedTop as WorkflowOverrideEntry
 }
 
 function mergeOverrideInto(
@@ -231,6 +318,19 @@ function mergeOverrideInto(
       if (cleaned && !target.detachWorkflows.includes(cleaned)) target.detachWorkflows.push(cleaned)
     }
   }
+  if (source.workflowOverrides && isPlainRecord(source.workflowOverrides)) {
+    for (const [rawWfId, rawEntry] of Object.entries(source.workflowOverrides)) {
+      const wfId = rawWfId.trim()
+      if (!SAFE_BUNDLE_ID_RE.test(wfId) || FORBIDDEN_RECORD_KEYS.has(wfId) || !isPlainRecord(rawEntry)) {
+        warnings.push(`${label}: 非法 workflowOverrides 条目 ${sanitizeShortLabel(rawWfId, 48)}，已忽略`)
+        continue
+      }
+      target.workflowOverrides[wfId] = mergeWorkflowOverrideEntry(
+        Object.hasOwn(target.workflowOverrides, wfId) ? target.workflowOverrides[wfId] : undefined,
+        rawEntry as WorkflowOverrideEntry,
+      )
+    }
+  }
   if (typeof source.skillMarkdown === 'string') {
     if (Buffer.byteLength(source.skillMarkdown, 'utf8') > MAX_SKILL_OVERRIDE_BYTES) {
       warnings.push(`${label}: SKILL.override.md 超过 64 KiB 上限，已拒绝`)
@@ -240,29 +340,49 @@ function mergeOverrideInto(
   }
 }
 
-function loadL2WorkflowsFromDir(
+function loadL2SharedRolesFromDir(
   realBase: string,
   sharedDir: string,
-  wfRoot: string,
   regId: string,
   warnings: string[],
-): WorkflowSpec[] {
+): Map<string, string> {
+  const roles = new Map<string, string>()
+  const rolesDir = join(sharedDir, 'roles')
+  let dirStat
   try {
-    const sharedStat = lstatSync(sharedDir)
-    if (sharedStat.isSymbolicLink() || !sharedStat.isDirectory()) {
-      warnings.push(`Layer 2 (${regId}): _shared 不是普通目录，已拒绝`)
-      return []
-    }
-    const realShared = realpathSync(sharedDir)
-    if (!isPathInside(realBase, realShared)) {
-      warnings.push(`Layer 2 (${regId}): _shared 越界，已拒绝`)
-      return []
-    }
-  } catch (error) {
-    const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
-    if (code !== 'ENOENT') warnings.push(`Layer 2 (${regId}): 读取 _shared 失败`)
-    return []
+    dirStat = lstatSync(rolesDir)
+  } catch {
+    return roles
   }
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    warnings.push(`Layer 2 (${regId}): _shared/roles 不是普通目录，已拒绝`)
+    return roles
+  }
+  const realRolesDir = realpathSync(rolesDir)
+  if (!isPathInside(realBase, realRolesDir)) {
+    warnings.push(`Layer 2 (${regId}): _shared/roles 越界，已拒绝`)
+    return roles
+  }
+  for (const name of readdirSync(realRolesDir).sort()) {
+    if (!name.endsWith('.md')) continue
+    try {
+      const text = readContainedRegularFile(realBase, join(realRolesDir, name), MAX_ROLE_MD_BYTES, `${regId}/_shared/roles/${name}`)
+      roles.set(`_shared/roles/${name}`, text)
+    } catch (error) {
+      warnings.push(`Layer 2 (${regId}): 共享角色卡 ${sanitizeShortLabel(name, 48)} 被拒载：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return roles
+}
+
+function loadL2WorkflowDirEntries(
+  realBase: string,
+  wfRoot: string,
+  sharedRoles: ReadonlyMap<string, string>,
+  regId: string,
+  scopeLabel: string,
+  warnings: string[],
+): WorkflowSpec[] {
   let rootStat
   try {
     rootStat = lstatSync(wfRoot)
@@ -270,12 +390,12 @@ function loadL2WorkflowsFromDir(
     return []
   }
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
-    warnings.push(`Layer 2 (${regId}): _shared/workflows 不是普通目录，已拒绝`)
+    warnings.push(`Layer 2 (${regId}): ${scopeLabel} 不是普通目录，已拒绝`)
     return []
   }
   const realWfRoot = realpathSync(wfRoot)
   if (!isPathInside(realBase, realWfRoot)) {
-    warnings.push(`Layer 2 (${regId}): _shared/workflows 越界，已拒绝`)
+    warnings.push(`Layer 2 (${regId}): ${scopeLabel} 越界，已拒绝`)
     return []
   }
   const out: WorkflowSpec[] = []
@@ -302,6 +422,85 @@ function loadL2WorkflowsFromDir(
         readContainedRegularFile(realBase, wfJsonPath, MAX_OVERRIDE_BYTES, `${regId}/${name}/workflow.json`),
       )
       if (!isPlainRecord(parsed)) continue
+      if (parsed.schemaVersion === WORKFLOW_V2_SCHEMA_VERSION) {
+        const validation = validateMultiRoleWorkflowSpec(parsed)
+        if (!validation.ok) {
+          warnings.push(`Layer 2 (${regId}): v2 工作流 ${sanitizeShortLabel(name, 48)} 校验失败：${validation.issues.slice(0, 2).map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
+          continue
+        }
+        const v2 = parsed as unknown as MultiRoleWorkflowSpec
+        let workflowMarkdown: string | undefined
+        const wfMdPath = join(realWfDir, 'WORKFLOW.md')
+        try {
+          workflowMarkdown = readContainedRegularFile(realBase, wfMdPath, MAX_WORKFLOW_MD_BYTES, `${regId}/${name}/WORKFLOW.md`)
+        } catch (error) {
+          const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+          if (code !== 'ENOENT') {
+            warnings.push(`Layer 2 (${regId}): 工作流 ${sanitizeShortLabel(name, 48)}/WORKFLOW.md 被拒载：${error instanceof Error ? error.message : String(error)}`)
+          }
+        }
+        const roleMarkdownById: Record<string, string> = Object.create(null)
+        for (const step of v2.steps) {
+          if (step.roleRef) {
+            const norm = step.roleRef.replace(/\\/g, '/')
+            const fromShared = sharedRoles.get(norm)
+            if (fromShared !== undefined) {
+              roleMarkdownById[step.stepId] = fromShared
+              roleMarkdownById[step.roleId] = fromShared
+            } else {
+              try {
+                const txt = readContainedRegularFile(
+                  realBase,
+                  join(realBase, norm),
+                  MAX_ROLE_MD_BYTES,
+                  `${regId}/${norm}`,
+                )
+                roleMarkdownById[step.stepId] = txt
+                roleMarkdownById[step.roleId] = txt
+              } catch (error) {
+                warnings.push(`Layer 2 (${regId}): roleRef ${sanitizeShortLabel(norm, 64)} 缺失或被拒载：${error instanceof Error ? error.message : String(error)}`)
+              }
+            }
+          } else if (step.promptRef) {
+            const norm = step.promptRef.replace(/\\/g, '/')
+            try {
+              const txt = readContainedRegularFile(
+                realWfDir,
+                join(realWfDir, norm),
+                MAX_ROLE_MD_BYTES,
+                `${regId}/${name}/${norm}`,
+              )
+              roleMarkdownById[step.stepId] = txt
+              roleMarkdownById[step.roleId] = txt
+            } catch (error) {
+              warnings.push(`Layer 2 (${regId}): promptRef ${sanitizeShortLabel(norm, 64)} 缺失或被拒载：${error instanceof Error ? error.message : String(error)}`)
+            }
+          }
+        }
+        const applicable = asTrimmedStrings(v2.applicableArchetypes).filter(isArchetypeId)
+        out.push({
+          schemaVersion: '2.0.0',
+          id: v2.id,
+          title: sanitizeShortLabel(v2.title, 80),
+          stage: v2.stage,
+          executor: v2.executor,
+          summary: sanitizeShortLabel(v2.summary || v2.title, 200),
+          ...(typeof v2.slashTrigger === 'string' ? { slashTrigger: v2.slashTrigger.trim() } : {}),
+          needsPresetAuth: v2.needsPresetAuth === true,
+          readonlyGuarantee: sanitizeShortLabel(v2.readonlyGuarantee || '只读', 120),
+          inputContract: v2.inputContract.qualityNotes || v2.inputContract.requiredKeys.join(', '),
+          outputContract: v2.outputContract.qualityNotes || v2.outputContract.requiredKeys.join(', '),
+          steps: v2.steps.map((s) => sanitizeShortLabel(`${s.titleZh}：${s.mission}`, 140)),
+          applicableArchetypes: applicable,
+          ...(v2.humanApprovalGate?.requiredBeforeStart === true ? { requiredApproval: true } : {}),
+          ...(workflowMarkdown !== undefined ? { workflowMarkdown } : {}),
+          ...(Object.keys(roleMarkdownById).length > 0 ? { roleMarkdownById } : {}),
+          v2,
+          v2Summary: buildWorkflowSummaryProjection(v2),
+          origin: 'company-config',
+        })
+        continue
+      }
       const id = typeof parsed.id === 'string' ? parsed.id.trim() : ''
       const title = typeof parsed.title === 'string' ? sanitizeShortLabel(parsed.title, 80) : ''
       const stage = typeof parsed.stage === 'string' && VALID_STAGES.has(parsed.stage)
@@ -351,6 +550,34 @@ function loadL2WorkflowsFromDir(
   return out
 }
 
+function loadL2SharedFromDir(
+  realBase: string,
+  sharedDir: string,
+  wfRoot: string,
+  regId: string,
+  warnings: string[],
+): { readonly sharedRoles: Map<string, string>; readonly workflows: WorkflowSpec[] } {
+  try {
+    const sharedStat = lstatSync(sharedDir)
+    if (sharedStat.isSymbolicLink() || !sharedStat.isDirectory()) {
+      warnings.push(`Layer 2 (${regId}): _shared 不是普通目录，已拒绝`)
+      return { sharedRoles: new Map(), workflows: [] }
+    }
+    const realShared = realpathSync(sharedDir)
+    if (!isPathInside(realBase, realShared)) {
+      warnings.push(`Layer 2 (${regId}): _shared 越界，已拒绝`)
+      return { sharedRoles: new Map(), workflows: [] }
+    }
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+    if (code !== 'ENOENT') warnings.push(`Layer 2 (${regId}): 读取 _shared 失败`)
+    return { sharedRoles: new Map(), workflows: [] }
+  }
+  const sharedRoles = loadL2SharedRolesFromDir(realBase, sharedDir, regId, warnings)
+  const workflows = loadL2WorkflowDirEntries(realBase, wfRoot, sharedRoles, regId, '_shared/workflows', warnings)
+  return { sharedRoles, workflows }
+}
+
 function loadL2ArchetypesDir(
   archetypesDir: string,
   regId: string,
@@ -366,7 +593,8 @@ function loadL2ArchetypesDir(
 
   const sharedDir = join(realBase, '_shared')
   const sharedWfDir = join(sharedDir, 'workflows')
-  for (const wf of loadL2WorkflowsFromDir(realBase, sharedDir, sharedWfDir, regId, warnings)) {
+  const sharedLoaded = loadL2SharedFromDir(realBase, sharedDir, sharedWfDir, regId, warnings)
+  for (const wf of sharedLoaded.workflows) {
     if (!workflows.some((existing) => existing.id === wf.id)) workflows.push(wf)
   }
 
@@ -393,6 +621,20 @@ function loadL2ArchetypesDir(
     overrides.set(archId, target)
 
     for (const fileName of readdirSync(realSlugDir).sort()) {
+      if (fileName === 'workflows') {
+        const localWfs = loadL2WorkflowDirEntries(
+          realBase,
+          join(realSlugDir, 'workflows'),
+          sharedLoaded.sharedRoles,
+          regId,
+          `${slug}/workflows`,
+          warnings,
+        )
+        for (const wf of localWfs) {
+          if (!workflows.some((existing) => existing.id === wf.id)) workflows.push(wf)
+        }
+        continue
+      }
       if (!ALLOWED_L2_FILES.has(fileName)) {
         warnings.push(`Layer 2 (${regId}): ${slug}/${sanitizeShortLabel(fileName, 48)} 不在伴生白名单内，已忽略`)
         continue
@@ -428,6 +670,9 @@ function loadL2ArchetypesDir(
           mergeOverrideInto(target, archId, {
             attachWorkflows: asTrimmedStrings(parsed.attach),
             detachWorkflows: asTrimmedStrings(parsed.detach),
+            ...(isPlainRecord(parsed.workflowOverrides)
+              ? { workflowOverrides: parsed.workflowOverrides as Readonly<Record<string, WorkflowOverrideEntry>> }
+              : {}),
           }, label, warnings)
         }
       } catch (error) {
@@ -597,6 +842,7 @@ export function createArchetypeRegistry(options: { readonly onWarn?: (message: s
           ...(ov.customClauses.length > 0 ? { customClauses: ov.customClauses.map((c) => ({ ...c })) } : {}),
           ...(ov.attachWorkflows.length > 0 ? { attachWorkflows: [...ov.attachWorkflows] } : {}),
           ...(ov.detachWorkflows.length > 0 ? { detachWorkflows: [...ov.detachWorkflows] } : {}),
+          ...(Object.keys(ov.workflowOverrides).length > 0 ? { workflowOverrides: { ...ov.workflowOverrides } } : {}),
           ...(ov.skillMarkdown !== undefined ? { skillMarkdown: ov.skillMarkdown } : {}),
         })
       }
@@ -654,7 +900,14 @@ export function createArchetypeRegistry(options: { readonly onWarn?: (message: s
         hash.update(JSON.stringify({
           id: entry.id,
           overrides: overridesObj,
-          workflows: entry.workflows.map((w) => ({ id: w.id, stage: w.stage, executor: w.executor, title: w.title })),
+          workflows: entry.workflows.map((w) => ({
+            id: w.id,
+            schemaVersion: w.schemaVersion ?? '1.0.0',
+            stage: w.stage,
+            executor: w.executor,
+            title: w.title,
+            gateCheckCount: w.v2Summary?.gateCheckCount ?? 0,
+          })),
           kernels: [...entry.kernels.keys()].sort(),
         }))
         hash.update('\n')

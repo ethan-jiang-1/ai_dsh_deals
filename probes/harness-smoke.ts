@@ -159,6 +159,7 @@ async function main() {
   let agentToolRows
   let archExecInfo: Record<string, unknown> | undefined
   let phase2Info: Record<string, unknown> | undefined
+  let multiRoleInfo: Record<string, unknown> | undefined
   while (Date.now() < deadline) {
     const presets = latestJsonLine(stdoutText, 'PRESET_PROBE')
     if (Array.isArray(presets)) {
@@ -180,7 +181,9 @@ async function main() {
     if (proj !== undefined) projectionInfo = proj
     const p2 = latestJsonLine(stdoutText, 'PHASE2_NATIVE_PROBE') as Record<string, unknown> | undefined
     if (p2 !== undefined) phase2Info = p2
-    if (deals !== undefined && skillRows !== undefined && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && phase2Info !== undefined && stdoutText.includes('dsh web:')) {
+    const mr = latestJsonLine(stdoutText, 'MULTI_ROLE_WORKFLOW_PROBE') as Record<string, unknown> | undefined
+    if (mr !== undefined) multiRoleInfo = mr
+    if (deals !== undefined && skillRows !== undefined && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && phase2Info !== undefined && multiRoleInfo !== undefined && stdoutText.includes('dsh web:')) {
       break
     }
     if (!serverRunning()) {
@@ -189,7 +192,7 @@ async function main() {
     }
     await sleep(250)
   }
-  if (deals === undefined || skillRows === undefined || stdSkillRows === undefined || getProbe === undefined || toolRows === undefined || agentToolRows === undefined || archExecInfo === undefined || projectionInfo === undefined || phase2Info === undefined) {
+  if (deals === undefined || skillRows === undefined || stdSkillRows === undefined || getProbe === undefined || toolRows === undefined || agentToolRows === undefined || archExecInfo === undefined || projectionInfo === undefined || phase2Info === undefined || multiRoleInfo === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
     const missing = deals === undefined ? 'preset roster'
       : skillRows === undefined ? 'deals skill discovery'
@@ -197,8 +200,21 @@ async function main() {
           : agentToolRows === undefined ? 'real deals agent tool visibility'
             : archExecInfo === undefined ? 'deals_archetypes live execution'
               : phase2Info === undefined ? 'Phase 2 native probe'
-                : 'dealsMatter live projection'
+                : multiRoleInfo === undefined ? 'multi-role workflow probe'
+                  : 'dealsMatter live projection'
     throw new Error(`等待 ${missing} 超时（${timeoutMs}ms）：\n${tail(detail)}`)
+  }
+  if (
+    multiRoleInfo.error !== null
+    || multiRoleInfo.hostSubagentsVisible !== true
+    || multiRoleInfo.agentSubagentsVisible !== true
+    || multiRoleInfo.spawnProviderContinuable !== true
+    || multiRoleInfo.auditToolVisible !== true
+    || multiRoleInfo.auditGuardAllowed !== true
+    || multiRoleInfo.auditDryRunOk !== true
+    || multiRoleInfo.guardSubagentChecks !== true
+  ) {
+    throw new Error(`多角色工作流运行态探针失败：${JSON.stringify(multiRoleInfo)}`)
   }
   if (
     phase2Info.error !== null
@@ -309,7 +325,7 @@ async function main() {
   }
   const visibleTools = new Set(toolRows)
   const requiredTools = [
-    'deals_scan', 'deals_overview', 'deals_health', 'deals_quote', 'deals_analyze_deal', 'deals_archetypes', 'deals_snapshot',
+    'deals_scan', 'deals_overview', 'deals_health', 'deals_quote', 'deals_analyze_deal', 'deals_archetypes', 'deals_audit_workflow', 'deals_snapshot',
     'read', 'glob', 'grep', 'skill',
     'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view', 'ask_user_question',
   ]

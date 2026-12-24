@@ -9,7 +9,7 @@
  *   pnpm probe:dsh-contract
  */
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerTools } from '../packages/dsh-deals-butler/src/tools/tooling.ts'
@@ -22,6 +22,7 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   deals_health: { asOf: '2026-12-17' },
   deals_quote: { asOf: '2026-12-17' },
   deals_archetypes: { action: 'list' },
+  deals_audit_workflow: { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run' },
   deals_snapshot: { asOf: '2026-12-22' },
   deals_analyze_deal: {
     asOf: '2026-12-21',
@@ -124,7 +125,35 @@ async function main() {
         }
       }
     }
-    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) passed real DSH schema + snapshotJsonValue() (self-check mutations rejected)`)
+    // Cross-check every v2 workflow step's outputSchema against REAL DSH assertObjectJsonSchema()
+    const v2WfPaths: string[] = []
+    const collectWfJson = (dir: string) => {
+      if (!existsSync(dir)) return
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const abs = join(dir, entry.name)
+        if (entry.isDirectory()) collectWfJson(abs)
+        else if (entry.name === 'workflow.json') v2WfPaths.push(abs)
+      }
+    }
+    collectWfJson(join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'archetypes'))
+    collectWfJson(join(REPO_ROOT, 'packages', 'dsh-deals-companion-template', 'archetypes'))
+    let checkedSchemas = 0
+    for (const wfPath of v2WfPaths.sort()) {
+      const parsed = JSON.parse(readFileSync(wfPath, 'utf8')) as {
+        schemaVersion?: string
+        id?: string
+        steps?: Array<{ stepId?: string; kind?: string; outputSchema?: unknown }>
+      }
+      if (parsed.schemaVersion !== '2.0.0' || !Array.isArray(parsed.steps)) continue
+      for (const step of parsed.steps) {
+        if (step.kind === 'llm-subagent' && step.outputSchema !== undefined) {
+          schemaOracle.assertObjectJsonSchema(step.outputSchema, `${parsed.id}:${step.stepId}`)
+          checkedSchemas += 1
+        }
+      }
+    }
+    assert.ok(checkedSchemas >= 6, `expected >= 6 v2 workflow outputSchemas validated, got ${checkedSchemas}`)
+    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) + ${checkedSchemas} v2 workflow outputSchema(s) passed real DSH schema + snapshotJsonValue() (self-check mutations rejected)`)
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }

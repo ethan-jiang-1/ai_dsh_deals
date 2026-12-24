@@ -60,7 +60,8 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 | `deals_health` | 哪单要出事 | 商机、互动态、信号、快照 | 无 |
 | `deals_quote` | 这笔报价能不能接 | 报价单、历史项目 | 无 |
 | `deals_analyze_deal` | 这张单赚不赚、底线在哪、哪些条款必须谈（6 类叶子单型 + `composite` 组合，共 7 个 `archetypeId` 的确定性测算；公司阈值可省略由合并蓝图注入） | 单据输入、合并蓝图、`规则.json`、可选报价/商机锚点与原文摘录 | 无 |
-| `deals_archetypes` | 查询 6+1 类商业形态蓝图（阈值、加减项、条款、澄清卡、S1–S5 轻流程）或执行零模型 MOQ 40%/70%/100%/130% 提货压力扫盘 | 随包 `archetypes/` + `<dataDir>/定制叠加/archetypes/`（及可选 `milestoneMfg`） | 无 |
+| `deals_archetypes` | 查询 6+1 类商业形态蓝图（阈值、加减项、条款、澄清卡、S1–S5 轻流程）、查看/预演 v2 多角色工作流（`workflow`/`workflow-dry-run`），或执行零模型 MOQ 40%/70%/100%/130% 提货压力扫盘 | 随包 `archetypes/` + `<dataDir>/定制叠加/archetypes/`（及可选 `milestoneMfg`、`dealInput`） | 无 |
+| `deals_audit_workflow` | 运行或预演显性多角色核查工作流（`dry-run` 零模型预演，`live` 经宿主 `ctx.subagents` 波次并行并交错执行门禁与宿主确定性算账） | 目标 v2 工作流目录、专属 `roles/*.md`、单据输入与工作区只读原文 | 无 |
 | `deals_snapshot` | 记录本周基线 | 商机表 | 只写 `<dataDir>/快照/<日期>.json` |
 
 ## 数据准备与 L0 / L1 / L2
@@ -106,6 +107,10 @@ pnpm verify                    # 布局、YAML patch、preset、skills 源目录
 pnpm check                     # typecheck + test + verify + gate-negative
 pnpm check:full                # check + probe:dsh-contract + probe:harness + probe:page + probe:page:states + probe:v2 + probe:overlay + probe:schedule + probe:ledger-refresh + probe:dist
 pnpm notes:verify              # Agent Note 格式门禁
+pnpm wf:check                  # 零模型校验全部 v2 多角色工作流（含 locality / invariant / policy）
+pnpm wf:explain <wf-id>        # 一屏打印目录、可改本地文件清单、波次、工具/证据范围与复跑命令
+pnpm wf:dry-run <wf-id>        # 零模型预演波次、runWhen 裁剪与入口 Gate
+pnpm wf:scaffold <slug> <id>   # 在 stdout 生成局部自完备 3 文件工作流骨架（零副作用）
 pnpm probe:dsh-contract        # 零 Chrome 真 DSH snapshotJsonValue() 工具输出契约探针
 pnpm probe:harness             # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset + 真实 deals agent 工具可见性
 pnpm probe:schedule            # 隔离 DSH_HOME：创建专用 deals 会话 + 三条周提醒、核对下次时间并删除

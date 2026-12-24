@@ -87,6 +87,7 @@ const VALID_TOOL_ARGS: Record<string, Record<string, unknown>> = {
   deals_health: { asOf: '2026-12-17' },
   deals_quote: { asOf: '2026-12-17' },
   deals_archetypes: { action: 'list' },
+  deals_audit_workflow: { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run' },
   deals_snapshot: { asOf: '2026-12-22' },
   deals_analyze_deal: {
     asOf: '2026-12-21',

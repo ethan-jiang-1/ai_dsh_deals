@@ -19,6 +19,7 @@ import {
   type WorkflowStageId,
   type WorkflowStageSpec,
 } from '../engine/declarative-eval.ts'
+import { buildWorkflowOverrideJson } from '../engine/workflow-gate-core.ts'
 
 interface TranslateFn {
   (key: string): string
@@ -113,11 +114,22 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       ...selected.thresholds,
       ...parsedDraftThresholds,
     }
-    const wfById = new Map<string, Omit<WorkflowSpec, 'skillMarkdown'>>(
+    const wfById = new Map<string, Omit<WorkflowSpec, 'skillMarkdown' | 'workflowMarkdown' | 'roleMarkdownById' | 'v2'>>(
       workflows.map((wf) => [wf.id, wf]),
     )
     const attachedSet = new Set(selected.attachedWorkflowIds)
     const hasDraftEdits = Object.keys(draftTextForSelected).length > 0
+    const v2WorkflowsAll = workflows.filter((wf) => wf.v2Summary !== undefined)
+    const attachedV2Workflows = v2WorkflowsAll.filter((wf) => attachedSet.has(wf.id))
+    const v2WorkflowsForDrawer = attachedV2Workflows.length > 0
+      ? attachedV2Workflows
+      : v2WorkflowsAll
+    const wfOverridePreview = useMemo(() => {
+      if (attachedV2Workflows.length === 0) return ''
+      return buildWorkflowOverrideJson(selected.id, {
+        attach: attachedV2Workflows.map((wf) => wf.id),
+      })
+    }, [selected.id, attachedV2Workflows])
 
     const overrideFiles = useMemo(() => buildArchetypeOverrideFiles({
       id: selected.id,
@@ -150,7 +162,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       })
     }
 
-    const handleCopyOverride = async (kind: 'economics' | 'experience' | 'workflows', content: string) => {
+    const handleCopyOverride = async (kind: 'economics' | 'experience' | 'workflows' | 'wf-v2', content: string) => {
       try {
         if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           await navigator.clipboard.writeText(content)
@@ -200,6 +212,11 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
           h('div', { className: 'dbt-arch-summary-pills' },
             h(Badge, { tone: 'neutral' }, `${blueprints.length} ${t('archModelCountUnit')}`),
             h(Badge, { tone: 'neutral' }, `${stages.length} ${t('archStageCountUnit')}`),
+            v2WorkflowsAll.length > 0 ? h('span', {
+              className: 'dbt-tag',
+              'data-tone': 'brand',
+              'data-testid': 'archetype-v2-wf-summary',
+            }, `${v2WorkflowsAll.length} ${t('archMultiRoleCount')}`) : null,
           ),
         ),
 
@@ -359,9 +376,17 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                     : h('div', { className: 'dbt-arch-wf-list' },
                       matched.map((wf) => {
                         const meta = EXECUTOR_LABELS[wf.executor] ?? EXECUTOR_LABELS['guided-sop']
+                        const v2s = wf.v2Summary
                         return h('div', { key: wf.id, className: 'dbt-arch-wf-item' },
                           h('span', null, isEn ? wf.id : wf.title),
-                          h(Badge, { tone: meta.tone }, isEn ? meta.en : meta.zh),
+                          h('div', { className: 'dbt-arch-v2-meta' },
+                            h(Badge, { tone: meta.tone }, isEn ? meta.en : meta.zh),
+                            v2s ? h(Badge, { tone: 'brand' }, t('archMultiRoleBadge')) : null,
+                            v2s?.requiresApprovalBeforeStart ? h(Badge, { tone: 'warn' }, t('archApprovalFirst')) : null,
+                          ),
+                          v2s ? h('div', { className: 'dbt-detail-note' },
+                            `${v2s.waveCount} ${t('archWavesUnit')} · ${v2s.roleCount} ${t('archRolesUnit')} · ${v2s.gateCheckCount} ${t('archGatesUnit')}`,
+                          ) : null,
                         )
                       }),
                     ),
@@ -409,6 +434,64 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                 }),
               )
               : h('p', { className: 'dbt-detail-note' }, t('archConsultantNoDiff')),
+            v2WorkflowsForDrawer.length > 0 ? h('div', { className: 'dbt-consultant-wf', 'data-testid': 'consultant-v2-wf-table' },
+              h('h4', { className: 'dbt-arch-subhead' }, t('archConsultantWfHeading')),
+              v2WorkflowsForDrawer.map((wf) => {
+                const v2s = wf.v2Summary!
+                return h('div', { key: wf.id, className: 'dbt-consultant-file' },
+                  h('div', { className: 'dbt-sandbox-head' },
+                    h('strong', { className: 'dbt-tabular' }, `${wf.id} (${wf.title})`),
+                    h('div', { className: 'dbt-arch-v2-meta' },
+                      h('span', { className: 'dbt-wf-lock-inv' }, `${t('archConsultantWfLockInv')}: ${v2s.invariantCheckCount}`),
+                      h('span', { className: 'dbt-wf-lock-pol' }, `${t('archConsultantWfLockPol')}: ${v2s.policyCheckCount}`),
+                    ),
+                  ),
+                  h('table', { className: 'dbt-wf-table' },
+                    h('thead', null,
+                      h('tr', null,
+                        h('th', null, 'Wave'),
+                        h('th', null, 'roleId'),
+                        h('th', null, 'kind / hostOperator'),
+                        h('th', null, 'entry / exit'),
+                        h('th', null, 'locks'),
+                      ),
+                    ),
+                    h('tbody', null,
+                      v2s.steps.map((st: (typeof v2s.steps)[number]) => h('tr', { key: st.stepId },
+                        h('td', { className: 'dbt-tabular' }, `W${st.wave + 1}`),
+                        h('td', { className: 'dbt-tabular' }, st.roleId),
+                        h('td', { className: 'dbt-tabular' }, st.hostOperator ? `${st.kind} (${st.hostOperator})` : st.kind),
+                        h('td', { className: 'dbt-tabular' }, `${st.entryCheckCount} / ${st.exitCheckCount}`),
+                        h('td', null,
+                          h('div', { className: 'dbt-arch-v2-meta' },
+                            st.invariantCheckCount > 0 ? h('span', { className: 'dbt-wf-lock-inv' }, `${t('archConsultantWfLockInv')} ${st.invariantCheckCount}`) : null,
+                            st.policyCheckCount > 0 ? h('span', { className: 'dbt-wf-lock-pol' }, `${t('archConsultantWfLockPol')} ${st.policyCheckCount}`) : null,
+                          ),
+                        ),
+                      )),
+                    ),
+                  ),
+                )
+              }),
+              wfOverridePreview ? h('div', { className: 'dbt-consultant-file' },
+                h('div', { className: 'dbt-sandbox-head' },
+                  h('strong', { className: 'dbt-tabular' }, t('archConsultantWfOverrideHeading')),
+                  h('div', { style: { display: 'flex', gap: 6 } },
+                    h('button', {
+                      type: 'button',
+                      className: 'dbt-btn',
+                      onClick: () => { void handleCopyOverride('wf-v2', wfOverridePreview) },
+                    }, copyState === 'wf-v2' ? t('studioCopied') : t('studioCopyJson')),
+                    h('button', {
+                      type: 'button',
+                      className: 'dbt-btn dbt-btn-primary',
+                      onClick: () => downloadTextFile('workflows.override.json', wfOverridePreview),
+                    }, t('archDownloadBtn')),
+                  ),
+                ),
+                h('pre', { className: 'dbt-code-pre' }, wfOverridePreview),
+              ) : null,
+            ) : null,
             projection.warnings.length > 0 ? h('div', { className: 'dbt-sandbox-banner stress' },
               isEn ? `${projection.warnings.length} overlay warning(s)` : projection.warnings.join(' · '),
             ) : null,

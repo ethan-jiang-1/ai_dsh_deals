@@ -28,6 +28,12 @@ import {
   type PredicateOp,
 } from './deal-economics-core.ts'
 
+import type {
+  MultiRoleWorkflowSpec,
+  WorkflowOverrideEntry,
+  WorkflowSummaryProjection,
+} from './workflow-gate-core.ts'
+
 export {
   KERNEL_ALERT_DEFAULTS,
   evaluatePredicate,
@@ -101,6 +107,7 @@ export interface WorkflowStageSpec {
 }
 
 export interface WorkflowSpec {
+  readonly schemaVersion?: '1.0.0' | '2.0.0'
   readonly id: string
   readonly title: string
   readonly stage: WorkflowStageId
@@ -116,6 +123,12 @@ export interface WorkflowSpec {
   readonly scheduleRrule?: string
   readonly requiredApproval?: boolean
   readonly skillMarkdown?: string
+  readonly workflowMarkdown?: string
+  readonly roleMarkdownById?: Readonly<Record<string, string>>
+  readonly v2?: MultiRoleWorkflowSpec
+  readonly v2Summary?: WorkflowSummaryProjection
+  readonly workflowOverridesApplied?: WorkflowOverrideEntry
+  readonly disabledByOverride?: boolean
   readonly origin: 'builtin' | 'company-config'
 }
 
@@ -251,7 +264,7 @@ export interface ArchetypeProjection {
   readonly schemaVersion: 1
   readonly stages: readonly WorkflowStageSpec[]
   readonly blueprints: readonly ArchetypeProjectionItem[]
-  readonly workflows: readonly Omit<WorkflowSpec, 'skillMarkdown'>[]
+  readonly workflows: readonly Omit<WorkflowSpec, 'skillMarkdown' | 'workflowMarkdown' | 'roleMarkdownById' | 'v2'>[]
   readonly warnings: readonly string[]
   readonly overlayStatus: 'none' | 'applied' | 'warning'
   readonly overlayFileCount: number

@@ -58,7 +58,7 @@ test('assertEvidenceSurvivedCleanup accepts persistent non-empty files and rejec
   }
 })
 
-test('loadDshToolSchemaOracle rejects unsupported minimum keyword and accepts all 7 registered deals tool schemas', async () => {
+test('loadDshToolSchemaOracle rejects unsupported minimum keyword and accepts all 8 registered deals tool schemas', async () => {
   const oracle = await loadDshToolSchemaOracle()
   assert.ok(oracle !== null, 'installed DSH dsh-tools schema oracle must be loadable')
   assert.throws(
@@ -85,7 +85,7 @@ test('loadDshToolSchemaOracle rejects unsupported minimum keyword and accepts al
       get() { return process.cwd() },
     },
   }, {})
-  assert.equal(tools.length, 7)
+  assert.equal(tools.length, 8)
   for (const tool of tools) {
     assert.doesNotThrow(() => oracle.assertObjectJsonSchema(tool.parameters), `${tool.name} schema rejected by DSH`)
   }

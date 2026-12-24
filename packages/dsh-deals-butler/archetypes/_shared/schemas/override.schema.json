@@ -2,7 +2,21 @@
   "$id": "https://deals-butler.local/schemas/override.schema.json",
   "type": "object",
   "allowedFileNames": ["economics.override.json", "experience.override.json", "workflows.override.json"],
-  "deniedInWorkspaceOverlay": [".md", ".js", ".mjs", ".cjs", ".ts"],
+  "deniedInWorkspaceOverlay": [".md", ".js", ".mjs", ".cjs", ".ts", ".ptc.ts"],
   "allowedAdjusterBasis": ["revExVat", "quoteGross", "directCost", "bomExVat", "fixedCents"],
-  "allowedPredicateOps": ["gt", "gte", "lt", "lte", "eq", "and", "or"]
+  "allowedPredicateOps": ["gt", "gte", "lt", "lte", "eq", "and", "or"],
+  "workflowOverrideSchema": "workflow-override.schema.json",
+  "allowedGateCheckKinds": [
+    "required-fields",
+    "required-sources",
+    "output-schema",
+    "evidence-verified",
+    "no-mental-math",
+    "unknowns-budget",
+    "accounting-conserved",
+    "verdict-matches-clauses",
+    "predicate"
+  ],
+  "allowedEntryFailActions": ["block", "clarify", "degrade"],
+  "allowedExitFailActions": ["retry", "downgrade-unverified", "escalate-boss", "block"]
 }

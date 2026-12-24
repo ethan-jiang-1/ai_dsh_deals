@@ -5,8 +5,8 @@
  * Markdown links, and backlog structure. Semantics and engine behavior are
  * covered by `pnpm test`; installation is verified separately after install.
  */
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseDocument } from 'yaml'
 import { verifyAgentNotes } from './agent-notes.ts'
@@ -776,14 +776,48 @@ async function checkArchetypes() {
   if (!stages || !Array.isArray(stages.stages) || stages.stages.length !== 5) {
     fail('archetypes/stages.json 非法或缺少 5 个标准阶段')
   }
-  for (const schemaName of ['blueprint.schema.json', 'override.schema.json', 'workflow.schema.json']) {
+  for (const schemaName of ['blueprint.schema.json', 'override.schema.json', 'workflow.schema.json', 'workflow-override.schema.json']) {
     const parsed = jsonFile(join(archRoot, '_shared', 'schemas', schemaName))
     if (!parsed || typeof parsed !== 'object') {
       fail(`archetypes/_shared/schemas/${schemaName} 缺失或非法`)
     }
   }
+  const sharedRolesDir = join(archRoot, '_shared', 'roles')
+  if (!isDir(sharedRolesDir) || lstatSync(sharedRolesDir).isSymbolicLink()) {
+    fail('archetypes/_shared/roles/ 目录缺失或为符号链接')
+  } else {
+    const realArchRoot = realpathSync(archRoot)
+    const realSharedRoles = realpathSync(sharedRolesDir)
+    if (!realSharedRoles.startsWith(`${realArchRoot}${sep}`)) {
+      fail('archetypes/_shared/roles/ 越出 archetypes 根目录')
+    }
+    for (const reqRole of ['INDEX.md', 'host-economics-gate.md', 'evidence-collector.md', 'unknowns-triager.md']) {
+      if (!existsSync(join(sharedRolesDir, reqRole))) {
+        fail(`archetypes/_shared/roles/${reqRole} 缺失`)
+      }
+    }
+    for (const f of readdirSync(sharedRolesDir).filter((n) => n.endsWith('.md')).sort()) {
+      const absRole = join(sharedRolesDir, f)
+      if (lstatSync(absRole).isSymbolicLink() || !realpathSync(absRole).startsWith(`${realArchRoot}${sep}`)) {
+        fail(`archetypes/_shared/roles/${f} 为符号链接或越界`)
+        continue
+      }
+      const content = read(absRole)
+      if (content !== null && Buffer.byteLength(content, 'utf8') > 4096) {
+        fail(`archetypes/_shared/roles/${f} 超过 4096 字节上限`)
+      }
+    }
+  }
   const seenWfIds = new Set<string>()
-  const validateWfSubdir = (wfParent: string) => {
+  const validateWfSubdir = (
+    wfParent: string,
+    baseArchRoot: string,
+    wfValidator?: (raw: unknown) => { ok: boolean; issues: ReadonlyArray<{ jsonPath: string; message: string }> },
+    roleMaxBytes = 4096,
+    wfMaxBytes = 4096,
+    fallbackArchRoot?: string,
+    idSet: Set<string> = seenWfIds,
+  ) => {
     if (!isDir(wfParent)) return
     for (const wfName of readdirSync(wfParent).sort()) {
       const wfDir = join(wfParent, wfName)
@@ -793,17 +827,87 @@ async function checkArchetypes() {
         fail(`archetypes 工作流声明缺失或缺少 id：${relative(ROOT, wfDir)}`)
         continue
       }
-      if (seenWfIds.has(wfJson.id)) {
+      if (idSet.has(wfJson.id) || (idSet !== seenWfIds && seenWfIds.has(wfJson.id))) {
         fail(`archetypes 工作流 id 重复：${wfJson.id}`)
       }
-      seenWfIds.add(wfJson.id)
+      idSet.add(wfJson.id)
       const wfSkill = read(join(wfDir, 'SKILL.md'))
       if (wfSkill !== null && Buffer.byteLength(wfSkill, 'utf8') > 6144) {
         fail(`${relative(ROOT, join(wfDir, 'SKILL.md'))} 超过 6 KiB 内联上限`)
       }
+      if (wfJson.schemaVersion === '2.0.0' && wfValidator) {
+        const vRes = wfValidator(wfJson)
+        if (!vRes.ok) {
+          for (const iss of vRes.issues) {
+            fail(`${relative(ROOT, join(wfDir, 'workflow.json'))} ${iss.jsonPath}: ${iss.message}`)
+          }
+        }
+        const wfMdPath = join(wfDir, 'WORKFLOW.md')
+        const wfMd = read(wfMdPath)
+        if (wfMd === null) {
+          fail(`${relative(ROOT, wfDir)} 缺少 WORKFLOW.md`)
+        } else {
+          if (Buffer.byteLength(wfMd, 'utf8') > wfMaxBytes) {
+            fail(`${relative(ROOT, wfMdPath)} 超过 ${wfMaxBytes} 字节上限`)
+          }
+          if (Array.isArray(wfJson.steps)) {
+            for (const step of wfJson.steps) {
+              if (!step || typeof step !== 'object') continue
+              const sId = String((step as { stepId?: unknown }).stepId ?? '')
+              const rId = String((step as { roleId?: unknown }).roleId ?? '')
+              if (sId && !wfMd.includes(sId)) {
+                fail(`${relative(ROOT, wfMdPath)} 未提及 stepId：${sId}`)
+              }
+              if (rId && !wfMd.includes(rId)) {
+                fail(`${relative(ROOT, wfMdPath)} 未提及 roleId：${rId}`)
+              }
+            }
+          }
+        }
+        if (Array.isArray(wfJson.steps)) {
+          for (const step of wfJson.steps) {
+            if (!step || typeof step !== 'object') continue
+            const pRef = typeof (step as { promptRef?: unknown }).promptRef === 'string' ? (step as { promptRef: string }).promptRef : undefined
+            const rRef = typeof (step as { roleRef?: unknown }).roleRef === 'string' ? (step as { roleRef: string }).roleRef : undefined
+            if (pRef) {
+              const abs = join(wfDir, pRef)
+              const realWfDir = realpathSync(wfDir)
+              if (!existsSync(abs) || lstatSync(abs).isSymbolicLink()) {
+                fail(`${relative(ROOT, join(wfDir, 'workflow.json'))} promptRef 指向缺失或符号链接文件：${pRef}`)
+              } else {
+                const realAbs = realpathSync(abs)
+                if (!realAbs.startsWith(`${realWfDir}${sep}`)) {
+                  fail(`${relative(ROOT, join(wfDir, 'workflow.json'))} promptRef 经父目录符号链接越界：${pRef}`)
+                }
+                const txt = read(realAbs)
+                if (txt !== null && Buffer.byteLength(txt, 'utf8') > roleMaxBytes) {
+                  fail(`${relative(ROOT, abs)} 超过 ${roleMaxBytes} 字节上限`)
+                }
+              }
+            }
+            if (rRef) {
+              const primary = join(baseArchRoot, rRef)
+              const fallback = fallbackArchRoot ? join(fallbackArchRoot, rRef) : undefined
+              const abs = existsSync(primary) ? primary : (fallback && existsSync(fallback) ? fallback : null)
+              const allowedRoot = abs === primary ? realpathSync(baseArchRoot) : (fallbackArchRoot ? realpathSync(fallbackArchRoot) : '')
+              if (!abs || lstatSync(abs).isSymbolicLink()) {
+                fail(`${relative(ROOT, join(wfDir, 'workflow.json'))} roleRef 指向缺失或符号链接文件：${rRef}`)
+              } else {
+                const realAbs = realpathSync(abs)
+                if (!allowedRoot || !realAbs.startsWith(`${allowedRoot}${sep}`)) {
+                  fail(`${relative(ROOT, join(wfDir, 'workflow.json'))} roleRef 经父目录符号链接越界：${rRef}`)
+                }
+                const txt = read(realAbs)
+                if (txt !== null && Buffer.byteLength(txt, 'utf8') > roleMaxBytes) {
+                  fail(`${relative(ROOT, abs)} 超过 ${roleMaxBytes} 字节上限`)
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
-  validateWfSubdir(join(archRoot, '_shared', 'workflows'))
 
   if (problems.some((p) => p.includes('未声明的外部模块') || p.includes('client 代码不得引用'))) {
     return
@@ -812,11 +916,13 @@ async function checkArchetypes() {
   let blueprintLoaderMod: typeof import('../packages/dsh-deals-butler/src/engine/blueprint-loader.ts') | null = null
   let dealEconMod: typeof import('../packages/dsh-deals-butler/src/engine/deal-economics-core.ts') | null = null
   let rulesCoreMod: typeof import('../packages/dsh-deals-butler/src/engine/rules-core.ts') | null = null
+  let workflowGateMod: typeof import('../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts') | null = null
   try {
     declarativeEvalMod = await import('../packages/dsh-deals-butler/src/engine/declarative-eval.ts')
     blueprintLoaderMod = await import('../packages/dsh-deals-butler/src/engine/blueprint-loader.ts')
     dealEconMod = await import('../packages/dsh-deals-butler/src/engine/deal-economics-core.ts')
     rulesCoreMod = await import('../packages/dsh-deals-butler/src/engine/rules-core.ts')
+    workflowGateMod = await import('../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts')
   } catch (error) {
     fail(`archetypes 动态加载评估器失败：${error instanceof Error ? error.message : String(error)}`)
     return
@@ -825,6 +931,8 @@ async function checkArchetypes() {
   const { loadArchetypeBlueprints } = blueprintLoaderMod
   const { KERNEL_ALERT_DEFAULTS, evaluateDealEconomics } = dealEconMod
   const { DEFAULT_RULES } = rulesCoreMod
+  const { MAX_ROLE_MD_BYTES, MAX_WORKFLOW_MD_BYTES, validateMultiRoleWorkflowSpec } = workflowGateMod
+  validateWfSubdir(join(archRoot, '_shared', 'workflows'), archRoot, validateMultiRoleWorkflowSpec, MAX_ROLE_MD_BYTES, MAX_WORKFLOW_MD_BYTES)
 
   const expectedSlugs = Object.values(ARCHETYPE_DIR_SLUGS)
   if (expectedSlugs.length !== EXPECTED_ARCHETYPE_SLUGS.length || expectedSlugs.some((s, i) => s !== EXPECTED_ARCHETYPE_SLUGS[i])) {
@@ -848,7 +956,7 @@ async function checkArchetypes() {
       fail(`archetypes/${slug}/ 目录缺失`)
       continue
     }
-    validateWfSubdir(join(slugDir, 'workflows'))
+    validateWfSubdir(join(slugDir, 'workflows'), archRoot, validateMultiRoleWorkflowSpec, MAX_ROLE_MD_BYTES, MAX_WORKFLOW_MD_BYTES)
     const bpObj = jsonFile(join(slugDir, 'blueprint.json'))
     const econObj = jsonFile(join(slugDir, 'economics.json'))
     const expObj = jsonFile(join(slugDir, 'experience.json'))
@@ -982,6 +1090,30 @@ async function checkArchetypes() {
       }
     }
   }
+  const companionArchRoot = join(ROOT, 'packages', 'dsh-deals-companion-template', 'archetypes')
+  if (isDir(companionArchRoot)) {
+    const companionWfIds = new Set<string>()
+    validateWfSubdir(
+      join(companionArchRoot, '_shared', 'workflows'),
+      companionArchRoot,
+      validateMultiRoleWorkflowSpec,
+      MAX_ROLE_MD_BYTES,
+      MAX_WORKFLOW_MD_BYTES,
+      archRoot,
+      companionWfIds,
+    )
+    for (const slug of expectedSlugs) {
+      validateWfSubdir(
+        join(companionArchRoot, slug, 'workflows'),
+        companionArchRoot,
+        validateMultiRoleWorkflowSpec,
+        MAX_ROLE_MD_BYTES,
+        MAX_WORKFLOW_MD_BYTES,
+        archRoot,
+        companionWfIds,
+      )
+    }
+  }
 }
 
 function checkPhase2NativeAndCompanion() {
@@ -1003,7 +1135,10 @@ function checkPhase2NativeAndCompanion() {
           fail(`${rel} 禁止引入外部 zod 依赖（请用鸭子类型 safeParse）`)
         }
         if (
-          (rel.endsWith('/src/engine/action-card-contract.ts') || rel.endsWith('/src/client/deal-command-ui.ts') || rel.endsWith('/src/client/action-card-view.ts'))
+          (rel.endsWith('/src/engine/action-card-contract.ts')
+            || rel.endsWith('/src/engine/workflow-gate-core.ts')
+            || rel.endsWith('/src/client/deal-command-ui.ts')
+            || rel.endsWith('/src/client/action-card-view.ts'))
           && spec.startsWith('node:')
         ) {
           fail(`${rel} 是浏览器安全模块，不得引入 Node 内置模块：${spec}`)

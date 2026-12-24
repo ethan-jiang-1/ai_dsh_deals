@@ -1,4 +1,18 @@
 {
   "archetypeId": "trade-epc",
-  "attach": ["wf-companion-epc-margin-guard"]
+  "attach": ["wf-companion-epc-margin-guard", "wf-companion-med-compliance-audit"],
+  "workflowOverrides": {
+    "wf-trade-compliance-cashflow-audit": {
+      "stepOverrides": {
+        "evidence-collect": {
+          "checkOverrides": {
+            "epc-ev-exit-dealer-auth": {
+              "severity": "blocker",
+              "onFail": "escalate-boss"
+            }
+          }
+        }
+      }
+    }
+  }
 }

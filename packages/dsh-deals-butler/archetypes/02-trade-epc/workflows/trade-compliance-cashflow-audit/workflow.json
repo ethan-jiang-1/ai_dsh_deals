@@ -1,0 +1,301 @@
+{
+  "schemaVersion": "2.0.0",
+  "id": "wf-trade-compliance-cashflow-audit",
+  "title": "贸易资质返点采证与账期风险复核",
+  "stage": "analyze-review",
+  "executor": "dsh-workflow",
+  "summary": "先由本流程专属贸易采证专员核验返点函与原厂授权书，再由账期复核专员排查垫资错配，最后由宿主纯代码算净利并叠加公司条款。",
+  "slashTrigger": "/wf-trade-compliance-cashflow-audit",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "所有子角色仅只读查证；净利、峰值垫资与判定由宿主代码算出，禁止写回业务系统",
+  "applicableArchetypes": ["trade-epc"],
+  "limits": {
+    "maxTotalAgents": 4,
+    "maxConcurrentAgents": 2,
+    "maxRetriesPerStep": 1
+  },
+  "humanApprovalGate": {
+    "requiredBeforeStart": false,
+    "requiredBeforeEscalation": true,
+    "promptZh": "当前贸易集成单触发公司资质或账期红线，请老板拍板是否推进。"
+  },
+  "inputContract": {
+    "requiredKeys": ["archetypeId", "dealId", "tradeEpc"],
+    "qualityNotes": "必须提供上下游金额、返点率、锁约状态及账期天数。"
+  },
+  "outputContract": {
+    "requiredKeys": ["verdict", "netProfitCents", "peakCashOutCents", "clauses", "unknowns", "gateReceipts"],
+    "qualityNotes": "返点函未逐字核验时强制按 rebateLocked=false 核算底线利润。"
+  },
+  "steps": [
+    {
+      "stepId": "evidence-collect",
+      "roleId": "trade-evidence-collector",
+      "titleZh": "资质与返点采证",
+      "titleEn": "Authorization & rebate evidence",
+      "kind": "llm-subagent",
+      "mission": "核查原厂书面返点函、经销授权书与质保金条款，给出逐字原文摘录或缺失清单。",
+      "promptRef": "roles/trade-evidence-collector.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "title", "customer", "tradeEpc", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rebateLockEvidenceFound", "dealerAuthEvidenceFound", "evidenceRefs", "missingDocs"],
+        "properties": {
+          "rebateLockEvidenceFound": { "type": "boolean" },
+          "dealerAuthEvidenceFound": { "type": "boolean" },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } },
+          "riskNotes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "检查贸易核心参数齐全且存在可读报价或原始资料目录。",
+        "checks": [
+          {
+            "id": "epc-ev-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "贸易单据关键字段齐全",
+            "labelEn": "Required trade fields present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["dealId", "tradeEpc.quoteAmountCents", "tradeEpc.bomCostCents"] }
+          },
+          {
+            "id": "epc-ev-entry-sources",
+            "kind": "required-sources",
+            "labelZh": "需存在报价单或原始资料文件",
+            "labelEn": "Quote or raw source required",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "degrade",
+            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验输出结构合规、禁心算，且返点锁约声明必须有逐字核验原文；策略项允许公司升级为缺授权书必报老板。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "epc-ev-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合 DSH 子集契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "epc-ev-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算净利或下最终判定",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "netMarginBps", "peakCashOutCents", "financingCents", "verdict"]
+            }
+          },
+          {
+            "id": "epc-ev-exit-rebate-verified",
+            "kind": "evidence-verified",
+            "labelZh": "返点锁约声明必须具备原文核验",
+            "labelEn": "Rebate lock requires verified excerpt",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "rebateLockEvidenceFound",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          },
+          {
+            "id": "epc-ev-exit-dealer-auth",
+            "kind": "predicate",
+            "labelZh": "原厂经销授权书存在（可按行业收紧为必报老板）",
+            "labelEn": "Dealer authorization letter check",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "when": { "op": "eq", "metric": "step.dealerAuthEvidenceFound", "value": true }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "cashflow-risk-review",
+      "roleId": "cashflow-risk-reviewer",
+      "titleZh": "账期与垫资错配复核",
+      "titleEn": "Payment gap & cashflow review",
+      "kind": "llm-subagent",
+      "mission": "核查上下游付款节点、质保金回收条件与到货验收边界，识别背靠背断层。",
+      "promptRef": "roles/cashflow-risk-reviewer.md",
+      "dependsOn": ["evidence-collect"],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "tradeEpc", "evidence"], "required": true },
+        { "from": "evidence-collect", "select": ["rebateLockEvidenceFound", "dealerAuthEvidenceFound", "missingDocs"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["backToBackAligned", "arrivalAcceptanceOnly", "cashRiskNotes", "evidenceRefs"],
+        "properties": {
+          "backToBackAligned": { "type": "boolean" },
+          "arrivalAcceptanceOnly": { "type": "boolean" },
+          "cashRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "entryGate": {
+        "description": "必须提供上下游账期天数。",
+        "checks": [
+          {
+            "id": "epc-cf-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "上下游账期字段齐全",
+            "labelEn": "Payment day fields present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["tradeEpc.supplierPayDays", "tradeEpc.customerPayDays"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "结构合规且禁心算；背靠背条款声明需附原文核验。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "epc-cf-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合 DSH 子集契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "epc-cf-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算垫资或净利",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "netMarginBps", "peakCashOutCents", "financingCents", "verdict"]
+            }
+          },
+          {
+            "id": "epc-cf-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "背靠背对齐声明须经原文核验",
+            "labelEn": "Back-to-back claim requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "backToBackAligned",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "host-economics-judge",
+      "roleId": "host-economics-gate",
+      "titleZh": "宿主确定性算账与守恒裁判",
+      "titleEn": "Host economics & conservation gate",
+      "kind": "host-deterministic",
+      "hostOperator": "evaluate-deal-with-audit",
+      "mission": "结合采证与账期审校结果（未验返点强翻 false），调用单一算账核输出精确净利、垫资与必谈条款。",
+      "dependsOn": ["evidence-collect", "cashflow-risk-review"],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "tradeEpc"], "required": true },
+        { "from": "evidence-collect", "select": ["rebateLockEvidenceFound", "dealerAuthEvidenceFound", "missingDocs"], "required": true },
+        { "from": "cashflow-risk-review", "select": ["backToBackAligned", "arrivalAcceptanceOnly", "cashRiskNotes"], "required": true }
+      ],
+      "entryGate": {
+        "description": "核对贸易载荷存在。",
+        "checks": [
+          {
+            "id": "epc-judge-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "贸易核算输入齐全",
+            "labelEn": "Trade payload present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block",
+            "params": { "paths": ["tradeEpc.quoteAmountCents", "tradeEpc.bomCostCents"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "强过 4/4 会计守恒与「能接 ⇒ 无必谈条款」不变式。",
+        "checks": [
+          {
+            "id": "epc-judge-conservation",
+            "kind": "accounting-conserved",
+            "labelZh": "4/4 会计守恒",
+            "labelEn": "4/4 accounting conservation",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          },
+          {
+            "id": "epc-judge-verdict-clauses",
+            "kind": "verdict-matches-clauses",
+            "labelZh": "能接必无必谈条款",
+            "labelEn": "Accept verdict implies no required clauses",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          }
+        ]
+      }
+    }
+  ]
+}
