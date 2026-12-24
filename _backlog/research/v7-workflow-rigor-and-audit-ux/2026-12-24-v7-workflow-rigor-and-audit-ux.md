@@ -71,27 +71,30 @@ V7 坚决拒绝「赛博科技感节点连线 / 发光大屏 / 开发者流水�
 
 ---
 
-## 3. DSH `0.3.0-rc.4` 真实接缝审计（零臆造、零改上游）
+## 3. DSH `0.3.0-rc.4` 真实接缝与数据真源审计（零臆造、零改上游）
 
-经实读 DSH `0.3.0-rc.4` 源码（`dsh-client-ui-tool/src/client/contract/slots.ts`、`dsh-client-ui-subagent/src/client/index.ts`、`packages/dsh-deals-butler/src/host/index.ts`），V7 全部交互均**100% 落于官方真实接缝之上**，不需要任何自定义 WebSocket/SSE 或修改 `presets/*.patch.yml`：
+经实读本机 `@deepseek-ai/dsh@0.3.0-rc.4` 源码（`dsh-client-ui-tool/src/client/contract/slots.ts`、`dsh-client-ui-conversation/src/client/contract/records.ts`、`dsh-subagent/lib/types/catalog.d.ts`）与本仓 Host/Client 源码（`workflow-runner.ts`、`blueprint-loader.ts`、`workflow-gate-core.ts`、`cockpit-dock.ts`、`host/index.ts`），V7.2 全部交互均**100% 落于官方真实接缝之上**，零改 `presets/deals.patch.yml`、零改 `~/.dsh`、**静态官方 slot 维持 33 个不变**：
 
-| V7 体验能力 | DSH `0.3.0-rc.4` 真实机制 | V7 落地改动面（全部在插件仓内） |
+| V7.2 体验能力 | DSH `0.3.0-rc.4` 与本仓真实机制（实码核验） | V7.2 落地改动面（全部在插件仓内） |
 |---|---|---|
-| **1. 事中实时核查进度（告别空白加载中）** | `tool.call.toolview` 在 `phase: 'start'` 时收到 `StartedToolCall`（含 `args.workflowId`、`callId`）；同时 `dsh-client-ui-subagent` 与 `ctx.sessions.list` 实时广播父会话的 `projectionsBySession[sid].values.subagentCatalog` 与 `ctx.uiSession.sessionStatus` | ① `phase: 'start'` 先按 `args.workflowId` 从快照 `archetypeProjection` 渲染完整预设关卡骨架；② 订阅 `ctx.sessions.list` + `ctx.uiSession.sessionStatus`，按我们确定性子代理命名 `w{wave+1}-{roleId}-a{attempt}` 实时点亮「正在核查 / 打回重查中 / 已签收」！ |
-| **2. 对话卡直达 V7 决策研判台** | `ToolCallCommonProps.inspect()` 原生支持从任意 `tool.call.toolview` 跳转 `conversation.view`（独立壳即 `deals-session-desk`）并携带 `viewRequest.focus = { kind: 'tool-call', callId }` | 在 `DealsWorkflowAuditToolView` 顶部增加「展开联审卷宗 →」按钮，直接调用 `props.inspect()` |
-| **3. 决策研判台持久呈现联审卷宗 × V6 画布** | `ctx.sessionProjections.register()` 支持会话级有界投影（`wire: { summary: false }`，与 `dealsCanvas` 同构，且 `tool-result-pruner` 不截断 `ToolResultNode.meta`） | 升级 `buildWorkflowAuditMeta` 至 `schemaVersion: 2`（严格 ≤ 8 KiB UTF-8），并新增同构 `dealsAudit` 会话投影（最多保留最近 5 条联审卷宗），与 `dealsCanvas` 在 `deals-session-desk` 中按 `dealId / callId` 无缝合一 |
-| **4. 任意核查印章一键展开原文高亮** | `sidebarRight.openContent('deals-evidence', { evidenceId, file, locator, excerpt, asOf, scope: 'session' })` 与 owner-only `/deals-butler/evidence` 已上线 | 在每一关的出口核验明细与证据印章按钮上直接绑定 `openContent`，外部目录按 `evidenceRouteCompatible` 诚实降级为只读标签 |
-| **5. 事前审单规程蓝图（Tab 3）** | `/deals-butler/snapshot` 已携带 `archetypeProjection`，`deals-config-hub` Tab 3 已有完整双视角结构 | 扩充 `WorkflowSummaryProjection`（携带每关的业务名称、只读资料范围、硬底线/可调规则业务标签与条件分支说明），升级 Tab 3 展示横向会签规程图 |
+| **1. 事中实时核查进度（告别空白加载中）** | ① `tool.call.toolview` 在 `phase: 'start'` 收到 `StartedToolCall`，其载荷为 **`argsRaw: string`**（非预解析对象）；<br>② `workflow-runner.ts` 的 `mintSubagentName()` 实际生成 **`w<seq>-<4hex>-<roleSlug>-a<attempt>`**（≤ 32 字符，带随机 nonce 防重名）；<br>③ 父会话实时广播 `subagentCatalog`（v3 含 `childId`、`childCreatedAt`、`name`）与 `uiSession.sessionStatus` | ① `phase: 'start'` 用 `try { JSON.parse(block.argsRaw) }` 安全提取 `workflowId`，从 `archetypeProjection` 铺开完整关卡骨架；<br>② 订阅 `subagentCatalog`，用精确正则 `/^w(\d+)-[0-9a-f]{4}-([a-z0-9-]+)-a(\d+)$/` 匹配 `roleSlug` 前缀，并按 `childCreatedAt >= callStartedAt` 过滤历史旧调用，实时点亮「核查中 / 打回重查中（`a1`） / 已签收」 |
+| **2. 前台对话卡直达 V7 决策研判台** | `ToolCallCommonProps.inspect()` 原生支持从 `tool.call.toolview` 跳 `conversation.view`（独立壳即 `deals-session-desk`）并带 `viewRequest.focus = { kind: 'tool-call', callId }` | `DealsWorkflowAuditToolView` 顶部加「展开联审卷宗 →」（调 `props.inspect()`），同时保留角落轻链接直达后台工作室 |
+| **3. 决策研判台合一呈现联审卷宗 × V6 画布** | `ctx.sessionProjections.register()` 已有 `dealsCanvas` 同构范式（`wire: { summary: false }`，`tool-result-pruner` 不截断 `ToolResultNode.meta`） | 升级 `buildWorkflowAuditMeta` 至 `schemaVersion: 2`（沿用 `MAX_WORKFLOW_AUDIT_META_BYTES = 16384` / 16 KiB，确定性有序裁剪，向后兼容 v1）；新增同构 `dealsAudit` 会话投影（最多保留最近 5 条联审卷宗），在 `deals-session-desk` 中按 `callId / dealId` 与 `dealsCanvas` 无缝合一 |
+| **4. 任意核查印章一键展开原文高亮** | `sidebarRight.openContent('deals-evidence', { evidenceId, file, locator, excerpt, asOf, scope: 'session' })` 与 owner-only `/deals-butler/evidence` 已上线 | 在每关出门核验与证据印章按钮上直接绑定 `openContent`；外部目录按 `evidenceRouteCompatible` 诚实降级为只读标签 |
+| **5. 前后台物理隔离：独立后台规程工作室** | 独立壳已通过 `cockpit-dock.ts` 动态注册全幅 `main` 面板 `deals-config-hub`（不占静态 33 slot 计数）；左下角 `sidebar.footer.action`（`deals-ledger-dock`）已有门牌直达，顶部已有 `returnFromConfigHub()` 返回前序面板/会话 | **直接升级现有 `deals-config-hub` 为 V7.2 独立后台模式**：深色权威工作室顶栏 + 左上角显眼 `← 返回日常审单`，把 Tab 3 升级为完整 6+1 规程工作室（3 子页 + 可点开岗位检视抽屉）；扩展 `connectorStore.openConfigHub('rules', { archetypeId })` 支持从前台任意单据角落一键直达对应生意类；同步补齐 `shared` 模式降级可读性 |
+| **6. 后台工作室数据真源补全（`buildArchetypeProjection`）** | `workflow-gate-core.ts` 的 `buildWorkflowSummaryProjection()` **已输出** `entryChecks[]`/`exitChecks[]`（含 `lockLevel`/`onFail`）与 `allowedEvidenceScopes[]`，但 `blueprint-loader.ts` 的 `ArchetypeProjectionItem` 尚缺 4 项 | 在 `ArchetypeProjectionItem` 与 `WorkflowSummaryProjection` 中补齐：① `pitfalls[]`；② `workflowSlots`（5 阶段映射）；③ `roleSummaryByStepId`（每步 ≤ 512 B 的纯结构化老板白话职责/必核/禁令摘要，过零黑话门禁，不透传原始 `roles/*.md` 技术标识）；④ 标杆试算基线（优先使用用户真实账本匹配单型，冷启动/无同型单时使用随包只读 `exampleSummary` 轻载荷） |
 
-### 诚实边界（不伪造能力）
-- **实时子进度粒度**：在 `phase: 'start'` 运行期间，DSH 原生 `subagentCatalog` 提供的是每个子角色节点的启动/运行/完成态（以及由命名 `a0`/`a1` 区分的「首轮核查」vs「第 2 次打回重查」）；逐条出口门禁细项与翻锁前后金额对比在 `phase: 'result'` 结算后由 Host 签章落盘展示。
-- **只读边界不变**：即使亮出「触发红线 · 待老板拍板」确认条，按钮动作只允许「确认按实锁底线出评审纪要 / 退回补正话术写入对话草稿框」（复用 `session-desk-view.ts` 既有的 `sendDraftAndReturnToChat`），**绝不**写入 CRM/ERP、**绝不**自动建定时任务。
+### 诚实边界与两项显式授权门（不伪造能力、不暗渡陈仓）
+- **实时子进度粒度**：`phase: 'start'` 期间通过 `subagentCatalog` 实时展示各子角色启动/运行/重查（`a1`）/完成状态；逐条出口门禁与翻锁前后金额对比在 `phase: 'result'` 结算后由 Host 确定性落盘展示。
+- **`auditDelta` 真实触发原则（零假对比）**：Host 只在**上游门禁真实翻落至少 1 个锁约/返点位**（`downgradedPaths.length > 0` 或白名单强制解锁导致锁位变化）时，用**未翻锁前的原始申报 `dealInput`** 与 **翻锁后的终审结果**双跑纯 BigInt 内核产出 `auditDelta`；若申报本身未宣称锁约或无翻锁，不伪造对比带。
+- **决策 A（只读边界 vs 后台一键保存）**：按硬约束 2（「本地写入只有 `deals_snapshot` → `快照/`」），V7 Wave 1–4 **默认严守只读边界**——后台工作室提供完整交互试调、0ms 实算影响预览与真实增量 `economics/experience/workflows.override.json` 一键复制/下载（明确告知落盘目录 `<dataDir>/定制叠加/archetypes/<slug>/` 与点「重新读取」生效）；是否增开**「仅限写 `<dataDir>/定制叠加/` 白名单目录的 owner-only 页面一键保存」**保留为独立可选授权项（需用户明确批准微调硬约束 2 后单列实施）。
+- **决策 B（其余 4 类生意的多角色流水线）**：V7 Wave 1–4 优先完成全部 6+1 类生意的前后台双模式 UX 闭环（`02`/`06a` 展完整多岗联审，`01`/`03`/`04`/`05`/`06b` 统一展示真实 5 阶段轻流程与专属纯公式核价，前台 `deals_analyze_deal` 与 `deals_audit_workflow` 共享统一角落入口与研判台）；为 `01`/`03`/`04`/`05` 新建 4 条专属 v2 多角色 `workflow.json` + `roles/*.md` 可按需单列后续扩展卡，不阻塞 V7 界面交付。
 
 ---
 
-## 4. `workflow-audit` `schemaVersion: 2` 有界元数据结构草案（≤ 8 KiB）
+## 4. `workflow-audit` `schemaVersion: 2` 有界元数据结构与裁剪合同（≤ 16 KiB）
 
-为在不突破 8 KiB 预算前提下支撑全部 V7 体验，建议后续落地时将 `buildWorkflowAuditMeta` 升级为 `schemaVersion: 2`（向后兼容 v1 降级渲染）：
+沿用真实 `workflow-runner.ts` 中的 `MAX_WORKFLOW_AUDIT_META_BYTES = 16384`（16 KiB，与现有 `deals_audit_workflow` 合同一致），升级 `buildWorkflowAuditMeta` 至 `schemaVersion: 2`（`toolview.ts` 同时向后兼容 `schemaVersion: 1` 旧会话历史记录）。超预算时按确定性顺序裁剪：**① `steps[].checks[].detailZh/En` → ② `steps[].retryStory` → ③ `evidenceChips` 尾部 → ④ `steps` 尾部 → ⑤ 最小摘要兜底**，确保绝不越界且不丢核心 `verdict` / `gateSummary` / `auditDelta`：
 
 ```ts
 interface WorkflowAuditMetaV2 {
@@ -103,17 +106,19 @@ interface WorkflowAuditMetaV2 {
   readonly dealId: string
   readonly dealTitle: string
   readonly archetypeId: DealArchetypeId
-  readonly mode: 'run' | 'dry-run'
+  readonly mode: 'live' | 'dry-run'
   readonly status: WorkflowRunStatus
   readonly verdict: DealVerdict
   readonly asOf: string
+  readonly quarter: string
   readonly ledgerSignature: string
   readonly evidenceRouteCompatible: boolean
   readonly headline: string
   readonly humanApprovalNeeded: boolean
-  /** 反自欺核验前后对照（仅当核验触发翻锁/降级且有实算差异时存在） */
+  /** 仅当上游核验真实翻落锁约/返点位时由 Host 双跑纯 BigInt 内核产出（零臆造） */
   readonly auditDelta?: {
     readonly preAuditLabelZh: string
+    readonly preAuditLabelEn: string
     readonly preAuditNetProfitCents: number | null
     readonly preAuditPrimaryBps: number | null
     readonly preAuditVerdict: DealVerdict
@@ -123,14 +128,17 @@ interface WorkflowAuditMetaV2 {
     readonly preventedOverstatementCents: number | null
     readonly flippedCount: number
     readonly summaryZh: string
+    readonly summaryEn: string
   }
   /** 入口拦停时的业务补料问题（clarified 态） */
   readonly clarifyQuestions?: readonly {
     readonly field: string
     readonly questionZh: string
+    readonly questionEn: string
     readonly impactZh: string
+    readonly impactEn: string
   }[]
-  /** 按波次组织的关口回执（每条含精简核验项，超 8 KiB 时按明细→证据→角色顺序有界裁剪） */
+  /** 按波次组织的关口回执（EN/ZH 双语标题与校验标签，解决旧 v1 EN 模式透传中文局限） */
   readonly steps: readonly {
     readonly stepId: string
     readonly roleId: string
@@ -138,10 +146,11 @@ interface WorkflowAuditMetaV2 {
     readonly titleEn: string
     readonly kind: 'llm-subagent' | 'host-deterministic'
     readonly wave: number
-    readonly status: 'completed' | 'retried-passed' | 'degraded' | 'escalated' | 'clarified' | 'blocked' | 'skipped' | 'error'
+    readonly status: 'completed' | 'retried-passed' | 'degraded' | 'escalated' | 'clarified' | 'blocked' | 'skipped' | 'aborted' | 'error'
     readonly attempts: number
     readonly evidenceScopes?: readonly string[]
     readonly skipReasonZh?: string
+    readonly skipReasonEn?: string
     readonly retryStory?: {
       readonly firstFailReasonZh: string
       readonly retryActionZh: string
@@ -153,7 +162,7 @@ interface WorkflowAuditMetaV2 {
       readonly labelZh: string
       readonly labelEn: string
       readonly lockLevel: 'invariant' | 'policy'
-      readonly action: 'pass' | 'retry' | 'downgrade-unverified' | 'escalate-boss' | 'clarify' | 'block'
+      readonly action: 'pass' | 'retry' | 'downgrade-unverified' | 'escalate-boss' | 'clarify' | 'block' | 'degrade'
       readonly detailZh?: string
     }[]
   }[]
@@ -215,10 +224,14 @@ interface WorkflowAuditMetaV2 {
 
 ---
 
-## 7. 建议后续分期落地路线（待用户审阅拍板后再开 Issue 卡）
+## 7. 步步为营 5-Wave 全量落地计划（已转为 `待落地` Issue 卡）
 
-| 期次 | 范围 | 预计改动面 | 风险等级 |
+本研究已按 2026-12-24 Repo Owner 统一拍板（不再人为拆分可选 A/B，一次性做到极致）升级为可执行 5-Wave Issue 卡：[V7.2 双模式联审会签与规程工作室](../../issues/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)（`待落地`，每波先红后绿、独立门禁验收，零改 `presets/deals.patch.yml`、静态 slot 维持 33 不变、业务数据与 AI 工具永远只读）：
+
+| 波次 | 范围 | 预计改动面 | 核心验收门 |
 |---|---|---|---|
-| **V7-Phase 1（联审元数据与会话会签单）** | 升级 `buildWorkflowAuditMeta` 至 `schemaVersion: 2`（≤ 8 KiB，含关口回执、打回复盘、反自欺 `auditDelta` 与缺料 `clarifyQuestions`）；升级 `DealsWorkflowAuditToolView` 实现 V7 波次会签单、`phase: 'start'` 骨架 + `subagentCatalog` 实时点亮、单关核验展开与 `inspect()` 跳转 | `workflow-runner.ts`、`toolview.ts`、`styles.ts`、`locales.ts`、`tests/` | 低（零 preset 改动、向后兼容 v1） |
-| **V7-Phase 2（V7 决策研判台联审卷宗 × V6 画布合一）** | 注册 `dealsAudit` 会话投影（`wire: { summary: false }`）；在 `deals-session-desk` 融合「反自欺对比带 + 全量会签流水线 + V6 实时试算画布 + 右栏原文联动」 | `host/index.ts`、`workflow-audit-core.ts`、`session-desk-view.ts`、`tests/` | 低—中（完全复用 `dealsCanvas` 同构模式） |
-| **V7-Phase 3（Tab 3 审单规程蓝图升级）** | 扩展 `WorkflowSummaryProjection` 输出每关业务标签/锁级别/资料边界；升级 `archetype-hub-view.ts` 老板白话审单规程图与策略预览 | `blueprint-loader.ts`、`archetype-hub-view.ts`、`tests/` | 低（纯只读投影与配置导出） |
+| **Wave 1（全 6 类生意 v2 多角色齐平）** | 为 `01` / `03` / `04` / `05` 补齐局部性优先 v2 `workflow.json` + `WORKFLOW.md` + `roles/*.md`（连同 `02` / `06a` 共 6 类齐平，`06b` 保持澄清分诊）；扩展 `evaluate-deal-with-audit` 实装全部 6 类真实翻锁与 `flippedLocks[]` | `archetypes/`、`workflow-gate-core.ts`、`tests/` | `pnpm wf:check --companion`（7/7 `self-contained`）+ 发动机契约测试全绿 |
+| **Wave 2（联审数据底座 + 老板安全保存/回退通道）** | 新增浏览器安全 `workflow-audit-core.ts`（零 `node:*`/零 `zod`）；升级 `buildWorkflowAuditMeta` 至 `schemaVersion: 2`（≤ 16 KiB 五级裁剪 + 真实翻锁 `auditDelta`）；注册 Host `dealsAudit` 投影；扩展 `buildArchetypeProjection`；新增 `archetype-override-store.ts` 与 owner-only 同源防 CSRF `POST /deals-butler/archetype-override` & `/reset`（原子写盘 + `.history/` 有界 10 份回退 + 禁放宽 `invariant`）；落 Agent Note | `workflow-audit-core.ts`、`archetype-override-store.ts`、`workflow-runner.ts`、`blueprint-loader.ts`、`declarative-eval.ts`、`host/index.ts`、`notes/`、`AGENTS.md`、`tests/` | 单测先红后绿、16 KiB 裁剪压测、安全负向矩阵、`pnpm notes:verify`、0 新增 `any` |
+| **Wave 3（前台纯净跑单：会签单 × 研判台）** | 升级 `DealsWorkflowAuditToolView`（v2 渲染 + v1 兼容、`phase: 'start'` `argsRaw` 骨架 + `subagentCatalog` 正则与时间戳过滤实时点亮、单关手风琴、`inspect()` 直达、角落 `调整本类规矩 ↗`）；升级 `deals-session-desk` 合一呈现 `dealsAudit` × `dealsCanvas` 反自欺对比带与实时 BigInt 谈判画布（零配置噪音） | `toolview.ts`、`session-desk-view.ts`、`locales.ts`、`styles.ts`、`tests/client/` | 前台零配置控件泄露断言、v1/v2 兼容单测、EN 零中文、老板零黑话、390px/1440px 零溢出 |
+| **Wave 4（后台独立规程工作室：一键保存 & 回退）** | 复用独立壳动态 `main` 面板 `deals-config-hub`（静态 slot 保持 33），升级为深色模式顶栏 + `← 返回日常审单` 物理隔离态；Tab 3 升级为 6+1 规程工作室（3 子页 + 全 6 类可点开岗位检视抽屉 + 全 7 类阈值/策略试调 + 标杆单 0ms 影响对照 + **一键保存生效 & 撤销/恢复出厂默认** + 折叠顾问导出）；支持 `openConfigHub('rules', undefined, archetypeId)` 直达并修补 `shared` 模式降级可读性 | `config-hub-view.ts`、`archetype-hub-view.ts`、`connector-model.ts`、`customization-view.ts`、`cockpit-dock.ts`、`locales.ts`、`styles.ts`、`tests/client/` | 静态 slot=33 守恒、前后台物理隔离断言、保存/撤销/恢复交互与导出 JSON 真过校验 |
+| **Wave 5（永久门禁、实机探针、破壁审查与归档）** | 固化 `WORKFLOW_BOSS_BANNED_JARGON`（21+17 词）；升级 `probe:page`（拷入临时目录实测前后台隔离、点击详情、保存→重载→撤销恢复、0 溢出）；跑通 `pnpm check:full` 与全部探针；独立只读对抗审查修净全部 P0/P1；落 Agent Note、刷新 `current-verification.json` 并归档 | `checks/`、`probes/`、`docs/`、`notes/`、`tests/` | 独立对抗审查 `0 P0 / 0 P1` + 全套门禁绿灯 |

@@ -5,7 +5,7 @@ opened: 2026-12-24
 
 # V7 联审严密感与会签体验升级（v7-workflow-rigor-and-audit-ux）：让不懂 AI 但懂业务的老板一眼看懂「规矩严密、关关核查、数数有据」
 
-> 状态：调研中 ｜ 问题：多角色显性工作流、双门禁与局部性优先架构已落地，如何在零 AI/开发黑话前提下，把 V7 视觉与交互体验升级到让老板一眼感受到「规矩严密、关关核查、数数有据」？ ｜ 消费者：用户发起的 V7 界面 UI/UX 深度思考与底站评审（衔接 [显性多角色工作流 Note](../../../notes/implemented/architecture/2026-12-24-explicit-multi-role-workflows-and-gates.md) 与 [V6 自适应呈现引擎](../../_archived/research/v6-dynamic-presentation-engine/README.md)） ｜ 产出的卡：— ｜ 结论：—
+> 状态：调研中 ｜ 问题：多角色显性工作流、双门禁与局部性优先架构已落地，如何在零 AI/开发黑话与前台零配置噪音前提下，把 V7.2 界面拆分为「前台纯净跑单 ⇄ 后台独立规程工作室」双模式并 100% 对齐 DSH 0.3.0-rc.4 真实接缝？ ｜ 消费者：[V7.2 双模式联审会签与规程工作室](../../issues/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)（`待落地`） ｜ 产出的卡：[V7.2 双模式联审会签与规程工作室](../../issues/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md) ｜ 结论：已对齐 DSH 0.3.0-rc.4 实码接缝与双模式架构并升格为 4-Wave `待落地` Issue 卡（待授权开工后随卡收口归档）
 
 ## 界面版本演进谱系（V1 → V7）
 
