@@ -1,0 +1,301 @@
+{
+  "schemaVersion": "2.0.0",
+  "id": "wf-tm-utilization-rate-audit",
+  "title": "按人月费率结算与闲置垫薪联审",
+  "stage": "analyze-review",
+  "executor": "dsh-workflow",
+  "summary": "并行由费率结算审校员核验角色单价与是否暗藏免费封顶、闲置垫薪复核员核查空档损耗与结算周期，最后由宿主纯代码核算综合人月毛利。",
+  "slashTrigger": "/wf-tm-utilization-rate-audit",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "所有子角色仅只读查证；综合人月毛利率、工资垫资与判定由宿主代码算出，禁止写回业务系统",
+  "applicableArchetypes": ["time-material"],
+  "limits": {
+    "maxTotalAgents": 4,
+    "maxConcurrentAgents": 2,
+    "maxRetriesPerStep": 1
+  },
+  "humanApprovalGate": {
+    "requiredBeforeStart": false,
+    "requiredBeforeEscalation": true,
+    "promptZh": "当前按人月驻场单触发免费封顶、长结算垫薪或毛利红线，请老板拍板是否推进。"
+  },
+  "inputContract": {
+    "requiredKeys": ["archetypeId", "dealId", "timeMaterial.roles"],
+    "qualityNotes": "必须提供各角色人月单价与成本、空档率、结算周期天数及是否免费封顶条款。"
+  },
+  "outputContract": {
+    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "qualityNotes": "若查出免费封顶或未核验到按实工时结算原文，强制按 overtimeCappedFree=true 触发必谈条款。"
+  },
+  "steps": [
+    {
+      "stepId": "rate-settlement-audit",
+      "roleId": "tm-rate-settlement-auditor",
+      "titleZh": "人月单价与封顶条款审校",
+      "titleEn": "Rate card & cap clause audit",
+      "kind": "llm-subagent",
+      "mission": "核查角色单价阶梯、月度工时确认单触发开票规则，排查是否暗藏「总价封顶/免费加班」陷阱。",
+      "promptRef": "roles/tm-rate-settlement-auditor.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "title", "customer", "timeMaterial", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rateSettlementVerified", "freeCapTrapFound", "evidenceRefs", "missingDocs"],
+        "properties": {
+          "rateSettlementVerified": { "type": "boolean" },
+          "freeCapTrapFound": { "type": "boolean" },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } },
+          "riskNotes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对驻场角色清单齐全。",
+        "checks": [
+          {
+            "id": "tm-rate-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "驻场角色单价与成本清单齐全",
+            "labelEn": "Staffing roles list present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["dealId", "timeMaterial.roles"], "minArrayLength": 1 }
+          },
+          {
+            "id": "tm-rate-entry-sources",
+            "kind": "required-sources",
+            "labelZh": "需存在报价单或原始资料文件",
+            "labelEn": "Quote or raw source present",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "degrade",
+            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验结构合规、禁心算，且按实工时结算声明须附逐字核验原文。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "tm-rate-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "tm-rate-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算人月毛利或垫资",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "peakCashOutCents", "verdict"]
+            }
+          },
+          {
+            "id": "tm-rate-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "按实工时结算声明须具备逐字核验原文",
+            "labelEn": "Time-based settlement requires verified excerpt",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "rateSettlementVerified",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          },
+          {
+            "id": "tm-rate-exit-no-free-cap",
+            "kind": "predicate",
+            "labelZh": "合同未暗藏免费加班或总工时封顶条款（可按公司规矩收紧为必报老板）",
+            "labelEn": "No hidden free overtime cap clause",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "when": { "op": "eq", "metric": "step.freeCapTrapFound", "value": false }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "bench-payroll-review",
+      "roleId": "tm-bench-risk-reviewer",
+      "titleZh": "闲置损耗与结算垫薪复核",
+      "titleEn": "Bench idle & payroll cycle review",
+      "kind": "llm-subagent",
+      "mission": "核查人员空档闲置风险、替换交接缓冲期约定与工时确认到回款之间的垫薪天数。",
+      "promptRef": "roles/tm-bench-risk-reviewer.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "timeMaterial", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["timesheetCutoffClear", "handoverBufferDocumented", "benchRiskNotes", "evidenceRefs"],
+        "properties": {
+          "timesheetCutoffClear": { "type": "boolean" },
+          "handoverBufferDocumented": { "type": "boolean" },
+          "benchRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对结算周期天数齐全。",
+        "checks": [
+          {
+            "id": "tm-bench-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "结算账期与闲置率字段齐全",
+            "labelEn": "Billing cycle and idle rate present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["timeMaterial.billingCycleDays", "timeMaterial.idleRateBps"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验结构合规且禁心算；工时确认截止日声明须附原文。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "tm-bench-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "tm-bench-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算薪资垫资或毛利率",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "peakCashOutCents", "verdict"]
+            }
+          },
+          {
+            "id": "tm-bench-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "工时确认开票日明确声明须经原文核验",
+            "labelEn": "Timesheet cutoff claim requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "timesheetCutoffClear",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "host-economics-judge",
+      "roleId": "host-economics-gate",
+      "titleZh": "宿主确定性算账与守恒裁判",
+      "titleEn": "Host economics & conservation gate",
+      "kind": "host-deterministic",
+      "hostOperator": "evaluate-deal-with-audit",
+      "mission": "结合单价封顶排查与闲置垫薪复核（查出封顶或未验按实结算强翻 overtimeCappedFree=true），纯 BigInt 核算综合人月毛利。",
+      "dependsOn": ["rate-settlement-audit", "bench-payroll-review"],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "timeMaterial"], "required": true },
+        { "from": "rate-settlement-audit", "select": ["rateSettlementVerified", "freeCapTrapFound", "missingDocs"], "required": true },
+        { "from": "bench-payroll-review", "select": ["timesheetCutoffClear", "handoverBufferDocumented", "benchRiskNotes"], "required": true }
+      ],
+      "entryGate": {
+        "description": "核对驻场载荷存在。",
+        "checks": [
+          {
+            "id": "tm-judge-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "按人月核算输入齐全",
+            "labelEn": "T&M payload present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block",
+            "params": { "paths": ["timeMaterial.roles"], "minArrayLength": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "强过 4/4 会计守恒与「能接 ⇒ 无必谈条款」不变式。",
+        "checks": [
+          {
+            "id": "tm-judge-conservation",
+            "kind": "accounting-conserved",
+            "labelZh": "4/4 会计守恒",
+            "labelEn": "4/4 accounting conservation",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          },
+          {
+            "id": "tm-judge-verdict-clauses",
+            "kind": "verdict-matches-clauses",
+            "labelZh": "能接必无必谈条款",
+            "labelEn": "Accept verdict implies no required clauses",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,25 +1,41 @@
 /**
- * Dual-perspective Archetype Blueprints & Workflow Hub for `deals-config-hub` Tab 3.
+ * Dual-perspective V7.2 Archetype Charter Studio for `deals-config-hub` Tab 3.
  *
- * - Default boss view: 100% business language (passes 21-term BOSS_BANNED_JARGON
- *   and EN zero-CJK gates; no file extensions, technical jargon, or auto-schedule).
+ * - Default boss view: 100% business language (passes 21+17-term
+ *   `WORKFLOW_BOSS_BANNED_JARGON` and EN zero-CJK gates; no file extensions,
+ *   technical jargon, or auto-schedule).
+ * - 3 clean sub-tabs:
+ *   1. `flow`: full multi-role round graph for all 6 core archetypes (or triage
+ *      checklist for `06b`), with EVERY step card clickable to open the live
+ *      checkpoint detail inspector + `05` 4-tier MOQ stress sweep.
+ *   2. `formula`: calculation logic, company cost adjusters, required proofs,
+ *      common pitfalls, and active clause guardrails.
+ *   3. `customize`: threshold sliders, clause toggles, policy check escalation
+ *      toggles (hard floors locked immutable), 0ms real BigInt benchmark deal
+ *      impact preview, live owner Save / Undo / Reset via same-origin Host POST.
  * - Collapsed consultant drawer: directory paths + incremental `*.override.json`
- *   export powered by `buildArchetypeOverrideFiles()`.
+ *   export powered by `buildArchetypeOverrideFiles()` & `buildWorkflowOverrideJson()`.
  *
- * Zero top-level React import (factory receives `(React, ui)`), zero `any`.
+ * Zero top-level React import (factory receives `(React, ui)`), zero explicit `any`.
  */
 import { formatCentsBig } from '../engine/quote-core.ts'
 import {
   ARCHETYPE_THRESHOLD_LIMITS,
   buildArchetypeOverrideFiles,
+  evaluateDealWithBlueprint,
+  runMoqStressSweep,
   type ArchetypeProjection,
   type ArchetypeProjectionItem,
+  type DealArchetypeBlueprintRecord,
   type ThresholdRange,
-  type WorkflowSpec,
+  type WorkflowProjectionItem,
   type WorkflowStageId,
-  type WorkflowStageSpec,
 } from '../engine/declarative-eval.ts'
-import { buildWorkflowOverrideJson } from '../engine/workflow-gate-core.ts'
+import {
+  buildWorkflowOverrideJson,
+  type WorkflowOverrideEntry,
+} from '../engine/workflow-gate-core.ts'
+import { formatEvidenceScopeLabel } from './helpers.ts'
 
 interface TranslateFn {
   (key: string): string
@@ -33,8 +49,12 @@ interface UiKit {
 
 interface ReactLike {
   readonly useState: <T>(init: T | (() => T)) => [T, (next: T | ((prev: T) => T)) => void]
+  readonly useEffect?: (fn: () => void | (() => void), deps: readonly unknown[]) => void
   readonly useMemo?: <T>(fn: () => T, deps: readonly unknown[]) => T
+  readonly useRef?: <T>(init: T) => { current: T }
 }
+
+type StudioSubtab = 'flow' | 'formula' | 'customize'
 
 const STAGE_LABEL_EN: Readonly<Record<WorkflowStageId, string>> = Object.freeze({
   'intake-clarify': 'Intake & Clarify',
@@ -47,8 +67,37 @@ const STAGE_LABEL_EN: Readonly<Record<WorkflowStageId, string>> = Object.freeze(
 const EXECUTOR_LABELS: Readonly<Record<string, { readonly zh: string; readonly en: string; readonly tone: string }>> = Object.freeze({
   'guided-sop': { zh: '分步引导', en: 'Guided Steps', tone: 'brand' },
   'host-pipeline': { zh: '确定性测算', en: 'Auto Calculation', tone: 'success' },
-  'dsh-workflow': { zh: '编排流程', en: 'Workflow Run', tone: 'neutral' },
+  'dsh-workflow': { zh: '编排流程', en: 'Review Run', tone: 'neutral' },
   'schedule-template': { zh: '提醒模板（须确认）', en: 'Reminder Template (Manual)', tone: 'warn' },
+})
+
+const ARCH_CLAUSES_EN_SUMMARY: Readonly<Record<string, string>> = Object.freeze({
+  'fixed.payment': 'Raise upfront payment ratio before kickoff',
+  'fixed.scope': 'Document delivery boundaries in writing',
+  'fixed.warranty': 'Cap free warranty to standard period',
+  'fixed.terms': 'Shorten collection and funding days',
+  'fixed.price': 'Raise quote to reach target margin',
+  'trade.rebateLock': 'Require stamped written vendor rebate letter',
+  'trade.backToBack': 'Align customer and supplier payment dates',
+  'trade.arrivalAccept': 'Tie payment to arrival rather than final sign-off',
+  'trade.cashCap': 'Stay within peak cash advance cap',
+  'saas.lockMultiYear': 'Lock non-cancellable multi-year term',
+  'saas.onboardingFee': 'Charge upfront fee covering launch cost',
+  'saas.annualPrepay': 'Switch to annual prepay to remove funding gap',
+  'saas.discountCap': 'Cap first-year discount and preserve renewal price',
+  'tm.removeFreeCap': 'Remove free overtime or capped-hour clause',
+  'tm.monthlyTimesheet': 'Confirm timesheets monthly to trigger invoicing',
+  'tm.handoverBuffer': 'Charge overlap period during staff replacement',
+  'mfg.bindMoq': 'Lock binding minimum order volume',
+  'mfg.bindMoqUnreachable': 'Reprice tooling or unit cost above break-even',
+  'mfg.nreUpfront': 'Collect upfront share of tooling and R&D cost',
+  'mfg.yieldStandard': 'Agree on yield sampling and scrap sharing',
+  'comp.splitContracts': 'Separate unlocked sub-packages into independent terms',
+  'comp.noCrossSubsidy': 'Forbid hiding low-margin scope inside high-margin items',
+  'comp.slaBoundary': 'Exclude free custom work from annual support',
+  'general.fundingCap': 'Cap maximum upfront cash exposure',
+  'general.reconciliationBasis': 'Define one auditable settlement metric',
+  'general.stopLossExit': 'Include stop-loss exit clause',
 })
 
 function formatThresholdValue(value: number, unit: ThresholdRange['unit'], isEn: boolean): string {
@@ -58,10 +107,26 @@ function formatThresholdValue(value: number, unit: ThresholdRange['unit'], isEn:
   }
   if (unit === 'days') return `${value} ${isEn ? 'd' : '天'}`
   if (unit === 'years') return `${value} ${isEn ? 'yr' : '年'}`
-  if (unit === 'cents') {
-    return formatCentsBig(BigInt(value))
-  }
+  if (unit === 'cents') return formatCentsBig(BigInt(value))
   return String(value)
+}
+
+function formatPrimaryMetricBig(val: bigint | null, unit: 'bps' | 'tenths-month', isEn: boolean): string {
+  if (val === null) return '—'
+  const neg = val < 0n
+  const abs = neg ? -val : val
+  if (unit === 'tenths-month') {
+    return `${neg ? '-' : ''}${abs / 10n}.${abs % 10n} ${isEn ? 'mo' : '个月'}`
+  }
+  return `${neg ? '-' : ''}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}%`
+}
+
+function verdictLabelOf(raw: string, t: TranslateFn): string {
+  if (raw === '能接') return t('verdict.accept')
+  if (raw === '有条件接') return t('verdict.conditional')
+  if (raw === '不能接') return t('verdict.reject')
+  if (raw === '待核实') return t('health.unverified')
+  return raw
 }
 
 function downloadTextFile(fileName: string, content: string): void {
@@ -77,73 +142,295 @@ function downloadTextFile(fileName: string, content: string): void {
   URL.revokeObjectURL(url)
 }
 
+function toEvalBlueprintRecord(
+  item: ArchetypeProjectionItem,
+  thresholds: Readonly<Record<string, number>>,
+  disabledClauseIds: readonly string[],
+): DealArchetypeBlueprintRecord {
+  return {
+    id: item.id,
+    slug: item.slug,
+    code: item.code,
+    nameZh: item.nameZh,
+    nameEn: item.nameEn,
+    summaryZh: item.summaryZh,
+    summaryEn: item.summaryEn,
+    examplesZh: item.examplesZh,
+    examplesEn: item.examplesEn,
+    isFallback: item.isFallback,
+    origin: item.customized ? 'company-config' : 'builtin',
+    primaryMetricLabelZh: item.primaryMetricLabelZh,
+    primaryMetricLabelEn: item.primaryMetricLabelEn,
+    primaryMetricUnit: item.primaryMetricUnit,
+    primaryDirection: item.primaryDirection,
+    signatureSignals: [],
+    antiSignals: [],
+    requiredSources: [],
+    formulaSteps: item.formulaSteps,
+    parameterCatalog: [],
+    defaultThresholds: item.defaultThresholds,
+    thresholds,
+    overriddenThresholdKeys: Object.keys(thresholds).filter((k) => thresholds[k] !== item.defaultThresholds[k]),
+    costAdjusters: item.costAdjusters,
+    clauseRules: item.clauseRules,
+    disabledClauseIds,
+    clarificationCards: item.clarificationCards,
+    requiredEvidences: item.requiredEvidences,
+    pitfalls: item.pitfalls,
+    defaultWorkflowIds: item.defaultWorkflowIds,
+    attachedWorkflowIds: item.attachedWorkflowIds,
+    skillMarkdown: '',
+    examples: [],
+  }
+}
+
 export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
   const { h, Badge, Icon } = ui
   const { useState } = React
+  const useEffect = React.useEffect ?? (() => {})
   const useMemo = React.useMemo ?? (<T,>(fn: () => T) => fn())
+  const useRef = React.useRef ?? (<T,>(init: T) => ({ current: init }))
 
-  return function ArchetypeHubView(props: { readonly t: TranslateFn; readonly projection: ArchetypeProjection }) {
-    const { t, projection } = props
+  return function ArchetypeHubView(props: {
+    readonly t: TranslateFn
+    readonly projection: ArchetypeProjection
+    readonly selectedArchetypeId?: string | null
+    readonly onSelectArchetype?: (id: string) => void
+    readonly onReturnToFrontDesk?: () => void
+    readonly onArchetypesUpdated?: (nextArchetypes: unknown, nextSignature?: string) => void
+    readonly canPersistOverrides?: boolean
+  }) {
+    const {
+      t,
+      projection,
+      selectedArchetypeId,
+      onSelectArchetype,
+      onReturnToFrontDesk,
+      onArchetypesUpdated,
+      canPersistOverrides = true,
+    } = props
     const isEn = t('archLocale') === 'en'
     const blueprints = Array.isArray(projection?.blueprints) ? projection.blueprints : []
     const stages = Array.isArray(projection?.stages) ? projection.stages : []
     const workflows = Array.isArray(projection?.workflows) ? projection.workflows : []
-    const [selectedId, setSelectedId] = useState<string>(blueprints[0]?.id ?? 'fixed-delivery')
+    const initialId = (selectedArchetypeId && blueprints.some((b) => b.id === selectedArchetypeId))
+      ? selectedArchetypeId
+      : (blueprints[0]?.id ?? 'fixed-delivery')
+    const [selectedId, setSelectedId] = useState<string>(initialId)
+    const [subtab, setSubtab] = useState<StudioSubtab>('flow')
+    const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null)
     const [draftTexts, setDraftTexts] = useState<Record<string, Record<string, string>>>({})
+    const [draftDisabledClauses, setDraftDisabledClauses] = useState<Record<string, readonly string[]>>({})
+    const [draftPolicyActions, setDraftPolicyActions] = useState<Record<string, Record<string, 'downgrade-unverified' | 'escalate-boss'>>>({})
     const [copyState, setCopyState] = useState<string | null>(null)
+    const [persistState, setPersistState] = useState<{
+      readonly busy: boolean
+      readonly kind: 'idle' | 'saved' | 'reset' | 'error'
+      readonly message: string
+    }>({ busy: false, kind: 'idle', message: '' })
+
+    const requestSeqRef = useRef(0)
+    const selectedIdRef = useRef(selectedId)
+
+    useEffect(() => {
+      if (selectedArchetypeId && blueprints.some((b) => b.id === selectedArchetypeId) && selectedArchetypeId !== selectedId) {
+        setSelectedId(selectedArchetypeId)
+        setSelectedStepKey(null)
+        setPersistState({ busy: false, kind: 'idle', message: '' })
+      }
+    }, [selectedArchetypeId, blueprints.length])
 
     const selected: ArchetypeProjectionItem | undefined = useMemo(
       () => blueprints.find((b) => b.id === selectedId) ?? blueprints[0],
       [blueprints, selectedId],
     )
+    selectedIdRef.current = selected?.id ?? selectedId
 
-    if (!selected) return null
-
-    const limits = ARCHETYPE_THRESHOLD_LIMITS[selected.id] ?? {}
-    const draftTextForSelected = draftTexts[selected.id] ?? {}
-    const parsedDraftThresholds: Record<string, number> = {}
-    for (const [k, raw] of Object.entries(draftTextForSelected)) {
-      const range = limits[k]
-      if (!range) continue
-      if (/^-?\d+$/.test(raw.trim())) {
-        const n = Number(raw.trim())
-        if (Number.isSafeInteger(n) && n >= range.min && n <= range.max) parsedDraftThresholds[k] = n
-      }
-    }
-    const effectiveThresholds: Record<string, number> = {
-      ...selected.thresholds,
-      ...parsedDraftThresholds,
-    }
-    const wfById = new Map<string, Omit<WorkflowSpec, 'skillMarkdown' | 'workflowMarkdown' | 'roleMarkdownById' | 'v2'>>(
-      workflows.map((wf) => [wf.id, wf]),
+    const limits = useMemo(
+      () => (selected ? (ARCHETYPE_THRESHOLD_LIMITS[selected.id] ?? {}) : {}),
+      [selected],
     )
-    const attachedSet = new Set(selected.attachedWorkflowIds)
-    const hasDraftEdits = Object.keys(draftTextForSelected).length > 0
-    const v2WorkflowsAll = workflows.filter((wf) => wf.v2Summary !== undefined)
-    const attachedV2Workflows = v2WorkflowsAll.filter((wf) => attachedSet.has(wf.id))
-    const v2WorkflowsForDrawer = attachedV2Workflows.length > 0
-      ? attachedV2Workflows
-      : v2WorkflowsAll
+    const draftTextForSelected: Readonly<Record<string, string>> = useMemo(
+      () => (selected ? (draftTexts[selected.id] ?? {}) : {}),
+      [selected, draftTexts],
+    )
+    const { parsedDraftThresholds, invalidThresholdKeys } = useMemo(() => {
+      const parsed: Record<string, number> = {}
+      const invalid: string[] = []
+      for (const [k, raw] of Object.entries(draftTextForSelected)) {
+        const range = limits[k]
+        if (!range) continue
+        if (/^-?\d+$/.test(raw.trim())) {
+          const n = Number(raw.trim())
+          if (Number.isSafeInteger(n) && n >= range.min && n <= range.max) {
+            parsed[k] = n
+            continue
+          }
+        }
+        invalid.push(k)
+      }
+      return { parsedDraftThresholds: parsed, invalidThresholdKeys: invalid }
+    }, [draftTextForSelected, limits])
+
+    const effectiveThresholds: Readonly<Record<string, number>> = useMemo(
+      () => (selected ? { ...selected.thresholds, ...parsedDraftThresholds } : {}),
+      [selected, parsedDraftThresholds],
+    )
+    const thresholdOrderingInvalid = useMemo(() => {
+      if (
+        typeof effectiveThresholds.floorMarginBps === 'number'
+        && typeof effectiveThresholds.targetMarginBps === 'number'
+        && effectiveThresholds.floorMarginBps > effectiveThresholds.targetMarginBps
+      ) return true
+      if (
+        typeof effectiveThresholds.floorNetMarginBps === 'number'
+        && typeof effectiveThresholds.targetNetMarginBps === 'number'
+        && effectiveThresholds.floorNetMarginBps > effectiveThresholds.targetNetMarginBps
+      ) return true
+      if (
+        typeof effectiveThresholds.targetPaybackMonthsTenths === 'number'
+        && typeof effectiveThresholds.maxPaybackMonthsTenths === 'number'
+        && effectiveThresholds.targetPaybackMonthsTenths > effectiveThresholds.maxPaybackMonthsTenths
+      ) return true
+      return false
+    }, [effectiveThresholds])
+    const validationError = invalidThresholdKeys.length > 0 || thresholdOrderingInvalid
+
+    const effectiveDisabledClauses: readonly string[] = useMemo(
+      () => (selected ? (draftDisabledClauses[selected.id] ?? selected.disabledClauseIds) : []),
+      [selected, draftDisabledClauses],
+    )
+    const policyEditsForSelected: Readonly<Record<string, 'downgrade-unverified' | 'escalate-boss'>> = useMemo(
+      () => (selected ? (draftPolicyActions[selected.id] ?? {}) : {}),
+      [selected, draftPolicyActions],
+    )
+
+    const wfById = useMemo(
+      () => new Map<string, WorkflowProjectionItem>(workflows.map((wf) => [wf.id, wf])),
+      [workflows],
+    )
+    const attachedSet = useMemo(
+      () => new Set(selected?.attachedWorkflowIds ?? []),
+      [selected],
+    )
+    const v2WorkflowsAll = useMemo(
+      () => workflows.filter((wf) => wf.v2Summary !== undefined),
+      [workflows],
+    )
+    const attachedV2Workflows = useMemo(
+      () => v2WorkflowsAll.filter((wf) => attachedSet.has(wf.id)),
+      [v2WorkflowsAll, attachedSet],
+    )
+    const primaryV2Wf = attachedV2Workflows[0] ?? null
+    const v2WorkflowsForDrawer = attachedV2Workflows.length > 0 ? attachedV2Workflows : v2WorkflowsAll
+
+    const wfOverrideEntry: WorkflowOverrideEntry | null = useMemo(() => {
+      if (!primaryV2Wf?.v2Summary) return null
+      const stepOverrides: Record<string, { checkOverrides: Record<string, { onFail: 'downgrade-unverified' | 'escalate-boss' }> }> = {}
+      for (const step of primaryV2Wf.v2Summary.steps) {
+        for (const chk of step.exitChecks) {
+          if (chk.lockLevel !== 'policy') continue
+          const chosen = policyEditsForSelected[chk.id]
+          if (chosen && chosen !== chk.onFail) {
+            if (!stepOverrides[step.stepId]) stepOverrides[step.stepId] = { checkOverrides: {} }
+            stepOverrides[step.stepId].checkOverrides[chk.id] = { onFail: chosen }
+          }
+        }
+      }
+      if (Object.keys(stepOverrides).length === 0) return null
+      return { stepOverrides }
+    }, [primaryV2Wf, policyEditsForSelected])
+
+    const wfOverrideSaveEntry: WorkflowOverrideEntry | null = useMemo(() => {
+      if (!primaryV2Wf?.v2Summary || Object.keys(policyEditsForSelected).length === 0) return null
+      const stepOverrides: Record<string, { checkOverrides: Record<string, { onFail: 'downgrade-unverified' | 'escalate-boss' }> }> = {}
+      for (const step of primaryV2Wf.v2Summary.steps) {
+        for (const chk of step.exitChecks) {
+          if (chk.lockLevel !== 'policy') continue
+          const chosen = policyEditsForSelected[chk.id]
+          if (chosen) {
+            if (!stepOverrides[step.stepId]) stepOverrides[step.stepId] = { checkOverrides: {} }
+            stepOverrides[step.stepId].checkOverrides[chk.id] = { onFail: chosen }
+          }
+        }
+      }
+      if (Object.keys(stepOverrides).length === 0) return null
+      return { stepOverrides }
+    }, [primaryV2Wf, policyEditsForSelected])
+
     const wfOverridePreview = useMemo(() => {
-      if (attachedV2Workflows.length === 0) return ''
+      if (!selected || attachedV2Workflows.length === 0) return ''
       return buildWorkflowOverrideJson(selected.id, {
         attach: attachedV2Workflows.map((wf) => wf.id),
+        ...(primaryV2Wf && wfOverrideEntry ? { workflowOverrides: { [primaryV2Wf.id]: wfOverrideEntry } } : {}),
       })
-    }, [selected.id, attachedV2Workflows])
+    }, [selected, attachedV2Workflows, primaryV2Wf, wfOverrideEntry])
 
-    const overrideFiles = useMemo(() => buildArchetypeOverrideFiles({
-      id: selected.id,
-      defaultThresholds: selected.defaultThresholds,
-      thresholds: effectiveThresholds,
-      costAdjusters: selected.costAdjusters,
-      disabledClauseIds: selected.disabledClauseIds,
-      clauseRules: selected.clauseRules,
-      defaultWorkflowIds: selected.defaultWorkflowIds,
-      attachedWorkflowIds: selected.attachedWorkflowIds,
-    }), [selected, effectiveThresholds])
+    const overrideFiles = useMemo(() => {
+      if (!selected) return { hasChanges: false, economics: null as string | null, experience: null as string | null, workflows: null as string | null }
+      return buildArchetypeOverrideFiles({
+        id: selected.id,
+        defaultThresholds: selected.defaultThresholds,
+        thresholds: effectiveThresholds,
+        costAdjusters: selected.costAdjusters,
+        disabledClauseIds: effectiveDisabledClauses,
+        clauseRules: selected.clauseRules,
+        defaultWorkflowIds: selected.defaultWorkflowIds,
+        attachedWorkflowIds: selected.attachedWorkflowIds,
+      })
+    }, [selected, effectiveThresholds, effectiveDisabledClauses])
+
+    const hasDraftEdits = Object.keys(draftTextForSelected).length > 0
+      || (selected ? draftDisabledClauses[selected.id] !== undefined : false)
+      || Object.keys(policyEditsForSelected).length > 0
+
+    // Live 0ms BigInt benchmark trial preview
+    const trialDeal = selected?.exampleDeals?.[0]?.sampleDeal ?? null
+    const baseEval = useMemo(() => {
+      if (!selected || !trialDeal) return null
+      try {
+        const bpRec = toEvalBlueprintRecord(selected, selected.thresholds, selected.disabledClauseIds)
+        return evaluateDealWithBlueprint(trialDeal, bpRec, {}).result
+      } catch {
+        return null
+      }
+    }, [selected, trialDeal])
+    const customEval = useMemo(() => {
+      if (!selected || !trialDeal) return null
+      try {
+        const bpRec = toEvalBlueprintRecord(selected, effectiveThresholds, effectiveDisabledClauses)
+        return evaluateDealWithBlueprint(trialDeal, bpRec, {}).result
+      } catch {
+        return null
+      }
+    }, [selected, trialDeal, effectiveThresholds, effectiveDisabledClauses])
+
+    // Live 4-tier MOQ sweep for 05-milestone-mfg
+    const mfgSweep = useMemo(() => {
+      if (!selected || selected.id !== 'milestone-mfg' || !trialDeal?.milestoneMfg) return null
+      try {
+        const bpRec = toEvalBlueprintRecord(selected, effectiveThresholds, effectiveDisabledClauses)
+        return runMoqStressSweep(trialDeal.milestoneMfg, bpRec)
+      } catch {
+        return null
+      }
+    }, [selected, trialDeal, effectiveThresholds, effectiveDisabledClauses])
+
+    // All React hooks MUST execute before any conditional return (Rules of Hooks)
+    if (!selected) return null
+
+    const pickArchetype = (id: string) => {
+      setSelectedId(id)
+      selectedIdRef.current = id
+      setSelectedStepKey(null)
+      setCopyState(null)
+      setPersistState({ busy: false, kind: 'idle', message: '' })
+      onSelectArchetype?.(id)
+    }
 
     const handleThresholdChange = (key: string, raw: string) => {
       setCopyState(null)
+      setPersistState({ busy: false, kind: 'idle', message: '' })
       setDraftTexts((prev) => ({
         ...prev,
         [selected.id]: {
@@ -153,347 +440,617 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       }))
     }
 
-    const handleResetDraft = () => {
+    const handleToggleClause = (clauseId: string) => {
       setCopyState(null)
+      setPersistState({ busy: false, kind: 'idle', message: '' })
+      const currentSet = new Set(effectiveDisabledClauses)
+      if (currentSet.has(clauseId)) currentSet.delete(clauseId)
+      else currentSet.add(clauseId)
+      setDraftDisabledClauses((prev) => ({
+        ...prev,
+        [selected.id]: [...currentSet],
+      }))
+    }
+
+    const handlePolicyActionChange = (checkId: string, action: 'downgrade-unverified' | 'escalate-boss') => {
+      setCopyState(null)
+      setPersistState({ busy: false, kind: 'idle', message: '' })
+      setDraftPolicyActions((prev) => ({
+        ...prev,
+        [selected.id]: {
+          ...(prev[selected.id] ?? {}),
+          [checkId]: action,
+        },
+      }))
+    }
+
+    const clearDraftFor = (archId: string) => {
       setDraftTexts((prev) => {
         const next = { ...prev }
-        delete next[selected.id]
+        delete next[archId]
+        return next
+      })
+      setDraftDisabledClauses((prev) => {
+        const next = { ...prev }
+        delete next[archId]
+        return next
+      })
+      setDraftPolicyActions((prev) => {
+        const next = { ...prev }
+        delete next[archId]
         return next
       })
     }
 
-    const handleCopyOverride = async (kind: 'economics' | 'experience' | 'workflows' | 'wf-v2', content: string) => {
+    const handleResetDraft = () => {
+      setCopyState(null)
+      setPersistState({ busy: false, kind: 'idle', message: '' })
+      clearDraftFor(selected.id)
+    }
+
+    const handleSaveLive = async () => {
+      if (!canPersistOverrides || typeof fetch !== 'function' || persistState.busy || validationError || !hasDraftEdits) return
+      const targetArchId = selected.id
+      const reqSeq = ++requestSeqRef.current
+      setPersistState({ busy: true, kind: 'idle', message: '' })
+
+      // Surgical payload: NEVER copy Layer-2 costAdjusters or wipe untouched Layer-1 customClauses / workflow fields
+      const payload: Record<string, unknown> = { archetypeId: targetArchId }
+      if (Object.keys(parsedDraftThresholds).length > 0) {
+        payload.economics = { thresholds: parsedDraftThresholds }
+      }
+      if (draftDisabledClauses[targetArchId] !== undefined) {
+        payload.experience = { disabledClauses: [...effectiveDisabledClauses] }
+      }
+      if (primaryV2Wf && wfOverrideSaveEntry) {
+        payload.workflows = { workflowOverrides: { [primaryV2Wf.id]: wfOverrideSaveEntry } }
+      }
       try {
-        if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          await navigator.clipboard.writeText(content)
-          setCopyState(kind)
+        const res = await fetch('/deals-butler/archetype-override', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'content-type': 'application/json',
+            'x-deals-butler-intent': 'save-archetype-override',
+          },
+          body: JSON.stringify(payload),
+        })
+        const json = (await res.json().catch(() => null)) as { readonly ok?: boolean; readonly message?: string; readonly archetypes?: unknown; readonly ledgerSignature?: string } | null
+        const isCurrent = requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId
+        if (!res.ok || !json?.ok) {
+          if (isCurrent) setPersistState({ busy: false, kind: 'error', message: json?.message ?? t('studioSaveErr') })
           return
         }
-        setCopyState('err')
+        clearDraftFor(targetArchId)
+        if (json.archetypes && typeof onArchetypesUpdated === 'function') {
+          onArchetypesUpdated(json.archetypes, json.ledgerSignature)
+        }
+        if (isCurrent) setPersistState({ busy: false, kind: 'saved', message: t('studioSavedOk') })
       } catch {
-        setCopyState('err')
+        if (requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId) {
+          setPersistState({ busy: false, kind: 'error', message: t('studioSaveErr') })
+        }
       }
     }
 
-    const primaryUnitLabel = (bp: ArchetypeProjectionItem): string => {
-      const metric = isEn ? bp.primaryMetricLabelEn : bp.primaryMetricLabelZh
-      const dir = bp.primaryDirection === 'lower-better' ? t('archDirLower') : t('archDirHigher')
-      return `${metric} · ${dir}`
+    const handleUndoOrReset = async (mode: 'undo' | 'reset') => {
+      if (!canPersistOverrides || typeof fetch !== 'function' || persistState.busy) return
+      const targetArchId = selected.id
+      const reqSeq = ++requestSeqRef.current
+      setPersistState({ busy: true, kind: 'idle', message: '' })
+      try {
+        const res = await fetch('/deals-butler/archetype-override/reset', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'content-type': 'application/json',
+            'x-deals-butler-intent': 'reset-archetype-override',
+          },
+          body: JSON.stringify({ archetypeId: targetArchId, mode }),
+        })
+        const json = (await res.json().catch(() => null)) as { readonly ok?: boolean; readonly message?: string; readonly archetypes?: unknown; readonly ledgerSignature?: string } | null
+        const isCurrent = requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId
+        if (!res.ok || !json?.ok) {
+          if (isCurrent) setPersistState({ busy: false, kind: 'error', message: json?.message ?? t('studioSaveErr') })
+          return
+        }
+        clearDraftFor(targetArchId)
+        if (json.archetypes && typeof onArchetypesUpdated === 'function') {
+          onArchetypesUpdated(json.archetypes, json.ledgerSignature)
+        }
+        if (isCurrent) setPersistState({ busy: false, kind: 'reset', message: mode === 'reset' ? t('studioResetOk') : (json.message ?? t('studioSavedOk')) })
+      } catch {
+        if (requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId) {
+          setPersistState({ busy: false, kind: 'error', message: t('studioSaveErr') })
+        }
+      }
     }
 
-    const overlayBadgeText = projection.overlayStatus === 'warning'
-      ? t('archOverlayWarn')
-      : projection.overlayStatus === 'applied'
-        ? t('archOverlayApplied')
-        : t('archOverlayDefault')
-    const overlayTone = projection.overlayStatus === 'warning'
-      ? 'warn'
-      : projection.overlayStatus === 'applied'
-        ? 'brand'
-        : 'neutral'
+    const handleCopy = async (label: string, content: string) => {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(content)
+          setCopyState(label)
+        }
+      } catch {
+        setCopyState(null)
+      }
+    }
 
-    const activeClauseCount = selected.clauseRules.filter(
-      (c) => c.enabled && !selected.disabledClauseIds.includes(c.id),
-    ).length
-    const hasScheduleLock = selected.attachedWorkflowIds.some(
-      (id) => wfById.get(id)?.executor === 'schedule-template',
-    )
+    // Group primary v2 steps by round for the Flow sub-tab
+    const v2Steps = primaryV2Wf?.v2Summary?.steps ?? []
+    const v2Waves = new Map<number, typeof v2Steps[number][]>()
+    for (const s of v2Steps) {
+      const list = v2Waves.get(s.wave) ?? []
+      list.push(s)
+      v2Waves.set(s.wave, list)
+    }
+    const sortedV2Waves = [...v2Waves.entries()].sort((a, b) => a[0] - b[0])
+    const activeV2Step = selectedStepKey
+      ? v2Steps.find((s: (typeof v2Steps)[number]) => s.stepId === selectedStepKey) ?? v2Steps[0] ?? null
+      : v2Steps[0] ?? null
+    const activeRoleSummary = activeV2Step && primaryV2Wf?.roleSummaryByStepId
+      ? primaryV2Wf.roleSummaryByStepId[activeV2Step.stepId] ?? null
+      : null
 
-    return h('div', { className: 'dbt-arch-wrap' },
-      h('section', { className: 'dbt-arch-hub', 'data-testid': 'archetype-hub-view' },
-        h('div', { className: 'dbt-arch-head' },
+    const hist = selected.overrideHistory
+
+    return h('section', { className: 'dbt-arch-hub', 'data-testid': 'archetype-hub-view' },
+      h('div', { className: 'dbt-arch-hub-head' },
+        h('div', null,
+          h('h3', { className: 'dbt-arch-hub-title' }, t('archHubTitle')),
+          h('p', { className: 'dbt-detail-note' }, t('archHubSubtitle')),
+        ),
+        h('div', { className: 'dbt-arch-hub-stats' },
+          h(Badge, { tone: 'neutral' }, `${blueprints.length} ${t('archModelCountUnit')}`),
+          h(Badge, { tone: 'neutral' }, `${stages.length} ${t('archStageCountUnit')}`),
+          v2WorkflowsAll.length > 0 ? h('span', {
+            className: 'dbt-tag',
+            'data-tone': 'brand',
+            'data-testid': 'archetype-v2-wf-summary',
+          }, `${v2WorkflowsAll.length} ${t('archMultiRoleCount')}`) : null,
+          projection.overlayStatus === 'warning'
+            ? h(Badge, { tone: 'warn' }, `${t('archOverlayWarn')} (${projection.warnings.length})`)
+            : projection.overlayStatus === 'applied'
+              ? h(Badge, { tone: 'success' }, t('archOverlayApplied'))
+              : h(Badge, { tone: 'muted' }, t('archOverlayDefault')),
+        ),
+      ),
+
+      h('div', { className: 'dbt-arch-grid', role: 'tablist', 'aria-label': t('archHubTitle') },
+        blueprints.map((item) => {
+          const isSelected = item.id === selected.id
+          const hasV2 = item.attachedWorkflowIds.some((id: string) => wfById.get(id)?.v2Summary !== undefined)
+          return h('button', {
+            key: item.id,
+            type: 'button',
+            role: 'tab',
+            'aria-selected': isSelected,
+            className: `dbt-arch-card${isSelected ? ' is-active' : ''}${item.isFallback ? ' is-fallback' : ''}`,
+            'data-testid': `archetype-card-${item.id}`,
+            onClick: () => pickArchetype(item.id),
+          },
+            h('div', { className: 'dbt-arch-card-top' },
+              h('span', { className: 'dbt-arch-code dbt-tabular' }, item.code),
+              h('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+                hasV2
+                  ? h(Badge, { tone: 'brand' }, t('studioMultiRoleTag'))
+                  : h(Badge, { tone: 'muted' }, t('studioFallbackTag')),
+                item.customized ? h(Badge, { tone: 'success' }, t('archBadgeCustom')) : null,
+              ),
+            ),
+            h('strong', { className: 'dbt-arch-card-name' }, isEn ? item.nameEn : item.nameZh),
+            h('span', { className: 'dbt-arch-card-metric' }, isEn ? item.primaryMetricLabelEn : item.primaryMetricLabelZh),
+          )
+        }),
+      ),
+
+      h('div', { className: 'dbt-arch-detail', 'data-testid': 'archetype-detail-panel', 'data-archetype-id': selected.id },
+        h('div', { className: 'dbt-arch-detail-head' },
           h('div', null,
-            h('div', { className: 'dbt-arch-title-row' },
-              h('h2', { className: 'dbt-arch-title' }, t('archHubTitle')),
-              h(Badge, { tone: overlayTone }, overlayBadgeText),
-            ),
-            h('p', { className: 'dbt-detail-note', style: { marginTop: 4 } }, t('archHubSubtitle')),
-          ),
-          h('div', { className: 'dbt-arch-summary-pills' },
-            h(Badge, { tone: 'neutral' }, `${blueprints.length} ${t('archModelCountUnit')}`),
-            h(Badge, { tone: 'neutral' }, `${stages.length} ${t('archStageCountUnit')}`),
-            v2WorkflowsAll.length > 0 ? h('span', {
-              className: 'dbt-tag',
-              'data-tone': 'brand',
-              'data-testid': 'archetype-v2-wf-summary',
-            }, `${v2WorkflowsAll.length} ${t('archMultiRoleCount')}`) : null,
-          ),
-        ),
-
-        h('div', { className: 'dbt-arch-grid', role: 'tablist', 'aria-label': t('archHubTitle') },
-          blueprints.map((bp) => {
-            const isSelected = bp.id === selected.id
-            return h('button', {
-              key: bp.id,
-              type: 'button',
-              role: 'tab',
-              'aria-selected': isSelected,
-              className: `dbt-arch-card${isSelected ? ' is-active' : ''}`,
-              'data-testid': `archetype-card-${bp.id}`,
-              onClick: () => {
-                setCopyState(null)
-                setSelectedId(bp.id)
-              },
-            },
-              h('div', { className: 'dbt-arch-card-top' },
-                h('span', { className: 'dbt-arch-code dbt-tabular' }, bp.code),
-                bp.customized
-                  ? h(Badge, { tone: 'brand' }, t('archBadgeCustom'))
-                  : bp.isFallback
-                    ? h(Badge, { tone: 'warn' }, t('archBadgeFallback'))
-                    : h(Badge, { tone: 'neutral' }, t('archBadgeDefault')),
-              ),
-              h('div', { className: 'dbt-arch-card-name' }, isEn ? bp.nameEn : bp.nameZh),
-              h('div', { className: 'dbt-arch-card-metric' }, primaryUnitLabel(bp)),
-            )
-          }),
-        ),
-
-        h('div', { className: 'dbt-panel-card dbt-arch-detail', 'data-testid': 'archetype-detail-panel' },
-          h('div', { className: 'dbt-arch-detail-head' },
-            h('div', null,
-              h('div', { className: 'dbt-arch-title-row' },
-                h('span', { className: 'dbt-arch-code dbt-tabular' }, selected.code),
-                h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, isEn ? selected.nameEn : selected.nameZh),
-                selected.customized ? h(Badge, { tone: 'brand' }, t('archBadgeCustom')) : null,
-              ),
-              h('p', { className: 'dbt-detail-note', style: { marginTop: 4 } }, isEn ? selected.summaryEn : selected.summaryZh),
-              h('p', { className: 'dbt-arch-examples' },
-                `${t('archTypicalCases')} ${isEn ? selected.examplesEn : selected.examplesZh}`,
+            h('div', { className: 'dbt-arch-detail-title-row' },
+              h('span', { className: 'dbt-arch-code dbt-tabular' }, selected.code),
+              h('h3', { className: 'dbt-q-label', style: { margin: 0 } }, isEn ? selected.nameEn : selected.nameZh),
+              h(Badge, { tone: 'neutral' },
+                `${isEn ? selected.primaryMetricLabelEn : selected.primaryMetricLabelZh} · ${selected.primaryDirection === 'lower-better' ? t('archDirLower') : t('archDirHigher')}`,
               ),
             ),
-            hasDraftEdits ? h('button', {
-              type: 'button',
-              className: 'dbt-btn',
-              onClick: handleResetDraft,
-            }, t('archResetDraft')) : null,
+            h('p', { className: 'dbt-detail-note', style: { margin: '6px 0 0' } }, isEn ? selected.summaryEn : selected.summaryZh),
           ),
+          onReturnToFrontDesk ? h('button', {
+            type: 'button',
+            className: 'dbt-btn',
+            'data-testid': 'studio-back-to-deal-btn',
+            onClick: onReturnToFrontDesk,
+          }, t('studioBackToDeal')) : null,
+        ),
 
-          h('div', { className: 'dbt-arch-cols' },
-            h('div', { className: 'dbt-arch-block' },
-              h('h4', { className: 'dbt-arch-subhead' }, t('archThresholdsHeading')),
-              h('div', { className: 'dbt-arch-th-list' },
-                Object.entries(effectiveThresholds).map(([key, val]) => {
-                  const range = limits[key]
-                  const label = range ? (isEn ? range.labelEn : range.labelZh) : key
-                  const defVal = selected.defaultThresholds[key]
-                  const changed = defVal !== undefined && defVal !== val
-                  const rawInputVal = Object.hasOwn(draftTextForSelected, key) ? draftTextForSelected[key] : String(val)
-                  return h('div', { key, className: 'dbt-arch-th-row' },
-                    h('div', { className: 'dbt-arch-th-label' },
-                      h('span', null, label),
-                      changed ? h(Badge, { tone: 'brand' }, t('archBadgeChanged')) : null,
-                    ),
-                    h('div', { className: 'dbt-arch-th-ctrl' },
-                      range ? h('input', {
-                        type: 'text',
-                        inputMode: 'numeric',
-                        className: 'dbt-input dbt-arch-th-input',
-                        'aria-label': label,
-                        value: rawInputVal,
-                        onChange: (e: { target: { value: string } }) => handleThresholdChange(key, e.target.value),
-                      }) : null,
-                      h('span', { className: 'dbt-arch-th-val dbt-tabular' },
-                        range ? formatThresholdValue(val, range.unit, isEn) : String(val),
+        h('nav', { className: 'dbt-studio-subtabs', role: 'tablist' },
+          h('button', {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': subtab === 'flow',
+            className: `dbt-studio-subtab${subtab === 'flow' ? ' is-active' : ''}`,
+            'data-testid': 'studio-subtab-flow',
+            onClick: () => setSubtab('flow'),
+          }, t('studioSubtabFlow')),
+          h('button', {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': subtab === 'formula',
+            className: `dbt-studio-subtab${subtab === 'formula' ? ' is-active' : ''}`,
+            'data-testid': 'studio-subtab-formula',
+            onClick: () => setSubtab('formula'),
+          }, t('studioSubtabFormula')),
+          h('button', {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': subtab === 'customize',
+            className: `dbt-studio-subtab${subtab === 'customize' ? ' is-active' : ''}`,
+            'data-testid': 'studio-subtab-customize',
+            onClick: () => setSubtab('customize'),
+          }, t('studioSubtabCustomize')),
+        ),
+
+        subtab === 'flow' ? h('div', { className: 'dbt-studio-flow-panel', 'data-testid': 'archetype-workflow-stages' },
+          sortedV2Waves.length > 0 && primaryV2Wf ? h('div', { className: 'dbt-studio-flow-split' },
+            h('div', { className: 'dbt-wf-wave-rail' },
+              sortedV2Waves.map(([waveIdx, waveSteps]) => {
+                const isParallel = waveSteps.length > 1
+                return h('div', {
+                  key: String(waveIdx),
+                  className: `dbt-wf-wave-col${isParallel ? ' dbt-wf-parallel-lane' : ''}`,
+                },
+                  h('div', { className: 'dbt-wf-wave-head' },
+                    isEn ? `${t('wfAuditRoundLabel')} ${waveIdx + 1}` : `${t('wfAuditRoundLabel')} ${waveIdx + 1} 轮`,
+                    isParallel ? h(Badge, { tone: 'brand' }, t('wfAuditParallelLabel')) : null,
+                  ),
+                  waveSteps.map((step) => {
+                    const isPicked = activeV2Step?.stepId === step.stepId
+                    return h('button', {
+                      key: step.stepId,
+                      type: 'button',
+                      className: `dbt-wf-step-btn${isPicked ? ' is-selected' : ''}`,
+                      'data-testid': `studio-step-card-${step.stepId}`,
+                      onClick: () => setSelectedStepKey(step.stepId),
+                    },
+                      h('span', { className: 'dbt-wf-step-title' }, isEn ? step.titleEn : step.titleZh),
+                      h('span', { className: 'dbt-tv-meta' },
+                        `🔒 ${step.invariantCheckCount}`,
+                        step.policyCheckCount > 0 ? ` · ⚖️ ${step.policyCheckCount}` : '',
                       ),
-                    ),
-                  )
-                }),
-              ),
-              selected.costAdjusters.length > 0 ? h('div', { className: 'dbt-arch-adj' },
-                h('h4', { className: 'dbt-arch-subhead' }, t('archAdjustersHeading')),
-                h('ul', { className: 'dbt-arch-simple-list' },
-                  selected.costAdjusters.map((adj) => {
-                    const amountText = adj.basis === 'fixedCents'
-                      ? (adj.fixedCents !== undefined ? formatCentsBig(BigInt(adj.fixedCents)) : '—')
-                      : (adj.rateBps !== undefined ? `${(adj.rateBps / 100).toFixed(2)}%` : '—')
-                    return h('li', { key: adj.id },
-                      `${isEn ? adj.id : adj.label} · ${adj.kind === 'credit' ? t('archAdjCredit') : t('archAdjCost')} · ${amountText}`,
-                      adj.enabled ? null : ' ',
-                      adj.enabled ? null : h(Badge, { tone: 'neutral' }, isEn ? 'Disabled' : '已停用'),
                     )
                   }),
-                ),
-              ) : null,
+                )
+              }),
             ),
 
-            h('div', { className: 'dbt-arch-block' },
-              h('h4', { className: 'dbt-arch-subhead' }, t('archCalcLogicHeading')),
-              isEn
-                ? h('p', { className: 'dbt-detail-note' }, t('archCalcLogicEnSummary'))
-                : h('ol', { className: 'dbt-arch-steps' },
-                  selected.formulaSteps.map((step) => h('li', { key: step.order },
-                    h('strong', null, step.title),
-                    h('div', { className: 'dbt-arch-expr' }, step.expr),
-                    h('div', { className: 'dbt-detail-note' }, step.note),
-                  )),
-                ),
-              h('h4', { className: 'dbt-arch-subhead', style: { marginTop: 12 } },
-                `${t('archClausesHeading')} (${activeClauseCount})`,
+            h('aside', { className: 'dbt-studio-inspector', 'data-testid': 'studio-step-inspector' },
+              h('div', { className: 'dbt-tv-head' },
+                h('strong', null, t('studioInspectorHeading')),
+                activeV2Step ? h(Badge, { tone: activeV2Step.kind === 'host-deterministic' ? 'success' : 'brand' },
+                  isEn ? activeV2Step.titleEn : activeV2Step.titleZh,
+                ) : null,
               ),
-              isEn
-                ? h('p', { className: 'dbt-detail-note' },
-                  `${activeClauseCount} ${t('archClausesEnCount')} · ${selected.clarificationCards.length} ${t('archClarifyEnCount')}`,
-                )
-                : h('ul', { className: 'dbt-arch-simple-list' },
-                  selected.clauseRules.filter((c) => c.enabled && !selected.disabledClauseIds.includes(c.id)).map((c) => h('li', { key: c.id },
-                    h('span', { className: `dbt-arch-sev is-${c.severity}` }, c.severity === 'danger' ? t('archSevDanger') : c.severity === 'warn' ? t('archSevWarn') : t('archSevInfo')),
-                    ' ',
-                    c.label,
+              activeV2Step ? h('div', { className: 'dbt-studio-inspector-body' },
+                activeV2Step.allowedEvidenceScopes.length > 0 ? h('div', { className: 'dbt-detail-note' },
+                  `${t('wfAuditScopeLabel')}: ${activeV2Step.allowedEvidenceScopes.map((sc: string) => formatEvidenceScopeLabel(sc, isEn)).join(' / ')}`,
+                ) : null,
+                activeRoleSummary?.duty ? h('div', { className: 'dbt-studio-kv' },
+                  h('strong', null, t('studioInspectorDuty')),
+                  h('p', { className: 'dbt-detail-note', style: { margin: '2px 0 0' } }, isEn ? activeV2Step.titleEn : activeRoleSummary.duty),
+                ) : null,
+                !isEn && activeRoleSummary?.checks && activeRoleSummary.checks.length > 0 ? h('div', { className: 'dbt-studio-kv' },
+                  h('strong', null, t('studioInspectorMustCheck')),
+                  h('ul', { className: 'dbt-compact-list' },
+                    activeRoleSummary.checks.map((c: string, idx: number) => h('li', { key: String(idx) }, c)),
+                  ),
+                ) : null,
+                !isEn && activeRoleSummary?.bans && activeRoleSummary.bans.length > 0 ? h('div', { className: 'dbt-studio-kv' },
+                  h('strong', null, t('studioInspectorBans')),
+                  h('ul', { className: 'dbt-compact-list' },
+                    activeRoleSummary.bans.map((b: string, idx: number) => h('li', { key: String(idx) }, b)),
+                  ),
+                ) : null,
+                activeV2Step.entryChecks.length > 0 ? h('div', { className: 'dbt-studio-kv' },
+                  h('strong', null, t('wfAuditEntryChecks')),
+                  activeV2Step.entryChecks.map((chk: (typeof activeV2Step.entryChecks)[number]) => h('div', { key: chk.id, className: 'dbt-wf-check-row' },
+                    h('span', null, chk.lockLevel === 'invariant' ? '🔒 ' : '⚖️ ', isEn ? chk.labelEn : chk.labelZh),
+                    h(Badge, { tone: chk.lockLevel === 'invariant' ? 'muted' : 'brand' },
+                      chk.lockLevel === 'invariant' ? t('wfAuditHardFloor') : t('wfAuditCompanyRule'),
+                    ),
                   )),
-                ),
+                ) : null,
+                activeV2Step.exitChecks.length > 0 ? h('div', { className: 'dbt-studio-kv' },
+                  h('strong', null, t('wfAuditExitChecks')),
+                  activeV2Step.exitChecks.map((chk: (typeof activeV2Step.exitChecks)[number]) => h('div', { key: chk.id, className: 'dbt-wf-check-row' },
+                    h('span', null, chk.lockLevel === 'invariant' ? '🔒 ' : '⚖️ ', isEn ? chk.labelEn : chk.labelZh),
+                    h(Badge, { tone: chk.lockLevel === 'invariant' ? 'muted' : 'brand' },
+                      chk.lockLevel === 'invariant' ? t('wfAuditHardFloor') : t('wfAuditCompanyRule'),
+                    ),
+                  )),
+                ) : null,
+              ) : h('p', { className: 'dbt-detail-note' }, t('studioInspectorEmpty')),
             ),
+          ) : h('div', { className: 'dbt-arch-stages' },
+            stages.map((st: (typeof stages)[number]) => {
+              const stageId = st.id as WorkflowStageId
+              const stageWfs = workflows.filter((wf: WorkflowProjectionItem) => wf.stage === stageId && attachedSet.has(wf.id))
+              return h('div', { key: stageId, className: `dbt-arch-stage${stageWfs.length > 0 ? ' has-wf' : ''}` },
+                h('div', { className: 'dbt-arch-stage-head' },
+                  h('span', { className: 'dbt-arch-stage-code dbt-tabular' }, st.code),
+                  h('strong', null, isEn ? STAGE_LABEL_EN[stageId] : st.label),
+                ),
+                stageWfs.length > 0
+                  ? stageWfs.map((wf: WorkflowProjectionItem) => {
+                    const exec = EXECUTOR_LABELS[wf.executor] ?? { zh: wf.executor, en: wf.executor, tone: 'neutral' }
+                    return h('div', { key: wf.id, className: 'dbt-arch-wf-item' },
+                      h('div', { className: 'dbt-arch-wf-name' }, isEn ? STAGE_LABEL_EN[stageId] : wf.title),
+                      h(Badge, { tone: exec.tone }, isEn ? exec.en : exec.zh),
+                    )
+                  })
+                  : h('span', { className: 'dbt-detail-note' }, '—'),
+              )
+            }),
           ),
 
-          !isEn && selected.clarificationCards.length > 0 ? h('div', { className: 'dbt-arch-clarify' },
-            h('h4', { className: 'dbt-arch-subhead' }, t('archClarifyHeading')),
-            h('div', { className: 'dbt-arch-clarify-grid' },
-              selected.clarificationCards.map((card, idx) => h('div', { key: `${card.field}-${idx}`, className: 'dbt-arch-clarify-card' },
-                h('div', { className: 'dbt-arch-clarify-q' }, card.question),
-                h('div', { className: 'dbt-detail-note' }, card.missingImpact),
+          mfgSweep ? h('div', { className: 'dbt-studio-moq-card', 'data-testid': 'studio-moq-sweep' },
+            h('div', { className: 'dbt-tv-head' },
+              h('strong', null, t('studioMoqSweepTitle')),
+              h('span', { className: 'dbt-tv-meta dbt-tabular' },
+                `${t('studioMoqBreakEven')}: ${mfgSweep.breakEvenQty === null ? t('studioMoqUnreachable') : mfgSweep.breakEvenQty.toString()}`,
+              ),
+            ),
+            h('div', { className: 'dbt-studio-moq-grid dbt-tabular' },
+              mfgSweep.scenarios.map((sc) => h('div', { key: String(sc.ratioBps), className: 'dbt-studio-moq-cell' },
+                h('div', { className: 'dbt-tv-meta' }, `${Math.round(sc.ratioBps / 100)}% · ${sc.orderQty}`),
+                h('strong', null, formatCentsBig(sc.netProfitCents)),
+                h('div', { className: 'dbt-tv-meta' }, `${formatPrimaryMetricBig(sc.marginBps, 'bps', isEn)} · ${verdictLabelOf(sc.verdict, t)}`),
               )),
             ),
           ) : null,
+        ) : null,
 
-          h('div', { className: 'dbt-arch-stages', 'data-testid': 'archetype-workflow-stages' },
-            h('div', { className: 'dbt-arch-stages-head' },
-              h('h4', { className: 'dbt-arch-subhead', style: { margin: 0 } }, t('archWorkflowHeading')),
-              h(Badge, { tone: hasScheduleLock ? 'warn' : 'success' },
-                h(Icon, { name: 'lock', size: 11 }),
-                t('archScheduleLockNote'),
+        subtab === 'formula' ? h('div', { className: 'dbt-arch-detail-grid' },
+          h('div', { className: 'dbt-arch-block' },
+            h('h4', { className: 'dbt-arch-subhead' }, t('archCalcLogicHeading')),
+            isEn
+              ? h('p', { className: 'dbt-detail-note' }, t('archCalcLogicEnSummary'))
+              : h('ol', { className: 'dbt-arch-formula-list' },
+                selected.formulaSteps.map((step) => h('li', { key: String(step.order) },
+                  h('strong', null, step.title),
+                  h('div', { className: 'dbt-arch-expr' }, step.expr),
+                  step.note ? h('div', { className: 'dbt-detail-note' }, step.note) : null,
+                )),
+              ),
+          ),
+          h('div', { className: 'dbt-arch-block' },
+            h('h4', { className: 'dbt-arch-subhead' }, t('archClausesHeading')),
+            h('ul', { className: 'dbt-arch-clause-list' },
+              selected.clauseRules.map((c) => h('li', { key: c.id },
+                h(Badge, { tone: c.severity === 'danger' ? 'danger' : c.severity === 'warn' ? 'warn' : 'muted' },
+                  c.severity === 'danger' ? t('archSevDanger') : c.severity === 'warn' ? t('archSevWarn') : t('archSevInfo'),
+                ),
+                ' ',
+                isEn ? (ARCH_CLAUSES_EN_SUMMARY[c.id] ?? c.id) : c.label,
+              )),
+            ),
+            !isEn && selected.pitfalls.length > 0 ? h('div', { className: 'dbt-studio-kv' },
+              h('h4', { className: 'dbt-arch-subhead' }, t('studioPitfallsHeading')),
+              h('ul', { className: 'dbt-compact-list' },
+                selected.pitfalls.map((p, idx) => h('li', { key: String(idx) }, p)),
+              ),
+            ) : null,
+          ),
+        ) : null,
+
+        subtab === 'customize' ? h('div', { className: 'dbt-studio-customize-panel', 'data-testid': 'studio-customize-panel' },
+          baseEval && customEval ? h('div', { className: 'dbt-studio-trial-strip', 'data-testid': 'studio-trial-preview' },
+            h('strong', null, t('studioTrialTitle')),
+            h('div', { className: 'dbt-audit-delta-grid dbt-tabular' },
+              h('div', { className: 'dbt-audit-delta-col' },
+                h('span', { className: 'dbt-audit-delta-lbl' }, t('studioTrialBaseline')),
+                h('strong', null, `${verdictLabelOf(baseEval.verdict, t)} · ${formatCentsBig(baseEval.netProfitCents)}`),
+              ),
+              h('div', { className: 'dbt-audit-delta-arrow', 'aria-hidden': true }, '→'),
+              h('div', { className: 'dbt-audit-delta-col is-locked' },
+                h('span', { className: 'dbt-audit-delta-lbl' }, t('studioTrialCustom')),
+                h('strong', null, `${verdictLabelOf(customEval.verdict, t)} · ${formatCentsBig(customEval.netProfitCents)}`),
               ),
             ),
-            h('div', { className: 'dbt-arch-stage-grid' },
-              stages.map((st: WorkflowStageSpec) => {
-                const matched = workflows.filter((wf) => wf.stage === st.id && attachedSet.has(wf.id))
-                return h('div', { key: st.id, className: 'dbt-arch-stage-card' },
-                  h('div', { className: 'dbt-arch-stage-top' },
-                    h('span', { className: 'dbt-arch-code dbt-tabular' }, st.code),
-                    h('strong', null, isEn ? STAGE_LABEL_EN[st.id] : st.label),
-                  ),
-                  matched.length === 0
-                    ? h('div', { className: 'dbt-detail-note' }, t('archNoWorkflowAttached'))
-                    : h('div', { className: 'dbt-arch-wf-list' },
-                      matched.map((wf) => {
-                        const meta = EXECUTOR_LABELS[wf.executor] ?? EXECUTOR_LABELS['guided-sop']
-                        const v2s = wf.v2Summary
-                        return h('div', { key: wf.id, className: 'dbt-arch-wf-item' },
-                          h('span', null, isEn ? wf.id : wf.title),
-                          h('div', { className: 'dbt-arch-v2-meta' },
-                            h(Badge, { tone: meta.tone }, isEn ? meta.en : meta.zh),
-                            v2s ? h(Badge, { tone: 'brand' }, t('archMultiRoleBadge')) : null,
-                            v2s?.requiresApprovalBeforeStart ? h(Badge, { tone: 'warn' }, t('archApprovalFirst')) : null,
-                          ),
-                          v2s ? h('div', { className: 'dbt-detail-note' },
-                            `${v2s.waveCount} ${t('archWavesUnit')} · ${v2s.roleCount} ${t('archRolesUnit')} · ${v2s.gateCheckCount} ${t('archGatesUnit')}`,
-                          ) : null,
-                        )
-                      }),
-                    ),
+          ) : null,
+
+          h('div', { className: 'dbt-arch-thresholds' },
+            Object.entries(limits).map(([key, range]) => {
+              const curVal = effectiveThresholds[key] ?? selected.defaultThresholds[key] ?? range.min
+              const isChanged = curVal !== (selected.thresholds[key] ?? selected.defaultThresholds[key])
+              const sliderStep = range.unit === 'cents' ? 100000 : range.unit === 'bps' ? 50 : 1
+              const inputId = `arch-input-${selected.id}-${key}`
+              const labelText = isEn ? range.labelEn : range.labelZh
+              return h('div', { key, className: `dbt-arch-field${isChanged ? ' is-changed' : ''}` },
+                h('label', { htmlFor: inputId, className: 'dbt-arch-field-label' },
+                  labelText,
+                  h('span', { className: 'dbt-arch-field-cur dbt-tabular' }, formatThresholdValue(curVal, range.unit, isEn)),
+                ),
+                h('input', {
+                  type: 'range',
+                  className: 'dbt-range',
+                  'aria-label': labelText,
+                  'data-testid': `studio-slider-${selected.id}-${key}`,
+                  min: String(range.min),
+                  max: String(range.max),
+                  step: String(sliderStep),
+                  value: String(curVal),
+                  onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),
+                }),
+                h('input', {
+                  id: inputId,
+                  type: 'number',
+                  className: 'dbt-input dbt-tabular',
+                  'aria-label': labelText,
+                  'data-testid': `arch-input-${selected.id}-${key}`,
+                  min: String(range.min),
+                  max: String(range.max),
+                  value: String(draftTextForSelected[key] ?? String(curVal)),
+                  onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),
+                }),
+              )
+            }),
+          ),
+
+          h('div', { className: 'dbt-studio-kv' },
+            h('h4', { className: 'dbt-arch-subhead' }, t('archClausesHeading')),
+            h('div', { className: 'dbt-studio-toggle-list' },
+              selected.clauseRules.map((c) => {
+                const enabled = !effectiveDisabledClauses.includes(c.id)
+                return h('label', { key: c.id, className: 'dbt-studio-toggle-row' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: enabled,
+                    onChange: () => handleToggleClause(c.id),
+                  }),
+                  h('span', null, isEn ? (ARCH_CLAUSES_EN_SUMMARY[c.id] ?? c.id) : c.label),
                 )
               }),
             ),
           ),
-        ),
 
-        h('details', { className: 'dbt-consultant-drawer', 'data-testid': 'archetype-consultant-drawer' },
-          h('summary', { className: 'dbt-consultant-summary' },
+          primaryV2Wf?.v2Summary ? h('div', { className: 'dbt-studio-kv' },
+            h('h4', { className: 'dbt-arch-subhead' }, t('wfAuditCompanyRule')),
+            primaryV2Wf.v2Summary.steps.flatMap((step: (typeof v2Steps)[number]) => step.exitChecks.map((chk: (typeof v2Steps)[number]['exitChecks'][number]) => {
+              if (chk.lockLevel === 'invariant') {
+                return h('div', { key: `${step.stepId}-${chk.id}`, className: 'dbt-wf-check-row is-locked' },
+                  h('span', null, `🔒 ${isEn ? chk.labelEn : chk.labelZh}`),
+                  h(Badge, { tone: 'muted' }, t('studioLockedFloorNote')),
+                )
+              }
+              const curAction = policyEditsForSelected[chk.id]
+                ?? (chk.onFail === 'escalate-boss' ? 'escalate-boss' : 'downgrade-unverified')
+              return h('div', { key: `${step.stepId}-${chk.id}`, className: 'dbt-wf-check-row' },
+                h('span', null, `⚖️ ${isEn ? chk.labelEn : chk.labelZh}`),
+                h('select', {
+                  className: 'dbt-select',
+                  'aria-label': isEn ? chk.labelEn : chk.labelZh,
+                  value: curAction,
+                  onChange: (ev: { readonly target: { readonly value: string } }) => handlePolicyActionChange(
+                    chk.id,
+                    ev.target.value === 'escalate-boss' ? 'escalate-boss' : 'downgrade-unverified',
+                  ),
+                },
+                  h('option', { value: 'downgrade-unverified' }, t('studioPolicyDowngrade')),
+                  h('option', { value: 'escalate-boss' }, t('studioPolicyEscalate')),
+                ),
+              )
+            })),
+          ) : null,
+
+          validationError ? h('div', {
+            className: 'dbt-sandbox-banner invalid',
+            'data-testid': 'studio-validation-banner',
+          }, t('studioInvalidNumberErr')) : null,
+          !canPersistOverrides ? h('div', { className: 'dbt-sandbox-banner stress' }, t('studioReadonlySharedNote')) : null,
+          persistState.message ? h('div', {
+            className: `dbt-sandbox-banner ${persistState.kind === 'error' ? 'invalid' : 'ok'}`,
+            'data-testid': 'studio-persist-banner',
+          }, persistState.message) : null,
+
+          h('div', { className: 'dbt-studio-save-bar' },
+            canPersistOverrides ? h('button', {
+              type: 'button',
+              className: 'dbt-btn dbt-btn-primary',
+              'data-testid': 'studio-save-btn',
+              disabled: persistState.busy || validationError || !hasDraftEdits,
+              onClick: () => { void handleSaveLive() },
+            }, persistState.busy ? t('studioSavingBtn') : t('studioSaveBtn')) : null,
+            canPersistOverrides && hist?.canUndo ? h('button', {
+              type: 'button',
+              className: 'dbt-btn',
+              'data-testid': 'studio-undo-btn',
+              disabled: persistState.busy,
+              onClick: () => { void handleUndoOrReset('undo') },
+            }, t('studioUndoBtn')) : null,
+            canPersistOverrides && (hist?.hasOverrides || selected.customized) ? h('button', {
+              type: 'button',
+              className: 'dbt-btn',
+              'data-testid': 'studio-reset-btn',
+              disabled: persistState.busy,
+              onClick: () => { void handleUndoOrReset('reset') },
+            }, t('studioResetBtn')) : null,
+            hasDraftEdits ? h('button', {
+              type: 'button',
+              className: 'dbt-btn dbt-btn-ghost',
+              onClick: handleResetDraft,
+            }, t('archResetDraft')) : null,
+          ),
+        ) : null,
+
+        h('details', { className: 'dbt-arch-consultant', 'data-testid': 'archetype-consultant-drawer' },
+          h('summary', null,
             h('span', null, t('archConsultantTitle')),
-            h(Badge, { tone: overrideFiles.hasChanges ? 'brand' : 'neutral' },
+            h(Badge, { tone: overrideFiles.hasChanges ? 'brand' : 'muted' },
               overrideFiles.hasChanges ? t('archConsultantChanged') : t('archConsultantClean'),
             ),
           ),
-          h('div', { className: 'dbt-consultant-body' },
-            h('p', { className: 'dbt-detail-note' },
-              `${t('archConsultantPaths')}: packages/dsh-deals-butler/archetypes/${selected.slug}/  →  <dataDir>/定制叠加/archetypes/${selected.slug}/*.override.json`,
+          h('div', { className: 'dbt-arch-consultant-body' },
+            h('div', { className: 'dbt-arch-path-row' },
+              h('span', { className: 'dbt-detail-note' }, t('archConsultantPaths')),
+              h('code', null, `定制叠加/archetypes/${selected.slug}/economics.override.json`),
             ),
-            overrideFiles.hasChanges
-              ? h('div', { className: 'dbt-consultant-exports' },
-                (['economics', 'experience', 'workflows'] as const).map((kind) => {
-                  const content = overrideFiles[kind]
-                  if (!content) return null
-                  const fileName = `${kind}.override.json`
-                  return h('div', { key: kind, className: 'dbt-consultant-file' },
-                    h('div', { className: 'dbt-sandbox-head' },
-                      h('strong', { className: 'dbt-tabular' }, fileName),
-                      h('div', { style: { display: 'flex', gap: 6 } },
-                        h('button', {
-                          type: 'button',
-                          className: 'dbt-btn',
-                          onClick: () => { void handleCopyOverride(kind, content) },
-                        }, copyState === kind ? t('studioCopied') : t('studioCopyJson')),
-                        h('button', {
-                          type: 'button',
-                          className: 'dbt-btn dbt-btn-primary',
-                          onClick: () => downloadTextFile(fileName, content),
-                        }, t('archDownloadBtn')),
-                      ),
-                    ),
-                    h('pre', { className: 'dbt-code-pre' }, content),
-                  )
-                }),
-              )
-              : h('p', { className: 'dbt-detail-note' }, t('archConsultantNoDiff')),
             v2WorkflowsForDrawer.length > 0 ? h('div', { className: 'dbt-consultant-wf', 'data-testid': 'consultant-v2-wf-table' },
-              h('h4', { className: 'dbt-arch-subhead' }, t('archConsultantWfHeading')),
+              h('strong', null, t('archConsultantWfHeading')),
               v2WorkflowsForDrawer.map((wf) => {
-                const v2s = wf.v2Summary!
-                return h('div', { key: wf.id, className: 'dbt-consultant-file' },
-                  h('div', { className: 'dbt-sandbox-head' },
-                    h('strong', { className: 'dbt-tabular' }, `${wf.id} (${wf.title})`),
-                    h('div', { className: 'dbt-arch-v2-meta' },
-                      h('span', { className: 'dbt-wf-lock-inv' }, `${t('archConsultantWfLockInv')}: ${v2s.invariantCheckCount}`),
-                      h('span', { className: 'dbt-wf-lock-pol' }, `${t('archConsultantWfLockPol')}: ${v2s.policyCheckCount}`),
+                const sum = wf.v2Summary!
+                return h('div', { key: wf.id, className: 'dbt-consultant-wf-card' },
+                  h('div', { className: 'dbt-consultant-wf-meta' },
+                    h('code', null, wf.id),
+                    h('span', { className: 'dbt-tv-meta' },
+                      `${sum.waveCount} wave · ${sum.roleCount} role · ${sum.gateCheckCount} gate`,
                     ),
-                  ),
-                  h('table', { className: 'dbt-wf-table' },
-                    h('thead', null,
-                      h('tr', null,
-                        h('th', null, 'Wave'),
-                        h('th', null, 'roleId'),
-                        h('th', null, 'kind / hostOperator'),
-                        h('th', null, 'entry / exit'),
-                        h('th', null, 'locks'),
-                      ),
-                    ),
-                    h('tbody', null,
-                      v2s.steps.map((st: (typeof v2s.steps)[number]) => h('tr', { key: st.stepId },
-                        h('td', { className: 'dbt-tabular' }, `W${st.wave + 1}`),
-                        h('td', { className: 'dbt-tabular' }, st.roleId),
-                        h('td', { className: 'dbt-tabular' }, st.hostOperator ? `${st.kind} (${st.hostOperator})` : st.kind),
-                        h('td', { className: 'dbt-tabular' }, `${st.entryCheckCount} / ${st.exitCheckCount}`),
-                        h('td', null,
-                          h('div', { className: 'dbt-arch-v2-meta' },
-                            st.invariantCheckCount > 0 ? h('span', { className: 'dbt-wf-lock-inv' }, `${t('archConsultantWfLockInv')} ${st.invariantCheckCount}`) : null,
-                            st.policyCheckCount > 0 ? h('span', { className: 'dbt-wf-lock-pol' }, `${t('archConsultantWfLockPol')} ${st.policyCheckCount}`) : null,
-                          ),
-                        ),
-                      )),
-                    ),
+                    h(Badge, { tone: 'neutral' }, `${t('archConsultantWfLockInv')} ${sum.invariantCheckCount}`),
+                    h(Badge, { tone: 'brand' }, `${t('archConsultantWfLockPol')} ${sum.policyCheckCount}`),
                   ),
                 )
               }),
-              wfOverridePreview ? h('div', { className: 'dbt-consultant-file' },
+              wfOverridePreview ? h('div', { className: 'dbt-arch-export-block' },
                 h('div', { className: 'dbt-sandbox-head' },
-                  h('strong', { className: 'dbt-tabular' }, t('archConsultantWfOverrideHeading')),
-                  h('div', { style: { display: 'flex', gap: 6 } },
-                    h('button', {
-                      type: 'button',
-                      className: 'dbt-btn',
-                      onClick: () => { void handleCopyOverride('wf-v2', wfOverridePreview) },
-                    }, copyState === 'wf-v2' ? t('studioCopied') : t('studioCopyJson')),
-                    h('button', {
-                      type: 'button',
-                      className: 'dbt-btn dbt-btn-primary',
-                      onClick: () => downloadTextFile('workflows.override.json', wfOverridePreview),
-                    }, t('archDownloadBtn')),
-                  ),
+                  h('code', null, `定制叠加/archetypes/${selected.slug}/workflows.override.json`),
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-btn',
+                    onClick: () => { void handleCopy('workflows.override.json', wfOverridePreview) },
+                  }, copyState === 'workflows.override.json' ? t('studioCopied') : t('studioCopyJson')),
                 ),
                 h('pre', { className: 'dbt-code-pre' }, wfOverridePreview),
               ) : null,
             ) : null,
-            projection.warnings.length > 0 ? h('div', { className: 'dbt-sandbox-banner stress' },
-              isEn ? `${projection.warnings.length} overlay warning(s)` : projection.warnings.join(' · '),
+            overrideFiles.economics ? h('div', { className: 'dbt-arch-export-block' },
+              h('div', { className: 'dbt-sandbox-head' },
+                h('code', null, `定制叠加/archetypes/${selected.slug}/economics.override.json`),
+                h('div', { style: { display: 'flex', gap: 6 } },
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-btn',
+                    onClick: () => { void handleCopy('economics.override.json', overrideFiles.economics!) },
+                  }, copyState === 'economics.override.json' ? t('studioCopied') : t('studioCopyJson')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-btn',
+                    onClick: () => downloadTextFile('economics.override.json', overrideFiles.economics!),
+                  }, t('studioDownloadJson')),
+                ),
+              ),
+              h('pre', { className: 'dbt-code-pre' }, overrideFiles.economics),
+            ) : h('p', { className: 'dbt-detail-note' }, t('archConsultantNoDiff')),
+            overrideFiles.experience ? h('div', { className: 'dbt-arch-export-block' },
+              h('div', { className: 'dbt-sandbox-head' },
+                h('code', null, `定制叠加/archetypes/${selected.slug}/experience.override.json`),
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-btn',
+                  onClick: () => { void handleCopy('experience.override.json', overrideFiles.experience!) },
+                }, copyState === 'experience.override.json' ? t('studioCopied') : t('studioCopyJson')),
+              ),
+              h('pre', { className: 'dbt-code-pre' }, overrideFiles.experience),
             ) : null,
           ),
         ),

@@ -43,18 +43,18 @@ test('/deals-butler/snapshot HTTP route reflects Layer 1 *.override.json customi
     }),
   )
   try {
-    const routes = new Map<string, { resource: (req: Request, meta?: { readonly principal?: { readonly kind?: string } }) => Promise<Response> }>()
+    const routes = new Map<string, { resource?: (req: Request, meta?: { readonly principal?: { readonly kind?: string } }) => Promise<Response> }>()
     applyHost({
       effect(fn: () => unknown) { return fn() },
       webServer: {
-        register(route: { path: string; resource: (req: Request, meta?: { readonly principal?: { readonly kind?: string } }) => Promise<Response> }) {
+        register(route: { path: string; resource?: (req: Request, meta?: { readonly principal?: { readonly kind?: string } }) => Promise<Response> }) {
           routes.set(route.path, route)
           return () => {}
         },
       },
     }, { dataDir: tempRoot, demo: false })
 
-    const res = await routes.get('/deals-butler/snapshot')!.resource(
+    const res = await routes.get('/deals-butler/snapshot')!.resource!(
       new Request('http://localhost/deals-butler/snapshot?asOf=2026-12-21'),
       { principal: { kind: 'owner' } },
     )

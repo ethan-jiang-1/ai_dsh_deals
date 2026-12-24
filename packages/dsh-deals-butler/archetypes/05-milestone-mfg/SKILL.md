@@ -15,3 +15,4 @@ user-invocable: true
 - 决不把客户口头预计量当保底订单；`moqBindingClause` 为假时必谈 `mfg.bindMoq`。
 - 算账后建议调用 `deals_archetypes` 的 `stress` 动作执行 40%/70%/100%/130% 提货压力扫盘（零 LLM 确定性管线）。
 - 良率损耗与备料前置天数直接决定毛利与峰值垫资。
+- 正式联审请调用 `deals_audit_workflow`（`wf-mfg-moq-tooling-audit`）：并行核验 MOQ/NRE 锁约与良率备料后由宿主纯代码裁判。

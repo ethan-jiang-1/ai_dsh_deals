@@ -358,6 +358,7 @@ export interface HostOperatorResult {
   readonly evaluation?: DealEvaluationResult
   readonly reconciledDealInput?: DealAnalyzeInput
   readonly moqScenarios?: readonly MoqStressScenario[]
+  readonly flippedLocks?: readonly string[]
   readonly injectedUnknowns: readonly DealUnknown[]
   readonly notes: readonly string[]
 }
@@ -1587,6 +1588,7 @@ export function runHostDeterministicOperator(
 ): HostOperatorResult {
   const injectedUnknowns: DealUnknown[] = []
   const notes: string[] = []
+  const flippedLocks: string[] = []
   const latestMap = latestGateReceipts(ctx.gateReceipts)
   const latestList = [...latestMap.values()]
   const hasEscalation = latestList.some((r) => r.action === 'escalate-boss')
@@ -1594,6 +1596,16 @@ export function runHostDeterministicOperator(
   const badUpstreamSteps = ctx.stepStatuses
     ? Object.entries(ctx.stepStatuses).filter(([, st]) => st === 'error' || st === 'aborted' || st === 'blocked' || st === 'degraded' || st === 'clarified')
     : []
+  const isVerifiedStepFlag = (stepId: string, flagKey: string): { readonly missing: boolean; readonly verified: boolean } => {
+    const out = isPlainRecord(ctx.stepOutputs[stepId]) ? ctx.stepOutputs[stepId] : null
+    const receipt = latestMap.get(`${stepId}\u0000exit`)
+    const missing = receipt === undefined || out === null || badUpstreamSteps.some(([sid]) => sid === stepId)
+    const verified = !missing
+      && out[flagKey] === true
+      && receipt.action === 'pass'
+      && !receipt.downgradedPaths.includes(flagKey)
+    return { missing, verified }
+  }
 
   if (operator === 'aggregate-audit-verdict') {
     for (const r of latestList) {
@@ -1706,6 +1718,7 @@ export function runHostDeterministicOperator(
           let nextSp = sp
           if (sp.lockedByContract && !verifiedLockedIds.has(sp.id)) {
             forcedUnlockedIds.push(sp.id)
+            flippedLocks.push(`composite.subPackages.${sp.id}.lockedByContract`)
             nextSp = {
               ...nextSp,
               lockedByContract: false,
@@ -1714,8 +1727,9 @@ export function runHostDeterministicOperator(
                 : '未经拆包审校明确核验确认锁约，按未锁处理',
             }
           }
-          if (nextSp.tradeEpc?.rebateLocked && !tradeWasSkipped && !tradeRebateVerified) {
+          if (nextSp.tradeEpc?.rebateLocked && !tradeRebateVerified) {
             forcedUnverifiedRebateIds.push(sp.id)
+            flippedLocks.push(`composite.subPackages.${sp.id}.tradeEpc.rebateLocked`)
             nextSp = { ...nextSp, tradeEpc: { ...nextSp.tradeEpc, rebateLocked: false } }
           }
           return nextSp
@@ -1758,25 +1772,95 @@ export function runHostDeterministicOperator(
     }
   } else if (operator === 'evaluate-deal-with-audit') {
     if (reconciled.tradeEpc) {
-      const evOut = isPlainRecord(ctx.stepOutputs['evidence-collect']) ? ctx.stepOutputs['evidence-collect'] : null
-      const evReceipt = latestMap.get('evidence-collect\u0000exit')
-      const evMissing = evReceipt === undefined || evOut === null || badUpstreamSteps.some(([sid]) => sid === 'evidence-collect')
-      const rebateVerifiedTrue = !evMissing
-        && evOut.rebateLockEvidenceFound === true
-        && evReceipt.action !== 'block'
-        && !(evReceipt.downgradedPaths.includes('rebateLockEvidenceFound'))
-      if (!rebateVerifiedTrue && reconciled.tradeEpc.rebateLocked) {
+      const check = isVerifiedStepFlag('evidence-collect', 'rebateLockEvidenceFound')
+      if (!check.verified && reconciled.tradeEpc.rebateLocked) {
         reconciled = {
           ...reconciled,
           tradeEpc: { ...reconciled.tradeEpc, rebateLocked: false },
         }
+        flippedLocks.push('tradeEpc.rebateLocked')
         injectedUnknowns.push({
           item: '原厂返点书面锁约待核实',
-          reason: evMissing ? '采证步骤未正常完成，已按未锁返点保守核算' : '采证专员未核验到书面返点函原文，已按未锁返点核算底线利润',
+          reason: check.missing ? '采证步骤未正常完成，已按未锁返点保守核算' : '采证专员未核验到书面返点函原文，已按未锁返点核算底线利润',
           needed: '补充原厂书面返点协议摘录',
           impactsEconomics: true,
         })
         notes.push('未见逐字 verified 返点函原文，已强制将 rebateLocked 翻为 false。')
+      }
+    }
+    if (reconciled.fixedDelivery?.quoteInput.scopeDefined === true) {
+      const check = isVerifiedStepFlag('sow-scope-audit', 'scopeLockEvidenceFound')
+      if (!check.verified) {
+        reconciled = {
+          ...reconciled,
+          fixedDelivery: {
+            ...reconciled.fixedDelivery,
+            quoteInput: { ...reconciled.fixedDelivery.quoteInput, scopeDefined: false },
+          },
+        }
+        flippedLocks.push('fixedDelivery.quoteInput.scopeDefined')
+        injectedUnknowns.push({
+          item: '交付范围书面锁约待核实',
+          reason: check.missing ? '范围边界审校未正常完成，已按未锁范围保守核算' : '范围边界审校未核验到书面范围与排除项原文，已强制翻为未锁范围',
+          needed: '补充带签章的范围边界附件与二开排除条款摘录',
+          impactsEconomics: true,
+        })
+        notes.push('未见逐字核验范围锁约原文，已强制将 scopeDefined 翻为 false。')
+      }
+    }
+    if (reconciled.recurringSaas?.renewalLocked === true) {
+      const check = isVerifiedStepFlag('term-lock-audit', 'renewalLockEvidenceFound')
+      if (!check.verified) {
+        reconciled = {
+          ...reconciled,
+          recurringSaas: { ...reconciled.recurringSaas, renewalLocked: false },
+        }
+        flippedLocks.push('recurringSaas.renewalLocked')
+        injectedUnknowns.push({
+          item: '多年不可撤销续约锁约待核实',
+          reason: check.missing ? '续约锁定期审校未正常完成，已按 1 年期保守核算' : '未核验到不可撤销多年条款原文，已强制按 1 年保守口径核算',
+          needed: '补充不可无责解约与违约金条款页原文摘录',
+          impactsEconomics: true,
+        })
+        notes.push('未见逐字核验多年锁约原文，已强制将 renewalLocked 翻为 false。')
+      }
+    }
+    if (reconciled.timeMaterial && reconciled.timeMaterial.overtimeCappedFree === false) {
+      const rateOut = isPlainRecord(ctx.stepOutputs['rate-settlement-audit']) ? ctx.stepOutputs['rate-settlement-audit'] : null
+      const freeCapFound = rateOut?.freeCapTrapFound === true
+      const check = isVerifiedStepFlag('rate-settlement-audit', 'rateSettlementVerified')
+      if (freeCapFound || !check.verified) {
+        reconciled = {
+          ...reconciled,
+          timeMaterial: { ...reconciled.timeMaterial, overtimeCappedFree: true },
+        }
+        flippedLocks.push('timeMaterial.overtimeCappedFree')
+        injectedUnknowns.push({
+          item: freeCapFound ? '发现免费封顶或无偿加班条款' : '按实工时结算条款待核实',
+          reason: freeCapFound
+            ? '费率结算审校查出合同存在封顶或含免费加班风险，已强制触发去除封顶必谈条款'
+            : (check.missing ? '费率结算审校未正常完成，已按保守封顶风险处理' : '未核验到按实工时结算原文，已按保守封顶风险处理'),
+          needed: '补充明确按实工时结算、无总价封顶及无偿加班的合同条款摘录',
+          impactsEconomics: true,
+        })
+        notes.push(freeCapFound ? '查出免费封顶陷阱，已强制将 overtimeCappedFree 翻为 true。' : '未见逐字核验按实结算原文，已保守将 overtimeCappedFree 翻为 true。')
+      }
+    }
+    if (reconciled.milestoneMfg?.moqBindingClause === true) {
+      const check = isVerifiedStepFlag('moq-tooling-audit', 'moqLockEvidenceFound')
+      if (!check.verified) {
+        reconciled = {
+          ...reconciled,
+          milestoneMfg: { ...reconciled.milestoneMfg, moqBindingClause: false },
+        }
+        flippedLocks.push('milestoneMfg.moqBindingClause')
+        injectedUnknowns.push({
+          item: 'MOQ 最低起订量保底锁约待核实',
+          reason: check.missing ? 'MOQ 保底审校未正常完成，已按未锁起订量保守核算' : '未核验到书面 MOQ 保底或 NRE 补差原文，已强制翻为未锁起订量',
+          needed: '补充书面 MOQ 保底提货与砍单补差 NRE 条款摘录',
+          impactsEconomics: true,
+        })
+        notes.push('未见逐字核验 MOQ 保底原文，已强制将 moqBindingClause 翻为 false。')
       }
     }
     if (hasEscalation) {
@@ -1819,6 +1903,7 @@ export function runHostDeterministicOperator(
     escalated: hasEscalation,
     evaluation,
     reconciledDealInput: reconciled,
+    ...(flippedLocks.length > 0 ? { flippedLocks } : {}),
     injectedUnknowns,
     notes,
   }

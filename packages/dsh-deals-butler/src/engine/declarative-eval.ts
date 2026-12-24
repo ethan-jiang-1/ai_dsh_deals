@@ -231,6 +231,26 @@ export interface DealArchetypeBlueprintRecord {
   readonly examples: readonly ExampleDealSpec[]
 }
 
+export interface ArchetypeRoleSummarySpec {
+  readonly duty: string
+  readonly checks: readonly string[]
+  readonly bans: readonly string[]
+}
+
+export interface ArchetypeExampleProjection {
+  readonly dealId: string
+  readonly title: string
+  readonly expectedVerdict: DealVerdict
+  readonly sampleDeal: DealAnalyzeInput
+}
+
+export interface ArchetypeOverrideHistoryProjection {
+  readonly hasOverrides: boolean
+  readonly canUndo: boolean
+  readonly historyCount: number
+  readonly lastSavedAt: string | null
+}
+
 export interface ArchetypeProjectionItem {
   readonly id: DealArchetypeId
   readonly slug: string
@@ -256,15 +276,23 @@ export interface ArchetypeProjectionItem {
   readonly disabledClauseIds: readonly string[]
   readonly clarificationCards: readonly ClarificationCardSpec[]
   readonly requiredEvidences: readonly string[]
+  readonly pitfalls: readonly string[]
+  readonly workflowSlots: Readonly<Record<WorkflowStageId, readonly string[]>>
   readonly defaultWorkflowIds: readonly string[]
   readonly attachedWorkflowIds: readonly string[]
+  readonly exampleDeals: readonly ArchetypeExampleProjection[]
+  readonly overrideHistory?: ArchetypeOverrideHistoryProjection
+}
+
+export interface WorkflowProjectionItem extends Omit<WorkflowSpec, 'skillMarkdown' | 'workflowMarkdown' | 'roleMarkdownById' | 'v2'> {
+  readonly roleSummaryByStepId?: Readonly<Record<string, ArchetypeRoleSummarySpec>>
 }
 
 export interface ArchetypeProjection {
   readonly schemaVersion: 1
   readonly stages: readonly WorkflowStageSpec[]
   readonly blueprints: readonly ArchetypeProjectionItem[]
-  readonly workflows: readonly Omit<WorkflowSpec, 'skillMarkdown' | 'workflowMarkdown' | 'roleMarkdownById' | 'v2'>[]
+  readonly workflows: readonly WorkflowProjectionItem[]
   readonly warnings: readonly string[]
   readonly overlayStatus: 'none' | 'applied' | 'warning'
   readonly overlayFileCount: number

@@ -1483,6 +1483,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           ok: true,
           workflowId: wf.id,
           title: wf.title,
+          archetypeId: wf.applicableArchetypes[0],
           mode: 'dry-run',
           status: 'dry-run',
           verdict: '待核实',
@@ -1494,6 +1495,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
             stepId: s.stepId,
             roleId: s.roleId,
             titleZh: s.titleZh,
+            kind: s.kind,
             wave: s.wave,
             status: s.willRun ? 'completed' : 'skipped',
             attempts: 0,
@@ -1501,6 +1503,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
             entryAction: s.entryAction,
           })),
           gateReceipts: dryRun.waves.flat().map((s) => s.entryReceipt),
+          askUserQuestions: dryRun.clarifyQuestions,
           evidenceChips: [],
           dryRun,
         }, root, args)

@@ -6,16 +6,17 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序：**`Multi-Role Workflow (Part A + B)` 已结并归档（2026-12-24）**，此前 `Phase 2`、`01 → 02`（Layer A）、会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
+执行顺序：**`V7.2 双模式联审会签与规程工作室` 已结并归档（2026-12-24）**，此前 `Multi-Role Workflow (Part A + B)`、`Phase 2`、`01 → 02`（Layer A）、会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
-| [V7.2 双模式联审会签与规程工作室：前台纯净跑单 ⇄ 后台独立规程工作室](2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md) | Feature | 待落地 | 现在做 |
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
+当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
 
 ## 最近归档
+
+- [V7.2 双模式联审会签与规程工作室：前台纯净跑单 ⇄ 后台独立规程工作室](../_archived/settled_issues/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md) — 已结；全 6 类生意 v2 多角色流水线齐平与真实翻锁、`workflow-audit-core.ts` 与 `dealsAudit` 会话投影、前台纯净会签单 × `deals-session-desk` 合一、后台独立深色顶栏工作室（静态 slot `33`、可点检视、`05` MOQ 扫盘、老板一键保存/撤销/恢复）、owner-only 同源防 CSRF 保存路由（AI 零写权限，零改 `presets/deals.patch.yml`）；独立对抗审查 `0 P0 / 7 P1 / 8 P2 / 6 Nit` 全修，详见 [V7.2 架构 Note](../../notes/implemented/architecture/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md) 与 [老板专属保存 Note](../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)
 
 - [显性多角色协作 Workflow 与确定性 Gate（统一 Part A + Part B）：v2 契约、DSH 原生 `ctx.subagents` 运行器、分角色守卫与双视角投影](../_archived/settled_issues/2026-12-24-explicit-multi-role-workflows-part-a.md) — 已结；Host 平面直连 `ctx.subagents`（零改 `presets/deals.patch.yml`）、局部性优先 `roles/*.md` + `_shared/roles/` 起手模板、双层锁 Gate 与 4 个闭集 `hostOperators`、`deals_audit_workflow`（静态 slot `33`）、4 命令 CLI（`wf:check`/`explain`/`dry-run`/`scaffold`）、伴生模板 v2 示例；独立对抗审查 2 P0 / 4 P1 / 6 P2 全修，详见 [Agent Note](../../notes/implemented/architecture/2026-12-24-explicit-multi-role-workflows-and-gates.md)
 

@@ -57,6 +57,26 @@ export const BOSS_BANNED_JARGON: readonly string[] = Object.freeze([
   '@deepseek-ai/',
 ])
 
+export const WORKFLOW_BOSS_BANNED_JARGON: readonly string[] = Object.freeze(Array.from(new Set([
+  ...BOSS_BANNED_JARGON,
+  'DAG',
+  'Kahn',
+  'subagent',
+  'JSON',
+  'invariant',
+  'policy',
+  'lockLevel',
+  'hostOperator',
+  'promptRef',
+  'structured_output',
+  'onFail',
+  'wave',
+  'dry-run',
+  'LLM',
+  'Token',
+  'Workflow',
+])))
+
 export const CONFIG_HUB_PANEL_ID = 'deals-config-hub'
 export type ConfigHubTab = 'sources' | 'lineage' | 'rules' | 'advanced'
 export type ConnectorPhase = 'uninstalled' | 'disconnected' | 'connecting' | 'connected' | 'expired'
@@ -522,6 +542,7 @@ export interface RulesConfigDraft {
 export interface ConnectorOverlayState {
   activeView: OverlayView
   hubTab: ConfigHubTab
+  selectedArchetypeId: string | null
   previousPanelId: string | null
   configPerspective: ConfigPerspective
   configTab: ConfigTab
@@ -680,6 +701,7 @@ function initialState(): ConnectorOverlayState {
   return {
     activeView: 'none',
     hubTab: 'sources',
+    selectedArchetypeId: null,
     previousPanelId: 'deals',
     configPerspective: 'ai',
     configTab: 'systems',
@@ -1900,7 +1922,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       }
     },
     isConfigHubMounted: () => configHubMounted,
-    openConfigHub(tab: ConfigHubTab = 'sources', perspective?: ConfigPerspective) {
+    openConfigHub(tab: ConfigHubTab = 'sources', perspective?: ConfigPerspective, archetypeId?: string) {
       const currentPanel = boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId
       const nextPrevious = currentPanel !== undefined && currentPanel !== CONFIG_HUB_PANEL_ID
         ? currentPanel
@@ -1911,6 +1933,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         hubTab: tab,
         previousPanelId: nextPrevious,
         ...(perspective ? { configPerspective: perspective } : {}),
+        ...(archetypeId !== undefined ? { selectedArchetypeId: archetypeId || null } : {}),
       }
       emit()
       if (configHubMounted && typeof boundLayout?.selectPanel === 'function') {
@@ -1919,6 +1942,10 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
         void api.syncRemoteRuntime()
       }
+    },
+    setSelectedArchetypeId(archetypeId: string | null) {
+      state = { ...state, selectedArchetypeId: archetypeId }
+      emit()
     },
     setHubTab(tab: ConfigHubTab) {
       state = { ...state, hubTab: tab }

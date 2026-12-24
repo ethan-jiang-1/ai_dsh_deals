@@ -36,7 +36,7 @@ import {
 } from './cockpit-seams.ts'
 import { createCockpitDock } from './cockpit-dock.ts'
 import { registerDealsActionCard } from './action-card-view.ts'
-import { BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
+import { BOSS_BANNED_JARGON, WORKFLOW_BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
 import { createConnectorIntakeView } from './connector-intake-view.ts'
 import { createConfigBayView } from './config-bay-view.ts'
 import { createConfigHubView } from './config-hub-view.ts'
@@ -65,13 +65,13 @@ window.__ModuleLoader__.load({
     const ctxRef = { current: null as any }
     const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui)
     const fusionStore = createSessionFusionStore()
-    const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore, DealCanvasPanel)
+    const connectorStore = createConnectorOverlayStore(fusionStore)
+    const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore, DealCanvasPanel, connectorStore)
     const { RhythmView } = createSessionBridge(React, ui)
     const ArchetypeHubView = createArchetypeHubView(React, ui)
     const { CustomizationStudio, LineageCardView, RulesStudioView } = createCustomizationStudio(React, ui, DataDrawer, ArchetypeHubView)
     const fusion = createSessionFusion(React, ui, fusionStore)
     const { SmartRouterModal, HomeActivityBar, HomeQuickAskBar, MatterReverseBadges } = fusion
-    const connectorStore = createConnectorOverlayStore(fusionStore)
     const ConnectorIntakeView = createConnectorIntakeView(React, ui, connectorStore)
     const ConfigBayView = createConfigBayView(React, ui, connectorStore)
     const ConfigHubView = createConfigHubView(React, ui, {
@@ -1293,6 +1293,7 @@ window.__ModuleLoader__.load({
       connectorStore,
       connectorApi: {
         BOSS_BANNED_JARGON,
+        WORKFLOW_BOSS_BANNED_JARGON,
         connectorMapping,
         guardPolicy,
       },

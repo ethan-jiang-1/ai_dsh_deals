@@ -948,3 +948,262 @@ test('owner audit regressions: retry-then-pass receipts, forged composite rebate
     rmSync(tempBase, { recursive: true, force: true })
   }
 })
+
+test('Wave 1: all 6 core commercial archetypes ship self-contained v2 multi-role workflows attached to analyze-review', async () => {
+  const loaded = await loadArchetypeBlueprints(DEMO_SOURCE)
+  assert.equal(loaded.warnings.length, 0, `unexpected loader warnings: ${loaded.warnings.join('; ')}`)
+
+  const expectedByArchetype: ReadonlyArray<{
+    readonly archetypeId: string
+    readonly workflowId: string
+    readonly exampleRel: string
+    readonly expectedWaves: readonly (readonly string[])[]
+  }> = [
+    {
+      archetypeId: 'fixed-delivery',
+      workflowId: 'wf-fixed-delivery-sow-audit',
+      exampleRel: '01-fixed-delivery/examples/BJ-2026-1201.json',
+      expectedWaves: [['sow-scope-audit', 'delivery-payment-review'], ['host-economics-judge']],
+    },
+    {
+      archetypeId: 'trade-epc',
+      workflowId: 'wf-trade-compliance-cashflow-audit',
+      exampleRel: '02-trade-epc/examples/DEAL-EPC-204.json',
+      expectedWaves: [['evidence-collect'], ['cashflow-risk-review'], ['host-economics-judge']],
+    },
+    {
+      archetypeId: 'recurring-saas',
+      workflowId: 'wf-saas-retention-sla-audit',
+      exampleRel: '03-recurring-saas/examples/DEAL-SAAS-308.json',
+      expectedWaves: [['term-lock-audit', 'sla-onboarding-review'], ['host-economics-judge']],
+    },
+    {
+      archetypeId: 'time-material',
+      workflowId: 'wf-tm-utilization-rate-audit',
+      exampleRel: '04-time-material/examples/DEAL-TM-412.json',
+      expectedWaves: [['rate-settlement-audit', 'bench-payroll-review'], ['host-economics-judge']],
+    },
+    {
+      archetypeId: 'milestone-mfg',
+      workflowId: 'wf-mfg-moq-tooling-audit',
+      exampleRel: '05-milestone-mfg/examples/DEAL-OEM-509.json',
+      expectedWaves: [['moq-tooling-audit', 'yield-credit-review'], ['host-economics-judge']],
+    },
+    {
+      archetypeId: 'composite',
+      workflowId: 'wf-composite-parallel-audit',
+      exampleRel: '06a-composite/examples/DEAL-COMP-601.json',
+      expectedWaves: [['scope-lock-audit'], ['trade-subpkg-audit', 'delivery-ops-audit'], ['host-economics-judge']],
+    },
+  ]
+
+  for (const item of expectedByArchetype) {
+    const bp = loaded.blueprints.find((b) => b.id === item.archetypeId)
+    assert.ok(bp, `missing blueprint for ${item.archetypeId}`)
+    assert.ok(
+      bp.attachedWorkflowIds.includes(item.workflowId),
+      `${item.archetypeId} must attach ${item.workflowId} in workflows.json`,
+    )
+    const wf = loaded.workflows.find((w) => w.id === item.workflowId)
+    assert.ok(wf && wf.v2, `${item.workflowId} must load as a valid v2 multi-role workflow`)
+    const val = validateMultiRoleWorkflowSpec(wf.v2)
+    assert.equal(val.ok, true, `${item.workflowId} validation failed: ${val.issues.map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
+    for (const s of wf.v2.steps) {
+      if (s.kind === 'llm-subagent') {
+        assert.ok(s.promptRef && s.promptRef.startsWith('roles/'), `${item.workflowId}:${s.stepId} must be locality-first (promptRef roles/...)`)
+        assert.equal(s.roleRef, undefined, `${item.workflowId}:${s.stepId} must not couple via roleRef`)
+        assert.ok(wf.roleMarkdownById?.[s.roleId], `${item.workflowId} missing loaded role markdown for ${s.roleId}`)
+      }
+    }
+    const waves = computeWorkflowWaves(wf.v2.steps)
+    assert.equal(waves.ok, true)
+    assert.deepEqual(
+      waves.waves.map((w) => w.map((s) => s.stepId)),
+      item.expectedWaves,
+      `${item.workflowId} topological waves mismatch`,
+    )
+    const sample = readJson<{ sampleDeal: DealAnalyzeInput }>(join(ARCH_ROOT, item.exampleRel)).sampleDeal
+    const dry = dryRunMultiRoleWorkflow(wf.v2, sample, { sourceFiles: ['报价/报价单.csv', '原始资料/合同条款.md'] })
+    assert.equal(dry.valid, true, `${item.workflowId} dry-run invalid: ${dry.issues.map((i) => i.message).join('; ')}`)
+    assert.equal(dry.predictedAction, 'ready', `${item.workflowId} dry-run entry gate failed on benchmark deal`)
+  }
+})
+
+test('Wave 1: evaluate-deal-with-audit enforces authentic lock-downgrade & conservative BigInt recalculation for 01/03/04/05', async () => {
+  const loaded = await loadArchetypeBlueprints(DEMO_SOURCE)
+  const bpById = new Map(loaded.blueprints.map((b) => [b.id, b]))
+
+  // 01-fixed-delivery: claimed scopeDefined=true without verified sow-scope-audit must flip to false
+  const fixedSample = readJson<{ sampleDeal: DealAnalyzeInput }>(join(ARCH_ROOT, '01-fixed-delivery/examples/BJ-2026-1201.json')).sampleDeal
+  const fixedOptimistic: DealAnalyzeInput = {
+    ...fixedSample,
+    fixedDelivery: {
+      ...fixedSample.fixedDelivery!,
+      quoteInput: { ...fixedSample.fixedDelivery!.quoteInput, quoteAmountCents: 1180000000, advanceRatioBps: 3500, warrantyYears: 1, fundingDays: 60, scopeDefined: true },
+    },
+  }
+  const fixedFlipped = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: fixedOptimistic,
+    blueprint: bpById.get('fixed-delivery'),
+    blueprintById: bpById,
+    stepOutputs: { 'sow-scope-audit': { scopeLockEvidenceFound: false, freeCustomDevExcluded: false, evidenceRefs: [], missingDocs: ['范围边界附件'] } },
+    gateReceipts: [{
+      stepId: 'sow-scope-audit', roleId: 'sow-scope-auditor', phase: 'exit', attempt: 0, action: 'downgrade-unverified',
+      checks: [], downgradedPaths: ['scopeLockEvidenceFound'], failureDiffs: ['未找到范围边界锁约原文'],
+    }],
+  })
+  assert.equal(fixedFlipped.reconciledDealInput?.fixedDelivery?.quoteInput.scopeDefined, false)
+  assert.ok(fixedFlipped.injectedUnknowns.length > 0)
+  assert.notEqual(fixedFlipped.verdict, '能接')
+
+  const fixedVerified = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: fixedOptimistic,
+    blueprint: bpById.get('fixed-delivery'),
+    blueprintById: bpById,
+    stepOutputs: { 'sow-scope-audit': { scopeLockEvidenceFound: true, freeCustomDevExcluded: true, evidenceRefs: [{ file: '原始资料/范围.md', excerpt: '不含二开' }], missingDocs: [] } },
+    gateReceipts: [{
+      stepId: 'sow-scope-audit', roleId: 'sow-scope-auditor', phase: 'exit', attempt: 0, action: 'pass',
+      checks: [], downgradedPaths: [], failureDiffs: [],
+    }],
+  })
+  assert.equal(fixedVerified.reconciledDealInput?.fixedDelivery?.quoteInput.scopeDefined, true)
+
+  // 03-recurring-saas: claimed renewalLocked=true (3yr) without verified term-lock-audit must flip to false and slash locked profit
+  const saasSample = readJson<{ sampleDeal: DealAnalyzeInput }>(join(ARCH_ROOT, '03-recurring-saas/examples/DEAL-SAAS-308.json')).sampleDeal
+  const saasOptimistic: DealAnalyzeInput = {
+    ...saasSample,
+    recurringSaas: { ...saasSample.recurringSaas!, renewalLocked: true },
+  }
+  const saasPreEval = evaluateDealWithBlueprint(saasOptimistic, bpById.get('recurring-saas')!, {}, { respectInputThresholds: true }).result
+  const saasFlipped = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: saasOptimistic,
+    blueprint: bpById.get('recurring-saas'),
+    blueprintById: bpById,
+    stepOutputs: { 'term-lock-audit': { renewalLockEvidenceFound: false, earlyTerminationPenaltyFound: false, evidenceRefs: [], missingDocs: ['不可撤销多年条款页'] } },
+    gateReceipts: [{
+      stepId: 'term-lock-audit', roleId: 'saas-term-lock-auditor', phase: 'exit', attempt: 0, action: 'downgrade-unverified',
+      checks: [], downgradedPaths: ['renewalLockEvidenceFound'], failureDiffs: ['未找到多年不可撤销条款原文'],
+    }],
+  })
+  assert.equal(saasFlipped.reconciledDealInput?.recurringSaas?.renewalLocked, false)
+  assert.ok((saasFlipped.evaluation?.netProfitCents ?? 0n) < saasPreEval.netProfitCents, 'unverified SaaS multi-year lock must reduce conservative net profit')
+  assert.ok(saasFlipped.injectedUnknowns.length > 0)
+
+  // 04-time-material: claimed overtimeCappedFree=false when rate-settlement-audit finds freeCapTrapFound=true or unverified must flip to true
+  const tmSample = readJson<{ sampleDeal: DealAnalyzeInput }>(join(ARCH_ROOT, '04-time-material/examples/DEAL-TM-412.json')).sampleDeal
+  const tmOptimistic: DealAnalyzeInput = {
+    ...tmSample,
+    timeMaterial: { ...tmSample.timeMaterial!, overtimeCappedFree: false, billingCycleDays: 45 },
+  }
+  const tmFlipped = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: tmOptimistic,
+    blueprint: bpById.get('time-material'),
+    blueprintById: bpById,
+    stepOutputs: { 'rate-settlement-audit': { rateSettlementVerified: true, freeCapTrapFound: true, evidenceRefs: [{ file: '原始资料/合同.md', excerpt: '总价封顶含加班' }], missingDocs: [] } },
+    gateReceipts: [{
+      stepId: 'rate-settlement-audit', roleId: 'tm-rate-settlement-auditor', phase: 'exit', attempt: 0, action: 'pass',
+      checks: [], downgradedPaths: [], failureDiffs: [],
+    }],
+  })
+  assert.equal(tmFlipped.reconciledDealInput?.timeMaterial?.overtimeCappedFree, true)
+  assert.ok(tmFlipped.evaluation?.clauses.some((c) => c.key === 'tm.removeFreeCap'))
+  assert.notEqual(tmFlipped.verdict, '能接')
+
+  // 05-milestone-mfg: claimed moqBindingClause=true without verified moq-tooling-audit must flip to false
+  const mfgSample = readJson<{ sampleDeal: DealAnalyzeInput }>(join(ARCH_ROOT, '05-milestone-mfg/examples/DEAL-OEM-509.json')).sampleDeal
+  const mfgOptimistic: DealAnalyzeInput = {
+    ...mfgSample,
+    milestoneMfg: { ...mfgSample.milestoneMfg!, moqBindingClause: true },
+  }
+  const mfgFlipped = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: mfgOptimistic,
+    blueprint: bpById.get('milestone-mfg'),
+    blueprintById: bpById,
+    stepOutputs: { 'moq-tooling-audit': { moqLockEvidenceFound: false, nreRecoveryClauseFound: false, evidenceRefs: [], missingDocs: ['MOQ保底协议'] } },
+    gateReceipts: [{
+      stepId: 'moq-tooling-audit', roleId: 'mfg-moq-tooling-auditor', phase: 'exit', attempt: 0, action: 'downgrade-unverified',
+      checks: [], downgradedPaths: ['moqLockEvidenceFound'], failureDiffs: ['未找到MOQ保底原文'],
+    }],
+  })
+  assert.equal(mfgFlipped.reconciledDealInput?.milestoneMfg?.moqBindingClause, false)
+  assert.ok(mfgFlipped.evaluation?.clauses.some((c) => c.key === 'mfg.bindMoq'))
+  assert.ok(mfgFlipped.injectedUnknowns.length > 0)
+})
+
+test('Wave 5 review P1-4/P1-5: non-pass exit receipts never keep locks verified, and skipped trade-subpkg-audit still downgrades rebateLocked', async () => {
+  const loaded = await loadArchetypeBlueprints(DEMO_SOURCE)
+  const bpById = new Map(loaded.blueprints.map((b) => [b.id, b]))
+
+  // P1-4: retry / downgrade-unverified / escalate-boss with empty downgradedPaths + completed status MUST flip locks
+  const saasSample = readJson<{ sampleDeal: DealAnalyzeInput }>(join(ARCH_ROOT, '03-recurring-saas/examples/DEAL-SAAS-308.json')).sampleDeal
+  const saasOptimistic: DealAnalyzeInput = {
+    ...saasSample,
+    recurringSaas: { ...saasSample.recurringSaas!, renewalLocked: true },
+  }
+  for (const nonPassAction of ['retry', 'downgrade-unverified', 'escalate-boss'] as const) {
+    const res = runHostDeterministicOperator('evaluate-deal-with-audit', {
+      dealInput: saasOptimistic,
+      blueprint: bpById.get('recurring-saas'),
+      blueprintById: bpById,
+      stepStatuses: { 'term-lock-audit': 'completed' },
+      stepOutputs: { 'term-lock-audit': { renewalLockEvidenceFound: true } },
+      gateReceipts: [{
+        stepId: 'term-lock-audit',
+        roleId: 'saas-term-lock-auditor',
+        phase: 'exit',
+        attempt: 0,
+        action: nonPassAction,
+        checks: [],
+        downgradedPaths: [],
+        failureDiffs: [`simulated ${nonPassAction}`],
+      }],
+    })
+    assert.equal(
+      res.reconciledDealInput?.recurringSaas?.renewalLocked,
+      false,
+      `non-pass exit action "${nonPassAction}" must NOT keep renewalLocked verified`,
+    )
+    assert.ok(res.flippedLocks?.includes('recurringSaas.renewalLocked'))
+  }
+
+  // P1-5: composite tradeEpc sub-package with rebateLocked=true when trade-subpkg-audit is skipped MUST downgrade rebateLocked
+  const compSample = readJson<{ sampleDeal: DealAnalyzeInput }>(join(ARCH_ROOT, '06a-composite/examples/DEAL-COMP-601.json')).sampleDeal
+  const compWithTradeLock: DealAnalyzeInput = {
+    ...compSample,
+    composite: {
+      ...compSample.composite!,
+      subPackages: compSample.composite!.subPackages.map((sp) =>
+        sp.tradeEpc ? { ...sp, lockedByContract: true, tradeEpc: { ...sp.tradeEpc, rebateLocked: true } } : sp,
+      ),
+    },
+  }
+  const hasTradeSubPkg = compWithTradeLock.composite!.subPackages.some((sp) => sp.tradeEpc?.rebateLocked === true)
+  assert.equal(hasTradeSubPkg, true, 'fixture must contain a tradeEpc sub-package with rebateLocked=true')
+  const compRes = runHostDeterministicOperator('reconcile-composite-locks-and-evaluate', {
+    dealInput: compWithTradeLock,
+    blueprint: bpById.get('composite'),
+    blueprintById: bpById,
+    stepStatuses: { 'scope-lock-audit': 'completed', 'trade-subpkg-audit': 'skipped' },
+    stepOutputs: {
+      'scope-lock-audit': {
+        subPackageLocks: compWithTradeLock.composite!.subPackages.map((sp) => ({ subPackageId: sp.id, claimedLocked: true })),
+      },
+    },
+    gateReceipts: [{
+      stepId: 'scope-lock-audit',
+      roleId: 'scope-auditor',
+      phase: 'exit',
+      attempt: 0,
+      action: 'pass',
+      checks: [],
+      downgradedPaths: [],
+      failureDiffs: [],
+    }],
+  })
+  for (const sp of compRes.reconciledDealInput?.composite?.subPackages ?? []) {
+    if (sp.tradeEpc) {
+      assert.equal(sp.tradeEpc.rebateLocked, false, `skipped trade-subpkg-audit must NOT leave ${sp.id}.tradeEpc.rebateLocked true`)
+    }
+  }
+  assert.ok(compRes.flippedLocks?.some((f) => f.endsWith('.tradeEpc.rebateLocked')))
+})

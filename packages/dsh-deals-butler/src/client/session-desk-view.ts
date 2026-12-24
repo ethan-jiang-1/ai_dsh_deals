@@ -10,8 +10,9 @@
  * Strictly zero top-level React imports and zero Node built-ins.
  */
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from '../engine/quote-core.ts'
+import type { AuditStepRecord, NormalizedWorkflowAuditMeta } from '../engine/workflow-audit-core.ts'
 import { buildHeroDecisionCards } from './cockpit-seams.ts'
-import { formatCollectionRatio, formatDateTime, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
+import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
 
 export const SESSION_DESK_VIEW_ID = 'deals-session-desk'
 
@@ -55,6 +56,27 @@ export function createSessionDeskView(
     const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
     if (sessions?.list?.getSnapshot && sid) {
       return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.dealsCanvas ?? null
+    }
+    return null
+  }
+
+  function readAudit(props: Record<string, unknown>, ctx: Record<string, unknown>): { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } | null {
+    const sid = typeof props?.sessionId === 'string' ? props.sessionId : ''
+    if (!sid) return null
+    const extract = (s: unknown): { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } | null => {
+      if (!s || typeof s !== 'object') return null
+      const byId = (s as { readonly byId?: Record<string, { readonly projectionValues?: { readonly dealsAudit?: { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } } }> }).byId
+      return byId?.[sid]?.projectionValues?.dealsAudit ?? null
+    }
+    if (typeof props?.useSessions === 'function') {
+      return (props.useSessions as (fn: (s: unknown) => unknown) => { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } | null)(extract)
+    }
+    const getter = typeof ctx?.get === 'function' ? (ctx.get as (k: string) => unknown)('sessions') : ctx?.sessions
+    const sessions = getter && typeof getter === 'object'
+      ? (getter as { readonly list?: { readonly getSnapshot?: () => unknown } })
+      : null
+    if (typeof sessions?.list?.getSnapshot === 'function') {
+      return extract(sessions.list.getSnapshot())
     }
     return null
   }
@@ -172,6 +194,8 @@ export function createSessionDeskView(
       const matter = readMatter(props, ctx)
       const canvasProj = readCanvas(props, ctx)
       const canvasEntries: any[] = Array.isArray(canvasProj?.entries) ? canvasProj.entries : []
+      const auditProj = readAudit(props, ctx)
+      const auditEntries: readonly NormalizedWorkflowAuditMeta[] = Array.isArray(auditProj?.entries) ? auditProj.entries : []
 
       const focusCallId = props?.viewRequest?.view === SESSION_DESK_VIEW_ID
         && props?.viewRequest?.focus?.kind === 'tool-call'
@@ -180,26 +204,42 @@ export function createSessionDeskView(
       const matchedFocusCanvas = focusCallId
         ? canvasEntries.find((e) => e?.callId === focusCallId) ?? null
         : null
+      const matchedFocusAudit = focusCallId
+        ? auditEntries.find((e) => e.callId === focusCallId) ?? null
+        : null
 
       const t = typeof props?.t === 'function' ? props.t : fallbackT
+      const isEn = t('archLocale') === 'en'
       const snapshot = fusion.snapshot
       const hasSnapshot = Boolean(snapshot && snapshot.ok !== false)
-      const initialAnchor = matchedFocusCanvas
-        ? `canvas:${matchedFocusCanvas.callId}`
-        : (!hasSnapshot && canvasEntries[0]
-          ? `canvas:${canvasEntries[0].callId}`
-          : (matter?.anchorId || fusion.focusAnchorId || (canvasEntries[0] ? `canvas:${canvasEntries[0].callId}` : 'overview')))
+      const initialAnchor = matchedFocusAudit
+        ? `audit:${matchedFocusAudit.callId}`
+        : matchedFocusCanvas
+          ? `canvas:${matchedFocusCanvas.callId}`
+          : (!hasSnapshot && auditEntries[0]
+            ? `audit:${auditEntries[0].callId}`
+            : (!hasSnapshot && canvasEntries[0]
+              ? `canvas:${canvasEntries[0].callId}`
+              : (matter?.anchorId || fusion.focusAnchorId || (auditEntries[0] ? `audit:${auditEntries[0].callId}` : (canvasEntries[0] ? `canvas:${canvasEntries[0].callId}` : 'overview')))))
       const [selectedAnchorId, setSelectedAnchorId] = useState(initialAnchor)
       const [activeEvidence, setActiveEvidence] = useState(null as any)
-      const focusLockedRef = useRef(Boolean(matchedFocusCanvas))
+      const [selectedAuditStepId, setSelectedAuditStepId] = useState(null as string | null)
+      const focusLockedRef = useRef(Boolean(matchedFocusCanvas || matchedFocusAudit))
       const prevAnchorRef = useRef(matter?.anchorId || fusion.focusAnchorId || '')
 
       useEffect(() => {
-        const nextAnchor = !hasSnapshot && canvasEntries[0]
-          ? `canvas:${canvasEntries[0].callId}`
-          : (matter?.anchorId || fusion.focusAnchorId || '')
+        const nextAnchor = !hasSnapshot && auditEntries[0]
+          ? `audit:${auditEntries[0].callId}`
+          : (!hasSnapshot && canvasEntries[0]
+            ? `canvas:${canvasEntries[0].callId}`
+            : (matter?.anchorId || fusion.focusAnchorId || ''))
         if (focusCallId) {
-          if (matchedFocusCanvas) {
+          if (matchedFocusAudit) {
+            focusLockedRef.current = true
+            setSelectedAnchorId(`audit:${matchedFocusAudit.callId}`)
+            setActiveEvidence(null)
+            setSelectedAuditStepId(null)
+          } else if (matchedFocusCanvas) {
             focusLockedRef.current = true
             setSelectedAnchorId(`canvas:${matchedFocusCanvas.callId}`)
             setActiveEvidence(null)
@@ -210,7 +250,7 @@ export function createSessionDeskView(
           }
           return
         }
-        // Keep the consumed viewRequest canvas focused until the session anchor
+        // Keep the consumed viewRequest canvas/audit focused until the session anchor
         // actually changes (BUG-202); clearing viewRequest must not revert it.
         const anchorChanged = Boolean(nextAnchor && nextAnchor !== prevAnchorRef.current)
         prevAnchorRef.current = nextAnchor
@@ -220,14 +260,19 @@ export function createSessionDeskView(
           setSelectedAnchorId(nextAnchor)
           setActiveEvidence(null)
         }
-      }, [focusCallId, matchedFocusCanvas?.callId, matter?.anchorId, fusion.focusAnchorId, hasSnapshot, canvasEntries[0]?.callId])
+      }, [focusCallId, matchedFocusAudit?.callId, matchedFocusCanvas?.callId, matter?.anchorId, fusion.focusAnchorId, hasSnapshot, auditEntries[0]?.callId, canvasEntries[0]?.callId])
 
-      const activeCanvas = selectedAnchorId.startsWith('canvas:')
-        ? canvasEntries.find((e) => `canvas:${e.callId}` === selectedAnchorId) ?? (!hasSnapshot ? (canvasEntries[0] ?? null) : null)
-        : (matchedFocusCanvas ?? (!hasSnapshot ? (canvasEntries[0] ?? null) : null))
+      const activeAudit: NormalizedWorkflowAuditMeta | null = selectedAnchorId.startsWith('audit:')
+        ? auditEntries.find((e) => `audit:${e.callId}` === selectedAnchorId) ?? (!hasSnapshot ? (auditEntries[0] ?? null) : null)
+        : (matchedFocusAudit ?? null)
+      const activeCanvas = activeAudit
+        ? (activeAudit.dealId ? canvasEntries.find((e) => e?.dealId === activeAudit.dealId) ?? null : null)
+        : selectedAnchorId.startsWith('canvas:')
+          ? canvasEntries.find((e) => `canvas:${e.callId}` === selectedAnchorId) ?? (!hasSnapshot ? (canvasEntries[0] ?? null) : null)
+          : (matchedFocusCanvas ?? (!hasSnapshot ? (canvasEntries[0] ?? null) : null))
 
-      // Cold-start empty state (still allows rendering session-level dealsCanvas analyses!)
-      if ((!snapshot || snapshot.ok === false) && !activeCanvas && canvasEntries.length === 0) {
+      // Cold-start empty state (still allows rendering session-level dealsAudit / dealsCanvas analyses!)
+      if ((!snapshot || snapshot.ok === false) && !activeAudit && !activeCanvas && auditEntries.length === 0 && canvasEntries.length === 0) {
         return h('div', {
           className: 'dbt-desk-root',
           style: { isolation: 'isolate' },
@@ -266,6 +311,7 @@ export function createSessionDeskView(
 
       const switchItems: Array<{ id: string; label: string; kind: string }> = [
         ...(snapshot && snapshot.ok !== false ? [{ id: 'overview', label: t('deskTabOverview'), kind: 'overview' }] : []),
+        ...auditEntries.map((a) => ({ id: `audit:${a.callId}`, label: `${a.dealTitle || a.title || a.workflowId}`, kind: 'audit' })),
         ...canvasEntries.map((c) => ({ id: `canvas:${c.callId}`, label: `${c.title || c.dealId}`, kind: 'canvas' })),
         ...quotes.slice(0, 3).map((q) => ({ id: String(q.quoteId), label: `${q.customer || q.project || q.quoteId} · ${q.quoteId}`, kind: 'quote' })),
         ...attention.slice(0, 3).map((d) => ({ id: String(d.opportunityId), label: `${d.customer || d.name || d.opportunityId}`, kind: 'deal' })),
@@ -291,6 +337,7 @@ export function createSessionDeskView(
       const pickAnchor = (id: string) => {
         focusLockedRef.current = false
         setSelectedAnchorId(id)
+        setSelectedAuditStepId(null)
         setActiveEvidence(null)
       }
 
@@ -600,6 +647,177 @@ export function createSessionDeskView(
         )
       }
 
+      const renderAuditDossier = (audit: NormalizedWorkflowAuditMeta) => {
+        const formatSigned = (raw: string): string => {
+          try { return formatCentsBig(BigInt(raw)) } catch { return raw }
+        }
+        const waveGroups = new Map<number, AuditStepRecord[]>()
+        for (const s of audit.steps) {
+          const list = waveGroups.get(s.wave) ?? []
+          list.push(s)
+          waveGroups.set(s.wave, list)
+        }
+        const sortedWaves = [...waveGroups.entries()].sort((a, b) => a[0] - b[0])
+        const focusedStep = selectedAuditStepId
+          ? audit.steps.find((s) => s.stepId === selectedAuditStepId) ?? audit.steps[0] ?? null
+          : audit.steps[0] ?? null
+        const verdictText = audit.verdict === '能接'
+          ? t('verdict.accept')
+          : audit.verdict === '有条件接'
+            ? t('verdict.conditional')
+            : audit.verdict === '不能接'
+              ? t('verdict.reject')
+              : t('health.unverified')
+        const isPositiveIntStr = (raw: string): boolean => {
+          try {
+            return BigInt(raw) > 0n
+          } catch {
+            return false
+          }
+        }
+        const auditStepStatusMap: Readonly<Record<string, { readonly labelKey: string; readonly tone: string }>> = {
+          completed: { labelKey: 'wfAuditLiveDone', tone: 'success' },
+          skipped: { labelKey: 'wfAuditStepSkipped', tone: 'muted' },
+          degraded: { labelKey: 'wfAuditStatusDegraded', tone: 'warn' },
+          escalated: { labelKey: 'wfAuditStatusEscalated', tone: 'danger' },
+          blocked: { labelKey: 'wfAuditStatusBlocked', tone: 'danger' },
+          clarified: { labelKey: 'wfAuditStatusClarified', tone: 'warn' },
+          aborted: { labelKey: 'wfAuditStatusAborted', tone: 'danger' },
+          error: { labelKey: 'wfAuditLiveFailed', tone: 'danger' },
+        }
+        const askDraft = isEn
+          ? `Draft a concise request to sales asking for the missing verified original documents for ${audit.dealTitle || audit.title} (${audit.dealId || audit.workflowId}).`
+          : `请帮我整理一段退回补料话术：要求销售补齐「${audit.dealTitle || audit.title}」(${audit.dealId || audit.workflowId}) 缺失的书面核验原件。`
+        const holdDraft = isEn
+          ? `Confirm logging ${audit.dealTitle || audit.title} (${audit.dealId || audit.workflowId}) at the conservative verified floor without approving unlocked claims.`
+          : `我确认按原件实锁保守底线留档「${audit.dealTitle || audit.title}」(${audit.dealId || audit.workflowId})，暂不采信未核验承诺。`
+
+        return h('div', { className: 'dbt-desk-stack', 'data-testid': 'desk-audit-dossier' },
+          h('div', { className: 'dbt-desk-card' },
+            h('div', { className: 'dbt-desk-card-head' },
+              h('div', null,
+                h('div', { className: 'dbt-desk-item-eyebrow' }, `${audit.dealId || audit.workflowId}${audit.customer ? ` · ${audit.customer}` : ''}`),
+                h('h3', { className: 'dbt-desk-item-title' }, audit.dealTitle || audit.title),
+              ),
+              h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                h(Badge, { tone: audit.verdict === '不能接' ? 'danger' : audit.verdict === '能接' ? 'success' : 'warn' }, verdictText),
+                h(Badge, { tone: 'neutral' }, `${t('wfAuditChecksLabel')} ${audit.gateSummary.total} · ${t('wfAuditHardFloor')} ${audit.gateSummary.invariantTotal}`),
+              ),
+            ),
+            audit.headline ? h('p', { className: 'dbt-tv-headline' }, audit.headline) : null,
+            audit.auditDelta ? h('div', { className: 'dbt-audit-delta', 'data-testid': 'desk-audit-delta' },
+              h('div', { className: 'dbt-audit-delta-title' }, t('wfAuditDeltaTitle')),
+              h('div', { className: 'dbt-audit-delta-grid dbt-tabular' },
+                h('div', { className: 'dbt-audit-delta-col' },
+                  h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditDeltaPre')),
+                  h('strong', null, formatSigned(audit.auditDelta.preNetProfitCents)),
+                ),
+                h('div', { className: 'dbt-audit-delta-arrow', 'aria-hidden': true }, '→'),
+                h('div', { className: 'dbt-audit-delta-col is-locked' },
+                  h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditDeltaPost')),
+                  h('strong', null, formatSigned(audit.auditDelta.postNetProfitCents)),
+                ),
+                isPositiveIntStr(audit.auditDelta.preventedOverstatementCents)
+                  ? h('div', { className: 'dbt-audit-delta-col is-saved' },
+                    h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditDeltaPrevented')),
+                    h('strong', null, formatSigned(audit.auditDelta.preventedOverstatementCents)),
+                  )
+                  : h('div', { className: 'dbt-audit-delta-col' },
+                    h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditHardFloor')),
+                    h('strong', null, t('wfAuditDeltaClauseProtected')),
+                  ),
+              ),
+            ) : null,
+            (audit.humanApprovalNeeded || audit.status === 'escalated') ? h('div', { className: 'dbt-desk-action-bar' },
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-primary',
+                'data-testid': 'desk-audit-ask-missing',
+                onClick: () => sendDraftAndReturnToChat(ctx, props, askDraft),
+              }, t('wfAuditActionAskMissing')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn',
+                'data-testid': 'desk-audit-hold-floor',
+                onClick: () => sendDraftAndReturnToChat(ctx, props, holdDraft),
+              }, t('wfAuditActionHoldFloor')),
+            ) : null,
+          ),
+
+          h('div', { className: 'dbt-desk-card' },
+            h('div', { className: 'dbt-desk-card-head' },
+              h('h3', null, t('wfAuditLedgerTitle')),
+            ),
+            sortedWaves.length > 0 ? h('div', { className: 'dbt-wf-wave-rail' },
+              sortedWaves.map(([waveIdx, waveSteps]) => h('div', {
+                key: String(waveIdx),
+                className: `dbt-wf-wave-col${waveSteps.length > 1 ? ' dbt-wf-parallel-lane' : ''}`,
+              },
+                h('div', { className: 'dbt-wf-wave-head' },
+                  isEn ? `${t('wfAuditRoundLabel')} ${waveIdx + 1}` : `${t('wfAuditRoundLabel')} ${waveIdx + 1} 轮`,
+                  waveSteps.length > 1 ? h(Badge, { tone: 'brand' }, t('wfAuditParallelLabel')) : null,
+                ),
+                waveSteps.map((s) => h('button', {
+                  key: s.stepId,
+                  type: 'button',
+                  className: `dbt-wf-step-btn${focusedStep?.stepId === s.stepId ? ' is-selected' : ''}`,
+                  onClick: () => setSelectedAuditStepId(s.stepId),
+                },
+                  h('span', { className: 'dbt-wf-step-title' }, isEn ? s.titleEn : s.titleZh),
+                  h(Badge, { tone: (auditStepStatusMap[s.status] ?? { tone: 'neutral' }).tone },
+                    t((auditStepStatusMap[s.status] ?? { labelKey: 'wfAuditStatusCompleted' }).labelKey),
+                  ),
+                )),
+              )),
+            ) : null,
+            focusedStep ? h('div', { className: 'dbt-wf-receipt' },
+              h('div', { className: 'dbt-tv-head' },
+                h('strong', null, isEn ? focusedStep.titleEn : focusedStep.titleZh),
+                focusedStep.allowedEvidenceScopes.length > 0
+                  ? h('span', { className: 'dbt-tv-meta' }, `${t('wfAuditScopeLabel')}: ${focusedStep.allowedEvidenceScopes.map((sc) => formatEvidenceScopeLabel(sc, isEn)).join(' / ')}`)
+                  : null,
+              ),
+              focusedStep.retryStory ? h('div', { className: 'dbt-wf-retry-story' },
+                h('strong', null, t('wfAuditRetryHeading')),
+                h('div', { className: 'dbt-detail-note' }, isEn ? focusedStep.retryStory.firstAttemptIssueEn : focusedStep.retryStory.firstAttemptIssueZh),
+                h('div', { className: 'dbt-detail-note' }, isEn ? focusedStep.retryStory.retriedNoteEn : focusedStep.retryStory.retriedNoteZh),
+              ) : null,
+              focusedStep.checks.length > 0 ? h('div', { className: 'dbt-wf-check-list' },
+                focusedStep.checks.map((chk) => h('div', { key: `${chk.phase}-${chk.checkId}`, className: 'dbt-wf-check-row' },
+                  h('span', { className: 'dbt-wf-check-lbl' },
+                    chk.lockLevel === 'invariant' ? '🔒 ' : '⚖️ ',
+                    isEn ? chk.labelEn : chk.labelZh,
+                  ),
+                  h(Badge, { tone: chk.passed ? 'success' : (chk.lockLevel === 'invariant' ? 'danger' : 'warn') },
+                    chk.passed ? t('wfAuditGatePassed') : t(chk.lockLevel === 'invariant' ? 'wfAuditHardFloor' : 'wfAuditCompanyRule'),
+                  ),
+                )),
+              ) : null,
+            ) : h('p', { className: 'dbt-detail-note' }, t('wfAuditClickStepHint')),
+            audit.evidenceChips.length > 0 ? h('div', { className: 'dbt-chip-row', style: { marginTop: 10 } },
+              audit.evidenceChips.map((ev, idx) => h('button', {
+                key: ev.evidenceId || String(idx),
+                type: 'button',
+                className: 'dbt-evidence-btn',
+                onClick: () => openEvidenceInline(ev),
+              }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${ev.locator}` : ''}`)),
+            ) : null,
+          ),
+
+          activeCanvas && typeof deps.DealCanvasPanel === 'function' ? h('div', { className: 'dbt-desk-section' },
+            h('h3', null, t('wfAuditLiveCanvasTitle')),
+            h(deps.DealCanvasPanel, {
+              key: activeCanvas.callId,
+              t,
+              meta: activeCanvas,
+              density: 'full',
+              onOpenEvidence: openEvidenceInline,
+              onSendToChat: (text: string) => sendDraftAndReturnToChat(ctx, props, text),
+            }),
+          ) : null,
+        )
+      }
+
       return h('div', {
         className: 'dbt-desk-root',
         style: { isolation: 'isolate' },
@@ -625,9 +843,11 @@ export function createSessionDeskView(
 
           h('div', { className: 'dbt-desk-switcher', role: 'tablist', 'aria-label': t('deskTitle') },
             switchItems.map((item) => {
-              const isSelected = activeCanvas
-                ? item.id === `canvas:${activeCanvas.callId}`
-                : ((resolved.mode === 'overview' && item.id === 'overview') || selectedAnchorId === item.id)
+              const isSelected = activeAudit
+                ? item.id === `audit:${activeAudit.callId}`
+                : activeCanvas
+                  ? item.id === `canvas:${activeCanvas.callId}`
+                  : ((resolved.mode === 'overview' && item.id === 'overview') || selectedAnchorId === item.id)
               return h('button', {
                 key: item.id,
                 type: 'button',
@@ -641,7 +861,9 @@ export function createSessionDeskView(
 
           h('div', { className: `dbt-desk-body${activeEvidence ? ' has-evidence' : ''}` },
             h('div', { className: 'dbt-desk-main' },
-              activeCanvas && typeof deps.DealCanvasPanel === 'function'
+              activeAudit
+                ? renderAuditDossier(activeAudit)
+                : activeCanvas && typeof deps.DealCanvasPanel === 'function'
                 ? h(deps.DealCanvasPanel, {
                   key: activeCanvas.callId,
                   t,

@@ -5,11 +5,11 @@
 
 | 编号 | 目录 | 生意类型 | 核心指标 | 默认工作流 |
 |---|---|---|---|---|
-| 01 | `01-fixed-delivery/` | 定制交付 / 工程项目 | 真实毛利率 | `wf-fixed-sow-check`, `wf-post-boss-negotiation-brief` |
+| 01 | `01-fixed-delivery/` | 定制交付 / 工程项目 | 真实毛利率 | `wf-fixed-delivery-sow-audit` (v2), `wf-fixed-sow-check`, `wf-post-boss-negotiation-brief` |
 | 02 | `02-trade-epc/` | 设备分销 / 背靠背贸易 | 真实净利率 | `wf-trade-compliance-cashflow-audit` (v2), `wf-post-boss-negotiation-brief` |
-| 03 | `03-recurring-saas/` | 订阅 / 续费 / 托管运维 | 静态回本周期 | `wf-post-boss-negotiation-brief` |
-| 04 | `04-time-material/` | 按人月 / 驻场服务（T&M） | 综合净毛利率 | `wf-post-boss-negotiation-brief` |
-| 05 | `05-milestone-mfg/` | 定制生产 / OEM 里程碑 | 综合毛利率 | `wf-oem-moq-stress`, `wf-post-boss-negotiation-brief` |
+| 03 | `03-recurring-saas/` | 订阅 / 续费 / 托管运维 | 静态回本周期 | `wf-saas-retention-sla-audit` (v2), `wf-post-boss-negotiation-brief` |
+| 04 | `04-time-material/` | 按人月 / 驻场服务（T&M） | 综合净毛利率 | `wf-tm-utilization-rate-audit` (v2), `wf-post-boss-negotiation-brief` |
+| 05 | `05-milestone-mfg/` | 定制生产 / OEM 里程碑 | 综合毛利率 | `wf-mfg-moq-tooling-audit` (v2), `wf-oem-moq-stress`, `wf-post-boss-negotiation-brief` |
 | 06A | `06a-composite/` | 混合拆包大单 | 实锁保证毛利率 | `wf-composite-parallel-audit` (v2), `wf-post-boss-negotiation-brief` |
 | 06B | `06b-general-fallback/` | 通用收支兜底守门 | 已知上限毛利率 | `wf-general-clarify-gate`, `wf-post-boss-negotiation-brief` |
 
@@ -19,8 +19,12 @@
 
 | 工作流 ID | 目录 | 拓扑波次 | 局部性 | 专属角色（`promptRef`） | 宿主裁判算子 |
 |---|---|---|---|---|---|
-| `wf-composite-parallel-audit` | `06a-composite/workflows/parallel-subpackage-audit/` | Wave 1 拆包 → Wave 2 并行 2 子包 → Wave 3 汇合 | `self-contained` | `scope-auditor`、`trade-subpkg-auditor`、`delivery-ops-auditor` | `reconcile-composite-locks-and-evaluate` |
+| `wf-fixed-delivery-sow-audit` | `01-fixed-delivery/workflows/fixed-delivery-sow-audit/` | Wave 1 并行 2 岗 → Wave 2 汇合 | `self-contained` | `sow-scope-auditor`、`delivery-payment-reviewer` | `evaluate-deal-with-audit` |
 | `wf-trade-compliance-cashflow-audit` | `02-trade-epc/workflows/trade-compliance-cashflow-audit/` | Wave 1 采证 → Wave 2 账期 → Wave 3 汇合 | `self-contained` | `trade-evidence-collector`、`cashflow-risk-reviewer` | `evaluate-deal-with-audit` |
+| `wf-saas-retention-sla-audit` | `03-recurring-saas/workflows/saas-retention-sla-audit/` | Wave 1 并行 2 岗 → Wave 2 汇合 | `self-contained` | `saas-term-lock-auditor`、`saas-sla-boundary-reviewer` | `evaluate-deal-with-audit` |
+| `wf-tm-utilization-rate-audit` | `04-time-material/workflows/tm-utilization-rate-audit/` | Wave 1 并行 2 岗 → Wave 2 汇合 | `self-contained` | `tm-rate-settlement-auditor`、`tm-bench-risk-reviewer` | `evaluate-deal-with-audit` |
+| `wf-mfg-moq-tooling-audit` | `05-milestone-mfg/workflows/mfg-moq-tooling-audit/` | Wave 1 并行 2 岗 → Wave 2 汇合 | `self-contained` | `mfg-moq-tooling-auditor`、`mfg-supply-credit-reviewer` | `evaluate-deal-with-audit` |
+| `wf-composite-parallel-audit` | `06a-composite/workflows/parallel-subpackage-audit/` | Wave 1 拆包 → Wave 2 并行 2 子包 → Wave 3 汇合 | `self-contained` | `scope-auditor`、`trade-subpkg-auditor`、`delivery-ops-auditor` | `reconcile-composite-locks-and-evaluate` |
 
 角色起手模板与 5 段式微模板见 [`_shared/roles/INDEX.md`](_shared/roles/INDEX.md)。单型无关算子 `aggregate-audit-verdict` 供未来新增合规/法务/标前审查流零改 TS 直接复用。
 

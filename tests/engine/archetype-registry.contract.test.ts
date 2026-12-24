@@ -298,3 +298,30 @@ test('Companion template bundle mounts cleanly into dealsArchetypes service and 
     rmSync(dataDir, { recursive: true, force: true })
   }
 })
+
+test('Wave 2: buildArchetypeProjection emits pitfalls, workflowSlots, bounded boss-plain roleSummaryByStepId, exampleDeals, and overrideHistory', async () => {
+  const dataDir = makeTempDataDir()
+  try {
+    const proj = await buildArchetypeProjection(dataDir)
+    assert.equal(proj.blueprints.length, 7)
+    for (const bp of proj.blueprints) {
+      assert.ok(Array.isArray(bp.pitfalls) && bp.pitfalls.length > 0, `${bp.id} missing pitfalls`)
+      assert.ok(bp.workflowSlots && typeof bp.workflowSlots === 'object', `${bp.id} missing workflowSlots`)
+      assert.ok(Array.isArray(bp.exampleDeals) && bp.exampleDeals.length > 0, `${bp.id} missing exampleDeals`)
+      assert.ok(bp.overrideHistory && typeof bp.overrideHistory.hasOverrides === 'boolean', `${bp.id} missing overrideHistory`)
+    }
+    const v2Wfs = proj.workflows.filter((w) => w.v2Summary !== undefined)
+    assert.equal(v2Wfs.length, 6, 'all 6 core archetypes must project v2 workflows')
+    for (const wf of v2Wfs) {
+      assert.ok(wf.roleSummaryByStepId, `${wf.id} missing roleSummaryByStepId`)
+      for (const [stepId, sum] of Object.entries(wf.roleSummaryByStepId!)) {
+        const bytes = Buffer.byteLength(JSON.stringify(sum), 'utf8')
+        assert.ok(bytes <= 512, `${wf.id}:${stepId} role summary exceeded 512B (${bytes}B)`)
+        const joined = `${sum.duty} ${sum.checks.join(' ')} ${sum.bans.join(' ')}`
+        assert.doesNotMatch(joined, /structured_output|roles\/[a-z0-9._-]+\.md|rebateLockEvidenceFound|scopeLockEvidenceFound/, `${wf.id}:${stepId} leaked technical identifiers`)
+      }
+    }
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})

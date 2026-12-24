@@ -23,7 +23,7 @@
  *   pnpm probe:page -- --keep
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -32,7 +32,7 @@ import { assertEvidenceSurvivedCleanup, captureScratchDirs, findChromePath, REPO
 
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
-const dataDir = process.env.PAGE_SMOKE_DATA_DIR?.trim() || demoDataDir
+const explicitDataDir = process.env.PAGE_SMOKE_DATA_DIR?.trim()
 const profile = 'business-butler-page-smoke'
 const options = parsePageProbeOptions(process.argv.slice(2))
 const keep = options.keep
@@ -41,6 +41,13 @@ const screenshotDir = options.screenshotDir ?? (process.env.PAGE_SMOKE_SCREENSHO
 const timeoutMs = Number(process.env.PAGE_SMOKE_TIMEOUT_MS ?? 90000)
 const root = mkdtempSync(join(tmpdir(), 'deals-page-smoke-'))
 const home = join(root, 'home')
+// Copy demo fixtures into a throwaway temp dir for isolated runs so live Studio
+// Save/Reset assertions NEVER mutate the repository's tracked demo workspace.
+const tempDataDir = join(root, 'data')
+const dataDir = explicitDataDir || (liveUrl === undefined ? tempDataDir : demoDataDir)
+if (!explicitDataDir && liveUrl === undefined) {
+  cpSync(demoDataDir, tempDataDir, { recursive: true })
+}
 const env = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: dataDir, DEALS_DEMO: '1' }
 
 let server: any
@@ -459,6 +466,125 @@ async function main() {
       await sleep(150)
     }
     await closeDrawer()
+
+    // V7.2 Dual-Mode Isolation + Live Studio Save/Reset + Responsive Overflow checks
+    const frontDeskCheck = await evaluate(`(() => ({
+      hasHub: Boolean(document.querySelector('[data-testid="deals-config-hub"]')),
+      sliderCount: document.querySelectorAll('input[type="range"]').length,
+      overflow1440: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    }))()`)
+    if (frontDeskCheck.hasHub) throw new Error('前台首屏不应直接暴露后台规程工作室面板')
+    if (frontDeskCheck.sliderCount > 0) throw new Error('前台首屏不应泄露任何配置滑块')
+    if (frontDeskCheck.overflow1440) throw new Error('前台首屏 1440px 出现横向溢出')
+
+    const openedDock = await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="deals-ledger-dock"] button');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!openedDock) throw new Error('没有找到左下角规程工作室入口')
+    for (let i = 0; i < 30; i += 1) {
+      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="studio-mode-topbar"]'))`)
+      if (ready) break
+      await sleep(150)
+    }
+    const studioEntered = await evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]') && document.querySelector('[data-testid="studio-mode-topbar"]'))`)
+    if (!studioEntered) throw new Error('进入后台工作室后未显示隔离深色顶栏')
+
+    await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
+    for (let i = 0; i < 30; i += 1) {
+      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`)
+      if (ready) break
+      await sleep(150)
+    }
+    const pickedMfg = await evaluate(`(() => {
+      const card = document.querySelector('[data-testid="archetype-card-milestone-mfg"]');
+      if (!card) return false;
+      card.click();
+      return true;
+    })()`)
+    if (!pickedMfg) throw new Error('后台工作室缺少 05-milestone-mfg 卡片')
+    await sleep(200)
+    const clickedStep = await evaluate(`(() => {
+      const step = document.querySelector('[data-testid="studio-step-card-moq-tooling-audit"]');
+      if (!step) return false;
+      step.click();
+      return true;
+    })()`)
+    if (!clickedStep) throw new Error('后台工作室 05 缺少可点击岗位卡片 moq-tooling-audit')
+    await sleep(150)
+    const inspectorOpen = await evaluate(`Boolean(document.querySelector('[data-testid="studio-step-inspector"]'))`)
+    if (!inspectorOpen) throw new Error('点击岗位卡后未展开关卡详情检视器')
+
+    await evaluate(`document.querySelector('[data-testid="studio-subtab-customize"]')?.click()`)
+    for (let i = 0; i < 20; i += 1) {
+      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="studio-save-btn"]'))`)
+      if (ready) break
+      await sleep(150)
+    }
+    const adjusted = await evaluate(`(() => {
+      const input = document.querySelector('[data-testid="arch-input-milestone-mfg-floorMarginBps"]');
+      if (!input) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      if (setter) setter.call(input, '1900');
+      else input.value = '1900';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    if (!adjusted) throw new Error('未找到 05 毛利率底线输入框')
+    await sleep(150)
+    await evaluate(`document.querySelector('[data-testid="studio-save-btn"]')?.click()`)
+    let savedOk = false
+    for (let i = 0; i < 40; i += 1) {
+      savedOk = await evaluate(`(() => {
+        const b = document.querySelector('[data-testid="studio-persist-banner"]');
+        return Boolean(b && b.className.includes('ok'));
+      })()`)
+      if (savedOk) break
+      await sleep(150)
+    }
+    if (!savedOk) throw new Error('后台工作室点击保存未成功生效')
+
+    // Confirm real snapshot reflects saved override
+    const afterSaveSnap = await evaluate(`(async () => {
+      const r = await fetch('/deals-butler/snapshot');
+      const p = await r.json();
+      const bp = p?.archetypes?.blueprints?.find((b) => b.id === 'milestone-mfg');
+      return bp?.thresholds?.floorMarginBps ?? null;
+    })()`)
+    if (afterSaveSnap !== 1900) throw new Error(`保存后重拉快照未见 floorMarginBps=1900，实际=${afterSaveSnap}`)
+
+    // Reset back to factory default and verify clean restoration
+    await evaluate(`document.querySelector('[data-testid="studio-reset-btn"]')?.click()`)
+    let resetOk = false
+    for (let i = 0; i < 40; i += 1) {
+      resetOk = await evaluate(`(() => {
+        const b = document.querySelector('[data-testid="studio-persist-banner"]');
+        return Boolean(b && b.className.includes('ok') && (b.textContent || '').includes('默认'));
+      })()`)
+      if (resetOk) break
+      await sleep(150)
+    }
+    if (!resetOk) throw new Error('后台工作室点击恢复出厂默认未成功')
+
+    const studioOverflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
+    if (studioOverflow) throw new Error('后台工作室 1440px 出现横向溢出')
+    await screenshot('04-backstage-studio.png')
+
+    // Exit Studio cleanly back to Front-Desk
+    await evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+    await sleep(250)
+    const exitedClean = await evaluate(`!document.querySelector('[data-testid="studio-mode-topbar"]')`)
+    if (!exitedClean) throw new Error('点击返回日常审单后未退出后台工作室')
+
+    // 390px narrow mobile check
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await sleep(250)
+    const narrowOverflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
+    if (narrowOverflow) throw new Error('前台 390px 窄屏出现横向溢出')
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   }
 
   const pageErrorText = ['Could not load the local data.', '无法加载本地数据', 'did not activate', 'ERR_MODULE_NOT_FOUND']

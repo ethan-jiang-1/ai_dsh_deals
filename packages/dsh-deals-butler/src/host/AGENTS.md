@@ -1,6 +1,6 @@
 # AGENTS.md — Host 只读路由
 
-`src/host/index.ts` 注册 owner-only、只读、精确路径 `/deals-butler/snapshot` 与 `/deals-butler/evidence`，并提供 `ctx.provide('dealsArchetypes', ...)` 与可选 `deals_review_action` 确认卡（零 `zod`，无 `writes: true`）。路由不接收请求里的路径/数据目录，不做写入，不向外部发送。
+`src/host/index.ts` 注册 owner-only 只读精确路径 `/deals-butler/snapshot` 与 `/deals-butler/evidence`，注册 `dealsMatter`/`dealsCanvas`/`dealsAudit` 会话投影，另注册两条仅老板本人在后台工作室触发的同源防 CSRF `WebRoute` POST 路由 `/deals-butler/archetype-override` 与 `/deals-butler/archetype-override/reset`（经 `archetype-override-store.ts` 原子写入 `<dataDir>/定制叠加/`），并提供 `ctx.provide('dealsArchetypes', ...)` 与可选 `deals_review_action` 确认卡（零 `zod`，无 `writes: true`）。路由不接收请求里的路径/数据目录，不写业务事实表，不向外部发送。
 
 ## 规则
 
@@ -8,7 +8,7 @@
 - 数据目录解析：Host 行 `config.dataDir` → `DEALS_DATA_DIR` → 仓库演示目录 → `<cwd>/生意管家` 回退；不要从请求参数取 dataDir。开发 agent 不手改 profile。
 - `asOf`/`quarter` 校验失败要 400；目录不存在/不是目录/快照失败要有明确 code 和 message，不伪装成功。
 - 响应是公共行为：字段的新增/删除/语义变化需用户授权；改前看 `docs/design/DATA-CONTRACT.md` 与 `docs/design/ARCHITECTURE.md`。
-- 路由是只读 GET/HEAD（由 DSH resource 提供）；不要引入写方法或缓存。证据路由只接受 `id`（可带 `asOf`/`quarter`），重算当前首页快照后按 `evidenceId` 解析当前证据集，不接受路径/`dataDir`；错误码和未读原因不能伪装成功。
+- `/deals-butler/snapshot` 与 `/deals-butler/evidence` 是只读 GET/HEAD（由 DSH resource 提供）；仅 `/deals-butler/archetype-override` 与 `/reset` 允许 POST（必须强验 `owner` + `x-deals-butler-intent` + `sec-fetch-site` + 同源 `origin === host` + `application/json` + `<= 64 KiB`，且绝不开放给 AI 工具）。证据路由只接受 `id`（可带 `asOf`/`quarter`），重算当前首页快照后按 `evidenceId` 解析当前证据集，不接受路径/`dataDir`；错误码和未读原因不能伪装成功。
 - 不在 Host 里算业务规则；计算在 `src/engine/home.ts`。
 
 ## 测试

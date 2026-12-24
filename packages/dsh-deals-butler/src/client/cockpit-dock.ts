@@ -301,7 +301,7 @@ export function createCockpitDock(
                   h('span', { className: `dbt-ledger-icon-badge${isHubActive ? ' is-active' : ''}`, 'aria-hidden': true },
                     h(Icon, { name: 'sliders', size: 14 }),
                   ),
-                  h('span', { className: 'dbt-ledger-dock-title' }, t('hubNavTitle')),
+                  h('span', { className: 'dbt-ledger-dock-title' }, t('dockOpenStudio')),
                   h('span', { className: 'dbt-ledger-ro-chip' },
                     h(Icon, { name: 'lock', size: 10 }),
                     t('readonly'),
@@ -309,7 +309,7 @@ export function createCockpitDock(
                 ),
                 h('span', { className: 'dbt-ledger-dock-line2 dbt-tabular' },
                   h('span', { className: `dbt-ledger-dot is-${tone}`, 'aria-hidden': true }),
-                  subLine,
+                  `${t('dockBoundaryHint')} · ${subLine}`,
                 ),
               )
               : h('span', { className: 'dbt-ledger-rail-icon' },

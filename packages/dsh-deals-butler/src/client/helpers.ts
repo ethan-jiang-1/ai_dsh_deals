@@ -148,6 +148,19 @@ export function primaryRiskOf(risks: unknown) {
   return flagged.find((risk) => risk.confidence === '已证实') ?? flagged[0] ?? null
 }
 
+export function formatEvidenceScopeLabel(raw: string, isEn: boolean): string {
+  if (!isEn) return raw
+  const norm = raw.replace(/\\/g, '/').replace(/\/+$/g, '')
+  if (norm === '原始资料') return 'Raw docs/'
+  if (norm === '报价') return 'Quotes/'
+  if (norm === '销售') return 'Sales/'
+  if (norm === '财务') return 'Finance/'
+  if (norm === '回款') return 'Collections/'
+  if (norm === '目标') return 'Targets/'
+  if (norm === '快照') return 'Snapshots/'
+  return /[\u4e00-\u9fff]/.test(raw) ? 'Allowed docs/' : raw
+}
+
 export function countPhrase(t: (key: string) => string, count: number, manyKey: string, oneKey: string) {
   return `${count} ${t(count === 1 ? oneKey : manyKey)}`
 }

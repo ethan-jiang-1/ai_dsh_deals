@@ -1137,6 +1137,7 @@ function checkPhase2NativeAndCompanion() {
         if (
           (rel.endsWith('/src/engine/action-card-contract.ts')
             || rel.endsWith('/src/engine/workflow-gate-core.ts')
+            || rel.endsWith('/src/engine/workflow-audit-core.ts')
             || rel.endsWith('/src/client/deal-command-ui.ts')
             || rel.endsWith('/src/client/action-card-view.ts'))
           && spec.startsWith('node:')

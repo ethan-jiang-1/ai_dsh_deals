@@ -1,0 +1,301 @@
+{
+  "schemaVersion": "2.0.0",
+  "id": "wf-fixed-delivery-sow-audit",
+  "title": "定制交付范围锁约与回款垫资联审",
+  "stage": "analyze-review",
+  "executor": "dsh-workflow",
+  "summary": "并行由范围边界审校员核验书面交付范围与排除项、付款垫资复核员排查首付/质保/回款节点，最后由宿主纯代码算出真实毛利并叠加公司条款。",
+  "slashTrigger": "/wf-fixed-delivery-sow-audit",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "所有子角色仅只读查证；真实毛利率、资金成本与判定由宿主代码算出，禁止写回业务系统",
+  "applicableArchetypes": ["fixed-delivery"],
+  "limits": {
+    "maxTotalAgents": 4,
+    "maxConcurrentAgents": 2,
+    "maxRetriesPerStep": 1
+  },
+  "humanApprovalGate": {
+    "requiredBeforeStart": false,
+    "requiredBeforeEscalation": true,
+    "promptZh": "当前定制交付单触发范围边界、质保或回款红线，请老板拍板是否推进。"
+  },
+  "inputContract": {
+    "requiredKeys": ["archetypeId", "dealId", "fixedDelivery.quoteInput"],
+    "qualityNotes": "必须提供报价金额、直接成本、人天、首付比例、质保年限与范围锁约状态。"
+  },
+  "outputContract": {
+    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "qualityNotes": "范围边界附件未逐字核验时强制按 scopeDefined=false 核算并触发必谈条款。"
+  },
+  "steps": [
+    {
+      "stepId": "sow-scope-audit",
+      "roleId": "sow-scope-auditor",
+      "titleZh": "范围边界与二开排除审校",
+      "titleEn": "SOW scope & exclusion audit",
+      "kind": "llm-subagent",
+      "mission": "核查交付范围清单、第三方接口排除项与免费二开边界，提供逐字原文摘录或缺失清单。",
+      "promptRef": "roles/sow-scope-auditor.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "title", "customer", "fixedDelivery", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/", "销售/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scopeLockEvidenceFound", "freeCustomDevExcluded", "evidenceRefs", "missingDocs"],
+        "properties": {
+          "scopeLockEvidenceFound": { "type": "boolean" },
+          "freeCustomDevExcluded": { "type": "boolean" },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } },
+          "riskNotes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对定制交付核心报价与人天字段齐全。",
+        "checks": [
+          {
+            "id": "fixed-sow-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "定制交付报价与成本字段齐全",
+            "labelEn": "Fixed delivery quote fields present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["dealId", "fixedDelivery.quoteInput.quoteAmountCents", "fixedDelivery.quoteInput.directCostCents"] }
+          },
+          {
+            "id": "fixed-sow-entry-sources",
+            "kind": "required-sources",
+            "labelZh": "需存在报价单或原始资料文件",
+            "labelEn": "Quote or raw source present",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "degrade",
+            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验结构合规、禁心算，且声称已书面锁范围必须附逐字核验原文。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "fixed-sow-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "fixed-sow-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算毛利或下最终判定",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "trueMarginBps", "financingCents", "verdict"]
+            }
+          },
+          {
+            "id": "fixed-sow-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "交付范围书面锁约须具备逐字核验原文",
+            "labelEn": "Scope lock requires verified excerpt",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "scopeLockEvidenceFound",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          },
+          {
+            "id": "fixed-sow-exit-free-dev",
+            "kind": "predicate",
+            "labelZh": "合同已书面排除免费二开与无偿驻场（可按公司规矩收紧为必报老板）",
+            "labelEn": "Free custom dev explicitly excluded",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "when": { "op": "eq", "metric": "step.freeCustomDevExcluded", "value": true }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "delivery-payment-review",
+      "roleId": "delivery-payment-reviewer",
+      "titleZh": "付款节点、质保与工期偏差复核",
+      "titleEn": "Payment, warranty & schedule review",
+      "kind": "llm-subagent",
+      "mission": "核查首付比例、终验回款占比、超长质保条款及历史同类项目工期偏差。",
+      "promptRef": "roles/delivery-payment-reviewer.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "fixedDelivery", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/", "销售/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["milestonePaymentClear", "warrantyBoundaryClear", "paymentRiskNotes", "evidenceRefs"],
+        "properties": {
+          "milestonePaymentClear": { "type": "boolean" },
+          "warrantyBoundaryClear": { "type": "boolean" },
+          "paymentRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "检查付款与质保字段齐全。",
+        "checks": [
+          {
+            "id": "fixed-pay-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "付款与质保参数齐全",
+            "labelEn": "Payment and warranty fields present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["fixedDelivery.quoteInput.advanceRatioBps", "fixedDelivery.quoteInput.warrantyYears"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验结构合规且禁心算；里程碑回款明确声明须附原文核验。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "fixed-pay-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "fixed-pay-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算毛利或资金成本",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "financingCents", "verdict"]
+            }
+          },
+          {
+            "id": "fixed-pay-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "付款里程碑明确声明须经原文核验",
+            "labelEn": "Milestone payment claim requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "milestonePaymentClear",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "host-economics-judge",
+      "roleId": "host-economics-gate",
+      "titleZh": "宿主确定性算账与守恒裁判",
+      "titleEn": "Host economics & conservation gate",
+      "kind": "host-deterministic",
+      "hostOperator": "evaluate-deal-with-audit",
+      "mission": "结合范围与回款双岗核验结果（未验范围强翻 scopeDefined=false），调用纯 BigInt 内核输出精确毛利与必谈条款。",
+      "dependsOn": ["sow-scope-audit", "delivery-payment-review"],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "fixedDelivery"], "required": true },
+        { "from": "sow-scope-audit", "select": ["scopeLockEvidenceFound", "freeCustomDevExcluded", "missingDocs"], "required": true },
+        { "from": "delivery-payment-review", "select": ["milestonePaymentClear", "warrantyBoundaryClear", "paymentRiskNotes"], "required": true }
+      ],
+      "entryGate": {
+        "description": "核对定制交付载荷存在。",
+        "checks": [
+          {
+            "id": "fixed-judge-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "定制交付核算输入齐全",
+            "labelEn": "Fixed delivery payload present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block",
+            "params": { "paths": ["fixedDelivery.quoteInput.quoteAmountCents", "fixedDelivery.quoteInput.directCostCents"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "强过 4/4 会计守恒与「能接 ⇒ 无必谈条款」不变式。",
+        "checks": [
+          {
+            "id": "fixed-judge-conservation",
+            "kind": "accounting-conserved",
+            "labelZh": "4/4 会计守恒",
+            "labelEn": "4/4 accounting conservation",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          },
+          {
+            "id": "fixed-judge-verdict-clauses",
+            "kind": "verdict-matches-clauses",
+            "labelZh": "能接必无必谈条款",
+            "labelEn": "Accept verdict implies no required clauses",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          }
+        ]
+      }
+    }
+  ]
+}

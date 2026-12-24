@@ -30,9 +30,26 @@ import {
   dealsCanvasViewSchema,
   foldDealsCanvasEvent,
 } from '../engine/deal-canvas-core.ts'
+import {
+  INITIAL_DEALS_AUDIT,
+  dealsAuditStateSchema,
+  dealsAuditViewSchema,
+  foldDealsAuditEvent,
+} from '../engine/workflow-audit-core.ts'
+import { buildArchetypeProjection } from '../engine/blueprint-loader.ts'
+import {
+  MAX_STUDIO_OVERRIDE_FILE_BYTES,
+  resetArchetypeOverride,
+  saveArchetypeOverride,
+} from '../engine/archetype-override-store.ts'
 
 const HOME_PATH = '/deals-butler/snapshot'
 const EVIDENCE_PATH = '/deals-butler/evidence'
+const OVERRIDE_SAVE_PATH = '/deals-butler/archetype-override'
+const OVERRIDE_RESET_PATH = '/deals-butler/archetype-override/reset'
+const OVERRIDE_INTENT_HEADER = 'x-deals-butler-intent'
+const EXPECTED_SAVE_INTENT = 'save-archetype-override'
+const EXPECTED_RESET_INTENT = 'reset-archetype-override'
 
 export const name = 'deals-butler'
 export const inject = ['webServer']
@@ -48,15 +65,22 @@ interface HostPeerLike {
   readonly principal?: { readonly kind?: string }
 }
 
-interface HostWebRoute {
-  readonly kind: 'exact'
-  readonly path: string
-  readonly auth: 'required'
-  readonly resource: (request: Request, peer: HostPeerLike | undefined) => Promise<Response>
-}
+type HostWebRoute =
+  | {
+    readonly kind: 'exact'
+    readonly path: string
+    readonly auth: 'required'
+    readonly resource: (request: Request, peer: HostPeerLike | undefined) => Promise<Response>
+  }
+  | {
+    readonly kind: 'exact'
+    readonly path: string
+    readonly auth: 'required'
+    readonly handler: (req: IncomingMessage, res: ServerResponse, peer: HostPeerLike | undefined) => Promise<void>
+  }
 
 interface ProjectionRegistrationDef {
-  readonly key: 'dealsMatter' | 'dealsCanvas'
+  readonly key: 'dealsMatter' | 'dealsCanvas' | 'dealsAudit'
   readonly stateVersion: number
   readonly stateSchema: unknown
   readonly init: () => unknown
@@ -194,6 +218,77 @@ function jsonResponse(payload: unknown, status = 200) {
       'cache-control': 'no-store',
     },
   })
+}
+
+function sendNodeJson(res: ServerResponse, payload: unknown, status = 200): void {
+  const body = JSON.stringify(payload)
+  const headers: Record<string, string> = {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  }
+  if (status === 413) headers.connection = 'close'
+  res.writeHead(status, headers)
+  res.end(body)
+}
+
+function checkSameOriginPost(req: IncomingMessage, expectedIntent: string): { readonly ok: true } | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string } {
+  if (req.method !== 'POST') {
+    return { ok: false, status: 405, code: 'METHOD_NOT_ALLOWED', message: '仅支持 POST 请求。' }
+  }
+  const intentRaw = req.headers[OVERRIDE_INTENT_HEADER]
+  const intent = Array.isArray(intentRaw) ? intentRaw[0] : intentRaw
+  if (intent !== expectedIntent) {
+    return { ok: false, status: 403, code: 'CSRF_INTENT_MISMATCH', message: '缺少受信任的操作意图标识。' }
+  }
+  const secFetchRaw = req.headers['sec-fetch-site']
+  const secFetch = (Array.isArray(secFetchRaw) ? secFetchRaw[0] : secFetchRaw)?.toLowerCase()
+  if (secFetch && secFetch !== 'same-origin' && secFetch !== 'none') {
+    return { ok: false, status: 403, code: 'CROSS_SITE_REJECTED', message: '拒绝跨站配置写入请求。' }
+  }
+  const originRaw = req.headers.origin
+  const origin = Array.isArray(originRaw) ? originRaw[0] : originRaw
+  const hostRaw = req.headers.host
+  const host = Array.isArray(hostRaw) ? hostRaw[0] : hostRaw
+  if (!origin && secFetch !== 'same-origin') {
+    return { ok: false, status: 403, code: 'ORIGIN_REQUIRED', message: '缺少同源请求标识，已拒绝配置写入。' }
+  }
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host
+      if (!host || originHost !== host) {
+        return { ok: false, status: 403, code: 'ORIGIN_MISMATCH', message: '请求来源与当前服务不一致。' }
+      }
+    } catch {
+      return { ok: false, status: 403, code: 'ORIGIN_INVALID', message: '请求来源头格式非法。' }
+    }
+  }
+  const ctRaw = req.headers['content-type']
+  const ct = (Array.isArray(ctRaw) ? ctRaw[0] : ctRaw)?.toLowerCase() ?? ''
+  if (!ct.includes('application/json')) {
+    return { ok: false, status: 415, code: 'UNSUPPORTED_MEDIA_TYPE', message: '仅接受 application/json 请求体。' }
+  }
+  return { ok: true }
+}
+
+async function readBoundedJsonBody(req: IncomingMessage, maxBytes: number): Promise<{ readonly ok: true; readonly data: unknown } | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string }> {
+  const chunks: Buffer[] = []
+  let total = 0
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    total += buf.length
+    if (total > maxBytes) {
+      if (typeof req.resume === 'function') req.resume()
+      return { ok: false, status: 413, code: 'PAYLOAD_TOO_LARGE', message: '配置请求体超过 64 KiB 安全上限。' }
+    }
+    chunks.push(buf)
+  }
+  try {
+    const text = Buffer.concat(chunks).toString('utf8')
+    return { ok: true, data: JSON.parse(text) }
+  } catch {
+    return { ok: false, status: 400, code: 'INVALID_JSON', message: '请求体不是合法 JSON。' }
+  }
 }
 
 function reportProjectionFailure(ctx: HostContextLike | undefined, key: string, phase: 'registration' | 'disposal', error: unknown): void {
@@ -455,6 +550,74 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
     },
   }), `deals-butler: GET ${EVIDENCE_PATH}`)
 
+  const registerOverrideRoute = (
+    path: string,
+    expectedIntent: string,
+    action: (dataDir: string, body: unknown) => Promise<{ readonly ok: boolean; readonly code?: string; readonly message: string; readonly archetypeId?: string; readonly savedFiles?: readonly string[]; readonly history?: unknown }>,
+  ) => {
+    registerEffect(() => ctx.webServer.register({
+      kind: 'exact',
+      path,
+      auth: 'required',
+      handler: async (req: IncomingMessage, res: ServerResponse, peer: HostPeerLike | undefined) => {
+        if (peer?.principal?.kind !== 'owner') {
+          sendNodeJson(res, { ok: false, code: 'FORBIDDEN', message: '只有老板（owner）可以修改审单规矩。' }, 403)
+          return
+        }
+        const gate = checkSameOriginPost(req, expectedIntent)
+        if (!gate.ok) {
+          sendNodeJson(res, { ok: false, code: gate.code, message: gate.message }, gate.status)
+          return
+        }
+        const parsedBody = await readBoundedJsonBody(req, MAX_STUDIO_OVERRIDE_FILE_BYTES)
+        if (!parsedBody.ok) {
+          sendNodeJson(res, { ok: false, code: parsedBody.code, message: parsedBody.message }, parsedBody.status)
+          return
+        }
+        const dataDir = resolveDataDir(config)
+        let info
+        try {
+          info = await stat(dataDir)
+        } catch {
+          sendNodeJson(res, { ok: false, code: 'DATA_DIR_NOT_FOUND', message: '数据目录不存在，无法保存规矩。' }, 404)
+          return
+        }
+        if (!info.isDirectory()) {
+          sendNodeJson(res, { ok: false, code: 'DATA_DIR_NOT_DIRECTORY', message: '数据目录不是文件夹。' }, 400)
+          return
+        }
+        try {
+          const result = await action(dataDir, parsedBody.data)
+          if (!result.ok) {
+            const status = result.code === 'SYMLINK_REJECTED' ? 403 : (result.code === 'NO_HISTORY' ? 404 : 400)
+            sendNodeJson(res, result, status)
+            return
+          }
+          const archetypes = await buildArchetypeProjection(dataDir, { registry: archetypeRegistry })
+          const ledgerSignature = computeLedgerSignature(dataDir, {
+            asOf: normalizeAsOf(undefined),
+            registryDigest: archetypeRegistry.getSignatureDigest(),
+          })
+          sendNodeJson(res, { ...result, archetypes, ledgerSignature }, 200)
+        } catch (error) {
+          reportHostWarning(ctx, `deals-butler: override route ${path} failed: ${error instanceof Error ? error.message : String(error)}`)
+          sendNodeJson(res, { ok: false, code: 'OVERRIDE_WRITE_FAILED', message: '保存审单规矩失败，未改动业务账本。' }, 500)
+        }
+      },
+    }), `deals-butler: POST ${path}`)
+  }
+
+  registerOverrideRoute(
+    OVERRIDE_SAVE_PATH,
+    EXPECTED_SAVE_INTENT,
+    (dataDir, body) => saveArchetypeOverride(dataDir, body, { registry: archetypeRegistry }),
+  )
+  registerOverrideRoute(
+    OVERRIDE_RESET_PATH,
+    EXPECTED_RESET_INTENT,
+    (dataDir, body) => resetArchetypeOverride(dataDir, body, { registry: archetypeRegistry }),
+  )
+
   if (typeof ctx.inject !== 'function') {
     reportProjectionFailure(ctx, 'sessionProjections', 'registration', new Error('ctx.inject is unavailable; dealsMatter/dealsCanvas projections were not registered'))
   } else {
@@ -475,7 +638,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         reportProjectionFailure(projCtx, 'sessionProjections', 'registration', new Error('sessionProjections.register is missing; dealsMatter/dealsCanvas projections were not registered'))
         return
       }
-      const registerProjection = (key: 'dealsMatter' | 'dealsCanvas', definition: ProjectionRegistrationDef) => {
+      const registerProjection = (key: 'dealsMatter' | 'dealsCanvas' | 'dealsAudit', definition: ProjectionRegistrationDef) => {
         let returned: unknown
         try {
           returned = reg.call(projCtx.sessionProjections, definition)
@@ -517,6 +680,18 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         apply: foldDealsCanvasEvent as unknown as (state: unknown, event: unknown) => unknown,
         wire: {
           viewSchema: dealsCanvasViewSchema,
+          view: (state: unknown) => state,
+          summary: false,
+        },
+      })
+      registerProjection('dealsAudit', {
+        key: 'dealsAudit',
+        stateVersion: 1,
+        stateSchema: dealsAuditStateSchema,
+        init: () => INITIAL_DEALS_AUDIT,
+        apply: foldDealsAuditEvent as unknown as (state: unknown, event: unknown) => unknown,
+        wire: {
+          viewSchema: dealsAuditViewSchema,
           view: (state: unknown) => state,
           summary: false,
         },
@@ -590,4 +765,4 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
   }
 }
 
-export { HOME_PATH, EVIDENCE_PATH }
+export { HOME_PATH, EVIDENCE_PATH, OVERRIDE_SAVE_PATH, OVERRIDE_RESET_PATH }

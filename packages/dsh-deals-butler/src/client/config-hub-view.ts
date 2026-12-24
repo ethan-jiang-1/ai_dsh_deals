@@ -55,29 +55,39 @@ export function createConfigHubView(
       { id: 'advanced', label: t('hubTabAdvanced') },
     ]
 
-    const returnLabel = conn.previousPanelId === null ? t('hubReturnSession') : t('hubReturnHome')
+    const returnLabel = conn.previousPanelId === null ? t('hubReturnSession') : t('studioReturnFrontDesk')
+    const applyArchetypesUpdate = (nextArchetypes: unknown, nextSignature?: string) => {
+      if (!snapshot?.ok || typeof deps.fusionStore?.setSnapshotData !== 'function') return
+      deps.fusionStore.setSnapshotData({
+        ...snapshot,
+        archetypes: nextArchetypes,
+        ...(typeof nextSignature === 'string' && nextSignature ? { ledgerSignature: nextSignature } : {}),
+      })
+    }
 
-    return h('div', { className: 'dbt-hub-root', 'data-testid': 'deals-config-hub' },
-      h('div', { className: 'dbt-hub-inner' },
-        h('header', { className: 'dbt-hub-head' },
-          h('div', { className: 'dbt-hub-head-copy' },
+    return h('div', { className: 'dbt-hub-root dbt-studio-shell', 'data-testid': 'deals-config-hub' },
+      h('header', { className: 'dbt-studio-topbar', 'data-testid': 'studio-mode-topbar' },
+        h('div', { className: 'dbt-studio-topbar-left' },
+          h('button', {
+            type: 'button',
+            className: 'dbt-btn dbt-studio-return-btn',
+            'data-testid': 'config-hub-return-btn',
+            onClick: () => deps.connectorStore.returnFromConfigHub(),
+          }, returnLabel),
+          h('div', { className: 'dbt-studio-topbar-copy' },
             h('div', { className: 'dbt-hub-title-row' },
-              h('h1', { className: 'dbt-hub-title' }, t('hubTitle')),
+              h('h1', { className: 'dbt-hub-title' }, t('studioModeTitle')),
               h(Badge, { tone: 'success' },
                 h(Icon, { name: 'lock', size: 11 }),
-                t('dockProtectedShort'),
+                t('studioModeBadge'),
               ),
             ),
             h('p', { className: 'dbt-hub-sub' }, t('hubSubtitle')),
           ),
-          h('button', {
-            type: 'button',
-            className: 'dbt-btn',
-            'data-testid': 'config-hub-return-btn',
-            onClick: () => deps.connectorStore.returnFromConfigHub(),
-          }, returnLabel),
         ),
+      ),
 
+      h('div', { className: 'dbt-hub-inner' },
         h('nav', { className: 'dbt-hub-tabs', role: 'tablist', 'aria-label': t('hubTitle') },
           tabs.map((tab) => {
             const isSelected = activeTab === tab.id
@@ -120,6 +130,10 @@ export function createConfigHubView(
                     splitLayout: true,
                     draft: conn.rulesDraft ?? null,
                     onDraftChange: (next: any) => deps.connectorStore.setRulesDraft(next),
+                    selectedArchetypeId: conn.selectedArchetypeId ?? null,
+                    onSelectArchetype: (id: string) => deps.connectorStore.setSelectedArchetypeId?.(id),
+                    onReturnToFrontDesk: () => deps.connectorStore.returnFromConfigHub(),
+                    onArchetypesUpdated: applyArchetypesUpdate,
                   })
                   : h('div', { className: 'dbt-hub-empty' },
                     h(Icon, { name: 'sliders', size: 22 }),

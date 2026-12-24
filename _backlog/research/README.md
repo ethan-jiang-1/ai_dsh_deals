@@ -51,9 +51,8 @@ opened: YYYY-MM-DD
 | 研究题 | 一句话 |
 |---|---|
 | [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，Layer A、Phase B1 与 Phase B1.5 均已结（[Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) → [Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) → [Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)），剩余 Phase B2 按户真实企业试点由 [连接器 Layer B（Phase B2）](../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板` · 触发条件见 [triggers.md](../triggers.md)）跟踪 |
-| [v7-workflow-rigor-and-audit-ux](v7-workflow-rigor-and-audit-ux/README.md) | V7.2 双模式联审会签与规程工作室：前台纯净跑单（6 类专属流程 + 单关细节按需展开 + 0 配置噪音）⇄ 后台独立规程工作室（6+1 可点开岗位检视 + 实时规则定制），已对齐 DSH `0.3.0-rc.4` 实码接缝并产出 [V7.2 4-Wave 待落地 Issue 卡](../issues/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)；含单文件离线可交互 HTML 底站与 Headless Chrome CDP 实测截图 |
 
-当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 

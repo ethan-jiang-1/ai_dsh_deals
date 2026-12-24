@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apply, resolveDataDir, EVIDENCE_PATH } from '../../packages/dsh-deals-butler/src/host/index.ts'
+import { Readable } from 'node:stream'
+import { apply, resolveDataDir, EVIDENCE_PATH, OVERRIDE_SAVE_PATH, OVERRIDE_RESET_PATH } from '../../packages/dsh-deals-butler/src/host/index.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
@@ -253,4 +254,174 @@ test('deals_analyze_deal verified evidence opens through the host evidence route
   const body = await resp.json()
   assert.equal(body.ok, true)
   assert.match(String(body.text ?? ''), /江北机场/)
+})
+
+function makeFakePostReq(opts: {
+  method?: string
+  headers?: Record<string, string>
+  body?: string
+}) {
+  const buf = Buffer.from(opts.body ?? '{}', 'utf8')
+  const stream = Readable.from([buf]) as Readable & { method: string; headers: Record<string, string> }
+  stream.method = opts.method ?? 'POST'
+  stream.headers = {
+    host: '127.0.0.1:4123',
+    origin: 'http://127.0.0.1:4123',
+    'sec-fetch-site': 'same-origin',
+    'content-type': 'application/json',
+    ...opts.headers,
+  }
+  return stream
+}
+
+function makeFakeRes() {
+  let statusCode = 200
+  let headers: Record<string, string> = {}
+  let body = ''
+  return {
+    writeHead(status: number, hdrs: Record<string, string> = {}) {
+      statusCode = status
+      headers = hdrs
+    },
+    end(chunk = '') {
+      body += String(chunk)
+    },
+    get status() { return statusCode },
+    get headers() { return headers },
+    json() { return JSON.parse(body) as Record<string, unknown> },
+  }
+}
+
+test('Wave 2: owner-only same-origin POST override save/reset routes enforce auth, CSRF, size cap, invariant lock, and zero AI tool exposure', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-host-ov-'))
+  const dataDir = join(root, '生意管家')
+  cpSync(DEMO, dataDir, { recursive: true })
+  try {
+    const routes = captureRoutes({ dataDir })
+    const saveRoute = routes.get(OVERRIDE_SAVE_PATH)
+    const resetRoute = routes.get(OVERRIDE_RESET_PATH)
+    assert.ok(saveRoute && typeof saveRoute.handler === 'function', 'POST save route must register as WebRoute handler')
+    assert.ok(resetRoute && typeof resetRoute.handler === 'function', 'POST reset route must register as WebRoute handler')
+    const owner = { principal: { kind: 'owner' } }
+
+    // Non-owner forbidden
+    const rUser = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override' } }), rUser, { principal: { kind: 'user' } })
+    assert.equal(rUser.status, 403)
+
+    // Non-POST rejected
+    const rGet = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({ method: 'GET', headers: { 'x-deals-butler-intent': 'save-archetype-override' } }), rGet, owner)
+    assert.equal(rGet.status, 405)
+
+    // Missing CSRF intent rejected
+    const rNoIntent = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({}), rNoIntent, owner)
+    assert.equal(rNoIntent.status, 403)
+
+    // Cross-site rejected
+    const rCrossSite = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override', 'sec-fetch-site': 'cross-site' } }), rCrossSite, owner)
+    assert.equal(rCrossSite.status, 403)
+
+    // Mismatched Origin rejected
+    const rBadOrigin = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override', origin: 'https://evil.example' } }), rBadOrigin, owner)
+    assert.equal(rBadOrigin.status, 403)
+
+    // Missing BOTH Origin and Sec-Fetch-Site rejected (P2-14)
+    const rNoOrigin = makeFakeRes()
+    const noOrigReq = makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override' } })
+    delete noOrigReq.headers.origin
+    delete noOrigReq.headers['sec-fetch-site']
+    await saveRoute.handler(noOrigReq, rNoOrigin, owner)
+    assert.equal(rNoOrigin.status, 403)
+
+    // Non-JSON content type rejected
+    const rBadCt = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override', 'content-type': 'text/plain' } }), rBadCt, owner)
+    assert.equal(rBadCt.status, 415)
+
+    // Oversize body > 64 KiB rejected and closes keep-alive socket (P2-14)
+    const rBig = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override' }, body: 'x'.repeat(70_000) }), rBig, owner)
+    assert.equal(rBig.status, 413)
+    assert.equal(rBig.headers.connection, 'close')
+
+    // Symlinked target file surfaces HTTP 403 SYMLINK_REJECTED, not 500 (P2-10)
+    const symOutside = mkdtempSync(join(tmpdir(), 'deals-host-sym-'))
+    try {
+      const symTarget = join(symOutside, 'target.json')
+      writeFileSync(symTarget, '{}')
+      const tmOvDir = join(dataDir, '定制叠加', 'archetypes', '04-time-material')
+      mkdirSync(tmOvDir, { recursive: true })
+      symlinkSync(symTarget, join(tmOvDir, 'economics.override.json'))
+      const rSym = makeFakeRes()
+      await saveRoute.handler(makeFakePostReq({
+        headers: { 'x-deals-butler-intent': 'save-archetype-override' },
+        body: JSON.stringify({ archetypeId: 'time-material', economics: { thresholds: { floorMarginBps: 1500 } } }),
+      }), rSym, owner)
+      assert.equal(rSym.status, 403)
+      assert.equal(rSym.json().code, 'SYMLINK_REJECTED')
+    } finally {
+      rmSync(symOutside, { recursive: true, force: true })
+    }
+
+    // Invariant lock relaxation rejected server-side
+    const rInv = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({
+      headers: { 'x-deals-butler-intent': 'save-archetype-override' },
+      body: JSON.stringify({
+        archetypeId: 'trade-epc',
+        workflows: {
+          workflowOverrides: {
+            'wf-trade-compliance-cashflow-audit': {
+              stepOverrides: {
+                'evidence-collect': { checkOverrides: { 'epc-ev-exit-rebate-verified': { enabled: false } } },
+              },
+            },
+          },
+        },
+      }),
+    }), rInv, owner)
+    assert.equal(rInv.status, 400)
+
+    // Valid owner save succeeds and returns fresh archetypes projection
+    const rOk = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({
+      headers: { 'x-deals-butler-intent': 'save-archetype-override' },
+      body: JSON.stringify({
+        archetypeId: 'milestone-mfg',
+        economics: { thresholds: { floorMarginBps: 1900 } },
+      }),
+    }), rOk, owner)
+    assert.equal(rOk.status, 200)
+    const okJson = rOk.json()
+    assert.equal(okJson.ok, true)
+    assert.match(String(okJson.ledgerSignature ?? ''), /^[0-9a-f]{16}$/)
+    const archs = okJson.archetypes as { blueprints: Array<{ id: string; thresholds: Record<string, number>; overrideHistory?: { canUndo: boolean } }> }
+    const mfg = archs.blueprints.find((b) => b.id === 'milestone-mfg')!
+    assert.equal(mfg.thresholds.floorMarginBps, 1900)
+    assert.equal(mfg.overrideHistory?.canUndo, true)
+
+    // Valid owner reset succeeds
+    const rReset = makeFakeRes()
+    await resetRoute.handler(makeFakePostReq({
+      headers: { 'x-deals-butler-intent': 'reset-archetype-override' },
+      body: JSON.stringify({ archetypeId: 'milestone-mfg', mode: 'reset' }),
+    }), rReset, owner)
+    assert.equal(rReset.status, 200)
+    const resetArchs = rReset.json().archetypes as { blueprints: Array<{ id: string; thresholds: Record<string, number> }> }
+    assert.equal(resetArchs.blueprints.find((b) => b.id === 'milestone-mfg')!.thresholds.floorMarginBps, 1500)
+
+    // Verify AI/LLM deals-tools still exposes ZERO override-write tools
+    const toolNames: string[] = []
+    registerTools({
+      workingDirectory: { get: () => root, ensure: async () => root },
+      tools: { guard() {}, register(tool: { name: string }) { toolNames.push(tool.name); return () => {} } },
+    } as any, { dataDir })
+    assert.equal(toolNames.some((n) => /override|save_rule|write_rule|charter/i.test(n)), false, `unexpected AI write tool: ${toolNames.join(',')}`)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

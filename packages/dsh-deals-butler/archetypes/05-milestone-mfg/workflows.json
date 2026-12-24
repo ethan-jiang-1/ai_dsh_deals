@@ -3,7 +3,7 @@
   "slots": {
     "intake-clarify": ["wf-general-clarify-gate"],
     "pre-analyze": [],
-    "analyze-review": ["wf-oem-moq-stress"],
+    "analyze-review": ["wf-mfg-moq-tooling-audit", "wf-oem-moq-stress"],
     "post-verdict": ["wf-post-boss-negotiation-brief"],
     "cadence-followup": []
   }

@@ -17,7 +17,7 @@
 ## 技术硬约束
 
 1. **数字必须由代码算。** 整数分/基点；不要浮点金额/比例；模型不心算；改算法同步 DATA-CONTRACT 与测试。
-2. **只读边界。** 不写 CRM/财务/邮箱、不对外发送/生成对外文件；本地写入只有 `deals_snapshot` → `快照/`；preset 不开 fs write/edit/bash；schedule 只在用户明确要求时创建。
+2. **只读边界。** 不写 CRM/财务/邮箱/业务事实表、不对外发送/生成对外文件；AI/LLM 本地写入只有 `deals_snapshot` → `快照/`，另仅后台工作室 owner-only 同源 POST 路由允许经校验原子写入 `定制叠加/` 并可回退（[持久化 Note](notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)）；preset 不开 fs write/edit/bash；schedule 只在用户明确要求时创建。
 3. **证据与降级。** 原文摘录校验通过才标「已发现」；缺来源/快照/字段写「待核实」；不把未知升格为结论。
 4. **运行时零外部 npm 包。** Host 只用 Node 内置/相对导入；client 从 `window.__ModuleLoader__` 取 `react`；不 require Harness Client 包，不塞 iframe/HTML。
 5. **DSH 结构按官方边界走。** bundle/preset/tool/skill/slot 边界见 ARCHITECTURE；扩展前加载 `dsh-doc` 并用 `cordis_inspect` 或运行版本源码确认 API。

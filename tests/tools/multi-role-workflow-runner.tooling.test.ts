@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { registerTools, createReadBoundaryGuard } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import {
   ChildRolePolicyStore,
+  MAX_WORKFLOW_AUDIT_META_BYTES,
+  buildWorkflowAuditMeta,
   mintSubagentName,
   runMultiRoleWorkflow,
 } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
@@ -752,6 +754,138 @@ test('owner audit live-runtime regressions: post-publication dispose abort, chil
       'utf8',
     )
     assert.match(quoteSkill, /deals_audit_workflow/, 'deals-quote-negotiation skill must guide model on deals_audit_workflow')
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('Wave 2: buildWorkflowAuditMeta emits v2 meta <= 16 KiB via 5-level trimming and authentic auditDelta only on flipped locks', () => {
+  const { workspace, dataDir } = makeTempWorkspace()
+  try {
+    const bloatedReceipts = Array.from({ length: 10 }, (_, idx) => ({
+      stepId: `step-${idx}`,
+      roleId: `role-${idx}`,
+      phase: 'exit',
+      action: idx === 0 ? 'retry' : 'pass',
+      attempt: 0,
+      downgradedPaths: [],
+      failureDiffs: [`初审缺失原文依据-${'详'.repeat(120)}`],
+      checks: Array.from({ length: 12 }, (_, ci) => ({
+        checkId: `c-${idx}-${ci}`,
+        labelZh: `核验项-${idx}-${ci}-${'细'.repeat(30)}`,
+        labelEn: `Check-${idx}-${ci}`,
+        lockLevel: ci % 2 === 0 ? 'invariant' : 'policy',
+        severity: 'blocker',
+        passed: false,
+        onFail: 'retry',
+        detail: `详细原因-${'长'.repeat(200)}`,
+      })),
+    }))
+    const bloatedSteps = Array.from({ length: 6 }, (_, idx) => ({
+      stepId: `step-${idx}`,
+      roleId: `role-${idx}`,
+      titleZh: `关卡-${idx}`,
+      titleEn: `Step-${idx}`,
+      kind: 'llm-subagent',
+      wave: idx,
+      status: 'completed',
+      attempts: 2,
+      allowedEvidenceScopes: ['原始资料/', '报价/'],
+    }))
+    const bloatedChips = Array.from({ length: 12 }, (_, idx) => ({
+      evidenceId: `ev-${idx}`,
+      kind: 'document',
+      file: `原始资料/合同-${idx}-${'名'.repeat(50)}.md`,
+      locator: `第 ${idx + 1} 段`,
+      excerpt: '原'.repeat(160),
+      verified: true,
+    }))
+    const metaNoFlip = buildWorkflowAuditMeta(
+      { workflowId: 'wf-trade-compliance-cashflow-audit', asOf: '2026-12-24' },
+      {
+        workflowId: 'wf-trade-compliance-cashflow-audit',
+        title: '贸易联审',
+        mode: 'live',
+        status: 'degraded',
+        verdict: '待核实',
+        asOf: '2026-12-24',
+        headline: '已完成核查',
+        steps: bloatedSteps,
+        gateReceipts: bloatedReceipts,
+        evidenceChips: bloatedChips,
+      },
+      dataDir,
+      dataDir,
+    )
+    assert.equal(metaNoFlip.schemaVersion, 2)
+    assert.equal(metaNoFlip.auditDelta, undefined, 'must NOT fabricate auditDelta when no lock flipped')
+    assert.ok(Buffer.byteLength(JSON.stringify(metaNoFlip), 'utf8') <= MAX_WORKFLOW_AUDIT_META_BYTES)
+
+    const metaWithFlip = buildWorkflowAuditMeta(
+      { workflowId: 'wf-composite-parallel-audit', asOf: '2026-12-24' },
+      {
+        workflowId: 'wf-composite-parallel-audit',
+        title: '混合大单联审',
+        mode: 'live',
+        status: 'degraded',
+        verdict: '不能接',
+        asOf: '2026-12-24',
+        headline: '发现未锁子包',
+        auditDelta: {
+          preVerdict: '能接',
+          postVerdict: '不能接',
+          preNetProfitCents: '88780000',
+          postNetProfitCents: '59630000',
+          preventedOverstatementCents: '29150000',
+          primaryUnit: 'bps',
+          prePrimaryValue: '1020',
+          postPrimaryValue: '685',
+          flippedLocks: ['composite.subPackages.ops.lockedByContract'],
+        },
+        steps: bloatedSteps.slice(0, 2),
+        gateReceipts: bloatedReceipts.slice(0, 2),
+        evidenceChips: [],
+      },
+      dataDir,
+      dataDir,
+    )
+    assert.equal(metaWithFlip.schemaVersion, 2)
+    assert.equal((metaWithFlip.auditDelta as { preventedOverstatementCents: string }).preventedOverstatementCents, '29150000')
+    assert.ok(Buffer.byteLength(JSON.stringify(metaWithFlip), 'utf8') <= MAX_WORKFLOW_AUDIT_META_BYTES)
+
+    // P2-12 & P2-13: empty sanitized flippedLocks drops auditDelta, invalid integer strings normalize safely, retryStory.firstAttemptIssueEn has zero CJK
+    const metaBadDelta = buildWorkflowAuditMeta(
+      { workflowId: 'wf-trade-compliance-cashflow-audit', asOf: '2026-12-24' },
+      {
+        workflowId: 'wf-trade-compliance-cashflow-audit',
+        title: '贸易联审',
+        mode: 'live',
+        status: 'degraded',
+        verdict: '待核实',
+        asOf: '2026-12-24',
+        headline: '核查完成',
+        auditDelta: {
+          preVerdict: '能接',
+          postVerdict: '待核实',
+          preNetProfitCents: 'not-a-number',
+          postNetProfitCents: '100',
+          preventedOverstatementCents: '99'.repeat(40),
+          primaryUnit: 'bps',
+          prePrimaryValue: 'bad',
+          postPrimaryValue: '500',
+          flippedLocks: ['   '],
+        },
+        steps: bloatedSteps.slice(0, 1),
+        gateReceipts: bloatedReceipts.slice(0, 1),
+        evidenceChips: [],
+      },
+      dataDir,
+      dataDir,
+    )
+    assert.equal(metaBadDelta.auditDelta, undefined, 'flippedLocks sanitizing to empty must omit auditDelta')
+    const stepsOut = metaBadDelta.steps as Array<{ retryStory?: { firstAttemptIssueEn: string } }>
+    assert.ok(stepsOut[0]?.retryStory, 'retry receipt must produce retryStory')
+    assert.doesNotMatch(stepsOut[0].retryStory!.firstAttemptIssueEn, /[\u4e00-\u9fff]/, 'firstAttemptIssueEn must contain zero CJK')
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }

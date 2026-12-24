@@ -5,7 +5,7 @@ intent: 为多角色显性工作流与双门禁设计 V7 业务级 UI/UX 呈现�
 
 # V7 界面与体验架构研究：把「严密定义与认真核查」翻译成老板一眼看懂的商业会签感
 
-> 关联背景：多角色显性工作流、双门禁与局部性优先目录已落地（见 [显性多角色工作流 Agent Note](../../../notes/implemented/architecture/2026-12-24-explicit-multi-role-workflows-and-gates.md)）；本文件承接 V4 专属指挥舱、V5 决策研判台、V6 6+1 单型画布与 V6.1 资料与配置中心，规划 **V7 联审严密感与会签体验升级**。
+> 关联背景：多角色显性工作流、双门禁与局部性优先目录已落地（见 [显性多角色工作流 Agent Note](../../../../notes/implemented/architecture/2026-12-24-explicit-multi-role-workflows-and-gates.md)）；本文件承接 V4 专属指挥舱、V5 决策研判台、V6 6+1 单型画布与 V6.1 资料与配置中心，规划 **V7 联审严密感与会签体验升级**。
 
 ## 1. 现状诊断：为什么「底层已经很严密，但用户还没感受到」？
 
@@ -14,7 +14,7 @@ intent: 为多角色显性工作流与双门禁设计 V7 业务级 UI/UX 呈现�
 - `invariant`（不可松动硬底线）vs `policy`（企业可收紧策略）分级锁；
 - 宿主逐字原文核验、禁止子角色心算、失败定向打回重查 1 次、仍无原件当场翻回保守底线、缺料入口直接拦停。
 
-但对照当前前端两个触点（[toolview.ts](../../../packages/dsh-deals-butler/src/client/toolview.ts) 与 [archetype-hub-view.ts](../../../packages/dsh-deals-butler/src/client/archetype-hub-view.ts)），用户体验存在 **4 个结构性落差**：
+但对照当前前端两个触点（[toolview.ts](../../../../packages/dsh-deals-butler/src/client/toolview.ts) 与 [archetype-hub-view.ts](../../../../packages/dsh-deals-butler/src/client/archetype-hub-view.ts)），用户体验存在 **4 个结构性落差**：
 
 | 现状触点 | 当前表现 | 老板视角下的真实痛点 |
 |---|---|---|
@@ -226,7 +226,7 @@ interface WorkflowAuditMetaV2 {
 
 ## 7. 步步为营 5-Wave 全量落地计划（已转为 `待落地` Issue 卡）
 
-本研究已按 2026-12-24 Repo Owner 统一拍板（不再人为拆分可选 A/B，一次性做到极致）升级为可执行 5-Wave Issue 卡：[V7.2 双模式联审会签与规程工作室](../../issues/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)（`待落地`，每波先红后绿、独立门禁验收，零改 `presets/deals.patch.yml`、静态 slot 维持 33 不变、业务数据与 AI 工具永远只读）：
+本研究已按 2026-12-24 Repo Owner 统一拍板（不再人为拆分可选 A/B，一次性做到极致）升级为可执行 5-Wave Issue 卡：[V7.2 双模式联审会签与规程工作室](../../settled_issues/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)（已结归档，每波先红后绿、独立门禁验收，零改 `presets/deals.patch.yml`、静态 slot 维持 33 不变、业务数据与 AI 工具永远只读）：
 
 | 波次 | 范围 | 预计改动面 | 核心验收门 |
 |---|---|---|---|

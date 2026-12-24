@@ -186,7 +186,19 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
     )
   }
 
-  function CustomizationStudio({ t, data, initialTab = 'lineage', onlyTab = null, splitLayout = false, draft = null, onDraftChange }: any) {
+  function CustomizationStudio({
+    t,
+    data,
+    initialTab = 'lineage',
+    onlyTab = null,
+    splitLayout = false,
+    draft = null,
+    onDraftChange,
+    selectedArchetypeId = null,
+    onSelectArchetype,
+    onReturnToFrontDesk,
+    onArchetypesUpdated,
+  }: any) {
     const [tabState, setTab] = useState((onlyTab ?? initialTab) as 'lineage' | 'rules')
     const tab = onlyTab ?? tabState
     const [copyStatus, setCopyStatus] = useState(null as 'ok' | 'err' | null)
@@ -439,9 +451,17 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
       : rulesFormCard
 
     if (onlyTab === 'rules') {
-      if (splitLayout && data?.archetypes && ArchetypeHubView) {
+      if (data?.archetypes && ArchetypeHubView) {
         return h('div', { className: 'dbt-hub-rules-stack' },
-          h(ArchetypeHubView, { t, projection: data.archetypes }),
+          h(ArchetypeHubView, {
+            t,
+            projection: data.archetypes,
+            selectedArchetypeId,
+            onSelectArchetype,
+            onReturnToFrontDesk,
+            onArchetypesUpdated,
+            canPersistOverrides: splitLayout,
+          }),
           rulesBody,
         )
       }

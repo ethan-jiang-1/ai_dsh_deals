@@ -25,6 +25,7 @@ import {
   validateCostAdjuster,
   type ArchetypeProjection,
   type ArchetypeProjectionItem,
+  type ArchetypeRoleSummarySpec,
   type ClarificationCardSpec,
   type DealArchetypeBlueprintRecord,
   type DeclarativeClauseRule,
@@ -33,6 +34,7 @@ import {
   type FormulaStepSpec,
   type ParameterCatalogItem,
   type WorkflowExecutorKind,
+  type WorkflowProjectionItem,
   type WorkflowSpec,
   type WorkflowStageId,
   type WorkflowStageSpec,
@@ -518,6 +520,7 @@ function loadLayer0Sync(dir: string): Layer0Cache {
 
 export interface LoadArchetypeOptions {
   readonly registry?: DealsArchetypeRegistry
+  readonly skipLayer1?: boolean
 }
 
 export function loadLayer0ExampleDeals(
@@ -694,6 +697,7 @@ export async function loadArchetypeBlueprints(
   }
 
   // Backward compatibility: legacy <dataDir>/规则.json quote.* overrides apply to fixed-delivery
+  if (!options.skipLayer1) {
   try {
     const legacyRules = await loadRules(dataDir)
     const quoteOverrides = isPlainRecord(legacyRules.overrides) && isPlainRecord(legacyRules.overrides.quote)
@@ -715,11 +719,13 @@ export async function loadArchetypeBlueprints(
   } catch {
     // loadRules already reports warnings to its own callers.
   }
+  }
 
   // Layer 1: strict data-only <dataDir>/定制叠加/archetypes/<slug>/*.override.json
   const overlayDir = join(dataDir, OVERLAY_REL_DIR)
   let realRoot: string | null = null
   let hasOverlayDir = false
+  if (!options.skipLayer1) {
   if (hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)) {
     warnings.push(`硬约束 9：定制叠加/archetypes 路径含符号链接，已拒绝加载`)
   } else {
@@ -744,6 +750,7 @@ export async function loadArchetypeBlueprints(
         warnings.push(`无法读取 定制叠加/archetypes：${error instanceof Error ? error.message : String(error)}`)
       }
     }
+  }
   }
 
   if (hasOverlayDir && realRoot !== null) {
@@ -1068,14 +1075,133 @@ export async function loadArchetypeBlueprints(
   }
 }
 
+function stripRoleJargonLine(raw: string): string {
+  return raw
+    .replace(/^[-*•\d.]+\s*/, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\b(?:structured_output|dealId|evidenceRefs|missingDocs|riskNotes|rebateLockEvidenceFound|dealerAuthEvidenceFound|scopeLockEvidenceFound|freeCustomDevExcluded|renewalLockEvidenceFound|earlyTerminationPenaltyFound|rateSettlementVerified|freeCapTrapFound|moqLockEvidenceFound|nreRecoveryClauseFound|yieldStandardDocumented|bomPriceLocked|backToBackAligned|arrivalAcceptanceOnly|subPackageLocks|claimedLocked|lockedByContract|rebateLocked|scopeDefined|renewalLocked|overtimeCappedFree|moqBindingClause|roles\/[a-z0-9._-]+\.md)\b/gi, '')
+    .replace(/[（(]\s*[）)]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function summarizeRoleMarkdown(md: string | undefined): ArchetypeRoleSummarySpec | null {
+  if (!md || typeof md !== 'string') return null
+  const sections = new Map<string, string[]>()
+  let cur = ''
+  for (const rawLine of md.split(/\r?\n/)) {
+    const heading = /^##\s+(.+)$/.exec(rawLine.trim())
+    if (heading) {
+      cur = heading[1].trim()
+      if (!sections.has(cur)) sections.set(cur, [])
+      continue
+    }
+    const line = rawLine.trim()
+    if (!cur || !line) continue
+    sections.get(cur)!.push(line)
+  }
+  const dutyRaw = (sections.get('职责') ?? []).map(stripRoleJargonLine).filter(Boolean).join(' ')
+  const checksRaw = (sections.get('必核') ?? []).map(stripRoleJargonLine).filter(Boolean).slice(0, 3)
+  const bansRaw = (sections.get('禁令') ?? []).map(stripRoleJargonLine).filter(Boolean).slice(0, 2)
+  const clipUtf8 = (text: string, maxBytes: number): string => {
+    let out = text
+    while (out.length > 0 && Buffer.byteLength(out, 'utf8') > maxBytes) {
+      out = out.slice(0, out.length - 1)
+    }
+    return out.trim()
+  }
+  let duty = clipUtf8(dutyRaw, 180)
+  const checks = checksRaw.map((c) => clipUtf8(c, 96)).filter(Boolean)
+  const bans = bansRaw.map((b) => clipUtf8(b, 80)).filter(Boolean)
+  // Guarantee total serialized summary stays <= 512 UTF-8 bytes per step
+  while (Buffer.byteLength(JSON.stringify({ duty, checks, bans }), 'utf8') > 512 && checks.length > 1) {
+    checks.pop()
+  }
+  while (Buffer.byteLength(JSON.stringify({ duty, checks, bans }), 'utf8') > 512 && bans.length > 1) {
+    bans.pop()
+  }
+  if (Buffer.byteLength(JSON.stringify({ duty, checks, bans }), 'utf8') > 512) {
+    duty = clipUtf8(duty, 100)
+  }
+  if (!duty && checks.length === 0 && bans.length === 0) return null
+  return { duty, checks, bans }
+}
+
+async function readSlugHistorySummary(dataDir: string, slug: string): Promise<{
+  readonly hasOverrides: boolean
+  readonly canUndo: boolean
+  readonly historyCount: number
+  readonly lastSavedAt: string | null
+}> {
+  let hasOverrides = false
+  if (!hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)) {
+    const slugDir = join(dataDir, OVERLAY_REL_DIR, slug)
+    for (const fileName of ALLOWED_OVERRIDE_FILES) {
+      try {
+        const lst = await lstat(join(slugDir, fileName))
+        if (!lst.isSymbolicLink() && lst.isFile()) {
+          hasOverrides = true
+          break
+        }
+      } catch {
+        // ignore missing
+      }
+    }
+  }
+  let historyCount = 0
+  let lastSavedAt: string | null = null
+  const histRel = join('定制叠加', '.history', slug)
+  if (!hasSymlinkSegmentSync(dataDir, histRel)) {
+    try {
+      const realRoot = await realpath(dataDir)
+      const histDir = join(dataDir, histRel)
+      const hLst = await lstat(histDir)
+      if (!hLst.isSymbolicLink() && hLst.isDirectory() && isPathInside(realRoot, await realpath(histDir))) {
+        const snaps = (await readdir(histDir)).filter((f) => /^[0-9]{13}-[a-f0-9]{6}\.json$/.test(f)).sort()
+        historyCount = snaps.length
+        if (snaps.length > 0) {
+          const snapAbs = join(histDir, snaps[snaps.length - 1])
+          const sLst = await lstat(snapAbs)
+          if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= 256 * 1024) {
+            const snapReal = await realpath(snapAbs)
+            if (isPathInside(realRoot, snapReal)) {
+              const parsed = JSON.parse(await readFile(snapReal, 'utf8')) as { savedAt?: unknown }
+              if (typeof parsed?.savedAt === 'string') lastSavedAt = parsed.savedAt
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore missing history
+    }
+  }
+  return { hasOverrides, canUndo: historyCount > 0, historyCount, lastSavedAt }
+}
+
 export async function buildArchetypeProjection(
   dataDir: string,
   options: LoadArchetypeOptions = {},
 ): Promise<ArchetypeProjection> {
   const loaded = await loadArchetypeBlueprints(dataDir, options)
-  const items: ArchetypeProjectionItem[] = loaded.blueprints.map((bp) => {
+  const wfById = new Map(loaded.workflows.map((w) => [w.id, w]))
+  const items: ArchetypeProjectionItem[] = []
+  for (const bp of loaded.blueprints) {
     const customized = isBlueprintCustomized(bp)
-    return {
+    const workflowSlots: Record<WorkflowStageId, string[]> = {
+      'intake-clarify': [],
+      'pre-analyze': [],
+      'analyze-review': [],
+      'post-verdict': [],
+      'cadence-followup': [],
+    }
+    for (const wfId of bp.attachedWorkflowIds) {
+      const wf = wfById.get(wfId)
+      const stage = wf?.stage ?? 'analyze-review'
+      if (!workflowSlots[stage].includes(wfId)) workflowSlots[stage].push(wfId)
+    }
+    const overrideHistory = await readSlugHistorySummary(dataDir, bp.slug)
+    items.push({
       id: bp.id,
       slug: bp.slug,
       code: bp.code,
@@ -1100,8 +1226,33 @@ export async function buildArchetypeProjection(
       disabledClauseIds: bp.disabledClauseIds,
       clarificationCards: bp.clarificationCards,
       requiredEvidences: bp.requiredEvidences,
+      pitfalls: bp.pitfalls,
+      workflowSlots,
       defaultWorkflowIds: bp.defaultWorkflowIds,
       attachedWorkflowIds: bp.attachedWorkflowIds,
+      exampleDeals: bp.examples.map((ex) => ({
+        dealId: ex.dealId,
+        title: ex.title,
+        expectedVerdict: ex.expectedVerdict,
+        sampleDeal: ex.sampleDeal,
+      })),
+      overrideHistory,
+    })
+  }
+
+  const projectedWorkflows: WorkflowProjectionItem[] = loaded.workflows.map(({ skillMarkdown: _s, workflowMarkdown: _w, roleMarkdownById, v2, ...rest }) => {
+    const roleSummaryByStepId: Record<string, ArchetypeRoleSummarySpec> = {}
+    if (v2 && roleMarkdownById) {
+      for (const step of v2.steps) {
+        if (step.kind !== 'llm-subagent') continue
+        const md = roleMarkdownById[step.stepId] ?? roleMarkdownById[step.roleId]
+        const summary = summarizeRoleMarkdown(md)
+        if (summary) roleSummaryByStepId[step.stepId] = summary
+      }
+    }
+    return {
+      ...rest,
+      ...(Object.keys(roleSummaryByStepId).length > 0 ? { roleSummaryByStepId } : {}),
     }
   })
 
@@ -1109,7 +1260,7 @@ export async function buildArchetypeProjection(
     schemaVersion: 1,
     stages: loaded.stages,
     blueprints: items,
-    workflows: loaded.workflows.map(({ skillMarkdown: _s, workflowMarkdown: _w, roleMarkdownById: _r, v2: _v2, ...rest }) => rest),
+    workflows: projectedWorkflows,
     warnings: loaded.warnings,
     overlayStatus: loaded.overlayStatus,
     overlayFileCount: loaded.overlayFileCount,

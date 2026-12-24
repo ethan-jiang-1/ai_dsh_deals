@@ -1,0 +1,301 @@
+{
+  "schemaVersion": "2.0.0",
+  "id": "wf-saas-retention-sla-audit",
+  "title": "订阅多年锁约与上线回本联审",
+  "stage": "analyze-review",
+  "executor": "dsh-workflow",
+  "summary": "并行由续约锁定期审校员核验多年不可撤销条款、实施与 SLA 复核员排查免费二开与计费周期，最后由宿主纯代码核算真实回本期与锁定期贡献。",
+  "slashTrigger": "/wf-saas-retention-sla-audit",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "所有子角色仅只读查证；回本周期、锁定期贡献与判定由宿主代码算出，禁止写回业务系统",
+  "applicableArchetypes": ["recurring-saas"],
+  "limits": {
+    "maxTotalAgents": 4,
+    "maxConcurrentAgents": 2,
+    "maxRetriesPerStep": 1
+  },
+  "humanApprovalGate": {
+    "requiredBeforeStart": false,
+    "requiredBeforeEscalation": true,
+    "promptZh": "当前订阅/运维单触发未锁多年解约、超长回本或高折扣红线，请老板拍板是否推进。"
+  },
+  "inputContract": {
+    "requiredKeys": ["archetypeId", "dealId", "recurringSaas"],
+    "qualityNotes": "必须提供席位数、年费挂牌价、折扣、合约年限、不可撤销锁约状态及首年实施/获客成本。"
+  },
+  "outputContract": {
+    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "qualityNotes": "未逐字核验多年不可撤销条款时强制按 renewalLocked=false（1 年保守口径）核算。"
+  },
+  "steps": [
+    {
+      "stepId": "term-lock-audit",
+      "roleId": "saas-term-lock-auditor",
+      "titleZh": "多年不可撤销锁约审校",
+      "titleEn": "Multi-year lock & termination audit",
+      "kind": "llm-subagent",
+      "mission": "核查合同年限是否不可撤销、提前解约违约金是否覆盖未摊销实施与获客成本，附逐字原文摘录。",
+      "promptRef": "roles/saas-term-lock-auditor.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "title", "customer", "recurringSaas", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["renewalLockEvidenceFound", "earlyTerminationPenaltyFound", "evidenceRefs", "missingDocs"],
+        "properties": {
+          "renewalLockEvidenceFound": { "type": "boolean" },
+          "earlyTerminationPenaltyFound": { "type": "boolean" },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } },
+          "riskNotes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对订阅席位、年费与年限字段齐全。",
+        "checks": [
+          {
+            "id": "saas-lock-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "订阅席位与年费字段齐全",
+            "labelEn": "SaaS seats and annual price present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["dealId", "recurringSaas.seats", "recurringSaas.listAnnualPriceCents", "recurringSaas.contractYears"] }
+          },
+          {
+            "id": "saas-lock-entry-sources",
+            "kind": "required-sources",
+            "labelZh": "需存在报价单或原始资料文件",
+            "labelEn": "Quote or raw source present",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "degrade",
+            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验结构合规、禁心算，且多年锁约声明须具备逐字核验原文。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "saas-lock-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "saas-lock-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算回本期或净利",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "paybackMonthsTenths", "marginBps", "verdict"]
+            }
+          },
+          {
+            "id": "saas-lock-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "多年锁约声明须具备逐字核验原文",
+            "labelEn": "Multi-year lock requires verified excerpt",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "renewalLockEvidenceFound",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          },
+          {
+            "id": "saas-lock-exit-penalty",
+            "kind": "predicate",
+            "labelZh": "提前解约补差违约金条款存在（可按公司规矩收紧为必报老板）",
+            "labelEn": "Early termination penalty clause present",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "when": { "op": "eq", "metric": "step.earlyTerminationPenaltyFound", "value": true }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "sla-onboarding-review",
+      "roleId": "saas-sla-boundary-reviewer",
+      "titleZh": "上线实施边界与计费周期复核",
+      "titleEn": "Onboarding, SLA & billing review",
+      "kind": "llm-subagent",
+      "mission": "核查一次性上线实施边界、是否混入免费定制二开及预付计费周期风险。",
+      "promptRef": "roles/saas-sla-boundary-reviewer.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "recurringSaas", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["onboardingBoundaryClear", "annualPrepayConfirmed", "slaRiskNotes", "evidenceRefs"],
+        "properties": {
+          "onboardingBoundaryClear": { "type": "boolean" },
+          "annualPrepayConfirmed": { "type": "boolean" },
+          "slaRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对上线成本与计费周期字段齐全。",
+        "checks": [
+          {
+            "id": "saas-sla-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "实施成本与计费周期字段齐全",
+            "labelEn": "Onboarding cost and billing frequency present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["recurringSaas.onboardingCostCents", "recurringSaas.billingFrequency"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验结构合规且禁心算；年付预付声明须经原文核验。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "saas-sla-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "saas-sla-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算回本期或毛利率",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "paybackMonthsTenths", "marginBps", "verdict"]
+            }
+          },
+          {
+            "id": "saas-sla-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "按年预付声明须经原文核验",
+            "labelEn": "Annual prepay claim requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "annualPrepayConfirmed",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "host-economics-judge",
+      "roleId": "host-economics-gate",
+      "titleZh": "宿主确定性算账与守恒裁判",
+      "titleEn": "Host economics & conservation gate",
+      "kind": "host-deterministic",
+      "hostOperator": "evaluate-deal-with-audit",
+      "mission": "结合续约锁定期与实施边界双岗核验（未验多年锁约强翻 renewalLocked=false），纯 BigInt 核算回本周期与净利。",
+      "dependsOn": ["term-lock-audit", "sla-onboarding-review"],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "recurringSaas"], "required": true },
+        { "from": "term-lock-audit", "select": ["renewalLockEvidenceFound", "earlyTerminationPenaltyFound", "missingDocs"], "required": true },
+        { "from": "sla-onboarding-review", "select": ["onboardingBoundaryClear", "annualPrepayConfirmed", "slaRiskNotes"], "required": true }
+      ],
+      "entryGate": {
+        "description": "核对订阅载荷存在。",
+        "checks": [
+          {
+            "id": "saas-judge-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "订阅核算输入齐全",
+            "labelEn": "SaaS payload present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block",
+            "params": { "paths": ["recurringSaas.seats", "recurringSaas.listAnnualPriceCents"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "强过 4/4 会计守恒与「能接 ⇒ 无必谈条款」不变式。",
+        "checks": [
+          {
+            "id": "saas-judge-conservation",
+            "kind": "accounting-conserved",
+            "labelZh": "4/4 会计守恒",
+            "labelEn": "4/4 accounting conservation",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          },
+          {
+            "id": "saas-judge-verdict-clauses",
+            "kind": "verdict-matches-clauses",
+            "labelZh": "能接必无必谈条款",
+            "labelEn": "Accept verdict implies no required clauses",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          }
+        ]
+      }
+    }
+  ]
+}

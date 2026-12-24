@@ -158,7 +158,7 @@ runtime/                    本地运行残留（gitignored；仅 README）
 
 ## 首页界面（01）
 
-首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板提供「带入会话核查」「在会话中追问」「周报节奏」预填按钮：只通过 `workspaceBinding` 核对工作区并调用 `uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists })` 预填草稿，不自动发送。客户端注册 `main` 面板后，若当前没有激活的全局面板，会调用 `ctx.layout.selectPanel('deals')` 把首页设为启动页；已经激活的面板不被抢占。独立壳模式下另动态注册全幅 `main` 面板 `deals-config-hub`（「资料与配置中心」，4 横向 Tab：常用资料接入 / 已读账本与来源 / 生意模型与口径 / 高级与 AI 代配），由左下角 `sidebar.footer.action` 图标入口（宽轨状态卡 / 60px 窄轨图标）一步直达，原生 `settings.section` 瘦身为摘要卡并经 `props.close()` 无缝跳转，彻底避免窄弹窗溢出与双层套弹窗（`shared` 模式零挂载）。其中 Tab 3「生意模型与口径」渲染 Host 经 `/deals-butler/snapshot` 下发的只读 `archetypes` 投影（剔除 `skillMarkdown`），老板默认视图展示 6+1 生意卡、算式/阈值/条款/澄清卡与 S1–S5 轻流程挂点（过 21 词 `BOSS_BANNED_JARGON` 与 EN 零中文门禁，`schedule-template` 仅模板须老板确认），目录与 `*.override.json` 导出收进默认折叠的实施顾问抽屉；既有 `规则.json` 三字段预览与复制/下载控件原样保留。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md)。
+首页是一份「本周三问」简报，不是数据看板：首屏先给三问答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面只渲染 `/deals-butler/snapshot` 的字段，不代算、不读浏览器本地文件；数据目录完整路径只在「数据与口径」里显示，首屏不占位。演示数据由 Host 的显式 `demo` 事实（`deals-butler` 行 `config.demo` 或 `DEALS_DEMO`）标记，不按路径猜。证据抽屉从 03 起可原地打开原文（文档全文高亮摘录、表格原行、快照条目），保留当前简报上下文；面板提供「带入会话核查」「在会话中追问」「周报节奏」预填按钮：只通过 `workspaceBinding` 核对工作区并调用 `uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists })` 预填草稿，不自动发送。客户端注册 `main` 面板后，若当前没有激活的全局面板，会调用 `ctx.layout.selectPanel('deals')` 把首页设为启动页；已经激活的面板不被抢占。独立壳模式下另动态注册全幅 `main` 面板 `deals-config-hub`（「资料与配置中心」/ 后台独立规程工作室，带深色隔离顶栏 `.dbt-studio-topbar` 与 `← 返回日常审单` 返回路径；4 横向 Tab：常用资料接入 / 已读账本与来源 / 生意模型与口径 / 高级与 AI 代配），由左下角 `sidebar.footer.action` 图标入口（宽轨状态卡 / 60px 窄轨图标，明确标注「业务账本只读 · 规矩可定制」）或前台单据角落「调整本类规矩 ↗」轻链接一步直达，原生 `settings.section` 瘦身为摘要卡并经 `props.close()` 无缝跳转，彻底避免窄弹窗溢出与双层套弹窗（`shared` 模式下 `deals-config-hub` 零挂载，但 `ArchetypeHubView` 保留只读降级浏览且禁用持久化保存）。其中 Tab 3「生意模型与口径」升级为 V7.2 6+1 规程工作室：渲染 Host 经 `/deals-butler/snapshot` 下发的 `archetypes` 投影（剔除 `skillMarkdown`，补齐 `pitfalls`、`workflowSlots`、≤ 512B 老板白话 `roleSummaryByStepId`、`exampleDeals` 与 `.history/` 撤销历史），提供「流程与关卡细节 / 算账公式与红线 / 定制本类规矩」3 子页——全部 6 类核心生意单关卡片均可点击展开职责、必核、禁令与 🔒硬底线 / ⚖️可调门禁，`05` 内联 4 档 MOQ 压力扫盘表，老板默认视图严过 37 词 `WORKFLOW_BOSS_BANNED_JARGON` 与 EN 零中文门禁；支持 0ms 真 BigInt 对照预览、经 owner-only 同源防 CSRF 路由 `POST /deals-butler/archetype-override` & `/reset` 的一键保存/撤销/恢复出厂默认，以及默认折叠的实施顾问目录与 `*.override.json` 导出抽屉；既有 `规则.json` 三字段预览与复制/下载控件原样保留。前台对话内 `DealsWorkflowAuditToolView` 零配置控件泄露，支持 `phase: 'start'`（解析 `argsRaw` + `subagentCatalog` 实时骨架）与 `phase: 'result'`（v2 波次会签轨、单关手风琴回执、真实 `auditDelta` 对比带，兼容 v1 历史记录），并经 `props.inspect()` 直达 `deals-session-desk` 合一展示 `dealsAudit` × `dealsCanvas` 卷宗。设计输入与实现记录见 [UI/UX 设计演进](../../_backlog/_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) 与 [V7.2 双模式架构 Note](../../notes/implemented/architecture/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)。
 
 ## 工具与 preset 的作用域
 
@@ -177,8 +177,9 @@ runtime/                    本地运行残留（gitignored；仅 README）
 ## 数据、快照与写入
 
 - 读取数据时每个文件计算 sha256、字节数与行数，进入 `sources.read`；跳过时带原因进入 `sources.skipped`。L1 本地导出（`原始资料/L1/`）按只读文档进入 M2，不复制、不写回；`origin: l1` 让来源清单与数据与口径区分它。
-- 周快照是唯一被写入的本地文件；它记录金额与阶段，用于下一周的金额/阶段比较和 Pipeline 虚高判断。
-- 不该写回 CRM、财务、邮箱。后续若引入写回，必须先有新的 Agent Note、用户明确放行和审计步骤。
+- 周快照是唯一由 AI/LLM 工具写入的本地文件（`deals_snapshot` → `快照/`）；它记录金额与阶段，用于下一周的金额/阶段比较和 Pipeline 虚高判断。
+- 另有两条**仅老板本人在后台工作室显式点击触发**的 owner-only 同源防 CSRF Host `WebRoute`：`POST /deals-butler/archetype-override` 与 `POST /deals-butler/archetype-override/reset`，经真校验器原子写入 `<dataDir>/定制叠加/archetypes/<slug>/{economics,experience,workflows}.override.json`（变更前备份至有界 `.history/`，禁符号链接、禁 `.md`/脚本、禁放宽 `invariant` 硬底线）；AI/LLM 工具绝无写 `定制叠加/` 的权限。详见 [后台工作室老板专属规程保存 Note](../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)。
+- 不该写回 CRM、财务、邮箱或工作区业务事实表。后续若引入业务写回，必须先有新的 Agent Note、用户明确放行和审计步骤。
 
 ## 扩展点
 
@@ -212,3 +213,5 @@ runtime/                    本地运行残留（gitignored；仅 README）
 - [连接器 Layer B · Phase B1.5 无外部 OAuth 门槛的端到端运行态闭环](../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md)
 - [6+1 类生意显性化 Phase 2：DSH 原生扩展服务、`/deal` 命令弹窗与零 `zod` 确认卡](../../notes/implemented/architecture/2026-12-24-archetype-phase-2-dsh-native-extension.md)
 - [显性多角色协作工作流、入口/出口双门禁与局部性优先角色设计](../../notes/implemented/architecture/2026-12-24-explicit-multi-role-workflows-and-gates.md)
+- [后台工作室老板专属规程保存与一键回退通道](../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)
+- [V7.2 双模式联审会签与规程工作室（6 类 v2 流程齐平与前后台物理隔离）](../../notes/implemented/architecture/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)

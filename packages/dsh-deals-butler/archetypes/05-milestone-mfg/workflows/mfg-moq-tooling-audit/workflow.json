@@ -1,0 +1,301 @@
+{
+  "schemaVersion": "2.0.0",
+  "id": "wf-mfg-moq-tooling-audit",
+  "title": "定制生产 MOQ 保底、模具分摊与良率联审",
+  "stage": "analyze-review",
+  "executor": "dsh-workflow",
+  "summary": "并行由 MOQ 与开模锁约审校员核验最低起订量保底与 NRE 补差条款、良率与供货复核员核查 BOM/良率依据与备料账期，最后由宿主纯代码核算全单毛利与保本台数。",
+  "slashTrigger": "/wf-mfg-moq-tooling-audit",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "所有子角色仅只读查证；全单毛利率、保本起订量与判定由宿主代码算出，禁止写回业务系统",
+  "applicableArchetypes": ["milestone-mfg"],
+  "limits": {
+    "maxTotalAgents": 4,
+    "maxConcurrentAgents": 2,
+    "maxRetriesPerStep": 1
+  },
+  "humanApprovalGate": {
+    "requiredBeforeStart": false,
+    "requiredBeforeEscalation": true,
+    "promptZh": "当前定制生产单触发 MOQ 未锁死、NRE 回收缺口或高报废率红线，请老板拍板是否推进。"
+  },
+  "inputContract": {
+    "requiredKeys": ["archetypeId", "dealId", "milestoneMfg"],
+    "qualityNotes": "必须提供起订量、单价、单台 BOM 加工成本、NRE 开模研发费、良率损耗及 MOQ 锁约状态。"
+  },
+  "outputContract": {
+    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "qualityNotes": "未逐字核验 MOQ 保底或砍单补差条款时强制按 moqBindingClause=false 核算并触发必谈条款。"
+  },
+  "steps": [
+    {
+      "stepId": "moq-tooling-audit",
+      "roleId": "mfg-moq-tooling-auditor",
+      "titleZh": "MOQ 保底与 NRE 开模锁约审校",
+      "titleEn": "MOQ binding & NRE recovery audit",
+      "kind": "llm-subagent",
+      "mission": "核查最低起订量（MOQ）书面保底提货约束、砍单补差违约金与 NRE 研发开模费前置买断比例。",
+      "promptRef": "roles/mfg-moq-tooling-auditor.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "title", "customer", "milestoneMfg", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["moqLockEvidenceFound", "nreRecoveryClauseFound", "evidenceRefs", "missingDocs"],
+        "properties": {
+          "moqLockEvidenceFound": { "type": "boolean" },
+          "nreRecoveryClauseFound": { "type": "boolean" },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } },
+          "riskNotes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对起订量、单价与 NRE 成本字段齐全。",
+        "checks": [
+          {
+            "id": "mfg-moq-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "起订量、单价与开模费字段齐全",
+            "labelEn": "Order qty, unit price, and NRE cost present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["dealId", "milestoneMfg.orderQty", "milestoneMfg.unitPriceCents", "milestoneMfg.nreCostCents"] }
+          },
+          {
+            "id": "mfg-moq-entry-sources",
+            "kind": "required-sources",
+            "labelZh": "需存在报价单或原始资料文件",
+            "labelEn": "Quote or raw source present",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "degrade",
+            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验结构合规、禁心算，且 MOQ 锁约声明须附逐字核验原文。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "mfg-moq-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "mfg-moq-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算保本台数或全单毛利",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "breakEvenQty", "verdict"]
+            }
+          },
+          {
+            "id": "mfg-moq-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "MOQ 保底锁约声明须具备逐字核验原文",
+            "labelEn": "MOQ binding claim requires verified excerpt",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "moqLockEvidenceFound",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          },
+          {
+            "id": "mfg-moq-exit-nre",
+            "kind": "predicate",
+            "labelZh": "未提足 MOQ 时客户补差 NRE 条款存在（可按公司规矩收紧为必报老板）",
+            "labelEn": "NRE recovery shortfall clause present",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "when": { "op": "eq", "metric": "step.nreRecoveryClauseFound", "value": true }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "yield-credit-review",
+      "roleId": "mfg-supply-credit-reviewer",
+      "titleZh": "良率验收、BOM 锁定与备料账期复核",
+      "titleEn": "Yield, BOM & prepay credit review",
+      "kind": "llm-subagent",
+      "mission": "核查量产良率验收标准（AQL）、关键物料 BOM 锁价期与客户预付备料里程碑。",
+      "promptRef": "roles/mfg-supply-credit-reviewer.md",
+      "dependsOn": [],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "milestoneMfg", "evidence"], "required": true }
+      ],
+      "allowedTools": ["read", "glob", "grep", "structured_output"],
+      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["yieldStandardDocumented", "bomPriceLocked", "supplyRiskNotes", "evidenceRefs"],
+        "properties": {
+          "yieldStandardDocumented": { "type": "boolean" },
+          "bomPriceLocked": { "type": "boolean" },
+          "supplyRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "excerpt"],
+              "properties": {
+                "file": { "type": "string" },
+                "locator": { "type": "string" },
+                "excerpt": { "type": "string" }
+              }
+            }
+          },
+          "missingDocs": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "entryGate": {
+        "description": "核对 BOM 加工成本与良率损耗字段齐全。",
+        "checks": [
+          {
+            "id": "mfg-yield-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "单台 BOM 成本与报废率字段齐全",
+            "labelEn": "Unit BOM cost and scrap rate present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "clarify",
+            "params": { "paths": ["milestoneMfg.unitMaterialProcessCostCents", "milestoneMfg.scrapRateBps"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "核验结构合规且禁心算；良率标准书面声明须附原文。",
+        "maxRetries": 1,
+        "checks": [
+          {
+            "id": "mfg-yield-exit-schema",
+            "kind": "output-schema",
+            "labelZh": "结构化输出符合契约",
+            "labelEn": "Valid structured output schema",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry"
+          },
+          {
+            "id": "mfg-yield-exit-no-math",
+            "kind": "no-mental-math",
+            "labelZh": "禁止子角色心算单台边际或全单毛利",
+            "labelEn": "No mental math or verdict claim",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "retry",
+            "params": {
+              "forbidVerdictClaim": true,
+              "forbiddenKeys": ["netProfitCents", "marginBps", "breakEvenQty", "verdict"]
+            }
+          },
+          {
+            "id": "mfg-yield-exit-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "良率验收标准声明须经原文核验",
+            "labelEn": "Yield standard claim requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "downgrade-unverified",
+            "params": {
+              "flagKey": "yieldStandardDocumented",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "host-economics-judge",
+      "roleId": "host-economics-gate",
+      "titleZh": "宿主确定性算账与守恒裁判",
+      "titleEn": "Host economics & conservation gate",
+      "kind": "host-deterministic",
+      "hostOperator": "evaluate-deal-with-audit",
+      "mission": "结合 MOQ 保底与良率供货双岗核验（未验 MOQ 强翻 moqBindingClause=false），纯 BigInt 核算全单毛利与保本起订量。",
+      "dependsOn": ["moq-tooling-audit", "yield-credit-review"],
+      "inputs": [
+        { "from": "$input", "select": ["dealId", "milestoneMfg"], "required": true },
+        { "from": "moq-tooling-audit", "select": ["moqLockEvidenceFound", "nreRecoveryClauseFound", "missingDocs"], "required": true },
+        { "from": "yield-credit-review", "select": ["yieldStandardDocumented", "bomPriceLocked", "supplyRiskNotes"], "required": true }
+      ],
+      "entryGate": {
+        "description": "核对定制生产载荷存在。",
+        "checks": [
+          {
+            "id": "mfg-judge-entry-fields",
+            "kind": "required-fields",
+            "labelZh": "定制生产核算输入齐全",
+            "labelEn": "Manufacturing payload present",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block",
+            "params": { "paths": ["milestoneMfg.orderQty", "milestoneMfg.unitPriceCents"] }
+          }
+        ]
+      },
+      "exitGate": {
+        "description": "强过 4/4 会计守恒与「能接 ⇒ 无必谈条款」不变式。",
+        "checks": [
+          {
+            "id": "mfg-judge-conservation",
+            "kind": "accounting-conserved",
+            "labelZh": "4/4 会计守恒",
+            "labelEn": "4/4 accounting conservation",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          },
+          {
+            "id": "mfg-judge-verdict-clauses",
+            "kind": "verdict-matches-clauses",
+            "labelZh": "能接必无必谈条款",
+            "labelEn": "Accept verdict implies no required clauses",
+            "severity": "blocker",
+            "lockLevel": "invariant",
+            "onFail": "block"
+          }
+        ]
+      }
+    }
+  ]
+}

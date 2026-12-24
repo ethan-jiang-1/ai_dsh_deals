@@ -1,10 +1,40 @@
 import { buildSessionFileAddress } from './cockpit-seams.ts'
+import { formatEvidenceScopeLabel } from './helpers.ts'
 import { isDealCanvasMeta } from '../engine/deal-canvas-core.ts'
+import {
+  matchLiveWorkflowSubagents,
+  normalizeWorkflowAuditMeta,
+  type AuditStepRecord,
+  type SubagentCatalogEntryLike,
+} from '../engine/workflow-audit-core.ts'
+import { formatCentsBig } from '../engine/quote-core.ts'
 
 export const EVIDENCE_TAB_ID = '@local/dsh-deals-butler/evidence'
 export const EVIDENCE_TAB_KIND = 'deals-evidence'
 
-export function createToolviewModule(React: any, ui: any, OriginalContent: any, ctxRef?: any, fusionStore?: any, DealCanvasPanel?: any) {
+interface ConnectorStoreNavLike {
+  readonly openConfigHub?: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', perspective?: 'ai' | 'it', archetypeId?: string) => void
+}
+
+function parseArgsRawWorkflowId(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.trim() === '') return ''
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return typeof parsed?.workflowId === 'string' ? parsed.workflowId.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+export function createToolviewModule(
+  React: any,
+  ui: any,
+  OriginalContent: any,
+  ctxRef?: any,
+  fusionStore?: any,
+  DealCanvasPanel?: any,
+  connectorStore?: ConnectorStoreNavLike,
+) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
   const { useEffect, useState } = React
 
@@ -289,13 +319,26 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
         )
       }
       const isStandalone = fusionStore?.getSnapshot?.()?.shellMode === 'standalone'
-      return h(DealCanvasPanel, {
-        t,
-        meta,
-        density: 'toolview',
-        onOpenEvidence: compatible ? openEvidence : undefined,
-        onInspect: isStandalone && typeof props?.inspect === 'function' ? props.inspect : undefined,
-      })
+      const openStudio = isStandalone && typeof connectorStore?.openConfigHub === 'function'
+        ? () => connectorStore.openConfigHub!('rules', undefined, meta.archetypeId)
+        : undefined
+      return h('div', { className: 'dbt-tv-canvas-wrap' },
+        h(DealCanvasPanel, {
+          t,
+          meta,
+          density: 'toolview',
+          onOpenEvidence: compatible ? openEvidence : undefined,
+          onInspect: isStandalone && typeof props?.inspect === 'function' ? props.inspect : undefined,
+        }),
+        openStudio ? h('div', { className: 'dbt-tv-foot-link-row' },
+          h('button', {
+            type: 'button',
+            className: 'dbt-tv-studio-link',
+            'data-testid': 'analyze-open-studio-link',
+            onClick: openStudio,
+          }, t('wfAuditAdjustRules')),
+        ) : null,
+      )
     }
   }
 
@@ -311,29 +354,137 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
       aborted: { labelKey: 'wfAuditStatusAborted', tone: 'muted' },
       error: { labelKey: 'wfAuditStatusError', tone: 'danger' },
     }
+    const formatSignedMoney = (rawCents: string): string => {
+      try {
+        return formatCentsBig(BigInt(rawCents))
+      } catch {
+        return rawCents
+      }
+    }
+    const formatPrimaryDelta = (raw: string | null, unit: 'bps' | 'tenths-month', isEn: boolean): string => {
+      if (raw === null) return '—'
+      try {
+        const val = BigInt(raw)
+        if (unit === 'tenths-month') {
+          const neg = val < 0n
+          const abs = neg ? -val : val
+          return `${neg ? '-' : ''}${abs / 10n}.${abs % 10n} ${isEn ? 'mo' : '个月'}`
+        }
+        const neg = val < 0n
+        const abs = neg ? -val : val
+        return `${neg ? '-' : ''}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}%`
+      } catch {
+        return raw
+      }
+    }
+
+    const isPositiveIntStr = (raw: string): boolean => {
+      try {
+        return BigInt(raw) > 0n
+      } catch {
+        return false
+      }
+    }
+
+    function LiveSkeletonBody(skProps: {
+      readonly t: (k: string) => string
+      readonly isEn: boolean
+      readonly matchedWf: { readonly title: string } | undefined
+      readonly plannedSteps: ReadonlyArray<{ readonly stepId: string; readonly roleId: string; readonly titleZh: string; readonly titleEn: string; readonly wave: number; readonly kind: string }>
+      readonly startedAt: number | null
+      readonly catalog: readonly SubagentCatalogEntryLike[]
+    }) {
+      const { t, isEn, matchedWf, plannedSteps, startedAt, catalog } = skProps
+      const liveMatches = plannedSteps.length > 0
+        ? matchLiveWorkflowSubagents(plannedSteps, catalog, startedAt)
+        : {}
+      const phaseLabel = (p: string): { text: string; tone: string } => {
+        if (p === 'completed') return { text: t('wfAuditLiveDone'), tone: 'success' }
+        if (p === 'retrying') return { text: t('wfAuditLiveRetrying'), tone: 'warn' }
+        if (p === 'running') return { text: t('wfAuditLiveRunning'), tone: 'brand' }
+        if (p === 'failed') return { text: t('wfAuditLiveFailed'), tone: 'danger' }
+        return { text: t('wfAuditLiveWaiting'), tone: 'muted' }
+      }
+      return h('div', {
+        className: 'dbt-tv-card dbt-tv-pending',
+        'data-testid': 'audit-live-skeleton',
+      },
+        h('div', { className: 'dbt-tv-head' },
+          h('strong', null, isEn ? t('wfAuditTitle') : (matchedWf?.title || t('wfAuditTitle'))),
+          h(Badge, { tone: 'neutral' }, t('wfAuditLiveHeading')),
+        ),
+        plannedSteps.length > 0
+          ? h('div', { className: 'dbt-wf-skeleton-list' },
+            plannedSteps.map((step) => {
+              const match = liveMatches[step.stepId]
+              const pInfo = phaseLabel(match?.phase ?? 'waiting')
+              return h('div', { key: step.stepId, className: `dbt-tv-wf-role-row is-phase-${match?.phase ?? 'waiting'}` },
+                h('span', null, isEn ? step.titleEn : step.titleZh),
+                h(Badge, { tone: pInfo.tone }, pInfo.text),
+              )
+            }),
+          )
+          : h('span', null, t('loading')),
+      )
+    }
+
     return function DealsWorkflowAuditToolView(props: {
       readonly t?: (k: string) => string
       readonly phase?: string
-      readonly block?: { readonly isError?: boolean; readonly meta?: Record<string, unknown>; readonly content?: readonly unknown[] }
+      readonly sessionId?: string
+      readonly inspect?: () => void
+      readonly useSessions?: (selector: (s: Record<string, unknown>) => unknown) => unknown
+      readonly block?: {
+        readonly isError?: boolean
+        readonly argsRaw?: string
+        readonly startedAt?: number
+        readonly meta?: Record<string, unknown>
+        readonly content?: readonly unknown[]
+      }
     }) {
       const t = props?.t ?? ((k: string) => k)
+      const isEn = t('archLocale') === 'en'
       const phase = props?.phase ?? 'result'
       const block = props?.block
+      const [selectedStepId, setSelectedStepId] = useState(null as string | null)
+      const sid = props?.sessionId
+      // Always call useSessions unconditionally when provided to uphold Rules of Hooks across phase transitions
+      const sessionCatalogRaw = typeof props?.useSessions === 'function'
+        ? props.useSessions((s) => {
+          if (!sid) return []
+          const byId = s?.byId as Record<string, { readonly projectionValues?: { readonly subagentCatalog?: readonly SubagentCatalogEntryLike[] } }> | undefined
+          return byId?.[sid]?.projectionValues?.subagentCatalog ?? []
+        })
+        : undefined
+
       if (phase === 'preparing' || phase === 'start') {
-        return h('div', { className: 'dbt-tv-card dbt-tv-pending' },
-          h('strong', null, t('wfAuditTitle')),
-          ' · ',
-          t('loading'),
-        )
+        const wfId = parseArgsRawWorkflowId(block?.argsRaw)
+        const snap = fusionStore?.getSnapshot?.()?.snapshot as {
+          readonly archetypes?: { readonly workflows?: ReadonlyArray<{ readonly id: string; readonly title: string; readonly v2Summary?: { readonly steps: ReadonlyArray<{ readonly stepId: string; readonly roleId: string; readonly titleZh: string; readonly titleEn: string; readonly wave: number; readonly kind: string }> } }> }
+        } | undefined
+        const matchedWf = wfId ? snap?.archetypes?.workflows?.find((w) => w.id === wfId) : undefined
+        const plannedSteps = matchedWf?.v2Summary?.steps ?? []
+        let catalog: readonly SubagentCatalogEntryLike[] = []
+        if (Array.isArray(sessionCatalogRaw)) {
+          catalog = sessionCatalogRaw
+        } else if (sid) {
+          const sessions = ctx?.get?.('sessions') as { readonly list?: { readonly getSnapshot?: () => { readonly byId?: Record<string, { readonly projectionValues?: { readonly subagentCatalog?: readonly SubagentCatalogEntryLike[] } }> } } } | undefined
+          const rawCat = sessions?.list?.getSnapshot?.()?.byId?.[sid]?.projectionValues?.subagentCatalog
+          if (Array.isArray(rawCat)) catalog = rawCat
+        }
+        return h(LiveSkeletonBody, {
+          t,
+          isEn,
+          matchedWf,
+          plannedSteps,
+          startedAt: typeof block?.startedAt === 'number' ? block.startedAt : null,
+          catalog,
+        })
       }
-      const meta = block?.meta
+
       const isError = block?.isError === true
-      const validMeta = !isError
-        && meta !== null
-        && typeof meta === 'object'
-        && meta.schemaVersion === 1
-        && meta.kind === 'workflow-audit'
-      if (!validMeta) {
+      const normalized = !isError ? normalizeWorkflowAuditMeta(block?.meta) : null
+      if (!normalized) {
         const text = fallbackText(block)
         return h('div', { className: `dbt-tv-card${isError ? ' dbt-tv-error' : ''}` },
           h('div', { className: 'dbt-tv-head' },
@@ -343,24 +494,29 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
           text ? h('pre', { className: 'dbt-tv-fallback' }, text) : null,
         )
       }
-      const stInfo = statusMap[String(meta.status ?? 'completed')] ?? statusMap.completed
-      const roles = Array.isArray(meta.roles) ? (meta.roles as ReadonlyArray<Record<string, unknown>>) : []
-      const gs = meta.gateSummary && typeof meta.gateSummary === 'object' ? (meta.gateSummary as Record<string, unknown>) : null
-      const chips = Array.isArray(meta.evidenceChips) ? (meta.evidenceChips as ReadonlyArray<Record<string, unknown>>) : []
-      const compatible = meta.evidenceRouteCompatible === true
+
+      const stInfo = statusMap[normalized.status] ?? statusMap.completed
+      const verdictLabel = (raw: string): string => {
+        if (raw === '能接') return t('verdict.accept')
+        if (raw === '有条件接') return t('verdict.conditional')
+        if (raw === '不能接') return t('verdict.reject')
+        if (raw === '待核实') return t('health.unverified')
+        return raw
+      }
+      const compatible = normalized.evidenceRouteCompatible
       const rawSidebar = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
       const sidebarRight = rawSidebar && typeof rawSidebar === 'object'
         ? (rawSidebar as { readonly openContent?: (kind: string, params: Record<string, unknown>, opts: Record<string, unknown>) => void })
         : undefined
-      const openChip = (chip: Record<string, unknown>) => {
+      const openChip = (chip: { readonly evidenceId: string; readonly file: string; readonly locator: string; readonly excerpt: string }) => {
         if (!compatible || typeof sidebarRight?.openContent !== 'function') return
         const snap = fusionStore?.getSnapshot?.()?.snapshot
         sidebarRight.openContent(
           EVIDENCE_TAB_KIND,
           {
             evidenceId: chip.evidenceId,
-            asOf: meta.asOf,
-            quarter: meta.quarter,
+            asOf: normalized.asOf,
+            quarter: normalized.quarter,
             file: chip.file,
             locator: chip.locator,
             excerpt: chip.excerpt,
@@ -370,68 +526,174 @@ export function createToolviewModule(React: any, ui: any, OriginalContent: any, 
           { key: chip.evidenceId },
         )
       }
-      const verdictLabel = (raw: unknown): string => {
-        const v = String(raw ?? '')
-        if (v === '能接') return t('verdict.accept')
-        if (v === '有条件接') return t('verdict.conditional')
-        if (v === '不能接') return t('verdict.reject')
-        if (v === '待核实') return t('health.unverified')
-        return v
+
+      const waveGroups = new Map<number, AuditStepRecord[]>()
+      for (const s of normalized.steps) {
+        const list = waveGroups.get(s.wave) ?? []
+        list.push(s)
+        waveGroups.set(s.wave, list)
       }
-      return h('div', { className: 'dbt-tv-card', 'data-testid': 'deals-audit-workflow-tv', 'data-toolview': 'deals_audit_workflow' },
+      const sortedWaves = [...waveGroups.entries()].sort((a, b) => a[0] - b[0])
+      const activeStep = selectedStepId
+        ? normalized.steps.find((s) => s.stepId === selectedStepId) ?? null
+        : null
+      const gs = normalized.gateSummary
+      const isStandalone = fusionStore?.getSnapshot?.()?.shellMode === 'standalone'
+      const openStudio = isStandalone && typeof connectorStore?.openConfigHub === 'function'
+        ? () => connectorStore.openConfigHub!('rules', undefined, normalized.archetypeId)
+        : undefined
+
+      return h('div', {
+        className: 'dbt-tv-card dbt-audit-card',
+        'data-testid': 'deals-audit-workflow-tv',
+        'data-toolview': 'deals_audit_workflow',
+      },
         h('div', { className: 'dbt-tv-head' },
-          h('strong', null, String(meta.title || t('wfAuditTitle'))),
+          h('strong', null, normalized.title || t('wfAuditTitle')),
           h(Badge, { tone: stInfo.tone }, t(stInfo.labelKey)),
-          meta.verdict ? h(Badge, { tone: meta.verdict === '不能接' ? 'danger' : meta.verdict === '能接' ? 'success' : 'warn' }, verdictLabel(meta.verdict)) : null,
-          meta.asOf ? h('span', { className: 'dbt-tv-meta' }, String(meta.asOf)) : null,
+          normalized.verdict
+            ? h(Badge, { tone: normalized.verdict === '不能接' ? 'danger' : normalized.verdict === '能接' ? 'success' : 'warn' }, verdictLabel(normalized.verdict))
+            : null,
+          normalized.asOf ? h('span', { className: 'dbt-tv-meta dbt-tabular' }, normalized.asOf) : null,
+          isStandalone && typeof props?.inspect === 'function'
+            ? h('button', {
+              type: 'button',
+              className: 'dbt-btn dbt-btn-ghost dbt-audit-inspect-btn',
+              'data-testid': 'audit-open-desk-btn',
+              onClick: () => props.inspect!(),
+            }, t('wfAuditOpenDesk'))
+            : null,
         ),
-        meta.headline ? h('p', { className: 'dbt-tv-headline' }, String(meta.headline)) : null,
-        meta.humanApprovalNeeded ? h('div', { className: 'dbt-sandbox-banner stress' }, t('wfAuditApprovalBanner')) : null,
-        roles.length > 0 ? h('div', { className: 'dbt-tv-wf-roles' },
-          roles.map((r: Record<string, unknown>, idx: number) => {
-            const rst = r.status === 'skipped'
-              ? { labelKey: 'wfAuditStepSkipped', tone: 'muted' }
-              : (statusMap[String(r.status ?? 'completed')] ?? statusMap.completed)
-            return h('div', { key: `${String(r.stepId ?? idx)}`, className: 'dbt-tv-wf-role-row' },
-              h('span', null, String(r.titleZh ?? r.stepId ?? '')),
-              h(Badge, { tone: rst.tone }, t(rst.labelKey)),
+        normalized.headline ? h('p', { className: 'dbt-tv-headline' }, normalized.headline) : null,
+
+        normalized.auditDelta ? h('div', { className: 'dbt-audit-delta', 'data-testid': 'audit-delta-strip' },
+          h('div', { className: 'dbt-audit-delta-title' }, t('wfAuditDeltaTitle')),
+          h('div', { className: 'dbt-audit-delta-grid dbt-tabular' },
+            h('div', { className: 'dbt-audit-delta-col' },
+              h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditDeltaPre')),
+              h('strong', null, formatSignedMoney(normalized.auditDelta.preNetProfitCents)),
+              h('span', { className: 'dbt-tv-meta' }, `${formatPrimaryDelta(normalized.auditDelta.prePrimaryValue, normalized.auditDelta.primaryUnit, isEn)} · ${verdictLabel(normalized.auditDelta.preVerdict)}`),
+            ),
+            h('div', { className: 'dbt-audit-delta-arrow', 'aria-hidden': true }, '→'),
+            h('div', { className: 'dbt-audit-delta-col is-locked' },
+              h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditDeltaPost')),
+              h('strong', null, formatSignedMoney(normalized.auditDelta.postNetProfitCents)),
+              h('span', { className: 'dbt-tv-meta' }, `${formatPrimaryDelta(normalized.auditDelta.postPrimaryValue, normalized.auditDelta.primaryUnit, isEn)} · ${verdictLabel(normalized.auditDelta.postVerdict)}`),
+            ),
+            isPositiveIntStr(normalized.auditDelta.preventedOverstatementCents)
+              ? h('div', { className: 'dbt-audit-delta-col is-saved' },
+                h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditDeltaPrevented')),
+                h('strong', null, formatSignedMoney(normalized.auditDelta.preventedOverstatementCents)),
+              )
+              : h('div', { className: 'dbt-audit-delta-col' },
+                h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditHardFloor')),
+                h('strong', null, t('wfAuditDeltaClauseProtected')),
+              ),
+          ),
+        ) : null,
+
+        normalized.humanApprovalNeeded ? h('div', { className: 'dbt-sandbox-banner stress' },
+          normalized.humanApprovalPrompt || t('wfAuditApprovalBanner'),
+        ) : null,
+
+        normalized.status === 'clarified' && normalized.clarifyQuestions.length > 0 ? h('div', { className: 'dbt-wf-clarify-box' },
+          h('strong', null, t('wfAuditClarifyHeading')),
+          h('ul', { className: 'dbt-compact-list' },
+            normalized.clarifyQuestions.map((q) => h('li', { key: q.id }, q.question)),
+          ),
+        ) : null,
+
+        sortedWaves.length > 0 ? h('div', { className: 'dbt-wf-wave-rail' },
+          sortedWaves.map(([waveIdx, waveSteps]) => {
+            const isParallel = waveSteps.length > 1
+            return h('div', {
+              key: String(waveIdx),
+              className: `dbt-wf-wave-col${isParallel ? ' dbt-wf-parallel-lane' : ''}`,
+            },
+              h('div', { className: 'dbt-wf-wave-head' },
+                isEn ? `${t('wfAuditRoundLabel')} ${waveIdx + 1}` : `${t('wfAuditRoundLabel')} ${waveIdx + 1} 轮`,
+                isParallel ? h(Badge, { tone: 'brand' }, t('wfAuditParallelLabel')) : null,
+              ),
+              waveSteps.map((r) => {
+                const rst = r.status === 'skipped'
+                  ? { labelKey: 'wfAuditStepSkipped', tone: 'muted' }
+                  : (statusMap[r.status] ?? statusMap.completed)
+                const isSelected = activeStep?.stepId === r.stepId
+                return h('button', {
+                  key: r.stepId,
+                  type: 'button',
+                  className: `dbt-wf-step-btn${isSelected ? ' is-selected' : ''}`,
+                  'data-testid': `audit-step-${r.stepId}`,
+                  onClick: () => setSelectedStepId((prev: string | null) => (prev === r.stepId ? null : r.stepId)),
+                },
+                  h('span', { className: 'dbt-wf-step-title' }, isEn ? r.titleEn : r.titleZh),
+                  h(Badge, { tone: rst.tone }, t(rst.labelKey)),
+                )
+              }),
             )
           }),
         ) : null,
-        gs ? (() => {
-          const safeCount = (v: unknown): number => {
-            const n = Number(v)
-            return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0
-          }
-          const retried = safeCount(gs.retried)
-          const downgraded = safeCount(gs.downgraded)
-          const escalated = safeCount(gs.escalated)
-          const blocked = safeCount(gs.blocked)
-          return h('div', { className: 'dbt-tv-wf-gates' },
-            h(Badge, { tone: 'success' }, `${t('wfAuditGatePassed')} ${safeCount(gs.passed)}`),
-            retried > 0 ? h(Badge, { tone: 'warn' }, `${t('wfAuditGateRetried')} ${retried}`) : null,
-            downgraded > 0 ? h(Badge, { tone: 'warn' }, `${t('wfAuditGateDowngraded')} ${downgraded}`) : null,
-            escalated > 0 ? h(Badge, { tone: 'danger' }, `${t('wfAuditGateEscalated')} ${escalated}`) : null,
-            blocked > 0 ? h(Badge, { tone: 'danger' }, `${t('wfAuditGateBlocked')} ${blocked}`) : null,
-          )
-        })() : null,
-        chips.length > 0 ? h('div', { className: 'dbt-tv-chips' },
+
+        activeStep ? h('div', { className: 'dbt-wf-receipt', 'data-testid': 'audit-step-receipt' },
+          h('div', { className: 'dbt-tv-head' },
+            h('strong', null, isEn ? activeStep.titleEn : activeStep.titleZh),
+            activeStep.allowedEvidenceScopes.length > 0
+              ? h('span', { className: 'dbt-tv-meta' }, `${t('wfAuditScopeLabel')}: ${activeStep.allowedEvidenceScopes.map((sc) => formatEvidenceScopeLabel(sc, isEn)).join(' / ')}`)
+              : null,
+          ),
+          (activeStep.skipReasonZh || activeStep.skipReasonEn) ? h('p', { className: 'dbt-detail-note' }, isEn ? (activeStep.skipReasonEn ?? activeStep.skipReasonZh) : (activeStep.skipReasonZh ?? activeStep.skipReasonEn)) : null,
+          activeStep.retryStory ? h('div', { className: 'dbt-wf-retry-story' },
+            h('strong', null, t('wfAuditRetryHeading')),
+            h('div', { className: 'dbt-detail-note' }, `${t('wfAuditRetryFirst')}: ${isEn ? activeStep.retryStory.firstAttemptIssueEn : activeStep.retryStory.firstAttemptIssueZh}`),
+            h('div', { className: 'dbt-detail-note' }, `${t('wfAuditRetryResult')}: ${isEn ? activeStep.retryStory.retriedNoteEn : activeStep.retryStory.retriedNoteZh}`),
+          ) : null,
+          activeStep.checks.length > 0 ? h('div', { className: 'dbt-wf-check-list' },
+            activeStep.checks.map((chk) => h('div', { key: `${chk.phase}-${chk.checkId}`, className: 'dbt-wf-check-row' },
+              h('span', { className: 'dbt-wf-check-lbl' },
+                chk.lockLevel === 'invariant' ? '🔒 ' : '⚖️ ',
+                isEn ? chk.labelEn : chk.labelZh,
+              ),
+              h(Badge, { tone: chk.passed ? 'success' : (chk.lockLevel === 'invariant' ? 'danger' : 'warn') },
+                chk.passed ? t('wfAuditGatePassed') : t(chk.lockLevel === 'invariant' ? 'wfAuditHardFloor' : 'wfAuditCompanyRule'),
+              ),
+            )),
+          ) : null,
+        ) : null,
+
+        h('div', { className: 'dbt-tv-wf-gates' },
+          h(Badge, { tone: 'success' }, `${t('wfAuditGatePassed')} ${gs.passed}`),
+          gs.retried > 0 ? h(Badge, { tone: 'warn' }, `${t('wfAuditGateRetried')} ${gs.retried}`) : null,
+          gs.downgraded > 0 ? h(Badge, { tone: 'warn' }, `${t('wfAuditGateDowngraded')} ${gs.downgraded}`) : null,
+          gs.escalated > 0 ? h(Badge, { tone: 'danger' }, `${t('wfAuditGateEscalated')} ${gs.escalated}`) : null,
+          gs.blocked > 0 ? h(Badge, { tone: 'danger' }, `${t('wfAuditGateBlocked')} ${gs.blocked}`) : null,
+        ),
+
+        normalized.evidenceChips.length > 0 ? h('div', { className: 'dbt-tv-chips' },
           !compatible ? h('div', { className: 'dbt-detail-note' }, t('toolviewExternalDirNote')) : null,
           h('div', { className: 'dbt-chip-row' },
-            chips.map((chip: Record<string, unknown>, idx: number) => compatible && typeof sidebarRight?.openContent === 'function'
+            normalized.evidenceChips.map((chip, idx) => compatible && typeof sidebarRight?.openContent === 'function'
               ? h('button', {
-                key: String(chip.evidenceId ?? idx),
+                key: chip.evidenceId || String(idx),
                 type: 'button',
                 className: 'dbt-evidence-btn dbt-tv-chip',
                 'data-evidence-chip': chip.evidenceId,
                 onClick: () => openChip(chip),
-              }, h(Icon, { name: 'doc', size: 12 }), `${String(chip.file ?? '')}${chip.locator ? ` · ${String(chip.locator)}` : ''}`)
+              }, h(Icon, { name: 'doc', size: 12 }), `${chip.file}${chip.locator ? ` · ${chip.locator}` : ''}`)
               : h('span', {
-                key: String(chip.evidenceId ?? idx),
+                key: chip.evidenceId || String(idx),
                 className: 'dbt-tag dbt-tv-chip',
                 'data-tone': chip.verified ? 'success' : 'muted',
-              }, `${String(chip.file ?? '')}${chip.locator ? ` · ${String(chip.locator)}` : ''}`)),
+              }, `${chip.file}${chip.locator ? ` · ${chip.locator}` : ''}`)),
           ),
+        ) : null,
+
+        openStudio ? h('div', { className: 'dbt-tv-foot-link-row' },
+          h('button', {
+            type: 'button',
+            className: 'dbt-tv-studio-link',
+            'data-testid': 'audit-open-studio-link',
+            onClick: openStudio,
+          }, t('wfAuditAdjustRules')),
         ) : null,
       )
     }
