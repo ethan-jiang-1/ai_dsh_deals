@@ -8,7 +8,7 @@
  */
 import {
   SANDBOX_INPUT_BOUNDS,
-  computeQuoteCostsBig,
+  computeQuoteCostsWithAdjustersBig,
   evaluateQuoteVerdictOnly,
   evaluateSingleQuote,
   formatBpsAsPercentInput,
@@ -17,6 +17,7 @@ import {
   formatWanFromCents,
   type EvaluatedQuote,
   type QuoteCalcInput,
+  type QuoteCostAdjusterSpec,
   type QuoteRules,
 } from '../engine/quote-core.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
@@ -178,15 +179,15 @@ export interface SandboxScenarioPreset {
 }
 
 export interface CostBreakdownSegment {
-  key: 'direct' | 'labor' | 'warranty' | 'fundingAndTax' | 'profit'
+  key: 'direct' | 'labor' | 'warranty' | 'fundingAndTax' | 'adjuster' | 'profit'
   labelKey: string
   cents: bigint
   pctTenths: number
-  tone: 'direct' | 'labor' | 'warranty' | 'tax' | 'profit' | 'loss'
+  tone: 'direct' | 'labor' | 'warranty' | 'tax' | 'adjuster' | 'credit' | 'profit' | 'loss'
 }
 
 function rulesFromQuote(quote: any, effectiveRules: any): QuoteRules {
-  const rq = effectiveRules?.quote ?? DEFAULT_RULES.quote ?? effectiveRules ?? {}
+  const rq = quote?.quoteRules ?? effectiveRules?.quote ?? DEFAULT_RULES.quote ?? effectiveRules ?? {}
   const pick = (v: unknown, fallback: number) =>
     typeof v === 'number' && Number.isSafeInteger(v) ? v : fallback
   return {
@@ -606,7 +607,13 @@ export function buildQuickLaunchGroups(
  * Pure integer solver guarantee: find the lowest quote amount (in integer cents)
  * whose `evaluateSingleQuote` result strictly meets `grossMarginBps >= targetBps`.
  */
-function ensureStrictMarginPrice(baseInput: QuoteCalcInput, rules: QuoteRules, targetBps: number, seedCents: bigint | null): bigint {
+function ensureStrictMarginPrice(
+  baseInput: QuoteCalcInput,
+  rules: QuoteRules,
+  targetBps: number,
+  seedCents: bigint | null,
+  adjusters?: readonly QuoteCostAdjusterSpec[],
+): bigint {
   const target = BigInt(targetBps)
   const safeBase = seedCents !== null && seedCents > 0n
     ? seedCents
@@ -614,7 +621,7 @@ function ensureStrictMarginPrice(baseInput: QuoteCalcInput, rules: QuoteRules, t
   let candidate = safeBase
   // Step upward by 10,000 cents (100 CNY) if rounding left margin 1 bps below target.
   const evalAt = (cents: bigint): bigint | null => {
-    return computeQuoteCostsBig({ ...baseInput, quoteAmountCents: Number(cents) }).grossMarginBps
+    return computeQuoteCostsWithAdjustersBig({ ...baseInput, quoteAmountCents: Number(cents) }, adjusters).grossMarginBps
   }
   let m = evalAt(candidate)
   if (m !== null && m >= target) {
@@ -647,23 +654,25 @@ export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxS
   const baseInput = normalizeQuoteCalcInput(quote, effectiveRules)
   if (!baseInput) return []
   const rules = rulesFromQuote(quote, effectiveRules)
-  const baseEval = evaluateSingleQuote(baseInput, rules)
+  const overlay = quote?.blueprintOverlay
+  const adjusters = overlay?.costAdjusters as readonly QuoteCostAdjusterSpec[] | undefined
+  const baseEval = evaluateSingleQuote(baseInput, rules, overlay)
 
   const floorUnsolvable = baseEval.floor.priceCents === null
   const floorCents = floorUnsolvable
     ? null
-    : ensureStrictMarginPrice(baseInput, rules, rules.floorMarginBps, baseEval.floor.priceCents)
+    : ensureStrictMarginPrice(baseInput, rules, rules.floorMarginBps, baseEval.floor.priceCents, adjusters)
   const floorEval = floorCents === null
     ? null
-    : evaluateQuoteVerdictOnly({ ...baseInput, quoteAmountCents: Number(floorCents) }, rules)
+    : evaluateQuoteVerdictOnly({ ...baseInput, quoteAmountCents: Number(floorCents) }, rules, overlay)
 
   const targetUnsolvable = baseEval.target.priceCents === null
   const targetCents = targetUnsolvable
     ? null
-    : ensureStrictMarginPrice(baseInput, rules, rules.targetMarginBps, baseEval.target.priceCents)
+    : ensureStrictMarginPrice(baseInput, rules, rules.targetMarginBps, baseEval.target.priceCents, adjusters)
   const targetEval = targetCents === null
     ? null
-    : evaluateQuoteVerdictOnly({ ...baseInput, quoteAmountCents: Number(targetCents) }, rules)
+    : evaluateQuoteVerdictOnly({ ...baseInput, quoteAmountCents: Number(targetCents) }, rules, overlay)
 
   // Realistic stress: ~6% haircut + +30 funding days (capped cleanly at engine max)
   const stressCents = (BigInt(baseInput.quoteAmountCents) * 94n) / 100n
@@ -672,7 +681,7 @@ export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxS
     ...baseInput,
     quoteAmountCents: Number(stressCents > 0n ? stressCents : 100n),
     fundingDays: stressFunding,
-  }, rules)
+  }, rules, overlay)
 
   const pct = (bps: number) => `${formatBpsAsPercentInput(bps)}%`
   return [
@@ -724,36 +733,52 @@ export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxS
   ]
 }
 
-/** Build BigInt-exact 4-cost + profit/loss stacked bar segments matching `revenueExVatCents` (or `totalCostCents` on loss). */
+/** Build BigInt-exact cost + adjuster + profit/loss stacked bar segments conserving `revenueExVatCents`. */
 export function computeCostBreakdownBars(evalResult: EvaluatedQuote | null | undefined): CostBreakdownSegment[] {
   if (!evalResult?.costs) return []
   const c = evalResult.costs
   const rev = c.revenueExVatCents
   const profit = c.grossProfitCents
-  const costDenom = profit >= 0n && rev > 0n ? rev : (c.totalCostCents > 0n ? c.totalCostCents : rev)
-  const lossDenom = rev > 0n ? rev : costDenom
-  if (costDenom <= 0n) return []
   const direct = BigInt(evalResult.input.directCostCents)
   const labor = c.laborCostCents
   const warranty = c.warrantyCostCents
   const fundingAndTax = c.financingCostCents + c.taxSurchargeCents
+  const adjusterCost = c.totalCostCents - (direct + labor + warranty + fundingAndTax)
+  const baseDenom = profit >= 0n && rev > 0n ? rev : (c.totalCostCents > 0n ? c.totalCostCents : rev)
+  const positiveTrackTotal = direct + labor + warranty + fundingAndTax
+    + (adjusterCost > 0n ? adjusterCost : 0n)
+    + (profit > 0n ? profit : 0n)
+  // When a credit adjuster offsets costs, scale positive bar segments against the full positive stack so the track never overflows 100%.
+  const costDenom = adjusterCost < 0n && positiveTrackTotal > baseDenom ? positiveTrackTotal : baseDenom
+  const lossDenom = rev > 0n ? rev : costDenom
+  if (costDenom <= 0n) return []
   const pctTenths = (part: bigint, denom: bigint) => {
     const absPart = part < 0n ? -part : part
     return Number((absPart * 1000n + denom / 2n) / denom)
   }
-  return [
+  const segments: CostBreakdownSegment[] = [
     { key: 'direct', labelKey: 'sandboxBarDirect', cents: direct, pctTenths: pctTenths(direct, costDenom), tone: 'direct' },
     { key: 'labor', labelKey: 'sandboxBarLabor', cents: labor, pctTenths: pctTenths(labor, costDenom), tone: 'labor' },
     { key: 'warranty', labelKey: 'sandboxBarWarranty', cents: warranty, pctTenths: pctTenths(warranty, costDenom), tone: 'warranty' },
     { key: 'fundingAndTax', labelKey: 'sandboxBarTaxFund', cents: fundingAndTax, pctTenths: pctTenths(fundingAndTax, costDenom), tone: 'tax' },
-    {
-      key: 'profit',
-      labelKey: profit >= 0n ? 'sandboxBarProfit' : 'sandboxBarLoss',
-      cents: profit,
-      pctTenths: pctTenths(profit, lossDenom),
-      tone: profit >= 0n ? 'profit' : 'loss',
-    },
   ]
+  if (adjusterCost !== 0n) {
+    segments.push({
+      key: 'adjuster',
+      labelKey: adjusterCost > 0n ? 'sandboxBarAdjusterCost' : 'sandboxBarAdjusterCredit',
+      cents: adjusterCost,
+      pctTenths: pctTenths(adjusterCost, adjusterCost > 0n ? costDenom : lossDenom),
+      tone: adjusterCost > 0n ? 'adjuster' : 'credit',
+    })
+  }
+  segments.push({
+    key: 'profit',
+    labelKey: profit >= 0n ? 'sandboxBarProfit' : 'sandboxBarLoss',
+    cents: profit,
+    pctTenths: pctTenths(profit, profit >= 0n ? costDenom : lossDenom),
+    tone: profit >= 0n ? 'profit' : 'loss',
+  })
+  return segments
 }
 
 /** Safe `dsh-resource://file/session/<sessionId>/<encodedPath>` builder matching DSH `sessionFileAddress` and blocking traversal. */

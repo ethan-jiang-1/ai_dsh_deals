@@ -440,6 +440,13 @@ try {
     ['checks/verify.ts'],
     'expectedNetProfitCents 漂移',
   )
+  expectFailure(
+    'archetypes Layer 0 警戒线默认与内核默认漂移会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/04-time-material/economics.json',
+    (text: string) => text.replace('"billingAlertDays": 60', '"billingAlertDays": 90'),
+    ['checks/verify.ts'],
+    'billingAlertDays=90 与内核默认 60 漂移',
+  )
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

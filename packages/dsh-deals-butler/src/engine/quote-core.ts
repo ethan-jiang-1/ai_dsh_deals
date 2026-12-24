@@ -46,6 +46,59 @@ export interface QuoteCostsBig {
   totalCostCents: bigint
   grossProfitCents: bigint
   grossMarginBps: bigint | null
+  adjusterCostCents?: bigint
+  adjusterItems?: readonly QuoteAdjusterDelta[]
+}
+
+export const MAX_QUOTE_ADJUSTER_RATE_BPS = 10_000
+export const MAX_QUOTE_ADJUSTER_FIXED_CENTS = 100_000_000_000_000
+
+export interface QuoteCostAdjusterSpec {
+  readonly id: string
+  readonly label: string
+  readonly kind: 'cost' | 'credit'
+  readonly basis: 'revExVat' | 'quoteGross' | 'directCost' | 'bomExVat' | 'fixedCents'
+  readonly rateBps?: number
+  readonly fixedCents?: number
+  readonly enabled?: boolean
+}
+
+export type QuoteClausePredicate =
+  | {
+    readonly op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq'
+    readonly metric: string
+    readonly value: number | boolean | string
+  }
+  | {
+    readonly op: 'and' | 'or'
+    readonly items: readonly QuoteClausePredicate[]
+  }
+
+export interface QuoteOverlayClauseRule {
+  readonly id: string
+  readonly label: string
+  readonly severity: 'danger' | 'warn' | 'info'
+  readonly when: QuoteClausePredicate
+  readonly negotiationScript: string
+  readonly enabled: boolean
+}
+
+export interface QuoteOverlaySpec {
+  readonly costAdjusters?: readonly QuoteCostAdjusterSpec[]
+  readonly customClauses?: readonly QuoteOverlayClauseRule[]
+  readonly disabledClauseIds?: readonly string[]
+}
+
+export interface QuoteAdjusterDelta {
+  readonly id: string
+  readonly label: string
+  readonly kind: 'cost' | 'credit'
+  readonly amountCents: bigint
+}
+
+export interface QuoteCostsWithAdjustersBig extends QuoteCostsBig {
+  readonly adjusterCostCents: bigint
+  readonly adjusterItems: readonly QuoteAdjusterDelta[]
 }
 
 export interface SolvePriceResult {
@@ -55,9 +108,11 @@ export interface SolvePriceResult {
 }
 
 export interface MustNegotiateItem {
-  key: 'payment' | 'scope' | 'warranty' | 'terms' | 'price'
+  key: string
   label: string
   demand: string
+  severity?: 'danger' | 'warn' | 'info'
+  customOverride?: 1
 }
 
 export interface SandboxPatch {
@@ -395,6 +450,175 @@ export function computeQuoteCostsBig(input: QuoteCalcInput): QuoteCostsBig {
   }
 }
 
+function isQuoteOverlaySpec(
+  raw: readonly QuoteCostAdjusterSpec[] | QuoteOverlaySpec | undefined,
+): raw is QuoteOverlaySpec {
+  return raw !== undefined && raw !== null && !Array.isArray(raw) && typeof raw === 'object'
+}
+
+function resolveQuoteAdjusters(
+  adjustersOrOverlay?: readonly QuoteCostAdjusterSpec[] | QuoteOverlaySpec,
+): readonly QuoteCostAdjusterSpec[] | undefined {
+  if (!adjustersOrOverlay) return undefined
+  return isQuoteOverlaySpec(adjustersOrOverlay) ? adjustersOrOverlay.costAdjusters : adjustersOrOverlay
+}
+
+function resolveQuoteOverlay(
+  adjustersOrOverlay?: readonly QuoteCostAdjusterSpec[] | QuoteOverlaySpec,
+): QuoteOverlaySpec | undefined {
+  return isQuoteOverlaySpec(adjustersOrOverlay) ? adjustersOrOverlay : undefined
+}
+
+function evalQuotePredicate(
+  predicate: QuoteClausePredicate | null | undefined,
+  metrics: ReadonlyMap<string, number | boolean | string>,
+  depth = 0,
+): boolean {
+  if (!predicate || typeof predicate !== 'object' || depth > 8) return false
+  if ('items' in predicate) {
+    if (!Array.isArray(predicate.items)) return false
+    return predicate.op === 'and'
+      ? predicate.items.every((item) => evalQuotePredicate(item, metrics, depth + 1))
+      : predicate.items.some((item) => evalQuotePredicate(item, metrics, depth + 1))
+  }
+  if (typeof predicate.metric !== 'string') return false
+  if (predicate.metric === 'always') return predicate.value === true
+  if (!metrics.has(predicate.metric)) return false
+  const actual = metrics.get(predicate.metric)
+  const expected = predicate.value
+  if (predicate.op === 'eq') return actual === expected
+  if (typeof actual !== 'number' || typeof expected !== 'number') return false
+  if (predicate.op === 'gt') return actual > expected
+  if (predicate.op === 'gte') return actual >= expected
+  if (predicate.op === 'lt') return actual < expected
+  if (predicate.op === 'lte') return actual <= expected
+  return false
+}
+
+/** Single-owner overlay clause evaluation shared by quote-core, quote.ts, and evalFixedDelivery. */
+export function applyQuoteOverlayClauses(
+  baseTerms: readonly MustNegotiateItem[],
+  input: QuoteCalcInput,
+  costs: QuoteCostsBig,
+  overlay: QuoteOverlaySpec | undefined,
+): MustNegotiateItem[] {
+  if (!overlay || (!overlay.disabledClauseIds?.length && !overlay.customClauses?.length)) {
+    return [...baseTerms]
+  }
+  const disabledSet = new Set(overlay.disabledClauseIds ?? [])
+  const terms: MustNegotiateItem[] = baseTerms.filter(
+    (item) => !disabledSet.has(item.key) && !disabledSet.has(`fixed.${item.key}`),
+  )
+  const metrics = new Map<string, number | boolean | string>()
+  metrics.set('always', true)
+  if (costs.grossMarginBps !== null) metrics.set('marginBps', Number(costs.grossMarginBps))
+  metrics.set('advanceRatioBps', input.advanceRatioBps)
+  metrics.set('warrantyYears', input.warrantyYears)
+  metrics.set('fundingDays', input.fundingDays)
+  if (input.scopeDefined !== null && input.scopeDefined !== undefined) metrics.set('scopeDefined', input.scopeDefined)
+  if (input.plannedDurationDays !== undefined) metrics.set('plannedDurationDays', input.plannedDurationDays)
+  for (const rule of overlay.customClauses ?? []) {
+    if (!rule || typeof rule !== 'object' || rule.enabled !== true) continue
+    if (typeof rule.id !== 'string' || rule.id.trim() === '') continue
+    if (disabledSet.has(rule.id) || (rule.id.startsWith('fixed.') && disabledSet.has(rule.id.slice(6)))) continue
+    if (!evalQuotePredicate(rule.when, metrics)) continue
+    const nextItem: MustNegotiateItem = {
+      key: rule.id,
+      label: typeof rule.label === 'string' ? rule.label : rule.id,
+      demand: typeof rule.negotiationScript === 'string' ? rule.negotiationScript : '',
+      severity: rule.severity === 'danger' || rule.severity === 'info' ? rule.severity : 'warn',
+      customOverride: 1,
+    }
+    const existingIdx = terms.findIndex((t) => t.key === rule.id || `fixed.${t.key}` === rule.id)
+    if (existingIdx >= 0) terms[existingIdx] = nextItem
+    else terms.push(nextItem)
+  }
+  return terms
+}
+
+function isValidQuoteAdjuster(adj: unknown): adj is QuoteCostAdjusterSpec {
+  if (!adj || typeof adj !== 'object' || Array.isArray(adj)) return false
+  const rec = adj as Record<string, unknown>
+  if (rec.enabled === false) return false
+  if (rec.kind !== 'cost' && rec.kind !== 'credit') return false
+  if (rec.basis === 'fixedCents') {
+    return typeof rec.fixedCents === 'number'
+      && Number.isSafeInteger(rec.fixedCents)
+      && rec.fixedCents >= 0
+      && rec.fixedCents <= MAX_QUOTE_ADJUSTER_FIXED_CENTS
+  }
+  if (rec.basis === 'revExVat' || rec.basis === 'quoteGross' || rec.basis === 'directCost' || rec.basis === 'bomExVat') {
+    return typeof rec.rateBps === 'number'
+      && Number.isSafeInteger(rec.rateBps)
+      && rec.rateBps >= 0
+      && rec.rateBps <= MAX_QUOTE_ADJUSTER_RATE_BPS
+  }
+  return false
+}
+
+/** Deterministic closed-set cost/credit adjuster math in pure BigInt. */
+export function computeQuoteAdjusterDeltaBig(
+  adjusters: readonly QuoteCostAdjusterSpec[] | undefined,
+  bases: {
+    readonly revExVatCents: bigint
+    readonly quoteGrossCents: bigint
+    readonly directCostCents: bigint
+  },
+): { readonly totalAdjusterCostCents: bigint; readonly items: readonly QuoteAdjusterDelta[] } {
+  if (!Array.isArray(adjusters) || adjusters.length === 0) {
+    return { totalAdjusterCostCents: 0n, items: [] }
+  }
+  let totalAdjusterCostCents = 0n
+  const items: QuoteAdjusterDelta[] = []
+  for (const adj of adjusters) {
+    if (!isValidQuoteAdjuster(adj)) continue
+    let magnitude = 0n
+    if (adj.basis === 'fixedCents') {
+      magnitude = BigInt(adj.fixedCents!)
+    } else {
+      const basisCents = adj.basis === 'revExVat'
+        ? bases.revExVatCents
+        : adj.basis === 'quoteGross'
+          ? bases.quoteGrossCents
+          : bases.directCostCents
+      magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps!), 10000n)
+    }
+    const signedCost = adj.kind === 'credit' ? -magnitude : magnitude
+    totalAdjusterCostCents += signedCost
+    items.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signedCost })
+  }
+  return { totalAdjusterCostCents, items }
+}
+
+/** Quote costs folded with optional closed-set blueprint cost/credit adjusters. */
+export function computeQuoteCostsWithAdjustersBig(
+  input: QuoteCalcInput,
+  adjusters?: readonly QuoteCostAdjusterSpec[],
+): QuoteCostsWithAdjustersBig {
+  const base = computeQuoteCostsBig(input)
+  const adj = computeQuoteAdjusterDeltaBig(adjusters, {
+    revExVatCents: base.revenueExVatCents,
+    quoteGrossCents: BigInt(input.quoteAmountCents),
+    directCostCents: BigInt(input.directCostCents),
+  })
+  if (adj.items.length === 0) {
+    return { ...base, adjusterCostCents: 0n, adjusterItems: [] }
+  }
+  const totalCostCents = base.totalCostCents + adj.totalAdjusterCostCents
+  const grossProfitCents = base.revenueExVatCents - totalCostCents
+  const grossMarginBps = base.revenueExVatCents === 0n
+    ? null
+    : mulDivRoundBig(grossProfitCents, 10000n, base.revenueExVatCents)
+  return {
+    ...base,
+    totalCostCents,
+    grossProfitCents,
+    grossMarginBps,
+    adjusterCostCents: adj.totalAdjusterCostCents,
+    adjusterItems: adj.items,
+  }
+}
+
 /**
  * Analytic denominator check + exponential bracketing + integer binary search
  * for the lowest integer-cent tax-included price reaching `marginBpsNum`.
@@ -403,13 +627,39 @@ export function solvePriceAtMarginBig(
   input: QuoteCalcInput,
   marginBpsNum: number,
   fixedCosts: bigint,
+  adjusters?: readonly QuoteCostAdjusterSpec[],
 ): SolvePriceResult {
+  const validAdjusters = Array.isArray(adjusters) ? adjusters.filter(isValidQuoteAdjuster) : []
   const marginBps = BigInt(marginBpsNum)
   const vatRate = BigInt(input.vatRateBps)
   const denomVat = 10000n + vatRate
   const surchargeRate = BigInt(input.surchargeRateBps)
   const W = BigInt(input.warrantyRateBps) * BigInt(input.warrantyYears)
-  const denominator = 10000n * (10000n - W - marginBps) - vatRate * surchargeRate
+  const directCostBig = BigInt(input.directCostCents)
+  let revAdjRateBps = 0n
+  let grossAdjRateBps = 0n
+  let fixedAdjSeed = 0n
+  const revAdjRates: { readonly sign: bigint; readonly rateBps: bigint }[] = []
+  const grossAdjRates: { readonly sign: bigint; readonly rateBps: bigint }[] = []
+  for (const adj of validAdjusters) {
+    const sign = adj.kind === 'credit' ? -1n : 1n
+    if (adj.basis === 'fixedCents') {
+      fixedAdjSeed += sign * BigInt(adj.fixedCents!)
+    } else if (adj.basis === 'directCost' || adj.basis === 'bomExVat') {
+      fixedAdjSeed += sign * mulDivRoundBig(directCostBig, BigInt(adj.rateBps!), 10000n)
+    } else if (adj.basis === 'revExVat') {
+      const rateBps = BigInt(adj.rateBps!)
+      revAdjRateBps += sign * rateBps
+      revAdjRates.push({ sign, rateBps })
+    } else if (adj.basis === 'quoteGross') {
+      const rateBps = BigInt(adj.rateBps!)
+      grossAdjRateBps += sign * rateBps
+      grossAdjRates.push({ sign, rateBps })
+    }
+  }
+  const hasDynamicAdj = revAdjRates.length > 0 || grossAdjRates.length > 0
+  const denominator = 10000n * (10000n - W - marginBps - revAdjRateBps) - vatRate * surchargeRate - grossAdjRateBps * denomVat
+  const effectiveFixed = fixedCosts + fixedAdjSeed
 
   const marginAt = (priceCents: bigint): bigint | null => {
     const revenue = mulDivRoundBig(priceCents, 10000n, denomVat)
@@ -417,7 +667,18 @@ export function solvePriceAtMarginBig(
     const vat = priceCents - revenue
     const warranty = mulDivRoundBig(revenue, W, 10000n)
     const surcharge = mulDivRoundBig(vat, surchargeRate, 10000n)
-    const profit = revenue - fixedCosts - warranty - surcharge
+    let dynamicAdj = 0n
+    if (hasDynamicAdj) {
+      for (let i = 0; i < revAdjRates.length; i += 1) {
+        const entry = revAdjRates[i]
+        dynamicAdj += entry.sign * mulDivRoundBig(revenue, entry.rateBps, 10000n)
+      }
+      for (let i = 0; i < grossAdjRates.length; i += 1) {
+        const entry = grossAdjRates[i]
+        dynamicAdj += entry.sign * mulDivRoundBig(priceCents, entry.rateBps, 10000n)
+      }
+    }
+    const profit = revenue - effectiveFixed - warranty - surcharge - dynamicAdj
     return mulDivRoundBig(profit, 10000n, revenue)
   }
   const meetsAt = (priceCents: bigint): boolean => {
@@ -430,8 +691,8 @@ export function solvePriceAtMarginBig(
   }
 
   let high: bigint
-  if (denominator > 0n) {
-    const numerator = fixedCosts * denomVat * 10000n
+  if (denominator > 0n && effectiveFixed >= 0n) {
+    const numerator = effectiveFixed * denomVat * 10000n
     const priceBig = ceilDivBig(numerator, denominator)
     if (priceBig > MAX_SAFE) {
       return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' }
@@ -545,12 +806,21 @@ function hasNonPriceMustNegotiate(input: QuoteCalcInput, rules: QuoteRules): boo
 export function evaluateQuoteVerdictOnly(
   input: QuoteCalcInput,
   rules: QuoteRules,
+  adjustersOrOverlay?: readonly QuoteCostAdjusterSpec[] | QuoteOverlaySpec,
 ): { costs: QuoteCostsBig; verdict: '能接' | '有条件接' | '不能接' } {
-  const costs = computeQuoteCostsBig(input)
+  const adjusters = resolveQuoteAdjusters(adjustersOrOverlay)
+  const overlay = resolveQuoteOverlay(adjustersOrOverlay)
+  const costs = computeQuoteCostsWithAdjustersBig(input, adjusters)
   let verdict: '能接' | '有条件接' | '不能接'
   if (costs.grossMarginBps === null || costs.grossMarginBps < BigInt(rules.floorMarginBps)) {
     verdict = '不能接'
-  } else if (costs.grossMarginBps < BigInt(rules.targetMarginBps) || hasNonPriceMustNegotiate(input, rules)) {
+  } else if (costs.grossMarginBps < BigInt(rules.targetMarginBps)) {
+    verdict = '有条件接'
+  } else if (overlay && (overlay.customClauses?.length || overlay.disabledClauseIds?.length)) {
+    const emptySolve: SolvePriceResult = { priceCents: null, marginBps: null }
+    const terms = applyQuoteOverlayClauses(computeMustNegotiate(input, rules, costs, emptySolve, emptySolve, true), input, costs, overlay)
+    verdict = terms.length > 0 ? '有条件接' : '能接'
+  } else if (hasNonPriceMustNegotiate(input, rules)) {
     verdict = '有条件接'
   } else {
     verdict = '能接'
@@ -558,12 +828,19 @@ export function evaluateQuoteVerdictOnly(
   return { costs, verdict }
 }
 
-export function evaluateSingleQuote(input: QuoteCalcInput, rules: QuoteRules): EvaluatedQuote {
-  const costs = computeQuoteCostsBig(input)
+export function evaluateSingleQuote(
+  input: QuoteCalcInput,
+  rules: QuoteRules,
+  adjustersOrOverlay?: readonly QuoteCostAdjusterSpec[] | QuoteOverlaySpec,
+): EvaluatedQuote {
+  const adjusters = resolveQuoteAdjusters(adjustersOrOverlay)
+  const overlay = resolveQuoteOverlay(adjustersOrOverlay)
+  const costs = computeQuoteCostsWithAdjustersBig(input, adjusters)
   const fixedCosts = BigInt(input.directCostCents) + costs.laborCostCents + costs.financingCostCents
-  const floor = solvePriceAtMarginBig(input, rules.floorMarginBps, fixedCosts)
-  const target = solvePriceAtMarginBig(input, rules.targetMarginBps, fixedCosts)
-  const mustNegotiate = computeMustNegotiate(input, rules, costs, floor, target, true)
+  const floor = solvePriceAtMarginBig(input, rules.floorMarginBps, fixedCosts, adjusters)
+  const target = solvePriceAtMarginBig(input, rules.targetMarginBps, fixedCosts, adjusters)
+  const baseMustNegotiate = computeMustNegotiate(input, rules, costs, floor, target, true)
+  const mustNegotiate = applyQuoteOverlayClauses(baseMustNegotiate, input, costs, overlay)
 
   let verdict: '能接' | '有条件接' | '不能接'
   let verdictReason: string
@@ -624,6 +901,7 @@ export function evaluateQuoteSandbox(
   patch: SandboxPatch,
   rules: QuoteRules,
   historyBaseline: HistoryBaseline | null,
+  adjustersOrOverlay?: readonly QuoteCostAdjusterSpec[] | QuoteOverlaySpec,
 ): SandboxEvaluation {
   const simInput: QuoteCalcInput = {
     ...baseInput,
@@ -634,8 +912,8 @@ export function evaluateQuoteSandbox(
     ...(patch.advanceRatioBps === undefined ? {} : { advanceRatioBps: patch.advanceRatioBps }),
   }
 
-  const base = evaluateSingleQuote(baseInput, rules)
-  const sim = evaluateSingleQuote(simInput, rules)
+  const base = evaluateSingleQuote(baseInput, rules, adjustersOrOverlay)
+  const sim = evaluateSingleQuote(simInput, rules, adjustersOrOverlay)
 
   const fields: (keyof SandboxPatch)[] = [
     'quoteAmountCents',
@@ -667,6 +945,7 @@ export function evaluateQuoteSandbox(
     const stressed = evaluateSingleQuote(
       { ...simInput, personDaysHundredths: historyBaseline.personDaysHundredths },
       rules,
+      adjustersOrOverlay,
     )
     historyStress = {
       triggered: true,

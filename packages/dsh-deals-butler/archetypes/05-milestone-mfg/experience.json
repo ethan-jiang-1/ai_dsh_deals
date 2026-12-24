@@ -2,9 +2,9 @@
   "archetypeId": "milestone-mfg",
   "clauseRules": [
     { "id": "mfg.bindMoq", "label": "锁定最低起订量（MOQ）保底提货", "severity": "danger", "when": { "op": "eq", "metric": "moqBindingClause", "value": false }, "negotiationScript": "约定未提足保底台数时客户须一次性补足 NRE 摊销差额" },
-    { "id": "mfg.bindMoqUnreachable", "label": "当前起订量低于保本台数须重谈 NRE/单价", "severity": "danger", "when": { "op": "eq", "metric": "always", "value": false }, "negotiationScript": "由引擎在保本台数高于订单台数时自动触发" },
-    { "id": "mfg.nreUpfront", "label": "提高研发/开模 NRE 前置买断比例", "severity": "warn", "when": { "op": "lt", "metric": "marginBps", "value": 2400 }, "negotiationScript": "开模与打样费尽量在首样验收前覆盖 80%–100%" },
-    { "id": "mfg.yieldStandard", "label": "明确量产良率验收与返修责任边界", "severity": "warn", "when": { "op": "gte", "metric": "scrapRateBps", "value": 300 }, "negotiationScript": "书面约定 AQL 抽检标准与超额报废分担机制" }
+    { "id": "mfg.bindMoqUnreachable", "label": "当前起订量低于保本台数须重谈 NRE/单价", "severity": "danger", "when": { "op": "eq", "metric": "always", "value": false }, "negotiationScript": "由引擎在未锁 MOQ 且按当前单价与成本无法达到盈亏平衡时自动触发" },
+    { "id": "mfg.nreUpfront", "label": "提高研发/开模 NRE 前置买断比例", "severity": "warn", "when": { "op": "gt", "metric": "unrecoveredNreCents", "value": 0 }, "negotiationScript": "开模与打样费尽量在首样验收前覆盖 80%–100%" },
+    { "id": "mfg.yieldStandard", "label": "明确量产良率验收与返修责任边界", "severity": "warn", "when": { "op": "gt", "metric": "scrapRateBps", "value": 300 }, "negotiationScript": "书面约定 AQL 抽检标准与超额报废分担机制" }
   ],
   "clarificationCards": [
     { "field": "moqBindingClause", "question": "如果客户最终只提 40%–70% 的数量，剩余开模/研发费谁承担？", "options": ["书面约定补差", "只有口头预计量", "未约定"], "missingImpact": "研发沉没成本无法收回，建议立即跑 MOQ 压力扫盘" },

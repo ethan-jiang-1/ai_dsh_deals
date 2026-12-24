@@ -2,8 +2,8 @@
   "archetypeId": "recurring-saas",
   "clauseRules": [
     { "id": "saas.lockMultiYear", "label": "锁死不可撤销年限", "severity": "danger", "when": { "op": "and", "items": [{ "op": "eq", "metric": "renewalLocked", "value": false }, { "op": "gt", "metric": "contractYears", "value": 1 }] }, "negotiationScript": "提前解约须补齐未摊销获客与实施成本" },
-    { "id": "saas.onboardingFee", "label": "收取一次性上线实施费", "severity": "danger", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "上线实施费至少覆盖首年实施与获客净缺口" },
-    { "id": "saas.annualPrepay", "label": "改为按年预付消除垫资", "severity": "warn", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "季付/月付须上浮单价或改为年付" },
+    { "id": "saas.onboardingFee", "label": "收取一次性上线实施费", "severity": "danger", "when": { "op": "gt", "metric": "upfrontBurdenCents", "value": 0 }, "negotiationScript": "上线实施费至少覆盖首年实施与获客净缺口" },
+    { "id": "saas.annualPrepay", "label": "改为按年预付消除垫资", "severity": "warn", "when": { "op": "eq", "metric": "isAnnualBilling", "value": false }, "negotiationScript": "季付/月付须上浮单价或改为年付" },
     { "id": "saas.discountCap", "label": "折扣上限与续费调价权", "severity": "warn", "when": { "op": "gt", "metric": "discountBps", "value": 2000 }, "negotiationScript": "续费年自动恢复标准挂牌价，不延续首年特价" }
   ],
   "clarificationCards": [

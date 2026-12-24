@@ -12,6 +12,7 @@
  */
 import {
   SANDBOX_INPUT_BOUNDS,
+  computeQuoteAdjusterDeltaBig,
   evaluateQuoteSandbox,
   type HistoryBaseline,
   type QuoteCalcInput,
@@ -28,9 +29,240 @@ import {
   marginBpsBig,
   mulDivRoundBig,
   roundedDivBig,
+  safeBigToNumber,
   stripVatBig,
   vatSurchargeBig,
 } from './deal-finance-core.ts'
+
+export const KERNEL_ALERT_DEFAULTS = Object.freeze({
+  cashTrapAlertDays: 30,
+  discountAlertBps: 2000,
+  billingAlertDays: 60,
+  scrapAlertBps: 300,
+} as const)
+
+export type AdjusterBasis =
+  | 'revExVat'
+  | 'quoteGross'
+  | 'directCost'
+  | 'bomExVat'
+  | 'fixedCents'
+
+export type PredicateOp = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'and' | 'or'
+
+export type ClausePredicate =
+  | {
+    readonly op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq'
+    readonly metric: string
+    readonly value: number | boolean | string
+  }
+  | {
+    readonly op: 'and' | 'or'
+    readonly items: readonly ClausePredicate[]
+  }
+
+export interface DeclarativeCostAdjuster {
+  readonly id: string
+  readonly label: string
+  readonly kind: 'cost' | 'credit'
+  readonly basis: AdjusterBasis
+  readonly rateBps?: number
+  readonly fixedCents?: number
+  readonly enabled: boolean
+  readonly note?: string
+  readonly origin: 'builtin' | 'company-config'
+}
+
+export interface DeclarativeClauseRule {
+  readonly id: string
+  readonly label: string
+  readonly severity: 'danger' | 'warn' | 'info'
+  readonly when: ClausePredicate
+  readonly negotiationScript: string
+  readonly enabled: boolean
+  readonly origin: 'builtin' | 'company-config'
+}
+
+export interface AdjusterDelta {
+  readonly id: string
+  readonly label: string
+  readonly kind: 'cost' | 'credit'
+  readonly amountCents: bigint
+}
+
+export interface DealAlertThresholds {
+  readonly cashTrapAlertDays?: number
+  readonly discountAlertBps?: number
+  readonly billingAlertDays?: number
+  readonly scrapAlertBps?: number
+}
+
+export interface DealBlueprintOverlayItem {
+  readonly alertThresholds?: DealAlertThresholds
+  readonly costAdjusters?: readonly DeclarativeCostAdjuster[]
+  readonly customClauses?: readonly DeclarativeClauseRule[]
+  readonly disabledClauseIds?: readonly string[]
+}
+
+export interface DealBlueprintOverlay extends DealBlueprintOverlayItem {
+  readonly childOverlays?: Readonly<Partial<Record<LeafArchetypeId, DealBlueprintOverlayItem>>>
+}
+
+export function evaluatePredicate(
+  predicate: ClausePredicate,
+  metrics: ReadonlyMap<string, number | boolean | string>,
+  depth = 0,
+): boolean {
+  if (!predicate || typeof predicate !== 'object' || depth > 8) return false
+  if ('items' in predicate) {
+    if (!Array.isArray(predicate.items)) return false
+    return predicate.op === 'and'
+      ? predicate.items.every((item) => evaluatePredicate(item, metrics, depth + 1))
+      : predicate.items.some((item) => evaluatePredicate(item, metrics, depth + 1))
+  }
+  if (typeof predicate.metric !== 'string') return false
+  if (predicate.metric === 'always') return predicate.value === true
+  if (!metrics.has(predicate.metric)) return false
+  const actual = metrics.get(predicate.metric)
+  const expected = predicate.value
+  if (predicate.op === 'eq') return actual === expected
+  if (typeof actual !== 'number' || typeof expected !== 'number') return false
+  if (predicate.op === 'gt') return actual > expected
+  if (predicate.op === 'gte') return actual >= expected
+  if (predicate.op === 'lt') return actual < expected
+  if (predicate.op === 'lte') return actual <= expected
+  return false
+}
+
+function resolveAlertThreshold(rawValue: number | undefined, fallback: number, min: number, max: number): number {
+  return typeof rawValue === 'number' && Number.isSafeInteger(rawValue) && rawValue >= min && rawValue <= max
+    ? rawValue
+    : fallback
+}
+
+const MAX_ADJUSTER_RATE_BPS = 10_000
+const MAX_ADJUSTER_FIXED_CENTS = 100_000_000_000_000
+
+export function computeOverlayAdjusters(
+  adjusters: readonly DeclarativeCostAdjuster[] | undefined,
+  bases: {
+    readonly revExVatCents: bigint
+    readonly quoteGrossCents: bigint
+    readonly directCostCents: bigint
+    readonly bomExVatCents: bigint
+  },
+): {
+  readonly totalAdjusterCost: bigint
+  readonly fixedCentsCost: bigint
+  readonly rateCost: bigint
+  readonly deltas: readonly AdjusterDelta[]
+} {
+  if (!Array.isArray(adjusters) || adjusters.length === 0) {
+    return { totalAdjusterCost: 0n, fixedCentsCost: 0n, rateCost: 0n, deltas: [] }
+  }
+  let totalAdjusterCost = 0n
+  let fixedCentsCost = 0n
+  let rateCost = 0n
+  const deltas: AdjusterDelta[] = []
+  for (const adj of adjusters) {
+    if (!adj || typeof adj !== 'object' || !adj.enabled) continue
+    if (adj.kind !== 'cost' && adj.kind !== 'credit') continue
+    let magnitude = 0n
+    if (adj.basis === 'fixedCents') {
+      if (
+        adj.fixedCents === undefined
+        || !Number.isSafeInteger(adj.fixedCents)
+        || adj.fixedCents < 0
+        || adj.fixedCents > MAX_ADJUSTER_FIXED_CENTS
+      ) continue
+      magnitude = BigInt(adj.fixedCents)
+      const signed = adj.kind === 'credit' ? -magnitude : magnitude
+      fixedCentsCost += signed
+      totalAdjusterCost += signed
+      deltas.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signed })
+      continue
+    }
+    if (adj.basis !== 'revExVat' && adj.basis !== 'quoteGross' && adj.basis !== 'bomExVat' && adj.basis !== 'directCost') continue
+    if (
+      adj.rateBps === undefined
+      || !Number.isSafeInteger(adj.rateBps)
+      || adj.rateBps < 0
+      || adj.rateBps > MAX_ADJUSTER_RATE_BPS
+    ) continue
+    const basisCents = adj.basis === 'revExVat'
+      ? bases.revExVatCents
+      : adj.basis === 'quoteGross'
+        ? bases.quoteGrossCents
+        : adj.basis === 'bomExVat'
+          ? bases.bomExVatCents
+          : bases.directCostCents
+    magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps), 10000n)
+    const signed = adj.kind === 'credit' ? -magnitude : magnitude
+    rateCost += signed
+    totalAdjusterCost += signed
+    deltas.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signed })
+  }
+  return { totalAdjusterCost, fixedCentsCost, rateCost, deltas }
+}
+
+export function applyOverlayClauses(
+  baseClauses: readonly DealClause[],
+  overlay: DealBlueprintOverlayItem | undefined,
+  metrics: ReadonlyMap<string, number | boolean | string>,
+): DealClause[] {
+  const disabledSet = new Set(overlay?.disabledClauseIds ?? [])
+  const clauses: DealClause[] = baseClauses.filter((c) => !disabledSet.has(c.key))
+  const customClauses = overlay?.customClauses ?? []
+  for (const rule of customClauses) {
+    if (!rule || typeof rule !== 'object' || !rule.enabled || disabledSet.has(rule.id)) continue
+    if (!evaluatePredicate(rule.when, metrics)) continue
+    const nextClause: DealClause = {
+      key: rule.id,
+      severity: rule.severity,
+      params: { label: rule.label, demand: rule.negotiationScript, customOverride: 1 },
+    }
+    const existingIdx = clauses.findIndex((c) => c.key === rule.id)
+    if (existingIdx >= 0) clauses[existingIdx] = nextClause
+    else clauses.push(nextClause)
+  }
+  return clauses
+}
+
+function adjustFinalCashflowAndPeak(
+  cashflow: CashflowMilestone[],
+  deltaCost: bigint,
+  finalProfit: bigint,
+  currentPeak: bigint,
+): bigint {
+  if (cashflow.length > 0 && deltaCost !== 0n) {
+    const lastIdx = cashflow.length - 1
+    cashflow[lastIdx] = {
+      ...cashflow[lastIdx],
+      deltaCents: cashflow[lastIdx].deltaCents - deltaCost,
+      cumulativeCents: finalProfit,
+    }
+  }
+  let minCum = 0n
+  for (const pt of cashflow) {
+    if (pt.cumulativeCents < minCum) minCum = pt.cumulativeCents
+  }
+  const minPeak = minCum < 0n ? -minCum : 0n
+  return currentPeak > minPeak ? currentPeak : minPeak
+}
+
+function adjusterBreakdownItems(deltas: readonly AdjusterDelta[], revExVat: bigint, negate = false): BreakdownItem[] {
+  return deltas.map((d) => {
+    const amt = negate ? -d.amountCents : d.amountCents
+    return {
+      key: `adj:${d.id}`,
+      label: d.label,
+      amountCents: amt,
+      shareBps: marginBpsBig(amt, revExVat),
+      tone: d.amountCents > 0n ? 'warn' : 'success',
+      ...(negate ? { locked: true } : {}),
+    }
+  })
+}
 
 export const DEAL_ARCHETYPE_IDS = Object.freeze([
   'fixed-delivery',
@@ -629,6 +861,7 @@ function evalFixedDelivery(
   patch: DealLeverPatch,
   unknowns: readonly DealUnknown[],
   evidence: readonly DealEvidenceRef[],
+  overlay?: DealBlueprintOverlayItem,
 ): DealEvaluationResult {
   const rules = mergeQuoteRules(fd.rules)
   const q = fd.quoteInput
@@ -664,23 +897,38 @@ function evalFixedDelivery(
     sp.advanceRatioBps = clampInt(patch.advanceRatioBps, 0, 10000)
   }
 
-  const sandbox = evaluateQuoteSandbox(q, sp, rules, fd.historyBaseline ?? null)
+  const enabledAdjusters = overlay?.costAdjusters?.filter((a) => a.enabled)
+  const sandbox = evaluateQuoteSandbox(q, sp, rules, fd.historyBaseline ?? null, overlay)
   const sim = sandbox.sim
   const rev = sim.costs.revenueExVatCents
+  const BUILTIN_FIXED_KEYS = new Set(['payment', 'scope', 'warranty', 'terms', 'price'])
   const clauses: DealClause[] = sim.mustNegotiate.map((m) => ({
-    key: `fixed.${m.key}`,
-    severity: m.key === 'price' || m.key === 'scope' ? 'danger' : 'warn',
-    params: { label: m.label, demand: m.demand },
+    key: BUILTIN_FIXED_KEYS.has(m.key) ? `fixed.${m.key}` : m.key,
+    severity: m.severity ?? (m.key === 'price' || m.key === 'scope' ? 'danger' : 'warn'),
+    params: {
+      label: m.label,
+      demand: m.demand,
+      ...(m.customOverride === 1 ? { customOverride: 1 } : {}),
+    },
   }))
+  const verdict: DealVerdict = sim.verdict
 
   const directCostCents = BigInt(sim.input.directCostCents)
+  const adjItems = enabledAdjusters && enabledAdjusters.length > 0
+    ? computeQuoteAdjusterDeltaBig(enabledAdjusters, {
+      revExVatCents: rev,
+      quoteGrossCents: BigInt(sim.input.quoteAmountCents),
+      directCostCents,
+    }).items
+    : []
   const breakdown: BreakdownItem[] = [
     { key: 'directCost', amountCents: directCostCents, shareBps: marginBpsBig(directCostCents, rev), tone: 'brand' },
     { key: 'laborCost', amountCents: sim.costs.laborCostCents, shareBps: marginBpsBig(sim.costs.laborCostCents, rev), tone: 'brand' },
     { key: 'warrantyCost', amountCents: sim.costs.warrantyCostCents, shareBps: marginBpsBig(sim.costs.warrantyCostCents, rev), tone: 'warn' },
     { key: 'financingCost', amountCents: sim.costs.financingCostCents, shareBps: marginBpsBig(sim.costs.financingCostCents, rev), tone: 'warn' },
     { key: 'taxSurcharge', amountCents: sim.costs.taxSurchargeCents, shareBps: marginBpsBig(sim.costs.taxSurchargeCents, rev), tone: 'neutral' },
-    { key: 'grossProfit', amountCents: sim.costs.grossProfitCents, shareBps: sim.costs.grossMarginBps, tone: sim.verdict === '能接' ? 'success' : sim.verdict === '不能接' ? 'danger' : 'warn' },
+    ...adjusterBreakdownItems(adjItems, rev),
+    { key: 'grossProfit', amountCents: sim.costs.grossProfitCents, shareBps: sim.costs.grossMarginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
   ]
 
   const advIn = mulDivRoundBig(BigInt(sim.input.quoteAmountCents), BigInt(sim.input.advanceRatioBps), 10000n)
@@ -706,7 +954,7 @@ function evalFixedDelivery(
 
   return {
     archetypeId: 'fixed-delivery',
-    verdict: sim.verdict,
+    verdict,
     confidence,
     isModified: sandbox.isModified,
     revExVatCents: rev,
@@ -736,6 +984,7 @@ function evalTradeEpc(
   patch: DealLeverPatch,
   unknowns: readonly DealUnknown[],
   evidence: readonly DealEvidenceRef[],
+  overlay?: DealBlueprintOverlayItem,
 ): DealEvaluationResult {
   assertSafeInt(base.quoteAmountCents, 'quoteAmountCents', { min: 1, max: MAX_MONEY_CENTS })
   assertSafeInt(base.vatRateBps, 'vatRateBps', BPS_0_5000)
@@ -862,9 +1111,21 @@ function evalTradeEpc(
     if (finalCum < minCum) minCum = finalCum
   }
 
-  const peakCashOut = -minCum
+  const cashTrapAlertDays = resolveAlertThreshold(
+    overlay?.alertThresholds?.cashTrapAlertDays,
+    KERNEL_ALERT_DEFAULTS.cashTrapAlertDays,
+    0,
+    3650,
+  )
+  const adj = computeOverlayAdjusters(overlay?.costAdjusters, {
+    revExVatCents: revExVat,
+    quoteGrossCents: quote,
+    directCostCents: bomExVat,
+    bomExVatCents: bomExVat,
+  })
   const cashTrapDays = Math.max(0, customerPayDays - supplierPayDays)
-  const netProfit = revExVat - bomExVat - logisticsExVat + countedRebate - surcharge - financing
+  const netProfit = revExVat - bomExVat - logisticsExVat + countedRebate - surcharge - financing - adj.totalAdjusterCost
+  const peakCashOut = adjustFinalCashflowAndPeak(cashflow, adj.totalAdjusterCost, netProfit, -minCum)
   const netMarginBps = marginBpsBig(netProfit, revExVat)
   const noRebateMarginBps = marginBpsBig(netProfit - countedRebate, revExVat)
 
@@ -879,21 +1140,28 @@ function evalTradeEpc(
     verdict = '有条件接'
   }
 
-  const clauses: DealClause[] = []
+  const baseClauses: DealClause[] = []
   if (!rebateLocked && rawRebate > 0n) {
-    clauses.push({ key: 'trade.lockRebate', severity: 'danger', params: { rebateRateBps } })
+    baseClauses.push({ key: 'trade.lockRebate', severity: 'danger', params: { rebateRateBps } })
   }
   // BUG-255: backToBackTerms danger only fires when actual cash exposure exists (peak > 0 and advance < 100%)
   // or when peak cash exceeds the configured cap.
-  if ((peakCashOut > 0n && base.customerAdvanceBps < 10000 && cashTrapDays > 30) || peakCashOut > BigInt(base.peakCashCapCents)) {
-    clauses.push({ key: 'trade.backToBackTerms', severity: 'danger', params: { customerPayDays, supplierPayDays } })
+  if ((peakCashOut > 0n && base.customerAdvanceBps < 10000 && cashTrapDays > cashTrapAlertDays) || peakCashOut > BigInt(base.peakCashCapCents)) {
+    baseClauses.push({ key: 'trade.backToBackTerms', severity: 'danger', params: { customerPayDays, supplierPayDays } })
   }
   if (base.retentionBps > 0) {
-    clauses.push({ key: 'trade.arrivalAcceptance', severity: 'warn', params: { retentionBps: base.retentionBps } })
+    baseClauses.push({ key: 'trade.arrivalAcceptance', severity: 'warn', params: { retentionBps: base.retentionBps } })
   }
   if (netMarginBps !== null && netMarginBps < BigInt(base.targetNetMarginBps)) {
-    clauses.push({ key: 'trade.priceFloor', severity: 'warn', params: { targetNetMarginBps: base.targetNetMarginBps } })
+    baseClauses.push({ key: 'trade.priceFloor', severity: 'warn', params: { targetNetMarginBps: base.targetNetMarginBps } })
   }
+  const metrics = new Map<string, number | boolean | string>()
+  metrics.set('always', true)
+  if (netMarginBps !== null) metrics.set('marginBps', Number(netMarginBps))
+  metrics.set('cashTrapDays', cashTrapDays)
+  metrics.set('rebateLocked', rebateLocked)
+  metrics.set('retentionBps', base.retentionBps)
+  const clauses = applyOverlayClauses(baseClauses, overlay, metrics)
   // DATA-CONTRACT: 能接 requires 没有必须谈的条款. Any generated must-negotiate clause
   // (including the warn-level retention clause) downgrades an otherwise green verdict.
   if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
@@ -912,6 +1180,7 @@ function evalTradeEpc(
       tone: (rebateLocked ? 'success' : 'warn') as 'success' | 'warn',
       locked: rebateLocked,
     }] : []),
+    ...adjusterBreakdownItems(adj.deltas, revExVat),
     { key: 'netProfit', amountCents: netProfit, shareBps: netMarginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
   ]
 
@@ -970,6 +1239,7 @@ function evalRecurringSaas(
   patch: DealLeverPatch,
   unknowns: readonly DealUnknown[],
   evidence: readonly DealEvidenceRef[],
+  overlay?: DealBlueprintOverlayItem,
 ): DealEvaluationResult {
   assertSafeInt(base.seats, 'seats', { min: 1, max: 10_000_000 })
   assertSafeInt(base.listAnnualPriceCents, 'listAnnualPriceCents', { min: 1, max: MAX_MONEY_CENTS })
@@ -1026,17 +1296,31 @@ function evalRecurringSaas(
 
   const upfrontTotalCost = BigInt(base.onboardingCostCents) + BigInt(base.cacCents)
   const upfrontBurdenRaw = upfrontTotalCost + onboardSurcharge - onboardExVat
-  const upfrontBurden = upfrontBurdenRaw > 0n ? upfrontBurdenRaw : 0n
-  // BUG-252: zero upfront burden with non-negative annual net contribution recovers at T+0 (0n).
-  const paybackTenths = upfrontBurden === 0n
-    ? (annualNetContrib >= 0n ? 0n : null)
-    : (monthlyGrossContrib > 0n ? ceilDivBig(upfrontBurden * 10n, monthlyGrossContrib) : null)
-
   const effectiveYears = renewalLocked ? contractYears : 1
   const effYBig = BigInt(effectiveYears)
   const lockedRev = acvExVat * effYBig + onboardExVat
   const lockedVarCost = acvVarCost * effYBig
   const lockedSurcharge = acvSurcharge * effYBig + onboardSurcharge
+  const discountAlertBps = resolveAlertThreshold(
+    overlay?.alertThresholds?.discountAlertBps,
+    KERNEL_ALERT_DEFAULTS.discountAlertBps,
+    0,
+    9500,
+  )
+  const adj = computeOverlayAdjusters(overlay?.costAdjusters, {
+    revExVatCents: lockedRev,
+    quoteGrossCents: annualNetGross * effYBig + BigInt(onboardingFeeCents),
+    directCostCents: upfrontTotalCost + lockedVarCost,
+    bomExVatCents: upfrontTotalCost + lockedVarCost,
+  })
+  const effUpfrontBurdenRaw = upfrontBurdenRaw + adj.fixedCentsCost
+  const upfrontBurden = effUpfrontBurdenRaw > 0n ? effUpfrontBurdenRaw : 0n
+  const effAnnualNetContrib = adj.rateCost === 0n ? annualNetContrib : annualNetContrib - roundedDivBig(adj.rateCost, effYBig)
+  const effMonthlyGrossContrib = adj.rateCost === 0n ? monthlyGrossContrib : roundedDivBig(effAnnualNetContrib, 12n)
+  // BUG-252: zero upfront burden with non-negative annual net contribution recovers at T+0 (0n).
+  const paybackTenths = upfrontBurden === 0n
+    ? (effAnnualNetContrib >= 0n ? 0n : null)
+    : (effMonthlyGrossContrib > 0n ? ceilDivBig(upfrontBurden * 10n, effMonthlyGrossContrib) : null)
 
   // Real cashflow milestones by billingFrequency (strictly unique labels, zero duplicate M12!)
   const periodsPerYear = billingFrequency === 'annual' ? 1n : billingFrequency === 'quarterly' ? 4n : 12n
@@ -1052,14 +1336,14 @@ function evalRecurringSaas(
   // annual prepay can cover the upfront cost and still dip by M12+ (variable ops + VAT surcharge).
   const financingDays = billingFrequency === 'annual' ? 90n : 180n
   // Financing is itself paid inside the locked term, so solve peak = max(-m0Net, -multiYearEndBeforeFinancing + financing(peak)) analytically.
-  const { peakCashOut: year1PeakOut, financing } = solveLinearFinancingFixedPoint(
+  const { peakCashOut: baseYear1PeakOut, financing } = solveLinearFinancingFixedPoint(
     multiYearEndBeforeFinancing < 0n ? -multiYearEndBeforeFinancing : 0n,
     m0Net < 0n ? -m0Net : 0n,
     BigInt(base.annualCapitalRateBps),
     financingDays,
   )
 
-  const lockedProfit = lockedRev - lockedVarCost - lockedSurcharge - upfrontTotalCost - financing
+  const lockedProfit = lockedRev - lockedVarCost - lockedSurcharge - upfrontTotalCost - financing - adj.totalAdjusterCost
   const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
 
   const y1EndCum = y1EndBeforeFinancing - financing
@@ -1085,6 +1369,12 @@ function evalRecurringSaas(
       prevCum = nextCum
     }
   }
+  const year1PeakOut = adjustFinalCashflowAndPeak(
+    cashflow,
+    effectiveYears >= 2 ? 0n : adj.totalAdjusterCost,
+    lockedProfit,
+    baseYear1PeakOut,
+  )
 
   let verdict: DealVerdict = '能接'
   if (
@@ -1103,25 +1393,36 @@ function evalRecurringSaas(
     verdict = '有条件接'
   }
 
-  const clauses: DealClause[] = []
+  const baseClauses: DealClause[] = []
   if (!renewalLocked && contractYears > 1) {
-    clauses.push({ key: 'saas.lockMultiYear', severity: 'danger', params: { contractYears } })
+    baseClauses.push({ key: 'saas.lockMultiYear', severity: 'danger', params: { contractYears } })
   }
   if (upfrontBurden > 0n) {
-    clauses.push({ key: 'saas.onboardingFee', severity: 'danger', params: { minFeeCents: Number(upfrontBurden) } })
+    baseClauses.push({ key: 'saas.onboardingFee', severity: 'danger', params: { minFeeCents: Number(upfrontBurden) } })
   }
   if (billingFrequency !== 'annual') {
-    clauses.push({ key: 'saas.annualPrepay', severity: 'warn', params: { billingFrequency: billingFreqToCode(billingFrequency) } })
+    baseClauses.push({ key: 'saas.annualPrepay', severity: 'warn', params: { billingFrequency: billingFreqToCode(billingFrequency) } })
   }
-  if (discountBps > 2000) {
-    clauses.push({ key: 'saas.discountCap', severity: 'warn', params: { discountBps } })
+  if (discountBps > discountAlertBps) {
+    baseClauses.push({ key: 'saas.discountCap', severity: 'warn', params: { discountBps } })
   }
+  const metrics = new Map<string, number | boolean | string>()
+  metrics.set('always', true)
+  if (lockedMarginBps !== null) metrics.set('marginBps', Number(lockedMarginBps))
+  metrics.set('discountBps', discountBps)
+  metrics.set('renewalLocked', renewalLocked)
+  metrics.set('contractYears', contractYears)
+  const burdenNum = safeBigToNumber(upfrontBurden)
+  if (burdenNum !== null) metrics.set('upfrontBurdenCents', burdenNum)
+  metrics.set('isAnnualBilling', billingFrequency === 'annual')
+  const clauses = applyOverlayClauses(baseClauses, overlay, metrics)
   if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   const breakdown: BreakdownItem[] = [
     { key: 'upfrontCost', amountCents: upfrontTotalCost, shareBps: marginBpsBig(upfrontTotalCost, lockedRev), tone: 'warn' },
     { key: 'cloudOpsCost', amountCents: lockedVarCost, shareBps: marginBpsBig(lockedVarCost, lockedRev), tone: 'brand' },
     { key: 'taxAndFinancing', amountCents: lockedSurcharge + financing, shareBps: marginBpsBig(lockedSurcharge + financing, lockedRev), tone: 'neutral' },
+    ...adjusterBreakdownItems(adj.deltas, lockedRev),
     { key: 'lockedProfit', amountCents: lockedProfit, shareBps: lockedMarginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
   ]
 
@@ -1148,7 +1449,7 @@ function evalRecurringSaas(
     recurringSaas: {
       acvExVatCents: acvExVat,
       onboardExVatCents: onboardExVat,
-      monthlyGrossContribCents: monthlyGrossContrib,
+      monthlyGrossContribCents: effMonthlyGrossContrib,
       upfrontTotalCostCents: upfrontTotalCost,
       upfrontBurdenCents: upfrontBurden,
       paybackTenths,
@@ -1169,6 +1470,7 @@ function evalTimeMaterial(
   patch: DealLeverPatch,
   unknowns: readonly DealUnknown[],
   evidence: readonly DealEvidenceRef[],
+  overlay?: DealBlueprintOverlayItem,
 ): DealEvaluationResult {
   if (!Array.isArray(base.roles) || base.roles.length === 0) {
     throw new Error('roles 至少包含 1 类角色')
@@ -1273,9 +1575,21 @@ function evalTimeMaterial(
     BigInt(base.annualCapitalRateBps),
     BigInt(billingCycleDays),
   )
-  peakCashOut = solvedTm.peakCashOut
+  const billingAlertDays = resolveAlertThreshold(
+    overlay?.alertThresholds?.billingAlertDays,
+    KERNEL_ALERT_DEFAULTS.billingAlertDays,
+    0,
+    365,
+  )
+  const adj = computeOverlayAdjusters(overlay?.costAdjusters, {
+    revExVatCents: revExVat,
+    quoteGrossCents: discountedGross,
+    directCostCents: directPayroll,
+    bomExVatCents: directPayroll,
+  })
+  const basePeakCashOut = solvedTm.peakCashOut
   const financing = solvedTm.financing
-  const netProfit = baseTmProfit - financing
+  const netProfit = baseTmProfit - financing - adj.totalAdjusterCost
   const marginBps = marginBpsBig(netProfit, revExVat)
   const blendedRateCents = totalPersonMonthsHundredths > 0n
     ? roundedDivBig(discountedGross * 100n, totalPersonMonthsHundredths)
@@ -1283,14 +1597,15 @@ function evalTimeMaterial(
 
   const cashflow: CashflowMilestone[] = maxMonths <= 1
     ? [
-        { day: billingCycleDays, dayLabel: `T+${billingCycleDays}d`, kind: 'firstSettlementPeak', deltaCents: -peakCashOut, cumulativeCents: -peakCashOut },
-        { day: 30 + billingCycleDays, dayLabel: `M1+${billingCycleDays}d`, kind: 'finalSettlement', deltaCents: netProfit + peakCashOut, cumulativeCents: netProfit },
+        { day: billingCycleDays, dayLabel: `T+${billingCycleDays}d`, kind: 'firstSettlementPeak', deltaCents: -basePeakCashOut, cumulativeCents: -basePeakCashOut },
+        { day: 30 + billingCycleDays, dayLabel: `M1+${billingCycleDays}d`, kind: 'finalSettlement', deltaCents: netProfit + basePeakCashOut, cumulativeCents: netProfit },
       ]
     : [
-        { day: billingCycleDays, dayLabel: `T+${billingCycleDays}d`, kind: 'firstSettlementPeak', deltaCents: -peakCashOut, cumulativeCents: -peakCashOut },
-        { day: Math.max(billingCycleDays + 15, Math.round(maxMonths * 15)), dayLabel: `M${Math.max(1, Math.floor(maxMonths / 2))}`, kind: 'steadyRun', deltaCents: peakCashOut + roundedDivBig(netProfit, 2n), cumulativeCents: roundedDivBig(netProfit, 2n) },
+        { day: billingCycleDays, dayLabel: `T+${billingCycleDays}d`, kind: 'firstSettlementPeak', deltaCents: -basePeakCashOut, cumulativeCents: -basePeakCashOut },
+        { day: Math.max(billingCycleDays + 15, Math.round(maxMonths * 15)), dayLabel: `M${Math.max(1, Math.floor(maxMonths / 2))}`, kind: 'steadyRun', deltaCents: basePeakCashOut + roundedDivBig(netProfit, 2n), cumulativeCents: roundedDivBig(netProfit, 2n) },
         { day: maxMonths * 30 + billingCycleDays, dayLabel: `M${maxMonths}+${billingCycleDays}d`, kind: 'finalSettlement', deltaCents: netProfit - roundedDivBig(netProfit, 2n), cumulativeCents: netProfit },
       ]
+  peakCashOut = adjustFinalCashflowAndPeak(cashflow, 0n, netProfit, basePeakCashOut)
 
   let verdict: DealVerdict = '能接'
   if (marginBps === null || marginBps < BigInt(base.floorMarginBps)) {
@@ -1299,22 +1614,30 @@ function evalTimeMaterial(
     verdict = '有条件接'
   }
 
-  const clauses: DealClause[] = []
+  const baseClauses: DealClause[] = []
   if (overtimeCappedFree) {
-    clauses.push({ key: 'tm.removeFreeCap', severity: 'danger' })
+    baseClauses.push({ key: 'tm.removeFreeCap', severity: 'danger' })
   }
-  if (billingCycleDays > 60) {
-    clauses.push({ key: 'tm.monthlyTimesheet', severity: 'danger', params: { billingCycleDays } })
+  if (billingCycleDays > billingAlertDays) {
+    baseClauses.push({ key: 'tm.monthlyTimesheet', severity: 'danger', params: { billingCycleDays } })
   } else {
-    clauses.push({ key: 'tm.monthlyTimesheet', severity: 'warn', params: { billingCycleDays } })
+    baseClauses.push({ key: 'tm.monthlyTimesheet', severity: 'warn', params: { billingCycleDays } })
   }
-  clauses.push({ key: 'tm.handoverBuffer', severity: 'warn', params: { idleRateBps } })
+  baseClauses.push({ key: 'tm.handoverBuffer', severity: 'warn', params: { idleRateBps } })
+  const metrics = new Map<string, number | boolean | string>()
+  metrics.set('always', true)
+  if (marginBps !== null) metrics.set('marginBps', Number(marginBps))
+  metrics.set('billingCycleDays', billingCycleDays)
+  metrics.set('overtimeCappedFree', overtimeCappedFree)
+  metrics.set('idleRateBps', idleRateBps)
+  const clauses = applyOverlayClauses(baseClauses, overlay, metrics)
   if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   const breakdown: BreakdownItem[] = [
     { key: 'directPayroll', amountCents: directPayroll, shareBps: marginBpsBig(directPayroll, revExVat), tone: 'brand' },
     { key: 'idleLeak', amountCents: idleLeak, shareBps: marginBpsBig(idleLeak, revExVat), tone: 'warn' },
     { key: 'taxAndFinancing', amountCents: surcharge + financing, shareBps: marginBpsBig(surcharge + financing, revExVat), tone: 'neutral' },
+    ...adjusterBreakdownItems(adj.deltas, revExVat),
     { key: 'netProfit', amountCents: netProfit, shareBps: marginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
   ]
 
@@ -1358,6 +1681,7 @@ function evalMilestoneMfg(
   patch: DealLeverPatch,
   unknowns: readonly DealUnknown[],
   evidence: readonly DealEvidenceRef[],
+  overlay?: DealBlueprintOverlayItem,
 ): DealEvaluationResult {
   assertSafeInt(base.orderQty, 'orderQty', { min: 1, max: 100_000_000 })
   assertSafeInt(base.unitPriceCents, 'unitPriceCents', { min: 1, max: MAX_MONEY_CENTS })
@@ -1420,16 +1744,30 @@ function evalMilestoneMfg(
   const minMfgPeak = totalOutflow > totalAdv ? totalOutflow - totalAdv : 0n
   const totalRevExVat = orderRevExVat + customerNreExVat
   const baseMfgProfit = totalRevExVat - totalBatchCost - orderSurcharge - nreCost - nreSurcharge
-  // A loss-making settlement can be the cashflow trough; solve exact fixed point analytically.
+  const scrapAlertBps = resolveAlertThreshold(
+    overlay?.alertThresholds?.scrapAlertBps,
+    KERNEL_ALERT_DEFAULTS.scrapAlertBps,
+    0,
+    9500,
+  )
+  const adj = computeOverlayAdjusters(overlay?.costAdjusters, {
+    revExVatCents: totalRevExVat,
+    quoteGrossCents: grossOrder,
+    directCostCents: totalBatchCost,
+    bomExVatCents: totalBatchCost,
+  })
+  // A loss-making settlement (including active cost/credit adjusters) can be the cashflow trough;
+  // solve exact fixed point analytically on post-adjuster pre-financing profit so main-path and profitAtQty match.
+  const preFinProfit = baseMfgProfit - adj.totalAdjusterCost
   const solvedMfg = solveLinearFinancingFixedPoint(
-    baseMfgProfit < 0n ? -baseMfgProfit : 0n,
+    preFinProfit < 0n ? -preFinProfit : 0n,
     minMfgPeak,
     BigInt(base.annualCapitalRateBps),
     BigInt(base.prepayMaterialDays),
   )
-  const peakCashOut = solvedMfg.peakCashOut
+  const basePeakCashOut = solvedMfg.peakCashOut
   const totalFinancing = solvedMfg.financing
-  const totalProfit = baseMfgProfit - totalFinancing
+  const totalProfit = preFinProfit - totalFinancing
   const marginBps = marginBpsBig(totalProfit, totalRevExVat)
 
   // Per-unit fields are presentation allocations of the whole-order amounts (never the rounding basis).
@@ -1442,26 +1780,42 @@ function evalMilestoneMfg(
   const unitNetContrib = unitRevExVat - effUnitCost - unitSurcharge - unitFinancing
 
   // Break-even quantity is a property of the unit economics (independent of the order's own
-  // qty): the smallest q whose order-level profit (including financing) is >= 0.
+  // qty): the smallest q whose order-level profit (including fixed-point financing & adjusters) is >= 0.
   const profitAtQty = (q: bigint): bigint => {
     const gross = unitPrice * q + customerNreGross
     const adv = mulDivRoundBig(gross, BigInt(base.customerAdvanceBps), 10000n)
     const batch = effUnitCost * q
-    const gap = nreCost + batch > adv ? nreCost + batch - adv : 0n
-    const fin = capitalCostBig(gap, BigInt(base.annualCapitalRateBps), BigInt(base.prepayMaterialDays))
+    const minPeak = nreCost + batch > adv ? nreCost + batch - adv : 0n
     const { exVatCents: revAtQty, vatCents: vatAtQty } = stripVatBig(unitPrice * q, BigInt(base.vatRateBps))
     const surchargeAtQty = vatSurchargeBig(vatAtQty, BigInt(base.surchargeRateBps))
-    return revAtQty + customerNreExVat - batch - surchargeAtQty - nreCost - nreSurcharge - fin
+    const revTotalAtQty = revAtQty + customerNreExVat
+    const adjAtQty = adj.deltas.length > 0
+      ? computeOverlayAdjusters(overlay?.costAdjusters, {
+        revExVatCents: revTotalAtQty,
+        quoteGrossCents: gross,
+        directCostCents: batch,
+        bomExVatCents: batch,
+      }).totalAdjusterCost
+      : 0n
+    const preFinAtQty = revTotalAtQty - batch - surchargeAtQty - nreCost - nreSurcharge - adjAtQty
+    const solvedAtQty = solveLinearFinancingFixedPoint(
+      preFinAtQty < 0n ? -preFinAtQty : 0n,
+      minPeak,
+      BigInt(base.annualCapitalRateBps),
+      BigInt(base.prepayMaterialDays),
+    )
+    return preFinAtQty - solvedAtQty.financing
   }
   const MAX_QTY = 100_000_000n
   let breakEvenQty: bigint | null
-  // BUG-254: only return 0n when q=0 itself breaks even; unrecovered NRE means q=0 loses money.
-  if (profitAtQty(0n) >= 0n) {
+  // Unit-losing deals can turn profitable at q=0 only because of a fixed credit; check MAX_QTY first
+  // so a shrinking-with-qty deal never falsely reports breakEvenQty=0n.
+  if (profitAtQty(MAX_QTY) < 0n) {
+    breakEvenQty = null
+  } else if (profitAtQty(0n) >= 0n) {
     breakEvenQty = 0n
   } else if (profitAtQty(1n) >= 0n) {
     breakEvenQty = 1n
-  } else if (profitAtQty(MAX_QTY) < 0n) {
-    breakEvenQty = null
   } else {
     let lo = 1n
     let hi = MAX_QTY
@@ -1478,6 +1832,7 @@ function evalMilestoneMfg(
     { day: base.prepayMaterialDays, dayLabel: `T+${base.prepayMaterialDays}d`, kind: 'toolingAndMaterial', deltaCents: -(nreCost + totalBatchCost), cumulativeCents: totalAdv - nreCost - totalBatchCost },
     { day: base.prepayMaterialDays + 45, dayLabel: `T+${base.prepayMaterialDays + 45}d`, kind: 'batchDelivery', deltaCents: totalProfit - (totalAdv - nreCost - totalBatchCost), cumulativeCents: totalProfit },
   ]
+  const peakCashOut = adjustFinalCashflowAndPeak(cashflow, 0n, totalProfit, basePeakCashOut)
 
   let verdict: DealVerdict = '能接'
   if (
@@ -1491,24 +1846,33 @@ function evalMilestoneMfg(
     verdict = '有条件接'
   }
 
-  const clauses: DealClause[] = []
+  const baseClauses: DealClause[] = []
   if (!moqBindingClause) {
-    clauses.push(breakEvenQty === null
+    baseClauses.push(breakEvenQty === null
       ? { key: 'mfg.bindMoqUnreachable', severity: 'danger', params: { orderQty } }
       : { key: 'mfg.bindMoq', severity: 'danger', params: { orderQty, breakEvenQty: Number(breakEvenQty) } })
   }
   if (unrecoveredNre > 0n) {
-    clauses.push({ key: 'mfg.nreUpfront', severity: 'warn', params: { customerNreShareBps } })
+    baseClauses.push({ key: 'mfg.nreUpfront', severity: 'warn', params: { customerNreShareBps } })
   }
-  if (scrapRateBps > 300) {
-    clauses.push({ key: 'mfg.yieldStandard', severity: 'warn', params: { scrapRateBps } })
+  if (scrapRateBps > scrapAlertBps) {
+    baseClauses.push({ key: 'mfg.yieldStandard', severity: 'warn', params: { scrapRateBps } })
   }
+  const metrics = new Map<string, number | boolean | string>()
+  metrics.set('always', true)
+  if (marginBps !== null) metrics.set('marginBps', Number(marginBps))
+  metrics.set('scrapRateBps', scrapRateBps)
+  metrics.set('moqBindingClause', moqBindingClause)
+  const unrecoveredNum = safeBigToNumber(unrecoveredNre)
+  if (unrecoveredNum !== null) metrics.set('unrecoveredNreCents', unrecoveredNum)
+  const clauses = applyOverlayClauses(baseClauses, overlay, metrics)
   if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   const breakdown: BreakdownItem[] = [
     { key: 'batchMaterial', amountCents: totalBatchCost, shareBps: marginBpsBig(totalBatchCost, totalRevExVat), tone: 'brand' },
     { key: 'nreCost', amountCents: nreCost, shareBps: marginBpsBig(nreCost, totalRevExVat), tone: 'warn' },
     { key: 'taxAndFinancing', amountCents: orderSurcharge + nreSurcharge + totalFinancing, shareBps: marginBpsBig(orderSurcharge + nreSurcharge + totalFinancing, totalRevExVat), tone: 'neutral' },
+    ...adjusterBreakdownItems(adj.deltas, totalRevExVat),
     { key: 'netProfit', amountCents: totalProfit, shareBps: marginBps, tone: verdict === '能接' ? 'success' : verdict === '不能接' ? 'danger' : 'warn' },
   ]
 
@@ -1556,6 +1920,7 @@ function evalGeneralFallback(
   patch: DealLeverPatch,
   unknowns: readonly DealUnknown[],
   evidence: readonly DealEvidenceRef[],
+  overlay?: DealBlueprintOverlayItem,
 ): DealEvaluationResult {
   assertSafeInt(base.grossRevenueCents, 'grossRevenueCents', { min: 1, max: MAX_MONEY_CENTS })
   assertSafeInt(base.vatRateBps, 'vatRateBps', BPS_0_5000)
@@ -1615,8 +1980,14 @@ function evalGeneralFallback(
     || fundingDays === null
     || unknowns.some((u) => u.impactsEconomics !== false)
 
+  const adj = computeOverlayAdjusters(overlay?.costAdjusters, {
+    revExVatCents: revExVat,
+    quoteGrossCents: BigInt(grossRevenueCents),
+    directCostCents: knownCostTotal,
+    bomExVatCents: knownCostTotal,
+  })
   // BUG-251: belowFloorEvenBeforeUnknowns must be derived BEFORE subtracting hypothetical stressReserveCents.
-  const preStressProfit = revExVat - knownCostTotal - surcharge - financing
+  const preStressProfit = revExVat - knownCostTotal - surcharge - financing - adj.totalAdjusterCost
   const preStressMarginBps = marginBpsBig(preStressProfit, revExVat)
   const belowFloorEvenBeforeUnknowns = preStressMarginBps === null
     || preStressMarginBps < BigInt(base.floorMarginBps)
@@ -1650,6 +2021,7 @@ function evalGeneralFallback(
   }
   breakdown.push(
     { key: 'taxAndFinancing', amountCents: surcharge + financing, shareBps: marginBpsBig(surcharge + financing, revExVat), tone: 'neutral' },
+    ...adjusterBreakdownItems(adj.deltas, revExVat),
     {
       key: hasEconomicUnknown ? 'upperBoundProfit' : 'netProfit',
       amountCents: upperBoundProfit,
@@ -1664,11 +2036,16 @@ function evalGeneralFallback(
   ]
 
   // Universal clauses (zero vertical-specific livestream/ecommerce hardcoding)
-  const clauses: DealClause[] = [
+  const baseClauses: DealClause[] = [
     { key: 'general.fundingCap', severity: 'danger' },
     { key: 'general.reconciliationBasis', severity: 'danger' },
     { key: 'general.stopLossExit', severity: 'warn' },
   ]
+  const metrics = new Map<string, number | boolean | string>()
+  metrics.set('always', true)
+  if (upperBoundMarginBps !== null) metrics.set('marginBps', Number(upperBoundMarginBps))
+  if (fundingDays !== null) metrics.set('fundingDays', fundingDays)
+  const clauses = applyOverlayClauses(baseClauses, overlay, metrics)
   if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   return {
@@ -1791,7 +2168,23 @@ function applyPriceDeltaToSubPackage(sub: CompositeSubPackageInput, priceDeltaBp
   return sub
 }
 
-function evalLeafSubPackage(sub: CompositeSubPackageInput): DealEvaluationResult {
+function lookupChildOverlay(
+  childOverlays: Readonly<Partial<Record<LeafArchetypeId, DealBlueprintOverlayItem>>> | undefined,
+  archetypeId: LeafArchetypeId,
+): DealBlueprintOverlayItem | undefined {
+  if (!childOverlays) return undefined
+  switch (archetypeId) {
+    case 'fixed-delivery': return childOverlays['fixed-delivery']
+    case 'trade-epc': return childOverlays['trade-epc']
+    case 'recurring-saas': return childOverlays['recurring-saas']
+    case 'time-material': return childOverlays['time-material']
+    case 'milestone-mfg': return childOverlays['milestone-mfg']
+    case 'general-fallback': return childOverlays['general-fallback']
+    default: return undefined
+  }
+}
+
+function evalLeafSubPackage(sub: CompositeSubPackageInput, childOverlay?: DealBlueprintOverlayItem): DealEvaluationResult {
   const leafInput: DealAnalyzeInput = {
     archetypeId: sub.archetypeId,
     dealId: sub.id,
@@ -1807,7 +2200,7 @@ function evalLeafSubPackage(sub: CompositeSubPackageInput): DealEvaluationResult
     unknowns: [],
     evidence: [],
   }
-  return evaluateDealEconomics(leafInput, {})
+  return evaluateDealEconomics(leafInput, {}, childOverlay)
 }
 
 function evalComposite(
@@ -1815,6 +2208,7 @@ function evalComposite(
   patch: DealLeverPatch,
   unknowns: readonly DealUnknown[],
   evidence: readonly DealEvidenceRef[],
+  overlay?: DealBlueprintOverlay,
 ): DealEvaluationResult {
   assertSafeInt(base.floorMarginBps, 'floorMarginBps', BPS_MARGIN)
   assertSafeInt(base.targetMarginBps, 'targetMarginBps', BPS_MARGIN)
@@ -1864,7 +2258,8 @@ function evalComposite(
     }
 
     const adjustedSub = applyPriceDeltaToSubPackage(rawSub, priceDeltaBps, costDeltaBps)
-    const childEval = evalLeafSubPackage(adjustedSub)
+    const childOverlay = lookupChildOverlay(overlay?.childOverlays, rawSub.archetypeId)
+    const childEval = evalLeafSubPackage(adjustedSub, childOverlay)
     const childMargin = marginBpsBig(childEval.netProfitCents, childEval.revExVatCents)
     if (childEval.verdict === '待核实' || childEval.primaryMetric.uncertainUpperBoundOnly) {
       hasUncertainChild = true
@@ -1909,24 +2304,34 @@ function evalComposite(
     })
   }
 
-  const nominalMarginBps = marginBpsBig(nominalProfit, nominalRev)
-  const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
   const hasUnlockedSubPackages = evaluatedSubs.some((s) => !s.lockedByContract)
   const hasLossLeader = evaluatedSubs.some((s) => s.profitCents < 0n)
   const lockedHasLossLeader = evaluatedSubs.some((s) => s.lockedByContract && s.profitCents < 0n)
   const lockedCannotAccept = evaluatedSubs.some((s) => s.lockedByContract && s.verdict === '不能接')
   const lockedConditional = evaluatedSubs.some((s) => s.lockedByContract && s.verdict === '有条件接')
-  const crossSubsidyRisk = hasUnlockedSubPackages && (
-    hasLossLeader
-    || (lockedMarginBps !== null && nominalMarginBps !== null && lockedMarginBps < nominalMarginBps)
-  )
 
   // DISCONTINUITY-FREE ANTI-SELF-DECEPTION LAW:
   // Whenever ANY sub-package is unlocked, verdict gating ALWAYS evaluates guaranteed (locked) economics,
   // never allowing a +1 yuan shift in a loss-leader to suddenly count unlocked future profit as guaranteed!
   const effectiveRev = hasUnlockedSubPackages ? lockedRev : nominalRev
-  const effectiveProfit = hasUnlockedSubPackages ? lockedProfit : nominalProfit
-  const effectiveMarginBps = hasUnlockedSubPackages ? lockedMarginBps : nominalMarginBps
+  const baseEffectiveProfit = hasUnlockedSubPackages ? lockedProfit : nominalProfit
+  const directCostBasis = effectiveRev > baseEffectiveProfit ? effectiveRev - baseEffectiveProfit : 0n
+  const adj = computeOverlayAdjusters(overlay?.costAdjusters, {
+    revExVatCents: effectiveRev,
+    quoteGrossCents: effectiveRev,
+    directCostCents: directCostBasis,
+    bomExVatCents: directCostBasis,
+  })
+  const adjNominalProfit = nominalProfit - adj.totalAdjusterCost
+  const adjLockedProfit = lockedProfit - adj.totalAdjusterCost
+  const effectiveProfit = baseEffectiveProfit - adj.totalAdjusterCost
+  const adjNominalMarginBps = marginBpsBig(adjNominalProfit, nominalRev)
+  const adjLockedMarginBps = marginBpsBig(adjLockedProfit, lockedRev)
+  const effectiveMarginBps = hasUnlockedSubPackages ? adjLockedMarginBps : adjNominalMarginBps
+  const crossSubsidyRisk = hasUnlockedSubPackages && (
+    hasLossLeader
+    || (adjLockedMarginBps !== null && adjNominalMarginBps !== null && adjLockedMarginBps < adjNominalMarginBps)
+  )
 
   const hasEconomicUnknown = hasUncertainChild || unknowns.some((u) => u.impactsEconomics !== false)
 
@@ -1949,15 +2354,18 @@ function evalComposite(
     verdict = '有条件接'
   }
 
-  const breakdown: BreakdownItem[] = evaluatedSubs.map((s) => ({
-    key: `sub:${s.id}`,
-    label: s.label,
-    amountCents: s.profitCents,
-    shareBps: s.marginBps,
-    tone: !s.lockedByContract ? 'warn' : s.profitCents < 0n ? 'danger' : 'success',
-    locked: s.lockedByContract,
-    note: s.lockNote,
-  }))
+  const breakdown: BreakdownItem[] = [
+    ...evaluatedSubs.map((s) => ({
+      key: `sub:${s.id}`,
+      label: s.label,
+      amountCents: s.profitCents,
+      shareBps: s.marginBps,
+      tone: (!s.lockedByContract ? 'warn' : s.profitCents < 0n ? 'danger' : 'success') as 'warn' | 'danger' | 'success',
+      locked: s.lockedByContract,
+      note: s.lockNote,
+    })),
+    ...adjusterBreakdownItems(adj.deltas, nominalRev, true),
+  ]
 
   // BUG-248: peakCashOut must cover the effective (locked/all per BUG-194) cashflow trough and -effectiveProfit.
   const basePeakCash = hasUnlockedSubPackages ? lockedPeakCash : totalPeakCash
@@ -1978,14 +2386,20 @@ function evalComposite(
     { day: 365, dayLabel: hasUnlockedSubPackages ? 'T+1y' : 'T+End', kind: hasUnlockedSubPackages ? 'lockedClose' : 'fullClose', deltaCents: endCum - midCum, cumulativeCents: endCum },
   ]
 
-  const clauses: DealClause[] = [...childClauses]
+  const baseClauses: DealClause[] = [...childClauses]
   if (hasUnlockedSubPackages) {
-    clauses.push({ key: 'composite.masterSubContract', severity: 'danger' })
+    baseClauses.push({ key: 'composite.masterSubContract', severity: 'danger' })
   }
   if (hasLossLeader) {
-    clauses.push({ key: 'composite.separateMilestones', severity: 'danger' })
+    baseClauses.push({ key: 'composite.separateMilestones', severity: 'danger' })
   }
-  clauses.push({ key: 'composite.slaBoundary', severity: 'warn' })
+  baseClauses.push({ key: 'composite.slaBoundary', severity: 'warn' })
+  const metrics = new Map<string, number | boolean | string>()
+  metrics.set('always', true)
+  if (effectiveMarginBps !== null) metrics.set('marginBps', Number(effectiveMarginBps))
+  metrics.set('hasUnlockedSubPackages', hasUnlockedSubPackages)
+  metrics.set('hasLossLeader', hasLossLeader)
+  const clauses = applyOverlayClauses(baseClauses, overlay, metrics)
   if (verdict === '能接' && clauses.length > 0) verdict = '有条件接'
 
   return {
@@ -2011,11 +2425,11 @@ function evalComposite(
     composite: {
       subPackages: evaluatedSubs,
       nominalRevExVatCents: nominalRev,
-      nominalProfitCents: nominalProfit,
-      nominalMarginBps,
+      nominalProfitCents: adjNominalProfit,
+      nominalMarginBps: adjNominalMarginBps,
       lockedRevExVatCents: lockedRev,
-      lockedProfitCents: lockedProfit,
-      lockedMarginBps,
+      lockedProfitCents: adjLockedProfit,
+      lockedMarginBps: adjLockedMarginBps,
       hasUnlockedSubPackages,
       hasLossLeader,
       crossSubsidyRisk,
@@ -2070,6 +2484,7 @@ export function extractChildFinancingCents(archetypeId: DealArchetypeId, childEv
 export function evaluateDealEconomics(
   input: DealAnalyzeInput,
   patch: DealLeverPatch = {},
+  overlay?: DealBlueprintOverlay,
 ): DealEvaluationResult {
   if (!input || typeof input !== 'object') {
     throw new Error('缺少单据输入')
@@ -2080,31 +2495,31 @@ export function evaluateDealEconomics(
   switch (input.archetypeId) {
     case 'fixed-delivery':
       if (!input.fixedDelivery) throw new Error('fixed-delivery 缺少 fixedDelivery 载荷')
-      result = evalFixedDelivery(input.fixedDelivery, patch, unks, evs)
+      result = evalFixedDelivery(input.fixedDelivery, patch, unks, evs, overlay)
       break
     case 'trade-epc':
       if (!input.tradeEpc) throw new Error('trade-epc 缺少 tradeEpc 载荷')
-      result = evalTradeEpc(input.tradeEpc, patch, unks, evs)
+      result = evalTradeEpc(input.tradeEpc, patch, unks, evs, overlay)
       break
     case 'recurring-saas':
       if (!input.recurringSaas) throw new Error('recurring-saas 缺少 recurringSaas 载荷')
-      result = evalRecurringSaas(input.recurringSaas, patch, unks, evs)
+      result = evalRecurringSaas(input.recurringSaas, patch, unks, evs, overlay)
       break
     case 'time-material':
       if (!input.timeMaterial) throw new Error('time-material 缺少 timeMaterial 载荷')
-      result = evalTimeMaterial(input.timeMaterial, patch, unks, evs)
+      result = evalTimeMaterial(input.timeMaterial, patch, unks, evs, overlay)
       break
     case 'milestone-mfg':
       if (!input.milestoneMfg) throw new Error('milestone-mfg 缺少 milestoneMfg 载荷')
-      result = evalMilestoneMfg(input.milestoneMfg, patch, unks, evs)
+      result = evalMilestoneMfg(input.milestoneMfg, patch, unks, evs, overlay)
       break
     case 'composite':
       if (!input.composite) throw new Error('composite 缺少 composite 载荷')
-      result = evalComposite(input.composite, patch, unks, evs)
+      result = evalComposite(input.composite, patch, unks, evs, overlay)
       break
     case 'general-fallback':
       if (!input.generalFallback) throw new Error('general-fallback 缺少 generalFallback 载荷')
-      result = evalGeneralFallback(input.generalFallback, patch, unks, evs)
+      result = evalGeneralFallback(input.generalFallback, patch, unks, evs, overlay)
       break
     default:
       throw new Error(`不支持的单型: ${String((input as any).archetypeId)}`)

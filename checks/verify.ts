@@ -804,15 +804,21 @@ async function checkArchetypes() {
   }
   let declarativeEvalMod: typeof import('../packages/dsh-deals-butler/src/engine/declarative-eval.ts') | null = null
   let blueprintLoaderMod: typeof import('../packages/dsh-deals-butler/src/engine/blueprint-loader.ts') | null = null
+  let dealEconMod: typeof import('../packages/dsh-deals-butler/src/engine/deal-economics-core.ts') | null = null
+  let rulesCoreMod: typeof import('../packages/dsh-deals-butler/src/engine/rules-core.ts') | null = null
   try {
     declarativeEvalMod = await import('../packages/dsh-deals-butler/src/engine/declarative-eval.ts')
     blueprintLoaderMod = await import('../packages/dsh-deals-butler/src/engine/blueprint-loader.ts')
+    dealEconMod = await import('../packages/dsh-deals-butler/src/engine/deal-economics-core.ts')
+    rulesCoreMod = await import('../packages/dsh-deals-butler/src/engine/rules-core.ts')
   } catch (error) {
     fail(`archetypes 动态加载评估器失败：${error instanceof Error ? error.message : String(error)}`)
     return
   }
-  const { ARCHETYPE_DIR_SLUGS, evaluateDealWithBlueprint, validateClauseRule } = declarativeEvalMod
+  const { ARCHETYPE_DIR_SLUGS, ARCHETYPE_THRESHOLD_LIMITS, evaluateDealWithBlueprint, validateClauseRule } = declarativeEvalMod
   const { loadArchetypeBlueprints } = blueprintLoaderMod
+  const { KERNEL_ALERT_DEFAULTS, evaluateDealEconomics } = dealEconMod
+  const { DEFAULT_RULES } = rulesCoreMod
 
   const expectedSlugs = Object.values(ARCHETYPE_DIR_SLUGS)
   if (expectedSlugs.length !== EXPECTED_ARCHETYPE_SLUGS.length || expectedSlugs.some((s, i) => s !== EXPECTED_ARCHETYPE_SLUGS[i])) {
@@ -877,6 +883,42 @@ async function checkArchetypes() {
   }
   const loadedBase = await loadArchetypeBlueprints(join(ROOT, '__nonexistent_layer1_check__'))
   const bpById = new Map(loadedBase.blueprints.map((b) => [b.id, b]))
+  for (const bp of loadedBase.blueprints) {
+    const econKeys = Object.keys(bp.defaultThresholds).sort()
+    const limitKeys = Object.keys(ARCHETYPE_THRESHOLD_LIMITS[bp.id] ?? {}).sort()
+    if (econKeys.length !== limitKeys.length || econKeys.some((k, i) => k !== limitKeys[i])) {
+      fail(`archetypes/${bp.slug}/economics.json 阈值键集合与 ARCHETYPE_THRESHOLD_LIMITS[${bp.id}] 不一致：json=[${econKeys.join(',')}] limits=[${limitKeys.join(',')}]`)
+    }
+    if (bp.id === 'fixed-delivery') {
+      for (const k of ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert'] as const) {
+        if (bp.defaultThresholds[k] !== DEFAULT_RULES.quote[k]) {
+          fail(`archetypes/${bp.slug}/economics.json 默认阈值 ${k}=${String(bp.defaultThresholds[k])} 与内核默认 ${String(DEFAULT_RULES.quote[k])} 漂移`)
+        }
+      }
+    } else if (bp.id === 'trade-epc') {
+      if (bp.defaultThresholds.cashTrapAlertDays !== KERNEL_ALERT_DEFAULTS.cashTrapAlertDays) {
+        fail(`archetypes/${bp.slug}/economics.json 默认阈值 cashTrapAlertDays=${String(bp.defaultThresholds.cashTrapAlertDays)} 与内核默认 ${KERNEL_ALERT_DEFAULTS.cashTrapAlertDays} 漂移`)
+      }
+      if (bp.defaultThresholds.logisticsVatRateBps !== 600) {
+        fail(`archetypes/${bp.slug}/economics.json 默认阈值 logisticsVatRateBps=${String(bp.defaultThresholds.logisticsVatRateBps)} 与内核默认 600 漂移`)
+      }
+      if (bp.defaultThresholds.retentionExtraDays !== 60) {
+        fail(`archetypes/${bp.slug}/economics.json 默认阈值 retentionExtraDays=${String(bp.defaultThresholds.retentionExtraDays)} 与内核默认 60 漂移`)
+      }
+    } else if (bp.id === 'recurring-saas') {
+      if (bp.defaultThresholds.discountAlertBps !== KERNEL_ALERT_DEFAULTS.discountAlertBps) {
+        fail(`archetypes/${bp.slug}/economics.json 默认阈值 discountAlertBps=${String(bp.defaultThresholds.discountAlertBps)} 与内核默认 ${KERNEL_ALERT_DEFAULTS.discountAlertBps} 漂移`)
+      }
+    } else if (bp.id === 'time-material') {
+      if (bp.defaultThresholds.billingAlertDays !== KERNEL_ALERT_DEFAULTS.billingAlertDays) {
+        fail(`archetypes/${bp.slug}/economics.json 默认阈值 billingAlertDays=${String(bp.defaultThresholds.billingAlertDays)} 与内核默认 ${KERNEL_ALERT_DEFAULTS.billingAlertDays} 漂移`)
+      }
+    } else if (bp.id === 'milestone-mfg') {
+      if (bp.defaultThresholds.scrapAlertBps !== KERNEL_ALERT_DEFAULTS.scrapAlertBps) {
+        fail(`archetypes/${bp.slug}/economics.json 默认阈值 scrapAlertBps=${String(bp.defaultThresholds.scrapAlertBps)} 与内核默认 ${KERNEL_ALERT_DEFAULTS.scrapAlertBps} 漂移`)
+      }
+    }
+  }
   for (const slug of expectedSlugs) {
     const slugDir = join(archRoot, slug)
     const wfObj = jsonFile(join(slugDir, 'workflows.json'))
@@ -914,11 +956,20 @@ async function checkArchetypes() {
           continue
         }
         const evaluated = evaluateDealWithBlueprint(deal, bp, {}).result
+        const direct = evaluateDealEconomics(deal, {})
         if (evaluated.verdict !== ex.expectedVerdict) {
           fail(`archetypes/${slug}/examples/${exFile} expectedVerdict 漂移：期望 ${String(ex.expectedVerdict)}，实际 ${evaluated.verdict}`)
         }
         if (evaluated.netProfitCents.toString() !== String(ex.expectedNetProfitCents)) {
           fail(`archetypes/${slug}/examples/${exFile} expectedNetProfitCents 漂移：期望 ${String(ex.expectedNetProfitCents)}，实际 ${evaluated.netProfitCents.toString()}`)
+        }
+        if (evaluated.verdict !== direct.verdict || evaluated.netProfitCents !== direct.netProfitCents) {
+          fail(`archetypes/${slug}/examples/${exFile} 蓝图结果与内核直调不一致`)
+        }
+        const bpClauses = evaluated.clauses.map((c) => c.key)
+        const directClauses = direct.clauses.map((c) => c.key)
+        if (bpClauses.length !== directClauses.length || bpClauses.some((k, i) => k !== directClauses[i])) {
+          fail(`archetypes/${slug}/examples/${exFile} 蓝图条款与内核直调不一致：bp=[${bpClauses.join(',')}] direct=[${directClauses.join(',')}]`)
         }
       } catch (error) {
         fail(`archetypes/${slug}/examples/${exFile} 引擎回归失败：${error instanceof Error ? error.message : String(error)}`)

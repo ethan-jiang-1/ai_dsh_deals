@@ -12,6 +12,7 @@ import {
   DEAL_ARCHETYPE_IDS,
   type DealAnalyzeInput,
   type DealArchetypeId,
+  type DealBlueprintOverlay,
   type DealConfidence,
   type DealEvaluationResult,
   type DealEvidenceRef,
@@ -61,6 +62,8 @@ export interface DealCanvasMeta {
   readonly summary: DealCanvasSummaryMetrics
   /** Absent when the canonical input itself cannot fit the 8 KiB budget (degraded summary-only meta). */
   readonly input?: DealAnalyzeInput
+  /** Optional minimal blueprint overlay (alert thresholds, adjusters, custom/disabled clauses, childOverlays). Dropped atomically with `input` over 8 KiB. */
+  readonly blueprintOverlay?: DealBlueprintOverlay
   readonly unknowns: readonly DealUnknown[]
   readonly evidenceRefs: readonly DealEvidenceRef[]
   /** Present when the bounded serialization had to drop unknowns/evidence or the input. */
@@ -153,8 +156,9 @@ export function serializeBoundedCanvasMeta(params: {
   anchorLabel?: string
   input: DealAnalyzeInput
   evaluated: DealEvaluationResult
+  blueprintOverlay?: DealBlueprintOverlay
 }): DealCanvasMeta {
-  const { input, evaluated } = params
+  const { input, evaluated, blueprintOverlay } = params
   let evidenceRefs = sanitizeEvidenceRefs(input.evidence)
   let unknowns = sanitizeUnknowns(input.unknowns)
 
@@ -183,7 +187,12 @@ export function serializeBoundedCanvasMeta(params: {
     ? { unknowns: droppedUnknowns, evidence: droppedEvidence, input: inputDropped }
     : undefined
 
-  const build = (ev: DealEvidenceRef[], unks: DealUnknown[], inp: DealAnalyzeInput | undefined): DealCanvasMeta => ({
+  const build = (
+    ev: DealEvidenceRef[],
+    unks: DealUnknown[],
+    inp: DealAnalyzeInput | undefined,
+    ovr: DealBlueprintOverlay | undefined,
+  ): DealCanvasMeta => ({
     schemaVersion: CANVAS_SCHEMA_VERSION,
     kind: 'deal-canvas',
     callId: clipStr(params.callId, 120),
@@ -214,13 +223,14 @@ export function serializeBoundedCanvasMeta(params: {
       clauseCount: evaluated.clauses.length,
     },
     ...(inp === undefined ? {} : { input: inp }),
+    ...(inp === undefined || ovr === undefined ? {} : { blueprintOverlay: ovr }),
     unknowns: unks,
     evidenceRefs: ev,
     ...(truncation() === undefined ? {} : { truncated: truncation() }),
   })
 
   const over = (m: DealCanvasMeta) => utf8ByteLength(JSON.stringify(m)) > MAX_CANVAS_META_BYTES
-  let meta = build(evidenceRefs, unknowns, leanInput)
+  let meta = build(evidenceRefs, unknowns, leanInput, blueprintOverlay)
   // Confidence 已证实 hinges on at least one verified evidence ref surviving hydration.
   const keepVerified = evaluated.confidence === '已证实'
   while (over(meta) && evidenceRefs.length > 0) {
@@ -228,7 +238,7 @@ export function serializeBoundedCanvasMeta(params: {
     if (keepVerified && evidenceRefs.some((e) => e.verified) && !next.some((e) => e.verified)) break
     evidenceRefs = next
     droppedEvidence += 1
-    meta = build(evidenceRefs, unknowns, leanInput)
+    meta = build(evidenceRefs, unknowns, leanInput, blueprintOverlay)
   }
   while (over(meta) && unknowns.length > 0) {
     const last = unknowns[unknowns.length - 1]
@@ -240,7 +250,7 @@ export function serializeBoundedCanvasMeta(params: {
       // Never lose the anti-self-deception semantics of a dropped economic unknown.
       unknowns[unknowns.length - 1] = { ...unknowns[unknowns.length - 1], impactsEconomics: true }
     }
-    meta = build(evidenceRefs, unknowns, leanInput)
+    meta = build(evidenceRefs, unknowns, leanInput, blueprintOverlay)
   }
   if (over(meta) && evidenceRefs.some((e) => e.verified)) {
     // Keep the verified ref but shorten its excerpt to fit, instead of flipping confidence.
@@ -251,7 +261,7 @@ export function serializeBoundedCanvasMeta(params: {
     while (lo <= hi) {
       const mid = (lo + hi) >> 1
       const candidate = original.map((e) => ({ ...e, excerpt: e.excerpt.slice(0, mid) }))
-      if (!over(build(candidate, unknowns, leanInput))) {
+      if (!over(build(candidate, unknowns, leanInput, blueprintOverlay))) {
         bestCap = mid
         lo = mid + 1
       } else {
@@ -260,36 +270,119 @@ export function serializeBoundedCanvasMeta(params: {
     }
     if (bestCap >= 0) {
       evidenceRefs = original.map((e) => ({ ...e, excerpt: e.excerpt.slice(0, bestCap) }))
-      meta = build(evidenceRefs, unknowns, leanInput)
+      meta = build(evidenceRefs, unknowns, leanInput, blueprintOverlay)
     }
   }
   if (over(meta)) {
     const compact = compactCanvasInput(leanInput)
     if (compact !== leanInput) {
       leanInput = compact
-      meta = build(evidenceRefs, unknowns, leanInput)
+      meta = build(evidenceRefs, unknowns, leanInput, blueprintOverlay)
     }
   }
   if (over(meta)) {
+    // Atomic degradation invariant: NEVER ship naked `input` without its matching `blueprintOverlay`.
     inputDropped = true
-    meta = build(evidenceRefs, unknowns, undefined)
+    meta = build(evidenceRefs, unknowns, undefined, undefined)
   }
   while (over(meta) && evidenceRefs.length > 0) {
     const next = evidenceRefs.slice(0, evidenceRefs.length - 1)
     if (keepVerified && evidenceRefs.some((e) => e.verified) && !next.some((e) => e.verified)) break
     evidenceRefs = next
     droppedEvidence += 1
-    meta = build(evidenceRefs, unknowns, undefined)
+    meta = build(evidenceRefs, unknowns, undefined, undefined)
   }
   while (over(meta) && unknowns.length > 0) {
     unknowns = unknowns.slice(0, unknowns.length - 1)
     droppedUnknowns += 1
-    meta = build(evidenceRefs, unknowns, undefined)
+    meta = build(evidenceRefs, unknowns, undefined, undefined)
   }
   if (over(meta)) {
     throw new Error(`dealsCanvas meta 超出 ${MAX_CANVAS_META_BYTES} 字节预算`)
   }
   return meta
+}
+
+function isPlainObject(raw: unknown): raw is Record<string, unknown> {
+  return raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+}
+
+const VALID_ADJUSTER_KINDS = new Set(['cost', 'credit'])
+const VALID_ADJUSTER_BASES = new Set(['revExVat', 'quoteGross', 'directCost', 'bomExVat', 'fixedCents'])
+const VALID_CLAUSE_SEVERITIES = new Set(['danger', 'warn', 'info'])
+const VALID_PREDICATE_OPS = new Set(['gt', 'gte', 'lt', 'lte', 'eq'])
+const VALID_ALERT_THRESHOLD_KEYS = new Set(['cashTrapAlertDays', 'discountAlertBps', 'billingAlertDays', 'scrapAlertBps'])
+const MAX_ADJUSTER_RATE_BPS = 10_000
+const MAX_ADJUSTER_FIXED_CENTS = 100_000_000_000_000
+
+function isValidClausePredicate(raw: unknown, depth = 0): boolean {
+  if (!isPlainObject(raw) || depth > 8) return false
+  if (raw.op === 'and' || raw.op === 'or') {
+    return Array.isArray(raw.items) && raw.items.every((item) => isValidClausePredicate(item, depth + 1))
+  }
+  if (typeof raw.op !== 'string' || !VALID_PREDICATE_OPS.has(raw.op)) return false
+  if (typeof raw.metric !== 'string' || raw.metric.trim() === '') return false
+  const valType = typeof raw.value
+  return valType === 'boolean' || valType === 'string' || (valType === 'number' && Number.isFinite(raw.value))
+}
+
+function isValidOverlayCostAdjuster(raw: unknown): boolean {
+  if (!isPlainObject(raw)) return false
+  if (typeof raw.id !== 'string' || typeof raw.label !== 'string') return false
+  if (typeof raw.kind !== 'string' || !VALID_ADJUSTER_KINDS.has(raw.kind)) return false
+  if (typeof raw.basis !== 'string' || !VALID_ADJUSTER_BASES.has(raw.basis)) return false
+  if (typeof raw.enabled !== 'boolean') return false
+  if (raw.basis === 'fixedCents') {
+    return typeof raw.fixedCents === 'number'
+      && Number.isSafeInteger(raw.fixedCents)
+      && raw.fixedCents >= 0
+      && raw.fixedCents <= MAX_ADJUSTER_FIXED_CENTS
+  }
+  return typeof raw.rateBps === 'number'
+    && Number.isSafeInteger(raw.rateBps)
+    && raw.rateBps >= 0
+    && raw.rateBps <= MAX_ADJUSTER_RATE_BPS
+}
+
+function isValidOverlayClauseRule(raw: unknown): boolean {
+  if (!isPlainObject(raw)) return false
+  if (typeof raw.id !== 'string' || typeof raw.label !== 'string') return false
+  if (typeof raw.severity !== 'string' || !VALID_CLAUSE_SEVERITIES.has(raw.severity)) return false
+  if (typeof raw.negotiationScript !== 'string') return false
+  if (typeof raw.enabled !== 'boolean') return false
+  return isValidClausePredicate(raw.when)
+}
+
+function isValidOverlayItem(raw: unknown): boolean {
+  if (!isPlainObject(raw)) return false
+  if (raw.alertThresholds !== undefined) {
+    if (!isPlainObject(raw.alertThresholds)) return false
+    for (const [k, v] of Object.entries(raw.alertThresholds)) {
+      if (!VALID_ALERT_THRESHOLD_KEYS.has(k)) return false
+      if (v !== undefined && (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0)) return false
+    }
+  }
+  if (raw.costAdjusters !== undefined) {
+    if (!Array.isArray(raw.costAdjusters) || !raw.costAdjusters.every(isValidOverlayCostAdjuster)) return false
+  }
+  if (raw.customClauses !== undefined) {
+    if (!Array.isArray(raw.customClauses) || !raw.customClauses.every(isValidOverlayClauseRule)) return false
+  }
+  if (raw.disabledClauseIds !== undefined && (!Array.isArray(raw.disabledClauseIds) || raw.disabledClauseIds.some((id) => typeof id !== 'string'))) return false
+  return true
+}
+
+function isValidBlueprintOverlay(raw: unknown): boolean {
+  if (!isValidOverlayItem(raw)) return false
+  const obj = raw as Record<string, unknown>
+  if (obj.childOverlays !== undefined) {
+    if (!isPlainObject(obj.childOverlays)) return false
+    for (const [k, v] of Object.entries(obj.childOverlays)) {
+      if (!VALID_ARCHETYPES.has(k) || k === 'composite') return false
+      if (v !== undefined && !isValidOverlayItem(v)) return false
+    }
+  }
+  return true
 }
 
 export function isDealCanvasMeta(raw: unknown): raw is DealCanvasMeta {
@@ -303,6 +396,7 @@ export function isDealCanvasMeta(raw: unknown): raw is DealCanvasMeta {
   const degraded = Boolean(m.truncated && typeof m.truncated === 'object' && (m.truncated as any).input === true)
   if (!degraded && (!m.input || typeof m.input !== 'object')) return false
   if (m.input !== undefined && (typeof m.input !== 'object' || m.input === null)) return false
+  if (m.blueprintOverlay !== undefined && !isValidBlueprintOverlay(m.blueprintOverlay)) return false
   if (!m.summary || typeof m.summary !== 'object') return false
   return true
 }

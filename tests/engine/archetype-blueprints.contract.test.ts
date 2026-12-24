@@ -1,17 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  computeOverlayAdjusters,
   evaluateDealEconomics,
   type DealAnalyzeInput,
 } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { isDealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
+import { computeQuoteAdjusterDeltaBig, solvePriceAtMarginBig } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
 import {
   ARCHETYPE_DIR_SLUGS,
+  ARCHETYPE_THRESHOLD_LIMITS,
   buildArchetypeOverrideFiles,
   evaluateDealWithBlueprint,
   runMoqStressSweep,
@@ -647,4 +651,521 @@ test('Audit P1-5/P1-6: rejects intermediate and in-root symlinks consistently an
   } finally {
     rmSync(tempRoot, { recursive: true, force: true })
   }
+})
+
+test('Single-owner alert thresholds actually control clauses and general-fallback removes dead defaultFundingDays', async () => {
+  const loaded = await loadArchetypeBlueprints(DEMO_DATA_DIR)
+  const byId = new Map(loaded.blueprints.map((b) => [b.id, b]))
+
+  // general-fallback must not expose dead defaultFundingDays threshold
+  const gfBp = byId.get('general-fallback')!
+  assert.equal('defaultFundingDays' in gfBp.thresholds, false, 'defaultFundingDays must be removed from general-fallback thresholds')
+  assert.equal('defaultFundingDays' in ARCHETYPE_THRESHOLD_LIMITS['general-fallback'], false, 'defaultFundingDays must be removed from ARCHETYPE_THRESHOLD_LIMITS')
+
+  // Layer 0 defaults match kernel defaults (60d T&M, 300bps OEM, 30d trade, 2000bps SaaS)
+  assert.equal(byId.get('time-material')!.thresholds.billingAlertDays, 60)
+  assert.equal(byId.get('milestone-mfg')!.thresholds.scrapAlertBps, 300)
+  assert.equal(byId.get('trade-epc')!.thresholds.cashTrapAlertDays, 30)
+  assert.equal(byId.get('recurring-saas')!.thresholds.discountAlertBps, 2000)
+
+  // trade-epc cashTrapAlertDays: cashTrapDays = 150, raise peakCashCapCents so only alert threshold drives clause
+  const tradeDeal: DealAnalyzeInput = {
+    ...BENCHMARK_DEALS[1],
+    tradeEpc: { ...BENCHMARK_DEALS[1].tradeEpc!, peakCashCapCents: 2_000_000_000 },
+  }
+  const tradeDefault = evaluateDealWithBlueprint(tradeDeal, byId.get('trade-epc')!, {}).result
+  assert.ok(tradeDefault.clauses.some((c) => c.key === 'trade.backToBackTerms'), 'default 30d must flag 150d gap')
+  const tradeRelaxed = evaluateDealWithBlueprint(tradeDeal, {
+    ...byId.get('trade-epc')!,
+    thresholds: { ...byId.get('trade-epc')!.thresholds, cashTrapAlertDays: 200 },
+  }, {}).result
+  assert.equal(tradeRelaxed.clauses.some((c) => c.key === 'trade.backToBackTerms'), false, 'cashTrapAlertDays=200 must suppress backToBackTerms for 150d gap')
+
+  // time-material billingAlertDays: billingCycleDays = 75
+  const tmDeal: DealAnalyzeInput = {
+    ...BENCHMARK_DEALS[3],
+    timeMaterial: { ...BENCHMARK_DEALS[3].timeMaterial!, billingCycleDays: 75 },
+  }
+  const tmDefault = evaluateDealWithBlueprint(tmDeal, byId.get('time-material')!, {}).result
+  assert.equal(tmDefault.clauses.find((c) => c.key === 'tm.monthlyTimesheet')?.severity, 'danger', 'default 60d must mark 75d danger')
+  const tmRelaxed = evaluateDealWithBlueprint(tmDeal, {
+    ...byId.get('time-material')!,
+    thresholds: { ...byId.get('time-material')!.thresholds, billingAlertDays: 120 },
+  }, {}).result
+  assert.equal(tmRelaxed.clauses.find((c) => c.key === 'tm.monthlyTimesheet')?.severity, 'warn', 'billingAlertDays=120 must downgrade 75d to warn')
+
+  // milestone-mfg scrapAlertBps: scrapRateBps = 400
+  const mfgDefault = evaluateDealWithBlueprint(BENCHMARK_DEALS[4], byId.get('milestone-mfg')!, {}).result
+  assert.ok(mfgDefault.clauses.some((c) => c.key === 'mfg.yieldStandard'), 'default 300bps must flag 400bps scrap')
+  const mfgRelaxed = evaluateDealWithBlueprint(BENCHMARK_DEALS[4], {
+    ...byId.get('milestone-mfg')!,
+    thresholds: { ...byId.get('milestone-mfg')!.thresholds, scrapAlertBps: 9000 },
+  }, {}).result
+  assert.equal(mfgRelaxed.clauses.some((c) => c.key === 'mfg.yieldStandard'), false, 'scrapAlertBps=9000 must suppress mfg.yieldStandard for 400bps scrap')
+
+  // recurring-saas discountAlertBps: discountBps = 3000
+  const saasDefault = evaluateDealWithBlueprint(BENCHMARK_DEALS[2], byId.get('recurring-saas')!, {}).result
+  assert.ok(saasDefault.clauses.some((c) => c.key === 'saas.discountCap'), 'default 2000bps must flag 3000bps discount')
+  const saasRelaxed = evaluateDealWithBlueprint(BENCHMARK_DEALS[2], {
+    ...byId.get('recurring-saas')!,
+    thresholds: { ...byId.get('recurring-saas')!.thresholds, discountAlertBps: 4000 },
+  }, {}).result
+  assert.equal(saasRelaxed.clauses.some((c) => c.key === 'saas.discountCap'), false, 'discountAlertBps=4000 must suppress saas.discountCap for 3000bps discount')
+})
+
+test('Post-adjuster metrics drive clauses, prevent remaining 3 verdict launderings, update secondary metrics, and propagate into composite', async () => {
+  const loaded = await loadArchetypeBlueprints(DEMO_DATA_DIR)
+  const byId = new Map(loaded.blueprints.map((b) => [b.id, b]))
+
+  // 1. Post-adjuster trade-epc margin drives BOTH built-in trade.priceFloor AND custom marginBps clause
+  const healthyTrade: DealAnalyzeInput = {
+    ...BENCHMARK_DEALS[1],
+    tradeEpc: {
+      ...BENCHMARK_DEALS[1].tradeEpc!,
+      quoteAmountCents: 1_450_000_000,
+      rebateRateBps: 0,
+      rebateLocked: true,
+      customerAdvanceBps: 5000,
+      retentionBps: 0,
+      upstreamPrepayBps: 0,
+      customerPayDays: 30,
+      supplierPayDays: 30,
+      peakCashCapCents: 2_000_000_000,
+      floorNetMarginBps: 400,
+      targetNetMarginBps: 1200,
+    },
+  }
+  const baseTradeRes = evaluateDealEconomics(healthyTrade, {})
+  assert.equal(baseTradeRes.verdict, '能接')
+  const dropBp: DealArchetypeBlueprintRecord = {
+    ...byId.get('trade-epc')!,
+    costAdjusters: [{ id: 'ch', label: '渠道费', kind: 'cost', basis: 'revExVat', rateBps: 1500, enabled: true, origin: 'company-config' }],
+    clauseRules: [
+      ...byId.get('trade-epc')!.clauseRules,
+      {
+        id: 'custom.lowMargin',
+        label: '加减项后毛利告警',
+        severity: 'danger',
+        when: { op: 'lt', metric: 'marginBps', value: 1200 },
+        negotiationScript: '须重新核价',
+        enabled: true,
+        origin: 'company-config',
+      },
+    ],
+  }
+  const dropped = evaluateDealWithBlueprint(healthyTrade, dropBp, {}).result
+  assert.ok(dropped.clauses.some((c) => c.key === 'trade.priceFloor'), 'cost adjuster dropping below target must trigger trade.priceFloor')
+  assert.ok(dropped.clauses.some((c) => c.key === 'custom.lowMargin'), 'custom marginBps clause must evaluate against post-adjuster marginBps')
+
+  // Credit adjuster lifting margin back above target clears trade.priceFloor
+  const lowTrade: DealAnalyzeInput = {
+    ...healthyTrade,
+    tradeEpc: { ...healthyTrade.tradeEpc!, quoteAmountCents: 1_210_000_000 },
+  }
+  assert.ok(evaluateDealEconomics(lowTrade, {}).clauses.some((c) => c.key === 'trade.priceFloor'))
+  const liftBp: DealArchetypeBlueprintRecord = {
+    ...byId.get('trade-epc')!,
+    costAdjusters: [{ id: 'sub', label: '专项补贴', kind: 'credit', basis: 'revExVat', rateBps: 600, enabled: true, origin: 'company-config' }],
+  }
+  const lifted = evaluateDealWithBlueprint(lowTrade, liftBp, {}).result
+  assert.equal(lifted.clauses.some((c) => c.key === 'trade.priceFloor'), false, 'credit adjuster lifting above target must clear trade.priceFloor')
+
+  // 2. Remaining 3 verdict-laundering guards
+  // 2a. milestone-mfg: moqBindingClause=false with all clauses disabled cannot become 能接; orderQty < breakEvenQty stays 不能接
+  const mfgPassable: DealAnalyzeInput = {
+    ...BENCHMARK_DEALS[4],
+    milestoneMfg: {
+      ...BENCHMARK_DEALS[4].milestoneMfg!,
+      scrapRateBps: 0,
+      customerNreShareBps: 10000,
+      moqBindingClause: false,
+      floorMarginBps: 500,
+      targetMarginBps: 1000,
+    },
+  }
+  const mfgDisabledBp: DealArchetypeBlueprintRecord = {
+    ...byId.get('milestone-mfg')!,
+    disabledClauseIds: ['mfg.bindMoq', 'mfg.bindMoqUnreachable', 'mfg.nreUpfront', 'mfg.yieldStandard'],
+  }
+  assert.notEqual(evaluateDealWithBlueprint(mfgPassable, mfgDisabledBp, {}).result.verdict, '能接', 'unlocked MOQ must never launder to 能接')
+  const mfgBelowBe: DealAnalyzeInput = {
+    ...mfgPassable,
+    milestoneMfg: {
+      ...mfgPassable.milestoneMfg!,
+      orderQty: 10,
+      customerNreShareBps: 0,
+      nreCostCents: 200_000_000,
+      floorMarginBps: -10000,
+      targetMarginBps: -10000,
+    },
+  }
+  assert.equal(evaluateDealWithBlueprint(mfgBelowBe, mfgDisabledBp, {}).result.verdict, '不能接', 'orderQty < breakEvenQty must stay 不能接')
+
+  // 2b. time-material: overtimeCappedFree=true with disabled clauses cannot become 能接
+  const tmPassable: DealAnalyzeInput = {
+    ...BENCHMARK_DEALS[3],
+    timeMaterial: {
+      ...BENCHMARK_DEALS[3].timeMaterial!,
+      discountBps: 0,
+      idleRateBps: 0,
+      billingCycleDays: 30,
+      overtimeCappedFree: true,
+      floorMarginBps: 500,
+      targetMarginBps: 1000,
+    },
+  }
+  const tmDisabledBp: DealArchetypeBlueprintRecord = {
+    ...byId.get('time-material')!,
+    disabledClauseIds: ['tm.removeFreeCap', 'tm.monthlyTimesheet', 'tm.handoverBuffer'],
+  }
+  assert.notEqual(evaluateDealWithBlueprint(tmPassable, tmDisabledBp, {}).result.verdict, '能接', 'overtimeCappedFree must never launder to 能接')
+
+  // 2c. recurring-saas: billingFrequency='monthly' with disabled clauses cannot become 能接
+  const saasPassable: DealAnalyzeInput = {
+    ...BENCHMARK_DEALS[2],
+    recurringSaas: {
+      ...BENCHMARK_DEALS[2].recurringSaas!,
+      discountBps: 0,
+      renewalLocked: true,
+      billingFrequency: 'monthly',
+      onboardingFeeCents: 120_000_000,
+      maxPaybackMonthsTenths: 240,
+      targetPaybackMonthsTenths: 120,
+      floorMarginBps: 500,
+      targetMarginBps: 1000,
+    },
+  }
+  const saasDisabledBp: DealArchetypeBlueprintRecord = {
+    ...byId.get('recurring-saas')!,
+    disabledClauseIds: ['saas.lockMultiYear', 'saas.onboardingFee', 'saas.annualPrepay', 'saas.discountCap'],
+  }
+  assert.notEqual(evaluateDealWithBlueprint(saasPassable, saasDisabledBp, {}).result.verdict, '能接', 'non-annual billing must never launder to 能接')
+
+  // 3. Secondary metrics react to costAdjusters
+  // 3a. recurring-saas paybackTenths increases with fixedCents and revExVat cost adjusters
+  const saasBase = evaluateDealEconomics(BENCHMARK_DEALS[2], {})
+  const saasFixedRes = evaluateDealWithBlueprint(BENCHMARK_DEALS[2], {
+    ...byId.get('recurring-saas')!,
+    costAdjusters: [{ id: 'f1', label: '一次性合规费', kind: 'cost', basis: 'fixedCents', fixedCents: 30_000_000, enabled: true, origin: 'company-config' }],
+  }, {}).result
+  assert.ok(saasFixedRes.primaryMetric.valueTenthsMonth! > saasBase.primaryMetric.valueTenthsMonth!, 'fixedCents adjuster must increase SaaS paybackTenths')
+  assert.ok(saasFixedRes.recurringSaas!.upfrontBurdenCents > saasBase.recurringSaas!.upfrontBurdenCents)
+  const saasRateRes = evaluateDealWithBlueprint(BENCHMARK_DEALS[2], {
+    ...byId.get('recurring-saas')!,
+    costAdjusters: [{ id: 'r1', label: '分成费', kind: 'cost', basis: 'revExVat', rateBps: 1000, enabled: true, origin: 'company-config' }],
+  }, {}).result
+  assert.ok(saasRateRes.primaryMetric.valueTenthsMonth! > saasBase.primaryMetric.valueTenthsMonth!, 'revExVat adjuster must increase SaaS paybackTenths')
+
+  // 3b. milestone-mfg breakEvenQty increases with fixedCents and stays orderQty-invariant across sweep
+  const mfgBase = evaluateDealEconomics(BENCHMARK_DEALS[4], {})
+  const mfgAdjBp: DealArchetypeBlueprintRecord = {
+    ...byId.get('milestone-mfg')!,
+    costAdjusters: [{ id: 'c1', label: '产线认证费', kind: 'cost', basis: 'fixedCents', fixedCents: 40_000_000, enabled: true, origin: 'company-config' }],
+  }
+  const mfgAdjRes = evaluateDealWithBlueprint(BENCHMARK_DEALS[4], mfgAdjBp, {}).result
+  assert.ok(mfgAdjRes.milestoneMfg!.breakEvenQty! > mfgBase.milestoneMfg!.breakEvenQty!, 'fixedCents adjuster must increase OEM breakEvenQty')
+  const adjSweep = runMoqStressSweep(BENCHMARK_DEALS[4].milestoneMfg!, mfgAdjBp)
+  assert.equal(adjSweep.breakEvenQty, mfgAdjRes.milestoneMfg!.breakEvenQty)
+  assert.ok(adjSweep.scenarios.every((s) => s.breakEvenQty === adjSweep.breakEvenQty))
+
+  // 3c. fixed-delivery floor/target prices rise when cost adjuster is active
+  const fdBase = evaluateDealEconomics(BENCHMARK_DEALS[0], {})
+  const fdAdjRes = evaluateDealWithBlueprint(BENCHMARK_DEALS[0], {
+    ...byId.get('fixed-delivery')!,
+    costAdjusters: [{ id: 'fd1', label: '渠道服务费', kind: 'cost', basis: 'revExVat', rateBps: 500, enabled: true, origin: 'company-config' }],
+  }, {}).result
+  assert.ok(fdAdjRes.fixedDelivery!.sandbox.sim.floor.priceCents! > fdBase.fixedDelivery!.sandbox.sim.floor.priceCents!, 'cost adjuster must raise fixed-delivery floor price')
+  assert.ok(fdAdjRes.fixedDelivery!.sandbox.sim.target.priceCents! > fdBase.fixedDelivery!.sandbox.sim.target.priceCents!, 'cost adjuster must raise fixed-delivery target price')
+
+  // 4. composite inherits child Layer 1 costAdjusters, customClauses, and alertThresholds
+  const tempRoot = mkdtempSync(join(tmpdir(), 'deals-bp-comp-inherit-'))
+  try {
+    const tradeOvrDir = join(tempRoot, '定制叠加', 'archetypes', '02-trade-epc')
+    mkdirSync(tradeOvrDir, { recursive: true })
+    writeFileSync(
+      join(tradeOvrDir, 'economics.override.json'),
+      JSON.stringify({
+        archetypeId: 'trade-epc',
+        thresholds: { cashTrapAlertDays: 200 },
+        costAdjusters: [{ id: 'hw-ch', label: '硬件渠道费', kind: 'cost', basis: 'revExVat', rateBps: 250, enabled: true }],
+      }),
+    )
+    writeFileSync(
+      join(tradeOvrDir, 'experience.override.json'),
+      JSON.stringify({
+        archetypeId: 'trade-epc',
+        customClauses: [{
+          id: 'med.dealerAuth',
+          label: '原厂授权核验',
+          severity: 'danger',
+          when: { op: 'eq', metric: 'always', value: true },
+          negotiationScript: '未取得授权禁止发货',
+        }],
+      }),
+    )
+    const compLoaded = await loadArchetypeBlueprints(tempRoot)
+    const compBpById = new Map(compLoaded.blueprints.map((b) => [b.id, b]))
+    const baseComp = evaluateDealEconomics(BENCHMARK_DEALS[5], {})
+    const inhComp = (evaluateDealWithBlueprint as (
+      input: DealAnalyzeInput,
+      bp: DealArchetypeBlueprintRecord,
+      patch: Record<string, number>,
+      options: Record<string, unknown>,
+    ) => ReturnType<typeof evaluateDealWithBlueprint>)(
+      BENCHMARK_DEALS[5],
+      compBpById.get('composite')!,
+      {},
+      { blueprintById: compBpById },
+    ).result
+    assert.ok(inhComp.netProfitCents < baseComp.netProfitCents, 'composite must include child trade-epc Layer 1 costAdjusters')
+    assert.ok(inhComp.composite!.nominalProfitCents < baseComp.composite!.nominalProfitCents)
+    assert.ok(inhComp.clauses.some((c) => c.key === 'med.dealerAuth'), 'composite must surface child trade-epc customClauses')
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
+})
+
+test('Audit P1-3/P1-4/P1-5/P2-3/P2-4: MFG credit break-even, threshold limit parity, overlay bounds/validation, composite sign & post-adj cross-subsidy, MFG doc, solvePrice perf', () => {
+  // P1-3a: milestone-mfg credit adjuster financing fixed-point consistency
+  const mfgCredit1: DealAnalyzeInput = {
+    archetypeId: 'milestone-mfg',
+    dealId: 'MFG-CRED-1',
+    title: 'OEM Credit FP',
+    customer: 'C',
+    asOf: '2026-12-24',
+    milestoneMfg: {
+      orderQty: 100,
+      unitPriceCents: 113_000,
+      unitMaterialProcessCostCents: 99_000,
+      scrapRateBps: 0,
+      nreCostCents: 5_000_000,
+      customerNreShareBps: 0,
+      vatRateBps: 1300,
+      surchargeRateBps: 0,
+      customerAdvanceBps: 10000,
+      prepayMaterialDays: 365,
+      annualCapitalRateBps: 5000,
+      moqBindingClause: true,
+      floorMarginBps: 0,
+      targetMarginBps: 0,
+    },
+    unknowns: [],
+    evidence: [],
+  }
+  const mfgCredRes1 = evaluateDealEconomics(mfgCredit1, {}, {
+    costAdjusters: [{ id: 'sub', label: '补贴', kind: 'credit', basis: 'fixedCents', fixedCents: 6_800_000, enabled: true, origin: 'company-config' }],
+  })
+  const be1 = mfgCredRes1.milestoneMfg!.breakEvenQty
+  if (be1 !== null && 100n >= be1) {
+    assert.ok(mfgCredRes1.netProfitCents >= 0n, `orderQty=100 >= breakEvenQty=${be1} must not lose money (got ${mfgCredRes1.netProfitCents})`)
+  }
+  if (mfgCredRes1.netProfitCents < 0n) {
+    assert.ok(be1 === null || 100n < be1, `losing orderQty=100 must be below breakEvenQty=${be1}`)
+  }
+
+  // P1-3b: unit-losing deal with fixed credit > unrecovered NRE must return breakEvenQty === null
+  const mfgUnitLoss: DealAnalyzeInput = {
+    archetypeId: 'milestone-mfg',
+    dealId: 'MFG-LOSS-1',
+    title: 'OEM Unit Loss',
+    customer: 'C',
+    asOf: '2026-12-24',
+    milestoneMfg: {
+      orderQty: 100,
+      unitPriceCents: 100_000,
+      unitMaterialProcessCostCents: 150_000,
+      scrapRateBps: 0,
+      nreCostCents: 1_000_000,
+      customerNreShareBps: 0,
+      vatRateBps: 1300,
+      surchargeRateBps: 0,
+      customerAdvanceBps: 3000,
+      prepayMaterialDays: 60,
+      annualCapitalRateBps: 600,
+      moqBindingClause: true,
+      floorMarginBps: 0,
+      targetMarginBps: 0,
+    },
+    unknowns: [],
+    evidence: [],
+  }
+  const mfgLossRes = evaluateDealEconomics(mfgUnitLoss, {}, {
+    costAdjusters: [{ id: 'sub2', label: '补贴', kind: 'credit', basis: 'fixedCents', fixedCents: 2_000_000, enabled: true, origin: 'company-config' }],
+  })
+  assert.equal(mfgLossRes.milestoneMfg!.breakEvenQty, null, 'unit-losing OEM deal must not report breakEvenQty=0n')
+  assert.equal(mfgLossRes.verdict, '不能接')
+
+  // P1-4: ARCHETYPE_THRESHOLD_LIMITS must not exceed engine assertion bounds
+  assert.ok(ARCHETYPE_THRESHOLD_LIMITS['trade-epc'].retentionExtraDays.max <= 730, 'trade-epc.retentionExtraDays max must match kernel [0, 730]')
+  for (const deal of BENCHMARK_DEALS) {
+    const lims = ARCHETYPE_THRESHOLD_LIMITS[deal.archetypeId]
+    for (const [k, lim] of Object.entries(lims)) {
+      for (const boundVal of [lim.min, lim.max]) {
+        const cloned = structuredClone(deal) as unknown as Record<string, unknown>
+        const sectionKey = deal.archetypeId === 'fixed-delivery'
+          ? 'fixedDelivery'
+          : deal.archetypeId === 'trade-epc'
+            ? 'tradeEpc'
+            : deal.archetypeId === 'recurring-saas'
+              ? 'recurringSaas'
+              : deal.archetypeId === 'time-material'
+                ? 'timeMaterial'
+                : deal.archetypeId === 'milestone-mfg'
+                  ? 'milestoneMfg'
+                  : deal.archetypeId === 'composite'
+                    ? 'composite'
+                    : 'generalFallback'
+        const section = cloned[sectionKey] as Record<string, unknown>
+        if (deal.archetypeId === 'fixed-delivery') {
+          const rules = section.rules as Record<string, number>
+          if (k in rules) rules[k] = boundVal
+        } else if (k in section) {
+          section[k] = boundVal
+        }
+        assert.doesNotThrow(
+          () => evaluateDealEconomics(cloned as unknown as DealAnalyzeInput, {}),
+          `${deal.archetypeId}.${k}=${boundVal} accepted by ARCHETYPE_THRESHOLD_LIMITS must not crash kernel`,
+        )
+      }
+    }
+  }
+
+  // P1-5: isDealCanvasMeta validates blueprintOverlay deeply & kernel rejects out-of-bounds adjuster math
+  const baseCanvasMeta = {
+    schemaVersion: 2,
+    kind: 'deal-canvas',
+    dealId: 'D1',
+    title: 'T',
+    archetypeId: 'trade-epc',
+    verdict: '有条件接',
+    confidence: '推断',
+    input: {},
+    summary: {},
+  }
+  assert.equal(isDealCanvasMeta({ ...baseCanvasMeta, blueprintOverlay: { costAdjusters: [null] } }), false, 'null costAdjuster element must fail isDealCanvasMeta')
+  assert.equal(isDealCanvasMeta({ ...baseCanvasMeta, blueprintOverlay: { customClauses: [{ enabled: true, when: null }] } }), false, 'malformed customClause must fail isDealCanvasMeta')
+  assert.equal(isDealCanvasMeta({
+    ...baseCanvasMeta,
+    blueprintOverlay: {
+      costAdjusters: [{ id: 'bad', label: 'bad', kind: 'cost', basis: 'revExVat', rateBps: -50000, enabled: true, origin: 'company-config' }],
+    },
+  }), false, 'negative rateBps adjuster must fail isDealCanvasMeta')
+
+  const badRateRes = computeOverlayAdjusters(
+    [
+      { id: 'neg', label: 'neg', kind: 'cost', basis: 'revExVat', rateBps: -50000, enabled: true, origin: 'company-config' },
+      { id: 'over', label: 'over', kind: 'cost', basis: 'revExVat', rateBps: 20000, enabled: true, origin: 'company-config' },
+      { id: 'negFix', label: 'negFix', kind: 'cost', basis: 'fixedCents', fixedCents: -100, enabled: true, origin: 'company-config' },
+    ],
+    { revExVatCents: 100_000_000n, quoteGrossCents: 113_000_000n, directCostCents: 50_000_000n, bomExVatCents: 50_000_000n },
+  )
+  assert.equal(badRateRes.totalAdjusterCost, 0n, 'out-of-bounds overlay adjusters must be ignored')
+  const badQuoteAdj = computeQuoteAdjusterDeltaBig(
+    [
+      { id: 'neg', label: 'neg', kind: 'cost', basis: 'revExVat', rateBps: -50000, enabled: true },
+      { id: 'over', label: 'over', kind: 'cost', basis: 'revExVat', rateBps: 20000, enabled: true },
+      { id: 'negFix', label: 'negFix', kind: 'cost', basis: 'fixedCents', fixedCents: -100, enabled: true },
+    ],
+    { revExVatCents: 100_000_000n, quoteGrossCents: 113_000_000n, directCostCents: 50_000_000n },
+  )
+  assert.equal(badQuoteAdj.totalAdjusterCostCents, 0n, 'out-of-bounds quote adjusters must be ignored')
+
+  // P2-3: composite directCost basis clamped >= 0n when child credit pushes profit > rev
+  const compCreditInput: DealAnalyzeInput = {
+    ...BENCHMARK_DEALS[5],
+    composite: {
+      ...BENCHMARK_DEALS[5].composite!,
+      subPackages: [
+        {
+          id: 'sub1',
+          label: '子包1',
+          archetypeId: 'trade-epc',
+          lockedByContract: true,
+          tradeEpc: {
+            quoteAmountCents: 22_600_000,
+            vatRateBps: 1300,
+            bomCostCents: 10_000_000,
+            bomVatRateBps: 1300,
+            logisticsAndInstallCents: 0,
+            logisticsVatRateBps: 600,
+            surchargeRateBps: 0,
+            rebateRateBps: 0,
+            rebateLocked: true,
+            customerAdvanceBps: 10000,
+            retentionBps: 0,
+            upstreamPrepayBps: 0,
+            supplierPayDays: 0,
+            customerPayDays: 0,
+            retentionExtraDays: 0,
+            annualCapitalRateBps: 0,
+            floorNetMarginBps: 0,
+            targetNetMarginBps: 0,
+            peakCashCapCents: 100_000_000,
+          },
+        },
+        {
+          id: 'sub2',
+          label: '子包2',
+          archetypeId: 'trade-epc',
+          lockedByContract: true,
+          tradeEpc: {
+            quoteAmountCents: 1_130_000,
+            vatRateBps: 1300,
+            bomCostCents: 1_000_000,
+            bomVatRateBps: 1300,
+            logisticsAndInstallCents: 0,
+            logisticsVatRateBps: 600,
+            surchargeRateBps: 0,
+            rebateRateBps: 0,
+            rebateLocked: true,
+            customerAdvanceBps: 10000,
+            retentionBps: 0,
+            upstreamPrepayBps: 0,
+            supplierPayDays: 0,
+            customerPayDays: 0,
+            retentionExtraDays: 0,
+            annualCapitalRateBps: 0,
+            floorNetMarginBps: 0,
+            targetNetMarginBps: 0,
+            peakCashCapCents: 100_000_000,
+          },
+        },
+      ],
+    },
+  }
+  const compChildCreditOnly = evaluateDealEconomics(compCreditInput, {}, {
+    childOverlays: {
+      'trade-epc': {
+        costAdjusters: [{ id: 'big-cr', label: '大额返还', kind: 'credit', basis: 'fixedCents', fixedCents: 25_000_000, enabled: true, origin: 'company-config' }],
+      },
+    },
+  })
+  assert.ok(compChildCreditOnly.netProfitCents > compChildCreditOnly.revExVatCents)
+  const compWithDirectFee = evaluateDealEconomics(compCreditInput, {}, {
+    costAdjusters: [{ id: 'comp-dc', label: '管理费', kind: 'cost', basis: 'directCost', rateBps: 1000, enabled: true, origin: 'company-config' }],
+    childOverlays: {
+      'trade-epc': {
+        costAdjusters: [{ id: 'big-cr', label: '大额返还', kind: 'credit', basis: 'fixedCents', fixedCents: 25_000_000, enabled: true, origin: 'company-config' }],
+      },
+    },
+  })
+  assert.equal(compWithDirectFee.netProfitCents, compChildCreditOnly.netProfitCents, 'composite directCost adjuster must not invert sign into profit when child credit makes profit > rev')
+
+  // P2-4a: 05-milestone-mfg/experience.json doc matches unreachable condition
+  const mfgExp = JSON.parse(readFileSync(join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'archetypes', '05-milestone-mfg', 'experience.json'), 'utf8')) as {
+    clauseRules: Array<{ id: string; negotiationScript: string }>
+  }
+  const unreach = mfgExp.clauseRules.find((r) => r.id === 'mfg.bindMoqUnreachable')
+  assert.ok(unreach)
+  assert.match(unreach.negotiationScript, /无法达到盈亏平衡/)
+
+  // P2-4b: solvePriceAtMarginBig with active adjuster produces exact price rapidly
+  const qBase = BENCHMARK_DEALS[0].fixedDelivery!.quoteInput
+  const t0 = performance.now()
+  const solved = solvePriceAtMarginBig(qBase, 1500, 500_000_000n, [
+    { id: 'pmo', label: 'PMO', kind: 'cost', basis: 'revExVat', rateBps: 300, enabled: true },
+  ])
+  const elapsedMs = performance.now() - t0
+  assert.ok(solved.priceCents !== null && solved.marginBps !== null && solved.marginBps >= 1500n)
+  assert.ok(elapsedMs < 50, `solvePriceAtMarginBig with adjuster took ${elapsedMs.toFixed(1)}ms (expected < 50ms)`)
 })

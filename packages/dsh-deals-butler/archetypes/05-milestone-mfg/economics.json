@@ -8,7 +8,7 @@
   "thresholds": {
     "floorMarginBps": 1500,
     "targetMarginBps": 2400,
-    "scrapAlertBps": 500
+    "scrapAlertBps": 300
   },
   "parameterCatalog": [
     { "key": "orderQty", "label": "本批起订台数", "unit": "台", "sourceKind": "deal-fact", "why": "决定 NRE 能否摊平" },
@@ -18,7 +18,7 @@
     { "key": "moqBindingClause", "label": "MOQ 是否锁死保底违约责任", "unit": "布尔", "sourceKind": "deal-fact", "why": "未锁死必触发 mfg.bindMoq" },
     { "key": "floorMarginBps", "label": "毛利率底线", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "15.00%", "thresholdField": "floorMarginBps", "why": "由公司口径供给" },
     { "key": "targetMarginBps", "label": "毛利率目标", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "24.00%", "thresholdField": "targetMarginBps", "why": "由公司口径供给" },
-    { "key": "scrapAlertBps", "label": "不良率警戒", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "5.00%", "thresholdField": "scrapAlertBps", "why": "超出须明确保修与验货抽检标准" }
+    { "key": "scrapAlertBps", "label": "不良率警戒", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "3.00%", "thresholdField": "scrapAlertBps", "why": "超出须明确保修与验货抽检标准" }
   ],
   "costAdjusters": []
 }

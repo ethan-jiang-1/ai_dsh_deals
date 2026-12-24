@@ -95,11 +95,30 @@ function formatOptionalScalarParam(value: unknown): string {
 
 export function formatClauseLocalized(clause: DealClause, t: (k: string) => string): string {
   const p = clause.params ?? {}
-  if (clause.key.startsWith('fixed.') && typeof p.label === 'string' && typeof p.demand === 'string') {
-    const isEn = t('canvasClauseLocale') === 'en'
-    return isEn ? `${t(`canvasClause.${clause.key}`)}` : `${p.label}：${p.demand}`
+  const isEn = t('canvasClauseLocale') === 'en'
+  if (p.customOverride === 1 && typeof p.label === 'string' && p.label.trim() !== '') {
+    const label = p.label.trim()
+    const demand = typeof p.demand === 'string' && p.demand.trim() !== '' ? p.demand.trim() : ''
+    if (!demand) return label
+    return isEn ? `${label}: ${demand}` : `${label}（${demand}）`
   }
-  const tpl = t(`canvasClause.${clause.key}`)
+  if (clause.key.startsWith('fixed.') && typeof p.label === 'string' && typeof p.demand === 'string') {
+    if (!isEn) return `${p.label}：${p.demand}`
+    const fixedKey = `canvasClause.${clause.key}`
+    const fixedTpl = t(fixedKey)
+    return fixedTpl !== fixedKey ? fixedTpl : `${p.label}: ${p.demand}`
+  }
+  const i18nKey = `canvasClause.${clause.key}`
+  const tpl = t(i18nKey)
+  if (tpl === i18nKey) {
+    if (typeof p.label === 'string' && p.label.trim() !== '') {
+      const label = p.label.trim()
+      const demand = typeof p.demand === 'string' && p.demand.trim() !== '' ? p.demand.trim() : ''
+      if (!demand) return label
+      return isEn ? `${label}: ${demand}` : `${label}（${demand}）`
+    }
+    return clause.key
+  }
   return tpl
     .replace('{rebate}', formatOptionalBpsParam(p.rebateRateBps))
     .replace('{custDays}', formatOptionalScalarParam(p.customerPayDays))
@@ -201,11 +220,11 @@ export function createDealCanvasComponents(React: any, ui: any) {
     const evalState = useMemo(() => {
       if (hydrated === null) return { ok: true as const, res: null as DealEvaluationResult | null, error: null }
       try {
-        return { ok: true as const, res: evaluateDealEconomics(hydrated, patch), error: null }
+        return { ok: true as const, res: evaluateDealEconomics(hydrated, patch, meta.blueprintOverlay), error: null }
       } catch (err) {
         return { ok: false as const, res: null, error: err instanceof Error ? err.message : String(err) }
       }
-    }, [hydrated, patch])
+    }, [hydrated, patch, meta.blueprintOverlay])
 
     if (!evalState.ok) {
       return h('div', { className: 'dbt-desk-card', 'data-testid': 'deal-canvas-error' },
@@ -667,7 +686,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
         rows = daysList.map((d) => ({
           label: `${d} ${t('canvasUnitDays')}`,
           cells: rebList.map((r) => {
-            const sim = evaluateDealEconomics(hydrated, { ...patch, customerPayDays: d, rebateRateBps: r })
+            const sim = evaluateDealEconomics(hydrated, { ...patch, customerPayDays: d, rebateRateBps: r }, meta.blueprintOverlay)
             return { text: formatBpsBig(sim.primaryMetric.valueBps), tone: verdictTone(sim.verdict) }
           }),
         }))
@@ -679,7 +698,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
           label: formatBpsBig(d),
           cells: yrsList.map((y) => {
             // Strictly preserves current renewalLocked state (never silently overrides lock!)
-            const sim = evaluateDealEconomics(hydrated, { ...patch, discountBps: d, contractYears: y })
+            const sim = evaluateDealEconomics(hydrated, { ...patch, discountBps: d, contractYears: y }, meta.blueprintOverlay)
             return { text: `${formatTenthsMonths(sim.primaryMetric.valueTenthsMonth)} ${t('canvasUnitMonths')}`, tone: verdictTone(sim.verdict) }
           }),
         }))
@@ -693,7 +712,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
           label: String(q),
           cells: prices.map((p) => {
             // Strictly preserves current moqBindingClause state!
-            const sim = evaluateDealEconomics(hydrated, { ...patch, orderQty: q, unitPriceCents: p })
+            const sim = evaluateDealEconomics(hydrated, { ...patch, orderQty: q, unitPriceCents: p }, meta.blueprintOverlay)
             return { text: formatBpsBig(sim.primaryMetric.valueBps), tone: verdictTone(sim.verdict) }
           }),
         }))
@@ -704,7 +723,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
         rows = discs.map((d) => ({
           label: formatBpsBig(d),
           cells: idles.map((i) => {
-            const sim = evaluateDealEconomics(hydrated, { ...patch, discountBps: d, idleRateBps: i })
+            const sim = evaluateDealEconomics(hydrated, { ...patch, discountBps: d, idleRateBps: i }, meta.blueprintOverlay)
             return { text: formatBpsBig(sim.primaryMetric.valueBps), tone: verdictTone(sim.verdict) }
           }),
         }))

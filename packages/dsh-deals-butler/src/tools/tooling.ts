@@ -33,6 +33,7 @@ import { loadArchetypeBlueprints } from '../engine/blueprint-loader.ts'
 import {
   applyBlueprintThresholdsToInput,
   evaluateDealWithBlueprint,
+  extractBlueprintOverlay,
   hydrateCompositeSubPackageThresholds,
   isBlueprintCustomized,
   runMoqStressSweep,
@@ -959,13 +960,18 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         ? hydrateCompositeSubPackageThresholds(topHydrated, blueprintById, explicitSubKeys)
         : topHydrated
 
+      const blueprintOverlay = activeBlueprint
+        ? extractBlueprintOverlay(activeBlueprint, blueprintById, canonicalInput)
+        : undefined
       const evalWithBp = (inputObj: DealAnalyzeInput) => (
         activeBlueprint
           ? evaluateDealWithBlueprint(inputObj, activeBlueprint, {}, {
             respectInputThresholds: true,
             explicitThresholdKeys,
+            blueprintById,
+            explicitSubKeys,
           }).result
-          : evaluateDealEconomics(inputObj, {})
+          : evaluateDealEconomics(inputObj, {}, blueprintOverlay)
       )
 
       let evaluated = evalWithBp(canonicalInput)
@@ -1046,24 +1052,51 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         ? `历史人天压力提醒：当前估算 ${formatPersonDays(hs.currentPersonDays)} 人天，同类历史中位 ${formatPersonDays(hs.baselinePersonDays)} 人天（若回归历史中位，毛利率降至 ${hs.stressMarginBps === null ? '—' : `${(Number(hs.stressMarginBps) / 100).toFixed(2)}%`}）。`
         : undefined
 
+      const activeBlueprints = [
+        ...(activeBlueprint ? [activeBlueprint] : []),
+        ...(canonicalInput.archetypeId === 'composite'
+          ? (canonicalInput.composite?.subPackages ?? [])
+            .map((sp) => blueprintById.get(sp.archetypeId))
+            .filter((b): b is NonNullable<typeof b> => Boolean(b))
+          : []),
+      ]
+      const uniqueActiveBps = [...new Map(activeBlueprints.map((b) => [b.id, b])).values()]
+      const activeOverlayFileCount = uniqueActiveBps.reduce((sum, b) => sum + (b.overlayFileCount ?? 0), 0)
+      const activeOverlayWarningCount = uniqueActiveBps.reduce((sum, b) => sum + (b.overlayWarningCount ?? 0), 0)
+      const hasBlueprintOverlay = activeOverlayFileCount > 0
+      const hasActiveOverlayWarning = activeOverlayWarningCount > 0
       const blueprintRulesSource = {
         file: activeBlueprint ? `archetypes/${activeBlueprint.slug}` : 'archetypes',
-        status: loadedBlueprints.overlayStatus === 'warning'
+        status: hasActiveOverlayWarning
           ? 'warning'
-          : loadedBlueprints.overlayStatus === 'applied'
+          : hasBlueprintOverlay
             ? 'read'
             : 'default',
-        reason: loadedBlueprints.overlayFileCount > 0
-          ? `已合并 ${loadedBlueprints.overlayFileCount} 个公司定制叠加文件`
-          : '使用随包默认蓝图阈值',
+        reason: hasBlueprintOverlay
+          ? `已合并 ${activeOverlayFileCount} 个公司定制叠加文件`
+          : hasActiveOverlayWarning
+            ? `检测到 ${activeOverlayWarningCount} 条定制叠加告警`
+            : '使用随包默认蓝图阈值',
       }
-      const mergedRulesSource = rulesResult?.source?.status === 'read' && loadedBlueprints.overlayFileCount > 0
+      const mergedRulesSource = rulesResult?.source?.status === 'read' && (hasBlueprintOverlay || hasActiveOverlayWarning)
         ? {
           ...rulesResult.source,
-          file: `${String(rulesResult.source.file ?? '规则.json')} + ${blueprintRulesSource.file}`,
+          ...(hasActiveOverlayWarning ? { status: 'warning' } : {}),
+          file: hasBlueprintOverlay
+            ? `${String(rulesResult.source.file ?? '规则.json')} + ${blueprintRulesSource.file}`
+            : String(rulesResult.source.file ?? '规则.json'),
           reason: `${rulesResult.source.reason ? `${rulesResult.source.reason}；` : ''}${blueprintRulesSource.reason}`,
         }
-        : (rulesResult?.source ?? blueprintRulesSource)
+        : rulesResult?.source?.status === 'error' && hasBlueprintOverlay
+          ? {
+            ...rulesResult.source,
+            status: 'warning',
+            file: `${String(rulesResult.source.file ?? '规则.json')} + ${blueprintRulesSource.file}`,
+            reason: `${rulesResult.source.reason ? `${rulesResult.source.reason}；` : ''}${blueprintRulesSource.reason}`,
+          }
+          : hasBlueprintOverlay && (!rulesResult?.source || rulesResult.source.status === 'missing')
+            ? blueprintRulesSource
+            : (rulesResult?.source ?? blueprintRulesSource)
       const mergedRulesWarnings = [
         ...(rulesResult?.warnings ?? []),
         ...loadedBlueprints.warnings,
@@ -1106,6 +1139,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         ...(compositeNote ? { compositeNote } : {}),
         ...(historyNote ? { historyNote } : {}),
         canonicalInput: finalCanonicalInput,
+        ...(blueprintOverlay ? { blueprintOverlay } : {}),
       }
       return rememberRoot(result, root, args)
     },

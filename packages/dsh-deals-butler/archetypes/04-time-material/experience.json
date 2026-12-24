@@ -2,8 +2,8 @@
   "archetypeId": "time-material",
   "clauseRules": [
     { "id": "tm.removeFreeCap", "label": "去除免费封顶与无偿加班承诺", "severity": "danger", "when": { "op": "eq", "metric": "overtimeCappedFree", "value": true }, "negotiationScript": "超出基准人月与法定工时须按实结算或另签增补单" },
-    { "id": "tm.monthlyTimesheet", "label": "按月确认工时并触发开票回款", "severity": "warn", "when": { "op": "gt", "metric": "billingCycleDays", "value": 90 }, "negotiationScript": "月末 5 日内未提异议视为确认工时并即时开票" },
-    { "id": "tm.handoverBuffer", "label": "离场替换缓冲与交接期计费", "severity": "warn", "when": { "op": "gte", "metric": "idleRateBps", "value": 1000 }, "negotiationScript": "人员变更须提前 15 天书面通知并计收交接重叠期" }
+    { "id": "tm.monthlyTimesheet", "label": "按月确认工时并触发开票回款", "severity": "danger", "when": { "op": "gt", "metric": "billingCycleDays", "value": 60 }, "negotiationScript": "月末 5 日内未提异议视为确认工时并即时开票" },
+    { "id": "tm.handoverBuffer", "label": "离场替换缓冲与交接期计费", "severity": "warn", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "人员变更须提前 15 天书面通知并计收交接重叠期" }
   ],
   "clarificationCards": [
     { "field": "overtimeCappedFree", "question": "合同里有没有写「含加班费」或「总工时封顶不另计费」？", "options": ["明确按实计费", "有封顶/免费加班", "待核对合同原文"], "missingImpact": "漏看该条款会把人月单子偷偷变成固定总价亏损单" },

@@ -6,8 +6,7 @@
   ],
   "thresholds": {
     "floorMarginBps": 1500,
-    "targetMarginBps": 2500,
-    "defaultFundingDays": 60
+    "targetMarginBps": 2500
   },
   "parameterCatalog": [
     { "key": "grossRevenueCents", "label": "预计含税收入", "unit": "分", "sourceKind": "deal-fact", "why": "收益上限测算基准" },
@@ -15,7 +14,7 @@
     { "key": "hasCriticalCostUnknown", "label": "是否缺失关键成本/账期", "unit": "布尔", "sourceKind": "deal-fact", "why": "为真时锁定「待核实」禁止冒进" },
     { "key": "floorMarginBps", "label": "毛利率底线", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "15.00%", "thresholdField": "floorMarginBps", "why": "由公司口径供给" },
     { "key": "targetMarginBps", "label": "毛利率目标", "unit": "基点", "sourceKind": "company-threshold", "defaultValue": "25.00%", "thresholdField": "targetMarginBps", "why": "由公司口径供给" },
-    { "key": "defaultFundingDays", "label": "默认垫资参考天数", "unit": "天", "sourceKind": "company-threshold", "defaultValue": "60 天", "thresholdField": "defaultFundingDays", "why": "账期未知时的参考展示值（不伪造已核实结论）" }
+    { "key": "knownFundingDays", "label": "已知垫资天数", "unit": "天", "sourceKind": "deal-fact", "why": "账期未知时传 null 并锁定待核实，不以默认值伪造已核实资金成本" }
   ],
   "costAdjusters": []
 }

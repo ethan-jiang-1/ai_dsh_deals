@@ -11,10 +11,13 @@
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
+| [6+1 类生意显性化 Phase 2：DSH 原生扩展服务、`/deal` 命令弹窗、点选确认卡与 L4 实证](2026-12-24-archetype-phase-2-dsh-native-extension.md) | Feature | 待落地 | 现在做 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
+当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
 
 ## 最近归档
+
+- [单一内核蓝图叠加与全出口同口径收口（零假阈值与 8 KiB 原子降级）](../_archived/settled_issues/2026-12-24-single-owner-blueprint-overlay-across-exits.md) — 已结；`evaluateDealEconomics`/`quote-core.ts` 原生消费可选叠加层并删第二套 verdict switch、原子 8 KiB `blueprintOverlay`、打通画布/回放/`composite`/`deals_quote`/首页晨报/`QuoteSandboxPanel`/成本条与 `01-fixed-delivery` 来源、接通 4 条警戒线并移除死阈值 `defaultFundingDays`、对齐 7 处 `experience.json`（零改 `presets/deals.patch.yml`；独立对抗审计 0 P0 / 5 P1 / 4 P2 全部先红后绿修复），详见 [Agent Note](../../notes/implemented/architecture/2026-12-24-single-owner-blueprint-overlay-across-exits.md)
 
 - [6 类生意显性化 Phase 1：文件系统知识地图、闭集定制内核、动态 Skill 与配置工作台](../_archived/settled_issues/2026-12-23-explicit-archetype-blueprints-phase-1.md) — 已结；随包 `archetypes/`（7 目录 + `MAP.md` + schema + 零漂移样例）、薄执行核 `declarative-eval.ts`/`blueprint-loader.ts` + `ledgerSignature`、只读 `deals_archetypes` + 可选阈值注入、`ArchetypeSkillProvider`（`opaque` 内联 ≤ 6 KiB、仅落 `deals` 私有层）、Host `snapshot.archetypes` 投影与 `deals-config-hub` Tab 3 双视角工作台，零改 `presets/deals.patch.yml`；独立只读对抗审计检出 0 P0 / 6 P1 / 3 组 P2 全部先红后绿修复，详见 [Agent Note](../../notes/implemented/architecture/2026-12-23-explicit-archetype-blueprints-phase-1.md)
 

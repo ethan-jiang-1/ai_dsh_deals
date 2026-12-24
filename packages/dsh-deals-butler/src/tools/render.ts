@@ -557,6 +557,11 @@ function optionalScalar(value: unknown): string {
 
 export function formatDealClauseZh(clause: { key: string; params?: Readonly<Record<string, string | number>> }): string {
   const p = clause.params ?? {}
+  if (p.customOverride === 1 && typeof p.label === 'string' && p.label.trim() !== '') {
+    return typeof p.demand === 'string' && p.demand.trim() !== ''
+      ? `${p.label.trim()}（${p.demand.trim()}）`
+      : p.label.trim()
+  }
   if (clause.key.startsWith('fixed.') && typeof p.label === 'string' && typeof p.demand === 'string') {
     return `${p.label}（${p.demand}）`
   }

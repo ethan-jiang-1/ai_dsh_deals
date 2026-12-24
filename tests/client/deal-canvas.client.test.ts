@@ -8,7 +8,10 @@ import { evaluateDealEconomics, type DealAnalyzeInput } from '../../packages/dsh
 import { serializeBoundedCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import { en, zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
 import { flattenLocale } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
-import { buildSendToChatText } from '../../packages/dsh-deals-butler/src/client/deal-canvas-view.ts'
+import { buildSendToChatText, formatClauseLocalized } from '../../packages/dsh-deals-butler/src/client/deal-canvas-view.ts'
+import { computeCostBreakdownBars } from '../../packages/dsh-deals-butler/src/client/cockpit-seams.ts'
+import { evaluateSingleQuote } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
+import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
 import { BOSS_BANNED_JARGON } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
 
 const require = createRequire(import.meta.url)
@@ -657,4 +660,161 @@ test('BUG-285: canvasKpiUnknownCount includes truncated.unknowns matching unknow
   const truncHtml = renderToStaticMarkup(React.createElement(DealCanvasPanel, { t: tZh, meta: truncMeta, density: 'full' }))
   assert.match(truncHtml, /待核实 \(5\)/)
   assert.match(truncHtml, /待核实缺口<\/span><strong[^>]*>5<\/strong>/, 'KPI unknown count must include truncated.unknowns (1+4=5)')
+})
+
+test('DealCanvasPanel applies blueprintOverlay to KPI, clauses, and 2D matrix, and serializeBoundedCanvasMeta drops input+overlay atomically over 8 KiB', async () => {
+  const { createDealCanvasComponents } = await import('../../packages/dsh-deals-butler/src/client/deal-canvas-view.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const { MAX_CANVAS_META_BYTES } = await import('../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts')
+  const ui = createUiPrimitives(React)
+  const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
+  const flatZh = flattenLocale(zh)
+  const tZh = (k: string) => flatZh[k] ?? k
+  const flatEn = flattenLocale(en)
+  const tEn = (k: string) => flatEn[k] ?? k
+
+  const overlay = {
+    alertThresholds: { cashTrapAlertDays: 200 },
+    costAdjusters: [
+      { id: 'channel-fee', label: '渠道服务费', kind: 'cost' as const, basis: 'revExVat' as const, rateBps: 250, enabled: true, origin: 'company-config' as const },
+    ],
+    customClauses: [
+      {
+        id: 'med.dealerAuth',
+        label: '原厂经销授权核验',
+        severity: 'danger' as const,
+        when: { op: 'eq' as const, metric: 'always', value: true },
+        negotiationScript: '未取得授权书不得发货',
+        enabled: true,
+        origin: 'company-config' as const,
+      },
+    ],
+  }
+  const tradeWithOverlay: DealAnalyzeInput = {
+    ...TRADE_INPUT,
+    tradeEpc: { ...TRADE_INPUT.tradeEpc!, floorNetMarginBps: 400 },
+  }
+  const evaluated = (evaluateDealEconomics as (i: DealAnalyzeInput, p?: Record<string, number>, o?: unknown) => ReturnType<typeof evaluateDealEconomics>)(
+    tradeWithOverlay,
+    {},
+    overlay,
+  )
+  const meta = (serializeBoundedCanvasMeta as (params: Record<string, unknown>) => ReturnType<typeof serializeBoundedCanvasMeta>)({
+    callId: 'call_ovr_1',
+    asOf: '2026-12-21',
+    ledgerSignature: '0123456789abcdef',
+    dataDir: '/tmp/deals',
+    evidenceRouteCompatible: true,
+    input: tradeWithOverlay,
+    evaluated,
+    blueprintOverlay: overlay,
+  })
+  assert.ok((meta as { blueprintOverlay?: unknown }).blueprintOverlay, 'meta must carry blueprintOverlay when customized')
+
+  const htmlZh = renderToStaticMarkup(React.createElement(DealCanvasPanel, { t: tZh, meta, density: 'full' }))
+  assert.match(htmlZh, /不能接/)
+  assert.match(htmlZh, /原厂经销授权核验（未取得授权书不得发货）/)
+  assert.doesNotMatch(htmlZh, /canvasClause\.med\.dealerAuth/)
+  assert.match(htmlZh, /渠道服务费/)
+
+  const htmlEn = renderToStaticMarkup(React.createElement(DealCanvasPanel, { t: tEn, meta, density: 'full' }))
+  assert.match(htmlEn, /原厂经销授权核验: 未取得授权书不得发货/)
+  assert.doesNotMatch(htmlEn, /canvasClause\.med\.dealerAuth/)
+
+  // 2D sensitivity matrix at 240d/0% rebate must also reflect the 250 bps cost adjuster (strictly lower than naked evaluateDealEconomics)
+  const bareAt240 = evaluateDealEconomics(tradeWithOverlay, { customerPayDays: 240, rebateRateBps: 0 })
+  const ovrAt240 = (evaluateDealEconomics as (i: DealAnalyzeInput, p?: Record<string, number>, o?: unknown) => ReturnType<typeof evaluateDealEconomics>)(
+    tradeWithOverlay,
+    { customerPayDays: 240, rebateRateBps: 0 },
+    overlay,
+  )
+  const barePct = `${(Number(bareAt240.primaryMetric.valueBps) / 100).toFixed(2)}%`
+  const ovrPct = `${(Number(ovrAt240.primaryMetric.valueBps) / 100).toFixed(2)}%`
+  assert.notEqual(ovrPct, barePct)
+  assert.ok(htmlZh.includes(ovrPct), `sensitivity matrix missing overlaid value ${ovrPct}`)
+  assert.equal(htmlZh.includes(`>${barePct}<`), false, `sensitivity matrix leaked bare un-overlaid value ${barePct}`)
+
+  // Atomic drop over 8 KiB budget: pad customClauses so input + overlay exceeds 8192 bytes
+  const bigClauses = Array.from({ length: 45 }, (_, idx) => ({
+    id: `custom.rule-${idx}`,
+    label: `长条款标签${'规'.repeat(24)}-${idx}`,
+    severity: 'warn' as const,
+    when: { op: 'eq' as const, metric: 'always', value: true },
+    negotiationScript: `必须书面落实长条款内容${'款'.repeat(40)}-${idx}`,
+    enabled: true,
+    origin: 'company-config' as const,
+  }))
+  const bigOverlay = { ...overlay, customClauses: bigClauses }
+  const bigMeta = (serializeBoundedCanvasMeta as (params: Record<string, unknown>) => ReturnType<typeof serializeBoundedCanvasMeta>)({
+    callId: 'call_ovr_big',
+    asOf: '2026-12-21',
+    ledgerSignature: '0123456789abcdef',
+    dataDir: '/tmp/deals',
+    evidenceRouteCompatible: true,
+    input: tradeWithOverlay,
+    evaluated,
+    blueprintOverlay: bigOverlay,
+  })
+  assert.ok(Buffer.byteLength(JSON.stringify(bigMeta), 'utf8') <= MAX_CANVAS_META_BYTES)
+  assert.equal(bigMeta.truncated?.input, true)
+  assert.equal(bigMeta.input, undefined, 'oversized meta must drop input')
+  assert.equal((bigMeta as { blueprintOverlay?: unknown }).blueprintOverlay, undefined, 'oversized meta must drop blueprintOverlay atomically with input')
+})
+
+test('Audit P1-2 & P2-2: computeCostBreakdownBars conserves adjuster costs/credits and formatClauseLocalized handles fixed.* custom & overridden built-in clauses', () => {
+  const cleanInput = {
+    quoteAmountCents: 1_000_000_000,
+    vatRateBps: 600,
+    directCostCents: 300_000_000,
+    personDaysHundredths: 100_000,
+    dayRateCents: 150_000,
+    warrantyYears: 1,
+    warrantyRateBps: 100,
+    avgFundedCents: 100_000_000,
+    annualCapitalRateBps: 600,
+    fundingDays: 60,
+    surchargeRateBps: 1200,
+    advanceRatioBps: 4000,
+    scopeDefined: true,
+    plannedDurationDays: 90,
+  }
+  const costEval = evaluateSingleQuote(cleanInput, DEFAULT_RULES.quote, [
+    { id: 'ch', label: '渠道费', kind: 'cost', basis: 'revExVat', rateBps: 1000, enabled: true },
+  ])
+  const costBars = computeCostBreakdownBars(costEval)
+  const costSumCents = costBars.reduce((acc, s) => acc + s.cents, 0n)
+  const costSumPct = costBars.reduce((acc, s) => acc + s.pctTenths, 0)
+  assert.equal(costSumCents, costEval.costs.revenueExVatCents, 'cost bars must conserve revenueExVatCents with cost adjuster')
+  assert.ok(costSumPct >= 998 && costSumPct <= 1002, `cost bars pctTenths sum=${costSumPct} must be ~1000`)
+
+  const creditEval = evaluateSingleQuote(cleanInput, DEFAULT_RULES.quote, [
+    { id: 'cr', label: '补贴', kind: 'credit', basis: 'revExVat', rateBps: 1000, enabled: true },
+  ])
+  const creditBars = computeCostBreakdownBars(creditEval)
+  const creditSumCents = creditBars.reduce((acc, s) => acc + s.cents, 0n)
+  const creditPosPct = creditBars.filter((s) => s.cents > 0n && s.tone !== 'loss').reduce((acc, s) => acc + s.pctTenths, 0)
+  assert.equal(creditSumCents, creditEval.costs.revenueExVatCents, 'cost bars must conserve revenueExVatCents with credit adjuster')
+  assert.ok(creditPosPct <= 1002, `credit bars positive width sum=${creditPosPct} must not overflow 100% track`)
+
+  const flatEn = flattenLocale(en)
+  const tEn = (k: string) => flatEn[k] ?? k
+  const flatZh = flattenLocale(zh)
+  const tZh = (k: string) => flatZh[k] ?? k
+  const fixedCustomEn = formatClauseLocalized(
+    { key: 'fixed.execApproval', severity: 'danger', params: { label: 'Exec signoff', demand: 'VP signature required', customOverride: 1 } },
+    tEn,
+  )
+  assert.equal(fixedCustomEn, 'Exec signoff: VP signature required')
+  assert.doesNotMatch(fixedCustomEn, /canvasClause\.fixed\.execApproval/)
+
+  const overriddenEn = formatClauseLocalized(
+    { key: 'trade.priceFloor', severity: 'danger', params: { label: 'Min margin rule', demand: 'Need GM approval below 12%', customOverride: 1 } },
+    tEn,
+  )
+  assert.equal(overriddenEn, 'Min margin rule: Need GM approval below 12%')
+  const overriddenZh = formatClauseLocalized(
+    { key: 'trade.priceFloor', severity: 'danger', params: { label: '公司特批底价', demand: '低于 12% 须特批', customOverride: 1 } },
+    tZh,
+  )
+  assert.equal(overriddenZh, '公司特批底价（低于 12% 须特批）')
 })

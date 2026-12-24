@@ -6,19 +6,40 @@
  * Strictly zero `node:*` imports, zero `eval`, zero floating money, zero `any`.
  */
 import {
+  KERNEL_ALERT_DEFAULTS,
   evaluateDealEconomics,
-  finalizeDealEvaluation,
-  type BreakdownItem,
-  type CashflowMilestone,
+  evaluatePredicate,
+  type AdjusterBasis,
+  type AdjusterDelta,
+  type ClausePredicate,
+  type DealAlertThresholds,
   type DealAnalyzeInput,
   type DealArchetypeId,
-  type DealClause,
+  type DealBlueprintOverlay,
+  type DealBlueprintOverlayItem,
   type DealEvaluationResult,
   type DealLeverPatch,
   type DealVerdict,
+  type DeclarativeClauseRule,
+  type DeclarativeCostAdjuster,
+  type LeafArchetypeId,
   type MilestoneMfgInput,
+  type PredicateOp,
 } from './deal-economics-core.ts'
-import { marginBpsBig, mulDivRoundBig } from './deal-finance-core.ts'
+
+export {
+  KERNEL_ALERT_DEFAULTS,
+  evaluatePredicate,
+  type AdjusterBasis,
+  type AdjusterDelta,
+  type ClausePredicate,
+  type DealAlertThresholds,
+  type DealBlueprintOverlay,
+  type DealBlueprintOverlayItem,
+  type DeclarativeClauseRule,
+  type DeclarativeCostAdjuster,
+  type PredicateOp,
+}
 
 export const ARCHETYPE_DIR_SLUGS: Readonly<Record<DealArchetypeId, string>> = Object.freeze({
   'fixed-delivery': '01-fixed-delivery',
@@ -46,48 +67,6 @@ export type WorkflowExecutorKind =
   | 'host-pipeline'
   | 'dsh-workflow'
   | 'schedule-template'
-
-export type AdjusterBasis =
-  | 'revExVat'
-  | 'quoteGross'
-  | 'directCost'
-  | 'bomExVat'
-  | 'fixedCents'
-
-export type PredicateOp = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'and' | 'or'
-
-export type ClausePredicate =
-  | {
-    readonly op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq'
-    readonly metric: string
-    readonly value: number | boolean | string
-  }
-  | {
-    readonly op: 'and' | 'or'
-    readonly items: readonly ClausePredicate[]
-  }
-
-export interface DeclarativeCostAdjuster {
-  readonly id: string
-  readonly label: string
-  readonly kind: 'cost' | 'credit'
-  readonly basis: AdjusterBasis
-  readonly rateBps?: number
-  readonly fixedCents?: number
-  readonly enabled: boolean
-  readonly note?: string
-  readonly origin: 'builtin' | 'company-config'
-}
-
-export interface DeclarativeClauseRule {
-  readonly id: string
-  readonly label: string
-  readonly severity: 'danger' | 'warn' | 'info'
-  readonly when: ClausePredicate
-  readonly negotiationScript: string
-  readonly enabled: boolean
-  readonly origin: 'builtin' | 'company-config'
-}
 
 export interface FormulaStepSpec {
   readonly order: number
@@ -171,7 +150,7 @@ export const ARCHETYPE_THRESHOLD_LIMITS: Readonly<Record<DealArchetypeId, Readon
     peakCashCapCents: { min: 0, max: 100_000_000_000_000, unit: 'cents', labelZh: '峰值垫资上限', labelEn: 'Peak cash cap', lowerIsBetter: true },
     cashTrapAlertDays: { min: 0, max: 3650, unit: 'days', labelZh: '账期差预警', labelEn: 'Cash gap alert', lowerIsBetter: true },
     logisticsVatRateBps: { min: 0, max: 5000, unit: 'bps', labelZh: '物流默认税率', labelEn: 'Default logistics VAT' },
-    retentionExtraDays: { min: 0, max: 3650, unit: 'days', labelZh: '质保金额外账期', labelEn: 'Retention extra days', lowerIsBetter: true },
+    retentionExtraDays: { min: 0, max: 730, unit: 'days', labelZh: '质保金额外账期', labelEn: 'Retention extra days', lowerIsBetter: true },
   }),
   'recurring-saas': Object.freeze<Record<string, ThresholdRange>>({
     maxPaybackMonthsTenths: { min: 1, max: 600, unit: 'tenths-month', labelZh: '回本周期上限', labelEn: 'Max payback months', lowerIsBetter: true },
@@ -197,7 +176,6 @@ export const ARCHETYPE_THRESHOLD_LIMITS: Readonly<Record<DealArchetypeId, Readon
   'general-fallback': Object.freeze<Record<string, ThresholdRange>>({
     floorMarginBps: { min: -10000, max: 10000, unit: 'bps', labelZh: '毛利率底线', labelEn: 'Floor margin' },
     targetMarginBps: { min: -10000, max: 10000, unit: 'bps', labelZh: '毛利率目标', labelEn: 'Target margin' },
-    defaultFundingDays: { min: 0, max: 730, unit: 'days', labelZh: '默认垫资参考天数', labelEn: 'Default funding days' },
   }),
 })
 
@@ -233,6 +211,8 @@ export interface DealArchetypeBlueprintRecord {
   readonly pitfalls: readonly string[]
   readonly defaultWorkflowIds: readonly string[]
   readonly attachedWorkflowIds: readonly string[]
+  readonly overlayFileCount?: number
+  readonly overlayWarningCount?: number
   readonly skillMarkdown: string
   readonly examples: readonly ExampleDealSpec[]
 }
@@ -276,19 +256,13 @@ export interface ArchetypeProjection {
   readonly overlayFileCount: number
 }
 
-export interface AdjusterDelta {
-  readonly id: string
-  readonly label: string
-  readonly kind: 'cost' | 'credit'
-  readonly amountCents: bigint
-}
-
 export interface BlueprintEvalOutcome {
   readonly result: DealEvaluationResult
   readonly appliedThresholds: Readonly<Record<string, number>>
   readonly adjusterDeltas: readonly AdjusterDelta[]
   readonly activeCustomClauses: readonly DeclarativeClauseRule[]
   readonly disabledClauseIds: readonly string[]
+  readonly overlay?: DealBlueprintOverlay
 }
 
 export interface ArchetypeOverrideFiles {
@@ -454,27 +428,6 @@ export function validateClauseRule(
     : label
   const enabled = raw.enabled === undefined ? true : raw.enabled
   return { value: { id, label, severity, when, negotiationScript, enabled, origin } }
-}
-
-export function evaluatePredicate(
-  predicate: ClausePredicate,
-  metrics: ReadonlyMap<string, number | boolean | string>,
-): boolean {
-  if ('items' in predicate) {
-    return predicate.op === 'and'
-      ? predicate.items.every((item) => evaluatePredicate(item, metrics))
-      : predicate.items.some((item) => evaluatePredicate(item, metrics))
-  }
-  if (predicate.metric === 'always') return predicate.value === true
-  if (!metrics.has(predicate.metric)) return false
-  const actual = metrics.get(predicate.metric)
-  const expected = predicate.value
-  if (predicate.op === 'eq') return actual === expected
-  if (typeof actual !== 'number' || typeof expected !== 'number') return false
-  if (predicate.op === 'gt') return actual > expected
-  if (predicate.op === 'gte') return actual >= expected
-  if (predicate.op === 'lt') return actual < expected
-  return actual <= expected
 }
 
 function resolveThreshold(
@@ -673,86 +626,80 @@ export function applyBlueprintThresholdsToInput(
   return input
 }
 
-function grossRevenueOf(input: DealAnalyzeInput): bigint {
-  if (input.fixedDelivery) return BigInt(input.fixedDelivery.quoteInput.quoteAmountCents)
-  if (input.tradeEpc) return BigInt(input.tradeEpc.quoteAmountCents)
-  if (input.timeMaterial) {
-    return input.timeMaterial.roles.reduce(
-      (sum, r) => sum + BigInt(r.count) * BigInt(r.months) * BigInt(r.monthlyRateCents),
-      0n,
-    )
+function extractSingleOverlayItem(
+  bp: DealArchetypeBlueprintRecord,
+): DealBlueprintOverlayItem | undefined {
+  const th = bp.thresholds
+  const alertThresholds: {
+    cashTrapAlertDays?: number
+    discountAlertBps?: number
+    billingAlertDays?: number
+    scrapAlertBps?: number
+  } = {}
+  if (bp.id === 'trade-epc' && Object.hasOwn(th, 'cashTrapAlertDays') && th.cashTrapAlertDays !== KERNEL_ALERT_DEFAULTS.cashTrapAlertDays) {
+    alertThresholds.cashTrapAlertDays = th.cashTrapAlertDays
   }
-  if (input.milestoneMfg) return BigInt(input.milestoneMfg.orderQty) * BigInt(input.milestoneMfg.unitPriceCents)
-  if (input.generalFallback) return BigInt(input.generalFallback.grossRevenueCents)
-  if (input.recurringSaas) {
-    return mulDivRoundBig(
-      BigInt(input.recurringSaas.seats) * BigInt(input.recurringSaas.listAnnualPriceCents),
-      BigInt(10000 - input.recurringSaas.discountBps),
-      10000n,
-    )
+  if (bp.id === 'recurring-saas' && Object.hasOwn(th, 'discountAlertBps') && th.discountAlertBps !== KERNEL_ALERT_DEFAULTS.discountAlertBps) {
+    alertThresholds.discountAlertBps = th.discountAlertBps
   }
-  return 0n
-}
-
-function directCostBasisOf(input: DealAnalyzeInput, evaluated: DealEvaluationResult): bigint | null {
-  if (input.fixedDelivery) return BigInt(input.fixedDelivery.quoteInput.directCostCents)
-  if (input.tradeEpc) {
-    return evaluated.tradeEpc ? evaluated.tradeEpc.bomExVatCents : BigInt(input.tradeEpc.bomCostCents)
+  if (bp.id === 'time-material' && Object.hasOwn(th, 'billingAlertDays') && th.billingAlertDays !== KERNEL_ALERT_DEFAULTS.billingAlertDays) {
+    alertThresholds.billingAlertDays = th.billingAlertDays
   }
-  if (input.timeMaterial) {
-    return evaluated.timeMaterial ? evaluated.timeMaterial.directPayrollCents : null
+  if (bp.id === 'milestone-mfg' && Object.hasOwn(th, 'scrapAlertBps') && th.scrapAlertBps !== KERNEL_ALERT_DEFAULTS.scrapAlertBps) {
+    alertThresholds.scrapAlertBps = th.scrapAlertBps
   }
-  if (input.milestoneMfg) {
-    return evaluated.milestoneMfg
-      ? evaluated.milestoneMfg.effUnitCostCents * BigInt(input.milestoneMfg.orderQty)
-      : null
+  const hasAlerts = Object.keys(alertThresholds).length > 0
+  const enabledAdjusters = bp.costAdjusters.filter((a) => a.enabled)
+  const disabledIds = bp.disabledClauseIds
+  const disabledSet = new Set(disabledIds)
+  const customClauses = bp.clauseRules.filter((c) => c.origin === 'company-config' && c.enabled && !disabledSet.has(c.id))
+  if (!hasAlerts && enabledAdjusters.length === 0 && disabledIds.length === 0 && customClauses.length === 0) {
+    return undefined
   }
-  return evaluated.revExVatCents - evaluated.netProfitCents
-}
-
-function buildMetricsMap(input: DealAnalyzeInput, evaluated: DealEvaluationResult): Map<string, number | boolean | string> {
-  const m = new Map<string, number | boolean | string>()
-  m.set('always', true)
-  if (evaluated.primaryMetric.valueBps !== null) {
-    m.set('marginBps', Number(evaluated.primaryMetric.valueBps))
+  return {
+    ...(hasAlerts ? { alertThresholds } : {}),
+    ...(enabledAdjusters.length > 0 ? { costAdjusters: enabledAdjusters } : {}),
+    ...(customClauses.length > 0 ? { customClauses } : {}),
+    ...(disabledIds.length > 0 ? { disabledClauseIds: [...disabledIds] } : {}),
   }
-  if (input.fixedDelivery) {
-    const q = input.fixedDelivery.quoteInput
-    m.set('advanceRatioBps', q.advanceRatioBps)
-    m.set('warrantyYears', q.warrantyYears)
-    m.set('fundingDays', q.fundingDays)
-    if (q.scopeDefined !== null && q.scopeDefined !== undefined) m.set('scopeDefined', q.scopeDefined)
-    if (q.plannedDurationDays !== undefined) m.set('plannedDurationDays', q.plannedDurationDays)
-  }
-  if (evaluated.tradeEpc) {
-    m.set('cashTrapDays', evaluated.tradeEpc.cashTrapDays)
-    m.set('rebateLocked', input.tradeEpc?.rebateLocked ?? false)
-  }
-  if (evaluated.recurringSaas && input.recurringSaas) {
-    m.set('discountBps', input.recurringSaas.discountBps)
-    m.set('renewalLocked', input.recurringSaas.renewalLocked)
-    m.set('contractYears', input.recurringSaas.contractYears)
-  }
-  if (evaluated.timeMaterial && input.timeMaterial) {
-    m.set('billingCycleDays', input.timeMaterial.billingCycleDays)
-    m.set('overtimeCappedFree', input.timeMaterial.overtimeCappedFree)
-    m.set('idleRateBps', input.timeMaterial.idleRateBps)
-  }
-  if (evaluated.milestoneMfg && input.milestoneMfg) {
-    m.set('scrapRateBps', input.milestoneMfg.scrapRateBps)
-    m.set('moqBindingClause', input.milestoneMfg.moqBindingClause)
-  }
-  if (evaluated.composite) {
-    m.set('hasUnlockedSubPackages', evaluated.composite.hasUnlockedSubPackages)
-    m.set('hasLossLeader', evaluated.composite.hasLossLeader)
-  }
-  return m
 }
 
 /**
- * Evaluate a deal through a merged blueprint. When no custom adjusters, custom
- * clauses, disabled clauses, or Layer 1 threshold overrides are active, the
- * exact `evaluateDealEconomics()` result is returned untouched (0-cent parity).
+ * Extract the minimal pure-data overlay for `evaluateDealEconomics(input, patch, overlay)`.
+ * Returns `undefined` when the blueprint has zero active alert overrides,
+ * cost adjusters, custom clauses, disabled clauses, or composite child overlays.
+ */
+export function extractBlueprintOverlay(
+  blueprint: DealArchetypeBlueprintRecord,
+  blueprintById?: ReadonlyMap<DealArchetypeId, DealArchetypeBlueprintRecord>,
+  input?: DealAnalyzeInput,
+): DealBlueprintOverlay | undefined {
+  const base = extractSingleOverlayItem(blueprint)
+  let childOverlays: Partial<Record<LeafArchetypeId, DealBlueprintOverlayItem>> | undefined
+  if (blueprint.id === 'composite' && blueprintById) {
+    const allowedIds = input?.composite?.subPackages
+      ? new Set<LeafArchetypeId>(input.composite.subPackages.map((sp) => sp.archetypeId))
+      : undefined
+    for (const [id, childBp] of blueprintById.entries()) {
+      if (id === 'composite') continue
+      if (allowedIds && !allowedIds.has(id)) continue
+      const item = extractSingleOverlayItem(childBp)
+      if (!item) continue
+      if (!childOverlays) childOverlays = {}
+      childOverlays[id] = item
+    }
+  }
+  if (!base && !childOverlays) return undefined
+  return {
+    ...(base ?? {}),
+    ...(childOverlays ? { childOverlays } : {}),
+  }
+}
+
+/**
+ * Single-owner blueprint evaluator: hydrates thresholds into `input`, extracts
+ * the minimal `DealBlueprintOverlay`, and delegates strictly to
+ * `evaluateDealEconomics(effectiveInput, patch, overlay)`.
  */
 export function evaluateDealWithBlueprint(
   input: DealAnalyzeInput,
@@ -761,241 +708,43 @@ export function evaluateDealWithBlueprint(
   options: {
     readonly respectInputThresholds?: boolean
     readonly explicitThresholdKeys?: ReadonlySet<string>
+    readonly blueprintById?: ReadonlyMap<DealArchetypeId, DealArchetypeBlueprintRecord>
+    readonly explicitSubKeys?: ReadonlyMap<number, ReadonlySet<string>>
   } = {},
 ): BlueprintEvalOutcome {
-  const effectiveInput = applyBlueprintThresholdsToInput(input, blueprint, options)
-  const raw = evaluateDealEconomics(effectiveInput, patch)
-  const enabledAdjusters = blueprint.costAdjusters.filter((a) => a.enabled)
-  const disabledSet = new Set(blueprint.disabledClauseIds)
-  const customClauses = blueprint.clauseRules.filter((c) => c.origin === 'company-config' && c.enabled && !disabledSet.has(c.id))
+  const topHydrated = applyBlueprintThresholdsToInput(input, blueprint, options)
+  const effectiveInput = topHydrated.archetypeId === 'composite' && options.blueprintById
+    ? hydrateCompositeSubPackageThresholds(topHydrated, options.blueprintById, options.explicitSubKeys)
+    : topHydrated
+  const overlay = extractBlueprintOverlay(blueprint, options.blueprintById, effectiveInput)
+  const result = evaluateDealEconomics(effectiveInput, patch, overlay)
 
-  if (enabledAdjusters.length === 0 && disabledSet.size === 0 && customClauses.length === 0) {
-    return {
-      result: raw,
-      appliedThresholds: blueprint.thresholds,
-      adjusterDeltas: [],
-      activeCustomClauses: [],
-      disabledClauseIds: [],
-    }
-  }
-
-  const grossRev = grossRevenueOf(effectiveInput)
-  const directBasis = directCostBasisOf(effectiveInput, raw)
-  const bomExVat = raw.tradeEpc ? raw.tradeEpc.bomExVatCents : directBasis
+  const enabledAdjusterMap = new Map((overlay?.costAdjusters ?? []).map((a) => [a.id, a]))
   const adjusterDeltas: AdjusterDelta[] = []
-  let totalAdjusterCost = 0n
-
-  for (const adj of enabledAdjusters) {
-    let magnitude = 0n
-    if (adj.basis === 'fixedCents') {
-      if (adj.fixedCents === undefined) continue
-      magnitude = BigInt(adj.fixedCents)
-    } else {
-      if (adj.rateBps === undefined) continue
-      const basisCents = adj.basis === 'revExVat'
-        ? raw.revExVatCents
-        : adj.basis === 'quoteGross'
-          ? grossRev
-          : adj.basis === 'bomExVat'
-            ? bomExVat
-            : directBasis
-      if (basisCents === null) continue
-      magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps), 10000n)
-    }
-    const signedCost = adj.kind === 'credit' ? -magnitude : magnitude
-    totalAdjusterCost += signedCost
-    adjusterDeltas.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signedCost })
+  for (const item of result.breakdown) {
+    if (!item.key.startsWith('adj:')) continue
+    const adjId = item.key.slice(4)
+    const spec = enabledAdjusterMap.get(adjId)
+    if (!spec) continue
+    const amountCents = input.archetypeId === 'composite' ? -item.amountCents : item.amountCents
+    adjusterDeltas.push({
+      id: spec.id,
+      label: spec.label,
+      kind: spec.kind,
+      amountCents,
+    })
   }
-
-  const nextProfit = raw.netProfitCents - totalAdjusterCost
-  const nextMarginBps = marginBpsBig(nextProfit, raw.revExVatCents)
-  const nextBreakdown: BreakdownItem[] = raw.breakdown.map((b) => ({ ...b }))
-  let nextComposite = raw.composite ? { ...raw.composite } : undefined
-
-  if (input.archetypeId === 'composite' && nextComposite && adjusterDeltas.length > 0) {
-    for (const d of adjusterDeltas) {
-      nextBreakdown.push({
-        key: `adj:${d.id}`,
-        label: d.label,
-        amountCents: -d.amountCents,
-        shareBps: marginBpsBig(-d.amountCents, nextComposite.nominalRevExVatCents),
-        tone: d.amountCents > 0n ? 'warn' : 'success',
-        locked: true,
-      })
-    }
-    const nextNomProfit = nextComposite.nominalProfitCents - totalAdjusterCost
-    const nextLockedProfit = nextComposite.lockedProfitCents - totalAdjusterCost
-    nextComposite = {
-      ...nextComposite,
-      nominalProfitCents: nextNomProfit,
-      lockedProfitCents: nextLockedProfit,
-      nominalMarginBps: marginBpsBig(nextNomProfit, nextComposite.nominalRevExVatCents),
-      lockedMarginBps: marginBpsBig(nextLockedProfit, nextComposite.lockedRevExVatCents),
-    }
-  } else if (nextBreakdown.length > 0 && adjusterDeltas.length > 0) {
-    const lastIdx = nextBreakdown.length - 1
-    const profitItem = nextBreakdown[lastIdx]
-    const updatedProfitItem: BreakdownItem = {
-      ...profitItem,
-      amountCents: profitItem.amountCents - totalAdjusterCost,
-      shareBps: marginBpsBig(profitItem.amountCents - totalAdjusterCost, raw.revExVatCents),
-    }
-    const injected: BreakdownItem[] = adjusterDeltas.map((d) => ({
-      key: `adj:${d.id}`,
-      label: d.label,
-      amountCents: d.amountCents,
-      shareBps: marginBpsBig(d.amountCents, raw.revExVatCents),
-      tone: d.amountCents > 0n ? 'warn' : 'success',
-    }))
-    nextBreakdown.splice(lastIdx, 1, ...injected, updatedProfitItem)
-  }
-
-  const nextCashflow: CashflowMilestone[] = raw.cashflow.map((c) => ({ ...c }))
-  if (nextCashflow.length > 0 && totalAdjusterCost !== 0n) {
-    const li = nextCashflow.length - 1
-    nextCashflow[li] = {
-      ...nextCashflow[li],
-      deltaCents: nextCashflow[li].deltaCents - totalAdjusterCost,
-      cumulativeCents: nextProfit,
-    }
-  }
-  let minCum = 0n
-  for (const pt of nextCashflow) {
-    if (pt.cumulativeCents < minCum) minCum = pt.cumulativeCents
-  }
-  const minPeak = minCum < 0n ? -minCum : 0n
-  const nextPeak = raw.peakCashOutCents > minPeak ? raw.peakCashOutCents : minPeak
-
-  const clauses: DealClause[] = raw.clauses.filter((c) => !disabledSet.has(c.key))
-  const metrics = buildMetricsMap(effectiveInput, raw)
-  const activeCustomClauses: DeclarativeClauseRule[] = []
-  for (const rule of customClauses) {
-    if (!evaluatePredicate(rule.when, metrics)) continue
-    activeCustomClauses.push(rule)
-    if (!clauses.some((c) => c.key === rule.id)) {
-      clauses.push({
-        key: rule.id,
-        severity: rule.severity,
-        params: { label: rule.label, demand: rule.negotiationScript },
-      })
-    }
-  }
-
-  const floorVal = raw.primaryMetric.floorVal
-  const targetVal = raw.primaryMetric.targetVal
-  const uncertain = raw.primaryMetric.uncertainUpperBoundOnly
-  let nextVerdict: DealVerdict = raw.verdict
-
-  if (input.archetypeId === 'general-fallback') {
-    if (nextMarginBps === null || nextMarginBps < BigInt(floorVal)) nextVerdict = '不能接'
-    else if (uncertain) nextVerdict = '待核实'
-    else if (nextMarginBps < BigInt(targetVal) || clauses.length > 0) nextVerdict = '有条件接'
-    else nextVerdict = '能接'
-  } else if (input.archetypeId === 'composite') {
-    if (nextMarginBps === null || nextMarginBps < BigInt(floorVal)) nextVerdict = '不能接'
-    else if (uncertain) nextVerdict = '待核实'
-    else if (raw.verdict === '不能接' && totalAdjusterCost >= 0n) nextVerdict = '不能接'
-    else if (
-      nextMarginBps < BigInt(targetVal)
-      || clauses.length > 0
-      || raw.composite?.hasUnlockedSubPackages === true
-      || raw.composite?.hasLossLeader === true
-    ) nextVerdict = '有条件接'
-    else nextVerdict = '能接'
-  } else if (input.archetypeId === 'recurring-saas') {
-    const pb = raw.primaryMetric.valueTenthsMonth
-    const lockedFloor = effectiveInput.recurringSaas?.floorMarginBps ?? blueprint.thresholds.floorMarginBps ?? 2500
-    const lockedTarget = effectiveInput.recurringSaas?.targetMarginBps ?? blueprint.thresholds.targetMarginBps ?? 4500
-    const unlockedMultiYear = Boolean(
-      effectiveInput.recurringSaas
-      && !effectiveInput.recurringSaas.renewalLocked
-      && effectiveInput.recurringSaas.contractYears > 1,
-    )
-    if (pb === null || pb > BigInt(floorVal) || nextMarginBps === null || nextMarginBps < BigInt(lockedFloor)) {
-      nextVerdict = '不能接'
-    } else if (pb > BigInt(targetVal) || nextMarginBps < BigInt(lockedTarget) || clauses.length > 0 || unlockedMultiYear) {
-      nextVerdict = '有条件接'
-    } else {
-      nextVerdict = '能接'
-    }
-  } else if (input.archetypeId === 'trade-epc') {
-    const capBreached = effectiveInput.tradeEpc ? nextPeak > BigInt(effectiveInput.tradeEpc.peakCashCapCents) : false
-    const rebateUnlocked = effectiveInput.tradeEpc
-      ? (!effectiveInput.tradeEpc.rebateLocked && effectiveInput.tradeEpc.rebateRateBps > 0)
-      : false
-    if (nextMarginBps === null || nextMarginBps < BigInt(floorVal)) nextVerdict = '不能接'
-    else if (nextMarginBps < BigInt(targetVal) || clauses.length > 0 || capBreached || rebateUnlocked) nextVerdict = '有条件接'
-    else nextVerdict = '能接'
-  } else {
-    if (nextMarginBps === null || nextMarginBps < BigInt(floorVal)) nextVerdict = '不能接'
-    else if (nextMarginBps < BigInt(targetVal) || clauses.length > 0) nextVerdict = '有条件接'
-    else nextVerdict = '能接'
-  }
-
-  const nextTradeEpc = raw.tradeEpc && totalAdjusterCost !== 0n
-    ? {
-      ...raw.tradeEpc,
-      netProfitCents: nextProfit,
-      netMarginBps: nextMarginBps,
-      peakCashOutCents: nextPeak,
-    }
-    : raw.tradeEpc
-  const nextSaas = raw.recurringSaas && totalAdjusterCost !== 0n
-    ? {
-      ...raw.recurringSaas,
-      lockedProfitCents: nextProfit,
-      lockedMarginBps: nextMarginBps,
-    }
-    : raw.recurringSaas
-  const nextTm = raw.timeMaterial && totalAdjusterCost !== 0n
-    ? {
-      ...raw.timeMaterial,
-      netProfitCents: nextProfit,
-      marginBps: nextMarginBps,
-    }
-    : raw.timeMaterial
-  const nextMfg = raw.milestoneMfg && totalAdjusterCost !== 0n
-    ? {
-      ...raw.milestoneMfg,
-      totalProfitCents: nextProfit,
-      marginBps: nextMarginBps,
-      peakCashOutCents: nextPeak,
-    }
-    : raw.milestoneMfg
-  const nextGeneral = raw.generalFallback && totalAdjusterCost !== 0n
-    ? {
-      ...raw.generalFallback,
-      upperBoundProfitCents: nextProfit,
-      upperBoundMarginBps: nextMarginBps,
-    }
-    : raw.generalFallback
-
-  const candidate: DealEvaluationResult = {
-    ...raw,
-    verdict: nextVerdict,
-    netProfitCents: nextProfit,
-    peakCashOutCents: nextPeak,
-    primaryMetric: {
-      ...raw.primaryMetric,
-      valueBps: nextMarginBps,
-    },
-    breakdown: nextBreakdown,
-    cashflow: nextCashflow,
-    clauses,
-    ...(nextComposite ? { composite: nextComposite } : {}),
-    ...(nextTradeEpc ? { tradeEpc: nextTradeEpc } : {}),
-    ...(nextSaas ? { recurringSaas: nextSaas } : {}),
-    ...(nextTm ? { timeMaterial: nextTm } : {}),
-    ...(nextMfg ? { milestoneMfg: nextMfg } : {}),
-    ...(nextGeneral ? { generalFallback: nextGeneral } : {}),
-  }
+  const activeCustomClauses = (overlay?.customClauses ?? []).filter(
+    (rule) => result.clauses.some((c) => c.key === rule.id),
+  )
 
   return {
-    result: finalizeDealEvaluation(candidate),
+    result,
     appliedThresholds: blueprint.thresholds,
     adjusterDeltas,
     activeCustomClauses,
-    disabledClauseIds: [...disabledSet],
+    disabledClauseIds: [...(overlay?.disabledClauseIds ?? [])],
+    ...(overlay ? { overlay } : {}),
   }
 }
 

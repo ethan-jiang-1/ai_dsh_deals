@@ -348,6 +348,8 @@ function loadLayer0Sync(dir: string): Layer0Cache {
       pitfalls: asStringArray(expRaw.pitfalls),
       defaultWorkflowIds: defaultWfIds,
       attachedWorkflowIds: [...defaultWfIds],
+      overlayFileCount: 0,
+      overlayWarningCount: 0,
       skillMarkdown,
       examples,
     })
@@ -364,6 +366,8 @@ function cloneBlueprint(bp: DealArchetypeBlueprintRecord): {
   clauseRules: DeclarativeClauseRule[]
   disabledClauseIds: string[]
   attachedWorkflowIds: string[]
+  overlayFileCount: number
+  overlayWarningCount: number
   origin: 'builtin' | 'company-config'
 } {
   return {
@@ -373,6 +377,8 @@ function cloneBlueprint(bp: DealArchetypeBlueprintRecord): {
     clauseRules: bp.clauseRules.map((c) => ({ ...c })),
     disabledClauseIds: [],
     attachedWorkflowIds: [...bp.defaultWorkflowIds],
+    overlayFileCount: 0,
+    overlayWarningCount: 0,
     origin: 'builtin',
   }
 }
@@ -446,7 +452,7 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
       const limits = ARCHETYPE_THRESHOLD_LIMITS['fixed-delivery']
       if (fixedState) {
         for (const [k, v] of Object.entries(quoteOverrides)) {
-          const lim = limits[k]
+          const lim = Object.hasOwn(limits, k) ? limits[k] : undefined
           if (!lim || typeof v !== 'number' || !Number.isSafeInteger(v) || v < lim.min || v > lim.max) continue
           fixedState.thresholds[k] = v
           fixedState.overriddenKeys.add(k)
@@ -529,33 +535,37 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
       for (const fileName of files) {
         const relLabel = `定制叠加/archetypes/${slug}/${fileName}`
         const filePath = join(slugDir, fileName)
+        const pushSlugWarning = (msg: string) => {
+          warnings.push(msg)
+          state.overlayWarningCount += 1
+        }
         if (!ALLOWED_OVERRIDE_FILES.has(fileName)) {
-          warnings.push(`硬约束 9：${relLabel} 不在 *.override.json 纯数据白名单内，已拒绝加载`)
+          pushSlugWarning(`硬约束 9：${relLabel} 不在 *.override.json 纯数据白名单内，已拒绝加载`)
           continue
         }
         let fileLst
         try {
           fileLst = await lstat(filePath)
         } catch {
-          warnings.push(`${relLabel} 无法读取状态，已跳过`)
+          pushSlugWarning(`${relLabel} 无法读取状态，已跳过`)
           continue
         }
         if (fileLst.isSymbolicLink()) {
-          warnings.push(`硬约束 9：${relLabel} 是符号链接，已拒绝加载`)
+          pushSlugWarning(`硬约束 9：${relLabel} 是符号链接，已拒绝加载`)
           continue
         }
         const realFile = await realpath(filePath)
         if (!isPathInside(realRoot, realFile)) {
-          warnings.push(`硬约束 9：${relLabel} 指向数据目录之外（符号链接越界），已拒绝加载`)
+          pushSlugWarning(`硬约束 9：${relLabel} 指向数据目录之外（符号链接越界），已拒绝加载`)
           continue
         }
         const fileInfo = await stat(realFile)
         if (!fileInfo.isFile()) {
-          warnings.push(`${relLabel} 不是普通文件，已拒绝`)
+          pushSlugWarning(`${relLabel} 不是普通文件，已拒绝`)
           continue
         }
         if (fileInfo.size > MAX_OVERRIDE_BYTES) {
-          warnings.push(`${relLabel} 超过 5 MiB 上限，已跳过`)
+          pushSlugWarning(`${relLabel} 超过 5 MiB 上限，已跳过`)
           continue
         }
         let parsed: unknown
@@ -563,34 +573,35 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
           const text = await readFile(realFile, 'utf8')
           parsed = JSON.parse(text)
         } catch (error) {
-          warnings.push(`${relLabel} 不是合法 JSON，已跳过：${error instanceof Error ? error.message : String(error)}`)
+          pushSlugWarning(`${relLabel} 不是合法 JSON，已跳过：${error instanceof Error ? error.message : String(error)}`)
           continue
         }
         if (!isPlainRecord(parsed)) {
-          warnings.push(`${relLabel} 顶层必须是 JSON 对象，已跳过`)
+          pushSlugWarning(`${relLabel} 顶层必须是 JSON 对象，已跳过`)
           continue
         }
         if (parsed.archetypeId !== undefined && parsed.archetypeId !== archId) {
-          warnings.push(`${relLabel} 的 archetypeId 与目录 ${slug} 不一致，已跳过`)
+          pushSlugWarning(`${relLabel} 的 archetypeId 与目录 ${slug} 不一致，已跳过`)
           continue
         }
 
         overlayFileCount += 1
+        state.overlayFileCount += 1
         state.origin = 'company-config'
 
         if (fileName === 'economics.override.json') {
           if (parsed.thresholds !== undefined) {
             if (!isPlainRecord(parsed.thresholds)) {
-              warnings.push(`${relLabel}: thresholds 必须是对象，已忽略`)
+              pushSlugWarning(`${relLabel}: thresholds 必须是对象，已忽略`)
             } else {
               for (const [k, v] of Object.entries(parsed.thresholds)) {
                 const lim = Object.hasOwn(limits, k) ? limits[k] : undefined
                 if (!lim) {
-                  warnings.push(`${relLabel}: 未知阈值键 ${k}，已忽略`)
+                  pushSlugWarning(`${relLabel}: 未知阈值键 ${k}，已忽略`)
                   continue
                 }
                 if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < lim.min || v > lim.max) {
-                  warnings.push(`${relLabel}: 阈值 ${k} 越界（要求 ${lim.min}..${lim.max} 整数），保留默认`)
+                  pushSlugWarning(`${relLabel}: 阈值 ${k} 越界（要求 ${lim.min}..${lim.max} 整数），保留默认`)
                   continue
                 }
                 state.thresholds[k] = v
@@ -600,11 +611,11 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
           }
           if (parsed.costAdjusters !== undefined) {
             if (!Array.isArray(parsed.costAdjusters)) {
-              warnings.push(`${relLabel}: costAdjusters 必须是数组，已忽略`)
+              pushSlugWarning(`${relLabel}: costAdjusters 必须是数组，已忽略`)
             } else {
               for (const rawAdj of parsed.costAdjusters) {
                 const res = validateCostAdjuster(rawAdj, relLabel)
-                if (res.warning) warnings.push(res.warning)
+                if (res.warning) pushSlugWarning(res.warning)
                 if (res.value) {
                   const idx = state.costAdjusters.findIndex((a) => a.id === res.value!.id)
                   if (idx >= 0) state.costAdjusters[idx] = res.value
@@ -623,11 +634,11 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
           }
           if (parsed.customClauses !== undefined) {
             if (!Array.isArray(parsed.customClauses)) {
-              warnings.push(`${relLabel}: customClauses 必须是数组，已忽略`)
+              pushSlugWarning(`${relLabel}: customClauses 必须是数组，已忽略`)
             } else {
               for (const rawClause of parsed.customClauses) {
                 const res = validateClauseRule(rawClause, relLabel, 'company-config')
-                if (res.warning) warnings.push(res.warning)
+                if (res.warning) pushSlugWarning(res.warning)
                 if (res.value) {
                   const idx = state.clauseRules.findIndex((c) => c.id === res.value!.id)
                   if (idx >= 0) state.clauseRules[idx] = res.value
@@ -642,7 +653,7 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
           }
           for (const id of asStringArray(parsed.attach)) {
             if (!knownWorkflowIds.has(id)) {
-              warnings.push(`${relLabel}: 工作流 ${id} 未在可信 Layer 0 目录注册，已拒绝挂接`)
+              pushSlugWarning(`${relLabel}: 工作流 ${id} 未在可信 Layer 0 目录注册，已拒绝挂接`)
               continue
             }
             if (!state.attachedWorkflowIds.includes(id)) state.attachedWorkflowIds.push(id)
@@ -663,6 +674,8 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
       clauseRules: st.clauseRules,
       disabledClauseIds: st.disabledClauseIds,
       attachedWorkflowIds: st.attachedWorkflowIds,
+      overlayFileCount: st.overlayFileCount,
+      overlayWarningCount: st.overlayWarningCount,
     }
   })
 

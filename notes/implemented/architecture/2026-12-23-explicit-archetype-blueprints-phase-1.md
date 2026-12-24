@@ -32,3 +32,4 @@ V6.1 已落地 6 类正交商业基底（7 个 `archetypeId`）的纯 BigInt 经
 - `checks/verify.ts`（`checkArchetypes()` + manifest 通配符硬拦 + 6 KiB `SKILL.md` 上限 + `evaluateDealWithBlueprint` 零漂移样例回归）与 `checks/gate-negative.ts` 永久守住蓝图目录完整性。
 - 实机 `pnpm probe:harness` 确认 `deals-archetypes` 仅落 `deals` 私有层、零漏入 `standard`、且 `economics.override.json` 热改实时生效。
 - 跨包扩展服务 `ctx.dealsArchetypes`（Phase 2）、`dsh-workflow-ptc` 多代理固定脚本 `deals_audit_workflow`（Phase 3）、真实模型多轮调用观察、真人浏览器视觉签收与真实企业数据仍列为后续/未验证边界。
+- 后续独立复查发现的多出口叠加裂口、假警戒线与外层状态机洗白缺陷，已由 [单一内核蓝图叠加与全出口同口径收口](2026-12-24-single-owner-blueprint-overlay-across-exits.md) 收口。

@@ -49,22 +49,16 @@ try {
   })
   symlinkSync(join(ROOT, 'node_modules'), join(temp, 'node_modules'))
 
-  // 工作树记录通常是新鲜的：先直接跑基线，只有当基线仅因 digest 失配而红时才重算并重钉快照记录
-  // （未提交的修复可能让工作树记录过期），避免每次都多一遍全仓扫描。
-  let baseline = verifyTemp()
-  if (baseline.status !== 0 && /sourceDigest 与当前源码不一致/.test(`${baseline.stdout}\n${baseline.stderr}`)) {
-    const currentPath = join(temp, 'docs', 'verification', 'current-verification.json')
-    const current = JSON.parse(readFileSync(currentPath, 'utf8'))
-    current.sourceDigest = computeVerificationSourceDigest(temp)
-    writeFileSync(currentPath, `${JSON.stringify(current, null, 2)}\n`)
-    baseline = verifyTemp()
-  }
-  assert.equal(baseline.status, 0, `fixture: working-tree verify must be green; got:\n${(baseline.stdout + baseline.stderr).slice(-500)}`)
-
+  // 追加两条死引用式链接并重钉快照 digest，只跑一次 verify.ts 即可同时证明基线零无关问题且两条死链均被拦截。
   appendFileSync(
     join(temp, 'docs', 'verification', 'README.md'),
     '\n见 [不存在的参考式链接][hunt2-ghost-ref] 与 [第二个][hunt2-ghost-ref2]。\n\n[hunt2-ghost-ref]: ./hunt2-ghost-ref-does-not-exist.md\n[hunt2-ghost-ref2]: ./hunt2-ghost-ref2-does-not-exist.md\n',
   )
+  const currentPath = join(temp, 'docs', 'verification', 'current-verification.json')
+  const current = JSON.parse(readFileSync(currentPath, 'utf8'))
+  current.sourceDigest = computeVerificationSourceDigest(temp)
+  writeFileSync(currentPath, `${JSON.stringify(current, null, 2)}\n`)
+
   const after = verifyTemp()
   const output = `${after.stdout}\n${after.stderr}`
 
@@ -74,6 +68,8 @@ try {
     'reference-style-link-unchecked: after adding two dead reference-style Markdown links to docs/verification/README.md, verify stayed exit 0 (checkLinks only matches inline [text](dest) links)',
   )
   assert.match(output, /hunt2-ghost-ref-does-not-exist\.md/)
+  assert.match(output, /hunt2-ghost-ref2-does-not-exist\.md/)
+  assert.match(output, /verify: 2 problem\(s\)/, `expected baseline to have 0 unrelated problems and exactly 2 dead-link problems; got:\n${output.slice(-500)}`)
   console.log('ok: reference-style dead links are detected')
 } finally {
   rmSync(temp, { recursive: true, force: true })

@@ -13,7 +13,7 @@ import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
 import { quarterOfDate } from '../engine/dates.ts'
 import { serializeBoundedCanvasMeta } from '../engine/deal-canvas-core.ts'
-import { evaluateDealEconomics, type DealAnalyzeInput } from '../engine/deal-economics-core.ts'
+import { evaluateDealEconomics, type DealAnalyzeInput, type DealBlueprintOverlay } from '../engine/deal-economics-core.ts'
 
 const MAX_ROWS = 8
 const MAX_CHIPS = 12
@@ -110,6 +110,7 @@ interface DealCanvasMetaValue {
   readonly anchorId?: unknown
   readonly anchorLabel?: unknown
   readonly canonicalInput: DealAnalyzeInput
+  readonly blueprintOverlay?: DealBlueprintOverlay
 }
 
 interface MetaArgsLike {
@@ -354,8 +355,8 @@ export function buildDealCanvasMeta(args: MetaArgsLike | undefined, value: DealC
   const anchorId = typeof value?.anchorId === 'string' ? value.anchorId : ''
   const anchorLabel = typeof value?.anchorLabel === 'string' ? value.anchorLabel : String(value?.title ?? '')
   // DSH hands presentationMeta a detached JSON snapshot: no hidden BigInt carrier can ride
-  // along. Recompute the same pure evaluation from the canonical JSON input instead.
-  const evaluated = evaluateDealEconomics(value.canonicalInput)
+  // along. Recompute the same pure evaluation from the canonical JSON input + blueprintOverlay instead.
+  const evaluated = evaluateDealEconomics(value.canonicalInput, {}, value.blueprintOverlay)
   return serializeBoundedCanvasMeta({
     callId: String(value?.callId ?? ''),
     asOf,
@@ -367,5 +368,6 @@ export function buildDealCanvasMeta(args: MetaArgsLike | undefined, value: DealC
     anchorLabel,
     input: value.canonicalInput,
     evaluated,
+    ...(value.blueprintOverlay ? { blueprintOverlay: value.blueprintOverlay } : {}),
   })
 }

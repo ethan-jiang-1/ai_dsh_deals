@@ -52,7 +52,7 @@ function draftFromQuote(quote: any) {
 }
 
 function rulesFromProps(quote: any, effectiveRules: any): QuoteRules {
-  const rq = effectiveRules?.quote ?? DEFAULT_RULES.quote
+  const rq = quote?.quoteRules ?? effectiveRules?.quote ?? DEFAULT_RULES.quote
   return {
     floorMarginBps: typeof quote?.floorMarginBps === 'number' ? quote.floorMarginBps : rq.floorMarginBps,
     targetMarginBps: typeof quote?.targetMarginBps === 'number' ? quote.targetMarginBps : rq.targetMarginBps,
@@ -209,6 +209,7 @@ export function createSandboxComponents(React: any, ui: any) {
       [quote, effectiveRules],
     )
     const rules = rulesFromProps(quote, effectiveRules)
+    const quoteOverlay = quote?.blueprintOverlay
     const historyBaseline = historyBaselineFromQuote(quote, effectiveRules)
     const scenarioPresets = useMemo(() => computeSandboxPresets(quote, effectiveRules), [quote, effectiveRules])
 
@@ -246,12 +247,12 @@ export function createSandboxComponents(React: any, ui: any) {
       if (!baseInput) return null
       if (!validation.ok || !validation.patch) {
         if (lastGoodRef.current) return lastGoodRef.current
-        return evaluateQuoteSandbox(baseInput, {}, rules, historyBaseline)
+        return evaluateQuoteSandbox(baseInput, {}, rules, historyBaseline, quoteOverlay)
       }
-      const next = evaluateQuoteSandbox(baseInput, validation.patch, rules, historyBaseline)
+      const next = evaluateQuoteSandbox(baseInput, validation.patch, rules, historyBaseline, quoteOverlay)
       lastGoodRef.current = next
       return next
-    }, [baseInput, validation, rules, historyBaseline])
+    }, [baseInput, validation, rules, historyBaseline, quoteOverlay])
 
     useEffect(() => {
       if (typeof onSandboxStateChange !== 'function') return
@@ -544,7 +545,7 @@ export function createSandboxComponents(React: any, ui: any) {
               bars.map((seg: any) => h('span', { key: seg.key, className: `dbt-cost-item is-${seg.tone}` },
                 h('i', { className: 'dbt-cost-dot', 'aria-hidden': true }),
                 `${t(seg.labelKey)} `,
-                h('strong', { className: 'dbt-tabular' }, `${seg.tone === 'loss' ? '-' : ''}${(seg.pctTenths / 10).toFixed(1)}%`),
+                h('strong', { className: 'dbt-tabular' }, `${seg.tone === 'loss' || seg.tone === 'credit' ? '-' : ''}${(seg.pctTenths / 10).toFixed(1)}%`),
               )),
             ),
           )

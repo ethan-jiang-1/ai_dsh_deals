@@ -1,13 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 import { runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
+import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { evaluateDealEconomics, type DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { evaluateQuoteSandbox } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
+import { hydrateCanvasInput, type DealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
+import { computeSandboxPresets } from '../../packages/dsh-deals-butler/src/client/cockpit-seams.ts'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
 import {
   INITIAL_DEALS_MATTER,
@@ -17,6 +23,12 @@ import {
 import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { apply, EVIDENCE_PATH, HOME_PATH } from '../../packages/dsh-deals-butler/src/host/index.ts'
+import { createDealCanvasComponents } from '../../packages/dsh-deals-butler/src/client/deal-canvas-view.ts'
+import { createUiPrimitives, flattenLocale } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
+import { zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
+
+const require = createRequire(import.meta.url)
+const React = require('react')
 
 const DEMO_SOURCE = fileURLToPath(new URL('../../deals-workspace/生意管家', import.meta.url))
 const AS_OF = '2026-12-18'
@@ -360,6 +372,400 @@ test('cross-exit oracle: overview, health, quote, analyze, projections, and evid
     const driftedSig = computeLedgerSignature(dataDir, { asOf: AS_OF, quarter: QUARTER })
     assert.notEqual(driftedSig, expectedSig)
     assert.equal(isSessionDrifted(matterFromHost as typeof INITIAL_DEALS_MATTER, { asOf: AS_OF, ledgerSignature: driftedSig }), true)
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('cross-exit overlay oracle: trade-epc Layer 1 flip-verdict matches across analyze, render, presentationMeta, DealCanvasPanel, and dealsCanvas checkpoint replay', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'deals-cross-exit-ovr-'))
+  const dataDir = join(workspace, '生意管家')
+  cpSync(DEMO_SOURCE, dataDir, { recursive: true })
+  const tradeOvrDir = join(dataDir, '定制叠加', 'archetypes', '02-trade-epc')
+  mkdirSync(tradeOvrDir, { recursive: true })
+  writeFileSync(
+    join(tradeOvrDir, 'economics.override.json'),
+    JSON.stringify({
+      archetypeId: 'trade-epc',
+      thresholds: { floorNetMarginBps: 400, cashTrapAlertDays: 200 },
+      costAdjusters: [
+        { id: 'channel-fee', label: '渠道服务费', kind: 'cost', basis: 'revExVat', rateBps: 250, enabled: true },
+      ],
+    }),
+  )
+  writeFileSync(
+    join(tradeOvrDir, 'experience.override.json'),
+    JSON.stringify({
+      archetypeId: 'trade-epc',
+      customClauses: [
+        {
+          id: 'med.dealerAuth',
+          label: '原厂经销授权核验',
+          severity: 'danger',
+          when: { op: 'eq', metric: 'always', value: true },
+          negotiationScript: '未取得书面授权禁止发货',
+        },
+      ],
+    }),
+  )
+  try {
+    const { tools, projections } = setupHarnessExits(workspace, dataDir)
+    const analyzeTool = tools.get('deals_analyze_deal')!
+    const payloadArgs: Record<string, unknown> = {
+      asOf: '2026-12-21',
+      dealId: 'DEAL-EPC-204',
+      title: '华东三甲医院 CT 影像设备集成采购',
+      customer: '华东医科大学附属医院',
+      archetypeId: 'trade-epc',
+      tradeEpc: {
+        quoteAmountCents: 1_200_000_000,
+        vatRateBps: 1300,
+        bomCostCents: 1_070_000_000,
+        bomVatRateBps: 1300,
+        logisticsAndInstallCents: 25_000_000,
+        logisticsVatRateBps: 600,
+        surchargeRateBps: 1200,
+        rebateRateBps: 400,
+        rebateLocked: false,
+        customerAdvanceBps: 1000,
+        retentionBps: 2000,
+        upstreamPrepayBps: 10000,
+        supplierPayDays: 30,
+        customerPayDays: 180,
+        retentionExtraDays: 60,
+        annualCapitalRateBps: 600,
+        peakCashCapCents: 2_000_000_000,
+      },
+      unknowns: [],
+      evidence: [],
+    }
+    const toolRes = await analyzeTool.execute(payloadArgs, { agent: {}, callId: 'oracle_ovr_epc', signal: new AbortController().signal })
+    assert.equal(toolRes.verdict, '不能接')
+    const toolSummary = asRecord(toolRes.summary)
+    assert.equal(toolSummary.netProfitCents, 33078677)
+    const toolClauses = asArray(toolRes.clauses)
+    assert.ok(toolClauses.some((c) => c.key === 'med.dealerAuth'))
+    assert.equal(toolClauses.some((c) => c.key === 'trade.backToBackTerms'), false, 'cashTrapAlertDays=200 must suppress backToBackTerms')
+
+    const rendered = analyzeTool.output.render(payloadArgs, toolRes)[0].text
+    assert.match(rendered, /不能接/)
+    assert.match(rendered, /原厂经销授权核验/)
+
+    const meta = analyzeTool.output.presentationMeta!(payloadArgs, toolRes) as unknown as DealCanvasMeta & { blueprintOverlay?: unknown }
+    assert.equal(meta.verdict, '不能接', 'presentationMeta must match analyze verdict under Layer 1 overlay')
+    assert.equal(meta.summary.netProfitCents, 33078677, 'presentationMeta must match analyze netProfitCents under Layer 1 overlay')
+    assert.equal(meta.summary.primaryValueBps, toolSummary.primaryValueBps)
+    assert.ok(meta.blueprintOverlay, 'presentationMeta must carry compact blueprintOverlay')
+
+    const canvasUi = createUiPrimitives(React)
+    const { DealCanvasPanel } = createDealCanvasComponents(React, canvasUi)
+    const flatZh = flattenLocale(zh)
+    const tZh = (k: string) => flatZh[k] ?? k
+    const html = renderToStaticMarkup(React.createElement(DealCanvasPanel, { t: tZh, meta, density: 'full' }))
+    assert.match(html, /不能接/)
+    assert.match(html, /原厂经销授权核验（未取得书面授权禁止发货）/)
+    assert.doesNotMatch(html, /canvasClause\.med\.dealerAuth/)
+
+    // Checkpoint compatibility: fold legacy entry (no blueprintOverlay) then new entry (with blueprintOverlay)
+    const bareRes = evaluateDealEconomics(hydrateCanvasInput(meta), {})
+    assert.equal(bareRes.verdict, '有条件接', 'bare un-overlaid call would disagree — proving overlay is what keeps exits unified')
+    const canvasProj = projections.get('dealsCanvas')!
+    const legacyEntry: DealCanvasMeta = {
+      ...(meta as DealCanvasMeta),
+      callId: 'legacy_no_overlay',
+      verdict: bareRes.verdict,
+    }
+    delete (legacyEntry as { blueprintOverlay?: unknown }).blueprintOverlay
+    const seededState = canvasProj.apply!(canvasProj.init!(), { type: 'tool/result', data: { meta: legacyEntry } })
+    const afterNew = canvasProj.apply!(seededState, { type: 'tool/result', data: { meta } })
+    const fromFresh = canvasProj.apply!(
+      canvasProj.apply!(canvasProj.init!(), { type: 'tool/result', data: { meta: legacyEntry } }),
+      { type: 'tool/result', data: { meta } },
+    )
+    assert.deepEqual(afterNew, fromFresh)
+    assert.equal((asArray(asRecord(afterNew).entries)[0]).verdict, '不能接')
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('cross-exit fixed-delivery Layer 1 oracle: deals_quote, buildHomeSnapshot, and deals_analyze_deal share 01-fixed-delivery override even without 规则.json', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'deals-cross-exit-fd-'))
+  const dataDir = join(workspace, '生意管家')
+  cpSync(DEMO_SOURCE, dataDir, { recursive: true })
+  rmSync(join(dataDir, '规则.json'), { force: true })
+  const fixedOvrDir = join(dataDir, '定制叠加', 'archetypes', '01-fixed-delivery')
+  mkdirSync(fixedOvrDir, { recursive: true })
+  writeFileSync(
+    join(fixedOvrDir, 'economics.override.json'),
+    JSON.stringify({
+      archetypeId: 'fixed-delivery',
+      thresholds: { floorMarginBps: 2200, targetMarginBps: 2800 },
+      costAdjusters: [
+        { id: 'pmo-fee', label: 'PMO 管理费', kind: 'cost', basis: 'revExVat', rateBps: 300, enabled: true },
+      ],
+    }),
+  )
+  writeFileSync(
+    join(fixedOvrDir, 'experience.override.json'),
+    JSON.stringify({
+      archetypeId: 'fixed-delivery',
+      customClauses: [
+        {
+          id: 'corp.signoff',
+          label: '交付总监签核',
+          severity: 'danger',
+          when: { op: 'eq', metric: 'always', value: true },
+          negotiationScript: '须附交付总监签字评审单',
+        },
+      ],
+    }),
+  )
+  try {
+    const { tools } = setupHarnessExits(workspace, dataDir)
+    const qTool = tools.get('deals_quote')!
+    const aTool = tools.get('deals_analyze_deal')!
+    const execCtx = { agent: {}, callId: 'oracle_fd_ovr', signal: new AbortController().signal }
+
+    const toolQuotes = await qTool.execute({ asOf: AS_OF }, execCtx)
+    const snap = asRecord(await buildHomeSnapshot(dataDir, { asOf: AS_OF, quarter: QUARTER }))
+    const hostQuotes = asRecord(snap.quotes)
+    const qItem = asArray(toolQuotes.quotes)[0]
+    const hostQItem = asArray(hostQuotes.quotes)[0]
+
+    assert.match(String(asRecord(toolQuotes.rulesSource).file ?? ''), /archetypes\/01-fixed-delivery/, 'deals_quote must report archetypes/01-fixed-delivery when 规则.json is absent')
+    assert.notEqual(asRecord(toolQuotes.rulesSource).status, 'missing')
+    assert.equal(qItem.floorMarginBps, 2200)
+    assert.equal(qItem.targetMarginBps, 2800)
+    assert.equal(hostQItem.verdict, qItem.verdict)
+    assert.equal(hostQItem.trueMarginBps, qItem.trueMarginBps)
+    assert.equal(hostQItem.floorPriceCents, qItem.floorPriceCents)
+    assert.match(String(qItem.mustNegotiateText), /交付总监签核/)
+
+    const analyzeRes = await aTool.execute({
+      asOf: AS_OF,
+      dealId: String(qItem.quoteId),
+      title: String(qItem.project),
+      customer: String(qItem.customer ?? ''),
+      archetypeId: 'fixed-delivery',
+      fixedDelivery: { quoteInput: asRecord(qItem.inputs) },
+      unknowns: [],
+      evidence: [],
+    }, execCtx)
+    const analyzeSummary = asRecord(analyzeRes.summary)
+    assert.match(String(asRecord(analyzeRes.rulesSource).file ?? ''), /archetypes\/01-fixed-delivery/, 'deals_analyze_deal must report archetypes/01-fixed-delivery when 规则.json is absent')
+    assert.notEqual(asRecord(analyzeRes.rulesSource).status, 'missing')
+    assert.equal(analyzeRes.verdict, qItem.verdict)
+    assert.equal(analyzeSummary.primaryValueBps, qItem.trueMarginBps)
+    assert.equal(analyzeSummary.floorVal, qItem.floorMarginBps)
+    assert.match(String(analyzeRes.mustNegotiateText), /交付总监签核/)
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('Audit P1-1: QuoteSandboxPanel/evaluateQuoteSandbox, computeSandboxPresets, and evalFixedDelivery.sandbox match customClauses and disabledClauseIds', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'deals-cross-exit-sb-'))
+  const dataDir = join(workspace, '生意管家')
+  cpSync(DEMO_SOURCE, dataDir, { recursive: true })
+  rmSync(join(dataDir, '规则.json'), { force: true })
+  const fixedOvrDir = join(dataDir, '定制叠加', 'archetypes', '01-fixed-delivery')
+  mkdirSync(fixedOvrDir, { recursive: true })
+  writeFileSync(
+    join(fixedOvrDir, 'experience.override.json'),
+    JSON.stringify({
+      archetypeId: 'fixed-delivery',
+      customClauses: [
+        {
+          id: 'corp.signoff',
+          label: '交付总监签核',
+          severity: 'danger',
+          when: { op: 'eq', metric: 'always', value: true },
+          negotiationScript: '须附交付总监签字评审单',
+        },
+      ],
+    }),
+  )
+  try {
+    const cleanInput = {
+      quoteAmountCents: 1_000_000_000,
+      vatRateBps: 600,
+      directCostCents: 300_000_000,
+      personDaysHundredths: 100_000,
+      dayRateCents: 150_000,
+      warrantyYears: 1,
+      warrantyRateBps: 100,
+      avgFundedCents: 100_000_000,
+      annualCapitalRateBps: 600,
+      fundingDays: 60,
+      surchargeRateBps: 1200,
+      advanceRatioBps: 4000,
+      scopeDefined: true,
+      plannedDurationDays: 90,
+    }
+    const overlay = {
+      customClauses: [
+        {
+          id: 'corp.signoff',
+          label: '交付总监签核',
+          severity: 'danger' as const,
+          when: { op: 'eq' as const, metric: 'always', value: true },
+          negotiationScript: '须附交付总监签字评审单',
+          enabled: true,
+          origin: 'company-config' as const,
+        },
+      ],
+    }
+    const fdEval = evaluateDealEconomics({
+      archetypeId: 'fixed-delivery',
+      dealId: 'SB-OV-1',
+      title: 'Clean Quote',
+      customer: 'C',
+      asOf: AS_OF,
+      fixedDelivery: { quoteInput: cleanInput, rules: DEFAULT_RULES.quote },
+      unknowns: [],
+      evidence: [],
+    }, {}, overlay)
+    assert.equal(fdEval.verdict, '有条件接')
+    assert.equal(fdEval.fixedDelivery!.sandbox.base.verdict, '有条件接', 'evalFixedDelivery.sandbox.base must apply customClauses')
+    assert.equal(fdEval.fixedDelivery!.sandbox.sim.verdict, '有条件接', 'evalFixedDelivery.sandbox.sim must apply customClauses')
+    assert.ok(fdEval.fixedDelivery!.sandbox.sim.mustNegotiate.some((m) => m.key === 'corp.signoff'))
+
+    const quoteObj = {
+      quoteId: 'SB-OV-1',
+      inputs: cleanInput,
+      quoteRules: DEFAULT_RULES.quote,
+      blueprintOverlay: overlay,
+    }
+    const presets = computeSandboxPresets(quoteObj, { quote: DEFAULT_RULES.quote })
+    assert.equal(presets.find((p) => p.id === 'base')?.verdict, '有条件接', 'computeSandboxPresets base must match customClauses')
+    assert.equal(presets.find((p) => p.id === 'target')?.verdict, '有条件接', 'computeSandboxPresets target must match customClauses')
+
+    const sbEval = (evaluateQuoteSandbox as (...args: unknown[]) => ReturnType<typeof evaluateQuoteSandbox>)(
+      cleanInput,
+      {},
+      DEFAULT_RULES.quote,
+      null,
+      overlay,
+    )
+    assert.equal(sbEval.sim.verdict, '有条件接')
+    assert.ok(sbEval.sim.mustNegotiate.some((m) => m.key === 'corp.signoff'))
+
+    // Symmetrically: disabledClauseIds flips 有条件接 -> 能接 across all exits
+    const quoteWithClause = { ...cleanInput, advanceRatioBps: 1000 }
+    const disOverlay = { disabledClauseIds: ['fixed.payment'] }
+    const fdDis = evaluateDealEconomics({
+      archetypeId: 'fixed-delivery',
+      dealId: 'SB-DIS-1',
+      title: 'Dis Quote',
+      customer: 'C',
+      asOf: AS_OF,
+      fixedDelivery: { quoteInput: quoteWithClause, rules: DEFAULT_RULES.quote },
+      unknowns: [],
+      evidence: [],
+    }, {}, disOverlay)
+    assert.equal(fdDis.verdict, '能接')
+    assert.equal(fdDis.fixedDelivery!.sandbox.sim.verdict, '能接', 'disabledClauseIds must apply inside sandbox.sim')
+    assert.equal(fdDis.fixedDelivery!.sandbox.sim.mustNegotiate.length, 0)
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('Audit P2-1 & P2-2: rulesSource isolates per-archetype Layer 1 attribution, preserves warning status, and renderDealAnalysis uses overridden built-in labels', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'deals-cross-exit-src-'))
+  const dataDir = join(workspace, '生意管家')
+  cpSync(DEMO_SOURCE, dataDir, { recursive: true })
+  rmSync(join(dataDir, '规则.json'), { force: true })
+  const tradeOvrDir = join(dataDir, '定制叠加', 'archetypes', '02-trade-epc')
+  mkdirSync(tradeOvrDir, { recursive: true })
+  writeFileSync(
+    join(tradeOvrDir, 'experience.override.json'),
+    JSON.stringify({
+      archetypeId: 'trade-epc',
+      customClauses: [
+        {
+          id: 'trade.priceFloor',
+          label: '公司特批底价条款',
+          severity: 'danger',
+          when: { op: 'eq', metric: 'always', value: true },
+          negotiationScript: '低于 12% 须总经理书面特批',
+        },
+      ],
+    }),
+  )
+  try {
+    const { tools } = setupHarnessExits(workspace, dataDir)
+    const aTool = tools.get('deals_analyze_deal')!
+    const qTool = tools.get('deals_quote')!
+    const execCtx = { agent: {}, callId: 'oracle_p2_1', signal: new AbortController().signal }
+
+    // Only 02-trade-epc override exists -> fixed-delivery must NOT claim archetypes/01-fixed-delivery
+    const qRes = await qTool.execute({ asOf: AS_OF }, execCtx)
+    const qItem = asArray(qRes.quotes)[0]
+    const fdRes = await aTool.execute({
+      asOf: AS_OF,
+      dealId: String(qItem.quoteId),
+      title: String(qItem.project),
+      customer: String(qItem.customer ?? ''),
+      archetypeId: 'fixed-delivery',
+      fixedDelivery: { quoteInput: asRecord(qItem.inputs) },
+      unknowns: [],
+      evidence: [],
+    }, execCtx)
+    assert.doesNotMatch(String(asRecord(fdRes.rulesSource).file ?? ''), /archetypes\/01-fixed-delivery/, 'unrelated trade-epc override must not be attributed to 01-fixed-delivery')
+
+    // Overridden built-in clause trade.priceFloor renders custom Chinese label & script
+    const trRes = await aTool.execute({
+      asOf: AS_OF,
+      dealId: 'TR-OVR-LABEL',
+      title: 'Trade Override Label',
+      customer: 'C',
+      archetypeId: 'trade-epc',
+      tradeEpc: {
+        quoteAmountCents: 1_000_000_000,
+        vatRateBps: 1300,
+        bomCostCents: 800_000_000,
+        bomVatRateBps: 1300,
+        logisticsAndInstallCents: 20_000_000,
+        logisticsVatRateBps: 600,
+        surchargeRateBps: 1200,
+        rebateRateBps: 0,
+        rebateLocked: true,
+        customerAdvanceBps: 5000,
+        retentionBps: 0,
+        upstreamPrepayBps: 0,
+        supplierPayDays: 30,
+        customerPayDays: 30,
+        retentionExtraDays: 60,
+        annualCapitalRateBps: 600,
+        peakCashCapCents: 2_000_000_000,
+      },
+      unknowns: [],
+      evidence: [],
+    }, execCtx)
+    const trRendered = aTool.output.render({}, trRes)[0].text
+    assert.match(trRendered, /公司特批底价条款（低于 12% 须总经理书面特批）/)
+    assert.doesNotMatch(trRendered, /补足报价水平以达到目标净利率 —/)
+
+    // Valid 规则.json + malformed Layer 1 override on 01-fixed-delivery -> both exits elevate status to 'warning'
+    writeFileSync(join(dataDir, '规则.json'), readFileSync(join(DEMO_SOURCE, '规则.json'), 'utf8'))
+    const fdOvrDir = join(dataDir, '定制叠加', 'archetypes', '01-fixed-delivery')
+    mkdirSync(fdOvrDir, { recursive: true })
+    writeFileSync(join(fdOvrDir, 'economics.override.json'), '{bad json')
+    const qWarn = await qTool.execute({ asOf: AS_OF }, execCtx)
+    const fdWarn = await aTool.execute({
+      asOf: AS_OF,
+      dealId: String(qItem.quoteId),
+      title: String(qItem.project),
+      customer: String(qItem.customer ?? ''),
+      archetypeId: 'fixed-delivery',
+      fixedDelivery: { quoteInput: asRecord(qItem.inputs) },
+      unknowns: [],
+      evidence: [],
+    }, execCtx)
+    assert.equal(asRecord(qWarn.rulesSource).status, 'warning', 'deals_quote must elevate status to warning when Layer 1 has errors')
+    assert.equal(asRecord(fdWarn.rulesSource).status, 'warning', 'deals_analyze_deal must elevate status to warning when Layer 1 has errors')
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }

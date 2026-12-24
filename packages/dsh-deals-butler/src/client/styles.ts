@@ -1711,6 +1711,7 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-cost-seg.is-labor { background: var(--dsw-alias-state-business-primary, #3b82f6); }
 .dbt-cost-seg.is-warranty { background: var(--dsw-alias-state-warn-primary, #f59e0b); }
 .dbt-cost-seg.is-tax { background: var(--dsw-alias-trajectory-accent, #8b5cf6); }
+.dbt-cost-seg.is-adjuster { background: var(--dsw-alias-state-warn-strong, #ea580c); }
 .dbt-cost-seg.is-profit { background: var(--dbt-success, #10b981); }
 .dbt-cost-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 11px; color: var(--dbt-muted); }
 .dbt-cost-item { display: inline-flex; align-items: center; gap: 4px; }
@@ -1719,6 +1720,8 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-cost-item.is-labor .dbt-cost-dot { background: var(--dsw-alias-state-business-primary, #3b82f6); }
 .dbt-cost-item.is-warranty .dbt-cost-dot { background: var(--dsw-alias-state-warn-primary, #f59e0b); }
 .dbt-cost-item.is-tax .dbt-cost-dot { background: var(--dsw-alias-trajectory-accent, #8b5cf6); }
+.dbt-cost-item.is-adjuster .dbt-cost-dot { background: var(--dsw-alias-state-warn-strong, #ea580c); }
+.dbt-cost-item.is-credit .dbt-cost-dot { background: var(--dbt-success, #10b981); }
 .dbt-cost-item.is-profit .dbt-cost-dot { background: var(--dbt-success, #10b981); }
 .dbt-cost-item.is-loss .dbt-cost-dot { background: var(--dbt-danger, #ef4444); }
 .dbt-must-list { margin-top: 10px; font-size: 11.5px; line-height: 1.5; }

@@ -14,10 +14,14 @@ import {
 } from './money.ts'
 import {
   computeMustNegotiate,
-  computeQuoteCostsBig,
+  computeQuoteCostsWithAdjustersBig,
   solvePriceAtMarginBig,
   type QuoteCalcInput,
+  type QuoteCostAdjusterSpec,
 } from './quote-core.ts'
+import { loadArchetypeBlueprints } from './blueprint-loader.ts'
+import { extractBlueprintOverlay } from './declarative-eval.ts'
+import { applyOverlayClauses, type DealBlueprintOverlayItem, type DealClause } from './deal-economics-core.ts'
 import { dedupeById } from './records.ts'
 import { parseBoolean } from './values.ts'
 
@@ -114,8 +118,8 @@ function parseHistoryRecord(record: any) {
  * Deterministic cost model. Delegates to zero-dependency `quote-core.ts` and
  * returns safe integer cents / basis points for backward compatibility.
  */
-export function computeQuoteCosts(input: any) {
-  const result = computeQuoteCostsBig(input as QuoteCalcInput)
+export function computeQuoteCosts(input: any, adjusters?: readonly QuoteCostAdjusterSpec[]) {
+  const result = computeQuoteCostsWithAdjustersBig(input as QuoteCalcInput, adjusters)
   return {
     revenueExVatCents: toSafeNumber(result.revenueExVatCents, '不含税收入'),
     vatCents: toSafeNumber(result.vatCents, '增值税额'),
@@ -129,8 +133,8 @@ export function computeQuoteCosts(input: any) {
   }
 }
 
-function solvePriceAtMargin(input: any, marginBps: any, fixedCosts: any) {
-  const solved = solvePriceAtMarginBig(input as QuoteCalcInput, marginBps, BigInt(fixedCosts))
+function solvePriceAtMargin(input: any, marginBps: any, fixedCosts: any, adjusters?: readonly QuoteCostAdjusterSpec[]) {
+  const solved = solvePriceAtMarginBig(input as QuoteCalcInput, marginBps, BigInt(fixedCosts), adjusters)
   if (solved.priceCents === null) {
     return { priceCents: null, reason: solved.reason }
   }
@@ -251,13 +255,33 @@ function assumptionLines(rules: any, asOf: any) {
  * @param {{ history: any, historyRows: ReturnType<typeof parseHistoryRecord>[], rules: any, asOf: string, quotesTable: any }} context
  */
 export function computeQuote(quote: any, context: any) {
-  const { rules, history, historyRows, asOf, quotesTable } = context
+  const { rules, history, historyRows, asOf, quotesTable, fixedOverlay, hasFixedLayer1 } = context as {
+    rules: { quote: { floorMarginBps: number; targetMarginBps: number; maxStandardWarrantyYears: number; minAdvanceRatioBps: number; fundingDaysAlert: number; historyDeviationThresholdBps: number; minHistoricalSamples: number } }
+    history: unknown
+    historyRows: unknown
+    asOf: string
+    quotesTable: unknown
+    fixedOverlay?: DealBlueprintOverlayItem
+    hasFixedLayer1?: boolean
+  }
   const quoteRules = rules.quote
   const values = quote.values
-  const base = computeQuoteCosts(values)
+  const enabledAdjusters = fixedOverlay?.costAdjusters?.filter((a) => a.enabled)
+  const baseBig = computeQuoteCostsWithAdjustersBig(values as QuoteCalcInput, enabledAdjusters)
+  const base = {
+    revenueExVatCents: toSafeNumber(baseBig.revenueExVatCents, '不含税收入'),
+    vatCents: toSafeNumber(baseBig.vatCents, '增值税额'),
+    laborCostCents: toSafeNumber(baseBig.laborCostCents, '实施人天成本'),
+    warrantyCostCents: toSafeNumber(baseBig.warrantyCostCents, '质保成本'),
+    financingCostCents: toSafeNumber(baseBig.financingCostCents, '资金成本'),
+    taxSurchargeCents: toSafeNumber(baseBig.taxSurchargeCents, '税费附加'),
+    totalCostCents: toSafeNumber(baseBig.totalCostCents, '总成本'),
+    grossProfitCents: toSafeNumber(baseBig.grossProfitCents, '真实毛利'),
+    grossMarginBps: toSafeNumberOrNull(baseBig.grossMarginBps),
+  }
   const fixedCosts = values.directCostCents + base.laborCostCents + base.financingCostCents
-  const floor = solvePriceAtMargin(values, quoteRules.floorMarginBps, fixedCosts)
-  const target = solvePriceAtMargin(values, quoteRules.targetMarginBps, fixedCosts)
+  const floor = solvePriceAtMargin(values, quoteRules.floorMarginBps, fixedCosts, enabledAdjusters)
+  const target = solvePriceAtMargin(values, quoteRules.targetMarginBps, fixedCosts, enabledAdjusters)
   const unknowns = []
   if (values.scopeDefined === null) {
     unknowns.push(unknown('范围边界', '报价单没有写明范围边界是否明确', '确认范围上限与排除项'))
@@ -273,13 +297,36 @@ export function computeQuote(quote: any, context: any) {
     targetPriceCents: target.priceCents,
     grossMarginBps: base.grossMarginBps,
   }
-  const mustNegotiate = mustNegotiateFor({
+  const rawMustNegotiate = mustNegotiateFor({
     values,
     rules,
     check,
     targetPriceCents: target.priceCents,
     floorPriceCents: floor.priceCents,
   })
+  const baseClauses: DealClause[] = rawMustNegotiate.map((item) => ({
+    key: `fixed.${item.key}`,
+    severity: item.key === 'price' || item.key === 'scope' ? 'danger' : 'warn',
+    params: { label: item.label, demand: item.demand },
+  }))
+  const metrics = new Map<string, number | boolean | string>()
+  metrics.set('always', true)
+  if (base.grossMarginBps !== null) metrics.set('marginBps', base.grossMarginBps)
+  metrics.set('advanceRatioBps', values.advanceRatioBps)
+  metrics.set('warrantyYears', values.warrantyYears)
+  metrics.set('fundingDays', values.fundingDays)
+  if (values.scopeDefined !== null && values.scopeDefined !== undefined) metrics.set('scopeDefined', values.scopeDefined)
+  if (values.plannedDurationDays !== undefined) metrics.set('plannedDurationDays', values.plannedDurationDays)
+  const effectiveClauses = fixedOverlay
+    ? applyOverlayClauses(baseClauses, fixedOverlay, metrics)
+    : baseClauses
+  const mustNegotiate = fixedOverlay
+    ? effectiveClauses.map((clause) => ({
+      key: clause.key.startsWith('fixed.') ? clause.key.slice(6) : clause.key,
+      label: typeof clause.params?.label === 'string' ? clause.params.label : clause.key,
+      demand: typeof clause.params?.demand === 'string' ? clause.params.demand : '',
+    }))
+    : rawMustNegotiate
   const mustNegotiateText = mustNegotiate.length === 0
     ? (base.grossMarginBps === null
         ? '必须谈的条款：真实毛利率无法计算，先补齐报价金额与成本'
@@ -312,7 +359,7 @@ export function computeQuote(quote: any, context: any) {
       label: '人天加一成',
       ...(() => {
         const adjusted = { ...values, personDaysHundredths: mulDivRound(values.personDaysHundredths, 11000, 10000) }
-        const next = computeQuoteCosts(adjusted)
+        const next = computeQuoteCosts(adjusted, enabledAdjusters)
         return { marginBps: next.grossMarginBps, deltaBps: next.grossMarginBps === null || base.grossMarginBps === null ? null : next.grossMarginBps - base.grossMarginBps }
       })(),
     },
@@ -320,7 +367,7 @@ export function computeQuote(quote: any, context: any) {
       key: 'terms30',
       label: '账期拖三十天',
       ...(() => {
-        const next = computeQuoteCosts({ ...values, fundingDays: values.fundingDays + 30 })
+        const next = computeQuoteCosts({ ...values, fundingDays: values.fundingDays + 30 }, enabledAdjusters)
         return { marginBps: next.grossMarginBps, deltaBps: next.grossMarginBps === null || base.grossMarginBps === null ? null : next.grossMarginBps - base.grossMarginBps }
       })(),
     },
@@ -328,7 +375,7 @@ export function computeQuote(quote: any, context: any) {
       key: 'warranty1',
       label: '质保多一年',
       ...(() => {
-        const next = computeQuoteCosts({ ...values, warrantyYears: values.warrantyYears + 1 })
+        const next = computeQuoteCosts({ ...values, warrantyYears: values.warrantyYears + 1 }, enabledAdjusters)
         return { marginBps: next.grossMarginBps, deltaBps: next.grossMarginBps === null || base.grossMarginBps === null ? null : next.grossMarginBps - base.grossMarginBps }
       })(),
     },
@@ -344,6 +391,11 @@ export function computeQuote(quote: any, context: any) {
     { key: 'labor', label: '实施人天', cents: base.laborCostCents },
     { key: 'warranty', label: '质保', cents: base.warrantyCostCents },
     { key: 'fundingAndTax', label: '资金与税费', cents: base.financingCostCents + base.taxSurchargeCents },
+    ...baseBig.adjusterItems.map((adj) => ({
+      key: `adj:${adj.id}`,
+      label: adj.label,
+      cents: toSafeNumber(adj.amountCents, adj.label),
+    })),
   ]
   return {
     quoteId: quote.quoteId,
@@ -378,6 +430,16 @@ export function computeQuote(quote: any, context: any) {
     targetPriceCents: target.priceCents,
     priceVsFloorCents: floor.priceCents === null ? null : values.quoteAmountCents - floor.priceCents,
     priceVsTargetCents: target.priceCents === null ? null : values.quoteAmountCents - target.priceCents,
+    ...(hasFixedLayer1 ? {
+      quoteRules: {
+        floorMarginBps: quoteRules.floorMarginBps,
+        targetMarginBps: quoteRules.targetMarginBps,
+        maxStandardWarrantyYears: quoteRules.maxStandardWarrantyYears,
+        minAdvanceRatioBps: quoteRules.minAdvanceRatioBps,
+        fundingDaysAlert: quoteRules.fundingDaysAlert,
+      },
+    } : {}),
+    ...(fixedOverlay ? { blueprintOverlay: fixedOverlay } : {}),
     costs: {
       categories,
       funding: {
@@ -407,7 +469,65 @@ export function computeQuote(quote: any, context: any) {
  */
 export async function runQuotes(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
-  const context = await loadContext(rootDir, ['quotes', 'history'])
+  const [context, loadedBlueprints] = await Promise.all([
+    loadContext(rootDir, ['quotes', 'history']),
+    loadArchetypeBlueprints(rootDir),
+  ])
+  const fixedBp = loadedBlueprints.blueprints.find((b) => b.id === 'fixed-delivery')
+  const fixedOverlay = fixedBp ? extractBlueprintOverlay(fixedBp) : undefined
+  const effectiveRules = structuredClone(context.rules)
+  if (fixedBp) {
+    for (const key of ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert'] as const) {
+      if (Object.hasOwn(fixedBp.thresholds, key)) {
+        effectiveRules.quote[key] = fixedBp.thresholds[key]
+      }
+    }
+  }
+  const fixedOverlayFileCount = fixedBp?.overlayFileCount ?? 0
+  const fixedOverlayWarningCount = fixedBp?.overlayWarningCount ?? 0
+  const hasFixedLayer1 = Boolean(
+    fixedBp
+    && fixedOverlayFileCount > 0
+    && (
+      fixedOverlay !== undefined
+      || fixedBp.overriddenThresholdKeys.some((k) => effectiveRules.quote[k] !== context.rules.quote[k])
+      || fixedBp.costAdjusters.length > 0
+      || fixedBp.disabledClauseIds.length > 0
+      || fixedBp.clauseRules.some((c) => c.origin === 'company-config')
+    ),
+  )
+  const hasLayer1Warnings = fixedOverlayWarningCount > 0 || (hasFixedLayer1 && loadedBlueprints.overlayStatus === 'warning')
+  const bpSource = {
+    file: 'archetypes/01-fixed-delivery',
+    status: hasLayer1Warnings ? 'warning' : 'read',
+    reason: fixedOverlayFileCount > 0
+      ? `已合并 ${fixedOverlayFileCount} 个公司定制叠加文件`
+      : '检测到 01-fixed-delivery 定制叠加告警',
+  }
+  const rawRulesSource = context.rulesInfo.source
+  const mergedRulesSource = hasFixedLayer1
+    ? (rawRulesSource?.status === 'read'
+      ? {
+        ...rawRulesSource,
+        ...(hasLayer1Warnings ? { status: 'warning' } : {}),
+        file: `${String(rawRulesSource.file ?? '规则.json')} + ${bpSource.file}`,
+        reason: `${rawRulesSource.reason ? `${rawRulesSource.reason}；` : ''}${bpSource.reason}`,
+      }
+      : rawRulesSource?.status === 'error'
+        ? {
+          ...rawRulesSource,
+          status: 'warning',
+          file: `${String(rawRulesSource.file ?? '规则.json')} + ${bpSource.file}`,
+          reason: `${rawRulesSource.reason ? `${rawRulesSource.reason}；` : ''}${bpSource.reason}`,
+        }
+        : bpSource)
+    : (hasLayer1Warnings && rawRulesSource?.status === 'read'
+      ? { ...rawRulesSource, status: 'warning', reason: `${rawRulesSource.reason ? `${rawRulesSource.reason}；` : ''}定制叠加存在告警` }
+      : rawRulesSource)
+  const mergedRulesWarnings = [
+    ...context.rulesInfo.warnings,
+    ...(loadedBlueprints.warnings ?? []),
+  ]
   const { quotes, history } = context.tables
   const unknowns = []
   if (quotes.status !== 'read') {
@@ -443,7 +563,15 @@ export async function runQuotes(rootDir: any, options: any = {}) {
         continue
       }
       try {
-        computed.push(computeQuote(parsed, { rules: context.rules, history, historyRows, asOf, quotesTable: quotes }))
+        computed.push(computeQuote(parsed, {
+          rules: effectiveRules,
+          history,
+          historyRows,
+          asOf,
+          quotesTable: quotes,
+          fixedOverlay,
+          hasFixedLayer1,
+        }))
       } catch (error) {
         invalidQuotes.push({
           row: record.rowNumber,
@@ -484,9 +612,9 @@ export async function runQuotes(rootDir: any, options: any = {}) {
     quotes: computed,
     invalidQuotes,
     unknowns,
-    assumptions: assumptionLines(context.rules, asOf),
-    rulesSource: context.rulesInfo.source,
-    rulesWarnings: context.rulesInfo.warnings,
+    assumptions: assumptionLines(effectiveRules, asOf),
+    rulesSource: mergedRulesSource,
+    rulesWarnings: mergedRulesWarnings,
     sources: context.sources,
   }
 }
