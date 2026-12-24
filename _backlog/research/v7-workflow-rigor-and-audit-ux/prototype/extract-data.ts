@@ -1,8 +1,10 @@
 /**
  * Build-time extractor for V7 Offline HTML Baseline:
- * Reads REAL packaged archetype blueprints, REAL v2 multi-role workflow.json,
- * REAL role cards, REAL benchmark deals, and REAL demo workspace documents
- * into `generated-data.ts` (zero hand-copied shadow fixtures).
+ * Reads ALL 7 real packaged archetype blueprints (`01`..`06b`) including
+ * `blueprint.json`, `economics.json`, `experience.json`, `workflows.json`,
+ * `examples/*.json`, ALL real v1 & v2 `workflow.json` files, ALL 6 real
+ * role cards (`roles/*.md`), and real demo workspace documents into
+ * `generated-data.ts` (zero hand-copied shadow fixtures).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,9 +21,15 @@ function findRepoRoot(start: string): string {
 
 export interface ExtractedSummary {
   readonly blueprintCount: number
+  readonly v1WorkflowCount: number
   readonly v2WorkflowCount: number
   readonly roleCardCount: number
+  readonly exampleDealCount: number
   readonly workspaceDocCount: number
+}
+
+function readJson(filePath: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<string, unknown>
 }
 
 export function extractV7Data(): ExtractedSummary {
@@ -41,16 +49,49 @@ export function extractV7Data(): ExtractedSummary {
   ]
 
   const blueprints: unknown[] = []
+  const examplesByArchetype: Record<string, Record<string, unknown>> = {}
+
   for (const slug of slugs) {
-    const bpPath = path.join(archRoot, slug, 'blueprint.json')
-    const raw = JSON.parse(fs.readFileSync(bpPath, 'utf8')) as Record<string, unknown>
-    blueprints.push({ slug, ...raw })
+    const dir = path.join(archRoot, slug)
+    const bp = readJson(path.join(dir, 'blueprint.json'))
+    const economics = readJson(path.join(dir, 'economics.json'))
+    const experience = readJson(path.join(dir, 'experience.json'))
+    const workflows = readJson(path.join(dir, 'workflows.json'))
+    const exDir = path.join(dir, 'examples')
+    let example: Record<string, unknown> | null = null
+    if (fs.existsSync(exDir)) {
+      const exFile = fs.readdirSync(exDir).filter((f) => f.endsWith('.json')).sort()[0]
+      if (exFile) {
+        example = { file: exFile, ...readJson(path.join(exDir, exFile)) }
+        examplesByArchetype[String(bp.id)] = example
+      }
+    }
+    blueprints.push({
+      slug,
+      ...bp,
+      economics,
+      experience,
+      workflowSlots: workflows.slots ?? {},
+      example,
+    })
   }
 
-  const wfCompositePath = path.join(archRoot, '06a-composite/workflows/parallel-subpackage-audit/workflow.json')
-  const wfTradePath = path.join(archRoot, '02-trade-epc/workflows/trade-compliance-cashflow-audit/workflow.json')
-  const wfComposite = JSON.parse(fs.readFileSync(wfCompositePath, 'utf8')) as Record<string, unknown>
-  const wfTrade = JSON.parse(fs.readFileSync(wfTradePath, 'utf8')) as Record<string, unknown>
+  const wfComposite = readJson(path.join(archRoot, '06a-composite/workflows/parallel-subpackage-audit/workflow.json'))
+  const wfTrade = readJson(path.join(archRoot, '02-trade-epc/workflows/trade-compliance-cashflow-audit/workflow.json'))
+
+  const v1WorkflowFiles: ReadonlyArray<readonly [string, string]> = [
+    ['wf-fixed-sow-check', '01-fixed-delivery/workflows/sow-history-check/workflow.json'],
+    ['wf-oem-moq-stress', '05-milestone-mfg/workflows/moq-stress-sweep/workflow.json'],
+    ['wf-general-clarify-gate', '_shared/workflows/general-clarify-gate/workflow.json'],
+    ['wf-post-boss-negotiation-brief', '_shared/workflows/post-boss-negotiation-brief/workflow.json'],
+  ]
+  const v1Workflows: Record<string, Record<string, unknown>> = {}
+  for (const [id, rel] of v1WorkflowFiles) {
+    v1Workflows[id] = {
+      sourcePath: `archetypes/${rel}`,
+      ...readJson(path.join(archRoot, rel)),
+    }
+  }
 
   const roleCardFiles: ReadonlyArray<readonly [string, string]> = [
     ['host-economics-gate', '_shared/roles/host-economics-gate.md'],
@@ -69,12 +110,8 @@ export function extractV7Data(): ExtractedSummary {
     }
   }
 
-  const dealComp601 = JSON.parse(
-    fs.readFileSync(path.join(archRoot, '06a-composite/examples/DEAL-COMP-601.json'), 'utf8'),
-  ) as Record<string, unknown>
-  const dealEpc204 = JSON.parse(
-    fs.readFileSync(path.join(archRoot, '02-trade-epc/examples/DEAL-EPC-204.json'), 'utf8'),
-  ) as Record<string, unknown>
+  const dealComp601 = readJson(path.join(archRoot, '06a-composite/examples/DEAL-COMP-601.json'))
+  const dealEpc204 = readJson(path.join(archRoot, '02-trade-epc/examples/DEAL-EPC-204.json'))
 
   const workspaceDocFiles = [
     '原始资料/2026-11-28-岚山港-承诺邮件.md',
@@ -94,7 +131,6 @@ export function extractV7Data(): ExtractedSummary {
     }
   }
 
-  // Benchmark deal companion reference excerpts (explicitly marked as benchmark sample docs)
   const benchmarkSampleDocs: Record<string, { readonly file: string; readonly content: string; readonly isRealWorkspace: boolean }> = {
     '原始资料/滨海港务-合同补充协议草案.md': {
       file: '原始资料/滨海港务-合同补充协议草案.md',
@@ -135,10 +171,12 @@ export function extractV7Data(): ExtractedSummary {
   const outTs = [
     '// Auto-generated by prototype/extract-data.ts — DO NOT EDIT MANUALLY.',
     `export const BLUEPRINTS = ${JSON.stringify(blueprints, null, 2)} as const`,
+    `export const V1_WORKFLOWS = ${JSON.stringify(v1Workflows, null, 2)} as const`,
     `export const WORKFLOW_COMPOSITE = ${JSON.stringify(wfComposite, null, 2)} as const`,
     `export const WORKFLOW_TRADE_EPC = ${JSON.stringify(wfTrade, null, 2)} as const`,
     `export const ROLE_CARDS = ${JSON.stringify(roleCards, null, 2)} as const`,
     `export const BENCHMARK_DEALS = ${JSON.stringify({ comp601: dealComp601, epc204: dealEpc204 }, null, 2)} as const`,
+    `export const EXAMPLES_BY_ARCHETYPE = ${JSON.stringify(examplesByArchetype, null, 2)} as const`,
     `export const EVIDENCE_DOCS = ${JSON.stringify({ ...workspaceDocs, ...benchmarkSampleDocs }, null, 2)} as const`,
     '',
   ].join('\n')
@@ -146,8 +184,10 @@ export function extractV7Data(): ExtractedSummary {
   fs.writeFileSync(path.join(protoDir, 'generated-data.ts'), outTs, 'utf8')
   return {
     blueprintCount: blueprints.length,
+    v1WorkflowCount: Object.keys(v1Workflows).length,
     v2WorkflowCount: 2,
     roleCardCount: Object.keys(roleCards).length,
+    exampleDealCount: Object.keys(examplesByArchetype).length,
     workspaceDocCount: Object.keys(workspaceDocs).length,
   }
 }

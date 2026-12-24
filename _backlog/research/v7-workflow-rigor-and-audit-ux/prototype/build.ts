@@ -120,5 +120,5 @@ const html = [
 
 fs.writeFileSync(OUT_HTML, html, 'utf8')
 process.stdout.write(
-  `Built ${OUT_HTML} (${Buffer.byteLength(html)} bytes; ${summary.blueprintCount} blueprints, ${summary.v2WorkflowCount} v2 workflows, ${summary.roleCardCount} role cards, ${summary.workspaceDocCount} real workspace docs, 7 production engines)\n`,
+  `Built ${OUT_HTML} (${Buffer.byteLength(html)} bytes; ${summary.blueprintCount} blueprints, ${summary.v1WorkflowCount} v1 + ${summary.v2WorkflowCount} v2 workflows, ${summary.roleCardCount} role cards, ${summary.exampleDealCount} benchmark deals, ${summary.workspaceDocCount} real workspace docs, 7 production engines)\n`,
 )

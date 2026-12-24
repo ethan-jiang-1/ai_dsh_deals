@@ -31,7 +31,237 @@ export const BLUEPRINTS = [
       "报价/报价单.csv",
       "报价/历史项目.csv",
       "规则.json"
-    ]
+    ],
+    "economics": {
+      "archetypeId": "fixed-delivery",
+      "formulaSteps": [
+        {
+          "order": 1,
+          "title": "去税收入",
+          "expr": "不含税收入 = 含税报价 ÷ (1 + 增值税率)",
+          "note": "增值税本身不计成本，仅附加税计入成本"
+        },
+        {
+          "order": 2,
+          "title": "四类成本归集",
+          "expr": "总成本 = 直接成本 + 人天×单价 + 质保 + 资金成本 + 附加税",
+          "note": "100% 委托 quote-core.ts，与 deals_quote 零误差"
+        },
+        {
+          "order": 3,
+          "title": "真实毛利与历史压力",
+          "expr": "真实毛利率 = (不含税收入 - 总成本) ÷ 不含税收入",
+          "note": "低于同类历史人天中位 ≥15% 自动触发压力提醒"
+        }
+      ],
+      "thresholds": {
+        "floorMarginBps": 1200,
+        "targetMarginBps": 1800,
+        "maxStandardWarrantyYears": 2,
+        "minAdvanceRatioBps": 3000,
+        "fundingDaysAlert": 120
+      },
+      "parameterCatalog": [
+        {
+          "key": "quoteAmountCents",
+          "label": "含税报价",
+          "unit": "分",
+          "sourceKind": "deal-fact",
+          "why": "每单谈判核心标的"
+        },
+        {
+          "key": "personDaysHundredths",
+          "label": "实施人天",
+          "unit": "人天×100",
+          "sourceKind": "deal-fact",
+          "why": "决定人工成本与历史偏差"
+        },
+        {
+          "key": "warrantyYears",
+          "label": "质保年数",
+          "unit": "年",
+          "sourceKind": "deal-fact",
+          "why": "超标触发质保条款"
+        },
+        {
+          "key": "scopeDefined",
+          "label": "范围边界是否明确",
+          "unit": "布尔/未知",
+          "sourceKind": "deal-fact",
+          "why": "未知时置信度降为推断"
+        },
+        {
+          "key": "floorMarginBps",
+          "label": "底线毛利率",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "12.00%",
+          "thresholdField": "floorMarginBps",
+          "why": "由公司口径供给，免模型猜测"
+        },
+        {
+          "key": "targetMarginBps",
+          "label": "目标毛利率",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "18.00%",
+          "thresholdField": "targetMarginBps",
+          "why": "由公司口径供给"
+        },
+        {
+          "key": "maxStandardWarrantyYears",
+          "label": "标准质保上限",
+          "unit": "年",
+          "sourceKind": "company-threshold",
+          "defaultValue": "2 年",
+          "thresholdField": "maxStandardWarrantyYears",
+          "why": "超标必谈收费或缩期"
+        }
+      ],
+      "costAdjusters": []
+    },
+    "experience": {
+      "archetypeId": "fixed-delivery",
+      "clauseRules": [
+        {
+          "id": "fixed.payment",
+          "label": "付款节点：提高首付款比例",
+          "severity": "warn",
+          "when": {
+            "op": "lt",
+            "metric": "advanceRatioBps",
+            "value": 3000
+          },
+          "negotiationScript": "签约首付必须覆盖启动采购与早期人工"
+        },
+        {
+          "id": "fixed.scope",
+          "label": "范围边界：签约前书面明确交付范围",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "scopeDefined",
+            "value": false
+          },
+          "negotiationScript": "附件须逐项列明接口范围与第三方排除项"
+        },
+        {
+          "id": "fixed.warranty",
+          "label": "质保期限：控制在标准质保年限内",
+          "severity": "warn",
+          "when": {
+            "op": "gt",
+            "metric": "warrantyYears",
+            "value": 2
+          },
+          "negotiationScript": "超出标准年限部分转为独立维保年费包"
+        },
+        {
+          "id": "fixed.terms",
+          "label": "回款账期：压缩垫资与回款天数",
+          "severity": "warn",
+          "when": {
+            "op": "gt",
+            "metric": "fundingDays",
+            "value": 120
+          },
+          "negotiationScript": "上线即触发阶段回款，勿全部压在终验后"
+        },
+        {
+          "id": "fixed.price",
+          "label": "报价水平：上调报价至目标毛利线",
+          "severity": "danger",
+          "when": {
+            "op": "lt",
+            "metric": "marginBps",
+            "value": 1800
+          },
+          "negotiationScript": "按底线/目标含税价重新测算让价空间"
+        }
+      ],
+      "clarificationCards": [
+        {
+          "field": "scopeDefined",
+          "question": "交付边界和排除项是否已经写进书面协议？",
+          "options": [
+            "已书面写清",
+            "只有口头约定",
+            "暂不清楚（按待核实）"
+          ],
+          "missingImpact": "置信度降为推断，并触发范围边界必谈条款"
+        },
+        {
+          "field": "fundingDays",
+          "question": "从垫付启动到收到主款预计多少天？",
+          "options": [
+            "90 天以内",
+            "90–180 天",
+            "超过 180 天"
+          ],
+          "missingImpact": "资金占用成本无法准确测算"
+        }
+      ],
+      "requiredEvidences": [
+        "范围边界附件",
+        "历史同类项目工时结算单",
+        "付款里程碑条款页"
+      ],
+      "pitfalls": [
+        "实施人天拍脑袋报低，忽略历史同类项目偏差",
+        "免费承诺 3 年现场质保且无驻场边界"
+      ]
+    },
+    "workflowSlots": {
+      "intake-clarify": [],
+      "pre-analyze": [
+        "wf-fixed-sow-check"
+      ],
+      "analyze-review": [],
+      "post-verdict": [
+        "wf-post-boss-negotiation-brief"
+      ],
+      "cadence-followup": []
+    },
+    "example": {
+      "file": "BJ-2026-1201.json",
+      "expectedVerdict": "不能接",
+      "expectedNetProfitCents": "71495388",
+      "sampleDeal": {
+        "archetypeId": "fixed-delivery",
+        "dealId": "BJ-2026-1201",
+        "title": "江北机场智慧运维一期",
+        "customer": "江北机场",
+        "asOf": "2026-12-17",
+        "fixedDelivery": {
+          "quoteInput": {
+            "quoteAmountCents": 880000000,
+            "vatRateBps": 900,
+            "directCostCents": 460000000,
+            "personDaysHundredths": 120000,
+            "dayRateCents": 180000,
+            "warrantyYears": 3,
+            "warrantyRateBps": 150,
+            "avgFundedCents": 500000000,
+            "annualCapitalRateBps": 600,
+            "fundingDays": 180,
+            "surchargeRateBps": 1200,
+            "advanceRatioBps": 2000,
+            "scopeDefined": false,
+            "plannedDurationDays": 150
+          },
+          "historyBaseline": {
+            "projectType": "工程",
+            "sampleSize": 3,
+            "personDaysHundredths": 160000,
+            "dayRateCents": 180000,
+            "durationDays": 180,
+            "thresholdBps": 1500
+          }
+        },
+        "unknowns": [],
+        "evidence": []
+      }
+    }
   },
   {
     "slug": "02-trade-epc",
@@ -65,7 +295,222 @@ export const BLUEPRINTS = [
       "上游采购报价单",
       "下游付款与质保金条款",
       "原厂书面返点函"
-    ]
+    ],
+    "economics": {
+      "archetypeId": "trade-epc",
+      "formulaSteps": [
+        {
+          "order": 1,
+          "title": "进销项增值税净额对账",
+          "expr": "净增值税 = max(0, 销项税 - 采购进项税 - 物流进项税)",
+          "note": "留抵税额在期末回收，附加税仅按净增值税计提"
+        },
+        {
+          "order": 2,
+          "title": "返点严守锁约门禁",
+          "expr": "计入返点 = rebateLocked ? 采购不含税×返点率 : 0",
+          "note": "口头承诺绝不计入底线利润"
+        },
+        {
+          "order": 3,
+          "title": "时间序峰值垫资与净利",
+          "expr": "净利 = 销收 - 采购 - 物流 + 计入返点 - 附加税 - 逐日资金成本",
+          "note": "末期现金流精确等于净利，分毫守恒"
+        }
+      ],
+      "thresholds": {
+        "floorNetMarginBps": 600,
+        "targetNetMarginBps": 1200,
+        "peakCashCapCents": 500000000,
+        "cashTrapAlertDays": 30,
+        "logisticsVatRateBps": 600,
+        "retentionExtraDays": 60
+      },
+      "parameterCatalog": [
+        {
+          "key": "quoteAmountCents",
+          "label": "下游含税合同额",
+          "unit": "分",
+          "sourceKind": "deal-fact",
+          "why": "收入基数"
+        },
+        {
+          "key": "bomCostCents",
+          "label": "上游采购含税成本",
+          "unit": "分",
+          "sourceKind": "deal-fact",
+          "why": "最大成本与进项抵扣基数"
+        },
+        {
+          "key": "rebateLocked",
+          "label": "厂商返点是否书面锁约",
+          "unit": "布尔",
+          "sourceKind": "deal-fact",
+          "why": "决定返点能否计入利润"
+        },
+        {
+          "key": "supplierPayDays / customerPayDays",
+          "label": "上下游账期",
+          "unit": "天",
+          "sourceKind": "deal-fact",
+          "why": "账期差决定峰值垫资"
+        },
+        {
+          "key": "floorNetMarginBps",
+          "label": "净利率底线",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "6.00%",
+          "thresholdField": "floorNetMarginBps",
+          "why": "由公司口径供给，免模型猜测"
+        },
+        {
+          "key": "targetNetMarginBps",
+          "label": "净利率目标",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "12.00%",
+          "thresholdField": "targetNetMarginBps",
+          "why": "未达标降为有条件接"
+        },
+        {
+          "key": "peakCashCapCents",
+          "label": "峰值垫资上限",
+          "unit": "分",
+          "sourceKind": "company-threshold",
+          "defaultValue": "500 万",
+          "thresholdField": "peakCashCapCents",
+          "why": "控制资金链暴露"
+        }
+      ],
+      "costAdjusters": []
+    },
+    "experience": {
+      "archetypeId": "trade-epc",
+      "clauseRules": [
+        {
+          "id": "trade.lockRebate",
+          "label": "厂商返点书面锁约",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "rebateLocked",
+            "value": false
+          },
+          "negotiationScript": "未获原厂盖章确认前，返点不计入底线利润"
+        },
+        {
+          "id": "trade.backToBackTerms",
+          "label": "背靠背账期条款",
+          "severity": "danger",
+          "when": {
+            "op": "gt",
+            "metric": "cashTrapDays",
+            "value": 30
+          },
+          "negotiationScript": "要求供应商账期对齐下游回款，或对垫资设硬封顶"
+        },
+        {
+          "id": "trade.arrivalAcceptance",
+          "label": "到货验收即回款",
+          "severity": "warn",
+          "when": {
+            "op": "gt",
+            "metric": "retentionBps",
+            "value": 0
+          },
+          "negotiationScript": "设备签收即结算主款，质保金独立于系统终验"
+        },
+        {
+          "id": "trade.priceFloor",
+          "label": "报价水平补足至目标净利率",
+          "severity": "warn",
+          "when": {
+            "op": "lt",
+            "metric": "marginBps",
+            "value": 1200
+          },
+          "negotiationScript": "通过控折让或降低配套成本回到目标线"
+        }
+      ],
+      "clarificationCards": [
+        {
+          "field": "rebateLocked",
+          "question": "厂商返点是否已经签进书面合同或盖章返点函？",
+          "options": [
+            "已盖章锁约",
+            "仅口头/微信沟通",
+            "无返点"
+          ],
+          "missingImpact": "未锁返点按 0 计入底线利润"
+        },
+        {
+          "field": "customerPayDays",
+          "question": "下游客户实际回款账期预计多少天？",
+          "options": [
+            "30–60 天",
+            "90–120 天",
+            "180 天以上"
+          ],
+          "missingImpact": "峰值垫资与资金成本可能严重低估"
+        }
+      ],
+      "requiredEvidences": [
+        "上游供货合同/报价单",
+        "下游付款与质保金页",
+        "原厂书面返点协议"
+      ],
+      "pitfalls": [
+        "把年底冲量口头返点提前当成利润",
+        "上游现款全付、下游长账期回款造成垫资断流"
+      ]
+    },
+    "workflowSlots": {
+      "intake-clarify": [],
+      "pre-analyze": [],
+      "analyze-review": [
+        "wf-trade-compliance-cashflow-audit"
+      ],
+      "post-verdict": [
+        "wf-post-boss-negotiation-brief"
+      ],
+      "cadence-followup": []
+    },
+    "example": {
+      "file": "DEAL-EPC-204.json",
+      "expectedVerdict": "不能接",
+      "expectedNetProfitCents": "59627350",
+      "sampleDeal": {
+        "archetypeId": "trade-epc",
+        "dealId": "DEAL-EPC-204",
+        "title": "华东三甲医院 CT 影像设备集成采购",
+        "customer": "华东医科大学附属医院",
+        "asOf": "2026-12-21",
+        "tradeEpc": {
+          "quoteAmountCents": 1200000000,
+          "vatRateBps": 1300,
+          "bomCostCents": 1070000000,
+          "bomVatRateBps": 1300,
+          "logisticsAndInstallCents": 25000000,
+          "logisticsVatRateBps": 600,
+          "surchargeRateBps": 1200,
+          "rebateRateBps": 400,
+          "rebateLocked": false,
+          "customerAdvanceBps": 1000,
+          "retentionBps": 2000,
+          "upstreamPrepayBps": 10000,
+          "supplierPayDays": 30,
+          "customerPayDays": 180,
+          "retentionExtraDays": 60,
+          "annualCapitalRateBps": 600,
+          "floorNetMarginBps": 600,
+          "targetNetMarginBps": 1200,
+          "peakCashCapCents": 500000000
+        },
+        "unknowns": [],
+        "evidence": []
+      }
+    }
   },
   {
     "slug": "03-recurring-saas",
@@ -99,7 +544,201 @@ export const BLUEPRINTS = [
       "席位与年费报价表",
       "首年实施与获客成本估算",
       "不可撤销年限条款"
-    ]
+    ],
+    "economics": {
+      "archetypeId": "recurring-saas",
+      "formulaSteps": [
+        {
+          "order": 1,
+          "title": "净年费与前置缺口",
+          "expr": "前置缺口 = max(0, 实施成本 + 获客成本 + 上线附加税 - 上线费不含税)",
+          "note": "一次性上线费不足以覆盖前期投入时形成首年现金坑"
+        },
+        {
+          "order": 2,
+          "title": "静态回本周期（月）",
+          "expr": "回本月数 = ceil(前置缺口 ÷ 月度净贡献)",
+          "note": "月度净贡献已扣除可变云运维与增值税附加"
+        },
+        {
+          "order": 3,
+          "title": "实锁年限贡献率",
+          "expr": "有效年限 = renewalLocked ? contractYears : 1",
+          "note": "允许年末无责解约时只能按 1 年核算"
+        }
+      ],
+      "thresholds": {
+        "maxPaybackMonthsTenths": 120,
+        "targetPaybackMonthsTenths": 80,
+        "floorMarginBps": 2500,
+        "targetMarginBps": 4500,
+        "discountAlertBps": 2000
+      },
+      "parameterCatalog": [
+        {
+          "key": "seats / listAnnualPriceCents",
+          "label": "席位数 × 年挂牌价",
+          "unit": "席 / 分",
+          "sourceKind": "deal-fact",
+          "why": "年经常性收入基数"
+        },
+        {
+          "key": "contractYears / renewalLocked",
+          "label": "合同年限与是否锁死",
+          "unit": "年 / 布尔",
+          "sourceKind": "deal-fact",
+          "why": "决定按多年还是按 1 年认利润"
+        },
+        {
+          "key": "billingFrequency",
+          "label": "计费频率",
+          "unit": "枚举",
+          "sourceKind": "deal-fact",
+          "why": "决定首年现金垫资"
+        },
+        {
+          "key": "maxPaybackMonthsTenths",
+          "label": "回本周期上限",
+          "unit": "0.1 月",
+          "sourceKind": "company-threshold",
+          "defaultValue": "12.0 个月",
+          "thresholdField": "maxPaybackMonthsTenths",
+          "why": "订阅现金安全红线"
+        },
+        {
+          "key": "floorMarginBps",
+          "label": "锁约毛利底线",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "25.00%",
+          "thresholdField": "floorMarginBps",
+          "why": "防低价长周期亏损"
+        }
+      ],
+      "costAdjusters": []
+    },
+    "experience": {
+      "archetypeId": "recurring-saas",
+      "clauseRules": [
+        {
+          "id": "saas.lockMultiYear",
+          "label": "锁死不可撤销年限",
+          "severity": "danger",
+          "when": {
+            "op": "and",
+            "items": [
+              {
+                "op": "eq",
+                "metric": "renewalLocked",
+                "value": false
+              },
+              {
+                "op": "gt",
+                "metric": "contractYears",
+                "value": 1
+              }
+            ]
+          },
+          "negotiationScript": "提前解约须补齐未摊销获客与实施成本"
+        },
+        {
+          "id": "saas.onboardingFee",
+          "label": "收取一次性上线实施费",
+          "severity": "danger",
+          "when": {
+            "op": "gt",
+            "metric": "upfrontBurdenCents",
+            "value": 0
+          },
+          "negotiationScript": "上线实施费至少覆盖首年实施与获客净缺口"
+        },
+        {
+          "id": "saas.annualPrepay",
+          "label": "改为按年预付消除垫资",
+          "severity": "warn",
+          "when": {
+            "op": "eq",
+            "metric": "isAnnualBilling",
+            "value": false
+          },
+          "negotiationScript": "季付/月付须上浮单价或改为年付"
+        },
+        {
+          "id": "saas.discountCap",
+          "label": "折扣上限与续费调价权",
+          "severity": "warn",
+          "when": {
+            "op": "gt",
+            "metric": "discountBps",
+            "value": 2000
+          },
+          "negotiationScript": "续费年自动恢复标准挂牌价，不延续首年特价"
+        }
+      ],
+      "clarificationCards": [
+        {
+          "field": "renewalLocked",
+          "question": "名义多年合同，客户能否在每年末无违约金退订？",
+          "options": [
+            "不可撤销锁死多年",
+            "每年末可无责退订",
+            "未看清合同文本"
+          ],
+          "missingImpact": "允许退订时只能按 1 年期认利润与回本"
+        }
+      ],
+      "requiredEvidences": [
+        "席位与年费报价表",
+        "解约与违约金条款页",
+        "实施工时与获客估算"
+      ],
+      "pitfalls": [
+        "用 3 年名义额除首年成本算出假高毛利",
+        "免上线费抢单却在首年后流失"
+      ]
+    },
+    "workflowSlots": {
+      "intake-clarify": [],
+      "pre-analyze": [],
+      "analyze-review": [],
+      "post-verdict": [
+        "wf-post-boss-negotiation-brief"
+      ],
+      "cadence-followup": []
+    },
+    "example": {
+      "file": "DEAL-SAAS-308.json",
+      "expectedVerdict": "不能接",
+      "expectedNetProfitCents": "-13541625",
+      "sampleDeal": {
+        "archetypeId": "recurring-saas",
+        "dealId": "DEAL-SAAS-308",
+        "title": "连锁零售 300 门店智慧巡检 SaaS",
+        "customer": "鲜果优选连锁集团",
+        "asOf": "2026-12-21",
+        "recurringSaas": {
+          "seats": 300,
+          "listAnnualPriceCents": 480000,
+          "discountBps": 3000,
+          "contractYears": 3,
+          "renewalLocked": false,
+          "onboardingFeeCents": 10000000,
+          "onboardingCostCents": 65000000,
+          "cacCents": 35000000,
+          "variableCloudOpsBps": 1800,
+          "vatRateBps": 600,
+          "surchargeRateBps": 1200,
+          "billingFrequency": "annual",
+          "annualCapitalRateBps": 600,
+          "maxPaybackMonthsTenths": 120,
+          "targetPaybackMonthsTenths": 80,
+          "floorMarginBps": 2500,
+          "targetMarginBps": 4500
+        },
+        "unknowns": [],
+        "evidence": []
+      }
+    }
   },
   {
     "slug": "04-time-material",
@@ -132,7 +771,222 @@ export const BLUEPRINTS = [
       "角色单价与人月成本表",
       "月度工时确认与结算账期",
       "是否封顶免费加班条款"
-    ]
+    ],
+    "economics": {
+      "archetypeId": "time-material",
+      "formulaSteps": [
+        {
+          "order": 1,
+          "title": "去税人月收入",
+          "expr": "不含税收入 = Σ(角色人数×月数×折后单价) ÷ (1 + 增值税率)",
+          "note": "折让直接压缩毛利，无物料抵扣缓冲"
+        },
+        {
+          "order": 2,
+          "title": "含闲置损耗的薪资成本",
+          "expr": "总成本 = 实付薪资 × (1 + idle/(1-idle)) + 资金占用 + 附加税",
+          "note": "空档闲置损耗按一致性口径计入现金占用"
+        },
+        {
+          "order": 3,
+          "title": "首结算周期峰值垫资",
+          "expr": "峰值垫资按逐月应付薪资累加至首回款节点",
+          "note": "等工期/单角色与逐月展开同口径"
+        }
+      ],
+      "thresholds": {
+        "floorMarginBps": 2000,
+        "targetMarginBps": 3000,
+        "billingAlertDays": 60
+      },
+      "parameterCatalog": [
+        {
+          "key": "roles",
+          "label": "驻场角色清单",
+          "unit": "数组",
+          "sourceKind": "deal-fact",
+          "why": "含人数、月数、月单价与月成本"
+        },
+        {
+          "key": "idleRateBps",
+          "label": "闲置空档率",
+          "unit": "基点",
+          "sourceKind": "deal-fact",
+          "why": "换人与候场损耗放大真实人力成本"
+        },
+        {
+          "key": "billingCycleDays",
+          "label": "结算回款周期",
+          "unit": "天",
+          "sourceKind": "deal-fact",
+          "why": "决定工资先付、回款后到的峰值垫资"
+        },
+        {
+          "key": "overtimeCappedFree",
+          "label": "是否要求免费加班/封顶",
+          "unit": "布尔",
+          "sourceKind": "deal-fact",
+          "why": "触发 removeFreeCap 必谈条款"
+        },
+        {
+          "key": "floorMarginBps",
+          "label": "毛利率底线",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "20.00%",
+          "thresholdField": "floorMarginBps",
+          "why": "由公司口径供给，免模型猜测"
+        },
+        {
+          "key": "targetMarginBps",
+          "label": "毛利率目标",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "30.00%",
+          "thresholdField": "targetMarginBps",
+          "why": "由公司口径供给"
+        },
+        {
+          "key": "billingAlertDays",
+          "label": "结算周期警戒",
+          "unit": "天",
+          "sourceKind": "company-threshold",
+          "defaultValue": "60 天",
+          "thresholdField": "billingAlertDays",
+          "why": "超过警戒线提示压缩对账周期"
+        }
+      ],
+      "costAdjusters": []
+    },
+    "experience": {
+      "archetypeId": "time-material",
+      "clauseRules": [
+        {
+          "id": "tm.removeFreeCap",
+          "label": "去除免费封顶与无偿加班承诺",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "overtimeCappedFree",
+            "value": true
+          },
+          "negotiationScript": "超出基准人月与法定工时须按实结算或另签增补单"
+        },
+        {
+          "id": "tm.monthlyTimesheet",
+          "label": "按月确认工时并触发开票回款",
+          "severity": "danger",
+          "when": {
+            "op": "gt",
+            "metric": "billingCycleDays",
+            "value": 60
+          },
+          "negotiationScript": "月末 5 日内未提异议视为确认工时并即时开票"
+        },
+        {
+          "id": "tm.handoverBuffer",
+          "label": "离场替换缓冲与交接期计费",
+          "severity": "warn",
+          "when": {
+            "op": "eq",
+            "metric": "always",
+            "value": true
+          },
+          "negotiationScript": "人员变更须提前 15 天书面通知并计收交接重叠期"
+        }
+      ],
+      "clarificationCards": [
+        {
+          "field": "overtimeCappedFree",
+          "question": "合同里有没有写「含加班费」或「总工时封顶不另计费」？",
+          "options": [
+            "明确按实计费",
+            "有封顶/免费加班",
+            "待核对合同原文"
+          ],
+          "missingImpact": "漏看该条款会把人月单子偷偷变成固定总价亏损单"
+        },
+        {
+          "field": "billingCycleDays",
+          "question": "从当月发薪到客户回款平均相隔多少天？",
+          "options": [
+            "60 天以内",
+            "60–90 天",
+            "超过 90 天"
+          ],
+          "missingImpact": "无法准确计算工资垫资峰值"
+        }
+      ],
+      "requiredEvidences": [
+        "角色单价矩阵表",
+        "工时确认与开票节点条款",
+        "加班与人员替换约定页"
+      ],
+      "pitfalls": [
+        "忽视空档闲置率，误以为名义单价减月薪就是毛利",
+        "被客户把驻场按人月偷偷改成「结果封顶包干」"
+      ]
+    },
+    "workflowSlots": {
+      "intake-clarify": [
+        "wf-general-clarify-gate"
+      ],
+      "pre-analyze": [],
+      "analyze-review": [],
+      "post-verdict": [
+        "wf-post-boss-negotiation-brief"
+      ],
+      "cadence-followup": []
+    },
+    "example": {
+      "file": "DEAL-TM-412.json",
+      "expectedVerdict": "不能接",
+      "expectedNetProfitCents": "15565382",
+      "sampleDeal": {
+        "archetypeId": "time-material",
+        "dealId": "DEAL-TM-412",
+        "title": "城商行数据中台 12 人驻场服务",
+        "customer": "江南城市商业银行",
+        "asOf": "2026-12-21",
+        "timeMaterial": {
+          "roles": [
+            {
+              "role": "高级架构师",
+              "count": 3,
+              "months": 6,
+              "monthlyRateCents": 3600000,
+              "monthlyCostCents": 2500000
+            },
+            {
+              "role": "中级开发",
+              "count": 6,
+              "months": 6,
+              "monthlyRateCents": 3200000,
+              "monthlyCostCents": 2100000
+            },
+            {
+              "role": "测试运维",
+              "count": 3,
+              "months": 6,
+              "monthlyRateCents": 2600000,
+              "monthlyCostCents": 1800000
+            }
+          ],
+          "scaleBps": 10000,
+          "discountBps": 1000,
+          "idleRateBps": 1200,
+          "billingCycleDays": 105,
+          "vatRateBps": 600,
+          "surchargeRateBps": 1200,
+          "annualCapitalRateBps": 600,
+          "overtimeCappedFree": true,
+          "floorMarginBps": 2000,
+          "targetMarginBps": 3000
+        },
+        "unknowns": [],
+        "evidence": []
+      }
+    }
   },
   {
     "slug": "05-milestone-mfg",
@@ -167,7 +1021,223 @@ export const BLUEPRINTS = [
       "BOM 与加工费核算表",
       "NRE 研发/开模报价及分摊约定",
       "MOQ 最低起订量约束条款"
-    ]
+    ],
+    "economics": {
+      "archetypeId": "milestone-mfg",
+      "formulaSteps": [
+        {
+          "order": 1,
+          "title": "去税销售与良率修正单件成本",
+          "expr": "有效单件物料加工成本 = 单件成本 ÷ (1 - 不良率)",
+          "note": "不良报废直接推高实际耗料"
+        },
+        {
+          "order": 2,
+          "title": "NRE 净额与保本台数",
+          "expr": "保本起订量 = 未由客户买断的 NRE 净成本 ÷ 单台去税边际贡献",
+          "note": "由引擎给出精确整数台数，压力扫盘不改变保本线"
+        },
+        {
+          "order": 3,
+          "title": "垫资与毛利综合判定",
+          "expr": "毛利率 = (去税总收入 - 量产成本 - 未覆盖 NRE - 资金成本 - 附加税) ÷ 去税总收入",
+          "note": "MOQ 未写死保底采购量时触发必谈条款"
+        }
+      ],
+      "thresholds": {
+        "floorMarginBps": 1500,
+        "targetMarginBps": 2400,
+        "scrapAlertBps": 300
+      },
+      "parameterCatalog": [
+        {
+          "key": "orderQty",
+          "label": "本批起订台数",
+          "unit": "台",
+          "sourceKind": "deal-fact",
+          "why": "决定 NRE 能否摊平"
+        },
+        {
+          "key": "nreCostCents",
+          "label": "研发/开模 NRE 总额",
+          "unit": "分",
+          "sourceKind": "deal-fact",
+          "why": "一次性沉没成本"
+        },
+        {
+          "key": "customerNreShareBps",
+          "label": "客户前置承担比例",
+          "unit": "基点",
+          "sourceKind": "deal-fact",
+          "why": "占比越低，我方越依赖后续提货量"
+        },
+        {
+          "key": "scrapRateBps",
+          "label": "预估不良报废率",
+          "unit": "基点",
+          "sourceKind": "deal-fact",
+          "why": "推高单台实际制造成本"
+        },
+        {
+          "key": "moqBindingClause",
+          "label": "MOQ 是否锁死保底违约责任",
+          "unit": "布尔",
+          "sourceKind": "deal-fact",
+          "why": "未锁死必触发 mfg.bindMoq"
+        },
+        {
+          "key": "floorMarginBps",
+          "label": "毛利率底线",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "15.00%",
+          "thresholdField": "floorMarginBps",
+          "why": "由公司口径供给"
+        },
+        {
+          "key": "targetMarginBps",
+          "label": "毛利率目标",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "24.00%",
+          "thresholdField": "targetMarginBps",
+          "why": "由公司口径供给"
+        },
+        {
+          "key": "scrapAlertBps",
+          "label": "不良率警戒",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "3.00%",
+          "thresholdField": "scrapAlertBps",
+          "why": "超出须明确保修与验货抽检标准"
+        }
+      ],
+      "costAdjusters": []
+    },
+    "experience": {
+      "archetypeId": "milestone-mfg",
+      "clauseRules": [
+        {
+          "id": "mfg.bindMoq",
+          "label": "锁定最低起订量（MOQ）保底提货",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "moqBindingClause",
+            "value": false
+          },
+          "negotiationScript": "约定未提足保底台数时客户须一次性补足 NRE 摊销差额"
+        },
+        {
+          "id": "mfg.bindMoqUnreachable",
+          "label": "当前起订量低于保本台数须重谈 NRE/单价",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "always",
+            "value": false
+          },
+          "negotiationScript": "由引擎在未锁 MOQ 且按当前单价与成本无法达到盈亏平衡时自动触发"
+        },
+        {
+          "id": "mfg.nreUpfront",
+          "label": "提高研发/开模 NRE 前置买断比例",
+          "severity": "warn",
+          "when": {
+            "op": "gt",
+            "metric": "unrecoveredNreCents",
+            "value": 0
+          },
+          "negotiationScript": "开模与打样费尽量在首样验收前覆盖 80%–100%"
+        },
+        {
+          "id": "mfg.yieldStandard",
+          "label": "明确量产良率验收与返修责任边界",
+          "severity": "warn",
+          "when": {
+            "op": "gt",
+            "metric": "scrapRateBps",
+            "value": 300
+          },
+          "negotiationScript": "书面约定 AQL 抽检标准与超额报废分担机制"
+        }
+      ],
+      "clarificationCards": [
+        {
+          "field": "moqBindingClause",
+          "question": "如果客户最终只提 40%–70% 的数量，剩余开模/研发费谁承担？",
+          "options": [
+            "书面约定补差",
+            "只有口头预计量",
+            "未约定"
+          ],
+          "missingImpact": "研发沉没成本无法收回，建议立即跑 MOQ 压力扫盘"
+        },
+        {
+          "field": "scrapRateBps",
+          "question": "首批量产良率估算有试产数据支撑吗？",
+          "options": [
+            "有历史产线数据",
+            "仅有估算",
+            "未知"
+          ],
+          "missingImpact": "良率每差 3 个百分点显著吞噬单台边际"
+        }
+      ],
+      "requiredEvidences": [
+        "单台 BOM 与贴片加工报价单",
+        "NRE 研发/开模成本拆分表",
+        "MOQ 保底及良率验收附件"
+      ],
+      "pitfalls": [
+        "相信客户「预计年采购 1 万台」口头承诺而免收 NRE",
+        "未把不良率与备料前置垫资算进单台净贡献"
+      ]
+    },
+    "workflowSlots": {
+      "intake-clarify": [
+        "wf-general-clarify-gate"
+      ],
+      "pre-analyze": [],
+      "analyze-review": [
+        "wf-oem-moq-stress"
+      ],
+      "post-verdict": [
+        "wf-post-boss-negotiation-brief"
+      ],
+      "cadence-followup": []
+    },
+    "example": {
+      "file": "DEAL-OEM-509.json",
+      "expectedVerdict": "有条件接",
+      "expectedNetProfitCents": "70011178",
+      "sampleDeal": {
+        "archetypeId": "milestone-mfg",
+        "dealId": "DEAL-OEM-509",
+        "title": "工业边缘网关定制研发 + 首批 2000 台 OEM",
+        "customer": "远景装备制造集团",
+        "asOf": "2026-12-21",
+        "milestoneMfg": {
+          "orderQty": 2000,
+          "unitPriceCents": 210000,
+          "unitMaterialProcessCostCents": 112000,
+          "scrapRateBps": 400,
+          "nreCostCents": 80000000,
+          "customerNreShareBps": 2500,
+          "vatRateBps": 1300,
+          "surchargeRateBps": 1200,
+          "customerAdvanceBps": 3000,
+          "prepayMaterialDays": 75,
+          "annualCapitalRateBps": 600,
+          "moqBindingClause": false,
+          "floorMarginBps": 1500,
+          "targetMarginBps": 2400
+        },
+        "unknowns": [],
+        "evidence": []
+      }
+    }
   },
   {
     "slug": "06a-composite",
@@ -197,7 +1267,233 @@ export const BLUEPRINTS = [
       "各子包分项报价与成本表",
       "主从合同交叉违约/拆单权条款",
       "各包验收与回款独立节点"
-    ]
+    ],
+    "economics": {
+      "archetypeId": "composite",
+      "formulaSteps": [
+        {
+          "order": 1,
+          "title": "逐包独立核算",
+          "expr": "每个子包按各自底层单型（#01–#05）零误差独立算账",
+          "note": "严禁用单一平均毛利率掩盖亏损硬件包"
+        },
+        {
+          "order": 2,
+          "title": "区分名义与实锁双口径",
+          "expr": "实锁毛利率仅计 lockedByContract === true 的子包",
+          "note": "主判严防用「未锁约未来年费」补贴眼前亏损硬件"
+        },
+        {
+          "order": 3,
+          "title": "合单资金与交叉条款守门",
+          "expr": "汇总峰值净垫资并检查亏损子包与未锁约子包",
+          "note": "至少一个子包未锁约或亏损时触发拆包必谈条款"
+        }
+      ],
+      "thresholds": {
+        "floorMarginBps": 1200,
+        "targetMarginBps": 1800
+      },
+      "parameterCatalog": [
+        {
+          "key": "subPackages",
+          "label": "子包列表",
+          "unit": "数组",
+          "sourceKind": "deal-fact",
+          "why": "至少 2 个独立核算子包，每个须声明 lockedByContract"
+        },
+        {
+          "key": "floorMarginBps",
+          "label": "实锁毛利底线",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "12.00%",
+          "thresholdField": "floorMarginBps",
+          "why": "按实锁部分检验是否过线"
+        },
+        {
+          "key": "targetMarginBps",
+          "label": "实锁毛利目标",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "18.00%",
+          "thresholdField": "targetMarginBps",
+          "why": "由公司口径供给"
+        }
+      ],
+      "costAdjusters": []
+    },
+    "experience": {
+      "archetypeId": "composite",
+      "clauseRules": [
+        {
+          "id": "composite.masterSubContract",
+          "label": "主从合同绑定：严防客户弃包只买亏损硬件",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "hasUnlockedSubPackages",
+            "value": true
+          },
+          "negotiationScript": "硬件、实施与多年运维须写入同一不可拆总包或绑定交叉违约"
+        },
+        {
+          "id": "composite.separateMilestones",
+          "label": "分包独立验收回款：防止尾包卡住主货款",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "hasLossLeader",
+            "value": true
+          },
+          "negotiationScript": "硬件到货与软件上线各自触发结算节点，避免互相绑架"
+        },
+        {
+          "id": "composite.slaBoundary",
+          "label": "划清硬件质保与软件运维 SLA 边界",
+          "severity": "warn",
+          "when": {
+            "op": "eq",
+            "metric": "always",
+            "value": true
+          },
+          "negotiationScript": "明示备品备件替换费用与日常驻场响应上限"
+        }
+      ],
+      "clarificationCards": [
+        {
+          "field": "subPackages[].lockedByContract",
+          "question": "盈利的后续运维/二期包，客户是否有权在年末单方不续签？",
+          "options": [
+            "合同锁死不可撤销",
+            "客户可单方解约",
+            "未定条款"
+          ],
+          "missingImpact": "若可解约，盈利子包不得用于补贴首包亏损"
+        }
+      ],
+      "requiredEvidences": [
+        "分包报价与成本明细",
+        "主从合同绑定与解约条款",
+        "分包独立验收里程碑"
+      ],
+      "pitfalls": [
+        "把 3 年未锁约运维毛利提前算进首年硬件亏本单",
+        "用一个终验节点把硬件货款和软件验收全部锁死"
+      ]
+    },
+    "workflowSlots": {
+      "intake-clarify": [
+        "wf-general-clarify-gate"
+      ],
+      "pre-analyze": [
+        "wf-fixed-sow-check"
+      ],
+      "analyze-review": [
+        "wf-composite-parallel-audit"
+      ],
+      "post-verdict": [
+        "wf-post-boss-negotiation-brief"
+      ],
+      "cadence-followup": []
+    },
+    "example": {
+      "file": "DEAL-COMP-601.json",
+      "expectedVerdict": "不能接",
+      "expectedNetProfitCents": "34933663",
+      "sampleDeal": {
+        "archetypeId": "composite",
+        "dealId": "DEAL-COMP-601",
+        "title": "滨海港硬件+集成+3年运维混合大单",
+        "customer": "滨海港务集团",
+        "asOf": "2026-12-21",
+        "composite": {
+          "floorMarginBps": 1200,
+          "targetMarginBps": 1800,
+          "subPackages": [
+            {
+              "id": "hw",
+              "label": "智能闸口与边缘服务器",
+              "lockedByContract": true,
+              "archetypeId": "trade-epc",
+              "tradeEpc": {
+                "quoteAmountCents": 768400000,
+                "vatRateBps": 1300,
+                "bomCostCents": 790000000,
+                "bomVatRateBps": 1300,
+                "logisticsAndInstallCents": 15000000,
+                "logisticsVatRateBps": 600,
+                "surchargeRateBps": 1200,
+                "rebateRateBps": 0,
+                "rebateLocked": true,
+                "customerAdvanceBps": 2000,
+                "retentionBps": 1000,
+                "upstreamPrepayBps": 8000,
+                "supplierPayDays": 30,
+                "customerPayDays": 120,
+                "retentionExtraDays": 60,
+                "annualCapitalRateBps": 600,
+                "floorNetMarginBps": 600,
+                "targetNetMarginBps": 1200,
+                "peakCashCapCents": 500000000
+              }
+            },
+            {
+              "id": "impl",
+              "label": "调度平台定制集成",
+              "lockedByContract": true,
+              "archetypeId": "fixed-delivery",
+              "fixedDelivery": {
+                "quoteInput": {
+                  "quoteAmountCents": 457800000,
+                  "vatRateBps": 900,
+                  "directCostCents": 120000000,
+                  "personDaysHundredths": 110000,
+                  "dayRateCents": 180000,
+                  "warrantyYears": 2,
+                  "warrantyRateBps": 150,
+                  "avgFundedCents": 180000000,
+                  "annualCapitalRateBps": 600,
+                  "fundingDays": 120,
+                  "surchargeRateBps": 1200,
+                  "advanceRatioBps": 3000,
+                  "scopeDefined": true,
+                  "plannedDurationDays": 150
+                }
+              }
+            },
+            {
+              "id": "om",
+              "label": "3年智慧运维年费包",
+              "lockedByContract": false,
+              "lockNote": "条款允许每年末单方不续签",
+              "archetypeId": "recurring-saas",
+              "recurringSaas": {
+                "seats": 120,
+                "listAnnualPriceCents": 1060000,
+                "discountBps": 0,
+                "contractYears": 3,
+                "renewalLocked": true,
+                "onboardingFeeCents": 0,
+                "onboardingCostCents": 20000000,
+                "cacCents": 10000000,
+                "variableCloudOpsBps": 2000,
+                "vatRateBps": 600,
+                "surchargeRateBps": 1200,
+                "billingFrequency": "annual",
+                "annualCapitalRateBps": 600,
+                "maxPaybackMonthsTenths": 120,
+                "targetPaybackMonthsTenths": 80,
+                "floorMarginBps": 2500,
+                "targetMarginBps": 4500
+              }
+            }
+          ]
+        },
+        "unknowns": [],
+        "evidence": []
+      }
+    }
   },
   {
     "slug": "06b-general-fallback",
@@ -229,9 +1525,294 @@ export const BLUEPRINTS = [
       "收入与结算分成口径",
       "已确认与待核实成本清单",
       "资金垫付与止损退出条款"
-    ]
+    ],
+    "economics": {
+      "archetypeId": "general-fallback",
+      "formulaSteps": [
+        {
+          "order": 1,
+          "title": "已知收入与已列成本对齐",
+          "expr": "已知毛利 = 不含税收入 - 已知成本合计 - 附加税 - 可算资金成本",
+          "note": "仅反映已知边界，严禁将未知项静默填 0"
+        },
+        {
+          "order": 2,
+          "title": "不确定性强制锁死",
+          "expr": "hasCriticalCostUnknown === true 且未跌破底线 → 主判锁定「待核实」",
+          "note": "仅当已知上限也已跌破底线时直接判「不能接」"
+        }
+      ],
+      "thresholds": {
+        "floorMarginBps": 1500,
+        "targetMarginBps": 2500
+      },
+      "parameterCatalog": [
+        {
+          "key": "grossRevenueCents",
+          "label": "预计含税收入",
+          "unit": "分",
+          "sourceKind": "deal-fact",
+          "why": "收益上限测算基准"
+        },
+        {
+          "key": "knownCosts",
+          "label": "已知成本列表",
+          "unit": "数组",
+          "sourceKind": "deal-fact",
+          "why": "区分已核实与未核实成本项"
+        },
+        {
+          "key": "hasCriticalCostUnknown",
+          "label": "是否缺失关键成本/账期",
+          "unit": "布尔",
+          "sourceKind": "deal-fact",
+          "why": "为真时锁定「待核实」禁止冒进"
+        },
+        {
+          "key": "floorMarginBps",
+          "label": "毛利率底线",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "15.00%",
+          "thresholdField": "floorMarginBps",
+          "why": "由公司口径供给"
+        },
+        {
+          "key": "targetMarginBps",
+          "label": "毛利率目标",
+          "unit": "基点",
+          "sourceKind": "company-threshold",
+          "defaultValue": "25.00%",
+          "thresholdField": "targetMarginBps",
+          "why": "由公司口径供给"
+        },
+        {
+          "key": "knownFundingDays",
+          "label": "已知垫资天数",
+          "unit": "天",
+          "sourceKind": "deal-fact",
+          "why": "账期未知时传 null 并锁定待核实，不以默认值伪造已核实资金成本"
+        }
+      ],
+      "costAdjusters": []
+    },
+    "experience": {
+      "archetypeId": "general-fallback",
+      "clauseRules": [
+        {
+          "id": "general.fundingCap",
+          "label": "资金占用封顶：限定最大先行垫资额度",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "always",
+            "value": true
+          },
+          "negotiationScript": "新模式未验证前严控试水垫资上限"
+        },
+        {
+          "id": "general.reconciliationBasis",
+          "label": "写清对账依据与结算周期",
+          "severity": "danger",
+          "when": {
+            "op": "eq",
+            "metric": "always",
+            "value": true
+          },
+          "negotiationScript": "明确数据后台对账口径、税票类型与争议处理"
+        },
+        {
+          "id": "general.stopLossExit",
+          "label": "设置阶段止损与无罚退出条款",
+          "severity": "warn",
+          "when": {
+            "op": "eq",
+            "metric": "always",
+            "value": true
+          },
+          "negotiationScript": "约定试点指标未达标时双方可无违约金终止"
+        }
+      ],
+      "clarificationCards": [
+        {
+          "field": "knownCosts",
+          "question": "还有哪些必须投入但目前没估出来的成本（如驻场人力、投放、物流、售后）？",
+          "options": [
+            "已列全",
+            "还有大项未知",
+            "先做小额试点"
+          ],
+          "missingImpact": "存在关键未知时主判强锁「待核实」"
+        },
+        {
+          "field": "knownFundingDays",
+          "question": "结算对账周期与回款方式是否有书面约定？",
+          "options": [
+            "已写明账期",
+            "只有口头说法",
+            "未约定"
+          ],
+          "missingImpact": "无法算准真实资金占用成本"
+        }
+      ],
+      "requiredEvidences": [
+        "试点合作备忘或报价单",
+        "已知与待补成本清单",
+        "资金封顶与退出止损条款"
+      ],
+      "pitfalls": [
+        "把「已知毛利率看着很高」误读为「稳赚」，忽视漏报的隐性成本",
+        "把特定行业硬编码条款生搬硬套到新业务"
+      ]
+    },
+    "workflowSlots": {
+      "intake-clarify": [
+        "wf-general-clarify-gate"
+      ],
+      "pre-analyze": [],
+      "analyze-review": [],
+      "post-verdict": [
+        "wf-post-boss-negotiation-brief"
+      ],
+      "cadence-followup": []
+    },
+    "example": {
+      "file": "DEAL-TAIL-999.json",
+      "expectedVerdict": "待核实",
+      "expectedNetProfitCents": "113588680",
+      "sampleDeal": {
+        "archetypeId": "general-fallback",
+        "dealId": "DEAL-TAIL-999",
+        "title": "新业务联营探索",
+        "customer": "星海消费电子",
+        "asOf": "2026-12-21",
+        "generalFallback": {
+          "grossRevenueCents": 180000000,
+          "vatRateBps": 600,
+          "surchargeRateBps": 1200,
+          "knownCosts": [
+            {
+              "label": "垫付投放费用",
+              "amountCents": 55000000,
+              "verified": false
+            }
+          ],
+          "knownFundingDays": null,
+          "annualCapitalRateBps": 600,
+          "floorMarginBps": 1500,
+          "targetMarginBps": 2500,
+          "hasCriticalCostUnknown": true
+        },
+        "unknowns": [
+          {
+            "item": "驻场人力成本",
+            "reason": "未提供人员编制与月成本",
+            "needed": "补充人力成本测算"
+          },
+          {
+            "item": "对账回款周期",
+            "reason": "未约定结算账期",
+            "needed": "确认结算条款"
+          }
+        ],
+        "evidence": []
+      }
+    }
   }
 ] as const
+export const V1_WORKFLOWS = {
+  "wf-fixed-sow-check": {
+    "sourcePath": "archetypes/01-fixed-delivery/workflows/sow-history-check/workflow.json",
+    "id": "wf-fixed-sow-check",
+    "title": "范围边界与历史人天预审",
+    "stage": "pre-analyze",
+    "executor": "guided-sop",
+    "summary": "核对交付协议是否写清排除项，并将当前估算人天与历史同类项目做偏差对照。",
+    "slashTrigger": "/wf-fixed-sow-check",
+    "needsPresetAuth": false,
+    "readonlyGuarantee": "只读工作区报价单与历史项目，零写回",
+    "inputContract": "{ quoteId, projectType, personDaysHundredths }",
+    "outputContract": "{ scopeRisk, historyDeviationBps, missingDocs[] }",
+    "steps": [
+      "核验交付边界是否书面明确",
+      "对照同类型历史项目人天与工期中位数",
+      "若低于历史中位 ≥15%，强制触发历史人天压力提醒"
+    ],
+    "applicableArchetypes": [
+      "fixed-delivery",
+      "composite"
+    ]
+  },
+  "wf-oem-moq-stress": {
+    "sourcePath": "archetypes/05-milestone-mfg/workflows/moq-stress-sweep/workflow.json",
+    "id": "wf-oem-moq-stress",
+    "title": "MOQ 提货压力扫盘（40%/70%/100%/130%）",
+    "stage": "analyze-review",
+    "executor": "host-pipeline",
+    "summary": "纯代码零 LLM 扫盘 4 档实际提货量下的净利、毛利率与不变保本台数，检验 NRE 摊销风险。",
+    "needsPresetAuth": false,
+    "readonlyGuarantee": "纯 BigInt 计算，零文件写入、零网络访问、零模型幻觉",
+    "inputContract": "{ milestoneMfg }",
+    "outputContract": "{ baseOrderQty, breakEvenQty, scenarios[4] }",
+    "steps": [
+      "固定单价、成本、不良率与 NRE 净额",
+      "分别代入 40%、70%、100%、130% 实际提货量重算",
+      "校验四档结果共享同一不变保本台数并给出亏损拐点"
+    ],
+    "applicableArchetypes": [
+      "milestone-mfg"
+    ]
+  },
+  "wf-general-clarify-gate": {
+    "sourcePath": "archetypes/_shared/workflows/general-clarify-gate/workflow.json",
+    "id": "wf-general-clarify-gate",
+    "title": "关键未知项澄清门禁",
+    "stage": "intake-clarify",
+    "executor": "guided-sop",
+    "summary": "遇到未知业态或缺失大头成本时，先聚焦追问关键口径，答复前判定严格锁死「待核实」。",
+    "slashTrigger": "/wf-general-clarify-gate",
+    "needsPresetAuth": false,
+    "readonlyGuarantee": "仅提问与标注待核实，绝不填假 0 凑毛利",
+    "inputContract": "{ knownRevenue, knownCosts[], unknowns[] }",
+    "outputContract": "{ clarifiedFields, remainingUnknowns[] }",
+    "steps": [
+      "检查是否存在关键未知大头成本或未知垫资天数",
+      "用 ask_user_question 发起一次聚焦澄清",
+      "答复前主判定严格保持「待核实」（除非已知硬成本已跌破底线）"
+    ],
+    "applicableArchetypes": [
+      "general-fallback"
+    ]
+  },
+  "wf-post-boss-negotiation-brief": {
+    "sourcePath": "archetypes/_shared/workflows/post-boss-negotiation-brief/workflow.json",
+    "id": "wf-post-boss-negotiation-brief",
+    "title": "判后内部谈判底牌简报",
+    "stage": "post-verdict",
+    "executor": "guided-sop",
+    "summary": "把必谈条款、筹码敏感度与未读材料风险整理成一屏内部谈判备忘，末尾原样附 mustNegotiateText。",
+    "slashTrigger": "/wf-post-boss-negotiation-brief",
+    "needsPresetAuth": false,
+    "readonlyGuarantee": "仅输出内部谈判要点，不生成对外报价单、邮件或标书",
+    "inputContract": "{ dealId, verdict, clauses[], unknowns[] }",
+    "outputContract": "内部一页谈判提纲 + 末尾原样 mustNegotiateText",
+    "steps": [
+      "按 danger → warn 排序提炼最关键的 3 条必谈条款",
+      "区分靠商务筹码能改善的数字 vs 结构性硬伤",
+      "附一句「如果这条不对，最可能是哪份材料没读到」",
+      "收尾原样输出 mustNegotiateText，之后不再追加其他句子"
+    ],
+    "applicableArchetypes": [
+      "fixed-delivery",
+      "trade-epc",
+      "recurring-saas",
+      "time-material",
+      "milestone-mfg",
+      "composite",
+      "general-fallback"
+    ]
+  }
+} as const
 export const WORKFLOW_COMPOSITE = {
   "schemaVersion": "2.0.0",
   "id": "wf-composite-parallel-audit",
@@ -1504,6 +3085,334 @@ export const BENCHMARK_DEALS = {
         "peakCashCapCents": 500000000
       },
       "unknowns": [],
+      "evidence": []
+    }
+  }
+} as const
+export const EXAMPLES_BY_ARCHETYPE = {
+  "fixed-delivery": {
+    "file": "BJ-2026-1201.json",
+    "expectedVerdict": "不能接",
+    "expectedNetProfitCents": "71495388",
+    "sampleDeal": {
+      "archetypeId": "fixed-delivery",
+      "dealId": "BJ-2026-1201",
+      "title": "江北机场智慧运维一期",
+      "customer": "江北机场",
+      "asOf": "2026-12-17",
+      "fixedDelivery": {
+        "quoteInput": {
+          "quoteAmountCents": 880000000,
+          "vatRateBps": 900,
+          "directCostCents": 460000000,
+          "personDaysHundredths": 120000,
+          "dayRateCents": 180000,
+          "warrantyYears": 3,
+          "warrantyRateBps": 150,
+          "avgFundedCents": 500000000,
+          "annualCapitalRateBps": 600,
+          "fundingDays": 180,
+          "surchargeRateBps": 1200,
+          "advanceRatioBps": 2000,
+          "scopeDefined": false,
+          "plannedDurationDays": 150
+        },
+        "historyBaseline": {
+          "projectType": "工程",
+          "sampleSize": 3,
+          "personDaysHundredths": 160000,
+          "dayRateCents": 180000,
+          "durationDays": 180,
+          "thresholdBps": 1500
+        }
+      },
+      "unknowns": [],
+      "evidence": []
+    }
+  },
+  "trade-epc": {
+    "file": "DEAL-EPC-204.json",
+    "expectedVerdict": "不能接",
+    "expectedNetProfitCents": "59627350",
+    "sampleDeal": {
+      "archetypeId": "trade-epc",
+      "dealId": "DEAL-EPC-204",
+      "title": "华东三甲医院 CT 影像设备集成采购",
+      "customer": "华东医科大学附属医院",
+      "asOf": "2026-12-21",
+      "tradeEpc": {
+        "quoteAmountCents": 1200000000,
+        "vatRateBps": 1300,
+        "bomCostCents": 1070000000,
+        "bomVatRateBps": 1300,
+        "logisticsAndInstallCents": 25000000,
+        "logisticsVatRateBps": 600,
+        "surchargeRateBps": 1200,
+        "rebateRateBps": 400,
+        "rebateLocked": false,
+        "customerAdvanceBps": 1000,
+        "retentionBps": 2000,
+        "upstreamPrepayBps": 10000,
+        "supplierPayDays": 30,
+        "customerPayDays": 180,
+        "retentionExtraDays": 60,
+        "annualCapitalRateBps": 600,
+        "floorNetMarginBps": 600,
+        "targetNetMarginBps": 1200,
+        "peakCashCapCents": 500000000
+      },
+      "unknowns": [],
+      "evidence": []
+    }
+  },
+  "recurring-saas": {
+    "file": "DEAL-SAAS-308.json",
+    "expectedVerdict": "不能接",
+    "expectedNetProfitCents": "-13541625",
+    "sampleDeal": {
+      "archetypeId": "recurring-saas",
+      "dealId": "DEAL-SAAS-308",
+      "title": "连锁零售 300 门店智慧巡检 SaaS",
+      "customer": "鲜果优选连锁集团",
+      "asOf": "2026-12-21",
+      "recurringSaas": {
+        "seats": 300,
+        "listAnnualPriceCents": 480000,
+        "discountBps": 3000,
+        "contractYears": 3,
+        "renewalLocked": false,
+        "onboardingFeeCents": 10000000,
+        "onboardingCostCents": 65000000,
+        "cacCents": 35000000,
+        "variableCloudOpsBps": 1800,
+        "vatRateBps": 600,
+        "surchargeRateBps": 1200,
+        "billingFrequency": "annual",
+        "annualCapitalRateBps": 600,
+        "maxPaybackMonthsTenths": 120,
+        "targetPaybackMonthsTenths": 80,
+        "floorMarginBps": 2500,
+        "targetMarginBps": 4500
+      },
+      "unknowns": [],
+      "evidence": []
+    }
+  },
+  "time-material": {
+    "file": "DEAL-TM-412.json",
+    "expectedVerdict": "不能接",
+    "expectedNetProfitCents": "15565382",
+    "sampleDeal": {
+      "archetypeId": "time-material",
+      "dealId": "DEAL-TM-412",
+      "title": "城商行数据中台 12 人驻场服务",
+      "customer": "江南城市商业银行",
+      "asOf": "2026-12-21",
+      "timeMaterial": {
+        "roles": [
+          {
+            "role": "高级架构师",
+            "count": 3,
+            "months": 6,
+            "monthlyRateCents": 3600000,
+            "monthlyCostCents": 2500000
+          },
+          {
+            "role": "中级开发",
+            "count": 6,
+            "months": 6,
+            "monthlyRateCents": 3200000,
+            "monthlyCostCents": 2100000
+          },
+          {
+            "role": "测试运维",
+            "count": 3,
+            "months": 6,
+            "monthlyRateCents": 2600000,
+            "monthlyCostCents": 1800000
+          }
+        ],
+        "scaleBps": 10000,
+        "discountBps": 1000,
+        "idleRateBps": 1200,
+        "billingCycleDays": 105,
+        "vatRateBps": 600,
+        "surchargeRateBps": 1200,
+        "annualCapitalRateBps": 600,
+        "overtimeCappedFree": true,
+        "floorMarginBps": 2000,
+        "targetMarginBps": 3000
+      },
+      "unknowns": [],
+      "evidence": []
+    }
+  },
+  "milestone-mfg": {
+    "file": "DEAL-OEM-509.json",
+    "expectedVerdict": "有条件接",
+    "expectedNetProfitCents": "70011178",
+    "sampleDeal": {
+      "archetypeId": "milestone-mfg",
+      "dealId": "DEAL-OEM-509",
+      "title": "工业边缘网关定制研发 + 首批 2000 台 OEM",
+      "customer": "远景装备制造集团",
+      "asOf": "2026-12-21",
+      "milestoneMfg": {
+        "orderQty": 2000,
+        "unitPriceCents": 210000,
+        "unitMaterialProcessCostCents": 112000,
+        "scrapRateBps": 400,
+        "nreCostCents": 80000000,
+        "customerNreShareBps": 2500,
+        "vatRateBps": 1300,
+        "surchargeRateBps": 1200,
+        "customerAdvanceBps": 3000,
+        "prepayMaterialDays": 75,
+        "annualCapitalRateBps": 600,
+        "moqBindingClause": false,
+        "floorMarginBps": 1500,
+        "targetMarginBps": 2400
+      },
+      "unknowns": [],
+      "evidence": []
+    }
+  },
+  "composite": {
+    "file": "DEAL-COMP-601.json",
+    "expectedVerdict": "不能接",
+    "expectedNetProfitCents": "34933663",
+    "sampleDeal": {
+      "archetypeId": "composite",
+      "dealId": "DEAL-COMP-601",
+      "title": "滨海港硬件+集成+3年运维混合大单",
+      "customer": "滨海港务集团",
+      "asOf": "2026-12-21",
+      "composite": {
+        "floorMarginBps": 1200,
+        "targetMarginBps": 1800,
+        "subPackages": [
+          {
+            "id": "hw",
+            "label": "智能闸口与边缘服务器",
+            "lockedByContract": true,
+            "archetypeId": "trade-epc",
+            "tradeEpc": {
+              "quoteAmountCents": 768400000,
+              "vatRateBps": 1300,
+              "bomCostCents": 790000000,
+              "bomVatRateBps": 1300,
+              "logisticsAndInstallCents": 15000000,
+              "logisticsVatRateBps": 600,
+              "surchargeRateBps": 1200,
+              "rebateRateBps": 0,
+              "rebateLocked": true,
+              "customerAdvanceBps": 2000,
+              "retentionBps": 1000,
+              "upstreamPrepayBps": 8000,
+              "supplierPayDays": 30,
+              "customerPayDays": 120,
+              "retentionExtraDays": 60,
+              "annualCapitalRateBps": 600,
+              "floorNetMarginBps": 600,
+              "targetNetMarginBps": 1200,
+              "peakCashCapCents": 500000000
+            }
+          },
+          {
+            "id": "impl",
+            "label": "调度平台定制集成",
+            "lockedByContract": true,
+            "archetypeId": "fixed-delivery",
+            "fixedDelivery": {
+              "quoteInput": {
+                "quoteAmountCents": 457800000,
+                "vatRateBps": 900,
+                "directCostCents": 120000000,
+                "personDaysHundredths": 110000,
+                "dayRateCents": 180000,
+                "warrantyYears": 2,
+                "warrantyRateBps": 150,
+                "avgFundedCents": 180000000,
+                "annualCapitalRateBps": 600,
+                "fundingDays": 120,
+                "surchargeRateBps": 1200,
+                "advanceRatioBps": 3000,
+                "scopeDefined": true,
+                "plannedDurationDays": 150
+              }
+            }
+          },
+          {
+            "id": "om",
+            "label": "3年智慧运维年费包",
+            "lockedByContract": false,
+            "lockNote": "条款允许每年末单方不续签",
+            "archetypeId": "recurring-saas",
+            "recurringSaas": {
+              "seats": 120,
+              "listAnnualPriceCents": 1060000,
+              "discountBps": 0,
+              "contractYears": 3,
+              "renewalLocked": true,
+              "onboardingFeeCents": 0,
+              "onboardingCostCents": 20000000,
+              "cacCents": 10000000,
+              "variableCloudOpsBps": 2000,
+              "vatRateBps": 600,
+              "surchargeRateBps": 1200,
+              "billingFrequency": "annual",
+              "annualCapitalRateBps": 600,
+              "maxPaybackMonthsTenths": 120,
+              "targetPaybackMonthsTenths": 80,
+              "floorMarginBps": 2500,
+              "targetMarginBps": 4500
+            }
+          }
+        ]
+      },
+      "unknowns": [],
+      "evidence": []
+    }
+  },
+  "general-fallback": {
+    "file": "DEAL-TAIL-999.json",
+    "expectedVerdict": "待核实",
+    "expectedNetProfitCents": "113588680",
+    "sampleDeal": {
+      "archetypeId": "general-fallback",
+      "dealId": "DEAL-TAIL-999",
+      "title": "新业务联营探索",
+      "customer": "星海消费电子",
+      "asOf": "2026-12-21",
+      "generalFallback": {
+        "grossRevenueCents": 180000000,
+        "vatRateBps": 600,
+        "surchargeRateBps": 1200,
+        "knownCosts": [
+          {
+            "label": "垫付投放费用",
+            "amountCents": 55000000,
+            "verified": false
+          }
+        ],
+        "knownFundingDays": null,
+        "annualCapitalRateBps": 600,
+        "floorMarginBps": 1500,
+        "targetMarginBps": 2500,
+        "hasCriticalCostUnknown": true
+      },
+      "unknowns": [
+        {
+          "item": "驻场人力成本",
+          "reason": "未提供人员编制与月成本",
+          "needed": "补充人力成本测算"
+        },
+        {
+          "item": "对账回款周期",
+          "reason": "未约定结算账期",
+          "needed": "确认结算条款"
+        }
+      ],
       "evidence": []
     }
   }

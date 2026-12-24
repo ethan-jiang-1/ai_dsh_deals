@@ -20,6 +20,15 @@ import {
   formatWanFromCents,
 } from '../../../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import {
+  ARCHETYPE_THRESHOLD_LIMITS,
+  buildArchetypeOverrideFiles,
+  evaluateDealWithBlueprint,
+  runMoqStressSweep,
+  type ArchetypeOverrideFiles,
+  type DealArchetypeBlueprintRecord,
+  type MoqStressScenario,
+} from '../../../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import {
   applyWorkflowOverride,
   buildWorkflowOverrideJson,
   computeWorkflowWaves,
@@ -31,6 +40,7 @@ import {
 } from '../../../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
 import {
   BENCHMARK_DEALS,
+  BLUEPRINTS,
   EVIDENCE_DOCS,
   WORKFLOW_COMPOSITE,
   WORKFLOW_TRADE_EPC,
@@ -1454,6 +1464,312 @@ export function buildAllV7Scenarios(): readonly V7Scenario[] {
     buildMissingClarifyScenario(),
     buildBranchSkipScenario(),
   ]
+}
+
+export interface V7ArchetypeCustomState {
+  readonly thresholds: Record<string, number>
+  readonly disabledClauseIds: string[]
+  readonly detachedWorkflowIds: string[]
+  // 02-trade-epc v2 policy controls
+  readonly tradeStrictDealerAuth: boolean
+  readonly tradeStrictSources: boolean
+  readonly tradeCashRetries: number
+  readonly tradeMaxPayGapDays: number
+  // 06a-composite v2 policy controls
+  readonly compStrictTradeSources: boolean
+  readonly compStrictOpsEvidence: boolean
+  readonly compEnableOpsStep: boolean
+}
+
+export function createDefaultArchetypeCustomState(): V7ArchetypeCustomState {
+  return {
+    thresholds: {},
+    disabledClauseIds: [],
+    detachedWorkflowIds: [],
+    tradeStrictDealerAuth: false,
+    tradeStrictSources: false,
+    tradeCashRetries: 1,
+    tradeMaxPayGapDays: 240,
+    compStrictTradeSources: false,
+    compStrictOpsEvidence: false,
+    compEnableOpsStep: true,
+  }
+}
+
+export interface V7RawBlueprintData {
+  readonly id: DealArchetypeId
+  readonly slug: string
+  readonly code: string
+  readonly nameZh: string
+  readonly nameEn: string
+  readonly summaryZh: string
+  readonly summaryEn: string
+  readonly examplesZh: string
+  readonly examplesEn: string
+  readonly isFallback?: boolean
+  readonly primaryMetric: {
+    readonly labelZh: string
+    readonly labelEn: string
+    readonly unit: 'bps' | 'tenths-month'
+    readonly direction: 'higher-better' | 'lower-better'
+  }
+  readonly economics: {
+    readonly formulaSteps: ReadonlyArray<{ readonly order: number; readonly title: string; readonly expr: string; readonly note: string }>
+    readonly thresholds: Readonly<Record<string, number>>
+    readonly costAdjusters: ReadonlyArray<never>
+  }
+  readonly experience: {
+    readonly clauseRules: ReadonlyArray<{
+      readonly id: string
+      readonly label: string
+      readonly severity: 'danger' | 'warn' | 'info'
+      readonly negotiationScript: string
+    }>
+    readonly clarificationCards: ReadonlyArray<{
+      readonly field: string
+      readonly question: string
+      readonly options: readonly string[]
+      readonly missingImpact: string
+    }>
+    readonly requiredEvidences: readonly string[]
+    readonly pitfalls: readonly string[]
+  }
+  readonly workflowSlots: Readonly<Record<string, readonly string[]>>
+  readonly example: {
+    readonly file: string
+    readonly expectedVerdict: DealVerdict
+    readonly expectedNetProfitCents?: string
+    readonly sampleDeal: DealAnalyzeInput
+  } | null
+}
+
+function defaultWorkflowIdsOf(raw: V7RawBlueprintData): string[] {
+  const out: string[] = []
+  for (const list of Object.values(raw.workflowSlots ?? {})) {
+    for (const id of list) {
+      if (!out.includes(id)) out.push(id)
+    }
+  }
+  return out
+}
+
+function buildBlueprintRecord(
+  raw: V7RawBlueprintData,
+  custom?: V7ArchetypeCustomState,
+): DealArchetypeBlueprintRecord {
+  const defaultTh = raw.economics.thresholds
+  const effectiveTh: Record<string, number> = { ...defaultTh }
+  const overriddenKeys: string[] = []
+  if (custom) {
+    for (const [k, v] of Object.entries(custom.thresholds)) {
+      if (Object.hasOwn(defaultTh, k) && defaultTh[k] !== v) {
+        effectiveTh[k] = v
+        overriddenKeys.push(k)
+      }
+    }
+  }
+  const defaultWfs = defaultWorkflowIdsOf(raw)
+  const detached = new Set(custom?.detachedWorkflowIds ?? [])
+  const attachedWfs = defaultWfs.filter((id) => !detached.has(id))
+  return {
+    id: raw.id,
+    slug: raw.slug,
+    code: raw.code,
+    nameZh: raw.nameZh,
+    nameEn: raw.nameEn,
+    summaryZh: raw.summaryZh,
+    summaryEn: raw.summaryEn,
+    examplesZh: raw.examplesZh,
+    examplesEn: raw.examplesEn,
+    isFallback: raw.isFallback === true,
+    origin: 'builtin',
+    primaryMetricLabelZh: raw.primaryMetric.labelZh,
+    primaryMetricLabelEn: raw.primaryMetric.labelEn,
+    primaryMetricUnit: raw.primaryMetric.unit,
+    primaryDirection: raw.primaryMetric.direction,
+    signatureSignals: [],
+    antiSignals: [],
+    requiredSources: [],
+    formulaSteps: raw.economics.formulaSteps,
+    parameterCatalog: [],
+    defaultThresholds: defaultTh,
+    thresholds: effectiveTh,
+    overriddenThresholdKeys: overriddenKeys,
+    costAdjusters: [],
+    clauseRules: [],
+    disabledClauseIds: custom ? [...custom.disabledClauseIds] : [],
+    clarificationCards: raw.experience.clarificationCards,
+    requiredEvidences: raw.experience.requiredEvidences,
+    pitfalls: raw.experience.pitfalls,
+    defaultWorkflowIds: defaultWfs,
+    attachedWorkflowIds: attachedWfs,
+    skillMarkdown: '',
+    examples: [],
+  }
+}
+
+export interface V7ArchetypeLiveEval {
+  readonly sampleDeal: DealAnalyzeInput
+  readonly baseline: DealEvaluationResult
+  readonly current: DealEvaluationResult
+  readonly moqSweep: readonly MoqStressScenario[] | null
+  readonly changedCount: number
+  readonly overrideFiles: ArchetypeOverrideFiles
+  readonly workflowOverrideJson: string | null
+  readonly workflowWarnings: readonly string[]
+}
+
+export function countCustomChangesForArchetype(
+  raw: V7RawBlueprintData,
+  custom: V7ArchetypeCustomState,
+): number {
+  let count = 0
+  for (const [k, v] of Object.entries(custom.thresholds)) {
+    if (Object.hasOwn(raw.economics.thresholds, k) && raw.economics.thresholds[k] !== v) count += 1
+  }
+  count += custom.disabledClauseIds.length
+  count += custom.detachedWorkflowIds.length
+  if (raw.id === 'trade-epc') {
+    if (custom.tradeStrictDealerAuth) count += 1
+    if (custom.tradeStrictSources) count += 1
+    if (custom.tradeCashRetries !== 1) count += 1
+    if (custom.tradeMaxPayGapDays < 240) count += 1
+  }
+  if (raw.id === 'composite') {
+    if (custom.compStrictTradeSources) count += 1
+    if (custom.compStrictOpsEvidence) count += 1
+    if (!custom.compEnableOpsStep) count += 1
+  }
+  return count
+}
+
+export function evaluateArchetypeLive(
+  archetypeId: DealArchetypeId,
+  custom: V7ArchetypeCustomState,
+): V7ArchetypeLiveEval | null {
+  const all = BLUEPRINTS as unknown as readonly V7RawBlueprintData[]
+  const raw = all.find((b) => b.id === archetypeId)
+  if (!raw || !raw.example) return null
+
+  const baselineBp = buildBlueprintRecord(raw)
+  const customBp = buildBlueprintRecord(raw, custom)
+
+  const baseline = evaluateDealWithBlueprint(raw.example.sampleDeal, baselineBp, {}, { respectInputThresholds: false }).result
+  const current = evaluateDealWithBlueprint(raw.example.sampleDeal, customBp, {}, { respectInputThresholds: false }).result
+
+  const moqSweepRes = raw.id === 'milestone-mfg' && raw.example.sampleDeal.milestoneMfg
+    ? runMoqStressSweep(raw.example.sampleDeal.milestoneMfg, customBp)
+    : null
+  const moqSweep = moqSweepRes ? moqSweepRes.scenarios : null
+
+  const overrideFiles = buildArchetypeOverrideFiles({
+    id: raw.id,
+    defaultThresholds: baselineBp.defaultThresholds,
+    thresholds: customBp.thresholds,
+    costAdjusters: [],
+    disabledClauseIds: customBp.disabledClauseIds,
+    clauseRules: [],
+    defaultWorkflowIds: baselineBp.defaultWorkflowIds,
+    attachedWorkflowIds: customBp.attachedWorkflowIds,
+  })
+
+  let workflowOverrideJson: string | null = null
+  let workflowWarnings: readonly string[] = []
+  if (raw.id === 'trade-epc') {
+    const wf = WORKFLOW_TRADE_EPC as unknown as MultiRoleWorkflowSpec
+    const hasWfChanges = custom.tradeStrictDealerAuth
+      || custom.tradeStrictSources
+      || custom.tradeCashRetries !== 1
+      || custom.tradeMaxPayGapDays < 240
+    if (hasWfChanges) {
+      const entry: WorkflowOverrideEntry = {
+        stepOverrides: {
+          'evidence-collect': {
+            checkOverrides: {
+              ...(custom.tradeStrictDealerAuth ? { 'epc-ev-exit-dealer-auth': { onFail: 'escalate-boss' } } : {}),
+              ...(custom.tradeStrictSources ? { 'epc-ev-entry-sources': { onFail: 'clarify' } } : {}),
+            },
+          },
+          'cashflow-risk-review': {
+            ...(custom.tradeCashRetries !== 1 ? { maxRetries: custom.tradeCashRetries } : {}),
+            ...(custom.tradeMaxPayGapDays < 240
+              ? {
+                extraExitChecks: [
+                  {
+                    id: 'company-cash-gap-guard',
+                    kind: 'predicate',
+                    labelZh: `上下游账期差超过 ${custom.tradeMaxPayGapDays} 天必报老板`,
+                    labelEn: `Escalate when net payment gap exceeds ${custom.tradeMaxPayGapDays} days`,
+                    severity: 'warn',
+                    lockLevel: 'policy',
+                    onFail: 'escalate-boss',
+                    params: { when: { op: 'lte', metric: 'payGapDays', value: custom.tradeMaxPayGapDays } },
+                  },
+                ],
+              }
+              : {}),
+          },
+        },
+      }
+      const applied = applyWorkflowOverride(wf, entry)
+      workflowWarnings = applied.warnings
+      workflowOverrideJson = buildWorkflowOverrideJson('trade-epc', {
+        ...(custom.detachedWorkflowIds.length > 0 ? { detach: custom.detachedWorkflowIds } : {}),
+        workflowOverrides: { [wf.id]: entry },
+      })
+    } else if (overrideFiles.workflows) {
+      workflowOverrideJson = overrideFiles.workflows
+    }
+  } else if (raw.id === 'composite') {
+    const wf = WORKFLOW_COMPOSITE as unknown as MultiRoleWorkflowSpec
+    const hasWfChanges = custom.compStrictTradeSources
+      || custom.compStrictOpsEvidence
+      || !custom.compEnableOpsStep
+    if (hasWfChanges) {
+      const entry: WorkflowOverrideEntry = {
+        stepOverrides: {
+          ...(custom.compStrictTradeSources
+            ? {
+              'trade-subpkg-audit': {
+                checkOverrides: { 'trade-sub-entry-source': { onFail: 'clarify' } },
+              },
+            }
+            : {}),
+          'delivery-ops-audit': {
+            ...(!custom.compEnableOpsStep ? { enabled: false } : {}),
+            ...(custom.compStrictOpsEvidence
+              ? { checkOverrides: { 'ops-sub-exit-evidence': { onFail: 'escalate-boss' } } }
+              : {}),
+          },
+        },
+      }
+      const applied = applyWorkflowOverride(wf, entry)
+      workflowWarnings = applied.warnings
+      workflowOverrideJson = buildWorkflowOverrideJson('composite', {
+        ...(custom.detachedWorkflowIds.length > 0 ? { detach: custom.detachedWorkflowIds } : {}),
+        workflowOverrides: { [wf.id]: entry },
+      })
+    } else if (overrideFiles.workflows) {
+      workflowOverrideJson = overrideFiles.workflows
+    }
+  } else if (overrideFiles.workflows) {
+    workflowOverrideJson = overrideFiles.workflows
+  }
+
+  return {
+    sampleDeal: raw.example.sampleDeal,
+    baseline,
+    current,
+    moqSweep,
+    changedCount: countCustomChangesForArchetype(raw, custom),
+    overrideFiles,
+    workflowOverrideJson,
+    workflowWarnings,
+  }
+}
+
+export function getThresholdLimitsFor(archetypeId: DealArchetypeId) {
+  return ARCHETYPE_THRESHOLD_LIMITS[archetypeId] ?? {}
 }
 
 export function buildPolicyOverridePreview(strictDealerAuth: boolean, maxPayGapDays: number): string {

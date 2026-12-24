@@ -610,8 +610,8 @@ html, body {
   gap: 6px;
   flex-wrap: wrap;
 }
-.v7-step-title { font-weight: 700; font-size: 12.5px; line-height: 1.35; }
-.v7-step-summary { font-size: 11.5px; color: var(--dbt-muted); line-height: 1.48; }
+.v7-step-title { font-weight: 700; font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+.v7-step-summary { font-size: 11.5px; color: var(--dbt-muted); line-height: 1.48; overflow-wrap: anywhere; }
 .v7-step-foot {
   display: flex;
   align-items: center;
@@ -788,10 +788,67 @@ html, body {
   font-size: 12px;
 }
 
-/* View 3: Process Charter Blueprint Hub */
+/* Workspace primary nav in left rail */
+.v7-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--dbt-line-soft);
+}
+.v7-nav-btn {
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dbt-ink);
+  border-radius: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.v7-nav-btn:hover { background: var(--dbt-raised); border-color: var(--dbt-line); }
+.v7-nav-btn.is-active {
+  background: var(--dbt-brand-soft);
+  border-color: var(--dbt-brand);
+}
+.v7-nav-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.v7-nav-desc { font-size: 11px; color: var(--dbt-muted); line-height: 1.4; }
+
+.v7-boundary-box {
+  margin-top: auto;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: var(--dbt-raised);
+  border: 1px solid var(--dbt-line);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--dbt-muted);
+  line-height: 1.45;
+}
+.v7-boundary-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.v7-boundary-row strong { color: var(--dbt-ink); font-size: 11.5px; display: block; }
+
+/* View 3: Process Charter Blueprint Hub + Live Customizer */
 .v7-arch-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
   gap: 8px;
 }
 .v7-arch-tile {
@@ -806,12 +863,267 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 .v7-arch-tile:hover { border-color: var(--dbt-brand); }
 .v7-arch-tile.is-active {
   background: var(--dbt-brand-soft);
   border-color: var(--dbt-brand);
+  box-shadow: 0 0 0 2px var(--dbt-brand-soft);
 }
+.v7-subtabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--dbt-layer2);
+  border: 1px solid var(--dbt-line);
+}
+.v7-subtab {
+  border: none;
+  background: transparent;
+  color: var(--dbt-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.v7-subtab:hover { color: var(--dbt-ink); }
+.v7-subtab.is-active {
+  background: var(--dbt-surface);
+  color: var(--dbt-ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+/* 5-Stage Lifecycle Flow Track (for archetypes with light/hybrid workflows) */
+.v7-stage-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.v7-stage-col {
+  min-width: 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--dbt-surface);
+  border: 1px solid var(--dbt-line);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.v7-stage-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--dbt-muted);
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--dbt-line-soft);
+}
+.v7-stage-empty {
+  font-size: 11px;
+  color: var(--dbt-subtle);
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px dashed var(--dbt-line);
+  background: var(--dbt-raised);
+}
+
+/* Formula & Rules cards */
+.v7-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.v7-info-box {
+  padding: 12px 13px;
+  border-radius: 10px;
+  background: var(--dbt-surface);
+  border: 1px solid var(--dbt-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v7-info-box h4 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--dbt-ink);
+}
+.v7-formula-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.v7-formula-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--dbt-raised);
+  border: 1px solid var(--dbt-line-soft);
+}
+.v7-formula-expr {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dbt-brand);
+  margin: 2px 0;
+}
+
+/* Customization Studio controls */
+.v7-custom-banner {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--dbt-brand-soft);
+  border: 1px solid color-mix(in srgb, var(--dbt-brand) 30%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.v7-impact-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--dbt-surface);
+  border: 1px solid var(--dbt-line);
+}
+.v7-impact-cell {
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--dbt-raised);
+  border: 1px solid var(--dbt-line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.v7-impact-cell.is-changed {
+  border-color: var(--dbt-brand);
+  background: var(--dbt-brand-soft);
+}
+.v7-th-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 9px;
+}
+.v7-th-card {
+  padding: 10px 11px;
+  border-radius: 9px;
+  background: var(--dbt-surface);
+  border: 1px solid var(--dbt-line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.v7-th-card.is-modified {
+  border-color: var(--dbt-brand);
+  box-shadow: 0 0 0 1px var(--dbt-brand-soft);
+}
+.v7-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--dbt-surface);
+  border: 1px solid var(--dbt-line);
+}
+.v7-rule-row.is-locked {
+  background: var(--dbt-raised);
+  border-style: dashed;
+  opacity: 0.88;
+}
+.v7-seg-group {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--dbt-layer2);
+  border: 1px solid var(--dbt-line);
+}
+.v7-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--dbt-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.v7-seg-btn.is-active {
+  background: var(--dbt-surface);
+  color: var(--dbt-brand);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.v7-save-bar {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--dbt-surface);
+  border: 1px solid var(--dbt-line);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.v7-save-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.v7-inspector-sec {
+  padding: 10px 11px;
+  border-radius: 9px;
+  background: var(--dbt-raised);
+  border: 1px solid var(--dbt-line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.v7-inspector-sec h4 {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--dbt-muted);
+}
+.v7-inspector-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.v7-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.v7-mini-table th, .v7-mini-table td {
+  padding: 5px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--dbt-line-soft);
+}
+.v7-mini-table th { color: var(--dbt-muted); font-weight: 700; }
+
 .v7-charter-policy-bar {
   display: flex;
   align-items: center;
@@ -896,6 +1208,8 @@ html, body {
   .v7-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .v7-wave-rail { grid-template-columns: 1fr; }
   .v7-retry-story { grid-template-columns: 1fr; }
+  .v7-impact-strip { grid-template-columns: 1fr; }
+  .v7-stage-track { grid-template-columns: 1fr; }
 }
 @media (max-width: 960px) {
   .v7-shell, .v7-shell.with-right { grid-template-columns: 1fr; }
