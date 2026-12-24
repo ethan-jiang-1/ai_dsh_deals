@@ -23,6 +23,7 @@ import {
   type LedgerSourceSummary,
 } from './cockpit-seams.ts'
 import { CONFIG_HUB_PANEL_ID } from './connector-model.ts'
+import { registerDealCommandUi } from './deal-command-ui.ts'
 import { formatCollectionRatio, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
 import { SESSION_DESK_VIEW_ID, createSessionDeskView } from './session-desk-view.ts'
 import { EVIDENCE_TAB_KIND } from './toolview.ts'
@@ -1372,6 +1373,9 @@ export function createCockpitDock(
         if (typeof fetch === 'function') void store.forceRefresh(fetch, deps.SNAPSHOT_URL)
       })
     })
+
+    // 3b. Native `/deal` popupSelect decoration (standalone `deals` sessions only)
+    registerDealCommandUi(ctx, store, t)
 
     // 4. Native session row context menu entries
     ctx.inject(['contextMenus'], (subCtx: any) => {

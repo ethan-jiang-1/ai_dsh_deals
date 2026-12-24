@@ -210,7 +210,13 @@ function quarterForSignature(value: { readonly quarter?: unknown } | undefined, 
   }
 }
 
-export function buildOverviewMeta(args: MetaArgsLike | undefined, value: OverviewMetaValue, resolvedDataDir: string, defaultDataDir: string) {
+export function buildOverviewMeta(
+  args: MetaArgsLike | undefined,
+  value: OverviewMetaValue,
+  resolvedDataDir: string,
+  defaultDataDir: string,
+  registryDigest = '',
+) {
   const fig = value?.figures ?? {}
   const rows: MetaRow[] = [
     { label: '本季目标', value: formatCentsBig(fig.targetCents) },
@@ -239,7 +245,7 @@ export function buildOverviewMeta(args: MetaArgsLike | undefined, value: Overvie
     kind: 'overview',
     asOf,
     quarter,
-    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter }),
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter, ...(registryDigest ? { registryDigest } : {}) }),
     anchorType,
     anchorId,
     anchorLabel,
@@ -258,7 +264,13 @@ export function buildOverviewMeta(args: MetaArgsLike | undefined, value: Overvie
   }
 }
 
-export function buildHealthMeta(args: MetaArgsLike | undefined, value: HealthMetaValue, resolvedDataDir: string, defaultDataDir: string) {
+export function buildHealthMeta(
+  args: MetaArgsLike | undefined,
+  value: HealthMetaValue,
+  resolvedDataDir: string,
+  defaultDataDir: string,
+  registryDigest = '',
+) {
   const rows: MetaRow[] = []
   for (const deal of (value?.attention ?? []).slice(0, MAX_ROWS)) {
     rows.push({
@@ -288,7 +300,7 @@ export function buildHealthMeta(args: MetaArgsLike | undefined, value: HealthMet
     kind: 'health',
     asOf,
     quarter: '',
-    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf) }),
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf), ...(registryDigest ? { registryDigest } : {}) }),
     anchorType,
     anchorId,
     anchorLabel,
@@ -301,7 +313,13 @@ export function buildHealthMeta(args: MetaArgsLike | undefined, value: HealthMet
   }
 }
 
-export function buildQuoteMeta(args: MetaArgsLike | undefined, value: QuoteMetaValue, resolvedDataDir: string, defaultDataDir: string) {
+export function buildQuoteMeta(
+  args: MetaArgsLike | undefined,
+  value: QuoteMetaValue,
+  resolvedDataDir: string,
+  defaultDataDir: string,
+  registryDigest = '',
+) {
   const quotes = Array.isArray(value?.quotes) ? value.quotes : []
   const rows: MetaRow[] = []
   if (quotes.length === 1) {
@@ -335,7 +353,7 @@ export function buildQuoteMeta(args: MetaArgsLike | undefined, value: QuoteMetaV
     kind: 'quote',
     asOf,
     quarter: '',
-    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf) }),
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf), ...(registryDigest ? { registryDigest } : {}) }),
     anchorType,
     anchorId,
     anchorLabel,
@@ -349,7 +367,13 @@ export function buildQuoteMeta(args: MetaArgsLike | undefined, value: QuoteMetaV
   }
 }
 
-export function buildDealCanvasMeta(args: MetaArgsLike | undefined, value: DealCanvasMetaValue, resolvedDataDir: string, defaultDataDir: string) {
+export function buildDealCanvasMeta(
+  args: MetaArgsLike | undefined,
+  value: DealCanvasMetaValue,
+  resolvedDataDir: string,
+  defaultDataDir: string,
+  registryDigest = '',
+) {
   const asOf = String(value?.asOf ?? args?.asOf ?? '')
   const anchorType = value?.anchorType === 'quote' || value?.anchorType === 'opportunity' ? value.anchorType : 'none'
   const anchorId = typeof value?.anchorId === 'string' ? value.anchorId : ''
@@ -360,7 +384,7 @@ export function buildDealCanvasMeta(args: MetaArgsLike | undefined, value: DealC
   return serializeBoundedCanvasMeta({
     callId: String(value?.callId ?? ''),
     asOf,
-    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf) }),
+    ledgerSignature: computeLedgerSignature(resolvedDataDir, { asOf, quarter: quarterForSignature(value, args, asOf), ...(registryDigest ? { registryDigest } : {}) }),
     dataDir: String(resolvedDataDir),
     evidenceRouteCompatible: isEvidenceRouteCompatible(args, resolvedDataDir, defaultDataDir),
     anchorType,

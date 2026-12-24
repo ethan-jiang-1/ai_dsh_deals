@@ -1,6 +1,6 @@
 # AGENTS.md — preset 作用域工具
 
-`src/tools/tooling.ts` 注册 `deals_scan`、`deals_overview`、`deals_health`、`deals_quote`、`deals_analyze_deal`、`deals_archetypes`、`deals_snapshot`；`render.ts` 负责模型可见文本；`archetype-skill-provider.ts` 在 `deals` 私有层注册 `opaque` 内联动态 skill。工具只在生意管家 preset 内可见。
+`src/tools/tooling.ts` 注册 `deals_scan`、`deals_overview`、`deals_health`、`deals_quote`、`deals_analyze_deal`、`deals_archetypes`、`deals_snapshot`；`render.ts` 负责模型可见文本；`archetype-skill-provider.ts` 在 `deals` 私有层注册 `opaque` 内联动态 skill；`deal-command.ts` 注册 `deals` 作用域 `/deal` 零 LLM 命令与 `deals-action-cards` 技能。工具与命令只在生意管家 preset 内可见。
 
 ## 规则
 

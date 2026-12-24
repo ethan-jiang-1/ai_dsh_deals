@@ -1,0 +1,17 @@
+{
+  "id": "wf-companion-epc-margin-guard",
+  "title": "伴生货运险与返点复核",
+  "stage": "post-verdict",
+  "executor": "guided-sop",
+  "summary": "核查货运险预提与厂商书面返点锁价是否齐全",
+  "needsPresetAuth": false,
+  "readonlyGuarantee": "只读分析，不修改合同或外部系统",
+  "inputContract": "{ archetypeId: 'trade-epc', dealId: string }",
+  "outputContract": "{ checks: string[], verdictNote: string }",
+  "steps": [
+    "确认货运保险预提是否覆盖跨省运输与签收前损毁",
+    "核查厂商返点是否具备书面锁价函",
+    "确认质保金账期与垫资上限未突破公司红线"
+  ],
+  "applicableArchetypes": ["trade-epc"]
+}

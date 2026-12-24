@@ -210,7 +210,7 @@ function collectRemoteL1Files(rootDir: string, realRoot: string): string[] {
 
 export function computeLedgerSignature(
   dataDir: string,
-  meta: { asOf?: string; quarter?: string } = {},
+  meta: { asOf?: string; quarter?: string; registryDigest?: string } = {},
 ): string {
   const hash = createHash('sha256')
   // The quarter component is the asOf quarter, the same basis the Host snapshot
@@ -224,6 +224,9 @@ export function computeLedgerSignature(
     // keep the supplied quarter when asOf is not a valid date
   }
   hash.update(`v1\0asOf=${String(meta.asOf ?? '')}\0quarter=${quarter}\n`)
+  if (typeof meta.registryDigest === 'string' && meta.registryDigest !== '') {
+    hash.update(`registryDigest=${meta.registryDigest}\n`)
+  }
   let realRoot: string
   try {
     realRoot = realpathSync(dataDir)

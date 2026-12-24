@@ -37,6 +37,7 @@ import {
   type WorkflowStageId,
   type WorkflowStageSpec,
 } from './declarative-eval.ts'
+import type { DealsArchetypeRegistry } from './archetype-registry.ts'
 import { loadRules } from './rules.ts'
 import { isPathInside } from './safe-path.ts'
 
@@ -359,6 +360,19 @@ function loadLayer0Sync(dir: string): Layer0Cache {
   return cachedLayer0
 }
 
+export interface LoadArchetypeOptions {
+  readonly registry?: DealsArchetypeRegistry
+}
+
+export function loadLayer0ExampleDeals(
+  archetypeId: DealArchetypeId,
+  layer0Dir: string = resolveLayer0ArchetypesDir(),
+): readonly ExampleDealSpec[] {
+  const base = loadLayer0Sync(layer0Dir)
+  const bp = base.blueprints.find((item) => item.id === archetypeId)
+  return bp ? bp.examples : []
+}
+
 function cloneBlueprint(bp: DealArchetypeBlueprintRecord): {
   thresholds: Record<string, number>
   overriddenKeys: Set<string>
@@ -366,6 +380,7 @@ function cloneBlueprint(bp: DealArchetypeBlueprintRecord): {
   clauseRules: DeclarativeClauseRule[]
   disabledClauseIds: string[]
   attachedWorkflowIds: string[]
+  skillMarkdown: string
   overlayFileCount: number
   overlayWarningCount: number
   origin: 'builtin' | 'company-config'
@@ -377,6 +392,7 @@ function cloneBlueprint(bp: DealArchetypeBlueprintRecord): {
     clauseRules: bp.clauseRules.map((c) => ({ ...c })),
     disabledClauseIds: [],
     attachedWorkflowIds: [...bp.defaultWorkflowIds],
+    skillMarkdown: bp.skillMarkdown,
     overlayFileCount: 0,
     overlayWarningCount: 0,
     origin: 'builtin',
@@ -433,13 +449,18 @@ export function computeArchetypeOverlayStamp(dataDir: string): string {
   return parts.join('|')
 }
 
-export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedArchetypesBundle> {
+export async function loadArchetypeBlueprints(
+  dataDir: string,
+  options: LoadArchetypeOptions = {},
+): Promise<LoadedArchetypesBundle> {
   const layer0Dir = resolveLayer0ArchetypesDir()
   const base = loadLayer0Sync(layer0Dir)
   const warnings: string[] = []
+  const mergedWorkflows: WorkflowSpec[] = [...base.workflows]
   const knownWorkflowIds = new Set(base.workflows.map((w) => w.id))
   const mutable = new Map(base.blueprints.map((bp) => [bp.id, cloneBlueprint(bp)]))
   let overlayFileCount = 0
+  let hasLayer2Applied = false
 
   // Backward compatibility: legacy <dataDir>/规则.json quote.* overrides apply to fixed-delivery
   try {
@@ -663,6 +684,96 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
     }
   }
 
+  // Layer 2: trusted companion Bundle registrations (`ctx.dealsArchetypes`).
+  const l2Snapshot = options.registry?.getSnapshot()
+  if (l2Snapshot) {
+    for (const w of l2Snapshot.warnings) warnings.push(w)
+    if (l2Snapshot.activeKernels.size > 0) hasLayer2Applied = true
+    for (const entry of l2Snapshot.entries) {
+      for (const wf of entry.workflows) {
+        const idx = mergedWorkflows.findIndex((existing) => existing.id === wf.id)
+        if (idx >= 0) mergedWorkflows[idx] = wf
+        else mergedWorkflows.push(wf)
+        knownWorkflowIds.add(wf.id)
+        hasLayer2Applied = true
+      }
+      for (const [archId, ov] of entry.overrides.entries()) {
+        const state = mutable.get(archId)
+        if (!state) continue
+        const limits = ARCHETYPE_THRESHOLD_LIMITS[archId]
+        const label = `Layer 2 (${entry.id}) ${archId}`
+        if (ov.thresholds) {
+          for (const [k, v] of Object.entries(ov.thresholds)) {
+            const lim = Object.hasOwn(limits, k) ? limits[k] : undefined
+            if (!lim || typeof v !== 'number' || !Number.isSafeInteger(v) || v < lim.min || v > lim.max) continue
+            state.thresholds[k] = v
+            state.overriddenKeys.add(k)
+            state.origin = 'company-config'
+            hasLayer2Applied = true
+          }
+        }
+        if (ov.costAdjusters) {
+          for (const rawAdj of ov.costAdjusters) {
+            const res = validateCostAdjuster(rawAdj, label)
+            if (res.warning) warnings.push(res.warning)
+            if (res.value) {
+              const idx = state.costAdjusters.findIndex((a) => a.id === res.value!.id)
+              if (idx >= 0) state.costAdjusters[idx] = res.value
+              else state.costAdjusters.push(res.value)
+              state.origin = 'company-config'
+              hasLayer2Applied = true
+            }
+          }
+        }
+        if (ov.disabledClauses) {
+          for (const rawId of ov.disabledClauses) {
+            if (typeof rawId === 'string' && rawId.trim() && !state.disabledClauseIds.includes(rawId.trim())) {
+              state.disabledClauseIds.push(rawId.trim())
+              state.origin = 'company-config'
+              hasLayer2Applied = true
+            }
+          }
+        }
+        if (ov.customClauses) {
+          for (const rawClause of ov.customClauses) {
+            const res = validateClauseRule(rawClause, label, 'company-config')
+            if (res.warning) warnings.push(res.warning)
+            if (res.value) {
+              const idx = state.clauseRules.findIndex((c) => c.id === res.value!.id)
+              if (idx >= 0) state.clauseRules[idx] = res.value
+              else state.clauseRules.push(res.value)
+              state.origin = 'company-config'
+              hasLayer2Applied = true
+            }
+          }
+        }
+        if (ov.detachWorkflows) {
+          for (const id of ov.detachWorkflows) {
+            state.attachedWorkflowIds = state.attachedWorkflowIds.filter((x) => x !== id)
+            state.origin = 'company-config'
+            hasLayer2Applied = true
+          }
+        }
+        if (ov.attachWorkflows) {
+          for (const id of ov.attachWorkflows) {
+            if (!knownWorkflowIds.has(id)) {
+              warnings.push(`${label}: 工作流 ${sanitizeShortLabel(id, 48)} 未注册，已拒绝挂接`)
+              continue
+            }
+            if (!state.attachedWorkflowIds.includes(id)) state.attachedWorkflowIds.push(id)
+            state.origin = 'company-config'
+            hasLayer2Applied = true
+          }
+        }
+        if (typeof ov.skillMarkdown === 'string' && ov.skillMarkdown.trim() !== '') {
+          state.skillMarkdown = ov.skillMarkdown
+          state.origin = 'company-config'
+          hasLayer2Applied = true
+        }
+      }
+    }
+  }
+
   const mergedBlueprints: DealArchetypeBlueprintRecord[] = base.blueprints.map((bp) => {
     const st = mutable.get(bp.id)!
     return {
@@ -674,6 +785,7 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
       clauseRules: st.clauseRules,
       disabledClauseIds: st.disabledClauseIds,
       attachedWorkflowIds: st.attachedWorkflowIds,
+      skillMarkdown: st.skillMarkdown,
       overlayFileCount: st.overlayFileCount,
       overlayWarningCount: st.overlayWarningCount,
     }
@@ -681,14 +793,14 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
 
   const overlayStatus: 'none' | 'applied' | 'warning' = warnings.length > 0
     ? 'warning'
-    : overlayFileCount > 0
+    : (overlayFileCount > 0 || hasLayer2Applied)
       ? 'applied'
       : 'none'
 
   return {
     layer0Dir,
     stages: base.stages,
-    workflows: base.workflows,
+    workflows: mergedWorkflows,
     blueprints: mergedBlueprints,
     warnings,
     overlayFileCount,
@@ -696,8 +808,11 @@ export async function loadArchetypeBlueprints(dataDir: string): Promise<LoadedAr
   }
 }
 
-export async function buildArchetypeProjection(dataDir: string): Promise<ArchetypeProjection> {
-  const loaded = await loadArchetypeBlueprints(dataDir)
+export async function buildArchetypeProjection(
+  dataDir: string,
+  options: LoadArchetypeOptions = {},
+): Promise<ArchetypeProjection> {
+  const loaded = await loadArchetypeBlueprints(dataDir, options)
   const items: ArchetypeProjectionItem[] = loaded.blueprints.map((bp) => {
     const customized = isBlueprintCustomized(bp)
     return {

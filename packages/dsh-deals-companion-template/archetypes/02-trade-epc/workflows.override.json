@@ -1,0 +1,4 @@
+{
+  "archetypeId": "trade-epc",
+  "attach": ["wf-companion-epc-margin-guard"]
+}

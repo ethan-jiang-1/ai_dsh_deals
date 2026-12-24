@@ -300,9 +300,13 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     loadRules(rootDir),
     runOverview(rootDir, { asOf, quarter }),
     runHealth(rootDir, { asOf }),
-    runQuotes(rootDir, { asOf, ...(options.quoteId === undefined ? {} : { quoteId: options.quoteId }) }),
+    runQuotes(rootDir, {
+      asOf,
+      ...(options.quoteId === undefined ? {} : { quoteId: options.quoteId }),
+      ...(options.archetypeRegistry === undefined ? {} : { archetypeRegistry: options.archetypeRegistry }),
+    }),
     loadL1Freshness(rootDir, asOf),
-    buildArchetypeProjection(rootDir),
+    buildArchetypeProjection(rootDir, options.archetypeRegistry ? { registry: options.archetypeRegistry } : {}),
   ])
   const remoteCache = await loadRemoteCache(rootDir, {
     asOf,

@@ -16,6 +16,14 @@ import {
   dealsMatterViewSchema,
   foldDealsMatterEvent,
 } from '../engine/session-matter-core.ts'
+import { createArchetypeRegistry, type DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
+import {
+  DEALS_ACTION_CARD_ACTION,
+  DEALS_ACTION_CARD_VERBS,
+  dealsActionCardDetailsSchema,
+  verbMatchesCardKind,
+  type DealsActionCardDetails,
+} from '../engine/action-card-contract.ts'
 import {
   INITIAL_DEALS_CANVAS,
   dealsCanvasStateSchema,
@@ -72,12 +80,52 @@ interface ProjectionServiceLike {
   register?: (definition: ProjectionRegistrationDef) => unknown
 }
 
+interface ActionCardDecisionLike {
+  readonly cardId: string
+  readonly action: string
+  readonly phase: string
+  readonly data?: Readonly<Record<string, unknown>>
+}
+
+interface ActionCardProposalLike<Details> {
+  readonly cardId: string
+  readonly turn: number
+  readonly action: string
+  readonly title: string
+  readonly brief: string
+  readonly details: Details
+}
+
+interface ActionCardServiceLike {
+  register<Details>(kind: {
+    readonly action: string
+    readonly details: { readonly safeParse: (raw: unknown) => { readonly success: true; readonly data: Details } | { readonly success: false } }
+    readonly verbs: Readonly<Record<string, { readonly global?: true; readonly writes?: true }>>
+    readonly openPhases?: readonly string[]
+    readonly statusGuidance?: string
+    readonly statusFields?: readonly string[]
+    readonly act: (
+      agent: { readonly session: unknown },
+      proposal: ActionCardProposalLike<Details>,
+      verb: string,
+      payload?: Readonly<Record<string, unknown>>,
+    ) => Promise<{ readonly status: 'accepted' | 'settled' | 'refused' | 'unconfirmed'; readonly reason?: string; readonly decision?: ActionCardDecisionLike }>
+  }): () => void
+  record(agent: { readonly session: unknown }, decision: ActionCardDecisionLike): void
+  view(session: unknown): { readonly decisions: Readonly<Record<string, ActionCardDecisionLike>> }
+}
+
 interface HostContextLike {
   readonly logger?: HostLoggerLike
   readonly webServer: {
     register: (route: HostWebRoute) => () => void
   }
   readonly sessionProjections?: ProjectionServiceLike
+  readonly actionCards?: ActionCardServiceLike
+  readonly provide?: (serviceName: string, value: DealsArchetypeRegistry) => unknown
+  readonly reflect?: {
+    readonly provide?: (serviceName: string, value: DealsArchetypeRegistry) => () => void
+  }
   on?: (
     event: 'webserver/request',
     listener: (request: IncomingMessage, response: ServerResponse, next: () => Promise<void>) => Promise<void>,
@@ -158,6 +206,14 @@ function reportProjectionFailure(ctx: HostContextLike | undefined, key: string, 
   if (typeof console !== 'undefined' && typeof console.warn === 'function') console.warn(message)
 }
 
+function reportHostWarning(ctx: HostContextLike | undefined, message: string): void {
+  if (typeof ctx?.logger?.warn === 'function') {
+    ctx.logger.warn(message)
+    return
+  }
+  if (typeof console !== 'undefined' && typeof console.warn === 'function') console.warn(message)
+}
+
 /**
  * Host half: one owner-only, read-only full-snapshot resource for the home
  * panel. It does not accept a path from the request and never writes data.
@@ -169,6 +225,14 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
       return
     }
     fn()
+  }
+  const archetypeRegistry = createArchetypeRegistry({
+    onWarn: (message) => reportHostWarning(ctx, `deals-butler: ${message}`),
+  })
+  if (typeof ctx.provide === 'function') {
+    ctx.provide('dealsArchetypes', archetypeRegistry)
+  } else if (typeof ctx.reflect?.provide === 'function') {
+    registerEffect(() => ctx.reflect!.provide!('dealsArchetypes', archetypeRegistry), 'deals-butler: dealsArchetypes service')
   }
   if (typeof ctx.on === 'function') {
     // The launch URL is handed out in chat as well as opened directly. A
@@ -241,6 +305,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         const payload = await buildHomeSnapshot(dataDir, {
           asOf,
           demo: resolveDemo(config),
+          archetypeRegistry,
           ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
         })
         const sections: readonly SnapshotSectionLike[] = [payload.overview, payload.health, payload.quotes]
@@ -279,6 +344,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         const ledgerSignature = computeLedgerSignature(dataDir, {
           asOf: payload.asOf,
           quarter: payload.quarter,
+          registryDigest: archetypeRegistry.getSignatureDigest(),
         })
         let hasMapping = false
         let mappingUnit: 'wan' | 'yuan' | null = null
@@ -359,6 +425,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         snapshot = await buildHomeSnapshot(dataDir, {
           asOf: normalizeAsOf(asOfParam),
           demo: resolveDemo(config),
+          archetypeRegistry,
           ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
         })
       } catch (error) {
@@ -454,6 +521,71 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           summary: false,
         },
       })
+    })
+  }
+
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['actionCards'], (cardCtx: HostContextLike) => {
+      const actionCards = cardCtx.actionCards
+      if (!actionCards || typeof actionCards.register !== 'function') return
+      const disposeCard = actionCards.register<DealsActionCardDetails>({
+        action: DEALS_ACTION_CARD_ACTION,
+        details: dealsActionCardDetailsSchema,
+        // Read-only safe verbs: neither mutates workspace files nor auto-creates schedules.
+        verbs: {
+          [DEALS_ACTION_CARD_VERBS.ackChecklist]: {},
+          [DEALS_ACTION_CARD_VERBS.confirmReminder]: {},
+        },
+        openPhases: [],
+        statusGuidance: 'acknowledged means the boss noted the missing-evidence list (do not fabricate missing facts). confirmed means the boss confirmed this reminder template (still do not write business files, and do NOT call schedule_create unless the user explicitly requested creating a scheduled reminder).',
+        statusFields: ['kind', 'archetypeId', 'itemCount', 'workflowId', 'scheduleLabel'],
+        act: async (agent, proposal, verb) => {
+          const sessionHeader = (agent.session && typeof agent.session === 'object' && 'header' in agent.session)
+            ? (agent.session as { readonly header?: { readonly agentPreset?: unknown } }).header
+            : undefined
+          if (typeof sessionHeader?.agentPreset === 'string' && sessionHeader.agentPreset !== 'deals') {
+            return { status: 'refused', reason: 'unavailable' }
+          }
+          if (!verbMatchesCardKind(verb, proposal.details.kind)) {
+            return { status: 'refused', reason: 'unavailable' }
+          }
+          const view = actionCards.view(agent.session)
+          const existing = view?.decisions && Object.hasOwn(view.decisions, proposal.cardId)
+            ? view.decisions[proposal.cardId]
+            : undefined
+          if (existing !== undefined) {
+            return { status: 'settled', decision: existing }
+          }
+          if (proposal.details.kind === 'collect-missing-evidence') {
+            actionCards.record(agent, {
+              cardId: proposal.cardId,
+              action: DEALS_ACTION_CARD_ACTION,
+              phase: 'acknowledged',
+              data: {
+                kind: proposal.details.kind,
+                archetypeId: proposal.details.archetypeId,
+                itemCount: proposal.details.missingItems.length,
+              },
+            })
+            return { status: 'accepted' }
+          }
+          actionCards.record(agent, {
+            cardId: proposal.cardId,
+            action: DEALS_ACTION_CARD_ACTION,
+            phase: 'confirmed',
+            data: {
+              kind: proposal.details.kind,
+              archetypeId: proposal.details.archetypeId,
+              workflowId: proposal.details.workflowId,
+              scheduleLabel: proposal.details.scheduleLabel,
+            },
+          })
+          return { status: 'accepted' }
+        },
+      })
+      if (typeof cardCtx.effect === 'function' && typeof disposeCard === 'function') {
+        cardCtx.effect(() => disposeCard, 'deals-butler: deals_review_action card kind')
+      }
     })
   }
 }

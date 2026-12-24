@@ -146,6 +146,120 @@ export function apply(ctx: any) {
       } catch (projErr) {
         console.log(`PROJECTION_PROBE ${JSON.stringify({ missing: false, threw: projErr instanceof Error ? projErr.message : String(projErr) })}`)
       }
+      try {
+        const reg = ctx.get?.('dealsArchetypes') ?? agentHandle.agent.ctx.get?.('dealsArchetypes')
+        const hostActionCards = ctx.get?.('actionCards')
+        const commandsSvc = ctx.get?.('commands') ?? agentHandle.agent.ctx.get?.('commands')
+        const dealsCmdList = commandsSvc && typeof commandsSvc.list === 'function'
+          ? (commandsSvc.list(agentHandle.agent) as ReadonlyArray<{ name?: unknown }>).map((c) => String(c.name ?? ''))
+          : []
+        let dealCmdOk = false
+        let dealCmdTextHasSlug = false
+        if (commandsSvc && typeof commandsSvc.execute === 'function') {
+          const execRes = await commandsSvc.execute(
+            agentHandle.agent,
+            '/deal trade-epc',
+            [],
+            new AbortController().signal,
+          )
+          const r = execRes?.result
+          dealCmdOk = r?.kind === 'success'
+          dealCmdTextHasSlug = typeof r?.text === 'string' && r.text.includes('02-trade-epc')
+        }
+        let stdHasDealCmd = false
+        let stdAgent: any
+        try {
+          stdAgent = await ctx.agents.create({
+            sessionId: `probe-std-${randomUUID()}`,
+            meta: {
+              ...(process.env.DEALS_PROBE_WORKSPACE === undefined ? {} : { cwd: process.env.DEALS_PROBE_WORKSPACE }),
+              agentPreset: 'standard',
+            },
+            setup: async (stdCtx: any) => {
+              await ctx.agentPresets.mount(stdCtx, 'standard')
+            },
+          })
+          const stdCmds = commandsSvc && typeof commandsSvc.list === 'function'
+            ? (commandsSvc.list(stdAgent.agent) as ReadonlyArray<{ name?: unknown }>).map((c) => String(c.name ?? ''))
+            : []
+          stdHasDealCmd = stdCmds.includes('deal')
+        } finally {
+          if (stdAgent !== undefined) {
+            try { await stdAgent.dispose() } catch { /* ignore */ }
+          }
+        }
+        let l2FloorBps: number | null = null
+        let l2HasWf = false
+        let l2SkillHasToken = false
+        let l2BrokenKernelRejected = false
+        let l2RolledBackFloorBps: number | null = null
+        const preset = ctx.agentPresets?.definitions?.get?.('deals')
+        const scope = preset?.generation?.key
+        const cwd = process.env.DEALS_PROBE_WORKSPACE
+        const archTool = tools.find((t: any) => t.name === 'deals_archetypes')
+        const companionDir = process.env.DEALS_COMPANION_ARCHETYPES_DIR
+        if (reg && typeof reg.register === 'function' && archTool && companionDir) {
+          const baseGet = await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })
+          const defaultFloor = baseGet?.blueprint?.defaultThresholds?.floorNetMarginBps ?? null
+          const disposeValid = reg.register({
+            id: 'probe-companion-valid',
+            archetypesDir: companionDir,
+          })
+          const disposeBroken = reg.register({
+            id: 'probe-companion-broken',
+            kernels: {
+              'trade-epc': () => ({ archetypeId: 'trade-epc', netProfitCents: 123 }),
+            },
+          })
+          try {
+            const afterGet = await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })
+            l2FloorBps = typeof afterGet?.blueprint?.thresholds?.floorNetMarginBps === 'number'
+              ? afterGet.blueprint.thresholds.floorNetMarginBps
+              : null
+            l2HasWf = Array.isArray(afterGet?.blueprint?.attachedWorkflowIds)
+              && afterGet.blueprint.attachedWorkflowIds.includes('wf-companion-epc-margin-guard')
+            l2BrokenKernelRejected = reg.getKernel('trade-epc') === undefined
+              && Array.isArray(reg.getWarnings())
+              && reg.getWarnings().some((w: unknown) => typeof w === 'string' && w.includes('probe-companion-broken'))
+            if (scope !== undefined) {
+              const skillAfter = await ctx.skills.get('archetype-trade-epc', { scope, ...(cwd === undefined ? {} : { cwd }) })
+              l2SkillHasToken = typeof skillAfter?.content === 'string' && skillAfter.content.includes('companion-freight-insurance')
+            }
+          } finally {
+            disposeBroken()
+            disposeValid()
+          }
+          const rollbackGet = await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })
+          l2RolledBackFloorBps = typeof rollbackGet?.blueprint?.thresholds?.floorNetMarginBps === 'number'
+            ? rollbackGet.blueprint.thresholds.floorNetMarginBps
+            : null
+          void defaultFloor
+        }
+        let actionCardRefusedUnknown = false
+        if (hostActionCards && typeof hostActionCards.act === 'function') {
+          const refRes = await hostActionCards.act(agentHandle.agent, 'nonexistent-card', 'bogus_verb')
+          actionCardRefusedUnknown = refRes?.status === 'refused'
+        }
+        console.log(`PHASE2_NATIVE_PROBE ${JSON.stringify({
+          registryVisible: Boolean(reg && typeof reg.register === 'function'),
+          actionCardsVisible: Boolean(hostActionCards && typeof hostActionCards.register === 'function'),
+          actionCardRefusedUnknown,
+          dealsHasDealCmd: dealsCmdList.includes('deal'),
+          dealCmdOk,
+          dealCmdTextHasSlug,
+          stdHasDealCmd,
+          l2FloorBps,
+          l2HasWf,
+          l2SkillHasToken,
+          l2BrokenKernelRejected,
+          l2RolledBackFloorBps,
+          error: null,
+        })}`)
+      } catch (p2Err) {
+        console.log(`PHASE2_NATIVE_PROBE ${JSON.stringify({
+          error: p2Err instanceof Error ? p2Err.message : String(p2Err),
+        })}`)
+      }
     } catch (error) {
       console.log(`AGENT_TOOL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
     } finally {

@@ -6,16 +6,18 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序：**`01 → 02`（Layer A）已于 2026-12-21 全部落地归档**（见 [Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) 与 [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)）；此前会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
+执行顺序：**`Multi-Role Workflow Part A → Phase 2`（路线 A，2026-12-24 定）**：先定稳显性多角色 Workflow 与 Gate v2 契约（零改 `presets/deals.patch.yml`），再落地 Phase 2 `ctx.dealsArchetypes` 伴生扩展与 `/deal` 弹窗，避免扩展 API 返工。此前 `01 → 02`（Layer A）、会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
-| [6+1 类生意显性化 Phase 2：DSH 原生扩展服务、`/deal` 命令弹窗、点选确认卡与 L4 实证](2026-12-24-archetype-phase-2-dsh-native-extension.md) | Feature | 待落地 | 现在做 |
+| [显性多角色协作 Workflow（Part A）：v2 角色与 Gate 契约、确定性校验核、标杆样板与双视角投影](2026-12-24-explicit-multi-role-workflows-part-a.md) | Feature | 待落地 | 现在做 |
 
 当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
 
 ## 最近归档
+
+- [6+1 类生意显性化 Phase 2：DSH 原生扩展服务、`/deal` 命令弹窗、点选确认卡与 L4 实证](../_archived/settled_issues/2026-12-24-archetype-phase-2-dsh-native-extension.md) — 已结；Host `ctx.provide('dealsArchetypes')` + 零依赖伴生模板 `packages/dsh-deals-companion-template/`（`assertValidEvaluationResult()` 注册/运行期双校验 + `registryDigest` 无假漂移）、`deals` 作用域 `/deal` 零 LLM 命令 + 客户端 `commandUi.decorate`（检查 `RemoteResult` 且不提前 `dismiss`）、零 `zod` `deals_review_action` 确认卡（无 `writes: true`）、L4 对比脚手架与 5 分钟真人走查清单（零改 `presets/deals.patch.yml`；独立对抗审计 0 P0 / 5 P1 / 8 P2 全修），详见 [Agent Note](../../notes/implemented/architecture/2026-12-24-archetype-phase-2-dsh-native-extension.md)
 
 - [单一内核蓝图叠加与全出口同口径收口（零假阈值与 8 KiB 原子降级）](../_archived/settled_issues/2026-12-24-single-owner-blueprint-overlay-across-exits.md) — 已结；`evaluateDealEconomics`/`quote-core.ts` 原生消费可选叠加层并删第二套 verdict switch、原子 8 KiB `blueprintOverlay`、打通画布/回放/`composite`/`deals_quote`/首页晨报/`QuoteSandboxPanel`/成本条与 `01-fixed-delivery` 来源、接通 4 条警戒线并移除死阈值 `defaultFundingDays`、对齐 7 处 `experience.json`（零改 `presets/deals.patch.yml`；独立对抗审计 0 P0 / 5 P1 / 4 P2 全部先红后绿修复），详见 [Agent Note](../../notes/implemented/architecture/2026-12-24-single-owner-blueprint-overlay-across-exits.md)
 

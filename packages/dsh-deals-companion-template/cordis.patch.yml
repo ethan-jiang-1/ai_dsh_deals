@@ -1,0 +1,6 @@
+# Layer 2 伴生 Bundle 模板：只向主插件 Host 服务 ctx.dealsArchetypes 注册扩展，
+# 严禁覆盖 preset-deals 整行。
+- insert:
+    - id: deals-companion-template
+      name: '@local/dsh-deals-companion-template'
+      config: {}

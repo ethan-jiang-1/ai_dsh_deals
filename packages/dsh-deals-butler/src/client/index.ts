@@ -35,6 +35,7 @@ import {
   normalizeQuoteCalcInput,
 } from './cockpit-seams.ts'
 import { createCockpitDock } from './cockpit-dock.ts'
+import { registerDealsActionCard } from './action-card-view.ts'
 import { BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
 import { createConnectorIntakeView } from './connector-intake-view.ts'
 import { createConfigBayView } from './config-bay-view.ts'
@@ -1428,6 +1429,7 @@ window.__ModuleLoader__.load({
         cockpitDock.registerCompanionTabs(ctx, NS, t)
         cockpitDock.registerSettingsSection(ctx, NS, t)
         cockpitDock.registerOptionalServices(ctx, t)
+        registerDealsActionCard(ctx, NS, React, ui)
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'deals-connector-overlay',

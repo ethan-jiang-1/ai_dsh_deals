@@ -11,7 +11,7 @@ opened: 2026-12-24
 
 **问题与期望结果：** [6 类生意显性化 Phase 1](2026-12-23-explicit-archetype-blueprints-phase-1.md) 落地后，独立复查发现多出口之间仍存在真实口径裂口与第二套状态机：`deals_analyze_deal` 走外层 `evaluateDealWithBlueprint()`，而 `presentation-meta.ts`、`deal-canvas-view.ts`（含 2D 敏感性矩阵）、`composite` 子包及 `deals_quote` / 首页晨报 / `QuoteSandboxPanel` 仍直调裸引擎或仅读 `规则.json`，导致同一张带 Layer 1 定制的单据在工具与画布上结论相反；4 条警戒线未接通内核、`general-fallback.defaultFundingDays` 为死阈值；`experience.json` 7 处内置条款定义与内核硬编码漂移。期望将叠加求值收敛为单一内核入口、打通全部出口并补齐永久门禁与独立对抗审计，全程**零改 `presets/deals.patch.yml`**。
 
-**当前情况：** 代码、永久门禁、文档、Agent Note 与独立只读对抗审计（`Adversarial Overlay Auditor` 检出 `0 P0 / 5 P1 / 4 P2`，全部先红后绿修复）已完成并归档；下一步 DSH 原生能力深化（`ctx.provide('dealsArchetypes')` + 伴生 Bundle、`/deal` 命令弹窗、`dsh-action-cards` 点选确认卡与 L4 显性化对比）已另立 [Phase 2 待落地卡](../../issues/2026-12-24-archetype-phase-2-dsh-native-extension.md)。
+**当前情况：** 代码、永久门禁、文档、Agent Note 与独立只读对抗审计（`Adversarial Overlay Auditor` 检出 `0 P0 / 5 P1 / 4 P2`，全部先红后绿修复）已完成并归档；下一步 DSH 原生能力深化（`ctx.provide('dealsArchetypes')` + 伴生 Bundle、`/deal` 命令弹窗、`dsh-action-cards` 点选确认卡与 L4 显性化对比）已另立 [Phase 2 卡](2026-12-24-archetype-phase-2-dsh-native-extension.md)。
 
 ## 已知与未决
 

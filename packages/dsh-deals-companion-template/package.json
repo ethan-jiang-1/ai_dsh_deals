@@ -1,0 +1,29 @@
+{
+  "name": "@local/dsh-deals-companion-template",
+  "version": "0.1.0",
+  "description": "Zero-dependency Layer 2 companion bundle template for @local/dsh-deals-butler (registers into Host ctx.dealsArchetypes without overriding preset-deals).",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "archetypes",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4",
+    "node": ">=24.22.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "UNLICENSED"
+}

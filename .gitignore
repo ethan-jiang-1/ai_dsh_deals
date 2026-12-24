@@ -21,6 +21,7 @@ Thumbs.db
 # Generated outputs and local caches
 _dist/
 packages/dsh-deals-butler/lib/
+packages/dsh-deals-companion-template/lib/
 probes/harness-preset-probe/lib/
 probes/schedule-probe/lib/
 probes/l4-session-probe/lib/

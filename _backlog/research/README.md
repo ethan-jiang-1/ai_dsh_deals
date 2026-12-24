@@ -51,8 +51,9 @@ opened: YYYY-MM-DD
 | 研究题 | 一句话 |
 |---|---|
 | [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，Layer A、Phase B1 与 Phase B1.5 均已结（[Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) → [Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) → [Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)），剩余 Phase B2 按户真实企业试点由 [连接器 Layer B（Phase B2）](../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板` · 触发条件见 [triggers.md](../triggers.md)）跟踪 |
+| [explicit-multi-role-workflows-and-gates](explicit-multi-role-workflows-and-gates/README.md) | 显性多角色协作 Workflow、每个角色的入口/出口信息质量契约与确定性 Gate（对齐 DSH `0.3.0-rc.4` 原生 `dsh-workflow-ptc` / `spawn` / `ask_user_question`、零第二套系统），与 [Phase 2 待落地卡](../_archived/settled_issues/2026-12-24-archetype-phase-2-dsh-native-extension.md) 保持边界分离，待讨论收敛后另立独立 issue |
 
-当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 

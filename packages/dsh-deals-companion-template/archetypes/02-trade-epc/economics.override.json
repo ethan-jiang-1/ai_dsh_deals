@@ -1,0 +1,16 @@
+{
+  "archetypeId": "trade-epc",
+  "thresholds": {
+    "floorNetMarginBps": 900
+  },
+  "costAdjusters": [
+    {
+      "id": "companion-freight-insurance",
+      "label": "伴生货运保险预提",
+      "kind": "cost",
+      "basis": "revExVat",
+      "rateBps": 50,
+      "enabled": true
+    }
+  ]
+}

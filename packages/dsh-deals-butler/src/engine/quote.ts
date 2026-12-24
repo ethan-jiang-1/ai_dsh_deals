@@ -471,7 +471,7 @@ export async function runQuotes(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const [context, loadedBlueprints] = await Promise.all([
     loadContext(rootDir, ['quotes', 'history']),
-    loadArchetypeBlueprints(rootDir),
+    loadArchetypeBlueprints(rootDir, options.archetypeRegistry ? { registry: options.archetypeRegistry } : {}),
   ])
   const fixedBp = loadedBlueprints.blueprints.find((b) => b.id === 'fixed-delivery')
   const fixedOverlay = fixedBp ? extractBlueprintOverlay(fixedBp) : undefined
@@ -487,7 +487,7 @@ export async function runQuotes(rootDir: any, options: any = {}) {
   const fixedOverlayWarningCount = fixedBp?.overlayWarningCount ?? 0
   const hasFixedLayer1 = Boolean(
     fixedBp
-    && fixedOverlayFileCount > 0
+    && (fixedOverlayFileCount > 0 || fixedBp.origin === 'company-config')
     && (
       fixedOverlay !== undefined
       || fixedBp.overriddenThresholdKeys.some((k) => effectiveRules.quote[k] !== context.rules.quote[k])
@@ -502,7 +502,9 @@ export async function runQuotes(rootDir: any, options: any = {}) {
     status: hasLayer1Warnings ? 'warning' : 'read',
     reason: fixedOverlayFileCount > 0
       ? `已合并 ${fixedOverlayFileCount} 个公司定制叠加文件`
-      : '检测到 01-fixed-delivery 定制叠加告警',
+      : hasLayer1Warnings
+        ? '检测到 01-fixed-delivery 定制叠加告警'
+        : '已合并 Layer 2 伴生定制口径',
   }
   const rawRulesSource = context.rulesInfo.source
   const mergedRulesSource = hasFixedLayer1

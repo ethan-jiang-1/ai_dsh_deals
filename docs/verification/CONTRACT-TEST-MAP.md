@@ -51,9 +51,9 @@
 
 ```json contract-map-fingerprints
 {
-  "docs/design/DATA-CONTRACT.md": "0f59d1556df47b21970e78f75b7dc8f898f743a4c1122585c0be53f6153ecd53",
+  "docs/design/DATA-CONTRACT.md": "ea7090380a3ffe84679dedc3e710694cea7e1028b845ba420b15c88bbe063214",
   "docs/design/EVIDENCE.md": "77e6c3448cc5f5385414b432581bfc958cc086739879119c6a3cb67cd1ccd81d",
-  "docs/design/ARCHITECTURE.md": "d6be0d685341147782151cc3ec0c5a305e1e75e288617383904dd2ea9929b3d8",
-  "docs/operations/OPERATIONS.md": "a3f5567386a52ffbe595515c1301bf933ce952555c8fad301661abea0e943f56"
+  "docs/design/ARCHITECTURE.md": "db673827e32c0b0811ad1f6ea2dd4b13a4c457217749627aa4086f56f58597bb",
+  "docs/operations/OPERATIONS.md": "938f4bece961ed10d67107efda4a1892f93a22b5ff2cc16da4fa364d70c40c28"
 }
 ```

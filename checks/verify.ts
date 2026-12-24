@@ -269,7 +269,13 @@ function checkManifest() {
     if (!existsSync(join(BUNDLE, entry))) fail(`dsh.bundle.patch 指向不存在的文件：${entry}`)
   }
   if (manifest.dsh?.client?.platform !== 'web') fail('bundle 必须声明 dsh.client.platform = web')
-  for (const dependency of ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-sidebar']) {
+  for (const dependency of [
+    '@deepseek-ai/dsh-client-locale',
+    '@deepseek-ai/dsh-client-ui-layout',
+    '@deepseek-ai/dsh-client-ui-sidebar',
+    '@deepseek-ai/dsh-client-ui-commands',
+    '@deepseek-ai/dsh-client-ui-action-cards',
+  ]) {
     if (!manifest.dsh?.client?.inject?.includes(dependency)) fail(`dsh.client.inject 缺少 ${dependency}`)
   }
   const validateExportTarget = (subpath: string, target: unknown) => {
@@ -978,6 +984,99 @@ async function checkArchetypes() {
   }
 }
 
+function checkPhase2NativeAndCompanion() {
+  const hostText = read(join(BUNDLE, 'src', 'host', 'index.ts')) ?? ''
+  if (!hostText.includes("'dealsArchetypes'") || !hostText.includes('createArchetypeRegistry')) {
+    fail('packages/dsh-deals-butler/src/host/index.ts 必须提供 dealsArchetypes 服务')
+  }
+  if (!hostText.includes('DEALS_ACTION_CARD_ACTION') || !hostText.includes('dealsActionCardDetailsSchema')) {
+    fail('packages/dsh-deals-butler/src/host/index.ts 必须注册 DEALS_ACTION_CARD_ACTION 确认卡')
+  }
+
+  for (const srcRoot of [join(BUNDLE, 'src'), join(ROOT, 'packages', 'dsh-deals-companion-template', 'src')]) {
+    if (!isDir(srcRoot)) continue
+    for (const file of walk(srcRoot, (candidate: string) => /\.[cm]?tsx?$/.test(candidate), [])) {
+      const text = read(file) ?? ''
+      const rel = relative(ROOT, file).replaceAll('\\', '/')
+      for (const spec of moduleSpecifiers(text, file)) {
+        if (spec === 'zod' || spec.startsWith('zod/')) {
+          fail(`${rel} 禁止引入外部 zod 依赖（请用鸭子类型 safeParse）`)
+        }
+        if (
+          (rel.endsWith('/src/engine/action-card-contract.ts') || rel.endsWith('/src/client/deal-command-ui.ts') || rel.endsWith('/src/client/action-card-view.ts'))
+          && spec.startsWith('node:')
+        ) {
+          fail(`${rel} 是浏览器安全模块，不得引入 Node 内置模块：${spec}`)
+        }
+      }
+    }
+  }
+
+  const companionDir = join(ROOT, 'packages', 'dsh-deals-companion-template')
+  if (!existsSync(companionDir) || lstatSync(companionDir).isSymbolicLink() || !isDir(companionDir)) {
+    fail('缺少或非法 Layer 2 伴生 Bundle 模板目录 packages/dsh-deals-companion-template')
+    return
+  }
+  const compManifest = jsonFile(join(companionDir, 'package.json'))
+  if (compManifest) {
+    if (compManifest.private !== true) fail('伴生模板 package.json 必须设置 private: true')
+    if (compManifest.type !== 'module') fail('伴生模板 package.json 必须是 type: module')
+    if (compManifest.dependencies && Object.keys(compManifest.dependencies).length > 0) {
+      fail('伴生模板不得声明运行时 npm dependencies')
+    }
+    const patchArr = Array.isArray(compManifest.dsh?.bundle?.patch) ? compManifest.dsh.bundle.patch : []
+    for (const patchEntry of patchArr) {
+      if (typeof patchEntry !== 'string' || !existsSync(join(companionDir, patchEntry))) {
+        fail(`伴生模板 dsh.bundle.patch 指向不存在文件：${String(patchEntry)}`)
+      }
+    }
+    if (typeof compManifest.main === 'string' && compManifest.main.startsWith('./lib/')) {
+      const tsSrc = join(companionDir, 'src', compManifest.main.slice('./lib/'.length).replace(/\.js$/, '.ts'))
+      if (!existsSync(tsSrc)) fail(`伴生模板 main 缺少对应 TS 源文件：${relative(ROOT, tsSrc)}`)
+    }
+  }
+  const forbiddenOverrideIds = new Set(['preset-deals', 'deals-butler', 'deals-tools', 'action-cards'])
+  const compPatch = parseYamlPatch('packages/dsh-deals-companion-template/cordis.patch.yml')
+  if (compPatch) {
+    for (const row of compPatch) {
+      if (!row || typeof row !== 'object') continue
+      const candidates = Array.isArray(row.insert) ? row.insert : [row]
+      for (const entry of candidates) {
+        if (entry && typeof entry === 'object' && (forbiddenOverrideIds.has(String(entry.id ?? '')) || entry.name === '@deepseek-ai/dsh-agent-preset')) {
+          fail('伴生模板 cordis.patch.yml 不得覆盖 preset-deals/deals-butler/deals-tools/action-cards 或注入 @deepseek-ai/dsh-agent-preset')
+        }
+      }
+    }
+    const row = insertedEntry(compPatch, 'deals-companion-template')
+    if (!row) fail('伴生模板 cordis.patch.yml 缺少 deals-companion-template 插入行')
+  }
+  const compSrcDir = join(companionDir, 'src')
+  if (!isDir(compSrcDir)) {
+    fail('伴生模板缺少 src/ 目录')
+  } else {
+    for (const file of walk(compSrcDir, (candidate: string) => /\.[cm]?tsx?$/.test(candidate), [])) {
+      const text = read(file) ?? ''
+      const rel = relative(ROOT, file).replaceAll('\\', '/')
+      for (const spec of moduleSpecifiers(text, file)) {
+        if (spec.startsWith('.') || spec.startsWith('node:')) continue
+        fail(`${rel} 引用了未声明的外部运行时模块：${spec}`)
+      }
+    }
+  }
+  // Reject symlinks anywhere inside the companion template directory.
+  const stack = [companionDir]
+  while (stack.length > 0) {
+    const cur = stack.pop()!
+    for (const entry of readdirSync(cur, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name === 'lib') continue
+      const full = join(cur, entry.name)
+      const st = lstatSync(full)
+      if (st.isSymbolicLink()) fail(`伴生模板禁止符号链接：${relative(ROOT, full)}`)
+      else if (st.isDirectory()) stack.push(full)
+    }
+  }
+}
+
 checkManifest()
 checkLocales()
 checkSkills()
@@ -990,6 +1089,7 @@ checkDocsAndData()
 checkRoadmapPhase()
 checkLinks()
 checkLayout()
+checkPhase2NativeAndCompanion()
 await checkArchetypes()
 
 const backlog = verifyBacklog({ root: ROOT })

@@ -1,6 +1,6 @@
 # AGENTS.md — Host 只读路由
 
-`src/host/index.ts` 注册 owner-only、只读、精确路径 `/deals-butler/snapshot` 与 `/deals-butler/evidence`。两者都不接收请求里的路径/数据目录，不做写入，不向外部发送。
+`src/host/index.ts` 注册 owner-only、只读、精确路径 `/deals-butler/snapshot` 与 `/deals-butler/evidence`，并提供 `ctx.provide('dealsArchetypes', ...)` 与可选 `deals_review_action` 确认卡（零 `zod`，无 `writes: true`）。路由不接收请求里的路径/数据目录，不做写入，不向外部发送。
 
 ## 规则
 

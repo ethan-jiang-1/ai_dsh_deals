@@ -10,5 +10,6 @@
 | [RULE-ENFORCER-MAP.md](RULE-ENFORCER-MAP.md) | 本仓规则 ↔ 强制执行手段（L1–L5 / 棘轮 / 高危缺口）对照表 |
 | [FEATURE-MAP.md](FEATURE-MAP.md) | 6 条端到端旅程、对应测试/探针与历史高频坑位（Gotchas）速查表 |
 | [L4-BLIND-EVAL-PROTOCOL.md](L4-BLIND-EVAL-PROTOCOL.md) | opt-in L4 概率轨道盲测协议（Tier 1 确定性 Transcript 探针 + Tier 2 异厂商盲评模板） |
+| [ARCHETYPE-WALKTHROUGH-CHECKLIST.md](ARCHETYPE-WALKTHROUGH-CHECKLIST.md) | 6+1 类生意显性化 5 分钟真人老板 / 顾问走查清单（当前 `human-pending`） |
 
 验证按表面说：引擎测试、`pnpm verify`、真安装、真会话、真页面是不同证据面；没有浏览器/页面观察就写「视觉未验证」，不把组件测试当成页面已验证。自动门禁见 [checks/README.md](../../checks/README.md) 与 [checks/AGENTS.md](../../checks/AGENTS.md)。

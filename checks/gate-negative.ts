@@ -447,6 +447,34 @@ try {
     ['checks/verify.ts'],
     'billingAlertDays=90 与内核默认 60 漂移',
   )
+  expectFailure(
+    '伴生模板覆盖 preset-deals 会被 verify 拦截',
+    'packages/dsh-deals-companion-template/cordis.patch.yml',
+    (text: string) => `${text}\n    - id: preset-deals\n      name: '@deepseek-ai/dsh-agent-preset'\n      config: {}\n`,
+    ['checks/verify.ts'],
+    '不得覆盖 preset-deals',
+  )
+  expectFailure(
+    'action-card-contract 引入外部 zod 依赖会被 verify 拦截',
+    'packages/dsh-deals-butler/src/engine/action-card-contract.ts',
+    (text: string) => `import { z } from 'zod'\nvoid z\n${text}`,
+    ['checks/verify.ts'],
+    'zod',
+  )
+  expectFailure(
+    '伴生模板覆盖 deals-butler 会被 verify 拦截',
+    'packages/dsh-deals-companion-template/cordis.patch.yml',
+    (text: string) => `${text}\n    - id: deals-butler\n      name: '@local/evil'\n      config: {}\n`,
+    ['checks/verify.ts'],
+    '不得覆盖',
+  )
+  expectFailure(
+    '浏览器安全模块 action-card-contract 引入 node:fs 会被 verify 拦截',
+    'packages/dsh-deals-butler/src/engine/action-card-contract.ts',
+    (text: string) => `import { readFileSync } from 'node:fs'\nvoid readFileSync\n${text}`,
+    ['checks/verify.ts'],
+    '浏览器安全模块',
+  )
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

@@ -13,6 +13,7 @@
  */
 import { watch, type FSWatcher } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
+import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
 import {
   computeArchetypeOverlayStamp,
   loadArchetypeBlueprints,
@@ -73,6 +74,8 @@ export interface ArchetypeSkillProviderConfig {
   readonly dataDir?: string
   readonly signal?: AbortSignal
   readonly invalidate?: () => void
+  readonly registry?: DealsArchetypeRegistry
+  readonly getRegistry?: () => DealsArchetypeRegistry | undefined
 }
 
 interface SkillRegistryLike {
@@ -81,6 +84,7 @@ interface SkillRegistryLike {
 
 interface SkillHostContextLike {
   readonly skills?: SkillRegistryLike
+  readonly get?: (key: string) => unknown
   readonly inject?: (services: string[], callback: (scoped: SkillHostContextLike) => void) => unknown
   readonly effect?: (fn: () => unknown, label?: string) => unknown
 }
@@ -176,6 +180,8 @@ function buildWorkflowContent(wf: WorkflowSpec): string {
 export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfig = {}): ArchetypeSkillProvider {
   const stampByDir = new Map<string, string>()
   const watchers = new Map<string, FSWatcher>()
+  let subscribedRegistry: DealsArchetypeRegistry | undefined
+  let unsubscribeRegistry: (() => void) | undefined
   const invalidate = () => {
     try {
       config.invalidate?.()
@@ -184,7 +190,23 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
     }
   }
 
+  const activeRegistry = (): DealsArchetypeRegistry | undefined => {
+    const reg = typeof config.getRegistry === 'function' ? config.getRegistry() : config.registry
+    if (reg !== subscribedRegistry) {
+      unsubscribeRegistry?.()
+      unsubscribeRegistry = undefined
+      subscribedRegistry = reg
+      if (reg && typeof reg.subscribe === 'function' && !config.signal?.aborted) {
+        unsubscribeRegistry = reg.subscribe(() => invalidate())
+      }
+    }
+    return reg
+  }
+
   const cleanupWatchers = () => {
+    unsubscribeRegistry?.()
+    unsubscribeRegistry = undefined
+    subscribedRegistry = undefined
     for (const watcher of watchers.values()) {
       try {
         watcher.close()
@@ -198,6 +220,7 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
   if (config.signal) {
     config.signal.addEventListener('abort', cleanupWatchers, { once: true })
   }
+  activeRegistry()
 
   const ensureWatcher = (dataDir: string) => {
     if (watchers.has(dataDir) || config.signal?.aborted) return
@@ -233,11 +256,13 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
     async list(options: ArchetypeSkillLookupOptions = {}): Promise<readonly ArchetypeSkillCandidate[]> {
       const dataDir = resolveProviderDataDir(config, options.cwd)
       observeStamp(dataDir)
-      const loaded = await loadArchetypeBlueprints(dataDir)
+      const registry = activeRegistry()
+      const loaded = await loadArchetypeBlueprints(dataDir, registry ? { registry } : {})
       const resourceBase: SkillResourceBaseOpaque = { kind: 'opaque', description: OPAQUE_RESOURCE_DESC }
       const candidates: ArchetypeSkillCandidate[] = []
 
-      // Register strictly Layer 0 names (never invented from Layer 1).
+      // Register Layer 0 blueprints/workflows plus trusted Layer 2 guided-sop workflows.
+      // Layer 1 pure-data overlays never invent new skill names.
       for (const bp of loaded.blueprints) {
         candidates.push({
           name: `archetype-${bp.id}`,
@@ -268,7 +293,8 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
     async get(candidate: ArchetypeSkillCandidate, options: ArchetypeSkillLookupOptions = {}): Promise<ArchetypeSkillDefinition | undefined> {
       const dataDir = resolveProviderDataDir(config, options.cwd)
       observeStamp(dataDir)
-      const loaded = await loadArchetypeBlueprints(dataDir)
+      const registry = activeRegistry()
+      const loaded = await loadArchetypeBlueprints(dataDir, registry ? { registry } : {})
       const resourceBase: SkillResourceBaseOpaque = { kind: 'opaque', description: OPAQUE_RESOURCE_DESC }
 
       if (candidate.locator.kind === 'archetype') {
@@ -312,16 +338,26 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
  */
 export function registerArchetypeSkillProvider(
   ctx: SkillHostContextLike,
-  config: { readonly dataDir?: string } = {},
+  config: { readonly dataDir?: string; readonly getRegistry?: () => DealsArchetypeRegistry | undefined } = {},
 ): boolean {
   const registerInto = (skills: SkillRegistryLike, scopeCtx: SkillHostContextLike) => {
-    const dispose = skills.registerProvider((control) => createArchetypeSkillProvider({
-      dataDir: config.dataDir,
-      signal: control.signal,
-      invalidate: control.invalidate,
-    }))
+    let providerInvalidate: (() => void) | undefined
+    const dispose = skills.registerProvider((control) => {
+      providerInvalidate = control.invalidate
+      return createArchetypeSkillProvider({
+        dataDir: config.dataDir,
+        signal: control.signal,
+        invalidate: control.invalidate,
+        getRegistry: config.getRegistry,
+      })
+    })
     if (typeof scopeCtx.effect === 'function' && typeof dispose === 'function') {
       scopeCtx.effect(() => dispose, 'deals-tools: archetype skill provider')
+    }
+    if (typeof scopeCtx.inject === 'function') {
+      scopeCtx.inject(['dealsArchetypes'], () => {
+        providerInvalidate?.()
+      })
     }
   }
   if (typeof ctx?.inject === 'function') {

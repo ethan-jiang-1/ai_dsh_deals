@@ -29,6 +29,7 @@ import {
   type TimeMaterialInput,
   type TradeEpcInput,
 } from '../engine/deal-economics-core.ts'
+import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
 import { loadArchetypeBlueprints } from '../engine/blueprint-loader.ts'
 import {
   applyBlueprintThresholdsToInput,
@@ -41,6 +42,7 @@ import {
 } from '../engine/declarative-eval.ts'
 import { ANALYZE_PAYLOAD_SCHEMAS } from './analyze-schema.ts'
 import { registerArchetypeSkillProvider } from './archetype-skill-provider.ts'
+import { registerDealCommand, registerDealsActionCardSkillProvider } from './deal-command.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
@@ -128,6 +130,7 @@ export interface GuardContext {
     options?: { readonly global?: boolean },
   ) => unknown
   readonly get?: (key: string) => unknown
+  readonly inject?: (services: string[], callback: (scoped: Record<string, unknown>) => void) => unknown
   readonly effect?: (fn: () => unknown, label?: string) => unknown
 }
 
@@ -149,6 +152,7 @@ export interface DealsToolsContext {
     options?: { readonly global?: boolean },
   ) => unknown
   readonly get?: (key: string) => unknown
+  readonly inject?: (services: string[], callback: (scoped: Record<string, unknown>) => void) => unknown
   readonly effect?: (fn: () => unknown, label?: string) => unknown
 }
 
@@ -648,8 +652,27 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
     if (args !== null && typeof args === 'object') rootByArgs.set(args, root)
     return result
   }
+  const getRegistry = (): DealsArchetypeRegistry | undefined => {
+    const raw = typeof ctx.get === 'function' ? ctx.get('dealsArchetypes') : undefined
+    if (!raw || typeof raw !== 'object') return undefined
+    const candidate = raw as Partial<DealsArchetypeRegistry>
+    return typeof candidate.getSnapshot === 'function' && typeof candidate.getKernel === 'function'
+      ? candidate as DealsArchetypeRegistry
+      : undefined
+  }
+  const getRegistryDigest = (): string => getRegistry()?.getSignatureDigest?.() ?? ''
   ctx.tools.guard(createReadBoundaryGuard(ctx, config))
-  registerArchetypeSkillProvider(ctx as unknown as Parameters<typeof registerArchetypeSkillProvider>[0], config)
+  registerArchetypeSkillProvider(ctx as unknown as Parameters<typeof registerArchetypeSkillProvider>[0], {
+    ...config,
+    getRegistry,
+  })
+  registerDealCommand(
+    ctx as unknown as Parameters<typeof registerDealCommand>[0],
+    config,
+    (exec) => dataRoot({ ctx, exec: exec as ToolExecutionContext, args: {}, config }),
+    getRegistry,
+  )
+  registerDealsActionCardSkillProvider(ctx as unknown as Parameters<typeof registerDealsActionCardSkillProvider>[0])
 
   register(readTool({
     name: 'deals_scan',
@@ -686,6 +709,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       value,
       (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
+      getRegistryDigest(),
     ),
     run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
@@ -716,6 +740,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       value,
       (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
+      getRegistryDigest(),
     ),
     run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
@@ -747,11 +772,17 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       value,
       (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
+      getRegistryDigest(),
     ),
     run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const quoteId = optionalSelector(args, 'quoteId')
-      const result = await runQuotes(root, { asOf: optionalSelector(args, 'asOf'), quoteId })
+      const activeRegistry = getRegistry()
+      const result = await runQuotes(root, {
+        asOf: optionalSelector(args, 'asOf'),
+        quoteId,
+        ...(activeRegistry ? { archetypeRegistry: activeRegistry } : {}),
+      })
       if (quoteId !== undefined && result.quotesTableRead && result.requestedQuoteFound === false) {
         throw new Error(`未找到报价 ${quoteId}`)
       }
@@ -828,6 +859,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       value,
       (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
+      getRegistryDigest(),
     ),
     run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
@@ -888,7 +920,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         && Array.isArray(composite.subPackages)
         && composite.subPackages.some((sp) => sp?.fixedDelivery !== null && typeof sp?.fixedDelivery === 'object')
       let rulesResult: RulesLoadResult | null = null
-      const loadedBlueprints = await loadArchetypeBlueprints(root)
+      const activeRegistry = getRegistry()
+      const loadedBlueprints = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
       const blueprintById = new Map<DealArchetypeId, DealArchetypeBlueprintRecord>(
         loadedBlueprints.blueprints.map((bp) => [bp.id, bp]),
       )
@@ -963,16 +996,24 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const blueprintOverlay = activeBlueprint
         ? extractBlueprintOverlay(activeBlueprint, blueprintById, canonicalInput)
         : undefined
-      const evalWithBp = (inputObj: DealAnalyzeInput) => (
-        activeBlueprint
-          ? evaluateDealWithBlueprint(inputObj, activeBlueprint, {}, {
+      const activeCustomKernel = activeRegistry?.getKernel(args.archetypeId)?.kernel
+      let customKernelFallbackReason: string | undefined
+      const evalWithBp = (inputObj: DealAnalyzeInput) => {
+        if (activeBlueprint) {
+          const outcome = evaluateDealWithBlueprint(inputObj, activeBlueprint, {}, {
             respectInputThresholds: true,
             explicitThresholdKeys,
             blueprintById,
             explicitSubKeys,
-          }).result
-          : evaluateDealEconomics(inputObj, {}, blueprintOverlay)
-      )
+            ...(activeCustomKernel ? { customKernel: activeCustomKernel } : {}),
+          })
+          if (outcome.customKernelFallbackReason) {
+            customKernelFallbackReason = outcome.customKernelFallbackReason
+          }
+          return outcome.result
+        }
+        return evaluateDealEconomics(inputObj, {}, blueprintOverlay)
+      }
 
       let evaluated = evalWithBp(canonicalInput)
       const mergedUnknowns: DealUnknown[] = [...unknowns]
@@ -1003,7 +1044,10 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         }
         if (!fixedDelivery?.historyBaseline && fixedDelivery?.quoteInput) {
           try {
-            const quoteOut = await runQuotes(root, { asOf }) as { quotes?: ReadonlyArray<{ inputs?: unknown; unknowns?: ReadonlyArray<RawRecord> }> }
+            const quoteOut = await runQuotes(root, {
+              asOf,
+              ...(activeRegistry ? { archetypeRegistry: activeRegistry } : {}),
+            }) as { quotes?: ReadonlyArray<{ inputs?: unknown; unknowns?: ReadonlyArray<RawRecord> }> }
             const targetKey = canonicalJson(fixedDelivery.quoteInput)
             const matched = (quoteOut?.quotes ?? []).find((q) => canonicalJson(q.inputs) === targetKey)
             if (matched && Array.isArray(matched.unknowns)) {
@@ -1063,7 +1107,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const uniqueActiveBps = [...new Map(activeBlueprints.map((b) => [b.id, b])).values()]
       const activeOverlayFileCount = uniqueActiveBps.reduce((sum, b) => sum + (b.overlayFileCount ?? 0), 0)
       const activeOverlayWarningCount = uniqueActiveBps.reduce((sum, b) => sum + (b.overlayWarningCount ?? 0), 0)
-      const hasBlueprintOverlay = activeOverlayFileCount > 0
+      const hasBlueprintOverlay = activeOverlayFileCount > 0 || uniqueActiveBps.some((b) => b.origin === 'company-config')
       const hasActiveOverlayWarning = activeOverlayWarningCount > 0
       const blueprintRulesSource = {
         file: activeBlueprint ? `archetypes/${activeBlueprint.slug}` : 'archetypes',
@@ -1072,11 +1116,13 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           : hasBlueprintOverlay
             ? 'read'
             : 'default',
-        reason: hasBlueprintOverlay
+        reason: activeOverlayFileCount > 0
           ? `已合并 ${activeOverlayFileCount} 个公司定制叠加文件`
           : hasActiveOverlayWarning
             ? `检测到 ${activeOverlayWarningCount} 条定制叠加告警`
-            : '使用随包默认蓝图阈值',
+            : hasBlueprintOverlay
+              ? '已合并 Layer 2 伴生定制口径'
+              : '使用随包默认蓝图阈值',
       }
       const mergedRulesSource = rulesResult?.source?.status === 'read' && (hasBlueprintOverlay || hasActiveOverlayWarning)
         ? {
@@ -1100,6 +1146,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const mergedRulesWarnings = [
         ...(rulesResult?.warnings ?? []),
         ...loadedBlueprints.warnings,
+        ...(customKernelFallbackReason ? [`Layer 2 自定义算子运行异常，已回退默认核：${customKernelFallbackReason}`] : []),
       ]
 
       const result = {
@@ -1138,6 +1185,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         rulesWarnings: mergedRulesWarnings,
         ...(compositeNote ? { compositeNote } : {}),
         ...(historyNote ? { historyNote } : {}),
+        ...(customKernelFallbackReason ? { customKernelFallbackReason } : {}),
         canonicalInput: finalCanonicalInput,
         ...(blueprintOverlay ? { blueprintOverlay } : {}),
       }
@@ -1168,7 +1216,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       if (action === 'stress') {
         const rawMfg = asRawRecord(args.milestoneMfg)
         if (!rawMfg) throw new Error('action=stress 必须提供 milestoneMfg 参数')
-        const loaded = await loadArchetypeBlueprints(root)
+        const activeRegistry = getRegistry()
+        const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
         const mfgBp = loaded.blueprints.find((b) => b.id === 'milestone-mfg')
         const withDefaults: MilestoneMfgInput = {
           ...(args.milestoneMfg as MilestoneMfgInput),
@@ -1197,7 +1246,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         }
       }
 
-      const loaded = await loadArchetypeBlueprints(root)
+      const activeRegistry = getRegistry()
+      const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
       if (action === 'get') {
         if (!isDealArchetypeId(args.archetypeId)) {
           throw new Error('action=get 必须提供合法的 archetypeId')

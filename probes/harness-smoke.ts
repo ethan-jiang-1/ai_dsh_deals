@@ -137,6 +137,7 @@ async function main() {
   }
   env.DSH_AGENTS_HOME = agentsHome
   env.DEALS_PROBE_WORKSPACE = workspace
+  env.DEALS_COMPANION_ARCHETYPES_DIR = join(repoRoot, 'packages', 'dsh-deals-companion-template', 'archetypes')
 
   server = spawn('dsh', ['--profile', profile, '--no-open', '--port', '0'], {
     cwd: repoRoot,
@@ -157,6 +158,7 @@ async function main() {
   let toolRows
   let agentToolRows
   let archExecInfo: Record<string, unknown> | undefined
+  let phase2Info: Record<string, unknown> | undefined
   while (Date.now() < deadline) {
     const presets = latestJsonLine(stdoutText, 'PRESET_PROBE')
     if (Array.isArray(presets)) {
@@ -176,7 +178,9 @@ async function main() {
     if (archExec !== undefined) archExecInfo = archExec
     const proj = latestJsonLine(stdoutText, 'PROJECTION_PROBE')
     if (proj !== undefined) projectionInfo = proj
-    if (deals !== undefined && skillRows !== undefined && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && stdoutText.includes('dsh web:')) {
+    const p2 = latestJsonLine(stdoutText, 'PHASE2_NATIVE_PROBE') as Record<string, unknown> | undefined
+    if (p2 !== undefined) phase2Info = p2
+    if (deals !== undefined && skillRows !== undefined && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && phase2Info !== undefined && stdoutText.includes('dsh web:')) {
       break
     }
     if (!serverRunning()) {
@@ -185,15 +189,33 @@ async function main() {
     }
     await sleep(250)
   }
-  if (deals === undefined || skillRows === undefined || stdSkillRows === undefined || getProbe === undefined || toolRows === undefined || agentToolRows === undefined || archExecInfo === undefined || projectionInfo === undefined) {
+  if (deals === undefined || skillRows === undefined || stdSkillRows === undefined || getProbe === undefined || toolRows === undefined || agentToolRows === undefined || archExecInfo === undefined || projectionInfo === undefined || phase2Info === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
     const missing = deals === undefined ? 'preset roster'
       : skillRows === undefined ? 'deals skill discovery'
         : toolRows === undefined ? 'deals tool visibility'
           : agentToolRows === undefined ? 'real deals agent tool visibility'
             : archExecInfo === undefined ? 'deals_archetypes live execution'
-              : 'dealsMatter live projection'
+              : phase2Info === undefined ? 'Phase 2 native probe'
+                : 'dealsMatter live projection'
     throw new Error(`等待 ${missing} 超时（${timeoutMs}ms）：\n${tail(detail)}`)
+  }
+  if (
+    phase2Info.error !== null
+    || phase2Info.registryVisible !== true
+    || phase2Info.actionCardsVisible !== true
+    || phase2Info.actionCardRefusedUnknown !== true
+    || phase2Info.dealsHasDealCmd !== true
+    || phase2Info.dealCmdOk !== true
+    || phase2Info.dealCmdTextHasSlug !== true
+    || phase2Info.stdHasDealCmd !== false
+    || phase2Info.l2FloorBps !== 900
+    || phase2Info.l2HasWf !== true
+    || phase2Info.l2SkillHasToken !== true
+    || phase2Info.l2BrokenKernelRejected !== true
+    || phase2Info.l2RolledBackFloorBps === 900
+  ) {
+    throw new Error(`Phase 2 原生扩展校验失败：${JSON.stringify(phase2Info)}`)
   }
   if (
     archExecInfo.found !== true
@@ -254,9 +276,13 @@ async function main() {
       throw new Error(`deals-archetypes skill ${skill.name} 来源或 resourceBase 非法：${String(skill.source)}/${String(skill.resourceBaseKind)}`)
     }
   }
-  const leakedStdSkills = (stdSkillRows as any[]).filter((s: any) => s.provider === 'deals-archetypes')
+  const leakedStdSkills = (stdSkillRows as any[]).filter((s: any) => s.provider === 'deals-archetypes' || s.provider === 'deals-action-cards')
   if (leakedStdSkills.length > 0) {
-    throw new Error(`deals-archetypes 动态 skill 泄漏到了 standard/全局层：${leakedStdSkills.map((s: any) => s.name).join('、')}`)
+    throw new Error(`deals-archetypes / deals-action-cards 动态 skill 泄漏到了 standard/全局层：${leakedStdSkills.map((s: any) => s.name).join('、')}`)
+  }
+  const actionCardSkills = skillList.filter((s: any) => s.provider === 'deals-action-cards')
+  if (actionCardSkills.length !== 1 || actionCardSkills[0].name !== 'deals-review-action-card' || actionCardSkills[0].source !== 'bundled' || actionCardSkills[0].resourceBaseKind !== 'opaque') {
+    throw new Error(`deals-action-cards skill 注册异常：${JSON.stringify(actionCardSkills)}`)
   }
   if (!getProbe.found || getProbe.resourceBaseKind !== 'opaque' || getProbe.bytes > 6144) {
     throw new Error(`archetype-trade-epc 初次 get() 校验失败：${JSON.stringify(getProbe)}`)

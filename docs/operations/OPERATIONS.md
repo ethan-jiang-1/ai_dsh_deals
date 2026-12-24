@@ -124,7 +124,10 @@ pnpm backlog:verify            # 只检查 backlog
 node tools/demo.ts --asOf 2026-12-17   # 在演示数据上打印三问
 node tools/export-overlay.ts --help    # 生成管理员级 DSH overlay YAML 与 readonly-guard-policy.json（只读、禁明文密钥）
 pnpm backlog:next-bug-id       # 下一个 BUG 编号
+pnpm probe:l4:compare          # 离线合成 L4 显性化对比自检（无凭据时诚实标 unverified）
 ```
+
+**伴生 Bundle 扩展与回退（Layer 2）：** 管理员可参考零依赖模板 `packages/dsh-deals-companion-template/` 在隔离或指定 profile 挂载伴生扩展（仅向 `ctx.dealsArchetypes` 注册，严禁覆盖 `preset-deals`/`deals-butler`/`deals-tools`/`action-cards`）；停用或移除该伴生 Bundle 后，所有阈/条款/技能/工作流/算子均干净回退到 Layer 0（+ 工作区 Layer 1 纯数据叠加），不残留假漂移。
 
 演示数据的业务日期是 2026Q4（asOf 取 2026-12-17）；过了这个季度后页面与测试要用相应的日期或更新演示数据。`pnpm verify`、`pnpm check` 不替代真安装与真页面检查；`pnpm check:full` 在一个干净 DSH_HOME 上跑真实 harness/page/schedule 与 staged TGZ，CI 必须跑它。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](../verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标未验证。`pnpm probe:page:states` 固定跑 `missing-opportunities`、`empty-dir`、`missing-quotes`、`imperfect-reality` 四个非 demo 页面状态，不能由 demo 探针代替。
 

@@ -2281,6 +2281,13 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-consultant-body { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
 .dbt-consultant-exports { display: flex; flex-direction: column; gap: 10px; }
 .dbt-consultant-file { display: flex; flex-direction: column; gap: 6px; }
+.dbt-ac-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2, #e5e7eb); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, #fafafa); }
+.dbt-ac-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dbt-ac-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.dbt-ac-meta { font-size: 12px; color: var(--dsw-alias-label-secondary, #6b7280); }
+.dbt-ac-notice { font-size: 12px; color: var(--dsw-alias-label-secondary, #6b7280); margin: 0; }
+.dbt-ac-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dbt-ac-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
 @container (max-width: 960px) {
   .dbt-arch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dbt-arch-stage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
