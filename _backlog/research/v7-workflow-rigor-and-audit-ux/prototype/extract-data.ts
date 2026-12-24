@@ -1,0 +1,153 @@
+/**
+ * Build-time extractor for V7 Offline HTML Baseline:
+ * Reads REAL packaged archetype blueprints, REAL v2 multi-role workflow.json,
+ * REAL role cards, REAL benchmark deals, and REAL demo workspace documents
+ * into `generated-data.ts` (zero hand-copied shadow fixtures).
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+
+function findRepoRoot(start: string): string {
+  let dir = path.resolve(start)
+  while (true) {
+    if (fs.existsSync(path.join(dir, 'packages/dsh-deals-butler/package.json'))) return dir
+    const parent = path.dirname(dir)
+    if (parent === dir) throw new Error(`Cannot locate repository root from ${start}`)
+    dir = parent
+  }
+}
+
+export interface ExtractedSummary {
+  readonly blueprintCount: number
+  readonly v2WorkflowCount: number
+  readonly roleCardCount: number
+  readonly workspaceDocCount: number
+}
+
+export function extractV7Data(): ExtractedSummary {
+  const protoDir = import.meta.dirname
+  const repoRoot = findRepoRoot(protoDir)
+  const archRoot = path.join(repoRoot, 'packages/dsh-deals-butler/archetypes')
+  const demoRoot = path.join(repoRoot, 'deals-workspace/生意管家')
+
+  const slugs = [
+    '01-fixed-delivery',
+    '02-trade-epc',
+    '03-recurring-saas',
+    '04-time-material',
+    '05-milestone-mfg',
+    '06a-composite',
+    '06b-general-fallback',
+  ]
+
+  const blueprints: unknown[] = []
+  for (const slug of slugs) {
+    const bpPath = path.join(archRoot, slug, 'blueprint.json')
+    const raw = JSON.parse(fs.readFileSync(bpPath, 'utf8')) as Record<string, unknown>
+    blueprints.push({ slug, ...raw })
+  }
+
+  const wfCompositePath = path.join(archRoot, '06a-composite/workflows/parallel-subpackage-audit/workflow.json')
+  const wfTradePath = path.join(archRoot, '02-trade-epc/workflows/trade-compliance-cashflow-audit/workflow.json')
+  const wfComposite = JSON.parse(fs.readFileSync(wfCompositePath, 'utf8')) as Record<string, unknown>
+  const wfTrade = JSON.parse(fs.readFileSync(wfTradePath, 'utf8')) as Record<string, unknown>
+
+  const roleCardFiles: ReadonlyArray<readonly [string, string]> = [
+    ['host-economics-gate', '_shared/roles/host-economics-gate.md'],
+    ['scope-auditor', '06a-composite/workflows/parallel-subpackage-audit/roles/scope-auditor.md'],
+    ['trade-subpkg-auditor', '06a-composite/workflows/parallel-subpackage-audit/roles/trade-subpkg-auditor.md'],
+    ['delivery-ops-auditor', '06a-composite/workflows/parallel-subpackage-audit/roles/delivery-ops-auditor.md'],
+    ['trade-evidence-collector', '02-trade-epc/workflows/trade-compliance-cashflow-audit/roles/trade-evidence-collector.md'],
+    ['cashflow-risk-reviewer', '02-trade-epc/workflows/trade-compliance-cashflow-audit/roles/cashflow-risk-reviewer.md'],
+  ]
+
+  const roleCards: Record<string, { readonly path: string; readonly body: string }> = {}
+  for (const [id, rel] of roleCardFiles) {
+    roleCards[id] = {
+      path: `archetypes/${rel}`,
+      body: fs.readFileSync(path.join(archRoot, rel), 'utf8').trim(),
+    }
+  }
+
+  const dealComp601 = JSON.parse(
+    fs.readFileSync(path.join(archRoot, '06a-composite/examples/DEAL-COMP-601.json'), 'utf8'),
+  ) as Record<string, unknown>
+  const dealEpc204 = JSON.parse(
+    fs.readFileSync(path.join(archRoot, '02-trade-epc/examples/DEAL-EPC-204.json'), 'utf8'),
+  ) as Record<string, unknown>
+
+  const workspaceDocFiles = [
+    '原始资料/2026-11-28-岚山港-承诺邮件.md',
+    '原始资料/2026-12-12-江北机场-标前沟通.md',
+    '原始资料/2026-12-15-北岸医院-合同沟通.md',
+    '报价/报价单.csv',
+  ]
+  const workspaceDocs: Record<string, { readonly file: string; readonly content: string; readonly isRealWorkspace: boolean }> = {}
+  for (const rel of workspaceDocFiles) {
+    const abs = path.join(demoRoot, rel)
+    if (fs.existsSync(abs)) {
+      workspaceDocs[rel] = {
+        file: rel,
+        content: fs.readFileSync(abs, 'utf8'),
+        isRealWorkspace: true,
+      }
+    }
+  }
+
+  // Benchmark deal companion reference excerpts (explicitly marked as benchmark sample docs)
+  const benchmarkSampleDocs: Record<string, { readonly file: string; readonly content: string; readonly isRealWorkspace: boolean }> = {
+    '原始资料/滨海港务-合同补充协议草案.md': {
+      file: '原始资料/滨海港务-合同补充协议草案.md',
+      isRealWorkspace: false,
+      content: [
+        '# 滨海港务智慧港区项目 · 商务合同与子包报价草案（DEAL-COMP-601 标杆示例）',
+        '',
+        '1. **子包一（边缘算力与传感设备供货）**：含税报价 650 万元，采购 BOM 成本 470 万元，客户预付 20%，到货验收后 90 天付款，原厂 2% 返点以年度对账为准，目前尚无书面盖章确认函。',
+        '2. **子包二（现场集成实施）**：含税报价 380 万元，计划投入 420 人天，质保期 2 年，范围边界待客户信息部签字确认。',
+        '3. **子包三（三年托管运维服务）**：按年付费 60 万元/年，客户提出「首年试运行满意后再续签第 2–3 年」，协议中**未约定违约解约赔偿或不可撤销锁定期**。',
+      ].join('\n'),
+    },
+    '原始资料/华东医院-CT设备招标与商务纪要.md': {
+      file: '原始资料/华东医院-CT设备招标与商务纪要.md',
+      isRealWorkspace: false,
+      content: [
+        '# 华东医科大学附属医院 CT 影像设备集成采购 · 商务沟通纪要（DEAL-EPC-204 标杆示例）',
+        '',
+        '- **报价总额**：含税 1,200 万元（13% 专票），上游主机厂要求 100% 现款预付提货。',
+        '- **医院付款条件**：预付 10%，安装验收后 180 天付 70%，20% 质保金额外压 60 天。',
+        '- **口头返点说明**：销售口头反馈渠道经理承诺 3.5% 年终返点，但截至 2026-12-21 **未取得原厂盖章返点确认函**。',
+        '- **原厂授权书状态**：项目专项原厂授权书尚未签发（仍在走渠道审批）。',
+      ].join('\n'),
+    },
+    '原始资料/苏南智造-原厂授权与返点确认函.md': {
+      file: '原始资料/苏南智造-原厂授权与返点确认函.md',
+      isRealWorkspace: false,
+      content: [
+        '# 苏南智造产线精密传感器供货 · 原厂授权与返点锁定函（DEAL-EPC-318 示例）',
+        '',
+        '- **项目授权**：兹授权贵司作为「苏南智造二期精密传感器供货项目」唯一供货商，授权有效期至 2027-06-30（已盖原厂公章）。',
+        '- **返点锁定条款**：本单提货满 420 万元即享 **4.00% 固定现返**，随提货发票直接抵扣货款，不附加年度阶梯考核。',
+        '- **付款条款**：客户预付 35%，到货验收后 45 天结清尾款 55%，10% 质保金 30 天内释放；上游账期 45 天、预付 20%。',
+      ].join('\n'),
+    },
+  }
+
+  const outTs = [
+    '// Auto-generated by prototype/extract-data.ts — DO NOT EDIT MANUALLY.',
+    `export const BLUEPRINTS = ${JSON.stringify(blueprints, null, 2)} as const`,
+    `export const WORKFLOW_COMPOSITE = ${JSON.stringify(wfComposite, null, 2)} as const`,
+    `export const WORKFLOW_TRADE_EPC = ${JSON.stringify(wfTrade, null, 2)} as const`,
+    `export const ROLE_CARDS = ${JSON.stringify(roleCards, null, 2)} as const`,
+    `export const BENCHMARK_DEALS = ${JSON.stringify({ comp601: dealComp601, epc204: dealEpc204 }, null, 2)} as const`,
+    `export const EVIDENCE_DOCS = ${JSON.stringify({ ...workspaceDocs, ...benchmarkSampleDocs }, null, 2)} as const`,
+    '',
+  ].join('\n')
+
+  fs.writeFileSync(path.join(protoDir, 'generated-data.ts'), outTs, 'utf8')
+  return {
+    blueprintCount: blueprints.length,
+    v2WorkflowCount: 2,
+    roleCardCount: Object.keys(roleCards).length,
+    workspaceDocCount: Object.keys(workspaceDocs).length,
+  }
+}
