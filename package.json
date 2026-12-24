@@ -9,7 +9,7 @@
     "build": "node tools/build-plugin.ts && tsc -p packages/dsh-deals-companion-template/tsconfig.build.json && tsc -p probes/harness-preset-probe/tsconfig.build.json && tsc -p probes/schedule-probe/tsconfig.build.json && tsc -p probes/l4-session-probe/tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm build && node tools/run-tests.ts",
-    "test:raw": "pnpm build && node --test \"tests/**/*.test.ts\"",
+    "test:raw": "pnpm build && node tools/run-tests.ts --raw",
     "bench": "pnpm build && node benchmarks/scale-bench.ts",
     "verify": "node checks/verify.ts",
     "notes:verify": "node checks/agent-notes.ts",

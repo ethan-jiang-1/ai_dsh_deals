@@ -64,6 +64,19 @@ const EXPECTED_ARCHETYPE_IDS = [
   'general-fallback',
 ] as const
 
+const EXPECTED_ARCHETYPE_SKILL_NAMES = [
+  'archetype-composite',
+  'archetype-fixed-delivery',
+  'archetype-general-fallback',
+  'archetype-milestone-mfg',
+  'archetype-recurring-saas',
+  'archetype-time-material',
+  'archetype-trade-epc',
+  'wf-fixed-sow-check',
+  'wf-general-clarify-gate',
+  'wf-post-boss-negotiation-brief',
+].sort()
+
 function sameStringArray(actual: unknown, expected: readonly string[]): boolean {
   if (!Array.isArray(actual) || actual.length !== expected.length) return false
   return actual.every((item, idx) => item === expected[idx])
@@ -167,6 +180,15 @@ async function main() {
     }
     const skills = latestJsonLine(stdoutText, 'SKILL_PROBE')
     if (Array.isArray(skills)) skillRows = skills
+    // The Phase 2 probe registers its temporary companion and disposes it
+    // inside createAgent(); a SKILL_PROBE emitted during that window can
+    // briefly include wf-companion-epc-margin-guard. Only trust a snapshot
+    // logged after createAgent() has finished its cleanup.
+    const multiRoleStart = stdoutText.lastIndexOf('MULTI_ROLE_WORKFLOW_PROBE ')
+    const skillsAfterAgent = multiRoleStart >= 0
+      ? latestJsonLine(stdoutText.slice(multiRoleStart), 'SKILL_PROBE')
+      : undefined
+    if (Array.isArray(skillsAfterAgent)) skillRows = skillsAfterAgent
     const stdSkills = latestJsonLine(stdoutText, 'STANDARD_SKILL_PROBE')
     if (Array.isArray(stdSkills)) stdSkillRows = stdSkills
     const gp = latestJsonLine(stdoutText, 'ARCHETYPE_SKILL_GET_PROBE')
@@ -183,7 +205,11 @@ async function main() {
     if (p2 !== undefined) phase2Info = p2
     const mr = latestJsonLine(stdoutText, 'MULTI_ROLE_WORKFLOW_PROBE') as Record<string, unknown> | undefined
     if (mr !== undefined) multiRoleInfo = mr
-    if (deals !== undefined && skillRows !== undefined && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && phase2Info !== undefined && multiRoleInfo !== undefined && stdoutText.includes('dsh web:')) {
+    const dynamicSkillRows = Array.isArray(skillRows)
+      ? skillRows.filter((skill: any) => skill.provider === 'deals-archetypes')
+      : []
+    const dynamicSkillsReady = EXPECTED_ARCHETYPE_SKILL_NAMES.every((name) => dynamicSkillRows.some((skill: any) => skill.name === name))
+    if (deals !== undefined && skillRows !== undefined && Array.isArray(skillsAfterAgent) && dynamicSkillsReady && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && phase2Info !== undefined && multiRoleInfo !== undefined && stdoutText.includes('dsh web:')) {
       break
     }
     if (!serverRunning()) {
@@ -271,21 +297,9 @@ async function main() {
     }
   }
   const archetypeSkills = skillList.filter((skill: any) => skill.provider === 'deals-archetypes')
-  const expectedArchetypeSkillNames = [
-    'archetype-composite',
-    'archetype-fixed-delivery',
-    'archetype-general-fallback',
-    'archetype-milestone-mfg',
-    'archetype-recurring-saas',
-    'archetype-time-material',
-    'archetype-trade-epc',
-    'wf-fixed-sow-check',
-    'wf-general-clarify-gate',
-    'wf-post-boss-negotiation-brief',
-  ]
   const actualArchetypeSkillNames = archetypeSkills.map((s: any) => s.name).sort()
-  if (JSON.stringify(actualArchetypeSkillNames) !== JSON.stringify(expectedArchetypeSkillNames)) {
-    throw new Error(`deals-archetypes 动态 skill 集合不符：期望 ${expectedArchetypeSkillNames.join('、')}，实际 ${actualArchetypeSkillNames.join('、') || '无'}`)
+  if (JSON.stringify(actualArchetypeSkillNames) !== JSON.stringify(EXPECTED_ARCHETYPE_SKILL_NAMES)) {
+    throw new Error(`deals-archetypes 动态 skill 集合不符：期望 ${EXPECTED_ARCHETYPE_SKILL_NAMES.join('、')}，实际 ${actualArchetypeSkillNames.join('、') || '无'}`)
   }
   for (const skill of archetypeSkills) {
     if (skill.source !== 'bundled' || skill.resourceBaseKind !== 'opaque') {

@@ -23,7 +23,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:full
         env:
-          DEALS_TEST_WALL_BUDGET_MS: "90000"
+          DEALS_TEST_WALL_BUDGET_MS: "180000"
           HARNESS_SMOKE_TIMEOUT_MS: "120000"
           PAGE_SMOKE_TIMEOUT_MS: "120000"
           DIST_SMOKE_TIMEOUT_MS: "120000"

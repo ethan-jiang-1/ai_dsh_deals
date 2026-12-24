@@ -9,9 +9,10 @@
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { applyProcessNice, hasExplicitConcurrencyFlag, testWorkerBudget } from './cpu-budget.ts'
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const REPORTER_URL = pathToFileURL(join(REPO_ROOT, 'tools', 'test-telemetry-reporter.ts')).href
@@ -27,12 +28,39 @@ function readBudget(name: string, fallback: number): number {
 }
 
 function main() {
-  const wallBudgetMs = readBudget('DEALS_TEST_WALL_BUDGET_MS', 60_000)
-  const singleBudgetMs = readBudget('DEALS_TEST_SINGLE_BUDGET_MS', 15_000)
+  const rawArgs = process.argv.slice(2)
+  const rawMode = rawArgs[0] === '--raw'
+  const userArgs = rawMode ? rawArgs.slice(1) : rawArgs
+  const targets = userArgs.length > 0 ? userArgs : ['tests/**/*.test.ts']
+
+  const niceResult = applyProcessNice()
+  const maxWorkers = testWorkerBudget()
+  const explicitConcurrency = hasExplicitConcurrencyFlag(userArgs)
+  const concurrencyArgs = explicitConcurrency ? [] : [`--test-concurrency=${maxWorkers}`]
+
+  if (rawMode) {
+    const result = spawnSync(
+      process.execPath,
+      ['--test', ...concurrencyArgs, ...targets],
+      { cwd: REPO_ROOT, stdio: 'inherit' },
+    )
+    process.exitCode = result.signal !== null ? 1 : (result.status ?? 1)
+    return
+  }
+
+  const wallBudgetMs = readBudget('DEALS_TEST_WALL_BUDGET_MS', 120_000)
+  const singleBudgetMs = readBudget('DEALS_TEST_SINGLE_BUDGET_MS', 25_000)
   const slowWarnMs = readBudget('DEALS_TEST_SLOW_WARN_MS', 1_500)
 
-  const userArgs = process.argv.slice(2)
-  const targets = userArgs.length > 0 ? userArgs : ['tests/**/*.test.ts']
+  const concurrencyLabel = explicitConcurrency ? 'explicit' : String(maxWorkers)
+  const niceLabel = niceResult.reason === 'disabled'
+    ? 'off'
+    : niceResult.after !== null
+      ? String(niceResult.after)
+      : 'unsupported'
+  console.log(
+    `test: node:test concurrency=${concurrencyLabel} (availableParallelism=${availableParallelism()}; nice=${niceLabel}; DEALS_TEST_WORKERS/DEALS_TEST_NICE override)`,
+  )
 
   const scratch = mkdtempSync(join(tmpdir(), 'deals-test-telemetry-'))
   const telemetryPath = join(scratch, 'telemetry.json')
@@ -59,6 +87,7 @@ function main() {
       process.execPath,
       [
         '--test',
+        ...concurrencyArgs,
         '--test-reporter=spec',
         '--test-reporter-destination=stdout',
         `--test-reporter=${REPORTER_URL}`,

@@ -132,6 +132,8 @@ pnpm backlog:next-bug-id       # 下一个 BUG 编号
 pnpm probe:l4:compare          # 离线合成 L4 显性化对比自检（无凭据时诚实标 unverified）
 ```
 
+`pnpm test` 与 `pnpm test:raw` 默认经 [tools/cpu-budget.ts](../../tools/cpu-budget.ts) 给同机其他 repo、DSH 与浏览器让路：`node --test` 并发上限为 `max(1, min(4, floor(cores / 2)))`（本机 10 核 → 4），并把测试进程树幂等降到 `nice 10`（已是 10 或更低则不再叠加）；`pnpm gate:negative` 同样降优先级，并给其 `node --test` 子进程加同一并发上限。这是主动让路而不是性能优化，墙钟会比全速跑慢一些。可用 `DEALS_TEST_WORKERS=<正整数>` 一次性覆盖并发，`DEALS_TEST_NICE=<1–19>` 调整让路幅度、`0` 或 `off` 关闭；默认墙钟预算 120s（CI 180s）、单测 25s。细节与回归见 [tests/README.md](../../tests/README.md)。
+
 **伴生 Bundle 扩展与回退（Layer 2）：** 管理员可参考零依赖模板 `packages/dsh-deals-companion-template/` 在隔离或指定 profile 挂载伴生扩展（仅向 `ctx.dealsArchetypes` 注册，严禁覆盖 `preset-deals`/`deals-butler`/`deals-tools`/`action-cards`）；停用或移除该伴生 Bundle 后，所有阈/条款/技能/工作流/算子均干净回退到 Layer 0（+ 工作区 Layer 1 纯数据叠加），不残留假漂移。
 
 演示数据的业务日期是 2026Q4（asOf 取 2026-12-17）；过了这个季度后页面与测试要用相应的日期或更新演示数据。`pnpm verify`、`pnpm check` 不替代真安装与真页面检查；`pnpm check:full` 在一个干净 DSH_HOME 上跑真实 harness/page/schedule 与 staged TGZ，CI 必须跑它。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](../verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标未验证。`pnpm probe:page:states` 固定跑 `missing-opportunities`、`empty-dir`、`missing-quotes`、`imperfect-reality` 四个非 demo 页面状态，不能由 demo 探针代替。

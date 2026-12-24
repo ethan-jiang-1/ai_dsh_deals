@@ -12,7 +12,7 @@
 | [probes/](probes/) | 页面探针参数/脱敏/访问失败诊断的纯函数合同，以及 `deals-run` skill 与运行手册的 URL 验证要求 |
 | [helpers/](helpers/) | 测试夹具与公共运行时（如内存 xlsx 工作簿、有状态 React hook `client-hooks.ts`、受控 `knownBug()` `xfail.ts`；不由测试运行器直接执行） |
 
-演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（先编译，再由 `tools/run-tests.ts` 调用 `node --test "tests/**/*.test.ts"` 并输出单行 `health:` 耗时/`xfail` 遥测与预算检查；`pnpm test:raw` 直接跑原始 `node --test`）。大规模墙钟基准在 [benchmarks/scale-bench.ts](../benchmarks/scale-bench.ts)（`pnpm bench`）。
+演示/测试夹具在根 [deals-workspace/](../deals-workspace/README.md)。测试入口 = 根 `package.json` 的 `test`（先编译，再由 `tools/run-tests.ts` 经 `tools/cpu-budget.ts` 统一限制并发为 `max(1, min(4, floor(cores / 2)))` 并幂等降为 `nice 10`，再调用 `node --test` 输出单行 `health:` 耗时/`xfail` 遥测与预算检查；`pnpm test:raw` 经 `tools/run-tests.ts --raw` 复用同一并发上限与优先级让路，只省略横幅/遥测/预算检查；`DEALS_TEST_WORKERS` 可覆盖并发上限，`DEALS_TEST_NICE` 可调整或设 `0`/`off` 关闭优先级让路——这是为同机多仓共享 CPU 稳定性而做的主动让路，不是性能优化）。大规模墙钟基准在 [benchmarks/scale-bench.ts](../benchmarks/scale-bench.ts)（`pnpm bench`）。
 
 **新测试命名与归属规矩：** `<subject>.<type>.test.ts`，`type` 取 `unit` / `contract` / `client` / `host` / `e2e` / `tooling`；禁止新建 `bugfix`/`hunt`/`repro`/`vN` 等按历史批次命名的文件，一律归入被测模块或通用不变量族（[tool-contract.contract.test.ts](tools/tool-contract.contract.test.ts)、[connector-state-machine.client.test.ts](client/connector-state-machine.client.test.ts)、[deal-economics-invariants.contract.test.ts](engine/deal-economics-invariants.contract.test.ts)、[guard-boundary-matrix.tooling.test.ts](tools/guard-boundary-matrix.tooling.test.ts)、[performance-budget.contract.test.ts](engine/performance-budget.contract.test.ts)）。既有历史文件保留闭集白名单。
 

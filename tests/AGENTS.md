@@ -13,5 +13,5 @@
 - 用 `deals-workspace/` 夹具；不要为了让测试变绿静默改夹具（规则见 [deals-workspace/AGENTS.md](../deals-workspace/AGENTS.md)）。
 - 工具测试用 fake host；client 测试用 vm/ReactDOMServer；真实 DSH 安装/页面在 `probes/`。
 - 测试必须确定、可重复、无真实经营数据；不写 token/凭据。
-- 测试与源码一样只用 TypeScript；`pnpm test` 会先 `pnpm build` 再经 `tools/run-tests.ts` 输出耗时遥测与预算检查（`pnpm test:raw` 跑原始 `node --test`）；`pnpm check` 还会跑 typecheck、verify 与 gate-negative。
+- 测试与源码一样只用 TypeScript；`pnpm test` 与 `pnpm test:raw` 均经 `tools/run-tests.ts`（`--raw` 跳过遥测/预算）施加共享并发上限与幂等 `nice 10` 让路（`DEALS_TEST_WORKERS`/`DEALS_TEST_NICE` 可覆盖）；`pnpm check` 还会跑 typecheck、verify 与 gate-negative。
 - 有状态 client 组件不能只交 SSR 首屏快照：用 [client-hooks.ts](helpers/client-hooks.ts) 的 `mount()` 及其 `root.act()`/`root.setProps()` 覆盖 initial、同 id refresh、edit→revert、reset 与 open/close；协议见 [README.md](README.md)。

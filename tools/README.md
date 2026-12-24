@@ -11,7 +11,8 @@
 | [demo.ts](demo.ts) | 用 `deals-workspace/生意管家/` 在终端打印三问结果 |
 | [metrics.ts](metrics.ts) | 只读汇总人工验收记录：显式 `--input` 的 JSON 数组；不自动记录、不读默认目录、不写文件 |
 | [bugs.ts](bugs.ts) | 缺陷通道工具：`new` 自动取号/写 frontmatter（含 `source`）/更新索引与来源计数（`--repro-file` 已退役）；`archive` 原子归档（校验无残留 `knownBug()`、`git mv`、更新双索引并校验 backlog）；`index` 重建索引；`stats` 汇总来源/严重级/状态与 `reproHealth` 负债水位 |
-| [run-tests.ts](run-tests.ts) | 带预算的 `node:test` 运行器（`pnpm test` 入口）：并行输出 `spec` 与 `test-telemetry-reporter.ts` 遥测，打印单行 `health:` 并强拦总耗时/单测耗时超限 |
+| [cpu-budget.ts](cpu-budget.ts) | `node:test` 与门禁子进程共享 CPU 预算：`testWorkerBudget()` 限制并发为 `max(1, min(4, floor(cores / 2)))`（`DEALS_TEST_WORKERS` 可覆盖），`applyProcessNice()` 幂等降优先级为 `nice 10`（`DEALS_TEST_NICE` 可调/设 `0` 关闭，避免嵌套 runner 叠加） |
+| [run-tests.ts](run-tests.ts) | 带 CPU 预算与耗时预算的 `node:test` 运行器（`pnpm test` 与 `pnpm test:raw` 共用入口）：默认限制 `--test-concurrency` 并幂等降为 `nice 10`（主动让路给同机宿主/多仓），`--raw` 跳过横幅/遥测/预算检查；普通模式并行输出 `spec` 与 `test-telemetry-reporter.ts` 遥测，打印单行 `health:` 并强拦总耗时/单测耗时超限（默认 120s / 25s） |
 | [test-telemetry-reporter.ts](test-telemetry-reporter.ts) | `node:test` 自定义 reporter：汇总叶子测试数、最慢 Top 5 与 `XFAIL BUG-NNN:` 诊断计数为单行 JSON |
 | [build-plugin.ts](build-plugin.ts) | 编译插件 TS 并将 `src/client/*.ts` 打包为单一 classic script `lib/client/index.js`（仅外部 `react`） |
 | [export-overlay.ts](export-overlay.ts) | 管理员只读 CLI：生成 DSH `0.3.0-rc.4` Cordis overlay YAML（LLM + 可选只读 MCP `${credential:REF}` + 默认禁用未守卫内置 preset）与校验通过的 `readonly-guard-policy.json`；拒绝明文密钥与写动作动词，不改任何 DSH profile |

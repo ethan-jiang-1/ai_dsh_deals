@@ -4,6 +4,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { applyProcessNice, hasExplicitConcurrencyFlag, testWorkerBudget } from '../tools/cpu-budget.ts'
+
+applyProcessNice()
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const scratch = mkdtempSync(join(tmpdir(), 'deals-gate-negative-'))
@@ -22,8 +25,11 @@ function copyFilter(source: any) {
   return true
 }
 
-function run(args: any) {
-  return spawnSync(process.execPath, args, { cwd: copy, encoding: 'utf8' })
+function run(args: string[]) {
+  const finalArgs = args[0] === '--test' && !hasExplicitConcurrencyFlag(args)
+    ? ['--test', `--test-concurrency=${testWorkerBudget()}`, ...args.slice(1)]
+    : args
+  return spawnSync(process.execPath, finalArgs, { cwd: copy, encoding: 'utf8' })
 }
 
 function runGate(args: any) {

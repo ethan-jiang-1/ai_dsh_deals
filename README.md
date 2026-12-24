@@ -85,6 +85,8 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 
 完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify`、`pnpm check` 不能替代真安装与真页面观察；`pnpm check:full` 还会跑 `probe:dsh-contract`、`probe:harness`、`probe:page`、`probe:page:states`、`probe:v2`、`probe:overlay`、`probe:schedule`、`probe:ledger-refresh` 与 staged TGZ，CI 也跑这一条。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。
 
+`pnpm test` 与 `pnpm test:raw` 默认限制 `node:test` 并发并幂等降为 `nice 10`，给同机多仓、DSH 与浏览器让路；`DEALS_TEST_WORKERS` / `DEALS_TEST_NICE` 可覆盖，细节见 [tests/README.md](tests/README.md)。
+
 ## 为什么是这个结构
 
 四条产品原则对应四个工程约束：

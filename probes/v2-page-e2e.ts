@@ -1234,12 +1234,33 @@ export function apply(ctx) {
       const readStyle = (sel) => {
         const el = document.querySelector(sel);
         if (!el) return null;
-        let bg = getComputedStyle(el).backgroundColor;
-        let cur = el.parentElement;
-        while (cur && (!bg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent')) {
-          bg = getComputedStyle(cur).backgroundColor;
-          cur = cur.parentElement;
+        const parse = (c) => {
+          if (!c || (c.indexOf('rgb(') !== 0 && c.indexOf('rgba(') !== 0)) return null;
+          const open = c.indexOf('(');
+          const close = c.indexOf(')', open);
+          if (open < 0 || close < 0) return null;
+          const p = c.slice(open + 1, close).split(',').map((v) => parseFloat(v));
+          if (p.length < 3 || p.some((v) => Number.isNaN(v))) return null;
+          return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+        };
+        const layers = [];
+        for (let cur = el; cur; cur = cur.parentElement) {
+          const c = parse(getComputedStyle(cur).backgroundColor);
+          if (c && c.a > 0) {
+            layers.push(c);
+            if (c.a >= 1) break;
+          }
         }
+        let out = { r: 255, g: 255, b: 255 };
+        for (let i = layers.length - 1; i >= 0; i -= 1) {
+          const c = layers[i];
+          out = {
+            r: c.r * c.a + out.r * (1 - c.a),
+            g: c.g * c.a + out.g * (1 - c.a),
+            b: c.b * c.a + out.b * (1 - c.a),
+          };
+        }
+        const bg = 'rgb(' + Math.round(out.r) + ', ' + Math.round(out.g) + ', ' + Math.round(out.b) + ')';
         return { fg: getComputedStyle(el).color, bg, text: (el.textContent || '').trim() };
       };
       return {
