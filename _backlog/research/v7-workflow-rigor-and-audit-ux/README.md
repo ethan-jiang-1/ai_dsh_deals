@@ -21,14 +21,14 @@ opened: 2026-12-24
 | V6 | [v6-dynamic-presentation-engine](../../_archived/research/v6-dynamic-presentation-engine/README.md) | 2026-12-21 | 6+1 类单型自适应呈现引擎与 6 积木双语财务画布 `DealCanvasPanel` |
 | V6.1 | [v6-1-workspace-config-hub](../../_archived/research/v6-1-workspace-config-hub/README.md) | 2026-12-21 | 全幅「资料与配置中心」4 Tab 满屏工作区 |
 | Archetype P1 | [explicit-archetype-customization-and-workflows](../../_archived/research/explicit-archetype-customization-and-workflows/README.md) | 2026-12-23 | 6+1 类显性蓝图声明化与 Tab 3 双视角配置台 |
-| **V7（本题）** | **v7-workflow-rigor-and-audit-ux** | **2026-12-24** | **V7.1 一级直达 6+1 生意与审单规程、每关可点开详情抽屉、全 7 类规则定制与 0ms 标杆单联动 + 多角色联审会签单与反自欺对比** |
+| **V7（本题）** | **v7-workflow-rigor-and-audit-ux** | **2026-12-24** | **V7.2 前台日常审单（6 类专属流程 + 按需掏出单关细节 + 0 配置噪音）⇄ 后台独立规程工作室（6+1 流程设计与定制）严格双模式隔离** |
 
 ## 材料
 
 | 文件 | 作用 | 日期 |
 |---|---|---|
-| [2026-12-24-v7-workflow-rigor-and-audit-ux.md](2026-12-24-v7-workflow-rigor-and-audit-ux.md) | V7/V7.1 完整 UI/UX 架构、业务视觉语法、DSH 0.3.0-rc.4 真实接缝审计、双视角黑话门禁与分期落地蓝图 | 2026-12-24 |
-| [prototype/README.md](prototype/README.md) | V7.1 单文件离线 HTML 底站构建、引擎真接线说明、CDP E2E 断言清单与参考截图目录 | 2026-12-24 |
-| [prototype/workflow-audit-desk-v7.html](prototype/workflow-audit-desk-v7.html) | V7.1 单文件离线可交互 HTML 底站（一级直达 6+1 生意、可点开岗位/门禁详情、全 7 类规则实时定制与真实 BigInt 标杆单联动、5 类联审会签与实时回放） | 2026-12-24 |
-| [prototype/check/e2e.ts](prototype/check/e2e.ts) | Headless Chrome CDP 自动化 E2E 断言脚本（零报错、零外链、老板零黑话、全界面 EN 零中文、真实 BigInt 一致性、窄/宽屏零溢出与 10 张参考截图） | 2026-12-24 |
-| [prototype/screenshots/](prototype/screenshots/) | Headless Chrome 实拍 V7.1 参考截图（覆盖 6+1 生意首屏、可点开详情抽屉、定制工作台、对话会签单、决策研判台、窄屏与暗色模式） | 2026-12-24 |
+| [2026-12-24-v7-workflow-rigor-and-audit-ux.md](2026-12-24-v7-workflow-rigor-and-audit-ux.md) | V7/V7.2 完整 UI/UX 架构（前台日常审单 ⇄ 后台规程工作室双模式隔离）、DSH 0.3.0-rc.4 接缝审计、黑话门禁与分期落地蓝图 | 2026-12-24 |
+| [prototype/README.md](prototype/README.md) | V7.2 双模式离线 HTML 底站构建、引擎真接线说明、CDP E2E 断言清单与参考截图目录 | 2026-12-24 |
+| [prototype/workflow-audit-desk-v7.html](prototype/workflow-audit-desk-v7.html) | V7.2 单文件离线可交互 HTML 底站（前台纯净跑单覆盖 6 类生意 + 后台独立深色顶栏工作室设计/定制 + 前后台真引擎联动） | 2026-12-24 |
+| [prototype/check/e2e.ts](prototype/check/e2e.ts) | Headless Chrome CDP 自动化 E2E 断言脚本（验证前后台物理隔离、全 6 类真实 BigInt 核算、后台改规则前台实时联动、0 黑话、0 EN 中文、0 溢出与 10 张参考截图） | 2026-12-24 |
+| [prototype/screenshots/](prototype/screenshots/) | Headless Chrome 实拍 V7.2 参考截图（覆盖前台 6 类跑单、独立后台工作室、改规则回前台联动、窄屏与暗色英文） | 2026-12-24 |

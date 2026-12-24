@@ -54,7 +54,8 @@ import {
   type V7Scenario,
 } from './scenarios.ts'
 
-type SurfaceTab = 'charter' | 'chat' | 'desk'
+type AppMode = 'run' | 'studio'
+type RunViewTab = 'chat' | 'desk'
 type CharterSubtab = 'flow' | 'formula' | 'customize'
 type Lang = 'zh' | 'en'
 type Theme = 'light' | 'dark'
@@ -71,7 +72,9 @@ interface V1WorkflowRecord {
 }
 
 interface AppState {
-  surface: SurfaceTab
+  mode: AppMode
+  runView: RunViewTab
+  showEdgeScenarios: boolean
   charterSubtab: CharterSubtab
   selectedBlueprintId: DealArchetypeId
   selectedCharterTarget: string
@@ -218,6 +221,9 @@ function bossDocLabel(file: string, lang: Lang): string {
   if (clean.includes('滨海港务')) return 'Binhai Port Contract Supplement Draft'
   if (clean.includes('华东医院')) return 'East China Hospital CT Tender Memo'
   if (clean.includes('苏南智造')) return 'Sunan Mfg Stamped Authorization & Rebate Letter'
+  if (clean.includes('远景装备')) return 'Envision OEM NRE & MOQ Memo'
+  if (clean.includes('鲜果优选')) return 'FreshMart 300-Store SaaS Quote Memo'
+  if (clean.includes('江南城商行')) return 'Jiangnan Bank T&M Framework Draft'
   if (clean.includes('岚山港')) return 'Lanshan Port Commitment Email (Workspace Original)'
   if (clean.includes('北岸医院')) return 'North Shore Hospital Legal Memo (Workspace Original)'
   if (clean.includes('江北机场')) return 'Jiangbei Airport Pre-Bid Memo (Workspace Original)'
@@ -658,7 +664,9 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
   })
 
   const state: AppState = {
-    surface: 'charter',
+    mode: 'run',
+    runView: 'chat',
+    showEdgeScenarios: false,
     charterSubtab: 'flow',
     selectedBlueprintId: 'composite',
     selectedCharterTarget: 'scope-lock-audit',
@@ -727,12 +735,28 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
     return null
   }
 
+  const effectiveRunEvalFor = (sc: V7Scenario): { readonly evaluated: DealEvaluationResult | null; readonly verdict: DealVerdict; readonly customApplied: boolean } => {
+    const custom = currentCustom(sc.archetypeId)
+    const bp = bps.find((b) => b.id === sc.archetypeId)
+    const hasCustom = bp ? countCustomChangesForArchetype(bp, custom) > 0 : false
+    if (!hasCustom || !sc.dealInput) {
+      return { evaluated: sc.evaluated, verdict: sc.verdict, customApplied: false }
+    }
+    const live = evaluateArchetypeLive(sc.archetypeId, custom)
+    if (live && live.sampleDeal.dealId === sc.dealId) {
+      return { evaluated: live.current, verdict: live.current.verdict, customApplied: true }
+    }
+    return { evaluated: sc.evaluated, verdict: sc.verdict, customApplied: true }
+  }
+
   const computeLiveEvaluation = (sc: V7Scenario): { evalRes: DealEvaluationResult; modified: boolean } | null => {
     if (!sc.dealInput || !sc.evaluated) return null
+    const baseRun = effectiveRunEvalFor(sc)
+    const baseEval = baseRun.evaluated ?? sc.evaluated
     const modified = state.liveQuoteAdjPct !== 0
       || state.liveLockVerified
       || (sc.archetypeId === 'trade-epc' && sc.dealInput.tradeEpc && state.livePayDays !== sc.dealInput.tradeEpc.customerPayDays)
-    if (!modified) return { evalRes: sc.evaluated, modified: false }
+    if (!modified) return { evalRes: baseEval, modified: false }
 
     const copy = JSON.parse(JSON.stringify(sc.dealInput)) as DealAnalyzeInput
     const factorNum = 100 + state.liveQuoteAdjPct
@@ -769,6 +793,33 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
           }
           return nextSp
         }),
+      }
+    } else if (copy.milestoneMfg) {
+      copy.milestoneMfg = {
+        ...copy.milestoneMfg,
+        unitPriceCents: Math.round((copy.milestoneMfg.unitPriceCents * factorNum) / 100),
+        moqBindingClause: state.liveLockVerified ? true : copy.milestoneMfg.moqBindingClause,
+      }
+    } else if (copy.fixedDelivery) {
+      copy.fixedDelivery = {
+        ...copy.fixedDelivery,
+        quoteInput: {
+          ...copy.fixedDelivery.quoteInput,
+          quoteAmountCents: Math.round((copy.fixedDelivery.quoteInput.quoteAmountCents * factorNum) / 100),
+          scopeDefined: state.liveLockVerified ? true : copy.fixedDelivery.quoteInput.scopeDefined,
+        },
+      }
+    } else if (copy.recurringSaas) {
+      copy.recurringSaas = {
+        ...copy.recurringSaas,
+        listAnnualPriceCents: Math.round((copy.recurringSaas.listAnnualPriceCents * factorNum) / 100),
+        renewalLocked: state.liveLockVerified ? true : copy.recurringSaas.renewalLocked,
+      }
+    } else if (copy.timeMaterial) {
+      copy.timeMaterial = {
+        ...copy.timeMaterial,
+        scaleBps: Math.round((copy.timeMaterial.scaleBps * factorNum) / 100),
+        overtimeCappedFree: state.liveLockVerified ? false : copy.timeMaterial.overtimeCappedFree,
       }
     }
     return { evalRes: evaluateDealEconomics(copy), modified: true }
@@ -889,7 +940,7 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
           <span class="v7-delta-label">${esc(zh ? d.preLabelZh : d.preLabelEn)}</span>
           <div class="v7-delta-num v7-tabular">${esc(formatMoney(d.preNetProfitCents, state.lang))}</div>
           <div class="v7-delta-meta">
-            <span>${zh ? '账面毛利率' : 'Claimed Margin'} ${d.prePrimaryBps !== null ? esc(formatBpsBig(d.prePrimaryBps)) : '—'}</span>
+            ${d.prePrimaryBps !== null ? `<span>${zh ? '账面毛利率' : 'Claimed Margin'} ${esc(formatBpsBig(d.prePrimaryBps))}</span>` : `<span>${zh ? '未锁意向口径' : 'Nominal Basis'}</span>`}
             <span class="v7-badge ${verdictTone(d.preVerdict)}">${esc(verdictText(d.preVerdict, state.lang))}</span>
           </div>
         </div>
@@ -901,7 +952,7 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
           <span class="v7-delta-label">${zh ? '联审实锁底线（纯公式核算）' : 'Verified Conservative Floor (Formula)'}</span>
           <div class="v7-delta-num v7-tabular" style="color:var(--dbt-danger)">${esc(formatMoney(d.postNetProfitCents, state.lang))}</div>
           <div class="v7-delta-meta">
-            <span>${zh ? '实锁毛利率' : 'Verified Margin'} ${d.postPrimaryBps !== null ? esc(formatBpsBig(d.postPrimaryBps)) : '—'}</span>
+            ${d.postPrimaryBps !== null ? `<span>${zh ? '实锁毛利率' : 'Verified Margin'} ${esc(formatBpsBig(d.postPrimaryBps))}</span>` : `<span>${zh ? '实锁保守底线' : 'Locked Floor'}</span>`}
             <span class="v7-stamp ${verdictTone(d.postVerdict)}">${esc(verdictText(d.postVerdict, state.lang))}</span>
           </div>
         </div>
@@ -1087,6 +1138,32 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
           </div>
         `}
 
+        ${sc.moqSweep && selectedStep.stepId === 'oem-moq-sweep' ? `
+          <div class="v7-inspector-sec" data-testid="v7-run-moq-table">
+            <h4>📉 ${zh ? '本单 4 档提货量砍单压力扫盘（纯公式实时核算）' : 'Live 4-Tier Cut-Order Stress Sweep (Formula)'}</h4>
+            <table class="v7-mini-table v7-tabular">
+              <thead>
+                <tr>
+                  <th>${zh ? '实际提货档位' : 'Volume'}</th>
+                  <th>${zh ? '预计净利' : 'Net Profit'}</th>
+                  <th>${zh ? '全单毛利率' : 'Margin'}</th>
+                  <th>${zh ? '结论' : 'Verdict'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${sc.moqSweep.map((row) => `
+                  <tr>
+                    <td>${Math.round(row.ratioBps / 100)}% (${row.orderQty} ${zh ? '台' : 'u'})</td>
+                    <td>${esc(formatMoney(row.netProfitCents, state.lang))}</td>
+                    <td>${row.marginBps !== null ? esc(formatBpsBig(row.marginBps)) : '—'}</td>
+                    <td><span class="v7-badge ${verdictTone(row.verdict)}">${esc(verdictText(row.verdict, state.lang))}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+
         ${proofEvItems.length > 0 ? `
           <div class="v7-ev-row">
             <span style="font-size:11.5px;color:var(--dbt-muted);font-weight:600">${zh ? '本关关联原件：' : 'Linked Originals:'}</span>
@@ -1130,6 +1207,7 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
   const renderChatView = (sc: V7Scenario): string => {
     const zh = state.lang === 'zh'
     const stamp = runStatusStamp(sc.runStatus, state.lang)
+    const runEval = effectiveRunEvalFor(sc)
     const isReplaying = state.replayTick !== null
     return `
       <div class="v7-chat-bubble is-boss">
@@ -1143,8 +1221,8 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
       <div class="v7-chat-bubble">
         <div class="v7-chat-role">
           <span>${zh ? '生意管家 · 严审会签回执' : 'Business Butler · Rigorous Audit Receipt'}</span>
-          <button type="button" class="v7-btn v7-btn-ghost" style="padding:2px 7px;font-size:11px" data-action="jump-charter-for-scenario" data-bp-id="${esc(sc.archetypeId)}">
-            ${zh ? '查看本类生意规程与定制 →' : 'View & Customize This Charter →'}
+          <button type="button" class="v7-rule-link" data-action="open-studio-for" data-bp-id="${esc(sc.archetypeId)}" data-testid="v7-run-rule-link">
+            ⚙ ${zh ? `按「${sc.archetypeZh}」规程执行 · 调整本类规矩 ↗` : `Rule: ${sc.archetypeEn} · Customize ↗`}
           </button>
         </div>
         <p class="v7-chat-text">${esc(zh ? sc.butlerIntroZh : sc.butlerIntroEn)}</p>
@@ -1156,10 +1234,17 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
             <div class="v7-card-kicker">
               <span class="v7-badge is-brand">${esc(zh ? sc.archetypeZh : sc.archetypeEn)}</span>
               <span class="v7-stamp ${stamp.tone}">${esc(stamp.label)}</span>
-              <span class="v7-stamp ${verdictTone(sc.verdict)}" data-testid="v7-verdict-stamp">${esc(verdictText(sc.verdict, state.lang))}</span>
+              <span class="v7-stamp ${verdictTone(runEval.verdict)}" data-testid="v7-verdict-stamp">${esc(verdictText(runEval.verdict, state.lang))}</span>
+              ${runEval.customApplied ? `<span class="v7-badge is-brand" data-testid="v7-custom-applied-pill">✓ ${zh ? '已按公司定制规矩重算' : 'Custom Company Rule Active'}</span>` : ''}
             </div>
             <h2 class="v7-card-title">${esc(zh ? sc.workflowTitleZh : sc.workflowTitleEn)} · ${esc(zh ? sc.dealTitleZh : sc.dealTitleEn)}</h2>
-            <p class="v7-card-sub">${esc(zh ? sc.headlineZh : sc.headlineEn)}</p>
+            <p class="v7-card-sub">${esc(
+              runEval.customApplied && runEval.verdict !== sc.verdict
+                ? (zh
+                  ? `已按你在后台工作室定制的「${sc.archetypeZh}」新规矩实时重算：当前判定由出厂默认「${sc.verdict}」变为「${runEval.verdict}」（纯公式核算，净利 ${runEval.evaluated ? formatMoney(runEval.evaluated.netProfitCents, 'zh') : '—'}）。`
+                  : `Recalculated live under your custom ${sc.archetypeEn} rules: verdict changed from factory ${verdictText(sc.verdict, 'en')} to ${verdictText(runEval.verdict, 'en')}.`)
+                : (zh ? sc.headlineZh : sc.headlineEn),
+            )}</p>
           </div>
           <div class="v7-card-actions">
             <button type="button" class="v7-btn" data-action="replay-audit">
@@ -1190,9 +1275,16 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
   const renderDeskView = (sc: V7Scenario): string => {
     const zh = state.lang === 'zh'
     const stamp = runStatusStamp(sc.runStatus, state.lang)
+    const runEval = effectiveRunEvalFor(sc)
     const live = computeLiveEvaluation(sc)
-    const ev = live?.evalRes ?? sc.evaluated
-    const primaryBps = ev && ev.primaryMetric.unit === 'bps' ? ev.primaryMetric.valueBps : null
+    const ev = live?.evalRes ?? runEval.evaluated ?? sc.evaluated
+    const lockSimLabel = sc.archetypeId === 'milestone-mfg'
+      ? (zh ? '如果客户签死 MOQ 保底提货条款' : 'If Binding MOQ Clause Is Signed')
+      : sc.archetypeId === 'time-material'
+        ? (zh ? '如果取消免费加班封顶条款' : 'If Free Overtime Cap Is Removed')
+        : sc.archetypeId === 'fixed-delivery'
+          ? (zh ? '如果书面写清范围边界与排除项' : 'If Scope Exclusions Are Documented')
+          : (zh ? '如果销售补签书面锁约/返点函' : 'If Missing Proof Is Signed')
 
     const financialSection = ev ? `
       <section class="v7-card" data-testid="v7-live-financial-canvas">
@@ -1219,9 +1311,11 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
             <div class="v7-kpi-sub">${zh ? '不含税收入 ' : 'Ex-Tax Rev '}${esc(formatMoney(ev.revExVatCents, state.lang))}</div>
           </div>
           <div class="v7-kpi-cell">
-            <div class="v7-kpi-label">${zh ? '核心指标（实锁毛利率）' : 'Primary Margin'}</div>
-            <div class="v7-kpi-val v7-tabular" data-testid="v7-live-margin">${primaryBps !== null ? esc(formatBpsBig(primaryBps)) : '—'}</div>
-            <div class="v7-kpi-sub">${zh ? `底线 ${formatBpsBig(BigInt(ev.primaryMetric.floorVal))} / 目标 ${formatBpsBig(BigInt(ev.primaryMetric.targetVal))}` : `Floor ${formatBpsBig(BigInt(ev.primaryMetric.floorVal))} / Target ${formatBpsBig(BigInt(ev.primaryMetric.targetVal))}`}</div>
+            <div class="v7-kpi-label">${ev.primaryMetric.unit === 'tenths-month' ? (zh ? '核心指标（回本周期）' : 'Primary Metric (Payback)') : (zh ? '核心指标（实锁毛利率）' : 'Primary Margin')}</div>
+            <div class="v7-kpi-val v7-tabular" data-testid="v7-live-margin">${esc(formatPrimaryMetric(ev, state.lang))}</div>
+            <div class="v7-kpi-sub">${ev.primaryMetric.unit === 'tenths-month'
+              ? (zh ? `上限 ${(ev.primaryMetric.floorVal / 10).toFixed(1)} 个月 / 目标 ${(ev.primaryMetric.targetVal / 10).toFixed(1)} 个月` : `Max ${(ev.primaryMetric.floorVal / 10).toFixed(1)} mo / Target ${(ev.primaryMetric.targetVal / 10).toFixed(1)} mo`)
+              : (zh ? `底线 ${formatBpsBig(BigInt(ev.primaryMetric.floorVal))} / 目标 ${formatBpsBig(BigInt(ev.primaryMetric.targetVal))}` : `Floor ${formatBpsBig(BigInt(ev.primaryMetric.floorVal))} / Target ${formatBpsBig(BigInt(ev.primaryMetric.targetVal))}`)}</div>
           </div>
           <div class="v7-kpi-cell">
             <div class="v7-kpi-label">${zh ? '必谈红线条款' : 'Mandatory Clauses'}</div>
@@ -1253,13 +1347,13 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
 
           <div class="v7-lever-box">
             <div class="v7-lever-head">
-              <span>${zh ? '如果销售补签书面锁约/返点函' : 'If Missing Proof Is Signed'}</span>
-              <span class="v7-badge ${state.liveLockVerified ? 'is-success' : 'is-warn'}">${state.liveLockVerified ? (zh ? '假设已补齐原件' : 'Signed Proof') : (zh ? '当前无原件' : 'Unverified')}</span>
+              <span>${esc(lockSimLabel)}</span>
+              <span class="v7-badge ${state.liveLockVerified ? 'is-success' : 'is-warn'}">${state.liveLockVerified ? (zh ? '假设已补齐条件' : 'Term Secured') : (zh ? '当前未锁定' : 'Unverified')}</span>
             </div>
             <button type="button" class="v7-toggle-btn ${state.liveLockVerified ? 'is-on' : ''}" data-action="toggle-lock-sim">
               ${state.liveLockVerified
-                ? (zh ? '✓ 已模拟补齐盖章确认函（点击切回无原件底线）' : '✓ Simulating Signed Written Proof (Click to Revert)')
-                : (zh ? '点击试算：若补签盖章原件后净利与结论变化' : 'Simulate: Impact if Written Proof Is Obtained')}
+                ? (zh ? '✓ 已模拟补齐书面条款（点击切回无原件底线）' : '✓ Simulating Secured Terms (Click to Revert)')
+                : (zh ? '点击试算：若补签关键条款后净利与结论变化' : 'Simulate: Impact if Key Clause Is Secured')}
             </button>
           </div>
         </div>
@@ -1287,12 +1381,14 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
             <div class="v7-card-kicker">
               <span class="v7-badge is-brand">${zh ? '决策研判台 · 联审卷宗' : 'Decision Desk · Audit Dossier'}</span>
               <span class="v7-stamp ${stamp.tone}">${esc(stamp.label)}</span>
-              <span class="v7-stamp ${verdictTone(sc.verdict)}">${esc(verdictText(sc.verdict, state.lang))}</span>
+              <span class="v7-stamp ${verdictTone(runEval.verdict)}">${esc(verdictText(runEval.verdict, state.lang))}</span>
+              ${runEval.customApplied ? `<span class="v7-badge is-brand">✓ ${zh ? '已按公司定制规矩重算' : 'Custom Rule Active'}</span>` : ''}
             </div>
             <h2 class="v7-card-title">${esc(zh ? sc.dealTitleZh : sc.dealTitleEn)}</h2>
             <p class="v7-card-sub">${esc(zh ? sc.customerZh : sc.customerEn)} · ${esc(sc.dealId)} · ${esc(zh ? sc.archetypeZh : sc.archetypeEn)}</p>
           </div>
           <div class="v7-card-actions">
+            <button type="button" class="v7-rule-link" data-action="open-studio-for" data-bp-id="${esc(sc.archetypeId)}">⚙ ${zh ? '调整本类规矩 ↗' : 'Edit Rule ↗'}</button>
             <button type="button" class="v7-btn" data-action="back-to-chat">← ${zh ? '返回对话会签单' : 'Back to Chat'}</button>
           </div>
         </div>
@@ -1903,12 +1999,19 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
         <div class="v7-card-head">
           <div>
             <div class="v7-card-kicker">
-              <span class="v7-badge is-brand">${zh ? '6 类生意总图 · 一级直达' : 'All 6+1 Business Lines · Top-Level Hub'}</span>
-              <span class="v7-badge is-success">✓ ${zh ? '每类生意独立维护 · 局部定制互不牵连' : 'Per-Line Isolated · Local Changes Stay Local'}</span>
+              <span class="v7-badge is-brand">${zh ? '后台设计态 · 6+1 类生意独立管理' : 'Backstage Studio · All 6+1 Lines Isolated'}</span>
+              <span class="v7-badge is-success">✓ ${zh ? '局部定制互不牵连 · 返回前台立即可看效果' : 'Isolated Per Line · Reflects Live in Front Desk'}</span>
             </div>
-            <h2 class="v7-card-title">${zh ? '6 类生意的审单流程、算账公式与公司定制' : 'Deal Review Flows, Formulas & Company Rules Across All 6+1 Lines'}</h2>
-            <p class="v7-card-sub">${zh ? '先点选你的生意类型，再点任意一道关卡看查什么，或切到「定制本类规矩」直接调整底线和可调策略。' : 'Pick any business line, click any checkpoint to inspect details, or switch to Customize Rules to tune thresholds and policies.'}</p>
+            <h2 class="v7-card-title">${zh ? '为每类生意设计、查看与定制专属审单流程' : 'Design, Inspect & Customize Review Flows Per Business Line'}</h2>
+            <p class="v7-card-sub">${zh ? '这里专门用来立规矩、看每关细节与调红线策略；平时日常审单时不会出现这些设置控件。' : 'Dedicated backstage space for defining charters and tuning rules — completely hidden during daily deal reviews.'}</p>
           </div>
+          ${scenarios.some((s) => s.archetypeId === bp.id) ? `
+            <div class="v7-card-actions">
+              <button type="button" class="v7-btn v7-btn-primary" data-action="run-deal-for-bp" data-bp-id="${esc(bp.id)}" data-testid="studio-run-deal-btn">
+                ${zh ? '回前台看此类跑单 →' : 'See Live Deal in Front Desk →'}
+              </button>
+            </div>
+          ` : ''}
         </div>
 
         <div class="v7-arch-grid" role="tablist" data-testid="v7-arch-grid">
@@ -2327,6 +2430,7 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
     const sc = currentScenario()
     const bp = currentBp()
     const zh = state.lang === 'zh'
+    const isStudio = state.mode === 'studio'
     document.documentElement.setAttribute('data-theme', state.theme)
     document.documentElement.setAttribute('lang', zh ? 'zh-CN' : 'en')
 
@@ -2337,135 +2441,179 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
     ].filter(Boolean).join(' ')
 
     const totalCustomLines = bps.filter((item) => countCustomChangesForArchetype(item, currentCustom(item.id)) > 0).length
+    const coreScenarios = scenarios.filter((s) => s.group !== 'edge')
+    const edgeScenarios = scenarios.filter((s) => s.group === 'edge')
+    const isCurrentEdge = sc.group === 'edge'
 
-    const leftContextualList = state.surface === 'charter'
+    const topbarHtml = isStudio
       ? `
-        <div class="v7-left-head">
-          <span>${zh ? '6+1 类生意直达' : '6+1 BUSINESS LINES'}</span>
-          <span>${bps.length}</span>
-        </div>
-        <div class="v7-scenario-list" data-testid="v7-left-arch-list">
-          ${bps.map((item) => {
-            const b = archetypeCoverageBadge(item, state.lang)
-            const diffCnt = countCustomChangesForArchetype(item, currentCustom(item.id))
-            return `
-              <button type="button" class="v7-scenario-item ${item.id === bp.id ? 'is-active' : ''}" data-bp-id="${esc(item.id)}">
-                <div class="v7-scenario-top">
-                  <span class="v7-scenario-name">${esc(item.code)} · ${esc(zh ? item.nameZh : item.nameEn)}</span>
-                  <span class="v7-badge ${diffCnt > 0 ? 'is-brand' : b.tone}">${diffCnt > 0 ? (zh ? `改 ${diffCnt}` : `${diffCnt} ed`) : esc(b.label)}</span>
-                </div>
-                <div class="v7-scenario-sub">${esc(zh ? item.primaryMetric.labelZh : item.primaryMetric.labelEn)}</div>
-              </button>
-            `
-          }).join('')}
-        </div>
-      `
-      : `
-        <div class="v7-left-head">
-          <span>${zh ? '5 类真实联审场景' : '5 REAL AUDIT SCENARIOS'}</span>
-          <span>${scenarios.length}</span>
-        </div>
-        <div class="v7-scenario-list">
-          ${scenarios.map((item) => `
-            <button type="button" class="v7-scenario-item ${item.id === sc.id ? 'is-active' : ''}" data-scenario-id="${esc(item.id)}">
-              <div class="v7-scenario-top">
-                <span class="v7-scenario-name">${esc(zh ? item.tabTitleZh : item.tabTitleEn)}</span>
-                <span class="v7-badge is-${item.tabTone}">${esc(zh ? item.tabTagZh : item.tabTagEn)}</span>
-              </div>
-              <div class="v7-scenario-sub">${esc(item.dealId)} · ${esc(zh ? item.archetypeZh : item.archetypeEn)}</div>
-            </button>
-          `).join('')}
-        </div>
-      `
-
-    root.innerHTML = `
-      <div class="v7-app" data-lang="${state.lang}" data-surface="${state.surface}">
-        <header class="v7-topbar">
+        <header class="v7-topbar" data-testid="v7-studio-topbar">
           <div class="v7-brand">
-            <div class="v7-brand-mark">V7</div>
+            <button type="button" class="v7-btn v7-btn-return" data-action="exit-studio" data-testid="v7-exit-studio-btn">
+              ← ${zh ? '返回日常审单' : 'Back to Daily Review'}
+            </button>
             <div>
-              <div class="v7-brand-title" style="display:flex;align-items:center;gap:7px">
-                <span>${zh ? '生意管家 · 业务规则与联审工作台' : 'Business Butler · Deal Charters & Audit Desk'}</span>
-                <span class="v7-badge is-warn" data-testid="v7-preview-badge">${zh ? '方案预览稿 · 改前评审' : 'Design Preview · Pre-Build'}</span>
+              <div class="v7-brand-title" style="display:flex;align-items:center;gap:8px">
+                <span>⚙ ${zh ? '审单规程工作室' : 'Review Charter Studio'}</span>
+                <span class="v7-studio-pill">${zh ? '后台设计态 · 仅改审单规矩，不碰业务账本' : 'Backstage Design Mode · Rules Only'}</span>
               </div>
-              <div class="v7-brand-sub">${zh ? '账本严格只读 · 6 类生意规矩可按线独立查看与定制' : 'Read-Only Ledgers · Inspect & Customize All 6+1 Lines Independently'}</div>
+              <div class="v7-brand-sub">${zh ? '为 6+1 类生意分别查看流程细节、调整红线阈值与可调策略，退出后前台立即生效' : 'Configure all 6+1 business lines independently; exit to return to clean deal review'}</div>
             </div>
           </div>
 
-          <nav class="v7-surface-tabs" role="tablist">
-            <button type="button" class="v7-stab ${state.surface === 'charter' ? 'is-active' : ''}" data-surface="charter">${zh ? '6 类生意与规程' : '6+1 Business Lines'}</button>
-            <button type="button" class="v7-stab ${state.surface === 'chat' ? 'is-active' : ''}" data-surface="chat">${zh ? '对话内会签单' : 'Audit Card'}</button>
-            <button type="button" class="v7-stab ${state.surface === 'desk' ? 'is-active' : ''}" data-surface="desk">${zh ? '决策研判台' : 'Decision Desk'}</button>
-          </nav>
-
           <div class="v7-toolbar">
             <button type="button" class="v7-btn ${state.narrowSim ? 'is-active' : ''}" data-action="toggle-narrow">${state.narrowSim ? (zh ? '恢复宽屏' : 'Wide View') : (zh ? '390 窄屏预览' : '390px Narrow')}</button>
-            <button type="button" class="v7-btn" data-action="toggle-right">${state.showRight ? (zh ? '收起详情栏' : 'Hide Inspector') : (zh ? '展开详情栏' : 'Show Inspector')}</button>
+            <button type="button" class="v7-btn" data-action="toggle-right">${state.showRight ? (zh ? '收起检视栏' : 'Hide Inspector') : (zh ? '展开检视栏' : 'Show Inspector')}</button>
             <button type="button" class="v7-btn" data-action="toggle-lang">${zh ? 'English' : '中文'}</button>
             <button type="button" class="v7-btn" data-action="toggle-theme">${state.theme === 'light' ? (zh ? '暗色主题' : 'Dark') : (zh ? '浅色主题' : 'Light')}</button>
           </div>
         </header>
+      `
+      : `
+        <header class="v7-topbar" data-testid="v7-run-topbar">
+          <div class="v7-brand">
+            <div class="v7-brand-mark">${zh ? '生' : 'BB'}</div>
+            <div>
+              <div class="v7-brand-title" style="display:flex;align-items:center;gap:7px">
+                <span>${zh ? '生意管家 · 日常审单' : 'Business Butler · Deal Review'}</span>
+                <span class="v7-badge is-warn" data-testid="v7-preview-badge">${zh ? 'V7.2 方案预览稿' : 'V7.2 Preview'}</span>
+              </div>
+              <div class="v7-brand-sub">${zh ? '一类生意一套专属审单流 · 点任意关口看本单全部核查细节' : 'Tailored flow per business type · Click any gate for deal audit details'}</div>
+            </div>
+          </div>
+
+          <nav class="v7-surface-tabs" role="tablist" data-testid="v7-run-tabs">
+            <button type="button" class="v7-stab ${state.runView === 'chat' ? 'is-active' : ''}" data-run-view="chat">${zh ? '对话会签单' : 'Audit Card'}</button>
+            <button type="button" class="v7-stab ${state.runView === 'desk' ? 'is-active' : ''}" data-run-view="desk">${zh ? '决策研判台' : 'Decision Desk'}</button>
+          </nav>
+
+          <div class="v7-toolbar">
+            <button type="button" class="v7-btn ${state.narrowSim ? 'is-active' : ''}" data-action="toggle-narrow">${state.narrowSim ? (zh ? '恢复宽屏' : 'Wide View') : (zh ? '390 窄屏预览' : '390px Narrow')}</button>
+            <button type="button" class="v7-btn" data-action="toggle-right">${state.showRight ? (zh ? '收起原件栏' : 'Hide Evidence') : (zh ? '展开原件栏' : 'Show Evidence')}</button>
+            <button type="button" class="v7-btn" data-action="toggle-lang">${zh ? 'English' : '中文'}</button>
+            <button type="button" class="v7-btn" data-action="toggle-theme">${state.theme === 'light' ? (zh ? '暗色主题' : 'Dark') : (zh ? '浅色主题' : 'Light')}</button>
+          </div>
+        </header>
+      `
+
+    const leftSidebarHtml = isStudio
+      ? `
+        <aside class="v7-left" data-testid="v7-studio-left">
+          <div class="v7-left-head">
+            <span>${zh ? '6+1 类生意规程目录' : '6+1 BUSINESS CHARTERS'}</span>
+            <span>${bps.length}</span>
+          </div>
+          <div class="v7-scenario-list" data-testid="v7-left-arch-list">
+            ${bps.map((item) => {
+              const b = archetypeCoverageBadge(item, state.lang)
+              const diffCnt = countCustomChangesForArchetype(item, currentCustom(item.id))
+              return `
+                <button type="button" class="v7-scenario-item ${item.id === bp.id ? 'is-active' : ''}" data-bp-id="${esc(item.id)}">
+                  <div class="v7-scenario-top">
+                    <span class="v7-scenario-name">${esc(item.code)} · ${esc(zh ? item.nameZh : item.nameEn)}</span>
+                    <span class="v7-badge ${diffCnt > 0 ? 'is-brand' : b.tone}">${diffCnt > 0 ? (zh ? `改 ${diffCnt}` : `${diffCnt} ed`) : esc(b.label)}</span>
+                  </div>
+                  <div class="v7-scenario-sub">${esc(zh ? item.primaryMetric.labelZh : item.primaryMetric.labelEn)}</div>
+                </button>
+              `
+            }).join('')}
+          </div>
+
+          <div class="v7-boundary-box" data-testid="v7-dual-boundary-box">
+            <div class="v7-boundary-row">
+              <span>🔒</span>
+              <div>
+                <strong>${zh ? '业务账本：严格只读' : 'Business Ledger: Read-Only'}</strong>
+                ${zh ? '绝不改写你的报价表、合同原件或财务系统' : 'Never writes back to quotes, contracts, or finance systems'}
+              </div>
+            </div>
+            <div class="v7-boundary-row">
+              <span>✏️</span>
+              <div>
+                <strong>${zh ? '审单规矩：按类可定制' : 'Review Rules: Customizable'}</strong>
+                ${zh ? '在此设计或微调后点左上角返回前台，日常审单界面零设置干扰' : 'Configure here and return to Front Desk for clutter-free daily reviews'}
+              </div>
+            </div>
+          </div>
+        </aside>
+      `
+      : `
+        <aside class="v7-left" data-testid="v7-run-left">
+          <div class="v7-left-head">
+            <span>${zh ? '6 类生意在审单据' : 'ACTIVE DEALS (ALL 6 TYPES)'}</span>
+            <span>${coreScenarios.length}</span>
+          </div>
+          <div class="v7-scenario-list" data-testid="v7-core-deal-list">
+            ${coreScenarios.map((item) => {
+              const eff = effectiveRunEvalFor(item)
+              return `
+                <button type="button" class="v7-scenario-item ${item.id === sc.id ? 'is-active' : ''}" data-scenario-id="${esc(item.id)}">
+                  <div class="v7-scenario-top">
+                    <span class="v7-scenario-name">${esc(zh ? item.tabTitleZh : item.tabTitleEn)}</span>
+                    <span class="v7-badge ${verdictTone(eff.verdict)}">${esc(verdictText(eff.verdict, state.lang))}</span>
+                  </div>
+                  <div class="v7-scenario-sub">${esc(zh ? item.archetypeZh : item.archetypeEn)} · ${esc(zh ? item.tabTagZh : item.tabTagEn)}</div>
+                </button>
+              `
+            }).join('')}
+          </div>
+
+          <button type="button" class="v7-group-toggle" data-action="toggle-edge-scenarios" data-testid="v7-edge-toggle">
+            <span>${zh ? `更多核验边界样例 (${edgeScenarios.length})` : `More Audit Edge Cases (${edgeScenarios.length})`}</span>
+            <span>${state.showEdgeScenarios || isCurrentEdge ? '▾' : '▸'}</span>
+          </button>
+
+          ${state.showEdgeScenarios || isCurrentEdge ? `
+            <div class="v7-scenario-list" data-testid="v7-edge-deal-list">
+              ${edgeScenarios.map((item) => `
+                <button type="button" class="v7-scenario-item ${item.id === sc.id ? 'is-active' : ''}" data-scenario-id="${esc(item.id)}">
+                  <div class="v7-scenario-top">
+                    <span class="v7-scenario-name">${esc(zh ? item.tabTitleZh : item.tabTitleEn)}</span>
+                    <span class="v7-badge is-${item.tabTone}">${esc(zh ? item.tabTagZh : item.tabTagEn)}</span>
+                  </div>
+                  <div class="v7-scenario-sub">${esc(item.dealId)} · ${esc(zh ? item.archetypeZh : item.archetypeEn)}</div>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <div class="v7-studio-door">
+            <button type="button" class="v7-door-btn" data-action="enter-studio" data-testid="v7-enter-studio-btn">
+              <div class="v7-door-top">
+                <span>⚙ ${zh ? '业务规矩与流程工作室' : 'Charter & Flow Studio'}</span>
+                ${totalCustomLines > 0
+                  ? `<span class="v7-badge is-brand">${zh ? `已定制 ${totalCustomLines}` : `${totalCustomLines} Edited`}</span>`
+                  : `<span class="v7-badge is-muted">6+1 →</span>`}
+              </div>
+              <div class="v7-door-sub">${zh ? '独立后台：设计、查看与定制 6 类生意各自流程' : 'Isolated backstage: design & customize all 6+1 flows'}</div>
+            </button>
+            <div class="v7-ro-foot">
+              <span>🔒</span>
+              <span>${zh ? '日常审单严格只读 · 绝不改业务账本' : 'Read-only daily review · Ledgers untouched'}</span>
+            </div>
+          </div>
+        </aside>
+      `
+
+    root.innerHTML = `
+      <div class="v7-app" data-lang="${state.lang}" data-mode="${state.mode}" data-run-view="${state.runView}">
+        ${topbarHtml}
 
         <div class="${shellCls}">
-          <aside class="v7-left" data-testid="v7-left-nav">
-            <div class="v7-left-head">
-              <span>${zh ? '去哪看东西 · 3 大工作区' : 'WORKSPACE NAVIGATION'}</span>
-            </div>
-            <div class="v7-nav-group">
-              <button type="button" class="v7-nav-btn ${state.surface === 'charter' ? 'is-active' : ''}" data-surface="charter">
-                <div class="v7-nav-title">
-                  <span>📐 ${zh ? '6 类生意与规程' : '6+1 Business Lines'}</span>
-                  ${totalCustomLines > 0 ? `<span class="v7-badge is-brand">${totalCustomLines}</span>` : `<span class="v7-badge is-muted">6+1</span>`}
-                </div>
-                <div class="v7-nav-desc">${zh ? '看每类流程细节、岗位职责与定制规矩' : 'Inspect flows, roles & customize company rules'}</div>
-              </button>
-              <button type="button" class="v7-nav-btn ${state.surface === 'chat' ? 'is-active' : ''}" data-surface="chat">
-                <div class="v7-nav-title">
-                  <span>📋 ${zh ? '对话内联审会签' : 'Chat Audit Card'}</span>
-                  <span class="v7-badge is-muted">5</span>
-                </div>
-                <div class="v7-nav-desc">${zh ? '看逐关核查过程、打回重查与原件举证' : 'Step-by-step replay, rechecks & source proofs'}</div>
-              </button>
-              <button type="button" class="v7-nav-btn ${state.surface === 'desk' ? 'is-active' : ''}" data-surface="desk">
-                <div class="v7-nav-title">
-                  <span>⚖️ ${zh ? '决策研判台' : 'Decision Desk'}</span>
-                </div>
-                <div class="v7-nav-desc">${zh ? '账面 vs 实锁对比，现场拖滑块试算翻盘' : 'Audit delta bridge & live negotiation levers'}</div>
-              </button>
-            </div>
-
-            ${leftContextualList}
-
-            <div class="v7-boundary-box" data-testid="v7-dual-boundary-box">
-              <div class="v7-boundary-row">
-                <span>🔒</span>
-                <div>
-                  <strong>${zh ? '业务账本：严格只读' : 'Business Ledger: Read-Only'}</strong>
-                  ${zh ? '绝不改写你的报价表、合同原件或财务系统' : 'Never writes back to quotes, contracts, or finance systems'}
-                </div>
-              </div>
-              <div class="v7-boundary-row">
-                <span>✏️</span>
-                <div>
-                  <strong>${zh ? '审单规矩：按类可定制' : 'Review Rules: Customizable'}</strong>
-                  ${zh ? '红线阈值、必谈条款与可调策略均可按生意线单独调整' : 'Thresholds, clauses & policies can be tuned per business line'}
-                </div>
-              </div>
-            </div>
-          </aside>
+          ${leftSidebarHtml}
 
           <main class="v7-center">
             <div class="v7-stage-inner">
-              ${state.surface === 'charter'
+              ${isStudio
                 ? renderCharterView()
-                : state.surface === 'chat'
+                : state.runView === 'chat'
                   ? renderChatView(sc)
                   : renderDeskView(sc)}
             </div>
           </main>
 
           ${state.showRight && !state.narrowSim
-            ? (state.surface === 'charter' ? renderCharterInspectorDrawer() : renderEvidenceRightDrawer(sc))
+            ? (isStudio ? renderCharterInspectorDrawer() : renderEvidenceRightDrawer(sc))
             : ''}
         </div>
       </div>
@@ -2477,11 +2625,12 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
     const target = e.target as HTMLElement | null
     if (!target) return
 
-    const tabBtn = target.closest<HTMLElement>('button[data-surface]')
-    if (tabBtn) {
-      const next = tabBtn.dataset.surface as SurfaceTab
-      if (next === 'charter' || next === 'chat' || next === 'desk') {
-        state.surface = next
+    const runTabBtn = target.closest<HTMLElement>('button[data-run-view]')
+    if (runTabBtn) {
+      const next = runTabBtn.dataset.runView as RunViewTab
+      if (next === 'chat' || next === 'desk') {
+        state.mode = 'run'
+        state.runView = next
         render()
       }
       return
@@ -2491,7 +2640,7 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
     if (subtabBtn?.dataset.charterSubtab) {
       const next = subtabBtn.dataset.charterSubtab as CharterSubtab
       if (next === 'flow' || next === 'formula' || next === 'customize') {
-        state.surface = 'charter'
+        state.mode = 'studio'
         state.charterSubtab = next
         render()
       }
@@ -2509,11 +2658,38 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
     const actionEl = target.closest<HTMLElement>('[data-action]')
     const action = actionEl?.dataset.action
 
-    if (action === 'jump-charter-for-scenario') {
+    if (action === 'enter-studio') {
+      selectArchetype(currentScenario().archetypeId)
+      state.mode = 'studio'
+      state.charterSubtab = 'flow'
+      render()
+      return
+    }
+
+    if (action === 'exit-studio') {
+      state.mode = 'run'
+      render()
+      return
+    }
+
+    if (action === 'open-studio-for') {
       const id = actionEl?.dataset.bpId as DealArchetypeId | undefined
       if (id) selectArchetype(id)
-      state.surface = 'charter'
+      state.mode = 'studio'
       state.charterSubtab = 'flow'
+      render()
+      return
+    }
+
+    if (action === 'run-deal-for-bp') {
+      const id = actionEl?.dataset.bpId as DealArchetypeId | undefined
+      const match = id ? scenarios.find((s) => s.archetypeId === id) : undefined
+      if (match) {
+        state.scenarioId = match.id
+        syncScenarioDefaults(match)
+      }
+      state.mode = 'run'
+      state.runView = 'chat'
       render()
       return
     }
@@ -2524,7 +2700,14 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
         state.scenarioId = scId
         syncScenarioDefaults(currentScenario())
       }
-      state.surface = 'chat'
+      state.mode = 'run'
+      state.runView = 'chat'
+      render()
+      return
+    }
+
+    if (action === 'toggle-edge-scenarios') {
+      state.showEdgeScenarios = !state.showEdgeScenarios
       render()
       return
     }
@@ -2532,7 +2715,7 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
     const bpBtn = target.closest<HTMLElement>('[data-bp-id]')
     if (bpBtn?.dataset.bpId) {
       selectArchetype(bpBtn.dataset.bpId as DealArchetypeId)
-      state.surface = 'charter'
+      state.mode = 'studio'
       render()
       return
     }
@@ -2541,7 +2724,7 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
     if (scBtn?.dataset.scenarioId) {
       state.scenarioId = scBtn.dataset.scenarioId
       syncScenarioDefaults(currentScenario())
-      if (state.surface === 'charter') state.surface = 'chat'
+      state.mode = 'run'
       render()
       return
     }
@@ -2584,10 +2767,12 @@ export function mountWorkflowAuditDeskV7(root: HTMLElement): void {
       state.narrowSim = !state.narrowSim
       render()
     } else if (action === 'open-desk') {
-      state.surface = 'desk'
+      state.mode = 'run'
+      state.runView = 'desk'
       render()
     } else if (action === 'back-to-chat') {
-      state.surface = 'chat'
+      state.mode = 'run'
+      state.runView = 'chat'
       render()
     } else if (action === 'replay-audit') {
       startLiveReplay()

@@ -85,6 +85,135 @@ html, body {
   padding: 9px 16px;
   background: var(--dbt-surface);
   border-bottom: 1px solid var(--dbt-line);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+/* Physically distinct Studio Mode header — impossible to confuse with Run Mode! */
+.v7-app[data-mode="studio"] .v7-topbar {
+  background: #0f172a;
+  color: #f8fafc;
+  border-bottom-color: #1e293b;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-brand-sub {
+  color: #94a3b8;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: #60a5fa;
+  color: #fff;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-btn-return {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #fff;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-btn-return:hover {
+  background: #1d4ed8;
+  color: #fff;
+}
+.v7-studio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(96, 165, 250, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.38);
+  color: #bfdbfe;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Quiet bottom-left door in Front Desk (mirrors real DSH sidebar.footer.action) */
+.v7-studio-door {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dbt-line-soft);
+}
+.v7-door-btn {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--dbt-line);
+  background: var(--dbt-raised);
+  color: var(--dbt-ink);
+  border-radius: 11px;
+  padding: 10px 11px;
+  cursor: pointer;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.v7-door-btn:hover {
+  border-color: var(--dbt-brand);
+  background: var(--dbt-brand-soft);
+}
+.v7-door-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.v7-door-sub {
+  font-size: 11px;
+  color: var(--dbt-muted);
+  line-height: 1.4;
+}
+.v7-ro-foot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dbt-subtle);
+  padding: 0 3px;
+}
+.v7-group-toggle {
+  width: 100%;
+  border: 1px dashed var(--dbt-line);
+  background: transparent;
+  color: var(--dbt-muted);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.v7-group-toggle:hover {
+  border-color: var(--dbt-brand);
+  color: var(--dbt-brand);
+}
+.v7-rule-link {
+  border: none;
+  background: transparent;
+  color: var(--dbt-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.v7-rule-link:hover {
+  background: var(--dbt-layer2);
+  color: var(--dbt-brand);
 }
 .v7-brand {
   display: flex;
@@ -4699,6 +4828,21 @@ exports.EVIDENCE_DOCS = {
         "file": "原始资料/苏南智造-原厂授权与返点确认函.md",
         "isRealWorkspace": false,
         "content": "# 苏南智造产线精密传感器供货 · 原厂授权与返点锁定函（DEAL-EPC-318 示例）\n\n- **项目授权**：兹授权贵司作为「苏南智造二期精密传感器供货项目」唯一供货商，授权有效期至 2027-06-30（已盖原厂公章）。\n- **返点锁定条款**：本单提货满 420 万元即享 **4.00% 固定现返**，随提货发票直接抵扣货款，不附加年度阶梯考核。\n- **付款条款**：客户预付 35%，到货验收后 45 天结清尾款 55%，10% 质保金 30 天内释放；上游账期 45 天、预付 20%。"
+    },
+    "原始资料/远景装备-OEM研发与起订量备忘.md": {
+        "file": "原始资料/远景装备-OEM研发与起订量备忘.md",
+        "isRealWorkspace": false,
+        "content": "# 远景装备工业边缘网关定制研发 + OEM 供货备忘（DEAL-OEM-509 标杆示例）\n\n- **研发与开模投入**：一次性研发及开模成本 80 万元，客户仅愿前置承担 25%（20 万元），其余 60 万元须靠量产摊销。\n- **首批计划数量**：意向首批 2,000 台（单价 2,100 元，含税 13%），但合同草案中 **未约定最低起订量（MOQ）保底提货或砍单补差条款**。\n- **生产与物料**：单台物料加工成本 1,120 元，预估不良损耗 4%，备料垫资周期 75 天。"
+    },
+    "原始资料/鲜果优选-300门店SaaS报价沟通纪要.md": {
+        "file": "原始资料/鲜果优选-300门店SaaS报价沟通纪要.md",
+        "isRealWorkspace": false,
+        "content": "# 鲜果优选 300 门店智慧巡检 SaaS 商务沟通纪要（DEAL-SAAS-308 标杆示例）\n\n- **报价方案**：300 门店 × 4,800 元/年，销售申请 7 折（30% 折让），宣传口径按 3 年合约总收入测算。\n- **锁约风险**：法务复核合同草案确认 **客户要求一年一签且随时可不续约（无 3 年不可撤销锁约）**。\n- **前置投入**：上线实施成本 65 万元 + 获客成本 35 万元，仅向客户收取 10 万元上线实施费。"
+    },
+    "原始资料/江南城商行-驻场服务框架草案.md": {
+        "file": "原始资料/江南城商行-驻场服务框架草案.md",
+        "isRealWorkspace": false,
+        "content": "# 江南城商行数据中台 12 人驻场服务框架草案（DEAL-TM-412 标杆示例）\n\n- **团队配置**：3 名高级架构师 + 6 名中级开发 + 3 名测试运维，周期 6 个月，框架价 9 折优惠。\n- **风险条款**：草案第 8 条写明 **「项目冲刺期加班不另计费且总价封顶」**，且工时单按季审批，实际回款周期约 105 天。\n- **闲置损耗**：行方要求离场替补需提前 3 周并行交接，预计替补与空窗损耗约 12%。"
     }
 }; }
 { const exports = __mods['./risks.ts'].exports; const require = __require; exports.RISK_LABELS = exports.RISK_DEFINITIONS = void 0;
@@ -11491,14 +11635,518 @@ function buildBranchSkipScenario() {
         evaluated: postEval,
     };
 }
-function buildAllV7Scenarios() {
-    return [
-        buildCompositeFlipScenario(),
-        buildEpcRebateEscalateScenario(),
-        buildCleanAcceptScenario(),
-        buildMissingClarifyScenario(),
-        buildBranchSkipScenario(),
+function buildOemMfgScenario() {
+    const wf = generated_data_ts_1.WORKFLOW_TRADE_EPC;
+    const exMap = generated_data_ts_1.EXAMPLES_BY_ARCHETYPE;
+    const deal = exMap['milestone-mfg'].sampleDeal;
+    const postEval = (0, deal_economics_core_ts_1.evaluateDealEconomics)(deal);
+    const sweep = deal.milestoneMfg ? (0, declarative_eval_ts_1.runMoqStressSweep)(deal.milestoneMfg) : null;
+    const cut40 = sweep?.scenarios.find((s) => s.ratioBps === 4000);
+    const evidence = [
+        {
+            id: 'ev-oem-moq',
+            file: '原始资料/远景装备-OEM研发与起订量备忘.md',
+            locator: '起订量与 NRE 条款',
+            excerpt: '意向首批 2,000 台，但合同草案中未约定最低起订量（MOQ）保底提货或砍单补差条款；研发开模 80 万客户仅承担 25%。',
+            excerptEn: 'Initial 2,000 units planned, but draft omits binding MOQ or cut-order NRE recovery; customer funds only 25% of 800k NRE.',
+            verified: true,
+            docKey: '原始资料/远景装备-OEM研发与起订量备忘.md',
+            highlightText: '未约定最低起订量（MOQ）保底提货或砍单补差条款',
+        },
     ];
+    const steps = [
+        {
+            stepId: 'oem-nre-intake',
+            roleId: 'oem-intake',
+            titleZh: '研发开模与起订量条款检录',
+            titleEn: 'NRE & MOQ Terms Intake Check',
+            kind: 'llm-subagent',
+            wave: 0,
+            status: 'completed',
+            attempts: 1,
+            evidenceScopes: ['原始资料', '报价'],
+            evidenceIds: ['ev-oem-moq'],
+            outputSummaryZh: '核对备忘原件确认：一次性研发开模 80 万客户仅承担 25%，合同未锁死最低起订量（MOQ）。',
+            outputSummaryEn: 'Confirmed customer covers 25% of ¥800k NRE with no binding contractual MOQ clause.',
+            checks: [
+                {
+                    id: 'oem-c1',
+                    phase: 'entry',
+                    labelZh: '开模投入、单价、不良率与计划台数齐全',
+                    labelEn: 'NRE, unit price, scrap rate & order qty present',
+                    lockLevel: 'invariant',
+                    action: 'pass',
+                    detailZh: '2,000 台、单价 2,100 元、4% 不良率、80 万研发费均已齐备',
+                    detailEn: '2,000 units, ¥2,100 price, 4% scrap, and ¥800k NRE verified',
+                },
+                {
+                    id: 'oem-c2',
+                    phase: 'exit',
+                    labelZh: '起订量保底条款原件核验',
+                    labelEn: 'Binding MOQ clause original verification',
+                    lockLevel: 'invariant',
+                    action: 'pass',
+                    detailZh: '已按原件实标「未签刚性起订量保底」，触发必谈红线条款',
+                    detailEn: 'Marked MOQ un-bound verbatim, triggering mandatory protection clause',
+                },
+            ],
+        },
+        {
+            stepId: 'oem-moq-sweep',
+            roleId: 'host-economics-gate',
+            titleZh: '4 档砍单压力扫盘（40%–130% · 纯公式）',
+            titleEn: '4-Tier MOQ Stress Sweep (Formula)',
+            kind: 'host-deterministic',
+            wave: 1,
+            status: 'completed',
+            attempts: 1,
+            evidenceScopes: ['纯公式引擎'],
+            evidenceIds: [],
+            outputSummaryZh: `满量 2,000 台净利 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}（${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}），但若砍单至 40%（800 台）立刻倒亏 ${cut40 ? (0, quote_core_ts_1.formatWanFromCents)(cut40.netProfitCents) : '亏损'}。`,
+            outputSummaryEn: `At 100% volume net profit is ${(0, quote_core_ts_1.formatCentsBig)(postEval.netProfitCents, true)}, but a 40% cut flips immediately to loss.`,
+            checks: [
+                {
+                    id: 'oem-c3',
+                    phase: 'exit',
+                    labelZh: '4 档提货量共享同一不变保本台数校验',
+                    labelEn: 'Invariant break-even quantity across all 4 tiers',
+                    lockLevel: 'invariant',
+                    action: 'pass',
+                    detailZh: `不变保本起订量 ${sweep?.breakEvenQty !== null && sweep?.breakEvenQty !== undefined ? `${sweep.breakEvenQty.toString()} 台` : '已核验'}，低于此线必然亏损`,
+                    detailEn: `Break-even unit floor verified at ${sweep?.breakEvenQty?.toString() ?? 'N/A'} units`,
+                },
+            ],
+        },
+        {
+            stepId: 'oem-final-judge',
+            roleId: 'host-economics-gate',
+            titleZh: '财务底线终审与必谈底牌',
+            titleEn: 'Formula Judge & Negotiation Brief',
+            kind: 'host-deterministic',
+            wave: 2,
+            status: 'completed',
+            attempts: 1,
+            evidenceScopes: ['公司财务口径', '纯公式引擎'],
+            evidenceIds: ['ev-oem-moq'],
+            outputSummaryZh: `按 2,000 台基线核算净利 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}（毛利率 ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}），须先锁死 MOQ 保底条款，终裁「${postEval.verdict}」。`,
+            outputSummaryEn: `Baseline margin ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}; requires binding MOQ clause -> ${postEval.verdict}.`,
+            checks: [
+                {
+                    id: 'oem-c4',
+                    phase: 'exit',
+                    labelZh: '有未解 MOQ 红线绝不判能接',
+                    labelEn: 'Verdict aligned with MOQ red-line clauses',
+                    lockLevel: 'invariant',
+                    action: 'pass',
+                    detailZh: `触发 ${postEval.clauses.length} 条必谈条款，严格落定「${postEval.verdict}」`,
+                    detailEn: `${postEval.clauses.length} mandatory clauses triggered -> ${postEval.verdict}`,
+                },
+            ],
+        },
+    ];
+    return {
+        id: 'mfg-oem-moq',
+        group: 'core-6',
+        flowMode: 'v1-light',
+        tabTitleZh: '远景装备 2000 台 OEM',
+        tabTitleEn: 'Envision 2000-Unit OEM',
+        tabTagZh: 'MOQ 4档扫盘',
+        tabTagEn: 'MOQ Stress Sweep',
+        tabTone: 'warn',
+        bossPromptZh: '远景装备这个边缘网关定制研发 + 首批 2000 台 OEM 单（DEAL-OEM-509），如果客户后面砍单只提一半，我们会不会亏本？',
+        bossPromptEn: 'For Envision industrial gateway NRE + 2,000-unit OEM (DEAL-OEM-509), what happens if they cut orders mid-way?',
+        butlerIntroZh: '已按「05 定制生产 / 研发里程碑」专属流程完成起订量检录与 4 档砍单压力扫盘：满量提货有利润，但合同没锁死 MOQ，一旦砍单到 40% 立刻转亏：',
+        butlerIntroEn: 'Completed 05 Custom Manufacturing flow + 4-tier MOQ stress sweep: profitable at full 2,000 units, but flips to loss on a 40% order cut without a binding MOQ clause:',
+        workflow: wf,
+        workflowTitleZh: '定制生产起订量与 4 档砍单压力扫盘',
+        workflowTitleEn: 'Custom Manufacturing MOQ & 4-Tier Stress Sweep',
+        dealId: deal.dealId,
+        dealTitleZh: deal.title,
+        dealTitleEn: 'Industrial Edge Gateway Custom NRE + 2,000-Unit OEM',
+        customerZh: deal.customer,
+        customerEn: 'Envision Equipment Group',
+        archetypeId: 'milestone-mfg',
+        archetypeZh: '定制生产 / 研发里程碑',
+        archetypeEn: 'Custom Manufacturing',
+        asOf: deal.asOf,
+        runStatus: 'completed',
+        verdict: postEval.verdict,
+        humanApprovalNeeded: false,
+        headlineZh: `首批 2,000 台实算净利 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}（${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}），判定「${postEval.verdict}」；但无 MOQ 锁约，砍单至 40% 将立亏 ${cut40 ? (0, quote_core_ts_1.formatWanFromCents)(cut40.netProfitCents) : ''}。`,
+        headlineEn: `Full 2,000 units earn ${(0, quote_core_ts_1.formatCentsBig)(postEval.netProfitCents, true)} (${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}), Conditional — must bind MOQ to prevent cut-order loss.`,
+        moqSweep: sweep?.scenarios,
+        steps,
+        gateSummary: summarizeGates(steps),
+        evidence,
+        dealInput: deal,
+        evaluated: postEval,
+    };
+}
+function buildFixedDeliveryScenario() {
+    const wf = generated_data_ts_1.WORKFLOW_TRADE_EPC;
+    const exMap = generated_data_ts_1.EXAMPLES_BY_ARCHETYPE;
+    const deal = exMap['fixed-delivery'].sampleDeal;
+    const postEval = (0, deal_economics_core_ts_1.evaluateDealEconomics)(deal);
+    const evidence = [
+        {
+            id: 'ev-fixed-jb',
+            file: '原始资料/2026-12-12-江北机场-标前沟通.md',
+            locator: '工作区真实原件',
+            excerpt: '技术评标材料已完成。评标结果预计下周出，控股领导会签仍需时间。',
+            excerptEn: 'Technical evaluation package submitted; executive holding-company sign-off still pending.',
+            verified: true,
+            docKey: '原始资料/2026-12-12-江北机场-标前沟通.md',
+            highlightText: '控股领导会签仍需时间',
+        },
+    ];
+    const steps = [
+        {
+            stepId: 'fixed-sow-precheck',
+            roleId: 'sow-precheck',
+            titleZh: '范围边界与历史人天预审',
+            titleEn: 'Scope & Historical Effort Pre-Check',
+            kind: 'llm-subagent',
+            wave: 0,
+            status: 'degraded',
+            attempts: 1,
+            evidenceScopes: ['原始资料', '报价'],
+            evidenceIds: ['ev-fixed-jb'],
+            outputSummaryZh: '当前估算 1,200 人天，比历史同类工程中位数（1,600 人天）低估 25%，且交付范围边界尚未书面写清。',
+            outputSummaryEn: 'Estimated 1,200 person-days sits 25% below historical median (1,600), and scope boundary is undocumented.',
+            checks: [
+                {
+                    id: 'fix-c1',
+                    phase: 'entry',
+                    labelZh: '四类成本与历史人天基线对照齐全',
+                    labelEn: '4-cost inputs & historical median baseline ready',
+                    lockLevel: 'invariant',
+                    action: 'pass',
+                    detailZh: '含税报价 880 万、直接成本 460 万、历史 3 笔同类工程基线就绪',
+                    detailEn: '¥8.8M quote, ¥4.6M direct cost, and 3 historical projects loaded',
+                },
+                {
+                    id: 'fix-c2',
+                    phase: 'exit',
+                    labelZh: '人天低估 ≥15% 强制压力预警',
+                    labelEn: 'Effort >=15% below median stress warning',
+                    lockLevel: 'invariant',
+                    action: 'downgrade-unverified',
+                    detailZh: '1,200 vs 历史中位 1,600 人天（偏差 -25%），同时范围边界未书面写清',
+                    detailEn: '25% below historical median + scope boundary not locked in writing',
+                },
+            ],
+        },
+        {
+            stepId: 'fixed-formula-judge',
+            roleId: 'host-economics-gate',
+            titleZh: '四类成本与真实毛利核算（纯公式）',
+            titleEn: '4-Cost & True Margin Formula Judge',
+            kind: 'host-deterministic',
+            wave: 1,
+            status: 'completed',
+            attempts: 1,
+            evidenceScopes: ['公司财务口径', '纯公式引擎'],
+            evidenceIds: ['ev-fixed-jb'],
+            outputSummaryZh: `去税收入扣四类成本（人工/质保 3 年/垫资 180 天/附加税）后，实算净利 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}，真实毛利率 ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}（跌破 12% 底线），终裁「${postEval.verdict}」。`,
+            outputSummaryEn: `True margin ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)} breaches 12% floor -> ${postEval.verdict}.`,
+            checks: [
+                {
+                    id: 'fix-c3',
+                    phase: 'exit',
+                    labelZh: '收支守恒与 5 条必谈红线强一致',
+                    labelEn: 'Accounting conserved & 5 red-line clauses aligned',
+                    lockLevel: 'invariant',
+                    action: 'pass',
+                    detailZh: `含税报价 880 万真实毛利率仅 ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}，触发 ${postEval.clauses.length} 条必谈红线`,
+                    detailEn: `True margin ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)} triggers ${postEval.clauses.length} mandatory clauses`,
+                },
+            ],
+        },
+    ];
+    return {
+        id: 'fixed-jb-airport',
+        group: 'core-6',
+        flowMode: 'v1-light',
+        tabTitleZh: '江北机场智慧运维一期',
+        tabTitleEn: 'Jiangbei Airport Phase 1',
+        tabTagZh: '人天低估 · 破底线',
+        tabTagEn: 'Below Floor · Effort Gap',
+        tabTone: 'danger',
+        bossPromptZh: '江北机场智慧运维一期（BJ-2026-1201）报价 880 万、报 1200 人天，按我们工程交付规矩算到底能不能接？',
+        bossPromptEn: 'Check Jiangbei Airport Phase 1 (BJ-2026-1201, ¥8.8M quote, 1,200 person-days) under our fixed-delivery rules.',
+        butlerIntroZh: '已按「01 定制交付 / 工程项目」专属流程完成历史人天预审与四类成本核算：不仅真实毛利率跌破 12% 底线，且估算人天比历史同类项目低 25%：',
+        butlerIntroEn: 'Completed 01 Fixed-Price Delivery pre-check & 4-cost formula audit: true margin sits at 8.86% (below 12% floor) with 25% person-day underestimation:',
+        workflow: wf,
+        workflowTitleZh: '工程交付范围预审与四类成本核价',
+        workflowTitleEn: 'Fixed-Delivery Scope Pre-Check & 4-Cost Audit',
+        dealId: deal.dealId,
+        dealTitleZh: deal.title,
+        dealTitleEn: 'Jiangbei Airport Smart O&M Phase 1',
+        customerZh: deal.customer,
+        customerEn: 'Jiangbei Airport',
+        archetypeId: 'fixed-delivery',
+        archetypeZh: '定制交付 / 工程项目',
+        archetypeEn: 'Fixed-Price Delivery',
+        asOf: deal.asOf,
+        runStatus: 'degraded',
+        verdict: postEval.verdict,
+        humanApprovalNeeded: false,
+        headlineZh: `真实毛利率仅 ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}（净利 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}），跌破 12% 底线且人天较历史低估 25%，判定「${postEval.verdict}」。`,
+        headlineEn: `True margin ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)} (${(0, quote_core_ts_1.formatCentsBig)(postEval.netProfitCents, true)}) breaches 12% floor with -25% effort gap -> Reject.`,
+        steps,
+        gateSummary: summarizeGates(steps),
+        evidence,
+        dealInput: deal,
+        evaluated: postEval,
+    };
+}
+function buildSaasScenario() {
+    const wf = generated_data_ts_1.WORKFLOW_TRADE_EPC;
+    const exMap = generated_data_ts_1.EXAMPLES_BY_ARCHETYPE;
+    const deal = exMap['recurring-saas'].sampleDeal;
+    const postEval = (0, deal_economics_core_ts_1.evaluateDealEconomics)(deal);
+    const optimisticInput = JSON.parse(JSON.stringify(deal));
+    if (optimisticInput.recurringSaas) {
+        ;
+        optimisticInput.recurringSaas.renewalLocked = true;
+    }
+    const optimisticEval = (0, deal_economics_core_ts_1.evaluateDealEconomics)(optimisticInput);
+    const evidence = [
+        {
+            id: 'ev-saas-lock',
+            file: '原始资料/鲜果优选-300门店SaaS报价沟通纪要.md',
+            locator: '续约锁定期条款',
+            excerpt: '法务复核合同草案确认客户要求一年一签且随时可不续约（无 3 年不可撤销锁约）。',
+            excerptEn: 'Legal confirmed client insists on annual renewal with no 3-year irrevocable lock-in.',
+            verified: true,
+            docKey: '原始资料/鲜果优选-300门店SaaS报价沟通纪要.md',
+            highlightText: '客户要求一年一签且随时可不续约（无 3 年不可撤销锁约）',
+        },
+    ];
+    const steps = [
+        {
+            stepId: 'saas-lock-check',
+            roleId: 'saas-auditor',
+            titleZh: '多年锁约与前置实施费核验',
+            titleEn: 'Multi-Year Lock & Onboarding Audit',
+            kind: 'llm-subagent',
+            wave: 0,
+            status: 'degraded',
+            attempts: 1,
+            evidenceScopes: ['原始资料', '报价'],
+            evidenceIds: ['ev-saas-lock'],
+            outputSummaryZh: '销售按 3 年合计吹账面盈利，但原件明确为「一年一签无锁约」，前置上线与获客成本 100 万仅收 10 万实施费。',
+            outputSummaryEn: 'Draft allows exit after Year 1; ¥1M upfront delivery+CAC is covered by only ¥100k onboarding fee.',
+            checks: [
+                {
+                    id: 'saas-c1',
+                    phase: 'exit',
+                    labelZh: '3 年不可撤销锁约原件核验',
+                    labelEn: '3-year irrevocable renewal lock verification',
+                    lockLevel: 'invariant',
+                    action: 'downgrade-unverified',
+                    detailZh: '无不可撤销锁约原件，严禁拿第 2–3 年未锁收入充抵首年亏损',
+                    detailEn: 'No irrevocable lock; Year 2–3 revenue excluded from locked floor',
+                },
+            ],
+        },
+        {
+            stepId: 'saas-formula-judge',
+            roleId: 'host-economics-gate',
+            titleZh: '回本周期与实锁净利核算（纯公式）',
+            titleEn: 'Payback & Locked Profit Formula Judge',
+            kind: 'host-deterministic',
+            wave: 1,
+            status: 'completed',
+            attempts: 1,
+            evidenceScopes: ['公司财务口径', '纯公式引擎'],
+            evidenceIds: ['ev-saas-lock'],
+            outputSummaryZh: `按实锁首年核算净利 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}（直接倒亏），较未锁 3 年账面虚高差额达 ${(0, quote_core_ts_1.formatWanFromCents)(optimisticEval.netProfitCents - postEval.netProfitCents)}，终裁「${postEval.verdict}」。`,
+            outputSummaryEn: `Locked Year-1 net profit is ${(0, quote_core_ts_1.formatCentsBig)(postEval.netProfitCents, true)} (loss) -> ${postEval.verdict}.`,
+            checks: [
+                {
+                    id: 'saas-c2',
+                    phase: 'exit',
+                    labelZh: '静态回本上限与实锁毛利底线校验',
+                    labelEn: 'Static payback ceiling & locked margin floor',
+                    lockLevel: 'invariant',
+                    action: 'pass',
+                    detailZh: `触发 ${postEval.clauses.length} 条必谈条款（须签死多年锁约或补收一次性实施费）`,
+                    detailEn: `Triggered ${postEval.clauses.length} mandatory clauses (lock term or charge onboarding fee)`,
+                },
+            ],
+        },
+    ];
+    return {
+        id: 'saas-300-stores',
+        group: 'core-6',
+        flowMode: 'v1-light',
+        tabTitleZh: '鲜果优选 300 门店 SaaS',
+        tabTitleEn: 'FreshMart 300-Store SaaS',
+        tabTagZh: '未锁续约 · 倒亏',
+        tabTagEn: 'Unlocked · Year-1 Loss',
+        tabTone: 'danger',
+        bossPromptZh: '鲜果优选 300 门店 SaaS（DEAL-SAAS-308）打 7 折签三年意向，一年一签到底能不能接？',
+        bossPromptEn: 'Can we take FreshMart 300-store SaaS (DEAL-SAAS-308) at 30% off with annual opt-out?',
+        butlerIntroZh: '已按「03 订阅 / 续费 / 托管运维」规程完成锁约核验与回本测算：一年一签无法锁定第 2–3 年续费，首年实锁直接亏损：',
+        butlerIntroEn: 'Completed 03 Subscription/SaaS audit: annual opt-out removes Years 2–3 from locked floor, producing an immediate Year-1 loss:',
+        workflow: wf,
+        workflowTitleZh: '订阅续约锁定期与回本周期核查',
+        workflowTitleEn: 'Subscription Lock-In & Payback Audit',
+        dealId: deal.dealId,
+        dealTitleZh: deal.title,
+        dealTitleEn: 'Retail Chain 300-Store Smart Inspection SaaS',
+        customerZh: deal.customer,
+        customerEn: 'FreshMart Retail Group',
+        archetypeId: 'recurring-saas',
+        archetypeZh: '订阅 / 续费 / 托管运维',
+        archetypeEn: 'Subscription & Managed Service',
+        asOf: deal.asOf,
+        runStatus: 'degraded',
+        verdict: postEval.verdict,
+        humanApprovalNeeded: false,
+        headlineZh: `未签 3 年不可撤销锁约，按首年实锁直接亏损 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}（账面 3 年虚高 ${(0, quote_core_ts_1.formatWanFromCents)(optimisticEval.netProfitCents)}），判定「${postEval.verdict}」。`,
+        headlineEn: `No 3-year lock flips profit from ${(0, quote_core_ts_1.formatCentsBig)(optimisticEval.netProfitCents, true)} down to ${(0, quote_core_ts_1.formatCentsBig)(postEval.netProfitCents, true)} -> Reject.`,
+        auditDelta: {
+            preLabelZh: '按 3 年未锁意向合计（未扣断约风险）',
+            preLabelEn: 'Unverified 3-Year Nominal Projection',
+            preNetProfitCents: optimisticEval.netProfitCents,
+            prePrimaryBps: null,
+            preVerdict: optimisticEval.verdict,
+            postNetProfitCents: postEval.netProfitCents,
+            postPrimaryBps: null,
+            postVerdict: postEval.verdict,
+            preventedCents: optimisticEval.netProfitCents - postEval.netProfitCents,
+            flippedCount: 1,
+            summaryZh: '原件为一年一签，严禁拿未锁的未来续费补贴首年 100 万前置上线与获客投入',
+            summaryEn: 'Annual opt-out prohibits counting unguaranteed Years 2–3 against ¥1M upfront cost',
+        },
+        steps,
+        gateSummary: summarizeGates(steps),
+        evidence,
+        dealInput: deal,
+        evaluated: postEval,
+    };
+}
+function buildTmScenario() {
+    const wf = generated_data_ts_1.WORKFLOW_TRADE_EPC;
+    const exMap = generated_data_ts_1.EXAMPLES_BY_ARCHETYPE;
+    const deal = exMap['time-material'].sampleDeal;
+    const postEval = (0, deal_economics_core_ts_1.evaluateDealEconomics)(deal);
+    const evidence = [
+        {
+            id: 'ev-tm-cap',
+            file: '原始资料/江南城商行-驻场服务框架草案.md',
+            locator: '第 8 条 · 加班与结算',
+            excerpt: '草案第 8 条写明「项目冲刺期加班不另计费且总价封顶」，且工时单按季审批，实际回款周期约 105 天。',
+            excerptEn: 'Draft Clause 8 states sprint overtime is unpaid with a hard fee cap, plus 105-day quarterly billing.',
+            verified: true,
+            docKey: '原始资料/江南城商行-驻场服务框架草案.md',
+            highlightText: '项目冲刺期加班不另计费且总价封顶',
+        },
+    ];
+    const steps = [
+        {
+            stepId: 'tm-clause-check',
+            roleId: 'tm-auditor',
+            titleZh: '人月费率、免费封顶与空窗损耗核查',
+            titleEn: 'T&M Rate, Free-Cap & Idle Leakage Check',
+            kind: 'llm-subagent',
+            wave: 0,
+            status: 'degraded',
+            attempts: 1,
+            evidenceScopes: ['原始资料', '报价'],
+            evidenceIds: ['ev-tm-cap'],
+            outputSummaryZh: '框架草案含「免费加班 + 总价封顶」不对等条款，叠加 12% 替补空窗损耗与 105 天结算账期。',
+            outputSummaryEn: 'Draft imposes unpaid overtime cap alongside 12% idle leakage and 105-day billing delay.',
+            checks: [
+                {
+                    id: 'tm-c1',
+                    phase: 'exit',
+                    labelZh: '免费加班与总价封顶红线核验',
+                    labelEn: 'Free overtime & fee cap red-line check',
+                    lockLevel: 'invariant',
+                    action: 'downgrade-unverified',
+                    detailZh: '第 8 条明确存在不对等封顶条款，已触发必谈取消封顶红线',
+                    detailEn: 'Clause 8 confirmed unpaid overtime cap -> mandatory blocker triggered',
+                },
+            ],
+        },
+        {
+            stepId: 'tm-formula-judge',
+            roleId: 'host-economics-gate',
+            titleZh: '人月净毛利率核算（纯公式）',
+            titleEn: 'T&M Net Margin Formula Judge',
+            kind: 'host-deterministic',
+            wave: 1,
+            status: 'completed',
+            attempts: 1,
+            evidenceScopes: ['公司财务口径', '纯公式引擎'],
+            evidenceIds: ['ev-tm-cap'],
+            outputSummaryZh: `计入 9 折、12% 空窗损耗与 105 天资金占用后，实算净利 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}（人月毛利率 ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}，跌破 20% 底线），终裁「${postEval.verdict}」。`,
+            outputSummaryEn: `T&M margin ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)} breaches 20% floor -> ${postEval.verdict}.`,
+            checks: [
+                {
+                    id: 'tm-c2',
+                    phase: 'exit',
+                    labelZh: '人月收支守恒与 3 条红线条款校验',
+                    labelEn: 'T&M accounting conservation & 3 clause checks',
+                    lockLevel: 'invariant',
+                    action: 'pass',
+                    detailZh: `触发 ${postEval.clauses.length} 条必谈条款（取消免费封顶 + 按月确权结算）`,
+                    detailEn: `Triggered ${postEval.clauses.length} mandatory clauses (remove cap + monthly sign-off)`,
+                },
+            ],
+        },
+    ];
+    return {
+        id: 'tm-bank-staffing',
+        group: 'core-6',
+        flowMode: 'v1-light',
+        tabTitleZh: '江南城商行 12 人驻场',
+        tabTitleEn: 'Jiangnan Bank 12-Seat T&M',
+        tabTagZh: '免费封顶 · 破底线',
+        tabTagEn: 'Free Cap · Below Floor',
+        tabTone: 'danger',
+        bossPromptZh: '江南城商行 12 人数据中台驻场（DEAL-TM-412）给 9 折还要求免费加班封顶，这单按人月规矩算划算吗？',
+        bossPromptEn: 'Check Jiangnan Bank 12-person staffing deal (DEAL-TM-412) with 10% discount and unpaid overtime cap.',
+        butlerIntroZh: '已按「04 按人月 / 驻场服务」专属口径核对框架草案与人月账本：计入 12% 替补空窗损耗与 105 天结算周期后已跌破 20% 毛利底线：',
+        butlerIntroEn: 'Completed 04 Time & Materials audit: 12% idle leakage and 105-day billing push margin below the 20% floor:',
+        workflow: wf,
+        workflowTitleZh: '按人月驻场费率、空窗与封顶条款核查',
+        workflowTitleEn: 'Time & Materials Rate, Idle & Cap Audit',
+        dealId: deal.dealId,
+        dealTitleZh: deal.title,
+        dealTitleEn: 'City Bank Data Platform 12-Person T&M Staffing',
+        customerZh: deal.customer,
+        customerEn: 'Jiangnan City Commercial Bank',
+        archetypeId: 'time-material',
+        archetypeZh: '按人月 / 驻场服务',
+        archetypeEn: 'Time & Material Staffing',
+        asOf: deal.asOf,
+        runStatus: 'degraded',
+        verdict: postEval.verdict,
+        humanApprovalNeeded: false,
+        headlineZh: `计入 12% 空窗与 105 天账期后毛利率仅 ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)}（净利 ${(0, quote_core_ts_1.formatWanFromCents)(postEval.netProfitCents)}），叠加免费加班封顶红线，判定「${postEval.verdict}」。`,
+        headlineEn: `Net margin ${(0, quote_core_ts_1.formatBpsBig)(primaryBpsOf(postEval) ?? 0n)} (${(0, quote_core_ts_1.formatCentsBig)(postEval.netProfitCents, true)}) breaches 20% floor + free-cap blocker -> Reject.`,
+        steps,
+        gateSummary: summarizeGates(steps),
+        evidence,
+        dealInput: deal,
+        evaluated: postEval,
+    };
+}
+function buildAllV7Scenarios() {
+    const comp = { ...buildCompositeFlipScenario(), group: 'core-6', flowMode: 'v2-multi' };
+    const epc = { ...buildEpcRebateEscalateScenario(), group: 'core-6', flowMode: 'v2-multi' };
+    const mfg = buildOemMfgScenario();
+    const fixed = buildFixedDeliveryScenario();
+    const saas = buildSaasScenario();
+    const tm = buildTmScenario();
+    const clean = { ...buildCleanAcceptScenario(), group: 'edge', flowMode: 'v2-multi' };
+    const clarify = { ...buildMissingClarifyScenario(), group: 'edge', flowMode: 'v2-multi' };
+    const skip = { ...buildBranchSkipScenario(), group: 'edge', flowMode: 'v2-multi' };
+    return [comp, epc, mfg, fixed, saas, tm, clean, clarify, skip];
 }
 function createDefaultArchetypeCustomState() {
     return {
@@ -11941,6 +12589,12 @@ function bossDocLabel(file, lang) {
         return 'East China Hospital CT Tender Memo';
     if (clean.includes('苏南智造'))
         return 'Sunan Mfg Stamped Authorization & Rebate Letter';
+    if (clean.includes('远景装备'))
+        return 'Envision OEM NRE & MOQ Memo';
+    if (clean.includes('鲜果优选'))
+        return 'FreshMart 300-Store SaaS Quote Memo';
+    if (clean.includes('江南城商行'))
+        return 'Jiangnan Bank T&M Framework Draft';
     if (clean.includes('岚山港'))
         return 'Lanshan Port Commitment Email (Workspace Original)';
     if (clean.includes('北岸医院'))
@@ -12374,7 +13028,9 @@ function mountWorkflowAuditDeskV7(root) {
         'general-fallback': (0, scenarios_ts_1.createDefaultArchetypeCustomState)(),
     });
     const state = {
-        surface: 'charter',
+        mode: 'run',
+        runView: 'chat',
+        showEdgeScenarios: false,
         charterSubtab: 'flow',
         selectedBlueprintId: 'composite',
         selectedCharterTarget: 'scope-lock-audit',
@@ -12434,14 +13090,29 @@ function mountWorkflowAuditDeskV7(root) {
             return generated_data_ts_1.WORKFLOW_TRADE_EPC;
         return null;
     };
+    const effectiveRunEvalFor = (sc) => {
+        const custom = currentCustom(sc.archetypeId);
+        const bp = bps.find((b) => b.id === sc.archetypeId);
+        const hasCustom = bp ? (0, scenarios_ts_1.countCustomChangesForArchetype)(bp, custom) > 0 : false;
+        if (!hasCustom || !sc.dealInput) {
+            return { evaluated: sc.evaluated, verdict: sc.verdict, customApplied: false };
+        }
+        const live = (0, scenarios_ts_1.evaluateArchetypeLive)(sc.archetypeId, custom);
+        if (live && live.sampleDeal.dealId === sc.dealId) {
+            return { evaluated: live.current, verdict: live.current.verdict, customApplied: true };
+        }
+        return { evaluated: sc.evaluated, verdict: sc.verdict, customApplied: true };
+    };
     const computeLiveEvaluation = (sc) => {
         if (!sc.dealInput || !sc.evaluated)
             return null;
+        const baseRun = effectiveRunEvalFor(sc);
+        const baseEval = baseRun.evaluated ?? sc.evaluated;
         const modified = state.liveQuoteAdjPct !== 0
             || state.liveLockVerified
             || (sc.archetypeId === 'trade-epc' && sc.dealInput.tradeEpc && state.livePayDays !== sc.dealInput.tradeEpc.customerPayDays);
         if (!modified)
-            return { evalRes: sc.evaluated, modified: false };
+            return { evalRes: baseEval, modified: false };
         const copy = JSON.parse(JSON.stringify(sc.dealInput));
         const factorNum = 100 + state.liveQuoteAdjPct;
         if (copy.tradeEpc) {
@@ -12478,6 +13149,37 @@ function mountWorkflowAuditDeskV7(root) {
                     }
                     return nextSp;
                 }),
+            };
+        }
+        else if (copy.milestoneMfg) {
+            copy.milestoneMfg = {
+                ...copy.milestoneMfg,
+                unitPriceCents: Math.round((copy.milestoneMfg.unitPriceCents * factorNum) / 100),
+                moqBindingClause: state.liveLockVerified ? true : copy.milestoneMfg.moqBindingClause,
+            };
+        }
+        else if (copy.fixedDelivery) {
+            copy.fixedDelivery = {
+                ...copy.fixedDelivery,
+                quoteInput: {
+                    ...copy.fixedDelivery.quoteInput,
+                    quoteAmountCents: Math.round((copy.fixedDelivery.quoteInput.quoteAmountCents * factorNum) / 100),
+                    scopeDefined: state.liveLockVerified ? true : copy.fixedDelivery.quoteInput.scopeDefined,
+                },
+            };
+        }
+        else if (copy.recurringSaas) {
+            copy.recurringSaas = {
+                ...copy.recurringSaas,
+                listAnnualPriceCents: Math.round((copy.recurringSaas.listAnnualPriceCents * factorNum) / 100),
+                renewalLocked: state.liveLockVerified ? true : copy.recurringSaas.renewalLocked,
+            };
+        }
+        else if (copy.timeMaterial) {
+            copy.timeMaterial = {
+                ...copy.timeMaterial,
+                scaleBps: Math.round((copy.timeMaterial.scaleBps * factorNum) / 100),
+                overtimeCappedFree: state.liveLockVerified ? false : copy.timeMaterial.overtimeCappedFree,
             };
         }
         return { evalRes: (0, deal_economics_core_ts_1.evaluateDealEconomics)(copy), modified: true };
@@ -12602,7 +13304,7 @@ function mountWorkflowAuditDeskV7(root) {
           <span class="v7-delta-label">${esc(zh ? d.preLabelZh : d.preLabelEn)}</span>
           <div class="v7-delta-num v7-tabular">${esc(formatMoney(d.preNetProfitCents, state.lang))}</div>
           <div class="v7-delta-meta">
-            <span>${zh ? '账面毛利率' : 'Claimed Margin'} ${d.prePrimaryBps !== null ? esc((0, quote_core_ts_1.formatBpsBig)(d.prePrimaryBps)) : '—'}</span>
+            ${d.prePrimaryBps !== null ? `<span>${zh ? '账面毛利率' : 'Claimed Margin'} ${esc((0, quote_core_ts_1.formatBpsBig)(d.prePrimaryBps))}</span>` : `<span>${zh ? '未锁意向口径' : 'Nominal Basis'}</span>`}
             <span class="v7-badge ${verdictTone(d.preVerdict)}">${esc(verdictText(d.preVerdict, state.lang))}</span>
           </div>
         </div>
@@ -12614,7 +13316,7 @@ function mountWorkflowAuditDeskV7(root) {
           <span class="v7-delta-label">${zh ? '联审实锁底线（纯公式核算）' : 'Verified Conservative Floor (Formula)'}</span>
           <div class="v7-delta-num v7-tabular" style="color:var(--dbt-danger)">${esc(formatMoney(d.postNetProfitCents, state.lang))}</div>
           <div class="v7-delta-meta">
-            <span>${zh ? '实锁毛利率' : 'Verified Margin'} ${d.postPrimaryBps !== null ? esc((0, quote_core_ts_1.formatBpsBig)(d.postPrimaryBps)) : '—'}</span>
+            ${d.postPrimaryBps !== null ? `<span>${zh ? '实锁毛利率' : 'Verified Margin'} ${esc((0, quote_core_ts_1.formatBpsBig)(d.postPrimaryBps))}</span>` : `<span>${zh ? '实锁保守底线' : 'Locked Floor'}</span>`}
             <span class="v7-stamp ${verdictTone(d.postVerdict)}">${esc(verdictText(d.postVerdict, state.lang))}</span>
           </div>
         </div>
@@ -12792,6 +13494,32 @@ function mountWorkflowAuditDeskV7(root) {
           </div>
         `}
 
+        ${sc.moqSweep && selectedStep.stepId === 'oem-moq-sweep' ? `
+          <div class="v7-inspector-sec" data-testid="v7-run-moq-table">
+            <h4>📉 ${zh ? '本单 4 档提货量砍单压力扫盘（纯公式实时核算）' : 'Live 4-Tier Cut-Order Stress Sweep (Formula)'}</h4>
+            <table class="v7-mini-table v7-tabular">
+              <thead>
+                <tr>
+                  <th>${zh ? '实际提货档位' : 'Volume'}</th>
+                  <th>${zh ? '预计净利' : 'Net Profit'}</th>
+                  <th>${zh ? '全单毛利率' : 'Margin'}</th>
+                  <th>${zh ? '结论' : 'Verdict'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${sc.moqSweep.map((row) => `
+                  <tr>
+                    <td>${Math.round(row.ratioBps / 100)}% (${row.orderQty} ${zh ? '台' : 'u'})</td>
+                    <td>${esc(formatMoney(row.netProfitCents, state.lang))}</td>
+                    <td>${row.marginBps !== null ? esc((0, quote_core_ts_1.formatBpsBig)(row.marginBps)) : '—'}</td>
+                    <td><span class="v7-badge ${verdictTone(row.verdict)}">${esc(verdictText(row.verdict, state.lang))}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+
         ${proofEvItems.length > 0 ? `
           <div class="v7-ev-row">
             <span style="font-size:11.5px;color:var(--dbt-muted);font-weight:600">${zh ? '本关关联原件：' : 'Linked Originals:'}</span>
@@ -12832,6 +13560,7 @@ function mountWorkflowAuditDeskV7(root) {
     const renderChatView = (sc) => {
         const zh = state.lang === 'zh';
         const stamp = runStatusStamp(sc.runStatus, state.lang);
+        const runEval = effectiveRunEvalFor(sc);
         const isReplaying = state.replayTick !== null;
         return `
       <div class="v7-chat-bubble is-boss">
@@ -12845,8 +13574,8 @@ function mountWorkflowAuditDeskV7(root) {
       <div class="v7-chat-bubble">
         <div class="v7-chat-role">
           <span>${zh ? '生意管家 · 严审会签回执' : 'Business Butler · Rigorous Audit Receipt'}</span>
-          <button type="button" class="v7-btn v7-btn-ghost" style="padding:2px 7px;font-size:11px" data-action="jump-charter-for-scenario" data-bp-id="${esc(sc.archetypeId)}">
-            ${zh ? '查看本类生意规程与定制 →' : 'View & Customize This Charter →'}
+          <button type="button" class="v7-rule-link" data-action="open-studio-for" data-bp-id="${esc(sc.archetypeId)}" data-testid="v7-run-rule-link">
+            ⚙ ${zh ? `按「${sc.archetypeZh}」规程执行 · 调整本类规矩 ↗` : `Rule: ${sc.archetypeEn} · Customize ↗`}
           </button>
         </div>
         <p class="v7-chat-text">${esc(zh ? sc.butlerIntroZh : sc.butlerIntroEn)}</p>
@@ -12858,10 +13587,15 @@ function mountWorkflowAuditDeskV7(root) {
             <div class="v7-card-kicker">
               <span class="v7-badge is-brand">${esc(zh ? sc.archetypeZh : sc.archetypeEn)}</span>
               <span class="v7-stamp ${stamp.tone}">${esc(stamp.label)}</span>
-              <span class="v7-stamp ${verdictTone(sc.verdict)}" data-testid="v7-verdict-stamp">${esc(verdictText(sc.verdict, state.lang))}</span>
+              <span class="v7-stamp ${verdictTone(runEval.verdict)}" data-testid="v7-verdict-stamp">${esc(verdictText(runEval.verdict, state.lang))}</span>
+              ${runEval.customApplied ? `<span class="v7-badge is-brand" data-testid="v7-custom-applied-pill">✓ ${zh ? '已按公司定制规矩重算' : 'Custom Company Rule Active'}</span>` : ''}
             </div>
             <h2 class="v7-card-title">${esc(zh ? sc.workflowTitleZh : sc.workflowTitleEn)} · ${esc(zh ? sc.dealTitleZh : sc.dealTitleEn)}</h2>
-            <p class="v7-card-sub">${esc(zh ? sc.headlineZh : sc.headlineEn)}</p>
+            <p class="v7-card-sub">${esc(runEval.customApplied && runEval.verdict !== sc.verdict
+            ? (zh
+                ? `已按你在后台工作室定制的「${sc.archetypeZh}」新规矩实时重算：当前判定由出厂默认「${sc.verdict}」变为「${runEval.verdict}」（纯公式核算，净利 ${runEval.evaluated ? formatMoney(runEval.evaluated.netProfitCents, 'zh') : '—'}）。`
+                : `Recalculated live under your custom ${sc.archetypeEn} rules: verdict changed from factory ${verdictText(sc.verdict, 'en')} to ${verdictText(runEval.verdict, 'en')}.`)
+            : (zh ? sc.headlineZh : sc.headlineEn))}</p>
           </div>
           <div class="v7-card-actions">
             <button type="button" class="v7-btn" data-action="replay-audit">
@@ -12891,9 +13625,16 @@ function mountWorkflowAuditDeskV7(root) {
     const renderDeskView = (sc) => {
         const zh = state.lang === 'zh';
         const stamp = runStatusStamp(sc.runStatus, state.lang);
+        const runEval = effectiveRunEvalFor(sc);
         const live = computeLiveEvaluation(sc);
-        const ev = live?.evalRes ?? sc.evaluated;
-        const primaryBps = ev && ev.primaryMetric.unit === 'bps' ? ev.primaryMetric.valueBps : null;
+        const ev = live?.evalRes ?? runEval.evaluated ?? sc.evaluated;
+        const lockSimLabel = sc.archetypeId === 'milestone-mfg'
+            ? (zh ? '如果客户签死 MOQ 保底提货条款' : 'If Binding MOQ Clause Is Signed')
+            : sc.archetypeId === 'time-material'
+                ? (zh ? '如果取消免费加班封顶条款' : 'If Free Overtime Cap Is Removed')
+                : sc.archetypeId === 'fixed-delivery'
+                    ? (zh ? '如果书面写清范围边界与排除项' : 'If Scope Exclusions Are Documented')
+                    : (zh ? '如果销售补签书面锁约/返点函' : 'If Missing Proof Is Signed');
         const financialSection = ev ? `
       <section class="v7-card" data-testid="v7-live-financial-canvas">
         <div class="v7-card-head">
@@ -12919,9 +13660,11 @@ function mountWorkflowAuditDeskV7(root) {
             <div class="v7-kpi-sub">${zh ? '不含税收入 ' : 'Ex-Tax Rev '}${esc(formatMoney(ev.revExVatCents, state.lang))}</div>
           </div>
           <div class="v7-kpi-cell">
-            <div class="v7-kpi-label">${zh ? '核心指标（实锁毛利率）' : 'Primary Margin'}</div>
-            <div class="v7-kpi-val v7-tabular" data-testid="v7-live-margin">${primaryBps !== null ? esc((0, quote_core_ts_1.formatBpsBig)(primaryBps)) : '—'}</div>
-            <div class="v7-kpi-sub">${zh ? `底线 ${(0, quote_core_ts_1.formatBpsBig)(BigInt(ev.primaryMetric.floorVal))} / 目标 ${(0, quote_core_ts_1.formatBpsBig)(BigInt(ev.primaryMetric.targetVal))}` : `Floor ${(0, quote_core_ts_1.formatBpsBig)(BigInt(ev.primaryMetric.floorVal))} / Target ${(0, quote_core_ts_1.formatBpsBig)(BigInt(ev.primaryMetric.targetVal))}`}</div>
+            <div class="v7-kpi-label">${ev.primaryMetric.unit === 'tenths-month' ? (zh ? '核心指标（回本周期）' : 'Primary Metric (Payback)') : (zh ? '核心指标（实锁毛利率）' : 'Primary Margin')}</div>
+            <div class="v7-kpi-val v7-tabular" data-testid="v7-live-margin">${esc(formatPrimaryMetric(ev, state.lang))}</div>
+            <div class="v7-kpi-sub">${ev.primaryMetric.unit === 'tenths-month'
+            ? (zh ? `上限 ${(ev.primaryMetric.floorVal / 10).toFixed(1)} 个月 / 目标 ${(ev.primaryMetric.targetVal / 10).toFixed(1)} 个月` : `Max ${(ev.primaryMetric.floorVal / 10).toFixed(1)} mo / Target ${(ev.primaryMetric.targetVal / 10).toFixed(1)} mo`)
+            : (zh ? `底线 ${(0, quote_core_ts_1.formatBpsBig)(BigInt(ev.primaryMetric.floorVal))} / 目标 ${(0, quote_core_ts_1.formatBpsBig)(BigInt(ev.primaryMetric.targetVal))}` : `Floor ${(0, quote_core_ts_1.formatBpsBig)(BigInt(ev.primaryMetric.floorVal))} / Target ${(0, quote_core_ts_1.formatBpsBig)(BigInt(ev.primaryMetric.targetVal))}`)}</div>
           </div>
           <div class="v7-kpi-cell">
             <div class="v7-kpi-label">${zh ? '必谈红线条款' : 'Mandatory Clauses'}</div>
@@ -12953,13 +13696,13 @@ function mountWorkflowAuditDeskV7(root) {
 
           <div class="v7-lever-box">
             <div class="v7-lever-head">
-              <span>${zh ? '如果销售补签书面锁约/返点函' : 'If Missing Proof Is Signed'}</span>
-              <span class="v7-badge ${state.liveLockVerified ? 'is-success' : 'is-warn'}">${state.liveLockVerified ? (zh ? '假设已补齐原件' : 'Signed Proof') : (zh ? '当前无原件' : 'Unverified')}</span>
+              <span>${esc(lockSimLabel)}</span>
+              <span class="v7-badge ${state.liveLockVerified ? 'is-success' : 'is-warn'}">${state.liveLockVerified ? (zh ? '假设已补齐条件' : 'Term Secured') : (zh ? '当前未锁定' : 'Unverified')}</span>
             </div>
             <button type="button" class="v7-toggle-btn ${state.liveLockVerified ? 'is-on' : ''}" data-action="toggle-lock-sim">
               ${state.liveLockVerified
-            ? (zh ? '✓ 已模拟补齐盖章确认函（点击切回无原件底线）' : '✓ Simulating Signed Written Proof (Click to Revert)')
-            : (zh ? '点击试算：若补签盖章原件后净利与结论变化' : 'Simulate: Impact if Written Proof Is Obtained')}
+            ? (zh ? '✓ 已模拟补齐书面条款（点击切回无原件底线）' : '✓ Simulating Secured Terms (Click to Revert)')
+            : (zh ? '点击试算：若补签关键条款后净利与结论变化' : 'Simulate: Impact if Key Clause Is Secured')}
             </button>
           </div>
         </div>
@@ -12986,12 +13729,14 @@ function mountWorkflowAuditDeskV7(root) {
             <div class="v7-card-kicker">
               <span class="v7-badge is-brand">${zh ? '决策研判台 · 联审卷宗' : 'Decision Desk · Audit Dossier'}</span>
               <span class="v7-stamp ${stamp.tone}">${esc(stamp.label)}</span>
-              <span class="v7-stamp ${verdictTone(sc.verdict)}">${esc(verdictText(sc.verdict, state.lang))}</span>
+              <span class="v7-stamp ${verdictTone(runEval.verdict)}">${esc(verdictText(runEval.verdict, state.lang))}</span>
+              ${runEval.customApplied ? `<span class="v7-badge is-brand">✓ ${zh ? '已按公司定制规矩重算' : 'Custom Rule Active'}</span>` : ''}
             </div>
             <h2 class="v7-card-title">${esc(zh ? sc.dealTitleZh : sc.dealTitleEn)}</h2>
             <p class="v7-card-sub">${esc(zh ? sc.customerZh : sc.customerEn)} · ${esc(sc.dealId)} · ${esc(zh ? sc.archetypeZh : sc.archetypeEn)}</p>
           </div>
           <div class="v7-card-actions">
+            <button type="button" class="v7-rule-link" data-action="open-studio-for" data-bp-id="${esc(sc.archetypeId)}">⚙ ${zh ? '调整本类规矩 ↗' : 'Edit Rule ↗'}</button>
             <button type="button" class="v7-btn" data-action="back-to-chat">← ${zh ? '返回对话会签单' : 'Back to Chat'}</button>
           </div>
         </div>
@@ -13589,12 +14334,19 @@ function mountWorkflowAuditDeskV7(root) {
         <div class="v7-card-head">
           <div>
             <div class="v7-card-kicker">
-              <span class="v7-badge is-brand">${zh ? '6 类生意总图 · 一级直达' : 'All 6+1 Business Lines · Top-Level Hub'}</span>
-              <span class="v7-badge is-success">✓ ${zh ? '每类生意独立维护 · 局部定制互不牵连' : 'Per-Line Isolated · Local Changes Stay Local'}</span>
+              <span class="v7-badge is-brand">${zh ? '后台设计态 · 6+1 类生意独立管理' : 'Backstage Studio · All 6+1 Lines Isolated'}</span>
+              <span class="v7-badge is-success">✓ ${zh ? '局部定制互不牵连 · 返回前台立即可看效果' : 'Isolated Per Line · Reflects Live in Front Desk'}</span>
             </div>
-            <h2 class="v7-card-title">${zh ? '6 类生意的审单流程、算账公式与公司定制' : 'Deal Review Flows, Formulas & Company Rules Across All 6+1 Lines'}</h2>
-            <p class="v7-card-sub">${zh ? '先点选你的生意类型，再点任意一道关卡看查什么，或切到「定制本类规矩」直接调整底线和可调策略。' : 'Pick any business line, click any checkpoint to inspect details, or switch to Customize Rules to tune thresholds and policies.'}</p>
+            <h2 class="v7-card-title">${zh ? '为每类生意设计、查看与定制专属审单流程' : 'Design, Inspect & Customize Review Flows Per Business Line'}</h2>
+            <p class="v7-card-sub">${zh ? '这里专门用来立规矩、看每关细节与调红线策略；平时日常审单时不会出现这些设置控件。' : 'Dedicated backstage space for defining charters and tuning rules — completely hidden during daily deal reviews.'}</p>
           </div>
+          ${scenarios.some((s) => s.archetypeId === bp.id) ? `
+            <div class="v7-card-actions">
+              <button type="button" class="v7-btn v7-btn-primary" data-action="run-deal-for-bp" data-bp-id="${esc(bp.id)}" data-testid="studio-run-deal-btn">
+                ${zh ? '回前台看此类跑单 →' : 'See Live Deal in Front Desk →'}
+              </button>
+            </div>
+          ` : ''}
         </div>
 
         <div class="v7-arch-grid" role="tablist" data-testid="v7-arch-grid">
@@ -14007,6 +14759,7 @@ function mountWorkflowAuditDeskV7(root) {
         const sc = currentScenario();
         const bp = currentBp();
         const zh = state.lang === 'zh';
+        const isStudio = state.mode === 'studio';
         document.documentElement.setAttribute('data-theme', state.theme);
         document.documentElement.setAttribute('lang', zh ? 'zh-CN' : 'en');
         const shellCls = [
@@ -14015,133 +14768,176 @@ function mountWorkflowAuditDeskV7(root) {
             state.narrowSim ? 'is-narrow-sim' : '',
         ].filter(Boolean).join(' ');
         const totalCustomLines = bps.filter((item) => (0, scenarios_ts_1.countCustomChangesForArchetype)(item, currentCustom(item.id)) > 0).length;
-        const leftContextualList = state.surface === 'charter'
+        const coreScenarios = scenarios.filter((s) => s.group !== 'edge');
+        const edgeScenarios = scenarios.filter((s) => s.group === 'edge');
+        const isCurrentEdge = sc.group === 'edge';
+        const topbarHtml = isStudio
             ? `
-        <div class="v7-left-head">
-          <span>${zh ? '6+1 类生意直达' : '6+1 BUSINESS LINES'}</span>
-          <span>${bps.length}</span>
-        </div>
-        <div class="v7-scenario-list" data-testid="v7-left-arch-list">
-          ${bps.map((item) => {
-                const b = archetypeCoverageBadge(item, state.lang);
-                const diffCnt = (0, scenarios_ts_1.countCustomChangesForArchetype)(item, currentCustom(item.id));
-                return `
-              <button type="button" class="v7-scenario-item ${item.id === bp.id ? 'is-active' : ''}" data-bp-id="${esc(item.id)}">
-                <div class="v7-scenario-top">
-                  <span class="v7-scenario-name">${esc(item.code)} · ${esc(zh ? item.nameZh : item.nameEn)}</span>
-                  <span class="v7-badge ${diffCnt > 0 ? 'is-brand' : b.tone}">${diffCnt > 0 ? (zh ? `改 ${diffCnt}` : `${diffCnt} ed`) : esc(b.label)}</span>
-                </div>
-                <div class="v7-scenario-sub">${esc(zh ? item.primaryMetric.labelZh : item.primaryMetric.labelEn)}</div>
-              </button>
-            `;
-            }).join('')}
-        </div>
-      `
-            : `
-        <div class="v7-left-head">
-          <span>${zh ? '5 类真实联审场景' : '5 REAL AUDIT SCENARIOS'}</span>
-          <span>${scenarios.length}</span>
-        </div>
-        <div class="v7-scenario-list">
-          ${scenarios.map((item) => `
-            <button type="button" class="v7-scenario-item ${item.id === sc.id ? 'is-active' : ''}" data-scenario-id="${esc(item.id)}">
-              <div class="v7-scenario-top">
-                <span class="v7-scenario-name">${esc(zh ? item.tabTitleZh : item.tabTitleEn)}</span>
-                <span class="v7-badge is-${item.tabTone}">${esc(zh ? item.tabTagZh : item.tabTagEn)}</span>
-              </div>
-              <div class="v7-scenario-sub">${esc(item.dealId)} · ${esc(zh ? item.archetypeZh : item.archetypeEn)}</div>
-            </button>
-          `).join('')}
-        </div>
-      `;
-        root.innerHTML = `
-      <div class="v7-app" data-lang="${state.lang}" data-surface="${state.surface}">
-        <header class="v7-topbar">
+        <header class="v7-topbar" data-testid="v7-studio-topbar">
           <div class="v7-brand">
-            <div class="v7-brand-mark">V7</div>
+            <button type="button" class="v7-btn v7-btn-return" data-action="exit-studio" data-testid="v7-exit-studio-btn">
+              ← ${zh ? '返回日常审单' : 'Back to Daily Review'}
+            </button>
             <div>
-              <div class="v7-brand-title" style="display:flex;align-items:center;gap:7px">
-                <span>${zh ? '生意管家 · 业务规则与联审工作台' : 'Business Butler · Deal Charters & Audit Desk'}</span>
-                <span class="v7-badge is-warn" data-testid="v7-preview-badge">${zh ? '方案预览稿 · 改前评审' : 'Design Preview · Pre-Build'}</span>
+              <div class="v7-brand-title" style="display:flex;align-items:center;gap:8px">
+                <span>⚙ ${zh ? '审单规程工作室' : 'Review Charter Studio'}</span>
+                <span class="v7-studio-pill">${zh ? '后台设计态 · 仅改审单规矩，不碰业务账本' : 'Backstage Design Mode · Rules Only'}</span>
               </div>
-              <div class="v7-brand-sub">${zh ? '账本严格只读 · 6 类生意规矩可按线独立查看与定制' : 'Read-Only Ledgers · Inspect & Customize All 6+1 Lines Independently'}</div>
+              <div class="v7-brand-sub">${zh ? '为 6+1 类生意分别查看流程细节、调整红线阈值与可调策略，退出后前台立即生效' : 'Configure all 6+1 business lines independently; exit to return to clean deal review'}</div>
             </div>
           </div>
 
-          <nav class="v7-surface-tabs" role="tablist">
-            <button type="button" class="v7-stab ${state.surface === 'charter' ? 'is-active' : ''}" data-surface="charter">${zh ? '6 类生意与规程' : '6+1 Business Lines'}</button>
-            <button type="button" class="v7-stab ${state.surface === 'chat' ? 'is-active' : ''}" data-surface="chat">${zh ? '对话内会签单' : 'Audit Card'}</button>
-            <button type="button" class="v7-stab ${state.surface === 'desk' ? 'is-active' : ''}" data-surface="desk">${zh ? '决策研判台' : 'Decision Desk'}</button>
-          </nav>
-
           <div class="v7-toolbar">
             <button type="button" class="v7-btn ${state.narrowSim ? 'is-active' : ''}" data-action="toggle-narrow">${state.narrowSim ? (zh ? '恢复宽屏' : 'Wide View') : (zh ? '390 窄屏预览' : '390px Narrow')}</button>
-            <button type="button" class="v7-btn" data-action="toggle-right">${state.showRight ? (zh ? '收起详情栏' : 'Hide Inspector') : (zh ? '展开详情栏' : 'Show Inspector')}</button>
+            <button type="button" class="v7-btn" data-action="toggle-right">${state.showRight ? (zh ? '收起检视栏' : 'Hide Inspector') : (zh ? '展开检视栏' : 'Show Inspector')}</button>
             <button type="button" class="v7-btn" data-action="toggle-lang">${zh ? 'English' : '中文'}</button>
             <button type="button" class="v7-btn" data-action="toggle-theme">${state.theme === 'light' ? (zh ? '暗色主题' : 'Dark') : (zh ? '浅色主题' : 'Light')}</button>
           </div>
         </header>
+      `
+            : `
+        <header class="v7-topbar" data-testid="v7-run-topbar">
+          <div class="v7-brand">
+            <div class="v7-brand-mark">${zh ? '生' : 'BB'}</div>
+            <div>
+              <div class="v7-brand-title" style="display:flex;align-items:center;gap:7px">
+                <span>${zh ? '生意管家 · 日常审单' : 'Business Butler · Deal Review'}</span>
+                <span class="v7-badge is-warn" data-testid="v7-preview-badge">${zh ? 'V7.2 方案预览稿' : 'V7.2 Preview'}</span>
+              </div>
+              <div class="v7-brand-sub">${zh ? '一类生意一套专属审单流 · 点任意关口看本单全部核查细节' : 'Tailored flow per business type · Click any gate for deal audit details'}</div>
+            </div>
+          </div>
+
+          <nav class="v7-surface-tabs" role="tablist" data-testid="v7-run-tabs">
+            <button type="button" class="v7-stab ${state.runView === 'chat' ? 'is-active' : ''}" data-run-view="chat">${zh ? '对话会签单' : 'Audit Card'}</button>
+            <button type="button" class="v7-stab ${state.runView === 'desk' ? 'is-active' : ''}" data-run-view="desk">${zh ? '决策研判台' : 'Decision Desk'}</button>
+          </nav>
+
+          <div class="v7-toolbar">
+            <button type="button" class="v7-btn ${state.narrowSim ? 'is-active' : ''}" data-action="toggle-narrow">${state.narrowSim ? (zh ? '恢复宽屏' : 'Wide View') : (zh ? '390 窄屏预览' : '390px Narrow')}</button>
+            <button type="button" class="v7-btn" data-action="toggle-right">${state.showRight ? (zh ? '收起原件栏' : 'Hide Evidence') : (zh ? '展开原件栏' : 'Show Evidence')}</button>
+            <button type="button" class="v7-btn" data-action="toggle-lang">${zh ? 'English' : '中文'}</button>
+            <button type="button" class="v7-btn" data-action="toggle-theme">${state.theme === 'light' ? (zh ? '暗色主题' : 'Dark') : (zh ? '浅色主题' : 'Light')}</button>
+          </div>
+        </header>
+      `;
+        const leftSidebarHtml = isStudio
+            ? `
+        <aside class="v7-left" data-testid="v7-studio-left">
+          <div class="v7-left-head">
+            <span>${zh ? '6+1 类生意规程目录' : '6+1 BUSINESS CHARTERS'}</span>
+            <span>${bps.length}</span>
+          </div>
+          <div class="v7-scenario-list" data-testid="v7-left-arch-list">
+            ${bps.map((item) => {
+                const b = archetypeCoverageBadge(item, state.lang);
+                const diffCnt = (0, scenarios_ts_1.countCustomChangesForArchetype)(item, currentCustom(item.id));
+                return `
+                <button type="button" class="v7-scenario-item ${item.id === bp.id ? 'is-active' : ''}" data-bp-id="${esc(item.id)}">
+                  <div class="v7-scenario-top">
+                    <span class="v7-scenario-name">${esc(item.code)} · ${esc(zh ? item.nameZh : item.nameEn)}</span>
+                    <span class="v7-badge ${diffCnt > 0 ? 'is-brand' : b.tone}">${diffCnt > 0 ? (zh ? `改 ${diffCnt}` : `${diffCnt} ed`) : esc(b.label)}</span>
+                  </div>
+                  <div class="v7-scenario-sub">${esc(zh ? item.primaryMetric.labelZh : item.primaryMetric.labelEn)}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="v7-boundary-box" data-testid="v7-dual-boundary-box">
+            <div class="v7-boundary-row">
+              <span>🔒</span>
+              <div>
+                <strong>${zh ? '业务账本：严格只读' : 'Business Ledger: Read-Only'}</strong>
+                ${zh ? '绝不改写你的报价表、合同原件或财务系统' : 'Never writes back to quotes, contracts, or finance systems'}
+              </div>
+            </div>
+            <div class="v7-boundary-row">
+              <span>✏️</span>
+              <div>
+                <strong>${zh ? '审单规矩：按类可定制' : 'Review Rules: Customizable'}</strong>
+                ${zh ? '在此设计或微调后点左上角返回前台，日常审单界面零设置干扰' : 'Configure here and return to Front Desk for clutter-free daily reviews'}
+              </div>
+            </div>
+          </div>
+        </aside>
+      `
+            : `
+        <aside class="v7-left" data-testid="v7-run-left">
+          <div class="v7-left-head">
+            <span>${zh ? '6 类生意在审单据' : 'ACTIVE DEALS (ALL 6 TYPES)'}</span>
+            <span>${coreScenarios.length}</span>
+          </div>
+          <div class="v7-scenario-list" data-testid="v7-core-deal-list">
+            ${coreScenarios.map((item) => {
+                const eff = effectiveRunEvalFor(item);
+                return `
+                <button type="button" class="v7-scenario-item ${item.id === sc.id ? 'is-active' : ''}" data-scenario-id="${esc(item.id)}">
+                  <div class="v7-scenario-top">
+                    <span class="v7-scenario-name">${esc(zh ? item.tabTitleZh : item.tabTitleEn)}</span>
+                    <span class="v7-badge ${verdictTone(eff.verdict)}">${esc(verdictText(eff.verdict, state.lang))}</span>
+                  </div>
+                  <div class="v7-scenario-sub">${esc(zh ? item.archetypeZh : item.archetypeEn)} · ${esc(zh ? item.tabTagZh : item.tabTagEn)}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <button type="button" class="v7-group-toggle" data-action="toggle-edge-scenarios" data-testid="v7-edge-toggle">
+            <span>${zh ? `更多核验边界样例 (${edgeScenarios.length})` : `More Audit Edge Cases (${edgeScenarios.length})`}</span>
+            <span>${state.showEdgeScenarios || isCurrentEdge ? '▾' : '▸'}</span>
+          </button>
+
+          ${state.showEdgeScenarios || isCurrentEdge ? `
+            <div class="v7-scenario-list" data-testid="v7-edge-deal-list">
+              ${edgeScenarios.map((item) => `
+                <button type="button" class="v7-scenario-item ${item.id === sc.id ? 'is-active' : ''}" data-scenario-id="${esc(item.id)}">
+                  <div class="v7-scenario-top">
+                    <span class="v7-scenario-name">${esc(zh ? item.tabTitleZh : item.tabTitleEn)}</span>
+                    <span class="v7-badge is-${item.tabTone}">${esc(zh ? item.tabTagZh : item.tabTagEn)}</span>
+                  </div>
+                  <div class="v7-scenario-sub">${esc(item.dealId)} · ${esc(zh ? item.archetypeZh : item.archetypeEn)}</div>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <div class="v7-studio-door">
+            <button type="button" class="v7-door-btn" data-action="enter-studio" data-testid="v7-enter-studio-btn">
+              <div class="v7-door-top">
+                <span>⚙ ${zh ? '业务规矩与流程工作室' : 'Charter & Flow Studio'}</span>
+                ${totalCustomLines > 0
+                ? `<span class="v7-badge is-brand">${zh ? `已定制 ${totalCustomLines}` : `${totalCustomLines} Edited`}</span>`
+                : `<span class="v7-badge is-muted">6+1 →</span>`}
+              </div>
+              <div class="v7-door-sub">${zh ? '独立后台：设计、查看与定制 6 类生意各自流程' : 'Isolated backstage: design & customize all 6+1 flows'}</div>
+            </button>
+            <div class="v7-ro-foot">
+              <span>🔒</span>
+              <span>${zh ? '日常审单严格只读 · 绝不改业务账本' : 'Read-only daily review · Ledgers untouched'}</span>
+            </div>
+          </div>
+        </aside>
+      `;
+        root.innerHTML = `
+      <div class="v7-app" data-lang="${state.lang}" data-mode="${state.mode}" data-run-view="${state.runView}">
+        ${topbarHtml}
 
         <div class="${shellCls}">
-          <aside class="v7-left" data-testid="v7-left-nav">
-            <div class="v7-left-head">
-              <span>${zh ? '去哪看东西 · 3 大工作区' : 'WORKSPACE NAVIGATION'}</span>
-            </div>
-            <div class="v7-nav-group">
-              <button type="button" class="v7-nav-btn ${state.surface === 'charter' ? 'is-active' : ''}" data-surface="charter">
-                <div class="v7-nav-title">
-                  <span>📐 ${zh ? '6 类生意与规程' : '6+1 Business Lines'}</span>
-                  ${totalCustomLines > 0 ? `<span class="v7-badge is-brand">${totalCustomLines}</span>` : `<span class="v7-badge is-muted">6+1</span>`}
-                </div>
-                <div class="v7-nav-desc">${zh ? '看每类流程细节、岗位职责与定制规矩' : 'Inspect flows, roles & customize company rules'}</div>
-              </button>
-              <button type="button" class="v7-nav-btn ${state.surface === 'chat' ? 'is-active' : ''}" data-surface="chat">
-                <div class="v7-nav-title">
-                  <span>📋 ${zh ? '对话内联审会签' : 'Chat Audit Card'}</span>
-                  <span class="v7-badge is-muted">5</span>
-                </div>
-                <div class="v7-nav-desc">${zh ? '看逐关核查过程、打回重查与原件举证' : 'Step-by-step replay, rechecks & source proofs'}</div>
-              </button>
-              <button type="button" class="v7-nav-btn ${state.surface === 'desk' ? 'is-active' : ''}" data-surface="desk">
-                <div class="v7-nav-title">
-                  <span>⚖️ ${zh ? '决策研判台' : 'Decision Desk'}</span>
-                </div>
-                <div class="v7-nav-desc">${zh ? '账面 vs 实锁对比，现场拖滑块试算翻盘' : 'Audit delta bridge & live negotiation levers'}</div>
-              </button>
-            </div>
-
-            ${leftContextualList}
-
-            <div class="v7-boundary-box" data-testid="v7-dual-boundary-box">
-              <div class="v7-boundary-row">
-                <span>🔒</span>
-                <div>
-                  <strong>${zh ? '业务账本：严格只读' : 'Business Ledger: Read-Only'}</strong>
-                  ${zh ? '绝不改写你的报价表、合同原件或财务系统' : 'Never writes back to quotes, contracts, or finance systems'}
-                </div>
-              </div>
-              <div class="v7-boundary-row">
-                <span>✏️</span>
-                <div>
-                  <strong>${zh ? '审单规矩：按类可定制' : 'Review Rules: Customizable'}</strong>
-                  ${zh ? '红线阈值、必谈条款与可调策略均可按生意线单独调整' : 'Thresholds, clauses & policies can be tuned per business line'}
-                </div>
-              </div>
-            </div>
-          </aside>
+          ${leftSidebarHtml}
 
           <main class="v7-center">
             <div class="v7-stage-inner">
-              ${state.surface === 'charter'
+              ${isStudio
             ? renderCharterView()
-            : state.surface === 'chat'
+            : state.runView === 'chat'
                 ? renderChatView(sc)
                 : renderDeskView(sc)}
             </div>
           </main>
 
           ${state.showRight && !state.narrowSim
-            ? (state.surface === 'charter' ? renderCharterInspectorDrawer() : renderEvidenceRightDrawer(sc))
+            ? (isStudio ? renderCharterInspectorDrawer() : renderEvidenceRightDrawer(sc))
             : ''}
         </div>
       </div>
@@ -14152,11 +14948,12 @@ function mountWorkflowAuditDeskV7(root) {
         const target = e.target;
         if (!target)
             return;
-        const tabBtn = target.closest('button[data-surface]');
-        if (tabBtn) {
-            const next = tabBtn.dataset.surface;
-            if (next === 'charter' || next === 'chat' || next === 'desk') {
-                state.surface = next;
+        const runTabBtn = target.closest('button[data-run-view]');
+        if (runTabBtn) {
+            const next = runTabBtn.dataset.runView;
+            if (next === 'chat' || next === 'desk') {
+                state.mode = 'run';
+                state.runView = next;
                 render();
             }
             return;
@@ -14165,7 +14962,7 @@ function mountWorkflowAuditDeskV7(root) {
         if (subtabBtn?.dataset.charterSubtab) {
             const next = subtabBtn.dataset.charterSubtab;
             if (next === 'flow' || next === 'formula' || next === 'customize') {
-                state.surface = 'charter';
+                state.mode = 'studio';
                 state.charterSubtab = next;
                 render();
             }
@@ -14181,12 +14978,36 @@ function mountWorkflowAuditDeskV7(root) {
         }
         const actionEl = target.closest('[data-action]');
         const action = actionEl?.dataset.action;
-        if (action === 'jump-charter-for-scenario') {
+        if (action === 'enter-studio') {
+            selectArchetype(currentScenario().archetypeId);
+            state.mode = 'studio';
+            state.charterSubtab = 'flow';
+            render();
+            return;
+        }
+        if (action === 'exit-studio') {
+            state.mode = 'run';
+            render();
+            return;
+        }
+        if (action === 'open-studio-for') {
             const id = actionEl?.dataset.bpId;
             if (id)
                 selectArchetype(id);
-            state.surface = 'charter';
+            state.mode = 'studio';
             state.charterSubtab = 'flow';
+            render();
+            return;
+        }
+        if (action === 'run-deal-for-bp') {
+            const id = actionEl?.dataset.bpId;
+            const match = id ? scenarios.find((s) => s.archetypeId === id) : undefined;
+            if (match) {
+                state.scenarioId = match.id;
+                syncScenarioDefaults(match);
+            }
+            state.mode = 'run';
+            state.runView = 'chat';
             render();
             return;
         }
@@ -14196,14 +15017,20 @@ function mountWorkflowAuditDeskV7(root) {
                 state.scenarioId = scId;
                 syncScenarioDefaults(currentScenario());
             }
-            state.surface = 'chat';
+            state.mode = 'run';
+            state.runView = 'chat';
+            render();
+            return;
+        }
+        if (action === 'toggle-edge-scenarios') {
+            state.showEdgeScenarios = !state.showEdgeScenarios;
             render();
             return;
         }
         const bpBtn = target.closest('[data-bp-id]');
         if (bpBtn?.dataset.bpId) {
             selectArchetype(bpBtn.dataset.bpId);
-            state.surface = 'charter';
+            state.mode = 'studio';
             render();
             return;
         }
@@ -14211,8 +15038,7 @@ function mountWorkflowAuditDeskV7(root) {
         if (scBtn?.dataset.scenarioId) {
             state.scenarioId = scBtn.dataset.scenarioId;
             syncScenarioDefaults(currentScenario());
-            if (state.surface === 'charter')
-                state.surface = 'chat';
+            state.mode = 'run';
             render();
             return;
         }
@@ -14256,11 +15082,13 @@ function mountWorkflowAuditDeskV7(root) {
             render();
         }
         else if (action === 'open-desk') {
-            state.surface = 'desk';
+            state.mode = 'run';
+            state.runView = 'desk';
             render();
         }
         else if (action === 'back-to-chat') {
-            state.surface = 'chat';
+            state.mode = 'run';
+            state.runView = 'chat';
             render();
         }
         else if (action === 'replay-audit') {

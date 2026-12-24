@@ -42,6 +42,7 @@ import {
   BENCHMARK_DEALS,
   BLUEPRINTS,
   EVIDENCE_DOCS,
+  EXAMPLES_BY_ARCHETYPE,
   WORKFLOW_COMPOSITE,
   WORKFLOW_TRADE_EPC,
 } from './generated-data.ts'
@@ -121,6 +122,8 @@ export interface V7ClarifyQuestion {
 
 export interface V7Scenario {
   readonly id: string
+  readonly group?: 'core-6' | 'edge'
+  readonly flowMode?: 'v2-multi' | 'v1-light'
   readonly tabTitleZh: string
   readonly tabTitleEn: string
   readonly tabTagZh: string
@@ -151,6 +154,7 @@ export interface V7Scenario {
   readonly headlineEn: string
   readonly auditDelta?: V7AuditDelta
   readonly clarifyQuestions?: readonly V7ClarifyQuestion[]
+  readonly moqSweep?: readonly MoqStressScenario[]
   readonly steps: readonly V7AuditStep[]
   readonly gateSummary: {
     readonly total: number
@@ -1456,14 +1460,534 @@ function buildBranchSkipScenario(): V7Scenario {
   }
 }
 
-export function buildAllV7Scenarios(): readonly V7Scenario[] {
-  return [
-    buildCompositeFlipScenario(),
-    buildEpcRebateEscalateScenario(),
-    buildCleanAcceptScenario(),
-    buildMissingClarifyScenario(),
-    buildBranchSkipScenario(),
+function buildOemMfgScenario(): V7Scenario {
+  const wf = WORKFLOW_TRADE_EPC as unknown as MultiRoleWorkflowSpec
+  const exMap = EXAMPLES_BY_ARCHETYPE as unknown as Readonly<Record<string, { sampleDeal: DealAnalyzeInput }>>
+  const deal = exMap['milestone-mfg'].sampleDeal
+  const postEval = evaluateDealEconomics(deal)
+  const sweep = deal.milestoneMfg ? runMoqStressSweep(deal.milestoneMfg) : null
+  const cut40 = sweep?.scenarios.find((s) => s.ratioBps === 4000)
+
+  const evidence: V7EvidenceItem[] = [
+    {
+      id: 'ev-oem-moq',
+      file: '原始资料/远景装备-OEM研发与起订量备忘.md',
+      locator: '起订量与 NRE 条款',
+      excerpt: '意向首批 2,000 台，但合同草案中未约定最低起订量（MOQ）保底提货或砍单补差条款；研发开模 80 万客户仅承担 25%。',
+      excerptEn: 'Initial 2,000 units planned, but draft omits binding MOQ or cut-order NRE recovery; customer funds only 25% of 800k NRE.',
+      verified: true,
+      docKey: '原始资料/远景装备-OEM研发与起订量备忘.md',
+      highlightText: '未约定最低起订量（MOQ）保底提货或砍单补差条款',
+    },
   ]
+
+  const steps: V7AuditStep[] = [
+    {
+      stepId: 'oem-nre-intake',
+      roleId: 'oem-intake',
+      titleZh: '研发开模与起订量条款检录',
+      titleEn: 'NRE & MOQ Terms Intake Check',
+      kind: 'llm-subagent',
+      wave: 0,
+      status: 'completed',
+      attempts: 1,
+      evidenceScopes: ['原始资料', '报价'],
+      evidenceIds: ['ev-oem-moq'],
+      outputSummaryZh: '核对备忘原件确认：一次性研发开模 80 万客户仅承担 25%，合同未锁死最低起订量（MOQ）。',
+      outputSummaryEn: 'Confirmed customer covers 25% of ¥800k NRE with no binding contractual MOQ clause.',
+      checks: [
+        {
+          id: 'oem-c1',
+          phase: 'entry',
+          labelZh: '开模投入、单价、不良率与计划台数齐全',
+          labelEn: 'NRE, unit price, scrap rate & order qty present',
+          lockLevel: 'invariant',
+          action: 'pass',
+          detailZh: '2,000 台、单价 2,100 元、4% 不良率、80 万研发费均已齐备',
+          detailEn: '2,000 units, ¥2,100 price, 4% scrap, and ¥800k NRE verified',
+        },
+        {
+          id: 'oem-c2',
+          phase: 'exit',
+          labelZh: '起订量保底条款原件核验',
+          labelEn: 'Binding MOQ clause original verification',
+          lockLevel: 'invariant',
+          action: 'pass',
+          detailZh: '已按原件实标「未签刚性起订量保底」，触发必谈红线条款',
+          detailEn: 'Marked MOQ un-bound verbatim, triggering mandatory protection clause',
+        },
+      ],
+    },
+    {
+      stepId: 'oem-moq-sweep',
+      roleId: 'host-economics-gate',
+      titleZh: '4 档砍单压力扫盘（40%–130% · 纯公式）',
+      titleEn: '4-Tier MOQ Stress Sweep (Formula)',
+      kind: 'host-deterministic',
+      wave: 1,
+      status: 'completed',
+      attempts: 1,
+      evidenceScopes: ['纯公式引擎'],
+      evidenceIds: [],
+      outputSummaryZh: `满量 2,000 台净利 ${formatWanFromCents(postEval.netProfitCents)}（${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}），但若砍单至 40%（800 台）立刻倒亏 ${cut40 ? formatWanFromCents(cut40.netProfitCents) : '亏损'}。`,
+      outputSummaryEn: `At 100% volume net profit is ${formatCentsBig(postEval.netProfitCents, true)}, but a 40% cut flips immediately to loss.`,
+      checks: [
+        {
+          id: 'oem-c3',
+          phase: 'exit',
+          labelZh: '4 档提货量共享同一不变保本台数校验',
+          labelEn: 'Invariant break-even quantity across all 4 tiers',
+          lockLevel: 'invariant',
+          action: 'pass',
+          detailZh: `不变保本起订量 ${sweep?.breakEvenQty !== null && sweep?.breakEvenQty !== undefined ? `${sweep.breakEvenQty.toString()} 台` : '已核验'}，低于此线必然亏损`,
+          detailEn: `Break-even unit floor verified at ${sweep?.breakEvenQty?.toString() ?? 'N/A'} units`,
+        },
+      ],
+    },
+    {
+      stepId: 'oem-final-judge',
+      roleId: 'host-economics-gate',
+      titleZh: '财务底线终审与必谈底牌',
+      titleEn: 'Formula Judge & Negotiation Brief',
+      kind: 'host-deterministic',
+      wave: 2,
+      status: 'completed',
+      attempts: 1,
+      evidenceScopes: ['公司财务口径', '纯公式引擎'],
+      evidenceIds: ['ev-oem-moq'],
+      outputSummaryZh: `按 2,000 台基线核算净利 ${formatWanFromCents(postEval.netProfitCents)}（毛利率 ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}），须先锁死 MOQ 保底条款，终裁「${postEval.verdict}」。`,
+      outputSummaryEn: `Baseline margin ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}; requires binding MOQ clause -> ${postEval.verdict}.`,
+      checks: [
+        {
+          id: 'oem-c4',
+          phase: 'exit',
+          labelZh: '有未解 MOQ 红线绝不判能接',
+          labelEn: 'Verdict aligned with MOQ red-line clauses',
+          lockLevel: 'invariant',
+          action: 'pass',
+          detailZh: `触发 ${postEval.clauses.length} 条必谈条款，严格落定「${postEval.verdict}」`,
+          detailEn: `${postEval.clauses.length} mandatory clauses triggered -> ${postEval.verdict}`,
+        },
+      ],
+    },
+  ]
+
+  return {
+    id: 'mfg-oem-moq',
+    group: 'core-6',
+    flowMode: 'v1-light',
+    tabTitleZh: '远景装备 2000 台 OEM',
+    tabTitleEn: 'Envision 2000-Unit OEM',
+    tabTagZh: 'MOQ 4档扫盘',
+    tabTagEn: 'MOQ Stress Sweep',
+    tabTone: 'warn',
+    bossPromptZh: '远景装备这个边缘网关定制研发 + 首批 2000 台 OEM 单（DEAL-OEM-509），如果客户后面砍单只提一半，我们会不会亏本？',
+    bossPromptEn: 'For Envision industrial gateway NRE + 2,000-unit OEM (DEAL-OEM-509), what happens if they cut orders mid-way?',
+    butlerIntroZh: '已按「05 定制生产 / 研发里程碑」专属流程完成起订量检录与 4 档砍单压力扫盘：满量提货有利润，但合同没锁死 MOQ，一旦砍单到 40% 立刻转亏：',
+    butlerIntroEn: 'Completed 05 Custom Manufacturing flow + 4-tier MOQ stress sweep: profitable at full 2,000 units, but flips to loss on a 40% order cut without a binding MOQ clause:',
+    workflow: wf,
+    workflowTitleZh: '定制生产起订量与 4 档砍单压力扫盘',
+    workflowTitleEn: 'Custom Manufacturing MOQ & 4-Tier Stress Sweep',
+    dealId: deal.dealId,
+    dealTitleZh: deal.title,
+    dealTitleEn: 'Industrial Edge Gateway Custom NRE + 2,000-Unit OEM',
+    customerZh: deal.customer,
+    customerEn: 'Envision Equipment Group',
+    archetypeId: 'milestone-mfg',
+    archetypeZh: '定制生产 / 研发里程碑',
+    archetypeEn: 'Custom Manufacturing',
+    asOf: deal.asOf,
+    runStatus: 'completed',
+    verdict: postEval.verdict,
+    humanApprovalNeeded: false,
+    headlineZh: `首批 2,000 台实算净利 ${formatWanFromCents(postEval.netProfitCents)}（${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}），判定「${postEval.verdict}」；但无 MOQ 锁约，砍单至 40% 将立亏 ${cut40 ? formatWanFromCents(cut40.netProfitCents) : ''}。`,
+    headlineEn: `Full 2,000 units earn ${formatCentsBig(postEval.netProfitCents, true)} (${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}), Conditional — must bind MOQ to prevent cut-order loss.`,
+    moqSweep: sweep?.scenarios,
+    steps,
+    gateSummary: summarizeGates(steps),
+    evidence,
+    dealInput: deal,
+    evaluated: postEval,
+  }
+}
+
+function buildFixedDeliveryScenario(): V7Scenario {
+  const wf = WORKFLOW_TRADE_EPC as unknown as MultiRoleWorkflowSpec
+  const exMap = EXAMPLES_BY_ARCHETYPE as unknown as Readonly<Record<string, { sampleDeal: DealAnalyzeInput }>>
+  const deal = exMap['fixed-delivery'].sampleDeal
+  const postEval = evaluateDealEconomics(deal)
+
+  const evidence: V7EvidenceItem[] = [
+    {
+      id: 'ev-fixed-jb',
+      file: '原始资料/2026-12-12-江北机场-标前沟通.md',
+      locator: '工作区真实原件',
+      excerpt: '技术评标材料已完成。评标结果预计下周出，控股领导会签仍需时间。',
+      excerptEn: 'Technical evaluation package submitted; executive holding-company sign-off still pending.',
+      verified: true,
+      docKey: '原始资料/2026-12-12-江北机场-标前沟通.md',
+      highlightText: '控股领导会签仍需时间',
+    },
+  ]
+
+  const steps: V7AuditStep[] = [
+    {
+      stepId: 'fixed-sow-precheck',
+      roleId: 'sow-precheck',
+      titleZh: '范围边界与历史人天预审',
+      titleEn: 'Scope & Historical Effort Pre-Check',
+      kind: 'llm-subagent',
+      wave: 0,
+      status: 'degraded',
+      attempts: 1,
+      evidenceScopes: ['原始资料', '报价'],
+      evidenceIds: ['ev-fixed-jb'],
+      outputSummaryZh: '当前估算 1,200 人天，比历史同类工程中位数（1,600 人天）低估 25%，且交付范围边界尚未书面写清。',
+      outputSummaryEn: 'Estimated 1,200 person-days sits 25% below historical median (1,600), and scope boundary is undocumented.',
+      checks: [
+        {
+          id: 'fix-c1',
+          phase: 'entry',
+          labelZh: '四类成本与历史人天基线对照齐全',
+          labelEn: '4-cost inputs & historical median baseline ready',
+          lockLevel: 'invariant',
+          action: 'pass',
+          detailZh: '含税报价 880 万、直接成本 460 万、历史 3 笔同类工程基线就绪',
+          detailEn: '¥8.8M quote, ¥4.6M direct cost, and 3 historical projects loaded',
+        },
+        {
+          id: 'fix-c2',
+          phase: 'exit',
+          labelZh: '人天低估 ≥15% 强制压力预警',
+          labelEn: 'Effort >=15% below median stress warning',
+          lockLevel: 'invariant',
+          action: 'downgrade-unverified',
+          detailZh: '1,200 vs 历史中位 1,600 人天（偏差 -25%），同时范围边界未书面写清',
+          detailEn: '25% below historical median + scope boundary not locked in writing',
+        },
+      ],
+    },
+    {
+      stepId: 'fixed-formula-judge',
+      roleId: 'host-economics-gate',
+      titleZh: '四类成本与真实毛利核算（纯公式）',
+      titleEn: '4-Cost & True Margin Formula Judge',
+      kind: 'host-deterministic',
+      wave: 1,
+      status: 'completed',
+      attempts: 1,
+      evidenceScopes: ['公司财务口径', '纯公式引擎'],
+      evidenceIds: ['ev-fixed-jb'],
+      outputSummaryZh: `去税收入扣四类成本（人工/质保 3 年/垫资 180 天/附加税）后，实算净利 ${formatWanFromCents(postEval.netProfitCents)}，真实毛利率 ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}（跌破 12% 底线），终裁「${postEval.verdict}」。`,
+      outputSummaryEn: `True margin ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)} breaches 12% floor -> ${postEval.verdict}.`,
+      checks: [
+        {
+          id: 'fix-c3',
+          phase: 'exit',
+          labelZh: '收支守恒与 5 条必谈红线强一致',
+          labelEn: 'Accounting conserved & 5 red-line clauses aligned',
+          lockLevel: 'invariant',
+          action: 'pass',
+          detailZh: `含税报价 880 万真实毛利率仅 ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}，触发 ${postEval.clauses.length} 条必谈红线`,
+          detailEn: `True margin ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)} triggers ${postEval.clauses.length} mandatory clauses`,
+        },
+      ],
+    },
+  ]
+
+  return {
+    id: 'fixed-jb-airport',
+    group: 'core-6',
+    flowMode: 'v1-light',
+    tabTitleZh: '江北机场智慧运维一期',
+    tabTitleEn: 'Jiangbei Airport Phase 1',
+    tabTagZh: '人天低估 · 破底线',
+    tabTagEn: 'Below Floor · Effort Gap',
+    tabTone: 'danger',
+    bossPromptZh: '江北机场智慧运维一期（BJ-2026-1201）报价 880 万、报 1200 人天，按我们工程交付规矩算到底能不能接？',
+    bossPromptEn: 'Check Jiangbei Airport Phase 1 (BJ-2026-1201, ¥8.8M quote, 1,200 person-days) under our fixed-delivery rules.',
+    butlerIntroZh: '已按「01 定制交付 / 工程项目」专属流程完成历史人天预审与四类成本核算：不仅真实毛利率跌破 12% 底线，且估算人天比历史同类项目低 25%：',
+    butlerIntroEn: 'Completed 01 Fixed-Price Delivery pre-check & 4-cost formula audit: true margin sits at 8.86% (below 12% floor) with 25% person-day underestimation:',
+    workflow: wf,
+    workflowTitleZh: '工程交付范围预审与四类成本核价',
+    workflowTitleEn: 'Fixed-Delivery Scope Pre-Check & 4-Cost Audit',
+    dealId: deal.dealId,
+    dealTitleZh: deal.title,
+    dealTitleEn: 'Jiangbei Airport Smart O&M Phase 1',
+    customerZh: deal.customer,
+    customerEn: 'Jiangbei Airport',
+    archetypeId: 'fixed-delivery',
+    archetypeZh: '定制交付 / 工程项目',
+    archetypeEn: 'Fixed-Price Delivery',
+    asOf: deal.asOf,
+    runStatus: 'degraded',
+    verdict: postEval.verdict,
+    humanApprovalNeeded: false,
+    headlineZh: `真实毛利率仅 ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}（净利 ${formatWanFromCents(postEval.netProfitCents)}），跌破 12% 底线且人天较历史低估 25%，判定「${postEval.verdict}」。`,
+    headlineEn: `True margin ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)} (${formatCentsBig(postEval.netProfitCents, true)}) breaches 12% floor with -25% effort gap -> Reject.`,
+    steps,
+    gateSummary: summarizeGates(steps),
+    evidence,
+    dealInput: deal,
+    evaluated: postEval,
+  }
+}
+
+function buildSaasScenario(): V7Scenario {
+  const wf = WORKFLOW_TRADE_EPC as unknown as MultiRoleWorkflowSpec
+  const exMap = EXAMPLES_BY_ARCHETYPE as unknown as Readonly<Record<string, { sampleDeal: DealAnalyzeInput }>>
+  const deal = exMap['recurring-saas'].sampleDeal
+  const postEval = evaluateDealEconomics(deal)
+
+  const optimisticInput: DealAnalyzeInput = JSON.parse(JSON.stringify(deal)) as DealAnalyzeInput
+  if (optimisticInput.recurringSaas) {
+    ;(optimisticInput.recurringSaas as { renewalLocked: boolean }).renewalLocked = true
+  }
+  const optimisticEval = evaluateDealEconomics(optimisticInput)
+
+  const evidence: V7EvidenceItem[] = [
+    {
+      id: 'ev-saas-lock',
+      file: '原始资料/鲜果优选-300门店SaaS报价沟通纪要.md',
+      locator: '续约锁定期条款',
+      excerpt: '法务复核合同草案确认客户要求一年一签且随时可不续约（无 3 年不可撤销锁约）。',
+      excerptEn: 'Legal confirmed client insists on annual renewal with no 3-year irrevocable lock-in.',
+      verified: true,
+      docKey: '原始资料/鲜果优选-300门店SaaS报价沟通纪要.md',
+      highlightText: '客户要求一年一签且随时可不续约（无 3 年不可撤销锁约）',
+    },
+  ]
+
+  const steps: V7AuditStep[] = [
+    {
+      stepId: 'saas-lock-check',
+      roleId: 'saas-auditor',
+      titleZh: '多年锁约与前置实施费核验',
+      titleEn: 'Multi-Year Lock & Onboarding Audit',
+      kind: 'llm-subagent',
+      wave: 0,
+      status: 'degraded',
+      attempts: 1,
+      evidenceScopes: ['原始资料', '报价'],
+      evidenceIds: ['ev-saas-lock'],
+      outputSummaryZh: '销售按 3 年合计吹账面盈利，但原件明确为「一年一签无锁约」，前置上线与获客成本 100 万仅收 10 万实施费。',
+      outputSummaryEn: 'Draft allows exit after Year 1; ¥1M upfront delivery+CAC is covered by only ¥100k onboarding fee.',
+      checks: [
+        {
+          id: 'saas-c1',
+          phase: 'exit',
+          labelZh: '3 年不可撤销锁约原件核验',
+          labelEn: '3-year irrevocable renewal lock verification',
+          lockLevel: 'invariant',
+          action: 'downgrade-unverified',
+          detailZh: '无不可撤销锁约原件，严禁拿第 2–3 年未锁收入充抵首年亏损',
+          detailEn: 'No irrevocable lock; Year 2–3 revenue excluded from locked floor',
+        },
+      ],
+    },
+    {
+      stepId: 'saas-formula-judge',
+      roleId: 'host-economics-gate',
+      titleZh: '回本周期与实锁净利核算（纯公式）',
+      titleEn: 'Payback & Locked Profit Formula Judge',
+      kind: 'host-deterministic',
+      wave: 1,
+      status: 'completed',
+      attempts: 1,
+      evidenceScopes: ['公司财务口径', '纯公式引擎'],
+      evidenceIds: ['ev-saas-lock'],
+      outputSummaryZh: `按实锁首年核算净利 ${formatWanFromCents(postEval.netProfitCents)}（直接倒亏），较未锁 3 年账面虚高差额达 ${formatWanFromCents(optimisticEval.netProfitCents - postEval.netProfitCents)}，终裁「${postEval.verdict}」。`,
+      outputSummaryEn: `Locked Year-1 net profit is ${formatCentsBig(postEval.netProfitCents, true)} (loss) -> ${postEval.verdict}.`,
+      checks: [
+        {
+          id: 'saas-c2',
+          phase: 'exit',
+          labelZh: '静态回本上限与实锁毛利底线校验',
+          labelEn: 'Static payback ceiling & locked margin floor',
+          lockLevel: 'invariant',
+          action: 'pass',
+          detailZh: `触发 ${postEval.clauses.length} 条必谈条款（须签死多年锁约或补收一次性实施费）`,
+          detailEn: `Triggered ${postEval.clauses.length} mandatory clauses (lock term or charge onboarding fee)`,
+        },
+      ],
+    },
+  ]
+
+  return {
+    id: 'saas-300-stores',
+    group: 'core-6',
+    flowMode: 'v1-light',
+    tabTitleZh: '鲜果优选 300 门店 SaaS',
+    tabTitleEn: 'FreshMart 300-Store SaaS',
+    tabTagZh: '未锁续约 · 倒亏',
+    tabTagEn: 'Unlocked · Year-1 Loss',
+    tabTone: 'danger',
+    bossPromptZh: '鲜果优选 300 门店 SaaS（DEAL-SAAS-308）打 7 折签三年意向，一年一签到底能不能接？',
+    bossPromptEn: 'Can we take FreshMart 300-store SaaS (DEAL-SAAS-308) at 30% off with annual opt-out?',
+    butlerIntroZh: '已按「03 订阅 / 续费 / 托管运维」规程完成锁约核验与回本测算：一年一签无法锁定第 2–3 年续费，首年实锁直接亏损：',
+    butlerIntroEn: 'Completed 03 Subscription/SaaS audit: annual opt-out removes Years 2–3 from locked floor, producing an immediate Year-1 loss:',
+    workflow: wf,
+    workflowTitleZh: '订阅续约锁定期与回本周期核查',
+    workflowTitleEn: 'Subscription Lock-In & Payback Audit',
+    dealId: deal.dealId,
+    dealTitleZh: deal.title,
+    dealTitleEn: 'Retail Chain 300-Store Smart Inspection SaaS',
+    customerZh: deal.customer,
+    customerEn: 'FreshMart Retail Group',
+    archetypeId: 'recurring-saas',
+    archetypeZh: '订阅 / 续费 / 托管运维',
+    archetypeEn: 'Subscription & Managed Service',
+    asOf: deal.asOf,
+    runStatus: 'degraded',
+    verdict: postEval.verdict,
+    humanApprovalNeeded: false,
+    headlineZh: `未签 3 年不可撤销锁约，按首年实锁直接亏损 ${formatWanFromCents(postEval.netProfitCents)}（账面 3 年虚高 ${formatWanFromCents(optimisticEval.netProfitCents)}），判定「${postEval.verdict}」。`,
+    headlineEn: `No 3-year lock flips profit from ${formatCentsBig(optimisticEval.netProfitCents, true)} down to ${formatCentsBig(postEval.netProfitCents, true)} -> Reject.`,
+    auditDelta: {
+      preLabelZh: '按 3 年未锁意向合计（未扣断约风险）',
+      preLabelEn: 'Unverified 3-Year Nominal Projection',
+      preNetProfitCents: optimisticEval.netProfitCents,
+      prePrimaryBps: null,
+      preVerdict: optimisticEval.verdict,
+      postNetProfitCents: postEval.netProfitCents,
+      postPrimaryBps: null,
+      postVerdict: postEval.verdict,
+      preventedCents: optimisticEval.netProfitCents - postEval.netProfitCents,
+      flippedCount: 1,
+      summaryZh: '原件为一年一签，严禁拿未锁的未来续费补贴首年 100 万前置上线与获客投入',
+      summaryEn: 'Annual opt-out prohibits counting unguaranteed Years 2–3 against ¥1M upfront cost',
+    },
+    steps,
+    gateSummary: summarizeGates(steps),
+    evidence,
+    dealInput: deal,
+    evaluated: postEval,
+  }
+}
+
+function buildTmScenario(): V7Scenario {
+  const wf = WORKFLOW_TRADE_EPC as unknown as MultiRoleWorkflowSpec
+  const exMap = EXAMPLES_BY_ARCHETYPE as unknown as Readonly<Record<string, { sampleDeal: DealAnalyzeInput }>>
+  const deal = exMap['time-material'].sampleDeal
+  const postEval = evaluateDealEconomics(deal)
+
+  const evidence: V7EvidenceItem[] = [
+    {
+      id: 'ev-tm-cap',
+      file: '原始资料/江南城商行-驻场服务框架草案.md',
+      locator: '第 8 条 · 加班与结算',
+      excerpt: '草案第 8 条写明「项目冲刺期加班不另计费且总价封顶」，且工时单按季审批，实际回款周期约 105 天。',
+      excerptEn: 'Draft Clause 8 states sprint overtime is unpaid with a hard fee cap, plus 105-day quarterly billing.',
+      verified: true,
+      docKey: '原始资料/江南城商行-驻场服务框架草案.md',
+      highlightText: '项目冲刺期加班不另计费且总价封顶',
+    },
+  ]
+
+  const steps: V7AuditStep[] = [
+    {
+      stepId: 'tm-clause-check',
+      roleId: 'tm-auditor',
+      titleZh: '人月费率、免费封顶与空窗损耗核查',
+      titleEn: 'T&M Rate, Free-Cap & Idle Leakage Check',
+      kind: 'llm-subagent',
+      wave: 0,
+      status: 'degraded',
+      attempts: 1,
+      evidenceScopes: ['原始资料', '报价'],
+      evidenceIds: ['ev-tm-cap'],
+      outputSummaryZh: '框架草案含「免费加班 + 总价封顶」不对等条款，叠加 12% 替补空窗损耗与 105 天结算账期。',
+      outputSummaryEn: 'Draft imposes unpaid overtime cap alongside 12% idle leakage and 105-day billing delay.',
+      checks: [
+        {
+          id: 'tm-c1',
+          phase: 'exit',
+          labelZh: '免费加班与总价封顶红线核验',
+          labelEn: 'Free overtime & fee cap red-line check',
+          lockLevel: 'invariant',
+          action: 'downgrade-unverified',
+          detailZh: '第 8 条明确存在不对等封顶条款，已触发必谈取消封顶红线',
+          detailEn: 'Clause 8 confirmed unpaid overtime cap -> mandatory blocker triggered',
+        },
+      ],
+    },
+    {
+      stepId: 'tm-formula-judge',
+      roleId: 'host-economics-gate',
+      titleZh: '人月净毛利率核算（纯公式）',
+      titleEn: 'T&M Net Margin Formula Judge',
+      kind: 'host-deterministic',
+      wave: 1,
+      status: 'completed',
+      attempts: 1,
+      evidenceScopes: ['公司财务口径', '纯公式引擎'],
+      evidenceIds: ['ev-tm-cap'],
+      outputSummaryZh: `计入 9 折、12% 空窗损耗与 105 天资金占用后，实算净利 ${formatWanFromCents(postEval.netProfitCents)}（人月毛利率 ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}，跌破 20% 底线），终裁「${postEval.verdict}」。`,
+      outputSummaryEn: `T&M margin ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)} breaches 20% floor -> ${postEval.verdict}.`,
+      checks: [
+        {
+          id: 'tm-c2',
+          phase: 'exit',
+          labelZh: '人月收支守恒与 3 条红线条款校验',
+          labelEn: 'T&M accounting conservation & 3 clause checks',
+          lockLevel: 'invariant',
+          action: 'pass',
+          detailZh: `触发 ${postEval.clauses.length} 条必谈条款（取消免费封顶 + 按月确权结算）`,
+          detailEn: `Triggered ${postEval.clauses.length} mandatory clauses (remove cap + monthly sign-off)`,
+        },
+      ],
+    },
+  ]
+
+  return {
+    id: 'tm-bank-staffing',
+    group: 'core-6',
+    flowMode: 'v1-light',
+    tabTitleZh: '江南城商行 12 人驻场',
+    tabTitleEn: 'Jiangnan Bank 12-Seat T&M',
+    tabTagZh: '免费封顶 · 破底线',
+    tabTagEn: 'Free Cap · Below Floor',
+    tabTone: 'danger',
+    bossPromptZh: '江南城商行 12 人数据中台驻场（DEAL-TM-412）给 9 折还要求免费加班封顶，这单按人月规矩算划算吗？',
+    bossPromptEn: 'Check Jiangnan Bank 12-person staffing deal (DEAL-TM-412) with 10% discount and unpaid overtime cap.',
+    butlerIntroZh: '已按「04 按人月 / 驻场服务」专属口径核对框架草案与人月账本：计入 12% 替补空窗损耗与 105 天结算周期后已跌破 20% 毛利底线：',
+    butlerIntroEn: 'Completed 04 Time & Materials audit: 12% idle leakage and 105-day billing push margin below the 20% floor:',
+    workflow: wf,
+    workflowTitleZh: '按人月驻场费率、空窗与封顶条款核查',
+    workflowTitleEn: 'Time & Materials Rate, Idle & Cap Audit',
+    dealId: deal.dealId,
+    dealTitleZh: deal.title,
+    dealTitleEn: 'City Bank Data Platform 12-Person T&M Staffing',
+    customerZh: deal.customer,
+    customerEn: 'Jiangnan City Commercial Bank',
+    archetypeId: 'time-material',
+    archetypeZh: '按人月 / 驻场服务',
+    archetypeEn: 'Time & Material Staffing',
+    asOf: deal.asOf,
+    runStatus: 'degraded',
+    verdict: postEval.verdict,
+    humanApprovalNeeded: false,
+    headlineZh: `计入 12% 空窗与 105 天账期后毛利率仅 ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)}（净利 ${formatWanFromCents(postEval.netProfitCents)}），叠加免费加班封顶红线，判定「${postEval.verdict}」。`,
+    headlineEn: `Net margin ${formatBpsBig(primaryBpsOf(postEval) ?? 0n)} (${formatCentsBig(postEval.netProfitCents, true)}) breaches 20% floor + free-cap blocker -> Reject.`,
+    steps,
+    gateSummary: summarizeGates(steps),
+    evidence,
+    dealInput: deal,
+    evaluated: postEval,
+  }
+}
+
+export function buildAllV7Scenarios(): readonly V7Scenario[] {
+  const comp = { ...buildCompositeFlipScenario(), group: 'core-6' as const, flowMode: 'v2-multi' as const }
+  const epc = { ...buildEpcRebateEscalateScenario(), group: 'core-6' as const, flowMode: 'v2-multi' as const }
+  const mfg = buildOemMfgScenario()
+  const fixed = buildFixedDeliveryScenario()
+  const saas = buildSaasScenario()
+  const tm = buildTmScenario()
+  const clean = { ...buildCleanAcceptScenario(), group: 'edge' as const, flowMode: 'v2-multi' as const }
+  const clarify = { ...buildMissingClarifyScenario(), group: 'edge' as const, flowMode: 'v2-multi' as const }
+  const skip = { ...buildBranchSkipScenario(), group: 'edge' as const, flowMode: 'v2-multi' as const }
+  return [comp, epc, mfg, fixed, saas, tm, clean, clarify, skip]
 }
 
 export interface V7ArchetypeCustomState {

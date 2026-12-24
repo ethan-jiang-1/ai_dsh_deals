@@ -85,6 +85,135 @@ html, body {
   padding: 9px 16px;
   background: var(--dbt-surface);
   border-bottom: 1px solid var(--dbt-line);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+/* Physically distinct Studio Mode header — impossible to confuse with Run Mode! */
+.v7-app[data-mode="studio"] .v7-topbar {
+  background: #0f172a;
+  color: #f8fafc;
+  border-bottom-color: #1e293b;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-brand-sub {
+  color: #94a3b8;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: #60a5fa;
+  color: #fff;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-btn-return {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #fff;
+}
+.v7-app[data-mode="studio"] .v7-topbar .v7-btn-return:hover {
+  background: #1d4ed8;
+  color: #fff;
+}
+.v7-studio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(96, 165, 250, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.38);
+  color: #bfdbfe;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Quiet bottom-left door in Front Desk (mirrors real DSH sidebar.footer.action) */
+.v7-studio-door {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dbt-line-soft);
+}
+.v7-door-btn {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--dbt-line);
+  background: var(--dbt-raised);
+  color: var(--dbt-ink);
+  border-radius: 11px;
+  padding: 10px 11px;
+  cursor: pointer;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.v7-door-btn:hover {
+  border-color: var(--dbt-brand);
+  background: var(--dbt-brand-soft);
+}
+.v7-door-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.v7-door-sub {
+  font-size: 11px;
+  color: var(--dbt-muted);
+  line-height: 1.4;
+}
+.v7-ro-foot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dbt-subtle);
+  padding: 0 3px;
+}
+.v7-group-toggle {
+  width: 100%;
+  border: 1px dashed var(--dbt-line);
+  background: transparent;
+  color: var(--dbt-muted);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.v7-group-toggle:hover {
+  border-color: var(--dbt-brand);
+  color: var(--dbt-brand);
+}
+.v7-rule-link {
+  border: none;
+  background: transparent;
+  color: var(--dbt-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.v7-rule-link:hover {
+  background: var(--dbt-layer2);
+  color: var(--dbt-brand);
 }
 .v7-brand {
   display: flex;
