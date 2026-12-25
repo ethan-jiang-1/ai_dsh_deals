@@ -281,8 +281,15 @@ export function apply(ctx: any) {
           const dryRes = await auditTool.execute(
             { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run' },
             { agent: agentHandle.agent, signal: new AbortController().signal },
-          ) as { readonly ok?: boolean; readonly dryRun?: { readonly waves?: readonly unknown[] } } | null
-          auditDryRunOk = dryRes?.ok === true && Array.isArray(dryRes?.dryRun?.waves) && dryRes.dryRun.waves.length === 3
+          ) as { readonly ok?: boolean; readonly dryRun?: { readonly waves?: readonly unknown[]; readonly valid?: boolean; readonly predictedAction?: string } } | null
+          // No dealInput means the entry gate's required-fields now correctly answers clarify for wave 1
+          // (BUG-378 fail-closed); the dry-run itself is healthy when it is valid with at least one planned wave.
+          auditDryRunOk = dryRes?.ok === true
+            && dryRes.dryRun?.valid === true
+            && Array.isArray(dryRes.dryRun.waves)
+            && dryRes.dryRun.waves.length >= 1
+            && (dryRes.dryRun.predictedAction === 'clarify' || dryRes.dryRun.predictedAction === 'ready'
+              || dryRes.dryRun.predictedAction === 'approval-required')
         }
         let guardSubagentChecks = false
         let rootDenyStructured = false

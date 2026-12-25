@@ -10,9 +10,10 @@
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
+| [轻盈 E2E 采纳：Story Charter 探索、断言下沉与真实面门禁](2026-12-25-lightweight-e2e-adoption.md) | Task | 待落地 | 现在做 |
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
+当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
 
 ## 最近归档
 
