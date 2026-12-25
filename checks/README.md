@@ -7,6 +7,7 @@
 | [verify.ts](verify.ts) | 仓库布局、YAML patch 真解析（devDependency `yaml`）、bundle、preset、skills 源目录/frontmatter、`.agents/skills` dev skills、根 `AGENTS.md` 行数/大小、必备子目录 `AGENTS.md`、ROADMAP 当前阶段的 `待落地` 计数、locale、依赖边界、只接受 TypeScript 源文件、新测试文件名 type 段、文档链接、Agent Notes、backlog、被跟踪文件卫生 |
 | [contract-map.ts](contract-map.ts) | 检查 [合同—测试追踪账](../docs/verification/CONTRACT-TEST-MAP.md) 的条款级 anchor、断言/未覆盖原因、边界台账证据、合同指纹；复跑命令必须解析到真实 package.json script 或存在的 `node --test` 目标；只证明账的形状，不证明语义充分性 |
 | [hygiene.ts](hygiene.ts) | 检查 `git ls-files` 里没有被强制加入的 `node_modules`/`.pnpm-store`/`runtime` 非 README/日志/凭据/生成物；非 git 目录跳过 |
+| [private-paths.ts](private-paths.ts) | TS 源里的 `/Users/<name>/`、`/home/<name>/` 等开发者 home 绝对路径；只放行 `boss`/`user`/`example`/`Shared` 合成夹具和 `/Applications` 可选 Chrome 候选；报错点名 `resolveInstalledDshPackageDir()`（`tools/dsh-install.ts`） |
 | [agent-notes.ts](agent-notes.ts) | Agent Note 生命周期、目录、头部和章节检查 |
 | [backlog.ts](backlog.ts) | backlog 形状、状态、索引链接、必修方法（含 `backlog-sweep`）与活跃 issue 索引表镜像、活跃 bug 索引只能链接活跃卡、`待落地` 的 `## 落地记录`、`已结` 的 `json issue-evidence`/`审查：`、bug 的 `修复就绪` 章节/`授权：`、`fix-evidence`、`已修` 的 `审查：`、BUG 取号 |
 | [module-specifiers.ts](module-specifiers.ts) | 基于 `typescript@5.9.3` AST 的模块说明符扫描（静态 import/export、动态 import、拼接/括号、require、`process.getBuiltinModule` 解构与 `createRequire` 别名），忽略字符串/注释假阳性 |
@@ -15,6 +16,7 @@
 | [code-invariants.ts](code-invariants.ts) | 6 条 AST 代码不变量门禁（显式 `any`、`JSON.stringify` 相等、引擎裸 `fs`、可空金额强转、不可信裸 `{}` 字典、报错直插原始参数），配只降不升棘轮 [code-invariants-ratchet.json](code-invariants-ratchet.json)、AI-Friendly 报错与三锁豁免（`--print-ratchet` 输出基线） |
 | [test-architecture.ts](test-architecture.ts) | 测试架构 3.0 单一规则源：封禁 `tests/repro` / `_backlog/repro` / `_backlog/bugs/_repro`、基于 `typescript@5.9.3` AST 校验 `knownBug('BUG-NNN')` 仅绑定活跃 bug 卡（涵盖别名、解构、重导出、类型断言、可选链、`.call`/`.apply`、动态导入与拼接静态 ID）、禁止新建 `bugfix`/`hunt`/`repro`/`vN` 批次命名测试文件（闭集白名单豁免既有历史文件） |
 | [verification-current.ts](verification-current.ts) | 当前验证记录 freshness：`docs/verification/current-verification.json` 的 `sourceDigest` 必须覆盖当前源码/测试/门禁/探针/配置/文档/notes/agent skills/_backlog 文本/.gitignore（仅排除记录自身）；记录还带可由 verify 复核的 counts（tests/pass/fail/xfail/bugs/activeBugs/notes/issues/methods/contractRows/testFiles）。`--print` 输出当前 digest |
+| [l4-evidence.ts](l4-evidence.ts) | L4 证据 freshness：对 model-visible 触发面算 `triggerDigest`，与 `docs/verification/l4-current.json` 对比；`verified` 记录必须有 8/8 pass^3、≥3 trials、零超时/error/input-required 和原始 transcript 审阅说明；`unverified` 必须写原因。`--print-digest` 输出当前 digest |
 | [gate-negative.ts](gate-negative.ts) | 在临时副本里变异 ROADMAP 计数、根 AGENTS 行数、外部 import（含模板字面量动态 import）、agent-instructions 挂载、合同账 anchor/指纹/无证据条款/不存在的 pnpm script、issue 逃逸面硬门、`check:runtime` 接线（含 `probe:dsh-contract` 与 CI fail-open），并验证遗留 JS 源文件、无 type 段测试、禁用 `tests/repro/`、新批次命名测试、归档卡残留 `knownBug()`（含表达式/常量 ID）、非归档文档死链（含引用式定义）会被拒绝（需先 `pnpm install`；启动时经 `tools/cpu-budget.ts` 幂等降优先级为 `nice 10` 并对 `node --test` 施加并发上限）；backlog/notes 反例在 `tests/checks/` 用合成夹具 |
 
 入口来自根 `package.json`：`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`；日常完整本地门禁用 `pnpm check`（typecheck + test + verify + gate-negative）。首次运行先 `pnpm install` 取 TypeScript、YAML 与 React/ReactDOM 依赖。本目录只做静态/源目录检查，不跑安装后的真实 harness；真实 preset/skill/工具发现由 [`pnpm probe:harness`](../probes/README.md) 负责，页面渲染由 [`pnpm probe:page`](../probes/README.md) 负责。
@@ -91,6 +93,30 @@
 - **Bad inputs：** 文件缺失、JSON 畸形、schema 不足 2、非 `pnpm check:full`、`exit` 非 0、`verifiedAt` 非日期、digest 非 64 位十六进制、digest 与当前 code/tests/tools/checks/probes/benchmarks/config/docs/notes/.agents/_backlog 文本/.gitignore 不一致（记录自身除外）；counts 缺字段、tests ≠ pass+fail、exit=0 但 fail>0、tests 小于当前 `tests/*.test.ts` 数、activeBugs/notes/issues/bugs/methods/contractRows/testFiles/xfail 与当前实测不一致。
 - **Legacy exit：** 无；历史 `VERIFICATION.md` 段落不参与 freshness，活跃区只认这一份机器可读记录。
 - **Proof：** `tests/checks/verification-current.contract.test.ts`（改源码、README、污染 counts 后拒绝旧记录）；`gate-negative` 的 digest 变异；`pnpm verification:digest` 为更新入口。`tests/pass/fail/gateNegative` 仍由执行者报告的 run summary 提供，gate 只核对内部一致性与可重算的 counts。
+
+### 本机绝对路径门（2026-12-25）
+
+- **Authority：** `checks/private-paths.ts`；owner 是 `checks/verify.ts` 的 `verifyPrivateHostPaths(ROOT)`。
+- **Readers：** `pnpm verify`、`tests/checks/private-paths.contract.test.ts`、`gate-negative`。
+- **Bad inputs：** TS 源中的 `/Users/<real-name>/`、`/home/<real-name>/` 或 Windows 用户目录；放行 `boss`/`user`/`example`/`Shared` 合成夹具、`/tmp` 与 `/Applications` Chrome 候选。报错点名 `resolveInstalledDshPackageDir()`（`tools/dsh-install.ts`）。
+- **Legacy exit：** 无；历史 `/Users/bowhead` 引用已清除，合成 `/Users/boss` 保留为夹具。
+- **Proof：** `tests/checks/private-paths.contract.test.ts` 的拒绝/放行/当前仓库三例；`gate-negative` 的私路变异。
+
+### 棘轮必须收紧到实际值（2026-12-25）
+
+- **Authority：** `checks/code-invariants.ts` 的 `no-new-explicit-any` 上限比较；`checks/code-invariants-ratchet.json` 是唯一基线。
+- **Readers：** `pnpm verify`、`node checks/code-invariants.ts`、`tests/checks/code-invariants.contract.test.ts`。
+- **Bad inputs：** `actual > cap` 仍拒绝；`actual < cap` 也算 stale（必须运行 `node checks/code-invariants.ts --print-ratchet` 提交收紧后的基线）；零容忍规则保留非空棘轮仍拒绝。
+- **Legacy exit：** 无；本次把 2 个空位（`gate-negative.ts` 37→36、`build-dist.ts` 13→12）收紧，总数 1124→1122。
+- **Proof：** `tests/checks/code-invariants.contract.test.ts` 新增 stale 反例；`gate-negative` 的新增 any 变异仍红。
+
+### L4 证据 freshness 门（2026-12-25）
+
+- **Authority：** `checks/l4-evidence.ts`；触发面 owner 是 `computeL4TriggerDigest()`；记录 owner 是 `docs/verification/l4-current.json`。
+- **Readers：** `pnpm verify`、`pnpm l4:digest`、`pnpm l4:evidence`、`tests/checks/l4-evidence.contract.test.ts`。
+- **Bad inputs：** 缺记录；`triggerDigest` 与当前 preset/archetypes/src/tools/guard-policy/L4 探针不一致；`status: verified` 但没有 8/8 pass^3、trials<3、超时/error/input-required，或缺 `rawTranscriptAudit`；`status: unverified` 没有 `unverifiedReason`。`unverified` 是显式 U，不伪装成 green。
+- **Legacy exit：** 无；2026-12-23 的旧 pass^2 不得冒充当前证据。
+- **Proof：** `tests/checks/l4-evidence.contract.test.ts` 的缺记录、digest 漂移、部分 pass、trials<3、unverified 反例；当前记录为 `unverified`（无模型凭据）。
 
 ## 判据形状（2026-12-23 防逃逸 4.0 Wave 1）
 

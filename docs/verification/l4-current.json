@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "status": "unverified",
+  "verifiedAt": "2026-12-25",
+  "triggerDigest": "4cdd09dab2286df77398797226d455b9d09ec41b8fd3157e1640259e0e8964c0",
+  "unverifiedReason": "No model credential found in ~/.dsh or environment; live L4 cannot run here. 2026-12-23 pass^2 is historical only and does not cover the current trigger digest."
+}

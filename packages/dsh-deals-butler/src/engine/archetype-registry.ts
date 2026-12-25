@@ -31,6 +31,7 @@ import {
 } from './declarative-eval.ts'
 import {
   DEAL_ARCHETYPE_IDS,
+  evaluateDealEconomics,
   type DealAnalyzeInput,
   type DealArchetypeId,
   type DealBlueprintOverlay,
@@ -103,6 +104,7 @@ export interface DealsArchetypeRegistry {
   list(): readonly RegisteredCompanionSummary[]
   getWarnings(): readonly string[]
   getKernel(archetypeId: DealArchetypeId): { readonly registrationId: string; readonly kernel: CustomDealKernel } | undefined
+  evaluateBaseDeal(input: DealAnalyzeInput, patch: DealLeverPatch, overlay?: DealBlueprintOverlay): DealEvaluationResult
   getSignatureDigest(): string
   getSnapshot(): Layer2RegistrySnapshot
   subscribe(listener: () => void): () => void
@@ -911,6 +913,9 @@ export function createArchetypeRegistry(options: { readonly onWarn?: (message: s
     },
     getKernel(archetypeId: DealArchetypeId) {
       return getActiveKernels().get(archetypeId)
+    },
+    evaluateBaseDeal(input: DealAnalyzeInput, patch: DealLeverPatch, overlay?: DealBlueprintOverlay) {
+      return evaluateDealEconomics(input, patch, overlay)
     },
     getSignatureDigest(): string {
       if (entries.size === 0) return ''

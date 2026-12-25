@@ -143,7 +143,7 @@ test('P1-4: ledgerSignature uses content digest so uninstalling a Layer 2 bundle
   }
 })
 
-test('P1-5: companion template kernel applies patch, clamps cashGapDays >= 0, matches directCost basis, and emits uncreditedInVatCents', () => {
+test('P1-5: companion template kernel applies patch, clamps cashGapDays >= 0, and matches directCost basis', () => {
   const registry = createArchetypeRegistry()
   applyCompanion({ dealsArchetypes: registry })
   const kernel = registry.getKernel('trade-epc')?.kernel
@@ -160,7 +160,6 @@ test('P1-5: companion template kernel applies patch, clamps cashGapDays >= 0, ma
   }
   const flippedOut = kernel(flippedDays, {}, undefined)
   assert.equal(flippedOut.tradeEpc?.cashTrapDays, 0)
-  assert.equal(typeof (flippedOut.tradeEpc as { uncreditedInVatCents?: unknown } | undefined)?.uncreditedInVatCents, 'bigint')
 
   const directAdjOverlay = {
     costAdjusters: [{ id: 'dc-adj', label: '测试加项', kind: 'cost' as const, basis: 'directCost' as const, rateBps: 1000, enabled: true, origin: 'company-config' as const }],
@@ -168,6 +167,30 @@ test('P1-5: companion template kernel applies patch, clamps cashGapDays >= 0, ma
   const compAdj = kernel(ex, {}, directAdjOverlay).breakdown.find((b) => b.key === 'adj:dc-adj')?.amountCents
   const coreAdj = evaluateDealEconomics(ex, {}, directAdjOverlay).breakdown.find((b) => b.key === 'adj:dc-adj')?.amountCents
   assert.equal(compAdj, coreAdj)
+})
+
+test('companion trade-epc kernel delegates to the host base evaluator instead of copying arithmetic', () => {
+  const ex = loadLayer0ExampleDeals('trade-epc')[0].sampleDeal as DealAnalyzeInput
+  const sentinel = evaluateDealEconomics(ex)
+  let captured: { kernels?: Record<string, (input: DealAnalyzeInput, patch: Record<string, number>, overlay?: unknown) => DealEvaluationResult> } | undefined
+  const calls: string[] = []
+  const fake = {
+    dealsArchetypes: {
+      evaluateBaseDeal(input: DealAnalyzeInput) {
+        calls.push(input.dealId)
+        return sentinel
+      },
+      register(registration: typeof captured) {
+        captured = registration
+        return () => {}
+      },
+    },
+  }
+  applyCompanion(fake as unknown as Parameters<typeof applyCompanion>[0])
+  const kernel = captured?.kernels?.['trade-epc']
+  assert.ok(kernel, 'companion must register its trade-epc kernel')
+  assert.equal(kernel(ex, {}, undefined), sentinel)
+  assert.deepEqual(calls, [ex.dealId])
 })
 
 test('P2-9 / P2-11 / P2-13: Layer 2 quote source message, BiDi rejection, and strict L4 tool-call routing', async () => {

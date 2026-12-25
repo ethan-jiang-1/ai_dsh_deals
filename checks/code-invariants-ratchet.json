@@ -5,7 +5,7 @@
       "checks/agent-notes.ts": 11,
       "checks/backlog.ts": 65,
       "checks/contract-map.ts": 28,
-      "checks/gate-negative.ts": 37,
+      "checks/gate-negative.ts": 36,
       "checks/hygiene.ts": 1,
       "checks/verify.ts": 27,
       "packages/dsh-deals-butler/src/client/cockpit-dock.ts": 81,
@@ -49,7 +49,7 @@
       "packages/dsh-deals-butler/src/engine/values.ts": 2,
       "packages/dsh-deals-butler/src/engine/xlsx.ts": 38,
       "tools/bugs.ts": 29,
-      "tools/build-dist.ts": 13,
+      "tools/build-dist.ts": 12,
       "tools/harness.ts": 5,
       "tools/metrics.ts": 9,
       "tools/test-telemetry-reporter.ts": 1

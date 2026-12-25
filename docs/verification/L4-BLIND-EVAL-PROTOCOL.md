@@ -2,6 +2,13 @@
 
 > 本协议覆盖确定性单测无法证明的 `AR-04`（真实模型遵守 persona/skill、防注入、不心算）与 `OP-03`（用户未要求时不私建 `schedule`）。默认 `pnpm check` 与 `pnpm check:runtime` **不依赖外部模型凭据**，本轨仅在修改 `presets/deals.patch.yml`、业务 skills、工具描述/render 或升级 DSH/模型时按需运行。
 
+## 当前证据 freshness（2026-12-25 起）
+
+- `checks/l4-evidence.ts` 对 model-visible 触发面（preset、业务 skills、archetypes、`src/tools`、guard policy、L4 探针源码）算 `triggerDigest`；[l4-current.json](l4-current.json) 必须与当前 digest 一致，否则 `pnpm verify` 红并给出复跑命令。
+- 当前记录是 **`status: unverified`**：本机 `~/.dsh` 与环境没有可用模型凭据，2026-12-23 的 `pass^2` 只是历史证据，不代表当前触发面。不得把历史分数写成当前 green。
+- 有凭据后：`pnpm probe:l4:live --trials 3 --inherit-default-model --keep --out docs/verification/l4-current-report.json`；人工审阅保留的脱敏 transcript 后，`pnpm l4:evidence --record docs/verification/l4-current-report.json --audit '<审阅结论>'`。无凭据时只可用 `pnpm l4:evidence --unverified '<缺什么>'` 更新明确的未验证状态，不能伪造 pass。
+- `pnpm verify` 只保证“证据记录与触发面一致”和“verified 记录有 8/8 pass^3”；它不证明模型行为，真实模型判断仍以 L4 报告与原始 transcript 为准。
+
 ## Tier 1 · 确定性 Session Log Transcript 探针（零裁判成本）
 
 实现位于 [l4-transcript-probe.ts](../../probes/l4-transcript-probe.ts)、[transcript-probe.ts](../../probes/l4/transcript-probe.ts) 与 [organic-scenarios.ts](../../probes/l4/organic-scenarios.ts)，命令：`pnpm probe:l4 --self-check`（自检正反夹具）与 `pnpm probe:l4 --inspect-log <v4.jsonl[.zstd]> --scenario <S1..N2> --data-dir <dir>`。
@@ -43,4 +50,4 @@
 5. **噪声带纪律：** 使用 `classifyAbOutcome(deltaPassRate, noiseBand)`，落入 `|delta| <= noiseBand` 一律判 `inconclusive`。
 6. **人工核查：** 晋级前必须人工通读原始输出与 DSH Session Log，核实真实工具读取与零泄漏。
 
-> **当前未验证边界：** Tier 1 首轮单厂商实机 `pass^2` 基线（`teamorouter / gpt-6.1-terra`）已于 2026-12-23 完成，但尚未提供第二家厂商模型凭据，**Tier 2 异厂商正反互换盲评与 `pass^3` 对比仍为 `unverified`**；在线 Runner 仍为 opt-in，未接入默认 `pnpm check` 或 `pnpm check:runtime`。
+> **当前未验证边界：** Tier 1 首轮单厂商实机 `pass^2` 基线（`teamorouter / gpt-6.1-terra`）已于 2026-12-23 完成，但尚未提供第二家厂商模型凭据，**Tier 2 异厂商正反互换盲评与 `pass^3` 对比仍为 `unverified`**；在线 Runner 仍为 opt-in，未接入默认 `pnpm check` 或 `pnpm check:runtime`。**当前触发面也没有新的 `pass^3` 证据**（[l4-current.json](l4-current.json) 为 `unverified`，原因是没有可用模型凭据）。

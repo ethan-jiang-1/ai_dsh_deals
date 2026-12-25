@@ -102,3 +102,20 @@ test('BUG-310: tracked hygiene rejects credentials yaml, inherited model patch, 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('tracked hygiene allows only the synthetic deals-workspace for CSV/XLSX data files', () => {
+  const root = repoWith([
+    'deals-workspace/生意管家/销售/商机表.csv',
+    'tests/fixtures/真实客户名单.csv',
+    'notes/secret-ledger.xlsx',
+  ])
+  try {
+    const result = verifyTrackedHygiene({ root })
+    assert.equal(result.problems.length, 2)
+    assert.ok(result.problems.some((line) => line.startsWith('tests/fixtures/真实客户名单.csv:')))
+    assert.ok(result.problems.some((line) => line.startsWith('notes/secret-ledger.xlsx:')))
+    assert.equal(result.problems.some((line) => line.startsWith('deals-workspace/')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -749,10 +749,18 @@ export function verifyCodeInvariants(
         continue
       }
       const actualMap = byFile[ruleId]
-      for (const [file, actual] of Object.entries(actualMap)) {
-        const limit = Object.hasOwn(ceilings, file) ? ceilings[file] : 0
+      for (const [file, limit] of Object.entries(ceilings)) {
+        const actual = actualMap[file] ?? 0
         if (actual > limit) {
           problems.push(`${file}: [${ruleId}] 违规数 ${actual} 超过棘轮上限 ${limit} — ${RULE_GUIDANCE[ruleId]}`)
+        } else if (actual < limit) {
+          problems.push(`${file}: [${ruleId}] 棘轮 stale：实际 ${actual} < 上限 ${limit} — 运行 node checks/code-invariants.ts --print-ratchet 并提交收紧后的基线`)
+        }
+      }
+      for (const [file, actual] of Object.entries(actualMap)) {
+        if (Object.hasOwn(ceilings, file)) continue
+        if (actual > 0) {
+          problems.push(`${file}: [${ruleId}] 违规数 ${actual} 超过棘轮上限 0 — ${RULE_GUIDANCE[ruleId]}`)
         }
       }
     }

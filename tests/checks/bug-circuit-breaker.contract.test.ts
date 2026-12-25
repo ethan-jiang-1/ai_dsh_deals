@@ -185,6 +185,57 @@ test('bugStats reports byMistakeClass, byLeverageLayer, circuitBreakerTriggered,
   }
 })
 
+test('verifyBacklog hard-fails a repeated mistakeClass that stays L3 without premiseFalsified', () => {
+  const root = makeBacklogRoot()
+  try {
+    const guardPath = 'guard.ts'
+    writeFileSync(join(root, guardPath), 'export const ok = true\n')
+    const baseEvidence = {
+      changes: [guardPath],
+      red: { command: 'test', exit: 1 },
+      green: { command: 'test', exit: 0 },
+      guard: { path: guardPath },
+      mistakeClass: 'regex-ast-bypass',
+      leverageLayer: 'L3',
+      whyHigherLayerFailed: '运行时正则/分支行为；没有集中门禁可直接捕获',
+    }
+    writeFileSync(
+      join(root, '_backlog/_archived/fixed_bugs/BUG-901-first.md'),
+      bugCardText({ opened: '2026-12-23', status: '已修', fixEvidence: baseEvidence }),
+    )
+    writeFileSync(
+      join(root, '_backlog/_archived/fixed_bugs/BUG-902-second.md'),
+      bugCardText({ opened: '2026-12-23', status: '已修', fixEvidence: baseEvidence }).replaceAll('BUG-901', 'BUG-902'),
+    )
+    let result = verifyBacklog({ root })
+    assert.ok(
+      result.problems.some((p: string) => p.includes('二次熔断') && p.includes('premiseFalsified')),
+      JSON.stringify(result.problems),
+    )
+
+    writeFileSync(
+      join(root, '_backlog/_archived/fixed_bugs/BUG-902-second.md'),
+      bugCardText({
+        opened: '2026-12-23',
+        status: '已修',
+        fixEvidence: {
+          ...baseEvidence,
+          leverageLayer: 'L1',
+          premiseFalsified: '该前提已被 BUG-901 证伪：正则允许漏匹配，必须改为结构解析',
+        },
+      }).replaceAll('BUG-901', 'BUG-902'),
+    )
+    result = verifyBacklog({ root })
+    assert.equal(
+      result.problems.some((p: string) => p.includes('二次熔断') || p.includes('premiseFalsified')),
+      false,
+      JSON.stringify(result.problems),
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('interrogate regression: rejects punctuation/zwsp whyHigherLayerFailed, padded mistakeClass, symlink guard escape, and shadowed 4-backtick fix-evidence', () => {
   const root = makeBacklogRoot()
   try {

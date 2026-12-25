@@ -6,5 +6,5 @@
 - `src/index.ts` 通过 `inject = ['dealsArchetypes']` 注册：
   1. 镜像 `archetypes/02-trade-epc/{economics.override.json,SKILL.override.md,workflows.override.json}`；
   2. 自定义轻流程 `archetypes/_shared/workflows/wf-companion-epc-margin-guard/`；
-  3. 经过主插件 `finalizeDealEvaluation()` 4/4 会计守恒自检的纯 `BigInt` 自定义算子（示例为独立零依赖实现）；
+  3. 经 Host `dealsArchetypes.evaluateBaseDeal()` 单一网关转发的 trade-epc 自定义算子（模板**不复制**算账代码；同口径由 Host 单一事实源负责，避免 BUG-255 → BUG-372 的复制漂移复发）；
 - 卸载或 `ctx.effect` 清理时调用返回的 disposer，干净回退到 Layer 0（+ 工作区 Layer 1 纯数据叠加）。

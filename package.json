@@ -15,6 +15,8 @@
     "notes:verify": "node checks/agent-notes.ts",
     "backlog:verify": "node checks/backlog.ts verify",
     "verification:digest": "node checks/verification-current.ts --print",
+    "l4:evidence": "node tools/l4-evidence.ts",
+    "l4:digest": "node checks/l4-evidence.ts --print-digest",
     "backlog:next-bug-id": "node checks/backlog.ts next-bug-id",
     "bug:new": "node tools/bugs.ts new",
     "bug:archive": "node tools/bugs.ts archive",

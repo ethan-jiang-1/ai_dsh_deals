@@ -12,9 +12,42 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseDocument } from 'yaml'
 import { registerTools } from '../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { MAX_CANVAS_META_BYTES } from '../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
-import { loadDshSnapshotJsonValue, loadDshToolSchemaOracle, REPO_ROOT } from './runtime-fixture.ts'
+import {
+  loadDshSnapshotJsonValue,
+  loadDshToolSchemaOracle,
+  REPO_ROOT,
+  resolveInstalledDshPackageDir,
+} from './runtime-fixture.ts'
+
+const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value: unknown) => value }
+
+function findPatchRow(value: unknown, id: string, depth = 0): Record<string, unknown> | null {
+  if (depth > 8) return null
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findPatchRow(item, id, depth + 1)
+      if (found !== null) return found
+    }
+    return null
+  }
+  if (value === null || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  if (record.id === id) return record
+  for (const child of Object.values(record)) {
+    if (child !== null && typeof child === 'object') {
+      const found = findPatchRow(child, id, depth + 1)
+      if (found !== null) return found
+    }
+  }
+  return null
+}
+
+function parsePatch(text: string): unknown {
+  return parseDocument(text, { schema: 'core', customTags: [YAML_JS_TAG] }).toJS()
+}
 
 const VALID_ARGS: Record<string, Record<string, unknown>> = {
   deals_scan: {},
@@ -64,6 +97,36 @@ async function main() {
   const schemaOracle = await loadDshToolSchemaOracle()
   if (!schemaOracle) {
     throw new Error('无法加载本机 DSH 的 dsh-tools JSON Schema 校验器；确认 dsh 已安装并在 PATH 中')
+  }
+  const dshPackageDir = resolveInstalledDshPackageDir()
+  if (!dshPackageDir) throw new Error('无法从 PATH 解析已安装的 @deepseek-ai/dsh 包目录')
+  const shippedPatch = parsePatch(readFileSync(
+    join(dshPackageDir, 'node_modules', '@deepseek-ai', 'dsh-web-app', 'cordis.patch.yml'),
+    'utf8',
+  ))
+  const shippedLocale = findPatchRow(shippedPatch, 'locale')
+  if (!shippedLocale) throw new Error('安装版 DSH web-app 未找到 locale 行')
+  const shippedConfig = shippedLocale.config
+  const shippedKeys = shippedConfig && typeof shippedConfig === 'object' && !Array.isArray(shippedConfig)
+    ? Object.keys(shippedConfig)
+    : []
+  const bundlePatch = parsePatch(readFileSync(
+    join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'cordis.patch.yml'),
+    'utf8',
+  ))
+  const bundleLocale = findPatchRow(bundlePatch, 'locale')
+  if (!bundleLocale) throw new Error('bundle cordis.patch.yml 未找到 locale 行')
+  const bundleConfig = bundleLocale.config
+  const bundleKeys = new Set(
+    bundleConfig && typeof bundleConfig === 'object' && !Array.isArray(bundleConfig)
+      ? Object.keys(bundleConfig)
+      : [],
+  )
+  for (const key of shippedKeys) {
+    assert.ok(
+      bundleKeys.has(key),
+      `locale config 是整块覆写：上游 locale.config 键 ${key} 未在 bundle cordis.patch.yml 中复述`,
+    )
   }
 
   // Self-check mutations: prove real DSH oracles reject hidden keys (BUG-092),

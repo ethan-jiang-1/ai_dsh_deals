@@ -2,7 +2,7 @@
  * Shared L2 runtime probe fixture base.
  * Zero hardcoded user paths; token output is always redacted via page-diagnostics.
  */
-import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { existsSync, mkdtempSync, realpathSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -10,6 +10,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { redactToken } from './page-diagnostics.ts'
 import { repoPnpmStoreEnv } from '../tools/pnpm-store.ts'
+import { resolveInstalledDshPackageDir } from '../tools/dsh-install.ts'
+
+export { resolveInstalledDshPackageDir } from '../tools/dsh-install.ts'
 
 export const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -27,30 +30,6 @@ export function findChromePath(): string | null {
     if (found.status === 0 && found.stdout.trim() !== '') return found.stdout.trim()
   }
   return null
-}
-
-/**
- * Resolve the installed `@deepseek-ai/dsh` package root dynamically from `PATH`
- * without hardcoding any user home directory or Node version manager path.
- */
-export function resolveInstalledDshPackageDir(): string | null {
-  try {
-    const rawBin = execFileSync('which', ['dsh'], { encoding: 'utf8' }).trim()
-    if (!rawBin) return null
-    const realBin = realpathSync(rawBin)
-    // <pkg>/lib/bin.js -> <pkg>
-    let dir = dirname(realBin)
-    for (let i = 0; i < 4; i += 1) {
-      const pkgJson = join(dir, 'package.json')
-      if (existsSync(pkgJson)) return dir
-      const parent = dirname(dir)
-      if (parent === dir) break
-      dir = parent
-    }
-    return null
-  } catch {
-    return null
-  }
 }
 
 export async function loadDshSnapshotJsonValue(): Promise<((value: unknown) => unknown) | null> {

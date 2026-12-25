@@ -1,5 +1,7 @@
 # 生意管家 bundle：Host 路由行。agent 组合在 presets/deals.patch.yml，
 # 角色技能在 presets/deals/skills/。
+# Cordis 的 config 是整块替换，不深合并；probe:dsh-contract 会核对上游
+# locale 行的每个 config 键都在这里复述。当前上游 locale.config 为空。
 - id: locale
   config:
     preference: zh

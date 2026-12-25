@@ -98,6 +98,30 @@ try {
     '未声明的外部模块',
   )
   expectFailure(
+    '测试重新引入开发者 home 的绝对 DSH 路径',
+    'tests/client/executive-cockpit-seams.client.test.ts',
+    (text: string) => `${text}\nconst privateDsh = ${JSON.stringify(['', 'Users', 'alice', '.nvm/versions/node/v24.23.0/lib/node_modules/@deepseek-ai/dsh'].join('/'))}\n`,
+    ['checks/verify.ts'],
+    'no-private-host-path',
+  )
+  expectFailure(
+    '棘轮上限高于实际值会被判 stale',
+    'checks/code-invariants-ratchet.json',
+    (text: string) => text.replace('"checks/gate-negative.ts": 36', '"checks/gate-negative.ts": 37'),
+    ['checks/verify.ts'],
+    '棘轮 stale',
+  )
+  expectFailure(
+    '重复 mistakeClass 仍落 L3 会被二次熔断门拦下',
+    '_backlog/_archived/fixed_bugs/BUG-372-companion-kernel-back-to-back-terms-bug-255-replay.md',
+    (text: string) => text.replace(
+      '"mistakeClass": "companion-kernel-bug-255-replay"',
+      '"mistakeClass": "post-adjuster-financing-fixed-point"',
+    ),
+    ['checks/verify.ts'],
+    '二次熔断',
+  )
+  expectFailure(
     'preset 启用 agent-instructions',
     'packages/dsh-deals-butler/presets/deals.patch.yml',
     (text: any) => text.replace(

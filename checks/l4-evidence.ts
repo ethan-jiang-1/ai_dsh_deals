@@ -1,0 +1,153 @@
+/**
+ * Freshness gate for the opt-in L4 real-model baseline.
+ *
+ * L4 is intentionally outside `pnpm check` because it needs a model credential.
+ * Its report must still be tied to the model-visible prompt/tool/archetype
+ * surfaces that produced it. `docs/verification/l4-current.json` records that
+ * trigger digest; a changed surface without a fresh report fails `pnpm verify`
+ * with the exact rerun command.
+ */
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { walkRepoFiles } from './shared-fs.ts'
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const RECORD_REL = 'docs/verification/l4-current.json'
+const L4_TRIGGER_PATHS = [
+  'packages/dsh-deals-butler/presets',
+  'packages/dsh-deals-butler/archetypes',
+  'packages/dsh-deals-butler/src/tools',
+  'packages/dsh-deals-butler/src/engine/guard-policy.ts',
+  'probes/l4',
+  'probes/l4-transcript-probe.ts',
+  'probes/l4-live-runner.ts',
+] as const
+
+function collectTriggerFiles(root: string): string[] {
+  const out: string[] = []
+  for (const relPath of L4_TRIGGER_PATHS) {
+    const absolute = join(root, relPath)
+    if (!existsSync(absolute)) continue
+    const stat = statSync(absolute)
+    if (stat.isFile()) {
+      out.push(relPath)
+      continue
+    }
+    if (!stat.isDirectory()) continue
+    for (const file of walkRepoFiles(root, absolute)) {
+      const rel = relative(root, file).replaceAll('\\', '/')
+      if (rel.endsWith('/AGENTS.md') || rel.endsWith('/README.md')) continue
+      out.push(rel)
+    }
+  }
+  return [...new Set(out)].sort()
+}
+
+export function computeL4TriggerDigest(root: string = REPO_ROOT): string {
+  const hash = createHash('sha256')
+  for (const rel of collectTriggerFiles(root)) {
+    hash.update(rel)
+    hash.update('\0')
+    hash.update(readFileSync(join(root, rel)))
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+export interface L4EvidenceReport {
+  readonly problems: string[]
+  readonly record: Record<string, unknown> | null
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function verifyL4Evidence(root: string = REPO_ROOT): L4EvidenceReport {
+  const problems: string[] = []
+  const recordPath = join(root, RECORD_REL)
+  if (!existsSync(recordPath)) {
+    return {
+      problems: ['缺少 docs/verification/l4-current.json；复跑 L4 后运行 pnpm l4:evidence --record <report>'],
+      record: null,
+    }
+  }
+  let record: unknown
+  try {
+    record = JSON.parse(readFileSync(recordPath, 'utf8'))
+  } catch (error) {
+    return { problems: [`${RECORD_REL} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`], record: null }
+  }
+  if (!isPlainObject(record)) return { problems: [`${RECORD_REL} 顶层必须是对象`], record: null }
+  if (record.schema !== 1) problems.push(`${RECORD_REL} 的 schema 必须是 1`)
+  if (record.status !== 'verified' && record.status !== 'unverified') {
+    problems.push(`${RECORD_REL} 的 status 必须是 verified 或 unverified`)
+  }
+  if (typeof record.verifiedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.verifiedAt)) {
+    problems.push(`${RECORD_REL} 缺少 YYYY-MM-DD verifiedAt`)
+  }
+  if (typeof record.triggerDigest !== 'string' || !/^[0-9a-f]{64}$/.test(record.triggerDigest)) {
+    problems.push(`${RECORD_REL} 缺少 64 位 triggerDigest`)
+  } else if (record.triggerDigest !== computeL4TriggerDigest(root)) {
+    problems.push(
+      `${RECORD_REL} 的 triggerDigest 与当前 model-visible 触发面不一致；复跑 pnpm probe:l4:live --trials 3 --inherit-default-model 后更新记录`,
+    )
+  }
+  if (record.status === 'unverified') {
+    if (typeof record.unverifiedReason !== 'string' || record.unverifiedReason.trim() === '') {
+      problems.push(`${RECORD_REL} 为 unverified 时必须写 unverifiedReason`)
+    }
+  } else if (record.status === 'verified') {
+    if (typeof record.report !== 'string' || record.report.trim() === '') {
+      problems.push(`${RECORD_REL} 缺少 report 相对路径`)
+    } else {
+    const reportPath = resolve(root, record.report)
+    if (!existsSync(reportPath)) {
+      problems.push(`${RECORD_REL} 的 report 不存在：${record.report}`)
+    } else {
+      try {
+        const report = JSON.parse(readFileSync(reportPath, 'utf8')) as Record<string, unknown>
+        const summary = isPlainObject(report.summary) ? report.summary : null
+        if (summary === null) {
+          problems.push(`${record.report} 缺少 summary`)
+        } else {
+          if (summary.scenarioCount !== 8) problems.push(`${record.report} 的 scenarioCount 必须是 8`)
+          if (summary.passAllKScenarios !== summary.scenarioCount) {
+            problems.push(`${record.report} 不是全场景 pass^k：${String(summary.passAllKScenarios)}/${String(summary.scenarioCount)}`)
+          }
+          if (Number(summary.timeoutCount ?? 0) !== 0) problems.push(`${record.report} 记录了 timeout`)
+          if (Number(summary.errorCount ?? 0) !== 0) problems.push(`${record.report} 记录了 error`)
+          if (Number(summary.inputRequiredCount ?? 0) !== 0) problems.push(`${record.report} 记录了 input-required`)
+        }
+        const meta = isPlainObject(report.meta) ? report.meta : null
+        if (meta === null || Number(meta.trialsPerScenario ?? 0) < 3) {
+          problems.push(`${record.report} 的 trialsPerScenario 必须 ≥ 3（pass^k 的 k 不得低于 3）`)
+        }
+      } catch (error) {
+        problems.push(`${record.report} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+  }
+    if (typeof record.rawTranscriptAudit !== 'string' || record.rawTranscriptAudit.trim() === '') {
+      problems.push(`${RECORD_REL} 缺少 rawTranscriptAudit（审过原始 transcript 的说明）`)
+    }
+  }
+  return { problems, record }
+}
+
+const invokedAsScript = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (invokedAsScript) {
+  if (process.argv.includes('--print-digest')) {
+    console.log(computeL4TriggerDigest())
+  } else {
+    const report = verifyL4Evidence()
+    if (report.problems.length > 0) {
+      for (const problem of report.problems) console.error(`✗ ${problem}`)
+      process.exitCode = 1
+    } else {
+      console.log('l4-evidence: ok')
+    }
+  }
+}

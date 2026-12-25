@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRequire } from 'node:module'
@@ -10,11 +10,14 @@ import { parse as parseYaml } from 'yaml'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { evaluateSingleQuote } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
+import { resolveInstalledDshPackageDir } from '../../tools/dsh-install.ts'
 
 const require = createRequire(import.meta.url)
 const React = require('react')
-const dshUtilPath: string = '/Users/bowhead/.nvm/versions/node/v24.23.0/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-util-workspace-path/lib/index.js'
-const { parseFileAddress } = await import(dshUtilPath) as { parseFileAddress: (addr: string) => any }
+const dshPackageDir = resolveInstalledDshPackageDir()
+if (dshPackageDir === null) throw new Error('无法从 PATH 解析已安装的 @deepseek-ai/dsh 包')
+const dshUtilPath = join(dshPackageDir, 'node_modules', '@deepseek-ai', 'dsh-util-workspace-path', 'lib', 'index.js')
+const { parseFileAddress } = await import(pathToFileURL(dshUtilPath).href) as { parseFileAddress: (addr: string) => any }
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const demoDataDir = resolve(repoRoot, 'deals-workspace/生意管家')

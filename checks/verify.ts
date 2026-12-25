@@ -14,6 +14,8 @@ import { verifyBacklog } from './backlog.ts'
 import { verifyCodeInvariants } from './code-invariants.ts'
 import { verifyContractTestMap } from './contract-map.ts'
 import { verifyTrackedHygiene } from './hygiene.ts'
+import { verifyL4Evidence } from './l4-evidence.ts'
+import { verifyPrivateHostPaths } from './private-paths.ts'
 import { moduleSpecifiers } from './module-specifiers.ts'
 import { DEFAULT_SKIPPED_DIRS, walkRepoFiles } from './shared-fs.ts'
 import { stripFencedCode } from './shared-markdown.ts'
@@ -1312,6 +1314,10 @@ const notes = verifyAgentNotes(ROOT)
 problems.push(...notes.errors)
 const hygiene = verifyTrackedHygiene({ root: ROOT })
 problems.push(...hygiene.problems)
+const privateHostPaths = verifyPrivateHostPaths(ROOT)
+problems.push(...privateHostPaths.problems)
+const l4Evidence = verifyL4Evidence(ROOT)
+problems.push(...l4Evidence.problems)
 const trace = verifyContractTestMap(ROOT)
 problems.push(...trace.problems)
 const testArch = verifyTestArchitecture(ROOT)

@@ -718,6 +718,64 @@ function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: a
   }
 }
 
+function verifyRecurrence(root: string, backlogDir: string, problem: (message: string) => void) {
+  const byClass = new Map<string, Array<{
+    readonly file: string
+    readonly bugId: string
+    readonly opened: string
+    readonly leverageLayer: unknown
+    readonly premiseFalsified: unknown
+  }>>()
+
+  for (const shelf of Object.values(SHELVES)) {
+    if (shelf.kind !== 'bug') continue
+    const dir = join(backlogDir, shelf.dir ?? '')
+    for (const name of cardNames(dir)) {
+      const file = join(dir, name)
+      const text = readText(file)
+      if (text === null) continue
+      const fm = parseFrontmatter(text)
+      if (fm.error) continue
+      const match = BUG_FILE_RE.exec(name)
+      const bugId = match ? `BUG-${match[1]}` : ''
+      const opened = fm.fields!.get('opened') ?? ''
+      const evidence = fixEvidence(text, {
+        root,
+        isArchived: shelf.dir?.startsWith('_archived/') === true,
+        bugId,
+        opened,
+      })
+      if (evidence.error || !evidence.value) continue
+      const mistakeClass = evidence.value.mistakeClass
+      if (typeof mistakeClass !== 'string' || mistakeClass.trim() === '') continue
+      const entry = {
+        file: relative(root, file).replaceAll('\\', '/'),
+        bugId,
+        opened,
+        leverageLayer: evidence.value.leverageLayer,
+        premiseFalsified: evidence.value.premiseFalsified,
+      }
+      const list = byClass.get(mistakeClass) ?? []
+      list.push(entry)
+      byClass.set(mistakeClass, list)
+    }
+  }
+
+  for (const [mistakeClass, cards] of byClass) {
+    if (cards.length < 2) continue
+    cards.sort((a, b) => a.opened.localeCompare(b.opened) || a.bugId.localeCompare(b.bugId))
+    for (const card of cards.slice(1)) {
+      const premise = typeof card.premiseFalsified === 'string'
+        ? card.premiseFalsified.replace(/[^\p{L}\p{N}]+/gu, '')
+        : ''
+      if (card.leverageLayer === 'L1' && premise.length >= 12) continue
+      problem(
+        `${card.file}: 二次熔断 mistakeClass=${mistakeClass} 已重复；第 2 次起禁止继续只落 L3 局部补丁，必须写明 premiseFalsified（≥12 个有效字符）并升维到 L1 重切`,
+      )
+    }
+  }
+}
+
 function verifyResearch(backlogDir: any, summary: any) {
   for (const [relativeDir, active] of [['research', true], ['_archived/research', false]] as const) {
     const root = join(backlogDir, relativeDir)
@@ -876,6 +934,8 @@ export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_D
     }
     indexProblems(backlogDir, shelf, summary)
   }
+
+  verifyRecurrence(root, backlogDir, problem)
 
   activeIssueIndexProblems(backlogDir, summary)
   activeBugIndexProblems(backlogDir, summary)

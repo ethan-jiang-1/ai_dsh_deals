@@ -53,6 +53,24 @@ test('verifyCodeInvariants passes on clean files within ratchet ceilings', () =>
   )
 })
 
+test('a stale ratchet ceiling below actual usage fails and points at --print-ratchet', () => {
+  withTempRepo(
+    {
+      'checks/code-invariants-ratchet.json': JSON.stringify({
+        schema: 1,
+        rules: {
+          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/clean.ts': 1 },
+        },
+      }),
+      'packages/dsh-deals-butler/src/engine/clean.ts': 'export const clean = (x: unknown) => x\n',
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-25' })
+      assert.ok(report.problems.some((p) => p.includes('棘轮 stale') && p.includes('--print-ratchet')))
+    },
+  )
+})
+
 test('no-new-explicit-any rejects +1 any above ratchet and any in a new file with AI-friendly fix guidance', () => {
   withTempRepo(
     {

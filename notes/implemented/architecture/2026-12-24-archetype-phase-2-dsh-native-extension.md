@@ -20,6 +20,7 @@ Phase 1 与单一内核蓝图叠加收口已证明 6+1 类生意的声明式蓝�
    - **统一守恒闸门**：注册期与运行期共用 `assertValidEvaluationResult()`（`src/engine/declarative-eval.ts`），强制校验枚举、非负 `peakCashOutCents`、有限 `primaryMetric`、合法 `clauses`/`breakdown` 与 `finalizeDealEvaluation()` 4/4 会计守恒 + `能接 ⇒ 无必谈条款`；注册失败拒载并记告警，运行期故障回退默认核并在 `deals_analyze_deal` 的 `rulesWarnings` 与渲染文本显式告警。
    - **内容摘要指纹**：`computeLedgerSignature()` 消费 `registry.getSignatureDigest()`（无活跃伴生包时为空串，与纯 Layer 0/1 字节一致），杜绝用单调递增 `version` 导致卸载后永久假漂移；Host 与 `presentation-meta.ts` 四处调用共享同一摘要。
    - 仓内提供独立零依赖模板 `packages/dsh-deals-companion-template/`（仅插 1 条 Host 行，严禁覆盖 `preset-deals`/`deals-butler`/`deals-tools`/`action-cards`）。
+   - **2026-12-25 L1 重切：** 模板的 trade-epc kernel 只调用 Host `dealsArchetypes.evaluateBaseDeal()` 网关，不再复制一份算账代码；同一网关由 7 类唯一 `evaluateDealEconomics()` 内核提供。原因：BUG-255 的修法在 companion 副本里重演为 BUG-372，证明复制算式会持续漂移。
 2. **`dsh-commands` + `dsh-client-ui-commands` 零 LLM `/deal` 分组弹窗**：
    - `deals-tools` 通过可选 `ctx.inject(['commands'], ...)` 注册仅对 `deals` 角色可见的 Host `/deal` 命令（不污染 `standard` 预设）。
    - 客户端经 `ctx.commandUi.decorate({ name: 'deal', ... })`（绝不用 `register()`，避免与 Host 命令名撞车）挂载 `popupSelect` 分组搜索弹窗，且仅在 `standalone` 壳与 `deals` 会话启用（`shared` profile 完全隐藏）。

@@ -30,6 +30,7 @@ import { redactToken } from './page-diagnostics.ts'
 import { PageRuntimeGuard } from './page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from './page-welcome.ts'
 import { repoPnpmStoreEnv } from '../tools/pnpm-store.ts'
+import { waitFor } from './wait-for.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
@@ -881,11 +882,19 @@ export function apply(ctx) {
       const clearBtn = [...document.querySelectorAll('button')].find((b) => /清除搜索|clear search/i.test(b.getAttribute('aria-label') || ''));
       clearBtn?.click();
     })()`)
-    await sleep(350)
+    await waitFor(async () => {
+      const value = await browser.evaluate(`(() => {
+        const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || ''));
+        return inp ? (inp.value ?? '') : null;
+      })()`)
+      return value === '' ? true : null
+    }, { timeoutMs: 5000, label: 'sidebar search cleared' })
 
     // 6. Header anchor capsule -> return to Home with count=1 (not 2!) and matter badge
     await browser.evaluate(`document.querySelector('[data-testid="deals-header-anchor-capsule"]')?.click()`)
-    await sleep(800)
+    await waitFor(async () => browser.evaluate(
+      `Boolean(document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText.includes('1 条活跃议题'))`,
+    ), { timeoutMs: 5000, label: 'home activity bar after header anchor' })
     const homeLinked = await browser.evaluate(`({
       activityText: document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText ?? null,
       badgeText: document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.innerText ?? null,
@@ -920,16 +929,18 @@ export function apply(ctx) {
       const opts = [...document.querySelectorAll('[data-testid="deals-smart-router-modal"] .dbt-router-opt')];
       opts[1]?.click();
     })()`)
-    await sleep(1200)
-    const afterForceNew = await browser.evaluate(`(async () => {
-      const list = await (await fetch('/e2e-seed?mode=list')).json();
-      const input = document.querySelector('[data-composer-input], textarea');
-      return {
-        afterCount: list.length,
-        draft: input ? (input.value ?? input.innerText ?? '') : '',
-        hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
-      };
-    })()`)
+    const afterForceNew = await waitFor(async () => {
+      const value = await browser.evaluate(`(async () => {
+        const list = await (await fetch('/e2e-seed?mode=list')).json();
+        const input = document.querySelector('[data-composer-input], textarea');
+        return {
+          afterCount: list.length,
+          draft: input ? (input.value ?? input.innerText ?? '') : '',
+          hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
+        };
+      })()`)
+      return value.afterCount > beforeNewCount && value.draft.includes('BJ-2026-1201') && value.hasLauncher ? value : null
+    }, { timeoutMs: 8000, label: 'SmartRouter forceNew fresh session' })
     if (afterForceNew.afterCount <= beforeNewCount) {
       throw new Error(`SmartRouter forceNew did not create a new session: before=${beforeNewCount}, after=${afterForceNew.afterCount}`)
     }
@@ -941,29 +952,36 @@ export function apply(ctx) {
     const quoteCsvPath = join(dataCopy, '报价', '报价单.csv')
     writeFileSync(quoteCsvPath, readFileSync(quoteCsvPath, 'utf8').replace('8800000', '9100000'), 'utf8')
     await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /本周三问|This week/.test(b.textContent || '')))?.click()`)
-    await sleep(500)
+    await waitFor(async () => browser.evaluate(`Boolean(document.querySelector('.dbt-refresh'))`), {
+      timeoutMs: 5000,
+      label: 'home refresh button after switching back',
+    })
     await browser.evaluate(`document.querySelector('.dbt-refresh')?.click()`)
-    await sleep(1000)
-    const driftHome = await browser.evaluate(`({
-      rowDrift: document.querySelector('[data-testid="deals-row-drift"]')?.innerText ?? null,
-      badgeText: document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.innerText ?? null,
-      activityText: document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText ?? null,
-    })`)
+    const driftHome = await waitFor(async () => {
+      const value = await browser.evaluate(`({
+        rowDrift: document.querySelector('[data-testid="deals-row-drift"]')?.innerText ?? null,
+        badgeText: document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.innerText ?? null,
+        activityText: document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText ?? null,
+      })`)
+      return value.rowDrift && value.badgeText?.includes('底表变') ? value : null
+    }, { timeoutMs: 8000, label: 'home drift indicators after CSV mutation' })
     if (!driftHome.rowDrift || !driftHome.badgeText?.includes('底表变')) {
       throw new Error(`CSV mutation did not trigger drift indicators on Home/sidebar: ${JSON.stringify(driftHome)}`)
     }
     await browser.screenshot('07-home-drift-sidebar.png')
 
     await browser.evaluate(`document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.click()`)
-    await sleep(900)
-    const driftSession = await browser.evaluate(`(() => {
-      const banner = document.querySelector('[data-testid="deals-drift-banner"]');
-      const primaryBtn = banner?.querySelector('.dbt-btn-primary');
-      return {
-        text: banner?.innerText ?? '',
-        primaryBg: primaryBtn ? getComputedStyle(primaryBtn).backgroundColor : null,
-      };
-    })()`)
+    const driftSession = await waitFor(async () => {
+      const value = await browser.evaluate(`(() => {
+        const banner = document.querySelector('[data-testid="deals-drift-banner"]');
+        const primaryBtn = banner?.querySelector('.dbt-btn-primary');
+        return {
+          text: banner?.innerText ?? '',
+          primaryBg: primaryBtn ? getComputedStyle(primaryBtn).backgroundColor : null,
+        };
+      })()`)
+      return value.text ? value : null
+    }, { timeoutMs: 5000, label: 'drift banner in session' })
     if (!driftSession.text) throw new Error('drift banner missing in drifted session')
     if (driftSession.text.includes(`${snap1.asOf} → ${snap1.asOf}`)) {
       throw new Error(`same-day drift banner repeated identical dates: ${driftSession.text}`)
@@ -973,11 +991,13 @@ export function apply(ctx) {
     }
     await browser.screenshot('08-drifted-session-banner.png')
     await browser.evaluate(`document.querySelector('[data-testid="deals-drift-continue-btn"]')?.click()`)
-    await sleep(350)
-    const driftDraft = await browser.evaluate(`(() => {
-      const el = document.querySelector('[data-composer-input], textarea');
-      return el ? (el.value ?? el.innerText ?? '') : '';
-    })()`)
+    const driftDraft = await waitFor(async () => {
+      const value = await browser.evaluate(`(() => {
+        const el = document.querySelector('[data-composer-input], textarea');
+        return el ? (el.value ?? el.innerText ?? '') : '';
+      })()`)
+      return value.includes('BJ-2026-1201') ? value : null
+    }, { timeoutMs: 5000, label: 'drift continue composer prefill' })
     if (!driftDraft.includes('BJ-2026-1201')) {
       throw new Error(`drift banner continue button did not fill composer: ${driftDraft}`)
     }
