@@ -22,7 +22,8 @@ import {
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
-import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { assertValidEvaluationResult, evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import {
   PRESET_BUILTIN_ALLOWLIST,
   evaluateGuardDecision,
@@ -1206,4 +1207,162 @@ test('Wave 5 review P1-4/P1-5: non-pass exit receipts never keep locks verified,
     }
   }
   assert.ok(compRes.flippedLocks?.some((f) => f.endsWith('.tradeEpc.rebateLocked')))
+})
+
+
+// ---- 第五轮缺陷修复回归（BUG-313/314/315/316/328/329/330/331） ----
+
+test('BUG-313: malformed step and dependsOn shapes return structured issues instead of throwing', () => {
+  const base = sampleCompWorkflow()
+  const missingDep = structuredClone(base)
+  delete (missingDep.steps[0] as unknown as Record<string, unknown>).dependsOn
+  const missingRes = validateMultiRoleWorkflowSpec(missingDep)
+  assert.equal(missingRes.ok, false)
+  assert.ok(missingRes.issues.some((i) => i.jsonPath.includes('dependsOn')))
+  assert.doesNotThrow(() => validateMultiRoleWorkflowSpec({ ...base, steps: [null, ...base.steps.slice(1)] }))
+  assert.equal(validateMultiRoleWorkflowSpec({ ...base, steps: [null, ...base.steps.slice(1)] }).ok, false)
+  assert.equal(computeWorkflowWaves([{ ...base.steps[0], dependsOn: undefined } as never]).ok, false)
+  assert.equal(computeWorkflowWaves([null as never]).ok, false)
+  const dry = dryRunMultiRoleWorkflow(missingDep, sampleCompDeal(), { sourceFiles: [] })
+  assert.equal(dry.valid, false)
+  assert.doesNotThrow(() => dryRunMultiRoleWorkflow(null as never, {}, { sourceFiles: [] }))
+  assert.equal(dryRunMultiRoleWorkflow(null as never, {}, { sourceFiles: [] }).valid, false)
+  const sparseChecks: unknown[] = []
+  sparseChecks[1] = base.steps[0].entryGate.checks[0]
+  const sparseWf = { ...base, steps: [{ ...base.steps[0], entryGate: { description: 'sparse', checks: sparseChecks } }, ...base.steps.slice(1)] }
+  assert.equal(validateMultiRoleWorkflowSpec(sparseWf).ok, false)
+})
+
+test('BUG-314 + BUG-328: DSH subset validators reject non-oracle schemas and match number/integer boundaries', () => {
+  const bad = (schema: unknown) => assert.equal(
+    assertDshSubsetObjectSchema(schema).ok,
+    false,
+    `must reject: ${JSON.stringify(schema)}`,
+  )
+  bad({ type: 'object', properties: { x: { type: 'object', enum: [{ a: 1 }] } } })
+  bad({ type: 'object', properties: { x: { type: 'object', items: { type: 'string' } } } })
+  bad({ type: 'object', properties: { x: { type: 'string', required: ['a'] } } })
+  bad({ type: 'object', properties: { x: { type: 'string', enum: [] } } })
+  bad({ type: 'object', properties: { x: { type: 'string', enum: [1] } } })
+  bad({ type: 'object', properties: { x: { type: 'string', const: 1 } } })
+  bad({ type: 'object', properties: { x: { type: 'string', enum: ['a'], const: 'b' } } })
+  bad({ type: 'object', properties: { x: { type: 'string', description: 1 } } })
+  bad({ type: 'object', properties: { x: { type: 'string', default: Number.NaN } } })
+  bad({ type: 'object', properties: { x: { type: 'string', additionalProperties: true } } })
+  assert.equal(assertDshSubsetObjectSchema({ type: 'object', properties: { x: { type: 'string' } } }).ok, true)
+  assert.equal(validateDshSubsetValue({ type: 'integer' }, -0).length > 0, true)
+  assert.equal(validateDshSubsetValue({ type: 'integer' }, 1e20).length, 0)
+  assert.equal(validateDshSubsetValue({ type: 'number' }, -0).length > 0, true)
+  assert.equal(validateDshSubsetValue({ type: 'integer' }, 1.5).length > 0, true)
+  assert.equal(validateDshSubsetValue({ type: 'integer' }, 42).length, 0)
+})
+
+test('BUG-315 + BUG-330: forged empty-cashflow evaluation is rejected and accounting-conserved binds the deal archetype', () => {
+  const forged = {
+    archetypeId: 'trade-epc',
+    verdict: '能接',
+    confidence: '已证实',
+    isModified: false,
+    revExVatCents: 0n,
+    netProfitCents: 999_999_999_999n,
+    peakCashOutCents: 0n,
+    primaryMetric: { unit: 'bps', direction: 'higher-better', valueBps: 10000n, valueTenthsMonth: null, floorVal: 0, targetVal: 0, uncertainUpperBoundOnly: false },
+    breakdown: [],
+    cashflow: [],
+    clauses: [],
+  }
+  assert.throws(() => assertValidEvaluationResult('trade-epc', forged), /accounting invariant failed/)
+  const good = evaluateDealEconomics(sampleEpcDeal())
+  assert.doesNotThrow(() => assertValidEvaluationResult('trade-epc', good))
+
+  const judge = sampleCompWorkflow().steps.find((s) => s.hostOperator === 'reconcile-composite-locks-and-evaluate')!
+  const wrongArchetype = { ...evaluateDealEconomics(sampleEpcDeal()), archetypeId: 'general-fallback' }
+  const wrongReceipt = evaluateExitGate(judge, { evaluation: wrongArchetype }, {
+    attempt: 0,
+    dealInput: sampleEpcDeal(),
+    evidenceVerifier: () => ({ verified: true }),
+  })
+  const wrongCheck = wrongReceipt.checks.find((c) => c.checkId === 'comp-judge-conservation')
+  assert.ok(wrongCheck, 'composite host judge must expose the accounting-conserved check')
+  assert.equal(wrongCheck!.passed, false, 'evaluation archetype mismatch must fail accounting-conserved')
+})
+
+test('BUG-316: aggregate-audit-verdict fails closed on skipped/pending/empty receipts/entry degrade but still passes a clean audit', () => {
+  const op = (stepStatuses?: Record<string, string>, gateReceipts: readonly unknown[] = []) => runHostDeterministicOperator('aggregate-audit-verdict', {
+    stepOutputs: {},
+    gateReceipts: gateReceipts as never,
+    ...(stepStatuses ? { stepStatuses } : {}),
+  })
+  const receipt = (phase: 'entry' | 'exit', action: string, stepId = 'scope-lock-audit') => ({
+    stepId, roleId: 'scope-auditor', phase, action, attempt: 0, checks: [], downgradedPaths: [], failureDiffs: [],
+  })
+  assert.notEqual(op({ 'scope-lock-audit': 'skipped' }).verdict, '能接')
+  assert.notEqual(op({ 'scope-lock-audit': 'pending' }).verdict, '能接')
+  assert.notEqual(op(undefined, []).verdict, '能接')
+  assert.notEqual(op({ 'scope-lock-audit': 'completed' }, [receipt('entry', 'degrade')]).verdict, '能接')
+  assert.notEqual(op({ 'scope-lock-audit': 'completed' }, [receipt('exit', 'retry')]).verdict, '能接')
+  assert.equal(op({ 'scope-lock-audit': 'completed' }, [receipt('exit', 'pass')]).verdict, '能接')
+})
+
+test('BUG-329: clarify on predicate entry checks emits askUserQuestions so no child is dispatched', () => {
+  const base = sampleCompWorkflow().steps[0]
+  const predicateStep = {
+    ...base,
+    entryGate: {
+      description: 'predicate clarify',
+      checks: [{
+        id: 'pred-clarify', kind: 'predicate', labelZh: '策略条件确认', labelEn: 'Policy predicate', severity: 'warn',
+        lockLevel: 'policy', onFail: 'clarify', params: { when: { op: 'eq', metric: 'always', value: false } },
+      }],
+    },
+  } as unknown as typeof base
+  const receipt = evaluateEntryGate(predicateStep, sampleCompDeal(), { sourceFiles: [] })
+  assert.equal(receipt.action, 'clarify')
+  assert.ok(receipt.clarifyQuestions.length > 0, 'clarify must provide at least one askUserQuestion')
+  assert.ok(receipt.clarifyQuestions[0].question.length > 0)
+
+  // required-fields clarify ids must stay unique even when two paths sanitize to the same suffix
+  const idStep = {
+    ...base,
+    entryGate: {
+      description: 'id collision',
+      checks: [{
+        id: 'required-id-collision', kind: 'required-fields', labelZh: '必填字段', labelEn: 'Required fields',
+        severity: 'warn', lockLevel: 'policy', onFail: 'clarify', params: { paths: ['a-b', 'a_b'] },
+      }],
+    },
+  } as unknown as typeof base
+  const idReceipt = evaluateEntryGate(idStep, {}, { sourceFiles: [] })
+  assert.equal(idReceipt.action, 'clarify')
+  assert.equal(new Set(idReceipt.clarifyQuestions.map((q) => q.id)).size, idReceipt.clarifyQuestions.length)
+})
+
+test('BUG-331: dryRun stops at the first blocked/complaint wave and does not estimate un-dispatched llm calls', () => {
+  const wf = sampleCompWorkflow()
+  const dry = dryRunMultiRoleWorkflow(wf, {}, { sourceFiles: [] })
+  assert.notEqual(dry.predictedAction, 'ready')
+  assert.equal(dry.estimatedLlmCalls, 0)
+
+  // same-wave block via supported Layer-1 policy tightening: later llm step in the same wave must not count
+  const tightened = applyWorkflowOverride(wf, {
+    stepOverrides: {
+      'delivery-ops-audit': {
+        extraEntryChecks: [{
+          id: 'override-force-block', kind: 'predicate', labelZh: '政策收紧-阻断', labelEn: 'Policy block',
+          severity: 'blocker', lockLevel: 'policy', onFail: 'block',
+          params: { when: { op: 'eq', metric: 'always', value: false } },
+        }],
+      },
+    },
+  } as unknown as Parameters<typeof applyWorkflowOverride>[1])
+  assert.equal(tightened.warnings.length, 0)
+  const dryBlocked = dryRunMultiRoleWorkflow(tightened.workflow, sampleCompDeal(), { sourceFiles: [] })
+  assert.equal(dryBlocked.predictedAction, 'block')
+  assert.equal(dryBlocked.estimatedLlmCalls, 1)
+
+  // approval-required returns before any dispatch: waves may still be listed but no llm call is estimated
+  const approval = applyWorkflowOverride(wf, { humanApprovalBeforeStart: true }).workflow
+  const dryApproval = dryRunMultiRoleWorkflow(approval, sampleCompDeal(), { sourceFiles: [] })
+  assert.equal(dryApproval.predictedAction, 'approval-required')
+  assert.equal(dryApproval.estimatedLlmCalls, 0)
 })

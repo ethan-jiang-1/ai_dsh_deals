@@ -315,3 +315,11 @@
 | [BUG-309](BUG-309-agent-notes-inline-backticks-hide-sections.md) | agent-notes把单行反引号当围栏开头，屏蔽后续违禁节 | 2026-12-23 |
 | [BUG-310](BUG-310-hygiene-misses-credentials-yaml-and-uppercase-ext.md) | hygiene.ts漏检.credentials.yaml、.js.map及大写.PEM/.LOG/.TGZ | 2026-12-23 |
 | [BUG-311](BUG-311-run-tests-all-skipped-green-and-xfail-empty-expect.md) | run-tests全skip退出0，xfail.ts空串expectError吞无关崩溃 | 2026-12-23 |
+| [BUG-313](BUG-313-workflow-validator-malformed-depends-on-throws.md) | validateMultiRoleWorkflowSpec 缺失/非数组 dependsOn 或非对象 step 直接抛 TypeError，拿不到结构化 ValidationIssue | 2026-12-25 |
+| [BUG-314](BUG-314-dsh-subset-schema-validator-false-accept.md) | assertDshSubsetObjectSchema 放行 11 类真实 DSH assertObjectJsonSchema 会拒的 workflow outputSchema（关键字错位/enum/const/annotation） | 2026-12-25 |
+| [BUG-315](BUG-315-evaluation-accounting-conservation-empty-arrays-bypass.md) | assertValidEvaluationResult 在 rev=0 且 breakdown/cashflow 为空时放过伪造净利，4/4 会计守恒与 accounting-conserved 假通过 | 2026-12-25 |
+| [BUG-316](BUG-316-aggregate-audit-verdict-skipped-degrade-fail-open.md) | aggregate-audit-verdict 对 skipped/pending/无回执/entry degrade 返回「能接」（汇总算子 fail-open） | 2026-12-25 |
+| [BUG-328](BUG-328-dsh-subset-value-validator-boundary-drift.md) | validateDshSubsetValue 与真实 DSH 值校验不一致：integer 拒 1e20 却接受 -0 | 2026-12-25 |
+| [BUG-329](BUG-329-entry-clarify-empty-questions-still-dispatches.md) | 非 required-fields 入口 check 用 clarify 时 clarifyQuestions 为空，runner 仍照常派生子角色 | 2026-12-25 |
+| [BUG-330](BUG-330-accounting-conserved-self-expected-archetype.md) | accounting-conserved 用 evaluation 自报 archetypeId 当 expected，单型错配/缺失时仍 pass | 2026-12-25 |
+| [BUG-331](BUG-331-dryrun-estimated-llm-calls-after-block.md) | dryRunMultiRoleWorkflow 不在首个 clarify/block 波次停，estimatedLlmCalls 仍报 2 而真实 runner 0 次派生 | 2026-12-25 |

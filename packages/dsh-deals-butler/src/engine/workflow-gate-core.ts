@@ -8,6 +8,7 @@
  * zero `JSON.stringify` semantic equality, zero nullable money coercion.
  */
 import {
+  DEAL_ARCHETYPE_IDS,
   evaluateDealEconomics,
   evaluatePredicate,
   type ClausePredicate,
@@ -399,6 +400,47 @@ function isSafeRelativePath(raw: string): boolean {
   return !trimmed.replace(/\\/g, '/').split('/').some((seg) => seg === '..')
 }
 
+const DEAL_ARCHETYPE_ID_SET: ReadonlySet<string> = new Set(DEAL_ARCHETYPE_IDS)
+
+/** Lossless JSON value check matching DSH's isJsonValue (no undefined/NaN/-0/Date/sparse arrays). */
+function isLosslessJsonValue(value: unknown, seen: Set<object> = new Set()): boolean {
+  if (value === null) return true
+  const kind = typeof value
+  if (kind === 'string' || kind === 'boolean') return true
+  if (kind === 'number') return Number.isFinite(value) && !Object.is(value, -0)
+  if (kind !== 'object') return false
+  const obj = value as object
+  if (seen.has(obj)) return false
+  seen.add(obj)
+  try {
+    if (Array.isArray(obj)) {
+      for (let i = 0; i < obj.length; i += 1) {
+        if (!(i in obj) || !isLosslessJsonValue((obj as unknown[])[i], seen)) return false
+      }
+      return true
+    }
+    const proto: unknown = Object.getPrototypeOf(obj)
+    if (proto !== Object.prototype && proto !== null) return false
+    for (const [, v] of Object.entries(obj)) {
+      if (v === undefined || !isLosslessJsonValue(v, seen)) return false
+    }
+    return true
+  } finally {
+    seen.delete(obj)
+  }
+}
+
+function scalarMatchesDshType(type: string, value: unknown): boolean {
+  switch (type) {
+    case 'string': return typeof value === 'string'
+    case 'number': return typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0)
+    case 'integer': return typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0) && Number.isInteger(value)
+    case 'boolean': return typeof value === 'boolean'
+    case 'null': return value === null
+    default: return false
+  }
+}
+
 function checkDshSchemaNode(
   node: unknown,
   path: string,
@@ -440,6 +482,24 @@ function checkDshSchemaNode(
         allowed: 'type, oneOf, properties, required, additionalProperties, items, enum, const, description, title, default, examples',
         fixHint: `Remove "${key}" from outputSchema; DSH 0.3.0-rc.4 rejects keywords outside its strict subset (e.g. minLength/minimum/pattern/anyOf/$ref).`,
       })
+    }
+    for (const key of DSH_SCHEMA_ANNOTATIONS) {
+      if (!Object.hasOwn(node, key)) continue
+      if ((key === 'description' || key === 'title') && typeof node[key] !== 'string') {
+        issues.push({
+          jsonPath: `${path}.${key}`,
+          message: `${key} must be a string`,
+          fixHint: `Set ${key} to a plain string.`,
+        })
+        continue
+      }
+      if (!isLosslessJsonValue(node[key])) {
+        issues.push({
+          jsonPath: `${path}.${key}`,
+          message: `${key} annotation must be lossless JSON data`,
+          fixHint: 'Use lossless JSON data (no NaN, -0, undefined, Date or sparse arrays).',
+        })
+      }
     }
     const hasType = Object.hasOwn(node, 'type')
     const hasOneOf = Object.hasOwn(node, 'oneOf')
@@ -494,6 +554,23 @@ function checkDshSchemaNode(
       })
       return
     }
+    const allowedFor: Readonly<Record<string, readonly string[]>> = {
+      properties: ['object'],
+      required: ['object'],
+      additionalProperties: ['object'],
+      items: ['array'],
+      enum: ['string', 'number', 'integer', 'boolean', 'null'],
+      const: ['string', 'number', 'integer', 'boolean', 'null'],
+    }
+    for (const [key, types] of Object.entries(allowedFor)) {
+      if (Object.hasOwn(node, key) && !types.includes(t)) {
+        issues.push({
+          jsonPath: `${path}.${key}`,
+          message: `${key} is not supported on type "${t}"`,
+          fixHint: `Move "${key}" onto a schema of type ${types.join('/')}.`,
+        })
+      }
+    }
     if (t === 'object') {
       if (Object.hasOwn(node, 'additionalProperties') && typeof node.additionalProperties !== 'boolean') {
         issues.push({
@@ -539,6 +616,32 @@ function checkDshSchemaNode(
     } else if (t === 'array') {
       if (Object.hasOwn(node, 'items')) {
         checkDshSchemaNode(node.items, `${path}.items`, issues, seen, depth + 1)
+      }
+    } else {
+      const enumValue = node.enum
+      const enumValid = Array.isArray(enumValue) && enumValue.length > 0
+        && enumValue.every((entry) => scalarMatchesDshType(t, entry))
+      if (Object.hasOwn(node, 'enum') && !enumValid) {
+        issues.push({
+          jsonPath: `${path}.enum`,
+          message: `enum must be a non-empty array of ${t} values`,
+          fixHint: `Use a non-empty enum of ${t} literals matching the declared type.`,
+        })
+      }
+      if (Object.hasOwn(node, 'const')) {
+        if (!scalarMatchesDshType(t, node.const)) {
+          issues.push({
+            jsonPath: `${path}.const`,
+            message: `const must be a ${t} value`,
+            fixHint: `Use a ${t} literal for const.`,
+          })
+        } else if (enumValid && !(enumValue as unknown[]).includes(node.const)) {
+          issues.push({
+            jsonPath: `${path}.const`,
+            message: 'const must be one of enum values when both are declared',
+            fixHint: 'Add the const value to enum or remove one of them.',
+          })
+        }
       }
     }
   } finally {
@@ -623,8 +726,8 @@ export function validateDshSubsetValue(
   if (t === 'string' && typeof value !== 'string') errs.push(`${path} must be a string`)
   else if (t === 'boolean' && typeof value !== 'boolean') errs.push(`${path} must be a boolean`)
   else if (t === 'null' && value !== null) errs.push(`${path} must be null`)
-  else if (t === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) errs.push(`${path} must be a finite number`)
-  else if (t === 'integer' && (typeof value !== 'number' || !Number.isSafeInteger(value))) errs.push(`${path} must be an integer`)
+  else if (t === 'number' && (typeof value !== 'number' || !Number.isFinite(value) || Object.is(value, -0))) errs.push(`${path} must be a finite number`)
+  else if (t === 'integer' && (typeof value !== 'number' || !Number.isFinite(value) || Object.is(value, -0) || !Number.isInteger(value))) errs.push(`${path} must be an integer`)
   if (errs.length === 0 && Array.isArray(schema.enum) && !schema.enum.includes(value)) {
     errs.push(`${path} must be one of enum values`)
   }
@@ -641,16 +744,38 @@ export function computeWorkflowWaves(
   steps: readonly WorkflowStepSpec[],
 ): { readonly ok: boolean; readonly waves: readonly (readonly WorkflowStepSpec[])[]; readonly issues: readonly ValidationIssue[] } {
   const issues: ValidationIssue[] = []
+  if (!Array.isArray(steps) || steps.length === 0) {
+    issues.push({ jsonPath: 'steps', message: 'steps must be a non-empty array', fixHint: 'Provide at least one step with dependsOn[].' })
+    return { ok: false, waves: [], issues }
+  }
+  const validSteps: WorkflowStepSpec[] = []
+  for (let idx = 0; idx < steps.length; idx += 1) {
+    const rawStep: unknown = steps[idx]
+    if (!isPlainRecord(rawStep)) {
+      issues.push({ jsonPath: `steps[${idx}]`, message: 'step must be an object', fixHint: 'Provide a step declaration object with stepId and dependsOn[].' })
+      continue
+    }
+    if (typeof rawStep.stepId !== 'string' || rawStep.stepId.trim() === '') {
+      issues.push({ jsonPath: `steps[${idx}].stepId`, message: 'stepId must be a non-empty string', fixHint: 'Add a kebab-case stepId.' })
+      continue
+    }
+    if (!Array.isArray(rawStep.dependsOn) || !rawStep.dependsOn.every((dep: unknown) => typeof dep === 'string')) {
+      issues.push({ jsonPath: `steps[${idx}].dependsOn`, message: 'dependsOn must be an array of stepId strings', fixHint: 'Set dependsOn: [] for root steps.' })
+      continue
+    }
+    validSteps.push(rawStep as unknown as WorkflowStepSpec)
+  }
+  if (issues.length > 0) return { ok: false, waves: [], issues }
   const byId = new Map<string, WorkflowStepSpec>()
   const inDegree = new Map<string, number>()
   const dependents = new Map<string, string[]>()
 
-  for (const step of steps) {
+  for (const step of validSteps) {
     byId.set(step.stepId, step)
     inDegree.set(step.stepId, 0)
     dependents.set(step.stepId, [])
   }
-  for (const step of steps) {
+  for (const step of validSteps) {
     const seenDep = new Set<string>()
     for (const depId of step.dependsOn) {
       if (depId === step.stepId) {
@@ -682,13 +807,13 @@ export function computeWorkflowWaves(
   let processed = 0
   const remaining = new Map(inDegree)
 
-  while (processed < steps.length) {
+  while (processed < validSteps.length) {
     const ready: WorkflowStepSpec[] = []
-    for (const step of steps) {
+    for (const step of validSteps) {
       if ((remaining.get(step.stepId) ?? -1) === 0) ready.push(step)
     }
     if (ready.length === 0) {
-      const stuck = steps.filter((s) => (remaining.get(s.stepId) ?? 0) > 0).map((s) => s.stepId)
+      const stuck = validSteps.filter((s) => (remaining.get(s.stepId) ?? 0) > 0).map((s) => s.stepId)
       issues.push({
         jsonPath: 'steps[].dependsOn',
         message: `cycle detected among steps: ${stuck.join(', ')}`,
@@ -726,6 +851,11 @@ function validateGateChecks(
   const allowedKinds = phase === 'entry' ? ENTRY_CHECK_KIND_SET : EXIT_CHECK_KIND_SET
   const allowedKindsList = phase === 'entry' ? ENTRY_GATE_CHECK_KINDS : EXIT_GATE_CHECK_KINDS
   const seenIds = new Set<string>()
+  for (let i = 0; i < rawChecks.length; i += 1) {
+    if (!(i in rawChecks)) {
+      issues.push({ jsonPath: `${path}[${i}]`, message: 'gate check must be an object', fixHint: 'Provide a check object with id/kind/severity/lockLevel/onFail.' })
+    }
+  }
   rawChecks.forEach((raw, idx) => {
     const cp = `${path}[${idx}]`
     if (!isPlainRecord(raw)) {
@@ -1117,9 +1247,10 @@ export function evaluateEntryGate(
         passed = false
         detail = `缺少必填字段：${missing.join('、')}`
         if (check.onFail === 'clarify') {
-          for (const fieldPath of missing) {
+          for (let missingIdx = 0; missingIdx < missing.length; missingIdx += 1) {
+            const fieldPath = missing[missingIdx]
             clarifyQuestions.push({
-              id: `entry_${step.stepId}_${fieldPath.replace(/[^a-zA-Z0-9_]/g, '_')}`,
+              id: `entry_${step.stepId}_${missingIdx}_${fieldPath.replace(/[^a-zA-Z0-9_]/g, '_')}`,
               header: sanitizeShortLabel(check.labelZh, 24),
               question: `请补充「${fieldPath}」，否则无法完成「${step.titleZh}」。`,
               fieldPath,
@@ -1172,6 +1303,19 @@ export function evaluateEntryGate(
       onFail: check.onFail,
       detail,
     })
+  }
+
+  if (winningAction === 'clarify' && clarifyQuestions.length === 0) {
+    for (let i = 0; i < results.length; i += 1) {
+      const result = results[i]
+      if (result.passed || result.onFail !== 'clarify') continue
+      clarifyQuestions.push({
+        id: `entry_${step.stepId}_${i}_${result.checkId.replace(/[^a-zA-Z0-9_]/g, '_')}`,
+        header: sanitizeShortLabel(result.labelZh, 24),
+        question: `请先确认「${result.labelZh}」所需信息，再继续「${step.titleZh}」。`,
+        fieldPath: result.checkId,
+      })
+    }
   }
 
   return {
@@ -1341,11 +1485,24 @@ export function evaluateExitGate(
         passed = false
         detail = '会计守恒校验失败：缺少 evaluation 核算结果'
       } else {
-        try {
-          assertValidEvaluationResult(stepOutput.evaluation.archetypeId as DealArchetypeId, stepOutput.evaluation, step.stepId)
-        } catch (err) {
+        const evaluation = stepOutput.evaluation
+        const evalArchetype = typeof evaluation.archetypeId === 'string' ? evaluation.archetypeId : null
+        const dealArchetype = isPlainRecord(context.dealInput) && typeof context.dealInput.archetypeId === 'string'
+          ? context.dealInput.archetypeId
+          : null
+        if (evalArchetype === null || !DEAL_ARCHETYPE_ID_SET.has(evalArchetype)) {
           passed = false
-          detail = `会计守恒未通过：${err instanceof Error ? err.message : String(err)}`
+          detail = '会计守恒校验失败：evaluation.archetypeId 缺失或不是合法单型'
+        } else if (dealArchetype !== null && evalArchetype !== dealArchetype) {
+          passed = false
+          detail = `会计守恒校验失败：evaluation archetypeId ${evalArchetype} 与 dealInput archetypeId ${dealArchetype} 不一致`
+        } else {
+          try {
+            assertValidEvaluationResult(evalArchetype as DealArchetypeId, evaluation, step.stepId)
+          } catch (err) {
+            passed = false
+            detail = `会计守恒未通过：${err instanceof Error ? err.message : String(err)}`
+          }
         }
       }
     } else if (check.kind === 'verdict-matches-clauses') {
@@ -1594,7 +1751,7 @@ export function runHostDeterministicOperator(
   const hasEscalation = latestList.some((r) => r.action === 'escalate-boss')
   const hasBlock = latestList.some((r) => r.action === 'block')
   const badUpstreamSteps = ctx.stepStatuses
-    ? Object.entries(ctx.stepStatuses).filter(([, st]) => st === 'error' || st === 'aborted' || st === 'blocked' || st === 'degraded' || st === 'clarified')
+    ? Object.entries(ctx.stepStatuses).filter(([, st]) => st !== 'completed')
     : []
   const isVerifiedStepFlag = (stepId: string, flagKey: string): { readonly missing: boolean; readonly verified: boolean } => {
     const out = isPlainRecord(ctx.stepOutputs[stepId]) ? ctx.stepOutputs[stepId] : null
@@ -1609,7 +1766,7 @@ export function runHostDeterministicOperator(
 
   if (operator === 'aggregate-audit-verdict') {
     for (const r of latestList) {
-      if (r.action === 'escalate-boss' || r.action === 'downgrade-unverified' || r.action === 'block') {
+      if (r.action !== 'pass') {
         injectedUnknowns.push({
           item: `${r.stepId} 门禁未通过`,
           reason: r.failureDiffs.join('；') || r.action,
@@ -1617,6 +1774,14 @@ export function runHostDeterministicOperator(
           impactsEconomics: true,
         })
       }
+    }
+    if (latestList.length === 0) {
+      injectedUnknowns.push({
+        item: '没有任何门禁回执',
+        reason: 'aggregate-audit-verdict 未收到任何 entry/exit gate receipt',
+        needed: '先运行上游步骤并取得门禁回执',
+        impactsEconomics: true,
+      })
     }
     for (const [sid, st] of badUpstreamSteps) {
       injectedUnknowns.push({
@@ -1914,6 +2079,19 @@ export function dryRunMultiRoleWorkflow(
   dealInput: unknown,
   context: { readonly sourceFiles: readonly string[]; readonly humanApproved?: boolean } = { sourceFiles: [] },
 ): DryRunResult {
+  if (!isPlainRecord(workflow)) {
+    return {
+      workflowId: '',
+      title: '',
+      valid: false,
+      issues: [{ jsonPath: '$', message: 'workflow spec must be a JSON object', fixHint: 'Provide a valid v2 workflow.json object.' }],
+      waves: [],
+      estimatedLlmCalls: 0,
+      humanApprovalBeforeStart: false,
+      predictedAction: 'block',
+      clarifyQuestions: [],
+    }
+  }
   const validation = validateMultiRoleWorkflowSpec(workflow)
   if (!validation.ok) {
     return {
@@ -1933,13 +2111,18 @@ export function dryRunMultiRoleWorkflow(
   const waves: DryRunStepPlan[][] = []
   const clarifyQuestions: ClarifyQuestionSpec[] = []
   let estimatedLlmCalls = 0
-  let predictedAction: DryRunResult['predictedAction'] = workflow.humanApprovalGate?.requiredBeforeStart === true && !context.humanApproved
-    ? 'approval-required'
-    : 'ready'
+  const approvalRequired = workflow.humanApprovalGate?.requiredBeforeStart === true && !context.humanApproved
+  let predictedAction: DryRunResult['predictedAction'] = approvalRequired ? 'approval-required' : 'ready'
 
+  let dryRunStopped = false
   validation.waves.forEach((waveSteps, waveIndex) => {
+    if (dryRunStopped) return
     const wavePlans: DryRunStepPlan[] = []
+    let waveLlmCalls = 0
+    let waveBlocked = false
+    let waveClarified = false
     for (const step of waveSteps) {
+      if (waveBlocked) break
       if (step.enabled === false) {
         wavePlans.push({
           stepId: step.stepId,
@@ -1979,7 +2162,11 @@ export function dryRunMultiRoleWorkflow(
           failureDiffs: [],
           clarifyQuestions: [],
         }
-      if (willRun && step.kind === 'llm-subagent') estimatedLlmCalls += 1
+      if (willRun && step.kind === 'llm-subagent' && entryReceipt.action !== 'block' && entryReceipt.action !== 'clarify') {
+        waveLlmCalls += 1
+      }
+      if (willRun && entryReceipt.action === 'block') waveBlocked = true
+      if (willRun && entryReceipt.action === 'clarify') waveClarified = true
       if (willRun && entryReceipt.action !== 'pass') {
         if (entryReceipt.clarifyQuestions) clarifyQuestions.push(...entryReceipt.clarifyQuestions)
         if (predictedAction === 'ready' || predictedAction === 'degrade') {
@@ -2002,7 +2189,11 @@ export function dryRunMultiRoleWorkflow(
         ...(step.hostOperator ? { hostOperator: step.hostOperator } : {}),
       })
     }
+    // Runner evaluates entry gates for the whole wave before dispatching: a block/clarify
+    // in any step of the wave means zero llm calls for that wave (and for later waves).
+    if (!approvalRequired && !waveBlocked && !waveClarified) estimatedLlmCalls += waveLlmCalls
     waves.push(wavePlans)
+    if (!approvalRequired && (waveBlocked || waveClarified)) dryRunStopped = true
   })
 
   return {

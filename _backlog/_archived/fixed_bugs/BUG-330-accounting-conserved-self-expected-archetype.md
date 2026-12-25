@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-330：accounting-conserved 用 evaluation 自报 archetypeId 当 expected，单型错配/缺失时仍 pass
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/workflow-gate-core.ts` 的 accounting-conserved 检查 / ② 行为
 - DSH 不变量：fail-loud；expected 不能来自被检对象自身
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -43,4 +43,42 @@ missing archetypeId -> action pass detail
 
 ## 牵出的失败类
 
-门禁 expected 取自被检对象自身（self-certifying expected）｜处置：本轮仅建卡。
+门禁 expected 取自被检对象自身（self-certifying expected）｜处置：本轮修复（self-certifying-expected）。
+
+## 修法
+
+`accounting-conserved` 先校验 `evaluation.archetypeId` 属于 `DEAL_ARCHETYPE_IDS`，并在 `dealInput.archetypeId` 存在时强制相等；否则 fail，不再拿 evaluation 自报值为 expected 自证。
+
+## 修复判据
+
+deal=trade-epc + evaluation.archetypeId=general-fallback 时 `comp-judge-conservation` check `passed===false`；同型 evaluation 仍 pass（负控）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-a（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch A（首轮 1 P1 同波 block 计数已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-330' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-330 新回归测试在修复前失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-330' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "self-certifying-expected",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时输入形态校验/行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

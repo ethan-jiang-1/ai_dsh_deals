@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-328：validateDshSubsetValue 与真实 DSH 值校验不一致：integer 拒 1e20 却接受 -0
 
-> 严重级别：P2｜发现：2026-12-25｜状态：排查中
+> 严重级别：P2｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/workflow-gate-core.ts` 的 DSH 子集值校验 / ② 行为
 - DSH 不变量：fail-loud / 与 DSH oracle 同判
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -43,4 +43,42 @@ value 1.5                  ours= ["value.x must be an integer"] dsh= ["\"value.x
 
 ## 牵出的失败类
 
-浏览器安全值校验器与真实 DSH oracle 的数值边界漂移｜处置：本轮仅建卡。
+浏览器安全值校验器与真实 DSH oracle 的数值边界漂移｜处置：本轮修复（dsh-value-validator-boundary-drift）。
+
+## 修法
+
+`validateDshSubsetValue` 的 number/integer 对齐 DSH `isJsonNumber`：有限且非 -0；integer 用 `Number.isInteger`（去掉 Number.isSafeInteger 上限）。
+
+## 修复判据
+
+-0 被拒；1e20 通过；1.5 拒；42 通过（与真实 DSH `validateJsonSchemaValue` 同判）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-a（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch A（首轮 1 P1 同波 block 计数已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-328' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-328 新回归测试在修复前失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-328' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "dsh-value-validator-boundary-drift",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时输入形态校验/行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

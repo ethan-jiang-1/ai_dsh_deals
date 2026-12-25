@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-316：aggregate-audit-verdict 对 skipped/pending/无回执/entry degrade 返回「能接」（汇总算子 fail-open）
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/workflow-gate-core.ts` 的 `aggregate-audit-verdict` host operator / ② 行为
 - DSH 不变量：fail-loud；不把未知/跳过升格为"能接"
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -48,4 +48,42 @@ status pending: verdict=能接 escalated=false injected=0
 
 ## 牵出的失败类
 
-汇总算子对"跳过/未完成/降级"状态的 fail-open（aggregate fail-open）｜处置：本轮仅建卡。
+汇总算子对"跳过/未完成/降级"状态的 fail-open（aggregate fail-open）｜处置：本轮修复（aggregate-fail-open）。
+
+## 修法
+
+`badUpstreamSteps` 改为「状态不是 completed 即异常」；aggregate-audit-verdict 对 `action !== 'pass'` 的所有回执注入 unknown（含 entry degrade / exit retry），无任何回执也注入 unknown → `待核实`；干净的 completed+pass 集合仍 `能接`。
+
+## 修复判据
+
+skipped / pending / 无回执 / entry degrade / exit retry → verdict != 能接；completed + exit pass → 能接（负控）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-a（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch A（首轮 1 P1 同波 block 计数已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-316' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-316 新回归测试在修复前失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-316' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "aggregate-fail-open",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时输入形态校验/行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

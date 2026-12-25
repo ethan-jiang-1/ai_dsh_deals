@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-314：assertDshSubsetObjectSchema 放行 11 类真实 DSH assertObjectJsonSchema 会拒的 workflow outputSchema（关键字错位/enum/const/annotation）
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/workflow-gate-core.ts`（DSH 子集 schema 校验） / ② 行为
 - DSH 不变量：fail-loud；校验通过必须真能在 DSH 使用
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -51,4 +51,42 @@ valid baseline             ours=true   dsh=ok
 
 ## 牵出的失败类
 
-浏览器安全镜像校验器与真实 DSH oracle 漂移（mirror drift）｜处置：本轮仅建卡。
+浏览器安全镜像校验器与真实 DSH oracle 漂移（mirror drift）｜处置：本轮修复（dsh-schema-mirror-drift）。
+
+## 修法
+
+`checkDshSchemaNode` 补齐真实 DSH `assertObjectJsonSchema` 的规则：`properties`/`required`/`additionalProperties` 仅 object、`items` 仅 array、`enum`/`const` 仅标量；标量 enum 非空且类型匹配、const 类型匹配且在 enum 内、`description`/`title` 必须 string、annotation 必须 lossless JSON（新增 `isLosslessJsonValue`）；保留原有未知关键字 / depth / oneOf 校验。
+
+## 修复判据
+
+11 类 DSH 拒的样例（enum on object、items on object、required on string、空 enum、enum/const 类型错配、const 不在 enum、description 非 string、default 非 lossless、标量 additionalProperties）`assertDshSubsetObjectSchema.ok === false`；合法 baseline true；7 条内置 workflow 的 outputSchema 仍过 validate。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-a（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch A（首轮 1 P1 同波 block 计数已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-314' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-314 新回归测试在修复前失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-314' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "dsh-schema-mirror-drift",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时输入形态校验/行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

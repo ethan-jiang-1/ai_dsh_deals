@@ -832,6 +832,7 @@ export async function runMultiRoleWorkflow(options: {
 
     // Entry gate evaluation runs strictly before ANY child spawns in this wave.
     const clarifiedQuestions: ClarifyQuestionSpec[] = []
+    let sawClarify = false
     for (const step of activeSteps) {
       const entry = evaluateEntryGate(step, dealInput, { sourceFiles, stepOutputs })
       gateReceipts.push(entry)
@@ -870,6 +871,7 @@ export async function runMultiRoleWorkflow(options: {
         }
       }
       if (entry.action === 'clarify') {
+        sawClarify = true
         clarifiedQuestions.push(...entry.clarifyQuestions)
         stepRecords.push({
           stepId: step.stepId,
@@ -888,7 +890,7 @@ export async function runMultiRoleWorkflow(options: {
         hasDegraded = true
       }
     }
-    if (clarifiedQuestions.length > 0) {
+    if (sawClarify || clarifiedQuestions.length > 0) {
       return {
         ok: true,
         workflowId: workflow.id,

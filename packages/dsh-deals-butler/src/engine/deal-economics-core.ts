@@ -787,6 +787,9 @@ export function finalizeDealEvaluation(result: DealEvaluationResult): DealEvalua
     ? '有条件接'
     : result.verdict
 
+  if (result.cashflow.length === 0) {
+    throw new Error(`accounting invariant failed (${result.archetypeId}): cashflow must not be empty`)
+  }
   if (result.cashflow.length > 0) {
     const lastCum = result.cashflow[result.cashflow.length - 1].cumulativeCents
     if (lastCum !== result.netProfitCents) {

@@ -13,7 +13,7 @@
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
 | e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 96 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 88 |
 | audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 6 |
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 4 |
 | gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 5 |
@@ -35,10 +35,6 @@
 | 编号 | 严重级 | 来源 | 标题 | 状态 |
 |---|---|---|---|---|
 | [BUG-312](BUG-312-workflow-evidence-trim-exit-gate-cache-miss.md) | P1 | contract | 工作流证据摘录带首尾空白：预检 trim 通过但 Exit Gate 缓存未命中，正确结论被降为不能接 | 排查中 |
-| [BUG-313](BUG-313-workflow-validator-malformed-depends-on-throws.md) | P1 | contract | validateMultiRoleWorkflowSpec 缺失/非数组 dependsOn 或非对象 step 直接抛 TypeError，拿不到结构化 ValidationIssue | 排查中 |
-| [BUG-314](BUG-314-dsh-subset-schema-validator-false-accept.md) | P1 | contract | assertDshSubsetObjectSchema 放行 11 类真实 DSH assertObjectJsonSchema 会拒的 workflow outputSchema（关键字错位/enum/const/annotation） | 排查中 |
-| [BUG-315](BUG-315-evaluation-accounting-conservation-empty-arrays-bypass.md) | P1 | contract | assertValidEvaluationResult 在 rev=0 且 breakdown/cashflow 为空时放过伪造净利，4/4 会计守恒与 accounting-conserved 假通过 | 排查中 |
-| [BUG-316](BUG-316-aggregate-audit-verdict-skipped-degrade-fail-open.md) | P1 | contract | aggregate-audit-verdict 对 skipped/pending/无回执/entry degrade 返回「能接」（汇总算子 fail-open） | 排查中 |
 | [BUG-317](BUG-317-override-history-snapshot-64k-lockout.md) | P1 | contract | 历史快照沿用 64 KiB 单文件上限：一次合法大保存后下一次保存/重置 500，只有 undo 能解锁 | 排查中 |
 | [BUG-318](BUG-318-override-check-partial-merge-wipes-sibling-fields.md) | P1 | contract | checkOverrides 部分字段保存整条覆盖 prior，擦掉同一 check 未编辑的 severity（手术式合并漏洞） | 排查中 |
 | [BUG-319](BUG-319-workflow-override-layer-precedence-inverted.md) | P1 | contract | Layer 1 workflowOverrides 在 Layer 2 之后才应用，合并优先级被反转（L2 后层不赢） | 排查中 |
@@ -50,10 +46,6 @@
 | [BUG-325](BUG-325-post-adjuster-financing-fixed-point-undercharge.md) | P1 | contract | costAdjusters 把 time-material/recurring-saas 拖成亏损后 financing 仍按加减项前求解，peak 涨而融资成本不涨 | 排查中 |
 | [BUG-326](BUG-326-fixed-delivery-bare-clause-id-cross-exit-mismatch.md) | P1 | contract | fixed-delivery 裸内置 clause id：deals_analyze_deal 与 deals_quote 结论相反、逐条条款重复追加 | 排查中 |
 | [BUG-327](BUG-327-override-export-custom-clause-drops-enabled.md) | P2 | contract | buildArchetypeOverrideFiles 导出 customClauses 丢 enabled，导出再读回把已停用条款变启用 | 排查中 |
-| [BUG-328](BUG-328-dsh-subset-value-validator-boundary-drift.md) | P2 | contract | validateDshSubsetValue 与真实 DSH 值校验不一致：integer 拒 1e20 却接受 -0 | 排查中 |
-| [BUG-329](BUG-329-entry-clarify-empty-questions-still-dispatches.md) | P1 | contract | 非 required-fields 入口 check 用 clarify 时 clarifyQuestions 为空，runner 仍照常派生子角色 | 排查中 |
-| [BUG-330](BUG-330-accounting-conserved-self-expected-archetype.md) | P1 | contract | accounting-conserved 用 evaluation 自报 archetypeId 当 expected，单型错配/缺失时仍 pass | 排查中 |
-| [BUG-331](BUG-331-dryrun-estimated-llm-calls-after-block.md) | P2 | contract | dryRunMultiRoleWorkflow 不在首个 clarify/block 波次停，estimatedLlmCalls 仍报 2 而真实 runner 0 次派生 | 排查中 |
 | [BUG-332](BUG-332-workflow-evidence-chip-session-store-missing-id.md) | P1 | contract | workflow 证据 rememberSessionEvidence 缺 evidenceId 成空操作，证据芯片打开原文必 404 | 排查中 |
 | [BUG-333](BUG-333-workflow-max-retries-per-step-never-read.md) | P2 | contract | workflow.limits.maxRetriesPerStep 从未被 runner 读取：声明 0 次重试仍会重试 | 排查中 |
 | [BUG-334](BUG-334-max-total-agents-retry-doubles-budget.md) | P2 | contract | limits.maxTotalAgents 只数声明 step 不数实际 activation，重试让总 agent 数超上限 | 排查中 |

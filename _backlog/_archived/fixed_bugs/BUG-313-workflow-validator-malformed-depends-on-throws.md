@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-313：validateMultiRoleWorkflowSpec 缺失/非数组 dependsOn 或非对象 step 直接抛 TypeError，拿不到结构化 ValidationIssue
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/workflow-gate-core.ts` / ② 行为（spec 校验）
 - DSH 不变量：fail-loud；错误要可结构化诊断
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -49,4 +49,42 @@ dryRun missing dependsOn THREW TypeError: step.dependsOn is not iterable
 
 ## 牵出的失败类
 
-畸形 spec 经校验器抛 TypeError 而非结构化 issue（validation-path crash）｜处置：本轮仅建卡。
+畸形 spec 经校验器抛 TypeError 而非结构化 issue（validation-path crash）｜处置：本轮修复（validation-path-crash）。
+
+## 修法
+
+`computeWorkflowWaves` 在入图前守卫：非对象 step、空 stepId、非数组 dependsOn 或非字符串元素 → push `jsonPath` ValidationIssue 并 `ok:false`，不再读字段抛 TypeError；`validateMultiRoleWorkflowSpec` / `dryRunMultiRoleWorkflow` 沿用该结构化结果。
+
+## 修复判据
+
+`validateMultiRoleWorkflowSpec` 对缺失/number dependsOn、null step 返回 `ok:false` + dependsOn issue；`computeWorkflowWaves`、`dryRunMultiRoleWorkflow` 不再抛错；合法 6 条 v2 workflow 仍 `ok:true`（既有回归）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-a（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch A（首轮 1 P1 同波 block 计数已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-313' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-313 新回归测试在修复前失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-313' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "validation-path-crash",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时输入形态校验/行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

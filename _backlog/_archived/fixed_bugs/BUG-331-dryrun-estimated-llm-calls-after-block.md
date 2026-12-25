@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-331：dryRunMultiRoleWorkflow 不在首个 clarify/block 波次停，estimatedLlmCalls 仍报 2 而真实 runner 0 次派生
 
-> 严重级别：P2｜发现：2026-12-25｜状态：排查中
+> 严重级别：P2｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/workflow-gate-core.ts` dryRunMultiRoleWorkflow / ② 行为
 - DSH 不变量：同源（dry-run 应预言 runner 真实行为）
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -42,4 +42,42 @@ dryRun 逐 step 统计 `estimatedLlmCalls` 时未按 entry gate 首次 block/cla
 
 ## 牵出的失败类
 
-预演与实际执行的分支顺序不一致（dry-run optimistic estimate）｜处置：本轮仅建卡。
+预演与实际执行的分支顺序不一致（dry-run optimistic estimate）｜处置：本轮修复（dryrun-optimistic-estimate）。
+
+## 修法
+
+`dryRunMultiRoleWorkflow` 按波次聚合：只有整波既无 block 也无 clarify 才把该波 willRun 的 llm step 计入 `estimatedLlmCalls`（同波后续 step 不再虚计）；block 后同波后续 step 不再评估；approval-required 不计数（waves 仍列出）；遇到首个 block/clarify 波次后停止后续波。对照 runner 的逐 step entry 循环与波前 return。
+
+## 修复判据
+
+`{}` 输入 `predictedAction !== 'ready'` 且 `estimatedLlmCalls === 0`；其它既有 dryRun 估计测试保持绿。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-a（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch A（首轮 1 P1 同波 block 计数已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-331' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-331 新回归测试在修复前失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-331' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "dryrun-optimistic-estimate",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时输入形态校验/行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

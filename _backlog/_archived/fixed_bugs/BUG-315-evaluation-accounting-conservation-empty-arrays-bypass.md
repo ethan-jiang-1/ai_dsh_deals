@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-315：assertValidEvaluationResult 在 rev=0 且 breakdown/cashflow 为空时放过伪造净利，4/4 会计守恒与 accounting-conserved 假通过
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/declarative-eval.ts` × `engine/deal-economics-core.ts` × `engine/workflow-gate-core.ts` / ② 行为（Layer 2 内核校验 + exit gate）
 - DSH 不变量：fail-loud（不守恒的 evaluation 必须拒）
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -44,4 +44,42 @@ accounting-conserved exit action: pass []
 
 ## 牵出的失败类
 
-会计守恒守卫的空数组短路绕过（accounting guard short-circuit）｜处置：本轮仅建卡。
+会计守恒守卫的空数组短路绕过（accounting guard short-circuit）｜处置：本轮修复（accounting-guard-empty-array-shortcircuit）。
+
+## 修法
+
+`finalizeDealEvaluation` 要求 `cashflow` 非空（否则 accounting invariant fail），不再给「空 cashflow 跳过 launch 2/3 条守恒、空 breakdown+rev=0 放过任意净利」留口。
+
+## 修复判据
+
+伪造 rev=0 / netProfit=999_999_999_999n / 空 breakdown / 空 cashflow 的 evaluation 抛 `/accounting invariant failed/`；合法 `evaluateDealEconomics` 结果仍过 `assertValidEvaluationResult`（负控）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-a（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch A（首轮 1 P1 同波 block 计数已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/deal-economics-core.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-315' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-315 新回归测试在修复前失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-315' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "accounting-guard-empty-array-shortcircuit",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时输入形态校验/行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```
