@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-382：toolview 的 useSessions selector 缺失 subagentCatalog 时每次返回新 []（内联 selector）→ useSyncExternalStoreWithSelector 无限重渲染
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`client/toolview.ts:452-458` 的 useSessions selector / ② 行为（client 状态）
 - DSH 不变量：useSyncExternalStore 快照引用稳定
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -47,3 +47,41 @@ REPRO: the inline useSessions selector returns a fresh [] each render; useSyncEx
 ## 牵出的失败类
 
 useSyncExternalStore selector 引用不稳导致无限重渲染（unstable selector loop）｜处置：本轮仅建卡。
+
+## 修法
+
+toolview 增 module-level EMPTY_SUBAGENT_CATALOG；useSessions 的 selector 用 React.useCallback([sid]) 且 missing catalog 返回同一 EMPTY 引用，不再每次新 []（无新增显式 any）。
+
+## 修复判据
+
+无 subagentCatalog 时连续两次 selector(state) 结果 Object.is 为 true（rerender 后仍）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-d1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch D1（首轮 3 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/toolview.ts",
+    "tests/client/archetype-studio.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-382' tests/client/archetype-studio.client.test.ts",
+    "exit": 1,
+    "output": "BUG-382 新回归断言在 cc44c22 基线 worktree 复跑失败（红；8 个新测试全红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-382' tests/client/archetype-studio.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/archetype-studio.client.test.ts"
+  },
+  "mistakeClass": "unstable-selector-react-loop",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "client React 状态/可见性与 DSH 运行时字段契约；无编译期类型或集中门禁可直接捕获"
+}
+```

@@ -26,6 +26,9 @@ function parseArgsRawWorkflowId(raw: unknown): string {
   }
 }
 
+// BUG-382: stable reference returned when a session has no subagentCatalog (useSyncExternalStore selector must not loop).
+const EMPTY_SUBAGENT_CATALOG: readonly SubagentCatalogEntryLike[] = Object.freeze([])
+
 export function createToolviewModule(
   React: any,
   ui: any,
@@ -37,6 +40,7 @@ export function createToolviewModule(
 ) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
   const { useEffect, useState } = React
+  const useCallback = React.useCallback
 
   function fallbackText(block: any): string {
     const content = Array.isArray(block?.content) ? block.content : []
@@ -438,6 +442,7 @@ export function createToolviewModule(
         readonly isError?: boolean
         readonly argsRaw?: string
         readonly startedAt?: number
+        readonly time?: number
         readonly meta?: Record<string, unknown>
         readonly content?: readonly unknown[]
       }
@@ -449,12 +454,13 @@ export function createToolviewModule(
       const [selectedStepId, setSelectedStepId] = useState(null as string | null)
       const sid = props?.sessionId
       // Always call useSessions unconditionally when provided to uphold Rules of Hooks across phase transitions
+      const selectSessionCatalog = useCallback((s: { readonly byId?: Record<string, { readonly projectionValues?: { readonly subagentCatalog?: readonly SubagentCatalogEntryLike[] } }> } | null | undefined) => {
+        if (!sid) return EMPTY_SUBAGENT_CATALOG
+        const byId = s?.byId as Record<string, { readonly projectionValues?: { readonly subagentCatalog?: readonly SubagentCatalogEntryLike[] } }> | undefined
+        return byId?.[sid]?.projectionValues?.subagentCatalog ?? EMPTY_SUBAGENT_CATALOG
+      }, [sid])
       const sessionCatalogRaw = typeof props?.useSessions === 'function'
-        ? props.useSessions((s) => {
-          if (!sid) return []
-          const byId = s?.byId as Record<string, { readonly projectionValues?: { readonly subagentCatalog?: readonly SubagentCatalogEntryLike[] } }> | undefined
-          return byId?.[sid]?.projectionValues?.subagentCatalog ?? []
-        })
+        ? props.useSessions(selectSessionCatalog)
         : undefined
 
       if (phase === 'preparing' || phase === 'start') {
@@ -477,7 +483,7 @@ export function createToolviewModule(
           isEn,
           matchedWf,
           plannedSteps,
-          startedAt: typeof block?.startedAt === 'number' ? block.startedAt : null,
+          startedAt: typeof block?.time === 'number' ? block.time : (typeof block?.startedAt === 'number' ? block.startedAt : null),
           catalog,
         })
       }

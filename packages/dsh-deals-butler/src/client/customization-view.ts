@@ -490,7 +490,23 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
       ),
 
       tab === 'lineage' ? h(LineageCardView, { t, data }) : null,
-      tab === 'rules' ? rulesBody : null,
+      tab === 'rules'
+        ? (data?.archetypes && ArchetypeHubView
+            ? h('div', { className: 'dbt-hub-rules-stack' },
+              h(ArchetypeHubView, {
+                t,
+                projection: data.archetypes,
+                selectedArchetypeId,
+                onSelectArchetype,
+                onReturnToFrontDesk,
+                onArchetypesUpdated,
+                // shared (non-split) mode: read-only browsing; the save controls are disabled.
+                canPersistOverrides: splitLayout,
+              }),
+              rulesBody,
+            )
+            : rulesBody)
+        : null,
     )
   }
 

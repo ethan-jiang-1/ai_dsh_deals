@@ -1,13 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRequire } from 'node:module'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { en, zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
+import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { formatCentsBig } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
+import { createArchetypeHubView } from '../../packages/dsh-deals-butler/src/client/archetype-hub-view.ts'
+import { createCustomizationStudio } from '../../packages/dsh-deals-butler/src/client/customization-view.ts'
+import { createToolviewModule } from '../../packages/dsh-deals-butler/src/client/toolview.ts'
+import { createSessionFusionStore } from '../../packages/dsh-deals-butler/src/client/session-fusion.ts'
+import { createConnectorOverlayStore } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
+import { createConfigHubView } from '../../packages/dsh-deals-butler/src/client/config-hub-view.ts'
+import { createUiPrimitives, flattenLocale } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
+import { find, hookReact, html, mount } from '../helpers/client-hooks.ts'
 
 const require = createRequire(import.meta.url)
 const React = require('react')
@@ -410,4 +422,175 @@ test('Wave 3 & 4: Front-Desk renders V7.2 wave sign-off & zero config controls; 
     zhEnv.disposeAll()
     enEnv.disposeAll()
   }
+})
+
+
+const studioFlatZh = flattenLocale(zh)
+const studioTZh = (k: string) => (studioFlatZh as Record<string, string>)[k] ?? k
+
+test('BUG-322: studio composite preview passes blueprintById so a child Layer-1 costAdjuster applies', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'deals-studio-322-'))
+  try {
+    cpSync(DEMO_DATA_DIR, tmp, { recursive: true })
+    const dir = join(tmp, '定制叠加', 'archetypes', '02-trade-epc')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'economics.override.json'), JSON.stringify({
+      archetypeId: 'trade-epc',
+      costAdjusters: [{ id: 'trade.bigFee', label: '大额返点', kind: 'cost', basis: 'fixedCents', fixedCents: 2_000_000, enabled: true }],
+    }))
+    const projection = await buildArchetypeProjection(tmp)
+    const Hub = createArchetypeHubView(hookReact as never, createUiPrimitives(hookReact))
+    const view = mount(Hub, { t: studioTZh, projection, canPersistOverrides: true })
+    view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'archetype-card-composite').props.onClick())
+    view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
+    const loaded = await loadArchetypeBlueprints(tmp)
+    const compBp = loaded.blueprints.find((b) => b.id === 'composite')!
+    const byId = new Map(loaded.blueprints.map((b) => [b.id, b]))
+    const expected = evaluateDealWithBlueprint(compBp.examples[0].sampleDeal, compBp, {}, { blueprintById: byId }).result
+    const out = html(view.element)
+    assert.ok(out.includes(formatCentsBig(expected.netProfitCents)), `studio preview must show ${formatCentsBig(expected.netProfitCents)} with child Layer-1 apply`)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-324: studio save in-flight locks inputs and no longer clears edits of a superseded request', async () => {
+  const projection = await buildArchetypeProjection(DEMO_DATA_DIR)
+  const view = mount(createArchetypeHubView(hookReact as never, createUiPrimitives(hookReact)), { t: studioTZh, projection, canPersistOverrides: true, onArchetypesUpdated: () => {} })
+  view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
+  let input = find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
+  view.act(() => input.props.onChange({ target: { value: '1300' } }))
+
+  let resolveFetch: ((value: unknown) => void) | undefined
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = (() => new Promise((res) => { resolveFetch = res })) as never
+  try {
+    view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-save-btn').props.onClick())
+    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'studio-save-btn').props.disabled, true)
+    input = find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
+    assert.equal(input.props.disabled, true, 'threshold input must be disabled while save is in flight')
+    const resetDraft = find(view.element, (n) => n.props?.['data-testid'] === 'studio-reset-draft-btn')
+    assert.ok(resetDraft, 'reset-draft button should be visible with a draft')
+    assert.equal(resetDraft.props.disabled, true, 'reset-draft must be disabled while save is in flight')
+    view.act(() => resetDraft.props.onClick())
+    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.disabled, true)
+    view.act(() => input.props.onChange({ target: { value: '1400' } }))
+    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value, '1300', 'edit during in-flight save must be ignored')
+    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'studio-save-btn').props.disabled, true, 'typing must not clear busy')
+    resolveFetch!(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    await new Promise((r) => setTimeout(r, 20))
+    view.rerender()
+    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value, '1200')
+  } finally {
+    globalThis.fetch = prevFetch
+  }
+})
+
+test('BUG-365: studio MOQ sweep follows the customized floor threshold instead of the sample-deal threshold', async () => {
+  const projection = await buildArchetypeProjection(DEMO_DATA_DIR)
+  const view = mount(createArchetypeHubView(hookReact as never, createUiPrimitives(hookReact)), { t: studioTZh, projection, canPersistOverrides: true })
+  view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'archetype-card-milestone-mfg').props.onClick())
+  const before = html(find(view.element, (n) => n.props?.['data-testid'] === 'studio-moq-sweep'))
+  view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
+  const floor = find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-milestone-mfg-floorMarginBps')
+  view.act(() => floor.props.onChange({ target: { value: '9000' } }))
+  view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-flow').props.onClick())
+  const after = html(find(view.element, (n) => n.props?.['data-testid'] === 'studio-moq-sweep'))
+  assert.notEqual(after, before, 'changing floorMarginBps must change the 4-tier MOQ sweep')
+})
+
+test('BUG-323: shared mode home rules tab renders the read-only ArchetypeHubView', async () => {
+  const ui = createUiPrimitives(hookReact)
+  const Hub = createArchetypeHubView(hookReact as never, ui)
+  const { CustomizationStudio } = createCustomizationStudio(hookReact as never, ui, () => null, Hub)
+  const view = mount(CustomizationStudio, { t: studioTZh, data: rawSnapshot, initialTab: 'rules' })
+  const hubEl = find(view.element, (n) => n.type === Hub)
+  assert.ok(hubEl, 'shared rules tab must contain the ArchetypeHubView')
+  assert.equal(hubEl.props.canPersistOverrides, false)
+})
+
+test('BUG-367: applyArchetypesUpdate reads the latest store snapshot instead of the render-time closure', () => {
+  const fusion = createSessionFusionStore()
+  const conn = createConnectorOverlayStore(fusion)
+  const ui = createUiPrimitives(hookReact)
+  fusion.setSnapshotData({ ok: true, shellMode: 'standalone', asOf: '2026-12-20', ledgerSignature: 'sig-old', archetypes: { blueprints: [] }, overview: { quarter: 'Q4' } })
+  conn.setHubTab('rules')
+  const RulesStudioView = (props: Record<string, unknown>) => null
+  const Hub = createConfigHubView(hookReact as never, ui, { fusionStore: fusion, connectorStore: conn, ConnectorIntakeView: () => null, ConfigBayView: () => null, LineageCardView: () => null, RulesStudioView })
+  const view = mount(Hub, { t: studioTZh, snapshot: fusion.getSnapshot().snapshot })
+  const el = find(view.element, (n) => n.type === RulesStudioView)
+  assert.ok(el)
+  fusion.setSnapshotData({ ...fusion.getSnapshot().snapshot, asOf: '2026-12-24', ledgerSignature: 'sig-new' })
+  el.props.onArchetypesUpdated(['archetypes'], 'sig-saved')
+  assert.equal(fusion.getSnapshot().snapshot.asOf, '2026-12-24', 'refresh asOf must not roll back')
+  assert.equal(fusion.getSnapshot().snapshot.ledgerSignature, 'sig-saved')
+})
+
+test('BUG-360: phase:start uses DSH block.time as startedAt and lights a running step', () => {
+  const ui = createUiPrimitives(hookReact)
+  const fusion = { getSnapshot: () => ({ shellMode: 'standalone', snapshot: { archetypes: { workflows: [{ id: 'wf-time-test', title: '时点', v2Summary: { steps: [{ stepId: 's1', roleId: 'collector', titleZh: '收集', titleEn: 'Collect', wave: 1, kind: 'llm-subagent' }] } }] } } }) }
+  let AuditView: unknown
+  const mod = createToolviewModule(hookReact as never, ui, () => null, undefined, fusion, () => null, undefined)
+  const fakeCtx = {
+    get: () => undefined,
+    effect: (fn: () => unknown) => fn(),
+    slots: {
+      inject: (_name: string, fn: () => unknown) => fn(),
+      register: (opts: { key?: string }, comp: unknown) => { if (opts.key === 'deals_audit_workflow') AuditView = comp; return () => {} },
+    },
+  }
+  mod.registerToolviews(fakeCtx, 'deals', studioTZh)
+  assert.ok(AuditView)
+  const catalog = { byId: { s1: { projectionValues: { subagentCatalog: [{ name: 'w1-abcd-collector-a0', state: 'running', createdAt: 1001 }] } } } }
+  const view = mount(AuditView as never, {
+    t: studioTZh, phase: 'start', sessionId: 's1',
+    useSessions: (sel: (s: unknown) => unknown) => sel(catalog),
+    block: { argsRaw: JSON.stringify({ workflowId: 'wf-time-test' }), time: 1000 },
+  })
+  assert.match(html(view.element), /is-phase-running/, 'block.time must be used as startedAt to light the running step')
+})
+
+test('BUG-382: useSessions selector returns a stable empty catalog reference (no unstable [] loop)', () => {
+  const ui = createUiPrimitives(hookReact)
+  let AuditView: unknown
+  const mod = createToolviewModule(hookReact as never, ui, () => null, undefined, undefined, () => null, undefined)
+  const fakeCtx = {
+    get: () => undefined,
+    effect: (fn: () => unknown) => fn(),
+    slots: {
+      inject: (_name: string, fn: () => unknown) => fn(),
+      register: (opts: { key?: string }, comp: unknown) => { if (opts.key === 'deals_audit_workflow') AuditView = comp; return () => {} },
+    },
+  }
+  mod.registerToolviews(fakeCtx, 'deals', studioTZh)
+  let selector: ((s: unknown) => unknown) | undefined
+  const view = mount(AuditView as never, {
+    t: studioTZh, phase: 'start', sessionId: 's1',
+    useSessions: (sel: (s: unknown) => unknown) => { selector = sel; return sel({ byId: {} }) },
+    block: { argsRaw: JSON.stringify({ workflowId: 'missing-wf' }) },
+  })
+  assert.ok(selector)
+  const s = { byId: {} }
+  assert.ok(Object.is(selector!(s), selector!(s)), 'empty catalog result must be referentially stable')
+  view.rerender()
+  const again = selector!
+  assert.ok(Object.is(again(s), again(s)))
+})
+
+test('BUG-364: promoteSessionDeskInspectionTarget makes views.entries().find(accepts tool-call) choose deals-session-desk', async () => {
+  const { promoteSessionDeskInspectionTarget } = await import('../../packages/dsh-deals-butler/src/client/session-desk-view.ts')
+  const defs = new Map<string, { target: string; accepts: readonly string[] }>([
+    ['trajectory', { target: 'trajectory', accepts: ['tool-call', 'request'] }],
+    ['deals-session-desk', { target: 'deals-session-desk', accepts: ['tool-call'] }],
+  ])
+  let cached = [...defs.values()]
+  const registry = {
+    definitions: defs,
+    entries: () => cached,
+    refresh: () => { cached = [...registry.definitions.values()] },
+  }
+  assert.equal(registry.entries().find((d) => d.accepts.includes('tool-call'))?.target, 'trajectory')
+  promoteSessionDeskInspectionTarget(registry)
+  assert.equal(registry.entries().find((d) => d.accepts.includes('tool-call'))?.target, 'deals-session-desk')
+  assert.equal(registry.entries().find((d) => d.accepts.includes('request'))?.target, 'trajectory', 'request-only kind still resolves to trajectory')
 })

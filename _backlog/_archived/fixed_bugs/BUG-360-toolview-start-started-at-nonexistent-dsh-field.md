@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-360：phase:start 关卡骨架读 DSH 不存在的 block.startedAt，startedAt 恒 null 所有 step 永不点亮
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`client/toolview.ts` × `engine/workflow-audit-core.ts` / ② 行为
 - DSH 不变量：真实 DSH 字段名一致；live 骨架可用
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -37,3 +37,41 @@ source: contract
 ## 牵出的失败类
 
 对 DSH 记录字段名臆造（non-existent DSH field）｜处置：本轮仅建卡。
+
+## 修法
+
+phase 'start' 的 startedAt 优先读 DSH StartedToolCall.time（number），fallback 旧 startedAt 字段；block 类型补 time?: number。
+
+## 修复判据
+
+block {time:1000, argsRaw} + catalog running entry createdAt 1001 → html 出现 is-phase-running（此前 waiting）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-d1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch D1（首轮 3 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/toolview.ts",
+    "tests/client/archetype-studio.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-360' tests/client/archetype-studio.client.test.ts",
+    "exit": 1,
+    "output": "BUG-360 新回归断言在 cc44c22 基线 worktree 复跑失败（红；8 个新测试全红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-360' tests/client/archetype-studio.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/archetype-studio.client.test.ts"
+  },
+  "mistakeClass": "dsh-record-field-drift-started-at",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "client React 状态/可见性与 DSH 运行时字段契约；无编译期类型或集中门禁可直接捕获"
+}
+```

@@ -57,9 +57,13 @@ export function createConfigHubView(
 
     const returnLabel = conn.previousPanelId === null ? t('hubReturnSession') : t('studioReturnFrontDesk')
     const applyArchetypesUpdate = (nextArchetypes: unknown, nextSignature?: string) => {
-      if (!snapshot?.ok || typeof deps.fusionStore?.setSnapshotData !== 'function') return
+      // BUG-367: read the store at callback time — the render-time `snapshot` may be stale after an
+      // in-flight refresh (asOf/ledgerSignature must not roll back to the old closure).
+      const latest = deps.fusionStore?.getSnapshot?.()
+      const latestSnapshot = latest?.snapshot ?? snapshot
+      if (!latestSnapshot?.ok || typeof deps.fusionStore?.setSnapshotData !== 'function') return
       deps.fusionStore.setSnapshotData({
-        ...snapshot,
+        ...latestSnapshot,
         archetypes: nextArchetypes,
         ...(typeof nextSignature === 'string' && nextSignature ? { ledgerSignature: nextSignature } : {}),
       })

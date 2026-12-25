@@ -13,7 +13,7 @@
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
 | e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 66 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 58 |
 | audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 6 |
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 2 |
 | gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 3 |
@@ -35,9 +35,6 @@
 | 编号 | 严重级 | 来源 | 标题 | 状态 |
 |---|---|---|---|---|
 | [BUG-312](BUG-312-workflow-evidence-trim-exit-gate-cache-miss.md) | P1 | contract | 工作流证据摘录带首尾空白：预检 trim 通过但 Exit Gate 缓存未命中，正确结论被降为不能接 | 排查中 |
-| [BUG-322](BUG-322-studio-composite-preview-missing-child-overlays.md) | P1 | contract | 规程工作室 composite 对照试算漏传 blueprintById，忽略子单型 Layer 1 定制（预览≠落地） | 排查中 |
-| [BUG-323](BUG-323-shared-mode-archetype-studio-unreachable.md) | P1 | contract | shared 模式整个 ArchetypeHubView 不可达：默认 shellMode 下 6+1 规程工作室无入口，只读分支成死代码 | 排查中 |
-| [BUG-324](BUG-324-studio-save-inflight-edit-loss-concurrent-save.md) | P1 | contract | 规程工作室保存 in-flight 仍可编辑，响应回来静默清掉新草稿且编辑把 busy 清 false 允许并发保存 | 排查中 |
 | [BUG-327](BUG-327-override-export-custom-clause-drops-enabled.md) | P2 | contract | buildArchetypeOverrideFiles 导出 customClauses 丢 enabled，导出再读回把已停用条款变启用 | 排查中 |
 | [BUG-332](BUG-332-workflow-evidence-chip-session-store-missing-id.md) | P1 | contract | workflow 证据 rememberSessionEvidence 缺 evidenceId 成空操作，证据芯片打开原文必 404 | 排查中 |
 | [BUG-333](BUG-333-workflow-max-retries-per-step-never-read.md) | P2 | contract | workflow.limits.maxRetriesPerStep 从未被 runner 读取：声明 0 次重试仍会重试 | 排查中 |
@@ -56,13 +53,9 @@
 | [BUG-354](BUG-354-l4-comparison-log-arguments-json-string-parsed-as-object.md) | P2 | toolchain | L4 对比探针把 v4 tool/call arguments JSON 字符串当对象读，firstTurnArchetypeHit 恒 false | 排查中 |
 | [BUG-355](BUG-355-readonly-boundary-docs-stale-after-charter-save.md) | P2 | audit | 多处现行文档仍称只读/唯一写动作是 deals_snapshot，未同步 V7.2 的 owner-only 规程保存写通道 | 排查中 |
 | [BUG-358](BUG-358-symlink-slug-override-history-projection-disagrees.md) | P2 | contract | 软链 slug 目录被 loader 拒但 projection overrideHistory.hasOverrides=true、store 报 false（UI 撤销必失败） | 排查中 |
-| [BUG-360](BUG-360-toolview-start-started-at-nonexistent-dsh-field.md) | P1 | contract | phase:start 关卡骨架读 DSH 不存在的 block.startedAt，startedAt 恒 null 所有 step 永不点亮 | 排查中 |
 | [BUG-362](BUG-362-archetype-walkthrough-tab-label-stale.md) | P2 | audit | 走查清单/ARCHITECTURE 的 Tab 名仍写 6+1 生意类型/业务规则口径，实际 locale 是「生意模型与口径」 | 排查中 |
 | [BUG-363](BUG-363-quote-rules-source-global-overlay-warning-attribution.md) | P2 | contract | runQuotes 的 rulesSource 仍用全局 overlayStatus 提 warning，trade-epc 的坏 JSON 告警串到 fixed-delivery | 排查中 |
-| [BUG-364](BUG-364-inspect-opens-trajectory-not-deals-session-desk.md) | P1 | contract | 「展开联审卷宗 →」props.inspect() 实际打开内置 trajectory 而非 deals-session-desk（DSH view 注册顺序抢占） | 排查中 |
-| [BUG-365](BUG-365-moq-sweep-ignores-custom-thresholds.md) | P1 | contract | 05 MOQ 4 档扫盘表对定制阈值无感：floor 改 9000 仍按样例自带 1500/2400 显示同一结果 | 排查中 |
 | [BUG-366](BUG-366-en-studio-dynamic-banner-server-chinese-message.md) | P2 | contract | EN 模式动态横幅走服务端中文 message：undo 成功/失败与 save 失败横幅破 EN 零中文 | 排查中 |
-| [BUG-367](BUG-367-config-hub-stale-snapshot-closure-rollback.md) | P1 | contract | applyArchetypesUpdate 用旧 snapshot 闭包：保存 in-flight 期间刷新后 asOf 被回滚到旧日期，ledgerSignature 写回旧值 | 排查中 |
 | [BUG-368](BUG-368-match-live-subagents-missing-state-defaults-running.md) | P2 | contract | matchLiveWorkflowSubagents 对无显式状态的 catalog 条目仍点亮 running（契约要求 only explicit status） | 排查中 |
 | [BUG-369](BUG-369-subagent-catalog-delivery-caller-semantics-inverted.md) | P2 | audit | Note/注释称 delivery:caller 不写 subagentCatalog 与 DSH rc.4 实际相反（spawn 本地仍写） | 排查中 |
 | [BUG-370](BUG-370-bundle-status-undefined-fake-connected.md) | P1 | contract | listBundles 失败后 bundleStatus 仍 undefined，资料卡「连接」内存 toggle 假造 connected 并进入本次提问来源 | 排查中 |
@@ -72,7 +65,6 @@
 | [BUG-378](BUG-378-entry-gate-required-fields-coverage-hole-host-crash.md) | P1 | contract | v2 入口 Gate required-fields 不覆盖 analyze 必填字段：dry-run 判 ready，live 宿主算子抛 vatRateBps 必须是安全整数 | 排查中 |
 | [BUG-379](BUG-379-dryrun-render-drops-ask-user-questions.md) | P1 | contract | deals_audit_workflow 默认 dry-run 的 render 早退丢掉 askUserQuestions，模型看不到澄清问题 | 排查中 |
 | [BUG-381](BUG-381-presentation-meta-canvas-recompute-ignores-custom-kernel.md) | P1 | contract | 顶层自定义 kernel 生效但 presentationMeta/dealsCanvas 重算走内置核：tool 能接而 meta/画布 有条件接 | 排查中 |
-| [BUG-382](BUG-382-toolview-useselections-unstable-empty-selector-loop.md) | P1 | contract | toolview 的 useSessions selector 缺失 subagentCatalog 时每次返回新 []（内联 selector）→ useSyncExternalStoreWithSelector 无限重渲染 | 排查中 |
 | [BUG-383](BUG-383-session-desk-audit-new-entry-resets-selected-anchor.md) | P2 | contract | session-desk 选中 audit 卷宗后新 audit 结果到 head 会把 selectedAnchorId 拉回 quote 页 | 排查中 |
 | [BUG-384](BUG-384-session-desk-focus-consumed-before-projection.md) | P2 | contract | session-desk 在 dealsAudit 投影未到时就 completeViewRequest 消费 focus，之后条目到了也永不聚焦 | 排查中 |
 | [BUG-385](BUG-385-session-desk-dossier-drops-clarify-approval-skip-reason.md) | P2 | contract | deals-session-desk 联审卷宗丢掉 clarifyQuestions / humanApprovalPrompt / skipped skipReason（toolview 有） | 排查中 |

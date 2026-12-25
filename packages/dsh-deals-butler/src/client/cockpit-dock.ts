@@ -25,7 +25,7 @@ import {
 import { CONFIG_HUB_PANEL_ID } from './connector-model.ts'
 import { registerDealCommandUi } from './deal-command-ui.ts'
 import { formatCollectionRatio, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
-import { SESSION_DESK_VIEW_ID, createSessionDeskView } from './session-desk-view.ts'
+import { SESSION_DESK_VIEW_ID, createSessionDeskView, promoteSessionDeskInspectionTarget } from './session-desk-view.ts'
 import { EVIDENCE_TAB_KIND } from './toolview.ts'
 
 export const DOSSIER_TAB_ID = '@local/dsh-deals-butler/dossier'
@@ -1455,6 +1455,7 @@ export function createCockpitDock(
                   }),
                 })
                 viewDefDispose = d
+                promoteSessionDeskInspectionTarget(uiConv.views)
                 const cleanup = () => {
                   d()
                   if (viewDefDispose === d) viewDefDispose = null

@@ -349,3 +349,11 @@
 | [BUG-416](BUG-416-companion-kernel-clauses-missing-params.md) | companion kernel 所有 clauses 无 params，mustNegotiateText/客户端渲染退化为「—」或裸 id | 2026-12-25 |
 | [BUG-417](BUG-417-companion-lock-rebate-uses-rate-not-raw-amount.md) | companion kernel 用 rebateRateBps>0 代替 rawRebate>0：rawRebate=0 仍发 lockRebate danger 并降级 | 2026-12-25 |
 | [BUG-380](BUG-380-home-effective-rules-not-merged-layer1-preview-verdict-flip.md) | buildHomeSnapshot.effectiveRules 未合并 fixed-delivery Layer 1：粘贴预检 950 万显示有条件接，真实 quote 是不能接 | 2026-12-25 |
+| [BUG-322](BUG-322-studio-composite-preview-missing-child-overlays.md) | 规程工作室 composite 对照试算漏传 blueprintById，忽略子单型 Layer 1 定制（预览≠落地） | 2026-12-25 |
+| [BUG-323](BUG-323-shared-mode-archetype-studio-unreachable.md) | shared 模式整个 ArchetypeHubView 不可达：默认 shellMode 下 6+1 规程工作室无入口，只读分支成死代码 | 2026-12-25 |
+| [BUG-324](BUG-324-studio-save-inflight-edit-loss-concurrent-save.md) | 规程工作室保存 in-flight 仍可编辑，响应回来静默清掉新草稿且编辑把 busy 清 false 允许并发保存 | 2026-12-25 |
+| [BUG-360](BUG-360-toolview-start-started-at-nonexistent-dsh-field.md) | phase:start 关卡骨架读 DSH 不存在的 block.startedAt，startedAt 恒 null 所有 step 永不点亮 | 2026-12-25 |
+| [BUG-364](BUG-364-inspect-opens-trajectory-not-deals-session-desk.md) | 「展开联审卷宗 →」props.inspect() 实际打开内置 trajectory 而非 deals-session-desk（DSH view 注册顺序抢占） | 2026-12-25 |
+| [BUG-365](BUG-365-moq-sweep-ignores-custom-thresholds.md) | 05 MOQ 4 档扫盘表对定制阈值无感：floor 改 9000 仍按样例自带 1500/2400 显示同一结果 | 2026-12-25 |
+| [BUG-367](BUG-367-config-hub-stale-snapshot-closure-rollback.md) | applyArchetypesUpdate 用旧 snapshot 闭包：保存 in-flight 期间刷新后 asOf 被回滚到旧日期，ledgerSignature 写回旧值 | 2026-12-25 |
+| [BUG-382](BUG-382-toolview-useselections-unstable-empty-selector-loop.md) | toolview 的 useSessions selector 缺失 subagentCatalog 时每次返回新 []（内联 selector）→ useSyncExternalStoreWithSelector 无限重渲染 | 2026-12-25 |

@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-323：shared 模式整个 ArchetypeHubView 不可达：默认 shellMode 下 6+1 规程工作室无入口，只读分支成死代码
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`client/cockpit-dock.ts` × `config-hub-view.ts` × `customization-view.ts` / ① 挂载/可见性
 - DSH 不变量：contract-declared surface must be reachable
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -47,3 +47,43 @@ shared 下既无 `deals-config-hub` 动态 main 面板，首页 `CustomizationSt
 ## 牵出的失败类
 
 合同承诺的只读降级入口在默认模式下不可达（dead readonly branch）｜处置：本轮仅建卡。
+
+## 修法
+
+customization-view 的 tab === 'rules' 分支（onlyTab=null 的首页数据与口径路径）在 data.archetypes 存在时也渲染 ArchetypeHubView（canPersistOverrides: splitLayout → shared false 只读），与 onlyTab==='rules' 的独立壳分支同构；EN 模式下 override 路径根改为 custom-overrides/archetypes，避免英文界面泄中文硬编码路径。
+
+## 修复判据
+
+CustomizationStudio(onlyTab=null, initialTab=rules) 树中存在 ArchetypeHubView 且 props.canPersistOverrides === false（shared 只读提示可达）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-d1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch D1（首轮 3 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/customization-view.ts",
+    "tests/client/archetype-studio.client.test.ts",
+    "packages/dsh-deals-butler/src/client/archetype-hub-view.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-323' tests/client/archetype-studio.client.test.ts",
+    "exit": 1,
+    "output": "BUG-323 新回归断言在 cc44c22 基线 worktree 复跑失败（红；8 个新测试全红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-323' tests/client/archetype-studio.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/archetype-studio.client.test.ts"
+  },
+  "mistakeClass": "shared-studio-unreachable-readonly",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "client React 状态/可见性与 DSH 运行时字段契约；无编译期类型或集中门禁可直接捕获",
+  "secondaryGuard": "tests/client/v2-seven-gaps-ui.client.test.ts"
+}
+```

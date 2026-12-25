@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-322：规程工作室 composite 对照试算漏传 blueprintById，忽略子单型 Layer 1 定制（预览≠落地）
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`client/archetype-hub-view.ts` 的 studio 试算 × engine composite 叠加 / ② 行为（双投影：预览 vs 真实工具）
 - DSH 不变量：同一事实单一 owner、同源；预览必须等于落地
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -47,3 +47,41 @@ client 预览调用只传 `(trialDeal, bpRec, {})`，没有传 `blueprintById`�
 ## 牵出的失败类
 
 多 Runner 同事实但漏传上下文（preview path missing blueprintById）｜处置：本轮仅建卡。
+
+## 修法
+
+archetype-hub-view 预览构造 previewBlueprintById（全部 projection item → toEvalBlueprintRecord）并传入 evaluateDealWithBlueprint(..., { blueprintById })（baseEval 与 customEval 两处）→ composite 子单型 Layer1 子 overlay 生效。
+
+## 修复判据
+
+临时 dataDir 加 trade-epc Layer1 costAdjuster 后，studio 预览净利 = 真实 evaluateDealWithBlueprint(..., {blueprintById}) 的 formatCentsBig 值，不再显示旧值。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-d1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch D1（首轮 3 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/archetype-hub-view.ts",
+    "tests/client/archetype-studio.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-322' tests/client/archetype-studio.client.test.ts",
+    "exit": 1,
+    "output": "BUG-322 新回归断言在 cc44c22 基线 worktree 复跑失败（红；8 个新测试全红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-322' tests/client/archetype-studio.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/archetype-studio.client.test.ts"
+  },
+  "mistakeClass": "composite-preview-missing-blueprint-map",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "client React 状态/可见性与 DSH 运行时字段契约；无编译期类型或集中门禁可直接捕获"
+}
+```

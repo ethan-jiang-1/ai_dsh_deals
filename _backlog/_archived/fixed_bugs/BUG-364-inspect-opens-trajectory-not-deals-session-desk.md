@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-364：「展开联审卷宗 →」props.inspect() 实际打开内置 trajectory 而非 deals-session-desk（DSH view 注册顺序抢占）
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`client/toolview.ts` / `cockpit-dock.ts` 的 view 注册 × DSH conversation view 解析 / ③ 注册（UI view）
 - DSH 不变量：contract-declared navigation target
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -44,3 +44,42 @@ expected by contract: deals-session-desk
 ## 牵出的失败类
 
 内建视图先占同名 accepts 导致插件跨视图直达失效（view registration order shadowing）｜处置：本轮仅建卡。
+
+## 修法
+
+新增 promoteSessionDeskInspectionTarget(views)：在 register 后把 deals-session-desk 定义提到 views.definitions Map / entries() 缓存最前（并 refresh）；DSH inspectionTarget=entries().find(accepts includes) → props.inspect() 选到 deals-session-desk，不再被先注册的 trajectory 抢占。
+
+## 修复判据
+
+假 registry [trajectory, deals-session-desk] → 调用后 entries().find(accepts tool-call).target === deals-session-desk；request-only 仍 trajectory。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-d1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch D1（首轮 3 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/session-desk-view.ts",
+    "packages/dsh-deals-butler/src/client/cockpit-dock.ts",
+    "tests/client/archetype-studio.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-364' tests/client/archetype-studio.client.test.ts",
+    "exit": 1,
+    "output": "BUG-364 新回归断言在 cc44c22 基线 worktree 复跑失败（红；8 个新测试全红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-364' tests/client/archetype-studio.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/archetype-studio.client.test.ts"
+  },
+  "mistakeClass": "view-registration-order-shadowing",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "client React 状态/可见性与 DSH 运行时字段契约；无编译期类型或集中门禁可直接捕获"
+}
+```

@@ -16,6 +16,37 @@ import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, format
 
 export const SESSION_DESK_VIEW_ID = 'deals-session-desk'
 
+/**
+ * BUG-364: DSH's `inspectionTarget` is `views.entries().find(accepts includes kind)` (registration order),
+ * and built-in `trajectory` registers at boot before our async view — so `props.inspect()` would open the
+ * developer trajectory instead of the deals desk. Promote our definition to the front of that registry.
+ * Best-effort: a DSH version without these fields keeps normal view registration.
+ */
+export function promoteSessionDeskInspectionTarget(views: unknown): void {
+  try {
+    const v = views as {
+      entries?: () => unknown
+      definitions?: Map<string, unknown>
+      refresh?: () => void
+    }
+    const entries = typeof v?.entries === 'function' ? v.entries() : undefined
+    if (Array.isArray(entries)) {
+      const idx = entries.findIndex((e) => (e as { target?: unknown } | null)?.target === SESSION_DESK_VIEW_ID)
+      if (idx > 0) entries.unshift(...entries.splice(idx, 1))
+    }
+    const defs = v?.definitions
+    if (defs instanceof Map && defs.has(SESSION_DESK_VIEW_ID)) {
+      const own = defs.get(SESSION_DESK_VIEW_ID)
+      const reordered = new Map<string, unknown>([[SESSION_DESK_VIEW_ID, own]])
+      for (const [key, def] of defs) if (key !== SESSION_DESK_VIEW_ID) reordered.set(key, def)
+      v.definitions = reordered
+      if (typeof v.refresh === 'function') v.refresh()
+    }
+  } catch {
+    /* fall through: registration still works, inspect() falls back to DSH's own target */
+  }
+}
+
 export function createSessionDeskView(
   React: any,
   ui: any,

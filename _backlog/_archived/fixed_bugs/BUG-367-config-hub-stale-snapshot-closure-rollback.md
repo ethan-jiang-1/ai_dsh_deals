@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-367：applyArchetypesUpdate 用旧 snapshot 闭包：保存 in-flight 期间刷新后 asOf 被回滚到旧日期，ledgerSignature 写回旧值
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`client/config-hub-view.ts` applyArchetypesUpdate × `client/archetype-hub-view.ts` 保存响应 / ② 行为
 - DSH 不变量：保存后的快照是新事实，不得被旧闭包回滚
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -46,3 +46,41 @@ after stale callback asOf 2026-12-20 ledgerSignature sig
 ## 牵出的失败类
 
 保存响应按旧快照闭包整体回写（stale snapshot closure rollback）｜处置：本轮仅建卡。
+
+## 修法
+
+config-hub-view applyArchetypesUpdate 回调里读 deps.fusionStore.getSnapshot().snapshot（而非 render 闭包 snapshot），以最新 asOf/ledgerSignature 为底只改 archetypes（+新签名）。
+
+## 修复判据
+
+asOf 2026-12-20 → setSnapshotData asOf 2026-12-24 → 调旧 onArchetypesUpdated → asOf 仍 2026-12-24，ledgerSignature 更新。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-d1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch D1（首轮 3 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/config-hub-view.ts",
+    "tests/client/archetype-studio.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-367' tests/client/archetype-studio.client.test.ts",
+    "exit": 1,
+    "output": "BUG-367 新回归断言在 cc44c22 基线 worktree 复跑失败（红；8 个新测试全红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-367' tests/client/archetype-studio.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/archetype-studio.client.test.ts"
+  },
+  "mistakeClass": "stale-snapshot-closure-rollback",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "client React 状态/可见性与 DSH 运行时字段契约；无编译期类型或集中门禁可直接捕获"
+}
+```

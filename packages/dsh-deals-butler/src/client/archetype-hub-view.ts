@@ -210,6 +210,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       canPersistOverrides = true,
     } = props
     const isEn = t('archLocale') === 'en'
+  const overridePathRoot = isEn ? 'custom-overrides/archetypes' : '定制叠加/archetypes'
     const blueprints = Array.isArray(projection?.blueprints) ? projection.blueprints : []
     const stages = Array.isArray(projection?.stages) ? projection.stages : []
     const workflows = Array.isArray(projection?.workflows) ? projection.workflows : []
@@ -386,31 +387,41 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
 
     // Live 0ms BigInt benchmark trial preview
     const trialDeal = selected?.exampleDeals?.[0]?.sampleDeal ?? null
+    // BUG-322: composite preview must see every child archetype's Layer-1 blueprint (same as the real tool).
+    const previewBlueprintById = useMemo(() => {
+      const byId = new Map<ArchetypeProjectionItem['id'], DealArchetypeBlueprintRecord>()
+      for (const item of blueprints) {
+        byId.set(item.id, toEvalBlueprintRecord(item, item.thresholds, item.disabledClauseIds))
+      }
+      return byId
+    }, [blueprints])
     const baseEval = useMemo(() => {
       if (!selected || !trialDeal) return null
       try {
         const bpRec = toEvalBlueprintRecord(selected, selected.thresholds, selected.disabledClauseIds)
-        return evaluateDealWithBlueprint(trialDeal, bpRec, {}).result
+        return evaluateDealWithBlueprint(trialDeal, bpRec, {}, { blueprintById: previewBlueprintById }).result
       } catch {
         return null
       }
-    }, [selected, trialDeal])
+    }, [selected, trialDeal, previewBlueprintById])
     const customEval = useMemo(() => {
       if (!selected || !trialDeal) return null
       try {
         const bpRec = toEvalBlueprintRecord(selected, effectiveThresholds, effectiveDisabledClauses)
-        return evaluateDealWithBlueprint(trialDeal, bpRec, {}).result
+        return evaluateDealWithBlueprint(trialDeal, bpRec, {}, { blueprintById: previewBlueprintById }).result
       } catch {
         return null
       }
-    }, [selected, trialDeal, effectiveThresholds, effectiveDisabledClauses])
+    }, [selected, trialDeal, effectiveThresholds, effectiveDisabledClauses, previewBlueprintById])
 
     // Live 4-tier MOQ sweep for 05-milestone-mfg
     const mfgSweep = useMemo(() => {
       if (!selected || selected.id !== 'milestone-mfg' || !trialDeal?.milestoneMfg) return null
       try {
         const bpRec = toEvalBlueprintRecord(selected, effectiveThresholds, effectiveDisabledClauses)
-        return runMoqStressSweep(trialDeal.milestoneMfg, bpRec)
+        // BUG-365: the example deal carries sample floor/target; the studio sweep must follow the blueprint/thresholds.
+        const { floorMarginBps: _sampleFloor, targetMarginBps: _sampleTarget, ...sweepInput } = trialDeal.milestoneMfg
+        return runMoqStressSweep(sweepInput as typeof trialDeal.milestoneMfg, bpRec)
       } catch {
         return null
       }
@@ -420,6 +431,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     if (!selected) return null
 
     const pickArchetype = (id: string) => {
+      if (persistState.busy) return
       setSelectedId(id)
       selectedIdRef.current = id
       setSelectedStepKey(null)
@@ -429,6 +441,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     }
 
     const handleThresholdChange = (key: string, raw: string) => {
+      if (persistState.busy) return
       setCopyState(null)
       setPersistState({ busy: false, kind: 'idle', message: '' })
       setDraftTexts((prev) => ({
@@ -441,6 +454,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     }
 
     const handleToggleClause = (clauseId: string) => {
+      if (persistState.busy) return
       setCopyState(null)
       setPersistState({ busy: false, kind: 'idle', message: '' })
       const currentSet = new Set(effectiveDisabledClauses)
@@ -453,6 +467,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     }
 
     const handlePolicyActionChange = (checkId: string, action: 'downgrade-unverified' | 'escalate-boss') => {
+      if (persistState.busy) return
       setCopyState(null)
       setPersistState({ busy: false, kind: 'idle', message: '' })
       setDraftPolicyActions((prev) => ({
@@ -483,6 +498,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     }
 
     const handleResetDraft = () => {
+      if (persistState.busy) return
       setCopyState(null)
       setPersistState({ busy: false, kind: 'idle', message: '' })
       clearDraftFor(selected.id)
@@ -521,7 +537,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
           if (isCurrent) setPersistState({ busy: false, kind: 'error', message: json?.message ?? t('studioSaveErr') })
           return
         }
-        clearDraftFor(targetArchId)
+        if (isCurrent) clearDraftFor(targetArchId)
         if (json.archetypes && typeof onArchetypesUpdated === 'function') {
           onArchetypesUpdated(json.archetypes, json.ledgerSignature)
         }
@@ -881,6 +897,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   max: String(range.max),
                   step: String(sliderStep),
                   value: String(curVal),
+                  disabled: persistState.busy,
                   onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),
                 }),
                 h('input', {
@@ -892,6 +909,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   min: String(range.min),
                   max: String(range.max),
                   value: String(draftTextForSelected[key] ?? String(curVal)),
+                  disabled: persistState.busy,
                   onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),
                 }),
               )
@@ -907,6 +925,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   h('input', {
                     type: 'checkbox',
                     checked: enabled,
+                    disabled: persistState.busy,
                     onChange: () => handleToggleClause(c.id),
                   }),
                   h('span', null, isEn ? (ARCH_CLAUSES_EN_SUMMARY[c.id] ?? c.id) : c.label),
@@ -932,6 +951,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   className: 'dbt-select',
                   'aria-label': isEn ? chk.labelEn : chk.labelZh,
                   value: curAction,
+                  disabled: persistState.busy,
                   onChange: (ev: { readonly target: { readonly value: string } }) => handlePolicyActionChange(
                     chk.id,
                     ev.target.value === 'escalate-boss' ? 'escalate-boss' : 'downgrade-unverified',
@@ -979,6 +999,8 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             hasDraftEdits ? h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-ghost',
+              'data-testid': 'studio-reset-draft-btn',
+              disabled: persistState.busy,
               onClick: handleResetDraft,
             }, t('archResetDraft')) : null,
           ),
@@ -994,7 +1016,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
           h('div', { className: 'dbt-arch-consultant-body' },
             h('div', { className: 'dbt-arch-path-row' },
               h('span', { className: 'dbt-detail-note' }, t('archConsultantPaths')),
-              h('code', null, `定制叠加/archetypes/${selected.slug}/economics.override.json`),
+              h('code', null, `${overridePathRoot}/${selected.slug}/economics.override.json`),
             ),
             v2WorkflowsForDrawer.length > 0 ? h('div', { className: 'dbt-consultant-wf', 'data-testid': 'consultant-v2-wf-table' },
               h('strong', null, t('archConsultantWfHeading')),
@@ -1013,7 +1035,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
               }),
               wfOverridePreview ? h('div', { className: 'dbt-arch-export-block' },
                 h('div', { className: 'dbt-sandbox-head' },
-                  h('code', null, `定制叠加/archetypes/${selected.slug}/workflows.override.json`),
+                  h('code', null, `${overridePathRoot}/${selected.slug}/workflows.override.json`),
                   h('button', {
                     type: 'button',
                     className: 'dbt-btn',
@@ -1025,7 +1047,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             ) : null,
             overrideFiles.economics ? h('div', { className: 'dbt-arch-export-block' },
               h('div', { className: 'dbt-sandbox-head' },
-                h('code', null, `定制叠加/archetypes/${selected.slug}/economics.override.json`),
+                h('code', null, `${overridePathRoot}/${selected.slug}/economics.override.json`),
                 h('div', { style: { display: 'flex', gap: 6 } },
                   h('button', {
                     type: 'button',
@@ -1043,7 +1065,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             ) : h('p', { className: 'dbt-detail-note' }, t('archConsultantNoDiff')),
             overrideFiles.experience ? h('div', { className: 'dbt-arch-export-block' },
               h('div', { className: 'dbt-sandbox-head' },
-                h('code', null, `定制叠加/archetypes/${selected.slug}/experience.override.json`),
+                h('code', null, `${overridePathRoot}/${selected.slug}/experience.override.json`),
                 h('button', {
                   type: 'button',
                   className: 'dbt-btn',
