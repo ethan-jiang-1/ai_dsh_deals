@@ -28,6 +28,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { diagnoseAccessFailure, isClientAbortedRequest, parsePageProbeOptions, redactToken } from './page-diagnostics.ts'
+import { PageRuntimeGuard } from './page-runtime-guard.ts'
+import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from './page-welcome.ts'
 import { assertEvidenceSurvivedCleanup, captureScratchDirs, findChromePath, REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted, type CapturedScratchDir } from './runtime-fixture.ts'
 
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
@@ -147,8 +149,10 @@ async function main() {
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
   let id = 0
   const pending = new Map<number, (message: any) => void>()
-  const consoleErrors: any[] = []
-  const exceptions: any[] = []
+  const runtimeGuard = new PageRuntimeGuard({
+    consoleErrorFilter: (text) => /deals-butler|dsh-deals-butler|ERR_MODULE_NOT_FOUND|slot|Cannot read properties/i.test(text),
+    httpErrorFilter: (url) => url.includes('/deals-butler/'),
+  })
   const apiResponses: any[] = []
   const networkFailures: any[] = []
   const requestUrls = new Map()
@@ -159,13 +163,7 @@ async function main() {
       pending.delete(message.id)
       return
     }
-    if (message.method === 'Runtime.exceptionThrown') {
-      exceptions.push(message.params?.exceptionDetails?.text ?? 'unknown exception')
-    }
-    if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
-      const text = (message.params.args ?? []).map((arg: any) => arg.value ?? arg.description ?? '').join(' ')
-      consoleErrors.push(text)
-    }
+    runtimeGuard.observe(message)
     if (message.method === 'Network.requestWillBeSent') {
       const url = message.params?.request?.url
       if (typeof url === 'string' && url.includes('/deals-butler/')) requestUrls.set(message.params.requestId, url)
@@ -270,21 +268,9 @@ async function main() {
   }
 
   async function dismissWelcome() {
-    for (let index = 0; index < 40; index += 1) {
-      const state = await evaluate(`(() => {
-        const buttons = [...document.querySelectorAll('button')]
-          .filter((element) => ['Continue', '继续'].includes((element.textContent || '').trim()));
-        const button = buttons.find((element) => !element.disabled && element.getClientRects().length > 0);
-        const present = (document.body?.innerText ?? '').includes('Preview Notice');
-        if (!button) return { present, clicked: false };
-        button.click();
-        return { present, clicked: true };
-      })()`)
-      if (!state.present) return true
-      await sleep(state.clicked ? 300 : 200)
-    }
-    const text = await evaluate('document.body?.innerText ?? ""')
-    throw new Error(`Preview Notice 没有关闭：\n${tail(text, 12)}`)
+    await dismissWelcomeNotice(evaluate, liveUrl === undefined
+      ? { acknowledged: () => welcomeNoticeAcknowledged(home, profile) }
+      : {})
   }
 
   // The launch URL is also clicked from another local DSH Web page (another
@@ -534,7 +520,16 @@ async function main() {
       return true;
     })()`)
     if (!adjusted) throw new Error('未找到 05 毛利率底线输入框')
-    await sleep(150)
+    let saveReady = false
+    for (let i = 0; i < 60; i += 1) {
+      saveReady = await evaluate(`(() => {
+        const b = document.querySelector('[data-testid="studio-save-btn"]');
+        return Boolean(b && !b.disabled);
+      })()`)
+      if (saveReady) break
+      await sleep(150)
+    }
+    if (!saveReady) throw new Error('改阈值后保存按钮仍为禁用（draft 未生效）')
     await evaluate(`document.querySelector('[data-testid="studio-save-btn"]')?.click()`)
     let savedOk = false
     for (let i = 0; i < 40; i += 1) {
@@ -591,11 +586,7 @@ async function main() {
   for (const marker of pageErrorText) {
     if (panelText.includes(marker)) throw new Error(`首页出现错误文本：${marker}`)
   }
-  if (exceptions.length > 0) throw new Error(`页面出现未捕获异常：\n${tail(exceptions.join('\n'))}`)
-  const relevantConsoleErrors = consoleErrors.filter((line) => /deals-butler|dsh-deals-butler|ERR_MODULE_NOT_FOUND|slot|Cannot read properties/i.test(line))
-  if (relevantConsoleErrors.length > 0) throw new Error(`页面控制台错误：\n${tail(relevantConsoleErrors.join('\n'))}`)
-  const apiErrors = apiResponses.filter((item) => item.status >= 400)
-  if (apiErrors.length > 0) throw new Error(`/deals-butler/ API 返回错误：\n${tail(JSON.stringify(apiErrors))}`)
+  runtimeGuard.assertClean('page-smoke')
   if (networkFailures.length > 0) throw new Error(`/deals-butler/ 网络请求失败：\n${tail(JSON.stringify(networkFailures))}`)
   if (!apiResponses.some((item) => item.url.includes('/deals-butler/snapshot') && item.status === 200)) {
     throw new Error('没有观察到 /deals-butler/snapshot 200')

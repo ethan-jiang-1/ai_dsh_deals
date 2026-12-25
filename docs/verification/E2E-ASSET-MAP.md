@@ -1,0 +1,41 @@
+# 端到端探针资产台账（E2E Asset Map）
+
+> 2026-12-25 起：每个 `check:runtime` 探针都要能回答「观察什么、为什么不能下沉、多贵」。本表是审计入口，只证观察面与成本，不证明探针语义充分。新增探针准入见 [probes/README.md](../../probes/README.md#新探针准入2026-12-25)。上次复核：2026-12-25。
+
+## 盘点（2026-12-25）
+
+| 探针 | 行数 | 观察面（不可替代） | 为什么不能下沉 | 实测耗时 |
+|---|---|---|---|---|
+| [dsh-contract-smoke.ts](../../probes/dsh-contract-smoke.ts) | 165 | 真 DSH `snapshotJsonValue()` 的 8 工具 + 14 个 v2 workflow `outputSchema` 契约 | 真 DSH 的值语义（不可枚举、BigInt、detach 后 `presentationMeta`）不是纯函数测试能替代 | 11s |
+| [harness-smoke.ts](../../probes/harness-smoke.ts) | 396 | 真安装 + preset/skill/工具可见性（含 child agent scope） | 真 DSH scope/挂载语义；BUG-025 类假绿只能在这里看见 | 27s |
+| [overlay-dump-smoke.ts](../../probes/overlay-dump-smoke.ts) | 204 | 真 DSH Config schema | 真配置 schema 解析（BUG-026 类） | 5s |
+| [page-smoke.ts](../../probes/page-smoke.ts) | 637 | 真页面首屏、证据抽屉/原文、网络 200、runtime 零异常 | 真 DOM/路由/首屏旅程；纯文本断言可继续下沉 | 34s |
+| [page-states.ts](../../probes/page-states.ts) + [page-inspect.ts](../../probes/page-inspect.ts) | 76 + 380 | 2 个非 demo 真页面状态（`empty-dir`、`imperfect-reality`） | 真数据读取→页面状态；`missing-opportunities` / `missing-quotes` 已下沉到快照 oracle + SSR 渲染 | 43s |
+| [v2-page-e2e.ts](../../probes/v2-page-e2e.ts) | 1540 | 4 套件：demo / empty / session-fusion / shared-profile；暗色对比度、焦点、窄屏、FTS 搜索、会话融合 | 真 DOM/CSS/焦点/滚动/浏览器语义；纯文本/投影断言可继续下沉 | 118s |
+| [connector-live-e2e.ts](../../probes/connector-live-e2e.ts) | 533 | 真 UI + 本地 Mock MCP + 真 DSH RPC | 真 RPC/协议/挂载 + 真页面 | —（不在 check:runtime） |
+| [schedule-smoke.ts](../../probes/schedule-smoke.ts) | 192 | Host schedule service 的三任务语义 | 真 Host service + 真 DSH 会话 | 23s |
+| [ledger-quick-refresh.ts](../../probes/ledger-quick-refresh.ts) | 207 | 账本 dock 的重新读取入口（BUG-132） | 真页面点击入口；状态转移可继续下沉（候选） | 29s |
+| [dist-smoke.ts](../../probes/dist-smoke.ts) | 323 | clean-profile TGZ 安装 + 页面 | 真打包/安装/启动 | —（check:full 的 probe:dist，未单测） |
+| [firefox-link-access.ts](../../probes/firefox-link-access.ts) | 270 | Firefox Fetch Metadata 403 入口 | Chrome 不能替代 Firefox 的 Fetch Metadata 行为；手工证据，不进 `check:runtime` | —（手工） |
+| `l4-*.ts` | — | 真 DSH v4 日志 / 盲评 | opt-in，不进默认门 | — |
+
+## 断言级 Top 候选（下一次下沉优先）
+
+1. `page-states` 的 `missing-opportunities` / `missing-quotes` 文案 → **已下沉** 2026-12-25：`tests/engine/page-state-data-oracle.contract.test.ts` + `tests/client/view-render.test.ts` 的 SSR 渲染（周环比 reason）。`page-states` 4 → 2 fixtures。
+2. `ledger-quick-refresh` 的刷新状态转移（client store → HomeView 同源快照）→ 候选；现在仍用真实点击保底。
+3. `v2` 的 58 年不可解、alert/starter copy、零黑话字典类断言 → 候选（`quote-core` / 字典单测）；CSS 对比度、焦点、窄屏、真实 FTS 留下。
+4. `connector-live-e2e` 的 Tab 1 21 词零黑话 → 候选（字典单测）；真实 `saveServer`/`mcpManager.probe`/防火墙留下。
+5. `page-smoke` 的纯文案断言 → 候选（`tests/client/view-render.test.ts`）；首屏旅程、证据原文、网络 200 留下。
+
+## 计时（2026-12-25）
+
+- 宿主 load：改动前 80–120（10 核）；收口时 1min 51.7 / 15min 22.4（波动大，仅作量级参考）。
+- `pnpm check:runtime` 整链（每段 `pnpm build` 计入）：改动前 **854s** 到 v2 的 Escape focus 假红中止（未跑 overlay/schedule/ledger；page-states 4 fixtures）；改动后 **290s 全绿**（page-states 2 fixtures，8/8 探针）。
+- 收口单探针耗时（`date +%s`，含各自 `pnpm build`）：dsh-contract 11s、harness 27s、page 34s、page-states 43s、v2 118s、overlay 5s、schedule 23s、ledger-refresh 29s。
+- 两次 load 不同，总时长差不能全归因于下沉；直接节省是 page-states 4→2 fixtures（少 2 次 harness+Chrome）。
+- 未单测：connector-live-e2e（`pnpm probe:connector` 不在 `check:runtime`）、dist-smoke（`check:full` 的 `probe:dist`）。
+
+## 边界
+
+- 行数为 2026-12-25 `wc -l`；`check:runtime` 外的手工/opt-in 探针不承诺耗时。
+- 本表只证「观察面 + 成本」，不证明探针语义充分或视觉/可用性；语义充分性看各探针断言与 issue 证据。

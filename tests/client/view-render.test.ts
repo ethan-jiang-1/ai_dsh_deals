@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import React from 'react'
@@ -402,4 +404,22 @@ test('BUG-275: OverviewSection renders — instead of +¥0 when week change delt
   assert.match(html, /溢出测试商机/)
   assert.doesNotMatch(html, /\+¥0(?!\d)/, 'deltaCents=null must never render as +¥0')
   assert.match(html, /class="dbt-row-amount">—<\/span>/)
+})
+
+
+test('missing-opportunities snapshot renders the week-over-week missing reason (fast DOM oracle for the trimmed page-state gate)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-view-state-'))
+  try {
+    const dataDir = join(root, 'data')
+    cpSync(DEMO, dataDir, { recursive: true })
+    rmSync(join(dataDir, '销售', '商机表.csv'), { force: true })
+    rmSync(join(dataDir, '销售', '商机表.xlsx'), { force: true })
+    const data: any = { ok: true, ...(await buildHomeSnapshot(dataDir, { asOf: '2026-12-17' })) }
+    const html = renderHome(data)
+    assert.ok(html.includes('未读到商机表，无法判断哪单要出事。'))
+    assert.ok(html.includes('周环比：未读到 销售/商机表.csv'))
+    assert.equal(html.includes('金额和阶段没有变化'), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

@@ -5,7 +5,7 @@ intent: 记录 2026-12-25 Owner 决策的依据与 Phase 0 材料：本仓缺陷
 
 # 轻盈 E2E 进本仓：采纳判断与 Phase 0 材料
 
-> 依据：外部 focused brief `ai_dev_harness_testing/40-for-coding-agents/focused-briefs/lightweight-user-story-e2e.md`（2026-12-25 读）＋本仓 422 张已修 bug 的 `source` 分布＋现有 `probes/` / `tests/` / `checks/` 盘点。本文是决策材料；实施见 [issue](../../issues/2026-12-25-lightweight-e2e-adoption.md)。
+> 依据：外部 focused brief `ai_dev_harness_testing/40-for-coding-agents/focused-briefs/lightweight-user-story-e2e.md`（2026-12-25 读）＋本仓 422 张已修 bug 的 `source` 分布＋现有 `probes/` / `tests/` / `checks/` 盘点。本文是决策材料；实施见 [issue](../../settled_issues/2026-12-25-lightweight-e2e-adoption.md)。
 
 ## 一、Owner 结论
 
@@ -40,9 +40,9 @@ intent: 记录 2026-12-25 Owner 决策的依据与 Phase 0 材料：本仓缺陷
 
 - 合计 422 张已修 bug（6 批：24 / 67 / 93 / 60 / 67 / 111），活跃 bug 0；口径为 `_backlog/_archived/fixed_bugs/*.md` 的 `source` 字段。
 - 最近第五轮 111 张（BUG-312–422，打 1.7 万行 V7.1/V7.2 新源码）：contract 96 / audit 6 / toolchain 4 / gate 5 / **e2e 0**。新表面才是漏 bug 的主战场。
-- e2e 的 8 张恰是快测试的「假边界」看不见的：[BUG-025](../../_archived/fixed_bugs/BUG-025-restrict-hides-deals-tools.md)（真实 child scope 下 `ctx.tools.restrict` 把 14 个工具过滤）、[BUG-026](../../_archived/fixed_bugs/BUG-026-llm-overlay-config-schema-mismatch.md)（LLM overlay schema 在真 DSH 下不生效）、真实页面状态与刷新。**E2E 的价值是证明测试替身没有说谎，不是覆盖量。**
+- e2e 的 8 张恰是快测试的「假边界」看不见的：[BUG-025](../../../_archived/fixed_bugs/BUG-025-restrict-hides-deals-tools.md)（真实 child scope 下 `ctx.tools.restrict` 把 14 个工具过滤）、[BUG-026](../../../_archived/fixed_bugs/BUG-026-llm-overlay-config-schema-mismatch.md)（LLM overlay schema 在真 DSH 下不生效）、真实页面状态与刷新。**E2E 的价值是证明测试替身没有说谎，不是覆盖量。**
 - E2E 成本已经不低：`v2-page-e2e.ts` 1549 行、`page-smoke.ts` 646 行、`connector-live-e2e.ts` 531 行；都不在 `pnpm check`，只在 `check:runtime` / `check:full` 另起真 harness + Chrome。日常快门是 869 条 node:test（128 个文件）+ 49 条 gate-negative。E2E 只会更薄。
-- 历史证据说明「全绿 ≠ 行为对」：第五轮收口时 `pnpm check:full` 绿，仍被下一轮只读猎取找出 111 张；e2e 假绿也有前科（[BUG-422](../../_archived/fixed_bugs/BUG-422-wall-clock-perf-assertions-flaky-under-host-load.md) 墙钟断言在负载下假红）。
+- 历史证据说明「全绿 ≠ 行为对」：第五轮收口时 `pnpm check:full` 绿，仍被下一轮只读猎取找出 111 张；e2e 假绿也有前科（[BUG-422](../../../_archived/fixed_bugs/BUG-422-wall-clock-perf-assertions-flaky-under-host-load.md) 墙钟断言在负载下假红）。
 
 ## 三、六条 Story Charter（下一轮探索的输入）
 
@@ -116,17 +116,17 @@ intent: 记录 2026-12-25 Owner 决策的依据与 Phase 0 材料：本仓缺陷
 
 | probe | 行数 | 不可替代的观察面 | 初判 / 可下沉候选 |
 |---|---|---|---|
-| [dsh-contract-smoke.ts](../../../probes/dsh-contract-smoke.ts) | 165 | 真 DSH `snapshotJsonValue()` 6 工具输出契约 | 秒级无 Chrome；留 |
-| [harness-smoke.ts](../../../probes/harness-smoke.ts) | 396 | 真安装 + preset/skill/tool 可见性（child agent scope） | 留（BUG-025 类） |
-| [overlay-dump-smoke.ts](../../../probes/overlay-dump-smoke.ts) | 204 | 真 DSH Config schema | 留（BUG-026 类） |
-| [page-smoke.ts](../../../probes/page-smoke.ts) | 646 | 真页面首屏/抽屉/证据/网络 | 留一条最小 journey；纯文本/排序断言可下沉到 `tests/client` |
-| [page-states.ts](../../../probes/page-states.ts) + [page-inspect.ts](../../../probes/page-inspect.ts) | 82 + 388 | 4 个非 demo fixture 真页面状态 | 每个 fixture 各起一次 harness+Chrome，最贵候选；状态文案可下沉到 snapshot/view-model 断言，浏览器留 1 条非 demo fixture |
-| [v2-page-e2e.ts](../../../probes/v2-page-e2e.ts) | 1549 | 4 套件：demo / empty / session-fusion / shared-profile；暗色对比度、窄屏溢出、焦点、toolview | 留 CSS/布局/焦点/真实 DSH 部分；纯文本、顺序、投影断言可下沉 |
-| [connector-live-e2e.ts](../../../probes/connector-live-e2e.ts) | 531 | 真 UI + 本地 Mock MCP + 真 DSH RPC（约 28s） | 留协议/挂载；21 项文案可下沉 |
-| [schedule-smoke.ts](../../../probes/schedule-smoke.ts) | 192 | Host schedule service | 留 |
-| [ledger-quick-refresh.ts](../../../probes/ledger-quick-refresh.ts) | 203 | 页面刷新入口（BUG-132） | 候选：状态转移可下沉 client store 测试；留一次真实点击 |
-| [dist-smoke.ts](../../../probes/dist-smoke.ts) | 323 | clean-profile TGZ 安装 + 页面 | 留（发布门） |
-| [firefox-link-access.ts](../../../probes/firefox-link-access.ts) | 270 | Firefox Fetch Metadata | 手工证据，不入 `check:runtime`；留 |
+| [dsh-contract-smoke.ts](../../../../probes/dsh-contract-smoke.ts) | 165 | 真 DSH `snapshotJsonValue()` 6 工具输出契约 | 秒级无 Chrome；留 |
+| [harness-smoke.ts](../../../../probes/harness-smoke.ts) | 396 | 真安装 + preset/skill/tool 可见性（child agent scope） | 留（BUG-025 类） |
+| [overlay-dump-smoke.ts](../../../../probes/overlay-dump-smoke.ts) | 204 | 真 DSH Config schema | 留（BUG-026 类） |
+| [page-smoke.ts](../../../../probes/page-smoke.ts) | 646 | 真页面首屏/抽屉/证据/网络 | 留一条最小 journey；纯文本/排序断言可下沉到 `tests/client` |
+| [page-states.ts](../../../../probes/page-states.ts) + [page-inspect.ts](../../../../probes/page-inspect.ts) | 82 + 388 | 4 个非 demo fixture 真页面状态 | 每个 fixture 各起一次 harness+Chrome，最贵候选；状态文案可下沉到 snapshot/view-model 断言，浏览器留 1 条非 demo fixture |
+| [v2-page-e2e.ts](../../../../probes/v2-page-e2e.ts) | 1549 | 4 套件：demo / empty / session-fusion / shared-profile；暗色对比度、窄屏溢出、焦点、toolview | 留 CSS/布局/焦点/真实 DSH 部分；纯文本、顺序、投影断言可下沉 |
+| [connector-live-e2e.ts](../../../../probes/connector-live-e2e.ts) | 531 | 真 UI + 本地 Mock MCP + 真 DSH RPC（约 28s） | 留协议/挂载；21 项文案可下沉 |
+| [schedule-smoke.ts](../../../../probes/schedule-smoke.ts) | 192 | Host schedule service | 留 |
+| [ledger-quick-refresh.ts](../../../../probes/ledger-quick-refresh.ts) | 203 | 页面刷新入口（BUG-132） | 候选：状态转移可下沉 client store 测试；留一次真实点击 |
+| [dist-smoke.ts](../../../../probes/dist-smoke.ts) | 323 | clean-profile TGZ 安装 + 页面 | 留（发布门） |
+| [firefox-link-access.ts](../../../../probes/firefox-link-access.ts) | 270 | Firefox Fetch Metadata | 手工证据，不入 `check:runtime`；留 |
 | `l4-*.ts` | — | 真 DSH v4 日志 / 盲评 | opt-in，不入默认门；留 |
 
 **结论：** 先拿 `page-states`（4 次 harness+Chrome）、`ledger-quick-refresh`（单点页面回归）、`v2` 里的纯文本/投影断言开刀；`harness-smoke` / `overlay` / `dsh-contract` / `dist-smoke` 不动——它们抓的是别的层永远看不见的边界。
@@ -140,13 +140,13 @@ intent: 记录 2026-12-25 Owner 决策的依据与 Phase 0 材料：本仓缺陷
 5. **双轨 oracle（测试设计）。** page 探针同时断 DOM 与 snapshot/engine 同值（当前多数只断 DOM 文本）。
 6. **E2E 摩擦反推（产品设计）。** 一条旅程要 10+ 步点击才能到状态 → 优先补 fixture / 只读验态接口 / 可见语义角色，而不是更长的脚本。
 
-其中 3、4 属门禁/验收合同改动：按 [checks/AGENTS.md](../../../checks/AGENTS.md) 先写 `## 判据形状` + 变异矩阵，再改；本轮**不做**，留给 issue 落地。
+其中 3、4 属门禁/验收合同改动：按 [checks/AGENTS.md](../../../../checks/AGENTS.md) 先写 `## 判据形状` + 变异矩阵，再改；本轮**不做**，留给 issue 落地。
 
 ## 六、计划与边界
 
 - **Phase 1（时间盒 1 天，只报不修）：** 以六条 charter 为输入，选至少 2 条跑真实隔离 harness + 无头 Chrome；每条 bug 卡带确定性复现 + 截图/console 证据 + 只读领域真态。无发现也写「跑过与未覆盖」。不碰真模型/真实企业数据。
 - **Phase 2（需本 issue 落地）：** 按 §四 先下沉 2 条候选；抽零异常 helper；补探针准入与 issue 字段；门禁改动按 §五 先红后绿。
-- **Phase 3（常态）：** 每轮猎取后更新 source 分布；若 e2e 贡献继续 <5%，停止加 E2E 覆盖。每轮收口多问一句「这轮修的是实例，还是类？」（同类 ≥2 次触发二次熔断，见 [class-level-guards.md](../../methods/class-level-guards.md)）。
+- **Phase 3（常态）：** 每轮猎取后更新 source 分布；若 e2e 贡献继续 <5%，停止加 E2E 覆盖。每轮收口多问一句「这轮修的是实例，还是类？」（同类 ≥2 次触发二次熔断，见 [class-level-guards.md](../../../methods/class-level-guards.md)）。
 
 ## 七、未验证边界
 
@@ -155,3 +155,4 @@ intent: 记录 2026-12-25 Owner 决策的依据与 Phase 0 材料：本仓缺陷
 - §五 的门禁/流程建议都还没实现；不构成已批准的门禁变更。
 - 外部 brief 里的行业数字（如盲探命中率）来自其研究材料，本仓未独立复验，只作方法参考。
 - source 分布是 2026-12-25 快照；后续猎取会变。
+- 本轮复跑观察（2026-12-25）：宿主 load 87–120 下 `page-smoke` 的 WelcomeNotice 未关闭假红与 `v2` FTS 固定 1600ms 假红已立 [BUG-423](../../../_archived/fixed_bugs/BUG-423-page-probe-wait-early-return.md)；未修，属 Phase 2 探针准入 / 零异常的同批证据。

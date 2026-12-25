@@ -429,6 +429,12 @@ function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates:
     problem('已结卡的 去向 需要 live Markdown link（载体成立）')
   }
   const landing = sectionOf(text, '落地记录')
+  if (opened >= '2026-12-25') {
+    const realSurface = sectionOf(stripFencedCode(text), '真实面') ?? ''
+    if (realSurface.trim() === '') {
+      problem('opened ≥ 2026-12-25 的 issue 需要非空的 ## 真实面（写明真实 DSH/页面面由哪条 probe 覆盖，或未验证及原因）')
+    }
+  }
   if (status === '已结' && opened >= '2026-12-19') {
     if (landing === null || landing.trim() === '') {
       problem('已结 issue（opened ≥ 2026-12-19）需要非空的 ## 落地记录')

@@ -254,6 +254,33 @@ try {
   } finally {
     rmSync(missingWalkthrough, { force: true })
   }
+  const missingRealSurface = join(copy, '_backlog', 'issues', '2026-12-25-gate-negative-real-surface.md')
+  writeFileSync(missingRealSurface, [
+    '---',
+    'status: 推敲中',
+    'opened: 2026-12-25',
+    '---',
+    '',
+    '# Gate negative fixture — missing 真实面',
+    '',
+    '> 立卡：2026-12-25 ｜ 状态：推敲中 ｜ 类型：Task ｜ 结论倾向：未定 ｜ 可关闭：否',
+    '',
+    '## 已知与未决',
+    '',
+    'fixture',
+    '',
+  ].join('\n'))
+  try {
+    const result = run(['checks/verify.ts'])
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status === 0) throw new Error('issue without 真实面: gate still passed')
+    if (!output.includes('需要非空的 ## 真实面')) {
+      throw new Error(`issue without 真实面: gate failed without the expected message\n${output}`)
+    }
+    console.log('ok - opened ≥ 2026-12-25 的 issue 缺 ## 真实面 会被拒')
+  } finally {
+    rmSync(missingRealSurface, { force: true })
+  }
   expectFailure(
     'check:runtime 不再跑非 demo 状态门',
     'package.json',

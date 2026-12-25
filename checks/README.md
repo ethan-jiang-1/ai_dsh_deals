@@ -39,13 +39,21 @@
 - **Legacy exit：** `opened < 2026-12-19` 的旧卡豁免（不重写历史卡）。
 - **Proof：** `tests/checks/backlog.test.ts` 的缺项/六格/必填字段/补齐各例；`gate-negative` 的合成已结 Task 卡缺项变异（证明不按类型字面豁免）。
 
+### issue 真实面字段门（2026-12-25）
+
+- **Authority：** [_backlog/issues/README.md](../_backlog/issues/README.md) 的模板与 `checks/backlog.ts` 的 `verifyIssueCard`。
+- **Readers：** `pnpm verify`、`tests/checks/backlog.test.ts`、`gate-negative`。
+- **Bad inputs：** `opened ≥ 2026-12-25` 的 issue 卡（任何状态）缺 `## 真实面` 或该节为空（塞进代码围栏也算缺）。
+- **Legacy exit：** `opened < 2026-12-25` 的旧卡豁免（不重写历史卡）。
+- **Proof：** `tests/checks/backlog.test.ts` 的缺节/补节两例；`gate-negative` 的合成 `推敲中` 卡缺节变异。只证形状，不证该 probe 真跑过。
+
 ### 非 demo 页面状态门
 
 - **Authority：** `package.json` 的 `check:runtime` → `probe:page:states` → [probes/page-states.ts](../probes/page-states.ts)；fixture 来自 [probes/page-inspect.ts](../probes/page-inspect.ts)。
 - **Readers：** `pnpm check:runtime`；`tests/checks/page-states.contract.test.ts`；`gate-negative`；既有 SSR/bugfix 测试。
-- **Bad inputs：** `missing-opportunities` 缺「未读到商机表，无法判断哪单要出事。」或出现「金额和阶段没有变化。」；`empty-dir` 缺「还没有读到生意数据」；`check:runtime` 漏掉 `probe:dsh-contract`/`probe:page:states` 等任一 required probe；CI 的 `check:full` 行带 `|| true` 等 fail-open 后缀；去掉 `quotesTableRead` 状态分支时既有 BUG-011 测试必须红。
+- **Bad inputs：** `empty-dir` 缺「还没有读到生意数据」；`imperfect-reality` 缺滞后/外部源/2,450,000 或出现「演示数据」；`check:runtime` 漏掉 `probe:dsh-contract`/`probe:page:states` 等任一 required probe；CI 的 `check:full` 行带 `|| true` 等 fail-open 后缀；`missing-opportunities` / `missing-quotes` 的快照 oracle 被删（`tests/engine/page-state-data-oracle.contract.test.ts`）。
 - **Legacy exit：** 旧 `probe:page` 的 demo 路径保留；新门只加不减，失败仍 fail loud。
-- **Proof：** `node probes/page-states.ts` 真实隔离 harness/页面通过；`tests/checks/page-states.contract.test.ts`（required probe 闭集 + CI 整行锚定）；`gate-negative` 的 `check:runtime` 去 `probe:page:states` / 去 `probe:dsh-contract` / CI fail-open 变异；手动负控（临时副本删 `quotesTableRead` 分支，BUG-011 exit 1，见 issue 落地记录）。
+- **Proof：** `node probes/page-states.ts` 真实隔离 harness/页面通过（2026-12-25 起 2 个 fixture）；`tests/engine/page-state-data-oracle.contract.test.ts` 承接 missing-opportunities / missing-quotes 的快照级 oracle；`tests/checks/page-states.contract.test.ts`（required probe 闭集 + CI 整行锚定 + 快照 oracle 存在）；`gate-negative` 的 `check:runtime` 去 `probe:page:states` / 去 `probe:dsh-contract` / CI fail-open 变异。
 
 ### 变异矩阵
 
@@ -62,6 +70,7 @@
 | 表达式形式/常量 ID 的过期 `knownBug()` | `verify` 红（不在活跃区） | `gate-negative` + `tests/checks/test-architecture.contract.test.ts` |
 | 文档引用式死链 | `verify` 红（本地链接不存在） | `gate-negative` |
 | 已结 issue 卡缺逃逸面/反例走查（Task 也一样） | `verify` 红 | `gate-negative` |
+| `opened ≥ 2026-12-25` 的 issue 缺 `## 真实面` | `verify` 红 | `gate-negative` + `tests/checks/backlog.test.ts` |
 | 删掉 `quotesTableRead` 状态分支 | 既有 BUG-011 测试红 | 手动负控，记录在 issue |
 | 新建 `tests/repro/` 或批次命名新测试 | `verify` 红 | `gate-negative` + `tests/checks/test-architecture.contract.test.ts` |
 | 已归档 bug 残留 `knownBug()` | `verify` 红 | `gate-negative` + `tests/checks/test-architecture.contract.test.ts` |

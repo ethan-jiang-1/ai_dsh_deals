@@ -15,6 +15,8 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { REPO_ROOT, findChromePath, stopProcessTree, tailRedacted } from './runtime-fixture.ts'
 import { redactToken } from './page-diagnostics.ts'
+import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from './page-runtime-guard.ts'
+import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from './page-welcome.ts'
 
 const repoRoot = REPO_ROOT
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
@@ -90,7 +92,11 @@ async function main() {
   await new Promise((resolvePromise, rejectPromise) => { ws.onopen = resolvePromise; ws.onerror = rejectPromise })
   let nextId = 0
   const pending = new Map<number, (message: any) => void>()
-  const exceptions: any[] = []
+  const runtimeGuard = new PageRuntimeGuard({
+    consoleErrorFilter: (text) => RELEVANT_CONSOLE_ERROR_RE.test(text),
+    httpErrorFilter: (url) => url.includes('/deals-butler/'),
+    redact: redactToken,
+  })
   ws.onmessage = (event: any) => {
     const message = JSON.parse(event.data)
     if (message.id !== undefined && pending.has(message.id)) {
@@ -98,7 +104,7 @@ async function main() {
       pending.delete(message.id)
       return
     }
-    if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params?.exceptionDetails?.text ?? 'unknown exception')
+    runtimeGuard.observe(message)
   }
   const send = (method: string, params: any = {}) => new Promise<any>((resolvePromise) => {
     const id = ++nextId
@@ -113,18 +119,7 @@ async function main() {
   const bodyText = () => evaluate('document.body?.innerText ?? ""')
   const homeText = () => evaluate('document.querySelector(".dbt-page")?.innerText ?? ""')
   const dismissWelcome = async () => {
-    for (let i = 0; i < 40; i += 1) {
-      const state = await evaluate(`(() => {
-        const buttons = [...document.querySelectorAll('button')];
-        const button = buttons.find((element) => ['Continue', '继续'].includes((element.textContent || '').trim()) && !element.disabled && element.getClientRects().length > 0);
-        const present = (document.body?.innerText ?? '').includes('Preview Notice');
-        if (!button) return { present, clicked: false };
-        button.click();
-        return { present, clicked: true };
-      })()`)
-      if (state.present !== true) return
-      await sleep(state.clicked ? 300 : 200)
-    }
+    await dismissWelcomeNotice(evaluate, { acknowledged: () => welcomeNoticeAcknowledged(home, profile) })
   }
 
   await send('Network.enable')
@@ -170,14 +165,18 @@ async function main() {
 
   const beforeText = await homeText()
   await evaluate(`document.querySelector('[data-testid="deals-ledger-quick-refresh"]').click(); true`)
-  await sleep(1500)
-  const afterQuick = await homeText()
+  let afterQuick = await homeText()
+  for (let i = 0; i < 60; i += 1) {
+    await sleep(250)
+    afterQuick = await homeText()
+    if (afterQuick.includes(marker)) break
+  }
   const afterQuickBody = await bodyText()
   const quickChanged = afterQuick.includes(marker)
   console.log(`ledger quick refresh: marker visible in .dbt-page after click = ${quickChanged} (whole body: ${afterQuickBody.includes(marker)})`)
   if (!quickChanged) {
     console.log('after quick refresh still shows old name:', afterQuick.includes('江北机场智慧运维一期'))
-    console.log('exceptions:', JSON.stringify(exceptions))
+    console.log('runtime issues:', JSON.stringify(runtimeGuard.list()))
     console.log(`FAIL: the ledger dock quick-refresh button (aria-label=${JSON.stringify(dock.label)}) left the three-question answers on the stale snapshot`)
     console.log(`repro: node probes/ledger-quick-refresh.ts → exit 1: AssertionError: quick refresh did not update HomeView (marker "${marker}" absent)`)
     process.exitCode = 1
@@ -186,9 +185,14 @@ async function main() {
   }
   // Control: the top-bar refresh button updates the same view.
   await evaluate(`document.querySelector('button.dbt-refresh').click(); true`)
-  await sleep(1500)
-  const afterTop = await homeText()
+  let afterTop = await homeText()
+  for (let i = 0; i < 60; i += 1) {
+    await sleep(250)
+    afterTop = await homeText()
+    if (afterTop.includes(marker)) break
+  }
   console.log(`topbar refresh after quick: marker visible = ${afterTop.includes(marker)}`)
+  runtimeGuard.assertClean('ledger-quick-refresh')
   ws.close()
   console.log('PASS: quick refresh updated the three-question answers')
 }

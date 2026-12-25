@@ -16,4 +16,4 @@
 1. 先跑只读诊断：`pnpm harness:doctor`（零写入、不碰 `~/.dsh`）。
 2. 工具参数/输出异常：`pnpm probe:dsh-contract`（加载真实 `@deepseek-ai/dsh-tools` 与 `dsh-util-values`）。
 3. 跨出口数字/状态打架：跑 `node --test tests/tools/cross-exit-oracle.contract.test.ts`。
-4. 门禁本身失灵：`pnpm gate:negative`（49 条变异负控）。
+4. 门禁本身失灵：`pnpm gate:negative`（50 条变异负控）。

@@ -45,6 +45,7 @@
 - `修复就绪` = `## 复现` + `## 根因` + `## 修法` + `## 牵出的失败类` + 非空 `## 修复判据` + `授权：` 行；P1/P2 修理型的授权范围与不可自授权的触碰面以 [AGENTS 操作权限矩阵](../AGENTS.md#操作权限矩阵) 为准。
 - `修复落地`/`已修` = 另有 `json fix-evidence` 块（changes/red/green/guard；`opened >= 2026-12-23` 另必填 `mistakeClass`、`leverageLayer` L1–L5，落 L3–L5 必填 `whyHigherLayerFailed`；同类 ≥2 次触发二次熔断打前提）、`## 修复落地` 与 `去向` 行（`none` 或 `implemented` + live Agent Note link）；`已修` 还要判据满足、证据记录、`审查：` 通过或跳过已记（P0/P1 与批次收口走非实现者只报告 `interrogate` 实跑破壁验收）、去向成立，并与归档同变更。Notes 资格按 [notes/README.md](../notes/README.md#什么时候写)（不按严重级/大小；机械性/局部修改豁免）。
 - `已结` = 有 `## 落地记录` 的卡另有非空 `## 验收标准` + `json issue-evidence`（changes/criteria/gates/unverified）+ `审查：` 行；`去向` 必须是 live Markdown link（载体成立）；审查或跳过已记 + 业务验收（如需）+ 归档同变更。活跃卡 `可关闭：否`，`是` 只随归档翻转。旧卡没有 `## 落地记录` 的按历史卡处理，不重写。
+- issue `opened ≥ 2026-12-25` 另需非空 `## 真实面`（真实 DSH/页面面由哪条 probe 覆盖，或未验证及原因）；形状门见 `checks/backlog.ts`。
 - `已定性` = 结论 + 证据评审 + `产出的卡` 已链；归档靠目录，不设独立状态。
 - 行为改动（代码或 agent 行为）的落地记录必须写出红样例/BDD 场景与绿证据；没有红证据不能以 `已结`/`已修` 归档。agent 行为按 [开发宪章](../CHARTER.md) 的 BDD 场景并在模型/页面真实可见面取证。
 

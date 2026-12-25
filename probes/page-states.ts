@@ -3,10 +3,16 @@
  * Fixed non-demo page-state gate. It runs the real isolated-harness page
  * probe for two states the demo path cannot show:
  *
- *   1. the opportunity table is missing: the page must say it cannot judge
- *      and must not claim the week had no amount/stage changes;
- *   2. the data directory exists but has no readable data: the page must show
+ *   1. the data directory exists but has no readable data: the page must show
  *      the empty-data first-run state instead of three empty answer cards.
+ *   2. an imperfect-reality fixture (stale L1, reconciliation source, custom
+ *      rules) must show the lag and the real amount, not the demo banner.
+ *
+ * The missing-opportunities and missing-quotes state text oracles were
+ * downshifted on 2026-12-25 to the fast snapshot contract test
+ * tests/engine/page-state-data-oracle.contract.test.ts (same facts, no
+ * browser). Keeping those two fixtures here would re-run two harness+Chrome
+ * starts for a fact a deterministic engine test already proves.
  *
  * Each case starts its own throwaway harness/Chrome profile via page-inspect;
  * this is deliberately slower than the SSR tests because these are page
@@ -22,22 +28,10 @@ const inspect = join(root, 'probes', 'page-inspect.ts')
 
 const cases = [
   {
-    fixture: 'missing-opportunities',
-    args: ['--expand-all'],
-    expect: ['未读到商机表，无法判断哪单要出事。', '周环比：未读到 销售/商机表.csv'],
-    reject: ['金额和阶段没有变化。', 'No amount or stage changes.'],
-  },
-  {
     fixture: 'empty-dir',
     args: [],
     expect: ['还没有读到生意数据', '没有找到可读的生意数据'],
     reject: ['本季缺口暂时算不出来'],
-  },
-  {
-    fixture: 'missing-quotes',
-    args: ['--expand-all'],
-    expect: ['没有读到报价单', '未读到 报价/报价单.csv'],
-    reject: ['没有可计算的报价。', 'No quote can be computed.'],
   },
   {
     fixture: 'imperfect-reality',
@@ -79,4 +73,4 @@ for (const item of cases) {
   console.log(`page-states: ok — ${item.fixture} (${item.expect.join(' / ')})`)
 }
 if (failed) process.exitCode = 1
-else console.log('page-states: ok — missing-opportunities, empty-dir, missing-quotes and imperfect-reality page states rendered from real harness fixtures')
+else console.log('page-states: ok — empty-dir and imperfect-reality page states rendered from real harness fixtures (missing-opportunities/missing-quotes text oracles live in tests/engine/page-state-data-oracle.contract.test.ts)')

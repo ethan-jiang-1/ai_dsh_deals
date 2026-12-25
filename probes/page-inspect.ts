@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { diagnoseAccessFailure, redactToken } from './page-diagnostics.ts'
+import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from './page-welcome.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
@@ -246,18 +247,9 @@ async function main() {
     return response.result?.result?.value
   }
   async function dismissWelcome() {
-    for (let index = 0; index < 40; index += 1) {
-      const state = await evaluate(`(() => {
-        const buttons = [...document.querySelectorAll('button')];
-        const button = buttons.find((element) => ['Continue', '继续'].includes((element.textContent || '').trim()) && !element.disabled && element.getClientRects().length > 0);
-        const present = (document.body?.innerText ?? '').includes('Preview Notice');
-        if (!button) return { present, clicked: false };
-        button.click();
-        return { present, clicked: true };
-      })()`)
-      if (state.present !== true) return
-      await sleep(state.clicked ? 300 : 200)
-    }
+    await dismissWelcomeNotice(evaluate, values.url === undefined
+      ? { acknowledged: () => welcomeNoticeAcknowledged(home, profile) }
+      : {})
   }
   async function screenshot(name: any) {
     const screenshotDir = values['screenshot-dir'] === undefined ? undefined : resolve(String(values['screenshot-dir']))

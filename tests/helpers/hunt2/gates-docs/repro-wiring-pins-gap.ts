@@ -33,7 +33,7 @@ function runPin() {
 }
 
 try {
-  for (const file of [PIN, 'package.json', '.github/workflows/verify.yml', 'probes/page-states.ts', 'probes/page-inspect.ts', 'probes/page-diagnostics.ts', 'probes/runtime-fixture.ts']) {
+  for (const file of [PIN, 'package.json', '.github/workflows/verify.yml', 'probes/page-states.ts', 'probes/page-inspect.ts', 'probes/page-diagnostics.ts', 'probes/runtime-fixture.ts', 'probes/page-welcome.ts', 'tests/engine/page-state-data-oracle.contract.test.ts']) {
     mkdirSync(join(temp, file, '..'), { recursive: true })
     cpSync(join(ROOT, file), join(temp, file))
   }

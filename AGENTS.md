@@ -11,7 +11,7 @@
 - 新人先看 [README.md](README.md)（安装 → 构建 → 首跑 → 验证）；当前阶段只看 [ROADMAP 当前阶段](docs/product/ROADMAP.md#当前阶段)。
 - 动代码或 agent 行为前加载 [deals-tdd-bdd](.agents/skills/deals-tdd-bdd/SKILL.md)：先写失败样例/BDD 场景再实现。动工具、preset、skills 或 client 前加载 `dsh-doc`，按运行版本核对 DSH 机制。
 - 改 docs 前读 [docs/AGENTS.md](docs/AGENTS.md)；持久决定查 [notes/README.md](notes/README.md)、[notes/AGENTS.md](notes/AGENTS.md) 与 [GLOSSARY.md](docs/GLOSSARY.md)；backlog 读 [_backlog/AGENTS.md](_backlog/AGENTS.md) 与 [_backlog/README.md](_backlog/README.md)。
-- 目录级：插件 [packages/dsh-deals-butler/AGENTS.md](packages/dsh-deals-butler/AGENTS.md)（engine/client/host/tools/presets/skills 下各有 AGENTS）、门禁 [checks/AGENTS.md](checks/AGENTS.md)、测试 [tests/AGENTS.md](tests/AGENTS.md)、探针 [probes/AGENTS.md](probes/AGENTS.md)、harness 工具 [tools/AGENTS.md](tools/AGENTS.md)、夹具 [deals-workspace/AGENTS.md](deals-workspace/AGENTS.md)、开发技能 [.agents/skills/AGENTS.md](.agents/skills/AGENTS.md)。
+- 目录级：插件 [packages/dsh-deals-butler/AGENTS.md](packages/dsh-deals-butler/AGENTS.md)（engine/client/host/tools/presets/skills 下各有 AGENTS）、门禁 [checks/AGENTS.md](checks/AGENTS.md)（含 issue 真实面字段门）、测试 [tests/AGENTS.md](tests/AGENTS.md)、探针 [probes/AGENTS.md](probes/AGENTS.md)、harness 工具 [tools/AGENTS.md](tools/AGENTS.md)、夹具 [deals-workspace/AGENTS.md](deals-workspace/AGENTS.md)、开发技能 [.agents/skills/AGENTS.md](.agents/skills/AGENTS.md)。
 - 权限细则见 [AUTHORIZATION.md](docs/operations/AUTHORIZATION.md)，开发宪章见 [CHARTER.md](CHARTER.md)，规则强制器见 [RULE-ENFORCER-MAP.md](docs/verification/RULE-ENFORCER-MAP.md)；目录图见 [README.md#目录结构](README.md#目录结构)。
 
 ## 技术硬约束

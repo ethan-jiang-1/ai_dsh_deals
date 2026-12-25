@@ -49,6 +49,23 @@ test('待落地 requires a landing record', () => {
   }
 })
 
+test('opened >= 2026-12-25 issues need a ## 真实面 section', () => {
+  const { root } = makeBacklog()
+  try {
+    const card = ISSUE_READY.replaceAll('2026-12-17', '2026-12-25')
+    addCard(root, 'issues', '2026-12-25-fixture.md', card)
+    appendFileSync(join(root, '_backlog', 'issues', 'README.md'), '\n| [2026-12-25-fixture.md](2026-12-25-fixture.md) | Feature | 待落地 | 现在做 |\n')
+    assert.ok(hasProblem(verify(root), '真实面'))
+    writeFileSync(
+      join(root, '_backlog', 'issues', '2026-12-25-fixture.md'),
+      `${card}\n\n## 真实面\n\n- 真实 DSH 挂载：probe:harness；未验证：真实远端模型\n`,
+    )
+    assert.equal(hasProblem(verify(root), '真实面'), false)
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('已结 with a landing record requires issue-evidence and a review line', () => {
   const { root } = makeBacklog()
   try {

@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BOSS_BANNED_JARGON } from '../packages/dsh-deals-butler/src/client/connector-model.ts'
+import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from './page-runtime-guard.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const harnessTool = join(repoRoot, 'tools', 'harness.ts')
@@ -173,7 +174,11 @@ async function openChrome(chromeBinary: string) {
 
     let seq = 0
     const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>()
-    const exceptions: string[] = []
+    const runtimeGuard = new PageRuntimeGuard({
+      consoleErrorFilter: (text) => RELEVANT_CONSOLE_ERROR_RE.test(text),
+      httpErrorFilter: (url) => url.includes('/deals-butler/'),
+      redact: redactToken,
+    })
     ws.addEventListener('message', (event: any) => {
       const msg = JSON.parse(String(event.data))
       if (typeof msg.id === 'number' && pending.has(msg.id)) {
@@ -183,9 +188,7 @@ async function openChrome(chromeBinary: string) {
         else p.resolve(msg)
         return
       }
-      if (msg.method === 'Runtime.exceptionThrown') {
-        exceptions.push(redactToken(msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text || 'unknown exception'))
-      }
+      runtimeGuard.observe(msg)
     })
     const send = (method: string, params: Record<string, any> = {}) => new Promise<any>((resolve, reject) => {
       const id = ++seq
@@ -201,12 +204,13 @@ async function openChrome(chromeBinary: string) {
     }
     await send('Page.enable')
     await send('Runtime.enable')
+    await send('Network.enable')
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
 
     return {
       send,
       evaluate,
-      exceptions,
+      runtimeGuard,
       async close() {
         try { ws?.close() } catch {}
         await stopProc(chrome)
@@ -512,9 +516,7 @@ async function main() {
       }
     }
 
-    if (browser.exceptions.length > 0) {
-      throw new Error(`Uncaught browser exceptions: ${browser.exceptions.join(' | ')}`)
-    }
+    browser.runtimeGuard.assertClean('connector-live-e2e')
 
     console.log(`connector-live-e2e: ok — real 缓存/L0/ conflict (delta=${apiAudit.deltaCents}), 32 KiB provenanceHeader (${apiAudit.docBytes}B), symlink blocked, real saveServer + mcpManager.probe (${probeStatusText}, hits=${mockMcp.probeHits.join(',')}) + firewall 2-allow/3-block + removeServer + Tab 1 21-term zero-jargon`)
   } finally {

@@ -68,8 +68,8 @@ test('BUG-050 ARCHITECTURE names the real compaction config keys', () => {
 
 test('BUG-351 the verification maps match the live gate-negative and explicit-any counts', () => {
   const featureMap = read('docs/verification/FEATURE-MAP.md')
-  assert.match(featureMap, /49 条变异负控/)
-  assert.doesNotMatch(featureMap, /34 条变异负控/)
+  assert.match(featureMap, /50 条变异负控/)
+  assert.doesNotMatch(featureMap, /49 条变异负控/)
   const ruleMap = read('docs/verification/RULE-ENFORCER-MAP.md')
   assert.match(ruleMap, /\*\*1,122\*\*/)
   assert.doesNotMatch(ruleMap, /1,123/)

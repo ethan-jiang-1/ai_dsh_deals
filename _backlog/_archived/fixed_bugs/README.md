@@ -426,3 +426,4 @@
 | [BUG-419](BUG-419-verify-bundle-patch-string-skips-path-check.md) | verify 只在 Array.isArray 时校验 dsh.bundle.patch，而模板 package.json 是 string → patch 路径检查假绿 | 2026-12-25 |
 | [BUG-420](BUG-420-session-desk-openview-chat-noop-missing-accepts.md) | desk 的 openView('chat') 永远 no-op：DSH chat view 无 accepts 直接 return，草稿写了但不切换视图 | 2026-12-25 |
 | [BUG-421](BUG-421-desk-audit-evidence-chip-missing-session-scope.md) | desk audit evidence chip 未带 scope=session：snapshot 优先查表可把 verified:false 洗成 snapshot 的 verified:true | 2026-12-25 |
+| [BUG-423](BUG-423-page-probe-wait-early-return.md) | 真实页面探针的等待逻辑在高负载下假红：WelcomeNotice 只认英文标题早退 + FTS 固定 1600ms | 2026-12-25 |

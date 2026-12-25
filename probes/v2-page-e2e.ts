@@ -27,6 +27,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { redactToken } from './page-diagnostics.ts'
+import { PageRuntimeGuard } from './page-runtime-guard.ts'
+import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from './page-welcome.ts'
 import { repoPnpmStoreEnv } from '../tools/pnpm-store.ts'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -138,8 +140,11 @@ async function openChrome(chromeBinary: string) {
 
   let seq = 0
   const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>()
-  const exceptions: string[] = []
-  const consoleErrors: string[] = []
+  const runtimeGuard = new PageRuntimeGuard({
+    consoleErrorFilter: (text) => CONSOLE_ERROR_RE.test(text),
+    httpErrorFilter: (url) => url.includes('/deals-butler/'),
+    redact: redactToken,
+  })
   ws.addEventListener('message', (event: any) => {
     const msg = JSON.parse(String(event.data))
     if (typeof msg.id === 'number' && pending.has(msg.id)) {
@@ -149,13 +154,7 @@ async function openChrome(chromeBinary: string) {
       else p.resolve(msg)
       return
     }
-    if (msg.method === 'Runtime.exceptionThrown') {
-      exceptions.push(redactToken(msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text || 'unknown exception'))
-    }
-    if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
-      const text = (msg.params.args ?? []).map((a: any) => a.value ?? a.description ?? '').join(' ')
-      consoleErrors.push(redactToken(text))
-    }
+    runtimeGuard.observe(msg)
   })
   const send = (method: string, params: Record<string, any> = {}) => new Promise<any>((resolve, reject) => {
     const id = ++seq
@@ -178,14 +177,9 @@ async function openChrome(chromeBinary: string) {
     }
   }
   const assertCleanRuntime = (suite: string) => {
-    if (exceptions.length > 0) {
-      throw new Error(`${suite}: uncaught page exception(s):\n${exceptions.slice(0, 5).join('\n')}`)
-    }
-    const relevant = consoleErrors.filter((line) => CONSOLE_ERROR_RE.test(line))
-    if (relevant.length > 0) {
-      throw new Error(`${suite}: relevant console error(s):\n${relevant.slice(0, 5).join('\n')}`)
-    }
+    runtimeGuard.assertClean(suite)
   }
+  await send('Network.enable')
   return {
     chrome, chromeDir, ws, send, evaluate, screenshot, assertCleanRuntime,
     close: async () => {
@@ -197,19 +191,8 @@ async function openChrome(chromeBinary: string) {
   }
 }
 
-async function dismissWelcome(evaluate: (expr: string) => Promise<any>) {
-  for (let i = 0; i < 40; i += 1) {
-    const st = await evaluate(`(() => {
-      const btns = [...document.querySelectorAll('button')].filter((el) => ['Continue', '继续'].includes((el.textContent || '').trim()));
-      const btn = btns.find((el) => !el.disabled && el.getClientRects().length > 0);
-      const present = (document.body?.innerText ?? '').includes('Preview Notice');
-      if (!btn) return { present, clicked: false };
-      btn.click();
-      return { present, clicked: true };
-    })()`)
-    if (!st.present) return
-    await sleep(st.clicked ? 300 : 200)
-  }
+async function dismissWelcome(evaluate: (expr: string) => Promise<any>, acknowledged?: () => boolean) {
+  await dismissWelcomeNotice(evaluate, acknowledged ? { acknowledged } : {})
 }
 
 function parseRgb(color: string): [number, number, number] | null {
@@ -259,9 +242,9 @@ async function runDemoAssertions(chromeBinary: string) {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
       if (txt.includes('Continue') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
     }
-    await dismissWelcome(browser.evaluate)
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-demo'))
     await sleep(900)
-    await dismissWelcome(browser.evaluate)
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-demo'))
 
     for (let i = 0; i < 40; i += 1) {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
@@ -403,11 +386,15 @@ async function runDemoAssertions(chromeBinary: string) {
     }
 
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
-    await sleep(250)
-    const focusAfterEsc = await browser.evaluate(`({
-      drawerStillOpen: Boolean(document.querySelector('.dbt-workbench-dock, .dbt-drawer')),
-      activeId: document.activeElement?.id || null,
-    })`)
+    let focusAfterEsc: any = null
+    for (let i = 0; i < 40; i += 1) {
+      await sleep(100)
+      focusAfterEsc = await browser.evaluate(`({
+        drawerStillOpen: Boolean(document.querySelector('.dbt-workbench-dock, .dbt-drawer')),
+        activeId: document.activeElement?.id || null,
+      })`)
+      if (!focusAfterEsc.drawerStillOpen && focusAfterEsc.activeId === triggerCheck) break
+    }
     if (focusAfterEsc.drawerStillOpen) throw new Error('Escape did not close evidence workbench')
     if (focusAfterEsc.activeId !== triggerCheck) {
       throw new Error(`Escape focus recovery failed: expected ${triggerCheck}, got ${focusAfterEsc.activeId}`)
@@ -590,7 +577,7 @@ async function runEmptyColdstartAssertions(chromeBinary: string) {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
       if (txt.includes('Continue') || txt.includes('还没有读到生意数据') || txt.includes('No business data')) break
     }
-    await dismissWelcome(browser.evaluate)
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-empty'))
     let txt = ''
     for (let i = 0; i < 30; i += 1) {
       await sleep(300)
@@ -766,9 +753,9 @@ export function apply(ctx) {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
       if (txt.includes('Continue') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
     }
-    await dismissWelcome(browser.evaluate)
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-fusion'))
     await sleep(800)
-    await dismissWelcome(browser.evaluate)
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-fusion'))
     for (let i = 0; i < 40; i += 1) {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
       if (txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
@@ -877,12 +864,16 @@ export function apply(ctx) {
       setter.call(inp, 'BJ-2026-1201');
       inp.dispatchEvent(new Event('input', { bubbles: true }));
     })()`)
-    await sleep(1600)
-    const searchText = await browser.evaluate(`(() => {
-      const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || ''));
-      const sb = inp?.closest('[class*="sidebar"], aside, nav') || inp?.parentElement?.parentElement?.parentElement;
-      return sb?.innerText ?? '';
-    })()`)
+    let searchText = ''
+    for (let i = 0; i < 60; i += 1) {
+      await sleep(250)
+      searchText = await browser.evaluate(`(() => {
+        const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || ''));
+        const sb = inp?.closest('[class*="sidebar"], aside, nav') || inp?.parentElement?.parentElement?.parentElement;
+        return sb?.innerText ?? '';
+      })()`)
+      if (searchText.includes('8.86%') || searchText.includes('BJ-2026-1201')) break
+    }
     if (!searchText.includes('8.86%') && !searchText.includes('BJ-2026-1201')) {
       throw new Error(`full-text body search did not return assistant snippet for BJ-2026-1201: ${searchText}`)
     }
@@ -1492,9 +1483,9 @@ async function runSharedProfileAssertions(chromeBinary: string) {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
       if (txt.includes('Continue') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
     }
-    await dismissWelcome(browser.evaluate)
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(home, 'v2-e2e-shared'))
     await sleep(900)
-    await dismissWelcome(browser.evaluate)
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(home, 'v2-e2e-shared'))
 
     const snap = await browser.evaluate(`(async () => (await fetch('/deals-butler/snapshot')).json())()`)
     if (snap?.shellMode !== 'shared') throw new Error(`shared profile returned shellMode=${snap?.shellMode}`)

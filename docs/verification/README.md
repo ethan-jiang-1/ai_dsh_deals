@@ -9,6 +9,7 @@
 | [CONTRACT-TEST-MAP.md](CONTRACT-TEST-MAP.md) | 核心合同 → 测试/探针的追踪账；`verify` 会检查链接与覆盖 |
 | [RULE-ENFORCER-MAP.md](RULE-ENFORCER-MAP.md) | 本仓规则 ↔ 强制执行手段（L1–L5 / 棘轮 / 高危缺口）对照表 |
 | [FEATURE-MAP.md](FEATURE-MAP.md) | 6 条端到端旅程、对应测试/探针与历史高频坑位（Gotchas）速查表 |
+| [E2E-ASSET-MAP.md](E2E-ASSET-MAP.md) | `check:runtime` 探针资产台账：观察面 / 为什么不能下沉 / 行数 / 耗时，以及新探针准入 |
 | [L4-BLIND-EVAL-PROTOCOL.md](L4-BLIND-EVAL-PROTOCOL.md) | opt-in L4 概率轨道盲测协议（Tier 1 确定性 Transcript 探针 + Tier 2 异厂商盲评模板） |
 | [ARCHETYPE-WALKTHROUGH-CHECKLIST.md](ARCHETYPE-WALKTHROUGH-CHECKLIST.md) | 6+1 类生意显性化 5 分钟真人老板 / 顾问走查清单（当前 `human-pending`） |
 
