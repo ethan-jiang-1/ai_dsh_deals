@@ -6,10 +6,10 @@
 
 ## 工作路径
 
-1. **入口与范围：** 找到相关 [issue](issues/README.md)；确认是缺陷且本次不修的，使用 [bug](bugs/README.md)——当场修掉的不建档。没有合适的记录才新建。直派实现任务可直接按用户授权执行；已获用户授权的任务内，职责范围内的即时修复随任务执行，不需要另建缺陷卡。
+1. **入口与范围：** 需要预研、调查或实验而结论未定，默认先立 [research](research/README.md) 题；调研吃透、结论稳定且确定「现在做」，再 promote 成显式 [issue](issues/README.md)。然后找相关 issue；确认是缺陷且本次不修的，使用 [bug](bugs/README.md)——当场修掉的不建档。没有合适的记录才新建。直派实现任务可直接按用户授权执行；已获用户授权的任务内，职责范围内的即时修复随任务执行，不需要另建缺陷卡。
 2. **澄清与证据：** 缺事实时读代码、查资料、看 DSH 文档或做可逆试验；缺用户判断时提交清楚的选择与影响。短结论回卡，较长依据放 [research](research/README.md)。方法步骤见 [methods](methods/README.md)。
 3. **综合与定性：** 记录真实考虑过的选项、取舍、结论、范围与关闭条件。`现在做` 写非空 `## 验收标准`，票齐后翻 `待落地`（准备进开发，**不是授权**）；延后或不做的事项记录条件或理由，不伪造实现计划。
-4. **去向与关闭：** 在翻 `待落地` 前按 [结论去向](methods/issue-to-note.md) 选 `去向`（`proposed` 评审 / `implemented` 交付；`none` / `deferred` / `rejected` 为关闭出口），在卡上记一行 `去向：` 与目标；翻到 `待落地` 后按它推进。交接期目标写计划路径（inline code），关闭/载体成立时换 live link；`implemented` 留到交付并与载体同变更关闭。满足关闭条件后归档。
+4. **去向与关闭：** 在翻 `待落地` 前按 [结论去向](methods/issue-to-note.md) 选 `去向`（`proposed` 评审 / `implemented` 交付；`none` / `deferred` / `rejected` 为关闭出口），在卡上记一行 `去向：` 与目标；翻到 `待落地` 后按它推进。交接期目标写计划路径（inline code），关闭/载体成立时换 live link；`implemented` 留到交付并与载体同变更关闭。满足关闭条件后归档；issue 的支撑 research 在最后一个活跃消费者离开时同一次变更归档。
 
 ## 入口两张票
 
@@ -19,6 +19,8 @@
 2. **验收手段在场**——issue 卡结论倾向为「现在做」时写 `## 验收标准`（[验收设计](methods/validation-design.md)，翻 `待落地` 前非空）；缺陷卡翻「修复就绪」前写 `## 修复判据`（[bugs](bugs/README.md)）。
 
 **落地与收口：** `待落地` 卡开工时在 `## 落地记录` 写开始日期、范围与预期触及面；实现后按 [issue 落地](methods/issue-to-landing.md) 填逐条验收结果、`json issue-evidence`、`审查：` 行与未验证边界，再关闭并归档。缺陷卡按 [修复本仓 DSH 插件缺陷](methods/bug-to-fix.md) 的 `json fix-evidence` 与 `审查：` 行走完 `修复落地 → 已修`。机械门禁只查形状，不证明判断、证据质量或业务验收。
+
+**关就是归，不等收口。** issue 落地时同一次变更归档到 [_archived/settled_issues](_archived/settled_issues/README.md)，并归档已无其他活跃消费者的支撑 research；bug 修好时同一次变更归档到 [_archived/fixed_bugs](_archived/fixed_bugs/README.md)。用户说「收口 / 告一段落」→ 按 [backlog 收口清扫](methods/backlog-sweep.md) 做全量对账，把已结、已修与无消费者的 research 一次归干净；不用用户逐张点名。
 
 ## 缺陷修复通道
 

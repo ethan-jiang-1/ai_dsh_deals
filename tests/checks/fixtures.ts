@@ -13,6 +13,7 @@ export const REQUIRED_METHODS = [
   'issue-to-landing',
   'issue-to-note',
   'bug-to-fix',
+  'backlog-sweep',
   'judgment-design',
   'class-level-guards',
 ]

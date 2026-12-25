@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { verifyBacklog, nextBugId } from '../../checks/backlog.ts'
 import { addCard, BUG_FULL, cleanup, ISSUE_ARCHIVED, ISSUE_READY, makeBacklog } from './fixtures.ts'
@@ -21,6 +21,17 @@ test('backlog fixture accepts a valid 待落地 issue and 修复就绪 bug', () 
     addCard(root, 'bugs', 'BUG-001-fixture.md', BUG_FULL)
     const result = verify(root)
     assert.deepEqual(result.problems, [])
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('backlog requires the backlog-sweep method', () => {
+  const { root } = makeBacklog()
+  try {
+    rmSync(join(root, '_backlog', 'methods', 'backlog-sweep.md'))
+    const result = verify(root)
+    assert.ok(hasProblem(result, '缺少必需方法 backlog-sweep.md'))
   } finally {
     cleanup(root)
   }

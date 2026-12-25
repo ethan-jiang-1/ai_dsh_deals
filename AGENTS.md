@@ -50,6 +50,7 @@
 - 内容优先级与授权按 ROADMAP 当前阶段；没有授权不自行开始内容迭代。
 - 行为改动先红后绿；红/绿证据与未验证边界写回卡；见 [开发宪章](CHARTER.md)。
 - 改之前/之后找活跃 backlog 卡并同步目录 AGENTS；`pnpm check` 必须绿；持久决定写 DSH 原生 Agent Note，术语写 GLOSSARY。
+- 未定先 research，成熟再立 issue；落地同变更归档 issue + 支撑 research，bug 并组修完归档；用户说「收口」→ [backlog sweep](_backlog/methods/backlog-sweep.md)。
 - `docs/` 现行合同；`notes/` 持久决定；`_backlog/` 未决与判断；`_backlog/_archived/` 历史不重写、不重开。
 - 私有仓，无 LICENSE；不对外发布包/tarball，不把真实经营数据带进提交。
 

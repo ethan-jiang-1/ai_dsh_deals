@@ -8,7 +8,7 @@
 | [contract-map.ts](contract-map.ts) | 检查 [合同—测试追踪账](../docs/verification/CONTRACT-TEST-MAP.md) 的条款级 anchor、断言/未覆盖原因、边界台账证据、合同指纹；复跑命令必须解析到真实 package.json script 或存在的 `node --test` 目标；只证明账的形状，不证明语义充分性 |
 | [hygiene.ts](hygiene.ts) | 检查 `git ls-files` 里没有被强制加入的 `node_modules`/`.pnpm-store`/`runtime` 非 README/日志/凭据/生成物；非 git 目录跳过 |
 | [agent-notes.ts](agent-notes.ts) | Agent Note 生命周期、目录、头部和章节检查 |
-| [backlog.ts](backlog.ts) | backlog 形状、状态、索引链接与活跃 issue 索引表镜像、活跃 bug 索引只能链接活跃卡、`待落地` 的 `## 落地记录`、`已结` 的 `json issue-evidence`/`审查：`、bug 的 `修复就绪` 章节/`授权：`、`fix-evidence`、`已修` 的 `审查：`、BUG 取号 |
+| [backlog.ts](backlog.ts) | backlog 形状、状态、索引链接、必修方法（含 `backlog-sweep`）与活跃 issue 索引表镜像、活跃 bug 索引只能链接活跃卡、`待落地` 的 `## 落地记录`、`已结` 的 `json issue-evidence`/`审查：`、bug 的 `修复就绪` 章节/`授权：`、`fix-evidence`、`已修` 的 `审查：`、BUG 取号 |
 | [module-specifiers.ts](module-specifiers.ts) | 基于 `typescript@5.9.3` AST 的模块说明符扫描（静态 import/export、动态 import、拼接/括号、require、`process.getBuiltinModule` 解构与 `createRequire` 别名），忽略字符串/注释假阳性 |
 | [shared-fs.ts](shared-fs.ts) | 仓内共享文件遍历器（统一 `GENERATED_LIB_RE` 跳过生成 `lib/`、保留 `src/lib` 与 `tests/lib`） |
 | [shared-markdown.ts](shared-markdown.ts) | 共享 CommonMark 代码围栏状态机（兼容 `` ``` `` 与 `~~~`、行内多反引号免疫） |

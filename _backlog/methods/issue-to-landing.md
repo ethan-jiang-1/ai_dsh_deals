@@ -7,7 +7,7 @@ whenToUse: An issue card is in 待落地 and has explicit authorization to imple
 # Land an approved issue
 
 **Input:** an issue card in `待落地` with non-empty `## 验收标准`, `## 方案与取舍`, `## 关闭条件`, `## 落地记录`, and a `去向：` line; explicit authorization for the work (see the [operation-permission matrix](../../AGENTS.md#操作权限矩阵)).
-**Output:** the change in the tree, `## 落地记录` with per-criterion results, a valid `json issue-evidence` block and a `审查：` line, updated docs/notes, and the card archived as `已结` with its carrier.
+**Output:** the change in the tree, `## 落地记录` with per-criterion results, a valid `json issue-evidence` block and a `审查：` line, updated docs/notes, and the card archived as `已结` with its carrier; any supporting research whose last active consumer was this issue is archived in the same change.
 
 `待落地` is readiness, not authorization. If the card has no authorization, or the work would change public behavior, a gate/acceptance contract, a recorded decision, or a preset declaration without the required authorization, stop and leave the card for the user.
 
@@ -84,8 +84,9 @@ Only when every criterion is `pass` (or a human has explicitly accepted a `human
 4. if the `待落地` count changed, update the current phase in [docs/product/ROADMAP.md](../../docs/product/ROADMAP.md#当前阶段);
 5. if the UI changed, append the implementation record to the [UI/UX design ledger](../_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md);
 6. if the change produced a durable decision, write/update the Agent Note (see [issue-to-note](issue-to-note.md)); if it produced delivery evidence, update [docs/verification/VERIFICATION.md](../../docs/verification/VERIFICATION.md) honestly;
-7. close the carrier in the same change when the `去向` is `implemented`.
+7. close the carrier in the same change when the `去向` is `implemented`;
+8. **archive the supporting research in the same change.** For every active research title page whose `消费者` links this issue: if this issue was its last live consumer (check the other consumer links, including shared topics), `git mv` the whole topic directory to `_backlog/_archived/research/<slug>/`, add `> 归档：YYYY-MM-DD` (status stays `已定性`), and update both research indexes. If another live consumer remains, keep the topic active and record the remaining consumer. Do not leave a research topic alone after the issue it supported is archived.
 
 A `已结` card with a non-empty `## 落地记录` is checked for a valid `json issue-evidence` block and a `审查：` line. Older cards without `## 落地记录` are grandfathered; do not rewrite them.
 
-**Done:** a future reader can start from the card, see what changed, which criterion passed on what evidence, what review happened, what was not verified, and where the decision now lives.
+**Done:** a future reader can start from the card, see what changed, which criterion passed on what evidence, what review happened, what was not verified, and where the decision now lives — with the card, its carrier, and the no-longer-consumed research archived in the same change.

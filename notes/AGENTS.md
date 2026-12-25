@@ -4,6 +4,8 @@ Agent Note 是 agent 写的决定记录：保留决定理由、被否决的方�
 
 资格按 [README.md](README.md#什么时候写)：只有代码、测试和现行文档解释不了的持久决定理由才写；不按缺陷严重级或改动大小判断。机械性或局部修改（含局部 UI 呈现/交互）不写。
 
+issue / bug 落地的 `去向` 判断见 [_backlog/methods/issue-to-note.md](../_backlog/methods/issue-to-note.md)：够格就在同一次变更写或改 Note，不够格就写 `去向：none`，由代码、测试和现行 `docs/` 承载。不要为每个卡硬造 Note。
+
 ## 写新 Note 前：查重与取代
 
 先查同域的现行 `docs/` 合同和活跃 `notes/`：

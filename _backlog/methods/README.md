@@ -21,6 +21,7 @@
 | 已有验收标准，需要知道用什么证据检查 | [选择证据](validation-evidence.md) | 卡的逐项证据路线 |
 | 声称做完，需要检查是否符合要求 | [判断验收结果](validation-judgment.md) | 回到承载该工作的现有记录 |
 | 已批准 issue 在 `待落地`，要落地、验收与收口 | [issue 落地](issue-to-landing.md) | 卡的 `## 落地记录`、`json issue-evidence`、`审查：` 与归档 |
+| 用户说「收口 / 告一段落」，或一段工作结束要清扫活跃 backlog | [backlog 收口清扫](backlog-sweep.md) | 活跃区只剩在办；已结/已修与无活跃消费者的 research 已归档 |
 
 ## 与 DSH 技能的关系
 

@@ -4,6 +4,10 @@
 > 本页 = agent 协议（frontmatter、状态机、翻转守卫、审查、归档）；工作路径与目录归属 = [README.md](README.md)；卡片模板 = [issues/README.md](issues/README.md) · [bugs/README.md](bugs/README.md) · [research/README.md](research/README.md)；方法 = [methods/](methods/README.md)。
 > **推敲前先核已有决定**：读 `docs/` 与 [notes/](../notes/README.md) 中与问题相关的门牌；持久决定落在 DSH 原生 Agent Note 或所属 `docs/` 文档。推敲中证实走过一条诱人错路时，把否决理由写回 owner 文档或相关 Agent Note 的 `## Alternatives considered`；未采纳的提案才进 `notes/rejected/`。
 
+## 默认路径
+
+需要预研、调研、实验或补事实而结论未定 → 先立 [research](research/README.md) 题；研究吃透、结论稳定且是 `现在做` → 才 promote 成显式 [issue](issues/README.md)。issue 的去向按 [issue-to-note](methods/issue-to-note.md) 判，落地按 [issue-to-landing](methods/issue-to-landing.md) 做；不跳过研究，也不让研究没有去向。
+
 ## frontmatter（status 首字段）
 
 - issue：`status`、`opened`。
@@ -31,6 +35,10 @@
 - `调研中` → 结论写入 `> 结论：` + `产出的卡` → `已定性`；无活跃消费者 → 整目录归档。
 - `已结/已修` 只在归档池；与去向载体同变更；永不重开（复发 = 引用旧卡的新卡）。
 
+## 缺陷并组
+
+修 bug 前先扫活跃 `bugs/`：同一根因、同一 `牵出的失败类`、同一机制或相邻表面，且一条修法与守卫能覆盖的，并成一组，一个 change 一起修（能并多少并多少）。每张卡仍各有复现、根因、判据和证据，同组互链；按 `mistakeClass` 分原子提交，按 [bug-to-fix](methods/bug-to-fix.md) 过批次 `interrogate`。没有可共享机制的只单修，不硬凑。
+
 ## 翻转守卫（缺一不翻）
 
 - `待落地` = `结论倾向：现在做` + 非空 `## 验收标准` + `## 方案与取舍` + `## 关闭条件` + `## 落地记录`（开工/进行中）+ `去向`（proposed/implemented）+ 方案。只用于现在做。
@@ -47,6 +55,8 @@
 ## 沉默与归档
 
 沉默不翻转；只有用户答复移动 `等人拍板`，只有用户叫停/复活。归档 = `git mv`，文件名不改、正文不重写；状态行带 🔒 的触发只有用户能判。**归档是移动不是复制**：旧路径不再存在，`pnpm bug:index` 刷新的活跃索引不得再列这张卡；它只能出现在归档索引里，不能在活跃区留副本、摘要行或另一个索引条目。
+
+**归档跟着完成走。** issue 落地同一次变更把 issue 卡与支撑它的 research 归档（共享 research 等最后一个活跃消费者离开）；bug 修好同一次变更逐张归档。用户说「收口 / 告一段落」→ 跑 [backlog 收口清扫](methods/backlog-sweep.md) 做全量对账：已结/已修与无活跃消费者的 research 一次归干净，不用用户逐张点名。
 
 本仓归档暂只保留工作树（L0）与 Git 历史，不启参考仓的 L1/L2 冷账本；归档量增长后按参考仓引入 `ledger.json` 与 `backlog:gc`。`pnpm backlog:next-bug-id` 目前从盘上 BUG 卡取号。
 

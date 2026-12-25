@@ -6,8 +6,8 @@ whenToUse: A deferred bug card exists and the work is to diagnose and fix it in 
 
 # Fix a DSH plugin defect: boundary first, evidence before state
 
-**Input:** an active bug card (`_backlog/bugs/BUG-<NNN>-<slug>.md`) with symptom and severity.
-**Output:** the fix in the tree, a `json fix-evidence` block, a permanent guard at the same boundary, and an archived `已修` card.
+**Input:** one or more active bug cards (`_backlog/bugs/BUG-<NNN>-<slug>.md`) with symptom and severity.
+**Output:** the fix in the tree, a `json fix-evidence` block per card, a permanent guard at the same boundary, and the archived `已修` card(s).
 
 ## 0. Why boundary first
 
@@ -25,6 +25,10 @@ This repo has several real surfaces. A fix can be green in the engine and broken
 | DSH behavior / mechanism | installed DSH docs/source | read the running version; use `cordis_inspect` where available | assuming global `dsh` or remembered API |
 
 Do not patch the DSH installation; it is external and read-only for this repo. If the defect is in DSH itself, record the seam and the blocked step.
+
+## 1.5 Batch selection: one change carries every bug it honestly can
+
+Before picking a defect, read the active bug index and look for a group: same root cause, same `牵出的失败类`, same owning mechanism or adjacent surface, and one fix plus guard can cover them. Fix the group in one change — the more cards the change can honestly carry, the better. Every card still keeps its own reproducer, root cause, criterion and `json fix-evidence`; link siblings in `## 牵出的失败类` and share one evidence set only where the criteria overlap. Split commits by `mistakeClass` and run the multi-card `interrogate` review required below. P1/P2 self-authorization and every touch-surface limit remain per card. When no defect shares the mechanism, fix it alone; never pad a batch with unrelated cards.
 
 ## 2. Triage
 
@@ -55,10 +59,10 @@ Put `审查：通过 — <reviewer/date/scope>` or `审查：跳过 — <reason>
 
 The disposition is a Note qualification decision, not a severity or size decision. Follow the DSH Agent Note admission rule in [notes/README.md](../../notes/README.md#什么时候写): add or update an Agent Note only for lasting decision rationale that code, tests, and existing documentation do not explain; mechanical or local edits (including local UI presentation/interaction adjustments) are exempt. A fix that merely restores an existing contract/docs rule usually has `去向：none`; a fix that establishes a durable rule or real trade-off may need `notes/implemented/bug-fix/...`. Before writing, run the replacement check in [notes/AGENTS.md](../../notes/AGENTS.md) (update the existing owner Note, do not duplicate, never edit a Note into a different decision, and check supersession). If a Note is written or updated, link it from the card.
 
-Then run `pnpm bug:archive <BUG-ID>` (which refuses leftover `knownBug('<BUG-ID>')` references, runs `git mv` to `_archived/fixed_bugs/`, updates the archive index, refreshes `_backlog/bugs/README.md`, and checks `backlog:verify`). The card has one path only: it is a move, not a copy. Do not keep a duplicate in `_backlog/bugs/`, a stale row in the active table, or an archived-card summary row in the active bug index; the archive index is the only archive list. The active bug index may link only to active cards (checked by `pnpm backlog:verify`). New recurrence = a new card referencing the old one; never reopen a fixed card.
+Then run `pnpm bug:archive <BUG-ID>` for every card in the batch (it refuses leftover `knownBug('<BUG-ID>')` references, runs `git mv` to `_archived/fixed_bugs/`, updates the archive index, refreshes `_backlog/bugs/README.md`, and checks `backlog:verify`). A batch is closed only when all its cards are archived; partial archiving leaves the batch open. Each card has one path only: it is a move, not a copy. Do not keep a duplicate in `_backlog/bugs/`, a stale row in the active table, or an archived-card summary row in the active bug index; the archive index is the only archive list. The active bug index may link only to active cards (checked by `pnpm backlog:verify`). New recurrence = a new card referencing the old one; never reopen a fixed card.
 
 The `修复就绪` guard requires non-empty `## 复现`, `## 根因`, `## 修法`, `## 牵出的失败类`, `## 修复判据` and an `授权：` line. `修复落地`/`已修` require `## 修复落地`, a valid `去向` line (`none` or `implemented — [Agent Note](...)`), and `json fix-evidence`; `已修` also requires a `审查：` line. `pnpm backlog:verify` checks shape, not whether the root cause or evidence is true.
 
-**Done:** the bug is reproduced at the real boundary, fixed, guarded, and archived with usable evidence.
+**Done:** the bug(s) are reproduced at the real boundary, fixed, guarded, and archived with usable evidence.
 
 When a batch of fixes exposes many escaped defects or a repeated failure class, run a short [batch Retro](retro.md) and leave the result under `_backlog/research/<slug>/` rather than writing a separate retrospective for every card.

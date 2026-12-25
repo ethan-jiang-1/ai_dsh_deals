@@ -12,6 +12,8 @@
 
 backlog 里走完推敲后，只有需要长期解释的决定理由才成为 Note；机械改动、局部修复、流程小调整不写 Note。backlog 的结案去向按 [_backlog/methods/issue-to-note.md](../_backlog/methods/issue-to-note.md) 选择。
 
+**issue / bug 的落地必须做一次 `去向` 判断。** 够格就写或改这里的 Agent Note，并在同一次变更里与代码/文档/卡闭合；不够格就由代码、测试和现行 `docs/` 承载，卡上记 `去向：none` 与判断依据。不是每个 issue 都变 Note，但每个 issue 都不能绕过 notes 的资格判断。资格按本文件「什么时候写」，查重与取代按 [AGENTS.md](AGENTS.md)。
+
 ## 布局与命名
 
 每篇 Note 的路径同时编码生命周期和类别：
