@@ -1,0 +1,47 @@
+---
+status: 排查中
+severity: P1
+opened: 2026-12-25
+source: contract
+---
+
+# BUG-329：非 required-fields 入口 check 用 clarify 时 clarifyQuestions 为空，runner 仍照常派生子角色
+
+> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+
+## 抓法
+
+第五轮 lane A（RE-31 状态机）：predicate/unknowns-budget/required-sources + onFail clarify 走 evaluateEntryGate → runMultiRoleWorkflow，观察 clarifyQuestions=[] 仍 startActivation
+
+## 症状
+
+入口 check 用非 `required-fields`（`predicate` / `unknowns-budget` / `required-sources`）且 `onFail:'clarify'` 时，`evaluateEntryGate` 返回 `action:'clarify'` 但 `clarifyQuestions=[]`；runner 只因 `clarifiedQuestions.length>0` 才早退，于是该 step 仍在 activeSteps 被 `startActivation`。端到端：`evaluateEntryGate: action= clarify clarifyQuestions.length= 0` → `runMultiRoleWorkflow: status= completed ... askUserQuestions= 0 startActivation calls= 1`，steps `s1:clarified, s1:completed`。违反 DATA-CONTRACT:275「clarify 返回 askUserQuestions，0 次子角色派生」。3 种 kind 都复现；内置 workflow 只用 `required-fields` clarify，Layer 2 工作流 / Layer 1 手写 `extraEntryChecks`（`applyWorkflowOverride` 接受）可达。
+
+## 分诊与授权
+
+- 严重级：P1 — "先问清再派生"的入口门禁被绕过，clarify 却仍排子角色；违反 DATA-CONTRACT:275 的 0 次派生契约，可能让子角色在需求未澄清时直接做题。
+- 表面 / 边界：`engine/workflow-gate-core.ts` evaluateEntryGate × `tools/workflow-runner.ts` / ② 行为
+- DSH 不变量：fail-closed；clarify 必须在 clarifyQuestions 非空时才算清晰
+- 触及面：none
+- 授权：本轮只报不修；卡片停在 `排查中`
+
+## 复现
+
+复现状态：稳定 — `node /tmp/bughunt-r5/lane-a/a-clarify-no-questions.ts`（3 种 kind：`a-clarify-kinds.ts`）
+边界：`workflow-gate-core.ts` evaluateEntryGate 的 clarify 分支 + `workflow-runner.ts` 的 `clarifiedQuestions.length>0` 早退 — 实际输出：
+
+```text
+evaluateEntryGate: action= clarify clarifyQuestions.length= 0
+runMultiRoleWorkflow: status= completed verdict= 待核实 askUserQuestions= 0 startActivation calls= 1
+step statuses: s1:clarified, s1:completed
+```
+
+期望：clarify 时应产出 `clarifyQuestions`（或 runner 对 `action==='clarify'` 必早退、不激活 step、`askUserQuestions` 非空）。
+
+## 根因（假设 → 已证）
+
+evaluateEntryGate 只给 `required-fields` 生成 clarifyQuestions；其余 kind 的 clarify 返回空数组。runner 的早退条件只看 `clarifiedQuestions.length > 0`，于是空数组时照常进入 activeSteps 并 startActivation。
+
+## 牵出的失败类
+
+clarify 回执缺少问题清单，runner 用数组长度而非 action 判定（clarify without questions）｜处置：本轮仅建卡。
