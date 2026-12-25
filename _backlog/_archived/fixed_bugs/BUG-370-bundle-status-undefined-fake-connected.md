@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-370：listBundles 失败后 bundleStatus 仍 undefined，资料卡「连接」内存 toggle 假造 connected 并进入本次提问来源
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`client/connector-intake-view.ts` × `client/connector-model.ts` / ② 行为
 - DSH 不变量：fail-closed / 未知必须显式可见
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -47,3 +47,43 @@ intake 只看 `bundleStatus === 'missing'`，unknown（undefined）落入内存 
 ## 牵出的失败类
 
 未知 bundleStatus 未 fail-closed（undefined bundle status fake connect）｜处置：本轮仅建卡（BUG-108 相邻变体）。
+
+## 修法
+
+connector-intake-view: 连接按钮仅在 bundleStatus===installed|enabled 可用；undefined 显示 bayBundleUnknown 刷新提示且点击 no-op（不再落 toggleOfficialConnect）。connector-model.toggleOfficialConnectLive 在 packageName 未传且 bundleStatus 非 installed/enabled 时设置 rpc error 并返回 {ok:false}，不改状态。locales 增 bayBundleUnknown。
+
+## 修复判据
+
+listBundles ok:false 后 bundleStatus undefined：intake 按钮 disabled、有提示；点击与 toggleOfficialConnectLive 均不 connected，enabledForTurn false、activeSourceCount 0。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-f1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch F1（PASS；P2 显式 packageName 无 RPC 回退已修）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/connector-intake-view.ts",
+    "packages/dsh-deals-butler/src/client/connector-model.ts",
+    "packages/dsh-deals-butler/src/client/locales.ts",
+    "tests/client/connector-state-guards.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-370' tests/client/connector-state-guards.client.test.ts",
+    "exit": 1,
+    "output": "BUG-370 新回归断言在 a2ae02d 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-370' tests/client/connector-state-guards.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/connector-state-guards.client.test.ts"
+  },
+  "mistakeClass": "unknown-bundle-status-fake-connect",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "client 状态机 fail-closed 与异步竞态；无编译期类型或集中门禁可直接捕获"
+}
+```

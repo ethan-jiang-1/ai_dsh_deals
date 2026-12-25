@@ -1610,6 +1610,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       const pkg = packageName ?? target.packageName
       const pm = remoteServices.pluginManager
       const nextEnabled = target.phase !== 'connected'
+      if (packageName === undefined && target.bundleStatus !== 'installed' && target.bundleStatus !== 'enabled') {
+        const reason = '连接状态尚未确认（bundleStatus 未知），请先刷新连接器状态后再试'
+        state = patchRpcError(state, reason)
+        emit()
+        return { ok: false, reason }
+      }
       const canUseLiveRpc = Boolean(pkg && typeof pm?.setBundleEnabled === 'function')
         && (packageName !== undefined || target.bundleStatus === 'installed' || target.bundleStatus === 'enabled')
       if (canUseLiveRpc && pkg) {
@@ -1643,6 +1649,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           emit()
           return { ok: false, reason }
         }
+      }
+      if (target.bundleStatus !== 'installed' && target.bundleStatus !== 'enabled') {
+        const reason = '连接状态尚未确认且当前无可用 RPC，无法切换连接状态'
+        state = patchRpcError(state, reason)
+        emit()
+        return { ok: false, reason }
       }
       api.toggleOfficialConnect(id)
       return { ok: true }
@@ -2033,6 +2045,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       emit()
     },
     toggleOfficialConnect(id: string) {
+      const target = state.official.find((c) => c.id === id)
+      if (!target) return
+      // BUG-370/371: this legacy in-memory toggle is NOT real RPC. Without a successful
+      // listBundles truth (bundleStatus undefined) it would fake "connected" and bump the epoch,
+      // discarding the in-flight truth. Fail closed instead.
+      if (target.bundleStatus !== 'installed' && target.bundleStatus !== 'enabled') return
       officialEpoch += 1
       sourceToggleOverrides.delete(id)
       state = {

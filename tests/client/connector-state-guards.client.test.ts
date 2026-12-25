@@ -178,10 +178,13 @@ test('config bay policy does not ship fake toolCatalogHashes that deny its own a
   assert.equal(evaluateGuardDecision(tool, {}, policy, { liveToolHash: liveHash }), null)
 })
 
-test('offline mode keeps cloud sources in the + menu but disables them with a cache note', () => {
-  const env = makeEnv({})
+test('offline mode keeps cloud sources in the + menu but disables them with a cache note', async () => {
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: [bundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, true)] } } },
+    connectors: { watchServers(signal?: AbortSignal) { return simpleWatch(signal, { revision: 'rev-1', servers: [] }) } },
+  })
   env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
-  env.store.toggleOfficialConnect('tencent-docs')
+  await env.store.syncRemoteRuntime()
   env.store.setOfflineMode(true)
   const section: any = env.fusionStore.getSnapshot().seamExtensions?.inputMenuSourcesSection
   assert.ok(section && section.items.length > 0, 'offline source section must still list the cloud source')
@@ -275,5 +278,76 @@ test('BUG-284: mapRemoteServerRows uses explicit ready whitelist (fail-closed on
   for (const name of ['srv_err', 'srv_fail', 'srv_disc', 'srv_off', 'srv_stop', 'srv_unk']) {
     assert.equal(byName.get(name)?.phase, 'disconnected', `${name} must fail closed to disconnected`)
     assert.equal(byName.get(name)?.enabledForTurn, false, `${name} must default disabled`)
+  }
+})
+
+
+function findIntakeNode(node: any, testid: string): any {
+  if (!node || typeof node !== 'object') return null
+  if (Array.isArray(node)) {
+    for (const n of node) { const r = findIntakeNode(n, testid); if (r) return r }
+    return null
+  }
+  if (node.props?.['data-testid'] === testid) return node
+  return findIntakeNode(node.props?.children, testid)
+}
+
+test('BUG-370: a failed listBundles leaves the intake connect button fail-closed (no fake memory connect)', async () => {
+  const { createConnectorIntakeView } = await import('../../packages/dsh-deals-butler/src/client/connector-intake-view.ts')
+  const { createRequire } = await import('node:module')
+  const React = createRequire(import.meta.url)('react')
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: false, error: { message: 'offline' } } } },
+    connectors: { watchServers(signal?: AbortSignal) { return simpleWatch(signal, { revision: 'rev-1', servers: [] }) } },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  let c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
+  assert.equal(c.bundleStatus, undefined)
+  const IntakeView = createConnectorIntakeView(React, { h: React.createElement, Icon: () => null }, env.store)
+  const tree: any = IntakeView({ t: (k: string) => k, state: env.store.getSnapshot(), inline: true })
+  const btn = findIntakeNode(tree, 'intake-toggle-tencent-docs')
+  assert.ok(btn)
+  assert.equal(btn.props.disabled, true, 'unknown bundleStatus must disable the connect button')
+  assert.ok(btn.props.title && btn.props.title !== 'bayBundleMissing', 'unknown status needs a refresh hint')
+  btn.props.onClick()
+  c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
+  assert.notEqual(c.phase, 'connected')
+  assert.equal(c.enabledForTurn, false)
+  const res = await env.store.toggleOfficialConnectLive('tencent-docs')
+  assert.equal(res.ok, false)
+  assert.notEqual(env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!.phase, 'connected')
+  assert.equal(env.store.getActiveSourceCount(), 0)
+})
+
+test('BUG-371: in-flight listBundles truth is not dropped by an early memory toggle (unknown state fails closed)', async () => {
+  for (const finalBundle of [
+    bundle('@deepseek-ai/dsh-tencent-docs', 'missing', false, false),
+    bundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, false),
+    bundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, true),
+  ]) {
+    let resolveList: ((v: unknown) => void) | undefined
+    const env = makeEnv({
+      pluginManager: { listBundles() { return new Promise((res) => { resolveList = res }) } },
+      connectors: { watchServers(signal?: AbortSignal) { return simpleWatch(signal, { revision: 'rev-1', servers: [] }) } },
+    })
+    env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+    const p = env.store.syncRemoteRuntime()
+    await Promise.resolve()
+    env.store.toggleOfficialConnect('tencent-docs')
+    let c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
+    assert.notEqual(c.phase, 'connected', 'unknown status must not become connected before listBundles returns')
+    assert.equal(c.enabledForTurn, false)
+    resolveList!({ ok: true, value: [finalBundle] })
+    await p
+    c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
+    assert.ok(c.bundleStatus !== undefined, 'in-flight listBundles truth must still be applied')
+    if (c.bundleStatus === 'enabled') {
+      assert.equal(c.phase, 'connected')
+      assert.equal(c.enabledForTurn, true)
+    } else {
+      assert.equal(c.phase, 'disconnected')
+      assert.equal(c.enabledForTurn, false)
+    }
   }
 })

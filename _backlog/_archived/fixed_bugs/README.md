@@ -362,3 +362,5 @@
 | [BUG-377](BUG-377-subagent-continuation-policy-loss-widens-read-scope.md) | 子角色 teardown 后删 policy，DSH continuable 续接回落未登记默认分支 → allowedEvidenceScopes 失效可读整个工作区 | 2026-12-25 |
 | [BUG-378](BUG-378-entry-gate-required-fields-coverage-hole-host-crash.md) | v2 入口 Gate required-fields 不覆盖 analyze 必填字段：dry-run 判 ready，live 宿主算子抛 vatRateBps 必须是安全整数 | 2026-12-25 |
 | [BUG-379](BUG-379-dryrun-render-drops-ask-user-questions.md) | deals_audit_workflow 默认 dry-run 的 render 早退丢掉 askUserQuestions，模型看不到澄清问题 | 2026-12-25 |
+| [BUG-370](BUG-370-bundle-status-undefined-fake-connected.md) | listBundles 失败后 bundleStatus 仍 undefined，资料卡「连接」内存 toggle 假造 connected 并进入本次提问来源 | 2026-12-25 |
+| [BUG-371](BUG-371-inflight-listbundles-epoch-drops-truth-fake-connected.md) | 首次 listBundles 未回前点连接：officialEpoch 让在途 truth 整包丢失，fake connected 持续到下次 sync | 2026-12-25 |

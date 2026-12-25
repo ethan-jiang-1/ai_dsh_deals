@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-371：首次 listBundles 未回前点连接：officialEpoch 让在途 truth 整包丢失，fake connected 持续到下次 sync
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`client/connector-model.ts` 的 officialEpoch / in-flight official 合并 / ② 行为
 - DSH 不变量：fail-closed / truth 不得被 stale 数据覆盖
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -49,3 +49,41 @@ after another sync: phase= disconnected bundleStatus= missing enabledForTurn= fa
 ## 牵出的失败类
 
 epoch 守卫在成功路径上把真相丢掉（epoch guard drops in-flight truth）｜处置：本轮仅建卡（BUG-109 修复的邻接漏洞）。
+
+## 修法
+
+legacy toggleOfficialConnect 仅在 bundleStatus 已确认 installed/enabled 时才翻转并 bump officialEpoch；undefined（首次 listBundles pending）时 fail-closed 不动作，在途 listBundles 的 truth 得以正常落地（bundleStatus 写入，phase/enabledForTurn 按真值）。
+
+## 修复判据
+
+pending listBundles 期间 toggleOfficialConnect：phase 仍 disconnected/enabledForTurn false；resolve missing→bundleStatus missing+disconnected；installed+disabled→installed+disconnected；enabled→enabled+connected。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-f1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch F1（PASS；P2 显式 packageName 无 RPC 回退已修）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/connector-model.ts",
+    "tests/client/connector-state-guards.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-371' tests/client/connector-state-guards.client.test.ts",
+    "exit": 1,
+    "output": "BUG-371 新回归断言在 a2ae02d 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-371' tests/client/connector-state-guards.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/connector-state-guards.client.test.ts"
+  },
+  "mistakeClass": "epoch-guard-drops-inflight-truth",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "client 状态机 fail-closed 与异步竞态；无编译期类型或集中门禁可直接捕获"
+}
+```
