@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-320：Layer 2 workflow id 允许大写/点/下划线，成为 DSH 非法 skill 名并让整个 deals-archetypes skill 目录 reject
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ Layer 2 注册的工作流 id 允许大写/点/下划线（`SAFE_BUNDLE_ID_RE = 
 - 表面 / 边界：`engine/archetype-registry.ts` × `tools/archetype-skill-provider.ts` × DSH `dsh-skill` / ③ 注册（skill provider）
 - DSH 不变量：fail-loud；不得把非法 skill 名放进目录
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -45,3 +45,41 @@ registry 的 id 白名单字符集比 DSH SKILL_NAME 宽；skill provider 的候
 ## 牵出的失败类
 
 ID 白名单与该 id 的下游消费者规范不一致（ID contract mismatch）｜处置：本轮仅建卡。
+
+## 修法
+
+`createArchetypeSkillProvider.list()` 增加 DSH `SKILL_NAME` kebab 正则过滤（/^[a-z0-9]+(?:-[a-z0-9]+)*$/），Layer 2 workflow id 不合法时不再作为 candidate.name 输出，避免 dsh-skill validateCandidate 抛错让整层 catalog reject。
+
+## 修复判据
+
+注册 id=WF_Trade_Check.v2 的 guided-sop 工作流后 list() 不含该候选，合法 archetype-* 候选仍在。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-b2（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch B2（首轮 5 P2 已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-320' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-320 新回归断言在 7ca0e82 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-320' tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "skill-name-catalog-reject",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时校验/加载顺序与 CLI 行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

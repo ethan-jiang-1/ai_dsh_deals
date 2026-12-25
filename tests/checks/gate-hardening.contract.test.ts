@@ -259,3 +259,94 @@ test('BUG-307: verify rejects dsh-tool-exec/tool-code/cua_run_code in preset and
     rmSync(temp, { recursive: true, force: true })
   }
 })
+
+
+test('BUG-321: wf:check fails when a v2 workflow is dropped by loader validation (Layer-0 warnings reach the CLI)', () => {
+  const temp = snapshotRepoForVerify()
+  try {
+    const wfPath = join(temp, 'packages', 'dsh-deals-butler', 'archetypes', '01-fixed-delivery', 'workflows', 'fixed-delivery-sow-audit', 'workflow.json')
+    const wf = JSON.parse(readFileSync(wfPath, 'utf8')) as { limits: { maxTotalAgents: number } }
+    wf.limits.maxTotalAgents = 9
+    writeFileSync(wfPath, JSON.stringify(wf))
+    const res = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    assert.notEqual(res.status, 0, 'wf:check must fail when a v2 workflow is dropped')
+    assert.match(`${res.stdout}\n${res.stderr}`, /Layer 0 v2 工作流校验失败|Warnings/)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-350: an unsupported workflow schemaVersion fails verify and wf:check instead of falling back to v1', () => {
+  const temp = snapshotRepoForVerify()
+  try {
+    const wfPath = join(temp, 'packages', 'dsh-deals-butler', 'archetypes', '01-fixed-delivery', 'workflows', 'fixed-delivery-sow-audit', 'workflow.json')
+    const wf = JSON.parse(readFileSync(wfPath, 'utf8')) as { schemaVersion: string }
+    wf.schemaVersion = '2.0.1'
+    writeFileSync(wfPath, JSON.stringify(wf))
+    const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    assert.notEqual(verify.status, 0)
+    assert.match(`${verify.stdout}\n${verify.stderr}`, /schemaVersion 不受支持/)
+    const cli = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    assert.notEqual(cli.status, 0)
+
+    // explicit legacy 1.0.0 remains supported
+    wf.schemaVersion = '1.0.0'
+    writeFileSync(wfPath, JSON.stringify(wf))
+    const legacyOk = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    assert.equal(legacyOk.status, 0, legacyOk.stderr)
+
+    // same schemaVersion bypass through the Layer 2 companion loader must also be rejected
+    const compSrc = join(process.cwd(), 'packages', 'dsh-deals-companion-template', 'archetypes')
+    const compCopy = mkdtempSync(join(tmpdir(), 'deals-comp-201-'))
+    cpSync(compSrc, compCopy, { recursive: true })
+    const compWfPath = join(compCopy, '_shared', 'workflows', 'wf-companion-med-compliance-audit', 'workflow.json')
+    const compWf = JSON.parse(readFileSync(compWfPath, 'utf8')) as { schemaVersion: string }
+    compWf.schemaVersion = '2.0.1'
+    writeFileSync(compWfPath, JSON.stringify(compWf))
+    try {
+      const compRes = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check', '--companion', compCopy], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+      assert.notEqual(compRes.status, 0)
+      assert.match(`${compRes.stdout}\n${compRes.stderr}`, /schemaVersion 不受支持/)
+    } finally {
+      rmSync(compCopy, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-349: wf:explain --companion prints replayable --companion commands', () => {
+  const res = spawnSync(process.execPath, [
+    'tools/workflow-cli.ts', 'explain', 'wf-companion-med-compliance-audit',
+    '--companion', 'packages/dsh-deals-companion-template/archetypes',
+  ], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
+  assert.equal(res.status, 0, res.stderr)
+  assert.match(res.stdout, /wf:check --companion /)
+  assert.match(res.stdout, /wf:dry-run wf-companion-med-compliance-audit --companion /)
+
+  // a companion path containing spaces must be shell-quoted so the printed replay command works
+  const tmp = mkdtempSync(join(tmpdir(), 'deals space '))
+  try {
+    const comp = join(tmp, 'my companion')
+    cpSync(join(process.cwd(), 'packages', 'dsh-deals-companion-template', 'archetypes'), comp, { recursive: true })
+    const spaced = spawnSync(process.execPath, [
+      'tools/workflow-cli.ts', 'explain', 'wf-companion-med-compliance-audit', '--companion', comp,
+    ], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
+    assert.equal(spaced.status, 0, spaced.stderr)
+    assert.ok(spaced.stdout.includes("--companion '"), spaced.stdout)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-353: wf:check rejects unknown flags and a --companion without a value', () => {
+  const unknown = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check', '--compnion', 'packages/dsh-deals-companion-template/archetypes'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
+  assert.notEqual(unknown.status, 0)
+  assert.match(`${unknown.stdout}\n${unknown.stderr}`, /未知参数/)
+  const missing = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check', '--companion'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
+  assert.notEqual(missing.status, 0)
+  assert.match(`${missing.stdout}\n${missing.stderr}`, /--companion/)
+  const singleDash = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check', '-companion', 'packages/dsh-deals-companion-template/archetypes'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
+  assert.notEqual(singleDash.status, 0)
+  assert.match(`${singleDash.stdout}\n${singleDash.stderr}`, /未知参数/)
+})

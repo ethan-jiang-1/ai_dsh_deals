@@ -835,6 +835,9 @@ async function checkArchetypes() {
       if (wfSkill !== null && Buffer.byteLength(wfSkill, 'utf8') > 6144) {
         fail(`${relative(ROOT, join(wfDir, 'SKILL.md'))} 超过 6 KiB 内联上限`)
       }
+      if (wfJson.schemaVersion !== undefined && wfJson.schemaVersion !== '2.0.0' && wfJson.schemaVersion !== '1.0.0') {
+        fail(`${relative(ROOT, join(wfDir, 'workflow.json'))} schemaVersion 不受支持：${String(wfJson.schemaVersion)}（应为 2.0.0 或 legacy 1.0.0）`)
+      }
       if (wfJson.schemaVersion === '2.0.0' && wfValidator) {
         const vRes = wfValidator(wfJson)
         if (!vRes.ok) {

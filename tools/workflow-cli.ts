@@ -276,20 +276,30 @@ function buildScaffoldBundle(slug: string, wfId: string) {
   }
 }
 
-function parseCliArgs(argv: readonly string[]): { readonly cmd: string; readonly positional: string[]; readonly companionDir?: string } {
+function shellQuoteArg(value: string): string {
+  if (/^[A-Za-z0-9_./:=+-]+$/.test(value)) return value
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+function parseCliArgs(argv: readonly string[]): { readonly cmd: string; readonly positional: string[]; readonly companionDir?: string; readonly error?: string } {
   const positional: string[] = []
   let companionDir: string | undefined
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
-    if (arg === '--companion' && i + 1 < argv.length) {
-      companionDir = resolve(argv[i + 1])
+    if (arg === '--companion') {
+      const value = argv[i + 1]
+      if (value === undefined || value.startsWith('--')) return { cmd: '', positional: [], error: '--companion 需要一个目录参数' }
+      companionDir = resolve(value)
       i += 1
       continue
     }
     if (arg.startsWith('--companion=')) {
-      companionDir = resolve(arg.slice('--companion='.length))
+      const value = arg.slice('--companion='.length)
+      if (value.trim() === '') return { cmd: '', positional: [], error: '--companion= 需要非空目录' }
+      companionDir = resolve(value)
       continue
     }
+    if (arg.startsWith('-') && arg !== '-') return { cmd: '', positional: [], error: `未知参数：${arg}` }
     positional.push(arg)
   }
   return {
@@ -300,7 +310,12 @@ function parseCliArgs(argv: readonly string[]): { readonly cmd: string; readonly
 }
 
 async function main() {
-  const { cmd, positional, companionDir } = parseCliArgs(process.argv.slice(2))
+  const { cmd, positional, companionDir, error: argError } = parseCliArgs(process.argv.slice(2))
+  if (argError !== undefined) {
+    console.error(argError)
+    process.exitCode = 1
+    return
+  }
   const registry = createArchetypeRegistry()
   if (companionDir) {
     registry.register({ id: 'cli-companion', archetypesDir: companionDir })
@@ -327,7 +342,7 @@ async function main() {
       console.warn('Warnings:')
       for (const w of loaded.warnings) console.warn(`  - ${w}`)
     }
-    if (failed > 0 || v2Workflows.length === 0) process.exitCode = 1
+    if (failed > 0 || v2Workflows.length === 0 || loaded.warnings.length > 0) process.exitCode = 1
     return
   }
 
@@ -380,11 +395,12 @@ async function main() {
         lines.push(`  - exitGate: ${sSum.exitChecks.map((c) => `${c.id}[${c.lockLevel}:${c.kind}→${c.onFail}]`).join(', ')}`)
       }
     }
+    const companionFlag = companionDir ? ` --companion ${shellQuoteArg(relative(process.cwd(), companionDir))}` : ''
     lines.push(
       '',
       '## Verify & Dry-Run Commands',
-      `- pnpm wf:check`,
-      `- pnpm wf:dry-run ${wf.id}`,
+      `- pnpm wf:check${companionFlag}`,
+      `- pnpm wf:dry-run ${wf.id}${companionFlag}`,
     )
     console.log(lines.join('\n'))
     return

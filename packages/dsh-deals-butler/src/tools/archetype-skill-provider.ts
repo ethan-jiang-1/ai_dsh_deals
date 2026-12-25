@@ -30,6 +30,8 @@ import { confineToDirectorySync } from '../engine/safe-path.ts'
 export const ARCHETYPE_SKILL_PROVIDER_NAME = 'deals-archetypes'
 const BUNDLED_RANK = 600
 const MAX_SKILL_BYTES = 6144
+// DSH dsh-skill's SKILL_NAME regex: an invalid candidate name rejects the whole skills catalog.
+const DSH_SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const OPAQUE_RESOURCE_DESC = '生意管家随包蓝图（完整样例与参数请调用只读工具 deals_archetypes；禁止尝试读取工作区外路径）'
 
 export interface SkillResourceBaseOpaque {
@@ -277,6 +279,7 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
       }
       for (const wf of loaded.workflows) {
         if (wf.executor !== 'guided-sop') continue
+        if (!DSH_SKILL_NAME_RE.test(wf.id)) continue
         candidates.push({
           name: wf.id,
           description: sanitizeShortLabel(`${wf.title}：${wf.summary}`, 160),

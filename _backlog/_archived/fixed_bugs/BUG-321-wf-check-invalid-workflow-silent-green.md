@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: gate
@@ -7,7 +7,7 @@ source: gate
 
 # BUG-321：wf:check 对非法 v2 workflow 假绿：坏 spec 被 loader 静默丢弃，exit 0 且无警告
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: gate
 - 表面 / 边界：`tools/workflow-cli.ts` × `engine/blueprint-loader.ts` / ② 行为（工具链校验）
 - DSH 不变量：fail-loud（校验失败必须非 0）
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -51,3 +51,42 @@ EXIT=0
 ## 牵出的失败类
 
 校验 CLI 只看"通过项数量"而不是"被丢弃的项"（validation silently drops invalid entry）｜处置：本轮仅建卡。
+
+## 修法
+
+Layer0Cache 保存 loadLayer0Sync 的 warnings；`loadArchetypeBlueprints` 把 base.warnings 并入 loaded.warnings；`wf:check` 在 loaded.warnings.length>0 时也 exit 非 0（之前只看 failed/v2Workflows.length）。
+
+## 修复判据
+
+临时副本把 workflow maxTotalAgents 改 9 → `node tools/workflow-cli.ts check` exit 非 0 且输出 Layer 0 v2 工作流校验失败；未改副本 exit 0。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-b2（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch B2（首轮 5 P2 已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/blueprint-loader.ts",
+    "tools/workflow-cli.ts",
+    "tests/checks/gate-hardening.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-321' tests/checks/gate-hardening.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-321 新回归断言在 7ca0e82 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-321' tests/checks/gate-hardening.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/checks/gate-hardening.contract.test.ts"
+  },
+  "mistakeClass": "wf-check-drops-invalid-silently",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时校验/加载顺序与 CLI 行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

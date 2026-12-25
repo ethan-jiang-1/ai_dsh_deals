@@ -13,10 +13,10 @@
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
 | e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 82 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 76 |
 | audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 6 |
-| toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 4 |
-| gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 5 |
+| toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 2 |
+| gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 3 |
 
 说明：第四轮（2026-12-23）基线 `pnpm test` 545/545、`pnpm typecheck`、`pnpm verify`、`pnpm gate:negative` 全绿；67 张卡（2 P0 + 65 P1，BUG-245–311）来自消化 `RE-51` / `RE-31` 后的 7 条只读探索 lane（内部核算 PBT/守恒/蜕变、跨报告与风险差分、DSH 工具契约/守卫 ParseGap/有损投影、DSH 组件接缝、Client 状态机与滑块重算漂移、解析器/连接器四向差分 Fuzz、工具链/隔离/Overlay/门禁元变异探针）。同日按 6 批零冲突类级方案完成红→绿修复、永久守卫、独立 diff 审阅与 `check:full` 实跑，已全部原子归档至 `fixed_bugs/`（活跃 0）。
 
@@ -35,9 +35,6 @@
 | 编号 | 严重级 | 来源 | 标题 | 状态 |
 |---|---|---|---|---|
 | [BUG-312](BUG-312-workflow-evidence-trim-exit-gate-cache-miss.md) | P1 | contract | 工作流证据摘录带首尾空白：预检 trim 通过但 Exit Gate 缓存未命中，正确结论被降为不能接 | 排查中 |
-| [BUG-319](BUG-319-workflow-override-layer-precedence-inverted.md) | P1 | contract | Layer 1 workflowOverrides 在 Layer 2 之后才应用，合并优先级被反转（L2 后层不赢） | 排查中 |
-| [BUG-320](BUG-320-layer2-workflow-id-invalid-dsh-skill-name.md) | P1 | contract | Layer 2 workflow id 允许大写/点/下划线，成为 DSH 非法 skill 名并让整个 deals-archetypes skill 目录 reject | 排查中 |
-| [BUG-321](BUG-321-wf-check-invalid-workflow-silent-green.md) | P1 | gate | wf:check 对非法 v2 workflow 假绿：坏 spec 被 loader 静默丢弃，exit 0 且无警告 | 排查中 |
 | [BUG-322](BUG-322-studio-composite-preview-missing-child-overlays.md) | P1 | contract | 规程工作室 composite 对照试算漏传 blueprintById，忽略子单型 Layer 1 定制（预览≠落地） | 排查中 |
 | [BUG-323](BUG-323-shared-mode-archetype-studio-unreachable.md) | P1 | contract | shared 模式整个 ArchetypeHubView 不可达：默认 shellMode 下 6+1 规程工作室无入口，只读分支成死代码 | 排查中 |
 | [BUG-324](BUG-324-studio-save-inflight-edit-loss-concurrent-save.md) | P1 | contract | 规程工作室保存 in-flight 仍可编辑，响应回来静默清掉新草稿且编辑把 busy 清 false 允许并发保存 | 排查中 |
@@ -53,21 +50,14 @@
 | [BUG-338](BUG-338-capacity-zero-ignored-activation-limit-degraded.md) | P2 | contract | capacityOf 返回 avail=0 被 if(avail>=1) 忽略，仍按并发 spawn 触发 ACTIVATION_LIMIT_REACHED | 排查中 |
 | [BUG-339](BUG-339-audit-meta-max-roles-drops-host-judge.md) | P2 | contract | buildWorkflowAuditMeta MAX_META_ROLES=6 截 steps：合法 7 步 workflow 丢掉最后 host judge 判断关 | 排查中 |
 | [BUG-340](BUG-340-workspace-filename-newline-prompt-injection.md) | P2 | contract | 工作区文件名含换行可逃逸 buildRoleTaskPrompt 的可读文件清单，注入顶层指令 | 排查中 |
-| [BUG-345](BUG-345-registry-digest-misses-workflow-content.md) | P2 | contract | getSignatureDigest 只哈希 workflow 的 6 个字段，steps/门禁/正文改动不改变 ledgerSignature | 排查中 |
 | [BUG-346](BUG-346-role-summary-512-bytes-json-escape-inflation.md) | P2 | contract | roleSummaryByStepId ≤512B 可击穿：lone surrogate 583B、NUL 1693B（JSON 转义膨胀） | 排查中 |
 | [BUG-347](BUG-347-skill-provider-rules-json-watch-missing.md) | P2 | contract | 规则.json 变更不触发 archetype skill provider invalidate，watcher 只 watch 定制叠加/archetypes | 排查中 |
 | [BUG-348](BUG-348-role-summary-technical-identifiers-leak.md) | P2 | contract | roleSummaryByStepId 仍有 12/13 条技术标识残留（milestonePa、warrantyBoundaryClear 等），老板白话不成立 | 排查中 |
-| [BUG-349](BUG-349-wf-explain-companion-replay-command-missing-flag.md) | P2 | toolchain | wf:explain --companion 打印的复跑命令不带 --companion，照抄即 Unknown v2 workflow | 排查中 |
-| [BUG-350](BUG-350-workflow-schema-version-fallthrough-bypass.md) | P2 | gate | 改 schemaVersion 2.0.0→2.0.1 或删除即绕过全部 v2 校验，workflow 静默降级 v1（steps=[]） | 排查中 |
 | [BUG-351](BUG-351-verification-doc-counts-drift-49-1122.md) | P2 | audit | 文档数字漂移：FEATURE-MAP 写 gate-negative 34 实际 49；RULE-ENFORCER-MAP 写 any 1,123 实际 1,122 | 排查中 |
 | [BUG-352](BUG-352-wf-explain-companion-override-directory-stale.md) | P2 | toolchain | Layer 2 同 id 覆写 workflow 后 wf:explain 的 Directory/可改文件仍指向 Layer 0 base | 排查中 |
-| [BUG-353](BUG-353-wf-check-unknown-flag-silent-success.md) | P2 | toolchain | wf:check 未知 flag / --companion 缺值静默成功：--compnion 当 dataDir 仍 exit 0 | 排查中 |
 | [BUG-354](BUG-354-l4-comparison-log-arguments-json-string-parsed-as-object.md) | P2 | toolchain | L4 对比探针把 v4 tool/call arguments JSON 字符串当对象读，firstTurnArchetypeHit 恒 false | 排查中 |
 | [BUG-355](BUG-355-readonly-boundary-docs-stale-after-charter-save.md) | P2 | audit | 多处现行文档仍称只读/唯一写动作是 deals_snapshot，未同步 V7.2 的 owner-only 规程保存写通道 | 排查中 |
-| [BUG-356](BUG-356-programmatic-layer2-v2-workflow-skips-validation.md) | P2 | contract | 编程式 Layer 2 v2 workflow 注册跳过 validateMultiRoleWorkflowSpec 且不重建 v2Summary，带环也被接受 | 排查中 |
-| [BUG-357](BUG-357-kernel-only-layer2-origin-builtin.md) | P2 | contract | 只注册自定义 kernel 的 Layer 2：kernel 生效但 origin=builtin、customized=false，/deal 仍称标准口径 | 排查中 |
 | [BUG-358](BUG-358-symlink-slug-override-history-projection-disagrees.md) | P2 | contract | 软链 slug 目录被 loader 拒但 projection overrideHistory.hasOverrides=true、store 报 false（UI 撤销必失败） | 排查中 |
-| [BUG-359](BUG-359-blueprint-loader-swallows-rules-warning.md) | P2 | contract | loadArchetypeBlueprints 吞掉 loadRules 的坏 JSON warning，overlayStatus=none 静默回退默认值 | 排查中 |
 | [BUG-360](BUG-360-toolview-start-started-at-nonexistent-dsh-field.md) | P1 | contract | phase:start 关卡骨架读 DSH 不存在的 block.startedAt，startedAt 恒 null 所有 step 永不点亮 | 排查中 |
 | [BUG-361](BUG-361-amount-header-foreign-currency-alias-still-cny.md) | P1 | contract | classifyAmountHeader 仍把澳大利亚元/加拿大元/美圆/日圆/韩圆/英磅当人民币：unit=yuan 静默错金额 | 排查中 |
 | [BUG-362](BUG-362-archetype-walkthrough-tab-label-stale.md) | P2 | audit | 走查清单/ARCHITECTURE 的 Tab 名仍写 6+1 生意类型/业务规则口径，实际 locale 是「生意模型与口径」 | 排查中 |

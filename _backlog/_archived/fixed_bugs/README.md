@@ -329,3 +329,13 @@
 | [BUG-342](BUG-342-check-overrides-invalid-types-persisted.md) | checkOverrides.enabled/severity 无类型枚举校验：enabled:"false"、severity:"banana" 被持久化却不生效 | 2026-12-25 |
 | [BUG-343](BUG-343-prior-workflow-override-enabled-false-revalidation-gap.md) | 手写 enabled:false 的 workflowOverrides 经 prior 原样保留，studio 后续保存再落盘也不被拒 | 2026-12-25 |
 | [BUG-344](BUG-344-override-route-content-type-origin-scheme-loose.md) | Host 保存路由 content-type 用 includes 子串匹配（text/plain; x=application/json 也 200）；Origin 只比 host 与 DSH 反代语义一致（复核撤回） | 2026-12-25 |
+| [BUG-319](BUG-319-workflow-override-layer-precedence-inverted.md) | Layer 1 workflowOverrides 在 Layer 2 之后才应用，合并优先级被反转（L2 后层不赢） | 2026-12-25 |
+| [BUG-320](BUG-320-layer2-workflow-id-invalid-dsh-skill-name.md) | Layer 2 workflow id 允许大写/点/下划线，成为 DSH 非法 skill 名并让整个 deals-archetypes skill 目录 reject | 2026-12-25 |
+| [BUG-321](BUG-321-wf-check-invalid-workflow-silent-green.md) | wf:check 对非法 v2 workflow 假绿：坏 spec 被 loader 静默丢弃，exit 0 且无警告 | 2026-12-25 |
+| [BUG-350](BUG-350-workflow-schema-version-fallthrough-bypass.md) | 改 schemaVersion 2.0.0→2.0.1 或删除即绕过全部 v2 校验，workflow 静默降级 v1（steps=[]） | 2026-12-25 |
+| [BUG-345](BUG-345-registry-digest-misses-workflow-content.md) | getSignatureDigest 只哈希 workflow 的 6 个字段，steps/门禁/正文改动不改变 ledgerSignature | 2026-12-25 |
+| [BUG-349](BUG-349-wf-explain-companion-replay-command-missing-flag.md) | wf:explain --companion 打印的复跑命令不带 --companion，照抄即 Unknown v2 workflow | 2026-12-25 |
+| [BUG-353](BUG-353-wf-check-unknown-flag-silent-success.md) | wf:check 未知 flag / --companion 缺值静默成功：--compnion 当 dataDir 仍 exit 0 | 2026-12-25 |
+| [BUG-356](BUG-356-programmatic-layer2-v2-workflow-skips-validation.md) | 编程式 Layer 2 v2 workflow 注册跳过 validateMultiRoleWorkflowSpec 且不重建 v2Summary，带环也被接受 | 2026-12-25 |
+| [BUG-357](BUG-357-kernel-only-layer2-origin-builtin.md) | 只注册自定义 kernel 的 Layer 2：kernel 生效但 origin=builtin、customized=false，/deal 仍称标准口径 | 2026-12-25 |
+| [BUG-359](BUG-359-blueprint-loader-swallows-rules-warning.md) | loadArchetypeBlueprints 吞掉 loadRules 的坏 JSON warning，overlayStatus=none 静默回退默认值 | 2026-12-25 |

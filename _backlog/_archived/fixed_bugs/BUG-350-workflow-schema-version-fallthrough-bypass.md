@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-25
 source: gate
@@ -7,7 +7,7 @@ source: gate
 
 # BUG-350：改 schemaVersion 2.0.0→2.0.1 或删除即绕过全部 v2 校验，workflow 静默降级 v1（steps=[]）
 
-> 严重级别：P2｜发现：2026-12-25｜状态：排查中
+> 严重级别：P2｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: gate
 - 表面 / 边界：`checks/verify.ts` × `engine/blueprint-loader.ts` 的 schemaVersion 分支 / ② 行为（门禁）
 - DSH 不变量：fail-loud（未知版本应拒绝）
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -38,3 +38,43 @@ v2 分支条件为精确等于 `'2.0.0'`；其它版本值不报错，回落到�
 ## 牵出的失败类
 
 版本分支 fail-open，未知版本静默降级 v1（schema version fallthrough）｜处置：本轮仅建卡。
+
+## 修法
+
+`loadWorkflowDirSync`、Layer 2 companion loader（archetype-registry.ts）与 `checks/verify.ts` 对「存在但未知的 schemaVersion」显式警告/fail（显式 legacy 1.0.0 仍允许），不再落到 v1 形状分支静默降级（缺省 schemaVersion 的 legacy v1 仍允许）。
+
+## 修复判据
+
+schemaVersion 2.0.1 → verify 报 schemaVersion 不受支持且 exit !=0、wf:check exit !=0；4 个合法 legacy v1 workflow 仍可加载（现有测试绿）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-b2（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch B2（首轮 5 P2 已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/blueprint-loader.ts",
+    "packages/dsh-deals-butler/src/engine/archetype-registry.ts",
+    "checks/verify.ts",
+    "tests/checks/gate-hardening.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-350' tests/checks/gate-hardening.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-350 新回归断言在 7ca0e82 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-350' tests/checks/gate-hardening.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/checks/gate-hardening.contract.test.ts"
+  },
+  "mistakeClass": "workflow-schema-version-fallthrough",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时校验/加载顺序与 CLI 行为守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

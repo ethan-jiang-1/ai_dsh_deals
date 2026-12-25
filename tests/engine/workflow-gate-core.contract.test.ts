@@ -19,8 +19,9 @@ import {
   validateMultiRoleWorkflowSpec,
   type MultiRoleWorkflowSpec,
 } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
-import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
+import { createArchetypeSkillProvider } from '../../packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
 import { assertValidEvaluationResult, evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
@@ -1365,4 +1366,168 @@ test('BUG-331: dryRun stops at the first blocked/complaint wave and does not est
   const dryApproval = dryRunMultiRoleWorkflow(approval, sampleCompDeal(), { sourceFiles: [] })
   assert.equal(dryApproval.predictedAction, 'approval-required')
   assert.equal(dryApproval.estimatedLlmCalls, 0)
+})
+
+
+test('BUG-319: Layer 1 workflowOverrides are applied before Layer 2 so the trusted companion layer wins', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'deals-precedence-'))
+  try {
+    const wfId = 'wf-fixed-delivery-sow-audit'
+    const stepId = 'sow-scope-audit'
+    const checkId = 'fixed-sow-entry-sources'
+    const slugDir = join(d, '定制叠加', 'archetypes', '01-fixed-delivery')
+    mkdirSync(slugDir, { recursive: true })
+    writeFileSync(join(slugDir, 'workflows.override.json'), JSON.stringify({
+      archetypeId: 'fixed-delivery',
+      workflowOverrides: { [wfId]: { stepOverrides: { [stepId]: { checkOverrides: { [checkId]: { severity: 'blocker' } } } } } },
+    }))
+    const registry = createArchetypeRegistry()
+    const dispose = registry.register({
+      id: 'l2-warn-bundle',
+      overrides: {
+        'fixed-delivery': {
+          workflowOverrides: { [wfId]: { stepOverrides: { [stepId]: { checkOverrides: { [checkId]: { severity: 'warn' } } } } } },
+        },
+      },
+    } as never)
+    try {
+      const loaded = await loadArchetypeBlueprints(d, { registry })
+      const step = loaded.workflows.find((w) => w.id === wfId)!.v2!.steps.find((s) => s.stepId === stepId)!
+      assert.equal(step.entryGate.checks.find((c) => c.id === checkId)!.severity, 'warn', 'Layer 2 (companion) must win over Layer 1')
+      assert.equal(loaded.warnings.length, 0, loaded.warnings.join('; '))
+    } finally {
+      dispose()
+    }
+  } finally {
+    rmSync(d, { recursive: true, force: true })
+  }
+})
+
+test('BUG-320: a Layer 2 workflow with a non-DSH skill name is not emitted as a skill candidate', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'deals-skill-name-'))
+  const controller = new AbortController()
+  try {
+    const registry = createArchetypeRegistry()
+    const dispose = registry.register({
+      id: 'uppercase-id-bundle',
+      workflows: [{
+        id: 'WF_Trade_Check.v2', title: '贸易复核', stage: 'post-verdict', executor: 'guided-sop',
+        steps: [], applicableArchetypes: ['trade-epc'],
+      }],
+    } as never)
+    try {
+      const provider = createArchetypeSkillProvider({ dataDir: d, registry, signal: controller.signal })
+      const candidates = await provider.list({ cwd: d })
+      assert.equal(candidates.some((c) => c.name === 'WF_Trade_Check.v2'), false, 'invalid DSH skill name must not reach DSH dsh-skill')
+      assert.ok(candidates.some((c) => c.name === 'archetype-trade-epc'), 'valid candidates remain')
+    } finally {
+      controller.abort()
+      dispose()
+    }
+  } finally {
+    rmSync(d, { recursive: true, force: true })
+  }
+})
+
+
+test('BUG-345: getSignatureDigest covers full workflow content (steps/summary/overrides), not just id/title', () => {
+  const base = {
+    id: 'wf-digest-probe', title: '证据复核', stage: 'post-verdict', executor: 'guided-sop',
+    steps: ['step-a'], applicableArchetypes: ['trade-epc'],
+  }
+  const d1 = createArchetypeRegistry()
+  const dispose1 = d1.register({ id: 'digest-a', workflows: [base] } as never)
+  const sig1 = d1.getSignatureDigest()
+  dispose1()
+  const d2 = createArchetypeRegistry()
+  const dispose2 = d2.register({ id: 'digest-a', workflows: [{ ...base, steps: ['step-a', 'step-b'] }] } as never)
+  const sig2 = d2.getSignatureDigest()
+  dispose2()
+  const d3 = createArchetypeRegistry()
+  const dispose3 = d3.register({ id: 'digest-a', workflows: [{ ...base, summary: 'changed summary' }] } as never)
+  const sig3 = d3.getSignatureDigest()
+  dispose3()
+  assert.notEqual(sig2, sig1, 'changing workflow steps must change the signature digest')
+  assert.notEqual(sig3, sig1, 'changing workflow summary must change the signature digest')
+
+  // digest must be key-order insensitive for semantically identical content
+  const orderA = { id: 'wf-order', title: '顺序', stage: 'post-verdict', executor: 'guided-sop', steps: ['a'], applicableArchetypes: ['trade-epc'] }
+  const orderB = { applicableArchetypes: ['trade-epc'], steps: ['a'], executor: 'guided-sop', stage: 'post-verdict', title: '顺序', id: 'wf-order' }
+  const oa = createArchetypeRegistry()
+  const da = oa.register({ id: 'digest-order', workflows: [orderA] } as never)
+  const sigA = oa.getSignatureDigest()
+  da()
+  const ob = createArchetypeRegistry()
+  const db = ob.register({ id: 'digest-order', workflows: [orderB] } as never)
+  const sigB = ob.getSignatureDigest()
+  db()
+  assert.equal(sigB, sigA, 'digest must not depend on object key insertion order')
+})
+
+test('BUG-356: programmatic Layer 2 v2 workflows are validated and get a v2Summary', () => {
+  const wf = sampleCompWorkflow()
+  const bad = structuredClone(wf)
+  ;(bad as unknown as Record<string, unknown>).id = 'wf-programmatic-cycle'
+  ;(bad.steps[0] as unknown as Record<string, unknown>).dependsOn = ['host-economics-judge']
+  const regBad = createArchetypeRegistry()
+  regBad.register({
+    id: 'bad-v2-bundle',
+    workflows: [{
+      id: 'wf-programmatic-cycle', title: '环流', stage: 'post-verdict', executor: 'guided-sop',
+      steps: [], applicableArchetypes: ['composite'], v2: bad,
+    }],
+  } as never)
+  assert.equal(regBad.getSnapshot().entries.some((e) => e.workflows.some((w) => w.id === 'wf-programmatic-cycle')), false, 'cyclic v2 must be rejected')
+  assert.ok(regBad.getWarnings().some((w) => w.includes('编程式 v2 工作流')), 'rejection must be warned')
+
+  const good = structuredClone(wf)
+  ;(good as unknown as Record<string, unknown>).id = 'wf-programmatic-v2-ok'
+  const regOk = createArchetypeRegistry()
+  const dispose = regOk.register({
+    id: 'good-v2-bundle',
+    workflows: [{
+      id: 'wf-programmatic-v2-ok', title: '编程式 v2', stage: 'post-verdict', executor: 'guided-sop',
+      steps: [], applicableArchetypes: ['composite'], v2: good,
+    }],
+  } as never)
+  try {
+    const entry = regOk.getSnapshot().entries.find((e) => e.id === 'good-v2-bundle')!
+    const stored = entry.workflows.find((w) => w.id === 'wf-programmatic-v2-ok')!
+    assert.ok(stored.v2Summary, 'valid programmatic v2 must get a v2Summary')
+    assert.equal(stored.v2Summary?.stepCount, good.steps.length)
+  } finally {
+    dispose()
+  }
+})
+
+test('BUG-357: a kernel-only Layer 2 registration marks the blueprint origin company-config', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'deals-kernel-origin-'))
+  const registry = createArchetypeRegistry()
+  const kernel = (input: unknown, patch: unknown, overlay: unknown) => {
+    const r = evaluateDealEconomics(input as never, patch as never, overlay as never)
+    return { ...r, clauses: [...r.clauses, { key: 'probe.kernelApplied', severity: 'info' as const }], verdict: '不能接' as const }
+  }
+  const dispose = registry.register({ id: 'kernel-only', kernels: { 'trade-epc': kernel } } as never)
+  try {
+    const loaded = await loadArchetypeBlueprints(d, { registry })
+    const bp = loaded.blueprints.find((b) => b.id === 'trade-epc')!
+    assert.equal(bp.origin, 'company-config')
+    const proj = await buildArchetypeProjection(d, { registry })
+    assert.equal(proj.blueprints.find((b) => b.id === 'trade-epc')!.customized, true)
+  } finally {
+    dispose()
+    rmSync(d, { recursive: true, force: true })
+  }
+})
+
+test('BUG-359: loadArchetypeBlueprints surfaces loadRules warnings for malformed 规则.json', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'deals-rules-warn-'))
+  try {
+    writeFileSync(join(d, '规则.json'), '{ not valid json')
+    const loaded = await loadArchetypeBlueprints(d)
+    assert.ok(loaded.warnings.length > 0, 'malformed 规则.json must produce a warning')
+    assert.ok(loaded.warnings.some((w) => w.includes('规则')), loaded.warnings.join('; '))
+  } finally {
+    rmSync(d, { recursive: true, force: true })
+  }
 })

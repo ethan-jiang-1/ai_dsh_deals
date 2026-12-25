@@ -119,6 +119,7 @@ interface Layer0Cache {
   readonly sharedRoles: ReadonlyMap<string, string>
   readonly workflows: readonly WorkflowSpec[]
   readonly blueprints: readonly DealArchetypeBlueprintRecord[]
+  readonly warnings: readonly string[]
 }
 
 const FORBIDDEN_DICT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -296,6 +297,10 @@ function loadWorkflowDirSync(
           v2Summary: buildWorkflowSummaryProjection(v2),
           origin: 'builtin',
         })
+        continue
+      }
+      if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== WORKFLOW_V2_SCHEMA_VERSION && parsed.schemaVersion !== '1.0.0') {
+        warnings.push(`Layer 0 workflow.json schemaVersion 不受支持 (${name}): ${String(parsed.schemaVersion)}`)
         continue
       }
       const id = typeof parsed.id === 'string' ? parsed.id.trim() : ''
@@ -514,7 +519,7 @@ function loadLayer0Sync(dir: string): Layer0Cache {
     })
   }
 
-  cachedLayer0 = { dir, stages, sharedRoles, workflows, blueprints }
+  cachedLayer0 = { dir, stages, sharedRoles, workflows, blueprints, warnings }
   return cachedLayer0
 }
 
@@ -614,7 +619,7 @@ export async function loadArchetypeBlueprints(
 ): Promise<LoadedArchetypesBundle> {
   const layer0Dir = resolveLayer0ArchetypesDir()
   const base = loadLayer0Sync(layer0Dir)
-  const warnings: string[] = []
+  const warnings: string[] = [...base.warnings]
   const mergedWorkflows: WorkflowSpec[] = [...base.workflows]
   const knownWorkflowIds = new Set(base.workflows.map((w) => w.id))
   const mutable = new Map(base.blueprints.map((bp) => [bp.id, cloneBlueprint(bp)]))
@@ -664,6 +669,10 @@ export async function loadArchetypeBlueprints(
   if (l2Snapshot) {
     for (const w of l2Snapshot.warnings) warnings.push(w)
     if (l2Snapshot.activeKernels.size > 0) hasLayer2Applied = true
+    for (const archId of l2Snapshot.activeKernels.keys()) {
+      const kernelState = mutable.get(archId)
+      if (kernelState) kernelState.origin = 'company-config'
+    }
     for (const entry of l2Snapshot.entries) {
       for (const wf of entry.workflows) {
         let hydratedWf = wf
@@ -700,6 +709,7 @@ export async function loadArchetypeBlueprints(
   if (!options.skipLayer1) {
   try {
     const legacyRules = await loadRules(dataDir)
+    if (Array.isArray(legacyRules.warnings)) warnings.push(...legacyRules.warnings)
     const quoteOverrides = isPlainRecord(legacyRules.overrides) && isPlainRecord(legacyRules.overrides.quote)
       ? legacyRules.overrides.quote
       : null
@@ -941,6 +951,16 @@ export async function loadArchetypeBlueprints(
     }
   }
 
+  // Layer 1 workflowOverrides must be applied BEFORE Layer 2 so the trusted companion layer wins.
+  for (const item of l1WorkflowOverrides) {
+    const ovRes = applyWfOverrideToMerged(item.sourceLabel, item.workflowId, item.override)
+    const state = mutable.get(item.archId)
+    if (state) {
+      if (!ovRes.applied) state.overlayWarningCount += 1
+      else if (ovRes.warningCount > 0) state.overlayWarningCount += ovRes.warningCount
+    }
+  }
+
   // Layer 2: apply trusted companion Bundle overrides (`ctx.dealsArchetypes`).
   if (l2Snapshot) {
     for (const entry of l2Snapshot.entries) {
@@ -1028,15 +1048,6 @@ export async function loadArchetypeBlueprints(
           hasLayer2Applied = true
         }
       }
-    }
-  }
-
-  for (const item of l1WorkflowOverrides) {
-    const ovRes = applyWfOverrideToMerged(item.sourceLabel, item.workflowId, item.override)
-    const state = mutable.get(item.archId)
-    if (state) {
-      if (!ovRes.applied) state.overlayWarningCount += 1
-      else if (ovRes.warningCount > 0) state.overlayWarningCount += ovRes.warningCount
     }
   }
 

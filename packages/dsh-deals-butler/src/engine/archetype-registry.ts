@@ -422,6 +422,10 @@ function loadL2WorkflowDirEntries(
         readContainedRegularFile(realBase, wfJsonPath, MAX_OVERRIDE_BYTES, `${regId}/${name}/workflow.json`),
       )
       if (!isPlainRecord(parsed)) continue
+      if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== WORKFLOW_V2_SCHEMA_VERSION && parsed.schemaVersion !== '1.0.0') {
+        warnings.push(`Layer 2 (${regId}): workflow.json schemaVersion 不受支持 (${sanitizeShortLabel(name, 48)}): ${String(parsed.schemaVersion)}`)
+        continue
+      }
       if (parsed.schemaVersion === WORKFLOW_V2_SCHEMA_VERSION) {
         const validation = validateMultiRoleWorkflowSpec(parsed)
         if (!validation.ok) {
@@ -718,6 +722,14 @@ interface StoredEntry {
   readonly warnings: readonly string[]
 }
 
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return `[${value.map((v) => stableStringify(v)).join(',')}]`
+  const obj = value as Record<string, unknown>
+  const keys = Object.keys(obj).filter((k) => obj[k] !== undefined).sort()
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(',')}}`
+}
+
 export function createArchetypeRegistry(options: { readonly onWarn?: (message: string) => void } = {}): DealsArchetypeRegistry {
   let version = 0
   const entries = new Map<string, StoredEntry>()
@@ -794,6 +806,17 @@ export function createArchetypeRegistry(options: { readonly onWarn?: (message: s
             warnings.push(`Layer 2 (${regId}): 工作流 ${wf.id} SKILL.md 超过 64 KiB 上限，已拒绝`)
             continue
           }
+          let v2ForStore: WorkflowSpec['v2']
+          let v2SummaryForStore: WorkflowSpec['v2Summary']
+          if (wf.v2 !== undefined) {
+            const v2Res = validateMultiRoleWorkflowSpec(wf.v2)
+            if (!v2Res.ok) {
+              warnings.push(`Layer 2 (${regId}): 编程式 v2 工作流 ${sanitizeShortLabel(wf.id, 48)} 校验失败：${v2Res.issues.slice(0, 2).map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
+              continue
+            }
+            v2ForStore = wf.v2
+            v2SummaryForStore = buildWorkflowSummaryProjection(wf.v2)
+          }
           const normalized: WorkflowSpec = {
             ...wf,
             title,
@@ -802,6 +825,7 @@ export function createArchetypeRegistry(options: { readonly onWarn?: (message: s
             steps: asTrimmedStrings(wf.steps).map((s) => sanitizeShortLabel(s, 140)).filter(Boolean),
             applicableArchetypes: asTrimmedStrings(wf.applicableArchetypes).filter(isArchetypeId),
             origin: 'company-config',
+            ...(v2ForStore !== undefined ? { v2: v2ForStore, v2Summary: v2SummaryForStore } : {}),
           }
           const idx = workflows.findIndex((existing) => existing.id === normalized.id)
           if (idx >= 0) workflows[idx] = normalized
@@ -897,17 +921,11 @@ export function createArchetypeRegistry(options: { readonly onWarn?: (message: s
         for (const [archId, ov] of [...entry.overrides.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
           overridesObj[archId] = ov
         }
-        hash.update(JSON.stringify({
+        hash.update(stableStringify({
           id: entry.id,
           overrides: overridesObj,
-          workflows: entry.workflows.map((w) => ({
-            id: w.id,
-            schemaVersion: w.schemaVersion ?? '1.0.0',
-            stage: w.stage,
-            executor: w.executor,
-            title: w.title,
-            gateCheckCount: w.v2Summary?.gateCheckCount ?? 0,
-          })),
+          workflows: entry.workflows,
+
           kernels: [...entry.kernels.keys()].sort(),
         }))
         hash.update('\n')
