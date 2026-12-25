@@ -323,3 +323,9 @@
 | [BUG-329](BUG-329-entry-clarify-empty-questions-still-dispatches.md) | 非 required-fields 入口 check 用 clarify 时 clarifyQuestions 为空，runner 仍照常派生子角色 | 2026-12-25 |
 | [BUG-330](BUG-330-accounting-conserved-self-expected-archetype.md) | accounting-conserved 用 evaluation 自报 archetypeId 当 expected，单型错配/缺失时仍 pass | 2026-12-25 |
 | [BUG-331](BUG-331-dryrun-estimated-llm-calls-after-block.md) | dryRunMultiRoleWorkflow 不在首个 clarify/block 波次停，estimatedLlmCalls 仍报 2 而真实 runner 0 次派生 | 2026-12-25 |
+| [BUG-317](BUG-317-override-history-snapshot-64k-lockout.md) | 历史快照沿用 64 KiB 单文件上限：一次合法大保存后下一次保存/重置 500，只有 undo 能解锁 | 2026-12-25 |
+| [BUG-318](BUG-318-override-check-partial-merge-wipes-sibling-fields.md) | checkOverrides 部分字段保存整条覆盖 prior，擦掉同一 check 未编辑的 severity（手术式合并漏洞） | 2026-12-25 |
+| [BUG-341](BUG-341-workflow-override-extra-checks-whitelist-schema-drift.md) | studio 接受 workflow 级 extraEntryChecks/extraExitChecks 并写盘却不生效；schema 允许的 step 级 extras 反被拒 | 2026-12-25 |
+| [BUG-342](BUG-342-check-overrides-invalid-types-persisted.md) | checkOverrides.enabled/severity 无类型枚举校验：enabled:"false"、severity:"banana" 被持久化却不生效 | 2026-12-25 |
+| [BUG-343](BUG-343-prior-workflow-override-enabled-false-revalidation-gap.md) | 手写 enabled:false 的 workflowOverrides 经 prior 原样保留，studio 后续保存再落盘也不被拒 | 2026-12-25 |
+| [BUG-344](BUG-344-override-route-content-type-origin-scheme-loose.md) | Host 保存路由 content-type 用 includes 子串匹配（text/plain; x=application/json 也 200）；Origin 只比 host 与 DSH 反代语义一致（复核撤回） | 2026-12-25 |

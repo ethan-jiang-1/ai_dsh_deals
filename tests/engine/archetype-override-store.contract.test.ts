@@ -353,3 +353,131 @@ test('Wave 5 review P1-3/P2-8/P2-9/P2-10: surgical merge preserves Layer-1 field
     rmSync(outsideDir, { recursive: true, force: true })
   }
 })
+
+// ---- 第五轮 Batch B1：override-store 尺寸/合并/白名单/类型/prior 回归 ----
+
+test('BUG-317: a large valid override save no longer locks out later save and reset via the history snapshot limit', async () => {
+  const dataDir = makeTempDataDir()
+  try {
+    const adjusters = Array.from({ length: 400 }, (_, i) => ({
+      id: `bulk.adj${i}`, label: `批量费用${i}`, kind: 'cost', basis: 'fixedCents', fixedCents: 100, enabled: true,
+    }))
+    const big = await saveArchetypeOverride(dataDir, { archetypeId: 'milestone-mfg', economics: { costAdjusters: adjusters } })
+    assert.equal(big.ok, true, JSON.stringify(big))
+    const econPath = join(dataDir, '定制叠加', 'archetypes', '05-milestone-mfg', 'economics.override.json')
+    assert.ok(readFileSync(econPath, 'utf8').length > 64_000, 'payload must exceed the old 64 KiB cap')
+    const histAfterBig = await getArchetypeOverrideHistory(dataDir)
+    assert.ok(histAfterBig['milestone-mfg']?.lastSavedAt, 'history lastSavedAt must survive a >256KiB snapshot')
+    const next = await saveArchetypeOverride(dataDir, { archetypeId: 'milestone-mfg', economics: { thresholds: { floorMarginBps: 1800 } } })
+    assert.equal(next.ok, true, JSON.stringify(next))
+    const reset = await resetArchetypeOverride(dataDir, { archetypeId: 'milestone-mfg', mode: 'reset' })
+    assert.equal(reset.ok, true, JSON.stringify(reset))
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-318: a partial checkOverrides save preserves sibling fields from the prior override', async () => {
+  const dataDir = makeTempDataDir()
+  try {
+    const wfId = 'wf-mfg-moq-tooling-audit'
+    const stepId = 'moq-tooling-audit'
+    const checkId = 'mfg-moq-exit-nre'
+    const s1 = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'milestone-mfg',
+      workflows: { workflowOverrides: { [wfId]: { stepOverrides: { [stepId]: { checkOverrides: { [checkId]: { severity: 'blocker' } } } } } } },
+    })
+    assert.equal(s1.ok, true, JSON.stringify(s1))
+    const s2 = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'milestone-mfg',
+      workflows: { workflowOverrides: { [wfId]: { stepOverrides: { [stepId]: { checkOverrides: { [checkId]: { onFail: 'escalate-boss' } } } } } } },
+    })
+    assert.equal(s2.ok, true, JSON.stringify(s2))
+    const loaded = await loadArchetypeBlueprints(dataDir)
+    const chk = loaded.workflows.find((w) => w.id === wfId)!.v2!.steps.find((s) => s.stepId === stepId)!.exitGate.checks.find((c) => c.id === checkId)!
+    assert.equal(chk.severity, 'blocker')
+    assert.equal(chk.onFail, 'escalate-boss')
+    // restoring onFail to its base value prunes only that field; severity stays blocker
+    const s3 = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'milestone-mfg',
+      workflows: { workflowOverrides: { [wfId]: { stepOverrides: { [stepId]: { checkOverrides: { [checkId]: { onFail: 'downgrade-unverified' } } } } } } },
+    })
+    assert.equal(s3.ok, true, JSON.stringify(s3))
+    const loaded3 = await loadArchetypeBlueprints(dataDir)
+    const chk3 = loaded3.workflows.find((w) => w.id === wfId)!.v2!.steps.find((s) => s.stepId === stepId)!.exitGate.checks.find((c) => c.id === checkId)!
+    assert.equal(chk3.severity, 'blocker')
+    assert.equal(chk3.onFail, 'downgrade-unverified')
+    const disk3 = JSON.parse(readFileSync(join(dataDir, '定制叠加', 'archetypes', '05-milestone-mfg', 'workflows.override.json'), 'utf8')) as { workflowOverrides?: Record<string, unknown> }
+    assert.ok(!JSON.stringify(disk3).includes('"onFail"'), 'onFail restored to base must be pruned from disk')
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-341: workflow-level extra checks are rejected while step-level schema keys are accepted and applied', async () => {
+  const dataDir = makeTempDataDir()
+  try {
+    const bad = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'milestone-mfg',
+      workflows: { workflowOverrides: { 'wf-mfg-moq-tooling-audit': { extraEntryChecks: [] } } },
+    })
+    assert.equal(bad.ok, false)
+    const extra = {
+      id: 'mfg-extra-pred', kind: 'predicate', labelZh: '追加策略门禁', labelEn: 'Extra policy gate',
+      severity: 'warn', lockLevel: 'policy', onFail: 'block',
+      params: { when: { op: 'eq', metric: 'always', value: false } },
+    }
+    const good = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'milestone-mfg',
+      workflows: {
+        workflowOverrides: {
+          'wf-mfg-moq-tooling-audit': {
+            stepOverrides: { 'moq-tooling-audit': { maxRetries: 0, extraEntryChecks: [extra] } },
+          },
+        },
+      },
+    } as never)
+    assert.equal(good.ok, true, JSON.stringify(good))
+    const loaded = await loadArchetypeBlueprints(dataDir)
+    const step = loaded.workflows.find((w) => w.id === 'wf-mfg-moq-tooling-audit')!.v2!.steps.find((s) => s.stepId === 'moq-tooling-audit')!
+    assert.ok(step.entryGate.checks.some((c) => c.id === 'mfg-extra-pred'))
+    assert.equal(step.exitGate.maxRetries, 0)
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-342: invalid checkOverride field types/enums are rejected instead of persisted', async () => {
+  const dataDir = makeTempDataDir()
+  try {
+    for (const badOv of [{ enabled: 'false' }, { severity: 'banana' }, { enabled: 1 }]) {
+      const res = await saveArchetypeOverride(dataDir, {
+        archetypeId: 'milestone-mfg',
+        workflows: {
+          workflowOverrides: {
+            'wf-mfg-moq-tooling-audit': { stepOverrides: { 'moq-tooling-audit': { checkOverrides: { 'mfg-moq-exit-nre': badOv } } } },
+          },
+        },
+      } as never)
+      assert.equal(res.ok, false, `must reject ${JSON.stringify(badOv)}`)
+    }
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-343: a hand-written enabled:false prior workflowOverride is revalidated and rejected on studio save', async () => {
+  const dataDir = makeTempDataDir()
+  try {
+    const dir = join(dataDir, '定制叠加', 'archetypes', '05-milestone-mfg')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'workflows.override.json'), JSON.stringify({
+      archetypeId: 'milestone-mfg',
+      workflowOverrides: { 'wf-mfg-moq-tooling-audit': { enabled: false } },
+    }))
+    const res = await saveArchetypeOverride(dataDir, { archetypeId: 'milestone-mfg', economics: { thresholds: { floorMarginBps: 1800 } } })
+    assert.equal(res.ok, false)
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})

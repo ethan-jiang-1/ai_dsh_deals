@@ -1163,7 +1163,7 @@ async function readSlugHistorySummary(dataDir: string, slug: string): Promise<{
         if (snaps.length > 0) {
           const snapAbs = join(histDir, snaps[snaps.length - 1])
           const sLst = await lstat(snapAbs)
-          if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= 256 * 1024) {
+          if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= 64 * 1024 * 1024) {
             const snapReal = await realpath(snapAbs)
             if (isPathInside(realRoot, snapReal)) {
               const parsed = JSON.parse(await readFile(snapReal, 'utf8')) as { savedAt?: unknown }

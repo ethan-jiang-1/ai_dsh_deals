@@ -13,7 +13,7 @@
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
 | e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 88 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 82 |
 | audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 6 |
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 4 |
 | gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 5 |
@@ -35,8 +35,6 @@
 | 编号 | 严重级 | 来源 | 标题 | 状态 |
 |---|---|---|---|---|
 | [BUG-312](BUG-312-workflow-evidence-trim-exit-gate-cache-miss.md) | P1 | contract | 工作流证据摘录带首尾空白：预检 trim 通过但 Exit Gate 缓存未命中，正确结论被降为不能接 | 排查中 |
-| [BUG-317](BUG-317-override-history-snapshot-64k-lockout.md) | P1 | contract | 历史快照沿用 64 KiB 单文件上限：一次合法大保存后下一次保存/重置 500，只有 undo 能解锁 | 排查中 |
-| [BUG-318](BUG-318-override-check-partial-merge-wipes-sibling-fields.md) | P1 | contract | checkOverrides 部分字段保存整条覆盖 prior，擦掉同一 check 未编辑的 severity（手术式合并漏洞） | 排查中 |
 | [BUG-319](BUG-319-workflow-override-layer-precedence-inverted.md) | P1 | contract | Layer 1 workflowOverrides 在 Layer 2 之后才应用，合并优先级被反转（L2 后层不赢） | 排查中 |
 | [BUG-320](BUG-320-layer2-workflow-id-invalid-dsh-skill-name.md) | P1 | contract | Layer 2 workflow id 允许大写/点/下划线，成为 DSH 非法 skill 名并让整个 deals-archetypes skill 目录 reject | 排查中 |
 | [BUG-321](BUG-321-wf-check-invalid-workflow-silent-green.md) | P1 | gate | wf:check 对非法 v2 workflow 假绿：坏 spec 被 loader 静默丢弃，exit 0 且无警告 | 排查中 |
@@ -55,10 +53,6 @@
 | [BUG-338](BUG-338-capacity-zero-ignored-activation-limit-degraded.md) | P2 | contract | capacityOf 返回 avail=0 被 if(avail>=1) 忽略，仍按并发 spawn 触发 ACTIVATION_LIMIT_REACHED | 排查中 |
 | [BUG-339](BUG-339-audit-meta-max-roles-drops-host-judge.md) | P2 | contract | buildWorkflowAuditMeta MAX_META_ROLES=6 截 steps：合法 7 步 workflow 丢掉最后 host judge 判断关 | 排查中 |
 | [BUG-340](BUG-340-workspace-filename-newline-prompt-injection.md) | P2 | contract | 工作区文件名含换行可逃逸 buildRoleTaskPrompt 的可读文件清单，注入顶层指令 | 排查中 |
-| [BUG-341](BUG-341-workflow-override-extra-checks-whitelist-schema-drift.md) | P2 | contract | studio 接受 workflow 级 extraEntryChecks/extraExitChecks 并写盘却不生效；schema 允许的 step 级 extras 反被拒 | 排查中 |
-| [BUG-342](BUG-342-check-overrides-invalid-types-persisted.md) | P2 | contract | checkOverrides.enabled/severity 无类型枚举校验：enabled:"false"、severity:"banana" 被持久化却不生效 | 排查中 |
-| [BUG-343](BUG-343-prior-workflow-override-enabled-false-revalidation-gap.md) | P2 | contract | 手写 enabled:false 的 workflowOverrides 经 prior 原样保留，studio 后续保存再落盘也不被拒 | 排查中 |
-| [BUG-344](BUG-344-override-route-content-type-origin-scheme-loose.md) | P2 | contract | Host 保存路由 content-type 子串匹配且 Origin 只比 host 不比 scheme，防线信号宽松 | 排查中 |
 | [BUG-345](BUG-345-registry-digest-misses-workflow-content.md) | P2 | contract | getSignatureDigest 只哈希 workflow 的 6 个字段，steps/门禁/正文改动不改变 ledgerSignature | 排查中 |
 | [BUG-346](BUG-346-role-summary-512-bytes-json-escape-inflation.md) | P2 | contract | roleSummaryByStepId ≤512B 可击穿：lone surrogate 583B、NUL 1693B（JSON 转义膨胀） | 排查中 |
 | [BUG-347](BUG-347-skill-provider-rules-json-watch-missing.md) | P2 | contract | 规则.json 变更不触发 archetype skill provider invalidate，watcher 只 watch 定制叠加/archetypes | 排查中 |

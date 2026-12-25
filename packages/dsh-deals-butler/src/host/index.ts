@@ -38,7 +38,6 @@ import {
 } from '../engine/workflow-audit-core.ts'
 import { buildArchetypeProjection } from '../engine/blueprint-loader.ts'
 import {
-  MAX_STUDIO_OVERRIDE_FILE_BYTES,
   resetArchetypeOverride,
   saveArchetypeOverride,
 } from '../engine/archetype-override-store.ts'
@@ -48,6 +47,8 @@ const EVIDENCE_PATH = '/deals-butler/evidence'
 const OVERRIDE_SAVE_PATH = '/deals-butler/archetype-override'
 const OVERRIDE_RESET_PATH = '/deals-butler/archetype-override/reset'
 const OVERRIDE_INTENT_HEADER = 'x-deals-butler-intent'
+// HTTP request body cap stays 64 KiB even though Layer-1 override files allow up to 5 MiB.
+const MAX_OVERRIDE_REQUEST_BYTES = 65_536
 const EXPECTED_SAVE_INTENT = 'save-archetype-override'
 const EXPECTED_RESET_INTENT = 'reset-archetype-override'
 
@@ -255,8 +256,10 @@ function checkSameOriginPost(req: IncomingMessage, expectedIntent: string): { re
   }
   if (origin) {
     try {
-      const originHost = new URL(origin).host
-      if (!host || originHost !== host) {
+      const originUrl = new URL(origin)
+      // DSH supports TLS-terminated reverse proxies (backend stays http), so same-authority comparison
+      // intentionally matches host only — not the scheme.
+      if (!host || originUrl.host !== host) {
         return { ok: false, status: 403, code: 'ORIGIN_MISMATCH', message: '请求来源与当前服务不一致。' }
       }
     } catch {
@@ -265,7 +268,7 @@ function checkSameOriginPost(req: IncomingMessage, expectedIntent: string): { re
   }
   const ctRaw = req.headers['content-type']
   const ct = (Array.isArray(ctRaw) ? ctRaw[0] : ctRaw)?.toLowerCase() ?? ''
-  if (!ct.includes('application/json')) {
+  if (ct.split(';')[0]?.trim() !== 'application/json') {
     return { ok: false, status: 415, code: 'UNSUPPORTED_MEDIA_TYPE', message: '仅接受 application/json 请求体。' }
   }
   return { ok: true }
@@ -569,7 +572,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           sendNodeJson(res, { ok: false, code: gate.code, message: gate.message }, gate.status)
           return
         }
-        const parsedBody = await readBoundedJsonBody(req, MAX_STUDIO_OVERRIDE_FILE_BYTES)
+        const parsedBody = await readBoundedJsonBody(req, MAX_OVERRIDE_REQUEST_BYTES)
         if (!parsedBody.ok) {
           sendNodeJson(res, { ok: false, code: parsedBody.code, message: parsedBody.message }, parsedBody.status)
           return

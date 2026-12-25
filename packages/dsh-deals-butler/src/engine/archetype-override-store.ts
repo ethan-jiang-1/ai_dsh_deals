@@ -34,7 +34,8 @@ import { confineToDirectory, isPathInside } from './safe-path.ts'
 import { applyWorkflowOverride, type WorkflowOverrideEntry } from './workflow-gate-core.ts'
 
 export const OVERRIDE_HISTORY_LIMIT = 10
-export const MAX_STUDIO_OVERRIDE_FILE_BYTES = 65_536
+export const MAX_STUDIO_OVERRIDE_FILE_BYTES = 5 * 1024 * 1024
+const MAX_HISTORY_SNAPSHOT_BYTES = MAX_STUDIO_OVERRIDE_FILE_BYTES * 8
 
 const OVERLAY_DIR_NAME = '定制叠加'
 const OVERLAY_ARCHETYPES_REL = join(OVERLAY_DIR_NAME, 'archetypes')
@@ -47,11 +48,9 @@ const ALLOWED_WF_OVERRIDE_KEYS = new Set([
   'humanApprovalBeforeStart',
   'humanApprovalBeforeEscalation',
   'stepOverrides',
-  'extraEntryChecks',
-  'extraExitChecks',
 ])
-const ALLOWED_STEP_OVERRIDE_KEYS = new Set(['enabled', 'checkOverrides'])
-const ALLOWED_CHECK_OVERRIDE_KEYS = new Set(['enabled', 'onFail', 'severity'])
+const ALLOWED_STEP_OVERRIDE_KEYS = new Set(['enabled', 'maxRetries', 'extraEntryChecks', 'extraExitChecks', 'disabledCheckIds', 'checkOverrides'])
+const ALLOWED_CHECK_OVERRIDE_KEYS = new Set(['enabled', 'onFail', 'severity', 'params'])
 
 class SymlinkRejectedError extends Error {
   constructor(message: string) {
@@ -187,9 +186,9 @@ async function assertTargetFileSafe(realRoot: string, dirPath: string, fileName:
   return targetPath
 }
 
-async function atomicWriteUtf8(realRoot: string, dirPath: string, fileName: string, content: string): Promise<void> {
-  if (Buffer.byteLength(content, 'utf8') > MAX_STUDIO_OVERRIDE_FILE_BYTES) {
-    throw new Error('配置文件超过 64 KiB 安全上限')
+async function atomicWriteUtf8(realRoot: string, dirPath: string, fileName: string, content: string, maxBytes = MAX_STUDIO_OVERRIDE_FILE_BYTES): Promise<void> {
+  if (Buffer.byteLength(content, 'utf8') > maxBytes) {
+    throw new Error('配置文件超过安全上限')
   }
   const targetPath = await assertTargetFileSafe(realRoot, dirPath, fileName)
   const tmpName = `.${fileName}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`
@@ -212,7 +211,7 @@ async function applyFileBatchAtomically(
   const targetPaths = new Map<string, string>()
   for (const [fileName, content] of writes.entries()) {
     if (content !== null && Buffer.byteLength(content, 'utf8') > MAX_STUDIO_OVERRIDE_FILE_BYTES) {
-      throw new Error('配置文件超过 64 KiB 安全上限')
+      throw new Error('配置文件超过 5 MiB 安全上限')
     }
     targetPaths.set(fileName, await assertTargetFileSafe(realRoot, dirPath, fileName))
   }
@@ -291,7 +290,7 @@ async function pushHistorySnapshot(dataDir: string, slug: string, reason: 'save'
     files,
   }
   const snapName = `${String(Date.now()).padStart(13, '0')}-${randomBytes(3).toString('hex')}.json`
-  await atomicWriteUtf8(histCheck.realRoot, histCheck.absDir, snapName, JSON.stringify(record, null, 2))
+  await atomicWriteUtf8(histCheck.realRoot, histCheck.absDir, snapName, JSON.stringify(record, null, 2), MAX_HISTORY_SNAPSHOT_BYTES)
   const all = await listHistoryFiles(histCheck.absDir)
   while (all.length > OVERRIDE_HISTORY_LIMIT) {
     const oldest = all.shift()
@@ -330,7 +329,7 @@ export async function getArchetypeOverrideHistory(
         try {
           const snapAbs = join(histCheck.absDir, snaps[snaps.length - 1])
           const sLst = await lstat(snapAbs)
-          if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= 256 * 1024) {
+          if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= MAX_HISTORY_SNAPSHOT_BYTES) {
             const snapReal = await realpath(snapAbs)
             if (isPathInside(histCheck.realRoot, snapReal)) {
               const latestRaw = await readFile(snapReal, 'utf8')
@@ -443,7 +442,7 @@ function validateEconomicsPayload(
 
   const json = `${JSON.stringify(out, null, 2)}\n`
   if (Buffer.byteLength(json, 'utf8') > MAX_STUDIO_OVERRIDE_FILE_BYTES) {
-    return { ok: false, message: 'economics 配置文件超过 64 KiB 安全上限' }
+    return { ok: false, message: 'economics 配置文件超过 5 MiB 安全上限' }
   }
   return { ok: true, json }
 }
@@ -500,7 +499,7 @@ function validateExperiencePayload(
 
   const json = `${JSON.stringify(out, null, 2)}\n`
   if (Buffer.byteLength(json, 'utf8') > MAX_STUDIO_OVERRIDE_FILE_BYTES) {
-    return { ok: false, message: 'experience 配置文件超过 64 KiB 安全上限' }
+    return { ok: false, message: 'experience 配置文件超过 5 MiB 安全上限' }
   }
   return { ok: true, json }
 }
@@ -524,6 +523,9 @@ function validateAndMergeWorkflowEntry(
       if (ALLOWED_WF_OVERRIDE_KEYS.has(k) && k !== 'stepOverrides') merged[k] = v
     }
   }
+  if (merged.enabled === false) {
+    return { ok: false, message: '已有的 workflowOverrides 不允许停用核心多角色核查流程，请先撤销该手写覆盖' }
+  }
   if (rawEntry.enabled !== undefined) {
     if (typeof rawEntry.enabled !== 'boolean') return { ok: false, message: 'enabled 必须是布尔值' }
     if (rawEntry.enabled === false) return { ok: false, message: '不允许停用核心多角色核查流程' }
@@ -536,14 +538,6 @@ function validateAndMergeWorkflowEntry(
   if (rawEntry.humanApprovalBeforeEscalation !== undefined) {
     if (typeof rawEntry.humanApprovalBeforeEscalation !== 'boolean') return { ok: false, message: 'humanApprovalBeforeEscalation 必须是布尔值' }
     merged.humanApprovalBeforeEscalation = rawEntry.humanApprovalBeforeEscalation
-  }
-  if (rawEntry.extraEntryChecks !== undefined) {
-    if (!Array.isArray(rawEntry.extraEntryChecks)) return { ok: false, message: 'extraEntryChecks 必须是数组' }
-    merged.extraEntryChecks = rawEntry.extraEntryChecks
-  }
-  if (rawEntry.extraExitChecks !== undefined) {
-    if (!Array.isArray(rawEntry.extraExitChecks)) return { ok: false, message: 'extraExitChecks 必须是数组' }
-    merged.extraExitChecks = rawEntry.extraExitChecks
   }
 
   const stepMap = new Map(wfSpec.steps.map((s) => [s.stepId, s]))
@@ -577,6 +571,24 @@ function validateAndMergeWorkflowEntry(
         if (typeof rawStepOv.enabled !== 'boolean') return { ok: false, message: 'step enabled 必须是布尔值' }
         nextStepOv.enabled = rawStepOv.enabled
       }
+      if (rawStepOv.maxRetries !== undefined) {
+        if (typeof rawStepOv.maxRetries !== 'number' || !Number.isSafeInteger(rawStepOv.maxRetries) || rawStepOv.maxRetries < 0 || rawStepOv.maxRetries > 1) {
+          return { ok: false, message: 'step maxRetries 必须是 0..1 的整数' }
+        }
+        nextStepOv.maxRetries = rawStepOv.maxRetries
+      }
+      for (const extraKey of ['extraEntryChecks', 'extraExitChecks'] as const) {
+        if (rawStepOv[extraKey] !== undefined) {
+          if (!Array.isArray(rawStepOv[extraKey])) return { ok: false, message: `${extraKey} 必须是数组` }
+          nextStepOv[extraKey] = rawStepOv[extraKey]
+        }
+      }
+      if (rawStepOv.disabledCheckIds !== undefined) {
+        if (!Array.isArray(rawStepOv.disabledCheckIds) || !rawStepOv.disabledCheckIds.every((v) => typeof v === 'string')) {
+          return { ok: false, message: 'disabledCheckIds 必须是字符串数组' }
+        }
+        nextStepOv.disabledCheckIds = rawStepOv.disabledCheckIds
+      }
       const baseChecks = new Map<string, { readonly onFail: string; readonly severity: string }>()
       for (const chk of [...stepSpec.entryGate.checks, ...stepSpec.exitGate.checks]) {
         baseChecks.set(chk.id, { onFail: chk.onFail, severity: chk.severity })
@@ -597,24 +609,39 @@ function validateAndMergeWorkflowEntry(
               return { ok: false, message: `checkOverrides 包含未允许的字段：${ck}` }
             }
           }
-          const cleanChk: Record<string, unknown> = {}
-          if (rawChkOv.enabled !== undefined) cleanChk.enabled = rawChkOv.enabled
-          if (rawChkOv.onFail !== undefined) cleanChk.onFail = rawChkOv.onFail
-          if (rawChkOv.severity !== undefined) cleanChk.severity = rawChkOv.severity
-          // Validate against real applyWorkflowOverride BEFORE deciding whether to prune back to default
+          const priorChk = isPlainRecord(nextCheckOvs[checkId]) ? nextCheckOvs[checkId] as Record<string, unknown> : {}
+          const mergedChk: Record<string, unknown> = { ...priorChk }
+          if (rawChkOv.enabled !== undefined) {
+            if (typeof rawChkOv.enabled !== 'boolean') return { ok: false, message: 'checkOverrides.enabled 必须是布尔值' }
+            mergedChk.enabled = rawChkOv.enabled
+          }
+          if (rawChkOv.onFail !== undefined) mergedChk.onFail = rawChkOv.onFail
+          if (rawChkOv.severity !== undefined) {
+            if (rawChkOv.severity !== 'blocker' && rawChkOv.severity !== 'warn') {
+              return { ok: false, message: 'checkOverrides.severity 必须是 blocker 或 warn' }
+            }
+            mergedChk.severity = rawChkOv.severity
+          }
+          if (rawChkOv.params !== undefined) {
+            if (!isPlainRecord(rawChkOv.params)) return { ok: false, message: 'checkOverrides.params 必须是对象' }
+            mergedChk.params = rawChkOv.params
+          }
+          // Validate the MERGED override against real applyWorkflowOverride BEFORE deciding whether to prune back to default
           const probe = applyWorkflowOverride(wfSpec, {
-            stepOverrides: { [stepId]: { checkOverrides: { [checkId]: cleanChk as Record<string, never> } } },
+            stepOverrides: { [stepId]: { checkOverrides: { [checkId]: mergedChk as Record<string, never> } } },
           })
           if (probe.warnings.length > 0) {
             return { ok: false, message: `硬底线保护拦截：${probe.warnings[0]}` }
           }
-          const matchesDefault = (cleanChk.enabled === undefined || cleanChk.enabled === true)
-            && (cleanChk.onFail === undefined || cleanChk.onFail === baseChk.onFail)
-            && (cleanChk.severity === undefined || cleanChk.severity === baseChk.severity)
-          if (matchesDefault) {
+          // Per-field default pruning: only the field restored to its base value is dropped; sibling tightenings stay.
+          const pruned: Record<string, unknown> = { ...mergedChk }
+          if (pruned.enabled === true) delete pruned.enabled
+          if (pruned.onFail === baseChk.onFail) delete pruned.onFail
+          if (pruned.severity === baseChk.severity) delete pruned.severity
+          if (Object.keys(pruned).length === 0) {
             delete nextCheckOvs[checkId]
           } else {
-            nextCheckOvs[checkId] = cleanChk
+            nextCheckOvs[checkId] = pruned
           }
         }
       }
@@ -708,7 +735,10 @@ function validateWorkflowsPayload(
       const wfId = rawWfId.trim()
       const targetWf = wfById.get(wfId)
       if (targetWf?.v2 && belongsToArchetype(wfId) && isPlainRecord(rawEntry)) {
-        cleanOverrides[wfId] = rawEntry as WorkflowOverrideEntry
+        // Revalidate prior hand-written entries through the same merger (no prior bypass for enabled:false/loosened invariants).
+        const priorCheck = validateAndMergeWorkflowEntry(targetWf.v2, rawEntry, null)
+        if (!priorCheck.ok) return priorCheck
+        if (priorCheck.entry !== null) cleanOverrides[wfId] = priorCheck.entry
       }
     }
   }
@@ -740,7 +770,7 @@ function validateWorkflowsPayload(
 
   const json = `${JSON.stringify(out, null, 2)}\n`
   if (Buffer.byteLength(json, 'utf8') > MAX_STUDIO_OVERRIDE_FILE_BYTES) {
-    return { ok: false, message: 'workflows 配置文件超过 64 KiB 安全上限' }
+    return { ok: false, message: 'workflows 配置文件超过 5 MiB 安全上限' }
   }
   return { ok: true, json }
 }
@@ -800,6 +830,16 @@ export async function saveArchetypeOverride(
       })
       const baseBp = baseLoaded.blueprints.find((b) => b.id === archId)
       const validClauseIds = new Set((baseBp?.clauseRules ?? []).map((c) => c.id))
+
+      // Hand-written prior workflows.override.json is revalidated on every save, even when this
+      // payload only touches economics/experience (no prior bypass for enabled:false / loosened locks).
+      if (payload.workflows === undefined) {
+        const priorWf = safeParsePriorRecord(priorFiles['workflows.override.json'])
+        if (priorWf !== null) {
+          const priorRes = validateWorkflowsPayload(archId, {}, baseBp, baseLoaded, priorWf)
+          if (!priorRes.ok) return { ok: false, code: 'VALIDATION_FAILED', message: priorRes.message }
+        }
+      }
 
       const writes = new Map<string, string | null>()
       if (payload.economics !== undefined) {

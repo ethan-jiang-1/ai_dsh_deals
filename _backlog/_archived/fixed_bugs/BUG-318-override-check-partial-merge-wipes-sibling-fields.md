@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-318：checkOverrides 部分字段保存整条覆盖 prior，擦掉同一 check 未编辑的 severity（手术式合并漏洞）
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/archetype-override-store.ts` 的 checkOverrides 合并 / ② 行为
 - DSH 不变量：fail-loud；不得静默丢失已确认的收紧
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -53,3 +53,41 @@ target：`milestone-mfg` / `wf-mfg-moq-tooling-audit` / `moq-tooling-audit` / `m
 ## 牵出的失败类
 
 手术式合并对同层兄弟字段失效（surgical merge sibling-field loss）｜处置：本轮仅建卡。
+
+## 修法
+
+checkOverrides 对 prior 同 check 字段与本次 raw 字段做逐键合并（`mergedChk`），用合并结果跑 applyWorkflowOverride probe 与 matchesDefault 判定；对 enabled/onFail/severity 逐字段合并，params 按字段级覆盖（非深合并）。
+
+## 修复判据
+
+先保存 severity:blocker 再只保存 onFail:escalate-boss → 读回 severity 仍 blocker 且 onFail escalate-boss；把 onFail 改回默认只修剪 onFail 该字段，severity blocker 仍保留（逐字段 prune）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-b1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch B1（首轮 P1 反代 origin 回归已回退，P2 快照上限/修剪已修，复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/archetype-override-store.ts",
+    "tests/engine/archetype-override-store.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-318' tests/engine/archetype-override-store.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-318 新回归断言在修复前失败（红；已在 e390b30 worktree 复跑）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-318' tests/engine/archetype-override-store.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/archetype-override-store.contract.test.ts"
+  },
+  "mistakeClass": "override-check-partial-merge-loss",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时输入形态与安全信号校验；无编译期类型或集中门禁可直接捕获"
+}
+```

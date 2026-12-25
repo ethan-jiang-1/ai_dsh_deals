@@ -342,6 +342,17 @@ test('Wave 2: owner-only same-origin POST override save/reset routes enforce aut
     await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override', 'content-type': 'text/plain' } }), rBadCt, owner)
     assert.equal(rBadCt.status, 415)
 
+    // BUG-344: content-type must be application/json as the media type (not a substring of another type)
+    const rSneakyCt = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override', 'content-type': 'text/plain; x=application/json' } }), rSneakyCt, owner)
+    assert.equal(rSneakyCt.status, 415)
+    // BUG-344 复核: DSH supports HTTPS reverse proxies whose backend transport is http; same-authority
+    // means host only, so an https Origin with the same host must NOT be rejected by the origin fence.
+    const rHttpsOrigin = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override', origin: 'https://127.0.0.1:4123' } }), rHttpsOrigin, owner)
+    assert.equal(rHttpsOrigin.status, 400)
+    assert.equal(rHttpsOrigin.json().code, 'UNKNOWN_ARCHETYPE')
+
     // Oversize body > 64 KiB rejected and closes keep-alive socket (P2-14)
     const rBig = makeFakeRes()
     await saveRoute.handler(makeFakePostReq({ headers: { 'x-deals-butler-intent': 'save-archetype-override' }, body: 'x'.repeat(70_000) }), rBig, owner)
