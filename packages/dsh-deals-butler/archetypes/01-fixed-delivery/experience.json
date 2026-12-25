@@ -1,11 +1,11 @@
 {
   "archetypeId": "fixed-delivery",
   "clauseRules": [
-    { "id": "fixed.payment", "label": "付款节点：提高首付款比例", "severity": "warn", "when": { "op": "lt", "metric": "advanceRatioBps", "value": 3000 }, "negotiationScript": "签约首付必须覆盖启动采购与早期人工" },
-    { "id": "fixed.scope", "label": "范围边界：签约前书面明确交付范围", "severity": "danger", "when": { "op": "eq", "metric": "scopeDefined", "value": false }, "negotiationScript": "附件须逐项列明接口范围与第三方排除项" },
-    { "id": "fixed.warranty", "label": "质保期限：控制在标准质保年限内", "severity": "warn", "when": { "op": "gt", "metric": "warrantyYears", "value": 2 }, "negotiationScript": "超出标准年限部分转为独立维保年费包" },
-    { "id": "fixed.terms", "label": "回款账期：压缩垫资与回款天数", "severity": "warn", "when": { "op": "gt", "metric": "fundingDays", "value": 120 }, "negotiationScript": "上线即触发阶段回款，勿全部压在终验后" },
-    { "id": "fixed.price", "label": "报价水平：上调报价至目标毛利线", "severity": "danger", "when": { "op": "lt", "metric": "marginBps", "value": 1800 }, "negotiationScript": "按底线/目标含税价重新测算让价空间" }
+    { "id": "fixed.payment", "label": "付款节点：提高首付款比例", "severity": "warn", "negotiationScript": "签约首付必须覆盖启动采购与早期人工" },
+    { "id": "fixed.scope", "label": "范围边界：签约前书面明确交付范围", "severity": "danger", "negotiationScript": "附件须逐项列明接口范围与第三方排除项" },
+    { "id": "fixed.warranty", "label": "质保期限：控制在标准质保年限内", "severity": "warn", "negotiationScript": "超出标准年限部分转为独立维保年费包" },
+    { "id": "fixed.terms", "label": "回款账期：压缩垫资与回款天数", "severity": "warn", "negotiationScript": "上线即触发阶段回款，勿全部压在终验后" },
+    { "id": "fixed.price", "label": "报价水平：上调报价至目标毛利线", "severity": "danger", "negotiationScript": "按底线/目标含税价重新测算让价空间" }
   ],
   "clarificationCards": [
     { "field": "scopeDefined", "question": "交付边界和排除项是否已经写进书面协议？", "options": ["已书面写清", "只有口头约定", "暂不清楚（按待核实）"], "missingImpact": "置信度降为推断，并触发范围边界必谈条款" },

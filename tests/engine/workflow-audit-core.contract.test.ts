@@ -213,3 +213,28 @@ test('Wave 5 review P1-6: matchLiveWorkflowSubagents fails closed without callSt
   ) => ReturnType<typeof matchLiveWorkflowSubagents>)(steps, catalog, 2000, 'aaaa')
   assert.equal(rightNonce['sow-scope-audit']?.phase, 'running')
 })
+
+test('BUG-368: catalog entries without an explicit state stay waiting (fail-closed)', () => {
+  const steps = [{ stepId: 'sow-scope-audit', roleId: 'sow-scope-auditor' }]
+  // Real DSH 0.3.0-rc.4 subagentCatalog entries have no state/status field.
+  const noState = matchLiveWorkflowSubagents(
+    steps,
+    [{ name: 'w1-aaaa-sow-scope-auditor-a0', createdAt: 5000 }],
+    2000,
+  )
+  assert.equal(noState['sow-scope-audit']?.phase, 'waiting', 'missing explicit state must not light up as running')
+  assert.equal(noState['sow-scope-audit']?.attempt, 0)
+
+  const explicit = matchLiveWorkflowSubagents(
+    steps,
+    [{ name: 'w1-aaaa-sow-scope-auditor-a0', state: 'running', createdAt: 5000 }],
+    2000,
+  )
+  assert.equal(explicit['sow-scope-audit']?.phase, 'running', 'an explicit state plus timestamp still lights up')
+  const retry = matchLiveWorkflowSubagents(
+    steps,
+    [{ name: 'w2-bbbb-sow-scope-auditor-a1', status: 'running', createdAt: 5000 }],
+    2000,
+  )
+  assert.equal(retry['sow-scope-audit']?.phase, 'retrying')
+})

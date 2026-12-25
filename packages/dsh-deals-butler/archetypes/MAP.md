@@ -8,9 +8,9 @@
 | 01 | `01-fixed-delivery/` | 定制交付 / 工程项目 | 真实毛利率 | `wf-fixed-delivery-sow-audit` (v2), `wf-fixed-sow-check`, `wf-post-boss-negotiation-brief` |
 | 02 | `02-trade-epc/` | 设备分销 / 背靠背贸易 | 真实净利率 | `wf-trade-compliance-cashflow-audit` (v2), `wf-post-boss-negotiation-brief` |
 | 03 | `03-recurring-saas/` | 订阅 / 续费 / 托管运维 | 静态回本周期 | `wf-saas-retention-sla-audit` (v2), `wf-post-boss-negotiation-brief` |
-| 04 | `04-time-material/` | 按人月 / 驻场服务（T&M） | 综合净毛利率 | `wf-tm-utilization-rate-audit` (v2), `wf-post-boss-negotiation-brief` |
-| 05 | `05-milestone-mfg/` | 定制生产 / OEM 里程碑 | 综合毛利率 | `wf-mfg-moq-tooling-audit` (v2), `wf-oem-moq-stress`, `wf-post-boss-negotiation-brief` |
-| 06A | `06a-composite/` | 混合拆包大单 | 实锁保证毛利率 | `wf-composite-parallel-audit` (v2), `wf-post-boss-negotiation-brief` |
+| 04 | `04-time-material/` | 按人月 / 驻场服务（T&M） | 综合净毛利率 | `wf-general-clarify-gate`, `wf-tm-utilization-rate-audit` (v2), `wf-post-boss-negotiation-brief` |
+| 05 | `05-milestone-mfg/` | 定制生产 / OEM 里程碑 | 综合毛利率 | `wf-general-clarify-gate`, `wf-mfg-moq-tooling-audit` (v2), `wf-oem-moq-stress`, `wf-post-boss-negotiation-brief` |
+| 06A | `06a-composite/` | 混合拆包大单 | 实锁保证毛利率 | `wf-general-clarify-gate`, `wf-fixed-sow-check`, `wf-composite-parallel-audit` (v2), `wf-post-boss-negotiation-brief` |
 | 06B | `06b-general-fallback/` | 通用收支兜底守门 | 已知上限毛利率 | `wf-general-clarify-gate`, `wf-post-boss-negotiation-brief` |
 
 ## 多角色协作 Workflow（局部性优先 · 每条流水线自带专属角色）

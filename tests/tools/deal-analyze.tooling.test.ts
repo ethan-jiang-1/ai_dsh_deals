@@ -1,7 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
+import { renderArchetypes, renderWorkflowAudit } from '../../packages/dsh-deals-butler/src/tools/render.ts'
+import { INITIAL_DEALS_AUDIT, foldDealsAuditEvent, normalizeWorkflowAuditMeta } from '../../packages/dsh-deals-butler/src/engine/workflow-audit-core.ts'
+import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
 import { apply as applyHost } from '../../packages/dsh-deals-butler/src/host/index.ts'
 import { evaluateGuardDecision, PRESET_BUILTIN_ALLOWLIST } from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
 import { MAX_CANVAS_META_BYTES, isDealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
@@ -260,4 +266,109 @@ test('BUG-381: presentationMeta uses the active Layer 2 custom kernel and marks 
   } finally {
     dispose()
   }
+})
+
+test('BUG-395/396: deals_archetypes get render keeps overlay warnings and marks disabled adjusters/clauses', () => {
+  const rendered = renderArchetypes({
+    action: 'get',
+    overlayStatus: 'warning',
+    warnings: ['定制叠加/archetypes/01-fixed-delivery/economics.override.json 不是合法 JSON，已跳过'],
+    blueprint: {
+      id: 'fixed-delivery', slug: '01-fixed-delivery', code: '01', nameZh: '定制交付', summaryZh: '摘要', customized: true,
+      thresholds: { floorMarginBps: 1200 }, defaultThresholds: { floorMarginBps: 1200 },
+      costAdjusters: [
+        { id: 'on', label: '渠道费', kind: 'cost', basis: 'revExVat', enabled: true },
+        { id: 'off', label: '已停用渠道费', kind: 'cost', basis: 'revExVat', enabled: false },
+      ],
+      clauseRules: [
+        { id: 'fixed.scope', label: '范围书面锁定', severity: 'danger', origin: 'builtin', enabled: true },
+        { id: 'fixed.off', label: '已停用条款', severity: 'warn', origin: 'company-config', enabled: false },
+      ],
+      attachedWorkflowIds: [], requiredEvidences: [],
+    },
+  })
+  assert.match(rendered, /叠加状态：warning/)
+  assert.match(rendered, /叠加层警告/)
+  assert.match(rendered, /不是合法 JSON/)
+  assert.match(rendered, /已停用加减项（不生效）：已停用渠道费/)
+  assert.match(rendered, /已停用条款（不生效）：已停用条款/)
+  const activeAdjusterLine = rendered.split('\n').find((line) => line.startsWith('声明式加减项：')) ?? ''
+  assert.equal(activeAdjusterLine.includes('已停用渠道费'), false, 'disabled adjuster must not be listed as active')
+  const activeClauseLine = rendered.split('\n').find((line) => line.startsWith('条款守门：')) ?? ''
+  assert.equal(activeClauseLine.includes('已停用条款'), false, 'disabled clause must not be listed as active')
+})
+
+test('BUG-397: dry-run audit meta fills steps[].titleEn from the workflow definition', async () => {
+  const { tools } = mockTools()
+  const audit = tools.find((t) => t.name === 'deals_audit_workflow')
+  const args = { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run' }
+  const value = await execTool(audit, args, 'call_dry_title_en')
+  const meta = audit.output.presentationMeta(args, value) as { steps?: Array<{ titleEn?: string }> }
+  assert.ok(Array.isArray(meta.steps) && meta.steps.length > 0)
+  for (const step of meta.steps ?? []) {
+    assert.equal(/[\u4e00-\u9fff]/.test(String(step.titleEn ?? '')), false, `dry-run meta step titleEn leaked CJK: ${step.titleEn}`)
+  }
+})
+
+test('BUG-398: deals_archetypes workflow/workflow-dry-run fail closed for a company-disabled workflow', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'deals-arch-disabled-'))
+  const dataDir = join(tmp, '生意管家')
+  cpSync(DEMO, dataDir, { recursive: true })
+  mkdirSync(join(dataDir, '定制叠加', 'archetypes', '02-trade-epc'), { recursive: true })
+  writeFileSync(
+    join(dataDir, '定制叠加', 'archetypes', '02-trade-epc', 'workflows.override.json'),
+    buildWorkflowOverrideJson('trade-epc', {
+      workflowOverrides: { 'wf-trade-compliance-cashflow-audit': { enabled: false } },
+    }),
+  )
+  try {
+    const { tools } = mockTools({ dataDir })
+    const arch = tools.find((t) => t.name === 'deals_archetypes')
+    for (const action of ['workflow', 'workflow-dry-run']) {
+      const args = { action, workflowId: 'wf-trade-compliance-cashflow-audit' }
+      const value = await execTool(arch, args, `call_disabled_${action}`)
+      assert.equal(value.ok, false, `${action} must not report ok for a disabled workflow`)
+      assert.equal(value.status, 'blocked')
+      assert.match(String(value.error ?? ''), /停用/)
+      assert.match(arch.output.render(args, value)[0].text, /停用/)
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-399: deals_archetypes action=workflow render includes summary, readonly guarantee, and steps', async () => {
+  const { tools } = mockTools()
+  const arch = tools.find((t) => t.name === 'deals_archetypes')
+  const args = { action: 'workflow', workflowId: 'wf-composite-parallel-audit' }
+  const value = await execTool(arch, args, 'call_arch_wf_detail')
+  assert.equal(value.ok, true)
+  const wf = value.workflow as { summary?: string; readonlyGuarantee?: string; steps?: string[] }
+  assert.ok(Array.isArray(wf.steps) && wf.steps.length > 0)
+  const text = arch.output.render(args, value)[0].text
+  assert.ok(String(wf.summary ?? '') !== '')
+  assert.ok(text.includes(String(wf.summary)), 'workflow render must include the summary')
+  assert.ok(text.includes(wf.steps![0]), 'workflow render must include the step summary')
+  assert.ok(text.includes(String(wf.readonlyGuarantee ?? '')), 'workflow render must include the readonly guarantee')
+})
+
+test('BUG-400: failed audit meta keeps the error through presentationMeta, normalize, and dealsAudit fold', async () => {
+  const { tools } = mockTools()
+  const audit = tools.find((t) => t.name === 'deals_audit_workflow')
+  const args = { workflowId: 'no-such-workflow', mode: 'dry-run' }
+  const value = await execTool(audit, args, 'call_bad_audit')
+  assert.equal(value.ok, false)
+  assert.match(String(value.error ?? ''), /未找到/)
+  const meta = audit.output.presentationMeta(args, value) as { error?: string }
+  assert.equal(meta.error, value.error)
+  const normalized = normalizeWorkflowAuditMeta(meta)
+  assert.ok(normalized)
+  assert.equal(normalized.error, value.error)
+  const state = foldDealsAuditEvent(INITIAL_DEALS_AUDIT, {
+    type: 'tool/result',
+    data: { toolCallId: 'call_bad_audit', meta },
+  })
+  assert.equal(state.entries.length, 1)
+  assert.equal(state.entries[0].error, value.error)
+  assert.match(renderWorkflowAudit(value), /未找到/)
 })

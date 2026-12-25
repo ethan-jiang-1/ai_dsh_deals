@@ -677,6 +677,9 @@ export function renderDealAnalysis(value: RenderDealAnalysisValue): string {
 }
 
 export interface RenderArchetypesValue {
+  readonly ok?: boolean
+  readonly error?: string
+  readonly status?: string
   readonly action: string
   readonly overlayStatus?: string
   readonly warnings?: readonly string[]
@@ -717,8 +720,12 @@ export interface RenderArchetypesValue {
   readonly workflow?: {
     readonly id: string
     readonly title: string
+    readonly stage?: string
+    readonly executor?: string
     readonly schemaVersion?: string
     readonly summary?: string
+    readonly readonlyGuarantee?: string
+    readonly steps?: readonly string[]
     readonly v2Summary?: {
       readonly roleCount: number
       readonly stepCount: number
@@ -906,11 +913,22 @@ export function renderWorkflowAudit(value: RenderWorkflowAuditValue): string {
 
 export function renderArchetypes(value: RenderArchetypesValue): string {
   const lines: string[] = []
+  if (value.ok === false) {
+    lines.push(`【商业形态蓝图】${value.error ?? '读取失败'}`)
+    return lines.join('\n')
+  }
   if (value.action === 'workflow' && value.workflow) {
     const wf = value.workflow
     lines.push(`【多角色工作流详情】${wf.title}（${wf.id}） · schema ${wf.schemaVersion ?? '1.0.0'}`)
+    if (wf.summary) lines.push(wf.summary)
+    if (wf.stage || wf.executor) lines.push(`阶段：${wf.stage ?? '—'} · 执行：${wf.executor ?? '—'}`)
+    if (wf.readonlyGuarantee) lines.push(`只读保证：${wf.readonlyGuarantee}`)
     if (wf.v2Summary) {
       lines.push(`结构：${wf.v2Summary.waveCount} 个波次 · ${wf.v2Summary.roleCount} 个角色 · ${wf.v2Summary.stepCount} 个步骤 · ${wf.v2Summary.gateCheckCount} 条门禁（底线锁定 ${wf.v2Summary.invariantCheckCount} / 公司可调 ${wf.v2Summary.policyCheckCount}）`)
+    }
+    if (Array.isArray(wf.steps) && wf.steps.length > 0) {
+      lines.push('步骤：')
+      wf.steps.forEach((step, idx) => { lines.push(`${idx + 1}. ${step}`) })
     }
     return lines.join('\n')
   }
@@ -932,17 +950,31 @@ export function renderArchetypes(value: RenderArchetypesValue): string {
     lines.push(`【商业形态蓝图】${bp.code} ${bp.nameZh}（${bp.slug}）${bp.customized ? ' · 已按公司口径定制' : ' · 默认随包'}`)
     lines.push(bp.summaryZh)
     lines.push(`生效阈值：${Object.entries(bp.thresholds).map(([k, v]) => `${k}=${v}`).join('，') || '无'}`)
-    if (bp.costAdjusters.length > 0) {
-      lines.push(`声明式加减项：${bp.costAdjusters.map((a) => `${a.label}(${a.kind}/${a.basis})`).join('；')}`)
+    const activeAdjusters = bp.costAdjusters.filter((a) => a.enabled !== false)
+    const disabledAdjusters = bp.costAdjusters.filter((a) => a.enabled === false)
+    const activeClauses = bp.clauseRules.filter((c) => c.enabled !== false)
+    const disabledClauses = bp.clauseRules.filter((c) => c.enabled === false)
+    if (activeAdjusters.length > 0) {
+      lines.push(`声明式加减项：${activeAdjusters.map((a) => `${a.label}(${a.kind}/${a.basis})`).join('；')}`)
     }
-    if (bp.clauseRules.length > 0) {
-      lines.push(`条款守门：${bp.clauseRules.map((c) => `${c.label}[${c.severity}]`).join('；')}`)
+    if (disabledAdjusters.length > 0) {
+      lines.push(`已停用加减项（不生效）：${disabledAdjusters.map((a) => `${a.label}(${a.kind}/${a.basis})`).join('；')}`)
+    }
+    if (activeClauses.length > 0) {
+      lines.push(`条款守门：${activeClauses.map((c) => `${c.label}[${c.severity}]`).join('；')}`)
+    }
+    if (disabledClauses.length > 0) {
+      lines.push(`已停用条款（不生效）：${disabledClauses.map((c) => `${c.label}[${c.severity}]`).join('；')}`)
     }
     if (bp.attachedWorkflowIds.length > 0) {
       lines.push(`已挂接工作流：${bp.attachedWorkflowIds.join('、')}`)
     }
     if (bp.requiredEvidences.length > 0) {
       lines.push(`必看原件：${bp.requiredEvidences.join('、')}`)
+    }
+    if (value.overlayStatus) lines.push(`叠加状态：${value.overlayStatus}`)
+    if (Array.isArray(value.warnings) && value.warnings.length > 0) {
+      lines.push(`叠加层警告：${value.warnings.join('；')}`)
     }
     return lines.join('\n')
   }

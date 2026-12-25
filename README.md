@@ -128,7 +128,7 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 
 ## 边界
 
-- 只读、只判断；本地文件只写周快照，Host 定时提醒只在用户明确要求时创建。
+- 只读、只判断：不写回 CRM/财务/邮箱；AI/LLM 工具的本地写入只有周快照，另有老板在后台工作室显式点击触发的 owner-only Host POST 保存 `定制叠加/`（AI 工具不可调用）；Host 定时提醒只在用户明确要求时创建。
 - 通用 `read`/`glob`/`grep` 由会话语义 guard 限制在当前工作区内；写工具被拒绝，`deals_*` 的 `dataDir` 另有工作区校验。见 [ARCHITECTURE.md](docs/design/ARCHITECTURE.md)。
 - 数字必须由代码算，模型不得心算，见 [Agent Note](notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
 - 对外动作只停在内部判断与谈判要点；发邮件、发报价、提交标书必须由人操作。

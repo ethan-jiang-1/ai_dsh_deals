@@ -1531,3 +1531,39 @@ test('BUG-359: loadArchetypeBlueprints surfaces loadRules warnings for malformed
     rmSync(d, { recursive: true, force: true })
   }
 })
+
+test('BUG-334: validation budgets actual derived activations (retries included) against maxTotalAgents', () => {
+  const comp = sampleCompWorkflow()
+  const oneStep = {
+    ...comp,
+    limits: { ...comp.limits, maxTotalAgents: 1, maxRetriesPerStep: 1 },
+    steps: [comp.steps[0]],
+  }
+  const oneStepRes = validateMultiRoleWorkflowSpec(oneStep)
+  assert.equal(oneStepRes.ok, false, 'one llm step with one allowed retry needs two activation slots')
+  assert.ok(oneStepRes.issues.some((i) => i.jsonPath === 'steps' && /maxTotalAgents|activation|retr/i.test(i.message)))
+
+  const under = { ...comp, limits: { ...comp.limits, maxTotalAgents: 3, maxRetriesPerStep: 1 } }
+  const underRes = validateMultiRoleWorkflowSpec(under)
+  assert.equal(underRes.ok, false, '3 llm steps × (1 + 1 retry) exceeds maxTotalAgents=3')
+  assert.ok(underRes.issues.some((i) => i.jsonPath === 'steps'))
+
+  const noRetry = validateMultiRoleWorkflowSpec({
+    ...comp,
+    limits: { ...comp.limits, maxTotalAgents: 3, maxRetriesPerStep: 0 },
+  })
+  assert.equal(noRetry.ok, true, '3 llm steps without retries fit maxTotalAgents=3')
+  assert.equal(validateMultiRoleWorkflowSpec(comp).ok, true, 'shipped budget 6 covers 3 llm steps × 2 attempts')
+})
+
+test('BUG-336: an explicit empty allowedEvidenceScopes allowlist is rejected instead of treated as unrestricted', () => {
+  const comp = sampleCompWorkflow()
+  const empty = {
+    ...comp,
+    steps: comp.steps.map((s, idx) => (idx === 0 ? { ...s, allowedEvidenceScopes: [] } : s)),
+  }
+  const res = validateMultiRoleWorkflowSpec(empty)
+  assert.equal(res.ok, false, 'an empty evidence allowlist must not validate')
+  assert.ok(res.issues.some((i) => i.jsonPath.includes('allowedEvidenceScopes')), JSON.stringify(res.issues))
+  assert.equal(validateMultiRoleWorkflowSpec(comp).ok, true, 'a non-empty allowlist still validates')
+})

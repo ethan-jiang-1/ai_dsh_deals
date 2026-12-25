@@ -18,6 +18,7 @@ import {
   ARCHETYPE_THRESHOLD_LIMITS,
   buildArchetypeOverrideFiles,
   evaluateDealWithBlueprint,
+  hydrateCompositeSubPackageThresholds,
   runMoqStressSweep,
   sanitizeShortLabel,
   validateClauseRule,
@@ -418,6 +419,100 @@ test('Two companies customize via pure-data Layer 1 *.override.json with BigInt 
     assert.ok(computeArchetypeOverlayStamp(medDir) !== computeArchetypeOverlayStamp(saasDir))
   } finally {
     rmSync(tempRoot, { recursive: true, force: true })
+  }
+})
+
+test('BUG-327: buildArchetypeOverrideFiles preserves customClause enabled=false across export and reload', async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'deals-bp-enabled-'))
+  try {
+    const src = join(tempRoot, 'src')
+    const dst = join(tempRoot, 'dst')
+    const srcOvr = join(src, '定制叠加', 'archetypes', '02-trade-epc')
+    mkdirSync(srcOvr, { recursive: true })
+    writeFileSync(
+      join(srcOvr, 'experience.override.json'),
+      JSON.stringify({
+        archetypeId: 'trade-epc',
+        customClauses: [{
+          id: 'med.off',
+          label: '已停用条款',
+          severity: 'warn',
+          when: { op: 'eq', metric: 'always', value: true },
+          negotiationScript: '这条已经停用',
+          enabled: false,
+        }],
+      }),
+    )
+    const loaded = await loadArchetypeBlueprints(src)
+    const bp = loaded.blueprints.find((b) => b.id === 'trade-epc')!
+    assert.equal(bp.clauseRules.find((c) => c.id === 'med.off')?.enabled, false)
+    const exported = buildArchetypeOverrideFiles(bp)
+    assert.ok(exported.experience)
+    const exportedExp = JSON.parse(exported.experience!) as { customClauses?: Array<{ id: string; enabled?: boolean }> }
+    assert.equal(exportedExp.customClauses?.find((c) => c.id === 'med.off')?.enabled, false, 'export must not drop enabled:false')
+
+    const dstOvr = join(dst, '定制叠加', 'archetypes', '02-trade-epc')
+    mkdirSync(dstOvr, { recursive: true })
+    writeFileSync(join(dstOvr, 'experience.override.json'), exported.experience!)
+    const reloaded = await loadArchetypeBlueprints(dst)
+    const reloadedRule = reloaded.blueprints.find((b) => b.id === 'trade-epc')!.clauseRules.find((c) => c.id === 'med.off')
+    assert.equal(reloadedRule?.enabled, false, 'exported disabled custom clause must stay disabled after reload')
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
+})
+
+test('BUG-388: composite child hydration respects Layer1 overrides unless the caller explicitly supplied the key', async () => {
+  const loaded = await loadArchetypeBlueprints(DEMO_DATA_DIR)
+  const byId = new Map(loaded.blueprints.map((b) => [b.id, b] as const))
+  const tradeBp = byId.get('trade-epc')!
+  const byIdWithOverride = new Map(byId)
+  byIdWithOverride.set('trade-epc', {
+    ...tradeBp,
+    thresholds: { ...tradeBp.thresholds, floorNetMarginBps: 3000 },
+    overriddenThresholdKeys: ['floorNetMarginBps'],
+  })
+  const deal = BENCHMARK_DEALS[5]
+
+  const direct = hydrateCompositeSubPackageThresholds(deal, byIdWithOverride) as DealAnalyzeInput
+  assert.equal(direct.composite!.subPackages[0].tradeEpc!.floorNetMarginBps, 3000, 'omitted explicit keys must let the child Layer1 override win')
+
+  const explicit = new Map<number, ReadonlySet<string>>([[0, new Set(['floorNetMarginBps'])]])
+  const kept = hydrateCompositeSubPackageThresholds(deal, byIdWithOverride, explicit, true) as DealAnalyzeInput
+  assert.equal(kept.composite!.subPackages[0].tradeEpc!.floorNetMarginBps, 600, 'explicit caller keys must still win')
+
+  let captured: DealAnalyzeInput | undefined
+  evaluateDealWithBlueprint(deal, byId.get('composite')!, {}, {
+    blueprintById: byIdWithOverride,
+    customKernel: (input, patch, overlay) => {
+      captured = input
+      return evaluateDealEconomics(input, patch, overlay)
+    },
+  })
+  assert.equal(captured?.composite?.subPackages[0].tradeEpc?.floorNetMarginBps, 3000, 'evaluateDealWithBlueprint default hydration must apply the child override')
+})
+
+test('BUG-387: builtin clauseRules are catalog-only and every catalog id matches a kernel clause key', async () => {
+  const loaded = await loadArchetypeBlueprints(DEMO_DATA_DIR)
+  const kernelSource = `${readFileSync(join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'src', 'engine', 'deal-economics-core.ts'), 'utf8')}\n${readFileSync(join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'src', 'engine', 'quote-core.ts'), 'utf8')}`
+  const catalogIds = new Set<string>()
+  for (const bp of loaded.blueprints) {
+    for (const rule of bp.clauseRules.filter((c) => c.origin === 'builtin')) {
+      catalogIds.add(rule.id)
+      assert.equal(rule.when.op, 'eq', `${rule.id} must be catalog-only, not a competing trigger contract`)
+      assert.equal(rule.when.metric, 'always')
+      assert.equal(rule.when.value, false)
+      const kernelKey = rule.id.startsWith('fixed.') ? rule.id.slice(6) : rule.id
+      assert.ok(kernelSource.includes(`key: '${kernelKey}'`), `${rule.id} has no matching kernel clause key ${kernelKey}`)
+    }
+  }
+  for (const bp of loaded.blueprints) {
+    for (const ex of bp.examples) {
+      const result = evaluateDealWithBlueprint(ex.sampleDeal, bp, {}).result
+      for (const clause of result.clauses) {
+        assert.ok(catalogIds.has(clause.key), `${clause.key} is emitted by the kernel but missing from the builtin clause catalog`)
+      }
+    }
   }
 })
 

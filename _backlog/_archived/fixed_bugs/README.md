@@ -367,3 +367,62 @@
 | [BUG-375](BUG-375-layer2-kernel-only-wired-top-level-analyze.md) | Layer 2 自定义 kernel 只在 deals_analyze_deal 顶层生效，composite 子包/workflow gate/MOQ/工作室 preview 全走内置核 | 2026-12-25 |
 | [BUG-381](BUG-381-presentation-meta-canvas-recompute-ignores-custom-kernel.md) | 顶层自定义 kernel 生效但 presentationMeta/dealsCanvas 重算走内置核：tool 能接而 meta/画布 有条件接 | 2026-12-25 |
 | [BUG-422](BUG-422-wall-clock-perf-assertions-flaky-under-host-load.md) | archetype-blueprints 的两处 <50ms 墙钟断言在宿主高负载下随机假红：基线 90.8ms、收口 50.39/75.1ms | 2026-12-25 |
+| [BUG-327](BUG-327-override-export-custom-clause-drops-enabled.md) | buildArchetypeOverrideFiles 导出 customClauses 丢 enabled，导出再读回把已停用条款变启用 | 2026-12-25 |
+| [BUG-333](BUG-333-workflow-max-retries-per-step-never-read.md) | workflow.limits.maxRetriesPerStep 从未被 runner 读取：声明 0 次重试仍会重试 | 2026-12-25 |
+| [BUG-334](BUG-334-max-total-agents-retry-doubles-budget.md) | limits.maxTotalAgents 只数声明 step 不数实际 activation，重试让总 agent 数超上限 | 2026-12-25 |
+| [BUG-335](BUG-335-workflow-retry-discarded-evidence-chips-fill-limit.md) | 重试被丢弃轮的 evidenceChips 占满 12 上限，最终通过轮的 verified 证据被挤掉 | 2026-12-25 |
+| [BUG-336](BUG-336-empty-evidence-scopes-fail-open.md) | allowedEvidenceScopes: [] 验证通过且三处等价无限制，空白名单变成全 dataDir 可读 | 2026-12-25 |
+| [BUG-337](BUG-337-source-scan-400-truncation-required-sources-false-negative.md) | listWorkspaceSourceFiles 400 文件/深度 4 截断无提示，required-sources 对存在的文件报未找到 | 2026-12-25 |
+| [BUG-338](BUG-338-capacity-zero-ignored-activation-limit-degraded.md) | capacityOf 返回 avail=0 被 if(avail>=1) 忽略，仍按并发 spawn 触发 ACTIVATION_LIMIT_REACHED | 2026-12-25 |
+| [BUG-339](BUG-339-audit-meta-max-roles-drops-host-judge.md) | buildWorkflowAuditMeta MAX_META_ROLES=6 截 steps：合法 7 步 workflow 丢掉最后 host judge 判断关 | 2026-12-25 |
+| [BUG-340](BUG-340-workspace-filename-newline-prompt-injection.md) | 工作区文件名含换行可逃逸 buildRoleTaskPrompt 的可读文件清单，注入顶层指令 | 2026-12-25 |
+| [BUG-346](BUG-346-role-summary-512-bytes-json-escape-inflation.md) | roleSummaryByStepId ≤512B 可击穿：lone surrogate 583B、NUL 1693B（JSON 转义膨胀） | 2026-12-25 |
+| [BUG-347](BUG-347-skill-provider-rules-json-watch-missing.md) | 规则.json 变更不触发 archetype skill provider invalidate，watcher 只 watch 定制叠加/archetypes | 2026-12-25 |
+| [BUG-348](BUG-348-role-summary-technical-identifiers-leak.md) | roleSummaryByStepId 仍有 12/13 条技术标识残留（milestonePa、warrantyBoundaryClear 等），老板白话不成立 | 2026-12-25 |
+| [BUG-351](BUG-351-verification-doc-counts-drift-49-1122.md) | 文档数字漂移：FEATURE-MAP 写 gate-negative 34 实际 49；RULE-ENFORCER-MAP 写 any 1,123 实际 1,122 | 2026-12-25 |
+| [BUG-352](BUG-352-wf-explain-companion-override-directory-stale.md) | Layer 2 同 id 覆写 workflow 后 wf:explain 的 Directory/可改文件仍指向 Layer 0 base | 2026-12-25 |
+| [BUG-354](BUG-354-l4-comparison-log-arguments-json-string-parsed-as-object.md) | L4 对比探针把 v4 tool/call arguments JSON 字符串当对象读，firstTurnArchetypeHit 恒 false | 2026-12-25 |
+| [BUG-355](BUG-355-readonly-boundary-docs-stale-after-charter-save.md) | 多处现行文档仍称只读/唯一写动作是 deals_snapshot，未同步 V7.2 的 owner-only 规程保存写通道 | 2026-12-25 |
+| [BUG-358](BUG-358-symlink-slug-override-history-projection-disagrees.md) | 软链 slug 目录被 loader 拒但 projection overrideHistory.hasOverrides=true、store 报 false（UI 撤销必失败） | 2026-12-25 |
+| [BUG-362](BUG-362-archetype-walkthrough-tab-label-stale.md) | 走查清单/ARCHITECTURE 的 Tab 名仍写 6+1 生意类型/业务规则口径，实际 locale 是「生意模型与口径」 | 2026-12-25 |
+| [BUG-363](BUG-363-quote-rules-source-global-overlay-warning-attribution.md) | runQuotes 的 rulesSource 仍用全局 overlayStatus 提 warning，trade-epc 的坏 JSON 告警串到 fixed-delivery | 2026-12-25 |
+| [BUG-366](BUG-366-en-studio-dynamic-banner-server-chinese-message.md) | EN 模式动态横幅走服务端中文 message：undo 成功/失败与 save 失败横幅破 EN 零中文 | 2026-12-25 |
+| [BUG-368](BUG-368-match-live-subagents-missing-state-defaults-running.md) | matchLiveWorkflowSubagents 对无显式状态的 catalog 条目仍点亮 running（契约要求 only explicit status） | 2026-12-25 |
+| [BUG-369](BUG-369-subagent-catalog-delivery-caller-semantics-inverted.md) | Note/注释称 delivery:caller 不写 subagentCatalog 与 DSH rc.4 实际相反（spawn 本地仍写） | 2026-12-25 |
+| [BUG-383](BUG-383-session-desk-audit-new-entry-resets-selected-anchor.md) | session-desk 选中 audit 卷宗后新 audit 结果到 head 会把 selectedAnchorId 拉回 quote 页 | 2026-12-25 |
+| [BUG-384](BUG-384-session-desk-focus-consumed-before-projection.md) | session-desk 在 dealsAudit 投影未到时就 completeViewRequest 消费 focus，之后条目到了也永不聚焦 | 2026-12-25 |
+| [BUG-385](BUG-385-session-desk-dossier-drops-clarify-approval-skip-reason.md) | deals-session-desk 联审卷宗丢掉 clarifyQuestions / humanApprovalPrompt / skipped skipReason（toolview 有） | 2026-12-25 |
+| [BUG-386](BUG-386-cost-breakdown-bars-credit-adjuster-positive-pct.md) | 成本构成条把 credit adjuster 当正向 100% 画：percent 合计 1100%，negative adjuster 未按负项处理 | 2026-12-25 |
+| [BUG-387](BUG-387-experience-builtin-clause-rules-dead-and-divergent.md) | experience.json builtin clauseRules 与内核条款逻辑 6 处不一致，且 builtin 规则永不进 evaluateDealWithBlueprint | 2026-12-25 |
+| [BUG-388](BUG-388-composite-child-threshold-hydrate-input-precedence.md) | hydrateCompositeSubPackageThresholds 硬编码 respectInputThresholds:true：子包 Layer1 阈值被样例内联阈值压回 | 2026-12-25 |
+| [BUG-389](BUG-389-workflow-applicability-not-enforced-general-clarify-gate.md) | wf-general-clarify-gate applicableArchetypes 只有 general-fallback 却被 04/05/06a 挂成默认，verify 不校验 | 2026-12-25 |
+| [BUG-390](BUG-390-archetype-map-default-workflow-column-missing.md) | archetypes/MAP.md 默认工作流列漏 04/05/06a 的 4 条实际挂接 | 2026-12-25 |
+| [BUG-391](BUG-391-example-drift-gate-blind-to-blueprint-thresholds.md) | 样例零漂移校验对 blueprint 阈值漂移失明（样例内联阈值压过蓝图，verify 仍绿） | 2026-12-25 |
+| [BUG-392](BUG-392-en-studio-arch-clause-summary-stale-keys.md) | EN 工作室 ARCH_CLAUSES_EN_SUMMARY 键过期：trade.lockRebate 等 7 个真实 clause id 无 EN 文案显示裸 id | 2026-12-25 |
+| [BUG-393](BUG-393-skill-md-hardcoded-thresholds-conflict-layer1.md) | SKILL.md 硬编码阈值（>60天 / ≥15%）与 Layer 1 改后的动态 appendix 冲突 | 2026-12-25 |
+| [BUG-394](BUG-394-layer1-workflow-attach-bypasses-applicability.md) | Layer1 手写 workflows.override attach 绕过 applicableArchetypes：loader 接受、studio 保存同 payload 却拒 | 2026-12-25 |
+| [BUG-395](BUG-395-archetypes-get-render-drops-warnings-overlay-status.md) | deals_archetypes get 的 render 丢掉 value 的 warnings/overlayStatus（list 有 get 无） | 2026-12-25 |
+| [BUG-396](BUG-396-archetypes-get-render-lists-disabled-items.md) | deals_archetypes get render 把 enabled:false 的 adjuster/clause 当生效项列出 | 2026-12-25 |
+| [BUG-397](BUG-397-dryrun-audit-meta-titleen-falls-back-chinese.md) | dry-run audit meta 的 steps[].titleEn 回退中文（tooling dry-run steps 无 titleEn），EN 卷宗出中文 | 2026-12-25 |
+| [BUG-398](BUG-398-archetypes-workflow-tools-ignore-disabled-by-override.md) | deals_archetypes workflow/workflow-dry-run 忽略 disabledByOverride（已停用流程仍 ok:true） | 2026-12-25 |
+| [BUG-399](BUG-399-archetypes-workflow-render-drops-steps-summary.md) | deals_archetypes action=workflow 的 render 只标题+计数，丢掉 value 的 steps/summary | 2026-12-25 |
+| [BUG-400](BUG-400-failed-audit-meta-drops-error.md) | 失败 audit 的 WorkflowAuditMeta 丢 error，dealsAudit 只剩空卡 | 2026-12-25 |
+| [BUG-401](BUG-401-health-quote-meta-quarter-always-empty.md) | deals_health / deals_quote presentationMeta 的 quarter 恒为 ''（overview 是真实季度） | 2026-12-25 |
+| [BUG-402](BUG-402-sync-finish-clears-inflight-mutation-partial-error.md) | 同步收尾的 partialError=null 覆盖了进行中 mutation 的错误（policy denied switch 被清掉） | 2026-12-25 |
+| [BUG-403](BUG-403-dryrun-rows-null-outstanding-shown-zero.md) | extractRealDryRunRows 把 null/缺失 outstandingCents 当 0n，显示 ¥0 / 正常账期 | 2026-12-25 |
+| [BUG-404](BUG-404-custom-mcp-remove-keeps-source-toggle-override.md) | removeCustomMcpLive 不清 sourceToggleOverrides：同名重加沿用旧关闭态，connected 但 enabledForTurn=false | 2026-12-25 |
+| [BUG-405](BUG-405-custom-mcp-remove-keeps-probe-state.md) | 删除自定义 MCP 不清 probeStates：同名重加显示旧探测通过 N 工具，在途 probe 还会写回已删 server | 2026-12-25 |
+| [BUG-406](BUG-406-watch-servers-unavailable-misreported-aborted.md) | watchServers 正常返回 {available:false} 被当成 connectors stream aborted error | 2026-12-25 |
+| [BUG-407](BUG-407-connector-failed-state-error-dropped.md) | DSH state:failed 的 error 原因被丢弃，UI 还把 failed 显示成停用 | 2026-12-25 |
+| [BUG-408](BUG-408-toggle-official-connect-concurrent-double-click-race.md) | 并发两次 toggleOfficialConnectLive 都按旧 phase 算 nextEnabled=true：双击只开一次 | 2026-12-25 |
+| [BUG-409](BUG-409-hydrate-hosts-mapping-unit-overwrites-confirmed-unit.md) | hydrateFromHostSnapshot 用 host mappingUnit 覆盖老板刚确认的 unitConfirmed/mapping.unit | 2026-12-25 |
+| [BUG-410](BUG-410-host-mapping-unit-null-keeps-stale-unit-confirmed.md) | host mappingUnit 变 null 后仍保留旧 unitConfirmed/mapping.unit（无依据旧确认） | 2026-12-25 |
+| [BUG-411](BUG-411-hybrid-key-json-stringify-key-order-sensitive.md) | lastHybridKey 用 JSON.stringify 键序敏感（BUG-270 模式）：同值重排键序重触发 hydrate 覆盖确认态 | 2026-12-25 |
+| [BUG-412](BUG-412-hybrid-sources-stale-after-snapshot-loss.md) | snapshot 出错或 hybridSources 消失后仍保留旧 hybridSources 摘要 | 2026-12-25 |
+| [BUG-413](BUG-413-listbundles-ok-non-array-silent-unavailable.md) | listBundles 返回 ok:true 但 value 非数组 → 静默 unavailable 无 rpcError | 2026-12-25 |
+| [BUG-414](BUG-414-toggle-source-for-turn-allows-disconnected.md) | toggleSourceForTurn 只拦 missing，可给 disconnected 官方源置 enabledForTurn=true | 2026-12-25 |
+| [BUG-415](BUG-415-source-toggle-overrides-host-disabled-tools-name-collision.md) | 停用 bundle 经 sourceToggleOverrides 仍 enabledForTurn=true；mapRemoteServerRows 同名行 tools 串 | 2026-12-25 |
+| [BUG-418](BUG-418-companion-breakdown-keys-renamed-chinese-labels.md) | companion kernel breakdown key 改名+硬编码中文 label，EN 画布显示中文且按内置 key 查表失配 | 2026-12-25 |
+| [BUG-419](BUG-419-verify-bundle-patch-string-skips-path-check.md) | verify 只在 Array.isArray 时校验 dsh.bundle.patch，而模板 package.json 是 string → patch 路径检查假绿 | 2026-12-25 |
+| [BUG-420](BUG-420-session-desk-openview-chat-noop-missing-accepts.md) | desk 的 openView('chat') 永远 no-op：DSH chat view 无 accepts 直接 return，草稿写了但不切换视图 | 2026-12-25 |
+| [BUG-421](BUG-421-desk-audit-evidence-chip-missing-session-scope.md) | desk audit evidence chip 未带 scope=session：snapshot 优先查表可把 verified:false 洗成 snapshot 的 verified:true | 2026-12-25 |

@@ -14,5 +14,5 @@
     "用 ask_user_question 发起一次聚焦澄清",
     "答复前主判定严格保持「待核实」（除非已知硬成本已跌破底线）"
   ],
-  "applicableArchetypes": ["general-fallback"]
+  "applicableArchetypes": ["time-material", "milestone-mfg", "composite", "general-fallback"]
 }

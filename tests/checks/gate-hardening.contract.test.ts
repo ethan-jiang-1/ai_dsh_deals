@@ -350,3 +350,61 @@ test('BUG-353: wf:check rejects unknown flags and a --companion without a value'
   assert.notEqual(singleDash.status, 0)
   assert.match(`${singleDash.stdout}\n${singleDash.stderr}`, /未知参数/)
 })
+
+test('BUG-389: verify rejects a workflow slot whose applicableArchetypes excludes the archetype', () => {
+  const temp = snapshotRepoForVerify()
+  try {
+    const slotsPath = join(temp, 'packages', 'dsh-deals-butler', 'archetypes', '04-time-material', 'workflows.json')
+    const slots = JSON.parse(readFileSync(slotsPath, 'utf8')) as { slots: Record<string, string[]> }
+    slots.slots['intake-clarify'] = [...(slots.slots['intake-clarify'] ?? []), 'wf-trade-compliance-cashflow-audit']
+    writeFileSync(slotsPath, JSON.stringify(slots))
+    const recordPath = join(temp, 'docs', 'verification', 'current-verification.json')
+    const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { sourceDigest: string }
+    record.sourceDigest = computeVerificationSourceDigest(temp)
+    writeFileSync(recordPath, JSON.stringify(record))
+    const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    assert.notEqual(verify.status, 0, 'verify must reject an applicability mismatch')
+    assert.match(`${verify.stdout}\n${verify.stderr}`, /applicableArchetypes|适用/)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-391: verify catches blueprint threshold drift even when examples embed inline thresholds', () => {
+  const temp = snapshotRepoForVerify()
+  try {
+    const econPath = join(temp, 'packages', 'dsh-deals-butler', 'archetypes', '02-trade-epc', 'economics.json')
+    const econ = JSON.parse(readFileSync(econPath, 'utf8')) as { thresholds: Record<string, number> }
+    econ.thresholds.floorNetMarginBps = 100
+    econ.thresholds.targetNetMarginBps = 200
+    writeFileSync(econPath, JSON.stringify(econ))
+    const recordPath = join(temp, 'docs', 'verification', 'current-verification.json')
+    const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { sourceDigest: string }
+    record.sourceDigest = computeVerificationSourceDigest(temp)
+    writeFileSync(recordPath, JSON.stringify(record))
+    const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    assert.notEqual(verify.status, 0, 'verify must fail when blueprint thresholds drift away from the example expectations')
+    assert.match(`${verify.stdout}\n${verify.stderr}`, /阈值|threshold|样例/)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('BUG-419: verify rejects a companion template dsh.bundle.patch string pointing to a missing file', () => {
+  const temp = snapshotRepoForVerify()
+  try {
+    const pkgPath = join(temp, 'packages', 'dsh-deals-companion-template', 'package.json')
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { dsh: { bundle: { patch: string | string[] } } }
+    pkg.dsh.bundle.patch = './missing-cordis.patch.yml'
+    writeFileSync(pkgPath, JSON.stringify(pkg))
+    const recordPath = join(temp, 'docs', 'verification', 'current-verification.json')
+    const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { sourceDigest: string }
+    record.sourceDigest = computeVerificationSourceDigest(temp)
+    writeFileSync(recordPath, JSON.stringify(record))
+    const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    assert.notEqual(verify.status, 0, 'verify must fail when the string patch target does not exist')
+    assert.match(`${verify.stdout}\n${verify.stderr}`, /missing-cordis\.patch\.yml/)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+})

@@ -41,7 +41,7 @@ src/engine/               确定性引擎
 
 - V0.1 只读、只判断：不写 CRM/财务/邮箱，不发邮件，不生成对外报价/投标文件；schedule 工具只在用户明确要求时创建或修改定时任务。
 - 通用 `read`/`glob`/`grep` 由 preset 的 `deals-tools` 守卫限制在当前会话工作区内；写工具调用会被拒绝。`deals_*` 的 `dataDir` 另有工作区校验。
-- 唯一写动作是 `deals_snapshot` 写入数据目录下的 `快照/YYYY-MM-DD.json`。
+- AI/LLM 工具的唯一写动作是 `deals_snapshot` 写入数据目录下的 `快照/YYYY-MM-DD.json`；另有老板在后台工作室显式点击触发的 owner-only Host POST（`/deals-butler/archetype-override`、`/reset`）写 `<dataDir>/定制叠加/archetypes/`，AI 工具不能调用。
 - 数字由 `src/engine/` 里的代码用整数分/基点计算；模型只调用与解释。
 - 原始风险证据必须能在 `来源文件` 中校验到原文摘录；校验不过就只能标「待核实」。
 - 当前数据入口是 CSV、同名 `.xlsx`（受限，见数据合同支持矩阵）、JSON、Markdown，以及 `原始资料/L1/` 的本地只读导出；邮箱/飞书连接器等仍是后续 backlog。

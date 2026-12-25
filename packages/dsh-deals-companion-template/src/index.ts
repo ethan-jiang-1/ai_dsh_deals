@@ -313,13 +313,21 @@ function companionTradeEpcKernel(
       uncertainUpperBoundOnly: false,
     },
     breakdown: [
-      { key: 'bomExVat', label: '设备采购（不含税）', amountCents: bomPart.exVat, shareBps: rev.exVat > 0n ? mulDivRound(bomPart.exVat, 10000n, rev.exVat) : null, tone: 'neutral' },
-      { key: 'logisticsExVat', label: '物流安装（不含税）', amountCents: logPart.exVat, shareBps: rev.exVat > 0n ? mulDivRound(logPart.exVat, 10000n, rev.exVat) : null, tone: 'neutral' },
-      { key: 'surcharge', label: '增值税附加', amountCents: surcharge, shareBps: rev.exVat > 0n ? mulDivRound(surcharge, 10000n, rev.exVat) : null, tone: 'warn' },
-      { key: 'financing', label: '垫资资金成本', amountCents: financing, shareBps: rev.exVat > 0n ? mulDivRound(financing, 10000n, rev.exVat) : null, tone: 'warn' },
-      { key: 'rebate', label: '已锁返点抵减', amountCents: -rebate, shareBps: rev.exVat > 0n ? mulDivRound(-rebate, 10000n, rev.exVat) : null, tone: 'success' },
+      { key: 'bomCost', amountCents: bomPart.exVat, shareBps: rev.exVat > 0n ? mulDivRound(bomPart.exVat, 10000n, rev.exVat) : null, tone: 'brand' },
+      { key: 'logisticsCost', amountCents: logPart.exVat, shareBps: rev.exVat > 0n ? mulDivRound(logPart.exVat, 10000n, rev.exVat) : null, tone: 'neutral' },
+      { key: 'financingCost', amountCents: financing, shareBps: rev.exVat > 0n ? mulDivRound(financing, 10000n, rev.exVat) : null, tone: 'warn' },
+      { key: 'taxSurcharge', amountCents: surcharge, shareBps: rev.exVat > 0n ? mulDivRound(surcharge, 10000n, rev.exVat) : null, tone: 'neutral' },
+      ...(rawRebate > 0n
+        ? [{
+            key: 'vendorRebate',
+            amountCents: -rebate,
+            shareBps: rev.exVat > 0n ? mulDivRound(-rebate, 10000n, rev.exVat) : null,
+            tone: rebateLocked ? 'success' : 'warn',
+            locked: rebateLocked,
+          }]
+        : []),
       ...adjItems,
-      { key: 'netProfit', label: '真实净利', amountCents: netProfit, shareBps: netMarginBps, tone: netProfit >= 0n ? 'success' : 'danger' },
+      { key: 'netProfit', amountCents: netProfit, shareBps: netMarginBps, tone: netProfit >= 0n ? 'success' : 'danger' },
     ],
     cashflow,
     clauses,

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -319,8 +319,55 @@ test('Wave 2: buildArchetypeProjection emits pitfalls, workflowSlots, bounded bo
         assert.ok(bytes <= 512, `${wf.id}:${stepId} role summary exceeded 512B (${bytes}B)`)
         const joined = `${sum.duty} ${sum.checks.join(' ')} ${sum.bans.join(' ')}`
         assert.doesNotMatch(joined, /structured_output|roles\/[a-z0-9._-]+\.md|rebateLockEvidenceFound|scopeLockEvidenceFound/, `${wf.id}:${stepId} leaked technical identifiers`)
+        assert.doesNotMatch(
+          joined,
+          /`|\[\]|\{|\}|→|\b[a-z][a-z0-9_-]*\b|\b[a-z]+(?:[A-Z][A-Za-z0-9]*)+\b|\b[A-Za-z]+_[A-Za-z0-9_]+\b/,
+          `${wf.id}:${stepId} leaked a technical identifier into the boss-plain summary`,
+        )
       }
     }
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-346: role summaries keep the JSON-serialized 512-byte budget with NUL and lone surrogates', async () => {
+  const dataDir = makeTempDataDir()
+  const registry = createArchetypeRegistry()
+  try {
+    const workflow = JSON.parse(readFileSync(
+      join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'archetypes', '02-trade-epc', 'workflows', 'trade-compliance-cashflow-audit', 'workflow.json'),
+      'utf8',
+    ))
+    const dirtyRoleMarkdown = `## 职责\n${'核查'.repeat(10)}${'\u0000'.repeat(120)}${'\uD800'.repeat(40)}\n## 必核\n核查\u0000内容\n## 禁令\n禁止心算。`
+    const dispose = registry.register({
+      id: 'dirty-role-markdown',
+      workflows: [{
+        id: 'wf-dirty-role-markdown',
+        title: '脏角色摘要',
+        stage: 'analyze-review',
+        executor: 'dsh-workflow',
+        summary: '测试脏角色摘要',
+        needsPresetAuth: false,
+        readonlyGuarantee: '只读',
+        inputContract: '{}',
+        outputContract: '{}',
+        steps: [],
+        applicableArchetypes: ['trade-epc'],
+        origin: 'company-config',
+        v2: workflow,
+        roleMarkdownById: { 'evidence-collect': dirtyRoleMarkdown },
+      }],
+    })
+    const proj = await buildArchetypeProjection(dataDir, { registry })
+    const wf = proj.workflows.find((w) => w.id === 'wf-dirty-role-markdown')
+    const sum = wf?.roleSummaryByStepId?.['evidence-collect']
+    assert.ok(sum, 'dirty role markdown must still produce a bounded boss-plain summary')
+    const serialized = JSON.stringify(sum)
+    assert.ok(Buffer.byteLength(serialized, 'utf8') <= 512, `role summary exceeded 512B (${Buffer.byteLength(serialized, 'utf8')}B)`)
+    assert.doesNotMatch(serialized, /\\u0000|\\ud800/i, 'control characters / lone surrogates must not inflate JSON escapes')
+    assert.doesNotMatch(serialized, /[\u0000-\u001f]/)
+    dispose()
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
   }

@@ -484,7 +484,7 @@ export function createReadBoundaryGuard(
       ...(rolePolicy ? { roleAllowedTools: rolePolicy.allowedTools } : {}),
     })
     if (decision !== null) return decision
-    if (rolePolicy && rolePolicy.allowedEvidenceScopes.length > 0 && (execName === 'deals_scan' || execName === 'deals_health')) {
+    if (rolePolicy && (execName === 'deals_scan' || execName === 'deals_health')) {
       return `只读边界：子角色 ${rolePolicy.roleId} 受目录范围限制，禁止调用跨目录工具 ${execName}。`
     }
     if (!READ_TOOLS.has(execName) && !SEARCH_TOOLS.has(execName)) return undefined
@@ -499,7 +499,7 @@ export function createReadBoundaryGuard(
     }
     const baseDeny = validateReadOrSearchArgs(workspace, execName, exec.arguments)
     if (baseDeny) return baseDeny
-    if (rolePolicy && rolePolicy.allowedEvidenceScopes.length > 0) {
+    if (rolePolicy) {
       const rec = asRawRecord(exec.arguments)
       const candidates: string[] = []
       if (READ_TOOLS.has(execName)) {
@@ -1277,7 +1277,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
     },
   }))
 
-  register(readTool<RenderArchetypesValue & { readonly ok: true; readonly dataDir: string }>({
+  register(readTool<RenderArchetypesValue & { readonly ok: boolean; readonly dataDir: string }>({
     name: 'deals_archetypes',
     description: '只读查询生意管家 6+1 类显性商业形态蓝图（默认与公司叠加阈值、声明式加减项、条款规则、澄清卡与轻工作流/多角色工作流挂点），支持预演多角色工作流，或对定制生产 OEM 单据执行零模型确定性 MOQ 提货压力扫盘（40%/70%/100%/130%）。',
     allowed: ['dataDir', 'action', 'archetypeId', 'milestoneMfg', 'workflowId', 'dealInput'],
@@ -1306,6 +1306,15 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
         const wf = loaded.workflows.find((item) => item.id === wfId)
         if (!wf) throw new Error(`未找到工作流 ${wfId}`)
+        if (wf.disabledByOverride === true || wf.workflowOverridesApplied?.enabled === false) {
+          return {
+            ok: false,
+            dataDir: root,
+            action,
+            status: 'blocked',
+            error: `工作流 ${wfId} 已被公司叠加配置停用`,
+          }
+        }
         if (action === 'workflow') {
           return {
             ok: true,
@@ -1440,13 +1449,23 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       additionalProperties: false,
     },
     render: renderWorkflowAudit,
-    presentationMeta: (args, value) => buildWorkflowAuditMeta(
-      args,
-      value,
-      (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
-      defaultDir,
-      getRegistryDigest(),
-    ),
+    presentationMeta: (args, value) => {
+      const meta = buildWorkflowAuditMeta(
+        args,
+        value,
+        (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
+        defaultDir,
+        getRegistryDigest(),
+      )
+      // BUG-400: failed audit results carry `error` on the tool value, but the
+      // workflow meta builder does not project it. Keep the failure reason so
+      // the dealsAudit dossier is not an empty card.
+      const rawError = (value as { readonly error?: unknown } | null)?.error
+      if (typeof rawError === 'string' && rawError.trim() !== '' && typeof meta.error !== 'string') {
+        meta.error = rawError.trim().slice(0, 300)
+      }
+      return meta
+    },
     concurrencySafe: true,
     run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
@@ -1484,6 +1503,9 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         }, root, args)
       }
       if (mode === 'dry-run') {
+        const v2StepTitleEn = new Map(
+          (wf.v2.steps ?? []).map((step) => [step.stepId, typeof step.titleEn === 'string' ? step.titleEn : ''] as const),
+        )
         const dryRun = dryRunMultiRoleWorkflow(wf.v2, args.dealInput ?? {}, {
           sourceFiles: listWorkspaceSourceFiles(root),
           humanApproved: args.humanApproved === true,
@@ -1504,6 +1526,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
             stepId: s.stepId,
             roleId: s.roleId,
             titleZh: s.titleZh,
+            ...(v2StepTitleEn.get(s.stepId) ? { titleEn: v2StepTitleEn.get(s.stepId) } : {}),
             kind: s.kind,
             wave: s.wave,
             status: s.willRun ? 'completed' : 'skipped',

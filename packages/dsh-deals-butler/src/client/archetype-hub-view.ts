@@ -77,10 +77,10 @@ const ARCH_CLAUSES_EN_SUMMARY: Readonly<Record<string, string>> = Object.freeze(
   'fixed.warranty': 'Cap free warranty to standard period',
   'fixed.terms': 'Shorten collection and funding days',
   'fixed.price': 'Raise quote to reach target margin',
-  'trade.rebateLock': 'Require stamped written vendor rebate letter',
-  'trade.backToBack': 'Align customer and supplier payment dates',
-  'trade.arrivalAccept': 'Tie payment to arrival rather than final sign-off',
-  'trade.cashCap': 'Stay within peak cash advance cap',
+  'trade.lockRebate': 'Lock vendor rebate in writing before counting it toward margin',
+  'trade.backToBackTerms': 'Align supplier payment terms with customer collections or cap funding',
+  'trade.arrivalAcceptance': 'Collect main payment on delivery acceptance; keep retention separate from final sign-off',
+  'trade.priceFloor': 'Reprice toward the target net margin',
   'saas.lockMultiYear': 'Lock non-cancellable multi-year term',
   'saas.onboardingFee': 'Charge upfront fee covering launch cost',
   'saas.annualPrepay': 'Switch to annual prepay to remove funding gap',
@@ -92,9 +92,9 @@ const ARCH_CLAUSES_EN_SUMMARY: Readonly<Record<string, string>> = Object.freeze(
   'mfg.bindMoqUnreachable': 'Reprice tooling or unit cost above break-even',
   'mfg.nreUpfront': 'Collect upfront share of tooling and R&D cost',
   'mfg.yieldStandard': 'Agree on yield sampling and scrap sharing',
-  'comp.splitContracts': 'Separate unlocked sub-packages into independent terms',
-  'comp.noCrossSubsidy': 'Forbid hiding low-margin scope inside high-margin items',
-  'comp.slaBoundary': 'Exclude free custom work from annual support',
+  'composite.masterSubContract': 'Bind master/sub contracts so unlocked sub-packages cannot be dropped',
+  'composite.separateMilestones': 'Settle hardware and delivery milestones independently',
+  'composite.slaBoundary': 'Exclude free custom work from annual support',
   'general.fundingCap': 'Cap maximum upfront cash exposure',
   'general.reconciliationBasis': 'Define one auditable settlement metric',
   'general.stopLossExit': 'Include stop-loss exit clause',
@@ -539,7 +539,8 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
         const json = (await res.json().catch(() => null)) as { readonly ok?: boolean; readonly message?: string; readonly archetypes?: unknown; readonly ledgerSignature?: string } | null
         const isCurrent = requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId
         if (!res.ok || !json?.ok) {
-          if (isCurrent) setPersistState({ busy: false, kind: 'error', message: json?.message ?? t('studioSaveErr') })
+          // Server messages are Chinese-only; EN mode must never leak CJK.
+          if (isCurrent) setPersistState({ busy: false, kind: 'error', message: isEn ? t('studioSaveErr') : (json?.message ?? t('studioSaveErr')) })
           return
         }
         if (isCurrent) clearDraftFor(targetArchId)
@@ -572,14 +573,18 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
         const json = (await res.json().catch(() => null)) as { readonly ok?: boolean; readonly message?: string; readonly archetypes?: unknown; readonly ledgerSignature?: string } | null
         const isCurrent = requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId
         if (!res.ok || !json?.ok) {
-          if (isCurrent) setPersistState({ busy: false, kind: 'error', message: json?.message ?? t('studioSaveErr') })
+          if (isCurrent) setPersistState({ busy: false, kind: 'error', message: isEn ? t('studioSaveErr') : (json?.message ?? t('studioSaveErr')) })
           return
         }
         clearDraftFor(targetArchId)
         if (json.archetypes && typeof onArchetypesUpdated === 'function') {
           onArchetypesUpdated(json.archetypes, json.ledgerSignature)
         }
-        if (isCurrent) setPersistState({ busy: false, kind: 'reset', message: mode === 'reset' ? t('studioResetOk') : (json.message ?? t('studioSavedOk')) })
+        if (isCurrent) setPersistState({
+          busy: false,
+          kind: 'reset',
+          message: mode === 'reset' ? t('studioResetOk') : (isEn ? t('studioSavedOk') : (json.message ?? t('studioSavedOk'))),
+        })
       } catch {
         if (requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId) {
           setPersistState({ busy: false, kind: 'error', message: t('studioSaveErr') })

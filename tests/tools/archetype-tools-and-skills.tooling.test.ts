@@ -485,3 +485,71 @@ test('Audit P1-3/P1-4: renderArchetypes handles >MAX_SAFE_INTEGER stress values 
     rmSync(tempRoot, { recursive: true, force: true })
   }
 })
+
+test('BUG-393: archetype SKILL.md prose follows live Layer 1 thresholds instead of hardcoding conflicting numbers', async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'deals-skill-threshold-'))
+  const tmOvr = join(tempRoot, '定制叠加', 'archetypes', '04-time-material')
+  mkdirSync(tmOvr, { recursive: true })
+  const ac = new AbortController()
+  try {
+    writeFileSync(
+      join(tmOvr, 'economics.override.json'),
+      JSON.stringify({ archetypeId: 'time-material', thresholds: { billingAlertDays: 120 } }),
+    )
+    const provider = createArchetypeSkillProvider({ dataDir: tempRoot, signal: ac.signal })
+    const candidates = await provider.list({ cwd: WORKSPACE })
+    const tmDef = await provider.get(candidates.find((c) => c.name === 'archetype-time-material')!, { cwd: WORKSPACE })
+    assert.ok(tmDef)
+    assert.match(tmDef.content, /billingAlertDays=120/)
+    assert.equal(tmDef.content.includes('> 60 天'), false, 'static threshold prose must not conflict with the live Layer 1 appendix')
+
+    const fdDef = await provider.get(candidates.find((c) => c.name === 'archetype-fixed-delivery')!, { cwd: WORKSPACE })
+    assert.ok(fdDef)
+    assert.equal(fdDef.content.includes('≥15%'), false, 'fixed-delivery skill must not hardcode a threshold number that can drift')
+  } finally {
+    ac.abort()
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
+})
+
+async function waitForCondition(predicate: () => boolean, timeoutMs = 5000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (predicate()) return true
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  return predicate()
+}
+
+test('BUG-347: ArchetypeSkillProvider watches 规则.json and a later-created overlay directory', async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'deals-skill-watch-rules-'))
+  const ac = new AbortController()
+  let invalidations = 0
+  try {
+    const provider = createArchetypeSkillProvider({
+      dataDir: tempRoot,
+      signal: ac.signal,
+      invalidate: () => { invalidations += 1 },
+    })
+    await provider.list({ cwd: WORKSPACE })
+
+    writeFileSync(join(tempRoot, '规则.json'), JSON.stringify({ quote: { floorMarginBps: 1500 } }))
+    assert.equal(await waitForCondition(() => invalidations > 0), true, '规则.json change must invalidate without another list/get')
+    const afterRules = invalidations
+
+    const tradeDir = join(tempRoot, '定制叠加', 'archetypes', '02-trade-epc')
+    mkdirSync(tradeDir, { recursive: true })
+    writeFileSync(
+      join(tradeDir, 'economics.override.json'),
+      JSON.stringify({ archetypeId: 'trade-epc', thresholds: { floorNetMarginBps: 850 } }),
+    )
+    assert.equal(await waitForCondition(() => invalidations > afterRules), true, 'overlay directory created after the first list must still be watched')
+    const afterOverlay = invalidations
+
+    writeFileSync(join(tempRoot, '规则.json'), JSON.stringify({ quote: { floorMarginBps: 1600 } }))
+    assert.equal(await waitForCondition(() => invalidations > afterOverlay), true, '规则.json must stay watched after the overlay dir exists')
+  } finally {
+    ac.abort()
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
+})

@@ -10,7 +10,7 @@ import {
   resetArchetypeOverride,
   saveArchetypeOverride,
 } from '../../packages/dsh-deals-butler/src/engine/archetype-override-store.ts'
-import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -351,6 +351,55 @@ test('Wave 5 review P1-3/P2-8/P2-9/P2-10: surgical merge preserves Layer-1 field
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
     rmSync(outsideDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-358: projection overrideHistory ignores a symlinked slug just like the store history read', async () => {
+  const dataDir = makeTempDataDir()
+  const outsideDir = mkdtempSync(join(tmpdir(), 'deals-ov-symlink-history-'))
+  try {
+    writeFileSync(
+      join(outsideDir, 'economics.override.json'),
+      JSON.stringify({ archetypeId: 'trade-epc', thresholds: { floorNetMarginBps: 900 } }),
+    )
+    const slugParent = join(dataDir, '定制叠加', 'archetypes')
+    mkdirSync(slugParent, { recursive: true })
+    symlinkSync(outsideDir, join(slugParent, '02-trade-epc'))
+
+    const proj = await buildArchetypeProjection(dataDir)
+    const item = proj.blueprints.find((b) => b.id === 'trade-epc')!
+    const storeHistory = (await getArchetypeOverrideHistory(dataDir))['trade-epc']!
+    assert.equal(storeHistory.hasOverrides, false, 'store must reject the symlinked slug')
+    assert.equal(item.overrideHistory!.hasOverrides, storeHistory.hasOverrides, 'projection and store must agree on override history')
+    assert.equal(item.overrideHistory!.hasOverrides, false)
+    assert.ok(proj.warnings.some((w) => w.includes('符号链接')), 'loader must warn about the rejected symlink')
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+    rmSync(outsideDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-394: Layer1 workflows.override attach enforces the same applicability rule as Studio save', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'deals-ov-attach-applicable-'))
+  try {
+    const ovDir = join(dataDir, '定制叠加', 'archetypes', '06b-general-fallback')
+    mkdirSync(ovDir, { recursive: true })
+    writeFileSync(
+      join(ovDir, 'workflows.override.json'),
+      JSON.stringify({ archetypeId: 'general-fallback', attach: ['wf-fixed-delivery-sow-audit'] }),
+    )
+    const loaded = await loadArchetypeBlueprints(dataDir)
+    const bp = loaded.blueprints.find((b) => b.id === 'general-fallback')!
+    assert.equal(bp.attachedWorkflowIds.includes('wf-fixed-delivery-sow-audit'), false, 'inapplicable Layer1 attach must be rejected')
+    assert.ok(loaded.warnings.some((w) => w.includes('不适用')), `loader must explain the rejected attach: ${loaded.warnings.join(' | ')}`)
+
+    const saved = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'general-fallback',
+      workflows: { attach: ['wf-fixed-delivery-sow-audit'] },
+    })
+    assert.equal(saved.ok, false, 'Studio save rejects the same payload')
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
   }
 })
 

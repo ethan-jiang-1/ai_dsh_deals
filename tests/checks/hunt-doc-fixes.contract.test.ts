@@ -65,3 +65,71 @@ test('BUG-050 ARCHITECTURE names the real compaction config keys', () => {
   assert.match(arch, /tailChars/)
   assert.doesNotMatch(arch, /head 4096、tail 1024/)
 })
+
+test('BUG-351 the verification maps match the live gate-negative and explicit-any counts', () => {
+  const featureMap = read('docs/verification/FEATURE-MAP.md')
+  assert.match(featureMap, /49 条变异负控/)
+  assert.doesNotMatch(featureMap, /34 条变异负控/)
+  const ruleMap = read('docs/verification/RULE-ENFORCER-MAP.md')
+  assert.match(ruleMap, /\*\*1,122\*\*/)
+  assert.doesNotMatch(ruleMap, /1,123/)
+})
+
+test('BUG-355 current docs describe the owner-only 定制叠加 save channel alongside the snapshot write', () => {
+  const files = [
+    'packages/dsh-deals-butler/README.md',
+    'README.md',
+    'docs/design/ARCHITECTURE.md',
+    'docs/design/DATA-CONTRACT.md',
+    'docs/product/PRODUCT.md',
+  ]
+  for (const file of files) {
+    const text = read(file)
+    assert.match(text, /定制叠加/, `${file} must mention the 定制叠加 save channel`)
+    assert.match(text, /owner-only|后台工作室/, `${file} must scope the save channel to the owner-only studio path`)
+    assert.doesNotMatch(text, /^- 唯一写动作是 `deals_snapshot`/m, `${file} still denies the owner-only save channel`)
+    assert.doesNotMatch(text, /本地文件只写周快照/, `${file} still says local files are snapshot-only`)
+    assert.doesNotMatch(text, /(?<!工具)唯一写入是 `<dataDir>\/快照\/`/, `${file} still says the snapshot is the only write`)
+    assert.doesNotMatch(text, /`deals_snapshot` 是唯一写入工具/, `${file} still says deals_snapshot is the only writing tool`)
+  }
+})
+
+test('BUG-362 docs use the live 生意模型与口径 tab label', () => {
+  const checklist = read('docs/verification/ARCHETYPE-WALKTHROUGH-CHECKLIST.md')
+  assert.match(checklist, /生意模型与口径/)
+  assert.doesNotMatch(checklist, /6\+1 生意类型/)
+  const arch = read('docs/design/ARCHITECTURE.md')
+  assert.match(arch, /生意模型与口径/)
+  assert.doesNotMatch(arch, /业务规则口径/)
+})
+
+test('BUG-369 the note and source comment state the real DSH subagentCatalog delivery semantics', () => {
+  const note = read('notes/implemented/architecture/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md')
+  assert.match(note, /本地 `spawn` provider/)
+  assert.match(note, /external provider/)
+  assert.doesNotMatch(note, /`delivery: 'caller'` 不写入该表/)
+  const source = read('packages/dsh-deals-butler/src/engine/workflow-audit-core.ts')
+  assert.match(source, /Local `spawn` activations write the catalog/)
+  assert.match(source, /external-provider caller/)
+  assert.doesNotMatch(source, /`delivery: 'caller'` activations do not append/)
+})
+
+test('BUG-390 MAP default workflow column lists every workflows.json slot for all 7 archetypes', () => {
+  const map = read('packages/dsh-deals-butler/archetypes/MAP.md')
+  const slugs = [
+    '01-fixed-delivery',
+    '02-trade-epc',
+    '03-recurring-saas',
+    '04-time-material',
+    '05-milestone-mfg',
+    '06a-composite',
+    '06b-general-fallback',
+  ]
+  for (const slug of slugs) {
+    const slots = JSON.parse(read(`packages/dsh-deals-butler/archetypes/${slug}/workflows.json`)) as { slots: Record<string, string[]> }
+    const row = map.split('\n').find((line) => line.includes(`\`${slug}/\``)) ?? ''
+    for (const workflowId of Object.values(slots.slots).flat()) {
+      assert.ok(row.includes(workflowId), `${slug} MAP default workflow column missing ${workflowId}`)
+    }
+  }
+})

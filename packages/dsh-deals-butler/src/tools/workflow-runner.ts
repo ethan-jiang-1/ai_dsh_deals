@@ -44,8 +44,6 @@ import {
 import { evaluatePredicate } from '../engine/deal-economics-core.ts'
 
 export const MAX_WORKFLOW_AUDIT_META_BYTES = 16_384
-const MAX_SOURCE_SCAN_DEPTH = 4
-const MAX_SOURCE_SCAN_FILES = 400
 const MAX_META_ROLES = 6
 const MAX_META_CHIPS = 12
 const MAX_META_EXCERPT = 160
@@ -220,8 +218,7 @@ export function listWorkspaceSourceFiles(dataDir: string): string[] {
     return []
   }
   const out: string[] = []
-  const walk = (absDir: string, depth: number) => {
-    if (depth > MAX_SOURCE_SCAN_DEPTH || out.length >= MAX_SOURCE_SCAN_FILES) return
+  const walk = (absDir: string) => {
     let entries: string[]
     try {
       entries = readdirSync(absDir).sort()
@@ -229,7 +226,6 @@ export function listWorkspaceSourceFiles(dataDir: string): string[] {
       return
     }
     for (const name of entries) {
-      if (out.length >= MAX_SOURCE_SCAN_FILES) break
       if (name.startsWith('.') || name === '定制叠加' || name === '快照') continue
       const absPath = join(absDir, name)
       let lst
@@ -247,14 +243,14 @@ export function listWorkspaceSourceFiles(dataDir: string): string[] {
       }
       if (!isPathInside(realRoot, realEntry)) continue
       if (lst.isDirectory()) {
-        walk(realEntry, depth + 1)
+        walk(realEntry)
       } else if (lst.isFile()) {
         const rel = relative(realRoot, realEntry).split(sep).join('/')
         if (rel) out.push(rel)
       }
     }
   }
-  walk(realRoot, 0)
+  walk(realRoot)
   return out
 }
 
@@ -283,7 +279,7 @@ export function buildRoleTaskPrompt(
     sections.push(
       '',
       '## 当前允许范围内可读文件清单（只读参考）',
-      ...shown.map((f) => `- ${f}`),
+      ...shown.map((f) => `- ${JSON.stringify(f.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' '))}`),
       ...(scopedFiles.length > shown.length ? [`- …（共 ${scopedFiles.length} 个文件，可用 glob/grep 精确查找）`] : []),
     )
   }
@@ -464,6 +460,7 @@ export async function runMultiRoleWorkflow(options: {
   const evidenceChips: VerifiedChip[] = []
   const chipIds = new Set<string>()
   const blueprintById = new Map<DealArchetypeId, DealArchetypeBlueprintRecord>(blueprints.map((b) => [b.id, b]))
+  let totalActivationsStarted = 0
 
   if (workflow.humanApprovalGate?.requiredBeforeStart === true && !humanApproved) {
     return {
@@ -529,20 +526,27 @@ export async function runMultiRoleWorkflow(options: {
   const runCustomer = typeof dealObj?.customer === 'string' ? dealObj.customer : undefined
 
   const runLlmStep = async (step: WorkflowStepSpec, waveIndex: number): Promise<WorkflowStepExecutionRecord> => {
-    const maxRetries = Math.min(MAX_WORKFLOW_RETRIES, Math.max(0, step.exitGate.maxRetries ?? 0))
+    const stepMaxRetries = Math.min(MAX_WORKFLOW_RETRIES, Math.max(0, step.exitGate.maxRetries ?? 0))
+    const workflowMaxRetries = Math.min(
+      MAX_WORKFLOW_RETRIES,
+      Math.max(0, workflow.limits.maxRetriesPerStep ?? MAX_WORKFLOW_RETRIES),
+    )
+    const maxRetries = Math.min(stepMaxRetries, workflowMaxRetries)
+    const gateStep = maxRetries === stepMaxRetries
+      ? step
+      : { ...step, exitGate: { ...step.exitGate, maxRetries } }
     const inputSlice = buildStepInputSlice(step, dealInput, stepOutputs)
     const roleMarkdown = Object.hasOwn(roleMarkdownById, step.stepId)
       ? roleMarkdownById[step.stepId]
       : (Object.hasOwn(roleMarkdownById, step.roleId) ? roleMarkdownById[step.roleId] : '')
     const allowedTools = computeEffectiveAllowedTools(step)
     const allowedEvidenceScopes = step.allowedEvidenceScopes ?? ['原始资料/', '报价/']
-    const scopedFiles = sourceFiles.filter((file) => (
-      allowedEvidenceScopes.length === 0
-      || allowedEvidenceScopes.some((sc) => {
+    const scopedFiles = allowedEvidenceScopes.length === 0
+      ? []
+      : sourceFiles.filter((file) => allowedEvidenceScopes.some((sc) => {
         const norm = sc.replace(/\\/g, '/').replace(/\/+$/g, '')
         return norm !== '' && (file === norm || file.startsWith(`${norm}/`))
-      })
-    ))
+      }))
     let retryDiffs: string[] = []
     let lastSubagentName = ''
     let lastExitAction = 'pass'
@@ -561,6 +565,23 @@ export async function runMultiRoleWorkflow(options: {
           attempts: attempt,
         }
       }
+      if (totalActivationsStarted >= workflow.limits.maxTotalAgents) {
+        // BUG-334: enforce the declared total activation budget at runtime too.
+        hasDegraded = true
+        return {
+          stepId: step.stepId,
+          roleId: step.roleId,
+          titleZh: step.titleZh,
+          titleEn: step.titleEn,
+          allowedEvidenceScopes: step.allowedEvidenceScopes,
+          kind: step.kind,
+          wave: waveIndex,
+          status: 'error',
+          attempts: attempt,
+          note: '总 agent 激活预算已耗尽（limits.maxTotalAgents）',
+        }
+      }
+      totalActivationsStarted += 1
       const childId = randomUUID()
       const name = mintSubagentName(step.roleId, attempt)
       lastSubagentName = name
@@ -644,8 +665,12 @@ export async function runMultiRoleWorkflow(options: {
           }
         }
         const structured = childResult.structured
-        const verifier = await preVerifyStepEvidence(dataDir, structured, evidenceChips, chipIds)
-        const receipt = evaluateExitGate(step, structured, {
+        // Evidence chips from a rejected attempt must not consume the shared 12-chip
+        // budget; only the accepted (final) attempt is committed to the result.
+        const attemptChips: VerifiedChip[] = []
+        const attemptChipIds = new Set<string>()
+        const verifier = await preVerifyStepEvidence(dataDir, structured, attemptChips, attemptChipIds)
+        const receipt = evaluateExitGate(gateStep, structured, {
           attempt,
           dealInput,
           evidenceVerifier: verifier,
@@ -655,6 +680,12 @@ export async function runMultiRoleWorkflow(options: {
         if (receipt.action === 'retry' && attempt < maxRetries) {
           retryDiffs = [...receipt.failureDiffs]
           continue
+        }
+        for (const chip of attemptChips) {
+          if (chipIds.has(chip.evidenceId)) continue
+          if (evidenceChips.length >= MAX_META_CHIPS) break
+          chipIds.add(chip.evidenceId)
+          evidenceChips.push(chip)
         }
         stepOutputs[step.stepId] = structured
         if (receipt.action === 'block') {
@@ -924,13 +955,34 @@ export async function runMultiRoleWorkflow(options: {
       try {
         const cap = subagents.capacityOf(parentAgent)
         const avail = cap.limit - cap.running
-        if (Number.isFinite(avail) && avail >= 1) maxConcurrency = Math.min(maxConcurrency, avail)
+        if (Number.isFinite(avail)) maxConcurrency = Math.min(maxConcurrency, Math.max(0, avail))
       } catch {
         // Keep workflow limit when capacityOf is unavailable on mock parent agents.
       }
     }
 
-    for (let i = 0; i < llmSteps.length; i += maxConcurrency) {
+    if (llmSteps.length > 0 && maxConcurrency <= 0) {
+      // BUG-338: zero free slots is "capacity full", not "capacity unknown".
+      // Do not call startActivation when the pool would immediately reject it.
+      hasDegraded = true
+      for (const step of llmSteps) {
+        stepStatuses[step.stepId] = 'error'
+        stepRecords.push({
+          stepId: step.stepId,
+          roleId: step.roleId,
+          titleZh: step.titleZh,
+          titleEn: step.titleEn,
+          allowedEvidenceScopes: step.allowedEvidenceScopes,
+          kind: step.kind,
+          wave: wIdx,
+          status: 'error',
+          attempts: 0,
+          note: '容量不足：subagent 并发池当前无可用槽位，本波未派出子角色。',
+        })
+      }
+    }
+
+    for (let i = 0; i < llmSteps.length && maxConcurrency > 0; i += maxConcurrency) {
       const batch = llmSteps.slice(i, i + maxConcurrency)
       const records = await Promise.all(batch.map((step) => runLlmStep(step, wIdx)))
       for (const rec of records) stepStatuses[rec.stepId] = rec.status
@@ -1131,7 +1183,7 @@ export function isEvidencePathAllowedByScopes(
   dataDir: string,
   allowedScopes: readonly string[],
 ): boolean {
-  if (allowedScopes.length === 0) return true
+  if (allowedScopes.length === 0) return false
   const realTarget = resolveNearestRealPath(targetAbsPath)
   const realDataDir = resolveNearestRealPath(dataDir)
   if (!isPathInside(realDataDir, realTarget)) return false
@@ -1186,7 +1238,10 @@ export function buildWorkflowAuditMeta(
     }
   }
 
-  let stepsV2 = rawSteps.slice(0, MAX_META_ROLES).map((raw) => {
+  const stepsForMeta = rawSteps.length <= MAX_META_ROLES
+    ? rawSteps
+    : [...rawSteps.slice(0, MAX_META_ROLES - 1), rawSteps[rawSteps.length - 1]]
+  let stepsV2 = stepsForMeta.map((raw) => {
     const s = isPlainRecord(raw) ? raw : {}
     const stepId = sanitizeShortLabel(String(s.stepId ?? ''), 48)
     const stepReceipts = receiptsByStep.get(String(s.stepId ?? '')) ?? []

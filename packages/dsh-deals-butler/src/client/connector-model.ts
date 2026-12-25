@@ -79,7 +79,7 @@ export const WORKFLOW_BOSS_BANNED_JARGON: readonly string[] = Object.freeze(Arra
 
 export const CONFIG_HUB_PANEL_ID = 'deals-config-hub'
 export type ConfigHubTab = 'sources' | 'lineage' | 'rules' | 'advanced'
-export type ConnectorPhase = 'uninstalled' | 'disconnected' | 'connecting' | 'connected' | 'expired'
+export type ConnectorPhase = 'uninstalled' | 'disconnected' | 'connecting' | 'connected' | 'expired' | 'failed'
 export type ConfigPerspective = 'ai' | 'it'
 export type ConfigTab = 'systems' | 'mapping' | 'conflicts' | 'firewall'
 export type OverlayView = 'none' | 'common-intake' | 'config-bay'
@@ -114,6 +114,8 @@ export interface CustomMcpItem {
   inherited?: boolean
   phase: ConnectorPhase
   enabledForTurn: boolean
+  /** DSH `state: 'failed'` reason; kept so the UI can show why a server did not start. */
+  error?: string
   tools: Array<{ name: string; description: string }>
 }
 
@@ -233,6 +235,7 @@ interface RemoteServerRowLike {
   readonly transport?: unknown
   readonly url?: unknown
   readonly state?: unknown
+  readonly error?: unknown
   readonly enabled?: unknown
   readonly inherited?: unknown
   readonly raw?: UnknownRecord
@@ -760,25 +763,32 @@ export function extractRealDryRunRows(snapshot: HostSnapshotLike | null | undefi
     : []
   if (items.length > 0) {
     return items.slice(0, 3).map((item) => {
-      const cents = typeof item?.outstandingCents === 'number' && Number.isSafeInteger(item.outstandingCents)
-        ? BigInt(item.outstandingCents)
-        : 0n
-      const neg = cents < 0n
-      const abs = neg ? -cents : cents
-      const yuan = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-      const fen = abs % 100n
-      const sign = neg && abs > 0n ? '-' : ''
-      const formatted = fen === 0n ? `${sign}¥${yuan}` : `${sign}¥${yuan}.${fen.toString().padStart(2, '0')}`
+      const rawCents = item?.outstandingCents
+      const cents: bigint | null = typeof rawCents === 'number' && Number.isSafeInteger(rawCents)
+        ? BigInt(rawCents)
+        : null
+      let formatted = '待核实'
+      if (cents !== null) {
+        const neg = cents < 0n
+        const abs = neg ? -cents : cents
+        const yuan = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+        const fen = abs % 100n
+        const sign = neg && abs > 0n ? '-' : ''
+        formatted = fen === 0n ? `${sign}¥${yuan}` : `${sign}¥${yuan}.${fen.toString().padStart(2, '0')}`
+      }
+      const overdueNote = item?.overdue
+        ? (typeof item?.overdueDays === 'number' && Number.isFinite(item.overdueDays)
+          ? `逾期 ${item.overdueDays} 天`
+          : '逾期（天数待核实）')
+        : '正常账期'
       return {
         contractId: String(item?.contractId ?? '—'),
         customer: String(item?.customer ?? '—'),
         dueDate: String(item?.dueDate ?? '—'),
         outstandingYuan: formatted,
-        note: item?.overdue
-          ? (typeof item?.overdueDays === 'number' && Number.isFinite(item.overdueDays)
-            ? `逾期 ${item.overdueDays} 天`
-            : '逾期（天数待核实）')
-          : '正常账期',
+        note: cents === null
+          ? (item?.overdue ? `${overdueNote} · 金额待核实` : '金额待核实')
+          : overdueNote,
       }
     })
   }
@@ -975,6 +985,19 @@ function isActiveCustomSource(c: CustomMcpItem): boolean {
   return c.phase === 'connected'
 }
 
+/** Canonical, key-order-independent identity for a host hybridSources summary (BUG-411). */
+function hybridSourcesFingerprint(hs: NonNullable<HostSnapshotLike['hybridSources']>): string {
+  const unit = hs.mappingUnit === 'wan' || hs.mappingUnit === 'yuan' ? hs.mappingUnit : 'none'
+  const count = Number(hs.allowlistedMcpCount ?? 0)
+  return [
+    hs.configured ? '1' : '0',
+    hs.hasMapping ? '1' : '0',
+    unit,
+    hs.hasGuardPolicy ? '1' : '0',
+    Number.isFinite(count) ? String(count) : '0',
+  ].join('|')
+}
+
 export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null | undefined) {
   let state = initialState()
   const listeners = new Set<() => void>()
@@ -1102,31 +1125,47 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
   let remoteScopeDisposers: Array<() => void> = []
   let lastSyncedShellMode: 'standalone' | 'shared' | null = null
   let lastHybridKey = ''
+  let unitConfirmedByUser = false
   let syncing = false
   function hydrateFromHostSnapshot(snap: FusionSnapshotLike | null | undefined) {
     const hs = snap?.snapshot?.hybridSources ?? snap?.hybridSources
-    if (!hs || typeof hs !== 'object') return
-    const key = JSON.stringify(hs)
+    if (!hs || typeof hs !== 'object') {
+      // BUG-412: a missing/errored host snapshot must not leave a stale summary behind.
+      if (state.hybridSources !== null) {
+        lastHybridKey = ''
+        state = { ...state, hybridSources: null }
+        emit()
+      }
+      return
+    }
+    const key = hybridSourcesFingerprint(hs)
     if (key === lastHybridKey) return
     lastHybridKey = key
     const nextUnit = hs.mappingUnit === 'wan' || hs.mappingUnit === 'yuan' ? hs.mappingUnit : null
-    state = {
-      ...state,
-      hybridSources: {
-        configured: Boolean(hs.configured),
-        hasMapping: Boolean(hs.hasMapping),
-        mappingUnit: nextUnit,
-        hasGuardPolicy: Boolean(hs.hasGuardPolicy),
-        allowlistedMcpCount: Number(hs.allowlistedMcpCount ?? 0),
-      },
-      ...(nextUnit ? {
+    const hybridSources: HybridSourcesSummary = {
+      configured: Boolean(hs.configured),
+      hasMapping: Boolean(hs.hasMapping),
+      mappingUnit: nextUnit,
+      hasGuardPolicy: Boolean(hs.hasGuardPolicy),
+      allowlistedMcpCount: Number(hs.allowlistedMcpCount ?? 0),
+    }
+    if (unitConfirmedByUser) {
+      // BUG-409: the owner's explicit unit confirmation outranks the host mapping file.
+      state = { ...state, hybridSources }
+    } else if (nextUnit) {
+      state = {
+        ...state,
+        hybridSources,
         unitConfirmed: nextUnit,
         mapping: {
           ...state.mapping,
           unit: nextUnit,
           amountMultiplierToCents: nextUnit === 'wan' ? 1_000_000 : 100,
         },
-      } : {}),
+      }
+    } else {
+      // BUG-410: the host has no mapping unit any more; the old confirmation has no basis.
+      state = { ...state, hybridSources, unitConfirmed: 'pending' }
     }
     emit()
   }
@@ -1161,6 +1200,25 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
   const sourceToggleOverrides = new Map<string, boolean>()
   // Bumped by any local official-connector toggle so an in-flight listBundles cannot clobber it.
   let officialEpoch = 0
+  // BUG-402: mutation errors written while a sync is in flight must not be wiped by its live settle.
+  let actionErrorSeq = 0
+  let actionErrorMessage: string | null = null
+  function applyRpcError(reason: string | null): ConnectorOverlayState {
+    actionErrorSeq += 1
+    actionErrorMessage = reason === null ? null : normalizeRpcErrorMessage(reason)
+    return patchRpcError(state, reason)
+  }
+  // BUG-404/405: removing a custom server invalidates its toggle override and in-flight probes.
+  let customServerEpoch = 0
+  function forgetCustomServer(id: string): ConnectorOverlayState {
+    sourceToggleOverrides.delete(id)
+    customServerEpoch += 1
+    const removedServerName = state.custom.find((item) => item.id === id)?.serverName
+    if (removedServerName === undefined) return state
+    const nextProbeStates = { ...state.probeStates }
+    delete nextProbeStates[removedServerName]
+    return { ...state, probeStates: nextProbeStates }
+  }
   let syncEpoch = 0
   let syncInFlight: Promise<void> | null = null
   let syncRunning = false
@@ -1213,6 +1271,70 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       try { iterable?.dispose?.() } catch { /* noop */ }
       try { void iter.return?.() } catch { /* noop */ }
     }
+  }
+
+  // BUG-408: toggles are serialized so a double-click's second call reads the phase the first produced.
+  let officialToggleQueue: Promise<void> = Promise.resolve()
+  async function toggleOfficialConnectLiveNow(id: string, packageName?: string): Promise<{ ok: boolean; reason?: string }> {
+    const target = state.official.find((c) => c.id === id)
+    if (!target) return { ok: false, reason: 'unknown connector id' }
+    if (target.bundleStatus === 'missing' && packageName === undefined) {
+      const reason = `${target.packageName || id} 尚未安装（missing），无法切换连接状态`
+      state = applyRpcError(reason)
+      emit()
+      return { ok: false, reason }
+    }
+    const pkg = packageName ?? target.packageName
+    const pm = remoteServices.pluginManager
+    const nextEnabled = target.phase !== 'connected'
+    if (packageName === undefined && target.bundleStatus !== 'installed' && target.bundleStatus !== 'enabled') {
+      const reason = '连接状态尚未确认（bundleStatus 未知），请先刷新连接器状态后再试'
+      state = applyRpcError(reason)
+      emit()
+      return { ok: false, reason }
+    }
+    const canUseLiveRpc = Boolean(pkg && typeof pm?.setBundleEnabled === 'function')
+      && (packageName !== undefined || target.bundleStatus === 'installed' || target.bundleStatus === 'enabled')
+    if (canUseLiveRpc && pkg) {
+      try {
+        const answer = await pm!.setBundleEnabled!(pkg, nextEnabled)
+        const appStatus = answer?.value?.application
+        // DSH's ChangeResult.application is authoritative: only 'applied' means in effect now.
+        if (!answer?.ok || (appStatus !== undefined && appStatus !== 'applied')) {
+          const notApplied = appStatus !== undefined && appStatus !== 'applied'
+          const reason = String(answer?.error?.message ?? answer?.value?.error?.diagnostic
+            ?? (notApplied
+              ? `变更已保存但尚未生效：${appStatus}${answer?.value?.restartReason ? `（${answer.value.restartReason}）` : ''}，需要重启 DSH 后生效`
+              : `setBundleEnabled ${appStatus ?? 'refused'}`))
+          state = applyRpcError(reason)
+          emit()
+          return { ok: false, reason }
+        }
+        officialEpoch += 1
+        sourceToggleOverrides.delete(id)
+        state = {
+          ...applyRpcError(null),
+          official: state.official.map((c) => (c.id === id
+            ? { ...c, phase: nextEnabled ? 'connected' : 'disconnected', enabledForTurn: nextEnabled, bundleStatus: nextEnabled ? 'enabled' : 'installed' }
+            : c)),
+        }
+        emit()
+        return { ok: true }
+      } catch (err) {
+        const reason = normalizeRpcErrorMessage(err)
+        state = applyRpcError(reason)
+        emit()
+        return { ok: false, reason }
+      }
+    }
+    if (target.bundleStatus !== 'installed' && target.bundleStatus !== 'enabled') {
+      const reason = '连接状态尚未确认且当前无可用 RPC，无法切换连接状态'
+      state = applyRpcError(reason)
+      emit()
+      return { ok: false, reason }
+    }
+    api.toggleOfficialConnect(id)
+    return { ok: true }
   }
 
   const api = {
@@ -1346,6 +1468,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
 
         let rpcError: string | null = null
         let anyOk = false
+        let connectorsReportedUnavailable = false
+        const actionErrorSeqAtStart = actionErrorSeq
 
         try {
           if (typeof pm?.listBundles === 'function') {
@@ -1375,15 +1499,18 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
                         return { ...item, bundleStatus, phase: 'disconnected' as const, enabledForTurn: false }
                       }
                       const phase: ConnectorPhase = bundleStatus === 'enabled' ? 'connected' : 'disconnected'
-                      const enabledForTurn = sourceToggleOverrides.has(item.id)
-                        ? sourceToggleOverrides.get(item.id) === true
-                        : phase === 'connected'
+                      // BUG-415: a host-disabled bundle cannot stay enabled via a stale per-turn override.
+                      const enabledForTurn = phase === 'connected'
+                        && (!sourceToggleOverrides.has(item.id) || sourceToggleOverrides.get(item.id) === true)
                       return { ...item, bundleStatus, phase, enabledForTurn }
                     }),
                   }
                 }
               } else if (answer && !answer.ok) {
                 rpcError = normalizeRpcErrorMessage(answer.error?.message, 'listBundles failed')
+              } else if (answer?.ok) {
+                // BUG-413: an ok reply whose value is not an array is a protocol violation, not silence.
+                rpcError = 'listBundles returned a malformed bundle list'
               }
             } catch (err) {
               rpcError = normalizeRpcErrorMessage(err)
@@ -1392,7 +1519,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
 
           const READY_REMOTE_SERVER_STATES = new Set(['ready', 'connected', 'running', 'on', 'ok', 'active'])
           const mapRemoteServerRows = (rows: readonly RemoteServerRowLike[]): CustomMcpItem[] => {
-            const prevByName = new Map(state.custom.map((item) => [item.serverName, item]))
+            // BUG-415: rows are identified by id, not serverName — duplicate names must not share tools.
+            const prevById = new Map(state.custom.map((item) => [item.id, item]))
             return rows.map((srv) => {
               const raw = asUnknownRecord(srv?.raw) ?? {}
               const transport = (srv?.transport ?? raw.transport) === 'stdio' ? 'stdio' : 'streamable-http'
@@ -1400,15 +1528,21 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
               const rawState = typeof srv?.state === 'string' ? srv.state.trim().toLowerCase() : ''
               const phase: ConnectorPhase = srv?.enabled === false
                 ? 'disconnected'
-                : READY_REMOTE_SERVER_STATES.has(rawState)
-                  ? 'connected'
-                  : rawState === 'connecting'
-                    ? 'connecting'
-                    : 'disconnected'
+                : rawState === 'failed'
+                  ? 'failed'
+                  : READY_REMOTE_SERVER_STATES.has(rawState)
+                    ? 'connected'
+                    : rawState === 'connecting'
+                      ? 'connecting'
+                      : 'disconnected'
               const isConnected = phase === 'connected'
               const serverName = String(srv?.name ?? srv?.id ?? 'mcp')
-              const prev = prevByName.get(serverName)
               const itemId = String(srv?.id ?? `custom-${serverName}`)
+              const prev = prevById.get(itemId)
+              // BUG-407: DSH `state: 'failed'` carries the reason; keep it so the UI can show it.
+              const errorText = typeof srv?.error === 'string' && srv.error.trim() !== ''
+                ? srv.error.trim()
+                : (typeof raw.error === 'string' && raw.error.trim() !== '' ? raw.error.trim() : undefined)
               return {
                 id: itemId,
                 serverName,
@@ -1417,7 +1551,10 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
                 ...(url ? { url } : {}),
                 inherited: Boolean(srv?.inherited),
                 phase,
-                enabledForTurn: sourceToggleOverrides.has(itemId) ? sourceToggleOverrides.get(itemId) === true : isConnected,
+                // BUG-415: a disconnected/failed server cannot stay enabled via a stale override.
+                enabledForTurn: isConnected
+                  && (!sourceToggleOverrides.has(itemId) || sourceToggleOverrides.get(itemId) === true),
+                ...(errorText ? { error: errorText } : {}),
                 tools: prev?.tools ?? [],
               }
             })
@@ -1437,6 +1574,9 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
                   remoteRevision: workingRevision,
                   custom: remoteCustom,
                 }
+              } else if (rawVal && rawVal.available === false) {
+                // BUG-406: a healthy "not available" reply is not an aborted stream.
+                connectorsReportedUnavailable = true
               }
             } catch (err) {
               const isAbort = err instanceof Error && err.name === 'AbortError'
@@ -1458,6 +1598,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
                 }
               } else if (answer && !answer.ok) {
                 rpcError = rpcError ?? normalizeRpcErrorMessage(answer.error?.message, 'listServers failed')
+              } else if (answer?.ok && answer.value?.available === false) {
+                connectorsReportedUnavailable = true
               }
             } catch (err) {
               rpcError = rpcError ?? normalizeRpcErrorMessage(err)
@@ -1500,19 +1642,26 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           if (myEpoch === syncEpoch) {
             const endConnectorsLive = Boolean(remoteServices.connectors)
             const endCanEnable = Boolean(!remoteServices.connectors && typeof remoteServices.pluginManager?.setBundleEnabled === 'function')
+            const mutationError = actionErrorSeq !== actionErrorSeqAtStart ? actionErrorMessage : null
             if (anyOk) {
               state = withRuntimeState(state, {
                 kind: 'live',
                 revision: workingRevision,
                 connectorsServiceLive: endConnectorsLive,
                 canEnableConnectorsBundle: endCanEnable,
-                partialError: rpcError,
+                partialError: rpcError ?? mutationError,
               })
             } else if (rpcError !== null) {
               state = withRuntimeState(state, {
                 kind: 'error',
                 error: rpcError,
                 connectorsServiceLive: endConnectorsLive,
+                canEnableConnectorsBundle: endCanEnable,
+              })
+            } else if (connectorsReportedUnavailable) {
+              state = withRuntimeState(state, {
+                kind: 'unavailable',
+                connectorsServiceLive: false,
                 canEnableConnectorsBundle: endCanEnable,
               })
             } else if (endConnectorsLive) {
@@ -1554,8 +1703,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         emit()
         return res
       }
-      state = { ...state, probeStates: { ...state.probeStates, [serverName]: { status: 'running' } } }
-      emit()
+      const probeEpoch = customServerEpoch
+      const probeTargetKnown = state.custom.some((item) => item.serverName === serverName)
+      if (probeTargetKnown) {
+        state = { ...state, probeStates: { ...state.probeStates, [serverName]: { status: 'running' } } }
+        emit()
+      }
       const controller = typeof AbortController === 'function' ? new AbortController() : undefined
       let probeTimer: ReturnType<typeof setTimeout> | null = null
       try {
@@ -1578,86 +1731,41 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
               : (typeof answer.value?.tools === 'number' && Number.isFinite(answer.value.tools) ? answer.value.tools : 0)
           res = { status: 'passed', tools: toolCount, truncated: Boolean(answer.value?.truncated) }
         }
-        state = {
-          ...state,
-          probeStates: { ...state.probeStates, [serverName]: res },
-          ...(probedToolNames !== null ? {
-            custom: state.custom.map((item) => (item.serverName === serverName
-              ? { ...item, tools: probedToolNames!.map((name) => ({ name, description: 'Probed via DSH mcpManager' })) }
-              : item)),
-          } : {}),
+        // BUG-405: a probe that finishes after its server was removed must not write state back.
+        if (probeEpoch === customServerEpoch && state.custom.some((item) => item.serverName === serverName)) {
+          state = {
+            ...state,
+            probeStates: { ...state.probeStates, [serverName]: res },
+            ...(probedToolNames !== null ? {
+              custom: state.custom.map((item) => (item.serverName === serverName
+                ? { ...item, tools: probedToolNames!.map((name) => ({ name, description: 'Probed via DSH mcpManager' })) }
+                : item)),
+            } : {}),
+          }
+          emit()
         }
-        emit()
         return res
       } catch (err) {
         const res: McpProbeResult = { status: 'failed', message: err instanceof Error ? err.message : String(err) }
-        state = { ...state, probeStates: { ...state.probeStates, [serverName]: res } }
-        emit()
+        if (probeEpoch === customServerEpoch && state.custom.some((item) => item.serverName === serverName)) {
+          state = { ...state, probeStates: { ...state.probeStates, [serverName]: res } }
+          emit()
+        }
         return res
       } finally {
         if (probeTimer !== null) clearTimeout(probeTimer)
       }
     },
     async toggleOfficialConnectLive(id: string, packageName?: string): Promise<{ ok: boolean; reason?: string }> {
-      const target = state.official.find((c) => c.id === id)
-      if (!target) return { ok: false, reason: 'unknown connector id' }
-      if (target.bundleStatus === 'missing' && packageName === undefined) {
-        const reason = `${target.packageName || id} 尚未安装（missing），无法切换连接状态`
-        state = patchRpcError(state, reason)
-        emit()
-        return { ok: false, reason }
+      const previous = officialToggleQueue
+      let release: () => void = () => {}
+      officialToggleQueue = new Promise<void>((resolve) => { release = resolve })
+      await previous.catch(() => {})
+      try {
+        return await toggleOfficialConnectLiveNow(id, packageName)
+      } finally {
+        release()
       }
-      const pkg = packageName ?? target.packageName
-      const pm = remoteServices.pluginManager
-      const nextEnabled = target.phase !== 'connected'
-      if (packageName === undefined && target.bundleStatus !== 'installed' && target.bundleStatus !== 'enabled') {
-        const reason = '连接状态尚未确认（bundleStatus 未知），请先刷新连接器状态后再试'
-        state = patchRpcError(state, reason)
-        emit()
-        return { ok: false, reason }
-      }
-      const canUseLiveRpc = Boolean(pkg && typeof pm?.setBundleEnabled === 'function')
-        && (packageName !== undefined || target.bundleStatus === 'installed' || target.bundleStatus === 'enabled')
-      if (canUseLiveRpc && pkg) {
-        try {
-          const answer = await pm!.setBundleEnabled!(pkg, nextEnabled)
-          const appStatus = answer?.value?.application
-          // DSH's ChangeResult.application is authoritative: only 'applied' means in effect now.
-          if (!answer?.ok || (appStatus !== undefined && appStatus !== 'applied')) {
-            const notApplied = appStatus !== undefined && appStatus !== 'applied'
-            const reason = String(answer?.error?.message ?? answer?.value?.error?.diagnostic
-              ?? (notApplied
-                ? `变更已保存但尚未生效：${appStatus}${answer?.value?.restartReason ? `（${answer.value.restartReason}）` : ''}，需要重启 DSH 后生效`
-                : `setBundleEnabled ${appStatus ?? 'refused'}`))
-            state = patchRpcError(state, reason)
-            emit()
-            return { ok: false, reason }
-          }
-          officialEpoch += 1
-          sourceToggleOverrides.delete(id)
-          state = {
-            ...patchRpcError(state, null),
-            official: state.official.map((c) => (c.id === id
-              ? { ...c, phase: nextEnabled ? 'connected' : 'disconnected', enabledForTurn: nextEnabled, bundleStatus: nextEnabled ? 'enabled' : 'installed' }
-              : c)),
-          }
-          emit()
-          return { ok: true }
-        } catch (err) {
-          const reason = normalizeRpcErrorMessage(err)
-          state = patchRpcError(state, reason)
-          emit()
-          return { ok: false, reason }
-        }
-      }
-      if (target.bundleStatus !== 'installed' && target.bundleStatus !== 'enabled') {
-        const reason = '连接状态尚未确认且当前无可用 RPC，无法切换连接状态'
-        state = patchRpcError(state, reason)
-        emit()
-        return { ok: false, reason }
-      }
-      api.toggleOfficialConnect(id)
-      return { ok: true }
     },
     async enableConnectorsBundleLive(): Promise<{ ok: boolean; reason?: string }> {
       const pm = remoteServices.pluginManager
@@ -1673,17 +1781,17 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
             ?? (notApplied
               ? `变更已保存但尚未生效：${appStatus}，需要重启 DSH 后生效`
               : `failed to enable connectors bundle (${appStatus ?? 'refused'})`))
-          state = patchRpcError(state, reason)
+          state = applyRpcError(reason)
           emit()
           return { ok: false, reason }
         }
-        state = patchRpcError(state, null)
+        state = applyRpcError(null)
         emit()
         await api.syncRemoteRuntime()
         return { ok: true }
       } catch (err) {
         const reason = normalizeRpcErrorMessage(err)
-        state = patchRpcError(state, reason)
+        state = applyRpcError(reason)
         emit()
         return { ok: false, reason }
       }
@@ -1756,7 +1864,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         }
         if (state.remoteRevision === '') {
           const reason = '未能获取连接器列表修订号（当前 profile 可能不支持自定义 MCP 保存）。'
-          state = { ...patchRpcError(state, reason), addFormError: reason }
+          state = { ...applyRpcError(reason), addFormError: reason }
           emit()
           return { ok: false, reason }
         }
@@ -1779,18 +1887,18 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           const answer = await conns.saveServer(draft, state.remoteRevision, undefined)
           if (!answer?.ok) {
             const reason = normalizeRpcErrorMessage(answer?.error?.message, 'saveServer refused')
-            state = { ...patchRpcError(state, reason), addFormError: reason }
+            state = { ...applyRpcError(reason), addFormError: reason }
             emit()
             if (answer?.error?.code === 'connectors/conflict') void api.syncRemoteRuntime()
             return { ok: false, reason }
           }
-          state = { ...patchRpcError(state, null), addFormError: null }
+          state = { ...applyRpcError(null), addFormError: null }
           emit()
           await api.syncRemoteRuntime()
           return { ok: true }
         } catch (err) {
           const reason = normalizeRpcErrorMessage(err)
-          state = { ...patchRpcError(state, reason), addFormError: reason }
+          state = { ...applyRpcError(reason), addFormError: reason }
           emit()
           return { ok: false, reason }
         }
@@ -1828,7 +1936,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         if (state.remoteRevision === '') await api.syncRemoteRuntime()
         if (state.remoteRevision === '') {
           const reason = '未能获取连接器列表修订号，无法切换启停状态。'
-          state = patchRpcError(state, reason)
+          state = applyRpcError(reason)
           emit()
           return { ok: false, reason }
         }
@@ -1836,26 +1944,26 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           const answer = await conns.setServerEnabled(id, enabled, state.remoteRevision)
           if (!answer?.ok) {
             const reason = normalizeRpcErrorMessage(answer?.error?.message, 'setServerEnabled refused')
-            state = patchRpcError(state, reason)
+            state = applyRpcError(reason)
             emit()
             if (answer?.error?.code === 'connectors/conflict') void api.syncRemoteRuntime()
             return { ok: false, reason }
           }
           sourceToggleOverrides.delete(id)
-          state = patchRpcError(state, null)
+          state = applyRpcError(null)
           emit()
           await api.syncRemoteRuntime()
           return { ok: true }
         } catch (err) {
           const reason = normalizeRpcErrorMessage(err)
-          state = patchRpcError(state, reason)
+          state = applyRpcError(reason)
           emit()
           return { ok: false, reason }
         }
       }
       if (remoteServices.pluginManager) {
         const reason = '当前尚未启用 DSH 连接器服务，请先启用后再切换自定义 MCP 状态。'
-        state = patchRpcError(state, reason)
+        state = applyRpcError(reason)
         emit()
         return { ok: false, reason }
       }
@@ -1875,7 +1983,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         if (state.remoteRevision === '') await api.syncRemoteRuntime()
         if (state.remoteRevision === '') {
           const reason = '未能获取连接器列表修订号，无法移除自定义 MCP。'
-          state = patchRpcError(state, reason)
+          state = applyRpcError(reason)
           emit()
           return { ok: false, reason }
         }
@@ -1883,28 +1991,30 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           const answer = await conns.removeServer(id, state.remoteRevision)
           if (!answer?.ok) {
             const reason = normalizeRpcErrorMessage(answer?.error?.message, 'removeServer refused')
-            state = patchRpcError(state, reason)
+            state = applyRpcError(reason)
             emit()
             if (answer?.error?.code === 'connectors/conflict') void api.syncRemoteRuntime()
             return { ok: false, reason }
           }
-          state = patchRpcError(state, null)
+          state = applyRpcError(null)
+          state = forgetCustomServer(id)
           emit()
           await api.syncRemoteRuntime()
           return { ok: true }
         } catch (err) {
           const reason = normalizeRpcErrorMessage(err)
-          state = patchRpcError(state, reason)
+          state = applyRpcError(reason)
           emit()
           return { ok: false, reason }
         }
       }
       if (remoteServices.pluginManager) {
         const reason = '当前尚未启用 DSH 连接器服务，请先启用后再移除自定义 MCP。'
-        state = patchRpcError(state, reason)
+        state = applyRpcError(reason)
         emit()
         return { ok: false, reason }
       }
+      state = forgetCustomServer(id)
       state = {
         ...state,
         custom: state.custom.filter((item) => item.id !== id),
@@ -2028,6 +2138,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       emit()
     },
     confirmUnit(unit: 'wan' | 'yuan') {
+      unitConfirmedByUser = true
       state = {
         ...state,
         unitConfirmed: unit,
@@ -2066,7 +2177,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
     toggleSourceForTurn(id: string) {
       const cur = state.official.find((c) => c.id === id) ?? state.custom.find((c) => c.id === id)
       if (!cur) return
-      if ('bundleStatus' in cur && cur.bundleStatus === 'missing' && !cur.enabledForTurn) return
+      // BUG-414: only an active, connected source can be toggled for this turn.
+      if (cur.phase !== 'connected') return
       sourceToggleOverrides.set(id, !cur.enabledForTurn)
       state = {
         ...state,

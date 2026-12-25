@@ -181,7 +181,8 @@ function buildWorkflowContent(wf: WorkflowSpec): string {
 
 export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfig = {}): ArchetypeSkillProvider {
   const stampByDir = new Map<string, string>()
-  const watchers = new Map<string, FSWatcher>()
+  const dirWatchers = new Map<string, FSWatcher>()
+  const overlayWatchers = new Map<string, { readonly dir: string; readonly watcher: FSWatcher }>()
   let subscribedRegistry: DealsArchetypeRegistry | undefined
   let unsubscribeRegistry: (() => void) | undefined
   const invalidate = () => {
@@ -209,14 +210,19 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
     unsubscribeRegistry?.()
     unsubscribeRegistry = undefined
     subscribedRegistry = undefined
-    for (const watcher of watchers.values()) {
+    const allWatchers = [
+      ...dirWatchers.values(),
+      ...[...overlayWatchers.values()].map((entry) => entry.watcher),
+    ]
+    for (const watcher of allWatchers) {
       try {
         watcher.close()
       } catch {
         // Ignore close errors.
       }
     }
-    watchers.clear()
+    dirWatchers.clear()
+    overlayWatchers.clear()
   }
 
   if (config.signal) {
@@ -224,25 +230,48 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
   }
   activeRegistry()
 
-  const ensureWatcher = (dataDir: string) => {
-    if (watchers.has(dataDir) || config.signal?.aborted) return
+  function ensureWatcher(dataDir: string) {
+    if (config.signal?.aborted) return
+    if (!dirWatchers.has(dataDir)) {
+      try {
+        // Non-recursive on the data dir catches 规则.json writes and a later
+        // 定制叠加 directory creation even when the overlay dir is absent.
+        const watcher = watch(dataDir, { persistent: false }, () => handleFsEvent(dataDir))
+        watcher.on('error', () => {
+          try { watcher.close() } catch { /* ignore */ }
+          if (dirWatchers.get(dataDir) === watcher) dirWatchers.delete(dataDir)
+        })
+        dirWatchers.set(dataDir, watcher)
+      } catch {
+        // Data dir may not exist yet; observeStamp retries on the next lookup.
+      }
+    }
     const overlayDir = resolveSafeOverlayDirSync(dataDir)
     if (overlayDir === null) return
+    const existing = overlayWatchers.get(dataDir)
+    if (existing?.dir === overlayDir) return
+    if (existing) {
+      try { existing.watcher.close() } catch { /* ignore */ }
+      overlayWatchers.delete(dataDir)
+    }
     try {
-      const watcher = watch(overlayDir, { recursive: true, persistent: false }, () => {
-        const nextStamp = computeArchetypeOverlayStamp(dataDir)
-        const prev = stampByDir.get(dataDir)
-        stampByDir.set(dataDir, nextStamp)
-        if (prev !== undefined && prev !== nextStamp) invalidate()
-      })
+      const watcher = watch(overlayDir, { recursive: true, persistent: false }, () => handleFsEvent(dataDir))
       watcher.on('error', () => {
         try { watcher.close() } catch { /* ignore */ }
-        watchers.delete(dataDir)
+        if (overlayWatchers.get(dataDir)?.watcher === watcher) overlayWatchers.delete(dataDir)
       })
-      watchers.set(dataDir, watcher)
+      overlayWatchers.set(dataDir, { dir: overlayDir, watcher })
     } catch {
-      // Overlay dir is optional; `get()` still checks stamps synchronously.
+      // Overlay dir is optional; observeStamp still compares on the next lookup.
     }
+  }
+
+  const handleFsEvent = (dataDir: string) => {
+    const nextStamp = computeArchetypeOverlayStamp(dataDir)
+    const prev = stampByDir.get(dataDir)
+    stampByDir.set(dataDir, nextStamp)
+    ensureWatcher(dataDir)
+    if (prev !== undefined && prev !== nextStamp) invalidate()
   }
 
   const observeStamp = (dataDir: string) => {

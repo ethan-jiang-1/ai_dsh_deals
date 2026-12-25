@@ -118,6 +118,8 @@ export interface NormalizedWorkflowAuditMeta {
   readonly headline: string
   readonly humanApprovalNeeded: boolean
   readonly humanApprovalPrompt?: string
+  /** Failure reason for an aborted/blocked audit run (BUG-400). */
+  readonly error?: string
   readonly steps: readonly AuditStepRecord[]
   readonly gateSummary: AuditGateSummary
   readonly auditDelta?: AuditDeltaSummary
@@ -337,6 +339,7 @@ export function normalizeWorkflowAuditMeta(raw: unknown): NormalizedWorkflowAudi
     ...(typeof raw.humanApprovalPrompt === 'string' && raw.humanApprovalPrompt !== ''
       ? { humanApprovalPrompt: raw.humanApprovalPrompt }
       : {}),
+    ...(typeof raw.error === 'string' && raw.error !== '' ? { error: raw.error } : {}),
     steps,
     gateSummary: parseGateSummary(raw.gateSummary, steps),
     ...(auditDelta ? { auditDelta } : {}),
@@ -467,12 +470,13 @@ function toTimestampMs(raw: unknown): number | null {
  * Match subagent catalog records to planned workflow steps.
  *
  * DSH `0.3.0-rc.4` note: `subagentCatalog` is creation-only (no `state`,
- * `status`, or `updatedAt`), and `delivery: 'caller'` activations do not append
- * catalog entries. Therefore this helper only reports live status when entries
- * carry explicit status fields, and strictly fails closed when
- * `callStartedAtMs` or `entry.createdAt` is missing/invalid (preventing
- * cross-turn history bleed). Optional `expectedNonce` narrows matching to one
- * workflow invocation nonce.
+ * `status`, or `updatedAt`). Local `spawn` activations write the catalog even
+ * with `delivery: 'caller'` (`startLocal` always calls `establishCatalogChild`);
+ * only external-provider caller runs skip it. Because catalog rows carry no
+ * live state, this helper reports live status only when an entry carries an
+ * explicit status field, and strictly fails closed when `callStartedAtMs` or
+ * `entry.createdAt` is missing/invalid (preventing cross-turn history bleed).
+ * Optional `expectedNonce` narrows matching to one workflow invocation nonce.
  */
 export function matchLiveWorkflowSubagents(
   steps: ReadonlyArray<{ readonly stepId: string; readonly roleId: string }>,
@@ -500,7 +504,10 @@ export function matchLiveWorkflowSubagents(
     if (nonceFilter !== null && parsed.nonce !== nonceFilter) continue
     const created = toTimestampMs(entry.createdAt)
     if (created === null || created < callStartedAtMs) continue
-    const statusRaw = String(entry.state ?? entry.status ?? '').toLowerCase()
+    const statusRaw = String(entry.state ?? entry.status ?? '').trim().toLowerCase()
+    // BUG-368: real DSH 0.3.0-rc.4 catalog rows have no state/status. Without an
+    // explicit status this row cannot prove liveness, so it must stay waiting.
+    if (statusRaw === '') continue
     const isCompleted = statusRaw === 'completed' || statusRaw === 'done' || statusRaw === 'finished' || statusRaw === 'idle'
     const isFailed = statusRaw === 'failed' || statusRaw === 'error' || statusRaw === 'aborted' || statusRaw === 'cancelled'
     const matchedStep = steps.find((step) => {

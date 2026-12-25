@@ -10,6 +10,7 @@ import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/ho
 import { zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
 import { flattenLocale } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
 import { SHELL_CSS } from '../../packages/dsh-deals-butler/src/client/styles.ts'
+import { findAll, find, hookReact, mount } from '../helpers/client-hooks.ts'
 
 const require = createRequire(import.meta.url)
 const React = require('react')
@@ -279,4 +280,244 @@ test('BUG-286: InlineEvidenceViewer refetches when scope changes with same evide
   assert.match(depMatch[1], /\bevidenceId\b/)
   assert.match(depMatch[1], /\basOf\b/)
   assert.match(depMatch[1], /\bquarter\b/)
+})
+
+function makeAuditEntry(over: Record<string, any> = {}) {
+  return {
+    schemaVersion: 2,
+    kind: 'workflow-audit',
+    callId: 'call-a',
+    workflowId: 'wf-test',
+    title: '联审 A',
+    mode: 'live',
+    status: 'degraded',
+    verdict: '待核实',
+    asOf: '2026-12-20',
+    quarter: '2026Q4',
+    ledgerSignature: '0123456789abcdef',
+    dataDir: '/demo',
+    evidenceRouteCompatible: true,
+    headline: '',
+    humanApprovalNeeded: false,
+    steps: [],
+    gateSummary: { total: 0, passed: 0, retried: 0, downgraded: 0, escalated: 0, blocked: 0, invariantTotal: 0, policyTotal: 0 },
+    clarifyQuestions: [],
+    evidenceChips: [],
+    ...over,
+  }
+}
+
+async function makeDeskHarness(ctx: Record<string, any> = {}) {
+  const { createSessionDeskView } = await import('../../packages/dsh-deals-butler/src/client/session-desk-view.ts')
+  const { createSessionFusionStore } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const ui = createUiPrimitives(hookReact)
+  const store = createSessionFusionStore()
+  store.setSnapshotData({
+    ok: true,
+    asOf: '2026-12-20',
+    quarter: '2026Q4',
+    overview: { figures: {}, gapCoverage: { deals: [] }, collections: { items: [] } },
+    health: { attention: [], needsVerification: [], opportunities: [] },
+    quotes: { quotes: [{ quoteId: 'BJ-1', customer: '甲', verdict: '不能接', inputs: {} }] },
+  })
+  const { makeSessionDeskComponent } = createSessionDeskView(hookReact, ui, store, {
+    QuoteSandboxPanel: () => null,
+    OriginalContent: () => null,
+    PANEL_ID: 'deals',
+  })
+  const Desk = makeSessionDeskComponent(ctx, (k: string) => k)
+  return { Desk, store, ui }
+}
+
+function deskProps(entries: any[], extra: Record<string, any> = {}) {
+  return {
+    t: (k: string) => k,
+    sessionId: 's1',
+    useSessions: (sel: any) => sel({
+      byId: {
+        s1: {
+          projectionValues: {
+            dealsMatter: { anchorId: 'BJ-1' },
+            dealsAudit: { entries },
+            dealsCanvas: { entries: [] },
+          },
+        },
+      },
+    }),
+    ...extra,
+  }
+}
+
+test('BUG-383: a new audit arriving at head does not reset the audit tab the user picked', async () => {
+  const { Desk } = await makeDeskHarness()
+  const auditA = makeAuditEntry({ callId: 'call-A', title: '联审 A', dealTitle: '联审 A' })
+  const auditB = makeAuditEntry({ callId: 'call-B', title: '联审 B', dealTitle: '联审 B' })
+  const view = mount(Desk, deskProps([auditA]))
+  const auditTab = find(view.element, (n) => n.type === 'button' && n.props?.role === 'tab' && n.props.children === '联审 A')
+  assert.ok(auditTab, 'audit tab must exist')
+  view.act(() => auditTab.props.onClick())
+  assert.ok(find(view.element, (n) => n.props?.['data-testid'] === 'desk-audit-dossier'))
+
+  view.setProps(deskProps([auditB, auditA]))
+  assert.ok(
+    find(view.element, (n) => n.props?.['data-testid'] === 'desk-audit-dossier'),
+    'a background audit head update must not steal the user-selected tab',
+  )
+  const selected = findAll(view.element, (n) => n.type === 'button' && n.props?.role === 'tab' && n.props?.['aria-selected'] === true)
+  assert.equal(selected.length, 1)
+  assert.equal(selected[0].props.children, '联审 A')
+})
+
+test('BUG-384: viewRequest focus waits for the dealsAudit projection instead of being consumed early', async () => {
+  const { Desk } = await makeDeskHarness()
+  let completed = 0
+  const audit = makeAuditEntry({ callId: 'call-focus', title: '聚焦联审', dealTitle: '聚焦联审' })
+  const viewRequest = { view: 'deals-session-desk', focus: { kind: 'tool-call', callId: 'call-focus' } }
+  const makeProps = (entries: any[], vr: any) => deskProps(entries, {
+    viewRequest: vr,
+    completeViewRequest: () => { completed += 1 },
+  })
+  const view = mount(Desk, makeProps([], viewRequest))
+  assert.equal(completed, 0, 'focus must not be acknowledged before its target projection arrives')
+  view.setProps(makeProps([audit], viewRequest))
+  assert.equal(completed, 1, 'focus must be acknowledged once the audit entry arrives')
+  assert.ok(find(view.element, (n) => n.props?.['data-testid'] === 'desk-audit-dossier'))
+  view.setProps(makeProps([audit], null))
+  assert.ok(find(view.element, (n) => n.props?.['data-testid'] === 'desk-audit-dossier'), 'clearing viewRequest must keep the consumed focus')
+})
+
+async function makeSsrDesk() {
+  const { createSessionDeskView } = await import('../../packages/dsh-deals-butler/src/client/session-desk-view.ts')
+  const { createSessionFusionStore } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const ui = createUiPrimitives(React)
+  const store = createSessionFusionStore()
+  store.setSnapshotData({
+    ok: true,
+    asOf: '2026-12-20',
+    quarter: '2026Q4',
+    overview: { figures: {}, gapCoverage: { deals: [] }, collections: { items: [] } },
+    health: { attention: [], needsVerification: [], opportunities: [] },
+    quotes: { quotes: [{ quoteId: 'BJ-1', customer: '甲', verdict: '不能接', inputs: {} }] },
+  })
+  const { makeSessionDeskComponent } = createSessionDeskView(React, ui, store, {
+    QuoteSandboxPanel: () => null,
+    OriginalContent: () => null,
+    PANEL_ID: 'deals',
+  })
+  const Desk = makeSessionDeskComponent({}, (k: string) => k)
+  return { Desk, store, ui }
+}
+
+function deskSsrProps(entries: any[], viewRequest: any) {
+  return {
+    t: (k: string) => k,
+    sessionId: 's1',
+    useSessions: (sel: any) => sel({
+      byId: {
+        s1: {
+          projectionValues: {
+            dealsMatter: { anchorId: 'BJ-1' },
+            dealsAudit: { entries },
+            dealsCanvas: { entries: [] },
+          },
+        },
+      },
+    }),
+    viewRequest,
+  }
+}
+
+test('BUG-385: desk audit dossier renders clarify questions, approval prompt, and skip reason', async () => {
+  const { Desk } = await makeSsrDesk()
+  const audit = makeAuditEntry({
+    callId: 'call-clarify',
+    status: 'clarified',
+    humanApprovalNeeded: true,
+    humanApprovalPrompt: '请老板确认是否继续',
+    clarifyQuestions: [{ id: 'q1', header: '子包清单', question: '请补充子包清单与锁约附件', fieldPath: 'composite.subPackages' }],
+    steps: [{
+      stepId: 's1', roleId: 'r1', titleZh: '拆包审校', titleEn: 'Scope audit', kind: 'llm-subagent',
+      wave: 0, status: 'skipped', attempts: 0,
+      skipReasonZh: '已按公司规程停用本关', skipReasonEn: 'Disabled by company policy',
+      allowedEvidenceScopes: [], checks: [],
+    }],
+  })
+  const html = render(React.createElement(Desk, deskSsrProps([audit], {
+    view: 'deals-session-desk', focus: { kind: 'tool-call', callId: 'call-clarify' },
+  })))
+  assert.match(html, /请补充子包清单与锁约附件/)
+  assert.match(html, /请老板确认是否继续/)
+  assert.match(html, /已按公司规程停用本关/)
+})
+
+test('BUG-400: a failed audit dossier shows the error instead of an empty card', async () => {
+  const { Desk } = await makeSsrDesk()
+  const audit = makeAuditEntry({
+    callId: 'call-error',
+    status: 'error',
+    verdict: '待核实',
+    title: 'nope',
+    workflowId: 'nope',
+    error: '未找到多角色工作流 nope',
+  })
+  const html = render(React.createElement(Desk, deskSsrProps([audit], {
+    view: 'deals-session-desk', focus: { kind: 'tool-call', callId: 'call-error' },
+  })))
+  assert.match(html, /data-testid="desk-audit-error"/)
+  assert.match(html, /未找到多角色工作流 nope/)
+})
+
+test('BUG-420: send-to-chat switches to the Chat view despite its missing accepts declaration', async () => {
+  const defs: any[] = [{ target: 'chat' }, { target: 'deals-session-desk', accepts: ['tool-call'] }]
+  const activated: string[] = []
+  const ctx = {
+    get: (key: string) => key === 'uiConversation'
+      ? { views: { entries: () => defs } }
+      : undefined,
+  }
+  const { Desk } = await makeDeskHarness(ctx)
+  let completed = 0
+  const openView = (view: string, focus?: any) => {
+    if (!['chat', 'deals-session-desk'].includes(view)) return
+    const def = defs.find((d) => d.target === view)
+    if (def?.accepts?.includes(focus?.kind) !== true) return
+    activated.push(view)
+  }
+  const view = mount(Desk, deskProps([], {
+    openView,
+    completeViewRequest: () => { completed += 1 },
+  }))
+  const send = find(view.element, (n) => n.props?.['data-testid'] === 'desk-send-to-chat-btn')
+  assert.ok(send, 'quote view must expose the send-to-chat button')
+  view.act(() => send.props.onClick())
+  assert.deepEqual(activated, ['chat'])
+  assert.equal(completed, 1, 'the one-shot chat viewRequest must be acknowledged and cleared')
+  assert.equal(defs[0].accepts?.includes('tool-call'), false, 'must not hijack tool-call inspection routing')
+  assert.equal(defs[0].accepts?.includes('request'), false, 'must not hijack request inspection routing')
+})
+
+test('BUG-421: audit-only desk evidence chips request session-scoped evidence', async () => {
+  const { Desk } = await makeDeskHarness()
+  const audit = makeAuditEntry({
+    callId: 'call-ev',
+    evidenceChips: [{
+      evidenceId: `ev_${'0'.repeat(20)}`,
+      kind: 'document',
+      file: '原始资料/授权书.md',
+      locator: 'p1',
+      excerpt: '授权书原文',
+      verified: false,
+    }],
+  })
+  const view = mount(Desk, deskProps([audit], {
+    viewRequest: { view: 'deals-session-desk', focus: { kind: 'tool-call', callId: 'call-ev' } },
+  }))
+  const chip = find(view.element, (n) => n.type === 'button' && n.props?.className === 'dbt-evidence-btn')
+  assert.ok(chip, 'audit evidence chip must exist')
+  view.act(() => chip.props.onClick())
+  const viewer = find(view.element, (n) => typeof n.type === 'function' && n.props?.item && typeof n.props?.onClose === 'function')
+  assert.ok(viewer, 'InlineEvidenceViewer must open for the audit chip')
+  assert.equal(viewer.props.scope, 'session')
 })

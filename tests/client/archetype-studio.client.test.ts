@@ -429,6 +429,8 @@ test('Wave 3 & 4: Front-Desk renders V7.2 wave sign-off & zero config controls; 
 
 const studioFlatZh = flattenLocale(zh)
 const studioTZh = (k: string) => (studioFlatZh as Record<string, string>)[k] ?? k
+const studioFlatEn = flattenLocale(en)
+const studioTEn = (k: string) => (studioFlatEn as Record<string, string>)[k] ?? k
 
 test('BUG-322: studio composite preview passes blueprintById so a child Layer-1 costAdjuster applies', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'deals-studio-322-'))
@@ -618,5 +620,77 @@ test('BUG-375: studio preview is suppressed (not silently builtin) when a Layer 
     assert.ok(find(view.element, (n) => n.props?.['data-testid'] === 'studio-kernel-preview-note'))
   } finally {
     dispose()
+  }
+})
+
+test('BUG-366: EN studio persist banners never leak server Chinese messages', async () => {
+  const projection = await buildArchetypeProjection(DEMO_DATA_DIR)
+  ;(projection.blueprints[0] as { overrideHistory?: unknown }).overrideHistory = {
+    hasOverrides: true, canUndo: true, historyCount: 1, lastSavedAt: '2026-12-24T00:00:00Z',
+  }
+  const view = mount(createArchetypeHubView(hookReact as never, createUiPrimitives(hookReact)), {
+    t: studioTEn, projection, canPersistOverrides: true, onArchetypesUpdated: () => {},
+  })
+  view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
+  const prevFetch = globalThis.fetch
+  try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({
+      ok: true, message: '已撤销上次保存并恢复上一版规矩',
+    }), { status: 200 })) as never
+    view.act(() => { void find(view.element, (n) => n.props?.['data-testid'] === 'studio-undo-btn').props.onClick() })
+    await new Promise((r) => setTimeout(r, 20))
+    view.rerender()
+    let banner = find(view.element, (n) => n.props?.['data-testid'] === 'studio-persist-banner')
+    assert.ok(banner)
+    assert.equal(hasCjk(String(banner.props.children)), false, `EN undo banner leaked CJK: ${banner.props.children}`)
+    assert.equal(String(banner.props.children), studioTEn('studioSavedOk'))
+
+    globalThis.fetch = (async () => new Response(JSON.stringify({
+      ok: false, message: '没有可撤销的历史保存记录',
+    }), { status: 404 })) as never
+    view.act(() => { void find(view.element, (n) => n.props?.['data-testid'] === 'studio-undo-btn').props.onClick() })
+    await new Promise((r) => setTimeout(r, 20))
+    view.rerender()
+    banner = find(view.element, (n) => n.props?.['data-testid'] === 'studio-persist-banner')
+    assert.equal(hasCjk(String(banner?.props.children)), false, `EN undo error banner leaked CJK: ${banner?.props.children}`)
+
+    const input = find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
+    view.act(() => input.props.onChange({ target: { value: '1300' } }))
+    globalThis.fetch = (async () => new Response(JSON.stringify({
+      ok: false, message: '保存校验未通过：阈值超出范围',
+    }), { status: 400 })) as never
+    view.act(() => { void find(view.element, (n) => n.props?.['data-testid'] === 'studio-save-btn').props.onClick() })
+    await new Promise((r) => setTimeout(r, 20))
+    view.rerender()
+    banner = find(view.element, (n) => n.props?.['data-testid'] === 'studio-persist-banner')
+    assert.equal(hasCjk(String(banner?.props.children)), false, `EN save error banner leaked CJK: ${banner?.props.children}`)
+  } finally {
+    globalThis.fetch = prevFetch
+  }
+})
+
+test('BUG-392: EN studio clause summaries cover the real blueprint clause ids (no raw technical ids)', async () => {
+  const projection = await buildArchetypeProjection(DEMO_DATA_DIR)
+  const tradeIds = ['trade.lockRebate', 'trade.backToBackTerms', 'trade.arrivalAcceptance', 'trade.priceFloor']
+  const compIds = ['composite.masterSubContract', 'composite.separateMilestones', 'composite.slaBoundary']
+  for (const id of [...tradeIds, ...compIds]) {
+    assert.ok(
+      projection.blueprints.some((b) => b.clauseRules.some((c) => c.id === id)),
+      `fixture must include real clause id ${id}`,
+    )
+  }
+  const view = mount(createArchetypeHubView(hookReact as never, createUiPrimitives(hookReact)), {
+    t: studioTEn, projection, canPersistOverrides: true,
+  })
+  view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'archetype-card-trade-epc').props.onClick())
+  view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-formula').props.onClick())
+  const tradeHtml = html(view.element)
+  for (const id of tradeIds) {
+    assert.equal(tradeHtml.includes(id), false, `EN clause summary must not fall back to raw id ${id}`)
+  }
+  view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'archetype-card-composite').props.onClick())
+  const compHtml = html(view.element)
+  for (const id of compIds) {
+    assert.equal(compHtml.includes(id), false, `EN clause summary must not fall back to raw id ${id}`)
   }
 })

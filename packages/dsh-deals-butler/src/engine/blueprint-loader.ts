@@ -21,6 +21,7 @@ import {
   isBlueprintCustomized,
   isPlainRecord,
   sanitizeShortLabel,
+  validateBuiltinClauseCatalogEntry,
   validateClauseRule,
   validateCostAdjuster,
   type ArchetypeProjection,
@@ -432,7 +433,7 @@ function loadLayer0Sync(dir: string): Layer0Cache {
     const clauseRules: DeclarativeClauseRule[] = []
     if (Array.isArray(expRaw.clauseRules)) {
       for (const rawClause of expRaw.clauseRules) {
-        const res = validateClauseRule(rawClause, `${slug}/experience.json`, 'builtin')
+        const res = validateBuiltinClauseCatalogEntry(rawClause, `${slug}/experience.json`)
         if (res.value) clauseRules.push(res.value)
       }
     }
@@ -623,6 +624,15 @@ export async function loadArchetypeBlueprints(
   const mergedWorkflows: WorkflowSpec[] = [...base.workflows]
   const knownWorkflowIds = new Set(base.workflows.map((w) => w.id))
   const mutable = new Map(base.blueprints.map((bp) => [bp.id, cloneBlueprint(bp)]))
+  const defaultWorkflowIdsByArch = new Map(
+    base.blueprints.map((bp) => [bp.id, new Set(bp.defaultWorkflowIds)]),
+  )
+  const workflowAppliesToArchetype = (archId: DealArchetypeId, workflowId: string): boolean => {
+    const wf = mergedWorkflows.find((w) => w.id === workflowId)
+    if (!wf) return false
+    return defaultWorkflowIdsByArch.get(archId)?.has(workflowId) === true
+      || wf.applicableArchetypes.includes(archId)
+  }
   const l1WorkflowOverrides: Array<{ readonly sourceLabel: string; readonly workflowId: string; readonly override: WorkflowOverrideEntry; readonly archId: DealArchetypeId }> = []
   let overlayFileCount = 0
   let hasLayer2Applied = false
@@ -925,6 +935,10 @@ export async function loadArchetypeBlueprints(
               pushSlugWarning(`${relLabel}: 工作流 ${id} 未在可信 Layer 0 目录注册，已拒绝挂接`)
               continue
             }
+            if (!workflowAppliesToArchetype(archId, id)) {
+              pushSlugWarning(`${relLabel}: 工作流 ${id} 不适用于本生意，已拒绝挂接`)
+              continue
+            }
             if (!state.attachedWorkflowIds.includes(id)) state.attachedWorkflowIds.push(id)
           }
           if (parsed.workflowOverrides !== undefined) {
@@ -1027,6 +1041,10 @@ export async function loadArchetypeBlueprints(
               warnings.push(`${label}: 工作流 ${sanitizeShortLabel(id, 48)} 未注册，已拒绝挂接`)
               continue
             }
+            if (!workflowAppliesToArchetype(archId, id)) {
+              warnings.push(`${label}: 工作流 ${sanitizeShortLabel(id, 48)} 不适用于本生意，已拒绝挂接`)
+              continue
+            }
             if (!state.attachedWorkflowIds.includes(id)) state.attachedWorkflowIds.push(id)
             state.origin = 'company-config'
             hasLayer2Applied = true
@@ -1086,22 +1104,67 @@ export async function loadArchetypeBlueprints(
   }
 }
 
+const ROLE_SUMMARY_TECH_RE = /`[^`]*(?:[A-Za-z0-9_.\/[\]{}:<>-])[^`]*`|\b[a-z][a-z0-9_-]*\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[A-Za-z]+_[A-Za-z0-9_]+\b|\b\d{2}[a-z]?-[a-z][a-z-]*\b|\[\]|\{|\}|→/
+
+/**
+ * Strip C0 controls and lone UTF-16 surrogates before clipping. JSON escapes
+ * NUL as `\u0000` (6 bytes) and a lone surrogate as `\ud800` (6 bytes), so a
+ * raw-UTF-8 byte budget would otherwise be inflated past 512 bytes.
+ */
+function scrubRoleSummaryText(raw: string): string {
+  let out = ''
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i)
+    if (code >= 0xD800 && code <= 0xDBFF) {
+      const next = raw.charCodeAt(i + 1)
+      if (next >= 0xDC00 && next <= 0xDFFF) {
+        out += raw.charAt(i) + raw.charAt(i + 1)
+        i += 1
+      }
+      continue
+    }
+    if (code >= 0xDC00 && code <= 0xDFFF) continue
+    if ((code < 0x20 && code !== 0x0A && code !== 0x0D) || code === 0x7F) {
+      out += ' '
+      continue
+    }
+    out += raw.charAt(i)
+  }
+  return out
+}
+
 function stripRoleJargonLine(raw: string): string {
-  return raw
+  let line = raw
     .replace(/^[-*•\d.]+\s*/, '')
-    .replace(/`([^`]+)`/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\b(?:structured_output|dealId|evidenceRefs|missingDocs|riskNotes|rebateLockEvidenceFound|dealerAuthEvidenceFound|scopeLockEvidenceFound|freeCustomDevExcluded|renewalLockEvidenceFound|earlyTerminationPenaltyFound|rateSettlementVerified|freeCapTrapFound|moqLockEvidenceFound|nreRecoveryClauseFound|yieldStandardDocumented|bomPriceLocked|backToBackAligned|arrivalAcceptanceOnly|subPackageLocks|claimedLocked|lockedByContract|rebateLocked|scopeDefined|renewalLocked|overtimeCappedFree|moqBindingClause|roles\/[a-z0-9._-]+\.md)\b/gi, '')
-    .replace(/[（(]\s*[）)]/g, '')
+    .trim()
+  // Drop parentheticals that only carry technical identifiers, then drop whole
+  // clauses that still leak a field name, JSON token, path, slug or arrow.
+  line = line.replace(/[（(]([^（）()]*)[）)]/g, (whole, inner: string) => ROLE_SUMMARY_TECH_RE.test(inner) ? '' : whole)
+  const parts = line.split(/([，；。→])/)
+  let out = ''
+  for (let i = 0; i < parts.length; i += 2) {
+    let clause = parts[i]
+    const separator = parts[i + 1] ?? ''
+    if (!clause.trim()) continue
+    if (ROLE_SUMMARY_TECH_RE.test(clause)) continue
+    clause = clause.replace(/`([^`]+)`/g, '$1')
+    out += clause + (separator === '→' ? '' : separator)
+  }
+  return out
+    .replace(/^[，；。→]+/, '')
+    .replace(/[，；、]+。/g, '。')
+    .replace(/[，；、]+$/, '')
     .replace(/\s+/g, ' ')
     .trim()
 }
 
 function summarizeRoleMarkdown(md: string | undefined): ArchetypeRoleSummarySpec | null {
   if (!md || typeof md !== 'string') return null
+  const cleanMd = scrubRoleSummaryText(md)
   const sections = new Map<string, string[]>()
   let cur = ''
-  for (const rawLine of md.split(/\r?\n/)) {
+  for (const rawLine of cleanMd.split(/\r?\n/)) {
     const heading = /^##\s+(.+)$/.exec(rawLine.trim())
     if (heading) {
       cur = heading[1].trim()
@@ -1115,25 +1178,39 @@ function summarizeRoleMarkdown(md: string | undefined): ArchetypeRoleSummarySpec
   const dutyRaw = (sections.get('职责') ?? []).map(stripRoleJargonLine).filter(Boolean).join(' ')
   const checksRaw = (sections.get('必核') ?? []).map(stripRoleJargonLine).filter(Boolean).slice(0, 3)
   const bansRaw = (sections.get('禁令') ?? []).map(stripRoleJargonLine).filter(Boolean).slice(0, 2)
-  const clipUtf8 = (text: string, maxBytes: number): string => {
-    let out = text
-    while (out.length > 0 && Buffer.byteLength(out, 'utf8') > maxBytes) {
-      out = out.slice(0, out.length - 1)
+  const clipJsonString = (text: string, maxJsonBytes: number): string => {
+    if (maxJsonBytes <= 2) return ''
+    let out = ''
+    let used = 2 // JSON string quotes
+    for (const ch of text) {
+      const added = Buffer.byteLength(JSON.stringify(ch), 'utf8') - 2
+      if (used + added > maxJsonBytes) break
+      out += ch
+      used += added
     }
     return out.trim()
   }
-  let duty = clipUtf8(dutyRaw, 180)
-  const checks = checksRaw.map((c) => clipUtf8(c, 96)).filter(Boolean)
-  const bans = bansRaw.map((b) => clipUtf8(b, 80)).filter(Boolean)
-  // Guarantee total serialized summary stays <= 512 UTF-8 bytes per step
-  while (Buffer.byteLength(JSON.stringify({ duty, checks, bans }), 'utf8') > 512 && checks.length > 1) {
+  let duty = clipJsonString(dutyRaw, 180)
+  const checks = checksRaw.map((c) => clipJsonString(c, 96)).filter(Boolean)
+  const bans = bansRaw.map((b) => clipJsonString(b, 80)).filter(Boolean)
+  // Guarantee the *serialized* summary stays <= 512 UTF-8 bytes per step,
+  // including JSON escape inflation for controls, quotes and backslashes.
+  const serializedBytes = () => Buffer.byteLength(JSON.stringify({ duty, checks, bans }), 'utf8')
+  while (serializedBytes() > 512 && checks.length > 1) {
     checks.pop()
   }
-  while (Buffer.byteLength(JSON.stringify({ duty, checks, bans }), 'utf8') > 512 && bans.length > 1) {
+  while (serializedBytes() > 512 && bans.length > 1) {
     bans.pop()
   }
-  if (Buffer.byteLength(JSON.stringify({ duty, checks, bans }), 'utf8') > 512) {
-    duty = clipUtf8(duty, 100)
+  if (serializedBytes() > 512) {
+    const restBytes = Buffer.byteLength(JSON.stringify({ duty: '', checks, bans }), 'utf8')
+    duty = clipJsonString(duty, Math.max(2, 512 - restBytes + 2))
+  }
+  while (serializedBytes() > 512 && bans.length > 0) {
+    bans.pop()
+  }
+  while (serializedBytes() > 512 && checks.length > 0) {
+    checks.pop()
   }
   if (!duty && checks.length === 0 && bans.length === 0) return null
   return { duty, checks, bans }
@@ -1146,7 +1223,10 @@ async function readSlugHistorySummary(dataDir: string, slug: string): Promise<{
   readonly lastSavedAt: string | null
 }> {
   let hasOverrides = false
-  if (!hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)) {
+  if (
+    !hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)
+    && !hasSymlinkSegmentSync(dataDir, join(OVERLAY_REL_DIR, slug))
+  ) {
     const slugDir = join(dataDir, OVERLAY_REL_DIR, slug)
     for (const fileName of ALLOWED_OVERRIDE_FILES) {
       try {

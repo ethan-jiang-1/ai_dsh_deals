@@ -17,6 +17,36 @@ import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, format
 export const SESSION_DESK_VIEW_ID = 'deals-session-desk'
 
 /**
+ * BUG-420: private focus kind used only to get past DSH's `openView` accepts
+ * check when returning to the built-in Chat view (which declares no `accepts`).
+ * Never reuse `tool-call`/`request` — those drive `inspectionTarget` ordering.
+ */
+export const CHAT_RETURN_FOCUS_KIND = 'deals-return-to-chat'
+
+/**
+ * DSH's `openView(view, focus)` returns early unless the target View Definition
+ * declares `accepts` for `focus.kind`. The built-in Chat view declares none, so
+ * `openView('chat')` is always a no-op. Add a namespaced focus kind to the Chat
+ * definition (best effort) so the desk can actually switch back after drafting.
+ */
+export function ensureChatViewAcceptsReturn(uiConversation: unknown): boolean {
+  try {
+    const views = (uiConversation as { views?: { entries?: () => unknown } } | null)?.views
+    const entries = typeof views?.entries === 'function' ? views.entries() : null
+    if (!Array.isArray(entries)) return false
+    const chat = entries.find((entry) => (entry as { target?: unknown } | null)?.target === 'chat') as
+      | { accepts?: unknown }
+      | null
+    if (!chat) return false
+    if (Array.isArray(chat.accepts) && chat.accepts.includes(CHAT_RETURN_FOCUS_KIND)) return true
+    chat.accepts = [...(Array.isArray(chat.accepts) ? chat.accepts : []), CHAT_RETURN_FOCUS_KIND]
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * BUG-364: DSH's `inspectionTarget` is `views.entries().find(accepts includes kind)` (registration order),
  * and built-in `trajectory` registers at boot before our async view — so `props.inspect()` would open the
  * developer trajectory instead of the deals desk. Promote our definition to the front of that registry.
@@ -131,7 +161,19 @@ export function createSessionDeskView(
       store.setPendingSeedPrompt(sid, text)
     }
     if (typeof props?.openView === 'function') {
-      try { props.openView('chat') } catch { /* noop */ }
+      try {
+        const uiConv = ctx?.get?.('uiConversation') ?? ctx?.uiConversation
+        if (ensureChatViewAcceptsReturn(uiConv)) {
+          props.openView('chat', { kind: CHAT_RETURN_FOCUS_KIND })
+          // Chat ignores viewRequest; clear the one-shot request right away.
+          if (typeof props?.completeViewRequest === 'function') {
+            try { props.completeViewRequest() } catch { /* noop */ }
+          }
+        } else {
+          // Keep the legacy best-effort call when the host has no uiConversation.
+          props.openView('chat')
+        }
+      } catch { /* noop */ }
     }
   }
 
@@ -257,6 +299,7 @@ export function createSessionDeskView(
       const [selectedAuditStepId, setSelectedAuditStepId] = useState(null as string | null)
       const focusLockedRef = useRef(Boolean(matchedFocusCanvas || matchedFocusAudit))
       const prevAnchorRef = useRef(matter?.anchorId || fusion.focusAnchorId || '')
+      const manualAnchorRef = useRef(false)
 
       useEffect(() => {
         const nextAnchor = !hasSnapshot && auditEntries[0]
@@ -267,13 +310,19 @@ export function createSessionDeskView(
         if (focusCallId) {
           if (matchedFocusAudit) {
             focusLockedRef.current = true
+            manualAnchorRef.current = false
             setSelectedAnchorId(`audit:${matchedFocusAudit.callId}`)
             setActiveEvidence(null)
             setSelectedAuditStepId(null)
           } else if (matchedFocusCanvas) {
             focusLockedRef.current = true
+            manualAnchorRef.current = false
             setSelectedAnchorId(`canvas:${matchedFocusCanvas.callId}`)
             setActiveEvidence(null)
+          } else {
+            // BUG-384: the target projection has not arrived yet. Do not consume the
+            // one-shot viewRequest (ack-before-target) — wait for the next render.
+            return
           }
           prevAnchorRef.current = nextAnchor
           if (typeof props?.completeViewRequest === 'function') {
@@ -283,11 +332,16 @@ export function createSessionDeskView(
         }
         // Keep the consumed viewRequest canvas/audit focused until the session anchor
         // actually changes (BUG-202); clearing viewRequest must not revert it.
-        const anchorChanged = Boolean(nextAnchor && nextAnchor !== prevAnchorRef.current)
-        prevAnchorRef.current = nextAnchor
+        const sessionAnchor = matter?.anchorId || fusion.focusAnchorId || ''
+        const anchorChanged = Boolean(sessionAnchor && sessionAnchor !== prevAnchorRef.current)
+        prevAnchorRef.current = sessionAnchor
         if (focusLockedRef.current && !anchorChanged) return
+        // BUG-383: a new audit/canvas head arriving in the background must not
+        // steal a tab the user explicitly picked (pickAnchor sets manualAnchorRef).
+        if (manualAnchorRef.current && !anchorChanged) return
         if (nextAnchor && nextAnchor !== selectedAnchorId) {
           focusLockedRef.current = false
+          manualAnchorRef.current = false
           setSelectedAnchorId(nextAnchor)
           setActiveEvidence(null)
         }
@@ -367,6 +421,7 @@ export function createSessionDeskView(
 
       const pickAnchor = (id: string) => {
         focusLockedRef.current = false
+        manualAnchorRef.current = true
         setSelectedAnchorId(id)
         setSelectedAuditStepId(null)
         setActiveEvidence(null)
@@ -736,6 +791,7 @@ export function createSessionDeskView(
               ),
             ),
             audit.headline ? h('p', { className: 'dbt-tv-headline' }, audit.headline) : null,
+            audit.error ? h('p', { className: 'dbt-original-error', 'data-testid': 'desk-audit-error' }, audit.error) : null,
             audit.auditDelta ? h('div', { className: 'dbt-audit-delta', 'data-testid': 'desk-audit-delta' },
               h('div', { className: 'dbt-audit-delta-title' }, t('wfAuditDeltaTitle')),
               h('div', { className: 'dbt-audit-delta-grid dbt-tabular' },
@@ -757,6 +813,18 @@ export function createSessionDeskView(
                     h('span', { className: 'dbt-audit-delta-lbl' }, t('wfAuditHardFloor')),
                     h('strong', null, t('wfAuditDeltaClauseProtected')),
                   ),
+                ),
+            ) : null,
+            audit.humanApprovalPrompt ? h('div', { className: 'dbt-sandbox-banner stress', 'data-testid': 'desk-audit-approval-prompt' },
+              audit.humanApprovalPrompt,
+            ) : (audit.humanApprovalNeeded ? h('div', { className: 'dbt-sandbox-banner stress' }, t('wfAuditApprovalBanner')) : null),
+            audit.clarifyQuestions.length > 0 ? h('div', { className: 'dbt-wf-clarify-box', 'data-testid': 'desk-audit-clarify' },
+              h('strong', null, t('wfAuditClarifyHeading')),
+              h('ul', { className: 'dbt-compact-list' },
+                audit.clarifyQuestions.map((q) => h('li', { key: q.id },
+                  q.header ? h('strong', null, `${q.header}：`) : null,
+                  q.question,
+                )),
               ),
             ) : null,
             (audit.humanApprovalNeeded || audit.status === 'escalated') ? h('div', { className: 'dbt-desk-action-bar' },
@@ -813,6 +881,10 @@ export function createSessionDeskView(
                 h('div', { className: 'dbt-detail-note' }, isEn ? focusedStep.retryStory.firstAttemptIssueEn : focusedStep.retryStory.firstAttemptIssueZh),
                 h('div', { className: 'dbt-detail-note' }, isEn ? focusedStep.retryStory.retriedNoteEn : focusedStep.retryStory.retriedNoteZh),
               ) : null,
+              (focusedStep.skipReasonZh || focusedStep.skipReasonEn)
+                ? h('p', { className: 'dbt-detail-note', 'data-testid': 'desk-audit-skip-reason' },
+                  isEn ? (focusedStep.skipReasonEn ?? focusedStep.skipReasonZh) : (focusedStep.skipReasonZh ?? focusedStep.skipReasonEn))
+                : null,
               focusedStep.checks.length > 0 ? h('div', { className: 'dbt-wf-check-list' },
                 focusedStep.checks.map((chk) => h('div', { key: `${chk.phase}-${chk.checkId}`, className: 'dbt-wf-check-row' },
                   h('span', { className: 'dbt-wf-check-lbl' },
@@ -916,7 +988,9 @@ export function createSessionDeskView(
               item: activeEvidence,
               asOf: snapshot?.asOf ?? activeCanvas?.asOf ?? '',
               quarter: snapshot?.quarter ?? '',
-              scope: activeCanvas && typeof deps.DealCanvasPanel === 'function' ? 'session' : undefined,
+              // BUG-421: audit-only dossiers (no same-deal canvas) must still ask the
+              // host for session-scoped evidence, matching toolview's audit chips.
+              scope: 'session',
               onClose: () => setActiveEvidence(null),
             }) : null,
           ),

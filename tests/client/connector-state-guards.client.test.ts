@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createConnectorOverlayStore } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
+import { createConnectorOverlayStore, extractRealDryRunRows } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
 import { createSessionFusionStore } from '../../packages/dsh-deals-butler/src/client/session-fusion.ts'
 
 function makeEnv(remote: any = {}) {
@@ -275,10 +275,13 @@ test('BUG-284: mapRemoteServerRows uses explicit ready whitelist (fail-closed on
   }
   assert.equal(byName.get('srv_ing')?.phase, 'connecting')
   assert.equal(byName.get('srv_ing')?.enabledForTurn, false)
-  for (const name of ['srv_err', 'srv_fail', 'srv_disc', 'srv_off', 'srv_stop', 'srv_unk']) {
+  for (const name of ['srv_err', 'srv_disc', 'srv_off', 'srv_stop', 'srv_unk']) {
     assert.equal(byName.get(name)?.phase, 'disconnected', `${name} must fail closed to disconnected`)
     assert.equal(byName.get(name)?.enabledForTurn, false, `${name} must default disabled`)
   }
+  // BUG-407: a DSH failed row is its own non-connected state (not a disabled/disconnected label).
+  assert.equal(byName.get('srv_fail')?.phase, 'failed')
+  assert.equal(byName.get('srv_fail')?.enabledForTurn, false)
 })
 
 
@@ -350,4 +353,357 @@ test('BUG-371: in-flight listBundles truth is not dropped by an early memory tog
       assert.equal(c.enabledForTurn, false)
     }
   }
+})
+
+function dynamicWatch(getServers: () => readonly any[]) {
+  return (signal?: AbortSignal) => ({
+    [Symbol.asyncIterator]() {
+      let sent = false
+      return {
+        async next() {
+          if (sent || signal?.aborted) return { done: true, value: undefined }
+          sent = true
+          return { done: false, value: { ok: true, value: { available: true, revision: 'rev-1', servers: getServers() } } }
+        },
+      }
+    },
+  })
+}
+
+async function flushMicrotasks(turns = 20): Promise<void> {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve()
+}
+
+test('BUG-402: a mutation error raised during an in-flight sync survives the sync settling live', async () => {
+  let resolveList: ((value: unknown) => void) | undefined
+  const env = makeEnv({
+    pluginManager: {
+      listBundles() { return new Promise((resolve) => { resolveList = resolve }) },
+      async setBundleEnabled() { return { ok: false, error: { code: 'refused', message: 'policy denied switch' } } },
+    },
+    connectors: { watchServers(signal?: AbortSignal) { return simpleWatch(signal, { revision: 'rev-1', servers: [] }) } },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  const sync = env.store.syncRemoteRuntime()
+  await Promise.resolve()
+  const res = await env.store.toggleOfficialConnectLive('tencent-docs', '@deepseek-ai/dsh-tencent-docs')
+  assert.equal(res.ok, false)
+  assert.equal(env.store.getSnapshot().runtimeState.kind, 'syncing')
+  assert.equal(env.store.getSnapshot().rpcError, 'policy denied switch')
+  resolveList!({ ok: true, value: [bundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, true)] })
+  await sync
+  const snap = env.store.getSnapshot()
+  assert.equal(snap.runtimeState.kind, 'live')
+  assert.equal(snap.rpcStatus, 'live')
+  assert.equal(snap.rpcError, 'policy denied switch')
+  assert.equal((snap.runtimeState as { partialError?: string | null }).partialError, 'policy denied switch')
+})
+
+test('BUG-403: dry-run rows keep an unknown outstanding amount unknown instead of ¥0 / 正常账期', () => {
+  const rows = extractRealDryRunRows({
+    overview: {
+      collections: {
+        items: [
+          { contractId: 'HT-1', customer: 'A', dueDate: '2026-12-31' },
+          { contractId: 'HT-2', customer: 'B', dueDate: '2026-12-31', outstandingCents: null, overdue: false },
+          { contractId: 'HT-3', customer: 'C', dueDate: '2026-12-31', outstandingCents: '12345' },
+          { contractId: 'HT-4', customer: 'D', dueDate: '2026-12-31', outstandingCents: 12.5 },
+        ],
+      },
+    },
+  })
+  for (const row of rows) {
+    assert.equal(row.outstandingYuan, '待核实')
+    assert.doesNotMatch(row.note, /正常账期/)
+  }
+  const known = extractRealDryRunRows({
+    overview: {
+      collections: {
+        items: [{ contractId: 'HT-5', customer: 'E', dueDate: '2026-12-31', outstandingCents: 123456, overdue: false }],
+      },
+    },
+  })
+  assert.equal(known[0].outstandingYuan, '¥1,234.56')
+  assert.equal(known[0].note, '正常账期')
+})
+
+test('BUG-404: removing a custom MCP clears its per-turn toggle override before a same-name re-add', async () => {
+  let servers: any[] = [{ id: 'mcp-server-foo', name: 'foo', state: 'on', inherited: false, raw: { transport: 'streamable-http', url: 'https://foo.example/mcp' } }]
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: [] } } },
+    connectors: {
+      watchServers: dynamicWatch(() => servers),
+      async saveServer(draft: any) {
+        servers = [{ id: `mcp-server-${draft.name}`, name: draft.name, state: 'on', inherited: false, raw: { transport: 'streamable-http', url: draft.url } }]
+        return { ok: true, value: undefined }
+      },
+      async removeServer(id: string) { servers = servers.filter((s) => s.id !== id); return { ok: true, value: undefined } },
+    },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  assert.equal(env.store.getSnapshot().custom[0]?.enabledForTurn, true)
+  env.store.toggleSourceForTurn('mcp-server-foo')
+  assert.equal(env.store.getSnapshot().custom[0]?.enabledForTurn, false)
+  const removed = await env.store.removeCustomMcpLive('mcp-server-foo')
+  assert.equal(removed.ok, true)
+  assert.equal(env.store.getSnapshot().custom.length, 0)
+  const saved = await env.store.saveCustomMcpLive({ serverName: 'foo', url: 'https://foo.example/mcp' })
+  assert.equal(saved.ok, true)
+  const readded = env.store.getSnapshot().custom.find((c: any) => c.serverName === 'foo')!
+  assert.equal(readded.phase, 'connected')
+  assert.equal(readded.enabledForTurn, true)
+})
+
+test('BUG-405: removing a custom MCP clears its probe state and an in-flight probe cannot write back', async () => {
+  let servers: any[] = [{ id: 'mcp-server-bar', name: 'bar', state: 'on', inherited: false, raw: { transport: 'streamable-http', url: 'https://bar.example/mcp' } }]
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: [] } } },
+    connectors: {
+      watchServers: dynamicWatch(() => servers),
+      async removeServer(id: string) { servers = servers.filter((s) => s.id !== id); return { ok: true, value: undefined } },
+      async saveServer(draft: any) {
+        servers = [{ id: `mcp-server-${draft.name}`, name: draft.name, state: 'on', inherited: false, raw: { transport: 'streamable-http', url: draft.url } }]
+        return { ok: true, value: undefined }
+      },
+    },
+    mcpManager: { async probe() { return { ok: true, value: { ok: true, toolNames: ['a', 'b'] } } } },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  await env.store.probeCustomMcp('bar')
+  assert.equal(env.store.getSnapshot().probeStates.bar?.status, 'passed')
+  await env.store.removeCustomMcpLive('mcp-server-bar')
+  assert.equal(Object.prototype.hasOwnProperty.call(env.store.getSnapshot().probeStates, 'bar'), false)
+  await env.store.saveCustomMcpLive({ serverName: 'bar', url: 'https://bar.example/mcp' })
+  assert.equal(env.store.getSnapshot().probeStates.bar, undefined)
+
+  let lateServers: any[] = [{ id: 'mcp-server-baz', name: 'baz', state: 'on', inherited: false, raw: { transport: 'streamable-http', url: 'https://baz.example/mcp' } }]
+  let resolveProbe: ((value: unknown) => void) | undefined
+  const late = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: [] } } },
+    connectors: {
+      watchServers: dynamicWatch(() => lateServers),
+      async removeServer(id: string) { lateServers = lateServers.filter((s) => s.id !== id); return { ok: true, value: undefined } },
+    },
+    mcpManager: { probe() { return new Promise((resolve) => { resolveProbe = resolve }) } },
+  })
+  late.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await late.store.syncRemoteRuntime()
+  const probing = late.store.probeCustomMcp('baz')
+  await late.store.removeCustomMcpLive('mcp-server-baz')
+  resolveProbe!({ ok: true, value: { ok: true, toolNames: ['tool1'] } })
+  await probing
+  assert.equal(late.store.getSnapshot().custom.length, 0)
+  assert.equal(Object.prototype.hasOwnProperty.call(late.store.getSnapshot().probeStates, 'baz'), false)
+})
+
+test('BUG-406: watchServers available:false settles unavailable, not a fake stream-aborted error', async () => {
+  const env = makeEnv({
+    connectors: {
+      async *watchServers() {
+        yield { ok: true, value: { available: false } }
+      },
+    },
+  })
+  await env.store.syncRemoteRuntime()
+  const snap = env.store.getSnapshot()
+  assert.equal(snap.runtimeState.kind, 'unavailable')
+  assert.equal(snap.rpcStatus, 'unavailable')
+  assert.equal(snap.rpcError, null)
+})
+
+test('BUG-407: a DSH failed server keeps its error text and is shown as failed, not disabled', async () => {
+  const servers = [
+    { id: 's1', name: 'broken_srv', state: 'failed', error: 'spawn ENOENT /bad', inherited: false, raw: { transport: 'stdio' } },
+  ]
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: [] } } },
+    connectors: { watchServers: dynamicWatch(() => servers) },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  const item: any = env.store.getSnapshot().custom.find((c: any) => c.serverName === 'broken_srv')!
+  assert.equal(item.phase, 'failed')
+  assert.equal(item.error, 'spawn ENOENT /bad')
+  assert.equal(item.enabledForTurn, false)
+
+  const { createConfigBayView } = await import('../../packages/dsh-deals-butler/src/client/config-bay-view.ts')
+  const { createRequire } = await import('node:module')
+  const React = createRequire(import.meta.url)('react')
+  const { renderToStaticMarkup } = createRequire(import.meta.url)('react-dom/server')
+  env.store.openConfigBay('it')
+  env.store.setConfigTab('systems')
+  const Bay = createConfigBayView(React, {
+    h: React.createElement,
+    Badge: (p: any) => React.createElement('span', null, p.children),
+  }, env.store)
+  const html = renderToStaticMarkup(React.createElement(Bay, { t: (k: string) => k, state: env.store.getSnapshot(), snapshot: null }))
+  assert.match(html, /spawn ENOENT \/bad/)
+  assert.match(html, /bayBundleFailed/)
+  assert.equal(html.includes('bayDisableBtn'), false, 'a failed server must not be labelled disabled')
+})
+
+test('BUG-408: two concurrent official toggles serialize and the second reads the new phase', async () => {
+  const resolvers: Array<(value: unknown) => void> = []
+  const calls: boolean[] = []
+  const env = makeEnv({
+    pluginManager: {
+      async listBundles() { return { ok: true, value: [bundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, false)] } },
+      setBundleEnabled(_pkg: string, next: boolean) {
+        calls.push(next)
+        return new Promise((resolve) => { resolvers.push(resolve) })
+      },
+    },
+    connectors: { watchServers(signal?: AbortSignal) { return simpleWatch(signal, { revision: 'rev-1', servers: [] }) } },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  const p1 = env.store.toggleOfficialConnectLive('tencent-docs')
+  const p2 = env.store.toggleOfficialConnectLive('tencent-docs')
+  await flushMicrotasks()
+  assert.deepEqual(calls, [true], 'the second click must wait for the first toggle to settle')
+  resolvers[0]({ ok: true, value: { application: 'applied' } })
+  await flushMicrotasks()
+  assert.deepEqual(calls, [true, false], 'the second click reads the fresh connected phase and disables')
+  resolvers[1]({ ok: true, value: { application: 'applied' } })
+  const [r1, r2] = await Promise.all([p1, p2])
+  assert.equal(r1.ok, true)
+  assert.equal(r2.ok, true)
+  assert.equal(env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!.phase, 'disconnected')
+})
+
+test('BUG-409: host hybrid hydration does not overwrite a user-confirmed unit', () => {
+  const env = makeEnv({})
+  const base: any = { ok: true, shellMode: 'standalone', snapshot: null }
+  const hs = { configured: true, hasMapping: true, mappingUnit: 'wan', hasGuardPolicy: true, allowlistedMcpCount: 0 }
+  env.fusionStore.setSnapshotData({ ...base, hybridSources: hs })
+  assert.equal(env.store.getSnapshot().unitConfirmed, 'wan')
+  env.store.confirmUnit('yuan')
+  assert.equal(env.store.getSnapshot().unitConfirmed, 'yuan')
+  env.fusionStore.setSnapshotData({ ...base, hybridSources: { ...hs, allowlistedMcpCount: 1 } })
+  const snap = env.store.getSnapshot()
+  assert.equal(snap.unitConfirmed, 'yuan')
+  assert.equal(snap.mapping.unit, 'yuan')
+  assert.equal(snap.mapping.amountMultiplierToCents, 100)
+})
+
+test('BUG-410: host mappingUnit turning null drops the old host-derived unit confirmation', () => {
+  const env = makeEnv({})
+  const base: any = { ok: true, shellMode: 'standalone', snapshot: null }
+  env.fusionStore.setSnapshotData({
+    ...base,
+    hybridSources: { configured: true, hasMapping: true, mappingUnit: 'wan', hasGuardPolicy: true, allowlistedMcpCount: 0 },
+  })
+  assert.equal(env.store.getSnapshot().unitConfirmed, 'wan')
+  env.fusionStore.setSnapshotData({
+    ...base,
+    hybridSources: { configured: true, hasMapping: false, mappingUnit: null, hasGuardPolicy: true, allowlistedMcpCount: 0 },
+  })
+  assert.equal(env.store.getSnapshot().unitConfirmed, 'pending')
+  assert.equal(env.store.getSnapshot().hybridSources?.mappingUnit, null)
+})
+
+test('BUG-411: the same hybridSources value with reordered keys does not re-trigger hydration', () => {
+  const env = makeEnv({})
+  const base: any = { ok: true, shellMode: 'standalone', snapshot: null }
+  env.fusionStore.setSnapshotData({
+    ...base,
+    hybridSources: { configured: true, hasMapping: true, mappingUnit: 'wan', hasGuardPolicy: true, allowlistedMcpCount: 0 },
+  })
+  env.store.confirmUnit('yuan')
+  let notified = 0
+  env.store.subscribe(() => { notified += 1 })
+  env.fusionStore.setSnapshotData({
+    ...base,
+    hybridSources: { allowlistedMcpCount: 0, hasGuardPolicy: true, mappingUnit: 'wan', hasMapping: true, configured: true },
+  })
+  assert.equal(notified, 0, 'reordered keys are the same value; no re-hydrate notification')
+  assert.equal(env.store.getSnapshot().unitConfirmed, 'yuan')
+  assert.equal(env.store.getSnapshot().mapping.unit, 'yuan')
+})
+
+test('BUG-412: hybridSources summary is cleared when the snapshot errors or stops carrying it', () => {
+  const env = makeEnv({})
+  const base: any = { ok: true, shellMode: 'standalone', snapshot: null }
+  const hs = { configured: true, hasMapping: true, mappingUnit: 'wan', hasGuardPolicy: true, allowlistedMcpCount: 2 }
+  env.fusionStore.setSnapshotData({ ...base, hybridSources: hs })
+  assert.ok(env.store.getSnapshot().hybridSources)
+  env.fusionStore.setSnapshotError({ ok: false, code: 'HTTP_500', message: 'x' })
+  assert.equal(env.store.getSnapshot().hybridSources, null)
+  env.fusionStore.setSnapshotData({ ...base, hybridSources: hs })
+  assert.ok(env.store.getSnapshot().hybridSources)
+  env.fusionStore.setSnapshotData({ ...base, snapshot: null })
+  assert.equal(env.store.getSnapshot().hybridSources, null)
+})
+
+test('BUG-413: listBundles ok with a non-array value surfaces an rpc error instead of silent unavailable', async () => {
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: { unexpected: true } } } },
+  })
+  await env.store.syncRemoteRuntime()
+  const snap = env.store.getSnapshot()
+  assert.equal(snap.runtimeState.kind, 'error')
+  assert.match(String(snap.rpcError ?? ''), /listBundles/i)
+})
+
+test('BUG-414: toggleSourceForTurn refuses a disconnected official source', async () => {
+  const env = makeEnv({
+    pluginManager: {
+      async listBundles() { return { ok: true, value: [bundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, false)] } },
+    },
+    connectors: { watchServers(signal?: AbortSignal) { return simpleWatch(signal, { revision: 'rev-1', servers: [] }) } },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  const before = env.store.getSnapshot().official.find((c: any) => c.id === 'tencent-docs')!
+  assert.equal(before.phase, 'disconnected')
+  env.store.toggleSourceForTurn('tencent-docs')
+  const after = env.store.getSnapshot().official.find((c: any) => c.id === 'tencent-docs')!
+  assert.equal(after.enabledForTurn, false)
+  assert.equal(env.store.getActiveSourceCount(), 0)
+})
+
+test('BUG-415: a host-disabled bundle cannot stay enabledForTurn via a stale per-turn override', async () => {
+  let enabled = true
+  const env = makeEnv({
+    pluginManager: {
+      async listBundles() { return { ok: true, value: [bundle('@deepseek-ai/dsh-tencent-docs', 'installation', true, enabled)] } },
+    },
+    connectors: { watchServers(signal?: AbortSignal) { return simpleWatch(signal, { revision: 'rev-1', servers: [] }) } },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  env.store.toggleSourceForTurn('tencent-docs')
+  env.store.toggleSourceForTurn('tencent-docs')
+  let c: any = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
+  assert.equal(c.enabledForTurn, true)
+  enabled = false
+  await env.store.syncRemoteRuntime()
+  c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
+  assert.equal(c.phase, 'disconnected')
+  assert.equal(c.enabledForTurn, false)
+})
+
+test('BUG-415: same-name remote server rows do not share a reused tools array', async () => {
+  let servers: any[] = [{ id: 'a', name: 'dup', state: 'on', inherited: false, raw: { transport: 'streamable-http', url: 'https://a.example/mcp' } }]
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: [] } } },
+    connectors: { watchServers: dynamicWatch(() => servers) },
+    mcpManager: { async probe() { return { ok: true, value: { ok: true, toolNames: ['tool_a'] } } } },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+  await env.store.probeCustomMcp('dup')
+  servers = [
+    { id: 'a', name: 'dup', state: 'on', inherited: false, raw: { transport: 'streamable-http', url: 'https://a.example/mcp' } },
+    { id: 'b', name: 'dup', state: 'on', inherited: false, raw: { transport: 'streamable-http', url: 'https://b.example/mcp' } },
+  ]
+  await env.store.syncRemoteRuntime()
+  const rows = env.store.getSnapshot().custom
+  const a = rows.find((c: any) => c.id === 'a')!
+  const b = rows.find((c: any) => c.id === 'b')!
+  assert.notEqual(a.tools, b.tools, 'same-name rows must not share one tools array')
+  assert.deepEqual(a.tools.map((t: any) => t.name), ['tool_a'])
+  assert.deepEqual(b.tools, [])
 })

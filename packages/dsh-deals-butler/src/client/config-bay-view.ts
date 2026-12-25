@@ -322,10 +322,12 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                       state.custom.map((srv: any) => {
                         const pr = state.probeStates?.[srv.serverName]
                         const isOn = srv.phase === 'connected'
+                        const isFailed = srv.phase === 'failed'
                         return h('div', { key: srv.id, className: 'dbt-it-row', 'data-testid': `mcp-row-${srv.serverName}` },
                           h('div', null,
                             h('strong', { className: 'dbt-tabular' }, srv.serverName),
                             h('div', { className: 'dbt-detail-note' }, `${srv.transport}${srv.url ? ` · ${srv.url}` : ''}`),
+                            srv.error ? h('div', { className: 'dbt-detail-note dbt-danger-text', 'data-testid': `mcp-error-${srv.serverName}` }, srv.error) : null,
                             pr ? h('div', { className: 'dbt-detail-note', 'data-testid': `mcp-probe-status-${srv.serverName}` },
                               pr.status === 'running'
                                 ? t('bayProbing')
@@ -335,7 +337,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                             ) : null,
                           ),
                           h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-                            h(Badge, { tone: isOn ? 'success' : 'neutral' }, isOn ? t('bayBundleEnabled') : t('bayDisableBtn')),
+                            h(Badge, { tone: isFailed ? 'danger' : (isOn ? 'success' : 'neutral') }, isFailed ? t('bayBundleFailed') : (isOn ? t('bayBundleEnabled') : t('bayDisableBtn'))),
                             h('button', {
                               type: 'button',
                               className: 'dbt-btn',

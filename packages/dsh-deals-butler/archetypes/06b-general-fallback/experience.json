@@ -1,9 +1,9 @@
 {
   "archetypeId": "general-fallback",
   "clauseRules": [
-    { "id": "general.fundingCap", "label": "资金占用封顶：限定最大先行垫资额度", "severity": "danger", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "新模式未验证前严控试水垫资上限" },
-    { "id": "general.reconciliationBasis", "label": "写清对账依据与结算周期", "severity": "danger", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "明确数据后台对账口径、税票类型与争议处理" },
-    { "id": "general.stopLossExit", "label": "设置阶段止损与无罚退出条款", "severity": "warn", "when": { "op": "eq", "metric": "always", "value": true }, "negotiationScript": "约定试点指标未达标时双方可无违约金终止" }
+    { "id": "general.fundingCap", "label": "资金占用封顶：限定最大先行垫资额度", "severity": "danger", "negotiationScript": "新模式未验证前严控试水垫资上限" },
+    { "id": "general.reconciliationBasis", "label": "写清对账依据与结算周期", "severity": "danger", "negotiationScript": "明确数据后台对账口径、税票类型与争议处理" },
+    { "id": "general.stopLossExit", "label": "设置阶段止损与无罚退出条款", "severity": "warn", "negotiationScript": "约定试点指标未达标时双方可无违约金终止" }
   ],
   "clarificationCards": [
     { "field": "knownCosts", "question": "还有哪些必须投入但目前没估出来的成本（如驻场人力、投放、物流、售后）？", "options": ["已列全", "还有大项未知", "先做小额试点"], "missingImpact": "存在关键未知时主判强锁「待核实」" },

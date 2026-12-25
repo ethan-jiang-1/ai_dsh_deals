@@ -475,6 +475,29 @@ export function validateClauseRule(
   return { value: { id, label, severity, when, negotiationScript, enabled, origin } }
 }
 
+/**
+ * Builtin Layer 0 `clauseRules` are a display/disable catalog owned by the
+ * kernel, not a second trigger contract. They must not declare `when`; the
+ * evaluator only receives company-config custom clauses. The synthesized
+ * predicate is intentionally always-false and never used for judging.
+ */
+const BUILTIN_CLAUSE_CATALOG_ONLY_WHEN: ClausePredicate = Object.freeze({
+  op: 'eq',
+  metric: 'always',
+  value: false,
+})
+
+export function validateBuiltinClauseCatalogEntry(
+  raw: unknown,
+  sourceLabel: string,
+): { value: DeclarativeClauseRule | null; warning?: string } {
+  if (!isPlainRecord(raw)) return { value: null, warning: `${sourceLabel}: 条款目录项必须是对象` }
+  if (raw.when !== undefined) {
+    return { value: null, warning: `${sourceLabel}: 内置 clauseRules 是展示/停用目录，不得声明 when 触发条件` }
+  }
+  return validateClauseRule({ ...raw, when: BUILTIN_CLAUSE_CATALOG_ONLY_WHEN }, sourceLabel, 'builtin')
+}
+
 function resolveThreshold(
   explicitKeys: ReadonlySet<string> | undefined,
   overriddenKeys: ReadonlySet<string>,
@@ -520,13 +543,19 @@ export function isBlueprintCustomized(
 /**
  * Hydrate omitted company thresholds on `composite.subPackages[]` from each
  * child archetype's merged blueprint while preserving explicit caller values.
+ * `respectInputThresholds` follows the caller's top-level semantics; when it is
+ * omitted, direct callers that supplied explicit keys keep them while callers
+ * with no explicit keys let Layer 1 overrides win (matching the default
+ * `applyBlueprintThresholdsToInput` behavior).
  */
 export function hydrateCompositeSubPackageThresholds(
   input: DealAnalyzeInput,
   blueprintById: ReadonlyMap<DealArchetypeId, DealArchetypeBlueprintRecord>,
   explicitByIndex?: ReadonlyMap<number, ReadonlySet<string>>,
+  respectInputThresholds?: boolean,
 ): DealAnalyzeInput {
   if (input.archetypeId !== 'composite' || !input.composite) return input
+  const respect = respectInputThresholds ?? explicitByIndex !== undefined
   const nextSubPackages = input.composite.subPackages.map((sp, index) => {
     const childBp = blueprintById.get(sp.archetypeId)
     if (!childBp) return sp
@@ -547,7 +576,7 @@ export function hydrateCompositeSubPackageThresholds(
       evidence: [],
     }
     const hydrated = applyBlueprintThresholdsToInput(childWrapper, childBp, {
-      respectInputThresholds: true,
+      respectInputThresholds: respect,
       explicitThresholdKeys: explicit,
     })
     return {
@@ -697,6 +726,8 @@ function extractSingleOverlayItem(
   const enabledAdjusters = bp.costAdjusters.filter((a) => a.enabled)
   const disabledIds = bp.disabledClauseIds
   const disabledSet = new Set(disabledIds)
+  // Builtin clauseRules are a display/disable catalog; the kernel owns their
+  // triggers. Only company-config rules can add or override judged clauses.
   const customClauses = bp.clauseRules.filter((c) => c.origin === 'company-config' && c.enabled && !disabledSet.has(c.id))
   if (!hasAlerts && enabledAdjusters.length === 0 && disabledIds.length === 0 && customClauses.length === 0) {
     return undefined
@@ -861,7 +892,7 @@ export function evaluateDealWithBlueprint(
 ): BlueprintEvalOutcome {
   const topHydrated = applyBlueprintThresholdsToInput(input, blueprint, options)
   const effectiveInput = topHydrated.archetypeId === 'composite' && options.blueprintById
-    ? hydrateCompositeSubPackageThresholds(topHydrated, options.blueprintById, options.explicitSubKeys)
+    ? hydrateCompositeSubPackageThresholds(topHydrated, options.blueprintById, options.explicitSubKeys, options.respectInputThresholds === true)
     : topHydrated
   const overlay = extractBlueprintOverlay(blueprint, options.blueprintById, effectiveInput)
   let result: DealEvaluationResult
@@ -1036,6 +1067,7 @@ export function buildArchetypeOverrideFiles(
         severity: c.severity,
         when: c.when,
         negotiationScript: c.negotiationScript,
+        enabled: c.enabled,
       })),
     } : {}),
   }, null, 2) : undefined

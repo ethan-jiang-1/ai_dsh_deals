@@ -212,9 +212,19 @@ export function parseSimpleLogToComparisonRecord(
       const toolName = String(data.name ?? '')
       if (toolName === 'deals_analyze_deal' || toolName === 'deals_archetypes') {
         invokedDeterministicTool = true
-        const args = (data.arguments && typeof data.arguments === 'object' && !Array.isArray(data.arguments))
-          ? data.arguments as Record<string, unknown>
-          : null
+        let args: Record<string, unknown> | null = null
+        if (typeof data.arguments === 'string') {
+          try {
+            const parsedArgs = JSON.parse(data.arguments)
+            if (parsedArgs && typeof parsedArgs === 'object' && !Array.isArray(parsedArgs)) {
+              args = parsedArgs as Record<string, unknown>
+            }
+          } catch {
+            // Malformed v4 arguments stay unresolved; the caller sees a null route.
+          }
+        } else if (data.arguments && typeof data.arguments === 'object' && !Array.isArray(data.arguments)) {
+          args = data.arguments as Record<string, unknown>
+        }
         if (routedArchetypeFirstTurn === null && typeof args?.archetypeId === 'string') {
           routedArchetypeFirstTurn = args.archetypeId
         }

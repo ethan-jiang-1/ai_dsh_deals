@@ -809,6 +809,7 @@ async function checkArchetypes() {
     }
   }
   const seenWfIds = new Set<string>()
+  const wfApplicableArchetypes = new Map<string, readonly string[]>()
   const validateWfSubdir = (
     wfParent: string,
     baseArchRoot: string,
@@ -831,6 +832,12 @@ async function checkArchetypes() {
         fail(`archetypes 工作流 id 重复：${wfJson.id}`)
       }
       idSet.add(wfJson.id)
+      if (Array.isArray(wfJson.applicableArchetypes)) {
+        wfApplicableArchetypes.set(
+          wfJson.id,
+          wfJson.applicableArchetypes.filter((id: unknown): id is string => typeof id === 'string'),
+        )
+      }
       const wfSkill = read(join(wfDir, 'SKILL.md'))
       if (wfSkill !== null && Buffer.byteLength(wfSkill, 'utf8') > 6144) {
         fail(`${relative(ROOT, join(wfDir, 'SKILL.md'))} 超过 6 KiB 内联上限`)
@@ -930,7 +937,7 @@ async function checkArchetypes() {
     fail(`archetypes 动态加载评估器失败：${error instanceof Error ? error.message : String(error)}`)
     return
   }
-  const { ARCHETYPE_DIR_SLUGS, ARCHETYPE_THRESHOLD_LIMITS, evaluateDealWithBlueprint, validateClauseRule } = declarativeEvalMod
+  const { ARCHETYPE_DIR_SLUGS, ARCHETYPE_THRESHOLD_LIMITS, evaluateDealWithBlueprint, validateBuiltinClauseCatalogEntry } = declarativeEvalMod
   const { loadArchetypeBlueprints } = blueprintLoaderMod
   const { KERNEL_ALERT_DEFAULTS, evaluateDealEconomics } = dealEconMod
   const { DEFAULT_RULES } = rulesCoreMod
@@ -974,7 +981,7 @@ async function checkArchetypes() {
     }
     if (expObj && Array.isArray(expObj.clauseRules)) {
       for (const rawClause of expObj.clauseRules) {
-        const validated = validateClauseRule(rawClause, `archetypes/${slug}/experience.json`, 'builtin')
+        const validated = validateBuiltinClauseCatalogEntry(rawClause, `archetypes/${slug}/experience.json`)
         if (!validated.value) {
           fail(validated.warning ?? `archetypes/${slug}/experience.json 包含非法 clauseRule`)
         }
@@ -1000,6 +1007,55 @@ async function checkArchetypes() {
   }
   const loadedBase = await loadArchetypeBlueprints(join(ROOT, '__nonexistent_layer1_check__'))
   const bpById = new Map(loadedBase.blueprints.map((b) => [b.id, b]))
+  const kernelClauseSource = `${read(join(BUNDLE, 'src', 'engine', 'deal-economics-core.ts')) ?? ''}\n${read(join(BUNDLE, 'src', 'engine', 'quote-core.ts')) ?? ''}`
+  const builtinCatalogIds = new Set<string>()
+  for (const bp of loadedBase.blueprints) {
+    for (const rule of bp.clauseRules.filter((c) => c.origin === 'builtin')) {
+      builtinCatalogIds.add(rule.id)
+      const kernelKey = rule.id.startsWith('fixed.') ? rule.id.slice(6) : rule.id
+      if (!kernelClauseSource.includes(`key: '${kernelKey}'`)) {
+        fail(`archetypes/${bp.slug}/experience.json 内置条款目录 ${rule.id} 在内核中找不到对应 key: '${kernelKey}'`)
+      }
+    }
+  }
+  const collectExampleThresholdDrift = (
+    deal: unknown,
+    topBlueprint: { readonly defaultThresholds: Readonly<Record<string, number>> },
+    blueprintById: ReadonlyMap<string, { readonly defaultThresholds: Readonly<Record<string, number>> }>,
+  ): string[] => {
+    const drifts: string[] = []
+    const isRecord = (v: unknown): v is Record<string, unknown> =>
+      typeof v === 'object' && v !== null && !Array.isArray(v)
+    const walk = (
+      node: unknown,
+      bp: { readonly defaultThresholds: Readonly<Record<string, number>> } | undefined,
+      path: string,
+    ): void => {
+      if (Array.isArray(node)) {
+        node.forEach((item, idx) => walk(item, bp, `${path}[${idx}]`))
+        return
+      }
+      if (!isRecord(node)) return
+      for (const [key, value] of Object.entries(node)) {
+        if (typeof value === 'number' && bp && Object.hasOwn(bp.defaultThresholds, key) && bp.defaultThresholds[key] !== value) {
+          drifts.push(`${path}.${key}=${value} ≠ 蓝图默认 ${bp.defaultThresholds[key]}`)
+          continue
+        }
+        if (Array.isArray(value)) {
+          value.forEach((item, idx) => {
+            const childBp = key === 'subPackages' && isRecord(item) && typeof item.archetypeId === 'string'
+              ? blueprintById.get(item.archetypeId)
+              : bp
+            walk(item, childBp, `${path}.${key}[${idx}]`)
+          })
+        } else if (isRecord(value)) {
+          walk(value, bp, `${path}.${key}`)
+        }
+      }
+    }
+    walk(deal, topBlueprint, 'sampleDeal')
+    return drifts
+  }
   for (const bp of loadedBase.blueprints) {
     const econKeys = Object.keys(bp.defaultThresholds).sort()
     const limitKeys = Object.keys(ARCHETYPE_THRESHOLD_LIMITS[bp.id] ?? {}).sort()
@@ -1040,11 +1096,18 @@ async function checkArchetypes() {
     const slugDir = join(archRoot, slug)
     const wfObj = jsonFile(join(slugDir, 'workflows.json'))
     if (wfObj && wfObj.slots && typeof wfObj.slots === 'object') {
+      const archetypeId = typeof wfObj.archetypeId === 'string' ? wfObj.archetypeId : ''
       for (const list of Object.values(wfObj.slots)) {
         if (!Array.isArray(list)) continue
         for (const wfId of list) {
-          if (typeof wfId === 'string' && !seenWfIds.has(wfId)) {
+          if (typeof wfId !== 'string') continue
+          if (!seenWfIds.has(wfId)) {
             fail(`archetypes/${slug}/workflows.json 引用了未注册的工作流：${wfId}`)
+            continue
+          }
+          const applicable = wfApplicableArchetypes.get(wfId)
+          if (archetypeId !== '' && applicable !== undefined && !applicable.includes(archetypeId)) {
+            fail(`archetypes/${slug}/workflows.json 挂接的 ${wfId} 不适用于 ${archetypeId}（applicableArchetypes=[${applicable.join(', ')}]）`)
           }
         }
       }
@@ -1072,7 +1135,15 @@ async function checkArchetypes() {
           fail(`archetypes/${slug}/examples/${exFile} 缺少对应蓝图：${deal.archetypeId}`)
           continue
         }
+        for (const drift of collectExampleThresholdDrift(deal, bp, bpById)) {
+          fail(`archetypes/${slug}/examples/${exFile} 样例内联阈值与蓝图默认漂移：${drift}`)
+        }
         const evaluated = evaluateDealWithBlueprint(deal, bp, {}).result
+        for (const clause of evaluated.clauses) {
+          if (!builtinCatalogIds.has(clause.key)) {
+            fail(`archetypes/${slug}/examples/${exFile} 内核产出条款 ${clause.key} 未登记在 experience.json 内置条款目录`)
+          }
+        }
         const direct = evaluateDealEconomics(deal, {})
         if (evaluated.verdict !== ex.expectedVerdict) {
           fail(`archetypes/${slug}/examples/${exFile} expectedVerdict 漂移：期望 ${String(ex.expectedVerdict)}，实际 ${evaluated.verdict}`)
@@ -1163,9 +1234,13 @@ function checkPhase2NativeAndCompanion() {
     if (compManifest.dependencies && Object.keys(compManifest.dependencies).length > 0) {
       fail('伴生模板不得声明运行时 npm dependencies')
     }
-    const patchArr = Array.isArray(compManifest.dsh?.bundle?.patch) ? compManifest.dsh.bundle.patch : []
+    const rawPatch = compManifest.dsh?.bundle?.patch
+    const patchArr = Array.isArray(rawPatch) ? rawPatch : typeof rawPatch === 'string' ? [rawPatch] : []
+    if (patchArr.length === 0) {
+      fail('伴生模板必须声明 dsh.bundle.patch（字符串或数组）')
+    }
     for (const patchEntry of patchArr) {
-      if (typeof patchEntry !== 'string' || !existsSync(join(companionDir, patchEntry))) {
+      if (typeof patchEntry !== 'string' || patchEntry.trim() === '' || !existsSync(join(companionDir, patchEntry))) {
         fail(`伴生模板 dsh.bundle.patch 指向不存在文件：${String(patchEntry)}`)
       }
     }

@@ -256,3 +256,22 @@ test('BUG-372/373/374/376: companion kernel mirrors BUG-255 guard, evaluates cla
     )
   }
 })
+
+test('BUG-418: companion trade-epc breakdown keys match builtin keys and carry no hard-coded CJK labels', () => {
+  const registry = createArchetypeRegistry()
+  applyCompanion({ dealsArchetypes: registry })
+  const kernel = registry.getKernel('trade-epc')!.kernel
+  const ex = loadLayer0ExampleDeals('trade-epc')[0].sampleDeal as DealAnalyzeInput
+  const out = kernel(ex, {}, undefined) as unknown as { breakdown: ReadonlyArray<{ key: string; label?: string }> }
+  const base = evaluateDealEconomics(ex, {}, undefined)
+  assert.deepEqual(
+    out.breakdown.map((b) => b.key),
+    base.breakdown.map((b) => b.key),
+    'companion breakdown keys must match the builtin breakdown keys',
+  )
+  assert.equal(
+    out.breakdown.some((b) => typeof b.label === 'string' && /[\u4e00-\u9fff]/.test(b.label)),
+    false,
+    'companion breakdown must not hard-code Chinese labels (the client localizes built-in keys)',
+  )
+})

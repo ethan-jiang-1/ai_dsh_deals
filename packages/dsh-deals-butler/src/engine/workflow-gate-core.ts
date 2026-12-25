@@ -971,9 +971,13 @@ export function validateMultiRoleWorkflowSpec(
 
   const seenStepIds = new Set<string>()
   let llmStepCount = 0
+  let derivedLlmActivations = 0
   const maxAgents = isPlainRecord(raw.limits) && typeof raw.limits.maxTotalAgents === 'number'
     ? raw.limits.maxTotalAgents
     : MAX_WORKFLOW_AGENTS
+  const declaredMaxRetriesPerStep = isPlainRecord(raw.limits) && typeof raw.limits.maxRetriesPerStep === 'number'
+    ? Math.min(MAX_WORKFLOW_RETRIES, Math.max(0, Math.trunc(raw.limits.maxRetriesPerStep)))
+    : MAX_WORKFLOW_RETRIES
 
   raw.steps.forEach((rawStep, idx) => {
     const sp = `steps[${idx}]`
@@ -1035,6 +1039,10 @@ export function validateMultiRoleWorkflowSpec(
     }
     if (rawStep.kind === 'llm-subagent') {
       llmStepCount += 1
+      const declaredStepRetries = isPlainRecord(rawStep.exitGate) && typeof rawStep.exitGate.maxRetries === 'number'
+        ? Math.min(MAX_WORKFLOW_RETRIES, Math.max(0, Math.trunc(rawStep.exitGate.maxRetries)))
+        : 0
+      derivedLlmActivations += 1 + Math.min(declaredStepRetries, declaredMaxRetriesPerStep)
       const hasPromptRef = typeof rawStep.promptRef === 'string' && rawStep.promptRef.trim() !== ''
       const hasRoleRef = typeof rawStep.roleRef === 'string' && rawStep.roleRef.trim() !== ''
       if (!hasPromptRef && !hasRoleRef) {
@@ -1065,9 +1073,17 @@ export function validateMultiRoleWorkflowSpec(
       if (rawStep.allowedEvidenceScopes !== undefined && !Array.isArray(rawStep.allowedEvidenceScopes)) {
         issues.push({ jsonPath: `${sp}.allowedEvidenceScopes`, message: 'allowedEvidenceScopes must be an array of relative directory prefixes', fixHint: 'Provide e.g. ["原始资料/", "报价/"].' })
       } else if (Array.isArray(rawStep.allowedEvidenceScopes)) {
-        for (const sc of rawStep.allowedEvidenceScopes) {
-          if (typeof sc !== 'string' || !isSafeRelativePath(sc)) {
-            issues.push({ jsonPath: `${sp}.allowedEvidenceScopes`, message: `unsafe evidence scope "${String(sc)}"`, fixHint: 'Use workspace-relative directory prefixes like "原始资料/".' })
+        if (rawStep.allowedEvidenceScopes.length === 0) {
+          issues.push({
+            jsonPath: `${sp}.allowedEvidenceScopes`,
+            message: 'allowedEvidenceScopes must be a non-empty array of relative directory prefixes',
+            fixHint: 'List at least one relative prefix such as "原始资料/"; an empty allowlist is not treated as unrestricted.',
+          })
+        } else {
+          for (const sc of rawStep.allowedEvidenceScopes) {
+            if (typeof sc !== 'string' || !isSafeRelativePath(sc)) {
+              issues.push({ jsonPath: `${sp}.allowedEvidenceScopes`, message: `unsafe evidence scope "${String(sc)}"`, fixHint: 'Use workspace-relative directory prefixes like "原始资料/".' })
+            }
           }
         }
       }
@@ -1115,11 +1131,11 @@ export function validateMultiRoleWorkflowSpec(
     }
   })
 
-  if (llmStepCount > maxAgents) {
+  if (derivedLlmActivations > maxAgents) {
     issues.push({
       jsonPath: 'steps',
-      message: `llm-subagent step count (${llmStepCount}) exceeds limits.maxTotalAgents (${maxAgents})`,
-      fixHint: `Reduce llm-subagent steps or raise limits.maxTotalAgents (cap ${MAX_WORKFLOW_AGENTS}).`,
+      message: `derived llm-subagent activations (${derivedLlmActivations}, including retries; ${llmStepCount} steps) exceed limits.maxTotalAgents (${maxAgents})`,
+      fixHint: `Reduce llm-subagent steps/retries or raise limits.maxTotalAgents (cap ${MAX_WORKFLOW_AGENTS}).`,
     })
   }
 

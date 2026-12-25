@@ -496,7 +496,9 @@ export async function runQuotes(rootDir: any, options: any = {}) {
       || fixedBp.clauseRules.some((c) => c.origin === 'company-config')
     ),
   )
-  const hasLayer1Warnings = fixedOverlayWarningCount > 0 || (hasFixedLayer1 && loadedBlueprints.overlayStatus === 'warning')
+  // Quote is fixed-delivery-only: only its own Layer 1 warnings may elevate the
+  // rulesSource status (same active-archetype isolation as deals_analyze_deal).
+  const hasLayer1Warnings = fixedOverlayWarningCount > 0
   const bpSource = {
     file: 'archetypes/01-fixed-delivery',
     status: hasLayer1Warnings ? 'warning' : 'read',

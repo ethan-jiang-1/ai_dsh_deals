@@ -633,7 +633,10 @@ export function createDealCanvasComponents(React: any, ui: any) {
           res.breakdown.map((item, idx) => {
             const absAmt = item.amountCents < 0n ? -item.amountCents : item.amountCents
             const pctWidth = Math.max(4, Math.min(100, Number((absAmt * 100n) / revDen)))
-            const label = item.label ?? t(breakdownLabelKey(item.key))
+            // Known built-in keys always localize through the dictionary, so a
+            // Layer 2 kernel's hard-coded label can never leak CJK into EN.
+            const labelKey = breakdownLabelKey(item.key)
+            const label = labelKey !== item.key ? t(labelKey) : (item.label ?? item.key)
             return h('div', { key: `${item.key}-${idx}`, className: `dbt-canvas-bar-row${item.locked === false ? ' is-unlocked' : ''}` },
               h('div', { className: 'dbt-canvas-bar-meta' },
                 h('span', null, label, item.locked === false ? ` (${t('canvasStateUnlocked')})` : ''),

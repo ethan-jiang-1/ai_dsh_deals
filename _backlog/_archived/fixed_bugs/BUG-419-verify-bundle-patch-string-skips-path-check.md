@@ -1,0 +1,91 @@
+---
+status: 已修
+severity: P2
+opened: 2026-12-25
+source: gate
+---
+
+# BUG-419：verify 只在 Array.isArray 时校验 dsh.bundle.patch，而模板 package.json 是 string → patch 路径检查假绿
+
+> 严重级别：P2｜发现：2026-12-25｜状态：已修
+
+## 抓法
+
+第五轮 lane M：模板 package.json 的 dsh.bundle.patch 是 string，verify 循环 0 次；patchArr=[]
+
+## 症状
+
+`checks/verify.ts` 只在 `Array.isArray` 时校验 `dsh.bundle.patch`（`:1163-1167`），而模板 `package.json` 实际是 **string**（DSH app-boot:2495-2503 接受 string）→ 循环 0 次，patch 路径检查假绿。复现：`repro-verify-patch-gate.ts` → `patchArr=[]`。
+
+## 分诊与授权
+
+- 严重级：P2 — 门禁对 string 形式的 patch 路径不校验（假绿）。
+- 表面 / 边界：`checks/verify.ts` 的 dsh.bundle.patch 校验 / ③ 注册（门禁）
+- 触及面：none
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
+
+## 复现
+
+`node /tmp/bughunt-r5/lane-m/repro-verify-patch-gate.ts`
+
+
+## 根因（假设 → 已证）
+
+见本卡 抓法/症状/复现 与 fix-evidence.changes 指向的改动；根因已由修复与回归测试证实。
+
+## 牵出的失败类
+
+同类入口/同源失败已按 mistakeClass 归并，并由 修复判据 的回归测试守卫。
+
+## 修法
+
+verify 把 companion dsh.bundle.patch string 归一化为数组并校验存在。
+
+## 修复判据
+
+回归测试 `tests/checks/gate-hardening.contract.test.ts`（含 BUG-419）通过；见 fix-evidence。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-p2-*（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / P2 大扫尾（4 组并行审查 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/blueprint-loader.ts",
+    "packages/dsh-deals-butler/src/engine/declarative-eval.ts",
+    "packages/dsh-deals-butler/src/engine/quote.ts",
+    "packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts",
+    "packages/dsh-deals-butler/src/engine/workflow-audit-core.ts",
+    "checks/verify.ts",
+    "docs/design/ARCHITECTURE.md",
+    "docs/design/DATA-CONTRACT.md",
+    "docs/product/PRODUCT.md",
+    "README.md",
+    "packages/dsh-deals-butler/archetypes/MAP.md",
+    "tests/engine/archetype-blueprints.contract.test.ts",
+    "tests/engine/archetype-registry.contract.test.ts",
+    "tests/engine/archetype-override-store.contract.test.ts",
+    "tests/engine/quote.test.ts",
+    "tests/checks/hunt-doc-fixes.contract.test.ts",
+    "tests/tools/archetype-tools-and-skills.tooling.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-419' tests/checks/gate-hardening.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-419 新回归断言在 5fbb18b baseline 红（subagent 复验）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-419' tests/checks/gate-hardening.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/checks/gate-hardening.contract.test.ts"
+  },
+  "mistakeClass": "bundle-patch-string-skips-path-check",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时行为/数据合同守卫；无编译期类型或集中门禁可直接捕获"
+}
+```

@@ -183,7 +183,7 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 
 - `capturedAt` 必须是有效日期；条目必须有整数 `amountCents` 与字符串 `stage`。无效快照被报告为跳过。
 - 比较只用严格早于 `asOf` 的最近一份快照；当天快照不被当作「上周基线」。
-- `deals_snapshot` 是唯一写入工具，只写 `快照/`，同一天已有文件时不覆盖。
+- AI/LLM 工具的本地写入只有 `deals_snapshot`（只写 `快照/`，同一天已有文件时不覆盖）；`定制叠加/` 另由老板在后台工作室显式点击的 owner-only Host POST 写（AI 工具无此权限）。
 
 ## M1 生意总览
 
@@ -261,7 +261,7 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 
 ### 显性商业形态蓝图与纯数据叠加层（Phase 1）
 
-- **随包 Layer 0（可信默认）**：`packages/dsh-deals-butler/archetypes/`（`MAP.md`、`registry.json`、`stages.json`、`_shared/schemas/{blueprint,override,workflow}.schema.json`、`_shared/workflows/` 与 `01-fixed-delivery/` .. `06b-general-fallback/` 共 7 个同构自完备目录，每个含 `blueprint.json`、`economics.json`、`experience.json`、`workflows.json`、`SKILL.md`（≤ 6 KiB 内联上限与门禁）与 `examples/<DEAL-ID>.json` 零漂移回归样例）。`package.json` `files` 以纯目录 `"archetypes"` 声明，禁止通配符与符号链接。Layer 0 警戒线默认值与内核 `KERNEL_ALERT_DEFAULTS` 严格对齐（`cashTrapAlertDays=30`、`discountAlertBps=2000`、`billingAlertDays=60`、`scrapAlertBps=300`），`general-fallback` 不再暴露无经济作用的 `defaultFundingDays` 阈值；`checks/verify.ts` 校验阈值键集与默认值零漂移。
+- **随包 Layer 0（可信默认）**：`packages/dsh-deals-butler/archetypes/`（`MAP.md`、`registry.json`、`stages.json`、`_shared/schemas/{blueprint,override,workflow}.schema.json`、`_shared/workflows/` 与 `01-fixed-delivery/` .. `06b-general-fallback/` 共 7 个同构自完备目录，每个含 `blueprint.json`、`economics.json`、`experience.json`、`workflows.json`、`SKILL.md`（≤ 6 KiB 内联上限与门禁）与 `examples/<DEAL-ID>.json` 零漂移回归样例）。`package.json` `files` 以纯目录 `"archetypes"` 声明，禁止通配符与符号链接。Layer 0 警戒线默认值与内核 `KERNEL_ALERT_DEFAULTS` 严格对齐（`cashTrapAlertDays=30`、`discountAlertBps=2000`、`billingAlertDays=60`、`scrapAlertBps=300`），`general-fallback` 不再暴露无经济作用的 `defaultFundingDays` 阈值；`experience.json` 的内置 `clauseRules` 是展示/停用目录（catalog）：不含 `when`、不参与判单，内置条款触发逻辑的唯一 owner 是内核；`checks/verify.ts` 校验阈值键集与默认值零漂移，并守卫目录 id 与内核条款 key、样例实际产出条款一致。
 - **工作区 Layer 1（严格纯数据、fail-closed）**：可选目录 `<dataDir>/定制叠加/archetypes/<slug>/{economics,experience,workflows}.override.json`，按硬约束 9 硬拒绝 `.md`/`.js`/`.mjs`/`.cjs`/`.ts`、非普通文件、超过 5 MiB 与符号链接越界；短标签文本统一去除 `<`/`>` 及控制字符（防闭合 `<skill_content>`）；向后兼容读取 `<dataDir>/规则.json` 的 `quote.*` 阈值。任一 `*.override.json` 变更均确定性更新 `computeLedgerSignature()`。
 - **单一内核叠加与 4/4 守恒**：`evaluateDealEconomics(input, patch, overlay?)`（`src/engine/deal-economics-core.ts`）是唯一算账与判单入口，原生消费 `DealBlueprintOverlay`（4 条警戒线、闭集 `costAdjusters`（`revExVat`/`quoteGross`/`directCost`/`bomExVat`/`fixedCents`）、`customClauses`（按加减项后指标求值）、`disabledClauseIds` 与 `composite` 子包 `childOverlays`），零 `eval`、零浮点；无定制叠加时与默认内核 **0 分差**；加减项同步影响 `recurring-saas` 回本周期、`milestone-mfg` 盈亏平衡起订量与 `fixed-delivery` 底线/目标价，保持全部单型硬不变式（防洗白）并强过 `finalizeDealEvaluation()` 4/4 会计守恒。
 - **Layer 2 伴生 Bundle 扩展与确认卡契约（Phase 2）**：合并顺序为 `Layer 0 → 规则.json → Layer 1（仅纯数据 *.override.json）→ Layer 2（ctx.dealsArchetypes）`；Layer 2 支持镜像目录覆写、受信任 `SKILL.override.md`（≤ 64 KiB）、编程/目录工作流（清洗并校验 `stage`/`executor`/`applicableArchetypes`）与自定义纯 BigInt 算子（注册期与运行期共用 `assertValidEvaluationResult()`，校验枚举、非负峰值垫资、有限 `primaryMetric`、合法 `clauses`/`breakdown` 与 4/4 会计守恒，失败拒载或回退默认核并显式告警）。`computeLedgerSignature()` 仅对当前活跃 Layer 2 注册内容计算 `registryDigest`（无伴生包时为空串，保证卸载后与纯 Layer 0/1 字节一致）。`deals_review_action` 确认卡契约（`src/engine/action-card-contract.ts`）以零 `zod` 鸭子类型 `safeParse()` 校验 `collect-missing-evidence` / `confirm-schedule-template`（拒非普通对象、原型污染键、未知键、超 16 键、超 8 KiB、控制符与 Unicode BiDi 字符、非法 `rrule`），两动作均无 `writes: true`。

@@ -7,7 +7,7 @@
 | 运行时零外部 npm 包；client 不引 Node 模块 | 确定性 | L2 `checks/module-specifiers.ts`（TS AST） | **已锁死**（Wave 1 切 AST，终结 `BUG-087/145/223/305`） |
 | 已归档缺陷不得残留 `knownBug()` | 确定性 | L2 `checks/test-architecture.ts`（TS AST） | **已锁死**（Wave 1 切 AST，终结 `BUG-221/304`） |
 | 合同条款账命令与目标文件真实可执行 | 确定性 | L2 `checks/contract-map.ts` + `checks/shared-markdown.ts` | **已锁死**（Wave 1 补空子命令/环境变量前缀） |
-| 禁止新增显式 `any` 掏空 TS `strict: true` | 确定性 | L2 `checks/code-invariants.ts` `no-new-explicit-any`（棘轮） | **已锁死增量**（`connector-model`/`host/index`/`tools/*` 清零，并修复 `ScriptKind.TS` 与大写 `.TSX` AST 解析，压降至 **1,123**，继续随 L1 重切下降） |
+| 禁止新增显式 `any` 掏空 TS `strict: true` | 确定性 | L2 `checks/code-invariants.ts` `no-new-explicit-any`（棘轮） | **已锁死增量**（`connector-model`/`host/index`/`tools/*` 清零，并修复 `ScriptKind.TS` 与大写 `.TSX` AST 解析，压降至 **1,122**，继续随 L1 重切下降） |
 | 生产代码禁止 `JSON.stringify` 判语义相等 | 确定性 | L2 `checks/code-invariants.ts` `no-json-stringify-equality` | **已锁死（零容忍）**（存量 **0**，防 `BUG-270`） |
 | 引擎文件读写禁止绕过 `safe-path.ts` containment | 确定性 | L2 `checks/code-invariants.ts` `no-raw-fs-without-containment` | **已锁死（存量清零）**（Wave 2：`data-dir`/`evidence`/`session-evidence` 全部接入 `safe-path.ts`） |
 | 缺失金额/毛利/天数不得通过 `?? 0` 等方式静默强转或进入格式化函数 | 确定性 | L2 `checks/code-invariants.ts` `no-nullable-money-coercion`（`ZERO_TOLERANCE_RULES` + 拒收非空棘轮 + `gate-negative` 变异） | **已锁死（零容忍，存量清零）**（存量 **34 → 0**；后续扩面检出 `health.ts`/`sandbox-view.ts` 等均已清零，并覆盖 `formatCents`/`formatBps`/`??=`/反向三元/`typeof`/`Number.isFinite`） |

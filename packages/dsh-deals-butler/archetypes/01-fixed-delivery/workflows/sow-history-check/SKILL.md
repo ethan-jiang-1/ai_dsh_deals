@@ -9,4 +9,4 @@ user-invocable: true
 
 1. 核对报价附件或需求清单是否写清接口范围与第三方排除项。
 2. 调用 `deals_quote` 或 `deals_analyze_deal` 对照历史同类项目人天中位数。
-3. 若估算明显偏低（≥15%），先提醒老板复核实施排期与成本，不直接当作低价优势。
+3. 若估算明显偏低（低于当前生效的历史偏差阈值 `historyDeviationThresholdBps`），先提醒老板复核实施排期与成本，不直接当作低价优势。

@@ -795,6 +795,10 @@ test('Audit P1-2 & P2-2: computeCostBreakdownBars conserves adjuster costs/credi
   const creditPosPct = creditBars.filter((s) => s.cents > 0n && s.tone !== 'loss').reduce((acc, s) => acc + s.pctTenths, 0)
   assert.equal(creditSumCents, creditEval.costs.revenueExVatCents, 'cost bars must conserve revenueExVatCents with credit adjuster')
   assert.ok(creditPosPct <= 1002, `credit bars positive width sum=${creditPosPct} must not overflow 100% track`)
+  const creditPctSum = creditBars.reduce((acc, s) => acc + s.pctTenths, 0)
+  assert.ok(creditPctSum >= 998 && creditPctSum <= 1002, `credit bars pctTenths sum=${creditPctSum} must be ~1000 with the credit as a negative segment`)
+  const creditSeg = creditBars.find((s) => s.tone === 'credit')
+  assert.ok(creditSeg && creditSeg.cents < 0n && creditSeg.pctTenths > 0, 'credit adjuster must stay a negative segment')
 
   const flatEn = flattenLocale(en)
   const tEn = (k: string) => flatEn[k] ?? k

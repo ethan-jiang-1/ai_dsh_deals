@@ -12,7 +12,7 @@
   "steps": [
     "核验交付边界是否书面明确",
     "对照同类型历史项目人天与工期中位数",
-    "若低于历史中位 ≥15%，强制触发历史人天压力提醒"
+    "若低于历史中位超过当前生效的历史偏差阈值（historyDeviationThresholdBps），强制触发历史人天压力提醒"
   ],
   "applicableArchetypes": ["fixed-delivery", "composite"]
 }

@@ -1,10 +1,10 @@
 {
   "archetypeId": "trade-epc",
   "clauseRules": [
-    { "id": "trade.lockRebate", "label": "厂商返点书面锁约", "severity": "danger", "when": { "op": "eq", "metric": "rebateLocked", "value": false }, "negotiationScript": "未获原厂盖章确认前，返点不计入底线利润" },
-    { "id": "trade.backToBackTerms", "label": "背靠背账期条款", "severity": "danger", "when": { "op": "gt", "metric": "cashTrapDays", "value": 30 }, "negotiationScript": "要求供应商账期对齐下游回款，或对垫资设硬封顶" },
-    { "id": "trade.arrivalAcceptance", "label": "到货验收即回款", "severity": "warn", "when": { "op": "gt", "metric": "retentionBps", "value": 0 }, "negotiationScript": "设备签收即结算主款，质保金独立于系统终验" },
-    { "id": "trade.priceFloor", "label": "报价水平补足至目标净利率", "severity": "warn", "when": { "op": "lt", "metric": "marginBps", "value": 1200 }, "negotiationScript": "通过控折让或降低配套成本回到目标线" }
+    { "id": "trade.lockRebate", "label": "厂商返点书面锁约", "severity": "danger", "negotiationScript": "未获原厂盖章确认前，返点不计入底线利润" },
+    { "id": "trade.backToBackTerms", "label": "背靠背账期条款", "severity": "danger", "negotiationScript": "要求供应商账期对齐下游回款，或对垫资设硬封顶" },
+    { "id": "trade.arrivalAcceptance", "label": "到货验收即回款", "severity": "warn", "negotiationScript": "设备签收即结算主款，质保金独立于系统终验" },
+    { "id": "trade.priceFloor", "label": "报价水平补足至目标净利率", "severity": "warn", "negotiationScript": "通过控折让或降低配套成本回到目标线" }
   ],
   "clarificationCards": [
     { "field": "rebateLocked", "question": "厂商返点是否已经签进书面合同或盖章返点函？", "options": ["已盖章锁约", "仅口头/微信沟通", "无返点"], "missingImpact": "未锁返点按 0 计入底线利润" },

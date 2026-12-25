@@ -748,8 +748,14 @@ export function computeCostBreakdownBars(evalResult: EvaluatedQuote | null | und
   const positiveTrackTotal = direct + labor + warranty + fundingAndTax
     + (adjusterCost > 0n ? adjusterCost : 0n)
     + (profit > 0n ? profit : 0n)
-  // When a credit adjuster offsets costs, scale positive bar segments against the full positive stack so the track never overflows 100%.
-  const costDenom = adjusterCost < 0n && positiveTrackTotal > baseDenom ? positiveTrackTotal : baseDenom
+  // When a credit adjuster offsets costs, the positive stack includes the credit
+  // (profit is larger by that amount). Scale positives + the negative credit bar
+  // together so the signed legend totals 100% while the positive track never
+  // overflows (BUG-386).
+  const creditMagnitude = adjusterCost < 0n ? -adjusterCost : 0n
+  const costDenom = creditMagnitude > 0n && positiveTrackTotal > baseDenom
+    ? positiveTrackTotal + creditMagnitude
+    : baseDenom
   const lossDenom = rev > 0n ? rev : costDenom
   if (costDenom <= 0n) return []
   const pctTenths = (part: bigint, denom: bigint) => {
@@ -767,7 +773,7 @@ export function computeCostBreakdownBars(evalResult: EvaluatedQuote | null | und
       key: 'adjuster',
       labelKey: adjusterCost > 0n ? 'sandboxBarAdjusterCost' : 'sandboxBarAdjusterCredit',
       cents: adjusterCost,
-      pctTenths: pctTenths(adjusterCost, adjusterCost > 0n ? costDenom : lossDenom),
+      pctTenths: pctTenths(adjusterCost, costDenom),
       tone: adjusterCost > 0n ? 'adjuster' : 'credit',
     })
   }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -74,6 +74,30 @@ test('a healthy quote can be accepted without negotiation terms', async () => {
     assert.equal(quote.mustNegotiateText, '必须谈的条款：无（按当前条款和假设，已达到目标毛利）')
     assert.equal(quote.historyDeviation.available, false)
     assert.ok(quote.unknowns.some((item) => item.item === '历史同类项目偏差'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-363: quote rulesSource warning stays scoped to the fixed-delivery overlay', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-quote-scoped-warning-'))
+  const data = join(root, '生意管家')
+  try {
+    cpSync(DEMO, data, { recursive: true })
+    const fixedDir = join(data, '定制叠加', 'archetypes', '01-fixed-delivery')
+    mkdirSync(fixedDir, { recursive: true })
+    writeFileSync(
+      join(fixedDir, 'economics.override.json'),
+      JSON.stringify({ archetypeId: 'fixed-delivery', thresholds: { floorMarginBps: 1300 } }),
+    )
+    const tradeDir = join(data, '定制叠加', 'archetypes', '02-trade-epc')
+    mkdirSync(tradeDir, { recursive: true })
+    writeFileSync(join(tradeDir, 'economics.override.json'), '{bad json')
+
+    const result = await runQuotes(data, { asOf: AS_OF })
+    assert.equal(result.rulesSource.status, 'read', 'a valid fixed-delivery Layer1 overlay must not inherit trade-epc warnings')
+    assert.match(String(result.rulesSource.file), /archetypes\/01-fixed-delivery/)
+    assert.doesNotMatch(String(result.rulesSource.file), /02-trade-epc/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

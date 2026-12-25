@@ -54,8 +54,11 @@ function findWorkflowDir(workflowId: string, companionDir?: string): string | nu
     }
     return null
   }
-  return walk(ARCH_ROOT)
-    ?? (companionDir ? walk(companionDir) : null)
+  // BUG-352: a same-id Layer 2 companion override replaces the Layer 0 workflow
+  // in `loaded.workflows`; resolve its directory first so wf:explain points at
+  // the file the user can actually edit.
+  return (companionDir ? walk(companionDir) : null)
+    ?? walk(ARCH_ROOT)
     ?? walk(join(REPO_ROOT, 'packages', 'dsh-deals-companion-template', 'archetypes'))
 }
 

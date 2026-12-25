@@ -63,6 +63,10 @@ test('deals_quote, deals_health, deals_overview presentationMeta emit anchorType
   assert.equal(qMeta.anchorType, 'quote')
   assert.equal(qMeta.anchorId, 'BJ-2026-1201')
   assert.equal(qMeta.verdict, '不能接')
+  const quarterSnap = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18' })
+  assert.equal(hMeta.quarter, quarterSnap.quarter, 'deals_health meta.quarter must match the host snapshot quarter')
+  assert.equal(qMeta.quarter, quarterSnap.quarter, 'deals_quote meta.quarter must match the host snapshot quarter')
+  assert.ok(hMeta.quarter !== '' && qMeta.quarter !== '')
 })
 
 test('toolview renders legacy meta safely and renders bounded compareRows delta strip when present', () => {
