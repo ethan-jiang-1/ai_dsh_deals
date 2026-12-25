@@ -18,6 +18,7 @@ import {
   type DealArchetypeId,
   type DealBlueprintOverlay,
   type DealBlueprintOverlayItem,
+  type DealCustomKernelFn,
   type DealEvaluationResult,
   type DealLeverPatch,
   type DealVerdict,
@@ -296,6 +297,7 @@ export interface ArchetypeProjection {
   readonly warnings: readonly string[]
   readonly overlayStatus: 'none' | 'applied' | 'warning'
   readonly overlayFileCount: number
+  readonly customKernelArchetypeIds?: readonly DealArchetypeId[]
 }
 
 export interface BlueprintEvalOutcome {
@@ -854,6 +856,7 @@ export function evaluateDealWithBlueprint(
     readonly blueprintById?: ReadonlyMap<DealArchetypeId, DealArchetypeBlueprintRecord>
     readonly explicitSubKeys?: ReadonlyMap<number, ReadonlySet<string>>
     readonly customKernel?: (input: DealAnalyzeInput, patch: DealLeverPatch, overlay?: DealBlueprintOverlay) => DealEvaluationResult
+    readonly customKernels?: ReadonlyMap<DealArchetypeId, DealCustomKernelFn>
   } = {},
 ): BlueprintEvalOutcome {
   const topHydrated = applyBlueprintThresholdsToInput(input, blueprint, options)
@@ -863,16 +866,19 @@ export function evaluateDealWithBlueprint(
   const overlay = extractBlueprintOverlay(blueprint, options.blueprintById, effectiveInput)
   let result: DealEvaluationResult
   let customKernelFallbackReason: string | undefined
-  if (typeof options.customKernel === 'function') {
+  const resolvedCustomKernel = typeof options.customKernel === 'function'
+    ? options.customKernel
+    : options.customKernels?.get(effectiveInput.archetypeId)
+  if (typeof resolvedCustomKernel === 'function') {
     try {
-      const candidate = options.customKernel(effectiveInput, patch, overlay)
+      const candidate = resolvedCustomKernel(effectiveInput, patch, overlay)
       result = assertValidEvaluationResult(effectiveInput.archetypeId, candidate, 'customKernel')
     } catch (error) {
       customKernelFallbackReason = sanitizeShortLabel(error instanceof Error ? error.message : String(error), 160)
       result = evaluateDealEconomics(effectiveInput, patch, overlay)
     }
   } else {
-    result = evaluateDealEconomics(effectiveInput, patch, overlay)
+    result = evaluateDealEconomics(effectiveInput, patch, overlay, options.customKernels)
   }
 
   const enabledAdjusterMap = new Map((overlay?.costAdjusters ?? []).map((a) => [a.id, a]))
@@ -921,6 +927,7 @@ export interface MoqStressScenario {
 export function runMoqStressSweep(
   input: MilestoneMfgInput,
   blueprint?: DealArchetypeBlueprintRecord,
+  customKernel?: DealCustomKernelFn,
 ): {
   readonly baseOrderQty: number
   readonly breakEvenQty: bigint | null
@@ -950,8 +957,14 @@ export function runMoqStressSweep(
       ? evaluateDealWithBlueprint(scenarioInput, blueprint, {}, {
         respectInputThresholds: true,
         explicitThresholdKeys: new Set(['floorMarginBps', 'targetMarginBps']),
+        ...(customKernel ? { customKernel } : {}),
       }).result
-      : evaluateDealEconomics(scenarioInput)
+      : evaluateDealEconomics(
+        scenarioInput,
+        {},
+        undefined,
+        customKernel ? new Map<DealArchetypeId, DealCustomKernelFn>([['milestone-mfg', customKernel]]) : undefined,
+      )
     const bQty = evaluated.milestoneMfg?.breakEvenQty ?? null
     if (breakEvenQty === null) breakEvenQty = bQty
     scenarios.push({

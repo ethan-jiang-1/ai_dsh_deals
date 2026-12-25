@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-381：顶层自定义 kernel 生效但 presentationMeta/dealsCanvas 重算走内置核：tool 能接而 meta/画布 有条件接
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`tools/presentation-meta.ts:383` × `engine/deal-canvas-core.ts:383-396,467-476` 的重算 / ② 行为
 - DSH 不变量：同一事实同口径
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -45,3 +45,44 @@ canvas client rehydrate verdict: 有条件接
 ## 牵出的失败类
 
 Layer 2 kernel 出口清单漏 presentationMeta/画布重算（kernel wiring gap）｜处置：本轮仅建卡（BUG-375 同族，不同出口）。
+
+## 修法
+
+buildDealCanvasMeta 接 customKernels（tooling getCustomKernels）并用它 evaluateDealEconomics；evaluateDealEconomics 的 topKernel 走 assertValidEvaluationResult（结构+会计不变量+finalize，同 evaluateDealWithBlueprint）；结果带 kernelApplied=true（value 有 customKernelFallbackReason 时 false）；client deal-canvas-view 在 kernelApplied 时不本地 hydrate/重算（走 summary-only 展示），不再用内置核重新得出另一个 verdict。
+
+## 修复判据
+
+注册 trade-epc kernel 后 deals_analyze_deal value.verdict == presentationMeta.verdict、summary.clauseCount == value.clauses.length、meta.kernelApplied=true 且 isDealCanvasMeta 为 true。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-g1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch G1（三轮 PASS；P1 均已修）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/tools/presentation-meta.ts",
+    "packages/dsh-deals-butler/src/engine/deal-canvas-core.ts",
+    "packages/dsh-deals-butler/src/client/deal-canvas-view.ts",
+    "packages/dsh-deals-butler/src/tools/tooling.ts",
+    "tests/tools/deal-analyze.tooling.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-381' tests/tools/multi-role-workflow-runner.tooling.test.ts tests/client/archetype-studio.client.test.ts tests/tools/deal-analyze.tooling.test.ts",
+    "exit": 1,
+    "output": "BUG-381 新回归断言在 0fb5815 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-381' tests/tools/multi-role-workflow-runner.tooling.test.ts tests/client/archetype-studio.client.test.ts tests/tools/deal-analyze.tooling.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/tools/deal-analyze.tooling.test.ts"
+  },
+  "mistakeClass": "presentation-meta-kernel-wiring-gap",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "多出口接线 / 测试墙钟阈值属于运行时行为一致性，无编译期类型或集中门禁可直接捕获"
+}
+```

@@ -438,6 +438,7 @@ export async function runMultiRoleWorkflow(options: {
   readonly signal: AbortSignal
   readonly asOf?: string
   readonly humanApproved?: boolean
+  readonly customKernels?: ReadonlyMap<import('../engine/deal-economics-core.ts').DealArchetypeId, import('../engine/deal-economics-core.ts').DealCustomKernelFn>
 }): Promise<WorkflowAuditRunResult> {
   const {
     workflow,
@@ -451,6 +452,7 @@ export async function runMultiRoleWorkflow(options: {
     policyStore,
     signal,
     humanApproved = false,
+    customKernels,
   } = options
   const asOf = options.asOf ?? new Date().toISOString().slice(0, 10)
   const stepRecords: WorkflowStepExecutionRecord[] = []
@@ -984,6 +986,7 @@ export async function runMultiRoleWorkflow(options: {
         dealInput: isPlainRecord(dealInput) ? (dealInput as unknown as DealAnalyzeInput) : undefined,
         blueprint: bp,
         blueprintById,
+        ...(customKernels ? { customKernels } : {}),
         stepOutputs,
         gateReceipts,
         stepStatuses,
@@ -1019,8 +1022,9 @@ export async function runMultiRoleWorkflow(options: {
             ? evaluateDealWithBlueprint(typedInput, bp, {}, {
               respectInputThresholds: true,
               blueprintById,
+              ...(customKernels ? { customKernels } : {}),
             }).result
-            : evaluateDealEconomics(typedInput)
+            : evaluateDealEconomics(typedInput, {}, undefined, customKernels)
           const prevented = preEval.netProfitCents - opRes.evaluation.netProfitCents
           const unit = opRes.evaluation.primaryMetric.unit
           const prePrim = unit === 'tenths-month' ? preEval.primaryMetric.valueTenthsMonth : preEval.primaryMetric.valueBps

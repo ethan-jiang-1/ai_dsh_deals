@@ -20,6 +20,7 @@ import {
   type CompositeInput,
   type DealAnalyzeInput,
   type DealArchetypeId,
+  type DealCustomKernelFn,
   type DealEvidenceRef,
   type DealUnknown,
   type FixedDeliveryInput,
@@ -735,6 +736,13 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       : undefined
   }
   const getRegistryDigest = (): string => getRegistry()?.getSignatureDigest?.() ?? ''
+  const getCustomKernels = (): ReadonlyMap<DealArchetypeId, DealCustomKernelFn> | undefined => {
+    const snap = getRegistry()?.getSnapshot()
+    if (!snap || snap.activeKernels.size === 0) return undefined
+    const map = new Map<DealArchetypeId, DealCustomKernelFn>()
+    for (const [archId, entry] of snap.activeKernels) map.set(archId, entry.kernel)
+    return map
+  }
   const policyStore = new ChildRolePolicyStore()
   ctx.tools.guard(createReadBoundaryGuard(ctx, config, policyStore))
   registerArchetypeSkillProvider(ctx as unknown as Parameters<typeof registerArchetypeSkillProvider>[0], {
@@ -935,6 +943,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       (args && rootByArgs.get(args)) ?? (value && typeof value === 'object' ? rootByResult.get(value) : undefined) ?? defaultDir,
       defaultDir,
       getRegistryDigest(),
+      getCustomKernels(),
     ),
     run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
@@ -1071,7 +1080,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const blueprintOverlay = activeBlueprint
         ? extractBlueprintOverlay(activeBlueprint, blueprintById, canonicalInput)
         : undefined
-      const activeCustomKernel = activeRegistry?.getKernel(args.archetypeId)?.kernel
+      const customKernels = getCustomKernels()
       let customKernelFallbackReason: string | undefined
       const evalWithBp = (inputObj: DealAnalyzeInput) => {
         if (activeBlueprint) {
@@ -1080,14 +1089,14 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
             explicitThresholdKeys,
             blueprintById,
             explicitSubKeys,
-            ...(activeCustomKernel ? { customKernel: activeCustomKernel } : {}),
+            ...(customKernels ? { customKernels } : {}),
           })
           if (outcome.customKernelFallbackReason) {
             customKernelFallbackReason = outcome.customKernelFallbackReason
           }
           return outcome.result
         }
-        return evaluateDealEconomics(inputObj, {}, blueprintOverlay)
+        return evaluateDealEconomics(inputObj, {}, blueprintOverlay, customKernels)
       }
 
       let evaluated = evalWithBp(canonicalInput)
@@ -1341,7 +1350,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
             ? rawMfg.targetMarginBps
             : (mfgBp?.thresholds.targetMarginBps ?? 2400),
         }
-        const sweep = runMoqStressSweep(withDefaults, mfgBp)
+        const sweep = runMoqStressSweep(withDefaults, mfgBp, getCustomKernels()?.get('milestone-mfg'))
         return {
           ok: true,
           dataDir: root,
@@ -1525,6 +1534,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const workspace = exec.agent === undefined
         ? process.cwd()
         : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+      const workflowKernels = getCustomKernels()
       const result = await runMultiRoleWorkflow({
         workflow: wf.v2,
         roleMarkdownById: wf.roleMarkdownById ?? {},
@@ -1538,6 +1548,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         signal: exec.signal ?? new AbortController().signal,
         asOf,
         humanApproved: args.humanApproved === true,
+        ...(workflowKernels ? { customKernels: workflowKernels } : {}),
       })
       return rememberRoot(result as unknown as Record<string, unknown>, root, args)
     },

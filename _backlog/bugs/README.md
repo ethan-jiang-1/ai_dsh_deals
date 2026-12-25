@@ -13,10 +13,10 @@
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
 | e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 51 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 49 |
 | audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 6 |
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 2 |
-| gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 3 |
+| gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 2 |
 
 说明：第四轮（2026-12-23）基线 `pnpm test` 545/545、`pnpm typecheck`、`pnpm verify`、`pnpm gate:negative` 全绿；67 张卡（2 P0 + 65 P1，BUG-245–311）来自消化 `RE-51` / `RE-31` 后的 7 条只读探索 lane（内部核算 PBT/守恒/蜕变、跨报告与风险差分、DSH 工具契约/守卫 ParseGap/有损投影、DSH 组件接缝、Client 状态机与滑块重算漂移、解析器/连接器四向差分 Fuzz、工具链/隔离/Overlay/门禁元变异探针）。同日按 6 批零冲突类级方案完成红→绿修复、永久守卫、独立 diff 审阅与 `check:full` 实跑，已全部原子归档至 `fixed_bugs/`（活跃 0）。
 
@@ -56,8 +56,6 @@
 | [BUG-366](BUG-366-en-studio-dynamic-banner-server-chinese-message.md) | P2 | contract | EN 模式动态横幅走服务端中文 message：undo 成功/失败与 save 失败横幅破 EN 零中文 | 排查中 |
 | [BUG-368](BUG-368-match-live-subagents-missing-state-defaults-running.md) | P2 | contract | matchLiveWorkflowSubagents 对无显式状态的 catalog 条目仍点亮 running（契约要求 only explicit status） | 排查中 |
 | [BUG-369](BUG-369-subagent-catalog-delivery-caller-semantics-inverted.md) | P2 | audit | Note/注释称 delivery:caller 不写 subagentCatalog 与 DSH rc.4 实际相反（spawn 本地仍写） | 排查中 |
-| [BUG-375](BUG-375-layer2-kernel-only-wired-top-level-analyze.md) | P1 | contract | Layer 2 自定义 kernel 只在 deals_analyze_deal 顶层生效，composite 子包/workflow gate/MOQ/工作室 preview 全走内置核 | 排查中 |
-| [BUG-381](BUG-381-presentation-meta-canvas-recompute-ignores-custom-kernel.md) | P1 | contract | 顶层自定义 kernel 生效但 presentationMeta/dealsCanvas 重算走内置核：tool 能接而 meta/画布 有条件接 | 排查中 |
 | [BUG-383](BUG-383-session-desk-audit-new-entry-resets-selected-anchor.md) | P2 | contract | session-desk 选中 audit 卷宗后新 audit 结果到 head 会把 selectedAnchorId 拉回 quote 页 | 排查中 |
 | [BUG-384](BUG-384-session-desk-focus-consumed-before-projection.md) | P2 | contract | session-desk 在 dealsAudit 投影未到时就 completeViewRequest 消费 focus，之后条目到了也永不聚焦 | 排查中 |
 | [BUG-385](BUG-385-session-desk-dossier-drops-clarify-approval-skip-reason.md) | P2 | contract | deals-session-desk 联审卷宗丢掉 clarifyQuestions / humanApprovalPrompt / skipped skipReason（toolview 有） | 排查中 |
@@ -95,7 +93,6 @@
 | [BUG-419](BUG-419-verify-bundle-patch-string-skips-path-check.md) | P2 | gate | verify 只在 Array.isArray 时校验 dsh.bundle.patch，而模板 package.json 是 string → patch 路径检查假绿 | 排查中 |
 | [BUG-420](BUG-420-session-desk-openview-chat-noop-missing-accepts.md) | P2 | contract | desk 的 openView('chat') 永远 no-op：DSH chat view 无 accepts 直接 return，草稿写了但不切换视图 | 排查中 |
 | [BUG-421](BUG-421-desk-audit-evidence-chip-missing-session-scope.md) | P2 | contract | desk audit evidence chip 未带 scope=session：snapshot 优先查表可把 verified:false 洗成 snapshot 的 verified:true | 排查中 |
-| [BUG-422](BUG-422-wall-clock-perf-assertions-flaky-under-host-load.md) | P1 | gate | archetype-blueprints 的两处 <50ms 墙钟断言在宿主高负载下随机假红：基线 90.8ms、收口 50.39/75.1ms | 排查中 |
 <!-- bug-index:end -->
 
 ## 最近归档

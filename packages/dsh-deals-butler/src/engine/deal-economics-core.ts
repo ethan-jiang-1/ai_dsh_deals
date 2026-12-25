@@ -34,6 +34,8 @@ import {
   vatSurchargeBig,
 } from './deal-finance-core.ts'
 
+import { assertValidEvaluationResult } from './declarative-eval.ts'
+
 export const KERNEL_ALERT_DEFAULTS = Object.freeze({
   cashTrapAlertDays: 30,
   discountAlertBps: 2000,
@@ -2201,7 +2203,9 @@ function lookupChildOverlay(
   }
 }
 
-function evalLeafSubPackage(sub: CompositeSubPackageInput, childOverlay?: DealBlueprintOverlayItem): DealEvaluationResult {
+export type DealCustomKernelFn = (input: DealAnalyzeInput, patch: DealLeverPatch, overlay?: DealBlueprintOverlay) => DealEvaluationResult
+
+function evalLeafSubPackage(sub: CompositeSubPackageInput, childOverlay?: DealBlueprintOverlayItem, customKernel?: DealCustomKernelFn): DealEvaluationResult {
   const leafInput: DealAnalyzeInput = {
     archetypeId: sub.archetypeId,
     dealId: sub.id,
@@ -2217,6 +2221,13 @@ function evalLeafSubPackage(sub: CompositeSubPackageInput, childOverlay?: DealBl
     unknowns: [],
     evidence: [],
   }
+  if (customKernel) {
+    try {
+      return assertValidEvaluationResult(sub.archetypeId, customKernel(leafInput, {}, childOverlay), 'customKernel')
+    } catch {
+      // fall back to the builtin kernel (mirrors evaluateDealWithBlueprint's fallback behavior)
+    }
+  }
   return evaluateDealEconomics(leafInput, {}, childOverlay)
 }
 
@@ -2226,6 +2237,7 @@ function evalComposite(
   unknowns: readonly DealUnknown[],
   evidence: readonly DealEvidenceRef[],
   overlay?: DealBlueprintOverlay,
+  customKernels?: ReadonlyMap<DealArchetypeId, DealCustomKernelFn>,
 ): DealEvaluationResult {
   assertSafeInt(base.floorMarginBps, 'floorMarginBps', BPS_MARGIN)
   assertSafeInt(base.targetMarginBps, 'targetMarginBps', BPS_MARGIN)
@@ -2276,7 +2288,7 @@ function evalComposite(
 
     const adjustedSub = applyPriceDeltaToSubPackage(rawSub, priceDeltaBps, costDeltaBps)
     const childOverlay = lookupChildOverlay(overlay?.childOverlays, rawSub.archetypeId)
-    const childEval = evalLeafSubPackage(adjustedSub, childOverlay)
+    const childEval = evalLeafSubPackage(adjustedSub, childOverlay, customKernels?.get(adjustedSub.archetypeId))
     const childMargin = marginBpsBig(childEval.netProfitCents, childEval.revExVatCents)
     if (childEval.verdict === '待核实' || childEval.primaryMetric.uncertainUpperBoundOnly) {
       hasUncertainChild = true
@@ -2502,6 +2514,7 @@ export function evaluateDealEconomics(
   input: DealAnalyzeInput,
   patch: DealLeverPatch = {},
   overlay?: DealBlueprintOverlay,
+  customKernels?: ReadonlyMap<DealArchetypeId, DealCustomKernelFn>,
 ): DealEvaluationResult {
   if (!input || typeof input !== 'object') {
     throw new Error('缺少单据输入')
@@ -2532,7 +2545,7 @@ export function evaluateDealEconomics(
       break
     case 'composite':
       if (!input.composite) throw new Error('composite 缺少 composite 载荷')
-      result = evalComposite(input.composite, patch, unks, evs, overlay)
+      result = evalComposite(input.composite, patch, unks, evs, overlay, customKernels)
       break
     case 'general-fallback':
       if (!input.generalFallback) throw new Error('general-fallback 缺少 generalFallback 载荷')
@@ -2540,6 +2553,14 @@ export function evaluateDealEconomics(
       break
     default:
       throw new Error(`不支持的单型: ${String((input as any).archetypeId)}`)
+  }
+  const topKernel = customKernels?.get(input.archetypeId)
+  if (topKernel) {
+    try {
+      return assertValidEvaluationResult(input.archetypeId, topKernel(input, patch, overlay), 'customKernel')
+    } catch {
+      // fall through to the builtin evaluation result (same fail-closed path as evaluateDealWithBlueprint)
+    }
   }
   return finalizeDealEvaluation(result)
 }

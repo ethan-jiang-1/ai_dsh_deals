@@ -216,7 +216,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
   }) {
     const [patch, setPatch] = useState({} as DealLeverPatch)
     useEffect(() => { setPatch({}) }, [meta.callId])
-    const hydrated = useMemo(() => (meta.input ? hydrateCanvasInput(meta) : null), [meta])
+    const hydrated = useMemo(() => (meta.input && meta.kernelApplied !== true ? hydrateCanvasInput(meta) : null), [meta])
     const evalState = useMemo(() => {
       if (hydrated === null) return { ok: true as const, res: null as DealEvaluationResult | null, error: null }
       try {

@@ -14,6 +14,7 @@ import {
   type ClausePredicate,
   type DealAnalyzeInput,
   type DealArchetypeId,
+  type DealCustomKernelFn,
   type DealEvaluationResult,
   type DealUnknown,
   type DealVerdict,
@@ -1815,6 +1816,7 @@ export function runHostDeterministicOperator(
     readonly dealInput?: DealAnalyzeInput
     readonly blueprint?: DealArchetypeBlueprintRecord
     readonly blueprintById?: ReadonlyMap<DealArchetypeId, DealArchetypeBlueprintRecord>
+    readonly customKernels?: ReadonlyMap<DealArchetypeId, DealCustomKernelFn>
     readonly stepOutputs: Readonly<Record<string, unknown>>
     readonly gateReceipts: readonly GateReceipt[]
     readonly stepStatuses?: Readonly<Record<string, string>>
@@ -1888,7 +1890,7 @@ export function runHostDeterministicOperator(
         notes: ['缺少 milestoneMfg 参数，无法扫盘 MOQ。'],
       }
     }
-    const sweep = runMoqStressSweep(ctx.dealInput.milestoneMfg, ctx.blueprint)
+    const sweep = runMoqStressSweep(ctx.dealInput.milestoneMfg, ctx.blueprint, ctx.customKernels?.get('milestone-mfg'))
     const baseScenario = sweep.scenarios.find((s) => s.ratioBps === 10000) ?? sweep.scenarios[0]
     return {
       verdict: baseScenario.verdict,
@@ -2133,8 +2135,9 @@ export function runHostDeterministicOperator(
     ? evaluateDealWithBlueprint(reconciled, ctx.blueprint, {}, {
       respectInputThresholds: true,
       blueprintById: ctx.blueprintById,
+      ...(ctx.customKernels ? { customKernels: ctx.customKernels } : {}),
     }).result
-    : evaluateDealEconomics(reconciled)
+    : evaluateDealEconomics(reconciled, {}, undefined, ctx.customKernels)
 
   const verdict: DealVerdict = hasBlock
     ? '不能接'

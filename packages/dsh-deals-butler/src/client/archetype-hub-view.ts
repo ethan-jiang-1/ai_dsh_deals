@@ -212,6 +212,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     const isEn = t('archLocale') === 'en'
   const overridePathRoot = isEn ? 'custom-overrides/archetypes' : '定制叠加/archetypes'
     const blueprints = Array.isArray(projection?.blueprints) ? projection.blueprints : []
+    const customKernelArchetypeIds = Array.isArray(projection?.customKernelArchetypeIds) ? projection.customKernelArchetypeIds : []
     const stages = Array.isArray(projection?.stages) ? projection.stages : []
     const workflows = Array.isArray(projection?.workflows) ? projection.workflows : []
     const initialId = (selectedArchetypeId && blueprints.some((b) => b.id === selectedArchetypeId))
@@ -246,6 +247,10 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       [blueprints, selectedId],
     )
     selectedIdRef.current = selected?.id ?? selectedId
+    const customKernelActive = selected
+      ? customKernelArchetypeIds.includes(selected.id)
+        || (selected.id === 'composite' && customKernelArchetypeIds.length > 0)
+      : false
 
     const limits = useMemo(
       () => (selected ? (ARCHETYPE_THRESHOLD_LIMITS[selected.id] ?? {}) : {}),
@@ -396,27 +401,27 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       return byId
     }, [blueprints])
     const baseEval = useMemo(() => {
-      if (!selected || !trialDeal) return null
+      if (!selected || !trialDeal || customKernelActive) return null
       try {
         const bpRec = toEvalBlueprintRecord(selected, selected.thresholds, selected.disabledClauseIds)
         return evaluateDealWithBlueprint(trialDeal, bpRec, {}, { blueprintById: previewBlueprintById }).result
       } catch {
         return null
       }
-    }, [selected, trialDeal, previewBlueprintById])
+    }, [selected, trialDeal, previewBlueprintById, customKernelActive])
     const customEval = useMemo(() => {
-      if (!selected || !trialDeal) return null
+      if (!selected || !trialDeal || customKernelActive) return null
       try {
         const bpRec = toEvalBlueprintRecord(selected, effectiveThresholds, effectiveDisabledClauses)
         return evaluateDealWithBlueprint(trialDeal, bpRec, {}, { blueprintById: previewBlueprintById }).result
       } catch {
         return null
       }
-    }, [selected, trialDeal, effectiveThresholds, effectiveDisabledClauses, previewBlueprintById])
+    }, [selected, trialDeal, effectiveThresholds, effectiveDisabledClauses, previewBlueprintById, customKernelActive])
 
     // Live 4-tier MOQ sweep for 05-milestone-mfg
     const mfgSweep = useMemo(() => {
-      if (!selected || selected.id !== 'milestone-mfg' || !trialDeal?.milestoneMfg) return null
+      if (!selected || selected.id !== 'milestone-mfg' || !trialDeal?.milestoneMfg || customKernelActive) return null
       try {
         const bpRec = toEvalBlueprintRecord(selected, effectiveThresholds, effectiveDisabledClauses)
         // BUG-365: the example deal carries sample floor/target; the studio sweep must follow the blueprint/thresholds.
@@ -425,7 +430,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       } catch {
         return null
       }
-    }, [selected, trialDeal, effectiveThresholds, effectiveDisabledClauses])
+    }, [selected, trialDeal, effectiveThresholds, effectiveDisabledClauses, customKernelActive])
 
     // All React hooks MUST execute before any conditional return (Rules of Hooks)
     if (!selected) return null
@@ -861,6 +866,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
         ) : null,
 
         subtab === 'customize' ? h('div', { className: 'dbt-studio-customize-panel', 'data-testid': 'studio-customize-panel' },
+          customKernelActive ? h('div', { className: 'dbt-sandbox-banner stress', 'data-testid': 'studio-kernel-preview-note' }, t('studioKernelPreviewNote')) : null,
           baseEval && customEval ? h('div', { className: 'dbt-studio-trial-strip', 'data-testid': 'studio-trial-preview' },
             h('strong', null, t('studioTrialTitle')),
             h('div', { className: 'dbt-audit-delta-grid dbt-tabular' },

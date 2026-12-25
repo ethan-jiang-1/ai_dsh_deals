@@ -1267,6 +1267,8 @@ export async function buildArchetypeProjection(
     }
   })
 
+  const activeKernels = options.registry?.getSnapshot?.().activeKernels
+  const customKernelArchetypeIds = activeKernels ? [...activeKernels.keys()] : []
   return {
     schemaVersion: 1,
     stages: loaded.stages,
@@ -1275,5 +1277,6 @@ export async function buildArchetypeProjection(
     warnings: loaded.warnings,
     overlayStatus: loaded.overlayStatus,
     overlayFileCount: loaded.overlayFileCount,
+    ...(customKernelArchetypeIds.length > 0 ? { customKernelArchetypeIds } : {}),
   }
 }

@@ -364,3 +364,6 @@
 | [BUG-379](BUG-379-dryrun-render-drops-ask-user-questions.md) | deals_audit_workflow 默认 dry-run 的 render 早退丢掉 askUserQuestions，模型看不到澄清问题 | 2026-12-25 |
 | [BUG-370](BUG-370-bundle-status-undefined-fake-connected.md) | listBundles 失败后 bundleStatus 仍 undefined，资料卡「连接」内存 toggle 假造 connected 并进入本次提问来源 | 2026-12-25 |
 | [BUG-371](BUG-371-inflight-listbundles-epoch-drops-truth-fake-connected.md) | 首次 listBundles 未回前点连接：officialEpoch 让在途 truth 整包丢失，fake connected 持续到下次 sync | 2026-12-25 |
+| [BUG-375](BUG-375-layer2-kernel-only-wired-top-level-analyze.md) | Layer 2 自定义 kernel 只在 deals_analyze_deal 顶层生效，composite 子包/workflow gate/MOQ/工作室 preview 全走内置核 | 2026-12-25 |
+| [BUG-381](BUG-381-presentation-meta-canvas-recompute-ignores-custom-kernel.md) | 顶层自定义 kernel 生效但 presentationMeta/dealsCanvas 重算走内置核：tool 能接而 meta/画布 有条件接 | 2026-12-25 |
+| [BUG-422](BUG-422-wall-clock-perf-assertions-flaky-under-host-load.md) | archetype-blueprints 的两处 <50ms 墙钟断言在宿主高负载下随机假红：基线 90.8ms、收口 50.39/75.1ms | 2026-12-25 |

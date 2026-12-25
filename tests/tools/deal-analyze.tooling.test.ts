@@ -6,14 +6,18 @@ import { apply as applyHost } from '../../packages/dsh-deals-butler/src/host/ind
 import { evaluateGuardDecision, PRESET_BUILTIN_ALLOWLIST } from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
 import { MAX_CANVAS_META_BYTES, isDealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import { INITIAL_DEALS_MATTER, foldDealsMatterEvent } from '../../packages/dsh-deals-butler/src/engine/session-matter-core.ts'
+import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
+import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
 
 const WORKSPACE = fileURLToPath(new URL('../../deals-workspace/', import.meta.url))
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家', import.meta.url))
 
-function mockTools(config = {}) {
+function mockTools(config = {}, registry?: any) {
   const tools: any[] = []
   let guardFn: any = null
-  const ctx = {
+  const ctx: any = {
+    get(name: string) { return name === 'dealsArchetypes' ? registry : undefined },
     tools: {
       register(tool: any) {
         tools.push(tool)
@@ -230,4 +234,30 @@ test('deals_analyze_deal nested payload schemas expose field names and units to 
   for (const f of ['bomCostCents', 'customerAdvanceBps', 'rebateLocked']) assert.ok(props.tradeEpc.properties[f], `tradeEpc.${f}`)
   assert.ok(props.composite.properties.subPackages.items.properties.archetypeId.enum.includes('trade-epc'))
   assert.match(JSON.stringify(quote.quoteAmountCents), /分/)
+})
+
+
+test('BUG-381: presentationMeta uses the active Layer 2 custom kernel and marks kernelApplied (no builtin recompute)', async () => {
+  const registry = createArchetypeRegistry()
+  const kernel = (input: any, patch: any, overlay: any) => {
+    const res = evaluateDealEconomics(input, patch, overlay)
+    return { ...res, clauses: [...res.clauses, { key: 'kernel.marker', severity: 'info' as const }] }
+  }
+  const dispose = registry.register({ id: 'bug381-kernel', kernels: { 'trade-epc': kernel } })
+  try {
+    const { tools } = mockTools({}, registry)
+    const analyze = tools.find((t) => t.name === 'deals_analyze_deal')!
+    const sample = loadLayer0ExampleDeals('trade-epc')[0].sampleDeal as unknown as Record<string, unknown>
+    const args = { ...sample, asOf: '2026-12-21' }
+    const value = await execTool(analyze, args, 'call_kernel_381')
+    const meta = analyze.output.presentationMeta(args, value)
+    assert.equal(meta.kernelApplied, true)
+    assert.equal(meta.verdict, value.verdict)
+    assert.equal(meta.summary.clauseCount, (value.clauses as unknown[]).length)
+    assert.equal(isDealCanvasMeta(meta), true)
+    // client must not recompute this meta with the builtin kernel
+    assert.equal(meta.kernelApplied, true)
+  } finally {
+    dispose()
+  }
 })

@@ -13,8 +13,11 @@ import {
   mintSubagentName,
   runMultiRoleWorkflow,
 } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
-import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
-import { buildWorkflowOverrideJson, dryRunMultiRoleWorkflow } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
+import { evaluateDealWithBlueprint, runMoqStressSweep } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { buildWorkflowOverrideJson, dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
 import { findSessionEvidence } from '../../packages/dsh-deals-butler/src/engine/session-evidence.ts'
 import { renderArchetypes, renderWorkflowAudit } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
@@ -1076,4 +1079,44 @@ test('BUG-379: dry-run render includes the askUserQuestions that are already in 
   })
   assert.match(archetypesRendered, /composite\.subPackages/)
   assert.match(archetypesRendered, /请补充「composite\.subPackages」/)
+})
+
+
+test('BUG-375: Layer 2 custom kernel applies to composite children, host operator and MOQ sweep', async () => {
+  const registry = createArchetypeRegistry()
+  const tradeMarker = (i: any, p: any, o: any) => {
+    const r = evaluateDealEconomics(i, p, o)
+    return { ...r, clauses: [...r.clauses, { key: 'kernel.marker', severity: 'info' as const }] }
+  }
+  const mfgKernel = (i: any, p: any, o: any) => ({ ...evaluateDealEconomics(i, p, o), verdict: '不能接' as const })
+  const dispose = registry.register({ id: 'bug375-kernel', kernels: { 'trade-epc': tradeMarker, 'milestone-mfg': mfgKernel } })
+  try {
+    const loaded = await loadArchetypeBlueprints(DEMO_SOURCE, { registry })
+    const map = new Map([...registry.getSnapshot().activeKernels].map(([id, e]) => [id, e.kernel] as const))
+    const comp = loaded.blueprints.find((b) => b.id === 'composite')!
+    const byId = new Map(loaded.blueprints.map((b) => [b.id, b] as const))
+    const compSample = loadLayer0ExampleDeals('composite')[0].sampleDeal
+    const viaMap = evaluateDealWithBlueprint(compSample, comp, {}, { customKernels: map, blueprintById: byId })
+    assert.ok(viaMap.result.clauses.some((c) => c.key === 'kernel.marker'), 'composite child custom kernel must apply')
+    assert.equal(evaluateDealWithBlueprint(compSample, comp, {}, { blueprintById: byId }).result.clauses.some((c) => c.key === 'kernel.marker'), false)
+
+    const op = runHostDeterministicOperator('evaluate-deal-with-audit', {
+      dealInput: compSample,
+      blueprint: comp,
+      blueprintById: byId,
+      customKernels: map,
+      stepOutputs: {},
+      gateReceipts: [],
+      stepStatuses: {},
+    })
+    assert.ok(op.evaluation?.clauses.some((c) => c.key === 'kernel.marker'), 'workflow gate host operator must apply the custom kernel')
+
+    const mfgBp = loaded.blueprints.find((b) => b.id === 'milestone-mfg')!
+    const mfgSample = loadLayer0ExampleDeals('milestone-mfg')[0].sampleDeal.milestoneMfg!
+    const baseSweep = runMoqStressSweep(mfgSample, mfgBp)
+    const customSweep = runMoqStressSweep(mfgSample, mfgBp, map.get('milestone-mfg'))
+    assert.notDeepEqual(customSweep.scenarios.map((s) => s.verdict), baseSweep.scenarios.map((s) => s.verdict), 'MOQ sweep must use the custom kernel')
+  } finally {
+    dispose()
+  }
 })

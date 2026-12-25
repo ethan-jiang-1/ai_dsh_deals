@@ -10,6 +10,8 @@ import { createRequire } from 'node:module'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { en, zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
 import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
+import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
 import { formatCentsBig } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import { createArchetypeHubView } from '../../packages/dsh-deals-butler/src/client/archetype-hub-view.ts'
@@ -593,4 +595,28 @@ test('BUG-364: promoteSessionDeskInspectionTarget makes views.entries().find(acc
   promoteSessionDeskInspectionTarget(registry)
   assert.equal(registry.entries().find((d) => d.accepts.includes('tool-call'))?.target, 'deals-session-desk')
   assert.equal(registry.entries().find((d) => d.accepts.includes('request'))?.target, 'trajectory', 'request-only kind still resolves to trajectory')
+})
+
+
+test('BUG-375: studio preview is suppressed (not silently builtin) when a Layer 2 kernel is active', async () => {
+  const registry = createArchetypeRegistry()
+  const dispose = registry.register({
+    id: 'studio-kernel',
+    kernels: { 'trade-epc': (i: any, p: any, o: any) => {
+      const r = evaluateDealEconomics(i, p, o)
+      return { ...r, clauses: [...r.clauses, { key: 'kernel.marker', severity: 'info' as const }] }
+    } },
+  })
+  try {
+    const projection = await buildArchetypeProjection(DEMO_DATA_DIR, { registry })
+    assert.deepEqual(projection.customKernelArchetypeIds, ['trade-epc'])
+    const Hub = createArchetypeHubView(hookReact as never, createUiPrimitives(hookReact))
+    const view = mount(Hub, { t: studioTZh, projection, canPersistOverrides: true })
+    view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'archetype-card-trade-epc').props.onClick())
+    view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
+    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'studio-trial-preview'), null)
+    assert.ok(find(view.element, (n) => n.props?.['data-testid'] === 'studio-kernel-preview-note'))
+  } finally {
+    dispose()
+  }
 })

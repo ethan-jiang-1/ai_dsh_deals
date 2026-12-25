@@ -373,6 +373,7 @@ export function buildDealCanvasMeta(
   resolvedDataDir: string,
   defaultDataDir: string,
   registryDigest = '',
+  customKernels?: Parameters<typeof evaluateDealEconomics>[3],
 ) {
   const asOf = String(value?.asOf ?? args?.asOf ?? '')
   const anchorType = value?.anchorType === 'quote' || value?.anchorType === 'opportunity' ? value.anchorType : 'none'
@@ -380,7 +381,18 @@ export function buildDealCanvasMeta(
   const anchorLabel = typeof value?.anchorLabel === 'string' ? value.anchorLabel : String(value?.title ?? '')
   // DSH hands presentationMeta a detached JSON snapshot: no hidden BigInt carrier can ride
   // along. Recompute the same pure evaluation from the canonical JSON input + blueprintOverlay instead.
-  const evaluated = evaluateDealEconomics(value.canonicalInput, {}, value.blueprintOverlay)
+  const customKernelFallback = (value as unknown as { customKernelFallbackReason?: unknown }).customKernelFallbackReason
+  const customKernelApplied = (() => {
+    if (typeof customKernelFallback === 'string' && customKernelFallback !== '') return false
+    if (!customKernels || customKernels.size === 0) return false
+    const input = value.canonicalInput
+    if (customKernels.has(input.archetypeId)) return true
+    if (input.archetypeId === 'composite' && input.composite && Array.isArray(input.composite.subPackages)) {
+      return input.composite.subPackages.some((sp) => customKernels.has(sp.archetypeId))
+    }
+    return false
+  })()
+  const evaluated = evaluateDealEconomics(value.canonicalInput, {}, value.blueprintOverlay, customKernels)
   return serializeBoundedCanvasMeta({
     callId: String(value?.callId ?? ''),
     asOf,
@@ -393,5 +405,6 @@ export function buildDealCanvasMeta(
     input: value.canonicalInput,
     evaluated,
     ...(value.blueprintOverlay ? { blueprintOverlay: value.blueprintOverlay } : {}),
+    ...(customKernelApplied ? { kernelApplied: true } : {}),
   })
 }

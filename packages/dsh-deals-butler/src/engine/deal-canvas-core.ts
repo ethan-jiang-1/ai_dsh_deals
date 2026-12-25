@@ -66,6 +66,8 @@ export interface DealCanvasMeta {
   readonly blueprintOverlay?: DealBlueprintOverlay
   readonly unknowns: readonly DealUnknown[]
   readonly evidenceRefs: readonly DealEvidenceRef[]
+  /** True when the host evaluated with a Layer-2 custom kernel; client must not recompute with the builtin kernel. */
+  readonly kernelApplied?: boolean
   /** Present when the bounded serialization had to drop unknowns/evidence or the input. */
   readonly truncated?: {
     readonly unknowns: number
@@ -157,6 +159,7 @@ export function serializeBoundedCanvasMeta(params: {
   input: DealAnalyzeInput
   evaluated: DealEvaluationResult
   blueprintOverlay?: DealBlueprintOverlay
+  kernelApplied?: boolean
 }): DealCanvasMeta {
   const { input, evaluated, blueprintOverlay } = params
   let evidenceRefs = sanitizeEvidenceRefs(input.evidence)
@@ -222,6 +225,7 @@ export function serializeBoundedCanvasMeta(params: {
       uncertainUpperBoundOnly: evaluated.primaryMetric.uncertainUpperBoundOnly,
       clauseCount: evaluated.clauses.length,
     },
+    ...(params.kernelApplied === true ? { kernelApplied: true } : {}),
     ...(inp === undefined ? {} : { input: inp }),
     ...(inp === undefined || ovr === undefined ? {} : { blueprintOverlay: ovr }),
     unknowns: unks,
