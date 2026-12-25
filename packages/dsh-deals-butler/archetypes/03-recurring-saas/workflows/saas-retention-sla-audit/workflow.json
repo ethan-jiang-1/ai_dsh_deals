@@ -8,7 +8,9 @@
   "slashTrigger": "/wf-saas-retention-sla-audit",
   "needsPresetAuth": false,
   "readonlyGuarantee": "所有子角色仅只读查证；回本周期、锁定期贡献与判定由宿主代码算出，禁止写回业务系统",
-  "applicableArchetypes": ["recurring-saas"],
+  "applicableArchetypes": [
+    "recurring-saas"
+  ],
   "limits": {
     "maxTotalAgents": 4,
     "maxConcurrentAgents": 2,
@@ -20,11 +22,21 @@
     "promptZh": "当前订阅/运维单触发未锁多年解约、超长回本或高折扣红线，请老板拍板是否推进。"
   },
   "inputContract": {
-    "requiredKeys": ["archetypeId", "dealId", "recurringSaas"],
+    "requiredKeys": [
+      "archetypeId",
+      "dealId",
+      "recurringSaas"
+    ],
     "qualityNotes": "必须提供席位数、年费挂牌价、折扣、合约年限、不可撤销锁约状态及首年实施/获客成本。"
   },
   "outputContract": {
-    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "requiredKeys": [
+      "verdict",
+      "netProfitCents",
+      "clauses",
+      "unknowns",
+      "gateReceipts"
+    ],
     "qualityNotes": "未逐字核验多年不可撤销条款时强制按 renewalLocked=false（1 年保守口径）核算。"
   },
   "steps": [
@@ -38,32 +50,78 @@
       "promptRef": "roles/saas-term-lock-auditor.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "title", "customer", "recurringSaas", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "title",
+            "customer",
+            "recurringSaas",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["renewalLockEvidenceFound", "earlyTerminationPenaltyFound", "evidenceRefs", "missingDocs"],
+        "required": [
+          "renewalLockEvidenceFound",
+          "earlyTerminationPenaltyFound",
+          "evidenceRefs",
+          "missingDocs"
+        ],
         "properties": {
-          "renewalLockEvidenceFound": { "type": "boolean" },
-          "earlyTerminationPenaltyFound": { "type": "boolean" },
+          "renewalLockEvidenceFound": {
+            "type": "boolean"
+          },
+          "earlyTerminationPenaltyFound": {
+            "type": "boolean"
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } },
-          "riskNotes": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "riskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -77,7 +135,25 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["dealId", "recurringSaas.seats", "recurringSaas.listAnnualPriceCents", "recurringSaas.contractYears"] }
+            "params": {
+              "paths": [
+                "dealId",
+                "recurringSaas.seats",
+                "recurringSaas.listAnnualPriceCents",
+                "recurringSaas.contractYears",
+                "recurringSaas.discountBps",
+                "recurringSaas.renewalLocked",
+                "recurringSaas.onboardingFeeCents",
+                "recurringSaas.onboardingCostCents",
+                "recurringSaas.cacCents",
+                "recurringSaas.variableCloudOpsBps",
+                "recurringSaas.vatRateBps",
+                "recurringSaas.surchargeRateBps",
+                "recurringSaas.billingFrequency",
+                "recurringSaas.annualCapitalRateBps"
+              ],
+              "analyzeRequired": true
+            }
           },
           {
             "id": "saas-lock-entry-sources",
@@ -87,7 +163,13 @@
             "severity": "warn",
             "lockLevel": "policy",
             "onFail": "degrade",
-            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+            "params": {
+              "filePrefixes": [
+                "报价/",
+                "原始资料/"
+              ],
+              "minCount": 1
+            }
           }
         ]
       },
@@ -114,7 +196,12 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "paybackMonthsTenths", "marginBps", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "paybackMonthsTenths",
+                "marginBps",
+                "verdict"
+              ]
             }
           },
           {
@@ -141,7 +228,11 @@
             "lockLevel": "policy",
             "onFail": "downgrade-unverified",
             "params": {
-              "when": { "op": "eq", "metric": "step.earlyTerminationPenaltyFound", "value": true }
+              "when": {
+                "op": "eq",
+                "metric": "step.earlyTerminationPenaltyFound",
+                "value": true
+              }
             }
           }
         ]
@@ -157,32 +248,76 @@
       "promptRef": "roles/saas-sla-boundary-reviewer.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "recurringSaas", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "recurringSaas",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["onboardingBoundaryClear", "annualPrepayConfirmed", "slaRiskNotes", "evidenceRefs"],
+        "required": [
+          "onboardingBoundaryClear",
+          "annualPrepayConfirmed",
+          "slaRiskNotes",
+          "evidenceRefs"
+        ],
         "properties": {
-          "onboardingBoundaryClear": { "type": "boolean" },
-          "annualPrepayConfirmed": { "type": "boolean" },
-          "slaRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "onboardingBoundaryClear": {
+            "type": "boolean"
+          },
+          "annualPrepayConfirmed": {
+            "type": "boolean"
+          },
+          "slaRiskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -196,7 +331,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["recurringSaas.onboardingCostCents", "recurringSaas.billingFrequency"] }
+            "params": {
+              "paths": [
+                "recurringSaas.onboardingCostCents",
+                "recurringSaas.billingFrequency"
+              ]
+            }
           }
         ]
       },
@@ -223,7 +363,12 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "paybackMonthsTenths", "marginBps", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "paybackMonthsTenths",
+                "marginBps",
+                "verdict"
+              ]
             }
           },
           {
@@ -252,11 +397,37 @@
       "kind": "host-deterministic",
       "hostOperator": "evaluate-deal-with-audit",
       "mission": "结合续约锁定期与实施边界双岗核验（未验多年锁约强翻 renewalLocked=false），纯 BigInt 核算回本周期与净利。",
-      "dependsOn": ["term-lock-audit", "sla-onboarding-review"],
+      "dependsOn": [
+        "term-lock-audit",
+        "sla-onboarding-review"
+      ],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "recurringSaas"], "required": true },
-        { "from": "term-lock-audit", "select": ["renewalLockEvidenceFound", "earlyTerminationPenaltyFound", "missingDocs"], "required": true },
-        { "from": "sla-onboarding-review", "select": ["onboardingBoundaryClear", "annualPrepayConfirmed", "slaRiskNotes"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "recurringSaas"
+          ],
+          "required": true
+        },
+        {
+          "from": "term-lock-audit",
+          "select": [
+            "renewalLockEvidenceFound",
+            "earlyTerminationPenaltyFound",
+            "missingDocs"
+          ],
+          "required": true
+        },
+        {
+          "from": "sla-onboarding-review",
+          "select": [
+            "onboardingBoundaryClear",
+            "annualPrepayConfirmed",
+            "slaRiskNotes"
+          ],
+          "required": true
+        }
       ],
       "entryGate": {
         "description": "核对订阅载荷存在。",
@@ -269,7 +440,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "block",
-            "params": { "paths": ["recurringSaas.seats", "recurringSaas.listAnnualPriceCents"] }
+            "params": {
+              "paths": [
+                "recurringSaas.seats",
+                "recurringSaas.listAnnualPriceCents"
+              ]
+            }
           }
         ]
       },

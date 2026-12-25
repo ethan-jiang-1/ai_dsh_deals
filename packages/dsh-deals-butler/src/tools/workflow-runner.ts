@@ -344,7 +344,7 @@ function collectEvidenceRefCandidates(value: unknown, out: EvidenceRefCandidate[
 }
 
 function refKey(ref: EvidenceRefCandidate): string {
-  return `${ref.file}\u0000${ref.excerpt}`
+  return `${String(ref.file ?? '').trim()}\u0000${String(ref.excerpt ?? '').trim()}`
 }
 
 async function preVerifyStepEvidence(
@@ -372,8 +372,9 @@ async function preVerifyStepEvidence(
       excerpt: cand.excerpt,
       verified: checked.verified,
     }
-    rememberSessionEvidence(dataDir, evObj)
     const evidenceId = evidenceIdOf(evObj)
+    rememberSessionEvidence(dataDir, { ...evObj, evidenceId })
+
     if (!chipIds.has(evidenceId) && chipsOut.length < MAX_META_CHIPS) {
       chipIds.add(evidenceId)
       const clipped = cand.excerpt.replace(/\s+/g, ' ').trim()
@@ -752,7 +753,8 @@ export async function runMultiRoleWorkflow(options: {
         } catch {
           // Preserve captured step result; teardown errors must not leak policy entries.
         }
-        policyStore.delete(childId)
+        // BUG-377: DSH spawn children are continuable; the child may be resumed after this run.
+        // Keep its role policy for the lifetime of the child (the store is session-scoped).
       }
     }
 

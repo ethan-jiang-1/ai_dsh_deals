@@ -18,6 +18,7 @@ import {
   type DealUnknown,
   type DealVerdict,
 } from './deal-economics-core.ts'
+import { ANALYZE_PAYLOAD_SCHEMAS } from '../tools/analyze-schema.ts'
 import {
   assertValidEvaluationResult,
   evaluateDealWithBlueprint,
@@ -907,6 +908,9 @@ function validateGateChecks(
       if (!Array.isArray(paths) || paths.length === 0 || !paths.every((p) => typeof p === 'string' && p.trim() !== '')) {
         issues.push({ jsonPath: `${cp}.params.paths`, message: 'required-fields check requires a non-empty params.paths string array', fixHint: 'Provide params: { paths: ["dealId", ...] }.' })
       }
+      if (isPlainRecord(raw.params) && raw.params.analyzeRequired !== undefined && typeof raw.params.analyzeRequired !== 'boolean') {
+        issues.push({ jsonPath: `${cp}.params.analyzeRequired`, message: 'analyzeRequired must be a boolean', fixHint: 'Set params.analyzeRequired: true.' })
+      }
     }
   })
 }
@@ -1123,6 +1127,72 @@ export function validateMultiRoleWorkflowSpec(
   return { ok: issues.length === 0, issues, waves: waveCheck.waves }
 }
 
+const ANALYZE_ARCHETYPE_PAYLOAD_KEY: Readonly<Record<string, string>> = {
+  'fixed-delivery': 'fixedDelivery',
+  'trade-epc': 'tradeEpc',
+  'recurring-saas': 'recurringSaas',
+  'time-material': 'timeMaterial',
+  'milestone-mfg': 'milestoneMfg',
+  'composite': 'composite',
+  'general-fallback': 'generalFallback',
+}
+
+/** Array-cardinality rules declared in the analyze schema descriptions (BUG-378). */
+function analyzeArrayCardinalityErrors(archetypeId: string, payload: unknown, prefix: string): string[] {
+  const out: string[] = []
+  if (archetypeId === 'time-material' && isPlainRecord(payload)) {
+    if (!Array.isArray(payload.roles) || payload.roles.length < 1) out.push(`${prefix}.roles must contain at least 1 role`)
+  }
+  if (archetypeId === 'composite' && isPlainRecord(payload)) {
+    const subs = Array.isArray(payload.subPackages) ? payload.subPackages : []
+    if (subs.length < 2 || subs.length > 6) out.push(`${prefix}.subPackages must contain 2..6 subpackages (actual ${subs.length})`)
+  }
+  return out
+}
+
+/**
+ * BUG-378: entry `required-fields` checks must cover the same fields that
+ * `deals_analyze_deal`'s payload schema declares required (including nested
+ * object/array-item required fields and composite subpackage payloads) so
+ * invalid inputs are blocked/clarified before any subagent / host operator runs.
+ */
+function analyzeRequiredMissingPaths(dealInput: unknown): string[] {
+  if (!isPlainRecord(dealInput)) return []
+  const archetypeId = typeof dealInput.archetypeId === 'string' ? dealInput.archetypeId.trim() : ''
+  if (archetypeId === '') return ['archetypeId']
+  const out: string[] = []
+  const schemaMap = ANALYZE_PAYLOAD_SCHEMAS as unknown as Record<string, unknown>
+  const validateOne = (key: string, schema: unknown, value: unknown, prefix: string): void => {
+    out.push(...validateDshSubsetValue(schema as Readonly<Record<string, unknown>>, value, prefix))
+    out.push(...analyzeArrayCardinalityErrors(key, value, prefix))
+  }
+  if (archetypeId === 'composite') {
+    const composite = dealInput.composite
+    if (!isPlainRecord(composite)) return ['composite']
+    validateOne('composite', schemaMap['composite'], composite, 'composite')
+    const subs = Array.isArray(composite.subPackages) ? composite.subPackages : []
+    for (let i = 0; i < subs.length; i += 1) {
+      const sub = subs[i]
+      if (!isPlainRecord(sub)) continue
+      const payloadKey = typeof sub.archetypeId === 'string' ? ANALYZE_ARCHETYPE_PAYLOAD_KEY[sub.archetypeId] : undefined
+      if (!payloadKey) continue
+      const payload = sub[payloadKey]
+      if (!isPlainRecord(payload)) {
+        out.push(`missing required property "composite.subPackages[${i}].${payloadKey}"`)
+        continue
+      }
+      validateOne(sub.archetypeId as string, schemaMap[payloadKey], payload, `composite.subPackages[${i}].${payloadKey}`)
+    }
+    return [...new Set(out)]
+  }
+  const payloadKey = ANALYZE_ARCHETYPE_PAYLOAD_KEY[archetypeId]
+  if (!payloadKey) return [`archetypeId must be one of the supported archetypes (got ${archetypeId})`]
+  const payload = dealInput[payloadKey]
+  if (!isPlainRecord(payload)) return [`${payloadKey}`]
+  validateOne(archetypeId, schemaMap[payloadKey], payload, payloadKey)
+  return [...new Set(out)]
+}
+
 function getByPath(root: unknown, path: string): unknown {
   if (!path) return root
   const parts = path.split('.')
@@ -1241,6 +1311,13 @@ export function evaluateEntryGate(
           missing.push(p)
         } else if (Array.isArray(val) && minArrayLength > 0 && val.length < minArrayLength) {
           missing.push(`${p}(长度<${minArrayLength})`)
+        }
+      }
+      if (params.analyzeRequired === true) {
+        for (const extra of analyzeRequiredMissingPaths(dealInput)) {
+          const missingMatch = /^missing required property "(.+)"$/.exec(extra)
+          if (missingMatch && missing.includes(missingMatch[1])) continue
+          if (!missing.includes(extra)) missing.push(extra)
         }
       }
       if (missing.length > 0) {
@@ -1389,9 +1466,9 @@ export function evaluateExitGate(
         continue
       }
       const checked = context.evidenceVerifier({
-        file: rawRef.file,
-        excerpt: rawRef.excerpt,
-        ...(typeof rawRef.locator === 'string' ? { locator: rawRef.locator } : {}),
+        file: rawRef.file.trim(),
+        excerpt: rawRef.excerpt.trim(),
+        ...(typeof rawRef.locator === 'string' ? { locator: rawRef.locator.trim() } : {}),
       })
       if (checked.verified) verifiedCount += 1
       else badReasons.push(checked.reason ?? '原文校验未通过')

@@ -357,3 +357,8 @@
 | [BUG-365](BUG-365-moq-sweep-ignores-custom-thresholds.md) | 05 MOQ 4 档扫盘表对定制阈值无感：floor 改 9000 仍按样例自带 1500/2400 显示同一结果 | 2026-12-25 |
 | [BUG-367](BUG-367-config-hub-stale-snapshot-closure-rollback.md) | applyArchetypesUpdate 用旧 snapshot 闭包：保存 in-flight 期间刷新后 asOf 被回滚到旧日期，ledgerSignature 写回旧值 | 2026-12-25 |
 | [BUG-382](BUG-382-toolview-useselections-unstable-empty-selector-loop.md) | toolview 的 useSessions selector 缺失 subagentCatalog 时每次返回新 []（内联 selector）→ useSyncExternalStoreWithSelector 无限重渲染 | 2026-12-25 |
+| [BUG-312](BUG-312-workflow-evidence-trim-exit-gate-cache-miss.md) | 工作流证据摘录带首尾空白：预检 trim 通过但 Exit Gate 缓存未命中，正确结论被降为不能接 | 2026-12-25 |
+| [BUG-332](BUG-332-workflow-evidence-chip-session-store-missing-id.md) | workflow 证据 rememberSessionEvidence 缺 evidenceId 成空操作，证据芯片打开原文必 404 | 2026-12-25 |
+| [BUG-377](BUG-377-subagent-continuation-policy-loss-widens-read-scope.md) | 子角色 teardown 后删 policy，DSH continuable 续接回落未登记默认分支 → allowedEvidenceScopes 失效可读整个工作区 | 2026-12-25 |
+| [BUG-378](BUG-378-entry-gate-required-fields-coverage-hole-host-crash.md) | v2 入口 Gate required-fields 不覆盖 analyze 必填字段：dry-run 判 ready，live 宿主算子抛 vatRateBps 必须是安全整数 | 2026-12-25 |
+| [BUG-379](BUG-379-dryrun-render-drops-ask-user-questions.md) | deals_audit_workflow 默认 dry-run 的 render 早退丢掉 askUserQuestions，模型看不到澄清问题 | 2026-12-25 |

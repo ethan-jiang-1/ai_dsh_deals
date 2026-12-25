@@ -735,6 +735,11 @@ export interface RenderArchetypesValue {
     readonly valid: boolean
     readonly predictedAction: string
     readonly estimatedLlmCalls: number
+    readonly clarifyQuestions?: ReadonlyArray<{
+      readonly header: string
+      readonly question: string
+      readonly fieldPath: string
+    }>
     readonly waves: ReadonlyArray<ReadonlyArray<{
       readonly stepId: string
       readonly roleId: string
@@ -846,6 +851,12 @@ export function renderWorkflowAudit(value: RenderWorkflowAuditValue): string {
       const items = wave.map((s) => `${s.titleZh}(${s.roleId})=${s.willRun ? s.entryAction : `跳过:${s.skipReason ?? ''}`}`).join('，')
       lines.push(`- 波次 ${idx + 1}：${items}`)
     })
+    if (Array.isArray(value.askUserQuestions) && value.askUserQuestions.length > 0) {
+      lines.push('需先向老板澄清（请使用 ask_user_question 补齐后再启动）：')
+      for (const q of value.askUserQuestions) {
+        lines.push(`- [${q.fieldPath}] ${q.question}`)
+      }
+    }
     return lines.join('\n')
   }
   lines.push(`【多角色核查】${value.title ?? value.workflowId ?? ''} · 状态 ${value.status ?? '—'} · 判定 ${value.verdict ?? '待核实'}`)
@@ -904,7 +915,7 @@ export function renderArchetypes(value: RenderArchetypesValue): string {
     return lines.join('\n')
   }
   if (value.action === 'workflow-dry-run' && value.dryRun) {
-    return renderWorkflowAudit({ ok: true, mode: 'dry-run', dryRun: value.dryRun })
+    return renderWorkflowAudit({ ok: true, mode: 'dry-run', dryRun: value.dryRun, askUserQuestions: value.dryRun.clarifyQuestions })
   }
   if (value.action === 'stress') {
     lines.push(`【MOQ 提货压力扫盘】基准订单 ${value.baseOrderQty ?? '—'} 台 · 保本起订量 ${value.breakEvenQty ?? '不可达'} 台`)

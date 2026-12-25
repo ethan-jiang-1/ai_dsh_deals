@@ -13,7 +13,7 @@
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
 | e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 58 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 53 |
 | audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 6 |
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 2 |
 | gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 3 |
@@ -34,9 +34,7 @@
 <!-- bug-index:start -->
 | 编号 | 严重级 | 来源 | 标题 | 状态 |
 |---|---|---|---|---|
-| [BUG-312](BUG-312-workflow-evidence-trim-exit-gate-cache-miss.md) | P1 | contract | 工作流证据摘录带首尾空白：预检 trim 通过但 Exit Gate 缓存未命中，正确结论被降为不能接 | 排查中 |
 | [BUG-327](BUG-327-override-export-custom-clause-drops-enabled.md) | P2 | contract | buildArchetypeOverrideFiles 导出 customClauses 丢 enabled，导出再读回把已停用条款变启用 | 排查中 |
-| [BUG-332](BUG-332-workflow-evidence-chip-session-store-missing-id.md) | P1 | contract | workflow 证据 rememberSessionEvidence 缺 evidenceId 成空操作，证据芯片打开原文必 404 | 排查中 |
 | [BUG-333](BUG-333-workflow-max-retries-per-step-never-read.md) | P2 | contract | workflow.limits.maxRetriesPerStep 从未被 runner 读取：声明 0 次重试仍会重试 | 排查中 |
 | [BUG-334](BUG-334-max-total-agents-retry-doubles-budget.md) | P2 | contract | limits.maxTotalAgents 只数声明 step 不数实际 activation，重试让总 agent 数超上限 | 排查中 |
 | [BUG-335](BUG-335-workflow-retry-discarded-evidence-chips-fill-limit.md) | P2 | contract | 重试被丢弃轮的 evidenceChips 占满 12 上限，最终通过轮的 verified 证据被挤掉 | 排查中 |
@@ -61,9 +59,6 @@
 | [BUG-370](BUG-370-bundle-status-undefined-fake-connected.md) | P1 | contract | listBundles 失败后 bundleStatus 仍 undefined，资料卡「连接」内存 toggle 假造 connected 并进入本次提问来源 | 排查中 |
 | [BUG-371](BUG-371-inflight-listbundles-epoch-drops-truth-fake-connected.md) | P1 | contract | 首次 listBundles 未回前点连接：officialEpoch 让在途 truth 整包丢失，fake connected 持续到下次 sync | 排查中 |
 | [BUG-375](BUG-375-layer2-kernel-only-wired-top-level-analyze.md) | P1 | contract | Layer 2 自定义 kernel 只在 deals_analyze_deal 顶层生效，composite 子包/workflow gate/MOQ/工作室 preview 全走内置核 | 排查中 |
-| [BUG-377](BUG-377-subagent-continuation-policy-loss-widens-read-scope.md) | P1 | contract | 子角色 teardown 后删 policy，DSH continuable 续接回落未登记默认分支 → allowedEvidenceScopes 失效可读整个工作区 | 排查中 |
-| [BUG-378](BUG-378-entry-gate-required-fields-coverage-hole-host-crash.md) | P1 | contract | v2 入口 Gate required-fields 不覆盖 analyze 必填字段：dry-run 判 ready，live 宿主算子抛 vatRateBps 必须是安全整数 | 排查中 |
-| [BUG-379](BUG-379-dryrun-render-drops-ask-user-questions.md) | P1 | contract | deals_audit_workflow 默认 dry-run 的 render 早退丢掉 askUserQuestions，模型看不到澄清问题 | 排查中 |
 | [BUG-381](BUG-381-presentation-meta-canvas-recompute-ignores-custom-kernel.md) | P1 | contract | 顶层自定义 kernel 生效但 presentationMeta/dealsCanvas 重算走内置核：tool 能接而 meta/画布 有条件接 | 排查中 |
 | [BUG-383](BUG-383-session-desk-audit-new-entry-resets-selected-anchor.md) | P2 | contract | session-desk 选中 audit 卷宗后新 audit 结果到 head 会把 selectedAnchorId 拉回 quote 页 | 排查中 |
 | [BUG-384](BUG-384-session-desk-focus-consumed-before-projection.md) | P2 | contract | session-desk 在 dealsAudit 投影未到时就 completeViewRequest 消费 focus，之后条目到了也永不聚焦 | 排查中 |

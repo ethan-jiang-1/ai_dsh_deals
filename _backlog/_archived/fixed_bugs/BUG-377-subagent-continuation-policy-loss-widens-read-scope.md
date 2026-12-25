@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-377：子角色 teardown 后删 policy，DSH continuable 续接回落未登记默认分支 → allowedEvidenceScopes 失效可读整个工作区
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ workflow 子角色 teardown 后 `ChildRolePolicyStore` 条目被删（`workflow-
 - 表面 / 边界：`tools/workflow-runner.ts` × `tools/tooling.ts` × `engine/guard-policy.ts` 的子角色策略生命周期 / ② 行为
 - DSH 不变量：最小权限 / fail-closed；DSH SUBAGENT_DELEGATION_CONTEXT「permission scope was fixed when started and cannot be widened」
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -48,3 +48,41 @@ runner 在每个 attempt 的 finally 删 policy（`:755`），而 DSH 的本地 
 ## 牵出的失败类
 
 权限策略生命周期短于子会话续接寿命（policy TTL vs continuable child）｜处置：本轮仅建卡。
+
+## 修法
+
+workflow-runner step finally 不再 policyStore.delete(childId)：DSH spawn 子会话 continuable，teardown 后仍可能续接；role policy 保留（store 随 session 生命周期）→ 续接继续受 allowedTools/allowedEvidenceScopes 约束。
+
+## 修复判据
+
+run 后 policyStore.size>0，childId policy 存在；准续接 child 对 销售/secret csv 的 read 被 guard 拒绝。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-e1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch E1（首轮 2 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/tools/workflow-runner.ts",
+    "tests/tools/multi-role-workflow-runner.tooling.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-377' tests/tools/multi-role-workflow-runner.tooling.test.ts",
+    "exit": 1,
+    "output": "BUG-377 新回归断言在 699accf 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-377' tests/tools/multi-role-workflow-runner.tooling.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/tools/multi-role-workflow-runner.tooling.test.ts"
+  },
+  "mistakeClass": "child-policy-teardown-too-early",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时证据归一化/门禁覆盖与策略生命周期；无编译期类型或集中门禁可直接捕获"
+}
+```

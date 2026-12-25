@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-332：workflow 证据 rememberSessionEvidence 缺 evidenceId 成空操作，证据芯片打开原文必 404
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ workflow 证据芯片「打开原文」链路必 404：`preVerifyStepEvidence` �
 - 表面 / 边界：`tools/workflow-runner.ts` × `engine/session-evidence.ts` × `host/index.ts` / ② 行为（证据写入与打开）
 - DSH 不变量：证据可回看（evidence id must resolve）
 - 触及面：none
-- 授权：本轮只报不修；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -46,3 +46,41 @@ findEvidenceById(snapshot, chipId) = false
 ## 牵出的失败类
 
 workspace 内证据登记时漏 evidenceId（session evidence store no-op）｜处置：本轮仅建卡。
+
+## 修法
+
+preVerifyStepEvidence 先 evidenceIdOf(evObj)，用 {...evObj, evidenceId} 调 rememberSessionEvidence，再复用同一 id 进 chip。
+
+## 修复判据
+
+run 后对 chip.evidenceId 调 findSessionEvidence 得到该条 evidence（excerpt 命中）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-e1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch E1（首轮 2 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/tools/workflow-runner.ts",
+    "tests/tools/multi-role-workflow-runner.tooling.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-332' tests/tools/multi-role-workflow-runner.tooling.test.ts",
+    "exit": 1,
+    "output": "BUG-332 新回归断言在 699accf 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-332' tests/tools/multi-role-workflow-runner.tooling.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/tools/multi-role-workflow-runner.tooling.test.ts"
+  },
+  "mistakeClass": "session-evidence-missing-id",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时证据归一化/门禁覆盖与策略生命周期；无编译期类型或集中门禁可直接捕获"
+}
+```

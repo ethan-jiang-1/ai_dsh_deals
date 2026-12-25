@@ -8,7 +8,9 @@
   "slashTrigger": "/wf-trade-compliance-cashflow-audit",
   "needsPresetAuth": false,
   "readonlyGuarantee": "所有子角色仅只读查证；净利、峰值垫资与判定由宿主代码算出，禁止写回业务系统",
-  "applicableArchetypes": ["trade-epc"],
+  "applicableArchetypes": [
+    "trade-epc"
+  ],
   "limits": {
     "maxTotalAgents": 4,
     "maxConcurrentAgents": 2,
@@ -20,11 +22,22 @@
     "promptZh": "当前贸易集成单触发公司资质或账期红线，请老板拍板是否推进。"
   },
   "inputContract": {
-    "requiredKeys": ["archetypeId", "dealId", "tradeEpc"],
+    "requiredKeys": [
+      "archetypeId",
+      "dealId",
+      "tradeEpc"
+    ],
     "qualityNotes": "必须提供上下游金额、返点率、锁约状态及账期天数。"
   },
   "outputContract": {
-    "requiredKeys": ["verdict", "netProfitCents", "peakCashOutCents", "clauses", "unknowns", "gateReceipts"],
+    "requiredKeys": [
+      "verdict",
+      "netProfitCents",
+      "peakCashOutCents",
+      "clauses",
+      "unknowns",
+      "gateReceipts"
+    ],
     "qualityNotes": "返点函未逐字核验时强制按 rebateLocked=false 核算底线利润。"
   },
   "steps": [
@@ -38,32 +51,78 @@
       "promptRef": "roles/trade-evidence-collector.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "title", "customer", "tradeEpc", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "title",
+            "customer",
+            "tradeEpc",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["rebateLockEvidenceFound", "dealerAuthEvidenceFound", "evidenceRefs", "missingDocs"],
+        "required": [
+          "rebateLockEvidenceFound",
+          "dealerAuthEvidenceFound",
+          "evidenceRefs",
+          "missingDocs"
+        ],
         "properties": {
-          "rebateLockEvidenceFound": { "type": "boolean" },
-          "dealerAuthEvidenceFound": { "type": "boolean" },
+          "rebateLockEvidenceFound": {
+            "type": "boolean"
+          },
+          "dealerAuthEvidenceFound": {
+            "type": "boolean"
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } },
-          "riskNotes": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "riskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -77,7 +136,26 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["dealId", "tradeEpc.quoteAmountCents", "tradeEpc.bomCostCents"] }
+            "params": {
+              "paths": [
+                "dealId",
+                "tradeEpc.quoteAmountCents",
+                "tradeEpc.bomCostCents",
+                "tradeEpc.vatRateBps",
+                "tradeEpc.bomVatRateBps",
+                "tradeEpc.logisticsAndInstallCents",
+                "tradeEpc.surchargeRateBps",
+                "tradeEpc.rebateRateBps",
+                "tradeEpc.rebateLocked",
+                "tradeEpc.customerAdvanceBps",
+                "tradeEpc.retentionBps",
+                "tradeEpc.upstreamPrepayBps",
+                "tradeEpc.supplierPayDays",
+                "tradeEpc.customerPayDays",
+                "tradeEpc.annualCapitalRateBps"
+              ],
+              "analyzeRequired": true
+            }
           },
           {
             "id": "epc-ev-entry-sources",
@@ -87,7 +165,13 @@
             "severity": "warn",
             "lockLevel": "policy",
             "onFail": "degrade",
-            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+            "params": {
+              "filePrefixes": [
+                "报价/",
+                "原始资料/"
+              ],
+              "minCount": 1
+            }
           }
         ]
       },
@@ -114,7 +198,13 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "netMarginBps", "peakCashOutCents", "financingCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "netMarginBps",
+                "peakCashOutCents",
+                "financingCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -141,7 +231,11 @@
             "lockLevel": "policy",
             "onFail": "downgrade-unverified",
             "params": {
-              "when": { "op": "eq", "metric": "step.dealerAuthEvidenceFound", "value": true }
+              "when": {
+                "op": "eq",
+                "metric": "step.dealerAuthEvidenceFound",
+                "value": true
+              }
             }
           }
         ]
@@ -155,31 +249,80 @@
       "kind": "llm-subagent",
       "mission": "核查上下游付款节点、质保金回收条件与到货验收边界，识别背靠背断层。",
       "promptRef": "roles/cashflow-risk-reviewer.md",
-      "dependsOn": ["evidence-collect"],
-      "inputs": [
-        { "from": "$input", "select": ["dealId", "tradeEpc", "evidence"], "required": true },
-        { "from": "evidence-collect", "select": ["rebateLockEvidenceFound", "dealerAuthEvidenceFound", "missingDocs"], "required": true }
+      "dependsOn": [
+        "evidence-collect"
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "inputs": [
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "tradeEpc",
+            "evidence"
+          ],
+          "required": true
+        },
+        {
+          "from": "evidence-collect",
+          "select": [
+            "rebateLockEvidenceFound",
+            "dealerAuthEvidenceFound",
+            "missingDocs"
+          ],
+          "required": true
+        }
+      ],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["backToBackAligned", "arrivalAcceptanceOnly", "cashRiskNotes", "evidenceRefs"],
+        "required": [
+          "backToBackAligned",
+          "arrivalAcceptanceOnly",
+          "cashRiskNotes",
+          "evidenceRefs"
+        ],
         "properties": {
-          "backToBackAligned": { "type": "boolean" },
-          "arrivalAcceptanceOnly": { "type": "boolean" },
-          "cashRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "backToBackAligned": {
+            "type": "boolean"
+          },
+          "arrivalAcceptanceOnly": {
+            "type": "boolean"
+          },
+          "cashRiskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -196,7 +339,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["tradeEpc.supplierPayDays", "tradeEpc.customerPayDays"] }
+            "params": {
+              "paths": [
+                "tradeEpc.supplierPayDays",
+                "tradeEpc.customerPayDays"
+              ]
+            }
           }
         ]
       },
@@ -223,7 +371,13 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "netMarginBps", "peakCashOutCents", "financingCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "netMarginBps",
+                "peakCashOutCents",
+                "financingCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -252,11 +406,37 @@
       "kind": "host-deterministic",
       "hostOperator": "evaluate-deal-with-audit",
       "mission": "结合采证与账期审校结果（未验返点强翻 false），调用单一算账核输出精确净利、垫资与必谈条款。",
-      "dependsOn": ["evidence-collect", "cashflow-risk-review"],
+      "dependsOn": [
+        "evidence-collect",
+        "cashflow-risk-review"
+      ],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "tradeEpc"], "required": true },
-        { "from": "evidence-collect", "select": ["rebateLockEvidenceFound", "dealerAuthEvidenceFound", "missingDocs"], "required": true },
-        { "from": "cashflow-risk-review", "select": ["backToBackAligned", "arrivalAcceptanceOnly", "cashRiskNotes"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "tradeEpc"
+          ],
+          "required": true
+        },
+        {
+          "from": "evidence-collect",
+          "select": [
+            "rebateLockEvidenceFound",
+            "dealerAuthEvidenceFound",
+            "missingDocs"
+          ],
+          "required": true
+        },
+        {
+          "from": "cashflow-risk-review",
+          "select": [
+            "backToBackAligned",
+            "arrivalAcceptanceOnly",
+            "cashRiskNotes"
+          ],
+          "required": true
+        }
       ],
       "entryGate": {
         "description": "核对贸易载荷存在。",
@@ -269,7 +449,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "block",
-            "params": { "paths": ["tradeEpc.quoteAmountCents", "tradeEpc.bomCostCents"] }
+            "params": {
+              "paths": [
+                "tradeEpc.quoteAmountCents",
+                "tradeEpc.bomCostCents"
+              ]
+            }
           }
         ]
       },

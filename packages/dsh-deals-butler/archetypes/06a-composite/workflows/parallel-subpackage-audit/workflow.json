@@ -8,7 +8,9 @@
   "slashTrigger": "/wf-composite-parallel-audit",
   "needsPresetAuth": false,
   "readonlyGuarantee": "所有子角色共享只读沙箱且禁用日程、快照、提问与递归工具；金额与判定仅由宿主代码算出",
-  "applicableArchetypes": ["composite"],
+  "applicableArchetypes": [
+    "composite"
+  ],
   "limits": {
     "maxTotalAgents": 6,
     "maxConcurrentAgents": 3,
@@ -20,11 +22,21 @@
     "promptZh": "当前混合大单存在需拍板的红线或未锁子包风险，请老板确认处理方案。"
   },
   "inputContract": {
-    "requiredKeys": ["archetypeId", "dealId", "composite.subPackages"],
+    "requiredKeys": [
+      "archetypeId",
+      "dealId",
+      "composite.subPackages"
+    ],
     "qualityNotes": "必须提供子包清单（subPackages）；每项应明确 lockedByContract 与对应子包金额口径。"
   },
   "outputContract": {
-    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "requiredKeys": [
+      "verdict",
+      "netProfitCents",
+      "clauses",
+      "unknowns",
+      "gateReceipts"
+    ],
     "qualityNotes": "未见逐字 verified 签章摘录的子包一律按未锁约处理，绝不允许交叉补贴洗白。"
   },
   "steps": [
@@ -38,44 +50,98 @@
       "promptRef": "roles/scope-auditor.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "title", "customer", "composite.subPackages", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "title",
+            "customer",
+            "composite.subPackages",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/", "销售/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/",
+        "销售/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["subPackageLocks", "crossDefaultClauseFound", "missingDocs"],
+        "required": [
+          "subPackageLocks",
+          "crossDefaultClauseFound",
+          "missingDocs"
+        ],
         "properties": {
           "subPackageLocks": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["subPackageId", "claimedLocked", "evidenceRefs"],
+              "required": [
+                "subPackageId",
+                "claimedLocked",
+                "evidenceRefs"
+              ],
               "properties": {
-                "subPackageId": { "type": "string" },
-                "claimedLocked": { "type": "boolean" },
-                "reason": { "type": "string" },
+                "subPackageId": {
+                  "type": "string"
+                },
+                "claimedLocked": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                },
                 "evidenceRefs": {
                   "type": "array",
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["file", "excerpt"],
+                    "required": [
+                      "file",
+                      "excerpt"
+                    ],
                     "properties": {
-                      "file": { "type": "string" },
-                      "locator": { "type": "string" },
-                      "excerpt": { "type": "string" }
+                      "file": {
+                        "type": "string"
+                      },
+                      "locator": {
+                        "type": "string"
+                      },
+                      "excerpt": {
+                        "type": "string"
+                      }
                     }
                   }
                 }
               }
             }
           },
-          "crossDefaultClauseFound": { "type": "boolean" },
-          "missingDocs": { "type": "array", "items": { "type": "string" } },
-          "riskNotes": { "type": "array", "items": { "type": "string" } }
+          "crossDefaultClauseFound": {
+            "type": "boolean"
+          },
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "riskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -90,8 +156,12 @@
             "lockLevel": "invariant",
             "onFail": "clarify",
             "params": {
-              "paths": ["dealId", "composite.subPackages"],
-              "minArrayLength": 1
+              "paths": [
+                "dealId",
+                "composite.subPackages"
+              ],
+              "minArrayLength": 1,
+              "analyzeRequired": true
             }
           }
         ]
@@ -119,7 +189,13 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "trueMarginBps", "peakCashOutCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "trueMarginBps",
+                "peakCashOutCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -149,35 +225,90 @@
       "kind": "llm-subagent",
       "mission": "仅当包含 trade-epc 子包时，核查采购报价、返点书面承诺与上下游账期错配风险。",
       "promptRef": "roles/trade-subpkg-auditor.md",
-      "dependsOn": ["scope-lock-audit"],
-      "runWhen": { "op": "eq", "metric": "hasSubPackage.trade-epc", "value": true },
-      "inputs": [
-        { "from": "$input", "select": ["dealId", "composite.subPackages", "evidence"], "required": true },
-        { "from": "scope-lock-audit", "select": ["subPackageLocks", "missingDocs"], "required": true }
+      "dependsOn": [
+        "scope-lock-audit"
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "runWhen": {
+        "op": "eq",
+        "metric": "hasSubPackage.trade-epc",
+        "value": true
+      },
+      "inputs": [
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "composite.subPackages",
+            "evidence"
+          ],
+          "required": true
+        },
+        {
+          "from": "scope-lock-audit",
+          "select": [
+            "subPackageLocks",
+            "missingDocs"
+          ],
+          "required": true
+        }
+      ],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["rebateLockEvidenceFound", "cashGapRiskNotes", "evidenceRefs", "missingDocs"],
+        "required": [
+          "rebateLockEvidenceFound",
+          "cashGapRiskNotes",
+          "evidenceRefs",
+          "missingDocs"
+        ],
         "properties": {
-          "rebateLockEvidenceFound": { "type": "boolean" },
-          "cashGapRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "rebateLockEvidenceFound": {
+            "type": "boolean"
+          },
+          "cashGapRiskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -191,7 +322,13 @@
             "severity": "warn",
             "lockLevel": "policy",
             "onFail": "degrade",
-            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+            "params": {
+              "filePrefixes": [
+                "报价/",
+                "原始资料/"
+              ],
+              "minCount": 1
+            }
           }
         ]
       },
@@ -218,7 +355,13 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "netMarginBps", "peakCashOutCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "netMarginBps",
+                "peakCashOutCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -247,36 +390,94 @@
       "kind": "llm-subagent",
       "mission": "仅当包含交付/订阅/驻场/制造子包时，核查范围排除项、历史人天偏差与运维 SLA 边界。",
       "promptRef": "roles/delivery-ops-auditor.md",
-      "dependsOn": ["scope-lock-audit"],
-      "runWhen": { "op": "eq", "metric": "hasDeliveryOrOpsSubPackage", "value": true },
-      "inputs": [
-        { "from": "$input", "select": ["dealId", "composite.subPackages", "evidence"], "required": true },
-        { "from": "scope-lock-audit", "select": ["subPackageLocks", "missingDocs"], "required": true }
+      "dependsOn": [
+        "scope-lock-audit"
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/", "销售/"],
+      "runWhen": {
+        "op": "eq",
+        "metric": "hasDeliveryOrOpsSubPackage",
+        "value": true
+      },
+      "inputs": [
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "composite.subPackages",
+            "evidence"
+          ],
+          "required": true
+        },
+        {
+          "from": "scope-lock-audit",
+          "select": [
+            "subPackageLocks",
+            "missingDocs"
+          ],
+          "required": true
+        }
+      ],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/",
+        "销售/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["scopeExclusionsDocumented", "slaBoundaryClear", "evidenceRefs", "missingDocs"],
+        "required": [
+          "scopeExclusionsDocumented",
+          "slaBoundaryClear",
+          "evidenceRefs",
+          "missingDocs"
+        ],
         "properties": {
-          "scopeExclusionsDocumented": { "type": "boolean" },
-          "slaBoundaryClear": { "type": "boolean" },
-          "riskNotes": { "type": "array", "items": { "type": "string" } },
+          "scopeExclusionsDocumented": {
+            "type": "boolean"
+          },
+          "slaBoundaryClear": {
+            "type": "boolean"
+          },
+          "riskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -290,7 +491,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "block",
-            "params": { "paths": ["composite.subPackages"], "minArrayLength": 1 }
+            "params": {
+              "paths": [
+                "composite.subPackages"
+              ],
+              "minArrayLength": 1
+            }
           }
         ]
       },
@@ -317,7 +523,13 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "grossMarginBps", "peakCashOutCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "grossMarginBps",
+                "peakCashOutCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -346,12 +558,45 @@
       "kind": "host-deterministic",
       "hostOperator": "reconcile-composite-locks-and-evaluate",
       "mission": "依据上游核验结果翻回未验锁约并注入阻塞缺口，再执行纯 BigInt 经济核算与 4/4 会计守恒。",
-      "dependsOn": ["scope-lock-audit", "trade-subpkg-audit", "delivery-ops-audit"],
+      "dependsOn": [
+        "scope-lock-audit",
+        "trade-subpkg-audit",
+        "delivery-ops-audit"
+      ],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "composite"], "required": true },
-        { "from": "scope-lock-audit", "select": ["subPackageLocks", "missingDocs"], "required": true },
-        { "from": "trade-subpkg-audit", "select": ["rebateLockEvidenceFound", "missingDocs"], "required": false },
-        { "from": "delivery-ops-audit", "select": ["scopeExclusionsDocumented", "slaBoundaryClear", "missingDocs"], "required": false }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "composite"
+          ],
+          "required": true
+        },
+        {
+          "from": "scope-lock-audit",
+          "select": [
+            "subPackageLocks",
+            "missingDocs"
+          ],
+          "required": true
+        },
+        {
+          "from": "trade-subpkg-audit",
+          "select": [
+            "rebateLockEvidenceFound",
+            "missingDocs"
+          ],
+          "required": false
+        },
+        {
+          "from": "delivery-ops-audit",
+          "select": [
+            "scopeExclusionsDocumented",
+            "slaBoundaryClear",
+            "missingDocs"
+          ],
+          "required": false
+        }
       ],
       "entryGate": {
         "description": "汇合步骤前必须收到拆包锁约审校结果。",
@@ -364,7 +609,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "block",
-            "params": { "paths": ["composite.subPackages"], "minArrayLength": 1 }
+            "params": {
+              "paths": [
+                "composite.subPackages"
+              ],
+              "minArrayLength": 1
+            }
           }
         ]
       },

@@ -8,7 +8,9 @@
   "slashTrigger": "/wf-fixed-delivery-sow-audit",
   "needsPresetAuth": false,
   "readonlyGuarantee": "所有子角色仅只读查证；真实毛利率、资金成本与判定由宿主代码算出，禁止写回业务系统",
-  "applicableArchetypes": ["fixed-delivery"],
+  "applicableArchetypes": [
+    "fixed-delivery"
+  ],
   "limits": {
     "maxTotalAgents": 4,
     "maxConcurrentAgents": 2,
@@ -20,11 +22,21 @@
     "promptZh": "当前定制交付单触发范围边界、质保或回款红线，请老板拍板是否推进。"
   },
   "inputContract": {
-    "requiredKeys": ["archetypeId", "dealId", "fixedDelivery.quoteInput"],
+    "requiredKeys": [
+      "archetypeId",
+      "dealId",
+      "fixedDelivery.quoteInput"
+    ],
     "qualityNotes": "必须提供报价金额、直接成本、人天、首付比例、质保年限与范围锁约状态。"
   },
   "outputContract": {
-    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "requiredKeys": [
+      "verdict",
+      "netProfitCents",
+      "clauses",
+      "unknowns",
+      "gateReceipts"
+    ],
     "qualityNotes": "范围边界附件未逐字核验时强制按 scopeDefined=false 核算并触发必谈条款。"
   },
   "steps": [
@@ -38,32 +50,79 @@
       "promptRef": "roles/sow-scope-auditor.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "title", "customer", "fixedDelivery", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "title",
+            "customer",
+            "fixedDelivery",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/", "销售/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/",
+        "销售/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["scopeLockEvidenceFound", "freeCustomDevExcluded", "evidenceRefs", "missingDocs"],
+        "required": [
+          "scopeLockEvidenceFound",
+          "freeCustomDevExcluded",
+          "evidenceRefs",
+          "missingDocs"
+        ],
         "properties": {
-          "scopeLockEvidenceFound": { "type": "boolean" },
-          "freeCustomDevExcluded": { "type": "boolean" },
+          "scopeLockEvidenceFound": {
+            "type": "boolean"
+          },
+          "freeCustomDevExcluded": {
+            "type": "boolean"
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } },
-          "riskNotes": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "riskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -77,7 +136,25 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["dealId", "fixedDelivery.quoteInput.quoteAmountCents", "fixedDelivery.quoteInput.directCostCents"] }
+            "params": {
+              "paths": [
+                "dealId",
+                "fixedDelivery.quoteInput.quoteAmountCents",
+                "fixedDelivery.quoteInput.directCostCents",
+                "fixedDelivery.quoteInput",
+                "fixedDelivery.quoteInput.vatRateBps",
+                "fixedDelivery.quoteInput.personDaysHundredths",
+                "fixedDelivery.quoteInput.dayRateCents",
+                "fixedDelivery.quoteInput.warrantyYears",
+                "fixedDelivery.quoteInput.warrantyRateBps",
+                "fixedDelivery.quoteInput.avgFundedCents",
+                "fixedDelivery.quoteInput.annualCapitalRateBps",
+                "fixedDelivery.quoteInput.fundingDays",
+                "fixedDelivery.quoteInput.surchargeRateBps",
+                "fixedDelivery.quoteInput.advanceRatioBps"
+              ],
+              "analyzeRequired": true
+            }
           },
           {
             "id": "fixed-sow-entry-sources",
@@ -87,7 +164,13 @@
             "severity": "warn",
             "lockLevel": "policy",
             "onFail": "degrade",
-            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+            "params": {
+              "filePrefixes": [
+                "报价/",
+                "原始资料/"
+              ],
+              "minCount": 1
+            }
           }
         ]
       },
@@ -114,7 +197,13 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "trueMarginBps", "financingCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "trueMarginBps",
+                "financingCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -141,7 +230,11 @@
             "lockLevel": "policy",
             "onFail": "downgrade-unverified",
             "params": {
-              "when": { "op": "eq", "metric": "step.freeCustomDevExcluded", "value": true }
+              "when": {
+                "op": "eq",
+                "metric": "step.freeCustomDevExcluded",
+                "value": true
+              }
             }
           }
         ]
@@ -157,32 +250,77 @@
       "promptRef": "roles/delivery-payment-reviewer.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "fixedDelivery", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "fixedDelivery",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/", "销售/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/",
+        "销售/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["milestonePaymentClear", "warrantyBoundaryClear", "paymentRiskNotes", "evidenceRefs"],
+        "required": [
+          "milestonePaymentClear",
+          "warrantyBoundaryClear",
+          "paymentRiskNotes",
+          "evidenceRefs"
+        ],
         "properties": {
-          "milestonePaymentClear": { "type": "boolean" },
-          "warrantyBoundaryClear": { "type": "boolean" },
-          "paymentRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "milestonePaymentClear": {
+            "type": "boolean"
+          },
+          "warrantyBoundaryClear": {
+            "type": "boolean"
+          },
+          "paymentRiskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -196,7 +334,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["fixedDelivery.quoteInput.advanceRatioBps", "fixedDelivery.quoteInput.warrantyYears"] }
+            "params": {
+              "paths": [
+                "fixedDelivery.quoteInput.advanceRatioBps",
+                "fixedDelivery.quoteInput.warrantyYears"
+              ]
+            }
           }
         ]
       },
@@ -223,7 +366,12 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "financingCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "financingCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -252,11 +400,37 @@
       "kind": "host-deterministic",
       "hostOperator": "evaluate-deal-with-audit",
       "mission": "结合范围与回款双岗核验结果（未验范围强翻 scopeDefined=false），调用纯 BigInt 内核输出精确毛利与必谈条款。",
-      "dependsOn": ["sow-scope-audit", "delivery-payment-review"],
+      "dependsOn": [
+        "sow-scope-audit",
+        "delivery-payment-review"
+      ],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "fixedDelivery"], "required": true },
-        { "from": "sow-scope-audit", "select": ["scopeLockEvidenceFound", "freeCustomDevExcluded", "missingDocs"], "required": true },
-        { "from": "delivery-payment-review", "select": ["milestonePaymentClear", "warrantyBoundaryClear", "paymentRiskNotes"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "fixedDelivery"
+          ],
+          "required": true
+        },
+        {
+          "from": "sow-scope-audit",
+          "select": [
+            "scopeLockEvidenceFound",
+            "freeCustomDevExcluded",
+            "missingDocs"
+          ],
+          "required": true
+        },
+        {
+          "from": "delivery-payment-review",
+          "select": [
+            "milestonePaymentClear",
+            "warrantyBoundaryClear",
+            "paymentRiskNotes"
+          ],
+          "required": true
+        }
       ],
       "entryGate": {
         "description": "核对定制交付载荷存在。",
@@ -269,7 +443,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "block",
-            "params": { "paths": ["fixedDelivery.quoteInput.quoteAmountCents", "fixedDelivery.quoteInput.directCostCents"] }
+            "params": {
+              "paths": [
+                "fixedDelivery.quoteInput.quoteAmountCents",
+                "fixedDelivery.quoteInput.directCostCents"
+              ]
+            }
           }
         ]
       },

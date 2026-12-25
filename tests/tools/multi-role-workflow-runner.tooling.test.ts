@@ -14,7 +14,9 @@ import {
   runMultiRoleWorkflow,
 } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
-import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { buildWorkflowOverrideJson, dryRunMultiRoleWorkflow } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { findSessionEvidence } from '../../packages/dsh-deals-butler/src/engine/session-evidence.ts'
+import { renderArchetypes, renderWorkflowAudit } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -235,7 +237,7 @@ test('adversarial review regressions: P1-2 cross-restart name uniqueness, P1-3 e
     })
     assert.notEqual(errRes.status, 'completed')
     assert.notEqual(errRes.verdict, '能接')
-    assert.equal(policyStore.size, 0)
+    assert.ok(policyStore.size > 0, 'continuable child role policies must be retained after teardown')
   } finally {
     rmSync(ws2, { recursive: true, force: true })
   }
@@ -492,7 +494,7 @@ test('Sample B with Layer 1 escalate-boss override, Entry clarify (0 spawns), ap
     })
     assert.equal(abortRes.status, 'aborted')
     assert.equal(abortFake.disposed.length, abortFake.calls.length)
-    assert.equal(policyStore.size, 0)
+    assert.ok(policyStore.size > 0, 'continuable child role policies must be retained after teardown')
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }
@@ -627,7 +629,7 @@ test('owner audit live-runtime regressions: post-publication dispose abort, chil
     assert.equal(abortRes.status, 'aborted')
     assert.ok(disposeCalledAt > 0, 'post-publication parent abort MUST call activation.dispose()')
     assert.ok(elapsedMs < 1000, `post-publication abort hung (${elapsedMs}ms) instead of cancelling via dispose()`)
-    assert.equal(policyStore.size, 0)
+    assert.ok(policyStore.size > 0, 'continuable child role policies must be retained after teardown')
 
     // 2. Child cwd MUST be dataDir so role-card paths ("原始资料/锁约附件.md") pass guard AND createEvidenceChecker 1-to-1;
     //    AND renderWorkflowAudit MUST render calculated financials, verified evidence, and mustNegotiateText.
@@ -889,4 +891,189 @@ test('Wave 2: buildWorkflowAuditMeta emits v2 meta <= 16 KiB via 5-level trimmin
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }
+})
+
+
+async function runWhitespaceEvidenceWorkflow() {
+  const { workspace, dataDir } = makeTempWorkspace()
+  writeFileSync(join(dataDir, '原始资料', '锁约附件.md'), '甲方不可撤销锁定硬件子包，违约须全额赔付。\n')
+  const loaded = await loadArchetypeBlueprints(dataDir)
+  const wf = loaded.workflows.find((w) => w.id === 'wf-composite-parallel-audit')!
+  const fake = createFakeSubagents(async (spec) => {
+    if (spec.label.includes('scope-lock-audit')) {
+      return {
+        structured: {
+          subPackageLocks: [{
+            subPackageId: 'hw', claimedLocked: true,
+            evidenceRefs: [{ file: ' 原始资料/锁约附件.md ', excerpt: ' 甲方不可撤销锁定硬件子包 ' }],
+          }],
+          crossDefaultClauseFound: false, missingDocs: [],
+        },
+      }
+    }
+    if (spec.label.includes('trade-subpkg-audit')) {
+      return { structured: { rebateLockEvidenceFound: false, cashGapRiskNotes: [], evidenceRefs: [], missingDocs: [] } }
+    }
+    return { structured: { scopeExclusionsDocumented: false, slaBoundaryClear: true, evidenceRefs: [], missingDocs: [] } }
+  })
+  const res = await runMultiRoleWorkflow({
+    workflow: wf.v2!,
+    roleMarkdownById: wf.roleMarkdownById ?? {},
+    dealInput: readSampleDeal('06a-composite/examples/DEAL-COMP-601.json'),
+    dataDir, workspace, blueprints: loaded.blueprints,
+    parentAgent: { id: 'root', session: { id: 'r-e1' } },
+    subagents: fake.service,
+    policyStore: new ChildRolePolicyStore(),
+    signal: new AbortController().signal,
+  })
+  return { workspace, dataDir, res }
+}
+
+test('BUG-312: evidence excerpt/file whitespace is trimmed before the exit-gate cache lookup', async () => {
+  const { workspace, res } = await runWhitespaceEvidenceWorkflow()
+  try {
+    assert.equal(res.status, 'completed')
+    const scopeExit = (res.gateReceipts as unknown as ReadonlyArray<{ stepId?: string; phase?: string; action?: string; attempt?: number }>)
+      .filter((r) => r.stepId === 'scope-lock-audit' && r.phase === 'exit')
+    assert.ok(scopeExit.length > 0)
+    assert.ok(scopeExit.every((r) => r.action === 'pass'), JSON.stringify(scopeExit))
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('BUG-332: workflow evidence chips carry an evidenceId that resolves through the session evidence store', async () => {
+  const { workspace, dataDir, res } = await runWhitespaceEvidenceWorkflow()
+  try {
+    const chip = (res.evidenceChips as unknown as Array<{ evidenceId: string; verified: boolean }>).find((c) => c.verified)
+    assert.ok(chip)
+    const stored = findSessionEvidence(dataDir, chip.evidenceId)
+    assert.ok(stored, 'workflow evidence chip must resolve in the session evidence store')
+    assert.equal(stored.excerpt, '甲方不可撤销锁定硬件子包')
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('BUG-377: child role policies survive teardown so a continuable child cannot read the whole workspace by default', async () => {
+  const { workspace, dataDir } = makeTempWorkspace()
+  try {
+    mkdirSync(join(dataDir, '销售'), { recursive: true })
+    writeFileSync(join(dataDir, '销售', 'secret-pipeline.csv'), '客户,金额\n绝密客户,999999\n')
+    const loaded = await loadArchetypeBlueprints(dataDir)
+    const wf = loaded.workflows.find((w) => w.id === 'wf-composite-parallel-audit')!
+    const policyStore = new ChildRolePolicyStore()
+    const fake = createFakeSubagents(async () => ({ structured: {} }))
+    const res = await runMultiRoleWorkflow({
+      workflow: wf.v2!,
+      roleMarkdownById: wf.roleMarkdownById ?? {},
+      dealInput: readSampleDeal('06a-composite/examples/DEAL-COMP-601.json'),
+      dataDir, workspace, blueprints: loaded.blueprints,
+      parentAgent: { id: 'root', session: { id: 'r-377' } },
+      subagents: fake.service,
+      policyStore,
+      signal: new AbortController().signal,
+    })
+    assert.ok(res.status === 'completed' || res.status === 'degraded')
+    assert.ok(policyStore.size > 0, 'policy must survive run teardown')
+    const childId = fake.calls.find((c) => c.label.includes('trade-subpkg-audit'))?.childId
+    assert.ok(childId)
+    assert.ok(policyStore.get(childId))
+    const guard = createReadBoundaryGuard({
+      workingDirectory: { get: () => workspace },
+      tools: { get: () => undefined },
+    } as any, {}, policyStore)
+    const childAgent = { session: { id: childId, header: { origin: 'subagent' } } }
+    assert.notEqual(
+      guard({ name: 'read', arguments: { file_path: '生意管家/销售/secret-pipeline.csv' }, agent: childAgent }),
+      undefined,
+      'a resumed child must stay scoped to its role evidence scopes',
+    )
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('BUG-378: v2 entry required-fields covers analyze schema required fields and composite subpackage payloads', async () => {
+  const { workspace, dataDir } = makeTempWorkspace()
+  try {
+    const loaded = await loadArchetypeBlueprints(dataDir)
+    const fixedWf = loaded.workflows.find((w) => w.id === 'wf-fixed-delivery-sow-audit')!
+    const incomplete = {
+      archetypeId: 'fixed-delivery', dealId: 'X', title: 'X', customer: '', asOf: '2026-12-25',
+      fixedDelivery: { quoteInput: { quoteAmountCents: 100_000_000, directCostCents: 50_000_000, advanceRatioBps: 3000, warrantyYears: 2 } },
+    }
+    const fixedDry = dryRunMultiRoleWorkflow(fixedWf.v2!, incomplete as DealAnalyzeInput, { sourceFiles: ['报价/报价单.csv'] })
+    assert.notEqual(fixedDry.predictedAction, 'ready', 'incomplete quoteInput must not be ready')
+    assert.ok(fixedDry.clarifyQuestions.length > 0 || fixedDry.waves.some((w) => w.some((s) => s.entryAction !== 'pass')))
+
+    const noArchetype = { ...incomplete } as Record<string, unknown>
+    delete noArchetype.archetypeId
+    const noArchDry = dryRunMultiRoleWorkflow(fixedWf.v2!, noArchetype as unknown as DealAnalyzeInput, { sourceFiles: ['报价/报价单.csv'] })
+    assert.notEqual(noArchDry.predictedAction, 'ready', 'missing archetypeId must not be dry-run ready')
+
+    const compWf = loaded.workflows.find((w) => w.id === 'wf-composite-parallel-audit')!
+    const minimalComposite = {
+      archetypeId: 'composite', dealId: 'C1', title: 'C', customer: '', asOf: '2026-12-25',
+      composite: { subPackages: [
+        { id: 'a', label: 'a', lockedByContract: false, archetypeId: 'trade-epc' },
+        { id: 'b', label: 'b', lockedByContract: true, archetypeId: 'fixed-delivery' },
+      ] },
+    }
+    const compDry = dryRunMultiRoleWorkflow(compWf.v2!, minimalComposite as unknown as DealAnalyzeInput, { sourceFiles: ['报价/报价单.csv'] })
+    assert.notEqual(compDry.predictedAction, 'ready', 'composite subpackages missing payload fields must not be ready')
+
+    // array-item required fields (time-material roles) and composite cardinality / unknown archetypeId
+    const tmWf = loaded.workflows.find((w) => w.id === 'wf-tm-utilization-rate-audit')!
+    const tmSample = readSampleDeal('04-time-material/examples/DEAL-TM-412.json')
+    const tmWith = (roles: unknown) => ({ ...tmSample, timeMaterial: { ...tmSample.timeMaterial!, roles } }) as unknown as DealAnalyzeInput
+    const goodRole = tmSample.timeMaterial!.roles[0]
+    const roleNoCount = { ...goodRole } as Record<string, unknown>; delete roleNoCount.count
+    assert.notEqual(dryRunMultiRoleWorkflow(tmWf.v2!, tmWith([roleNoCount]), { sourceFiles: ['报价/报价单.csv'] }).predictedAction, 'ready')
+    assert.notEqual(dryRunMultiRoleWorkflow(tmWf.v2!, tmWith([]), { sourceFiles: ['报价/报价单.csv'] }).predictedAction, 'ready')
+    const compOne = { ...(minimalComposite.composite), subPackages: [minimalComposite.composite.subPackages[0]] }
+    assert.notEqual(dryRunMultiRoleWorkflow(compWf.v2!, { ...minimalComposite, composite: compOne } as unknown as DealAnalyzeInput, { sourceFiles: ['报价/报价单.csv'] }).predictedAction, 'ready')
+    const compBogus = { ...minimalComposite, composite: { subPackages: [minimalComposite.composite.subPackages[0], { ...minimalComposite.composite.subPackages[1], archetypeId: 'bogus' }] } }
+    assert.notEqual(dryRunMultiRoleWorkflow(compWf.v2!, compBogus as unknown as DealAnalyzeInput, { sourceFiles: ['报价/报价单.csv'] }).predictedAction, 'ready')
+
+    // nullable knownFundingDays: null is allowed by the analyze schema and must not become a false clarify
+    const gf = (JSON.parse(readFileSync(join(ARCH_ROOT, '06b-general-fallback', 'examples', 'DEAL-TAIL-999.json'), 'utf8')) as { sampleDeal: { generalFallback: unknown } }).sampleDeal.generalFallback
+    const gfDeal = { archetypeId: 'composite', dealId: 'GF-1', title: 'gf', customer: 'c', asOf: '2026-12-25', composite: { subPackages: [
+      { id: 'a', label: 'a', lockedByContract: false, archetypeId: 'general-fallback', generalFallback: gf },
+      { id: 'b', label: 'b', lockedByContract: false, archetypeId: 'general-fallback', generalFallback: gf },
+    ] } }
+    const gfDry = dryRunMultiRoleWorkflow(compWf.v2!, gfDeal as unknown as DealAnalyzeInput, { sourceFiles: ['报价/报价单.csv'] })
+    assert.equal(gfDry.clarifyQuestions.some((q) => String(q.fieldPath).includes('knownFundingDays')), false)
+    assert.equal(gfDry.predictedAction, 'ready')
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('BUG-379: dry-run render includes the askUserQuestions that are already in the value', () => {
+  const rendered = renderWorkflowAudit({
+    ok: true,
+    workflowId: 'wf-dry-q',
+    title: '预演',
+    mode: 'dry-run',
+    dryRun: {
+      workflowId: 'wf-dry-q', title: '预演', valid: true, predictedAction: 'block', estimatedLlmCalls: 2,
+      waves: [[{ stepId: 's1', roleId: 'r1', titleZh: '拆包', willRun: true, entryAction: 'clarify' }]],
+    },
+    askUserQuestions: [{ header: '必填', question: '请补充「composite.subPackages」。', fieldPath: 'composite.subPackages' }],
+  })
+  assert.match(rendered, /composite\.subPackages/)
+  assert.match(rendered, /请补充「composite\.subPackages」/)
+
+  // deals_archetypes action=workflow-dry-run must also surface dryRun.clarifyQuestions
+  const archetypesRendered = renderArchetypes({
+    action: 'workflow-dry-run',
+    dryRun: {
+      workflowId: 'wf-dry-q', title: '预演', valid: true, predictedAction: 'clarify', estimatedLlmCalls: 0,
+      waves: [[{ stepId: 's1', roleId: 'r1', titleZh: '拆包', willRun: false, entryAction: 'clarify' }]],
+      clarifyQuestions: [{ header: '必填', question: '请补充「composite.subPackages」。', fieldPath: 'composite.subPackages' }],
+    },
+  })
+  assert.match(archetypesRendered, /composite\.subPackages/)
+  assert.match(archetypesRendered, /请补充「composite\.subPackages」/)
 })

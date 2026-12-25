@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-312：工作流证据摘录带首尾空白：预检 trim 通过但 Exit Gate 缓存未命中，正确结论被降为不能接
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`tools/workflow-runner.ts` × `engine/workflow-gate-core.ts` / ② 行为（证据原文校验与 Exit Gate 缓存）
 - DSH 不变量：fail-loud；不得把已核实证据降格为未知
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -48,3 +48,42 @@ evidenceChips= [{"file":"原始资料/锁约附件.md","verified":true}]
 ## 牵出的失败类
 
 证据规范化的归一化点不一致（预检 trim、gate 未 trim）｜处置：本轮仅建卡，不修。
+
+## 修法
+
+exit gate verifyEvidenceList 在调 context.evidenceVerifier 前对 file/excerpt/locator 做 trim，与 preVerifyStepEvidence 写 cache 的键（refKey 也 trim）一致。
+
+## 修复判据
+
+composite scope-lock-audit 的 evidenceRefs file/excerpt 带首尾空格 → exit gate pass（scope-exit-evidence），status completed 不再 degraded。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-e1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch E1（首轮 2 P1 → 修 → 复审 PASS）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts",
+    "packages/dsh-deals-butler/src/tools/workflow-runner.ts",
+    "tests/tools/multi-role-workflow-runner.tooling.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-312' tests/tools/multi-role-workflow-runner.tooling.test.ts",
+    "exit": 1,
+    "output": "BUG-312 新回归断言在 699accf 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-312' tests/tools/multi-role-workflow-runner.tooling.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/tools/multi-role-workflow-runner.tooling.test.ts"
+  },
+  "mistakeClass": "evidence-normalization-cache-miss",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时证据归一化/门禁覆盖与策略生命周期；无编译期类型或集中门禁可直接捕获"
+}
+```

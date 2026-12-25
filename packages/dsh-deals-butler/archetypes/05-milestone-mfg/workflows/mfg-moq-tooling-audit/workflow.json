@@ -8,7 +8,9 @@
   "slashTrigger": "/wf-mfg-moq-tooling-audit",
   "needsPresetAuth": false,
   "readonlyGuarantee": "所有子角色仅只读查证；全单毛利率、保本起订量与判定由宿主代码算出，禁止写回业务系统",
-  "applicableArchetypes": ["milestone-mfg"],
+  "applicableArchetypes": [
+    "milestone-mfg"
+  ],
   "limits": {
     "maxTotalAgents": 4,
     "maxConcurrentAgents": 2,
@@ -20,11 +22,21 @@
     "promptZh": "当前定制生产单触发 MOQ 未锁死、NRE 回收缺口或高报废率红线，请老板拍板是否推进。"
   },
   "inputContract": {
-    "requiredKeys": ["archetypeId", "dealId", "milestoneMfg"],
+    "requiredKeys": [
+      "archetypeId",
+      "dealId",
+      "milestoneMfg"
+    ],
     "qualityNotes": "必须提供起订量、单价、单台 BOM 加工成本、NRE 开模研发费、良率损耗及 MOQ 锁约状态。"
   },
   "outputContract": {
-    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "requiredKeys": [
+      "verdict",
+      "netProfitCents",
+      "clauses",
+      "unknowns",
+      "gateReceipts"
+    ],
     "qualityNotes": "未逐字核验 MOQ 保底或砍单补差条款时强制按 moqBindingClause=false 核算并触发必谈条款。"
   },
   "steps": [
@@ -38,32 +50,78 @@
       "promptRef": "roles/mfg-moq-tooling-auditor.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "title", "customer", "milestoneMfg", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "title",
+            "customer",
+            "milestoneMfg",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["moqLockEvidenceFound", "nreRecoveryClauseFound", "evidenceRefs", "missingDocs"],
+        "required": [
+          "moqLockEvidenceFound",
+          "nreRecoveryClauseFound",
+          "evidenceRefs",
+          "missingDocs"
+        ],
         "properties": {
-          "moqLockEvidenceFound": { "type": "boolean" },
-          "nreRecoveryClauseFound": { "type": "boolean" },
+          "moqLockEvidenceFound": {
+            "type": "boolean"
+          },
+          "nreRecoveryClauseFound": {
+            "type": "boolean"
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } },
-          "riskNotes": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "riskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -77,7 +135,24 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["dealId", "milestoneMfg.orderQty", "milestoneMfg.unitPriceCents", "milestoneMfg.nreCostCents"] }
+            "params": {
+              "paths": [
+                "dealId",
+                "milestoneMfg.orderQty",
+                "milestoneMfg.unitPriceCents",
+                "milestoneMfg.nreCostCents",
+                "milestoneMfg.unitMaterialProcessCostCents",
+                "milestoneMfg.scrapRateBps",
+                "milestoneMfg.customerNreShareBps",
+                "milestoneMfg.vatRateBps",
+                "milestoneMfg.surchargeRateBps",
+                "milestoneMfg.customerAdvanceBps",
+                "milestoneMfg.prepayMaterialDays",
+                "milestoneMfg.annualCapitalRateBps",
+                "milestoneMfg.moqBindingClause"
+              ],
+              "analyzeRequired": true
+            }
           },
           {
             "id": "mfg-moq-entry-sources",
@@ -87,7 +162,13 @@
             "severity": "warn",
             "lockLevel": "policy",
             "onFail": "degrade",
-            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+            "params": {
+              "filePrefixes": [
+                "报价/",
+                "原始资料/"
+              ],
+              "minCount": 1
+            }
           }
         ]
       },
@@ -114,7 +195,12 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "breakEvenQty", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "breakEvenQty",
+                "verdict"
+              ]
             }
           },
           {
@@ -141,7 +227,11 @@
             "lockLevel": "policy",
             "onFail": "downgrade-unverified",
             "params": {
-              "when": { "op": "eq", "metric": "step.nreRecoveryClauseFound", "value": true }
+              "when": {
+                "op": "eq",
+                "metric": "step.nreRecoveryClauseFound",
+                "value": true
+              }
             }
           }
         ]
@@ -157,32 +247,76 @@
       "promptRef": "roles/mfg-supply-credit-reviewer.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "milestoneMfg", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "milestoneMfg",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["yieldStandardDocumented", "bomPriceLocked", "supplyRiskNotes", "evidenceRefs"],
+        "required": [
+          "yieldStandardDocumented",
+          "bomPriceLocked",
+          "supplyRiskNotes",
+          "evidenceRefs"
+        ],
         "properties": {
-          "yieldStandardDocumented": { "type": "boolean" },
-          "bomPriceLocked": { "type": "boolean" },
-          "supplyRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "yieldStandardDocumented": {
+            "type": "boolean"
+          },
+          "bomPriceLocked": {
+            "type": "boolean"
+          },
+          "supplyRiskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -196,7 +330,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["milestoneMfg.unitMaterialProcessCostCents", "milestoneMfg.scrapRateBps"] }
+            "params": {
+              "paths": [
+                "milestoneMfg.unitMaterialProcessCostCents",
+                "milestoneMfg.scrapRateBps"
+              ]
+            }
           }
         ]
       },
@@ -223,7 +362,12 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "breakEvenQty", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "breakEvenQty",
+                "verdict"
+              ]
             }
           },
           {
@@ -252,11 +396,37 @@
       "kind": "host-deterministic",
       "hostOperator": "evaluate-deal-with-audit",
       "mission": "结合 MOQ 保底与良率供货双岗核验（未验 MOQ 强翻 moqBindingClause=false），纯 BigInt 核算全单毛利与保本起订量。",
-      "dependsOn": ["moq-tooling-audit", "yield-credit-review"],
+      "dependsOn": [
+        "moq-tooling-audit",
+        "yield-credit-review"
+      ],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "milestoneMfg"], "required": true },
-        { "from": "moq-tooling-audit", "select": ["moqLockEvidenceFound", "nreRecoveryClauseFound", "missingDocs"], "required": true },
-        { "from": "yield-credit-review", "select": ["yieldStandardDocumented", "bomPriceLocked", "supplyRiskNotes"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "milestoneMfg"
+          ],
+          "required": true
+        },
+        {
+          "from": "moq-tooling-audit",
+          "select": [
+            "moqLockEvidenceFound",
+            "nreRecoveryClauseFound",
+            "missingDocs"
+          ],
+          "required": true
+        },
+        {
+          "from": "yield-credit-review",
+          "select": [
+            "yieldStandardDocumented",
+            "bomPriceLocked",
+            "supplyRiskNotes"
+          ],
+          "required": true
+        }
       ],
       "entryGate": {
         "description": "核对定制生产载荷存在。",
@@ -269,7 +439,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "block",
-            "params": { "paths": ["milestoneMfg.orderQty", "milestoneMfg.unitPriceCents"] }
+            "params": {
+              "paths": [
+                "milestoneMfg.orderQty",
+                "milestoneMfg.unitPriceCents"
+              ]
+            }
           }
         ]
       },

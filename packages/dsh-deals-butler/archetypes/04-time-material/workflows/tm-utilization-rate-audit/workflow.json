@@ -8,7 +8,9 @@
   "slashTrigger": "/wf-tm-utilization-rate-audit",
   "needsPresetAuth": false,
   "readonlyGuarantee": "所有子角色仅只读查证；综合人月毛利率、工资垫资与判定由宿主代码算出，禁止写回业务系统",
-  "applicableArchetypes": ["time-material"],
+  "applicableArchetypes": [
+    "time-material"
+  ],
   "limits": {
     "maxTotalAgents": 4,
     "maxConcurrentAgents": 2,
@@ -20,11 +22,21 @@
     "promptZh": "当前按人月驻场单触发免费封顶、长结算垫薪或毛利红线，请老板拍板是否推进。"
   },
   "inputContract": {
-    "requiredKeys": ["archetypeId", "dealId", "timeMaterial.roles"],
+    "requiredKeys": [
+      "archetypeId",
+      "dealId",
+      "timeMaterial.roles"
+    ],
     "qualityNotes": "必须提供各角色人月单价与成本、空档率、结算周期天数及是否免费封顶条款。"
   },
   "outputContract": {
-    "requiredKeys": ["verdict", "netProfitCents", "clauses", "unknowns", "gateReceipts"],
+    "requiredKeys": [
+      "verdict",
+      "netProfitCents",
+      "clauses",
+      "unknowns",
+      "gateReceipts"
+    ],
     "qualityNotes": "若查出免费封顶或未核验到按实工时结算原文，强制按 overtimeCappedFree=true 触发必谈条款。"
   },
   "steps": [
@@ -38,32 +50,78 @@
       "promptRef": "roles/tm-rate-settlement-auditor.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "title", "customer", "timeMaterial", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "title",
+            "customer",
+            "timeMaterial",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["rateSettlementVerified", "freeCapTrapFound", "evidenceRefs", "missingDocs"],
+        "required": [
+          "rateSettlementVerified",
+          "freeCapTrapFound",
+          "evidenceRefs",
+          "missingDocs"
+        ],
         "properties": {
-          "rateSettlementVerified": { "type": "boolean" },
-          "freeCapTrapFound": { "type": "boolean" },
+          "rateSettlementVerified": {
+            "type": "boolean"
+          },
+          "freeCapTrapFound": {
+            "type": "boolean"
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } },
-          "riskNotes": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "riskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -77,7 +135,21 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["dealId", "timeMaterial.roles"], "minArrayLength": 1 }
+            "params": {
+              "paths": [
+                "dealId",
+                "timeMaterial.roles",
+                "timeMaterial.discountBps",
+                "timeMaterial.idleRateBps",
+                "timeMaterial.billingCycleDays",
+                "timeMaterial.vatRateBps",
+                "timeMaterial.surchargeRateBps",
+                "timeMaterial.annualCapitalRateBps",
+                "timeMaterial.overtimeCappedFree"
+              ],
+              "minArrayLength": 1,
+              "analyzeRequired": true
+            }
           },
           {
             "id": "tm-rate-entry-sources",
@@ -87,7 +159,13 @@
             "severity": "warn",
             "lockLevel": "policy",
             "onFail": "degrade",
-            "params": { "filePrefixes": ["报价/", "原始资料/"], "minCount": 1 }
+            "params": {
+              "filePrefixes": [
+                "报价/",
+                "原始资料/"
+              ],
+              "minCount": 1
+            }
           }
         ]
       },
@@ -114,7 +192,12 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "peakCashOutCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "peakCashOutCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -141,7 +224,11 @@
             "lockLevel": "policy",
             "onFail": "downgrade-unverified",
             "params": {
-              "when": { "op": "eq", "metric": "step.freeCapTrapFound", "value": false }
+              "when": {
+                "op": "eq",
+                "metric": "step.freeCapTrapFound",
+                "value": false
+              }
             }
           }
         ]
@@ -157,32 +244,76 @@
       "promptRef": "roles/tm-bench-risk-reviewer.md",
       "dependsOn": [],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "timeMaterial", "evidence"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "timeMaterial",
+            "evidence"
+          ],
+          "required": true
+        }
       ],
-      "allowedTools": ["read", "glob", "grep", "structured_output"],
-      "allowedEvidenceScopes": ["原始资料/", "报价/"],
+      "allowedTools": [
+        "read",
+        "glob",
+        "grep",
+        "structured_output"
+      ],
+      "allowedEvidenceScopes": [
+        "原始资料/",
+        "报价/"
+      ],
       "outputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["timesheetCutoffClear", "handoverBufferDocumented", "benchRiskNotes", "evidenceRefs"],
+        "required": [
+          "timesheetCutoffClear",
+          "handoverBufferDocumented",
+          "benchRiskNotes",
+          "evidenceRefs"
+        ],
         "properties": {
-          "timesheetCutoffClear": { "type": "boolean" },
-          "handoverBufferDocumented": { "type": "boolean" },
-          "benchRiskNotes": { "type": "array", "items": { "type": "string" } },
+          "timesheetCutoffClear": {
+            "type": "boolean"
+          },
+          "handoverBufferDocumented": {
+            "type": "boolean"
+          },
+          "benchRiskNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "evidenceRefs": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "excerpt"],
+              "required": [
+                "file",
+                "excerpt"
+              ],
               "properties": {
-                "file": { "type": "string" },
-                "locator": { "type": "string" },
-                "excerpt": { "type": "string" }
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "missingDocs": { "type": "array", "items": { "type": "string" } }
+          "missingDocs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "entryGate": {
@@ -196,7 +327,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "clarify",
-            "params": { "paths": ["timeMaterial.billingCycleDays", "timeMaterial.idleRateBps"] }
+            "params": {
+              "paths": [
+                "timeMaterial.billingCycleDays",
+                "timeMaterial.idleRateBps"
+              ]
+            }
           }
         ]
       },
@@ -223,7 +359,12 @@
             "onFail": "retry",
             "params": {
               "forbidVerdictClaim": true,
-              "forbiddenKeys": ["netProfitCents", "marginBps", "peakCashOutCents", "verdict"]
+              "forbiddenKeys": [
+                "netProfitCents",
+                "marginBps",
+                "peakCashOutCents",
+                "verdict"
+              ]
             }
           },
           {
@@ -252,11 +393,37 @@
       "kind": "host-deterministic",
       "hostOperator": "evaluate-deal-with-audit",
       "mission": "结合单价封顶排查与闲置垫薪复核（查出封顶或未验按实结算强翻 overtimeCappedFree=true），纯 BigInt 核算综合人月毛利。",
-      "dependsOn": ["rate-settlement-audit", "bench-payroll-review"],
+      "dependsOn": [
+        "rate-settlement-audit",
+        "bench-payroll-review"
+      ],
       "inputs": [
-        { "from": "$input", "select": ["dealId", "timeMaterial"], "required": true },
-        { "from": "rate-settlement-audit", "select": ["rateSettlementVerified", "freeCapTrapFound", "missingDocs"], "required": true },
-        { "from": "bench-payroll-review", "select": ["timesheetCutoffClear", "handoverBufferDocumented", "benchRiskNotes"], "required": true }
+        {
+          "from": "$input",
+          "select": [
+            "dealId",
+            "timeMaterial"
+          ],
+          "required": true
+        },
+        {
+          "from": "rate-settlement-audit",
+          "select": [
+            "rateSettlementVerified",
+            "freeCapTrapFound",
+            "missingDocs"
+          ],
+          "required": true
+        },
+        {
+          "from": "bench-payroll-review",
+          "select": [
+            "timesheetCutoffClear",
+            "handoverBufferDocumented",
+            "benchRiskNotes"
+          ],
+          "required": true
+        }
       ],
       "entryGate": {
         "description": "核对驻场载荷存在。",
@@ -269,7 +436,12 @@
             "severity": "blocker",
             "lockLevel": "invariant",
             "onFail": "block",
-            "params": { "paths": ["timeMaterial.roles"], "minArrayLength": 1 }
+            "params": {
+              "paths": [
+                "timeMaterial.roles"
+              ],
+              "minArrayLength": 1
+            }
           }
         ]
       },
