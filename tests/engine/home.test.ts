@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { buildHomeSnapshot, findEvidenceById } from '../../packages/dsh-deals-butler/src/engine/home.ts'
+import { previewPastedQuote } from '../../packages/dsh-deals-butler/src/engine/session-matter-core.ts'
+import { evaluateSingleQuote } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 
@@ -91,6 +96,29 @@ test('quote-to-opportunity link prefers optional 商机ID and degrades to null o
     assert.equal(snap.crossBrief.quoteOpportunityLinks['Q-BLANK-OPP-CUST'], null)
     // Clean data: target covered, no overdue, no floor breach, no danger deal -> 0 alerts
     assert.equal(snap.crossBrief.priorityAlerts.length, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+
+test('BUG-380: snapshot.effectiveRules carries the 01-fixed-delivery Layer-1 thresholds so paste preview matches the real quote', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-home-l1-'))
+  try {
+    cpSync(DEMO, dir, { recursive: true })
+    const ov = join(dir, '定制叠加', 'archetypes', '01-fixed-delivery')
+    mkdirSync(ov, { recursive: true })
+    writeFileSync(join(ov, 'economics.override.json'), JSON.stringify({
+      archetypeId: 'fixed-delivery', thresholds: { floorMarginBps: 2200, targetMarginBps: 2800 },
+    }))
+    const snap: any = await buildHomeSnapshot(dir, { asOf: '2026-12-18' })
+    const q: any = snap.quotes.quotes[0]
+    assert.equal(snap.effectiveRules.quote.floorMarginBps, q.quoteRules.floorMarginBps, 'effectiveRules/match quoteRules must agree')
+    assert.equal(snap.effectiveRules.quote.targetMarginBps, q.quoteRules.targetMarginBps)
+    assert.equal(snap.effectiveRules.quote.floorMarginBps, 2200)
+    const preview: any = previewPastedQuote('客户要求含税压到 950 万', snap, q.quoteId)
+    const sim = evaluateSingleQuote({ ...q.inputs, quoteAmountCents: 950_000_000 }, snap.effectiveRules.quote)
+    assert.equal(preview?.simVerdict, sim.verdict, 'paste preview verdict must match the effective-threshold quote')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -51,10 +51,26 @@ interface CompanionAdjusterLike {
   readonly enabled: boolean
 }
 
+interface CompanionClausePredicate {
+  readonly op?: string
+  readonly metric?: string
+  readonly value?: unknown
+  readonly items?: readonly CompanionClausePredicate[]
+}
+
+interface CompanionCustomClauseLike {
+  readonly id: string
+  readonly label?: string
+  readonly severity: 'danger' | 'warn' | 'info'
+  readonly when?: CompanionClausePredicate
+  readonly negotiationScript?: string
+  readonly enabled?: boolean
+}
+
 interface CompanionOverlayLike {
   readonly alertThresholds?: { readonly cashTrapAlertDays?: number }
   readonly costAdjusters?: readonly CompanionAdjusterLike[]
-  readonly customClauses?: readonly { readonly id: string; readonly severity: 'danger' | 'warn' | 'info' }[]
+  readonly customClauses?: readonly CompanionCustomClauseLike[]
   readonly disabledClauseIds?: readonly string[]
 }
 
@@ -63,6 +79,31 @@ function assertSafeInt(value: number, label: string, min: number, max: number): 
     throw new Error(`companion trade-epc invalid ${label}`)
   }
   return value
+}
+
+function companionEvaluateClausePredicate(
+  predicate: CompanionClausePredicate | undefined,
+  metrics: ReadonlyMap<string, number | boolean | string>,
+  depth = 0,
+): boolean {
+  if (!predicate || typeof predicate !== 'object' || depth > 8) return false
+  if (Array.isArray(predicate.items)) {
+    return predicate.op === 'and'
+      ? predicate.items.every((item) => companionEvaluateClausePredicate(item, metrics, depth + 1))
+      : predicate.items.some((item) => companionEvaluateClausePredicate(item, metrics, depth + 1))
+  }
+  if (typeof predicate.metric !== 'string') return false
+  if (predicate.metric === 'always') return predicate.value === true
+  if (!metrics.has(predicate.metric)) return false
+  const actual = metrics.get(predicate.metric)
+  const expected = predicate.value
+  if (predicate.op === 'eq') return actual === expected
+  if (typeof actual !== 'number' || typeof expected !== 'number') return false
+  if (predicate.op === 'gt') return actual > expected
+  if (predicate.op === 'gte') return actual >= expected
+  if (predicate.op === 'lt') return actual < expected
+  if (predicate.op === 'lte') return actual <= expected
+  return false
 }
 
 interface CompanionRegistryLike {
@@ -109,6 +150,16 @@ function companionTradeEpcKernel(
   assertSafeInt(base.customerPayDays, 'customerPayDays', 0, 730)
   assertSafeInt(base.customerAdvanceBps, 'customerAdvanceBps', 0, 10000)
   assertSafeInt(base.retentionBps, 'retentionBps', 0, 5000)
+  assertSafeInt(base.logisticsVatRateBps ?? 600, 'logisticsVatRateBps', 0, 5000)
+  assertSafeInt(base.surchargeRateBps, 'surchargeRateBps', 0, 3000)
+  assertSafeInt(base.rebateRateBps, 'rebateRateBps', 0, 5000)
+  assertSafeInt(base.upstreamPrepayBps, 'upstreamPrepayBps', 0, 10000)
+  assertSafeInt(base.retentionExtraDays ?? 60, 'retentionExtraDays', 0, 730)
+  assertSafeInt(base.annualCapitalRateBps, 'annualCapitalRateBps', 0, 5000)
+  assertSafeInt(base.floorNetMarginBps, 'floorNetMarginBps', -10000, 10000)
+  assertSafeInt(base.targetNetMarginBps, 'targetNetMarginBps', -10000, 10000)
+  assertSafeInt(base.peakCashCapCents, 'peakCashCapCents', 0, 100_000_000_000_000)
+  if (typeof base.rebateLocked !== 'boolean') throw new Error('companion trade-epc invalid rebateLocked')
   if (base.customerAdvanceBps + base.retentionBps > 10000) {
     throw new Error('companion trade-epc customerAdvanceBps + retentionBps > 10000')
   }
@@ -219,13 +270,24 @@ function companionTradeEpcKernel(
   const cashGapDays = Math.max(0, customerPayDays - supplierPayDays)
   const cashTrapAlertDays = overlay?.alertThresholds?.cashTrapAlertDays ?? 30
   const disabledSet = new Set(overlay?.disabledClauseIds ?? [])
-  const rawClauses: Array<{ key: string; severity: 'danger' | 'warn' | 'info' }> = []
-  if (rebateRateBps > 0 && !rebateLocked) rawClauses.push({ key: 'trade.lockRebate', severity: 'danger' })
-  if (cashGapDays > cashTrapAlertDays || peakCashOut > BigInt(base.peakCashCapCents)) rawClauses.push({ key: 'trade.backToBackTerms', severity: 'danger' })
-  if (base.retentionBps > 0) rawClauses.push({ key: 'trade.arrivalAcceptance', severity: 'warn' })
-  if (netMarginBps === null || netMarginBps < BigInt(base.targetNetMarginBps)) rawClauses.push({ key: 'trade.priceFloor', severity: 'warn' })
+  const clauseMetrics = new Map<string, number | boolean | string>()
+  clauseMetrics.set('always', true)
+  if (netMarginBps !== null) clauseMetrics.set('marginBps', Number(netMarginBps))
+  clauseMetrics.set('cashTrapDays', cashGapDays)
+  clauseMetrics.set('rebateLocked', rebateLocked)
+  clauseMetrics.set('retentionBps', base.retentionBps)
+  const rawClauses: Array<{ key: string; severity: 'danger' | 'warn' | 'info'; params?: Record<string, unknown> }> = []
+  if (rawRebate > 0n && !rebateLocked) rawClauses.push({ key: 'trade.lockRebate', severity: 'danger', params: { rebateRateBps } })
+  // BUG-372 / mirror builtin BUG-255: backToBackTerms only when real cash exposure exists.
+  if ((peakCashOut > 0n && base.customerAdvanceBps < 10000 && cashGapDays > cashTrapAlertDays) || peakCashOut > BigInt(base.peakCashCapCents)) {
+    rawClauses.push({ key: 'trade.backToBackTerms', severity: 'danger', params: { customerPayDays, supplierPayDays } })
+  }
+  if (base.retentionBps > 0) rawClauses.push({ key: 'trade.arrivalAcceptance', severity: 'warn', params: { retentionBps: base.retentionBps } })
+  if (netMarginBps === null || netMarginBps < BigInt(base.targetNetMarginBps)) rawClauses.push({ key: 'trade.priceFloor', severity: 'warn', params: { targetNetMarginBps: base.targetNetMarginBps } })
   for (const c of overlay?.customClauses ?? []) {
-    rawClauses.push({ key: c.id, severity: c.severity })
+    if (c.enabled === false) continue
+    if (c.when !== undefined && !companionEvaluateClausePredicate(c.when, clauseMetrics)) continue
+    rawClauses.push({ key: c.id, severity: c.severity, params: { label: c.label ?? c.id, demand: c.negotiationScript ?? '', customOverride: 1 } })
   }
   const clauses = rawClauses.filter((c) => !disabledSet.has(c.key))
 
@@ -236,7 +298,7 @@ function companionTradeEpcKernel(
   return {
     archetypeId: 'trade-epc',
     verdict,
-    confidence: (input.unknowns?.length ?? 0) > 0 ? '推断' : ((input.evidence?.length ?? 0) > 0 ? '已证实' : '推断'),
+    confidence: (input.unknowns?.length ?? 0) > 0 ? '推断' : ((input.evidence?.some((e) => e.verified === true)) ? '已证实' : '推断'),
     isModified,
     revExVatCents: rev.exVat,
     netProfitCents: netProfit,

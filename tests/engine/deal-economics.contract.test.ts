@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   evaluateDealEconomics,
+  applyOverlayClauses,
   type DealAnalyzeInput,
   type DealEvaluationResult,
 } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
@@ -16,8 +17,11 @@ import {
   hydrateCanvasInput,
 } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import { evaluateQuoteSandbox, formatPersonDays } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
+import { computeQuote } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
 import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
 import { buildDealMustNegotiateText } from '../../packages/dsh-deals-butler/src/tools/render.ts'
+import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { capitalCostBig } from '../../packages/dsh-deals-butler/src/engine/deal-finance-core.ts'
 
 const BJ_1201_QUOTE_INPUT = {
   quoteAmountCents: 880_000_000,
@@ -946,4 +950,92 @@ test('fixed-delivery peak net funding is derived from its costs, not the avg-fun
   assert.equal(r.peakCashOutCents, costTotal - advIn)
   const minCum = r.cashflow.reduce((acc, m) => (m.cumulativeCents < acc ? m.cumulativeCents : acc), 0n)
   assert.equal(-minCum, r.peakCashOutCents)
+})
+
+
+test('BUG-325: costAdjusters make time-material/recurring-saas loss-making and financing re-solves on the post-adjuster peak', () => {
+  for (const id of ['time-material', 'recurring-saas'] as const) {
+    const deal = loadLayer0ExampleDeals(id)[0].sampleDeal
+    const huge = { id: 'huge', label: '大额成本', kind: 'cost' as const, basis: 'fixedCents' as const, fixedCents: 500_000_000, enabled: true, origin: 'company-config' as const }
+    const base = evaluateDealEconomics(deal, {})
+    const adj = evaluateDealEconomics(deal, {}, { costAdjusters: [huge] })
+    const rate = id === 'time-material' ? deal.timeMaterial!.annualCapitalRateBps : deal.recurringSaas!.annualCapitalRateBps
+    const days = id === 'time-material'
+      ? deal.timeMaterial!.billingCycleDays
+      : (deal.recurringSaas!.billingFrequency === 'annual' ? 90 : 180)
+    const reported = id === 'time-material' ? adj.timeMaterial!.financingCents : adj.recurringSaas!.financingCents
+    const baseReported = id === 'time-material' ? base.timeMaterial!.financingCents : base.recurringSaas!.financingCents
+    assert.equal(reported, capitalCostBig(adj.peakCashOutCents, BigInt(rate), BigInt(days)), `${id}: financing must equal capitalCost(post-adjuster peak)`)
+    assert.ok(reported > baseReported, `${id}: post-adjuster loss must raise financing above the pre-adjuster value`)
+    assert.ok(adj.peakCashOutCents > base.peakCashOutCents, `${id}: peak must reflect the larger loss`)
+  }
+
+  // A credit adjuster (negative cost) must also leave financing == capitalCost(peak) after re-solving.
+  const saasDeal = loadLayer0ExampleDeals('recurring-saas')[0].sampleDeal
+  const locked = { ...saasDeal, recurringSaas: { ...saasDeal.recurringSaas!, renewalLocked: true } }
+  const credit = { id: 'cr', label: '折让', kind: 'credit' as const, basis: 'fixedCents' as const, fixedCents: 5_000_000, enabled: true, origin: 'company-config' as const }
+  const creditOut = evaluateDealEconomics(locked, {}, { costAdjusters: [credit] })
+  assert.equal(
+    creditOut.recurringSaas!.financingCents,
+    capitalCostBig(creditOut.peakCashOutCents, BigInt(locked.recurringSaas!.annualCapitalRateBps), 90n),
+    'saas credit adjuster: financing must stay self-consistent with the final peak',
+  )
+})
+
+
+test('BUG-326: bare fixed-delivery clause ids behave identically in analyze and quote (disable + custom override)', () => {
+  const base = loadLayer0ExampleDeals('fixed-delivery')[0].sampleDeal
+  const values = { ...base.fixedDelivery!.quoteInput, quoteAmountCents: 1_300_000_000, advanceRatioBps: 5000, warrantyYears: 3, fundingDays: 90, scopeDefined: true }
+  const deal = { ...base, fixedDelivery: { ...base.fixedDelivery!, quoteInput: values, historyBaseline: undefined } } as DealAnalyzeInput
+  const quotesTable = { name: '报价单', file: '报价/报价单.csv', format: 'csv', headers: [], records: [] }
+  const overlays = [
+    { disabledClauseIds: ['warranty'] },
+    { disabledClauseIds: ['fixed.warranty'] },
+    { customClauses: [{ id: 'warranty', label: 'custom-warranty', severity: 'warn', when: { op: 'eq', metric: 'always', value: true }, negotiationScript: 'x', enabled: true, origin: 'company-config' }] },
+  ]
+  for (const overlay of overlays) {
+    const a = evaluateDealEconomics(deal, {}, overlay as never)
+    const b = computeQuote(
+      { quoteId: 'Q', values, record: { raw: {}, fields: {} } },
+      { rules: DEFAULT_RULES, history: { status: 'missing' }, historyRows: [], asOf: '2026-12-21', quotesTable, fixedOverlay: overlay as never, hasFixedLayer1: true },
+    )
+    const aKeys = a.clauses.map((c) => c.key.replace(/^fixed\./, '')).sort()
+    const bKeys = b.mustNegotiate.map((c: { key: string }) => c.key.replace(/^fixed\./, '')).sort()
+    assert.deepEqual(bKeys, aKeys, `clause keys must match for ${JSON.stringify(overlay)}`)
+    assert.equal(b.verdict, a.verdict, `verdict must match for ${JSON.stringify(overlay)}`)
+  }
+
+  // Reviewer adversarial: prefix-disabled `fixed.custom.x` must not suppress bare custom id `custom.x`.
+  const customOnly = {
+    customClauses: [{ id: 'custom.x', label: 'custom-x', severity: 'warn', when: { op: 'eq' as const, metric: 'always', value: true }, negotiationScript: 'x', enabled: true, origin: 'company-config' as const }],
+    disabledClauseIds: ['fixed.custom.x'],
+  }
+  const av = evaluateDealEconomics(deal, {}, customOnly as never)
+  const bv = computeQuote(
+    { quoteId: 'Q', values, record: { raw: {}, fields: {} } },
+    { rules: DEFAULT_RULES, history: { status: 'missing' }, historyRows: [], asOf: '2026-12-21', quotesTable, fixedOverlay: customOnly as never, hasFixedLayer1: true },
+  )
+  assert.deepEqual(
+    bv.mustNegotiate.map((c: { key: string }) => c.key.replace(/^fixed\./, '')).sort(),
+    av.clauses.map((c) => c.key.replace(/^fixed\./, '')).sort(),
+  )
+  assert.equal(bv.verdict, av.verdict)
+
+  // prefix-disabled builtin + bare custom id must fire the custom clause in both exits (as quote-core does)
+  const customWarranty = {
+    customClauses: [{ id: 'warranty', label: 'custom-warranty', severity: 'warn', when: { op: 'eq' as const, metric: 'always', value: true }, negotiationScript: 'x', enabled: true, origin: 'company-config' as const }],
+    disabledClauseIds: ['fixed.warranty'],
+  }
+  const av2 = evaluateDealEconomics(deal, {}, customWarranty as never)
+  const bv2 = computeQuote(
+    { quoteId: 'Q', values, record: { raw: {}, fields: {} } },
+    { rules: DEFAULT_RULES, history: { status: 'missing' }, historyRows: [], asOf: '2026-12-21', quotesTable, fixedOverlay: customWarranty as never, hasFixedLayer1: true },
+  )
+  assert.ok(av2.clauses.some((c) => c.key.replace(/^fixed\./, '') === 'warranty'))
+  assert.ok(bv2.mustNegotiate.some((c: { key: string }) => c.key.replace(/^fixed\./, '') === 'warranty'))
+  assert.equal(bv2.verdict, av2.verdict)
+
+  // Other archetypes must NOT gain the fixed.-prefix alias (exact id matching only).
+  const tmBase = [{ key: 'tm.monthlyTimesheet', severity: 'warn' as const }]
+  assert.equal(applyOverlayClauses(tmBase, { disabledClauseIds: ['fixed.tm.monthlyTimesheet'] } as never, new Map()).length, 1)
 })

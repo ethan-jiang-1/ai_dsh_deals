@@ -318,7 +318,7 @@ export function computeQuote(quote: any, context: any) {
   if (values.scopeDefined !== null && values.scopeDefined !== undefined) metrics.set('scopeDefined', values.scopeDefined)
   if (values.plannedDurationDays !== undefined) metrics.set('plannedDurationDays', values.plannedDurationDays)
   const effectiveClauses = fixedOverlay
-    ? applyOverlayClauses(baseClauses, fixedOverlay, metrics)
+    ? applyOverlayClauses(baseClauses, fixedOverlay, metrics, true)
     : baseClauses
   const mustNegotiate = fixedOverlay
     ? effectiveClauses.map((clause) => ({

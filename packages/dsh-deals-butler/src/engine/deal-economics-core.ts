@@ -209,21 +209,33 @@ export function applyOverlayClauses(
   baseClauses: readonly DealClause[],
   overlay: DealBlueprintOverlayItem | undefined,
   metrics: ReadonlyMap<string, number | boolean | string>,
+  fixedPrefixAliases = false,
 ): DealClause[] {
   const disabledSet = new Set(overlay?.disabledClauseIds ?? [])
-  const clauses: DealClause[] = baseClauses.filter((c) => !disabledSet.has(c.key))
+  // Only the fixed-delivery quote path carries `fixed.`-prefixed base clause keys, so bare/prefixed
+  // alias matching is opt-in there (other archetypes must keep exact-id matching).
+  const isBaseDisabled = (key: string): boolean => fixedPrefixAliases
+    ? disabledSet.has(key) || (key.startsWith('fixed.') && disabledSet.has(key.slice(6)))
+    : disabledSet.has(key)
+  const isCustomDisabled = (id: string): boolean => disabledSet.has(id)
+    || (fixedPrefixAliases && id.startsWith('fixed.') && disabledSet.has(id.slice(6)))
+  const clauses: DealClause[] = baseClauses.filter((c) => !isBaseDisabled(c.key))
   const customClauses = overlay?.customClauses ?? []
   for (const rule of customClauses) {
-    if (!rule || typeof rule !== 'object' || !rule.enabled || disabledSet.has(rule.id)) continue
+    if (!rule || typeof rule !== 'object' || !rule.enabled || isCustomDisabled(rule.id)) continue
     if (!evaluatePredicate(rule.when, metrics)) continue
     const nextClause: DealClause = {
       key: rule.id,
       severity: rule.severity,
       params: { label: rule.label, demand: rule.negotiationScript, customOverride: 1 },
     }
-    const existingIdx = clauses.findIndex((c) => c.key === rule.id)
-    if (existingIdx >= 0) clauses[existingIdx] = nextClause
-    else clauses.push(nextClause)
+    const existingIdx = clauses.findIndex((c) => c.key === rule.id
+      || (fixedPrefixAliases && c.key === `fixed.${rule.id}`))
+    if (existingIdx >= 0) {
+      clauses[existingIdx] = fixedPrefixAliases ? { ...nextClause, key: clauses[existingIdx].key } : nextClause
+    } else {
+      clauses.push(nextClause)
+    }
   }
   return clauses
 }
@@ -1339,8 +1351,9 @@ function evalRecurringSaas(
   // annual prepay can cover the upfront cost and still dip by M12+ (variable ops + VAT surcharge).
   const financingDays = billingFrequency === 'annual' ? 90n : 180n
   // Financing is itself paid inside the locked term, so solve peak = max(-m0Net, -multiYearEndBeforeFinancing + financing(peak)) analytically.
+  const preFinMultiYearEnd = multiYearEndBeforeFinancing - adj.totalAdjusterCost
   const { peakCashOut: baseYear1PeakOut, financing } = solveLinearFinancingFixedPoint(
-    multiYearEndBeforeFinancing < 0n ? -multiYearEndBeforeFinancing : 0n,
+    preFinMultiYearEnd < 0n ? -preFinMultiYearEnd : 0n,
     m0Net < 0n ? -m0Net : 0n,
     BigInt(base.annualCapitalRateBps),
     financingDays,
@@ -1349,7 +1362,7 @@ function evalRecurringSaas(
   const lockedProfit = lockedRev - lockedVarCost - lockedSurcharge - upfrontTotalCost - financing - adj.totalAdjusterCost
   const lockedMarginBps = marginBpsBig(lockedProfit, lockedRev)
 
-  const y1EndCum = y1EndBeforeFinancing - financing
+  const y1EndCum = y1EndBeforeFinancing - adj.totalAdjusterCost - financing
   const m6Delta = roundedDivBig(y1EndCum - m0Net, 2n)
   const m6Cum = m0Net + m6Delta
   const cashflow: CashflowMilestone[] = [
@@ -1374,7 +1387,7 @@ function evalRecurringSaas(
   }
   const year1PeakOut = adjustFinalCashflowAndPeak(
     cashflow,
-    effectiveYears >= 2 ? 0n : adj.totalAdjusterCost,
+    0n,
     lockedProfit,
     baseYear1PeakOut,
   )
@@ -1570,14 +1583,6 @@ function evalTimeMaterial(
       : 0n
     peakCashOut = firstCycleDirect + firstCycleIdle
   }
-  // A loss-making contract's final settlement can be its lowest point: solve exact fixed point analytically.
-  const baseTmProfit = revExVat - totalPayrollCash - surcharge
-  const solvedTm = solveLinearFinancingFixedPoint(
-    baseTmProfit < 0n ? -baseTmProfit : 0n,
-    peakCashOut,
-    BigInt(base.annualCapitalRateBps),
-    BigInt(billingCycleDays),
-  )
   const billingAlertDays = resolveAlertThreshold(
     overlay?.alertThresholds?.billingAlertDays,
     KERNEL_ALERT_DEFAULTS.billingAlertDays,
@@ -1590,9 +1595,18 @@ function evalTimeMaterial(
     directCostCents: directPayroll,
     bomExVatCents: directPayroll,
   })
+  // A loss-making contract's final settlement can be its lowest point: solve the fixed point on the
+  // post-adjuster profit so peakCashOut and financing stay self-consistent (same as milestone-mfg).
+  const preFinTmProfit = revExVat - totalPayrollCash - surcharge - adj.totalAdjusterCost
+  const solvedTm = solveLinearFinancingFixedPoint(
+    preFinTmProfit < 0n ? -preFinTmProfit : 0n,
+    peakCashOut,
+    BigInt(base.annualCapitalRateBps),
+    BigInt(billingCycleDays),
+  )
   const basePeakCashOut = solvedTm.peakCashOut
   const financing = solvedTm.financing
-  const netProfit = baseTmProfit - financing - adj.totalAdjusterCost
+  const netProfit = preFinTmProfit - financing
   const marginBps = marginBpsBig(netProfit, revExVat)
   const blendedRateCents = totalPersonMonthsHundredths > 0n
     ? roundedDivBig(discountedGross * 100n, totalPersonMonthsHundredths)

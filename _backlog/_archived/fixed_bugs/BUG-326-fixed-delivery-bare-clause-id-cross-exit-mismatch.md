@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-326：fixed-delivery 裸内置 clause id：deals_analyze_deal 与 deals_quote 结论相反、逐条条款重复追加
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -27,7 +27,7 @@ fixed-delivery 的 `disabledClauseIds` / `customClauses` 用**裸内置键**（�
 - 表面 / 边界：`engine/quote.ts` × `engine/quote-core.ts` × `engine/deal-economics-core.ts`（overlay clauses 匹配）/ ② 行为
 - DSH 不变量：同一事实同口径（cross-exit oracle）
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -53,3 +53,41 @@ BUG REPRODUCED: fixed-delivery analyze vs deals_quote disagree
 ## 牵出的失败类
 
 clause id 前缀归一化只在部分出口做（overlay clause-id prefix mismatch）｜处置：本轮仅建卡。
+
+## 修法
+
+quote.ts 调用 applyOverlayClauses 时传 fixedPrefixAliases=true（唯一带 fixed. 前缀 baseClause key 的路径）：disabled 的 base key 允许裸/前缀互认、custom existing 按 fixed. 前缀等价匹配并保留既有 key。其它 archetype 默认仍精确 id，不扩散前缀语义；companion 未改（仍精确匹配）。
+
+## 修复判据
+
+裸 disabled/custom id 下 analyze 与 quote 的 verdict 与 clause key 集相同；prefixed 仍一致；prefix-disabled + bare custom 的两个方向也一致；tm/saas 等其它 archetype 的 fixed.-前缀 disabled id 不生效（回归负控）。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-c1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch C1（三轮：首轮 4 P1+2 P2 → 修 → 复审 2 P1 → 修 → PASS；收尾修 1 P2 Intl trim）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/deal-economics-core.ts",
+    "tests/engine/deal-economics.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-326' tests/engine/deal-economics.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-326 新回归断言在 76fbb79 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-326' tests/engine/deal-economics.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/deal-economics.contract.test.ts"
+  },
+  "mistakeClass": "clause-id-prefix-mismatch",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时数值/校验/分支行为断言；无编译期类型或集中门禁可直接捕获"
+}
+```

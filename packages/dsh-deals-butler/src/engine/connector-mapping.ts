@@ -251,7 +251,7 @@ function formatWanComma(cents: bigint): string {
 const UNSUPPORTED_UNIT_MULTIPLIER_RE = /(?:万亿|亿|千万|百万|十万|(?:金额|价格|报价|款|费用|收入)[千百十]|(?:^|[:：.·_\s/-])[千百十](?:元)?(?:$|[:：.·_\s/-])|[千百十]元)/
 const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g
 const SCALE_TOKEN_RE = /(?:万亿|亿|千万|百万|十万|千|百|十)|^(?:k|m|b|bn|mn|thousand|million|billion)$/i
-const VALID_QUALIFIER_TOKEN_RE = /^(?:(?:人民币|RMB|CNY|¥|￥)(?:万元?|元)?|万元?|元)$/i
+const VALID_QUALIFIER_TOKEN_RE = /^(?:(?:人民币|RMB|CNY|¥|￥)(?:万元?|元)?|万元?|元|万元?人民币)$/i
 const FORBIDDEN_STAGE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const NEUTRAL_HEADER_WORDS = new Set([
   'amount', 'amt', 'deal', 'quote', 'est', 'estimated', 'total', 'value', 'price',
@@ -264,6 +264,34 @@ const FOREIGN_CURRENCY_SYMBOL_RE = /(?:R\$|S\$|HK\$|A\$|C\$|NZ\$|NT\$|US\$|\$|�
 const FOREIGN_CURRENCY_ISO_RE = /(?<![A-Za-z])(?:USD|EUR|GBP|JPY|KRW|HKD|SGD|AUD|CAD|CHF|NZD|TWD|MOP|MYR|THB|VND|IDR|PHP|INR|RUB|BRL|MXN|ZAR|AED|SAR|SEK|NOK|DKK|PLN|TRY|HUF|CZK|ILS|CLP|COP|PEN|ARS|EGP|NGN|KES|PKR|BDT|LKR|KZT|UAH|RON|BGN|HRK|ISK|QAR|KWD|BHD|OMR|JOD|MMK|KHR|LAK|BND|FJD)(?![A-Za-z])/i
 
 const FOREIGN_CURRENCY_CN_RE = /(?:美元|美金|美刀|万刀|港纸|坡币|欧元|日元|日币|英镑|港币|港元|新加坡元|新币|新元|澳元|澳币|韩元|韩币|加元|加币|新西兰元|纽币|新台币|台币|澳门元|葡币|马币|越南盾|印尼盾|泰铢|卢比|卢布|瑞士法郎|瑞郎|林吉特|巴西雷亚尔|雷亚尔|比索|兰特|迪拉姆|克朗|里拉|谢克尔|福林|兹罗提|里亚尔)/
+
+// BUG-361: instead of an ever-growing hand-written denylist, derive Chinese currency-name suffixes
+// from the runtime's own ICU data (Intl.DisplayNames) and accept only CNY wording. Falls back to
+// the explicit regex when Intl currency data is unavailable.
+const INTL_CURRENCY_SUFFIX_RE: RegExp | null = (() => {
+  try {
+    const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf
+    const DisplayNamesCtor = (Intl as unknown as { DisplayNames?: new (locales: string[], options: { type: string }) => { of(code: string): string | undefined } }).DisplayNames
+    if (typeof supported !== 'function' || typeof DisplayNamesCtor !== 'function') return null
+    const dn = new DisplayNamesCtor(['zh-CN'], { type: 'currency' })
+    const suffixes = new Set<string>()
+    for (const code of supported('currency')) {
+      if (code === 'CNY') continue
+      const name = dn.of(code)
+      if (typeof name !== 'string') continue
+      const cleaned = name.replace(/（.*）|\(.*\)/g, '').trim()
+      if (cleaned.length < 2) continue
+      for (const len of [2, 3, 4]) {
+        if (cleaned.length >= len) suffixes.add(cleaned.slice(-len))
+      }
+    }
+    for (const extra of ['立特', '荷兰盾', '德国马克', '法国法郎', '意大利里拉', '西班牙比塞塔', '葡萄牙埃斯库多', '奥地利先令', '芬兰马克', '希腊德拉克马', '爱尔兰磅', '比利时法郎', '卢森堡法郎', '马耳他里拉', '塞浦路斯镑', '斯洛伐克克朗', '斯洛文尼亚托拉尔', '爱沙尼亚克朗', '拉脱维亚拉特', '泰铢', '韩元', '新台币', '港币', '澳门元', '盾', '铢']) suffixes.add(extra)
+    const sorted = [...suffixes].filter((x) => x.length >= 2).sort((a, b) => b.length - a.length)
+    return new RegExp(sorted.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'))
+  } catch {
+    return null
+  }
+})()
 
 export type AmountHeaderKind =
   | 'empty'
@@ -337,6 +365,14 @@ export function classifyAmountHeader(header: string | null | undefined): { kind:
   if (UNSUPPORTED_UNIT_MULTIPLIER_RE.test(outer)) {
     return { kind: 'unsupported-scale' }
   }
+  // Catch any Chinese currency word not in the legacy regex denylist (澳大利亚元/加拿大元/美圆/日圆/韩圆/英磅 …):
+  // a Chinese token ending with a currency character is foreign unless it is an explicitly accepted CNY form.
+  for (const match of outer.matchAll(/[\u4e00-\u9fff]{0,8}(?:元|圆|幣|币|磅|镑|法郎|先令|第纳尔|瑞尔|基普|坚戈|德拉姆|列弗|奈拉|塔卡|苏姆|索姆|马纳特|拉里|列伊|列克|库纳|比尔|塞地|宽扎|梅蒂卡尔|索尔|瓜拉尼|玻利瓦尔|基那|瓦图|塔拉|潘加|图格里克|盾|铢)/g)) {
+    const word = match[0]
+    if (word === '元' || word === '万元' || word.includes('人民币')) continue
+    return { kind: 'foreign-currency' }
+  }
+  if (INTL_CURRENCY_SUFFIX_RE !== null && INTL_CURRENCY_SUFFIX_RE.test(outer)) return { kind: 'foreign-currency' }
   const outerWords = outer.match(/[A-Za-z]+/g) ?? []
   for (const word of outerWords) {
     const lower = word.toLowerCase()

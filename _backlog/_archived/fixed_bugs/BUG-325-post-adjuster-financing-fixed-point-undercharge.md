@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-25
 source: contract
@@ -7,7 +7,7 @@ source: contract
 
 # BUG-325：costAdjusters 把 time-material/recurring-saas 拖成亏损后 financing 仍按加减项前求解，peak 涨而融资成本不涨
 
-> 严重级别：P1｜发现：2026-12-25｜状态：排查中
+> 严重级别：P1｜发现：2026-12-25｜状态：已修
 
 ## 抓法
 
@@ -23,7 +23,7 @@ source: contract
 - 表面 / 边界：`engine/deal-economics-core.ts` 的 time-material / recurring-saas financing 求解 / ② 行为
 - DSH 不变量：同一事实同口径；资金成本 = 平均垫资额 × 年化率 × 天数 ÷ 365（DATA-CONTRACT:231）
 - 触及面：none（本轮只报不修）
-- 授权：本轮只报不修（用户 2026-12-25 直派）；卡片停在 `排查中`
+- 授权：自授权（P1/P2 修理型）；用户 2026-12-25 直派「把全部 bug 修完」
 
 ## 复现
 
@@ -47,3 +47,41 @@ BUG REPRODUCED: post-adjuster peak financing is under-charged
 ## 牵出的失败类
 
 新叠加面未把 costAdjusters 回灌 financing 不动点（adjuster not fed into financing fixed point）｜处置：本轮仅建卡。
+
+## 修法
+
+time-material 与 recurring-saas 的 financing 不动点改为以 post-adjuster 的 pre-financing loss 求解（tm: preFinTmProfit = revExVat - totalPayrollCash - surcharge - adj.totalAdjusterCost；saas: preFinMultiYearEnd = multiYearEndBeforeFinancing - adj.totalAdjusterCost），并在现金流中同步调整 y1EndCum（`y1EndBeforeFinancing - adj.totalAdjusterCost - financing`）且不再在 adjustFinalCashflowAndPeak 里二次 delta；与 milestone-mfg 同法。
+
+## 修复判据
+
+加入 5,000,000 cost adjuster 后 financing == capitalCostBig(peakCashOutCents, rate, days) 且大于 base，peak 也增大；credit adjuster（renewalLocked 的 saas）也满足 financing == capitalCost(peak) 且现金流一致；合法负控仍通过。
+
+去向：none
+
+## 修复落地（2026-12-25）
+
+审查：通过 — reviewer-batch-c1（独立只读非实现者 · interrogate 破壁验收）/ 2026-12-25 / Batch C1（三轮：首轮 4 P1+2 P2 → 修 → 复审 2 P1 → 修 → PASS；收尾修 1 P2 Intl trim）
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/deal-economics-core.ts",
+    "tests/engine/deal-economics.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test --test-name-pattern='BUG-325' tests/engine/deal-economics.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-325 新回归断言在 76fbb79 基线 worktree 复跑失败（红）"
+  },
+  "green": {
+    "command": "node --test --test-name-pattern='BUG-325' tests/engine/deal-economics.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/deal-economics.contract.test.ts"
+  },
+  "mistakeClass": "post-adjuster-financing-fixed-point",
+  "leverageLayer": "L3",
+  "whyHigherLayerFailed": "运行时数值/校验/分支行为断言；无编译期类型或集中门禁可直接捕获"
+}
+```

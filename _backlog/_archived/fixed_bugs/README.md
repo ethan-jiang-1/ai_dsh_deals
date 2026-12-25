@@ -339,3 +339,13 @@
 | [BUG-356](BUG-356-programmatic-layer2-v2-workflow-skips-validation.md) | 编程式 Layer 2 v2 workflow 注册跳过 validateMultiRoleWorkflowSpec 且不重建 v2Summary，带环也被接受 | 2026-12-25 |
 | [BUG-357](BUG-357-kernel-only-layer2-origin-builtin.md) | 只注册自定义 kernel 的 Layer 2：kernel 生效但 origin=builtin、customized=false，/deal 仍称标准口径 | 2026-12-25 |
 | [BUG-359](BUG-359-blueprint-loader-swallows-rules-warning.md) | loadArchetypeBlueprints 吞掉 loadRules 的坏 JSON warning，overlayStatus=none 静默回退默认值 | 2026-12-25 |
+| [BUG-325](BUG-325-post-adjuster-financing-fixed-point-undercharge.md) | costAdjusters 把 time-material/recurring-saas 拖成亏损后 financing 仍按加减项前求解，peak 涨而融资成本不涨 | 2026-12-25 |
+| [BUG-326](BUG-326-fixed-delivery-bare-clause-id-cross-exit-mismatch.md) | fixed-delivery 裸内置 clause id：deals_analyze_deal 与 deals_quote 结论相反、逐条条款重复追加 | 2026-12-25 |
+| [BUG-361](BUG-361-amount-header-foreign-currency-alias-still-cny.md) | classifyAmountHeader 仍把澳大利亚元/加拿大元/美圆/日圆/韩圆/英磅当人民币：unit=yuan 静默错金额 | 2026-12-25 |
+| [BUG-372](BUG-372-companion-kernel-back-to-back-terms-bug-255-replay.md) | companion 自定义 trade-epc kernel 重演 BUG-255：100% 预付仍出 trade.backToBackTerms，能接→有条件接 | 2026-12-25 |
+| [BUG-373](BUG-373-companion-kernel-ignores-custom-clause-when-predicate.md) | companion kernel 忽略 customClauses 的 when 谓词：false 条件条款照常触发，能接→有条件接 | 2026-12-25 |
+| [BUG-374](BUG-374-companion-kernel-confidence-ignores-verified.md) | companion kernel 的 confidence 只看 evidence 数组长度、不看 verified：未核验证据被标已证实 | 2026-12-25 |
+| [BUG-376](BUG-376-companion-kernel-partial-input-range-validation.md) | companion kernel 只校验 9 个字段：annualCapitalRateBps=-1000 得负融资、净利虚增，内置核会 throw | 2026-12-25 |
+| [BUG-416](BUG-416-companion-kernel-clauses-missing-params.md) | companion kernel 所有 clauses 无 params，mustNegotiateText/客户端渲染退化为「—」或裸 id | 2026-12-25 |
+| [BUG-417](BUG-417-companion-lock-rebate-uses-rate-not-raw-amount.md) | companion kernel 用 rebateRateBps>0 代替 rawRebate>0：rawRebate=0 仍发 lockRebate danger 并降级 | 2026-12-25 |
+| [BUG-380](BUG-380-home-effective-rules-not-merged-layer1-preview-verdict-flip.md) | buildHomeSnapshot.effectiveRules 未合并 fixed-delivery Layer 1：粘贴预检 950 万显示有条件接，真实 quote 是不能接 | 2026-12-25 |

@@ -312,6 +312,15 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     asOf,
     localOpportunities: Array.isArray(health?.opportunities) ? health.opportunities : [],
   })
+  // BUG-380: snapshot.effectiveRules must reflect the Layer-1 fixed-delivery threshold overlay
+  // (runQuotes already computed the merged quoteRules; reuse it instead of the raw 规则.json rules).
+  const effectiveRules = structuredClone(loadedRules.rules)
+  const firstQuoted = Array.isArray(quotes?.quotes)
+    ? (quotes.quotes[0] as { quoteRules?: Record<string, unknown> } | undefined)
+    : undefined
+  if (firstQuoted?.quoteRules && typeof firstQuoted.quoteRules === 'object' && effectiveRules?.quote) {
+    Object.assign(effectiveRules.quote as unknown as Record<string, unknown>, firstQuoted.quoteRules)
+  }
   const snapshot: any = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -319,7 +328,7 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     quarter: overview.quarter,
     dataDir: rootDir,
     demo: options.demo === true,
-    effectiveRules: loadedRules.rules,
+    effectiveRules,
     rulesOverrides: loadedRules.overrides ?? {},
     archetypes,
     freshness,

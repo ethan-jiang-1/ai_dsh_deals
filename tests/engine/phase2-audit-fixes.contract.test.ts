@@ -200,3 +200,59 @@ test('P2-9 / P2-11 / P2-13: Layer 2 quote source message, BiDi rejection, and st
     rmSync(dataDir, { recursive: true, force: true })
   }
 })
+
+test('BUG-372/373/374/376: companion kernel mirrors BUG-255 guard, evaluates clause when, requires verified evidence, validates input ranges', () => {
+  const registry = createArchetypeRegistry()
+  applyCompanion({ dealsArchetypes: registry })
+  const kernel = registry.getKernel('trade-epc')!.kernel
+  const tradeEpc = {
+    quoteAmountCents: 2_000_000_000, vatRateBps: 0, bomCostCents: 1_000_000_000, bomVatRateBps: 0,
+    logisticsAndInstallCents: 0, logisticsVatRateBps: 600, surchargeRateBps: 0, rebateRateBps: 0, rebateLocked: true,
+    customerAdvanceBps: 10000, retentionBps: 0, upstreamPrepayBps: 10000, supplierPayDays: 0, customerPayDays: 365,
+    retentionExtraDays: 0, annualCapitalRateBps: 0, floorNetMarginBps: 600, targetNetMarginBps: 1200,
+    peakCashCapCents: 500_000_000,
+  }
+  const base = { archetypeId: 'trade-epc', dealId: 'C-1', title: 't', customer: 'c', asOf: '2026-12-21', tradeEpc, unknowns: [], evidence: [] } as unknown as DealAnalyzeInput
+
+  // BUG-372: 100% advance / zero exposure must not emit backToBackTerms (same as builtin BUG-255 guard)
+  const advOut = kernel(base, {}, undefined)
+  assert.equal(advOut.clauses.some((c) => c.key === 'trade.backToBackTerms'), false)
+  const builtinAdv = evaluateDealEconomics(base)
+  assert.deepEqual(advOut.clauses.map((c) => c.key).sort(), builtinAdv.clauses.map((c) => c.key).sort())
+
+  // BUG-373: a custom clause whose `when` is false must not fire; when true it carries label/params
+  const falseRule = { id: 'test.never', label: '不应触发', severity: 'danger' as const, when: { op: 'eq', metric: 'always', value: false }, negotiationScript: 'n/a', enabled: true }
+  assert.equal(kernel(base, {}, { customClauses: [falseRule] } as never).clauses.some((c) => c.key === 'test.never'), false)
+  const trueRule = { ...falseRule, when: { op: 'eq', metric: 'always', value: true } }
+  const fired = kernel(base, {}, { customClauses: [trueRule] } as never).clauses.find((c) => c.key === 'test.never')
+  assert.ok(fired)
+  assert.equal(fired?.params?.label, '不应触发')
+
+  // BUG-416: clause params/labels mirror the builtin kernel (no more — placeholders)
+  const ex = loadLayer0ExampleDeals('trade-epc')[0].sampleDeal as DealAnalyzeInput
+  const compEx = kernel(ex, {}, undefined)
+  const builtinEx = evaluateDealEconomics(ex)
+  assert.deepEqual(
+    compEx.clauses.map((c) => ({ key: c.key, params: c.params ?? {} })),
+    builtinEx.clauses.map((c) => ({ key: c.key, params: c.params ?? {} })),
+  )
+  // BUG-417: rebateRateBps>0 with rawRebate=0 must not emit trade.lockRebate
+  const zeroRebate = { ...ex, tradeEpc: { ...ex.tradeEpc!, rebateRateBps: 400, rebateLocked: false, bomCostCents: 0, bomVatRateBps: 0 } } as unknown as DealAnalyzeInput
+  assert.equal(kernel(zeroRebate, {}, undefined).clauses.some((c) => c.key === 'trade.lockRebate'), false)
+
+  // BUG-374: unverified evidence must not be labelled 已证实
+  const unverified = { ...base, evidence: [{ evidenceId: 'e1', kind: 'document', file: 'x', locator: 'l', excerpt: 'sr', verified: false }] } as unknown as DealAnalyzeInput
+  assert.equal(kernel(unverified, {}, undefined).confidence, '推断')
+
+  // BUG-376: out-of-range inputs fail loud like the builtin kernel
+  for (const [field, value] of [
+    ['annualCapitalRateBps', -1000], ['surchargeRateBps', 9999], ['rebateRateBps', 9999],
+    ['upstreamPrepayBps', 99999], ['retentionExtraDays', -5], ['peakCashCapCents', -1], ['logisticsVatRateBps', 99999],
+  ] as const) {
+    assert.throws(
+      () => kernel({ ...base, tradeEpc: { ...tradeEpc, [field]: value } } as unknown as DealAnalyzeInput, {}, undefined),
+      new RegExp(field),
+      `companion must reject ${field}=${value}`,
+    )
+  }
+})

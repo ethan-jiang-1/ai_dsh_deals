@@ -13,7 +13,7 @@
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
 | e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 76 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 66 |
 | audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 6 |
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 2 |
 | gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 3 |
@@ -38,8 +38,6 @@
 | [BUG-322](BUG-322-studio-composite-preview-missing-child-overlays.md) | P1 | contract | 规程工作室 composite 对照试算漏传 blueprintById，忽略子单型 Layer 1 定制（预览≠落地） | 排查中 |
 | [BUG-323](BUG-323-shared-mode-archetype-studio-unreachable.md) | P1 | contract | shared 模式整个 ArchetypeHubView 不可达：默认 shellMode 下 6+1 规程工作室无入口，只读分支成死代码 | 排查中 |
 | [BUG-324](BUG-324-studio-save-inflight-edit-loss-concurrent-save.md) | P1 | contract | 规程工作室保存 in-flight 仍可编辑，响应回来静默清掉新草稿且编辑把 busy 清 false 允许并发保存 | 排查中 |
-| [BUG-325](BUG-325-post-adjuster-financing-fixed-point-undercharge.md) | P1 | contract | costAdjusters 把 time-material/recurring-saas 拖成亏损后 financing 仍按加减项前求解，peak 涨而融资成本不涨 | 排查中 |
-| [BUG-326](BUG-326-fixed-delivery-bare-clause-id-cross-exit-mismatch.md) | P1 | contract | fixed-delivery 裸内置 clause id：deals_analyze_deal 与 deals_quote 结论相反、逐条条款重复追加 | 排查中 |
 | [BUG-327](BUG-327-override-export-custom-clause-drops-enabled.md) | P2 | contract | buildArchetypeOverrideFiles 导出 customClauses 丢 enabled，导出再读回把已停用条款变启用 | 排查中 |
 | [BUG-332](BUG-332-workflow-evidence-chip-session-store-missing-id.md) | P1 | contract | workflow 证据 rememberSessionEvidence 缺 evidenceId 成空操作，证据芯片打开原文必 404 | 排查中 |
 | [BUG-333](BUG-333-workflow-max-retries-per-step-never-read.md) | P2 | contract | workflow.limits.maxRetriesPerStep 从未被 runner 读取：声明 0 次重试仍会重试 | 排查中 |
@@ -59,7 +57,6 @@
 | [BUG-355](BUG-355-readonly-boundary-docs-stale-after-charter-save.md) | P2 | audit | 多处现行文档仍称只读/唯一写动作是 deals_snapshot，未同步 V7.2 的 owner-only 规程保存写通道 | 排查中 |
 | [BUG-358](BUG-358-symlink-slug-override-history-projection-disagrees.md) | P2 | contract | 软链 slug 目录被 loader 拒但 projection overrideHistory.hasOverrides=true、store 报 false（UI 撤销必失败） | 排查中 |
 | [BUG-360](BUG-360-toolview-start-started-at-nonexistent-dsh-field.md) | P1 | contract | phase:start 关卡骨架读 DSH 不存在的 block.startedAt，startedAt 恒 null 所有 step 永不点亮 | 排查中 |
-| [BUG-361](BUG-361-amount-header-foreign-currency-alias-still-cny.md) | P1 | contract | classifyAmountHeader 仍把澳大利亚元/加拿大元/美圆/日圆/韩圆/英磅当人民币：unit=yuan 静默错金额 | 排查中 |
 | [BUG-362](BUG-362-archetype-walkthrough-tab-label-stale.md) | P2 | audit | 走查清单/ARCHITECTURE 的 Tab 名仍写 6+1 生意类型/业务规则口径，实际 locale 是「生意模型与口径」 | 排查中 |
 | [BUG-363](BUG-363-quote-rules-source-global-overlay-warning-attribution.md) | P2 | contract | runQuotes 的 rulesSource 仍用全局 overlayStatus 提 warning，trade-epc 的坏 JSON 告警串到 fixed-delivery | 排查中 |
 | [BUG-364](BUG-364-inspect-opens-trajectory-not-deals-session-desk.md) | P1 | contract | 「展开联审卷宗 →」props.inspect() 实际打开内置 trajectory 而非 deals-session-desk（DSH view 注册顺序抢占） | 排查中 |
@@ -70,15 +67,10 @@
 | [BUG-369](BUG-369-subagent-catalog-delivery-caller-semantics-inverted.md) | P2 | audit | Note/注释称 delivery:caller 不写 subagentCatalog 与 DSH rc.4 实际相反（spawn 本地仍写） | 排查中 |
 | [BUG-370](BUG-370-bundle-status-undefined-fake-connected.md) | P1 | contract | listBundles 失败后 bundleStatus 仍 undefined，资料卡「连接」内存 toggle 假造 connected 并进入本次提问来源 | 排查中 |
 | [BUG-371](BUG-371-inflight-listbundles-epoch-drops-truth-fake-connected.md) | P1 | contract | 首次 listBundles 未回前点连接：officialEpoch 让在途 truth 整包丢失，fake connected 持续到下次 sync | 排查中 |
-| [BUG-372](BUG-372-companion-kernel-back-to-back-terms-bug-255-replay.md) | P1 | contract | companion 自定义 trade-epc kernel 重演 BUG-255：100% 预付仍出 trade.backToBackTerms，能接→有条件接 | 排查中 |
-| [BUG-373](BUG-373-companion-kernel-ignores-custom-clause-when-predicate.md) | P1 | contract | companion kernel 忽略 customClauses 的 when 谓词：false 条件条款照常触发，能接→有条件接 | 排查中 |
-| [BUG-374](BUG-374-companion-kernel-confidence-ignores-verified.md) | P1 | contract | companion kernel 的 confidence 只看 evidence 数组长度、不看 verified：未核验证据被标已证实 | 排查中 |
 | [BUG-375](BUG-375-layer2-kernel-only-wired-top-level-analyze.md) | P1 | contract | Layer 2 自定义 kernel 只在 deals_analyze_deal 顶层生效，composite 子包/workflow gate/MOQ/工作室 preview 全走内置核 | 排查中 |
-| [BUG-376](BUG-376-companion-kernel-partial-input-range-validation.md) | P1 | contract | companion kernel 只校验 9 个字段：annualCapitalRateBps=-1000 得负融资、净利虚增，内置核会 throw | 排查中 |
 | [BUG-377](BUG-377-subagent-continuation-policy-loss-widens-read-scope.md) | P1 | contract | 子角色 teardown 后删 policy，DSH continuable 续接回落未登记默认分支 → allowedEvidenceScopes 失效可读整个工作区 | 排查中 |
 | [BUG-378](BUG-378-entry-gate-required-fields-coverage-hole-host-crash.md) | P1 | contract | v2 入口 Gate required-fields 不覆盖 analyze 必填字段：dry-run 判 ready，live 宿主算子抛 vatRateBps 必须是安全整数 | 排查中 |
 | [BUG-379](BUG-379-dryrun-render-drops-ask-user-questions.md) | P1 | contract | deals_audit_workflow 默认 dry-run 的 render 早退丢掉 askUserQuestions，模型看不到澄清问题 | 排查中 |
-| [BUG-380](BUG-380-home-effective-rules-not-merged-layer1-preview-verdict-flip.md) | P1 | contract | buildHomeSnapshot.effectiveRules 未合并 fixed-delivery Layer 1：粘贴预检 950 万显示有条件接，真实 quote 是不能接 | 排查中 |
 | [BUG-381](BUG-381-presentation-meta-canvas-recompute-ignores-custom-kernel.md) | P1 | contract | 顶层自定义 kernel 生效但 presentationMeta/dealsCanvas 重算走内置核：tool 能接而 meta/画布 有条件接 | 排查中 |
 | [BUG-382](BUG-382-toolview-useselections-unstable-empty-selector-loop.md) | P1 | contract | toolview 的 useSessions selector 缺失 subagentCatalog 时每次返回新 []（内联 selector）→ useSyncExternalStoreWithSelector 无限重渲染 | 排查中 |
 | [BUG-383](BUG-383-session-desk-audit-new-entry-resets-selected-anchor.md) | P2 | contract | session-desk 选中 audit 卷宗后新 audit 结果到 head 会把 selectedAnchorId 拉回 quote 页 | 排查中 |
@@ -114,8 +106,6 @@
 | [BUG-413](BUG-413-listbundles-ok-non-array-silent-unavailable.md) | P2 | contract | listBundles 返回 ok:true 但 value 非数组 → 静默 unavailable 无 rpcError | 排查中 |
 | [BUG-414](BUG-414-toggle-source-for-turn-allows-disconnected.md) | P2 | contract | toggleSourceForTurn 只拦 missing，可给 disconnected 官方源置 enabledForTurn=true | 排查中 |
 | [BUG-415](BUG-415-source-toggle-overrides-host-disabled-tools-name-collision.md) | P2 | contract | 停用 bundle 经 sourceToggleOverrides 仍 enabledForTurn=true；mapRemoteServerRows 同名行 tools 串 | 排查中 |
-| [BUG-416](BUG-416-companion-kernel-clauses-missing-params.md) | P2 | contract | companion kernel 所有 clauses 无 params，mustNegotiateText/客户端渲染退化为「—」或裸 id | 排查中 |
-| [BUG-417](BUG-417-companion-lock-rebate-uses-rate-not-raw-amount.md) | P2 | contract | companion kernel 用 rebateRateBps>0 代替 rawRebate>0：rawRebate=0 仍发 lockRebate danger 并降级 | 排查中 |
 | [BUG-418](BUG-418-companion-breakdown-keys-renamed-chinese-labels.md) | P2 | contract | companion kernel breakdown key 改名+硬编码中文 label，EN 画布显示中文且按内置 key 查表失配 | 排查中 |
 | [BUG-419](BUG-419-verify-bundle-patch-string-skips-path-check.md) | P2 | gate | verify 只在 Array.isArray 时校验 dsh.bundle.patch，而模板 package.json 是 string → patch 路径检查假绿 | 排查中 |
 | [BUG-420](BUG-420-session-desk-openview-chat-noop-missing-accepts.md) | P2 | contract | desk 的 openView('chat') 永远 no-op：DSH chat view 无 accepts 直接 return，草稿写了但不切换视图 | 排查中 |

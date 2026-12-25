@@ -8,6 +8,7 @@ import {
   applyConfirmedMappingDeterministic,
   arbitrateL0Conflict,
   autoDraftColumnMapping,
+  classifyAmountHeader,
   dryRunMappingRows,
   enforceL1FetchCaps,
   evaluateSourceFreshnessAndSwr,
@@ -315,4 +316,21 @@ test('BUG-297: enforceL1FetchCaps sorts by parsed/trimmed date so leading-whites
   ], { asOf: '2026-12-23', maxSegmentsPerDeal: 1 })
   assert.deepEqual(capped.kept.map((item) => item.id), ['new_ws'])
   assert.deepEqual(capped.dropped.map((item) => item.id), ['old'])
+})
+
+
+test('BUG-361: Chinese currency-name variants classify as foreign-currency and are never auto-mapped as CNY', () => {
+  for (const header of [
+    '金额 澳大利亚元', '金额 加拿大元', '金额 美圆', '金额 日圆', '金额 韩圆', '金额 英磅',
+    '金额 第纳尔', '金额 瑞尔', '金额 基普', '金额 坚戈', '金额 德拉姆', '金额 列弗', '金额 奈拉', '金额 先令', '金额 塔卡',
+    '金额 苏姆', '金额 索姆', '金额 马纳特', '金额 拉里', '金额 列伊', '金额 列克', '金额 库纳', '金额 比尔', '金额 塞地',
+    '金额 宽扎', '金额 梅蒂卡尔', '金额 索尔', '金额 瓜拉尼', '金额 玻利瓦尔', '金额 基那', '金额 瓦图', '金额 塔拉', '金额 潘加', '金额 法郎',
+  ]) {
+    assert.equal(classifyAmountHeader(header).kind, 'foreign-currency', `must reject ${header}`)
+    const draft = autoDraftColumnMapping(['项目编号', header, '客户名称'], { sourceId: 'fx-alias', sourceLabel: 'FX' })
+    assert.equal(draft.fields.amount.sourceColumn, null, `must not map ${header} as amount`)
+  }
+  for (const allowed of ['金额（万元）', '金额（元）', '金额（人民币元）', '金额 人民币', '金额（万元人民币）', '金额 元 整', '金额 万元 整', '金额 元 含税']) {
+    assert.notEqual(classifyAmountHeader(allowed).kind, 'foreign-currency', `must keep CNY form ${allowed}`)
+  }
 })
