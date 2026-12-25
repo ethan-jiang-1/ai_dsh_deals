@@ -30,6 +30,12 @@ Do not patch the DSH installation; it is external and read-only for this repo. I
 
 Before picking a defect, read the active bug index and look for a group: same root cause, same `牵出的失败类`, same owning mechanism or adjacent surface, and one fix plus guard can cover them. Fix the group in one change — the more cards the change can honestly carry, the better. Every card still keeps its own reproducer, root cause, criterion and `json fix-evidence`; link siblings in `## 牵出的失败类` and share one evidence set only where the criteria overlap. Split commits by `mistakeClass` and run the multi-card `interrogate` review required below. P1/P2 self-authorization and every touch-surface limit remain per card. When no defect shares the mechanism, fix it alone; never pad a batch with unrelated cards.
 
+### Review throughput: widen the wave, parallelize the read-only review
+
+A per-card `red → green → interrogate → fix → re-review` loop is the main wall-clock cost on a large backlog. When many cards remain, group them by owning surface into wide waves (e.g. 4 parallel implementation groups), run the independent read-only `interrogate` reviewers for those groups in parallel, and merge the wave once. Keep whole-file ownership disjoint between parallel implementers to avoid concurrent-edit loss; assign shared files explicitly.
+
+A reviewer round **blocks only on P0/P1**. P2 findings are written down (card/backlog note or follow-up) and do not trigger another work-review cycle in the same wave. Reserve a second round for a genuinely blocking P0/P1, and hand the reviewer only the blocking scope. Do not serialize small per-card reviews when the same surface and evidence set can carry a wider batch.
+
 ## 2. Triage
 
 Write on the card: severity, surface/boundary, DSH invariant at stake (fail-loud, model-visible ⟺ logged, registrations are effects, read-only), authorization, and the reproducible path. P0 or any fix touching the entry chain, gates/acceptance contract, docs contract, public behavior, or a recorded decision goes to `等人拍板`.
