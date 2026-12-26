@@ -18,8 +18,16 @@ import {
 } from './helpers.ts'
 import { createSandboxComponents } from './sandbox-view.ts'
 import { createDealCanvasComponents } from './deal-canvas-view.ts'
-import { createDealBoardViews } from './deal-board-view.ts'
+import { computeVisibleBoardDeals, createDealBoardViews } from './deal-board-view.ts'
+import type { DealBoardStage } from '../engine/deal-board.ts'
 import { createDealBriefDrawer } from './deal-brief-drawer.ts'
+import {
+  focusInitialInsideDialog,
+  handleStackedDialogKeyDown,
+  registerStackedDialog,
+  type DialogContainerLike,
+  type DialogFocusableLike,
+} from './dialog-focus-trap.ts'
 import { createEvidenceWorkbench } from './evidence-workbench.ts'
 import { createToolviewModule } from './toolview.ts'
 import { createCustomizationStudio } from './customization-view.ts'
@@ -815,9 +823,13 @@ window.__ModuleLoader__.load({
       const fusionState = fusion.useFusionState() || {}
       const [drawer, setDrawer] = useState(null as any)
       const [activeView, setActiveView] = useState('brief' as 'brief' | 'data' | 'rhythm')
+      const [studioInitialTab, setStudioInitialTab] = useState('lineage' as 'lineage' | 'rules')
       const [studioArchetypeId, setStudioArchetypeId] = useState(null as string | null)
       const [selectedDealId, setSelectedDealId] = useState(null as string | null)
       const [viewMode, setViewMode] = useState('list' as 'list' | 'kanban')
+      const [stageFilter, setStageFilter] = useState('all' as 'all' | DealBoardStage)
+      const [searchQuery, setSearchQuery] = useState('')
+      const [pastExpanded, setPastExpanded] = useState(false)
       const [qualifyOverrides, setQualifyOverrides] = useState({} as Record<string, Record<string, boolean>>)
       const [quickAskDraft, setQuickAskDraft] = useState('')
       const [rulesDraft, setRulesDraft] = useState(null as any)
@@ -884,32 +896,24 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         if (!drawer || typeof document === 'undefined') return undefined
-        closeRef.current?.focus?.()
-        const onKey = (event: any) => {
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            setDrawer(null)
-            return
-          }
-          if (event.key !== 'Tab' || !drawerRef.current) return
-          const focusable = drawerRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
-          if (focusable.length === 0) return
-          const first = focusable[0] as HTMLElement
-          const last = focusable[focusable.length - 1] as HTMLElement
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault()
-            last.focus()
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault()
-            first.focus()
-          }
+        const byId = lastTriggerIdRef.current ? document.getElementById(lastTriggerIdRef.current) : null
+        const restoreFocusTarget = (byId ?? lastTriggerElRef.current) as DialogFocusableLike | null
+        const entry = {
+          id: 'drawer-shell',
+          getContainer: () => drawerRef.current as DialogContainerLike | null,
+          getInitialFocus: () => closeRef.current as DialogFocusableLike | null,
+          onEscape: () => setDrawer(null),
+          restoreFocusTarget,
         }
-        document.addEventListener('keydown', onKey)
+        const handle = registerStackedDialog(entry)
+        focusInitialInsideDialog(entry)
+        const onKey = (event: KeyboardEvent) => {
+          handleStackedDialogKeyDown('drawer-shell', event)
+        }
+        document.addEventListener('keydown', onKey, true)
         return () => {
-          document.removeEventListener('keydown', onKey)
-          const byId = lastTriggerIdRef.current ? document.getElementById(lastTriggerIdRef.current) : null
-          const target = byId ?? lastTriggerElRef.current
-          if (target && typeof target.focus === 'function') target.focus()
+          document.removeEventListener('keydown', onKey, true)
+          handle.unregister()
         }
       }, [drawer])
 
@@ -943,9 +947,24 @@ window.__ModuleLoader__.load({
           onOpenConfigHub('rules', archetypeId)
           return
         }
+        setStudioInitialTab('rules')
         if (archetypeId) setStudioArchetypeId(archetypeId)
         setSelectedDealId(null)
         setActiveView('data')
+      }
+
+      const handleArchetypesUpdated = (nextArchetypes: unknown, nextSignature?: string) => {
+        const latest = fusionStore.getSnapshot()
+        const latestSnapshot = latest?.snapshot ?? data
+        if (!latestSnapshot?.ok) return
+        fusionStore.setSnapshotData({
+          ...latestSnapshot,
+          archetypes: nextArchetypes,
+          ...(typeof nextSignature === 'string' && nextSignature ? { ledgerSignature: nextSignature } : {}),
+        })
+        if (typeof fetch === 'function') {
+          void fusionStore.forceRefresh(fetch, SNAPSHOT_URL)
+        }
       }
 
       const handleSelectDeal = (dealId: string, triggerId?: string) => {
@@ -955,6 +974,12 @@ window.__ModuleLoader__.load({
         dealTriggerIdRef.current = triggerId ?? (typeof document !== 'undefined' ? (document.activeElement as HTMLElement)?.id || null : null)
         setSelectedDealId(dealId)
       }
+
+      const visibleBoardDeals = computeVisibleBoardDeals(
+        board,
+        { stageFilter, searchQuery, pastExpanded },
+        viewMode,
+      )
 
       const selectedDeal = board && selectedDealId
         ? (board.deals.find((d: { id?: string }) => d.id === selectedDealId) ?? null)
@@ -1038,11 +1063,13 @@ window.__ModuleLoader__.load({
             ready && activeView === 'data' ? h(CustomizationStudio, {
               t,
               data,
+              initialTab: studioInitialTab,
               draft: rulesDraft,
               onDraftChange: setRulesDraft,
               selectedArchetypeId: studioArchetypeId,
               onSelectArchetype: setStudioArchetypeId,
               onReturnToFrontDesk: () => setActiveView('brief'),
+              onArchetypesUpdated: handleArchetypesUpdated,
             }) : null,
             ready && activeView === 'rhythm' ? h(RhythmView, {
               t,
@@ -1071,6 +1098,12 @@ window.__ModuleLoader__.load({
                   snapshotData: data,
                   viewMode,
                   onViewModeChange: setViewMode,
+                  stageFilter,
+                  onStageFilterChange: setStageFilter,
+                  searchQuery,
+                  onSearchQueryChange: setSearchQuery,
+                  pastExpanded,
+                  onPastExpandedChange: setPastExpanded,
                   qualifyOverrides,
                   onSelectDeal: handleSelectDeal,
                   dealsSessions,
@@ -1095,10 +1128,10 @@ window.__ModuleLoader__.load({
         selectedDeal ? h(DealBriefDrawer, {
           t,
           deal: selectedDeal,
-          allDeals: board?.deals ?? [],
+          allDeals: visibleBoardDeals,
           data,
           qualifyOverrides,
-          outerDrawerOpen: Boolean(drawer),
+          outerDrawerOpen: Boolean(drawer || fusionState.routerPrompt),
           onToggleQualify: handleToggleQualify,
           onSelectDeal: (nextId: string) => setSelectedDealId(nextId),
           onClose: () => {
@@ -1134,10 +1167,21 @@ window.__ModuleLoader__.load({
         // own local fetch result.
         const fusionSnapshot = fusionStore.getSnapshot()
         const data = fusionSnapshot.snapshot ?? state.data
-        const storeError = fusionSnapshot.snapshot && fusionSnapshot.snapshotError
-          ? (typeof fusionSnapshot.snapshotError === 'string'
-            ? fusionSnapshot.snapshotError
-            : String(fusionSnapshot.snapshotError.message ?? fusionSnapshot.snapshotError.code ?? 'SNAPSHOT_FAILED'))
+        const emptyCodes = new Set(['DATA_EMPTY', 'DATA_DIR_NOT_FOUND', 'DATA_DIR_NOT_DIRECTORY'])
+        const rawErr = fusionSnapshot.snapshotError
+        const isNormalColdStartEmpty = !fusionSnapshot.snapshot
+          && rawErr !== null
+          && typeof rawErr === 'object'
+          && typeof rawErr.code === 'string'
+          && emptyCodes.has(rawErr.code)
+        const storeError = rawErr && !isNormalColdStartEmpty
+          ? (typeof rawErr === 'string'
+            ? (rawErr.trim() === '' ? null : rawErr.trim())
+            : (() => {
+              const rawMsg = String(rawErr.message ?? '').trim()
+              const rawCode = String(rawErr.code ?? '').trim()
+              return rawMsg || rawCode || 'SNAPSHOT_FAILED'
+            })())
           : null
         const error = storeError ?? (fusionSnapshot.snapshot ? null : state.error)
         const handleOpenSession = useCallback((sessionId: string) => {
@@ -1189,6 +1233,7 @@ window.__ModuleLoader__.load({
             fusionStore.removeDraft(anchorMeta.autoParkedDraftId)
           }
           if (!res.ok) setBridgeStatus(res)
+          return res
         }, [data, draftMode, dealsSessions, archivedIds])
 
         const load = useCallback(async (signal: any) => {

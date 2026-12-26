@@ -8,11 +8,13 @@
 import type {
   DealBoardCashSummary,
   DealBoardCashTimelineItem,
+  DealBoardDisambiguationTag,
   DealBoardItem,
   DealBoardProjection,
   DealBoardStage,
   DealBoardTone,
 } from '../engine/deal-board.ts'
+import { isEnglishTranslator } from './handoff-prompts.ts'
 import { formatCompactMoney, formatMoney, formatPct, safeIntOrNull } from './helpers.ts'
 
 type TranslateFn = (key: string) => string
@@ -36,12 +38,110 @@ interface UiLike {
 
 export type QualifyOverridesMap = Readonly<Record<string, Readonly<Record<string, boolean>>>>
 
+export interface BoardFilterState {
+  readonly stageFilter: 'all' | DealBoardStage
+  readonly searchQuery: string
+  readonly pastExpanded: boolean
+}
+
+export function groupAndFilterBoardDeals(
+  board: DealBoardProjection,
+  searchQuery: string,
+): {
+  readonly q: string
+  readonly byStage: Record<DealBoardStage, DealBoardItem[]>
+} {
+  const q = searchQuery.trim().toLowerCase()
+  const matchesSearch = (d: DealBoardItem): boolean => {
+    if (!q) return true
+    return d.displayName.toLowerCase().includes(q)
+      || d.name.toLowerCase().includes(q)
+      || d.customer.toLowerCase().includes(q)
+      || d.owner.toLowerCase().includes(q)
+      || d.id.toLowerCase().includes(q)
+      || (d.sourceId ? d.sourceId.toLowerCase().includes(q) : false)
+  }
+  const filteredDeals = board.deals.filter(matchesSearch)
+  return {
+    q,
+    byStage: {
+      negotiating: filteredDeals.filter((d) => d.stage === 'negotiating'),
+      active: filteredDeals.filter((d) => d.stage === 'active'),
+      exploring: filteredDeals.filter((d) => d.stage === 'exploring'),
+      past: filteredDeals.filter((d) => d.stage === 'past'),
+    },
+  }
+}
+
+export function computeVisibleBoardDeals(
+  board: DealBoardProjection | null,
+  state: BoardFilterState,
+  viewMode: 'list' | 'kanban' = 'list',
+): DealBoardItem[] {
+  if (!board) return []
+  const { q, byStage } = groupAndFilterBoardDeals(board, state.searchQuery)
+  const order: readonly DealBoardStage[] = ['negotiating', 'active', 'exploring', 'past']
+  const visibleStages = state.stageFilter === 'all' ? order : order.filter((s) => s === state.stageFilter)
+  const out: DealBoardItem[] = []
+  for (const stage of visibleStages) {
+    const isPast = stage === 'past'
+    const isOpen = viewMode === 'kanban' || !isPast || state.pastExpanded || state.stageFilter === 'past' || q !== ''
+    if (!isOpen) continue
+    out.push(...byStage[stage])
+  }
+  return out
+}
+
+export function localizeStageText(
+  deal: Pick<DealBoardItem, 'stageCode' | 'stageText'>,
+  t: TranslateFn,
+): string {
+  if (deal.stageCode && deal.stageCode !== 'opp-stage') {
+    const key = `v8.stageCode.${deal.stageCode}`
+    const translated = t(key)
+    if (translated && translated !== key) return translated
+  }
+  if (deal.stageText) {
+    const oppKey = `v8.oppStageText.${deal.stageText}`
+    const translated = t(oppKey)
+    if (translated && translated !== oppKey) return translated
+  }
+  return deal.stageText
+}
+
+export function formatLocalizedDealName(
+  item: {
+    readonly name: string
+    readonly disambiguationTag?: DealBoardDisambiguationTag
+    readonly signedMonth?: string | null
+  },
+  t: TranslateFn,
+): string {
+  if (item.disambiguationTag === 'add-on') {
+    return `${item.name}${t('v8.disambigAddOn')}`
+  }
+  if (item.disambiguationTag === 'signed-prior') {
+    const month = item.signedMonth ?? ''
+    if (month) {
+      return `${item.name}${t('v8.disambigSignedPriorPrefix')}${month}${t('v8.disambigSignedPriorSuffix')}`
+    }
+    return `${item.name} · ${t('v8.tagSignedPrior')}`
+  }
+  return item.name
+}
+
 interface DealBoardHomeProps {
   readonly t: TranslateFn
   readonly board: DealBoardProjection
   readonly snapshotData: Record<string, unknown>
   readonly viewMode?: 'list' | 'kanban'
   readonly onViewModeChange?: (mode: 'list' | 'kanban') => void
+  readonly stageFilter?: 'all' | DealBoardStage
+  readonly onStageFilterChange?: (stage: 'all' | DealBoardStage) => void
+  readonly searchQuery?: string
+  readonly onSearchQueryChange?: (query: string) => void
+  readonly pastExpanded?: boolean
+  readonly onPastExpandedChange?: (next: boolean) => void
   readonly qualifyOverrides?: QualifyOverridesMap
   readonly onSelectDeal: (dealId: string, triggerId?: string) => void
   readonly dealsSessions?: readonly unknown[]
@@ -52,9 +152,9 @@ interface DealBoardHomeProps {
 
 interface Day0ColdStartProps {
   readonly t: TranslateFn
-  readonly data?: { readonly message?: string } | null
+  readonly data?: { readonly code?: string; readonly message?: string } | null
   readonly standalone?: boolean
-  readonly onLaunchPrompt?: (prompt: string) => void
+  readonly onLaunchPrompt?: (prompt: string) => unknown
   readonly onOpenData?: () => void
   readonly onOpenConfigHub?: (tab: 'sources' | 'lineage' | 'rules' | 'advanced') => void
 }
@@ -71,6 +171,9 @@ function dealToneBadge(deal: DealBoardItem, t: TranslateFn): { readonly label: s
     return { label: t('v8.badgeNoQuote'), tone: 'neutral' }
   }
   if (deal.stage === 'active') {
+    if (deal.missingContractRecord) {
+      return { label: t('v8.pendingContract'), tone: 'warn' }
+    }
     if (typeof deal.overdueCents === 'number' && deal.overdueCents > 0) {
       return { label: `${t('v8.badgeOverdue')} ${deal.maxOverdueDays}${t('v8.daysUnit')}`, tone: 'danger' }
     }
@@ -88,9 +191,14 @@ function dealToneBadge(deal: DealBoardItem, t: TranslateFn): { readonly label: s
 }
 
 function localizedDealTitle(deal: DealBoardItem, t: TranslateFn): string {
-  if (deal.disambiguationTag === 'add-on') return `${deal.name} · ${t('v8.tagAddOn')}`
-  if (deal.disambiguationTag === 'signed-prior') return `${deal.name} · ${t('v8.tagSignedPrior')}`
-  return deal.name
+  return formatLocalizedDealName(
+    {
+      name: deal.name,
+      disambiguationTag: deal.disambiguationTag,
+      signedMonth: deal.signedDate ? deal.signedDate.slice(0, 7) : null,
+    },
+    t,
+  )
 }
 
 function localizeBool(value: string, t: TranslateFn): string {
@@ -115,9 +223,12 @@ function dealOneLineSummary(deal: DealBoardItem, t: TranslateFn): string {
       return `${quoteLabel} · ${marginText} · ${adv} / ${days}`
     }
     if (deal.missingCondition) return deal.missingCondition
-    return deal.stageText
+    return localizeStageText(deal, t)
   }
   if (deal.stage === 'active') {
+    if (deal.missingContractRecord) {
+      return t('v8.pendingContract')
+    }
     const rec = formatCompactMoney(deal.receivedCents, missing, style)
     const uns = typeof deal.unscheduledCents === 'number' && deal.unscheduledCents > 0
       ? ` · ${t('v8.barUnscheduled')} ${formatCompactMoney(deal.unscheduledCents, missing, style)}`
@@ -262,6 +373,12 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
     snapshotData,
     viewMode: controlledViewMode,
     onViewModeChange,
+    stageFilter: controlledStageFilter,
+    onStageFilterChange,
+    searchQuery: controlledSearchQuery,
+    onSearchQueryChange,
+    pastExpanded: controlledPastExpanded,
+    onPastExpandedChange,
     qualifyOverrides = {},
     onSelectDeal,
     dealsSessions = [],
@@ -271,35 +388,41 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
   }: DealBoardHomeProps) {
     const [localViewMode, setLocalViewMode] = useState<'list' | 'kanban'>('list')
     const [showTimeline, setShowTimeline] = useState(false)
-    const [stageFilter, setStageFilter] = useState<'all' | DealBoardStage>('all')
-    const [searchQuery, setSearchQuery] = useState('')
-    const [pastExpanded, setPastExpanded] = useState(false)
+    const [localStageFilter, setLocalStageFilter] = useState<'all' | DealBoardStage>('all')
+    const [localSearchQuery, setLocalSearchQuery] = useState('')
+    const [localPastExpanded, setLocalPastExpanded] = useState(false)
 
     const viewMode = controlledViewMode ?? localViewMode
     const setViewMode = (mode: 'list' | 'kanban') => {
       if (onViewModeChange) onViewModeChange(mode)
       else setLocalViewMode(mode)
     }
+    const stageFilter = controlledStageFilter ?? localStageFilter
+    const setStageFilter = (next: 'all' | DealBoardStage) => {
+      if (onStageFilterChange) onStageFilterChange(next)
+      else setLocalStageFilter(next)
+    }
+    const searchQuery = controlledSearchQuery ?? localSearchQuery
+    const setSearchQuery = (next: string) => {
+      if (onSearchQueryChange) onSearchQueryChange(next)
+      else setLocalSearchQuery(next)
+    }
+    const pastExpanded = controlledPastExpanded ?? localPastExpanded
+    const setPastExpanded = (next: boolean) => {
+      if (onPastExpandedChange) onPastExpandedChange(next)
+      else setLocalPastExpanded(next)
+    }
 
-    const q = searchQuery.trim().toLowerCase()
-    const matchesSearch = (d: DealBoardItem): boolean => {
-      if (!q) return true
-      return d.displayName.toLowerCase().includes(q)
-        || d.customer.toLowerCase().includes(q)
-        || d.owner.toLowerCase().includes(q)
-        || d.id.toLowerCase().includes(q)
-    }
-    const filteredDeals = board.deals.filter(matchesSearch)
-    const byStage: Record<DealBoardStage, DealBoardItem[]> = {
-      negotiating: filteredDeals.filter((d) => d.stage === 'negotiating'),
-      active: filteredDeals.filter((d) => d.stage === 'active'),
-      exploring: filteredDeals.filter((d) => d.stage === 'exploring'),
-      past: filteredDeals.filter((d) => d.stage === 'past'),
-    }
+    const { q, byStage } = groupAndFilterBoardDeals(board, searchQuery)
 
     const missingLabel = t('v8.walletTableMissing')
     const moneyStyle = t('v8.moneyStyle')
     const cash = board.cashSummary
+    const pendingContractCount = typeof cash.activeCount === 'number'
+      && typeof cash.activeContractCount === 'number'
+      && cash.activeCount > cash.activeContractCount
+      ? cash.activeCount - cash.activeContractCount
+      : 0
     const lead = board.calmLead
     const ReverseBadgesComp = MatterReverseBadges as ((props: Record<string, unknown>) => unknown) | undefined
 
@@ -342,7 +465,7 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             h(ReverseBadgesComp, {
               t,
               anchorId: deal.quoteId ?? deal.id,
-              anchorLabel: `${deal.displayName}（${deal.quoteId ?? deal.id}）`,
+              anchorLabel: `${localizedDealTitle(deal, t)} (${deal.quoteId ?? deal.sourceId ?? deal.id})`,
               data: snapshotData,
               sessions: dealsSessions,
               archivedIds,
@@ -405,7 +528,14 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
               onClick: () => onSelectDeal(item.dealId),
             },
               h('span', { className: 'dbt-v8-focus-dot', 'aria-hidden': true }),
-              item.label,
+              formatLocalizedDealName(
+                {
+                  name: item.name,
+                  disambiguationTag: item.disambiguationTag,
+                  signedMonth: item.signedMonth,
+                },
+                t,
+              ),
               item.kind === 'overdue' && item.amountCents !== null
                 ? ` · ${formatCompactMoney(item.amountCents, missingLabel, moneyStyle)}`
                 : item.kind === 'quote-breach'
@@ -431,6 +561,9 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
               `${t('v8.walletReceivedSub')} ${formatCompactMoney(cash.receivedCents, missingLabel, moneyStyle)}`,
               typeof cash.unscheduledCents === 'number' && cash.unscheduledCents > 0
                 ? ` · ${t('v8.walletUnscheduledPrefix')} ${formatCompactMoney(cash.unscheduledCents, missingLabel, moneyStyle)}`
+                : '',
+              pendingContractCount > 0 && typeof cash.activeContractCount === 'number'
+                ? ` · ${cash.activeContractCount} ${t('v8.activeContractsSub')} / ${pendingContractCount} ${t('v8.pendingContractsSub')}`
                 : '',
             ),
           ),
@@ -556,7 +689,7 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
                     className: 'dbt-expand-btn',
                     'data-testid': 'v8-past-toggle',
                     'aria-expanded': isOpen,
-                    onClick: () => setPastExpanded((prev) => !prev),
+                    onClick: () => setPastExpanded(!pastExpanded),
                   }, isOpen ? t('v8.pastCollapse') : t('v8.pastExpand'), h(Icon, { name: 'chevron', size: 14 }))
                   : null,
               ),
@@ -580,11 +713,31 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
     onOpenConfigHub,
   }: Day0ColdStartProps) {
     const [draft, setDraft] = useState('')
-    const submit = () => {
+    const [submitting, setSubmitting] = useState(false)
+    const isEn = isEnglishTranslator(t)
+    const displayMessage = isEn
+      ? (data?.code === 'DATA_EMPTY'
+        ? t('v8.emptyMsgDataEmpty')
+        : data?.code === 'DATA_DIR_NOT_FOUND'
+          ? t('v8.emptyMsgDirNotFound')
+          : data?.code === 'DATA_DIR_NOT_DIRECTORY'
+            ? t('v8.emptyMsgNotDir')
+            : data?.message)
+      : data?.message
+    const submit = async () => {
       const trimmed = draft.trim()
-      if (!trimmed) return
-      setDraft('')
-      onLaunchPrompt?.(trimmed)
+      if (!trimmed || !onLaunchPrompt || submitting) return
+      setSubmitting(true)
+      try {
+        const result = await onLaunchPrompt(trimmed)
+        if (result !== null && typeof result === 'object' && (result as { readonly ok?: unknown }).ok === true) {
+          setDraft('')
+        }
+      } catch {
+        // Keep the user's draft intact when launching fails or throws.
+      } finally {
+        setSubmitting(false)
+      }
     }
     const starters = [
       { id: 'quote', title: t('v8.day0Starter1Title'), prompt: t('v8.day0Starter1Prompt') },
@@ -600,7 +753,7 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
         h('h2', { className: 'dbt-v8-day0-title' }, t('v8.day0Title')),
         h('p', { className: 'dbt-v8-day0-sub' }, t('v8.day0Subtitle')),
         h('p', { className: 'dbt-v8-day0-status' }, t('emptyTitle')),
-        data?.message ? h('p', { className: 'dbt-v8-day0-msg' }, data.message) : null,
+        displayMessage ? h('p', { className: 'dbt-v8-day0-msg' }, displayMessage) : null,
         h('div', { className: 'dbt-v8-day0-composer' },
           h('textarea', {
             className: 'dbt-input dbt-v8-day0-input',
@@ -611,7 +764,7 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             onKeyDown: (ev: { key?: string; metaKey?: boolean; ctrlKey?: boolean; preventDefault?: () => void }) => {
               if (ev?.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
                 ev.preventDefault?.()
-                submit()
+                void submit()
               }
             },
           }),
@@ -619,8 +772,8 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-primary',
-              disabled: !draft.trim() || !onLaunchPrompt,
-              onClick: submit,
+              disabled: submitting || !draft.trim() || !onLaunchPrompt,
+              onClick: () => submit(),
             }, t('v8.day0Submit')),
           ),
         ),

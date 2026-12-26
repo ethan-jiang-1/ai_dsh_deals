@@ -15,11 +15,25 @@ import {
   evaluateQuoteSandbox,
   formatBpsBig,
   type QuoteCalcInput,
+  type QuoteOverlaySpec,
   type QuoteRules,
 } from '../engine/quote-core.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
+import {
+  focusInitialInsideDialog,
+  handleStackedDialogKeyDown,
+  isTopStackedDialog,
+  registerStackedDialog,
+  type DialogContainerLike,
+  type DialogFocusableLike,
+} from './dialog-focus-trap.ts'
 import { VERDICT, formatCompactMoney, formatMoney, formatPct } from './helpers.ts'
-import type { QualifyOverridesMap } from './deal-board-view.ts'
+import {
+  formatLocalizedDealName,
+  localizeStageText,
+  type QualifyOverridesMap,
+} from './deal-board-view.ts'
+import type { QuoteSandboxPrefill } from './sandbox-view.ts'
 
 type TranslateFn = (key: string) => string
 type CreateElementFn = (
@@ -46,12 +60,7 @@ export type L2Mode = 'none' | 'sandbox' | 'qualify' | 'collections'
 interface InlineReply {
   readonly question: string
   readonly answer: string
-  readonly prefill?: {
-    readonly quoteId?: string
-    readonly personDays?: string
-    readonly advancePct?: string
-    readonly fundingDays?: string
-  }
+  readonly prefill?: QuoteSandboxPrefill
 }
 
 interface QuoteRecordLike {
@@ -61,6 +70,7 @@ interface QuoteRecordLike {
   readonly floorMarginBps?: number
   readonly targetMarginBps?: number
   readonly quoteRules?: Partial<QuoteRules>
+  readonly blueprintOverlay?: QuoteOverlaySpec
   readonly inputs?: Partial<QuoteCalcInput>
   readonly historyDeviation?: unknown
 }
@@ -266,6 +276,7 @@ export function createDealBriefDrawer(
 ) {
   const { h, Badge, Icon } = ui
   const { useEffect, useState } = React
+  const useRef = React.useRef ?? (<T,>(init: T) => ({ current: init }))
   const QuoteSandboxComp = deps.QuoteSandboxPanel as (props: Record<string, unknown>) => unknown
 
   function DealBriefDrawer({
@@ -286,8 +297,12 @@ export function createDealBriefDrawer(
     const [l2Mode, setL2Mode] = useState<L2Mode>(initialL2Mode)
     const [askDraft, setAskDraft] = useState('')
     const [replies, setReplies] = useState<readonly InlineReply[]>([])
-    const [prefill, setPrefill] = useState<InlineReply['prefill'] | null>(null)
+    const [prefill, setPrefill] = useState<QuoteSandboxPrefill | null>(null)
     const [outlineCopied, setOutlineCopied] = useState(false)
+    const drawerRef = useRef<DialogContainerLike | null>(null)
+    const closeBtnRef = useRef<DialogFocusableLike | null>(null)
+    const onCloseRef = useRef(onClose)
+    onCloseRef.current = onClose
 
     const dealIndex = allDeals.findIndex((d) => d.id === deal.id)
     const prevDeal = dealIndex > 0 ? allDeals[dealIndex - 1] : null
@@ -302,16 +317,35 @@ export function createDealBriefDrawer(
     }, [deal.id, initialL2Mode])
 
     useEffect(() => {
+      if (typeof document === 'undefined') return undefined
+      const restoreFocusTarget = (document.activeElement as DialogFocusableLike | null) ?? null
+      const entry = {
+        id: 'v8-deal-drawer',
+        getContainer: () => drawerRef.current,
+        getInitialFocus: () => closeBtnRef.current,
+        onEscape: () => onCloseRef.current(),
+        restoreFocusTarget,
+      }
+      const handle = registerStackedDialog(entry)
+      focusInitialInsideDialog(entry)
+      const onTrapKey = (ev: KeyboardEvent) => {
+        handleStackedDialogKeyDown('v8-deal-drawer', ev)
+      }
+      document.addEventListener('keydown', onTrapKey, true)
+      return () => {
+        document.removeEventListener('keydown', onTrapKey, true)
+        handle.unregister()
+      }
+    }, [])
+
+    useEffect(() => {
       if (typeof document === 'undefined' || outerDrawerOpen) return undefined
-      const onKey = (ev: KeyboardEvent) => {
+      const onArrowKey = (ev: KeyboardEvent) => {
+        if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return
+        if (!isTopStackedDialog('v8-deal-drawer')) return
         const target = ev.target as HTMLElement | null
         const tag = target?.tagName?.toLowerCase() ?? ''
         const inField = tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable)
-        if (ev.key === 'Escape') {
-          ev.preventDefault()
-          onClose()
-          return
-        }
         if (inField) return
         if (ev.key === 'ArrowLeft' && prevDeal) {
           ev.preventDefault()
@@ -321,9 +355,9 @@ export function createDealBriefDrawer(
           onSelectDeal(nextDeal.id)
         }
       }
-      document.addEventListener('keydown', onKey)
-      return () => document.removeEventListener('keydown', onKey)
-    }, [outerDrawerOpen, prevDeal?.id, nextDeal?.id, onClose, onSelectDeal])
+      document.addEventListener('keydown', onArrowKey)
+      return () => document.removeEventListener('keydown', onArrowKey)
+    }, [outerDrawerOpen, prevDeal?.id, nextDeal?.id, onSelectDeal])
 
     const formalQuote = deal.quoteId
       ? (data.quotes?.quotes ?? []).find((q) => q.quoteId === deal.quoteId) ?? null
@@ -367,7 +401,7 @@ export function createDealBriefDrawer(
         setReplies((prev) => [...prev, { question, answer: t('v8.inlineAskNoFormalQuote') }])
         return
       }
-      const evalRes = evaluateQuoteSandbox(fullInput, patch, calcRules, null)
+      const evalRes = evaluateQuoteSandbox(fullInput, patch, calcRules, null, formalQuote?.blueprintOverlay)
       const marginText = formatBpsBig(evalRes.sim.costs.grossMarginBps)
       const verdictText = localizeVerdict(evalRes.sim.verdict, t)
       setReplies((prev) => [...prev, {
@@ -382,30 +416,42 @@ export function createDealBriefDrawer(
       }])
     }
 
+    const isEn = t('v8.moneyStyle') === 'en'
+    const displayId = deal.sourceId ?? deal.id
+    const anchorDisplayId = deal.quoteId ?? displayId
+    const localizedTitle = formatLocalizedDealName(
+      {
+        name: deal.name,
+        disambiguationTag: deal.disambiguationTag,
+        signedMonth: deal.signedDate ? deal.signedDate.slice(0, 7) : null,
+      },
+      t,
+    )
+    const localizedStage = localizeStageText(deal, t)
+
     const submitFreeAsk = () => {
       const trimmed = askDraft.trim()
       if (!trimmed || !onLaunchPrompt) return
       setAskDraft('')
       onLaunchPrompt(
-        `${deal.name}（${deal.quoteId ?? deal.id}）：${trimmed}`,
+        isEn ? `${deal.name} (${anchorDisplayId}): ${trimmed}` : `${deal.name}（${anchorDisplayId}）：${trimmed}`,
         {
           anchorId: deal.quoteId ?? deal.id,
-          anchorLabel: `${deal.name}（${deal.quoteId ?? deal.id}）`,
+          anchorLabel: `${localizedTitle} (${anchorDisplayId})`,
           autoParkedText: trimmed,
         },
       )
     }
 
-    const isEn = t('v8.moneyStyle') === 'en'
     const handleRunWorkflow = () => {
       if (!onLaunchPrompt) return
       const wfHint = deal.primaryWorkflowId ? ` (${deal.primaryWorkflowId})` : ''
       const prompt = isEn
-        ? `Please run deals_audit_workflow${wfHint} for "${deal.name}" (ID: ${deal.quoteId ?? deal.id}, archetype: ${deal.archetypeId}) in read-only mode, showing gate-by-gate findings and verified evidence.`
-        : `请针对「${deal.name}」（ID: ${deal.quoteId ?? deal.id}，类型: ${deal.archetypeId}）调用 deals_audit_workflow${wfHint} 按本类生意流程执行完整只读多角色核查，展示逐关核验结论与依据。`
+        ? `Please run deals_audit_workflow${wfHint} for "${deal.name}" (ID: ${anchorDisplayId}, archetype: ${deal.archetypeId}) in read-only mode, showing gate-by-gate findings and verified evidence.`
+        : `请针对「${deal.name}」（ID: ${anchorDisplayId}，类型: ${deal.archetypeId}）调用 deals_audit_workflow${wfHint} 按本类生意流程执行完整只读多角色核查，展示逐关核验结论与依据。`
       onLaunchPrompt(prompt, {
         anchorId: deal.quoteId ?? deal.id,
-        anchorLabel: `${deal.name}（${deal.quoteId ?? deal.id}）`,
+        anchorLabel: `${localizedTitle} (${anchorDisplayId})`,
       })
     }
 
@@ -414,7 +460,7 @@ export function createDealBriefDrawer(
     const headline = deal.quoteSummary?.verdictReason
       || (typeof deal.overdueCents === 'number' && deal.overdueCents > 0
         ? `${t('v8.badgeOverdue')} ${formatCompactMoney(deal.overdueCents, missing, moneyStyle)} (${deal.maxOverdueDays}${t('v8.daysUnit')})`
-        : deal.missingCondition || deal.stageText)
+        : deal.missingCondition || localizedStage)
 
     const factItems: { readonly label: string; readonly main: string; readonly sub?: string }[] = []
     if (deal.stage === 'past' && deal.pastMeta) {
@@ -437,7 +483,7 @@ export function createDealBriefDrawer(
         main: formatCompactMoney(primaryAmt, missing, moneyStyle),
         sub: [
           hasDistinctQuote ? `${t('v8.quotePrefix')} ${formatCompactMoney(deal.quoteAmountCents, missing, moneyStyle)}` : '',
-          deal.stageText,
+          localizedStage,
           deal.expectedDate ?? deal.signedDate ?? '',
           deal.owner,
         ].filter(Boolean).join(' · ') || undefined,
@@ -445,7 +491,9 @@ export function createDealBriefDrawer(
       if (deal.stage === 'active') {
         factItems.push({
           label: t('v8.drawerFactCash'),
-          main: `${t('v8.walletReceivedSub')} ${formatCompactMoney(deal.receivedCents, missing, moneyStyle)}`,
+          main: deal.missingContractRecord
+            ? t('v8.pendingContract')
+            : `${t('v8.walletReceivedSub')} ${formatCompactMoney(deal.receivedCents, missing, moneyStyle)}`,
           sub: typeof deal.unscheduledCents === 'number' && deal.unscheduledCents > 0
             ? `${t('v8.walletUnscheduledPrefix')} ${formatCompactMoney(deal.unscheduledCents, missing, moneyStyle)}`
             : undefined,
@@ -485,19 +533,21 @@ export function createDealBriefDrawer(
 
     return h('div', { className: 'dbt-v8-drawer-backdrop', onClick: (ev: { target?: unknown; currentTarget?: unknown }) => { if (ev.target === ev.currentTarget) onClose() } },
       h('aside', {
+        ref: drawerRef,
         className: 'dbt-v8-drawer',
         role: 'dialog',
         'aria-modal': 'true',
-        'aria-label': deal.name,
+        'aria-label': localizedTitle,
+        tabIndex: -1,
         'data-testid': 'v8-deal-drawer',
       },
         h('header', { className: 'dbt-v8-drawer-head' },
           h('div', { className: 'dbt-v8-drawer-title-wrap' },
             h('div', { className: 'dbt-v8-drawer-kicker' },
-              h('span', null, deal.customer || deal.id),
+              h('span', null, deal.customer || displayId),
               h('span', { className: 'dbt-v8-arch-pill' }, archName),
             ),
-            h('h2', { className: 'dbt-v8-drawer-title' }, deal.name),
+            h('h2', { className: 'dbt-v8-drawer-title' }, localizedTitle),
           ),
           h('div', { className: 'dbt-v8-drawer-nav' },
             h('button', {
@@ -515,6 +565,7 @@ export function createDealBriefDrawer(
               onClick: () => { if (nextDeal) onSelectDeal(nextDeal.id) },
             }, t('v8.drawerNext')),
             h('button', {
+              ref: closeBtnRef,
               type: 'button',
               className: 'dbt-btn dbt-btn-ghost',
               'data-testid': 'v8-deal-drawer-close',
@@ -682,7 +733,7 @@ export function createDealBriefDrawer(
                     type: 'button',
                     className: 'dbt-btn',
                     onClick: () => {
-                      const text = `${deal.name} (${deal.id})\n${t('v8.collectionsOutlineBody')}`
+                      const text = `${deal.name} (${displayId})\n${t('v8.collectionsOutlineBody')}`
                       if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
                         void navigator.clipboard.writeText(text).then(() => setOutlineCopied(true)).catch(() => setOutlineCopied(false))
                       } else {
@@ -769,12 +820,12 @@ export function createDealBriefDrawer(
                   'data-testid': 'v8-open-evidence-btn',
                   onClick: () => onOpenEvidence({
                     kicker: t('evidence'),
-                    title: deal.name,
-                    sub: `${deal.id} · ${deal.customer}`,
+                    title: localizedTitle,
+                    sub: `${displayId} · ${deal.customer}`,
                     triggerId: `dbt-v8-ev-trigger-${deal.id}`,
                     focusEvidenceId: deal.evidences[0]?.evidenceId ?? null,
                     groups: [{
-                      label: deal.name,
+                      label: localizedTitle,
                       evidence: deal.evidences,
                     }],
                   }),

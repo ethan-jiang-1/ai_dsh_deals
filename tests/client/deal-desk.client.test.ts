@@ -220,7 +220,7 @@ test('V8.2 EN UI chrome leaks zero Chinese across L0, Kanban, Day 0, and DealBri
 
   const day0En = render(React.createElement(Day0ColdStart, {
     t: tEn,
-    data: { ok: false, code: 'DATA_EMPTY', message: 'No business data found.' },
+    data: { ok: false, code: 'DATA_EMPTY', message: '没有找到可读的生意数据；把包含 销售/ 表格的「生意管家」文件夹放到数据目录。' },
     onLaunchPrompt: () => {},
     onOpenData: () => {},
     onOpenConfigHub: () => {},
@@ -228,16 +228,15 @@ test('V8.2 EN UI chrome leaks zero Chinese across L0, Kanban, Day 0, and DealBri
   assert.doesNotMatch(day0En, /[\u4e00-\u9fff]/, `Day0ColdStart EN leaked Chinese: ${day0En}`)
 
   const data = await demoSnap(true)
-  // Replace dynamic Chinese deal names/texts with English placeholders to verify pure UI chrome
+  // Replace dynamic Chinese deal entity names with English placeholders while keeping
+  // engine chrome fields (displayName suffix, urgentFocus.label, non-opp stageText) intact.
   const enDealBoard = {
     ...data.dealBoard,
     deals: data.dealBoard.deals.map((d: Record<string, unknown>) => ({
       ...d,
       name: `Deal ${String(d.id)}`,
-      displayName: `Deal ${String(d.id)}`,
       customer: 'Acme Corp',
       owner: 'Alex',
-      stageText: 'Negotiation',
       missingCondition: '',
       decisionMakerSeen: '未知',
       budgetSeen: '否',
@@ -252,7 +251,7 @@ test('V8.2 EN UI chrome leaks zero Chinese across L0, Kanban, Day 0, and DealBri
     cashTimeline: data.dealBoard.cashTimeline.map((item: Record<string, unknown>) => ({ ...item, customer: 'Acme Corp' })),
     calmLead: {
       ...data.dealBoard.calmLead,
-      urgentFocus: data.dealBoard.calmLead.urgentFocus.map((f: Record<string, unknown>) => ({ ...f, label: `Deal ${String(f.dealId)}` })),
+      urgentFocus: data.dealBoard.calmLead.urgentFocus.map((f: Record<string, unknown>) => ({ ...f, name: `Deal ${String(f.dealId)}` })),
     },
   }
   const enData = { ...data, dealBoard: enDealBoard }

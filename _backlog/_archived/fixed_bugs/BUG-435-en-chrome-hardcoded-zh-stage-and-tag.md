@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-26
 source: e2e
@@ -7,7 +7,9 @@ source: e2e
 
 # BUG-435：英文界面下 V8 DealBoardHome 定心总调与 DealBriefDrawer 泄露硬编码中文状态与消歧后缀
 
-> 严重级别：P2｜发现：2026-12-26｜状态：排查中
+> 严重级别：P2｜发现：2026-12-26｜状态：已修
+
+去向：none — 收口英文界面结构化枚举与阶段文案本地化契约。
 
 ## 抓法
 
@@ -35,11 +37,54 @@ US-V8-01 英文检查步骤与 EN DealBriefDrawer SSR 探针联合复现
 
 已证：`packages/dsh-deals-butler/src/engine/deal-board.ts` 硬编码中文 `stageText`（`回款超期`/`未排回款`/`已签待回款`/`已结案`/`方案报价`）并在 `calmLead.urgentFocus[].label` 直接塞入含中文的 `displayName`；`deal-brief-drawer.ts`（约第 442 行）和 `deal-board-view.ts`（约第 403 行）直接渲染原始字段未做枚举/标签国际化映射。
 
-## 牵出的失败类
+## 根因
 
+同上（已证）。
+
+## 修法
+
+在 `locales.ts` 补齐 `v8.stageCode.*`、`v8.oppStageText.*` 与 `v8.disambig*`；`deal-board-view.ts` 与 `deal-brief-drawer.ts` 全部经 `localizeStageText` 与结构化字段本地化渲染，移除测试对 `stageText` 的 mock 遮蔽。
+
+授权：用户 2026-12-26 /goal 授权（Wave 2 W2-A）
+
+## 牵出的失败类
 同机制第 1 次｜mistakeClass: en-chrome-hardcoded-zh-leak｜处置：建议类修（引擎导出结构化枚举/标签如 `stageCode` 与 `disambiguationTag`，由客户端通过 `locales.ts` 渲染；同步在 `deal-desk.client.test.ts` 中不要用 mock 替换掉 `urgentFocus[].label` 而绕过真数据校验）。
 
 ## 修复判据
 
 1. EN 模式下 `DealBriefDrawer`（`HT-2026-047` 等）状态副行不再出现 `回款超期` / `未排回款` / `已签待回款` / `已结案` / `方案报价`；
 2. EN 模式下 `calmLead.urgentFocus` 药丸不再出现 `（新中标增补）` / `（YYYY-MM 签约）` 等硬编码中文后缀。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W2-A/2026-12-26/Round 2（0 P0/P1 残留）
+
+- 变更：在 `locales.ts` 补齐 `v8.stageCode.*`、`v8.oppStageText.*` 与 `v8.disambig*`；`deal-board-view.ts` 与 `deal-brief-drawer.ts` 全部经 `localizeStageText` 与结构化字段本地化渲染，移除测试对 `stageText` 的 mock 遮蔽。
+- 未验证边界：真实远端企业账本自定义中文阶段名仍按用户业务数据原样展示；隔离浏览器 US-V8-01 已实跑 PASS。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/locales.ts",
+    "packages/dsh-deals-butler/src/client/deal-board-view.ts",
+    "packages/dsh-deals-butler/src/client/deal-brief-drawer.ts",
+    "tests/client/deal-desk.client.test.ts",
+    "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 1,
+    "output": "BUG-435: DealBoardHome EN leaked zh chrome: bt-v8-card-summary\">方案报价</p>"
+  },
+  "green": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  },
+  "mistakeClass": "en-chrome-hardcoded-zh-leak",
+  "leverageLayer": "L1",
+  "premiseFalsified": "原前提假设引擎中文 label/stageText 可直接透传至 UI 且 mock 测试足以覆盖英文态，实测 EN 模式泄露硬编码中文状态与消歧标签，已改为结构化枚举经 locales.ts 渲染并解除测试遮蔽。"
+}
+```

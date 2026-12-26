@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-26
 source: e2e
@@ -7,7 +7,9 @@ source: e2e
 
 # BUG-425：筛选或搜索后在 V8 L1 抽屉连翻单子会越界进入已过滤项与折叠的过去已结
 
-> 严重级别：P1｜发现：2026-12-26｜状态：排查中
+> 严重级别：P1｜发现：2026-12-26｜状态：已修
+
+去向：none — 恢复抽屉上下翻单与首页可见列表一致的交互契约。
 
 ## 抓法
 
@@ -35,8 +37,17 @@ US-V8-02 真实页面 E2E（open-deal-and-filter-flip 步骤）与 --replay 复�
 
 已证：`packages/dsh-deals-butler/src/client/index.ts` 的 `HomeView`（约第 1066 行）向 `DealBriefDrawer` 固定传入未经筛选/搜索/折叠过滤的 `allDeals: board?.deals ?? []`，而非 `DealBoardHome` 当前展示的可见列表。
 
-## 牵出的失败类
+## 根因
 
+同上（已证）。
+
+## 修法
+
+将过滤/搜索/未折叠状态后的可见订单顺序 `computeVisibleBoardDeals` 提升到 `HomeView` 单一真源并同时供给 `DealBoardHome` 与 `DealBriefDrawer`；抽屉翻单严格受限于当前可见列表。
+
+授权：用户 2026-12-26 /goal 授权（Wave 2 W2-A）
+
+## 牵出的失败类
 同机制第 1 次｜mistakeClass: drawer-navigation-scope-leak｜处置：建议类修（将过滤后的可见列表顺序作为单一导航真源由 `HomeView` 或受控选择器共享给 `DealBoardHome` 与 `DealBriefDrawer`）。
 
 ## 修复判据
@@ -44,3 +55,35 @@ US-V8-02 真实页面 E2E（open-deal-and-filter-flip 步骤）与 --replay 复�
 1. 筛选「在谈待拍板 (5)」后连翻到第 5 单时「下一单」按钮变为禁用，不进入其他阶段；
 2. 搜索关键字仅命中 2 单时连翻只在 2 单内循环/停在边界；
 3. 「过去已结」默认折叠且未筛选 `past` 时，不越界翻入折叠项（从时间线/搜索直达除外）。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W2-A/2026-12-26/Round 2（0 P0/P1 残留）
+
+- 变更：将过滤/搜索/未折叠状态后的可见订单顺序 `computeVisibleBoardDeals` 提升到 `HomeView` 单一真源并同时供给 `DealBoardHome` 与 `DealBriefDrawer`；抽屉翻单严格受限于当前可见列表。
+- 未验证边界：真实企业百单以上长列表滚动手感未做人工签收；隔离浏览器 US-V8-02 已实跑 PASS。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/deal-board-view.ts",
+    "packages/dsh-deals-butler/src/client/deal-brief-drawer.ts",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 1,
+    "output": "boardEl.props.onStageFilterChange undefined; drawer flip leaked filtered/collapsed deals"
+  },
+  "green": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  },
+  "mistakeClass": "drawer-navigation-scope-leak",
+  "leverageLayer": "L1"
+}
+```

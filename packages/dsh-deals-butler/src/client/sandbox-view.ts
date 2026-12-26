@@ -18,6 +18,23 @@ import {
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
 import { computeCostBreakdownBars, computeSandboxPresets, normalizeQuoteCalcInput } from './cockpit-seams.ts'
 import { VERDICT, formatPct, rulerLayout } from './helpers.ts'
+import { buildSandboxDraftPrompt, isEnglishTranslator, type SandboxDraftChange } from './handoff-prompts.ts'
+
+export const SANDBOX_PREFILL_FIELDS = [
+  'quoteWan',
+  'personDays',
+  'warrantyYears',
+  'fundingDays',
+  'advancePct',
+] as const
+
+export type SandboxPrefillField = (typeof SANDBOX_PREFILL_FIELDS)[number]
+
+export type QuoteSandboxPrefill = {
+  readonly quoteId?: string
+} & {
+  readonly [K in SandboxPrefillField]?: string
+}
 
 function formatWanDraft(raw: unknown): string {
   if (typeof raw !== 'number' || !Number.isSafeInteger(raw)) return ''
@@ -206,13 +223,17 @@ export function createSandboxComponents(React: any, ui: any) {
 
     useEffect(() => {
       if (!prefillParams || (prefillParams.quoteId && prefillParams.quoteId !== quote?.quoteId)) return
-      setDraft((prev: any) => ({
-        ...prev,
-        ...(prefillParams.quoteWan ? { quoteWan: String(prefillParams.quoteWan) } : {}),
-        ...(prefillParams.warrantyYears ? { warrantyYears: String(prefillParams.warrantyYears) } : {}),
-        ...(prefillParams.fundingDays ? { fundingDays: String(prefillParams.fundingDays) } : {}),
-        ...(prefillParams.advancePct ? { advancePct: String(prefillParams.advancePct) } : {}),
-      }))
+      const prefill = prefillParams as QuoteSandboxPrefill
+      const patch: Partial<Record<SandboxPrefillField, string>> = {}
+      for (const field of SANDBOX_PREFILL_FIELDS) {
+        const value = prefill[field]
+        if (value !== undefined && value !== null && String(value) !== '') {
+          patch[field] = String(value)
+        }
+      }
+      if (Object.keys(patch).length > 0) {
+        setDraft((prev: Record<string, string>) => ({ ...prev, ...patch }))
+      }
       if (typeof onPrefillConsumed === 'function') onPrefillConsumed()
     }, [prefillParams, quote?.quoteId])
 
@@ -653,31 +674,40 @@ export function createSandboxComponents(React: any, ui: any) {
             'data-testid': 'sandbox-insert-draft-btn',
             disabled: isDirty,
             onClick: () => {
-              const title = `${quote.customer || quote.project || quote.quoteId}（${quote.quoteId}）`
+              const isEn = isEnglishTranslator(t)
+              const entity = String(quote.customer || quote.project || quote.quoteId)
+              const title = isEn ? `${entity} (${quote.quoteId})` : `${entity}（${quote.quoteId}）`
               const baseIn = evalResult.base.input
               const simIn = evalResult.sim.input
-              const changes: string[] = []
+              const changes: SandboxDraftChange[] = []
               if (simIn.quoteAmountCents !== baseIn.quoteAmountCents) {
-                changes.push(`含税价 ${formatCentsBig(baseIn.quoteAmountCents, true)} → ${formatCentsBig(simIn.quoteAmountCents, true)}`)
+                changes.push({ kind: 'amount', from: formatCentsBig(baseIn.quoteAmountCents, true), to: formatCentsBig(simIn.quoteAmountCents, true) })
               }
               if (simIn.personDaysHundredths !== baseIn.personDaysHundredths) {
-                changes.push(`人天 ${formatPersonDays(baseIn.personDaysHundredths)} → ${formatPersonDays(simIn.personDaysHundredths)}`)
+                changes.push({ kind: 'personDays', from: formatPersonDays(baseIn.personDaysHundredths), to: formatPersonDays(simIn.personDaysHundredths) })
               }
               if (simIn.advanceRatioBps !== baseIn.advanceRatioBps) {
-                changes.push(`首付 ${formatBpsBig(BigInt(baseIn.advanceRatioBps))} → ${formatBpsBig(BigInt(simIn.advanceRatioBps))}`)
+                changes.push({ kind: 'advance', from: formatBpsBig(BigInt(baseIn.advanceRatioBps)), to: formatBpsBig(BigInt(simIn.advanceRatioBps)) })
               }
               if (simIn.warrantyYears !== baseIn.warrantyYears) {
-                changes.push(`质保 ${baseIn.warrantyYears} 年 → ${simIn.warrantyYears} 年`)
+                changes.push({ kind: 'warranty', from: String(baseIn.warrantyYears), to: String(simIn.warrantyYears) })
               }
               if (simIn.fundingDays !== baseIn.fundingDays) {
-                changes.push(`垫资 ${baseIn.fundingDays} 天 → ${simIn.fundingDays} 天`)
+                changes.push({ kind: 'funding', from: String(baseIn.fundingDays), to: String(simIn.fundingDays) })
               }
-              onInsertDraft([
-                `${title} 试算结果（只读模拟，未改原报价）：`,
-                `- 推演含税价：${formatCentsBig(simIn.quoteAmountCents, true)}，人天 ${formatPersonDays(simIn.personDaysHundredths)}，首付 ${formatBpsBig(BigInt(simIn.advanceRatioBps))}，质保 ${simIn.warrantyYears} 年，垫资 ${simIn.fundingDays} 天`,
-                ...(changes.length > 0 ? [`- 较原报价调整：${changes.join('，')}`] : []),
-                `- 真实毛利：${formatBpsBig(evalResult.sim.costs.grossMarginBps)}（${evalResult.sim.verdict}），请给出谈判建议与原文依据。`,
-              ].join('\n'))
+              const verdictEntry = VERDICT[evalResult.sim.verdict]
+              const verdictText = verdictEntry ? t(verdictEntry.key) : String(evalResult.sim.verdict)
+              onInsertDraft(buildSandboxDraftPrompt(t, {
+                title,
+                quoteAmountText: formatCentsBig(simIn.quoteAmountCents, true),
+                personDaysText: formatPersonDays(simIn.personDaysHundredths),
+                advanceText: formatBpsBig(BigInt(simIn.advanceRatioBps)),
+                warrantyYears: simIn.warrantyYears,
+                fundingDays: simIn.fundingDays,
+                trueMarginText: formatBpsBig(evalResult.sim.costs.grossMarginBps),
+                verdictText,
+                changes,
+              }))
             },
           }, t('sandboxInsertDraft')),
         ) : null,

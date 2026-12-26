@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-26
 source: contract
@@ -7,7 +7,9 @@ source: contract
 
 # BUG-454：冷启动空表态下侧栏账本 forceRefresh 报错被 Home 的 storeError 条件静默吞掉
 
-> 严重级别：P2｜发现：2026-12-26｜状态：排查中
+> 严重级别：P2｜发现：2026-12-26｜状态：已修
+
+去向：none — 恢复冷启动 forceRefresh 失败可见性且不破坏正常空表冷启动。
 
 ## 抓法
 
@@ -34,8 +36,17 @@ source: contract
 
 无论当前是否已有旧快照，只要侧栏发起的 `forceRefresh` 失败且并非 `DATA_EMPTY` 正常空表状态，首页都应呈现错误提示与重试入口。
 
-## 牵出的失败类
+## 根因
 
+`packages/dsh-deals-butler/src/client/index.ts` 在冷启动空表态下过滤 `storeError` 时漏掉了 `DATA_EMPTY` 期间后续 `forceRefresh` 返回的 HTTP 500 错误，且当 `message` 为空字符串 `""` 时未回退到 `code` 或 `"SNAPSHOT_FAILED"`。
+
+## 修法
+
+修正 `index.ts` `storeError` 判定为 `rawMsg || rawCode || "SNAPSHOT_FAILED"` 并显式透出冷启动刷新错误，同时保留正常 `DATA_EMPTY` 冷启动体验。
+
+授权：用户 2026-12-26 /goal 授权（Wave 2 W2-A）
+
+## 牵出的失败类
 mistakeClass: coldstart-error-swallow
 
 `storeError` 的前置守卫 `fusionSnapshot.snapshot &&` 把冷启动空表态排除在了全局 store 错误传播之外。
@@ -49,3 +60,33 @@ mistakeClass: coldstart-error-swallow
 
 1. 冷启动态下 `fusionSnapshot.snapshotError` 为非空网络/HTTP 错误时，`Home` 正确显示 `ErrorState` 或 stale 错误条。
 2. 补冷启动 `forceRefresh` 失败的单测。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W2-A/2026-12-26/Round 2（0 P0/P1 残留）
+
+- 变更：修正 `index.ts` `storeError` 判定为 `rawMsg || rawCode || "SNAPSHOT_FAILED"` 并显式透出冷启动刷新错误，同时保留正常 `DATA_EMPTY` 冷启动体验。
+- 未验证边界：真实网络断连恢复后的反复刷新未做真人走查；单测覆盖 HTTP 500 与空 message 回退。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 1,
+    "output": "BUG-454: empty message must fall back to error code (null !== 'HTTP_500')"
+  },
+  "green": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  },
+  "mistakeClass": "coldstart-error-swallow",
+  "leverageLayer": "L1"
+}
+```

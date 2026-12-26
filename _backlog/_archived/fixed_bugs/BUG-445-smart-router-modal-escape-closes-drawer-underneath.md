@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-26
 source: e2e
@@ -7,7 +7,9 @@ source: e2e
 
 # BUG-445：SmartRouterModal 缺 Escape 与焦点陷阱，叠在 DealBriefDrawer 上按 Escape 误关底层抽屉并卡死弹窗
 
-> 严重级别：P1｜发现：2026-12-26｜状态：排查中
+> 严重级别：P1｜发现：2026-12-26｜状态：已修
+
+去向：none — 复用统一 LIFO 弹层栈实现多层弹窗 Escape 隔离。
 
 ## 抓法
 
@@ -33,8 +35,17 @@ source: e2e
 
 叠层弹窗必须按 LIFO 顺序响应键盘：顶层 `SmartRouterModal` 接管初始焦点与 `Tab` 陷阱，按 `Escape` 只关闭顶层 `SmartRouterModal`，底层 `DealBriefDrawer` 保持打开且不响应 `Escape` / `ArrowLeft` / `ArrowRight`。
 
-## 牵出的失败类
+## 根因
 
+同上（已证）。
+
+## 修法
+
+`SmartRouterModal`（`session-fusion.ts`）与 `DrawerShell` / `DealBriefDrawer` 共用 `dialog-focus-trap.ts` LIFO 弹层栈，`Escape` 仅关闭栈顶弹层；`HomeView` 的 `outerDrawerOpen` 同步包含 `Boolean(drawer || fusionState.routerPrompt)`。
+
+授权：用户 2026-12-26 /goal 授权（Wave 2 W2-A）
+
+## 牵出的失败类
 mistakeClass: modal-focus-trap-missing
 
 与 `BUG-426`（`DealBriefDrawer` 缺焦点陷阱）同机制第 2 次触发（二级熔断）：项目缺少共用的 stacked dialog manager / focus-trap hook，每新增一个 `aria-modal` 弹层都会漏掉焦点陷阱与叠层 Escape 仲裁。
@@ -49,3 +60,37 @@ mistakeClass: modal-focus-trap-missing
 1. `SmartRouterModal` 实现初始焦点、`Tab`/`Shift+Tab` 焦点陷阱及 `Escape` 关闭。
 2. `HomeView` 将 `outerDrawerOpen` 改为 `Boolean(drawer || fusionState.routerPrompt)`。
 3. `US-V8-13` 中按一次 `Escape` 后 `modalStillOpen === false && drawerStillOpen === true`。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W2-A/2026-12-26/Round 2（0 P0/P1 残留）
+
+- 变更：`SmartRouterModal`（`session-fusion.ts`）与 `DrawerShell` / `DealBriefDrawer` 共用 `dialog-focus-trap.ts` LIFO 弹层栈，`Escape` 仅关闭栈顶弹层；`HomeView` 的 `outerDrawerOpen` 同步包含 `Boolean(drawer || fusionState.routerPrompt)`。
+- 未验证边界：移动端物理键盘外接 ESC 行为未实机测；隔离浏览器 US-V8-13 已实跑 PASS。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/dialog-focus-trap.ts",
+    "packages/dsh-deals-butler/src/client/session-fusion.ts",
+    "packages/dsh-deals-butler/src/client/deal-brief-drawer.ts",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 1,
+    "output": "BUG-426 & BUG-445: outerDrawerOpen false / Escape on SmartRouterModal closed DealBriefDrawer underneath"
+  },
+  "green": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  },
+  "mistakeClass": "modal-focus-trap-missing",
+  "leverageLayer": "L1",
+  "premiseFalsified": "原前提假设各弹窗可在独立 document keydown listener 中自行响应 Escape 而不互扰，实测叠层下 Escape 穿透关闭底层抽屉并卡死弹窗，已切到共享 LIFO modalStack 仅派发栈顶。"
+}
+```

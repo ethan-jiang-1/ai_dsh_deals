@@ -21,6 +21,14 @@ import {
   type CockpitSeamExtensions,
   type SandboxPrefillParams,
 } from './cockpit-seams.ts'
+import {
+  focusInitialInsideDialog,
+  handleStackedDialogKeyDown,
+  registerStackedDialog,
+  type DialogContainerLike,
+  type DialogFocusableLike,
+} from './dialog-focus-trap.ts'
+import { buildDriftFollowupPrompt, buildWeeklyCheckinPrompt } from './handoff-prompts.ts'
 import { formatWanOrMissing } from './helpers.ts'
 import { launchDealsSession } from './session-bridge.ts'
 
@@ -375,6 +383,7 @@ function buildStarterPrompts(snapshot: any): { id: string; eyebrow: string; seve
 export function createSessionFusion(React: any, ui: any, store: ReturnType<typeof createSessionFusionStore>) {
   const { h, Icon } = ui
   const { useEffect, useState } = React
+  const useRef = React.useRef ?? ((init: unknown) => ({ current: init }))
 
   function useFusionState() {
     const [snap, setSnap] = useState(() => store.getSnapshot())
@@ -691,9 +700,12 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         const driftHeading = sameDay
           ? `${translate('fusionDriftSameDay')} (${liveSnapshot.asOf}): `
           : `${translate('fusionDriftTitle')} (${matter.lastAsOf || '—'} → ${liveSnapshot.asOf ?? '—'}): `
-        const followPrompt = sameDay
-          ? `${matter.anchorLabel || matter.anchorId || ''}（${liveSnapshot.asOf} 底表文件已更新）：请按最新账本文件复算并对比与原结论的变化（保持历史消息不变）。`
-          : `${matter.anchorLabel || matter.anchorId || ''}（新口径 ${liveSnapshot.asOf ?? ''}）：请按最新账本复算并对比与原 ${matter.lastAsOf || ''} 结论的变化（保持历史消息不变）。`
+        const followPrompt = buildDriftFollowupPrompt(translate, {
+          anchorLabel: String(matter.anchorLabel || matter.anchorId || ''),
+          sameDay,
+          lastAsOf: String(matter.lastAsOf || ''),
+          liveAsOf: String(liveSnapshot.asOf ?? ''),
+        })
         return h('div', { className: 'dbt-drift-banner', 'data-testid': 'deals-drift-banner' },
           h('span', null,
             h('strong', null, driftHeading),
@@ -834,7 +846,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
               type: 'button',
               className: 'dbt-anchor-action-btn',
               'data-testid': 'deals-weekly-quick-btn',
-              onClick: () => props?.inputActions?.setDraft?.('/deals-weekly 请按本周只读巡检口径，先调用 deals_scan，再给三问摘要和待拍板事项。'),
+              onClick: () => props?.inputActions?.setDraft?.(buildWeeklyCheckinPrompt(translate)),
             }, translate('fusionWeeklyQuickBtn')),
             draftText.trim() !== ''
               ? h('button', {
@@ -1079,19 +1091,52 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
   function SmartRouterModal({ t, onLaunchPrompt, onOpenSession }: any) {
     const fusion = useFusionState()
     const rp = fusion.routerPrompt
+    const modalRef = useRef(null as DialogContainerLike | null)
+    const primaryBtnRef = useRef(null as DialogFocusableLike | null)
+    const isOpen = Boolean(rp)
+
+    useEffect(() => {
+      if (!isOpen || typeof document === 'undefined') return undefined
+      const restoreFocusTarget = (document.activeElement as DialogFocusableLike | null) ?? null
+      const entry = {
+        id: 'smart-router-modal',
+        getContainer: () => modalRef.current,
+        getInitialFocus: () => primaryBtnRef.current,
+        onEscape: () => store.setRouterPrompt(null),
+        restoreFocusTarget,
+      }
+      const handle = registerStackedDialog(entry)
+      focusInitialInsideDialog(entry)
+      const onKey = (event: KeyboardEvent) => {
+        handleStackedDialogKeyDown('smart-router-modal', event)
+      }
+      document.addEventListener('keydown', onKey, true)
+      return () => {
+        document.removeEventListener('keydown', onKey, true)
+        handle.unregister()
+      }
+    }, [isOpen])
+
     if (!rp) return null
     return h('div', {
       className: 'dbt-router-backdrop',
       'data-testid': 'deals-smart-router-modal',
       onClick: (e: any) => { if (e?.target === e?.currentTarget) store.setRouterPrompt(null) },
     },
-      h('div', { className: 'dbt-router-card', role: 'dialog', 'aria-modal': true },
+      h('div', {
+        ref: modalRef,
+        className: 'dbt-router-card',
+        role: 'dialog',
+        'aria-modal': true,
+        tabIndex: -1,
+      },
         h('strong', null, `${t('fusionRouterTitle')}: ${rp.anchorLabel}`),
         h('p', { className: 'dbt-detail-note', style: { margin: 0 } }, t('fusionRouterDesc')),
         rp.autoParkedDraftId
           ? h('div', { className: 'dbt-anchor-pill', 'data-testid': 'deals-router-parked' }, t('fusionRouterParked'))
           : null,
         h('button', {
+          ref: primaryBtnRef,
           type: 'button',
           className: 'dbt-router-opt primary',
           onClick: () => {

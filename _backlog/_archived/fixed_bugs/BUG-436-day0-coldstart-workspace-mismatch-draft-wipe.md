@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-26
 source: e2e
@@ -7,7 +7,9 @@ source: e2e
 
 # BUG-436：Day 0 冷启动提交与起手样例因 DATA_EMPTY 缺失 workspaceBinding 必报 WORKSPACE_MISMATCH 且同步清空草稿
 
-> 严重级别：P1｜发现：2026-12-26｜状态：排查中
+> 严重级别：P1｜发现：2026-12-26｜状态：已修
+
+去向：none — 恢复冷启动与 Host workspaceBinding 的既有安全校验及草稿保留契约。
 
 ## 抓法
 
@@ -33,8 +35,17 @@ source: e2e
 
 V8 Day 0 零表冷启动应允许用户在无业务表时直接提交一段话进入 `deals` 会话；且任何提交失败不得静默清空用户草稿。
 
-## 牵出的失败类
+## 根因
 
+同上（已证）。
+
+## 修法
+
+Wave 1 Host 已在 `DATA_EMPTY` 返回 `buildWorkspaceBinding`；Wave 2 `index.ts` 让 `Day0ColdStart.submit()` await `handleLaunchPrompt` 返回值，仅在 `ok === true` 时清空草稿并保留失败现场；`locales.ts` 同步本地化空表提示码。
+
+授权：用户 2026-12-26 /goal 授权（Wave 2 W2-A）
+
+## 牵出的失败类
 mistakeClass: v8-cross-module-seam-drift
 
 Host 异常分支与 V8 冷启动 UI 的 `workspaceBinding` 契约脱节，且前端乐观清空草稿未等待异步结果。
@@ -48,3 +59,37 @@ Host 异常分支与 V8 冷启动 UI 的 `workspaceBinding` 契约脱节，且�
 
 1. `DATA_EMPTY` / 可恢复空目录响应包含合法 `workspaceBinding`（或前端对无绑定态走安全降级启动）。
 2. `Day0ColdStart.submit()` 仅在 `onLaunchPrompt` 成功返回 `ok: true` 后清空草稿。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W2-A/2026-12-26/Round 2（0 P0/P1 残留）
+
+- 变更：Wave 1 Host 已在 `DATA_EMPTY` 返回 `buildWorkspaceBinding`；Wave 2 `index.ts` 让 `Day0ColdStart.submit()` await `handleLaunchPrompt` 返回值，仅在 `ok === true` 时清空草稿并保留失败现场；`locales.ts` 同步本地化空表提示码。
+- 未验证边界：真实远端 LLM 首轮问答响应未跑（无外部模型凭据）；隔离浏览器 US-V8-15 已实跑 PASS。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/host/index.ts",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "packages/dsh-deals-butler/src/client/locales.ts",
+    "tests/host/wave1-signature-binding.host.test.ts",
+    "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 1,
+    "output": "BUG-436 & BUG-455: Day0ColdStart cleared draft synchronously and leaked Host Chinese empty message"
+  },
+  "green": {
+    "command": "node --test tests/host/wave1-signature-binding.host.test.ts tests/client/wave2-v8-modal-and-board.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/wave2-v8-modal-and-board.client.test.ts"
+  },
+  "mistakeClass": "v8-cross-module-seam-drift",
+  "leverageLayer": "L1",
+  "premiseFalsified": "原前提假设 DATA_EMPTY 无需 workspaceBinding 且客户端可在发射会话前同步清空输入草稿，实测冷启动提交必报 WORKSPACE_MISMATCH 并丢失草稿，已贯通 Host 绑定与 await 结果门控。"
+}
+```
