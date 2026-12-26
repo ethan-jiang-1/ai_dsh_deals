@@ -1,13 +1,13 @@
 ---
-status: 待落地
+status: 已结
 opened: 2026-12-26
 ---
 
 # V8 眼前生意盘与渐进深潜：去周报节拍、补齐全盘资金底座、无损桥接 V6.1/V7.2 专业流程
 
-> 立卡：2026-12-26 ｜ 状态：待落地 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：否
+> 立卡：2026-12-26 ｜ 状态：已结 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — `notes/implemented/architecture/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md`（交付时同变更落地并换 live 链接）
+去向：implemented — [V8.2 眼前生意盘与渐进深潜](../../../notes/implemented/architecture/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md)
 
 **问题与期望结果：** 当前插件首屏沿用 V1 的「本周三问 / 本周晨报 / 周报节奏 / W51」时间汇报包装，顶栏暴露 `规则与血缘`、`周报节奏`，同一单生意（如江北机场）被撕裂在 01/02/03 三个折叠块里；底层 `buildHomeSnapshot()` 按单季度切片，导致前期在手合同（如青禾 ¥520万）和下月到期回款（如宁海 1 月 ¥175万）丢失，历史项目 `实际毛利率` 未解析输出，L1 原始资料不能挂接到合同。期望在不泼掉 V6.1/V7.2 全部硬核能力的前提下，把首屏大门升级为小老板的 **L0 眼前生意盘（探索 / 在谈 / 在做 / 过去已结）→ L1 单子简明账 + 顺口问管家 → L2 无损进入既有 V6.1 经济画布/沙盒与 V7.2 多角色联审会签 → L3 角落直连既有 V6.1 配置中心与 V7.2 规程工作室**，并补齐 Host 侧单一事实源 `snapshot.dealBoard` 与 Day 0 零表会话起手。
 **当前情况：** 调研与四轮打磨已完成（[研究题名页](../research/owner-and-cfo-deal-centric-ux/README.md)），V8.2 单文件离线可交互 HTML 原型（[owner-deal-desk-v8.html](../research/owner-and-cfo-deal-centric-ux/prototype/owner-deal-desk-v8.html)）已通过无头 Chrome CDP 全绿验证与 10 张截图目视复核，并完成底层真实引擎实码审计（[数据与引擎审计](../research/owner-and-cfo-deal-centric-ux/2026-12-26-data-and-engine-support-audit.md)）。用户于 2026-12-26 审阅 V8.2 后确认方向、明确「绝不连孩子带盆一起泼（100% 保留每类生意的真实流程、运行会签与规程工作室技术 Demo 能力）」，并授权 Owner 拍板 3 项产品取舍后 promote 为正式 issue 往前推进。
@@ -17,9 +17,9 @@ opened: 2026-12-26
 ## 已知与未决
 
 - **历史 Agent Note 与否决边界核对：**
-  - [数字由代码算](../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)：`dealBoard` 全部金额/毛利/未排期差额/双标尺位置必须由纯整数/BigInt 引擎计算，客户端绝不浮点手算；
-  - [只读红线](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md) 与 [老板专属保存 Note](../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)：零写业务 CSV/CRM/财务表、AI 零写权限、不自动外发谈单底牌/催款提纲；L3 规程保存复用既有 owner-only 同源防 CSRF POST（写入 `定制叠加/`）；
-  - [V6.1 自适应单型经济引擎与画布](../../notes/implemented/architecture/2026-12-21-v6-adaptive-deal-economics-and-canvas.md)、[V6.1 全幅资料与配置中心](../../notes/implemented/architecture/2026-12-21-v6-1-fullwidth-workspace-config-hub.md)、[V7.2 双模式联审会签与规程工作室](../../notes/implemented/architecture/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)：全部 6+1 类生意经济引擎、v2 多角色联审流水线、`dealsAudit`/`dealsCanvas`/`dealsMatter` 投影、`ArchetypeHubView`（含 05 4 档 MOQ 扫盘与一键保存/撤销）、`ConfigHubView`（连接器/混合账本/AI 代配）100% 保留并无损挂接，静态官方 slot 严格保持 **33 个不变**，**零改 `presets/deals.patch.yml`**；
+  - [数字由代码算](../../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)：`dealBoard` 全部金额/毛利/未排期差额/双标尺位置必须由纯整数/BigInt 引擎计算，客户端绝不浮点手算；
+  - [只读红线](../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md) 与 [老板专属保存 Note](../../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)：零写业务 CSV/CRM/财务表、AI 零写权限、不自动外发谈单底牌/催款提纲；L3 规程保存复用既有 owner-only 同源防 CSRF POST（写入 `定制叠加/`）；
+  - [V6.1 自适应单型经济引擎与画布](../../../notes/implemented/architecture/2026-12-21-v6-adaptive-deal-economics-and-canvas.md)、[V6.1 全幅资料与配置中心](../../../notes/implemented/architecture/2026-12-21-v6-1-fullwidth-workspace-config-hub.md)、[V7.2 双模式联审会签与规程工作室](../../../notes/implemented/architecture/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md)：全部 6+1 类生意经济引擎、v2 多角色联审流水线、`dealsAudit`/`dealsCanvas`/`dealsMatter` 投影、`ArchetypeHubView`（含 05 4 档 MOQ 扫盘与一键保存/撤销）、`ConfigHubView`（连接器/混合账本/AI 代配）100% 保留并无损挂接，静态官方 slot 严格保持 **33 个不变**，**零改 `presets/deals.patch.yml`**；
   - 既定技术限制：`docs/product/PRODUCT.md` 与 `docs/design/DATA-CONTRACT.md` 将随 Wave 1/Wave 3 同步演进，同时保持 `deals_overview / deals_health / deals_quote` 工具与 `snapshot.overview / health / quotes` 100% 向后兼容。
 - **Owner 已拍板的 3 项产品取舍（2026-12-26 用户授权 Owner 决定）：**
   1. **正式切换首页门面与 `PRODUCT.md`**：默认首屏从「本周三问 / 本周晨报 / 周报节奏」升级为「眼前生意盘（四态 + L0→L3 渐进深潜）」，底层三问引擎与对话工具 100% 保留兼容；
@@ -106,14 +106,93 @@ opened: 2026-12-26
 
 ## 落地记录
 
-- **2026-12-26（立卡待落地 / 准备开工）**：
-  - 依据研究题 [owner-and-cfo-deal-centric-ux](../research/owner-and-cfo-deal-centric-ux/README.md) 与 V8.2 已验原型 [owner-deal-desk-v8.html](../research/owner-and-cfo-deal-centric-ux/prototype/owner-deal-desk-v8.html) 立卡，3 项 Owner 决策已定。
-  - 预期触及面：`packages/dsh-deals-butler/src/engine/{deal-board,home,quote,table-specs,l1}.ts`、`packages/dsh-deals-butler/src/client/{index,styles,locales,cockpit-dock,helpers}.ts`、`docs/product/PRODUCT.md`、`docs/design/DATA-CONTRACT.md`、`probes/{page-smoke,v2-page-e2e,ledger-quick-refresh,link-access-diagnostics}.ts`、`tests/` 及新架构 Note；零触碰 `presets/*.patch.yml` 与全局 `~/.dsh`。
-  - 下一步进入 Wave 1：先写失败红单测（跨季合同/回款/未排期 ¥840万/历史毛利率/L1 合同归属），再最小实现到全绿。
+- **2026-12-26（Wave 1–3 全量落地、对抗审查 12 项全修、真机 5 张截图目视复核并收口）：**
+  - Checkpoint commit：`4e98fcb`（研究题与 V8.2 原型/issue 基线，local `master`，未 push）；以下实施改动已完成全部门禁与探针验收。
+  - **Wave 1（Host 引擎单一事实源）：** 新增 `packages/dsh-deals-butler/src/engine/deal-board.ts`（纯 BigInt/整数分、零 `node:fs`、零 `any`），扩展 `table-specs.ts`、`quote.ts`（`parseHistoryRecord` `actualMarginBps`）、`l1.ts`（`contractId` 合同级归属）、`health.ts`（传 `contracts` 避免误跳过合法合同 L1）、`ledger-signature.ts`（纳入 `原始资料/L1/`，拒符号链接）、`home.ts`（在 `decorateEvidenceIds` 之前挂载 `dealBoard`）与 `host/index.ts`。红测先失败（7 处），实现后定向 39/39 通过；紧棘轮 `checks/code-invariants-ratchet.json`。
+  - **Wave 2（V8.2 前台大局层与 V6.1/V7.2 无损桥接）：** 新增 `packages/dsh-deals-butler/src/client/deal-board-view.ts` 与 `deal-brief-drawer.ts`（均零顶层 React、零 `any`）；改造 `connector-model.ts`（`V8_L0_BANNED_JARGON`）、`config-hub-view.ts`（保存后 `forceRefresh` 实时传导 L0）、`sandbox-view.ts`（老账压力标尺标记、全盘资金提醒、估算徽标、只读谈单底牌）、`helpers.ts`（纯 BigInt `formatCompactMoney`）、`locales.ts`（EN/ZH 全量 `v8` 词典）、`index.ts`（静态官方 slot 严格保持 **33**，零改 `presets/*.patch.yml`）与 `styles.ts`。
+  - **Wave 3（文档、遗留测试与真实探针）：** 更新 `docs/product/PRODUCT.md`、`docs/design/DATA-CONTRACT.md`、`docs/operations/OPERATIONS.md`、`docs/verification/CONTRACT-TEST-MAP.md`（刷新合同指纹）、`src/engine/AGENTS.md`、`src/client/AGENTS.md`、`probes/README.md`；将新建客户端测试按模块命名规约命名为 `tests/client/deal-desk.client.test.ts`；对齐 `tests/client/{hunt-client-fixes,v2-brief-sandbox}.client.test.ts` 与 `tests/client/view-render.test.ts`（`BUG-059` 抓出并修复 `deal-board.ts` 漏汇 `overview.gapCoverage` 证据的真缺口）；升级 `probes/{link-access-diagnostics,page-smoke,v2-page-e2e,ledger-quick-refresh,connector-live-e2e}.ts` 与 `tests/probes/link-access-diagnostics.unit.test.ts`。
+  - **真机截图目视复核（5 张 PNG，位于本会话 `scratch/v8-live-shots/`）：** 复核 `01-home.png`（`在谈盘子 ¥3300万` 与 5 张单卡精确对齐，`探索观望` 独立显示 `2 单`）、`01-data-drawer.png`（修复 `.dbt-kv` 后左列标签横排清晰）、`01-risk-evidence.png`（P0 `z-index` 修复后右侧证据抽屉完整浮于 `DealBriefDrawer` 上方）、`03-evidence-original.png`（原文 Markdown 精确高亮 `评标结果预计下周出，控股领导会签仍需时间。`）与 `04-backstage-studio.png`（后台深色顶栏工作室无溢出无截断）。
+审查：通过 — 独立只读对抗审查（Adversarial V8.2 Reviewer，`b70bc9a3-45d4-46b7-9be7-e4eea6f67971`）报告 1 P0 / 5 P1 / 6 P2，全部有效问题先红后绿修复并经 57/57 定向测试、真实浏览器 `elementFromPoint` 命中测试、`v8-deal-drawer-close` 卸载校验、`01-fixed-delivery` `15.00%` 实时传导 UI 校验与全部运行时探针复核。
+  - **未验证边界：** 接入远端模型凭据后的在线多轮流程遵循度（无外部模型凭据时属 opt-in）；真实企业老板与真实经营数据下的可用性验证；`git commit` / `git push` 最终发布提交待用户明确授权。
+
+```json issue-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/deal-board.ts",
+    "packages/dsh-deals-butler/src/engine/table-specs.ts",
+    "packages/dsh-deals-butler/src/engine/quote.ts",
+    "packages/dsh-deals-butler/src/engine/l1.ts",
+    "packages/dsh-deals-butler/src/engine/health.ts",
+    "packages/dsh-deals-butler/src/engine/ledger-signature.ts",
+    "packages/dsh-deals-butler/src/engine/home.ts",
+    "packages/dsh-deals-butler/src/host/index.ts",
+    "packages/dsh-deals-butler/src/client/deal-board-view.ts",
+    "packages/dsh-deals-butler/src/client/deal-brief-drawer.ts",
+    "packages/dsh-deals-butler/src/client/connector-model.ts",
+    "packages/dsh-deals-butler/src/client/config-hub-view.ts",
+    "packages/dsh-deals-butler/src/client/sandbox-view.ts",
+    "packages/dsh-deals-butler/src/client/helpers.ts",
+    "packages/dsh-deals-butler/src/client/locales.ts",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "packages/dsh-deals-butler/src/client/styles.ts",
+    "checks/code-invariants-ratchet.json",
+    "tests/engine/deal-board.contract.test.ts",
+    "tests/engine/l1.test.ts",
+    "tests/engine/quote.test.ts",
+    "tests/client/deal-desk.client.test.ts",
+    "tests/client/hunt-client-fixes.client.test.ts",
+    "tests/client/v2-brief-sandbox.client.test.ts",
+    "tests/client/view-render.test.ts",
+    "tests/probes/link-access-diagnostics.unit.test.ts",
+    "probes/link-access-diagnostics.ts",
+    "probes/page-smoke.ts",
+    "probes/v2-page-e2e.ts",
+    "probes/ledger-quick-refresh.ts",
+    "probes/connector-live-e2e.ts",
+    "probes/README.md",
+    "docs/product/PRODUCT.md",
+    "docs/design/DATA-CONTRACT.md",
+    "docs/operations/OPERATIONS.md",
+    "docs/product/ROADMAP.md",
+    "docs/verification/CONTRACT-TEST-MAP.md",
+    "docs/verification/VERIFICATION.md",
+    "docs/verification/current-verification.json",
+    "notes/implemented/architecture/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md"
+  ],
+  "criteria": [
+    { "criterion": "AC-1 引擎单一事实源 dealBoard（跨季合同/回款/未排期 ¥840万/历史毛利率/合并消歧/缺表降级）", "result": "pass", "evidence": "tests/engine/deal-board.contract.test.ts (6/6) + tests/engine/quote.test.ts + probes/page-smoke.ts 校验 14 单、unscheduledCents=840000000 与 2027-01-15" },
+    { "criterion": "AC-2 L1 合同级原文归属与防逃逸边界", "result": "pass", "evidence": "tests/engine/l1.test.ts + deal-board.contract.test.ts 校验 contractId 显式/文件名优先、双填冲突报错、health.ts 一致不误跳过与 ledgerSignature" },
+    { "criterion": "AC-3 L0 眼前生意盘与零周报噪音（1440/390 零溢出）", "result": "pass", "evidence": "tests/client/deal-desk.client.test.ts + probes/page-smoke.ts + 01-home.png 目视确认：钱包与单卡精确对齐 ¥3300万、L0 零 V8_L0_BANNED_JARGON、四列看板无溢出" },
+    { "criterion": "AC-4 L1 简明账 + 顺口问 + 扑克连翻 + 原文证据", "result": "pass", "evidence": "tests/client/hunt-client-fixes.client.test.ts (BUG-059) + deal-desk.client.test.ts + probes/page-smoke.ts elementFromPoint 命中测试 + 01-risk-evidence.png/03-evidence-original.png" },
+    { "criterion": "AC-5 L2 算账与估算沙盒 + 只读谈单底牌", "result": "pass", "evidence": "tests/client/deal-desk.client.test.ts + v2-brief-sandbox.client.test.ts + probes/v2-page-e2e.ts（双标尺、58 年无解、-50 脏输入、battle card、¥10万 小额不强压 100 人天）" },
+    { "criterion": "AC-6 100% 保留并无损直通 V6.1 + V7.2 资产（33 slot，零改 presets）", "result": "pass", "evidence": "tests/client/client-module.test.ts (33 slots) + probes/page-smoke.ts（05-milestone-mfg 与 01-fixed-delivery 15.00% 实时传导 UI + 恢复默认）+ 04-backstage-studio.png + presets git diff 为空" },
+    { "criterion": "AC-7 Day 0 零表冷启动", "result": "pass", "evidence": "tests/client/deal-desk.client.test.ts + view-render.test.ts + probes/page-states.ts (empty-dir)" },
+    { "criterion": "AC-8 双语与零黑话守卫", "result": "pass", "evidence": "tests/client/deal-desk.client.test.ts 覆盖 L0/Kanban/Day 0/DealBriefDrawer(OPP-1101/OPP-1103/HT-2026-047) EN 零中文泄漏与 V8_L0_BANNED_JARGON" },
+    { "criterion": "AC-9 文档、探针与全门禁全绿", "result": "pass", "evidence": "pnpm check:full + pnpm probe:connector exit 0（详见 docs/verification/current-verification.json 与 VERIFICATION.md）" }
+  ],
+  "gates": [
+    { "command": "pnpm typecheck", "exit": 0 },
+    { "command": "node checks/code-invariants.ts", "exit": 0 },
+    { "command": "pnpm notes:verify", "exit": 0 },
+    { "command": "pnpm backlog:verify", "exit": 0 },
+    { "command": "pnpm check:full", "exit": 0 },
+    { "command": "pnpm probe:connector", "exit": 0 }
+  ],
+  "unverified": [
+    "接入远端模型凭据后的在线多轮流程遵循度（keyless 探针不覆盖远程 LLM）",
+    "真实企业老板与真实经营数据下的可用性反馈",
+    "最终 V8 落地提交（仅 checkpoint 4e98fcb 已提交本地 master，未 push）"
+  ]
+}
+```
 
 ## 反例走查
 
-待 Wave 1–3 实现完成后，由非实现者按 `执行者 / 命令 / 结果 / 发现 / 未覆盖` 实跑填写。
+- **执行者：** 独立只读对抗审查 subagent（Adversarial V8.2 Reviewer，`b70bc9a3-45d4-46b7-9be7-e4eea6f67971`，`research` 只读沙箱，未修改任何文件）
+- **命令：** 对 `HEAD (4e98fcb)` 工作区 `git diff` 及全部新建引擎/客户端/测试/探针文件做静态与 Node 实跑反例核查（含临时副本注入次要报价、孤儿回款 `HT-GHOST`、快照分单位摘录、小额 `¥10万` 粗算、双匹配 L1 文件名与 `localStorage` 异常场景），并结合真实无头 Chrome 5 张截图核验
+- **结果：** 检出 **1 P0 / 5 P1 / 6 P2** 共 12 项有效缺陷；全部先在 `tests/engine/deal-board.contract.test.ts` 与 `tests/client/deal-desk.client.test.ts` 写出失败红测（4/4 红），最小修复后定向 7 套件 `57/57` 全绿，真实浏览器 `elementFromPoint` 与 `01-data-drawer.png` / `01-risk-evidence.png` / `03-evidence-original.png` / `04-backstage-studio.png` 复核通过
+- **发现与修复：** P0 `.dbt-v8-drawer-backdrop (z-index:40)` 遮挡 `EvidenceDrawer (21)` → 提级至 `45/46` 并加命中测试；P1 快照分→元 100× 错误与小数破坏 → 区分 `kind === 'snapshot'` 与小数/单位边界；P1 钱包 `¥3300万` vs 单卡 `¥2980万` 口径差 → 单卡右侧统一 `amountCents` 并在副行明写 `报价 ¥880万`；P1 次要报价/赢或坏行商机关联报价/孤儿回款静默丢弃 → 仅标已发出商机主报价为已联并写入 `unknowns`；P1 `buildRoughQuote` 非安全大数转换与小额强压 100 人天 → 安全转换与 `Math.max(1, rawEstDays)`；P1 缺失 `v8-deal-drawer-close` → 补齐并硬断言卸载；P2 `localStorage` 异常/跨账本重置、独立 `dealTrigger*Ref`、`l1.ts` 归属顺序与 `health.ts` 传 `contracts`、L1 文档优先预览、EN 双语泄漏/术语人话化/比例快问/剪贴板失败守卫与排序后取 `[0]`；另目视发现并修复 `01-data-drawer.png` `.dbt-kv` 左列竖排挤字
+- **未覆盖：** 在线远端 LLM 多轮会话遵循度、真实企业老板与真实经营数据现场走查
 
 ## 关闭条件
 

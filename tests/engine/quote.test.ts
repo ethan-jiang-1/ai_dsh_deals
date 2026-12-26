@@ -102,3 +102,32 @@ test('BUG-363: quote rulesSource warning stays scoped to the fixed-delivery over
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('history records parse actualMarginBps and optional extended columns without breaking runQuotes', async () => {
+  const quoteMod = await import('../../packages/dsh-deals-butler/src/engine/quote.ts') as Record<string, unknown>
+  assert.equal(typeof quoteMod.parseHistoryRecord, 'function', 'parseHistoryRecord must be exported')
+  const parseHistoryRecord = quoteMod.parseHistoryRecord as (record: unknown) => Record<string, unknown>
+  const parsed = parseHistoryRecord({
+    rowNumber: 2,
+    raw: {},
+    fields: {
+      id: 'HJ-1',
+      projectType: '工程',
+      personDays: '1600',
+      dayRate: '2000',
+      durationDays: '230',
+      actualMargin: '18.5%',
+      name: '示例历史项目',
+      customer: '示例客户',
+      contractAmount: '8000000',
+      closedDate: '2026-08-01',
+      actualCollectionDays: '120',
+    },
+  })
+  assert.equal(parsed.actualMarginBps, 1850)
+  assert.equal(parsed.name, '示例历史项目')
+  assert.equal(parsed.customer, '示例客户')
+  assert.equal(parsed.contractAmountCents, 800_000_000)
+  assert.equal(parsed.closedDate, '2026-08-01')
+  assert.equal(parsed.actualCollectionDays, 120)
+})

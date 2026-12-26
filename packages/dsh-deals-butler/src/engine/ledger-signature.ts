@@ -43,11 +43,66 @@ const SIGNATURE_FILES = [
 ]
 
 const REMOTE_L1_DIR = '缓存/L1'
+const LOCAL_L1_DIR = '原始资料/L1'
 const OVERLAY_ARCHETYPES_DIR = '定制叠加/archetypes'
 const REMOTE_L1_EXTS = new Set(['.md', '.markdown', '.txt'])
 const MAX_REMOTE_L1_DEPTH = 2
 const MAX_REMOTE_L1_FILES = 50
+const MAX_LOCAL_L1_DEPTH = 5
+const MAX_LOCAL_L1_FILES = 100
+const MAX_LOCAL_L1_FILE_BYTES = 2 * 1024 * 1024
 const MAX_OVERLAY_OVERRIDE_FILES = 64
+
+function collectLocalL1Files(rootDir: string, realRoot: string): string[] {
+  const out: string[] = []
+  if (hasSymlinkComponent(rootDir, LOCAL_L1_DIR)) return out
+
+  function walk(relDir: string, depth: number): void {
+    if (depth > MAX_LOCAL_L1_DEPTH || out.length >= MAX_LOCAL_L1_FILES) return
+    const absDir = resolve(rootDir, relDir)
+    let lst
+    try {
+      lst = lstatSync(absDir)
+    } catch {
+      return
+    }
+    if (lst.isSymbolicLink() || !lst.isDirectory()) return
+    let realDir: string
+    try {
+      realDir = realpathSync(absDir)
+    } catch {
+      return
+    }
+    if (!isPathInside(realRoot, realDir)) return
+    let entries
+    try {
+      entries = readdirSync(realDir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of entries) {
+      if (out.length >= MAX_LOCAL_L1_FILES) break
+      if (entry.isSymbolicLink()) continue
+      const childRel = posix.join(relDir, entry.name)
+      if (entry.isDirectory()) {
+        walk(childRel, depth + 1)
+      } else if (entry.isFile() && REMOTE_L1_EXTS.has(extname(entry.name).toLowerCase())) {
+        try {
+          const abs = resolve(rootDir, childRel)
+          const fileLst = lstatSync(abs)
+          if (fileLst.isSymbolicLink() || !fileLst.isFile() || fileLst.size > MAX_LOCAL_L1_FILE_BYTES) continue
+          out.push(childRel)
+        } catch {
+          continue
+        }
+      }
+    }
+  }
+
+  walk(LOCAL_L1_DIR, 0)
+  return out
+}
 
 function collectArchetypeOverlayFiles(rootDir: string, realRoot: string): string[] {
   const out: string[] = []
@@ -234,6 +289,9 @@ export function computeLedgerSignature(
     return hash.digest('hex').slice(0, 16)
   }
   for (const rel of SIGNATURE_FILES) {
+    hashContainedFile(hash, dataDir, realRoot, rel)
+  }
+  for (const rel of collectLocalL1Files(dataDir, realRoot)) {
     hashContainedFile(hash, dataDir, realRoot, rel)
   }
   for (const rel of collectRemoteL1Files(dataDir, realRoot)) {

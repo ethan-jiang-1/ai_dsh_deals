@@ -407,10 +407,11 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
         })
         const sections: readonly SnapshotSectionLike[] = [payload.overview, payload.health, payload.quotes]
-        const hasReadableData = sections.some((section) =>
-          (section?.sources?.read ?? []).some((source) =>
-            (source.kind === 'table' && !String(source.file ?? '').startsWith('财务/应收对账.'))
-            || (source.kind === 'document' && source.origin === 'l1')))
+        const hasReadableData = (payload.dealBoard?.l1ContractSourcesRead ?? 0) > 0
+          || sections.some((section) =>
+            (section?.sources?.read ?? []).some((source) =>
+              (source.kind === 'table' && !String(source.file ?? '').startsWith('财务/应收对账.'))
+              || (source.kind === 'document' && source.origin === 'l1')))
         if (!hasReadableData) {
           const skippedEntries = sections
             .flatMap((section) => (Array.isArray(section?.sources?.skipped) ? section.sources.skipped : []))

@@ -241,7 +241,7 @@ async function runDemoAssertions(chromeBinary: string) {
     for (let i = 0; i < 60; i += 1) {
       await sleep(500)
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-      if (txt.includes('Continue') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
+      if (txt.includes('Continue') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) break
     }
     await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-demo'))
     await sleep(900)
@@ -249,7 +249,7 @@ async function runDemoAssertions(chromeBinary: string) {
 
     for (let i = 0; i < 40; i += 1) {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-      if (txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) { ready = true; break }
+      if (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) { ready = true; break }
       await sleep(400)
     }
     if (!ready) throw new Error('demo landing page did not render')
@@ -294,14 +294,22 @@ async function runDemoAssertions(chromeBinary: string) {
     const hasQuickAsk = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-home-quick-ask"]'))`)
     if (!hasQuickAsk) throw new Error('home quick-ask bar missing on brief view')
 
-    // 2. Priority alert opens sandbox; check ruler no overlap
-    const clickedSandbox = await browser.evaluate(`(() => {
-      const btn = [...document.querySelectorAll('.dbt-alert-actions button')].find((b) => /沙盒|sandbox/i.test(b.textContent || ''));
+    // 2. V8.2: open OPP-1101 deal drawer -> expand L2 sandbox -> check ruler no overlap
+    const clickedDeal = await browser.evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-deal-card-OPP-1101"]');
       if (!btn) return false;
       btn.click();
       return true;
     })()`)
-    if (!clickedSandbox) throw new Error('priority alert sandbox button not found')
+    if (!clickedDeal) throw new Error('OPP-1101 deal card not found on V8.2 board')
+    await sleep(250)
+    const clickedSandbox = await browser.evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-toggle-sandbox-btn"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!clickedSandbox) throw new Error('v8-toggle-sandbox-btn not found in OPP-1101 drawer')
     await sleep(300)
 
     const rulerOverlap = await browser.evaluate(`(() => {
@@ -355,10 +363,21 @@ async function runDemoAssertions(chromeBinary: string) {
       throw new Error(`dirty input guard failed: ${JSON.stringify(dirtyCheck)}`)
     }
 
-    // 5. Open docked evidence workbench, check topbar no clip, then Escape focus recovery
+    // 4.5 V8.2 Battle card toggle inside sandbox
+    const battleCardOk = await browser.evaluate(`(() => {
+      const toggle = document.querySelector('[data-testid="v8-battle-card-toggle"]');
+      if (!toggle) return false;
+      toggle.click();
+      return true;
+    })()`)
+    if (!battleCardOk) throw new Error('v8-battle-card-toggle missing in sandbox')
+    await sleep(200)
+    const hasBattleCard = await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-battle-card"]'))`)
+    if (!hasBattleCard) throw new Error('v8-battle-card did not render after clicking toggle')
+
+    // 5. Open docked evidence workbench from drawer, check topbar no clip, then Escape focus recovery
     const triggerCheck = await browser.evaluate(`(() => {
-      const btn = document.getElementById('dbt-alert-btn-gap-hero-danger')
-        || [...document.querySelectorAll('.dbt-alert-actions button')].find((b) => /证据|original/i.test(b.textContent || ''));
+      const btn = document.querySelector('[data-testid="v8-open-evidence-btn"]');
       if (!btn) return null;
       btn.focus();
       btn.click();
@@ -541,7 +560,7 @@ async function runDemoAssertions(chromeBinary: string) {
     for (let i = 0; i < 40; i += 1) {
       await sleep(300)
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-      if (txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
+      if (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) break
     }
     await sleep(400)
     const mobileOverflow = await browser.evaluate(`({
@@ -752,14 +771,14 @@ export function apply(ctx) {
     for (let i = 0; i < 60; i += 1) {
       await sleep(400)
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-      if (txt.includes('Continue') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
+      if (txt.includes('Continue') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) break
     }
     await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-fusion'))
     await sleep(800)
     await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-fusion'))
     for (let i = 0; i < 40; i += 1) {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-      if (txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) break
+      if (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) break
       await sleep(300)
     }
 
@@ -951,7 +970,7 @@ export function apply(ctx) {
     // 8. Mutate 报价单.csv -> Refresh Home -> Drift across sidebar row, matter badge, and active session banner
     const quoteCsvPath = join(dataCopy, '报价', '报价单.csv')
     writeFileSync(quoteCsvPath, readFileSync(quoteCsvPath, 'utf8').replace('8800000', '9100000'), 'utf8')
-    await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /本周三问|This week/.test(b.textContent || '')))?.click()`)
+    await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /眼前生意|Deals|本周三问|This week/.test(b.textContent || '')))?.click()`)
     await waitFor(async () => browser.evaluate(`Boolean(document.querySelector('.dbt-refresh'))`), {
       timeoutMs: 5000,
       label: 'home refresh button after switching back',
@@ -1020,7 +1039,7 @@ export function apply(ctx) {
     // 10. Real Dark Mode pass: WCAG contrast >= 4.5 on primary buttons, expanded ToolView, and narrow-rail search focus
     await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-    await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /本周三问|This week/.test(b.textContent || '')))?.click()`)
+    await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /眼前生意|Deals|本周三问|This week/.test(b.textContent || '')))?.click()`)
     await sleep(600)
     const darkHomeButtons = await browser.evaluate(`(() => {
       const readBtn = (sel) => {
@@ -1030,7 +1049,6 @@ export function apply(ctx) {
         return { fg: st.color, bg: st.backgroundColor, text: el.textContent?.trim() };
       };
       return {
-        alertPrimary: readBtn('.dbt-alert-actions .dbt-btn-primary'),
         quickAskPrimary: readBtn('.dbt-quick-ask-bar .dbt-btn-primary'),
       };
     })()`)
@@ -1040,6 +1058,32 @@ export function apply(ctx) {
       if (ratio === null || ratio < 4.5) {
         throw new Error(`dark mode Home ${label} failed WCAG 4.5:1 contrast: ${JSON.stringify(btn)} (ratio=${ratio?.toFixed(2)})`)
       }
+    }
+    // Also verify dark-mode primary button inside OPP-1101 DealBriefDrawer meets WCAG >= 4.5:1
+    await browser.evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
+    await sleep(300)
+    const darkDrawerBtn = await browser.evaluate(`(() => {
+      const el = document.querySelector('[data-testid="v8-deal-drawer"] .dbt-btn-primary');
+      if (!el) return null;
+      const st = getComputedStyle(el);
+      return { fg: st.color, bg: st.backgroundColor, text: el.textContent?.trim() };
+    })()`)
+    if (darkDrawerBtn) {
+      const ratio = contrastRatio(darkDrawerBtn.fg, darkDrawerBtn.bg)
+      if (ratio === null || ratio < 4.5) {
+        throw new Error(`dark mode drawer .dbt-btn-primary failed WCAG 4.5:1 contrast: ${JSON.stringify(darkDrawerBtn)} (ratio=${ratio?.toFixed(2)})`)
+      }
+    }
+    const closedDarkDrawer = await browser.evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-deal-drawer-close"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!closedDarkDrawer) throw new Error('dark mode drawer missing v8-deal-drawer-close button')
+    await sleep(150)
+    if (await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)) {
+      throw new Error('dark mode v8-deal-drawer stayed mounted after close click')
     }
     await browser.screenshot('10-dark-home-1440.png')
 

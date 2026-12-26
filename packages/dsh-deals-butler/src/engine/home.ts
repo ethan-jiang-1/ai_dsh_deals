@@ -1,5 +1,6 @@
 import { buildArchetypeProjection } from './blueprint-loader.ts'
 import { daysBetween, normalizeAsOf, parseIsoDate, quarterOfDate } from './dates.ts'
+import { buildDealBoard } from './deal-board.ts'
 import { EVIDENCE_ID_PATTERN, decorateEvidenceIds, evidenceIdOf, readSourceFile } from './evidence.ts'
 import { runHealth } from './health.ts'
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from './quote-core.ts'
@@ -321,6 +322,22 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
   if (firstQuoted?.quoteRules && typeof firstQuoted.quoteRules === 'object' && effectiveRules?.quote) {
     Object.assign(effectiveRules.quote as unknown as Record<string, unknown>, firstQuoted.quoteRules)
   }
+  const opportunitiesForLink: readonly { opportunityId?: string; name?: string; customer?: string }[] =
+    Array.isArray(health?.opportunities) ? health.opportunities : []
+  const quoteOpportunityLinks: Record<string, string | null> = {}
+  for (const quote of quotes?.quotes ?? []) {
+    quoteOpportunityLinks[quote.quoteId] = resolveQuoteOpportunityId(quote, opportunitiesForLink)
+  }
+  const dealBoard = await buildDealBoard(rootDir, {
+    asOf,
+    quarter: overview.quarter,
+    overview,
+    health,
+    quotes,
+    crossBrief: { quoteOpportunityLinks },
+    effectiveRules,
+    archetypes,
+  })
   const snapshot: any = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -336,6 +353,7 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     overview,
     health,
     quotes,
+    dealBoard,
   }
   decorateEvidenceIds(snapshot)
   snapshot.crossBrief = deriveCrossBrief({

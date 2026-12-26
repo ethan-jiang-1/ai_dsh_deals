@@ -102,16 +102,59 @@ function parseQuoteRecord(record: any) {
   }
 }
 
-function parseHistoryRecord(record: any) {
+export interface ParsedHistoryRecord {
+  readonly record: {
+    readonly rowNumber: number
+    readonly raw: Record<string, string>
+    readonly fields: Record<string, string>
+  }
+  readonly id: string
+  readonly projectType: string
+  readonly personDaysHundredths: number | null
+  readonly dayRateCents: number | null
+  readonly durationDays: number | null
+  readonly actualMarginBps: number | null
+  readonly name: string
+  readonly customer: string
+  readonly contractAmountCents: number | null
+  readonly closedDate: string | null
+  readonly actualCollectionDays: number | null
+}
+
+export function parseHistoryRecord(record: {
+  readonly rowNumber: number
+  readonly raw: Record<string, string>
+  readonly fields: Record<string, string>
+}): ParsedHistoryRecord {
   const f = record.fields
-  const values = {
-    id: f.id,
-    projectType: f.projectType,
+  const rawActualMargin = typeof f.actualMargin === 'string' ? f.actualMargin.trim() : ''
+  const rawContractAmount = typeof f.contractAmount === 'string' ? f.contractAmount.trim() : ''
+  const rawClosedDate = typeof f.closedDate === 'string' ? f.closedDate.trim() : ''
+  const rawCollectionDays = typeof f.actualCollectionDays === 'string' ? f.actualCollectionDays.trim() : ''
+  const actualMarginBps = rawActualMargin !== ''
+    ? within(parsePercentToBps(rawActualMargin), -100_000, 100_000, '实际毛利率', [])
+    : null
+  const contractAmountCents = rawContractAmount !== ''
+    ? within(parseMoneyToCents(rawContractAmount), 0, 10_000_000_000_000, '合同金额', [])
+    : null
+  const closedDate = rawClosedDate !== '' && parseIsoDate(rawClosedDate) !== null ? rawClosedDate : null
+  const actualCollectionDays = rawCollectionDays !== ''
+    ? within(parseInteger(rawCollectionDays), 0, 36_500, '实际回款天数', [])
+    : null
+  return {
+    record,
+    id: typeof f.id === 'string' ? f.id.trim() : '',
+    projectType: typeof f.projectType === 'string' ? f.projectType.trim() : '',
     personDaysHundredths: within(parseDecimalHundredths(f.personDays), 0, 100_000_000_000, '人天数', []),
     dayRateCents: within(parseMoneyToCents(f.dayRate), 0, 100_000_000_000, '人天单价', []),
     durationDays: within(parseInteger(f.durationDays), 0, 100_000, '工期天', []),
+    actualMarginBps,
+    name: typeof f.name === 'string' ? f.name.trim() : '',
+    customer: typeof f.customer === 'string' ? f.customer.trim() : '',
+    contractAmountCents,
+    closedDate,
+    actualCollectionDays,
   }
-  return { record, ...values }
 }
 
 /**

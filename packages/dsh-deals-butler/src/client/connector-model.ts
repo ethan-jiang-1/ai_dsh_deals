@@ -77,6 +77,18 @@ export const WORKFLOW_BOSS_BANNED_JARGON: readonly string[] = Object.freeze(Arra
   'Workflow',
 ])))
 
+export const V8_L0_BANNED_JARGON: readonly string[] = Object.freeze(Array.from(new Set([
+  ...WORKFLOW_BOSS_BANNED_JARGON,
+  '本周三问',
+  '本周晨报',
+  '周报节奏',
+  '规则与血缘',
+  'W51',
+  '高置信在途',
+  "This week's three questions",
+  'Rules & lineage',
+])))
+
 export const CONFIG_HUB_PANEL_ID = 'deals-config-hub'
 export type ConfigHubTab = 'sources' | 'lineage' | 'rules' | 'advanced'
 export type ConnectorPhase = 'uninstalled' | 'disconnected' | 'connecting' | 'connected' | 'expired' | 'failed'

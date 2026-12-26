@@ -61,7 +61,12 @@ export function classifyLinkAccessPage(text: string): LinkAccessPageKind {
   const trimmed = String(text).trim()
   if (/^forbidden$/i.test(trimmed)) return 'forbidden'
   if (/Connect to this Host|连接到此 Host|dsh web authentication required/i.test(trimmed)) return 'login'
-  if (trimmed.includes('生意管家') || trimmed.includes('本周三问') || /Business butler|This week's three questions/i.test(trimmed)) return 'landing'
+  if (
+    trimmed.includes('生意管家')
+    || trimmed.includes('眼前生意盘')
+    || trimmed.includes('本周三问')
+    || /Business butler|Deals at a glance|This week's three questions/i.test(trimmed)
+  ) return 'landing'
   return 'other'
 }
 
@@ -69,5 +74,10 @@ export function classifyLinkAccessPage(text: string): LinkAccessPageKind {
 export function isLoadedLandingPage(text: string): boolean {
   const raw = String(text)
   if (classifyLinkAccessPage(raw) !== 'landing') return false
-  return raw.includes('钱够不够') || raw.includes('Is the quarter covered?')
+  return raw.includes('在谈待拍板')
+    || raw.includes('Negotiating')
+    || raw.includes('已排期应收')
+    || raw.includes('Scheduled to collect')
+    || raw.includes('钱够不够')
+    || raw.includes('Is the quarter covered?')
 }

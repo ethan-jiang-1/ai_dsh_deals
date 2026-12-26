@@ -17,7 +17,7 @@
       "packages/dsh-deals-butler/src/client/deal-canvas-view.ts": 6,
       "packages/dsh-deals-butler/src/client/evidence-workbench.ts": 31,
       "packages/dsh-deals-butler/src/client/helpers.ts": 1,
-      "packages/dsh-deals-butler/src/client/index.ts": 92,
+      "packages/dsh-deals-butler/src/client/index.ts": 82,
       "packages/dsh-deals-butler/src/client/sandbox-view.ts": 30,
       "packages/dsh-deals-butler/src/client/session-bridge.ts": 14,
       "packages/dsh-deals-butler/src/client/session-desk-view.ts": 46,
@@ -33,10 +33,10 @@
       "packages/dsh-deals-butler/src/engine/evidence.ts": 30,
       "packages/dsh-deals-butler/src/engine/health.ts": 51,
       "packages/dsh-deals-butler/src/engine/home.ts": 34,
-      "packages/dsh-deals-butler/src/engine/l1.ts": 35,
+      "packages/dsh-deals-butler/src/engine/l1.ts": 34,
       "packages/dsh-deals-butler/src/engine/money.ts": 3,
       "packages/dsh-deals-butler/src/engine/overview.ts": 48,
-      "packages/dsh-deals-butler/src/engine/quote.ts": 35,
+      "packages/dsh-deals-butler/src/engine/quote.ts": 34,
       "packages/dsh-deals-butler/src/engine/records.ts": 7,
       "packages/dsh-deals-butler/src/engine/remote-cache.ts": 8,
       "packages/dsh-deals-butler/src/engine/rules-core.ts": 9,
@@ -55,7 +55,6 @@
       "tools/test-telemetry-reporter.ts": 1
     },
     "no-raw-fs-without-containment": {},
-    "no-nullable-money-coercion": {},
     "no-plain-object-untrusted-dict": {},
     "no-raw-arg-in-error": {}
   }

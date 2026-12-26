@@ -50,7 +50,7 @@
 | `销售/互动态.csv` | 商机ID、日期、是否实质、来源文件、定位、原文摘录 | 互动ID、类型、参与角色、摘要 |
 | `销售/信号.csv` | 商机ID、日期、类型、来源文件、定位、原文摘录 | 信号ID、内容 |
 | `报价/报价单.csv` | 报价ID、项目、项目类型、含税报价、增值税率、直接成本、实施人天、人天单价、质保年数、质保费率、平均垫资额、年化资金成本率、垫资天数、附加税费率、首付款比例、范围边界是否明确、计划工期天 | 商机ID、客户、报价日期 |
-| `报价/历史项目.csv` | 项目类型、人天数、人天单价、工期天 | 项目ID、实际毛利率 |
+| `报价/历史项目.csv` | 项目类型、人天数、人天单价、工期天 | 项目ID、实际毛利率、项目名称、客户、合同金额、结案日期、实际回款天数 |
 
 可选补充输入（缺失时静默）：`财务/应收对账.csv`（`期间`、`来源系统`、`会计应收余额`，可选 `备注`）与 `原始资料/L1/来源状态.json`（`source`、`lastSyncAt`、`lastCoveredDate`）；语义分别见 M1 与 L1 本地只读导出。
 
@@ -86,11 +86,12 @@
 source: email        # email | meeting | phone | document，或 邮件/会议/电话/文档
 date: 2026-12-10     # 省略时取文件名前缀 YYYY-MM-DD
 opportunityId: OPP-1102  # 省略时按文件名/标题里的客户名、商机名称或商机ID归属
+contractId: HT-2026-047   # 可选；归属到已签合同时写入 contractDocuments[]（不混入商机互动态）
 substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 ---
 ```
 
-- **归属：** 文件名或首个标题里出现唯一一个客户名/商机名称/商机ID，或 frontmatter 显式 `opportunityId`。无归属、多个匹配、无日期、来源类型不支持、正文为空都会整份文件进入跳过清单并说明原因；可在 frontmatter 补 `opportunityId`。
+- **归属：** 文件名或首个标题里出现唯一一个客户名/商机名称/商机ID，或 frontmatter 显式 `opportunityId` / `contractId`。`contractId` 命中已签合同（或唯一匹配合同名/ID）时输出到 `contractDocuments[]`（不混入商机互动态，并保留 `contract:<id>` 封顶域）。无归属、多个匹配、无日期、来源类型不支持、正文为空都会整份文件进入跳过清单并说明原因；可在 frontmatter 补 `opportunityId` 或 `contractId`。`原始资料/L1/` 同样纳入 `computeLedgerSignature()`（递归最多 5 层、最多 100 份、单文件 ≤ 2 MiB、拒符号链接）。
 - **段落：** 标题（`#` 行）不参与段落计数；正文按空行分段，`定位` 是 `第 N 段`，`原文摘录` 是整段文字。每个文件生成一条互动（首段为摘录）；信号按段匹配。
 - **是否实质：** 省略时会议/电话/文档按「是」，邮件出现礼节词（感谢/问候/礼节/致谢/祝好）按「否」；`substantive` 显式值优先。
 - **信号关键词规则（只有这些类型参与 M2；未匹配不等于没有）：**
@@ -245,8 +246,18 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 - **有条件接**：达到底线但低于目标，或仍有必须谈的条款。
 - **不能接**：真实毛利率低于底线（或无法计算）。
 - **敏感性**：人天 +10%、账期 +30 天、质保 +1 年，分别重算真实毛利率并给出变化（基点）。
-- **历史同类偏差**：同 `项目类型` 的历史项目，样本数 ≥ `minHistoricalSamples` 才给基线；取人天数、人天单价、工期天的中位数。绝对偏差 ≥ `historyDeviationThresholdBps` 才标明显偏差。
+- **历史同类偏差**：同 `项目类型` 的历史项目，样本数 ≥ `minHistoricalSamples` 才给基线；取人天数、人天单价、工期天的中位数。绝对偏差 ≥ `historyDeviationThresholdBps` 才标明显偏差。`parseHistoryRecord()` 同时解析可选 `实际毛利率`（`actualMarginBps`）及 `项目名称`/`客户`/`合同金额`/`结案日期`/`实际回款天数` 供 `dealBoard` 已结账展示。
 - **必须谈的条款**：首付款低于 `minAdvanceRatioBps`、范围边界不是「是」、质保年数超过 `maxStandardWarrantyYears`、垫资天数超过 `fundingDaysAlert`、真实毛利率低于 `targetMarginBps` 时分别生成付款节点、范围边界、质保范围、账期、报价水平的谈判项。`mustNegotiateText` 以「必须谈的条款：」开头并应包括全部项。
+
+## 全盘生意视图 `snapshot.dealBoard`
+
+V8.2 默认首页消费单一派生投影 `snapshot.dealBoard`（`src/engine/deal-board.ts`，纯 BigInt / 整数分 / 零 `node:fs` 依赖），在 `decorateEvidenceIds(snapshot)` 之前挂载，确保每条 `evidences[]` 获得稳定 `ev_*` ID：
+
+- **四态生命周期（`deals[]`）：** `negotiating`（在谈待拍板）、`active`（正在做等回款）、`exploring`（在探索观望，如早期阶段且决策人/预算未明确）、`past`（过去已结，含已结历史项目与丢单）。
+- **合并与消歧：** 报价按 `crossBrief.quoteOpportunityLinks` 并入对应商机（未匹配报价保留为孤立在谈卡，不静默丢弃、不强行选主）；商机与前期在手合同同名时标记 `disambiguationTag`（`add-on` / `signed-prior`）。
+- **跨季度合同与回款对账：** 全盘汇总跨全部季度（不局限于 `quarter`），`scheduledOutstandingCents`、`receivedCents`、`unscheduledCents`（超排期时钳制为 `0` 并写入 `unknowns`，不产生负数待排期）与 `activeContractTotalCents` 任一溢出均降级为 `null`（绝不降成 `0`）；同步保留本季 `quarterSignedCents`、前期合同 `priorActiveContractsCents`、按时间排序的 `cashTimeline[]` 与独立对账 `reconciliation`。
+- **证据与缺表诚实降级：** 商机卡汇总行证据、`health` 风险证据及 `overview.gapCoverage` 证据（与 `crossBrief.priorityAlerts` 同源）；合同卡挂接 L1 `contractDocuments[]` 并逐条经原文校验。任意核心表缺失时 `tableAvailability.*` 为 `false`、对应合计保持 `null`；缺 `报价/报价单.csv` 或未挂报价时仍可由前端按经验参数做「估算参考」粗算（明确标识，不混入已核实底表）。
+- **V6.1/V7.2 无损桥接：** 每单携带 `archetypeId`、`hasV2Workflow` 与 `primaryWorkflowId`，直接拉起 `deals_audit_workflow` 与后台规程工作室，不另建第二套工作流模型。
 
 ### 多单型经济研判（V6.1 `deals_analyze_deal`）
 

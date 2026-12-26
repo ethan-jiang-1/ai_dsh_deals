@@ -12,9 +12,9 @@ intent: 调研小企业老板与 CFO/财务看待一单生意的心智模型差�
 
 ## 一、现状病灶：为什么「本周三问 / 周报节奏」让老板头疼？
 
-先回到用户 2026-12-26 实机打开当前插件首屏（见 [index.ts](../../../packages/dsh-deals-butler/src/client/index.ts) 与 [locales.ts](../../../packages/dsh-deals-butler/src/client/locales.ts)）时最直观的感受——**「时间的事把注意力吸引走了，我更关心眼前这几单生意一目了然」**。
+先回到用户 2026-12-26 实机打开当前插件首屏（见 [index.ts](../../../../packages/dsh-deals-butler/src/client/index.ts) 与 [locales.ts](../../../../packages/dsh-deals-butler/src/client/locales.ts)）时最直观的感受——**「时间的事把注意力吸引走了，我更关心眼前这几单生意一目了然」**。
 
-核对当前首屏的真实信息架构与演示工作区数据（[deals-workspace/生意管家](../../../deals-workspace/生意管家/README.md)），这个“头疼感”背后有三个结构性 UX 病灶：
+核对当前首屏的真实信息架构与演示工作区数据（[deals-workspace/生意管家](../../../../deals-workspace/生意管家/README.md)），这个“头疼感”背后有三个结构性 UX 病灶：
 
 ### 病灶 1：把「汇报节拍」当成产品大门，制造“交周报”的职场压迫感
 - 当前首页从左到右、从上到下，反复强化的是**日历与汇报节奏**：

@@ -536,11 +536,12 @@ export async function computeHealth(context: any, options: any) {
 export async function runHealth(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const [context, hybrid] = await Promise.all([
-    loadContext(rootDir, ['opportunities', 'interactions', 'signals']),
+    loadContext(rootDir, ['opportunities', 'interactions', 'signals', 'contracts']),
     loadHybridIntakeConfig(rootDir),
   ])
   const l1 = await loadL1Sources(rootDir, {
     opportunities: context.tables.opportunities,
+    contracts: context.tables.contracts,
     ...(hybrid.aliases.length > 0 ? { aliases: hybrid.aliases } : {}),
     ...(hybrid.l1Caps !== null ? { caps: { asOf, ...hybrid.l1Caps } } : {}),
   })

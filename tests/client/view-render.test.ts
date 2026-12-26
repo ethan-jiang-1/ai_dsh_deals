@@ -60,19 +60,26 @@ function textKey(html: any, key: any) {
   return html.includes(key)
 }
 
-test('home page shows the three answers first, marks demo data, and keeps the data path out of the first screen', async () => {
+test('home page shows the V8 deal board first, marks demo data, and keeps the data path out of the first screen', async () => {
   const data = await demoSnapshot()
   const html = renderHome(data)
-  assert.match(html, />questions\.money</)
-  assert.match(html, />questions\.risk</)
-  assert.match(html, />questions\.quote</)
+  assert.match(html, /data-testid="v8-deal-board"/)
+  assert.match(html, /data-testid="v8-calm-lead"/)
+  assert.match(html, /data-testid="v8-cash-wallet"/)
+  assert.match(html, /v8\.groupNegotiating/)
+  assert.match(html, /v8\.groupActive/)
+  assert.match(html, /v8\.groupExploring/)
+  assert.match(html, /v8\.groupPast/)
   assert.match(html, />title</)
   assert.match(html, /dataBasis/)
   assert.match(html, /demoTag/)
   assert.match(html, /demoBannerCopy/)
-  assert.match(html, /money\.gap/)
   assert.equal(html.includes(data.dataDir), false, 'the data directory belongs in the data drawer, not the first screen')
   assert.equal(html.includes('V0.1'), false)
+  assert.equal(html.includes('W51'), false)
+  assert.equal(html.includes('本周三问'), false)
+  assert.equal(html.includes('周报节奏'), false)
+  assert.equal(html.includes('规则与血缘'), false)
 })
 
 test('demo marking comes from the host fact, not from a path guess', async () => {
@@ -276,14 +283,16 @@ test('the data drawer carries the data folder, sources, rules/assumptions, and u
   assert.match(drawerHtml, /unknowns/)
 })
 
-test('an empty data directory is a first-run state, not three empty question cards', () => {
+test('an empty data directory is a Day 0 first-run state, not empty deal cards', () => {
   const html = renderHome({ ok: false, code: 'DATA_DIR_NOT_FOUND', message: '没有找到数据目录', dataDir: '/tmp/empty-data' })
+  assert.match(html, /data-testid="v8-day0-coldstart"/)
   assert.match(html, /emptyTitle/)
-  assert.match(html, /emptyCopy/)
-  assert.match(html, /emptyStep1/)
-  assert.match(html, /emptyStep2/)
-  assert.match(html, /emptyStep3/)
-  assert.equal(html.includes('questions.money'), false)
+  assert.match(html, /v8\.day0Title/)
+  assert.match(html, /v8\.day0Subtitle/)
+  assert.match(html, /v8\.day0Starter1Title/)
+  assert.match(html, /v8\.day0Starter2Title/)
+  assert.match(html, /v8\.day0Starter3Title/)
+  assert.equal(html.includes('v8-deal-board'), false)
   assert.equal(html.includes('/tmp/empty-data'), false)
 })
 
@@ -295,11 +304,11 @@ test('a first load failure shows a retry and never a loading claim', () => {
   assert.match(html, /refresh/)
 })
 
-test('a refresh failure keeps the last good brief and marks it stale', async () => {
+test('a refresh failure keeps the last good deal board and marks it stale', async () => {
   const data = await demoSnapshot()
   const html = renderHome(data, { error: 'HTTP 500' })
   assert.match(html, /staleNotice/)
-  assert.match(html, /questions\.money/)
+  assert.match(html, /data-testid="v8-deal-board"/)
   assert.equal(html.includes('refreshing'), false)
 })
 
@@ -328,7 +337,19 @@ test('multiple quotes stay a list without inventing a primary quote', async () =
   const first = data.quotes.quotes[0]
   const second = { ...first, quoteId: 'BJ-2026-1202', project: '第二笔报价' }
   const multi = { ...data, quotes: { ...data.quotes, quotes: [first, second] } }
-  const html = renderHome(multi)
+  const html = render(React.createElement(plugin.components.QuoteSection, {
+    t,
+    value: multi.quotes,
+    effectiveRules: multi.effectiveRules,
+    open: true,
+    onToggle: () => {},
+    selectedQuoteId: null,
+    onSelectQuote: () => {},
+    onOpenEvidence: () => {},
+    onOpenData: () => {},
+    onLaunchPrompt: () => {},
+    freshness: multi.freshness,
+  }))
   assert.match(html, /quoteCount/)
   assert.match(html, /江北机场智慧运维一期/)
   assert.match(html, /第二笔报价/)
@@ -415,7 +436,13 @@ test('missing-opportunities snapshot renders the week-over-week missing reason (
     rmSync(join(dataDir, '销售', '商机表.csv'), { force: true })
     rmSync(join(dataDir, '销售', '商机表.xlsx'), { force: true })
     const data: any = { ok: true, ...(await buildHomeSnapshot(dataDir, { asOf: '2026-12-17' })) }
-    const html = renderHome(data)
+    const html = render(React.createElement(HomeView, {
+      t: (key: string) => (key === 'v8.wowMissingPrefix' ? '周环比：' : key),
+      data,
+      error: null,
+      loading: false,
+      onRefresh: () => {},
+    }))
     assert.ok(html.includes('未读到商机表，无法判断哪单要出事。'))
     assert.ok(html.includes('周环比：未读到 销售/商机表.csv'))
     assert.equal(html.includes('金额和阶段没有变化'), false)

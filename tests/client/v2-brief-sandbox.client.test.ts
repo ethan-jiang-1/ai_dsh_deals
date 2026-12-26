@@ -37,16 +37,16 @@ const plugin = loadPlugin()
 const { HomeView, QuoteSandboxPanel } = plugin.components
 const { rulerLayout, isoWeekOf } = plugin.viewModel
 
-test('V2-02 home brief shows UTC ISO week, rule-triggered priority alerts, and jump strip', async () => {
+test('V2-02 home brief shows calm deal board with core deals and keeps UTC ISO week off L0', async () => {
   const data = { ok: true, ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })) }
   assert.equal(typeof isoWeekOf, 'function')
   assert.equal(isoWeekOf('2026-12-18'), 'W51')
 
   const html = render(React.createElement(HomeView, { t, data, error: null, loading: false, onRefresh: () => {} }))
-  assert.match(html, /dbt-alert-grid/)
-  assert.match(html, /dbt-jump-strip/)
-  assert.match(html, /W51/)
-  assert.match(html, /BJ-2026-1201/)
+  assert.match(html, /data-testid="v8-calm-lead"/)
+  assert.match(html, /data-testid="v8-cash-wallet"/)
+  assert.equal(html.includes('W51'), false, 'L0 must not show weekly report code W51')
+  assert.match(html, /OPP-1101/)
   assert.match(html, /OPP-1102/)
   assert.match(html, /HT-2026-047/)
 })

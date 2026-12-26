@@ -250,8 +250,11 @@ async function main() {
 
   async function closeDrawer() {
     return evaluate(`(() => {
-      const button = [...document.querySelectorAll('button')]
-        .find((element) => ['Close', '关闭'].includes((element.getAttribute('aria-label') || '').trim()));
+      const topCandidates = [...document.querySelectorAll('.dbt-drawer button[aria-label], .dbt-workbench-dock button[aria-label]')]
+        .filter((element) => ['Close', '关闭'].includes((element.getAttribute('aria-label') || '').trim()));
+      const allCandidates = [...document.querySelectorAll('button')]
+        .filter((element) => ['Close', '关闭'].includes((element.getAttribute('aria-label') || '').trim()));
+      const button = topCandidates.at(-1) ?? allCandidates.at(-1);
       if (!button) return false;
       button.click();
       return true;
@@ -304,7 +307,14 @@ async function main() {
       text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
       const failure = diagnoseAccessFailure(text)
       if (failure !== undefined) throw new Error(`从另一个本地页面点击启动 URL 没有进入生意管家：${failure}`)
-      if (text.includes('Is the quarter covered?') || text.includes('钱够不够')) return
+      if (
+        text.includes('眼前生意盘')
+        || text.includes('Deals at a glance')
+        || text.includes('在谈待拍板')
+        || text.includes('Negotiating')
+        || text.includes('已排期应收')
+        || text.includes('Scheduled to collect')
+      ) return
     }
     throw new Error(`从另一个本地页面点击启动 URL 没有到达生意管家首屏：\n${tail(text, 15)}`)
   }
@@ -327,7 +337,9 @@ async function main() {
     accessFailure = diagnoseAccessFailure(body)
     if (accessFailure !== undefined) break
     if (body.includes('Continue') || body.includes('Business butler') || body.includes('生意管家')
-      || body.includes('Is the quarter covered?') || body.includes('钱够不够')) break
+      || body.includes('眼前生意盘') || body.includes('Deals at a glance')
+      || body.includes('在谈待拍板') || body.includes('Negotiating')
+      || body.includes('已排期应收') || body.includes('Scheduled to collect')) break
   }
   if (accessFailure !== undefined) throw new Error(accessFailure)
   await dismissWelcome()
@@ -339,10 +351,20 @@ async function main() {
   for (let index = 0; index < 40; index += 1) {
     await sleep(500)
     panelText = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-    if (panelText.includes('Is the quarter covered?') || panelText.includes('钱够不够')) break
+    if (
+      panelText.includes('在谈待拍板')
+      || panelText.includes('Negotiating')
+      || panelText.includes('已排期应收')
+      || panelText.includes('Scheduled to collect')
+    ) break
   }
-  if (!panelText.includes('Is the quarter covered?') && !panelText.includes('钱够不够')) {
-    throw new Error(`启动后首屏不是生意管家首页（没有点击侧栏）：\n${tail(panelText, 15)}`)
+  if (
+    !panelText.includes('在谈待拍板')
+    && !panelText.includes('Negotiating')
+    && !panelText.includes('已排期应收')
+    && !panelText.includes('Scheduled to collect')
+  ) {
+    throw new Error(`启动后首屏不是 V8.2 生意管家眼前生意盘（没有点击侧栏）：\n${tail(panelText, 15)}`)
   }
   const snapshotProbe = await evaluate(`(async () => {
     const response = await fetch('/deals-butler/snapshot');
@@ -353,6 +375,11 @@ async function main() {
       demo: payload?.demo === true,
       dataDir: typeof payload?.dataDir === 'string' ? payload.dataDir : null,
       quarter: typeof payload?.quarter === 'string' ? payload.quarter : null,
+      dealCount: Array.isArray(payload?.dealBoard?.deals) ? payload.dealBoard.deals.length : 0,
+      unscheduledCents: payload?.dealBoard?.cashSummary?.unscheduledCents ?? null,
+      timelineDates: Array.isArray(payload?.dealBoard?.cashTimeline)
+        ? payload.dealBoard.cashTimeline.map((item) => item?.dueDate).filter((d) => typeof d === 'string')
+        : [],
       archetypeIds: Array.isArray(payload?.archetypes?.blueprints)
         ? payload.archetypes.blueprints.map((b) => b?.id).filter((id) => typeof id === 'string')
         : [],
@@ -360,6 +387,17 @@ async function main() {
   })()`).catch((error) => ({ error: String(error) }))
   if (snapshotProbe === undefined || snapshotProbe.error !== undefined || snapshotProbe.ok !== true) {
     throw new Error(`页面没有读到可用的 /deals-butler/snapshot：${JSON.stringify(snapshotProbe ?? null)}`)
+  }
+  if (snapshotProbe.demo) {
+    if (snapshotProbe.dealCount !== 14) {
+      throw new Error(`演示快照 dealBoard.deals 期望 14 单，实际 ${snapshotProbe.dealCount}`)
+    }
+    if (snapshotProbe.unscheduledCents !== 840000000) {
+      throw new Error(`演示快照 dealBoard.cashSummary.unscheduledCents 期望 840000000，实际 ${snapshotProbe.unscheduledCents}`)
+    }
+    if (!Array.isArray(snapshotProbe.timelineDates) || !snapshotProbe.timelineDates.includes('2027-01-15')) {
+      throw new Error(`演示快照 dealBoard.cashTimeline 缺少跨季度 2027-01-15：${JSON.stringify(snapshotProbe.timelineDates)}`)
+    }
   }
   const expectedArchetypeIds = [
     'fixed-delivery',
@@ -380,12 +418,18 @@ async function main() {
   const expectedQuarter = snapshotProbe.quarter ?? '2026Q4'
   if (!panelText.includes(expectedQuarter)) throw new Error(`首页面板没有显示数据的季度 ${expectedQuarter}`)
   if (!panelText.includes('Read-only') && !panelText.includes('只读')) throw new Error('首页面板没有显示只读边界')
-  if (!panelText.includes('Which deals are at risk?') && !panelText.includes('哪单要出事')) throw new Error('首页没有显示第二问')
-  if (!panelText.includes('Can this quote be accepted?') && !panelText.includes('这笔报价能不能接')) throw new Error('首页没有显示第三问')
+  if (!panelText.includes('正在做 · 等回款') && !panelText.includes('Active / waiting on cash')) throw new Error('首页没有显示「正在做 · 等回款」分段')
+  if (!panelText.includes('在探索 · 观望') && !panelText.includes('Exploring / worth a look?')) throw new Error('首页没有显示「在探索 · 观望」分段')
+  if (!panelText.includes('过去已结') && !panelText.includes('Past / closed & archived')) throw new Error('首页没有显示「过去已结」分段')
+  for (const banned of ['本周三问', '本周晨报', '周报节奏', '规则与血缘', 'W51', '高置信在途']) {
+    if (panelText.includes(banned)) throw new Error(`V8.2 L0 首屏泄露禁用黑话/周报词：${banned}`)
+  }
   if (snapshotProbe.demo) {
     if (!panelText.includes('Demo data') && !panelText.includes('演示数据')) throw new Error('首页没有显示演示数据标记')
     if (!panelText.includes('This is example data') && !panelText.includes('示例数据')) throw new Error('首页没有解释演示数据来自哪里')
   }
+  const overflowHome1440 = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
+  if (overflowHome1440) throw new Error('V8.2 L0 首屏 1440px 出现横向溢出')
   await dismissWelcome()
   await assertNoOnboarding()
   await screenshot('01-home.png')
@@ -405,28 +449,56 @@ async function main() {
   if (!(await closeDrawer())) throw new Error('没有找到抽屉关闭按钮')
 
   if (liveUrl === undefined) {
-    const openedRisk = await evaluate(`(() => {
-      const heading = [...document.querySelectorAll('h2')]
-        .find((element) => ['Which deals are at risk?', '哪单要出事'].includes((element.textContent || '').trim()));
-      if (!heading) return false;
-      const button = heading.closest('section')?.querySelector('button[aria-expanded]');
-      if (!button) return false;
-      button.click();
+    // V8.2: expand cross-quarter cash timeline and verify 2027-01-15 / ¥175万
+    const expandedTimeline = await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-cash-timeline-toggle"]');
+      if (!btn) return false;
+      btn.click();
       return true;
     })()`)
-    if (!openedRisk) throw new Error('没有找到风险分区的展开按钮')
+    if (!expandedTimeline) throw new Error('没有找到跨季度回款时间线展开按钮 v8-cash-timeline-toggle')
+    const timelineText = await waitForText(['2027-01-15'])
+    if (!timelineText.includes('2027-01-15') || (!timelineText.includes('¥175万') && !timelineText.includes('¥1.75M'))) {
+      throw new Error(`跨季度回款时间线缺少 2027-01-15 / ¥175万：\n${tail(timelineText, 15)}`)
+    }
+
+    // V8.2: toggle Kanban view (4 lifecycle columns, 0 overflow), then return to List view
+    const toggledKanban = await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-view-kanban"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!toggledKanban) throw new Error('没有找到看板切换按钮 v8-view-kanban')
+    await sleep(200)
+    const kanbanInfo = await evaluate(`({
+      cols: document.querySelectorAll('.dbt-v8-kanban-col').length,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    })`)
+    if (kanbanInfo.cols !== 4 || kanbanInfo.overflow) {
+      throw new Error(`四列看板检查失败：${JSON.stringify(kanbanInfo)}`)
+    }
+    await evaluate(`document.querySelector('[data-testid="v8-view-list"]')?.click()`)
+    await sleep(150)
+
+    // V8.2: open OPP-1101 deal drawer -> evidence drawer -> original preview
+    const openedDeal = await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-deal-card-OPP-1101"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!openedDeal) throw new Error('没有找到 OPP-1101 商机卡片')
     await sleep(250)
+    const drawerReady = await evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)
+    if (!drawerReady) throw new Error('点击 OPP-1101 后未打开 v8-deal-drawer')
     const openedEvidence = await evaluate(`(() => {
-      const heading = [...document.querySelectorAll('h2')]
-        .find((element) => ['Which deals are at risk?', '哪单要出事'].includes((element.textContent || '').trim()));
-      if (!heading) return false;
-      const article = heading.closest('section')?.querySelector('article');
-      const button = article?.querySelector('button');
-      if (!button) return false;
-      button.click();
+      const btn = document.querySelector('[data-testid="v8-open-evidence-btn"]');
+      if (!btn) return false;
+      btn.click();
       return true;
     })()`)
-    if (!openedEvidence) throw new Error('没有找到商机证据按钮')
+    if (!openedEvidence) throw new Error('OPP-1101 抽屉缺少 v8-open-evidence-btn')
     const evidenceText = await waitForText(['Table row read', '表格行已读', 'Original excerpt verified', '原文摘录已核对'])
     if (!evidenceText.includes('Table row read') && !evidenceText.includes('表格行已读')
       && !evidenceText.includes('Original excerpt verified') && !evidenceText.includes('原文摘录已核对')) {
@@ -435,12 +507,38 @@ async function main() {
     if (!evidenceText.includes('Open original') && !evidenceText.includes('打开原文')) {
       throw new Error('证据抽屉没有打开原文入口')
     }
+    // P0 hit-test guard: EvidenceDrawer MUST sit visually on top of DealBriefDrawer (not occluded by z-index)
+    const evHitTest = await evaluate(`(() => {
+      const dock = document.querySelector('.dbt-workbench-dock, .dbt-drawer');
+      if (!dock) return { ok: false, reason: 'missing dock/drawer' };
+      const r = dock.getBoundingClientRect();
+      const topEl = document.elementFromPoint(Math.max(1, r.left + r.width / 2), Math.max(1, r.top + 80));
+      return {
+        ok: Boolean(topEl && dock.contains(topEl)),
+        dockZ: getComputedStyle(dock).zIndex,
+        hitTag: topEl?.tagName ?? null,
+        hitClass: topEl?.className ?? null,
+      };
+    })()`)
+    if (!evHitTest.ok) {
+      throw new Error(`证据抽屉被其他层遮挡（P0 z-index 回归）：${JSON.stringify(evHitTest)}`)
+    }
     await sleep(350)
     await screenshot('01-risk-evidence.png')
 
-    if (!(await clickButton(['Open original', '打开原文']))) throw new Error('没有找到打开原文按钮')
-    const originalText = await waitForText(['客户技术与采购参加'])
-    if (!originalText.includes('客户技术与采购参加')) {
+    const clickedDocOriginal = await evaluate(`(() => {
+      const items = [...document.querySelectorAll('.dbt-evidence-item, li')];
+      const docItem = items.find((el) => (el.textContent || '').includes('2026-12-12-江北机场-标前沟通.md'));
+      const btn = docItem
+        ? [...docItem.querySelectorAll('button')].find((b) => ['Open original', '打开原文'].includes((b.textContent || '').trim()))
+        : [...document.querySelectorAll('button')].find((b) => ['Open original', '打开原文'].includes((b.textContent || '').trim()));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!clickedDocOriginal) throw new Error('没有找到打开原文按钮')
+    const originalText = await waitForText(['评标结果预计下周出'])
+    if (!originalText.includes('评标结果预计下周出')) {
       throw new Error(`原文预览没有显示真实原文：\n${tail(originalText, 15)}`)
     }
     await sleep(350)
@@ -448,10 +546,40 @@ async function main() {
     if (!(await clickButton(['Close original', '收起原文']))) throw new Error('没有找到收起原文按钮')
     for (let index = 0; index < 20; index += 1) {
       const collapsed = await evaluate('document.body?.innerText ?? ""')
-      if (!collapsed.includes('客户技术与采购参加')) break
+      if (!collapsed.includes('评标结果预计下周出')) break
       await sleep(150)
     }
     await closeDrawer()
+    await sleep(150)
+
+    // Verify L2 sandbox + V7.2 workflow trigger + Studio deep link inside OPP-1101 drawer
+    const openedSandbox = await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-toggle-sandbox-btn"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!openedSandbox) throw new Error('OPP-1101 抽屉缺少 v8-toggle-sandbox-btn')
+    await sleep(250)
+    const l2Controls = await evaluate(`({
+      sandbox: Boolean(document.querySelector('[data-testid="quote-sandbox"]')),
+      workflowBtn: Boolean(document.querySelector('[data-testid="v8-run-v7-workflow-btn"]')),
+      studioBtn: Boolean(document.querySelector('[data-testid="v8-open-archetype-studio-btn"]')),
+    })`)
+    if (!l2Controls.sandbox || !l2Controls.workflowBtn || !l2Controls.studioBtn) {
+      throw new Error(`OPP-1101 抽屉 L2/V7.2 控件缺失：${JSON.stringify(l2Controls)}`)
+    }
+    const closedDeal1 = await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-deal-drawer-close"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!closedDeal1) throw new Error('OPP-1101 抽屉缺少 v8-deal-drawer-close 关闭按钮')
+    await sleep(200)
+    if (await evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)) {
+      throw new Error('点击 v8-deal-drawer-close 后 OPP-1101 抽屉未卸载')
+    }
 
     // V7.2 Dual-Mode Isolation + Live Studio Save/Reset + Responsive Overflow checks
     const frontDeskCheck = await evaluate(`(() => ({
@@ -563,6 +691,95 @@ async function main() {
       await sleep(150)
     }
     if (!resetOk) throw new Error('后台工作室点击恢复出厂默认未成功')
+
+    // Also verify 01-fixed-delivery floorMarginBps=1500 (< targetMarginBps 1800) save live-propagates to L0 dealBoard & UI, then reset cleanly
+    await evaluate(`document.querySelector('[data-testid="archetype-card-fixed-delivery"]')?.click()`)
+    await sleep(200)
+    await evaluate(`document.querySelector('[data-testid="studio-subtab-customize"]')?.click()`)
+    await sleep(200)
+    const adjFixed = await evaluate(`(() => {
+      const input = document.querySelector('[data-testid="arch-input-fixed-delivery-floorMarginBps"]');
+      if (!input) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      if (setter) setter.call(input, '1500');
+      else input.value = '1500';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    if (!adjFixed) throw new Error('未找到 01-fixed-delivery 毛利率底线输入框')
+    for (let i = 0; i < 60; i += 1) {
+      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="studio-save-btn"]') && !document.querySelector('[data-testid="studio-save-btn"]').disabled)`)
+      if (ready) break
+      await sleep(150)
+    }
+    await evaluate(`document.querySelector('[data-testid="studio-save-btn"]')?.click()`)
+    let fixedSaved = false
+    for (let i = 0; i < 40; i += 1) {
+      fixedSaved = await evaluate(`Boolean(document.querySelector('[data-testid="studio-persist-banner"]')?.className.includes('ok'))`)
+      if (fixedSaved) break
+      await sleep(150)
+    }
+    if (!fixedSaved) throw new Error('01-fixed-delivery 阈值保存未成功')
+    const livePropagated = await evaluate(`(async () => {
+      const r = await fetch('/deals-butler/snapshot');
+      const p = await r.json();
+      const jb = p?.dealBoard?.deals?.find((d) => d.id === 'OPP-1101');
+      return jb?.quoteSummary?.floorMarginBps ?? null;
+    })()`)
+    if (livePropagated !== 1500) throw new Error(`01-fixed-delivery 保存未实时同步到 L0 dealBoard OPP-1101（期望 1500，实际 ${livePropagated}）`)
+    // Also verify the live UI refreshed via fusionStore.forceRefresh (not just a fresh fetch)
+    await evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+    await sleep(350)
+    await evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
+    await sleep(250)
+    await evaluate(`document.querySelector('[data-testid="v8-toggle-sandbox-btn"]')?.click()`)
+    let liveFloorText = ''
+    for (let i = 0; i < 40; i += 1) {
+      liveFloorText = await evaluate(`document.querySelector('[data-testid="margin-ruler"]')?.textContent || document.querySelector('[data-testid="quote-sandbox"]')?.textContent || ''`)
+      if (liveFloorText.includes('15.00%') || liveFloorText.includes('15.0%') || liveFloorText.includes('15%')) break
+      await sleep(150)
+    }
+    if (!liveFloorText.includes('15.00%') && !liveFloorText.includes('15.0%') && !liveFloorText.includes('15%')) {
+      throw new Error(`01-fixed-delivery 保存后前台 UI 未实时刷新至 15.00% 底线：${liveFloorText.slice(0, 200)}`)
+    }
+    const closedDeal2 = await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-deal-drawer-close"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!closedDeal2) throw new Error('OPP-1101 复核后缺少 v8-deal-drawer-close 按钮')
+    await sleep(150)
+    // Re-enter Studio and reset 01-fixed-delivery back to factory default cleanly
+    await evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] button')?.click()`)
+    for (let i = 0; i < 30; i += 1) {
+      if (await evaluate(`Boolean(document.querySelector('[data-testid="config-hub-tab-rules"]'))`)) break
+      await sleep(150)
+    }
+    await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
+    for (let i = 0; i < 30; i += 1) {
+      if (await evaluate(`Boolean(document.querySelector('[data-testid="archetype-card-fixed-delivery"]'))`)) break
+      await sleep(150)
+    }
+    await evaluate(`document.querySelector('[data-testid="archetype-card-fixed-delivery"]')?.click()`)
+    await sleep(200)
+    await evaluate(`document.querySelector('[data-testid="studio-subtab-customize"]')?.click()`)
+    for (let i = 0; i < 30; i += 1) {
+      if (await evaluate(`Boolean(document.querySelector('[data-testid="studio-reset-btn"]'))`)) break
+      await sleep(150)
+    }
+    await evaluate(`document.querySelector('[data-testid="studio-reset-btn"]')?.click()`)
+    let fixedReset = false
+    for (let i = 0; i < 40; i += 1) {
+      fixedReset = await evaluate(`(() => {
+        const b = document.querySelector('[data-testid="studio-persist-banner"]');
+        return Boolean(b && b.className.includes('ok') && /default|默认/i.test(b.textContent || ''));
+      })()`)
+      if (fixedReset) break
+      await sleep(150)
+    }
+    if (!fixedReset) throw new Error('01-fixed-delivery 恢复出厂默认未成功')
 
     const studioOverflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
     if (studioOverflow) throw new Error('后台工作室 1440px 出现横向溢出')

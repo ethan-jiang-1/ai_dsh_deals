@@ -22,7 +22,7 @@ V8.2 原型里之所以能呈现完整的「14 单四态盘子 + ¥840万 未排
 ## 二、实码盘点出的 5 处底层数据与架构缺口
 
 ### 缺口 1（最硬的数据盲区）：现行引擎按“单季度切片”，直接丢弃了跨季合同与下月回款！
-核对 [overview.ts](../../../packages/dsh-deals-butler/src/engine/overview.ts)：
+核对 [overview.ts](../../../../packages/dsh-deals-butler/src/engine/overview.ts)：
 1. **`parseContracts()`（L24–L61）**：只累加 `isInQuarter(date, quarter)` 的合同总额，**直接 `continue` 跳过了前期签约但仍在执行的合同**（演示数据里 `HT-2026-039 青禾一期 ¥520万` 签于 `2026-09-28` 属于 Q3，在 Q4 快照里彻底消失！），且根本**没有输出结构化的 `contracts[]` 列表**。
 2. **`parseReceivables()`（L63–L124）**：同样只取 `isInQuarter(dueDate, quarter)`，**直接丢掉了跨季到期的回款**（演示数据里 `HT-2026-047 宁海化工 2027-01-15 应回 ¥175万` 在 `2026Q4` 快照里彻底隐身！老板在 12 月底看“接下来钱怎么进兜”，居然看不见 15 天后要进账的 175 万！）。
 3. **缺少「未排期合同余额」对账（`unscheduledCents`）**：现行引擎没有把每份合同的 `合同金额` 与其名下 `回款计划.csv` 的合计 `应回款金额` 做整数分减法，因此算不出 V8.2 里极有价值的 **「另有 ¥840万 已签合同尚未登记回款排期」** 提醒。
@@ -36,7 +36,7 @@ V8.2 原型里之所以能呈现完整的「14 单四态盘子 + ¥840万 未排
 ---
 
 ### 缺口 2：「过去已结」历史项目在引擎里未输出，且 `实际毛利率` 列目前被丢弃
-核对 [table-specs.ts](../../../packages/dsh-deals-butler/src/engine/table-specs.ts) 与 [quote.ts](../../../packages/dsh-deals-butler/src/engine/quote.ts)：
+核对 [table-specs.ts](../../../../packages/dsh-deals-butler/src/engine/table-specs.ts) 与 [quote.ts](../../../../packages/dsh-deals-butler/src/engine/quote.ts)：
 - `table-specs.ts`（L116–L128）已经定义了 `history.fields.actualMargin = '实际毛利率'`；
 - 但 `quote.ts` 的 `parseHistoryRecord()`（L104–L113）**只解析了 `id / projectType / personDaysHundredths / dayRateCents / durationDays`，压根没有解析 `actualMargin`**，也没有向 `snapshot` 输出 `pastProjects[]` 列表（历史表只被用来在后台算同类人天中位数）。
 - 此外，真实企业翻老账时，光看一个 `HJ-2025-03` 编号不够直观。
@@ -48,7 +48,7 @@ V8.2 原型里之所以能呈现完整的「14 单四态盘子 + ¥840万 未排
 ---
 
 ### 缺口 3：缺少 Host 侧单一事实源 `snapshot.dealBoard`（严禁客户端手拼四态与同名消歧）
-核对 [home.ts](../../../packages/dsh-deals-butler/src/engine/home.ts)：
+核对 [home.ts](../../../../packages/dsh-deals-butler/src/engine/home.ts)：
 - 目前跨表关联只有 `crossBrief.quoteOpportunityLinks`（仅把报价连到商机）；商机、合同、回款、报价、历史项目的四态归并规则尚未沉淀为 Host 单一事实源。
 - 必须把以下确定性规则收口进 **`src/engine/deal-board.ts`**，由 `buildHomeSnapshot()` 产出 `snapshot.dealBoard`（客户端只做展示与调用真 `quote-core.ts` 试算）：
   1. **四态归并确定性规则（无浮点、无猜测）**：
@@ -62,7 +62,7 @@ V8.2 原型里之所以能呈现完整的「14 单四态盘子 + ¥840万 未排
 ---
 
 ### 缺口 4：`原始资料/L1/` 目前只归属到商机，尚不能挂接到「合同 / 回款」
-核对 [DATA-CONTRACT.md](../../../docs/design/DATA-CONTRACT.md) 与 `src/engine/l1.ts`：
+核对 [DATA-CONTRACT.md](../../../../docs/design/DATA-CONTRACT.md) 与 `src/engine/l1.ts`：
 - 当前 `原始资料/L1/` 下的会议纪要/邮件导出仅支持按 `opportunityId`（或商机名/客户名）归属到商机表，尚不支持 `contractId`（合同号）归属。
 - 结果：老板在「正在做 / 等回款」点开 **宁海化工（`HT-2026-047`）** 时，只能看到 `回款计划.csv` 的数字行，看不到“对方财务上周邮件回复验收单已入账、预计下周打款”这类原始沟通证据。
 
@@ -104,8 +104,8 @@ V8.2 原型里之所以能呈现完整的「14 单四态盘子 + ¥840万 未排
 切换首页主门面从「本周三问 / 本周晨报 / 周报节奏」→「眼前生意盘」会触及以下既有文件，立项为 issue 后须同步更新并在真实面上跑绿：
 
 1. **产品与数据文档合同（需用户授权变更公共行为）**：
-   - [docs/product/PRODUCT.md](../../../docs/product/PRODUCT.md)：原「每周主动开口三次 / 三个入口问题」主包装需更新为「眼前生意盘四态（探索 / 在谈 / 在做 / 过去已结）+ 按需深潜（L0→L3）」，三问继续作为底层引擎与对话工具能力保留；
-   - [docs/design/DATA-CONTRACT.md](../../../docs/design/DATA-CONTRACT.md)：补充 `snapshot.dealBoard` 跨季合同/回款全盘口径、`历史项目.csv` 可选扩展列、`L1` 合同归属。
+   - [docs/product/PRODUCT.md](../../../../docs/product/PRODUCT.md)：原「每周主动开口三次 / 三个入口问题」主包装需更新为「眼前生意盘四态（探索 / 在谈 / 在做 / 过去已结）+ 按需深潜（L0→L3）」，三问继续作为底层引擎与对话工具能力保留；
+   - [docs/design/DATA-CONTRACT.md](../../../../docs/design/DATA-CONTRACT.md)：补充 `snapshot.dealBoard` 跨季合同/回款全盘口径、`历史项目.csv` 可选扩展列、`L1` 合同归属。
 2. **现行页面与端到端探针（硬编码了旧文案）**：
    - `probes/page-smoke.ts`（断言了 `钱够不够 / 哪单要出事 / 这笔报价能不能接`）
    - `probes/v2-page-e2e.ts`（点击了 `本周三问` 按钮）

@@ -67,6 +67,9 @@ export function createConfigHubView(
         archetypes: nextArchetypes,
         ...(typeof nextSignature === 'string' && nextSignature ? { ledgerSignature: nextSignature } : {}),
       })
+      if (typeof fetch === 'function' && typeof deps.fusionStore?.forceRefresh === 'function') {
+        void deps.fusionStore.forceRefresh(fetch, '/deals-butler/snapshot')
+      }
     }
 
     return h('div', { className: 'dbt-hub-root dbt-studio-shell', 'data-testid': 'deals-config-hub' },

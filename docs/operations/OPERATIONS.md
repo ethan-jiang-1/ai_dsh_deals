@@ -27,13 +27,13 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 - `start` 是前台长驻服务，直到 Ctrl+C 才退出；自动化和 agent 应在后台任务或另一个终端运行。停止后 `runtime/` 中的登录态和会话数据不会被自动清理。
 - 本地 `file:` 安装可能来自 pnpm 的旧快照，新增/删除文件、已改文件、profile 组合变化和运行中进程的加载状态都不可靠。更新本仓代码后请重跑 `setup`（会 remove 后重新 add 本包）、重启 harness，并在新会话里验证。
 
-在独立 harness 里，打开 URL 首屏应直接是「生意管家」本周三问首页；侧栏顶部是「生意管家」品牌和「本周三问」，不再出现通用 DSH 的 Plugins / Automation tasks 入口。会话里的工具、skills 和只读 fs 只对「生意管家」preset 可见。不要把插件安装到当前开发用的全局 Web profile。
+在独立 harness 里，打开 URL 首屏应直接是「生意管家」眼前生意盘首页；侧栏顶部是「生意管家」品牌和「眼前生意」，不再出现通用 DSH 的 Plugins / Automation tasks 入口。会话里的工具、skills 和只读 fs 只对「生意管家」preset 可见。不要把插件安装到当前开发用的全局 Web profile。
 
 ## 每天怎么用
 
 ### 首页三问
 
-启动后首屏就是 **生意管家**，也可以从侧栏点进。页面是 `main` 面板上的「本周三问」简报：首屏先给三个答案，细节按需展开；证据在右侧抽屉，数据与口径在另一抽屉。页面直接向当前 DSH Host 请求 `/deals-butler/snapshot`，不代算、不读浏览器本地文件。
+启动后首屏就是 **生意管家** 的 **眼前生意盘**（V8.2：L0 四态生意盘 → L1 单子简明账 + 顺口问管家 → L2 算账沙盒 / 真实 6+1 多角色联审会签 → L3 角落直达常用资料与后台规程工作室），底层仍保留「钱够不够、哪单要出事、这笔报价能不能接」三个确定性引擎与会话工具 100% 向后兼容；证据在右侧抽屉，数据与口径在另一抽屉，空目录呈现 Day 0 零表会话起手。页面直接向当前 DSH Host 请求 `/deals-butler/snapshot`（消费 `snapshot.dealBoard`），不代算、不读浏览器本地文件。
 
 - 通过 `pnpm start` 启动且未设 `DEALS_DATA_DIR` 时，它默认读取 `deals-workspace/生意管家/` 演示数据。
 - 读取真实数据：启动前设置环境变量 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`；首页 Host 路由与 `deals_*` 工具都读它（工具显式参数或 preset 行仍可覆盖）。也可以由 owner 在专用 profile 的 Host `deals-butler` 行配置 `dataDir`（优先于环境变量；开发 agent 不要手改 profile）；如果只设置这一行，必须在 preset 的 `deals-tools` 行镜像同一目录，否则不保证两边一致。页面不接受数据目录路径参数；Host 路由支持 `asOf`/`quarter` 查询参数。直接用 `dsh --profile` 启动且没设环境变量时，不保证能找到仓库 demo。

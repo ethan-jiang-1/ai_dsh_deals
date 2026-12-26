@@ -130,7 +130,7 @@ async function main() {
   for (let i = 0; i < 120; i += 1) {
     await sleep(250)
     const text = await bodyText().catch(() => '')
-    if (text.includes('本周三问') || text.includes("This week's three questions")) break
+    if (text.includes('眼前生意盘') || text.includes('Deals at a glance') || text.includes('本周三问') || text.includes("This week's three questions")) break
   }
   await dismissWelcome()
   await sleep(800)
@@ -142,7 +142,7 @@ async function main() {
   }
 
   const initial = await bodyText()
-  must(initial.includes('本周三问'), `page did not reach the home brief:\n${tailRedacted(initial)}`)
+  must(initial.includes('眼前生意盘') || initial.includes('Deals at a glance'), `page did not reach the V8.2 home deal board:\n${tailRedacted(initial)}`)
   const dock = await evaluate(`(() => {
     const button = document.querySelector('[data-testid="deals-ledger-quick-refresh"]');
     return button ? { present: true, label: button.getAttribute('aria-label'), disabled: button.disabled } : { present: false };

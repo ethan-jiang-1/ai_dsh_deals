@@ -18,6 +18,8 @@ import {
 } from './helpers.ts'
 import { createSandboxComponents } from './sandbox-view.ts'
 import { createDealCanvasComponents } from './deal-canvas-view.ts'
+import { createDealBoardViews } from './deal-board-view.ts'
+import { createDealBriefDrawer } from './deal-brief-drawer.ts'
 import { createEvidenceWorkbench } from './evidence-workbench.ts'
 import { createToolviewModule } from './toolview.ts'
 import { createCustomizationStudio } from './customization-view.ts'
@@ -36,7 +38,7 @@ import {
 } from './cockpit-seams.ts'
 import { createCockpitDock } from './cockpit-dock.ts'
 import { registerDealsActionCard } from './action-card-view.ts'
-import { BOSS_BANNED_JARGON, WORKFLOW_BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
+import { BOSS_BANNED_JARGON, V8_L0_BANNED_JARGON, WORKFLOW_BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
 import { createConnectorIntakeView } from './connector-intake-view.ts'
 import { createConfigBayView } from './config-bay-view.ts'
 import { createConfigHubView } from './config-hub-view.ts'
@@ -62,6 +64,8 @@ window.__ModuleLoader__.load({
     const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
     const { QuoteSandboxPanel } = createSandboxComponents(React, ui)
     const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
+    const { DealBoardHome, Day0ColdStart } = createDealBoardViews(React, ui)
+    const { DealBriefDrawer } = createDealBriefDrawer(React, ui, { QuoteSandboxPanel })
     const ctxRef = { current: null as any }
     const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui)
     const fusionStore = createSessionFusionStore()
@@ -811,46 +815,72 @@ window.__ModuleLoader__.load({
       const fusionState = fusion.useFusionState() || {}
       const [drawer, setDrawer] = useState(null as any)
       const [activeView, setActiveView] = useState('brief' as 'brief' | 'data' | 'rhythm')
+      const [studioArchetypeId, setStudioArchetypeId] = useState(null as string | null)
+      const [selectedDealId, setSelectedDealId] = useState(null as string | null)
+      const [viewMode, setViewMode] = useState('list' as 'list' | 'kanban')
+      const [qualifyOverrides, setQualifyOverrides] = useState({} as Record<string, Record<string, boolean>>)
       const [quickAskDraft, setQuickAskDraft] = useState('')
       const [rulesDraft, setRulesDraft] = useState(null as any)
-      const [openSections, setOpenSections] = useState({ money: false, risk: false, quote: false })
-      const [selectedQuoteId, setSelectedQuoteId] = useState(null as string | null)
-      const [highlightAnchorId, setHighlightAnchorId] = useState(null as string | null)
       const closeRef = useRef(null as any)
       const drawerRef = useRef(null as any)
       const lastTriggerIdRef = useRef(null as string | null)
       const lastTriggerElRef = useRef(null as any)
+      const dealTriggerIdRef = useRef(null as string | null)
+      const dealTriggerElRef = useRef(null as Element | null)
 
       const ready = data?.ok === true
       const empty = data !== null && data !== undefined && data.ok === false
+      const board = ready ? (data.dealBoard ?? null) : null
+      const qualifyStorageKey = ready && data.ledgerSignature ? `dealsButler:v8:qualify:${String(data.ledgerSignature)}` : ''
+
+      useEffect(() => {
+        if (!qualifyStorageKey || typeof window === 'undefined') {
+          setQualifyOverrides({})
+          return
+        }
+        try {
+          const storage = window.localStorage
+          if (!storage) {
+            setQualifyOverrides({})
+            return
+          }
+          const raw = storage.getItem(qualifyStorageKey)
+          if (raw) {
+            const parsed = JSON.parse(raw)
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              setQualifyOverrides(parsed)
+              return
+            }
+          }
+          setQualifyOverrides({})
+        } catch {
+          setQualifyOverrides({})
+        }
+      }, [qualifyStorageKey])
+
+      const handleToggleQualify = useCallback((dealId: string, itemId: string, checked: boolean) => {
+        setQualifyOverrides((prev: Record<string, Record<string, boolean>>) => {
+          const next = {
+            ...prev,
+            [dealId]: { ...(prev[dealId] ?? {}), [itemId]: checked },
+          }
+          if (qualifyStorageKey && typeof window !== 'undefined') {
+            try { window.localStorage?.setItem(qualifyStorageKey, JSON.stringify(next)) } catch { /* noop */ }
+          }
+          return next
+        })
+      }, [qualifyStorageKey])
 
       useEffect(() => {
         const target = fusionState?.focusAnchorId
         if (!target || !ready) return
         setActiveView('brief')
-        if ((data.quotes?.quotes ?? []).some((q: any) => q.quoteId === target)) {
-          setSelectedQuoteId(target)
-          setOpenSections((prev: any) => ({ ...prev, quote: true }))
-        } else if ((data.health?.opportunities ?? []).some((o: any) => o.opportunityId === target)) {
-          setOpenSections((prev: any) => ({ ...prev, risk: true }))
-        } else {
-          setOpenSections((prev: any) => ({ ...prev, money: true }))
+        if (board && Array.isArray(board.deals)) {
+          const hit = board.deals.find((d: { id?: string; quoteId?: string | null }) => d.id === target || d.quoteId === target)
+          if (hit) setSelectedDealId(hit.id)
         }
-        setHighlightAnchorId(target)
         fusionStore.setFocusAnchor(null)
-      }, [fusionState?.focusAnchorId, ready, data])
-
-      useEffect(() => {
-        if (!highlightAnchorId) return undefined
-        const scrollTimer = typeof document !== 'undefined'
-          ? setTimeout(() => document.getElementById(`dbt-anchor-${highlightAnchorId}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 40)
-          : null
-        const clearTimer = setTimeout(() => setHighlightAnchorId((curr: string | null) => (curr === highlightAnchorId ? null : curr)), 2200)
-        return () => {
-          if (scrollTimer !== null) clearTimeout(scrollTimer)
-          clearTimeout(clearTimer)
-        }
-      }, [highlightAnchorId])
+      }, [fusionState?.focusAnchorId, ready, board])
 
       useEffect(() => {
         if (!drawer || typeof document === 'undefined') return undefined
@@ -884,7 +914,6 @@ window.__ModuleLoader__.load({
       }, [drawer])
 
       const headerData = ready || empty ? data : null
-      const isoWeek = ready ? isoWeekOf(data.asOf) : ''
 
       const captureTrigger = (triggerId?: string) => {
         if (typeof document !== 'undefined') {
@@ -909,31 +938,27 @@ window.__ModuleLoader__.load({
         setDrawer({ type: 'evidence', docked: true, ...value })
       }
 
-      const jumpToSection = (sectionKey: 'money' | 'risk' | 'quote') => {
-        setActiveView('brief')
-        setOpenSections((prev: any) => ({ ...prev, [sectionKey]: true }))
-        if (typeof document !== 'undefined') {
-          const id = `dbt-section-${sectionKey}`
-          setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 30)
+      const handleOpenStudio = (archetypeId?: string) => {
+        if (fusionState.shellMode === 'standalone' && typeof onOpenConfigHub === 'function') {
+          onOpenConfigHub('rules', archetypeId)
+          return
         }
+        if (archetypeId) setStudioArchetypeId(archetypeId)
+        setSelectedDealId(null)
+        setActiveView('data')
       }
 
-      const handleOpenSandbox = (quoteId?: string) => {
-        if (quoteId) setSelectedQuoteId(quoteId)
-        jumpToSection('quote')
+      const handleSelectDeal = (dealId: string, triggerId?: string) => {
+        if (typeof document !== 'undefined') {
+          dealTriggerElRef.current = document.activeElement
+        }
+        dealTriggerIdRef.current = triggerId ?? (typeof document !== 'undefined' ? (document.activeElement as HTMLElement)?.id || null : null)
+        setSelectedDealId(dealId)
       }
 
-      const handleOpenAlertEvidence = (alert: any, triggerId?: string) => {
-        const groups = findEvidenceGroupsForIds(data, alert?.evidenceIds ?? [], t)
-        openEvidence({
-          kicker: t('evidence'),
-          title: alert?.title ?? t('evidence'),
-          sub: alert?.eyebrow ?? '',
-          triggerId,
-          focusEvidenceId: alert?.primaryAction?.evidenceId ?? null,
-          groups,
-        })
-      }
+      const selectedDeal = board && selectedDealId
+        ? (board.deals.find((d: { id?: string }) => d.id === selectedDealId) ?? null)
+        : null
 
       return h('div', { className: `dbt-root${drawer ? ' has-drawer' : ''}` },
         h('style', null, CSS),
@@ -942,34 +967,22 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dbt-topbar-left' },
               h(Icon, { name: 'book', size: 16 }),
               h('strong', { style: { fontSize: 'var(--dbt-fs-13)', whiteSpace: 'nowrap' } }, t('panel')),
-              ready ? h('span', { className: 'dbt-topbar-meta' }, `${data.asOf}${isoWeek ? ` · ${isoWeek}` : ''} · ${data.quarter}`) : null,
+              ready ? h('span', { className: 'dbt-topbar-meta' }, `${data.asOf} · ${data.quarter}`) : null,
               ready && data.demo ? h('span', { className: 'dbt-demo-tag dbt-demo-tag-inline' }, t('demoTag')) : null,
-              ready ? h('nav', { className: 'dbt-subnav', 'aria-label': t('panel') },
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-nav-tab',
-                  'aria-current': activeView === 'brief' ? 'page' : undefined,
-                  onClick: () => setActiveView('brief'),
-                }, t('navBrief')),
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-nav-tab',
-                  'aria-current': activeView === 'data' ? 'page' : undefined,
-                  onClick: () => {
-                    if (fusionState.shellMode === 'standalone' && typeof onOpenConfigHub === 'function') onOpenConfigHub('lineage')
-                    else setActiveView('data')
-                  },
-                }, t('navData')),
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-nav-tab',
-                  'aria-current': activeView === 'rhythm' ? 'page' : undefined,
-                  onClick: () => setActiveView('rhythm'),
-                }, t('navRhythm')),
-              ) : null,
+              ready && activeView !== 'brief' ? h('button', {
+                type: 'button',
+                className: 'dbt-nav-tab',
+                onClick: () => setActiveView('brief'),
+              }, `← ${t('title')}`) : null,
             ),
             h('div', { className: 'dbt-topbar-right' },
               h('span', { className: 'dbt-readonly-chip' }, h(Icon, { name: 'lock', size: 12 }), t('readonly')),
+              ready ? h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-ghost',
+                'data-testid': 'v8-open-studio-btn',
+                onClick: () => handleOpenStudio(),
+              }, h(Icon, { name: 'sliders', size: 14 }), t('v8.openStudioBtn')) : null,
               headerData ? h('button', { type: 'button', className: 'dbt-btn dbt-btn-ghost', onClick: openData }, h(Icon, { name: 'info', size: 14 }), t('dataBasis')) : null,
               h('button', {
                 type: 'button',
@@ -986,11 +999,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dbt-heading' },
                 h('h1', { className: 'dbt-title' }, t('title')),
                 ready ? h('div', { className: 'dbt-meta-line' },
-                  h('span', null, data.asOf),
-                  isoWeek ? h('span', { className: 'dbt-sep', 'aria-hidden': true }, '·') : null,
-                  isoWeek ? h('span', null, isoWeek) : null,
-                  h('span', { className: 'dbt-sep', 'aria-hidden': true }, '·'),
-                  h('span', null, data.quarter),
+                  h('span', null, t('subtitle')),
                   h('span', { className: 'dbt-sep', 'aria-hidden': true }, '·'),
                   h('span', null, `${t('readAt')} ${formatDateTime(data.generatedAt)}`),
                 ) : null,
@@ -1016,10 +1025,25 @@ window.__ModuleLoader__.load({
             ) : null,
             loading && data === null ? h('section', { className: 'dbt-loading', role: 'status', 'aria-live': 'polite' }, t('loading')) : null,
             empty && error ? h(ErrorState, { t, error, onRefresh }) : null,
-            empty && !error ? h(EmptyState, { t, data, onOpenData: openData }) : null,
+            empty && !error ? h(Day0ColdStart, {
+              t,
+              data,
+              standalone: fusionState.shellMode === 'standalone',
+              onLaunchPrompt: typeof onLaunchPrompt === 'function' ? (prompt: string) => onLaunchPrompt(prompt) : undefined,
+              onOpenData: openData,
+              onOpenConfigHub: typeof onOpenConfigHub === 'function' ? (tab: 'sources' | 'lineage' | 'rules' | 'advanced') => onOpenConfigHub(tab) : undefined,
+            }) : null,
             !data && error && !loading ? h(ErrorState, { t, error, onRefresh }) : null,
 
-            ready && activeView === 'data' ? h(CustomizationStudio, { t, data, draft: rulesDraft, onDraftChange: setRulesDraft }) : null,
+            ready && activeView === 'data' ? h(CustomizationStudio, {
+              t,
+              data,
+              draft: rulesDraft,
+              onDraftChange: setRulesDraft,
+              selectedArchetypeId: studioArchetypeId,
+              onSelectArchetype: setStudioArchetypeId,
+              onReturnToFrontDesk: () => setActiveView('brief'),
+            }) : null,
             ready && activeView === 'rhythm' ? h(RhythmView, {
               t,
               data,
@@ -1039,67 +1063,22 @@ window.__ModuleLoader__.load({
                 archivedIds,
                 onOpenSession,
               }),
-              h(AlertStrip, {
-                key: 'alerts',
-                t,
-                data,
-                onOpenSandbox: handleOpenSandbox,
-                onOpenAlertEvidence: handleOpenAlertEvidence,
-              }),
-              h('div', { key: 'jump', className: 'dbt-jump-strip' },
-                h('span', { className: 'dbt-jump-label' }, t('jumpLabel')),
-                h('button', { type: 'button', className: 'dbt-jump-btn', onClick: () => jumpToSection('money') }, t('jumpMoney')),
-                h('button', { type: 'button', className: 'dbt-jump-btn', onClick: () => jumpToSection('risk') }, t('jumpRisk')),
-                h('button', { type: 'button', className: 'dbt-jump-btn', onClick: () => jumpToSection('quote') }, t('jumpQuote')),
-              ),
-              h(OverviewSection, {
-                key: 'money',
-                t,
-                value: data.overview,
-                open: openSections.money,
-                onToggle: () => setOpenSections((p: any) => ({ ...p, money: !p.money })),
-                onOpenEvidence: openEvidence,
-                onOpenData: openData,
-                snapshotData: data,
-                dealsSessions,
-                archivedIds,
-                onOpenSession,
-              }),
-              h(RiskSection, {
-                key: 'risk',
-                t,
-                value: data.health,
-                open: openSections.risk,
-                onToggle: () => setOpenSections((p: any) => ({ ...p, risk: !p.risk })),
-                onOpenEvidence: openEvidence,
-                onOpenData: openData,
-                onLaunchPrompt,
-                freshness: data.freshness,
-                snapshotData: data,
-                dealsSessions,
-                archivedIds,
-                onOpenSession,
-                highlightAnchorId,
-              }),
-              h(QuoteSection, {
-                key: 'quote',
-                t,
-                value: data.quotes,
-                effectiveRules: data.effectiveRules,
-                open: openSections.quote,
-                onToggle: () => setOpenSections((p: any) => ({ ...p, quote: !p.quote })),
-                selectedQuoteId,
-                onSelectQuote: setSelectedQuoteId,
-                onOpenEvidence: openEvidence,
-                onOpenData: openData,
-                onLaunchPrompt,
-                freshness: data.freshness,
-                snapshotData: data,
-                dealsSessions,
-                archivedIds,
-                onOpenSession,
-                highlightAnchorId,
-              }),
+              board
+                ? h(DealBoardHome, {
+                  key: 'deal-board',
+                  t,
+                  board,
+                  snapshotData: data,
+                  viewMode,
+                  onViewModeChange: setViewMode,
+                  qualifyOverrides,
+                  onSelectDeal: handleSelectDeal,
+                  dealsSessions,
+                  archivedIds,
+                  onOpenSession,
+                  MatterReverseBadges,
+                })
+                : h('section', { key: 'no-board', className: 'dbt-loading' }, t('v8.missingTableHint')),
               h(HomeQuickAskBar, {
                 key: 'quick-ask',
                 t,
@@ -1113,6 +1092,25 @@ window.__ModuleLoader__.load({
             !ready && !empty && !loading && !error && data === null ? h(ErrorState, { t, error: '', onRefresh }) : null,
           ),
         ),
+        selectedDeal ? h(DealBriefDrawer, {
+          t,
+          deal: selectedDeal,
+          allDeals: board?.deals ?? [],
+          data,
+          qualifyOverrides,
+          outerDrawerOpen: Boolean(drawer),
+          onToggleQualify: handleToggleQualify,
+          onSelectDeal: (nextId: string) => setSelectedDealId(nextId),
+          onClose: () => {
+            setSelectedDealId(null)
+            const byId = dealTriggerIdRef.current && typeof document !== 'undefined' ? document.getElementById(dealTriggerIdRef.current) : null
+            const target = (byId ?? dealTriggerElRef.current) as HTMLElement | null
+            if (target && typeof target.focus === 'function') target.focus()
+          },
+          onOpenEvidence: openEvidence,
+          onLaunchPrompt,
+          onOpenStudioArchetype: handleOpenStudio,
+        }) : null,
         drawer ? h(DrawerShell, {
           t,
           drawer,
@@ -1281,7 +1279,7 @@ window.__ModuleLoader__.load({
           dealsSessions,
           archivedIds,
           onOpenSession: handleOpenSession,
-          onOpenConfigHub: (tab: any) => connectorStore.openConfigHub(tab),
+          onOpenConfigHub: (tab: any, archetypeId?: string) => connectorStore.openConfigHub(tab, undefined, archetypeId),
           t,
         })
       }
@@ -1294,6 +1292,7 @@ window.__ModuleLoader__.load({
       connectorApi: {
         BOSS_BANNED_JARGON,
         WORKFLOW_BOSS_BANNED_JARGON,
+        V8_L0_BANNED_JARGON,
         connectorMapping,
         guardPolicy,
       },
@@ -1324,6 +1323,9 @@ window.__ModuleLoader__.load({
       },
       components: {
         HomeView,
+        DealBoardHome,
+        DealBriefDrawer,
+        Day0ColdStart,
         EvidenceDrawer,
         DataDrawer,
         OriginalContent,

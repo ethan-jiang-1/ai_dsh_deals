@@ -46,10 +46,21 @@ test('BUG-059 the gap-hero alert evidence drawer includes the primary gap-deal e
     t, data: snapshot, error: null, loading: false, onRefresh: () => {}, onLaunchPrompt: () => {},
     draftMode: 'keep', onDraftModeChange: () => {}, bridgeStatus: null,
   })
-  const alertStrip = find(root.element, (el: any) => typeof el.type === 'function' && el.type.name === 'AlertStrip')
-  const alertTree = alertStrip.type(alertStrip.props)
-  const button = find(alertTree, (el: any) => el.type === 'button' && el.props?.id === 'dbt-alert-btn-gap-hero-danger')
-  root.act(() => button.props.onClick())
+  // V8.2: open the primary gap deal (OPP-1102) from the deal board and open its evidence drawer.
+  const dealBoard = find(root.element, (el: any) => typeof el.type === 'function' && el.type.name === 'DealBoardHome')
+  assert.ok(dealBoard, 'expected DealBoardHome inside HomeView')
+  const boardRoot = mount(dealBoard.type, dealBoard.props)
+  const dealBtn = find(boardRoot.element, (el: any) => el.props?.['data-testid'] === `v8-deal-card-${alert.primaryAction.opportunityId}`)
+  assert.ok(dealBtn, `expected deal card for ${alert.primaryAction.opportunityId}`)
+  root.act(() => dealBtn.props.onClick())
+  boardRoot.unmount()
+  const briefDrawer = find(root.element, (el: any) => typeof el.type === 'function' && el.type.name === 'DealBriefDrawer')
+  assert.ok(briefDrawer, 'expected DealBriefDrawer inside HomeView after selecting deal')
+  const drawerRoot = mount(briefDrawer.type, briefDrawer.props)
+  const evBtn = find(drawerRoot.element, (el: any) => el.props?.['data-testid'] === 'v8-open-evidence-btn')
+  assert.ok(evBtn, 'expected v8-open-evidence-btn inside DealBriefDrawer')
+  root.act(() => evBtn.props.onClick())
+  drawerRoot.unmount()
   const shell = find(root.element, (el: any) => typeof el.type === 'function' && el.type.name === 'DrawerShell')
   const drawer = shell.props.drawer
   const ids = new Set<string>()

@@ -219,7 +219,73 @@ function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, tit
   return { error: `无法归属到商机：文件名/标题没有客户名或商机ID（${relativeFromL1}）；可在 frontmatter 写 opportunityId` }
 }
 
-function parseExport({ text, relativePath, relativeFromL1, opportunities, aliases }: any) {
+interface L1TableRowLike {
+  readonly fields: Record<string, string>
+}
+
+interface L1TableLike {
+  readonly status?: string
+  readonly rows?: readonly L1TableRowLike[]
+}
+
+export interface L1ContractDocument {
+  readonly id: string
+  readonly contractId: string
+  readonly date: string
+  readonly sourceType: string
+  readonly title: string
+  readonly file: string
+  readonly locator: string
+  readonly excerpt: string
+  readonly paragraphs: readonly string[]
+  readonly origin: 'l1'
+}
+
+function mapContract(
+  contracts: L1TableLike | undefined,
+  relativePath: string,
+  title: string,
+  data: Record<string, string>,
+): { readonly contractId: string } | { readonly error: string } | null {
+  const rows = contracts?.status === 'read' && Array.isArray(contracts.rows) ? contracts.rows : []
+  const explicitContractId = metaValue(data, ['contractId', '合同ID', '合同'])
+  if (explicitContractId !== undefined && explicitContractId.trim() !== '') {
+    const id = explicitContractId.trim()
+    if (contracts?.status !== 'read') {
+      return { error: `没有读到合同表，无法校验 frontmatter contractId：${id}` }
+    }
+    const row = rows.find((item) => String(item.fields.id ?? '').trim() === id)
+    return row === undefined ? { error: `frontmatter contractId 不存在：${id}` } : { contractId: id }
+  }
+  if (contracts?.status !== 'read' || rows.length === 0) return null
+  const search = `${basename(relativePath)} ${title}`
+  const candidates = rows.filter((row) => {
+    const fields = row.fields
+    const cid = String(fields.id ?? '').trim()
+    if (cid === '') return false
+    const customer = String(fields.customer ?? '').trim()
+    const name = String(fields.name ?? '').trim()
+    if (customer !== '' && containsWithBoundary(search, customer)) return true
+    if (name !== '' && containsWithBoundary(search, name)) return true
+    return containsWithBoundary(search, cid)
+  })
+  const uniqueIds = [...new Set(candidates.map((row) => String(row.fields.id ?? '').trim()))]
+  if (uniqueIds.length === 1) return { contractId: uniqueIds[0] }
+  if (uniqueIds.length > 1) {
+    return { error: `匹配到多个合同（${uniqueIds.join('、')}）；可在 frontmatter 写 contractId` }
+  }
+  return null
+}
+
+function parseExport({ text, relativePath, relativeFromL1, body: _body, opportunities, contracts, aliases }: {
+  readonly text: string
+  readonly relativePath: string
+  readonly relativeFromL1: string
+  readonly body?: string
+  readonly opportunities?: L1TableLike
+  readonly contracts?: L1TableLike
+  readonly aliases?: readonly EntityAliasEntry[]
+}) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const { data, body } = parseFrontmatter(normalized)
   const rawDate = metaValue(data, ['date', '日期']) ?? /^(\d{4}-\d{2}-\d{2})/.exec(basename(relativePath))?.[1]
@@ -245,9 +311,50 @@ function parseExport({ text, relativePath, relativeFromL1, opportunities, aliase
   const paragraphs = paragraphsOf(body)
   if (paragraphs.length === 0) return { error: '没有正文段落' }
   const title = firstHeading(body) ?? basename(relativePath)
+  const explicitOppId = metaValue(data, ['opportunityId', '商机ID', '商机'])
+  const explicitContractId = metaValue(data, ['contractId', '合同ID', '合同'])
+  const hasExplicitOpp = explicitOppId !== undefined && explicitOppId.trim() !== ''
+  const hasExplicitContract = explicitContractId !== undefined && explicitContractId.trim() !== ''
+  if (hasExplicitOpp && hasExplicitContract) {
+    return { error: 'frontmatter 不能同时填写 opportunityId 与 contractId；请只保留一个归属目标' }
+  }
+  if (hasExplicitContract) {
+    const mappedContract = mapContract(contracts, relativePath, title, data)
+    if (mappedContract && 'error' in mappedContract) return { error: mappedContract.error }
+    if (mappedContract) {
+      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: mappedContract.contractId, title }
+    }
+  }
+  // Prefer an explicit contract ID in the filename/title (e.g. `2026-12-16-青禾食品-HT-2026-039-催款.md`)
+  // before fuzzy customer-name matching onto an opportunity.
+  if (!hasExplicitOpp && contracts?.status === 'read' && Array.isArray(contracts.rows)) {
+    const search = `${basename(relativePath)} ${title ?? ''}`
+    const explicitIdHits = [...new Set(
+      contracts.rows
+        .map((row: { fields: { id?: unknown } }) => String(row.fields.id ?? '').trim())
+        .filter((id: string) => id !== '' && containsWithBoundary(search, id)),
+    )]
+    if (explicitIdHits.length === 1) {
+      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: explicitIdHits[0], title }
+    }
+    if (explicitIdHits.length > 1) {
+      return { error: `匹配到多个合同ID（${explicitIdHits.join('、')}）；可在 frontmatter 写 contractId` }
+    }
+  }
   const mapped = mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data, aliases })
-  if (mapped.error !== undefined) return { error: mapped.error }
-  return { date, sourceKind, substantive, paragraphs, oppId: mapped.id, title }
+  if (mapped.error === undefined) {
+    return { date, sourceKind, substantive, paragraphs, oppId: mapped.id, contractId: undefined as string | undefined, title }
+  }
+  if (!hasExplicitOpp && !String(mapped.error).startsWith('匹配到多个商机') && !String(mapped.error).startsWith('别名匹配到多个商机')) {
+    const fallbackContract = mapContract(contracts, relativePath, title, data)
+    if (fallbackContract && 'contractId' in fallbackContract) {
+      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: fallbackContract.contractId, title }
+    }
+    if (fallbackContract && 'error' in fallbackContract) {
+      return { error: fallbackContract.error }
+    }
+  }
+  return { error: mapped.error }
 }
 
 async function collectFiles(rootDir: any) {
@@ -327,12 +434,14 @@ async function collectFiles(rootDir: any) {
 export async function loadL1Sources(rootDir: any, options: any = {}) {
   const collected = await collectFiles(rootDir)
   const opportunities = options.opportunities
+  const contracts = options.contracts as L1TableLike | undefined
   const aliases = options.aliases
   const caps = options.caps
   const sourcesRead: any[] = []
   const skipped = [...collected.skipped]
   const signals: any[] = []
   const interactions: any[] = []
+  const contractDocuments: L1ContractDocument[] = []
   const parsedEntries: Array<{ file: any; result: any; parsed: any; byteLength: number }> = []
   let signalRow = 0
   let interactionRow = 0
@@ -349,6 +458,7 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
         relativePath: file.relativePath,
         relativeFromL1: file.relativeFromL1,
         opportunities,
+        contracts,
         aliases,
       })
     } catch (error) {
@@ -373,7 +483,7 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
     const capRes = enforceL1FetchCaps(
       parsedEntries.map((entry) => ({
         id: entry.file.relativePath,
-        oppId: entry.parsed.oppId,
+        oppId: entry.parsed.contractId ? `contract:${entry.parsed.contractId}` : entry.parsed.oppId,
         date: entry.parsed.date,
         byteLength: entry.byteLength,
       })),
@@ -387,6 +497,21 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
 
   for (const { file, result, parsed } of activeEntries) {
     sourcesRead.push({ ...result.meta, origin: 'l1', sourceType: parsed.sourceKind })
+    if (typeof parsed.contractId === 'string' && parsed.contractId !== '') {
+      contractDocuments.push({
+        id: hashId('L1-DOC', [file.relativePath, parsed.contractId, parsed.date]),
+        contractId: parsed.contractId,
+        date: parsed.date,
+        sourceType: parsed.sourceKind,
+        title: parsed.title,
+        file: file.relativePath,
+        locator: '第 1 段',
+        excerpt: parsed.paragraphs[0],
+        paragraphs: parsed.paragraphs,
+        origin: 'l1',
+      })
+      continue
+    }
     parsed.paragraphs.forEach((paragraph: string, index: number) => {
       const locator = `第 ${index + 1} 段`
       for (const rule of L1_SIGNAL_RULES) {
@@ -439,5 +564,6 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
     },
     signals,
     interactions,
+    contractDocuments,
   }
 }

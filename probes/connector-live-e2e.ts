@@ -322,14 +322,14 @@ async function main() {
     await browser.send('Page.navigate', { url })
     await waitUntil(async () => {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-      return (txt.includes('Continue') || txt.includes('继续') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) ? true : null
+      return (txt.includes('Continue') || txt.includes('继续') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) ? true : null
     }, 'landing shell visible', 30000)
     await dismissWelcome(browser.evaluate)
     await sleep(600)
     await dismissWelcome(browser.evaluate)
     await waitUntil(async () => {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-      return (txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) ? true : null
+      return (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) ? true : null
     }, 'standalone Home snapshot hydrated', 25000)
 
     // 1. Real Host API check: snapshot.remoteCache + /deals-butler/evidence provenanceHeader + 32 KiB truncation + symlink reject
@@ -402,7 +402,7 @@ async function main() {
         await browser.send('Page.reload', { ignoreCache: true })
         await waitUntil(async () => {
           const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-          return (txt.includes('钱够不够') || txt.includes('Is the quarter covered?')) ? true : null
+          return (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) ? true : null
         }, 'reloaded page hydrated', 25000)
         await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
         await waitUntil(() => browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`), 'deals-config-hub after reload')

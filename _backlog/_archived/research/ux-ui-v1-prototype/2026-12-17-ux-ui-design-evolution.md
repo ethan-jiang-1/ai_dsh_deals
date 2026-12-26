@@ -178,6 +178,15 @@ intent: 按阶段一 01–08 实现序号记录 UI/UX 的基线、每步的增�
 - 未验证边界：英文模式下引擎生成的理由/未知原因/口径句仍为中文；未逐项走 Settings → General → Language 的点击路径；未做真人可用性走查。
 
 
+### 2026-12-26 V8.2 眼前生意盘与渐进深潜
+
+**目标：** 去周报节拍（移除首屏「本周三问 / 周报节奏 / W51 / 规则与血缘」主门面），把默认首页还给小老板的「眼前几单生意」，同时 100% 保留并无损直通 V6.1/V7.2 全部经济引擎、多角色联审会签与规程工作室。
+
+- **结构升级：** 默认首页改为 `DealBoardHome`（定心总调 + 跨季回款进账轴 + 钱包与单卡精确对齐 `¥3300万` + 清单/四列看板 + 4 态分段、过去已结默认折叠 + Day 0 零表冷启动）+ `DealBriefDrawer`（L1 简明账、顺口问、扑克连翻、L1 原文证据优先展示与 L2 沙盒/估价/摸底/回款/V7.2 流程入口）；静态官方 slot 严格保持 **33**，零改 `presets/deals.patch.yml`。
+- **归档与依据：** [V8 眼前生意盘 issue](../../settled_issues/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md) · [研究与 V8.2 原型](../owner-and-cfo-deal-centric-ux/README.md) · [V8.2 架构 Note](../../../../notes/implemented/architecture/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md)。
+- **验证与视觉复核：** 独立对抗审查 `1 P0 / 5 P1 / 6 P2` 全部先红后绿修复（含 `z-index` 遮挡、快照分→元 100× 错误、钱包/单卡口径、EN 零中文泄漏），目视复核隔离 harness 5 张真机截图（`01-home.png`、`01-data-drawer.png`、`01-risk-evidence.png`、`03-evidence-original.png`、`04-backstage-studio.png`）；在线远端 LLM 多轮遵循度与真实老板可用性测试仍为未验证边界。
+
+
 ## 未决的界面问题（等用户/对应卡）
 
 - 直接追问入口：02 不做（owner 2026-12-17），等后续卡另定。

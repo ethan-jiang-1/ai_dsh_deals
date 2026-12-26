@@ -17,7 +17,7 @@ import {
 } from '../engine/quote-core.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
 import { computeCostBreakdownBars, computeSandboxPresets, normalizeQuoteCalcInput } from './cockpit-seams.ts'
-import { formatPct, rulerLayout } from './helpers.ts'
+import { VERDICT, formatPct, rulerLayout } from './helpers.ts'
 
 function formatWanDraft(raw: unknown): string {
   if (typeof raw !== 'number' || !Number.isSafeInteger(raw)) return ''
@@ -100,8 +100,9 @@ export function createSandboxComponents(React: any, ui: any) {
   const useMemo = React.useMemo ?? ((fn: any) => fn())
   const useRef = React.useRef ?? ((init: any) => ({ current: init }))
 
-  function MarginRuler({ t, baseMarginBps, simMarginBps, floorMarginBps, targetMarginBps }: any) {
+  function MarginRuler({ t, baseMarginBps, simMarginBps, stressMarginBps = null, floorMarginBps, targetMarginBps }: any) {
     const layout = rulerLayout({ baseMarginBps, simMarginBps, floorMarginBps, targetMarginBps })
+    const stressLayout = rulerLayout({ baseMarginBps: stressMarginBps, simMarginBps: null, floorMarginBps, targetMarginBps }).base
     const segNeg = layout.zeroPercent
     const segLow = Math.max(0, layout.floorPercent - layout.zeroPercent)
     const segCond = Math.max(0, layout.targetPercent - layout.floorPercent)
@@ -138,6 +139,12 @@ export function createSandboxComponents(React: any, ui: any) {
         h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.zeroPercent}%`, opacity: 0.45 } }),
         h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.floorPercent}%`, opacity: 0.65 } }),
         h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.targetPercent}%`, opacity: 0.65 } }),
+        stressLayout.present ? h('span', {
+          className: 'dbt-ruler-marker dbt-ruler-marker-stress',
+          'data-testid': 'margin-ruler-stress',
+          title: `${t('v8.stressMarker')} ${formatPct(stressMarginBps)}`,
+          style: { left: `${stressLayout.percent}%` },
+        }) : null,
         layout.base.present ? h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.base.percent}%` } }) : null,
         layout.sim.present ? h('span', { className: 'dbt-ruler-marker dbt-ruler-marker-sim', style: { left: `${layout.sim.percent}%` } }) : null,
       ),
@@ -174,10 +181,15 @@ export function createSandboxComponents(React: any, ui: any) {
     onSandboxStateChange,
     onInsertDraft,
     sessionAction,
+    portfolioCashContext,
+    estimatedMode = false,
+    enableBattleCard = false,
   }: any) {
     const quoteInputKey = JSON.stringify(quote?.inputs ?? null)
     const baseDraft = useMemo(() => draftFromQuote(quote), [quote?.quoteId, quoteInputKey])
     const [draft, setDraft] = useState(() => initialDraft ?? baseDraft)
+    const [showBattleCard, setShowBattleCard] = useState(false)
+    const [battleCopied, setBattleCopied] = useState(false)
     const lastGoodRef = useRef(null as any)
     const lastQuoteIdRef = useRef(quote?.quoteId)
     const lastQuoteInputRef = useRef(quoteInputKey)
@@ -279,9 +291,57 @@ export function createSandboxComponents(React: any, ui: any) {
     const setField = (key: string, value: string) => setDraft((prev: any) => ({ ...prev, [key]: value }))
     const baseMarginNum = evalResult.base.costs.grossMarginBps === null ? null : Number(evalResult.base.costs.grossMarginBps)
     const simMarginNum = evalResult.sim.costs.grossMarginBps === null ? null : Number(evalResult.sim.costs.grossMarginBps)
+    const stressMarginNum = evalResult.historyStress?.triggered && evalResult.historyStress.stressMarginBps !== null
+      ? Number(evalResult.historyStress.stressMarginBps)
+      : null
+    const hasPortfolioPressure = Boolean(
+      portfolioCashContext
+      && ((typeof portfolioCashContext.overdueCents === 'number' && portfolioCashContext.overdueCents > 0)
+        || (typeof portfolioCashContext.unscheduledCents === 'number' && portfolioCashContext.unscheduledCents > 0)),
+    )
     const quoteList = Array.isArray(quotes) ? quotes : []
+    const buildBattleCardText = (): string => {
+      const simIn = evalResult.sim.input
+      const lines = [
+        `${quote.customer || quote.project || quote.quoteId} · ${t('v8.battleCardTitle')}`,
+        `${t('v8.battleAnchorPrice')}: ${evalResult.sim.target.priceCents === null ? '—' : formatCentsBig(evalResult.sim.target.priceCents, true)}`,
+        `${t('v8.battleFloorLine')}: ${evalResult.sim.floor.priceCents === null ? '—' : formatCentsBig(evalResult.sim.floor.priceCents, true)}`,
+        `${t('v8.battleCurrentSim')}: ${formatCentsBig(simIn.quoteAmountCents, true)} · ${formatBpsBig(evalResult.sim.costs.grossMarginBps)} (${VERDICT[evalResult.sim.verdict] ? t(VERDICT[evalResult.sim.verdict].key) : evalResult.sim.verdict})`,
+        `${t('v8.battleTerms')}: ${formatBpsBig(BigInt(simIn.advanceRatioBps))} / ${simIn.fundingDays}${t('v8.daysUnit')} / ${simIn.warrantyYears}${t('v8.yearsUnit')}`,
+      ]
+      if (evalResult.historyStress?.triggered) {
+        lines.push(`${t('sandboxStressTitle')}: ${formatBpsBig(evalResult.historyStress.stressMarginBps)}`)
+      }
+      if (evalResult.sim.mustNegotiate.length > 0) {
+        lines.push(`${t('mustNegotiate')}:`)
+        for (const item of evalResult.sim.mustNegotiate) {
+          lines.push(`- ${item.label}: ${item.demand}`)
+        }
+      }
+      lines.push(t('v8.battleReadonlyNote'))
+      return lines.join('\n')
+    }
 
     return h('div', { className: 'dbt-sandbox', 'data-testid': 'quote-sandbox' },
+      estimatedMode ? h('div', { className: 'dbt-v8-rough-banner', role: 'note', 'data-testid': 'v8-rough-sandbox-badge' },
+        h('strong', null, t('v8.roughBadge')),
+        ' ',
+        t('v8.roughNote'),
+      ) : null,
+      hasPortfolioPressure ? h('div', { className: 'dbt-v8-cash-pressure', role: 'note', 'data-testid': 'v8-portfolio-cash-note' },
+        h('strong', null, t('v8.portfolioCashTitle')),
+        ' ',
+        typeof portfolioCashContext.overdueCents === 'number' && portfolioCashContext.overdueCents > 0
+          ? `${t('v8.portfolioOverduePrefix')} ${formatCentsBig(portfolioCashContext.overdueCents, true)}`
+          : null,
+        typeof portfolioCashContext.overdueCents === 'number' && portfolioCashContext.overdueCents > 0
+          && typeof portfolioCashContext.unscheduledCents === 'number' && portfolioCashContext.unscheduledCents > 0
+          ? ' · '
+          : null,
+        typeof portfolioCashContext.unscheduledCents === 'number' && portfolioCashContext.unscheduledCents > 0
+          ? `${t('v8.portfolioUnscheduledPrefix')} ${formatCentsBig(portfolioCashContext.unscheduledCents, true)}`
+          : null,
+      ) : null,
       h('div', { className: 'dbt-sandbox-head' },
         h('div', null,
           h('h4', { className: 'dbt-sandbox-title' }, t('sandboxTitle')),
@@ -304,6 +364,13 @@ export function createSandboxComponents(React: any, ui: any) {
             className: 'dbt-btn',
             onClick: () => setDraft(draftFromQuote(quote)),
           }, t('sandboxReset')),
+          enableBattleCard ? h('button', {
+            type: 'button',
+            className: 'dbt-btn',
+            'data-testid': 'v8-battle-card-toggle',
+            'aria-expanded': showBattleCard,
+            onClick: () => { setShowBattleCard((v: boolean) => !v); setBattleCopied(false) },
+          }, t('v8.battleCardToggle')) : null,
           sessionAction ? sessionAction({ dirty: isDirty, evalResult, draft }) : null,
         ),
       ),
@@ -312,9 +379,29 @@ export function createSandboxComponents(React: any, ui: any) {
         t,
         baseMarginBps: baseMarginNum,
         simMarginBps: simMarginNum,
+        stressMarginBps: stressMarginNum,
         floorMarginBps: rules.floorMarginBps,
         targetMarginBps: rules.targetMarginBps,
       }),
+      enableBattleCard && showBattleCard ? h('div', { className: 'dbt-v8-battle-card', 'data-testid': 'v8-battle-card' },
+        h('div', { className: 'dbt-v8-battle-head' },
+          h('strong', null, t('v8.battleCardTitle')),
+          h('button', {
+            type: 'button',
+            className: 'dbt-btn',
+            onClick: () => {
+              const text = buildBattleCardText()
+              if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                void navigator.clipboard.writeText(text).then(() => setBattleCopied(true)).catch(() => setBattleCopied(false))
+              } else {
+                setBattleCopied(false)
+              }
+            },
+          }, battleCopied ? t('v8.copied') : t('v8.copyBtn')),
+        ),
+        h('pre', { className: 'dbt-v8-battle-pre' }, buildBattleCardText()),
+        h('p', { className: 'dbt-detail-note' }, t('v8.battleReadonlyNote')),
+      ) : null,
 
       scenarioPresets.length > 0 ? h('div', { className: 'dbt-scenario-row', 'data-testid': 'sandbox-scenario-pills' },
         scenarioPresets.map((preset: any) => {

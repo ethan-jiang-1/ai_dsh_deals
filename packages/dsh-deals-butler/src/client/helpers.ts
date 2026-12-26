@@ -15,6 +15,35 @@ export function formatWanOrMissing(cents: unknown, missingLabel: string): string
   return formatWanFromCents(cents)
 }
 
+export function formatCompactMoney(cents: unknown, missingLabel: string, style: string): string {
+  if (typeof cents !== 'bigint' && (typeof cents !== 'number' || !Number.isSafeInteger(cents))) {
+    return missingLabel
+  }
+  const big = typeof cents === 'bigint' ? cents : BigInt(cents)
+  const neg = big < 0n
+  const abs = neg ? -big : big
+  if (style === 'zh') {
+    if (abs >= 1_000_000n) {
+      const tenthsWan = (abs + 50_000n) / 100_000n
+      const whole = tenthsWan / 10n
+      const frac = tenthsWan % 10n
+      return `${neg ? '-¥' : '¥'}${whole.toString()}${frac === 0n ? '' : `.${frac.toString()}`}万`
+    }
+    return formatMoney(cents)
+  }
+  if (abs >= 100_000_000n) {
+    const tenthsM = (abs + 5_000_000n) / 10_000_000n
+    const whole = tenthsM / 10n
+    const frac = tenthsM % 10n
+    return `${neg ? '-¥' : '¥'}${whole.toString()}${frac === 0n ? '' : `.${frac.toString()}`}M`
+  }
+  if (abs >= 100_000n) {
+    const wholeK = (abs + 50_000n) / 100_000n
+    return `${neg ? '-¥' : '¥'}${wholeK.toString()}K`
+  }
+  return formatMoney(cents)
+}
+
 export function formatCollectionRatio(receivedCents: unknown, dueCents: unknown): { pct: number | null; label: string } {
   const received = safeIntOrNull(receivedCents)
   const due = safeIntOrNull(dueCents)
