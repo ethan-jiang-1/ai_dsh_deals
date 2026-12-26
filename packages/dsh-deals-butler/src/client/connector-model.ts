@@ -714,6 +714,25 @@ export const OFFICIAL_CONNECTOR_CATALOG: readonly OfficialConnectorItem[] = Obje
   },
 ])
 
+function buildDemoYonyouProposal(t?: (k: string) => string): AiProposalCard {
+  const trOr = (key: string, fallback: string) => {
+    const val = typeof t === 'function' ? t(key) : ''
+    return val && val !== key ? val : fallback
+  }
+  return {
+    id: 'prop-yonyou-ro',
+    serverName: 'yonyou_fin',
+    title: trOr('bayAiProposalTitle', '用友财务 · 只读回款查询方案'),
+    summary: trOr('bayAiProposalSummary', '仅开启 3 项只读查询，自动拦下全部修改/删除/付款动作；生效后立刻试拉 3 条真数验货。'),
+    readOnlyTools: ['query_receivables', 'list_invoices', 'get_ar_summary'],
+    blockedWriteTools: ['create_voucher', 'approve_payment', 'delete_entry'],
+    transport: 'streamable-http',
+    endpoint: 'https://fin-mcp.internal.example/mcp',
+    credentialRef: 'FIN_MCP_TOKEN',
+    status: 'pending',
+  }
+}
+
 function initialState(): ConnectorOverlayState {
   return {
     activeView: 'none',
@@ -742,18 +761,7 @@ function initialState(): ConnectorOverlayState {
     aiSecretError: null,
     advancedDraft: { aiInput: '', mcpName: '', mcpUrl: '', mcpCred: '' },
     rulesDraft: null,
-    pendingProposal: {
-      id: 'prop-yonyou-ro',
-      serverName: 'yonyou_fin',
-      title: '用友财务 · 只读回款查询方案',
-      summary: '仅开启 3 项只读查询，自动拦下全部修改/删除/付款动作；生效后立刻试拉 3 条真数验货。',
-      readOnlyTools: ['query_receivables', 'list_invoices', 'get_ar_summary'],
-      blockedWriteTools: ['create_voucher', 'approve_payment', 'delete_entry'],
-      transport: 'streamable-http',
-      endpoint: 'https://fin-mcp.internal.example/mcp',
-      credentialRef: 'FIN_MCP_TOKEN',
-      status: 'pending',
-    },
+    pendingProposal: null,
     lastDryRunRows: [],
     undoStack: [],
     vendorBriefVisible: false,
@@ -1594,8 +1602,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
               const transport = (srv?.transport ?? raw.transport) === 'stdio' ? 'stdio' : 'streamable-http'
               const url = typeof srv?.url === 'string' ? srv.url : (typeof raw.url === 'string' ? raw.url : undefined)
               const rawState = typeof srv?.state === 'string' ? srv.state.trim().toLowerCase() : ''
-              // BUG-446: preserve configured enabled state independently from runtime phase.
-              const configuredEnabled = srv?.enabled !== false
+              // BUG-446 + DSH CustomServerView wire contract (`state: 'on' | 'off' | 'failed'`):
+              // Preserve configured enabled state independently from runtime failure (`state: 'failed'` stays enabled),
+              // while treating DSH `state: 'off'` / `'disabled'` or explicit `enabled: false` as disabled.
+              const configuredEnabled = srv?.enabled === false
+                ? false
+                : !(rawState === 'off' || rawState === 'disabled')
               const phase: ConnectorPhase = !configuredEnabled
                 ? 'disconnected'
                 : rawState === 'failed'
@@ -2274,6 +2286,13 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       state = { ...state, vendorBriefVisible: !state.vendorBriefVisible }
       emit()
     },
+    loadDemoProposal() {
+      state = {
+        ...state,
+        pendingProposal: state.pendingProposal ?? buildDemoYonyouProposal(currentT),
+      }
+      emit()
+    },
     generateVendorReadonlyBrief: buildVendorReadonlyBrief,
     submitAiPrompt(raw: string): { blocked: boolean; reason?: string } {
       const text = String(raw ?? '').trim()
@@ -2301,7 +2320,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           : '已收到需求。我已按只读边界为你核对并准备下方方案卡（未读取任何群聊/邮件），请核对无误后点击「确认生效」。',
         ts: '09:45',
       }
-      state = { ...state, aiSecretError: null, aiMessages: [...state.aiMessages, userMsg, replyMsg] }
+      state = {
+        ...state,
+        aiSecretError: null,
+        aiMessages: [...state.aiMessages, userMsg, replyMsg],
+        pendingProposal: state.pendingProposal ?? buildDemoYonyouProposal(currentT),
+      }
       emit()
       return { blocked: false }
     },

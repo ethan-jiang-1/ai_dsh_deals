@@ -1,11 +1,11 @@
 ---
-status: 调研中
+status: 已定性
 opened: 2026-12-26
 ---
 
 # V9 跨页体验收口与防困惑走查：从 V8 首页延伸到抽屉、配置中心、会话转化与右边 VIEW
 
-> 状态：调研中 ｜ 问题：V8.2 首页「眼前生意盘」已成型，但离开首页后的单子抽屉、配置中心/规程工作室、页间转化与会话右栏/副视图存在多代叠层割裂与直接 UX/UI 缺陷；如何系统盘点逐页现状并制定清晰收口路径，消除用户困惑？ ｜ 消费者：[V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环](../../issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) ｜ 产出的卡：[2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md](../../issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) ｜ 结论：已 Promote 为 V9 待落地 Feature 卡（2026-12-26，用户授权按 Wave A → B → C 落地）
+> 状态：已定性 ｜ 归档：2026-12-26 ｜ 问题：V8.2 首页「眼前生意盘」已成型，但离开首页后的单子抽屉、配置中心/规程工作室、页间转化与会话右栏/副视图存在多代叠层割裂与直接 UX/UI 缺陷；如何系统盘点逐页现状并制定清晰收口路径，消除用户困惑？ ｜ 消费者：[V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环](../../settled_issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)（`已结`） ｜ 产出的卡：[2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md](../../settled_issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) ｜ 结论：2026-12-26 已完成 35 屏实机走查、DSH 源码与双规则引擎深潜及 6 轮单文件离线原型打磨，经用户拍板 4 项取舍后 Promote 为 V9 Feature 卡并全量落地归档，持久决定见 [V9 架构 Note](../../../../notes/implemented/architecture/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)。
 
 一句话总判断：**首页本身已经足够克制清晰，真正制造困惑的是「离开首页半步」**——用户一旦点进单子抽屉、配置中心/规程工作室、新/旧会话或右侧边栏 VIEW，就会穿越回 V1「本周三问」+ V2 会话融合 + V6.1 全幅配置中心 + V7.2 审单规程工作室四代功能的拼接层，产生命名打架、视图重复、内部细节直漏和直接交互 Bug。
 
@@ -39,5 +39,4 @@ opened: 2026-12-26
 ## 调研边界
 
 - **走查与原型验证面**：基于隔离 `business-butler` 演示实例（`deals-workspace/生意管家/`，默认中文、`1440×900` 35 屏 + `390×844` 窄屏补测）与本机安装的 `@deepseek-ai/dsh@0.3.0-rc.4` 源码核查；V9 原型通过无头 Chrome CDP 12 组断言（含 `1440×900` 与 `390×844` 双视口、单锚点导航去重门、0 console error、0 外部请求）与 12 张高分目视复核截图。
-- **未改动代码**：本轮仅沉淀研究与离线原型底站，未修改任何生产源码、测试、`docs/`、`notes/`、`ROADMAP.md` 或 `presets/*.patch.yml`。
-- **未复测边界**：本轮未重拍英文模式（EN）、真实远端 LLM 多轮会话及真实外部连接器 OAuth 流；待用户评审拍板后，再 promote 成显式 issue 推进落地。
+- **落地与归档说明**：生产实现已通过 [V9 已结 issue](../../settled_issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) 全量落地（含 EN 零中文门禁、对抗审查与 14 张实机截图复核），持久架构决定见 [V9 架构 Note](../../../../notes/implemented/architecture/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)；本研究目录已随 issue 同变更归档冻结（2026-12-26）。真实远端 LLM 多轮会话与真实外部企业 OAuth 连接器流继续作为未验证边界与独立授权门保留。

@@ -18,6 +18,7 @@ import {
 import {
   buildHeroDecisionCards,
   buildQuickLaunchGroups,
+  formatAnchorDisplayId,
   type CockpitSeamExtensions,
   type SandboxPrefillParams,
 } from './cockpit-seams.ts'
@@ -29,7 +30,7 @@ import {
   type DialogFocusableLike,
 } from './dialog-focus-trap.ts'
 import { buildDriftFollowupPrompt, buildWeeklyCheckinPrompt } from './handoff-prompts.ts'
-import { formatWanOrMissing } from './helpers.ts'
+import { formatMoney, formatWanOrMissing } from './helpers.ts'
 import { launchDealsSession } from './session-bridge.ts'
 
 export interface DealsDraftNote {
@@ -72,6 +73,7 @@ export interface DealsFusionStoreState {
   pendingSandboxPrefill: SandboxPrefillParams | null
   seamExtensions: CockpitSeamExtensions
   focusAnchorId: string | null
+  rightbarSubView: 'ledger' | 'files'
   routerPrompt: DealsRouterPrompt | null
 }
 
@@ -104,6 +106,7 @@ export function createSessionFusionStore() {
     pendingSandboxPrefill: null,
     seamExtensions: {},
     focusAnchorId: null,
+    rightbarSubView: 'ledger',
     routerPrompt: null,
   }
   let inflight: Promise<void> | null = null
@@ -339,6 +342,11 @@ export function createSessionFusionStore() {
     },
     setFocusAnchor(anchorId: string | null) {
       state = { ...state, focusAnchorId: anchorId }
+      emit()
+    },
+    setRightbarSubView(subView: 'ledger' | 'files') {
+      if (state.rightbarSubView === subView) return
+      state = { ...state, rightbarSubView: subView }
       emit()
     },
     setRouterPrompt(prompt: DealsRouterPrompt | null) {
@@ -745,9 +753,10 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const dangerCount = typeof snapshot?.health?.flaggedDealCount === 'number'
         ? snapshot.health.flaggedDealCount
         : (Array.isArray(snapshot?.health?.attention) ? snapshot.health.attention.length : 0)
+      const isEnLauncher = translate('archLocale') === 'en'
       const gapDisplay = figures?.gapCents === null || figures?.gapCents === undefined
         ? translate('confidence.missing')
-        : formatWanFromCents(figures.gapCents)
+        : (isEnLauncher ? formatMoney(figures.gapCents) : formatWanFromCents(figures.gapCents))
       const rejectQuotes = Array.isArray(snapshot?.quotes?.quotes)
         ? snapshot.quotes.quotes.filter((q: any) => q.verdict === '不能接').length
         : 0
@@ -896,7 +905,8 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
                 onClick: () => props?.inputActions?.setDraft?.(card.prompt),
               },
                 h('span', { className: 'dbt-starter-head' },
-                  h('span', { className: 'dbt-starter-eyebrow', 'data-severity': card.severity }, `${card.badge} · ${card.anchorId}`),
+                  h('span', { className: 'dbt-starter-eyebrow', 'data-severity': card.severity },
+                    [card.badge, formatAnchorDisplayId(card.anchorId)].filter(Boolean).join(' · ')),
                   h('span', { className: 'dbt-starter-arrow', 'aria-hidden': true }, '↗'),
                 ),
                 h('span', { className: 'dbt-hero-metric dbt-tabular' }, card.metric),
@@ -968,22 +978,32 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       locale: ns,
       order: 20,
     }, function DealsSessionHeaderAnchor(props: any) {
+      const fusion = useFusionState()
       const summary = readSummary(props?.useSessions, props?.sessionId)
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
       const matter = summary?.projectionValues?.dealsMatter
       if (!matter || !matter.anchorId || matter.anchorType === 'none' || matter.anchorType === 'week') return null
       if (matter.evidenceRouteCompatible === false) return null
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
-      const label = matter.anchorLabel || matter.anchorId
+      const label = formatAnchorDisplayId(matter.anchorLabel || matter.anchorId)
+      const isStandalone = fusion.shellMode === 'standalone'
       return h('button', {
         type: 'button',
         className: 'dbt-header-anchor-capsule',
         'data-testid': 'deals-header-anchor-capsule',
         onClick: () => {
           store.setFocusAnchor(matter.anchorId)
-          ctx?.layout?.selectPanel?.(panelId)
+          if (isStandalone) {
+            store.setRightbarSubView('ledger')
+            const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+            if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
+              try { sr.openTab?.('deals-dossier') } catch { /* rightbar unmounted */ }
+            }
+          } else {
+            ctx?.layout?.selectPanel?.(panelId)
+          }
         },
-      }, `${label} ↗ ${translate('fusionHeaderBack')}`)
+      }, isStandalone ? label : `${label} ↗ ${translate('fusionHeaderBack')}`)
     }))
   }
 
@@ -1007,10 +1027,14 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const drifted = isSessionDrifted(matter, snap)
       const anchorId = matter?.anchorId || ''
 
+      const isEnPanel = translate('archLocale') === 'en'
+      const fmtPanelAmt = (cents: unknown) => (cents === null || cents === undefined
+        ? translate('confidence.missing')
+        : (isEnPanel ? formatMoney(cents) : formatWanOrMissing(cents, translate('confidence.missing'))))
       const snapGap = snap.overview?.figures?.gapCents
       const snapFlagged = typeof snap.health?.flaggedDealCount === 'number' ? snap.health.flaggedDealCount : (snap.health?.attention ?? []).length
       let kvs: { label: string; value: string; tone?: 'danger' | 'warn' }[] = [
-        { label: translate('fusionPulseGap'), value: snapGap === null || snapGap === undefined ? translate('confidence.missing') : formatWanFromCents(snapGap), tone: typeof snapGap === 'number' && snapGap > 0 ? 'danger' : undefined },
+        { label: translate('fusionPulseGap'), value: fmtPanelAmt(snapGap), tone: typeof snapGap === 'number' && snapGap > 0 ? 'danger' : undefined },
         { label: translate('fusionPulseDanger'), value: String(snapFlagged), tone: snapFlagged > 0 ? 'warn' : undefined },
         { label: translate('fusionPulseQuotes'), value: String((snap.quotes?.quotes ?? []).filter((q: any) => q.verdict === '不能接').length), tone: (snap.quotes?.quotes ?? []).some((q: any) => q.verdict === '不能接') ? 'danger' : undefined },
         { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
@@ -1020,14 +1044,14 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         const o = (snap.health?.opportunities ?? []).find((item: any) => item.opportunityId === anchorId)
         if (q) {
           kvs = [
-            { label: q.quoteId, value: formatWanOrMissing(q.inputs?.quoteAmountCents, translate('confidence.missing')) },
+            { label: q.quoteId, value: fmtPanelAmt(q.inputs?.quoteAmountCents) },
             { label: translate('quoteTrueMargin'), value: typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—', tone: q.verdict === '不能接' ? 'danger' : undefined },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
             { label: translate('fusionPanelVerdict'), value: String(q.verdict ?? '—'), tone: q.verdict === '不能接' ? 'danger' : (q.verdict === '有条件接' ? 'warn' : undefined) },
           ]
         } else if (o) {
           kvs = [
-            { label: o.opportunityId, value: formatWanOrMissing(o.amountCents, translate('confidence.missing')) },
+            { label: o.opportunityId, value: fmtPanelAmt(o.amountCents) },
             { label: translate('fusionPanelHealth'), value: String(o.health?.label ?? '—'), tone: o.health?.label === '危险' ? 'danger' : (o.health?.label === '观察' ? 'warn' : undefined) },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
             { label: translate('fusionPanelStage'), value: String(o.stage ?? '—') },
@@ -1042,20 +1066,25 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
 
       const openFullDossier = () => {
         if (anchorId) store.setFocusAnchor(anchorId)
+        store.setRightbarSubView('ledger')
         const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
         if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
           try { sr.openTab?.('deals-dossier') } catch { /* rightbar unmounted */ }
         }
       }
 
+      const isStandalone = fusion.shellMode === 'standalone'
+
       return h('div', { className: 'dbt-panel-matter-card', 'data-testid': 'deals-session-panel-ledger' },
-        matter?.anchorLabel ? h('strong', null, matter.anchorLabel) : null,
-        h('div', { className: 'dbt-panel-kv-grid' },
-          kvs.map((kv, i) => h('div', { key: `kv-${i}`, className: 'dbt-panel-kv-cell' },
-            h('div', { className: 'dbt-tv-meta' }, kv.label),
-            h('strong', { className: kv.tone === 'danger' ? 'dbt-danger-text dbt-tabular' : (kv.tone === 'warn' ? 'dbt-warn-text dbt-tabular' : 'dbt-tabular') }, kv.value),
-          )),
-        ),
+        matter?.anchorLabel ? h('strong', null, formatAnchorDisplayId(matter.anchorLabel)) : null,
+        !isStandalone
+          ? h('div', { className: 'dbt-panel-kv-grid' },
+            kvs.map((kv, i) => h('div', { key: `kv-${i}`, className: 'dbt-panel-kv-cell' },
+              h('div', { className: 'dbt-tv-meta' }, kv.label),
+              h('strong', { className: kv.tone === 'danger' ? 'dbt-danger-text dbt-tabular' : (kv.tone === 'warn' ? 'dbt-warn-text dbt-tabular' : 'dbt-tabular') }, kv.value),
+            )),
+          )
+          : null,
         drifted ? h('div', { className: 'dbt-sb-drift-chip' }, translate('fusionPanelDrift')) : null,
         h('div', { style: { display: 'grid', gap: 6 } },
           h('button', {
@@ -1063,7 +1092,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
             className: 'dbt-btn dbt-btn-primary',
             onClick: openFullDossier,
           }, translate('fusionPanelOpenDossier')),
-          anchorId ? h('button', {
+          !isStandalone && anchorId ? h('button', {
             type: 'button',
             className: 'dbt-btn',
             onClick: () => {
@@ -1194,9 +1223,9 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     const firstPending = activeDeals.find((s) => !archivedSet.has(s.id) && s.projectionValues?.dealsMatter?.pendingAsk)
     return h('div', { className: 'dbt-activity-bar', 'data-testid': 'deals-home-activity-bar' },
       h('span', null,
-        h('strong', null, String(summary.activeCount)), ` ${t('fusionActivityActive')} · `,
-        h('strong', null, String(summary.pendingCount)), ` ${t('fusionActivityPending')} · `,
-        h('strong', null, String(summary.driftedCount)), ` ${t('fusionActivityDrifted')}`,
+        h('strong', null, String(summary.activeCount)), ` ${t('fusionActivityActive')}`,
+        summary.pendingCount > 0 ? [' · ', h('strong', { key: 'p' }, String(summary.pendingCount)), ` ${t('fusionActivityPending')}`] : null,
+        summary.driftedCount > 0 ? [' · ', h('strong', { key: 'd' }, String(summary.driftedCount)), ` ${t('fusionActivityDrifted')}`] : null,
       ),
       firstPending
         ? h('button', {

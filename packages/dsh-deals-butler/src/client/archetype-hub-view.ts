@@ -18,7 +18,11 @@
  *
  * Zero top-level React import (factory receives `(React, ui)`), zero explicit `any`.
  */
-import { formatCentsBig } from '../engine/quote-core.ts'
+import {
+  formatBpsAsPercentInput,
+  formatCentsBig,
+  parsePercentInputToBps,
+} from '../engine/quote-core.ts'
 import {
   ARCHETYPE_THRESHOLD_LIMITS,
   buildArchetypeOverrideFiles,
@@ -221,6 +225,29 @@ export function sliderBoundsForThreshold(
   return { min: range.min, max: range.max, step }
 }
 
+function formatThresholdInputDisplay(value: number, unit: ThresholdRange['unit']): string {
+  if (unit === 'bps') return formatBpsAsPercentInput(value)
+  return String(value)
+}
+
+export function parseThresholdInputDisplay(raw: string, range: ThresholdRange): number | null {
+  const trimmed = raw.trim()
+  if (trimmed === '') return null
+  if (range.unit === 'bps') {
+    const neg = trimmed.startsWith('-')
+    if (neg && range.min >= 0) return null
+    const res = parsePercentInputToBps(neg ? trimmed.slice(1) : trimmed)
+    if (!res.ok) return null
+    const bps = neg ? -res.value : res.value
+    if (!Number.isSafeInteger(bps) || bps < range.min || bps > range.max) return null
+    return bps
+  }
+  if (!/^-?\d+$/.test(trimmed)) return null
+  const n = Number(trimmed)
+  if (!Number.isSafeInteger(n) || n < range.min || n > range.max) return null
+  return n
+}
+
 export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
   const { h, Badge, Icon } = ui
   const { useState } = React
@@ -231,6 +258,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
   return function ArchetypeHubView(props: {
     readonly t: TranslateFn
     readonly projection: ArchetypeProjection
+    readonly dealBoard?: { readonly deals?: readonly { readonly archetypeId?: string; readonly stage?: string }[] } | null
     readonly asOf?: string
     readonly selectedArchetypeId?: string | null
     readonly onSelectArchetype?: (id: string) => void
@@ -241,10 +269,10 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     const {
       t,
       projection,
+      dealBoard = null,
       asOf,
       selectedArchetypeId,
       onSelectArchetype,
-      onReturnToFrontDesk,
       onArchetypesUpdated,
       canPersistOverrides = true,
     } = props
@@ -291,6 +319,15 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
         || (selected.id === 'composite' && customKernelArchetypeIds.length > 0)
       : false
 
+    const activeCountByArch = useMemo(() => {
+      const counts = new Map<string, number>()
+      for (const d of dealBoard?.deals ?? []) {
+        if (!d || d.stage === 'past' || typeof d.archetypeId !== 'string') continue
+        counts.set(d.archetypeId, (counts.get(d.archetypeId) ?? 0) + 1)
+      }
+      return counts
+    }, [dealBoard])
+
     const limits = useMemo(
       () => (selected ? (ARCHETYPE_THRESHOLD_LIMITS[selected.id] ?? {}) : {}),
       [selected],
@@ -305,12 +342,10 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       for (const [k, raw] of Object.entries(draftTextForSelected)) {
         const range = limits[k]
         if (!range) continue
-        if (/^-?\d+$/.test(raw.trim())) {
-          const n = Number(raw.trim())
-          if (Number.isSafeInteger(n) && n >= range.min && n <= range.max) {
-            parsed[k] = n
-            continue
-          }
+        const parsedVal = parseThresholdInputDisplay(raw, range)
+        if (parsedVal !== null) {
+          parsed[k] = parsedVal
+          continue
         }
         invalid.push(k)
       }
@@ -685,7 +720,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       h('div', { className: 'dbt-arch-grid', role: 'tablist', 'aria-label': t('archHubTitle') },
         blueprints.map((item) => {
           const isSelected = item.id === selected.id
-          const hasV2 = item.attachedWorkflowIds.some((id: string) => wfById.get(id)?.v2Summary !== undefined)
+          const activeCount = activeCountByArch.get(item.id) ?? 0
           return h('button', {
             key: item.id,
             type: 'button',
@@ -696,11 +731,14 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             onClick: () => pickArchetype(item.id),
           },
             h('div', { className: 'dbt-arch-card-top' },
-              h('span', { className: 'dbt-arch-code dbt-tabular' }, item.code),
+              h('div', { className: 'dbt-arch-id-pair' },
+                h('span', { className: 'dbt-arch-code dbt-tabular' }, item.code),
+                h('code', { className: 'dbt-arch-id-key' }, item.id),
+              ),
               h('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
-                hasV2
-                  ? h(Badge, { tone: 'brand' }, t('studioMultiRoleTag'))
-                  : h(Badge, { tone: 'muted' }, t('studioFallbackTag')),
+                activeCount > 0
+                  ? h(Badge, { tone: 'brand' }, `${t('archActiveDealsPrefix')} ${activeCount} ${t('archActiveDealsSuffix')}`)
+                  : null,
                 item.customized ? h(Badge, { tone: 'success' }, t('archBadgeCustom')) : null,
               ),
             ),
@@ -722,12 +760,16 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             ),
             h('p', { className: 'dbt-detail-note', style: { margin: '6px 0 0' } }, isEn ? selected.summaryEn : selected.summaryZh),
           ),
-          onReturnToFrontDesk ? h('button', {
+          h('button', {
             type: 'button',
-            className: 'dbt-btn',
-            'data-testid': 'studio-back-to-deal-btn',
-            onClick: onReturnToFrontDesk,
-          }, t('studioBackToDeal')) : null,
+            className: 'dbt-arch-id-chip',
+            'data-testid': 'arch-copy-slug-btn',
+            onClick: () => { void handleCopy(`slug:${selected.slug}`, selected.slug) },
+          },
+            h('span', null, `${t('archCanonicalIdLabel')}：`),
+            h('code', null, selected.slug),
+            h('span', { className: 'dbt-arch-id-copy' }, copyState === `slug:${selected.slug}` ? t('studioCopied') : t('archCopyIdBtn')),
+          ),
         ),
 
         h('nav', { className: 'dbt-studio-subtabs', role: 'tablist' },
@@ -799,7 +841,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
               ),
               activeV2Step ? h('div', { className: 'dbt-studio-inspector-body' },
                 activeV2Step.allowedEvidenceScopes.length > 0 ? h('div', { className: 'dbt-detail-note' },
-                  `${t('wfAuditScopeLabel')}: ${activeV2Step.allowedEvidenceScopes.map((sc: string) => formatEvidenceScopeLabel(sc, isEn)).join(' / ')}`,
+                  `${t('wfAuditScopeLabel')}: ${activeV2Step.allowedEvidenceScopes.map((sc: string) => formatEvidenceScopeLabel(sc, isEn)).join(' · ')}`,
                 ) : null,
                 activeRoleSummary?.duty ? h('div', { className: 'dbt-studio-kv' },
                   h('strong', null, t('studioInspectorDuty')),
@@ -859,6 +901,17 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             }),
           ),
 
+          selected.attachedWorkflowIds.length > 0 ? h('div', { className: 'dbt-arch-wf-ids' },
+            h('span', { className: 'dbt-detail-note' }, `${t('archBoundWorkflowsHeading')}：`),
+            selected.attachedWorkflowIds.map((wfId: string) => h('button', {
+              key: wfId,
+              type: 'button',
+              className: 'dbt-arch-clause-id',
+              'data-testid': `arch-workflow-id-${wfId}`,
+              onClick: () => { void handleCopy(`wf:${wfId}`, wfId) },
+            }, copyState === `wf:${wfId}` ? t('studioCopied') : wfId)),
+          ) : null,
+
           mfgSweep ? h('div', { className: 'dbt-studio-moq-card', 'data-testid': 'studio-moq-sweep' },
             h('div', { className: 'dbt-tv-head' },
               h('strong', null, t('studioMoqSweepTitle')),
@@ -892,12 +945,20 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
           h('div', { className: 'dbt-arch-block' },
             h('h4', { className: 'dbt-arch-subhead' }, t('archClausesHeading')),
             h('ul', { className: 'dbt-arch-clause-list' },
-              selected.clauseRules.map((c) => h('li', { key: c.id },
-                h(Badge, { tone: c.severity === 'danger' ? 'danger' : c.severity === 'warn' ? 'warn' : 'muted' },
-                  c.severity === 'danger' ? t('archSevDanger') : c.severity === 'warn' ? t('archSevWarn') : t('archSevInfo'),
+              selected.clauseRules.map((c) => h('li', { key: c.id, className: 'dbt-arch-clause-item' },
+                h('span', null,
+                  h(Badge, { tone: c.severity === 'danger' ? 'danger' : c.severity === 'warn' ? 'warn' : 'muted' },
+                    c.severity === 'danger' ? t('archSevDanger') : c.severity === 'warn' ? t('archSevWarn') : t('archSevInfo'),
+                  ),
+                  ' ',
+                  isEn ? (ARCH_CLAUSES_EN_SUMMARY[c.id] ?? c.id) : c.label,
                 ),
-                ' ',
-                isEn ? (ARCH_CLAUSES_EN_SUMMARY[c.id] ?? c.id) : c.label,
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-arch-clause-id',
+                  'data-testid': `arch-clause-id-${c.id}`,
+                  onClick: () => { void handleCopy(`clause:${c.id}`, c.id) },
+                }, copyState === `clause:${c.id}` ? t('studioCopied') : c.id),
               )),
             ),
             !isEn && selected.pitfalls.length > 0 ? h('div', { className: 'dbt-studio-kv' },
@@ -912,7 +973,9 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
         subtab === 'customize' ? h('div', { className: 'dbt-studio-customize-panel', 'data-testid': 'studio-customize-panel' },
           customKernelActive ? h('div', { className: 'dbt-sandbox-banner stress', 'data-testid': 'studio-kernel-preview-note' }, t('studioKernelPreviewNote')) : null,
           baseEval && customEval ? h('div', { className: 'dbt-studio-trial-strip', 'data-testid': 'studio-trial-preview' },
-            h('strong', null, t('studioTrialTitle')),
+            h('strong', null,
+              `${t('studioTrialTitle')}${!isEn && trialDeal?.title ? ` · ${trialDeal.title}` : (isEn && trialDeal?.dealId ? ` · ${trialDeal.dealId}` : '')}`,
+            ),
             h('div', { className: 'dbt-audit-delta-grid dbt-tabular' },
               h('div', { className: 'dbt-audit-delta-col' },
                 h('span', { className: 'dbt-audit-delta-lbl' }, t('studioTrialBaseline')),
@@ -933,9 +996,14 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
               const sliderBounds = sliderBoundsForThreshold(key, range, curVal)
               const inputId = `arch-input-${selected.id}-${key}`
               const labelText = isEn ? range.labelEn : range.labelZh
+              const isBps = range.unit === 'bps'
+              const displayValue = draftTextForSelected[key] ?? formatThresholdInputDisplay(curVal, range.unit)
               return h('div', { key, className: `dbt-arch-field${isChanged ? ' is-changed' : ''}` },
                 h('label', { htmlFor: inputId, className: 'dbt-arch-field-label' },
-                  labelText,
+                  h('span', { className: 'dbt-arch-field-title-wrap' },
+                    h('span', null, labelText),
+                    h('code', { className: 'dbt-arch-param-key', 'data-testid': `arch-param-key-${key}` }, key),
+                  ),
                   h('span', { className: 'dbt-arch-field-cur dbt-tabular' }, formatThresholdValue(curVal, range.unit, isEn)),
                 ),
                 h('input', {
@@ -948,20 +1016,26 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   step: String(sliderBounds.step),
                   value: String(curVal),
                   disabled: persistState.busy,
-                  onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),
+                  onChange: (ev: { readonly target: { readonly value: string } }) => {
+                    const numVal = Number(ev.target.value)
+                    handleThresholdChange(key, Number.isFinite(numVal) ? formatThresholdInputDisplay(numVal, range.unit) : ev.target.value)
+                  },
                 }),
-                h('input', {
-                  id: inputId,
-                  type: 'number',
-                  className: 'dbt-input dbt-tabular',
-                  'aria-label': labelText,
-                  'data-testid': `arch-input-${selected.id}-${key}`,
-                  min: String(range.min),
-                  max: String(range.max),
-                  value: String(draftTextForSelected[key] ?? String(curVal)),
-                  disabled: persistState.busy,
-                  onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),
-                }),
+                h('div', { className: 'dbt-arch-input-wrap' },
+                  h('input', {
+                    id: inputId,
+                    type: isBps ? 'text' : 'number',
+                    inputMode: isBps ? 'decimal' : 'numeric',
+                    className: 'dbt-input dbt-tabular',
+                    'aria-label': labelText,
+                    'data-testid': `arch-input-${selected.id}-${key}`,
+                    ...(isBps ? {} : { min: String(range.min), max: String(range.max) }),
+                    value: displayValue,
+                    disabled: persistState.busy,
+                    onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),
+                  }),
+                  isBps ? h('span', { className: 'dbt-arch-input-unit', 'aria-hidden': true }, '%') : null,
+                ),
               )
             }),
           ),
@@ -971,14 +1045,22 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             h('div', { className: 'dbt-studio-toggle-list' },
               selected.clauseRules.map((c) => {
                 const enabled = !effectiveDisabledClauses.includes(c.id)
-                return h('label', { key: c.id, className: 'dbt-studio-toggle-row' },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: enabled,
-                    disabled: persistState.busy,
-                    onChange: () => handleToggleClause(c.id),
-                  }),
-                  h('span', null, isEn ? (ARCH_CLAUSES_EN_SUMMARY[c.id] ?? c.id) : c.label),
+                return h('div', { key: c.id, className: 'dbt-studio-toggle-row' },
+                  h('label', { className: 'dbt-studio-toggle-label' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: enabled,
+                      disabled: persistState.busy,
+                      onChange: () => handleToggleClause(c.id),
+                    }),
+                    h('span', null, isEn ? (ARCH_CLAUSES_EN_SUMMARY[c.id] ?? c.id) : c.label),
+                  ),
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-arch-clause-id',
+                    'data-testid': `arch-clause-id-${c.id}`,
+                    onClick: () => { void handleCopy(`clause:${c.id}`, c.id) },
+                  }, copyState === `clause:${c.id}` ? t('studioCopied') : c.id),
                 )
               }),
             ),
@@ -1017,7 +1099,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
           validationError ? h('div', {
             className: 'dbt-sandbox-banner invalid',
             'data-testid': 'studio-validation-banner',
-          }, t('studioInvalidNumberErr')) : null,
+          }, t('archPercentInputErr')) : null,
           !canPersistOverrides ? h('div', { className: 'dbt-sandbox-banner stress' }, t('studioReadonlySharedNote')) : null,
           persistState.message ? h('div', {
             className: `dbt-sandbox-banner ${persistState.kind === 'error' ? 'invalid' : 'ok'}`,

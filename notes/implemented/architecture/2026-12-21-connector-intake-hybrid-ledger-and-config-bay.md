@@ -40,5 +40,5 @@ Status: implemented
 
 - `packages/dsh-deals-butler/src/engine/connector-mapping.ts` 成为混合账本映射、别名、冲突仲裁、SWR 与 L1 封顶的唯一零依赖 owner；`guard-policy.ts` 保持为防火墙、密钥拦截与 overlay 生成的唯一 owner。
 - 客户端注册 31 个官方 slot（含根 `shell.overlay`），卸载后全部归零；Layer 1/2/3 与 Issue 01 接缝无缝协作且共享 profile 零污染。
-- 实机 `probes/overlay-dump-smoke.ts` 与 `probes/v2-page-e2e.ts` 永久守护 `dsh-mcp-client` `maxInstructionBytes: 1`、21 项老板层禁词、AI 密钥拦截、方案卡干跑与撤销、离线 `+` 菜单禁点、Tab 焦点环与 Escape 归还。
+- 实机 `probes/overlay-dump-smoke.ts` 与 `probes/v2-page-e2e.ts` 永久守护 `dsh-mcp-client` `maxInstructionBytes: 1`、21 项老板层禁词、AI 密钥拦截、方案卡干跑与撤销、离线 `+` 菜单禁点、Tab 焦点环与 Escape 归还。（注：Tab 1 主卡弱化未装软件、Tab 4 干净空态 + 显式「载入接入示例」opt-in 及 6 项红队自检默认折叠详见 [V9 跨页体验收口与单锚点导航](2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)。）
 - 未验证边界：真实企业 OAuth 授权与远程 MCP 服务联调、`dsh-mcp-manager/server` 上游补齐 `maxInstructionBytes` 前的替代方案、真实远端 LLM 驱动的 AI 代配多轮会话、`scan.ts`/`health.ts` 接入真实远程 `aliases`/`caps` 调用以及真人老板可用性签收。

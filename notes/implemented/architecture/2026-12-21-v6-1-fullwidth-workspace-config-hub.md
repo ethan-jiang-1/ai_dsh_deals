@@ -24,6 +24,6 @@ DSH 原生「设置 → 生意管家」弹窗内容区宽度仅约 530px。此�
 
 ## Consequences
 
-- 资料接入、已读账本、业务规则与高级配置全部统一收口至唯一满屏工作区 `deals-config-hub`（Home 顶栏「规则与血缘」在 standalone 模式也直跳此处，消除双处重复渲染）。
+- 资料接入、已读账本、业务规则与高级配置全部统一收口至唯一满屏工作区 `deals-config-hub`（注：入口统一命名「资料与规程」、独立壳首页去重入口与浅色顶栏详见 [V9 跨页体验收口与单锚点导航](2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)）。
 - `SHELL_CSS` 纳入 `.dbt-hub-*`、`.dbt-lineage-*` 与 `@container` 规则，1440px 与 390px 均零水平溢出；Tab 2 文案采用「已读账本与来源」避开 `BOSS_BANNED_JARGON` 中的「血缘」，确保 Tab 1 视口零黑话。
 - 维持 32 个静态官方 slot（`deals-config-hub` 为 standalone 动态 `main` 槽位）与零 `presets/deals.patch.yml` 改动；真人浏览器最终视觉与跨屏手感签收仍列为未验证边界。

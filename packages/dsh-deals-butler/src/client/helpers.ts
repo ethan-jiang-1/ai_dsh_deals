@@ -104,7 +104,12 @@ export function formatDateTime(value: unknown): string {
   if (!value) return '—'
   const date = new Date(value as string | number | Date)
   if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString()
+  const y = date.getFullYear()
+  const mo = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  const h = String(date.getHours()).padStart(2, '0')
+  const mi = String(date.getMinutes()).padStart(2, '0')
+  return `${y}-${mo}-${d} ${h}:${mi}`
 }
 
 export function flattenLocale(source: Record<string, unknown>, prefix = '', target: Record<string, string> = {}) {
@@ -178,16 +183,71 @@ export function primaryRiskOf(risks: unknown) {
 }
 
 export function formatEvidenceScopeLabel(raw: string, isEn: boolean): string {
-  if (!isEn) return raw
   const norm = raw.replace(/\\/g, '/').replace(/\/+$/g, '')
-  if (norm === '原始资料') return 'Raw docs/'
-  if (norm === '报价') return 'Quotes/'
-  if (norm === '销售') return 'Sales/'
-  if (norm === '财务') return 'Finance/'
-  if (norm === '回款') return 'Collections/'
-  if (norm === '目标') return 'Targets/'
-  if (norm === '快照') return 'Snapshots/'
-  return /[\u4e00-\u9fff]/.test(raw) ? 'Allowed docs/' : raw
+  if (!isEn) return norm || raw
+  if (norm === '原始资料') return 'Raw docs'
+  if (norm === '报价') return 'Quotes'
+  if (norm === '销售') return 'Sales'
+  if (norm === '财务') return 'Finance'
+  if (norm === '回款') return 'Collections'
+  if (norm === '目标') return 'Targets'
+  if (norm === '快照') return 'Snapshots'
+  return /[\u4e00-\u9fff]/.test(norm) ? 'Allowed docs' : norm
+}
+
+export function friendlyFileTitle(file: string, kind: string | undefined, isEn: boolean): string {
+  const norm = String(file ?? '').replace(/\\/g, '/')
+  const base = norm.split('/').pop() ?? norm
+  const noExt = base.replace(/\.(csv|xlsx|xls|md|txt|json)$/i, '')
+  if (kind === 'document' || /\.(md|txt)$/i.test(base)) {
+    const dated = /^(\d{4})-(\d{2})-(\d{2})-(.+)$/.exec(noExt)
+    if (dated) {
+      const mmdd = `${dated[2]}-${dated[3]}`
+      const rest = dated[4]!.replace(/-/g, ' · ')
+      return isEn ? `${mmdd} Note (${rest})` : `${mmdd} ${rest}`
+    }
+    return isEn ? `Note · ${noExt}` : noExt
+  }
+  if (kind === 'snapshot' || norm.startsWith('快照/')) {
+    return isEn ? `Snapshot · ${noExt}` : `经营快照 · ${noExt}`
+  }
+  if (base.includes('商机表')) return isEn ? 'Opportunities Ledger' : '客户商机台账'
+  if (base.includes('合同台账') || base.includes('合同表')) return isEn ? 'Signed Contracts Ledger' : '已签合同台账'
+  if (base.includes('回款计划')) return isEn ? 'Receivables Schedule' : '合同回款排期表'
+  if (base.includes('应收余额') || base.includes('财务')) return isEn ? 'Accounting Receivables' : '财务应收余额表'
+  if (base.includes('报价单')) return isEn ? 'Formal Quotes Sheet' : '正式报价表'
+  if (base.includes('历史项目')) return isEn ? 'Historical Projects' : '历史结案老账表'
+  if (base.includes('季度目标') || base.includes('目标')) return isEn ? 'Quarterly Targets' : '季度经营目标表'
+  if (base.includes('互动态')) return isEn ? 'Customer Interactions' : '客户跟进记录'
+  if (base.includes('信号')) return isEn ? 'Market & Account Signals' : '客户动态信号'
+  if (base.includes('规则')) return isEn ? 'Business Rules Config' : '经营口径规则'
+  return noExt || norm
+}
+
+export function parseTableExcerptKvs(excerpt: string): ReadonlyArray<{ readonly key: string; readonly value: string }> {
+  const text = String(excerpt ?? '').trim()
+  if (!text) return []
+  const chunks = text.split(/[;；]\s*/)
+  const out: Array<{ key: string; value: string }> = []
+  for (const raw of chunks) {
+    const piece = raw.trim()
+    if (!piece) continue
+    const eqIdx = piece.indexOf('=')
+    if (eqIdx > 0) {
+      const key = piece.slice(0, eqIdx).trim()
+      const value = piece.slice(eqIdx + 1).trim()
+      if (key) {
+        out.push({ key, value: value || '—' })
+        continue
+      }
+    }
+    if (out.length > 0) {
+      out[out.length - 1]!.value = `${out[out.length - 1]!.value}；${piece}`
+    } else {
+      out.push({ key: '', value: piece })
+    }
+  }
+  return out
 }
 
 export function countPhrase(t: (key: string) => string, count: number, manyKey: string, oneKey: string) {

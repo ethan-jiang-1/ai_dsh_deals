@@ -26,6 +26,12 @@ export interface SnapshotUnknownEntry {
   readonly needed?: string
 }
 
+export interface SnapshotRulesSourceEntry {
+  readonly file: string
+  readonly status?: string
+  readonly reason?: string
+}
+
 export interface SnapshotSectionLike {
   readonly sources?: {
     readonly read?: readonly SnapshotSourceEntry[]
@@ -33,6 +39,7 @@ export interface SnapshotSectionLike {
   }
   readonly unknowns?: readonly SnapshotUnknownEntry[]
   readonly assumptions?: readonly string[]
+  readonly rulesSource?: SnapshotRulesSourceEntry | null
 }
 
 export interface SnapshotSummaryInput {
@@ -132,4 +139,27 @@ export function collectSnapshotUnknownGroups(
       items: Array.isArray(group.items) ? group.items : [],
     }))
     .filter((group) => group.items.length > 0)
+}
+
+/**
+ * Resolve the effective rulesSource across overview/health/quotes so Layer 1
+ * `定制叠加/` recorded on `quotes.rulesSource` is never shadowed by `overview.rulesSource`.
+ */
+export function resolveDisplayRulesSource(
+  data: SnapshotSummaryInput | null | undefined,
+): SnapshotRulesSourceEntry | null {
+  const candidates = [
+    data?.quotes?.rulesSource,
+    data?.overview?.rulesSource,
+    data?.health?.rulesSource,
+  ].filter((entry): entry is SnapshotRulesSourceEntry => Boolean(entry && typeof entry.file === 'string' && entry.file.trim() !== ''))
+  if (candidates.length === 0) return null
+  const overlayPreferred = candidates.find((entry) => entry.file.includes('定制叠加') || entry.file.includes(' + '))
+  if (overlayPreferred) return overlayPreferred
+  const distinctFiles = [...new Set(candidates.map((entry) => entry.file.trim()))]
+  if (distinctFiles.length === 1) return candidates[0]!
+  return {
+    ...candidates[0]!,
+    file: distinctFiles.join(' + '),
+  }
 }

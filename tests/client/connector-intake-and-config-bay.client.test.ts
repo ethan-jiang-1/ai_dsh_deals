@@ -192,9 +192,11 @@ test('Issue 02 Layer A: Layer 3 AI Concierge secret block, proposal dry-run + un
   assert.equal(cs.getSnapshot().aiMessages.length, beforeCount, 'secret prompt must NOT be added to AI conversation')
   assert.ok(cs.getSnapshot().aiSecretError)
 
-  // Change Proposal Card: unconfirmed does NOT mutate sources; confirm applies + 3-row dry-run; undo rolls back
+  // Change Proposal Card: default clean empty state (null); opt-in loadDemoProposal shows card without mutating sources; confirm applies + 3-row dry-run; undo rolls back
   const beforeActive = cs.getActiveSourceCount()
-  assert.ok(cs.getSnapshot().pendingProposal, 'initial AI Concierge has a pending Change Proposal card')
+  assert.equal(cs.getSnapshot().pendingProposal, null, 'initial AI Concierge must default to clean empty state')
+  cs.loadDemoProposal()
+  assert.ok(cs.getSnapshot().pendingProposal, 'explicit loadDemoProposal populates read-only demo Change Proposal card')
   assert.equal(cs.getActiveSourceCount(), beforeActive)
   cs.confirmPendingProposal()
   assert.equal(cs.getActiveSourceCount(), beforeActive + 1, 'confirming proposal adds source')

@@ -6,8 +6,8 @@ import {
 } from '../engine/quote-core.ts'
 import { buildIncrementalRulesExport, mergeRules } from '../engine/rules-core.ts'
 
-import { formatDateTime } from './helpers.ts'
-import { collectSnapshotSources, collectSnapshotUnknownGroups } from './snapshot-summary.ts'
+import { formatDateTime, friendlyFileTitle } from './helpers.ts'
+import { collectSnapshotSources, collectSnapshotUnknownGroups, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
 export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any, ArchetypeHubView?: unknown) {
   const { h, Badge } = ui
@@ -17,7 +17,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
 
   function LineageCardView({ t, data }: any) {
     const grouped = collectSnapshotSources(data)
-    const rules = data?.overview?.rulesSource ?? data?.health?.rulesSource ?? data?.quotes?.rulesSource
+    const rules = resolveDisplayRulesSource(data)
     const warnings = [...new Set([
       ...(data?.overview?.rulesWarnings ?? []),
       ...(data?.health?.rulesWarnings ?? []),
@@ -37,6 +37,14 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
     const assumptionGroups = questions
       .map(({ label, value }) => ({ label, items: value?.assumptions ?? [] }))
       .filter((g) => g.items.length > 0)
+
+    const isEn = t('archLocale') === 'en'
+    const localizeRulesStatus = (status: string | undefined) => {
+      if (status === 'read') return t('rulesStatusRead')
+      if (status === 'missing') return t('rulesStatusMissing')
+      if (status === 'error') return t('rulesStatusError')
+      return status || '—'
+    }
 
     const sourceTypeLabel = (srcType: string) => {
       if (srcType === 'email') return t('sourceEmail')
@@ -61,7 +69,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
         h('div', { className: 'dbt-desk-kpi' },
           h('span', { className: 'dbt-desk-kpi-label' }, t('lineageSnapshotsTitle')),
           h('strong', { className: 'dbt-desk-kpi-val' }, String(grouped.snapshots.length + (rules ? 1 : 0))),
-          h('span', { className: 'dbt-desk-kpi-meta' }, rules ? rules.status : '—'),
+          h('span', { className: 'dbt-desk-kpi-meta' }, rules ? localizeRulesStatus(rules.status) : '—'),
         ),
         h('div', { className: 'dbt-desk-kpi' },
           h('span', { className: 'dbt-desk-kpi-label' }, t('lineageSkippedTitle')),
@@ -79,7 +87,10 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           grouped.tables.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
             : h('div', { className: 'dbt-lineage-list' }, grouped.tables.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
-              h('span', { className: 'dbt-lineage-file' }, item.file),
+              h('div', { className: 'dbt-lineage-file-wrap' },
+                h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn)),
+                h('span', { className: 'dbt-lineage-file' }, item.file),
+              ),
               h('span', { className: 'dbt-tv-meta dbt-tabular' }, [
                 item.format === 'xlsx' && item.sheet ? item.sheet : '',
                 Number.isInteger(item.rows) ? `${item.rows}` : '',
@@ -95,7 +106,10 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           grouped.docs.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
             : h('div', { className: 'dbt-lineage-list' }, grouped.docs.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
-              h('span', { className: 'dbt-lineage-file' }, item.file),
+              h('div', { className: 'dbt-lineage-file-wrap' },
+                h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn)),
+                h('span', { className: 'dbt-lineage-file' }, item.file),
+              ),
               h('span', { className: 'dbt-tv-meta' }, [
                 item.origin === 'l1' ? 'L1' : '',
                 item.sourceType ? sourceTypeLabel(item.sourceType) : '',
@@ -110,11 +124,17 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           ),
           h('div', { className: 'dbt-lineage-list' },
             rules ? h('div', { className: 'dbt-lineage-item' },
-              h('span', { className: 'dbt-lineage-file' }, rules.file),
-              h(Badge, { tone: warnings.length > 0 ? 'warn' : 'success' }, rules.status),
+              h('div', { className: 'dbt-lineage-file-wrap' },
+                h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(rules.file, 'rules', isEn)),
+                h('span', { className: 'dbt-lineage-file' }, rules.file),
+              ),
+              h(Badge, { tone: warnings.length > 0 ? 'warn' : 'success' }, localizeRulesStatus(rules.status)),
             ) : null,
             grouped.snapshots.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
-              h('span', { className: 'dbt-lineage-file' }, item.file),
+              h('div', { className: 'dbt-lineage-file-wrap' },
+                h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn)),
+                h('span', { className: 'dbt-lineage-file' }, item.file),
+              ),
               h('span', { className: 'dbt-tv-meta' }, t('originalSnapshot')),
             )),
             !rules && grouped.snapshots.length === 0 ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup')) : null,
@@ -437,12 +457,21 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
       )
       : rulesFormCard
 
+    const collapsedLegacyRules = h('details', {
+      className: 'dbt-legacy-rules-details',
+      'data-testid': 'legacy-rules-details',
+    },
+      h('summary', null, t('legacyRulesDetailsSummary')),
+      h('div', { className: 'dbt-legacy-rules-body' }, rulesBody),
+    )
+
     if (onlyTab === 'rules') {
       if (data?.archetypes && ArchetypeHubView) {
         return h('div', { className: 'dbt-hub-rules-stack' },
           h(ArchetypeHubView, {
             t,
             projection: data.archetypes,
+            dealBoard: data.dealBoard ?? null,
             asOf: activeAsOf,
             selectedArchetypeId,
             onSelectArchetype,
@@ -450,7 +479,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
             onArchetypesUpdated,
             canPersistOverrides: splitLayout,
           }),
-          rulesBody,
+          collapsedLegacyRules,
         )
       }
       return rulesBody
@@ -484,6 +513,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
               h(ArchetypeHubView, {
                 t,
                 projection: data.archetypes,
+                dealBoard: data.dealBoard ?? null,
                 asOf: activeAsOf,
                 selectedArchetypeId,
                 onSelectArchetype,
@@ -492,7 +522,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
                 // shared (non-split) mode: read-only browsing; the save controls are disabled.
                 canPersistOverrides: splitLayout,
               }),
-              rulesBody,
+              collapsedLegacyRules,
             )
             : rulesBody)
         : null,

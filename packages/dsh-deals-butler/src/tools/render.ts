@@ -1,3 +1,4 @@
+import { ARCHETYPE_DIR_SLUGS } from '../engine/declarative-eval.ts'
 import { formatBps, formatCents } from '../engine/money.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
 
@@ -629,7 +630,10 @@ export function buildDealMustNegotiateText(clauses: readonly { key: string; para
 export function renderDealAnalysis(value: RenderDealAnalysisValue): string {
   const lines: string[] = []
   const archLabel = ARCHETYPE_LABELS_ZH[value.archetypeId] ?? value.archetypeId
-  lines.push(`【单型经济研判】截至 ${value.asOf} · ${archLabel}`)
+  const archSlug = Object.hasOwn(ARCHETYPE_DIR_SLUGS, value.archetypeId)
+    ? ARCHETYPE_DIR_SLUGS[value.archetypeId as keyof typeof ARCHETYPE_DIR_SLUGS]
+    : value.archetypeId
+  lines.push(`【单型经济研判】截至 ${value.asOf} · ${archLabel}（${archSlug}）`)
   lines.push(`单据：${value.dealId} · ${value.title}${value.customer ? ` · ${value.customer}` : ''}`)
   lines.push(`判断：${value.verdict} [${value.confidence}]`)
   const m = value.summary
@@ -961,10 +965,10 @@ export function renderArchetypes(value: RenderArchetypesValue): string {
       lines.push(`已停用加减项（不生效）：${disabledAdjusters.map((a) => `${a.label}(${a.kind}/${a.basis})`).join('；')}`)
     }
     if (activeClauses.length > 0) {
-      lines.push(`条款守门：${activeClauses.map((c) => `${c.label}[${c.severity}]`).join('；')}`)
+      lines.push(`条款守门：${activeClauses.map((c) => `${c.label}[${c.id}/${c.severity}]`).join('；')}`)
     }
     if (disabledClauses.length > 0) {
-      lines.push(`已停用条款（不生效）：${disabledClauses.map((c) => `${c.label}[${c.severity}]`).join('；')}`)
+      lines.push(`已停用条款（不生效）：${disabledClauses.map((c) => `${c.label}[${c.id}/${c.severity}]`).join('；')}`)
     }
     if (bp.attachedWorkflowIds.length > 0) {
       lines.push(`已挂接工作流：${bp.attachedWorkflowIds.join('、')}`)

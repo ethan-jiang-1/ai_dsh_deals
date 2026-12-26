@@ -375,7 +375,7 @@ async function runDemoAssertions(chromeBinary: string) {
     const hasBattleCard = await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-battle-card"]'))`)
     if (!hasBattleCard) throw new Error('v8-battle-card did not render after clicking toggle')
 
-    // 5. Open docked evidence workbench from drawer, check topbar no clip, then Escape focus recovery
+    // 5. Open single-layer inline original view inside drawer, check topbar no clip & zero stacked drawer, then Escape focus recovery
     const triggerCheck = await browser.evaluate(`(() => {
       const btn = document.querySelector('[data-testid="v8-open-evidence-btn"]');
       if (!btn) return null;
@@ -398,10 +398,11 @@ async function runDemoAssertions(chromeBinary: string) {
         scrollWidth: bar.scrollWidth,
         clientWidth: bar.clientWidth,
         clippedButtons,
-        hasWorkbench: Boolean(document.querySelector('.dbt-workbench-dock')),
+        hasInlineOrig: Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]')),
+        hasStackedDock: Boolean(document.querySelector('.dbt-workbench-dock')),
       };
     })()`)
-    if (topbarClip.missing || !topbarClip.hasWorkbench || topbarClip.overflow || topbarClip.clippedButtons.length > 0) {
+    if (topbarClip.missing || !topbarClip.hasInlineOrig || topbarClip.hasStackedDock || topbarClip.overflow || topbarClip.clippedButtons.length > 0) {
       throw new Error(`assertTopbarNoClip failed: ${JSON.stringify(topbarClip)}`)
     }
 
@@ -410,12 +411,12 @@ async function runDemoAssertions(chromeBinary: string) {
     for (let i = 0; i < 40; i += 1) {
       await sleep(100)
       focusAfterEsc = await browser.evaluate(`({
-        drawerStillOpen: Boolean(document.querySelector('.dbt-workbench-dock, .dbt-drawer')),
+        origStillOpen: Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]')),
         activeId: document.activeElement?.id || null,
       })`)
-      if (!focusAfterEsc.drawerStillOpen && focusAfterEsc.activeId === triggerCheck) break
+      if (!focusAfterEsc.origStillOpen && focusAfterEsc.activeId === triggerCheck) break
     }
-    if (focusAfterEsc.drawerStillOpen) throw new Error('Escape did not close evidence workbench')
+    if (focusAfterEsc.origStillOpen) throw new Error('Escape did not exit inline original view back to deal brief')
     if (focusAfterEsc.activeId !== triggerCheck) {
       throw new Error(`Escape focus recovery failed: expected ${triggerCheck}, got ${focusAfterEsc.activeId}`)
     }
@@ -810,7 +811,7 @@ export function apply(ctx) {
         hasHeaderCapsule: Boolean(document.querySelector('[data-testid="deals-header-anchor-capsule"]')),
         hasDeltaStrip: Boolean(document.querySelector('[data-testid="deals-delta-strip"]')),
         hasPanelLedger: Boolean(panelLedger),
-        panelHasDuplicateHeading: /<strong>\\s*(本单账本|Current item ledger)\\s*<\\/strong>/.test(panelHtml),
+        panelHasDuplicateHeading: /<strong>\\s*(本单账本|Current item ledger|关联会话|Linked threads)\\s*<\\/strong>/.test(panelHtml),
         panelText: panelLedger?.innerText ?? '',
         cardBorderTop: card ? getComputedStyle(card).borderTopWidth : null,
         headDisplay: head ? getComputedStyle(head).display : null,
@@ -822,9 +823,9 @@ export function apply(ctx) {
     if (!activeAudit.hasHeaderCapsule || !activeAudit.hasDeltaStrip || !activeAudit.hasPanelLedger) {
       throw new Error(`active session missing fusion elements: ${JSON.stringify(activeAudit)}`)
     }
-    if (activeAudit.panelHasDuplicateHeading) throw new Error('panel ledger duplicated section title 本单账本')
-    if (!activeAudit.panelText.includes('BJ-2026-1201') || !activeAudit.panelText.includes('8.86%')) {
-      throw new Error(`panel ledger missing quote KPIs: ${activeAudit.panelText}`)
+    if (activeAudit.panelHasDuplicateHeading) throw new Error('panel ledger duplicated section title 本单账本/关联会话')
+    if (!activeAudit.panelText.includes('BJ-2026-1201') && !activeAudit.panelText.includes('江北机场')) {
+      throw new Error(`panel ledger missing anchored subject: ${activeAudit.panelText}`)
     }
     if (activeAudit.cardBorderTop === '0px' || activeAudit.headDisplay !== 'flex' || activeAudit.kvDisplay !== 'grid') {
       throw new Error(`SHELL_CSS failed to style active session toolview: ${JSON.stringify(activeAudit)}`)
@@ -909,11 +910,15 @@ export function apply(ctx) {
       return value === '' ? true : null
     }, { timeoutMs: 5000, label: 'sidebar search cleared' })
 
-    // 6. Header anchor capsule -> return to Home with count=1 (not 2!) and matter badge
+    // 6. V9 Single-Anchor Nav: header anchor capsule opens rightbar 本单台账 directly; left sidebar 眼前生意 returns to Home with count=1 (not 2!) and matter badge
     await browser.evaluate(`document.querySelector('[data-testid="deals-header-anchor-capsule"]')?.click()`)
     await waitFor(async () => browser.evaluate(
+      `Boolean(document.querySelector('[data-testid="deals-dossier-tab"]') && document.querySelector('[data-testid="dossier-subtab-files"]'))`,
+    ), { timeoutMs: 5000, label: 'rightbar dossier after header anchor click' })
+    await browser.evaluate(`([...document.querySelectorAll('button, [role="button"]')].find((b) => /^(眼前生意|Deals)$/.test((b.textContent || '').trim())))?.click()`)
+    await waitFor(async () => browser.evaluate(
       `Boolean(document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText.includes('1 条活跃议题'))`,
-    ), { timeoutMs: 5000, label: 'home activity bar after header anchor' })
+    ), { timeoutMs: 5000, label: 'home activity bar after left sidebar single-anchor return' })
     const homeLinked = await browser.evaluate(`({
       activityText: document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText ?? null,
       badgeText: document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.innerText ?? null,
@@ -1420,7 +1425,11 @@ export function apply(ctx) {
     const secretBlocked = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-secret-error"]'))`)
     if (!secretBlocked) throw new Error('AI Concierge did not block plaintext secret sk-live-secret123456 locally')
 
-    // Confirm proposal -> 3-row real snapshot dry-run -> Undo rollback
+    // V9 Tab 4 clean empty default state -> explicit opt-in demo proposal -> Confirm -> 3-row real snapshot dry-run -> Undo rollback
+    const emptyDefaultOk = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-empty-proposal-state"]') && document.querySelector('[data-testid="ai-load-demo-proposal-btn"]'))`)
+    if (!emptyDefaultOk) throw new Error('Tab 4 AI Concierge must render clean empty default state with explicit demo opt-in')
+    await browser.evaluate(`document.querySelector('[data-testid="ai-load-demo-proposal-btn"]')?.click()`)
+    await sleep(200)
     await browser.evaluate(`document.querySelector('[data-testid="ai-confirm-proposal-btn"]')?.click()`)
     await sleep(250)
     const dryRunRows = await browser.evaluate(`document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length`)
@@ -1447,8 +1456,18 @@ export function apply(ctx) {
       if (tabKey === 'conflicts' && !tabText.includes('江北机场')) {
         throw new Error('IT Console conflicts tab missing real OPP-1101 conflict')
       }
-      if (tabKey === 'firewall' && (!tabText.includes('真引擎拦截') || !tabText.includes('dsh-mcp-client') || !tabText.includes('maxInstructionBytes: 1'))) {
-        throw new Error('IT Console firewall tab missing real-engine label or hardened dsh-mcp-client overlay')
+      if (tabKey === 'firewall') {
+        const redteamCollapsed = await browser.evaluate(`(() => {
+          const det = document.querySelector('[data-testid="bay-redteam-details"]');
+          return Boolean(det && det.open === false);
+        })()`)
+        if (!redteamCollapsed) throw new Error('IT Console firewall 6 red-team checks must be collapsed by default')
+        await browser.evaluate(`document.querySelector('[data-testid="bay-redteam-details"] > summary')?.click()`)
+        await sleep(150)
+        const expandedFwText = await browser.evaluate(`document.querySelector('[data-testid="bay-it-pane"]')?.innerText ?? ''`)
+        if (!expandedFwText.includes('真引擎拦截') || !expandedFwText.includes('dsh-mcp-client') || !expandedFwText.includes('maxInstructionBytes: 1')) {
+          throw new Error('IT Console firewall tab missing real-engine label or hardened dsh-mcp-client overlay')
+        }
       }
     }
     await browser.screenshot('17-layer3-it-firewall.png')

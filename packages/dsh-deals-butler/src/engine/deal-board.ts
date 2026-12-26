@@ -530,11 +530,28 @@ function inferArchetypeId(name: string, projectType: string): DealArchetypeId {
 
 function dedupeEvidences(items: readonly DealBoardEvidenceItem[]): DealBoardEvidenceItem[] {
   const out: DealBoardEvidenceItem[] = []
-  const seen = new Set<string>()
+  const seenExact = new Set<string>()
+  const tableRowIndex = new Map<string, number>()
   for (const item of items) {
+    if (item.kind === 'table') {
+      const rowKey = `${item.kind}\0${item.file}\0${item.sheet ?? ''}\0${item.locator}`
+      const existingIdx = tableRowIndex.get(rowKey)
+      if (existingIdx !== undefined) {
+        const prev = out[existingIdx]!
+        const preferIncoming = (item.verified && !prev.verified)
+          || (item.verified === prev.verified && item.excerpt.length > prev.excerpt.length)
+        if (preferIncoming) {
+          out[existingIdx] = item
+        }
+        continue
+      }
+      tableRowIndex.set(rowKey, out.length)
+      out.push(item)
+      continue
+    }
     const key = `${item.kind}\0${item.file}\0${item.locator}\0${item.excerpt}`
-    if (seen.has(key)) continue
-    seen.add(key)
+    if (seenExact.has(key)) continue
+    seenExact.add(key)
     out.push(item)
   }
   return out

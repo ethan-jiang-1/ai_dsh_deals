@@ -11,6 +11,7 @@
  * - L2-D: Full cross-quarter payment milestones & read-only copyable follow-up draft.
  */
 import type { DealBoardEvidenceItem, DealBoardItem, DealBoardProjection } from '../engine/deal-board.ts'
+import { ARCHETYPE_DIR_SLUGS } from '../engine/declarative-eval.ts'
 import {
   evaluateQuoteSandbox,
   formatBpsBig,
@@ -27,7 +28,7 @@ import {
   type DialogContainerLike,
   type DialogFocusableLike,
 } from './dialog-focus-trap.ts'
-import { VERDICT, formatCompactMoney, formatMoney, formatPct } from './helpers.ts'
+import { VERDICT, formatCompactMoney, formatMoney, formatPct, parseTableExcerptKvs } from './helpers.ts'
 import {
   formatLocalizedDealName,
   localizeStageText,
@@ -164,6 +165,10 @@ function buildRoughQuote(deal: DealBoardItem, data: SnapshotDataLike): QuoteReco
 }
 
 function friendlySourceLabel(file: string, kind: string, t: TranslateFn): string {
+  // Always honor document/snapshot kind BEFORE keyword matching on filenames
+  // so e.g. `2026-12-15-北岸医院-合同沟通.md` never gets mislabeled as `已签合同表`.
+  if (kind === 'document' || /\.(md|txt)$/i.test(file)) return t('v8.sourceFriendly.document')
+  if (kind === 'snapshot') return t('originalSnapshot')
   if (file.includes('商机表')) return t('v8.sourceFriendly.opportunities')
   if (file.includes('合同')) return t('v8.sourceFriendly.contracts')
   if (file.includes('回款计划')) return t('v8.sourceFriendly.receivables')
@@ -172,8 +177,26 @@ function friendlySourceLabel(file: string, kind: string, t: TranslateFn): string
   if (file.includes('目标')) return t('v8.sourceFriendly.targets')
   if (file.includes('互动态')) return t('v8.sourceFriendly.interactions')
   if (file.includes('信号')) return t('v8.sourceFriendly.signals')
-  if (kind === 'document') return t('v8.sourceFriendly.document')
   return file
+}
+
+function archetypeCodeOf(archetypeId: string): string {
+  const slug = Object.hasOwn(ARCHETYPE_DIR_SLUGS, archetypeId)
+    ? ARCHETYPE_DIR_SLUGS[archetypeId as keyof typeof ARCHETYPE_DIR_SLUGS]
+    : ''
+  const dash = slug.indexOf('-')
+  return dash > 0 ? slug.slice(0, dash) : ''
+}
+
+function humanizeQualStatus(kind: 'dm' | 'budget', raw: string, t: TranslateFn): string {
+  if (kind === 'dm') {
+    if (raw === '是') return t('v8.qualDmYes')
+    if (raw === '否') return t('v8.qualDmNo')
+    return t('v8.qualDmUnknown')
+  }
+  if (raw === '是') return t('v8.qualBudgetYes')
+  if (raw === '否') return t('v8.qualBudgetNo')
+  return t('v8.qualBudgetUnknown')
 }
 
 function localizeVerdict(verdict: string, t: TranslateFn): string {
@@ -209,6 +232,22 @@ function formatReadableExcerpt(excerpt: string, t: TranslateFn, kind?: string): 
       return `${key} ${numStr}`
     }
   })
+}
+
+function formatTableKvValue(key: string, value: string, t: TranslateFn): string {
+  const moneyKeys = new Set(['金额', '报价', '直接成本', '垫资额', '合同金额', '应回款金额', '已回款金额'])
+  if (moneyKeys.has(key) && /^[0-9]{5,}$/.test(value.trim())) {
+    try {
+      const cents = BigInt(value.trim()) * 100n
+      if (cents <= BigInt(Number.MAX_SAFE_INTEGER)) {
+        return formatCompactMoney(Number(cents), t('v8.walletTableMissing'), t('v8.moneyStyle'))
+      }
+      return `¥${value.trim()}`
+    } catch {
+      return value
+    }
+  }
+  return value
 }
 
 function localizeBool(value: string, t: TranslateFn): string {
@@ -272,12 +311,16 @@ function toFullQuoteInput(raw: Partial<QuoteCalcInput> | undefined): QuoteCalcIn
 export function createDealBriefDrawer(
   React: ReactLike,
   ui: UiLike,
-  deps: { readonly QuoteSandboxPanel: unknown },
+  deps: {
+    readonly QuoteSandboxPanel: unknown
+    readonly OriginalContent?: unknown
+  },
 ) {
   const { h, Badge, Icon } = ui
   const { useEffect, useState } = React
   const useRef = React.useRef ?? (<T,>(init: T) => ({ current: init }))
   const QuoteSandboxComp = deps.QuoteSandboxPanel as (props: Record<string, unknown>) => unknown
+  const OriginalContentComp = deps.OriginalContent as ((props: Record<string, unknown>) => unknown) | undefined
 
   function DealBriefDrawer({
     t,
@@ -299,10 +342,18 @@ export function createDealBriefDrawer(
     const [replies, setReplies] = useState<readonly InlineReply[]>([])
     const [prefill, setPrefill] = useState<QuoteSandboxPrefill | null>(null)
     const [outlineCopied, setOutlineCopied] = useState(false)
+    const [originalEvId, setOriginalEvId] = useState<string | null>(null)
+    const [originalFetch, setOriginalFetch] = useState<{
+      readonly loading: boolean
+      readonly data: unknown
+      readonly error: string | null
+    }>({ loading: false, data: null, error: null })
     const drawerRef = useRef<DialogContainerLike | null>(null)
     const closeBtnRef = useRef<DialogFocusableLike | null>(null)
     const onCloseRef = useRef(onClose)
+    const originalEvIdRef = useRef(originalEvId)
     onCloseRef.current = onClose
+    originalEvIdRef.current = originalEvId
 
     const dealIndex = allDeals.findIndex((d) => d.id === deal.id)
     const prevDeal = dealIndex > 0 ? allDeals[dealIndex - 1] : null
@@ -314,7 +365,51 @@ export function createDealBriefDrawer(
       setAskDraft('')
       setPrefill(null)
       setOutlineCopied(false)
+      setOriginalEvId(null)
+      setOriginalFetch({ loading: false, data: null, error: null })
     }, [deal.id, initialL2Mode])
+
+    useEffect(() => {
+      if (!originalEvId || typeof fetch !== 'function') return undefined
+      const controller = new AbortController()
+      setOriginalFetch({ loading: true, data: null, error: null })
+      const qsParts = [`id=${encodeURIComponent(originalEvId)}`]
+      if (data.asOf) qsParts.push(`asOf=${encodeURIComponent(data.asOf)}`)
+      if (data.quarter) qsParts.push(`quarter=${encodeURIComponent(data.quarter)}`)
+      fetch(`/deals-butler/evidence?${qsParts.join('&')}`, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal: controller.signal,
+      })
+        .then(async (response) => {
+          let payload: { readonly ok?: boolean; readonly message?: string } | null = null
+          try {
+            payload = (await response.json()) as { readonly ok?: boolean; readonly message?: string }
+          } catch {
+            payload = null
+          }
+          if (!response.ok || !payload || payload.ok !== true) {
+            throw new Error(payload?.message || `HTTP ${response.status}`)
+          }
+          setOriginalFetch({ loading: false, data: payload, error: null })
+        })
+        .catch((err: unknown) => {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') return
+          setOriginalFetch({ loading: false, data: null, error: err instanceof Error ? err.message : String(err) })
+        })
+      return () => controller.abort()
+    }, [originalEvId, data.asOf, data.quarter])
+
+    const prevOrigEvRef = useRef<string | null>(null)
+    useEffect(() => {
+      const prev = prevOrigEvRef.current
+      prevOrigEvRef.current = originalEvId
+      if (prev !== null && originalEvId === null && typeof document !== 'undefined') {
+        const trigger = document.getElementById(`dbt-v8-ev-trigger-${deal.id}`)
+        if (trigger && typeof trigger.focus === 'function') trigger.focus()
+      }
+    }, [originalEvId, deal.id])
 
     useEffect(() => {
       if (typeof document === 'undefined') return undefined
@@ -323,7 +418,13 @@ export function createDealBriefDrawer(
         id: 'v8-deal-drawer',
         getContainer: () => drawerRef.current,
         getInitialFocus: () => closeBtnRef.current,
-        onEscape: () => onCloseRef.current(),
+        onEscape: () => {
+          if (originalEvIdRef.current !== null) {
+            setOriginalEvId(null)
+          } else {
+            onCloseRef.current()
+          }
+        },
         restoreFocusTarget,
       }
       const handle = registerStackedDialog(entry)
@@ -456,7 +557,10 @@ export function createDealBriefDrawer(
     }
 
     const archName = t(`v8.archLabel.${deal.archetypeId}`)
-    const toneClass = deal.tone === 'danger' ? 'is-danger' : deal.tone === 'warn' ? 'is-warn' : deal.tone === 'ok' ? 'is-ok' : 'is-neutral'
+    const archCode = archetypeCodeOf(deal.archetypeId)
+    const hasUnresolvedCondition = deal.stage !== 'past' && Boolean(deal.missingCondition && deal.missingCondition.trim() !== '')
+    const effectiveTone = deal.tone === 'ok' && hasUnresolvedCondition ? 'warn' : deal.tone
+    const toneClass = effectiveTone === 'danger' ? 'is-danger' : effectiveTone === 'warn' ? 'is-warn' : effectiveTone === 'ok' ? 'is-ok' : 'is-neutral'
     const headline = deal.quoteSummary?.verdictReason
       || (typeof deal.overdueCents === 'number' && deal.overdueCents > 0
         ? `${t('v8.badgeOverdue')} ${formatCompactMoney(deal.overdueCents, missing, moneyStyle)} (${deal.maxOverdueDays}${t('v8.daysUnit')})`
@@ -508,9 +612,9 @@ export function createDealBriefDrawer(
         })
       } else {
         factItems.push({
-          label: t('v8.drawerFactStatus'),
-          main: deal.missingCondition || '—',
-          sub: `${t('v8.qualDm')}: ${localizeBool(deal.decisionMakerSeen, t)} · ${t('v8.qualBudget')}: ${localizeBool(deal.budgetSeen, t)}`,
+          label: t('v8.drawerFactQualify'),
+          main: humanizeQualStatus('dm', deal.decisionMakerSeen, t),
+          sub: humanizeQualStatus('budget', deal.budgetSeen, t),
         })
       }
       const activeRisks = deal.risks.filter((r) => r.state === '已发现')
@@ -522,6 +626,39 @@ export function createDealBriefDrawer(
         })
       }
     }
+
+    const sortedEvidences = [...deal.evidences].sort((a, b) => {
+      const rank = (ev: DealBoardEvidenceItem) => (ev.kind === 'document' ? 0 : ev.kind === 'snapshot' ? 2 : 1)
+      return rank(a) - rank(b)
+    })
+    const activeOriginalEv = originalEvId
+      ? sortedEvidences.find((ev) => ev.evidenceId === originalEvId) ?? sortedEvidences[0] ?? null
+      : null
+    const openOriginalInDrawer = (evId: string | null) => {
+      const targetId = evId ?? sortedEvidences[0]?.evidenceId ?? null
+      if (OriginalContentComp && targetId) {
+        setOriginalEvId(targetId)
+        return
+      }
+      onOpenEvidence({
+        kicker: t('evidence'),
+        title: localizedTitle,
+        sub: `${displayId} · ${deal.customer}`,
+        triggerId: `dbt-v8-ev-trigger-${deal.id}`,
+        focusEvidenceId: targetId,
+        groups: [{
+          label: localizedTitle,
+          evidence: deal.evidences,
+        }],
+      })
+    }
+
+    const basePdHundredths = typeof formalQuote?.inputs?.personDaysHundredths === 'number' && formalQuote.inputs.personDaysHundredths > 0
+      ? formalQuote.inputs.personDaysHundredths
+      : 120_000
+    const reducedPdHundredths = Math.min(basePdHundredths, Math.max(1, Math.floor((basePdHundredths * 5) / 6)))
+    const reducedPdDays = Math.max(1, Math.round(reducedPdHundredths / 100))
+    const dynamicCutDaysLabel = `${t('v8.inlineAskCutDaysPrefix')}${reducedPdDays}${t('v8.inlineAskCutDaysSuffix')}`
 
     const qualifyOverride = qualifyOverrides[deal.id]
     const qualHints: Record<string, string> = {
@@ -545,7 +682,7 @@ export function createDealBriefDrawer(
           h('div', { className: 'dbt-v8-drawer-title-wrap' },
             h('div', { className: 'dbt-v8-drawer-kicker' },
               h('span', null, deal.customer || displayId),
-              h('span', { className: 'dbt-v8-arch-pill' }, archName),
+              h('span', { className: 'dbt-v8-arch-pill' }, archCode ? `${archCode} · ${archName}` : archName),
             ),
             h('h2', { className: 'dbt-v8-drawer-title' }, localizedTitle),
           ),
@@ -575,7 +712,52 @@ export function createDealBriefDrawer(
           ),
         ),
 
-        h('div', { className: 'dbt-v8-drawer-body' },
+        activeOriginalEv && OriginalContentComp
+          ? h('div', { className: 'dbt-v8-drawer-body', 'data-testid': 'v8-drawer-original-view' },
+            h('div', { className: 'dbt-v8-orig-bar' },
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn',
+                'data-testid': 'v8-drawer-back-brief',
+                onClick: () => setOriginalEvId(null),
+              }, t('v8.drawerBackToBrief')),
+              h('span', { className: 'dbt-v8-orig-heading' }, t('v8.drawerOriginalHeading')),
+            ),
+            sortedEvidences.length > 1
+              ? h('div', { className: 'dbt-v8-orig-tabs', role: 'tablist' },
+                sortedEvidences.map((ev, idx) => {
+                  const evId = ev.evidenceId ?? String(idx)
+                  const isActive = ev.evidenceId === activeOriginalEv.evidenceId
+                  return h('button', {
+                    key: `${evId}-${idx}`,
+                    type: 'button',
+                    role: 'tab',
+                    'aria-selected': isActive,
+                    'data-evidence-id': ev.evidenceId ?? undefined,
+                    className: `dbt-chip-btn${isActive ? ' is-active' : ''}`,
+                    onClick: () => { if (ev.evidenceId) setOriginalEvId(ev.evidenceId) },
+                  }, `${friendlySourceLabel(ev.file, ev.kind, t)}${ev.locator ? ` · ${ev.locator}` : ''}`)
+                }),
+              )
+              : h('div', { className: 'dbt-v8-ev-meta', 'data-evidence-id': activeOriginalEv.evidenceId ?? undefined },
+                h('span', null, friendlySourceLabel(activeOriginalEv.file, activeOriginalEv.kind, t)),
+                activeOriginalEv.locator ? h('span', null, ` · ${activeOriginalEv.locator}`) : null,
+              ),
+            h('div', { className: 'dbt-v8-orig-card' },
+              h('div', { className: 'dbt-v8-ev-meta' },
+                h('span', null, activeOriginalEv.file),
+                activeOriginalEv.locator ? h('span', null, ` · ${activeOriginalEv.locator}`) : null,
+              ),
+              originalFetch.loading
+                ? h('p', { className: 'dbt-detail-note' }, t('originalLoading'))
+                : originalFetch.error
+                  ? h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${originalFetch.error}`)
+                  : originalFetch.data
+                    ? h(OriginalContentComp, { t, result: originalFetch.data })
+                    : h('div', { className: 'dbt-v8-ev-excerpt' }, formatReadableExcerpt(activeOriginalEv.excerpt, t, activeOriginalEv.kind)),
+            ),
+          )
+          : h('div', { className: 'dbt-v8-drawer-body' },
           // Verdict box
           h('div', { className: `dbt-v8-verdict-box ${toneClass}` },
             h('strong', null, headline),
@@ -740,7 +922,7 @@ export function createDealBriefDrawer(
                         setOutlineCopied(false)
                       }
                     },
-                  }, outlineCopied ? t('v8.copied') : t('v8.copyBtn')),
+                  }, outlineCopied ? t('v8.copied') : t('v8.copyOutlineBtn')),
                 ),
                 h('p', { className: 'dbt-detail-note' }, t('v8.collectionsOutlineBody')),
               ),
@@ -755,14 +937,8 @@ export function createDealBriefDrawer(
                 h('button', {
                   type: 'button',
                   className: 'dbt-chip-btn',
-                  onClick: () => {
-                    const basePd = typeof formalQuote.inputs?.personDaysHundredths === 'number' && formalQuote.inputs.personDaysHundredths > 0
-                      ? formalQuote.inputs.personDaysHundredths
-                      : 120_000
-                    const reduced = Math.max(100, Math.floor((basePd * 5) / 6))
-                    runInlinePreset(t('v8.inlineAskCutDays'), { personDaysHundredths: reduced })
-                  },
-                }, t('v8.inlineAskCutDays')),
+                  onClick: () => runInlinePreset(dynamicCutDaysLabel, { personDaysHundredths: reducedPdHundredths }),
+                }, dynamicCutDaysLabel),
                 h('button', {
                   type: 'button',
                   className: 'dbt-chip-btn',
@@ -808,45 +984,43 @@ export function createDealBriefDrawer(
             ),
           ),
 
-          // Readable evidence list -> opens real EvidenceDrawer (/deals-butler/evidence)
+          // Readable evidence list -> opens single-layer inline original view inside DealBriefDrawer
           h('section', { className: 'dbt-v8-ev-section' },
             h('div', { className: 'dbt-detail-head' },
               h('h3', { className: 'dbt-detail-title' }, t('v8.drawerEvidenceHeading')),
-              deal.evidences.length > 0
+              sortedEvidences.length > 0
                 ? h('button', {
                   id: `dbt-v8-ev-trigger-${deal.id}`,
                   type: 'button',
                   className: 'dbt-evidence-btn',
                   'data-testid': 'v8-open-evidence-btn',
-                  onClick: () => onOpenEvidence({
-                    kicker: t('evidence'),
-                    title: localizedTitle,
-                    sub: `${displayId} · ${deal.customer}`,
-                    triggerId: `dbt-v8-ev-trigger-${deal.id}`,
-                    focusEvidenceId: deal.evidences[0]?.evidenceId ?? null,
-                    groups: [{
-                      label: localizedTitle,
-                      evidence: deal.evidences,
-                    }],
-                  }),
+                  onClick: () => openOriginalInDrawer(sortedEvidences[0]?.evidenceId ?? null),
                 }, h(Icon, { name: 'doc', size: 14 }), t('v8.drawerOpenOriginal'))
                 : null,
             ),
-            deal.evidences.length > 0
+            sortedEvidences.length > 0
               ? h('ul', { className: 'dbt-v8-ev-list' },
-                [...deal.evidences]
-                  .sort((a, b) => {
-                    const rank = (ev: DealBoardEvidenceItem) => (ev.kind === 'document' ? 0 : ev.kind === 'snapshot' ? 2 : 1)
-                    return rank(a) - rank(b)
-                  })
+                sortedEvidences
                   .slice(0, 4)
-                  .map((ev, idx) => h('li', { key: ev.evidenceId ?? idx, className: 'dbt-v8-ev-item' },
-                    h('div', { className: 'dbt-v8-ev-meta' },
-                      h('span', null, friendlySourceLabel(ev.file, ev.kind, t)),
-                      ev.locator ? h('span', null, ` · ${ev.locator}`) : null,
-                    ),
-                    h('div', { className: 'dbt-v8-ev-excerpt' }, formatReadableExcerpt(ev.excerpt, t, ev.kind)),
-                  )),
+                  .map((ev, idx) => {
+                    const rawKvs = ev.kind === 'table' ? parseTableExcerptKvs(ev.excerpt) : []
+                    const kvs = rawKvs.map((kv) => ({ key: kv.key, value: formatTableKvValue(kv.key, kv.value, t) }))
+                    const formatted = kvs.length > 0 ? '' : formatReadableExcerpt(ev.excerpt, t, ev.kind)
+                    return h('li', { key: ev.evidenceId ?? idx, className: 'dbt-v8-ev-item' },
+                      h('div', { className: 'dbt-v8-ev-meta' },
+                        h('span', null, friendlySourceLabel(ev.file, ev.kind, t)),
+                        ev.locator ? h('span', null, ` · ${ev.locator}`) : null,
+                      ),
+                      kvs.length > 0
+                        ? h('div', { className: 'dbt-v8-ev-kvs' },
+                          kvs.slice(0, 8).map((kv, kvIdx) => h('span', { key: kvIdx, className: 'dbt-v8-ev-kv' },
+                            kv.key ? h('em', null, kv.key) : null,
+                            h('strong', null, kv.value),
+                          )),
+                        )
+                        : h('div', { className: 'dbt-v8-ev-excerpt' }, formatted),
+                    )
+                  }),
               )
               : h('p', { className: 'dbt-detail-note' }, t('v8.drawerNoEvidence')),
           ),

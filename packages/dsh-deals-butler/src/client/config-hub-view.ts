@@ -7,6 +7,7 @@
  * 4. Advanced & Guided Setup (inline AI Concierge 64/36 + IT 4-tab console)
  */
 import type { ConfigHubTab } from './connector-model.ts'
+import { collectSnapshotSources, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
 export function createConfigHubView(
   React: any,
@@ -37,15 +38,9 @@ export function createConfigHubView(
     const connectedCount = deps.connectorStore.getActiveSourceCount()
     const lineageCount = (() => {
       if (!snapshot?.ok) return 0
-      const files = new Set<string>()
-      for (const part of [snapshot.overview, snapshot.health, snapshot.quotes]) {
-        for (const item of part?.sources?.read ?? []) {
-          if (item?.kind === 'table' || item?.kind === 'document') {
-            files.add(`${item.kind}|${item.file}`)
-          }
-        }
-      }
-      return files.size
+      const collected = collectSnapshotSources(snapshot)
+      const rulesSource = resolveDisplayRulesSource(snapshot)
+      return collected.tables.length + collected.docs.length + collected.snapshots.length + (rulesSource ? 1 : 0)
     })()
 
     const tabs: Array<{ id: ConfigHubTab; label: string; count?: string }> = [
@@ -73,14 +68,14 @@ export function createConfigHubView(
     }
 
     return h('div', { className: 'dbt-hub-root dbt-studio-shell', 'data-testid': 'deals-config-hub' },
-      h('header', { className: 'dbt-studio-topbar', 'data-testid': 'studio-mode-topbar' },
+      h('header', { className: 'dbt-studio-topbar is-light', 'data-testid': 'studio-mode-topbar' },
         h('div', { className: 'dbt-studio-topbar-left' },
-          h('button', {
+          conn.previousPanelId === null ? h('button', {
             type: 'button',
             className: 'dbt-btn dbt-studio-return-btn',
             'data-testid': 'config-hub-return-btn',
             onClick: () => deps.connectorStore.returnFromConfigHub(),
-          }, returnLabel),
+          }, returnLabel) : null,
           h('div', { className: 'dbt-studio-topbar-copy' },
             h('div', { className: 'dbt-hub-title-row' },
               h('h1', { className: 'dbt-hub-title' }, t('studioModeTitle')),
@@ -115,7 +110,7 @@ export function createConfigHubView(
 
         h('div', { className: 'dbt-hub-body' },
           activeTab === 'sources'
-            ? h(deps.ConnectorIntakeView, { t, state: conn, inline: true })
+            ? h(deps.ConnectorIntakeView, { t, state: conn, snapshot, inline: true })
             : activeTab === 'lineage'
               ? (snapshot?.ok
                 ? h(deps.LineageCardView, { t, data: snapshot })
@@ -154,6 +149,22 @@ export function createConfigHubView(
                   ))
                 : h(deps.ConfigBayView, { t, state: conn, snapshot, inline: true }),
         ),
+      ),
+      h('nav', {
+        className: 'dbt-mobile-bottom-nav',
+        'data-testid': 'deals-mobile-bottom-nav',
+        'aria-label': t('studioModeTitle'),
+      },
+        h('button', {
+          type: 'button',
+          className: 'dbt-mobile-nav-btn',
+          onClick: () => deps.connectorStore.returnFromConfigHub(),
+        }, t('mobileNavHome')),
+        h('button', {
+          type: 'button',
+          className: 'dbt-mobile-nav-btn is-active',
+          onClick: () => deps.connectorStore.setHubTab('sources'),
+        }, t('mobileNavConfig')),
       ),
     )
   }

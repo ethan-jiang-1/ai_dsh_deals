@@ -19,6 +19,7 @@ import {
   buildHeroDecisionCards,
   buildLedgerSources,
   collectionInstallmentKey,
+  formatAnchorDisplayId,
   isColdStartMissingError,
   type InputMenuSection,
   type LedgerSourceSummary,
@@ -32,7 +33,8 @@ import {
   buildWeeklyCheckinPrompt,
   formatAnchorMention,
 } from './handoff-prompts.ts'
-import { formatCollectionRatio, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
+import { formatCollectionRatio, formatMoney, formatPct, formatWanOrMissing, friendlyFileTitle, safeIntOrNull } from './helpers.ts'
+import { collectSnapshotSources, type SnapshotSourceEntry } from './snapshot-summary.ts'
 import {
   SESSION_DESK_VIEW_ID,
   createSessionDeskView,
@@ -305,7 +307,7 @@ export function createCockpitDock(
             className: `dbt-ledger-dock-trigger${isHubActive ? ' is-active' : ''}`,
             'aria-current': isHubActive ? 'page' : undefined,
             'aria-label': `${t('hubNavTitle')} · ${subLine}`,
-            title: `${t('hubNavTitle')} · ${subLine}`,
+            title: `${t('hubNavTitle')} · ${t('dockBoundaryHint')} · ${subLine}`,
             onClick: () => openConfigHub('sources'),
           },
             wide
@@ -322,7 +324,7 @@ export function createCockpitDock(
                 ),
                 h('span', { className: 'dbt-ledger-dock-line2 dbt-tabular' },
                   h('span', { className: `dbt-ledger-dot is-${tone}`, 'aria-hidden': true }),
-                  `${t('dockBoundaryHint')} · ${subLine}`,
+                  h('span', { className: 'dbt-ledger-dock-subtext' }, subLine),
                 ),
               )
               : h('span', { className: 'dbt-ledger-rail-icon' },
@@ -451,6 +453,7 @@ export function createCockpitDock(
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const [open, setOpen] = useState(false)
+      const [popBelow, setPopBelow] = useState(false)
       const triggerRef = useRef(null as HTMLElement | null)
       const popRef = useRef(null as HTMLElement | null)
       const preset = readSessionPreset(props, ctx)
@@ -525,7 +528,7 @@ export function createCockpitDock(
           items: anchors.map((opt) => ({
             id: `anc-${opt.id}`,
             label: opt.shortLabel,
-            description: opt.id,
+            description: formatAnchorDisplayId(opt.id),
             onSelect: () => {
               const cur = String(props?.input?.draft ?? hookDraft ?? '')
               props?.inputActions?.setDraft?.(`${cur}${cur ? ' ' : ''}${formatAnchorMention(t, opt.shortLabel, opt.id)}`)
@@ -535,7 +538,14 @@ export function createCockpitDock(
         })
       }
 
-      const toggleMenu = () => setOpen((v: boolean) => !v)
+      const toggleMenu = () => {
+        if (!open && triggerRef.current && typeof triggerRef.current.getBoundingClientRect === 'function') {
+          const rect = triggerRef.current.getBoundingClientRect()
+          const vh = typeof window !== 'undefined' ? window.innerHeight : 900
+          setPopBelow(rect.top < 320 && (vh - rect.bottom) > rect.top)
+        }
+        setOpen((v: boolean) => !v)
+      }
 
       return h('div', { className: 'dbt-input-menu-wrap' },
         h('button', {
@@ -555,7 +565,7 @@ export function createCockpitDock(
           ? h('div', {
             ref: popRef,
             role: 'menu',
-            className: 'dbt-input-popover',
+            className: `dbt-input-popover${popBelow ? ' is-below' : ''}`,
             'data-testid': 'deals-input-menu-popover',
           },
             sections.map((sec) => h('div', { key: sec.id, className: 'dbt-menu-sec', 'data-menu-section': sec.id },
@@ -600,7 +610,22 @@ export function createCockpitDock(
       if (preset !== 'deals') return null
       const t = typeof props?.t === 'function' ? props.t : (k: string) => k
       const handleOpen = () => {
-        safeToggleRightbar(ctx, DOSSIER_TAB_KIND)
+        const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+        if (!isRightbarMounted(sr)) return
+        const isExpanded = typeof sr.isExpanded === 'function'
+          ? sr.isExpanded() === true
+          : (typeof sr.expanded?.getSnapshot === 'function' ? sr.expanded.getSnapshot() === true : false)
+        try {
+          if (isExpanded) {
+            if (typeof sr.setExpanded === 'function') sr.setExpanded(false)
+            else if (typeof sr.toggleExpanded === 'function') sr.toggleExpanded()
+          } else if (typeof sr.openTab === 'function') {
+            store.setRightbarSubView?.('ledger')
+            sr.openTab(DOSSIER_TAB_KIND)
+          } else if (typeof sr.toggleExpanded === 'function') {
+            sr.toggleExpanded()
+          }
+        } catch { /* no mounted session surface */ }
       }
       return h('button', {
         type: 'button',
@@ -623,10 +648,12 @@ export function createCockpitDock(
       const fusion = useFusionState()
       const matter = readSessionMatter(props, ctx)
       const [localAnchor, setLocalAnchor] = useState(null as string | null)
+      const [selectedFile, setSelectedFile] = useState(null as string | null)
       const translate = typeof props?.t === 'function' ? props.t : t
       const snapshot = fusion.snapshot
       const derivedAnchor = matter?.anchorId || fusion.focusAnchorId || 'overview'
       const anchorId = localAnchor !== null ? localAnchor : derivedAnchor
+      const activeSubView: 'ledger' | 'files' = fusion.rightbarSubView === 'files' ? 'files' : 'ledger'
       const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
 
       useEffect(() => {
@@ -658,6 +685,16 @@ export function createCockpitDock(
         ? (fusion.seamExtensions?.dossierReconnectByAnchor?.[anchorId]
           ?? (collection?.contractId ? fusion.seamExtensions?.dossierReconnectByAnchor?.[collection.contractId] : null))
         : null
+
+      const collectedSources = collectSnapshotSources(snapshot)
+      const businessTables = collectedSources.tables.filter((e) => !/(?:^|[\\/])(?:AGENTS|CLAUDE|README)\.md$/i.test(e.file))
+      const businessDocs = [...collectedSources.docs, ...collectedSources.snapshots].filter((e) => !/(?:^|[\\/])(?:AGENTS|CLAUDE|README)\.md$/i.test(e.file))
+      const totalBusinessFiles = businessTables.length + businessDocs.length
+
+      const isEnDossier = translate('archLocale') === 'en'
+      const blueprints: readonly { readonly id?: string; readonly code?: string; readonly slug?: string; readonly clauseRules?: readonly { readonly id?: string }[] }[] =
+        Array.isArray(snapshot.archetypes?.blueprints) ? snapshot.archetypes.blueprints : []
+      const resolveBlueprint = (archId?: string) => blueprints.find((b) => b.id === (archId || 'fixed-delivery')) ?? blueprints[0] ?? null
 
       const openEvidence = (ev: any) => {
         if (!ev?.evidenceId || typeof sr?.openContent !== 'function') return
@@ -695,13 +732,13 @@ export function createCockpitDock(
         ...attention.slice(0, 3).map((d) => ({ id: String(d.opportunityId), label: String(d.customer || d.name || d.opportunityId).slice(0, 6) })),
         ...overdueCols.slice(0, 2).map(({ item: c, key }) => ({
           id: key,
-          label: c.dueDate ? `${c.contractId} · ${c.dueDate}` : String(c.contractId),
+          label: c.dueDate ? `${formatAnchorDisplayId(c.contractId)} · ${c.dueDate}` : formatAnchorDisplayId(c.contractId),
         })),
       ]
       if (collectionKey && collection && !switcherOptions.some((opt) => opt.id === collectionKey)) {
         switcherOptions.push({
           id: collectionKey,
-          label: collection.dueDate ? `${collection.contractId} · ${collection.dueDate}` : String(collection.contractId),
+          label: collection.dueDate ? `${formatAnchorDisplayId(collection.contractId)} · ${collection.dueDate}` : formatAnchorDisplayId(collection.contractId),
         })
       }
 
@@ -718,15 +755,29 @@ export function createCockpitDock(
         }),
       )
 
+      const localizeRiskState = (rawState: unknown): string => {
+        if (rawState === '已发现') return translate('confidence.confirmed')
+        if (rawState === '待核实') return translate('needsVerification')
+        return isEnDossier ? translate('deskCleanChecks') : String(rawState ?? '—')
+      }
+
+      const formatExecAmt = (cents: number | null | undefined): string => {
+        if (cents === null || cents === undefined || !Number.isSafeInteger(cents)) return translate('confidence.missing')
+        if (isEnDossier) return formatMoney(cents)
+        return Math.abs(cents) >= 10_000_000 ? formatWanFromCents(cents) : formatMoney(cents)
+      }
+
       const renderDealBody = (d: any) => {
         const risks: any[] = Array.isArray(d.risks) ? d.risks : []
         const confirmed = risks.filter((r) => r?.state === '已发现')
         const pending = risks.filter((r) => r?.state === '待核实')
         const clean = risks.filter((r) => r?.state !== '已发现' && r?.state !== '待核实')
+        const bp = resolveBlueprint(d.archetypeId)
         const renderRow = (r: any, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
           h('div', { className: 'dbt-dossier-risk-top' },
             h('span', { className: 'dbt-dossier-risk-label' }, r.label),
-            h(Badge, { tone: r.state === '已发现' ? 'danger' : (r.state === '待核实' ? 'warn' : 'success') }, r.state),
+            h(Badge, { tone: r.state === '已发现' ? 'danger' : (r.state === '待核实' ? 'warn' : 'success') },
+              isEnDossier ? localizeRiskState(r.state) : r.state),
           ),
           r.detail ? h('p', { className: 'dbt-dossier-risk-detail' }, r.detail) : null,
           h('div', { className: 'dbt-dossier-risk-actions' },
@@ -748,10 +799,13 @@ export function createCockpitDock(
           ),
         )
         return h('div', { className: 'dbt-dossier-body' },
+          bp ? h('div', { className: 'dbt-dossier-id-bar' },
+            h('code', { className: 'dbt-canonical-id' }, bp.slug || `${bp.code}-${bp.id}`),
+          ) : null,
           h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('amount')),
-              h('strong', null, formatWanOrMissing(d.amountCents, translate('confidence.missing'))),
+              h('strong', null, formatExecAmt(d.amountCents)),
             ),
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('stage')),
@@ -760,15 +814,6 @@ export function createCockpitDock(
           ),
           h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
             h(HealthBadge, { value: d.health?.label, t: translate }),
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn dbt-btn-primary',
-              onClick: () => insertChatDraft(buildDealRiskHandoffPrompt(translate, {
-                name: String(d.name ?? d.opportunityId),
-                opportunityId: String(d.opportunityId),
-                confirmedRiskCount: confirmed.length,
-              })),
-            }, translate('sessionAskBtn')),
           ),
           confirmed.length > 0 ? h('div', { className: 'dbt-dossier-risks' },
             h('div', { className: 'dbt-detail-title' }, `${translate('attention')} (${confirmed.length})`),
@@ -788,9 +833,49 @@ export function createCockpitDock(
         )
       }
 
+      const mapClauseId = (item: { readonly key?: string } | null | undefined, bp: { readonly clauseRules?: readonly { readonly id?: string }[] } | null): string => {
+        const rawKey = String(item?.key ?? '').toLowerCase()
+        if (rawKey.includes('.')) return rawKey
+        const rules = Array.isArray(bp?.clauseRules) ? bp.clauseRules : []
+        const byPrefix = rules.find((c) => {
+          const cid = String(c.id ?? '').toLowerCase()
+          return (rawKey.includes('advance') || rawKey.includes('pay')) && cid.endsWith('.payment')
+            || rawKey.includes('warrant') && cid.endsWith('.warranty')
+            || (rawKey.includes('margin') || rawKey.includes('price') || rawKey.includes('floor')) && cid.endsWith('.price')
+            || rawKey.includes('scope') && cid.endsWith('.scope')
+            || (rawKey.includes('fund') || rawKey.includes('term') || rawKey.includes('days')) && cid.endsWith('.terms')
+        })
+        if (byPrefix?.id) return String(byPrefix.id)
+        if (rawKey.includes('advance') || rawKey.includes('pay')) return 'fixed.payment'
+        if (rawKey.includes('warrant')) return 'fixed.warranty'
+        if (rawKey.includes('margin') || rawKey.includes('price') || rawKey.includes('floor')) return 'fixed.price'
+        if (rawKey.includes('scope')) return 'fixed.scope'
+        return 'fixed.terms'
+      }
+
       const renderQuoteBody = (q: any) => {
-        const must: any[] = Array.isArray(q.mustNegotiate) ? q.mustNegotiate : []
+        const must: readonly { readonly key?: string; readonly label?: string; readonly demand?: string }[] = Array.isArray(q.mustNegotiate) ? q.mustNegotiate : []
+        const bp = resolveBlueprint(q.archetypeId)
+        const qr = q.quoteRules ?? snapshot.effectiveRules?.quote ?? DEFAULT_RULES.quote
+        const advBps = typeof q.inputs?.advanceRatioBps === 'number' ? q.inputs.advanceRatioBps : null
+        const minAdvBps = typeof qr?.minAdvanceRatioBps === 'number' ? qr.minAdvanceRatioBps : DEFAULT_RULES.quote.minAdvanceRatioBps
+        const warYears = typeof q.inputs?.warrantyYears === 'number' ? q.inputs.warrantyYears : null
+        const maxWarYears = typeof qr?.maxStandardWarrantyYears === 'number' ? qr.maxStandardWarrantyYears : DEFAULT_RULES.quote.maxStandardWarrantyYears
+        const fundDays = typeof q.inputs?.fundingDays === 'number' ? q.inputs.fundingDays : null
+        const alertDays = typeof qr?.fundingDaysAlert === 'number' ? qr.fundingDaysAlert : DEFAULT_RULES.quote.fundingDaysAlert
+        const origCents = typeof q.inputs?.quoteAmountCents === 'number' ? q.inputs.quoteAmountCents : null
+        const floorCents = typeof q.floorPriceCents === 'number' ? q.floorPriceCents : null
+        const shortfallCents = origCents !== null && floorCents !== null && floorCents > origCents ? floorCents - origCents : null
+
         return h('div', { className: 'dbt-dossier-body' },
+          bp ? h('div', { className: 'dbt-dossier-id-bar' },
+            h('code', { className: 'dbt-canonical-id' }, bp.slug || `${bp.code}-${bp.id}`),
+            h(VerdictBadge, { value: q.verdict, t: translate }),
+            h(ConfidenceBadge, { value: q.confidence, t: translate }),
+          ) : h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+            h(VerdictBadge, { value: q.verdict, t: translate }),
+            h(ConfidenceBadge, { value: q.confidence, t: translate }),
+          ),
           h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('quoteTrueMargin')),
@@ -798,39 +883,64 @@ export function createCockpitDock(
                 const rawMargin = q.trueMarginBps ?? q.costs?.grossMarginBps
                 return formatBpsBig(rawMargin === null || rawMargin === undefined ? null : BigInt(rawMargin))
               })()),
+              h('span', { className: 'dbt-tv-meta' }, `${translate('quoteFloorMargin')} ${formatPct(q.floorMarginBps)}`),
             ),
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('quoteFloorPrice')),
-              h('strong', null, formatMoney(q.floorPriceCents)),
+              h('strong', null, formatExecAmt(floorCents)),
+              origCents !== null ? h('span', { className: 'dbt-tv-meta' },
+                `${translate('dossierOrigPrefix')} ${formatExecAmt(origCents)}${shortfallCents !== null ? ` · ${translate('dossierShortfallPrefix')} ${formatExecAmt(shortfallCents)}` : ''}`) : null,
             ),
           ),
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
-            h(VerdictBadge, { value: q.verdict, t: translate }),
-            h(ConfidenceBadge, { value: q.confidence, t: translate }),
+          h('div', { className: 'dbt-dossier-terms-grid dbt-tabular', 'data-testid': 'dossier-term-benchmarks' },
+            h('div', { className: `dbt-dossier-term-cell${advBps !== null && advBps < minAdvBps ? ' is-warn' : ''}` },
+              h('span', { className: 'dbt-cov-label' }, translate('dossierTermAdvance')),
+              h('strong', null, advBps !== null ? formatPct(advBps) : '—'),
+              h('span', { className: 'dbt-tv-meta' }, `${translate('dossierTermAdvanceReq')} ${formatPct(minAdvBps)}`),
+            ),
+            h('div', { className: `dbt-dossier-term-cell${warYears !== null && warYears > maxWarYears ? ' is-warn' : ''}` },
+              h('span', { className: 'dbt-cov-label' }, translate('dossierTermWarranty')),
+              h('strong', null, warYears !== null ? `${warYears}${translate('fusionPreflightYears')}` : '—'),
+              h('span', { className: 'dbt-tv-meta' }, `${translate('dossierTermWarrantyCap')} ${maxWarYears}${translate('fusionPreflightYears')}`),
+            ),
+            h('div', { className: `dbt-dossier-term-cell${fundDays !== null && fundDays > alertDays ? ' is-warn' : ''}` },
+              h('span', { className: 'dbt-cov-label' }, translate('dossierTermFunding')),
+              h('strong', null, fundDays !== null ? `${fundDays}${translate('fusionPreflightDays')}` : '—'),
+              h('span', { className: 'dbt-tv-meta' }, `${translate('dossierTermFundingWarn')} ${alertDays}${translate('fusionPreflightDays')}`),
+            ),
           ),
           must.length > 0 ? h('div', { className: 'dbt-dossier-risks' },
             h('div', { className: 'dbt-detail-title' }, `${translate('mustNegotiate')} (${must.length})`),
-            must.map((item: any, idx: number) => h('div', { key: item.key ?? idx, className: 'dbt-dossier-risk-row' },
-              h('strong', { style: { fontSize: 12 } }, item.label),
-              h('p', { className: 'dbt-dossier-risk-detail' }, item.demand),
-            )),
+            must.map((item, idx) => {
+              const clauseId = mapClauseId(item, bp)
+              return h('div', { key: item.key ?? idx, className: 'dbt-dossier-risk-row' },
+                h('div', { className: 'dbt-dossier-risk-top' },
+                  h('strong', { style: { fontSize: 12 } }, item.label),
+                  h('code', { className: 'dbt-canonical-id' }, clauseId),
+                ),
+                h('p', { className: 'dbt-dossier-risk-detail' }, item.demand),
+              )
+            }),
           ) : null,
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn dbt-btn-primary',
-              onClick: () => {
-                store.setSandboxPrefill({ quoteId: String(q.quoteId) })
-                safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
-              },
-            }, translate('alertActionSandbox')),
-            Array.isArray(q.evidence) && q.evidence[0]
-              ? h('button', {
+          h('div', { className: 'dbt-dossier-quick-asks' },
+            h('div', { className: 'dbt-detail-title' }, translate('dossierQuickAskHeading')),
+            h('div', { className: 'dbt-chip-row' },
+              h('button', {
                 type: 'button',
-                className: 'dbt-evidence-btn',
-                onClick: () => openEvidence(q.evidence[0]),
-              }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
-              : null,
+                className: 'dbt-dossier-chip',
+                onClick: () => insertChatDraft(`${q.customer || q.project} (${q.quoteId}): ${translate('dossierQuickAskPrice')}`),
+              }, translate('dossierQuickAskPrice')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-dossier-chip',
+                onClick: () => insertChatDraft(`${q.customer || q.project} (${q.quoteId}): ${translate('dossierQuickAskReply')}`),
+              }, translate('dossierQuickAskReply')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-dossier-chip',
+                onClick: () => insertChatDraft(`${q.customer || q.project} (${q.quoteId}): ${translate('dossierQuickAskTerms')}`),
+              }, translate('dossierQuickAskTerms')),
+            ),
           ),
         )
       }
@@ -845,11 +955,11 @@ export function createCockpitDock(
           h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('outstanding')),
-              h('strong', { className: c.overdue ? 'dbt-danger-text' : undefined }, formatMoney(outstanding)),
+              h('strong', { className: c.overdue ? 'dbt-danger-text' : undefined }, formatExecAmt(outstanding)),
             ),
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('due')),
-              h('strong', null, formatMoney(due)),
+              h('strong', null, formatExecAmt(due)),
             ),
           ),
           h('div', { className: 'dbt-desk-progress' },
@@ -857,28 +967,9 @@ export function createCockpitDock(
           ),
           h('div', { className: 'dbt-dossier-kv dbt-tabular' },
             h('span', null, translate('received')),
-            h('strong', null, `${formatMoney(received)} (${pctLabel})`),
+            h('strong', null, `${formatExecAmt(received)} (${pctLabel})`),
             h('span', null, translate('overdue')),
             h('strong', { className: c.overdue ? 'dbt-danger-text' : undefined }, c.overdue ? `${overdueDaysLabel} ${translate('overdueDays')}` : '—'),
-          ),
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn dbt-btn-primary',
-              onClick: () => insertChatDraft(buildCollectionFollowupPrompt(translate, {
-                customer: String(c.customer ?? c.contractId),
-                contractId: String(c.contractId),
-                outstandingText: formatMoney(outstanding),
-                overdueDaysLabel,
-              })),
-            }, translate('sessionAskBtn')),
-            Array.isArray(c.evidence) && c.evidence[0]
-              ? h('button', {
-                type: 'button',
-                className: 'dbt-evidence-btn',
-                onClick: () => openEvidence(c.evidence[0]),
-              }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
-              : null,
           ),
         )
       }
@@ -889,7 +980,7 @@ export function createCockpitDock(
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseGap')),
             h('strong', { className: typeof snapshot.overview?.figures?.gapCents === 'number' && snapshot.overview.figures.gapCents > 0 ? 'dbt-danger-text' : undefined }, (() => {
               const rawGap = snapshot.overview?.figures?.gapCents ?? snapshot.overview?.gapCents
-              return rawGap === null || rawGap === undefined ? translate('confidence.missing') : formatWanFromCents(rawGap)
+              return formatExecAmt(rawGap)
             })()),
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
@@ -904,7 +995,7 @@ export function createCockpitDock(
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('overdue')),
             h('strong', { className: overdueCols.length > 0 ? 'dbt-danger-text' : undefined },
-              formatWanOrMissing(snapshot.overview?.collections?.overdueCents, translate('confidence.missing'))),
+              formatExecAmt(snapshot.overview?.collections?.overdueCents)),
           ),
         ),
         quotes.length > 0 ? h('div', { className: 'dbt-dossier-group' },
@@ -928,7 +1019,7 @@ export function createCockpitDock(
             onClick: () => setLocalAnchor(String(d.opportunityId)),
           },
             h('span', null, `${d.name}`),
-            h('strong', { className: 'dbt-tabular' }, formatWanOrMissing(d.amountCents, translate('confidence.missing'))),
+            h('strong', { className: 'dbt-tabular' }, formatExecAmt(d.amountCents)),
           )),
         ) : null,
         overdueCols.length > 0 ? h('div', { className: 'dbt-dossier-group' },
@@ -939,8 +1030,8 @@ export function createCockpitDock(
             className: 'dbt-dossier-list-btn',
             onClick: () => setLocalAnchor(key),
           },
-            h('span', null, `${c.customer} · ${c.contractId}${c.dueDate ? ` · ${c.dueDate}` : ''}`),
-            h('strong', { className: 'dbt-danger-text dbt-tabular' }, formatMoney(c.outstandingCents)),
+            h('span', null, `${c.customer} · ${formatAnchorDisplayId(c.contractId)}${c.dueDate ? ` · ${c.dueDate}` : ''}`),
+            h('strong', { className: 'dbt-danger-text dbt-tabular' }, formatExecAmt(c.outstandingCents)),
           )),
         ) : null,
         reconnectHook
@@ -953,27 +1044,214 @@ export function createCockpitDock(
           : null,
       )
 
-      const heading = deal
-        ? (deal.name || deal.customer)
-        : quote
-          ? (quote.project || quote.customer)
-          : collection
-            ? `${collection.customer} · ${collection.contractId}`
-            : translate('dossierOverviewFallback')
+      const renderBusinessFilesBody = () => {
+        const allEntries = [...businessTables, ...businessDocs]
+        const activeFileEntry = selectedFile ? allEntries.find((e) => e.file === selectedFile) ?? null : null
+        const matchingEvidence = activeFileEntry
+          ? (() => {
+            const dealBoardItems: readonly { readonly evidences?: readonly { readonly file?: string; readonly excerpt?: string; readonly evidenceId?: string }[] }[] =
+              Array.isArray(snapshot.dealBoard?.deals) ? snapshot.dealBoard.deals : []
+            for (const item of dealBoardItems) {
+              for (const ev of item?.evidences ?? []) {
+                if (ev?.file === activeFileEntry.file && ev?.excerpt) return ev
+              }
+            }
+            for (const q of quotes) {
+              for (const ev of q?.evidence ?? []) {
+                if (ev?.file === activeFileEntry.file && ev?.excerpt) return ev
+              }
+            }
+            return null
+          })()
+          : null
+
+        const isEn = isEnDossier
+        const renderFileGroup = (groupTitle: string, entries: readonly SnapshotSourceEntry[]) => entries.length === 0 ? null : h('div', { className: 'dbt-dossier-group' },
+          h('div', { className: 'dbt-detail-title' }, `${groupTitle} (${entries.length})`),
+          entries.map((entry) => {
+            const friendly = friendlyFileTitle(entry.file, entry.kind, isEn)
+            const isSelected = selectedFile === entry.file
+            return h('button', {
+              key: `${entry.kind ?? ''}|${entry.file}`,
+              type: 'button',
+              className: `dbt-dossier-file-row${isSelected ? ' is-active' : ''}`,
+              onClick: () => setSelectedFile(isSelected ? null : entry.file),
+            },
+              h('span', { className: 'dbt-dossier-file-main' },
+                h('strong', null, friendly),
+                h('span', { className: 'dbt-tv-meta' }, entry.file),
+              ),
+              typeof entry.rows === 'number'
+                ? h('span', { className: 'dbt-tv-meta dbt-tabular' }, `${entry.rows}`)
+                : null,
+            )
+          }),
+        )
+
+        const activeFriendly = activeFileEntry ? friendlyFileTitle(activeFileEntry.file, activeFileEntry.kind, isEn) : ''
+        const citeDraft = activeFileEntry
+          ? (isEn
+            ? `Review and cross-check against "${activeFriendly}" (${activeFileEntry.file}): `
+            : `请结合「${activeFriendly}」(${activeFileEntry.file}) 帮我核对：`)
+          : ''
+
+        return h('div', { className: 'dbt-dossier-body', 'data-testid': 'dossier-business-files' },
+          allEntries.length === 0
+            ? h('p', { className: 'dbt-detail-note' }, translate('dossierFilesEmpty'))
+            : h(React.Fragment, null,
+              renderFileGroup(translate('dossierFilesTablesGroup'), businessTables),
+              renderFileGroup(translate('dossierFilesDocsGroup'), businessDocs),
+            ),
+          activeFileEntry
+            ? h('div', { className: 'dbt-dossier-file-peek', 'data-testid': 'dossier-file-peek' },
+              h('div', { className: 'dbt-dossier-risk-top' },
+                h('strong', null, activeFriendly),
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-btn dbt-btn-primary',
+                  'data-testid': 'dossier-cite-file-btn',
+                  onClick: () => insertChatDraft(citeDraft),
+                }, translate('dossierCiteFileBtn')),
+              ),
+              h('div', { className: 'dbt-tv-meta' }, `${translate('dossierFilePeekHint')} · ${activeFileEntry.file}`),
+              matchingEvidence?.excerpt
+                ? h('p', { className: 'dbt-evidence-excerpt' }, matchingEvidence.excerpt)
+                : null,
+              matchingEvidence?.evidenceId
+                ? h('button', {
+                  type: 'button',
+                  className: 'dbt-evidence-btn',
+                  onClick: () => openEvidence(matchingEvidence),
+                }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
+                : null,
+            )
+            : null,
+        )
+      }
+
+      const renderBottomDock = () => {
+        if (activeSubView === 'files') return null
+        return h('div', { className: 'dbt-dossier-bottom-dock', 'data-testid': 'dossier-bottom-dock' },
+          quote
+            ? [
+              h('button', {
+                key: 'sbx',
+                type: 'button',
+                className: 'dbt-btn dbt-btn-primary',
+                onClick: () => {
+                  store.setSandboxPrefill({ quoteId: String(quote.quoteId) })
+                  safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
+                },
+              }, translate('alertActionSandbox')),
+              Array.isArray(quote.evidence) && quote.evidence[0]
+                ? h('button', {
+                  key: 'ev',
+                  type: 'button',
+                  className: 'dbt-btn',
+                  onClick: () => openEvidence(quote.evidence[0]),
+                }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
+                : null,
+            ]
+            : deal
+              ? [
+                h('button', {
+                  key: 'ask',
+                  type: 'button',
+                  className: 'dbt-btn dbt-btn-primary',
+                  onClick: () => insertChatDraft(buildDealRiskHandoffPrompt(translate, {
+                    name: String(deal.name ?? deal.opportunityId),
+                    opportunityId: String(deal.opportunityId),
+                    confirmedRiskCount: Array.isArray(deal.risks) ? (deal.risks as readonly { readonly state?: string }[]).filter((r) => r?.state === '已发现').length : 0,
+                  })),
+                }, translate('sessionAskBtn')),
+              ]
+              : collection
+                ? [
+                  h('button', {
+                    key: 'col-ask',
+                    type: 'button',
+                    className: 'dbt-btn dbt-btn-primary',
+                    onClick: () => insertChatDraft(buildCollectionFollowupPrompt(translate, {
+                      customer: String(collection.customer ?? collection.contractId),
+                      contractId: formatAnchorDisplayId(collection.contractId),
+                      outstandingText: formatMoney(safeIntOrNull(collection.outstandingCents)),
+                      overdueDaysLabel: collection.overdueDays ?? '—',
+                    })),
+                  }, translate('sessionAskBtn')),
+                  Array.isArray(collection.evidence) && collection.evidence[0]
+                    ? h('button', {
+                      key: 'col-ev',
+                      type: 'button',
+                      className: 'dbt-btn',
+                      onClick: () => openEvidence(collection.evidence[0]),
+                    }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
+                    : null,
+                ]
+                : [
+                  h('button', {
+                    key: 'ov-sbx',
+                    type: 'button',
+                    className: 'dbt-btn dbt-btn-primary',
+                    onClick: () => safeOpenRightTab(ctx, SANDBOX_TAB_KIND),
+                  }, translate('sandboxTitle')),
+                  h('button', {
+                    key: 'ov-wk',
+                    type: 'button',
+                    className: 'dbt-btn',
+                    onClick: () => insertChatDraft(buildWeeklyCheckinPrompt(translate)),
+                  }, translate('qlWeeklyLabel')),
+                ],
+        )
+      }
+
+      const heading = activeSubView === 'files'
+        ? translate('dossierSubtabFiles')
+        : deal
+          ? (deal.name || deal.customer)
+          : quote
+            ? (quote.project || quote.customer)
+            : collection
+              ? `${collection.customer} · ${formatAnchorDisplayId(collection.contractId)}`
+              : translate('dossierOverviewFallback')
 
       return h('div', { className: 'dbt-dossier', 'data-testid': 'deals-dossier-tab' },
-        h('div', { className: 'dbt-dossier-head' },
-          h('h4', { style: { margin: 0, fontSize: 14, fontWeight: 650 } }, heading),
-          h(Badge, { tone: 'neutral' }, snapshot.quarter ?? ''),
+        h('div', { className: 'dbt-dossier-scroll' },
+          h('div', { className: 'dbt-dossier-head' },
+            h('h4', { style: { margin: 0, fontSize: 14, fontWeight: 650 } }, heading),
+            h(Badge, { tone: 'neutral' }, snapshot.quarter ?? ''),
+          ),
+          h('div', { className: 'dbt-dossier-subtabs', role: 'tablist', 'aria-label': translate('dossierTitle') },
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': activeSubView === 'ledger',
+              className: `dbt-dossier-subtab${activeSubView === 'ledger' ? ' is-active' : ''}`,
+              'data-testid': 'dossier-subtab-ledger',
+              onClick: () => store.setRightbarSubView?.('ledger'),
+            }, translate('dossierTitle')),
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': activeSubView === 'files',
+              className: `dbt-dossier-subtab${activeSubView === 'files' ? ' is-active' : ''}`,
+              'data-testid': 'dossier-subtab-files',
+              onClick: () => store.setRightbarSubView?.('files'),
+            }, `${translate('dossierSubtabFiles')} (${totalBusinessFiles})`),
+          ),
+          activeSubView === 'files'
+            ? renderBusinessFilesBody()
+            : h(React.Fragment, null,
+              renderSwitcher(),
+              deal
+                ? renderDealBody(deal)
+                : quote
+                  ? renderQuoteBody(quote)
+                  : collection
+                    ? renderCollectionBody(collection)
+                    : renderOverviewBody(),
+            ),
         ),
-        renderSwitcher(),
-        deal
-          ? renderDealBody(deal)
-          : quote
-            ? renderQuoteBody(quote)
-            : collection
-              ? renderCollectionBody(collection)
-              : renderOverviewBody(),
+        renderBottomDock(),
       )
     }
 
@@ -1047,7 +1325,10 @@ export function createCockpitDock(
           title: translate('dossierTitle'),
           badge: hasData ? `${typeof snapshot?.health?.flaggedDealCount === 'number' ? snapshot.health.flaggedDealCount : attention.length} ${translate('guideCardCountDeals')}` : '',
           desc: translate('guideDossierDesc'),
-          onOpen: () => safeOpenRightTab(ctx, DOSSIER_TAB_KIND),
+          onOpen: () => {
+            store.setRightbarSubView?.('ledger')
+            safeOpenRightTab(ctx, DOSSIER_TAB_KIND, { replaceTab: true })
+          },
         },
         {
           id: 'sandbox',
@@ -1055,7 +1336,7 @@ export function createCockpitDock(
           title: translate('sandboxTitle'),
           badge: hasData ? `${quotes.length} ${translate('guideCardCountQuotes')}` : '',
           desc: translate('guideSandboxDesc'),
-          onOpen: () => safeOpenRightTab(ctx, SANDBOX_TAB_KIND),
+          onOpen: () => safeOpenRightTab(ctx, SANDBOX_TAB_KIND, { replaceTab: true }),
         },
         {
           id: 'files',
@@ -1063,7 +1344,10 @@ export function createCockpitDock(
           title: translate('guideFilesTitle'),
           badge: hasData ? `${cov.tables + cov.l1} ${translate('guideCardCountDocs')}` : '',
           desc: translate('guideFilesDesc'),
-          onOpen: () => safeOpenRightTab(ctx, 'files'),
+          onOpen: () => {
+            store.setRightbarSubView?.('files')
+            safeOpenRightTab(ctx, DOSSIER_TAB_KIND, { replaceTab: true })
+          },
         },
       ]
       return h('div', { className: 'dbt-companion-guide', 'data-testid': 'deals-companion-guide' },
@@ -1078,7 +1362,9 @@ export function createCockpitDock(
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseGap')),
             h('strong', { className: typeof figures.gapCents === 'number' && figures.gapCents > 0 ? 'dbt-danger-text' : undefined },
-              figures.gapCents === null || figures.gapCents === undefined ? translate('confidence.missing') : formatWanFromCents(figures.gapCents)),
+              figures.gapCents === null || figures.gapCents === undefined
+                ? translate('confidence.missing')
+                : (translate('archLocale') === 'en' ? formatMoney(figures.gapCents) : formatWanFromCents(figures.gapCents))),
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseDanger')),
@@ -1127,7 +1413,7 @@ export function createCockpitDock(
             },
               h('span', { className: 'dbt-guide-priority-main' },
                 h('strong', null, pc.title),
-                h('span', { className: 'dbt-tv-meta' }, pc.anchorId),
+                h('span', { className: 'dbt-tv-meta' }, formatAnchorDisplayId(pc.anchorId)),
               ),
               h('strong', { className: pc.severity === 'critical' ? 'dbt-danger-text dbt-tabular' : 'dbt-tabular' }, pc.metric),
             )),

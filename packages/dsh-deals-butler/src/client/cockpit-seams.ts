@@ -9,6 +9,7 @@
 import {
   SANDBOX_INPUT_BOUNDS,
   computeQuoteCostsWithAdjustersBig,
+  evaluateQuoteSandbox,
   evaluateQuoteVerdictOnly,
   evaluateSingleQuote,
   formatBpsAsPercentInput,
@@ -43,6 +44,14 @@ export interface CollectionInstallmentLike {
  */
 export function collectionInstallmentKey(item: CollectionInstallmentLike | null | undefined, idx: number): string {
   return `${item?.contractId ?? ''}#${item?.dueDate ?? ''}#${idx}`
+}
+
+/** Strip internal composite suffix (`HT-2026-047#2026-12-15#2` -> `HT-2026-047`) for human display. */
+export function formatAnchorDisplayId(raw: string | null | undefined): string {
+  const s = String(raw ?? '').trim()
+  if (!s) return ''
+  const hash = s.indexOf('#')
+  return hash > 0 ? s.slice(0, hash) : s
 }
 
 export type LedgerSourceKind = 'local' | 'office' | 'crm' | 'finance' | 'mail' | 'custom'
@@ -469,9 +478,12 @@ export function buildHeroDecisionCards(
     const riskCount = Array.isArray(topDeal.risks)
       ? topDeal.risks.filter((r: any) => r?.state === '已发现').length
       : Number(topDeal.riskCount ?? 0)
-    const firstRisk = Array.isArray(topDeal.risks)
+    const rawFirstRisk = Array.isArray(topDeal.risks)
       ? topDeal.risks.find((r: any) => r?.state === '已发现')?.label
       : undefined
+    const firstRisk = typeof rawFirstRisk === 'string' && /pipeline/i.test(rawFirstRisk)
+      ? tr(t, 'v8.riskPipelineLabel', locale === 'en' ? 'Amount rose, stage flat' : '金额涨了但阶段没动')
+      : rawFirstRisk
     const shortName = String(topDeal.customer || topDeal.name || topDeal.opportunityId).slice(0, 10)
     cards.push({
       id: `hero-deal-${topDeal.opportunityId}`,
@@ -586,14 +598,14 @@ export function buildQuickLaunchGroups(
     },
     {
       id: 'weekly',
-      title: tr(t, 'qlGroupWeekly', '本周三问'),
+      title: tr(t, 'qlGroupWeekly', '经营速查'),
       items: [{
         id: 'ql-weekly-check',
-        label: tr(t, 'qlWeeklyLabel', '本周三问只读周检'),
+        label: tr(t, 'qlWeeklyLabel', '全盘经营只读巡检'),
         detail: hasData
           ? `${snapshot.quarter ?? ''} · ${tr(t, 'qlWeeklyDetailPrefix', '账本')} ${snapshot.asOf ?? ''}`
           : tr(t, 'qlWeeklyDetailEmpty', '接入资料后可自动对账'),
-        prompt: '/deals-weekly 请按本周只读巡检口径，先调用 deals_scan，再给三问摘要和待拍板事项。',
+        prompt: '/deals-weekly 请按全盘只读巡检口径，先调用 deals_scan，再给资金、风险、报价摘要与待拍板事项。',
         actionKind: 'weekly',
       }],
     },
@@ -680,7 +692,7 @@ export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxS
   if (!baseInput) return []
   const rules = rulesFromQuote(quote, effectiveRules)
   const overlay = quote?.blueprintOverlay
-  const adjusters = overlay?.costAdjusters as readonly QuoteCostAdjusterSpec[] | undefined
+  const adjusters = Array.isArray(overlay) ? overlay : overlay?.costAdjusters as readonly QuoteCostAdjusterSpec[] | undefined
   const baseEval = evaluateSingleQuote(baseInput, rules, overlay)
 
   const floorUnsolvable = baseEval.floor.priceCents === null
@@ -855,5 +867,125 @@ export function formatAmountLabel(cents: number | bigint | null | undefined): st
 
 export function formatWanLabel(cents: number | bigint | null | undefined): string {
   if (cents === null || cents === undefined) return '—'
-  return formatWanFromCents(typeof cents === 'bigint' ? Number(cents) : cents)
+  if (typeof cents === 'number' && !Number.isSafeInteger(cents)) return '—'
+  return formatWanFromCents(cents)
+}
+
+export interface QuoteProfitBridge {
+  readonly revenueExVatCents: bigint
+  readonly directCostCents: bigint
+  readonly laborCostCents: bigint
+  readonly otherCostsCents: bigint
+  readonly grossProfitCents: bigint
+  readonly grossMarginBps: bigint | null
+  readonly floorMarginBps: number
+  readonly targetMarginBps: number
+}
+
+export interface QuoteNegotiationPath {
+  readonly id: 'price' | 'effort' | 'terms'
+  readonly quoteAmountCents: bigint
+  readonly personDaysHundredths: number
+  readonly advanceRatioBps: number
+  readonly warrantyYears: number
+  readonly fundingDays: number
+  readonly grossProfitCents: bigint
+  readonly marginBps: bigint | null
+  readonly verdict: '能接' | '有条件接' | '不能接'
+  readonly reachesFloor: boolean
+}
+
+export interface QuoteDecisionBrief {
+  readonly bridge: QuoteProfitBridge
+  readonly paths: readonly QuoteNegotiationPath[]
+}
+
+/**
+ * Pure BigInt Profit Waterfall Bridge + 3 Reach-Floor Negotiation Paths
+ * for `决策研判` (`DealsSessionDeskView`). Strictly invokes real `quote-core.ts`
+ * arithmetic with zero floating-point money.
+ */
+export function buildQuoteDecisionBrief(
+  quote: unknown,
+  effectiveRules?: unknown,
+): QuoteDecisionBrief | null {
+  const qObj = quote && typeof quote === 'object' ? quote as { readonly blueprintOverlay?: Parameters<typeof evaluateQuoteSandbox>[4] } : null
+  const baseInput = normalizeQuoteCalcInput(quote, effectiveRules)
+  if (!baseInput) return null
+  const rules = rulesFromQuote(quote, effectiveRules)
+  const overlay = qObj?.blueprintOverlay
+  const baseEval = evaluateQuoteSandbox(baseInput, {}, rules, null, overlay)
+  const costs = baseEval.sim.costs
+  const revenueExVatCents = costs.revenueExVatCents
+  const directCostCents = BigInt(baseInput.directCostCents)
+  const laborCostCents = costs.laborCostCents
+  const grossProfitCents = costs.grossProfitCents
+  // Accounting identity by construction: revExVat - direct - labor - other === grossProfit
+  const otherCostsCents = revenueExVatCents - directCostCents - laborCostCents - grossProfitCents
+
+  // Path A: Raise price to target margin (or floor margin / +12% fallback), never slashing an already-profitable quote
+  const baseAmtBig = BigInt(baseInput.quoteAmountCents)
+  const adjusters: readonly QuoteCostAdjusterSpec[] | undefined = Array.isArray(overlay)
+    ? (overlay as readonly QuoteCostAdjusterSpec[])
+    : (overlay && 'costAdjusters' in overlay ? overlay.costAdjusters : undefined)
+  const strictTarget = baseEval.sim.target.priceCents !== null
+    ? ensureStrictMarginPrice(baseInput, rules, rules.targetMarginBps, baseEval.sim.target.priceCents, adjusters)
+    : null
+  const strictFloor = baseEval.sim.floor.priceCents !== null
+    ? ensureStrictMarginPrice(baseInput, rules, rules.floorMarginBps, baseEval.sim.floor.priceCents, adjusters)
+    : null
+  const solvedPrice = strictTarget ?? strictFloor ?? ((baseAmtBig * 112n) / 100n)
+  const targetPriceBig = solvedPrice > baseAmtBig ? solvedPrice : baseAmtBig
+  const safeTargetPrice = targetPriceBig <= BigInt(Number.MAX_SAFE_INTEGER)
+    ? Number(targetPriceBig)
+    : baseInput.quoteAmountCents
+  const evalA = evaluateQuoteSandbox(baseInput, { quoteAmountCents: safeTargetPrice }, rules, null, overlay)
+
+  // Path B: Cut delivery scope / effort by 15% (never inflating small/zero personDaysHundredths)
+  const cutPd = baseInput.personDaysHundredths <= 0
+    ? 0
+    : Math.min(baseInput.personDaysHundredths, Math.max(1, Number((BigInt(baseInput.personDaysHundredths) * 85n) / 100n)))
+  const evalB = evaluateQuoteSandbox(baseInput, { personDaysHundredths: cutPd }, rules, null, overlay)
+
+  // Path C: Terms-only improvement (advance >= 35%, warranty <= 2y, funding <= 90d; keep price & effort)
+  const betterAdv = Math.max(baseInput.advanceRatioBps, Math.max(3500, rules.minAdvanceRatioBps))
+  const betterWar = Math.min(baseInput.warrantyYears, rules.maxStandardWarrantyYears)
+  const betterFund = Math.min(baseInput.fundingDays, Math.min(90, rules.fundingDaysAlert))
+  const evalC = evaluateQuoteSandbox(
+    baseInput,
+    { advanceRatioBps: betterAdv, warrantyYears: betterWar, fundingDays: betterFund },
+    rules,
+    null,
+    overlay,
+  )
+
+  const toPath = (id: 'price' | 'effort' | 'terms', ev: ReturnType<typeof evaluateQuoteSandbox>): QuoteNegotiationPath => {
+    const m = ev.sim.costs.grossMarginBps
+    return {
+      id,
+      quoteAmountCents: BigInt(ev.sim.input.quoteAmountCents),
+      personDaysHundredths: ev.sim.input.personDaysHundredths,
+      advanceRatioBps: ev.sim.input.advanceRatioBps,
+      warrantyYears: ev.sim.input.warrantyYears,
+      fundingDays: ev.sim.input.fundingDays,
+      grossProfitCents: ev.sim.costs.grossProfitCents,
+      marginBps: m,
+      verdict: ev.sim.verdict,
+      reachesFloor: m !== null && m >= BigInt(rules.floorMarginBps),
+    }
+  }
+
+  return {
+    bridge: {
+      revenueExVatCents,
+      directCostCents,
+      laborCostCents,
+      otherCostsCents,
+      grossProfitCents,
+      grossMarginBps: costs.grossMarginBps,
+      floorMarginBps: rules.floorMarginBps,
+      targetMarginBps: rules.targetMarginBps,
+    },
+    paths: [toPath('price', evalA), toPath('effort', evalB), toPath('terms', evalC)],
+  }
 }

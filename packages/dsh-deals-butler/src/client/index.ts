@@ -73,9 +73,9 @@ window.__ModuleLoader__.load({
     const { QuoteSandboxPanel } = createSandboxComponents(React, ui)
     const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
     const { DealBoardHome, Day0ColdStart } = createDealBoardViews(React, ui)
-    const { DealBriefDrawer } = createDealBriefDrawer(React, ui, { QuoteSandboxPanel })
     const ctxRef = { current: null as any }
     const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui)
+    const { DealBriefDrawer } = createDealBriefDrawer(React, ui, { QuoteSandboxPanel, OriginalContent })
     const fusionStore = createSessionFusionStore()
     const connectorStore = createConnectorOverlayStore(fusionStore)
     const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore, DealCanvasPanel, connectorStore)
@@ -1002,7 +1002,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'dbt-topbar-right' },
               h('span', { className: 'dbt-readonly-chip' }, h(Icon, { name: 'lock', size: 12 }), t('readonly')),
-              ready ? h('button', {
+              ready && fusionState.shellMode !== 'standalone' ? h('button', {
                 type: 'button',
                 className: 'dbt-btn dbt-btn-ghost',
                 'data-testid': 'v8-open-studio-btn',
@@ -1035,7 +1035,7 @@ window.__ModuleLoader__.load({
               h('strong', null, t('lagBannerPrefix')),
               h('span', null, `${data.freshness.source} · ${t('lagBannerCoveredUntil')} ${data.freshness.lastCoveredDate} (${data.freshness.lagDays} ${t('lagBannerDays')})`),
             ) : null,
-            ready && data.demo ? h('div', { className: 'dbt-demo-banner', role: 'note' },
+            ready && data.demo ? h('div', { className: 'dbt-demo-banner is-quiet', role: 'note' },
               h('span', { className: 'dbt-demo-tag' }, t('demoTag')),
               h('span', null, t('demoBannerCopy')),
             ) : null,
@@ -1153,6 +1153,17 @@ window.__ModuleLoader__.load({
           drawerRef,
         }, drawer.type === 'data' ? h(DataDrawer, { t, data }) : h(EvidenceDrawer, { t, drawer, asOf: data?.asOf, quarter: data?.quarter })) : null,
         h(SmartRouterModal, { t, onLaunchPrompt, onOpenSession }),
+        fusionState.shellMode === 'standalone'
+          ? h('nav', {
+            className: 'dbt-mobile-bottom-nav',
+            'data-testid': 'deals-mobile-bottom-nav',
+            'aria-label': t('title'),
+          },
+            h('button', { type: 'button', className: 'dbt-mobile-nav-btn is-active', onClick: () => setActiveView('brief') }, t('mobileNavHome')),
+            h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => { void onLaunchPrompt?.('') } }, t('mobileNavChat')),
+            h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => onOpenConfigHub?.('sources') }, t('mobileNavConfig')),
+          )
+          : null,
       )
     }
 

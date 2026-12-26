@@ -58,9 +58,15 @@ function resolveQuoteOpportunityId(quote: any, opportunities: readonly any[]): s
   return exactMatches.length === 1 ? exactMatches[0].opportunityId : null
 }
 
-function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: any) {
+function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, dealBoard }: any) {
   const opportunities: any[] = Array.isArray(health?.opportunities) ? health.opportunities : []
   const oppById = new Map<string, any>(opportunities.map((o) => [o.opportunityId, o]))
+  type BoardEvLike = { readonly kind?: string; readonly file?: string; readonly sheet?: string; readonly locator?: string; readonly evidenceId?: string }
+  const boardDealById = new Map<string, { readonly evidences?: readonly BoardEvLike[] }>(
+    Array.isArray(dealBoard?.deals)
+      ? (dealBoard.deals as readonly { readonly id: string; readonly evidences?: readonly BoardEvLike[] }[]).map((d) => [d.id, d])
+      : [],
+  )
   const wowById = new Map<string, { deltaCents: number; fromCents: number | null; toCents: number | null; reason: string | null }>()
   for (const change of overview?.weekOverWeek?.changes ?? []) {
     if (change.field === '金额' && typeof change.deltaCents === 'number') {
@@ -82,7 +88,21 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
     const h = oppById.get(deal.opportunityId)
     const w = wowById.get(deal.opportunityId)
     const flaggedRisks = (h?.risks ?? []).filter((r: any) => r.state === '已发现')
-    const riskEvidenceIds = flaggedRisks.flatMap((r: any) => (r.evidence ?? []).map((e: any) => e.evidenceId).filter(Boolean))
+    const boardDeal = boardDealById.get(deal.opportunityId)
+    const canonicalTableEvId = new Map<string, string>()
+    for (const ev of boardDeal?.evidences ?? []) {
+      if (ev?.kind === 'table' && typeof ev.evidenceId === 'string' && ev.evidenceId !== '') {
+        canonicalTableEvId.set(`${ev.kind}\0${ev.file ?? ''}\0${ev.sheet ?? ''}\0${ev.locator ?? ''}`, ev.evidenceId)
+      }
+    }
+    const resolveEvId = (e: BoardEvLike | null | undefined): string | null => {
+      if (e?.kind === 'table') {
+        const canonical = canonicalTableEvId.get(`${e.kind}\0${e.file ?? ''}\0${e.sheet ?? ''}\0${e.locator ?? ''}`)
+        if (canonical) return canonical
+      }
+      return typeof e?.evidenceId === 'string' && e.evidenceId !== '' ? e.evidenceId : null
+    }
+    const riskEvidenceIds = flaggedRisks.flatMap((r: any) => (r.evidence ?? []).map(resolveEvId).filter(Boolean))
     return {
       opportunityId: deal.opportunityId,
       name: deal.name,
@@ -96,7 +116,7 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules }: an
       wowDeltaCents: w?.deltaCents ?? null,
       wowReason: w?.reason ?? null,
       evidenceIds: [...new Set([
-        ...(deal.evidence ?? []).map((e: any) => e.evidenceId).filter(Boolean),
+        ...(deal.evidence ?? []).map(resolveEvId).filter(Boolean),
         ...riskEvidenceIds,
       ])],
     }
@@ -381,6 +401,7 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     quotes: snapshot.quotes,
     asOf,
     effectiveRules: snapshot.effectiveRules,
+    dealBoard: snapshot.dealBoard,
   })
   return snapshot
 }

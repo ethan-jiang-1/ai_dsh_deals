@@ -27,7 +27,8 @@ V1 留下的首页门面以「本周三问 / 本周晨报 / 周报节奏 / W51�
 
 - **正向收益**：小老板前 10 秒零黑话、零周报压迫感即可掌握在谈/在手/探索全盘与跨季资金缺口；点开单子即可逐层进入真实 `quote-core.ts` 沙盒、原文高亮预览、V7.2 多角色联审会签与后台规程工作室；规程工作室改底线毛利率后实时传导回前台 L0/L2。
 - **代价与约束**：
-  - 任何后续向 `HomeView` / `DealBoardHome` 新增 UI 必须同时维护 `V8_L0_BANNED_JARGON`、双语 EN 零中文、`DealBriefDrawer` 与 `EvidenceDrawer` 的 `z-index` 层叠次序（`.dbt-overlay: 45` / `.dbt-drawer: 46` / `.dbt-workbench-dock: 46` 高于 `.dbt-v8-drawer-backdrop: 40`）以及钱包—单卡同口径守恒。
+  - 注：单子抽屉查看原文的交互已由 [V9 跨页体验收口与单锚点导航](2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) 部分取代为抽屉内原地二级视图（`v8-drawer-original-view` + `← 返回单子详情`），不再叠开双层抽屉；首页顶栏在独立壳亦不再重复暴露配置入口。
+  - 任何后续向 `HomeView` / `DealBoardHome` 新增 UI 必须同时维护 `V8_L0_BANNED_JARGON`、双语 EN 零中文与钱包—单卡同口径守恒。
   - `deal-board.ts` 对每份孤儿回款、跳过商机行与缺失金额必须写入 `unknowns`，禁止静默丢弃或用 `0` 占位。
   - 浏览器 `localStorage` 中的探索摸底勾选仅属当前浏览器轻量草稿，不跨设备同步、不写入工作区账本。
   - 未验证边界继续保留：接入远端模型凭据后的在线多轮流程遵循度、以及真实企业老板/真实经营数据下的可用性反馈。

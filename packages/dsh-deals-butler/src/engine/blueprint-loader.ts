@@ -541,6 +541,7 @@ export function loadLayer0ExampleDeals(
 }
 
 function cloneBlueprint(bp: DealArchetypeBlueprintRecord): {
+  defaultThresholds: Readonly<Record<string, number>>
   thresholds: Record<string, number>
   overriddenKeys: Set<string>
   costAdjusters: DeclarativeCostAdjuster[]
@@ -553,6 +554,7 @@ function cloneBlueprint(bp: DealArchetypeBlueprintRecord): {
   origin: 'builtin' | 'company-config'
 } {
   return {
+    defaultThresholds: bp.defaultThresholds,
     thresholds: { ...bp.defaultThresholds },
     overriddenKeys: new Set<string>(),
     costAdjusters: [],
@@ -735,8 +737,10 @@ export async function loadArchetypeBlueprints(
           const lim = Object.hasOwn(limits, k) ? limits[k] : undefined
           if (!lim || typeof v !== 'number' || !Number.isSafeInteger(v) || v < lim.min || v > lim.max) continue
           fixedState.thresholds[k] = v
-          fixedState.overriddenKeys.add(k)
-          fixedState.origin = 'company-config'
+          if (v !== fixedState.defaultThresholds[k]) {
+            fixedState.overriddenKeys.add(k)
+            fixedState.origin = 'company-config'
+          }
         }
       }
     }

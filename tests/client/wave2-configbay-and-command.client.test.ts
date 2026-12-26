@@ -95,6 +95,45 @@ test('BUG-446 guard: ConfigBayView decouples configured enabled state from runti
   assert.equal(/[\u4e00-\u9fff]/.test(stripTags(html)), false, 'EN ConfigBayView systems badges must not leak CJK')
 })
 
+test('DSH CustomServerView wire contract: state=off without enabled field maps to enabled=false while state=failed stays enabled=true', async () => {
+  const fusionStore = createSessionFusionStore()
+  const store = createConnectorOverlayStore(fusionStore)
+  store.bindContext({
+    inject(deps: string[], fn: (scope: any) => void) {
+      if (deps.includes('remote.connectors')) {
+        fn({
+          get(k: string) {
+            if (k !== 'remote.connectors') return null
+            return {
+              listServers: async () => ({
+                ok: true,
+                value: {
+                  available: true,
+                  revision: 'rev-off-1',
+                  servers: [
+                    { id: 'srv-off', name: 'mock_off', transport: 'streamable-http', url: 'https://off.local/mcp', state: 'off' },
+                    { id: 'srv-fail', name: 'mock_fail', transport: 'streamable-http', url: 'https://fail.local/mcp', state: 'failed', error: 'timeout' },
+                    { id: 'srv-on', name: 'mock_on', transport: 'streamable-http', url: 'https://on.local/mcp', state: 'on' },
+                  ],
+                },
+              }),
+            }
+          },
+        })
+      }
+      return () => {}
+    },
+  })
+  await store.syncRemoteRuntime()
+  const byName = new Map(store.getSnapshot().custom.map((c) => [c.serverName, c]))
+  assert.equal(byName.get('mock_off')?.enabled, false, 'DSH state=off without enabled field must map to enabled=false')
+  assert.equal(byName.get('mock_off')?.phase, 'disconnected')
+  assert.equal(byName.get('mock_fail')?.enabled, true, 'DSH state=failed must stay enabled=true so user can disable it')
+  assert.equal(byName.get('mock_fail')?.phase, 'failed')
+  assert.equal(byName.get('mock_on')?.enabled, true)
+  assert.equal(byName.get('mock_on')?.phase, 'connected')
+})
+
 test('BUG-446 guard: offline custom MCP helpers always maintain explicit enabled boolean', async () => {
   const fusionStore = createSessionFusionStore()
   const store = createConnectorOverlayStore(fusionStore)
@@ -117,6 +156,7 @@ test('BUG-446 guard: offline custom MCP helpers always maintain explicit enabled
   assert.equal(finOn?.enabled, true)
   assert.equal(finOn?.phase, 'connected')
 
+  store.loadDemoProposal()
   store.confirmPendingProposal()
   assert.equal(store.getSnapshot().custom.find((c: any) => c.serverName === 'yonyou_fin')?.enabled, true)
 })
@@ -124,8 +164,9 @@ test('BUG-446 guard: offline custom MCP helpers always maintain explicit enabled
 test('BUG-455 guard: ConfigBayView AI setup assistant renders zero CJK in EN even if store initialized before locale switch, and keeps ZH in ZH mode', () => {
   const fusionStore = createSessionFusionStore()
   const store = createConnectorOverlayStore(fusionStore)
-  // Simulate initializing / binding ZH first, then switching UI render to EN
+  // Simulate initializing / binding ZH first, then explicitly loading demo proposal and switching UI render to EN
   store.bindTranslator(makeT('zh'))
+  store.loadDemoProposal()
   store.openConfigBay('ai')
   const Bay = createConfigBayView(React, ui, store)
 
@@ -250,6 +291,7 @@ test('BUG-455 Round 2 guard: key-echo translator (k) => k is NOT misclassified a
 test('BUG-455 Round 2 guard: bindTranslator notifies subscribers when default copy changes and stays quiet when unchanged', () => {
   const fusionStore = createSessionFusionStore()
   const store = createConnectorOverlayStore(fusionStore)
+  store.loadDemoProposal()
   let notified = 0
   store.subscribe(() => { notified += 1 })
 

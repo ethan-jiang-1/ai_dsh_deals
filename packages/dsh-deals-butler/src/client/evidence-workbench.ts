@@ -1,5 +1,5 @@
 import { evidenceKindKey, formatDateTime } from './helpers.ts'
-import { collectSnapshotSources, collectSnapshotUnknownGroups } from './snapshot-summary.ts'
+import { collectSnapshotSources, collectSnapshotUnknownGroups, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
 export function createEvidenceWorkbench(React: any, ui: any) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
@@ -209,7 +209,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     const assumptionGroups = questions
       .map(({ label, value }) => ({ label, items: value?.assumptions ?? [] }))
       .filter((group) => group.items.length > 0)
-    const rules = data?.overview?.rulesSource ?? data?.health?.rulesSource ?? data?.quotes?.rulesSource
+    const rules = resolveDisplayRulesSource(data)
     const warnings = [...new Set([
       ...(data?.overview?.rulesWarnings ?? []),
       ...(data?.health?.rulesWarnings ?? []),

@@ -1,9 +1,12 @@
+import { collectSnapshotSources } from './snapshot-summary.ts'
+
 /**
- * Layer 2「常用资料接入」overlay view:
+ * Layer 2「资料接入」view:
  * - Strictly 100% plain boss language (guarded by 21-term BOSS_BANNED_JARGON).
- * - 3x2 symmetric grid: 5 familiar Chinese office apps + 6th bridge card
- *   (NO Notion, NO Linear, NO engineering jargon).
- * - Optional footer bridge to Layer 3 (AI Concierge / Advanced Config Bay).
+ * - Promotes the active local business folder as the primary hero source, with
+ *   compact quiet extension cards for the 5 optional Chinese office connectors
+ *   (fail-closed disabled when uninstalled; NO Notion, NO Linear, NO jargon).
+ * - Single clean bridge CTA to Layer 3 (AI Concierge / Advanced Config Bay).
  */
 export function createConnectorIntakeView(React: any, ui: any, connectorStore: any) {
   const { h, Icon } = ui
@@ -11,9 +14,14 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
   return function ConnectorIntakeView(props: any) {
     const t = typeof props?.t === 'function' ? props.t : (k: string) => k
     const state = props.state
+    const snapshot = props.snapshot
     const inline = Boolean(props?.inline)
     const bossApps = state.official.filter((item: any) => item.bossVisible)
     const connectedCount = bossApps.filter((item: any) => item.phase === 'connected').length
+    const collected = snapshot?.ok ? collectSnapshotSources(snapshot) : null
+    const localCountText = collected
+      ? `${t('intakeLocalCountsPrefix')} ${collected.tables.length} ${t('dockTablesUnit')} · ${collected.docs.length} ${t('dockDocsUnit')}`
+      : null
 
     const content = h('div', {
       className: inline ? 'dbt-hub-inline-pane' : 'dbt-overlay-sheet',
@@ -34,19 +42,24 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
         )
         : null,
 
-        h('div', { className: 'dbt-intake-local-card' },
+        h('div', { className: 'dbt-intake-local-card is-hero', 'data-testid': 'intake-local-hero' },
           h('div', { className: 'dbt-intake-local-copy' },
             h('span', { className: 'dbt-intake-glyph is-local', 'aria-hidden': true }, h(Icon, { name: 'folder', size: 18 })),
             h('div', null,
               h('strong', null, t('intakeLocalTitle')),
               h('p', { className: 'dbt-detail-note', style: { margin: '2px 0 0' } }, t('intakeLocalDesc')),
+              localCountText ? h('p', { className: 'dbt-intake-local-counts dbt-tabular', style: { margin: '4px 0 0' } }, localCountText) : null,
             ),
           ),
           h('span', { className: 'dbt-intake-pill is-on' }, t('intakeReadonlyActive')),
         ),
 
         h('div', { className: 'dbt-intake-meta-row' },
-          h('span', null, `${t('intakeConnectedPrefix')} ${connectedCount} ${t('intakeConnectedSuffix')}`),
+          h('div', null,
+            h('strong', { style: { fontSize: 13 } }, t('intakeCloudHeading')),
+            h('span', { className: 'dbt-detail-note', style: { marginLeft: 8 } }, `${t('intakeConnectedPrefix')} ${connectedCount} ${t('intakeConnectedSuffix')}`),
+            h('p', { className: 'dbt-detail-note', style: { margin: '2px 0 0' } }, t('intakeCloudHint')),
+          ),
           h('label', { className: 'dbt-intake-offline-toggle' },
             h('input', {
               type: 'checkbox',
@@ -58,13 +71,22 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
           ),
         ),
 
-        h('div', { className: 'dbt-intake-grid', 'data-testid': 'intake-3x2-grid' },
+        h('div', { className: 'dbt-intake-grid is-compact', 'data-testid': 'intake-3x2-grid' },
           bossApps.map((app: any) => {
             const isConn = app.phase === 'connected'
             const isExp = app.phase === 'expired'
-            const statusText = isConn ? t('intakePhaseConnected') : (isExp ? t('intakePhaseExpired') : t('intakePhaseIdle'))
-            const btnLabel = isConn ? t('intakeBtnDisconnect') : (isExp ? t('intakeBtnReconnect') : t('intakeBtnConnect'))
-            return h('div', { key: app.id, className: `dbt-intake-card${isConn ? ' is-on' : ''}${isExp ? ' is-warn' : ''}`, 'data-connector-id': app.id },
+            const isInstalled = app.bundleStatus === 'installed' || app.bundleStatus === 'enabled'
+            const statusText = isConn
+              ? t('intakePhaseConnected')
+              : (isExp ? t('intakePhaseExpired') : (isInstalled ? t('intakePhaseIdle') : t('intakeStatusNotInstalled')))
+            const btnLabel = isConn
+              ? t('intakeBtnDisconnect')
+              : (isExp ? t('intakeBtnReconnect') : (isInstalled ? t('intakeBtnConnect') : t('intakeStatusNotInstalled')))
+            return h('div', {
+              key: app.id,
+              className: `dbt-intake-card${isConn ? ' is-on' : ''}${isExp ? ' is-warn' : ''}${!isInstalled ? ' is-quiet' : ''}`,
+              'data-connector-id': app.id,
+            },
               h('div', { className: 'dbt-intake-card-head' },
                 h('span', { className: 'dbt-intake-glyph', style: { background: app.color }, 'aria-hidden': true },
                   t('readonly') === 'Read-only' ? app.enGlyph : app.glyph),
@@ -74,15 +96,15 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
               h('p', { className: 'dbt-intake-card-desc' }, t(app.bossDescKey)),
               h('button', {
                 type: 'button',
-                className: `dbt-btn${isConn ? '' : ' dbt-btn-primary'}`,
+                className: `dbt-btn${isConn || !isInstalled ? '' : ' dbt-btn-primary'}`,
                 'data-testid': `intake-toggle-${app.id}`,
-                disabled: app.bundleStatus !== 'installed' && app.bundleStatus !== 'enabled',
+                disabled: !isInstalled,
                 title: app.bundleStatus === 'missing'
                   ? t('bayBundleMissing')
                   : (app.bundleStatus === undefined ? t('bayBundleUnknown') : undefined),
                 onClick: () => {
                   // Unknown bundle status means no successful listBundles yet: never fake a local connected source.
-                  if (app.bundleStatus !== 'installed' && app.bundleStatus !== 'enabled') return
+                  if (!isInstalled) return
                   void connectorStore.toggleOfficialConnectLive(app.id)
                 },
               }, btnLabel),
@@ -107,11 +129,6 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
         h('div', { className: 'dbt-overlay-foot' },
           h('span', { className: 'dbt-detail-note' }, t('intakeFootPrompt')),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn dbt-btn-primary',
-              onClick: () => connectorStore.openConfigBay('ai'),
-            }, t('intakeOpenAiBtn')),
             h('button', {
               type: 'button',
               className: 'dbt-btn',

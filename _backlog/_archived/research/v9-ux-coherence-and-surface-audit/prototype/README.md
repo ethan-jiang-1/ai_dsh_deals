@@ -1,6 +1,6 @@
 # V9 单文件离线可交互体验原型（`v9-coherence-prototype.html`）
 
-> 所属研究题：[v9-ux-coherence-and-surface-audit](../README.md) ｜ 构建方式：零外部请求、严格 CSP、直连仓库真实 [quote-core.ts](../../../../packages/dsh-deals-butler/src/engine/quote-core.ts) 与 `deals-workspace/生意管家/` 真实快照与原件。
+> 所属研究题：[v9-ux-coherence-and-surface-audit](../README.md) ｜ 构建方式：零外部请求、严格 CSP、直连仓库真实 [quote-core.ts](../../../../../packages/dsh-deals-butler/src/engine/quote-core.ts) 与 `deals-workspace/生意管家/` 真实快照与原件。
 
 ## 如何打开与重建
 

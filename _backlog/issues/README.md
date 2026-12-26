@@ -6,16 +6,17 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序：**`V8 眼前生意盘与渐进深潜` 已结并归档（2026-12-26）**，此前 `V7.2 双模式联审会签与规程工作室`、`Multi-Role Workflow (Part A + B)`、`Phase 2`、`01 → 02`（Layer A）、会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
+执行顺序：**`V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环` 已结并归档（2026-12-26）**，此前 `V8 眼前生意盘与渐进深潜`、`V7.2 双模式联审会签与规程工作室`、`Multi-Role Workflow (Part A + B)`、`Phase 2`、`01 → 02`（Layer A）、会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
-| [V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环](2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) | Feature | 待落地 | 现在做 |
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
+当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
 
 ## 最近归档
+
+- [V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环](../_archived/settled_issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) — 已结；Wave A 引擎 5 项隐性缺陷清零与零影子 `resolveArchetypeIdAlias`（`01`/`01-fixed-delivery`/`fixed-delivery` 与 26 条条款编码全链路同源）、Wave B 单层抽屉内钻原文（零双抽屉硬叠）与浅色一体「资料与规程」（Tab 1 本机主卡、Tab 2 中文精确守恒、Tab 3 百分数 `%` 输入与旧 `规则.json` 收折、Tab 4 干净空态 + opt-in 演练）、Wave C 左栏单锚点全局导航（首页 3 层视觉焦点 + 390px 移动底栏）、`决策研判` 真 BigInt 利润拆解桥/三条达线谈判路径并自动收起右栏防重影、右栏直达 `本单台账 | 业务资料 (N)`（零新增静态 slot 守住 `33`、零暴露 `AGENTS.md`、零改 `presets/deals.patch.yml`）；独立只读对抗审查首轮 `1 P0 / 4 P1 / 4 P2 / 3 Nit` 全部先红后绿修复、二轮复审 `PASS`，14 张隔离实机截图目视复核，详见 [V9 架构 Note](../../notes/implemented/architecture/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)
 
 - [V8 眼前生意盘与渐进深潜：去周报节拍、补齐全盘资金底座、无损桥接 V6.1/V7.2 专业流程](../_archived/settled_issues/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md) — 已结；Host 派生跨季 `snapshot.dealBoard`（纯 BigInt/整数分、未排期 `¥840万`、历史 `actualMarginBps`、L1 `contractId` 合同级证据与 `health.ts` 对齐）、L0 眼前生意盘（清单/四列看板、`V8_L0_BANNED_JARGON` 零黑话、钱包与单卡精确对齐 `¥3300万`）、L1 简明账与 L2/L3 无损直通 V6.1/V7.2（静态 slot `33`、零改 `presets/deals.patch.yml`）及 Day 0 零表冷启动；独立对抗审查 `1 P0 / 5 P1 / 6 P2` 全部先红后绿修复，5 张真机截图复核，详见 [V8.2 架构 Note](../../notes/implemented/architecture/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md)
 

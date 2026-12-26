@@ -232,7 +232,7 @@ test('V6.1 Settings Section & Bottom-Left Dock: slim Settings calls props.close(
   const wideHtml = renderToStaticMarkup(React.createElement(dockReg.comp, { wide: true, t: env.t }))
   const railHtml = renderToStaticMarkup(React.createElement(dockReg.comp, { wide: false, t: env.t }))
   assert.match(wideHtml, /data-testid="deals-ledger-dock"/)
-  assert.match(wideHtml, /资料与配置/)
+  assert.match(wideHtml, /资料与规程/)
   assert.match(railHtml, /data-rail="true"/)
 
   // P2-1 regression: cold-start DATA_EMPTY & DATA_DIR_NOT_FOUND must render missing tone & dockNoDataHint (NOT red error / 刷新失败)

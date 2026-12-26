@@ -15,7 +15,7 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import type { DealAnalyzeInput, DealArchetypeId, DealClause, DealEvaluationResult, DealUnknown, DealVerdict } from '../engine/deal-economics-core.ts'
 import type { DealArchetypeBlueprintRecord } from '../engine/declarative-eval.ts'
-import { isPlainRecord, sanitizeShortLabel, evaluateDealWithBlueprint } from '../engine/declarative-eval.ts'
+import { isPlainRecord, resolveArchetypeIdAlias, sanitizeShortLabel, evaluateDealWithBlueprint } from '../engine/declarative-eval.ts'
 import { evaluateDealEconomics } from '../engine/deal-economics-core.ts'
 import { createEvidenceChecker, evidenceIdOf } from '../engine/evidence.ts'
 import { rememberSessionEvidence } from '../engine/session-evidence.ts'
@@ -399,7 +399,8 @@ function resolveBlueprintForDeal(
   blueprints: readonly DealArchetypeBlueprintRecord[],
 ): DealArchetypeBlueprintRecord | undefined {
   if (!isPlainRecord(dealInput) || typeof dealInput.archetypeId !== 'string') return undefined
-  return blueprints.find((b) => b.id === dealInput.archetypeId)
+  const canonicalId = resolveArchetypeIdAlias(dealInput.archetypeId) ?? dealInput.archetypeId
+  return blueprints.find((b) => b.id === canonicalId)
 }
 
 function buildHeadline(
@@ -1072,7 +1073,7 @@ export async function runMultiRoleWorkflow(options: {
           const typedInput = dealInput as unknown as DealAnalyzeInput
           const preEval = bp
             ? evaluateDealWithBlueprint(typedInput, bp, {}, {
-              respectInputThresholds: true,
+              respectInputThresholds: false,
               blueprintById,
               ...(customKernels ? { customKernels } : {}),
             }).result

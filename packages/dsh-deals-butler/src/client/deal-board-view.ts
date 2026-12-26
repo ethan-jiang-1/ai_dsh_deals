@@ -426,10 +426,24 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
     const lead = board.calmLead
     const ReverseBadgesComp = MatterReverseBadges as ((props: Record<string, unknown>) => unknown) | undefined
 
+    const overviewObj = (snapshotData.overview && typeof snapshotData.overview === 'object')
+      ? snapshotData.overview as {
+        readonly figures?: { readonly gapCents?: number | null }
+        readonly weekOverWeek?: { readonly available?: unknown; readonly reason?: unknown }
+      }
+      : null
+    const quarterGapCents = typeof overviewObj?.figures?.gapCents === 'number' && overviewObj.figures.gapCents > 0
+      ? overviewObj.figures.gapCents
+      : null
+
     const renderDealCard = (deal: DealBoardItem, compact: boolean) => {
       const triggerId = `dbt-v8-deal-btn-${deal.id}`
       const badge = dealToneBadge(deal, t)
       const displayAmt = deal.amountCents !== null ? deal.amountCents : deal.quoteAmountCents
+      const hasDistinctQuote = deal.stage === 'negotiating'
+        && deal.amountCents !== null
+        && deal.quoteAmountCents !== null
+        && deal.quoteAmountCents !== deal.amountCents
       const archName = t(`v8.archLabel.${deal.archetypeId}`)
       const summary = dealOneLineSummary(deal, t)
       return h('div', {
@@ -448,7 +462,7 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             h('div', { className: 'dbt-v8-card-top' },
               h('span', { className: 'dbt-v8-card-name' }, localizedDealTitle(deal, t)),
               h(Badge, { tone: badge.tone }, badge.label),
-              deal.archetypeId !== 'fixed-delivery' || !compact
+              deal.archetypeId !== 'fixed-delivery'
                 ? h('span', { className: 'dbt-v8-arch-pill' }, archName)
                 : null,
             ),
@@ -456,7 +470,14 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             renderMicroBar(deal, t, qualifyOverrides),
           ),
           h('div', { className: 'dbt-v8-card-right' },
-            h('strong', { className: 'dbt-v8-card-amt dbt-tabular' }, displayAmt !== null ? formatCompactMoney(displayAmt, missingLabel, moneyStyle) : '—'),
+            h('strong', { className: 'dbt-v8-card-amt dbt-tabular' },
+              displayAmt !== null
+                ? `${hasDistinctQuote ? `${t('v8.oppBasisPrefix')} ` : ''}${formatCompactMoney(displayAmt, missingLabel, moneyStyle)}`
+                : '—'),
+            hasDistinctQuote
+              ? h('span', { className: 'dbt-v8-card-subamt dbt-tabular' },
+                `${t('v8.quotePrefix')} ${formatCompactMoney(deal.quoteAmountCents, missingLabel, moneyStyle)}`)
+              : null,
             h('span', { className: 'dbt-v8-card-cta' }, t('v8.openDetailHint')),
           ),
         ),
@@ -489,9 +510,6 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
     const healthObj = (snapshotData.health && typeof snapshotData.health === 'object')
       ? snapshotData.health as { readonly opportunityTableRead?: unknown; readonly headline?: unknown }
       : null
-    const overviewObj = (snapshotData.overview && typeof snapshotData.overview === 'object')
-      ? snapshotData.overview as { readonly weekOverWeek?: { readonly available?: unknown; readonly reason?: unknown } }
-      : null
     const oppTableMissing = !board.tableAvailability.opportunities || healthObj?.opportunityTableRead === false
     const wowMissingReason = overviewObj?.weekOverWeek?.available === false && typeof overviewObj.weekOverWeek.reason === 'string'
       ? overviewObj.weekOverWeek.reason
@@ -510,50 +528,63 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
     }
 
     return h('div', { className: 'dbt-v8-board', 'data-testid': 'v8-deal-board' },
-      // Calm vice-lead line
+      // Layer 1: Calm lead + Top-3 Urgent Focus Action Cards
       h('section', { className: 'dbt-v8-calm-lead', 'data-testid': 'v8-calm-lead', role: 'status' },
-        h('span', { className: 'dbt-v8-calm-text' },
-          `${t('v8.calmPrefix')} ${lead.runningCount} ${t('v8.walletCountSuffix')}`,
-          lead.urgentFocus.length > 0
-            ? ` · ${t('v8.calmFocusPrefix')}: `
-            : ` · ${t('v8.calmAllClear')}`,
+        h('div', { className: 'dbt-v8-calm-head' },
+          h('span', { className: 'dbt-v8-calm-text' },
+            `${t('v8.calmPrefix')} ${lead.runningCount} ${t('v8.walletCountSuffix')}`,
+            lead.urgentFocus.length > 0
+              ? ` · ${t('v8.calmFocusPrefix')}`
+              : ` · ${t('v8.calmAllClear')}`,
+          ),
+          lead.quietCount > 0 && lead.urgentFocus.length > 0
+            ? h('span', { className: 'dbt-v8-calm-rest' }, `${t('v8.calmRestPrefix')} ${lead.quietCount}`)
+            : null,
         ),
         lead.urgentFocus.length > 0
-          ? h('span', { className: 'dbt-v8-focus-pills' },
-            lead.urgentFocus.map((item) => h('button', {
-              key: `${item.kind}-${item.dealId}`,
-              type: 'button',
-              className: 'dbt-v8-focus-pill',
-              'data-testid': `v8-focus-pill-${item.dealId}`,
-              onClick: () => onSelectDeal(item.dealId),
-            },
-              h('span', { className: 'dbt-v8-focus-dot', 'aria-hidden': true }),
-              formatLocalizedDealName(
-                {
-                  name: item.name,
-                  disambiguationTag: item.disambiguationTag,
-                  signedMonth: item.signedMonth,
-                },
-                t,
-              ),
-              item.kind === 'overdue' && item.amountCents !== null
-                ? ` · ${formatCompactMoney(item.amountCents, missingLabel, moneyStyle)}`
+          ? h('div', { className: 'dbt-v8-urgent-grid', 'data-testid': 'v8-urgent-focus-cards' },
+            lead.urgentFocus.slice(0, 3).map((item) => {
+              const isDanger = item.kind === 'overdue' || item.kind === 'quote-breach'
+              const itemMetric = item.kind === 'overdue' && item.amountCents !== null
+                ? `${t('v8.badgeOverdue')} ${formatCompactMoney(item.amountCents, missingLabel, moneyStyle)}`
                 : item.kind === 'quote-breach'
-                  ? ` · ${t('v8.verdictRejectShort')}`
-                  : '',
-            )),
-            lead.quietCount > 0
-              ? h('span', { className: 'dbt-v8-calm-rest' }, `${t('v8.calmRestPrefix')} ${lead.quietCount}`)
-              : null,
+                  ? t('v8.verdictRejectShort')
+                  : (item.amountCents !== null ? formatCompactMoney(item.amountCents, missingLabel, moneyStyle) : t('v8.badgeRiskDanger'))
+              return h('button', {
+                key: `${item.kind}-${item.dealId}`,
+                type: 'button',
+                className: `dbt-v8-urgent-card ${isDanger ? 'is-danger' : 'is-warn'}`,
+                'data-testid': `v8-focus-pill-${item.dealId}`,
+                onClick: () => onSelectDeal(item.dealId),
+              },
+                h('span', { className: 'dbt-v8-urgent-top' },
+                  h('span', { className: 'dbt-v8-focus-dot', 'aria-hidden': true }),
+                  h('strong', { className: 'dbt-v8-urgent-name' }, formatLocalizedDealName(
+                    {
+                      name: item.name,
+                      disambiguationTag: item.disambiguationTag,
+                      signedMonth: item.signedMonth,
+                    },
+                    t,
+                  )),
+                ),
+                h('span', { className: 'dbt-v8-urgent-meta dbt-tabular' }, itemMetric),
+              )
+            }),
           )
           : null,
       ),
 
-      // Cash wallet + expandable cross-quarter timeline
+      // Layer 2: 3 Money Wallets with prominent overdue & target gap callouts
       h('section', { className: 'dbt-v8-wallet', 'data-testid': 'v8-cash-wallet' },
         h('div', { className: 'dbt-v8-wallet-grid' },
           h('div', { className: 'dbt-v8-wallet-tile' },
-            h('span', { className: 'dbt-v8-w-label' }, t('v8.walletScheduled')),
+            h('div', { className: 'dbt-v8-w-top' },
+              h('span', { className: 'dbt-v8-w-label' }, t('v8.walletScheduled')),
+              typeof cash.overdueCents === 'number' && cash.overdueCents > 0
+                ? h(Badge, { tone: 'danger' }, `${t('v8.walletOverdueChipPrefix')} ${formatCompactMoney(cash.overdueCents, missingLabel, moneyStyle)}`)
+                : null,
+            ),
             h('strong', { className: 'dbt-v8-w-val dbt-tabular' },
               formatCompactMoney(cash.scheduledOutstandingCents, missingLabel, moneyStyle),
             ),
@@ -568,7 +599,12 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             ),
           ),
           h('div', { className: 'dbt-v8-wallet-tile' },
-            h('span', { className: 'dbt-v8-w-label' }, t('v8.walletNegotiating')),
+            h('div', { className: 'dbt-v8-w-top' },
+              h('span', { className: 'dbt-v8-w-label' }, t('v8.walletNegotiating')),
+              quarterGapCents !== null
+                ? h(Badge, { tone: 'warn' }, `${t('v8.walletGapChipPrefix')} ${formatCompactMoney(quarterGapCents, missingLabel, moneyStyle)}`)
+                : null,
+            ),
             h('strong', { className: 'dbt-v8-w-val dbt-tabular' },
               formatCompactMoney(cash.negotiatingTotalCents, missingLabel, moneyStyle),
             ),

@@ -227,8 +227,7 @@ test('Wave 3 & 4: Front-Desk renders V7.2 wave sign-off & zero config controls; 
     const hubZh = zhEnv.hubComp()
     assert.ok(hubZh)
     const studioHtmlZh = renderToStaticMarkup(React.createElement(hubZh, { t: zhEnv.t }))
-    assert.match(studioHtmlZh, /data-testid="studio-mode-topbar"/, 'Backstage Studio must render isolated dark-slate topbar')
-    assert.match(studioHtmlZh, /data-testid="config-hub-return-btn"/, 'Backstage Studio must render return to Front-Desk button')
+    assert.match(studioHtmlZh, /data-testid="studio-mode-topbar"/, 'Backstage Studio must render unified topbar')
     assert.match(studioHtmlZh, /data-testid="studio-subtab-flow"/, 'Studio must render 3 clear sub-tabs')
     assert.match(studioHtmlZh, /data-testid="studio-subtab-formula"/)
     assert.match(studioHtmlZh, /data-testid="studio-subtab-customize"/)
@@ -463,7 +462,7 @@ test('BUG-324: studio save in-flight locks inputs and no longer clears edits of 
   const view = mount(createArchetypeHubView(hookReact as never, createUiPrimitives(hookReact)), { t: studioTZh, projection, canPersistOverrides: true, onArchetypesUpdated: () => {} })
   view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
   let input = find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
-  view.act(() => input.props.onChange({ target: { value: '1300' } }))
+  view.act(() => input.props.onChange({ target: { value: '13' } }))
 
   let resolveFetch: ((value: unknown) => void) | undefined
   const prevFetch = globalThis.fetch
@@ -478,13 +477,13 @@ test('BUG-324: studio save in-flight locks inputs and no longer clears edits of 
     assert.equal(resetDraft.props.disabled, true, 'reset-draft must be disabled while save is in flight')
     view.act(() => resetDraft.props.onClick())
     assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.disabled, true)
-    view.act(() => input.props.onChange({ target: { value: '1400' } }))
-    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value, '1300', 'edit during in-flight save must be ignored')
+    view.act(() => input.props.onChange({ target: { value: '14' } }))
+    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value, '13', 'edit during in-flight save must be ignored')
     assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'studio-save-btn').props.disabled, true, 'typing must not clear busy')
     resolveFetch!(new Response(JSON.stringify({ ok: true }), { status: 200 }))
     await new Promise((r) => setTimeout(r, 20))
     view.rerender()
-    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value, '1200')
+    assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value, '12')
   } finally {
     globalThis.fetch = prevFetch
   }
@@ -497,7 +496,7 @@ test('BUG-365: studio MOQ sweep follows the customized floor threshold instead o
   const before = html(find(view.element, (n) => n.props?.['data-testid'] === 'studio-moq-sweep'))
   view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
   const floor = find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-milestone-mfg-floorMarginBps')
-  view.act(() => floor.props.onChange({ target: { value: '9000' } }))
+  view.act(() => floor.props.onChange({ target: { value: '90' } }))
   view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-flow').props.onClick())
   const after = html(find(view.element, (n) => n.props?.['data-testid'] === 'studio-moq-sweep'))
   assert.notEqual(after, before, 'changing floorMarginBps must change the 4-tier MOQ sweep')
@@ -655,7 +654,7 @@ test('BUG-366: EN studio persist banners never leak server Chinese messages', as
     assert.equal(hasCjk(String(banner?.props.children)), false, `EN undo error banner leaked CJK: ${banner?.props.children}`)
 
     const input = find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
-    view.act(() => input.props.onChange({ target: { value: '1300' } }))
+    view.act(() => input.props.onChange({ target: { value: '13' } }))
     globalThis.fetch = (async () => new Response(JSON.stringify({
       ok: false, message: '保存校验未通过：阈值超出范围',
     }), { status: 400 })) as never
@@ -682,15 +681,20 @@ test('BUG-392: EN studio clause summaries cover the real blueprint clause ids (n
   const view = mount(createArchetypeHubView(hookReact as never, createUiPrimitives(hookReact)), {
     t: studioTEn, projection, canPersistOverrides: true,
   })
+  const stripCanonicalClauseChips = (markup: string) => markup.replace(/<button[^>]*data-testid="arch-clause-id-[^"]+"[^>]*>[\s\S]*?<\/button>/g, '')
   view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'archetype-card-trade-epc').props.onClick())
   view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-formula').props.onClick())
   const tradeHtml = html(view.element)
+  const tradeHumanOnly = stripCanonicalClauseChips(tradeHtml)
   for (const id of tradeIds) {
-    assert.equal(tradeHtml.includes(id), false, `EN clause summary must not fall back to raw id ${id}`)
+    assert.ok(tradeHtml.includes(`data-testid="arch-clause-id-${id}"`), `canonical clause chip must expose ${id}`)
+    assert.equal(tradeHumanOnly.includes(id), false, `EN clause summary must not fall back to raw id ${id}`)
   }
   view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'archetype-card-composite').props.onClick())
   const compHtml = html(view.element)
+  const compHumanOnly = stripCanonicalClauseChips(compHtml)
   for (const id of compIds) {
-    assert.equal(compHtml.includes(id), false, `EN clause summary must not fall back to raw id ${id}`)
+    assert.ok(compHtml.includes(`data-testid="arch-clause-id-${id}"`), `canonical clause chip must expose ${id}`)
+    assert.equal(compHumanOnly.includes(id), false, `EN clause summary must not fall back to raw id ${id}`)
   }
 })

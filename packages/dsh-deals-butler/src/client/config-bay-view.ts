@@ -122,8 +122,13 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                     h('strong', null, state.pendingProposal.id === 'prop-yonyou-ro'
                       ? trOr('bayAiProposalTitle', state.pendingProposal.title)
                       : state.pendingProposal.title),
-                    h(Badge, { tone: state.pendingProposal.status === 'applied' ? 'success' : 'warn' },
-                      state.pendingProposal.status === 'applied' ? t('bayPropApplied') : t('bayPropPending')),
+                    h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+                      state.pendingProposal.id === 'prop-yonyou-ro'
+                        ? h(Badge, { tone: 'neutral' }, t('bayAiDemoBadge'))
+                        : null,
+                      h(Badge, { tone: state.pendingProposal.status === 'applied' ? 'success' : 'warn' },
+                        state.pendingProposal.status === 'applied' ? t('bayPropApplied') : t('bayPropPending')),
+                    ),
                   ),
                   h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 8px' } },
                     state.pendingProposal.id === 'prop-yonyou-ro'
@@ -150,7 +155,24 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                     )
                     : null,
                 )
-                : null,
+                : h('div', { className: 'dbt-bay-empty-card', 'data-testid': 'ai-empty-proposal-state' },
+                  h('strong', null, t('bayAiEmptyTitle')),
+                  h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 10px' } }, t('bayAiEmptyDesc')),
+                  h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+                    h('button', {
+                      type: 'button',
+                      className: 'dbt-btn',
+                      'data-testid': 'ai-load-demo-proposal-btn',
+                      onClick: () => connectorStore.loadDemoProposal?.(),
+                    }, t('bayAiLoadDemoBtn')),
+                    h('button', {
+                      type: 'button',
+                      className: 'dbt-btn',
+                      'data-testid': 'ai-vendor-brief-btn',
+                      onClick: () => connectorStore.toggleVendorBrief(),
+                    }, t('bayVendorBriefBtn')),
+                  ),
+                ),
               state.lastDryRunRows.length > 0
                 ? h('div', { className: 'dbt-dryrun-box', 'data-testid': 'ai-dryrun-rows' },
                   h('strong', null, t('bayDryRunTitle')),
@@ -498,9 +520,13 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                         )),
                       ),
                     ),
-                    h('div', { className: 'dbt-bay-card' },
-                      h('strong', null, t('bayRedteamHeading')),
-                      h('div', { className: 'dbt-it-list' },
+                    h('details', { className: 'dbt-bay-card dbt-bay-redteam-details', 'data-testid': 'bay-redteam-details' },
+                      h('summary', { className: 'dbt-bay-redteam-summary' },
+                        h('strong', null, t('bayRedteamHeading')),
+                        h(Badge, { tone: fw.redTeamCases.every((rt: { readonly blocked?: boolean }) => rt.blocked) ? 'success' : 'danger' },
+                          `${t('bayRedteamSummaryPrefix')} ${fw.redTeamCases.filter((rt: { readonly blocked?: boolean }) => rt.blocked).length}/${fw.redTeamCases.length} ${t('bayRedteamPassedSuffix')}`),
+                      ),
+                      h('div', { className: 'dbt-it-list', style: { marginTop: 10 } },
                         fw.redTeamCases.map((rt: any) => h('div', { key: rt.id, className: 'dbt-it-row' },
                           h('div', null,
                             h('strong', null, rt.title),

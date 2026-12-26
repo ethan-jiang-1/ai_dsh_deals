@@ -222,7 +222,7 @@ test('BUG-452: ArchetypeHubView threads valid asOf to override save/undo/reset P
     const view = mount(Hub, { t: tZh, projection: proj, asOf: '2025-03-15', canPersistOverrides: true })
     view.act(() => find(view.element, (n) => asEl(n).props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
     const input = find(view.element, (n) => asEl(n).props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
-    view.act(() => input.props.onChange({ target: { value: '1400' } }))
+    view.act(() => input.props.onChange({ target: { value: '14' } }))
     view.act(() => { void find(view.element, (n) => asEl(n).props?.['data-testid'] === 'studio-save-btn').props.onClick() })
     await new Promise((r) => setTimeout(r, 15))
     view.rerender()
@@ -257,7 +257,7 @@ test('BUG-452: ArchetypeHubView threads valid asOf to override save/undo/reset P
       const badView = mount(Hub, { t: tZh, projection: proj, asOf: badAsOf, canPersistOverrides: true })
       badView.act(() => find(badView.element, (n) => asEl(n).props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
       const badInput = find(badView.element, (n) => asEl(n).props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
-      badView.act(() => badInput.props.onChange({ target: { value: '1400' } }))
+      badView.act(() => badInput.props.onChange({ target: { value: '14' } }))
       badView.act(() => { void find(badView.element, (n) => asEl(n).props?.['data-testid'] === 'studio-save-btn').props.onClick() })
       await new Promise((r) => setTimeout(r, 15))
       badView.rerender()
@@ -299,9 +299,13 @@ test('BUG-453: all 7 archetype sliders use usable interactive ranges while numbe
       assert.ok(sVal >= sMin && sVal <= sMax, `${bp.id}.${key} slider value (${sVal}) must sit inside [${sMin}, ${sMax}]`)
       assert.ok(ratio >= 0.01, `${bp.id}.${key} default sits at ${(ratio * 100).toFixed(4)}% (<1%) of track [min=${sMin}, max=${sMax}, val=${sVal}]`)
 
-      // Validation number input must retain full legal range
-      assert.equal(Number(numInput.props?.min), range.min, `${bp.id}.${key} number input min must match validation range.min`)
-      assert.equal(Number(numInput.props?.max), range.max, `${bp.id}.${key} number input max must match validation range.max`)
+      // Validation input must retain full legal range (bps fields edit as percentage via parsePercentInputToBps)
+      if (range.unit === 'bps') {
+        assert.equal(numInput.props?.type, 'text', `${bp.id}.${key} bps input must edit as percentage text`)
+      } else {
+        assert.equal(Number(numInput.props?.min), range.min, `${bp.id}.${key} number input min must match validation range.min`)
+        assert.equal(Number(numInput.props?.max), range.max, `${bp.id}.${key} number input max must match validation range.max`)
+      }
     }
   }
 

@@ -241,11 +241,11 @@ test('phase 3 chain select, drift banner, header capsule, session panel ledger, 
   assert.equal(render(React.createElement(headerSlot.comp, { sessionId: 's-q2', t, useSessions })), '')
   assert.equal(render(React.createElement(headerSlot.comp, { sessionId: 's-code', t, useSessions })), '')
 
-  // Session panel ledger renders real quote KPIs and sibling thread without unmapped keys
+  // Session panel ledger in standalone mode slims down to linked threads + drift + open dossier (no duplicate KPI card)
   const panelHtml = render(React.createElement(panelSlot.comp, { sessionId: 's-q1', t, useSessions }))
   assert.match(panelHtml, /data-testid="deals-session-panel-ledger"/)
   assert.match(panelHtml, /BJ-2026-1201/)
-  assert.match(panelHtml, /fusionPanelVerdict/)
+  assert.match(panelHtml, /fusionPanelOpenDossier/)
   assert.match(panelHtml, /江北机场压价复算/)
   assert.doesNotMatch(panelHtml, /verdictLabel|healthLabel|stageLabel/)
 

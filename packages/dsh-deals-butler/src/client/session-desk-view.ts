@@ -13,7 +13,9 @@ import { formatBpsBig, formatCentsBig, formatWanFromCents } from '../engine/quot
 import type { AuditStepRecord, NormalizedWorkflowAuditMeta } from '../engine/workflow-audit-core.ts'
 import {
   buildHeroDecisionCards,
+  buildQuoteDecisionBrief,
   collectionInstallmentKey,
+  formatAnchorDisplayId,
   type CollectionInstallmentLike,
 } from './cockpit-seams.ts'
 import {
@@ -384,6 +386,23 @@ export function createSessionDeskView(
       const prevAnchorRef = useRef(matter?.anchorId || fusion.focusAnchorId || '')
       const manualAnchorRef = useRef(false)
 
+      // V9 single-focus rule: entering Decision Desk auto-collapses an expanded rightbar so
+      // the full-width canvas never echoes the same quote/deal alongside the rightbar dossier.
+      // Real DSH 0.3.0-rc.4 `sidebarRight` API exposes `isExpanded(): boolean` + `toggleExpanded(): void`.
+      useEffect(() => {
+        const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+        if (!sr) return
+        const isExpanded = typeof sr.isExpanded === 'function'
+          ? sr.isExpanded() === true
+          : (typeof sr.expanded?.getSnapshot === 'function' ? sr.expanded.getSnapshot() === true : false)
+        if (isExpanded) {
+          try {
+            if (typeof sr.setExpanded === 'function') sr.setExpanded(false)
+            else if (typeof sr.toggleExpanded === 'function') sr.toggleExpanded()
+          } catch { /* noop */ }
+        }
+      }, [])
+
       useEffect(() => {
         const nextAnchor = !hasSnapshot && auditEntries[0]
           ? `audit:${auditEntries[0].callId}`
@@ -475,7 +494,10 @@ export function createSessionDeskView(
       const indexedCollections = collections.map((item, idx) => ({ item, idx, key: collectionInstallmentKey(item, idx) }))
       const overdueCols = indexedCollections.filter(({ item }) => item?.overdue === true)
       const figures = snapshot?.overview?.figures ?? {}
-      const moneyOrMissing = (cents: any) => formatWanOrMissing(cents, t('confidence.missing'))
+      const moneyOrMissing = (cents: unknown) => {
+        if (cents === null || cents === undefined) return t('confidence.missing')
+        return isEn ? formatMoney(cents) : formatWanOrMissing(cents, t('confidence.missing'))
+      }
       const resolved = resolveDeskTarget(snapshot, selectedAnchorId)
       const activeCollectionKey = resolved.mode === 'collection' ? resolved.collectionKey : null
       const effectiveAnchorId = activeCollectionKey ?? selectedAnchorId
@@ -567,7 +589,8 @@ export function createSessionDeskView(
                 onClick: () => pickAnchor(card.anchorId),
               },
                 h('div', { className: 'dbt-starter-head' },
-                  h('span', { className: 'dbt-starter-eyebrow', 'data-severity': card.severity }, `${card.badge} · ${card.anchorId}`),
+                  h('span', { className: 'dbt-starter-eyebrow', 'data-severity': card.severity },
+                    [card.badge, formatAnchorDisplayId(card.anchorId)].filter(Boolean).join(' · ')),
                   h('span', { className: 'dbt-starter-arrow', 'aria-hidden': true }, '→'),
                 ),
                 h('strong', { className: 'dbt-hero-metric dbt-tabular' }, card.metric),
@@ -619,6 +642,7 @@ export function createSessionDeskView(
       const renderQuote = (quote: any) => {
         const must: any[] = Array.isArray(quote.mustNegotiate) ? quote.mustNegotiate : []
         const history = quote.historyDeviation
+        const decisionBrief = buildQuoteDecisionBrief(quote, snapshot.effectiveRules)
         const verdictEntry = VERDICT[String(quote.verdict ?? '')]
         const verdictText = verdictEntry ? t(verdictEntry.key) : String(quote.verdict ?? '')
         const quotePrompt = buildQuoteDeskPrompt(t, {
@@ -627,6 +651,14 @@ export function createSessionDeskView(
           trueMarginText: formatPct(quote.trueMarginBps),
           verdictText,
         })
+        const formatDeskMoney = (cents: bigint): string =>
+          isEn ? formatCentsBig(cents, true) : formatWanFromCents(cents)
+        const formatPathTitle = (p: { readonly id: 'price' | 'effort' | 'terms'; readonly advanceRatioBps: number; readonly warrantyYears: number; readonly fundingDays: number }): string => {
+          if (p.id === 'price') return t('deskPathPriceTitle')
+          if (p.id === 'effort') return t('deskPathEffortTitle')
+          const adv = formatPct(p.advanceRatioBps).replace(/\.00%$/, '%')
+          return `${t('deskPathTermsPrefix')} (${adv} / ${p.warrantyYears}${t('fusionPreflightYears')} / ${p.fundingDays}${t('fusionPreflightDays')})`
+        }
         return h('div', { className: 'dbt-desk-stack' },
           h('div', { className: 'dbt-desk-card' },
             h('div', { className: 'dbt-desk-card-head' },
@@ -667,6 +699,72 @@ export function createSessionDeskView(
               ),
             ),
           ),
+
+          decisionBrief ? h('div', { className: 'dbt-desk-two-col' },
+            h('div', { className: 'dbt-desk-card', 'data-testid': 'desk-profit-bridge' },
+              h('div', { className: 'dbt-desk-card-head' },
+                h('h3', null, t('deskProfitBridgeTitle')),
+                h(Badge, { tone: quote.verdict === '不能接' ? 'danger' : quote.verdict === '有条件接' ? 'warn' : 'success' },
+                  formatBpsBig(decisionBrief.bridge.grossMarginBps)),
+              ),
+              h('div', { className: 'dbt-bridge-list dbt-tabular' },
+                h('div', { className: 'dbt-bridge-row is-rev' },
+                  h('span', null, t('deskProfitBridgeRev')),
+                  h('strong', null, formatDeskMoney(decisionBrief.bridge.revenueExVatCents)),
+                ),
+                h('div', { className: 'dbt-bridge-row is-cost' },
+                  h('span', null, `− ${t('deskProfitBridgeDirect')}`),
+                  h('strong', null, formatDeskMoney(decisionBrief.bridge.directCostCents)),
+                ),
+                h('div', { className: 'dbt-bridge-row is-cost' },
+                  h('span', null, `− ${t('deskProfitBridgeLabor')}`),
+                  h('strong', null, formatDeskMoney(decisionBrief.bridge.laborCostCents)),
+                ),
+                h('div', { className: 'dbt-bridge-row is-cost' },
+                  h('span', null, `${decisionBrief.bridge.otherCostsCents < 0n ? '+' : '−'} ${t('deskProfitBridgeOther')}`),
+                  h('strong', null, formatDeskMoney(decisionBrief.bridge.otherCostsCents < 0n ? -decisionBrief.bridge.otherCostsCents : decisionBrief.bridge.otherCostsCents)),
+                ),
+                h('div', { className: `dbt-bridge-row is-net${decisionBrief.bridge.grossProfitCents < 0n ? ' is-loss' : ''}` },
+                  h('span', null, `= ${t('deskProfitBridgeNet')}`),
+                  h('strong', null, `${formatDeskMoney(decisionBrief.bridge.grossProfitCents)} (${formatBpsBig(decisionBrief.bridge.grossMarginBps)})`),
+                ),
+              ),
+            ),
+
+            h('div', { className: 'dbt-desk-card', 'data-testid': 'desk-three-paths' },
+              h('div', { className: 'dbt-desk-card-head' },
+                h('h3', null, t('deskThreePathsTitle')),
+              ),
+              h('div', { className: 'dbt-paths-list' },
+                decisionBrief.paths.map((p) => {
+                  const pTitle = formatPathTitle(p)
+                  const pAmt = formatDeskMoney(p.quoteAmountCents)
+                  const pMargin = formatBpsBig(p.marginBps)
+                  const pVerdictEntry = VERDICT[String(p.verdict ?? '')]
+                  const pVerdictText = pVerdictEntry ? t(pVerdictEntry.key) : String(p.verdict ?? '')
+                  const pPrompt = isEn
+                    ? `${quote.customer || quote.project} (${quote.quoteId}): Draft negotiation talking points and must-swap conditions for "${pTitle}" (tax-included ${pAmt}, true margin ${pMargin}, verdict ${pVerdictText}).`
+                    : `${quote.customer || quote.project} (${quote.quoteId})：按「${pTitle}」（含税 ${pAmt}，试算真实毛利 ${pMargin}，结论 ${pVerdictText}）整理对客谈判话术与必须换回条件。`
+                  return h('div', { key: p.id, className: `dbt-path-card${p.reachesFloor ? ' is-ok' : ' is-fail'}` },
+                    h('div', { className: 'dbt-path-top' },
+                      h('strong', null, pTitle),
+                      h(Badge, { tone: p.reachesFloor ? 'success' : 'danger' },
+                        p.reachesFloor ? t('deskPathReachFloor') : t('deskPathBelowFloor')),
+                    ),
+                    h('div', { className: 'dbt-path-metrics dbt-tabular' },
+                      h('span', null, `${pAmt} · ${pMargin}`),
+                      h(VerdictBadge, { value: p.verdict, t }),
+                    ),
+                    h('button', {
+                      type: 'button',
+                      className: 'dbt-btn dbt-btn-ghost',
+                      onClick: () => sendDraftAndReturnToChat(ctx, props, pPrompt),
+                    }, t('deskPathUseDraft')),
+                  )
+                }),
+              ),
+            ),
+          ) : null,
 
           h('div', { className: 'dbt-desk-card' },
             h(deps.QuoteSandboxPanel, {

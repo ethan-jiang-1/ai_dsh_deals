@@ -63,6 +63,28 @@ export const SLUG_TO_ARCHETYPE_ID: ReadonlyMap<string, DealArchetypeId> = new Ma
   (Object.entries(ARCHETYPE_DIR_SLUGS) as Array<[DealArchetypeId, string]>).map(([id, slug]) => [slug, id]),
 )
 
+export const CODE_TO_ARCHETYPE_ID: ReadonlyMap<string, DealArchetypeId> = new Map(
+  (Object.entries(ARCHETYPE_DIR_SLUGS) as Array<[DealArchetypeId, string]>).map(([id, slug]) => [
+    slug.slice(0, slug.indexOf('-')).toLowerCase(),
+    id,
+  ]),
+)
+
+/**
+ * Single-source human + Agent canonical archetype identifier normalizer.
+ * Accepts canonical ID (`fixed-delivery`), directory slug (`01-fixed-delivery`),
+ * or human numeric code (`01`..`06b`) without minting shadow IDs.
+ */
+export function resolveArchetypeIdAlias(raw: unknown): DealArchetypeId | undefined {
+  if (typeof raw !== 'string') return undefined
+  const key = raw.trim().toLowerCase()
+  if (key === '') return undefined
+  if (Object.hasOwn(ARCHETYPE_DIR_SLUGS, key)) return key as DealArchetypeId
+  const bySlug = SLUG_TO_ARCHETYPE_ID.get(key)
+  if (bySlug) return bySlug
+  return CODE_TO_ARCHETYPE_ID.get(key)
+}
+
 export type WorkflowStageId =
   | 'intake-clarify'
   | 'pre-analyze'

@@ -1842,6 +1842,8 @@ export function runHostDeterministicOperator(
     readonly blueprint?: DealArchetypeBlueprintRecord
     readonly blueprintById?: ReadonlyMap<DealArchetypeId, DealArchetypeBlueprintRecord>
     readonly customKernels?: ReadonlyMap<DealArchetypeId, DealCustomKernelFn>
+    readonly explicitThresholdKeys?: ReadonlySet<string>
+    readonly explicitSubKeys?: ReadonlyMap<number, ReadonlySet<string>>
     readonly stepOutputs: Readonly<Record<string, unknown>>
     readonly gateReceipts: readonly GateReceipt[]
     readonly stepStatuses?: Readonly<Record<string, string>>
@@ -2161,7 +2163,9 @@ export function runHostDeterministicOperator(
 
   const evaluation = ctx.blueprint
     ? evaluateDealWithBlueprint(reconciled, ctx.blueprint, {}, {
-      respectInputThresholds: true,
+      respectInputThresholds: ctx.explicitThresholdKeys !== undefined,
+      ...(ctx.explicitThresholdKeys ? { explicitThresholdKeys: ctx.explicitThresholdKeys } : {}),
+      ...(ctx.explicitSubKeys ? { explicitSubKeys: ctx.explicitSubKeys } : {}),
       blueprintById: ctx.blueprintById,
       ...(ctx.customKernels ? { customKernels: ctx.customKernels } : {}),
     }).result

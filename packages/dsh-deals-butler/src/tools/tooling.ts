@@ -38,6 +38,7 @@ import {
   extractBlueprintOverlay,
   hydrateCompositeSubPackageThresholds,
   isBlueprintCustomized,
+  resolveArchetypeIdAlias,
   runMoqStressSweep,
   type DealArchetypeBlueprintRecord,
 } from '../engine/declarative-eval.ts'
@@ -954,7 +955,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       if (typeof args.title !== 'string' || args.title.trim() === '') {
         throw new Error('title 必须是非空字符串')
       }
-      if (!isDealArchetypeId(args.archetypeId)) {
+      const archetypeId = resolveArchetypeIdAlias(args.archetypeId)
+      if (!archetypeId) {
         throw new Error(`archetypeId 非法：${String(args.archetypeId)}`)
       }
       const rawUnknowns = Array.isArray(args.unknowns) ? args.unknowns : []
@@ -1009,8 +1011,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const blueprintById = new Map<DealArchetypeId, DealArchetypeBlueprintRecord>(
         loadedBlueprints.blueprints.map((bp) => [bp.id, bp]),
       )
-      const activeBlueprint = blueprintById.get(args.archetypeId)
-      const explicitThresholdKeys = collectExplicitThresholdKeys(args)
+      const activeBlueprint = blueprintById.get(archetypeId)
+      const explicitThresholdKeys = collectExplicitThresholdKeys({ ...args, archetypeId })
 
       if (hasTopFixed || hasCompositeFixed) {
         rulesResult = (await loadRules(root)) as RulesLoadResult
@@ -1050,7 +1052,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       }
 
       const rawCanonicalInput: DealAnalyzeInput = {
-        archetypeId: args.archetypeId,
+        archetypeId,
         dealId: args.dealId.trim(),
         title: args.title.trim(),
         customer: typeof args.customer === 'string' ? args.customer.trim() : '',
@@ -1380,11 +1382,12 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const activeRegistry = getRegistry()
       const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
       if (action === 'get') {
-        if (!isDealArchetypeId(args.archetypeId)) {
+        const targetArchId = resolveArchetypeIdAlias(args.archetypeId)
+        if (!targetArchId) {
           throw new Error('action=get 必须提供合法的 archetypeId')
         }
-        const bp = loaded.blueprints.find((item) => item.id === args.archetypeId)
-        if (!bp) throw new Error(`未找到蓝图 ${args.archetypeId}`)
+        const bp = loaded.blueprints.find((item) => item.id === targetArchId)
+        if (!bp) throw new Error(`未找到蓝图 ${targetArchId}`)
         return {
           ok: true,
           dataDir: root,

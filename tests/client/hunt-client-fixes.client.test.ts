@@ -57,14 +57,21 @@ test('BUG-059 the gap-hero alert evidence drawer includes the primary gap-deal e
   const briefDrawer = find(root.element, (el: any) => typeof el.type === 'function' && el.type.name === 'DealBriefDrawer')
   assert.ok(briefDrawer, 'expected DealBriefDrawer inside HomeView after selecting deal')
   const drawerRoot = mount(briefDrawer.type, briefDrawer.props)
+  // V9 single-layer DealBriefDrawer switches in-place to Level-2 original view containing every deal evidenceId.
   const evBtn = find(drawerRoot.element, (el: any) => el.props?.['data-testid'] === 'v8-open-evidence-btn')
   assert.ok(evBtn, 'expected v8-open-evidence-btn inside DealBriefDrawer')
-  root.act(() => evBtn.props.onClick())
-  drawerRoot.unmount()
-  const shell = find(root.element, (el: any) => typeof el.type === 'function' && el.type.name === 'DrawerShell')
-  const drawer = shell.props.drawer
+  drawerRoot.act(() => evBtn.props.onClick())
+  const origView = find(drawerRoot.element, (el: any) => el.props?.['data-testid'] === 'v8-drawer-original-view')
+  assert.ok(origView, 'clicking v8-open-evidence-btn must switch in-place to single-layer v8-drawer-original-view')
   const ids = new Set<string>()
-  for (const group of drawer.groups ?? []) for (const ev of group.evidence ?? []) if (ev?.evidenceId) ids.add(ev.evidenceId)
+  const collectEvIds = (node: any) => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(collectEvIds); return }
+    if (typeof node.props?.['data-evidence-id'] === 'string') ids.add(node.props['data-evidence-id'])
+    if (node.props?.children) collectEvIds(node.props.children)
+  }
+  collectEvIds(origView)
+  drawerRoot.unmount()
   assert.equal((alert.evidenceIds as string[]).filter((id) => !ids.has(id)).length, 0)
   assert.equal(ids.has(alert.primaryAction.evidenceId), true)
 })

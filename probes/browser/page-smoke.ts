@@ -499,58 +499,60 @@ async function main() {
       return true;
     })()`)
     if (!openedEvidence) throw new Error('OPP-1101 抽屉缺少 v8-open-evidence-btn')
-    const evidenceText = await waitForText(['Table row read', '表格行已读', 'Original excerpt verified', '原文摘录已核对'])
-    if (!evidenceText.includes('Table row read') && !evidenceText.includes('表格行已读')
-      && !evidenceText.includes('Original excerpt verified') && !evidenceText.includes('原文摘录已核对')) {
-      throw new Error(`证据抽屉没有显示来源类型：\n${tail(evidenceText, 15)}`)
+    // V9 single-layer DealBriefDrawer inline Level-2 original view (zero stacked double drawer)
+    for (let i = 0; i < 30; i += 1) {
+      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]') && !document.querySelector('.dbt-workbench-dock'))`)
+      if (ready) break
+      await sleep(150)
     }
-    if (!evidenceText.includes('Open original') && !evidenceText.includes('打开原文')) {
-      throw new Error('证据抽屉没有打开原文入口')
-    }
-    // P0 hit-test guard: EvidenceDrawer MUST sit visually on top of DealBriefDrawer (not occluded by z-index)
-    const evHitTest = await evaluate(`(() => {
-      const dock = document.querySelector('.dbt-workbench-dock, .dbt-drawer');
-      if (!dock) return { ok: false, reason: 'missing dock/drawer' };
-      const r = dock.getBoundingClientRect();
+    const inlineOrigAudit = await evaluate(`(() => {
+      const orig = document.querySelector('[data-testid="v8-drawer-original-view"]');
+      const drawer = document.querySelector('[data-testid="v8-deal-drawer"]');
+      const stacked = document.querySelector('.dbt-workbench-dock');
+      if (!orig || !drawer) return { ok: false, stacked: Boolean(stacked), tabs: 0 };
+      const r = drawer.getBoundingClientRect();
       const topEl = document.elementFromPoint(Math.max(1, r.left + r.width / 2), Math.max(1, r.top + 80));
       return {
-        ok: Boolean(topEl && dock.contains(topEl)),
-        dockZ: getComputedStyle(dock).zIndex,
-        hitTag: topEl?.tagName ?? null,
-        hitClass: topEl?.className ?? null,
+        ok: Boolean(topEl && drawer.contains(topEl) && !stacked),
+        stacked: Boolean(stacked),
+        tabs: orig.querySelectorAll('[role="tab"]').length,
       };
     })()`)
-    if (!evHitTest.ok) {
-      throw new Error(`证据抽屉被其他层遮挡（P0 z-index 回归）：${JSON.stringify(evHitTest)}`)
+    if (!inlineOrigAudit.ok) {
+      throw new Error(`单层抽屉内嵌原文视图异常或回退为双层叠抽屉：${JSON.stringify(inlineOrigAudit)}`)
     }
     await sleep(350)
     await screenshot('01-risk-evidence.png')
 
-    const clickedDocOriginal = await evaluate(`(() => {
-      const items = [...document.querySelectorAll('.dbt-evidence-item, li')];
-      const docItem = items.find((el) => (el.textContent || '').includes('2026-12-12-江北机场-标前沟通.md'));
-      const btn = docItem
-        ? [...docItem.querySelectorAll('button')].find((b) => ['Open original', '打开原文'].includes((b.textContent || '').trim()))
-        : [...document.querySelectorAll('button')].find((b) => ['Open original', '打开原文'].includes((b.textContent || '').trim()));
-      if (!btn) return false;
-      btn.click();
+    // Select the 2026-12-12-江北机场-标前沟通.md evidence tab (or confirm already active) and verify real original excerpt
+    const clickedDocTab = await evaluate(`(() => {
+      const orig = document.querySelector('[data-testid="v8-drawer-original-view"]');
+      if (!orig) return false;
+      if ((orig.textContent || '').includes('2026-12-12-江北机场-标前沟通.md')) return true;
+      const tabs = [...orig.querySelectorAll('[role="tab"]')];
+      const docTab = tabs.find((b) => /沟通|原件|document|note/i.test(b.textContent || '')) ?? tabs[0];
+      if (!docTab) return false;
+      docTab.click();
       return true;
     })()`)
-    if (!clickedDocOriginal) throw new Error('没有找到打开原文按钮')
+    if (!clickedDocTab) throw new Error('单层抽屉原文视图缺少可切换原文标签')
     const originalText = await waitForText(['评标结果预计下周出'])
     if (!originalText.includes('评标结果预计下周出')) {
       throw new Error(`原文预览没有显示真实原文：\n${tail(originalText, 15)}`)
     }
     await sleep(350)
     await screenshot('03-evidence-original.png')
-    if (!(await clickButton(['Close original', '收起原文']))) throw new Error('没有找到收起原文按钮')
-    for (let index = 0; index < 20; index += 1) {
-      const collapsed = await evaluate('document.body?.innerText ?? ""')
-      if (!collapsed.includes('评标结果预计下周出')) break
-      await sleep(150)
+    const returnedToBrief = await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-drawer-back-brief"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!returnedToBrief) throw new Error('单层抽屉原文视图缺少 v8-drawer-back-brief 返回按钮')
+    await sleep(200)
+    if (await evaluate(`Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]'))`)) {
+      throw new Error('点击 v8-drawer-back-brief 后未返回单子详情')
     }
-    await closeDrawer()
-    await sleep(150)
 
     // Verify L2 sandbox + V7.2 workflow trigger + Studio deep link inside OPP-1101 drawer
     const openedSandbox = await evaluate(`(() => {
@@ -641,8 +643,8 @@ async function main() {
       const input = document.querySelector('[data-testid="arch-input-milestone-mfg-floorMarginBps"]');
       if (!input) return false;
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      if (setter) setter.call(input, '1900');
-      else input.value = '1900';
+      if (setter) setter.call(input, '19');
+      else input.value = '19';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
@@ -701,8 +703,8 @@ async function main() {
       const input = document.querySelector('[data-testid="arch-input-fixed-delivery-floorMarginBps"]');
       if (!input) return false;
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      if (setter) setter.call(input, '1500');
-      else input.value = '1500';
+      if (setter) setter.call(input, '15');
+      else input.value = '15';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
@@ -728,8 +730,12 @@ async function main() {
       return jb?.quoteSummary?.floorMarginBps ?? null;
     })()`)
     if (livePropagated !== 1500) throw new Error(`01-fixed-delivery 保存未实时同步到 L0 dealBoard OPP-1101（期望 1500，实际 ${livePropagated}）`)
-    // Also verify the live UI refreshed via fusionStore.forceRefresh (not just a fresh fetch)
-    await evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+    // Also verify the live UI refreshed via fusionStore.forceRefresh (return via single-anchor left sidebar)
+    await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="config-hub-return-btn"]')
+        ?? [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(眼前生意|Deals)$/.test((b.textContent || '').trim()));
+      btn?.click();
+    })()`)
     await sleep(350)
     await evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
     await sleep(250)
@@ -785,8 +791,12 @@ async function main() {
     if (studioOverflow) throw new Error('后台工作室 1440px 出现横向溢出')
     await screenshot('04-backstage-studio.png')
 
-    // Exit Studio cleanly back to Front-Desk
-    await evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+    // Exit Studio cleanly back to Front-Desk via single-anchor left sidebar
+    await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="config-hub-return-btn"]')
+        ?? [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(眼前生意|Deals)$/.test((b.textContent || '').trim()));
+      btn?.click();
+    })()`)
     await sleep(250)
     const exitedClean = await evaluate(`!document.querySelector('[data-testid="studio-mode-topbar"]')`)
     if (!exitedClean) throw new Error('点击返回日常审单后未退出后台工作室')
