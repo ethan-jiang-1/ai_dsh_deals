@@ -126,6 +126,40 @@ export function buildLocaleOverlayYaml(locale: 'zh' | 'en'): string {
   ].join('\n')
 }
 
+export function compositeRgbaLayers(
+  layers: readonly (readonly [number, number, number, number])[],
+  canvasRgb: readonly [number, number, number] = [255, 255, 255],
+): readonly [number, number, number] {
+  let out: [number, number, number] = [canvasRgb[0], canvasRgb[1], canvasRgb[2]]
+  for (let i = layers.length - 1; i >= 0; i -= 1) {
+    const [r, g, b, a] = layers[i]
+    const alpha = Math.max(0, Math.min(1, a))
+    out = [
+      r * alpha + out[0] * (1 - alpha),
+      g * alpha + out[1] * (1 - alpha),
+      b * alpha + out[2] * (1 - alpha),
+    ]
+  }
+  return [Math.round(out[0]), Math.round(out[1]), Math.round(out[2])]
+}
+
+function srgbChannelLuminance(value: number): number {
+  const x = value / 255
+  return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+}
+
+export function wcagContrastRatio(
+  fg: readonly [number, number, number, number],
+  bg: readonly [number, number, number],
+): number {
+  const effectiveFg = fg[3] < 1 ? compositeRgbaLayers([fg], bg) : [fg[0], fg[1], fg[2]] as const
+  const lum = (rgb: readonly [number, number, number]) =>
+    0.2126 * srgbChannelLuminance(rgb[0]) + 0.7152 * srgbChannelLuminance(rgb[1]) + 0.0722 * srgbChannelLuminance(rgb[2])
+  const l1 = lum(effectiveFg)
+  const l2 = lum(bg)
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+}
+
 export interface CordisTreeSummary {
   readonly hostNodeCount: number
   readonly hostFiberCount: number
@@ -919,22 +953,34 @@ export async function openE2eSession(options: {
   const auditContrast = async (selectors: readonly string[]): Promise<ContrastAuditItem[]> => {
     return await evaluate<ContrastAuditItem[]>(`(() => {
       const parseRgb = (c) => {
-        const m = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?/.exec(c || '');
+        const m = /rgba?\\((\\d+(?:\\.\\d+)?),\\s*(\\d+(?:\\.\\d+)?),\\s*(\\d+(?:\\.\\d+)?)(?:,\\s*([\\d.]+))?/.exec(c || '');
         if (!m) return null;
         return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+      };
+      const composite = (layers, canvas) => {
+        let out = [canvas[0], canvas[1], canvas[2]];
+        for (let i = layers.length - 1; i >= 0; i -= 1) {
+          const c = layers[i];
+          const a = Math.max(0, Math.min(1, c[3]));
+          out = [c[0] * a + out[0] * (1 - a), c[1] * a + out[1] * (1 - a), c[2] * a + out[2] * (1 - a)];
+        }
+        return [Math.round(out[0]), Math.round(out[1]), Math.round(out[2])];
       };
       const lum = ([r, g, b]) => {
         const ch = [r, g, b].map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
         return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
       };
+      const baseCanvas = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? [15, 23, 42] : [255, 255, 255];
       const effectiveBg = (el) => {
-        let cur = el;
-        while (cur) {
+        const layers = [];
+        for (let cur = el; cur; cur = cur.parentElement) {
           const parsed = parseRgb(getComputedStyle(cur).backgroundColor);
-          if (parsed && parsed[3] > 0.1) return parsed;
-          cur = cur.parentElement;
+          if (parsed && parsed[3] > 0) {
+            layers.push(parsed);
+            if (parsed[3] >= 1) break;
+          }
         }
-        return [255, 255, 255, 1];
+        return composite(layers, baseCanvas);
       };
       const out = [];
       for (const sel of ${JSON.stringify(selectors)}) {
@@ -945,7 +991,8 @@ export async function openE2eSession(options: {
           const fg = parseRgb(getComputedStyle(el).color);
           const bg = effectiveBg(el);
           if (!fg || !bg) continue;
-          const l1 = lum(fg);
+          const effFg = fg[3] < 1 ? composite([fg], bg) : [fg[0], fg[1], fg[2]];
+          const l1 = lum(effFg);
           const l2 = lum(bg);
           const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
           out.push({ selector: sel, text, fg: getComputedStyle(el).color, bg: 'rgb(' + bg[0] + ',' + bg[1] + ',' + bg[2] + ')', ratio: Math.round(ratio * 100) / 100 });

@@ -142,6 +142,46 @@ test('Client /deal decoration uses commandUi.decorate (never register), hides in
   assert.deepEqual(dismissed, [], 'onSelect must not call commandUi.dismiss so PopupSelectController consumes the token')
 })
 
+test('BUG-455: EN /deal command popupSelect localizes built-in workflows with zero CJK', async () => {
+  const enT = makeT('en')
+  const decorations: DecorationLike[] = []
+  const store = {
+    getSnapshot() {
+      return {
+        shellMode: 'standalone' as const,
+        snapshot: {
+          ok: true,
+          archetypes: {
+            blueprints: [
+              { id: 'fixed-delivery', code: '01', nameZh: '固定包干交付', nameEn: 'Fixed delivery', summaryZh: '总价包干', summaryEn: 'Fixed-price delivery' },
+            ],
+            workflows: [
+              { id: 'wf-fixed-delivery-sow-audit', title: '固定包干范围与毛利双岗核查', summary: '核查范围与毛利' },
+              { id: 'wf-general-clarify-gate', title: '关键未知项澄清门禁', summary: '先追问关键口径' },
+            ],
+          },
+        },
+      }
+    },
+  }
+  registerDealCommandUi({
+    commandUi: {
+      decorate(dec: DecorationLike) { decorations.push(dec); return () => {} },
+      dismiss() {},
+    },
+  }, store, enT)
+  assert.equal(decorations.length, 1)
+  const opts = await decorations[0].ui.options({ sessionId: 's-deals' }, new AbortController().signal)
+  const wfOpts = opts.filter((o) => o.group?.name === 'workflows')
+  assert.equal(wfOpts.length, 2)
+  for (const o of wfOpts) {
+    assert.equal(/[\u4e00-\u9fff]/.test(o.label), false, `EN workflow label leaked CJK: ${o.label}`)
+    const detail = (o as { detail?: string }).detail ?? ''
+    assert.equal(/[\u4e00-\u9fff]/.test(detail), false, `EN workflow detail leaked CJK: ${detail}`)
+  }
+  assert.equal(wfOpts[0].label, enT('dealCommand.workflows.wf-fixed-delivery-sow-audit.label'))
+})
+
 test('Client action card body renders both kinds, falls back on invalid details, and enforces zero jargon / EN zero-CJK', () => {
   const Body = createDealsActionCardBody(React, ui)
   const zhT = makeT('zh')

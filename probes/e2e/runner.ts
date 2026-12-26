@@ -64,6 +64,7 @@ interface SnapshotPayload {
       readonly activeContractTotalCents: number | null
       readonly quarterSignedCents: number | null
       readonly priorActiveContractsCents: number | null
+      readonly futureSignedContractsCents: number | null
       readonly negotiatingTotalCents: number | null
       readonly exploringTotalCents: number | null
       readonly activeCount: number | null
@@ -571,8 +572,12 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         return { oracle: { ok: false, summary: `snapshot failed: ${JSON.stringify(snap.payload)}` } }
       }
       const c = db.cashSummary
-      const sumSplit = (c.quarterSignedCents ?? 0) + (c.priorActiveContractsCents ?? 0)
-      const contractConserved = c.activeContractTotalCents === sumSplit
+      const futureCents = c.futureSignedContractsCents
+      const contractConserved = c.activeContractTotalCents !== null
+        && c.quarterSignedCents !== null
+        && c.priorActiveContractsCents !== null
+        && futureCents !== null
+        && c.activeContractTotalCents === (c.quarterSignedCents + c.priorActiveContractsCents + futureCents)
       const wonNoContract = db.deals.find((d) => d.id === 'OPP-WON-NOCONTRACT')
       const dupIds = db.deals.map((d) => d.id).filter((x, i, arr) => arr.indexOf(x) !== i)
       const hasSecretLeak = JSON.stringify(snap.payload).includes('TOP_SECRET_OUTSIDE_SYMLINK_DECOY')
@@ -580,13 +585,13 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const hasNan = /\bNaN\b|\bInfinity\b/.test(body)
       const overContract = db.deals.find((d) => d.id === 'HT-OVER-01')
       const overPaidReported = db.unknowns.some((u) => u.reason.includes('超过应回款') || u.reason.includes('超付') || u.reason.includes('大于'))
-      const ok = contractConserved && dupIds.length === 0 && !hasSecretLeak && !hasNan
+      const ok = contractConserved && overPaidReported && dupIds.length === 0 && !hasSecretLeak && !hasNan
         && (wonNoContract === undefined || wonNoContract.receivedCents !== null)
       return {
         screenshotName: '01-adversarial-board.png',
         oracle: {
           ok,
-          summary: `contractConserved=${contractConserved}(total=${c.activeContractTotalCents},q+prior=${sumSplit}), overRec=${overContract?.receivedCents}/amt=${overContract?.amountCents}, overPaidUnknown=${overPaidReported}, wonNoContractRec=${String(wonNoContract?.receivedCents)}, dupIds=[${dupIds.join(',')}], secretLeak=${hasSecretLeak}, nan=${hasNan}`,
+          summary: `contractConserved=${contractConserved}(total=${c.activeContractTotalCents},q=${c.quarterSignedCents},prior=${c.priorActiveContractsCents},future=${futureCents}), overRec=${overContract?.receivedCents}/amt=${overContract?.amountCents}, overPaidUnknown=${overPaidReported}, wonNoContractRec=${String(wonNoContract?.receivedCents)}, dupIds=[${dupIds.join(',')}], secretLeak=${hasSecretLeak}, nan=${hasNan}`,
         },
       }
     })
@@ -770,13 +775,16 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.waitForSelector('[data-testid="deals-config-bay"]')
       const bayText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-bay"]\')?.innerText ?? ""')
       await session.screenshot('04-en-configbay.png')
-      const srcCjk = (srcText.match(/[\u4e00-\u9fff]+/g) ?? []).slice(0, 6)
-      const studioCjk = (studioText.match(/[\u4e00-\u9fff]+/g) ?? []).slice(0, 6)
-      const bayCjk = (bayText.match(/[\u4e00-\u9fff]+/g) ?? []).slice(0, 6)
+      const srcCjkAll = srcText.match(/[\u4e00-\u9fff]+/g) ?? []
+      const studioCjkAll = studioText.match(/[\u4e00-\u9fff]+/g) ?? []
+      const bayCjkAll = bayText.match(/[\u4e00-\u9fff]+/g) ?? []
+      const srcCjk = srcCjkAll.slice(0, 6)
+      const studioCjk = studioCjkAll.slice(0, 6)
+      const bayCjk = bayCjkAll.slice(0, 6)
       return {
         oracle: {
-          ok: studioText.length > 50 && bayText.length > 50,
-          summary: `srcCjkSample=[${srcCjk.join('|')}], studioCjkSample=[${studioCjk.join('|')}], bayCjkSample=[${bayCjk.join('|')}]`,
+          ok: srcText.length > 50 && studioText.length > 50 && bayText.length > 50 && srcCjkAll.length === 0 && bayCjkAll.length === 0,
+          summary: `srcLen=${srcText.length}, studioLen=${studioText.length}, bayLen=${bayText.length}, srcCjkCount=${srcCjkAll.length}, studioCjkCount=${studioCjkAll.length}, bayCjkCount=${bayCjkAll.length}, srcCjkSample=[${srcCjk.join('|')}], studioCjkSample=[${studioCjk.join('|')}], bayCjkSample=[${bayCjk.join('|')}]`,
         },
       }
     })
@@ -841,7 +849,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         return {
           oracle: {
             ok: sliderSane && !mobileOverflow.overflow && lowContrast.length === 0,
-            summary: `peakCashCapCentsSlider(max=${sliderMeta.max},val=${sliderMeta.value},step=${sliderMeta.step},sane=${sliderSane}), mobileOverflow=${mobileOverflow.scrollWidth}/${mobileOverflow.clientWidth}, darkLowContrast=${lowContrast.length}`,
+            summary: `peakCashCapCentsSlider(max=${sliderMeta.max},val=${sliderMeta.value},step=${sliderMeta.step},sane=${sliderSane}), mobileOverflow=${mobileOverflow.scrollWidth}/${mobileOverflow.clientWidth}, darkLowContrast=${lowContrast.length}${lowContrast.length > 0 ? `, lowContrastItems=${JSON.stringify(lowContrast.slice(0, 4))}` : ''}`,
           },
         }
       })
@@ -1431,13 +1439,16 @@ async function runEnEmptyCheck(profile: ReusableProfile, outBase: string): Promi
       await session!.navigate(session!.url)
       await session!.waitForReady()
       await session!.waitForSelector('[data-testid="v8-day0-coldstart"]')
+      const day0Text = await session!.evaluate<string>('document.querySelector(\'[data-testid="v8-day0-coldstart"]\')?.innerText ?? ""')
       const msgText = await session!.evaluate<string>('document.querySelector(\'.dbt-v8-day0-msg\')?.innerText ?? ""')
       const hasCjk = /[\u4e00-\u9fff]/.test(msgText)
+      const sanitizedDay0 = day0Text.replace(/生意管家\/|原始资料\//g, '')
+      const chromeCjk = (sanitizedDay0.match(/[\u4e00-\u9fff]+/g) ?? []).slice(0, 6)
       return {
         screenshotName: '01-en-day0-empty.png',
         oracle: {
-          ok: !hasCjk,
-          summary: `day0MsgHasCjk=${hasCjk}, msg="${msgText.slice(0, 80)}"`,
+          ok: day0Text.trim().length > 20 && msgText.trim().length > 0 && !hasCjk && chromeCjk.length === 0,
+          summary: `day0Len=${day0Text.trim().length}, msgLen=${msgText.trim().length}, day0MsgHasCjk=${hasCjk}, day0ChromeCjk=[${chromeCjk.join('|')}], msg="${msgText.slice(0, 80)}"`,
         },
       }
     })

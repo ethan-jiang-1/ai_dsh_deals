@@ -5,6 +5,7 @@
  * `/deal` command descriptor. Strictly hidden in `shared` profiles and
  * non-`deals` sessions. Zero external dependencies, zero explicit `any`.
  */
+import { isEnglishTranslator } from './handoff-prompts.ts'
 
 interface DealBlueprintSummaryLike {
   readonly id?: string
@@ -20,6 +21,8 @@ interface DealWorkflowSummaryLike {
   readonly id?: string
   readonly title?: string
   readonly summary?: string
+  readonly titleEn?: string
+  readonly summaryEn?: string
 }
 
 interface DealSnapshotStoreLike {
@@ -98,11 +101,6 @@ const FALLBACK_ARCHETYPES: readonly DealBlueprintSummaryLike[] = [
   { id: 'general-fallback', code: '06B', nameZh: '通用兜底', nameEn: 'General fallback', summaryZh: '补齐依据前保守判断', summaryEn: 'Conservative fallback' },
 ]
 
-function isEnglishLocale(t: (key: string) => string): boolean {
-  const sample = t('dealCommand.groupArchetypes')
-  return !/[\u4e00-\u9fff]/.test(sample)
-}
-
 function isDealsSession(
   ctx: CommandUiHostContextLike,
   store: DealSnapshotStoreLike,
@@ -137,7 +135,7 @@ export function registerDealCommandUi(
         }),
         options: async (_session, signal) => {
           if (signal?.aborted) return []
-          const en = isEnglishLocale(t)
+          const en = isEnglishTranslator(t)
           const archData = store.getSnapshot().snapshot?.archetypes
           const blueprints = Array.isArray(archData?.blueprints) && archData.blueprints.length > 0
             ? archData.blueprints
@@ -163,10 +161,24 @@ export function registerDealCommandUi(
 
           for (const wf of workflows) {
             if (!wf.id) continue
+            let label = wf.title || wf.id
+            let detail = wf.summary || ''
+            if (en) {
+              const labelKey = `dealCommand.workflows.${wf.id}.label`
+              const detailKey = `dealCommand.workflows.${wf.id}.detail`
+              const locLabel = t(labelKey)
+              const locDetail = t(detailKey)
+              label = locLabel && locLabel !== labelKey
+                ? locLabel
+                : (wf.titleEn || wf.title || wf.id)
+              detail = locDetail && locDetail !== detailKey
+                ? locDetail
+                : (wf.summaryEn || wf.summary || '')
+            }
             out.push({
               id: `wf:${wf.id}`,
-              label: wf.title || wf.id,
-              ...(wf.summary ? { detail: wf.summary } : {}),
+              label,
+              ...(detail ? { detail } : {}),
               group: wfGroup,
             })
           }

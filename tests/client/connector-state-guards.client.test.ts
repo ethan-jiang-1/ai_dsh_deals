@@ -540,8 +540,119 @@ test('BUG-407: a DSH failed server keeps its error text and is shown as failed, 
   }, env.store)
   const html = renderToStaticMarkup(React.createElement(Bay, { t: (k: string) => k, state: env.store.getSnapshot(), snapshot: null }))
   assert.match(html, /spawn ENOENT \/bad/)
-  assert.match(html, /bayBundleFailed/)
-  assert.equal(html.includes('bayDisableBtn'), false, 'a failed server must not be labelled disabled')
+  assert.match(html, /<span>bayBundleFailed<\/span>/)
+  assert.equal(html.includes('<span>bayBundleDisabled</span>'), false, 'a failed server badge must not be labelled disabled')
+  assert.equal(html.includes('<span>bayDisableBtn</span>'), false, 'a failed server badge must not reuse bayDisableBtn')
+})
+
+test('BUG-446: CustomMcpItem keeps configured enabled separate from runtime phase so failed/connecting inherited servers can be disabled', async () => {
+  const servers = [
+    { id: 's1', name: 'broken_srv', state: 'failed', error: 'ECONNREFUSED', enabled: true, inherited: true, raw: { transport: 'streamable-http', url: 'https://x.local/mcp' } },
+    { id: 's2', name: 'pending_srv', state: 'connecting', enabled: true, inherited: true, raw: { transport: 'streamable-http', url: 'https://y.local/mcp' } },
+    { id: 's3', name: 'paused_srv', state: 'disconnected', enabled: false, inherited: false, raw: { transport: 'streamable-http', url: 'https://z.local/mcp' } },
+    { id: 's4', name: 'ok_srv', state: 'connected', enabled: true, inherited: false, raw: { transport: 'streamable-http', url: 'https://w.local/mcp' } },
+  ]
+  const toggleCalls: Array<{ id: string; enabled: boolean; rev: string }> = []
+  const env = makeEnv({
+    pluginManager: { async listBundles() { return { ok: true, value: [] } } },
+    connectors: {
+      watchServers: dynamicWatch(() => servers),
+      async setServerEnabled(id: string, enabled: boolean, rev: string) {
+        toggleCalls.push({ id, enabled, rev })
+        return { ok: true, value: undefined }
+      },
+    },
+  })
+  env.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone', snapshot: null })
+  await env.store.syncRemoteRuntime()
+
+  const byName = new Map(env.store.getSnapshot().custom.map((c: any) => [c.serverName, c]))
+  assert.equal(byName.get('broken_srv')?.enabled, true)
+  assert.equal(byName.get('broken_srv')?.phase, 'failed')
+  assert.equal(byName.get('broken_srv')?.enabledForTurn, false)
+  assert.equal(byName.get('pending_srv')?.enabled, true)
+  assert.equal(byName.get('pending_srv')?.phase, 'connecting')
+  assert.equal(byName.get('pending_srv')?.enabledForTurn, false)
+  assert.equal(byName.get('paused_srv')?.enabled, false)
+  assert.equal(byName.get('paused_srv')?.phase, 'disconnected')
+  assert.equal(byName.get('paused_srv')?.enabledForTurn, false)
+  assert.equal(byName.get('ok_srv')?.enabled, true)
+  assert.equal(byName.get('ok_srv')?.phase, 'connected')
+  assert.equal(byName.get('ok_srv')?.enabledForTurn, true)
+
+  const { createConfigBayView } = await import('../../packages/dsh-deals-butler/src/client/config-bay-view.ts')
+  const { createRequire } = await import('node:module')
+  const React = createRequire(import.meta.url)('react')
+  const { renderToStaticMarkup } = createRequire(import.meta.url)('react-dom/server')
+  env.store.openConfigBay('it')
+  env.store.setConfigTab('systems')
+
+  const liveCalls: Array<[string, boolean]> = []
+  const spyStore = {
+    ...env.store,
+    setCustomMcpEnabledLive(id: string, enabled: boolean) {
+      liveCalls.push([id, enabled])
+      return env.store.setCustomMcpEnabledLive(id, enabled)
+    },
+  }
+  const reactStub = {
+    ...React,
+    useState: (init: any) => [typeof init === 'function' ? init() : init, () => {}],
+  }
+  const BayTree = createConfigBayView(reactStub, {
+    h: React.createElement,
+    Badge: (p: any) => React.createElement('span', { className: `badge-${p.tone}` }, p.children),
+  }, spyStore)
+
+  const tree: any = BayTree({ t: (k: string) => k, state: env.store.getSnapshot(), snapshot: null })
+  const findByTestId = (node: any, testid: string): any => {
+    if (!node || typeof node !== 'object') return null
+    if (Array.isArray(node)) {
+      for (const n of node) { const r = findByTestId(n, testid); if (r) return r }
+      return null
+    }
+    if (node.props?.['data-testid'] === testid) return node
+    return findByTestId(node.props?.children, testid)
+  }
+
+  const brokenBtn = findByTestId(tree, 'mcp-toggle-broken_srv')
+  assert.ok(brokenBtn)
+  assert.equal(brokenBtn.props.children, 'bayDisableBtn')
+  brokenBtn.props.onClick()
+  assert.equal(findByTestId(tree, 'mcp-remove-broken_srv'), null, 'inherited server stays non-removable')
+
+  const pendingBtn = findByTestId(tree, 'mcp-toggle-pending_srv')
+  assert.ok(pendingBtn)
+  assert.equal(pendingBtn.props.children, 'bayDisableBtn')
+  pendingBtn.props.onClick()
+
+  const pausedBtn = findByTestId(tree, 'mcp-toggle-paused_srv')
+  assert.ok(pausedBtn)
+  assert.equal(pausedBtn.props.children, 'bayEnableBtn')
+  pausedBtn.props.onClick()
+
+  const okBtn = findByTestId(tree, 'mcp-toggle-ok_srv')
+  assert.ok(okBtn)
+  assert.equal(okBtn.props.children, 'bayDisableBtn')
+  okBtn.props.onClick()
+
+  assert.deepEqual(liveCalls, [
+    ['s1', false],
+    ['s2', false],
+    ['s3', true],
+    ['s4', false],
+  ])
+
+  const Bay = createConfigBayView(React, {
+    h: React.createElement,
+    Badge: (p: any) => React.createElement('span', { className: `badge-${p.tone}` }, p.children),
+  }, spyStore)
+  const html = renderToStaticMarkup(React.createElement(Bay, { t: (k: string) => k, state: env.store.getSnapshot(), snapshot: null }))
+  assert.match(html, /<span class="badge-danger">bayBundleFailed<\/span>/)
+  assert.match(html, /<span class="badge-warn">bayBundleConnecting<\/span>/)
+  assert.match(html, /<span class="badge-neutral">bayBundleDisabled<\/span>/)
+  assert.match(html, /<span class="badge-success">bayBundleEnabled<\/span>/)
+  assert.equal(html.includes('>bayDisableBtn</span>'), false, 'status badge must never reuse bayDisableBtn')
 })
 
 test('BUG-408: two concurrent official toggles serialize and the second reads the new phase', async () => {

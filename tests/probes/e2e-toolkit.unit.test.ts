@@ -8,8 +8,10 @@ import { freezeFixtureToBundle, materializeFixture, restoreFixtureFromBundle } f
 import { E2eRecorder, validateE2eReceipt } from '../../probes/e2e/recorder.ts'
 import {
   buildLocaleOverlayYaml,
+  compositeRgbaLayers,
   extractStallLogEntries,
   summarizeCordisTree,
+  wcagContrastRatio,
 } from '../../probes/e2e/session.ts'
 import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
 
@@ -249,4 +251,18 @@ test('locale overlay YAML and Inspector Cordis/stall telemetry helpers parse cle
   assert.equal(stalls.length, 1)
   assert.equal(stalls[0]!.includes('SECRET123'), false)
   assert.match(stalls[0]!, /stall/i)
+})
+
+test('auditContrast RGBA compositing accurately resolves translucent dark-mode button layers', () => {
+  const composited = compositeRgbaLayers([
+    [255, 255, 255, 0.12],
+    [15, 23, 42, 1],
+  ])
+  assert.deepEqual(composited, [44, 51, 68])
+  assert.ok(wcagContrastRatio([248, 250, 252, 1], composited) > 10)
+  // Genuinely low contrast combinations must still fail WCAG 4.5:1.
+  assert.ok(wcagContrastRatio([100, 116, 139, 1], [30, 41, 59]) < 4.5)
+  // Semi-transparent foreground is composited over background.
+  const semiFgRatio = wcagContrastRatio([248, 250, 252, 0.3], [15, 23, 42])
+  assert.ok(semiFgRatio < 4.5)
 })

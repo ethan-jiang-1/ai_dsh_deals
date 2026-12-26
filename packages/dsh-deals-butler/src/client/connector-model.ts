@@ -32,6 +32,7 @@ import type {
   LedgerSourceKind,
   LedgerSourceSummary,
 } from './cockpit-seams.ts'
+import { isEnglishTranslator } from './handoff-prompts.ts'
 
 export const BOSS_BANNED_JARGON: readonly string[] = Object.freeze([
   'MCP',
@@ -124,6 +125,7 @@ export interface CustomMcpItem {
   credentialRef?: string
   command?: string
   inherited?: boolean
+  readonly enabled: boolean
   phase: ConnectorPhase
   enabledForTurn: boolean
   /** DSH `state: 'failed'` reason; kept so the UI can show why a server did not start. */
@@ -769,7 +771,11 @@ function initialState(): ConnectorOverlayState {
   }
 }
 
-export function extractRealDryRunRows(snapshot: HostSnapshotLike | null | undefined): DryRunVerificationRow[] {
+export function extractRealDryRunRows(
+  snapshot: HostSnapshotLike | null | undefined,
+  locale: 'zh' | 'en' = 'zh',
+): DryRunVerificationRow[] {
+  const isEn = locale === 'en'
   const items: readonly SnapshotCollectionItemLike[] = Array.isArray(snapshot?.overview?.collections?.items)
     ? snapshot.overview.collections.items
     : []
@@ -779,7 +785,7 @@ export function extractRealDryRunRows(snapshot: HostSnapshotLike | null | undefi
       const cents: bigint | null = typeof rawCents === 'number' && Number.isSafeInteger(rawCents)
         ? BigInt(rawCents)
         : null
-      let formatted = '待核实'
+      let formatted = isEn ? 'Pending verification' : '待核实'
       if (cents !== null) {
         const neg = cents < 0n
         const abs = neg ? -cents : cents
@@ -790,26 +796,39 @@ export function extractRealDryRunRows(snapshot: HostSnapshotLike | null | undefi
       }
       const overdueNote = item?.overdue
         ? (typeof item?.overdueDays === 'number' && Number.isFinite(item.overdueDays)
-          ? `逾期 ${item.overdueDays} 天`
-          : '逾期（天数待核实）')
-        : '正常账期'
+          ? (isEn ? `${item.overdueDays}d overdue` : `逾期 ${item.overdueDays} 天`)
+          : (isEn ? 'Overdue (days pending)' : '逾期（天数待核实）'))
+        : (isEn ? 'On schedule' : '正常账期')
       return {
         contractId: String(item?.contractId ?? '—'),
         customer: String(item?.customer ?? '—'),
         dueDate: String(item?.dueDate ?? '—'),
         outstandingYuan: formatted,
         note: cents === null
-          ? (item?.overdue ? `${overdueNote} · 金额待核实` : '金额待核实')
+          ? (item?.overdue
+            ? (isEn ? `${overdueNote} · amount pending` : `${overdueNote} · 金额待核实`)
+            : (isEn ? 'Amount pending' : '金额待核实'))
           : overdueNote,
       }
     })
   }
   return [
-    { contractId: '—', customer: '当前未检测到回款计划行', dueDate: '—', outstandingYuan: '¥0', note: '待核实' },
+    isEn
+      ? { contractId: '—', customer: 'No receivable schedule rows detected', dueDate: '—', outstandingYuan: '—', note: 'Pending verification' }
+      : { contractId: '—', customer: '当前未检测到回款计划行', dueDate: '—', outstandingYuan: '¥0', note: '待核实' },
   ]
 }
 
-export function buildVendorReadonlyBrief(): string {
+export function buildVendorReadonlyBrief(locale: 'zh' | 'en' = 'zh'): string {
+  if (locale === 'en') {
+    return [
+      '[Business butler · 1-page read-only setup checklist for IT / finance / vendor]',
+      '1. Enable only 3 read-only queries: receivables detail, invoice list, and opportunity stage amounts.',
+      '2. Never grant write, approval, payment, delete, or outbound messaging permissions.',
+      '3. Never send passwords or API keys over chat or email; share only a credential reference name kept locally.',
+      '4. If no API is available yet, interim option: export standard spreadsheets every Friday into the local Business butler folder.',
+    ].join('\n')
+  }
   return [
     '【生意管家 · 发给 IT / 财务 / 软件商的一页只读接入清单】',
     '1. 只需开放 3 个只读查询：应收账款明细、开票记录、商机阶段金额。',
@@ -829,6 +848,7 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
       transport: 'streamable-http' as const,
       url: 'https://crm-mcp.internal.example/mcp',
       credentialRef: 'CRM_MCP_TOKEN',
+      enabled: true,
       phase: 'connected' as const,
       enabledForTurn: true,
       tools: [
@@ -1432,6 +1452,42 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
     },
     bindTranslator(t: (k: string) => string) {
       currentT = t
+      const trOr = (key: string, fallback: string) => {
+        const val = t(key)
+        return val && val !== key ? val : fallback
+      }
+      const nextWelcome = trOr('bayAiWelcome', '')
+      const nextPropTitle = trOr('bayAiProposalTitle', '')
+      const nextPropSummary = trOr('bayAiProposalSummary', '')
+      let changed = false
+      let nextAiMessages = state.aiMessages
+      if (nextWelcome) {
+        nextAiMessages = state.aiMessages.map((m) => {
+          if (m.id === 'ai-welcome' && m.text !== nextWelcome) {
+            changed = true
+            return { ...m, text: nextWelcome }
+          }
+          return m
+        })
+      }
+      let nextPendingProposal = state.pendingProposal
+      if (state.pendingProposal && state.pendingProposal.id === 'prop-yonyou-ro') {
+        const title = nextPropTitle || state.pendingProposal.title
+        const summary = nextPropSummary || state.pendingProposal.summary
+        if (title !== state.pendingProposal.title || summary !== state.pendingProposal.summary) {
+          changed = true
+          nextPendingProposal = { ...state.pendingProposal, title, summary }
+        }
+      }
+      if (changed) {
+        state = {
+          ...state,
+          aiMessages: nextAiMessages,
+          pendingProposal: nextPendingProposal,
+        }
+        emit()
+        return
+      }
       syncSeamExtensions(true)
     },
     syncWithShell() {
@@ -1538,7 +1594,9 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
               const transport = (srv?.transport ?? raw.transport) === 'stdio' ? 'stdio' : 'streamable-http'
               const url = typeof srv?.url === 'string' ? srv.url : (typeof raw.url === 'string' ? raw.url : undefined)
               const rawState = typeof srv?.state === 'string' ? srv.state.trim().toLowerCase() : ''
-              const phase: ConnectorPhase = srv?.enabled === false
+              // BUG-446: preserve configured enabled state independently from runtime phase.
+              const configuredEnabled = srv?.enabled !== false
+              const phase: ConnectorPhase = !configuredEnabled
                 ? 'disconnected'
                 : rawState === 'failed'
                   ? 'failed'
@@ -1562,6 +1620,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
                 transport,
                 ...(url ? { url } : {}),
                 inherited: Boolean(srv?.inherited),
+                enabled: configuredEnabled,
                 phase,
                 // BUG-415: a disconnected/failed server cannot stay enabled via a stale override.
                 enabledForTurn: isConnected
@@ -1934,6 +1993,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         url: parsedUrl.toString(),
         ...(credRef ? { credentialRef: credRef } : {}),
         inherited: false,
+        enabled: true,
         phase: 'connected',
         enabledForTurn: true,
         tools: [{ name: 'query_records', description: 'Read-only query' }],
@@ -1983,7 +2043,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       state = {
         ...state,
         custom: state.custom.map((item) => (item.id === id
-          ? { ...item, phase: enabled ? 'connected' : 'disconnected', enabledForTurn: enabled }
+          ? { ...item, enabled, phase: enabled ? 'connected' : 'disconnected', enabledForTurn: enabled }
           : item)),
       }
       emit()
@@ -2218,8 +2278,11 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
     submitAiPrompt(raw: string): { blocked: boolean; reason?: string } {
       const text = String(raw ?? '').trim()
       if (text === '') return { blocked: false }
+      const isEn = isEnglishTranslator(currentT)
       if (detectPlaintextSecret(text)) {
-        const reason = '已在本地拦下疑似明文密钥，零字节发往模型。请仅填写安全凭据引用名（例如 FIN_MCP_TOKEN）。'
+        const reason = isEn
+          ? 'Blocked a possible plaintext secret locally (0 bytes sent to the model). Enter only a credential reference name (e.g. FIN_MCP_TOKEN).'
+          : '已在本地拦下疑似明文密钥，零字节发往模型。请仅填写安全凭据引用名（例如 FIN_MCP_TOKEN）。'
         state = { ...state, aiSecretError: reason }
         emit()
         return { blocked: true, reason }
@@ -2233,7 +2296,9 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       const replyMsg: AiConciergeMessage = {
         id: `a-${Date.now() + 1}`,
         role: 'assistant',
-        text: '已收到需求。我已按只读边界为你核对并准备下方方案卡（未读取任何群聊/邮件），请核对无误后点击「确认生效」。',
+        text: isEn
+          ? 'Request received. I prepared the read-only proposal card below without reading any chats or emails. Review it and click "Confirm & apply" to activate.'
+          : '已收到需求。我已按只读边界为你核对并准备下方方案卡（未读取任何群聊/邮件），请核对无误后点击「确认生效」。',
         ts: '09:45',
       }
       state = { ...state, aiSecretError: null, aiMessages: [...state.aiMessages, userMsg, replyMsg] }
@@ -2243,13 +2308,16 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
     confirmPendingProposal() {
       const prop = state.pendingProposal
       if (!prop || prop.status === 'applied') return
+      const isEn = isEnglishTranslator(currentT)
+      const displayName = isEn ? 'Yonyou Finance (read-only)' : '用友财务（只读）'
       const newItem: CustomMcpItem = {
         id: `custom-${prop.serverName}`,
         serverName: prop.serverName,
-        displayName: '用友财务（只读）',
+        displayName,
         transport: prop.transport,
         url: prop.endpoint,
         credentialRef: prop.credentialRef,
+        enabled: true,
         phase: 'connected',
         enabledForTurn: true,
         tools: [
@@ -2257,10 +2325,10 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           ...prop.blockedWriteTools.map((name) => ({ name, description: 'Blocked write operation' })),
         ],
       }
-      const rows = extractRealDryRunRows(fusionStore?.getSnapshot?.()?.snapshot)
+      const rows = extractRealDryRunRows(fusionStore?.getSnapshot?.()?.snapshot, isEn ? 'en' : 'zh')
       const undoEntry: UndoStackEntry = {
         id: `undo-${Date.now()}`,
-        label: `接入 ${newItem.displayName}`,
+        label: isEn ? `Connected ${displayName}` : `接入 ${newItem.displayName}`,
         serverName: prop.serverName,
         at: '09:46',
       }
@@ -2319,6 +2387,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         transport: 'streamable-http',
         url: input.url.trim(),
         ...(input.credentialRef?.trim() ? { credentialRef: input.credentialRef.trim() } : {}),
+        enabled: true,
         phase: 'connected',
         enabledForTurn: true,
         tools: [{ name: 'query_records', description: 'Read-only query' }],

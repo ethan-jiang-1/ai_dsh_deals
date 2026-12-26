@@ -14,6 +14,7 @@ import {
   buildRealConflict,
   buildVendorReadonlyBrief,
 } from './connector-model.ts'
+import { isEnglishTranslator } from './handoff-prompts.ts'
 
 export function createConfigBayView(React: any, ui: any, connectorStore: any) {
   const { h, Badge } = ui
@@ -26,6 +27,18 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
     const [copiedBrief, setCopiedBrief] = useState(false)
 
     const t = typeof props?.t === 'function' ? props.t : (k: string) => k
+    const trOr = (key: string, fallback: string) => {
+      const val = t(key)
+      return val && val !== key ? val : fallback
+    }
+    const isEn = isEnglishTranslator(t)
+    const formatUndoLabel = (entry: { readonly serverName?: string; readonly label?: string }) => {
+      if (entry?.serverName === 'yonyou_fin') {
+        if (isEn && entry?.label === '接入 用友财务（只读）') return 'Connected Yonyou Finance (read-only)'
+        if (!isEn && entry?.label === 'Connected Yonyou Finance (read-only)') return '接入 用友财务（只读）'
+      }
+      return entry?.label ?? ''
+    }
     const state = props.state
     const snapshot = props.snapshot
     const inline = Boolean(props?.inline)
@@ -38,7 +51,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
     const dryRun = connectorStore.getMappingDryRun()
     const conflict = buildRealConflict(snapshot, state.conflictPreference)
     const fw = buildFirewallEvaluation(state)
-    const vendorBrief = buildVendorReadonlyBrief()
+    const vendorBrief = buildVendorReadonlyBrief(isEn ? 'en' : 'zh')
 
     const handleAiSend = () => {
       const res = connectorStore.submitAiPrompt(aiInput)
@@ -100,17 +113,22 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
               h('div', { className: 'dbt-ai-messages' },
                 state.aiMessages.map((msg: any) => h('div', { key: msg.id, className: `dbt-ai-msg is-${msg.role}` },
                   h('span', { className: 'dbt-ai-msg-role' }, msg.role === 'assistant' ? t('bayPerspectiveAi') : t('bayUserRole')),
-                  h('p', { style: { margin: '2px 0 0' } }, msg.text),
+                  h('p', { style: { margin: '2px 0 0' } }, msg.id === 'ai-welcome' ? trOr('bayAiWelcome', msg.text) : msg.text),
                 )),
               ),
               state.pendingProposal
                 ? h('div', { className: 'dbt-proposal-card', 'data-testid': 'ai-proposal-card' },
                   h('div', { className: 'dbt-proposal-head' },
-                    h('strong', null, state.pendingProposal.title),
+                    h('strong', null, state.pendingProposal.id === 'prop-yonyou-ro'
+                      ? trOr('bayAiProposalTitle', state.pendingProposal.title)
+                      : state.pendingProposal.title),
                     h(Badge, { tone: state.pendingProposal.status === 'applied' ? 'success' : 'warn' },
                       state.pendingProposal.status === 'applied' ? t('bayPropApplied') : t('bayPropPending')),
                   ),
-                  h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 8px' } }, state.pendingProposal.summary),
+                  h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 8px' } },
+                    state.pendingProposal.id === 'prop-yonyou-ro'
+                      ? trOr('bayAiProposalSummary', state.pendingProposal.summary)
+                      : state.pendingProposal.summary),
                   h('div', { className: 'dbt-proposal-tools' },
                     h('span', { className: 'dbt-detail-note' }, `${t('bayPropAllow')} ${state.pendingProposal.readOnlyTools.join(' · ')}`),
                     h('span', { className: 'dbt-danger-text', style: { fontSize: 11.5 } }, `${t('bayPropBlock')} ${state.pendingProposal.blockedWriteTools.join(' · ')}`),
@@ -146,9 +164,13 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                       )),
                       h('tbody', null, state.lastDryRunRows.map((r: any, idx: number) => h('tr', { key: `${r.contractId}-${idx}` },
                         h('td', { className: 'dbt-tabular' }, r.contractId),
-                        h('td', null, r.customer),
+                        h('td', null, isEn && r.customer === '当前未检测到回款计划行'
+                          ? 'No receivable schedule rows detected'
+                          : (!isEn && r.customer === 'No receivable schedule rows detected' ? '当前未检测到回款计划行' : r.customer)),
                         h('td', { className: 'dbt-tabular' }, r.dueDate),
-                        h('td', { className: 'dbt-tabular' }, r.outstandingYuan),
+                        h('td', { className: 'dbt-tabular' }, isEn && r.outstandingYuan === '待核实'
+                          ? 'Pending verification'
+                          : (!isEn && r.outstandingYuan === 'Pending verification' ? '待核实' : r.outstandingYuan)),
                       ))),
                     ),
                   ),
@@ -197,7 +219,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                   ? h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } }, t('bayUndoEmpty'))
                   : h('div', { style: { display: 'grid', gap: 6, marginTop: 6 } },
                     state.undoStack.map((u: any) => h('div', { key: u.id, className: 'dbt-undo-row' },
-                      h('span', null, `${u.label} · ${u.at}`),
+                      h('span', null, `${formatUndoLabel(u)} · ${u.at}`),
                       h('button', {
                         type: 'button',
                         className: 'dbt-btn',
@@ -269,7 +291,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                         : (c.bundleStatus === 'installed' ? t('bayBundleInstalled') : (c.bundleStatus === 'missing' ? t('bayBundleMissing') : c.phase))
                       return h('div', { key: c.id, className: 'dbt-it-row' },
                         h('div', null,
-                          h('strong', null, c.itLabel),
+                          h('strong', null, isEn ? trOr(c.bossNameKey, c.itLabel) : c.itLabel),
                           h('div', { className: 'dbt-detail-note' }, `${c.packageName} · ${c.trackLabel}`),
                         ),
                         h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
@@ -297,7 +319,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                         : (c.bundleStatus === 'installed' ? t('bayBundleInstalled') : (c.bundleStatus === 'missing' ? t('bayBundleMissing') : c.phase))
                       return h('div', { key: c.id, className: 'dbt-it-row' },
                         h('div', null,
-                          h('strong', null, c.itLabel),
+                          h('strong', null, isEn ? trOr(c.bossNameKey, c.itLabel) : c.itLabel),
                           h('div', { className: 'dbt-detail-note' }, `${c.packageName} · ${c.trackLabel}`),
                         ),
                         h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
@@ -321,8 +343,16 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                     : h('div', { className: 'dbt-it-list' },
                       state.custom.map((srv: any) => {
                         const pr = state.probeStates?.[srv.serverName]
-                        const isOn = srv.phase === 'connected'
+                        const isConfiguredEnabled = srv.enabled !== false
+                        const isConnected = srv.phase === 'connected'
                         const isFailed = srv.phase === 'failed'
+                        const isConnecting = srv.phase === 'connecting'
+                        const statusTone = isFailed ? 'danger' : (isConnected ? 'success' : (isConnecting ? 'warn' : 'neutral'))
+                        const statusLabel = isFailed
+                          ? t('bayBundleFailed')
+                          : (isConnecting
+                            ? t('bayBundleConnecting')
+                            : (isConnected ? t('bayBundleEnabled') : t('bayBundleDisabled')))
                         return h('div', { key: srv.id, className: 'dbt-it-row', 'data-testid': `mcp-row-${srv.serverName}` },
                           h('div', null,
                             h('strong', { className: 'dbt-tabular' }, srv.serverName),
@@ -337,7 +367,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                             ) : null,
                           ),
                           h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-                            h(Badge, { tone: isFailed ? 'danger' : (isOn ? 'success' : 'neutral') }, isFailed ? t('bayBundleFailed') : (isOn ? t('bayBundleEnabled') : t('bayDisableBtn'))),
+                            h(Badge, { tone: statusTone }, statusLabel),
                             h('button', {
                               type: 'button',
                               className: 'dbt-btn',
@@ -348,8 +378,8 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                               type: 'button',
                               className: 'dbt-btn',
                               'data-testid': `mcp-toggle-${srv.serverName}`,
-                              onClick: () => { void connectorStore.setCustomMcpEnabledLive(srv.id, !isOn) },
-                            }, isOn ? t('bayDisableBtn') : t('bayEnableBtn')),
+                              onClick: () => { void connectorStore.setCustomMcpEnabledLive(srv.id, !isConfiguredEnabled) },
+                            }, isConfiguredEnabled ? t('bayDisableBtn') : t('bayEnableBtn')),
                             !srv.inherited ? h('button', {
                               type: 'button',
                               className: 'dbt-btn',
