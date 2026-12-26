@@ -88,3 +88,37 @@ test('BUG-262: duplicate 合同ID rows are deduplicated, flagged in unknowns, an
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('BUG-428: overview rejects negative receivable amounts with partial=true and unknowns while keeping zero and positive rows', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug428-overview-'))
+  try {
+    mkdirSync(join(root, '销售'), { recursive: true })
+    writeFileSync(join(root, '销售/目标.csv'), '季度,目标金额\n2026Q4,1000000\n')
+    writeFileSync(join(root, '销售/合同.csv'), [
+      '合同ID,客户,合同名称,签约日,合同金额',
+      'C-NEG-REC,甲,负已收,2026-11-01,1000000',
+      'C-NEG-DUE,乙,负应收,2026-11-01,1000000',
+      'C-ZERO,丙,零元,2026-11-01,1000000',
+      'C-OK,丁,正常,2026-11-01,1000000',
+    ].join('\n'))
+    writeFileSync(join(root, '销售/回款计划.csv'), [
+      '合同ID,应回款日,应回款金额,已回款金额',
+      'C-NEG-REC,2026-12-01,500000,-200000',
+      'C-NEG-DUE,2026-12-10,-100000,0',
+      'C-ZERO,2026-12-15,0,0',
+      'C-OK,2026-12-15,300000,100000',
+    ].join('\n'))
+    writeFileSync(join(root, '销售/商机表.csv'), '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注\n')
+    const result = await runOverview(root, { asOf: AS_OF, quarter: '2026Q4' })
+    assert.equal(result.collections.available, true)
+    assert.equal(result.collections.partial, true)
+    assert.equal(result.collections.dueCents, 30_000_000)
+    assert.equal(result.collections.receivedCents, 10_000_000)
+    assert.equal(result.collections.outstandingCents, 20_000_000)
+    assert.equal(result.collections.items.length, 2, 'zero and positive milestones remain valid; negative rows excluded')
+    assert.ok(result.unknowns.some((u: any) => u.item === '回款计划' && /负/.test(u.reason) && /C-NEG-REC/.test(u.reason)))
+    assert.ok(result.unknowns.some((u: any) => u.item === '回款计划' && /负/.test(u.reason) && /C-NEG-DUE/.test(u.reason)))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

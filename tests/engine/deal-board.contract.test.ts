@@ -257,9 +257,16 @@ test('dealBoard adversarial guards: secondary/won/errored quotes preserved, orph
     ].join('\n'), 'utf8')
 
     const snap = await buildHomeSnapshot(dir, { asOf: '2026-12-18', demo: false })
-    const quoteIds = new Set(snap.dealBoard.deals.map((d: { quoteId: string | null }) => d.quoteId).filter(Boolean))
-    assert.equal(quoteIds.has('BJ-2026-1201'), true, 'primary quote must be present')
-    assert.equal(quoteIds.has('BJ-2026-1202'), true, 'secondary quote for same opp must NOT be silently dropped')
+    const opp1101 = snap.dealBoard.deals.find((d: { id: string }) => d.id === 'OPP-1101')
+    assert.ok(opp1101)
+    assert.equal(opp1101.quoteId, 'BJ-2026-1201', 'primary quote must be present')
+    assert.deepEqual(opp1101.alternateQuoteIds, ['BJ-2026-1202'], 'secondary quote for same opp must be preserved on alternateQuoteIds')
+    assert.equal(snap.dealBoard.deals.some((d: { id: string }) => d.id === 'BJ-2026-1202'), false, 'secondary quote must NOT emit duplicate negotiating deal (BUG-429)')
+    assert.equal(
+      opp1101.evidences.some((e: { file: string; excerpt: string }) => e.file.includes('报价单.csv') && e.excerpt.includes('BJ-2026-1202')),
+      true,
+      'secondary quote evidence must remain attached to OPP-1101',
+    )
 
     const ghostWarned = snap.dealBoard.unknowns.some((u: { source?: string; reason?: string }) =>
       String(u.source ?? '').includes('HT-GHOST') || String(u.reason ?? '').includes('HT-GHOST'))
@@ -277,9 +284,9 @@ test('dealBoard adversarial guards: secondary/won/errored quotes preserved, orph
       'filename carrying explicit contract ID HT-2026-039 must map to contract even when customer name matches open opp',
     )
     const negotiatingCardSum = snap.dealBoard.deals
-      .filter((d: { stage: string; id: string }) => d.stage === 'negotiating' && d.id !== 'BJ-2026-1202')
+      .filter((d: { stage: string }) => d.stage === 'negotiating')
       .reduce((acc: bigint, d: { amountCents: number | null }) => acc + BigInt(d.amountCents ?? 0), 0n)
-    assert.equal(Number(negotiatingCardSum) + 910_000_000, snap.dealBoard.cashSummary.negotiatingTotalCents)
+    assert.equal(Number(negotiatingCardSum), snap.dealBoard.cashSummary.negotiatingTotalCents)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -34,7 +34,7 @@
       "packages/dsh-deals-butler/src/engine/home.ts": 34,
       "packages/dsh-deals-butler/src/engine/l1.ts": 34,
       "packages/dsh-deals-butler/src/engine/money.ts": 3,
-      "packages/dsh-deals-butler/src/engine/overview.ts": 48,
+      "packages/dsh-deals-butler/src/engine/overview.ts": 42,
       "packages/dsh-deals-butler/src/engine/quote.ts": 34,
       "packages/dsh-deals-butler/src/engine/records.ts": 7,
       "packages/dsh-deals-butler/src/engine/remote-cache.ts": 8,

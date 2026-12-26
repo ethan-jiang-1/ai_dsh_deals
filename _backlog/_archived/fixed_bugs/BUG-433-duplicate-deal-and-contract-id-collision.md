@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-26
 source: contract
@@ -7,7 +7,9 @@ source: contract
 
 # BUG-433：重复合同 ID 静默丢行无 unknowns 且跨表或历史表重复 deal.id 导致 key 冲突与抽屉错开
 
-> 严重级别：P2｜发现：2026-12-26｜状态：排查中
+> 严重级别：P2｜发现：2026-12-26｜状态：已修
+
+去向：none — 恢复重复 ID 告警与全局唯一实体键合同（增量暴露 `sourceId`），随 Wave 2 同步至 `DATA-CONTRACT.md`。
 
 ## 抓法
 
@@ -24,7 +26,7 @@ source: contract
 - 表面 / 边界：数据合同/引擎 + client 面板 / ② 行为
 - DSH 不变量：fail-loud
 - 触及面：none
-- 授权：待分诊（本次只报不修）
+- 授权：用户 2026-12-26 /goal 授权（Wave 1 W1-A，放行增量字段 `sourceId`）
 
 ## 复现
 
@@ -43,7 +45,41 @@ source: contract
 
 同机制第 1 次｜mistakeClass: deal-id-collision-silent-drop｜处置：建议类修（重复合同 ID 与重复历史 ID 必须写入 `unknowns`；`DealBoardItem` 分离业务 `sourceId` 与全局唯一 `key`/`id`）。
 
+## 修法
+
+在 `deal-board.ts` 对空/重复合同 ID 和重复历史 ID 记录含行号 `unknowns`；在排序及构造 `urgentFocus`/`cashTimeline` 前运行 `disambiguateDealIds()`（唯一原 ID 保留，碰撞行加实体前缀与行号，原值存 `sourceId`），并重写 `cashTimeline[].contractId/contractIds`。
+
 ## 修复判据
 
 1. 重复 `合同ID` 与重复历史 `项目ID` 均写入 `unknowns` 并保留可诊断行号；
 2. 跨表同名 ID 不产生重复 React `key`，点击各自卡片能准确打开各自抽屉。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W1-A/2026-12-26/Round 2（已修 `cashTimeline[].contractId/contractIds` 重写为消歧 `deal.id`，0 P0/P1 残留）
+
+- 变更：`deal-board.ts` 对空/重复合同 ID 及重复历史 ID 写入含行号 `unknowns`；在排序及生成 `urgentFocus`/`cashTimeline` 前运行 `disambiguateDealIds()`（唯一原 ID 保持不变，跨表/同表碰撞加实体前缀与行号，原始值存 `sourceId`），并同步重写 `cashTimeline[].contractId` 与 `contractIds`。
+- 未验证边界：前端展示 `deal.sourceId ?? deal.id` 将在 Wave 2 `W2-A` 完成。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/deal-board.ts",
+    "tests/engine/deal-board-invariants.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/engine/deal-board.contract.test.ts tests/engine/deal-board-invariants.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-433: deal IDs must be globally unique: SHARED-1, SHARED-1, HT-DUP, HJ-1, HJ-1 (3 !== 5)"
+  },
+  "green": {
+    "command": "node --test tests/engine/deal-board.contract.test.ts tests/engine/deal-board-invariants.contract.test.ts tests/engine/overview.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/deal-board-invariants.contract.test.ts"
+  },
+  "mistakeClass": "deal-id-collision-silent-drop",
+  "leverageLayer": "L1"
+}
+```

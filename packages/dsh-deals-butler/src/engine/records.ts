@@ -2,6 +2,62 @@ import { parseIsoDate } from './dates.ts'
 import { parseMoneyToCents } from './money.ts'
 import { parseBoolean } from './values.ts'
 
+export const MISSING_EXPECTED_CLOSE_ERROR = '预计签约日不是有效的 YYYY-MM-DD 日期'
+
+export type ReceivableRejectionReason = 'invalid-date' | 'invalid-amount' | 'negative-amount'
+
+export type ReceivableParseResult =
+  | {
+    readonly ok: true
+    readonly contractId: string
+    readonly dueDate: string
+    readonly dueMs: number
+    readonly dueBig: bigint
+    readonly recBig: bigint
+    readonly outBig: bigint
+    readonly overpaidBig: bigint
+  }
+  | {
+    readonly ok: false
+    readonly reason: ReceivableRejectionReason
+    readonly contractId: string
+    readonly dueDate: string
+    readonly detail: string
+  }
+
+/**
+ * Validate and parse one 回款计划 row using exact BigInt cents.
+ * Rejects unparseable dates/amounts and negative due/received amounts; zero is valid.
+ * Overpayments clamp `outBig` to `0n` and surface `overpaidBig > 0n` for the caller to warn.
+ */
+export function parseReceivableRecord(record: { readonly rowNumber: number; readonly fields: Record<string, string> }): ReceivableParseResult {
+  const contractId = typeof record.fields.contractId === 'string' ? record.fields.contractId.trim() : ''
+  const dueDate = typeof record.fields.dueDate === 'string' ? record.fields.dueDate.trim() : ''
+  const dueMs = parseIsoDate(dueDate)
+  const dueRes = parseMoneyToCents(record.fields.dueAmount)
+  const recRes = parseMoneyToCents(record.fields.receivedAmount)
+  if (dueMs === null) {
+    return { ok: false, reason: 'invalid-date', contractId, dueDate, detail: '应回款日无法解析' }
+  }
+  if (!dueRes.ok || !recRes.ok || dueRes.value === undefined || recRes.value === undefined) {
+    return { ok: false, reason: 'invalid-amount', contractId, dueDate, detail: '应回款或已回款金额无法解析' }
+  }
+  const dueBig = typeof dueRes.value === 'bigint' ? dueRes.value : BigInt(dueRes.value)
+  const recBig = typeof recRes.value === 'bigint' ? recRes.value : BigInt(recRes.value)
+  if (dueBig < 0n || recBig < 0n) {
+    const detail = dueBig < 0n && recBig < 0n
+      ? '应回款与已回款金额为负'
+      : dueBig < 0n
+        ? '应回款金额为负'
+        : '已回款金额为负'
+    return { ok: false, reason: 'negative-amount', contractId, dueDate, detail }
+  }
+  const diffBig = dueBig - recBig
+  const outBig = diffBig > 0n ? diffBig : 0n
+  const overpaidBig = diffBig < 0n ? -diffBig : 0n
+  return { ok: true, contractId, dueDate, dueMs, dueBig, recBig, outBig, overpaidBig }
+}
+
 /**
  * Parse one 商机表 row. Missing business values are represented as null plus an
  * error string; the caller decides whether that blocks a conclusion.
@@ -21,7 +77,7 @@ export function parseOpportunityRecord(record: any, rules: any) {
     : undefined
   if (fields.stage !== '' && probability === undefined) errors.push(`阶段不在规则中：${fields.stage}`)
   const expectedMs = parseIsoDate(fields.expectedClose)
-  if (expectedMs === null) errors.push('预计签约日不是有效的 YYYY-MM-DD 日期')
+  if (expectedMs === null) errors.push(MISSING_EXPECTED_CLOSE_ERROR)
   return {
     record,
     id: fields.id,

@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-26
 source: e2e
@@ -7,7 +7,9 @@ source: e2e
 
 # BUG-430：未来季度签约合同被 deal-board.ts 静默漏出 quarterSignedCents 与 priorActiveContractsCents
 
-> 严重级别：P1｜发现：2026-12-26｜状态：排查中
+> 严重级别：P1｜发现：2026-12-26｜状态：已修
+
+去向：none — 用户 2026-12-26 /goal 授权增量补齐 `cashSummary.futureSignedContractsCents`，同步至 `DATA-CONTRACT.md`（Wave 2 收口统一更新）。
 
 ## 抓法
 
@@ -23,7 +25,7 @@ US-V8-08 真实页面 E2E（adversarial-accounting-invariants 步骤）复现
 - 表面 / 边界：数据合同/引擎 / ② 行为与真实页面 `US-V8-08`
 - DSH 不变量：fail-loud
 - 触及面：none
-- 授权：待分诊（本次只报不修）
+- 授权：用户 2026-12-26 /goal 授权（Wave 1 W1-A，放行增量字段 `futureSignedContractsCents`）
 
 ## 复现
 
@@ -39,7 +41,41 @@ US-V8-08 真实页面 E2E（adversarial-accounting-invariants 步骤）复现
 
 同机制第 1 次｜mistakeClass: cross-quarter-contract-conservation-gap｜处置：建议类修（增设 `futureSignedContractsCents` 桶或将未来签约日明确列入 `unknowns` 并单测锁死 `quarter + prior + future === activeTotal` 守恒）。
 
+## 修法
+
+在 `deal-board.ts` 的 `DealBoardCashSummary` 新增 `futureSignedContractsCents`，将 `signedMs >= quarterInfo.endMs` 合同归入未来桶并写入 `unknowns`，锁死 `quarter + prior + future === activeTotal`。
+
 ## 修复判据
 
 1. `v8-adversarial-edge` 夹具下 `activeContractTotalCents === quarterSignedCents + priorActiveContractsCents + futureSignedContractsCents`（或剔除未来签约日并写入 `unknowns`）；
 2. 前台展示不再无声丢失未来签约金额。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W1-A/2026-12-26/Round 2（已覆盖 `[startMs, endMs)` / `< startMs` / `>= endMs` 精确三分与溢出隔离，0 P0/P1 残留）
+
+- 变更：`deal-board.ts` 新增 `cashSummary.futureSignedContractsCents`（采用 `signedMs >= quarterInfo.endMs` 对齐 `dates.ts` 左闭右开区间），为未来签约日写入 `unknowns`，保证 `quarter + prior + future === activeTotal` 守恒。
+- 未验证边界：真实浏览器 `US-V8-08` 将在 Wave 2 收口统一实跑。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/deal-board.ts",
+    "tests/engine/deal-board-invariants.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/engine/deal-board.contract.test.ts tests/engine/deal-board-invariants.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-430: futureSignedContractsCents actual: undefined, expected: 550000000"
+  },
+  "green": {
+    "command": "node --test tests/engine/deal-board.contract.test.ts tests/engine/deal-board-invariants.contract.test.ts tests/engine/overview.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/deal-board-invariants.contract.test.ts"
+  },
+  "mistakeClass": "cross-quarter-contract-conservation-gap",
+  "leverageLayer": "L1"
+}
+```

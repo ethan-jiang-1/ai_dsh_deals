@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-26
 source: contract
@@ -7,7 +7,9 @@ source: contract
 
 # BUG-432：单笔回款超付被静默钳零 outstandingCents 而未写入 unknowns
 
-> 严重级别：P2｜发现：2026-12-26｜状态：排查中
+> 严重级别：P2｜发现：2026-12-26｜状态：已修
+
+去向：none — 恢复 fail-loud 钳零同时告警合同，无新增持久取舍。
 
 ## 抓法
 
@@ -23,7 +25,7 @@ source: contract
 - 表面 / 边界：数据合同/引擎 / ② 行为
 - DSH 不变量：fail-loud
 - 触及面：none
-- 授权：待分诊（本次只报不修）
+- 授权：用户 2026-12-26 /goal 授权（Wave 1 W1-A）
 
 ## 复现
 
@@ -39,7 +41,42 @@ source: contract
 
 同机制第 1 次｜mistakeClass: overpayment-silent-clamp｜处置：建议类修（凡对财务差额做钳零兜底处统一同时记录 `unknowns`，与超排期钳零规则保持同源对称）。
 
+## 修法
+
+在 `records.ts` 的 `parseReceivableRecord` 返回精确 `overpaidBig`；`deal-board.ts` 保留 `outstandingCents = 0` 防负待收，并在 `overpaidBig > 0n` 时写入含合同号、到期日与差额的 `unknowns` 告警。
+
 ## 修复判据
 
 1. 单笔回款 `receivedAmount > dueAmount` 时保留钳零防负待收，但必须在 `dealBoard.unknowns` 写入明确超付告警（含合同号、到期日与差额）；
 2. `receivedAmount === dueAmount` 不产生误报。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W1-A/2026-12-26/Round 2（0 P0/P1 残留）
+
+- 变更：`records.ts` 的 `parseReceivableRecord` 返回精确 `overpaidBig`；`deal-board.ts` 保留 `outstandingCents = 0` 防负待收，同时在 `overpaidBig > 0n` 时写入含合同号、到期日与差额的 `unknowns` 告警，`recBig === dueBig` 不产生误报。
+- 未验证边界：无。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/records.ts",
+    "packages/dsh-deals-butler/src/engine/deal-board.ts",
+    "tests/engine/deal-board-invariants.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/engine/deal-board.contract.test.ts tests/engine/deal-board-invariants.contract.test.ts",
+    "exit": 1,
+    "output": "BUG-432: overpayment must emit warning containing contractId, dueDate, and delta (actual: false)"
+  },
+  "green": {
+    "command": "node --test tests/engine/deal-board.contract.test.ts tests/engine/deal-board-invariants.contract.test.ts tests/engine/overview.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/deal-board-invariants.contract.test.ts"
+  },
+  "mistakeClass": "overpayment-silent-clamp",
+  "leverageLayer": "L1"
+}
+```

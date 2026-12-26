@@ -2,7 +2,7 @@ import { loadContext } from './data.ts'
 import { daysBetween, parseIsoDate, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.ts'
 import { tableEvidence, snapshotEvidence } from './evidence.ts'
 import { formatCents, mulDivRound, parseMoneyToCents } from './money.ts'
-import { dedupeById, parseOpportunityRecord } from './records.ts'
+import { dedupeById, parseOpportunityRecord, parseReceivableRecord } from './records.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
 import { compareNullableNumericDesc } from './schema-boundary.ts'
 
@@ -76,36 +76,36 @@ function parseReceivables(table: any, contractsTable: any, quarter: any, asOf: a
   let outstandingBig = 0n
   let overdueBig = 0n
   let partial = false
+  const problems: string[] = []
   const evidence = []
   const items: any[] = []
   for (const record of table.rows) {
-    const dueDate = parseIsoDate(record.fields.dueDate)
-    const dueAmount = parseMoneyToCents(record.fields.dueAmount)
-    const receivedAmount = parseMoneyToCents(record.fields.receivedAmount)
-    if (dueDate === null || !dueAmount.ok || !receivedAmount.ok) {
+    const parsed = parseReceivableRecord(record)
+    if (!parsed.ok) {
       partial = true
+      const cidLabel = parsed.contractId || '(空合同ID)'
+      problems.push(`第 ${record.rowNumber} 行合同 ${cidLabel}：${parsed.detail}`)
       continue
     }
-    if (!isInQuarter(dueDate, quarter)) continue
-    const outstanding = BigInt((dueAmount.value as any)) - BigInt((receivedAmount.value as any))
-    const positiveOutstanding = outstanding > 0n ? outstanding : 0n
-    const overdue = record.fields.dueDate < asOf && positiveOutstanding > 0n
-    dueBig += BigInt((dueAmount.value as any))
-    receivedBig += BigInt((receivedAmount.value as any))
+    if (!isInQuarter(parsed.dueMs, quarter)) continue
+    const positiveOutstanding = parsed.outBig
+    const overdue = parsed.dueDate < asOf && positiveOutstanding > 0n
+    dueBig += parsed.dueBig
+    receivedBig += parsed.recBig
     outstandingBig += positiveOutstanding
     if (overdue) overdueBig += positiveOutstanding
     const rowEvidence = tableEvidence(table, record, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] })
     evidence.push(rowEvidence)
-    const contractId = typeof record.fields.contractId === 'string' ? record.fields.contractId.trim() : ''
+    const contractId = parsed.contractId
     const customer = contractId !== '' ? (contractCustomerById.get(contractId) ?? contractId) : '未关联客户'
-    const rawOverdueDays = overdue ? daysBetween(record.fields.dueDate, asOf) : 0
+    const rawOverdueDays = overdue ? daysBetween(parsed.dueDate, asOf) : 0
     const overdueDays = rawOverdueDays === null ? null : rawOverdueDays
     items.push({
       contractId: contractId || null,
       customer,
-      dueDate: record.fields.dueDate,
-      dueCents: safeNumber(BigInt((dueAmount.value as any))),
-      receivedCents: safeNumber(BigInt((receivedAmount.value as any))),
+      dueDate: parsed.dueDate,
+      dueCents: safeNumber(parsed.dueBig),
+      receivedCents: safeNumber(parsed.recBig),
       outstandingCents: safeNumber(positiveOutstanding),
       overdue,
       overdueDays,
@@ -122,6 +122,7 @@ function parseReceivables(table: any, contractsTable: any, quarter: any, asOf: a
   return {
     available: true,
     partial,
+    problems,
     dueCents,
     receivedCents,
     outstandingCents,
@@ -375,7 +376,9 @@ export function computeOverview(context: any, options: any): any {
   if (!collections.available) {
     unknowns.push(unknown('回款计划', collections.reason, '补充回款计划'))
   } else if (collections.partial) {
-    unknowns.push(unknown('回款计划', '回款计划有无法解析的行，已跳过', '核对回款计划相关行'))
+    const problems = Array.isArray(collections.problems) ? collections.problems : []
+    const detail = problems.length > 0 ? `：${problems.slice(0, 3).join('；')}` : ''
+    unknowns.push(unknown('回款计划', `回款计划有无法解析或无效的行，已跳过${detail}`, '核对回款计划相关行'))
   }
   const recon = parseArReconciliation(context.tables.arReconciliation, quarterInfo.label)
   if (context.tables.arReconciliation && context.tables.arReconciliation.status !== 'read'
