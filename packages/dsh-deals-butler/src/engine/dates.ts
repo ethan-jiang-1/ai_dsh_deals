@@ -58,7 +58,7 @@ export function todayIso() {
  * @returns {string}
  */
 export function normalizeAsOf(value: unknown): string {
-  if (value === undefined || value === null || value === '') return todayIso()
+  if (value === undefined || value === null) return todayIso()
   if (typeof value !== 'string' || parseIsoDate(value) === null) {
     throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
   }

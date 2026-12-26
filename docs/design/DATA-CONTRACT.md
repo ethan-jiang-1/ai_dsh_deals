@@ -70,7 +70,7 @@
 
 每张表可提供同名 `.xlsx`（如 `销售/商机表.xlsx`）替代 `.csv`，工作表名取文件名（如 `商机表`）。只含一个工作表时即使名字不同也使用该表。`.xlsx` 与 `.csv` 同时存在时读 `.xlsx`，`.csv` 进入 `sources.skipped` 并说明未使用；`.xlsx` 存在但不可读时不回退 CSV。
 
-- **支持：** ZIP（stored/deflate）、sharedStrings 与 inline 字符串、数字、布尔（转为 `是`/`否`）、公式缓存值（不求值；读取时带警告）、常见日期与百分比数字格式（1900 日期系统；日期序列号 ≥ 1）、多工作表按名选择（单表时回退）、空表头列忽略、空行跳过、额外列忽略。读取时只对当前数据合同列做单元格类型解析；额外列/空表头列中的错误值、公式或日期单元格不参与校验。表头必须在工作表第 1 行。
+- **支持：** ZIP（stored/deflate）、sharedStrings 与 inline 字符串、数字、布尔（转为 `是`/`否`）、公式缓存值（不求值；读取时带警告）、常见日期与百分比数字格式（1900 日期系统；日期序列号 ≥ 1；伪闰日 serial 60 按 1900-02-28 读入，不整表拒绝）、多工作表按名选择（单表时回退）、空表头列忽略、空行跳过、额外列忽略。读取时只对当前数据合同列做单元格类型解析；额外列/空表头列中的错误值、公式或日期单元格不参与校验。表头必须在工作表第 1 行。
 - **不支持并整表跳过（带原因）：** 合并单元格、隐藏行/列、隐藏工作表、加密工作簿、ZIP64、未知压缩方式、1904 日期系统、文件超过 5 MiB、工作表/表头缺失、表头重复或缺少必需列、错误值单元格、公式没有缓存值、日期/百分比转换失败、多工作表但没有同名表。
 - **不支持的工作簿布局：** 一张工作簿只对应一张合同表（同名文件）；一个工作簿里放多张合同表的布局不在 V0.1 支持范围。
 - **证据坐标：** xlsx 表格证据增加 `format: "xlsx"`、`sheet`、`row`、`columns`（所用列字母）；`locator` 写成 `工作表「商机表」第 2 行`；03 的原文路由按原表行读取。
@@ -287,6 +287,10 @@ V8.2 默认首页消费单一派生投影 `snapshot.dealBoard`（`src/engine/dea
 - **单调 Layer 1 覆盖（`workflowOverrides`）**：`<dataDir>/定制叠加/archetypes/<slug>/workflows.override.json` 可启停流程、开启启动前人工确认、收紧 `policy` 级检查或追加闭集 `predicate`；严格拒绝禁用/降级/弱化 `invariant` 门禁（发出告警并保持原锁定规则），并硬拒 `.md`/`.js`/`.ts`/`.ptc.ts` 与符号链接。变更自动反映入 `computeLedgerSignature()`。
 - **闭集宿主裁判算子（4 个）、`WorkflowAuditMetaV2` 与 `dealsAudit` 投影**：`reconcile-composite-locks-and-evaluate`、`evaluate-deal-with-audit`、`moq-stress-sweep`、`aggregate-audit-verdict`（单型无关，供伴生包零改 TS 复用）。`deals_audit_workflow` 默认 `mode: "dry-run"`（零模型预演，含 `archetypeId`/`kind`/`askUserQuestions`），`mode: "live"` 经宿主 `ctx.subagents` 执行并在缺少该服务时 fail-closed；所有金额/基点在工具结果中以无损字符串返回。浏览器安全模块 `src/engine/workflow-audit-core.ts`（零 `node:*`、零 `zod`）定义 `WorkflowAuditMetaV2`（`schemaVersion: 2`，兼容 v1，`<= 16384B` 确定性五级裁剪，`evidenceChips` ≤ 12、`roles` ≤ 6），仅在 `flippedLocks.length > 0` 时由 Host 双跑纯 BigInt 基线产出真实 `auditDelta`；Host 同步注册 `dealsAudit` 会话投影（`wire: { summary: false }`，最多保留最近 5 条卷宗）。`deals_archetypes` 同步支持只读 `workflow` / `workflow-dry-run`。
 - **老板专属规程保存与回退路由（`archetype-override-store.ts`）**：`POST /deals-butler/archetype-override` 与 `POST /deals-butler/archetype-override/reset`（`auth: 'required'`、强验 `owner` + `x-deals-butler-intent` + `sec-fetch-site` + 同源 `origin === host` + `application/json` + `<= 64 KiB` 流式上限；支持可选经 `parseIsoDate` 校验的 `?asOf=` 查询参数或顶层请求体 `asOf`，与 `GET /deals-butler/snapshot` 共享 `computeHostLedgerSignature`；非法/重复/不一致 `asOf` 或非法 URL 在落盘前返回 `400`）复用 `ARCHETYPE_DIR_SLUGS`、`ARCHETYPE_THRESHOLD_LIMITS`、`validateCostAdjuster`、`validateClauseRule` 与 `applyWorkflowOverride` 原子写入 `<dataDir>/定制叠加/archetypes/<slug>/{economics,experience,workflows}.override.json`；路径/祖先目录/目标文件/`.history/` 全链路拒符号链接、禁 `.md`/脚本、拒放宽 `invariant` 锁；经济阈值仅当等于严格 `Layer-0 + 规则.json`（不含 Layer 2）基线时才修剪并清理空存根文件；每次写入与 `reset` 前备份至有界 `.history/<slug>/`（最多 10 份，`blueprint-loader.ts` 与 `ledger-signature.ts` 严格忽略 `.history/`）。`GET /deals-butler/snapshot` 在 `DATA_EMPTY` 响应中亦与 `ok: true` 同源返回 `workspaceBinding` 供 Day 0 冷启动发起会话。`buildArchetypeProjection()` 同步输出 `pitfalls`、`workflowSlots`、每步 `<= 512B` 老板白话 `roleSummaryByStepId`、`exampleDeals` 与 `overrideHistory`。
+
+### 只读 GET 路由与 405 头
+
+- `/deals-butler/snapshot` 与 `/deals-butler/evidence` 对重复 query 参数（`asOf`/`quarter`/`id`/`scope`）返回 `400 DUPLICATE_QUERY_PARAM`，不做首值优先；override 写路由对非 POST 的 `405` 响应带 `Allow: POST`。
 
 ## 证据、来源与未知
 

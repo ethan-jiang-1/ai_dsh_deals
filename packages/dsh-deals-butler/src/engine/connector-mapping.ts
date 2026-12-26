@@ -6,6 +6,7 @@
  * Strictly zero Node built-ins and zero floating-point money calculations.
  */
 
+import { normalizeGroupedDecimalText } from './money.ts'
 import { createNullProtoDict } from './schema-boundary.ts'
 
 export type AmountUnit = 'wan' | 'yuan'
@@ -194,9 +195,10 @@ function parseDecimalToScaledBigInt(raw: string, scaleDecimals: number, unit?: A
 
   // Reject any remaining currency or unit markers inside the numeric core.
   if (/[¥￥元万]/.test(cleaned)) return null
-  // Allow ASCII/fullwidth commas as thousands separators only; whitespace between digits is rejected.
-  cleaned = cleaned.replace(/[,，]/g, '')
-  if (cleaned === '') return null
+  // Allow only valid thousands groupings; malformed commas (1,2,3) and whitespace are rejected.
+  const grouped = normalizeGroupedDecimalText(cleaned)
+  if (grouped === null) return null
+  cleaned = grouped
   if (cleaned.startsWith('-') || cleaned.startsWith('+')) {
     if (hasSign) return null
     sign = cleaned.startsWith('-') ? -1n : 1n
@@ -878,9 +880,9 @@ export function enforceL1FetchCaps<T extends L1CandidateItem>(
     maxBytesPerDeal?: number
   },
 ): { kept: T[]; dropped: Array<{ id: string; reason: string }> } {
-  const maxDays = Number.isFinite(options.maxDays) && (options.maxDays as number) >= 0 ? (options.maxDays as number) : L1_FETCH_LIMITS.maxDays
-  const maxSegs = Number.isFinite(options.maxSegmentsPerDeal) && (options.maxSegmentsPerDeal as number) >= 0 ? (options.maxSegmentsPerDeal as number) : L1_FETCH_LIMITS.maxSegmentsPerDeal
-  const maxBytes = Number.isFinite(options.maxBytesPerDeal) && (options.maxBytesPerDeal as number) >= 0 ? (options.maxBytesPerDeal as number) : L1_FETCH_LIMITS.maxBytesPerDeal
+  const maxDays = Number.isSafeInteger(options.maxDays) && (options.maxDays as number) >= 0 ? (options.maxDays as number) : L1_FETCH_LIMITS.maxDays
+  const maxSegs = Number.isSafeInteger(options.maxSegmentsPerDeal) && (options.maxSegmentsPerDeal as number) >= 0 ? (options.maxSegmentsPerDeal as number) : L1_FETCH_LIMITS.maxSegmentsPerDeal
+  const maxBytes = Number.isSafeInteger(options.maxBytesPerDeal) && (options.maxBytesPerDeal as number) >= 0 ? (options.maxBytesPerDeal as number) : L1_FETCH_LIMITS.maxBytesPerDeal
   const asOfMs = parseUtcDayMs(options.asOf)
   if (asOfMs === null) {
     return {

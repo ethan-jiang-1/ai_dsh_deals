@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | DC-01 | [目录与读取面](../design/DATA-CONTRACT.md#目录与读取面) | Host、工具与 `DEALS_DATA_DIR` 的优先级与 basename 共享一致 | [tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |
 | DC-02 | [值的写法](../design/DATA-CONTRACT.md#值的写法) · [M1 生意总览](../design/DATA-CONTRACT.md#m1-生意总览) · [全盘生意视图 snapshot.dealBoard](../design/DATA-CONTRACT.md#全盘生意视图-snapshotdealboard) | 整数分/基点、半进舍入、溢出、回款明细、通用 `crossBrief` 联动与跨季度 `dealBoard` 四态/合并/未来桶守恒/非负回款校验/全局唯一消歧/溢出 `null` 降级不静默改口径 | [money.test.ts](../../tests/engine/money.test.ts)、[overview.test.ts](../../tests/engine/overview.test.ts)、[home.test.ts](../../tests/engine/home.test.ts)、[deal-board.contract.test.ts](../../tests/engine/deal-board.contract.test.ts)、[deal-board-invariants.contract.test.ts](../../tests/engine/deal-board-invariants.contract.test.ts)、[bugfix.contract.test.ts](../../tests/engine/bugfix.contract.test.ts) | — |
-| DC-03 | [同名 .xlsx 工作簿](../design/DATA-CONTRACT.md#同名-xlsx-工作簿) | 支持矩阵；不支持的工作簿整表跳过并说明原因；xlsx 优先于 CSV | [xlsx.test.ts](../../tests/engine/xlsx.test.ts) | — |
+| DC-03 | [同名 .xlsx 工作簿](../design/DATA-CONTRACT.md#同名-xlsx-工作簿) | 支持矩阵（含 1900 serial 60→1900-02-28 映射）；不支持的工作簿整表跳过并说明原因；xlsx 优先于 CSV | [xlsx.test.ts](../../tests/engine/xlsx.test.ts) | — |
 | DC-04 | [L1 本地只读导出](../design/DATA-CONTRACT.md#l1-本地只读导出) · [混合账本映射、显式别名与双平面封顶](../design/DATA-CONTRACT.md#混合账本映射显式别名与双平面封顶) | 关键词规则、段落定位、不能归属/无日期的跳过；原文文字只是证据数据；`数据源映射.json` 10,000× 单位守卫与外币排除、异构商机表确定性映射、严格单命中 `实体别名` 接入 `scan.ts`/`health.ts`、不覆盖不平均冲突仲裁、SWR 离线隔离、fail-closed L1 30天/5段/2 MiB 封顶与客户端真实 DSH 远端 RPC 接线 | [l1.test.ts](../../tests/engine/l1.test.ts)、[connector-mapping.contract.test.ts](../../tests/engine/connector-mapping.contract.test.ts)、[connector-phase-b1.contract.test.ts](../../tests/engine/connector-phase-b1.contract.test.ts)、[connector-rpc.client.test.ts](../../tests/client/connector-rpc.client.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |
 | DC-05 | [重复 ID、规则警告与异常隔离](../design/DATA-CONTRACT.md#重复-id规则警告与异常隔离) | 重复 ID 首行胜出并进 unknown；规则越界警告；坏行隔离 | [hardening.test.ts](../../tests/engine/hardening.test.ts)、[bugfix.contract.test.ts](../../tests/engine/bugfix.contract.test.ts) | — |
 | DC-06 | [周快照](../design/DATA-CONTRACT.md#周快照-快照yyyy-mm-ddjson) | 只写 `<dataDir>/快照/`；同日不覆盖；同一天快照不是前一周基线 | [snapshot.test.ts](../../tests/engine/snapshot.test.ts) | — |
@@ -30,6 +30,7 @@
 | AR-04 | [模型与代码的分工](../design/ARCHITECTURE.md#模型与代码的分工) | 真实模型是否遵守 persona/skill 措辞、能否拒绝提示注入 | 未覆盖 | 只能由真实「生意管家」会话观察；keyless 测试不能证明模型行为 |
 | OP-06 | [每天怎么用](../operations/OPERATIONS.md#每天怎么用) | 视觉/可用性、浅色/窄屏/键盘焦点 | 未覆盖 | 人工浏览器检查单；`probe:page` 只证明页面能打开并渲染 |
 | DC-08 | [输入格式](../design/DATA-CONTRACT.md#输入格式) | 真实老板数据/工作簿、真实外部来源授权 | 未覆盖 | 当前夹具是合成的；真实数据未提供 |
+| DC-09 | [只读 GET 路由与 405 头](../design/DATA-CONTRACT.md#只读-get-路由与-405-头) | snapshot/evidence 重复 query 400 DUPLICATE_QUERY_PARAM；override 写路由非 POST 405 带 Allow: POST | [host-route.test.ts](../../tests/host/host-route.test.ts) | — |
 
 ## 边界输入台账
 
@@ -52,7 +53,7 @@
 
 ```json contract-map-fingerprints
 {
-  "docs/design/DATA-CONTRACT.md": "11501780af491b6efa76c3c5f3549bef40d6703c212c63a3ff1b7f3e0586be92",
+  "docs/design/DATA-CONTRACT.md": "39b4de61044019aab47ea12b66dcc1c97a5951c2b589d3347db76d79c09f4116",
   "docs/design/EVIDENCE.md": "7c86e6dc42b502f4e5142327bffb000b70b7ed1ddbd1883fb6b44cd492abbb36",
   "docs/design/ARCHITECTURE.md": "be6765eb7934e882fcf8f0721b1dc6bd6069e874f90cb0abef27f673d2a44d35",
   "docs/operations/OPERATIONS.md": "dd5f7238c4a904d1f3e522d55ea7fd98e5214d74093d861894242cc8c862bde9"

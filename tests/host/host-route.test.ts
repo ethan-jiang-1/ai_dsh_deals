@@ -313,6 +313,12 @@ test('Wave 2: owner-only same-origin POST override save/reset routes enforce aut
     const rGet = makeFakeRes()
     await saveRoute.handler(makeFakePostReq({ method: 'GET', headers: { 'x-deals-butler-intent': 'save-archetype-override' } }), rGet, owner)
     assert.equal(rGet.status, 405)
+    assert.equal(rGet.headers.allow, 'POST', 'BUG-473: RFC 9110 requires an Allow header on 405')
+
+    const rResetGet = makeFakeRes()
+    await resetRoute.handler(makeFakePostReq({ method: 'GET' }), rResetGet, owner)
+    assert.equal(rResetGet.status, 405)
+    assert.equal(rResetGet.headers.allow, 'POST', 'BUG-473: reset route must also return Allow on 405')
 
     // Missing CSRF intent rejected
     const rNoIntent = makeFakeRes()
@@ -435,4 +441,28 @@ test('Wave 2: owner-only same-origin POST override save/reset routes enforce aut
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+
+test('BUG-471: GET snapshot and evidence reject ambiguous duplicate query parameters instead of first-value-wins', async () => {
+  const routes = captureRoutes({ dataDir: DEMO })
+  const owner = { principal: { kind: 'owner' } }
+  const snapshot = routes.get('/deals-butler/snapshot')!
+  const evidence = routes.get(EVIDENCE_PATH)!
+  for (const query of ['asOf=2026-12-17&asOf=bogus', 'quarter=2026Q4&quarter=2026Q3']) {
+    const res = await snapshot.resource(new Request(`http://localhost/deals-butler/snapshot?${query}`), owner)
+    assert.equal(res.status, 400, `duplicate snapshot query must be 400: ${query}`)
+    assert.equal((await res.json()).code, 'DUPLICATE_QUERY_PARAM')
+  }
+  for (const query of [
+    'id=ev_aaaaaaaaaaaaaaaaaaaa&id=ev_bbbbbbbbbbbbbbbbbbbb&asOf=2026-12-17',
+    'id=ev_aaaaaaaaaaaaaaaaaaaa&asOf=2026-12-17&asOf=bogus',
+    'id=ev_aaaaaaaaaaaaaaaaaaaa&asOf=2026-12-17&scope=session&scope=junk',
+  ]) {
+    const res = await evidence.resource(new Request(`http://localhost/deals-butler/evidence?${query}`), owner)
+    assert.equal(res.status, 400, `duplicate evidence query must be 400: ${query}`)
+    assert.equal((await res.json()).code, 'DUPLICATE_QUERY_PARAM')
+  }
+  const ok = await snapshot.resource(new Request('http://localhost/deals-butler/snapshot?asOf=2026-12-17'), owner)
+  assert.equal(ok.status, 200)
 })

@@ -18,6 +18,7 @@ import {
   formatCentsBig,
   parseMoneyYuanToCents,
   parsePercentInputToBps,
+  parsePersonDaysInputToHundredths,
   parseStrictInt,
   parseWanInputToCents,
   roundedDivBig,
@@ -202,6 +203,16 @@ test('input parsers reject invalid formats, 7-decimal wan, and use pure BigInt y
   assert.equal(parseStrictInt('-3', 0, 20, '质保').ok, false)
   assert.equal(parsePercentInputToBps('30.5').ok, true)
   assert.equal(parsePercentInputToBps('101').ok, false)
+
+  // BUG-492 companion: remaining quote-core sandbox parsers must not silently
+  // concatenate malformed groupings or internal whitespace.
+  assert.equal(parsePersonDaysInputToHundredths('1 2').ok, false)
+  assert.equal(parsePersonDaysInputToHundredths('1,2').ok, false)
+  assert.equal(parsePersonDaysInputToHundredths('12,34').ok, false)
+  assert.equal(parseWanInputToCents('1,2').ok, false)
+  assert.equal(parseStrictInt('1 2', 0, 100, 'x').ok, false)
+  assert.throws(() => parseMoneyYuanToCents('1,2'))
+  assert.equal(parsePersonDaysInputToHundredths('1,200.25').ok, true)
 })
 
 test('CSV quote bounds and interactive sandbox bounds accept the same wide legal range', async () => {

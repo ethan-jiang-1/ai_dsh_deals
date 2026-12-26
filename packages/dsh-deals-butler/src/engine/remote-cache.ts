@@ -27,6 +27,7 @@ import { stripYamlInlineComment } from './values.ts'
 import { loadHybridIntakeConfig } from './data.ts'
 import { parseMoneyToCents } from './money.ts'
 import { isPathInside } from './safe-path.ts'
+import { requiredHeaders } from './table-specs.ts'
 import { createNullProtoDict } from './schema-boundary.ts'
 
 export const REMOTE_CACHE_L0_DIR = '缓存/L0'
@@ -471,10 +472,11 @@ export async function loadRemoteCache(
         parsedCsv = null
       }
       if (parsedCsv) {
-      const hasStandard = standardCols.every((c) => parsedCsv!.headers.includes(c))
-      // Match data.ts precedence: apply hybrid.mapping whenever all 5 core mapped columns exist
-      // so unit:'wan' is never silently misread as yuan on standard-named headers.
-      if (hybrid.mapping !== null) {
+      const hasStandard = requiredHeaders('opportunities').every((c) => parsedCsv!.headers.includes(c))
+      // Match data.ts precedence exactly: the 5 standard Chinese columns win and
+      // must be read directly. Only missing-standard-header tables may use the
+      // hybrid mapping (otherwise a standard table gets rescaled 10,000x).
+      if (!hasStandard && hybrid.mapping !== null) {
         const coreKeys: Array<keyof DataSourceMappingSpec['fields']> = ['id', 'name', 'customer', 'amount', 'stage']
         if (coreKeys.every((k) => {
           const col = hybrid.mapping!.fields[k]?.sourceColumn

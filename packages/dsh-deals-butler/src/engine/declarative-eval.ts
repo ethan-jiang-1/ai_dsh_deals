@@ -528,10 +528,24 @@ function resolveThreshold(
   key: string,
   inputVal: number | undefined,
   respectInputThresholds: boolean,
+  archetypeId?: DealArchetypeId,
 ): number | undefined {
-  if (respectInputThresholds && explicitKeys?.has(key) && inputVal !== undefined) return inputVal
+  if (respectInputThresholds) {
+    if (explicitKeys?.has(key) && inputVal !== undefined) {
+      const limits = archetypeId !== undefined ? ARCHETYPE_THRESHOLD_LIMITS[archetypeId]?.[key] : undefined
+      if (limits !== undefined && (typeof inputVal !== 'number' || !Number.isSafeInteger(inputVal)
+        || inputVal < limits.min || inputVal > limits.max)) {
+        throw new Error('invalid argument: 显式阈值超出该单型的阈值合法范围，拒绝覆盖 Layer 1 基线')
+      }
+      return inputVal
+    }
+    // A partially explicit key set must not make the omitted keys fall back to
+    // stale input values (BUG-498): omitted keys always read the blueprint.
+    if (Object.hasOwn(thresholds, key)) return thresholds[key]
+    return inputVal
+  }
   if (inputVal === undefined) return Object.hasOwn(thresholds, key) ? thresholds[key] : undefined
-  if (!respectInputThresholds && overriddenKeys.has(key) && Object.hasOwn(thresholds, key)) return thresholds[key]
+  if (overriddenKeys.has(key) && Object.hasOwn(thresholds, key)) return thresholds[key]
   return inputVal
 }
 
@@ -644,7 +658,7 @@ export function applyBlueprintThresholdsToInput(
     const curRules = input.fixedDelivery.rules ?? {}
     const nextRules: Record<string, number> = {}
     for (const key of ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert'] as const) {
-      const val = resolveThreshold(explicitKeys, overridden, th, key, curRules[key], respect)
+      const val = resolveThreshold(explicitKeys, overridden, th, key, curRules[key], respect, blueprint.id)
       if (val !== undefined) nextRules[key] = val
     }
     return {
@@ -661,11 +675,11 @@ export function applyBlueprintThresholdsToInput(
       ...(input as DealAnalyzeInput),
       tradeEpc: {
         ...t,
-        floorNetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorNetMarginBps', t.floorNetMarginBps, respect), t.floorNetMarginBps, 'floorNetMarginBps'),
-        targetNetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetNetMarginBps', t.targetNetMarginBps, respect), t.targetNetMarginBps, 'targetNetMarginBps'),
-        peakCashCapCents: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'peakCashCapCents', t.peakCashCapCents, respect), t.peakCashCapCents, 'peakCashCapCents'),
-        logisticsVatRateBps: resolveThreshold(explicitKeys, overridden, th, 'logisticsVatRateBps', t.logisticsVatRateBps, respect) ?? t.logisticsVatRateBps,
-        retentionExtraDays: resolveThreshold(explicitKeys, overridden, th, 'retentionExtraDays', t.retentionExtraDays, respect) ?? t.retentionExtraDays,
+        floorNetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorNetMarginBps', t.floorNetMarginBps, respect, blueprint.id), t.floorNetMarginBps, 'floorNetMarginBps'),
+        targetNetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetNetMarginBps', t.targetNetMarginBps, respect, blueprint.id), t.targetNetMarginBps, 'targetNetMarginBps'),
+        peakCashCapCents: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'peakCashCapCents', t.peakCashCapCents, respect, blueprint.id), t.peakCashCapCents, 'peakCashCapCents'),
+        logisticsVatRateBps: resolveThreshold(explicitKeys, overridden, th, 'logisticsVatRateBps', t.logisticsVatRateBps, respect, blueprint.id) ?? t.logisticsVatRateBps,
+        retentionExtraDays: resolveThreshold(explicitKeys, overridden, th, 'retentionExtraDays', t.retentionExtraDays, respect, blueprint.id) ?? t.retentionExtraDays,
       },
     }
   }
@@ -675,10 +689,10 @@ export function applyBlueprintThresholdsToInput(
       ...(input as DealAnalyzeInput),
       recurringSaas: {
         ...s,
-        maxPaybackMonthsTenths: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'maxPaybackMonthsTenths', s.maxPaybackMonthsTenths, respect), s.maxPaybackMonthsTenths, 'maxPaybackMonthsTenths'),
-        targetPaybackMonthsTenths: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetPaybackMonthsTenths', s.targetPaybackMonthsTenths, respect), s.targetPaybackMonthsTenths, 'targetPaybackMonthsTenths'),
-        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', s.floorMarginBps, respect), s.floorMarginBps, 'floorMarginBps'),
-        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', s.targetMarginBps, respect), s.targetMarginBps, 'targetMarginBps'),
+        maxPaybackMonthsTenths: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'maxPaybackMonthsTenths', s.maxPaybackMonthsTenths, respect, blueprint.id), s.maxPaybackMonthsTenths, 'maxPaybackMonthsTenths'),
+        targetPaybackMonthsTenths: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetPaybackMonthsTenths', s.targetPaybackMonthsTenths, respect, blueprint.id), s.targetPaybackMonthsTenths, 'targetPaybackMonthsTenths'),
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', s.floorMarginBps, respect, blueprint.id), s.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', s.targetMarginBps, respect, blueprint.id), s.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
@@ -688,8 +702,8 @@ export function applyBlueprintThresholdsToInput(
       ...(input as DealAnalyzeInput),
       timeMaterial: {
         ...tm,
-        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', tm.floorMarginBps, respect), tm.floorMarginBps, 'floorMarginBps'),
-        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', tm.targetMarginBps, respect), tm.targetMarginBps, 'targetMarginBps'),
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', tm.floorMarginBps, respect, blueprint.id), tm.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', tm.targetMarginBps, respect, blueprint.id), tm.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
@@ -699,8 +713,8 @@ export function applyBlueprintThresholdsToInput(
       ...(input as DealAnalyzeInput),
       milestoneMfg: {
         ...m,
-        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', m.floorMarginBps, respect), m.floorMarginBps, 'floorMarginBps'),
-        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', m.targetMarginBps, respect), m.targetMarginBps, 'targetMarginBps'),
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', m.floorMarginBps, respect, blueprint.id), m.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', m.targetMarginBps, respect, blueprint.id), m.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
@@ -710,8 +724,8 @@ export function applyBlueprintThresholdsToInput(
       ...(input as DealAnalyzeInput),
       composite: {
         ...(c as DealAnalyzeInput['composite'] & object),
-        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', c.floorMarginBps, respect), c.floorMarginBps, 'floorMarginBps'),
-        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', c.targetMarginBps, respect), c.targetMarginBps, 'targetMarginBps'),
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', c.floorMarginBps, respect, blueprint.id), c.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', c.targetMarginBps, respect, blueprint.id), c.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
@@ -721,8 +735,8 @@ export function applyBlueprintThresholdsToInput(
       ...(input as DealAnalyzeInput),
       generalFallback: {
         ...g,
-        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', g.floorMarginBps, respect), g.floorMarginBps, 'floorMarginBps'),
-        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', g.targetMarginBps, respect), g.targetMarginBps, 'targetMarginBps'),
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', g.floorMarginBps, respect, blueprint.id), g.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', g.targetMarginBps, respect, blueprint.id), g.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
@@ -841,6 +855,12 @@ export function evaluateDealWithBlueprint(
     result = evaluateDealEconomics(effectiveInput, patch, overlay, options.customKernels)
   }
 
+  if (result.customKernelFallbackReason !== undefined) {
+    customKernelFallbackReason = customKernelFallbackReason === undefined
+      ? result.customKernelFallbackReason
+      : `${customKernelFallbackReason}；${result.customKernelFallbackReason}`.slice(0, 320)
+  }
+
   const enabledAdjusterMap = new Map((overlay?.costAdjusters ?? []).map((a) => [a.id, a]))
   const adjusterDeltas: AdjusterDelta[] = []
   for (const item of result.breakdown) {
@@ -888,6 +908,10 @@ export function runMoqStressSweep(
   input: MilestoneMfgInput,
   blueprint?: DealArchetypeBlueprintRecord,
   customKernel?: DealCustomKernelFn,
+  thresholdOptions: {
+    readonly respectInputThresholds?: boolean
+    readonly explicitThresholdKeys?: ReadonlySet<string>
+  } = { respectInputThresholds: true, explicitThresholdKeys: new Set(['floorMarginBps', 'targetMarginBps']) },
 ): {
   readonly baseOrderQty: number
   readonly breakEvenQty: bigint | null
@@ -915,8 +939,8 @@ export function runMoqStressSweep(
     }
     const evaluated = blueprint
       ? evaluateDealWithBlueprint(scenarioInput, blueprint, {}, {
-        respectInputThresholds: true,
-        explicitThresholdKeys: new Set(['floorMarginBps', 'targetMarginBps']),
+        respectInputThresholds: thresholdOptions.respectInputThresholds === true,
+        ...(thresholdOptions.explicitThresholdKeys ? { explicitThresholdKeys: thresholdOptions.explicitThresholdKeys } : {}),
         ...(customKernel ? { customKernel } : {}),
       }).result
       : evaluateDealEconomics(

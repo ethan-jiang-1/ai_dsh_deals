@@ -212,6 +212,14 @@ export function resolveShellMode(config?: HostPluginConfig): 'standalone' | 'sha
   return ['1', 'true', 'yes', 'on'].includes(env) ? 'standalone' : 'shared'
 }
 
+/** RFC 9110: ambiguous duplicate query parameters are rejected, never first-value-wins. */
+function duplicateQueryParam(url: URL): string | null {
+  for (const key of new Set(url.searchParams.keys())) {
+    if (url.searchParams.getAll(key).length > 1) return key
+  }
+  return null
+}
+
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -222,21 +230,22 @@ function jsonResponse(payload: unknown, status = 200) {
   })
 }
 
-function sendNodeJson(res: ServerResponse, payload: unknown, status = 200): void {
+function sendNodeJson(res: ServerResponse, payload: unknown, status = 200, extraHeaders?: Record<string, string>): void {
   const body = JSON.stringify(payload)
   const headers: Record<string, string> = {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
+    ...(extraHeaders ?? {}),
   }
   if (status === 413) headers.connection = 'close'
   res.writeHead(status, headers)
   res.end(body)
 }
 
-function checkSameOriginPost(req: IncomingMessage, expectedIntent: string): { readonly ok: true } | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string } {
+function checkSameOriginPost(req: IncomingMessage, expectedIntent: string): { readonly ok: true } | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string; readonly allow?: string } {
   if (req.method !== 'POST') {
-    return { ok: false, status: 405, code: 'METHOD_NOT_ALLOWED', message: '仅支持 POST 请求。' }
+    return { ok: false, status: 405, code: 'METHOD_NOT_ALLOWED', message: '仅支持 POST 请求。', allow: 'POST' }
   }
   const intentRaw = req.headers[OVERRIDE_INTENT_HEADER]
   const intent = Array.isArray(intentRaw) ? intentRaw[0] : intentRaw
@@ -435,6 +444,10 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         return jsonResponse({ ok: false, code: 'FORBIDDEN', message: '只有老板（owner）可以读取这份快照。' }, 403)
       }
       const url = new URL(request.url)
+      const dupParam = duplicateQueryParam(url)
+      if (dupParam !== null) {
+        return jsonResponse({ ok: false, code: 'DUPLICATE_QUERY_PARAM', message: `重复查询参数：${dupParam}` }, 400)
+      }
       const asOfParam = url.searchParams.get('asOf') ?? undefined
       const quarterParam = url.searchParams.get('quarter') ?? undefined
       if (asOfParam !== undefined && parseIsoDate(asOfParam) === null) {
@@ -576,6 +589,10 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         return jsonResponse({ ok: false, code: 'FORBIDDEN', message: '只有老板（owner）可以读取这份证据。' }, 403)
       }
       const url = new URL(request.url)
+      const dupParam = duplicateQueryParam(url)
+      if (dupParam !== null) {
+        return jsonResponse({ ok: false, code: 'DUPLICATE_QUERY_PARAM', message: `重复查询参数：${dupParam}` }, 400)
+      }
       const id = url.searchParams.get('id') ?? ''
       if (!/^ev_[0-9a-f]{20}$/.test(id)) {
         return jsonResponse({ ok: false, code: 'INVALID_EVIDENCE_ID', message: '证据 ID 无效。' }, 400)
@@ -658,7 +675,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         }
         const gate = checkSameOriginPost(req, expectedIntent)
         if (!gate.ok) {
-          sendNodeJson(res, { ok: false, code: gate.code, message: gate.message }, gate.status)
+          sendNodeJson(res, { ok: false, code: gate.code, message: gate.message }, gate.status, gate.allow ? { allow: gate.allow } : undefined)
           return
         }
         const parsedBody = await readBoundedJsonBody(req, MAX_OVERRIDE_REQUEST_BYTES)

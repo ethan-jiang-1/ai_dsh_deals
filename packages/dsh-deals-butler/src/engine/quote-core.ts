@@ -11,6 +11,8 @@
  *   exponential bracketing + integer binary search (never a hard-coded cap).
  */
 
+import { normalizeGroupedDecimalText } from './money.ts'
+
 export interface QuoteCalcInput {
   quoteAmountCents: number
   vatRateBps: number
@@ -311,8 +313,10 @@ export function formatBpsAsPercentInput(bps: number | null | undefined): string 
 export function parsePersonDaysInputToHundredths(
   raw: string,
 ): { ok: true; value: number } | { ok: false; reason: string } {
-  const text = String(raw ?? '').trim().replace(/[,，\s]+/g, '')
-  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) {
+  const trimmed = String(raw ?? '').trim()
+  if (trimmed === '' || /\s/.test(trimmed)) return { ok: false, reason: '实施人天须为正数（最多 2 位小数）' }
+  const text = normalizeGroupedDecimalText(trimmed)
+  if (text === null || !/^\d+(?:\.\d{1,2})?$/.test(text)) {
     return { ok: false, reason: '实施人天须为正数（最多 2 位小数）' }
   }
   const [whole, frac = ''] = text.split('.')
@@ -333,15 +337,14 @@ export function parsePersonDaysInputToHundredths(
 
 /** Parse wan text (up to 6 decimals = 1 fen exact) into integer cents. */
 export function parseWanInputToCents(raw: string): { ok: true; value: number } | { ok: false; reason: string } {
-  const cleaned = String(raw ?? '').trim().replace(/[,，\s]+/g, '')
-  const text = cleaned.endsWith('万元')
-    ? cleaned.slice(0, -2)
-    : cleaned.endsWith('万')
-      ? cleaned.slice(0, -1)
-      : cleaned
-  if (!/^\d+(?:\.\d{1,6})?$/.test(text)) {
+  let text = String(raw ?? '').trim()
+  if (text.endsWith('万元')) text = text.slice(0, -2).trimEnd()
+  else if (text.endsWith('万')) text = text.slice(0, -1).trimEnd()
+  const grouped = normalizeGroupedDecimalText(text)
+  if (grouped === null || !/^\d+(?:\.\d{1,6})?$/.test(grouped)) {
     return { ok: false, reason: '请输入有效的正数金额（万元，最多 6 位小数）' }
   }
+  text = grouped
   const [whole, frac = ''] = text.split('.')
   if (whole.length > 15) {
     return { ok: false, reason: '金额数值过大' }
@@ -361,8 +364,11 @@ export function parseWanInputToCents(raw: string): { ok: true; value: number } |
 
 /** Pure BigInt CNY yuan text parser (no floating `* 100`). */
 export function parseMoneyYuanToCents(raw: string): number {
-  let input = String(raw ?? '').trim().replace(/[¥￥元]/g, '').replace(/[,，\s]/g, '')
+  let input = String(raw ?? '').trim().replace(/[¥￥元]/g, '').trim()
   if (input === '') return 0
+  const grouped = normalizeGroupedDecimalText(input)
+  if (grouped === null) throw new Error('无法解析金额文本')
+  input = grouped
   let sign = 1n
   if (input.startsWith('-')) {
     sign = -1n
@@ -371,7 +377,7 @@ export function parseMoneyYuanToCents(raw: string): number {
     input = input.slice(1)
   }
   if (!/^\d+(?:\.\d+)?$/.test(input)) {
-    throw new Error(`无法解析金额文本：${raw}`)
+    throw new Error('无法解析金额文本')
   }
   const [whole, frac = ''] = input.split('.')
   if (whole.length > 20) {
@@ -393,8 +399,9 @@ export function parseStrictInt(
   max: number,
   label: string,
 ): { ok: true; value: number } | { ok: false; reason: string } {
-  const text = String(raw ?? '').trim().replace(/[,，\s]/g, '')
-  if (!/^\d+$/.test(text)) {
+  const trimmed = String(raw ?? '').trim()
+  const text = trimmed === '' || /\s/.test(trimmed) ? null : normalizeGroupedDecimalText(trimmed)
+  if (text === null || !/^\d+$/.test(text)) {
     return { ok: false, reason: `${label}须为非负整数（不接受小数、负号或非数字）` }
   }
   if (text.length > 16) {
@@ -408,8 +415,9 @@ export function parseStrictInt(
 }
 
 export function parsePercentInputToBps(raw: string): { ok: true; value: number } | { ok: false; reason: string } {
-  const text = String(raw ?? '').trim().replace(/[,，\s%]/g, '')
-  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) {
+  let text = String(raw ?? '').trim()
+  if (text.endsWith('%')) text = text.slice(0, -1).trimEnd()
+  if (text.includes('%') || /[\s,，]/.test(text) || !/^\d+(?:\.\d{1,2})?$/.test(text)) {
     return { ok: false, reason: '首付比例须为 0–100 之间的数字（最多 2 位小数）' }
   }
   const [whole, frac = ''] = text.split('.')

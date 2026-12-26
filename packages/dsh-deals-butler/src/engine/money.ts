@@ -40,6 +40,18 @@ function ceilDiv(numerator: bigint, denominator: bigint): bigint {
   return negative ? -rounded : rounded
 }
 
+/**
+ * Strip thousands separators only when they form a valid grouping.
+ * Accepts plain digits or 3-digit groups (`1,200,000`), optionally with a
+ * fraction and/or exponent. Internal whitespace and malformed groupings such
+ * as `1,2,3` / `12,34` are rejected instead of being silently concatenated.
+ */
+export function normalizeGroupedDecimalText(input: string): string | null {
+  const match = /^([+-]?)([0-9]{1,3}(?:[,，][0-9]{3})+|[0-9]+)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.exec(input)
+  if (match === null) return null
+  return `${match[1]}${match[2].replace(/[,，]/g, '')}${match[3] ?? ''}${match[4] ?? ''}`
+}
+
 function toSafeNumber(value: bigint): ParseResult {
   if (value > MAX_SAFE || value < MIN_SAFE) return { ok: false, reason: '数值超出安全整数范围' }
   return { ok: true, value: Number(value) }
@@ -69,8 +81,6 @@ export function parseScaledDecimal(
   if (typeof value !== 'string' && typeof value !== 'number') return fail('不是数字')
   if (typeof value === 'number' && !Number.isFinite(value)) return fail('不是有限数字')
   let input = String(value).trim()
-  if (input === '') return fail('空值')
-  input = input.replace(/[,\s，]/g, '')
   if (input === '') return fail('空值')
 
   let sign = 1n
@@ -108,7 +118,12 @@ export function parseScaledDecimal(
     }
     if (input.includes('%')) return fail('百分号位置无效')
   }
+  input = input.trim()
   if (input === '') return fail('空值')
+  if (/\s/.test(input)) return fail('数字中不能含有空白')
+  const groupedInput = normalizeGroupedDecimalText(input)
+  if (groupedInput === null) return fail('数字分组格式无效')
+  input = groupedInput
   const exponent = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(input)
   if (exponent !== null) {
     const exponentValue = Number(exponent[3])
@@ -159,8 +174,10 @@ export function parseInteger(
 ): ParseResult {
   if (typeof value !== 'string' && typeof value !== 'number') return fail('不是整数')
   if (typeof value === 'number' && !Number.isFinite(value)) return fail('不是有限数字')
-  const input = String(value).trim().replace(/[,，\s]/g, '')
-  if (!/^[+-]?\d+$/.test(input)) return fail('不是整数')
+  const rawInput = String(value).trim()
+  if (rawInput === '' || /\s/.test(rawInput)) return fail('不是整数')
+  const input = normalizeGroupedDecimalText(rawInput)
+  if (input === null || !/^[+-]?\d+$/.test(input)) return fail('不是整数')
   const number = Number(input)
   if (!Number.isSafeInteger(number)) return fail('整数超出安全范围')
   if (options.min !== undefined && number < options.min) return fail(`必须不小于 ${options.min}`)

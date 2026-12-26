@@ -347,7 +347,11 @@ function extractTextRuns(xml: string): string {
 function excelSerialToDate(serial: number): string | null {
   if (!Number.isFinite(serial)) return null
   const days = Math.floor(serial)
-  if (days < 1 || days === 60) return null
+  if (days < 1) return null
+  // Excel's 1900 date-system bug reserves serial 60 for the non-existent
+  // 1900-02-29. JS cannot represent that date; clamp to 1900-02-28 instead
+  // of rejecting the whole workbook (DATA-CONTRACT: serial >= 1 is valid).
+  if (days === 60) return '1900-02-28'
   const base = days < 60 ? Date.UTC(1899, 11, 31) : Date.UTC(1899, 11, 30)
   const date = new Date(base + days * 86400000)
   if (Number.isNaN(date.getTime())) return null

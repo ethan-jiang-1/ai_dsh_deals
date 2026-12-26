@@ -70,6 +70,7 @@ import {
   buildWorkflowAuditMeta,
   isEvidencePathAllowedByScopes,
   listWorkspaceSourceFiles,
+  normalizeWorkflowDealInput,
   runMultiRoleWorkflow,
   type SubagentsServiceLike,
 } from './workflow-runner.ts'
@@ -632,6 +633,36 @@ async function dataRoot({ ctx, exec, args, config }: {
   }
 }
 
+function assertDealUnknownItems(raw: readonly unknown[]): void {
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error('invalid argument: unknowns 每项必须是对象')
+    }
+    const item = entry as Record<string, unknown>
+    if (typeof item.item !== 'string' || typeof item.reason !== 'string' || typeof item.needed !== 'string') {
+      throw new Error('invalid argument: unknowns 项必须含字符串 item/reason/needed')
+    }
+    if (item.impactsEconomics !== undefined && typeof item.impactsEconomics !== 'boolean') {
+      throw new Error('invalid argument: unknowns 项 impactsEconomics 必须是布尔值')
+    }
+  }
+}
+
+function assertDealEvidenceItems(raw: readonly unknown[]): void {
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error('invalid argument: evidence 每项必须是对象')
+    }
+    const item = entry as Record<string, unknown>
+    if (typeof item.file !== 'string' || typeof item.excerpt !== 'string') {
+      throw new Error('invalid argument: evidence 项必须含字符串 file/excerpt')
+    }
+    if (item.locator !== undefined && typeof item.locator !== 'string') {
+      throw new Error('invalid argument: evidence 项 locator 必须是字符串')
+    }
+  }
+}
+
 function textResult(text: string): Array<{ readonly type: 'text'; readonly text: string }> {
   return [{ type: 'text', text }]
 }
@@ -959,6 +990,15 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
     run: async (args, exec) => {
       const root = await dataRoot({ ctx, exec, args, config })
       const asOf = normalizeAsOf(optionalSelector(args, 'asOf'))
+      if (args.anchorType !== undefined && (typeof args.anchorType !== 'string' || !['quote', 'opportunity', 'none'].includes(args.anchorType))) {
+        throw new Error('invalid argument: anchorType 必须是 quote / opportunity / none')
+      }
+      if (args.anchorId !== undefined && typeof args.anchorId !== 'string') throw new Error('invalid argument: anchorId 必须是字符串')
+      if (args.customer !== undefined && typeof args.customer !== 'string') throw new Error('invalid argument: customer 必须是字符串')
+      if (args.unknowns !== undefined && !Array.isArray(args.unknowns)) throw new Error('invalid argument: unknowns 必须是数组')
+      if (args.evidence !== undefined && !Array.isArray(args.evidence)) throw new Error('invalid argument: evidence 必须是数组')
+      if (Array.isArray(args.unknowns)) assertDealUnknownItems(args.unknowns)
+      if (Array.isArray(args.evidence)) assertDealEvidenceItems(args.evidence)
       if (typeof args.dealId !== 'string' || args.dealId.trim() === '') {
         throw new Error('dealId 必须是非空字符串')
       }
@@ -1061,6 +1101,16 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         }
       }
 
+      if (composite !== null && typeof composite === 'object' && Array.isArray(composite.subPackages)) {
+        composite = {
+          ...composite,
+          subPackages: composite.subPackages.map((sp) => {
+            if (sp === null || typeof sp !== 'object' || typeof sp.archetypeId !== 'string') return sp
+            const canonical = resolveArchetypeIdAlias(sp.archetypeId)
+            return canonical !== undefined && canonical !== sp.archetypeId ? { ...sp, archetypeId: canonical } : sp
+          }),
+        }
+      }
       const rawCanonicalInput: RawDealAnalyzeInput = {
         archetypeId,
         dealId: args.dealId.trim(),
@@ -1349,7 +1399,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           }
         }
         if (!wf.v2) throw new Error(`工作流 ${wfId} 不是 v2 多角色工作流，无法执行 workflow-dry-run`)
-        const dryRun = dryRunMultiRoleWorkflow(wf.v2, args.dealInput ?? {}, {
+        const dryRun = dryRunMultiRoleWorkflow(wf.v2, normalizeWorkflowDealInput(args.dealInput ?? {}, normalizeAsOf(undefined)), {
           sourceFiles: listWorkspaceSourceFiles(root),
         })
         return {
@@ -1488,7 +1538,10 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const asOf = normalizeAsOf(optionalSelector(args, 'asOf'))
       const workflowId = optionalSelector(args, 'workflowId')
       if (!workflowId) throw new Error('workflowId 不能为空')
-      const mode = args.mode === 'live' ? 'live' : 'dry-run'
+      if (args.mode !== undefined && args.mode !== 'dry-run' && args.mode !== 'live') {
+        throw new Error('invalid argument: mode 必须是 "dry-run" 或 "live"')
+      }
+      const mode: 'dry-run' | 'live' = args.mode === 'live' ? 'live' : 'dry-run'
       const activeRegistry = getRegistry()
       const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
       const wf = loaded.workflows.find((item) => item.id === workflowId)
@@ -1522,7 +1575,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         const v2StepTitleEn = new Map(
           (wf.v2.steps ?? []).map((step) => [step.stepId, typeof step.titleEn === 'string' ? step.titleEn : ''] as const),
         )
-        const dryRun = dryRunMultiRoleWorkflow(wf.v2, args.dealInput ?? {}, {
+        const dryRun = dryRunMultiRoleWorkflow(wf.v2, normalizeWorkflowDealInput(args.dealInput ?? {}, asOf), {
           sourceFiles: listWorkspaceSourceFiles(root),
           humanApproved: args.humanApproved === true,
         })

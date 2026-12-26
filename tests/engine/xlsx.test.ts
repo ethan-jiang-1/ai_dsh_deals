@@ -311,3 +311,19 @@ test('BUG-298: readZip rejects tampered local file header encryption flag, metho
   badPayloadCrc.writeUInt32LE(badVal, cdEntryOffset + 16)
   assert.throws(() => smallWorkbook(badPayloadCrc, '数据'), /CRC32/)
 })
+
+
+test('BUG-496: Excel 1900 serial 60 (fake leap day) maps to a valid date instead of rejecting the whole sheet', () => {
+  const headerRow = inlineRow(1, ['日期'])
+  const dataRow = [
+    '<row r="2"><c r="A2" s="1"><v>59</v></c></row>',
+    '<row r="3"><c r="A3" s="1"><v>60</v></c></row>',
+    '<row r="4"><c r="A4" s="1"><v>61</v></c></row>',
+  ].join('')
+  const buffer = buildXlsx({
+    sheets: [{ name: '数据', xml: worksheetXml(headerRow + dataRow) }],
+    cellXfs: [0, 14],
+  })
+  const parsed = readXlsxTable(buffer, { sheetName: '数据' })
+  assert.deepEqual(parsed.records.map((r) => r.values[0]), ['1900-02-28', '1900-02-28', '1900-03-01'])
+})

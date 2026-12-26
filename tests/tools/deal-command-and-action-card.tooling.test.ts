@@ -142,6 +142,12 @@ test('deals-tools registers zero-LLM /deal command scoped to deals-tools and ref
     assert.ok(epcRes.text?.includes('935'))
     assert.ok(epcRes.text?.includes('wf-cmd-custom'))
 
+    for (const raw of ['01', 'FIXED-DELIVERY', '01-fixed-delivery']) {
+      const aliasRes = await dealCmd.handler({ commandId: `alias-${raw}`, agent: { session: 's1' }, rawInput: raw, attachments: [], signal })
+      assert.equal(aliasRes.kind, 'success', `BUG-469: /deal must accept the same alias as deals_analyze_deal (${raw})`)
+      assert.ok(aliasRes.text?.includes('01-fixed-delivery'), 'alias lookup must render the canonical code/slug row')
+    }
+
     const wfRes = await dealCmd.handler({ commandId: 'c3', agent: { session: 's1' }, rawInput: 'wf:wf-cmd-custom', attachments: [], signal })
     assert.equal(wfRes.kind, 'success')
     assert.ok(wfRes.text?.includes('伴生回款快检'))

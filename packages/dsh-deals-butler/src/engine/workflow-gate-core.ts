@@ -74,6 +74,7 @@ import {
   assertValidEvaluationResult,
   evaluateDealWithBlueprint,
   isPlainRecord,
+  resolveArchetypeIdAlias,
   runMoqStressSweep,
   sanitizeShortLabel,
   validatePredicate,
@@ -634,6 +635,20 @@ export function computeWorkflowWaves(
     if (isWorkflowStepRecord(rawStep)) validSteps.push(rawStep)
   }
   if (issues.length > 0) return { ok: false, waves: [], issues }
+  const seenStepIds = new Set<string>()
+  for (let idx = 0; idx < validSteps.length; idx += 1) {
+    const stepId = validSteps[idx].stepId
+    if (seenStepIds.has(stepId)) {
+      issues.push({
+        jsonPath: `steps[${idx}].stepId`,
+        message: `duplicate stepId "${stepId}"`,
+        fixHint: 'Make every stepId unique within a workflow.',
+      })
+    } else {
+      seenStepIds.add(stepId)
+    }
+  }
+  if (issues.length > 0) return { ok: false, waves: [], issues }
   const byId = new Map<string, WorkflowStepSpec>()
   const inDegree = new Map<string, number>()
   const dependents = new Map<string, string[]>()
@@ -1041,8 +1056,9 @@ function analyzeArrayCardinalityErrors(archetypeId: string, payload: unknown, pr
  */
 function analyzeRequiredMissingPaths(dealInput: unknown): string[] {
   if (!isPlainRecord(dealInput)) return []
-  const archetypeId = typeof dealInput.archetypeId === 'string' ? dealInput.archetypeId.trim() : ''
-  if (archetypeId === '') return ['archetypeId']
+  const rawArchetypeId = typeof dealInput.archetypeId === 'string' ? dealInput.archetypeId.trim() : ''
+  if (rawArchetypeId === '') return ['archetypeId']
+  const archetypeId = resolveArchetypeIdAlias(rawArchetypeId) ?? rawArchetypeId
   const out: string[] = []
   const schemaMap: Readonly<Record<string, unknown>> = ANALYZE_PAYLOAD_SCHEMAS
   const validateOne = (key: string, schema: unknown, value: unknown, prefix: string): void => {
@@ -1057,14 +1073,16 @@ function analyzeRequiredMissingPaths(dealInput: unknown): string[] {
     for (let i = 0; i < subs.length; i += 1) {
       const sub = subs[i]
       if (!isPlainRecord(sub)) continue
-      const payloadKey = typeof sub.archetypeId === 'string' ? ANALYZE_ARCHETYPE_PAYLOAD_KEY[sub.archetypeId] : undefined
+      const rawSubId = typeof sub.archetypeId === 'string' ? sub.archetypeId.trim() : ''
+      const subId = resolveArchetypeIdAlias(rawSubId) ?? rawSubId
+      const payloadKey = subId !== '' ? ANALYZE_ARCHETYPE_PAYLOAD_KEY[subId] : undefined
       if (!payloadKey) continue
       const payload = sub[payloadKey]
       if (!isPlainRecord(payload)) {
         out.push(`missing required property "composite.subPackages[${i}].${payloadKey}"`)
         continue
       }
-      validateOne(sub.archetypeId as string, schemaMap[payloadKey], payload, `composite.subPackages[${i}].${payloadKey}`)
+      validateOne(subId, schemaMap[payloadKey], payload, `composite.subPackages[${i}].${payloadKey}`)
     }
     return [...new Set(out)]
   }
@@ -1941,7 +1959,10 @@ export function runHostDeterministicOperator(
         notes: ['缺少 milestoneMfg 参数，无法扫盘 MOQ。'],
       }
     }
-    const sweep = runMoqStressSweep(ctx.dealInput.milestoneMfg, ctx.blueprint, ctx.customKernels?.get('milestone-mfg'))
+    const sweep = runMoqStressSweep(ctx.dealInput.milestoneMfg, ctx.blueprint, ctx.customKernels?.get('milestone-mfg'), {
+      respectInputThresholds: ctx.explicitThresholdKeys !== undefined,
+      ...(ctx.explicitThresholdKeys ? { explicitThresholdKeys: ctx.explicitThresholdKeys } : {}),
+    })
     const baseScenario = sweep.scenarios.find((s) => s.ratioBps === 10000) ?? sweep.scenarios[0]
     const verdict: DealVerdict = hasBlock
       ? '不能接'

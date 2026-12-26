@@ -375,7 +375,7 @@
         "owner": "@deals-owner"
       },
       "packages/dsh-deals-butler/src/engine/quote-core.ts": {
-        "max": 3,
+        "max": 2,
         "reason": "legacy baseline pending remediation (down-only ratchet)",
         "expires": "2027-01-31",
         "owner": "@deals-owner"

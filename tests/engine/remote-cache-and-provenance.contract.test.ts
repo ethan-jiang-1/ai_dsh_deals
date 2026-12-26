@@ -43,8 +43,8 @@ test('Phase B1.5 Engine+Host: reads 缓存/L0/ with real BigInt cross-source con
       readOnlyVerified: true,
     }, null, 2), 'utf8')
     writeFileSync(join(dir, '缓存', 'L0', '商机表.csv'), [
-      '商机ID,商机名称,客户,金额,阶段',
-      'OPP-1101,江北机场智慧运维一期,江北机场,13500000,商务谈判',
+      '商机ID,商机名称,客户,金额,阶段,预计签约日,已见决策人,已见预算口',
+      'OPP-1101,江北机场智慧运维一期,江北机场,13500000,商务谈判,2026-12-31,是,是',
     ].join('\n'), 'utf8')
 
     const sigAfter = computeLedgerSignature(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
@@ -177,7 +177,7 @@ test('Phase B1.5 security & precision regression: intermediate symlink dir, ledg
     assert.equal(snapSymDir.remoteCache?.documents?.length ?? 0, 0, 'intermediate symlink 缓存 -> 原始资料 must not ingest local L1 as remote-document')
     assert.ok(snapSymDir.remoteCache?.skipped?.length > 0)
 
-    // P1-3a: standard-named 缓存/L0/商机表.csv with 数据源映射.json unit:'wan' scales by 1,000,000 (not misread as yuan)
+    // P1-3a: missing-standard-header 缓存/L0/商机表.csv with 数据源映射.json unit:'wan' scales by 1,000,000 (not misread as yuan)
     rmSync(join(dir, '缓存'), { recursive: true, force: true })
     mkdirSync(join(dir, '缓存', 'L0'), { recursive: true })
     writeFileSync(join(dir, '销售', '商机表.csv'), [
@@ -239,9 +239,9 @@ test('remote L0 malformed amount rows are reported in skipped, not silently drop
       sourceId: 'crm-cloud-ro', providerLabel: '企业销售系统', fetchedAt: '2026-12-17T09:30:00Z', readOnlyVerified: true,
     }))
     writeFileSync(join(dir, '缓存', 'L0', '商机表.csv'), [
-      '商机ID,商机名称,客户,金额,阶段',
-      'OPP-1101,江北机场智慧运维一期,江北机场,13500000,商务谈判',
-      'OPP-1102,岚山港设备数字孪生,岚山港,abc,方案报价',
+      '商机ID,商机名称,客户,金额,阶段,预计签约日,已见决策人,已见预算口',
+      'OPP-1101,江北机场智慧运维一期,江北机场,13500000,商务谈判,2026-12-31,是,是',
+      'OPP-1102,岚山港设备数字孪生,岚山港,abc,方案报价,2026-12-31,是,是',
     ].join('\n'))
     const snap = await buildHomeSnapshot(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
     const skippedText = JSON.stringify(snap.remoteCache.skipped)

@@ -5,7 +5,7 @@
  */
 import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
 import { loadArchetypeBlueprints } from '../engine/blueprint-loader.ts'
-import { isBlueprintCustomized, sanitizeShortLabel } from '../engine/declarative-eval.ts'
+import { isBlueprintCustomized, resolveArchetypeIdAlias, sanitizeShortLabel } from '../engine/declarative-eval.ts'
 import { DEALS_ACTION_CARD_ACTION, DEALS_ACTION_CARD_VERBS } from '../engine/action-card-contract.ts'
 export interface DealCommandConfigLike {
   readonly dataDir?: string
@@ -164,7 +164,8 @@ export function registerDealCommand<TAgent = unknown>(
             ? raw.slice(3)
             : raw
 
-        const matchedBp = loaded.blueprints.find((bp) => bp.id === normalized || bp.slug === normalized)
+        const aliasId = resolveArchetypeIdAlias(normalized)
+        const matchedBp = loaded.blueprints.find((bp) => bp.id === normalized || bp.slug === normalized || (aliasId !== undefined && bp.id === aliasId))
         if (matchedBp) {
           const thresholdText = Object.entries(matchedBp.thresholds)
             .map(([k, v]) => `${sanitizeShortLabel(k, 40)}=${v}`)

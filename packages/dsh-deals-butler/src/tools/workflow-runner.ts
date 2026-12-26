@@ -454,6 +454,34 @@ function resolveBlueprintForDeal(
   return blueprints.find((b) => b.id === canonicalId)
 }
 
+/**
+ * Make a workflow `dealInput` satisfy the same optional-field contract as
+ * `deals_analyze_deal` (customer/asOf/unknowns/evidence optional) and resolve
+ * canonical archetype aliases top-level + in composite subPackages.
+ */
+export function normalizeWorkflowDealInput(raw: unknown, fallbackAsOf: string): unknown {
+  if (!isPlainRecord(raw)) return raw
+  const next: Record<string, unknown> = { ...raw }
+  if (typeof raw.archetypeId === 'string') {
+    next.archetypeId = resolveArchetypeIdAlias(raw.archetypeId) ?? raw.archetypeId
+  }
+  if (isPlainRecord(raw.composite) && Array.isArray(raw.composite.subPackages)) {
+    next.composite = {
+      ...raw.composite,
+      subPackages: raw.composite.subPackages.map((sub) => {
+        if (!isPlainRecord(sub) || typeof sub.archetypeId !== 'string') return sub
+        const canonical = resolveArchetypeIdAlias(sub.archetypeId) ?? sub.archetypeId
+        return canonical === sub.archetypeId ? sub : { ...sub, archetypeId: canonical }
+      }),
+    }
+  }
+  if (next.customer === undefined || next.customer === null) next.customer = ''
+  if (next.asOf === undefined || next.asOf === null) next.asOf = fallbackAsOf
+  if (next.unknowns === undefined || next.unknowns === null) next.unknowns = []
+  if (next.evidence === undefined || next.evidence === null) next.evidence = []
+  return next
+}
+
 function buildHeadline(
   title: string,
   status: WorkflowAuditRunResult['status'],
@@ -492,7 +520,7 @@ export async function runMultiRoleWorkflow(options: {
   const {
     workflow,
     roleMarkdownById,
-    dealInput,
+    dealInput: rawDealInput,
     dataDir,
     workspace,
     blueprints,
@@ -505,6 +533,7 @@ export async function runMultiRoleWorkflow(options: {
     customKernels,
   } = options
   const asOf = options.asOf ?? new Date().toISOString().slice(0, 10)
+  const dealInput = normalizeWorkflowDealInput(rawDealInput, asOf)
   const stepRecords: WorkflowStepExecutionRecord[] = []
   const gateReceipts: GateReceipt[] = []
   const stepOutputs: Record<string, unknown> = Object.create(null)

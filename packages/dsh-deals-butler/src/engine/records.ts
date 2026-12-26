@@ -78,6 +78,8 @@ export function parseOpportunityRecord(record: RawTableRecord, rules: Opportunit
   const amount = parseMoneyToCents(fields.amount)
   if (!amount.ok) errors.push(`金额无法解析：${amount.reason}`)
   if (fields.id === '') errors.push('缺少商机ID')
+  if ((fields.name ?? '').trim() === '') errors.push('缺少商机名称')
+  if ((fields.customer ?? '').trim() === '') errors.push('缺少客户')
   if (fields.stage === '') errors.push('缺少阶段')
   const probability = Object.hasOwn(rules.stageProbabilitiesBps, fields.stage)
     ? rules.stageProbabilitiesBps[fields.stage]
