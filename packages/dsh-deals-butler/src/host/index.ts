@@ -294,6 +294,78 @@ async function readBoundedJsonBody(req: IncomingMessage, maxBytes: number): Prom
   }
 }
 
+function buildWorkspaceBinding(dataDir: string, config: HostPluginConfig) {
+  const envDataDir = typeof process.env.DEALS_DATA_DIR === 'string' && process.env.DEALS_DATA_DIR.trim() !== ''
+  const configDataDir = typeof config?.dataDir === 'string' && config.dataDir.trim() !== ''
+  const { expectedWorkspaceDir, autoCreateAllowed } = resolveExpectedWorkspaceDir(dataDir)
+  return {
+    dataDir,
+    sharedViaEnv: envDataDir || configDataDir,
+    expectedWorkspaceDir,
+    autoCreateAllowed,
+  }
+}
+
+function computeHostLedgerSignature(
+  dataDir: string,
+  asOf: string,
+  quarter: string | undefined,
+  archetypeRegistry: DealsArchetypeRegistry,
+): string {
+  return computeLedgerSignature(dataDir, {
+    asOf,
+    ...(quarter === undefined ? {} : { quarter }),
+    registryDigest: archetypeRegistry.getSignatureDigest(),
+  })
+}
+
+function parseOptionalOverrideAsOf(
+  rawUrl: string,
+  body: unknown,
+): { readonly ok: true; readonly asOf: string; readonly actionBody: unknown } | { readonly ok: false; readonly code: 'INVALID_URL' | 'INVALID_AS_OF'; readonly message: string } {
+  let reqUrl: URL
+  try {
+    reqUrl = new URL(rawUrl, 'http://localhost')
+  } catch {
+    return { ok: false, code: 'INVALID_URL', message: '请求 URL 格式非法。' }
+  }
+  const queryValues = reqUrl.searchParams.getAll('asOf')
+  if (queryValues.length > 1) {
+    return { ok: false, code: 'INVALID_AS_OF', message: '查询参数包含多个 asOf 值。' }
+  }
+  let queryAsOf: string | undefined
+  if (queryValues.length === 1) {
+    const raw = queryValues[0]
+    if (parseIsoDate(raw) === null) {
+      return { ok: false, code: 'INVALID_AS_OF', message: 'asOf 必须是有效的 YYYY-MM-DD 日期。' }
+    }
+    queryAsOf = raw.trim()
+  }
+
+  let bodyAsOf: string | undefined
+  let actionBody: unknown = body
+  if (body !== null && typeof body === 'object' && !Array.isArray(body) && Object.hasOwn(body, 'asOf')) {
+    const record = body as Record<string, unknown>
+    const raw = record.asOf
+    if (typeof raw !== 'string' || parseIsoDate(raw) === null) {
+      return { ok: false, code: 'INVALID_AS_OF', message: 'asOf 必须是有效的 YYYY-MM-DD 日期。' }
+    }
+    bodyAsOf = raw.trim()
+    const { asOf: _strippedAsOf, ...rest } = record
+    actionBody = rest
+  }
+
+  if (queryAsOf !== undefined && bodyAsOf !== undefined && queryAsOf !== bodyAsOf) {
+    return { ok: false, code: 'INVALID_AS_OF', message: '查询参数与请求体中的 asOf 不一致。' }
+  }
+
+  return {
+    ok: true,
+    asOf: normalizeAsOf(queryAsOf ?? bodyAsOf),
+    actionBody,
+  }
+}
+
 function reportProjectionFailure(ctx: HostContextLike | undefined, key: string, phase: 'registration' | 'disposal', error: unknown): void {
   const detail = error instanceof Error ? error.message : String(error)
   const message = `deals-butler: ${key} projection ${phase} failed: ${detail}`
@@ -398,6 +470,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           message: '插件配置的数据目录不是文件夹。',
         })
       }
+      const workspaceBinding = buildWorkspaceBinding(dataDir, config)
       try {
         const asOf = normalizeAsOf(asOfParam)
         const payload = await buildHomeSnapshot(dataDir, {
@@ -426,25 +499,13 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
             code: 'DATA_EMPTY',
             dataDir,
             shellMode,
+            workspaceBinding,
             message: '没有找到可读的生意数据；把包含 销售/ 表格的「生意管家」文件夹放到数据目录，或检查配置的数据目录。'
               + (reasonText === '' ? '' : `读取失败原因：${reasonText}`),
             skipped: uniqueSkipped,
           })
         }
-        const envDataDir = typeof process.env.DEALS_DATA_DIR === 'string' && process.env.DEALS_DATA_DIR.trim() !== ''
-        const configDataDir = typeof config?.dataDir === 'string' && config.dataDir.trim() !== ''
-        const { expectedWorkspaceDir, autoCreateAllowed } = resolveExpectedWorkspaceDir(dataDir)
-        const workspaceBinding = {
-          dataDir,
-          sharedViaEnv: envDataDir || configDataDir,
-          expectedWorkspaceDir,
-          autoCreateAllowed,
-        }
-        const ledgerSignature = computeLedgerSignature(dataDir, {
-          asOf: payload.asOf,
-          quarter: payload.quarter,
-          registryDigest: archetypeRegistry.getSignatureDigest(),
-        })
+        const ledgerSignature = computeHostLedgerSignature(dataDir, payload.asOf, payload.quarter, archetypeRegistry)
         let hasMapping = false
         let mappingUnit: 'wan' | 'yuan' | null = null
         try {
@@ -578,6 +639,11 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           sendNodeJson(res, { ok: false, code: parsedBody.code, message: parsedBody.message }, parsedBody.status)
           return
         }
+        const asOfCheck = parseOptionalOverrideAsOf(req.url ?? path, parsedBody.data)
+        if (!asOfCheck.ok) {
+          sendNodeJson(res, { ok: false, code: asOfCheck.code, message: asOfCheck.message }, 400)
+          return
+        }
         const dataDir = resolveDataDir(config)
         let info
         try {
@@ -591,17 +657,14 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           return
         }
         try {
-          const result = await action(dataDir, parsedBody.data)
+          const result = await action(dataDir, asOfCheck.actionBody)
           if (!result.ok) {
             const status = result.code === 'SYMLINK_REJECTED' ? 403 : (result.code === 'NO_HISTORY' ? 404 : 400)
             sendNodeJson(res, result, status)
             return
           }
           const archetypes = await buildArchetypeProjection(dataDir, { registry: archetypeRegistry })
-          const ledgerSignature = computeLedgerSignature(dataDir, {
-            asOf: normalizeAsOf(undefined),
-            registryDigest: archetypeRegistry.getSignatureDigest(),
-          })
+          const ledgerSignature = computeHostLedgerSignature(dataDir, asOfCheck.asOf, undefined, archetypeRegistry)
           sendNodeJson(res, { ...result, archetypes, ledgerSignature }, 200)
         } catch (error) {
           reportHostWarning(ctx, `deals-butler: override route ${path} failed: ${error instanceof Error ? error.message : String(error)}`)

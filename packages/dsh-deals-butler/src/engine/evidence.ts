@@ -5,8 +5,8 @@ import { isPathInside, realpathIfExists } from './safe-path.ts'
 import { SNAPSHOT_DIR } from './snapshot.ts'
 import { TABLE_SPECS, xlsxFileOf } from './table-specs.ts'
 
-const VERIFIABLE_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.csv', '.json'])
-const MAX_SOURCE_BYTES = 2 * 1024 * 1024
+export const VERIFIABLE_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.csv', '.json'])
+export const MAX_SOURCE_BYTES = 2 * 1024 * 1024
 const INTERMEDIATE_SOURCE_FILES = new Set(Object.values(TABLE_SPECS).flatMap((spec) => [spec.file, xlsxFileOf(spec)]))
 
 export const EVIDENCE_ID_PATTERN = /^ev_[0-9a-f]{20}$/

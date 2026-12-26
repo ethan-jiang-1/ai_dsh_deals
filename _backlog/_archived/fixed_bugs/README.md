@@ -427,3 +427,19 @@
 | [BUG-420](BUG-420-session-desk-openview-chat-noop-missing-accepts.md) | desk 的 openView('chat') 永远 no-op：DSH chat view 无 accepts 直接 return，草稿写了但不切换视图 | 2026-12-25 |
 | [BUG-421](BUG-421-desk-audit-evidence-chip-missing-session-scope.md) | desk audit evidence chip 未带 scope=session：snapshot 优先查表可把 verified:false 洗成 snapshot 的 verified:true | 2026-12-25 |
 | [BUG-423](BUG-423-page-probe-wait-early-return.md) | 真实页面探针的等待逻辑在高负载下假红：WelcomeNotice 只认英文标题早退 + FTS 固定 1600ms | 2026-12-25 |
+| [BUG-442](BUG-442-save-override-drops-default-over-rules-json.md) | saveArchetypeOverride 在存在 规则.json 覆盖时丢弃改回默认值的阈值并谎报已保存并立即生效 | 2026-12-26 |
+| [BUG-427](BUG-427-signed-quote-double-counted-in-negotiating.md) | 已签合同关联的签前报价单被 deal-board.ts 当作孤儿在谈单重复计入 negotiatingTotalCents | 2026-12-26 |
+| [BUG-428](BUG-428-negative-receivable-inflates-unscheduled.md) | deal-board.ts 未校验回款计划负金额静默虚增未排期余额并产出负已收 | 2026-12-26 |
+| [BUG-429](BUG-429-multi-quote-opp-double-counted.md) | 单商机关联多份备选报价时 deal-board.ts 将次要报价拆为独立在谈单双倍虚增盘子 | 2026-12-26 |
+| [BUG-430](BUG-430-future-contract-breaks-conservation.md) | 未来季度签约合同被 deal-board.ts 静默漏出 quarterSignedCents 与 priorActiveContractsCents | 2026-12-26 |
+| [BUG-432](BUG-432-overpayment-silently-clamped-no-unknown.md) | 单笔回款超付被静默钳零 outstandingCents 而未写入 unknowns | 2026-12-26 |
+| [BUG-433](BUG-433-duplicate-deal-and-contract-id-collision.md) | 重复合同 ID 静默丢行无 unknowns 且跨表或历史表重复 deal.id 导致 key 冲突与抽屉错开 | 2026-12-26 |
+| [BUG-434](BUG-434-timeline-same-day-duplicate-key.md) | 同一合同同日多笔回款生成重复 cashTimeline id 触发 React 列表重复 key | 2026-12-26 |
+| [BUG-437](BUG-437-deal-board-drops-mapped-opportunities.md) | V8 deal-board.ts 对数据源映射.json 加载的异构商机表 100% 静默丢单（缺 expectedClose 映射） | 2026-12-26 |
+| [BUG-438](BUG-438-unit-guard-bypassed-by-parse-error.md) | connector-mapping.ts 万元/元万倍量级防线在前 3 行触发 UNIT_PARSE_ERROR 时被短路绕过 | 2026-12-26 |
+| [BUG-439](BUG-439-contract-l1-false-clean-risk-verdict.md) | 仅存在合同级 L1 文档时 runHealth 误将缺失的信号表与互动态表标为已读并把风险判为未见异常 | 2026-12-26 |
+| [BUG-440](BUG-440-workflow-judge-unknowns-inverted-to-blocked.md) | runHostDeterministicOperator 未对 dealInput.unknowns 降级能接，触发出口门禁将盈利单反转为 blocked 不能接 | 2026-12-26 |
+| [BUG-441](BUG-441-preview-pasted-quote-ignores-blueprint-overlay.md) | previewPastedQuote 忽略 blueprintOverlay，导致会话预检毛利与 deals_quote 及沙盒偏离 10% | 2026-12-26 |
+| [BUG-449](BUG-449-snapshot-effective-rules-drops-overlay-without-quotes.md) | buildHomeSnapshot 在缺失或空 报价单.csv 时从 effectiveRules.quote 丢失 Layer-1 01-fixed-delivery 阈值叠加 | 2026-12-26 |
+| [BUG-450](BUG-450-scan-omits-contracts-in-load-l1-sources.md) | runScan（deals_scan）调用 loadL1Sources 遗漏 contracts 导致合同级 L1 文档被误跳过或错归商机 | 2026-12-26 |
+| [BUG-451](BUG-451-ledger-signature-ignores-raw-evidence-root.md) | computeLedgerSignature 遗漏 原始资料/ 根目录证据文件，修改被引用原文后账本指纹不变 | 2026-12-26 |

@@ -12,6 +12,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'no
 import { extname, join, posix, resolve } from 'node:path'
 import { ALLOWED_OVERRIDE_FILES, MAX_OVERRIDE_BYTES, SLUG_TO_ARCHETYPE_ID } from './declarative-eval.ts'
 import { isPathInside } from './safe-path.ts'
+import { MAX_SOURCE_BYTES, VERIFIABLE_EXTENSIONS } from './evidence.ts'
 import { MAX_REMOTE_CACHE_FILE_BYTES, parseRemoteFrontmatter } from './remote-cache.ts'
 import { quarterOfDate } from './dates.ts'
 
@@ -42,7 +43,9 @@ const SIGNATURE_FILES = [
   '缓存/L0/来源元数据.json',
 ]
 
+const SIGNATURE_FILES_SET = new Set(SIGNATURE_FILES)
 const REMOTE_L1_DIR = '缓存/L1'
+const LOCAL_EVIDENCE_DIR = '原始资料'
 const LOCAL_L1_DIR = '原始资料/L1'
 const OVERLAY_ARCHETYPES_DIR = '定制叠加/archetypes'
 const REMOTE_L1_EXTS = new Set(['.md', '.markdown', '.txt'])
@@ -50,15 +53,24 @@ const MAX_REMOTE_L1_DEPTH = 2
 const MAX_REMOTE_L1_FILES = 50
 const MAX_LOCAL_L1_DEPTH = 5
 const MAX_LOCAL_L1_FILES = 100
-const MAX_LOCAL_L1_FILE_BYTES = 2 * 1024 * 1024
+// Depth 6 from 原始资料/ preserves depth 5 beneath sibling subdirectories outside L1/.
+const MAX_LOCAL_ROOT_EVIDENCE_DEPTH = 6
+const MAX_LOCAL_ROOT_EVIDENCE_FILES = 100
 const MAX_OVERLAY_OVERRIDE_FILES = 64
 
-function collectLocalL1Files(rootDir: string, realRoot: string): string[] {
+function collectLocalEvidenceTree(
+  rootDir: string,
+  realRoot: string,
+  startRel: string,
+  maxDepth: number,
+  maxFiles: number,
+  skipRelDir?: string,
+): string[] {
   const out: string[] = []
-  if (hasSymlinkComponent(rootDir, LOCAL_L1_DIR)) return out
+  if (hasSymlinkComponent(rootDir, startRel)) return out
 
   function walk(relDir: string, depth: number): void {
-    if (depth > MAX_LOCAL_L1_DEPTH || out.length >= MAX_LOCAL_L1_FILES) return
+    if (depth > maxDepth || out.length >= maxFiles) return
     const absDir = resolve(rootDir, relDir)
     let lst
     try {
@@ -80,18 +92,20 @@ function collectLocalL1Files(rootDir: string, realRoot: string): string[] {
     } catch {
       return
     }
-    entries.sort((a, b) => a.name.localeCompare(b.name))
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     for (const entry of entries) {
-      if (out.length >= MAX_LOCAL_L1_FILES) break
+      if (out.length >= maxFiles) break
       if (entry.isSymbolicLink()) continue
       const childRel = posix.join(relDir, entry.name)
       if (entry.isDirectory()) {
+        if (skipRelDir !== undefined && childRel === skipRelDir) continue
         walk(childRel, depth + 1)
-      } else if (entry.isFile() && REMOTE_L1_EXTS.has(extname(entry.name).toLowerCase())) {
+      } else if (entry.isFile() && VERIFIABLE_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
+        if (SIGNATURE_FILES_SET.has(childRel)) continue
         try {
           const abs = resolve(rootDir, childRel)
           const fileLst = lstatSync(abs)
-          if (fileLst.isSymbolicLink() || !fileLst.isFile() || fileLst.size > MAX_LOCAL_L1_FILE_BYTES) continue
+          if (fileLst.isSymbolicLink() || !fileLst.isFile() || fileLst.size > MAX_SOURCE_BYTES) continue
           out.push(childRel)
         } catch {
           continue
@@ -100,8 +114,22 @@ function collectLocalL1Files(rootDir: string, realRoot: string): string[] {
     }
   }
 
-  walk(LOCAL_L1_DIR, 0)
+  walk(startRel, 0)
   return out
+}
+
+function collectLocalEvidenceFiles(rootDir: string, realRoot: string): string[] {
+  // Reserve independent budgets so root/sibling evidence files cannot starve 原始资料/L1/ (and vice versa).
+  const l1Files = collectLocalEvidenceTree(rootDir, realRoot, LOCAL_L1_DIR, MAX_LOCAL_L1_DEPTH, MAX_LOCAL_L1_FILES)
+  const rootFiles = collectLocalEvidenceTree(
+    rootDir,
+    realRoot,
+    LOCAL_EVIDENCE_DIR,
+    MAX_LOCAL_ROOT_EVIDENCE_DEPTH,
+    MAX_LOCAL_ROOT_EVIDENCE_FILES,
+    LOCAL_L1_DIR,
+  )
+  return [...new Set([...l1Files, ...rootFiles])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
 function collectArchetypeOverlayFiles(rootDir: string, realRoot: string): string[] {
@@ -169,13 +197,20 @@ function hasSymlinkComponent(rootDir: string, relPath: string): boolean {
   return false
 }
 
-function hashContainedFile(hash: ReturnType<typeof createHash>, rootDir: string, realRoot: string, rel: string): void {
+function hashContainedFile(
+  hash: ReturnType<typeof createHash>,
+  rootDir: string,
+  realRoot: string,
+  rel: string,
+  maxBytes?: number,
+): void {
   const abs = resolve(rootDir, rel)
   try {
     const realFile = realpathSync(abs)
     if (!isPathInside(realRoot, realFile)) return
     const info = statSync(realFile)
     if (!info.isFile()) return
+    if (maxBytes !== undefined && info.size > maxBytes) return
     // In-root symlinks are allowed (loadTable reads them too); out-of-root
     // links were rejected above. Always hash content: legal tables reach 5 MiB
     // and a same-size edit with a restored mtime must still change the signature.
@@ -291,8 +326,8 @@ export function computeLedgerSignature(
   for (const rel of SIGNATURE_FILES) {
     hashContainedFile(hash, dataDir, realRoot, rel)
   }
-  for (const rel of collectLocalL1Files(dataDir, realRoot)) {
-    hashContainedFile(hash, dataDir, realRoot, rel)
+  for (const rel of collectLocalEvidenceFiles(dataDir, realRoot)) {
+    hashContainedFile(hash, dataDir, realRoot, rel, MAX_SOURCE_BYTES)
   }
   for (const rel of collectRemoteL1Files(dataDir, realRoot)) {
     hashContainedFile(hash, dataDir, realRoot, rel)
