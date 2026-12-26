@@ -5,7 +5,7 @@ opened: 2026-12-26
 
 # 老板视角 × CFO 视角：告别「周报节拍」、回到「眼前几单生意」的用户体验研究
 
-> 状态：调研中 ｜ 问题：当前首页以「本周三问 / 本周晨报 / 周报节奏」为入口，反而用时间节拍抢走了老板注意力、且把同一单生意切碎在不同问题块里；从真实小老板（眼前几单生意一目了然：在探索/在谈、正在做/待回款、过去已结）与 CFO/财务（真钱、全成本、现金流与风控）双视角出发，产品体验到底应该按谁的心智组织，如何自然回答「该不该探索、该不该做、赚不赚钱、有没有机会、钱回不回得来」？ ｜ 消费者：用户 2026-12-26 实机体验反馈与调研指令（当前聚焦纯用户体验与心智模型，暂不进入技术方案与代码修改） ｜ 产出的卡：— ｜ 结论：—
+> 状态：调研中 ｜ 问题：当前首页以「本周三问 / 本周晨报 / 周报节奏」为入口，反而用时间节拍抢走了老板注意力、且把同一单生意切碎在不同问题块里；从真实小老板（眼前几单生意一目了然：在探索/在谈、正在做/待回款、过去已结）与 CFO/财务（真钱、全成本、现金流与风控）双视角出发，产品体验到底应该按谁的心智组织，如何自然回答「该不该探索、该不该做、赚不赚钱、有没有机会、钱回不回得来」？ ｜ 消费者：[V8 眼前生意盘与渐进深潜](../../issues/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md)（`待落地`） ｜ 产出的卡：[V8 眼前生意盘与渐进深潜](../../issues/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md) ｜ 结论：2026-12-26 已完成四轮 UX 推敲（V8.2 原型通过 CDP 断言与 10 张截图目视复核）及底层引擎实码审计，确立「小老板的皮 × CFO 的骨、L0→L3 渐进深潜、绝不连孩子带盆泼掉 V6.1/V7.2 全部流程资产」并由 Owner 拍板 3 项取舍，已 promote 为正式 `待落地` Feature issue（实施收口后随 issue 同变更归档）
 
 ## 一句话方向判断（初稿，待用户拍板）
 
@@ -32,9 +32,11 @@ opened: 2026-12-26
 | [2026-12-26-owner-and-cfo-mental-models.md](2026-12-26-owner-and-cfo-mental-models.md) | 首轮用户心智与 UX 调研正文：现状体验诊断、小老板 vs. CFO 外部调研、四角色拟真访谈、核心体验主张、三种候选 IA 与待拍板问题 | 2026-12-26 |
 | [2026-12-26-empathy-first-and-progressive-depth.md](2026-12-26-empathy-first-and-progressive-depth.md) | 二轮深挖正文：小老板初见心理与放弃率机制、「高情商懂财务副手」隐喻、L0→L3 四层渐进深潜、Day 0 零表冷启动、现存文案黑话净化表与四条转场剧本 | 2026-12-26 |
 | [2026-12-26-v8-empathy-critique-and-v8-1-tuning.md](2026-12-26-v8-empathy-critique-and-v8-1-tuning.md) | 三轮换位自审与 V8.1 调优：对 V8 首版揪出 7 处小老板与 CFO 真实盲区（¥840万未排期对账、非报价单粗算沙盒、四列看板、单内顺口问管家、叠加全盘资金提醒、活态四关拍板、Day 0 纯净起步）并落地升级 | 2026-12-26 |
-| [prototype/owner-deal-desk-v8.html](prototype/owner-deal-desk-v8.html) | **V8.1 单文件离线可交互 HTML 体验原型**（零外部请求、严格 CSP、直连真 `quote-core.ts` 与 14 单真实样例 + 56 份原文证据） | 2026-12-26 |
+| [2026-12-26-v8-2-ultimate-craft-polish.md](2026-12-26-v8-2-ultimate-craft-polish.md) | 四轮极致打磨（V8.2）：1.5 秒一句定心总定调、按需展开未来回款进账轴、0.3 秒卡片微视觉标尺、沙盒理想vs老账双标尺与明早谈单底牌一页纸、单间扑克牌连翻与沉浸预览 | 2026-12-26 |
+| [2026-12-26-data-and-engine-support-audit.md](2026-12-26-data-and-engine-support-audit.md) | **Promote 前置底层数据与引擎实码审计**：揪出跨季合同/回款被截断、历史毛利率未解析、缺 Host `dealBoard` 单一事实源、L1 缺合同归属、与 V6.1/V7.2 零影子复用接线及 Wave 1–3 推进蓝图 | 2026-12-26 |
+| [prototype/owner-deal-desk-v8.html](prototype/owner-deal-desk-v8.html) | **V8.2 单文件离线可交互 HTML 体验原型**（零外部请求、严格 CSP、直连真 `quote-core.ts` 与 14 单真实样例 + 56 份原文证据） | 2026-12-26 |
 | [prototype/README.md](prototype/README.md) · [prototype/extract-data.ts](prototype/extract-data.ts) · [prototype/styles.ts](prototype/styles.ts) · [prototype/app.ts](prototype/app.ts) · [prototype/build.ts](prototype/build.ts) | V8 原型遍历指南、真实数据提取器、样式表、交互视图与单文件构建器 | 2026-12-26 |
-| [prototype/check/e2e.ts](prototype/check/e2e.ts) · [prototype/screenshots/](prototype/screenshots/) | 无头 Chrome CDP 端到端断言（0 JS 异常、0 外部请求、0 横向溢出、L0 零黑话、真算账重算验证）与 9 张参考截图 | 2026-12-26 |
+| [prototype/check/e2e.ts](prototype/check/e2e.ts) · [prototype/screenshots/](prototype/screenshots/) | 无头 Chrome CDP 端到端断言（0 JS 异常、0 外部请求、0 横向溢出、L0 零黑话、真算账重算验证）与 10 张参考截图 | 2026-12-26 |
 
 ## 调研边界与下一步说明
 

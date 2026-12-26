@@ -1,4 +1,4 @@
-# V8.1 离线可交互体验原型（眼前生意盘 × L0→L3 渐进深潜）
+# V8.2 离线可交互体验原型（眼前生意盘 × L0→L3 渐进深潜 × 极致打磨版）
 
 > 所属研究题：[../README.md](../README.md)（`调研中`）
 > 单文件成品：[owner-deal-desk-v8.html](owner-deal-desk-v8.html)（零外部网络请求、严格 CSP、内嵌仓库真实 `deals-workspace/生意管家` 14 单生意与真实 `quote-core.ts` 整数算账引擎）

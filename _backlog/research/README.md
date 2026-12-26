@@ -51,7 +51,7 @@ opened: YYYY-MM-DD
 | 研究题 | 一句话 |
 |---|---|
 | [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（两类界面分家 + 隔离版 AI 代配顾问 + 真 `guard-policy.ts`）；含 [统一界面演进与 5 条预留接缝契约](connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，Layer A、Phase B1 与 Phase B1.5 均已结（[Issue 01](../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) → [Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) → [Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)），剩余 Phase B2 按户真实企业试点由 [连接器 Layer B（Phase B2）](../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板` · 触发条件见 [triggers.md](../triggers.md)）跟踪 |
-| [owner-and-cfo-deal-centric-ux](owner-and-cfo-deal-centric-ux/README.md) | 老板视角 × CFO 视角纯 UX 调研：诊断「本周三问 / 周报节奏」抢注意力与切碎单子的病灶，对比小老板「眼前几单生意（探索/在谈/在做/已结）」与 CFO「真钱与风控」双心智，提出「小老板的皮 × CFO 的骨」候选体验方向（`调研中`） |
+| [owner-and-cfo-deal-centric-ux](owner-and-cfo-deal-centric-ux/README.md) | 老板视角 × CFO 视角 UX 调研、V8.2 离线可交互原型与底层数据/引擎实码审计；已确立「眼前生意盘 × L0→L3 渐进深潜 × 无损保留 V6.1/V7.2 流程资产」，已 promote 为 [V8 眼前生意盘与渐进深潜](../issues/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md)（`待落地`） |
 
 当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 

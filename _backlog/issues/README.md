@@ -10,9 +10,10 @@
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
+| [V8 眼前生意盘与渐进深潜：去周报节拍、补齐全盘资金底座、无损桥接 V6.1/V7.2 专业流程](2026-12-26-v8-owner-deal-desk-and-progressive-depth.md) | Feature | 待落地 | 现在做 |
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
+当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
 
 ## 最近归档
 

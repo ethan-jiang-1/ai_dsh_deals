@@ -105,6 +105,277 @@ button {
   font-size: 12px;
   color: var(--ink-3);
 }
+.immerse-restore {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 35;
+  background: var(--surface);
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  box-shadow: var(--shadow-sm);
+  opacity: 0.78;
+  transition: opacity 0.15s;
+}
+.immerse-restore:hover {
+  opacity: 1;
+  color: var(--ink);
+}
+
+/* Executive calm 1-sentence brief inside cash pulse */
+.calm-lead {
+  padding-bottom: 13px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.calm-lead-text {
+  font-size: 14.5px;
+  color: var(--ink);
+  line-height: 1.6;
+}
+.calm-lead-text strong {
+  font-weight: 650;
+}
+.focus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  margin: 0 3px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 580;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger);
+  vertical-align: baseline;
+  transition: transform 0.1s, opacity 0.15s;
+}
+.focus-chip:hover {
+  opacity: 0.86;
+}
+.focus-chip.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+/* Expandable cashflow timeline strip */
+.cash-timeline {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.tl-slot {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  width: 100%;
+  transition: border-color 0.15s;
+}
+.tl-slot:hover {
+  border-color: var(--line-strong);
+}
+.tl-slot.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+.tl-slot.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+.tl-when {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  margin-bottom: 3px;
+}
+.tl-amt {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.tl-who {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 3px;
+}
+
+/* Micro-visuals inside deal cards (0.3-second visual scan) */
+.micro-viz {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.micro-bar {
+  width: 160px;
+  max-width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+  display: flex;
+  flex-shrink: 0;
+}
+.micro-seg-ok { background: var(--ok); }
+.micro-seg-danger { background: var(--danger); }
+.micro-seg-wait { background: #94A3B8; }
+.micro-seg-unsched {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--warn-line),
+    var(--warn-line) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+}
+.micro-caption {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.micro-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.micro-dot-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.micro-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-strong);
+  display: inline-block;
+}
+.micro-dot.on {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+/* Margin ruler (used in L0 quote card & L2 sandbox reality vs optimistic dual ruler) */
+.ruler-box {
+  position: relative;
+  height: 26px;
+  margin: 8px 0 4px;
+}
+.ruler-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 11px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--danger-line) 0%, var(--danger-line) 42%, var(--warn-line) 42%, var(--warn-line) 66%, var(--ok-line) 66%, var(--ok-line) 100%);
+}
+.ruler-tick {
+  position: absolute;
+  top: 7px;
+  width: 1.5px;
+  height: 14px;
+  background: var(--ink-3);
+  transform: translateX(-50%);
+}
+.ruler-marker {
+  position: absolute;
+  top: 5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--surface);
+  transform: translateX(-50%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.ruler-marker.sim { background: var(--accent); }
+.ruler-marker.danger { background: var(--danger); }
+.ruler-marker.ok { background: var(--ok); }
+.ruler-marker.stress { background: var(--warn); width: 11px; height: 11px; top: 6.5px; }
+.ruler-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-3);
+  margin-bottom: 10px;
+}
+
+/* Drawer poker-flip navigation */
+.drawer-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.nav-step-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.nav-step-btn:hover:not(:disabled) {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+.nav-step-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* One-page negotiation battle card */
+.battle-card {
+  margin-top: 14px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 14px;
+  padding: 15px 17px;
+}
+.battle-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.battle-card-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--accent);
+  margin: 0;
+}
+.battle-card pre {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+.reply-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
 .proto-bar-left, .proto-bar-right {
   display: flex;
   align-items: center;
@@ -1347,13 +1618,13 @@ button {
 
 /* Responsive */
 @media (max-width: 960px) {
-  .kanban-grid {
+  .kanban-grid, .cash-timeline {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 720px) {
-  .kanban-grid {
+  .kanban-grid, .cash-timeline {
     grid-template-columns: 1fr;
   }
   .cash-pulse-grid {
@@ -7102,6 +7373,8 @@ function mountOwnerDealDeskV8(root) {
         scene: 'daily',
         viewMode: 'list',
         theme: 'light',
+        immersive: false,
+        showCashTimeline: false,
         stageFilter: 'all',
         searchQuery: '',
         pastExpanded: false,
@@ -7121,6 +7394,7 @@ function mountOwnerDealDeskV8(root) {
         day0Draft: '',
         quickDraft: '',
         copiedNote: null,
+        showBattleCard: false,
     };
     let toastTimer = null;
     function showToast(msg) {
@@ -7183,6 +7457,77 @@ function mountOwnerDealDeskV8(root) {
     function getGateDecision(dealId, gateIdx) {
         return state.gateState[dealId]?.[String(gateIdx)] ?? 'pending';
     }
+    function mapMarginPctPos(bps) {
+        if (bps === null)
+            return 0;
+        const n = Number(bps);
+        const pct = ((n + 500) / 3000) * 100;
+        return Math.max(2, Math.min(98, Math.round(pct * 10) / 10));
+    }
+    function renderCardMicroVisual(deal) {
+        if (deal.stage === 'active' && deal.amountCents > 0) {
+            const received = (deal.payments ?? []).reduce((s, p) => s + p.receivedCents, 0);
+            const overdue = (deal.payments ?? []).filter((p) => p.overdueDays > 0).reduce((s, p) => s + p.outstandingCents, 0);
+            const waiting = (deal.payments ?? []).filter((p) => p.overdueDays === 0).reduce((s, p) => s + p.outstandingCents, 0);
+            const unsched = deal.unscheduledCents ?? 0;
+            const pOk = Math.round((received * 100) / deal.amountCents);
+            const pOver = Math.round((overdue * 100) / deal.amountCents);
+            const pWait = Math.round((waiting * 100) / deal.amountCents);
+            const pUn = Math.max(0, 100 - pOk - pOver - pWait);
+            const parts = [];
+            if (pOk > 0)
+                parts.push(`已收 ${pOk}%`);
+            if (pOver > 0)
+                parts.push(`逾期 ${pOver}%`);
+            if (pWait > 0)
+                parts.push(`待到期 ${pWait}%`);
+            if (unsched > 0)
+                parts.push(`未排期 ${pUn}%`);
+            return `
+        <div class="micro-viz">
+          <div class="micro-bar" aria-hidden="true">
+            <div class="micro-seg-ok" style="width:${pOk}%"></div>
+            <div class="micro-seg-danger" style="width:${pOver}%"></div>
+            <div class="micro-seg-wait" style="width:${pWait}%"></div>
+            <div class="micro-seg-unsched" style="width:${pUn}%"></div>
+          </div>
+          <span class="micro-caption num">${esc(parts.join(' · '))}</span>
+        </div>
+      `;
+        }
+        if (deal.quoteInput && !deal.isEstimatedQuote) {
+            const ev = (0, quote_core_ts_1.evaluateSingleQuote)(deal.quoteInput, state.rules);
+            const curPos = mapMarginPctPos(ev.costs.grossMarginBps);
+            const floorPos = mapMarginPctPos(state.rules.floorMarginBps);
+            const isBad = ev.costs.grossMarginBps !== null && ev.costs.grossMarginBps < BigInt(state.rules.floorMarginBps);
+            return `
+        <div class="micro-viz">
+          <div class="micro-bar" style="position:relative;overflow:visible;background:var(--line)" aria-hidden="true">
+            <div style="position:absolute;left:${floorPos}%;top:-3px;width:1.5px;height:11px;background:var(--ink-3)"></div>
+            <div style="position:absolute;left:${curPos}%;top:-3px;width:10px;height:10px;border-radius:999px;transform:translateX(-50%);background:${isBad ? 'var(--danger)' : 'var(--ok)'};border:1.5px solid var(--surface)"></div>
+          </div>
+          <span class="micro-caption num">真毛利 ${esc(formatBpsPct(ev.costs.grossMarginBps))} vs 底线 ${esc(formatBpsPct(state.rules.floorMarginBps))}</span>
+        </div>
+      `;
+        }
+        if (deal.stage === 'exploring' && deal.qualification && deal.qualification.length > 0) {
+            const shortLabels = ['拍板人', '预算', '关键前提', '投入上限'];
+            return `
+        <div class="micro-viz">
+          <div class="micro-dots">
+            ${deal.qualification
+                .slice(0, 4)
+                .map((q, i) => {
+                const on = getQualifyChecked(deal, q.id, q.checked);
+                return `<span class="micro-dot-item"><i class="micro-dot${on ? ' on' : ''}"></i>${esc(shortLabels[i] ?? q.label.slice(0, 4))}</span>`;
+            })
+                .join('')}
+          </div>
+        </div>
+      `;
+        }
+        return '';
+    }
     function renderDealCard(deal) {
         const selected = state.selectedDealId === deal.id;
         const amountLabel = deal.quoteAmountCents
@@ -7206,6 +7551,7 @@ function mountOwnerDealDeskV8(root) {
             <span class="deal-meta-inline">${esc(deal.customer)} · ${esc(deal.stageText)}</span>
           </div>
           <p class="deal-summary">${esc(deal.oneLineSummary)}</p>
+          ${renderCardMicroVisual(deal)}
         </div>
         <div class="deal-right">
           <span class="deal-amount num">${esc(amountLabel)}</span>
@@ -7257,8 +7603,66 @@ function mountOwnerDealDeskV8(root) {
         const priorContractsCents = allDeals
             .filter((d) => d.stage === 'active' && d.expectedDate && d.expectedDate < '2026-10-01')
             .reduce((s, d) => s + d.amountCents, 0);
+        const runningDeals = allDeals.filter((d) => d.stage !== 'past');
+        const urgentItems = [];
+        if (cash.overdueDeal) {
+            urgentItems.push({
+                id: cash.overdueDeal.id,
+                label: `${cash.overdueDeal.customer} ${formatWanFromCents(cash.overdueTotal)} 尾款超期`,
+            });
+        }
+        if (toughQuoteDeal && toughQuoteDeal.tone === 'danger') {
+            urgentItems.push({
+                id: toughQuoteDeal.id,
+                label: `${toughQuoteDeal.customer} 报价破底线`,
+            });
+        }
+        else if (toughQuoteDeal) {
+            urgentItems.push({
+                id: toughQuoteDeal.id,
+                label: `${toughQuoteDeal.customer} 垫资重待谈条款`,
+                warn: true,
+            });
+        }
+        const calmRestCount = Math.max(0, runningDeals.length - urgentItems.length);
+        const timelineSlots = [];
+        const activeDeals = allDeals.filter((d) => d.stage === 'active');
+        for (const d of activeDeals) {
+            for (const p of d.payments ?? []) {
+                if (p.outstandingCents <= 0)
+                    continue;
+                timelineSlots.push({
+                    when: p.overdueDays > 0 ? `已超期 ${p.overdueDays} 天（原定 ${p.dueDate}）` : `预计到账 ${p.dueDate}`,
+                    amt: formatWanFromCents(p.outstandingCents),
+                    who: `${d.customer} · 合同尾款`,
+                    dealId: d.id,
+                    tone: p.overdueDays > 0 ? 'danger' : '',
+                });
+            }
+        }
+        timelineSlots.sort((a, b) => (a.tone === 'danger' ? -1 : b.tone === 'danger' ? 1 : a.when.localeCompare(b.when)));
+        if (cash.unscheduledTotal > 0 && cash.unscheduledDeal) {
+            timelineSlots.push({
+                when: '未登记日期（防漏钱）',
+                amt: formatWanFromCents(cash.unscheduledTotal),
+                who: '青禾 ¥520万 + 华辰尾款 ¥320万',
+                dealId: cash.unscheduledDeal.id,
+                tone: 'warn',
+            });
+        }
         return `
-      <section class="cash-pulse" aria-label="钱袋子一瞥">
+      <section class="cash-pulse" aria-label="今日生意定调与钱袋子一瞥">
+        <div class="calm-lead">
+          <div class="calm-lead-text">
+            ${urgentItems.length > 0
+            ? `眼下 <strong class="num">${runningDeals.length}</strong> 单在跑，先盯 <strong>${urgentItems.length} 件事</strong>：${urgentItems
+                .map((u) => `<button type="button" class="focus-chip${u.warn ? ' warn' : ''}" data-open-deal="${esc(u.id)}">${esc(u.label)} →</button>`)
+                .join('')} 其余 <span class="num">${calmRestCount}</span> 单按节奏走就行。`
+            : `眼下 <strong class="num">${runningDeals.length}</strong> 单在跑，整体稳当，没有着火的单子。`}
+          </div>
+          <button type="button" class="btn-quiet" data-toggle-timeline="1">${state.showCashTimeline ? '收起回款进账轴 ▴' : '看接下来钱怎么进兜 ▾'}</button>
+        </div>
+
         <div class="cash-pulse-grid">
           <div class="pulse-cell">
             <span class="pulse-label">已排期应收（已入账 ${esc(formatWanFromCents(cash.receivedTotal))}）</span>
@@ -7283,6 +7687,23 @@ function mountOwnerDealDeskV8(root) {
             <span class="pulse-note">拍板人与预算未齐，先别免费投人天</span>
           </div>
         </div>
+
+        ${state.showCashTimeline && timelineSlots.length > 0
+            ? `
+          <div class="cash-timeline" data-cash-timeline="1">
+            ${timelineSlots
+                .map((slot) => `
+              <button type="button" class="tl-slot ${slot.tone ?? ''}" data-open-deal="${esc(slot.dealId)}">
+                <div class="tl-when">${esc(slot.when)}</div>
+                <div class="tl-amt num">${esc(slot.amt)}</div>
+                <div class="tl-who">${esc(slot.who)}</div>
+              </button>
+            `)
+                .join('')}
+          </div>
+        `
+            : ''}
+
         <div class="pulse-foot">
           <span class="num">本季新签 ${esc(formatWanFromCents(signedCents))}${priorContractsCents > 0 ? `（另有前期在手合同 ${esc(formatWanFromCents(priorContractsCents))}）` : ''} · 离季度目标还差 ${esc(formatWanFromCents(gapCents))}（仅供参考，不催汇报）</span>
           <span>数据更新于 ${esc(generated_data_ts_1.V8_DATA.asOf)} · 只读查看，绝不改原文件</span>
@@ -7489,7 +7910,7 @@ function mountOwnerDealDeskV8(root) {
     `;
     }
     function renderInlineAskBox(deal) {
-        const reply = state.dealReplies[deal.id];
+        const replies = state.dealReplies[deal.id] ?? [];
         return `
       <div class="ask-box">
         <p class="ask-box-title">关于「${esc(deal.customer)}」这单，顺口问管家一句：</p>
@@ -7502,14 +7923,20 @@ function mountOwnerDealDeskV8(root) {
           <input type="text" class="quick-input" data-deal-ask-input="1" placeholder="比如：这单还能压多少成本？或者合同条款有啥坑？" value="${esc(state.dealAskDraft)}" />
           <button type="submit" class="btn-secondary">问一下</button>
         </form>
-        ${reply
+        ${replies.length > 0
             ? `
-          <div class="ask-reply" data-deal-reply="1">
-            <div class="ask-reply-meta">管家答复 · 问：「${esc(reply.question)}」</div>
-            <div>${esc(reply.answer)}</div>
-            ${reply.actionLabel && reply.actionMode
-                ? `<div style="margin-top:8px"><button type="button" class="btn-accent" data-reply-action="1">${esc(reply.actionLabel)}</button></div>`
+          <div class="reply-thread">
+            ${replies
+                .map((reply, idx) => `
+              <div class="ask-reply" data-deal-reply="${idx}">
+                <div class="ask-reply-meta">管家答复 · 问：「${esc(reply.question)}」</div>
+                <div>${esc(reply.answer)}</div>
+                ${reply.actionLabel && reply.actionMode
+                ? `<div style="margin-top:8px"><button type="button" class="btn-accent" data-reply-action="${idx}">${esc(reply.actionLabel)}</button></div>`
                 : ''}
+              </div>
+            `)
+                .join('')}
           </div>
         `
             : ''}
@@ -7586,6 +8013,35 @@ function mountOwnerDealDeskV8(root) {
         <button type="button" class="preset-btn" data-sb-preset="advance35">首付 35% + 账期 90天</button>
         <button type="button" class="preset-btn" data-sb-preset="cut6">如果客户再砍 6%</button>
       </div>
+
+      ${(() => {
+            const simPos = mapMarginPctPos(costs.grossMarginBps);
+            const floorPos = mapMarginPctPos(state.rules.floorMarginBps);
+            const targetPos = mapMarginPctPos(state.rules.targetMarginBps);
+            const stressPos = simResult.historyStress ? mapMarginPctPos(simResult.historyStress.stressMarginBps) : null;
+            const simCls = verdictTone === 'danger' ? 'danger' : verdictTone === 'ok' ? 'ok' : 'sim';
+            return `
+          <div style="margin:6px 0 12px">
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink-2)">
+              <span>毛利标尺：<strong>当前试算 ${esc(formatBpsPct(costs.grossMarginBps))}</strong>${simResult.historyStress ? ` vs <strong style="color:var(--warn)">按老账超支 ${esc(formatBpsPct(simResult.historyStress.stressMarginBps))}</strong>` : ''}</span>
+              <span class="num">底线 ${esc(formatBpsPct(state.rules.floorMarginBps))} · 目标 ${esc(formatBpsPct(state.rules.targetMarginBps))}</span>
+            </div>
+            <div class="ruler-box" aria-hidden="true">
+              <div class="ruler-track" style="background:linear-gradient(90deg,var(--danger-line) 0%,var(--danger-line) ${floorPos}%,var(--warn-line) ${floorPos}%,var(--warn-line) ${targetPos}%,var(--ok-line) ${targetPos}%,var(--ok-line) 100%)"></div>
+              <div class="ruler-tick" style="left:${floorPos}%" title="底线"></div>
+              <div class="ruler-tick" style="left:${targetPos}%" title="目标"></div>
+              ${stressPos !== null ? `<div class="ruler-marker stress" style="left:${stressPos}%" title="按老账跑满人天"></div>` : ''}
+              <div class="ruler-marker ${simCls}" style="left:${simPos}%" title="当前试算毛利"></div>
+            </div>
+            <div class="ruler-labels num" style="position:relative;height:16px">
+              <span style="position:absolute;left:0">-5%</span>
+              <span style="position:absolute;left:${floorPos}%;transform:translateX(-50%)">底线 ${esc(formatBpsPct(state.rules.floorMarginBps))}</span>
+              <span style="position:absolute;left:${targetPos}%;transform:translateX(-50%)">目标 ${esc(formatBpsPct(state.rules.targetMarginBps))}</span>
+              <span style="position:absolute;right:0">25%+</span>
+            </div>
+          </div>
+        `;
+        })()}
 
       <div class="sandbox-kpis">
         <div class="kpi-tile">
@@ -7671,6 +8127,30 @@ function mountOwnerDealDeskV8(root) {
               </div>
             `)
                 .join('')}</div>`}
+
+      ${(() => {
+            const battleText = [
+                `【${deal.name} · 明早进场谈单底牌（仅供老板私人参考，绝不自动外发）】`,
+                `• 开场锚定价：先报 ${targetWan}（留出让步空间，目标毛利 ${formatBpsPct(state.rules.targetMarginBps)}）`,
+                `• 坚决不签底线：低于 ${floorWan}（底线毛利 ${formatBpsPct(state.rules.floorMarginBps)}）直接说不；当前试算 ¥${draft.quoteWanInt}万 真实毛利 ${formatBpsPct(costs.grossMarginBps)}（${sim.verdict}）`,
+                `• 现金流换条件筹码：价格微调可以谈，但首付必须提到 ≥${Math.max(30, Math.round(state.rules.minAdvanceRatioBps / 100))}%、垫资账期压回 ≤${Math.min(90, state.rules.fundingDaysAlert)} 天、质保 ≤${state.rules.maxStandardWarrantyYears} 年`,
+                simResult.historyStress
+                    ? `• 防自欺提醒：同类老工程实际跑了 ${Math.round(simResult.historyStress.baselinePersonDays / 100)} 人天，现场绝不能口头答应“免费顺带把二期做了”`
+                    : `• 范围提醒：把交付清单和验收标准写进纸面，避免后期无休止返工`,
+                sim.mustNegotiate.length > 0
+                    ? `• 本次必谈 ${sim.mustNegotiate.length} 条：${sim.mustNegotiate.map((m) => m.label).join('、')}`
+                    : `• 当前试算条件已无硬红线，可推进落纸面签约`,
+            ].join('\n');
+            return `
+          <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn-accent" data-toggle-battle="1">${state.showBattleCard ? '收起谈单底牌' : '生成明早谈单底牌（一页纸）'}</button>
+            ${state.showBattleCard ? `<button type="button" class="btn-secondary" data-copy-note="${esc(battleText)}">复制底牌存微信</button>` : ''}
+          </div>
+          ${state.showBattleCard
+                ? `<div class="battle-card" data-battle-card="1"><div class="battle-card-head"><h4 class="battle-card-title">老板私人谈单底牌（只读一页纸）</h4><span class="badge neutral">不自动外发</span></div><pre>${esc(battleText)}</pre></div>`
+                : ''}
+        `;
+        })()}
     `;
     }
     function renderL2Audit(deal) {
@@ -7919,6 +8399,9 @@ function mountOwnerDealDeskV8(root) {
                 deepContent = renderL2Collections(deal);
             bodyHtml = `${l2TabsHtml}${deepContent}${renderEvidenceSection(deal)}`;
         }
+        const curIndex = allDeals.findIndex((d) => d.id === deal.id);
+        const prevDeal = curIndex > 0 ? allDeals[curIndex - 1] : null;
+        const nextDeal = curIndex >= 0 && curIndex < allDeals.length - 1 ? allDeals[curIndex + 1] : null;
         return `
       <div class="drawer-backdrop" data-close-drawer-bg="1">
         <aside class="drawer-panel${inL2 ? ' wide' : ''}" role="dialog" aria-label="${esc(deal.name)}">
@@ -7937,7 +8420,11 @@ function mountOwnerDealDeskV8(root) {
                 · ${esc(deal.owner)}
               </div>
             </div>
-            <button type="button" class="drawer-close" data-close-drawer="1">关闭</button>
+            <div class="drawer-head-actions">
+              <button type="button" class="nav-step-btn" title="上一单（键盘 ←）" ${prevDeal ? `data-step-deal="${esc(prevDeal.id)}"` : 'disabled'}>‹ 上一单</button>
+              <button type="button" class="nav-step-btn" title="下一单（键盘 →）" ${nextDeal ? `data-step-deal="${esc(nextDeal.id)}"` : 'disabled'}>下一单 ›</button>
+              <button type="button" class="drawer-close" data-close-drawer="1">关闭</button>
+            </div>
           </div>
           <div class="drawer-body">
             ${bodyHtml}
@@ -8006,22 +8493,25 @@ function mountOwnerDealDeskV8(root) {
         document.documentElement.setAttribute('data-theme', state.theme);
         const allDeals = getActiveDeals();
         root.innerHTML = `
+      ${state.immersive
+            ? `<button type="button" class="immerse-restore" data-toggle-immersive="1">显示原型切换条</button>`
+            : `
       <div class="proto-bar">
         <div class="proto-bar-left">
-          <span class="proto-tag">体验原型 V8.1 · 可交互遍历</span>
+          <span class="proto-tag">体验原型 V8.2 · 极致打磨版</span>
           <div class="proto-pill-group" role="group" aria-label="切换体验阶段">
             <button type="button" class="proto-pill${state.scene === 'daily' ? ' active' : ''}" data-switch-scene="daily">日常扫盘（14 单真实样例）</button>
             <button type="button" class="proto-pill${state.scene === 'day0' ? ' active' : ''}" data-switch-scene="day0">第 0 天冷启动（零表格起步）</button>
             ${state.customDeals.length > 0
-            ? `<button type="button" class="proto-pill${state.scene === 'fresh' ? ' active' : ''}" data-switch-scene="fresh">我的新盘子（${state.customDeals.length} 单）</button>`
-            : ''}
+                ? `<button type="button" class="proto-pill${state.scene === 'fresh' ? ' active' : ''}" data-switch-scene="fresh">我的新盘子（${state.customDeals.length} 单）</button>`
+                : ''}
           </div>
         </div>
         <div class="proto-bar-right">
-          <span>遍历路线：眼前盘子（清单/看板）→ 点一单看简明账 & 顺口问 → 进专业层</span>
+          <button type="button" class="proto-pill" data-toggle-immersive="1">沉浸预览</button>
           <button type="button" class="proto-pill" data-toggle-theme="1">${state.theme === 'light' ? '深色模式' : '浅色模式'}</button>
         </div>
-      </div>
+      </div>`}
 
       <header class="topbar">
         <div class="brand">
@@ -8070,6 +8560,31 @@ function mountOwnerDealDeskV8(root) {
             render();
             return;
         }
+        if (target.closest('[data-toggle-immersive]')) {
+            state.immersive = !state.immersive;
+            render();
+            return;
+        }
+        if (target.closest('[data-toggle-timeline]')) {
+            state.showCashTimeline = !state.showCashTimeline;
+            render();
+            return;
+        }
+        if (target.closest('[data-toggle-battle]')) {
+            state.showBattleCard = !state.showBattleCard;
+            render();
+            return;
+        }
+        const stepBtn = target.closest('[data-step-deal]');
+        if (stepBtn && stepBtn.dataset.stepDeal) {
+            state.selectedDealId = stepBtn.dataset.stepDeal;
+            state.l2Mode = 'none';
+            state.copiedNote = null;
+            state.showBattleCard = false;
+            state.dealAskDraft = '';
+            render();
+            return;
+        }
         const stageBtn = target.closest('[data-stage]');
         if (stageBtn) {
             state.stageFilter = stageBtn.dataset.stage || 'all';
@@ -8086,6 +8601,7 @@ function mountOwnerDealDeskV8(root) {
             state.selectedDealId = openDealBtn.dataset.openDeal ?? null;
             state.l2Mode = 'none';
             state.copiedNote = null;
+            state.showBattleCard = false;
             state.dealAskDraft = '';
             render();
             return;
@@ -8094,6 +8610,7 @@ function mountOwnerDealDeskV8(root) {
             state.selectedDealId = null;
             state.l2Mode = 'none';
             state.copiedNote = null;
+            state.showBattleCard = false;
             render();
             return;
         }
@@ -8118,14 +8635,19 @@ function mountOwnerDealDeskV8(root) {
         if (askChip && state.selectedDealId) {
             const deal = getActiveDeals().find((d) => d.id === state.selectedDealId);
             if (deal) {
-                state.dealReplies[deal.id] = answerDealQuestion(deal, askChip.dataset.dealAskChip ?? '', state.rules);
+                const prev = state.dealReplies[deal.id] ?? [];
+                const nextReply = answerDealQuestion(deal, askChip.dataset.dealAskChip ?? '', state.rules);
+                state.dealReplies[deal.id] = [...prev.slice(-2), nextReply];
                 render();
             }
             return;
         }
-        if (target.closest('[data-reply-action]') && state.selectedDealId) {
+        const replyActionBtn = target.closest('[data-reply-action]');
+        if (replyActionBtn && state.selectedDealId) {
             const deal = getActiveDeals().find((d) => d.id === state.selectedDealId);
-            const reply = state.dealReplies[state.selectedDealId];
+            const list = state.dealReplies[state.selectedDealId] ?? [];
+            const idx = Number(replyActionBtn.dataset.replyAction ?? list.length - 1);
+            const reply = list[idx] ?? list.at(-1);
             if (deal && reply?.actionMode) {
                 if (reply.actionPatch && deal.quoteInput) {
                     const cur = getSandboxDraft(deal);
@@ -8343,12 +8865,15 @@ function mountOwnerDealDeskV8(root) {
                 showToast('随便问一句，或者点上面的快捷问题');
                 return;
             }
-            state.dealReplies[deal.id] = answerDealQuestion(deal, state.dealAskDraft, state.rules);
+            const prev = state.dealReplies[deal.id] ?? [];
+            state.dealReplies[deal.id] = [...prev.slice(-2), answerDealQuestion(deal, state.dealAskDraft, state.rules)];
             state.dealAskDraft = '';
             render();
         }
     });
     document.addEventListener('keydown', (event) => {
+        const tag = event.target?.tagName;
+        const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
         if (event.key === 'Escape') {
             if (state.showSettings) {
                 state.showSettings = false;
@@ -8357,6 +8882,20 @@ function mountOwnerDealDeskV8(root) {
             else if (state.selectedDealId) {
                 state.selectedDealId = null;
                 state.l2Mode = 'none';
+                state.showBattleCard = false;
+                render();
+            }
+            return;
+        }
+        if (!isTyping && state.selectedDealId && !state.showSettings && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            const allDeals = getActiveDeals();
+            const idx = allDeals.findIndex((d) => d.id === state.selectedDealId);
+            const nextIdx = event.key === 'ArrowLeft' ? idx - 1 : idx + 1;
+            if (nextIdx >= 0 && nextIdx < allDeals.length) {
+                state.selectedDealId = allDeals[nextIdx].id;
+                state.l2Mode = 'none';
+                state.showBattleCard = false;
+                state.copiedNote = null;
                 render();
             }
         }

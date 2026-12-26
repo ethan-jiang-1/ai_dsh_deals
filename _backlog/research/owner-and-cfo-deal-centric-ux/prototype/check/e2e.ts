@@ -149,13 +149,25 @@ try {
   assert.ok(l0Text.includes('青禾食品产线数字化一期（新中标增补）'), 'Duplicate 青禾 deal name should be disambiguated')
 
   const jbCount = await evaluate<number>(
-    `document.querySelectorAll('[data-open-deal="OPP-1101"]').length`,
+    `document.querySelectorAll('.deal-card[data-open-deal="OPP-1101"]').length`,
   )
-  assert.equal(jbCount, 2, '江北机场 should appear once in cash pulse link + once as unified deal card')
+  assert.equal(jbCount, 1, '江北机场 should appear exactly once as unified deal card')
+  assert.ok(l0Text.includes('眼下 10 单在跑，先盯 2 件事'), 'Calm 1-sentence executive brief missing')
+  const microBars = await evaluate<number>(`document.querySelectorAll('.micro-bar').length`)
+  assert.ok(microBars >= 3, 'Micro-visual progress/margin bars missing on L0 cards')
 
   const overflow1440 = await evaluate<boolean>('document.documentElement.scrollWidth > window.innerWidth')
   assert.equal(overflow1440, false, 'Horizontal overflow at 1440px')
   await shot('v8-01-l0-board-light.png')
+
+  // 1a. Expand cash inflow timeline right inside L0 cash pulse
+  await evaluate(`document.querySelector('[data-toggle-timeline="1"]').click()`)
+  await sleep(160)
+  const tlSlots = await evaluate<number>(`document.querySelectorAll('.tl-slot').length`)
+  assert.equal(tlSlots, 4, 'Cash inflow timeline should display 4 chronological slots')
+  await shot('v8-10-cash-timeline.png')
+  await evaluate(`document.querySelector('[data-toggle-timeline="1"]').click()`)
+  await sleep(120)
 
   // 1b. Switch to 4-column Kanban view and verify all 4 lifecycle columns render without overflow
   await evaluate(`document.querySelector('[data-view-mode="kanban"]').click()`)
@@ -185,27 +197,46 @@ try {
   assert.ok(!l1Text.includes('合在一起看了'), 'Developer-centric copy should be removed from L1')
   const firstActiveId = await evaluate<string>(`document.querySelector('[data-group="active"] .deal-card')?.getAttribute('data-open-deal') || ''`)
   assert.equal(firstActiveId, 'HT-2026-047', 'Overdue deal 宁海化工 should sort first in active group')
-  // Test inline Deputy Q&A chip inside L1!
-  await evaluate(`document.querySelector('[data-deal-ask-chip]').click()`)
+  // Test multi-turn inline Deputy Q&A chips inside L1!
+  await evaluate(`document.querySelectorAll('[data-deal-ask-chip]')[0].click()`)
+  await sleep(120)
+  await evaluate(`document.querySelectorAll('[data-deal-ask-chip]')[1].click()`)
   await sleep(150)
-  const replyText = await evaluate<string>(`document.querySelector('[data-deal-reply]')?.innerText || ''`)
-  assert.ok(replyText.includes('1000 天') && replyText.includes('真实毛利'), 'Inline L1 Deputy Q&A should compute live margin reply')
+  const replyCount = await evaluate<number>(`document.querySelectorAll('[data-deal-reply]').length`)
+  assert.equal(replyCount, 2, 'Multi-turn L1 Deputy Q&A should preserve both replies')
+  const replyText = await evaluate<string>(`document.querySelector('.reply-thread')?.innerText || ''`)
+  assert.ok(replyText.includes('1000 天') && replyText.includes('35%'), 'Both live computed replies should be visible')
   await evaluate(`const btn = document.querySelector('[data-toggle-ev]'); if (btn) btn.click()`)
   await sleep(150)
   await shot('v8-02-l1-deal-brief.png')
 
-  // 4. L1 -> L2-A CFO Sandbox (live BigInt recalculation + portfolio cash alert + sweet preset)
+  // 4. L1 -> L2-A CFO Sandbox (dual ruler + portfolio cash alert + one-page battle card)
   await evaluate(`document.querySelector('[data-enter-l2="sandbox"]').click()`)
   await sleep(200)
   const l2Before = await evaluate<string>(`document.querySelector('.drawer-panel').innerText`)
   assert.ok(l2Before.includes('老账泼冷水提醒'), 'Historical stress warning missing in L2 sandbox')
   assert.ok(l2Before.includes('叠加全盘资金水位提醒'), 'Portfolio cash alert missing in L2 sandbox')
+  assert.ok(l2Before.includes('毛利标尺'), 'Dual margin ruler missing in L2 sandbox')
   assert.ok(l2Before.includes('必须和客户谈下来的条款'), 'Must-negotiate clauses missing')
   const emptyClauseTitles = await evaluate<number>(
     `Array.from(document.querySelectorAll('.drawer-panel .gate-title')).filter((el) => !el.textContent.trim()).length`,
   )
   assert.equal(emptyClauseTitles, 0, 'Must-negotiate clause card has empty title')
+  await evaluate(`document.querySelector('[data-toggle-battle="1"]').click()`)
+  await sleep(160)
+  const battleText = await evaluate<string>(`document.querySelector('[data-battle-card]')?.innerText || ''`)
+  assert.ok(battleText.includes('开场锚定价') && battleText.includes('坚决不签底线'), 'One-page battle card missing key lines')
   await shot('v8-03-l2-cfo-sandbox.png')
+
+  // Test poker-flip next deal inside drawer
+  await evaluate(`document.querySelector('[data-step-deal]').click()`)
+  await sleep(150)
+  const steppedTitle = await evaluate<string>(`document.querySelector('.drawer-title')?.innerText || ''`)
+  assert.ok(steppedTitle && steppedTitle !== '江北机场智慧运维一期', 'Drawer poker-flip should advance to next deal')
+  await evaluate(`document.querySelector('[data-step-deal]').click()`)
+  await sleep(150)
+  await evaluate(`document.querySelector('[data-enter-l2="sandbox"]').click()`)
+  await sleep(150)
 
   // Click cut6 preset and verify live BigInt recalculation flips verdict to 不能接
   await evaluate(`document.querySelector('[data-sb-preset="cut6"]').click()`)
@@ -304,7 +335,15 @@ try {
   assert.equal(errors.length, 0, `JS exceptions: ${errors.join('; ')}`)
   assert.equal(remoteRequests.length, 0, `Unexpected remote requests: ${remoteRequests.join('; ')}`)
 
-  console.log('v8-e2e: ok — 0 JS errors, 0 remote requests, 0 overflow (1440/390), all L0/L1/L2/L3/Day0 assertions passed, 9 screenshots saved')
+  // Test immersive preview toggle hides proto-bar
+  await evaluate(`document.querySelector('[data-toggle-immersive="1"]').click()`)
+  await sleep(120)
+  const protoBarHidden = await evaluate<boolean>(`document.querySelector('.proto-bar') === null`)
+  assert.equal(protoBarHidden, true, 'Immersive mode should hide prototype bar')
+  await evaluate(`document.querySelector('[data-toggle-immersive="1"]').click()`)
+  await sleep(120)
+
+  console.log('v8-e2e: ok — 0 JS errors, 0 remote requests, 0 overflow (1440/390), all V8.2 assertions passed, 10 screenshots saved')
 } finally {
   try {
     ws?.close()

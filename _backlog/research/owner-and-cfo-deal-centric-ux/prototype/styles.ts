@@ -104,6 +104,277 @@ button {
   font-size: 12px;
   color: var(--ink-3);
 }
+.immerse-restore {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 35;
+  background: var(--surface);
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  box-shadow: var(--shadow-sm);
+  opacity: 0.78;
+  transition: opacity 0.15s;
+}
+.immerse-restore:hover {
+  opacity: 1;
+  color: var(--ink);
+}
+
+/* Executive calm 1-sentence brief inside cash pulse */
+.calm-lead {
+  padding-bottom: 13px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.calm-lead-text {
+  font-size: 14.5px;
+  color: var(--ink);
+  line-height: 1.6;
+}
+.calm-lead-text strong {
+  font-weight: 650;
+}
+.focus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  margin: 0 3px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 580;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger);
+  vertical-align: baseline;
+  transition: transform 0.1s, opacity 0.15s;
+}
+.focus-chip:hover {
+  opacity: 0.86;
+}
+.focus-chip.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+/* Expandable cashflow timeline strip */
+.cash-timeline {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.tl-slot {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  width: 100%;
+  transition: border-color 0.15s;
+}
+.tl-slot:hover {
+  border-color: var(--line-strong);
+}
+.tl-slot.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+.tl-slot.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+.tl-when {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  margin-bottom: 3px;
+}
+.tl-amt {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.tl-who {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 3px;
+}
+
+/* Micro-visuals inside deal cards (0.3-second visual scan) */
+.micro-viz {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.micro-bar {
+  width: 160px;
+  max-width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+  display: flex;
+  flex-shrink: 0;
+}
+.micro-seg-ok { background: var(--ok); }
+.micro-seg-danger { background: var(--danger); }
+.micro-seg-wait { background: #94A3B8; }
+.micro-seg-unsched {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--warn-line),
+    var(--warn-line) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+}
+.micro-caption {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.micro-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.micro-dot-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.micro-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-strong);
+  display: inline-block;
+}
+.micro-dot.on {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+/* Margin ruler (used in L0 quote card & L2 sandbox reality vs optimistic dual ruler) */
+.ruler-box {
+  position: relative;
+  height: 26px;
+  margin: 8px 0 4px;
+}
+.ruler-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 11px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--danger-line) 0%, var(--danger-line) 42%, var(--warn-line) 42%, var(--warn-line) 66%, var(--ok-line) 66%, var(--ok-line) 100%);
+}
+.ruler-tick {
+  position: absolute;
+  top: 7px;
+  width: 1.5px;
+  height: 14px;
+  background: var(--ink-3);
+  transform: translateX(-50%);
+}
+.ruler-marker {
+  position: absolute;
+  top: 5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--surface);
+  transform: translateX(-50%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.ruler-marker.sim { background: var(--accent); }
+.ruler-marker.danger { background: var(--danger); }
+.ruler-marker.ok { background: var(--ok); }
+.ruler-marker.stress { background: var(--warn); width: 11px; height: 11px; top: 6.5px; }
+.ruler-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-3);
+  margin-bottom: 10px;
+}
+
+/* Drawer poker-flip navigation */
+.drawer-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.nav-step-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.nav-step-btn:hover:not(:disabled) {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+.nav-step-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* One-page negotiation battle card */
+.battle-card {
+  margin-top: 14px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 14px;
+  padding: 15px 17px;
+}
+.battle-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.battle-card-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--accent);
+  margin: 0;
+}
+.battle-card pre {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+.reply-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
 .proto-bar-left, .proto-bar-right {
   display: flex;
   align-items: center;
@@ -1346,13 +1617,13 @@ button {
 
 /* Responsive */
 @media (max-width: 960px) {
-  .kanban-grid {
+  .kanban-grid, .cash-timeline {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 720px) {
-  .kanban-grid {
+  .kanban-grid, .cash-timeline {
     grid-template-columns: 1fr;
   }
   .cash-pulse-grid {
