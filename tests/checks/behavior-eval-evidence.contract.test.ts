@@ -78,18 +78,82 @@ test('behavior-eval evidence gate rejects partial pass^k and n<3 evidence', () =
   })
 })
 
-test('behavior-eval evidence gate accepts an explicitly unverified current-surface record with a reason', () => {
-  withRoot((root) => {
-    mkdirSync(join(root, 'packages/dsh-deals-butler/presets'), { recursive: true })
-    writeFileSync(join(root, 'packages/dsh-deals-butler/presets/deals.patch.yml'), 'prefix: a\n')
-    mkdirSync(join(root, 'docs/verification'), { recursive: true })
-    writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
-      schema: 1,
-      status: 'unverified',
-      verifiedAt: '2026-12-26',
-      triggerDigest: computeBehaviorEvalTriggerDigest(root),
-      unverifiedReason: 'no model credential in this environment',
-    }))
-    assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
-  })
+test('behavior-eval evidence gate accepts an explicitly unverified current-surface record with reason, owner, and <=14d expires', () => {
+  const prevToday = process.env.CODE_INVARIANTS_TODAY
+  process.env.CODE_INVARIANTS_TODAY = '2026-12-26'
+  try {
+    withRoot((root) => {
+      mkdirSync(join(root, 'packages/dsh-deals-butler/presets'), { recursive: true })
+      writeFileSync(join(root, 'packages/dsh-deals-butler/presets/deals.patch.yml'), 'prefix: a\n')
+      mkdirSync(join(root, 'docs/verification'), { recursive: true })
+      const digest = computeBehaviorEvalTriggerDigest(root)
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'unverified',
+        verifiedAt: '2026-12-26',
+        expires: '2027-01-09',
+        owner: '@deals-owner',
+        triggerDigest: digest,
+        unverifiedReason: 'no model credential in this environment',
+      }))
+      assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
+
+      // Missing expires / owner fails.
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'unverified',
+        verifiedAt: '2026-12-26',
+        triggerDigest: digest,
+        unverifiedReason: 'no model credential in this environment',
+      }))
+      let probs = verifyBehaviorEvalEvidence(root).problems
+      assert.ok(probs.some((p) => p.includes('expires')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('owner')), JSON.stringify(probs))
+
+      // Expired (< today) fails.
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'unverified',
+        verifiedAt: '2026-12-01',
+        expires: '2026-12-10',
+        owner: '@deals-owner',
+        triggerDigest: digest,
+        unverifiedReason: 'no model credential in this environment',
+      }))
+      probs = verifyBehaviorEvalEvidence(root).problems
+      assert.ok(probs.some((p) => p.includes('过期') || p.includes('expires')), JSON.stringify(probs))
+
+      // > verifiedAt + 14 days fails.
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'unverified',
+        verifiedAt: '2026-12-26',
+        expires: '2027-01-20',
+        owner: '@deals-owner',
+        triggerDigest: digest,
+        unverifiedReason: 'no model credential in this environment',
+      }))
+      probs = verifyBehaviorEvalEvidence(root).problems
+      assert.ok(probs.some((p) => p.includes('14')), JSON.stringify(probs))
+
+      // Protocol doc parity: missing SCENARIO_IDS entry or stale 8/8 / 6 核心场景 + 2 负向控制 fails.
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'unverified',
+        verifiedAt: '2026-12-26',
+        expires: '2027-01-09',
+        owner: '@deals-owner',
+        triggerDigest: digest,
+        unverifiedReason: 'no model credential in this environment',
+      }))
+      writeFileSync(join(root, 'docs/verification/BEHAVIOR-EVAL-PROTOCOL.md'), '# 6 核心场景 + 2 负向控制\n8/8\n`S1`\n')
+      probs = verifyBehaviorEvalEvidence(root).problems
+      assert.ok(probs.some((p) => p.includes('BEHAVIOR-EVAL-PROTOCOL.md') && p.includes('U2')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('8/8')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('6 核心场景 + 2 负向控制')), JSON.stringify(probs))
+    })
+  } finally {
+    if (prevToday === undefined) delete process.env.CODE_INVARIANTS_TODAY
+    else process.env.CODE_INVARIANTS_TODAY = prevToday
+  }
 })

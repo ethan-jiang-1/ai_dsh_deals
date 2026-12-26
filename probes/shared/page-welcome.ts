@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { waitFor } from './wait-for.ts'
 
 /**
  * Shared dismissal for DSH's versioned preview notice.
@@ -59,27 +59,29 @@ export async function dismissWelcomeNotice(
   const acknowledged = options.acknowledged
   const timeoutMs = options.timeoutMs ?? 30000
   const liveAbsentGraceMs = options.liveAbsentGraceMs ?? 8000
-  const pause = options.pause ?? sleep
   const start = Date.now()
-  const deadline = start + timeoutMs
   let sawNotice = false
+  let lastClicked = false
 
-  for (;;) {
-    const state = await evaluate(WELCOME_NOTICE_PROBE_EXPRESSION)
-    if (state?.present) sawNotice = true
-    if (!state?.present) {
-      if (acknowledged) {
-        if (acknowledged()) return
-      } else if (sawNotice || Date.now() - start >= liveAbsentGraceMs) {
-        return
+  await waitFor(
+    async () => {
+      const state = await evaluate(WELCOME_NOTICE_PROBE_EXPRESSION)
+      if (state?.present) sawNotice = true
+      lastClicked = Boolean(state?.clicked)
+      if (!state?.present) {
+        if (acknowledged) {
+          if (acknowledged()) return true
+        } else if (sawNotice || Date.now() - start >= liveAbsentGraceMs) {
+          return true
+        }
       }
-    }
-    if (Date.now() > deadline) {
-      throw new Error(
-        `Welcome notice did not settle within ${timeoutMs}ms (sawNotice=${sawNotice}, `
-        + `acknowledged=${acknowledged ? acknowledged() : 'live-url'})`,
-      )
-    }
-    await pause(state?.clicked ? 300 : 200)
-  }
+      return false
+    },
+    {
+      timeoutMs,
+      intervalMs: lastClicked ? 300 : 200,
+      pause: options.pause,
+      label: `Welcome notice did not settle (sawNotice=${sawNotice}, acknowledged=${acknowledged ? acknowledged() : 'live-url'})`,
+    },
+  )
 }

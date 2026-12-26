@@ -1,13 +1,16 @@
-import { lstatSync, realpathSync } from 'node:fs'
-import { lstat, realpath } from 'node:fs/promises'
+import { lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { lstat, readFile, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
-/**
- * @param {string} root
- * @param {string} target
- */
-export function isPathInside(root: any, target: any) {
+declare const CONFINED_PATH_BRAND: unique symbol
+export type ConfinedPath = string & { readonly [CONFINED_PATH_BRAND]: true }
+
+function isEnoent(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT'
+}
+
+export function isPathInside(root: string, target: string): boolean {
   const resolvedRoot = resolve(root)
   const resolvedTarget = resolve(target)
   if (resolvedTarget === resolvedRoot) return true
@@ -16,23 +19,18 @@ export function isPathInside(root: any, target: any) {
 }
 
 /**
- * @param {string} value
- * @returns {Promise<string | null>} null only when the path does not exist
+ * Returns `null` only when the path does not exist.
  */
-export async function realpathIfExists(value: any) {
+export async function realpathIfExists(value: string): Promise<string | null> {
   try {
     return await realpath(value)
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return null
+    if (isEnoent(error)) return null
     throw error
   }
 }
 
-/**
- * @param {string} value
- * @returns {Promise<string | null>}
- */
-export async function nearestExistingRealpath(value: any) {
+export async function nearestExistingRealpath(value: string): Promise<string | null> {
   let current = resolve(value)
   while (true) {
     const real = await realpathIfExists(current)
@@ -47,11 +45,8 @@ export async function nearestExistingRealpath(value: any) {
  * Resolve a path under a workspace-visible directory and refuse symlink escapes.
  * The returned path is the real target when it exists, otherwise the lexical
  * target whose nearest existing ancestor has been checked.
- *
- * @param {string} baseDir
- * @param {string} requested
  */
-export async function confineToDirectory(baseDir: any, requested: any) {
+export async function confineToDirectory(baseDir: string, requested: string): Promise<ConfinedPath> {
   const base = resolve(baseDir)
   if (isAbsolute(String(requested))) throw new Error('路径必须是允许目录内的相对路径')
   const baseReal = await realpath(base)
@@ -67,13 +62,13 @@ export async function confineToDirectory(baseDir: any, requested: any) {
     try {
       real = await realpath(current)
     } catch (error) {
-      if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+      if (isEnoent(error)) {
         try {
           if ((await lstat(current)).isSymbolicLink()) {
             throw new Error('路径经符号链接指向允许目录之外')
           }
         } catch (statError) {
-          if (!(statError && typeof statError === 'object' && (statError as any).code === 'ENOENT')) {
+          if (!isEnoent(statError)) {
             throw statError
           }
         }
@@ -85,20 +80,25 @@ export async function confineToDirectory(baseDir: any, requested: any) {
       throw error
     }
     if (!isPathInside(baseReal, real)) throw new Error('路径经符号链接指向允许目录之外')
-    return current === candidate ? real : target
+    return (current === candidate ? real : target) as ConfinedPath
   }
 }
 
-export function realpathIfExistsSync(value: any): string | null {
+export async function readConfinedFile(baseDir: string, requested: string): Promise<string> {
+  const confined = await confineToDirectory(baseDir, requested)
+  return readFile(confined, 'utf8')
+}
+
+export function realpathIfExistsSync(value: string): string | null {
   try {
     return realpathSync(value)
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return null
+    if (isEnoent(error)) return null
     throw error
   }
 }
 
-export function nearestExistingRealpathSync(value: any): string | null {
+export function nearestExistingRealpathSync(value: string): string | null {
   let current = resolve(value)
   while (true) {
     const real = realpathIfExistsSync(current)
@@ -109,7 +109,7 @@ export function nearestExistingRealpathSync(value: any): string | null {
   }
 }
 
-function expandHomePath(value: any) {
+function expandHomePath(value: string): string {
   if (value === '~') return homedir()
   if (value.startsWith('~/') || value.startsWith('~\\')) return resolve(homedir(), value.slice(2))
   return value
@@ -119,11 +119,8 @@ function expandHomePath(value: any) {
  * Synchronous counterpart used by the tool execution guard. It permits paths
  * inside `baseDir` but refuses traversal, absolute paths outside it, and
  * symlinks whose nearest existing ancestor escapes the real base.
- *
- * @param {string} baseDir
- * @param {string} requested
  */
-export function confineToDirectorySync(baseDir: any, requested: any) {
+export function confineToDirectorySync(baseDir: string, requested: string): ConfinedPath {
   const base = resolve(baseDir)
   const raw = String(requested ?? '')
   if (raw.trim() === '') throw new Error('路径不能为空')
@@ -142,13 +139,13 @@ export function confineToDirectorySync(baseDir: any, requested: any) {
     try {
       real = realpathSync.native(current)
     } catch (error) {
-      if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+      if (isEnoent(error)) {
         try {
           if (lstatSync(current).isSymbolicLink()) {
             throw new Error('路径经符号链接指向允许目录之外')
           }
         } catch (statError) {
-          if (!(statError && typeof statError === 'object' && (statError as any).code === 'ENOENT')) {
+          if (!isEnoent(statError)) {
             throw statError
           }
         }
@@ -160,6 +157,11 @@ export function confineToDirectorySync(baseDir: any, requested: any) {
       throw error
     }
     if (!isPathInside(baseReal, real)) throw new Error('路径经符号链接指向允许目录之外')
-    return current === candidate ? real : lexical
+    return (current === candidate ? real : lexical) as ConfinedPath
   }
+}
+
+export function readConfinedFileSync(baseDir: string, requested: string): string {
+  const confined = confineToDirectorySync(baseDir, requested)
+  return readFileSync(confined, 'utf8')
 }

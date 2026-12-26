@@ -69,7 +69,7 @@ test('Wave B-1: DealBriefDrawer fixes meeting-note mislabel, duplicate risk tile
     OriginalContent,
   })
 
-  const deals = rawSnapshot.dealBoard.deals as ReadonlyArray<{ readonly id: string; readonly quoteId?: string | null; [k: string]: unknown }>
+  const deals = rawSnapshot.dealBoard.deals
   const beian = deals.find((d) => d.id === 'OPP-1104')!
   assert.ok(beian, 'OPP-1104 must exist in demo')
   let externalEvidenceCalls = 0

@@ -288,14 +288,20 @@ export function createSessionDeskView(
     return { mode: 'overview', quote: null, deal: null, collection: null, collectionKey: null }
   }
 
+  type DeskEvidenceLoadState =
+    | { readonly kind: 'idle' }
+    | { readonly kind: 'loading' }
+    | { readonly kind: 'ready'; readonly data: unknown }
+    | { readonly kind: 'error'; readonly error: string }
+
   function InlineEvidenceViewer({ t, item, asOf, quarter, scope, onClose }: any) {
-    const [state, setState] = useState({ loading: false, data: null as any, error: null as string | null })
+    const [state, setState] = useState({ kind: 'idle' } as DeskEvidenceLoadState)
     const evidenceId = item?.evidenceId
 
     useEffect(() => {
       if (!evidenceId || typeof fetch !== 'function') return undefined
       const controller = new AbortController()
-      setState({ loading: true, data: null, error: null })
+      setState({ kind: 'loading' })
       const params = new URLSearchParams()
       params.set('id', String(evidenceId))
       if (asOf) params.set('asOf', String(asOf))
@@ -314,11 +320,11 @@ export function createSessionDeskView(
           if (!payload || typeof payload !== 'object' || payload.ok !== true) {
             throw new Error(payload?.message || 'EVIDENCE_FAILED')
           }
-          setState({ loading: false, data: payload, error: null })
+          setState({ kind: 'ready', data: payload })
         })
         .catch((err) => {
           if (err?.name === 'AbortError') return
-          setState({ loading: false, data: null, error: err instanceof Error ? err.message : String(err) })
+          setState({ kind: 'error', error: err instanceof Error ? err.message : String(err) })
         })
       return () => controller.abort()
     }, [evidenceId, asOf, quarter, scope])
@@ -333,13 +339,13 @@ export function createSessionDeskView(
         h('button', { type: 'button', className: 'dbt-btn dbt-btn-ghost', onClick: onClose }, t('close')),
       ),
       item.excerpt ? h('p', { className: 'dbt-evidence-excerpt' }, item.excerpt) : null,
-      state.loading
+      state.kind === 'loading'
         ? h('p', { className: 'dbt-detail-note' }, t('originalLoading'))
-        : state.error
+        : state.kind === 'error'
           ? (item.verified && /EVIDENCE_NOT_FOUND|当前快照里没有这条证据|404/.test(state.error)
             ? h('p', { className: 'dbt-detail-note' }, t('canvasAdHocEvidenceNote'))
             : h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`))
-          : state.data
+          : state.kind === 'ready'
             ? h(deps.OriginalContent, { t, result: state.data })
             : null,
     )
@@ -930,7 +936,7 @@ export function createSessionDeskView(
               ),
             ),
             h('div', { className: 'dbt-desk-progress', role: 'img', 'aria-label': `${t('deskReceivedPct')} ${pctLabel}` },
-              h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct ?? 0}%` } }),
+              pct === null ? null : h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct}%` } }),
             ),
             Array.isArray(col.evidence) && col.evidence.length > 0 ? h('div', { className: 'dbt-chip-row', style: { marginTop: 10 } },
               col.evidence.map((ev: any, idx: number) => h('button', {
@@ -1211,5 +1217,5 @@ export function createSessionDeskView(
     }
   }
 
-  return { makeSessionDeskComponent }
+  return { makeSessionDeskComponent, InlineEvidenceViewer }
 }

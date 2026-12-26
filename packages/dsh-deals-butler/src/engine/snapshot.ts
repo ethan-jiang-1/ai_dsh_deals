@@ -9,7 +9,25 @@ import { isPathInside, realpathIfExists } from './safe-path.ts'
 
 export const SNAPSHOT_DIR = '快照'
 
-function sourceOfSnapshot(snapshot: any) {
+export interface SnapshotOpportunityEntry {
+  readonly amountCents: number
+  readonly stage: string
+}
+
+export interface SnapshotRecord {
+  readonly file: string
+  readonly capturedAt: string
+  readonly entries: Record<string, SnapshotOpportunityEntry>
+  readonly bytes: number
+  readonly sha256: string
+  readonly modifiedAt: string
+}
+
+function errnoCode(error: unknown): string | undefined {
+  return error !== null && typeof error === 'object' ? (error as { readonly code?: string }).code : undefined
+}
+
+function sourceOfSnapshot(snapshot: SnapshotRecord) {
   return {
     file: snapshot.file,
     kind: 'snapshot',
@@ -28,36 +46,36 @@ function sourceOfSnapshot(snapshot: any) {
  * @param {string} rootDir
  * @returns {Promise<{ snapshots: { file: string, capturedAt: string, entries: Record<string, { amountCents: number, stage: string }>, bytes: number, sha256: string, modifiedAt: string }[], skipped: { file: string, reason: string }[] }>}
  */
-export async function listSnapshots(rootDir: any) {
-  let rootReal
+export async function listSnapshots(rootDir: string): Promise<{ snapshots: SnapshotRecord[]; skipped: { file: string; reason: string }[] }> {
+  let rootReal: string
   try {
     rootReal = await realpath(rootDir)
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { snapshots: [], skipped: [] }
+    if (errnoCode(error) === 'ENOENT') return { snapshots: [], skipped: [] }
     return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法解析数据目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
-  let dir
+  let dir: string
   try {
     dir = await realpath(join(rootReal, SNAPSHOT_DIR))
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { snapshots: [], skipped: [] }
+    if (errnoCode(error) === 'ENOENT') return { snapshots: [], skipped: [] }
     return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法解析快照目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
   if (!isPathInside(rootReal, dir)) {
     return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: '快照目录经符号链接指向数据目录之外' }] }
   }
-  let names
+  let names: string[]
   try {
     names = (await readdir(dir))
       .filter((name) => name.endsWith('.json'))
       .sort()
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { snapshots: [], skipped: [] }
+    if (errnoCode(error) === 'ENOENT') return { snapshots: [], skipped: [] }
     return { snapshots: [], skipped: [{ file: SNAPSHOT_DIR, reason: `无法读取快照目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
 
-  const snapshots = []
-  const skipped = []
+  const snapshots: SnapshotRecord[] = []
+  const skipped: { file: string; reason: string }[] = []
   for (const name of names) {
     const file = `${SNAPSHOT_DIR}/${name}`
     let realFile
@@ -112,16 +130,19 @@ export async function listSnapshots(rootDir: any) {
       skipped.push({ file, reason: '缺少 opportunities 对象' })
       continue
     }
-    const entries: Record<string, any> = Object.create(null)
+    const entries: Record<string, SnapshotOpportunityEntry> = Object.create(null)
     let valid = true
     for (const [id, rawEntry] of Object.entries(parsed.opportunities)) {
-      const entry = rawEntry as any
-      if (entry === null || typeof entry !== 'object'
-        || !Number.isSafeInteger(entry.amountCents) || typeof entry.stage !== 'string') {
+      if (rawEntry === null || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
         valid = false
         break
       }
-      entries[id] = { amountCents: entry.amountCents, stage: entry.stage }
+      const entry = rawEntry as { readonly amountCents?: unknown; readonly stage?: unknown }
+      if (!Number.isSafeInteger(entry.amountCents) || typeof entry.stage !== 'string') {
+        valid = false
+        break
+      }
+      entries[id] = { amountCents: entry.amountCents as number, stage: entry.stage }
     }
     if (!valid) {
       skipped.push({ file, reason: 'opportunities 中有金额或阶段无效的记录' })
@@ -148,7 +169,7 @@ export async function listSnapshots(rootDir: any) {
  * @param {string} rootDir
  * @param {string} asOf
  */
-export async function latestSnapshotBefore(rootDir: any, asOf: any) {
+export async function latestSnapshotBefore(rootDir: string, asOf: string) {
   if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
   const { snapshots, skipped } = await listSnapshots(rootDir)
   const candidates = snapshots.filter((snapshot) => snapshot.capturedAt < asOf)
@@ -175,7 +196,7 @@ export async function latestSnapshotBefore(rootDir: any, asOf: any) {
  * @param {string} rootDir
  * @param {string} asOf
  */
-export async function captureSnapshot(rootDir: any, asOf: any) {
+export async function captureSnapshot(rootDir: string, asOf: string) {
   if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
   let rootReal
   try {
@@ -193,14 +214,15 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
   const table = await loadTable(rootDir, 'opportunities')
   if (table.status !== 'read') throw new Error(`${table.file}: ${table.reason}`)
 
-  const entries: Record<string, any> = Object.create(null)
-  const skipped = []
-  const parsedRows = table.rows.map((record: any) => ({
+  const entries: Record<string, SnapshotOpportunityEntry> = Object.create(null)
+  const skipped: { row: number; reason: string }[] = []
+  const rows = table.rows as readonly { readonly rowNumber: number; readonly fields: Record<string, string> }[]
+  const parsedRows = rows.map((record) => ({
     record,
     id: record.fields.id,
     amount: parseMoneyToCents(record.fields.amount),
   }))
-  const deduped = dedupeById(parsedRows, (row: any) => row.id)
+  const deduped = dedupeById(parsedRows, (row) => row.id)
   for (const duplicate of deduped.duplicates) {
     skipped.push({
       row: duplicate.duplicate.record.rowNumber,
@@ -208,11 +230,11 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
     })
   }
   for (const row of deduped.unique) {
-    if (row.id === '' || !row.amount.ok) {
+    if (row.id === '' || !row.amount.ok || row.amount.value === undefined) {
       skipped.push({ row: row.record.rowNumber, reason: row.id === '' ? '缺少商机ID' : '金额无法解析' })
       continue
     }
-    entries[row.id] = { amountCents: row.amount.value, stage: row.record.fields.stage }
+    entries[row.id] = { amountCents: Number(row.amount.value), stage: row.record.fields.stage }
   }
   if (Object.keys(entries).length === 0) {
     return { status: 'empty', file: `${SNAPSHOT_DIR}/${asOf}.json`, capturedAt: asOf, count: 0, skipped }
@@ -246,7 +268,7 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
     }
     await link(tempPath, absolute)
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'EEXIST') {
+    if (errnoCode(error) === 'EEXIST') {
       let count: number | null = null
       let existingError: string | null = null
       try {

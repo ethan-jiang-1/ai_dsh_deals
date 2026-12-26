@@ -16,12 +16,12 @@ function fail(message: string): never {
   throw new Error(message)
 }
 
-function normalizeZipName(name: any) {
+function normalizeZipName(name: string): string {
   return name.replaceAll('\\', '/').replace(/^\/+/, '')
 }
 
-function decodeXml(text: any) {
-  return String(text).replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (match, code) => {
+function decodeXml(text: string): string {
+  return String(text).replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (match, code: string) => {
     if (code === 'amp') return '&'
     if (code === 'lt') return '<'
     if (code === 'gt') return '>'
@@ -39,12 +39,12 @@ function decodeXml(text: any) {
   })
 }
 
-function decodeXmlText(text: any) {
+function decodeXmlText(text: string): string {
   const raw = String(text)
   let out = ''
   let last = 0
   const cdataRe = /<!\[CDATA\[([\s\S]*?)\]\]>/g
-  let match
+  let match: RegExpExecArray | null
   while ((match = cdataRe.exec(raw)) !== null) {
     out += decodeXml(raw.slice(last, match.index)) + match[1]
     last = cdataRe.lastIndex
@@ -55,28 +55,19 @@ function decodeXmlText(text: any) {
 function parseAttrs(text: string): Record<string, string> {
   const attrs: Record<string, string> = {}
   const re = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
-  let match
+  let match: RegExpExecArray | null
   while ((match = re.exec(text)) !== null) {
     attrs[match[1]] = decodeXml(match[2] ?? match[3] ?? '')
   }
   return attrs
 }
 
-function stripExtension(name: any) {
+function stripExtension(name: string): string {
   const index = name.lastIndexOf('.')
   return index === -1 ? name : name.slice(0, index)
 }
 
-function localName(name: any) {
-  const index = name.indexOf(':')
-  return index === -1 ? name : name.slice(index + 1)
-}
-
-function tagPattern(name: any, flags = 'g') {
-  return new RegExp(`<(?:[A-Za-z0-9]+:)?${name}\\b`, flags)
-}
-
-function findEocd(buffer: any) {
+function findEocd(buffer: Buffer): number {
   if (buffer.length < 22) fail('xlsx 不是有效的 ZIP 文件')
   const start = Math.max(0, buffer.length - 22 - 0xffff)
   for (let offset = buffer.length - 22; offset >= start; offset -= 1) {
@@ -85,7 +76,22 @@ function findEocd(buffer: any) {
   fail('xlsx 不是有效的 ZIP 文件')
 }
 
-function readZip(buffer: any) {
+interface ZipEntry {
+  readonly name: string
+  readonly flags: number
+  readonly method: number
+  readonly crc: number
+  readonly compressedSize: number
+  readonly uncompressedSize: number
+  readonly localOffset: number
+}
+
+interface ZipReader {
+  readonly entries: Map<string, ZipEntry>
+  readonly readEntry: (name: string) => Buffer | null
+}
+
+function readZip(buffer: Buffer): ZipReader {
   const eocd = findEocd(buffer)
   const entriesOnDisk = buffer.readUInt16LE(eocd + 8)
   const totalEntries = buffer.readUInt16LE(eocd + 10)
@@ -95,7 +101,7 @@ function readZip(buffer: any) {
   if (totalEntries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) fail('不支持 ZIP64')
   if (totalEntries > MAX_ZIP_ENTRIES) fail('工作簿条目数量超过限制')
   if (centralOffset + centralSize > buffer.length) fail('ZIP 中央目录损坏')
-  const entries = new Map()
+  const entries = new Map<string, ZipEntry>()
   let offset = centralOffset
   let totalUncompressed = 0
   for (let index = 0; index < totalEntries; index += 1) {
@@ -124,7 +130,7 @@ function readZip(buffer: any) {
     offset += 46 + nameLength + extraLength + commentLength
   }
 
-  function readEntry(name: any) {
+  function readEntry(name: string): Buffer | null {
     const entry = entries.get(normalizeZipName(name))
     if (entry === undefined) return null
     const headerOffset = entry.localOffset
@@ -165,7 +171,9 @@ function readZip(buffer: any) {
   return { entries, readEntry }
 }
 
-function readXml(zip: any, name: any, required = false) {
+function readXml(zip: ZipReader, name: string, required: true): string
+function readXml(zip: ZipReader, name: string, required?: false): string | null
+function readXml(zip: ZipReader, name: string, required = false): string | null {
   const buffer = zip.readEntry(name)
   if (buffer === null) {
     if (required) fail(`xlsx 缺少 ${name}`)
@@ -175,7 +183,7 @@ function readXml(zip: any, name: any, required = false) {
   return buffer.toString('utf8').replace(/^\uFEFF/, '')
 }
 
-function readWorkbook(zip: any) {
+function readWorkbook(zip: ZipReader) {
   const workbookXml = readXml(zip, 'xl/workbook.xml', true)
   const properties = /<(?:[A-Za-z0-9]+:)?workbookPr\b([^>]*?)\/?>/.exec(workbookXml)
   if (properties !== null) {
@@ -183,9 +191,9 @@ function readWorkbook(zip: any) {
     const date1904 = attrs.date1904?.trim().toLowerCase()
     if (date1904 === '1' || date1904 === 'true') fail('不支持 1904 日期系统')
   }
-  const sheets = []
+  const sheets: Array<{ name: string; relId: string; state: string }> = []
   const sheetRe = /<(?:[A-Za-z0-9]+:)?sheet\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?sheet>)/g
-  let match
+  let match: RegExpExecArray | null
   while ((match = sheetRe.exec(workbookXml)) !== null) {
     const attrs = parseAttrs(match[1])
     const name = attrs.name
@@ -197,7 +205,7 @@ function readWorkbook(zip: any) {
   }
   if (sheets.length === 0) fail('工作簿没有工作表')
   const relsXml = readXml(zip, 'xl/_rels/workbook.xml.rels', true)
-  const relationships = new Map()
+  const relationships = new Map<string, string>()
   const relRe = /<(?:[A-Za-z0-9]+:)?Relationship\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?Relationship>)/g
   while ((match = relRe.exec(relsXml)) !== null) {
     const attrs = parseAttrs(match[1])
@@ -208,7 +216,7 @@ function readWorkbook(zip: any) {
   return { sheets, relationships }
 }
 
-function resolveRelationshipTarget(target: any) {
+function resolveRelationshipTarget(target: string): string {
   const raw = target.replaceAll('\\', '/')
   const resolved = raw.startsWith('/')
     ? posix.normalize(raw.replace(/^\/+/, ''))
@@ -217,19 +225,19 @@ function resolveRelationshipTarget(target: any) {
   return normalizeZipName(resolved)
 }
 
-function readSharedStrings(zip: any) {
+function readSharedStrings(zip: ZipReader): string[] {
   const xml = readXml(zip, 'xl/sharedStrings.xml')
   if (xml === null) return []
-  const strings = []
+  const strings: string[] = []
   const siRe = /<(?:[A-Za-z0-9]+:)?si\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?si>)/g
-  let match
+  let match: RegExpExecArray | null
   while ((match = siRe.exec(xml)) !== null) {
     strings.push(extractTextRuns(match[2] ?? ''))
   }
   return strings
 }
 
-function classifyNumberFormat(numFmtId: any, formatCode: any) {
+function classifyNumberFormat(numFmtId: number, formatCode: string | undefined): 'percent' | 'date' | 'number' {
   if (BUILTIN_PERCENT_FORMATS.has(numFmtId)) return 'percent'
   if (BUILTIN_DATE_FORMATS.has(numFmtId)) return 'date'
   if (typeof formatCode !== 'string' || formatCode === '') return 'number'
@@ -265,14 +273,14 @@ function classifyNumberFormat(numFmtId: any, formatCode: any) {
   return 'number'
 }
 
-function readStyles(zip: any) {
+function readStyles(zip: ZipReader): Array<'percent' | 'date' | 'number'> {
   const xml = readXml(zip, 'xl/styles.xml')
   if (xml === null) return []
-  const numFmts = new Map()
+  const numFmts = new Map<number, string>()
   const numFmtsBlock = /<(?:[A-Za-z0-9]+:)?numFmts\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?numFmts>/.exec(xml)
   if (numFmtsBlock !== null) {
     const numFmtRe = /<(?:[A-Za-z0-9]+:)?numFmt\b([^>]*?)\/?>/g
-    let match
+    let match: RegExpExecArray | null
     while ((match = numFmtRe.exec(numFmtsBlock[1])) !== null) {
       const attrs = parseAttrs(match[1])
       const id = Number.parseInt(attrs.numFmtId ?? '', 10)
@@ -281,9 +289,9 @@ function readStyles(zip: any) {
   }
   const cellXfsBlock = /<(?:[A-Za-z0-9]+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?cellXfs>/.exec(xml)
   if (cellXfsBlock === null) return []
-  const styles = []
+  const styles: Array<'percent' | 'date' | 'number'> = []
   const xfRe = /<(?:[A-Za-z0-9]+:)?xf\b([^>]*?)(?:\/>|>)/g
-  let match
+  let match: RegExpExecArray | null
   while ((match = xfRe.exec(cellXfsBlock[1])) !== null) {
     const attrs = parseAttrs(match[1])
     const numFmtId = Number.parseInt(attrs.numFmtId ?? '0', 10)
@@ -292,7 +300,7 @@ function readStyles(zip: any) {
   return styles
 }
 
-function columnIndexFromLetters(letters: any) {
+function columnIndexFromLetters(letters: string): number | null {
   let value = 0
   for (const character of letters.toUpperCase()) {
     const code = character.charCodeAt(0)
@@ -302,7 +310,7 @@ function columnIndexFromLetters(letters: any) {
   return value - 1
 }
 
-function columnLetter(index: any) {
+function columnLetter(index: number): string {
   let value = index + 1
   let letters = ''
   while (value > 0) {
@@ -313,7 +321,7 @@ function columnLetter(index: any) {
   return letters
 }
 
-function parseCellReference(reference: any) {
+function parseCellReference(reference: string | undefined): { column: number; row: number } | null {
   const match = /^([A-Z]+)(\d+)$/i.exec(reference ?? '')
   if (match === null) return null
   const column = columnIndexFromLetters(match[1])
@@ -322,21 +330,21 @@ function parseCellReference(reference: any) {
   return { column, row }
 }
 
-function extractElementText(xml: any, name: any) {
+function extractElementText(xml: string, name: string): string | null {
   const match = new RegExp(`<(?:[A-Za-z0-9]+:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9]+:)?${name}>`).exec(xml)
   return match === null ? null : decodeXmlText(match[1])
 }
 
-function extractTextRuns(xml: any) {
+function extractTextRuns(xml: string): string {
   const withoutPhonetic = String(xml).replace(/<(?:[A-Za-z0-9]+:)?rPh\b[\s\S]*?<\/(?:[A-Za-z0-9]+:)?rPh>/g, '')
-  const runs = []
+  const runs: string[] = []
   const re = /<(?:[A-Za-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?t>/g
-  let match
+  let match: RegExpExecArray | null
   while ((match = re.exec(withoutPhonetic)) !== null) runs.push(decodeXmlText(match[1]))
   return runs.join('')
 }
 
-function excelSerialToDate(serial: any) {
+function excelSerialToDate(serial: number): string | null {
   if (!Number.isFinite(serial)) return null
   const days = Math.floor(serial)
   if (days < 1 || days === 60) return null
@@ -348,16 +356,24 @@ function excelSerialToDate(serial: any) {
   return `${year}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`
 }
 
-function percentFromNumber(raw: any, cellReference: any) {
+function percentFromNumber(raw: string, cellReference: string): string {
   const parsed = parseScaledDecimal(raw, 4)
   if (!parsed.ok) fail(`单元格 ${cellReference} 的百分比无法解析：${parsed.reason}`)
-  const bps = parsed.value as number
+  const bps = Number(parsed.value)
   const sign = bps < 0 ? '-' : ''
   const abs = Math.abs(bps)
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}%`
 }
 
-function cellValue(cellAttrs: any, content: any, context: any, cellReference: any) {
+interface XlsxReadContext {
+  readonly sheet: string
+  readonly sharedStrings: readonly string[]
+  readonly styles: ReadonlyArray<'percent' | 'date' | 'number'>
+  formulaCount: number
+  readonly columns?: ReadonlySet<string>
+}
+
+function cellValue(cellAttrs: Record<string, string>, content: string, context: XlsxReadContext, cellReference: string): string {
   const type = cellAttrs.t ?? 'n'
   const styleIndex = Number.parseInt(cellAttrs.s ?? '0', 10)
   const style = context.styles[Number.isInteger(styleIndex) ? styleIndex : 0] ?? 'number'
@@ -402,16 +418,16 @@ function cellValue(cellAttrs: any, content: any, context: any, cellReference: an
   return value
 }
 
-function readWorksheet(sheetXml: any, context: any) {
+function readWorksheet(sheetXml: string, context: XlsxReadContext) {
   if (/<(?:[A-Za-z0-9]+:)?mergeCell\b/i.test(sheetXml)) fail('工作表含合并单元格，V0.1 不读取')
   if (/<(?:[A-Za-z0-9]+:)?col\b[^>]*\bhidden\s*=\s*["'](?:1|true)["']/i.test(sheetXml)) fail('工作表含隐藏列，V0.1 不读取')
   if (/<(?:[A-Za-z0-9]+:)?row\b[^>]*\bhidden\s*=\s*["'](?:1|true)["']/i.test(sheetXml)) fail('工作表含隐藏行，V0.1 不读取')
   const sheetDataMatch = /<(?:[A-Za-z0-9]+:)?sheetData\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?sheetData>/.exec(sheetXml)
   if (sheetDataMatch === null) fail('工作表没有数据区域')
   const sheetData = sheetDataMatch[1]
-  const rows = new Map()
+  const rows = new Map<number, string>()
   const rowRe = /<(?:[A-Za-z0-9]+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?row>)/g
-  let rowMatch
+  let rowMatch: RegExpExecArray | null
   let lastRow = 0
   while ((rowMatch = rowRe.exec(sheetData)) !== null) {
     const rowAttrs = parseAttrs(rowMatch[1])
@@ -422,18 +438,18 @@ function readWorksheet(sheetXml: any, context: any) {
     rows.set(rowNumber, rowMatch[2] ?? '')
   }
 
-  function rowCells(rowNumber: any, columnFilter = undefined, tolerateCellErrors = false) {
-    const cells = new Map()
+  function rowCells(rowNumber: number, columnFilter: ReadonlySet<number> | undefined = undefined, tolerateCellErrors = false): Map<number, string> {
+    const cells = new Map<number, string>()
     const rowContent = rows.get(rowNumber) ?? ''
     const cellRe = /<(?:[A-Za-z0-9]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?c>)/g
-    let cellMatch
+    let cellMatch: RegExpExecArray | null
     let lastColumn = -1
     while ((cellMatch = cellRe.exec(rowContent)) !== null) {
       const cellAttrs = parseAttrs(cellMatch[1])
       const ref = parseCellReference(cellAttrs.r)
       const column = ref === null ? lastColumn + 1 : ref.column
       lastColumn = column
-      if (columnFilter !== undefined && !(columnFilter as any).has(column)) continue
+      if (columnFilter !== undefined && !columnFilter.has(column)) continue
       const cellReference = cellAttrs.r ?? `${columnLetter(column)}${rowNumber}`
       const content = cellMatch[2] ?? ''
       try {
@@ -447,7 +463,7 @@ function readWorksheet(sheetXml: any, context: any) {
 
   if (!rows.has(1)) fail('工作表第一行必须是表头')
   const headerRow = rowCells(1, undefined, true)
-  const headers = []
+  const headers: Array<{ name: string; column: number; letter: string }> = []
   for (const [column, name] of [...headerRow.entries()].sort((left, right) => left[0] - right[0])) {
     if (typeof name === 'string' && name.trim() !== '') {
       const headerName = name.trim()
@@ -457,10 +473,10 @@ function readWorksheet(sheetXml: any, context: any) {
     }
   }
   if (headers.length === 0) fail('工作表第一行没有表头')
-  const headerColumns = new Set(headers.map((header) => header.column))
-  const records = []
+  const headerColumns = new Set<number>(headers.map((header) => header.column))
+  const records: Array<{ rowNumber: number; values: string[] }> = []
   for (const rowNumber of [...rows.keys()].filter((number) => number > 1).sort((left, right) => left - right)) {
-    const cells = rowCells(rowNumber, (headerColumns as any))
+    const cells = rowCells(rowNumber, headerColumns)
     const values = headers.map((header) => cells.get(header.column) ?? '')
     if (values.every((value) => String(value).trim() === '')) continue
     records.push({ rowNumber, values })
@@ -478,15 +494,12 @@ function readWorksheet(sheetXml: any, context: any) {
   }
 }
 
-/**
- * Read one table from an .xlsx buffer. The caller owns data-directory path
- * checks and size limits. Only cell cached values are read; formulas are never
- * evaluated. Unsupported workbook features fail loudly with a reason.
- *
- * @param {Buffer} buffer
- * @param {{ sheetName?: string }} [options]
- */
-export function readXlsxTable(buffer: any, options: any = {}) {
+export interface ReadXlsxTableOptions {
+  readonly sheetName?: string
+  readonly columns?: readonly string[]
+}
+
+export function readXlsxTable(buffer: Buffer, options: ReadXlsxTableOptions = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) fail('xlsx 文件为空')
   const zip = readZip(buffer)
   const workbook = readWorkbook(zip)
@@ -502,7 +515,7 @@ export function readXlsxTable(buffer: any, options: any = {}) {
   const sheetXml = readXml(zip, resolveRelationshipTarget(target), true)
   const sharedStrings = readSharedStrings(zip)
   const styles = readStyles(zip)
-  const context = {
+  const context: XlsxReadContext = {
     sheet: sheet.name,
     sharedStrings,
     styles,
@@ -514,9 +527,8 @@ export function readXlsxTable(buffer: any, options: any = {}) {
 
 /**
  * Derive the sheet name the contract expects from a table's CSV path.
- * @param {string} file
  */
-export function sheetNameFromCsvPath(file: any) {
+export function sheetNameFromCsvPath(file: string): string {
   const base = file.split('/').at(-1) ?? file
   return stripExtension(base)
 }

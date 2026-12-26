@@ -119,8 +119,8 @@ test('L1 keyword extraction produces only the supported signal types and keeps p
     const l1 = await loadL1Sources(data, { opportunities })
     const types = l1.signals.map((signal) => signal.fields.type).sort()
     assert.deepEqual(types, ['事实进展', '关键人失联', '比价', '销售承诺'].sort())
-    assert.equal(l1.signals.find((signal) => signal.fields.type === '比价').fields.locator, '第 1 段')
-    assert.equal(l1.signals.find((signal) => signal.fields.type === '关键人失联').fields.locator, '第 2 段')
+    assert.equal(l1.signals.find((signal) => signal.fields.type === '比价')!.fields.locator, '第 1 段')
+    assert.equal(l1.signals.find((signal) => signal.fields.type === '关键人失联')!.fields.locator, '第 2 段')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -187,7 +187,7 @@ test('BUG-290: L1 opportunity ID and alias matching respects alphanumeric token 
       aliases: [{ alias: 'ai', entityId: 'OPP-9', confirmed: true }],
     })
     assert.equal(l1.signals.filter((s) => s.fields.sourceFile.includes('OPP-10')).length, 1)
-    assert.equal(l1.signals.find((s) => s.fields.sourceFile.includes('OPP-10')).fields.oppId, 'OPP-10')
+    assert.equal(l1.signals.find((s) => s.fields.sourceFile.includes('OPP-10'))!.fields.oppId, 'OPP-10')
     assert.equal(l1.signals.filter((s) => s.fields.sourceFile.includes('email.md')).length, 0, 'BUG-290: alias "ai" must not match "email.md"')
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -326,7 +326,7 @@ test('BUG-439/BUG-450: loadL1Sources separates opportunityRead from contractRead
 
     const scanContractOnly = await runScan(data, { asOf: AS_OF })
     assert.equal(
-      scanContractOnly.filesSkipped.some((s: { reason: string }) => s.reason.includes('合同表')),
+      scanContractOnly.filesSkipped.some((s) => (s.reason ?? '').includes('合同表')),
       false,
       `BUG-450: runScan must pass contracts to loadL1Sources, got skipped=${JSON.stringify(scanContractOnly.filesSkipped)}`,
     )

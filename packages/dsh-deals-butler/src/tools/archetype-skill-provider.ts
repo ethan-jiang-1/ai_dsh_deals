@@ -84,7 +84,7 @@ interface SkillRegistryLike {
   readonly registerProvider: (create: (control: { signal: AbortSignal; invalidate: () => void }) => ArchetypeSkillProvider) => unknown
 }
 
-interface SkillHostContextLike {
+export interface SkillHostContextLike {
   readonly skills?: SkillRegistryLike
   readonly get?: (key: string) => unknown
   readonly inject?: (services: string[], callback: (scoped: SkillHostContextLike) => void) => unknown
@@ -185,11 +185,17 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
   const overlayWatchers = new Map<string, { readonly dir: string; readonly watcher: FSWatcher }>()
   let subscribedRegistry: DealsArchetypeRegistry | undefined
   let unsubscribeRegistry: (() => void) | undefined
+  const warnProvider = (context: string, err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (typeof (config as { logger?: { warn?: (m: string) => void } }).logger?.warn === 'function') {
+      (config as { logger: { warn: (m: string) => void } }).logger.warn(`archetype-skill-provider: ${context}: ${msg}`)
+    }
+  }
   const invalidate = () => {
     try {
       config.invalidate?.()
-    } catch {
-      // Never break lookup if registry callback throws after disposal.
+    } catch (err) {
+      warnProvider('invalidate failed', err)
     }
   }
 
@@ -217,8 +223,8 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
     for (const watcher of allWatchers) {
       try {
         watcher.close()
-      } catch {
-        // Ignore close errors.
+      } catch (err) {
+        warnProvider('watcher close failed', err)
       }
     }
     dirWatchers.clear()
@@ -238,12 +244,13 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
         // 定制叠加 directory creation even when the overlay dir is absent.
         const watcher = watch(dataDir, { persistent: false }, () => handleFsEvent(dataDir))
         watcher.on('error', () => {
-          try { watcher.close() } catch { /* ignore */ }
+          try { watcher.close() } catch (err) { warnProvider('data watcher close failed', err) }
           if (dirWatchers.get(dataDir) === watcher) dirWatchers.delete(dataDir)
         })
         dirWatchers.set(dataDir, watcher)
-      } catch {
-        // Data dir may not exist yet; observeStamp retries on the next lookup.
+      } catch (err) {
+        const code = err && typeof err === 'object' ? (err as NodeJS.ErrnoException).code : undefined
+        if (code !== 'ENOENT') warnProvider('data watcher setup failed', err)
       }
     }
     const overlayDir = resolveSafeOverlayDirSync(dataDir)
@@ -251,18 +258,19 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
     const existing = overlayWatchers.get(dataDir)
     if (existing?.dir === overlayDir) return
     if (existing) {
-      try { existing.watcher.close() } catch { /* ignore */ }
+      try { existing.watcher.close() } catch (err) { warnProvider('stale overlay watcher close failed', err) }
       overlayWatchers.delete(dataDir)
     }
     try {
       const watcher = watch(overlayDir, { recursive: true, persistent: false }, () => handleFsEvent(dataDir))
       watcher.on('error', () => {
-        try { watcher.close() } catch { /* ignore */ }
+        try { watcher.close() } catch (err) { warnProvider('overlay watcher close failed', err) }
         if (overlayWatchers.get(dataDir)?.watcher === watcher) overlayWatchers.delete(dataDir)
       })
       overlayWatchers.set(dataDir, { dir: overlayDir, watcher })
-    } catch {
-      // Overlay dir is optional; observeStamp still compares on the next lookup.
+    } catch (err) {
+      const code = err && typeof err === 'object' ? (err as NodeJS.ErrnoException).code : undefined
+      if (code !== 'ENOENT') warnProvider('overlay watcher setup failed', err)
     }
   }
 

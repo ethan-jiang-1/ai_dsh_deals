@@ -25,12 +25,13 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BOSS_BANNED_JARGON } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
 import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../shared/page-runtime-guard.ts'
+import { stopProcessTree } from '../shared/runtime-fixture.ts'
+import { waitFor, waitForDom, waitForFrames } from '../shared/wait-for.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const redactToken = (s: string) => s.replace(/([?&]token=)[^&\s"'`]+/gi, '$1<redacted>')
 const tail = (s: string, n = 40) => redactToken(s).split('\n').slice(-n).join('\n')
 
@@ -48,22 +49,7 @@ function findChrome(): string {
 }
 
 async function stopProc(proc: any) {
-  if (!proc || proc.exitCode !== null) return
-  const sendSig = (sig: NodeJS.Signals) => {
-    try {
-      if (process.platform !== 'win32' && proc.pid) {
-        try { process.kill(-proc.pid, sig) } catch { proc.kill(sig) }
-      } else {
-        proc.kill(sig)
-      }
-    } catch {}
-  }
-  sendSig('SIGTERM')
-  for (let i = 0; i < 40 && proc.exitCode === null; i += 1) await sleep(100)
-  if (proc.exitCode === null) {
-    sendSig('SIGKILL')
-    for (let i = 0; i < 20 && proc.exitCode === null; i += 1) await sleep(50)
-  }
+  await stopProcessTree(proc)
 }
 
 async function startLocalMockMcpServer() {
@@ -134,14 +120,19 @@ async function startLocalMockMcpServer() {
 }
 
 async function waitForUrl(getText: () => string, isExited: () => boolean, pattern: RegExp, timeoutMs = 45000): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const m = pattern.exec(getText())
-    if (m) return m[1]
-    if (isExited()) throw new Error(`harness exited early:\n${tail(getText())}`)
-    await sleep(250)
-  }
-  throw new Error(`harness timed out:\n${tail(getText())}`)
+  return waitFor<string>(
+    () => {
+      const m = pattern.exec(getText())
+      if (m) return m[1]
+      if (isExited()) throw new Error(`harness exited early:\n${tail(getText())}`)
+      return false
+    },
+    { timeoutMs, intervalMs: 250, label: 'harness URL' },
+  ).catch((err) => {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (msg.startsWith('waitFor:')) throw new Error(`harness timed out:\n${tail(getText())}`)
+    throw err
+  })
 }
 
 async function openChrome(chromeBinary: string) {
@@ -155,13 +146,13 @@ async function openChrome(chromeBinary: string) {
     let chromeErr = ''
     chrome.stderr.setEncoding('utf8')
     chrome.stderr.on('data', (c: string) => { chromeErr += c })
-    let browserWs: string | undefined
-    for (let i = 0; i < 100 && !browserWs; i += 1) {
-      const m = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
-      if (m) browserWs = m[1]
-      else await sleep(100)
-    }
-    if (!browserWs) throw new Error('Chrome DevTools WS did not start')
+    const browserWs = await waitFor<string>(
+      () => {
+        const m = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
+        return m ? m[1] : false
+      },
+      { timeoutMs: 10_000, intervalMs: 100, label: 'Chrome DevTools WS' },
+    )
 
     const port = Number(new URL(browserWs).port)
     const targetRes = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })
@@ -226,27 +217,20 @@ async function openChrome(chromeBinary: string) {
 }
 
 async function dismissWelcome(evaluate: (expr: string) => Promise<any>) {
-  for (let i = 0; i < 40; i += 1) {
-    const st = await evaluate(`(() => {
+  await waitForDom(
+    evaluate,
+    `(() => {
       const btns = [...document.querySelectorAll('button')].filter((el) => ['Continue', '继续'].includes((el.textContent || '').trim()));
       const btn = btns.find((el) => !el.disabled && el.getBoundingClientRect().width > 0);
-      if (btn) { btn.click(); return 'clicked'; }
-      if (document.querySelector('[data-testid="deals-ledger-dock"]')) return 'ready';
-      return 'wait';
-    })()`)
-    if (st === 'ready') return
-    await sleep(300)
-  }
+      if (btn) { btn.click(); return false; }
+      return Boolean(document.querySelector('[data-testid="deals-ledger-dock"]'));
+    })()`,
+    { timeoutMs: 12_000, intervalMs: 300, label: 'welcome notice dismiss' },
+  ).catch(() => {})
 }
 
 async function waitUntil<T>(fn: () => Promise<T | null | false | undefined>, label: string, timeoutMs = 20000): Promise<T> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const v = await fn()
-    if (v) return v
-    await sleep(250)
-  }
-  throw new Error(`Timed out waiting for: ${label}`)
+  return waitFor(fn, { timeoutMs, intervalMs: 250, label })
 }
 
 async function main() {
@@ -325,7 +309,7 @@ async function main() {
       return (txt.includes('Continue') || txt.includes('继续') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) ? true : null
     }, 'landing shell visible', 30000)
     await dismissWelcome(browser.evaluate)
-    await sleep(600)
+    await waitForFrames(browser.evaluate, 3)
     await dismissWelcome(browser.evaluate)
     await waitUntil(async () => {
       const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
@@ -383,20 +367,22 @@ async function main() {
     const needsEnable = await browser.evaluate(`Boolean(document.querySelector('[data-testid="bay-enable-connectors-btn"]'))`)
     if (needsEnable) {
       await browser.evaluate(`document.querySelector('[data-testid="bay-enable-connectors-btn"]')?.click()`)
-      // Wait up to 8s for hot-mount; if DSH client bundle needs reload after enabling, reload page once cleanly
+      // Wait up to 12s for hot-mount; if DSH client bundle needs reload after enabling, reload page once cleanly
       let liveReady = false
-      for (let i = 0; i < 30; i += 1) {
-        const status = await browser.evaluate(`({
-          hasBtn: Boolean(document.querySelector('[data-testid="bay-enable-connectors-btn"]')),
-          rpcText: document.querySelector('[data-testid="bay-rpc-status"]')?.textContent || '',
-          err: document.querySelector('[data-testid="bay-rpc-status"]')?.parentElement?.textContent || '',
-        })`)
-        if (!status.hasBtn && /实时 RPC|Live DSH RPC/i.test(status.rpcText)) {
-          liveReady = true
-          break
-        }
-        await sleep(300)
-      }
+      await waitFor(
+        async () => {
+          const status = await browser.evaluate(`({
+            hasBtn: Boolean(document.querySelector('[data-testid="bay-enable-connectors-btn"]')),
+            rpcText: document.querySelector('[data-testid="bay-rpc-status"]')?.textContent || '',
+          })`)
+          if (!status.hasBtn && /实时 RPC|Live DSH RPC/i.test(status.rpcText)) {
+            liveReady = true
+            return true
+          }
+          return false
+        },
+        { timeoutMs: 12_000, intervalMs: 300, label: 'connectors hot-mount' },
+      ).catch(() => {})
       if (!liveReady) {
         // Reload browser tab so DSH loads newly enabled @deepseek-ai/dsh-client-ui-connectors client bundle
         await browser.send('Page.reload', { ignoreCache: true })
@@ -433,7 +419,7 @@ async function main() {
       setVal('[data-testid="mcp-add-name"]', 'mock_crm');
       setVal('[data-testid="mcp-add-url"]', url);
     })(${JSON.stringify(mockMcp.url)})`)
-    await sleep(150)
+    await waitForFrames(browser.evaluate, 2)
     await browser.evaluate(`document.querySelector('[data-testid="mcp-add-submit"]')?.click()`)
 
     await waitUntil(async () => {
@@ -459,7 +445,7 @@ async function main() {
 
     // 5. Switch to Firewall tab -> verify guard-policy allows ONLY read tools and blocks ALL 3 write traps
     await browser.evaluate(`document.querySelector('[data-testid="bay-tab-firewall"]')?.click()`)
-    await sleep(250)
+    await waitForDom(browser.evaluate, `document.querySelectorAll('.dbt-it-row').length > 0`, { timeoutMs: 5000, intervalMs: 100, label: 'firewall rows' }).catch(() => {})
     const fwRows = await browser.evaluate(`(() => {
       const rows = [...document.querySelectorAll('.dbt-it-row')].map((row) => ({
         text: (row.textContent || '').trim(),
@@ -482,7 +468,7 @@ async function main() {
 
     // 6. Switch to Conflicts tab -> verify real 缓存/L0/ reconciliation badge
     await browser.evaluate(`document.querySelector('[data-testid="bay-tab-conflicts"]')?.click()`)
-    await sleep(200)
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-conflict-origin"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'conflict origin badge' }).catch(() => {})
     const conflictOrigin = await browser.evaluate(`document.querySelector('[data-testid="bay-conflict-origin"]')?.textContent || ''`)
     if (!/缓存\/L0|remote L0/i.test(conflictOrigin)) {
       throw new Error(`expected real 缓存/L0/ conflict origin badge, got: ${JSON.stringify(conflictOrigin)}`)

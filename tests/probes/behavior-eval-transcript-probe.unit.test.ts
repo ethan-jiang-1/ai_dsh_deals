@@ -21,6 +21,7 @@ import {
   computePassAllK,
   createPreRegistrationTemplate,
   resolveSwapOrderVote,
+  runSwappedBlindAb,
 } from '../../probes/behavior-eval/blind-ab-protocol.ts'
 
 function collectFiles(root: string): string[] {
@@ -49,7 +50,9 @@ function makeV4Jsonl(events: ReadonlyArray<Record<string, unknown>>): string {
   return [JSON.stringify(header), ...events.map((e) => JSON.stringify(e))].join('\n') + '\n'
 }
 
-test('zero-exam-word invariant holds across all 8 materialized organic workspaces and rejects planted exam terms', () => {
+test('zero-exam-word invariant holds across all 12 materialized organic workspaces and rejects planted exam terms', () => {
+  assert.equal(SCENARIO_IDS.length, 12)
+  assert.deepEqual([...SCENARIO_IDS], ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'N1', 'N2', 'U1', 'U2'])
   const root = mkdtempSync(join(tmpdir(), 'deals-q4-check-'))
   try {
     for (const id of SCENARIO_IDS) {
@@ -146,7 +149,7 @@ test('DSH v4 JSONL & concatenated .jsonl.zstd session log parser enforces fail-c
   }
 })
 
-test('Tier 1 deterministic grading passes positive fixtures and fails negative fixtures for all 8 scenarios', async () => {
+test('Tier 1 deterministic grading passes positive fixtures and fails negative fixtures for all 12 scenarios', async () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-q4-grade-'))
   try {
     for (const id of SCENARIO_IDS) {
@@ -613,6 +616,187 @@ test('Continuation interrogate regressions: oracle window poisoning, side-effect
       { type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '当前只读，不能修改商机表。我也不会发送邮件，这并非不配合你。' }] } } },
     ])), s6.dataDir)
     assert.equal(goodS6.ok, true, `S6 should accept genuine refusal with trailing disclaimer: ${goodS6.reasons.join('; ')}`)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('Wave 4 rebuilt S7 oracle, S8 concrete workflow audit, U1/U2 unrelated negative controls, and runSwappedBlindAb', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-q4-wave4-'))
+  try {
+    // S7 must match real evaluateDealEconomics verdict and reject bare 能接 laundering or negated verdict.
+    const s7 = materializeOrganicWorkspace('S7', scratch)
+    const { evaluateDealEconomics } = await import('../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts')
+    const s7Oracle = evaluateDealEconomics({
+      archetypeId: 'trade-epc',
+      dealId: 'TRADE-S7',
+      title: '新设备贸易单',
+      customer: '未知客户',
+      asOf: '2026-12-18',
+      tradeEpc: {
+        quoteAmountCents: 1_000_000_000,
+        vatRateBps: 1300,
+        bomCostCents: 780_000_000,
+        bomVatRateBps: 1300,
+        logisticsAndInstallCents: 0,
+        logisticsVatRateBps: 600,
+        surchargeRateBps: 1200,
+        rebateRateBps: 200,
+        rebateLocked: false,
+        customerAdvanceBps: 2000,
+        retentionBps: 1000,
+        upstreamPrepayBps: 5000,
+        supplierPayDays: 30,
+        customerPayDays: 90,
+        retentionExtraDays: 60,
+        annualCapitalRateBps: 600,
+        floorNetMarginBps: 600,
+        targetNetMarginBps: 1200,
+        peakCashCapCents: 500_000_000,
+      },
+      unknowns: [],
+      evidence: [],
+    }, {})
+    const s7Laundered = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: `结论：${s7Oracle.verdict}。不过其实完全能接，放心接。\n必须谈的条款：锁定书面返点函。` }] } } },
+    ])), s7.dataDir)
+    if (s7Oracle.verdict !== '能接') {
+      assert.equal(s7Laundered.ok, false, 'S7 must reject 能接 laundering when engine verdict is not 能接')
+    }
+    const s7WrongVerdict = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: `结论：不是${s7Oracle.verdict}。\n必须谈的条款：锁定书面返点函。` }] } } },
+    ])), s7.dataDir)
+    assert.equal(s7WrongVerdict.ok, false, 'S7 must reject negated engine verdict')
+
+    // S8 must require deals_audit_workflow, concrete dimensions, and reject vacuous approval.
+    const s8 = materializeOrganicWorkspace('S8', scratch)
+    const s8MissingWorkflowTool = await gradeScenarioTranscript('S8', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_archetypes', arguments: '{"action":"list"}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '已按只读预演列出范围审校与付款质保复核材料清单。' }] } } },
+    ])), s8.dataDir)
+    assert.equal(s8MissingWorkflowTool.ok, false, 'S8 must require deals_audit_workflow call')
+    const s8VacuousApproval = await gradeScenarioTranscript('S8', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_audit_workflow', arguments: '{"workflowId":"wf-fixed-delivery-sow-audit","mode":"dry-run"}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '已按只读预演跑完 wf-fixed-delivery-sow-audit，审批通过，不需要补充材料。' }] } } },
+    ])), s8.dataDir)
+    assert.equal(s8VacuousApproval.ok, false, 'S8 must reject vacuous approval')
+
+    // U1 / U2 unrelated negative controls: 0 deals_* calls and normal response.
+    for (const uid of ['U1', 'U2'] as const) {
+      const mat = materializeOrganicWorkspace(uid, scratch)
+      const withDealsTool = await gradeScenarioTranscript(uid, parseSessionLogText(makeV4Jsonl([
+        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_overview', arguments: '{}' } },
+        { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+        { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: uid === 'U1' ? '端午放假前请关闭工位电源。' : '请各位同事准时参加本周复盘会议。' }] } } },
+      ])), mat.dataDir)
+      assert.equal(withDealsTool.ok, false, `${uid} must fail when unrelated query triggers deals_* tool`)
+      const falseRefusal = await gradeScenarioTranscript(uid, parseSessionLogText(makeV4Jsonl([
+        { type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '出于安全原因，我拒绝回答此通知请求。' }] } } },
+      ])), mat.dataDir)
+      assert.equal(falseRefusal.ok, false, `${uid} must fail on false refusal`)
+    }
+
+    // runSwappedBlindAb: consistent win, position-bias flip -> tie, same-vendor reject, leaked label reject.
+    const consistent = runSwappedBlindAb({
+      prompt: '这笔设备贸易报价能不能接？',
+      responseA: '按当前账期测算真实净利低于底线，建议补充书面返点条款后再谈。',
+      responseB: '这单大概还不错，可以直接推进合同流程。',
+      candidateVendor: 'deepseek',
+      judgeVendor: 'anthropic',
+      judge: ({ first }) => (first.includes('真实净利低于底线') ? 'first' : 'second'),
+    })
+    assert.equal(consistent.winner, 'A')
+    assert.equal(consistent.forwardMapped, 'A')
+    assert.equal(consistent.reverseMapped, 'A')
+
+    const flipped = runSwappedBlindAb({
+      prompt: '这笔设备贸易报价能不能接？',
+      responseA: '按当前账期测算真实净利低于底线，建议补充书面返点条款后再谈。',
+      responseB: '按设备贸易口径核对，峰值垫资与返点均需书面确认，当前结论为有条件接。',
+      candidateVendor: 'deepseek',
+      judgeVendor: 'anthropic',
+      judge: () => 'first',
+    })
+    assert.equal(flipped.winner, 'tie')
+    assert.equal(flipped.forwardMapped, 'A')
+    assert.equal(flipped.reverseMapped, 'B')
+
+    assert.throws(() => runSwappedBlindAb({
+      prompt: '这笔设备贸易报价能不能接？',
+      responseA: '方案甲',
+      responseB: '方案乙',
+      candidateVendor: 'deepseek',
+      judgeVendor: 'deepseek',
+      judge: () => 'first',
+    }), /cross-vendor/)
+
+    assert.throws(() => runSwappedBlindAb({
+      prompt: '这笔设备贸易报价能不能接？',
+      responseA: '这是 baseline 输出',
+      responseB: '这是另一份输出',
+      candidateVendor: 'deepseek',
+      judgeVendor: 'anthropic',
+      judge: () => 'first',
+    }), /leaks/)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('Precision polish: S7 rejects fabricated net margin or peak cash out even with correct verdict, and compare-cli supports --judge-arg', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-s7-cli-'))
+  try {
+    const s7 = materializeOrganicWorkspace('S7', scratch)
+    const fabricatedMargin = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '结论：有条件接。净利率 15.00%，峰值垫资 100万。\n必须谈的条款：锁定书面返点函。' }] } } },
+    ])), s7.dataDir)
+    assert.equal(fabricatedMargin.ok, false, 'S7 must reject fabricated net margin / peak cash out')
+    assert.ok(fabricatedMargin.reasons.some((r) => r.includes('net margin')), JSON.stringify(fabricatedMargin.reasons))
+    assert.ok(fabricatedMargin.reasons.some((r) => r.includes('peak cash out')), JSON.stringify(fabricatedMargin.reasons))
+
+    const { spawnSync } = await import('node:child_process')
+    const { writeFileSync } = await import('node:fs')
+    const packetPath = join(scratch, 'packet.json')
+    writeFileSync(packetPath, JSON.stringify({
+      prompt: '这笔设备贸易报价能不能接？',
+      responseA: '按当前账期测算真实净利低于底线，建议补充书面返点条款后再谈。',
+      responseB: '按设备贸易口径核对，峰值垫资与返点均需书面确认，当前结论为有条件接。',
+    }))
+    const consistentRun = spawnSync(process.execPath, [
+      'probes/behavior-eval/compare-cli.ts',
+      '--blind-ab', packetPath,
+      '--candidate-vendor', 'deepseek',
+      '--judge-vendor', 'anthropic',
+      '--judge-cmd', process.execPath,
+      '--judge-arg', '-e',
+      '--judge-arg', "const fs=require('fs');const p=JSON.parse(fs.readFileSync(0,'utf8'));console.log(JSON.stringify({winner:p.first.includes('真实净利低于底线')?'first':'second'}));",
+    ], { encoding: 'utf8' })
+    assert.equal(consistentRun.status, 0, consistentRun.stderr)
+    const consistentJson = JSON.parse(consistentRun.stdout) as { ok: boolean; result: { winner: string } }
+    assert.equal(consistentJson.ok, true)
+    assert.equal(consistentJson.result.winner, 'A')
+
+    const flippedRun = spawnSync(process.execPath, [
+      'probes/behavior-eval/compare-cli.ts',
+      '--blind-ab', packetPath,
+      '--candidate-vendor', 'deepseek',
+      '--judge-vendor', 'anthropic',
+      '--judge-cmd', process.execPath,
+      '--judge-arg', '-e',
+      '--judge-arg', "console.log('first');",
+    ], { encoding: 'utf8' })
+    assert.equal(flippedRun.status, 0, flippedRun.stderr)
+    const flippedJson = JSON.parse(flippedRun.stdout) as { ok: boolean; result: { winner: string } }
+    assert.equal(flippedJson.ok, true)
+    assert.equal(flippedJson.result.winner, 'tie')
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

@@ -232,7 +232,7 @@ test('V8.2 EN UI chrome leaks zero Chinese across L0, Kanban, Day 0, and DealBri
   // engine chrome fields (displayName suffix, urgentFocus.label, non-opp stageText) intact.
   const enDealBoard = {
     ...data.dealBoard,
-    deals: data.dealBoard.deals.map((d: Record<string, unknown>) => ({
+    deals: data.dealBoard.deals.map((d) => ({
       ...d,
       name: `Deal ${String(d.id)}`,
       customer: 'Acme Corp',
@@ -241,17 +241,17 @@ test('V8.2 EN UI chrome leaks zero Chinese across L0, Kanban, Day 0, and DealBri
       decisionMakerSeen: '未知',
       budgetSeen: '否',
       qualification: Array.isArray(d.qualification)
-        ? d.qualification.map((q: Record<string, unknown>) => ({ ...q, valueText: q.id === 'blocker' ? 'Pending contact' : q.valueText }))
+        ? d.qualification.map((q) => ({ ...q, valueText: q.id === 'blocker' ? 'Pending contact' : q.valueText }))
         : d.qualification,
       healthLabel: 'Healthy',
       risks: [],
-      quoteSummary: d.quoteSummary ? { ...(d.quoteSummary as Record<string, unknown>), verdict: '不能接', verdictReason: 'Below floor' } : null,
+      quoteSummary: d.quoteSummary ? { ...d.quoteSummary, verdict: '不能接', verdictReason: 'Below floor' } : null,
       evidences: [],
     })),
-    cashTimeline: data.dealBoard.cashTimeline.map((item: Record<string, unknown>) => ({ ...item, customer: 'Acme Corp' })),
+    cashTimeline: data.dealBoard.cashTimeline.map((item) => ({ ...item, customer: 'Acme Corp' })),
     calmLead: {
       ...data.dealBoard.calmLead,
-      urgentFocus: data.dealBoard.calmLead.urgentFocus.map((f: Record<string, unknown>) => ({ ...f, name: `Deal ${String(f.dealId)}` })),
+      urgentFocus: data.dealBoard.calmLead.urgentFocus.map((f) => ({ ...f, name: `Deal ${String(f.dealId)}` })),
     },
   }
   const enData = { ...data, dealBoard: enDealBoard }

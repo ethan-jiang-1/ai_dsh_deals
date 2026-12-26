@@ -161,3 +161,63 @@ export function createPreRegistrationTemplate(input: {
     status: 'template',
   }
 }
+
+export type PositionalJudgeVote = 'first' | 'second' | 'tie'
+
+export interface SwappedBlindAbInput {
+  readonly prompt: string
+  readonly responseA: string
+  readonly responseB: string
+  readonly candidateVendor: string
+  readonly judgeVendor: string
+  readonly maxLengthRatio?: number
+  readonly judge: (pair: { readonly prompt: string; readonly first: string; readonly second: string }) => PositionalJudgeVote
+}
+
+export interface SwappedBlindAbResult {
+  readonly winner: SwapVote
+  readonly forwardRaw: PositionalJudgeVote
+  readonly reverseRaw: PositionalJudgeVote
+  readonly forwardMapped: SwapVote
+  readonly reverseMapped: SwapVote
+  readonly lengthBias: LengthBiasCheck
+  readonly crossVendor: true
+}
+
+function mapForwardVote(raw: PositionalJudgeVote): SwapVote {
+  if (raw === 'first') return 'A'
+  if (raw === 'second') return 'B'
+  if (raw === 'tie') return 'tie'
+  throw new Error(`judge returned invalid vote: ${String(raw)}`)
+}
+
+function mapReverseVote(raw: PositionalJudgeVote): SwapVote {
+  if (raw === 'first') return 'B'
+  if (raw === 'second') return 'A'
+  if (raw === 'tie') return 'tie'
+  throw new Error(`judge returned invalid vote: ${String(raw)}`)
+}
+
+export function runSwappedBlindAb(input: SwappedBlindAbInput): SwappedBlindAbResult {
+  const cross = assertCrossVendorJudge(input.candidateVendor, input.judgeVendor)
+  const packet = buildBlindComparisonPacket({
+    prompt: input.prompt,
+    responseA: input.responseA,
+    responseB: input.responseB,
+    maxLengthRatio: input.maxLengthRatio,
+  })
+  const forwardRaw = input.judge({ prompt: packet.prompt, first: packet.responseA, second: packet.responseB })
+  const reverseRaw = input.judge({ prompt: packet.prompt, first: packet.responseB, second: packet.responseA })
+  const forwardMapped = mapForwardVote(forwardRaw)
+  const reverseMapped = mapReverseVote(reverseRaw)
+  const winner = resolveSwapOrderVote(forwardMapped, reverseMapped)
+  return {
+    winner,
+    forwardRaw,
+    reverseRaw,
+    forwardMapped,
+    reverseMapped,
+    lengthBias: packet.lengthBias,
+    crossVendor: cross.crossVendor,
+  }
+}

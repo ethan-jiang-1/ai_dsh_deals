@@ -80,7 +80,7 @@ try {
   expectFailure(
     '根 AGENTS.md 超过行数上限',
     'AGENTS.md',
-    (text: any) => `${text}${'补充行\n'.repeat(20)}`,
+    (text: any) => `${text}${'补充行\n'.repeat(40)}`,
     ['checks/verify.ts'],
     'AGENTS.md 有',
   )
@@ -108,7 +108,7 @@ try {
   expectFailure(
     '棘轮上限高于实际值会被判 stale',
     'checks/rules/code-invariants-ratchet.json',
-    (text: string) => text.replace('"checks/gate-negative.ts": 36', '"checks/gate-negative.ts": 37'),
+    (text: string) => text.replace('"max": 36,', '"max": 37,'),
     ['checks/verify.ts'],
     '棘轮 stale',
   )
@@ -309,14 +309,14 @@ try {
   expectFailure(
     'check:runtime 不再跑非 demo 状态门',
     'package.json',
-    (text: any) => text.replace(' && pnpm probe:page:states', ''),
+    (text: any) => text.replace(' && node probes/browser/page-states.ts && node probes/browser/v2-page-e2e.ts', ' && node probes/browser/v2-page-e2e.ts'),
     ['--test', 'tests/checks/page-states.contract.test.ts'],
-    'check:runtime must include probe:page:states',
+    'check:runtime must run probe:page:states',
   )
   expectFailure(
     'check:runtime 不再跑 DSH 输出契约探针',
     'package.json',
-    (text: any) => text.replace('pnpm probe:dsh-contract && ', ''),
+    (text: any) => text.replace('node probes/dsh/dsh-contract-smoke.ts && ', ''),
     ['--test', 'tests/checks/page-states.contract.test.ts'],
     'check:runtime must run probe:dsh-contract',
   )
@@ -576,7 +576,7 @@ try {
   expectFailure(
     'v2 多角色工作流存在循环 dependsOn 会被 verify 拦截',
     'packages/dsh-deals-butler/archetypes/06a-composite/workflows/parallel-subpackage-audit/workflow.json',
-    (text: string) => text.replace('"dependsOn": [],', '"dependsOn": ["host-economics-judge"],'),
+    (text: string) => text.replace('"dependsOn": [],', '"dependsOn": ["host-economics-verdict"],'),
     ['checks/verify.ts'],
     'cycle',
   )
@@ -627,6 +627,168 @@ try {
     rmSync(symRoleLink, { force: true })
     rmSync(symOutsideFile, { force: true })
   }
+
+  // Wave 6: 11 new negative mutation cases covering Waves 3-5 L2 AST & governance gates.
+  expectFailure(
+    'no-ts-suppression 拦截 @ts-ignore 注释',
+    'packages/dsh-deals-butler/src/engine/dates.ts',
+    (text: string) => `// @ts-ignore\n${text}`,
+    ['checks/rules/code-invariants.ts'],
+    'no-ts-suppression',
+  )
+  expectFailure(
+    'no-double-cast-unknown 拦截 companion-template 的 as unknown as',
+    'packages/dsh-deals-companion-template/src/index.ts',
+    (text: string) => `${text}\nexport const _negDoubleCast = 'x' as unknown as number\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-double-cast-unknown',
+  )
+  expectFailure(
+    'no-float-money-math 拦截浮点金额乘法',
+    'packages/dsh-deals-butler/src/engine/quote-core.ts',
+    (text: string) => `${text}\nexport const _negFloatMoney = (amountCents: number) => amountCents * 0.13\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-float-money-math',
+  )
+  expectFailure(
+    'no-raw-escape-keydown 拦截客户端裸 Escape 监听',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negEsc = () => window.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Escape') void 0 })\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-raw-escape-keydown',
+  )
+  expectFailure(
+    'no-silent-catch-in-host-tools 拦截 Host 空 catch',
+    'packages/dsh-deals-butler/src/host/index.ts',
+    (text: string) => `${text}\nexport function _negSilentCatch() { try { return 1 } catch {} }\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-silent-catch-in-host-tools',
+  )
+  expectFailure(
+    'no-nullable-money-coercion 拦截 Number(amountCents ?? 0)',
+    'packages/dsh-deals-butler/src/engine/home.ts',
+    (text: string) => `${text}\nexport const _negNullMoney = (amountCents: number | null) => Number(amountCents ?? 0)\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-nullable-money-coercion',
+  )
+  expectFailure(
+    'per-function no-raw-fs-without-containment 拦截同文件旁路函数直调 readFileSync',
+    'packages/dsh-deals-butler/src/engine/blueprint-loader.ts',
+    (text: string) => `${text}\nimport { readFileSync as _negRawRead } from 'node:fs'\nexport function _negBypassFs(p: string) { return _negRawRead(p, 'utf8') }\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-raw-fs-without-containment',
+  )
+  expectFailure(
+    'schema:2 棘轮条目过期会被 code-invariants.ts 拦截',
+    'checks/rules/code-invariants-ratchet.json',
+    (text: string) => text.replace(/"expires": "\d{4}-\d{2}-\d{2}"/, '"expires": "2020-01-01"'),
+    ['checks/rules/code-invariants.ts'],
+    '过期',
+  )
+  const negBugPath = join(copy, '_backlog', 'bugs', 'BUG-999-neg-taxonomy.md')
+  writeFileSync(
+    negBugPath,
+    [
+      '---',
+      'status: 修复落地',
+      'severity: P1',
+      'opened: 2026-12-27',
+      'source: gate',
+      '---',
+      '',
+      '# BUG-999：非闭集 mistakeClass 负例',
+      '',
+      '> 严重级别：P1｜发现：2026-12-27｜状态：修复落地',
+      '',
+      '去向：none',
+      '',
+      '## 复现',
+      'node checks/rules/backlog.ts verify',
+      '',
+      '## 根因',
+      'test',
+      '',
+      '## 修法',
+      'test',
+      '',
+      '## 牵出的失败类',
+      'test',
+      '',
+      '## 修复判据',
+      'test',
+      '',
+      '授权：test',
+      '',
+      '## 修复落地',
+      '审查：通过 — test',
+      '',
+      '```json fix-evidence',
+      JSON.stringify({
+        changes: ['checks/rules/backlog.ts'],
+        red: { command: 'node --test x', exit: 1 },
+        green: { command: 'node --test x', exit: 0 },
+        guard: { path: 'checks/rules/backlog.ts' },
+        mistakeClass: 'invented-non-canonical-class',
+        leverageLayer: 'L1',
+      }),
+      '```',
+      '',
+    ].join('\n'),
+  )
+  try {
+    const bugRes = run(['checks/rules/backlog.ts', 'verify'])
+    const bugOut = `${bugRes.stdout ?? ''}\n${bugRes.stderr ?? ''}`
+    if (bugRes.status === 0 || !bugOut.includes('mistake-classes.json')) {
+      throw new Error(`non-canonical mistakeClass: gate did not reject with expected message\n${bugOut}`)
+    }
+    console.log('ok - 非闭集 mistakeClass 新活跃缺陷卡会被 backlog.ts 拦截')
+  } finally {
+    rmSync(negBugPath, { force: true })
+  }
+  expectFailure(
+    'archetypes 考场词 judge 会被 verify 拦截',
+    'packages/dsh-deals-butler/archetypes/01-fixed-delivery/SKILL.md',
+    (text: string) => `${text}\n请由 judge 复核。\n`,
+    ['checks/verify.ts'],
+    '考场词',
+  )
+  expectFailure(
+    'no-raw-sleep-in-probes 拦截探针裸 sleep() / timers/promises',
+    'probes/browser/page-smoke.ts',
+    (text: string) => `import { setTimeout as sleep } from 'node:timers/promises'\nvoid sleep\n${text}`,
+    ['checks/verify.ts'],
+    'no-raw-sleep-in-probes',
+  )
+  // Precision polish: 4 additional negative mutation cases locking down tightened AST gates.
+  expectFailure(
+    '伪造本地 type ConfinedPath = string 不能绕过 no-raw-fs-without-containment',
+    'packages/dsh-deals-butler/src/engine/blueprint-loader.ts',
+    (text: string) => `${text}\nimport { readFileSync as _negSpoofRead } from 'node:fs'\ntype ConfinedPath = string\nexport function _negSpoofFn(p: ConfinedPath) { return _negSpoofRead(p, 'utf8') }\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-raw-fs-without-containment',
+  )
+  expectFailure(
+    '客户端具名 Escape handler 会被 no-raw-escape-keydown 拦截',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negNamedEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') void 0 }\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-raw-escape-keydown',
+  )
+  expectFailure(
+    '浮点常量参与金额乘法会被 no-float-money-math 拦截',
+    'packages/dsh-deals-butler/src/engine/quote-core.ts',
+    (text: string) => `${text}\nconst _NEG_RATE = 0.13\nexport const _negFloatVarMoney = (amountCents: number) => amountCents * _NEG_RATE\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-float-money-math',
+  )
+  expectFailure(
+    'tools 空 .catch(() => {}) 会被 no-silent-catch-in-host-tools 拦截',
+    'packages/dsh-deals-butler/src/tools/workflow-runner.ts',
+    (text: string) => `${text}\nexport const _negDotCatch = (p: Promise<void>) => p.catch(() => {})\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-silent-catch-in-host-tools',
+  )
+  // Pass -> Fail -> Pass bite proofs for checks/rules/module-boundaries.ts (5 rules).
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

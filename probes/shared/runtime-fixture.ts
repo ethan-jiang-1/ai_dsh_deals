@@ -3,12 +3,12 @@
  * Zero hardcoded user paths; token output is always redacted via page-diagnostics.
  */
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { redactToken } from './page-diagnostics.ts'
+import { waitFor } from './wait-for.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { resolveInstalledDshPackageDir } from '../../tools/harness/dsh-install.ts'
 
@@ -113,21 +113,60 @@ export function tailRedacted(text: string, lines = 30): string {
 
 export async function stopProcessTree(proc: any): Promise<void> {
   if (!proc || proc.exitCode !== null || proc.signalCode !== null) return
-  if (process.platform !== 'win32') {
-    try { process.kill(-proc.pid, 'SIGTERM') } catch { proc.kill('SIGTERM') }
-  } else {
-    proc.kill('SIGTERM')
-  }
-  for (let i = 0; i < 30 && proc.exitCode === null && proc.signalCode === null; i += 1) {
-    await sleep(100)
-  }
-  if (proc.exitCode === null && proc.signalCode === null) {
-    if (process.platform !== 'win32') {
-      try { process.kill(-proc.pid, 'SIGKILL') } catch { proc.kill('SIGKILL') }
-    } else {
-      proc.kill('SIGKILL')
+  const sendSig = (sig: NodeJS.Signals) => {
+    try {
+      if (process.platform !== 'win32' && proc.pid !== undefined) {
+        try { process.kill(-proc.pid, sig) } catch { proc.kill(sig) }
+      } else {
+        proc.kill(sig)
+      }
+    } catch {
+      // Process may already have exited.
     }
-    await sleep(200)
+  }
+  sendSig('SIGTERM')
+  try {
+    await waitFor(() => proc.exitCode !== null || proc.signalCode !== null, {
+      timeoutMs: 3000,
+      intervalMs: 50,
+      label: 'process exit after SIGTERM',
+    })
+  } catch {
+    sendSig('SIGKILL')
+    try {
+      await waitFor(() => proc.exitCode !== null || proc.signalCode !== null, {
+        timeoutMs: 1500,
+        intervalMs: 50,
+        label: 'process exit after SIGKILL',
+      })
+    } catch {
+      // Best-effort shutdown; caller continues teardown.
+    }
+  }
+}
+
+/**
+ * Remove a temporary scratch directory with bounded retry on transient Windows/OS
+ * file locks (EBUSY/ENOTEMPTY/EPERM) without masking any caller error.
+ */
+export async function safeRemoveScratch(dir: string): Promise<void> {
+  if (!existsSync(dir)) return
+  try {
+    await waitFor(
+      () => {
+        try {
+          rmSync(dir, { recursive: true, force: true })
+          return !existsSync(dir)
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException | undefined)?.code
+          if (code === 'EBUSY' || code === 'ENOTEMPTY' || code === 'EPERM') return false
+          throw error
+        }
+      },
+      { timeoutMs: 3000, intervalMs: 100, label: `remove scratch ${dir}` },
+    )
+  } catch {
+    // Never mask a primary failure during cleanup.
   }
 }
 

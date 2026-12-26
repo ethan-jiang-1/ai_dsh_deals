@@ -484,7 +484,8 @@ test('adversarial P1/P2 guards: hooks order invariance, router real parking, ope
   plugin.apply(ctx)
 
   // P1 #5: direct reload on session URL (Home never mounted) still fetches snapshot & sets shellMode='standalone'
-  await new Promise((r) => setTimeout(r, 20))
+  const { waitFor } = await import('../../probes/shared/wait-for.ts')
+  await waitFor(() => fetchCalls >= 1 && plugin.fusionStore.getSnapshot().snapshot?.ok === true, { timeoutMs: 2000, intervalMs: 5, label: 'session bootstrap fetch' })
   assert.ok(fetchCalls >= 1, 'apply(ctx) must bootstrap snapshot even when activePanelId !== deals')
   assert.equal(plugin.fusionStore.getSnapshot().shellMode, 'standalone')
   assert.equal(plugin.fusionStore.getSnapshot().snapshot?.ok, true)

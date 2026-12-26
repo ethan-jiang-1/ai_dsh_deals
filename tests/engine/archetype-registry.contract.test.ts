@@ -128,7 +128,7 @@ test('Layer 2 registry merges overrides, trusted SKILL.override.md, workflows, a
     assert.ok(projection.workflows.some((w) => w.id === 'wf-l2-epc-check'))
 
     const snapshot = await buildHomeSnapshot(dataDir, { asOf: '2026-12-21', archetypeRegistry: registry })
-    const snapProj = snapshot.archetypes as { blueprints: Array<{ id: string; thresholds: Record<string, number> }> }
+    const snapProj = snapshot.archetypes
     assert.equal(snapProj.blueprints.find((b) => b.id === 'trade-epc')?.thresholds.floorNetMarginBps, 910)
 
     const quotesRes = await runQuotes(dataDir, { asOf: '2026-12-21', archetypeRegistry: registry })

@@ -134,21 +134,40 @@ function validateDealsMatterObject(value: unknown): DealsMatterState {
 export const dealsMatterStateSchema = { parse: validateDealsMatterObject }
 export const dealsMatterViewSchema = { parse: validateDealsMatterObject }
 
-function extractUserText(eventData: any): string {
+interface MatterEventDataLike {
+  readonly source?: { readonly kind?: unknown; readonly callId?: unknown; readonly name?: unknown }
+  readonly content?: unknown
+  readonly name?: unknown
+  readonly callId?: unknown
+  readonly reason?: { readonly kind?: unknown }
+  readonly message?: { readonly toolCallId?: unknown; readonly source?: { readonly callId?: unknown; readonly name?: unknown } }
+  readonly meta?: Record<string, unknown>
+}
+
+interface MatterEventLike {
+  readonly type?: unknown
+  readonly data?: MatterEventDataLike
+}
+
+function extractUserText(eventData: MatterEventDataLike | undefined): string {
   const content = Array.isArray(eventData?.content) ? eventData.content : []
   let out = ''
   for (const part of content) {
-    if (part && part.type === 'text' && typeof part.text === 'string') {
-      out += (out ? ' ' : '') + part.text
-      if (out.length >= 240) break
+    if (part && typeof part === 'object' && (part as { readonly type?: unknown }).type === 'text') {
+      const text = (part as { readonly text?: unknown }).text
+      if (typeof text === 'string') {
+        out += (out ? ' ' : '') + text
+        if (out.length >= 240) break
+      }
     }
   }
   return out.trim()
 }
 
 /** Pure synchronous event fold for `ctx.sessionProjections` (returns same ref when unchanged). */
-export function foldDealsMatterEvent(state: DealsMatterState, event: any): DealsMatterState {
-  if (!event || typeof event !== 'object') return state
+export function foldDealsMatterEvent(state: DealsMatterState, rawEvent: unknown): DealsMatterState {
+  if (!rawEvent || typeof rawEvent !== 'object') return state
+  const event = rawEvent as MatterEventLike
   if (event.type === 'user/message') {
     if (event.data?.source?.kind !== 'user') return state
     const text = extractUserText(event.data)
@@ -320,9 +339,56 @@ function addKeyword(set: Set<string>, raw: unknown) {
   if (s.length >= 2) set.add(s)
 }
 
+interface MatterSnapshotQuoteItem {
+  readonly quoteId?: string
+  readonly customer?: string
+  readonly project?: string
+  readonly verdict?: string
+  readonly trueMarginBps?: number | null
+  readonly inputs?: QuoteCalcInput
+  readonly blueprintOverlay?: QuoteOverlaySpec
+  readonly historyDeviation?: {
+    readonly thresholdBps?: number
+    readonly baseline?: { readonly personDaysHundredths?: number }
+    readonly items?: readonly { readonly key?: string; readonly baseline?: number }[]
+  }
+}
+
+interface MatterSnapshotOppItem {
+  readonly opportunityId?: string
+  readonly name?: string
+  readonly amountCents?: number | null
+  readonly stage?: string
+  readonly health?: { readonly label?: string }
+}
+
+interface MatterSnapshotCollectionItem {
+  readonly contractId?: string
+  readonly customer?: string
+  readonly overdue?: boolean
+  readonly outstandingCents?: number | null
+  readonly overdueDays?: number | null
+}
+
+interface MatterSnapshotLike {
+  readonly ok?: boolean
+  readonly effectiveRules?: { readonly quote?: QuoteRules & { readonly historyDeviationThresholdBps?: number } }
+  readonly quotes?: { readonly quotes?: readonly MatterSnapshotQuoteItem[] }
+  readonly health?: { readonly opportunities?: readonly MatterSnapshotOppItem[] }
+  readonly overview?: { readonly collections?: { readonly items?: readonly MatterSnapshotCollectionItem[] } }
+}
+
+function asMatterSnapshot(value: unknown): MatterSnapshotLike | null {
+  if (!value || typeof value !== 'object') return null
+  const snap = value as MatterSnapshotLike
+  if (snap.ok === false) return null
+  return snap
+}
+
 /** Dynamically build selectable/matchable anchors solely from the live snapshot. */
-export function buildAnchorOptions(snapshot: any): AnchorOption[] {
-  if (!snapshot || snapshot.ok === false) return []
+export function buildAnchorOptions(rawSnapshot: unknown): AnchorOption[] {
+  const snapshot = asMatterSnapshot(rawSnapshot)
+  if (!snapshot) return []
   const options: AnchorOption[] = []
   const seen = new Set<string>()
 
@@ -404,7 +470,7 @@ export function buildAnchorOptions(snapshot: any): AnchorOption[] {
 }
 
 /** Match pasted text against live snapshot anchors (quote beats same-name opportunity). */
-export function detectPasteAnchors(text: string, snapshot: any): AnchorOption[] {
+export function detectPasteAnchors(text: string, snapshot: unknown): AnchorOption[] {
   const raw = String(text ?? '').trim()
   if (raw.length < 2) return []
   const lower = raw.toLowerCase()
@@ -431,11 +497,12 @@ function evaluateSnapshotQuote(
 /** Real `quote-core.ts` BigInt pre-flight preview when pasted text cites quote parameters. */
 export function previewPastedQuote(
   text: string,
-  snapshot: any,
+  rawSnapshot: unknown,
   quoteId?: string,
 ): PreflightQuotePreview | null {
-  if (!snapshot || snapshot.ok === false) return null
-  const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+  const snapshot = asMatterSnapshot(rawSnapshot)
+  if (!snapshot) return null
+  const quotes: readonly MatterSnapshotQuoteItem[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
   if (quotes.length === 0) return null
   const q = quoteId ? quotes.find((item) => item.quoteId === quoteId) : quotes[0]
   if (!q?.inputs || !snapshot.effectiveRules?.quote) return null
@@ -470,15 +537,17 @@ export function previewPastedQuote(
   }
   const simEval = evaluateSnapshotQuote(q, simInput, rules)
   const rawMedian = q.historyDeviation?.baseline?.personDaysHundredths
-    ?? q.historyDeviation?.items?.find((m: any) => m?.key === 'personDays')?.baseline
+    ?? q.historyDeviation?.items?.find((m) => m?.key === 'personDays')?.baseline
   const medianHundredths =
     typeof rawMedian === 'number' && Number.isSafeInteger(rawMedian) && rawMedian > 0
       ? rawMedian
       : null
-  const stressThresholdBps = Number.isFinite(q.historyDeviation?.thresholdBps)
-    ? Math.trunc(Number(q.historyDeviation.thresholdBps))
-    : Number.isFinite(snapshot.effectiveRules?.quote?.historyDeviationThresholdBps)
-      ? Math.trunc(Number(snapshot.effectiveRules.quote.historyDeviationThresholdBps))
+  const hdThreshold = q.historyDeviation?.thresholdBps
+  const ruleHdThreshold = snapshot.effectiveRules?.quote?.historyDeviationThresholdBps
+  const stressThresholdBps = typeof hdThreshold === 'number' && Number.isFinite(hdThreshold)
+    ? Math.trunc(hdThreshold)
+    : typeof ruleHdThreshold === 'number' && Number.isFinite(ruleHdThreshold)
+      ? Math.trunc(ruleHdThreshold)
       : 1500
   // BUG-257: reuse quote-core's exact BigInt rounded deviation check (single source of truth).
   const deviationCheck = medianHundredths !== null
@@ -576,9 +645,10 @@ export function summarizeSessionActivity(
   }
 }
 
-export function isAnchorClosedInSnapshot(anchorId: string, snapshot: any): boolean {
-  if (!anchorId || !snapshot || snapshot.ok === false) return false
-  const opp = (snapshot.health?.opportunities ?? []).find((o: any) => o.opportunityId === anchorId)
+export function isAnchorClosedInSnapshot(anchorId: string, rawSnapshot: unknown): boolean {
+  const snapshot = asMatterSnapshot(rawSnapshot)
+  if (!anchorId || !snapshot) return false
+  const opp = (snapshot.health?.opportunities ?? []).find((o) => o.opportunityId === anchorId)
   if (opp && typeof opp.stage === 'string' && /赢单|丢单|结案|关闭|放弃|已签约/.test(opp.stage)) return true
   return false
 }

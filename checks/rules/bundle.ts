@@ -7,6 +7,8 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { parseDocument } from 'yaml'
 import { moduleSpecifiers } from '../lib/module-specifiers.ts'
 import { DEFAULT_SKIPPED_DIRS, walkRepoFiles } from '../lib/shared-fs.ts'
+import { resolveInstalledDshPackageDir } from '../../tools/harness/dsh-install.ts'
+import { assertNoExamWords } from '../../probes/behavior-eval/exam-words.ts'
 
 const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value: unknown) => value }
 
@@ -257,6 +259,23 @@ function checkManifest(root: string, bundleDir: string, fail: (msg: string) => v
   for (const [subpath, target] of Object.entries(exportsObj)) {
     validateExportTarget(subpath, target)
   }
+  for (const patchEntry of patchList) {
+    const cleanPatch = String(patchEntry).replace(/^\.\//, '')
+    const exportKey = `./${cleanPatch}`
+    if (!Object.hasOwn(exportsObj, exportKey)) {
+      fail(`bundle exports 缺少 dsh.bundle.patch 声明条目 ${exportKey}`)
+    }
+  }
+  const dshDir = resolveInstalledDshPackageDir()
+  for (const dep of injectList) {
+    if (typeof dep !== 'string' || !/^@[a-z0-9-]+\/[a-z0-9-]+$/.test(dep)) {
+      fail(`dsh.client.inject 包含非法包名：${String(dep)}`)
+      continue
+    }
+    if (dshDir !== null && !existsSync(join(dshDir, 'node_modules', ...dep.split('/'), 'package.json'))) {
+      fail(`dsh.client.inject 声明的包在已安装 DSH 中不存在：${dep}`)
+    }
+  }
   for (const required of ['.', './client', './tools']) {
     const value = exportsObj[required]
     const present = (typeof value === 'string' && value !== '') || isRecord(value) || (Array.isArray(value) && value.length > 0)
@@ -368,10 +387,20 @@ function checkSkills(bundleDir: string, fail: (msg: string) => void): void {
     if (fields.name !== name) fail(`${name}/SKILL.md 的 name 必须等于目录名`)
     if (typeof fields.description !== 'string' || fields.description.trim().length < 20) fail(`${name}/SKILL.md 缺少清晰 description`)
     if (Buffer.byteLength(text, 'utf8') > 8192) fail(`${name}/SKILL.md 超过 8 KiB，应拆分或压缩`)
+    try {
+      assertNoExamWords(text, `presets/deals/skills/${name}/SKILL.md`)
+    } catch (error) {
+      fail(`skill 含模型可见考场词（请改用业务词；复用 probes/behavior-eval/exam-words.ts assertNoExamWords）：${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 }
 
-function checkEdges(root: string, bundleDir: string, fail: (msg: string) => void): void {
+function checkEdges(
+  root: string,
+  bundleDir: string,
+  fail: (msg: string) => void,
+  getSpecs: (file: string, text: string) => string[],
+): void {
   const entries = walkRepoFiles(root, bundleDir, {
     skippedDirs: DEFAULT_SKIPPED_DIRS,
     predicate: (file) => /\.[cm]?tsx?$/.test(file),
@@ -382,7 +411,7 @@ function checkEdges(root: string, bundleDir: string, fail: (msg: string) => void
     const isClient = relativeFile.startsWith('packages/dsh-deals-butler/src/client/')
     // Client code gets React from the page's shared module table under this id.
     const allowed = isClient ? new Set(['react']) : new Set<string>()
-    const specs = moduleSpecifiers(text, file)
+    const specs = getSpecs(file, text)
     for (const spec of specs) {
       if (spec.includes('${')) {
         fail(`${relativeFile} 引用了动态模板模块路径（无法静态验证）：${spec}`)
@@ -405,7 +434,12 @@ function checkEdges(root: string, bundleDir: string, fail: (msg: string) => void
   if (/window\.__ModuleLoader__\.load/.test(client) === false) fail('client 入口缺少模块加载入口')
 }
 
-function checkPhase2NativeAndCompanion(root: string, bundleDir: string, fail: (msg: string) => void): void {
+function checkPhase2NativeAndCompanion(
+  root: string,
+  bundleDir: string,
+  fail: (msg: string) => void,
+  getSpecs: (file: string, text: string) => string[],
+): void {
   const hostText = readText(join(bundleDir, 'src', 'host', 'index.ts')) ?? ''
   if (!hostText.includes("'dealsArchetypes'") || !hostText.includes('createArchetypeRegistry')) {
     fail('packages/dsh-deals-butler/src/host/index.ts 必须提供 dealsArchetypes 服务')
@@ -423,7 +457,7 @@ function checkPhase2NativeAndCompanion(root: string, bundleDir: string, fail: (m
     for (const file of files) {
       const text = readText(file) ?? ''
       const rel = relative(root, file).replaceAll('\\', '/')
-      for (const spec of moduleSpecifiers(text, file)) {
+      for (const spec of getSpecs(file, text)) {
         if (spec === 'zod' || spec.startsWith('zod/')) {
           fail(`${rel} 禁止引入外部 zod 依赖（请用鸭子类型 safeParse）`)
         }
@@ -450,6 +484,26 @@ function checkPhase2NativeAndCompanion(root: string, bundleDir: string, fail: (m
   if (compManifest) {
     if (compManifest.private !== true) fail('伴生模板 package.json 必须设置 private: true')
     if (compManifest.type !== 'module') fail('伴生模板 package.json 必须是 type: module')
+    if (typeof compManifest.license !== 'string' || compManifest.license.trim() === '') {
+      fail('伴生模板 package.json 必须声明 license')
+    }
+    const compScripts = isRecord(compManifest.scripts) ? compManifest.scripts : null
+    if (typeof compScripts?.prepack !== 'string' || compScripts.prepack.trim() === '') {
+      fail('伴生模板 package.json 必须声明 scripts.prepack 构建钩子')
+    }
+    const compEngines = isRecord(compManifest.engines) ? compManifest.engines : null
+    if (typeof compEngines?.dsh !== 'string' || compEngines.dsh.trim() === '') {
+      fail('伴生模板 package.json 必须声明 engines.dsh')
+    }
+    if (typeof compEngines?.node !== 'string' || compEngines.node.trim() === '') {
+      fail('伴生模板 package.json 必须声明 engines.node')
+    }
+    if (!Array.isArray(compManifest.files) || compManifest.files.length === 0) {
+      fail('伴生模板 package.json 必须声明 files 数组')
+    }
+    if (!isRecord(compManifest.exports) || !Object.hasOwn(compManifest.exports, '.')) {
+      fail('伴生模板 package.json 必须声明 exports["."]')
+    }
     if (compManifest.dependencies !== undefined && (!isRecord(compManifest.dependencies) || Object.keys(compManifest.dependencies).length > 0)) {
       fail('伴生模板不得声明运行时 npm dependencies')
     }
@@ -496,7 +550,7 @@ function checkPhase2NativeAndCompanion(root: string, bundleDir: string, fail: (m
     for (const file of compFiles) {
       const text = readText(file) ?? ''
       const rel = relative(root, file).replaceAll('\\', '/')
-      for (const spec of moduleSpecifiers(text, file)) {
+      for (const spec of getSpecs(file, text)) {
         if (spec.startsWith('.') || spec.startsWith('node:')) continue
         fail(`${rel} 引用了未声明的外部运行时模块：${spec}`)
       }
@@ -520,11 +574,19 @@ function checkPhase2NativeAndCompanion(root: string, bundleDir: string, fail: (m
 export function verifyBundle(root: string): string[] {
   const problems: string[] = []
   const fail = (msg: string): void => { problems.push(msg) }
+  const specCache = new Map<string, string[]>()
+  const getSpecs = (file: string, text: string): string[] => {
+    const cached = specCache.get(file)
+    if (cached !== undefined) return cached
+    const specs = moduleSpecifiers(text, file)
+    specCache.set(file, specs)
+    return specs
+  }
   const bundleDir = join(root, 'packages', 'dsh-deals-butler')
   checkManifest(root, bundleDir, fail)
   checkLocales(root, bundleDir, fail)
   checkSkills(bundleDir, fail)
-  checkEdges(root, bundleDir, fail)
-  checkPhase2NativeAndCompanion(root, bundleDir, fail)
+  checkEdges(root, bundleDir, fail, getSpecs)
+  checkPhase2NativeAndCompanion(root, bundleDir, fail, getSpecs)
   return problems
 }

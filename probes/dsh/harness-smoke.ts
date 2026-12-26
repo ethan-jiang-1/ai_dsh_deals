@@ -16,9 +16,9 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { redactToken } from '../shared/page-diagnostics.ts'
 import { REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted } from '../shared/runtime-fixture.ts'
+import { waitFor } from '../shared/wait-for.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 
 const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
@@ -163,61 +163,63 @@ async function main() {
   server.stdout.on('data', (chunk: any) => { stdoutText += chunk })
   server.stderr.on('data', (chunk: any) => { stderrText += chunk })
 
-  const deadline = Date.now() + timeoutMs
-  let deals
-  let skillRows
-  let stdSkillRows
-  let getProbe
-  let toolRows
-  let agentToolRows
+  let deals: { readonly id?: unknown; readonly name?: unknown; readonly broken?: unknown } | undefined
+  let skillRows: ReadonlyArray<{ readonly name?: unknown; readonly provider?: unknown; readonly source?: unknown; readonly resourceBaseKind?: unknown }> | undefined
+  let stdSkillRows: ReadonlyArray<{ readonly name?: unknown; readonly provider?: unknown }> | undefined
+  let getProbe: { readonly found?: unknown; readonly resourceBaseKind?: unknown; readonly bytes?: number; readonly hasFloorToken?: unknown } | undefined
+  let toolRows: readonly string[] | undefined
+  let agentToolRows: readonly string[] | undefined
   let archExecInfo: Record<string, unknown> | undefined
   let phase2Info: Record<string, unknown> | undefined
   let multiRoleInfo: Record<string, unknown> | undefined
-  while (Date.now() < deadline) {
-    const presets = latestJsonLine(stdoutText, 'PRESET_PROBE')
-    if (Array.isArray(presets)) {
-      deals = presets.find((candidate) => candidate?.id === 'deals')
-    }
-    const skills = latestJsonLine(stdoutText, 'SKILL_PROBE')
-    if (Array.isArray(skills)) skillRows = skills
-    // The Phase 2 probe registers its temporary companion and disposes it
-    // inside createAgent(); a SKILL_PROBE emitted during that window can
-    // briefly include wf-companion-epc-margin-guard. Only trust a snapshot
-    // logged after createAgent() has finished its cleanup.
-    const multiRoleStart = stdoutText.lastIndexOf('MULTI_ROLE_WORKFLOW_PROBE ')
-    const skillsAfterAgent = multiRoleStart >= 0
-      ? latestJsonLine(stdoutText.slice(multiRoleStart), 'SKILL_PROBE')
-      : undefined
-    if (Array.isArray(skillsAfterAgent)) skillRows = skillsAfterAgent
-    const stdSkills = latestJsonLine(stdoutText, 'STANDARD_SKILL_PROBE')
-    if (Array.isArray(stdSkills)) stdSkillRows = stdSkills
-    const gp = latestJsonLine(stdoutText, 'ARCHETYPE_SKILL_GET_PROBE')
-    if (gp !== undefined) getProbe = gp
-    const tools = latestJsonLine(stdoutText, 'TOOL_PROBE')
-    if (Array.isArray(tools)) toolRows = tools
-    const agentTools = latestJsonLine(stdoutText, 'AGENT_TOOL_PROBE')
-    if (Array.isArray(agentTools)) agentToolRows = agentTools
-    const archExec = latestJsonLine(stdoutText, 'ARCHETYPE_TOOL_EXEC_PROBE') as Record<string, unknown> | undefined
-    if (archExec !== undefined) archExecInfo = archExec
-    const proj = latestJsonLine(stdoutText, 'PROJECTION_PROBE')
-    if (proj !== undefined) projectionInfo = proj
-    const p2 = latestJsonLine(stdoutText, 'PHASE2_NATIVE_PROBE') as Record<string, unknown> | undefined
-    if (p2 !== undefined) phase2Info = p2
-    const mr = latestJsonLine(stdoutText, 'MULTI_ROLE_WORKFLOW_PROBE') as Record<string, unknown> | undefined
-    if (mr !== undefined) multiRoleInfo = mr
-    const dynamicSkillRows = Array.isArray(skillRows)
-      ? skillRows.filter((skill: any) => skill.provider === 'deals-archetypes')
-      : []
-    const dynamicSkillsReady = EXPECTED_ARCHETYPE_SKILL_NAMES.every((name) => dynamicSkillRows.some((skill: any) => skill.name === name))
-    if (deals !== undefined && skillRows !== undefined && Array.isArray(skillsAfterAgent) && dynamicSkillsReady && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && phase2Info !== undefined && multiRoleInfo !== undefined && stdoutText.includes('dsh web:')) {
-      break
-    }
-    if (!serverRunning()) {
-      const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
-      throw new Error(`harness 进程在 preset/skill 就绪前退出：\n${tail(detail)}`)
-    }
-    await sleep(250)
-  }
+  let skillsAfterAgent: unknown
+  await waitFor(
+    () => {
+      const presets = latestJsonLine(stdoutText, 'PRESET_PROBE')
+      if (Array.isArray(presets)) {
+        deals = presets.find((candidate) => candidate?.id === 'deals')
+      }
+      const skills = latestJsonLine(stdoutText, 'SKILL_PROBE')
+      if (Array.isArray(skills)) skillRows = skills
+      const multiRoleStart = stdoutText.lastIndexOf('MULTI_ROLE_WORKFLOW_PROBE ')
+      skillsAfterAgent = multiRoleStart >= 0
+        ? latestJsonLine(stdoutText.slice(multiRoleStart), 'SKILL_PROBE')
+        : undefined
+      if (Array.isArray(skillsAfterAgent)) skillRows = skillsAfterAgent
+      const stdSkills = latestJsonLine(stdoutText, 'STANDARD_SKILL_PROBE')
+      if (Array.isArray(stdSkills)) stdSkillRows = stdSkills
+      const gp = latestJsonLine(stdoutText, 'ARCHETYPE_SKILL_GET_PROBE')
+      if (gp !== undefined) getProbe = gp
+      const tools = latestJsonLine(stdoutText, 'TOOL_PROBE')
+      if (Array.isArray(tools)) toolRows = tools
+      const agentTools = latestJsonLine(stdoutText, 'AGENT_TOOL_PROBE')
+      if (Array.isArray(agentTools)) agentToolRows = agentTools
+      const archExec = latestJsonLine(stdoutText, 'ARCHETYPE_TOOL_EXEC_PROBE') as Record<string, unknown> | undefined
+      if (archExec !== undefined) archExecInfo = archExec
+      const proj = latestJsonLine(stdoutText, 'PROJECTION_PROBE')
+      if (proj !== undefined) projectionInfo = proj
+      const p2 = latestJsonLine(stdoutText, 'PHASE2_NATIVE_PROBE') as Record<string, unknown> | undefined
+      if (p2 !== undefined) phase2Info = p2
+      const mr = latestJsonLine(stdoutText, 'MULTI_ROLE_WORKFLOW_PROBE') as Record<string, unknown> | undefined
+      if (mr !== undefined) multiRoleInfo = mr
+      const dynamicSkillRows = Array.isArray(skillRows)
+        ? skillRows.filter((skill: any) => skill.provider === 'deals-archetypes')
+        : []
+      const dynamicSkillsReady = EXPECTED_ARCHETYPE_SKILL_NAMES.every((name) => dynamicSkillRows.some((skill: any) => skill.name === name))
+      if (deals !== undefined && skillRows !== undefined && Array.isArray(skillsAfterAgent) && dynamicSkillsReady && stdSkillRows !== undefined && getProbe !== undefined && toolRows !== undefined && agentToolRows !== undefined && archExecInfo !== undefined && projectionInfo !== undefined && phase2Info !== undefined && multiRoleInfo !== undefined && stdoutText.includes('dsh web:')) {
+        return true
+      }
+      if (!serverRunning()) {
+        const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
+        throw new Error(`harness 进程在 preset/skill 就绪前退出：\n${tail(detail)}`)
+      }
+      return false
+    },
+    { timeoutMs, intervalMs: 250, label: 'harness preset/skill/tool probes' },
+  ).catch((error) => {
+    const message = error instanceof Error ? error.message : String(error)
+    if (!message.startsWith('waitFor:')) throw error
+  })
   if (deals === undefined || skillRows === undefined || stdSkillRows === undefined || getProbe === undefined || toolRows === undefined || agentToolRows === undefined || archExecInfo === undefined || projectionInfo === undefined || phase2Info === undefined || multiRoleInfo === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
     const missing = deals === undefined ? 'preset roster'
@@ -283,7 +285,7 @@ async function main() {
   const skillList = skillRows as any[]
   const discovered = new Map(skillList.map((skill: any) => [skill.name, skill]))
   const customNames = skillList.filter((skill: any) => skill.source === 'custom').map((skill: any) => skill.name).sort()
-  if (JSON.stringify(customNames) !== JSON.stringify(expectedSkills)) {
+  if (!sameStringArray(customNames, expectedSkills)) {
     throw new Error(`deals preset 的 custom skill 集合不符：期望 ${expectedSkills.join('、')}，实际 ${customNames.join('、') || '无'}`)
   }
   for (const decoy of decoys) {
@@ -298,7 +300,7 @@ async function main() {
   }
   const archetypeSkills = skillList.filter((skill: any) => skill.provider === 'deals-archetypes')
   const actualArchetypeSkillNames = archetypeSkills.map((s: any) => s.name).sort()
-  if (JSON.stringify(actualArchetypeSkillNames) !== JSON.stringify(EXPECTED_ARCHETYPE_SKILL_NAMES)) {
+  if (!sameStringArray(actualArchetypeSkillNames, EXPECTED_ARCHETYPE_SKILL_NAMES)) {
     throw new Error(`deals-archetypes 动态 skill 集合不符：期望 ${EXPECTED_ARCHETYPE_SKILL_NAMES.join('、')}，实际 ${actualArchetypeSkillNames.join('、') || '无'}`)
   }
   for (const skill of archetypeSkills) {
@@ -314,7 +316,7 @@ async function main() {
   if (actionCardSkills.length !== 1 || actionCardSkills[0].name !== 'deals-review-action-card' || actionCardSkills[0].source !== 'bundled' || actionCardSkills[0].resourceBaseKind !== 'opaque') {
     throw new Error(`deals-action-cards skill 注册异常：${JSON.stringify(actionCardSkills)}`)
   }
-  if (!getProbe.found || getProbe.resourceBaseKind !== 'opaque' || getProbe.bytes > 6144) {
+  if (!getProbe.found || getProbe.resourceBaseKind !== 'opaque' || (getProbe.bytes ?? Infinity) > 6144) {
     throw new Error(`archetype-trade-epc 初次 get() 校验失败：${JSON.stringify(getProbe)}`)
   }
   // Live Layer 1 overlay hot-reload verification inside the isolated smoke workspace.
@@ -324,16 +326,18 @@ async function main() {
     join(liveOverlayDir, 'economics.override.json'),
     JSON.stringify({ archetypeId: 'trade-epc', thresholds: { floorNetMarginBps: 875 } }),
   )
-  const reloadDeadline = Date.now() + 10000
   let reloadedProbe: any = null
-  while (Date.now() < reloadDeadline) {
-    const latest = latestJsonLine(stdoutText, 'ARCHETYPE_SKILL_GET_PROBE')
-    if (latest && latest.hasFloorToken === true) {
-      reloadedProbe = latest
-      break
-    }
-    await sleep(250)
-  }
+  await waitFor(
+    () => {
+      const latest = latestJsonLine(stdoutText, 'ARCHETYPE_SKILL_GET_PROBE')
+      if (latest && latest.hasFloorToken === true) {
+        reloadedProbe = latest
+        return true
+      }
+      return false
+    },
+    { timeoutMs: 10_000, intervalMs: 250, label: 'Layer 1 hot-reload skill probe' },
+  ).catch(() => {})
   if (!reloadedProbe || reloadedProbe.resourceBaseKind !== 'opaque' || reloadedProbe.bytes > 6144) {
     throw new Error(`Layer 1 热改后 archetype-trade-epc 未刷新或超限：${JSON.stringify(reloadedProbe ?? getProbe)}`)
   }

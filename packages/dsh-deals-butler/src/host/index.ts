@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { confineToDirectory } from '../engine/safe-path.ts'
+import { redactErrorText } from '../engine/schema-boundary.ts'
 import { loadHybridIntakeConfig } from '../engine/data.ts'
 import { normalizeGuardPolicy } from '../engine/guard-policy.ts'
 import { normalizeAsOf, parseIsoDate, parseQuarter } from '../engine/dates.ts'
@@ -80,15 +81,15 @@ type HostWebRoute =
     readonly handler: (req: IncomingMessage, res: ServerResponse, peer: HostPeerLike | undefined) => Promise<void>
   }
 
-interface ProjectionRegistrationDef {
+interface ProjectionRegistrationDef<S = unknown, E = unknown, V = unknown> {
   readonly key: 'dealsMatter' | 'dealsCanvas' | 'dealsAudit'
   readonly stateVersion: number
   readonly stateSchema: unknown
-  readonly init: () => unknown
-  readonly apply: (state: unknown, event: unknown) => unknown
+  readonly init: () => S
+  readonly apply: (state: S, event: E) => S
   readonly wire: {
     readonly viewSchema: unknown
-    readonly view: (state: unknown) => unknown
+    readonly view: (state: S) => V
     readonly summary: boolean
   }
 }
@@ -102,7 +103,7 @@ interface ProjectionHandleLike {
 }
 
 interface ProjectionServiceLike {
-  register?: (definition: ProjectionRegistrationDef) => unknown
+  register?<S, E, V>(definition: ProjectionRegistrationDef<S, E, V>): unknown
 }
 
 interface ActionCardDecisionLike {
@@ -508,10 +509,20 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         const ledgerSignature = computeHostLedgerSignature(dataDir, payload.asOf, payload.quarter, archetypeRegistry)
         let hasMapping = false
         let mappingUnit: 'wan' | 'yuan' | null = null
+        const hybridWarnings: string[] = []
         try {
           const hybrid = await loadHybridIntakeConfig(dataDir)
           if (hybrid.mapping !== null) { hasMapping = true; mappingUnit = hybrid.mapping.unit }
-        } catch { /* optional file */ }
+          if (hybrid.skipped) {
+            const msg = `${hybrid.skipped.file}: ${redactErrorText(hybrid.skipped.reason)}`
+            hybridWarnings.push(msg)
+            reportHostWarning(ctx, `deals-butler: hybrid intake config skipped — ${msg}`)
+          }
+        } catch (error) {
+          const msg = `数据源映射.json: ${redactErrorText(error instanceof Error ? error.message : String(error))}`
+          hybridWarnings.push(msg)
+          reportHostWarning(ctx, `deals-butler: hybrid intake config failed — ${msg}`)
+        }
         let allowlistedMcpCount = 0
         let hasGuardPolicy = false
         try {
@@ -523,22 +534,34 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
               const pol = normalizeGuardPolicy(rawPol)
               hasGuardPolicy = true
               allowlistedMcpCount = pol.allowedMcpTools?.length ?? 0
+            } else {
+              const msg = 'readonly-guard-policy.json: 顶层必须是 JSON 对象'
+              hybridWarnings.push(msg)
+              reportHostWarning(ctx, `deals-butler: ${msg}`)
             }
           }
-        } catch { /* optional file */ }
+        } catch (error) {
+          const code = error && typeof error === 'object' ? (error as NodeJS.ErrnoException).code : undefined
+          if (code !== 'ENOENT') {
+            const msg = `readonly-guard-policy.json: ${redactErrorText(error instanceof Error ? error.message : String(error))}`
+            hybridWarnings.push(msg)
+            reportHostWarning(ctx, `deals-butler: guard policy load failed — ${msg}`)
+          }
+        }
         const hybridSources = {
           configured: hasMapping || hasGuardPolicy,
           hasMapping,
           mappingUnit,
           hasGuardPolicy,
           allowlistedMcpCount,
+          ...(hybridWarnings.length > 0 ? { warnings: hybridWarnings } : {}),
         }
         return jsonResponse({ ok: true, shellMode, ledgerSignature, workspaceBinding, hybridSources, ...payload })
       } catch (error) {
         return jsonResponse({
           ok: false,
           code: 'SNAPSHOT_FAILED',
-          message: error instanceof Error ? error.message : String(error),
+          message: redactErrorText(error instanceof Error ? error.message : String(error)),
         }, 500)
       }
     },
@@ -589,7 +612,11 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           ...(quarterParam === undefined ? {} : { quarter: quarterParam }),
         })
       } catch (error) {
-        return jsonResponse({ ok: false, code: 'SNAPSHOT_FAILED', message: error instanceof Error ? error.message : String(error) }, 500)
+        return jsonResponse({
+          ok: false,
+          code: 'SNAPSHOT_FAILED',
+          message: redactErrorText(error instanceof Error ? error.message : String(error)),
+        }, 500)
       }
       const isSessionScope = url.searchParams.get('scope') === 'session'
       const snapshotEvidence = findEvidenceById(snapshot, id)
@@ -607,11 +634,11 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         }
         return jsonResponse({ ok: false, code: 'EVIDENCE_NOT_FOUND', message: '当前快照里没有这条证据；数据可能已变化（或会话级证据已随服务重启失效），请重新读取后再试。' }, 404)
       }
-      const result = await readOriginalEvidence(dataDir, evidence)
+      const result = await readOriginalEvidence(dataDir, { ...evidence })
       if (!result.ok) {
-        return jsonResponse({ ok: false, evidenceId: id, ...result }, result.code === 'EVIDENCE_KIND_UNSUPPORTED' ? 422 : 404)
+        return jsonResponse({ ...result, evidenceId: id }, result.code === 'EVIDENCE_KIND_UNSUPPORTED' ? 422 : 404)
       }
-      return jsonResponse({ ok: true, evidenceId: id, ...result })
+      return jsonResponse({ ...result, evidenceId: id })
     },
   }), `deals-butler: GET ${EVIDENCE_PATH}`)
 
@@ -700,15 +727,15 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
     ctx.inject(['sessionProjections'], (projCtx: HostContextLike) => {
       projectionsReady = true
       clearTimeout(waitTimer)
-      const reg = projCtx?.sessionProjections?.register
-      if (typeof reg !== 'function') {
+      const projections = projCtx?.sessionProjections
+      if (!projections || typeof projections.register !== 'function') {
         reportProjectionFailure(projCtx, 'sessionProjections', 'registration', new Error('sessionProjections.register is missing; dealsMatter/dealsCanvas projections were not registered'))
         return
       }
-      const registerProjection = (key: 'dealsMatter' | 'dealsCanvas' | 'dealsAudit', definition: ProjectionRegistrationDef) => {
+      const registerProjection = <S, E, V>(key: 'dealsMatter' | 'dealsCanvas' | 'dealsAudit', definition: ProjectionRegistrationDef<S, E, V>) => {
         let returned: unknown
         try {
-          returned = reg.call(projCtx.sessionProjections, definition)
+          returned = projections.register!(definition)
         } catch (error) {
           reportProjectionFailure(projCtx, key, 'registration', error)
           return
@@ -732,10 +759,10 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         stateVersion: 1,
         stateSchema: dealsMatterStateSchema,
         init: () => INITIAL_DEALS_MATTER,
-        apply: foldDealsMatterEvent as unknown as (state: unknown, event: unknown) => unknown,
+        apply: foldDealsMatterEvent,
         wire: {
           viewSchema: dealsMatterViewSchema,
-          view: (state: unknown) => state,
+          view: (state) => state,
           summary: true,
         },
       })
@@ -744,10 +771,10 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         stateVersion: 1,
         stateSchema: dealsCanvasStateSchema,
         init: () => INITIAL_DEALS_CANVAS,
-        apply: foldDealsCanvasEvent as unknown as (state: unknown, event: unknown) => unknown,
+        apply: foldDealsCanvasEvent,
         wire: {
           viewSchema: dealsCanvasViewSchema,
-          view: (state: unknown) => state,
+          view: (state) => state,
           summary: false,
         },
       })
@@ -756,10 +783,10 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         stateVersion: 1,
         stateSchema: dealsAuditStateSchema,
         init: () => INITIAL_DEALS_AUDIT,
-        apply: foldDealsAuditEvent as unknown as (state: unknown, event: unknown) => unknown,
+        apply: foldDealsAuditEvent,
         wire: {
           viewSchema: dealsAuditViewSchema,
-          view: (state: unknown) => state,
+          view: (state) => state,
           summary: false,
         },
       })

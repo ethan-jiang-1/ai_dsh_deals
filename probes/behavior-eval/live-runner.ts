@@ -14,13 +14,13 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { computeBehaviorEvalTriggerDigest } from '../../checks/rules/behavior-eval-evidence.ts'
 import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
 import { prepareInheritedModelOverlay } from '../../tools/harness/default-model-inherit.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
-import { assertEvidenceSurvivedCleanup, captureScratchDirs } from '../shared/runtime-fixture.ts'
+import { assertEvidenceSurvivedCleanup, captureScratchDirs, stopProcessTree } from '../shared/runtime-fixture.ts'
+import { waitFor } from '../shared/wait-for.ts'
 import {
   aggregateBaselineReport,
   findPersistedSessionLog,
@@ -128,28 +128,7 @@ function isRunning(child: ChildProcess | undefined): boolean {
 }
 
 async function stopServerGracefully(child: ChildProcess | undefined): Promise<void> {
-  if (!isRunning(child) || !child || child.pid === undefined) return
-  const signal = (sig: NodeJS.Signals) => {
-    if (process.platform !== 'win32') {
-      try {
-        process.kill(-child.pid!, sig)
-        return
-      } catch {
-        // Fall back to direct child kill.
-      }
-    }
-    try { child.kill(sig) } catch { /* noop */ }
-  }
-  signal('SIGTERM')
-  for (let i = 0; i < 60 && isRunning(child); i += 1) {
-    await sleep(150)
-  }
-  if (isRunning(child)) {
-    signal('SIGKILL')
-    for (let i = 0; i < 20 && isRunning(child); i += 1) {
-      await sleep(100)
-    }
-  }
+  await stopProcessTree(child)
 }
 
 const DARWIN_ROOT_SYMLINKS: ReadonlySet<string> = new Set(['/var', '/tmp', '/etc'])
@@ -364,22 +343,24 @@ async function main(): Promise<number> {
     })
 
     const totalBudgetMs = plannedRuns.length * (options.timeoutMs + 15_000) + 60_000
-    const deadline = Date.now() + totalBudgetMs
     let done = false
     let fatalProbeError: string | null = null
-    while (Date.now() < deadline && signalReceived === null && spawnError === null) {
-      const errors = parseJsonLines<{ message: string }>(stdoutText, 'BEHAVIOR_EVAL_SESSION_ERROR')
-      if (errors.length > 0) {
-        fatalProbeError = errors[errors.length - 1].message
-        break
-      }
-      if (parseJsonLines<{ completed: number; failed: number }>(stdoutText, 'BEHAVIOR_EVAL_SESSION_DONE').length > 0) {
-        done = true
-        break
-      }
-      if (!isRunning(server)) break
-      await sleep(300)
-    }
+    await waitFor(
+      () => {
+        if (signalReceived !== null || spawnError !== null) return true
+        const errors = parseJsonLines<{ message: string }>(stdoutText, 'BEHAVIOR_EVAL_SESSION_ERROR')
+        if (errors.length > 0) {
+          fatalProbeError = errors[errors.length - 1].message
+          return true
+        }
+        if (parseJsonLines<{ completed: number; failed: number }>(stdoutText, 'BEHAVIOR_EVAL_SESSION_DONE').length > 0) {
+          done = true
+          return true
+        }
+        return !isRunning(server)
+      },
+      { timeoutMs: totalBudgetMs, intervalMs: 300, label: 'session-replay-probe completion' },
+    ).catch(() => {})
 
     await stopServerGracefully(server)
     server = undefined

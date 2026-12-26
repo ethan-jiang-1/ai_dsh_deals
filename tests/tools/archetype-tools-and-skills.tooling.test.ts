@@ -513,12 +513,13 @@ test('BUG-393: archetype SKILL.md prose follows live Layer 1 thresholds instead 
 })
 
 async function waitForCondition(predicate: () => boolean, timeoutMs = 5000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (predicate()) return true
-    await new Promise((resolve) => setTimeout(resolve, 20))
+  const { waitFor } = await import('../../probes/shared/wait-for.ts')
+  try {
+    await waitFor(predicate, { timeoutMs, intervalMs: 20, label: 'condition' })
+    return true
+  } catch {
+    return predicate()
   }
-  return predicate()
 }
 
 test('BUG-347: ArchetypeSkillProvider watches 规则.json and a later-created overlay directory', async () => {

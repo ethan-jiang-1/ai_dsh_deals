@@ -92,7 +92,8 @@ test('BUG-056 a weekly delta outside the safe integer range stays unavailable an
     mkdirSync(join(root, '生意管家', '快照'), { recursive: true })
     writeFileSync(join(root, '生意管家', '快照/2026-12-10.json'), JSON.stringify({ format: 1, capturedAt: '2026-12-10', opportunities: { O1: { amountCents: -2, stage: '线索' } } }))
     const result = await runOverview(join(root, '生意管家'), { asOf: '2026-12-17' })
-    const change = result.weekOverWeek.changes.find((c: any) => c.field === '金额')
+    const change = result.weekOverWeek.changes.find((c: { field: string }) => c.field === '金额')!
+    assert.ok(change)
     assert.equal(change.deltaCents, null)
     assert.equal(change.fromCents, -2)
     assert.equal(change.toCents, 9007199254740991)

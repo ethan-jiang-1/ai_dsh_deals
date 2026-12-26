@@ -44,29 +44,29 @@ test('dealBoard demo snapshot builds 14 cross-quarter deals with exact BigInt ca
   assert.equal(board.cashSummary.priorActiveContractsCents, 520_000_000)
 
   // Cross-quarter cash timeline
-  const overdueItem = board.cashTimeline.find((i: { kind: string; dueDate?: string }) => i.kind === 'overdue')
+  const overdueItem = board.cashTimeline.find((i) => i.kind === 'overdue')
   assert.ok(overdueItem)
   assert.equal(overdueItem.dueDate, '2026-12-15')
   assert.equal(overdueItem.amountCents, 75_000_000)
   assert.equal(overdueItem.overdueDays, 3)
   assert.equal(overdueItem.contractId, 'HT-2026-047')
 
-  const q4Upcoming = board.cashTimeline.find((i: { dueDate?: string }) => i.dueDate === '2026-12-31')
+  const q4Upcoming = board.cashTimeline.find((i) => i.dueDate === '2026-12-31')
   assert.ok(q4Upcoming)
   assert.equal(q4Upcoming.amountCents, 240_000_000)
 
-  const q1Upcoming = board.cashTimeline.find((i: { dueDate?: string }) => i.dueDate === '2027-01-15')
+  const q1Upcoming = board.cashTimeline.find((i) => i.dueDate === '2027-01-15')
   assert.ok(q1Upcoming, 'cross-quarter 2027-01-15 payment must appear in cashTimeline')
   assert.equal(q1Upcoming.amountCents, 175_000_000)
   assert.equal(q1Upcoming.contractId, 'HT-2026-047')
 
-  const unscheduled = board.cashTimeline.find((i: { kind: string }) => i.kind === 'unscheduled')
+  const unscheduled = board.cashTimeline.find((i) => i.kind === 'unscheduled')
   assert.ok(unscheduled)
   assert.equal(unscheduled.amountCents, 840_000_000)
   assert.deepEqual([...unscheduled.contractIds].sort(), ['HT-2026-039', 'HT-2026-041'])
 
   // Merged quote + opportunity
-  const jb = byStage.negotiating.find((d: { id: string }) => d.id === 'OPP-1101')
+  const jb = byStage.negotiating.find((d) => d.id === 'OPP-1101')
   assert.ok(jb)
   assert.equal(jb.quoteId, 'BJ-2026-1201')
   assert.equal(jb.quoteAmountCents, 880_000_000)
@@ -81,8 +81,8 @@ test('dealBoard demo snapshot builds 14 cross-quarter deals with exact BigInt ca
   }
 
   // Name disambiguation
-  const qhOpp = byStage.negotiating.find((d: { id: string }) => d.id === 'OPP-1107')
-  const qhContract = byStage.active.find((d: { id: string }) => d.id === 'HT-2026-039')
+  const qhOpp = byStage.negotiating.find((d) => d.id === 'OPP-1107')!
+  const qhContract = byStage.active.find((d) => d.id === 'HT-2026-039')!
   assert.equal(qhOpp.name, '青禾食品产线数字化一期')
   assert.equal(qhContract.name, '青禾食品产线数字化一期')
   assert.notEqual(qhOpp.displayName, qhContract.displayName)
@@ -221,9 +221,10 @@ test('dealBoard attaches verified L1 contract communication evidence and serves 
     assert.ok(docEv, 'L1 contract doc must attach to HT-2026-047')
     assert.equal(docEv.verified, true)
     assert.ok(findEvidenceById(snap, docEv.evidenceId))
-    const orig = await readOriginalEvidence(dir, docEv)
+    const orig = await readOriginalEvidence(dir, { ...docEv })
     assert.equal(orig.ok, true)
-    assert.match(orig.text, /验收单已入账/)
+    assert.equal(orig.kind, 'document')
+    assert.match(String(orig.text ?? ''), /验收单已入账/)
     const healthSkipped = (snap.health?.sources?.skipped ?? []).some((s: { file?: string }) => String(s.file ?? '').includes('宁海化工-催款沟通'))
     assert.equal(healthSkipped, false, 'health.sources.skipped must not reject valid contractId L1 docs')
   } finally {

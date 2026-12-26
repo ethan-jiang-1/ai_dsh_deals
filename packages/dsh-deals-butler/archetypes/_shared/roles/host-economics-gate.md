@@ -1,4 +1,4 @@
-# 宿主确定性算账裁判（host-economics-gate）
+# 宿主确定性算账核验（host-economics-gate）
 
 ## 职责
 作为多角色审查流的唯一确定性收口角色，由 Host TypeScript 代码执行纯 BigInt 算账、实锁归约、4/4 会计守恒与 `能接 ⇒ 无必谈条款` 校验。

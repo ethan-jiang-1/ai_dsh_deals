@@ -6,28 +6,44 @@ import { dedupeById, parseOpportunityRecord, parseReceivableRecord } from './rec
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
 import { compareNullableNumericDesc } from './schema-boundary.ts'
 
-function unknown(item: any, reason: any, needed = '') {
+import type { LoadedContext, LoadedTable, TableRowRecord, TableSourceEntry } from './data.ts'
+import type { EvidenceLike } from './evidence.ts'
+import type { SnapshotRecord } from './snapshot.ts'
+
+interface QuarterWindow {
+  readonly label: string
+  readonly startMs: number
+  readonly endMs: number
+}
+
+interface OverviewUnknown {
+  readonly item: string
+  readonly reason: string
+  readonly needed: string
+}
+
+function unknown(item: string, reason: string, needed = ''): OverviewUnknown {
   return { item, reason, needed }
 }
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
 const MIN_SAFE_BIG = -MAX_SAFE_BIG
 
-function safeNumber(value: any) {
+function safeNumber(value: bigint): number | null {
   return value <= MAX_SAFE_BIG && value >= MIN_SAFE_BIG ? Number(value) : null
 }
 
-function signedConfidence(partial: any) {
+function signedConfidence(partial: boolean): '推断' | '已证实' {
   return partial ? '推断' : '已证实'
 }
 
-function parseContracts(table: any, quarter: any) {
+function parseContracts(table: LoadedTable, quarter: QuarterWindow) {
   const result = {
     signedCents: null as number | null,
     overflow: false,
     partial: false,
-    evidence: [] as any[],
-    problems: [] as any[],
+    evidence: [] as EvidenceLike[],
+    problems: [] as string[],
     duplicates: [] as Array<{ id: string; firstRow: number; duplicateRow: number }>,
   }
   if (table.status !== 'read') return result
@@ -46,21 +62,62 @@ function parseContracts(table: any, quarter: any) {
     }
     const date = parseIsoDate(record.fields.signedDate)
     const amount = parseMoneyToCents(record.fields.amount)
-    if (date === null || !amount.ok) {
+    if (date === null || !amount.ok || amount.value === undefined) {
       result.partial = true
-      result.problems.push((`第 ${record.rowNumber} 行${date === null ? '签约日无效' : ''}${date === null && !amount.ok ? '，' : ''}${!amount.ok ? `合同金额无法解析：${amount.reason}` : ''}` as any))
+      result.problems.push(`第 ${record.rowNumber} 行${date === null ? '签约日无效' : ''}${date === null && !amount.ok ? '，' : ''}${!amount.ok ? `合同金额无法解析：${amount.reason}` : ''}`)
       continue
     }
     if (!isInQuarter(date, quarter)) continue
-    signedBig += BigInt((amount.value as any))
-    result.evidence.push((tableEvidence(table, record, { columns: ['合同ID', '签约日', '合同金额'] }) as any))
+    signedBig += BigInt(amount.value)
+    result.evidence.push(tableEvidence(table, record, { columns: ['合同ID', '签约日', '合同金额'] }))
   }
   result.signedCents = safeNumber(signedBig)
   if (result.signedCents === null) result.overflow = true
   return result
 }
 
-function parseReceivables(table: any, contractsTable: any, quarter: any, asOf: any) {
+interface ReceivableCollectionItem {
+  readonly contractId: string | null
+  readonly customer: string
+  readonly dueDate: string
+  readonly dueCents: number | null
+  readonly receivedCents: number | null
+  readonly outstandingCents: number | null
+  readonly overdue: boolean
+  readonly overdueDays: number | null
+  readonly evidence: readonly EvidenceLike[]
+}
+
+interface ArReconciliationItem {
+  readonly period: string
+  readonly sourceSystem: string
+  readonly accountingArCents: number | null
+  readonly note: string
+  readonly evidence: readonly EvidenceLike[]
+}
+
+interface ArReconciliationResult {
+  readonly available: boolean
+  readonly items: readonly ArReconciliationItem[]
+  readonly partial: boolean
+}
+
+type CollectionsResult =
+  | { readonly available: false; readonly reason: string; readonly rows: never[]; readonly items: never[]; reconciliation?: ArReconciliationResult }
+  | {
+    readonly available: true
+    readonly partial: boolean
+    readonly problems: string[]
+    readonly dueCents: number
+    readonly receivedCents: number
+    readonly outstandingCents: number
+    readonly overdueCents: number
+    readonly evidence: EvidenceLike[]
+    readonly items: ReceivableCollectionItem[]
+    reconciliation?: ArReconciliationResult
+  }
+
+function parseReceivables(table: LoadedTable, contractsTable: LoadedTable | undefined, quarter: QuarterWindow, asOf: string): CollectionsResult {
   if (table.status !== 'read') return { available: false, reason: `未读到 ${table.file}：${table.reason}`, rows: [], items: [] }
   const contractCustomerById = new Map<string, string>()
   if (contractsTable?.status === 'read') {
@@ -77,8 +134,8 @@ function parseReceivables(table: any, contractsTable: any, quarter: any, asOf: a
   let overdueBig = 0n
   let partial = false
   const problems: string[] = []
-  const evidence = []
-  const items: any[] = []
+  const evidence: EvidenceLike[] = []
+  const items: ReceivableCollectionItem[] = []
   for (const record of table.rows) {
     const parsed = parseReceivableRecord(record)
     if (!parsed.ok) {
@@ -132,15 +189,15 @@ function parseReceivables(table: any, contractsTable: any, quarter: any, asOf: a
   }
 }
 
-function parseArReconciliation(table: any, quarterLabel: string) {
+function parseArReconciliation(table: LoadedTable | undefined, quarterLabel: string): ArReconciliationResult {
   if (!table || table.status !== 'read') return { available: false, items: [], partial: false }
-  const items: any[] = []
+  const items: ArReconciliationItem[] = []
   let partial = false
   for (const record of table.rows) {
     const period = String(record.fields.period ?? '').trim()
     const sourceSystem = String(record.fields.sourceSystem ?? '').trim()
     const amount = parseMoneyToCents(record.fields.accountingAr)
-    if (period === '' || sourceSystem === '' || !amount.ok) {
+    if (period === '' || sourceSystem === '' || !amount.ok || amount.value === undefined) {
       partial = true
       continue
     }
@@ -148,7 +205,7 @@ function parseArReconciliation(table: any, quarterLabel: string) {
     items.push({
       period,
       sourceSystem,
-      accountingArCents: safeNumber(BigInt((amount.value as any))),
+      accountingArCents: safeNumber(BigInt(amount.value)),
       note: String(record.fields.note ?? '').trim(),
       evidence: [tableEvidence(table, record, { columns: ['期间', '来源系统', '会计应收余额', '备注'] })],
     })
@@ -156,7 +213,14 @@ function parseArReconciliation(table: any, quarterLabel: string) {
   return { available: items.length > 0, items, partial }
 }
 
-function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapshot: any, asOf: any, unknowns: any[] = [], snapshotReason = '') {
+function weeklyChanges(
+  parsedOpportunities: readonly ReturnType<typeof parseOpportunityRecord>[],
+  opportunitiesTable: LoadedTable,
+  snapshot: SnapshotRecord | null,
+  _asOf: string,
+  unknowns: OverviewUnknown[] = [],
+  snapshotReason = '',
+) {
   if (opportunitiesTable.status !== 'read') {
     return {
       available: false,
@@ -179,7 +243,7 @@ function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapsh
     const previous = snapshot.entries[opportunity.id]
     if (previous === undefined) continue
     comparedCount += 1
-    if (opportunity.amountCents !== null && previous.amountCents !== opportunity.amountCents) {
+    if (opportunity.amountCents !== null && opportunity.amountCents !== undefined && previous.amountCents !== opportunity.amountCents) {
       const deltaBig = BigInt(opportunity.amountCents) - BigInt(previous.amountCents)
       const deltaSafe = deltaBig <= BigInt(Number.MAX_SAFE_INTEGER) && deltaBig >= -BigInt(Number.MAX_SAFE_INTEGER)
       if (!deltaSafe) {
@@ -236,27 +300,35 @@ function weeklyChanges(parsedOpportunities: any, opportunitiesTable: any, snapsh
   }
 }
 
-/**
- * Compute M1 from already-loaded tables. Kept free of I/O so the arithmetic and
- * missing-data behavior can be tested directly.
- *
- * @param {{ tables: Record<string, any>, rules: any, sources: { read: any[], skipped: any[] } }} context
- * @param {{ asOf: string, quarter: string, snapshot?: any }} options
- */
-export function computeOverview(context: any, options: any): any {
+export interface ComputeOverviewOptions {
+  readonly asOf: string
+  readonly quarter?: string
+  readonly snapshot?: SnapshotRecord | null
+  readonly snapshotReason?: string
+}
+
+export interface RunOverviewOptions {
+  readonly asOf?: string
+  readonly quarter?: string
+}
+
+export function computeOverview(
+  context: Pick<LoadedContext, 'tables' | 'rules' | 'sources'> & { readonly rulesInfo?: LoadedContext['rulesInfo'] },
+  options: ComputeOverviewOptions,
+) {
   const asOf = normalizeAsOf(options.asOf)
   const quarterInfo = parseQuarter(options.quarter ?? quarterOfDate(asOf).label)
   const { targets, opportunities, contracts, receivables } = context.tables
   const rules = context.rules
   const snapshot = options.snapshot ?? null
-  const unknowns = []
+  const unknowns: OverviewUnknown[] = []
 
-  let targetCents = null
-  let targetEvidence: any[] = []
+  let targetCents: number | null = null
+  let targetEvidence: EvidenceLike[] = []
   if (targets.status !== 'read') {
     unknowns.push(unknown('本季目标', `未读到 ${targets.file}：${targets.reason}`, '补充季度目标'))
   } else {
-    const matching = targets.rows.filter((record: any) => record.fields.quarter === quarterInfo.label)
+    const matching = targets.rows.filter((record: TableRowRecord) => record.fields.quarter === quarterInfo.label)
     if (matching.length === 0) {
       unknowns.push(unknown('本季目标', `${targets.file} 中没有 ${quarterInfo.label} 的目标`, '补充本季目标'))
     } else {
@@ -264,10 +336,10 @@ export function computeOverview(context: any, options: any): any {
         unknowns.push(unknown('本季目标', `${targets.file} 中有 ${matching.length} 行 ${quarterInfo.label} 目标；只取第一行`, '确认目标行是否重复'))
       }
       const amount = parseMoneyToCents(matching[0].fields.target)
-      if (amount.ok) {
-        targetCents = amount.value
+      if (amount.ok && amount.value !== undefined) {
+        targetCents = Number(amount.value)
         targetEvidence = [tableEvidence(targets, matching[0], { columns: ['季度', '目标金额'] })]
-      } else {
+      } else if (!amount.ok) {
         unknowns.push(unknown('本季目标', `目标金额无法解析：${amount.reason}`, '核对目标表'))
       }
     }
@@ -288,10 +360,10 @@ export function computeOverview(context: any, options: any): any {
     }
   }
 
-  let parsedOpportunities = []
-  let opportunityProblems = []
+  let parsedOpportunities: ReturnType<typeof parseOpportunityRecord>[] = []
+  let opportunityProblems: string[] = []
   if (opportunities.status === 'read') {
-    const parsedAll = opportunities.rows.map((record: any) => parseOpportunityRecord(record, rules))
+    const parsedAll = opportunities.rows.map((record: TableRowRecord) => parseOpportunityRecord(record, rules))
     const deduped = dedupeById(parsedAll)
     parsedOpportunities = deduped.unique
     if (deduped.duplicates.length > 0) {
@@ -310,17 +382,17 @@ export function computeOverview(context: any, options: any): any {
   const threshold = rules.highConfidenceMinBps
   let highConfidenceBig = 0n
   let highConfidencePartial = opportunityProblems.length > 0
-  const highConfidenceEvidence = []
-  const coverageCandidates = []
+  const highConfidenceEvidence: EvidenceLike[] = []
+  const coverageCandidates: Array<ReturnType<typeof parseOpportunityRecord> & { readonly amountCents: number; readonly probabilityBps: number }> = []
   for (const parsed of parsedOpportunities) {
-    if (parsed.errors.length > 0) continue
+    if (parsed.errors.length > 0 || parsed.probabilityBps === null || parsed.amountCents === null || parsed.amountCents === undefined || parsed.expectedCloseMs === null) continue
     if (parsed.probabilityBps <= 0 || parsed.probabilityBps >= 10000) continue
     if (!isInQuarter(parsed.expectedCloseMs, quarterInfo)) continue
     if (parsed.probabilityBps >= threshold) {
       highConfidenceBig += BigInt(parsed.amountCents)
       highConfidenceEvidence.push(tableEvidence(opportunities, parsed.record, { columns: ['商机ID', '商机名称', '金额', '阶段'] }))
     } else {
-      coverageCandidates.push(parsed)
+      coverageCandidates.push(parsed as ReturnType<typeof parseOpportunityRecord> & { readonly amountCents: number; readonly probabilityBps: number })
     }
   }
   coverageCandidates.sort((a, b) => b.amountCents - a.amountCents || a.id.localeCompare(b.id))
@@ -331,9 +403,9 @@ export function computeOverview(context: any, options: any): any {
     unknowns.push(unknown('高置信在途', '高置信在途金额合计超出安全整数范围', '核对商机金额'))
   }
 
-  let gapCents = null
+  let gapCents: number | null = null
   if (targetCents !== null && signedCents !== null && highConfidenceCents !== null) {
-    gapCents = safeNumber(BigInt((targetCents as any)) - BigInt(signedCents) - BigInt(highConfidenceCents))
+    gapCents = safeNumber(BigInt(targetCents) - BigInt(signedCents) - BigInt(highConfidenceCents))
     if (gapCents === null) unknowns.push(unknown('缺口', '缺口金额超出安全整数范围', '核对目标、已签和在途金额'))
   }
 
@@ -369,15 +441,14 @@ export function computeOverview(context: any, options: any): any {
 
   const weekOverWeek = weeklyChanges(parsedOpportunities, opportunities, snapshot, asOf, unknowns, options.snapshotReason ?? '')
   if (!weekOverWeek.available) {
-    unknowns.push(unknown('周环比', weekOverWeek.reason, '每周固定记录一份快照'))
+    unknowns.push(unknown('周环比', weekOverWeek.reason ?? '周环比不可用', '每周固定记录一份快照'))
   }
 
-  const collections: any = parseReceivables(receivables, contracts, quarterInfo, asOf)
+  const collections: CollectionsResult = parseReceivables(receivables, contracts, quarterInfo, asOf)
   if (!collections.available) {
     unknowns.push(unknown('回款计划', collections.reason, '补充回款计划'))
   } else if (collections.partial) {
-    const problems = Array.isArray(collections.problems) ? collections.problems : []
-    const detail = problems.length > 0 ? `：${problems.slice(0, 3).join('；')}` : ''
+    const detail = collections.problems.length > 0 ? `：${collections.problems.slice(0, 3).join('；')}` : ''
     unknowns.push(unknown('回款计划', `回款计划有无法解析或无效的行，已跳过${detail}`, '核对回款计划相关行'))
   }
   const recon = parseArReconciliation(context.tables.arReconciliation, quarterInfo.label)
@@ -419,14 +490,16 @@ export function computeOverview(context: any, options: any): any {
     if (highConfidenceCents === null) missing.push('高置信在途')
     if (targetCents !== null && signedCents !== null && highConfidenceCents !== null) missing.push('缺口')
     headline = `本季缺口暂时算不出来：缺少${missing.join('、')}。`
-  } else if (gapCents > 0) {
+  } else if (gapCents > 0 && targetCents !== null && signedCents !== null && highConfidenceCents !== null) {
     const names = topDeals.map((deal) => deal.name).join('、')
-    headline = `本季目标 ${formatCents((targetCents as any))}；已签 ${formatCents((signedCents as any))}，高置信在途 ${formatCents((highConfidenceCents as any))}，缺口 ${formatCents(gapCents)}。`
+    headline = `本季目标 ${formatCents(targetCents)}；已签 ${formatCents(signedCents)}，高置信在途 ${formatCents(highConfidenceCents)}，缺口 ${formatCents(gapCents)}。`
       + (topDeals.length > 0 ? `缺口候选（按金额，不代表最终会签）：${names}。` : '目前没有可依赖的补口单。')
-  } else if (gapCents === 0) {
-    headline = `本季目标 ${formatCents((targetCents as any))} 已刚好被已签与高置信在途覆盖。`
+  } else if (gapCents === 0 && targetCents !== null) {
+    headline = `本季目标 ${formatCents(targetCents)} 已刚好被已签与高置信在途覆盖。`
+  } else if (targetCents !== null && signedCents !== null && highConfidenceCents !== null) {
+    headline = `本季目标 ${formatCents(targetCents)}；已签 ${formatCents(signedCents)}，高置信在途 ${formatCents(highConfidenceCents)}，已覆盖并多出 ${formatCents(-gapCents)}。`
   } else {
-    headline = `本季目标 ${formatCents((targetCents as any))}；已签 ${formatCents((signedCents as any))}，高置信在途 ${formatCents((highConfidenceCents as any))}，已覆盖并多出 ${formatCents(-gapCents)}。`
+    headline = '本季缺口暂时算不出来。'
   }
 
   const assumptions = [
@@ -469,35 +542,34 @@ export function computeOverview(context: any, options: any): any {
   }
 }
 
-/**
- * @param {string} rootDir
- * @param {{ asOf?: string, quarter?: string }} [options]
- */
-export async function runOverview(rootDir: any, options: any = {}) {
+export async function runOverview(rootDir: string, options: RunOverviewOptions = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const quarter = options.quarter === undefined
     ? quarterOfDate(asOf).label
     : parseQuarter(options.quarter).label
   const context = await loadContext(rootDir, ['targets', 'opportunities', 'contracts', 'receivables', 'arReconciliation'])
   const { snapshot, skipped, reason: snapshotReason } = await latestSnapshotBefore(rootDir, asOf)
-  const result = computeOverview(context, { asOf, quarter, snapshot, ...(snapshotReason === undefined ? {} : { snapshotReason }) })
+  const computed = computeOverview(context, { asOf, quarter, snapshot, ...(snapshotReason === undefined ? {} : { snapshotReason }) })
   // Optional dual-book table: keep a missing file silent, but keep real read errors visible.
-  if (context.tables.arReconciliation?.status === 'missing') {
-    result.sources = {
-      read: context.sources.read,
-      skipped: context.sources.skipped.filter((item: any) => !String(item.file ?? '').startsWith('财务/应收对账.')),
+  let sources: { read: TableSourceEntry[]; skipped: TableSourceEntry[] } = context.tables.arReconciliation?.status === 'missing'
+    ? {
+      read: [...context.sources.read],
+      skipped: context.sources.skipped.filter((item) => !String(item.file ?? '').startsWith('财务/应收对账.')),
     }
-  }
-  result.rulesSource = context.rulesInfo.source
-  result.rulesWarnings = context.rulesInfo.warnings
+    : { read: [...context.sources.read], skipped: [...context.sources.skipped] }
   if (snapshot !== null) {
-    result.sources = {
-      read: [...result.sources.read, sourceOfSnapshot(snapshot)],
-      skipped: result.sources.skipped,
+    sources = {
+      read: [...sources.read, sourceOfSnapshot(snapshot)],
+      skipped: sources.skipped,
     }
   }
   for (const item of skipped) {
-    result.sources.skipped.push({ file: item.file, kind: 'snapshot', reason: item.reason })
+    sources.skipped.push({ file: item.file, kind: 'snapshot', reason: item.reason })
   }
-  return result
+  return {
+    ...computed,
+    sources,
+    rulesSource: context.rulesInfo.source,
+    rulesWarnings: context.rulesInfo.warnings,
+  }
 }

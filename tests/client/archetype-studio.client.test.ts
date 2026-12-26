@@ -481,8 +481,11 @@ test('BUG-324: studio save in-flight locks inputs and no longer clears edits of 
     assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value, '13', 'edit during in-flight save must be ignored')
     assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'studio-save-btn').props.disabled, true, 'typing must not clear busy')
     resolveFetch!(new Response(JSON.stringify({ ok: true }), { status: 200 }))
-    await new Promise((r) => setTimeout(r, 20))
-    view.rerender()
+    const { waitFor } = await import('../../probes/shared/wait-for.ts')
+    await waitFor(() => {
+      view.rerender()
+      return find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value === '12'
+    }, { timeoutMs: 2000, intervalMs: 5, label: 'studio save settle' })
     assert.equal(find(view.element, (n) => n.props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps').props.value, '12')
   } finally {
     globalThis.fetch = prevFetch
@@ -632,12 +635,16 @@ test('BUG-366: EN studio persist banners never leak server Chinese messages', as
   })
   view.act(() => find(view.element, (n) => n.props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
   const prevFetch = globalThis.fetch
+  const { waitFor } = await import('../../probes/shared/wait-for.ts')
   try {
     globalThis.fetch = (async () => new Response(JSON.stringify({
       ok: true, message: '已撤销上次保存并恢复上一版规矩',
     }), { status: 200 })) as never
     view.act(() => { void find(view.element, (n) => n.props?.['data-testid'] === 'studio-undo-btn').props.onClick() })
-    await new Promise((r) => setTimeout(r, 20))
+    await waitFor(
+      () => !find(view.element, (n) => n.props?.['data-testid'] === 'studio-undo-btn')?.props?.disabled,
+      { timeoutMs: 2000, intervalMs: 10, label: 'EN undo ok idle' },
+    )
     view.rerender()
     let banner = find(view.element, (n) => n.props?.['data-testid'] === 'studio-persist-banner')
     assert.ok(banner)
@@ -648,7 +655,7 @@ test('BUG-366: EN studio persist banners never leak server Chinese messages', as
       ok: false, message: '没有可撤销的历史保存记录',
     }), { status: 404 })) as never
     view.act(() => { void find(view.element, (n) => n.props?.['data-testid'] === 'studio-undo-btn').props.onClick() })
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setImmediate(r))
     view.rerender()
     banner = find(view.element, (n) => n.props?.['data-testid'] === 'studio-persist-banner')
     assert.equal(hasCjk(String(banner?.props.children)), false, `EN undo error banner leaked CJK: ${banner?.props.children}`)
@@ -659,7 +666,7 @@ test('BUG-366: EN studio persist banners never leak server Chinese messages', as
       ok: false, message: '保存校验未通过：阈值超出范围',
     }), { status: 400 })) as never
     view.act(() => { void find(view.element, (n) => n.props?.['data-testid'] === 'studio-save-btn').props.onClick() })
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setImmediate(r))
     view.rerender()
     banner = find(view.element, (n) => n.props?.['data-testid'] === 'studio-persist-banner')
     assert.equal(hasCjk(String(banner?.props.children)), false, `EN save error banner leaked CJK: ${banner?.props.children}`)

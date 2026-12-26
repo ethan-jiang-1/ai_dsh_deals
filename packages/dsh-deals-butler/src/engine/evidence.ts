@@ -11,7 +11,47 @@ const INTERMEDIATE_SOURCE_FILES = new Set(Object.values(TABLE_SPECS).flatMap((sp
 
 export const EVIDENCE_ID_PATTERN = /^ev_[0-9a-f]{20}$/
 
-export function evidenceIdOf(evidence: any): string {
+export interface EvidenceLike {
+  readonly kind?: string
+  readonly file?: string
+  readonly locator?: string
+  readonly excerpt?: string
+  readonly sheet?: string
+  readonly row?: number
+  readonly verified?: boolean
+  readonly reason?: string
+  readonly format?: string
+  readonly columns?: readonly string[]
+  readonly evidenceId?: string
+}
+
+export interface EvidenceSourceMeta {
+  readonly file: string
+  readonly kind: 'document'
+  readonly bytes: number
+  readonly sha256: string
+  readonly modifiedAt: string
+}
+
+export type ReadSourceFileResult =
+  | { readonly ok: false; readonly reason: string }
+  | {
+    readonly ok: true
+    readonly file: string
+    readonly relativePath: string
+    readonly content: string
+    readonly meta: EvidenceSourceMeta
+  }
+
+export interface EvidenceSummary {
+  readonly file: string
+  checks: number
+  verified: number
+  failed: number
+  reasons: string[]
+}
+
+export function evidenceIdOf(evidence: EvidenceLike): string {
   const parts = [
     evidence.kind,
     evidence.file,
@@ -23,63 +63,78 @@ export function evidenceIdOf(evidence: any): string {
   return `ev_${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 20)}`
 }
 
-export function decorateEvidenceIds(value: any, seen = new WeakSet()): void {
+export function decorateEvidenceIds(value: unknown, seen: WeakSet<object> = new WeakSet()): void {
   if (Array.isArray(value)) {
     for (const item of value) decorateEvidenceIds(item, seen)
     return
   }
   if (value === null || typeof value !== 'object' || seen.has(value)) return
   seen.add(value)
+  const record = value as Record<string, unknown>
   if (
-    typeof value.kind === 'string' && typeof value.file === 'string'
-    && typeof value.excerpt === 'string' && typeof value.verified === 'boolean'
+    typeof record.kind === 'string' && typeof record.file === 'string'
+    && typeof record.excerpt === 'string' && typeof record.verified === 'boolean'
   ) {
-    value.evidenceId = evidenceIdOf(value)
+    record.evidenceId = evidenceIdOf(record as EvidenceLike)
   }
-  for (const child of Object.values(value)) decorateEvidenceIds(child, seen)
+  for (const child of Object.values(record)) decorateEvidenceIds(child, seen)
 }
 
-function clip(text: any, max = 700) {
+function clip(text: string, max = 700): string {
   if (text.length <= max) return text
   return `${text.slice(0, max)}…`
+}
+
+interface EvidenceTableLike {
+  readonly name?: string
+  readonly file: string
+  readonly format?: string
+  readonly sheet?: string
+  readonly headers?: readonly string[]
+  readonly columnLetters?: readonly string[]
+  readonly mappingApplied?: boolean
+  readonly mappingColumns?: Readonly<Record<string, string | null>>
+}
+
+interface EvidenceRecordLike {
+  readonly rowNumber: number
+  readonly raw: Readonly<Record<string, string>>
+  readonly fields?: Readonly<Record<string, string>>
 }
 
 /**
  * Evidence pointing at one readable contract table row. The row itself is the
  * source, so it is marked verified as soon as the table was read.
- *
- * @param {{ file: string }} table
- * @param {{ rowNumber: number, raw: Record<string, string> }} record
- * @param {{ columns?: string[] }} [options]
  */
-export function tableEvidence(table: any, record: any, options: any = {}) {
+export function tableEvidence(
+  table: EvidenceTableLike,
+  record: EvidenceRecordLike,
+  options: { readonly columns?: readonly string[] } = {},
+) {
   const headers = options.columns ?? Object.keys(record.raw)
-  // With 数据源映射.json the raw row keeps source columns while canonical values live in
-  // record.fields. Fall back to the canonical field so mapped evidence is never blank.
-  const spec: any = (TABLE_SPECS as any)[table?.name]
-  const canonicalField = (header: any): string | undefined => spec?.fields
+  const specMap = TABLE_SPECS as Readonly<Record<string, { readonly fields: Readonly<Record<string, string>> }>>
+  const spec = table.name !== undefined && Object.hasOwn(specMap, table.name) ? specMap[table.name] : undefined
+  const canonicalField = (header: string): string | undefined => spec?.fields
     ? Object.keys(spec.fields).find((key) => spec.fields[key] === header)
     : undefined
-  const valueOf = (header: any): any => {
+  const valueOf = (header: string): string | undefined => {
     if (record.raw[header] !== undefined) return record.raw[header]
     const key = canonicalField(header)
     return key !== undefined && record.fields ? record.fields[key] : undefined
   }
   const excerpt = headers
-    .filter((header: any) => valueOf(header) !== undefined)
-    .map((header: any) => `${header}=${valueOf(header)}`)
-    .filter((part: any) => !part.endsWith('='))
+    .filter((header) => valueOf(header) !== undefined)
+    .map((header) => `${header}=${valueOf(header)}`)
+    .filter((part) => !part.endsWith('='))
     .join('；')
   const isXlsx = table.format === 'xlsx'
-  const sourceHeaderOf = (header: any): any => {
+  const sourceHeaderOf = (header: string): string => {
     if (Array.isArray(table.headers) && table.headers.includes(header)) return header
     const key = canonicalField(header)
     const mapped = key !== undefined && table.mappingColumns ? table.mappingColumns[key] : undefined
     return typeof mapped === 'string' && mapped !== '' ? mapped : header
   }
-  // Mapped tables cite source columns; include every mapped source column plus
-  // the requested canonical columns that exist as-is, in workbook column order.
-  const relevantHeaders = new Set<any>(headers.map(sourceHeaderOf))
+  const relevantHeaders = new Set<string>(headers.map(sourceHeaderOf))
   if (table.mappingApplied && table.mappingColumns && typeof table.mappingColumns === 'object') {
     for (const source of Object.values(table.mappingColumns)) {
       if (typeof source === 'string' && source !== '') relevantHeaders.add(source)
@@ -87,8 +142,8 @@ export function tableEvidence(table: any, record: any, options: any = {}) {
   }
   const columns = isXlsx
     ? (Array.isArray(table.headers) ? table.headers : [])
-        .map((header: any, index: number) => relevantHeaders.has(header) ? (table.columnLetters?.[index] ?? '') : '')
-        .filter((letter: any) => letter !== '')
+        .map((header, index) => relevantHeaders.has(header) ? (table.columnLetters?.[index] ?? '') : '')
+        .filter((letter) => letter !== '')
     : undefined
   return {
     kind: 'table',
@@ -108,10 +163,14 @@ export function tableEvidence(table: any, record: any, options: any = {}) {
 /**
  * Evidence pointing at an original document. Verification is supplied by the
  * caller (usually a source checker).
- *
- * @param {{ file: string, locator?: string, excerpt: string, verified: boolean, reason?: string }} source
  */
-export function documentEvidence(source: any) {
+export function documentEvidence(source: {
+  readonly file: string
+  readonly locator?: string
+  readonly excerpt: string
+  readonly verified: boolean
+  readonly reason?: string
+}) {
   return {
     kind: 'document',
     file: source.file,
@@ -124,11 +183,12 @@ export function documentEvidence(source: any) {
 
 /**
  * Evidence pointing at one entry in a local weekly snapshot.
- * @param {string} snapshotFile
- * @param {string} opportunityId
- * @param {{ amountCents: number, stage: string }} entry
  */
-export function snapshotEvidence(snapshotFile: any, opportunityId: any, entry: any) {
+export function snapshotEvidence(
+  snapshotFile: string,
+  opportunityId: string,
+  entry: { readonly amountCents: number; readonly stage: string },
+) {
   return {
     kind: 'snapshot',
     file: snapshotFile,
@@ -142,14 +202,16 @@ export function snapshotEvidence(snapshotFile: any, opportunityId: any, entry: a
  * Read a source file with the same data-folder containment and size checks as
  * evidence verification. Callers choose whether contract tables and local
  * snapshots are allowed; those files are never valid excerpt sources.
- *
- * @param {string} rootDir
- * @param {string} file
- * @param {{ allowIntermediate?: boolean, maxBytes?: number }} [options]
  */
-export async function readSourceFile(rootDir: string, file: string, options: any = {}): Promise<any> {
+export async function readSourceFile(
+  rootDir: string,
+  file: string,
+  options: { readonly allowIntermediate?: boolean; readonly maxBytes?: number } = {},
+): Promise<ReadSourceFileResult> {
   const allowIntermediate = options.allowIntermediate === true
-  const maxBytes = Number.isSafeInteger(options.maxBytes) && options.maxBytes > 0 ? options.maxBytes : MAX_SOURCE_BYTES
+  const maxBytes = typeof options.maxBytes === 'number' && Number.isSafeInteger(options.maxBytes) && options.maxBytes > 0
+    ? options.maxBytes
+    : MAX_SOURCE_BYTES
   if (typeof file !== 'string' || file.trim() === '') return { ok: false, reason: '缺少来源文件' }
   const key = file.trim()
   const root = resolve(rootDir)
@@ -221,18 +283,20 @@ export async function readSourceFile(rootDir: string, file: string, options: any
   }
 }
 
+type CachedSource =
+  | { readonly ok: false; readonly reason: string }
+  | { readonly ok: true; readonly content: string }
+
 /**
  * Check that an evidence excerpt actually occurs in the original file, without
  * allowing a table value to point outside the data folder or through a symlink.
- *
- * @param {string} rootDir
  */
-export function createEvidenceChecker(rootDir: any) {
-  const cache = new Map()
-  const totals = new Map()
-  const loadedSources = new Map()
+export function createEvidenceChecker(rootDir: string) {
+  const cache = new Map<string, CachedSource>()
+  const totals = new Map<string, EvidenceSummary>()
+  const loadedSources = new Map<string, EvidenceSourceMeta>()
 
-  function record(file: string, verified: boolean, reason?: string): void {
+  function record(file: string | undefined, verified: boolean, reason?: string): void {
     const key = typeof file === 'string' && file.trim() !== '' ? file : '(未提供来源文件)'
     const current = totals.get(key) ?? { file: key, checks: 0, verified: 0, failed: 0, reasons: [] }
     current.checks += 1
@@ -244,14 +308,15 @@ export function createEvidenceChecker(rootDir: any) {
     totals.set(key, current)
   }
 
-  async function loadSource(file: any) {
+  async function loadSource(file: string | undefined): Promise<CachedSource> {
     if (typeof file !== 'string' || file.trim() === '') return { ok: false, reason: '缺少来源文件' }
     const key = file.trim()
-    if (cache.has(key)) return cache.get(key)
+    const cached = cache.get(key)
+    if (cached !== undefined) return cached
     const result = await readSourceFile(rootDir, key)
     if (result.ok) {
       loadedSources.set(key, result.meta)
-      const slim = { ok: true, content: result.content }
+      const slim: CachedSource = { ok: true, content: result.content }
       cache.set(key, slim)
       return slim
     }
@@ -259,7 +324,13 @@ export function createEvidenceChecker(rootDir: any) {
     return result
   }
 
-  async function inspect({ file, excerpt }: any, options: any = {}) {
+  async function inspect(
+    { file, excerpt }: { readonly file?: string; readonly excerpt?: string },
+    options: { readonly allowClippedPrefix?: boolean } = {},
+  ): Promise<
+    | { readonly verified: false; readonly reason: string; readonly content?: string }
+    | { readonly verified: true; readonly content: string; readonly matchStart: number; readonly matchEnd: number; readonly reason?: undefined }
+  > {
     const text = typeof excerpt === 'string' ? excerpt.trim().replace(/\r\n?/g, '\n') : ''
     const source = await loadSource(file)
     if (!source.ok) return { verified: false, reason: source.reason }
@@ -281,7 +352,7 @@ export function createEvidenceChecker(rootDir: any) {
     }
   }
 
-  async function check({ file, excerpt }: any) {
+  async function check({ file, excerpt }: { readonly file?: string; readonly excerpt?: string }): Promise<{ verified: boolean; reason?: string }> {
     const text = typeof excerpt === 'string' ? excerpt.trim().replace(/\r\n?/g, '\n') : ''
     if (text === '') {
       record(file, false, '缺少原文摘录')
@@ -301,13 +372,13 @@ export function createEvidenceChecker(rootDir: any) {
     return { verified: true }
   }
 
-  function summaries() {
+  function summaries(): EvidenceSummary[] {
     return [...totals.values()]
       .map((item) => ({ ...item, reasons: [...item.reasons] }))
       .sort((a, b) => a.file.localeCompare(b.file))
   }
 
-  function sourceEntries() {
+  function sourceEntries(): EvidenceSourceMeta[] {
     return [...loadedSources.values()].sort((a, b) => a.file.localeCompare(b.file))
   }
 

@@ -551,9 +551,9 @@
       }
     },
     {
-      "stepId": "host-economics-judge",
+      "stepId": "host-economics-verdict",
       "roleId": "host-economics-gate",
-      "titleZh": "宿主确定性算账与守恒裁判",
+      "titleZh": "宿主确定性算账与守恒核验",
       "titleEn": "Host economics & conservation gate",
       "kind": "host-deterministic",
       "hostOperator": "reconcile-composite-locks-and-evaluate",
@@ -602,7 +602,7 @@
         "description": "汇合步骤前必须收到拆包锁约审校结果。",
         "checks": [
           {
-            "id": "comp-judge-entry-fields",
+            "id": "comp-verdict-entry-fields",
             "kind": "required-fields",
             "labelZh": "单据子包齐全",
             "labelEn": "Deal sub-packages present",
@@ -622,7 +622,7 @@
         "description": "强过 4/4 会计守恒与「能接 ⇒ 无必谈条款」不变式。",
         "checks": [
           {
-            "id": "comp-judge-conservation",
+            "id": "comp-verdict-conservation",
             "kind": "accounting-conserved",
             "labelZh": "4/4 会计守恒",
             "labelEn": "4/4 accounting conservation",
@@ -631,7 +631,7 @@
             "onFail": "block"
           },
           {
-            "id": "comp-judge-verdict-clauses",
+            "id": "comp-verdict-verdict-clauses",
             "kind": "verdict-matches-clauses",
             "labelZh": "能接必无必谈条款",
             "labelEn": "Accept verdict implies no required clauses",

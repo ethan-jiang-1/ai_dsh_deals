@@ -28,10 +28,14 @@ type EvaluateBaseDeal = (
 ) => unknown
 
 interface CompanionRegistryLike {
-  // The host gateway's concrete parameter types are narrower than this local
-  // structural interface; `never[]` makes the Host registry assignable without
-  // importing (or copying) the Host engine's type graph into this bundle.
-  readonly evaluateBaseDeal?: (...args: never[]) => unknown
+  // Method syntax keeps parameter checking bivariant under strictFunctionTypes
+  // so the Host registry's narrower domain parameter types remain assignable
+  // without importing the Host engine type graph or using double casts.
+  evaluateBaseDeal?(
+    input: unknown,
+    patch: Readonly<Record<string, unknown>>,
+    overlay?: unknown,
+  ): unknown
   register(registration: {
     readonly id: string
     readonly label?: string
@@ -47,11 +51,10 @@ interface CompanionHostContextLike {
 
 function createCompanionTradeEpcKernel(registry: CompanionRegistryLike): CompanionKernel {
   return (input, patch, overlay) => {
-    const evaluateBaseDeal = registry.evaluateBaseDeal as unknown as EvaluateBaseDeal | undefined
-    if (typeof evaluateBaseDeal !== 'function') {
+    if (typeof registry.evaluateBaseDeal !== 'function') {
       throw new Error('companion trade-epc kernel requires host dealsArchetypes.evaluateBaseDeal')
     }
-    return evaluateBaseDeal(input, patch, overlay) as CompanionRecord
+    return registry.evaluateBaseDeal(input, patch, overlay) as CompanionRecord
   }
 }
 

@@ -121,7 +121,7 @@ test('Wave C-1: Single-anchor navigation hides duplicate Home topbar studio btn 
         running: false,
         projectionValues: {
           agentPreset: 'deals',
-          dealsMatter: { anchorId: 'BJ-2026-1201', lastAsOf: '2026-12-18', lastLedgerSignature: rawSnapshot.ledgerSignature, pendingAsk: false },
+          dealsMatter: { anchorId: 'BJ-2026-1201', lastAsOf: '2026-12-18', lastLedgerSignature: 'sig-test', pendingAsk: false },
         },
       }],
     }))

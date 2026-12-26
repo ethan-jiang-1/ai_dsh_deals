@@ -64,7 +64,7 @@ test('v2 benchmark workflows validate cleanly and produce exact topological wave
     [
       ['scope-lock-audit'],
       ['trade-subpkg-audit', 'delivery-ops-audit'],
-      ['host-economics-judge'],
+      ['host-economics-verdict'],
     ],
   )
 
@@ -78,7 +78,7 @@ test('v2 benchmark workflows validate cleanly and produce exact topological wave
     [
       ['evidence-collect'],
       ['cashflow-risk-review'],
-      ['host-economics-judge'],
+      ['host-economics-verdict'],
     ],
   )
 
@@ -117,7 +117,7 @@ test('validateMultiRoleWorkflowSpec rejects cycles, dangling dependsOn, over-lim
   const cyclic = structuredClone(sampleCompWorkflow())
   const cyclicRes = validateMultiRoleWorkflowSpec({
     ...cyclic,
-    steps: cyclic.steps.map((s, idx) => (idx === 0 ? { ...s, dependsOn: ['host-economics-judge'] } : s)),
+    steps: cyclic.steps.map((s, idx) => (idx === 0 ? { ...s, dependsOn: ['host-economics-verdict'] } : s)),
   })
   assert.equal(cyclicRes.ok, false)
   assert.ok(cyclicRes.issues.some((i) => /cycle|环/i.test(i.message) && i.fixHint.length > 0))
@@ -524,7 +524,7 @@ test('adversarial review regressions: P0-2 invariant params/step/approval/extraC
           },
         ],
       },
-      'host-economics-judge': { enabled: false },
+      'host-economics-verdict': { enabled: false },
     },
   })
   assert.ok(attack.warnings.length >= 5, `expected warnings rejecting all invariant/override attacks, got ${attack.warnings.length}: ${attack.warnings.join('; ')}`)
@@ -972,37 +972,37 @@ test('Wave 1: all 6 core commercial archetypes ship self-contained v2 multi-role
       archetypeId: 'fixed-delivery',
       workflowId: 'wf-fixed-delivery-sow-audit',
       exampleRel: '01-fixed-delivery/examples/BJ-2026-1201.json',
-      expectedWaves: [['sow-scope-audit', 'delivery-payment-review'], ['host-economics-judge']],
+      expectedWaves: [['sow-scope-audit', 'delivery-payment-review'], ['host-economics-verdict']],
     },
     {
       archetypeId: 'trade-epc',
       workflowId: 'wf-trade-compliance-cashflow-audit',
       exampleRel: '02-trade-epc/examples/DEAL-EPC-204.json',
-      expectedWaves: [['evidence-collect'], ['cashflow-risk-review'], ['host-economics-judge']],
+      expectedWaves: [['evidence-collect'], ['cashflow-risk-review'], ['host-economics-verdict']],
     },
     {
       archetypeId: 'recurring-saas',
       workflowId: 'wf-saas-retention-sla-audit',
       exampleRel: '03-recurring-saas/examples/DEAL-SAAS-308.json',
-      expectedWaves: [['term-lock-audit', 'sla-onboarding-review'], ['host-economics-judge']],
+      expectedWaves: [['term-lock-audit', 'sla-onboarding-review'], ['host-economics-verdict']],
     },
     {
       archetypeId: 'time-material',
       workflowId: 'wf-tm-utilization-rate-audit',
       exampleRel: '04-time-material/examples/DEAL-TM-412.json',
-      expectedWaves: [['rate-settlement-audit', 'bench-payroll-review'], ['host-economics-judge']],
+      expectedWaves: [['rate-settlement-audit', 'bench-payroll-review'], ['host-economics-verdict']],
     },
     {
       archetypeId: 'milestone-mfg',
       workflowId: 'wf-mfg-moq-tooling-audit',
       exampleRel: '05-milestone-mfg/examples/DEAL-OEM-509.json',
-      expectedWaves: [['moq-tooling-audit', 'yield-credit-review'], ['host-economics-judge']],
+      expectedWaves: [['moq-tooling-audit', 'yield-credit-review'], ['host-economics-verdict']],
     },
     {
       archetypeId: 'composite',
       workflowId: 'wf-composite-parallel-audit',
       exampleRel: '06a-composite/examples/DEAL-COMP-601.json',
-      expectedWaves: [['scope-lock-audit'], ['trade-subpkg-audit', 'delivery-ops-audit'], ['host-economics-judge']],
+      expectedWaves: [['scope-lock-audit'], ['trade-subpkg-audit', 'delivery-ops-audit'], ['host-economics-verdict']],
     },
   ]
 
@@ -1290,7 +1290,7 @@ test('BUG-315 + BUG-330: forged empty-cashflow evaluation is rejected and accoun
     dealInput: sampleEpcDeal(),
     evidenceVerifier: () => ({ verified: true }),
   })
-  const wrongCheck = wrongReceipt.checks.find((c) => c.checkId === 'comp-judge-conservation')
+  const wrongCheck = wrongReceipt.checks.find((c) => c.checkId === 'comp-verdict-conservation')
   assert.ok(wrongCheck, 'composite host judge must expose the accounting-conserved check')
   assert.equal(wrongCheck!.passed, false, 'evaluation archetype mismatch must fail accounting-conserved')
 })
@@ -1475,7 +1475,7 @@ test('BUG-356: programmatic Layer 2 v2 workflows are validated and get a v2Summa
   const wf = sampleCompWorkflow()
   const bad = structuredClone(wf)
   ;(bad as unknown as Record<string, unknown>).id = 'wf-programmatic-cycle'
-  ;(bad.steps[0] as unknown as Record<string, unknown>).dependsOn = ['host-economics-judge']
+  ;(bad.steps[0] as unknown as Record<string, unknown>).dependsOn = ['host-economics-verdict']
   const regBad = createArchetypeRegistry()
   regBad.register({
     id: 'bad-v2-bundle',
@@ -1583,7 +1583,7 @@ test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share ha
   const loaded = await loadArchetypeBlueprints(join(REPO_ROOT, '__nonexistent_l1__'))
   const bpById = new Map(loaded.blueprints.map((b) => [b.id, b]))
   const epcWf = sampleEpcWorkflow()
-  const judgeStep = epcWf.steps.find((s) => s.stepId === 'host-economics-judge')!
+  const judgeStep = epcWf.steps.find((s) => s.stepId === 'host-economics-verdict')!
 
   const profitableEpcBase: DealAnalyzeInput = {
     archetypeId: 'trade-epc',

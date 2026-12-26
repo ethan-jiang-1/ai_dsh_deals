@@ -2,6 +2,8 @@
   "schema": 1,
   "status": "unverified",
   "verifiedAt": "2026-12-26",
-  "triggerDigest": "ffdd77d8cee6df4adb948d05de757827812d7f662a471f2059f91d0c7600fc20",
-  "unverifiedReason": "Waves 1-4 hardening + adversarial review fixes + scenario-ids decoupling updated src/tools, archetypes v2 workflows, presets/deals/skills, and probes/behavior-eval (10 organic scenarios); no live remote model credentials configured in this environment"
+  "expires": "2027-01-09",
+  "owner": "@deals-owner",
+  "triggerDigest": "62979b0018a7ddb09ce70e7d8a5f920bd024858352521420d299b69e9991a826",
+  "unverifiedReason": "No live dual-vendor LLM credentials configured in isolated local harness; offline 12-scenario transcript probe and swapped blind-AB self-check verified."
 }

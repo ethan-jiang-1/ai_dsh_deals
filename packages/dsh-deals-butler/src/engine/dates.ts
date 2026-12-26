@@ -10,7 +10,7 @@ const DAY_MS = 86_400_000
  * UTC midnight without Date.UTC's special handling of years 0..99 (which maps
  * them to 1900..1999).
  */
-function utcMidnight(year: any, monthIndex: any, day: any) {
+function utcMidnight(year: number, monthIndex: number, day: number): number {
   const date = new Date(0)
   date.setUTCHours(0, 0, 0, 0)
   date.setUTCFullYear(year, monthIndex, day)
@@ -21,7 +21,7 @@ function utcMidnight(year: any, monthIndex: any, day: any) {
  * @param {string} value
  * @returns {number | null} UTC midnight epoch milliseconds, or null when invalid
  */
-export function parseIsoDate(value: any) {
+export function parseIsoDate(value: unknown): number | null {
   if (typeof value !== 'string') return null
   const match = DATE_RE.exec(value.trim())
   if (match === null) return null
@@ -38,7 +38,7 @@ export function parseIsoDate(value: any) {
  * @param {Date} date
  * @returns {string} local YYYY-MM-DD
  */
-export function formatLocalDate(date: any) {
+export function formatLocalDate(date: Date): string {
   const year = String(date.getFullYear()).padStart(4, '0')
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
@@ -57,7 +57,7 @@ export function todayIso() {
  * @param {unknown} value
  * @returns {string}
  */
-export function normalizeAsOf(value: any) {
+export function normalizeAsOf(value: unknown): string {
   if (value === undefined || value === null || value === '') return todayIso()
   if (typeof value !== 'string' || parseIsoDate(value) === null) {
     throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
@@ -69,7 +69,7 @@ export function normalizeAsOf(value: any) {
  * @param {string} label e.g. 2026Q4
  * @returns {{ label: string, startMs: number, endMs: number }}
  */
-export function parseQuarter(label: any) {
+export function parseQuarter(label: unknown): { label: string; startMs: number; endMs: number } {
   if (typeof label !== 'string') throw new Error('季度格式必须是 YYYYQ1..YYYYQ4')
   const match = /^(\d{4})Q([1-4])$/.exec(label.trim())
   if (match === null) throw new Error('季度格式必须是 YYYYQ1..YYYYQ4')
@@ -86,7 +86,7 @@ export function parseQuarter(label: any) {
  * @param {number} ms epoch milliseconds
  * @returns {{ label: string, startMs: number, endMs: number }}
  */
-export function quarterOfMs(ms: any) {
+export function quarterOfMs(ms: number): { label: string; startMs: number; endMs: number } {
   const date = new Date(ms)
   const year = date.getUTCFullYear()
   const quarter = Math.floor(date.getUTCMonth() / 3) + 1
@@ -97,7 +97,7 @@ export function quarterOfMs(ms: any) {
  * @param {string} isoDate
  * @returns {{ label: string, startMs: number, endMs: number }}
  */
-export function quarterOfDate(isoDate: any) {
+export function quarterOfDate(isoDate: unknown): { label: string; startMs: number; endMs: number } {
   const ms = parseIsoDate(isoDate)
   if (ms === null) throw new Error('无效日期，无法计算季度')
   return quarterOfMs(ms)
@@ -107,7 +107,7 @@ export function quarterOfDate(isoDate: any) {
  * @param {number} ms
  * @param {{ startMs: number, endMs: number }} quarter
  */
-export function isInQuarter(ms: any, quarter: any) {
+export function isInQuarter(ms: number, quarter: { readonly startMs: number; readonly endMs: number }): boolean {
   return ms >= quarter.startMs && ms < quarter.endMs
 }
 
@@ -117,7 +117,7 @@ export function isInQuarter(ms: any, quarter: any) {
  * @param {string} laterIso
  * @returns {number | null}
  */
-export function daysBetween(earlierIso: any, laterIso: any) {
+export function daysBetween(earlierIso: unknown, laterIso: unknown): number | null {
   const earlier = parseIsoDate(earlierIso)
   const later = parseIsoDate(laterIso)
   if (earlier === null || later === null) return null
@@ -129,7 +129,7 @@ export function daysBetween(earlierIso: any, laterIso: any) {
  * @param {string} right
  * @returns {number | null}
  */
-export function compareIsoDates(left: any, right: any) {
+export function compareIsoDates(left: unknown, right: unknown): number | null {
   const l = parseIsoDate(left)
   const r = parseIsoDate(right)
   if (l === null || r === null) return null

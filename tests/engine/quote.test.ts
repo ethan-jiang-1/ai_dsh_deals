@@ -22,6 +22,9 @@ test('cost model is exact for a simple quote', () => {
     annualCapitalRateBps: 500,
     fundingDays: 0,
     surchargeRateBps: 1200,
+    advanceRatioBps: 3000,
+    scopeDefined: true,
+    plannedDurationDays: 90,
   })
   assert.equal(result.revenueExVatCents, 100000000)
   assert.equal(result.laborCostCents, 1000000)

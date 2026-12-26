@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { waitFor, waitForFrames } from '../shared/wait-for.ts'
 import { BOSS_BANNED_JARGON, V8_L0_BANNED_JARGON } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
 import { REPO_ROOT } from '../shared/runtime-fixture.ts'
 import { getCharterById, STORY_CHARTERS, validateStoryCharters, type StoryCharter } from './charters.ts'
@@ -167,8 +167,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const pastCount = await session.evaluate<number>('document.querySelectorAll(\'[data-group="past"] .dbt-v8-deal-card\').length')
       await session.click('[data-testid="v8-past-toggle"]')
       await session.fillInput('[data-testid="v8-search-input"]', 'HJ-2025-03')
-      await sleep(100)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       const searchPastCount = await session.evaluate<number>('document.querySelectorAll(\'[data-group="past"] .dbt-v8-deal-card\').length')
       await session.fillInput('[data-testid="v8-search-input"]', '')
       const ok = hasCrossQuarter && cols === 4 && !kbOverflow.overflow && pastCount >= 1 && searchPastCount >= 1
@@ -212,8 +211,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const db = snap?.dealBoard
       const cjkInEnData = (db?.calmLead.urgentFocus ?? []).filter((f) => /[\u4e00-\u9fff]/.test(f.label)).map((f) => f.label)
       await session.setLocale('en')
-      await sleep(200)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       const boardText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-board"]\')?.textContent ?? ""')
       const isEnUi = boardText.includes('Negotiating') || boardText.includes('Scheduled to collect') || boardText.includes('Active / waiting on cash')
       const hardcodedDisambig = boardText.includes('新中标增补') || boardText.includes('签约）')
@@ -305,8 +303,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
           btns.at(-1)?.click();
           return btns.length >= 2;
         })()`)
-        await sleep(150)
-        session.recorder.incrementBareSleep(1)
+        await waitFor(() => session.evaluate<boolean>(`Boolean(document.querySelector('[data-sandbox-field="advancePct"]'))`), { timeoutMs: 3000, intervalMs: 50, label: 'sandbox advancePct' }).catch(() => {})
         const advVal = await session.evaluate<string>(`document.querySelector('[data-sandbox-field="advancePct"]')?.value ?? 'MISSING'`)
         const daysVal = await session.evaluate<string>(`document.querySelector('[data-sandbox-field="fundingDays"]')?.value ?? 'MISSING'`)
         return {
@@ -337,14 +334,12 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.screenshot('03-evidence-on-top.png')
       // Escape #1 should close EvidenceDrawer ONLY (keeping DealBriefDrawer open)
       await session.pressKey('Escape')
-      await sleep(150)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       const evOpenAfterEsc1 = await session.evaluate<boolean>('Boolean(document.querySelector(".dbt-workbench-dock, .dbt-drawer"))')
       const dealOpenAfterEsc1 = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       // Escape #2 should close DealBriefDrawer
       await session.pressKey('Escape')
-      await sleep(150)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       const dealOpenAfterEsc2 = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       const activeIdAfterClose = await session.evaluate<string>('document.activeElement?.id ?? ""')
       return {
@@ -523,8 +518,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.screenshot('01-studio-after-jump.png')
       // Return to front desk and check whether the old DealBriefDrawer remained mounted
       await session.click('[data-testid="config-hub-return-btn"]')
-      await sleep(250)
-      session.recorder.incrementBareSleep(1)
+      await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-config-hub"]')`), { timeoutMs: 3000, intervalMs: 50, label: 'config hub closed' }).catch(() => {})
       const staleDrawerOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       // Verify owner-only POST without CSRF intent header returns 403 (negative control)
       const clearAllow = session.allowExpectedHttpError((url, status) => url.includes('/deals-butler/archetype-override') && status === 403)
@@ -615,8 +609,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       // Offline refresh must preserve existing board & drawer
       await session.setOffline(true)
       await session.click('.dbt-refresh')
-      await sleep(800)
-      session.recorder.incrementBareSleep(1)
+      await waitFor(() => session.evaluate<boolean>(`Boolean(document.querySelector('.dbt-stale-banner, .dbt-stale, [data-testid="v8-stale-banner"]')) || /失败|离线|未能刷新|stale|offline/i.test(document.body?.innerText ?? '')`), { timeoutMs: 5000, intervalMs: 100, label: 'offline stale banner' }).catch(() => {})
       const offlineState = await session.evaluate<{ readonly staleBanner: boolean; readonly hasBoard: boolean }>(`({
         staleBanner: Boolean(document.querySelector('.dbt-stale')),
         hasBoard: Boolean(document.querySelector('[data-testid="v8-deal-board"]')),
@@ -627,8 +620,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const lines = readFileSync(oppFile, 'utf8').split('\n').filter((line) => !line.startsWith('OPP-1101,'))
       writeFileSync(oppFile, lines.join('\n'), 'utf8')
       await session.click('.dbt-refresh')
-      await sleep(700)
-      session.recorder.incrementBareSleep(1)
+      await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="v8-deal-drawer"]')`), { timeoutMs: 5000, intervalMs: 100, label: 'drawer closed after delete' }).catch(() => {})
       const drawerAfterDelete = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       const snapAfter = await session.fetchSnapshot<SnapshotPayload>()
       const opp1101Gone = !(snapAfter.payload?.dealBoard?.deals ?? []).some((d) => d.id === 'OPP-1101')
@@ -769,12 +761,10 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.click('[data-testid="v8-open-studio-btn"]')
       await session.waitForSelector('[data-testid="deals-config-hub"]')
       await session.click('[data-testid="config-hub-tab-sources"]')
-      await sleep(150)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
       await session.click('[data-testid="config-hub-tab-lineage"]')
-      await sleep(150)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       await session.click('[data-testid="config-hub-tab-rules"]')
       await session.waitForSelector('[data-testid="archetype-hub-view"]')
       const studioText = await session.evaluate<string>('document.querySelector(\'[data-testid="archetype-hub-view"]\')?.innerText ?? ""')
@@ -913,8 +903,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
           await session.click('.dbt-v8-quickask button[type="submit"], .dbt-v8-quickask .dbt-btn-primary')
         }
       }
-      await sleep(800)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 4)
       const sessions = await session.evaluate<{ readonly id: string; readonly proj?: { readonly agentPreset?: string } }[]>(`(async () => {
         const r = await fetch('/e2e-seed?mode=list', { cache: 'no-store' });
         return r.ok ? await r.json() : [];
@@ -931,8 +920,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         const r = await fetch('/e2e-seed?mode=audit_turn&sessionId=' + encodeURIComponent(${JSON.stringify(target.id)}) + '&sig=' + encodeURIComponent(${JSON.stringify(sig)}) + '&asOf=${asOf}', { cache: 'no-store' });
         return await r.json();
       })()`)
-      await sleep(600)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 4)
       const afterSessions = await session.evaluate<{
         readonly id: string
         readonly proj?: {
@@ -986,8 +974,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         return { oracle: { ok: false, summary: `triggered=${triggered}, modalOpened=false` } }
       }
       await session.pressKey('Escape')
-      await sleep(200)
-      session.recorder.incrementBareSleep(1)
+      await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-smart-router-modal"]')`), { timeoutMs: 3000, intervalMs: 50, label: 'smart router modal closed' }).catch(() => {})
       const modalStillOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="deals-smart-router-modal"]\'))')
       const drawerStillOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       return {
@@ -1021,13 +1008,11 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.click('[data-testid="v8-open-studio-btn"]')
       await session.waitForSelector('[data-testid="deals-config-hub"]')
       await session.click('[data-testid="config-hub-tab-sources"]')
-      await sleep(150)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
       const leakedJargon = BOSS_BANNED_JARGON.filter((w) => srcText.includes(w))
       await session.click('[data-testid="config-hub-tab-lineage"]')
-      await sleep(150)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       const lineageText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
       const snap = await session.fetchSnapshot<SnapshotPayload>()
       const dealBoardUnknownCount = snap.payload?.dealBoard?.unknowns?.length ?? 0
@@ -1042,8 +1027,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.waitForSelector('[data-testid="bay-it-pane"]')
       for (const tab of ['systems', 'mapping', 'conflicts', 'firewall']) {
         await session.click(`[data-testid="bay-tab-${tab}"]`)
-        await sleep(80)
-        session.recorder.incrementBareSleep(1)
+        await waitForFrames(session.evaluate, 2)
       }
       await session.screenshot('03-configbay-it-firewall.png')
       return {
@@ -1066,8 +1050,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const draftSample = '客户报价 500 万，垫资 120 天，质保 2 年，请帮我核查风险'
       await session.fillInput('.dbt-v8-day0-input', draftSample)
       await session.click('.dbt-v8-day0-actions .dbt-btn-primary')
-      await sleep(500)
-      session.recorder.incrementBareSleep(1)
+      await waitFor(() => session.evaluate<boolean>(`Boolean(document.querySelector('[role="alert"]')) || Boolean(document.querySelector('.dbt-v8-day0-status'))`), { timeoutMs: 3000, intervalMs: 50, label: 'day0 alert' }).catch(() => {})
       const afterSubmit = await session.evaluate<{ readonly alertText: string; readonly inputValue: string }>(`({
         alertText: document.querySelector('[role="alert"]')?.innerText ?? '',
         inputValue: document.querySelector('.dbt-v8-day0-input')?.value ?? '',
@@ -1127,8 +1110,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.waitForSelector('[data-testid="v8-kanban-grid"]')
       await session.click('[data-testid="v8-view-list"]')
       await session.fillInput('[data-testid="v8-search-input"]', 'OPP-S042')
-      await sleep(100)
-      session.recorder.incrementBareSleep(1)
+      await waitForFrames(session.evaluate, 3)
       const filteredCards = await session.evaluate<number>('document.querySelectorAll(\'[data-open-deal]\').length')
       await session.fillInput('[data-testid="v8-search-input"]', '')
       await session.setViewport(390, 844, true)
@@ -1412,8 +1394,7 @@ async function runSharedStudioCheck(outBase: string): Promise<{ readonly ok: boo
       await session!.navigate(session!.url)
       await session!.waitForReady()
       await session!.click('[data-testid="v8-open-studio-btn"]')
-      await sleep(300)
-      session!.recorder.incrementBareSleep(1)
+      await waitFor(() => session!.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`), { timeoutMs: 3000, intervalMs: 50, label: 'archetype-hub-view' }).catch(() => {})
       const hasArchHub = await session!.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="archetype-hub-view"]\'))')
       const hasLineage = await session!.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="lineage-card-view"]\'))')
       return {

@@ -274,8 +274,8 @@ const FOREIGN_CURRENCY_CN_RE = /(?:美元|美金|美刀|万刀|港纸|坡币|欧
 // the explicit regex when Intl currency data is unavailable.
 const INTL_CURRENCY_SUFFIX_RE: RegExp | null = (() => {
   try {
-    const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf
-    const DisplayNamesCtor = (Intl as unknown as { DisplayNames?: new (locales: string[], options: { type: string }) => { of(code: string): string | undefined } }).DisplayNames
+    const supported = Intl.supportedValuesOf
+    const DisplayNamesCtor = Intl.DisplayNames
     if (typeof supported !== 'function' || typeof DisplayNamesCtor !== 'function') return null
     const dn = new DisplayNamesCtor(['zh-CN'], { type: 'currency' })
     const suffixes = new Set<string>()
@@ -625,13 +625,17 @@ export function serializeMappingJson(mapping: DataSourceMappingSpec): string {
 export function parseMappingJson(
   rawJson: string,
 ): { ok: true; mapping: DataSourceMappingSpec } | { ok: false; reason: string } {
-  let obj: any
+  let parsed: unknown
   try {
-    obj = JSON.parse(rawJson)
+    parsed = JSON.parse(rawJson)
   } catch {
     return { ok: false, reason: '数据源映射.json 无法解析。' }
   }
-  if (!obj || typeof obj !== 'object' || obj.schemaVersion !== 1) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, reason: '数据源映射.json 缺少有效的 schemaVersion: 1。' }
+  }
+  const obj = parsed as Record<string, unknown>
+  if (obj.schemaVersion !== 1) {
     return { ok: false, reason: '数据源映射.json 缺少有效的 schemaVersion: 1。' }
   }
   if (obj.unit !== 'wan' && obj.unit !== 'yuan') {
@@ -640,20 +644,23 @@ export function parseMappingJson(
   if (!obj.fields || typeof obj.fields !== 'object' || Array.isArray(obj.fields)) {
     return { ok: false, reason: '数据源映射.json 缺少有效的 fields 对象。' }
   }
+  const fieldsObj = obj.fields as Record<string, unknown>
   const expectedMultiplier = obj.unit === 'wan' ? 1_000_000 : 100
   if (obj.amountMultiplierToCents !== undefined && obj.amountMultiplierToCents !== expectedMultiplier) {
     return { ok: false, reason: `数据源映射.json amountMultiplierToCents 与 unit=${obj.unit} 不一致（期望 ${expectedMultiplier}）。` }
   }
   for (const spec of FIELD_CANDIDATES) {
-    const entry = obj.fields[spec.key]
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    const rawEntry = fieldsObj[spec.key]
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
       return { ok: false, reason: `数据源映射.json 缺少字段映射定义：${spec.key}。` }
     }
+    const entry = rawEntry as Record<string, unknown>
     if (entry.sourceColumn !== null && (typeof entry.sourceColumn !== 'string' || entry.sourceColumn.trim() === '')) {
       return { ok: false, reason: `数据源映射.json 字段 ${spec.key} 的 sourceColumn 必须是非空字符串或 null。` }
     }
   }
-  const amountCol = obj.fields.amount.sourceColumn
+  const amountEntry = fieldsObj.amount as Record<string, unknown>
+  const amountCol = amountEntry.sourceColumn
   if (typeof amountCol === 'string') {
     const kind = classifyAmountHeader(amountCol).kind
     if (kind === 'foreign-currency') {

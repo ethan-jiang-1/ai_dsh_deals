@@ -742,6 +742,18 @@ export function validateDshSubsetValue(
 /**
  * Deterministic Kahn topological layering derived solely from `steps[].dependsOn[]`.
  */
+function isWorkflowStepRecord(raw: unknown): raw is WorkflowStepSpec {
+  if (!isPlainRecord(raw)) return false
+  return typeof raw.stepId === 'string'
+    && raw.stepId.trim() !== ''
+    && Array.isArray(raw.dependsOn)
+    && raw.dependsOn.every((dep: unknown) => typeof dep === 'string')
+}
+
+export function isMultiRoleWorkflowSpec(raw: unknown): raw is MultiRoleWorkflowSpec {
+  return validateMultiRoleWorkflowSpec(raw).ok
+}
+
 export function computeWorkflowWaves(
   steps: readonly WorkflowStepSpec[],
 ): { readonly ok: boolean; readonly waves: readonly (readonly WorkflowStepSpec[])[]; readonly issues: readonly ValidationIssue[] } {
@@ -765,7 +777,7 @@ export function computeWorkflowWaves(
       issues.push({ jsonPath: `steps[${idx}].dependsOn`, message: 'dependsOn must be an array of stepId strings', fixHint: 'Set dependsOn: [] for root steps.' })
       continue
     }
-    validSteps.push(rawStep as unknown as WorkflowStepSpec)
+    if (isWorkflowStepRecord(rawStep)) validSteps.push(rawStep)
   }
   if (issues.length > 0) return { ok: false, waves: [], issues }
   const byId = new Map<string, WorkflowStepSpec>()
@@ -1178,7 +1190,7 @@ function analyzeRequiredMissingPaths(dealInput: unknown): string[] {
   const archetypeId = typeof dealInput.archetypeId === 'string' ? dealInput.archetypeId.trim() : ''
   if (archetypeId === '') return ['archetypeId']
   const out: string[] = []
-  const schemaMap = ANALYZE_PAYLOAD_SCHEMAS as unknown as Record<string, unknown>
+  const schemaMap: Readonly<Record<string, unknown>> = ANALYZE_PAYLOAD_SCHEMAS
   const validateOne = (key: string, schema: unknown, value: unknown, prefix: string): void => {
     out.push(...validateDshSubsetValue(schema as Readonly<Record<string, unknown>>, value, prefix))
     out.push(...analyzeArrayCardinalityErrors(key, value, prefix))

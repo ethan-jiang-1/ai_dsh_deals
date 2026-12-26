@@ -23,12 +23,12 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { diagnoseAccessFailure, redactToken } from '../shared/page-diagnostics.ts'
 import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
 import { assertEvidenceSurvivedCleanup, captureScratchDirs, stopProcessTree } from '../shared/runtime-fixture.ts'
+import { waitFor, waitForDom, waitForFrames } from '../shared/wait-for.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
@@ -147,21 +147,7 @@ function prepareFixture(name: any) {
 }
 
 async function stopServer() {
-  if (server === undefined || server.exitCode !== null || server.signalCode !== null) return
-  try {
-    process.kill(-server.pid, 'SIGTERM')
-  } catch {
-    server.kill('SIGTERM')
-  }
-  for (let index = 0; index < 30 && server.exitCode === null && server.signalCode === null; index += 1) await sleep(100)
-  if (server.exitCode === null && server.signalCode === null) {
-    try {
-      process.kill(-server.pid, 'SIGKILL')
-    } catch {
-      server.kill('SIGKILL')
-    }
-    await sleep(200)
-  }
+  await stopProcessTree(server)
 }
 
 async function main() {
@@ -192,14 +178,20 @@ async function main() {
     server.stderr.setEncoding('utf8')
     server.stdout.on('data', (chunk: any) => { serverText += chunk })
     server.stderr.on('data', (chunk: any) => { serverText += chunk })
-    const deadline = Date.now() + timeoutMs
-    while (Date.now() < deadline) {
-      const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
-      if (match !== null) { url = match[1]; break }
-      if (server.exitCode !== null || server.signalCode !== null) throw new Error(`harness 在启动前退出：\n${tail(serverText)}`)
-      await sleep(250)
-    }
-    if (url === undefined) throw new Error(`等待 dsh web 启动超时（${timeoutMs}ms）：\n${tail(serverText)}`)
+    const matchedUrl = await waitFor<string>(
+      () => {
+        const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
+        if (match !== null) return match[1]
+        if (server.exitCode !== null || server.signalCode !== null) throw new Error(`harness 在启动前退出：\n${tail(serverText)}`)
+        return false
+      },
+      { timeoutMs, intervalMs: 250, label: 'dsh web URL' },
+    ).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg.startsWith('waitFor:')) throw new Error(`等待 dsh web 启动超时（${timeoutMs}ms）：\n${tail(serverText)}`)
+      throw err
+    })
+    url = matchedUrl
   }
 
   const chromeBinary = chromePath()
@@ -211,12 +203,13 @@ async function main() {
   let chromeErr = ('' as any)
   ;(chrome as any).stderr.setEncoding('utf8')
   ;(chrome as any).stderr.on('data', (chunk: any) => { chromeErr += chunk })
-  let browserWs
-  for (let index = 0; index < 100 && browserWs === undefined; index += 1) {
-    const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
-    if (match !== null) browserWs = match[1]
-    else await sleep(100)
-  }
+  const browserWs = await waitFor<string>(
+    () => {
+      const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
+      return match ? match[1] : false
+    },
+    { timeoutMs: 10_000, intervalMs: 100, label: 'Chrome DevTools WS' },
+  ).catch(() => undefined)
   if (browserWs === undefined) throw new Error(`Chrome 没有暴露 DevTools：\n${tail(chromeErr)}`)
   const port = new URL(browserWs).port
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
@@ -279,40 +272,48 @@ async function main() {
     throw new Error(`打开 URL 失败：${navigation.result.errorText}`)
   }
   let text = ''
-  for (let index = 0; index < 120; index += 1) {
-    await sleep(250)
-    text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-    const diagnosis = diagnoseAccessFailure(text)
-    if (diagnosis !== undefined) throw new Error(diagnosis)
-    if (text.includes('Business butler') || text.includes('This week\'s three questions') || text.includes('生意管家')) break
-  }
+  await waitFor(
+    async () => {
+      text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+      const diagnosis = diagnoseAccessFailure(text)
+      if (diagnosis !== undefined) throw new Error(diagnosis)
+      return text.includes('Business butler') || text.includes("This week's three questions") || text.includes('生意管家')
+    },
+    { timeoutMs: 30_000, intervalMs: 250, label: '生意管家 page load' },
+  ).catch((err) => {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (!msg.startsWith('waitFor:')) throw err
+  })
   if (!text.includes('Business butler') && !text.includes('This week\'s three questions') && !text.includes('生意管家')) {
     throw new Error(`页面没有进入生意管家：\n${tail(text)}`)
   }
   await dismissWelcome()
-  await sleep(1000)
+  await waitForFrames(evaluate, 3)
   await dismissWelcome()
-  for (let index = 0; index < 80; index += 1) {
-    const body = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-    const loading = body.includes('正在读取本地数据') || body.includes('Reading local data')
-      || body.includes('读取中…') || body.includes('Loading…')
-    if (!loading) break
-    await sleep(250)
-  }
+  await waitForDom(
+    evaluate,
+    `(() => {
+      const body = document.body?.innerText ?? '';
+      return !body.includes('正在读取本地数据') && !body.includes('Reading local data')
+        && !body.includes('读取中…') && !body.includes('Loading…');
+    })()`,
+    { timeoutMs: 20_000, intervalMs: 250, label: 'page-inspect loading settle' },
+  ).catch(() => {})
   if (values['expand-all'] === true) {
     await evaluate(`(() => {
       for (const button of document.querySelectorAll('button.dbt-expand-btn[aria-expanded="false"]')) button.click();
       for (const details of document.querySelectorAll('details')) details.open = true;
       return true;
     })()`)
-    await sleep(300)
+    await waitForFrames(evaluate, 3)
   }
   if (values.expect !== undefined && values.expect.length > 0) {
-    for (let index = 0; index < 80; index += 1) {
-      const body = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-      if (values.expect.every((needle: any) => body.includes(needle))) break
-      await sleep(250)
-    }
+    const expectedJson = JSON.stringify(values.expect)
+    await waitForDom(
+      evaluate,
+      `(() => { const body = document.body?.innerText ?? ''; return ${expectedJson}.every((n) => body.includes(n)); })()`,
+      { timeoutMs: 20_000, intervalMs: 250, label: 'expected text' },
+    ).catch(() => {})
   }
   const initialText = await evaluate('document.body?.innerText ?? ""')
   const screenshots = []
@@ -322,7 +323,7 @@ async function main() {
   if (values['offline-refresh'] === true) {
     expectingOfflineFailure = true
     await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-    await sleep(250)
+    await waitForFrames(evaluate, 2)
     const clicked = await evaluate(`(() => {
       const button = [...document.querySelectorAll('button')].find((element) => ['Refresh', '重新读取'].includes((element.textContent || '').trim()));
       if (!button) return false;
@@ -330,7 +331,16 @@ async function main() {
       return true;
     })()`)
     if (clicked !== true) throw new Error('页面没有找到 Refresh 按钮')
-    await sleep(1500)
+    await waitForDom(
+      evaluate,
+      `(() => {
+        const body = document.body?.innerText ?? '';
+        const expected = ${JSON.stringify(values['expect-after'] ?? [])};
+        if (expected.length > 0 && expected.every((n) => body.includes(n))) return true;
+        return /Could not|刷新失败|未读取|离线|连接失败|network|fetch/i.test(body);
+      })()`,
+      { timeoutMs: 10_000, intervalMs: 150, label: 'offline refresh outcome' },
+    ).catch(() => {})
     await dismissWelcome()
     afterText = await evaluate('document.body?.innerText ?? ""')
     const afterShot = await screenshot('after-refresh.png')

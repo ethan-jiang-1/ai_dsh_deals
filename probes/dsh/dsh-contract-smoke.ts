@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { MAX_CANVAS_META_BYTES } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
+import { validateDshSubsetValue } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
 import {
   loadDshSnapshotJsonValue,
   loadDshToolSchemaOracle,
@@ -216,7 +217,60 @@ async function main() {
       }
     }
     assert.ok(checkedSchemas >= 6, `expected >= 6 v2 workflow outputSchemas validated, got ${checkedSchemas}`)
-    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) + ${checkedSchemas} v2 workflow outputSchema(s) passed real DSH schema + snapshotJsonValue() (self-check mutations rejected)`)
+
+    // Verify every dsh.client.inject package resolves cleanly inside installed DSH.
+    const butlerManifest = JSON.parse(readFileSync(
+      join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'package.json'),
+      'utf8',
+    )) as { dsh?: { client?: { inject?: unknown } } }
+    const injectDeps = Array.isArray(butlerManifest.dsh?.client?.inject)
+      ? butlerManifest.dsh!.client!.inject as string[]
+      : []
+    assert.ok(injectDeps.length > 0, 'dsh.client.inject must be non-empty')
+    for (const dep of injectDeps) {
+      const depPkgPath = join(dshPackageDir, 'node_modules', ...dep.split('/'), 'package.json')
+      assert.ok(existsSync(depPkgPath), `dsh.client.inject package missing in installed DSH: ${dep}`)
+      const depPkg = JSON.parse(readFileSync(depPkgPath, 'utf8')) as { name?: string }
+      assert.equal(depPkg.name, dep, `dsh.client.inject package name mismatch: ${dep}`)
+    }
+
+    // 20-case differential parity matrix: validateDshSubsetValue vs real DSH validateJsonSchemaValue.
+    const parityCases: ReadonlyArray<{ label: string; schema: Record<string, unknown>; value: unknown }> = [
+      { label: 'string-ok', schema: { type: 'string' }, value: 'hello' },
+      { label: 'string-bad', schema: { type: 'string' }, value: 42 },
+      { label: 'number-ok', schema: { type: 'number' }, value: 12.5 },
+      { label: 'number-neg-zero', schema: { type: 'number' }, value: -0 },
+      { label: 'number-bad-string', schema: { type: 'number' }, value: '12.5' },
+      { label: 'integer-ok', schema: { type: 'integer' }, value: 7 },
+      { label: 'integer-float-bad', schema: { type: 'integer' }, value: 7.5 },
+      { label: 'integer-neg-zero', schema: { type: 'integer' }, value: -0 },
+      { label: 'boolean-ok', schema: { type: 'boolean' }, value: true },
+      { label: 'boolean-bad', schema: { type: 'boolean' }, value: 1 },
+      { label: 'null-ok', schema: { type: 'null' }, value: null },
+      { label: 'null-bad', schema: { type: 'null' }, value: undefined },
+      { label: 'enum-ok', schema: { type: 'string', enum: ['a', 'b'] }, value: 'a' },
+      { label: 'enum-bad', schema: { type: 'string', enum: ['a', 'b'] }, value: 'c' },
+      { label: 'object-required-ok', schema: { type: 'object', required: ['k'], properties: { k: { type: 'string' } }, additionalProperties: false }, value: { k: 'v' } },
+      { label: 'object-required-missing', schema: { type: 'object', required: ['k'], properties: { k: { type: 'string' } }, additionalProperties: false }, value: {} },
+      { label: 'object-extra-key', schema: { type: 'object', required: ['k'], properties: { k: { type: 'string' } }, additionalProperties: false }, value: { k: 'v', extra: 1 } },
+      { label: 'array-items-ok', schema: { type: 'array', items: { type: 'integer' } }, value: [1, 2, 3] },
+      { label: 'array-items-bad', schema: { type: 'array', items: { type: 'integer' } }, value: [1, 'two'] },
+      { label: 'oneOf-two-matches', schema: { oneOf: [{ type: 'number' }, { type: 'integer' }] }, value: 5 },
+    ]
+    assert.equal(parityCases.length, 20)
+    const parityMismatches: string[] = []
+    for (const item of parityCases) {
+      const oursOk = validateDshSubsetValue(item.schema, item.value).length === 0
+      const dshOk = schemaOracle.validateJsonSchemaValue(item.schema, item.value).length === 0
+      if (oursOk !== dshOk) {
+        parityMismatches.push(`${item.label}: oursOk=${oursOk} dshOk=${dshOk}`)
+      }
+    }
+    if (parityMismatches.length > 0) {
+      throw new Error(`validateDshSubsetValue parity mismatch vs real DSH:\n${parityMismatches.join('\n')}`)
+    }
+
+    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) + ${checkedSchemas} v2 workflow outputSchema(s) + ${injectDeps.length} client.inject package(s) + ${parityCases.length}-case parity matrix passed real DSH schema + snapshotJsonValue()`)
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }

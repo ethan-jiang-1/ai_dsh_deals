@@ -10,7 +10,7 @@ export class CsvError extends Error {
   /**
    * @param {string} message
    */
-  constructor(message: any) {
+  constructor(message: string) {
     super(message)
     this.name = 'CsvError'
   }
@@ -26,13 +26,13 @@ export class CsvError extends Error {
  * @param {string} text
  * @returns {{ headers: string[], records: { rowNumber: number, values: string[] }[] }}
  */
-export function parseCsv(text: any) {
+export function parseCsv(text: string): { headers: string[]; records: { rowNumber: number; values: string[] }[] } {
   if (typeof text !== 'string') throw new CsvError('CSV 内容必须是文本')
   let input = text
   if (input.charCodeAt(0) === 0xfeff) input = input.slice(1)
 
-  const records: any[] = []
-  let row: any[] = []
+  const records: { rowNumber: number; values: string[] }[] = []
+  let row: string[] = []
   let field = ''
   let inQuotes = false
   let recordNumber = 1
@@ -95,17 +95,17 @@ export function parseCsv(text: any) {
   if (inQuotes) throw new CsvError(`CSV 第 ${recordNumber} 条记录存在未闭合的引号`)
   if (field !== '' || row.length > 0) pushRecord()
 
-  const headerIndex = records.findIndex((record) => record.values.some((value: any) => value.trim() !== ''))
+  const headerIndex = records.findIndex((record) => record.values.some((value) => value.trim() !== ''))
   if (headerIndex === -1) return { headers: [], records: [] }
 
-  const headers = records[headerIndex].values.map((value: any) => value.trim())
+  const headers = records[headerIndex].values.map((value) => value.trim())
   const rowOffset = records[headerIndex].rowNumber - 1
-  const body = []
+  const body: { rowNumber: number; values: string[] }[] = []
   for (const record of records.slice(headerIndex + 1)) {
-    if (record.values.every((value: any) => value.trim() === '')) continue
+    if (record.values.every((value) => value.trim() === '')) continue
     const values = record.values.length > headers.length
       ? record.values.slice(0, headers.length)
-      : [...record.values, ...Array(headers.length - record.values.length).fill('')]
+      : [...record.values, ...Array<string>(headers.length - record.values.length).fill('')]
     body.push({ rowNumber: record.rowNumber - rowOffset, values })
   }
   return { headers, records: body }

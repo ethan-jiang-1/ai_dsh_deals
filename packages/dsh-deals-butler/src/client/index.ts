@@ -1167,9 +1167,41 @@ window.__ModuleLoader__.load({
       )
     }
 
+    type HomeLoadState =
+      | { readonly kind: 'loading'; readonly staleData: unknown | null }
+      | { readonly kind: 'ready'; readonly data: unknown }
+      | { readonly kind: 'error'; readonly error: string; readonly staleData: unknown | null }
+
+    function nextHomeLoadStateFromStore(
+      previous: HomeLoadState,
+      next: { readonly snapshot: unknown; readonly snapshotError: unknown },
+    ): HomeLoadState {
+      const errString = typeof next.snapshotError === 'string' && next.snapshotError.trim() !== ''
+        ? next.snapshotError.trim()
+        : null
+      const priorData = previous.kind === 'ready' ? previous.data : previous.staleData
+      const resolvedData = next.snapshot ?? priorData
+      if (errString !== null) {
+        return { kind: 'error', error: errString, staleData: resolvedData }
+      }
+      if (next.snapshot !== null && next.snapshot !== undefined) {
+        return { kind: 'ready', data: next.snapshot }
+      }
+      if (previous.kind === 'error') {
+        return { kind: 'error', error: previous.error, staleData: previous.staleData }
+      }
+      if (resolvedData !== null && resolvedData !== undefined) {
+        return { kind: 'ready', data: resolvedData }
+      }
+      if (next.snapshotError !== null && typeof next.snapshotError === 'object') {
+        return { kind: 'ready', data: next.snapshotError }
+      }
+      return { kind: 'ready', data: null }
+    }
+
     function makeHomeComponent(ctx: any) {
       return function Home({ t, useSessions, useWorkspaces }: any) {
-        const [state, setState] = useState({ data: null as any, error: null as any, loading: true })
+        const [state, setState] = useState({ kind: 'loading', staleData: null } as HomeLoadState)
         const [draftMode, setDraftMode] = useState('keep' as 'keep' | 'append' | 'replace')
         const [bridgeStatus, setBridgeStatus] = useState(null as any)
         const { dealsSessions, archivedIds } = fusion.listDealsSessionsWithMeta(useSessions, useWorkspaces)
@@ -1177,7 +1209,8 @@ window.__ModuleLoader__.load({
         // updates it, so Home must read the same snapshot instead of only its
         // own local fetch result.
         const fusionSnapshot = fusionStore.getSnapshot()
-        const data = fusionSnapshot.snapshot ?? state.data
+        const localData = state.kind === 'ready' ? state.data : state.staleData
+        const data = fusionSnapshot.snapshot ?? localData
         const emptyCodes = new Set(['DATA_EMPTY', 'DATA_DIR_NOT_FOUND', 'DATA_DIR_NOT_DIRECTORY'])
         const rawErr = fusionSnapshot.snapshotError
         const isNormalColdStartEmpty = !fusionSnapshot.snapshot
@@ -1194,7 +1227,8 @@ window.__ModuleLoader__.load({
               return rawMsg || rawCode || 'SNAPSHOT_FAILED'
             })())
           : null
-        const error = storeError ?? (fusionSnapshot.snapshot ? null : state.error)
+        const localError = state.kind === 'error' ? state.error : null
+        const error = storeError ?? (fusionSnapshot.snapshot ? null : localError)
         const handleOpenSession = useCallback((sessionId: string) => {
           fusion.openExistingSession(ctx, sessionId)
         }, [])
@@ -1248,7 +1282,10 @@ window.__ModuleLoader__.load({
         }, [data, draftMode, dealsSessions, archivedIds])
 
         const load = useCallback(async (signal: any) => {
-          setState((previous: any) => ({ ...previous, loading: true, error: null }))
+          setState((previous: HomeLoadState) => ({
+            kind: 'loading',
+            staleData: previous.kind === 'ready' ? previous.data : previous.staleData,
+          }))
           const epoch = fusionStore.beginSnapshotRequest()
           try {
             const response = await fetch(SNAPSHOT_URL, {
@@ -1274,14 +1311,18 @@ window.__ModuleLoader__.load({
               if (fusionStore.getSnapshot().snapshot) {
                 const message = String(payload.message ?? payload.code ?? 'SNAPSHOT_FAILED')
                 fusionStore.setRefreshError(message)
-                setState((previous: any) => ({ ...previous, error: message, loading: false }))
+                setState((previous: HomeLoadState) => ({
+                  kind: 'error',
+                  error: message,
+                  staleData: previous.kind === 'ready' ? previous.data : previous.staleData,
+                }))
               } else {
                 fusionStore.setSnapshotError(payload)
-                setState({ data: payload, error: null, loading: false })
+                setState({ kind: 'ready', data: payload })
               }
             } else {
               fusionStore.setSnapshotData(payload)
-              setState({ data: payload, error: null, loading: false })
+              setState({ kind: 'ready', data: payload })
             }
           } catch (error) {
             if ((error as any)?.name === 'AbortError') {
@@ -1291,10 +1332,10 @@ window.__ModuleLoader__.load({
             if (!fusionStore.isSnapshotRequestCurrent(epoch)) return
             const message = error instanceof Error ? error.message : String(error)
             fusionStore.setRefreshError(message)
-            setState((previous: any) => ({
-              ...previous,
+            setState((previous: HomeLoadState) => ({
+              kind: 'error',
               error: message,
-              loading: false,
+              staleData: previous.kind === 'ready' ? previous.data : previous.staleData,
             }))
           }
         }, [])
@@ -1317,16 +1358,17 @@ window.__ModuleLoader__.load({
             lastSnapshot = next.snapshot
             lastError = next.snapshotError
             lastSettledSeq = next.snapshotSettledSeq
-            // A newer store request has settled; an older Home load that is
-            // later discarded as stale must not leave the topbar stuck loading.
-            setState((previous: any) => ({ ...previous, loading: false }))
+            // A newer store request has settled; update Home state with a fresh
+            // object so external forceRefresh (e.g. ledger dock quick-refresh)
+            // always re-renders Home, and stale loads cannot leave it loading.
+            setState((previous: HomeLoadState) => nextHomeLoadStateFromStore(previous, next))
           })
         }, [])
 
         return h(HomeView, {
           data,
           error,
-          loading: state.loading,
+          loading: state.kind === 'loading',
           onRefresh: () => { void load(undefined) },
           onLaunchPrompt: handleLaunchPrompt,
           draftMode,
@@ -1394,10 +1436,21 @@ window.__ModuleLoader__.load({
         SmartRouterModal,
       },
       apply(ctx: any) {
-        ctxRef.current = ctx
+        ctx.effect(() => {
+          ctxRef.current = ctx
+          return () => {
+            if (ctxRef.current === ctx) ctxRef.current = null
+          }
+        }, 'deals-butler: ctxRef')
         const Home = makeHomeComponent(ctx)
         if (typeof fetch === 'function') {
-          void fusionStore.ensureLoaded(fetch, SNAPSHOT_URL)
+          ctx.effect(() => {
+            const controller = typeof AbortController === 'function' ? new AbortController() : null
+            void fusionStore.ensureLoaded(fetch, SNAPSHOT_URL, controller?.signal)
+            return () => {
+              controller?.abort()
+            }
+          }, 'deals-butler: initial snapshot load')
         }
         ctx.effect(() => ctx.locale.register(NS, { en: flattenLocale(en), zh: flattenLocale(zh) }), 'deals-butler: dictionaries')
         const t = ctx.locale.bind(NS)
@@ -1410,8 +1463,10 @@ window.__ModuleLoader__.load({
           style.setAttribute('data-deals-butler-shell', '')
           style.textContent = SHELL_CSS
           document.head.appendChild(style)
-          for (const link of document.querySelectorAll('link[rel="icon"]')) link.setAttribute('href', FAVICON_URL)
+          const origIcons = [...document.querySelectorAll('link[rel="icon"]')].map((link) => [link, link.getAttribute('href')] as const)
+          for (const [link] of origIcons) link.setAttribute('href', FAVICON_URL)
           const legacyTitle = 'DeepSeek Harness'
+          const origTitle = document.title
           let brandTitle = ''
           const replaceTitle = () => {
             const current = document.title
@@ -1438,6 +1493,15 @@ window.__ModuleLoader__.load({
             offLocale?.()
             observer?.disconnect()
             style.remove()
+            for (const [link, href] of origIcons) {
+              if (href === null) link.removeAttribute('href')
+              else link.setAttribute('href', href)
+            }
+            if (document.title === brandTitle) {
+              document.title = origTitle
+            } else if (brandTitle !== '' && document.title.endsWith(` — ${brandTitle}`)) {
+              document.title = `${document.title.slice(0, -brandTitle.length - 3)} — ${legacyTitle}`
+            }
           }
         }, 'deals-butler: simplified shell')
         ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
@@ -1514,44 +1578,32 @@ window.__ModuleLoader__.load({
                 prevFocusRef.current = active
               }
             }
+            const getDialog = () => document.querySelector('[data-testid="deals-common-intake"], [data-testid="deals-config-bay"]') as DialogContainerLike | null
+            const entry = {
+              id: 'deals-connector-overlay',
+              getContainer: getDialog,
+              onEscape: () => connectorStore.closeOverlay(),
+              restoreFocusTarget: prevFocusRef.current as DialogFocusableLike | null,
+            }
+            const handle = registerStackedDialog(entry)
             const focusTimer = typeof setTimeout === 'function'
               ? setTimeout(() => {
-                const dialog = document.querySelector<HTMLElement>('[data-testid="deals-common-intake"], [data-testid="deals-config-bay"]')
-                if (!dialog || dialog.contains(document.activeElement)) return
-                const first = dialog.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
-                first?.focus?.()
+                const dialog = getDialog()
+                if (!dialog || dialog.contains?.(document.activeElement)) return
+                focusInitialInsideDialog(entry)
               }, 0)
               : null
             const onKey = (ev: KeyboardEvent) => {
-              if (ev.key === 'Escape') {
-                ev.stopPropagation()
-                connectorStore.closeOverlay()
-                return
-              }
-              if (ev.key === 'Tab') {
-                const dialog = document.querySelector<HTMLElement>('[data-testid="deals-common-intake"], [data-testid="deals-config-bay"]')
-                if (!dialog) return
-                const focusables = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')]
-                if (focusables.length === 0) return
-                const first = focusables[0]
-                const last = focusables[focusables.length - 1]
-                if (ev.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
-                  ev.preventDefault()
-                  last.focus()
-                } else if (!ev.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
-                  ev.preventDefault()
-                  first.focus()
-                }
-              }
+              handleStackedDialogKeyDown('deals-connector-overlay', ev)
             }
             document.addEventListener('keydown', onKey, true)
             return () => {
               if (focusTimer !== null) clearTimeout(focusTimer)
               document.removeEventListener('keydown', onKey, true)
-              if (connectorStore.getSnapshot().activeView === 'none' && prevFocusRef.current?.isConnected) {
-                const target = prevFocusRef.current
+              const restoreTarget = prevFocusRef.current
+              handle.unregister()
+              if (connectorStore.getSnapshot().activeView === 'none' && restoreTarget?.isConnected) {
                 prevFocusRef.current = null
-                try { target.focus() } catch { /* noop */ }
               }
             }
           }, [connState.activeView])

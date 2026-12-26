@@ -10,6 +10,7 @@ import {
   findPersistedSessionLog,
   parseLiveRunnerArgs,
 } from '../../probes/behavior-eval/live-runner-core.ts'
+import { waitFor } from '../../probes/shared/wait-for.ts'
 
 function makeV4Jsonl(sessionId: string): string {
   return [
@@ -53,7 +54,7 @@ test('parseLiveRunnerArgs enforces explicit opt-in, k >= 2, valid scenarios, and
   const live = parseLiveRunnerArgs(['--inherit-default-model'])
   assert.equal(live.inheritDefaultModel, true)
   assert.equal(live.trials, 3)
-  assert.equal(live.scenarios.length, 10)
+  assert.equal(live.scenarios.length, 12)
 
   assert.throws(() => parseLiveRunnerArgs([]), /--inherit-default-model/)
   assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--trials', '1']), />= 2/)
@@ -305,7 +306,10 @@ test('live runner redacts KEY=/api_key=/password=/PEM/pendingInput, matches sess
         },
         effect(fn: () => () => void) { cleanup = fn() },
       })
-      await new Promise((r) => setTimeout(r, 1650))
+      await waitFor(
+        () => lines.some((l) => l.startsWith('BEHAVIOR_EVAL_SESSION_ERROR ')),
+        { timeoutMs: 4000, intervalMs: 20, label: 'BEHAVIOR_EVAL_SESSION_ERROR' },
+      )
       assert.ok(lines.some((l) => l.startsWith('BEHAVIOR_EVAL_SESSION_ERROR ')), `expected BEHAVIOR_EVAL_SESSION_ERROR, got: ${lines.join(' | ')}`)
     } finally {
       cleanup?.()
@@ -315,5 +319,15 @@ test('live runner redacts KEY=/api_key=/password=/PEM/pendingInput, matches sess
     }
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('compare-cli --live exits with status 2 and ok:false when unverified', () => {
+  for (const args of [['--live'], ['--live', '--inherit-default-model']]) {
+    const res = spawnSync(process.execPath, ['probes/behavior-eval/compare-cli.ts', ...args], { encoding: 'utf8' })
+    assert.equal(res.status, 2, `expected exit code 2 for ${args.join(' ')}, got ${res.status}: ${res.stderr}`)
+    const payload = JSON.parse(res.stdout) as { ok: boolean; liveModelStatus: string }
+    assert.equal(payload.ok, false)
+    assert.equal(payload.liveModelStatus, 'unverified')
   }
 })

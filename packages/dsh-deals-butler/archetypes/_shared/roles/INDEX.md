@@ -6,7 +6,7 @@
 
 | 模板 ID | 路径 | 类型 | 职责 | 推荐用法 |
 |---|---|---|---|---|
-| `host-economics-gate` | `_shared/roles/host-economics-gate.md` | `host-deterministic` | 唯一算账与 4/4 会计守恒裁判（宿主代码执行） | 全部单型经济核查流 |
+| `host-economics-gate` | `_shared/roles/host-economics-gate.md` | `host-deterministic` | 唯一算账与 4/4 会计守恒核验（宿主代码执行） | 全部单型经济核查流 |
 | `evidence-collector` | `_shared/roles/evidence-collector.md` | `llm-subagent` | 只读采证与逐字原文摘录起手模板 | 拷贝至 `roles/` 后按单型改写 |
 | `unknowns-triager` | `_shared/roles/unknowns-triager.md` | `llm-subagent` | 缺口分类与聚焦澄清起手模板 | 拷贝至 `roles/` 后按单型改写 |
 

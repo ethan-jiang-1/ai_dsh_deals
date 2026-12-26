@@ -12,8 +12,8 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { REPO_ROOT, findChromePath, stopProcessTree, tailRedacted } from '../shared/runtime-fixture.ts'
+import { waitFor, waitForDom, waitForFrames } from '../shared/wait-for.ts'
 import { redactToken } from '../shared/page-diagnostics.ts'
 import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
@@ -60,14 +60,15 @@ async function main() {
   server.stderr.setEncoding('utf8')
   server.stdout.on('data', (chunk: string) => { serverText += chunk })
   server.stderr.on('data', (chunk: string) => { serverText += chunk })
-  let url: string | undefined
-  const deadline = Date.now() + 120000
-  while (Date.now() < deadline) {
-    const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
-    if (match !== null) { url = match[1]; break }
-    if (server.exitCode !== null || server.signalCode !== null) throw new Error(`harness exited before start:\n${tailRedacted(serverText)}`)
-    await sleep(250)
-  }
+  const url = await waitFor<string>(
+    () => {
+      const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
+      if (match !== null) return match[1]
+      if (server.exitCode !== null || server.signalCode !== null) throw new Error(`harness exited before start:\n${tailRedacted(serverText)}`)
+      return false
+    },
+    { timeoutMs: 120_000, intervalMs: 250, label: 'harness URL' },
+  )
   must(url !== undefined, `timed out waiting for harness URL:\n${tailRedacted(serverText)}`)
 
   const chromeBinary = findChromePath()
@@ -79,12 +80,13 @@ async function main() {
   let chromeErr = ''
   chrome.stderr.setEncoding('utf8')
   chrome.stderr.on('data', (chunk: string) => { chromeErr += chunk })
-  let browserWs: string | undefined
-  for (let i = 0; i < 100 && browserWs === undefined; i += 1) {
-    const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
-    if (match !== null) browserWs = match[1]
-    else await sleep(100)
-  }
+  const browserWs = await waitFor<string>(
+    () => {
+      const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
+      return match ? match[1] : false
+    },
+    { timeoutMs: 10_000, intervalMs: 100, label: 'Chrome DevTools URL' },
+  )
   must(browserWs !== undefined, `Chrome did not expose DevTools:\n${tailRedacted(chromeErr)}`)
   const port = new URL(browserWs as string).port
   const targets: any = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
@@ -129,19 +131,19 @@ async function main() {
   await send('Runtime.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   await send('Page.navigate', { url })
-  for (let i = 0; i < 120; i += 1) {
-    await sleep(250)
-    const text = await bodyText().catch(() => '')
-    if (text.includes('眼前生意盘') || text.includes('Deals at a glance') || text.includes('本周三问') || text.includes("This week's three questions")) break
-  }
+  await waitForDom(
+    evaluate,
+    `(() => { const text = document.body?.innerText ?? ''; return text.includes('眼前生意盘') || text.includes('Deals at a glance') || text.includes('本周三问') || text.includes("This week's three questions"); })()`,
+    { timeoutMs: 30_000, intervalMs: 250, label: 'home heading' },
+  ).catch(() => {})
   await dismissWelcome()
-  await sleep(800)
+  await waitForFrames(evaluate, 3)
   await dismissWelcome()
-  for (let i = 0; i < 80; i += 1) {
-    const text = await bodyText().catch(() => '')
-    if (!text.includes('正在读取本地数据') && !text.includes('Reading local data')) break
-    await sleep(250)
-  }
+  await waitForDom(
+    evaluate,
+    `(() => { const text = document.body?.innerText ?? ''; return !text.includes('正在读取本地数据') && !text.includes('Reading local data'); })()`,
+    { timeoutMs: 20_000, intervalMs: 250, label: 'initial snapshot loaded' },
+  ).catch(() => {})
 
   const initial = await bodyText()
   must(initial.includes('眼前生意盘') || initial.includes('Deals at a glance'), `page did not reach the V8.2 home deal board:\n${tailRedacted(initial)}`)
@@ -167,12 +169,11 @@ async function main() {
 
   const beforeText = await homeText()
   await evaluate(`document.querySelector('[data-testid="deals-ledger-quick-refresh"]').click(); true`)
-  let afterQuick = await homeText()
-  for (let i = 0; i < 60; i += 1) {
-    await sleep(250)
-    afterQuick = await homeText()
-    if (afterQuick.includes(marker)) break
-  }
+  await waitFor(
+    async () => (await homeText()).includes(marker),
+    { timeoutMs: 15_000, intervalMs: 250, label: `quick refresh marker ${marker}` },
+  ).catch(() => {})
+  const afterQuick = await homeText()
   const afterQuickBody = await bodyText()
   const quickChanged = afterQuick.includes(marker)
   console.log(`ledger quick refresh: marker visible in .dbt-page after click = ${quickChanged} (whole body: ${afterQuickBody.includes(marker)})`)
@@ -187,12 +188,11 @@ async function main() {
   }
   // Control: the top-bar refresh button updates the same view.
   await evaluate(`document.querySelector('button.dbt-refresh').click(); true`)
-  let afterTop = await homeText()
-  for (let i = 0; i < 60; i += 1) {
-    await sleep(250)
-    afterTop = await homeText()
-    if (afterTop.includes(marker)) break
-  }
+  await waitFor(
+    async () => (await homeText()).includes(marker),
+    { timeoutMs: 15_000, intervalMs: 250, label: `topbar refresh marker ${marker}` },
+  ).catch(() => {})
+  const afterTop = await homeText()
   console.log(`topbar refresh after quick: marker visible = ${afterTop.includes(marker)}`)
   runtimeGuard.assertClean('ledger-quick-refresh')
   ws.close()

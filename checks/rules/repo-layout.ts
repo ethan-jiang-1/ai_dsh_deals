@@ -19,31 +19,44 @@ function isDir(file: string): boolean {
 // carry a type segment so `tests/**/*.<type>.test.ts` can select a test asset
 // class (mirroring DSH's .client.spec.ts / .host.spec.ts / .e2e.ts split while
 // keeping this Node repo's node:test `.test.ts` entrypoint).
-const LEGACY_UNTYPED_TEST_FILES = new Set([
-  'tests/checks/agent-notes.test.ts',
-  'tests/checks/backlog.test.ts',
-  'tests/checks/development-charter.test.ts',
-  'tests/checks/hygiene.test.ts',
-  'tests/checks/module-specifiers.test.ts',
-  'tests/checks/weekly-rhythm.test.ts',
-  'tests/client/client-module.test.ts',
-  'tests/client/view-render.test.ts',
-  'tests/engine/csv.test.ts',
-  'tests/engine/hardening.test.ts',
-  'tests/engine/health.test.ts',
-  'tests/engine/home.test.ts',
-  'tests/engine/l1.test.ts',
-  'tests/engine/money.test.ts',
-  'tests/engine/overview.test.ts',
-  'tests/engine/quote.test.ts',
-  'tests/engine/rules.test.ts',
-  'tests/engine/snapshot.test.ts',
-  'tests/engine/xlsx.test.ts',
-  'tests/host/host-route.test.ts',
-  'tests/tools/harness.test.ts',
-  'tests/tools/metrics.test.ts',
-  'tests/tools/tooling.test.ts',
-])
+const LEGACY_UNTYPED_LOCK = {
+  reason: 'pre-v4 untyped test file kept for historical card references',
+  expires: '2027-02-28',
+  owner: '@deals-owner',
+} as const
+
+const LEGACY_UNTYPED_TEST_FILES: Readonly<Record<string, { readonly reason: string; readonly expires: string; readonly owner: string }>> = {
+  'tests/checks/agent-notes.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/checks/backlog.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/checks/development-charter.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/checks/hygiene.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/checks/module-specifiers.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/checks/weekly-rhythm.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/client/client-module.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/client/view-render.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/csv.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/hardening.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/health.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/home.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/l1.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/money.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/overview.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/quote.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/rules.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/snapshot.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/engine/xlsx.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/host/host-route.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/tools/harness.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/tools/metrics.test.ts': LEGACY_UNTYPED_LOCK,
+  'tests/tools/tooling.test.ts': LEGACY_UNTYPED_LOCK,
+}
+
+function todayLocalIso(): string {
+  const override = process.env.CODE_INVARIANTS_TODAY
+  if (override && /^\d{4}-\d{2}-\d{2}$/.test(override)) return override
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
 const TYPED_TEST_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:unit|contract|client|host|e2e|tooling)\.test\.ts$/
 
 function checkTypeScriptOnly(root: string, fail: (msg: string) => void): void {
@@ -69,6 +82,18 @@ function checkTestNaming(root: string, fail: (msg: string) => void): void {
     skippedDirs: DEFAULT_SKIPPED_DIRS,
     predicate: (candidate) => /\.[cm]?tsx?$/.test(candidate),
   })
+  const today = todayLocalIso()
+  const testFileSet = new Set(testFiles.map((file) => relative(root, file).replaceAll('\\', '/')))
+  for (const [exemptRel, meta] of Object.entries(LEGACY_UNTYPED_TEST_FILES)) {
+    if (!meta.reason.trim() || !meta.owner.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(meta.expires)) {
+      fail(`LEGACY_UNTYPED_TEST_FILES['${exemptRel}'] 缺少有效三锁（reason/expires/owner）`)
+    } else if (meta.expires < today) {
+      fail(`LEGACY_UNTYPED_TEST_FILES['${exemptRel}'] 三锁豁免已过期（${meta.expires} < ${today}）`)
+    }
+    if (existsSync(join(root, 'tests/checks/agent-notes.test.ts')) && !testFileSet.has(exemptRel)) {
+      fail(`LEGACY_UNTYPED_TEST_FILES['${exemptRel}'] 文件已不存在，请删除过期豁免`)
+    }
+  }
   for (const file of testFiles) {
     const relativeFile = relative(root, file).replaceAll('\\', '/')
     if (relativeFile.startsWith('tests/helpers/') && !relativeFile.endsWith('.test.ts') && !/\.(?:spec|test)\.(?:[cm]?ts|tsx)$/.test(relativeFile)) continue
@@ -81,7 +106,7 @@ function checkTestNaming(root: string, fail: (msg: string) => void): void {
       }
       continue
     }
-    if (LEGACY_UNTYPED_TEST_FILES.has(relativeFile)) continue
+    if (Object.hasOwn(LEGACY_UNTYPED_TEST_FILES, relativeFile)) continue
     const name = relativeFile.split('/').at(-1) ?? relativeFile
     if (!TYPED_TEST_FILE.test(name)) {
       fail(`tests 新文件名必须是 <subject>.<type>.test.ts（type=unit/contract/client/host/e2e/tooling）：${relativeFile}`)

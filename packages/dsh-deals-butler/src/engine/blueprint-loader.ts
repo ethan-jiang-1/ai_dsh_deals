@@ -11,7 +11,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'no
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { DealAnalyzeInput, DealArchetypeId, DealVerdict } from './deal-economics-core.ts'
+import { isDealAnalyzeInput, type DealAnalyzeInput, type DealArchetypeId, type DealVerdict } from './deal-economics-core.ts'
 import {
   ALLOWED_OVERRIDE_FILES,
   ARCHETYPE_DIR_SLUGS,
@@ -48,6 +48,7 @@ import {
   applyWorkflowOverride,
   buildWorkflowSummaryProjection,
   validateMultiRoleWorkflowSpec,
+  isMultiRoleWorkflowSpec,
   type MultiRoleWorkflowSpec,
   type WorkflowOverrideEntry,
 } from './workflow-gate-core.ts'
@@ -222,15 +223,17 @@ function loadWorkflowDirSync(
         warnings.push(`Layer 0 工作流目录越界 (${name})`)
         continue
       }
-      const parsed = readJsonFileSync(wfJsonPath)
+      const wfJsonText = readSafeContainedFileSync(realWfDir, join(realWfDir, 'workflow.json'), MAX_OVERRIDE_BYTES)
+      if (wfJsonText === null) continue
+      const parsed: unknown = JSON.parse(wfJsonText)
       if (!isPlainRecord(parsed)) continue
       if (parsed.schemaVersion === WORKFLOW_V2_SCHEMA_VERSION) {
         const validation = validateMultiRoleWorkflowSpec(parsed)
-        if (!validation.ok) {
+        if (!validation.ok || !isMultiRoleWorkflowSpec(parsed)) {
           warnings.push(`Layer 0 v2 工作流校验失败 (${name}): ${validation.issues.slice(0, 2).map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
           continue
         }
-        const v2 = parsed as unknown as MultiRoleWorkflowSpec
+        const v2 = parsed
         let workflowMarkdown: string | undefined
         try {
           const text = readSafeContainedFileSync(realWfDir, join(realWfDir, 'WORKFLOW.md'), MAX_WORKFLOW_MD_BYTES)
@@ -466,8 +469,8 @@ function loadLayer0Sync(dir: string): Layer0Cache {
     try {
       for (const fileName of readdirSync(examplesDir).filter((n) => n.endsWith('.json')).sort()) {
         const exRaw = readJsonFileSync(join(examplesDir, fileName))
-        if (!isPlainRecord(exRaw) || !isPlainRecord(exRaw.sampleDeal)) continue
-        const deal = exRaw.sampleDeal as unknown as DealAnalyzeInput
+        if (!isPlainRecord(exRaw) || !isDealAnalyzeInput(exRaw.sampleDeal)) continue
+        const deal = exRaw.sampleDeal
         examples.push({
           fileName,
           dealId: typeof deal.dealId === 'string' ? deal.dealId : fileName,

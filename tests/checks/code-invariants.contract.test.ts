@@ -23,13 +23,15 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
   }
 }
 
+const rLock = (max: number, expires = '2099-01-01', owner = '@deals-owner', reason = 'legacy baseline') => ({ max, reason, expires, owner })
+
 test('verifyCodeInvariants passes on clean files within ratchet ceilings', () => {
   withTempRepo(
     {
       'checks/rules/code-invariants-ratchet.json': JSON.stringify({
-        schema: 1,
+        schema: 2,
         rules: {
-          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/legacy.ts': 1 },
+          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/legacy.ts': rLock(1) },
           'no-raw-fs-without-containment': {},
           'no-nullable-money-coercion': {},
           'no-plain-object-untrusted-dict': {},
@@ -57,9 +59,9 @@ test('a stale ratchet ceiling below actual usage fails and points at --print-rat
   withTempRepo(
     {
       'checks/rules/code-invariants-ratchet.json': JSON.stringify({
-        schema: 1,
+        schema: 2,
         rules: {
-          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/clean.ts': 1 },
+          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/clean.ts': rLock(1) },
         },
       }),
       'packages/dsh-deals-butler/src/engine/clean.ts': 'export const clean = (x: unknown) => x\n',
@@ -75,9 +77,9 @@ test('no-new-explicit-any rejects +1 any above ratchet and any in a new file wit
   withTempRepo(
     {
       'checks/rules/code-invariants-ratchet.json': JSON.stringify({
-        schema: 1,
+        schema: 2,
         rules: {
-          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/legacy.ts': 1 },
+          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/legacy.ts': rLock(1) },
         },
       }),
       'packages/dsh-deals-butler/src/engine/legacy.ts': 'export const a = (x: any, y: any) => [x, y]\n',
@@ -94,7 +96,7 @@ test('no-new-explicit-any rejects +1 any above ratchet and any in a new file wit
 test('no-json-stringify-equality rejects strict and loose JSON.stringify comparisons', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
       'packages/dsh-deals-butler/src/tools/tooling.ts': [
         'export const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)',
         'export const neq = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b)',
@@ -111,7 +113,7 @@ test('no-json-stringify-equality rejects strict and loose JSON.stringify compari
 test('no-raw-fs-without-containment rejects new engine files importing node:fs without safe-path.ts', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
       'packages/dsh-deals-butler/src/engine/rogue.ts': [
         "import { readFileSync } from 'node:fs'",
         "export const read = (p: string) => readFileSync(p, 'utf8')",
@@ -127,7 +129,7 @@ test('no-raw-fs-without-containment rejects new engine files importing node:fs w
 test('no-nullable-money-coercion flags formatters wrapped around ?? 0 and ratchets money/days nullish coercion', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
       'packages/dsh-deals-butler/src/client/panel.ts': [
         'export const show = (gapCents: number | null) => formatMoney(gapCents ?? 0)',
         'export const fallback = (profitCents: number | null) => profitCents ?? 0',
@@ -144,7 +146,7 @@ test('no-nullable-money-coercion flags formatters wrapped around ?? 0 and ratche
 test('no-plain-object-untrusted-dict flags plain {} dynamic key maps in boundary engine modules', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
       'packages/dsh-deals-butler/src/engine/guard-policy.ts': [
         'export function index(entries: Array<[string, number]>) {',
         '  const out: Record<string, number> = {}',
@@ -163,7 +165,7 @@ test('no-plain-object-untrusted-dict flags plain {} dynamic key maps in boundary
 test('no-raw-arg-in-error flags raw parameter interpolation in guard-policy and export-overlay errors', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
       'tools/deals/export-overlay.ts': [
         'export function parse(rawArg: string) {',
         '  if (!rawArg) throw new Error(`invalid value: ${rawArg}`)',
@@ -181,7 +183,7 @@ test('no-raw-arg-in-error flags raw parameter interpolation in guard-policy and 
 test('three-lock exemptions accept valid future exemptions and reject malformed or expired exemptions', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
       'packages/dsh-deals-butler/src/tools/exempt-valid.ts': [
         '// allow-no-json-stringify-equality: legacy canonical compare | expires: 2099-01-01 | owner: @deals',
         'export const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)',
@@ -207,7 +209,7 @@ test('three-lock exemptions accept valid future exemptions and reject malformed 
 test('interrogate regression: rejects missing-reason/fake-owner/regex-desync exemptions, bare fs, Object.assign, concat Error, safe* fake sanitizer, and avoids double-counting', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
       'packages/dsh-deals-butler/src/tools/ex-bad.ts': [
         '// allow-no-json-stringify-equality: expires: 2099-01-01 | owner: alice',
         '// allow-no-json-stringify-equality: temp | expires: 2099-01-01 | owner: -',
@@ -253,7 +255,7 @@ test('interrogate regression: rejects missing-reason/fake-owner/regex-desync exe
 test('generic arrow <T> in .ts file does not hide subsequent any or nullable money coercion', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
       'packages/dsh-deals-butler/src/engine/generic-after.ts': [
         'export const id = <T>(x: T): T => x',
         'export const leaked = (v: any) => v',
@@ -272,10 +274,10 @@ test('expanded no-nullable-money-coercion catches repo formatters and alternate 
   withTempRepo(
     {
       'checks/rules/code-invariants-ratchet.json': JSON.stringify({
-        schema: 1,
+        schema: 2,
         rules: {
-          'no-nullable-money-coercion': { 'packages/dsh-deals-butler/src/engine/clean.ts': 99 },
-          'no-json-stringify-equality': { 'packages/dsh-deals-butler/src/engine/clean.ts': 99 },
+          'no-nullable-money-coercion': { 'packages/dsh-deals-butler/src/engine/clean.ts': rLock(99) },
+          'no-json-stringify-equality': { 'packages/dsh-deals-butler/src/engine/clean.ts': rLock(99) },
         },
       }),
       'packages/dsh-deals-butler/src/engine/clean.ts': 'export const ok = 1\n',
@@ -320,6 +322,136 @@ test('expanded no-nullable-money-coercion catches repo formatters and alternate 
         1,
         'expected uppercase .TSX file to be scanned with ScriptKind.TSX',
       )
+    },
+  )
+})
+
+const lock = (max: number, expires = '2099-01-01') => ({ max, reason: 'legacy baseline', expires, owner: '@deals-owner' })
+
+test('Wave 3: schema 2 three-lock ratchet, per-function fs containment, 5 new zero-tolerance rules, and hardened nullable money coercion', () => {
+  withTempRepo(
+    {
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
+        schema: 2,
+        rules: {
+          'no-new-explicit-any': {
+            'packages/dsh-deals-butler/src/client/expired.ts': lock(1, '2020-01-01'),
+            'packages/dsh-deals-butler/src/client/zero-stale.ts': lock(0, '2099-01-01'),
+          },
+        },
+      }),
+      'packages/dsh-deals-butler/src/client/expired.ts': 'export const a = (x: any) => x\n',
+      'packages/dsh-deals-butler/src/client/zero-stale.ts': 'export const b = 1\n',
+      'packages/dsh-deals-companion-template/src/bad.ts': 'export const c = (x: unknown) => x as unknown as string\n',
+      'packages/dsh-deals-butler/src/engine/rogue-fn.ts': [
+        "import { readFileSync } from 'node:fs'",
+        "import { confineToDirectorySync } from './safe-path.ts'",
+        "export const good = (r: string, p: string) => readFileSync(confineToDirectorySync(r, p), 'utf8')",
+        "export const bad = (p: string) => readFileSync(p, 'utf8')",
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/float-money.ts': [
+        'export const tax = (amountCents: number) => amountCents * 0.13',
+        'export const parsed = (priceText: string) => parseFloat(priceText)',
+        'export const ok = (count: number) => count * 0.5',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/money-if.ts': [
+        'export function fix1(cashCents: number | null) { if (cashCents == null) cashCents = 0; return cashCents }',
+        'export function fix2(feeCents: number | null) { if (!Number.isFinite(feeCents)) feeCents = 0; return feeCents }',
+        'export const fix3 = (costCents: number | null) => Number(costCents ?? 0)',
+        'export const fix4 = (revenueCents: number | null) => Math.max(0, revenueCents ?? 0)',
+        'export const fix5 = (balanceCents: number | null) => +(balanceCents ?? 0)',
+        'export const okCount = (retryCount: number | null) => retryCount ?? 0',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/client/esc.ts': [
+        "window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })",
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/host/silent.ts': [
+        'export function f() { try { return 1 } catch { /* ignore */ } }',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/tools/suppress.ts': [
+        '// @ts-ignore legacy',
+        'export const x = 1',
+        "export const msg = '// @ts-expect-error in string literal must pass'",
+      ].join('\n'),
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-26' })
+      assert.ok(report.problems.some((p) => p.includes('expired.ts') && p.includes('过期')), `expired ratchet: ${JSON.stringify(report.problems)}`)
+      assert.ok(report.problems.some((p) => p.includes('zero-stale.ts') && p.includes('0')), `zero stale ratchet: ${JSON.stringify(report.problems)}`)
+      assert.ok(report.problems.some((p) => p.includes('no-double-cast-unknown') && p.includes('companion-template')), `double cast in companion: ${JSON.stringify(report.problems)}`)
+      assert.equal(report.byFile['no-raw-fs-without-containment']['packages/dsh-deals-butler/src/engine/rogue-fn.ts'], 1, `per-function fs: ${JSON.stringify(report.byFile['no-raw-fs-without-containment'])}`)
+      assert.equal(report.byFile['no-float-money-math']['packages/dsh-deals-butler/src/engine/float-money.ts'], 2, `float money math: ${JSON.stringify(report.byFile['no-float-money-math'])}`)
+      assert.equal(report.byFile['no-nullable-money-coercion']['packages/dsh-deals-butler/src/engine/money-if.ts'], 5, `expanded money coercions: ${JSON.stringify(report.byFile['no-nullable-money-coercion'])}`)
+      assert.ok(report.problems.some((p) => p.includes('no-raw-escape-keydown') && p.includes('dialog-focus-trap')), `raw escape keydown: ${JSON.stringify(report.problems)}`)
+      assert.ok(report.problems.some((p) => p.includes('no-silent-catch-in-host-tools') && p.includes('silent.ts')), `silent catch: ${JSON.stringify(report.problems)}`)
+      assert.equal(report.byFile['no-ts-suppression']['packages/dsh-deals-butler/src/tools/suppress.ts'], 1, `ts suppression comment only: ${JSON.stringify(report.byFile['no-ts-suppression'])}`)
+    },
+  )
+})
+
+test('Precision polish: blocks spoofed ConfinedPath, inner-to-outer fs exemption, named Escape, float var, empty .catch, and probes/ invariants', () => {
+  withTempRepo(
+    {
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
+        schema: 2,
+        rules: {},
+      }),
+      'packages/dsh-deals-butler/src/engine/safe-path.ts': [
+        'declare const CONFINED_PATH_BRAND: unique symbol',
+        'export type ConfinedPath = string & { readonly [CONFINED_PATH_BRAND]: true }',
+        'export function isPathInside(_r: string, _t: string) { return true }',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/spoof-fs.ts': [
+        "import { readFileSync } from 'node:fs'",
+        "import { isPathInside } from './safe-path.ts'",
+        'type ConfinedPath = string',
+        "export function spoof(p: ConfinedPath) { return readFileSync(p, 'utf8') }",
+        'export function outerUnsafe(p: string) {',
+        '  const helper = () => isPathInside(p, p)',
+        '  void helper',
+        "  return readFileSync(p, 'utf8')",
+        '}',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/real-confined.ts': [
+        "import { readFileSync } from 'node:fs'",
+        "import type { ConfinedPath as SafePath } from './safe-path.ts'",
+        "import { isPathInside } from './safe-path.ts'",
+        'void isPathInside',
+        "export function trusted(p: SafePath) { return readFileSync(p, 'utf8') }",
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/float-var.ts': [
+        'const TAX_RATE = 0.13',
+        'export const calc = (amountCents: number) => amountCents * TAX_RATE',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/client/named-esc.ts': [
+        "const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') void 0 }",
+        'export const f = onKey',
+        "export function sw(k: string) { switch (k) { case 'Escape': return 1; default: return 0 } }",
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/tools/empty-dot-catch.ts': [
+        'export const run = (p: Promise<void>) => p.catch(() => {})',
+      ].join('\n'),
+      'probes/dsh/bad-probe.ts': [
+        'export const x = (v: any) => JSON.stringify(v) === JSON.stringify(v)',
+      ].join('\n'),
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-26' })
+      assert.equal(
+        report.byFile['no-raw-fs-without-containment']['packages/dsh-deals-butler/src/engine/spoof-fs.ts'],
+        2,
+        `expected both spoofed ConfinedPath and inner-to-outer escape flagged: ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-raw-fs-without-containment']['packages/dsh-deals-butler/src/engine/real-confined.ts'] ?? 0,
+        0,
+        `real imported ConfinedPath alias must pass: ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(report.byFile['no-float-money-math']['packages/dsh-deals-butler/src/engine/float-var.ts'], 1)
+      assert.equal(report.byFile['no-raw-escape-keydown']['packages/dsh-deals-butler/src/client/named-esc.ts'], 2)
+      assert.equal(report.byFile['no-silent-catch-in-host-tools']['packages/dsh-deals-butler/src/tools/empty-dot-catch.ts'], 1)
+      assert.equal(report.byFile['no-new-explicit-any']['probes/dsh/bad-probe.ts'], 1)
+      assert.equal(report.byFile['no-json-stringify-equality']['probes/dsh/bad-probe.ts'], 1)
     },
   )
 })

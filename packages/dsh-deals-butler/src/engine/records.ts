@@ -58,16 +58,23 @@ export function parseReceivableRecord(record: { readonly rowNumber: number; read
   return { ok: true, contractId, dueDate, dueMs, dueBig, recBig, outBig, overpaidBig }
 }
 
+export interface RawTableRecord {
+  readonly rowNumber: number
+  readonly raw: Record<string, string>
+  readonly fields: Record<string, string>
+}
+
+export interface OpportunityRulesInput {
+  readonly stageProbabilitiesBps: Record<string, number>
+}
+
 /**
  * Parse one 商机表 row. Missing business values are represented as null plus an
  * error string; the caller decides whether that blocks a conclusion.
- *
- * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
- * @param {{ stageProbabilitiesBps: Record<string, number> }} rules
  */
-export function parseOpportunityRecord(record: any, rules: any) {
+export function parseOpportunityRecord(record: RawTableRecord, rules: OpportunityRulesInput) {
   const fields = record.fields
-  const errors = []
+  const errors: string[] = []
   const amount = parseMoneyToCents(fields.amount)
   if (!amount.ok) errors.push(`金额无法解析：${amount.reason}`)
   if (fields.id === '') errors.push('缺少商机ID')
@@ -98,12 +105,9 @@ export function parseOpportunityRecord(record: any, rules: any) {
   }
 }
 
-/**
- * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
- */
-export function parseInteractionRecord(record: any) {
+export function parseInteractionRecord(record: RawTableRecord) {
   const fields = record.fields
-  const errors = []
+  const errors: string[] = []
   const dateMs = parseIsoDate(fields.date)
   if (dateMs === null) errors.push('日期不是有效的 YYYY-MM-DD 日期')
   if (fields.oppId === '') errors.push('缺少商机ID')
@@ -124,12 +128,9 @@ export function parseInteractionRecord(record: any) {
   }
 }
 
-/**
- * @param {{ rowNumber: number, raw: Record<string, string>, fields: Record<string, string> }} record
- */
-export function parseSignalRecord(record: any) {
+export function parseSignalRecord(record: RawTableRecord) {
   const fields = record.fields
-  const errors = []
+  const errors: string[] = []
   const dateMs = parseIsoDate(fields.date)
   if (dateMs === null) errors.push('日期不是有效的 YYYY-MM-DD 日期')
   if (fields.oppId === '') errors.push('缺少商机ID')
@@ -152,24 +153,23 @@ export function parseSignalRecord(record: any) {
 /**
  * Keep the first record for each non-empty ID and report later duplicates.
  * Records without an ID are kept (their parser already reports the missing ID).
- *
- * @template T
- * @param {T[]} items
- * @param {(item: T) => string} [idOf]
- * @returns {{ unique: T[], duplicates: { id: string, first: T, duplicate: T }[] }}
  */
-export function dedupeById(items: any, idOf: any = (item: any) => item.id) {
-  const seen = new Map()
-  const unique = []
-  const duplicates = []
+export function dedupeById<T>(
+  items: readonly T[],
+  idOf: (item: T) => unknown = (item) => (item !== null && typeof item === 'object' ? (item as { readonly id?: unknown }).id : undefined),
+): { unique: T[]; duplicates: { id: string; first: T; duplicate: T }[] } {
+  const seen = new Map<string, T>()
+  const unique: T[] = []
+  const duplicates: { id: string; first: T; duplicate: T }[] = []
   for (const item of items) {
     const id = idOf(item)
     if (typeof id !== 'string' || id === '') {
       unique.push(item)
       continue
     }
-    if (seen.has(id)) {
-      duplicates.push({ id, first: seen.get(id), duplicate: item })
+    const existing = seen.get(id)
+    if (existing !== undefined) {
+      duplicates.push({ id, first: existing, duplicate: item })
       continue
     }
     seen.set(id, item)

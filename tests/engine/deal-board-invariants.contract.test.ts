@@ -149,25 +149,30 @@ test('BUG-428: negative receivable amounts are rejected with unknowns while zero
     const snap = await buildHomeSnapshot(dir, { asOf: '2026-12-18', demo: false })
     const board = snap.dealBoard
 
-    const ht1 = board.deals.find((d: { id: string }) => d.id === 'HT-1')
+    const ht1 = board.deals.find((d) => d.id === 'HT-1')!
+    assert.ok(ht1)
     assert.equal(ht1.receivedCents, 0)
     assert.equal(ht1.scheduledOutstandingCents, 0)
     assert.equal(ht1.payments.length, 0)
     assert.equal(ht1.unscheduledCents, 100_000_000)
 
-    const htFut = board.deals.find((d: { id: string }) => d.id === 'HT-FUT')
+    const htFut = board.deals.find((d) => d.id === 'HT-FUT')!
+    assert.ok(htFut)
     assert.equal(htFut.unscheduledCents, 400_000_000, 'negative dueAmount must not inflate unscheduledCents above contract amount')
     assert.equal(htFut.payments.length, 0)
 
-    const htBoth = board.deals.find((d: { id: string }) => d.id === 'HT-BOTH')
+    const htBoth = board.deals.find((d) => d.id === 'HT-BOTH')!
+    assert.ok(htBoth)
     assert.equal(htBoth.payments.length, 0)
 
-    const htZero = board.deals.find((d: { id: string }) => d.id === 'HT-ZERO')
+    const htZero = board.deals.find((d) => d.id === 'HT-ZERO')!
+    assert.ok(htZero)
     assert.equal(htZero.payments.length, 1, 'zero-yuan milestone must remain valid')
     assert.equal(htZero.payments[0].dueCents, 0)
     assert.equal(htZero.payments[0].receivedCents, 0)
 
-    const htOk = board.deals.find((d: { id: string }) => d.id === 'HT-OK')
+    const htOk = board.deals.find((d) => d.id === 'HT-OK')!
+    assert.ok(htOk)
     assert.equal(htOk.payments.length, 1)
     assert.equal(htOk.receivedCents, 50_000_000)
     assert.equal(htOk.scheduledOutstandingCents, 0)
@@ -259,7 +264,7 @@ test('BUG-430: future-dated contracts (including exact quarter endMs boundary) c
   const demoSnap = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
   const dc = demoSnap.dealBoard.cashSummary
   assert.equal(dc.futureSignedContractsCents, 0)
-  assert.equal(dc.quarterSignedCents + dc.priorActiveContractsCents + dc.futureSignedContractsCents, dc.activeContractTotalCents)
+  assert.equal(dc.quarterSignedCents! + dc.priorActiveContractsCents! + dc.futureSignedContractsCents!, dc.activeContractTotalCents)
   assert.equal(demoSnap.dealBoard.unknowns.some((u: { reason: string }) => /未来签约|晚于当前季度/.test(u.reason)), false)
 })
 
@@ -292,7 +297,8 @@ test('BUG-431: won opportunity without contract row exposes missingContractRecor
     assert.equal(snap.dealBoard.cashSummary.activeContractCount, 1)
     assert.equal(snap.dealBoard.cashSummary.activeContractTotalCents, 100_000_000)
 
-    const ht1 = snap.dealBoard.deals.find((d: { id: string }) => d.id === 'HT-1')
+    const ht1 = snap.dealBoard.deals.find((d) => d.id === 'HT-1')!
+    assert.ok(ht1)
     assert.equal(ht1.stageCode, 'active-pending')
     assert.equal(ht1.missingContractRecord, undefined)
   })
@@ -326,7 +332,8 @@ test('BUG-432: overpaid milestone clamps outstandingCents to 0 with explicit unk
       'HT-EXACT,2026-12-10,500000,500000',
     ])
     const snap = await buildHomeSnapshot(dir, { asOf: '2026-12-18', demo: false })
-    const overpay = snap.dealBoard.deals.find((d: { id: string }) => d.id === 'HT-OVERPAY')
+    const overpay = snap.dealBoard.deals.find((d) => d.id === 'HT-OVERPAY')!
+    assert.ok(overpay)
     assert.deepEqual(overpay.payments[0], {
       contractId: 'HT-OVERPAY',
       dueDate: '2026-12-10',
@@ -417,7 +424,8 @@ test('BUG-433: duplicate contract/history IDs warn with row numbers and all emit
     assert.notEqual(hjDeals[0].id, hjDeals[1].id)
 
     // Non-colliding IDs remain untouched
-    const htDup = board.deals.find((d: { sourceId?: string }) => d.sourceId === 'HT-DUP')
+    const htDup = board.deals.find((d) => d.sourceId === 'HT-DUP')!
+    assert.ok(htDup)
     assert.equal(htDup.id, 'HT-DUP')
   })
 })
@@ -460,10 +468,10 @@ test('BUG-435: DealBoardItem exposes structured stageCode and DealBoardUrgentFoc
   for (const deal of demoSnap.dealBoard.deals) {
     assert.ok(validCodes.has(deal.stageCode), `unexpected stageCode ${String(deal.stageCode)} for ${deal.id}`)
   }
-  assert.equal(demoSnap.dealBoard.deals.find((d: { id: string }) => d.id === 'HT-2026-047').stageCode, 'overdue')
-  assert.equal(demoSnap.dealBoard.deals.find((d: { id: string }) => d.id === 'HT-2026-039').stageCode, 'unscheduled')
-  assert.equal(demoSnap.dealBoard.deals.find((d: { id: string }) => d.id === 'OPP-1101').stageCode, 'opp-stage')
-  assert.equal(demoSnap.dealBoard.deals.find((d: { id: string }) => d.id === 'HJ-2025-03').stageCode, 'closed')
+  assert.equal(demoSnap.dealBoard.deals.find((d) => d.id === 'HT-2026-047')!.stageCode, 'overdue')
+  assert.equal(demoSnap.dealBoard.deals.find((d) => d.id === 'HT-2026-039')!.stageCode, 'unscheduled')
+  assert.equal(demoSnap.dealBoard.deals.find((d) => d.id === 'OPP-1101')!.stageCode, 'opp-stage')
+  assert.equal(demoSnap.dealBoard.deals.find((d) => d.id === 'HJ-2025-03')!.stageCode, 'closed')
 
   await withTempWorkspace('deals-bug435-', async (dir) => {
     cpSync(DEMO, dir, { recursive: true })
@@ -512,10 +520,12 @@ test('BUG-437: dealBoard keeps mapped opportunities missing expectedClose with e
     assert.equal(snap.health.opportunities.length, 3)
     const xDeals = snap.dealBoard.deals.filter((d: { sourceId?: string }) => String(d.sourceId ?? '').startsWith('OPP-X'))
     assert.equal(xDeals.length, 3)
-    const x1 = xDeals.find((d: { id: string }) => d.id === 'OPP-X1')
+    const x1 = xDeals.find((d) => d.id === 'OPP-X1')!
+    assert.ok(x1)
     assert.equal(x1.expectedDate, null)
     assert.equal(x1.amountCents, 120_000_000)
-    const x2 = xDeals.find((d: { id: string }) => d.id === 'OPP-X2')
+    const x2 = xDeals.find((d) => d.id === 'OPP-X2')!
+    assert.ok(x2)
     assert.equal(x2.amountCents, 85_500_000)
     assert.ok(snap.dealBoard.unknowns.some((u: { item: string; reason: string }) => u.item.includes('OPP-X1') && /预计签约日/.test(u.reason)))
   })

@@ -16,6 +16,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { BUG_SOURCES, nextBugId, verifyBacklog } from '../../checks/rules/backlog.ts'
+import { MISTAKE_CLASSES_REL, loadMistakeClassTaxonomy, normalizeMistakeClass } from '../../checks/lib/mistake-class-taxonomy.ts'
 import { scanKnownBugs, verifyTestArchitecture } from '../../checks/rules/test-architecture.ts'
 import { formatLocalDate, parseIsoDate } from '../../packages/dsh-deals-butler/src/engine/dates.ts'
 
@@ -211,10 +212,16 @@ export function refreshBugIndex(root = REPO_ROOT) {
   return { count: cards.length, bySource: sourceCounts(cards) }
 }
 
-function readBody(options: any, severity: any) {
+function readBody(options: any, severity: any, root = REPO_ROOT) {
   const mistakeClass = typeof options['mistake-class'] === 'string' ? options['mistake-class'].trim() : ''
   if (mistakeClass !== '' && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(mistakeClass)) {
     fail('--mistake-class 必须是 kebab-case（a-z0-9）')
+  }
+  if (mistakeClass !== '') {
+    const tax = loadMistakeClassTaxonomy(root)
+    if (tax && !tax.canonical.has(mistakeClass)) {
+      fail(`--mistake-class="${mistakeClass}" 不在 ${MISTAKE_CLASSES_REL} canonical 列表内；可选：${[...tax.canonical].sort().join(', ')}`)
+    }
   }
   const bodyFile = options['body-file']
   if (bodyFile !== undefined) {
@@ -255,7 +262,7 @@ function createBugUnlocked(options: any, root = REPO_ROOT) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slugInput)) fail('--slug 必须是 kebab-case（a-z0-9）')
   const opened = options.opened ?? formatLocalDate(new Date())
   if (parseIsoDate(opened) === null) fail('--opened 必须是有效的 YYYY-MM-DD')
-  const body = readBody(options, severity)
+  const body = readBody(options, severity, root)
   const active = activeCards(root)
   const archived = archivedCards(root)
   const duplicates = duplicateCandidates(title, [...active, ...archived])
@@ -270,9 +277,11 @@ function createBugUnlocked(options: any, root = REPO_ROOT) {
   }
   const mistakeClass = typeof options['mistake-class'] === 'string' ? options['mistake-class'].trim() : ''
   if (mistakeClass !== '') {
-    const prior = [...active, ...archived].filter((card) => card.mistakeClass === mistakeClass)
+    const tax = loadMistakeClassTaxonomy(root)
+    const canonical = normalizeMistakeClass(mistakeClass, tax)
+    const prior = [...active, ...archived].filter((card) => card.mistakeClass !== null && normalizeMistakeClass(card.mistakeClass, tax) === canonical)
     if (prior.length >= 1) {
-      console.error(`⚠️ 二次熔断触发：mistakeClass=${mistakeClass} 已出现 ${prior.length} 次（${prior.map((c) => c.id).join('、')}）；禁止打第 3 个局部补丁，先写下隐含前提并升维至 L1/L2`)
+      console.error(`⚠️ 二次熔断触发：mistakeClass=${canonical} 已出现 ${prior.length} 次（${prior.map((c) => c.id).join('、')}）；禁止打第 3 个局部补丁，先写下隐含前提并升维至 L1/L2`)
     }
   }
   const reproInputs = asList(options['repro-file'])
@@ -492,11 +501,13 @@ export function bugStats(root = REPO_ROOT, { all = false } = {}) {
   const byStatus: Record<string, number> = {}
   const byMistakeClass: Record<string, number> = {}
   const byLeverageLayer: Record<string, number> = { L1: 0, L2: 0, L3: 0, L4: 0, L5: 0 }
+  const tax = loadMistakeClassTaxonomy(root)
   for (const card of cards) {
     ;(bySeverity as any)[card.severity] += 1
     byStatus[card.status] = (byStatus[card.status] ?? 0) + 1
     if (card.mistakeClass) {
-      byMistakeClass[card.mistakeClass] = (byMistakeClass[card.mistakeClass] ?? 0) + 1
+      const normalized = normalizeMistakeClass(card.mistakeClass, tax)
+      byMistakeClass[normalized] = (byMistakeClass[normalized] ?? 0) + 1
     }
     if (card.leverageLayer && Object.hasOwn(byLeverageLayer, card.leverageLayer)) {
       byLeverageLayer[card.leverageLayer] += 1

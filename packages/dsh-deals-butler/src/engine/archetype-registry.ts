@@ -44,6 +44,7 @@ import {
   WORKFLOW_V2_SCHEMA_VERSION,
   buildWorkflowSummaryProjection,
   validateMultiRoleWorkflowSpec,
+  isMultiRoleWorkflowSpec,
   type MultiRoleWorkflowSpec,
   type WorkflowOverrideEntry,
 } from './workflow-gate-core.ts'
@@ -430,11 +431,11 @@ function loadL2WorkflowDirEntries(
       }
       if (parsed.schemaVersion === WORKFLOW_V2_SCHEMA_VERSION) {
         const validation = validateMultiRoleWorkflowSpec(parsed)
-        if (!validation.ok) {
+        if (!validation.ok || !isMultiRoleWorkflowSpec(parsed)) {
           warnings.push(`Layer 2 (${regId}): v2 工作流 ${sanitizeShortLabel(name, 48)} 校验失败：${validation.issues.slice(0, 2).map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
           continue
         }
-        const v2 = parsed as unknown as MultiRoleWorkflowSpec
+        const v2 = parsed
         let workflowMarkdown: string | undefined
         const wfMdPath = join(realWfDir, 'WORKFLOW.md')
         try {

@@ -16,11 +16,12 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import type { DealAnalyzeInput, DealArchetypeId, DealClause, DealEvaluationResult, DealUnknown, DealVerdict } from '../engine/deal-economics-core.ts'
 import type { DealArchetypeBlueprintRecord } from '../engine/declarative-eval.ts'
 import { isPlainRecord, resolveArchetypeIdAlias, sanitizeShortLabel, evaluateDealWithBlueprint } from '../engine/declarative-eval.ts'
-import { evaluateDealEconomics } from '../engine/deal-economics-core.ts'
+import { evaluateDealEconomics, isDealAnalyzeInput } from '../engine/deal-economics-core.ts'
 import { createEvidenceChecker, evidenceIdOf } from '../engine/evidence.ts'
 import { rememberSessionEvidence } from '../engine/session-evidence.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { isPathInside } from '../engine/safe-path.ts'
+import { redactErrorText } from '../engine/schema-boundary.ts'
 import { quarterOfDate } from '../engine/dates.ts'
 import { buildDealMustNegotiateText } from './render.ts'
 import {
@@ -653,15 +654,19 @@ export async function runMultiRoleWorkflow(options: {
         activationDisposed = true
         await activation.dispose()
       }
+      const disposeActivationSafely = (reason: string): void => {
+        void disposeActivationOnce().catch((err: unknown) => {
+          const msg = redactErrorText(err instanceof Error ? err.message : String(err))
+          notes.push(`${step.stepId}: 子角色释放异常（${reason}）：${msg}`)
+        })
+      }
       const stepAbort = new AbortController()
       const onParentAbort = () => {
         stepAbort.abort(signal.reason)
         // DSH 0.3.0-rc.4 `spec.signal` only cancels startup before publication;
         // post-publication cancellation MUST dispose the published activation.
         if (activation !== undefined) {
-          void disposeActivationOnce().catch(() => {
-            // Preserve abort path; teardown errors are absorbed.
-          })
+          disposeActivationSafely('parent-abort')
         }
       }
       signal.addEventListener('abort', onParentAbort, { once: true })
@@ -682,7 +687,7 @@ export async function runMultiRoleWorkflow(options: {
           delivery: 'caller',
         })
         if (signal.aborted) {
-          void disposeActivationOnce().catch(() => {})
+          disposeActivationSafely('aborted-after-start')
         }
         const effectiveTimeoutMs = Number.isFinite(stepTimeoutMs) && stepTimeoutMs > 0 ? stepTimeoutMs : DEFAULT_STEP_TIMEOUT_MS
         let timedOut = false
@@ -694,7 +699,7 @@ export async function runMultiRoleWorkflow(options: {
               timedOut = true
               const timeoutErr = new Error(`子角色单步超时（${effectiveTimeoutMs}ms），已中止并释放激活`)
               stepAbort.abort(timeoutErr)
-              void disposeActivationOnce().catch(() => {})
+              disposeActivationSafely('step-timeout')
               reject(timeoutErr)
             }, effectiveTimeoutMs)
             timeoutHandle.unref?.()
@@ -859,8 +864,8 @@ export async function runMultiRoleWorkflow(options: {
         signal.removeEventListener('abort', onParentAbort)
         try {
           await disposeActivationOnce()
-        } catch {
-          // Preserve captured step result; teardown errors must not leak policy entries.
+        } catch (error) {
+          notes.push(`activation teardown warning: ${error instanceof Error ? error.message : String(error)}`)
         }
         // BUG-377: DSH spawn children are continuable; the child may be resumed after this run.
         // Keep its role policy for the lifetime of the child (the store is session-scoped).
@@ -1060,8 +1065,8 @@ export async function runMultiRoleWorkflow(options: {
         const cap = subagents.capacityOf(parentAgent)
         const avail = cap.limit - cap.running
         if (Number.isFinite(avail)) maxConcurrency = Math.min(maxConcurrency, Math.max(0, avail))
-      } catch {
-        // Keep workflow limit when capacityOf is unavailable on mock parent agents.
+      } catch (error) {
+        notes.push(`capacityOf fallback to workflow limit: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
 
@@ -1138,8 +1143,9 @@ export async function runMultiRoleWorkflow(options: {
     for (const step of hostSteps) {
       if (!step.hostOperator) continue
       const bp = resolveBlueprintForDeal(dealInput, blueprints)
+      const typedDealInput: DealAnalyzeInput | undefined = isDealAnalyzeInput(dealInput) ? dealInput : undefined
       const opRes = runHostDeterministicOperator(step.hostOperator, {
-        dealInput: isPlainRecord(dealInput) ? (dealInput as unknown as DealAnalyzeInput) : undefined,
+        dealInput: typedDealInput,
         blueprint: bp,
         blueprintById,
         ...(customKernels ? { customKernels } : {}),
@@ -1171,9 +1177,9 @@ export async function runMultiRoleWorkflow(options: {
         finalMustNegotiateText = buildDealMustNegotiateText(opRes.evaluation.clauses)
       }
       // Compute authentic anti-self-deception auditDelta ONLY when upstream gates truly flipped >= 1 lock.
-      if (opRes.flippedLocks && opRes.flippedLocks.length > 0 && opRes.evaluation && isPlainRecord(dealInput)) {
+      if (opRes.flippedLocks && opRes.flippedLocks.length > 0 && opRes.evaluation && typedDealInput !== undefined) {
         try {
-          const typedInput = dealInput as unknown as DealAnalyzeInput
+          const typedInput = typedDealInput
           const preEval = bp
             ? evaluateDealWithBlueprint(typedInput, bp, {}, {
               respectInputThresholds: false,

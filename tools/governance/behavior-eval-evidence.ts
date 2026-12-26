@@ -23,10 +23,24 @@ function todayIso(): string {
   return `${y}-${m}-${d}`
 }
 
-function parseArgs(argv: string[]): { report: string; audit: string; unverified: string } {
+function parseIsoUtcMs(raw: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw)
+  if (!m) return null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  const ms = Date.UTC(y, mo - 1, d)
+  const check = new Date(ms)
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null
+  return ms
+}
+
+function parseArgs(argv: string[]): { report: string; audit: string; unverified: string; expires: string; owner: string } {
   let report = ''
   let audit = ''
   let unverified = ''
+  let expires = ''
+  let owner = ''
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i]
     if (token === '--record') {
@@ -38,17 +52,33 @@ function parseArgs(argv: string[]): { report: string; audit: string; unverified:
     } else if (token === '--unverified') {
       unverified = argv[i + 1] ?? ''
       i += 1
+    } else if (token === '--expires') {
+      expires = argv[i + 1] ?? ''
+      i += 1
+    } else if (token === '--owner') {
+      owner = argv[i + 1] ?? ''
+      i += 1
     } else {
       throw new Error(`unknown argument: ${token}`)
     }
   }
   if (unverified !== '') {
     if (report !== '' || audit !== '') throw new Error('--unverified cannot be combined with --record/--audit')
-    return { report: '', audit: '', unverified: unverified.trim() }
+    const today = todayIso()
+    const todayMs = parseIsoUtcMs(today)!
+    const expiresMs = parseIsoUtcMs(expires.trim())
+    if (expiresMs === null) throw new Error('--unverified requires --expires YYYY-MM-DD')
+    if (expiresMs < todayMs || expiresMs > todayMs + 14 * 86_400_000) {
+      throw new Error(`--expires must be between ${today} and +14 days`)
+    }
+    if (!/^@[a-z0-9._-]+$/i.test(owner.trim())) {
+      throw new Error('--unverified requires --owner @handle')
+    }
+    return { report: '', audit: '', unverified: unverified.trim(), expires: expires.trim(), owner: owner.trim() }
   }
   if (report === '') throw new Error('--record <report.json> is required')
   if (audit.trim() === '') throw new Error('--audit "..." is required after reading the raw transcripts')
-  return { report: resolve(REPO_ROOT, report), audit: audit.trim(), unverified: '' }
+  return { report: resolve(REPO_ROOT, report), audit: audit.trim(), unverified: '', expires: '', owner: '' }
 }
 
 function main(): void {
@@ -59,10 +89,12 @@ function main(): void {
       schema: 1,
       status: 'unverified',
       verifiedAt: todayIso(),
+      expires: args.expires,
+      owner: args.owner,
       triggerDigest: computeBehaviorEvalTriggerDigest(REPO_ROOT),
       unverifiedReason: args.unverified,
     }, null, 2)}\n`, 'utf8')
-    console.log(`behavior-eval-evidence: recorded ${RECORD} (unverified)`)
+    console.log(`behavior-eval-evidence: recorded ${RECORD} (unverified, expires=${args.expires}, owner=${args.owner})`)
     return
   }
   if (!existsSync(args.report)) throw new Error(`behavior-eval report not found: ${args.report}`)

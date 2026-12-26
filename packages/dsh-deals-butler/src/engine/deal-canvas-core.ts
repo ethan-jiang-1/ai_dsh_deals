@@ -484,11 +484,28 @@ export const dealsCanvasViewSchema = {
   parse: parseDealsCanvasState,
 }
 
-export function foldDealsCanvasEvent(state: DealsCanvasState, event: any): DealsCanvasState {
-  if (!event || typeof event !== 'object' || event.type !== 'tool/result') {
+export function foldDealsCanvasEvent(state: DealsCanvasState, event: unknown): DealsCanvasState {
+  if (!event || typeof event !== 'object') {
     return state
   }
-  const data = event.data
+  const ev = event as {
+    readonly type?: unknown
+    readonly data?: {
+      readonly isError?: unknown
+      readonly meta?: unknown
+      readonly toolCallId?: unknown
+      readonly source?: { readonly callId?: unknown }
+      readonly message?: {
+        readonly isError?: unknown
+        readonly toolCallId?: unknown
+        readonly source?: { readonly callId?: unknown }
+      }
+    }
+  }
+  if (ev.type !== 'tool/result') {
+    return state
+  }
+  const data = ev.data
   if (!data || typeof data !== 'object' || data.isError === true || data.message?.isError === true) {
     return state
   }

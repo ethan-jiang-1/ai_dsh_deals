@@ -8,11 +8,24 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 test('check:runtime wires the non-demo page-state gate; missing-table text oracles live in the fast snapshot test', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.ok(pkg.scripts['check:runtime'].includes('probe:page:states'), 'check:runtime must include probe:page:states')
   assert.ok(pkg.scripts['probe:page:states'].includes('probes/browser/page-states.ts'), 'probe:page:states must run probes/browser/page-states.ts')
   const segments = String(pkg.scripts['check:runtime']).split('&&').map((part) => part.trim())
-  for (const required of ['probe:dsh-contract', 'probe:harness', 'probe:page', 'probe:page:states', 'probe:v2', 'probe:overlay', 'probe:schedule', 'probe:ledger-refresh']) {
-    assert.ok(segments.includes(`pnpm ${required}`), `check:runtime must run ${required}`)
+  assert.equal(segments[0], 'pnpm build', 'check:runtime must build once upfront before running probe scripts')
+  const requiredProbes: ReadonlyArray<readonly [string, string]> = [
+    ['probe:dsh-contract', 'node probes/dsh/dsh-contract-smoke.ts'],
+    ['probe:harness', 'node probes/dsh/harness-smoke.ts'],
+    ['probe:page', 'node probes/browser/page-smoke.ts'],
+    ['probe:page:states', 'node probes/browser/page-states.ts'],
+    ['probe:v2', 'node probes/browser/v2-page-e2e.ts'],
+    ['probe:overlay', 'node probes/dsh/overlay-dump-smoke.ts'],
+    ['probe:schedule', 'node probes/dsh/schedule-smoke.ts'],
+    ['probe:ledger-refresh', 'node probes/browser/ledger-quick-refresh.ts'],
+  ]
+  for (const [scriptName, nodeCmd] of requiredProbes) {
+    assert.ok(
+      segments.includes(`pnpm ${scriptName}`) || segments.includes(nodeCmd),
+      `check:runtime must run ${scriptName} (${nodeCmd})`,
+    )
   }
   const workflow = readFileSync(join(ROOT, '.github', 'workflows', 'verify.yml'), 'utf8')
   assert.match(

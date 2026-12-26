@@ -297,3 +297,112 @@ test('interrogate regression: rejects punctuation/zwsp whyHigherLayerFailed, pad
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('Wave 3: closed mistakeClass taxonomy rejects non-canonical IDs on active/new cards and normalizes legacyAliases in recurrence', () => {
+  const root = makeBacklogRoot()
+  try {
+    const guardPath = 'guard.ts'
+    writeFileSync(join(root, guardPath), 'export const ok = true\n')
+    mkdirSync(join(root, 'checks/rules'), { recursive: true })
+    writeFileSync(
+      join(root, 'checks/rules/mistake-classes.json'),
+      JSON.stringify({
+        schema: 1,
+        effectiveFrom: '2026-12-27',
+        canonical: ['doc-and-map-drift', 'regex-and-ast-gate-bypass'],
+        legacyAliases: { 'stale-doc-counts': 'doc-and-map-drift' },
+      }),
+    )
+    const baseEvidence = {
+      changes: [guardPath],
+      red: { command: 'test', exit: 1 },
+      green: { command: 'test', exit: 0 },
+      guard: { path: guardPath },
+    }
+    // Historical archived alias (< effectiveFrom) stays valid and normalizes to doc-and-map-drift.
+    writeFileSync(
+      join(root, '_backlog/_archived/fixed_bugs/BUG-901-old.md'),
+      bugCardText({
+        opened: '2026-12-25',
+        status: '已修',
+        fixEvidence: { ...baseEvidence, mistakeClass: 'stale-doc-counts', leverageLayer: 'L2' },
+      }),
+    )
+    // Active card using non-canonical mistakeClass fails loud.
+    writeFileSync(
+      join(root, '_backlog/bugs/BUG-902-noncanonical.md'),
+      bugCardText({
+        opened: '2026-12-27',
+        fixEvidence: { ...baseEvidence, mistakeClass: 'invented-one-off-class', leverageLayer: 'L1' },
+      }).replaceAll('BUG-901', 'BUG-902'),
+    )
+    let res = verifyBacklog({ root })
+    assert.ok(res.problems.some((p: string) => p.includes('BUG-902') && p.includes('mistake-classes.json')), JSON.stringify(res.problems))
+
+    // Active card using canonical doc-and-map-drift at L3 triggers alias-normalized recurrence against BUG-901.
+    writeFileSync(
+      join(root, '_backlog/bugs/BUG-902-noncanonical.md'),
+      bugCardText({
+        opened: '2026-12-27',
+        fixEvidence: {
+          ...baseEvidence,
+          mistakeClass: 'doc-and-map-drift',
+          leverageLayer: 'L3',
+          whyHigherLayerFailed: '临时文档修复需要补齐说明',
+        },
+      }).replaceAll('BUG-901', 'BUG-902'),
+    )
+    res = verifyBacklog({ root })
+    assert.ok(res.problems.some((p: string) => p.includes('BUG-902') && p.includes('二次熔断')), JSON.stringify(res.problems))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Precision polish: active bug opened on effectiveFrom (2026-12-26) must use canonical ID while archived cards from same day stay grandfathered', () => {
+  const root = makeBacklogRoot()
+  try {
+    const guardPath = 'guard.ts'
+    writeFileSync(join(root, guardPath), 'export const ok = true\n')
+    mkdirSync(join(root, 'checks/rules'), { recursive: true })
+    writeFileSync(
+      join(root, 'checks/rules/mistake-classes.json'),
+      JSON.stringify({
+        schema: 1,
+        effectiveFrom: '2026-12-26',
+        canonical: ['doc-and-map-drift'],
+        legacyAliases: { 'stale-doc-counts': 'doc-and-map-drift', 'old-doc-gap': 'doc-and-map-drift' },
+      }),
+    )
+    const baseEvidence = {
+      changes: [guardPath],
+      red: { command: 'test', exit: 1 },
+      green: { command: 'test', exit: 0 },
+      guard: { path: guardPath },
+    }
+    writeFileSync(
+      join(root, '_backlog/_archived/fixed_bugs/BUG-901-old-a.md'),
+      bugCardText({ opened: '2026-12-26', status: '已修', fixEvidence: { ...baseEvidence, mistakeClass: 'stale-doc-counts', leverageLayer: 'L2' } }),
+    )
+    writeFileSync(
+      join(root, '_backlog/_archived/fixed_bugs/BUG-902-old-b.md'),
+      bugCardText({ opened: '2026-12-26', status: '已修', fixEvidence: { ...baseEvidence, mistakeClass: 'old-doc-gap', leverageLayer: 'L2' } }).replaceAll('BUG-901', 'BUG-902'),
+    )
+    writeFileSync(
+      join(root, '_backlog/bugs/BUG-903-active-alias.md'),
+      bugCardText({ opened: '2026-12-26', fixEvidence: { ...baseEvidence, mistakeClass: 'stale-doc-counts', leverageLayer: 'L1' } }).replaceAll('BUG-901', 'BUG-903'),
+    )
+    const res = verifyBacklog({ root })
+    assert.ok(
+      res.problems.some((p: string) => p.includes('BUG-903') && p.includes('mistake-classes.json')),
+      `expected active bug on effectiveFrom using legacyAlias to fail: ${JSON.stringify(res.problems)}`,
+    )
+    assert.equal(
+      res.problems.some((p: string) => p.includes('BUG-902') && p.includes('二次熔断')),
+      false,
+      `expected archived cards on effectiveFrom with distinct raw aliases to remain grandfathered: ${JSON.stringify(res.problems)}`,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

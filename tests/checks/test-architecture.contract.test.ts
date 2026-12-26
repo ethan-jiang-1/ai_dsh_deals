@@ -278,3 +278,34 @@ test('interrogate regression: shared-fs scans nested src/runtime and symlinks wh
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('no-raw-sleep-in-probes rejects timers/promises, sleep(), and delay Promises while allowing wait-for.ts and reject timeouts', () => {
+  const root = tempRepo()
+  try {
+    mkdirSync(join(root, 'probes/shared'), { recursive: true })
+    mkdirSync(join(root, 'probes/browser'), { recursive: true })
+    writeFileSync(
+      join(root, 'probes/shared/wait-for.ts'),
+      "import { setTimeout as sleep } from 'node:timers/promises'\nexport async function pause(ms: number) { await sleep(ms) }\n",
+    )
+    writeFileSync(
+      join(root, 'probes/browser/timeout-guard.ts'),
+      "export function withTimeout(ms: number) { return new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)) }\n",
+    )
+    writeFileSync(
+      join(root, 'probes/browser/bad-import.ts'),
+      "import { setTimeout as sleep } from 'node:timers/promises'\nawait sleep(100)\n",
+    )
+    writeFileSync(
+      join(root, 'probes/browser/bad-delay.ts'),
+      "await new Promise((r) => setTimeout(r, 250))\n",
+    )
+    const result = verifyTestArchitecture(root)
+    assert.equal(result.problems.some((p) => p.startsWith('probes/shared/wait-for.ts:')), false, JSON.stringify(result.problems))
+    assert.equal(result.problems.some((p) => p.startsWith('probes/browser/timeout-guard.ts:')), false, JSON.stringify(result.problems))
+    assert.ok(result.problems.some((p) => p.startsWith('probes/browser/bad-import.ts:') && p.includes('probes/shared/wait-for.ts')), JSON.stringify(result.problems))
+    assert.ok(result.problems.some((p) => p.startsWith('probes/browser/bad-delay.ts:') && p.includes('probes/shared/wait-for.ts')), JSON.stringify(result.problems))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

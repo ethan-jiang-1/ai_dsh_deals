@@ -899,7 +899,30 @@ export function assertValidEvaluationResult(
   if (raw.verdict === '能接' && raw.clauses.length > 0) {
     throw new Error(`${label} violated 能接 => 无必谈条款 invariant`)
   }
-  return finalizeDealEvaluation(raw as unknown as DealEvaluationResult)
+  const primaryMetric: DealEvaluationResult['primaryMetric'] = {
+    unit: pm.unit as DealEvaluationResult['primaryMetric']['unit'],
+    direction: pm.direction as DealEvaluationResult['primaryMetric']['direction'],
+    valueBps: typeof pm.valueBps === 'bigint' ? pm.valueBps : null,
+    valueTenthsMonth: typeof pm.valueTenthsMonth === 'bigint' ? pm.valueTenthsMonth : null,
+    floorVal: typeof pm.floorVal === 'number' ? pm.floorVal : 0,
+    targetVal: typeof pm.targetVal === 'number' ? pm.targetVal : 0,
+    uncertainUpperBoundOnly: Boolean(pm.uncertainUpperBoundOnly),
+  }
+  const typedRaw: DealEvaluationResult = {
+    ...(raw as Partial<DealEvaluationResult>),
+    archetypeId: expectedArchetypeId,
+    verdict: raw.verdict as DealVerdict,
+    confidence: raw.confidence as DealEvaluationResult['confidence'],
+    isModified: Boolean(raw.isModified),
+    revExVatCents: raw.revExVatCents,
+    netProfitCents: raw.netProfitCents,
+    peakCashOutCents: raw.peakCashOutCents,
+    primaryMetric,
+    breakdown: raw.breakdown as DealEvaluationResult['breakdown'],
+    cashflow: raw.cashflow as DealEvaluationResult['cashflow'],
+    clauses: raw.clauses as DealEvaluationResult['clauses'],
+  }
+  return finalizeDealEvaluation(typedRaw)
 }
 
 /**

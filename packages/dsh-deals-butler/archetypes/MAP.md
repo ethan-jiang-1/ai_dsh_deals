@@ -17,7 +17,7 @@
 
 > **设计原则：局部性优先（Locality-First / Self-Contained Pipeline）**。每条生意流水线都是一个独立文件夹 `workflows/<wf-id>/{workflow.json,WORKFLOW.md,roles/*.md}`——拷贝一份改局部，**零跨业务爆炸半径**，AI Agent 打开一个文件夹就能读完、改完并校验。`_shared/roles/` 仅作起手拷贝模板库（显式 `roleRef` 仅留作跨流水线强统一的可选项）。
 
-| 工作流 ID | 目录 | 拓扑波次 | 局部性 | 专属角色（`promptRef`） | 宿主裁判算子 |
+| 工作流 ID | 目录 | 拓扑波次 | 局部性 | 专属角色（`promptRef`） | 宿主核验算子 |
 |---|---|---|---|---|---|
 | `wf-fixed-delivery-sow-audit` | `01-fixed-delivery/workflows/fixed-delivery-sow-audit/` | Wave 1 并行 2 岗 → Wave 2 汇合 | `self-contained` | `sow-scope-auditor`、`delivery-payment-reviewer` | `evaluate-deal-with-audit` |
 | `wf-trade-compliance-cashflow-audit` | `02-trade-epc/workflows/trade-compliance-cashflow-audit/` | Wave 1 采证 → Wave 2 账期 → Wave 3 汇合 | `self-contained` | `trade-evidence-collector`、`cashflow-risk-reviewer` | `evaluate-deal-with-audit` |

@@ -513,6 +513,21 @@ export interface DealAnalyzeInput {
   readonly evidence: readonly DealEvidenceRef[]
 }
 
+const ARCHETYPE_ID_SET: ReadonlySet<string> = new Set(DEAL_ARCHETYPE_IDS)
+
+export function isDealAnalyzeInput(raw: unknown): raw is DealAnalyzeInput {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+  const rec = raw as Record<string, unknown>
+  return typeof rec.archetypeId === 'string'
+    && ARCHETYPE_ID_SET.has(rec.archetypeId)
+    && typeof rec.dealId === 'string'
+    && typeof rec.title === 'string'
+    && typeof rec.customer === 'string'
+    && typeof rec.asOf === 'string'
+    && Array.isArray(rec.unknowns)
+    && Array.isArray(rec.evidence)
+}
+
 export type DealLeverPatch = Record<string, number>
 
 export interface CashflowMilestone {
@@ -2568,6 +2583,7 @@ export function extractChildFinancingCents(archetypeId: DealArchetypeId, childEv
   return value
 }
 
+
 export function evaluateDealEconomics(
   input: DealAnalyzeInput,
   patch: DealLeverPatch = {},
@@ -2609,8 +2625,10 @@ export function evaluateDealEconomics(
       if (!input.generalFallback) throw new Error('general-fallback 缺少 generalFallback 载荷')
       result = evalGeneralFallback(input.generalFallback, patch, unks, evs, overlay)
       break
-    default:
-      throw new Error(`不支持的单型: ${String((input as any).archetypeId)}`)
+    default: {
+      const unreachable: never = input.archetypeId
+      throw new Error(`不支持的单型: ${String(unreachable)}`)
+    }
   }
   const topKernel = customKernels?.get(input.archetypeId)
   if (topKernel) {

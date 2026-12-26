@@ -24,9 +24,9 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { classifyLinkAccessPage, isLoadedLandingPage, parseLinkAccessProbeOptions, type LinkAccessPageKind } from '../shared/link-access-diagnostics.ts'
 import { redactToken } from '../shared/page-diagnostics.ts'
+import { waitFor } from '../shared/wait-for.ts'
 
 const options = parseLinkAccessProbeOptions(process.argv.slice(2))
 const url = options.url as string
@@ -95,22 +95,29 @@ async function capture(context: string, name: string): Promise<void> {
 }
 
 async function waitForLanding(context: string, attempts = 60): Promise<LinkAccessPageKind | undefined> {
-  for (let index = 0; index < attempts; index += 1) {
-    let text: string
-    try {
-      text = await pageText(context)
-    } catch {
-      await sleep(250)
-      continue
-    }
-    const kind = classifyLinkAccessPage(text)
-    // Wait for the brief (钱够不够), not merely the loading chrome, so the
-    // screenshot evidence shows the actual landing view.
-    if (isLoadedLandingPage(text)) return 'landing'
-    if (kind === 'forbidden' || kind === 'login') return kind
-    await sleep(250)
-  }
-  return undefined
+  let resultKind: LinkAccessPageKind | undefined
+  await waitFor(
+    async () => {
+      let text: string
+      try {
+        text = await pageText(context)
+      } catch {
+        return false
+      }
+      const kind = classifyLinkAccessPage(text)
+      if (isLoadedLandingPage(text)) {
+        resultKind = 'landing'
+        return true
+      }
+      if (kind === 'forbidden' || kind === 'login') {
+        resultKind = kind
+        return true
+      }
+      return false
+    },
+    { timeoutMs: attempts * 250, intervalMs: 250, label: 'Firefox landing page' },
+  ).catch(() => {})
+  return resultKind
 }
 
 async function main(): Promise<void> {
@@ -159,16 +166,23 @@ async function main(): Promise<void> {
   firefox.stderr?.on('data', (chunk: string) => { firefoxLog += chunk })
 
   let ready = false
-  for (let index = 0; index < 150 && !ready; index += 1) {
-    if (firefox.exitCode !== null) throw new Error(`Firefox 提前退出（status ${firefox.exitCode}）`)
-    try {
-      const response = await fetch(`http://127.0.0.1:${debugPort}/session`)
-      await response.text()
-      ready = response.status !== undefined
-    } catch {
-      await sleep(200)
-    }
-  }
+  await waitFor(
+    async () => {
+      if (firefox!.exitCode !== null) throw new Error(`Firefox 提前退出（status ${firefox!.exitCode}）`)
+      try {
+        const response = await fetch(`http://127.0.0.1:${debugPort}/session`)
+        await response.text()
+        ready = response.status !== undefined
+        return ready
+      } catch {
+        return false
+      }
+    },
+    { timeoutMs: 30_000, intervalMs: 200, label: 'Firefox remote agent' },
+  ).catch((err) => {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (!msg.startsWith('waitFor:')) throw err
+  })
   if (!ready) throw new Error(`Firefox remote agent 未就绪：\n${redactToken(firefoxLog.slice(-800))}`)
 
   socket = new WebSocket(`ws://127.0.0.1:${debugPort}/session`)
@@ -188,9 +202,13 @@ async function main(): Promise<void> {
   const session = await send('session.new', { capabilities: {} }, 30000)
   if (session.__error !== undefined) throw new Error(`session.new 失败：${redactToken(String(session.__error))}`)
   sessionStarted = true
-  await sleep(300)
-
-  const contexts = await getTree()
+  const contexts = await waitFor(
+    async () => {
+      const list = await getTree()
+      return list.length > 0 ? list : false
+    },
+    { timeoutMs: 10_000, intervalMs: 100, label: 'Firefox browsing context' },
+  )
   const context = contexts[0]?.context
   if (typeof context !== 'string') throw new Error('Firefox 没有可用的 browsing context')
 
@@ -201,30 +219,31 @@ async function main(): Promise<void> {
   await evaluate(context, `document.getElementById('link').click(); 'clicked'`, true)
 
   let linkOutcome: { context: string; kind: LinkAccessPageKind } | undefined
-  for (let index = 0; index < 120 && linkOutcome === undefined; index += 1) {
-    await sleep(250)
-    const tree = await getTree()
-    for (const candidate of tree) {
-      if (typeof candidate.url !== 'string' || new URL(candidate.url).origin !== target.origin) continue
-      let text: string
-      try {
-        text = await pageText(candidate.context)
-      } catch {
-        continue
+  await waitFor(
+    async () => {
+      const tree = await getTree()
+      for (const candidate of tree) {
+        if (typeof candidate.url !== 'string' || new URL(candidate.url).origin !== target.origin) continue
+        let text: string
+        try {
+          text = await pageText(candidate.context)
+        } catch {
+          continue
+        }
+        const kind = classifyLinkAccessPage(text)
+        if (kind === 'forbidden' || kind === 'login') {
+          linkOutcome = { context: candidate.context, kind }
+          return true
+        }
+        if (isLoadedLandingPage(text)) {
+          linkOutcome = { context: candidate.context, kind: 'landing' }
+          return true
+        }
       }
-      const kind = classifyLinkAccessPage(text)
-      if (kind === 'forbidden' || kind === 'login') {
-        linkOutcome = { context: candidate.context, kind }
-        break
-      }
-      // The same-origin bootstrap page mentions 生意管家 while it refreshes;
-      // only the loaded brief counts as a landing.
-      if (isLoadedLandingPage(text)) {
-        linkOutcome = { context: candidate.context, kind: 'landing' }
-        break
-      }
-    }
-  }
+      return false
+    },
+    { timeoutMs: 30_000, intervalMs: 250, label: 'Firefox link click outcome' },
+  ).catch(() => {})
   if (linkOutcome === undefined) throw new Error('点击链接后既没有 landing 也没有 403/登录页（Firefox 未按预期导航）')
 
   if (linkOutcome.kind === 'forbidden') await capture(linkOutcome.context, 'firefox-link-click-403.png')
@@ -260,7 +279,10 @@ try {
   if (server !== undefined) await new Promise<void>((resolve) => server!.close(() => resolve()))
   if (firefox !== undefined && firefox.exitCode === null) {
     firefox.kill('SIGTERM')
-    await Promise.race([new Promise((resolve) => firefox!.once('exit', resolve)), sleep(2000)])
+    await Promise.race([
+      new Promise((resolve) => firefox!.once('exit', resolve)),
+      waitFor(() => firefox!.exitCode !== null, { timeoutMs: 2000, intervalMs: 50, label: 'firefox exit' }).catch(() => {}),
+    ])
     if (firefox.exitCode === null) firefox.kill('SIGKILL')
   }
   if (!options.keep) {

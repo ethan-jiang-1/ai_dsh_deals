@@ -32,16 +32,18 @@ interface TsNode {
 
 interface TsApi {
   ScriptTarget: { ES2022: number }
+  ScriptKind: { JS: number }
   ModuleKind: { CommonJS: number }
   DiagnosticCategory: { Error: number }
   transpileModule(
     source: string,
     options: Record<string, unknown>,
   ): { outputText: string; diagnostics?: { category: number; messageText: unknown }[] }
-  createSourceFile(fileName: string, sourceText: string, languageVersion: number, setParentNodes?: boolean): TsNode
+  createSourceFile(fileName: string, sourceText: string, languageVersion: number, setParentNodes?: boolean, scriptKind?: number): TsNode
   isImportDeclaration(node: TsNode): boolean
   isExportDeclaration(node: TsNode): boolean
   isStringLiteral(node: TsNode): boolean
+  isNoSubstitutionTemplateLiteral(node: TsNode): boolean
   isCallExpression(node: TsNode): boolean
   isIdentifier(node: TsNode): boolean
   isMethodDeclaration(node: TsNode): boolean
@@ -205,16 +207,51 @@ function transpileCommonJs(absPath: string, sourceText: string): string {
 }
 
 function rewriteRequires(code: string, fromFile: string, helperCall: string): string {
-  return code.replace(/\brequire\((['"])([^'"]+)\1\)/g, (full, quote: string, spec: string) => {
-    if (!spec.startsWith('.')) {
-      if (!ALLOWED_EXTERNAL.has(spec)) {
-        throw new Error(`Client bundle forbids external require("${spec}") in ${relative(REPO_ROOT, fromFile)}`)
+  const sf = ts.createSourceFile(fromFile, code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS)
+  const replacements: Array<{ start: number; end: number; text: string }> = []
+  const visit = (node: TsNode): void => {
+    if (
+      ts.isCallExpression(node)
+      && node.expression
+      && ts.isIdentifier(node.expression)
+      && node.expression.text === 'require'
+      && node.arguments
+      && node.arguments.length === 1
+    ) {
+      const arg = node.arguments[0]
+      if ((ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) && typeof arg.text === 'string') {
+        const spec = arg.text
+        if (!spec.startsWith('.')) {
+          if (!ALLOWED_EXTERNAL.has(spec)) {
+            throw new Error(`Client bundle forbids external require("${spec}") in ${relative(REPO_ROOT, fromFile)}`)
+          }
+        } else {
+          const target = resolveLocalModule(fromFile, spec)
+          const argStart = arg.getStart?.(sf) ?? arg.pos ?? 0
+          const argEnd = arg.end ?? argStart
+          const nodeStart = node.getStart?.(sf) ?? node.pos ?? 0
+          const nodeEnd = node.end ?? nodeStart
+          const rawArg = code.slice(argStart, argEnd)
+          const quote = rawArg[0] === "'" || rawArg[0] === '"' ? rawArg[0] : '"'
+          replacements.push({
+            start: nodeStart,
+            end: nodeEnd,
+            text: `${helperCall}(${quote}${moduleKey(target)}${quote})`,
+          })
+          return
+        }
       }
-      return full
     }
-    const target = resolveLocalModule(fromFile, spec)
-    return `${helperCall}(${quote}${moduleKey(target)}${quote})`
-  })
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  if (replacements.length === 0) return code
+  let out = code
+  replacements.sort((a, b) => b.start - a.start)
+  for (const r of replacements) {
+    out = out.slice(0, r.start) + r.text + out.slice(r.end)
+  }
+  return out
 }
 
 function collectGraph(entry: string): { order: string[]; sources: Map<string, string> } {

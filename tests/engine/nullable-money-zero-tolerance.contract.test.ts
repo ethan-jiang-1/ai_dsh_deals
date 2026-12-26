@@ -103,10 +103,10 @@ test('no-nullable-money-coercion is zero-tolerance and ignores positive ratchet 
   try {
     const files: Record<string, string> = {
       'checks/rules/code-invariants-ratchet.json': JSON.stringify({
-        schema: 1,
+        schema: 2,
         rules: {
           'no-nullable-money-coercion': {
-            'packages/dsh-deals-butler/src/engine/sample.ts': 5,
+            'packages/dsh-deals-butler/src/engine/sample.ts': { max: 5, reason: 'legacy fixture', expires: '2099-01-01', owner: '@deals-owner' },
           },
         },
       }),

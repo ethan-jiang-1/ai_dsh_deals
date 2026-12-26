@@ -88,6 +88,7 @@ export interface RemoteCacheConflictItem {
     readonly excerpt: string
     readonly verified: true
     readonly provenanceHeader: RemoteProvenanceHeader
+    readonly evidenceId?: string
   }
 }
 
@@ -99,6 +100,7 @@ export interface RemoteCacheDocumentItem {
   readonly verified: true
   readonly opportunityId?: string
   readonly provenanceHeader: RemoteProvenanceHeader
+  readonly evidenceId?: string
 }
 
 export interface RemoteCacheSnapshot {

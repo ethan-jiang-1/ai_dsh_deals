@@ -16,8 +16,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
+import { stopProcessTree } from '../shared/runtime-fixture.ts'
+import { waitFor } from '../shared/wait-for.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
@@ -79,29 +80,7 @@ function serverRunning() {
 }
 
 async function stopServer() {
-  if (!serverRunning()) return
-  if (process.platform !== 'win32') {
-    try {
-      process.kill(-server.pid, 'SIGTERM')
-    } catch {
-      server.kill('SIGTERM')
-    }
-  } else {
-    server.kill('SIGTERM')
-  }
-  for (let index = 0; index < 30 && serverRunning(); index += 1) await sleep(100)
-  if (serverRunning()) {
-    if (process.platform !== 'win32') {
-      try {
-        process.kill(-server.pid, 'SIGKILL')
-      } catch {
-        server.kill('SIGKILL')
-      }
-    } else {
-      server.kill('SIGKILL')
-    }
-    await sleep(200)
-  }
+  await stopProcessTree(server)
 }
 
 function localParts(iso: any) {
@@ -134,22 +113,39 @@ async function main() {
   server.stdout.on('data', (chunk: any) => { stdoutText += chunk })
   server.stderr.on('data', (chunk: any) => { stderrText += chunk })
 
-  const deadline = Date.now() + timeoutMs
-  let probe
-  let done
-  let error
-  while (Date.now() < deadline) {
-    probe = latestJsonLine(stdoutText, 'SCHEDULE_PROBE')
-    done = latestJsonLine(stdoutText, 'SCHEDULE_PROBE_DONE')
-    error = latestJsonLine(stdoutText, 'SCHEDULE_PROBE_ERROR')
-    if (error !== undefined) break
-    if (probe !== undefined && done !== undefined) break
-    if (!serverRunning()) {
-      const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
-      throw new Error(`harness 在 schedule 探针完成前退出：\n${tail(detail)}`)
-    }
-    await sleep(250)
-  }
+  let probe: {
+    readonly sessionId?: string
+    readonly tasks: ReadonlyArray<{
+      readonly key?: string
+      readonly title?: string
+      readonly kind?: string
+      readonly rrule: string
+      readonly prompt: string
+      readonly target?: { readonly kind?: string; readonly sessionId?: string }
+      readonly status?: string
+      readonly scheduledAt: string
+    }>
+  } | undefined
+  let done: { readonly remainingActive?: number } | undefined
+  let error: unknown
+  await waitFor(
+    () => {
+      probe = latestJsonLine(stdoutText, 'SCHEDULE_PROBE')
+      done = latestJsonLine(stdoutText, 'SCHEDULE_PROBE_DONE')
+      error = latestJsonLine(stdoutText, 'SCHEDULE_PROBE_ERROR')
+      if (error !== undefined) return true
+      if (probe !== undefined && done !== undefined) return true
+      if (!serverRunning()) {
+        const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
+        throw new Error(`harness 在 schedule 探针完成前退出：\n${tail(detail)}`)
+      }
+      return false
+    },
+    { timeoutMs, intervalMs: 250, label: 'schedule probe' },
+  ).catch((err) => {
+    const message = err instanceof Error ? err.message : String(err)
+    if (!message.startsWith('waitFor:')) throw err
+  })
   if (error !== undefined) throw new Error(`schedule 探针失败：${JSON.stringify(error)}`)
   if (probe === undefined || done === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')

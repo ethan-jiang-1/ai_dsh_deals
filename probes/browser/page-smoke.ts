@@ -26,11 +26,11 @@ import { spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { diagnoseAccessFailure, isClientAbortedRequest, parsePageProbeOptions, redactToken } from '../shared/page-diagnostics.ts'
 import { PageRuntimeGuard } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
 import { assertEvidenceSurvivedCleanup, captureScratchDirs, findChromePath, REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted, type CapturedScratchDir } from '../shared/runtime-fixture.ts'
+import { waitFor, waitForDom, waitForFrames } from '../shared/wait-for.ts'
 
 const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
@@ -104,14 +104,20 @@ async function main() {
     server.stdout.on('data', (chunk: any) => { serverText += chunk })
     server.stderr.on('data', (chunk: any) => { serverText += chunk })
 
-    const deadline = Date.now() + timeoutMs
-    while (Date.now() < deadline) {
-      const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
-      if (match !== null) { url = match[1]; break }
-      if (!serverRunning()) throw new Error(`harness 在启动完成前退出：\n${tail(serverText)}`)
-      await sleep(250)
-    }
-    if (url === undefined) throw new Error(`等待 dsh web 启动超时（${timeoutMs}ms）：\n${tail(serverText)}`)
+    const matched = await waitFor<string>(
+      () => {
+        const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
+        if (match !== null) return match[1]
+        if (!serverRunning()) throw new Error(`harness 在启动完成前退出：\n${tail(serverText)}`)
+        return false
+      },
+      { timeoutMs, intervalMs: 250, label: 'dsh web URL' },
+    ).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg.startsWith('waitFor:')) throw new Error(`等待 dsh web 启动超时（${timeoutMs}ms）：\n${tail(serverText)}`)
+      throw err
+    })
+    url = matched
   } else {
     let parsed
     try {
@@ -132,12 +138,13 @@ async function main() {
   let chromeErr = ('' as any)
   ;(chrome as any).stderr.setEncoding('utf8')
   ;(chrome as any).stderr.on('data', (chunk: any) => { chromeErr += chunk })
-  let browserWs
-  for (let index = 0; index < 100 && browserWs === undefined; index += 1) {
-    const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
-    if (match !== null) browserWs = match[1]
-    else await sleep(100)
-  }
+  const browserWs = await waitFor<string>(
+    () => {
+      const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
+      return match ? match[1] : false
+    },
+    { timeoutMs: 10_000, intervalMs: 100, label: 'Chrome DevTools WS' },
+  ).catch(() => undefined)
   if (browserWs === undefined) throw new Error(`Chrome 没有暴露 DevTools：\n${tail(chromeErr)}`)
 
   const port = new URL(browserWs).port
@@ -198,11 +205,13 @@ async function main() {
 
   async function waitForText(needles: any, attempts = 20) {
     let text = ''
-    for (let index = 0; index < attempts; index += 1) {
-      text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-      if (needles.some((needle: any) => text.includes(needle))) return text
-      await sleep(250)
-    }
+    await waitFor(
+      async () => {
+        text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+        return needles.some((needle: any) => text.includes(needle))
+      },
+      { timeoutMs: attempts * 250, intervalMs: 250, label: `text ${JSON.stringify(needles)}` },
+    ).catch(() => {})
     return text
   }
 
@@ -290,33 +299,38 @@ async function main() {
     if (typeof navigation.result?.errorText === 'string' && navigation.result.errorText !== '') {
       throw new Error(`打开跨站入口测试页失败：${navigation.result.errorText}`)
     }
-    let clicked = false
-    for (let index = 0; index < 40 && !clicked; index += 1) {
-      clicked = await evaluate(`(() => {
+    const clicked = await waitFor(
+      () => evaluate(`(() => {
         const link = document.getElementById('link');
         if (!link) return false;
         link.click();
         return true;
-      })()`).catch(() => false)
-      if (!clicked) await sleep(100)
-    }
+      })()`).catch(() => false),
+      { timeoutMs: 4000, intervalMs: 100, label: 'cross-site launch link' },
+    ).catch(() => false)
     if (!clicked) throw new Error('跨站入口测试页没有可点击的启动链接')
     let text = ''
-    for (let index = 0; index < 80; index += 1) {
-      await sleep(500)
-      text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-      const failure = diagnoseAccessFailure(text)
-      if (failure !== undefined) throw new Error(`从另一个本地页面点击启动 URL 没有进入生意管家：${failure}`)
-      if (
-        text.includes('眼前生意盘')
-        || text.includes('Deals at a glance')
-        || text.includes('在谈待拍板')
-        || text.includes('Negotiating')
-        || text.includes('已排期应收')
-        || text.includes('Scheduled to collect')
-      ) return
-    }
-    throw new Error(`从另一个本地页面点击启动 URL 没有到达生意管家首屏：\n${tail(text, 15)}`)
+    const landed = await waitFor(
+      async () => {
+        text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+        const failure = diagnoseAccessFailure(text)
+        if (failure !== undefined) throw new Error(`从另一个本地页面点击启动 URL 没有进入生意管家：${failure}`)
+        return (
+          text.includes('眼前生意盘')
+          || text.includes('Deals at a glance')
+          || text.includes('在谈待拍板')
+          || text.includes('Negotiating')
+          || text.includes('已排期应收')
+          || text.includes('Scheduled to collect')
+        )
+      },
+      { timeoutMs: 40_000, intervalMs: 300, label: 'cross-site landing' },
+    ).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (!msg.startsWith('waitFor:')) throw err
+      return false
+    })
+    if (!landed) throw new Error(`从另一个本地页面点击启动 URL 没有到达生意管家首屏：\n${tail(text, 15)}`)
   }
 
   await send('Network.enable')
@@ -331,33 +345,35 @@ async function main() {
 
   let body = ''
   let accessFailure
-  for (let index = 0; index < 60; index += 1) {
-    await sleep(500)
-    body = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-    accessFailure = diagnoseAccessFailure(body)
-    if (accessFailure !== undefined) break
-    if (body.includes('Continue') || body.includes('Business butler') || body.includes('生意管家')
-      || body.includes('眼前生意盘') || body.includes('Deals at a glance')
-      || body.includes('在谈待拍板') || body.includes('Negotiating')
-      || body.includes('已排期应收') || body.includes('Scheduled to collect')) break
-  }
+  await waitFor(
+    async () => {
+      body = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+      accessFailure = diagnoseAccessFailure(body)
+      if (accessFailure !== undefined) return true
+      return body.includes('Continue') || body.includes('Business butler') || body.includes('生意管家')
+        || body.includes('眼前生意盘') || body.includes('Deals at a glance')
+        || body.includes('在谈待拍板') || body.includes('Negotiating')
+        || body.includes('已排期应收') || body.includes('Scheduled to collect')
+    },
+    { timeoutMs: 30_000, intervalMs: 300, label: 'initial page body' },
+  ).catch(() => {})
   if (accessFailure !== undefined) throw new Error(accessFailure)
   await dismissWelcome()
-  await sleep(1200)
+  await waitForFrames(evaluate, 4)
   await dismissWelcome()
   await assertNoOnboarding()
 
   let panelText = ''
-  for (let index = 0; index < 40; index += 1) {
-    await sleep(500)
-    panelText = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-    if (
-      panelText.includes('在谈待拍板')
-      || panelText.includes('Negotiating')
-      || panelText.includes('已排期应收')
-      || panelText.includes('Scheduled to collect')
-    ) break
-  }
+  await waitFor(
+    async () => {
+      panelText = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+      return panelText.includes('在谈待拍板')
+        || panelText.includes('Negotiating')
+        || panelText.includes('已排期应收')
+        || panelText.includes('Scheduled to collect')
+    },
+    { timeoutMs: 20_000, intervalMs: 300, label: 'landing brief cards' },
+  ).catch(() => {})
   if (
     !panelText.includes('在谈待拍板')
     && !panelText.includes('Negotiating')
@@ -442,9 +458,9 @@ async function main() {
   if (!dataText.includes('Read information') && !dataText.includes('读取信息')) throw new Error('数据与口径抽屉没有读取信息')
   if (process.env.PAGE_SMOKE_SCROLL_DRAWER === '1') {
     await evaluate(`(() => { const element = document.querySelector('.dbt-drawer-content'); if (!element) return false; element.scrollTop = element.scrollHeight; return true; })()`)
-    await sleep(200)
+    await waitForFrames(evaluate, 2)
   }
-  await sleep(350)
+  await waitForFrames(evaluate, 3)
   await screenshot('01-data-drawer.png')
   if (!(await closeDrawer())) throw new Error('没有找到抽屉关闭按钮')
 
@@ -470,7 +486,7 @@ async function main() {
       return true;
     })()`)
     if (!toggledKanban) throw new Error('没有找到看板切换按钮 v8-view-kanban')
-    await sleep(200)
+    await waitForDom(evaluate, `document.querySelectorAll('.dbt-v8-kanban-col').length === 4`, { timeoutMs: 3000, intervalMs: 50, label: '4 kanban columns' }).catch(() => {})
     const kanbanInfo = await evaluate(`({
       cols: document.querySelectorAll('.dbt-v8-kanban-col').length,
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
@@ -479,7 +495,7 @@ async function main() {
       throw new Error(`四列看板检查失败：${JSON.stringify(kanbanInfo)}`)
     }
     await evaluate(`document.querySelector('[data-testid="v8-view-list"]')?.click()`)
-    await sleep(150)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-card-OPP-1101"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'list view OPP-1101' }).catch(() => {})
 
     // V8.2: open OPP-1101 deal drawer -> evidence drawer -> original preview
     const openedDeal = await evaluate(`(() => {
@@ -489,7 +505,7 @@ async function main() {
       return true;
     })()`)
     if (!openedDeal) throw new Error('没有找到 OPP-1101 商机卡片')
-    await sleep(250)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-deal-drawer' }).catch(() => {})
     const drawerReady = await evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)
     if (!drawerReady) throw new Error('点击 OPP-1101 后未打开 v8-deal-drawer')
     const openedEvidence = await evaluate(`(() => {
@@ -500,11 +516,7 @@ async function main() {
     })()`)
     if (!openedEvidence) throw new Error('OPP-1101 抽屉缺少 v8-open-evidence-btn')
     // V9 single-layer DealBriefDrawer inline Level-2 original view (zero stacked double drawer)
-    for (let i = 0; i < 30; i += 1) {
-      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]') && !document.querySelector('.dbt-workbench-dock'))`)
-      if (ready) break
-      await sleep(150)
-    }
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]') && !document.querySelector('.dbt-workbench-dock'))`, { timeoutMs: 4500, intervalMs: 100, label: 'v8-drawer-original-view' }).catch(() => {})
     const inlineOrigAudit = await evaluate(`(() => {
       const orig = document.querySelector('[data-testid="v8-drawer-original-view"]');
       const drawer = document.querySelector('[data-testid="v8-deal-drawer"]');
@@ -521,7 +533,7 @@ async function main() {
     if (!inlineOrigAudit.ok) {
       throw new Error(`单层抽屉内嵌原文视图异常或回退为双层叠抽屉：${JSON.stringify(inlineOrigAudit)}`)
     }
-    await sleep(350)
+    await waitForFrames(evaluate, 3)
     await screenshot('01-risk-evidence.png')
 
     // Select the 2026-12-12-江北机场-标前沟通.md evidence tab (or confirm already active) and verify real original excerpt
@@ -540,7 +552,7 @@ async function main() {
     if (!originalText.includes('评标结果预计下周出')) {
       throw new Error(`原文预览没有显示真实原文：\n${tail(originalText, 15)}`)
     }
-    await sleep(350)
+    await waitForFrames(evaluate, 3)
     await screenshot('03-evidence-original.png')
     const returnedToBrief = await evaluate(`(() => {
       const btn = document.querySelector('[data-testid="v8-drawer-back-brief"]');
@@ -549,7 +561,7 @@ async function main() {
       return true;
     })()`)
     if (!returnedToBrief) throw new Error('单层抽屉原文视图缺少 v8-drawer-back-brief 返回按钮')
-    await sleep(200)
+    await waitForDom(evaluate, `!document.querySelector('[data-testid="v8-drawer-original-view"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'original view closed' }).catch(() => {})
     if (await evaluate(`Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]'))`)) {
       throw new Error('点击 v8-drawer-back-brief 后未返回单子详情')
     }
@@ -562,7 +574,7 @@ async function main() {
       return true;
     })()`)
     if (!openedSandbox) throw new Error('OPP-1101 抽屉缺少 v8-toggle-sandbox-btn')
-    await sleep(250)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="quote-sandbox"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quote-sandbox' }).catch(() => {})
     const l2Controls = await evaluate(`({
       sandbox: Boolean(document.querySelector('[data-testid="quote-sandbox"]')),
       workflowBtn: Boolean(document.querySelector('[data-testid="v8-run-v7-workflow-btn"]')),
@@ -578,7 +590,7 @@ async function main() {
       return true;
     })()`)
     if (!closedDeal1) throw new Error('OPP-1101 抽屉缺少 v8-deal-drawer-close 关闭按钮')
-    await sleep(200)
+    await waitForDom(evaluate, `!document.querySelector('[data-testid="v8-deal-drawer"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-deal-drawer unmounted' }).catch(() => {})
     if (await evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)) {
       throw new Error('点击 v8-deal-drawer-close 后 OPP-1101 抽屉未卸载')
     }
@@ -600,20 +612,12 @@ async function main() {
       return true;
     })()`)
     if (!openedDock) throw new Error('没有找到左下角规程工作室入口')
-    for (let i = 0; i < 30; i += 1) {
-      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="studio-mode-topbar"]'))`)
-      if (ready) break
-      await sleep(150)
-    }
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-mode-topbar"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'studio-mode-topbar' }).catch(() => {})
     const studioEntered = await evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]') && document.querySelector('[data-testid="studio-mode-topbar"]'))`)
     if (!studioEntered) throw new Error('进入后台工作室后未显示隔离深色顶栏')
 
     await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
-    for (let i = 0; i < 30; i += 1) {
-      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`)
-      if (ready) break
-      await sleep(150)
-    }
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'archetype-hub-view' }).catch(() => {})
     const pickedMfg = await evaluate(`(() => {
       const card = document.querySelector('[data-testid="archetype-card-milestone-mfg"]');
       if (!card) return false;
@@ -621,7 +625,7 @@ async function main() {
       return true;
     })()`)
     if (!pickedMfg) throw new Error('后台工作室缺少 05-milestone-mfg 卡片')
-    await sleep(200)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-step-card-moq-tooling-audit"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'moq-tooling-audit step card' }).catch(() => {})
     const clickedStep = await evaluate(`(() => {
       const step = document.querySelector('[data-testid="studio-step-card-moq-tooling-audit"]');
       if (!step) return false;
@@ -629,16 +633,12 @@ async function main() {
       return true;
     })()`)
     if (!clickedStep) throw new Error('后台工作室 05 缺少可点击岗位卡片 moq-tooling-audit')
-    await sleep(150)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-step-inspector"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'studio-step-inspector' }).catch(() => {})
     const inspectorOpen = await evaluate(`Boolean(document.querySelector('[data-testid="studio-step-inspector"]'))`)
     if (!inspectorOpen) throw new Error('点击岗位卡后未展开关卡详情检视器')
 
     await evaluate(`document.querySelector('[data-testid="studio-subtab-customize"]')?.click()`)
-    for (let i = 0; i < 20; i += 1) {
-      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="studio-save-btn"]'))`)
-      if (ready) break
-      await sleep(150)
-    }
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-save-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'studio-save-btn' }).catch(() => {})
     const adjusted = await evaluate(`(() => {
       const input = document.querySelector('[data-testid="arch-input-milestone-mfg-floorMarginBps"]');
       if (!input) return false;
@@ -650,26 +650,10 @@ async function main() {
       return true;
     })()`)
     if (!adjusted) throw new Error('未找到 05 毛利率底线输入框')
-    let saveReady = false
-    for (let i = 0; i < 60; i += 1) {
-      saveReady = await evaluate(`(() => {
-        const b = document.querySelector('[data-testid="studio-save-btn"]');
-        return Boolean(b && !b.disabled);
-      })()`)
-      if (saveReady) break
-      await sleep(150)
-    }
+    const saveReady = await waitForDom(evaluate, `(() => { const b = document.querySelector('[data-testid="studio-save-btn"]'); return Boolean(b && !b.disabled); })()`, { timeoutMs: 9000, intervalMs: 100, label: 'studio save enabled' }).then(() => true).catch(() => false)
     if (!saveReady) throw new Error('改阈值后保存按钮仍为禁用（draft 未生效）')
     await evaluate(`document.querySelector('[data-testid="studio-save-btn"]')?.click()`)
-    let savedOk = false
-    for (let i = 0; i < 40; i += 1) {
-      savedOk = await evaluate(`(() => {
-        const b = document.querySelector('[data-testid="studio-persist-banner"]');
-        return Boolean(b && b.className.includes('ok'));
-      })()`)
-      if (savedOk) break
-      await sleep(150)
-    }
+    const savedOk = await waitForDom(evaluate, `(() => { const b = document.querySelector('[data-testid="studio-persist-banner"]'); return Boolean(b && b.className.includes('ok')); })()`, { timeoutMs: 6000, intervalMs: 100, label: 'studio saved banner' }).then(() => true).catch(() => false)
     if (!savedOk) throw new Error('后台工作室点击保存未成功生效')
 
     // Confirm real snapshot reflects saved override
@@ -683,22 +667,14 @@ async function main() {
 
     // Reset back to factory default and verify clean restoration
     await evaluate(`document.querySelector('[data-testid="studio-reset-btn"]')?.click()`)
-    let resetOk = false
-    for (let i = 0; i < 40; i += 1) {
-      resetOk = await evaluate(`(() => {
-        const b = document.querySelector('[data-testid="studio-persist-banner"]');
-        return Boolean(b && b.className.includes('ok') && (b.textContent || '').includes('默认'));
-      })()`)
-      if (resetOk) break
-      await sleep(150)
-    }
+    const resetOk = await waitForDom(evaluate, `(() => { const b = document.querySelector('[data-testid="studio-persist-banner"]'); return Boolean(b && b.className.includes('ok') && (b.textContent || '').includes('默认')); })()`, { timeoutMs: 6000, intervalMs: 100, label: 'studio reset banner' }).then(() => true).catch(() => false)
     if (!resetOk) throw new Error('后台工作室点击恢复出厂默认未成功')
 
     // Also verify 01-fixed-delivery floorMarginBps=1500 (< targetMarginBps 1800) save live-propagates to L0 dealBoard & UI, then reset cleanly
     await evaluate(`document.querySelector('[data-testid="archetype-card-fixed-delivery"]')?.click()`)
-    await sleep(200)
+    await waitForFrames(evaluate, 2)
     await evaluate(`document.querySelector('[data-testid="studio-subtab-customize"]')?.click()`)
-    await sleep(200)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="arch-input-fixed-delivery-floorMarginBps"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'fixed-delivery floor input' }).catch(() => {})
     const adjFixed = await evaluate(`(() => {
       const input = document.querySelector('[data-testid="arch-input-fixed-delivery-floorMarginBps"]');
       if (!input) return false;
@@ -710,18 +686,9 @@ async function main() {
       return true;
     })()`)
     if (!adjFixed) throw new Error('未找到 01-fixed-delivery 毛利率底线输入框')
-    for (let i = 0; i < 60; i += 1) {
-      const ready = await evaluate(`Boolean(document.querySelector('[data-testid="studio-save-btn"]') && !document.querySelector('[data-testid="studio-save-btn"]').disabled)`)
-      if (ready) break
-      await sleep(150)
-    }
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-save-btn"]') && !document.querySelector('[data-testid="studio-save-btn"]').disabled)`, { timeoutMs: 9000, intervalMs: 100, label: 'fixed save enabled' }).catch(() => {})
     await evaluate(`document.querySelector('[data-testid="studio-save-btn"]')?.click()`)
-    let fixedSaved = false
-    for (let i = 0; i < 40; i += 1) {
-      fixedSaved = await evaluate(`Boolean(document.querySelector('[data-testid="studio-persist-banner"]')?.className.includes('ok'))`)
-      if (fixedSaved) break
-      await sleep(150)
-    }
+    const fixedSaved = await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-persist-banner"]')?.className.includes('ok'))`, { timeoutMs: 6000, intervalMs: 100, label: 'fixed save banner' }).then(() => true).catch(() => false)
     if (!fixedSaved) throw new Error('01-fixed-delivery 阈值保存未成功')
     const livePropagated = await evaluate(`(async () => {
       const r = await fetch('/deals-butler/snapshot');
@@ -736,16 +703,18 @@ async function main() {
         ?? [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(眼前生意|Deals)$/.test((b.textContent || '').trim()));
       btn?.click();
     })()`)
-    await sleep(350)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-card-OPP-1101"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'return to OPP-1101 card' }).catch(() => {})
     await evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
-    await sleep(250)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-toggle-sandbox-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-toggle-sandbox-btn' }).catch(() => {})
     await evaluate(`document.querySelector('[data-testid="v8-toggle-sandbox-btn"]')?.click()`)
     let liveFloorText = ''
-    for (let i = 0; i < 40; i += 1) {
-      liveFloorText = await evaluate(`document.querySelector('[data-testid="margin-ruler"]')?.textContent || document.querySelector('[data-testid="quote-sandbox"]')?.textContent || ''`)
-      if (liveFloorText.includes('15.00%') || liveFloorText.includes('15.0%') || liveFloorText.includes('15%')) break
-      await sleep(150)
-    }
+    await waitFor(
+      async () => {
+        liveFloorText = await evaluate(`document.querySelector('[data-testid="margin-ruler"]')?.textContent || document.querySelector('[data-testid="quote-sandbox"]')?.textContent || ''`)
+        return liveFloorText.includes('15.00%') || liveFloorText.includes('15.0%') || liveFloorText.includes('15%')
+      },
+      { timeoutMs: 6000, intervalMs: 100, label: 'live floor 15%' },
+    ).catch(() => {})
     if (!liveFloorText.includes('15.00%') && !liveFloorText.includes('15.0%') && !liveFloorText.includes('15%')) {
       throw new Error(`01-fixed-delivery 保存后前台 UI 未实时刷新至 15.00% 底线：${liveFloorText.slice(0, 200)}`)
     }
@@ -756,35 +725,18 @@ async function main() {
       return true;
     })()`)
     if (!closedDeal2) throw new Error('OPP-1101 复核后缺少 v8-deal-drawer-close 按钮')
-    await sleep(150)
+    await waitForDom(evaluate, `!document.querySelector('[data-testid="v8-deal-drawer"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'deal drawer closed 2' }).catch(() => {})
     // Re-enter Studio and reset 01-fixed-delivery back to factory default cleanly
     await evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] button')?.click()`)
-    for (let i = 0; i < 30; i += 1) {
-      if (await evaluate(`Boolean(document.querySelector('[data-testid="config-hub-tab-rules"]'))`)) break
-      await sleep(150)
-    }
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="config-hub-tab-rules"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'config-hub-tab-rules' }).catch(() => {})
     await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
-    for (let i = 0; i < 30; i += 1) {
-      if (await evaluate(`Boolean(document.querySelector('[data-testid="archetype-card-fixed-delivery"]'))`)) break
-      await sleep(150)
-    }
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="archetype-card-fixed-delivery"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'fixed-delivery card' }).catch(() => {})
     await evaluate(`document.querySelector('[data-testid="archetype-card-fixed-delivery"]')?.click()`)
-    await sleep(200)
+    await waitForFrames(evaluate, 2)
     await evaluate(`document.querySelector('[data-testid="studio-subtab-customize"]')?.click()`)
-    for (let i = 0; i < 30; i += 1) {
-      if (await evaluate(`Boolean(document.querySelector('[data-testid="studio-reset-btn"]'))`)) break
-      await sleep(150)
-    }
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-reset-btn"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'studio-reset-btn' }).catch(() => {})
     await evaluate(`document.querySelector('[data-testid="studio-reset-btn"]')?.click()`)
-    let fixedReset = false
-    for (let i = 0; i < 40; i += 1) {
-      fixedReset = await evaluate(`(() => {
-        const b = document.querySelector('[data-testid="studio-persist-banner"]');
-        return Boolean(b && b.className.includes('ok') && /default|默认/i.test(b.textContent || ''));
-      })()`)
-      if (fixedReset) break
-      await sleep(150)
-    }
+    const fixedReset = await waitForDom(evaluate, `(() => { const b = document.querySelector('[data-testid="studio-persist-banner"]'); return Boolean(b && b.className.includes('ok') && /default|默认/i.test(b.textContent || '')); })()`, { timeoutMs: 6000, intervalMs: 100, label: 'fixed reset banner' }).then(() => true).catch(() => false)
     if (!fixedReset) throw new Error('01-fixed-delivery 恢复出厂默认未成功')
 
     const studioOverflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
@@ -797,13 +749,13 @@ async function main() {
         ?? [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(眼前生意|Deals)$/.test((b.textContent || '').trim()));
       btn?.click();
     })()`)
-    await sleep(250)
+    await waitForDom(evaluate, `!document.querySelector('[data-testid="studio-mode-topbar"]')`, { timeoutMs: 4000, intervalMs: 100, label: 'studio exited' }).catch(() => {})
     const exitedClean = await evaluate(`!document.querySelector('[data-testid="studio-mode-topbar"]')`)
     if (!exitedClean) throw new Error('点击返回日常审单后未退出后台工作室')
 
     // 390px narrow mobile check
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-    await sleep(250)
+    await waitForFrames(evaluate, 3)
     const narrowOverflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
     if (narrowOverflow) throw new Error('前台 390px 窄屏出现横向溢出')
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })

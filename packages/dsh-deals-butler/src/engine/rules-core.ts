@@ -52,27 +52,46 @@ export const RULE_LIMITS = Object.freeze({
   'quote.minHistoricalSamples': { min: 1, max: 100000 },
 })
 
-function isPlainObject(value: unknown): value is Record<string, any> {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function cloneDefaultRules() {
+interface MutableRules {
+  stageProbabilitiesBps: Record<string, number>
+  highConfidenceMinBps: number
+  risk: {
+    stagnationDays: number
+    signalWindowDays: number
+    promiseBubbleDays: number
+    pipelineIncreaseBps: number
+    healthRiskMinRisks: number
+  }
+  quote: {
+    floorMarginBps: number
+    targetMarginBps: number
+    maxStandardWarrantyYears: number
+    minAdvanceRatioBps: number
+    fundingDaysAlert: number
+    historyDeviationThresholdBps: number
+    minHistoricalSamples: number
+  }
+}
+
+const RULE_LIMIT_MAP: Readonly<Record<string, { readonly min: number; readonly max: number }>> = RULE_LIMITS
+
+function cloneDefaultRules(): MutableRules {
   return {
-    stageProbabilitiesBps: { ...DEFAULT_RULES.stageProbabilitiesBps } as Record<string, number>,
+    stageProbabilitiesBps: { ...DEFAULT_RULES.stageProbabilitiesBps },
     highConfidenceMinBps: DEFAULT_RULES.highConfidenceMinBps,
     risk: { ...DEFAULT_RULES.risk },
     quote: { ...DEFAULT_RULES.quote },
   }
 }
 
-function applyOverrides(base: any, patch: any, path: string, warnings: string[]): void {
+function applyOverrides(base: Record<string, unknown>, patch: Record<string, unknown>, path: string, warnings: string[]): void {
   if (path === 'stageProbabilitiesBps') {
-    if (!isPlainObject(patch)) {
-      warnings.push('规则.json 的 stageProbabilitiesBps 必须是对象，已忽略')
-      return
-    }
     for (const [stage, bps] of Object.entries(patch)) {
-      if (!Number.isSafeInteger(bps) || (bps as number) < 0 || (bps as number) > 10000) {
+      if (typeof bps !== 'number' || !Number.isSafeInteger(bps) || bps < 0 || bps > 10000) {
         warnings.push(`规则.json 的阶段概率 ${stage} 必须是 0–10000 的整数基点，已忽略`)
         continue
       }
@@ -96,8 +115,8 @@ function applyOverrides(base: any, patch: any, path: string, warnings: string[])
       continue
     }
     if (typeof current === 'number') {
-      const limits = (RULE_LIMITS as any)[childPath] ?? { min: 0, max: Number.MAX_SAFE_INTEGER }
-      if (!Number.isSafeInteger(value) || (value as number) < limits.min || (value as number) > limits.max) {
+      const limits = RULE_LIMIT_MAP[childPath] ?? { min: 0, max: Number.MAX_SAFE_INTEGER }
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < limits.min || value > limits.max) {
         warnings.push(`规则.json 的 ${childPath} 必须是 ${limits.min}–${limits.max} 的整数，已忽略`)
         continue
       }
@@ -119,7 +138,16 @@ export function mergeRules(overrides: unknown) {
     if (overrides !== undefined) warnings.push('规则.json 顶层必须是对象，已使用默认规则')
     return { rules, warnings }
   }
-  applyOverrides(rules, overrides, '', warnings)
+  const mutable: Record<string, unknown> = {
+    stageProbabilitiesBps: rules.stageProbabilitiesBps,
+    highConfidenceMinBps: rules.highConfidenceMinBps,
+    risk: rules.risk,
+    quote: rules.quote,
+  }
+  applyOverrides(mutable, overrides, '', warnings)
+  if (typeof mutable.highConfidenceMinBps === 'number') {
+    rules.highConfidenceMinBps = mutable.highConfidenceMinBps
+  }
   if (rules.quote.targetMarginBps < rules.quote.floorMarginBps) {
     warnings.push('规则.json 的目标毛利率低于底线毛利率，两个口径都保留，请复核')
   }
@@ -137,17 +165,17 @@ export function buildIncrementalRulesExport(
     highConfidenceMinBps?: number
     quote?: { floorMarginBps?: number; targetMarginBps?: number }
   },
-): Record<string, any> {
-  const base: Record<string, any> = isPlainObject(existingOverrides)
-    ? JSON.parse(JSON.stringify(existingOverrides))
+): Record<string, unknown> {
+  const base: Record<string, unknown> = isPlainObject(existingOverrides)
+    ? JSON.parse(JSON.stringify(existingOverrides)) as Record<string, unknown>
     : {}
 
-  const out: Record<string, any> = {}
+  const out: Record<string, unknown> = {}
   if (isPlainObject(base.stageProbabilitiesBps) && Object.keys(base.stageProbabilitiesBps).length > 0) {
     const cleanStages: Record<string, number> = {}
     for (const [stage, bps] of Object.entries(base.stageProbabilitiesBps)) {
-      if (Number.isSafeInteger(bps) && (bps as number) >= 0 && (bps as number) <= 10000) {
-        cleanStages[stage] = bps as number
+      if (typeof bps === 'number' && Number.isSafeInteger(bps) && bps >= 0 && bps <= 10000) {
+        cleanStages[stage] = bps
       }
     }
     if (Object.keys(cleanStages).length > 0) out.stageProbabilitiesBps = cleanStages
@@ -167,9 +195,9 @@ export function buildIncrementalRulesExport(
   if (isPlainObject(base.risk)) {
     const cleanRisk: Record<string, number> = {}
     for (const [key, val] of Object.entries(base.risk)) {
-      const limits = (RULE_LIMITS as any)[`risk.${key}`]
-      if (limits && Number.isSafeInteger(val) && (val as number) >= limits.min && (val as number) <= limits.max) {
-        cleanRisk[key] = val as number
+      const limits = RULE_LIMIT_MAP[`risk.${key}`]
+      if (limits && typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max) {
+        cleanRisk[key] = val
       }
     }
     if (Object.keys(cleanRisk).length > 0) out.risk = cleanRisk
@@ -178,9 +206,9 @@ export function buildIncrementalRulesExport(
   const nextQuote: Record<string, number> = {}
   if (isPlainObject(base.quote)) {
     for (const [key, val] of Object.entries(base.quote)) {
-      const limits = (RULE_LIMITS as any)[`quote.${key}`]
-      if (limits && Number.isSafeInteger(val) && (val as number) >= limits.min && (val as number) <= limits.max) {
-        nextQuote[key] = val as number
+      const limits = RULE_LIMIT_MAP[`quote.${key}`]
+      if (limits && typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max) {
+        nextQuote[key] = val
       }
     }
   }

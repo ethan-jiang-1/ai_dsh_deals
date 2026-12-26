@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -63,13 +64,16 @@ export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridInt
     const raw = await readFile(realFile, 'utf8')
     const parsed = parseMappingJson(raw)
     if (!parsed.ok) return fail(`数据源映射配置无效：${parsed.reason}`)
-    const obj = JSON.parse(raw) as Record<string, any>
+    const obj = JSON.parse(raw) as Record<string, unknown>
     const aliases: EntityAliasEntry[] = Array.isArray(obj.aliases)
       ? obj.aliases
-        .filter((a: any) => a && typeof a === 'object' && typeof a.alias === 'string' && typeof a.entityId === 'string' && typeof a.confirmed === 'boolean')
-        .map((a: any) => ({ alias: a.alias.trim(), entityId: a.entityId.trim(), confirmed: a.confirmed }))
+        .filter((a): a is Record<string, unknown> => Boolean(a) && typeof a === 'object' && !Array.isArray(a))
+        .filter((a) => typeof a.alias === 'string' && typeof a.entityId === 'string' && typeof a.confirmed === 'boolean')
+        .map((a) => ({ alias: String(a.alias).trim(), entityId: String(a.entityId).trim(), confirmed: Boolean(a.confirmed) }))
       : []
-    const rawCaps = obj.l1Caps && typeof obj.l1Caps === 'object' && !Array.isArray(obj.l1Caps) ? obj.l1Caps : null
+    const rawCaps = obj.l1Caps && typeof obj.l1Caps === 'object' && !Array.isArray(obj.l1Caps)
+      ? obj.l1Caps as Record<string, unknown>
+      : null
     const l1Caps = rawCaps
       ? {
           ...(typeof rawCaps.maxDays === 'number' ? { maxDays: rawCaps.maxDays } : {}),
@@ -83,15 +87,81 @@ export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridInt
   }
 }
 
-function emptyTable(name: string, file: string, status: string, reason: string, extra: any = {}): any {
+export interface TableRowRecord {
+  readonly rowNumber: number
+  readonly raw: Record<string, string>
+  readonly fields: Record<string, string>
+}
+
+export interface TableSourceEntry {
+  readonly file: string
+  readonly kind: string
+  readonly format?: string
+  readonly sheet?: string
+  readonly warnings?: readonly string[]
+  readonly rows?: number
+  readonly bytes?: number
+  readonly sha256?: string
+  readonly modifiedAt?: string
+  readonly reason?: string
+  readonly origin?: string
+  readonly sourceType?: string
+}
+
+export interface LoadedTable {
+  readonly name: string
+  readonly file: string
+  readonly status: 'read' | 'missing' | 'error'
+  readonly reason?: string
+  readonly rows: TableRowRecord[]
+  readonly headers: string[]
+  readonly bytes?: number
+  readonly sha256?: string
+  readonly modifiedAt?: string
+  readonly format?: string
+  readonly sheet?: string
+  readonly columnLetters?: string[]
+  readonly warnings?: string[]
+  readonly mappingApplied?: boolean
+  readonly mappingFile?: string
+  readonly mappingColumns?: Record<string, string | null>
+  readonly unusedSources?: TableSourceEntry[]
+}
+
+export interface LoadedContext {
+  readonly rootDir: string
+  readonly tables: Record<string, LoadedTable>
+  readonly rules: Awaited<ReturnType<typeof loadRules>>['rules']
+  readonly rulesInfo: {
+    readonly warnings: string[]
+    readonly source: Awaited<ReturnType<typeof loadRules>>['source']
+  }
+  readonly sources: {
+    readonly read: TableSourceEntry[]
+    readonly skipped: TableSourceEntry[]
+  }
+}
+
+type FileInfoResult =
+  | { readonly exists: false; readonly error?: string; readonly info?: undefined }
+  | { readonly exists: true; readonly info: Stats; readonly error?: undefined }
+  | { readonly exists: true; readonly error: string; readonly info?: undefined }
+
+function emptyTable(
+  name: string,
+  file: string,
+  status: 'missing' | 'error',
+  reason: string,
+  extra: Partial<Pick<LoadedTable, 'format' | 'sheet' | 'unusedSources'>> = {},
+): LoadedTable {
   return { name, file, status, reason, rows: [], headers: [], ...extra }
 }
 
-async function fileInfo(rootDir: string, file: string): Promise<any> {
+async function fileInfo(rootDir: string, file: string): Promise<FileInfoResult> {
   try {
     await lstat(join(rootDir, file))
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { exists: false }
+    if (error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT') return { exists: false }
     return { exists: false, error: `无法读取文件信息：${error instanceof Error ? error.message : String(error)}` }
   }
   try {
@@ -107,12 +177,10 @@ async function fileInfo(rootDir: string, file: string): Promise<any> {
  * compatibility entry; an existing .xlsx never falls back silently to CSV.
  * Missing files and invalid headers are results, not exceptions: the caller
  * should be able to say "this file was skipped and why".
- *
- * @param {string} rootDir
- * @param {string} name
  */
-export async function loadTable(rootDir: string, name: string): Promise<any> {
-  const spec = (TABLE_SPECS as any)[name]
+export async function loadTable(rootDir: string, name: string): Promise<LoadedTable> {
+  const specMap = TABLE_SPECS as Record<string, (typeof TABLE_SPECS)[keyof typeof TABLE_SPECS]>
+  const spec = Object.hasOwn(specMap, name) ? specMap[name] : undefined
   if (spec === undefined) throw new Error(`未知的数据表：${name}`)
   const csvFile = spec.file
   const xlsxFile = xlsxFileOf(spec)
@@ -122,16 +190,16 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
   const csvInfo = await fileInfo(rootDir, csvFile)
   if (csvInfo.error !== undefined && !xlsxInfo.exists) return emptyTable(name, csvFile, 'error', csvInfo.error)
 
-  let chosen
-  let unusedSources: any[] = []
-  if (xlsxInfo.exists) {
+  let chosen: { file: string; info: Stats; format: 'xlsx' | 'csv' }
+  let unusedSources: TableSourceEntry[] = []
+  if (xlsxInfo.exists && xlsxInfo.info !== undefined) {
     chosen = { file: xlsxFile, info: xlsxInfo.info, format: 'xlsx' }
     if (csvInfo.exists) {
       unusedSources = [{ file: csvFile, kind: 'table', reason: '同名 .xlsx 已存在，CSV 未使用（兼容入口）' }]
     } else if (csvInfo.error !== undefined) {
       unusedSources = [{ file: csvFile, kind: 'table', reason: csvInfo.error }]
     }
-  } else if (csvInfo.exists) {
+  } else if (csvInfo.exists && csvInfo.info !== undefined) {
     chosen = { file: csvFile, info: csvInfo.info, format: 'csv' }
   } else {
     return emptyTable(name, csvFile, 'missing', '文件不存在（也没有同名 .xlsx）')
@@ -172,7 +240,13 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
       .filter((col): col is string => typeof col === 'string' && col !== '')
     : []
 
-  let parsed
+  let parsed: {
+    sheet?: string
+    headers: string[]
+    records: { rowNumber: number; values: string[] }[]
+    columnLetters?: string[]
+    warnings?: string[]
+  }
   if (chosen.format === 'xlsx') {
     try {
       const xlsx = readXlsxTable(buffer, {
@@ -208,7 +282,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
   // its duplicate check). Mirror that here: duplicate EXTRA headers must not
   // reject the table, while duplicate contract or mapped source columns still do.
   const relevantHeaders = new Set<string>([...(Object.values(spec.fields) as string[]), ...extraMappedCols])
-  const duplicateHeaders = parsed.headers.filter((header: any, index: any, all: any) => all.indexOf(header) !== index && relevantHeaders.has(header))
+  const duplicateHeaders = parsed.headers.filter((header, index, all) => all.indexOf(header) !== index && relevantHeaders.has(header))
   if (duplicateHeaders.length > 0) {
     return emptyTable(name, chosen.file, 'error', `表头重复：${[...new Set(duplicateHeaders)].join('、')}`, extra)
   }
@@ -253,7 +327,7 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     }
   }
 
-  const rows: any[] = []
+  const rows: TableRowRecord[] = []
   for (const record of parsed.records) {
     const rawFields = createNullProtoDict<string>()
     for (let index = 0; index < parsed.headers.length; index += 1) {
@@ -305,15 +379,15 @@ export async function loadTable(rootDir: string, name: string): Promise<any> {
     } : {}),
     ...(chosen.format === 'xlsx' ? {
       format: 'xlsx',
-      sheet: (parsed as any).sheet ?? sheetName,
-      columnLetters: (parsed as any).columnLetters,
-      warnings: (parsed as any).warnings,
+      sheet: parsed.sheet ?? sheetName,
+      columnLetters: parsed.columnLetters,
+      warnings: parsed.warnings,
     } : {}),
     ...(unusedSources.length > 0 ? { unusedSources } : {}),
   }
 }
 
-function sourceOfTable(table: any): any {
+function sourceOfTable(table: LoadedTable): TableSourceEntry {
   const base = {
     file: table.file,
     kind: 'table',
@@ -335,17 +409,14 @@ function sourceOfTable(table: any): any {
 
 /**
  * Load a set of tables plus the optional rule file.
- *
- * @param {string} rootDir
- * @param {string[]} tableNames
  */
-export async function loadContext(rootDir: string, tableNames: readonly string[]): Promise<any> {
+export async function loadContext(rootDir: string, tableNames: readonly string[]): Promise<LoadedContext> {
   for (const name of tableNames) {
     if (!TABLE_NAMES.includes(name)) throw new Error(`未知的数据表：${name}`)
   }
-  const tables = createNullProtoDict<any>()
-  const read: any[] = []
-  const skipped = []
+  const tables = createNullProtoDict<LoadedTable>()
+  const read: TableSourceEntry[] = []
+  const skipped: TableSourceEntry[] = []
   for (const name of tableNames) {
     const table = await loadTable(rootDir, name)
     tables[name] = table
@@ -354,7 +425,7 @@ export async function loadContext(rootDir: string, tableNames: readonly string[]
     for (const unused of table.unusedSources ?? []) skipped.push(unused)
   }
 
-  const rulesResult: any = await loadRules(rootDir)
+  const rulesResult = await loadRules(rootDir)
   if (rulesResult.source.status === 'read') {
     read.push({
       file: rulesResult.source.file,
@@ -386,9 +457,10 @@ export async function loadContext(rootDir: string, tableNames: readonly string[]
 /**
  * Append source entries from another reader (for example a snapshot) to a
  * context's source summary without mutating the original arrays.
- * @param {{ read: unknown[], skipped: unknown[] }} sources
- * @param {unknown} entry
  */
-export function addReadSource(sources: any, entry: any): any {
+export function addReadSource(
+  sources: { readonly read: readonly TableSourceEntry[]; readonly skipped: readonly TableSourceEntry[] },
+  entry: TableSourceEntry,
+): { read: TableSourceEntry[]; skipped: TableSourceEntry[] } {
   return { read: [...sources.read, entry], skipped: [...sources.skipped] }
 }

@@ -121,7 +121,7 @@ test('valid document evidence adds bytes and sha256 to the source list', async (
     const source = result.sources.read.find((item) => item.file === '原始资料/valid.md')
     assert.ok(source, 'the valid evidence source should be listed')
     assert.equal(typeof source.bytes, 'number')
-    assert.match(source.sha256, /^[0-9a-f]{64}$/)
+    assert.match(source.sha256 ?? '', /^[0-9a-f]{64}$/)
     assert.ok(result.evidenceChecks.some((item: any) => item.file === '原始资料/valid.md' && item.failed === 0))
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -146,7 +146,7 @@ test('symlinked table files and evidence sources are rejected instead of escapin
 
     const table = await loadTable(data, 'targets')
     assert.equal(table.status, 'error')
-    assert.match(table.reason, /符号链接/)
+    assert.match(table.reason ?? '', /符号链接/)
 
     const health = await runHealth(data, { asOf: AS_OF })
     const competitor = health.opportunities[0].risks.find((risk) => risk.id === 'competitor')
@@ -184,7 +184,7 @@ test('overview and quote outputs carry rulesSource/rulesWarnings and render them
     const health = await runHealth(data, { asOf: AS_OF })
     const quotes = await runQuotes(data, { asOf: AS_OF })
     for (const result of [overview, health, quotes]) {
-      assert.equal(result.rulesSource.status, 'read')
+      assert.equal(result.rulesSource?.status, 'read')
       assert.ok(result.rulesWarnings.some((warning: any) => warning.includes('risk.stagnationDays')))
       assert.ok(result.rulesWarnings.some((warning: any) => warning.includes('unknownKey')))
     }
@@ -254,8 +254,8 @@ test('quote bounds isolate a bad row and a no-finite-solution quote still render
 test('floor and target prices are the lowest integer cents that meet their margins', async () => {
   const result = await runQuotes(DEMO, { asOf: AS_OF })
   const quote = result.quotes[0]
-  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents }).grossMarginBps! >= quote.floorMarginBps)
+  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents! }).grossMarginBps! >= quote.floorMarginBps)
   assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.floorPriceCents! - 1 }).grossMarginBps! < quote.floorMarginBps)
-  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.targetPriceCents }).grossMarginBps! >= quote.targetMarginBps)
+  assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.targetPriceCents! }).grossMarginBps! >= quote.targetMarginBps)
   assert.ok(computeQuoteCosts({ ...quote.inputs, quoteAmountCents: quote.targetPriceCents! - 1 }).grossMarginBps! < quote.targetMarginBps)
 })

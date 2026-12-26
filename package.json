@@ -43,7 +43,7 @@
     "probe:behavior-eval:compare": "pnpm build && node probes/behavior-eval/compare-cli.ts --self-check",
     "probe:behavior-eval:live": "pnpm build && node probes/behavior-eval/live-runner.ts",
     "check": "pnpm typecheck && pnpm test && pnpm verify && pnpm gate:negative",
-    "check:runtime": "pnpm probe:dsh-contract && pnpm probe:harness && pnpm probe:page && pnpm probe:page:states && pnpm probe:v2 && pnpm probe:overlay && pnpm probe:schedule && pnpm probe:ledger-refresh",
+    "check:runtime": "pnpm build && node probes/dsh/dsh-contract-smoke.ts && node probes/dsh/harness-smoke.ts && node probes/browser/page-smoke.ts && node probes/browser/page-states.ts && node probes/browser/v2-page-e2e.ts && node probes/dsh/overlay-dump-smoke.ts && node probes/dsh/schedule-smoke.ts && node probes/browser/ledger-quick-refresh.ts",
     "probe:dist": "pnpm build:dist && node probes/dsh/dist-smoke.ts",
     "check:full": "pnpm check && pnpm check:runtime && pnpm probe:dist",
     "probe:schedule": "pnpm build && node probes/dsh/schedule-smoke.ts",

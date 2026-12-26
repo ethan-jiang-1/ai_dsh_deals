@@ -10,7 +10,7 @@
 - `archetype-hub-view.ts` 与 `config-hub-view.ts` 统一命名「资料与规程」（浅色主题一致顶栏，仅会话跳入时显示返回按钮；Tab 1 突出本机主卡；Tab 2 经 `resolveDisplayRulesSource` 显示生效规则来源；Tab 3 采用百分比 `%` 输入、显性展示分类/参数/条款/流程唯一编码并默认折叠旧 `规则.json` 到 `legacy-rules-details`；Tab 4 采用干净空态 + opt-in「载入接入示例」与默认折叠 `bay-redteam-details`；`shared` 模式下保留只读浏览且禁用保存）；老板默认视图严过 37 词 `WORKFLOW_BOSS_BANNED_JARGON` 与 EN 零中文；桌面端左栏为单锚点导航（独立壳首页顶栏隐藏重复配置按钮；`<= 720px` 提供 `deals-mobile-bottom-nav`）；`deals-session-desk` 挂载自动收起右栏并展示纯 BigInt 利润拆解桥 + 三条达线谈判路径；右栏 `DealsDossierTab` 内置 `本单台账 | 业务资料 (N)` 分段子视图（只读枚举 `生意管家/` 业务文件、绝不暴露 `AGENTS.md`/`README.md`）与底部纯行动栏，常驻官方 slot 严格保持 33 个；`deal-command-ui.ts` 仅在独立壳 `deals` 会话挂 `/deal` 分组弹窗；`action-card-view.ts` 注册零 `zod` `deals_review_action` 确认卡。
 - 只读 UI：不放当前不能兑现的按钮，不放假会话/假 LLM 入口；演示标记由 Host `demo` 事实给出，空目录冷启动不得泄漏演示字样或示例 ID。
 - 未知、缺数据、演示数据、沙盒脏输入（`.stale`）与无有限解（`unsolvable-notice`）必须显式可见；读不到就说读不到，不显示「没有风险」。
-- 展开/折叠、430px 停靠证据工作台、抽屉焦点、`Escape` 归还焦点、顶栏防裁切、标尺防重叠、390px 窄屏无横向溢出必须通过 `probes/browser/v2-page-e2e.ts`。
+- 展开/折叠、430px 停靠证据工作台、弹窗栈焦点与 `Escape`（统一走 `dialog-focus-trap.ts`）、顶栏防裁切、标尺防重叠、390px 窄屏无横向溢出必须通过 `probes/browser/v2-page-e2e.ts`。
 - 数据目录完整路径放「数据与口径」，不占首屏；多报价保留完整列表与可切换沙盒对象；`DealArticle` 第一个 `<button>` 保留为证据入口（兼容 `page-smoke.ts`）。
 - 启动默认页：仅当 `ctx.layout.panelInfo.getSnapshot().activePanelId === null` 时调用 `ctx.layout.selectPanel('deals')`，不抢占用户已打开的面板。
 

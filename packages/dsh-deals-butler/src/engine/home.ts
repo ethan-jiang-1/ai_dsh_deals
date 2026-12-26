@@ -12,36 +12,178 @@ import { compareNullableNumericDesc } from './schema-boundary.ts'
 
 export { EVIDENCE_ID_PATTERN, decorateEvidenceIds, evidenceIdOf }
 
+interface EvidenceNode {
+  kind?: string
+  file?: string
+  excerpt?: string
+  verified?: boolean
+  evidenceId?: string
+  sheet?: string
+  locator?: string
+}
+
+interface HomeRiskLike {
+  readonly id?: string
+  readonly state?: string
+  readonly label?: string
+  readonly evidence?: readonly EvidenceNode[]
+}
+
+interface HomeOpportunityLike {
+  readonly opportunityId: string
+  readonly name?: string
+  readonly customer?: string
+  readonly owner?: string
+  readonly amountCents?: number | null
+  readonly stage?: string
+  readonly expectedCloseDate?: string
+  readonly evidence?: readonly EvidenceNode[]
+  readonly risks?: readonly HomeRiskLike[]
+  readonly health?: {
+    readonly label?: string
+    readonly flaggedCount?: number
+    readonly unknownCount?: number
+  }
+}
+
+interface HomeQuoteLike {
+  readonly quoteId: string
+  readonly opportunityId?: string
+  readonly project?: string
+  readonly customer?: string
+  readonly verdict?: string
+  readonly verdictReason?: string
+  readonly trueMarginBps?: number | null
+  readonly floorMarginBps?: number
+  readonly floorPriceCents?: number | null
+  readonly mustNegotiate?: readonly unknown[]
+  readonly inputs: { readonly quoteAmountCents: number }
+  readonly evidence?: readonly EvidenceNode[]
+  readonly historyDeviation?: {
+    readonly available?: boolean
+    readonly items: readonly { readonly key?: string; readonly flagged?: boolean; readonly direction?: string; readonly deviationBps: number }[]
+    readonly evidence?: readonly EvidenceNode[]
+  }
+}
+
+interface HomeGapDealLike {
+  readonly opportunityId: string
+  readonly name?: string
+  readonly amountCents: number
+  readonly stage?: string
+  readonly probabilityBps?: number | null
+  readonly missingCondition?: string
+  readonly evidence?: readonly EvidenceNode[]
+}
+
+interface HomeCollectionItemLike {
+  readonly overdue?: boolean
+  readonly contractId?: string
+  readonly customer?: string
+  readonly dueDate: string
+  readonly dueCents: number
+  readonly receivedCents: number
+  readonly outstandingCents: number | null
+  readonly overdueDays?: number
+  readonly evidence?: readonly EvidenceNode[]
+}
+
+interface HomeWowChangeLike {
+  readonly field?: string
+  readonly opportunityId: string
+  readonly deltaCents?: number
+  readonly fromCents?: number
+  readonly toCents?: number
+  readonly reason?: string
+}
+
+interface HomeOverviewLike {
+  readonly quarter: string
+  readonly figures?: { readonly gapCents: number | null }
+  readonly weekOverWeek?: { readonly changes?: readonly HomeWowChangeLike[] }
+  readonly gapCoverage?: { readonly deals?: readonly HomeGapDealLike[] }
+  readonly collections?: { readonly items?: readonly HomeCollectionItemLike[] }
+}
+
+interface HomeHealthLike {
+  readonly opportunities?: readonly HomeOpportunityLike[]
+}
+
+interface HomeQuotesLike {
+  readonly quotes?: readonly HomeQuoteLike[]
+}
+
+interface HomeDealBoardLike {
+  readonly deals?: readonly { readonly id: string; readonly evidences?: readonly EvidenceNode[] }[]
+}
+
+interface HomeEffectiveRulesLike {
+  readonly stageProbabilitiesBps?: Record<string, number>
+  readonly quote?: Record<string, number>
+}
+
+interface HomePriorityAlert {
+  readonly id: string
+  readonly severity: 'critical' | 'warning'
+  readonly eyebrow: string
+  readonly title: string
+  readonly summary: string
+  readonly ruleLabel: string
+  readonly linkedBadges: string[]
+  readonly targetQuoteId?: string
+  readonly targetOpportunityId?: string | null
+  readonly evidenceIds: string[]
+  readonly primaryAction:
+    | { readonly kind: 'sandbox'; readonly quoteId: string }
+    | { readonly kind: 'evidence'; readonly evidenceId: string | null; readonly opportunityId?: string }
+}
+
+import type { DealsArchetypeRegistry } from './archetype-registry.ts'
+
+export interface BuildHomeSnapshotOptions {
+  readonly asOf?: string
+  readonly quarter?: string
+  readonly demo?: boolean
+  readonly quoteId?: string
+  readonly archetypeRegistry?: DealsArchetypeRegistry
+}
+
 /**
  * Find the evidence object a home snapshot exposes under an opaque id.
  */
-export function findEvidenceById(snapshot: any, id: any) {
+export function findEvidenceById(snapshot: unknown, id: unknown): EvidenceNode | null {
   if (typeof id !== 'string' || !EVIDENCE_ID_PATTERN.test(id)) return null
-  let found: any = null
-  const seen = new WeakSet()
-  const visit = (value: any) => {
+  let found: EvidenceNode | null = null
+  const seen = new WeakSet<object>()
+  const visit = (value: unknown): void => {
     if (found !== null || value === null || typeof value !== 'object' || seen.has(value)) return
     seen.add(value)
     if (Array.isArray(value)) {
       for (const item of value) visit(item)
       return
     }
+    const record = value as Record<string, unknown>
     if (
-      typeof value.kind === 'string' && typeof value.file === 'string'
-      && typeof value.excerpt === 'string' && typeof value.verified === 'boolean'
-      && value.evidenceId === id
+      typeof record.kind === 'string' && typeof record.file === 'string'
+      && typeof record.excerpt === 'string' && typeof record.verified === 'boolean'
+      && record.evidenceId === id
     ) {
-      found = value
+      found = record as EvidenceNode
       return
     }
-    for (const child of Object.values(value)) visit(child)
+    for (const child of Object.values(record)) visit(child)
   }
   visit(snapshot)
   return found
 }
 
-function resolveQuoteOpportunityId(quote: any, opportunities: readonly any[]): string | null {
-  const byId = new Map<string, any>(opportunities.map((o) => [o.opportunityId, o]))
+function resolveQuoteOpportunityId(
+  quote: { readonly opportunityId?: string | null; readonly project?: string; readonly customer?: string },
+  opportunities: readonly { readonly opportunityId?: string; readonly name?: string; readonly customer?: string }[],
+): string | null {
+  const byId = new Map<string, { readonly opportunityId?: string; readonly name?: string; readonly customer?: string }>(
+    opportunities.filter((o): o is { readonly opportunityId: string; readonly name?: string; readonly customer?: string } => typeof o.opportunityId === 'string').map((o) => [o.opportunityId, o]),
+  )
   if (typeof quote.opportunityId === 'string' && quote.opportunityId !== '') {
     return byId.has(quote.opportunityId) ? quote.opportunityId : null
   }
@@ -55,17 +197,28 @@ function resolveQuoteOpportunityId(quote: any, opportunities: readonly any[]): s
     if (customer !== '' && oppCustomer !== customer) return false
     return true
   })
-  return exactMatches.length === 1 ? exactMatches[0].opportunityId : null
+  return exactMatches.length === 1 && typeof exactMatches[0].opportunityId === 'string' ? exactMatches[0].opportunityId : null
 }
 
-function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, dealBoard }: any) {
-  const opportunities: any[] = Array.isArray(health?.opportunities) ? health.opportunities : []
-  const oppById = new Map<string, any>(opportunities.map((o) => [o.opportunityId, o]))
-  type BoardEvLike = { readonly kind?: string; readonly file?: string; readonly sheet?: string; readonly locator?: string; readonly evidenceId?: string }
-  const boardDealById = new Map<string, { readonly evidences?: readonly BoardEvLike[] }>(
-    Array.isArray(dealBoard?.deals)
-      ? (dealBoard.deals as readonly { readonly id: string; readonly evidences?: readonly BoardEvLike[] }[]).map((d) => [d.id, d])
-      : [],
+function deriveCrossBrief({
+  overview,
+  health,
+  quotes,
+  asOf,
+  effectiveRules,
+  dealBoard,
+}: {
+  readonly overview?: HomeOverviewLike
+  readonly health?: HomeHealthLike
+  readonly quotes?: HomeQuotesLike
+  readonly asOf: string
+  readonly effectiveRules?: HomeEffectiveRulesLike
+  readonly dealBoard?: HomeDealBoardLike
+}) {
+  const opportunities: readonly HomeOpportunityLike[] = Array.isArray(health?.opportunities) ? health.opportunities : []
+  const oppById = new Map<string, HomeOpportunityLike>(opportunities.map((o) => [o.opportunityId, o]))
+  const boardDealById = new Map<string, { readonly evidences?: readonly EvidenceNode[] }>(
+    Array.isArray(dealBoard?.deals) ? dealBoard.deals.map((d) => [d.id, d]) : [],
   )
   const wowById = new Map<string, { deltaCents: number; fromCents: number | null; toCents: number | null; reason: string | null }>()
   for (const change of overview?.weekOverWeek?.changes ?? []) {
@@ -84,10 +237,10 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
     quoteOpportunityLinks[quote.quoteId] = resolveQuoteOpportunityId(quote, opportunities)
   }
 
-  const gapDealsJoined = (overview?.gapCoverage?.deals ?? []).map((deal: any) => {
+  const gapDealsJoined = (overview?.gapCoverage?.deals ?? []).map((deal) => {
     const h = oppById.get(deal.opportunityId)
     const w = wowById.get(deal.opportunityId)
-    const flaggedRisks = (h?.risks ?? []).filter((r: any) => r.state === '已发现')
+    const flaggedRisks = (h?.risks ?? []).filter((r) => r.state === '已发现')
     const boardDeal = boardDealById.get(deal.opportunityId)
     const canonicalTableEvId = new Map<string, string>()
     for (const ev of boardDeal?.evidences ?? []) {
@@ -95,14 +248,16 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
         canonicalTableEvId.set(`${ev.kind}\0${ev.file ?? ''}\0${ev.sheet ?? ''}\0${ev.locator ?? ''}`, ev.evidenceId)
       }
     }
-    const resolveEvId = (e: BoardEvLike | null | undefined): string | null => {
+    const resolveEvId = (e: EvidenceNode | null | undefined): string | null => {
       if (e?.kind === 'table') {
         const canonical = canonicalTableEvId.get(`${e.kind}\0${e.file ?? ''}\0${e.sheet ?? ''}\0${e.locator ?? ''}`)
         if (canonical) return canonical
       }
       return typeof e?.evidenceId === 'string' && e.evidenceId !== '' ? e.evidenceId : null
     }
-    const riskEvidenceIds = flaggedRisks.flatMap((r: any) => (r.evidence ?? []).map(resolveEvId).filter(Boolean))
+    const riskEvidenceIds = flaggedRisks
+      .flatMap((r) => (r.evidence ?? []).map(resolveEvId))
+      .filter((evId): evId is string => evId !== null)
     return {
       opportunityId: deal.opportunityId,
       name: deal.name,
@@ -116,7 +271,7 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
       wowDeltaCents: w?.deltaCents ?? null,
       wowReason: w?.reason ?? null,
       evidenceIds: [...new Set([
-        ...(deal.evidence ?? []).map(resolveEvId).filter(Boolean),
+        ...(deal.evidence ?? []).map(resolveEvId).filter((evId): evId is string => evId !== null),
         ...riskEvidenceIds,
       ])],
     }
@@ -126,7 +281,7 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
   const closingSoonDeals = opportunities
     .flatMap((opp) => {
       if (typeof opp.expectedCloseDate !== 'string') return []
-      const prob = Object.hasOwn(stageProbs, opp.stage) ? stageProbs[opp.stage] : 0
+      const prob = Object.hasOwn(stageProbs, opp.stage ?? '') ? stageProbs[opp.stage ?? ''] : 0
       if (prob <= 0 || prob >= 10000) return []
       const left = daysBetween(asOf, opp.expectedCloseDate)
       if (left === null || left < 0 || left > 2) return []
@@ -144,14 +299,14 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
     })
     .sort((a, b) => a.expectedCloseDate.localeCompare(b.expectedCloseDate) || a.opportunityId.localeCompare(b.opportunityId))
 
-  const priorityAlerts: any[] = []
+  const priorityAlerts: HomePriorityAlert[] = []
 
   // Rule 1: Worst quote breaching floor margin (or conditional accept).
-  const quoteList: any[] = Array.isArray(quotes?.quotes) ? [...quotes.quotes] : []
+  const quoteList: HomeQuoteLike[] = Array.isArray(quotes?.quotes) ? [...quotes.quotes] : []
   const alertableQuotes = quoteList
     .filter((q) => q.verdict === '不能接' || q.verdict === '有条件接')
     .sort((a, b) => {
-      const rank = (v: string) => (v === '不能接' ? 0 : 1)
+      const rank = (v: string | undefined) => (v === '不能接' ? 0 : 1)
       return rank(a.verdict) - rank(b.verdict)
         || (a.trueMarginBps ?? Number.POSITIVE_INFINITY) - (b.trueMarginBps ?? Number.POSITIVE_INFINITY)
         || a.quoteId.localeCompare(b.quoteId)
@@ -160,9 +315,9 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
     const topQuote = alertableQuotes[0]
     const linkedOppId = quoteOpportunityLinks[topQuote.quoteId] ?? null
     const linkedOpp = linkedOppId ? oppById.get(linkedOppId) : null
-    const pipeRisk = linkedOpp?.risks?.find((r: any) => r.id === 'pipelineInflation' && r.state === '已发现')
+    const pipeRisk = linkedOpp?.risks?.find((r) => r.id === 'pipelineInflation' && r.state === '已发现')
     const pdDev = topQuote.historyDeviation?.available
-      ? topQuote.historyDeviation.items.find((i: any) => i.key === 'personDays' && i.flagged)
+      ? topQuote.historyDeviation.items.find((i) => i.key === 'personDays' && i.flagged)
       : null
     const linkedBadges: string[] = []
     if (pipeRisk) linkedBadges.push('商机 Pipeline 虚高')
@@ -173,16 +328,17 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
       linkedBadges.push(`人天${direction} ${formatBpsBig(pdDev.deviationBps)}`)
     }
     const evIds = [
-      ...(topQuote.evidence ?? []).map((e: any) => e.evidenceId),
-      ...(pipeRisk?.evidence ?? []).map((e: any) => e.evidenceId),
-      ...(topQuote.historyDeviation?.evidence ?? []).map((e: any) => e.evidenceId),
-    ].filter(Boolean)
+      ...(topQuote.evidence ?? []).map((e) => e.evidenceId),
+      ...(pipeRisk?.evidence ?? []).map((e) => e.evidenceId),
+      ...(topQuote.historyDeviation?.evidence ?? []).map((e) => e.evidenceId),
+    ].filter((evId): evId is string => typeof evId === 'string' && evId !== '')
     const isReject = topQuote.verdict === '不能接'
     const baseReason = String(topQuote.verdictReason ?? '').replace(/[。，；\s]+$/, '')
-    const marginGap = topQuote.trueMarginBps !== null && isReject
-      ? `，距底线差 ${formatBpsBig(BigInt(topQuote.floorMarginBps) - BigInt(topQuote.trueMarginBps))}`
+    const floorBps = typeof topQuote.floorMarginBps === 'number' ? topQuote.floorMarginBps : null
+    const marginGap = floorBps !== null && topQuote.trueMarginBps !== null && topQuote.trueMarginBps !== undefined && isReject
+      ? `，距底线差 ${formatBpsBig(BigInt(floorBps) - BigInt(topQuote.trueMarginBps))}`
       : ''
-    const floorDiff = topQuote.floorPriceCents !== null && isReject
+    const floorDiff = topQuote.floorPriceCents !== null && topQuote.floorPriceCents !== undefined && isReject
       ? `（差 ${formatCentsBig(BigInt(topQuote.floorPriceCents) - BigInt(topQuote.inputs.quoteAmountCents), true)}）`
       : ''
     const summaryTail = `${baseReason}${marginGap}${floorDiff}`
@@ -190,10 +346,10 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
       id: 'quote-breach',
       severity: isReject ? 'critical' : 'warning',
       eyebrow: `${isReject ? '报价跌破底线' : '报价有条件接'} · ${topQuote.quoteId}`,
-      title: `${topQuote.customer || topQuote.project} ${formatWanFromCents(topQuote.inputs.quoteAmountCents)}报价毛利 ${formatBpsBig(topQuote.trueMarginBps)}，${topQuote.verdict}`,
+      title: `${topQuote.customer || topQuote.project} ${formatWanFromCents(topQuote.inputs.quoteAmountCents)}报价毛利 ${formatBpsBig(topQuote.trueMarginBps ?? null)}，${topQuote.verdict}`,
       summary: summaryTail ? `${summaryTail}。` : '',
       ruleLabel: isReject
-        ? (topQuote.trueMarginBps === null ? '真实毛利率无法计算（不含税收入为 0 或超界）' : `真实毛利 < ${formatBpsBig(topQuote.floorMarginBps)} 底线`)
+        ? (topQuote.trueMarginBps === null || floorBps === null ? '真实毛利率无法计算（不含税收入为 0 或超界）' : `真实毛利 < ${formatBpsBig(floorBps)} 底线`)
         : `未达目标毛利或存在 ${topQuote.mustNegotiate?.length ?? 0} 项必谈条款`,
       linkedBadges,
       targetQuoteId: topQuote.quoteId,
@@ -205,21 +361,22 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
 
   // Rule 2: Highest-amount gap coverage candidate in Danger health.
   const dangerCandidates = gapDealsJoined
-    .filter((deal: any) => deal.healthLabel === '危险')
-    .sort((a: any, b: any) => b.amountCents - a.amountCents || a.opportunityId.localeCompare(b.opportunityId))
+    .filter((deal) => deal.healthLabel === '危险')
+    .sort((a, b) => b.amountCents - a.amountCents || a.opportunityId.localeCompare(b.opportunityId))
   if (dangerCandidates.length > 0) {
     const hero = dangerCandidates[0]
     const opp = oppById.get(hero.opportunityId)
     const activeRiskLabels = (opp?.risks ?? [])
-      .filter((r: any) => r.state === '已发现')
-      .map((r: any) => r.label)
+      .filter((r) => r.state === '已发现')
+      .map((r) => r.label ?? r.id ?? '')
+    const gapCents = overview?.figures?.gapCents ?? null
     priorityAlerts.push({
       id: 'gap-hero-danger',
       severity: 'critical',
       eyebrow: `缺口候选高危 · ${hero.opportunityId}`,
       title: `${hero.name}（${formatWanFromCents(hero.amountCents)}）已亮 ${hero.flaggedCount} 项红灯`,
-      summary: overview?.figures?.gapCents !== null && overview?.figures?.gapCents > 0
-        ? `补齐本季 ${formatWanFromCents(overview.figures.gapCents)} 缺口的重要候选，但存在已发现风险：${activeRiskLabels.join('、')}。`
+      summary: gapCents !== null && gapCents > 0
+        ? `补齐本季 ${formatWanFromCents(gapCents)} 缺口的重要候选，但存在已发现风险：${activeRiskLabels.join('、')}。`
         : `该重点商机存在 ${hero.flaggedCount} 项已发现风险：${activeRiskLabels.join('、')}。`,
       ruleLabel: '缺口候选 × 健康度=危险',
       linkedBadges: activeRiskLabels,
@@ -231,8 +388,8 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
 
   // Rule 3: Overdue receivables combined with closing-soon opportunities.
   const overdueItems = (overview?.collections?.items ?? [])
-    .filter((item: any) => item.overdue)
-    .sort((a: any, b: any) => compareNullableNumericDesc(a.outstandingCents, b.outstandingCents) || a.dueDate.localeCompare(b.dueDate))
+    .filter((item) => item.overdue)
+    .sort((a, b) => compareNullableNumericDesc(a.outstandingCents, b.outstandingCents) || a.dueDate.localeCompare(b.dueDate))
   if (overdueItems.length > 0) {
     const primary = overdueItems[0]
     const closingText = closingSoonDeals.length > 0
@@ -250,9 +407,9 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
         ...closingSoonDeals.map((d) => `${d.customer || d.name} ${d.stage}`),
       ],
       evidenceIds: [
-        ...(primary.evidence ?? []).map((e: any) => e.evidenceId),
+        ...(primary.evidence ?? []).map((e) => e.evidenceId),
         ...closingSoonDeals.map((d) => d.evidenceId),
-      ].filter(Boolean),
+      ].filter((evId): evId is string => typeof evId === 'string' && evId !== ''),
       primaryAction: { kind: 'evidence', evidenceId: primary.evidence?.[0]?.evidenceId ?? null },
     })
   } else if (closingSoonDeals.length > 0) {
@@ -263,12 +420,12 @@ function deriveCrossBrief({ overview, health, quotes, asOf, effectiveRules, deal
       id: 'closing-soon-deadline',
       severity: 'warning',
       eyebrow: `临期签约 · ${primary.opportunityId}`,
-      title: `${primary.customer || primary.name}（${formatWanFromCents(primary.amountCents)}）将在 ${deadlineText} 预计签约`,
+      title: `${primary.customer || primary.name}（${primary.amountCents !== null && primary.amountCents !== undefined ? formatWanFromCents(primary.amountCents) : '—'}）将在 ${deadlineText} 预计签约`,
       summary: `当前阶段为「${primary.stage}」，预计签约日 ${primary.expectedCloseDate}，请确认合同盖章与卡点。${moreText}`,
       ruleLabel: '48h 内预计签约且尚未签约',
       linkedBadges: closingSoonDeals.map((d) => `${d.customer || d.name} · ${d.stage}`),
       targetOpportunityId: primary.opportunityId,
-      evidenceIds: closingSoonDeals.map((d) => d.evidenceId).filter(Boolean),
+      evidenceIds: closingSoonDeals.map((d) => d.evidenceId).filter((evId): evId is string => typeof evId === 'string' && evId !== ''),
       primaryAction: { kind: 'evidence', evidenceId: primary.evidenceId, opportunityId: primary.opportunityId },
     })
   }
@@ -312,7 +469,7 @@ async function loadL1Freshness(rootDir: string, asOf: string) {
   }
 }
 
-export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
+export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnapshotOptions = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const quarter = options.quarter === undefined
     ? quarterOfDate(asOf).label
@@ -367,17 +524,46 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
   for (const quote of quotes?.quotes ?? []) {
     quoteOpportunityLinks[quote.quoteId] = resolveQuoteOpportunityId(quote, opportunitiesForLink)
   }
+  const normalizeHealthForBoard = (h: typeof health) => ({
+    ...h,
+    opportunities: h.opportunities.map((opp) => ({
+      ...opp,
+      risks: opp.risks.map((r) => {
+        const { evidence, ...rest } = r
+        return {
+          ...rest,
+          id: String(r.id),
+          ...(evidence ? {
+            evidence: evidence.map((ev) => ({
+              kind: ev.kind ?? 'document',
+              file: ev.file ?? '',
+              locator: ev.locator ?? '',
+              excerpt: ev.excerpt ?? '',
+              verified: ev.verified === true,
+              ...(ev.format === undefined ? {} : { format: ev.format }),
+              ...(ev.sheet === undefined ? {} : { sheet: ev.sheet }),
+              ...(ev.row === undefined ? {} : { row: ev.row }),
+              ...(ev.columns === undefined ? {} : { columns: ev.columns }),
+              ...(ev.reason === undefined ? {} : { reason: ev.reason }),
+              ...(ev.evidenceId === undefined ? {} : { evidenceId: ev.evidenceId }),
+            })),
+          } : {}),
+        }
+      }),
+    })),
+  })
+  const normalizedHealth = normalizeHealthForBoard(health)
   const dealBoard = await buildDealBoard(rootDir, {
     asOf,
     quarter: overview.quarter,
     overview,
-    health,
+    health: normalizedHealth,
     quotes,
     crossBrief: { quoteOpportunityLinks },
     effectiveRules,
     archetypes,
   })
-  const snapshot: any = {
+  const baseSnapshot = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     asOf,
@@ -390,18 +576,18 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     freshness,
     remoteCache,
     overview,
-    health,
+    health: normalizedHealth,
     quotes,
     dealBoard,
   }
-  decorateEvidenceIds(snapshot)
-  snapshot.crossBrief = deriveCrossBrief({
-    overview: snapshot.overview,
-    health: snapshot.health,
-    quotes: snapshot.quotes,
+  decorateEvidenceIds(baseSnapshot)
+  const crossBrief = deriveCrossBrief({
+    overview: baseSnapshot.overview as HomeOverviewLike,
+    health: baseSnapshot.health as HomeHealthLike,
+    quotes: baseSnapshot.quotes as HomeQuotesLike,
     asOf,
-    effectiveRules: snapshot.effectiveRules,
-    dealBoard: snapshot.dealBoard,
+    effectiveRules: baseSnapshot.effectiveRules as HomeEffectiveRulesLike,
+    dealBoard: baseSnapshot.dealBoard as HomeDealBoardLike,
   })
-  return snapshot
+  return { ...baseSnapshot, crossBrief }
 }

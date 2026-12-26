@@ -206,14 +206,22 @@ export function createSessionFusionStore() {
     settleAfterAbort()
   }
 
-  function runSnapshotRequest(fetchFn: any, snapshotUrl: string): Promise<void> {
+  function runSnapshotRequest(fetchFn: any, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
     const epoch = beginSnapshotRequest()
     state = { ...state, loadState: { status: 'loading', epoch } }
     emit()
     const request = Promise.resolve()
-      .then(() => fetchFn(snapshotUrl, { method: 'GET', cache: 'no-store', credentials: 'same-origin' }))
+      .then(() => {
+        if (epoch !== snapshotEpoch || signal?.aborted) return null
+        return fetchFn(snapshotUrl, {
+          method: 'GET',
+          cache: 'no-store',
+          credentials: 'same-origin',
+          ...(signal ? { signal } : {}),
+        })
+      })
       .then(async (response: any) => {
-        if (epoch !== snapshotEpoch) return
+        if (response === null || epoch !== snapshotEpoch || signal?.aborted) return
         if (!response || typeof response.json !== 'function') {
           settleMalformed({ ok: false, code: 'MALFORMED_RESPONSE', message: 'Invalid snapshot response' })
           return
@@ -221,7 +229,7 @@ export function createSessionFusionStore() {
         let payload: any = null
         let parseError: unknown = null
         try { payload = await response.json() } catch (err) { parseError = err; payload = null }
-        if (epoch !== snapshotEpoch) return
+        if (epoch !== snapshotEpoch || signal?.aborted) return
         if (!response.ok) {
           if (state.snapshot) setRefreshError(payload?.message || `HTTP ${response.status}`)
           else setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payload?.message || `HTTP ${response.status}` })
@@ -273,16 +281,16 @@ export function createSessionFusionStore() {
     beginSnapshotRequest,
     isSnapshotRequestCurrent,
     abortSnapshotRequest,
-    ensureLoaded(fetchFn: any, snapshotUrl: string): Promise<void> {
+    ensureLoaded(fetchFn: any, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
       if (state.lastLoadedAt > 0) return Promise.resolve()
       if (inflight && inflightEpoch === snapshotEpoch) return inflight
       if (typeof fetchFn !== 'function') return Promise.resolve()
-      return runSnapshotRequest(fetchFn, snapshotUrl)
+      return runSnapshotRequest(fetchFn, snapshotUrl, signal)
     },
-    forceRefresh(fetchFn: any, snapshotUrl: string): Promise<void> {
+    forceRefresh(fetchFn: any, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
       if (inflight && inflightEpoch === snapshotEpoch) return inflight
       if (typeof fetchFn !== 'function') return Promise.resolve()
-      return runSnapshotRequest(fetchFn, snapshotUrl)
+      return runSnapshotRequest(fetchFn, snapshotUrl, signal)
     },
     addDraft(note: DealsDraftNote) {
       state = { ...state, drafts: [note, ...state.drafts].slice(0, 12) }
@@ -484,12 +492,15 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
 
       useEffect(() => {
         if (!menuOpen || typeof document === 'undefined') return undefined
+        const entry = {
+          id: 'session-fusion-popover',
+          getContainer: () => popRef.current as DialogContainerLike | null,
+          onEscape: () => setMenuOpen(false),
+          restoreFocusTarget: triggerRef.current as DialogFocusableLike | null,
+        }
+        const handle = registerStackedDialog(entry)
         const onKey = (ev: KeyboardEvent) => {
-          if (ev.key === 'Escape') {
-            ev.stopPropagation()
-            setMenuOpen(false)
-            triggerRef.current?.focus?.()
-          }
+          handleStackedDialogKeyDown('session-fusion-popover', ev)
         }
         const onDown = (ev: MouseEvent) => {
           const target = ev.target as Node | null
@@ -502,6 +513,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         return () => {
           document.removeEventListener('keydown', onKey, true)
           document.removeEventListener('mousedown', onDown, true)
+          handle.unregister()
         }
       }, [menuOpen])
 

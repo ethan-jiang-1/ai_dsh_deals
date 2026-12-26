@@ -811,8 +811,8 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         continue
       }
       const hasMissingExpectedClose = opp.errors.includes(MISSING_EXPECTED_CLOSE_ERROR) && rawExpectedClose === ''
-      const isLost = isStageLost(opp.stage, opp.probabilityBps)
-      const isWon = !isLost && isStageWon(opp.stage, opp.probabilityBps)
+      const isLost = opp.probabilityBps !== null && isStageLost(opp.stage, opp.probabilityBps)
+      const isWon = !isLost && opp.probabilityBps !== null && isStageWon(opp.stage, opp.probabilityBps)
       const linkedQuotes = quotesByOppId.get(opp.id) ?? []
       if (isWon && contractOppIds.has(opp.id)) {
         const contractQuoteEv = contractEvByOppId.get(opp.id) ?? []
@@ -871,7 +871,7 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         missingContractRecord = true
       } else if (
         primaryQuote === null
-        && (opp.probabilityBps < 4000 || opp.stage === '需求确认' || (decisionSeen === '未知' && budgetSeen === '未知'))
+        && ((opp.probabilityBps !== null && opp.probabilityBps < 4000) || opp.stage === '需求确认' || (decisionSeen === '未知' && budgetSeen === '未知'))
       ) {
         stage = 'exploring'
         stageCode = 'opp-stage'

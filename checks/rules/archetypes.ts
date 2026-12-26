@@ -7,6 +7,7 @@ import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseDocument } from 'yaml'
 import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { assertNoExamWords } from '../../probes/behavior-eval/exam-words.ts'
 
 const EXPECTED_ARCHETYPE_SLUGS = [
   '01-fixed-delivery',
@@ -71,6 +72,27 @@ function walkRejectSymlinks(root: string, dir: string, fail: (msg: string) => vo
   }
 }
 
+function walkCheckExamWords(root: string, dir: string, fail: (msg: string) => void): void {
+  for (const name of readdirSync(dir).sort()) {
+    const abs = join(dir, name)
+    const lst = lstatSync(abs)
+    if (lst.isSymbolicLink()) continue
+    if (lst.isDirectory()) {
+      walkCheckExamWords(root, abs, fail)
+      continue
+    }
+    if (!/\.(md|json)$/i.test(name)) continue
+    const rel = relative(root, abs).replaceAll('\\', '/')
+    const text = readText(abs)
+    if (text === null) continue
+    try {
+      assertNoExamWords(text, rel)
+    } catch (error) {
+      fail(`archetypes 含模型可见考场词（请改用业务词，如 verdict/核验；复用 probes/behavior-eval/exam-words.ts assertNoExamWords）：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+}
+
 export async function verifyArchetypes(
   root: string,
   options: { readonly skipDynamicImports?: boolean } = {},
@@ -84,6 +106,11 @@ export async function verifyArchetypes(
     return problems
   }
   walkRejectSymlinks(root, archRoot, fail)
+  walkCheckExamWords(root, archRoot, fail)
+  const companionArchExamRoot = join(root, 'packages', 'dsh-deals-companion-template', 'archetypes')
+  if (isDir(companionArchExamRoot) && !lstatSync(companionArchExamRoot).isSymbolicLink()) {
+    walkCheckExamWords(root, companionArchExamRoot, fail)
+  }
   const mapText = readText(join(archRoot, 'MAP.md'))
   if (mapText === null || mapText.trim().length < 20) {
     fail('archetypes/MAP.md 缺失或内容为空')

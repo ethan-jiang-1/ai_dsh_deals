@@ -132,14 +132,14 @@ test('xlsx tables take precedence over CSV and report the unused compatibility f
     assert.equal(table.format, 'xlsx')
     assert.equal(table.sheet, '目标')
     assert.equal(table.rows[0].raw['目标金额'], '222')
-    assert.equal(table.unusedSources[0].file, '销售/目标.csv')
+    assert.equal(table.unusedSources![0].file, '销售/目标.csv')
 
     const scan = await runScan(root)
     const target = scan.tables.find((item) => item.name === 'targets')
     assert.equal(target!.format, 'xlsx')
     assert.equal(target!.sheet, '目标')
-    assert.ok(scan.filesRead.some((item) => item.file === '销售/目标.xlsx' && item.sheet === '目标'))
-    assert.ok(scan.filesSkipped.some((item) => item.file === '销售/目标.csv' && /CSV 未使用/.test(item.reason)))
+    assert.ok(scan.filesRead.some((item) => item.file === '销售/目标.xlsx' && 'sheet' in item && item.sheet === '目标'))
+    assert.ok(scan.filesSkipped.some((item) => item.file === '销售/目标.csv' && /CSV 未使用/.test(item.reason ?? '')))
 
     rmSync(join(root, '销售/目标.xlsx'))
     const csvOnly = await loadTable(root, 'targets')
@@ -151,7 +151,7 @@ test('xlsx tables take precedence over CSV and report the unused compatibility f
     const broken = await loadTable(root, 'targets')
     assert.equal(broken.status, 'error')
     assert.equal(broken.file, '销售/目标.xlsx')
-    assert.match(broken.reason, /xlsx 读取失败/)
+    assert.match(broken.reason ?? '', /xlsx 读取失败/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -183,7 +183,7 @@ test('demo tables as xlsx produce the same three-question snapshot and xlsx evid
     const target = snapshot.overview.figureEvidence.target[0]
     assert.equal(target.format, 'xlsx')
     assert.equal(target.sheet, '目标')
-    assert.match(target.locator, /工作表「目标」第 3 行/)
+    assert.match(target.locator ?? '', /工作表「目标」第 3 行/)
     assert.deepEqual(target.columns, ['A', 'B'])
     assert.ok(snapshot.overview.sources.read.some((item: any) => item.file === '销售/目标.xlsx' && item.format === 'xlsx' && item.sheet === '目标'))
 
@@ -191,13 +191,14 @@ test('demo tables as xlsx produce the same three-question snapshot and xlsx evid
     const quoteEvidence = quote.evidence[0]
     assert.equal(quoteEvidence.format, 'xlsx')
     assert.equal(quoteEvidence.sheet, '报价单')
-    assert.deepEqual(quoteEvidence.columns.slice(0, 2), ['A', 'B'])
+    assert.deepEqual(quoteEvidence.columns!.slice(0, 2), ['A', 'B'])
     const original = await readOriginalEvidence(data, quoteEvidence)
     assert.equal(original.ok, true)
     assert.equal(original.kind, 'table')
     assert.equal(original.format, 'xlsx')
     assert.equal(original.sheet, '报价单')
-    assert.equal(original.row.headers[0], '报价ID')
+    const row = original.row as { headers: readonly string[] }
+    assert.equal(row.headers[0], '报价ID')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

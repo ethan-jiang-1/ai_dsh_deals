@@ -4,6 +4,9 @@
   "description": "Zero-dependency Layer 2 companion bundle template for @local/dsh-deals-butler (registers into Host ctx.dealsArchetypes without overriding preset-deals).",
   "private": true,
   "type": "module",
+  "scripts": {
+    "prepack": "pnpm --dir ../.. build"
+  },
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",

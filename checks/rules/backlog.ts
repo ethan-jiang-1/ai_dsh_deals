@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isAllowedArchivedLegacyPath, stripFencedCode } from '../lib/shared-markdown.ts'
+import { MISTAKE_CLASSES_REL, loadMistakeClassTaxonomy, normalizeMistakeClass } from '../lib/mistake-class-taxonomy.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const BACKLOG_DIR = '_backlog'
@@ -587,6 +588,16 @@ function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; 
       const v4Errors: string[] = []
       if (typeof value.mistakeClass !== 'string' || !MISTAKE_CLASS_RE.test(value.mistakeClass)) {
         v4Errors.push('fix-evidence.mistakeClass（BUG-312 及后续或 opened > 2026-12-23 必填）必须是 kebab-case 字符串（不含前后空白）')
+      } else {
+        const taxonomy = loadMistakeClassTaxonomy(root)
+        if (taxonomy !== null) {
+          const isLegacyWindow = options.isArchived === true || (typeof options.opened === 'string' && options.opened < taxonomy.effectiveFrom)
+          const inCanonical = taxonomy.canonical.has(value.mistakeClass)
+          const inLegacyAliases = Object.hasOwn(taxonomy.legacyAliases, value.mistakeClass)
+          if (!inCanonical && !(isLegacyWindow && inLegacyAliases)) {
+            v4Errors.push(`fix-evidence.mistakeClass="${value.mistakeClass}" 不在闭集 ${MISTAKE_CLASSES_REL} canonical 列表内（${isLegacyWindow ? '历史归档须登记 legacyAliases' : '新/活跃卡须直接选用 canonical ID'}）`)
+          }
+        }
       }
       if (typeof value.leverageLayer !== 'string' || !LEVERAGE_LAYERS.has(value.leverageLayer)) {
         v4Errors.push('fix-evidence.leverageLayer（BUG-312 及后续或 opened > 2026-12-23 必填）必须是 L1/L2/L3/L4/L5')
@@ -719,17 +730,22 @@ function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: a
 }
 
 function verifyRecurrence(root: string, backlogDir: string, problem: (message: string) => void) {
+  const taxonomy = loadMistakeClassTaxonomy(root)
   const byClass = new Map<string, Array<{
     readonly file: string
     readonly bugId: string
     readonly opened: string
+    readonly rawMistakeClass: string
+    readonly isArchived: boolean
     readonly leverageLayer: unknown
     readonly premiseFalsified: unknown
   }>>()
 
-  for (const shelf of Object.values(SHELVES)) {
+  for (const [shelfName, shelf] of Object.entries(SHELVES)) {
     if (shelf.kind !== 'bug') continue
-    const dir = join(backlogDir, shelf.dir ?? '')
+    const shelfDir = shelf.dir ?? shelfName
+    const isArchived = shelfDir.startsWith('_archived/')
+    const dir = join(backlogDir, shelfDir)
     for (const name of cardNames(dir)) {
       const file = join(dir, name)
       const text = readText(file)
@@ -741,17 +757,21 @@ function verifyRecurrence(root: string, backlogDir: string, problem: (message: s
       const opened = fm.fields!.get('opened') ?? ''
       const evidence = fixEvidence(text, {
         root,
-        isArchived: shelf.dir?.startsWith('_archived/') === true,
+        isArchived,
         bugId,
         opened,
       })
       if (evidence.error || !evidence.value) continue
-      const mistakeClass = evidence.value.mistakeClass
-      if (typeof mistakeClass !== 'string' || mistakeClass.trim() === '') continue
+      const rawMistakeClass = evidence.value.mistakeClass
+      if (typeof rawMistakeClass !== 'string' || rawMistakeClass.trim() === '') continue
+      const trimmedRaw = rawMistakeClass.trim()
+      const mistakeClass = normalizeMistakeClass(trimmedRaw, taxonomy)
       const entry = {
         file: relative(root, file).replaceAll('\\', '/'),
         bugId,
         opened,
+        rawMistakeClass: trimmedRaw,
+        isArchived,
         leverageLayer: evidence.value.leverageLayer,
         premiseFalsified: evidence.value.premiseFalsified,
       }
@@ -764,7 +784,12 @@ function verifyRecurrence(root: string, backlogDir: string, problem: (message: s
   for (const [mistakeClass, cards] of byClass) {
     if (cards.length < 2) continue
     cards.sort((a, b) => a.opened.localeCompare(b.opened) || a.bugId.localeCompare(b.bugId))
+    const seenRaw = new Set<string>([cards[0].rawMistakeClass])
     for (const card of cards.slice(1)) {
+      const isLegacyArchived = taxonomy !== null && card.isArchived && card.opened <= taxonomy.effectiveFrom
+      const repeatedRaw = seenRaw.has(card.rawMistakeClass)
+      seenRaw.add(card.rawMistakeClass)
+      if (isLegacyArchived && !repeatedRaw) continue
       const premise = typeof card.premiseFalsified === 'string'
         ? card.premiseFalsified.replace(/[^\p{L}\p{N}]+/gu, '')
         : ''

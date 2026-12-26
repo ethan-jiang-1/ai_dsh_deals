@@ -987,7 +987,7 @@ test('BUG-326: bare fixed-delivery clause ids behave identically in analyze and 
   const base = loadLayer0ExampleDeals('fixed-delivery')[0].sampleDeal
   const values = { ...base.fixedDelivery!.quoteInput, quoteAmountCents: 1_300_000_000, advanceRatioBps: 5000, warrantyYears: 3, fundingDays: 90, scopeDefined: true }
   const deal = { ...base, fixedDelivery: { ...base.fixedDelivery!, quoteInput: values, historyBaseline: undefined } } as DealAnalyzeInput
-  const quotesTable = { name: '报价单', file: '报价/报价单.csv', format: 'csv', headers: [], records: [] }
+  const quotesTable = { name: '报价单', file: '报价/报价单.csv', status: 'read', format: 'csv', headers: [], records: [] }
   const overlays = [
     { disabledClauseIds: ['warranty'] },
     { disabledClauseIds: ['fixed.warranty'] },
@@ -996,7 +996,7 @@ test('BUG-326: bare fixed-delivery clause ids behave identically in analyze and 
   for (const overlay of overlays) {
     const a = evaluateDealEconomics(deal, {}, overlay as never)
     const b = computeQuote(
-      { quoteId: 'Q', values, record: { raw: {}, fields: {} } },
+      { quoteId: 'Q', values, record: { rowNumber: 1, raw: {}, fields: {} } },
       { rules: DEFAULT_RULES, history: { status: 'missing' }, historyRows: [], asOf: '2026-12-21', quotesTable, fixedOverlay: overlay as never, hasFixedLayer1: true },
     )
     const aKeys = a.clauses.map((c) => c.key.replace(/^fixed\./, '')).sort()
@@ -1012,7 +1012,7 @@ test('BUG-326: bare fixed-delivery clause ids behave identically in analyze and 
   }
   const av = evaluateDealEconomics(deal, {}, customOnly as never)
   const bv = computeQuote(
-    { quoteId: 'Q', values, record: { raw: {}, fields: {} } },
+    { quoteId: 'Q', values, record: { rowNumber: 1, raw: {}, fields: {} } },
     { rules: DEFAULT_RULES, history: { status: 'missing' }, historyRows: [], asOf: '2026-12-21', quotesTable, fixedOverlay: customOnly as never, hasFixedLayer1: true },
   )
   assert.deepEqual(
@@ -1028,7 +1028,7 @@ test('BUG-326: bare fixed-delivery clause ids behave identically in analyze and 
   }
   const av2 = evaluateDealEconomics(deal, {}, customWarranty as never)
   const bv2 = computeQuote(
-    { quoteId: 'Q', values, record: { raw: {}, fields: {} } },
+    { quoteId: 'Q', values, record: { rowNumber: 1, raw: {}, fields: {} } },
     { rules: DEFAULT_RULES, history: { status: 'missing' }, historyRows: [], asOf: '2026-12-21', quotesTable, fixedOverlay: customWarranty as never, hasFixedLayer1: true },
   )
   assert.ok(av2.clauses.some((c) => c.key.replace(/^fixed\./, '') === 'warranty'))

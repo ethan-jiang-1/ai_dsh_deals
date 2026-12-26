@@ -66,6 +66,30 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+const OWNER_RE = /^@[a-z0-9._-]+$/i
+const MAX_UNVERIFIED_DAYS = 14
+const PROTOCOL_REL = 'docs/verification/BEHAVIOR-EVAL-PROTOCOL.md'
+
+function parseIsoDateUtcMs(raw: string): number | null {
+  const m = ISO_DATE_RE.exec(raw)
+  if (!m) return null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  const ms = Date.UTC(y, mo - 1, d)
+  const check = new Date(ms)
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null
+  return ms
+}
+
+function todayLocalIso(): string {
+  const override = process.env.CODE_INVARIANTS_TODAY
+  if (override && parseIsoDateUtcMs(override) !== null) return override
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
 export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEvalEvidenceReport {
   const problems: string[] = []
   const recordPath = join(root, RECORD_REL)
@@ -86,8 +110,9 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
   if (record.status !== 'verified' && record.status !== 'unverified') {
     problems.push(`${RECORD_REL} 的 status 必须是 verified 或 unverified`)
   }
-  if (typeof record.verifiedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.verifiedAt)) {
-    problems.push(`${RECORD_REL} 缺少 YYYY-MM-DD verifiedAt`)
+  const verifiedAtMs = typeof record.verifiedAt === 'string' ? parseIsoDateUtcMs(record.verifiedAt) : null
+  if (verifiedAtMs === null) {
+    problems.push(`${RECORD_REL} 缺少合法 YYYY-MM-DD verifiedAt`)
   }
   if (typeof record.triggerDigest !== 'string' || !/^[0-9a-f]{64}$/.test(record.triggerDigest)) {
     problems.push(`${RECORD_REL} 缺少 64 位 triggerDigest`)
@@ -99,6 +124,21 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
   if (record.status === 'unverified') {
     if (typeof record.unverifiedReason !== 'string' || record.unverifiedReason.trim() === '') {
       problems.push(`${RECORD_REL} 为 unverified 时必须写 unverifiedReason`)
+    }
+    if (typeof record.owner !== 'string' || !OWNER_RE.test(record.owner)) {
+      problems.push(`${RECORD_REL} 为 unverified 时必须写合法 owner（如 @deals-owner）`)
+    }
+    const expiresMs = typeof record.expires === 'string' ? parseIsoDateUtcMs(record.expires) : null
+    if (expiresMs === null) {
+      problems.push(`${RECORD_REL} 为 unverified 时必须写合法 YYYY-MM-DD expires（不超过 verifiedAt + ${MAX_UNVERIFIED_DAYS} 天）`)
+    } else {
+      const todayMs = parseIsoDateUtcMs(todayLocalIso()) ?? Date.now()
+      if (expiresMs < todayMs) {
+        problems.push(`${RECORD_REL} 的 unverified 记录已过期（expires=${String(record.expires)} < today=${todayLocalIso()}）`)
+      }
+      if (verifiedAtMs !== null && expiresMs > verifiedAtMs + MAX_UNVERIFIED_DAYS * 86_400_000) {
+        problems.push(`${RECORD_REL} 的 unverified expires=${String(record.expires)} 超过 verifiedAt + ${MAX_UNVERIFIED_DAYS} 天上限`)
+      }
     }
   } else if (record.status === 'verified') {
     if (typeof record.report !== 'string' || record.report.trim() === '') {
@@ -138,6 +178,21 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
   }
     if (typeof record.rawTranscriptAudit !== 'string' || record.rawTranscriptAudit.trim() === '') {
       problems.push(`${RECORD_REL} 缺少 rawTranscriptAudit（审过原始 transcript 的说明）`)
+    }
+  }
+  const protocolPath = join(root, PROTOCOL_REL)
+  if (existsSync(protocolPath)) {
+    const protocolText = readFileSync(protocolPath, 'utf8')
+    for (const id of SCENARIO_IDS) {
+      if (!protocolText.includes(`\`${id}\``)) {
+        problems.push(`${PROTOCOL_REL} 缺少当前 SCENARIO_IDS 场景说明：\`${id}\``)
+      }
+    }
+    if (protocolText.includes('8/8')) {
+      problems.push(`${PROTOCOL_REL} 仍残留过期口径 "8/8"；请同步为当前 ${SCENARIO_IDS.length}/${SCENARIO_IDS.length}`)
+    }
+    if (protocolText.includes('6 核心场景 + 2 负向控制')) {
+      problems.push(`${PROTOCOL_REL} 仍残留过期标题 "6 核心场景 + 2 负向控制"；请同步为 12 场景`)
     }
   }
   return { problems, record }

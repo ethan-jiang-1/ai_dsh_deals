@@ -45,12 +45,12 @@ import {
   type DealArchetypeBlueprintRecord,
 } from '../engine/declarative-eval.ts'
 import { ANALYZE_PAYLOAD_SCHEMAS } from './analyze-schema.ts'
-import { registerArchetypeSkillProvider } from './archetype-skill-provider.ts'
-import { registerDealCommand, registerDealsActionCardSkillProvider } from './deal-command.ts'
+import { registerArchetypeSkillProvider, type SkillHostContextLike } from './archetype-skill-provider.ts'
+import { registerDealCommand, registerDealsActionCardSkillProvider, type CommandSkillHostContextLike } from './deal-command.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
-import { createSafeError } from '../engine/schema-boundary.ts'
+import { createSafeError, redactErrorText } from '../engine/schema-boundary.ts'
 import {
   buildDealMustNegotiateText,
   renderArchetypes,
@@ -146,8 +146,9 @@ export interface GuardContext {
     listener: (payload: { readonly agent?: ToolAgentLike }) => unknown,
     options?: { readonly global?: boolean },
   ) => unknown
+  readonly logger?: { readonly warn?: (message: string) => void }
   readonly get?: (key: string) => unknown
-  readonly inject?: (services: string[], callback: (scoped: Record<string, unknown>) => void) => unknown
+  readonly inject?: (services: string[], callback: (scoped: SkillHostContextLike & CommandSkillHostContextLike) => void) => unknown
   readonly effect?: (fn: () => unknown, label?: string) => unknown
 }
 
@@ -168,8 +169,9 @@ export interface DealsToolsContext {
     listener: (payload: { readonly agent?: ToolAgentLike }) => unknown,
     options?: { readonly global?: boolean },
   ) => unknown
+  readonly logger?: { readonly warn?: (message: string) => void }
   readonly get?: (key: string) => unknown
-  readonly inject?: (services: string[], callback: (scoped: Record<string, unknown>) => void) => unknown
+  readonly inject?: (services: string[], callback: (scoped: SkillHostContextLike & CommandSkillHostContextLike) => void) => unknown
   readonly effect?: (fn: () => unknown, label?: string) => unknown
 }
 
@@ -313,7 +315,12 @@ function createHotPolicyLoader(config: DealsToolsConfig, ctx: GuardContext): (ex
     try {
       const parsed = JSON.parse(readFileSync(file, 'utf8'))
       cachedPolicy = normalizeGuardPolicy(parsed)
-    } catch {
+    } catch (error) {
+      const code = error && typeof error === 'object' ? (error as NodeJS.ErrnoException).code : undefined
+      if (code !== 'ENOENT') {
+        const msg = `deals-tools: readonly-guard-policy.json load failed: ${redactErrorText(error instanceof Error ? error.message : String(error))}`
+        if (typeof ctx.logger?.warn === 'function') ctx.logger.warn(msg)
+      }
       cachedPolicy = EMPTY_POLICY
     }
     cachedFile = file
@@ -749,17 +756,17 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
   }
   const policyStore = new ChildRolePolicyStore()
   ctx.tools.guard(createReadBoundaryGuard(ctx, config, policyStore))
-  registerArchetypeSkillProvider(ctx as unknown as Parameters<typeof registerArchetypeSkillProvider>[0], {
+  registerArchetypeSkillProvider(ctx, {
     ...config,
     getRegistry,
   })
   registerDealCommand(
-    ctx as unknown as Parameters<typeof registerDealCommand>[0],
+    ctx,
     config,
     (exec) => dataRoot({ ctx, exec: exec as ToolExecutionContext, args: {}, config }),
     getRegistry,
   )
-  registerDealsActionCardSkillProvider(ctx as unknown as Parameters<typeof registerDealsActionCardSkillProvider>[0])
+  registerDealsActionCardSkillProvider(ctx)
 
   register(readTool({
     name: 'deals_scan',
@@ -1148,8 +1155,11 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
                 })
               }
             }
-          } catch {
+          } catch (error) {
             // Optional workspace history lookup must not break ad-hoc fixed-delivery evaluation.
+            if (typeof ctx.logger?.warn === 'function') {
+              ctx.logger.warn(`deals_analyze_deal: optional history lookup skipped: ${redactErrorText(error instanceof Error ? error.message : String(error))}`)
+            }
           }
         }
       }
@@ -1159,7 +1169,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       if (finalCanonicalInput !== canonicalInput) {
         evaluated = evalWithBp(finalCanonicalInput)
       }
-      const sourceRead: Array<Record<string, unknown>> = [...checker.sourceEntries()]
+      const sourceRead: Array<Record<string, unknown>> = checker.sourceEntries().map((entry) => ({ ...entry }))
       const sourceSkipped: SourceSkippedEntry[] = []
       if (rulesResult?.source?.status === 'read') {
         sourceRead.push({
@@ -1579,7 +1589,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         humanApproved: args.humanApproved === true,
         ...(workflowKernels ? { customKernels: workflowKernels } : {}),
       })
-      return rememberRoot(result as unknown as Record<string, unknown>, root, args)
+      return rememberRoot({ ...result }, root, args)
     },
   }))
 
@@ -1640,8 +1650,10 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         if (typeof agent?.ctx?.effect === 'function') {
           agent.ctx.effect(() => dispose, 'deals-tools: agent inherited tool restriction')
         }
-      } catch {
+      } catch (error) {
         // The execution-time guard remains the fail-closed backstop.
+        const msg = `deals-tools: agent/created tool restriction failed: ${redactErrorText(error instanceof Error ? error.message : String(error))}`
+        if (typeof ctx.logger?.warn === 'function') ctx.logger.warn(msg)
       }
       return undefined
     }, { global: true })

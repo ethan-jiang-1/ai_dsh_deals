@@ -228,3 +228,29 @@ test('Wave 3 interrogate regressions: build-plugin rejects template-literal fake
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('Wave 3: build-plugin AST rewriteRequires leaves string literals and property access intact while rewriting real require()', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-w3-ast-rewrite-'))
+  try {
+    const pkg = makeBuildPluginFixture(root)
+    writeFileSync(
+      join(pkg, 'src', 'client', 'index.ts'),
+      [
+        'declare const window: { __ModuleLoader__: { load(spec: unknown): void } }',
+        "import { h } from './helper.ts'",
+        `const sample = "require('./helper.ts')"`,
+        'const obj = { require(s: string) { return s } }',
+        "const propCall = obj.require('./helper.ts')",
+        "window.__ModuleLoader__.load({ id: 'x', factory(require: unknown) { return [require, h, sample, propCall] } })",
+      ].join('\n'),
+    )
+    const res = spawnSync(process.execPath, [join(root, 'tools', 'build', 'build-plugin.ts')], { cwd: root, encoding: 'utf8' })
+    assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`)
+    const out = readFileSync(join(pkg, 'lib', 'client', 'index.js'), 'utf8')
+    assert.ok(out.includes(`const sample = "require('./helper.ts')"`), `string literal was corrupted:\n${out}`)
+    assert.ok(out.includes(`obj.require('./helper.ts')`), `property call was corrupted:\n${out}`)
+    assert.ok(out.includes('__dealsRequire('), `real require('./helper.ts') was not rewritten:\n${out}`)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

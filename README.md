@@ -15,7 +15,8 @@
 - 一个可安装的 DSH bundle：`packages/dsh-deals-butler`
   - 「生意管家」三问首页（`main` 面板；启动时默认选中，侧栏可切换）
   - agent preset「生意管家」：只读 fs、随包 skills、`deals_*` 工具
-  - owner-only 只读 Host 路由 `/deals-butler/snapshot` 与 `/deals-butler/evidence`（证据抽屉按 ID 打开原文）
+  - owner-only Host 路由：只读 `/deals-butler/snapshot` 与 `/deals-butler/evidence`（证据抽屉按 ID 打开原文），以及 owner-only 同源防 CSRF 的 `POST /deals-butler/archetype-override` 与 `POST /deals-butler/archetype-override/reset`（经校验原子写入 `定制叠加/` 并支持回退）
+  - 随仓 Layer 2 伴生模板：`packages/dsh-deals-companion-template/`（零运行时依赖、不覆盖 `preset-deals`）
   - 双语 Plugin Manager 元数据与图标
 - 确定性引擎：CSV 与受限 `.xlsx` 解析、M1 生意总览、M2 商机体检、M5 报价算账、L1 本地导出关键词派生、周快照、证据校验与原文读取
 - L0/L1 演示工作区：`deals-workspace/`
@@ -108,7 +109,8 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 
 | 路径 | 作用 |
 |---|---|
-| [`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) | 唯一自写插件包；下面再分 host/client/tools/engine/presets |
+| [`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) | 唯一主插件包；下面再分 host/client/tools/engine/presets/archetypes |
+| `packages/dsh-deals-companion-template/` | Layer 2 伴生 bundle 零依赖模板（接入 `ctx.dealsArchetypes`，不覆盖 `preset-deals`） |
 | `deals-workspace/` | 开发与演示工作区（会话 cwd）；含 `生意管家/` L0 数据 |
 | `docs/` | 现行产品、设计/合同、运营与验证记录；按 `product/`、`design/`、`operations/`、`verification/` 分层，子目录 README 是入口 |
 | `notes/` | DSH 原生 Agent Notes：`proposed/implemented/rejected` × 六类的持久决定、被否决的方案与代价 |

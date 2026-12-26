@@ -216,12 +216,25 @@ function checkLinks(root: string, fail: (msg: string) => void): void {
   }
 }
 
+function checkPackagesReadmeParity(root: string, fail: (msg: string) => void): void {
+  const readme = readText(join(root, 'README.md'))
+  const pkgsDir = join(root, 'packages')
+  if (readme === null || !isDir(pkgsDir)) return
+  for (const entry of readdirSync(pkgsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+    if (!readme.includes(`packages/${entry.name}`)) {
+      fail(`README.md 未提及工作区包 packages/${entry.name}`)
+    }
+  }
+}
+
 export function verifyDocsAndLinks(root: string): string[] {
   const problems: string[] = []
   const fail = (msg: string): void => { problems.push(msg) }
   checkDevSkills(root, fail)
   checkAgents(root, fail)
   checkRoadmapPhase(root, fail)
+  checkPackagesReadmeParity(root, fail)
   checkLinks(root, fail)
   return problems
 }

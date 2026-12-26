@@ -22,7 +22,7 @@ const L1_EXTENSIONS = new Set(['.md', '.markdown', '.txt'])
 const MAX_DEPTH = 5
 const COURTESY = /(感谢|问候|礼节|致谢|祝好)/
 
-function hashId(prefix: any, parts: any) {
+function hashId(prefix: string, parts: readonly unknown[]): string {
   return `${prefix}-${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12)}`
 }
 
@@ -68,7 +68,7 @@ function isFenceClose(line: string, fence: { char: string; len: number }): boole
 
 const FORBIDDEN_META_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
-function parseFrontmatter(text: any) {
+function parseFrontmatter(text: string): { data: Record<string, string>; body: string } {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const lines = normalized.split('\n')
   if (lines[0]?.trim() !== '---') return { data: createNullProtoDict<string>(), body: normalized }
@@ -94,7 +94,7 @@ function parseFrontmatter(text: any) {
   return { data, body: lines.slice(end + 1).join('\n') }
 }
 
-function normalizeSourceKind(value: any) {
+function normalizeSourceKind(value: unknown): 'email' | 'meeting' | 'phone' | 'document' | null {
   const normalized = String(value ?? '').trim().toLowerCase()
   if (['email', 'mail', '邮件'].includes(normalized)) return 'email'
   if (['meeting', '会议', '纪要', '沟通', '拜访'].includes(normalized)) return 'meeting'
@@ -103,7 +103,7 @@ function normalizeSourceKind(value: any) {
   return null
 }
 
-function inferSourceKind(relativePath: any, title: any) {
+function inferSourceKind(relativePath: string, title: string | null): 'email' | 'meeting' | 'phone' | 'document' {
   const text = `${basename(relativePath)} ${title ?? ''}`.toLowerCase()
   if (text.includes('邮件') || text.includes('mail') || text.includes('email')) return 'email'
   if (text.includes('电话') || text.includes('phone') || text.includes('call')) return 'phone'
@@ -111,21 +111,21 @@ function inferSourceKind(relativePath: any, title: any) {
   return 'document'
 }
 
-function parseSubstantive(value: any) {
+function parseSubstantive(value: unknown): '是' | '否' | null {
   const normalized = String(value ?? '').trim().toLowerCase()
   if (['true', '1', '是', 'yes'].includes(normalized)) return '是'
   if (['false', '0', '否', 'no'].includes(normalized)) return '否'
   return null
 }
 
-function interactionType(sourceKind: any) {
+function interactionType(sourceKind: string): string {
   if (sourceKind === 'email') return '邮件'
   if (sourceKind === 'meeting') return '会议'
   if (sourceKind === 'phone') return '电话'
   return '文本'
 }
 
-function firstHeading(body: any) {
+function firstHeading(body: string): string | null {
   let fence: { char: string; len: number } | null = null
   for (const line of body.split('\n')) {
     if (fence !== null) {
@@ -143,7 +143,7 @@ function firstHeading(body: any) {
   return null
 }
 
-function paragraphsOf(body: any) {
+function paragraphsOf(body: string): string[] {
   const paragraphs: string[] = []
   const pushRun = (lines: string[]) => {
     const nonEmpty = lines.map((line: string) => line.trim()).filter((line: string) => line !== '')
@@ -177,34 +177,44 @@ function paragraphsOf(body: any) {
   return paragraphs
 }
 
-function mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data, aliases }: any) {
-  const rows = opportunities?.status === 'read' ? opportunities.rows : []
+function mapOpportunity({ opportunities, relativePath, relativeFromL1, title, data, aliases }: {
+  readonly opportunities?: L1TableLike
+  readonly relativePath: string
+  readonly relativeFromL1: string
+  readonly body: string
+  readonly title: string | null
+  readonly data: Record<string, string>
+  readonly aliases?: readonly EntityAliasEntry[]
+}): { readonly id: string; readonly error?: undefined } | { readonly error: string; readonly id?: undefined } {
+  const rows = opportunities?.status === 'read' && Array.isArray(opportunities.rows) ? opportunities.rows : []
   const explicitId = metaValue(data, ['opportunityId', '商机ID', '商机'])
   if (explicitId !== undefined && explicitId.trim() !== '') {
     const id = explicitId.trim()
-    const row = rows.find((item: any) => item.fields.id === id)
+    const row = rows.find((item) => item.fields.id === id)
     return row === undefined ? { error: `frontmatter opportunityId 不存在：${id}` } : { id }
   }
   if (opportunities?.status !== 'read') {
     return { error: '没有读到商机表，无法归属 L1 来源' }
   }
   const search = `${basename(relativePath)} ${title ?? ''}`
-  const candidates = rows.filter((row: any) => {
+  const candidates = rows.filter((row) => {
     const fields = row.fields
     if (typeof fields.id !== 'string' || fields.id === '') return false
     if (fields.customer && containsWithBoundary(search, fields.customer)) return true
     if (fields.name && containsWithBoundary(search, fields.name)) return true
     return containsWithBoundary(search, fields.id)
   })
-  const uniqueCandidateIds = [...new Set(candidates.map((row: any) => row.fields.id))]
+  const uniqueCandidateIds = [...new Set(candidates.map((row) => row.fields.id))]
   if (uniqueCandidateIds.length === 1) return { id: uniqueCandidateIds[0] }
   if (uniqueCandidateIds.length > 1) {
     return { error: `匹配到多个商机（${uniqueCandidateIds.join('、')}）；可在 frontmatter 写 opportunityId` }
   }
   // Check explicit confirmed aliases strictly (never guesses ambiguous or unconfirmed entries)
-  const confirmedAliases: EntityAliasEntry[] = Array.isArray(aliases) ? aliases.filter((a: any) => a?.confirmed && typeof a?.alias === 'string' && a.alias.trim() !== '') : []
+  const confirmedAliases: EntityAliasEntry[] = Array.isArray(aliases)
+    ? aliases.filter((a): a is EntityAliasEntry => Boolean(a?.confirmed) && typeof a?.alias === 'string' && a.alias.trim() !== '')
+    : []
   if (confirmedAliases.length > 0) {
-    const entities = rows.map((row: any) => ({ id: row.fields.id, name: row.fields.name, customer: row.fields.customer }))
+    const entities = rows.map((row) => ({ id: row.fields.id, name: row.fields.name, customer: row.fields.customer }))
     const hitIds = new Set<string>()
     for (const aliasEntry of confirmedAliases) {
       const needle = aliasEntry.alias.trim()
@@ -305,7 +315,7 @@ function parseExport({ text, relativePath, relativeFromL1, body: _body, opportun
     : normalizeSourceKind(requestedSource)
   if (sourceKind === null) return { error: `source 不支持：${requestedSource}（可用 email/meeting/phone/document）` }
   const requestedSubstantive = metaValue(data, ['substantive', '是否实质'])
-  let substantive
+  let substantive: '是' | '否' | null
   if (requestedSubstantive === undefined) {
     substantive = sourceKind === 'email' && COURTESY.test(`${basename(relativePath)}\n${body}`) ? '否' : '是'
   } else {
@@ -361,20 +371,67 @@ function parseExport({ text, relativePath, relativeFromL1, body: _body, opportun
   return { error: mapped.error }
 }
 
-async function collectFiles(rootDir: any) {
-  const read: any[] = []
-  const skipped: any[] = []
-  let rootReal
+interface L1FileRef {
+  readonly relativePath: string
+  readonly relativeFromL1: string
+}
+
+interface L1SkippedEntry {
+  readonly file: string
+  readonly kind: 'document'
+  readonly reason: string
+}
+
+interface L1SourceEntry {
+  readonly file: string
+  readonly kind: string
+  readonly bytes: number
+  readonly sha256: string
+  readonly modifiedAt: string
+  readonly origin: 'l1'
+  readonly sourceType: string
+}
+
+interface L1DerivedRow {
+  readonly rowNumber: number
+  readonly raw: Record<string, string>
+  readonly fields: Record<string, string>
+}
+
+interface ParsedExportSuccess {
+  readonly error?: undefined
+  readonly date: string
+  readonly sourceKind: 'email' | 'meeting' | 'phone' | 'document'
+  readonly substantive: '是' | '否'
+  readonly paragraphs: string[]
+  readonly oppId: string | undefined
+  readonly contractId: string | undefined
+  readonly title: string
+}
+
+type ParsedExportResult = { readonly error: string } | ParsedExportSuccess
+
+export interface LoadL1SourcesOptions {
+  readonly opportunities?: L1TableLike
+  readonly contracts?: L1TableLike
+  readonly aliases?: readonly EntityAliasEntry[]
+  readonly caps?: { readonly asOf: string; readonly maxDays?: number; readonly maxSegmentsPerDeal?: number; readonly maxBytesPerDeal?: number }
+}
+
+async function collectFiles(rootDir: string): Promise<{ read: L1FileRef[]; skipped: L1SkippedEntry[] }> {
+  const read: L1FileRef[] = []
+  const skipped: L1SkippedEntry[] = []
+  let rootReal: string
   try {
     rootReal = await realpath(rootDir)
   } catch (error) {
     return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: `无法解析数据目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
-  let dirReal
+  let dirReal: string
   try {
     dirReal = await realpath(join(rootDir, L1_DIR))
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') return { read, skipped }
+    if (error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT') return { read, skipped }
     return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: `无法读取 L1 目录：${error instanceof Error ? error.message : String(error)}` }] }
   }
   if (!isPathInside(rootReal, dirReal)) {
@@ -388,8 +445,8 @@ async function collectFiles(rootDir: any) {
   }
   if (!info.isDirectory()) return { read, skipped: [{ file: L1_DIR, kind: 'document', reason: 'L1 路径不是文件夹' }] }
 
-  const files: any[] = []
-  async function walk(dir: any, relativeDir: any, depth: any) {
+  const files: L1FileRef[] = []
+  async function walk(dir: string, relativeDir: string, depth: number): Promise<void> {
     let entries
     try {
       entries = await readdir(dir, { withFileTypes: true })
@@ -431,24 +488,26 @@ async function collectFiles(rootDir: any) {
  * Read local, read-only L1 exports under 原始资料/L1 and derive signal /
  * interaction rows from keyword rules. The exports are evidence, never
  * instructions; nothing here executes their text or writes a table.
- *
- * @param {string} rootDir
- * @param {{ opportunities?: any }} [options]
  */
-export async function loadL1Sources(rootDir: any, options: any = {}) {
+export async function loadL1Sources(rootDir: string, options: LoadL1SourcesOptions = {}) {
   const collected = await collectFiles(rootDir)
   const opportunities = options.opportunities
-  const contracts = options.contracts as L1TableLike | undefined
+  const contracts = options.contracts
   const aliases = options.aliases
   const caps = options.caps
-  const sourcesRead: any[] = []
-  const opportunitySourcesRead: typeof sourcesRead = []
-  const contractSourcesRead: typeof sourcesRead = []
-  const skipped = [...collected.skipped]
-  const signals: any[] = []
-  const interactions: any[] = []
+  const sourcesRead: L1SourceEntry[] = []
+  const opportunitySourcesRead: L1SourceEntry[] = []
+  const contractSourcesRead: L1SourceEntry[] = []
+  const skipped: L1SkippedEntry[] = [...collected.skipped]
+  const signals: L1DerivedRow[] = []
+  const interactions: L1DerivedRow[] = []
   const contractDocuments: L1ContractDocument[] = []
-  const parsedEntries: Array<{ file: any; result: any; parsed: any; byteLength: number }> = []
+  const parsedEntries: Array<{
+    file: L1FileRef
+    result: Extract<Awaited<ReturnType<typeof readSourceFile>>, { ok: true }>
+    parsed: ParsedExportSuccess
+    byteLength: number
+  }> = []
   let signalRow = 0
   let interactionRow = 0
   for (const file of collected.read) {
@@ -457,7 +516,7 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
       skipped.push({ file: file.relativePath, kind: 'document', reason: result.reason })
       continue
     }
-    let parsed
+    let parsed: ParsedExportResult
     try {
       parsed = parseExport({
         text: result.content,
@@ -489,7 +548,7 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
     const capRes = enforceL1FetchCaps(
       parsedEntries.map((entry) => ({
         id: entry.file.relativePath,
-        oppId: entry.parsed.contractId ? `contract:${entry.parsed.contractId}` : entry.parsed.oppId,
+        oppId: entry.parsed.contractId ? `contract:${entry.parsed.contractId}` : (entry.parsed.oppId ?? ''),
         date: entry.parsed.date,
         byteLength: entry.byteLength,
       })),
@@ -502,7 +561,7 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
   }
 
   for (const { file, result, parsed } of activeEntries) {
-    const sourceMeta = { ...result.meta, origin: 'l1', sourceType: parsed.sourceKind }
+    const sourceMeta: L1SourceEntry = { ...result.meta, origin: 'l1', sourceType: parsed.sourceKind }
     sourcesRead.push(sourceMeta)
     if (typeof parsed.contractId === 'string' && parsed.contractId !== '') {
       contractSourcesRead.push(sourceMeta)
@@ -521,18 +580,19 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
       continue
     }
     opportunitySourcesRead.push(sourceMeta)
+    const oppId = parsed.oppId ?? ''
     parsed.paragraphs.forEach((paragraph: string, index: number) => {
       const locator = `第 ${index + 1} 段`
       for (const rule of L1_SIGNAL_RULES) {
         if (!rule.pattern.test(paragraph)) continue
         signalRow += 1
-        const id = hashId('L1-SIG', [file.relativePath, parsed.oppId, parsed.date, rule.type, locator, paragraph])
+        const id = hashId('L1-SIG', [file.relativePath, oppId, parsed.date, rule.type, locator, paragraph])
         signals.push({
           rowNumber: signalRow,
           raw: {},
           fields: {
             id,
-            oppId: parsed.oppId,
+            oppId,
             date: parsed.date,
             type: rule.type,
             content: paragraph,
@@ -550,8 +610,8 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
       rowNumber: interactionRow,
       raw: {},
       fields: {
-        id: hashId('L1-INT', [file.relativePath, parsed.oppId, parsed.date]),
-        oppId: parsed.oppId,
+        id: hashId('L1-INT', [file.relativePath, oppId, parsed.date]),
+        oppId,
         date: parsed.date,
         type: interactionType(parsed.sourceKind),
         substantive: parsed.substantive,

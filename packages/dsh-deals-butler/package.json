@@ -13,6 +13,7 @@
     "./client": "./lib/client/index.js",
     "./tools": "./lib/tools/index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./presets/deals.patch.yml": "./presets/deals.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"

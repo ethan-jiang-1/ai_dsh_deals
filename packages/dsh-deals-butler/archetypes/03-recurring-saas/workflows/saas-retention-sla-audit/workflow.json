@@ -405,9 +405,9 @@
       }
     },
     {
-      "stepId": "host-economics-judge",
+      "stepId": "host-economics-verdict",
       "roleId": "host-economics-gate",
-      "titleZh": "宿主确定性算账与守恒裁判",
+      "titleZh": "宿主确定性算账与守恒核验",
       "titleEn": "Host economics & conservation gate",
       "kind": "host-deterministic",
       "hostOperator": "evaluate-deal-with-audit",
@@ -448,7 +448,7 @@
         "description": "核对订阅载荷存在。",
         "checks": [
           {
-            "id": "saas-judge-entry-fields",
+            "id": "saas-verdict-entry-fields",
             "kind": "required-fields",
             "labelZh": "订阅核算输入齐全",
             "labelEn": "SaaS payload present",
@@ -468,7 +468,7 @@
         "description": "强过 4/4 会计守恒与「能接 ⇒ 无必谈条款」不变式。",
         "checks": [
           {
-            "id": "saas-judge-conservation",
+            "id": "saas-verdict-conservation",
             "kind": "accounting-conserved",
             "labelZh": "4/4 会计守恒",
             "labelEn": "4/4 accounting conservation",
@@ -477,7 +477,7 @@
             "onFail": "block"
           },
           {
-            "id": "saas-judge-verdict-clauses",
+            "id": "saas-verdict-verdict-clauses",
             "kind": "verdict-matches-clauses",
             "labelZh": "能接必无必谈条款",
             "labelEn": "Accept verdict implies no required clauses",

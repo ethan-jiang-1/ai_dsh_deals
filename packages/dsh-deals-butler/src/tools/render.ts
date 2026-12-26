@@ -237,12 +237,12 @@ interface RenderScanValue {
   readonly tables: ReadonlyArray<{
     readonly file: string
     readonly status: string
-    readonly rows?: number
-    readonly reason?: string
+    readonly rows?: number | null
+    readonly reason?: string | null
   }>
   readonly rules: {
     readonly status: string
-    readonly reason?: string
+    readonly reason?: string | null
     readonly warnings: readonly string[]
   }
   readonly l1?: {

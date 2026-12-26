@@ -31,6 +31,8 @@ test('V2-04 optional 财务/应收对账.csv and 原始资料/L1/来源状态.js
 
     const next = await buildHomeSnapshot(dir, { asOf: '2026-12-18', demo: false })
     assert.equal(next.overview.figures.gapCents, baseline.overview.figures.gapCents, 'dual-book recon must never mutate gapCents')
+    assert.equal(next.overview.collections.available, true)
+    assert.equal(baseline.overview.collections.available, true)
     assert.equal(next.overview.collections.outstandingCents, baseline.overview.collections.outstandingCents, 'dual-book recon must never mutate outstandingCents')
     assert.equal(next.overview.collections.reconciliation?.available, true)
     assert.equal(next.overview.collections.reconciliation?.items?.[0]?.accountingArCents, 245000000)

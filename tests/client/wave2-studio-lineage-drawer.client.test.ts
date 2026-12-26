@@ -218,19 +218,23 @@ test('BUG-452: ArchetypeHubView threads valid asOf to override save/undo/reset P
   }) as never
 
   try {
+    const flushAsync = () => new Promise<void>((r) => setImmediate(r))
     const proj = cloneWithOverrideHistory(baseProjection)
     const view = mount(Hub, { t: tZh, projection: proj, asOf: '2025-03-15', canPersistOverrides: true })
     view.act(() => find(view.element, (n) => asEl(n).props?.['data-testid'] === 'studio-subtab-customize').props.onClick())
     const input = find(view.element, (n) => asEl(n).props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
     view.act(() => input.props.onChange({ target: { value: '14' } }))
     view.act(() => { void find(view.element, (n) => asEl(n).props?.['data-testid'] === 'studio-save-btn').props.onClick() })
-    await new Promise((r) => setTimeout(r, 15))
+    await flushAsync()
+    await flushAsync()
     view.rerender()
     view.act(() => { void find(view.element, (n) => asEl(n).props?.['data-testid'] === 'studio-undo-btn').props.onClick() })
-    await new Promise((r) => setTimeout(r, 15))
+    await flushAsync()
+    await flushAsync()
     view.rerender()
     view.act(() => { void find(view.element, (n) => asEl(n).props?.['data-testid'] === 'studio-reset-btn').props.onClick() })
-    await new Promise((r) => setTimeout(r, 15))
+    await flushAsync()
+    await flushAsync()
 
     assert.deepEqual(calls, [
       '/deals-butler/archetype-override?asOf=2025-03-15',
@@ -259,10 +263,12 @@ test('BUG-452: ArchetypeHubView threads valid asOf to override save/undo/reset P
       const badInput = find(badView.element, (n) => asEl(n).props?.['data-testid'] === 'arch-input-fixed-delivery-floorMarginBps')
       badView.act(() => badInput.props.onChange({ target: { value: '14' } }))
       badView.act(() => { void find(badView.element, (n) => asEl(n).props?.['data-testid'] === 'studio-save-btn').props.onClick() })
-      await new Promise((r) => setTimeout(r, 15))
+      await flushAsync()
+      await flushAsync()
       badView.rerender()
       badView.act(() => { void find(badView.element, (n) => asEl(n).props?.['data-testid'] === 'studio-reset-btn').props.onClick() })
-      await new Promise((r) => setTimeout(r, 15))
+      await flushAsync()
+      await flushAsync()
       assert.deepEqual(
         calls,
         ['/deals-butler/archetype-override', '/deals-butler/archetype-override/reset'],

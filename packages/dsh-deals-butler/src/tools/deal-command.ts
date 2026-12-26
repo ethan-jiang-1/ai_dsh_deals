@@ -104,7 +104,7 @@ interface ActionCardsSkillFactoryLike {
   ) => (control: { readonly signal: AbortSignal; readonly invalidate: () => void }) => unknown
 }
 
-interface CommandSkillHostContextLike {
+export interface CommandSkillHostContextLike {
   readonly commands?: CommandRegistryLike
   readonly skills?: {
     registerProvider(

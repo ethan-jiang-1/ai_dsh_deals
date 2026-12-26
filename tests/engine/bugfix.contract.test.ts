@@ -93,11 +93,15 @@ test('BUG-004: unverified ellipsis excerpts do not become verified on original o
     }
     const unverified = await readOriginalEvidence(data, { ...evidence, verified: false })
     assert.equal(unverified.ok, true)
+    assert.equal(unverified.kind, 'document')
     assert.equal(unverified.verified, false)
     assert.equal(unverified.highlight, undefined)
     const clipped = await readOriginalEvidence(data, { ...evidence, verified: true })
+    assert.equal(clipped.ok, true)
+    assert.equal(clipped.kind, 'document')
     assert.equal(clipped.verified, true)
-    assert.ok(clipped.highlight && clipped.highlight.end > clipped.highlight.start)
+    const highlight = clipped.highlight as { start: number; end: number } | undefined
+    assert.ok(highlight && highlight.end > highlight.start)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -298,7 +302,7 @@ test('BUG-010: a missing opportunity table makes week-over-week unavailable inst
   try {
     const result = await runOverview(data, { asOf: AS_OF })
     assert.equal(result.weekOverWeek.available, false)
-    assert.match(result.weekOverWeek.reason, /商机表/)
+    assert.match(result.weekOverWeek.reason ?? '', /商机表/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

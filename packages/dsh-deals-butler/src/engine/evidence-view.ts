@@ -3,12 +3,73 @@ import { createEvidenceChecker, readSourceFile } from './evidence.ts'
 import { readRemoteCachedEvidence } from './remote-cache.ts'
 import { TABLE_SPECS, xlsxFileOf } from './table-specs.ts'
 
-function failure(code: any, message: any) {
+export interface EvidenceViewFailure {
+  readonly ok: false
+  readonly code: string
+  readonly message: string
+}
+
+export interface EvidenceViewInput {
+  readonly kind?: string
+  readonly file?: string
+  readonly locator?: string
+  readonly excerpt?: string
+  readonly row?: number
+  readonly verified?: boolean
+  readonly url?: string
+  readonly [key: string]: unknown
+}
+
+export type OriginalEvidenceResult =
+  | EvidenceViewFailure
+  | {
+    readonly ok: true
+    readonly kind: 'document'
+    readonly file: string
+    readonly locator: string
+    readonly excerpt: string
+    readonly verified: boolean
+    readonly reason?: string
+    readonly highlight?: { readonly start: number; readonly end: number }
+    readonly text: string
+  }
+  | {
+    readonly ok: true
+    readonly kind: 'table'
+    readonly file: string
+    readonly locator: string
+    readonly excerpt: string
+    readonly verified: true
+    readonly format?: string
+    readonly sheet?: string
+    readonly row: {
+      readonly headers: readonly string[]
+      readonly values: readonly string[]
+      readonly rowNumber: number
+    }
+  }
+  | {
+    readonly ok: true
+    readonly kind: 'snapshot'
+    readonly file: string
+    readonly locator: string
+    readonly excerpt: string
+    readonly verified: true
+    readonly text: string
+    readonly note?: string
+  }
+  | {
+    readonly ok: true
+    readonly kind: string
+    readonly [key: string]: unknown
+  }
+
+function failure(code: string, message: string): EvidenceViewFailure {
   return { ok: false, code, message }
 }
 
-function rowNumberFor(evidence: any) {
-  if (Number.isInteger(evidence.row)) return evidence.row
+function rowNumberFor(evidence: EvidenceViewInput): number | null {
+  if (Number.isInteger(evidence.row)) return evidence.row ?? null
   const match = /第\s*(\d+)\s*行/.exec(evidence.locator ?? '')
   return match === null ? null : Number.parseInt(match[1], 10)
 }
@@ -17,12 +78,9 @@ function rowNumberFor(evidence: any) {
  * Read the original material behind one home-snapshot evidence item. The caller
  * must resolve the evidence from the current snapshot; this function never
  * accepts a request path of its own.
- *
- * @param {string} rootDir
- * @param {{ kind?: string, file?: string, locator?: string, excerpt?: string, row?: number }} evidence
  */
-export async function readOriginalEvidence(rootDir: string, evidence: any): Promise<any> {
-  if (evidence === null || typeof evidence !== 'object' || typeof evidence.file !== 'string') {
+export async function readOriginalEvidence(rootDir: string, evidence: EvidenceViewInput | null | undefined): Promise<OriginalEvidenceResult> {
+  if (evidence === null || evidence === undefined || typeof evidence !== 'object' || typeof evidence.file !== 'string') {
     return failure('EVIDENCE_INVALID', '证据缺少来源文件')
   }
 
@@ -56,7 +114,9 @@ export async function readOriginalEvidence(rootDir: string, evidence: any): Prom
       return failure('EVIDENCE_SOURCE_UNAVAILABLE', `表格无法读取：${table.reason ?? '未知原因'}`)
     }
     const rowNumber = rowNumberFor(evidence)
-    const record = rowNumber === null ? undefined : table.rows.find((row: any) => row.rowNumber === rowNumber)
+    const tableRows = table.rows as readonly { readonly rowNumber: number; readonly raw: Record<string, string> }[]
+    const headers = table.headers as readonly string[]
+    const record = rowNumber === null ? undefined : tableRows.find((row) => row.rowNumber === rowNumber)
     if (record === undefined) {
       return failure('EVIDENCE_ROW_NOT_FOUND', `表格里找不到定位行：${evidence.locator ?? '未提供'}`)
     }
@@ -70,8 +130,8 @@ export async function readOriginalEvidence(rootDir: string, evidence: any): Prom
       ...(table.format === undefined ? {} : { format: table.format }),
       ...(table.sheet === undefined ? {} : { sheet: table.sheet }),
       row: {
-        headers: table.headers,
-        values: table.headers.map((header: any) => record.raw[header] ?? ''),
+        headers,
+        values: headers.map((header) => record.raw[header] ?? ''),
         rowNumber: record.rowNumber,
       },
     }
@@ -110,7 +170,14 @@ export async function readOriginalEvidence(rootDir: string, evidence: any): Prom
   }
 
   if (evidence.kind === 'remote-table' || evidence.kind === 'remote-document') {
-    return readRemoteCachedEvidence(rootDir, evidence)
+    const remote = await readRemoteCachedEvidence(rootDir, evidence)
+    if (remote.ok === false) {
+      return failure(
+        typeof remote.code === 'string' ? remote.code : 'REMOTE_EVIDENCE_UNAVAILABLE',
+        typeof remote.message === 'string' ? remote.message : '远端缓存证据不可读取',
+      )
+    }
+    return { ...remote, ok: true, kind: typeof remote.kind === 'string' ? remote.kind : evidence.kind }
   }
 
   return failure('EVIDENCE_KIND_UNSUPPORTED', `暂不支持打开该证据类型：${evidence.kind ?? '未知'}`)

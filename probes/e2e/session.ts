@@ -15,7 +15,6 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { diagnoseAccessFailure, redactToken } from '../shared/page-diagnostics.ts'
 import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
@@ -28,7 +27,7 @@ import {
   stopProcessTree,
   tailRedacted,
 } from '../shared/runtime-fixture.ts'
-import { waitFor } from '../shared/wait-for.ts'
+import { waitFor, waitForFrames } from '../shared/wait-for.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { E2eRecorder } from './recorder.ts'
 
@@ -325,7 +324,7 @@ async function queryInspectorTargetWs(
 
     try {
       await sendCmd('Log.enable')
-      await sleep(350)
+      await waitFor(() => logEntries.length > 0, { timeoutMs: 350, intervalMs: 50, label: 'inspector log entries' }).catch(() => {})
     } catch (error) {
       const logErr = `Log.enable failed: ${error instanceof Error ? error.message : String(error)}`
       queryError = queryError ? `${queryError}; ${logErr}` : logErr
@@ -712,8 +711,7 @@ export async function openE2eSession(options: {
   const setViewport = async (width: number, height: number, mobile = width <= 480) => {
     currentViewport = { width, height }
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile })
-    await sleep(120)
-    options.recorder.incrementBareSleep(1)
+    await waitForFrames(evaluate, 2)
   }
 
   const setColorScheme = async (scheme: 'light' | 'dark') => {
@@ -764,8 +762,7 @@ export async function openE2eSession(options: {
         return true;
       })()`)
     }
-    await sleep(250)
-    options.recorder.incrementBareSleep(1)
+    await waitForFrames(evaluate, 3)
   }
 
   const dismissWelcome = async () => {
@@ -883,8 +880,7 @@ export async function openE2eSession(options: {
       windowsVirtualKeyCode: meta.keyCode,
       modifiers,
     })
-    await sleep(100)
-    options.recorder.incrementBareSleep(1)
+    await waitForFrames(evaluate, 2)
   }
 
   const setOffline = async (offline: boolean) => {

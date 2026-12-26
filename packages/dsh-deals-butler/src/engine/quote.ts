@@ -41,36 +41,74 @@ function toSafeNumberOrNull(value: bigint | null): number | null {
   return Number(value)
 }
 
-function unknown(item: any, reason: any, needed = '') {
+import type { LoadedTable } from './data.ts'
+import type { TableRowRecord } from './data.ts'
+import type { QuoteRules } from './quote-core.ts'
+import type { DealsArchetypeRegistry } from './archetype-registry.ts'
+
+export interface FullQuoteRules extends QuoteRules {
+  historyDeviationThresholdBps: number
+  minHistoricalSamples: number
+}
+
+function unknown(item: string, reason: string, needed = '') {
   return { item, reason, needed }
 }
 
-function take(result: any, label: any, errors: any) {
-  if (!result.ok) {
-    errors.push(`${label}：${result.reason}`)
-    return null
-  }
-  return result.value
-}
+type ParseValueResult = { readonly ok: boolean; readonly value?: number; readonly reason?: string }
 
-function within(result: any, min: any, max: any, label: any, errors: any) {
-  if (!result.ok) {
-    errors.push(`${label}：${result.reason}`)
+function within(result: ParseValueResult, min: number, max: number, label: string, errors: string[]): number | null {
+  if (!result.ok || result.value === undefined) {
+    errors.push(`${label}：${result.reason ?? '无法解析'}`)
     return null
   }
-  if (result.value < min || result.value > max) {
+  const num = Number(result.value)
+  if (!Number.isSafeInteger(num) || num < min || num > max) {
     errors.push(`${label} 超出范围 [${min}, ${max}]`)
     return null
   }
-  return result.value
+  return num
 }
 
-function parseQuoteRecord(record: any) {
+interface ParsedQuoteValues {
+  quoteAmountCents: number | null
+  vatRateBps: number | null
+  directCostCents: number | null
+  personDaysHundredths: number | null
+  dayRateCents: number | null
+  warrantyYears: number | null
+  warrantyRateBps: number | null
+  avgFundedCents: number | null
+  annualCapitalRateBps: number | null
+  fundingDays: number | null
+  surchargeRateBps: number | null
+  advanceRatioBps: number | null
+  scopeDefined: boolean | null
+  plannedDurationDays: number | null
+  quoteDate?: string | null
+}
+
+export interface ParsedQuoteRecord {
+  readonly record: {
+    readonly rowNumber?: number
+    readonly raw: Readonly<Record<string, string>>
+    readonly fields: Readonly<Record<string, string>>
+  }
+  readonly quoteId: string
+  readonly opportunityId?: string | null
+  readonly project?: string
+  readonly customer?: string
+  readonly projectType?: string
+  readonly values: ParsedQuoteValues
+  readonly errors?: readonly string[]
+}
+
+function parseQuoteRecord(record: TableRowRecord): ParsedQuoteRecord {
   const f = record.fields
-  const errors = []
+  const errors: string[] = []
   const quoteId = f.id
   if (quoteId === '') errors.push('缺少报价ID')
-  const values = {
+  const values: ParsedQuoteValues = {
     quoteAmountCents: within(parseMoneyToCents(f.quoteAmount), 0, 1_000_000_000_000, '含税报价', errors),
     vatRateBps: within(parsePercentToBps(f.vatRate), 0, 10000, '增值税率', errors),
     directCostCents: within(parseMoneyToCents(f.directCost), 0, 1_000_000_000_000, '直接成本', errors),
@@ -161,8 +199,8 @@ export function parseHistoryRecord(record: {
  * Deterministic cost model. Delegates to zero-dependency `quote-core.ts` and
  * returns safe integer cents / basis points for backward compatibility.
  */
-export function computeQuoteCosts(input: any, adjusters?: readonly QuoteCostAdjusterSpec[]) {
-  const result = computeQuoteCostsWithAdjustersBig(input as QuoteCalcInput, adjusters)
+export function computeQuoteCosts(input: QuoteCalcInput, adjusters?: readonly QuoteCostAdjusterSpec[]) {
+  const result = computeQuoteCostsWithAdjustersBig(input, adjusters)
   return {
     revenueExVatCents: toSafeNumber(result.revenueExVatCents, '不含税收入'),
     vatCents: toSafeNumber(result.vatCents, '增值税额'),
@@ -176,10 +214,15 @@ export function computeQuoteCosts(input: any, adjusters?: readonly QuoteCostAdju
   }
 }
 
-function solvePriceAtMargin(input: any, marginBps: any, fixedCosts: any, adjusters?: readonly QuoteCostAdjusterSpec[]) {
-  const solved = solvePriceAtMarginBig(input as QuoteCalcInput, marginBps, BigInt(fixedCosts), adjusters)
+function solvePriceAtMargin(
+  input: QuoteCalcInput,
+  marginBps: number,
+  fixedCosts: number,
+  adjusters?: readonly QuoteCostAdjusterSpec[],
+): { readonly priceCents: number; readonly marginBps: number | null; readonly reason?: undefined } | { readonly priceCents: null; readonly reason: string } {
+  const solved = solvePriceAtMarginBig(input, marginBps, BigInt(fixedCosts), adjusters)
   if (solved.priceCents === null) {
-    return { priceCents: null, reason: solved.reason }
+    return { priceCents: null, reason: solved.reason ?? '无法求出目标毛利率对应的报价。' }
   }
   const priceCents = toSafeNumberOrNull(solved.priceCents)
   if (priceCents === null) {
@@ -188,9 +231,27 @@ function solvePriceAtMargin(input: any, marginBps: any, fixedCosts: any, adjuste
   return { priceCents, marginBps: toSafeNumberOrNull(solved.marginBps) }
 }
 
-function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCents }: any) {
+interface ComputedQuoteCostsSummary {
+  readonly revenueExVatCents: number
+  readonly vatCents: number
+  readonly laborCostCents: number
+  readonly warrantyCostCents: number
+  readonly financingCostCents: number
+  readonly taxSurchargeCents: number
+  readonly totalCostCents: number
+  readonly grossProfitCents: number
+  readonly grossMarginBps: number | null
+}
+
+function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCents }: {
+  readonly values: QuoteCalcInput
+  readonly rules: { readonly quote: QuoteRules }
+  readonly check: ComputedQuoteCostsSummary
+  readonly targetPriceCents: number | null
+  readonly floorPriceCents: number | null
+}) {
   return computeMustNegotiate(
-    values as QuoteCalcInput,
+    values,
     rules.quote,
     {
       revenueExVatCents: BigInt(check.revenueExVatCents),
@@ -209,22 +270,46 @@ function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCe
   )
 }
 
-function historyDeviation({ history, historyRows, quote, rules, unknowns }: any) {
+export interface QuoteTableLike {
+  readonly name?: string
+  readonly status: string
+  readonly file?: string
+  readonly reason?: string
+  readonly rows?: readonly TableRowRecord[]
+  readonly headers?: readonly string[]
+  readonly format?: string
+  readonly sheet?: string
+  readonly columnLetters?: readonly string[]
+  readonly mappingApplied?: boolean
+  readonly mappingColumns?: Readonly<Record<string, string | null>>
+}
+
+function historyDeviation({ history, historyRows, quote, rules, unknowns }: {
+  readonly history: QuoteTableLike
+  readonly historyRows: readonly ParsedHistoryRecord[]
+  readonly quote: { readonly projectType: string; readonly values: QuoteCalcInput }
+  readonly rules: { readonly quote: FullQuoteRules }
+  readonly unknowns: Array<{ readonly item: string; readonly reason: string; readonly needed: string }>
+}) {
   if (history.status !== 'read') {
-    return { available: false, reason: `未读到 ${history.file}：${history.reason}` }
+    return { available: false as const, reason: `未读到 ${history.file}：${history.reason}` }
   }
-  const sameType = historyRows.filter((row: any) => row.projectType === quote.projectType && row.personDaysHundredths !== null && row.dayRateCents !== null && row.durationDays !== null)
+  const sameType = historyRows.filter((row): row is ParsedHistoryRecord & {
+    readonly personDaysHundredths: number
+    readonly dayRateCents: number
+    readonly durationDays: number
+  } => row.projectType === quote.projectType && row.personDaysHundredths !== null && row.dayRateCents !== null && row.durationDays !== null)
   const minimumSamples = Math.max(1, rules.quote.minHistoricalSamples)
   if (sameType.length === 0 || sameType.length < minimumSamples) {
     return {
-      available: false,
+      available: false as const,
       reason: `历史项目表里「${quote.projectType}」的有效样本只有 ${sameType.length} 条，少于 ${minimumSamples} 条`,
     }
   }
   const baseline = {
-    personDaysHundredths: medianInteger(sameType.map((row: any) => row.personDaysHundredths)),
-    dayRateCents: medianInteger(sameType.map((row: any) => row.dayRateCents)),
-    durationDays: medianInteger(sameType.map((row: any) => row.durationDays)),
+    personDaysHundredths: medianInteger(sameType.map((row) => row.personDaysHundredths)),
+    dayRateCents: medianInteger(sameType.map((row) => row.dayRateCents)),
+    durationDays: medianInteger(sameType.map((row) => row.durationDays)),
   }
   const metrics = [
     {
@@ -233,7 +318,7 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }: any)
       current: quote.values.personDaysHundredths,
       baseline: baseline.personDaysHundredths,
       currentText: `${formatHundredths(quote.values.personDaysHundredths)} 人天`,
-      baselineText: `${formatHundredths((baseline.personDaysHundredths as any))} 人天`,
+      baselineText: baseline.personDaysHundredths === null ? '—' : `${formatHundredths(baseline.personDaysHundredths)} 人天`,
     },
     {
       key: 'dayRate',
@@ -241,7 +326,7 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }: any)
       current: quote.values.dayRateCents,
       baseline: baseline.dayRateCents,
       currentText: `${formatCents(quote.values.dayRateCents)}/人天`,
-      baselineText: `${formatCents((baseline.dayRateCents as any))}/人天`,
+      baselineText: baseline.dayRateCents === null ? '—' : `${formatCents(baseline.dayRateCents)}/人天`,
     },
     {
       key: 'durationDays',
@@ -249,14 +334,14 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }: any)
       current: quote.values.plannedDurationDays,
       baseline: baseline.durationDays,
       currentText: `${quote.values.plannedDurationDays} 天`,
-      baselineText: `${baseline.durationDays} 天`,
+      baselineText: baseline.durationDays === null ? '—' : `${baseline.durationDays} 天`,
     },
   ]
   const threshold = rules.quote.historyDeviationThresholdBps
   const items = metrics.map((metric) => {
-    const deviationBps = metric.baseline === 0
+    const deviationBps = metric.baseline === null || metric.baseline === 0
       ? null
-      : mulDivRound(metric.current - metric.baseline!, 10000, (metric.baseline as any))
+      : mulDivRound(metric.current - metric.baseline, 10000, metric.baseline)
     const flagged = deviationBps !== null && Math.abs(deviationBps) >= threshold
     if (deviationBps !== null && Math.abs(deviationBps) >= threshold) {
       unknowns.push(unknown(`历史偏差 · ${metric.label}`, `${metric.currentText} 相对同类中位数 ${metric.baselineText} 偏离 ${formatBps(deviationBps)}`, '核对人天、单价或工期估算'))
@@ -269,19 +354,19 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }: any)
     }
   })
   return {
-    available: true,
+    available: true as const,
     projectType: quote.projectType,
     sampleSize: sameType.length,
     baseline,
     thresholdBps: threshold,
     items,
     flaggedCount: items.filter((item) => item.flagged).length,
-    evidence: sameType.map((row: any) => tableEvidence(history, row.record, { columns: ['项目ID', '项目类型', '人天数', '人天单价', '工期天'] })),
-    confidence: '推断',
+    evidence: sameType.map((row) => tableEvidence({ ...history, file: history.file ?? '报价/历史项目.csv' }, row.record, { columns: ['项目ID', '项目类型', '人天数', '人天单价', '工期天'] })),
+    confidence: '推断' as const,
   }
 }
 
-function assumptionLines(rules: any, asOf: any) {
+function assumptionLines(rules: { readonly quote: FullQuoteRules }, asOf: string): string[] {
   const quoteRules = rules.quote
   return [
     `口径日期：${asOf}；报价按含税口径输入。`,
@@ -292,25 +377,23 @@ function assumptionLines(rules: any, asOf: any) {
   ]
 }
 
-/**
- * Evaluate one parsed quote.
- * @param {ReturnType<typeof parseQuoteRecord>} quote
- * @param {{ history: any, historyRows: ReturnType<typeof parseHistoryRecord>[], rules: any, asOf: string, quotesTable: any }} context
- */
-export function computeQuote(quote: any, context: any) {
-  const { rules, history, historyRows, asOf, quotesTable, fixedOverlay, hasFixedLayer1 } = context as {
-    rules: { quote: { floorMarginBps: number; targetMarginBps: number; maxStandardWarrantyYears: number; minAdvanceRatioBps: number; fundingDaysAlert: number; historyDeviationThresholdBps: number; minHistoricalSamples: number } }
-    history: unknown
-    historyRows: unknown
-    asOf: string
-    quotesTable: unknown
-    fixedOverlay?: DealBlueprintOverlayItem
-    hasFixedLayer1?: boolean
-  }
+export interface ComputeQuoteContext {
+  readonly rules: { readonly quote: FullQuoteRules }
+  readonly history: QuoteTableLike
+  readonly historyRows: readonly ParsedHistoryRecord[]
+  readonly asOf: string
+  readonly quotesTable: QuoteTableLike
+  readonly fixedOverlay?: DealBlueprintOverlayItem
+  readonly hasFixedLayer1?: boolean
+}
+
+export function computeQuote(quote: ParsedQuoteRecord, context: ComputeQuoteContext) {
+  const { rules, history, historyRows, asOf, quotesTable, fixedOverlay, hasFixedLayer1 } = context
   const quoteRules = rules.quote
-  const values = quote.values
+  const values = quote.values as QuoteCalcInput
+  const quoteDate = quote.values.quoteDate ?? null
   const enabledAdjusters = fixedOverlay?.costAdjusters?.filter((a) => a.enabled)
-  const baseBig = computeQuoteCostsWithAdjustersBig(values as QuoteCalcInput, enabledAdjusters)
+  const baseBig = computeQuoteCostsWithAdjustersBig(values, enabledAdjusters)
   const base = {
     revenueExVatCents: toSafeNumber(baseBig.revenueExVatCents, '不含税收入'),
     vatCents: toSafeNumber(baseBig.vatCents, '增值税额'),
@@ -424,7 +507,7 @@ export function computeQuote(quote: any, context: any) {
     },
   ]
 
-  const historyResult = historyDeviation({ history, historyRows, quote, rules, unknowns })
+  const historyResult = historyDeviation({ history, historyRows, quote: { projectType: quote.projectType ?? '', values }, rules, unknowns })
   if (!historyResult.available) {
     unknowns.push(unknown('历史同类项目偏差', historyResult.reason, '补充同类历史项目或确认项目类型'))
   }
@@ -443,10 +526,10 @@ export function computeQuote(quote: any, context: any) {
   return {
     quoteId: quote.quoteId,
     opportunityId: quote.opportunityId ?? null,
-    project: quote.project,
-    customer: quote.customer,
-    projectType: quote.projectType,
-    quoteDate: values.quoteDate,
+    project: quote.project ?? '',
+    customer: quote.customer ?? '',
+    projectType: quote.projectType ?? '',
+    quoteDate,
     inputs: {
       quoteAmountCents: values.quoteAmountCents,
       vatRateBps: values.vatRateBps,
@@ -502,15 +585,17 @@ export function computeQuote(quote: any, context: any) {
     mustNegotiate,
     mustNegotiateText,
     unknowns,
-    evidence: [tableEvidence(quotesTable, quote.record, { columns: ['报价ID', '项目', '项目类型', '含税报价', '直接成本', '实施人天', '人天单价', '质保年数', '质保费率', '平均垫资额', '垫资天数', '首付款比例', '范围边界是否明确', '计划工期天'] })],
+    evidence: [tableEvidence({ ...quotesTable, file: quotesTable.file ?? '报价/报价单.csv' }, { ...quote.record, rowNumber: quote.record.rowNumber ?? 0 }, { columns: ['报价ID', '项目', '项目类型', '含税报价', '直接成本', '实施人天', '人天单价', '质保年数', '质保费率', '平均垫资额', '垫资天数', '首付款比例', '范围边界是否明确', '计划工期天'] })],
   }
 }
 
-/**
- * @param {string} rootDir
- * @param {{ asOf?: string, quoteId?: string }} [options]
- */
-export async function runQuotes(rootDir: any, options: any = {}) {
+export interface RunQuotesOptions {
+  readonly asOf?: string
+  readonly quoteId?: string
+  readonly archetypeRegistry?: DealsArchetypeRegistry
+}
+
+export async function runQuotes(rootDir: string, options: RunQuotesOptions = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const [context, loadedBlueprints] = await Promise.all([
     loadContext(rootDir, ['quotes', 'history']),
@@ -518,14 +603,23 @@ export async function runQuotes(rootDir: any, options: any = {}) {
   ])
   const fixedBp = loadedBlueprints.blueprints.find((b) => b.id === 'fixed-delivery')
   const fixedOverlay = fixedBp ? extractBlueprintOverlay(fixedBp) : undefined
-  const effectiveRules = structuredClone(context.rules)
+  const quoteRuleOverrides: Partial<Record<'floorMarginBps' | 'targetMarginBps' | 'maxStandardWarrantyYears' | 'minAdvanceRatioBps' | 'fundingDaysAlert', number>> = {}
   if (fixedBp) {
     for (const key of ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert'] as const) {
       if (Object.hasOwn(fixedBp.thresholds, key)) {
-        effectiveRules.quote[key] = fixedBp.thresholds[key]
+        quoteRuleOverrides[key] = fixedBp.thresholds[key]
       }
     }
   }
+  const effectiveRules = {
+    ...structuredClone(context.rules),
+    quote: {
+      ...context.rules.quote,
+      ...quoteRuleOverrides,
+    },
+  }
+  const effectiveQuoteMap = effectiveRules.quote as Record<string, number>
+  const baseQuoteMap = context.rules.quote as Record<string, number>
   const fixedOverlayFileCount = fixedBp?.overlayFileCount ?? 0
   const fixedOverlayWarningCount = fixedBp?.overlayWarningCount ?? 0
   const hasFixedLayer1 = Boolean(
@@ -533,7 +627,7 @@ export async function runQuotes(rootDir: any, options: any = {}) {
     && (fixedOverlayFileCount > 0 || fixedBp.origin === 'company-config')
     && (
       fixedOverlay !== undefined
-      || fixedBp.overriddenThresholdKeys.some((k) => effectiveRules.quote[k] !== context.rules.quote[k])
+      || fixedBp.overriddenThresholdKeys.some((k) => effectiveQuoteMap[k] !== baseQuoteMap[k])
       || fixedBp.costAdjusters.length > 0
       || fixedBp.disabledClauseIds.length > 0
       || fixedBp.clauseRules.some((c) => c.origin === 'company-config')
@@ -553,14 +647,14 @@ export async function runQuotes(rootDir: any, options: any = {}) {
   }
   const rawRulesSource = context.rulesInfo.source
   const mergedRulesSource = hasFixedLayer1
-    ? (rawRulesSource?.status === 'read'
+    ? (rawRulesSource.status === 'read'
       ? {
         ...rawRulesSource,
         ...(hasLayer1Warnings ? { status: 'warning' } : {}),
         file: `${String(rawRulesSource.file ?? '规则.json')} + ${bpSource.file}`,
-        reason: `${rawRulesSource.reason ? `${rawRulesSource.reason}；` : ''}${bpSource.reason}`,
+        reason: bpSource.reason,
       }
-      : rawRulesSource?.status === 'error'
+      : rawRulesSource.status === 'error'
         ? {
           ...rawRulesSource,
           status: 'warning',
@@ -568,8 +662,8 @@ export async function runQuotes(rootDir: any, options: any = {}) {
           reason: `${rawRulesSource.reason ? `${rawRulesSource.reason}；` : ''}${bpSource.reason}`,
         }
         : bpSource)
-    : (hasLayer1Warnings && rawRulesSource?.status === 'read'
-      ? { ...rawRulesSource, status: 'warning', reason: `${rawRulesSource.reason ? `${rawRulesSource.reason}；` : ''}定制叠加存在告警` }
+    : (hasLayer1Warnings && rawRulesSource.status === 'read'
+      ? { ...rawRulesSource, status: 'warning', reason: '定制叠加存在告警' }
       : rawRulesSource)
   const mergedRulesWarnings = [
     ...context.rulesInfo.warnings,
@@ -585,27 +679,27 @@ export async function runQuotes(rootDir: any, options: any = {}) {
   }
 
   const historyRows = history.status === 'read' ? history.rows.map(parseHistoryRecord) : []
-  const badHistory = historyRows.filter((row: any) => row.personDaysHundredths === null || row.dayRateCents === null || row.durationDays === null)
+  const badHistory = historyRows.filter((row) => row.personDaysHundredths === null || row.dayRateCents === null || row.durationDays === null)
   if (badHistory.length > 0) {
     unknowns.push(unknown('历史项目表', `历史项目表有 ${badHistory.length} 行无法解析`, '核对历史项目相关行'))
   }
 
-  const invalidQuotes = []
-  const computed = []
+  const invalidQuotes: Array<{ row: number; quoteId: string; reason: string }> = []
+  const computed: ReturnType<typeof computeQuote>[] = []
   if (quotes.status === 'read') {
-    const parsedAll = quotes.rows.map((record: any) => parseQuoteRecord(record))
-    const deduped = dedupeById(parsedAll, (item: any) => item.quoteId)
+    const parsedAll = quotes.rows.map((record) => parseQuoteRecord(record))
+    const deduped = dedupeById(parsedAll, (item) => item.quoteId)
     if (deduped.duplicates.length > 0) {
       unknowns.push(unknown('报价单', `报价单有重复报价ID：${deduped.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicate.record.rowNumber} 行与第 ${item.first.record.rowNumber} 行重复，保留第 ${item.first.record.rowNumber} 行）`).join('；')}`, '核对重复报价ID'))
     }
     for (const parsed of deduped.unique) {
       const record = parsed.record
       if (options.quoteId !== undefined && parsed.quoteId !== options.quoteId) continue
-      if (parsed.errors.length > 0) {
+      if ((parsed.errors?.length ?? 0) > 0) {
         invalidQuotes.push({
-          row: record.rowNumber,
+          row: record.rowNumber ?? 0,
           quoteId: parsed.quoteId,
-          reason: parsed.errors.join('；'),
+          reason: (parsed.errors ?? []).join('；'),
         })
         continue
       }
@@ -621,7 +715,7 @@ export async function runQuotes(rootDir: any, options: any = {}) {
         }))
       } catch (error) {
         invalidQuotes.push({
-          row: record.rowNumber,
+          row: record.rowNumber ?? 0,
           quoteId: parsed.quoteId,
           reason: `计算失败：${error instanceof Error ? error.message : String(error)}`,
         })

@@ -339,3 +339,180 @@ test('BUG-281: forceRefresh malformed JSON / AbortError / invalid ok object stil
   const seq3 = store.getSnapshot().snapshotSettledSeq
   assert.ok(seq3 > seq2, 'object without ok boolean must bump snapshotSettledSeq so Home exits loading')
 })
+
+test('HomeLoadState discriminated union keeps loading, ready, and error states mutually exclusive and recovers on retry', async () => {
+  const pending: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = []
+  const mockFetch = () => new Promise((resolve, reject) => { pending.push({ resolve, reject }) })
+  const t = (k: string) => k
+  const plugin: any = loadPlugin(hookReact, mockFetch)
+  const regs: any[] = []
+  plugin.apply({
+    effect: (fn: any) => fn(),
+    locale: { register: () => () => {}, bind: () => t },
+    slots: { inject: (_n: string, fn: any) => fn(), register: (opts: any, comp: any) => { regs.push({ opts, comp }); return () => {} } },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'deals' }) }, selectPanel: () => {} },
+    get: () => undefined,
+  })
+  const home = regs.find((r: any) => r.opts.name === 'main' && r.opts.key === 'deals').comp
+  const root = mount(home, {
+    t,
+    useSessions: (sel: any) => sel({ ids: [], byId: {} }),
+    useWorkspaces: (sel: any) => sel({ archivedSessionIds: [] }),
+  })
+  const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)) }
+  await flush()
+  // Initially loading with no stale data or error
+  assert.equal(root.element.props.loading, true)
+  assert.equal(root.element.props.error, null)
+  assert.equal(root.element.props.data, null)
+
+  // Transition loading -> error
+  for (const d of pending.splice(0)) d.reject(new Error('network blip'))
+  await flush()
+  assert.equal(root.element.props.loading, false)
+  assert.match(String(root.element.props.error), /network blip/)
+
+  // Retry: error -> loading -> ready
+  root.element.props.onRefresh()
+  await flush()
+  assert.equal(root.element.props.loading, true)
+  assert.match(String(root.element.props.error), /network blip/)
+  const payload = {
+    ok: true, shellMode: 'standalone', asOf: '2026-12-26', quarter: '2026Q4',
+    generatedAt: '2026-12-26T00:00:00Z', overview: { figures: { gapCents: 0 } },
+    quotes: { quotes: [] }, health: { opportunities: [], attention: [], needsVerification: [] },
+  }
+  for (const d of pending.splice(0)) d.resolve({ ok: true, status: 200, json: async () => payload })
+  await flush()
+  assert.equal(root.element.props.loading, false)
+  assert.equal(root.element.props.error, null)
+  assert.equal(root.element.props.data?.asOf, '2026-12-26')
+})
+
+test('external fusionStore forceRefresh updates HomeView when Home is already ready and preserves stale data on ok:false', async () => {
+  const pending: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = []
+  const mockFetch = () => new Promise((resolve, reject) => { pending.push({ resolve, reject }) })
+  const t = (k: string) => k
+  const plugin: any = loadPlugin(hookReact, mockFetch)
+  const regs: any[] = []
+  plugin.apply({
+    effect: (fn: any) => fn(),
+    locale: { register: () => () => {}, bind: () => t },
+    slots: { inject: (_n: string, fn: any) => fn(), register: (opts: any, comp: any) => { regs.push({ opts, comp }); return () => {} } },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'deals' }) }, selectPanel: () => {} },
+    get: () => undefined,
+  })
+  const home = regs.find((r: any) => r.opts.name === 'main' && r.opts.key === 'deals').comp
+  const root = mount(home, {
+    t,
+    useSessions: (sel: any) => sel({ ids: [], byId: {} }),
+    useWorkspaces: (sel: any) => sel({ archivedSessionIds: [] }),
+  })
+  const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)) }
+  await flush()
+
+  const base = {
+    ok: true,
+    shellMode: 'standalone',
+    asOf: '2026-12-18',
+    quarter: '2026Q4',
+    generatedAt: '2026-12-18T00:00:00Z',
+    overview: { figures: { gapCents: 0 } },
+    quotes: { quotes: [] },
+    health: { opportunities: [{ id: 'opp-1', name: '旧商机名' }], attention: [], needsVerification: [] },
+  }
+  for (const d of pending.splice(0)) {
+    d.resolve({ ok: true, status: 200, json: async () => base })
+  }
+  await flush()
+  assert.equal(root.element.props.loading, false)
+  assert.equal(root.element.props.data?.asOf, '2026-12-18')
+  assert.equal(root.element.props.data?.health?.opportunities?.[0]?.name, '旧商机名')
+
+  const updated = {
+    ...base,
+    asOf: '2026-12-26',
+    generatedAt: '2026-12-26T00:00:00Z',
+    health: { opportunities: [{ id: 'opp-1', name: '快刷新哨兵-名' }], attention: [], needsVerification: [] },
+  }
+  await plugin.fusionStore.forceRefresh(
+    async () => ({ ok: true, status: 200, json: async () => updated }),
+    '/deals-butler/snapshot',
+  )
+  await flush()
+  assert.equal(root.element.props.loading, false)
+  assert.equal(root.element.props.error, null)
+  assert.equal(root.element.props.data?.asOf, '2026-12-26')
+  assert.equal(root.element.props.data?.health?.opportunities?.[0]?.name, '快刷新哨兵-名')
+
+  await plugin.fusionStore.forceRefresh(
+    async () => ({ ok: true, status: 200, json: async () => ({ ok: false, code: 'SNAPSHOT_FAILED', message: 'refresh boom' }) }),
+    '/deals-butler/snapshot',
+  )
+  await flush()
+  assert.equal(root.element.props.loading, false)
+  assert.equal(root.element.props.data?.asOf, '2026-12-26')
+  assert.equal(root.element.props.data?.health?.opportunities?.[0]?.name, '快刷新哨兵-名')
+  assert.match(String(root.element.props.error), /refresh boom/)
+})
+
+test('DeskEvidenceLoadState transitions idle -> loading -> ready / error cleanly without stale overlap', async () => {
+  const { createSessionDeskView } = await import('../../packages/dsh-deals-butler/src/client/session-desk-view.ts')
+  const prevFetch = globalThis.fetch
+  const pending: Array<{ resolve: (v: Response) => void; reject: (e: unknown) => void }> = []
+  globalThis.fetch = (() => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }) })) as typeof fetch
+  try {
+    const t = (k: string) => k
+    const ui: any = createUiPrimitives(hookReact)
+    const desk: any = createSessionDeskView(hookReact, ui, createSessionFusionStore(), {
+      OriginalContent: ({ result }: any) => hookReact.createElement('div', { 'data-testid': 'desk-ev-ok' }, result?.text ?? 'ok'),
+      QuoteSandboxPanel: () => null,
+      DealCanvasPanel: () => null,
+      PANEL_ID: 'deals',
+    })
+    const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)) }
+    const root = mount(desk.InlineEvidenceViewer, {
+      t,
+      item: { evidenceId: 'ev_0123456789abcdef0123', file: 'a.md', locator: 'L1', excerpt: 'hi', verified: true },
+      asOf: '2026-12-26',
+      quarter: '2026Q4',
+      onClose: () => {},
+    })
+    await flush()
+    assert.match(html(root.element), /originalLoading/)
+    assert.doesNotMatch(html(root.element), /desk-ev-ok/)
+    assert.doesNotMatch(html(root.element), /originalFailed/)
+
+    // loading -> ready
+    for (const d of pending.splice(0)) {
+      d.resolve(new Response(JSON.stringify({ ok: true, kind: 'document', text: 'verified-body' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }))
+    }
+    await flush()
+    assert.match(html(root.element), /verified-body/)
+    assert.doesNotMatch(html(root.element), /originalLoading/)
+    assert.doesNotMatch(html(root.element), /originalFailed/)
+
+    // switching evidenceId -> loading -> error (must not keep stale verified-body)
+    root.setProps({
+      t,
+      item: { evidenceId: 'ev_fedcba9876543210fedc', file: 'b.md', locator: 'L2', excerpt: 'bye', verified: true },
+      asOf: '2026-12-26',
+      quarter: '2026Q4',
+      onClose: () => {},
+    })
+    await flush()
+    assert.match(html(root.element), /originalLoading/)
+    assert.doesNotMatch(html(root.element), /verified-body/)
+    for (const d of pending.splice(0)) d.reject(new Error('evidence boom'))
+    await flush()
+    assert.match(html(root.element), /originalFailed/)
+    assert.match(html(root.element), /evidence boom/)
+    assert.doesNotMatch(html(root.element), /verified-body/)
+    assert.doesNotMatch(html(root.element), /originalLoading/)
+  } finally {
+    globalThis.fetch = prevFetch
+  }
+})

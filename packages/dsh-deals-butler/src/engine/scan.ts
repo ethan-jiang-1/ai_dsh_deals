@@ -12,7 +12,11 @@ const QUOTE_TABLES = ['quotes', 'history']
  * "what did you actually read?" entry point for the agent.
  * @param {string} rootDir
  */
-export async function runScan(rootDir: any, options: any = {}) {
+export interface ScanOptions {
+  readonly asOf?: string
+}
+
+export async function runScan(rootDir: string, options: ScanOptions = {}) {
   const [context, hybrid] = await Promise.all([
     loadContext(rootDir, TABLE_NAMES),
     loadHybridIntakeConfig(rootDir),
@@ -25,16 +29,25 @@ export async function runScan(rootDir: any, options: any = {}) {
     ...(hybrid.l1Caps !== null ? { caps: { asOf, ...hybrid.l1Caps } } : {}),
   })
   const l1Read = l1.hasOpportunityL1
-  const tables = Object.values<any>(context.tables).map((table: any) => ({
+  const tableMap = context.tables as Record<string, {
+    readonly name: string
+    readonly file: string
+    readonly status: string
+    readonly rows?: readonly unknown[]
+    readonly reason?: string | null
+    readonly format?: string
+    readonly sheet?: string
+  }>
+  const tables = Object.values(tableMap).map((table) => ({
     name: table.name,
     file: table.file,
     status: table.status,
-    rows: table.status === 'read' ? table.rows.length : null,
+    rows: table.status === 'read' ? (table.rows?.length ?? 0) : null,
     reason: table.reason ?? null,
     ...(table.format === undefined ? {} : { format: table.format }),
     ...(table.sheet === undefined ? {} : { sheet: table.sheet }),
   }))
-  const isRead = (name: any) => context.tables[name]?.status === 'read'
+  const isRead = (name: string) => tableMap[name]?.status === 'read'
   return {
     question: '数据可用性',
     dataDir: rootDir,

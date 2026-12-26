@@ -8,12 +8,24 @@ export { DEFAULT_RULES, RULES_FILE, RULE_LIMITS, buildIncrementalRulesExport, me
 
 const MAX_RULES_BYTES = 5 * 1024 * 1024
 
+export type RulesSource =
+  | { readonly file: string; readonly status: 'missing'; readonly reason?: undefined; readonly bytes?: undefined; readonly sha256?: undefined; readonly modifiedAt?: undefined }
+  | { readonly file: string; readonly status: 'error'; readonly reason: string; readonly bytes?: number; readonly sha256?: string; readonly modifiedAt?: string }
+  | { readonly file: string; readonly status: 'read'; readonly bytes: number; readonly sha256: string; readonly modifiedAt?: string; readonly reason?: undefined }
+
+export interface LoadRulesResult {
+  readonly rules: ReturnType<typeof mergeRules>['rules']
+  readonly overrides: Record<string, unknown>
+  readonly warnings: string[]
+  readonly source: RulesSource
+}
+
 /**
  * Read optional 规则.json confined to `rootDir`. A missing file is not an
  * error; escaping symlinks, non-regular files, oversized files, and malformed
  * JSON are reported to the caller and the default rules stay in effect.
  */
-export async function loadRules(rootDir: string) {
+export async function loadRules(rootDir: string): Promise<LoadRulesResult> {
   const file = join(rootDir, RULES_FILE)
   try {
     await lstat(file)

@@ -25,6 +25,7 @@ test('M1 demo figures use code-computed cents, high-confidence deals, and gap ca
     '质保年限待谈；采购流程未走',
     '招标准入资质未确认；技术交流刚启动',
   ])
+  assert.equal(result.collections.available, true)
   assert.equal(result.collections.dueCents, 655000000)
   assert.equal(result.collections.receivedCents, 340000000)
   assert.equal(result.collections.outstandingCents, 315000000)

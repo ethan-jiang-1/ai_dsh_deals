@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 /**
  * AST-based code invariant gate (`typescript@5.9.3`, zero extra npm deps).
- * Enforces 6 structural invariants with AI-friendly fix guidance, per-file
- * "ratchet down only" ceilings (`checks/rules/code-invariants-ratchet.json`), and
- * three-lock exemptions (`// allow-<rule>: <reason> | expires: YYYY-MM-DD | owner: <owner>`).
- *
- * Uses AST node leading/trailing comment ranges (immune to regex/template/JSX
- * scanner desync) and enforces strict trailing vs standalone exemption scoping.
+ * Enforces structural invariants with AI-friendly fix guidance, per-file
+ * "ratchet down only" three-lock ceilings (`checks/rules/code-invariants-ratchet.json`,
+ * `schema: 2`), and three-lock exemptions
+ * (`// allow-<rule>: <reason> | expires: YYYY-MM-DD | owner: <owner>`).
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -16,6 +14,8 @@ import { walkTsFiles } from '../lib/shared-fs.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const RATCHET_REL = 'checks/rules/code-invariants-ratchet.json'
+const DEFAULT_RATCHET_EXPIRES = '2027-01-31'
+const DEFAULT_RATCHET_OWNER = '@deals-owner'
 
 export const INVARIANT_RULE_IDS = [
   'no-new-explicit-any',
@@ -24,6 +24,11 @@ export const INVARIANT_RULE_IDS = [
   'no-nullable-money-coercion',
   'no-plain-object-untrusted-dict',
   'no-raw-arg-in-error',
+  'no-ts-suppression',
+  'no-double-cast-unknown',
+  'no-float-money-math',
+  'no-raw-escape-keydown',
+  'no-silent-catch-in-host-tools',
 ] as const
 
 export type InvariantRuleId = (typeof INVARIANT_RULE_IDS)[number]
@@ -32,30 +37,25 @@ const RULE_ID_SET: ReadonlySet<string> = new Set(INVARIANT_RULE_IDS)
 const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
   'no-new-explicit-any': '改用精确域类型，或 unknown + src/engine/schema-boundary.ts 边界解析器（严禁新增显式 any 掏空 strict: true）',
   'no-json-stringify-equality': '改用规范化字段比较或 canonical key helper（禁止 JSON.stringify 判语义相等，防键序漂移 BUG-270）',
-  'no-raw-fs-without-containment': '改用 src/engine/safe-path.ts 的 confineToDirectory/confineToDirectorySync 约束路径后再读写',
+  'no-raw-fs-without-containment': '改用 src/engine/safe-path.ts 的 confineToDirectory*/readSafeContained*/readConfinedFile*/isPathInside/realpathIfExists 在执行 fs I/O 的同一函数内约束路径',
   'no-nullable-money-coercion': '改用 src/client/helpers.ts 的 formatWanOrMissing / safeIntOrNull（禁止将缺失金额/毛利静默强转为 0）',
   'no-plain-object-untrusted-dict': '改用 new Map() 或 Object.create(null) + Object.hasOwn（禁止裸 {} 动态键索引防 __proto__ 污染）',
-  'no-raw-arg-in-error': '改用精确脱敏辅助函数（redactToken/redactSecret/sanitizeForLog/maskSecret）或仅输出长度/错误码，禁止在报错里直插原始参数/凭据',
+  'no-raw-arg-in-error': '改用精确脱敏辅助函数（redactToken/redactSecret/redactErrorText/sanitizeForLog/maskSecret）或仅输出长度/错误码，禁止在报错里直插原始参数/凭据',
+  'no-ts-suppression': '禁止 @ts-ignore / @ts-expect-error / @ts-nocheck；改用精确类型、type guard 或 schema-boundary.ts 解析器',
+  'no-double-cast-unknown': '禁止 `as unknown as` 双重强制转换；改用窄化 type guard、泛型接口或运行时校验',
+  'no-float-money-math': '禁止在引擎对金额/费率执行浮点乘除或 parseFloat；改用 BigInt/整数分/基点与 src/engine/money.ts',
+  'no-raw-escape-keydown': '禁止在 dialog-focus-trap.ts 之外手写 Escape keydown 监听；改用 src/client/dialog-focus-trap.ts 的 registerStackedDialog / handleStackedDialogKeyDown',
+  'no-silent-catch-in-host-tools': '禁止在 src/host/ 或 src/tools/ 中留空 catch 或仅注释吞错；改用 ctx.logger.warn、结构化错误返回或显式 ENOENT 分支',
 }
 
 const ZERO_TOLERANCE_RULES: ReadonlySet<InvariantRuleId> = new Set([
   'no-json-stringify-equality',
   'no-nullable-money-coercion',
-])
-
-const UNTRUSTED_DICT_FILES: ReadonlySet<string> = new Set([
-  'packages/dsh-deals-butler/src/engine/guard-policy.ts',
-  'packages/dsh-deals-butler/src/engine/connector-mapping.ts',
-  'packages/dsh-deals-butler/src/engine/records.ts',
-  'packages/dsh-deals-butler/src/engine/snapshot.ts',
-  'packages/dsh-deals-butler/src/engine/remote-cache.ts',
-  'packages/dsh-deals-butler/src/engine/data.ts',
-  'packages/dsh-deals-butler/src/engine/l1.ts',
-])
-
-const RAW_ERROR_FILES: ReadonlySet<string> = new Set([
-  'packages/dsh-deals-butler/src/engine/guard-policy.ts',
-  'tools/deals/export-overlay.ts',
+  'no-ts-suppression',
+  'no-double-cast-unknown',
+  'no-float-money-math',
+  'no-raw-escape-keydown',
+  'no-silent-catch-in-host-tools',
 ])
 
 const MONEY_FORMATTERS: ReadonlySet<string> = new Set([
@@ -80,14 +80,52 @@ const APPROVED_SANITIZERS: ReadonlySet<string> = new Set([
   'redactToken',
   'redactSecret',
   'redactSecrets',
+  'redactErrorText',
   'sanitizeForLog',
   'maskSecret',
 ])
 
-const MONEY_IDENT_RE = /(?:Cents|Bps|Margin|Profit|Gap|Delta|Amount|Overdue|Received|Due|Days|daysLeft|Qty|Years|Price|daysBetween)\b/
+const RAW_FS_IO_CALLS: ReadonlySet<string> = new Set([
+  'readFile', 'readFileSync',
+  'writeFile', 'writeFileSync',
+  'appendFile', 'appendFileSync',
+  'open', 'openSync',
+  'stat', 'statSync',
+  'lstat', 'lstatSync',
+  'readdir', 'readdirSync',
+  'mkdir', 'mkdirSync',
+  'unlink', 'unlinkSync',
+  'rm', 'rmSync',
+  'rename', 'renameSync',
+  'copyFile', 'copyFileSync',
+  'cp', 'cpSync',
+  'link', 'linkSync',
+  'symlink', 'symlinkSync',
+  'createReadStream', 'createWriteStream',
+])
+
+const CONTAINMENT_HELPERS: ReadonlySet<string> = new Set([
+  'confineToDirectory',
+  'confineToDirectorySync',
+  'readSafeContainedFile',
+  'readSafeContainedFileSync',
+  'readConfinedFile',
+  'readConfinedFileSync',
+  'resolveSafeSubpath',
+  'resolveSafeSubpathSync',
+  'resolveSafeDataDir',
+  'isPathInside',
+  'realpathIfExists',
+  'realpathIfExistsSync',
+  'nearestExistingRealpathSync',
+])
+
+const MONEY_IDENT_RE = /(?:Cents|Bps|Margin|Profit|Gap|Delta|Amount|Overdue|Received|Due|Days|daysLeft|Qty|Years|Price|daysBetween|Cash|Cost|Revenue|Fee|Rate|Pct|Subtotal|Balance|Funding|Deposit|Advance|Retention|Warranty|Discount|Rebate)(?!Count\b|Size\b|Ms\b|Index\b|Length\b|Port\b|Timeout\b)\b/i
+const MONEY_FLOAT_IDENT_RE = /(?:Cents|Bps|Margin|Profit|Gap|Delta|Amount|Overdue|Received|Due|Price|Cash|Cost|Revenue|Fee|Rate|Pct|Subtotal|Balance|Funding|Deposit|Advance|Retention|Warranty|Discount|Rebate)/i
 const RAW_ARG_IDENT_RE = /(?:raw|arg|value|cred|token|secret|key|header|url|input|entry|flag)/i
 const SAFE_META_PROP_RE = /^(?:length|size|code|type|kind|line|column|index|count)$/
 const ALLOW_DIRECTIVE_RE = /\ballow-([a-z0-9-]+)\s*:(.*)$/
+const TS_SUPPRESSION_RE = /@ts-(?:ignore|expect-error|nocheck)\b/
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const MEANINGFUL_TOKEN_RE = /[\p{L}\p{N}]{2}/u
 
@@ -99,9 +137,16 @@ interface Finding {
   readonly zeroTolerance?: boolean
 }
 
+export interface RatchetEntry {
+  readonly max: number
+  readonly reason: string
+  readonly expires: string
+  readonly owner: string
+}
+
 interface RatchetConfig {
   readonly schema: number
-  readonly rules: Partial<Record<InvariantRuleId, Record<string, number>>>
+  readonly rules: Partial<Record<InvariantRuleId, Record<string, RatchetEntry>>>
 }
 
 export interface CodeInvariantsReport {
@@ -135,11 +180,6 @@ interface CommentRecord {
   readonly text: string
 }
 
-/**
- * Extract genuine TS/JS comments from AST leading/trailing trivia only.
- * Unlike a raw `ts.createScanner`, this cannot be desynced by template tails,
- * regex literals containing `/*`, or JSX text nodes.
- */
 function collectAstComments(sf: ts.SourceFile, source: string): CommentRecord[] {
   const seen = new Set<string>()
   const records: CommentRecord[] = []
@@ -181,14 +221,13 @@ function collectAstComments(sf: ts.SourceFile, source: string): CommentRecord[] 
 }
 
 function parseExemptions(
-  sf: ts.SourceFile,
+  comments: readonly CommentRecord[],
   fileRel: string,
-  source: string,
   today: string,
   problems: string[],
 ): Map<string, Set<number>> {
   const exemptLines = new Map<string, Set<number>>()
-  for (const comment of collectAstComments(sf, source)) {
+  for (const comment of comments) {
     const match = ALLOW_DIRECTIVE_RE.exec(comment.text)
     if (!match) continue
     const ruleId = match[1]
@@ -216,8 +255,6 @@ function parseExemptions(
       exemptLines.set(ruleId, set)
     }
     set.add(comment.line)
-    // Only standalone comment lines exempt the immediately following line;
-    // inline trailing comments only exempt their own line.
     if (comment.standalone) {
       set.add(comment.line + 1)
     }
@@ -278,6 +315,18 @@ function isZeroLiteral(expr: ts.Expression, zeroVars: ReadonlySet<string> = new 
   if (ts.isIdentifier(node) && zeroVars.has(node.text)) return true
   if (ts.isPrefixUnaryExpression(node) && (node.operator === ts.SyntaxKind.MinusToken || node.operator === ts.SyntaxKind.PlusToken)) {
     return isZeroLiteral(node.operand, zeroVars)
+  }
+  return false
+}
+
+function isNonIntegerFloatLiteral(expr: ts.Expression): boolean {
+  const node = unwrap(expr)
+  if (ts.isNumericLiteral(node)) {
+    const val = Number(node.text)
+    return Number.isFinite(val) && !Number.isInteger(val)
+  }
+  if (ts.isPrefixUnaryExpression(node) && (node.operator === ts.SyntaxKind.MinusToken || node.operator === ts.SyntaxKind.PlusToken)) {
+    return isNonIntegerFloatLiteral(node.operand)
   }
   return false
 }
@@ -373,6 +422,11 @@ function isNullishZeroCoercion(expr: ts.Expression, zeroVars: ReadonlySet<string
   return null
 }
 
+function isMoneyIdentText(text: string): boolean {
+  if (/(?:Count|Size|Ms|Index|Length|Port|Timeout)\b/.test(text)) return false
+  return MONEY_IDENT_RE.test(text)
+}
+
 function isMoneyFormatterCallee(expr: ts.Expression): string | null {
   const callee = unwrap(expr)
   if (ts.isIdentifier(callee) && MONEY_FORMATTERS.has(callee.text)) return callee.text
@@ -391,7 +445,6 @@ function isRawSensitiveExpr(expr: ts.Expression): boolean {
       ? callee.text
       : (ts.isPropertyAccessExpression(callee) ? callee.name.text : '')
     if (APPROVED_SANITIZERS.has(fnName)) return false
-    // Any other function call (including unknown `safe*`/`trim()`/`String()`) is tainted if any argument is tainted.
     if (ts.isPropertyAccessExpression(callee) && isRawSensitiveExpr(callee.expression)) return true
     return node.arguments.some((arg) => ts.isExpression(arg) && isRawSensitiveExpr(arg))
   }
@@ -419,22 +472,161 @@ function isStaticKeyExpr(expr: ts.Expression | undefined): boolean {
   return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isNumericLiteral(node)
 }
 
-function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void {
-  const inSrc = fileRel.startsWith('packages/dsh-deals-butler/src/')
-  const inAnyScope = inSrc || fileRel.startsWith('checks/') || fileRel.startsWith('tools/')
-  const inEngine = fileRel.startsWith('packages/dsh-deals-butler/src/engine/') && fileRel !== 'packages/dsh-deals-butler/src/engine/safe-path.ts'
+function isFunctionLike(node: ts.Node): node is ts.FunctionLikeDeclarationBase {
+  return ts.isFunctionDeclaration(node)
+    || ts.isFunctionExpression(node)
+    || ts.isArrowFunction(node)
+    || ts.isMethodDeclaration(node)
+    || ts.isGetAccessorDeclaration(node)
+    || ts.isSetAccessorDeclaration(node)
+    || ts.isConstructorDeclaration(node)
+}
+
+function hasZeroAssignmentToIdent(stmt: ts.Statement, identName: string, zeroVars: ReadonlySet<string>): boolean {
+  const check = (s: ts.Statement): boolean => {
+    if (ts.isExpressionStatement(s)) {
+      const expr = unwrap(s.expression)
+      if (
+        ts.isBinaryExpression(expr)
+        && expr.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        && unwrap(expr.left).getText() === identName
+        && isZeroLiteral(expr.right, zeroVars)
+      ) {
+        return true
+      }
+    }
+    if (ts.isBlock(s)) return s.statements.some(check)
+    return false
+  }
+  return check(stmt)
+}
+
+function extractGuardTargetIdent(cond: ts.Expression, sf: ts.SourceFile): string | null {
+  const node = unwrap(cond)
+  if (ts.isBinaryExpression(node)) {
+    if (isNullOrUndefinedLiteral(node.right)) return unwrap(node.left).getText(sf)
+    if (isNullOrUndefinedLiteral(node.left)) return unwrap(node.right).getText(sf)
+  }
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    const inner = unwrap(node.operand)
+    if (ts.isCallExpression(inner) && inner.arguments.length >= 1) {
+      const callee = unwrap(inner.expression)
+      if (
+        ts.isPropertyAccessExpression(callee)
+        && ts.isIdentifier(callee.expression)
+        && callee.expression.text === 'Number'
+        && (callee.name.text === 'isFinite' || callee.name.text === 'isInteger' || callee.name.text === 'isSafeInteger')
+      ) {
+        return unwrap(inner.arguments[0]).getText(sf)
+      }
+    }
+  }
+  return null
+}
+
+function isConfinedPathParam(fn: ts.FunctionLikeDeclarationBase, confinedPathTypeAliases: ReadonlySet<string>): boolean {
+  if (confinedPathTypeAliases.size === 0) return false
+  return fn.parameters.some((p) => {
+    if (!p.type) return false
+    let matched = false
+    const checkType = (node: ts.Node): void => {
+      if (matched) return
+      if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName) && confinedPathTypeAliases.has(node.typeName.text)) {
+        matched = true
+        return
+      }
+      ts.forEachChild(node, checkType)
+    }
+    checkType(p.type)
+    return matched
+  })
+}
+
+function scanFile(sf: ts.SourceFile, fileRel: string, comments: readonly CommentRecord[], findings: Finding[]): void {
+  const inPkgSrc = /^packages\/[^/]+\/src\//.test(fileRel)
+  const inEngine = /^packages\/[^/]+\/src\/engine\//.test(fileRel) && !fileRel.endsWith('/src/engine/safe-path.ts')
+  const inClient = /^packages\/[^/]+\/src\/client\//.test(fileRel)
+  const inHostOrTools = /^packages\/[^/]+\/src\/(?:host|tools)\//.test(fileRel)
+  const inAnyScope = inPkgSrc || fileRel.startsWith('checks/') || fileRel.startsWith('tools/') || fileRel.startsWith('probes/')
+  const inUntrustedDictScope = /^packages\/[^/]+\/src\/(?:engine|host|tools)\//.test(fileRel)
+    || fileRel.startsWith('packages/dsh-deals-companion-template/src/')
+  const inErrorScope = inPkgSrc || fileRel.startsWith('tools/')
+  const inEscapeScope = inClient && fileRel !== 'packages/dsh-deals-butler/src/client/dialog-focus-trap.ts'
+  const inFsScope = inPkgSrc && !fileRel.endsWith('/src/engine/safe-path.ts')
+
+  // 7. no-ts-suppression (AST comments only — ignores string literals)
+  for (const comment of comments) {
+    if (TS_SUPPRESSION_RE.test(comment.text)) {
+      findings.push({
+        rule: 'no-ts-suppression',
+        file: fileRel,
+        line: comment.line,
+        detail: `禁止 TS 抑制注释：${comment.text.trim().slice(0, 60)}`,
+        zeroTolerance: true,
+      })
+    }
+  }
 
   let hasFsImport = false
   let fsImportLine = 0
   let hasSafePathImport = false
+  const confinedPathTypeAliases = new Set<string>()
+  const fsImportedNames = new Set<string>()
+  const fsNamespaceNames = new Set<string>()
   const jsonStringVars = new Set<string>()
   const zeroVars = new Set<string>()
+  const floatVars = new Set<string>()
   const plainObjVars = new Map<string, number>()
   const flaggedPlainDictVars = new Set<string>()
   const flaggedCoercions = new Set<ts.Node>()
+  const fnRawFsCalls = new Map<ts.Node | 'module', Array<{ line: number; name: string }>>()
+  const fnHasContainment = new Map<ts.Node | 'module', boolean>()
+  const parentScope = new Map<ts.Node | 'module', ts.Node | 'module'>()
+  const scopeStack: Array<ts.Node | 'module'> = ['module']
 
-  // Pre-pass for single-file aliases used by JSON.stringify equality, const-zero fallback, & plain object tracking
+  const isFsSpec = (spec: string) => /^(?:node:)?fs(?:\/promises)?$/.test(spec)
+
+  // Pre-pass for imports, const-zero aliases, JSON.stringify vars, plain object vars
   const preVisit = (node: ts.Node) => {
+    if (inFsScope) {
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+        const spec = node.moduleSpecifier.text
+        const clause = node.importClause
+        const typeOnly = clause?.isTypeOnly === true
+        if (!typeOnly && isFsSpec(spec)) {
+          hasFsImport = true
+          if (fsImportLine === 0) fsImportLine = lineOf(sf, node)
+          const bindings = clause?.namedBindings
+          if (bindings && ts.isNamedImports(bindings)) {
+            for (const el of bindings.elements) {
+              if (el.isTypeOnly) continue
+              const orig = el.propertyName ? el.propertyName.text : el.name.text
+              if (RAW_FS_IO_CALLS.has(orig)) fsImportedNames.add(el.name.text)
+            }
+          } else if (bindings && ts.isNamespaceImport(bindings)) {
+            fsNamespaceNames.add(bindings.name.text)
+          }
+          if (clause?.name) fsNamespaceNames.add(clause.name.text)
+        }
+        if (/(?:^|\/)safe-path\.ts$/.test(spec) && clause) {
+          if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+            for (const el of clause.namedBindings.elements) {
+              const orig = el.propertyName ? el.propertyName.text : el.name.text
+              if (orig === 'ConfinedPath') confinedPathTypeAliases.add(el.name.text)
+            }
+          }
+          if (!typeOnly) {
+            const hasRuntimeBinding = Boolean(clause.name)
+              || (clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings))
+              || (clause.namedBindings !== undefined && ts.isNamedImports(clause.namedBindings) && clause.namedBindings.elements.some((el) => !el.isTypeOnly))
+            if (hasRuntimeBinding) hasSafePathImport = true
+          }
+        }
+      } else if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && isFsSpec(node.moduleSpecifier.text)) {
+        hasFsImport = true
+        if (fsImportLine === 0) fsImportLine = lineOf(sf, node)
+      }
+    }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       const init = unwrap(node.initializer)
       const isConstDecl = ts.isVariableDeclarationList(node.parent)
@@ -442,10 +634,13 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
       if (isConstDecl && isZeroLiteral(init, zeroVars)) {
         zeroVars.add(node.name.text)
       }
+      if (isConstDecl && (isNonIntegerFloatLiteral(init) || (ts.isIdentifier(init) && floatVars.has(init.text)))) {
+        floatVars.add(node.name.text)
+      }
       if (isJsonStringifyCall(init, jsonStringVars)) {
         jsonStringVars.add(node.name.text)
       }
-      if (UNTRUSTED_DICT_FILES.has(fileRel)) {
+      if (inUntrustedDictScope) {
         if (ts.isObjectLiteralExpression(init)) {
           plainObjVars.set(node.name.text, lineOf(sf, node))
         } else if (ts.isIdentifier(init) && plainObjVars.has(init.text)) {
@@ -469,6 +664,16 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
   }
 
   const visit = (node: ts.Node) => {
+    const pushedFn = isFunctionLike(node)
+    if (pushedFn) {
+      parentScope.set(node, scopeStack[scopeStack.length - 1])
+      scopeStack.push(node)
+      if (inFsScope && isConfinedPathParam(node, confinedPathTypeAliases)) {
+        fnHasContainment.set(node, true)
+      }
+    }
+    const currentScope = scopeStack[scopeStack.length - 1]
+
     // 1. no-new-explicit-any
     if (inAnyScope && node.kind === ts.SyntaxKind.AnyKeyword) {
       findings.push({
@@ -479,7 +684,7 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
       })
     }
 
-    // 2. no-json-stringify-equality (direct, temp var, JSON['stringify'], globalThis, Object.is)
+    // 2. no-json-stringify-equality
     if (inAnyScope) {
       if (
         ts.isBinaryExpression(node)
@@ -520,45 +725,47 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
       }
     }
 
-    // 3. no-raw-fs-without-containment (static import/export, dynamic import, require, getBuiltinModule)
-    if (inEngine) {
-      const isFsSpec = (spec: string) => /^(?:node:)?fs(?:\/promises)?$/.test(spec)
-      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-        const spec = node.moduleSpecifier.text
-        const clause = node.importClause
-        const typeOnly = clause?.isTypeOnly === true
-        if (!typeOnly && isFsSpec(spec)) {
+    // 3. no-raw-fs-without-containment (per-function call-site tracking)
+    if (inFsScope && ts.isCallExpression(node)) {
+      const arg0 = node.arguments[0] ? unwrap(node.arguments[0]) : null
+      const callee = unwrap(node.expression)
+      if (arg0 && ts.isStringLiteral(arg0) && isFsSpec(arg0.text)) {
+        if (
+          callee.kind === ts.SyntaxKind.ImportKeyword
+          || (ts.isIdentifier(callee) && callee.text === 'require')
+          || ((ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) && propNameOf(callee) === 'getBuiltinModule')
+        ) {
           hasFsImport = true
           if (fsImportLine === 0) fsImportLine = lineOf(sf, node)
         }
-        // Only count a real local `./safe-path.ts` import with at least one non-empty runtime binding.
-        if (!typeOnly && spec === './safe-path.ts' && clause) {
-          const hasRuntimeBinding = Boolean(clause.name)
-            || (clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings))
-            || (clause.namedBindings !== undefined && ts.isNamedImports(clause.namedBindings) && clause.namedBindings.elements.some((el) => !el.isTypeOnly))
-          if (hasRuntimeBinding) hasSafePathImport = true
+      }
+      let calleeName = ''
+      if (ts.isIdentifier(callee)) {
+        calleeName = callee.text
+        if (CONTAINMENT_HELPERS.has(calleeName)) {
+          // Containment applies ONLY to the current scope (and descendants checked via parentScope);
+          // an inner callback must never retroactively exempt an enclosing function.
+          fnHasContainment.set(currentScope, true)
         }
-      } else if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && isFsSpec(node.moduleSpecifier.text)) {
-        hasFsImport = true
-        if (fsImportLine === 0) fsImportLine = lineOf(sf, node)
-      } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
-        const arg = unwrap(node.arguments[0])
-        if (ts.isStringLiteral(arg) && isFsSpec(arg.text)) {
-          const callee = unwrap(node.expression)
-          if (
-            callee.kind === ts.SyntaxKind.ImportKeyword
-            || (ts.isIdentifier(callee) && callee.text === 'require')
-            || ((ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) && propNameOf(callee) === 'getBuiltinModule')
-          ) {
-            hasFsImport = true
-            if (fsImportLine === 0) fsImportLine = lineOf(sf, node)
-          }
+        if (fsImportedNames.has(calleeName)) {
+          const list = fnRawFsCalls.get(currentScope) ?? []
+          list.push({ line: lineOf(sf, node), name: calleeName })
+          fnRawFsCalls.set(currentScope, list)
+        }
+      } else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)) {
+        if (CONTAINMENT_HELPERS.has(callee.name.text)) {
+          fnHasContainment.set(currentScope, true)
+        }
+        if (fsNamespaceNames.has(callee.expression.text) && RAW_FS_IO_CALLS.has(callee.name.text)) {
+          const list = fnRawFsCalls.get(currentScope) ?? []
+          list.push({ line: lineOf(sf, node), name: `${callee.expression.text}.${callee.name.text}` })
+          fnRawFsCalls.set(currentScope, list)
         }
       }
     }
 
-    // 4. no-nullable-money-coercion (zero double-counting!)
-    if (inSrc) {
+    // 4. no-nullable-money-coercion
+    if (inPkgSrc) {
       if (ts.isCallExpression(node)) {
         const fmtName = isMoneyFormatterCallee(node.expression)
         if (fmtName !== null) {
@@ -576,6 +783,70 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
             }
           }
         }
+        // Number(x ?? 0) or Math.max(0, x ?? 0)
+        const callee = unwrap(node.expression)
+        const isNumberWrap = ts.isIdentifier(callee) && callee.text === 'Number' && node.arguments.length === 1
+        const isMathZeroClamp = ts.isPropertyAccessExpression(callee)
+          && ts.isIdentifier(callee.expression)
+          && callee.expression.text === 'Math'
+          && callee.name.text === 'max'
+          && node.arguments.length >= 2
+          && isZeroLiteral(node.arguments[0], zeroVars)
+        if (isNumberWrap || isMathZeroClamp) {
+          const targetArg = isNumberWrap ? node.arguments[0] : node.arguments[1]
+          const coerced = isNullishZeroCoercion(targetArg, zeroVars)
+          if (coerced !== null && !flaggedCoercions.has(coerced)) {
+            const leftText = ts.isBinaryExpression(coerced)
+              ? coerced.left.getText(sf)
+              : (ts.isConditionalExpression(coerced) ? coerced.condition.getText(sf) : '')
+            if (isMoneyIdentText(leftText)) {
+              flaggedCoercions.add(coerced)
+              findings.push({
+                rule: 'no-nullable-money-coercion',
+                file: fileRel,
+                line: lineOf(sf, coerced),
+                detail: `${isNumberWrap ? 'Number' : 'Math.max(0,'}(${leftText.slice(0, 48)})`,
+                zeroTolerance: true,
+              })
+            }
+          }
+        }
+      }
+      // Unary +(money ?? 0)
+      if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.PlusToken) {
+        const coerced = isNullishZeroCoercion(node.operand, zeroVars)
+        if (coerced !== null && !flaggedCoercions.has(coerced)) {
+          const leftText = ts.isBinaryExpression(coerced)
+            ? coerced.left.getText(sf)
+            : (ts.isConditionalExpression(coerced) ? coerced.condition.getText(sf) : '')
+          if (isMoneyIdentText(leftText)) {
+            flaggedCoercions.add(coerced)
+            findings.push({
+              rule: 'no-nullable-money-coercion',
+              file: fileRel,
+              line: lineOf(sf, coerced),
+              detail: `+(${leftText.slice(0, 48)})`,
+              zeroTolerance: true,
+            })
+          }
+        }
+      }
+      // IfStatement: if (x == null) x = 0; if (!Number.isFinite(x)) x = 0
+      if (ts.isIfStatement(node)) {
+        const isNullishBranch = isNullishCheckExpr(node.expression, false)
+          || isNumericGuardExpr(node.expression)?.matchesWhenTrue === false
+        if (isNullishBranch) {
+          const identText = extractGuardTargetIdent(node.expression, sf)
+          if (identText && isMoneyIdentText(identText) && hasZeroAssignmentToIdent(node.thenStatement, identText, zeroVars)) {
+            findings.push({
+              rule: 'no-nullable-money-coercion',
+              file: fileRel,
+              line: lineOf(sf, node),
+              detail: `if (${identText} null/non-finite) ${identText} = 0`,
+              zeroTolerance: true,
+            })
+          }
+        }
       }
       if (ts.isExpression(node) && !flaggedCoercions.has(node)) {
         const coerced = isNullishZeroCoercion(node, zeroVars)
@@ -583,13 +854,14 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
           const leftText = ts.isBinaryExpression(coerced)
             ? coerced.left.getText(sf)
             : (ts.isConditionalExpression(coerced) ? coerced.condition.getText(sf) : '')
-          if (MONEY_IDENT_RE.test(leftText)) {
+          if (isMoneyIdentText(leftText)) {
             flaggedCoercions.add(coerced)
             findings.push({
               rule: 'no-nullable-money-coercion',
               file: fileRel,
               line: lineOf(sf, coerced),
               detail: leftText.slice(0, 60),
+              zeroTolerance: true,
             })
           }
         }
@@ -597,7 +869,7 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
     }
 
     // 5. no-plain-object-untrusted-dict
-    if (UNTRUSTED_DICT_FILES.has(fileRel)) {
+    if (inUntrustedDictScope) {
       if (
         ts.isBinaryExpression(node)
         && (
@@ -638,7 +910,7 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
     }
 
     // 6. no-raw-arg-in-error
-    if (RAW_ERROR_FILES.has(fileRel)) {
+    if (inErrorScope) {
       const checkErrorArgs = (args: ts.NodeArray<ts.Expression> | undefined) => {
         if (!args || args.length === 0) return
         const msgArg = args[0]
@@ -658,36 +930,246 @@ function scanFile(sf: ts.SourceFile, fileRel: string, findings: Finding[]): void
       }
     }
 
+    // 8. no-double-cast-unknown
+    if (inPkgSrc && ts.isAsExpression(node)) {
+      const inner = node.expression
+      if (ts.isAsExpression(inner) && inner.type.kind === ts.SyntaxKind.UnknownKeyword) {
+        findings.push({
+          rule: 'no-double-cast-unknown',
+          file: fileRel,
+          line: lineOf(sf, node),
+          detail: node.getText(sf).slice(0, 60),
+          zeroTolerance: true,
+        })
+      }
+    }
+
+    // 9. no-float-money-math
+    if (inEngine) {
+      if (
+        ts.isBinaryExpression(node)
+        && (node.operatorToken.kind === ts.SyntaxKind.AsteriskToken || node.operatorToken.kind === ts.SyntaxKind.SlashToken)
+      ) {
+        const isFloatOperand = (expr: ts.Expression): boolean => {
+          const inner = unwrap(expr)
+          return isNonIntegerFloatLiteral(inner) || (ts.isIdentifier(inner) && floatVars.has(inner.text))
+        }
+        const leftIsFloat = isFloatOperand(node.left)
+        const rightIsFloat = isFloatOperand(node.right)
+        if (leftIsFloat || rightIsFloat) {
+          const otherText = (leftIsFloat ? node.right : node.left).getText(sf)
+          if (MONEY_FLOAT_IDENT_RE.test(otherText)) {
+            findings.push({
+              rule: 'no-float-money-math',
+              file: fileRel,
+              line: lineOf(sf, node),
+              detail: node.getText(sf).slice(0, 60),
+              zeroTolerance: true,
+            })
+          }
+        }
+      }
+      if (ts.isCallExpression(node)) {
+        const callee = unwrap(node.expression)
+        const isParseFloat = (ts.isIdentifier(callee) && callee.text === 'parseFloat')
+          || (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'Number' && callee.name.text === 'parseFloat')
+        if (isParseFloat && node.arguments.length >= 1 && MONEY_FLOAT_IDENT_RE.test(node.arguments[0].getText(sf))) {
+          findings.push({
+            rule: 'no-float-money-math',
+            file: fileRel,
+            line: lineOf(sf, node),
+            detail: node.getText(sf).slice(0, 60),
+            zeroTolerance: true,
+          })
+        }
+      }
+    }
+
+    // 10. no-raw-escape-keydown
+    if (inEscapeScope) {
+      const isEscapeLiteral = (expr: ts.Expression): boolean => {
+        const inner = unwrap(expr)
+        return (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) && inner.text === 'Escape'
+      }
+      if (ts.isCallExpression(node)) {
+        const callee = unwrap(node.expression)
+        if (
+          ts.isPropertyAccessExpression(callee)
+          && callee.name.text === 'addEventListener'
+          && node.arguments.length >= 2
+        ) {
+          const evArg = unwrap(node.arguments[0])
+          if ((ts.isStringLiteral(evArg) || ts.isNoSubstitutionTemplateLiteral(evArg)) && evArg.text === 'keydown') {
+            const handlerText = node.arguments[1].getText(sf)
+            if (/'Escape'|"Escape"|`Escape`/.test(handlerText)) {
+              findings.push({
+                rule: 'no-raw-escape-keydown',
+                file: fileRel,
+                line: lineOf(sf, node),
+                detail: "手写 keydown 'Escape' 监听",
+                zeroTolerance: true,
+              })
+            }
+          }
+        }
+      }
+      if (
+        ts.isBinaryExpression(node)
+        && (
+          node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken
+          || node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken
+          || node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
+          || node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken
+        )
+        && (isEscapeLiteral(node.left) || isEscapeLiteral(node.right))
+      ) {
+        findings.push({
+          rule: 'no-raw-escape-keydown',
+          file: fileRel,
+          line: lineOf(sf, node),
+          detail: "客户端手写 'Escape' 按键比较（请改用 dialog-focus-trap.ts）",
+          zeroTolerance: true,
+        })
+      }
+      if (ts.isCaseClause(node) && isEscapeLiteral(node.expression)) {
+        findings.push({
+          rule: 'no-raw-escape-keydown',
+          file: fileRel,
+          line: lineOf(sf, node),
+          detail: "客户端手写 case 'Escape'（请改用 dialog-focus-trap.ts）",
+          zeroTolerance: true,
+        })
+      }
+    }
+
+    // 11. no-silent-catch-in-host-tools
+    if (inHostOrTools) {
+      if (ts.isCatchClause(node) && node.block.statements.length === 0) {
+        findings.push({
+          rule: 'no-silent-catch-in-host-tools',
+          file: fileRel,
+          line: lineOf(sf, node),
+          detail: '空 catch 块静默吞错',
+          zeroTolerance: true,
+        })
+      } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
+        const callee = unwrap(node.expression)
+        if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'catch') {
+          const handler = unwrap(node.arguments[0])
+          if (
+            (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))
+            && ts.isBlock(handler.body)
+            && handler.body.statements.length === 0
+          ) {
+            findings.push({
+              rule: 'no-silent-catch-in-host-tools',
+              file: fileRel,
+              line: lineOf(sf, node),
+              detail: '空 .catch(() => {}) 静默吞错',
+              zeroTolerance: true,
+            })
+          }
+        }
+      }
+    }
+
     ts.forEachChild(node, visit)
+    if (pushedFn) scopeStack.pop()
   }
   visit(sf)
 
-  if (inEngine && hasFsImport && !hasSafePathImport) {
-    findings.push({
-      rule: 'no-raw-fs-without-containment',
-      file: fileRel,
-      line: fsImportLine || 1,
-      detail: '导入 node:fs/fs 但未导入 ./safe-path.ts 的运行时绑定',
-    })
+  const isScopeContained = (scope: ts.Node | 'module'): boolean => {
+    let cur: ts.Node | 'module' | undefined = scope
+    while (cur !== undefined) {
+      if (fnHasContainment.get(cur) === true) return true
+      if (cur === 'module') break
+      cur = parentScope.get(cur)
+    }
+    return false
+  }
+
+  if (inFsScope && hasFsImport) {
+    if (!hasSafePathImport) {
+      findings.push({
+        rule: 'no-raw-fs-without-containment',
+        file: fileRel,
+        line: fsImportLine || 1,
+        detail: '导入 node:fs/fs 但未导入 safe-path.ts 的运行时绑定',
+      })
+    } else {
+      for (const [scope, calls] of fnRawFsCalls) {
+        if (isScopeContained(scope)) continue
+        for (const c of calls) {
+          findings.push({
+            rule: 'no-raw-fs-without-containment',
+            file: fileRel,
+            line: c.line,
+            detail: `函数内调用 ${c.name}() 但未在同一函数内调用 safe-path.ts 约束函数（或接收自 safe-path.ts 导入的 ConfinedPath）`,
+          })
+        }
+      }
+    }
   }
 }
 
-function loadRatchet(root: string): RatchetConfig | null {
+function isValidRatchetEntry(raw: unknown): raw is RatchetEntry {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+  const e = raw as Record<string, unknown>
+  return typeof e.max === 'number'
+    && Number.isInteger(e.max)
+    && e.max >= 0
+    && typeof e.reason === 'string'
+    && MEANINGFUL_TOKEN_RE.test(e.reason)
+    && typeof e.expires === 'string'
+    && isValidIsoDate(e.expires)
+    && typeof e.owner === 'string'
+    && MEANINGFUL_TOKEN_RE.test(e.owner)
+}
+
+function loadRatchet(root: string): { config: RatchetConfig | null; problems: string[] } {
   const path = join(root, RATCHET_REL)
-  if (!existsSync(path)) return null
+  if (!existsSync(path)) return { config: null, problems: [] }
   const parsed = JSON.parse(readFileSync(path, 'utf8'))
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`${RATCHET_REL} 顶层必须是 JSON 对象`)
   }
-  return {
-    schema: Number(parsed.schema ?? 1),
-    rules: parsed.rules && typeof parsed.rules === 'object' ? parsed.rules : {},
+  const problems: string[] = []
+  const schema = Number((parsed as Record<string, unknown>).schema)
+  if (schema !== 2) {
+    problems.push(`${RATCHET_REL} 必须使用 schema: 2（三锁对象：{ max, reason, expires, owner }），当前为 ${String((parsed as Record<string, unknown>).schema)}`)
   }
+  const rawRules = (parsed as Record<string, unknown>).rules
+  const rules: Partial<Record<InvariantRuleId, Record<string, RatchetEntry>>> = {}
+  if (rawRules && typeof rawRules === 'object' && !Array.isArray(rawRules)) {
+    for (const [ruleId, entries] of Object.entries(rawRules as Record<string, unknown>)) {
+      if (!RULE_ID_SET.has(ruleId)) continue
+      if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
+        problems.push(`${RATCHET_REL}: [${ruleId}] 必须是对象映射`)
+        continue
+      }
+      const typedEntries: Record<string, RatchetEntry> = {}
+      for (const [file, entry] of Object.entries(entries as Record<string, unknown>)) {
+        if (!isValidRatchetEntry(entry)) {
+          problems.push(`${RATCHET_REL}: [${ruleId}] ${file} 缺少有效三锁字段（需 { max: int>=0, reason, expires: YYYY-MM-DD, owner }）`)
+          continue
+        }
+        typedEntries[file] = entry
+      }
+      rules[ruleId as InvariantRuleId] = typedEntries
+    }
+  }
+  return { config: { schema, rules }, problems }
 }
 
 function collectTargetFiles(root: string): string[] {
   const seen = new Set<string>()
-  for (const dir of ['packages/dsh-deals-butler/src', 'checks', 'tools']) {
+  for (const dir of [
+    'packages/dsh-deals-butler/src',
+    'packages/dsh-deals-companion-template/src',
+    'checks',
+    'tools',
+    'probes',
+  ]) {
     const abs = join(root, dir)
     if (!existsSync(abs)) continue
     for (const file of walkTsFiles(root, abs)) {
@@ -709,7 +1191,9 @@ export function verifyCodeInvariants(
   let ratchet: RatchetConfig | null = null
   if (!options.ignoreRatchet) {
     try {
-      ratchet = loadRatchet(root)
+      const loaded = loadRatchet(root)
+      ratchet = loaded.config
+      problems.push(...loaded.problems)
     } catch (error) {
       problems.push(`${RATCHET_REL} 解析失败：${error instanceof Error ? error.message : String(error)}`)
     }
@@ -721,13 +1205,12 @@ export function verifyCodeInvariants(
   for (const file of collectTargetFiles(root)) {
     const rel = relative(root, file).replaceAll('\\', '/')
     const source = readFileSync(file, 'utf8')
-    const scriptKind = /\.(?:tsx|jsx)$/i.test(rel)
-      ? ts.ScriptKind.TSX
-      : ts.ScriptKind.TS
+    const scriptKind = /\.(?:tsx|jsx)$/i.test(rel) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
     const sf = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, scriptKind)
-    const exempt = parseExemptions(sf, rel, source, today, problems)
+    const comments = collectAstComments(sf, source)
+    const exempt = parseExemptions(comments, rel, today, problems)
     const findings: Finding[] = []
-    scanFile(sf, rel, findings)
+    scanFile(sf, rel, comments, findings)
 
     const active = findings.filter((finding) => !exempt.get(finding.rule)?.has(finding.line))
     for (const finding of active) {
@@ -750,12 +1233,19 @@ export function verifyCodeInvariants(
         continue
       }
       const actualMap = byFile[ruleId]
-      for (const [file, limit] of Object.entries(ceilings)) {
+      for (const [file, entry] of Object.entries(ceilings)) {
+        if (entry.expires < today) {
+          problems.push(`${file}: [${ruleId}] 棘轮条目已过期（expires: ${entry.expires} < ${today}，owner: ${entry.owner}） — 请清零或重审`)
+        }
+        if (entry.max === 0) {
+          problems.push(`${file}: [${ruleId}] 棘轮 stale：上限为 0 的条目应删除 — 运行 node checks/rules/code-invariants.ts --print-ratchet`)
+          continue
+        }
         const actual = actualMap[file] ?? 0
-        if (actual > limit) {
-          problems.push(`${file}: [${ruleId}] 违规数 ${actual} 超过棘轮上限 ${limit} — ${RULE_GUIDANCE[ruleId]}`)
-        } else if (actual < limit) {
-          problems.push(`${file}: [${ruleId}] 棘轮 stale：实际 ${actual} < 上限 ${limit} — 运行 node checks/rules/code-invariants.ts --print-ratchet 并提交收紧后的基线`)
+        if (actual > entry.max) {
+          problems.push(`${file}: [${ruleId}] 违规数 ${actual} 超过棘轮上限 ${entry.max} — ${RULE_GUIDANCE[ruleId]}`)
+        } else if (actual < entry.max) {
+          problems.push(`${file}: [${ruleId}] 棘轮 stale：实际 ${actual} < 上限 ${entry.max} — 运行 node checks/rules/code-invariants.ts --print-ratchet 并提交收紧后的基线`)
         }
       }
       for (const [file, actual] of Object.entries(actualMap)) {
@@ -774,13 +1264,26 @@ const invokedAsScript = process.argv[1] !== undefined && resolve(process.argv[1]
 if (invokedAsScript) {
   if (process.argv.includes('--print-ratchet')) {
     const report = verifyCodeInvariants(REPO_ROOT, { ignoreRatchet: true })
-    const rules: Record<string, Record<string, number>> = {}
+    const rules: Record<string, Record<string, RatchetEntry>> = {}
     for (const ruleId of INVARIANT_RULE_IDS) {
       if (ZERO_TOLERANCE_RULES.has(ruleId)) continue
-      const sortedEntries = Object.entries(report.byFile[ruleId]).sort(([a], [b]) => a.localeCompare(b))
+      const sortedEntries = Object.entries(report.byFile[ruleId])
+        .filter(([, count]) => count > 0)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([file, count]) => [
+          file,
+          {
+            max: count,
+            reason: ruleId === 'no-new-explicit-any'
+              ? 'legacy pre-hardening explicit any baseline (down-only ratchet)'
+              : 'legacy baseline pending remediation (down-only ratchet)',
+            expires: DEFAULT_RATCHET_EXPIRES,
+            owner: DEFAULT_RATCHET_OWNER,
+          },
+        ] as const)
       rules[ruleId] = Object.fromEntries(sortedEntries)
     }
-    console.log(JSON.stringify({ schema: 1, rules }, null, 2))
+    console.log(JSON.stringify({ schema: 2, rules }, null, 2))
   } else {
     const report = verifyCodeInvariants()
     if (report.problems.length > 0) {

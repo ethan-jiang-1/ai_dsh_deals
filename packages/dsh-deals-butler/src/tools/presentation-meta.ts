@@ -381,7 +381,9 @@ export function buildDealCanvasMeta(
   const anchorLabel = typeof value?.anchorLabel === 'string' ? value.anchorLabel : String(value?.title ?? '')
   // DSH hands presentationMeta a detached JSON snapshot: no hidden BigInt carrier can ride
   // along. Recompute the same pure evaluation from the canonical JSON input + blueprintOverlay instead.
-  const customKernelFallback = (value as unknown as { customKernelFallbackReason?: unknown }).customKernelFallbackReason
+  const customKernelFallback = (value && typeof value === 'object' && 'customKernelFallbackReason' in value)
+    ? value.customKernelFallbackReason
+    : undefined
   const customKernelApplied = (() => {
     if (typeof customKernelFallback === 'string' && customKernelFallback !== '') return false
     if (!customKernels || customKernels.size === 0) return false

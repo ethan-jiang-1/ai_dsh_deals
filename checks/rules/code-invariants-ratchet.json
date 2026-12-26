@@ -1,55 +1,427 @@
 {
-  "schema": 1,
+  "schema": 2,
   "rules": {
     "no-new-explicit-any": {
-      "checks/gate-negative.ts": 36,
-      "checks/rules/agent-notes.ts": 11,
-      "checks/rules/backlog.ts": 65,
-      "checks/rules/contract-map.ts": 28,
-      "checks/rules/hygiene.ts": 1,
-      "packages/dsh-deals-butler/src/client/cockpit-dock.ts": 79,
-      "packages/dsh-deals-butler/src/client/cockpit-seams.ts": 18,
-      "packages/dsh-deals-butler/src/client/config-bay-view.ts": 23,
-      "packages/dsh-deals-butler/src/client/config-hub-view.ts": 10,
-      "packages/dsh-deals-butler/src/client/connector-intake-view.ts": 8,
-      "packages/dsh-deals-butler/src/client/customization-view.ts": 17,
-      "packages/dsh-deals-butler/src/client/deal-canvas-view.ts": 6,
-      "packages/dsh-deals-butler/src/client/evidence-workbench.ts": 30,
-      "packages/dsh-deals-butler/src/client/helpers.ts": 1,
-      "packages/dsh-deals-butler/src/client/index.ts": 81,
-      "packages/dsh-deals-butler/src/client/sandbox-view.ts": 29,
-      "packages/dsh-deals-butler/src/client/session-bridge.ts": 14,
-      "packages/dsh-deals-butler/src/client/session-desk-view.ts": 45,
-      "packages/dsh-deals-butler/src/client/session-fusion.ts": 80,
-      "packages/dsh-deals-butler/src/client/toolview.ts": 25,
-      "packages/dsh-deals-butler/src/engine/connector-mapping.ts": 1,
-      "packages/dsh-deals-butler/src/engine/csv.ts": 7,
-      "packages/dsh-deals-butler/src/engine/data.ts": 26,
-      "packages/dsh-deals-butler/src/engine/dates.ts": 15,
-      "packages/dsh-deals-butler/src/engine/deal-canvas-core.ts": 1,
-      "packages/dsh-deals-butler/src/engine/deal-economics-core.ts": 1,
-      "packages/dsh-deals-butler/src/engine/evidence-view.ts": 7,
-      "packages/dsh-deals-butler/src/engine/evidence.ts": 30,
-      "packages/dsh-deals-butler/src/engine/health.ts": 51,
-      "packages/dsh-deals-butler/src/engine/home.ts": 32,
-      "packages/dsh-deals-butler/src/engine/l1.ts": 32,
-      "packages/dsh-deals-butler/src/engine/overview.ts": 42,
-      "packages/dsh-deals-butler/src/engine/quote.ts": 34,
-      "packages/dsh-deals-butler/src/engine/records.ts": 7,
-      "packages/dsh-deals-butler/src/engine/rules-core.ts": 9,
-      "packages/dsh-deals-butler/src/engine/safe-path.ts": 17,
-      "packages/dsh-deals-butler/src/engine/scan.ts": 5,
-      "packages/dsh-deals-butler/src/engine/session-matter-core.ts": 9,
-      "packages/dsh-deals-butler/src/engine/snapshot.ts": 15,
-      "packages/dsh-deals-butler/src/engine/xlsx.ts": 38,
-      "tools/build/build-dist.ts": 12,
-      "tools/governance/bugs.ts": 29,
-      "tools/governance/metrics.ts": 9,
-      "tools/harness/harness.ts": 5,
-      "tools/test/telemetry-reporter.ts": 1
+      "checks/gate-negative.ts": {
+        "max": 36,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "checks/rules/agent-notes.ts": {
+        "max": 11,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "checks/rules/backlog.ts": {
+        "max": 65,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "checks/rules/contract-map.ts": {
+        "max": 28,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "checks/rules/hygiene.ts": {
+        "max": 1,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/cockpit-dock.ts": {
+        "max": 79,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/cockpit-seams.ts": {
+        "max": 18,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/config-bay-view.ts": {
+        "max": 23,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/config-hub-view.ts": {
+        "max": 10,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/connector-intake-view.ts": {
+        "max": 8,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/customization-view.ts": {
+        "max": 17,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/deal-canvas-view.ts": {
+        "max": 6,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/evidence-workbench.ts": {
+        "max": 30,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/helpers.ts": {
+        "max": 1,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/index.ts": {
+        "max": 75,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/sandbox-view.ts": {
+        "max": 29,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/session-bridge.ts": {
+        "max": 14,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/session-desk-view.ts": {
+        "max": 44,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/session-fusion.ts": {
+        "max": 80,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/client/toolview.ts": {
+        "max": 25,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/browser/connector-live-e2e.ts": {
+        "max": 13,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/browser/firefox-link-access.ts": {
+        "max": 6,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/browser/ledger-quick-refresh.ts": {
+        "max": 11,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/browser/page-inspect.ts": {
+        "max": 18,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/browser/page-smoke.ts": {
+        "max": 26,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/browser/v2-page-e2e.ts": {
+        "max": 14,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/bundles/harness-preset-probe/index.ts": {
+        "max": 13,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/bundles/schedule-probe/index.ts": {
+        "max": 1,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/dsh/dsh-contract-smoke.ts": {
+        "max": 2,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/dsh/harness-smoke.ts": {
+        "max": 24,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/dsh/overlay-dump-smoke.ts": {
+        "max": 13,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/dsh/schedule-smoke.ts": {
+        "max": 12,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/shared/page-runtime-guard.ts": {
+        "max": 4,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/shared/page-welcome.ts": {
+        "max": 1,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "probes/shared/runtime-fixture.ts": {
+        "max": 1,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/build/build-dist.ts": {
+        "max": 12,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/governance/bugs.ts": {
+        "max": 29,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/governance/metrics.ts": {
+        "max": 9,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/harness/harness.ts": {
+        "max": 5,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/test/telemetry-reporter.ts": {
+        "max": 1,
+        "reason": "legacy pre-hardening explicit any baseline (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      }
     },
-    "no-raw-fs-without-containment": {},
-    "no-plain-object-untrusted-dict": {},
-    "no-raw-arg-in-error": {}
+    "no-raw-fs-without-containment": {
+      "packages/dsh-deals-butler/src/engine/archetype-override-store.ts": {
+        "max": 10,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/blueprint-loader.ts": {
+        "max": 8,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/data.ts": {
+        "max": 2,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/ledger-signature.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/remote-cache.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/host/index.ts": {
+        "max": 2,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/tools/presentation-meta.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      }
+    },
+    "no-plain-object-untrusted-dict": {
+      "packages/dsh-deals-butler/src/engine/archetype-override-store.ts": {
+        "max": 6,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/archetype-registry.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/blueprint-loader.ts": {
+        "max": 2,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/declarative-eval.ts": {
+        "max": 2,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/home.ts": {
+        "max": 2,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/quote.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/rules-core.ts": {
+        "max": 3,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/workflow-audit-core.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts": {
+        "max": 2,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/xlsx.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/tools/tooling.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/tools/workflow-runner.ts": {
+        "max": 3,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      }
+    },
+    "no-raw-arg-in-error": {
+      "packages/dsh-deals-butler/src/engine/blueprint-loader.ts": {
+        "max": 4,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/declarative-eval.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/quote-core.ts": {
+        "max": 3,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/engine/session-matter-core.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "packages/dsh-deals-butler/src/tools/tooling.ts": {
+        "max": 5,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/build/build-plugin.ts": {
+        "max": 3,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/governance/behavior-eval-evidence.ts": {
+        "max": 2,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/governance/metrics.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/harness/default-model-inherit.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      },
+      "tools/test/run-tests.ts": {
+        "max": 1,
+        "reason": "legacy baseline pending remediation (down-only ratchet)",
+        "expires": "2027-01-31",
+        "owner": "@deals-owner"
+      }
+    }
   }
 }

@@ -27,6 +27,12 @@ import {
 import { CONFIG_HUB_PANEL_ID } from './connector-model.ts'
 import { registerDealCommandUi } from './deal-command-ui.ts'
 import {
+  handleStackedDialogKeyDown,
+  registerStackedDialog,
+  type DialogContainerLike,
+  type DialogFocusableLike,
+} from './dialog-focus-trap.ts'
+import {
   buildCollectionFollowupPrompt,
   buildDealRiskHandoffPrompt,
   buildQuickQuoteCheckPrompt,
@@ -87,6 +93,19 @@ export function createCockpitDock(
     OriginalContent: deps.OriginalContent,
     PANEL_ID: deps.PANEL_ID,
   })
+  const activeTimers = new Set<ReturnType<typeof setTimeout>>()
+  const trackTimer = (fn: () => void, ms: number) => {
+    if (typeof setTimeout !== 'function') return
+    const handle = setTimeout(() => {
+      activeTimers.delete(handle)
+      fn()
+    }, ms)
+    activeTimers.add(handle)
+  }
+  const clearAllTimers = () => {
+    for (const handle of activeTimers) clearTimeout(handle)
+    activeTimers.clear()
+  }
 
   function useFusionState() {
     const [snap, setSnap] = useState(() => store.getSnapshot())
@@ -172,17 +191,15 @@ export function createCockpitDock(
       )
       if (!menuBtn) return
       menuBtn.click()
-      if (typeof setTimeout === 'function') {
-        setTimeout(() => {
-          const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-          const settingsItem = items.find((el) => /^(设置|Settings)$/i.test((el.textContent ?? '').trim()) || /设置|Settings/i.test(el.textContent ?? ''))
-          if (settingsItem) {
-            settingsItem.click()
-          } else {
-            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-          }
-        }, 40)
-      }
+      trackTimer(() => {
+        const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        const settingsItem = items.find((el) => /^(设置|Settings)$/i.test((el.textContent ?? '').trim()) || /设置|Settings/i.test(el.textContent ?? ''))
+        if (settingsItem) {
+          settingsItem.click()
+        } else {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        }
+      }, 40)
     }
 
     const triggerOpen = () => {
@@ -215,24 +232,22 @@ export function createCockpitDock(
         openViaAccountMenu()
       }
 
-      if (typeof setTimeout === 'function') {
-        let attempt = 0
-        const poll = () => {
-          attempt += 1
-          if (clickSectionNav()) return
-          if (attempt === 2 && !document.querySelector('[data-shortcut-modal="settings"]')) {
-            openViaAccountMenu()
-          }
-          if (attempt < 8) setTimeout(poll, 35)
+      let attempt = 0
+      const poll = () => {
+        attempt += 1
+        if (clickSectionNav()) return
+        if (attempt === 2 && !document.querySelector('[data-shortcut-modal="settings"]')) {
+          openViaAccountMenu()
         }
-        setTimeout(poll, 35)
+        if (attempt < 8) trackTimer(poll, 35)
       }
+      trackTimer(poll, 35)
     }
 
     // If a non-settings dialog (like our footer popover) is currently mounted, wait one tick for React to unmount it
     const otherDialog = document.querySelector('[role="dialog"]:not([data-shortcut-modal="settings"])')
     if (otherDialog && typeof setTimeout === 'function') {
-      setTimeout(triggerOpen, 40)
+      trackTimer(triggerOpen, 40)
     } else {
       triggerOpen()
     }
@@ -240,6 +255,9 @@ export function createCockpitDock(
 
   /** Seam #1: `sidebar.footer.action` bottom-left icon jump directly to full-width `deals-config-hub` (sits directly above `... 更多`). */
   function registerFooterLedgerDock(ctx: any, ns: string) {
+    if (typeof ctx?.effect === 'function') {
+      ctx.effect(() => clearAllTimers, 'deals-butler: cockpit-dock timers')
+    }
     return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
       name: 'sidebar.footer.action',
       id: 'deals-ledger-dock',
@@ -463,12 +481,15 @@ export function createCockpitDock(
 
       useEffect(() => {
         if (!open || typeof document === 'undefined') return undefined
+        const entry = {
+          id: 'cockpit-input-menu',
+          getContainer: () => popRef.current as DialogContainerLike | null,
+          onEscape: () => setOpen(false),
+          restoreFocusTarget: triggerRef.current as DialogFocusableLike | null,
+        }
+        const handle = registerStackedDialog(entry)
         const onKey = (ev: KeyboardEvent) => {
-          if (ev.key === 'Escape') {
-            ev.stopPropagation()
-            setOpen(false)
-            triggerRef.current?.focus?.()
-          }
+          handleStackedDialogKeyDown('cockpit-input-menu', ev)
         }
         const onDown = (ev: MouseEvent) => {
           const target = ev.target as Node | null
@@ -481,6 +502,7 @@ export function createCockpitDock(
         return () => {
           document.removeEventListener('keydown', onKey, true)
           document.removeEventListener('mousedown', onDown, true)
+          handle.unregister()
         }
       }, [open])
 
@@ -963,7 +985,7 @@ export function createCockpitDock(
             ),
           ),
           h('div', { className: 'dbt-desk-progress' },
-            h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct ?? 0}%` } }),
+            pct === null ? null : h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct}%` } }),
           ),
           h('div', { className: 'dbt-dossier-kv dbt-tabular' },
             h('span', null, translate('received')),
