@@ -60,7 +60,11 @@ function assertSafeResult(value: bigint): number {
  * @param {{ currency?: boolean, percent?: boolean }} [options]
  * @returns {{ ok: true, value: number } | { ok: false, reason: string }}
  */
-export function parseScaledDecimal(value: unknown, scale: number, options: any = {}): ParseResult {
+export function parseScaledDecimal(
+  value: unknown,
+  scale: number,
+  options: { readonly currency?: boolean; readonly percent?: boolean } = {},
+): ParseResult {
   if (!Number.isInteger(scale) || scale < 0 || scale > 8) return fail('无效的缩放位数')
   if (typeof value !== 'string' && typeof value !== 'number') return fail('不是数字')
   if (typeof value === 'number' && !Number.isFinite(value)) return fail('不是有限数字')
@@ -149,7 +153,10 @@ export function parseDecimalHundredths(value: unknown): ParseResult {
  * @param {unknown} value
  * @param {{ min?: number, max?: number }} [options]
  */
-export function parseInteger(value: unknown, options: any = {}): ParseResult {
+export function parseInteger(
+  value: unknown,
+  options: { readonly min?: number; readonly max?: number } = {},
+): ParseResult {
   if (typeof value !== 'string' && typeof value !== 'number') return fail('不是整数')
   if (typeof value === 'number' && !Number.isFinite(value)) return fail('不是有限数字')
   const input = String(value).trim().replace(/[,，\s]/g, '')
@@ -217,7 +224,7 @@ export function medianInteger(values: number[]): number | null {
   return assertSafeResult(roundedDiv(sum, 2n))
 }
 
-function groupThousands(digits: any) {
+function groupThousands(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 

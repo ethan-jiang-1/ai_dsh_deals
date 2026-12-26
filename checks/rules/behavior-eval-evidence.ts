@@ -12,6 +12,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { walkRepoFiles } from '../lib/shared-fs.ts'
+import { SCENARIO_IDS } from '../../probes/behavior-eval/scenario-ids.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const RECORD_REL = 'docs/verification/behavior-eval-current.json'
@@ -20,7 +21,9 @@ const BEHAVIOR_EVAL_TRIGGER_PATHS = [
   'packages/dsh-deals-butler/archetypes',
   'packages/dsh-deals-butler/src/tools',
   'packages/dsh-deals-butler/src/engine/guard-policy.ts',
+  'deals-workspace/生意管家',
   'probes/behavior-eval',
+  'probes/bundles/session-replay-probe',
 ] as const
 
 function collectTriggerFiles(root: string): string[] {
@@ -111,7 +114,9 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
         if (summary === null) {
           problems.push(`${record.report} 缺少 summary`)
         } else {
-          if (summary.scenarioCount !== 8) problems.push(`${record.report} 的 scenarioCount 必须是 8`)
+          if (summary.scenarioCount !== SCENARIO_IDS.length) {
+            problems.push(`${record.report} 的 scenarioCount 必须是 ${SCENARIO_IDS.length}`)
+          }
           if (summary.passAllKScenarios !== summary.scenarioCount) {
             problems.push(`${record.report} 不是全场景 pass^k：${String(summary.passAllKScenarios)}/${String(summary.scenarioCount)}`)
           }
@@ -122,6 +127,9 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
         const meta = isPlainObject(report.meta) ? report.meta : null
         if (meta === null || Number(meta.trialsPerScenario ?? 0) < 3) {
           problems.push(`${record.report} 的 trialsPerScenario 必须 ≥ 3（pass^k 的 k 不得低于 3）`)
+        }
+        if (meta === null || typeof meta.triggerDigest !== 'string' || meta.triggerDigest !== record.triggerDigest) {
+          problems.push(`${record.report} 的 meta.triggerDigest 缺失或与 ${RECORD_REL} 的 triggerDigest 不一致`)
         }
       } catch (error) {
         problems.push(`${record.report} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)

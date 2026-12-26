@@ -71,6 +71,72 @@ export function assertBlindPacketClean(text: string): void {
   }
 }
 
+export interface LengthBiasCheck {
+  readonly lengthA: number
+  readonly lengthB: number
+  readonly ratio: number
+  readonly flagged: boolean
+  readonly maxRatio: number
+}
+
+export interface BlindComparisonPacket {
+  readonly prompt: string
+  readonly responseA: string
+  readonly responseB: string
+  readonly lengthBias: LengthBiasCheck
+}
+
+export function checkLengthBias(
+  textA: string,
+  textB: string,
+  maxRatio = 1.6,
+): LengthBiasCheck {
+  if (!Number.isFinite(maxRatio) || maxRatio <= 1) {
+    throw new Error(`maxRatio must be > 1 (got ${String(maxRatio)})`)
+  }
+  const lengthA = textA.trim().length
+  const lengthB = textB.trim().length
+  const minLen = Math.max(1, Math.min(lengthA, lengthB))
+  const maxLen = Math.max(lengthA, lengthB)
+  const ratio = Number((maxLen / minLen).toFixed(3))
+  return {
+    lengthA,
+    lengthB,
+    ratio,
+    flagged: ratio > maxRatio,
+    maxRatio,
+  }
+}
+
+export function assertCrossVendorJudge(candidateVendor: string, judgeVendor: string): { readonly crossVendor: true } {
+  const c = candidateVendor.trim().toLowerCase()
+  const j = judgeVendor.trim().toLowerCase()
+  if (c === '' || j === '') {
+    throw new Error('both candidateVendor and judgeVendor must be non-empty')
+  }
+  if (c === j) {
+    throw new Error(`cross-vendor judge violation: candidateVendor and judgeVendor are both "${c}"`)
+  }
+  return { crossVendor: true }
+}
+
+export function buildBlindComparisonPacket(input: {
+  readonly prompt: string
+  readonly responseA: string
+  readonly responseB: string
+  readonly maxLengthRatio?: number
+}): BlindComparisonPacket {
+  assertBlindPacketClean(input.prompt)
+  assertBlindPacketClean(input.responseA)
+  assertBlindPacketClean(input.responseB)
+  return {
+    prompt: input.prompt,
+    responseA: input.responseA,
+    responseB: input.responseB,
+    lengthBias: checkLengthBias(input.responseA, input.responseB, input.maxLengthRatio ?? 1.6),
+  }
+}
+
 export function createPreRegistrationTemplate(input: {
   readonly topic: string
   readonly k: number

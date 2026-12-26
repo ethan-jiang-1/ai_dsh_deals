@@ -207,7 +207,7 @@
             "labelEn": "Time-based settlement requires verified excerpt",
             "severity": "blocker",
             "lockLevel": "invariant",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "rateSettlementVerified",
               "evidencePath": "evidenceRefs",
@@ -229,6 +229,21 @@
                 "metric": "step.freeCapTrapFound",
                 "value": false
               }
+            }
+          },
+          {
+            "id": "tm-rate-exit-free-cap-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "指认免费封顶陷阱须具备逐字核验原文",
+            "labelEn": "Free cap trap claim requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "retry",
+            "params": {
+              "flagKey": "freeCapTrapFound",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
             }
           }
         ]
@@ -374,7 +389,7 @@
             "labelEn": "Timesheet cutoff claim requires verified excerpt",
             "severity": "warn",
             "lockLevel": "policy",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "timesheetCutoffClear",
               "evidencePath": "evidenceRefs",

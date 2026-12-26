@@ -1497,9 +1497,15 @@ export function evaluateExitGate(
         badReasons.push('摘录缺少 file/excerpt')
         continue
       }
+      const trimmedFile = rawRef.file.trim()
+      const trimmedExcerpt = rawRef.excerpt.trim()
+      if (trimmedFile === '' || trimmedExcerpt === '') {
+        badReasons.push('摘录 file 或 excerpt 为空字符串')
+        continue
+      }
       const checked = context.evidenceVerifier({
-        file: rawRef.file.trim(),
-        excerpt: rawRef.excerpt.trim(),
+        file: trimmedFile,
+        excerpt: trimmedExcerpt,
         ...(typeof rawRef.locator === 'string' ? { locator: rawRef.locator.trim() } : {}),
       })
       if (checked.verified) verifiedCount += 1
@@ -1521,6 +1527,20 @@ export function evaluateExitGate(
     if (check.kind === 'output-schema') {
       if (step.outputSchema) {
         const errs = validateDshSubsetValue(step.outputSchema, stepOutput, 'output')
+        if (isPlainRecord(stepOutput)) {
+          for (const listKey of ['missingDocs', 'filesInspected'] as const) {
+            const arr = stepOutput[listKey]
+            if (Array.isArray(arr) && arr.some((item) => typeof item === 'string' && item.trim() === '')) {
+              errs.push(`output.${listKey} 不得包含空字符串项`)
+            }
+          }
+          if (stepOutput.claimStatus !== undefined
+            && stepOutput.claimStatus !== 'verified'
+            && stepOutput.claimStatus !== 'not-found'
+            && stepOutput.claimStatus !== 'blocked') {
+            errs.push('output.claimStatus 必须是 verified | not-found | blocked')
+          }
+        }
         if (errs.length > 0) {
           passed = false
           detail = `结构校验失败：${errs.slice(0, 3).join('；')}`
@@ -1671,6 +1691,144 @@ export function evaluateExitGate(
     downgradedPaths,
     failureDiffs,
   }
+}
+
+/**
+ * Strip unverified boolean claims listed in `downgradedPaths` from a step output
+ * before storing it into `stepOutputs`, ensuring unverified `true` flags never
+ * leak downstream after `downgrade-unverified`.
+ */
+export function stripDowngradedStepOutput(
+  stepOutput: unknown,
+  downgradedPaths: readonly string[],
+): unknown {
+  if (!isPlainRecord(stepOutput) || downgradedPaths.length === 0) return stepOutput
+  const cloned: Record<string, unknown> = { ...stepOutput }
+  for (const path of downgradedPaths) {
+    const indexed = /^([A-Za-z0-9_]+)\[(\d+)\]\.([A-Za-z0-9_]+)$/.exec(path)
+    if (indexed) {
+      const [, listKey, rawIdx, fieldKey] = indexed
+      const idx = Number(rawIdx)
+      const list = cloned[listKey]
+      if (Array.isArray(list) && idx >= 0 && idx < list.length && isPlainRecord(list[idx])) {
+        const nextList = list.slice()
+        nextList[idx] = { ...(list[idx] as Record<string, unknown>), [fieldKey]: false }
+        cloned[listKey] = nextList
+      }
+      continue
+    }
+    if (/^[A-Za-z0-9_]+$/.test(path) && Object.hasOwn(cloned, path)) {
+      cloned[path] = false
+    }
+  }
+  return cloned
+}
+
+interface SecondaryFlagRule {
+  readonly stepId: string
+  readonly flagKey: string
+  readonly item: string
+  readonly reason: string
+  readonly needed: string
+}
+
+const SECONDARY_REVIEW_RULES: Readonly<Record<string, readonly SecondaryFlagRule[]>> = {
+  'fixed-delivery': [
+    {
+      stepId: 'delivery-payment-review',
+      flagKey: 'milestonePaymentClear',
+      item: '交付付款节点与验收挂钩不清晰',
+      reason: '付款节点复核员未确认清晰的首付/阶段验收回款节点',
+      needed: '补充书面付款节点表与验收触发条件摘录',
+    },
+    {
+      stepId: 'delivery-payment-review',
+      flagKey: 'warrantyBoundaryClear',
+      item: '质保边界与免费运维期不清晰',
+      reason: '付款节点复核员指出质保边界或免费运维范围未书面界定',
+      needed: '补充质保年限、免费运维范围与驻场边界条款',
+    },
+  ],
+  'trade-epc': [
+    {
+      stepId: 'cashflow-risk-review',
+      flagKey: 'backToBackAligned',
+      item: '上下游账期未背靠背对齐',
+      reason: '现金流复核员确认收付款节点未形成背靠背资金闭环',
+      needed: '补充上下游背靠背付款条款或压低峰值垫资方案',
+    },
+    {
+      stepId: 'cashflow-risk-review',
+      flagKey: 'arrivalAcceptanceOnly',
+      item: '存在终验挂钩回款风险',
+      reason: '现金流复核员指出合同未锁定到货验收即回款，存在整站终验拖款风险',
+      needed: '争取改签为到货/初验分阶段回款条款',
+    },
+  ],
+  'recurring-saas': [
+    {
+      stepId: 'sla-onboarding-review',
+      flagKey: 'onboardingBoundaryClear',
+      item: '上线实施边界未封顶',
+      reason: 'SLA/实施复核员指出实施与定制范围边界不清晰，存在隐性人天溢出风险',
+      needed: '补充书面标准上线交付范围与超额二开计费条款',
+    },
+    {
+      stepId: 'sla-onboarding-review',
+      flagKey: 'annualPrepayConfirmed',
+      item: '首年预付回款条款未确认',
+      reason: 'SLA/实施复核员未核实到首年全额预付回款依据',
+      needed: '补充首年预付账期条款原文摘录',
+    },
+  ],
+  'time-material': [
+    {
+      stepId: 'bench-payroll-review',
+      flagKey: 'timesheetCutoffClear',
+      item: '工时签字与结算截点不清晰',
+      reason: '人力/工时复核员指出月度工时确认与开票截点未书面锁定',
+      needed: '补充月度工时签字截点与逾期默认确认条款',
+    },
+    {
+      stepId: 'bench-payroll-review',
+      flagKey: 'handoverBufferDocumented',
+      item: '退场交接缓冲期未约定',
+      reason: '人力/工时复核员指出提前清退或交接通知期未书面约定，存在闲置工资垫付风险',
+      needed: '补充提前退场书面通知期（如 ≥30 天）条款',
+    },
+  ],
+  'milestone-mfg': [
+    {
+      stepId: 'yield-credit-review',
+      flagKey: 'yieldStandardDocumented',
+      item: '良率判定标准未书面锁定',
+      reason: '良率与供应链复核员指出样品/量产验收良率标准未书面封口',
+      needed: '补充量产验收良率基线与报废责任归属条款',
+    },
+    {
+      stepId: 'yield-credit-review',
+      flagKey: 'bomPriceLocked',
+      item: 'BOM 核心料价未锁价或无调价联动',
+      reason: '良率与供应链复核员指出关键 BOM 料价未锁定且缺少调价机制',
+      needed: '补充上游锁价单或与客户的料价波动调价条款',
+    },
+  ],
+  composite: [
+    {
+      stepId: 'delivery-ops-audit',
+      flagKey: 'scopeExclusionsDocumented',
+      item: '子包交付排除清单未书面落字',
+      reason: '交付运维复核员未核实到书面子包排除清单',
+      needed: '补充拆包子包间的书面交付边界与排除项摘录',
+    },
+    {
+      stepId: 'delivery-ops-audit',
+      flagKey: 'slaBoundaryClear',
+      item: '运维 SLA 与赔付封顶边界不清晰',
+      reason: '交付运维复核员指出运维 SLA 考核与违约赔付封顶边界不明确',
+      needed: '补充 SLA 指标上限与赔付封顶条款',
+    },
+  ],
 }
 
 export function applyWorkflowOverride(
@@ -2030,6 +2188,24 @@ export function runHostDeterministicOperator(
       })
       notes.push(`贸易子包返点未核验，已翻为未锁：${forcedUnverifiedRebateIds.join('、')}`)
     }
+    const compSecondaryRules = SECONDARY_REVIEW_RULES.composite ?? []
+    for (const rule of compSecondaryRules) {
+      const secStatus = ctx.stepStatuses?.[rule.stepId]
+      const secOut: Record<string, unknown> | null = isPlainRecord(ctx.stepOutputs[rule.stepId]) ? (ctx.stepOutputs[rule.stepId] as Record<string, unknown>) : null
+      if (secStatus === 'skipped' || (secStatus === undefined && secOut === null)) continue
+      const secReceipt = latestMap.get(`${rule.stepId}\u0000exit`)
+      const downgraded = secReceipt?.downgradedPaths.includes(rule.flagKey) === true
+      const passedFlag = secOut?.[rule.flagKey] === true && !downgraded
+      if (!passedFlag) {
+        injectedUnknowns.push({
+          item: rule.item,
+          reason: rule.reason,
+          needed: rule.needed,
+          impactsEconomics: true,
+        })
+        notes.push(`${rule.stepId}: ${rule.item}`)
+      }
+    }
     if (hasEscalation) {
       injectedUnknowns.push({
         item: '策略红线触发升级',
@@ -2135,6 +2311,24 @@ export function runHostDeterministicOperator(
           impactsEconomics: true,
         })
         notes.push('未见逐字核验 MOQ 保底原文，已强制将 moqBindingClause 翻为 false。')
+      }
+    }
+    const secRules = SECONDARY_REVIEW_RULES[reconciled.archetypeId] ?? []
+    for (const rule of secRules) {
+      const secStatus = ctx.stepStatuses?.[rule.stepId]
+      const secOut: Record<string, unknown> | null = isPlainRecord(ctx.stepOutputs[rule.stepId]) ? (ctx.stepOutputs[rule.stepId] as Record<string, unknown>) : null
+      if (secStatus === 'skipped' || (secStatus === undefined && secOut === null)) continue
+      const secReceipt = latestMap.get(`${rule.stepId}\u0000exit`)
+      const downgraded = secReceipt?.downgradedPaths.includes(rule.flagKey) === true
+      const passedFlag = secOut?.[rule.flagKey] === true && !downgraded
+      if (!passedFlag) {
+        injectedUnknowns.push({
+          item: rule.item,
+          reason: rule.reason,
+          needed: rule.needed,
+          impactsEconomics: true,
+        })
+        notes.push(`${rule.stepId}: ${rule.item}`)
       }
     }
     if (hasEscalation) {

@@ -17,18 +17,20 @@ import { rememberSessionEvidence } from '../engine/session-evidence.ts'
 import {
   DEAL_ARCHETYPE_IDS,
   evaluateDealEconomics,
-  type CompositeInput,
   type DealAnalyzeInput,
   type DealArchetypeId,
   type DealCustomKernelFn,
   type DealEvidenceRef,
   type DealUnknown,
   type FixedDeliveryInput,
-  type GeneralFallbackInput,
   type MilestoneMfgInput,
-  type RecurringSaasInput,
-  type TimeMaterialInput,
-  type TradeEpcInput,
+  type RawCompositeInput,
+  type RawDealAnalyzeInput,
+  type RawGeneralFallbackInput,
+  type RawMilestoneMfgInput,
+  type RawRecurringSaasInput,
+  type RawTimeMaterialInput,
+  type RawTradeEpcInput,
 } from '../engine/deal-economics-core.ts'
 import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
 import { loadArchetypeBlueprints } from '../engine/blueprint-loader.ts'
@@ -48,6 +50,7 @@ import { registerDealCommand, registerDealsActionCardSkillProvider } from './dea
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
+import { createSafeError } from '../engine/schema-boundary.ts'
 import {
   buildDealMustNegotiateText,
   renderArchetypes,
@@ -563,7 +566,7 @@ function assertArgs(args: unknown, allowed: readonly string[]): asserts args is 
     throw new Error('工具参数必须是一个对象')
   }
   for (const key of Object.keys(args)) {
-    if (!allowed.includes(key)) throw new Error(`未知参数：${key}`)
+    if (!allowed.includes(key)) throw createSafeError(`未知参数：${key}`, [key])
   }
 }
 
@@ -1000,7 +1003,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       // subPackages), with explicit fixedDelivery.rules taking precedence key-by-key,
       // and report the rules source.
       let fixedDelivery = args.fixedDelivery as FixedDeliveryInput | undefined
-      let composite = args.composite as CompositeInput | undefined
+      let composite = args.composite as RawCompositeInput | undefined
       const hasTopFixed = fixedDelivery !== null && typeof fixedDelivery === 'object'
       const hasCompositeFixed = composite !== null && typeof composite === 'object'
         && Array.isArray(composite.subPackages)
@@ -1051,19 +1054,19 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         }
       }
 
-      const rawCanonicalInput: DealAnalyzeInput = {
+      const rawCanonicalInput: RawDealAnalyzeInput = {
         archetypeId,
         dealId: args.dealId.trim(),
         title: args.title.trim(),
         customer: typeof args.customer === 'string' ? args.customer.trim() : '',
         asOf,
         ...(fixedDelivery ? { fixedDelivery } : {}),
-        ...(args.tradeEpc ? { tradeEpc: args.tradeEpc as TradeEpcInput } : {}),
-        ...(args.recurringSaas ? { recurringSaas: args.recurringSaas as RecurringSaasInput } : {}),
-        ...(args.timeMaterial ? { timeMaterial: args.timeMaterial as TimeMaterialInput } : {}),
-        ...(args.milestoneMfg ? { milestoneMfg: args.milestoneMfg as MilestoneMfgInput } : {}),
+        ...(args.tradeEpc ? { tradeEpc: args.tradeEpc as RawTradeEpcInput } : {}),
+        ...(args.recurringSaas ? { recurringSaas: args.recurringSaas as RawRecurringSaasInput } : {}),
+        ...(args.timeMaterial ? { timeMaterial: args.timeMaterial as RawTimeMaterialInput } : {}),
+        ...(args.milestoneMfg ? { milestoneMfg: args.milestoneMfg as RawMilestoneMfgInput } : {}),
         ...(composite ? { composite } : {}),
-        ...(args.generalFallback ? { generalFallback: args.generalFallback as GeneralFallbackInput } : {}),
+        ...(args.generalFallback ? { generalFallback: args.generalFallback as RawGeneralFallbackInput } : {}),
         unknowns,
         evidence: verifiedEvidence.map(({ reason: _reason, ...rest }) => rest),
       }
@@ -1074,7 +1077,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           respectInputThresholds: true,
           explicitThresholdKeys,
         })
-        : rawCanonicalInput
+        : (rawCanonicalInput as DealAnalyzeInput)
       const canonicalInput: DealAnalyzeInput = topHydrated.archetypeId === 'composite'
         ? hydrateCompositeSubPackageThresholds(topHydrated, blueprintById, explicitSubKeys)
         : topHydrated
@@ -1353,7 +1356,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
         const mfgBp = loaded.blueprints.find((b) => b.id === 'milestone-mfg')
         const withDefaults: MilestoneMfgInput = {
-          ...(args.milestoneMfg as MilestoneMfgInput),
+          ...(args.milestoneMfg as RawMilestoneMfgInput),
           floorMarginBps: typeof rawMfg.floorMarginBps === 'number'
             ? rawMfg.floorMarginBps
             : (mfgBp?.thresholds.floorMarginBps ?? 1500),

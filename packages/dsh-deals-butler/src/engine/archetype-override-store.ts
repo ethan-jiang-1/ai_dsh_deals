@@ -84,16 +84,24 @@ export interface ArchetypeOverrideHistorySummary {
   readonly lastSavedAt: string | null
 }
 
-export interface SaveOverrideResult {
-  readonly ok: boolean
-  readonly code?: string
-  readonly message: string
-  readonly archetypeId?: DealArchetypeId
-  readonly savedFiles?: readonly string[]
-  readonly history?: ArchetypeOverrideHistorySummary
-}
+export const OVERRIDE_SCHEMA_VERSION = 1 as const
+
+export type SaveOverrideResult =
+  | {
+    readonly ok: true
+    readonly message: string
+    readonly archetypeId: DealArchetypeId
+    readonly savedFiles?: readonly string[]
+    readonly history?: ArchetypeOverrideHistorySummary
+  }
+  | {
+    readonly ok: false
+    readonly code: string
+    readonly message: string
+  }
 
 interface SnapshotRecord {
+  readonly schemaVersion?: number
   readonly savedAt: string
   readonly reason: 'save' | 'reset'
   readonly files: Readonly<Record<string, string | null>>
@@ -285,6 +293,7 @@ async function pushHistorySnapshot(dataDir: string, slug: string, reason: 'save'
   const histCheck = await ensureSafeDir(dataDir, join(OVERLAY_HISTORY_REL, slug))
   if (!histCheck.ok) throw new SymlinkRejectedError(histCheck.message)
   const record: SnapshotRecord = {
+    schemaVersion: OVERRIDE_SCHEMA_VERSION,
     savedAt: new Date().toISOString(),
     reason,
     files,
@@ -379,7 +388,15 @@ function validateThresholdOrdering(merged: Readonly<Record<string, number>>): st
 
 function nonEmptyOverrideJsonOrNull(json: string): string | null {
   const parsed = JSON.parse(json) as Record<string, unknown>
-  return Object.keys(parsed).length > 1 ? json : null
+  const payloadKeys = Object.keys(parsed).filter((k) => k !== 'archetypeId' && k !== 'schemaVersion')
+  return payloadKeys.length > 0 ? json : null
+}
+
+function validateOptionalSchemaVersion(raw: Record<string, unknown>, label: string): string | null {
+  if (raw.schemaVersion !== undefined && raw.schemaVersion !== OVERRIDE_SCHEMA_VERSION) {
+    return `${label} 的 schemaVersion 不受支持（仅支持 ${OVERRIDE_SCHEMA_VERSION}）`
+  }
+  return null
 }
 
 function validateEconomicsPayload(
@@ -390,12 +407,14 @@ function validateEconomicsPayload(
   pruneBaseline: Readonly<Record<string, number>>,
 ): { readonly ok: true; readonly json: string } | { readonly ok: false; readonly message: string } {
   if (!isPlainRecord(raw)) return { ok: false, message: 'economics 配置必须是对象' }
-  const allowedKeys = new Set(['archetypeId', 'thresholds', 'costAdjusters'])
+  const verErr = validateOptionalSchemaVersion(raw, 'economics')
+  if (verErr) return { ok: false, message: verErr }
+  const allowedKeys = new Set(['schemaVersion', 'archetypeId', 'thresholds', 'costAdjusters'])
   for (const k of Object.keys(raw)) {
     if (!allowedKeys.has(k)) return { ok: false, message: 'economics 包含未允许的字段' }
   }
   const limits = ARCHETYPE_THRESHOLD_LIMITS[archId]
-  const out: Record<string, unknown> = { archetypeId: archId }
+  const out: Record<string, unknown> = { schemaVersion: OVERRIDE_SCHEMA_VERSION, archetypeId: archId }
 
   // Merge thresholds surgically onto existing Layer-1 thresholds when present
   const mergedTh: Record<string, number> = {}
@@ -460,11 +479,13 @@ function validateExperiencePayload(
   prior: Record<string, unknown> | null,
 ): { readonly ok: true; readonly json: string } | { readonly ok: false; readonly message: string } {
   if (!isPlainRecord(raw)) return { ok: false, message: 'experience 配置必须是对象' }
-  const allowedKeys = new Set(['archetypeId', 'disabledClauses', 'customClauses'])
+  const verErr = validateOptionalSchemaVersion(raw, 'experience')
+  if (verErr) return { ok: false, message: verErr }
+  const allowedKeys = new Set(['schemaVersion', 'archetypeId', 'disabledClauses', 'customClauses'])
   for (const k of Object.keys(raw)) {
     if (!allowedKeys.has(k)) return { ok: false, message: 'experience 包含未允许的字段' }
   }
-  const out: Record<string, unknown> = { archetypeId: archId }
+  const out: Record<string, unknown> = { schemaVersion: OVERRIDE_SCHEMA_VERSION, archetypeId: archId }
 
   if (raw.disabledClauses !== undefined) {
     if (!Array.isArray(raw.disabledClauses)) return { ok: false, message: 'disabledClauses 必须是数组' }
@@ -681,7 +702,9 @@ function validateWorkflowsPayload(
   prior: Record<string, unknown> | null,
 ): { readonly ok: true; readonly json: string } | { readonly ok: false; readonly message: string } {
   if (!isPlainRecord(raw)) return { ok: false, message: 'workflows 配置必须是对象' }
-  const allowedKeys = new Set(['archetypeId', 'attach', 'detach', 'workflowOverrides'])
+  const verErr = validateOptionalSchemaVersion(raw, 'workflows')
+  if (verErr) return { ok: false, message: verErr }
+  const allowedKeys = new Set(['schemaVersion', 'archetypeId', 'attach', 'detach', 'workflowOverrides'])
   for (const k of Object.keys(raw)) {
     if (!allowedKeys.has(k)) return { ok: false, message: 'workflows 包含未允许的字段' }
   }
@@ -693,7 +716,7 @@ function validateWorkflowsPayload(
     return defaultWfSet.has(wfId) || wf.applicableArchetypes.includes(archId)
   }
 
-  const out: Record<string, unknown> = { archetypeId: archId }
+  const out: Record<string, unknown> = { schemaVersion: OVERRIDE_SCHEMA_VERSION, archetypeId: archId }
 
   // detach: preserve prior unless explicitly provided; forbid detaching default v2 analyze-review workflows
   const rawDetach = raw.detach !== undefined ? raw.detach : prior?.detach
@@ -976,6 +999,9 @@ export async function resetArchetypeOverride(
         }
         if (!parsed || !isPlainRecord(parsed.files) || hasForbiddenDeepKey(parsed)) {
           return { ok: false, code: 'CORRUPT_HISTORY', message: '历史记录已损坏，未执行回退' }
+        }
+        if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== OVERRIDE_SCHEMA_VERSION) {
+          return { ok: false, code: 'CORRUPT_HISTORY', message: '历史记录 schemaVersion 不受支持，未执行回退' }
         }
 
         // Re-validate every file in the snapshot before touching any live file; keep economics

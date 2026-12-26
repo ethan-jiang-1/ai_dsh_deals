@@ -15,11 +15,13 @@ whenToUse: A change is being verified, a gate/acceptance contract is touched, or
 | 文档/链接/backlog/notes/仓库形状 | `pnpm verify`、`pnpm backlog:verify`、`pnpm notes:verify` | 形状与结构 | 判断、证据质量、业务验收 |
 | bundle/preset/skills/工具可见性 | `pnpm probe:harness` | 隔离 `DSH_HOME` 下真安装、启动、preset 挂载、skill/工具发现 | 真实页面视觉、真实模型回合、真实业务数据 |
 | client 面板/页面 | `pnpm probe:page` + 浏览器检查单 | 页面能打开、关键内容能渲染、无加载错误 | 视觉设计、可用性、业务判断 |
-| 模型/skill 措辞 | 生意管家 preset 的真实会话 | 该场景下模型/输出实际发生什么 | 普遍可靠性 |
+| 模型/skill 措辞 | `pnpm probe:behavior-eval --self-check` + `pnpm probe:behavior-eval:compare` + 真实 preset 会话（`probe:behavior-eval:live`） | 离线判分器/协议完整；真会话才证明该模型场景实际发生什么 | 离线自检不证明真实模型；单次会话不证明普遍可靠性 |
+| 性能/吞吐改动 | `pnpm bench -- --json`（explain-the-number，含 warmup、median/IQR、负载与 `errorCount=0`） | 同机可控负载下吞吐与稳定性、未因报错假快 | 跨机绝对延迟 |
+| 端到端旅程契约 | `pnpm e2e:charters`（结构）+ `pnpm e2e:run`（真实浏览器旅程） | 旅程章程完备与隔离浏览器端到端路径 | 视觉审美与真实生产数据 |
 | 门禁本身 | `pnpm gate:negative` + `tests/checks/` | 反例会被拒绝 | 门禁语义充分性 |
 
 `pnpm check` = `pnpm typecheck` + `pnpm test` + `pnpm verify` + `pnpm gate:negative`；`pnpm test` 会先 `pnpm build`。仓库只接受 TypeScript 源码，手写 `.js/.mjs/.cjs` 会被 `pnpm verify` 与 `pnpm gate:negative` 拒绝。涉及安装/preset/工具/skill 再加 `pnpm probe:harness`；涉及 client/页面再加 `pnpm probe:page` 与真实页面记录。
 
-- 没跑的面写「未验证」，不把组件测试/静态检查当成页面或模型已验证。
+- 没跑的面写「未验证」，不把组件测试/静态检查当成页面或模型已验证；汇报理由时写清具体规则/契约及它改变了哪一项决定，不写空洞口号。
 - 只用隔离的 `DSH_HOME` 或仓库自有 harness；不碰全局/共享 profile；不打印 token；探针只读本次 harness 的 token。
 - 门禁/验收合同、`REQUIRED_*`、`pnpm check` 组成的变化需要用户明确授权；改门禁先补正反例。

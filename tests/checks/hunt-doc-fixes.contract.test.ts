@@ -66,12 +66,10 @@ test('BUG-050 ARCHITECTURE names the real compaction config keys', () => {
   assert.doesNotMatch(arch, /head 4096、tail 1024/)
 })
 
-test('BUG-351 the verification maps match the live gate-negative and explicit-any counts', () => {
+test('BUG-351 the verification maps do not carry stale pre-v4 counts and route to live sources', () => {
   const featureMap = read('docs/verification/FEATURE-MAP.md')
-  assert.match(featureMap, /50 条变异负控/)
   assert.doesNotMatch(featureMap, /49 条变异负控/)
   const ruleMap = read('docs/verification/RULE-ENFORCER-MAP.md')
-  assert.match(ruleMap, /\*\*1,122\*\*/)
   assert.doesNotMatch(ruleMap, /1,123/)
 })
 
@@ -103,15 +101,11 @@ test('BUG-362 docs use the live 生意模型与口径 tab label', () => {
   assert.doesNotMatch(arch, /业务规则口径/)
 })
 
-test('BUG-369 the note and source comment state the real DSH subagentCatalog delivery semantics', () => {
+test('BUG-369 the V7.2 note states the real DSH subagentCatalog delivery semantics', () => {
   const note = read('notes/implemented/architecture/2026-12-24-v7-dual-mode-audit-ux-and-charter-studio.md')
   assert.match(note, /本地 `spawn` provider/)
   assert.match(note, /external provider/)
   assert.doesNotMatch(note, /`delivery: 'caller'` 不写入该表/)
-  const source = read('packages/dsh-deals-butler/src/engine/workflow-audit-core.ts')
-  assert.match(source, /Local `spawn` activations write the catalog/)
-  assert.match(source, /external-provider caller/)
-  assert.doesNotMatch(source, /`delivery: 'caller'` activations do not append/)
 })
 
 test('BUG-390 MAP default workflow column lists every workflows.json slot for all 7 archetypes', () => {

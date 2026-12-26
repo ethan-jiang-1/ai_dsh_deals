@@ -6,7 +6,7 @@
   "type": "module",
   "packageManager": "pnpm@11.28.5",
   "scripts": {
-    "build": "node tools/build/build-plugin.ts && tsc -p packages/dsh-deals-companion-template/tsconfig.build.json && tsc -p probes/bundles/harness-preset-probe/tsconfig.build.json && tsc -p probes/bundles/schedule-probe/tsconfig.build.json && tsc -p probes/bundles/behavior-eval-session-probe/tsconfig.build.json",
+    "build": "node tools/build/build-plugin.ts && tsc -p packages/dsh-deals-companion-template/tsconfig.build.json && tsc -p probes/bundles/harness-preset-probe/tsconfig.build.json && tsc -p probes/bundles/schedule-probe/tsconfig.build.json && tsc -p probes/bundles/session-replay-probe/tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm build && node tools/test/run-tests.ts",
     "test:raw": "pnpm build && node tools/test/run-tests.ts --raw",

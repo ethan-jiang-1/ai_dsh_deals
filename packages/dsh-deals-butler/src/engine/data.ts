@@ -30,29 +30,39 @@ export interface HybridIntakeConfig {
   readonly mapping: DataSourceMappingSpec | null
   readonly aliases: readonly EntityAliasEntry[]
   readonly l1Caps: { maxDays?: number; maxSegmentsPerDeal?: number; maxBytesPerDeal?: number } | null
+  readonly skipped?: { readonly file: string; readonly kind: 'config'; readonly reason: string }
 }
 
 /** Safely load optional `<rootDir>/数据源映射.json` inside dataDir containment (fail-closed on symlinks/bad JSON). */
 export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridIntakeConfig> {
-  const mappingFile = join(rootDir, '数据源映射.json')
+  const mappingFileName = '数据源映射.json'
+  const mappingFile = join(rootDir, mappingFileName)
+  const fail = (reason: string): HybridIntakeConfig => ({
+    mapping: null,
+    aliases: [],
+    l1Caps: null,
+    skipped: { file: mappingFileName, kind: 'config', reason },
+  })
   try {
     await lstat(mappingFile)
-  } catch {
-    return { mapping: null, aliases: [], l1Caps: null }
+  } catch (error) {
+    if (error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { mapping: null, aliases: [], l1Caps: null }
+    }
+    return fail(`无法读取配置文件状态：${error instanceof Error ? error.message : String(error)}`)
   }
   try {
     const info = await stat(mappingFile)
-    if (!info.isFile() || info.size > MAX_MAPPING_BYTES) {
-      return { mapping: null, aliases: [], l1Caps: null }
-    }
+    if (!info.isFile()) return fail('目标不是普通文件')
+    if (info.size > MAX_MAPPING_BYTES) return fail(`文件超过 512 KiB 上限（实际 ${info.size} 字节）`)
     const realRoot = await realpath(rootDir)
     const realFile = await realpath(mappingFile)
     if (!isPathInside(realRoot, realFile)) {
-      return { mapping: null, aliases: [], l1Caps: null }
+      return fail('文件经符号链接指向数据目录之外，已拒绝加载')
     }
     const raw = await readFile(realFile, 'utf8')
     const parsed = parseMappingJson(raw)
-    if (!parsed.ok) return { mapping: null, aliases: [], l1Caps: null }
+    if (!parsed.ok) return fail(`数据源映射配置无效：${parsed.reason}`)
     const obj = JSON.parse(raw) as Record<string, any>
     const aliases: EntityAliasEntry[] = Array.isArray(obj.aliases)
       ? obj.aliases
@@ -68,8 +78,8 @@ export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridInt
         }
       : null
     return { mapping: parsed.mapping, aliases, l1Caps }
-  } catch {
-    return { mapping: null, aliases: [], l1Caps: null }
+  } catch (error) {
+    return fail(`读取或解析失败：${error instanceof Error ? error.message : String(error)}`)
   }
 }
 

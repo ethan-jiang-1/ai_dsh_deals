@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
-export const name = 'deals-behavior-eval-session-probe'
+export const name = 'deals-session-replay-probe'
 export const inject = ['sessionController']
 
 interface ProbeRunItem {
@@ -72,9 +72,11 @@ function isManifest(value: unknown): value is ProbeManifest {
  * so DSH persists genuine v4 session logs for offline Tier 1 grading.
  */
 export function apply(ctx: ProbeContextLike): void {
-  const manifestPath = typeof process.env.DEALS_BEHAVIOR_EVAL_MANIFEST === 'string'
-    ? process.env.DEALS_BEHAVIOR_EVAL_MANIFEST.trim()
-    : ''
+  const manifestPath = (
+    typeof process.env.DEALS_SESSION_REPLAY_MANIFEST === 'string' && process.env.DEALS_SESSION_REPLAY_MANIFEST.trim() !== ''
+      ? process.env.DEALS_SESSION_REPLAY_MANIFEST
+      : (typeof process.env.DEALS_BEHAVIOR_EVAL_MANIFEST === 'string' ? process.env.DEALS_BEHAVIOR_EVAL_MANIFEST : '')
+  ).trim()
   if (manifestPath === '') return
 
   let cancelled = false

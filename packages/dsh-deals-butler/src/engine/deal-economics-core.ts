@@ -63,17 +63,29 @@ export type ClausePredicate =
     readonly items: readonly ClausePredicate[]
   }
 
-export interface DeclarativeCostAdjuster {
-  readonly id: string
-  readonly label: string
-  readonly kind: 'cost' | 'credit'
-  readonly basis: AdjusterBasis
-  readonly rateBps?: number
-  readonly fixedCents?: number
-  readonly enabled: boolean
-  readonly note?: string
-  readonly origin: 'builtin' | 'company-config'
-}
+export type DeclarativeCostAdjuster =
+  | {
+    readonly id: string
+    readonly label: string
+    readonly kind: 'cost' | 'credit'
+    readonly basis: 'fixedCents'
+    readonly fixedCents: number
+    readonly rateBps?: never
+    readonly enabled: boolean
+    readonly note?: string
+    readonly origin: 'builtin' | 'company-config'
+  }
+  | {
+    readonly id: string
+    readonly label: string
+    readonly kind: 'cost' | 'credit'
+    readonly basis: Exclude<AdjusterBasis, 'fixedCents'>
+    readonly rateBps: number
+    readonly fixedCents?: never
+    readonly enabled: boolean
+    readonly note?: string
+    readonly origin: 'builtin' | 'company-config'
+  }
 
 export interface DeclarativeClauseRule {
   readonly id: string
@@ -436,6 +448,52 @@ export interface CompositeInput {
   readonly floorMarginBps: number
   readonly targetMarginBps: number
   readonly subPackages: readonly CompositeSubPackageInput[]
+}
+
+/** Pre-hydration deal input where company thresholds may be omitted and filled from the blueprint. */
+export type PartialKeys<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>
+
+export type RawTradeEpcInput = PartialKeys<TradeEpcInput, 'floorNetMarginBps' | 'targetNetMarginBps' | 'peakCashCapCents'>
+export type RawRecurringSaasInput = PartialKeys<RecurringSaasInput, 'maxPaybackMonthsTenths' | 'targetPaybackMonthsTenths' | 'floorMarginBps' | 'targetMarginBps'>
+export type RawTimeMaterialInput = PartialKeys<TimeMaterialInput, 'floorMarginBps' | 'targetMarginBps'>
+export type RawMilestoneMfgInput = PartialKeys<MilestoneMfgInput, 'floorMarginBps' | 'targetMarginBps'>
+export type RawGeneralFallbackInput = PartialKeys<GeneralFallbackInput, 'floorMarginBps' | 'targetMarginBps'>
+
+export interface RawCompositeSubPackageInput {
+  readonly id: string
+  readonly label: string
+  readonly lockedByContract: boolean
+  readonly lockNote?: string
+  readonly archetypeId: LeafArchetypeId
+  readonly fixedDelivery?: FixedDeliveryInput
+  readonly tradeEpc?: RawTradeEpcInput
+  readonly recurringSaas?: RawRecurringSaasInput
+  readonly timeMaterial?: RawTimeMaterialInput
+  readonly milestoneMfg?: RawMilestoneMfgInput
+  readonly generalFallback?: RawGeneralFallbackInput
+}
+
+export interface RawCompositeInput {
+  readonly floorMarginBps?: number
+  readonly targetMarginBps?: number
+  readonly subPackages: readonly RawCompositeSubPackageInput[]
+}
+
+export interface RawDealAnalyzeInput {
+  readonly archetypeId: DealArchetypeId
+  readonly dealId: string
+  readonly title: string
+  readonly customer: string
+  readonly asOf: string
+  readonly fixedDelivery?: FixedDeliveryInput
+  readonly tradeEpc?: RawTradeEpcInput
+  readonly recurringSaas?: RawRecurringSaasInput
+  readonly timeMaterial?: RawTimeMaterialInput
+  readonly milestoneMfg?: RawMilestoneMfgInput
+  readonly composite?: RawCompositeInput
+  readonly generalFallback?: RawGeneralFallbackInput
+  readonly unknowns: readonly DealUnknown[]
+  readonly evidence: readonly DealEvidenceRef[]
 }
 
 export interface DealAnalyzeInput {

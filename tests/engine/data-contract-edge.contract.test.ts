@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expectReproFixed } from '../helpers/hunt2/repro-runner.ts'
+import { buildXlsx, inlineRow, worksheetXml } from '../helpers/xlsx.ts'
 import { loadL1Sources } from '../../packages/dsh-deals-butler/src/engine/l1.ts'
 import { parseRemoteFrontmatter } from '../../packages/dsh-deals-butler/src/engine/remote-cache.ts'
 import {
@@ -12,9 +12,9 @@ import {
   enforceL1FetchCaps,
 } from '../../packages/dsh-deals-butler/src/engine/connector-mapping.ts'
 import { loadTable } from '../../packages/dsh-deals-butler/src/engine/data.ts'
+import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 
 test('BUG-136: L1 frontmatter 带空格的日期规范化为 YYYY-MM-DD，未来接触不算最近实质接触', async () => {
-  expectReproFixed('engine-parsing/repro-l1-date-whitespace.ts')
   const root = mkdtempSync(join(tmpdir(), 'deals-bug136-'))
   try {
     mkdirSync(join(root, '原始资料', 'L1'), { recursive: true })
@@ -32,7 +32,6 @@ test('BUG-136: L1 frontmatter 带空格的日期规范化为 YYYY-MM-DD，未来
 })
 
 test('BUG-137: 远端缓存 frontmatter 剥离 YAML 行内注释，readOnlyVerified=false 不被读成 true', () => {
-  expectReproFixed('engine-parsing/repro-remote-frontmatter-comment.ts')
   const commented = parseRemoteFrontmatter([
     '---', 'providerLabel: 腾讯文档 # 只读缓存', 'readOnlyVerified: false # 未核验', '---', '', 'body',
   ].join('\n'))
@@ -43,7 +42,6 @@ test('BUG-137: 远端缓存 frontmatter 剥离 YAML 行内注释，readOnlyVerif
 })
 
 test('BUG-138: stageMap 只按自有属性命中，constructor 等原型键保持原字符串', () => {
-  expectReproFixed('engine-parsing/repro-mapped-stagemap-prototype.ts')
   const fields = Object.fromEntries(
     ['id', 'name', 'customer', 'amount', 'stage', 'budgetSeen', 'decisionMakerSeen']
       .map((key) => [key, { sourceColumn: key === 'stage' ? 'deal_stage' : null }]),
@@ -59,10 +57,15 @@ test('BUG-138: stageMap 只按自有属性命中，constructor 等原型键保�
 })
 
 test('BUG-153: CSV 重复额外列表头被忽略，重复必需列仍拒绝', async () => {
-  expectReproFixed('engine-parsing/repro-csv-extra-duplicate-header.ts')
   const root = mkdtempSync(join(tmpdir(), 'deals-bug153-'))
   try {
     mkdirSync(join(root, '销售'), { recursive: true })
+    writeFileSync(join(root, '销售', '商机表.csv'),
+      '商机ID,商机名称,客户,金额,阶段,预计签约日,已见决策人,已见预算口,无关列,无关列\n'
+      + 'OPP-1,项目甲,客户甲,1000,方案报价,2026-12-30,是,是,a,b\n')
+    const okTable = await loadTable(root, 'opportunities')
+    assert.equal(okTable.status, 'read')
+
     writeFileSync(join(root, '销售', '商机表.csv'),
       '商机ID,商机ID,商机名称,客户,金额,阶段,预计签约日,已见决策人,已见预算口\n'
       + 'OPP-1,OPP-2,项目甲,客户甲,1000,方案报价,2026-12-30,是,是\n')
@@ -74,12 +77,36 @@ test('BUG-153: CSV 重复额外列表头被忽略，重复必需列仍拒绝', a
   }
 })
 
-test('BUG-154: 映射 xlsx 证据 columns 并入映射源列字母', () => {
-  expectReproFixed('engine-parsing/repro-mapped-xlsx-evidence-columns.ts')
+test('BUG-154: 映射 xlsx 证据 columns 并入映射源列字母', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug154-'))
+  try {
+    mkdirSync(join(root, '销售'), { recursive: true })
+    writeFileSync(join(root, '数据源映射.json'), JSON.stringify({
+      schemaVersion: 1, unit: 'wan',
+      fields: {
+        id: { sourceColumn: 'deal_code' }, name: { sourceColumn: 'deal_title' }, customer: { sourceColumn: 'account_name' },
+        amount: { sourceColumn: 'amount_wan' }, stage: { sourceColumn: 'deal_stage' },
+        budgetSeen: { sourceColumn: null }, decisionMakerSeen: { sourceColumn: null },
+      },
+      stageMap: { Negotiation: '商务谈判' },
+    }))
+    const xml = worksheetXml(
+      inlineRow(1, ['deal_code', 'deal_title', 'account_name', 'amount_wan', 'deal_stage', '预计签约日'])
+      + inlineRow(2, ['OPP-X', '智慧港口', '岚山港务', '960.5', 'Negotiation', '2026-12-28']))
+    writeFileSync(join(root, '销售', '商机表.xlsx'), buildXlsx({ sheets: [{ name: '商机表', xml }] }))
+    const table = await loadTable(root, 'opportunities')
+    assert.equal(table.status, 'read', table.reason)
+    const health = await runHealth(root, { asOf: '2026-12-18' })
+    const evidence: any = health.opportunities[0].evidence[0]
+    assert.equal(evidence.format, 'xlsx')
+    assert.deepEqual(evidence.columns, ['A', 'B', 'C', 'D', 'E', 'F'])
+    assert.match(evidence.excerpt, /商机ID=OPP-X/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('BUG-155: autoDraftColumnMapping 精确匹配优先且一列只映射一个字段', () => {
-  expectReproFixed('engine-parsing/repro-autodraft-duplicate-column.ts')
   const draft = autoDraftColumnMapping(['商机ID', '商机名称', '客户', '金额', '阶段'], { sourceId: 'crm', sourceLabel: 'CRM' })
   for (const key of ['id', 'name', 'customer', 'amount', 'stage'] as const) {
     assert.equal(draft.fields[key].status, 'mapped')
@@ -89,7 +116,8 @@ test('BUG-155: autoDraftColumnMapping 精确匹配优先且一列只映射一个
 })
 
 test('BUG-156: enforceL1FetchCaps 接受四位低年份 asOf，非法日期仍拒', () => {
-  expectReproFixed('engine-parsing/repro-l1caps-low-year.ts')
+  const ok = enforceL1FetchCaps([{ id: 'doc', oppId: 'OPP-1', date: '0099-01-01', byteLength: 10 }], { asOf: '0099-01-10' })
+  assert.equal(ok.kept.length, 1)
   const invalid = enforceL1FetchCaps([{ id: 'doc', oppId: 'OPP-1', date: '0099-01-01', byteLength: 10 }], { asOf: '2026-02-30' })
   assert.equal(invalid.kept.length, 0)
   assert.match(invalid.dropped[0].reason, /基准日期无效/)

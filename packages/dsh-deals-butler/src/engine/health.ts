@@ -560,7 +560,7 @@ export async function runHealth(rootDir: any, options: any = {}) {
     tables,
     sources: {
       read: [...context.sources.read, ...l1.sources.read],
-      skipped: [...context.sources.skipped, ...l1.sources.skipped],
+      skipped: [...context.sources.skipped, ...l1.sources.skipped, ...(hybrid.skipped ? [hybrid.skipped] : [])],
     },
   }
   const { snapshot, skipped, reason: snapshotReason } = await latestSnapshotBefore(rootDir, asOf)

@@ -1129,14 +1129,38 @@ test('Audit P1-3/P1-4/P1-5/P2-3/P2-4: MFG credit break-even, threshold limit par
   const baseCanvasMeta = {
     schemaVersion: 2,
     kind: 'deal-canvas',
+    callId: 'c-base',
     dealId: 'D1',
     title: 'T',
+    customer: 'C',
+    asOf: '2026-12-26',
     archetypeId: 'trade-epc',
     verdict: '有条件接',
     confidence: '推断',
+    ledgerSignature: '0123456789abcdef',
+    dataDir: '生意管家',
+    evidenceRouteCompatible: true,
+    anchorType: 'none',
+    anchorId: '',
+    anchorLabel: '',
     input: {},
-    summary: {},
+    summary: {
+      revExVatCents: 100_000,
+      netProfitCents: 15_000,
+      peakCashOutCents: 50_000,
+      primaryUnit: 'bps',
+      primaryDirection: 'higher-better',
+      primaryValueBps: 1500,
+      primaryValueTenthsMonth: null,
+      floorVal: 800,
+      targetVal: 1500,
+      uncertainUpperBoundOnly: false,
+      clauseCount: 0,
+    },
+    unknowns: [],
+    evidenceRefs: [],
   }
+  assert.equal(isDealCanvasMeta(baseCanvasMeta), true, 'valid baseline DealCanvasMeta must pass positive control')
   assert.equal(isDealCanvasMeta({ ...baseCanvasMeta, blueprintOverlay: { costAdjusters: [null] } }), false, 'null costAdjuster element must fail isDealCanvasMeta')
   assert.equal(isDealCanvasMeta({ ...baseCanvasMeta, blueprintOverlay: { customClauses: [{ enabled: true, when: null }] } }), false, 'malformed customClause must fail isDealCanvasMeta')
   assert.equal(isDealCanvasMeta({

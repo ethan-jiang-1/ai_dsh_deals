@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
-import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { createHash, randomBytes } from 'node:crypto'
+import { link, lstat, mkdir, open, readFile, readdir, realpath, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseIsoDate } from './dates.ts'
 import { loadTable } from './data.ts'
@@ -96,8 +96,15 @@ export async function listSnapshots(rootDir: any) {
       skipped.push({ file, reason: '不是合法 JSON' })
       continue
     }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
-      || typeof parsed.capturedAt !== 'string' || parseIsoDate(parsed.capturedAt) === null) {
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      skipped.push({ file, reason: '快照根节点必须是 JSON 对象' })
+      continue
+    }
+    if (parsed.format !== 1) {
+      skipped.push({ file, reason: `快照 format 版本不受支持（仅支持 format: 1，实际 ${String(parsed.format ?? '缺失')}）` })
+      continue
+    }
+    if (typeof parsed.capturedAt !== 'string' || parseIsoDate(parsed.capturedAt) === null) {
       skipped.push({ file, reason: '缺少有效的 capturedAt' })
       continue
     }
@@ -227,8 +234,17 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
     note: '生意管家本地分析快照；不是业务系统写回',
     opportunities: entries,
   }
+  const tempPath = join(snapshotDir, `.${asOf}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`)
+  const serialized = `${JSON.stringify(payload, null, 2)}\n`
   try {
-    await writeFile(absolute, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' })
+    const handle = await open(tempPath, 'wx', 0o600)
+    try {
+      await handle.writeFile(serialized, 'utf8')
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    await link(tempPath, absolute)
   } catch (error) {
     if (error && typeof error === 'object' && (error as any).code === 'EEXIST') {
       let count: number | null = null
@@ -244,8 +260,11 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
           } else {
             const parsed = JSON.parse(await readFile(existingReal, 'utf8'))
             if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
+              || parsed.format !== 1
               || parsed.opportunities === null || typeof parsed.opportunities !== 'object' || Array.isArray(parsed.opportunities)) {
-              existingError = '既有快照缺少 opportunities 对象'
+              existingError = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.format !== 1
+                ? `既有快照 format 版本不受支持（仅支持 format: 1，实际 ${String(parsed.format ?? '缺失')}）`
+                : '既有快照缺少 opportunities 对象'
             } else {
               count = Object.keys(parsed.opportunities).length
             }
@@ -259,6 +278,8 @@ export async function captureSnapshot(rootDir: any, asOf: any) {
       return { status: 'exists', file, capturedAt: asOf, count, skipped, ...(existingError === null ? {} : { existingError }) }
     }
     throw new Error(`写入快照失败：${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    await unlink(tempPath).catch(() => {})
   }
   return { status: 'written', file, capturedAt: asOf, count: Object.keys(entries).length, skipped }
 }

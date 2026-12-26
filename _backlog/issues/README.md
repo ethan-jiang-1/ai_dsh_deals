@@ -6,7 +6,7 @@
 
 当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
-执行顺序：**`V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环` 已结并归档（2026-12-26）**，此前 `V8 眼前生意盘与渐进深潜`、`V7.2 双模式联审会签与规程工作室`、`Multi-Role Workflow (Part A + B)`、`Phase 2`、`01 → 02`（Layer A）、会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
+执行顺序：**`两头 Schema、多角色回执闭环、双编辑行为测与零泄题 Eval 加固（Wave 1–4）` 与 `V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环` 均已结并归档（2026-12-26）**，此前 `V8 眼前生意盘与渐进深潜`、`V7.2 双模式联审会签与规程工作室`、`Multi-Role Workflow (Part A + B)`、`Phase 2`、`01 → 02`（Layer A）、会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
@@ -15,6 +15,8 @@
 当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
 
 ## 最近归档
+
+- [两头 Schema、多角色回执闭环、双编辑行为测与零泄题 Eval 加固（Wave 1–4）](../_archived/settled_issues/2026-12-26-shape-data-and-evals-hardening.md) — 已结；Wave 1 左头真漏洞修复（`l1.ts` 原型污染封口+AST 门禁、`snapshot.ts` 原子发布与 `format===1`、畸形 `数据源映射.json` 透传、`isDealCanvasMeta`/`isValidQuoteAdjuster` 真解析）与右头冷启动/去跳过/5 项 `gate-negative` 变异补齐、Wave 2 全 6 条 v2 副角色回执接入+`evidence-verified` 重试剥离+单步超时/3+ 波次传递止停+6 流程 CLI 夹具、Wave 3 迁删 `tests/helpers/hunt2/`（53 文件）+`wave*`/`phase*` 批次命名封禁+`explain-the-number` 基准+零考场词 10 场景 `behavior-eval` 与 `meta.triggerDigest` 双向绑定、Wave 4 持久化 `schemaVersion: 1`+4 处可辨识联合与 `RawDealAnalyzeInput` 分离+`schema-boundary.ts` 去货架全接线+`any` 棘轮压降至 `1,042`+Skill/流程去 `How`（严格零改 `presets/deals.patch.yml`）；独立只读对抗审查首轮 `1 P0 / 4 P1 / 5 P2` 全修、二轮 `PASS`，详见 [架构 Note](../../notes/implemented/architecture/2026-12-26-shape-data-and-evals-hardening.md)
 
 - [V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环](../_archived/settled_issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) — 已结；Wave A 引擎 5 项隐性缺陷清零与零影子 `resolveArchetypeIdAlias`（`01`/`01-fixed-delivery`/`fixed-delivery` 与 26 条条款编码全链路同源）、Wave B 单层抽屉内钻原文（零双抽屉硬叠）与浅色一体「资料与规程」（Tab 1 本机主卡、Tab 2 中文精确守恒、Tab 3 百分数 `%` 输入与旧 `规则.json` 收折、Tab 4 干净空态 + opt-in 演练）、Wave C 左栏单锚点全局导航（首页 3 层视觉焦点 + 390px 移动底栏）、`决策研判` 真 BigInt 利润拆解桥/三条达线谈判路径并自动收起右栏防重影、右栏直达 `本单台账 | 业务资料 (N)`（零新增静态 slot 守住 `33`、零暴露 `AGENTS.md`、零改 `presets/deals.patch.yml`）；独立只读对抗审查首轮 `1 P0 / 4 P1 / 4 P2 / 3 Nit` 全部先红后绿修复、二轮复审 `PASS`，14 张隔离实机截图目视复核，详见 [V9 架构 Note](../../notes/implemented/architecture/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)
 

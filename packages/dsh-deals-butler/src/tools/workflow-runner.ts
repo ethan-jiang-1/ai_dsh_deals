@@ -34,6 +34,7 @@ import {
   evaluateExitGate,
   buildStepInputSlice,
   runHostDeterministicOperator,
+  stripDowngradedStepOutput,
   type ClarifyQuestionSpec,
   type EvidenceRefCandidate,
   type EvidenceVerifyOutcome,
@@ -44,6 +45,8 @@ import {
 import { evaluatePredicate } from '../engine/deal-economics-core.ts'
 
 export const MAX_WORKFLOW_AUDIT_META_BYTES = 16_384
+export const MAX_ROLE_INPUT_SLICE_BYTES = 10_240
+export const DEFAULT_STEP_TIMEOUT_MS = 90_000
 const MAX_META_ROLES = 6
 const MAX_META_CHIPS = 12
 const MAX_META_EXCERPT = 160
@@ -254,6 +257,53 @@ export function listWorkspaceSourceFiles(dataDir: string): string[] {
   return out
 }
 
+function serializeBoundedInputSlice(inputSlice: Readonly<Record<string, unknown>>): string {
+  const replacer = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)
+  const full = JSON.stringify(inputSlice, replacer, 2)
+  if (Buffer.byteLength(full, 'utf8') <= MAX_ROLE_INPUT_SLICE_BYTES) return full
+  const compact = JSON.stringify(inputSlice, replacer)
+  if (Buffer.byteLength(compact, 'utf8') <= MAX_ROLE_INPUT_SLICE_BYTES) return compact
+
+  const summarized: Record<string, unknown> = {}
+  for (const [key, val] of Object.entries(inputSlice)) {
+    if (Array.isArray(val)) {
+      summarized[key] = {
+        _truncatedArray: true,
+        totalItems: val.length,
+        sample: val.slice(0, 3).map((item) => {
+          if (isPlainRecord(item)) {
+            const slim: Record<string, unknown> = {}
+            for (const [ik, iv] of Object.entries(item)) {
+              slim[ik] = typeof iv === 'string' && iv.length > 120 ? `${iv.slice(0, 119)}…` : iv
+            }
+            return slim
+          }
+          return typeof item === 'string' && item.length > 120 ? `${item.slice(0, 119)}…` : item
+        }),
+      }
+    } else if (typeof val === 'string' && val.length > 400) {
+      summarized[key] = `${val.slice(0, 399)}…`
+    } else {
+      summarized[key] = val
+    }
+  }
+  let out = JSON.stringify({ ...summarized, _inputSliceTruncated: true }, replacer)
+  if (Buffer.byteLength(out, 'utf8') > MAX_ROLE_INPUT_SLICE_BYTES) {
+    const pointersOnly: Record<string, unknown> = { _inputSliceTruncated: true }
+    for (const [key, val] of Object.entries(inputSlice)) {
+      if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean' || val === null) {
+        pointersOnly[key] = typeof val === 'string' && val.length > 160 ? `${val.slice(0, 159)}…` : val
+      } else if (Array.isArray(val)) {
+        pointersOnly[key] = `[Array(${val.length})]`
+      } else if (isPlainRecord(val)) {
+        pointersOnly[key] = `{keys:${Object.keys(val).slice(0, 12).join(',')}}`
+      }
+    }
+    out = JSON.stringify(pointersOnly, replacer)
+  }
+  return out
+}
+
 export function buildRoleTaskPrompt(
   step: WorkflowStepSpec,
   roleMarkdown: string,
@@ -290,7 +340,7 @@ export function buildRoleTaskPrompt(
     '',
     '## 输入切片（只读 JSON）',
     '```json',
-    JSON.stringify(inputSlice, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2),
+    serializeBoundedInputSlice(inputSlice),
     '```',
   )
   if (retryDiffs.length > 0) {
@@ -435,6 +485,7 @@ export async function runMultiRoleWorkflow(options: {
   readonly signal: AbortSignal
   readonly asOf?: string
   readonly humanApproved?: boolean
+  readonly stepTimeoutMs?: number
   readonly customKernels?: ReadonlyMap<import('../engine/deal-economics-core.ts').DealArchetypeId, import('../engine/deal-economics-core.ts').DealCustomKernelFn>
 }): Promise<WorkflowAuditRunResult> {
   const {
@@ -449,6 +500,7 @@ export async function runMultiRoleWorkflow(options: {
     policyStore,
     signal,
     humanApproved = false,
+    stepTimeoutMs = DEFAULT_STEP_TIMEOUT_MS,
     customKernels,
   } = options
   const asOf = options.asOf ?? new Date().toISOString().slice(0, 10)
@@ -456,6 +508,7 @@ export async function runMultiRoleWorkflow(options: {
   const gateReceipts: GateReceipt[] = []
   const stepOutputs: Record<string, unknown> = Object.create(null)
   const stepStatuses: Record<string, string> = Object.create(null)
+  const stopTheLineSteps = new Set<string>()
   const unknowns: DealUnknown[] = []
   const notes: string[] = []
   const evidenceChips: VerifiedChip[] = []
@@ -631,7 +684,27 @@ export async function runMultiRoleWorkflow(options: {
         if (signal.aborted) {
           void disposeActivationOnce().catch(() => {})
         }
-        const childResult = await activation.result
+        const effectiveTimeoutMs = Number.isFinite(stepTimeoutMs) && stepTimeoutMs > 0 ? stepTimeoutMs : DEFAULT_STEP_TIMEOUT_MS
+        let timedOut = false
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined
+        const childResult = await Promise.race([
+          activation.result,
+          new Promise<never>((_resolve, reject) => {
+            timeoutHandle = setTimeout(() => {
+              timedOut = true
+              const timeoutErr = new Error(`子角色单步超时（${effectiveTimeoutMs}ms），已中止并释放激活`)
+              stepAbort.abort(timeoutErr)
+              void disposeActivationOnce().catch(() => {})
+              reject(timeoutErr)
+            }, effectiveTimeoutMs)
+            timeoutHandle.unref?.()
+          }),
+        ]).finally(() => {
+          if (timeoutHandle !== undefined) clearTimeout(timeoutHandle)
+        })
+        if (timedOut) {
+          throw new Error(`子角色单步超时（${effectiveTimeoutMs}ms），已中止并释放激活`)
+        }
         if (signal.aborted || childResult.stopReason === 'aborted') {
           return {
             stepId: step.stepId,
@@ -688,7 +761,9 @@ export async function runMultiRoleWorkflow(options: {
           chipIds.add(chip.evidenceId)
           evidenceChips.push(chip)
         }
-        stepOutputs[step.stepId] = structured
+        stepOutputs[step.stepId] = receipt.downgradedPaths.length > 0
+          ? stripDowngradedStepOutput(structured, receipt.downgradedPaths)
+          : structured
         if (receipt.action === 'block') {
           hasBlocked = true
           return {
@@ -948,7 +1023,35 @@ export async function runMultiRoleWorkflow(options: {
       }
     }
 
-    const llmSteps = activeSteps.filter((s) => s.kind === 'llm-subagent')
+    const allLlmSteps = activeSteps.filter((s) => s.kind === 'llm-subagent')
+    const llmSteps: WorkflowStepSpec[] = []
+    for (const step of allLlmSteps) {
+      const brokenDeps = step.dependsOn.filter((dep) => {
+        if (stopTheLineSteps.has(dep)) return true
+        const st = stepStatuses[dep]
+        return st === 'error' || st === 'blocked' || st === 'aborted'
+      })
+      if (brokenDeps.length > 0) {
+        hasDegraded = true
+        stepStatuses[step.stepId] = 'skipped'
+        stopTheLineSteps.add(step.stepId)
+        stepRecords.push({
+          stepId: step.stepId,
+          roleId: step.roleId,
+          titleZh: step.titleZh,
+          titleEn: step.titleEn,
+          allowedEvidenceScopes: step.allowedEvidenceScopes,
+          kind: step.kind,
+          wave: wIdx,
+          status: 'skipped',
+          attempts: 0,
+          skipReason: `stop-the-line: 上游依赖异常（${brokenDeps.join('、')}）`,
+          note: `上游依赖步骤异常/阻断（${brokenDeps.join('、')}），按止停线跳过下游子角色派出`,
+        })
+      } else {
+        llmSteps.push(step)
+      }
+    }
     const hostSteps = activeSteps.filter((s) => s.kind === 'host-deterministic')
 
     let maxConcurrency = Math.min(workflow.limits.maxConcurrentAgents, MAX_WORKFLOW_CONCURRENT)

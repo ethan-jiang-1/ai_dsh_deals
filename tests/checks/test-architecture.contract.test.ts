@@ -92,7 +92,7 @@ test('verifyTestArchitecture passes a clean repository and allows knownBug only 
 test('verifyTestArchitecture rejects forbidden repro dirs, stale knownBug references, and new batch-named test files', () => {
   const root = tempRepo()
   try {
-    for (const dir of ['tests/repro', '_backlog/repro', '_backlog/bugs/_repro']) {
+    for (const dir of ['tests/repro', 'tests/helpers/hunt2', '_backlog/repro', '_backlog/bugs/_repro']) {
       mkdirSync(join(root, dir), { recursive: true })
     }
     writeFileSync(join(root, '_backlog/_archived/fixed_bugs/BUG-025-old.md'), '---\nstatus: 已修\nseverity: P0\nopened: 2026-12-20\nsource: e2e\n---\n')
@@ -104,18 +104,29 @@ test('verifyTestArchitecture rejects forbidden repro dirs, stale knownBug refere
       join(root, 'tests/engine/v7-feature.contract.test.ts'),
       "export const ok = true\n",
     )
+    writeFileSync(
+      join(root, 'tests/engine/wave99-feature.contract.test.ts'),
+      "export const ok = true\n",
+    )
+    writeFileSync(
+      join(root, 'tests/engine/phase9-feature.contract.test.ts'),
+      "export const ok = true\n",
+    )
     // Grandfathered legacy batch-named file must NOT trigger a naming violation.
     writeFileSync(join(root, 'tests/engine/bugfix.contract.test.ts'), 'export const legacy = true\n')
 
     const result = verifyTestArchitecture(root)
-    assert.deepEqual(result.forbiddenReproDirs, ['tests/repro', '_backlog/repro', '_backlog/bugs/_repro'])
+    assert.deepEqual(result.forbiddenReproDirs, ['tests/repro', 'tests/helpers/hunt2', '_backlog/repro', '_backlog/bugs/_repro'])
     assert.deepEqual(result.staleXfailBugIds, ['BUG-025'])
     assert.ok(result.problems.some((p) => p.includes('tests/repro')))
+    assert.ok(result.problems.some((p) => p.includes('tests/helpers/hunt2')))
     assert.ok(result.problems.some((p) => p.includes('_backlog/repro')))
     assert.ok(result.problems.some((p) => p.includes('_backlog/bugs/_repro')))
     assert.ok(result.problems.some((p) => p.includes('BUG-025') && p.includes('不在活跃区')))
     assert.ok(result.problems.some((p) => p.includes('hunt-new.contract.test.ts')))
     assert.ok(result.problems.some((p) => p.includes('v7-feature.contract.test.ts')))
+    assert.ok(result.problems.some((p) => p.includes('wave99-feature.contract.test.ts')))
+    assert.ok(result.problems.some((p) => p.includes('phase9-feature.contract.test.ts')))
     assert.equal(result.problems.some((p) => p.includes('bugfix.contract.test.ts')), false)
   } finally {
     rmSync(root, { recursive: true, force: true })

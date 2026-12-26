@@ -389,19 +389,70 @@ function isValidBlueprintOverlay(raw: unknown): boolean {
   return true
 }
 
+const VALID_ANCHOR_TYPES = new Set<string>(['quote', 'opportunity', 'none'])
+const VALID_EVIDENCE_KINDS = new Set<string>(['document', 'table', 'snapshot'])
+
+function isNullableFiniteNumber(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isFinite(value))
+}
+
+function isValidCanvasSummary(raw: unknown): raw is DealCanvasSummaryMetrics {
+  if (!isPlainObject(raw)) return false
+  if (!isNullableFiniteNumber(raw.revExVatCents)) return false
+  if (!isNullableFiniteNumber(raw.netProfitCents)) return false
+  if (!isNullableFiniteNumber(raw.peakCashOutCents)) return false
+  if (raw.primaryUnit !== 'bps' && raw.primaryUnit !== 'tenths-month') return false
+  if (raw.primaryDirection !== 'higher-better' && raw.primaryDirection !== 'lower-better') return false
+  if (!isNullableFiniteNumber(raw.primaryValueBps)) return false
+  if (!isNullableFiniteNumber(raw.primaryValueTenthsMonth)) return false
+  if (typeof raw.floorVal !== 'number' || !Number.isFinite(raw.floorVal)) return false
+  if (typeof raw.targetVal !== 'number' || !Number.isFinite(raw.targetVal)) return false
+  if (typeof raw.uncertainUpperBoundOnly !== 'boolean') return false
+  if (typeof raw.clauseCount !== 'number' || !Number.isSafeInteger(raw.clauseCount) || raw.clauseCount < 0) return false
+  return true
+}
+
+function isValidCanvasUnknown(raw: unknown): raw is DealUnknown {
+  if (!isPlainObject(raw)) return false
+  if (typeof raw.item !== 'string' || typeof raw.reason !== 'string' || typeof raw.needed !== 'string') return false
+  if (raw.impactsEconomics !== undefined && typeof raw.impactsEconomics !== 'boolean') return false
+  return true
+}
+
+function isValidCanvasEvidenceRef(raw: unknown): raw is DealEvidenceRef {
+  if (!isPlainObject(raw)) return false
+  if (typeof raw.evidenceId !== 'string' || typeof raw.file !== 'string' || typeof raw.locator !== 'string' || typeof raw.excerpt !== 'string') return false
+  if (typeof raw.verified !== 'boolean') return false
+  if (typeof raw.kind !== 'string' || !VALID_EVIDENCE_KINDS.has(raw.kind)) return false
+  return true
+}
+
 export function isDealCanvasMeta(raw: unknown): raw is DealCanvasMeta {
-  if (!raw || typeof raw !== 'object') return false
-  const m = raw as Record<string, unknown>
-  if (m.schemaVersion !== CANVAS_SCHEMA_VERSION || m.kind !== 'deal-canvas') return false
-  if (typeof m.dealId !== 'string' || typeof m.title !== 'string') return false
-  if (typeof m.archetypeId !== 'string' || !VALID_ARCHETYPES.has(m.archetypeId)) return false
-  if (typeof m.verdict !== 'string' || !VALID_VERDICTS.has(m.verdict)) return false
-  if (typeof m.confidence !== 'string' || !VALID_CONFIDENCES.has(m.confidence)) return false
-  const degraded = Boolean(m.truncated && typeof m.truncated === 'object' && (m.truncated as any).input === true)
-  if (!degraded && (!m.input || typeof m.input !== 'object')) return false
-  if (m.input !== undefined && (typeof m.input !== 'object' || m.input === null)) return false
-  if (m.blueprintOverlay !== undefined && !isValidBlueprintOverlay(m.blueprintOverlay)) return false
-  if (!m.summary || typeof m.summary !== 'object') return false
+  if (!isPlainObject(raw)) return false
+  if (raw.schemaVersion !== CANVAS_SCHEMA_VERSION || raw.kind !== 'deal-canvas') return false
+  if (typeof raw.callId !== 'string' || typeof raw.dealId !== 'string' || typeof raw.title !== 'string') return false
+  if (typeof raw.customer !== 'string' || typeof raw.asOf !== 'string') return false
+  if (typeof raw.archetypeId !== 'string' || !VALID_ARCHETYPES.has(raw.archetypeId)) return false
+  if (typeof raw.verdict !== 'string' || !VALID_VERDICTS.has(raw.verdict)) return false
+  if (typeof raw.confidence !== 'string' || !VALID_CONFIDENCES.has(raw.confidence)) return false
+  if (typeof raw.ledgerSignature !== 'string' || typeof raw.dataDir !== 'string') return false
+  if (typeof raw.evidenceRouteCompatible !== 'boolean') return false
+  if (typeof raw.anchorType !== 'string' || !VALID_ANCHOR_TYPES.has(raw.anchorType)) return false
+  if (typeof raw.anchorId !== 'string' || typeof raw.anchorLabel !== 'string') return false
+  if (!isValidCanvasSummary(raw.summary)) return false
+  if (!Array.isArray(raw.unknowns) || !raw.unknowns.every(isValidCanvasUnknown)) return false
+  if (!Array.isArray(raw.evidenceRefs) || !raw.evidenceRefs.every(isValidCanvasEvidenceRef)) return false
+  if (raw.kernelApplied !== undefined && typeof raw.kernelApplied !== 'boolean') return false
+  if (raw.truncated !== undefined) {
+    if (!isPlainObject(raw.truncated)) return false
+    if (typeof raw.truncated.unknowns !== 'number' || !Number.isSafeInteger(raw.truncated.unknowns) || raw.truncated.unknowns < 0) return false
+    if (typeof raw.truncated.evidence !== 'number' || !Number.isSafeInteger(raw.truncated.evidence) || raw.truncated.evidence < 0) return false
+    if (typeof raw.truncated.input !== 'boolean') return false
+  }
+  const degraded = Boolean(raw.truncated && (raw.truncated as { input?: unknown }).input === true)
+  if (!degraded && !isPlainObject(raw.input)) return false
+  if (raw.input !== undefined && !isPlainObject(raw.input)) return false
+  if (raw.blueprintOverlay !== undefined && !isValidBlueprintOverlay(raw.blueprintOverlay)) return false
   return true
 }
 

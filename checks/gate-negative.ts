@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyProcessNice, hasExplicitConcurrencyFlag, testWorkerBudget } from '../tools/test/cpu-budget.ts'
+import { verifyTrackedHygiene } from './rules/hygiene.ts'
 
 applyProcessNice()
 
@@ -476,6 +477,46 @@ try {
     ['checks/verify.ts'],
     '三锁豁免已过期',
   )
+  expectFailure(
+    'code-invariants 拦截不可信边界文件 l1.ts 使用裸 {} 动态键索引',
+    'packages/dsh-deals-butler/src/engine/l1.ts',
+    (text: string) => `${text}\nexport const badL1Dict = (k: string, v: string) => { const d: Record<string, string> = {}; d[k] = v; return d }\n`,
+    ['checks/verify.ts'],
+    'no-plain-object-untrusted-dict',
+  )
+  expectFailure(
+    'code-invariants 拦截 guard-policy.ts 报错直插原始参数/凭据',
+    'packages/dsh-deals-butler/src/engine/guard-policy.ts',
+    (text: string) => `${text}\nexport const badRawErr = (rawToken: string) => { throw new Error(\`leaked \${rawToken}\`) }\n`,
+    ['checks/verify.ts'],
+    'no-raw-arg-in-error',
+  )
+  expectFailure(
+    'agent-notes 拦截 implemented 笔记非法 Status 语法',
+    'notes/implemented/architecture/2026-12-17-numbers-run-in-code.md',
+    (text: string) => text.replace('Status: implemented', 'Status: bogus'),
+    ['checks/verify.ts'],
+    'status grammar',
+  )
+  expectFailure(
+    'behavior-eval-evidence 拦截 triggerDigest 过期或漂移',
+    'docs/verification/behavior-eval-current.json',
+    (text: string) => text.replace(/"triggerDigest":\s*"[0-9a-f]{64}"/, `"triggerDigest": "${'0'.repeat(64)}"`),
+    ['checks/verify.ts'],
+    'triggerDigest 与当前 model-visible 触发面不一致',
+  )
+  const hygieneRepo = join(scratch, 'hygiene-git-repo')
+  mkdirSync(join(hygieneRepo, 'sales'), { recursive: true })
+  const gitInit = spawnSync('git', ['init', '-q'], { cwd: hygieneRepo, encoding: 'utf8' })
+  if (gitInit.status !== 0) throw new Error(`hygiene mutation git init failed: ${gitInit.stderr}`)
+  writeFileSync(join(hygieneRepo, 'sales', 'real-deals.csv'), 'id,amount\n1,100\n')
+  const gitAdd = spawnSync('git', ['add', 'sales/real-deals.csv'], { cwd: hygieneRepo, encoding: 'utf8' })
+  if (gitAdd.status !== 0) throw new Error(`hygiene mutation git add failed: ${gitAdd.stderr}`)
+  const hygieneRes = verifyTrackedHygiene({ root: hygieneRepo })
+  if (hygieneRes.skipped || !hygieneRes.problems.some((p) => p.includes('真实经营数据表不能进提交'))) {
+    throw new Error(`hygiene.ts mutation did not catch tracked CSV: ${JSON.stringify(hygieneRes)}`)
+  }
+  console.log('ok - hygiene 拦截 deals-workspace 外被 git 跟踪的真实经营 CSV')
   expectFailure(
     'archetypes/registry.json 缺失单型会被 verify 拦截',
     'packages/dsh-deals-butler/archetypes/registry.json',

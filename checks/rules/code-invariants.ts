@@ -50,6 +50,7 @@ const UNTRUSTED_DICT_FILES: ReadonlySet<string> = new Set([
   'packages/dsh-deals-butler/src/engine/snapshot.ts',
   'packages/dsh-deals-butler/src/engine/remote-cache.ts',
   'packages/dsh-deals-butler/src/engine/data.ts',
+  'packages/dsh-deals-butler/src/engine/l1.ts',
 ])
 
 const RAW_ERROR_FILES: ReadonlySet<string> = new Set([

@@ -211,7 +211,7 @@
             "labelEn": "Multi-year lock requires verified excerpt",
             "severity": "blocker",
             "lockLevel": "invariant",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "renewalLockEvidenceFound",
               "evidencePath": "evidenceRefs",
@@ -233,6 +233,21 @@
                 "metric": "step.earlyTerminationPenaltyFound",
                 "value": true
               }
+            }
+          },
+          {
+            "id": "saas-lock-exit-penalty-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "提前解约违约金条款须具备逐字核验原文",
+            "labelEn": "Early termination penalty requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "retry",
+            "params": {
+              "flagKey": "earlyTerminationPenaltyFound",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
             }
           }
         ]
@@ -378,7 +393,7 @@
             "labelEn": "Annual prepay claim requires verified excerpt",
             "severity": "warn",
             "lockLevel": "policy",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "annualPrepayConfirmed",
               "evidencePath": "evidenceRefs",

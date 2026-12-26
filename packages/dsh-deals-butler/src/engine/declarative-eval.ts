@@ -27,6 +27,7 @@ import {
   type LeafArchetypeId,
   type MilestoneMfgInput,
   type PredicateOp,
+  type RawDealAnalyzeInput,
 } from './deal-economics-core.ts'
 
 import type {
@@ -47,6 +48,7 @@ export {
   type DeclarativeClauseRule,
   type DeclarativeCostAdjuster,
   type PredicateOp,
+  type RawDealAnalyzeInput,
 }
 
 export const ARCHETYPE_DIR_SLUGS: Readonly<Record<DealArchetypeId, string>> = Object.freeze({
@@ -571,18 +573,18 @@ export function isBlueprintCustomized(
  * `applyBlueprintThresholdsToInput` behavior).
  */
 export function hydrateCompositeSubPackageThresholds(
-  input: DealAnalyzeInput,
+  input: RawDealAnalyzeInput,
   blueprintById: ReadonlyMap<DealArchetypeId, DealArchetypeBlueprintRecord>,
   explicitByIndex?: ReadonlyMap<number, ReadonlySet<string>>,
   respectInputThresholds?: boolean,
 ): DealAnalyzeInput {
-  if (input.archetypeId !== 'composite' || !input.composite) return input
+  if (input.archetypeId !== 'composite' || !input.composite) return input as DealAnalyzeInput
   const respect = respectInputThresholds ?? explicitByIndex !== undefined
   const nextSubPackages = input.composite.subPackages.map((sp, index) => {
     const childBp = blueprintById.get(sp.archetypeId)
     if (!childBp) return sp
     const explicit = explicitByIndex?.get(index)
-    const childWrapper: DealAnalyzeInput = {
+    const childWrapper: RawDealAnalyzeInput = {
       archetypeId: sp.archetypeId,
       dealId: sp.id,
       title: sp.label,
@@ -617,11 +619,17 @@ export function hydrateCompositeSubPackageThresholds(
       ...input.composite,
       subPackages: nextSubPackages,
     },
-  }
+  } as DealAnalyzeInput
+}
+
+function requireHydratedThreshold(resolved: number | undefined, inputVal: number | undefined, key: string): number {
+  const value = resolved ?? inputVal
+  if (value === undefined) throw new Error(`单型蓝图与输入均缺少必填阈值：${key}`)
+  return value
 }
 
 export function applyBlueprintThresholdsToInput(
-  input: DealAnalyzeInput,
+  input: RawDealAnalyzeInput,
   blueprint: DealArchetypeBlueprintRecord,
   options: {
     readonly respectInputThresholds?: boolean
@@ -641,7 +649,7 @@ export function applyBlueprintThresholdsToInput(
       if (val !== undefined) nextRules[key] = val
     }
     return {
-      ...input,
+      ...(input as DealAnalyzeInput),
       fixedDelivery: {
         ...input.fixedDelivery,
         rules: { ...curRules, ...nextRules },
@@ -651,12 +659,12 @@ export function applyBlueprintThresholdsToInput(
   if (input.archetypeId === 'trade-epc' && input.tradeEpc) {
     const t = input.tradeEpc
     return {
-      ...input,
+      ...(input as DealAnalyzeInput),
       tradeEpc: {
         ...t,
-        floorNetMarginBps: resolveThreshold(explicitKeys, overridden, th, 'floorNetMarginBps', t.floorNetMarginBps, respect) ?? t.floorNetMarginBps,
-        targetNetMarginBps: resolveThreshold(explicitKeys, overridden, th, 'targetNetMarginBps', t.targetNetMarginBps, respect) ?? t.targetNetMarginBps,
-        peakCashCapCents: resolveThreshold(explicitKeys, overridden, th, 'peakCashCapCents', t.peakCashCapCents, respect) ?? t.peakCashCapCents,
+        floorNetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorNetMarginBps', t.floorNetMarginBps, respect), t.floorNetMarginBps, 'floorNetMarginBps'),
+        targetNetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetNetMarginBps', t.targetNetMarginBps, respect), t.targetNetMarginBps, 'targetNetMarginBps'),
+        peakCashCapCents: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'peakCashCapCents', t.peakCashCapCents, respect), t.peakCashCapCents, 'peakCashCapCents'),
         logisticsVatRateBps: resolveThreshold(explicitKeys, overridden, th, 'logisticsVatRateBps', t.logisticsVatRateBps, respect) ?? t.logisticsVatRateBps,
         retentionExtraDays: resolveThreshold(explicitKeys, overridden, th, 'retentionExtraDays', t.retentionExtraDays, respect) ?? t.retentionExtraDays,
       },
@@ -665,61 +673,61 @@ export function applyBlueprintThresholdsToInput(
   if (input.archetypeId === 'recurring-saas' && input.recurringSaas) {
     const s = input.recurringSaas
     return {
-      ...input,
+      ...(input as DealAnalyzeInput),
       recurringSaas: {
         ...s,
-        maxPaybackMonthsTenths: resolveThreshold(explicitKeys, overridden, th, 'maxPaybackMonthsTenths', s.maxPaybackMonthsTenths, respect) ?? s.maxPaybackMonthsTenths,
-        targetPaybackMonthsTenths: resolveThreshold(explicitKeys, overridden, th, 'targetPaybackMonthsTenths', s.targetPaybackMonthsTenths, respect) ?? s.targetPaybackMonthsTenths,
-        floorMarginBps: resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', s.floorMarginBps, respect) ?? s.floorMarginBps,
-        targetMarginBps: resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', s.targetMarginBps, respect) ?? s.targetMarginBps,
+        maxPaybackMonthsTenths: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'maxPaybackMonthsTenths', s.maxPaybackMonthsTenths, respect), s.maxPaybackMonthsTenths, 'maxPaybackMonthsTenths'),
+        targetPaybackMonthsTenths: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetPaybackMonthsTenths', s.targetPaybackMonthsTenths, respect), s.targetPaybackMonthsTenths, 'targetPaybackMonthsTenths'),
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', s.floorMarginBps, respect), s.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', s.targetMarginBps, respect), s.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
   if (input.archetypeId === 'time-material' && input.timeMaterial) {
     const tm = input.timeMaterial
     return {
-      ...input,
+      ...(input as DealAnalyzeInput),
       timeMaterial: {
         ...tm,
-        floorMarginBps: resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', tm.floorMarginBps, respect) ?? tm.floorMarginBps,
-        targetMarginBps: resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', tm.targetMarginBps, respect) ?? tm.targetMarginBps,
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', tm.floorMarginBps, respect), tm.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', tm.targetMarginBps, respect), tm.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
   if (input.archetypeId === 'milestone-mfg' && input.milestoneMfg) {
     const m = input.milestoneMfg
     return {
-      ...input,
+      ...(input as DealAnalyzeInput),
       milestoneMfg: {
         ...m,
-        floorMarginBps: resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', m.floorMarginBps, respect) ?? m.floorMarginBps,
-        targetMarginBps: resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', m.targetMarginBps, respect) ?? m.targetMarginBps,
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', m.floorMarginBps, respect), m.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', m.targetMarginBps, respect), m.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
   if (input.archetypeId === 'composite' && input.composite) {
     const c = input.composite
     return {
-      ...input,
+      ...(input as DealAnalyzeInput),
       composite: {
-        ...c,
-        floorMarginBps: resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', c.floorMarginBps, respect) ?? c.floorMarginBps,
-        targetMarginBps: resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', c.targetMarginBps, respect) ?? c.targetMarginBps,
+        ...(c as DealAnalyzeInput['composite'] & object),
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', c.floorMarginBps, respect), c.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', c.targetMarginBps, respect), c.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
   if (input.archetypeId === 'general-fallback' && input.generalFallback) {
     const g = input.generalFallback
     return {
-      ...input,
+      ...(input as DealAnalyzeInput),
       generalFallback: {
         ...g,
-        floorMarginBps: resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', g.floorMarginBps, respect) ?? g.floorMarginBps,
-        targetMarginBps: resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', g.targetMarginBps, respect) ?? g.targetMarginBps,
+        floorMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'floorMarginBps', g.floorMarginBps, respect), g.floorMarginBps, 'floorMarginBps'),
+        targetMarginBps: requireHydratedThreshold(resolveThreshold(explicitKeys, overridden, th, 'targetMarginBps', g.targetMarginBps, respect), g.targetMarginBps, 'targetMarginBps'),
       },
     }
   }
-  return input
+  return input as DealAnalyzeInput
 }
 
 function extractSingleOverlayItem(

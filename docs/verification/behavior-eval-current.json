@@ -2,6 +2,6 @@
   "schema": 1,
   "status": "unverified",
   "verifiedAt": "2026-12-26",
-  "triggerDigest": "02849ab8287686e89ec7110d7e5132fc1e16e1dbfd5ff00b5a0b62e9582d84ac",
-  "unverifiedReason": "V9 Wave A + adversarial review updated src/tools (archetype ID alias normalization across tooling and workflow-runner + canonical ID echo); no live remote model credentials configured in this environment"
+  "triggerDigest": "ffdd77d8cee6df4adb948d05de757827812d7f662a471f2059f91d0c7600fc20",
+  "unverifiedReason": "Waves 1-4 hardening + adversarial review fixes + scenario-ids decoupling updated src/tools, archetypes v2 workflows, presets/deals/skills, and probes/behavior-eval (10 organic scenarios); no live remote model credentials configured in this environment"
 }

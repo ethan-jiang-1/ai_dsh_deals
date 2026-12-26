@@ -8,7 +8,7 @@
  * @param {unknown} value
  * @returns {boolean | null} null means unknown / not stated
  */
-export function parseBoolean(value: any) {
+export function parseBoolean(value: unknown): boolean | null {
   if (typeof value !== 'string') return null
   const text = value.trim()
   if (text === '是') return true
@@ -20,7 +20,7 @@ export function parseBoolean(value: any) {
  * @param {unknown} value
  * @returns {string} trimmed text, empty for missing values
  */
-export function text(value: any) {
+export function text(value: unknown): string {
   if (value === undefined || value === null) return ''
   return String(value).trim()
 }

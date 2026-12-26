@@ -13,12 +13,13 @@ const MAX_RULES_BYTES = 5 * 1024 * 1024
  * error; escaping symlinks, non-regular files, oversized files, and malformed
  * JSON are reported to the caller and the default rules stay in effect.
  */
-export async function loadRules(rootDir: any) {
+export async function loadRules(rootDir: string) {
   const file = join(rootDir, RULES_FILE)
   try {
     await lstat(file)
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+    const errCode = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+    if (errCode === 'ENOENT') {
       return {
         rules: structuredClone(DEFAULT_RULES),
         overrides: {},

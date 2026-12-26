@@ -143,8 +143,9 @@ export const TABLE_NAMES = Object.freeze(Object.keys(TABLE_SPECS))
  * @param {string} tableName
  * @returns {string[]}
  */
-export function requiredHeaders(tableName: any) {
-  const spec = (TABLE_SPECS as any)[tableName]
+export function requiredHeaders(tableName: string): string[] {
+  const specs: Readonly<Record<string, { readonly file: string; readonly fields: Readonly<Record<string, string>>; readonly optional?: readonly string[] }>> = TABLE_SPECS
+  const spec = Object.hasOwn(specs, tableName) ? specs[tableName] : undefined
   if (spec === undefined) throw new Error(`未知的数据表：${tableName}`)
   const optional = new Set(spec.optional ?? [])
   return Object.entries(spec.fields)
@@ -152,13 +153,11 @@ export function requiredHeaders(tableName: any) {
     .map(([, header]) => header)
 }
 
-/** @param {{ file: string }} spec */
-export function xlsxFileOf(spec: any) {
+export function xlsxFileOf(spec: { readonly file: string }): string {
   return spec.file.replace(/\.csv$/i, '.xlsx')
 }
 
-/** @param {{ file: string }} spec */
-export function sheetNameOf(spec: any) {
+export function sheetNameOf(spec: { readonly file: string }): string {
   const base = spec.file.split('/').at(-1) ?? spec.file
   return base.replace(/\.csv$/i, '')
 }

@@ -27,8 +27,12 @@ const DEFAULT_DATA_DIR = join(REPO_ROOT, 'deals-workspace', '生意管家')
 const ARCH_ROOT = join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'archetypes')
 
 const DEFAULT_DEAL_FIXTURES = new Map<string, string>([
-  ['wf-composite-parallel-audit', join(ARCH_ROOT, '06a-composite', 'examples', 'DEAL-COMP-601.json')],
+  ['wf-fixed-delivery-sow-audit', join(ARCH_ROOT, '01-fixed-delivery', 'examples', 'BJ-2026-1201.json')],
   ['wf-trade-compliance-cashflow-audit', join(ARCH_ROOT, '02-trade-epc', 'examples', 'DEAL-EPC-204.json')],
+  ['wf-saas-retention-sla-audit', join(ARCH_ROOT, '03-recurring-saas', 'examples', 'DEAL-SAAS-308.json')],
+  ['wf-tm-utilization-rate-audit', join(ARCH_ROOT, '04-time-material', 'examples', 'DEAL-TM-412.json')],
+  ['wf-mfg-moq-tooling-audit', join(ARCH_ROOT, '05-milestone-mfg', 'examples', 'DEAL-OEM-509.json')],
+  ['wf-composite-parallel-audit', join(ARCH_ROOT, '06a-composite', 'examples', 'DEAL-COMP-601.json')],
 ])
 
 function readJsonFile(absPath: string): unknown {

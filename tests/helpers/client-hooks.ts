@@ -9,7 +9,7 @@ export const BUNDLE = new URL('../../packages/dsh-deals-butler/lib/client/index.
  * Load the shipped client bundle the same way the client tests do, with real
  * React so we can use React.createElement / renderToStaticMarkup.
  */
-export function loadPlugin(reactImpl: any = React) {
+export function loadPlugin(reactImpl: any = React, fetchImpl?: (...args: any[]) => any) {
   let definition: any
   const window: any = {
     __ModuleLoader__: {
@@ -20,7 +20,7 @@ export function loadPlugin(reactImpl: any = React) {
   }
   vm.runInNewContext(readFileSync(BUNDLE, 'utf8'), {
     window,
-    fetch: async () => new Response('{}', { status: 200 }),
+    fetch: fetchImpl ?? (async () => new Response('{}', { status: 200 })),
     AbortController,
     console,
   })

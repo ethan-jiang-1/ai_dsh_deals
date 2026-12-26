@@ -26,7 +26,9 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { diagnoseAccessFailure, redactToken } from '../shared/page-diagnostics.ts'
+import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
+import { assertEvidenceSurvivedCleanup, captureScratchDirs, stopProcessTree } from '../shared/runtime-fixture.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
@@ -205,7 +207,7 @@ async function main() {
   chrome = spawn((chromeBinary as any), [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0',
     `--user-data-dir=${chromeDir}`, 'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+  ], { detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
   let chromeErr = ('' as any)
   ;(chrome as any).stderr.setEncoding('utf8')
   ;(chrome as any).stderr.on('data', (chunk: any) => { chromeErr += chunk })
@@ -224,7 +226,12 @@ async function main() {
   await new Promise((resolvePromise, rejectPromise) => { ws.onopen = resolvePromise; ws.onerror = rejectPromise })
   let nextId = 0
   const pending = new Map<number, (message: any) => void>()
-  const exceptions: any[] = []
+  let expectingOfflineFailure = false
+  const runtimeGuard = new PageRuntimeGuard({
+    consoleErrorFilter: (text) => RELEVANT_CONSOLE_ERROR_RE.test(text),
+    httpErrorFilter: (reqUrl) => !expectingOfflineFailure && reqUrl.includes('/deals-butler/'),
+    redact: redactToken,
+  })
   ws.onmessage = (event) => {
     const message = JSON.parse(event.data)
     if (message.id !== undefined && pending.has(message.id)) {
@@ -232,7 +239,7 @@ async function main() {
       pending.delete(message.id)
       return
     }
-    if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params?.exceptionDetails?.text ?? 'unknown exception')
+    runtimeGuard.observe(message)
   }
   function send(method: string, params: Record<string, unknown> = {}): Promise<any> {
     return new Promise((resolvePromise) => {
@@ -313,6 +320,7 @@ async function main() {
   if (homeShot !== undefined) screenshots.push(homeShot)
   let afterText = null
   if (values['offline-refresh'] === true) {
+    expectingOfflineFailure = true
     await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     await sleep(250)
     const clicked = await evaluate(`(() => {
@@ -328,15 +336,17 @@ async function main() {
     const afterShot = await screenshot('after-refresh.png')
     if (afterShot !== undefined) screenshots.push(afterShot)
     await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    expectingOfflineFailure = false
   }
   ws.close()
 
+  const runtimeIssues = runtimeGuard.list().map((issue) => `${issue.kind}: ${issue.text}`)
   const failures = []
   for (const needle of values.expect ?? []) if (!initialText.includes(needle)) failures.push(`缺少期望文本：${needle}`)
   for (const needle of values.reject ?? []) if (initialText.includes(needle)) failures.push(`出现了禁止文本：${needle}`)
   for (const needle of values['expect-after'] ?? []) if (afterText === null || !afterText.includes(needle)) failures.push(`操作后缺少期望文本：${needle}`)
   for (const needle of values['reject-after'] ?? []) if (afterText !== null && afterText.includes(needle)) failures.push(`操作后出现禁止文本：${needle}`)
-  if (exceptions.length > 0) failures.push(`页面未捕获异常：${exceptions.join('; ')}`)
+  if (runtimeIssues.length > 0) failures.push(`页面运行态异常：${runtimeIssues.join('; ')}`)
 
   const report = {
     fixture: values.url === undefined ? (fixtureName ?? 'custom-data-dir') : 'live-url',
@@ -347,8 +357,9 @@ async function main() {
     initialText,
     afterText,
     screenshots,
-    exceptions,
+    exceptions: runtimeIssues,
   }
+  capturedEvidenceFiles.push(...screenshots)
   if (values.json === true) console.log(JSON.stringify(report, null, 2))
   else {
     console.log(`page-inspect: ${report.fixture}${report.action === null ? '' : ` (${report.action})`}; expectations ${failures.length === 0 ? 'ok' : 'FAILED'}`)
@@ -364,6 +375,7 @@ async function main() {
   if (failures.length > 0) process.exitCode = 1
 }
 
+const capturedEvidenceFiles: string[] = []
 try {
   await main()
 } catch (error) {
@@ -371,10 +383,14 @@ try {
   process.exitCode = 1
 } finally {
   await stopServer()
-  if (chrome !== undefined) (chrome as any).kill('SIGTERM')
+  await stopProcessTree(chrome)
+  const scratchSnapshot = captureScratchDirs([root, chromeDir])
   try {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
   } catch {
     // Chrome may still hold a lock; the OS temp area is the fallback.
+  }
+  if (capturedEvidenceFiles.length > 0) {
+    assertEvidenceSurvivedCleanup(capturedEvidenceFiles, scratchSnapshot)
   }
 }

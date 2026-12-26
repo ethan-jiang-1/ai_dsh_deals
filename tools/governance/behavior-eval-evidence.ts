@@ -10,6 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { computeBehaviorEvalTriggerDigest } from '../../checks/rules/behavior-eval-evidence.ts'
+import { SCENARIO_IDS } from '../../probes/behavior-eval/scenario-ids.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const RECORD = 'docs/verification/behavior-eval-current.json'
@@ -66,12 +67,12 @@ function main(): void {
   }
   if (!existsSync(args.report)) throw new Error(`behavior-eval report not found: ${args.report}`)
   const report = JSON.parse(readFileSync(args.report, 'utf8')) as {
-    meta?: { trialsPerScenario?: unknown }
+    meta?: { trialsPerScenario?: unknown; triggerDigest?: unknown }
     summary?: { scenarioCount?: unknown; passAllKScenarios?: unknown; timeoutCount?: unknown; errorCount?: unknown; inputRequiredCount?: unknown }
   }
   const summary = report.summary ?? {}
-  if (summary.scenarioCount !== 8 || summary.passAllKScenarios !== 8) {
-    throw new Error('behavior-eval report is not 8/8 pass^k; refusing to record a partial baseline')
+  if (summary.scenarioCount !== SCENARIO_IDS.length || summary.passAllKScenarios !== SCENARIO_IDS.length) {
+    throw new Error(`behavior-eval report is not ${SCENARIO_IDS.length}/${SCENARIO_IDS.length} pass^k; refusing to record a partial baseline`)
   }
   if (Number(report.meta?.trialsPerScenario ?? 0) < 3) {
     throw new Error('behavior-eval report must use trialsPerScenario >= 3')
@@ -79,11 +80,15 @@ function main(): void {
   if (Number(summary.timeoutCount ?? 0) !== 0 || Number(summary.errorCount ?? 0) !== 0 || Number(summary.inputRequiredCount ?? 0) !== 0) {
     throw new Error('behavior-eval report contains timeout/error/input-required; refusing to record')
   }
+  const currentDigest = computeBehaviorEvalTriggerDigest(REPO_ROOT)
+  if (typeof report.meta?.triggerDigest !== 'string' || report.meta.triggerDigest !== currentDigest) {
+    throw new Error('behavior-eval report meta.triggerDigest is missing or does not match current repository trigger surface; refusing to cross-commit stamp')
+  }
   writeFileSync(recordPath, `${JSON.stringify({
     schema: 1,
     status: 'verified',
     verifiedAt: todayIso(),
-    triggerDigest: computeBehaviorEvalTriggerDigest(REPO_ROOT),
+    triggerDigest: currentDigest,
     report: relative(REPO_ROOT, args.report).replaceAll('\\', '/'),
     rawTranscriptAudit: args.audit,
     tier2: 'unverified',

@@ -210,7 +210,7 @@
             "labelEn": "MOQ binding claim requires verified excerpt",
             "severity": "blocker",
             "lockLevel": "invariant",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "moqLockEvidenceFound",
               "evidencePath": "evidenceRefs",
@@ -232,6 +232,21 @@
                 "metric": "step.nreRecoveryClauseFound",
                 "value": true
               }
+            }
+          },
+          {
+            "id": "mfg-moq-exit-nre-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "砍单补差 NRE 条款须具备逐字核验原文",
+            "labelEn": "NRE recovery clause requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "retry",
+            "params": {
+              "flagKey": "nreRecoveryClauseFound",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
             }
           }
         ]
@@ -377,7 +392,7 @@
             "labelEn": "Yield standard claim requires verified excerpt",
             "severity": "warn",
             "lockLevel": "policy",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "yieldStandardDocumented",
               "evidencePath": "evidenceRefs",

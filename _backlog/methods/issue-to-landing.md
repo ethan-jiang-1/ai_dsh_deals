@@ -19,7 +19,7 @@ If the work reveals a product choice that is not in the card, return to the card
 
 ### 1.5 Write the red example before the implementation
 
-For behavior changes, add the failing test, probe, or Given/When/Then BDD scenario first and observe it fail; record the red command and failure signal in the landing record. Agent-facing contracts (tool output, render text, skill/persona clauses, route payloads, page states) must assert what the model or page actually sees; pure model behavior is observed in a real preset session and never claimed from a unit test. See [CHARTER](../../CHARTER.md) and the [deals-tdd-bdd skill](../../.agents/skills/deals-tdd-bdd/SKILL.md).
+For behavior changes, add the failing test, probe, or Given/When/Then BDD scenario first and observe it fail; record the red command and failure signal in the landing record. Follow the **Two-Edit Ruler** (assert observable contract, not internal code structure so legal refactors stay green) and keep rationale concrete (name the exact principle/constraint and which decision it changed). Agent-facing contracts (tool output, render text, skill/persona clauses, route payloads, page states) must assert what the model or page actually sees; pure model behavior is observed in a real preset session and never claimed from a unit test. See [CHARTER](../../CHARTER.md) and the [deals-tdd-bdd skill](../../.agents/skills/deals-tdd-bdd/SKILL.md).
 
 ## 2. Implement at the right surface
 

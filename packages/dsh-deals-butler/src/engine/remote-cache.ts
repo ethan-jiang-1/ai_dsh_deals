@@ -188,7 +188,8 @@ async function checkNoSymlinkSegments(rootDir: string, relPath: string): Promise
         return { ok: false, missing: false, reason: '远端缓存路径包含符号链接，已拒绝' }
       }
     } catch (error) {
-      if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+      const errCode = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+      if (errCode === 'ENOENT') {
         return { ok: false, missing: true, reason: '文件不存在' }
       }
       return { ok: false, missing: false, reason: `无法检查路径状态：${error instanceof Error ? error.message : String(error)}` }
@@ -238,10 +239,11 @@ async function safeReadContainedFile(
   try {
     fh = await open(realTarget, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   } catch (error) {
-    if (error && typeof error === 'object' && (error as any).code === 'ELOOP') {
+    const errCode = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+    if (errCode === 'ELOOP') {
       return { ok: false, missing: false, reason: '远端缓存目录不允许符号链接，已跳过' }
     }
-    if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+    if (errCode === 'ENOENT') {
       return { ok: false, missing: true, reason: '文件不存在' }
     }
     return { ok: false, missing: false, reason: `读取失败：${error instanceof Error ? error.message : String(error)}` }
@@ -379,9 +381,16 @@ async function scanRemoteL1Docs(
   return docs
 }
 
+interface LocalOpportunityLite {
+  readonly opportunityId?: unknown
+  readonly amountCents?: unknown
+  readonly stage?: unknown
+  readonly name?: unknown
+}
+
 export async function loadRemoteCache(
   rootDir: string,
-  options: { asOf: string; localOpportunities?: readonly any[] },
+  options: { asOf: string; localOpportunities?: readonly LocalOpportunityLite[] },
 ): Promise<RemoteCacheSnapshot> {
   const skipped: Array<{ file: string; reason: string }> = []
   const sources: RemoteCacheSourceSummary[] = []
@@ -404,15 +413,20 @@ export async function loadRemoteCache(
   const metaRes = await safeReadContainedFile(rootDir, REMOTE_CACHE_L0_META, 512 * 1024)
   if (metaRes.ok) {
     try {
-      const parsed = JSON.parse(metaRes.buffer.toString('utf8'))
+      const parsed: unknown = JSON.parse(metaRes.buffer.toString('utf8'))
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        metaLoaded = true
-        meta = {
-          sourceId: typeof parsed.sourceId === 'string' && parsed.sourceId.trim() !== '' ? parsed.sourceId.trim() : 'remote-l0-cache',
-          providerLabel: typeof parsed.providerLabel === 'string' && parsed.providerLabel.trim() !== '' ? parsed.providerLabel.trim() : '远端只读缓存',
-          fetchedAt: typeof parsed.fetchedAt === 'string' && parsed.fetchedAt.trim() !== '' ? parsed.fetchedAt.trim() : metaRes.mtimeIso,
-          ...(sanitizeSourceUri(parsed.sourceUri) ? { sourceUri: sanitizeSourceUri(parsed.sourceUri) } : {}),
-          readOnlyVerified: parseReadOnlyVerified(parsed.readOnlyVerified),
+        const rec = parsed as Record<string, unknown>
+        if (rec.schemaVersion !== undefined && rec.schemaVersion !== 1) {
+          skipped.push({ file: REMOTE_CACHE_L0_META, reason: '来源元数据.json 的 schemaVersion 不受支持（仅支持 1）' })
+        } else {
+          metaLoaded = true
+          meta = {
+            sourceId: typeof rec.sourceId === 'string' && rec.sourceId.trim() !== '' ? rec.sourceId.trim() : 'remote-l0-cache',
+            providerLabel: typeof rec.providerLabel === 'string' && rec.providerLabel.trim() !== '' ? rec.providerLabel.trim() : '远端只读缓存',
+            fetchedAt: typeof rec.fetchedAt === 'string' && rec.fetchedAt.trim() !== '' ? rec.fetchedAt.trim() : metaRes.mtimeIso,
+            ...(sanitizeSourceUri(rec.sourceUri) ? { sourceUri: sanitizeSourceUri(rec.sourceUri) } : {}),
+            readOnlyVerified: parseReadOnlyVerified(rec.readOnlyVerified),
+          }
         }
       } else {
         skipped.push({ file: REMOTE_CACHE_L0_META, reason: '来源元数据.json 必须是 JSON 对象' })
@@ -508,7 +522,7 @@ export async function loadRemoteCache(
             state: swr?.state ?? 'fresh',
             file: REMOTE_CACHE_L0_TABLE,
           })
-          const localById = new Map<string, any>()
+          const localById = new Map<string, LocalOpportunityLite>()
           for (const opp of options.localOpportunities ?? []) {
             if (opp && typeof opp.opportunityId === 'string' && opp.opportunityId !== '') {
               localById.set(opp.opportunityId, opp)
@@ -646,7 +660,22 @@ export async function loadRemoteCache(
   }
 }
 
-export async function readRemoteCachedEvidence(rootDir: string, evidence: any): Promise<any> {
+export interface RemoteEvidenceRequest {
+  readonly kind?: unknown
+  readonly file?: unknown
+  readonly row?: unknown
+  readonly locator?: unknown
+  readonly excerpt?: unknown
+  readonly provenanceHeader?: {
+    readonly providerLabel?: unknown
+    readonly fetchedAt?: unknown
+    readonly sourceUri?: unknown
+    readonly cacheTag?: unknown
+    readonly readOnlyVerified?: unknown
+  }
+}
+
+export async function readRemoteCachedEvidence(rootDir: string, evidence: RemoteEvidenceRequest | null | undefined): Promise<Record<string, unknown>> {
   if (!evidence || typeof evidence !== 'object' || typeof evidence.file !== 'string') {
     return { ok: false, code: 'EVIDENCE_INVALID', message: '远端证据缺少来源文件' }
   }
@@ -676,8 +705,8 @@ export async function readRemoteCachedEvidence(rootDir: string, evidence: any): 
     } catch (error) {
       return { ok: false, code: 'EVIDENCE_SOURCE_UNAVAILABLE', message: `远端缓存表解析失败：${error instanceof Error ? error.message : String(error)}` }
     }
-    const rowNumber = Number.isInteger(evidence.row) ? evidence.row : null
-    const record = rowNumber === null ? undefined : parsed.records.find((r: any) => r.rowNumber === rowNumber)
+    const rowNumber = typeof evidence.row === 'number' && Number.isInteger(evidence.row) ? evidence.row : null
+    const record = rowNumber === null ? undefined : parsed.records.find((r: { readonly rowNumber: number }) => r.rowNumber === rowNumber)
     if (!record) {
       return { ok: false, code: 'EVIDENCE_ROW_NOT_FOUND', message: `远端缓存表找不到定位行：${evidence.locator ?? '未提供'}` }
     }

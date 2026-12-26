@@ -12,7 +12,7 @@
  *   and automatic `FAIL-<stepId>.png` + `failure-dump.json` capture on throw.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -20,6 +20,8 @@ import { diagnoseAccessFailure, redactToken } from '../shared/page-diagnostics.t
 import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
 import {
+  assertEvidenceSurvivedCleanup,
+  captureScratchDirs,
   findChromePath,
   REPO_ROOT,
   resolveInstalledDshPackageDir,
@@ -588,7 +590,10 @@ export async function openE2eSession(options: {
     ...(options.locale ? [`--lang=${options.locale === 'en' ? 'en-US' : 'zh-CN'}`] : []),
     'about:blank',
   ]
-  const chrome = spawn(chromeBinary, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
+  const chrome = spawn(chromeBinary, chromeArgs, {
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
 
   let chromeErr = ''
   chrome.stderr?.setEncoding('utf8')
@@ -1096,9 +1101,24 @@ export async function openE2eSession(options: {
     step,
     close: async () => {
       try { ws.close() } catch { /* ignore */ }
-      try { chrome.kill('SIGTERM') } catch { /* ignore */ }
-      await sleep(150)
+      await stopProcessTree(chrome)
+      const scratchSnapshot = captureScratchDirs([chromeDir])
       try { rmSync(chromeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch { /* ignore */ }
+      if (existsSync(options.recorder.runDir)) {
+        const artifactFiles = readdirSync(options.recorder.runDir)
+          .map((name) => join(options.recorder.runDir, name))
+          .filter((p) => {
+            try {
+              const st = statSync(p)
+              return st.isFile() && st.size > 0
+            } catch {
+              return false
+            }
+          })
+        if (artifactFiles.length > 0) {
+          assertEvidenceSurvivedCleanup(artifactFiles, scratchSnapshot)
+        }
+      }
     },
   }
 }

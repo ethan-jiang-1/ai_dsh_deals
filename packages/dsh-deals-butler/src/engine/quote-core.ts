@@ -53,15 +53,25 @@ export interface QuoteCostsBig {
 export const MAX_QUOTE_ADJUSTER_RATE_BPS = 10_000
 export const MAX_QUOTE_ADJUSTER_FIXED_CENTS = 100_000_000_000_000
 
-export interface QuoteCostAdjusterSpec {
-  readonly id: string
-  readonly label: string
-  readonly kind: 'cost' | 'credit'
-  readonly basis: 'revExVat' | 'quoteGross' | 'directCost' | 'bomExVat' | 'fixedCents'
-  readonly rateBps?: number
-  readonly fixedCents?: number
-  readonly enabled?: boolean
-}
+export type QuoteCostAdjusterSpec =
+  | {
+    readonly id: string
+    readonly label: string
+    readonly kind: 'cost' | 'credit'
+    readonly basis: 'fixedCents'
+    readonly fixedCents: number
+    readonly rateBps?: never
+    readonly enabled?: boolean
+  }
+  | {
+    readonly id: string
+    readonly label: string
+    readonly kind: 'cost' | 'credit'
+    readonly basis: 'revExVat' | 'quoteGross' | 'directCost' | 'bomExVat'
+    readonly rateBps: number
+    readonly fixedCents?: never
+    readonly enabled?: boolean
+  }
 
 export type QuoteClausePredicate =
   | {
@@ -540,6 +550,8 @@ function isValidQuoteAdjuster(adj: unknown): adj is QuoteCostAdjusterSpec {
   if (!adj || typeof adj !== 'object' || Array.isArray(adj)) return false
   const rec = adj as Record<string, unknown>
   if (rec.enabled === false) return false
+  if (typeof rec.id !== 'string' || rec.id.trim() === '') return false
+  if (typeof rec.label !== 'string' || rec.label.trim() === '') return false
   if (rec.kind !== 'cost' && rec.kind !== 'credit') return false
   if (rec.basis === 'fixedCents') {
     return typeof rec.fixedCents === 'number'
@@ -574,14 +586,14 @@ export function computeQuoteAdjusterDeltaBig(
     if (!isValidQuoteAdjuster(adj)) continue
     let magnitude = 0n
     if (adj.basis === 'fixedCents') {
-      magnitude = BigInt(adj.fixedCents!)
+      magnitude = BigInt(adj.fixedCents)
     } else {
       const basisCents = adj.basis === 'revExVat'
         ? bases.revExVatCents
         : adj.basis === 'quoteGross'
           ? bases.quoteGrossCents
           : bases.directCostCents
-      magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps!), 10000n)
+      magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps), 10000n)
     }
     const signedCost = adj.kind === 'credit' ? -magnitude : magnitude
     totalAdjusterCostCents += signedCost
@@ -644,15 +656,15 @@ export function solvePriceAtMarginBig(
   for (const adj of validAdjusters) {
     const sign = adj.kind === 'credit' ? -1n : 1n
     if (adj.basis === 'fixedCents') {
-      fixedAdjSeed += sign * BigInt(adj.fixedCents!)
+      fixedAdjSeed += sign * BigInt(adj.fixedCents)
     } else if (adj.basis === 'directCost' || adj.basis === 'bomExVat') {
-      fixedAdjSeed += sign * mulDivRoundBig(directCostBig, BigInt(adj.rateBps!), 10000n)
+      fixedAdjSeed += sign * mulDivRoundBig(directCostBig, BigInt(adj.rateBps), 10000n)
     } else if (adj.basis === 'revExVat') {
-      const rateBps = BigInt(adj.rateBps!)
+      const rateBps = BigInt(adj.rateBps)
       revAdjRateBps += sign * rateBps
       revAdjRates.push({ sign, rateBps })
     } else if (adj.basis === 'quoteGross') {
-      const rateBps = BigInt(adj.rateBps!)
+      const rateBps = BigInt(adj.rateBps)
       grossAdjRateBps += sign * rateBps
       grossAdjRates.push({ sign, rateBps })
     }

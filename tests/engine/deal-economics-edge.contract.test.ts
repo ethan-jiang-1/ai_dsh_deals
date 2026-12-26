@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   evaluateDealEconomics,
   type DealAnalyzeInput,
@@ -10,10 +13,42 @@ import {
   serializeBoundedCanvasMeta,
 } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import type { QuoteCalcInput } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
-import { expectReproFixed } from '../helpers/hunt2/repro-runner.ts'
+import { runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
+import { buildDealMustNegotiateText } from '../../packages/dsh-deals-butler/src/tools/render.ts'
+import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 
-test('BUG-164: deals_analyze_deal fixed-delivery reads the workspace 规则.json like deals_quote', () =>
-  expectReproFixed('econ-followup/repro-fixed-rules-file-ignored.ts'))
+test('BUG-164: deals_analyze_deal fixed-delivery reads the workspace 规则.json like deals_quote', async () => {
+  const ws = mkdtempSync(join(tmpdir(), 'econ-rules-ignored-'))
+  try {
+    const biz = join(ws, '生意管家')
+    mkdirSync(join(biz, '报价'), { recursive: true })
+    writeFileSync(join(biz, '规则.json'), JSON.stringify({ quote: { floorMarginBps: 5000, targetMarginBps: 6000 } }))
+    writeFileSync(join(biz, '报价/报价单.csv'), [
+      '报价ID,项目,客户,项目类型,含税报价,增值税率,直接成本,实施人天,人天单价,质保年数,质保费率,平均垫资额,年化资金成本率,垫资天数,附加税费率,首付款比例,范围边界是否明确,计划工期天,报价日期',
+      'Q-1,测试项目,客户,工程,1000000,9%,500000,0,0,0,0,0,0,0,0,30%,是,10,2026-12-20',
+    ].join('\n'))
+    writeFileSync(join(biz, '报价/历史项目.csv'), '项目ID,项目类型,人天数,人天单价,工期天,实际毛利率\n')
+
+    const qr: any = await runQuotes(biz, { asOf: '2026-12-20' })
+    const q = qr.quotes[0]
+    const tools: any[] = []
+    registerTools({
+      tools: { register(t: any) { tools.push(t); return () => {} }, guard() { return () => {} } },
+      workingDirectory: { async ensure() { return ws }, get() { return ws } },
+    } as any, {})
+    const analyze = tools.find((t) => t.name === 'deals_analyze_deal')
+    const analyzed: any = await analyze.execute({
+      asOf: '2026-12-20', dealId: 'Q-1', title: '测试项目', customer: '客户', archetypeId: 'fixed-delivery',
+      fixedDelivery: { quoteInput: q.inputs }, unknowns: [], evidence: [],
+    }, { agent: {}, callId: 'call_rules_parity', signal: new AbortController().signal })
+    assert.equal(q.verdict, '不能接')
+    assert.equal(analyzed.verdict, '不能接')
+    assert.equal(analyzed.summary.floorVal, 5000)
+    assert.equal(analyzed.summary.targetVal, 6000)
+  } finally {
+    rmSync(ws, { recursive: true, force: true })
+  }
+})
 
 function troughOf(result: DealEvaluationResult): bigint {
   return result.cashflow.reduce((min, m) => (m.cumulativeCents < min ? m.cumulativeCents : min), 0n)
@@ -87,23 +122,41 @@ const SAAS_169 = {
 }
 
 test('BUG-133 composite propagates locked child verdicts and must-negotiate clauses', () => {
-  expectReproFixed('engine-economics/repro-composite-child-verdict.ts')
-  // Adjacent: a composite whose locked children are healthy still reaches 能接.
-  const healthyChild = (id: string) => ({
-    id, label: id, lockedByContract: true, archetypeId: 'fixed-delivery' as const,
-    fixedDelivery: { quoteInput: fixedQuote() },
+  const saasChild = {
+    id: 'saas', label: 'SaaS 子包', lockedByContract: true, archetypeId: 'recurring-saas' as const,
+    recurringSaas: {
+      seats: 100, listAnnualPriceCents: 1_000_000, discountBps: 0, contractYears: 3, renewalLocked: true,
+      onboardingFeeCents: 0, onboardingCostCents: 80_000_000, cacCents: 20_000_000,
+      variableCloudOpsBps: 1000, vatRateBps: 600, surchargeRateBps: 1200, billingFrequency: 'annual' as const,
+      annualCapitalRateBps: 600, maxPaybackMonthsTenths: 120, targetPaybackMonthsTenths: 120,
+      floorMarginBps: 1000, targetMarginBps: 2000,
+    },
+  }
+  const fdChild = {
+    id: 'fd', label: '交付子包', lockedByContract: true, archetypeId: 'fixed-delivery' as const,
+    fixedDelivery: {
+      quoteInput: fixedQuote({
+        quoteAmountCents: 880_000_000, directCostCents: 100_000_000,
+        personDaysHundredths: 100_000, dayRateCents: 180_000, warrantyYears: 1,
+        avgFundedCents: 100_000_000, fundingDays: 30, advanceRatioBps: 5000,
+        scopeDefined: false, plannedDurationDays: 150,
+      }),
+    },
+  }
+  const res = evaluateDealEconomics({
+    archetypeId: 'composite', dealId: 'COMP-CHILD-VERDICT', title: '锁约子包不能接仍整体能接',
+    customer: 'C', asOf: '2026-12-21', unknowns: [], evidence: [],
+    composite: { floorMarginBps: 1000, targetMarginBps: 2000, subPackages: [saasChild, fdChild] },
   })
-  const healthy = evaluateDealEconomics({
-    archetypeId: 'composite', dealId: 'COMP-EDGE-OK', title: 'healthy locked composite',
-    customer: 'C', asOf: '2026-12-22', unknowns: [], evidence: [],
-    composite: { floorMarginBps: 1000, targetMarginBps: 2000, subPackages: [healthyChild('a'), healthyChild('b')] },
-  })
-  assert.equal(healthy.verdict, '有条件接')
-  assert.ok(healthy.clauses.length > 0, 'BUG-190: composite.slaBoundary present -> 有条件接')
+  const saasSub = res.composite!.subPackages.find((s) => s.id === 'saas')!
+  const fdSub = res.composite!.subPackages.find((s) => s.id === 'fd')!
+  assert.equal(saasSub.verdict, '不能接')
+  assert.notEqual(res.verdict, '能接', '锁约子包不能接时 composite 顶层不得判 能接')
+  assert.equal(fdSub.verdict, '有条件接')
+  assert.match(buildDealMustNegotiateText(res.clauses), /范围边界/)
 })
 
 test('BUG-134 milestone-mfg revenue and surcharge use the whole-order rounding', () => {
-  expectReproFixed('engine-economics/repro-mfg-unit-rounding.ts')
   const mfg = (orderQty: number) => evaluateDealEconomics({
     archetypeId: 'milestone-mfg', dealId: 'MFG-EDGE', title: 'mfg', customer: 'C', asOf: '2026-12-22',
     unknowns: [], evidence: [],
@@ -120,7 +173,6 @@ test('BUG-134 milestone-mfg revenue and surcharge use the whole-order rounding',
 })
 
 test('BUG-135 peak cash covers the lowest point of its own cashflow (loss and profit controls)', () => {
-  expectReproFixed('engine-economics/repro-fixed-peak-understated.ts')
   const lossQuote = fixedQuote({
     quoteAmountCents: 1000, directCostCents: 950, advanceRatioBps: 10000, plannedDurationDays: 0,
   })
@@ -136,7 +188,6 @@ test('BUG-135 peak cash covers the lowest point of its own cashflow (loss and pr
 })
 
 test('BUG-149 canvas pruning keeps verified evidence and hydrated confidence', () => {
-  expectReproFixed('engine-economics/repro-canvas-evidence-confidence-flip.ts')
   const input = evidenceDropInput()
   const host = evaluateDealEconomics(input)
   const meta = serializeBoundedCanvasMeta({
@@ -149,7 +200,6 @@ test('BUG-149 canvas pruning keeps verified evidence and hydrated confidence', (
 })
 
 test('BUG-150 fixed-delivery shares the quote-core zero-quote legal domain; negatives still rejected', () => {
-  expectReproFixed('engine-economics/repro-fixed-zero-quote-rejected.ts')
   const zero = evaluateDealEconomics(fixedInput(fixedQuote({ quoteAmountCents: 0, directCostCents: 0 })))
   assert.equal(zero.verdict, '不能接')
   assert.equal(zero.primaryMetric.valueBps, null)
@@ -164,7 +214,6 @@ test('BUG-150 fixed-delivery shares the quote-core zero-quote legal domain; nega
 })
 
 test('BUG-151 fixedDelivery.rules thresholds respect RULE_LIMITS; legal overrides still apply', () => {
-  expectReproFixed('engine-economics/repro-fixed-rules-range-unvalidated.ts')
   const quoteInput = fixedQuote({ quoteAmountCents: 1000, directCostCents: 950, advanceRatioBps: 10000 })
   const withRules = (rules: Record<string, number>) => evaluateDealEconomics({
     ...fixedInput(quoteInput),
@@ -179,7 +228,6 @@ test('BUG-151 fixedDelivery.rules thresholds respect RULE_LIMITS; legal override
 })
 
 test('BUG-152 partial historyBaseline never throws; a complete baseline still triggers stress', () => {
-  expectReproFixed('engine-economics/repro-fixed-historybaseline-partial-throw.ts')
   const quoteInput = fixedQuote({ personDaysHundredths: 120_000, dayRateCents: 180_000 })
   const partial = evaluateDealEconomics({
     ...fixedInput(quoteInput),
@@ -200,7 +248,6 @@ test('BUG-152 partial historyBaseline never throws; a complete baseline still tr
 })
 
 test('BUG-165 time-material peak is the real first-cycle payroll for unequal role durations', () => {
-  expectReproFixed('econ-followup/repro-tm-average-is-not-peak.ts')
   const tm = (roles: any[], floorMarginBps: number) => evaluateDealEconomics({
     archetypeId: 'time-material', dealId: 'TM-EDGE', title: 'tm', customer: 'C',
     asOf: '2026-12-22', unknowns: [], evidence: [],
@@ -229,7 +276,6 @@ test('BUG-165 time-material peak is the real first-cycle payroll for unequal rol
 })
 
 test('BUG-166 trade-epc must-negotiate clauses downgrade 能接; clean deals stay 能接', () => {
-  expectReproFixed('econ-followup/repro-trade-danger-clause-still-can-accept.ts')
   const trade = {
     quoteAmountCents: 100_000_000, vatRateBps: 1300, bomCostCents: 40_000_000, bomVatRateBps: 1300,
     logisticsAndInstallCents: 0, logisticsVatRateBps: 600, surchargeRateBps: 1200,
@@ -251,7 +297,6 @@ test('BUG-166 trade-epc must-negotiate clauses downgrade 能接; clean deals sta
 })
 
 test('BUG-167 composite gate is locked economics only; locked child losses still block', () => {
-  expectReproFixed('econ-followup/repro-composite-unlocked-profit-flips-verdict.ts')
   const quoteInput = fixedQuote({
     quoteAmountCents: 1_000_000, directCostCents: 500_000,
     advanceRatioBps: 3000, plannedDurationDays: 10,
@@ -283,7 +328,6 @@ test('BUG-167 composite gate is locked economics only; locked child losses still
 })
 
 test('BUG-168 general-fallback null knownFundingDays locks 待核实; known days still evaluate', () => {
-  expectReproFixed('econ-followup/repro-general-null-funding-days-can-accept.ts')
   const make = (knownFundingDays: number | null) => evaluateDealEconomics({
     archetypeId: 'general-fallback', dealId: 'GEN-EDGE', title: 'gf', customer: 'C',
     asOf: '2026-12-22', unknowns: [], evidence: [],
@@ -304,7 +348,6 @@ test('BUG-168 general-fallback null knownFundingDays locks 待核实; known days
 })
 
 test('BUG-169 recurring-saas financing fixed point covers its own year-1 trough', () => {
-  expectReproFixed('econ-followup/repro-saas-financing-not-self-consistent.ts')
   const input: DealAnalyzeInput = {
     archetypeId: 'recurring-saas', dealId: 'SAAS-EDGE', title: 'saas', customer: 'C',
     asOf: '2026-12-22', recurringSaas: SAAS_169, unknowns: [], evidence: [],

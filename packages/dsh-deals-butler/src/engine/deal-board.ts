@@ -584,6 +584,13 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
   const receivablesTable = tables.receivables
   const historyTable = tables.history
   const unknowns: DealBoardUnknown[] = []
+  if (hybrid.skipped) {
+    unknowns.push({
+      item: `混合导入映射（${hybrid.skipped.file}）`,
+      reason: hybrid.skipped.reason,
+      needed: '检查 数据源映射.json 的格式与路径安全性',
+    })
+  }
 
   const l1 = await loadL1Sources(rootDir, {
     opportunities: oppTable,

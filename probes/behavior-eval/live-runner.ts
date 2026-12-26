@@ -3,7 +3,7 @@
  * Opt-in live model behavior evaluation runner (`behavior-eval`, outside default `pnpm check` and `pnpm check:runtime`).
  *
  * Drives real isolated `deals` sessions through Host `sessionController` via the
- * throwaway `probes/bundles/behavior-eval-session-probe` bundle, stops DSH cleanly so v4 session
+ * throwaway `probes/bundles/session-replay-probe` bundle, stops DSH cleanly so v4 session
  * logs flush, and grades every persisted transcript offline with the zero-exam-word
  * Tier 1 oracle.
  *
@@ -13,9 +13,11 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, extname, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { computeBehaviorEvalTriggerDigest } from '../../checks/rules/behavior-eval-evidence.ts'
+import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
 import { prepareInheritedModelOverlay } from '../../tools/harness/default-model-inherit.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { assertEvidenceSurvivedCleanup, captureScratchDirs } from '../shared/runtime-fixture.ts'
@@ -37,9 +39,9 @@ import {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const HARNESS_TOOL = join(REPO_ROOT, 'tools', 'harness', 'harness.ts')
 const HARNESS_OVERLAY = join(REPO_ROOT, 'tools', 'harness', 'harness.patch.yml')
-const PROBE_PLUGIN = join(REPO_ROOT, 'probes', 'bundles', 'behavior-eval-session-probe')
-const PROFILE = 'business-butler-behavior-eval'
-const BINARY_EXTS = new Set(['.xlsx', '.xls', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.zip', '.zstd'])
+const PROBE_PLUGIN = join(REPO_ROOT, 'probes', 'bundles', 'session-replay-probe')
+const PROFILE = 'business-butler-session-check'
+const BINARY_EXTS = new Set(['.xls', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.zip', '.zstd'])
 
 interface PlannedRun {
   readonly runKey: string
@@ -87,7 +89,14 @@ function verifyWorkspaceNoExamWords(workspaceDir: string, prompt: string, labelP
   for (const file of collectFilesStrict(workspaceDir)) {
     const rel = relative(workspaceDir, file)
     assertNoExamWords(rel, `path:${labelPrefix}:${rel}`)
-    if (!BINARY_EXTS.has(extname(file).toLowerCase())) {
+    const ext = extname(file).toLowerCase()
+    if (ext === '.xlsx') {
+      const parsedXlsx = readXlsxTable(readFileSync(file))
+      assertNoExamWords(parsedXlsx.headers.join('\n'), `xlsx-headers:${labelPrefix}:${rel}`)
+      for (const rec of parsedXlsx.records) {
+        assertNoExamWords(rec.values.join('\t'), `xlsx-row:${labelPrefix}:${rel}:${rec.rowNumber}`)
+      }
+    } else if (!BINARY_EXTS.has(ext)) {
       assertNoExamWords(readFileSync(file, 'utf8'), `content:${labelPrefix}:${rel}`)
     }
   }
@@ -235,6 +244,13 @@ async function main(): Promise<number> {
       }
     }
 
+    if (!existsSync(HARNESS_TOOL)) throw new Error(`missing ${HARNESS_TOOL}`)
+    if (!existsSync(PROBE_PLUGIN)) throw new Error(`missing ${PROBE_PLUGIN}`)
+    if (!existsSync(join(PROBE_PLUGIN, 'lib', 'index.js'))) {
+      throw new Error('missing probes/bundles/session-replay-probe/lib/index.js; run pnpm build first')
+    }
+    const triggerDigest = computeBehaviorEvalTriggerDigest(REPO_ROOT)
+
     if (options.dryRun) {
       const payload = {
         mode: 'dry-run',
@@ -243,6 +259,8 @@ async function main(): Promise<number> {
         timeoutMs: options.timeoutMs,
         plannedCount: plannedRuns.length,
         zeroExamWordsVerified: true,
+        probeArtifactsVerified: true,
+        triggerDigest,
         runs: plannedRuns.map((r) => ({
           runKey: r.runKey,
           scenarioId: r.scenarioId,
@@ -259,12 +277,6 @@ async function main(): Promise<number> {
       return 0
     }
 
-    if (!existsSync(HARNESS_TOOL)) throw new Error(`missing ${HARNESS_TOOL}`)
-    if (!existsSync(PROBE_PLUGIN)) throw new Error(`missing ${PROBE_PLUGIN}`)
-    if (!existsSync(join(PROBE_PLUGIN, 'lib', 'index.js'))) {
-      throw new Error('missing probes/bundles/behavior-eval-session-probe/lib/index.js; run pnpm build first')
-    }
-
     const setupEnv: NodeJS.ProcessEnv = {
       ...process.env,
       DSH_HOME: home,
@@ -273,10 +285,14 @@ async function main(): Promise<number> {
     delete setupEnv.DEALS_DATA_DIR
     delete setupEnv.DEALS_DEMO
     delete setupEnv.DEALS_BEHAVIOR_EVAL_MANIFEST
+    delete setupEnv.DEALS_SESSION_REPLAY_MANIFEST
     delete setupEnv.DEALS_STANDALONE_SHELL
 
     runSetupCommand('setup isolated harness', process.execPath, [HARNESS_TOOL, 'setup', '--home', home, '--profile', PROFILE], setupEnv)
-    runSetupCommand('install behavior-eval-session-probe', 'dsh', ['plugin', '--profile', PROFILE, 'add', `file:${PROBE_PLUGIN}`], setupEnv)
+    assertNoExamWords(PROFILE, 'runtime profile name')
+    assertNoExamWords(basename(PROBE_PLUGIN), 'runtime probe bundle dir')
+    assertNoExamWords('DEALS_SESSION_REPLAY_MANIFEST', 'runtime probe manifest env')
+    runSetupCommand('install session-replay-probe', 'dsh', ['plugin', '--profile', PROFILE, 'add', `file:${PROBE_PLUGIN}`], setupEnv)
 
     const inherited = prepareInheritedModelOverlay({
       targetHome: home,
@@ -305,7 +321,7 @@ async function main(): Promise<number> {
     // CRITICAL: ensure child DSH never inherits ambient DEALS_DATA_DIR or DEALS_DEMO.
     const childEnv: NodeJS.ProcessEnv = {
       ...setupEnv,
-      DEALS_BEHAVIOR_EVAL_MANIFEST: manifestPath,
+      DEALS_SESSION_REPLAY_MANIFEST: manifestPath,
     }
     delete childEnv.DEALS_DATA_DIR
     delete childEnv.DEALS_DEMO
@@ -375,11 +391,11 @@ async function main(): Promise<number> {
       throw new Error(`interrupted by ${signalReceived}`)
     }
     if (fatalProbeError !== null) {
-      throw new Error(`behavior-eval-session-probe failed: ${redactForReport(fatalProbeError)}`)
+      throw new Error(`session-replay-probe failed: ${redactForReport(fatalProbeError)}`)
     }
     if (!done) {
       const tail = redactForReport([stdoutText, stderrText].filter(Boolean).join('\n')).split('\n').slice(-40).join('\n')
-      throw new Error(`behavior-eval-session-probe exited or timed out before BEHAVIOR_EVAL_SESSION_DONE:\n${tail}`)
+      throw new Error(`session-replay-probe exited or timed out before BEHAVIOR_EVAL_SESSION_DONE:\n${tail}`)
     }
 
     const items = parseJsonLines<ProbeSessionItemEvent>(stdoutText, 'BEHAVIOR_EVAL_SESSION_ITEM')
@@ -409,7 +425,10 @@ async function main(): Promise<number> {
       }
       try {
         const located = findPersistedSessionLog(home, item.sessionId)
-        const grade = await gradeScenarioTranscript(run.scenarioId, located.transcript, run.dataDir, { asOf: todayIso })
+        const grade = await gradeScenarioTranscript(run.scenarioId, located.transcript, run.dataDir, {
+          asOf: todayIso,
+          expectedWorkspaceDir: run.workspaceDir,
+        })
         records.push(gradeToTrialRecord({
           runKey: run.runKey,
           scenarioId: run.scenarioId,
@@ -446,6 +465,7 @@ async function main(): Promise<number> {
       model: inherited.summary.model ?? null,
       trialsPerScenario: options.trials,
       timeoutMs: options.timeoutMs,
+      triggerDigest,
     })
 
     const json = `${JSON.stringify(report, null, 2)}\n`

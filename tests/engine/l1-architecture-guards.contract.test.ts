@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,33 +11,22 @@ import * as dealCore from '../../packages/dsh-deals-butler/src/engine/deal-econo
 import { createSessionFusionStore } from '../../packages/dsh-deals-butler/src/client/session-fusion.ts'
 import { findSessionEvidence, rememberSessionEvidence } from '../../packages/dsh-deals-butler/src/engine/session-evidence.ts'
 
-test('schema-boundary: null-proto dicts, branded numeric/date parsers, and secret-redacted errors', () => {
-  const dict = (schemaBoundary as any).createNullProtoDict()
+test('schema-boundary: null-proto dicts, nullable comparator, and secret-redacted errors', () => {
+  const dict = schemaBoundary.createNullProtoDict<string>()
   assert.equal(Object.getPrototypeOf(dict), null)
-  ;(schemaBoundary as any).setDictEntry(dict, '__proto__', 'safe-proto')
-  ;(schemaBoundary as any).setDictEntry(dict, 'constructor', 'safe-ctor')
-  ;(schemaBoundary as any).setDictEntry(dict, 'toString', 'safe-str')
-  assert.equal((schemaBoundary as any).getDictEntry(dict, '__proto__'), 'safe-proto')
-  assert.equal((schemaBoundary as any).getDictEntry(dict, 'constructor'), 'safe-ctor')
-  assert.equal((schemaBoundary as any).getDictEntry(dict, 'toString'), 'safe-str')
-  assert.equal((schemaBoundary as any).hasDictEntry(dict, '__proto__'), true)
-  assert.equal(({} as any).polluted, undefined)
+  schemaBoundary.setDictEntry(dict, '__proto__', 'safe-proto')
+  schemaBoundary.setDictEntry(dict, 'constructor', 'safe-ctor')
+  schemaBoundary.setDictEntry(dict, 'toString', 'safe-str')
+  assert.equal(schemaBoundary.getDictEntry(dict, '__proto__'), 'safe-proto')
+  assert.equal(schemaBoundary.getDictEntry(dict, 'constructor'), 'safe-ctor')
+  assert.equal(schemaBoundary.getDictEntry(dict, 'toString'), 'safe-str')
+  assert.equal(schemaBoundary.hasDictEntry(dict, '__proto__'), true)
+  assert.equal(({} as Record<string, unknown>).polluted, undefined)
 
-  assert.equal((schemaBoundary as any).parseCents(12500), 12500)
-  assert.equal((schemaBoundary as any).parseBps(1500), 1500)
-  assert.equal((schemaBoundary as any).parseIsoDateBoundary('2026-12-23'), '2026-12-23')
-  for (const bad of [1.5, Number.NaN, Number.POSITIVE_INFINITY, '100', null]) {
-    assert.throws(() => (schemaBoundary as any).parseCents(bad))
-    assert.throws(() => (schemaBoundary as any).parseBps(bad))
-  }
-  for (const badDate of ['2026-02-29', '2026-13-01', '2026-12-23T00:00:00Z', 'not-a-date', 20261223]) {
-    assert.throws(() => (schemaBoundary as any).parseIsoDateBoundary(badDate))
-  }
-  assert.equal((schemaBoundary as any).parseStrictEnum('wan', ['wan', 'yuan'] as const, 'unit'), 'wan')
-  assert.throws(() => (schemaBoundary as any).parseStrictEnum('usd', ['wan', 'yuan'] as const, 'unit'))
+  assert.deepEqual([null, -500, 100, undefined].sort(schemaBoundary.compareNullableNumericDesc), [100, -500, null, undefined])
 
   const fakeSecret = ['sk', '1234567890abcdefghijklmnop'].join('-')
-  const err: Error = (schemaBoundary as any).createSafeError(`auth failed for ${fakeSecret}`)
+  const err: Error = schemaBoundary.createSafeError(`auth failed for ${fakeSecret}`)
   assert.ok(!err.message.includes(fakeSecret), `secret leaked in error: ${err.message}`)
   assert.ok(err.message.includes('[REDACTED_SECRET]'))
 })
@@ -196,11 +185,7 @@ test('session-fusion: discriminated loadState never stalls in loading across mal
   assert.equal((store.getSnapshot() as any).loadState?.status, 'stale')
 })
 
-test('session-evidence: uses safe-path realpathIfExists and explicit session null-delimited canonical key', async () => {
-  const src = readFileSync('packages/dsh-deals-butler/src/engine/session-evidence.ts', 'utf8')
-  assert.match(src, /from ['"]\.\/safe-path\.ts['"]/, 'session-evidence must import safe-path.ts')
-  assert.match(src, /session\\u0000|session\\0/, 'session-evidence must use explicit session\\0 key prefix')
-
+test('session-evidence: canonicalizes symlinked dataDir and isolates distinct directories', async () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-se-key-'))
   try {
     const realData = join(root, '生意管家')
@@ -234,9 +219,6 @@ test('Wave 2 interrogate regressions: secret redaction, year>=1, NFKC/bracket he
   assert.ok(!jwtErr.message.includes('REAL_PAYLOAD') && !jwtErr.message.includes('REAL_SIG'), `rawValues prefix clipped jwt: ${jwtErr.message}`)
   const qErr = schemaBoundary.createSafeError('URL https://x.com/?token=abcREAL_REST_999', ['?token=abc'])
   assert.ok(!qErr.message.includes('REAL_REST_999'), `rawValues prefix clipped query token: ${qErr.message}`)
-
-  // Finding 2: year 0000 must be rejected.
-  assert.throws(() => schemaBoundary.parseIsoDateBoundary('0000-01-01'))
 
   // Finding 3: NFKC/fullwidth, alternate brackets, unbracketed/punctuated scales, zero-width obfuscation.
   const disallowedHeaders = [

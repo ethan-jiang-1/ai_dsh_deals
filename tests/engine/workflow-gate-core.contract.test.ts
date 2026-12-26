@@ -632,6 +632,13 @@ test('owner audit regressions: retry-then-pass receipts, forged composite rebate
         evidenceRefs: [{ file: '原始资料/返点.md', excerpt: 'ok' }],
         missingDocs: [],
       },
+      'delivery-ops-audit': {
+        scopeExclusionsDocumented: true,
+        slaBoundaryClear: true,
+        riskNotes: [],
+        evidenceRefs: [{ file: '原始资料/交付.md', excerpt: 'ok' }],
+        missingDocs: [],
+      },
     },
     gateReceipts: [
       {
@@ -1633,7 +1640,7 @@ test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share ha
   ]
   const upstreamOutputs = {
     'evidence-collect': { rebateLockEvidenceFound: true, dealerAuthEvidenceFound: true, missingDocs: [] },
-    'cashflow-risk-review': { riskNotes: [] },
+    'cashflow-risk-review': { backToBackAligned: true, arrivalAcceptanceOnly: true, cashRiskNotes: [], evidenceRefs: [] },
   }
   const upstreamStatuses = {
     'evidence-collect': 'completed',

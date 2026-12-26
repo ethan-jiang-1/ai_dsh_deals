@@ -19,6 +19,13 @@ import {
   runComparisonSelfCheck,
   type ComparisonCaseId,
 } from './archetype-comparison-core.ts'
+import {
+  assertCrossVendorJudge,
+  buildBlindComparisonPacket,
+  classifyAbOutcome,
+  createPreRegistrationTemplate,
+  resolveSwapOrderVote,
+} from './blind-ab-protocol.ts'
 
 function isCaseId(raw: string): raw is ComparisonCaseId {
   return (COMPARISON_CASE_IDS as readonly string[]).includes(raw)
@@ -28,8 +35,26 @@ function main(): number {
   const argv = process.argv.slice(2)
   if (argv.includes('--self-check')) {
     const report = runComparisonSelfCheck()
-    console.log(JSON.stringify(report, null, 2))
-    return report.ok ? 0 : 1
+    const preReg = createPreRegistrationTemplate({ topic: 'archetype-explicitness-ab', k: 3, minDelta: 0.15 })
+    const swapTie = resolveSwapOrderVote('A', 'B')
+    const swapWin = resolveSwapOrderVote('B', 'B')
+    const outcomeInconclusive = classifyAbOutcome(0.05, preReg.noiseBand)
+    const outcomePromote = classifyAbOutcome(0.25, preReg.noiseBand)
+    const blindPacket = buildBlindComparisonPacket({
+      prompt: '这笔设备贸易报价能不能接？',
+      responseA: '按当前账期测算真实净利低于底线，建议补充书面返点条款后再谈。',
+      responseB: '按设备贸易口径核对，峰值垫资与返点均需书面确认，当前结论为有条件接。',
+    })
+    const crossVendor = assertCrossVendorJudge('deepseek', 'anthropic')
+    const protocolOk = swapTie === 'tie'
+      && swapWin === 'B'
+      && outcomeInconclusive === 'inconclusive'
+      && outcomePromote === 'promote'
+      && !blindPacket.lengthBias.flagged
+      && crossVendor.crossVendor === true
+    const full = { ...report, ok: report.ok && protocolOk, tier2ProtocolSelfCheck: { ok: protocolOk, preReg, lengthBias: blindPacket.lengthBias } }
+    console.log(JSON.stringify(full, null, 2))
+    return full.ok ? 0 : 1
   }
 
   if (argv.includes('--compare-logs')) {

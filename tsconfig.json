@@ -33,7 +33,7 @@
     "packages/dsh-deals-companion-template/lib",
     "probes/bundles/harness-preset-probe/lib",
     "probes/bundles/schedule-probe/lib",
-    "probes/bundles/behavior-eval-session-probe/lib",
+    "probes/bundles/session-replay-probe/lib",
     "_dist",
     "runtime",
     ".pnpm-store"

@@ -58,6 +58,15 @@ interface ReactLike {
   readonly useRef?: <T>(init: T) => { current: T }
 }
 
+type StudioPersistState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'saving' }
+  | { readonly status: 'saved'; readonly message: string }
+  | { readonly status: 'reset'; readonly message: string }
+  | { readonly status: 'error'; readonly message: string }
+
+const IDLE_PERSIST_STATE: StudioPersistState = Object.freeze({ status: 'idle' })
+
 type StudioSubtab = 'flow' | 'formula' | 'customize'
 
 const STAGE_LABEL_EN: Readonly<Record<WorkflowStageId, string>> = Object.freeze({
@@ -292,11 +301,8 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     const [draftDisabledClauses, setDraftDisabledClauses] = useState<Record<string, readonly string[]>>({})
     const [draftPolicyActions, setDraftPolicyActions] = useState<Record<string, Record<string, 'downgrade-unverified' | 'escalate-boss'>>>({})
     const [copyState, setCopyState] = useState<string | null>(null)
-    const [persistState, setPersistState] = useState<{
-      readonly busy: boolean
-      readonly kind: 'idle' | 'saved' | 'reset' | 'error'
-      readonly message: string
-    }>({ busy: false, kind: 'idle', message: '' })
+    const [persistState, setPersistState] = useState<StudioPersistState>(IDLE_PERSIST_STATE)
+    const isBusy = persistState.status === 'saving'
 
     const requestSeqRef = useRef(0)
     const selectedIdRef = useRef(selectedId)
@@ -305,7 +311,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       if (selectedArchetypeId && blueprints.some((b) => b.id === selectedArchetypeId) && selectedArchetypeId !== selectedId) {
         setSelectedId(selectedArchetypeId)
         setSelectedStepKey(null)
-        setPersistState({ busy: false, kind: 'idle', message: '' })
+        setPersistState(IDLE_PERSIST_STATE)
       }
     }, [selectedArchetypeId, blueprints.length])
 
@@ -510,19 +516,19 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     if (!selected) return null
 
     const pickArchetype = (id: string) => {
-      if (persistState.busy) return
+      if (isBusy) return
       setSelectedId(id)
       selectedIdRef.current = id
       setSelectedStepKey(null)
       setCopyState(null)
-      setPersistState({ busy: false, kind: 'idle', message: '' })
+      setPersistState(IDLE_PERSIST_STATE)
       onSelectArchetype?.(id)
     }
 
     const handleThresholdChange = (key: string, raw: string) => {
-      if (persistState.busy) return
+      if (isBusy) return
       setCopyState(null)
-      setPersistState({ busy: false, kind: 'idle', message: '' })
+      setPersistState(IDLE_PERSIST_STATE)
       setDraftTexts((prev) => ({
         ...prev,
         [selected.id]: {
@@ -533,9 +539,9 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     }
 
     const handleToggleClause = (clauseId: string) => {
-      if (persistState.busy) return
+      if (isBusy) return
       setCopyState(null)
-      setPersistState({ busy: false, kind: 'idle', message: '' })
+      setPersistState(IDLE_PERSIST_STATE)
       const currentSet = new Set(effectiveDisabledClauses)
       if (currentSet.has(clauseId)) currentSet.delete(clauseId)
       else currentSet.add(clauseId)
@@ -546,9 +552,9 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     }
 
     const handlePolicyActionChange = (checkId: string, action: 'downgrade-unverified' | 'escalate-boss') => {
-      if (persistState.busy) return
+      if (isBusy) return
       setCopyState(null)
-      setPersistState({ busy: false, kind: 'idle', message: '' })
+      setPersistState(IDLE_PERSIST_STATE)
       setDraftPolicyActions((prev) => ({
         ...prev,
         [selected.id]: {
@@ -577,17 +583,17 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     }
 
     const handleResetDraft = () => {
-      if (persistState.busy) return
+      if (isBusy) return
       setCopyState(null)
-      setPersistState({ busy: false, kind: 'idle', message: '' })
+      setPersistState(IDLE_PERSIST_STATE)
       clearDraftFor(selected.id)
     }
 
     const handleSaveLive = async () => {
-      if (!canPersistOverrides || typeof fetch !== 'function' || persistState.busy || validationError || !hasDraftEdits) return
+      if (!canPersistOverrides || typeof fetch !== 'function' || isBusy || validationError || !hasDraftEdits) return
       const targetArchId = selected.id
       const reqSeq = ++requestSeqRef.current
-      setPersistState({ busy: true, kind: 'idle', message: '' })
+      setPersistState({ status: 'saving' })
 
       // Surgical payload: NEVER copy Layer-2 costAdjusters or wipe untouched Layer-1 customClauses / workflow fields
       const payload: Record<string, unknown> = { archetypeId: targetArchId }
@@ -614,26 +620,26 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
         const isCurrent = requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId
         if (!res.ok || !json?.ok) {
           // Server messages are Chinese-only; EN mode must never leak CJK.
-          if (isCurrent) setPersistState({ busy: false, kind: 'error', message: isEn ? t('studioSaveErr') : (json?.message ?? t('studioSaveErr')) })
+          if (isCurrent) setPersistState({ status: 'error', message: isEn ? t('studioSaveErr') : (json?.message ?? t('studioSaveErr')) })
           return
         }
         if (isCurrent) clearDraftFor(targetArchId)
         if (json.archetypes && typeof onArchetypesUpdated === 'function') {
           onArchetypesUpdated(json.archetypes, json.ledgerSignature)
         }
-        if (isCurrent) setPersistState({ busy: false, kind: 'saved', message: t('studioSavedOk') })
+        if (isCurrent) setPersistState({ status: 'saved', message: t('studioSavedOk') })
       } catch {
         if (requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId) {
-          setPersistState({ busy: false, kind: 'error', message: t('studioSaveErr') })
+          setPersistState({ status: 'error', message: t('studioSaveErr') })
         }
       }
     }
 
     const handleUndoOrReset = async (mode: 'undo' | 'reset') => {
-      if (!canPersistOverrides || typeof fetch !== 'function' || persistState.busy) return
+      if (!canPersistOverrides || typeof fetch !== 'function' || isBusy) return
       const targetArchId = selected.id
       const reqSeq = ++requestSeqRef.current
-      setPersistState({ busy: true, kind: 'idle', message: '' })
+      setPersistState({ status: 'saving' })
       try {
         const res = await fetch(appendOptionalAsOf('/deals-butler/archetype-override/reset', asOf), {
           method: 'POST',
@@ -647,7 +653,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
         const json = (await res.json().catch(() => null)) as { readonly ok?: boolean; readonly message?: string; readonly archetypes?: unknown; readonly ledgerSignature?: string } | null
         const isCurrent = requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId
         if (!res.ok || !json?.ok) {
-          if (isCurrent) setPersistState({ busy: false, kind: 'error', message: isEn ? t('studioSaveErr') : (json?.message ?? t('studioSaveErr')) })
+          if (isCurrent) setPersistState({ status: 'error', message: isEn ? t('studioSaveErr') : (json?.message ?? t('studioSaveErr')) })
           return
         }
         clearDraftFor(targetArchId)
@@ -655,13 +661,12 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
           onArchetypesUpdated(json.archetypes, json.ledgerSignature)
         }
         if (isCurrent) setPersistState({
-          busy: false,
-          kind: 'reset',
+          status: 'reset',
           message: mode === 'reset' ? t('studioResetOk') : (isEn ? t('studioSavedOk') : (json.message ?? t('studioSavedOk'))),
         })
       } catch {
         if (requestSeqRef.current === reqSeq && selectedIdRef.current === targetArchId) {
-          setPersistState({ busy: false, kind: 'error', message: t('studioSaveErr') })
+          setPersistState({ status: 'error', message: t('studioSaveErr') })
         }
       }
     }
@@ -1015,7 +1020,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   max: String(sliderBounds.max),
                   step: String(sliderBounds.step),
                   value: String(curVal),
-                  disabled: persistState.busy,
+                  disabled: isBusy,
                   onChange: (ev: { readonly target: { readonly value: string } }) => {
                     const numVal = Number(ev.target.value)
                     handleThresholdChange(key, Number.isFinite(numVal) ? formatThresholdInputDisplay(numVal, range.unit) : ev.target.value)
@@ -1031,7 +1036,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                     'data-testid': `arch-input-${selected.id}-${key}`,
                     ...(isBps ? {} : { min: String(range.min), max: String(range.max) }),
                     value: displayValue,
-                    disabled: persistState.busy,
+                    disabled: isBusy,
                     onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),
                   }),
                   isBps ? h('span', { className: 'dbt-arch-input-unit', 'aria-hidden': true }, '%') : null,
@@ -1050,7 +1055,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                     h('input', {
                       type: 'checkbox',
                       checked: enabled,
-                      disabled: persistState.busy,
+                      disabled: isBusy,
                       onChange: () => handleToggleClause(c.id),
                     }),
                     h('span', null, isEn ? (ARCH_CLAUSES_EN_SUMMARY[c.id] ?? c.id) : c.label),
@@ -1083,7 +1088,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   className: 'dbt-select',
                   'aria-label': isEn ? chk.labelEn : chk.labelZh,
                   value: curAction,
-                  disabled: persistState.busy,
+                  disabled: isBusy,
                   onChange: (ev: { readonly target: { readonly value: string } }) => handlePolicyActionChange(
                     chk.id,
                     ev.target.value === 'escalate-boss' ? 'escalate-boss' : 'downgrade-unverified',
@@ -1101,8 +1106,8 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             'data-testid': 'studio-validation-banner',
           }, t('archPercentInputErr')) : null,
           !canPersistOverrides ? h('div', { className: 'dbt-sandbox-banner stress' }, t('studioReadonlySharedNote')) : null,
-          persistState.message ? h('div', {
-            className: `dbt-sandbox-banner ${persistState.kind === 'error' ? 'invalid' : 'ok'}`,
+          persistState.status === 'saved' || persistState.status === 'reset' || persistState.status === 'error' ? h('div', {
+            className: `dbt-sandbox-banner ${persistState.status === 'error' ? 'invalid' : 'ok'}`,
             'data-testid': 'studio-persist-banner',
           }, persistState.message) : null,
 
@@ -1111,28 +1116,28 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
               type: 'button',
               className: 'dbt-btn dbt-btn-primary',
               'data-testid': 'studio-save-btn',
-              disabled: persistState.busy || validationError || !hasDraftEdits,
+              disabled: isBusy || validationError || !hasDraftEdits,
               onClick: () => { void handleSaveLive() },
-            }, persistState.busy ? t('studioSavingBtn') : t('studioSaveBtn')) : null,
+            }, isBusy ? t('studioSavingBtn') : t('studioSaveBtn')) : null,
             canPersistOverrides && hist?.canUndo ? h('button', {
               type: 'button',
               className: 'dbt-btn',
               'data-testid': 'studio-undo-btn',
-              disabled: persistState.busy,
+              disabled: isBusy,
               onClick: () => { void handleUndoOrReset('undo') },
             }, t('studioUndoBtn')) : null,
             canPersistOverrides && (hist?.hasOverrides || selected.customized) ? h('button', {
               type: 'button',
               className: 'dbt-btn',
               'data-testid': 'studio-reset-btn',
-              disabled: persistState.busy,
+              disabled: isBusy,
               onClick: () => { void handleUndoOrReset('reset') },
             }, t('studioResetBtn')) : null,
             hasDraftEdits ? h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-ghost',
               'data-testid': 'studio-reset-draft-btn',
-              disabled: persistState.busy,
+              disabled: isBusy,
               onClick: handleResetDraft,
             }, t('archResetDraft')) : null,
           ),

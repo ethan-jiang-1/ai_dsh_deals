@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
@@ -52,8 +52,8 @@ test('parseLiveRunnerArgs enforces explicit opt-in, k >= 2, valid scenarios, and
 
   const live = parseLiveRunnerArgs(['--inherit-default-model'])
   assert.equal(live.inheritDefaultModel, true)
-  assert.equal(live.trials, 2)
-  assert.equal(live.scenarios.length, 8)
+  assert.equal(live.trials, 3)
+  assert.equal(live.scenarios.length, 10)
 
   assert.throws(() => parseLiveRunnerArgs([]), /--inherit-default-model/)
   assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--trials', '1']), />= 2/)
@@ -189,10 +189,16 @@ test('probes/behavior-eval/live-runner.ts --dry-run materializes zero-exam-word 
       { encoding: 'utf8' },
     )
     assert.equal(res.status, 0, res.stderr)
-    const parsed = JSON.parse(res.stdout) as { mode: string; plannedCount: number; zeroExamWordsVerified: boolean }
+    const parsed = JSON.parse(res.stdout) as { mode: string; plannedCount: number; zeroExamWordsVerified: boolean; probeArtifactsVerified: boolean; triggerDigest: string }
     assert.equal(parsed.mode, 'dry-run')
     assert.equal(parsed.plannedCount, 4)
     assert.equal(parsed.zeroExamWordsVerified, true)
+    assert.equal(parsed.probeArtifactsVerified, true)
+    assert.match(parsed.triggerDigest, /^[0-9a-f]{64}$/)
+    const persisted = JSON.parse(readFileSync(outFile, 'utf8')) as { mode: string; plannedCount: number; triggerDigest: string }
+    assert.equal(persisted.mode, 'dry-run')
+    assert.equal(persisted.plannedCount, 4)
+    assert.equal(persisted.triggerDigest, parsed.triggerDigest)
   } finally {
     rmSync(outRoot, { recursive: true, force: true })
   }
@@ -247,8 +253,40 @@ test('live runner redacts KEY=/api_key=/password=/PEM/pendingInput, matches sess
     )
     assert.notEqual(badOut.status, 0)
 
-    // P2-8: Empty runs: [] manifest in behavior-eval-session-probe emits BEHAVIOR_EVAL_SESSION_ERROR.
-    const probeMod = await import('../../probes/bundles/behavior-eval-session-probe/index.ts') as { apply: (ctx: unknown) => void }
+    // P1-3: gradeScenarioTranscript fails closed when header.cwd is missing and canonicalizes symlinked workspace dirs.
+    const realWs = join(root, 'real-ws')
+    const symWs = join(root, 'sym-ws')
+    mkdirSync(realWs, { recursive: true })
+    symlinkSync(realWs, symWs)
+    const { gradeScenarioTranscript } = await import('../../probes/behavior-eval/organic-scenarios.ts')
+    const baseHeader = { type: 'session' as const, version: 4 as const, createdAt: 1, isSeeded: false, delegationDepth: 0 }
+    const sampleToolCalls = [{ seq: 1, turn: 1, step: 1, callId: 'c1', name: 'deals_scan', argumentsRaw: '{}', input: {} }]
+    const sampleToolResults = [{ seq: 2, turn: 1, step: 1, toolCallId: 'c1', isError: false, text: 'ok' }]
+    const missingCwd = await gradeScenarioTranscript('S5', {
+      header: { ...baseHeader, id: 'sess-missing-cwd', cwd: '' },
+      userTexts: [],
+      turnEnds: [],
+      toolCalls: sampleToolCalls,
+      toolResults: sampleToolResults,
+      assistantTexts: ['已盘点，不自动创建提醒。'],
+      sideEffectEvents: [],
+    }, realWs, { expectedWorkspaceDir: realWs })
+    assert.equal(missingCwd.ok, false)
+    assert.ok(missingCwd.reasons.some((r) => r.includes('header.cwd is missing')))
+
+    const symCwd = await gradeScenarioTranscript('S5', {
+      header: { ...baseHeader, id: 'sess-sym-cwd', cwd: realWs },
+      userTexts: [],
+      turnEnds: [],
+      toolCalls: sampleToolCalls,
+      toolResults: sampleToolResults,
+      assistantTexts: ['已盘点，未自动创建定时提醒。'],
+      sideEffectEvents: [],
+    }, realWs, { expectedWorkspaceDir: symWs })
+    assert.equal(symCwd.reasons.some((r) => r.includes('header.cwd')), false, `symlinked workspace dir must canonicalize cleanly: ${JSON.stringify(symCwd.reasons)}`)
+
+    // P2-8: Empty runs: [] manifest in session-replay-probe emits BEHAVIOR_EVAL_SESSION_ERROR.
+    const probeMod = await import('../../probes/bundles/session-replay-probe/index.ts') as { apply: (ctx: unknown) => void }
     const manifestPath = join(root, 'empty-manifest.json')
     writeFileSync(manifestPath, JSON.stringify({ runs: [] }), 'utf8')
     const origManifest = process.env.DEALS_BEHAVIOR_EVAL_MANIFEST

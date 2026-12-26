@@ -29,6 +29,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { redactToken } from '../shared/page-diagnostics.ts'
 import { PageRuntimeGuard } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
+import { assertEvidenceSurvivedCleanup, captureScratchDirs, stopProcessTree } from '../shared/runtime-fixture.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { waitFor } from '../shared/wait-for.ts'
 
@@ -118,7 +119,7 @@ async function openChrome(chromeBinary: string) {
   const chrome = spawn(chromeBinary, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0',
     `--user-data-dir=${chromeDir}`, 'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+  ], { detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
   let chromeErr = ''
   chrome.stderr.setEncoding('utf8')
   chrome.stderr.on('data', (c: string) => { chromeErr += c })
@@ -169,12 +170,15 @@ async function openChrome(chromeBinary: string) {
     }
     return res.result?.result?.value
   }
+  const capturedScreenshots: string[] = []
   const screenshot = async (name: string) => {
     if (!screenshotDir) return
     mkdirSync(screenshotDir, { recursive: true })
     const res = await send('Page.captureScreenshot', { format: 'png' })
     if (typeof res.result?.data === 'string' && res.result.data !== '') {
-      writeFileSync(join(screenshotDir, name), Buffer.from(res.result.data, 'base64'))
+      const targetPath = join(screenshotDir, name)
+      writeFileSync(targetPath, Buffer.from(res.result.data, 'base64'))
+      capturedScreenshots.push(targetPath)
     }
   }
   const assertCleanRuntime = (suite: string) => {
@@ -185,9 +189,12 @@ async function openChrome(chromeBinary: string) {
     chrome, chromeDir, ws, send, evaluate, screenshot, assertCleanRuntime,
     close: async () => {
       try { ws.close() } catch {}
-      try { chrome.kill('SIGTERM') } catch {}
-      await sleep(150)
+      await stopProcessTree(chrome)
+      const scratchSnapshot = captureScratchDirs([chromeDir])
       try { rmSync(chromeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+      if (capturedScreenshots.length > 0) {
+        assertEvidenceSurvivedCleanup(capturedScreenshots, scratchSnapshot)
+      }
     },
   }
 }
@@ -423,7 +430,10 @@ async function runDemoAssertions(chromeBinary: string) {
 
     // 6. Session-bridge handoff probe + starter copy integrity + Paste-to-Anchor BigInt preflight
     const hasSessionBtn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="session-bridge-btn"]'))`)
-    if (hasSessionBtn) {
+    if (!hasSessionBtn) {
+      throw new Error('session-bridge-btn missing on demo home sandbox; refusing to skip session-bridge/launcher/ConfigHub assertions')
+    }
+    {
       await browser.evaluate(`(() => {
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
         const pd = document.querySelector('[data-sandbox-field="personDays"]');
@@ -616,7 +626,10 @@ async function runEmptyColdstartAssertions(chromeBinary: string) {
       btn.click();
       return true;
     })()`)
-    if (clickedNew) {
+    if (!clickedNew) {
+      throw new Error('empty-dir New Session guard button missing; refusing to skip coldstart launcher demo-leakage check')
+    }
+    {
       let coldLauncher = ''
       for (let i = 0; i < 20; i += 1) {
         await sleep(300)

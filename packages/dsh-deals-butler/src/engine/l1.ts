@@ -5,6 +5,7 @@ import { enforceL1FetchCaps, resolveEntityAlias, type EntityAliasEntry } from '.
 import { parseIsoDate } from './dates.ts'
 import { readSourceFile } from './evidence.ts'
 import { isPathInside } from './safe-path.ts'
+import { createNullProtoDict, getDictEntry, hasDictEntry, setDictEntry } from './schema-boundary.ts'
 import { stripYamlInlineComment } from './values.ts'
 
 export const L1_DIR = '原始资料/L1'
@@ -25,10 +26,10 @@ function hashId(prefix: any, parts: any) {
   return `${prefix}-${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12)}`
 }
 
-function metaValue(data: any, names: any) {
+function metaValue(data: Record<string, string>, names: readonly string[]): string | undefined {
   for (const name of names) {
     const key = Object.keys(data).find((item) => item.toLowerCase() === name.toLowerCase())
-    if (key !== undefined) return data[key]
+    if (key !== undefined && hasDictEntry(data, key)) return getDictEntry(data, key)
   }
   return undefined
 }
@@ -65,28 +66,31 @@ function isFenceClose(line: string, fence: { char: string; len: number }): boole
   return re.test(line)
 }
 
+const FORBIDDEN_META_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 function parseFrontmatter(text: any) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const lines = normalized.split('\n')
-  if (lines[0]?.trim() !== '---') return { data: {}, body: normalized }
+  if (lines[0]?.trim() !== '---') return { data: createNullProtoDict<string>(), body: normalized }
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
-  if (end === -1) return { data: {}, body: normalized }
-  const data: Record<string, string> = {}
+  if (end === -1) return { data: createNullProtoDict<string>(), body: normalized }
+  const data = createNullProtoDict<string>()
   let mappingCount = 0
   for (let index = 1; index < end; index += 1) {
     const line = lines[index].trim()
     if (line === '' || line.startsWith('#')) continue
     const colon = line.indexOf(':')
-    if (colon <= 0) return { data: {}, body: normalized }
+    if (colon <= 0) return { data: createNullProtoDict<string>(), body: normalized }
     const key = line.slice(0, colon).trim()
-    if (!YAML_KEY_RE.test(key)) return { data: {}, body: normalized }
+    if (!YAML_KEY_RE.test(key)) return { data: createNullProtoDict<string>(), body: normalized }
     const afterColon = line.slice(colon + 1)
-    if (afterColon !== '' && !/^\s/.test(afterColon)) return { data: {}, body: normalized }
+    if (afterColon !== '' && !/^\s/.test(afterColon)) return { data: createNullProtoDict<string>(), body: normalized }
+    if (FORBIDDEN_META_KEYS.has(key)) continue
     const value = stripYamlInlineComment(afterColon.trim()).replace(/^(['"])([\s\S]*)\1$/, '$2')
-    data[key] = value
+    setDictEntry(data, key, value)
     mappingCount += 1
   }
-  if (mappingCount === 0) return { data: {}, body: normalized }
+  if (mappingCount === 0) return { data: createNullProtoDict<string>(), body: normalized }
   return { data, body: lines.slice(end + 1).join('\n') }
 }
 

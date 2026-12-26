@@ -1,18 +1,154 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { expectReproFixed } from '../helpers/hunt2/repro-runner.ts'
+import { fileURLToPath } from 'node:url'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { find, hookReact, html, loadPlugin, mount } from '../helpers/client-hooks.ts'
+import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
+import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { serializeBoundedCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
+import { createDealCanvasComponents } from '../../packages/dsh-deals-butler/src/client/deal-canvas-view.ts'
 import { createSessionFusionStore, matchWanAmount } from '../../packages/dsh-deals-butler/src/client/session-fusion.ts'
 import { createConnectorOverlayStore } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
 import { createUiPrimitives } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
 import { createEvidenceWorkbench } from '../../packages/dsh-deals-butler/src/client/evidence-workbench.ts'
 
-test('BUG-130: pasted comma-grouped 万 amount prefills the sandbox with the same value as the preflight pill', () => expectReproFixed('client-state/repro-preflight-comma-prefill.ts'))
-test('BUG-131: a disabled custom MCP is not listed as an active read-only source', () => expectReproFixed('client-state/repro-custom-off-active-source.ts'))
-test('BUG-148: an ok:false refresh keeps the last good snapshot and a stale error', () => expectReproFixed('client-state/repro-refresh-okfalse-clears-last-good.ts'))
-test('BUG-179: the time-material scale slider covers the engine scaleBps domain 1000..50000', () => expectReproFixed('client-followup/repro-time-material-scale-slider-clamp.ts'))
-test('BUG-180: a slow older snapshot response cannot overwrite a newer refresh result', () => expectReproFixed('client-followup/repro-home-refresh-epoch-race.ts'))
-test('BUG-181: the client-hooks mount runs a [] useEffect once on mount', () => expectReproFixed('client-followup/repro-client-hooks-initial-effect.ts'))
+const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
+
+test('BUG-130: pasted comma-grouped 万 amount prefills the sandbox with the same value as the preflight pill', async () => {
+  const t = (k: string) => k
+  const snap: any = { ok: true, shellMode: 'standalone', ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })) }
+  const plugin: any = loadPlugin(hookReact)
+  const regs: any[] = []
+  plugin.apply({
+    effect: (fn: any) => fn(),
+    locale: { register: () => () => {}, bind: () => t },
+    slots: { inject: (_name: string, fn: any) => fn(), register: (opts: any, comp: any) => { regs.push({ opts, comp }); return () => {} } },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel: () => {} },
+    get: () => undefined,
+  })
+  await new Promise((r) => setTimeout(r, 0))
+  plugin.fusionStore.setSnapshotData(snap)
+  const slot = regs.find((r) => r.opts.name === 'conversation.input.dock')
+  assert.ok(slot)
+  const useSessions = (sel: any) => sel({ ids: ['s-deals'], byId: { 's-deals': { id: 's-deals', blank: true, running: false, projectionValues: { agentPreset: 'deals' } } } })
+  const useSession = (sel: any) => sel({ sessionId: 's-deals', blank: true, running: false })
+  const root = mount(slot.comp, {
+    sessionId: 's-deals', t, useSessions, useSession,
+    useInput: (sel: any) => sel({ draft: '客户想压到 1,250 万、质保 3 年、垫资 150 天，江北机场', attachmentIds: [] }),
+    inputActions: { setDraft: () => {} },
+  })
+  const preview = find(root.element, (el: any) => el.props?.['data-testid'] === 'deals-preflight-preview')
+  assert.ok(preview)
+  assert.match(html(preview), /1,250/)
+  const btn = find(root.element, (el: any) => el.props?.['data-testid'] === 'deals-paste-to-sandbox-btn')
+  assert.ok(btn)
+  root.act(() => btn.props.onClick())
+  assert.equal(plugin.fusionStore.getSnapshot().pendingSandboxPrefill?.quoteWan, '1250')
+})
+
+test('BUG-131: a disabled custom MCP is not listed as an active read-only source', async () => {
+  const { fusionStore, store } = await makeConnectorOverlay()
+  const off = store.getSnapshot().custom.find((c: any) => c.serverName === 'legacy_erp')
+  assert.equal(off?.phase, 'disconnected')
+  const extra = fusionStore.getSnapshot().seamExtensions.extraSources ?? []
+  assert.equal(extra.filter((s: any) => s.id === 'srv-2').length, 0)
+})
+
+test('BUG-148: an ok:false refresh keeps the last good snapshot and a stale error', async () => {
+  const store = createSessionFusionStore()
+  const good = { ok: true, shellMode: 'standalone', asOf: '2026-12-18', quarter: '2026Q4', ledgerSignature: 'sig-1', overview: { figures: { gapCents: 123 } } }
+  store.setSnapshotData(good)
+  await store.forceRefresh(async () => ({
+    ok: true, status: 200,
+    json: async () => ({ ok: false, code: 'SNAPSHOT_FAILED', message: '读取失败（临时）', shellMode: 'standalone' }),
+  }), '/deals-butler/snapshot')
+  assert.equal(store.getSnapshot().snapshot?.asOf, '2026-12-18')
+})
+
+test('BUG-179: the time-material scale slider covers the engine scaleBps domain 1000..50000', () => {
+  const input: any = {
+    archetypeId: 'time-material', dealId: 'DEAL-TM-412', title: '驻场服务', customer: '客户',
+    asOf: '2026-12-21',
+    timeMaterial: {
+      roles: [{ role: '高级架构师', count: 3, months: 6, monthlyRateCents: 3_600_000, monthlyCostCents: 2_500_000 }],
+      scaleBps: 50000, discountBps: 1000, idleRateBps: 1200, billingCycleDays: 105,
+      vatRateBps: 600, surchargeRateBps: 1200, annualCapitalRateBps: 600, overtimeCappedFree: true,
+      floorMarginBps: 2000, targetMarginBps: 3000,
+    },
+    unknowns: [], evidence: [],
+  }
+  const evaluated = evaluateDealEconomics(input, {})
+  const meta: any = serializeBoundedCanvasMeta({
+    callId: 'c-tm-50000', asOf: '2026-12-21', ledgerSignature: '0123456789abcdef', dataDir: '/tmp/deals',
+    evidenceRouteCompatible: true, input, evaluated,
+  })
+  const ui: any = createUiPrimitives(React)
+  const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
+  const markup = renderToStaticMarkup(React.createElement(DealCanvasPanel, { t: (k: string) => k, meta, density: 'full' }))
+  const tag = markup.match(/<input[^>]*id="lever-scaleBps"[^>]*>/)?.[0]
+  assert.ok(tag)
+  const attr = (name: string) => tag!.match(new RegExp(`${name}="([^"]+)"`))?.[1]
+  assert.equal(attr('value'), '50000')
+  assert.ok(Number(attr('max')) >= 50000)
+  assert.ok(Number(attr('min')) <= 1000)
+})
+
+test('BUG-180: a slow older snapshot response cannot overwrite a newer refresh result', async () => {
+  const pending: Array<{ resolve: (v: any) => void }> = []
+  const mockFetch = () => new Promise((resolve) => { pending.push({ resolve }) })
+  const t = (k: string) => k
+  const plugin: any = loadPlugin(hookReact, mockFetch)
+  const regs: any[] = []
+  plugin.apply({
+    effect: (fn: any) => fn(),
+    locale: { register: () => () => {}, bind: () => t },
+    slots: { inject: (_n: string, fn: any) => fn(), register: (opts: any, comp: any) => { regs.push({ opts, comp }); return () => {} } },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'deals' }) }, selectPanel: () => {} },
+    get: () => undefined,
+  })
+  const home = regs.find((r: any) => r.opts.name === 'main' && r.opts.key === 'deals').comp
+  const root = mount(home, {
+    t,
+    useSessions: (sel: any) => sel({ ids: [], byId: {} }),
+    useWorkspaces: (sel: any) => sel({ archivedSessionIds: [] }),
+  })
+  const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)) }
+  await flush()
+  const base: any = {
+    ok: true, shellMode: 'standalone', asOf: '2026-12-18', quarter: '2026Q4',
+    generatedAt: '2026-12-18T00:00:00Z', overview: { figures: { gapCents: 1 } },
+    quotes: { quotes: [] }, health: { opportunities: [], attention: [], needsVerification: [] },
+  }
+  const resp = (payload: any) => ({ ok: true, status: 200, async json() { return payload } })
+  for (const d of pending.splice(0)) d.resolve(resp(base))
+  await flush()
+  assert.equal(plugin.fusionStore.getSnapshot().snapshot?.asOf, '2026-12-18')
+
+  root.element.props.onRefresh()
+  await flush()
+  const slowOld = pending.shift()!
+  const refreshPromise = plugin.fusionStore.forceRefresh(mockFetch, '/deals-butler/snapshot')
+  await flush()
+  const fastNew = pending.shift()!
+  fastNew.resolve(resp({ ...base, asOf: '2026-12-22', generatedAt: '2026-12-22T00:00:00Z' }))
+  await flush()
+  slowOld.resolve(resp(base))
+  await refreshPromise
+  await flush()
+  assert.equal(plugin.fusionStore.getSnapshot().snapshot?.asOf, '2026-12-22')
+})
+
+test('BUG-181: the client-hooks mount runs a [] useEffect once on mount', () => {
+  let runs = 0
+  function Probe() {
+    hookReact.useEffect(() => { runs += 1 }, [])
+    return null
+  }
+  const root = mount(Probe, {})
+  root.rerender()
+  assert.equal(runs, 1)
+})
 
 test('BUG-130 adjacency: the shared wan parser keeps decimals and ungrouped forms and rejects bad grouping', () => {
   assert.equal(matchWanAmount('客户想压到 1,250 万、质保 3 年'), '1250')

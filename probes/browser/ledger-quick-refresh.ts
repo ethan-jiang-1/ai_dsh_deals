@@ -21,7 +21,9 @@ import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-
 const repoRoot = REPO_ROOT
 const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
-const root = mkdtempSync(join(repoRoot, 'runtime', 'hunt2', 'page-e2e', 'tmp-quick-refresh-'))
+const probeScratchParent = join(repoRoot, 'runtime', 'probes')
+mkdirSync(probeScratchParent, { recursive: true })
+const root = mkdtempSync(join(probeScratchParent, 'tmp-quick-refresh-'))
 const home = join(root, 'home')
 const dataDir = join(root, 'data')
 const chromeDir = join(root, 'chrome')
@@ -40,7 +42,7 @@ let chrome: any
 let serverText = ''
 const cleanup = async () => {
   await stopProcessTree(server)
-  if (chrome) { try { chrome.kill('SIGTERM') } catch {} }
+  await stopProcessTree(chrome)
   try { rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }) } catch {}
 }
 
@@ -73,7 +75,7 @@ async function main() {
   chrome = spawn(chromeBinary as string, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0',
     `--user-data-dir=${chromeDir}`, 'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+  ], { detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
   let chromeErr = ''
   chrome.stderr.setEncoding('utf8')
   chrome.stderr.on('data', (chunk: string) => { chromeErr += chunk })

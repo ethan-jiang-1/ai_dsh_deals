@@ -23,6 +23,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
 export const FORBIDDEN_REPRO_DIRS = Object.freeze([
   'tests/repro',
+  'tests/helpers/hunt2',
   '_backlog/repro',
   '_backlog/bugs/_repro',
 ] as const)
@@ -32,20 +33,27 @@ export const LEGACY_BATCH_NAMED_TEST_FILES: ReadonlySet<string> = new Set([
   'tests/checks/hunt-doc-fixes.contract.test.ts',
   'tests/client/bugfix.client.test.ts',
   'tests/client/hunt-client-fixes.client.test.ts',
+  'tests/client/phase2-dsh-native.client.test.ts',
   'tests/client/v2-brief-sandbox.client.test.ts',
   'tests/client/v2-session-toolview.client.test.ts',
   'tests/client/v2-seven-gaps-ui.client.test.ts',
+  'tests/client/wave2-configbay-and-command.client.test.ts',
+  'tests/client/wave2-session-desk-and-dock.client.test.ts',
+  'tests/client/wave2-studio-lineage-drawer.client.test.ts',
+  'tests/client/wave2-v8-modal-and-board.client.test.ts',
   'tests/engine/bugfix.contract.test.ts',
   'tests/engine/hunt-fixes.contract.test.ts',
   'tests/engine/hunt-parser-fixes.contract.test.ts',
+  'tests/engine/phase2-audit-fixes.contract.test.ts',
   'tests/host/bugfix.host.test.ts',
   'tests/host/hunt-host-fixes.host.test.ts',
+  'tests/host/wave1-signature-binding.host.test.ts',
   'tests/tools/bugfix.tooling.test.ts',
   'tests/tools/hunt-guard-fixes.tooling.test.ts',
   'tests/tools/hunt-tool-fixes.tooling.test.ts',
 ])
 
-export const BATCH_TEST_NAME_RE = /^(?:bugfix|hunt|repro|v\d+)(?:-|\.)/
+export const BATCH_TEST_NAME_RE = /^(?:bugfix|hunt\d*|repro|v\d+|wave\d+|phase\d+)(?:-|\.)/
 
 const ACTIVE_BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const BUG_ID_RE = /^BUG-\d{3,5}$/

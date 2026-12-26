@@ -31,7 +31,7 @@
 
 ## Opt-In 实机在线 Runner（`pnpm probe:behavior-eval:live`）
 
-实现位于 [behavior-eval-live-runner.ts](../../probes/behavior-eval/live-runner.ts)、[live-runner-core.ts](../../probes/behavior-eval/live-runner-core.ts) 与临时探针 bundle [behavior-eval-session-probe/](../../probes/bundles/behavior-eval-session-probe/)（未设 `DEALS_BEHAVIOR_EVAL_MANIFEST` 时零副作用，不进默认 `pnpm check` / `pnpm check:runtime`）。
+实现位于 [behavior-eval-live-runner.ts](../../probes/behavior-eval/live-runner.ts)、[live-runner-core.ts](../../probes/behavior-eval/live-runner-core.ts) 与临时探针 bundle [session-replay-probe/](../../probes/bundles/session-replay-probe/)（未设 `DEALS_SESSION_REPLAY_MANIFEST` 时零副作用，不进默认 `pnpm check` / `pnpm check:runtime`）。
 
 - 通过临时隔离 `DSH_HOME` + Host `sessionController` 驱动真实 `deals` preset 会话，默认拒绝无 `--inherit-default-model` 的在线调用，对 `~/.dsh` 严格只读，零写入共享/全局 profile，并清除子进程环境里的 `DEALS_DATA_DIR` / `DEALS_DEMO` / `DEALS_STANDALONE_SHELL` / `DEALS_BEHAVIOR_EVAL_MANIFEST`。
 - 停机落盘后使用同一 Tier 1 解析器与判分器离线打分（拒绝 `schedule/change`/`command/run`/`workspace/changes`/`tool/ptc-dispatch*` 副作用事件，拒绝模型篡改 `asOf`/`quarter` 偏离考题窗口），并脱敏 `KEY=`/`api_key=`/`password=`/PEM/`pendingInput`。

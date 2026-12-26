@@ -221,7 +221,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       return {
         screenshotName: '05-l0-en.png',
         oracle: {
-          ok: !isEnUi || !hardcodedDisambig,
+          ok: isEnUi && !hardcodedDisambig,
           summary: `isEnUi=${isEnUi}, hardcodedDisambig=${hardcodedDisambig}, urgentFocusWithCjk=${cjkInEnData.length}`,
         },
       }
@@ -395,18 +395,26 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.waitForSelector('[data-testid="v8-deal-drawer"]')
       const drawerTitle = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-drawer"] .dbt-v8-drawer-title\')?.textContent ?? ""')
       const hasRoughBtn = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-toggle-sandbox-btn"]\'))')
-      if (hasRoughBtn) {
-        await session.click('[data-testid="v8-toggle-sandbox-btn"]')
-        await session.waitForSelector('[data-testid="quote-sandbox"]')
+      if (!hasRoughBtn) {
+        return {
+          screenshotName: '02-rough-sandbox.png',
+          oracle: {
+            ok: false,
+            summary: `flippedTo=${drawerTitle}, v8-toggle-sandbox-btn missing on OPP-1102`,
+          },
+        }
       }
+      await session.click('[data-testid="v8-toggle-sandbox-btn"]')
+      await session.waitForSelector('[data-testid="quote-sandbox"]')
       const sandboxText = await session.evaluate<string>('document.querySelector(\'[data-testid="quote-sandbox"]\')?.textContent ?? ""')
+      const mentionsEstimate = /估算|假设|estimate|assum/i.test(sandboxText)
       const snapAfter = await session.fetchSnapshot<SnapshotPayload>()
       const afterOpp2 = snapAfter.payload?.dealBoard?.deals.find((d) => d.id === 'OPP-1102')
       return {
         screenshotName: '02-rough-sandbox.png',
         oracle: {
-          ok: beforeOpp2?.quoteId === null && afterOpp2?.quoteId === null && afterOpp2?.quoteSummary === null,
-          summary: `flippedTo=${drawerTitle}, hasRoughBtn=${hasRoughBtn}, mentionsEstimate=${/估算|假设|estimate|assum/i.test(sandboxText)}, opp2QuoteIdAfter=${String(afterOpp2?.quoteId)}`,
+          ok: hasRoughBtn && mentionsEstimate && beforeOpp2?.quoteId === null && afterOpp2?.quoteId === null && afterOpp2?.quoteSummary === null,
+          summary: `flippedTo=${drawerTitle}, hasRoughBtn=${hasRoughBtn}, mentionsEstimate=${mentionsEstimate}, opp2QuoteIdAfter=${String(afterOpp2?.quoteId)}`,
         },
       }
     })
@@ -925,12 +933,29 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       })()`)
       await sleep(600)
       session.recorder.incrementBareSleep(1)
+      const afterSessions = await session.evaluate<{
+        readonly id: string
+        readonly proj?: {
+          readonly dealsMatter?: { readonly anchorId?: string }
+          readonly dealsAudit?: { readonly entries?: readonly unknown[] }
+        }
+      }[]>(`(async () => {
+        const r = await fetch('/e2e-seed?mode=list', { cache: 'no-store' });
+        return r.ok ? await r.json() : [];
+      })()`)
+      const seeded = afterSessions.find((s) => s.id === target.id)
+      const matterAnchorId = seeded?.proj?.dealsMatter?.anchorId ?? ''
+      const auditCount = seeded?.proj?.dealsAudit?.entries?.length ?? 0
+      const ht041 = (snap.payload?.dealBoard?.deals ?? []).find((d) => d.id === 'HT-2026-041')
+      const overdueHt041 = (ht041?.payments ?? []).filter(
+        (p) => p.overdueDays > 0 && p.outstandingCents > 0,
+      )
       await session.screenshot('01-seeded-session.png')
       return {
         value: target.id,
         oracle: {
-          ok: Boolean(qRes?.ok && aRes?.ok),
-          summary: `sessionId=${target.id}, quoteSeed=${String(qRes?.ok)}, auditSeed=${String(aRes?.ok)}`,
+          ok: Boolean(qRes?.ok && aRes?.ok) && matterAnchorId === 'BJ-2026-1201' && auditCount >= 1 && overdueHt041.length >= 1,
+          summary: `sessionId=${target.id}, quoteSeed=${String(qRes?.ok)}, auditSeed=${String(aRes?.ok)}, matterAnchor=${matterAnchorId}, auditEntries=${auditCount}, ht041OverdueItems=${overdueHt041.length}`,
         },
       }
     })
@@ -1006,7 +1031,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const lineageText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
       const snap = await session.fetchSnapshot<SnapshotPayload>()
       const dealBoardUnknownCount = snap.payload?.dealBoard?.unknowns?.length ?? 0
-      const lineageShowsDealBoardUnknown = dealBoardUnknownCount === 0 || lineageText.includes('商机行解析异常') || lineageText.includes('expectedClose') || lineageText.includes('预计签约日')
+      const lineageShowsDealBoardUnknown = dealBoardUnknownCount > 0 && (lineageText.includes('商机行解析异常') || lineageText.includes('expectedClose') || lineageText.includes('预计签约日'))
       await session.click('[data-testid="config-hub-tab-advanced"]')
       await session.waitForSelector('[data-testid="deals-config-bay"]')
       await session.fillInput('[data-testid="ai-concierge-input"]', '帮我用 sk-live-secret-1234567890abcdef 连接 CRM')
@@ -1216,9 +1241,16 @@ async function runSingleScenario(options: {
       } catch { /* ignore */ }
     }
     const runtimeIssues = session?.runtimeGuard.list().length ?? 0
-    if (session) await session.close()
-    if (server) await server.stop()
-    try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch { /* ignore */ }
+    try {
+      if (session) await session.close()
+    } catch (closeErr) {
+      if (runError === undefined) runError = closeErr instanceof Error ? closeErr.message : String(closeErr)
+    } finally {
+      if (server) {
+        try { await server.stop() } catch { /* ignore */ }
+      }
+      try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch { /* ignore */ }
+    }
 
     const receipt = recorder.finalize({
       status: runError === undefined && runtimeIssues === 0 ? 'passed' : 'failed',

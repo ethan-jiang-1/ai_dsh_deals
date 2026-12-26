@@ -1,0 +1,3 @@
+- insert:
+    - id: deals-session-replay-probe
+      name: '@local/deals-session-replay-probe'

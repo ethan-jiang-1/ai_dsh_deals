@@ -57,6 +57,14 @@ export interface BaselineReportMeta {
   readonly model: string | null
   readonly trialsPerScenario: number
   readonly timeoutMs: number
+  readonly triggerDigest?: string
+}
+
+export interface LatencySpreadSummary {
+  readonly minMs: number
+  readonly medianMs: number
+  readonly maxMs: number
+  readonly iqrMs: number
 }
 
 export interface BaselineReport {
@@ -72,6 +80,10 @@ export interface BaselineReport {
     readonly inputRequiredCount: number
     readonly timeoutCount: number
     readonly errorCount: number
+    readonly ittPassRate: number
+    readonly perProtocolRuns: number
+    readonly perProtocolPassRate: number
+    readonly latencySpread: LatencySpreadSummary
   }
   readonly scenarios: readonly ScenarioAggregate[]
   readonly runs: readonly LiveRunTrialRecord[]
@@ -117,7 +129,7 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
 
   const trials = values.has('--trials')
     ? parsePositiveInt(values.get('--trials')!, '--trials', 2)
-    : 2
+    : 3
   const timeoutMs = values.has('--timeout-ms')
     ? parsePositiveInt(values.get('--timeout-ms')!, '--timeout-ms', 1000)
     : 120_000
@@ -321,6 +333,21 @@ export function aggregateBaselineReport(
     })
   }
 
+  const durations = sanitizedRuns.map((r) => r.durationMs).filter((d) => Number.isFinite(d) && d >= 0).sort((a, b) => a - b)
+  const pickDur = (p: number) => durations.length === 0 ? 0 : durations[Math.min(durations.length - 1, Math.floor((durations.length - 1) * p))]
+  const medianMs = durations.length === 0
+    ? 0
+    : (durations.length % 2 === 1 ? durations[(durations.length - 1) / 2] : (durations[durations.length / 2 - 1] + durations[durations.length / 2]) / 2)
+  const latencySpread: LatencySpreadSummary = {
+    minMs: durations.length === 0 ? 0 : durations[0],
+    medianMs: Number(medianMs.toFixed(1)),
+    maxMs: durations.length === 0 ? 0 : durations[durations.length - 1],
+    iqrMs: Number(Math.max(0, pickDur(0.75) - pickDur(0.25)).toFixed(1)),
+  }
+  const perProtocolList = sanitizedRuns.filter((r) => r.stopReason === 'idle' && r.error === null)
+  const perProtocolPassed = perProtocolList.filter((r) => r.ok).length
+  const overallPassRate = totalRuns === 0 ? 0 : Number((passedRuns / totalRuns).toFixed(4))
+
   return {
     schema: 1,
     meta: {
@@ -332,12 +359,16 @@ export function aggregateBaselineReport(
       scenarioCount: scenarios.length,
       totalRuns,
       passedRuns,
-      overallPassRate: totalRuns === 0 ? 0 : Number((passedRuns / totalRuns).toFixed(4)),
+      overallPassRate,
       passAllKScenarios,
       passAllKRate: scenarios.length === 0 ? 0 : Number((passAllKScenarios / scenarios.length).toFixed(4)),
       inputRequiredCount,
       timeoutCount,
       errorCount,
+      ittPassRate: overallPassRate,
+      perProtocolRuns: perProtocolList.length,
+      perProtocolPassRate: perProtocolList.length === 0 ? 0 : Number((perProtocolPassed / perProtocolList.length).toFixed(4)),
+      latencySpread,
     },
     scenarios,
     runs: sanitizedRuns,

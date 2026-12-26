@@ -26,7 +26,7 @@ Use the current repo's package manager (`pnpm`) and scripts. Tests live next to 
 
 Do not turn a missing test into a screenshot with a confident caption. First name a reading protocol: the assertion object, input/state, the command or file a later reviewer can inspect, and the limitation. If no durable owner exists, say so and ask whether to add one.
 
-For this repo's browser GUI, the current environment has no browser control. Do not search for authentication tokens, install a separate browser, or emulate React/DOM to manufacture a visual check. Report rendered behavior as unverified when it could not be observed.
+For this repo's browser GUI, real headless Chrome probes exist and are wired into `pnpm check:runtime` (`probe:page`, `probe:page:states`, `probe:v2`, `probe:ledger-refresh`, plus `e2e:run`). Those probes verify page loading, DOM state, API status, and zero console/runtime errors — they do NOT prove visual aesthetics, layout polish, or human usability. Never claim human visual acceptance from a headless probe alone; report visual/usability inspection as unverified when no human inspected the live page.
 
 ## Machine checks vs. semantics
 

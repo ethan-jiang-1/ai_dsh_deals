@@ -371,7 +371,7 @@
             "labelEn": "Rebate lock requires verified excerpt",
             "severity": "blocker",
             "lockLevel": "invariant",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "rebateLockEvidenceFound",
               "evidencePath": "evidenceRefs",
@@ -539,7 +539,7 @@
             "labelEn": "Scope exclusion claim requires verified excerpt",
             "severity": "warn",
             "lockLevel": "policy",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "scopeExclusionsDocumented",
               "evidencePath": "evidenceRefs",

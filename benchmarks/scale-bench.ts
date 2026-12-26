@@ -2,15 +2,18 @@
 /**
  * Track B large-scale wall-clock benchmark harness (`pnpm bench`).
  *
- * Synthesizes an enterprise-scale workspace under os.tmpdir() and reports
- * timings, payload sizes, throughput, and heap/RSS delta.
+ * Follows `explain-the-number` discipline:
+ * - Warmup + N independent iterations (`--runs <N>`, default 5) with min/median/p95/IQR/spread
+ * - Machine load check (`os.loadavg()` / `os.availableParallelism()`) with explicit `INCONCLUSIVE` verdict on noisy hosts
+ * - Verified work & error counts on every measured stage (no discarded return values)
+ * - Per-phase limiter breakdown identifying the dominant cost driver
  *
  *   pnpm bench
- *   pnpm bench -- --json
+ *   pnpm bench -- --json --runs 5
  *   pnpm bench -- --assert-budget
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism, loadavg, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
@@ -23,8 +26,53 @@ import { buildXlsx, inlineRow, worksheetXml } from '../tests/helpers/xlsx.ts'
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const CLIENT_BUNDLE = join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'lib', 'client', 'index.js')
-const jsonMode = process.argv.includes('--json')
-const assertBudget = process.argv.includes('--assert-budget')
+const argv = process.argv.slice(2)
+const jsonMode = argv.includes('--json')
+const assertBudget = argv.includes('--assert-budget')
+const allowNoisy = argv.includes('--allow-noisy')
+
+function parseIntArg(args: readonly string[], flag: string, fallback: number): number {
+  const idx = args.indexOf(flag)
+  if (idx === -1) return fallback
+  const raw = args[idx + 1] ?? ''
+  if (!/^\d+$/.test(raw) || Number(raw) < 1) {
+    throw new Error(`${flag} must be a positive integer (got "${raw}")`)
+  }
+  return Number(raw)
+}
+
+interface MetricDistribution {
+  readonly runs: number
+  readonly minMs: number
+  readonly medianMs: number
+  readonly p95Ms: number
+  readonly iqrMs: number
+  readonly spreadRatio: number
+}
+
+function summarizeDistribution(samples: readonly number[]): MetricDistribution {
+  const sorted = [...samples].sort((a, b) => a - b)
+  const n = sorted.length
+  const pick = (p: number): number => {
+    const idx = Math.min(n - 1, Math.max(0, Math.floor((n - 1) * p)))
+    return sorted[idx] ?? 0
+  }
+  const median = n % 2 === 1
+    ? sorted[(n - 1) / 2]
+    : (sorted[n / 2 - 1] + sorted[n / 2]) / 2
+  const q1 = pick(0.25)
+  const q3 = pick(0.75)
+  const iqr = Math.max(0, q3 - q1)
+  const spreadRatio = median > 0 ? iqr / median : 0
+  return {
+    runs: n,
+    minMs: Number(sorted[0].toFixed(2)),
+    medianMs: Number(median.toFixed(2)),
+    p95Ms: Number(pick(0.95).toFixed(2)),
+    iqrMs: Number(iqr.toFixed(2)),
+    spreadRatio: Number(spreadRatio.toFixed(4)),
+  }
+}
 
 function makeOppCsv(rows: number): string {
   const lines = ['商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注']
@@ -113,7 +161,21 @@ const ARCHETYPE_SAMPLES: DealAnalyzeInput[] = [
   },
 ]
 
+const BUDGET_THRESHOLDS_MS = Object.freeze({
+  csvMs: 1000,
+  xlsxMs: 2000,
+  snapshotMs: 5000,
+  clientVmLoadMs: 1000,
+})
+const NOISY_LOAD_RATIO_THRESHOLD = 1.5
+const NOISY_SPREAD_RATIO_THRESHOLD = 0.6
+
 async function main() {
+  const runs = parseIntArg(argv, '--runs', 5)
+  const oppRowsTarget = parseIntArg(argv, '--rows', 2000)
+  const quoteRowsTarget = Math.max(10, Math.floor(oppRowsTarget / 2))
+  const xlsxRowsTarget = Math.max(10, Math.floor(oppRowsTarget / 4))
+  const l1DocsTarget = Math.max(5, Math.min(200, Math.floor(oppRowsTarget / 10)))
   const scratch = mkdtempSync(join(tmpdir(), 'deals-scale-bench-'))
   const dataDir = join(scratch, '生意管家')
   try {
@@ -121,9 +183,9 @@ async function main() {
     mkdirSync(join(dataDir, '报价'), { recursive: true })
     mkdirSync(join(dataDir, '原始资料', 'L1'), { recursive: true })
 
-    const oppCsv = makeOppCsv(2000)
-    const quoteCsv = makeQuoteCsv(1000)
-    const xlsxBuf = makeXlsxBuffer(500)
+    const oppCsv = makeOppCsv(oppRowsTarget)
+    const quoteCsv = makeQuoteCsv(quoteRowsTarget)
+    const xlsxBuf = makeXlsxBuffer(xlsxRowsTarget)
 
     writeFileSync(join(dataDir, '销售', '目标.csv'), '季度,目标金额\n2026Q4,100000000\n')
     writeFileSync(join(dataDir, '销售', '商机表.csv'), oppCsv)
@@ -131,57 +193,189 @@ async function main() {
     writeFileSync(join(dataDir, '销售', '回款计划.csv'), '合同ID,应回款日,应回款金额,已回款金额\nCT-1,2026-12-01,200000,50000\n')
     writeFileSync(join(dataDir, '报价', '报价单.csv'), quoteCsv)
     writeFileSync(join(dataDir, '报价', '历史项目.csv'), '项目ID,项目类型,人天数,人天单价,工期天,实际毛利率\nHIS-1,软件,22,2000,50,35%\n')
-    for (let i = 1; i <= 200; i += 1) {
+    for (let i = 1; i <= l1DocsTarget; i += 1) {
       writeFileSync(
         join(dataDir, '原始资料', 'L1', `2026-12-10-OPP-${i}-note.md`),
         `---\noppId: OPP-${i}\ndate: 2026-12-10\nkind: 纪要\n---\n\n预算确认中，待签约。\n`,
       )
     }
 
-    const memBefore = process.memoryUsage()
-
-    const tCsv0 = performance.now()
-    const parsedCsv = parseCsv(oppCsv)
-    const csvMs = performance.now() - tCsv0
-
-    const tXlsx0 = performance.now()
-    const parsedXlsx = readXlsxTable(xlsxBuf, { sheetName: '商机表' })
-    const xlsxMs = performance.now() - tXlsx0
-
-    const tSnap0 = performance.now()
-    const snapshot = await buildHomeSnapshot(dataDir, { asOf: '2026-12-17' })
-    const snapMs = performance.now() - tSnap0
-    const snapKb = Buffer.byteLength(JSON.stringify(snapshot, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)), 'utf8') / 1024
-
-    const tEcon0 = performance.now()
-    const iterations = 100
-    for (let i = 0; i < iterations; i += 1) {
-      for (const sample of ARCHETYPE_SAMPLES) evaluateDealEconomics(sample)
-    }
-    const econMs = performance.now() - tEcon0
-    const totalEvals = iterations * ARCHETYPE_SAMPLES.length
-    const econOpsPerSec = Math.round((totalEvals / Math.max(0.001, econMs)) * 1000)
-
     const bundleSource = readFileSync(CLIENT_BUNDLE, 'utf8')
     const bundleBytes = Buffer.byteLength(bundleSource, 'utf8')
-    const tVm0 = performance.now()
-    const windowObj: any = { __ModuleLoader__: { load() {} } }
-    vm.runInNewContext(bundleSource, { window: windowObj, fetch: async () => new Response('{}'), AbortController, console })
-    const vmLoadMs = performance.now() - tVm0
+    const cores = availableParallelism()
+    const [load1, load5, load15] = loadavg()
+    const loadRatio = Number((load1 / Math.max(1, cores)).toFixed(3))
+
+    const runClientVm = (): { readonly ms: number; readonly loadCalls: number } => {
+      let loadCalls = 0
+      const windowObj: { readonly __ModuleLoader__: { readonly load: () => void } } = {
+        __ModuleLoader__: {
+          load() {
+            loadCalls += 1
+          },
+        },
+      }
+      const t0 = performance.now()
+      vm.runInNewContext(bundleSource, { window: windowObj, fetch: async () => new Response('{}'), AbortController, console })
+      return { ms: performance.now() - t0, loadCalls }
+    }
+
+    // 1 warmup iteration (excluded from recorded statistics)
+    parseCsv(oppCsv)
+    readXlsxTable(xlsxBuf, { sheetName: '商机表' })
+    await buildHomeSnapshot(dataDir, { asOf: '2026-12-17' })
+    for (const sample of ARCHETYPE_SAMPLES) evaluateDealEconomics(sample)
+    runClientVm()
+
+    const memBefore = process.memoryUsage()
+    const csvSamples: number[] = []
+    const xlsxSamples: number[] = []
+    const snapSamples: number[] = []
+    const jsonSerSamples: number[] = []
+    const econSamples: number[] = []
+    const vmSamples: number[] = []
+
+    let errorCount = 0
+    let csvRows = 0
+    let xlsxRows = 0
+    let snapshotDeals = 0
+    let snapshotKb = 0
+    let economicsVerified = 0
+    let clientLoadCalls = 0
+    const iterationsPerRun = 100
+    const totalEvalsPerRun = iterationsPerRun * ARCHETYPE_SAMPLES.length
+
+    for (let runIdx = 0; runIdx < runs; runIdx += 1) {
+      const tCsv0 = performance.now()
+      const parsedCsv = parseCsv(oppCsv)
+      csvSamples.push(performance.now() - tCsv0)
+      csvRows = parsedCsv.records.length
+      if (csvRows !== oppRowsTarget) errorCount += 1
+
+      const tXlsx0 = performance.now()
+      const parsedXlsx = readXlsxTable(xlsxBuf, { sheetName: '商机表' })
+      xlsxSamples.push(performance.now() - tXlsx0)
+      xlsxRows = parsedXlsx.records.length
+      if (xlsxRows !== xlsxRowsTarget) errorCount += 1
+
+      const tSnap0 = performance.now()
+      const snapshot = await buildHomeSnapshot(dataDir, { asOf: '2026-12-17' })
+      snapSamples.push(performance.now() - tSnap0)
+      snapshotDeals = snapshot.dealBoard?.deals.length ?? 0
+      if (!snapshot.overview || snapshotDeals === 0) errorCount += 1
+
+      const tSer0 = performance.now()
+      const serialized = JSON.stringify(snapshot, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
+      jsonSerSamples.push(performance.now() - tSer0)
+      snapshotKb = Buffer.byteLength(serialized, 'utf8') / 1024
+
+      const tEcon0 = performance.now()
+      let verifiedThisRun = 0
+      for (let i = 0; i < iterationsPerRun; i += 1) {
+        for (const sample of ARCHETYPE_SAMPLES) {
+          const ev = evaluateDealEconomics(sample)
+          if (typeof ev.verdict === 'string' && ev.verdict.length > 0 && typeof ev.netProfitCents === 'bigint') {
+            verifiedThisRun += 1
+          } else {
+            errorCount += 1
+          }
+        }
+      }
+      econSamples.push(performance.now() - tEcon0)
+      economicsVerified = verifiedThisRun
+
+      const vmRun = runClientVm()
+      vmSamples.push(vmRun.ms)
+      clientLoadCalls = vmRun.loadCalls
+      if (vmRun.loadCalls < 1) errorCount += 1
+    }
 
     const memAfter = process.memoryUsage()
+    const metrics = {
+      parseCsv: summarizeDistribution(csvSamples),
+      readXlsxTable: summarizeDistribution(xlsxSamples),
+      buildHomeSnapshot: summarizeDistribution(snapSamples),
+      jsonSerialize: summarizeDistribution(jsonSerSamples),
+      evaluateDealEconomics: summarizeDistribution(econSamples),
+      clientVmLoad: summarizeDistribution(vmSamples),
+    }
+
+    const phaseShares = Object.entries(metrics).map(([phase, dist]) => ({ phase, medianMs: dist.medianMs }))
+    const totalMedianMs = phaseShares.reduce((acc, item) => acc + item.medianMs, 0)
+    phaseShares.sort((a, b) => b.medianMs - a.medianMs)
+    const dominant = phaseShares[0]
+    const econOpsPerSec = Math.round((totalEvalsPerRun / Math.max(0.001, metrics.evaluateDealEconomics.medianMs)) * 1000)
+
+    const budgetFailures: string[] = []
+    if (errorCount > 0) budgetFailures.push(`errorCount=${errorCount} (expected 0)`)
+    if (metrics.buildHomeSnapshot.medianMs > BUDGET_THRESHOLDS_MS.snapshotMs) {
+      budgetFailures.push(`buildHomeSnapshot median ${metrics.buildHomeSnapshot.medianMs}ms > ${BUDGET_THRESHOLDS_MS.snapshotMs}ms`)
+    }
+    if (metrics.parseCsv.medianMs > BUDGET_THRESHOLDS_MS.csvMs) {
+      budgetFailures.push(`parseCsv median ${metrics.parseCsv.medianMs}ms > ${BUDGET_THRESHOLDS_MS.csvMs}ms`)
+    }
+    if (metrics.readXlsxTable.medianMs > BUDGET_THRESHOLDS_MS.xlsxMs) {
+      budgetFailures.push(`readXlsxTable median ${metrics.readXlsxTable.medianMs}ms > ${BUDGET_THRESHOLDS_MS.xlsxMs}ms`)
+    }
+    if (metrics.clientVmLoad.medianMs > BUDGET_THRESHOLDS_MS.clientVmLoadMs) {
+      budgetFailures.push(`clientVmLoad median ${metrics.clientVmLoad.medianMs}ms > ${BUDGET_THRESHOLDS_MS.clientVmLoadMs}ms`)
+    }
+
+    const maxSpreadRatio = Math.max(...Object.values(metrics).map((m) => m.spreadRatio))
+    const noisyReasons: string[] = []
+    if (runs < 3) noisyReasons.push(`runs=${runs} (< 3; single/low-count ballpark)`)
+    if (loadRatio > NOISY_LOAD_RATIO_THRESHOLD) noisyReasons.push(`host load1/cores=${loadRatio} > ${NOISY_LOAD_RATIO_THRESHOLD}`)
+    if (maxSpreadRatio > NOISY_SPREAD_RATIO_THRESHOLD) noisyReasons.push(`max IQR/median spread=${maxSpreadRatio} > ${NOISY_SPREAD_RATIO_THRESHOLD}`)
+
+    const verdict: 'PASS' | 'FAIL' | 'INCONCLUSIVE' = (errorCount > 0 || budgetFailures.length > 0)
+      ? 'FAIL'
+      : (noisyReasons.length > 0 && !allowNoisy)
+        ? 'INCONCLUSIVE'
+        : 'PASS'
+
     const report = {
-      csvRows: parsedCsv.records.length,
-      csvMs: Number(csvMs.toFixed(2)),
-      xlsxRows: parsedXlsx.records.length,
-      xlsxMs: Number(xlsxMs.toFixed(2)),
-      snapshotMs: Number(snapMs.toFixed(2)),
-      snapshotKb: Number(snapKb.toFixed(1)),
-      economicsEvals: totalEvals,
-      economicsMs: Number(econMs.toFixed(2)),
+      schema: 2,
+      runs,
+      warmupRuns: 1,
+      verdict,
+      inconclusiveReasons: noisyReasons,
+      budgetFailures,
+      errorCount,
+      machineLoad: {
+        cores,
+        load1: Number(load1.toFixed(2)),
+        load5: Number(load5.toFixed(2)),
+        load15: Number(load15.toFixed(2)),
+        loadRatio,
+      },
+      limiter: {
+        dominantPhase: dominant.phase,
+        dominantSharePct: totalMedianMs > 0 ? Number(((dominant.medianMs / totalMedianMs) * 100).toFixed(1)) : 0,
+        breakdown: phaseShares,
+      },
+      verifiedWork: {
+        csvRows,
+        xlsxRows,
+        snapshotDeals,
+        snapshotKb: Number(snapshotKb.toFixed(1)),
+        economicsVerified,
+        economicsOpsPerSec: econOpsPerSec,
+        clientBundleBytes: bundleBytes,
+        clientLoadCalls,
+      },
+      metrics,
+      // Backward-compatible flat median fields
+      csvRows,
+      csvMs: metrics.parseCsv.medianMs,
+      xlsxRows,
+      xlsxMs: metrics.readXlsxTable.medianMs,
+      snapshotMs: metrics.buildHomeSnapshot.medianMs,
+      snapshotKb: Number(snapshotKb.toFixed(1)),
+      economicsEvals: totalEvalsPerRun,
+      economicsMs: metrics.evaluateDealEconomics.medianMs,
       economicsOpsPerSec: econOpsPerSec,
       clientBundleBytes: bundleBytes,
-      clientVmLoadMs: Number(vmLoadMs.toFixed(2)),
+      clientVmLoadMs: metrics.clientVmLoad.medianMs,
       rssMb: Number((memAfter.rss / (1024 * 1024)).toFixed(1)),
       heapDeltaMb: Number(((memAfter.heapUsed - memBefore.heapUsed) / (1024 * 1024)).toFixed(1)),
     }
@@ -189,25 +383,24 @@ async function main() {
     if (jsonMode) {
       console.log(JSON.stringify(report, null, 2))
     } else {
-      console.log('=== deals-butler Track B scale benchmark ===')
-      console.log(`parseCsv (${report.csvRows} rows):          ${report.csvMs} ms`)
-      console.log(`readXlsxTable (${report.xlsxRows} rows):     ${report.xlsxMs} ms`)
-      console.log(`buildHomeSnapshot (2k/1k/200): ${report.snapshotMs} ms (${report.snapshotKb} KB JSON)`)
-      console.log(`evaluateDealEconomics (${report.economicsEvals}x):  ${report.economicsMs} ms (${report.economicsOpsPerSec} ops/s)`)
-      console.log(`client bundle VM load:         ${report.clientVmLoadMs} ms (${(report.clientBundleBytes / 1024).toFixed(1)} KB)`)
-      console.log(`memory:                        RSS ${report.rssMb} MB, heap delta ${report.heapDeltaMb} MB`)
+      console.log(`=== deals-butler Track B scale benchmark (runs=${runs}, warmup=1, verdict=${verdict}) ===`)
+      console.log(`host load:                     load1=${report.machineLoad.load1} / ${cores} cores (ratio=${loadRatio})`)
+      console.log(`parseCsv (${csvRows} rows):          median ${metrics.parseCsv.medianMs} ms (IQR ${metrics.parseCsv.iqrMs} ms)`)
+      console.log(`readXlsxTable (${xlsxRows} rows):     median ${metrics.readXlsxTable.medianMs} ms (IQR ${metrics.readXlsxTable.iqrMs} ms)`)
+      console.log(`buildHomeSnapshot (2k/1k/200): median ${metrics.buildHomeSnapshot.medianMs} ms (IQR ${metrics.buildHomeSnapshot.iqrMs} ms, ${report.snapshotKb} KB JSON, ${snapshotDeals} deals)`)
+      console.log(`evaluateDealEconomics (${totalEvalsPerRun}x):  median ${metrics.evaluateDealEconomics.medianMs} ms (${econOpsPerSec} ops/s, verified=${economicsVerified})`)
+      console.log(`client bundle VM load:         median ${metrics.clientVmLoad.medianMs} ms (${(bundleBytes / 1024).toFixed(1)} KB, loadCalls=${clientLoadCalls})`)
+      console.log(`dominant limiter:              ${report.limiter.dominantPhase} (${report.limiter.dominantSharePct}% of total median)`)
+      console.log(`errors:                        ${errorCount} | RSS ${report.rssMb} MB, heap delta ${report.heapDeltaMb} MB`)
+      if (noisyReasons.length > 0) console.log(`noise notes:                   ${noisyReasons.join('; ')}`)
     }
 
-    if (assertBudget) {
-      const failures: string[] = []
-      if (report.snapshotMs > 5000) failures.push(`buildHomeSnapshot ${report.snapshotMs}ms > 5000ms`)
-      if (report.csvMs > 1000) failures.push(`parseCsv ${report.csvMs}ms > 1000ms`)
-      if (report.xlsxMs > 2000) failures.push(`readXlsxTable ${report.xlsxMs}ms > 2000ms`)
-      if (report.clientVmLoadMs > 1000) failures.push(`clientVmLoadMs ${report.clientVmLoadMs}ms > 1000ms`)
-      if (failures.length > 0) {
-        for (const f of failures) console.error(`bench budget exceeded: ${f}`)
-        process.exitCode = 1
+    if (assertBudget && (verdict !== 'PASS' || errorCount > 0)) {
+      for (const f of budgetFailures) console.error(`bench budget exceeded: ${f}`)
+      if (verdict === 'INCONCLUSIVE') {
+        console.error(`bench inconclusive under --assert-budget: ${noisyReasons.join('; ')}`)
       }
+      process.exitCode = 1
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

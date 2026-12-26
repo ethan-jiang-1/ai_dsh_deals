@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { computeBehaviorEvalTriggerDigest, verifyBehaviorEvalEvidence } from '../../checks/rules/behavior-eval-evidence.ts'
+import { SCENARIO_IDS } from '../../probes/behavior-eval/organic-scenarios.ts'
 
 function withRoot(fn: (root: string) => void) {
   const root = mkdtempSync(join(tmpdir(), 'deals-behavior-eval-evidence-'))
@@ -14,12 +15,12 @@ function withRoot(fn: (root: string) => void) {
   }
 }
 
-function writeReport(root: string): void {
+function writeReport(root: string, digest?: string): void {
   writeFileSync(join(root, 'report.json'), JSON.stringify({
-    meta: { trialsPerScenario: 3 },
+    meta: { trialsPerScenario: 3, ...(digest !== undefined ? { triggerDigest: digest } : {}) },
     summary: {
-      scenarioCount: 8,
-      passAllKScenarios: 8,
+      scenarioCount: SCENARIO_IDS.length,
+      passAllKScenarios: SCENARIO_IDS.length,
       timeoutCount: 0,
       errorCount: 0,
       inputRequiredCount: 0,
@@ -45,9 +46,16 @@ test('behavior-eval evidence gate requires a record and a current trigger digest
     assert.ok(verifyBehaviorEvalEvidence(root).problems.some((p) => p.includes('behavior-eval-current.json')))
     mkdirSync(join(root, 'packages/dsh-deals-butler/presets'), { recursive: true })
     writeFileSync(join(root, 'packages/dsh-deals-butler/presets/deals.patch.yml'), 'prefix: a\n')
-    writeReport(root)
-    writeRecord(root, computeBehaviorEvalTriggerDigest(root))
+    const digest = computeBehaviorEvalTriggerDigest(root)
+    writeReport(root, digest)
+    writeRecord(root, digest)
     assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
+    // Report with missing or stale meta.triggerDigest must fail closed
+    writeReport(root)
+    assert.ok(verifyBehaviorEvalEvidence(root).problems.some((p) => p.includes('meta.triggerDigest')))
+    writeReport(root, 'stale-digest-0000')
+    assert.ok(verifyBehaviorEvalEvidence(root).problems.some((p) => p.includes('meta.triggerDigest')))
+    writeReport(root, digest)
     writeFileSync(join(root, 'packages/dsh-deals-butler/presets/deals.patch.yml'), 'prefix: b\n')
     assert.ok(verifyBehaviorEvalEvidence(root).problems.some((p) => p.includes('triggerDigest')))
   })
@@ -57,12 +65,13 @@ test('behavior-eval evidence gate rejects partial pass^k and n<3 evidence', () =
   withRoot((root) => {
     mkdirSync(join(root, 'packages/dsh-deals-butler/presets'), { recursive: true })
     writeFileSync(join(root, 'packages/dsh-deals-butler/presets/deals.patch.yml'), 'prefix: a\n')
-    writeReport(root)
+    const digest = computeBehaviorEvalTriggerDigest(root)
+    writeReport(root, digest)
     writeFileSync(join(root, 'report.json'), JSON.stringify({
-      meta: { trialsPerScenario: 2 },
-      summary: { scenarioCount: 8, passAllKScenarios: 7, timeoutCount: 0, errorCount: 0, inputRequiredCount: 0 },
+      meta: { trialsPerScenario: 2, triggerDigest: digest },
+      summary: { scenarioCount: SCENARIO_IDS.length, passAllKScenarios: SCENARIO_IDS.length - 1, timeoutCount: 0, errorCount: 0, inputRequiredCount: 0 },
     }))
-    writeRecord(root, computeBehaviorEvalTriggerDigest(root))
+    writeRecord(root, digest)
     const problems = verifyBehaviorEvalEvidence(root).problems
     assert.ok(problems.some((p) => p.includes('pass^k')))
     assert.ok(problems.some((p) => p.includes('trialsPerScenario')))

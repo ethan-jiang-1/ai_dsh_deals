@@ -867,6 +867,10 @@ export async function loadArchetypeBlueprints(
           pushSlugWarning(`${relLabel} 顶层必须是 JSON 对象，已跳过`)
           continue
         }
+        if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) {
+          pushSlugWarning(`${relLabel} 的 schemaVersion 不受支持（仅支持 1），已跳过`)
+          continue
+        }
         if (parsed.archetypeId !== undefined && parsed.archetypeId !== archId) {
           pushSlugWarning(`${relLabel} 的 archetypeId 与目录 ${slug} 不一致，已跳过`)
           continue

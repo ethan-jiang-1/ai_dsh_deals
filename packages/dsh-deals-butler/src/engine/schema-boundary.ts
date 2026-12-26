@@ -1,95 +1,11 @@
 /**
- * Zero-dependency, browser-safe boundary parsing and branded domain types.
- *
- * Eliminates raw `any` / unvalidated primitives at engine, host, and client edges:
- * - Branded integer money (`Cents`) and basis-point (`Bps`) types
- * - Branded calendar-verified ISO date (`IsoDateString`)
+ * Zero-dependency, browser-safe boundary primitives shared across engine, host,
+ * client, and tools:
  * - Prototype-pollution-safe null-prototype dictionaries (`createNullProtoDict`)
- * - Secret-redacting error constructor reusing `detectPlaintextSecret` from `guard-policy.ts`
+ * - Secret-redacting error constructors reusing `detectPlaintextSecret` from `guard-policy.ts`
+ * - Nullable finite-number descending comparator (`compareNullableNumericDesc`)
  */
 import { detectPlaintextSecret } from './guard-policy.ts'
-
-declare const centsBrand: unique symbol
-declare const bpsBrand: unique symbol
-declare const isoDateBrand: unique symbol
-declare const confinedPathBrand: unique symbol
-declare const safeErrorTextBrand: unique symbol
-
-export type Cents = number & { readonly [centsBrand]: true }
-export type Bps = number & { readonly [bpsBrand]: true }
-export type IsoDateString = string & { readonly [isoDateBrand]: true }
-export type ConfinedPath = string & { readonly [confinedPathBrand]: true }
-export type SafeErrorText = string & { readonly [safeErrorTextBrand]: true }
-
-export interface IntBounds {
-  readonly min?: number
-  readonly max?: number
-}
-
-const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
-
-export function parseSafeInt(raw: unknown, label = 'value', bounds?: IntBounds): number {
-  if (typeof raw !== 'number' || !Number.isSafeInteger(raw)) {
-    throw new Error(`${label} 必须是安全整数`)
-  }
-  if (bounds?.min !== undefined && raw < bounds.min) {
-    throw new Error(`${label} 不能小于 ${bounds.min}`)
-  }
-  if (bounds?.max !== undefined && raw > bounds.max) {
-    throw new Error(`${label} 不能大于 ${bounds.max}`)
-  }
-  return raw === 0 ? 0 : raw
-}
-
-export function parseCents(raw: unknown, bounds?: IntBounds): Cents {
-  return parseSafeInt(raw, 'cents', bounds) as Cents
-}
-
-export function asCents(value: number): Cents {
-  return parseCents(value)
-}
-
-export function parseBps(raw: unknown, bounds?: IntBounds): Bps {
-  return parseSafeInt(raw, 'bps', bounds) as Bps
-}
-
-export function asBps(value: number): Bps {
-  return parseBps(value)
-}
-
-export function parseStrictEnum<T extends string>(
-  raw: unknown,
-  allowed: readonly T[],
-  label = 'value',
-): T {
-  if (typeof raw !== 'string' || !allowed.includes(raw as T)) {
-    throw new Error(`${label} 必须是允许的枚举值之一（${allowed.join(' | ')}）`)
-  }
-  return raw as T
-}
-
-export function parseIsoDateBoundary(raw: unknown, label = 'date'): IsoDateString {
-  if (typeof raw !== 'string') {
-    throw new Error(`${label} 必须是 YYYY-MM-DD 字符串`)
-  }
-  const match = ISO_DATE_ONLY_RE.exec(raw)
-  if (match === null) {
-    throw new Error(`${label} 必须是合法的 YYYY-MM-DD 日期`)
-  }
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  if (year < 1) {
-    throw new Error(`${label} 年份必须 >= 1`)
-  }
-  const dt = new Date(0)
-  dt.setUTCHours(0, 0, 0, 0)
-  dt.setUTCFullYear(year, month - 1, day)
-  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
-    throw new Error(`${label} 不是有效的日历日期`)
-  }
-  return raw as IsoDateString
-}
 
 export function createNullProtoDict<V = unknown>(): Record<string, V> {
   return Object.create(null) as Record<string, V>
@@ -112,7 +28,7 @@ export function setDictEntry<V>(dict: Record<string, V>, key: string, value: V):
   })
 }
 
-export function redactErrorText(message: string, rawValues?: readonly unknown[]): SafeErrorText {
+export function redactErrorText(message: string, rawValues?: readonly unknown[]): string {
   let out = String(message ?? '')
   // Pattern-redact full secret tokens first so shorter prefixes in rawValues never clip tails.
   if (detectPlaintextSecret(out)) {
@@ -131,7 +47,7 @@ export function redactErrorText(message: string, rawValues?: readonly unknown[])
   if (detectPlaintextSecret(out)) {
     out = '[REDACTED_SECRET]'
   }
-  return out as SafeErrorText
+  return out
 }
 
 export function createSafeError(message: string, rawValues?: readonly unknown[]): Error {

@@ -213,7 +213,7 @@
             "labelEn": "Scope lock requires verified excerpt",
             "severity": "blocker",
             "lockLevel": "invariant",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "scopeLockEvidenceFound",
               "evidencePath": "evidenceRefs",
@@ -235,6 +235,21 @@
                 "metric": "step.freeCustomDevExcluded",
                 "value": true
               }
+            }
+          },
+          {
+            "id": "fixed-sow-exit-free-dev-evidence",
+            "kind": "evidence-verified",
+            "labelZh": "书面排除免费二开须具备逐字核验原文",
+            "labelEn": "Free custom dev exclusion requires verified excerpt",
+            "severity": "warn",
+            "lockLevel": "policy",
+            "onFail": "retry",
+            "params": {
+              "flagKey": "freeCustomDevExcluded",
+              "evidencePath": "evidenceRefs",
+              "requireEvidenceWhenTrue": true,
+              "minVerifiedRatioBps": 10000
             }
           }
         ]
@@ -381,7 +396,7 @@
             "labelEn": "Milestone payment claim requires verified excerpt",
             "severity": "warn",
             "lockLevel": "policy",
-            "onFail": "downgrade-unverified",
+            "onFail": "retry",
             "params": {
               "flagKey": "milestonePaymentClear",
               "evidencePath": "evidenceRefs",

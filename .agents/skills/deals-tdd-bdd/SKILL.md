@@ -25,6 +25,8 @@ whenToUse: Any behavior change to engine, tools, host, client, presets, skills, 
 
 - 复跑红命令变绿，再跑所属门禁：`pnpm check`；涉及安装/skill/工具/preset 加 `pnpm probe:harness`；涉及页面加 `pnpm probe:page`。
 - 给失败类加一个类级守卫（见 [class-level-guards](../../../_backlog/methods/class-level-guards.md)）；真实边界缺陷在真实边界验证。
+- **两编辑标尺（Two-Edit Ruler）**：守卫必须测外部可见契约/行为，不把私有实现细节（局部正则、行号、私有函数名）钉进测试——合法重构不应迫使你同步改测试。
+- **反形式主义**：不做无收益改写；不把失败归咎环境自我合理化；每个改动必须能指明保护的契约或消除的失败类。
 - 页面/模型/业务验收没跑就写未验证，不拿组件测试或静态检查冒充。
 
 ## 4. 收口

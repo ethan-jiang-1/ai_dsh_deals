@@ -57,6 +57,10 @@ export async function runScan(rootDir: any, options: any = {}) {
       interactions: l1.interactions.length,
     },
     filesRead: [...context.sources.read, ...l1.sources.read],
-    filesSkipped: [...context.sources.skipped, ...l1.sources.skipped],
+    filesSkipped: [
+      ...context.sources.skipped,
+      ...l1.sources.skipped,
+      ...(hybrid.skipped ? [hybrid.skipped] : []),
+    ],
   }
 }
