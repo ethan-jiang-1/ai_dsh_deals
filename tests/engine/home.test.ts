@@ -123,3 +123,52 @@ test('BUG-380: snapshot.effectiveRules carries the 01-fixed-delivery Layer-1 thr
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('BUG-449: buildHomeSnapshot populates effectiveRules.quote from fixed-delivery archetype even when 报价单.csv is missing or empty', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-home-no-quotes-'))
+  try {
+    mkdirSync(join(dir, '销售'), { recursive: true })
+    writeFileSync(join(dir, '销售/商机表.csv'), [
+      '商机ID,商机名称,客户,金额,阶段,预计签约日,已见决策人,已见预算口',
+      'O-1,测试项目,客户甲,2000000,商务谈判,2026-12-28,是,是',
+    ].join('\n'))
+    const ovDir = join(dir, '定制叠加', 'archetypes', '01-fixed-delivery')
+    mkdirSync(ovDir, { recursive: true })
+    writeFileSync(join(ovDir, 'economics.override.json'), JSON.stringify({
+      archetypeId: 'fixed-delivery',
+      thresholds: { floorMarginBps: 1600, targetMarginBps: 2400 },
+    }))
+
+    // Missing 报价/报价单.csv
+    const missingSnap: any = await buildHomeSnapshot(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
+    const missingArch = missingSnap.archetypes.blueprints.find((b: any) => b.id === 'fixed-delivery')
+    assert.equal(missingArch.thresholds.floorMarginBps, 1600)
+    assert.equal(missingArch.thresholds.targetMarginBps, 2400)
+    assert.equal(missingSnap.effectiveRules.quote.floorMarginBps, 1600)
+    assert.equal(missingSnap.effectiveRules.quote.targetMarginBps, 2400)
+
+    // Empty (header-only) 报价/报价单.csv + non-threshold quote rule keys preserved
+    writeFileSync(join(dir, '规则.json'), JSON.stringify({
+      quote: { floorMarginBps: 1300, targetMarginBps: 1900, historyDeviationThresholdBps: 2100, minHistoricalSamples: 4 },
+    }))
+    mkdirSync(join(dir, '报价'), { recursive: true })
+    writeFileSync(
+      join(dir, '报价/报价单.csv'),
+      '报价ID,商机ID,项目,客户,项目类型,含税报价,增值税率,直接成本,实施人天,人天单价,质保年数,质保费率,平均垫资额,年化资金成本率,垫资天数,附加税费率,首付款比例,范围边界是否明确,计划工期天,报价日期\n',
+    )
+    const emptySnap: any = await buildHomeSnapshot(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
+    assert.equal(emptySnap.quotes.quotes.length, 0)
+    assert.equal(emptySnap.effectiveRules.quote.floorMarginBps, 1600)
+    assert.equal(emptySnap.effectiveRules.quote.targetMarginBps, 2400)
+    assert.equal(emptySnap.effectiveRules.quote.historyDeviationThresholdBps, 2100)
+    assert.equal(emptySnap.effectiveRules.quote.minHistoricalSamples, 4)
+
+    // Negative control: no Layer-1 override -> 规则.json values apply cleanly without quotes
+    rmSync(ovDir, { recursive: true, force: true })
+    const rulesOnlySnap: any = await buildHomeSnapshot(dir, { asOf: '2026-12-17', quarter: '2026Q4' })
+    assert.equal(rulesOnlySnap.effectiveRules.quote.floorMarginBps, 1300)
+    assert.equal(rulesOnlySnap.effectiveRules.quote.targetMarginBps, 1900)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

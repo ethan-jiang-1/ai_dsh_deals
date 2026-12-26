@@ -313,15 +313,34 @@ export async function buildHomeSnapshot(rootDir: any, options: any = {}) {
     asOf,
     localOpportunities: Array.isArray(health?.opportunities) ? health.opportunities : [],
   })
-  // BUG-380: snapshot.effectiveRules must reflect the Layer-1 fixed-delivery threshold overlay
-  // (runQuotes already computed the merged quoteRules; reuse it instead of the raw 规则.json rules).
-  const effectiveRules = structuredClone(loadedRules.rules)
-  const firstQuoted = Array.isArray(quotes?.quotes)
-    ? (quotes.quotes[0] as { quoteRules?: Record<string, unknown> } | undefined)
+  // BUG-380 / BUG-449: snapshot.effectiveRules.quote must reflect the authoritative loaded
+  // fixed-delivery archetype thresholds directly, even when 报价单.csv is missing or empty.
+  const baseRules = structuredClone(loadedRules.rules)
+  const fixedBp = Array.isArray(archetypes?.blueprints)
+    ? archetypes.blueprints.find((b) => b.id === 'fixed-delivery')
     : undefined
-  if (firstQuoted?.quoteRules && typeof firstQuoted.quoteRules === 'object' && effectiveRules?.quote) {
-    Object.assign(effectiveRules.quote as unknown as Record<string, unknown>, firstQuoted.quoteRules)
+  const quoteRuleOverrides: Partial<Record<
+    'floorMarginBps' | 'targetMarginBps' | 'maxStandardWarrantyYears' | 'minAdvanceRatioBps' | 'fundingDaysAlert',
+    number
+  >> = {}
+  if (fixedBp?.thresholds && baseRules?.quote) {
+    const quoteRuleKeys = [
+      'floorMarginBps',
+      'targetMarginBps',
+      'maxStandardWarrantyYears',
+      'minAdvanceRatioBps',
+      'fundingDaysAlert',
+    ] as const
+    for (const key of quoteRuleKeys) {
+      const value = fixedBp.thresholds[key]
+      if (typeof value === 'number' && Number.isSafeInteger(value)) {
+        quoteRuleOverrides[key] = value
+      }
+    }
   }
+  const effectiveRules = fixedBp?.thresholds && baseRules?.quote
+    ? { ...baseRules, quote: { ...baseRules.quote, ...quoteRuleOverrides } }
+    : baseRules
   const opportunitiesForLink: readonly { opportunityId?: string; name?: string; customer?: string }[] =
     Array.isArray(health?.opportunities) ? health.opportunities : []
   const quoteOpportunityLinks: Record<string, string | null> = {}

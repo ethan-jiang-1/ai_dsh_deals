@@ -10,7 +10,9 @@ import {
   resetArchetypeOverride,
   saveArchetypeOverride,
 } from '../../packages/dsh-deals-butler/src/engine/archetype-override-store.ts'
+import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
 import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -526,6 +528,214 @@ test('BUG-343: a hand-written enabled:false prior workflowOverride is revalidate
     }))
     const res = await saveArchetypeOverride(dataDir, { archetypeId: 'milestone-mfg', economics: { thresholds: { floorMarginBps: 1800 } } })
     assert.equal(res.ok, false)
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-442: saveArchetypeOverride persists Layer-0 default value over 规则.json, prunes only when matching effective pre-Layer-1 baseline, and preserves ordering checks against 规则.json', async () => {
+  const dataDir = makeTempDataDir()
+  const econPath = join(dataDir, '定制叠加', 'archetypes', '01-fixed-delivery', 'economics.override.json')
+  try {
+    // Seed 规则.json raising floorMarginBps from Layer-0 default 1200 to 1500, targetMarginBps from 1800 to 2200
+    writeFileSync(join(dataDir, '规则.json'), JSON.stringify({
+      quote: { floorMarginBps: 1500, targetMarginBps: 2200 },
+    }))
+
+    // Negative control: skipLayer1 without includeLegacyRules still returns pure Layer-0 defaults
+    const pureL0 = await loadArchetypeBlueprints(dataDir, { skipLayer1: true })
+    assert.equal(pureL0.blueprints.find((b) => b.id === 'fixed-delivery')!.thresholds.floorMarginBps, 1200)
+
+    // (a) Saving Layer-0 default 1200 while 规则.json has 1500 MUST persist 1200 in Layer 1
+    const saveDefault = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'fixed-delivery',
+      economics: { thresholds: { floorMarginBps: 1200 } },
+    })
+    assert.equal(saveDefault.ok, true, JSON.stringify(saveDefault))
+    assert.deepEqual(saveDefault.savedFiles, ['economics.override.json'])
+    assert.equal(existsSync(econPath), true, 'economics.override.json must be written when overriding 规则.json back to Layer-0 default')
+    const disk = JSON.parse(readFileSync(econPath, 'utf8')) as { thresholds?: Record<string, number> }
+    assert.equal(disk.thresholds?.floorMarginBps, 1200)
+
+    const loaded = await loadArchetypeBlueprints(dataDir)
+    const fixed = loaded.blueprints.find((b) => b.id === 'fixed-delivery')!
+    assert.equal(fixed.thresholds.floorMarginBps, 1200)
+    assert.equal(fixed.defaultThresholds.floorMarginBps, 1200, 'defaultThresholds stays pure Layer-0 built-in default')
+    const snap: any = await buildHomeSnapshot(dataDir, { asOf: '2026-12-18' })
+    assert.equal(snap.effectiveRules.quote.floorMarginBps, 1200)
+
+    // Undo path also must NOT prune 1200 back to 1500
+    const saveNext = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'fixed-delivery',
+      economics: { thresholds: { floorMarginBps: 1800 } },
+    })
+    assert.equal(saveNext.ok, true)
+    const undoRes = await resetArchetypeOverride(dataDir, { archetypeId: 'fixed-delivery', mode: 'undo' })
+    assert.equal(undoRes.ok, true, JSON.stringify(undoRes))
+    assert.equal((await loadArchetypeBlueprints(dataDir)).blueprints.find((b) => b.id === 'fixed-delivery')!.thresholds.floorMarginBps, 1200)
+
+    // (d) Ordering validation checks against 规则.json targetMarginBps (2200)
+    const badOrder = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'fixed-delivery',
+      economics: { thresholds: { floorMarginBps: 2300 } },
+    })
+    assert.equal(badOrder.ok, false, '2300 > 规则.json targetMarginBps 2200 must be rejected')
+    assert.equal(badOrder.code, 'VALIDATION_FAILED')
+
+    // (b) Saving 1500 (equal to 规则.json pre-Layer-1 baseline) prunes the override cleanly
+    const saveRulesVal = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'fixed-delivery',
+      economics: { thresholds: { floorMarginBps: 1500 } },
+    })
+    assert.equal(saveRulesVal.ok, true, JSON.stringify(saveRulesVal))
+    assert.equal(existsSync(econPath), false, 'key matching pre-Layer-1 规则.json baseline should be pruned')
+    assert.equal((await loadArchetypeBlueprints(dataDir)).blueprints.find((b) => b.id === 'fixed-delivery')!.thresholds.floorMarginBps, 1500)
+
+    // Adjacent variant: when 规则.json raises targetMarginBps to 2500, saving floorMarginBps=2300 alone succeeds
+    writeFileSync(join(dataDir, '规则.json'), JSON.stringify({
+      quote: { floorMarginBps: 1500, targetMarginBps: 2500 },
+    }))
+    const saveAboveL0Target = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'fixed-delivery',
+      economics: { thresholds: { floorMarginBps: 2300 } },
+    })
+    assert.equal(saveAboveL0Target.ok, true, JSON.stringify(saveAboveL0Target))
+    assert.equal((await loadArchetypeBlueprints(dataDir)).blueprints.find((b) => b.id === 'fixed-delivery')!.thresholds.floorMarginBps, 2300)
+
+    // (c) Negative control: without 规则.json, saving Layer-0 default 1200 prunes cleanly
+    rmSync(join(dataDir, '规则.json'), { force: true })
+    const savePureDefault = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'fixed-delivery',
+      economics: { thresholds: { floorMarginBps: 1200 } },
+    })
+    assert.equal(savePureDefault.ok, true, JSON.stringify(savePureDefault))
+    assert.equal(existsSync(econPath), false, 'key matching Layer-0 default with no 规则.json should be pruned')
+    assert.equal((await loadArchetypeBlueprints(dataDir)).blueprints.find((b) => b.id === 'fixed-delivery')!.thresholds.floorMarginBps, 1200)
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-442 R2 P1-1: Layer 2 companion overrides do not leak into Layer 1 prune or threshold-ordering baseline', async () => {
+  const dataDir = makeTempDataDir()
+  const econPath = join(dataDir, '定制叠加', 'archetypes', '01-fixed-delivery', 'economics.override.json')
+  try {
+    const registry = createArchetypeRegistry()
+    registry.register({
+      id: 'companion-test',
+      overrides: {
+        'fixed-delivery': {
+          thresholds: { floorMarginBps: 2000, targetMarginBps: 2600 },
+        },
+      },
+    })
+
+    // (a) 规则.json has 1500/2200 while Layer 2 has 2000/2600: saving floor=2300 MUST fail against 规则.json 2200 (not Layer 2's 2600)
+    writeFileSync(join(dataDir, '规则.json'), JSON.stringify({
+      quote: { floorMarginBps: 1500, targetMarginBps: 2200 },
+    }))
+    const badOrder = await saveArchetypeOverride(
+      dataDir,
+      { archetypeId: 'fixed-delivery', economics: { thresholds: { floorMarginBps: 2300 } } },
+      { registry },
+    )
+    assert.equal(badOrder.ok, false, 'ordering must validate against 规则.json targetMarginBps 2200, not Layer 2 targetMarginBps 2600')
+    assert.equal(badOrder.code, 'VALIDATION_FAILED')
+
+    // (b) No 规则.json + Layer 2 has 2000/2600:
+    // - saving floor=2000 alone rejects against Layer-0 target=1800 (not Layer 2's 2600)
+    // - saving 2000/2600 persists both (not pruned against Layer 2)
+    // - undo with Layer 2 preserves 2000/2600 (not pruned against Layer 2)
+    // - saving Layer-0 defaults 1200/1800 prunes cleanly
+    rmSync(join(dataDir, '规则.json'), { force: true })
+    const badFloorOnly = await saveArchetypeOverride(
+      dataDir,
+      { archetypeId: 'fixed-delivery', economics: { thresholds: { floorMarginBps: 2000 } } },
+      { registry },
+    )
+    assert.equal(badFloorOnly.ok, false, 'ordering with no 规则.json must check Layer-0 targetMarginBps 1800, not Layer 2 targetMarginBps 2600')
+    assert.equal(badFloorOnly.code, 'VALIDATION_FAILED')
+
+    const saveL2Val = await saveArchetypeOverride(
+      dataDir,
+      { archetypeId: 'fixed-delivery', economics: { thresholds: { floorMarginBps: 2000, targetMarginBps: 2600 } } },
+      { registry },
+    )
+    assert.equal(saveL2Val.ok, true, JSON.stringify(saveL2Val))
+    assert.deepEqual(saveL2Val.savedFiles, ['economics.override.json'])
+    assert.equal(existsSync(econPath), true, 'saving Layer 2 values must persist in Layer 1 rather than pruning against Layer 2')
+    assert.deepEqual(
+      (JSON.parse(readFileSync(econPath, 'utf8')) as { thresholds?: Record<string, number> }).thresholds,
+      { floorMarginBps: 2000, targetMarginBps: 2600 },
+    )
+
+    assert.equal((await saveArchetypeOverride(
+      dataDir,
+      { archetypeId: 'fixed-delivery', economics: { thresholds: { floorMarginBps: 1900, targetMarginBps: 2600 } } },
+      { registry },
+    )).ok, true)
+    const undoL2 = await resetArchetypeOverride(dataDir, { archetypeId: 'fixed-delivery', mode: 'undo' }, { registry })
+    assert.equal(undoL2.ok, true, JSON.stringify(undoL2))
+    assert.equal(existsSync(econPath), true, 'undo must not prune values against Layer 2')
+    assert.deepEqual(
+      (JSON.parse(readFileSync(econPath, 'utf8')) as { thresholds?: Record<string, number> }).thresholds,
+      { floorMarginBps: 2000, targetMarginBps: 2600 },
+    )
+
+    const saveL0Default = await saveArchetypeOverride(
+      dataDir,
+      { archetypeId: 'fixed-delivery', economics: { thresholds: { floorMarginBps: 1200, targetMarginBps: 1800 } } },
+      { registry },
+    )
+    assert.equal(saveL0Default.ok, true, JSON.stringify(saveL0Default))
+    assert.deepEqual(saveL0Default.savedFiles, [])
+    assert.equal(existsSync(econPath), false, 'saving Layer-0 defaults with no 规则.json must prune cleanly even when Layer 2 sets 2000/2600')
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-442 R2 P1-2: undo deletes pruned override files instead of leaving empty archetypeId stubs', async () => {
+  const dataDir = makeTempDataDir()
+  const econPath = join(dataDir, '定制叠加', 'archetypes', '01-fixed-delivery', 'economics.override.json')
+  try {
+    writeFileSync(join(dataDir, '规则.json'), JSON.stringify({
+      quote: { floorMarginBps: 1500, targetMarginBps: 1800 },
+    }))
+    assert.equal((await saveArchetypeOverride(dataDir, {
+      archetypeId: 'fixed-delivery',
+      economics: { thresholds: { floorMarginBps: 1200 } },
+    })).ok, true)
+    assert.equal((await saveArchetypeOverride(dataDir, {
+      archetypeId: 'fixed-delivery',
+      economics: { thresholds: { floorMarginBps: 1800 } },
+    })).ok, true)
+
+    // Now align 规则.json with the history snapshot value (1200) and Layer-0 target (1800);
+    // undo prunes the key and must delete the file cleanly.
+    writeFileSync(join(dataDir, '规则.json'), JSON.stringify({
+      quote: { floorMarginBps: 1200, targetMarginBps: 1800 },
+    }))
+    const undoRes = await resetArchetypeOverride(dataDir, { archetypeId: 'fixed-delivery', mode: 'undo' })
+    assert.equal(undoRes.ok, true, JSON.stringify(undoRes))
+    assert.equal(existsSync(econPath), false, 'undo must not leave an empty { archetypeId } stub file')
+
+    const loaded = await loadArchetypeBlueprints(dataDir)
+    assert.equal(loaded.overlayFileCount, 0)
+    const fixedLoaded = loaded.blueprints.find((b) => b.id === 'fixed-delivery')!
+    assert.equal(fixedLoaded.overlayFileCount, 0)
+    const proj = await buildArchetypeProjection(dataDir)
+    const fixedProj = proj.blueprints.find((b) => b.id === 'fixed-delivery')!
+    assert.equal(fixedProj.overrideHistory?.hasOverrides, false)
+    const hist = await getArchetypeOverrideHistory(dataDir)
+    assert.equal(hist['fixed-delivery']?.hasOverrides, false)
+    // Note: blueprint-loader.ts sets origin='company-config' whenever 规则.json contains any quote.* key
+    // (even matching Layer-0 defaults); removing 规则.json clears customized to false as well.
+    rmSync(join(dataDir, '规则.json'), { force: true })
+    assert.equal(
+      (await buildArchetypeProjection(dataDir)).blueprints.find((b) => b.id === 'fixed-delivery')!.customized,
+      false,
+    )
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
   }

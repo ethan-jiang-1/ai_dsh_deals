@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P2
 opened: 2026-12-26
 source: contract
@@ -7,7 +7,9 @@ source: contract
 
 # BUG-449：buildHomeSnapshot 在缺失或空 报价单.csv 时从 effectiveRules.quote 丢失 Layer-1 01-fixed-delivery 阈值叠加
 
-> 严重级别：P2｜发现：2026-12-26｜状态：排查中
+> 严重级别：P2｜发现：2026-12-26｜状态：已修
+
+去向：none — 消除绕道回抄样本的影子路径，直接读取已加载 `archetypes` 真源。
 
 ## 抓法
 
@@ -27,6 +29,16 @@ source: contract
 
 `packages/dsh-deals-butler/src/engine/home.ts:313-322` 仅从 `quotes.quotes[0]?.quoteRules` 拷贝叠加阈值，未直接读取同一 `Promise.all` 中已经加载好的 `archetypes.blueprints.find(b => b.id === 'fixed-delivery')?.thresholds`。
 
+## 根因
+
+同上（已证）。
+
+## 修法
+
+在 `home.ts` 改为直接从 `archetypes.blueprints.find(b => b.id === 'fixed-delivery')?.thresholds` 提取 5 项安全整数 `QuoteRules` 键并经不可变拷贝合并入 `effectiveRules.quote`，不再依赖报价单样本存在。
+
+授权：用户 2026-12-26 /goal 授权（Wave 1 W1-C）
+
 ## 预期合同
 
 无论 `报价单.csv` 是否存在，`snapshot.effectiveRules.quote` 应与 `snapshot.archetypes` 中的 `01-fixed-delivery` 有效阈值保持一致。
@@ -45,3 +57,34 @@ mistakeClass: v8-cross-module-seam-drift
 ## 修复判据
 
 1. 上述复现中 `effectiveRules.quote.floorMarginBps === 1600` 且 `targetMarginBps === 2400`。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W1-C/2026-12-26/Round 1（缺失/空表/坏行 CSV 及 Layer 1/2 叠加与下游隔离全通，0 P0/P1）
+
+- 变更：`home.ts` 直接从已加载 `archetypes` 真源回填 `effectiveRules.quote`。
+- 未验证边界：浏览器无报价表估算沙盒底线截图未跑。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/home.ts",
+    "tests/engine/home.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/engine/archetype-override-store.contract.test.ts tests/engine/session-matter.contract.test.ts tests/engine/home.test.ts",
+    "exit": 1,
+    "output": "BUG-449: 1200 !== 1600"
+  },
+  "green": {
+    "command": "node --test tests/engine/archetype-override-store.contract.test.ts tests/engine/session-matter.contract.test.ts tests/engine/home.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/home.test.ts"
+  },
+  "mistakeClass": "v8-cross-module-seam-drift",
+  "leverageLayer": "L1",
+  "premiseFalsified": "原前提假设可通过 quotes.quotes[0].quoteRules 回填首页 effectiveRules.quote，实测无报价行时丢失 Layer-1 01-fixed-delivery 阈值，已改为直接消费已加载 archetypes 真源。"
+}
+```

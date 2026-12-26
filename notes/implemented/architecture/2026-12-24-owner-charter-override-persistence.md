@@ -15,7 +15,7 @@ Status: implemented
 
 双层防护强制执行：
 - **鉴权与防 CSRF**：使用 DSH `WebRoute`（`auth: 'required'`），强验 `peer.principal.kind === 'owner'`、`x-deals-butler-intent` 自定义头、`sec-fetch-site`（且缺少 `Origin` 时要求 `sec-fetch-site === 'same-origin'`）、`origin === host`、`application/json` 及 `<= 64 KiB` 流式请求体上限（`413` 响应附加 `connection: close` 并排空流）；
-- **文件系统 containment 与并发/校验加固**：路径死锁 `<dataDir>/定制叠加/archetypes/<slug>/{economics,experience,workflows}.override.json`，复用 `safe-path.ts` 与逐级 `lstat` 拒符号链接（含目标文件与 `.history/` 快照读取，统一返回 `403 SYMLINK_REJECTED`）、拒深度 > 10 原型键、拒跨生意工作流修改/解绑核心 v2 流程/停用 v2 流程/未知键与未知步骤、强验 `floor <= target`（及 SaaS `targetPayback <= maxPayback`）、基于 `skipLayer1: true` 纯净基线执行手术式合并（保留未编辑的 `costAdjusters`/`customClauses`/其他工作流配置，恢复默认值时自动修剪）。写入按 `(dataDir, slug)` 串行互斥并先预检与落临时文件再原子 `rename`；`undo` 仅接受 `undo`/`reset` 显式 `mode` 并在落盘前全量重校历史快照（防篡改回退）；每次写前自动快照至 `<dataDir>/定制叠加/.history/<slug>/`（有界保留最近 10 份，`blueprint-loader.ts` 与 `ledger-signature.ts` 严格忽略 `.history/`）。
+- **文件系统 containment 与并发/校验加固**：路径死锁 `<dataDir>/定制叠加/archetypes/<slug>/{economics,experience,workflows}.override.json`，复用 `safe-path.ts` 与逐级 `lstat` 拒符号链接（含目标文件与 `.history/` 快照读取，统一返回 `403 SYMLINK_REJECTED`）、拒深度 > 10 原型键、拒跨生意工作流修改/解绑核心 v2 流程/停用 v2 流程/未知键与未知步骤、强验 `floor <= target`（及 SaaS `targetPayback <= maxPayback`）、基于 `skipLayer1: true` 纯净基线执行手术式合并（保留未编辑的 `costAdjusters`/`customClauses`/其他工作流配置；经济阈值仅当保存或撤销值与含 `规则.json` 的 Layer-0 + `规则.json` 基线（不含 Layer 2）一致时才自动修剪，并清理仅含 `archetypeId` 的空存根文件，避免 `规则.json` 覆盖时回弹）。写入按 `(dataDir, slug)` 串行互斥并先预检与落临时文件再原子 `rename`；`undo` 仅接受 `undo`/`reset` 显式 `mode` 并在落盘前全量重校历史快照（防篡改回退）；每次写前自动快照至 `<dataDir>/定制叠加/.history/<slug>/`（有界保留最近 10 份，`blueprint-loader.ts` 与 `ledger-signature.ts` 严格忽略 `.history/`）。
 
 ## Alternatives considered
 

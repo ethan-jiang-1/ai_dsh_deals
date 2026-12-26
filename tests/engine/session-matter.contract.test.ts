@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { evaluateQuoteSandbox, evaluateSingleQuote } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
@@ -305,4 +308,114 @@ test('BUG-277: previewPastedQuote parses 账期/首付/预付 matching session-f
   )
   assert.equal(previewPrepay.simMarginBps, Number(expectedPrepay.costs.grossMarginBps))
   assert.equal(previewPrepay.simVerdict, expectedPrepay.verdict)
+})
+
+test('BUG-441: previewPastedQuote forwards blueprintOverlay (costAdjusters, customClauses, disabledClauseIds) across base, sim, and stress evaluations', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-preview-overlay-'))
+  try {
+    cpSync(DEMO, dir, { recursive: true })
+    const ovDir = join(dir, '定制叠加', 'archetypes', '01-fixed-delivery')
+    mkdirSync(ovDir, { recursive: true })
+
+    // 1. costAdjusters: 10% revExVat cost matches quote trueMarginBps (-114) across base/sim/stress
+    writeFileSync(join(ovDir, 'economics.override.json'), JSON.stringify({
+      archetypeId: 'fixed-delivery',
+      costAdjusters: [
+        { id: 'ov.extra10', label: '通道与交付缓冲费', kind: 'cost', basis: 'revExVat', rateBps: 1000, enabled: true },
+      ],
+    }))
+    const adjSnap: any = await buildHomeSnapshot(dir, { asOf: '2026-12-18', demo: true })
+    const qAdj = adjSnap.quotes.quotes[0]
+    assert.ok(qAdj.blueprintOverlay, 'expected blueprintOverlay on snapshot quote')
+    const basePreview = previewPastedQuote('质保 2 年', adjSnap, qAdj.quoteId)
+    assert.ok(basePreview)
+    assert.equal(basePreview.baseMarginBps, qAdj.trueMarginBps)
+    assert.equal(basePreview.baseMarginBps, -114)
+    assert.equal(basePreview.baseVerdict, qAdj.verdict)
+
+    const simPreview = previewPastedQuote('客户要求含税压到 935 万、质保 3 年、垫资 150 天', adjSnap, qAdj.quoteId)
+    assert.ok(simPreview)
+    const expSim = evaluateSingleQuote(
+      { ...qAdj.inputs, quoteAmountCents: 935_000_000, warrantyYears: 3, fundingDays: 150 },
+      adjSnap.effectiveRules.quote,
+      qAdj.blueprintOverlay,
+    )
+    const expStress = evaluateSingleQuote(
+      { ...qAdj.inputs, quoteAmountCents: 935_000_000, warrantyYears: 3, fundingDays: 150, personDaysHundredths: 160000 },
+      adjSnap.effectiveRules.quote,
+      qAdj.blueprintOverlay,
+    )
+    assert.equal(simPreview.simMarginBps, Number(expSim.costs.grossMarginBps))
+    assert.equal(simPreview.simVerdict, expSim.verdict)
+    assert.equal(simPreview.stressLow, true)
+    assert.equal(simPreview.stressMarginBps, Number(expStress.costs.grossMarginBps))
+    assert.equal(simPreview.stressVerdict, expStress.verdict)
+
+    // 2. customClauses + disabledClauseIds: verify overlay clause rules govern verdict (not default rules)
+    rmSync(join(ovDir, 'economics.override.json'), { force: true })
+    writeFileSync(join(ovDir, 'experience.override.json'), JSON.stringify({
+      archetypeId: 'fixed-delivery',
+      customClauses: [
+        {
+          id: 'fixed.alwaysWarn',
+          label: '必须额外法务会签',
+          severity: 'warn',
+          when: { metric: 'always', op: 'eq', value: true },
+          negotiationScript: '法务审批后方可签单',
+          enabled: true,
+        },
+      ],
+    }))
+    const clauseSnap: any = await buildHomeSnapshot(dir, { asOf: '2026-12-18', demo: true })
+    const qHigh = {
+      ...clauseSnap.quotes.quotes[0],
+      inputs: {
+        ...clauseSnap.quotes.quotes[0].inputs,
+        quoteAmountCents: 1_500_000_000,
+        warrantyYears: 1,
+        fundingDays: 30,
+        advanceRatioBps: 5000,
+        scopeDefined: true,
+      },
+    }
+    const customClauseSnap = { ...clauseSnap, quotes: { ...clauseSnap.quotes, quotes: [qHigh] } }
+    const customPreview = previewPastedQuote('质保 1 年', customClauseSnap, qHigh.quoteId)
+    assert.ok(customPreview)
+    assert.equal(customPreview.baseVerdict, '有条件接', 'customClauses must flip clean quote to 有条件接')
+    assert.equal(customPreview.simVerdict, '有条件接')
+
+    // Disabled clause variant: disabling warranty removes the only non-price blocker on a high-margin 3-year warranty quote
+    writeFileSync(join(ovDir, 'experience.override.json'), JSON.stringify({
+      archetypeId: 'fixed-delivery',
+      disabledClauses: ['fixed.warranty'],
+    }))
+    const disabledSnap: any = await buildHomeSnapshot(dir, { asOf: '2026-12-18', demo: true })
+    const qWarranty = {
+      ...disabledSnap.quotes.quotes[0],
+      inputs: {
+        ...disabledSnap.quotes.quotes[0].inputs,
+        quoteAmountCents: 1_500_000_000,
+        warrantyYears: 3,
+        fundingDays: 30,
+        advanceRatioBps: 5000,
+        scopeDefined: true,
+      },
+    }
+    const disabledQuoteSnap = { ...disabledSnap, quotes: { ...disabledSnap.quotes, quotes: [qWarranty] } }
+    const disabledPreview = previewPastedQuote('质保 3 年', disabledQuoteSnap, qWarranty.quoteId)
+    assert.ok(disabledPreview)
+    assert.equal(disabledPreview.baseVerdict, '能接', 'disabled warranty clause must match overlay verdict 能接')
+    assert.equal(disabledPreview.simVerdict, '能接')
+
+    // Negative control: without overlay, same quote hits warranty rule -> 有条件接
+    rmSync(join(ovDir, 'experience.override.json'), { force: true })
+    const plainSnap: any = await buildHomeSnapshot(dir, { asOf: '2026-12-18', demo: true })
+    assert.equal(plainSnap.quotes.quotes[0].blueprintOverlay, undefined)
+    const qPlain = { ...plainSnap.quotes.quotes[0], inputs: qWarranty.inputs }
+    const plainPreview = previewPastedQuote('质保 3 年', { ...plainSnap, quotes: { ...plainSnap.quotes, quotes: [qPlain] } }, qPlain.quoteId)
+    assert.ok(plainPreview)
+    assert.equal(plainPreview.baseVerdict, '有条件接')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

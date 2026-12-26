@@ -15,6 +15,7 @@ import {
   parsePercentInputToBps,
   SANDBOX_INPUT_BOUNDS,
   type QuoteCalcInput,
+  type QuoteOverlaySpec,
   type QuoteRules,
 } from './quote-core.ts'
 
@@ -418,6 +419,15 @@ export function detectPasteAnchors(text: string, snapshot: any): AnchorOption[] 
     .slice(0, 2)
 }
 
+/** Single overlay-aware evaluator so pasted-quote preflight never falls back to a naked default calculation. */
+function evaluateSnapshotQuote(
+  quote: { readonly blueprintOverlay?: QuoteOverlaySpec },
+  input: QuoteCalcInput,
+  rules: QuoteRules,
+) {
+  return evaluateSingleQuote(input, rules, quote.blueprintOverlay)
+}
+
 /** Real `quote-core.ts` BigInt pre-flight preview when pasted text cites quote parameters. */
 export function previewPastedQuote(
   text: string,
@@ -450,7 +460,7 @@ export function previewPastedQuote(
   const parsedAdvance = advanceMatch ? parsePercentInputToBps(advanceMatch[1]) : null
   const advanceRatioBps = parsedAdvance?.ok ? parsedAdvance.value : baseInput.advanceRatioBps
 
-  const baseEval = evaluateSingleQuote(baseInput, rules)
+  const baseEval = evaluateSnapshotQuote(q, baseInput, rules)
   const simInput: QuoteCalcInput = {
     ...baseInput,
     quoteAmountCents: parsedCents,
@@ -458,7 +468,7 @@ export function previewPastedQuote(
     fundingDays,
     advanceRatioBps,
   }
-  const simEval = evaluateSingleQuote(simInput, rules)
+  const simEval = evaluateSnapshotQuote(q, simInput, rules)
   const rawMedian = q.historyDeviation?.baseline?.personDaysHundredths
     ?? q.historyDeviation?.items?.find((m: any) => m?.key === 'personDays')?.baseline
   const medianHundredths =
@@ -476,7 +486,7 @@ export function previewPastedQuote(
     : null
   const stressLow = deviationCheck?.triggered === true
   const stressEval = stressLow
-    ? evaluateSingleQuote({ ...simInput, personDaysHundredths: medianHundredths! }, rules)
+    ? evaluateSnapshotQuote(q, { ...simInput, personDaysHundredths: medianHundredths! }, rules)
     : simEval
 
   return {

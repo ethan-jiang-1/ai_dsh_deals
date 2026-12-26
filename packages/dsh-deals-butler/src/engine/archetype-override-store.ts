@@ -377,11 +377,17 @@ function validateThresholdOrdering(merged: Readonly<Record<string, number>>): st
   return null
 }
 
+function nonEmptyOverrideJsonOrNull(json: string): string | null {
+  const parsed = JSON.parse(json) as Record<string, unknown>
+  return Object.keys(parsed).length > 1 ? json : null
+}
+
 function validateEconomicsPayload(
   archId: DealArchetypeId,
   raw: unknown,
   prior: Record<string, unknown> | null,
-  defaultThresholds: Readonly<Record<string, number>>,
+  // Effective pre-Layer-1 baseline when a key is omitted from economics.override.json (Layer 0 + legacy 规则.json; never Layer 2).
+  pruneBaseline: Readonly<Record<string, number>>,
 ): { readonly ok: true; readonly json: string } | { readonly ok: false; readonly message: string } {
   if (!isPlainRecord(raw)) return { ok: false, message: 'economics 配置必须是对象' }
   const allowedKeys = new Set(['archetypeId', 'thresholds', 'costAdjusters'])
@@ -410,14 +416,14 @@ function validateEconomicsPayload(
       if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < lim.min || v > lim.max) {
         return { ok: false, message: '阈值超出允许的整数区间' }
       }
-      if (v === defaultThresholds[k]) {
+      if (v === pruneBaseline[k]) {
         delete mergedTh[k]
       } else {
         mergedTh[k] = v
       }
     }
   }
-  const orderingErr = validateThresholdOrdering({ ...defaultThresholds, ...mergedTh })
+  const orderingErr = validateThresholdOrdering({ ...pruneBaseline, ...mergedTh })
   if (orderingErr) return { ok: false, message: orderingErr }
   if (Object.keys(mergedTh).length > 0) out.thresholds = mergedTh
 
@@ -823,11 +829,20 @@ export async function saveArchetypeOverride(
       // Read prior files first (rejects symlinked target files before writing anything)
       const priorFiles = await readCurrentOverrideFiles(targetCheck.realRoot, targetCheck.absDir)
 
-      // Validate against clean Layer 0 (+ optional trusted Layer 2) specs without touching Layer 1 or magic paths.
-      const baseLoaded = await loadArchetypeBlueprints(dataDir, {
+      // Keep Layer 2 registry in `baseLoaded` for workflow/clause validation, while deriving
+      // Layer-1 economics prune & ordering strictly from Layer 0 + legacy 规则.json (no Layer 2 leak).
+      const economicsBaselineLoaded = await loadArchetypeBlueprints(dataDir, {
         skipLayer1: true,
-        ...(options.registry ? { registry: options.registry } : {}),
+        includeLegacyRules: true,
       })
+      const baseLoaded = options.registry
+        ? await loadArchetypeBlueprints(dataDir, {
+          skipLayer1: true,
+          includeLegacyRules: true,
+          registry: options.registry,
+        })
+        : economicsBaselineLoaded
+      const economicsBaselineBp = economicsBaselineLoaded.blueprints.find((b) => b.id === archId)
       const baseBp = baseLoaded.blueprints.find((b) => b.id === archId)
       const validClauseIds = new Set((baseBp?.clauseRules ?? []).map((c) => c.id))
 
@@ -850,11 +865,10 @@ export async function saveArchetypeOverride(
             archId,
             payload.economics,
             safeParsePriorRecord(priorFiles['economics.override.json']),
-            baseBp?.defaultThresholds ?? {},
+            economicsBaselineBp?.thresholds ?? economicsBaselineBp?.defaultThresholds ?? {},
           )
           if (!res.ok) return { ok: false, code: 'VALIDATION_FAILED', message: res.message }
-          const parsed = JSON.parse(res.json) as Record<string, unknown>
-          writes.set('economics.override.json', Object.keys(parsed).length > 1 ? res.json : null)
+          writes.set('economics.override.json', nonEmptyOverrideJsonOrNull(res.json))
         }
       }
       if (payload.experience !== undefined) {
@@ -868,8 +882,7 @@ export async function saveArchetypeOverride(
             safeParsePriorRecord(priorFiles['experience.override.json']),
           )
           if (!res.ok) return { ok: false, code: 'VALIDATION_FAILED', message: res.message }
-          const parsed = JSON.parse(res.json) as Record<string, unknown>
-          writes.set('experience.override.json', Object.keys(parsed).length > 1 ? res.json : null)
+          writes.set('experience.override.json', nonEmptyOverrideJsonOrNull(res.json))
         }
       }
       if (payload.workflows !== undefined) {
@@ -884,8 +897,7 @@ export async function saveArchetypeOverride(
             safeParsePriorRecord(priorFiles['workflows.override.json']),
           )
           if (!res.ok) return { ok: false, code: 'VALIDATION_FAILED', message: res.message }
-          const parsed = JSON.parse(res.json) as Record<string, unknown>
-          writes.set('workflows.override.json', Object.keys(parsed).length > 1 ? res.json : null)
+          writes.set('workflows.override.json', nonEmptyOverrideJsonOrNull(res.json))
         }
       }
       if (writes.size === 0) {
@@ -966,11 +978,20 @@ export async function resetArchetypeOverride(
           return { ok: false, code: 'CORRUPT_HISTORY', message: '历史记录已损坏，未执行回退' }
         }
 
-        // Re-validate every file in the snapshot before touching any live file
-        const baseLoaded = await loadArchetypeBlueprints(dataDir, {
+        // Re-validate every file in the snapshot before touching any live file; keep economics
+        // prune/ordering baseline strictly Layer 0 + legacy 规则.json (no Layer 2 leak).
+        const economicsBaselineLoaded = await loadArchetypeBlueprints(dataDir, {
           skipLayer1: true,
-          ...(options.registry ? { registry: options.registry } : {}),
+          includeLegacyRules: true,
         })
+        const baseLoaded = options.registry
+          ? await loadArchetypeBlueprints(dataDir, {
+            skipLayer1: true,
+            includeLegacyRules: true,
+            registry: options.registry,
+          })
+          : economicsBaselineLoaded
+        const economicsBaselineBp = economicsBaselineLoaded.blueprints.find((b) => b.id === archId)
         const baseBp = baseLoaded.blueprints.find((b) => b.id === archId)
         const validClauseIds = new Set((baseBp?.clauseRules ?? []).map((c) => c.id))
         const restoreWrites = new Map<string, string | null>()
@@ -994,17 +1015,22 @@ export async function resetArchetypeOverride(
             return { ok: false, code: 'CORRUPT_HISTORY', message: '历史快照未通过安全校验，未执行回退' }
           }
           if (fileName === 'economics.override.json') {
-            const v = validateEconomicsPayload(archId, fileObj, null, baseBp?.defaultThresholds ?? {})
+            const v = validateEconomicsPayload(
+              archId,
+              fileObj,
+              null,
+              economicsBaselineBp?.thresholds ?? economicsBaselineBp?.defaultThresholds ?? {},
+            )
             if (!v.ok) return { ok: false, code: 'CORRUPT_HISTORY', message: `历史快照未通过安全校验：${v.message}` }
-            restoreWrites.set(fileName, v.json)
+            restoreWrites.set(fileName, nonEmptyOverrideJsonOrNull(v.json))
           } else if (fileName === 'experience.override.json') {
             const v = validateExperiencePayload(archId, fileObj, validClauseIds, null)
             if (!v.ok) return { ok: false, code: 'CORRUPT_HISTORY', message: `历史快照未通过安全校验：${v.message}` }
-            restoreWrites.set(fileName, v.json)
+            restoreWrites.set(fileName, nonEmptyOverrideJsonOrNull(v.json))
           } else {
             const v = validateWorkflowsPayload(archId, fileObj, baseBp, baseLoaded, null)
             if (!v.ok) return { ok: false, code: 'CORRUPT_HISTORY', message: `历史快照未通过安全校验：${v.message}` }
-            restoreWrites.set(fileName, v.json)
+            restoreWrites.set(fileName, nonEmptyOverrideJsonOrNull(v.json))
           }
         }
 

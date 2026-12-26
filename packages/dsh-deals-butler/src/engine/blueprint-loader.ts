@@ -527,6 +527,8 @@ function loadLayer0Sync(dir: string): Layer0Cache {
 export interface LoadArchetypeOptions {
   readonly registry?: DealsArchetypeRegistry
   readonly skipLayer1?: boolean
+  /** Load legacy `<dataDir>/规则.json` quote.* overrides even when `skipLayer1` is true (defaults to `false` when `skipLayer1` is true). */
+  readonly includeLegacyRules?: boolean
 }
 
 export function loadLayer0ExampleDeals(
@@ -715,8 +717,10 @@ export async function loadArchetypeBlueprints(
     }
   }
 
-  // Backward compatibility: legacy <dataDir>/规则.json quote.* overrides apply to fixed-delivery
-  if (!options.skipLayer1) {
+  // Backward compatibility: legacy <dataDir>/规则.json quote.* overrides apply to fixed-delivery.
+  // When `skipLayer1` is set (e.g., Studio override validation), callers opt into `includeLegacyRules`
+  // so pruning/ordering use the exact effective baseline that applies when Layer-1 keys are omitted.
+  if (!options.skipLayer1 || options.includeLegacyRules) {
   try {
     const legacyRules = await loadRules(dataDir)
     if (Array.isArray(legacyRules.warnings)) warnings.push(...legacyRules.warnings)
