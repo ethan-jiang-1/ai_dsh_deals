@@ -17,6 +17,8 @@ import {
   serializeMappingJson,
 } from '../../packages/dsh-deals-butler/src/engine/connector-mapping.ts'
 import { loadL1Sources } from '../../packages/dsh-deals-butler/src/engine/l1.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/data.ts'
+import { loadRemoteCache } from '../../packages/dsh-deals-butler/src/engine/remote-cache.ts'
 
 test('L0 heterogeneous column mapper drafts columns, keeps missing fields unmapped, and blocks 10,000x unit mismatch', () => {
   const headers = ['项目编号', '单子叫啥', '金额（万元）', '进度', '客户名称']
@@ -332,5 +334,123 @@ test('BUG-361: Chinese currency-name variants classify as foreign-currency and a
   }
   for (const allowed of ['金额（万元）', '金额（元）', '金额（人民币元）', '金额 人民币', '金额（万元人民币）', '金额 元 整', '金额 万元 整', '金额 元 含税']) {
     assert.notEqual(classifyAmountHeader(allowed).kind, 'foreign-currency', `must keep CNY form ${allowed}`)
+  }
+})
+
+test('BUG-438: explicit unit conflicts and magnitude guard run before UNIT_PARSE_ERROR across dryRun, loadTable, and loadRemoteCache', async () => {
+  const makeMapping = (unit: 'yuan' | 'wan', amountCol = '预估金额') => ({
+    schemaVersion: 1 as const,
+    sourceId: 'bug438',
+    sourceLabel: 'BUG-438',
+    targetTable: '销售/商机表' as const,
+    unit,
+    amountMultiplierToCents: unit === 'wan' ? 1_000_000 : 100,
+    unmappedBehavior: 'degrade-to-unknown' as const,
+    fields: {
+      id: { canonicalField: 'id', canonicalLabel: '商机ID', required: true, sourceColumn: '商机ID', status: 'mapped' as const, degradeBehavior: 'degrade-to-unknown' as const },
+      name: { canonicalField: 'name', canonicalLabel: '商机名称', required: true, sourceColumn: '商机名称', status: 'mapped' as const, degradeBehavior: 'degrade-to-unknown' as const },
+      customer: { canonicalField: 'customer', canonicalLabel: '客户', required: true, sourceColumn: '客户', status: 'mapped' as const, degradeBehavior: 'degrade-to-unknown' as const },
+      amount: { canonicalField: 'amount', canonicalLabel: '金额', required: true, sourceColumn: amountCol, status: 'mapped' as const, degradeBehavior: 'degrade-to-unknown' as const },
+      stage: { canonicalField: 'stage', canonicalLabel: '阶段', required: true, sourceColumn: '阶段', status: 'mapped' as const, degradeBehavior: 'degrade-to-unknown' as const },
+      budgetSeen: { canonicalField: 'budgetSeen', canonicalLabel: '已见预算口', required: false, sourceColumn: null, status: 'unmapped' as const, degradeBehavior: 'degrade-to-unknown' as const },
+      decisionMakerSeen: { canonicalField: 'decisionMakerSeen', canonicalLabel: '已见决策人', required: false, sourceColumn: null, status: 'unmapped' as const, degradeBehavior: 'degrade-to-unknown' as const },
+    },
+    stageMap: {},
+  })
+  const rowsOf = (amounts: readonly string[], amountCol = '预估金额') => amounts.map((amt, i) => ({
+    商机ID: `OPP-${i + 1}`,
+    商机名称: `单${i + 1}`,
+    客户: `客户${i + 1}`,
+    [amountCol]: amt,
+    阶段: '商务谈判',
+  }))
+
+  // dryRun reproducers & adjacent variants
+  const yuanWanSuffix = dryRunMappingRows(makeMapping('yuan'), rowsOf(['120万', '85', '200']))
+  assert.equal(yuanWanSuffix.ok, false)
+  assert.equal(yuanWanSuffix.unitAlert?.code, 'UNIT_MISMATCH_10000X')
+
+  const yuanUnparseableLead = dryRunMappingRows(makeMapping('yuan'), rowsOf(['待定', '85', '200']))
+  assert.equal(yuanUnparseableLead.ok, false)
+  assert.equal(yuanUnparseableLead.unitAlert?.code, 'UNIT_MISMATCH_10000X')
+
+  const yuanExplicitHeaderWanCell = dryRunMappingRows(makeMapping('yuan', '金额（元）'), rowsOf(['120万', '1200000', '850000'], '金额（元）'))
+  assert.equal(yuanExplicitHeaderWanCell.ok, false)
+  assert.equal(yuanExplicitHeaderWanCell.unitAlert?.code, 'UNIT_MISMATCH_10000X')
+
+  const wanExplicitHeaderYuanCell = dryRunMappingRows(makeMapping('wan', '金额（万元）'), rowsOf(['12.34元', '85', '200'], '金额（万元）'))
+  assert.equal(wanExplicitHeaderYuanCell.ok, false)
+  assert.equal(wanExplicitHeaderYuanCell.unitAlert?.code, 'UNIT_MISMATCH_10000X')
+
+  const wanUnparseableLeadLarge = dryRunMappingRows(makeMapping('wan'), rowsOf(['待定', '1200000', '850000']))
+  assert.equal(wanUnparseableLeadLarge.ok, false)
+  assert.equal(wanUnparseableLeadLarge.unitAlert?.code, 'UNIT_MISMATCH_10000X')
+
+  for (const scaleAmt of ['1.2亿', '500千', '3百万', '50k']) {
+    const res = dryRunMappingRows(makeMapping('yuan'), rowsOf([scaleAmt, '85', '200']))
+    assert.equal(res.ok, false, `must block unsupported scale ${scaleAmt}`)
+    assert.equal(res.unitAlert?.code, 'UNSUPPORTED_UNIT_MULTIPLIER', `wrong code for ${scaleAmt}`)
+  }
+
+  for (const fxAmt of ['$120', '120USD', '120美元']) {
+    const res = dryRunMappingRows(makeMapping('yuan'), rowsOf([fxAmt, '85', '200']))
+    assert.equal(res.ok, false, `must block foreign currency ${fxAmt}`)
+    assert.equal(res.unitAlert?.code, 'FOREIGN_CURRENCY_UNSUPPORTED', `wrong code for ${fxAmt}`)
+  }
+
+  // Negative/complementary controls
+  const allUnparseable = dryRunMappingRows(makeMapping('yuan'), rowsOf(['待定', 'TBD', 'N/A']))
+  assert.equal(allUnparseable.ok, false)
+  assert.equal(allUnparseable.unitAlert?.code, 'UNIT_PARSE_ERROR')
+
+  const unparseableWithNormalYuan = dryRunMappingRows(makeMapping('yuan'), rowsOf(['待定', '1200000', '850000']))
+  assert.equal(unparseableWithNormalYuan.ok, false)
+  assert.equal(unparseableWithNormalYuan.unitAlert?.code, 'UNIT_PARSE_ERROR')
+
+  const normalYuan = dryRunMappingRows(makeMapping('yuan'), rowsOf(['1200000', '850000', '2000000']))
+  assert.equal(normalYuan.ok, true)
+  assert.equal(normalYuan.unitAlert, null)
+
+  const normalWan = dryRunMappingRows(makeMapping('wan'), rowsOf(['120', '85', '200']))
+  assert.equal(normalWan.ok, true)
+  assert.equal(normalWan.unitAlert, null)
+
+  // End-to-end loadTable and loadRemoteCache fail-closed verification
+  const cases: Array<{ label: string; amounts: readonly string[]; expectBlock: boolean }> = [
+    { label: 'wan-suffix-in-yuan', amounts: ['120万', '85', '200'], expectBlock: true },
+    { label: 'unparseable-lead-small-yuan', amounts: ['待定', '85', '200'], expectBlock: true },
+    { label: 'normal-yuan', amounts: ['1200000', '850000', '2000000'], expectBlock: false },
+  ]
+  for (const tc of cases) {
+    const root = mkdtempSync(join(tmpdir(), `deals-bug438-${tc.label}-`))
+    try {
+      mkdirSync(join(root, '销售'), { recursive: true })
+      mkdirSync(join(root, '缓存', 'L0'), { recursive: true })
+      writeFileSync(join(root, '数据源映射.json'), JSON.stringify(makeMapping('yuan')), 'utf8')
+      const csv = [
+        '商机ID,商机名称,客户,预估金额,阶段,预计签约日',
+        ...tc.amounts.map((amt, i) => `OPP-${i + 1},单${i + 1},客户${i + 1},${amt},商务谈判,2026-12-28`),
+      ].join('\n') + '\n'
+      writeFileSync(join(root, '销售', '商机表.csv'), csv, 'utf8')
+      writeFileSync(join(root, '缓存', 'L0', '商机表.csv'), csv, 'utf8')
+
+      const table = await loadTable(root, 'opportunities')
+      const remote = await loadRemoteCache(root, { asOf: '2026-12-26', localOpportunities: [] })
+      if (tc.expectBlock) {
+        assert.equal(table.status, 'error', `${tc.label}: loadTable must fail closed`)
+        assert.match(String(table.reason ?? ''), /单位守卫拦截.*10,000 倍单位错配/, `${tc.label}: loadTable reason`)
+        assert.equal(remote.sources.length, 0, `${tc.label}: loadRemoteCache must block source`)
+        assert.ok(
+          remote.skipped.some((s) => s.reason.includes('单位守卫拦截') && s.reason.includes('10,000 倍单位错配')),
+          `${tc.label}: loadRemoteCache skipped=${JSON.stringify(remote.skipped)}`,
+        )
+      } else {
+        assert.equal(table.status, 'read', `${tc.label}: loadTable must read normal yuan`)
+        assert.equal(table.rows.length, 3)
+        assert.equal(remote.sources.length, 1, `${tc.label}: loadRemoteCache must accept normal yuan`)
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   }
 })

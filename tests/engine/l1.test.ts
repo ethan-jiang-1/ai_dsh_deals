@@ -298,3 +298,57 @@ test('L1 contract attribution routes explicit contractId and unique contract mat
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('BUG-439/BUG-450: loadL1Sources separates opportunityRead from contractRead and runScan passes contracts without inflating ready.risk', async () => {
+  const { root, data } = workspace({
+    rows: 'OPP-QH,青禾项目,青禾食品,张三,1000000,商务谈判,2026-12-30,是,是,,,',
+    files: {
+      '2026-12-15-HT-2026-039-催款.md': '---\ndate: 2026-12-15\ncontractId: HT-2026-039\n---\n# 催款\n\n对方财务已收到发票。\n',
+      '2026-12-15-青禾食品-HT-2026-039-对账.md': '---\ndate: 2026-12-15\ncontractId: HT-2026-039\n---\n# 对账\n\n客户提到竞品价格更低。\n',
+    },
+  })
+  writeFileSync(join(data, '销售', '合同.csv'), [
+    '合同ID,商机ID,客户,合同名称,签约日,合同金额',
+    'HT-2026-039,,青禾食品,青禾运维合同,2026-11-01,1200000',
+  ].join('\n'), 'utf8')
+  try {
+    const opportunities = await loadTable(data, 'opportunities')
+    const contracts = await loadTable(data, 'contracts')
+    const l1OnlyContract = await loadL1Sources(data, { opportunities, contracts })
+    const l1Rec = l1OnlyContract as Record<string, unknown>
+    const l1Sources = l1OnlyContract.sources as Record<string, unknown>
+    assert.equal(l1Rec.hasOpportunityL1, false, 'contract-only L1 docs must not set hasOpportunityL1=true')
+    assert.equal(Array.isArray(l1Sources.opportunityRead) ? l1Sources.opportunityRead.length : -1, 0)
+    assert.equal(Array.isArray(l1Sources.contractRead) ? l1Sources.contractRead.length : -1, 2)
+    assert.equal(l1OnlyContract.sources.read.length, 2, 'sources.read must keep full union for provenance')
+    assert.equal(l1OnlyContract.signals.length, 0)
+    assert.equal(l1OnlyContract.interactions.length, 0)
+
+    const scanContractOnly = await runScan(data, { asOf: AS_OF })
+    assert.equal(
+      scanContractOnly.filesSkipped.some((s: { reason: string }) => s.reason.includes('合同表')),
+      false,
+      `BUG-450: runScan must pass contracts to loadL1Sources, got skipped=${JSON.stringify(scanContractOnly.filesSkipped)}`,
+    )
+    assert.equal(scanContractOnly.ready.risk, false, 'BUG-450: contract-only L1 docs must not set ready.risk=true')
+    assert.equal(scanContractOnly.l1.signals, 0)
+    assert.equal(scanContractOnly.l1.interactions, 0)
+    assert.ok(scanContractOnly.filesRead.some((item: { file: string }) => item.file.includes('HT-2026-039-催款.md')))
+
+    // Complementary control: adding an opportunity-level L1 doc (even keywordless) flips hasOpportunityL1 and ready.risk to true
+    writeFileSync(join(data, '原始资料', 'L1', '2026-12-16-青禾食品-例会.md'), '# 例会\n\n确认本周无新增事项。\n', 'utf8')
+    const l1Mixed = await loadL1Sources(data, { opportunities, contracts })
+    const l1MixedRec = l1Mixed as Record<string, unknown>
+    const l1MixedSources = l1Mixed.sources as Record<string, unknown>
+    assert.equal(l1MixedRec.hasOpportunityL1, true)
+    assert.equal(Array.isArray(l1MixedSources.opportunityRead) ? l1MixedSources.opportunityRead.length : -1, 1)
+    assert.equal(Array.isArray(l1MixedSources.contractRead) ? l1MixedSources.contractRead.length : -1, 2)
+    assert.equal(l1Mixed.sources.read.length, 3)
+
+    const scanMixed = await runScan(data, { asOf: AS_OF })
+    assert.equal(scanMixed.ready.risk, true)
+    assert.equal(scanMixed.l1.read, 3)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

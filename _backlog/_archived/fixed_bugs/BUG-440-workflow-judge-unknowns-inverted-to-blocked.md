@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-26
 source: contract
@@ -7,7 +7,9 @@ source: contract
 
 # BUG-440：runHostDeterministicOperator 未对 dealInput.unknowns 降级能接，触发出口门禁将盈利单反转为 blocked 不能接
 
-> 严重级别：P1｜发现：2026-12-26｜状态：排查中
+> 严重级别：P1｜发现：2026-12-26｜状态：已修
+
+去向：none — 收口主法官算子与出口门禁的同源判定函数，无新增持久取舍。
 
 ## 抓法
 
@@ -29,6 +31,16 @@ source: contract
 - `packages/dsh-deals-butler/src/engine/workflow-gate-core.ts:2165-2169` 仅在 `injectedUnknowns.length > 0` 时把 `能接` 降级为 `待核实`，忽略了 `reconciled.unknowns` / `dealInput.unknowns` 中 `impactsEconomics !== false` 的未知项。
 - 紧接着 `workflow-gate-core.ts:1601-1616` 的 `verdict-matches-clauses` 检查包含了 `inputUnknowns.length > 0`，导致 `workflow-runner.ts:1063-1107` 将结果硬翻成 `blocked / 不能接`。
 
+## 根因
+
+同上（已证，且 Round 1 审查发现同函数内的 `moq-stress-sweep` 亦漏掉 `hasBlock` 与 `hasBlockingEconomicUnknowns`）。
+
+## 修法
+
+在 `workflow-gate-core.ts` 抽取并导出单一共享 helper `hasBlockingEconomicUnknowns(dealInput, evaluation, injectedUnknowns)`，统一接入 `evaluateExitGate`（`verdict-matches-clauses`）、`evaluate-deal-with-audit` / `reconcile-composite-locks-and-evaluate`、`aggregate-audit-verdict` 及 `moq-stress-sweep`。
+
+授权：用户 2026-12-26 /goal 授权（Wave 1 W1-B）
+
 ## 预期合同
 
 主法官算子与出口门禁对「经济未知项」必须同源判定：存在 `impactsEconomics !== false` 的 `dealInput.unknowns` 时，算子输出应为 `待核实` 而非 `能接`，出口门禁放行。
@@ -48,3 +60,33 @@ mistakeClass: workflow-judge-gate-mismatch
 
 1. 上述输入调用 `runHostDeterministicOperator` 返回 `verdict === '待核实'`，`evaluateExitGate` 返回 `action: 'pass'`。
 2. 抽取共享 helper `hasBlockingEconomicUnknowns` 供算子与门禁复用。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W1-B/2026-12-26/Round 2（已补齐 `moq-stress-sweep` 的 `hasBlock` 与 `hasBlockingEconomicUnknowns` 守卫，0 P0/P1 残留）
+
+- 变更：`workflow-gate-core.ts` 抽出共享 `hasBlockingEconomicUnknowns` 并贯通全部 4 个闭集宿主算子及 `verdict-matches-clauses` 出口门。
+- 未验证边界：真实模型驱动的多角色工作流端到端运行未跑（无远端凭据）。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/engine/workflow-gate-core.ts",
+    "tests/engine/workflow-gate-core.contract.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 1,
+    "output": "hasBlockingEconomicUnknowns must be exported; Round 2 moq-stress-sweep '能接' !== '待核实'"
+  },
+  "green": {
+    "command": "node --test tests/engine/workflow-gate-core.contract.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/engine/workflow-gate-core.contract.test.ts"
+  },
+  "mistakeClass": "workflow-judge-gate-mismatch",
+  "leverageLayer": "L1"
+}
+```

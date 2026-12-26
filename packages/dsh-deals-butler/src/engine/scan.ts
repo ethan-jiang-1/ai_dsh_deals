@@ -20,10 +20,11 @@ export async function runScan(rootDir: any, options: any = {}) {
   const asOf = normalizeAsOf(options.asOf)
   const l1 = await loadL1Sources(rootDir, {
     opportunities: context.tables.opportunities,
+    contracts: context.tables.contracts,
     ...(hybrid.aliases.length > 0 ? { aliases: hybrid.aliases } : {}),
     ...(hybrid.l1Caps !== null ? { caps: { asOf, ...hybrid.l1Caps } } : {}),
   })
-  const l1Read = l1.sources.read.length > 0
+  const l1Read = l1.hasOpportunityL1
   const tables = Object.values<any>(context.tables).map((table: any) => ({
     name: table.name,
     file: table.file,

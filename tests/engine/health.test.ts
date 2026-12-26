@@ -127,3 +127,60 @@ test('BUG-263: pipelineInflation compares exact rational threshold without round
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('BUG-439: contract-only L1 document keeps missing signal/interaction risks as 待核实 while preserving provenance', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-bug439-'))
+  const data = join(root, '生意管家')
+  try {
+    mkdirSync(join(data, '销售'), { recursive: true })
+    mkdirSync(join(data, '原始资料', 'L1'), { recursive: true })
+    writeFileSync(join(data, '销售/商机表.csv'), [
+      '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注',
+      'OPP-1,测试单,客户甲,张三,1000000,商务谈判,2026-12-30,是,是,,,',
+    ].join('\n'))
+    writeFileSync(join(data, '销售/合同.csv'), [
+      '合同ID,商机ID,客户,合同名称,签约日,合同金额',
+      'HT-1,,客户甲,存量合同,2026-10-01,500000',
+    ].join('\n'))
+    writeFileSync(join(data, '原始资料/L1/2026-12-15-HT-1-催款.md'), [
+      '---',
+      'date: 2026-12-15',
+      'contractId: HT-1',
+      '---',
+      '# 催款纪要',
+      '',
+      '对方财务预计下周付款。',
+    ].join('\n'))
+
+    const contractOnly = await runHealth(data, { asOf: AS_OF })
+    const opp = contractOnly.opportunities[0]
+    for (const riskId of ['competitor', 'keyContact', 'promiseBubble']) {
+      const r = opp.risks.find((item) => item.id === riskId)
+      assert.equal(r?.state, '待核实', `BUG-439: contract-only L1 must not promote ${riskId} to 未见异常`)
+    }
+    assert.equal(
+      contractOnly.assumptions.some((line) => line.includes('L1 本地导出按固定关键词规则')),
+      false,
+      'BUG-439: contract-only L1 must not add opportunity L1 keyword assumption',
+    )
+    assert.equal(
+      contractOnly.unknowns.some((u) => (u.item === '信号表' || u.item === '互动态') && u.reason.includes('L1')),
+      false,
+      'BUG-439: contract-only L1 must not claim signals/interactions came from L1',
+    )
+    assert.ok(
+      contractOnly.sources.read.some((item) => item.file === '原始资料/L1/2026-12-15-HT-1-催款.md'),
+      'BUG-439: contract L1 doc must remain visible in sources.read for provenance',
+    )
+
+    // Complementary control: adding an opportunity-level L1 doc activates L1 fallback for missing CSVs
+    writeFileSync(join(data, '原始资料/L1/2026-12-16-客户甲-例会.md'), '# 例会\n\n确认下周复盘。\n')
+    const withOppL1 = await runHealth(data, { asOf: AS_OF })
+    const opp2 = withOppL1.opportunities[0]
+    assert.equal(opp2.risks.find((item) => item.id === 'competitor')?.state, '未见异常')
+    assert.equal(withOppL1.assumptions.some((line) => line.includes('L1 本地导出按固定关键词规则')), true)
+    assert.ok(withOppL1.sources.read.some((item) => item.file === '原始资料/L1/2026-12-15-HT-1-催款.md'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

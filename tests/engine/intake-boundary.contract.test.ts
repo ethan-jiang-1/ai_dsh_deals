@@ -116,7 +116,7 @@ test('BUG-198: remote L0 single unparseable amount skips only that row instead o
     const csv = [
       '商机ID,商机名称,客户,金额,阶段,预计签约日,已见决策人,已见预算口',
       'OPP-1,项目甲,客户甲,abc,商务谈判,2026-12-30,是,是',
-      'OPP-2,项目乙,客户乙,200,商务谈判,2026-12-30,是,是',
+      'OPP-2,项目乙,客户乙,200000,商务谈判,2026-12-30,是,是',
     ].join('\n') + '\n'
     const mapping = {
       schemaVersion: 1, unit: 'yuan', stageMap: {},

@@ -249,6 +249,10 @@ function formatWanComma(cents: bigint): string {
 }
 
 const UNSUPPORTED_UNIT_MULTIPLIER_RE = /(?:万亿|亿|千万|百万|十万|(?:金额|价格|报价|款|费用|收入)[千百十]|(?:^|[:：.·_\s/-])[千百十](?:元)?(?:$|[:：.·_\s/-])|[千百十]元)/
+const RAW_AMOUNT_PARTS_RE = /^[+-]?\s*(?:[¥￥]\s*)?[+-]?\s*\d[\d,，]*(?:\.\d+)?(?:[eE][+-]?\d+)?\s*(.*)$/
+const RAW_UNSUPPORTED_SCALE_SUFFIX_RE = /^(?:万亿|亿|千万|百万|十万|千|百|十|k|m|b|bn|mn|thousand|million|billion)(?:元)?(?:人民币|CNY|RMB)?$/i
+const RAW_WAN_SUFFIX_RE = /^(?:万元|万)(?:人民币|CNY|RMB)?$/i
+const RAW_YUAN_SUFFIX_RE = /^元(?:人民币|CNY|RMB)?$/i
 const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g
 const SCALE_TOKEN_RE = /(?:万亿|亿|千万|百万|十万|千|百|十)|^(?:k|m|b|bn|mn|thousand|million|billion)$/i
 const VALID_QUALIFIER_TOKEN_RE = /^(?:(?:人民币|RMB|CNY|¥|￥)(?:万元?|元)?|万元?|元|万元?人民币)$/i
@@ -471,6 +475,35 @@ export function autoDraftColumnMapping(
   }
 }
 
+function classifyRawAmountConflict(
+  raw: string,
+  unit: AmountUnit,
+): 'FOREIGN_CURRENCY_UNSUPPORTED' | 'UNSUPPORTED_UNIT_MULTIPLIER' | 'UNIT_MISMATCH_10000X' | null {
+  const cleaned = String(raw ?? '').replace(ZERO_WIDTH_RE, '').normalize('NFKC').trim()
+  if (cleaned === '') return null
+  if (
+    FOREIGN_CURRENCY_SYMBOL_RE.test(cleaned)
+    || FOREIGN_CURRENCY_ISO_RE.test(cleaned)
+    || FOREIGN_CURRENCY_CN_RE.test(cleaned)
+  ) {
+    return 'FOREIGN_CURRENCY_UNSUPPORTED'
+  }
+  const parts = RAW_AMOUNT_PARTS_RE.exec(cleaned)
+  if (!parts) return null
+  const suffix = parts[1].trim()
+  if (suffix === '') return null
+  if (RAW_UNSUPPORTED_SCALE_SUFFIX_RE.test(suffix)) {
+    return 'UNSUPPORTED_UNIT_MULTIPLIER'
+  }
+  if (RAW_WAN_SUFFIX_RE.test(suffix) && unit === 'yuan') {
+    return 'UNIT_MISMATCH_10000X'
+  }
+  if (RAW_YUAN_SUFFIX_RE.test(suffix) && unit === 'wan') {
+    return 'UNIT_MISMATCH_10000X'
+  }
+  return null
+}
+
 export function dryRunMappingRows(
   mapping: DataSourceMappingSpec,
   rows: readonly Readonly<Record<string, unknown>>[],
@@ -489,6 +522,9 @@ export function dryRunMappingRows(
   const previewRows: MappingDryRunRow[] = []
   let parseErrors = 0
   let maxRawAbs = 0n
+  let rawForeignSample: string | null = null
+  let rawUnsupportedSample: string | null = null
+  let rawUnitMismatchSample: string | null = null
 
   for (let i = 0; i < Math.min(3, rows.length); i += 1) {
     const row = rows[i] ?? {}
@@ -499,6 +535,12 @@ export function dryRunMappingRows(
       return v === '' ? null : v
     }
     const rawAmount = pick('amount') ?? ''
+    if (rawAmount !== '') {
+      const conflict = classifyRawAmountConflict(rawAmount, mapping.unit)
+      if (conflict === 'FOREIGN_CURRENCY_UNSUPPORTED' && rawForeignSample === null) rawForeignSample = rawAmount
+      else if (conflict === 'UNSUPPORTED_UNIT_MULTIPLIER' && rawUnsupportedSample === null) rawUnsupportedSample = rawAmount
+      else if (conflict === 'UNIT_MISMATCH_10000X' && rawUnitMismatchSample === null) rawUnitMismatchSample = rawAmount
+    }
     const amountCents = rawAmount === '' ? null : parseDecimalToScaledBigInt(rawAmount, scale, mapping.unit)
     if (rawAmount !== '' && amountCents === null) parseErrors += 1
     const rawInt = parseDecimalToScaledBigInt(rawAmount, 0, mapping.unit)
@@ -521,23 +563,27 @@ export function dryRunMappingRows(
   }
 
   let unitAlert: UnitMismatchAlert | null = null
-  if (isForeignCurrency) {
+  if (isForeignCurrency || rawForeignSample !== null) {
     unitAlert = {
       code: 'FOREIGN_CURRENCY_UNSUPPORTED',
       severity: 'block',
-      message: `检测到外币金额列（${amountCol}），当前仅支持人民币「元」与「万元」，已阻断保存。`,
+      message: isForeignCurrency
+        ? `检测到外币金额列（${amountCol}），当前仅支持人民币「元」与「万元」，已阻断保存。`
+        : `检测到外币金额（${rawForeignSample}），当前仅支持人民币「元」与「万元」，已阻断保存。`,
     }
-  } else if (hasUnsupportedMultiplier) {
+  } else if (hasUnsupportedMultiplier || rawUnsupportedSample !== null) {
     unitAlert = {
       code: 'UNSUPPORTED_UNIT_MULTIPLIER',
       severity: 'block',
-      message: `检测到不支持的金额量级单位（${amountCol}），当前仅支持「元」与「万元」，已阻断保存。`,
+      message: hasUnsupportedMultiplier
+        ? `检测到不支持的金额量级单位（${amountCol}），当前仅支持「元」与「万元」，已阻断保存。`
+        : `检测到不支持的金额量级单位（${rawUnsupportedSample}），当前仅支持「元」与「万元」，已阻断保存。`,
     }
-  } else if (parseErrors > 0) {
+  } else if (rawUnitMismatchSample !== null) {
     unitAlert = {
-      code: 'UNIT_PARSE_ERROR',
+      code: 'UNIT_MISMATCH_10000X',
       severity: 'block',
-      message: `前 3 行中有 ${parseErrors} 行金额无法解析为数字，请检查源列与单位。`,
+      message: `检测到 10,000 倍单位错配：金额值（${rawUnitMismatchSample}）与当前所选单位「${mapping.unit === 'yuan' ? '元' : '万元'}」冲突，已阻断保存。`,
     }
   } else if (mapping.unit === 'yuan' && (headerSuggestsWan || (!headerSuggestsYuan && maxRawAbs > 0n && maxRawAbs < 50_000n))) {
     unitAlert = {
@@ -550,6 +596,12 @@ export function dryRunMappingRows(
       code: 'UNIT_MISMATCH_10000X',
       severity: 'block',
       message: '检测到 10,000 倍单位错配：表头或量级像是「元」，当前却选了「万元」，已阻断保存。',
+    }
+  } else if (parseErrors > 0) {
+    unitAlert = {
+      code: 'UNIT_PARSE_ERROR',
+      severity: 'block',
+      message: `前 3 行中有 ${parseErrors} 行金额无法解析为数字，请检查源列与单位。`,
     }
   }
 

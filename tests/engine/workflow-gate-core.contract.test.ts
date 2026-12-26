@@ -1567,3 +1567,246 @@ test('BUG-336: an explicit empty allowedEvidenceScopes allowlist is rejected ins
   assert.ok(res.issues.some((i) => i.jsonPath.includes('allowedEvidenceScopes')), JSON.stringify(res.issues))
   assert.equal(validateMultiRoleWorkflowSpec(comp).ok, true, 'a non-empty allowlist still validates')
 })
+
+test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share hasBlockingEconomicUnknowns', async () => {
+  const gateCore = await import('../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts')
+  const helper = (gateCore as Record<string, unknown>).hasBlockingEconomicUnknowns
+  assert.equal(typeof helper, 'function', 'hasBlockingEconomicUnknowns must be exported for shared judge/gate checks')
+
+  const loaded = await loadArchetypeBlueprints(join(REPO_ROOT, '__nonexistent_l1__'))
+  const bpById = new Map(loaded.blueprints.map((b) => [b.id, b]))
+  const epcWf = sampleEpcWorkflow()
+  const judgeStep = epcWf.steps.find((s) => s.stepId === 'host-economics-judge')!
+
+  const profitableEpcBase: DealAnalyzeInput = {
+    archetypeId: 'trade-epc',
+    dealId: 'DEAL-EPC-BUG440',
+    title: '高毛利贸易单',
+    customer: '测试医院',
+    asOf: '2026-12-26',
+    tradeEpc: {
+      quoteAmountCents: 1200000000,
+      vatRateBps: 1300,
+      bomCostCents: 600000000,
+      bomVatRateBps: 1300,
+      logisticsAndInstallCents: 20000000,
+      logisticsVatRateBps: 600,
+      surchargeRateBps: 1200,
+      rebateRateBps: 400,
+      rebateLocked: true,
+      customerAdvanceBps: 5000,
+      retentionBps: 0,
+      upstreamPrepayBps: 0,
+      supplierPayDays: 60,
+      customerPayDays: 30,
+      retentionExtraDays: 0,
+      annualCapitalRateBps: 600,
+      floorNetMarginBps: 600,
+      targetNetMarginBps: 1200,
+      peakCashCapCents: 1000000000,
+    },
+    unknowns: [],
+    evidence: [],
+  }
+
+  const upstreamReceipts = [
+    {
+      stepId: 'evidence-collect',
+      roleId: 'evidence-collector',
+      phase: 'exit' as const,
+      action: 'pass' as const,
+      attempt: 0,
+      checks: [],
+      downgradedPaths: [],
+      failureDiffs: [],
+    },
+    {
+      stepId: 'cashflow-risk-review',
+      roleId: 'cashflow-risk-reviewer',
+      phase: 'exit' as const,
+      action: 'pass' as const,
+      attempt: 0,
+      checks: [],
+      downgradedPaths: [],
+      failureDiffs: [],
+    },
+  ]
+  const upstreamOutputs = {
+    'evidence-collect': { rebateLockEvidenceFound: true, dealerAuthEvidenceFound: true, missingDocs: [] },
+    'cashflow-risk-review': { riskNotes: [] },
+  }
+  const upstreamStatuses = {
+    'evidence-collect': 'completed',
+    'cashflow-risk-review': 'completed',
+  }
+
+  // Reproducer: economic unknown (impactsEconomics: true) must downgrade 能接 -> 待核实 so exit gate passes
+  const dealWithEconUnknown: DealAnalyzeInput = {
+    ...profitableEpcBase,
+    unknowns: [{ item: '运费波动', reason: '承运商未出最终报价', needed: '核对书面运价', impactsEconomics: true }],
+  }
+  const opRes = runHostDeterministicOperator(judgeStep.hostOperator!, {
+    dealInput: dealWithEconUnknown,
+    blueprint: bpById.get('trade-epc'),
+    blueprintById: bpById,
+    stepOutputs: upstreamOutputs,
+    gateReceipts: upstreamReceipts,
+    stepStatuses: upstreamStatuses,
+  })
+  assert.equal(opRes.evaluation?.verdict, '能接', 'fixture precondition: underlying economics must be 能接')
+  assert.equal(opRes.evaluation?.clauses.length, 0, 'fixture precondition: no required clauses')
+  assert.equal(opRes.injectedUnknowns.length, 0, 'fixture precondition: no upstream injected unknowns')
+  assert.equal(opRes.verdict, '待核实', 'BUG-440: economic unknown in dealInput must downgrade 能接 to 待核实')
+  const exitReceipt = evaluateExitGate(
+    judgeStep,
+    { ...opRes, clauses: opRes.evaluation?.clauses ?? [] },
+    { attempt: 0, dealInput: dealWithEconUnknown, evidenceVerifier: () => ({ verified: true }) },
+  )
+  assert.equal(exitReceipt.action, 'pass', `BUG-440: exit gate must pass, got ${JSON.stringify(exitReceipt.failureDiffs)}`)
+
+  // Adjacent variant: omitted impactsEconomics defaults to blocking (!== false)
+  const dealWithOmittedFlag: DealAnalyzeInput = {
+    ...profitableEpcBase,
+    unknowns: [{ item: '税率口径待确认', reason: '缺少税率说明', needed: '补充发票税目' }],
+  }
+  const opOmitted = runHostDeterministicOperator(judgeStep.hostOperator!, {
+    dealInput: dealWithOmittedFlag,
+    blueprint: bpById.get('trade-epc'),
+    blueprintById: bpById,
+    stepOutputs: upstreamOutputs,
+    gateReceipts: upstreamReceipts,
+    stepStatuses: upstreamStatuses,
+  })
+  assert.equal(opOmitted.verdict, '待核实')
+  assert.equal(
+    evaluateExitGate(judgeStep, { ...opOmitted, clauses: opOmitted.evaluation?.clauses ?? [] }, {
+      attempt: 0,
+      dealInput: dealWithOmittedFlag,
+      evidenceVerifier: () => ({ verified: true }),
+    }).action,
+    'pass',
+  )
+
+  // Negative/complementary control: impactsEconomics: false must NOT falsely downgrade 能接
+  const dealWithNonEconUnknown: DealAnalyzeInput = {
+    ...profitableEpcBase,
+    unknowns: [{ item: '项目简称备注', reason: '市场部未确认展示名', needed: '后续补全', impactsEconomics: false }],
+  }
+  const opNonEcon = runHostDeterministicOperator(judgeStep.hostOperator!, {
+    dealInput: dealWithNonEconUnknown,
+    blueprint: bpById.get('trade-epc'),
+    blueprintById: bpById,
+    stepOutputs: upstreamOutputs,
+    gateReceipts: upstreamReceipts,
+    stepStatuses: upstreamStatuses,
+  })
+  assert.equal(opNonEcon.verdict, '能接', 'non-economic unknown (impactsEconomics: false) must preserve 能接')
+  assert.equal(
+    evaluateExitGate(judgeStep, { ...opNonEcon, clauses: opNonEcon.evaluation?.clauses ?? [] }, {
+      attempt: 0,
+      dealInput: dealWithNonEconUnknown,
+      evidenceVerifier: () => ({ verified: true }),
+    }).action,
+    'pass',
+  )
+
+  // Direct helper contract check
+  const check = helper as (dealInput: unknown, evaluation: unknown, injectedUnknowns: readonly unknown[]) => boolean
+  assert.equal(check({ unknowns: [] }, { unknowns: [] }, []), false)
+  assert.equal(check({ unknowns: [{ impactsEconomics: false }] }, { unknowns: [{ impactsEconomics: false }] }, []), false)
+  assert.equal(check({}, {}, [{ item: 'injected' }]), true)
+  assert.equal(check({}, { unknowns: [{ impactsEconomics: true }] }, []), true)
+  assert.equal(check({ unknowns: [{}] }, {}, []), true)
+
+  // Adjacent operator variant: aggregate-audit-verdict honors dealInput economic unknowns identically
+  const aggEcon = runHostDeterministicOperator('aggregate-audit-verdict', {
+    dealInput: dealWithEconUnknown,
+    stepOutputs: upstreamOutputs,
+    gateReceipts: upstreamReceipts,
+    stepStatuses: upstreamStatuses,
+  })
+  assert.equal(aggEcon.verdict, '待核实')
+  const aggNonEcon = runHostDeterministicOperator('aggregate-audit-verdict', {
+    dealInput: dealWithNonEconUnknown,
+    stepOutputs: upstreamOutputs,
+    gateReceipts: upstreamReceipts,
+    stepStatuses: upstreamStatuses,
+  })
+  assert.equal(aggNonEcon.verdict, '能接')
+
+  // Adjacent operator variant (Round 2 P1-1): moq-stress-sweep honors hasBlock and hasBlockingEconomicUnknowns
+  const mfgSample = readJson<{ sampleDeal: DealAnalyzeInput }>(
+    join(ARCH_ROOT, '05-milestone-mfg', 'examples', 'DEAL-OEM-509.json'),
+  ).sampleDeal
+  const strongMfgBase: DealAnalyzeInput = {
+    ...mfgSample,
+    milestoneMfg: {
+      ...mfgSample.milestoneMfg!,
+      unitPriceCents: 300000,
+      scrapRateBps: 100,
+      customerNreShareBps: 10000,
+      moqBindingClause: true,
+    },
+    unknowns: [],
+  }
+  const mfgNonEcon: DealAnalyzeInput = {
+    ...strongMfgBase,
+    unknowns: [{ item: '外壳颜色备注', reason: '非经济属性', needed: '稍后确认', impactsEconomics: false }],
+  }
+  const moqNonEcon = runHostDeterministicOperator('moq-stress-sweep', {
+    dealInput: mfgNonEcon,
+    blueprint: bpById.get('milestone-mfg'),
+    blueprintById: bpById,
+    stepOutputs: {},
+    gateReceipts: [],
+  })
+  assert.equal(moqNonEcon.verdict, '能接', 'fixture precondition: clean strong milestoneMfg with non-economic unknown must be 能接')
+
+  const mfgEconUnknown: DealAnalyzeInput = {
+    ...strongMfgBase,
+    unknowns: [{ item: '良率波动风险', reason: '中试样本不足', needed: '补充产线良率报告', impactsEconomics: true }],
+  }
+  const moqEcon = runHostDeterministicOperator('moq-stress-sweep', {
+    dealInput: mfgEconUnknown,
+    blueprint: bpById.get('milestone-mfg'),
+    blueprintById: bpById,
+    stepOutputs: {},
+    gateReceipts: [],
+  })
+  assert.equal(moqEcon.verdict, '待核实', 'BUG-440 P1-1: moq-stress-sweep must downgrade 能接 to 待核实 on economic unknown')
+  const verdictOnlyJudgeStep = {
+    ...judgeStep,
+    exitGate: {
+      ...judgeStep.exitGate,
+      checks: judgeStep.exitGate.checks.filter((c) => c.kind === 'verdict-matches-clauses'),
+    },
+  }
+  assert.equal(verdictOnlyJudgeStep.exitGate.checks.length, 1, 'fixture precondition: judge step has verdict-matches-clauses check')
+  assert.equal(
+    evaluateExitGate(verdictOnlyJudgeStep, { ...moqEcon, clauses: [] }, {
+      attempt: 0,
+      dealInput: mfgEconUnknown,
+      evidenceVerifier: () => ({ verified: true }),
+    }).action,
+    'pass',
+    'BUG-440 P1-1: exit gate verdict-matches-clauses must pass for moq-stress-sweep with economic unknown',
+  )
+
+  const moqBlocked = runHostDeterministicOperator('moq-stress-sweep', {
+    dealInput: strongMfgBase,
+    blueprint: bpById.get('milestone-mfg'),
+    blueprintById: bpById,
+    stepOutputs: {},
+    gateReceipts: [{
+      stepId: 'moq-tooling-audit',
+      roleId: 'mfg-moq-tooling-auditor',
+      phase: 'exit',
+      action: 'block',
+      attempt: 0,
+      checks: [],
+      downgradedPaths: [],
+      failureDiffs: ['强制阻断项'],
+    }],
+  })
+  assert.equal(moqBlocked.verdict, '不能接', 'BUG-440 P1-1: moq-stress-sweep must honor hasBlock gate receipt')
+})

@@ -1450,6 +1450,21 @@ export interface EvidenceVerifyOutcome {
   readonly reason?: string
 }
 
+export function hasBlockingEconomicUnknowns(
+  dealInput: unknown,
+  evaluation: unknown,
+  injectedUnknowns: readonly unknown[] = [],
+): boolean {
+  if (injectedUnknowns.length > 0) return true
+  const hasEconomicUnknown = (list: unknown): boolean => (
+    Array.isArray(list)
+    && list.some((u) => isPlainRecord(u) && u.impactsEconomics !== false)
+  )
+  if (isPlainRecord(evaluation) && hasEconomicUnknown(evaluation.unknowns)) return true
+  if (isPlainRecord(dealInput) && hasEconomicUnknown(dealInput.unknowns)) return true
+  return false
+}
+
 export function evaluateExitGate(
   step: WorkflowStepSpec,
   stepOutput: unknown,
@@ -1604,13 +1619,7 @@ export function evaluateExitGate(
         const verdict = stepOutput.verdict
         const clauses = Array.isArray(stepOutput.clauses) ? stepOutput.clauses : []
         const injectedUnknowns = Array.isArray(stepOutput.injectedUnknowns) ? stepOutput.injectedUnknowns : []
-        const evalUnknowns = isPlainRecord(stepOutput.evaluation) && Array.isArray(stepOutput.evaluation.unknowns)
-          ? stepOutput.evaluation.unknowns.filter((u) => isPlainRecord(u) && u.impactsEconomics !== false)
-          : []
-        const inputUnknowns = isPlainRecord(context.dealInput) && Array.isArray(context.dealInput.unknowns)
-          ? context.dealInput.unknowns.filter((u) => isPlainRecord(u) && u.impactsEconomics !== false)
-          : []
-        if (verdict === '能接' && (clauses.length > 0 || injectedUnknowns.length > 0 || evalUnknowns.length > 0 || inputUnknowns.length > 0)) {
+        if (verdict === '能接' && (clauses.length > 0 || hasBlockingEconomicUnknowns(context.dealInput, stepOutput.evaluation, injectedUnknowns))) {
           passed = false
           detail = '违反不变式：存在必谈条款或阻塞缺口时禁止标为「能接」'
         }
@@ -1888,7 +1897,7 @@ export function runHostDeterministicOperator(
     }
     const verdict: DealVerdict = hasBlock
       ? '不能接'
-      : (hasEscalation || injectedUnknowns.length > 0 ? '待核实' : '能接')
+      : (hasEscalation || hasBlockingEconomicUnknowns(ctx.dealInput, undefined, injectedUnknowns) ? '待核实' : '能接')
     return {
       verdict,
       escalated: hasEscalation,
@@ -1908,8 +1917,11 @@ export function runHostDeterministicOperator(
     }
     const sweep = runMoqStressSweep(ctx.dealInput.milestoneMfg, ctx.blueprint, ctx.customKernels?.get('milestone-mfg'))
     const baseScenario = sweep.scenarios.find((s) => s.ratioBps === 10000) ?? sweep.scenarios[0]
+    const verdict: DealVerdict = hasBlock
+      ? '不能接'
+      : (baseScenario.verdict === '能接' && hasBlockingEconomicUnknowns(ctx.dealInput, undefined, injectedUnknowns) ? '待核实' : baseScenario.verdict)
     return {
-      verdict: baseScenario.verdict,
+      verdict,
       escalated: hasEscalation,
       moqScenarios: sweep.scenarios,
       injectedUnknowns,
@@ -2157,7 +2169,7 @@ export function runHostDeterministicOperator(
 
   const verdict: DealVerdict = hasBlock
     ? '不能接'
-    : (injectedUnknowns.length > 0 && evaluation.verdict === '能接' ? '待核实' : evaluation.verdict)
+    : (evaluation.verdict === '能接' && hasBlockingEconomicUnknowns(reconciled, evaluation, injectedUnknowns) ? '待核实' : evaluation.verdict)
 
   return {
     verdict,

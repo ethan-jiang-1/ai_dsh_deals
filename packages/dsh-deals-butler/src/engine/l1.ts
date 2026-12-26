@@ -438,6 +438,8 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
   const aliases = options.aliases
   const caps = options.caps
   const sourcesRead: any[] = []
+  const opportunitySourcesRead: typeof sourcesRead = []
+  const contractSourcesRead: typeof sourcesRead = []
   const skipped = [...collected.skipped]
   const signals: any[] = []
   const interactions: any[] = []
@@ -496,8 +498,10 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
   }
 
   for (const { file, result, parsed } of activeEntries) {
-    sourcesRead.push({ ...result.meta, origin: 'l1', sourceType: parsed.sourceKind })
+    const sourceMeta = { ...result.meta, origin: 'l1', sourceType: parsed.sourceKind }
+    sourcesRead.push(sourceMeta)
     if (typeof parsed.contractId === 'string' && parsed.contractId !== '') {
+      contractSourcesRead.push(sourceMeta)
       contractDocuments.push({
         id: hashId('L1-DOC', [file.relativePath, parsed.contractId, parsed.date]),
         contractId: parsed.contractId,
@@ -512,6 +516,7 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
       })
       continue
     }
+    opportunitySourcesRead.push(sourceMeta)
     parsed.paragraphs.forEach((paragraph: string, index: number) => {
       const locator = `第 ${index + 1} 段`
       for (const rule of L1_SIGNAL_RULES) {
@@ -556,12 +561,18 @@ export async function loadL1Sources(rootDir: any, options: any = {}) {
       },
     })
   }
+  const byFile = (left: { file: string }, right: { file: string }) => left.file.localeCompare(right.file)
+  const sortedOpportunityRead = opportunitySourcesRead.sort(byFile)
+  const sortedContractRead = contractSourcesRead.sort(byFile)
   return {
     directory: L1_DIR,
     sources: {
-      read: sourcesRead.sort((left, right) => left.file.localeCompare(right.file)),
-      skipped: skipped.sort((left, right) => left.file.localeCompare(right.file)),
+      read: sourcesRead.sort(byFile),
+      opportunityRead: sortedOpportunityRead,
+      contractRead: sortedContractRead,
+      skipped: skipped.sort(byFile),
     },
+    hasOpportunityL1: sortedOpportunityRead.length > 0,
     signals,
     interactions,
     contractDocuments,

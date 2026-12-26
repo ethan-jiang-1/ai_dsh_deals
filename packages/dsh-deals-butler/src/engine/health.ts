@@ -545,7 +545,7 @@ export async function runHealth(rootDir: any, options: any = {}) {
     ...(hybrid.aliases.length > 0 ? { aliases: hybrid.aliases } : {}),
     ...(hybrid.l1Caps !== null ? { caps: { asOf, ...hybrid.l1Caps } } : {}),
   })
-  const l1Read = l1.sources.read.length > 0
+  const l1Read = l1.hasOpportunityL1
   const baseSignals = context.tables.signals
   const baseInteractions = context.tables.interactions
   const baseSignalsRead = baseSignals.status === 'read'
