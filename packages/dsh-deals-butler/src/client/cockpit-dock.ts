@@ -1071,14 +1071,34 @@ export function createCockpitDock(
         const activeFileEntry = selectedFile ? allEntries.find((e) => e.file === selectedFile) ?? null : null
         const matchingEvidence = activeFileEntry
           ? (() => {
-            const dealBoardItems: readonly { readonly evidences?: readonly { readonly file?: string; readonly excerpt?: string; readonly evidenceId?: string }[] }[] =
-              Array.isArray(snapshot.dealBoard?.deals) ? snapshot.dealBoard.deals : []
-            for (const item of dealBoardItems) {
-              for (const ev of item?.evidences ?? []) {
-                if (ev?.file === activeFileEntry.file && ev?.excerpt) return ev
-              }
+            const dealBoardItems: readonly {
+              readonly id?: string
+              readonly sourceId?: string
+              readonly quoteId?: string | null
+              readonly alternateQuoteIds?: readonly string[]
+              readonly evidences?: readonly { readonly file?: string; readonly excerpt?: string; readonly evidenceId?: string }[]
+            }[] = Array.isArray(snapshot.dealBoard?.deals) ? snapshot.dealBoard.deals : []
+            // 业务资料速览必须严格属于当前 anchor（V9 纯本单右栏）。
+            const collectionContractId = typeof collection?.contractId === 'string' ? collection.contractId : ''
+            const anchorDeal = anchorId !== 'overview'
+              ? (dealBoardItems.find((item) => item.id === anchorId || item.sourceId === anchorId)
+                ?? (collectionContractId !== ''
+                  ? dealBoardItems.find((item) => item.id === collectionContractId || item.sourceId === collectionContractId)
+                  : undefined)
+                ?? dealBoardItems.find((item) => item.quoteId === anchorId || item.alternateQuoteIds?.includes(anchorId)))
+              : null
+            for (const ev of collection?.evidence ?? []) {
+              if (ev?.file === activeFileEntry.file && ev?.excerpt) return ev
+            }
+            const anchorQuoteIds = new Set<string>()
+            if (anchorId !== 'overview' && quote?.quoteId) anchorQuoteIds.add(quote.quoteId)
+            if (anchorDeal?.quoteId) anchorQuoteIds.add(anchorDeal.quoteId)
+            for (const qid of anchorDeal?.alternateQuoteIds ?? []) anchorQuoteIds.add(qid)
+            for (const ev of anchorDeal?.evidences ?? []) {
+              if (ev?.file === activeFileEntry.file && ev?.excerpt) return ev
             }
             for (const q of quotes) {
+              if (!anchorQuoteIds.has(q?.quoteId)) continue
               for (const ev of q?.evidence ?? []) {
                 if (ev?.file === activeFileEntry.file && ev?.excerpt) return ev
               }

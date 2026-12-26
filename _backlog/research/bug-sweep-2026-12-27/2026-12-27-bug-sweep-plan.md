@@ -98,8 +98,8 @@ intent: 把 57 张 V9 E2E 猎人轮活跃缺陷按共享机制分成四个宽波
 |---|---|---|---|
 | W1 | 已归档（16 张，2026-12-27） | interrogate-W1：0 P0/0 P1，5 P2（4 修 / 1 送 W4） | `pnpm bug:archive` ×16 → `_archived/fixed_bugs/` |
 | W2 | 已归档（17 张，2026-12-27） | interrogate-W2：0 P0/0 P1，4 P2（全部已修） | `pnpm bug:archive` ×17 → `_archived/fixed_bugs/` |
-| W3 | 未开始 | — | — |
-| W4 | 未开始 | — | — |
+| W3 | 已归档（7 张，2026-12-27） | interrogate-W3：0 P0；首轮 1 P1/3 P2 全修，复审边界回归 1 P2 已修 | `pnpm bug:archive` ×7 → `_archived/fixed_bugs/` |
+| W4 | 已归档（17 张，2026-12-27） | interrogate-W4：0 P0；首轮 2 P1/3 P2 全修并复测 | `pnpm bug:archive` ×17 → `_archived/fixed_bugs/` |
 
 ## W1 独立只读 interrogate（2026-12-27）
 
@@ -136,3 +136,30 @@ intent: 把 57 张 V9 E2E 猎人轮活跃缺陷按共享机制分成四个宽波
 
 - W1 的 US-V8-01 动态 locale 失败（16 个 charter 中 15 PASS）仍是 57 之外未记录卡的问题；W2 未改 EN 文案，W4 必须处理并补 drawer residualCjk gate（W1 审查第 3 项）。
 - `behavior-eval-current.json` 因 `src/tools` 模型可见触发面变化，按无凭据规则刷新为 `status: unverified`（expires 2027-01-09，owner @deals-owner）；没有冒充 live 验证。
+
+## W3 独立只读 interrogate（2026-12-27）
+
+审查者：`subagent interrogate-w3`（非实现者、只读）。首轮 **VERDICT: ISSUES，0 P0 / 1 P1 / 3 P2**；全部修复后复审发现 1 个 P2 边界回归，再修后关闭。全部记录：
+
+| # | 发现 | 处置 |
+|---|---|---|
+| P1 | 新测试调 `String.prototype.isWellFormed`，tsconfig lib=ES2022，`pnpm typecheck` 失败 | **已修**：测试改用本地 UTF-16 well-formed 扫描 helper；typecheck 0 |
+| P2-1 | `presentation-meta.ts clipExcerpt` 仍按 UTF-16 159 截断，会劈开代理对（document 已安全但 chip 仍否） | **已修**：`evidence.ts` 导出 `clipUtf16Safe`，presentationMeta 复用；复审边界回归（160 字原样被截）也已修：raw.length≤160 原样返回，补 160/158a+😀 断言 |
+| P2-2 | `computeWorkflowWaves` 重复检测与 validate 自己的检测重复，validate 对同一重复 stepId 报两条 duplicate | **已修**：validate 推 waveCheck.issues 前按 `jsonPath\u0000message` 去重，补 duplicate issue count===1 断言 |
+| P2-3 | composite 子包 custom kernel fallback reason 未过 `sanitizeShortLabel`（控制字符/HTML 原样进入） | **已修**：`sanitizeShortLabel` 迁到 shared `short-label.ts`（declarative-eval 仍 re-export），子包/合并 reason 都走 sanitize；补 `<b>boom</b>\nline\u0007` → boom line 断言 |
+
+审查实际跑过：`node --test tests/engine/ledger-evidence-invariants.contract.test.ts tests/engine/e2e-hunt-known-bugs.contract.test.ts` → 11 pass；多组 engine/host 回归 60/30/21/39/18 pass；`pnpm typecheck` 0（修复后）；`node checks/rules/code-invariants.ts` ok。
+
+## W4 独立只读 interrogate（2026-12-27）
+
+审查者：`subagent interrogate-w4`（非实现者、只读）。首轮 **VERDICT: ISSUES，0 P0 / 2 P1 / 3 P2**；全部修复后定向复测，相关 client 套件 30/30、US-V8-11 与 US-V8-02 PASS。全部记录：
+
+| # | 发现 | 处置 |
+|---|---|---|
+| P1-1 | BUG-488 第一次换 warn label token 仍只有 2.79:1；新测试只 regex 常量、runner 无该 selector、无亮色对比度步 | **已修**：亮色 #b45309（实测 5.02:1），暗色 `--dsw-alias-state-warn-label`（5.62:1）；runner 加 `.dbt-v8-urgent-meta` 并新增 light audit；US-V8-02 PASS；真 Chrome contrast light/dark low=0 |
+| P1-2 | BUG-507 只覆盖 OPP-1101：OPP-1102/1105 的「进度停滞」、OPP-1103 的「关键人失联」仍中文，1103 detail 被静默丢弃 | **已修**：6 个 risk label 映射 + 竞品/关键人失联/决策链/停滞 detail 英文化；US-V8-11 遍历所有有已发现风险的 demo 抽屉（otherRiskDrawers=3, residual=0）；补 1102/1105/1103 测试 |
+| P2-1 | BUG-480 对 collection anchor（HT-2026-047#2026-12-15#2）过严 → 速览为空 | **已修**：anchor→contractId 查 deal，并先用 `resolvedCollection.item.evidence`；补 collection anchor 回归 |
+| P2-2 | BUG-509 的 `includes('合同')` 过宽，合同回款计划.csv 被误标 | **已修**：改精确 `noExt === '合同'`；补 Receivables Schedule 非回归 |
+| P2-3 | BUG-511 只改抽屉/Evidence，决策台/ToolView/DealCanvas 仍中文 locator | **已修**：全部显示点接 `localizeEvidenceLocator`；补 helper 断言与 EN 面回归 |
+
+修复后复测：`node --test tests/client/w4-client-contract-hardening.client.test.ts tests/client/e2e-hunt-known-bugs.client.test.ts tests/client/config-hub.client.test.ts tests/client/wave2-v8-modal-and-board.client.test.ts` → 30 pass；`US-V8-11` PASS（`otherRiskDrawers=3 otherResidualCjkCount=0`）；`US-V8-02` PASS；真 Chrome contrast light 49 checked below 0 / dark 49 checked below 0；`pnpm typecheck` 0。

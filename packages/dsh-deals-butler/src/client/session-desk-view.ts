@@ -23,7 +23,7 @@ import {
   buildDealRiskHandoffPrompt,
   buildQuoteDeskPrompt,
 } from './handoff-prompts.ts'
-import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull, VERDICT } from './helpers.ts'
+import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, localizeEvidenceLocator, safeIntOrNull, VERDICT } from './helpers.ts'
 
 export { collectionInstallmentKey, type CollectionInstallmentLike }
 
@@ -334,7 +334,7 @@ export function createSessionDeskView(
       h('div', { className: 'dbt-desk-card-head' },
         h('div', null,
           h('strong', null, t('evidence')),
-          item.file ? h('span', { className: 'dbt-tv-meta', style: { marginLeft: 8 } }, `${item.file}${item.locator ? ` · ${item.locator}` : ''}`) : null,
+          item.file ? h('span', { className: 'dbt-tv-meta', style: { marginLeft: 8 } }, `${item.file}${item.locator ? ` · ${localizeEvidenceLocator(item.locator, t)}` : ''}`) : null,
         ),
         h('button', { type: 'button', className: 'dbt-btn dbt-btn-ghost', onClick: onClose }, t('close')),
       ),
@@ -802,7 +802,7 @@ export function createSessionDeskView(
                   type: 'button',
                   className: 'dbt-evidence-btn',
                   onClick: () => openEvidenceInline(ev),
-                }, h(Icon, { name: 'doc', size: 12 }), `${ev.file ?? t('evidence')}${ev.locator ? ` · ${ev.locator}` : ''}`)),
+                }, h(Icon, { name: 'doc', size: 12 }), `${ev.file ?? t('evidence')}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
               ),
             ),
           ),
@@ -944,7 +944,7 @@ export function createSessionDeskView(
                 type: 'button',
                 className: 'dbt-evidence-btn',
                 onClick: () => openEvidenceInline(ev),
-              }, h(Icon, { name: 'doc', size: 12 }), `${ev.file ?? t('evidence')}${ev.locator ? ` · ${ev.locator}` : ''}`)),
+              }, h(Icon, { name: 'doc', size: 12 }), `${ev.file ?? t('evidence')}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
             ) : null,
           ),
         )
@@ -1120,7 +1120,7 @@ export function createSessionDeskView(
                 type: 'button',
                 className: 'dbt-evidence-btn',
                 onClick: () => openEvidenceInline(ev),
-              }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${ev.locator}` : ''}`)),
+              }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
             ) : null,
           ),
 

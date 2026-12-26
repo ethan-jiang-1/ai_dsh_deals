@@ -66,7 +66,7 @@ test('BUG-494: empty asOf is an argument error, not today', () => {
   assert.equal(typeof normalizeAsOf(undefined), 'string', 'omitted asOf must still default to today')
 })
 
-knownBug('BUG-500', { expectError: /BUG-500 deep evidence edit left ledgerSignature unchanged/, summary: 'ledgerSignature covers evidence below depth 6' }, async () => {
+test('BUG-500: ledgerSignature covers evidence below depth 6', async () => {
   const root = tempDataDir('deals-known-bug-500-')
   try {
     const rel = '原始资料/a/b/c/d/e/f/g/deep-evidence.md'
@@ -82,7 +82,7 @@ knownBug('BUG-500', { expectError: /BUG-500 deep evidence edit left ledgerSignat
   }
 })
 
-knownBug('BUG-501', { expectError: /BUG-501 evidence beyond the 100-file cap left ledgerSignature unchanged/, summary: 'ledgerSignature covers evidence beyond the 100-file cap' }, async () => {
+test('BUG-501: ledgerSignature covers evidence beyond the 100-file cap', async () => {
   const root = tempDataDir('deals-known-bug-501-')
   try {
     const dirRel = '原始资料/批量证据'
@@ -101,7 +101,7 @@ knownBug('BUG-501', { expectError: /BUG-501 evidence beyond the 100-file cap lef
   }
 })
 
-knownBug('BUG-503', { expectError: /BUG-503 duplicate stepId/, summary: 'duplicate stepId is reported as duplicate, not accepted or called a cycle' }, async () => {
+test('BUG-503: duplicate stepId is reported as duplicate, not accepted or called a cycle', async () => {
   const simpleDuplicate = [
     { stepId: 'a', dependsOn: [] },
     { stepId: 'a', dependsOn: [] },

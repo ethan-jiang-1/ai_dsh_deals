@@ -195,6 +195,17 @@ export function formatEvidenceScopeLabel(raw: string, isEn: boolean): string {
   return /[\u4e00-\u9fff]/.test(norm) ? 'Allowed docs' : norm
 }
 
+export function localizeEvidenceLocator(locator: string, t: (key: string) => string): string {
+  if (t('archLocale') !== 'en') return locator
+  const sheet = /^工作表「(.+?)」第 (\d+) 行$/.exec(locator)
+  if (sheet) return `Sheet "${sheet[1]}" · row ${sheet[2]}`
+  const paragraph = /^第 (\d+) 段$/.exec(locator)
+  if (paragraph) return `Paragraph ${paragraph[1]}`
+  const line = /^第 (\d+) 行$/.exec(locator)
+  if (line) return `Line ${line[1]}`
+  return locator
+}
+
 export function friendlyFileTitle(file: string, kind: string | undefined, isEn: boolean): string {
   const norm = String(file ?? '').replace(/\\/g, '/')
   const base = norm.split('/').pop() ?? norm
@@ -212,7 +223,7 @@ export function friendlyFileTitle(file: string, kind: string | undefined, isEn: 
     return isEn ? `Snapshot · ${noExt}` : `经营快照 · ${noExt}`
   }
   if (base.includes('商机表')) return isEn ? 'Opportunities Ledger' : '客户商机台账'
-  if (base.includes('合同台账') || base.includes('合同表')) return isEn ? 'Signed Contracts Ledger' : '已签合同台账'
+  if (base.includes('合同台账') || base.includes('合同表') || noExt === '合同') return isEn ? 'Signed Contracts Ledger' : '已签合同台账'
   if (base.includes('回款计划')) return isEn ? 'Receivables Schedule' : '合同回款排期表'
   if (base.includes('应收余额') || base.includes('财务')) return isEn ? 'Accounting Receivables' : '财务应收余额表'
   if (base.includes('报价单')) return isEn ? 'Formal Quotes Sheet' : '正式报价表'

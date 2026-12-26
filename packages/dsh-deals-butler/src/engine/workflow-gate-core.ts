@@ -1021,7 +1021,15 @@ export function validateMultiRoleWorkflowSpec(
   }
 
   const waveCheck = computeWorkflowWaves(raw.steps as readonly WorkflowStepSpec[])
-  if (!waveCheck.ok) issues.push(...waveCheck.issues)
+  if (!waveCheck.ok) {
+    const seenIssueKeys = new Set(issues.map((issue) => `${issue.jsonPath}\u0000${issue.message}`))
+    for (const issue of waveCheck.issues) {
+      const key = `${issue.jsonPath}\u0000${issue.message}`
+      if (seenIssueKeys.has(key)) continue
+      seenIssueKeys.add(key)
+      issues.push(issue)
+    }
+  }
   return { ok: issues.length === 0, issues, waves: waveCheck.waves }
 }
 

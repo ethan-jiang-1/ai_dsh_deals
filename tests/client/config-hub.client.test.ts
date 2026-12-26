@@ -307,3 +307,18 @@ test('V6.1 Settings Section & Bottom-Left Dock: slim Settings calls props.close(
 
   env.disposeAll()
 })
+
+
+test('BUG-481: mobile Config Hub 眼前生意 forces the deals panel even when previousPanelId is null', () => {
+  const env = loadClient({ initialPanelId: null })
+  env.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
+  env.ctx.layout.selectPanel(null)
+  env.plugin.connectorStore.openConfigHub('lineage')
+  assert.equal(env.getActivePanelId(), 'deals-config-hub')
+  assert.equal(env.plugin.connectorStore.getSnapshot().previousPanelId, null)
+  env.plugin.connectorStore.returnFromConfigHub('deals', true)
+  assert.equal(env.getActivePanelId(), 'deals', 'mobile 眼前生意 must land on the deals panel, not null/session')
+  const source = readFileSync(new URL('../../packages/dsh-deals-butler/src/client/config-hub-view.ts', import.meta.url), 'utf8')
+  assert.match(source, /returnFromConfigHub\('deals', true\)/, 'mobileNavHome must invoke the forced fallback')
+  env.disposeAll()
+})

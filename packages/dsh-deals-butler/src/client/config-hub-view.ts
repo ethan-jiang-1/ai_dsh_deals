@@ -158,7 +158,7 @@ export function createConfigHubView(
         h('button', {
           type: 'button',
           className: 'dbt-mobile-nav-btn',
-          onClick: () => deps.connectorStore.returnFromConfigHub(),
+          onClick: () => deps.connectorStore.returnFromConfigHub('deals', true),
         }, t('mobileNavHome')),
         h('button', {
           type: 'button',

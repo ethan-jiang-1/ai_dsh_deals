@@ -114,7 +114,7 @@ function loadShippedClient(t: (key: string) => string): ShippedClientEnv {
   }
 }
 
-knownBug('BUG-484', { expectError: /BUG-484 EN ArchetypeHub leaked fullwidth colon/, summary: 'EN ArchetypeHub leaks no fullwidth colon' }, async () => {
+test('BUG-484: EN ArchetypeHub leaks no fullwidth colon', async () => {
   const ui = createUiPrimitives(React as never)
   const ArchetypeHub = createArchetypeHubView(React as never, ui)
   const markup = renderToStaticMarkup(React.createElement(ArchetypeHub as React.ComponentType<Record<string, unknown>>, {
@@ -131,7 +131,7 @@ knownBug('BUG-484', { expectError: /BUG-484 EN ArchetypeHub leaked fullwidth col
   )
 })
 
-knownBug('BUG-480', { expectError: /BUG-480 business-file peek for anchor OPP-1104 must show this deal, not OPP-1101/, summary: 'OPP-1104 business-file peek shows only OPP-1104' }, async () => {
+test('BUG-480: OPP-1104 business-file peek shows only OPP-1104', async () => {
   const env = loadShippedClient(tZh)
   try {
     env.plugin.fusionStore.setSnapshotData({ ...rawSnapshot, shellMode: 'standalone' })
@@ -179,7 +179,7 @@ knownBug('BUG-480', { expectError: /BUG-480 business-file peek for anchor OPP-11
   }
 })
 
-knownBug('BUG-482', { expectError: /BUG-482 zero-active archetype card trade-epc is missing the 暂无在跑 badge/, summary: 'zero-active archetype cards show the 暂无在跑 badge' }, async () => {
+test('BUG-482: zero-active archetype cards show the 暂无在跑 badge', async () => {
   const ui = createUiPrimitives(hookReact)
   const ArchetypeHub = createArchetypeHubView(hookReact as never, ui)
   const view = mount(ArchetypeHub, {
@@ -229,4 +229,45 @@ test('BUG-483: decision brief Path C reaches the 1200 bps floor', () => {
     `BUG-483 decision brief Path C does not reach the floor (margin ${String(pathC.marginBps)} bps)`,
   )
   assert.ok(brief.paths.every((path) => path.reachesFloor), 'all three stated negotiation paths must reach the floor')
+})
+
+test('BUG-480: collection anchor business-file peek uses that installment evidence, not another deal', async () => {
+  const env = loadShippedClient(tZh)
+  try {
+    env.plugin.fusionStore.setSnapshotData({ ...rawSnapshot, shellMode: 'standalone' })
+    env.plugin.fusionStore.setRightbarSubView('files')
+    const registration = env.regs.find((entry) =>
+      entry.opts.name === 'sidebar.right.pane.tab' && entry.opts.key === '@local/dsh-deals-butler/dossier')
+    assert.ok(registration)
+    const view = mount(registration.comp, {
+      sessionId: 's-collection',
+      t: tZh,
+      useSessions: (selector: any) => selector({
+        byId: {
+          's-collection': {
+            projectionValues: {
+              agentPreset: 'deals',
+              dealsMatter: { anchorId: 'HT-2026-047#2026-12-15#2', anchorType: 'contract' },
+            },
+          },
+        },
+      }),
+    })
+    try {
+      const buttons = findAll(view.element, (node: any) => node?.type === 'button')
+      const fileButton = buttons.find((button: any) => textOf(button).includes('合同回款排期表'))
+      assert.ok(fileButton, 'collection anchor must expose the receivable schedule business file')
+      view.act(() => fileButton.props.onClick())
+      const peek = find(view.element, (node: any) => node?.props?.['data-testid'] === 'dossier-file-peek')
+      assert.ok(peek, 'collection anchor business-file peek must render')
+      const peekText = textOf(peek)
+      assert.match(peekText, /HT-2026-047/)
+      assert.match(peekText, /2026-12-15/)
+      assert.doesNotMatch(peekText, /2027-01-15/, 'the peek must follow the anchored installment, not another due date')
+    } finally {
+      view.unmount()
+    }
+  } finally {
+    env.dispose()
+  }
 })

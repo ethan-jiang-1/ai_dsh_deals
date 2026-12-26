@@ -895,6 +895,11 @@ window.__ModuleLoader__.load({
       }, [fusionState?.focusAnchorId, ready, board])
 
       useEffect(() => {
+        if (selectedDealId === null || !board || !Array.isArray(board.deals)) return
+        if (!board.deals.some((d: { id?: string }) => d.id === selectedDealId)) setSelectedDealId(null)
+      }, [board, selectedDealId])
+
+      useEffect(() => {
         if (!drawer || typeof document === 'undefined') return undefined
         const byId = lastTriggerIdRef.current ? document.getElementById(lastTriggerIdRef.current) : null
         const restoreFocusTarget = (byId ?? lastTriggerElRef.current) as DialogFocusableLike | null

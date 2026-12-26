@@ -28,7 +28,7 @@ import {
   type DialogContainerLike,
   type DialogFocusableLike,
 } from './dialog-focus-trap.ts'
-import { VERDICT, formatCompactMoney, formatMoney, formatPct, parseTableExcerptKvs } from './helpers.ts'
+import { VERDICT, formatCompactMoney, formatMoney, formatPct, localizeEvidenceLocator, parseTableExcerptKvs } from './helpers.ts'
 import {
   formatLocalizedDealName,
   localizeStageText,
@@ -259,6 +259,11 @@ function localizeBool(value: string, t: TranslateFn): string {
 
 function humanizeRiskLabel(label: string, t: TranslateFn): string {
   if (/pipeline/i.test(label)) return t('v8.riskPipelineLabel')
+  if (label === '进度停滞') return t('v8.riskStagnationLabel')
+  if (label === '竞品渗透') return t('v8.riskCompetitorLabel')
+  if (label === '关键人失联') return t('v8.riskKeyContactLabel')
+  if (label === '承诺泡沫') return t('v8.riskPromiseBubbleLabel')
+  if (label === '决策链缺口') return t('v8.riskDecisionChainLabel')
   return label
 }
 
@@ -269,6 +274,59 @@ function humanizeRiskDetail(detail: string): string {
     const pct = n / 100
     return `${n > 0 ? '+' : ''}${Number.isInteger(pct) ? String(pct) : pct.toFixed(1)}%`
   })
+}
+
+function localizeStageName(stage: string, t: TranslateFn): string {
+  const key = `v8.oppStageText.${stage}`
+  const translated = t(key)
+  return translated && translated !== key ? translated : stage
+}
+
+/** Engine verdict reasons are Chinese by contract; EN drawer must not leak them (BUG-507). */
+function localizeVerdictReason(reason: string, t: TranslateFn): string {
+  if (t('archLocale') !== 'en' || reason === '') return reason
+  if (reason === '真实毛利率无法计算，不能下结论。') return t('v8.verdictReasonMarginUnavailable')
+  if (reason === '真实毛利率超出安全整数范围，无法给出数值，按不能接处理。') return t('v8.verdictReasonMarginOutOfRange')
+  if (reason === '真实毛利率达到目标，但仍有必须谈的条款。') return t('v8.verdictReasonTargetButTerms')
+  let match = /^真实毛利率 (.+?)，低于底线 (.+?)。$/.exec(reason)
+  if (match) return t('v8.verdictReasonBelowFloor').replace('{margin}', match[1]).replace('{floor}', match[2])
+  match = /^真实毛利率 (.+?)，高于底线 (.+?) 但低于目标 (.+?)。$/.exec(reason)
+  if (match) return t('v8.verdictReasonAboveFloorBelowTarget').replace('{margin}', match[1]).replace('{floor}', match[2]).replace('{target}', match[3])
+  match = /^真实毛利率 (.+?) 达到目标 (.+?)，且没有必须谈的条款。$/.exec(reason)
+  if (match) return t('v8.verdictReasonAtTarget').replace('{margin}', match[1]).replace('{target}', match[2])
+  return reason
+}
+
+/** Translate the engine's Chinese risk-detail sentence for the EN drawer; unknown text is omitted rather than leaked. */
+function localizeRiskDetail(detail: string, t: TranslateFn): string {
+  const humanized = humanizeRiskDetail(detail)
+  if (t('archLocale') !== 'en') return humanized
+  let match = /^金额从 (.+?) 变为 (.+?)（(.+?)），阶段从「(.+?)」到「(.+?)」。$/.exec(humanized)
+  if (match) {
+    return `Amount changed from ${match[1]} to ${match[2]} (${match[3]}), stage from "${localizeStageName(match[4], t)}" to "${localizeStageName(match[5], t)}".`
+  }
+  match = /^最近一次实质接触在 (.+?)，距 (.+?) 已 (\d+) 天（阈值 (\d+) 天）。$/.exec(humanized)
+  if (match) {
+    return `Last substantive contact was on ${match[1]}, ${match[3]} days before ${match[2]} (threshold ${match[4]} days).`
+  }
+  match = /^最新销售承诺在 (.+?)（「(.+?)」），之后未见事实进展；距 (.+?) 已 (\d+) 天（阈值 (\d+) 天）。$/.exec(humanized)
+  if (match) {
+    return `Latest sales promise on ${match[1]} ("${match[2]}"), no factual progress since; ${match[4]} days from ${match[3]} (threshold ${match[5]} days).`
+  }
+  const signalText = (text: string): string => text
+    .replace(/竞品提及/g, 'competitor mention')
+    .replace(/比价/g, 'price comparison')
+    .replace(/关键人失联/g, 'key contact lost')
+  match = /^出现友商提及或比价：(.+)。$/.exec(humanized)
+  if (match) return `Competitor mention or price comparison: ${signalText(match[1])}.`
+  match = /^出现关键人失联信号：(.+)。$/.exec(humanized)
+  if (match) return `Key contact lost signal: ${signalText(match[1])}.`
+  match = /^尚未见到：(.+?)。$/.exec(humanized)
+  if (match) {
+    const missing = match[1].split('、').map((part) => part.replace('拍板人', 'decision maker').replace('预算口', 'budget owner'))
+    return `Not yet seen: ${missing.join(', ')}.`
+  }
+  return ''
 }
 
 function toFullQuoteInput(raw: Partial<QuoteCalcInput> | undefined): QuoteCalcInput | null {
@@ -350,6 +408,9 @@ export function createDealBriefDrawer(
     }>({ loading: false, data: null, error: null })
     const drawerRef = useRef<DialogContainerLike | null>(null)
     const closeBtnRef = useRef<DialogFocusableLike | null>(null)
+    const bodyRef = useRef<HTMLElement | null>(null)
+    const backBtnRef = useRef<DialogFocusableLike | null>(null)
+    const briefScrollRef = useRef(0)
     const onCloseRef = useRef(onClose)
     const originalEvIdRef = useRef(originalEvId)
     onCloseRef.current = onClose
@@ -367,6 +428,8 @@ export function createDealBriefDrawer(
       setOutlineCopied(false)
       setOriginalEvId(null)
       setOriginalFetch({ loading: false, data: null, error: null })
+      briefScrollRef.current = 0
+      if (bodyRef.current !== null) bodyRef.current.scrollTop = 0
     }, [deal.id, initialL2Mode])
 
     useEffect(() => {
@@ -405,7 +468,16 @@ export function createDealBriefDrawer(
     useEffect(() => {
       const prev = prevOrigEvRef.current
       prevOrigEvRef.current = originalEvId
-      if (prev !== null && originalEvId === null && typeof document !== 'undefined') {
+      if (typeof document === 'undefined') return
+      if (prev === null && originalEvId !== null) {
+        // Entering the single-layer original view must move focus into it
+        // (BUG-489); Esc still returns to the brief trigger.
+        const back = backBtnRef.current
+        if (back && typeof back.focus === 'function') back.focus()
+        return
+      }
+      if (prev !== null && originalEvId === null) {
+        if (bodyRef.current !== null) bodyRef.current.scrollTop = briefScrollRef.current
         const trigger = document.getElementById(`dbt-v8-ev-trigger-${deal.id}`)
         if (trigger && typeof trigger.focus === 'function') trigger.focus()
       }
@@ -561,10 +633,11 @@ export function createDealBriefDrawer(
     const hasUnresolvedCondition = deal.stage !== 'past' && Boolean(deal.missingCondition && deal.missingCondition.trim() !== '')
     const effectiveTone = deal.tone === 'ok' && hasUnresolvedCondition ? 'warn' : deal.tone
     const toneClass = effectiveTone === 'danger' ? 'is-danger' : effectiveTone === 'warn' ? 'is-warn' : effectiveTone === 'ok' ? 'is-ok' : 'is-neutral'
-    const headline = deal.quoteSummary?.verdictReason
+    const rawHeadline = deal.quoteSummary?.verdictReason
       || (typeof deal.overdueCents === 'number' && deal.overdueCents > 0
         ? `${t('v8.badgeOverdue')} ${formatCompactMoney(deal.overdueCents, missing, moneyStyle)} (${deal.maxOverdueDays}${t('v8.daysUnit')})`
         : deal.missingCondition || localizedStage)
+    const headline = localizeVerdictReason(rawHeadline, t)
 
     const factItems: { readonly label: string; readonly main: string; readonly sub?: string }[] = []
     if (deal.stage === 'past' && deal.pastMeta) {
@@ -622,7 +695,7 @@ export function createDealBriefDrawer(
         factItems.push({
           label: t('v8.drawerFactStatus'),
           main: activeRisks[0] ? humanizeRiskLabel(activeRisks[0].label, t) : deal.missingCondition,
-          sub: activeRisks[0]?.detail ? humanizeRiskDetail(activeRisks[0].detail) : undefined,
+          sub: activeRisks[0]?.detail ? (localizeRiskDetail(activeRisks[0].detail, t) || undefined) : undefined,
         })
       }
     }
@@ -637,6 +710,7 @@ export function createDealBriefDrawer(
     const openOriginalInDrawer = (evId: string | null) => {
       const targetId = evId ?? sortedEvidences[0]?.evidenceId ?? null
       if (OriginalContentComp && targetId) {
+        briefScrollRef.current = bodyRef.current?.scrollTop ?? 0
         setOriginalEvId(targetId)
         return
       }
@@ -713,9 +787,10 @@ export function createDealBriefDrawer(
         ),
 
         activeOriginalEv && OriginalContentComp
-          ? h('div', { className: 'dbt-v8-drawer-body', 'data-testid': 'v8-drawer-original-view' },
+          ? h('div', { ref: bodyRef, className: 'dbt-v8-drawer-body', 'data-testid': 'v8-drawer-original-view' },
             h('div', { className: 'dbt-v8-orig-bar' },
               h('button', {
+                ref: backBtnRef,
                 type: 'button',
                 className: 'dbt-btn',
                 'data-testid': 'v8-drawer-back-brief',
@@ -736,28 +811,28 @@ export function createDealBriefDrawer(
                     'data-evidence-id': ev.evidenceId ?? undefined,
                     className: `dbt-chip-btn${isActive ? ' is-active' : ''}`,
                     onClick: () => { if (ev.evidenceId) setOriginalEvId(ev.evidenceId) },
-                  }, `${friendlySourceLabel(ev.file, ev.kind, t)}${ev.locator ? ` · ${ev.locator}` : ''}`)
+                  }, `${friendlySourceLabel(ev.file, ev.kind, t)}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)
                 }),
               )
               : h('div', { className: 'dbt-v8-ev-meta', 'data-evidence-id': activeOriginalEv.evidenceId ?? undefined },
                 h('span', null, friendlySourceLabel(activeOriginalEv.file, activeOriginalEv.kind, t)),
-                activeOriginalEv.locator ? h('span', null, ` · ${activeOriginalEv.locator}`) : null,
+                activeOriginalEv.locator ? h('span', null, ` · ${localizeEvidenceLocator(activeOriginalEv.locator, t)}`) : null,
               ),
             h('div', { className: 'dbt-v8-orig-card' },
               h('div', { className: 'dbt-v8-ev-meta' },
                 h('span', null, activeOriginalEv.file),
-                activeOriginalEv.locator ? h('span', null, ` · ${activeOriginalEv.locator}`) : null,
+                activeOriginalEv.locator ? h('span', null, ` · ${localizeEvidenceLocator(activeOriginalEv.locator, t)}`) : null,
               ),
               originalFetch.loading
                 ? h('p', { className: 'dbt-detail-note' }, t('originalLoading'))
                 : originalFetch.error
-                  ? h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${originalFetch.error}`)
+                  ? h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}${isEn ? ': ' : '：'}${originalFetch.error}`)
                   : originalFetch.data
                     ? h(OriginalContentComp, { t, result: originalFetch.data })
                     : h('div', { className: 'dbt-v8-ev-excerpt' }, formatReadableExcerpt(activeOriginalEv.excerpt, t, activeOriginalEv.kind)),
             ),
           )
-          : h('div', { className: 'dbt-v8-drawer-body' },
+          : h('div', { ref: bodyRef, className: 'dbt-v8-drawer-body' },
           // Verdict box
           h('div', { className: `dbt-v8-verdict-box ${toneClass}` },
             h('strong', null, headline),
@@ -1009,7 +1084,7 @@ export function createDealBriefDrawer(
                     return h('li', { key: ev.evidenceId ?? idx, className: 'dbt-v8-ev-item' },
                       h('div', { className: 'dbt-v8-ev-meta' },
                         h('span', null, friendlySourceLabel(ev.file, ev.kind, t)),
-                        ev.locator ? h('span', null, ` · ${ev.locator}`) : null,
+                        ev.locator ? h('span', null, ` · ${localizeEvidenceLocator(ev.locator, t)}`) : null,
                       ),
                       kvs.length > 0
                         ? h('div', { className: 'dbt-v8-ev-kvs' },

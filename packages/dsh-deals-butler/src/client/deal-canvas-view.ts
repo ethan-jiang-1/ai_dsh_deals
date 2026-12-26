@@ -24,7 +24,7 @@ import {
   formatWanFromCents,
 } from '../engine/deal-finance-core.ts'
 import { SANDBOX_INPUT_BOUNDS } from '../engine/quote-core.ts'
-import { VERDICT } from './helpers.ts'
+import { localizeEvidenceLocator, VERDICT } from './helpers.ts'
 
 export type CanvasDensity = 'full' | 'toolview' | 'sidebar'
 
@@ -290,7 +290,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
                   type: 'button',
                   className: 'dbt-evidence-btn',
                   onClick: () => onOpenEvidence?.(ev),
-                }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${ev.locator}` : ''}`)),
+                }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
               ),
             )
           : null,
@@ -461,7 +461,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
             type: 'button',
             className: 'dbt-evidence-btn dbt-tv-chip',
             onClick: () => onOpenEvidence?.(ev),
-          }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${ev.locator}` : ''}`)),
+          }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
         ) : null,
       )
     }
@@ -769,7 +769,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
           type: 'button',
           className: 'dbt-evidence-btn',
           onClick: () => onOpenEvidence?.(ev),
-        }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${ev.locator}` : ''}`)),
+        }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
       ) : null,
       (meta.truncated?.evidence ?? 0) > 0 ? h('p', { className: 'dbt-detail-note', 'data-testid': 'canvas-truncated-evidence' },
         isEn

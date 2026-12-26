@@ -18,7 +18,7 @@
 | [dist-smoke.ts](../../probes/dsh/dist-smoke.ts) | 420 | clean-profile TGZ 安装 + 页面 | 真打包/安装/启动 | —（check:full 的 probe:dist，未单测） |
 | [firefox-link-access.ts](../../probes/browser/firefox-link-access.ts) | 292 | Firefox Fetch Metadata 403 入口 | Chrome 不能替代 Firefox 的 Fetch Metadata 行为；手工证据，不进 `check:runtime` | —（手工） |
 | `behavior-eval-*.ts` | — | 真 DSH v4 日志 / 盲评 | opt-in，不进默认门 | — |
-| [e2e/](../../probes/e2e/) (`charters` / `fixtures` / `recorder` / `seeder` / `session` / `runner` / `oracles`) | 4983 (498+514+638+299+1206+1802+26) | 按需 Story Charter 探索与回放工作台（16 条 V8/V7.2/EN/Session/XLSX/Scale/对抗场景、原生 DSH `locale.preference` 切换、LLM-free `seeder.ts` 会话注入、DSH 原生 Inspector `DSHInspector.getCordisTree` + `Log.enable` stall 采样、`slot-inspector` 挂载、脱敏 `trace.jsonl`/`receipt.json`/`failure-dump.json` 与 `--replay` 还原） | 探索/复现工作台，暂不进 `check:runtime`（待单项满足 3 连绿与用户批准） | ~6–13s/场景；Round 2 6 场景含 `--inspector` 70s，回放 `US-V8-16` 7.3s |
+| [e2e/](../../probes/e2e/) (`charters` / `fixtures` / `recorder` / `seeder` / `session` / `runner` / `oracles`) | 5028 (498+514+638+299+1206+1847+26) | 按需 Story Charter 探索与回放工作台（16 条 V8/V7.2/EN/Session/XLSX/Scale/对抗场景、原生 DSH `locale.preference` 切换、LLM-free `seeder.ts` 会话注入、DSH 原生 Inspector `DSHInspector.getCordisTree` + `Log.enable` stall 采样、`slot-inspector` 挂载、脱敏 `trace.jsonl`/`receipt.json`/`failure-dump.json` 与 `--replay` 还原） | 探索/复现工作台，暂不进 `check:runtime`（待单项满足 3 连绿与用户批准） | ~6–13s/场景；Round 2 6 场景含 `--inspector` 70s，回放 `US-V8-16` 7.3s |
 
 ## 断言级 Top 候选（下一次下沉优先）
 

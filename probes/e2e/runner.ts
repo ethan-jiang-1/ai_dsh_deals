@@ -214,10 +214,24 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       }
     })
 
-    await session.step('dark-mode-contrast', 'Switch to dark mode and audit WCAG contrast on V8 cards', async () => {
+    await session.step('dark-mode-contrast', 'Audit light and dark WCAG contrast on V8 cards including the warn amount', async () => {
+      await session.setColorScheme('light')
+      const lightItems = await session.auditContrast([
+        '.dbt-v8-urgent-meta',
+        '.dbt-v8-card-name',
+        '.dbt-v8-card-summary',
+        '.dbt-v8-w-label',
+        '.dbt-v8-w-val',
+        '.dbt-v8-calm-text',
+        '.dbt-v8-focus-pill',
+        '.dbt-v8-arch-pill',
+      ])
+      const lightLow = lightItems.filter((item) => item.ratio < (item.selector.includes('pill') ? 3.0 : 4.5))
+      const lightShot = await session.screenshot('04-l0-light.png')
       await session.setColorScheme('dark')
       const bodyBg = await session.evaluate<string>('getComputedStyle(document.body).backgroundColor')
       const items = await session.auditContrast([
+        '.dbt-v8-urgent-meta',
         '.dbt-v8-card-name',
         '.dbt-v8-card-summary',
         '.dbt-v8-w-label',
@@ -232,12 +246,13 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       })
       const darkShot = await session.screenshot('04-l0-dark.png')
       await session.setColorScheme('light')
+      const lowSummary = (label: string, list: typeof low) => `${label} (${list.length}): ${list.map((x) => `${x.selector}=${x.ratio}:1 (${x.fg} on ${x.bg})`).join('; ')}`
       return {
         oracle: {
-          ok: low.length === 0,
-          summary: low.length === 0
-            ? `bodyBg=${bodyBg}, checked ${items.length} elements, all pass WCAG (4.5 text / 3.0 pill), shot=${darkShot}`
-            : `bodyBg=${bodyBg}, low contrast (${low.length}): ${low.map((x) => `${x.selector}=${x.ratio}:1 (${x.fg} on ${x.bg})`).join('; ')}`,
+          ok: low.length === 0 && lightLow.length === 0,
+          summary: low.length === 0 && lightLow.length === 0
+            ? `bodyBg=${bodyBg}, lightChecked=${lightItems.length}, darkChecked=${items.length}, all pass WCAG (4.5 text / 3.0 pill), lightShot=${lightShot}, darkShot=${darkShot}`
+            : `${lowSummary('light low contrast', lightLow)}; ${lowSummary('dark low contrast', low)}`,
         },
       }
     })
@@ -792,12 +807,42 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const drawerText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-drawer"]\')?.innerText ?? ""')
       const hasEnChrome = /Margin|Sandbox|Close|Evidence|Negotiation/i.test(drawerText)
       const leakedLabels = ['未见决策人', '范围未锁', '已签约', '底牌'].filter((s) => drawerText.includes(s))
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const drawerDeals = snap.payload?.dealBoard?.deals ?? []
+      const drawerDataValues = drawerDeals.flatMap((deal) => [
+        deal.name,
+        deal.displayName,
+        deal.disambiguationTag,
+        deal.customer,
+        deal.owner,
+        deal.missingCondition,
+        ...(deal.evidences ?? []).flatMap((ev) => [
+          ev.file,
+          ev.excerpt,
+          ...String(ev.file ?? '').split(/[\\/；;=，,\s]+/),
+          ...String(ev.excerpt ?? '').split(/[；;=，,\s]+/),
+        ]),
+      ])
+      const residualCjk = residualCjkTokens(drawerText, drawerDataValues)
       await session.screenshot('02-en-drawer.png')
       await session.click('[data-testid="v8-deal-drawer-close"]')
+      const otherRiskDeals = drawerDeals.filter((deal) => {
+        if (deal.id === 'OPP-1101') return false
+        const risks = (deal as { readonly risks?: readonly { readonly state?: string }[] }).risks
+        return Array.isArray(risks) && risks.some((risk) => risk?.state === '已发现')
+      })
+      const otherResiduals: string[] = []
+      for (const other of otherRiskDeals) {
+        await session.click(`[data-testid="v8-deal-card-${other.id}"]`)
+        await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+        const otherText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-drawer"]\')?.innerText ?? ""')
+        otherResiduals.push(...residualCjkTokens(otherText, drawerDataValues))
+        await session.click('[data-testid="v8-deal-drawer-close"]')
+      }
       return {
         oracle: {
-          ok: hasEnChrome && leakedLabels.length === 0,
-          summary: `hasEnChrome=${hasEnChrome}, leakedLabels=[${leakedLabels.join(',')}]`,
+          ok: hasEnChrome && leakedLabels.length === 0 && residualCjk.length === 0 && otherResiduals.length === 0,
+          summary: `hasEnChrome=${hasEnChrome}, leakedLabels=[${leakedLabels.join(',')}], residualCjkCount=${residualCjk.length}, residualCjkSample=[${residualCjk.slice(0, 6).join('|')}], otherRiskDrawers=${otherRiskDeals.length}, otherResidualCjkCount=${otherResiduals.length}, otherResidualSample=[${otherResiduals.slice(0, 6).join('|')}]`,
         },
       }
     })

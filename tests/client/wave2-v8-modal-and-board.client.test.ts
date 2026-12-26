@@ -889,3 +889,80 @@ test('dialog-focus-trap regression: stale handle unregister does not evict repla
     resetStackedDialogRegistry()
   }
 })
+
+test('BUG-487: removed selected deal clears selection and restoring the data does not auto-reopen it', async () => {
+  const data = await demoSnap(true)
+  const plugin = loadLivePlugin(hookReact)
+  const HomeView = plugin.components.HomeView
+  const mounted = mount(HomeView, { t: tZh, data, error: null, loading: false, onRefresh: () => {} })
+  try {
+    const boardEl = find(mounted.element, (el: any) => typeof el?.type === 'function' && el?.props?.board)
+    assert.ok(boardEl, 'HomeView must render DealBoardHome')
+    mounted.act(() => boardEl.props.onSelectDeal('OPP-1101'))
+    assert.ok(find(mounted.element, (el: any) => el?.props?.deal?.id === 'OPP-1101'), 'OPP-1101 drawer must be open')
+    const without = { ...data, dealBoard: { ...data.dealBoard, deals: data.dealBoard.deals.filter((d: any) => d.id !== 'OPP-1101') } }
+    mounted.setProps({ ...mounted.props, data: without })
+    assert.equal(find(mounted.element, (el: any) => el?.props?.deal?.id === 'OPP-1101'), null, 'deleted deal drawer must close')
+    mounted.setProps({ ...mounted.props, data })
+    assert.equal(find(mounted.element, (el: any) => el?.props?.deal?.id === 'OPP-1101'), null, 'restored deal must not resurrect a stale selectedDealId')
+  } finally {
+    mounted.unmount()
+  }
+})
+
+test('BUG-489/505/506: original view gets focus, back restores brief scroll, and next deal resets scroll to top', async () => {
+  resetStackedDialogRegistry()
+  const { doc } = makeFakeDocument()
+  const prevDoc = (globalThis as any).document
+  ;(globalThis as any).document = doc
+  try {
+    const data = await demoSnap(true)
+    const deals = data.dealBoard.deals as readonly any[]
+    const deal = deals.find((d: any) => d.id === 'OPP-1101')!
+    const nextDeal = deals.find((d: any) => d.id !== deal.id)!
+    const ui = createUiPrimitives(hookReact as any)
+    const { DealBriefDrawer } = createDealBriefDrawer(hookReact as any, ui, {
+      QuoteSandboxPanel: () => null,
+      OriginalContent: () => null,
+    })
+    const mounted = mount(DealBriefDrawer, {
+      t: tZh,
+      deal,
+      allDeals: deals,
+      data,
+      qualifyOverrides: {},
+      onToggleQualify: () => {},
+      onSelectDeal: () => {},
+      onClose: () => {},
+      onOpenEvidence: () => {},
+    })
+    try {
+      const bodyEl = find(mounted.element, (el: any) => el?.props?.className === 'dbt-v8-drawer-body')
+      assert.ok(bodyEl?.props?.ref, 'brief body must expose a ref')
+      const bodyRef = bodyEl.props.ref
+      bodyRef.current = { scrollTop: 82 }
+      const openBtn = find(mounted.element, (el: any) => el?.props?.['data-testid'] === 'v8-open-evidence-btn')
+      assert.ok(openBtn, 'evidence open button must exist')
+      mounted.act(() => openBtn.props.onClick())
+      const backEl = find(mounted.element, (el: any) => el?.props?.['data-testid'] === 'v8-drawer-back-brief')
+      assert.ok(backEl?.props?.ref, 'original view back button must expose a ref')
+      const backRef = backEl.props.ref
+      let focused = 0
+      backRef.current = { focus() { focused += 1 } }
+      bodyRef.current = { scrollTop: 0 }
+      mounted.act(() => backEl.props.onClick())
+      assert.equal(bodyRef.current.scrollTop, 82, 'back from original view must restore the brief scroll position')
+      const openAgain = find(mounted.element, (el: any) => el?.props?.['data-testid'] === 'v8-open-evidence-btn')
+      mounted.act(() => openAgain.props.onClick())
+      assert.ok(focused > 0, 'entering the original view must focus its back button')
+      bodyRef.current = { scrollTop: 165 }
+      mounted.setProps({ ...mounted.props, deal: nextDeal, allDeals: deals })
+      assert.equal(bodyRef.current.scrollTop, 0, 'switching deals must reset the drawer scroll to the top')
+    } finally {
+      mounted.unmount()
+    }
+  } finally {
+    ;(globalThis as any).document = prevDoc
+    resetStackedDialogRegistry()
+  }
+})

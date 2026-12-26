@@ -114,7 +114,7 @@ interface HomeQuotesLike {
 }
 
 interface HomeDealBoardLike {
-  readonly deals?: readonly { readonly id: string; readonly evidences?: readonly EvidenceNode[] }[]
+  readonly deals?: readonly { readonly id: string; readonly sourceId?: string; readonly evidences?: readonly EvidenceNode[] }[]
 }
 
 interface HomeEffectiveRulesLike {
@@ -217,9 +217,24 @@ function deriveCrossBrief({
 }) {
   const opportunities: readonly HomeOpportunityLike[] = Array.isArray(health?.opportunities) ? health.opportunities : []
   const oppById = new Map<string, HomeOpportunityLike>(opportunities.map((o) => [o.opportunityId, o]))
-  const boardDealById = new Map<string, { readonly evidences?: readonly EvidenceNode[] }>(
-    Array.isArray(dealBoard?.deals) ? dealBoard.deals.map((d) => [d.id, d]) : [],
+  const boardDeals = Array.isArray(dealBoard?.deals) ? dealBoard.deals : []
+  const boardDealById = new Map<string, { readonly id: string; readonly evidences?: readonly EvidenceNode[] }>(
+    boardDeals.map((d) => [d.id, d]),
   )
+  const boardDealBySourceId = new Map<string, { readonly id: string; readonly evidences?: readonly EvidenceNode[] }>()
+  for (const deal of boardDeals) {
+    const sourceId = typeof deal.sourceId === 'string' && deal.sourceId !== '' ? deal.sourceId : null
+    if (sourceId === null) continue
+    const previous = boardDealBySourceId.get(sourceId)
+    // After a duplicate ID is disambiguated, the same sourceId can be shared by
+    // an opportunity and a quote. gapCoverage.opportunityId always names the
+    // opportunity side, so prefer its canonical `opp:` entry.
+    if (previous === undefined || (deal.id.startsWith('opp:') && !previous.id.startsWith('opp:'))) {
+      boardDealBySourceId.set(sourceId, deal)
+    }
+  }
+  const boardDealForOpportunity = (opportunityId: string) =>
+    boardDealById.get(opportunityId) ?? boardDealBySourceId.get(opportunityId)
   const wowById = new Map<string, { deltaCents: number; fromCents: number | null; toCents: number | null; reason: string | null }>()
   for (const change of overview?.weekOverWeek?.changes ?? []) {
     if (change.field === '金额' && typeof change.deltaCents === 'number') {
@@ -241,7 +256,7 @@ function deriveCrossBrief({
     const h = oppById.get(deal.opportunityId)
     const w = wowById.get(deal.opportunityId)
     const flaggedRisks = (h?.risks ?? []).filter((r) => r.state === '已发现')
-    const boardDeal = boardDealById.get(deal.opportunityId)
+    const boardDeal = boardDealForOpportunity(deal.opportunityId)
     const canonicalTableEvId = new Map<string, string>()
     for (const ev of boardDeal?.evidences ?? []) {
       if (ev?.kind === 'table' && typeof ev.evidenceId === 'string' && ev.evidenceId !== '') {

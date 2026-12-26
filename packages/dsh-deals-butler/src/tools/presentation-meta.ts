@@ -8,7 +8,7 @@
  */
 import { realpathSync } from 'node:fs'
 import { basename, dirname, posix, resolve } from 'node:path'
-import { evidenceIdOf } from '../engine/evidence.ts'
+import { clipUtf16Safe, evidenceIdOf } from '../engine/evidence.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
 import { quarterOfDate } from '../engine/dates.ts'
@@ -122,7 +122,8 @@ interface MetaArgsLike {
 
 function clipExcerpt(text: unknown): string {
   const raw = String(text ?? '').replace(/\s+/g, ' ').trim()
-  return raw.length <= MAX_EXCERPT ? raw : `${raw.slice(0, MAX_EXCERPT - 1)}…`
+  if (raw.length <= MAX_EXCERPT) return raw
+  return clipUtf16Safe(raw, MAX_EXCERPT - 1)
 }
 
 function collectChips(source: unknown, out: EvidenceChip[] = [], seen = new Set<string>()): EvidenceChip[] {

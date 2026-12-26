@@ -2168,12 +2168,13 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       state = { ...state, rulesDraft: draft }
       emit()
     },
-    returnFromConfigHub(fallbackPanelId = 'deals') {
+    returnFromConfigHub(fallbackPanelId = 'deals', forceFallback = false) {
       state = { ...state, activeView: 'none', aiSecretError: null, addFormError: null }
       emit()
       if (typeof boundLayout?.selectPanel === 'function') {
+        const targetPanel = forceFallback ? fallbackPanelId : state.previousPanelId
         try {
-          boundLayout.selectPanel(state.previousPanelId)
+          boundLayout.selectPanel(targetPanel)
         } catch {
           try { boundLayout.selectPanel(fallbackPanelId) } catch { /* noop */ }
         }

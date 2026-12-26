@@ -493,3 +493,27 @@
 | [BUG-496](BUG-496-xlsx-serial-60-rejects-whole-sheet.md) | xlsx 1900 日期系统 serial 60（2-29 伪闰日）整表拒绝，与日期序列号≥1 合同冲突 | 2026-12-27 |
 | [BUG-497](BUG-497-l1-cap-fractional-not-rejected.md) | L1 上限传非整数 1.5 天不回退默认，按 1.5 天窗口/2 段生效 | 2026-12-27 |
 | [BUG-498](BUG-498-moq-stress-sweep-ignores-layer1-thresholds.md) | 宿主 moq-stress-sweep 被样例旧阈值劫持：Layer 1 floor 9000 时仍判有条件接 | 2026-12-27 |
+| [BUG-493](BUG-493-evidence-clip-splits-emoji-surrogate.md) | clip() 按 UTF-16 截 700 切断 emoji 代理对，证据高亮出现孤立 \ud83d | 2026-12-27 |
+| [BUG-499](BUG-499-composite-subkernel-fallback-reason-lost.md) | composite 子包 custom kernel 失败静默回退，customKernelFallbackReason 丢失 | 2026-12-27 |
+| [BUG-500](BUG-500-ledger-signature-depth-6-blind-spot.md) | ledgerSignature 的 原始资料/ 只扫 6 层，第 7 层证据可校验但改内容指纹不变 | 2026-12-27 |
+| [BUG-501](BUG-501-ledger-signature-100-file-blind-spot.md) | 原始资料/ 超过 100 份证据后第 101 份起不入 ledgerSignature，读取器仍可校验 | 2026-12-27 |
+| [BUG-502](BUG-502-crossbrief-evidence-ids-misaligned-after-rename.md) | deal ID 去重改名后 crossBrief.priorityAlerts.evidenceIds 回退旧 ID，与 dealBoard 对不齐 | 2026-12-27 |
+| [BUG-503](BUG-503-workflow-waves-duplicate-step-id-misreported.md) | computeWorkflowWaves 不识别重复 stepId：简单图 ok、真实图误报 cycle | 2026-12-27 |
+| [BUG-504](BUG-504-evidence-doc-ledger-signature-scope-stale.md) | EVIDENCE.md 仍称 ledgerSignature 不含 原始资料/ 原文，与 BUG-451 修复后的实现矛盾 | 2026-12-27 |
+| [BUG-480](BUG-480-dossier-business-file-peek-cross-deal.md) | 业务资料速览串单：OPP-1104 点客户商机台账显示 OPP-1101 原文并打开其证据 | 2026-12-27 |
+| [BUG-481](BUG-481-config-hub-mobile-home-returns-to-null.md) | 移动端 Config Hub「眼前生意」按钮从会话进入时回空面板（selectPanel null） | 2026-12-27 |
+| [BUG-482](BUG-482-studio-archetype-zero-active-count-hidden.md) | Tab 3 五类 0 单原型卡不显示在跑单数（archNoActiveDeals 定义未用） | 2026-12-27 |
+| [BUG-483](BUG-483-decision-brief-path-c-does-not-reach-floor.md) | 决策研判称三条达线路径，但主演示单 Path C 仍低于底线（1127<1200） | 2026-12-27 |
+| [BUG-484](BUG-484-en-fullwidth-colon-leak.md) | EN 新文案泄漏中文全角冒号 U+FF1A（ArchetypeHub ×2、原文读取失败、evidence-workbench） | 2026-12-27 |
+| [BUG-486](BUG-486-long-deal-name-overflows-board-and-drawer.md) | 超长单名把单卡与抽屉横向撑爆（标题 2532px / drawer 2550 vs 680） | 2026-12-27 |
+| [BUG-487](BUG-487-deleted-deal-revives-stale-drawer.md) | 被删单子恢复后抽屉无人点击自动复活（selectedDealId 僵尸） | 2026-12-27 |
+| [BUG-488](BUG-488-warn-card-amount-contrast-fails-light.md) | 浅色「今日先盯」warn 卡金额对比度 2.15:1（f59e0b on white 12px） | 2026-12-27 |
+| [BUG-489](BUG-489-original-view-focus-drops-to-body.md) | 抽屉内钻原文后焦点掉到 BODY，下一次 Tab 落到「下一单」 | 2026-12-27 |
+| [BUG-490](BUG-490-stage-filter-pills-missing-aria-pressed.md) | 阶段筛选药丸无 aria-pressed，当前态只用 class 表达 | 2026-12-27 |
+| [BUG-505](BUG-505-drawer-original-back-loses-scroll-position.md) | 抽屉内钻原文返回后滚动位置丢失（scrollTop 82→0，Esc 同） | 2026-12-27 |
+| [BUG-506](BUG-506-drawer-next-inherits-scroll-offset.md) | 「下一单」继承上一单滚动偏移：scrollTop 165 → 新单落到底部 32 | 2026-12-27 |
+| [BUG-507](BUG-507-en-drawer-verdict-reason-chinese.md) | EN 抽屉仍显示引擎中文：verdictReason「真实毛利率 8.86%，低于底线 12.00%。」 | 2026-12-27 |
+| [BUG-508](BUG-508-en-lineage-assumptions-chinese.md) | EN 已读资料 Calculation assumptions 整段中文（季度/阶段概率/口径日期） | 2026-12-27 |
+| [BUG-509](BUG-509-en-contract-file-title-untranslated.md) | EN 业务表文件标题漏译：销售/合同.csv 显示中文「合同」（其余 7 个英文） | 2026-12-27 |
+| [BUG-510](BUG-510-en-dock-title-clipped.md) | EN 左栏唯一入口「Data & Rules」被裁成「Data & R…」（73px vs 62px） | 2026-12-27 |
+| [BUG-511](BUG-511-en-evidence-locator-chinese.md) | EN 证据定位仍为引擎中文「第 N 段 / 第 N 行」（Source note · 第 2 段） | 2026-12-27 |

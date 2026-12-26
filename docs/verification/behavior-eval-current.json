@@ -4,6 +4,6 @@
   "verifiedAt": "2026-12-27",
   "expires": "2027-01-09",
   "owner": "@deals-owner",
-  "triggerDigest": "3c542c99d8a7b0db6c949bd5f674386c250b1c2d0c71c91aa1daa032e3ba9246",
+  "triggerDigest": "809d3b0ab77f6ed1f850186548add68887d21ee748bc6e991bd0ba57d99c1075",
   "unverifiedReason": "No live dual-vendor LLM credentials configured in isolated local harness; offline 12-scenario transcript probe and swapped blind-AB self-check verified."
 }

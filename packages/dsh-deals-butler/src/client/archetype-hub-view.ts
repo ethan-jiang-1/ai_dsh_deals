@@ -741,9 +741,10 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                 h('code', { className: 'dbt-arch-id-key' }, item.id),
               ),
               h('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
-                activeCount > 0
-                  ? h(Badge, { tone: 'brand' }, `${t('archActiveDealsPrefix')} ${activeCount} ${t('archActiveDealsSuffix')}`)
-                  : null,
+                h(Badge, { tone: activeCount > 0 ? 'brand' : 'muted' },
+                  activeCount > 0
+                    ? `${t('archActiveDealsPrefix')} ${activeCount} ${t('archActiveDealsSuffix')}`
+                    : t('archNoActiveDeals')),
                 item.customized ? h(Badge, { tone: 'success' }, t('archBadgeCustom')) : null,
               ),
             ),
@@ -771,7 +772,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             'data-testid': 'arch-copy-slug-btn',
             onClick: () => { void handleCopy(`slug:${selected.slug}`, selected.slug) },
           },
-            h('span', null, `${t('archCanonicalIdLabel')}：`),
+            h('span', null, `${t('archCanonicalIdLabel')}${isEn ? ': ' : '：'}`),
             h('code', null, selected.slug),
             h('span', { className: 'dbt-arch-id-copy' }, copyState === `slug:${selected.slug}` ? t('studioCopied') : t('archCopyIdBtn')),
           ),
@@ -907,7 +908,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
           ),
 
           selected.attachedWorkflowIds.length > 0 ? h('div', { className: 'dbt-arch-wf-ids' },
-            h('span', { className: 'dbt-detail-note' }, `${t('archBoundWorkflowsHeading')}：`),
+            h('span', { className: 'dbt-detail-note' }, `${t('archBoundWorkflowsHeading')}${isEn ? ': ' : '：'}`),
             selected.attachedWorkflowIds.map((wfId: string) => h('button', {
               key: wfId,
               type: 'button',

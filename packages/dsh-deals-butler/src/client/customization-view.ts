@@ -9,6 +9,53 @@ import { buildIncrementalRulesExport, mergeRules } from '../engine/rules-core.ts
 import { formatDateTime, friendlyFileTitle } from './helpers.ts'
 import { collectSnapshotSources, collectSnapshotUnknownGroups, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
+
+function localizeAssumptions(items: readonly unknown[], t: (key: string) => string): string[] {
+  if (t('archLocale') !== 'en') return items.map((item) => String(item))
+  const stageName = (name: string): string => {
+    const key = `v8.oppStageText.${name}`
+    const translated = t(key)
+    return translated && translated !== key ? translated : name
+  }
+  return items.map((raw) => {
+    const item = String(raw)
+    let m = /^季度：(.+?)；已签按签约日在本季的合同统计。$/.exec(item)
+    if (m) return `Quarter: ${m[1]}; signed contracts counted by signing date in this quarter.`
+    m = /^高置信在途：预计签约日在本季且阶段概率 ≥ (\d+) bps 的在途商机金额，属于推断。$/.exec(item)
+    if (m) return `High-confidence pipeline: open opportunities expected to close this quarter with stage probability ≥ ${m[1]} bps; classified as inference.`
+    if (item === '缺口 = 本季目标 - 已签 - 高置信在途。') return 'Gap = quarterly target − signed − high-confidence pipeline.'
+    m = /^阶段概率（bps）：(.+)$/.exec(item)
+    if (m) return `Stage probabilities (bps): ${m[1].split('，').map((pair) => {
+      const idx = pair.indexOf('=')
+      if (idx < 0) return pair
+      return `${stageName(pair.slice(0, idx))}=${pair.slice(idx + 1)}`
+    }).join(', ')}`
+    m = /^进度停滞：最近一次实质接触距 (.+?) 超过 (\d+) 天。$/.exec(item)
+    if (m) return `Stagnation: last substantive contact is more than ${m[2]} days before ${m[1]}.`
+    m = /^竞品渗透：最近 (\d+) 天内信号表出现「竞品提及」或「比价」。$/.exec(item)
+    if (m) return `Competitor signals: signals table mentions competitor or price comparison in the last ${m[1]} days.`
+    m = /^关键人失联：最近 (\d+) 天内信号表出现「关键人失联」。$/.exec(item)
+    if (m) return `Key contact lost: signals table shows key contact lost in the last ${m[1]} days.`
+    m = /^承诺泡沫：最新「销售承诺」之后没有「事实进展」，且已过 (\d+) 天。$/.exec(item)
+    if (m) return `Promise bubble: no factual progress after the latest sales promise, and ${m[1]} days have passed.`
+    m = /^Pipeline 虚高：对比上一份快照，金额涨幅 ≥ (\d+) bps 且阶段未推进。$/.exec(item)
+    if (m) return `Pipeline inflation: amount rose ≥ ${m[1]} bps with no stage progress vs the previous snapshot.`
+    m = /^决策链缺口：已见决策人或已见预算口为「否」。$/.exec(item)
+    if (m) return 'Decision chain gap: decision maker seen or budget seen is "No".'
+    m = /^健康度：已发现风险达到 (\d+) 项为危险，少于该数为观察；无任何已发现风险但有待核实为待核实，否则为健康。$/.exec(item)
+    if (m) return `Health: ${m[1]} flagged risks = Danger; fewer = Watch; no flagged risks but pending verification = Pending verification; otherwise Healthy.`
+    if (item === '风险结论只采用通过原文摘录校验的证据；给不出证据的风险降至待核实。') return 'Risk conclusions use only evidence verified against the original excerpt; risks without evidence are downgraded to pending verification.'
+    m = /^口径日期：(.+?)；报价按含税口径输入。$/.exec(item)
+    if (m) return `Basis date: ${m[1]}; quotes are entered tax-included.`
+    if (item === '不含税收入 = 含税报价 / (1 + 增值税率)；增值税本身不作为成本，只把按增值税额计的附加税费计入成本。') return 'Revenue excl. VAT = tax-included quote / (1 + VAT rate); VAT itself is not a cost — only surcharges calculated on VAT are included in cost.'
+    if (item === '直接成本与人天成本按不含税口径；质保成本 = 不含税收入 × 质保费率 × 质保年数；资金成本 = 平均垫资额 × 年化资金成本率 × 垫资天数 / 365。') return 'Direct cost and person-day cost are excl. VAT; warranty cost = revenue excl. VAT × warranty rate × warranty years; funding cost = average funded amount × annual funding rate × funding days / 365.'
+    if (item === '真实毛利率 = (不含税收入 - 四类成本) / 不含税收入；所有金额与比例用整数分和基点计算，四舍五入。') return 'True gross margin = (revenue excl. VAT − four cost categories) / revenue excl. VAT; all amounts and ratios use integer cents/bps and are rounded.'
+    m = /^底线毛利率 (.+?)，目标毛利率 (.+?)；标准质保 (\d+) 年，首付款下限 (.+?)，垫资提醒 (\d+) 天，历史偏差阈值 (.+?)。$/.exec(item)
+    if (m) return `Floor margin ${m[1]}, target margin ${m[2]}; standard warranty ${m[3]} years, minimum advance ${m[4]}, funding alert ${m[5]} days, history deviation threshold ${m[6]}.`
+    return ''
+  }).filter((line) => line !== '')
+}
+
 export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any, ArchetypeHubView?: unknown) {
   const { h, Badge } = ui
   const { useEffect, useState } = React
@@ -16,6 +63,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
   const useRef = React.useRef ?? ((init: any) => ({ current: init }))
 
   function LineageCardView({ t, data }: any) {
+    const isEn = t('archLocale') === 'en'
     const grouped = collectSnapshotSources(data)
     const rules = resolveDisplayRulesSource(data)
     const warnings = [...new Set([
@@ -35,10 +83,8 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
       { label: t('questions.quote'), value: data?.quotes },
     ]
     const assumptionGroups = questions
-      .map(({ label, value }) => ({ label, items: value?.assumptions ?? [] }))
+      .map(({ label, value }) => ({ label, items: localizeAssumptions(value?.assumptions ?? [], t) }))
       .filter((g) => g.items.length > 0)
-
-    const isEn = t('archLocale') === 'en'
     const localizeRulesStatus = (status: string | undefined) => {
       if (status === 'read') return t('rulesStatusRead')
       if (status === 'missing') return t('rulesStatusMissing')

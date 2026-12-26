@@ -853,7 +853,8 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-v8-urgent-top { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .dbt-v8-urgent-name { font-size: var(--dbt-fs-13); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dbt-v8-urgent-meta { font-size: var(--dbt-fs-12); color: var(--dbt-danger); font-weight: 600; }
-.dbt-v8-urgent-card.is-warn .dbt-v8-urgent-meta { color: var(--dbt-warn); }
+.dbt-v8-urgent-card.is-warn .dbt-v8-urgent-meta { color: #b45309; }
+[data-theme="dark"] .dbt-v8-urgent-card.is-warn .dbt-v8-urgent-meta { color: var(--dsw-alias-state-warn-label, #dd8629); }
 .dbt-v8-w-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .dbt-v8-card-subamt { font-size: var(--dbt-fs-11); color: var(--dbt-muted); font-weight: 500; }
 @media (max-width: 720px) {
@@ -1045,7 +1046,7 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-v8-deal-card:hover { background: var(--dbt-fill-soft); }
 .dbt-v8-card-main { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 4px; }
 .dbt-v8-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.dbt-v8-card-name { font-size: var(--dbt-fs-13); font-weight: 600; color: var(--dbt-ink); }
+.dbt-v8-card-name { font-size: var(--dbt-fs-13); font-weight: 600; color: var(--dbt-ink); overflow-wrap: anywhere; word-break: break-word; }
 .dbt-v8-arch-pill {
   font-size: var(--dbt-fs-11);
   color: var(--dbt-muted);
@@ -1170,7 +1171,7 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 }
 .dbt-v8-drawer-title-wrap { min-width: 0; }
 .dbt-v8-drawer-kicker { display: flex; align-items: center; gap: 6px; font-size: var(--dbt-fs-12); color: var(--dbt-muted); flex-wrap: wrap; }
-.dbt-v8-drawer-title { margin: 4px 0 0; font-size: var(--dbt-fs-18); font-weight: 600; color: var(--dbt-ink); }
+.dbt-v8-drawer-title { margin: 4px 0 0; font-size: var(--dbt-fs-18); font-weight: 600; color: var(--dbt-ink); overflow-wrap: anywhere; word-break: break-word; }
 .dbt-v8-drawer-nav { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .dbt-v8-flip-btn { font-size: var(--dbt-fs-12); padding: 4px 8px; white-space: nowrap; }
 .dbt-v8-drawer-body {
@@ -2206,7 +2207,7 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-ledger-dock-trigger:hover { background: var(--dsw-alias-bg-layer-2, var(--dbt-fill-soft)); }
 .dbt-ledger-dock-main { display: grid; gap: 2px; width: 100%; min-width: 0; }
 .dbt-ledger-dock-line1 { display: flex; align-items: center; gap: 5px; font-size: 11.5px; min-width: 0; }
-.dbt-ledger-dock-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
+.dbt-ledger-dock-title { font-weight: 600; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; flex: 1 1 auto; }
 .dbt-ledger-dock-line2 { font-size: 10.5px; color: var(--dbt-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dbt-ledger-ro-chip {
   display: inline-flex; align-items: center; gap: 3px; font-size: 10px;

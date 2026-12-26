@@ -51,11 +51,12 @@ const OVERLAY_ARCHETYPES_DIR = '定制叠加/archetypes'
 const REMOTE_L1_EXTS = new Set(['.md', '.markdown', '.txt'])
 const MAX_REMOTE_L1_DEPTH = 2
 const MAX_REMOTE_L1_FILES = 50
-const MAX_LOCAL_L1_DEPTH = 5
-const MAX_LOCAL_L1_FILES = 100
-// Depth 6 from 原始资料/ preserves depth 5 beneath sibling subdirectories outside L1/.
-const MAX_LOCAL_ROOT_EVIDENCE_DEPTH = 6
-const MAX_LOCAL_ROOT_EVIDENCE_FILES = 100
+// readSourceFile has no depth or file-count cap: any readable original evidence
+// can change a verdict or highlight, so the signature must cover the whole tree.
+const MAX_LOCAL_L1_DEPTH = Number.POSITIVE_INFINITY
+const MAX_LOCAL_L1_FILES = Number.POSITIVE_INFINITY
+const MAX_LOCAL_ROOT_EVIDENCE_DEPTH = Number.POSITIVE_INFINITY
+const MAX_LOCAL_ROOT_EVIDENCE_FILES = Number.POSITIVE_INFINITY
 const MAX_OVERLAY_OVERRIDE_FILES = 64
 
 function collectLocalEvidenceTree(

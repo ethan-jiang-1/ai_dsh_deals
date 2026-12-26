@@ -31,6 +31,10 @@ import {
   type RawDealAnalyzeInput,
 } from './deal-economics-core.ts'
 
+import { sanitizeShortLabel } from './short-label.ts'
+
+export { sanitizeShortLabel }
+
 import type {
   MultiRoleWorkflowSpec,
   WorkflowOverrideEntry,
@@ -369,41 +373,6 @@ const MAX_RAW_LABEL_CHARS = 512
  * ReDoS on unclosed `<` runs), removes stray `<`/`>` and control chars, and
  * enforces `maxLen`.
  */
-export function sanitizeShortLabel(raw: string, maxLen = 80): string {
-  const limit = Math.min(raw.length, Math.max(256, maxLen * 16))
-  let out = ''
-  let i = 0
-  while (i < limit) {
-    const ch = raw.charCodeAt(i)
-    if (ch === 60) { // '<'
-      const closeIdx = raw.indexOf('>', i + 1)
-      if (closeIdx >= 0 && closeIdx < limit) {
-        const innerOpen = raw.indexOf('<', i + 1)
-        if (innerOpen >= 0 && innerOpen < closeIdx) {
-          // Skip unclosed outer '<' linearly so `<<script>>` strips cleanly.
-          i = innerOpen
-          continue
-        }
-        i = closeIdx + 1
-        continue
-      }
-      i += 1
-      continue
-    }
-    if (ch === 62) { // '>'
-      i += 1
-      continue
-    }
-    if (ch < 32 || ch === 127) {
-      out += ' '
-    } else {
-      out += raw[i]
-    }
-    i += 1
-  }
-  return out.replace(/\s+/g, ' ').trim().slice(0, maxLen)
-}
-
 export function validateCostAdjuster(
   raw: unknown,
   sourceLabel: string,
@@ -858,7 +827,7 @@ export function evaluateDealWithBlueprint(
   if (result.customKernelFallbackReason !== undefined) {
     customKernelFallbackReason = customKernelFallbackReason === undefined
       ? result.customKernelFallbackReason
-      : `${customKernelFallbackReason}；${result.customKernelFallbackReason}`.slice(0, 320)
+      : sanitizeShortLabel(`${customKernelFallbackReason}；${result.customKernelFallbackReason}`, 320)
   }
 
   const enabledAdjusterMap = new Map((overlay?.costAdjusters ?? []).map((a) => [a.id, a]))

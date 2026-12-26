@@ -80,9 +80,17 @@ export function decorateEvidenceIds(value: unknown, seen: WeakSet<object> = new 
   for (const child of Object.values(record)) decorateEvidenceIds(child, seen)
 }
 
-function clip(text: string, max = 700): string {
+export function clipUtf16Safe(text: string, max = 700): string {
   if (text.length <= max) return text
-  return `${text.slice(0, max)}…`
+  let end = max
+  const unit = text.charCodeAt(end - 1)
+  // Never leave half of a UTF-16 surrogate pair at the truncation boundary.
+  if (unit >= 0xD800 && unit <= 0xDBFF) end -= 1
+  return `${text.slice(0, end)}…`
+}
+
+function clip(text: string, max = 700): string {
+  return clipUtf16Safe(text, max)
 }
 
 interface EvidenceTableLike {

@@ -651,12 +651,14 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
           h('button', {
             type: 'button',
             className: `dbt-v8-pill${stageFilter === 'all' ? ' is-active' : ''}`,
+            'aria-pressed': stageFilter === 'all',
             onClick: () => setStageFilter('all'),
           }, t('v8.filterAll')),
           stages.map((s) => h('button', {
             key: s.id,
             type: 'button',
             className: `dbt-v8-pill${stageFilter === s.id ? ' is-active' : ''}`,
+            'aria-pressed': stageFilter === s.id,
             onClick: () => setStageFilter(s.id),
           }, `${s.title.split(/[·/]/)[0].trim()} (${byStage[s.id].length})`)),
         ),

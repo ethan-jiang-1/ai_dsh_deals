@@ -21,6 +21,7 @@ import {
   type SandboxPatch,
 } from './quote-core.ts'
 import { DEFAULT_RULES, RULE_LIMITS } from './rules-core.ts'
+import { sanitizeShortLabel } from './short-label.ts'
 import {
   assertBoolean,
   assertSafeInt,
@@ -674,6 +675,8 @@ export interface DealEvaluationResult {
     readonly uncertainUpperBoundOnly: boolean
     readonly belowFloorEvenBeforeUnknowns: boolean
   }
+  /** Set when a Layer 2 custom kernel threw and the builtin kernel was used instead. */
+  readonly customKernelFallbackReason?: string
 }
 
 const MAX_MONEY_CENTS = 100_000_000_000_000 // 1e12 yuan
@@ -2276,7 +2279,12 @@ function lookupChildOverlay(
 
 export type DealCustomKernelFn = (input: DealAnalyzeInput, patch: DealLeverPatch, overlay?: DealBlueprintOverlay) => DealEvaluationResult
 
-function evalLeafSubPackage(sub: CompositeSubPackageInput, childOverlay?: DealBlueprintOverlayItem, customKernel?: DealCustomKernelFn): DealEvaluationResult {
+function evalLeafSubPackage(
+  sub: CompositeSubPackageInput,
+  childOverlay?: DealBlueprintOverlayItem,
+  customKernel?: DealCustomKernelFn,
+  onFallback?: (reason: string) => void,
+): DealEvaluationResult {
   const leafInput: DealAnalyzeInput = {
     archetypeId: sub.archetypeId,
     dealId: sub.id,
@@ -2295,8 +2303,10 @@ function evalLeafSubPackage(sub: CompositeSubPackageInput, childOverlay?: DealBl
   if (customKernel) {
     try {
       return assertValidEvaluationResult(sub.archetypeId, customKernel(leafInput, {}, childOverlay), 'customKernel')
-    } catch {
-      // fall back to the builtin kernel (mirrors evaluateDealWithBlueprint's fallback behavior)
+    } catch (error) {
+      // fall back to the builtin kernel, but keep a visible reason for the caller.
+      const reason = sanitizeShortLabel(error instanceof Error ? error.message : String(error), 160)
+      onFallback?.(`${sub.id}: ${reason}`)
     }
   }
   return evaluateDealEconomics(leafInput, {}, childOverlay)
@@ -2317,6 +2327,7 @@ function evalComposite(
   }
 
   let isModified = false
+  const childKernelFallbackReasons: string[] = []
   const evaluatedSubs: SubPackageEvalSummary[] = []
   let nominalRev = 0n
   let nominalProfit = 0n
@@ -2359,7 +2370,9 @@ function evalComposite(
 
     const adjustedSub = applyPriceDeltaToSubPackage(rawSub, priceDeltaBps, costDeltaBps)
     const childOverlay = lookupChildOverlay(overlay?.childOverlays, rawSub.archetypeId)
-    const childEval = evalLeafSubPackage(adjustedSub, childOverlay, customKernels?.get(adjustedSub.archetypeId))
+    const childEval = evalLeafSubPackage(adjustedSub, childOverlay, customKernels?.get(adjustedSub.archetypeId), (reason) => {
+      childKernelFallbackReasons.push(reason)
+    })
     const childMargin = marginBpsBig(childEval.netProfitCents, childEval.revExVatCents)
     if (childEval.verdict === '待核实' || childEval.primaryMetric.uncertainUpperBoundOnly) {
       hasUncertainChild = true
@@ -2534,6 +2547,9 @@ function evalComposite(
       hasLossLeader,
       crossSubsidyRisk,
     },
+    ...(childKernelFallbackReasons.length > 0
+      ? { customKernelFallbackReason: sanitizeShortLabel(childKernelFallbackReasons.join('；'), 320) }
+      : {}),
   }
 }
 

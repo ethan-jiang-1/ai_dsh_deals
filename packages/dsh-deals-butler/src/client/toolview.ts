@@ -1,5 +1,5 @@
 import { buildSessionFileAddress } from './cockpit-seams.ts'
-import { formatEvidenceScopeLabel } from './helpers.ts'
+import { formatEvidenceScopeLabel, localizeEvidenceLocator } from './helpers.ts'
 import { isDealCanvasMeta } from '../engine/deal-canvas-core.ts'
 import {
   matchLiveWorkflowSubagents,
@@ -138,12 +138,12 @@ export function createToolviewModule(
                 className: 'dbt-evidence-btn dbt-tv-chip',
                 'data-evidence-chip': chip.evidenceId,
                 onClick: () => openEvidenceChip(chip),
-              }, h(Icon, { name: 'doc', size: 12 }), `${chip.file}${chip.locator ? ` · ${chip.locator}` : ''}`)
+              }, h(Icon, { name: 'doc', size: 12 }), `${chip.file}${chip.locator ? ` · ${localizeEvidenceLocator(chip.locator, t)}` : ''}`)
               : h('span', {
                 key: chip.evidenceId ?? idx,
                 className: 'dbt-tag dbt-tv-chip',
                 'data-tone': chip.verified ? 'success' : 'muted',
-              }, `${chip.file}${chip.locator ? ` · ${chip.locator}` : ''}`)),
+              }, `${chip.file}${chip.locator ? ` · ${localizeEvidenceLocator(chip.locator, t)}` : ''}`)),
           ),
         ) : null,
       )
@@ -244,7 +244,7 @@ export function createToolviewModule(
       ) : null,
       h('div', { className: 'dbt-evidence-meta' },
         h('span', { className: 'dbt-evidence-file' }, params?.file ?? evidenceId),
-        params?.locator ? h('span', { className: 'dbt-muted' }, params.locator) : null,
+        params?.locator ? h('span', { className: 'dbt-muted' }, localizeEvidenceLocator(params.locator, t)) : null,
         canSplitOriginal ? h('button', {
           type: 'button',
           className: 'dbt-btn dbt-btn-ghost',
@@ -684,12 +684,12 @@ export function createToolviewModule(
                 className: 'dbt-evidence-btn dbt-tv-chip',
                 'data-evidence-chip': chip.evidenceId,
                 onClick: () => openChip(chip),
-              }, h(Icon, { name: 'doc', size: 12 }), `${chip.file}${chip.locator ? ` · ${chip.locator}` : ''}`)
+              }, h(Icon, { name: 'doc', size: 12 }), `${chip.file}${chip.locator ? ` · ${localizeEvidenceLocator(chip.locator, t)}` : ''}`)
               : h('span', {
                 key: chip.evidenceId || String(idx),
                 className: 'dbt-tag dbt-tv-chip',
                 'data-tone': chip.verified ? 'success' : 'muted',
-              }, `${chip.file}${chip.locator ? ` · ${chip.locator}` : ''}`)),
+              }, `${chip.file}${chip.locator ? ` · ${localizeEvidenceLocator(chip.locator, t)}` : ''}`)),
           ),
         ) : null,
 

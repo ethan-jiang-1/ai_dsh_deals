@@ -1,4 +1,4 @@
-import { evidenceKindKey, formatDateTime } from './helpers.ts'
+import { evidenceKindKey, formatDateTime, localizeEvidenceLocator } from './helpers.ts'
 import { collectSnapshotSources, collectSnapshotUnknownGroups, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
 export function createEvidenceWorkbench(React: any, ui: any) {
@@ -64,6 +64,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
   }
 
   function EvidenceItem({ t, item, asOf, quarter, defaultOpen = false }: any) {
+    const isEn = t('archLocale') === 'en'
     const [open, setOpen] = useState(defaultOpen)
     const [state, setState] = useState({ loading: false, data: null as any, error: null as any })
     const evidenceId = typeof item?.evidenceId === 'string' ? item.evidenceId : null
@@ -115,7 +116,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
         h('span', { className: 'dbt-evidence-type' }, t(evidenceKindKey(item))),
         h('span', { className: 'dbt-evidence-file' }, item.file ?? ''),
         sourceTypeText ? h('span', { className: 'dbt-evidence-source' }, sourceTypeText) : null,
-        item.locator ? h('span', { className: 'dbt-evidence-locator' }, item.locator) : null,
+        item.locator ? h('span', { className: 'dbt-evidence-locator' }, localizeEvidenceLocator(item.locator, t)) : null,
         Array.isArray(item.columns) && item.columns.length > 0 ? h('span', { className: 'dbt-evidence-columns' }, `${t('columnsLabel')} ${item.columns.join('、')}`) : null,
       ),
       h('p', { className: 'dbt-evidence-excerpt' }, item.excerpt ?? ''),
@@ -129,7 +130,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
       open ? (state.loading
         ? h('div', { className: 'dbt-original' }, h('p', { className: 'dbt-original-note' }, t('originalLoading')))
         : state.error
-          ? h('div', { className: 'dbt-original' }, h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`))
+          ? h('div', { className: 'dbt-original' }, h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}${isEn ? ': ' : '：'}${state.error}`))
           : state.data
             ? h(OriginalContent, { t, result: state.data })
             : null)
@@ -138,6 +139,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
   }
 
   function EvidenceGroup({ t, group, asOf, quarter, focusEvidenceId }: any) {
+    const isEn = t('archLocale') === 'en'
     const items = Array.isArray(group.evidence) ? group.evidence : []
     return h('section', { className: 'dbt-drawer-section dbt-evidence-group' },
       h('div', { className: 'dbt-evidence-group-head' },
@@ -146,7 +148,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
         group.state ? h(Badge, { tone: 'neutral' }, group.state) : null,
       ),
       group.detail ? h('p', { className: 'dbt-risk-detail' }, group.detail) : null,
-      group.reasoning ? h('p', { className: 'dbt-risk-reason' }, `${t('reasoning')}：${group.reasoning}`) : null,
+      group.reasoning ? h('p', { className: 'dbt-risk-reason' }, `${t('reasoning')}${isEn ? ': ' : '：'}${group.reasoning}`) : null,
       items.length === 0
         ? h('p', { className: 'dbt-drawer-note' }, t('evidenceEmpty'))
         : h('div', { className: 'dbt-evidence-list' }, items.map((item: any, index: any) => h(EvidenceItem, {
@@ -187,6 +189,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
   }
 
   function DataDrawer({ t, data }: any) {
+    const isEn = t('archLocale') === 'en'
     const sources = collectSnapshotSources(data)
     const facts = [
       [t('dataAsOf'), data?.asOf ?? '—'],
@@ -232,7 +235,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
       ),
       (rules || warnings.length > 0) ? h('section', { className: 'dbt-drawer-section' },
         h('h3', null, t('rules')),
-        rules ? h('p', { className: 'dbt-drawer-note' }, `${t('rulesSource')}：${rules.file} · ${rules.status}${rules.reason ? ` · ${rules.reason}` : ''}`) : null,
+        rules ? h('p', { className: 'dbt-drawer-note' }, `${t('rulesSource')}${isEn ? ': ' : '：'}${rules.file} · ${rules.status}${rules.reason ? ` · ${rules.reason}` : ''}`) : null,
         warnings.length > 0 ? h('div', null,
           h('h4', null, t('rulesWarnings')),
           h('ul', { className: 'dbt-plain-list' }, warnings.map((warning, index) => h('li', { key: index }, warning))),
@@ -254,7 +257,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
           : unknownGroups.map((group) => h('div', { key: group.label },
             h('h4', null, group.label),
             h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, index: any) => h('li', { key: index },
-              `${item.item}：${item.reason}${item.needed ? ` · ${t('needed')}：${item.needed}` : ''}`,
+              `${item.item}${isEn ? ': ' : '：'}${item.reason}${item.needed ? ` · ${t('needed')}${isEn ? ': ' : '：'}${item.needed}` : ''}`,
             ))),
           )),
       ),
