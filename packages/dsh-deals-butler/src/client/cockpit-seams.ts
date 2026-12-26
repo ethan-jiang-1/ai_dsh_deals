@@ -951,13 +951,38 @@ export function buildQuoteDecisionBrief(
   const betterAdv = Math.max(baseInput.advanceRatioBps, Math.max(3500, rules.minAdvanceRatioBps))
   const betterWar = Math.min(baseInput.warrantyYears, rules.maxStandardWarrantyYears)
   const betterFund = Math.min(baseInput.fundingDays, Math.min(90, rules.fundingDaysAlert))
-  const evalC = evaluateQuoteSandbox(
-    baseInput,
-    { advanceRatioBps: betterAdv, warrantyYears: betterWar, fundingDays: betterFund },
-    rules,
-    null,
-    overlay,
-  )
+  const floorBps = BigInt(rules.floorMarginBps)
+  const trialTerms = (advanceRatioBps: number, warrantyYears: number, fundingDays: number) =>
+    evaluateQuoteSandbox(baseInput, { advanceRatioBps, warrantyYears, fundingDays }, rules, null, overlay)
+  let evalC = trialTerms(betterAdv, betterWar, betterFund)
+  // A path that claims 达线 must actually reach the floor. The historical constants
+  // land OPP-1101 at 11.27% (<12%). Search the remaining legal term levers and pick
+  // the least-concession combination that crosses the floor instead of printing a
+  // "three reach-floor paths" title over a below-floor card.
+  if (evalC.sim.costs.grossMarginBps === null || evalC.sim.costs.grossMarginBps < floorBps) {
+    const funds = new Set<number>([0])
+    for (let fund = betterFund; fund >= 0; fund -= 30) funds.add(fund)
+    const candidates: { readonly score: number; readonly adv: number; readonly war: number; readonly fund: number }[] = []
+    for (let adv = betterAdv; adv <= 10_000; adv += 500) {
+      for (let war = betterWar; war >= Math.max(0, betterWar - 8); war -= 1) {
+        for (const fund of funds) {
+          const score = Math.ceil((adv - betterAdv) / 500) + (betterWar - war) * 2 + Math.ceil((betterFund - fund) / 30)
+          candidates.push({ score, adv, war, fund })
+        }
+      }
+    }
+    candidates.sort((a, b) => a.score - b.score || a.adv - b.adv || b.war - a.war || b.fund - a.fund)
+    // Evaluate in least-concession order and stop at the first floor-reaching trial
+    // (the exhaustive 168-trial loop took ~470ms per desk render).
+    for (const candidate of candidates) {
+      const ev = trialTerms(candidate.adv, candidate.war, candidate.fund)
+      const margin = ev.sim.costs.grossMarginBps
+      if (margin !== null && margin >= floorBps) {
+        evalC = ev
+        break
+      }
+    }
+  }
 
   const toPath = (id: 'price' | 'effort' | 'terms', ev: ReturnType<typeof evaluateQuoteSandbox>): QuoteNegotiationPath => {
     const m = ev.sim.costs.grossMarginBps
