@@ -352,7 +352,7 @@ test('Issue 01 P1 #1/#2 & P2 #2/#3/#4: real snapshot schema, carry rounding, str
   assert.equal(cards[1].metric, '1,200万')
   assert.equal(cards[1].anchorId, 'OPP-1101')
   assert.equal(cards[2].kind, 'collection', 'Card #3 must be overdue collection from overview.collections.items')
-  assert.equal(cards[2].anchorId, 'HT-2026-047')
+  assert.match(cards[2].anchorId, /^HT-2026-047#\d{4}-\d{2}-\d{2}#\d+$/)
   assert.equal(cards[2].metric, '75万')
   assert.match(cards[2].title, /宁海化工/)
 

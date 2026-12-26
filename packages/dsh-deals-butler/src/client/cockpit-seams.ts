@@ -22,6 +22,28 @@ import {
 } from '../engine/quote-core.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
 import { compareNullableNumericDesc } from '../engine/schema-boundary.ts'
+import {
+  buildHeroDealPrompt,
+  buildHeroOverduePrompt,
+  buildHeroQuotePrompt,
+} from './handoff-prompts.ts'
+
+export interface CollectionInstallmentLike {
+  readonly contractId?: string | null
+  readonly dueDate?: string | null
+  readonly overdue?: boolean | null
+  readonly overdueDays?: number | null
+  readonly outstandingCents?: number | null
+}
+
+/**
+ * Deterministic composite key for a collection installment row (BUG-443).
+ * Pass the item's index in the ORIGINAL `collections` array so filtered or
+ * sorted lists keep identical keys matching `resolveCollectionInstallment`.
+ */
+export function collectionInstallmentKey(item: CollectionInstallmentLike | null | undefined, idx: number): string {
+  return `${item?.contractId ?? ''}#${item?.dueDate ?? ''}#${idx}`
+}
 
 export type LedgerSourceKind = 'local' | 'office' | 'crm' | 'finance' | 'mail' | 'custom'
 export type LedgerSourceStatus = 'ok' | 'demo' | 'lag' | 'expired' | 'offline' | 'missing' | 'error'
@@ -433,7 +455,7 @@ export function buildHeroDecisionCards(
       badge: isReject ? tr(t, 'heroBadgeReject', '低于底线 · 不可接') : (verdict || tr(t, 'heroBadgeReview', '报价复核')),
       title: `${shortName} · ${tr(t, 'heroTitleQuoteSuffix', '报价核查')}`,
       subtitle: `${topQuote.quoteId} · ${tr(t, 'heroSubQuote', '点此核算底线与必谈条款')}`,
-      prompt: `${shortName}（${topQuote.quoteId}）真实毛利 ${marginText}：请按只读口径核查成本结构、底线价与必谈条款，并附原文依据。`,
+      prompt: buildHeroQuotePrompt(t, { shortName, quoteId: String(topQuote.quoteId), marginText }),
       rightTabKind: 'deals-sandbox',
       rightActionLabel: tr(t, 'heroActionSandbox', '试算 →'),
       meta: metaByAnchor[String(topQuote.quoteId)],
@@ -464,7 +486,7 @@ export function buildHeroDecisionCards(
       subtitle: firstRisk
         ? `${firstRisk} · ${tr(t, 'heroSubDealFallback', '核查关键证据与推进卡点')}`
         : tr(t, 'heroSubDealFallback', '核查推进卡点与原文证据'),
-      prompt: `${topDeal.name || shortName}（${topDeal.opportunityId}）风险复核：请按只读口径核查健康度与原文证据，列出本周最该核实的问题。`,
+      prompt: buildHeroDealPrompt(t, { name: String(topDeal.name || shortName), opportunityId: String(topDeal.opportunityId) }),
       rightTabKind: 'deals-dossier',
       rightActionLabel: tr(t, 'heroActionDossier', '台账 →'),
       meta: metaByAnchor[String(topDeal.opportunityId)],
@@ -476,18 +498,21 @@ export function buildHeroDecisionCards(
     ? snapshot.overview.collections.items
     : []
   const overdueItems = collectionItems
-    .filter((item) => item?.overdue === true)
-    .sort((a, b) => compareNullableNumericDesc(a?.outstandingCents, b?.outstandingCents))
-  const topOverdue = overdueItems[0]
-  if (topOverdue) {
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => item?.overdue === true)
+    .sort((a, b) => compareNullableNumericDesc(a.item?.outstandingCents, b.item?.outstandingCents))
+  const topOverdueEntry = overdueItems[0]
+  if (topOverdueEntry) {
+    const { item: topOverdue, idx: topOverdueIdx } = topOverdueEntry
+    const anchorKey = collectionInstallmentKey(topOverdue, topOverdueIdx)
     const shortName = String(topOverdue.customer || topOverdue.contractId || 'AR').slice(0, 10)
     const outstanding = topOverdue.outstandingCents
     const outstandingLabel = outstanding === null || outstanding === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(outstanding, locale)
     const overdueDaysLabel = topOverdue.overdueDays ?? '—'
     cards.push({
-      id: `hero-overdue-${topOverdue.contractId ?? '0'}`,
+      id: `hero-overdue-${anchorKey}`,
       kind: 'collection',
-      anchorId: String(topOverdue.contractId ?? 'collections'),
+      anchorId: anchorKey,
       metric: outstandingLabel,
       severity: 'warn',
       badge: overdueItems.length > 1
@@ -495,10 +520,10 @@ export function buildHeroDecisionCards(
         : tr(t, 'heroBadgeOverdue', '回款逾期'),
       title: `${shortName} · ${tr(t, 'heroTitleOverdueSuffix', '回款跟进')}`,
       subtitle: `${topOverdue.contractId ? `${topOverdue.contractId} · ` : ''}${tr(t, 'heroSubOverduePrefix', '逾期')} ${overdueDaysLabel} ${tr(t, 'heroSubOverdueSuffix', '天待核实')}`,
-      prompt: `${shortName}（${topOverdue.contractId ?? ''}）逾期回款 ${outstanding === null || outstanding === undefined ? '缺失' : compactWanLabel(outstanding, 'zh')}：请按只读口径核对合同回款计划与近期沟通证据。`,
+      prompt: buildHeroOverduePrompt(t, { shortName, contractId: String(topOverdue.contractId ?? ''), outstandingLabel }),
       rightTabKind: 'deals-dossier',
       rightActionLabel: tr(t, 'heroActionDossier', '台账 →'),
-      meta: metaByAnchor[String(topOverdue.contractId ?? '')],
+      meta: metaByAnchor[anchorKey] ?? metaByAnchor[String(topOverdue.contractId ?? '')],
     })
   } else {
     const unverified = Array.isArray(snapshot.health?.needsVerification) ? snapshot.health.needsVerification[0] : null

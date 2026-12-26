@@ -18,14 +18,27 @@ import {
   buildCoverageCounts,
   buildHeroDecisionCards,
   buildLedgerSources,
+  collectionInstallmentKey,
   isColdStartMissingError,
   type InputMenuSection,
   type LedgerSourceSummary,
 } from './cockpit-seams.ts'
 import { CONFIG_HUB_PANEL_ID } from './connector-model.ts'
 import { registerDealCommandUi } from './deal-command-ui.ts'
+import {
+  buildCollectionFollowupPrompt,
+  buildDealRiskHandoffPrompt,
+  buildQuickQuoteCheckPrompt,
+  buildWeeklyCheckinPrompt,
+  formatAnchorMention,
+} from './handoff-prompts.ts'
 import { formatCollectionRatio, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
-import { SESSION_DESK_VIEW_ID, createSessionDeskView, promoteSessionDeskInspectionTarget } from './session-desk-view.ts'
+import {
+  SESSION_DESK_VIEW_ID,
+  createSessionDeskView,
+  promoteSessionDeskInspectionTarget,
+  resolveCollectionInstallment,
+} from './session-desk-view.ts'
 import { EVIDENCE_TAB_KIND } from './toolview.ts'
 
 export const DOSSIER_TAB_ID = '@local/dsh-deals-butler/dossier'
@@ -487,7 +500,7 @@ export function createCockpitDock(
             label: '/deals-weekly',
             description: t('menuCmdWeeklyDesc'),
             onSelect: () => {
-              props?.inputActions?.setDraft?.('/deals-weekly 请按本周只读巡检口径，先调用 deals_scan，再给三问摘要和待拍板事项。')
+              props?.inputActions?.setDraft?.(buildWeeklyCheckinPrompt(t))
               setOpen(false)
             },
           },
@@ -515,7 +528,7 @@ export function createCockpitDock(
             description: opt.id,
             onSelect: () => {
               const cur = String(props?.input?.draft ?? hookDraft ?? '')
-              props?.inputActions?.setDraft?.(`${cur}${cur ? ' ' : ''}@${opt.shortLabel}（${opt.id}） `)
+              props?.inputActions?.setDraft?.(`${cur}${cur ? ' ' : ''}${formatAnchorMention(t, opt.shortLabel, opt.id)}`)
               setOpen(false)
             },
           })),
@@ -634,11 +647,17 @@ export function createCockpitDock(
         : [...attention, ...unverified]
       const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
       const collections: any[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
-      const overdueCols = collections.filter((c) => c?.overdue === true)
+      const indexedCollections = collections.map((item, idx) => ({ item, idx, key: collectionInstallmentKey(item, idx) }))
+      const overdueCols = indexedCollections.filter(({ item }) => item?.overdue === true)
       const deal = anchorId && anchorId !== 'overview' ? (allDeals.find((d) => d?.opportunityId === anchorId) ?? null) : null
       const quote = anchorId && anchorId !== 'overview' ? (quotes.find((q) => q?.quoteId === anchorId) ?? null) : null
-      const collection = anchorId && anchorId !== 'overview' ? (collections.find((c) => c?.contractId === anchorId) ?? null) : null
-      const reconnectHook = anchorId && anchorId !== 'overview' ? fusion.seamExtensions?.dossierReconnectByAnchor?.[anchorId] : null
+      const resolvedCollection = anchorId && anchorId !== 'overview' ? resolveCollectionInstallment(collections, anchorId) : null
+      const collection = resolvedCollection?.item ?? null
+      const collectionKey = resolvedCollection?.key ?? null
+      const reconnectHook = anchorId && anchorId !== 'overview'
+        ? (fusion.seamExtensions?.dossierReconnectByAnchor?.[anchorId]
+          ?? (collection?.contractId ? fusion.seamExtensions?.dossierReconnectByAnchor?.[collection.contractId] : null))
+        : null
 
       const openEvidence = (ev: any) => {
         if (!ev?.evidenceId || typeof sr?.openContent !== 'function') return
@@ -674,12 +693,22 @@ export function createCockpitDock(
         { id: 'overview', label: translate('dossierBackOverview') },
         ...quotes.slice(0, 3).map((q) => ({ id: String(q.quoteId), label: String(q.quoteId) })),
         ...attention.slice(0, 3).map((d) => ({ id: String(d.opportunityId), label: String(d.customer || d.name || d.opportunityId).slice(0, 6) })),
-        ...overdueCols.slice(0, 2).map((c) => ({ id: String(c.contractId), label: String(c.contractId) })),
+        ...overdueCols.slice(0, 2).map(({ item: c, key }) => ({
+          id: key,
+          label: c.dueDate ? `${c.contractId} · ${c.dueDate}` : String(c.contractId),
+        })),
       ]
+      if (collectionKey && collection && !switcherOptions.some((opt) => opt.id === collectionKey)) {
+        switcherOptions.push({
+          id: collectionKey,
+          label: collection.dueDate ? `${collection.contractId} · ${collection.dueDate}` : String(collection.contractId),
+        })
+      }
 
       const renderSwitcher = () => h('div', { className: 'dbt-dossier-switcher' },
         switcherOptions.map((opt) => {
-          const active = (opt.id === 'overview' && !deal && !quote && !collection) || anchorId === opt.id
+          const active = (opt.id === 'overview' && !deal && !quote && !collection)
+            || (collectionKey ? opt.id === collectionKey : anchorId === opt.id)
           return h('button', {
             key: opt.id,
             type: 'button',
@@ -734,7 +763,11 @@ export function createCockpitDock(
             h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-primary',
-              onClick: () => insertChatDraft(`${d.name}（${d.opportunityId}）风险复核：请按只读口径核查 ${confirmed.length} 项已发现风险与原文依据。`),
+              onClick: () => insertChatDraft(buildDealRiskHandoffPrompt(translate, {
+                name: String(d.name ?? d.opportunityId),
+                opportunityId: String(d.opportunityId),
+                confirmedRiskCount: confirmed.length,
+              })),
             }, translate('sessionAskBtn')),
           ),
           confirmed.length > 0 ? h('div', { className: 'dbt-dossier-risks' },
@@ -832,7 +865,12 @@ export function createCockpitDock(
             h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-primary',
-              onClick: () => insertChatDraft(`${c.customer}（${c.contractId}）回款跟进：未回 ${formatMoney(outstanding)}，逾期 ${overdueDaysLabel} 天，请核对合同约定与沟通证据。`),
+              onClick: () => insertChatDraft(buildCollectionFollowupPrompt(translate, {
+                customer: String(c.customer ?? c.contractId),
+                contractId: String(c.contractId),
+                outstandingText: formatMoney(outstanding),
+                overdueDaysLabel,
+              })),
             }, translate('sessionAskBtn')),
             Array.isArray(c.evidence) && c.evidence[0]
               ? h('button', {
@@ -895,13 +933,13 @@ export function createCockpitDock(
         ) : null,
         overdueCols.length > 0 ? h('div', { className: 'dbt-dossier-group' },
           h('div', { className: 'dbt-detail-title' }, translate('dossierOverviewOverdue')),
-          overdueCols.slice(0, 3).map((c) => h('button', {
-            key: c.contractId,
+          overdueCols.slice(0, 3).map(({ item: c, key }) => h('button', {
+            key,
             type: 'button',
             className: 'dbt-dossier-list-btn',
-            onClick: () => setLocalAnchor(String(c.contractId)),
+            onClick: () => setLocalAnchor(key),
           },
-            h('span', null, `${c.customer} · ${c.contractId}`),
+            h('span', null, `${c.customer} · ${c.contractId}${c.dueDate ? ` · ${c.dueDate}` : ''}`),
             h('strong', { className: 'dbt-danger-text dbt-tabular' }, formatMoney(c.outstandingCents)),
           )),
         ) : null,
@@ -1318,8 +1356,8 @@ export function createCockpitDock(
             safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
             return 'handled'
           }
-          if (val === 'weekly') return { text: '/deals-weekly 请按本周只读巡检口径，先调用 deals_scan，再给三问摘要和待拍板事项。' }
-          if (val === 'quote') return { text: '请按只读口径核查当前最急破底线报价的真实毛利、底线价与必谈条款。' }
+          if (val === 'weekly') return { text: buildWeeklyCheckinPrompt(t) }
+          if (val === 'quote') return { text: buildQuickQuoteCheckPrompt(t) }
           return undefined
         },
       }), 'deals-butler: slash trigger source')

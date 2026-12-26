@@ -11,10 +11,92 @@
  */
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from '../engine/quote-core.ts'
 import type { AuditStepRecord, NormalizedWorkflowAuditMeta } from '../engine/workflow-audit-core.ts'
-import { buildHeroDecisionCards } from './cockpit-seams.ts'
-import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull } from './helpers.ts'
+import {
+  buildHeroDecisionCards,
+  collectionInstallmentKey,
+  type CollectionInstallmentLike,
+} from './cockpit-seams.ts'
+import {
+  buildCollectionFollowupPrompt,
+  buildDealRiskHandoffPrompt,
+  buildQuoteDeskPrompt,
+} from './handoff-prompts.ts'
+import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, safeIntOrNull, VERDICT } from './helpers.ts'
+
+export { collectionInstallmentKey, type CollectionInstallmentLike }
 
 export const SESSION_DESK_VIEW_ID = 'deals-session-desk'
+
+/**
+ * Resolve a collection anchor against the ORIGINAL `collections` array (BUG-443):
+ * 1. Exact composite key match (`contractId#dueDate#idx`) first.
+ * 2. Bare `contractId` fallback prioritizes overdue unpaid installments
+ *    (highest `overdueDays`, then earliest `dueDate`), then non-overdue unpaid
+ *    (`outstandingCents > 0`), and finally falls back to the first matching row.
+ */
+export function resolveCollectionInstallment<T extends CollectionInstallmentLike>(
+  collections: readonly T[],
+  anchorId: string,
+): { readonly item: T; readonly index: number; readonly key: string } | null {
+  if (!anchorId || !Array.isArray(collections) || collections.length === 0) return null
+
+  for (let idx = 0; idx < collections.length; idx += 1) {
+    const item = collections[idx]
+    if (!item) continue
+    const key = collectionInstallmentKey(item, idx)
+    if (key === anchorId) return { item, index: idx, key }
+  }
+
+  const matches: Array<{ readonly item: T; readonly index: number; readonly key: string }> = []
+  for (let idx = 0; idx < collections.length; idx += 1) {
+    const item = collections[idx]
+    if (item?.contractId === anchorId) {
+      matches.push({ item, index: idx, key: collectionInstallmentKey(item, idx) })
+    }
+  }
+  if (matches.length === 0) return null
+
+  const overdueDaysVal = (entry: { readonly item: T }): number =>
+    typeof entry.item.overdueDays === 'number' && Number.isFinite(entry.item.overdueDays) ? entry.item.overdueDays : -1
+
+  const dueDateVal = (entry: { readonly item: T }): string =>
+    typeof entry.item.dueDate === 'string' && entry.item.dueDate.length > 0 ? entry.item.dueDate : '9999-99-99'
+
+  const isOverdueUnpaid = (entry: { readonly item: T }): boolean => {
+    if (entry.item.overdue !== true) return false
+    if (typeof entry.item.outstandingCents === 'number' && Number.isFinite(entry.item.outstandingCents)) {
+      return entry.item.outstandingCents > 0
+    }
+    return true
+  }
+
+  const isUnpaid = (entry: { readonly item: T }): boolean =>
+    typeof entry.item.outstandingCents === 'number' && Number.isFinite(entry.item.outstandingCents) && entry.item.outstandingCents > 0
+
+  const overdueUnpaid = matches.filter(isOverdueUnpaid)
+  if (overdueUnpaid.length > 0) {
+    overdueUnpaid.sort((a, b) => {
+      const daysDiff = overdueDaysVal(b) - overdueDaysVal(a)
+      if (daysDiff !== 0) return daysDiff
+      const dateDiff = dueDateVal(a).localeCompare(dueDateVal(b))
+      if (dateDiff !== 0) return dateDiff
+      return a.index - b.index
+    })
+    return overdueUnpaid[0]
+  }
+
+  const unpaid = matches.filter(isUnpaid)
+  if (unpaid.length > 0) {
+    unpaid.sort((a, b) => {
+      const dateDiff = dueDateVal(a).localeCompare(dueDateVal(b))
+      if (dateDiff !== 0) return dateDiff
+      return a.index - b.index
+    })
+    return unpaid[0]
+  }
+
+  return matches[0]
+}
 
 /**
  * BUG-420: private focus kind used only to get past DSH's `openView` accepts
@@ -182,25 +264,26 @@ export function createSessionDeskView(
     quote: any | null
     deal: any | null
     collection: any | null
+    collectionKey: string | null
   } {
     if (!snapshot || snapshot.ok === false || !anchorId || anchorId === 'overview') {
-      return { mode: 'overview', quote: null, deal: null, collection: null }
+      return { mode: 'overview', quote: null, deal: null, collection: null, collectionKey: null }
     }
     const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
     const q = quotes.find((item) => item?.quoteId === anchorId) ?? null
-    if (q) return { mode: 'quote', quote: q, deal: null, collection: null }
+    if (q) return { mode: 'quote', quote: q, deal: null, collection: null, collectionKey: null }
 
     const opps: any[] = Array.isArray(snapshot.health?.opportunities)
       ? snapshot.health.opportunities
       : [...(snapshot.health?.attention ?? []), ...(snapshot.health?.needsVerification ?? [])]
     const d = opps.find((item) => item?.opportunityId === anchorId) ?? null
-    if (d) return { mode: 'deal', quote: null, deal: d, collection: null }
+    if (d) return { mode: 'deal', quote: null, deal: d, collection: null, collectionKey: null }
 
     const cols: any[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
-    const c = cols.find((item) => item?.contractId === anchorId) ?? null
-    if (c) return { mode: 'collection', quote: null, deal: null, collection: c }
+    const resolvedCol = resolveCollectionInstallment(cols, anchorId)
+    if (resolvedCol) return { mode: 'collection', quote: null, deal: null, collection: resolvedCol.item, collectionKey: resolvedCol.key }
 
-    return { mode: 'overview', quote: null, deal: null, collection: null }
+    return { mode: 'overview', quote: null, deal: null, collection: null, collectionKey: null }
   }
 
   function InlineEvidenceViewer({ t, item, asOf, quarter, scope, onClose }: any) {
@@ -389,10 +472,13 @@ export function createSessionDeskView(
       const flaggedDealCount = typeof snapshot?.health?.flaggedDealCount === 'number' ? snapshot.health.flaggedDealCount : attention.length
       const unverified: any[] = Array.isArray(snapshot?.health?.needsVerification) ? snapshot.health.needsVerification : []
       const collections: any[] = Array.isArray(snapshot?.overview?.collections?.items) ? snapshot.overview.collections.items : []
-      const overdueCols = collections.filter((item) => item?.overdue === true)
+      const indexedCollections = collections.map((item, idx) => ({ item, idx, key: collectionInstallmentKey(item, idx) }))
+      const overdueCols = indexedCollections.filter(({ item }) => item?.overdue === true)
       const figures = snapshot?.overview?.figures ?? {}
       const moneyOrMissing = (cents: any) => formatWanOrMissing(cents, t('confidence.missing'))
       const resolved = resolveDeskTarget(snapshot, selectedAnchorId)
+      const activeCollectionKey = resolved.mode === 'collection' ? resolved.collectionKey : null
+      const effectiveAnchorId = activeCollectionKey ?? selectedAnchorId
 
       const switchItems: Array<{ id: string; label: string; kind: string }> = [
         ...(snapshot && snapshot.ok !== false ? [{ id: 'overview', label: t('deskTabOverview'), kind: 'overview' }] : []),
@@ -400,22 +486,31 @@ export function createSessionDeskView(
         ...canvasEntries.map((c) => ({ id: `canvas:${c.callId}`, label: `${c.title || c.dealId}`, kind: 'canvas' })),
         ...quotes.slice(0, 3).map((q) => ({ id: String(q.quoteId), label: `${q.customer || q.project || q.quoteId} · ${q.quoteId}`, kind: 'quote' })),
         ...attention.slice(0, 3).map((d) => ({ id: String(d.opportunityId), label: `${d.customer || d.name || d.opportunityId}`, kind: 'deal' })),
-        ...overdueCols.slice(0, 2).map((c) => ({ id: String(c.contractId), label: `${c.customer || c.contractId} · ${t('overdue')}`, kind: 'collection' })),
+        ...overdueCols.slice(0, 2).map(({ item: c, key }) => ({
+          id: key,
+          label: `${c.customer || c.contractId} · ${c.dueDate ? `${c.dueDate} · ` : ''}${t('overdue')}`,
+          kind: 'collection',
+        })),
       ]
       // Always keep the active/session anchor in the switcher so exactly one tab
       // carries aria-selected="true" and users can return to it after navigating (BUG-220).
-      if (selectedAnchorId && selectedAnchorId !== 'overview' && !switchItems.some((item) => item.id === selectedAnchorId)) {
+      if (effectiveAnchorId && effectiveAnchorId !== 'overview' && !switchItems.some((item) => item.id === effectiveAnchorId)) {
         const allOpps: any[] = Array.isArray(snapshot?.health?.opportunities) ? snapshot.health.opportunities : []
-        const extraQuote = quotes.find((q) => String(q.quoteId) === selectedAnchorId)
-        const extraDeal = allOpps.find((d) => String(d.opportunityId) === selectedAnchorId)
-        const extraCol = overdueCols.find((c) => String(c.contractId) === selectedAnchorId)
-          ?? collections.find((c) => String(c.contractId) === selectedAnchorId)
+        const extraQuote = quotes.find((q) => String(q.quoteId) === effectiveAnchorId)
+        const extraDeal = allOpps.find((d) => String(d.opportunityId) === effectiveAnchorId)
+        const extraCol = resolveCollectionInstallment(collections, selectedAnchorId)
         if (extraQuote) {
           switchItems.push({ id: String(extraQuote.quoteId), label: `${extraQuote.customer || extraQuote.project || extraQuote.quoteId} · ${extraQuote.quoteId}`, kind: 'quote' })
         } else if (extraDeal) {
           switchItems.push({ id: String(extraDeal.opportunityId), label: `${extraDeal.customer || extraDeal.name || extraDeal.opportunityId}`, kind: 'deal' })
         } else if (extraCol) {
-          switchItems.push({ id: String(extraCol.contractId), label: `${extraCol.customer || extraCol.contractId} · ${t('overdue')}`, kind: 'collection' })
+          const c = extraCol.item
+          const suffix = c.overdue ? t('overdue') : (c.dueDate ? '' : t('collections'))
+          switchItems.push({
+            id: extraCol.key,
+            label: `${c.customer || c.contractId}${c.dueDate ? ` · ${c.dueDate}` : ''}${suffix ? ` · ${suffix}` : ''}`,
+            kind: 'collection',
+          })
         }
       }
 
@@ -507,13 +602,13 @@ export function createSessionDeskView(
               ),
               overdueCols.length === 0
                 ? h('p', { className: 'dbt-detail-note' }, '—')
-                : h('div', { className: 'dbt-desk-list' }, overdueCols.map((c) => h('button', {
-                  key: c.contractId,
+                : h('div', { className: 'dbt-desk-list' }, overdueCols.map(({ item: c, key }) => h('button', {
+                  key,
                   type: 'button',
                   className: 'dbt-desk-list-row',
-                  onClick: () => pickAnchor(String(c.contractId)),
+                  onClick: () => pickAnchor(key),
                 },
-                  h('span', { className: 'dbt-desk-row-name' }, `${c.customer} · ${c.contractId}`),
+                  h('span', { className: 'dbt-desk-row-name' }, `${c.customer} · ${c.contractId}${c.dueDate ? ` · ${c.dueDate}` : ''}`),
                   h('span', { className: 'dbt-danger-text dbt-tabular', style: { fontWeight: 600 } }, `${formatMoney(c.outstandingCents)} · ${c.overdueDays ?? '—'}${t('fusionPreflightDays')}`),
                 ))),
             ),
@@ -524,7 +619,14 @@ export function createSessionDeskView(
       const renderQuote = (quote: any) => {
         const must: any[] = Array.isArray(quote.mustNegotiate) ? quote.mustNegotiate : []
         const history = quote.historyDeviation
-        const quotePrompt = `${quote.customer || quote.project}（${quote.quoteId}）决策研判：真实毛利 ${formatPct(quote.trueMarginBps)}（${quote.verdict}），请按只读口径给出谈判优先级与原文依据。`
+        const verdictEntry = VERDICT[String(quote.verdict ?? '')]
+        const verdictText = verdictEntry ? t(verdictEntry.key) : String(quote.verdict ?? '')
+        const quotePrompt = buildQuoteDeskPrompt(t, {
+          subject: String(quote.customer || quote.project || quote.quoteId),
+          quoteId: String(quote.quoteId),
+          trueMarginText: formatPct(quote.trueMarginBps),
+          verdictText,
+        })
         return h('div', { className: 'dbt-desk-stack' },
           h('div', { className: 'dbt-desk-card' },
             h('div', { className: 'dbt-desk-card-head' },
@@ -608,7 +710,11 @@ export function createSessionDeskView(
         const confirmedRisks = risks.filter((r) => r?.state === '已发现')
         const pendingRisks = risks.filter((r) => r?.state === '待核实')
         const cleanRisks = risks.filter((r) => r?.state !== '已发现' && r?.state !== '待核实')
-        const dealPrompt = `${deal.name}（${deal.opportunityId}）决策研判：请按只读口径复核 ${confirmedRisks.length} 项已发现风险与 ${pendingRisks.length} 项待核实线索，并给出本周行动优先级。`
+        const dealPrompt = buildDealRiskHandoffPrompt(t, {
+          name: String(deal.name ?? deal.opportunityId),
+          opportunityId: String(deal.opportunityId),
+          confirmedRiskCount: confirmedRisks.length,
+        })
 
         const renderRiskRow = (r: any, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-desk-risk-card', 'data-state': r.state },
           h('div', { className: 'dbt-desk-card-head' },
@@ -682,7 +788,14 @@ export function createSessionDeskView(
         const outstanding = safeIntOrNull(col.outstandingCents)
         const { pct, label: pctLabel } = formatCollectionRatio(received, due)
         const overdueDaysLabel = col.overdueDays ?? '—'
-        const colPrompt = `${col.customer}（${col.contractId}）回款跟进：应回 ${formatMoney(due)}、已回 ${formatMoney(received)}、未回 ${formatMoney(outstanding)}（逾期 ${overdueDaysLabel} 天），请按只读口径核对合同约定与近期沟通证据。`
+        const colPrompt = buildCollectionFollowupPrompt(t, {
+          customer: String(col.customer ?? col.contractId),
+          contractId: String(col.contractId),
+          dueText: formatMoney(due),
+          receivedText: formatMoney(received),
+          outstandingText: formatMoney(outstanding),
+          overdueDaysLabel,
+        })
         return h('div', { className: 'dbt-desk-stack' },
           h('div', { className: 'dbt-desk-card' },
             h('div', { className: 'dbt-desk-card-head' },
@@ -950,7 +1063,7 @@ export function createSessionDeskView(
                 ? item.id === `audit:${activeAudit.callId}`
                 : activeCanvas
                   ? item.id === `canvas:${activeCanvas.callId}`
-                  : ((resolved.mode === 'overview' && item.id === 'overview') || selectedAnchorId === item.id)
+                  : ((resolved.mode === 'overview' && item.id === 'overview') || (activeCollectionKey ? item.id === activeCollectionKey : selectedAnchorId === item.id))
               return h('button', {
                 key: item.id,
                 type: 'button',
@@ -986,11 +1099,12 @@ export function createSessionDeskView(
             activeEvidence ? h(InlineEvidenceViewer, {
               t,
               item: activeEvidence,
-              asOf: snapshot?.asOf ?? activeCanvas?.asOf ?? '',
+              asOf: snapshot?.asOf ?? activeCanvas?.asOf ?? activeAudit?.asOf ?? '',
               quarter: snapshot?.quarter ?? '',
-              // BUG-421: audit-only dossiers (no same-deal canvas) must still ask the
-              // host for session-scoped evidence, matching toolview's audit chips.
-              scope: 'session',
+              // BUG-265 / BUG-421 / BUG-444: only session-level audit/canvas views
+              // request scope='session'; snapshot-backed Quote/Deal/Collection tabs
+              // must omit scope so host prefers verified snapshotEvidence.
+              scope: (activeAudit || (activeCanvas && typeof deps.DealCanvasPanel === 'function')) ? 'session' : undefined,
               onClose: () => setActiveEvidence(null),
             }) : null,
           ),

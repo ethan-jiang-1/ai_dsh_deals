@@ -1,5 +1,5 @@
 ---
-status: 排查中
+status: 已修
 severity: P1
 opened: 2026-12-26
 source: contract
@@ -7,7 +7,9 @@ source: contract
 
 # BUG-443：多期回款合同首期已结清次期逾期时 SessionDesk 与 Dossier 误开已结清期次且产生重复 React key
 
-> 严重级别：P1｜发现：2026-12-26｜状态：排查中
+> 严重级别：P1｜发现：2026-12-26｜状态：已修
+
+去向：none — 修复多期回款主键冲突与逾期期次优先定位逻辑。
 
 ## 抓法
 
@@ -32,8 +34,17 @@ source: contract
 
 点击某条逾期告警必须精确打开对应的逾期期次（或在合同视图汇总全部期次/优先定位最早或最大逾期未付行），且所有期次列表项的 `key` 全局唯一。
 
-## 牵出的失败类
+## 根因
 
+同上（已证）。
+
+## 修法
+
+在 `cockpit-seams.ts` 抽取共享 `collectionInstallmentKey` 与 `resolveCollectionInstallment`（优先未结清且逾期天数最多）；`session-desk-view.ts` 与 `cockpit-dock.ts`（含 Hero Overdue 卡）统一改用复合键，消除重复 React key 与误开已结清首期。
+
+授权：用户 2026-12-26 /goal 授权（Wave 2 W2-B）
+
+## 牵出的失败类
 mistakeClass: entity-key-collision-duplicate-lookup
 
 把「期次行（installment）」当成以 `contractId` 唯一标识的实体做 `.find()` 与 React `key`，造成错开与 key 冲突。
@@ -47,3 +58,36 @@ mistakeClass: entity-key-collision-duplicate-lookup
 
 1. 多期合同 `anchorId` 查找优先匹配逾期/未付期次或按期次复合键 `contractId#dueDate#idx` 定位。
 2. `session-desk-view.ts` 与 `cockpit-dock.ts` 的回款列表消除重复 `contractId` key。
+
+## 修复落地（2026-12-26）
+
+审查：通过 — interrogate-W2-B/2026-12-26/Round 2（0 P0/P1 残留）
+
+- 变更：在 `cockpit-seams.ts` 抽取共享 `collectionInstallmentKey` 与 `resolveCollectionInstallment`（优先未结清且逾期天数最多）；`session-desk-view.ts` 与 `cockpit-dock.ts`（含 Hero Overdue 卡）统一改用复合键，消除重复 React key 与误开已结清首期。
+- 未验证边界：真实企业同日同金额完全相同双行回款的人工核销交互未执行；单测矩阵已覆盖同逾期天数与全结清回退。
+
+```json fix-evidence
+{
+  "changes": [
+    "packages/dsh-deals-butler/src/client/cockpit-seams.ts",
+    "packages/dsh-deals-butler/src/client/session-desk-view.ts",
+    "packages/dsh-deals-butler/src/client/cockpit-dock.ts",
+    "tests/client/wave2-session-desk-and-dock.client.test.ts",
+    "tests/client/executive-cockpit-seams.client.test.ts"
+  ],
+  "red": {
+    "command": "node --test tests/client/session-desk.client.test.ts tests/client/wave2-session-desk-and-dock.client.test.ts",
+    "exit": 1,
+    "output": "tests 19 | pass 12 | fail 7; bare HT-2026-041 opened settled row HT-2026-041 · 2026-11-30 with duplicate aria-selected tabs"
+  },
+  "green": {
+    "command": "node --test tests/client/session-desk.client.test.ts tests/client/wave2-session-desk-and-dock.client.test.ts tests/client/executive-cockpit-seams.client.test.ts",
+    "exit": 0
+  },
+  "guard": {
+    "path": "tests/client/wave2-session-desk-and-dock.client.test.ts"
+  },
+  "mistakeClass": "entity-key-collision-duplicate-lookup",
+  "leverageLayer": "L1"
+}
+```
