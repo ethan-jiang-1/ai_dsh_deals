@@ -443,3 +443,20 @@
 | [BUG-449](BUG-449-snapshot-effective-rules-drops-overlay-without-quotes.md) | buildHomeSnapshot 在缺失或空 报价单.csv 时从 effectiveRules.quote 丢失 Layer-1 01-fixed-delivery 阈值叠加 | 2026-12-26 |
 | [BUG-450](BUG-450-scan-omits-contracts-in-load-l1-sources.md) | runScan（deals_scan）调用 loadL1Sources 遗漏 contracts 导致合同级 L1 文档被误跳过或错归商机 | 2026-12-26 |
 | [BUG-451](BUG-451-ledger-signature-ignores-raw-evidence-root.md) | computeLedgerSignature 遗漏 原始资料/ 根目录证据文件，修改被引用原文后账本指纹不变 | 2026-12-26 |
+| [BUG-424](BUG-424-sandbox-prefill-persondays-dropped.md) | V8 L1 抽屉「人天砍掉 1/6」顺口问点「套入沙盒」静默失效 | 2026-12-26 |
+| [BUG-425](BUG-425-drawer-flip-leaks-filtered-deals.md) | 筛选或搜索后在 V8 L1 抽屉连翻单子会越界进入已过滤项与折叠的过去已结 | 2026-12-26 |
+| [BUG-426](BUG-426-deal-drawer-missing-focus-trap.md) | V8 DealBriefDrawer 缺少初始焦点与 Tab/Shift+Tab 焦点陷阱 | 2026-12-26 |
+| [BUG-431](BUG-431-won-opp-missing-contract-shows-missing-table.md) | 已赢单但未补录合同行的商机误显示「已入账 缺表」且与 activeContractTotalCents 口径割裂 | 2026-12-26 |
+| [BUG-435](BUG-435-en-chrome-hardcoded-zh-stage-and-tag.md) | 英文界面下 V8 DealBoardHome 定心总调与 DealBriefDrawer 泄露硬编码中文状态与消歧后缀 | 2026-12-26 |
+| [BUG-436](BUG-436-day0-coldstart-workspace-mismatch-draft-wipe.md) | Day 0 冷启动提交与起手样例因 DATA_EMPTY 缺失 workspaceBinding 必报 WORKSPACE_MISMATCH 且同步清空草稿 | 2026-12-26 |
+| [BUG-443](BUG-443-multi-installment-overdue-misopen-and-dup-keys.md) | 多期回款合同首期已结清次期逾期时 SessionDesk 与 Dossier 误开已结清期次且产生重复 React key | 2026-12-26 |
+| [BUG-444](BUG-444-session-desk-unconditional-scope-session-regresses-bug-265.md) | DealsSessionDeskView 对首页快照标签页无条件传 scope=session 到 /deals-butler/evidence，回归 BUG-265 | 2026-12-26 |
+| [BUG-445](BUG-445-smart-router-modal-escape-closes-drawer-underneath.md) | SmartRouterModal 缺 Escape 与焦点陷阱，叠在 DealBriefDrawer 上按 Escape 误关底层抽屉并卡死弹窗 | 2026-12-26 |
+| [BUG-446](BUG-446-config-bay-failed-mcp-cannot-disable.md) | ConfigBayView 无法停用已启用但连接失败或连接中的自定义 MCP 服务（按钮仍发送 enabled: true） | 2026-12-26 |
+| [BUG-447](BUG-447-shared-mode-open-studio-lands-on-lineage.md) | 共享模式（shared）点击工作室入口误落入数据血缘页且缺失 onArchetypesUpdated 实时回刷 | 2026-12-26 |
+| [BUG-448](BUG-448-datadrawer-and-lineage-omit-dealboard-unknowns.md) | DataDrawer 与 LineageCardView 完全遗漏 dealBoard.unknowns 与合同级 L1 文档来源 | 2026-12-26 |
+| [BUG-452](BUG-452-override-post-signature-hardcoded-to-today.md) | POST /deals-butler/archetype-override 与 /reset 硬编码当日日期计算 ledgerSignature，与固定 asOf 不一致 | 2026-12-26 |
+| [BUG-453](BUG-453-studio-range-sliders-unusable-scale.md) | ArchetypeHubView 的 peakCashCapCents（max=1e14）与 fundingDaysAlert（max=100000）滑块量程失真不可拖调 | 2026-12-26 |
+| [BUG-454](BUG-454-home-coldstart-swallows-refresh-error.md) | 冷启动空表态下侧栏账本 forceRefresh 报错被 Home 的 storeError 条件静默吞掉 | 2026-12-26 |
+| [BUG-455](BUG-455-en-deal-command-configbay-day0-cjk-leak.md) | EN 英文界面下 /deal 弹窗工作流、配置舱 AI 代配助手及 Day 0 后端消息泄露硬编码中文 | 2026-12-26 |
+| [BUG-456](BUG-456-en-handoff-prompts-hardcoded-chinese.md) | EN 英文界面下多处会话交接提示词（Dossier/Sandbox/DriftBanner/SessionDesk）硬编码中文 | 2026-12-26 |

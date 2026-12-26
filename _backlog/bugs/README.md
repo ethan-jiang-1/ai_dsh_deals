@@ -12,8 +12,8 @@
 | `source` | 来源 | 定义 | 本批数量 |
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
-| e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 9 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 8 |
+| e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 0 |
 | audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 0 |
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 0 |
 | gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 0 |
@@ -34,23 +34,6 @@
 <!-- bug-index:start -->
 | 编号 | 严重级 | 来源 | 标题 | 状态 |
 |---|---|---|---|---|
-| [BUG-424](BUG-424-sandbox-prefill-persondays-dropped.md) | P1 | e2e | V8 L1 抽屉「人天砍掉 1/6」顺口问点「套入沙盒」静默失效 | 排查中 |
-| [BUG-425](BUG-425-drawer-flip-leaks-filtered-deals.md) | P1 | e2e | 筛选或搜索后在 V8 L1 抽屉连翻单子会越界进入已过滤项与折叠的过去已结 | 排查中 |
-| [BUG-426](BUG-426-deal-drawer-missing-focus-trap.md) | P1 | e2e | V8 DealBriefDrawer 缺少初始焦点与 Tab/Shift+Tab 焦点陷阱 | 排查中 |
-| [BUG-431](BUG-431-won-opp-missing-contract-shows-missing-table.md) | P2 | contract | 已赢单但未补录合同行的商机误显示「已入账 缺表」且与 activeContractTotalCents 口径割裂 | 排查中 |
-| [BUG-435](BUG-435-en-chrome-hardcoded-zh-stage-and-tag.md) | P2 | e2e | 英文界面下 V8 DealBoardHome 定心总调与 DealBriefDrawer 泄露硬编码中文状态与消歧后缀 | 排查中 |
-| [BUG-436](BUG-436-day0-coldstart-workspace-mismatch-draft-wipe.md) | P1 | e2e | Day 0 冷启动提交与起手样例因 DATA_EMPTY 缺失 workspaceBinding 必报 WORKSPACE_MISMATCH 且同步清空草稿 | 排查中 |
-| [BUG-443](BUG-443-multi-installment-overdue-misopen-and-dup-keys.md) | P1 | contract | 多期回款合同首期已结清次期逾期时 SessionDesk 与 Dossier 误开已结清期次且产生重复 React key | 排查中 |
-| [BUG-444](BUG-444-session-desk-unconditional-scope-session-regresses-bug-265.md) | P1 | contract | DealsSessionDeskView 对首页快照标签页无条件传 scope=session 到 /deals-butler/evidence，回归 BUG-265 | 排查中 |
-| [BUG-445](BUG-445-smart-router-modal-escape-closes-drawer-underneath.md) | P1 | e2e | SmartRouterModal 缺 Escape 与焦点陷阱，叠在 DealBriefDrawer 上按 Escape 误关底层抽屉并卡死弹窗 | 排查中 |
-| [BUG-446](BUG-446-config-bay-failed-mcp-cannot-disable.md) | P1 | contract | ConfigBayView 无法停用已启用但连接失败或连接中的自定义 MCP 服务（按钮仍发送 enabled: true） | 排查中 |
-| [BUG-447](BUG-447-shared-mode-open-studio-lands-on-lineage.md) | P2 | e2e | 共享模式（shared）点击工作室入口误落入数据血缘页且缺失 onArchetypesUpdated 实时回刷 | 排查中 |
-| [BUG-448](BUG-448-datadrawer-and-lineage-omit-dealboard-unknowns.md) | P2 | contract | DataDrawer 与 LineageCardView 完全遗漏 dealBoard.unknowns 与合同级 L1 文档来源 | 排查中 |
-| [BUG-452](BUG-452-override-post-signature-hardcoded-to-today.md) | P2 | contract | POST /deals-butler/archetype-override 与 /reset 硬编码当日日期计算 ledgerSignature，与固定 asOf 不一致 | 排查中 |
-| [BUG-453](BUG-453-studio-range-sliders-unusable-scale.md) | P2 | e2e | ArchetypeHubView 的 peakCashCapCents（max=1e14）与 fundingDaysAlert（max=100000）滑块量程失真不可拖调 | 排查中 |
-| [BUG-454](BUG-454-home-coldstart-swallows-refresh-error.md) | P2 | contract | 冷启动空表态下侧栏账本 forceRefresh 报错被 Home 的 storeError 条件静默吞掉 | 排查中 |
-| [BUG-455](BUG-455-en-deal-command-configbay-day0-cjk-leak.md) | P2 | e2e | EN 英文界面下 /deal 弹窗工作流、配置舱 AI 代配助手及 Day 0 后端消息泄露硬编码中文 | 排查中 |
-| [BUG-456](BUG-456-en-handoff-prompts-hardcoded-chinese.md) | P2 | contract | EN 英文界面下多处会话交接提示词（Dossier/Sandbox/DriftBanner/SessionDesk）硬编码中文 | 排查中 |
 <!-- bug-index:end -->
 
 ## 最近归档
