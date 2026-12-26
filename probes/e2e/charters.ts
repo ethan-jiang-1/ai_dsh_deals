@@ -19,6 +19,8 @@ export interface StoryCharter {
   readonly misuse_variants: readonly string[]
   readonly derived_from_sut_code: false
   readonly no_claim: readonly string[]
+  /** The backend oracle cannot be met without real DSH Inspector sampling (`--inspector`). */
+  readonly requiresInspector?: boolean
 }
 
 const VAGUE_ORACLES = new Set([
@@ -113,6 +115,9 @@ export function validateStoryCharters(payload: unknown): string[] {
     if (item.derived_from_sut_code !== false) {
       errors.push(`${label}: must explicitly declare derived_from_sut_code=false (SATER anti-bias rule)`)
     }
+    if (item.requiresInspector !== undefined && typeof item.requiresInspector !== 'boolean') {
+      errors.push(`${label}: 'requiresInspector' must be a boolean when present`)
+    }
   }
   return errors
 }
@@ -144,7 +149,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
   },
   {
     id: 'US-V8-02',
-    title: 'L1 简明账连翻、顺口问套入沙盒、证据叠层命中与分层 Esc',
+    title: 'L1 简明账连翻、顺口问套入沙盒、单层原文内钻与分层 Esc',
     persona: '正在逐单拍板的老板（偏好键盘连翻与核对原文）',
     fixtureId: 'v8-demo',
     preconditions: [
@@ -153,14 +158,14 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
     steps: [
       '在筛选仅保留部分单子或折叠过去已结时打开 OPP-1101 抽屉并点击下一单 / 按 ArrowRight',
       '点击顺口问预设按钮生成结果，再点击套入沙盒验证报价沙盒输入框被预填',
-      '点击证据原文入口，验证 EvidenceDrawer 浮于 DealBriefDrawer 之上并成功打开原文预览',
-      '连续按两次 Escape 断言先关证据抽屉再关单子抽屉，焦点回到原触发按钮',
+      '点击证据原文入口，验证单层 DealBriefDrawer 原地进入原文视图并成功显示原文，无第二层抽屉',
+      '按一次 Escape 从原文回到单子简报（焦点回原文入口），再按一次 Escape 关闭 DealBriefDrawer，焦点回到原触发按钮',
     ],
-    user_visible_oracle: '连翻顺序遵循当前可见列表而非越界跳入已过滤或已折叠项；顺口问套入沙盒后对应输入框值立刻变为预设值；elementFromPoint 命中 EvidenceDrawer；两次 Escape 逐层关闭',
+    user_visible_oracle: '连翻顺序遵循当前可见列表而非越界跳入已过滤或已折叠项；顺口问套入沙盒后对应输入框值立刻变为预设值；elementFromPoint 命中单层抽屉中的原文视图；两次 Escape 逐层返回并关闭（原文→简报→关闭）',
     backend_state_oracle: '/deals-butler/evidence?id=<ev_id> 返回 HTTP 200 且原文包含「评标结果预计下周出」；snapshot.quotes 与顺口问计算毛利口径一致',
     misuse_variants: [
       '在列表搜索过滤后点下一单是否误跳到被过滤掉的单子',
-      '在顺口问未打开沙盒时点套入沙盒是否因首次挂载覆盖而丢失预填参数',
+      '从单层抽屉内钻原文后按 Escape 是否直接关闭整个抽屉而丢掉简报上下文',
     ],
     derived_from_sut_code: false,
     no_claim: ['real-remote-llm-turns', 'screen-reader-full-audit'],
@@ -245,10 +250,10 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '修改 01-fixed-delivery floorMarginBps 为 1500 保存，返回前台验证实时刷新至 15%，再恢复默认',
       '在独立共享 web profile（无 DEALS_STANDALONE_SHELL）验证 shellMode==shared 且不污染原生新建会话',
     ],
-    user_visible_oracle: '跳后台工作室时 L1 抽屉同步收起；返回日常审单后不再残留打开的旧抽屉；15.00% 底线实时传导至前台沙盒与快照；恢复默认成功；shared 模式零污染',
+    user_visible_oracle: '跳后台工作室时 L1 抽屉同步收起；经左栏「眼前生意」单锚点返回日常审单后不再残留打开的旧抽屉；15.00% 底线实时传导至前台沙盒与快照；恢复默认成功；shared 模式零污染',
     backend_state_oracle: '保存后 /deals-butler/snapshot OPP-1101 quoteSummary.floorMarginBps==1500；重置后恢复 1200；共享 profile shellMode==shared',
     misuse_variants: [
-      '从 L1 抽屉跳后台 ConfigHub 再点返回日常审单时是否仍压着未关闭的旧抽屉',
+      '从 L1 抽屉跳后台 ConfigHub 再点左栏「眼前生意」单锚点返回时是否仍压着未关闭的旧抽屉',
       '无 CSRF intent 头的 POST /deals-butler/archetype-override 必须返回 403',
     ],
     derived_from_sut_code: false,
@@ -327,6 +332,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
     title: '390px 窄屏全流程零溢出、弹窗焦点陷阱与 DSH 原生 Inspector 采样',
     persona: '用手机查看并重度依赖键盘导航的老板 + 用 DSH 原生 Inspector 排查的研发',
     fixtureId: 'v8-demo',
+    requiresInspector: true,
     preconditions: [
       '开启 DSH 原生 @deepseek-ai/dsh-experimental-inspector 与 slot-inspector 临时 overlay',
     ],
@@ -380,7 +386,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
     steps: [
       '进入 ConfigHub Rules（ArchetypeHubView），依次切换全部 7 类原型卡片并核验详情渲染',
       '在 05-milestone-mfg 查看 4 档 MOQ 压测，在 02-trade-epc 核验 peakCashCapCents 滑块量程可用性',
-      '在 01-fixed-delivery 将底线毛利率改回默认 1200（12%）并保存，刷新后核验是否被 规则.json 吞回 1500',
+      '在 01-fixed-delivery 的百分数输入框填 12（=1200 bps）并保存，刷新后核验是否被 规则.json 吞回 1500',
       '检查工作室深色模式对比度与 390px 溢出，并在 shared 共享 profile 点击工作室入口核验默认落地页',
     ],
     user_visible_oracle: '7 类原型无报错；滑块范围适合业务数值（不跳变数亿元）；保存 12% 刷新后仍保持 12%；深色对比度与 390px 合格；共享模式进入工作室直达规程页',
@@ -403,10 +409,11 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
     ],
     steps: [
       '新建 deals 会话并注入 quote_turn 与 audit_turn，验证 DealsSessionDeskView 与工作流核查卡片渲染',
+      '打开决策研判视图，断言利润桥五行守恒（收入 − 直接 − 人力 − 其他 = 真实毛利）与三条谈判路径全部达线',
       '回到首页打开 OPP-1101 的 DealBriefDrawer，点击触发 SmartRouterModal 叠层后按 Escape',
       '回到预置会话的决策研判总览点击 HT-2026-041 逾期提醒，断言打开的是逾期期次而非已结清第 1 期',
     ],
-    user_visible_oracle: '按 Escape 先关闭顶层 SmartRouterModal 且不误关底层 DealBriefDrawer；点击 HT-2026-041 逾期提醒显示真实未付金额与逾期天数而非 ¥0 绿色已结清；无 React 重复 key 错误',
+    user_visible_oracle: '决策研判显示真实毛利利润桥与三条均显示达线的谈判路径；按 Escape 先关闭顶层 SmartRouterModal 且不误关底层 DealBriefDrawer；点击 HT-2026-041 逾期提醒显示真实未付金额与逾期天数而非 ¥0 绿色已结清；无 React 重复 key 错误',
     backend_state_oracle: '/e2e-seed 注入后 dealsMatter.anchorId==BJ-2026-1201 且 dealsAudit.entries.length==1；snapshot 中 HT-2026-041 存在多条回款行且逾期金额 > 0',
     misuse_variants: [
       'SmartRouterModal 盖在 DealBriefDrawer 之上时按 Escape 是否关闭底层抽屉并把弹窗卡死',
@@ -466,6 +473,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
     title: '120 单规模压测、窄屏零溢出与 DSH 原生 Inspector Cordis/Stall 审计',
     persona: '单量上百的中型企业老板 + 使用 DSH 原生 Inspector 查卡顿的工程师',
     fixtureId: 'v8-scale-stress',
+    requiresInspector: true,
     preconditions: [
       '临时数据目录包含 60 商机、40 合同、120 期回款、25 报价、20 历史项目（共 120 单）',
       '开启 DSH 原生 @deepseek-ai/dsh-experimental-inspector 与 slot-inspector 临时 overlay',

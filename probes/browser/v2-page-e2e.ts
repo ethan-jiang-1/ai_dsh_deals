@@ -436,6 +436,34 @@ async function runDemoAssertions(chromeBinary: string) {
       throw new Error(`Escape focus recovery failed: expected ${triggerCheck}, got ${focusAfterEsc.activeId}`)
     }
 
+    // Second Escape closes the single DealBriefDrawer and restores focus to the deal card.
+    await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const secondEscState: { value: { readonly drawerOpen: boolean; readonly activeId: string | null } | null } = { value: null }
+    await waitFor(
+      async () => {
+        const state: { readonly drawerOpen: boolean; readonly activeId: string | null } = await browser.evaluate(`({
+          drawerOpen: Boolean(document.querySelector('[data-testid="v8-deal-drawer"]')),
+          activeId: document.activeElement?.id || null,
+        })`)
+        secondEscState.value = state
+        return !state.drawerOpen && state.activeId === 'dbt-v8-deal-btn-OPP-1101'
+      },
+      { timeoutMs: 4000, intervalMs: 100, label: 'second Escape closes drawer and restores deal-card focus' },
+    ).catch(() => {})
+    if (secondEscState.value?.drawerOpen) throw new Error('second Escape did not close the single DealBriefDrawer')
+    if (secondEscState.value?.activeId !== 'dbt-v8-deal-btn-OPP-1101') {
+      throw new Error(`second Escape focus recovery failed: expected dbt-v8-deal-btn-OPP-1101, got ${secondEscState.value?.activeId}`)
+    }
+
+    // Re-open the drawer for the remaining session-bridge assertions (the single drawer was closed by Esc).
+    await browser.evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'reopened OPP-1101 drawer' }).catch(() => {})
+    if (!(await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`))) {
+      throw new Error('could not reopen OPP-1101 drawer after the Escape focus assertions')
+    }
+    await browser.evaluate(`document.querySelector('[data-testid="v8-toggle-sandbox-btn"]')?.click()`)
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="quote-sandbox"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quote-sandbox after reopen' }).catch(() => {})
+
     // 6. Session-bridge handoff probe + starter copy integrity + Paste-to-Anchor BigInt preflight
     const hasSessionBtn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="session-bridge-btn"]'))`)
     if (!hasSessionBtn) {
@@ -596,6 +624,60 @@ async function runDemoAssertions(chromeBinary: string) {
     })`)
     if (mobileOverflow.scrollWidth > 392 || mobileOverflow.rootScrollWidth > mobileOverflow.rootClientWidth + 2) {
       throw new Error(`mobile 390x844 horizontal overflow: ${JSON.stringify(mobileOverflow)}`)
+    }
+
+    // V9 mobile bottom nav: real DOM, real hit targets, and real navigation (not just a CSS hide rule).
+    const mobileNav = await browser.evaluate(`(() => {
+      const nav = document.querySelector('[data-testid="deals-mobile-bottom-nav"]');
+      if (!nav) return { present: false };
+      const style = getComputedStyle(nav);
+      const buttons = [...nav.querySelectorAll('button')];
+      const hitTestAll = buttons.every((b) => {
+        const r = b.getBoundingClientRect();
+        if (r.width < 20 || r.height < 20) return false;
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(hit && (hit === b || b.contains(hit)));
+      });
+      return {
+        present: true,
+        display: style.display,
+        visibility: style.visibility,
+        bottom: Math.round(nav.getBoundingClientRect().bottom),
+        viewportHeight: window.innerHeight,
+        itemCount: buttons.length,
+        labels: buttons.map((b) => (b.textContent || '').trim()),
+        hitTestAll,
+      };
+    })()`)
+    if (!mobileNav.present || mobileNav.display === 'none' || mobileNav.visibility === 'hidden' || mobileNav.itemCount !== 3 || !mobileNav.hitTestAll) {
+      throw new Error(`390px mobile bottom nav not rendered/clickable: ${JSON.stringify(mobileNav)}`)
+    }
+    if (mobileNav.bottom > mobileNav.viewportHeight + 1) {
+      throw new Error(`390px mobile bottom nav is below the viewport: ${JSON.stringify(mobileNav)}`)
+    }
+    const mobileConfigClicked = await browser.evaluate(`(() => {
+      const btn = [...document.querySelectorAll('[data-testid="deals-mobile-bottom-nav"] button')]
+        .find((b) => (b.textContent || '').trim() === '资料与规程');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!mobileConfigClicked) throw new Error('390px mobile bottom nav had no 资料与规程 button')
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'mobile bottom nav -> ConfigHub' }).catch(() => {})
+    if (!(await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`))) {
+      throw new Error('390px mobile bottom nav 资料与规程 button did not open ConfigHub')
+    }
+    const mobileHomeClicked = await browser.evaluate(`(() => {
+      const btn = [...document.querySelectorAll('[data-testid="deals-mobile-bottom-nav"] button')]
+        .find((b) => (b.textContent || '').trim() === '眼前生意');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!mobileHomeClicked) throw new Error('ConfigHub mobile bottom nav had no 眼前生意 button')
+    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 5000, intervalMs: 100, label: 'mobile bottom nav -> home' }).catch(() => {})
+    if (!(await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-board"]'))`))) {
+      throw new Error('ConfigHub mobile bottom nav 眼前生意 button did not return to the deal board')
     }
 
     browser.assertCleanRuntime('demo')

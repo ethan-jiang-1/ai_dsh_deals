@@ -19,7 +19,8 @@ import { BOSS_BANNED_JARGON, V8_L0_BANNED_JARGON } from '../../packages/dsh-deal
 import { REPO_ROOT } from '../shared/runtime-fixture.ts'
 import { getCharterById, STORY_CHARTERS, validateStoryCharters, type StoryCharter } from './charters.ts'
 import { freezeFixtureToBundle, materializeFixture, restoreFixtureFromBundle, type FixtureId } from './fixtures.ts'
-import { E2eRecorder, validateE2eReceipt, type RunManifest } from './recorder.ts'
+import { cjkTokens, residualCjkTokens } from './oracles.ts'
+import { E2eRecorder, finalizeValidatedE2eRun, type RunManifest } from './recorder.ts'
 import { createSeededProfile } from './seeder.ts'
 import {
   createReusableProfile,
@@ -27,13 +28,19 @@ import {
   openE2eSession,
   startScenarioServer,
   type E2eSession,
+  type InspectorSummary,
   type ReusableProfile,
+  validateInspectorOracle,
 } from './session.ts'
 
 interface DealBoardSnapDeal {
   readonly id: string
   readonly name: string
   readonly displayName: string
+  readonly disambiguationTag?: string | null
+  readonly customer?: string | null
+  readonly owner?: string | null
+  readonly missingCondition?: string | null
   readonly stage: string
   readonly amountCents: number | null
   readonly quoteId: string | null
@@ -45,7 +52,7 @@ interface DealBoardSnapDeal {
   readonly decisionMakerSeen: string
   readonly payments: readonly { readonly dueDate: string; readonly dueCents: number; readonly receivedCents: number; readonly outstandingCents: number; readonly overdueDays: number }[]
   readonly quoteSummary: { readonly floorMarginBps: number; readonly trueMarginBps: number | null } | null
-  readonly evidences: readonly { readonly kind: string; readonly file: string; readonly evidenceId?: string }[]
+  readonly evidences: readonly { readonly kind: string; readonly file: string; readonly evidenceId?: string; readonly excerpt?: string }[]
 }
 
 interface SnapshotPayload {
@@ -110,6 +117,34 @@ function formatWanExpected(cents: number): string {
   const wan = abs / 10_000_00
   const text = Number.isInteger(wan) ? String(wan) : wan.toFixed(1).replace(/\.0$/, '')
   return `${neg ? '-' : ''}¥${text}万`
+}
+
+/** V9 single anchor: the footer ledger dock is the only route into ConfigHub (standalone). */
+async function openConfigHubFromSidebar(session: E2eSession, tab: 'sources' | 'rules' = 'sources'): Promise<void> {
+  await session.click('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')
+  await session.waitForSelector('[data-testid="deals-config-hub"]')
+  if (tab === 'rules') {
+    await session.click('[data-testid="config-hub-tab-rules"]')
+    await session.waitForSelector('[data-testid="archetype-hub-view"]')
+  }
+}
+
+/** V9 single anchor: the left DSH panel entry 眼前生意/Deals returns from ConfigHub. */
+async function returnToDealsPanel(session: E2eSession): Promise<boolean> {
+  const clicked = await session.evaluate<boolean>(`(() => {
+    const target = [...document.querySelectorAll('button, [role="button"]')]
+      .find((el) => /^(眼前生意|Deals)$/.test((el.textContent || '').trim()));
+    if (!target) return false;
+    target.click();
+    return true;
+  })()`)
+  if (!clicked) return false
+  await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-config-hub"]')`), {
+    timeoutMs: 3000,
+    intervalMs: 50,
+    label: 'deals panel after sidebar single-anchor return',
+  }).catch(() => {})
+  return await session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-config-hub"]')`)
 }
 
 async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
@@ -318,34 +353,32 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       inlineAskErr = error instanceof Error ? error : new Error(String(error))
     }
 
-    await session.step('evidence-hittest-and-escape-stack', 'Open evidence drawer, hit-test top layer, preview original, press Esc twice', async () => {
+    await session.step('evidence-inline-view-and-escape-stack', 'Open evidence original inline in the single drawer, hit-test it, press Esc twice', async () => {
       await session.click('[data-testid="v8-open-evidence-btn"]')
-      await session.waitForSelector('.dbt-workbench-dock, .dbt-drawer')
-      const hit = await session.hitTest('.dbt-workbench-dock, .dbt-drawer', 80)
-      const docOpened = await session.evaluate<boolean>(`(() => {
-        const items = [...document.querySelectorAll('.dbt-evidence-item, li')];
-        const docItem = items.find((el) => (el.textContent || '').includes('2026-12-12-江北机场-标前沟通.md'));
-        const btn = docItem ? [...docItem.querySelectorAll('button')].find((b) => /打开原文|Open original/.test((b.textContent || '').trim())) : null;
-        if (!btn) return false;
-        btn.click();
-        return true;
-      })()`)
-      if (docOpened) await session.waitForText(['评标结果预计下周出'], 10_000)
+      await session.waitForSelector('[data-testid="v8-drawer-original-view"]')
+      await session.waitForText(['评标结果预计下周出'], 10_000)
+      const hit = await session.hitTest('[data-testid="v8-drawer-original-view"]', 80)
+      const singleLayer = await session.evaluate<boolean>('!document.querySelector(".dbt-workbench-dock, .dbt-drawer")')
       await session.screenshot('03-evidence-on-top.png')
-      // Escape #1 should close EvidenceDrawer ONLY (keeping DealBriefDrawer open)
+      // Escape #1 returns from the inline original view to the same DealBriefDrawer (no second drawer).
+      await session.pressKey('Escape')
+      await waitFor(() => session.evaluate<boolean>('!document.querySelector(\'[data-testid="v8-drawer-original-view"]\')'), { timeoutMs: 3000, intervalMs: 50, label: 'inline original closed' }).catch(() => {})
+      await waitFor(() => session.evaluate<boolean>('document.activeElement?.id === "dbt-v8-ev-trigger-OPP-1101"'), { timeoutMs: 3000, intervalMs: 50, label: 'focus return to inline trigger' }).catch(() => {})
+      const afterEsc1 = await session.evaluate<{ readonly originalOpen: boolean; readonly drawerOpen: boolean; readonly activeId: string; readonly triggerFocused: boolean }>(`(() => ({
+        originalOpen: Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]')),
+        drawerOpen: Boolean(document.querySelector('[data-testid="v8-deal-drawer"]')),
+        activeId: document.activeElement?.id ?? '',
+        triggerFocused: document.activeElement?.id === 'dbt-v8-ev-trigger-OPP-1101',
+      }))()`)
+      // Escape #2 closes the single DealBriefDrawer.
       await session.pressKey('Escape')
       await waitForFrames(session.evaluate, 3)
-      const evOpenAfterEsc1 = await session.evaluate<boolean>('Boolean(document.querySelector(".dbt-workbench-dock, .dbt-drawer"))')
-      const dealOpenAfterEsc1 = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
-      // Escape #2 should close DealBriefDrawer
-      await session.pressKey('Escape')
-      await waitForFrames(session.evaluate, 3)
-      const dealOpenAfterEsc2 = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
+      const drawerOpenAfterEsc2 = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       const activeIdAfterClose = await session.evaluate<string>('document.activeElement?.id ?? ""')
       return {
         oracle: {
-          ok: hit.ok && docOpened && !evOpenAfterEsc1 && dealOpenAfterEsc1 && !dealOpenAfterEsc2,
-          summary: `hitTest=${hit.ok}(z=${hit.targetZ}), docOpened=${docOpened}, afterEsc1=(ev:${evOpenAfterEsc1},deal:${dealOpenAfterEsc1}), afterEsc2=(deal:${dealOpenAfterEsc2}), focus=${activeIdAfterClose}`,
+          ok: hit.ok && singleLayer && !afterEsc1.originalOpen && afterEsc1.drawerOpen && afterEsc1.triggerFocused && !drawerOpenAfterEsc2,
+          summary: `hitTest=${hit.ok}(z=${hit.targetZ}), singleLayer=${singleLayer}, afterEsc1=(original:${afterEsc1.originalOpen},drawer:${afterEsc1.drawerOpen},focus:${afterEsc1.activeId}), afterEsc2=(drawer:${drawerOpenAfterEsc2},focus:${activeIdAfterClose})`,
         },
       }
     })
@@ -516,9 +549,10 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.click('[data-testid="v8-open-archetype-studio-btn"]')
       await session.waitForSelector('[data-testid="deals-config-hub"]')
       await session.screenshot('01-studio-after-jump.png')
-      // Return to front desk and check whether the old DealBriefDrawer remained mounted
-      await session.click('[data-testid="config-hub-return-btn"]')
-      await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-config-hub"]')`), { timeoutMs: 3000, intervalMs: 50, label: 'config hub closed' }).catch(() => {})
+      // V9 single anchor: entered from a drawer means the session-only return button is absent;
+      // return through the left DSH panel entry (眼前生意 / Deals) instead.
+      const returnButtonPresent = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="config-hub-return-btn"]\'))')
+      const returnedHome = await returnToDealsPanel(session)
       const staleDrawerOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       // Verify owner-only POST without CSRF intent header returns 403 (negative control)
       const clearAllow = session.allowExpectedHttpError((url, status) => url.includes('/deals-butler/archetype-override') && status === 403)
@@ -538,8 +572,8 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       return {
         screenshotName: '02-after-return.png',
         oracle: {
-          ok: !staleDrawerOpen && csrfStatus === 403,
-          summary: `staleDrawerAfterStudioReturn=${staleDrawerOpen}, csrfMissingIntentStatus=${csrfStatus}`,
+          ok: !returnButtonPresent && returnedHome && !staleDrawerOpen && csrfStatus === 403,
+          summary: `returnButtonPresent=${returnButtonPresent}, returnedViaSidebar=${returnedHome}, staleDrawerAfterStudioReturn=${staleDrawerOpen}, csrfMissingIntentStatus=${csrfStatus}`,
         },
       }
     })
@@ -720,10 +754,21 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.navigate(session.url)
       await session.waitForReady()
       await session.waitForSelector('[data-testid="v8-deal-board"]')
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const deals = snap.payload?.dealBoard?.deals ?? []
+      const dataValues = deals.flatMap((deal) => [
+        deal.name,
+        deal.displayName,
+        deal.disambiguationTag,
+        deal.customer,
+        deal.owner,
+        deal.missingCondition,
+      ])
       const lang = await session.evaluate<string>('document.documentElement.lang || ""')
       const boardText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-board"]\')?.innerText ?? ""')
       const isEn = /Negotiating|Scheduled to collect|Active \/ waiting on cash|Deals at a glance/i.test(boardText)
-      const cjkCount = (boardText.match(/[\u4e00-\u9fff]+/g) ?? []).length
+      const cjkCount = cjkTokens(boardText).length
+      const residualCjk = residualCjkTokens(boardText, dataValues)
       const hardcodedDisambig = boardText.includes('新中标增补') || boardText.includes('签约）')
       await session.click('[data-testid="v8-cash-timeline-toggle"]')
       await session.waitForSelector('[data-testid="v8-cash-timeline-panel"]')
@@ -733,8 +778,8 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       return {
         screenshotName: '01-en-l0.png',
         oracle: {
-          ok: lang.toLowerCase().startsWith('en') && isEn && !hardcodedDisambig,
-          summary: `lang=${lang}, isEn=${isEn}, hardcodedDisambig=${hardcodedDisambig}, boardCjkTokens=${cjkCount}`,
+          ok: lang.toLowerCase().startsWith('en') && isEn && !hardcodedDisambig && residualCjk.length === 0,
+          summary: `lang=${lang}, isEn=${isEn}, hardcodedDisambig=${hardcodedDisambig}, boardCjkTokens=${cjkCount}, residualCjkCount=${residualCjk.length}, residualCjkSample=[${residualCjk.slice(0, 6).join('|')}]`,
         },
       }
     })
@@ -758,8 +803,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
     })
 
     await session.step('en-studio-and-configbay', 'Sweep ConfigHub tabs (Sources, Lineage, Rules, Advanced) in real EN locale', async () => {
-      await session.click('[data-testid="v8-open-studio-btn"]')
-      await session.waitForSelector('[data-testid="deals-config-hub"]')
+      await openConfigHubFromSidebar(session, 'sources')
       await session.click('[data-testid="config-hub-tab-sources"]')
       await waitForFrames(session.evaluate, 3)
       const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
@@ -781,7 +825,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const bayCjk = bayCjkAll.slice(0, 6)
       return {
         oracle: {
-          ok: srcText.length > 50 && studioText.length > 50 && bayText.length > 50 && srcCjkAll.length === 0 && bayCjkAll.length === 0,
+          ok: srcText.length > 50 && studioText.length > 50 && bayText.length > 50 && srcCjkAll.length === 0 && studioCjkAll.length === 0 && bayCjkAll.length === 0,
           summary: `srcLen=${srcText.length}, studioLen=${studioText.length}, bayLen=${bayText.length}, srcCjkCount=${srcCjkAll.length}, studioCjkCount=${studioCjkAll.length}, bayCjkCount=${bayCjkAll.length}, srcCjkSample=[${srcCjk.join('|')}], studioCjkSample=[${studioCjk.join('|')}], bayCjkSample=[${bayCjk.join('|')}]`,
         },
       }
@@ -793,8 +837,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
     await session.step('studio-7-archetypes-and-moq', 'Open ConfigHub Rules, cycle all 7 archetypes, and check 05 MOQ sweep', async () => {
       await session.navigate(session.url)
       await session.waitForReady()
-      await session.click('[data-testid="v8-open-studio-btn"]')
-      await session.waitForSelector('[data-testid="archetype-hub-view"]')
+      await openConfigHubFromSidebar(session, 'rules')
       const ids = ['fixed-delivery', 'trade-epc', 'recurring-saas', 'time-material', 'milestone-mfg', 'composite', 'general-fallback']
       const seen: string[] = []
       let moqVisible = false
@@ -857,12 +900,13 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.setViewport(1440, 960, false).catch(() => {})
     }
 
-    await session.step('studio-save-default-over-rules-json', 'Save 01 floorMarginBps=1200 over 规则.json (1500) and verify reload persistence', async () => {
+    await session.step('studio-save-default-over-rules-json', 'Save 01 floorMarginBps=12% (1200) over 规则.json (1500) and verify reload persistence', async () => {
       await session.click('[data-testid="archetype-card-fixed-delivery"]')
       await session.waitForSelector('[data-testid="studio-subtab-customize"]')
       await session.click('[data-testid="studio-subtab-customize"]')
       await session.waitForSelector('[data-testid="arch-input-fixed-delivery-floorMarginBps"]')
-      await session.fillInput('[data-testid="arch-input-fixed-delivery-floorMarginBps"]', '1200')
+      await session.fillInput('[data-testid="arch-input-fixed-delivery-floorMarginBps"]', '12')
+      const enteredFloor = await session.evaluate<string>('document.querySelector(\'[data-testid="arch-input-fixed-delivery-floorMarginBps"]\')?.value ?? ""')
       await session.click('[data-testid="studio-save-btn"]')
       await session.waitForSelector('[data-testid="studio-persist-banner"]', 8000).catch(() => false)
       const bannerText = await session.evaluate<string>('document.querySelector(\'[data-testid="studio-persist-banner"]\')?.innerText ?? ""')
@@ -872,8 +916,8 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       return {
         screenshotName: '04-studio-rules-revert.png',
         oracle: {
-          ok: persistedFloor === 1200,
-          summary: `saved=1200, snapshotFloorAfterReload=${String(persistedFloor)} (expect 1200, 规则.json=1500), banner="${bannerText.slice(0, 60)}"`,
+          ok: enteredFloor === '12' && persistedFloor === 1200,
+          summary: `entered="${enteredFloor}" (expect 12%), savedBps=1200, snapshotFloorAfterReload=${String(persistedFloor)} (expect 1200, 规则.json=1500), banner="${bannerText.slice(0, 60)}"`,
         },
       }
     })
@@ -908,7 +952,9 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         const r = await fetch('/e2e-seed?mode=list', { cache: 'no-store' });
         return r.ok ? await r.json() : [];
       })()`)
-      const target = sessions.find((s) => s.proj?.agentPreset === 'deals') ?? sessions.at(-1)
+      // `sessions.list()` is append-ordered; the newly opened session is the current one.
+      // (Selecting the first historical deals session would seed a session the page is not viewing.)
+      const target = sessions.at(-1)
       if (!target) {
         return { oracle: { ok: false, summary: `no session available to seed (sessions=${sessions.length})` } }
       }
@@ -920,20 +966,24 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         const r = await fetch('/e2e-seed?mode=audit_turn&sessionId=' + encodeURIComponent(${JSON.stringify(target.id)}) + '&sig=' + encodeURIComponent(${JSON.stringify(sig)}) + '&asOf=${asOf}', { cache: 'no-store' });
         return await r.json();
       })()`)
-      await waitForFrames(session.evaluate, 4)
-      const afterSessions = await session.evaluate<{
-        readonly id: string
-        readonly proj?: {
-          readonly dealsMatter?: { readonly anchorId?: string }
-          readonly dealsAudit?: { readonly entries?: readonly unknown[] }
-        }
-      }[]>(`(async () => {
-        const r = await fetch('/e2e-seed?mode=list', { cache: 'no-store' });
-        return r.ok ? await r.json() : [];
-      })()`)
-      const seeded = afterSessions.find((s) => s.id === target.id)
-      const matterAnchorId = seeded?.proj?.dealsMatter?.anchorId ?? ''
-      const auditCount = seeded?.proj?.dealsAudit?.entries?.length ?? 0
+      let matterAnchorId = ''
+      let auditCount = 0
+      await waitFor(async () => {
+        const rows = await session.evaluate<{
+          readonly id: string
+          readonly proj?: {
+            readonly dealsMatter?: { readonly anchorId?: string }
+            readonly dealsAudit?: { readonly entries?: readonly unknown[] }
+          }
+        }[]>(`(async () => {
+          const r = await fetch('/e2e-seed?mode=list', { cache: 'no-store' });
+          return r.ok ? await r.json() : [];
+        })()`)
+        const seeded = rows.find((s) => s.id === target.id)
+        matterAnchorId = seeded?.proj?.dealsMatter?.anchorId ?? ''
+        auditCount = seeded?.proj?.dealsAudit?.entries?.length ?? 0
+        return matterAnchorId === 'BJ-2026-1201' && auditCount >= 1
+      }, { timeoutMs: 8000, intervalMs: 200, label: 'seeded session projections' }).catch(() => {})
       const ht041 = (snap.payload?.dealBoard?.deals ?? []).find((d) => d.id === 'HT-2026-041')
       const overdueHt041 = (ht041?.payments ?? []).filter(
         (p) => p.overdueDays > 0 && p.outstandingCents > 0,
@@ -944,6 +994,102 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         oracle: {
           ok: Boolean(qRes?.ok && aRes?.ok) && matterAnchorId === 'BJ-2026-1201' && auditCount >= 1 && overdueHt041.length >= 1,
           summary: `sessionId=${target.id}, quoteSeed=${String(qRes?.ok)}, auditSeed=${String(aRes?.ok)}, matterAnchor=${matterAnchorId}, auditEntries=${auditCount}, ht041OverdueItems=${overdueHt041.length}`,
+        },
+      }
+    })
+
+    await session.step('decision-desk-profit-bridge-and-three-paths', 'Open 决策研判 and assert the BigInt profit bridge plus three reach-floor paths', async () => {
+      const tabClicked = await session.evaluate<boolean>(`(() => {
+        const tab = [...document.querySelectorAll('button, [role="tab"]')]
+          .find((el) => /^(决策研判|Decision desk)$/i.test((el.textContent || '').trim()));
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`)
+      if (!tabClicked) return { oracle: { ok: false, summary: 'decision desk view tab not found' } }
+      await session.waitForSelector('[data-testid="deals-session-desk"]', 6000)
+      await session.waitForSelector('[data-testid="desk-profit-bridge"]', 6000)
+      await session.waitForSelector('[data-testid="desk-three-paths"]', 6000)
+      const desk = await session.evaluate<{
+        readonly bridgeRows: number
+        readonly bridgeText: string
+        readonly pathCount: number
+        readonly reachCount: number
+        readonly belowCount: number
+        readonly pathTexts: readonly string[]
+      }>(`(() => {
+        const bridge = document.querySelector('[data-testid="desk-profit-bridge"]');
+        const paths = [...document.querySelectorAll('[data-testid="desk-three-paths"] .dbt-path-card')];
+        return {
+          bridgeRows: bridge ? bridge.querySelectorAll('.dbt-bridge-row').length : 0,
+          bridgeText: (bridge?.innerText ?? '').replace(/\\s+/g, ' ').slice(0, 500),
+          pathCount: paths.length,
+          reachCount: paths.filter((el) => el.classList.contains('is-ok')).length,
+          belowCount: paths.filter((el) => el.classList.contains('is-fail')).length,
+          pathTexts: paths.map((el) => (el.innerText || '').replace(/\\s+/g, ' ').slice(0, 160)),
+        };
+      })()`)
+      const ok = desk.bridgeRows === 5
+        && desk.bridgeText.includes('8.86%')
+        && desk.pathCount === 3
+        && desk.reachCount === 3
+        && desk.belowCount === 0
+      return {
+        screenshotName: '02-decision-desk.png',
+        oracle: {
+          ok,
+          summary: `bridgeRows=${desk.bridgeRows}, bridgeHas886=${desk.bridgeText.includes('8.86%')}, paths=${desk.pathCount}, reachFloor=${desk.reachCount}, belowFloor=${desk.belowCount}, pathTexts=${JSON.stringify(desk.pathTexts)}`,
+        },
+      }
+    })
+
+    await session.step('overdue-reminder-opens-unpaid-installment', 'Click the HT-2026-041 overdue reminder and verify it opens an overdue installment, not the paid first row', async () => {
+      const snapNow = await session.fetchSnapshot<SnapshotPayload>()
+      const ht041 = (snapNow.payload?.dealBoard?.deals ?? []).find((d) => d.id === 'HT-2026-041')
+      const overdue = (ht041?.payments ?? [])
+        .filter((p) => p.overdueDays > 0 && p.outstandingCents > 0)
+        .sort((a, b) => b.overdueDays - a.overdueDays)
+      if (overdue.length === 0) return { oracle: { ok: false, summary: 'fixture has no overdue HT-2026-041 installment' } }
+      const expected = overdue[0]!
+
+      const overviewClicked = await session.evaluate<boolean>(`(() => {
+        const tab = [...document.querySelectorAll('[data-testid="deals-session-desk"] [role="tab"]')]
+          .find((el) => /总览|overview/i.test((el.textContent || '').trim()));
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`)
+      if (!overviewClicked) return { oracle: { ok: false, summary: 'decision desk overview tab not found' } }
+      const overdueVisible = await waitFor(() => session.evaluate<boolean>(`(() => {
+        return [...document.querySelectorAll('[data-testid="deals-session-desk"] .dbt-desk-list-row')]
+          .some((el) => (el.textContent || '').includes('HT-2026-041'));
+      })()`), { timeoutMs: 4000, intervalMs: 100, label: 'HT-2026-041 overdue reminder' }).catch(() => false)
+      const reminderClicked = await session.evaluate<boolean>(`(() => {
+        const row = [...document.querySelectorAll('[data-testid="deals-session-desk"] .dbt-desk-list-row')]
+          .find((el) => (el.textContent || '').includes('HT-2026-041'));
+        if (!row) return false;
+        row.click();
+        return true;
+      })()`)
+      await waitFor(() => session.evaluate<boolean>(`(document.querySelector('[data-testid="deals-session-desk"] .dbt-desk-item-eyebrow')?.textContent || '').includes(${JSON.stringify(expected.dueDate)})`), { timeoutMs: 4000, intervalMs: 100, label: 'overdue installment due date' }).catch(() => {})
+      const view = await session.evaluate<{
+        readonly eyebrow: string
+        readonly kpis: readonly string[]
+        readonly text: string
+      }>(`(() => ({
+        eyebrow: (document.querySelector('[data-testid="deals-session-desk"] .dbt-desk-item-eyebrow')?.textContent || '').trim(),
+        kpis: [...document.querySelectorAll('[data-testid="deals-session-desk"] .dbt-desk-kpi-val')].map((el) => (el.textContent || '').trim()),
+        text: (document.querySelector('[data-testid="deals-session-desk"]')?.innerText || '').replace(/\\s+/g, ' ').slice(0, 600),
+      }))()`)
+      const ok = overviewClicked && overdueVisible && reminderClicked
+        && view.eyebrow.includes(expected.dueDate)
+        && !view.eyebrow.includes('2026-11-30')
+        && view.text.includes(String(expected.overdueDays))
+      return {
+        screenshotName: '03-overdue-installment.png',
+        oracle: {
+          ok,
+          summary: `overviewClicked=${overviewClicked}, overdueVisible=${overdueVisible}, reminderClicked=${reminderClicked}, expectedDue=${expected.dueDate}, eyebrow="${view.eyebrow}", expectedOverdueDays=${expected.overdueDays}, kpis=${JSON.stringify(view.kpis)}`,
         },
       }
     })
@@ -1005,8 +1151,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
     })
 
     await session.step('confighub-jargon-secret-and-it-tabs', 'Audit Sources 21-term zero-jargon, Lineage unknowns, AI secret block, and IT 4 tabs', async () => {
-      await session.click('[data-testid="v8-open-studio-btn"]')
-      await session.waitForSelector('[data-testid="deals-config-hub"]')
+      await openConfigHubFromSidebar(session, 'sources')
       await session.click('[data-testid="config-hub-tab-sources"]')
       await waitForFrames(session.evaluate, 3)
       const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
@@ -1174,6 +1319,7 @@ async function runSingleScenario(options: {
   let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
   let session: E2eSession | undefined
   let runError: string | undefined
+  let inspectorSummary: InspectorSummary | undefined
   try {
     const targetUrl = options.liveUrl ?? (await (async () => {
       server = await startScenarioServer({
@@ -1205,15 +1351,15 @@ async function runSingleScenario(options: {
     })
 
     if (server) {
-      const insp = await server.inspect()
-      recorder.writeInspectorSummary(insp as unknown as Record<string, unknown>)
+      inspectorSummary = await server.inspect()
+      recorder.writeInspectorSummary(inspectorSummary as unknown as Record<string, unknown>)
     }
   } catch (error) {
     runError = error instanceof Error ? error.message : String(error)
     if (server) {
       try {
-        const insp = await server.inspect()
-        recorder.writeInspectorSummary(insp as unknown as Record<string, unknown>)
+        inspectorSummary = await server.inspect()
+        recorder.writeInspectorSummary(inspectorSummary as unknown as Record<string, unknown>)
       } catch { /* ignore */ }
     }
   } finally {
@@ -1234,17 +1380,22 @@ async function runSingleScenario(options: {
       try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch { /* ignore */ }
     }
 
-    const receipt = recorder.finalize({
-      status: runError === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
+    const inspectorErrors = options.charter.requiresInspector
+      ? validateInspectorOracle(inspectorSummary)
+      : []
+    const failureText = runError ?? (inspectorErrors.length > 0 ? inspectorErrors.join('; ') : undefined)
+    const finalized = finalizeValidatedE2eRun(recorder, {
+      status: failureText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
       runtimeIssues,
       noClaim: options.charter.no_claim,
-      error: runError,
+      error: failureText,
     })
-    const receiptErrors = validateE2eReceipt(receipt)
-    const ok = runError === undefined && receiptErrors.length === 0
+    const receipt = finalized.receipt
+    const receiptErrors = finalized.errors
+    const ok = failureText === undefined && receiptErrors.length === 0
     const summary = ok
       ? `PASS (${receipt.steps} steps, ${receipt.requests_observed} reqs, ${receipt.duration_ms}ms)`
-      : `FAIL (${runError ?? receiptErrors.join('; ')})`
+      : `FAIL (${failureText ?? receiptErrors.join('; ')})`
     return { ok, runDir, summary }
   }
 }
@@ -1273,6 +1424,7 @@ async function runPartialTableMatrix(profile: ReusableProfile, outBase: string):
     let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
     let session: E2eSession | undefined
     let errText: string | undefined
+    let receiptErrors: readonly string[] = []
     try {
       server = await startScenarioServer({ profile, dataDir, demo: false, shellMode: 'standalone', inspector: false })
       session = await openE2eSession({ url: server.url, recorder, home: profile.home, profile: profile.profile })
@@ -1299,14 +1451,16 @@ async function runPartialTableMatrix(profile: ReusableProfile, outBase: string):
       if (session) await session.close()
       if (server) await server.stop()
       try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
-      recorder.finalize({
+      receiptErrors = finalizeValidatedE2eRun(recorder, {
         status: errText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
         runtimeIssues,
         noClaim: ['arbitrary-mixed-excel-decomposition'],
         error: errText,
-      })
+      }).errors
+      if (receiptErrors.length > 0) allOk = false
     }
-    results.push(`${fixtureId}:${errText ? `FAIL(${errText})` : 'PASS'}`)
+    const failureText = errText ?? (receiptErrors.length > 0 ? receiptErrors.join('; ') : undefined)
+    results.push(`${fixtureId}:${failureText ? `FAIL(${failureText})` : 'PASS'}`)
   }
   return { ok: allOk, summary: results.join(', ') }
 }
@@ -1333,6 +1487,7 @@ async function runSharedProfileCheck(outBase: string): Promise<{ readonly ok: bo
   let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
   let session: E2eSession | undefined
   let errText: string | undefined
+  let receiptErrors: readonly string[] = []
   try {
     server = await startScenarioServer({ profile: sharedProfile, dataDir, demo: true, shellMode: 'shared', inspector: false })
     session = await openE2eSession({ url: server.url, recorder, home: sharedProfile.home, profile: sharedProfile.profile })
@@ -1355,14 +1510,15 @@ async function runSharedProfileCheck(outBase: string): Promise<{ readonly ok: bo
     if (server) await server.stop()
     sharedProfile.cleanup()
     try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
-    recorder.finalize({
+    receiptErrors = finalizeValidatedE2eRun(recorder, {
       status: errText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
       runtimeIssues,
       noClaim: ['real-remote-llm-turns'],
       error: errText,
-    })
+    }).errors
   }
-  return { ok: errText === undefined, summary: errText ? `FAIL(${errText})` : 'PASS (shellMode=shared)' }
+  const failureText = errText ?? (receiptErrors.length > 0 ? receiptErrors.join('; ') : undefined)
+  return { ok: failureText === undefined, summary: failureText ? `FAIL(${failureText})` : 'PASS (shellMode=shared)' }
 }
 
 async function runSharedStudioCheck(outBase: string): Promise<{ readonly ok: boolean; readonly summary: string }> {
@@ -1387,6 +1543,7 @@ async function runSharedStudioCheck(outBase: string): Promise<{ readonly ok: boo
   let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
   let session: E2eSession | undefined
   let errText: string | undefined
+  let receiptErrors: readonly string[] = []
   try {
     server = await startScenarioServer({ profile: sharedProfile, dataDir, demo: true, shellMode: 'shared', inspector: false })
     session = await openE2eSession({ url: server.url, recorder, home: sharedProfile.home, profile: sharedProfile.profile })
@@ -1414,14 +1571,15 @@ async function runSharedStudioCheck(outBase: string): Promise<{ readonly ok: boo
     if (server) await server.stop()
     sharedProfile.cleanup()
     try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
-    recorder.finalize({
+    receiptErrors = finalizeValidatedE2eRun(recorder, {
       status: errText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
       runtimeIssues,
       noClaim: ['real-remote-llm-turns'],
       error: errText,
-    })
+    }).errors
   }
-  return { ok: errText === undefined, summary: errText ? `FAIL(${errText})` : 'PASS (shared studio landed on rules)' }
+  const failureText = errText ?? (receiptErrors.length > 0 ? receiptErrors.join('; ') : undefined)
+  return { ok: failureText === undefined, summary: failureText ? `FAIL(${failureText})` : 'PASS (shared studio landed on rules)' }
 }
 
 async function runEnEmptyCheck(profile: ReusableProfile, outBase: string): Promise<{ readonly ok: boolean; readonly summary: string }> {
@@ -1445,6 +1603,7 @@ async function runEnEmptyCheck(profile: ReusableProfile, outBase: string): Promi
   let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
   let session: E2eSession | undefined
   let errText: string | undefined
+  let receiptErrors: readonly string[] = []
   try {
     server = await startScenarioServer({ profile, dataDir, demo: false, shellMode: 'standalone', inspector: false, locale: 'en' })
     session = await openE2eSession({ url: server.url, recorder, home: profile.home, profile: profile.profile, locale: 'en' })
@@ -1473,14 +1632,15 @@ async function runEnEmptyCheck(profile: ReusableProfile, outBase: string): Promi
     if (session) await session.close()
     if (server) await server.stop()
     try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
-    recorder.finalize({
+    receiptErrors = finalizeValidatedE2eRun(recorder, {
       status: errText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
       runtimeIssues,
       noClaim: ['real-remote-llm-turns'],
       error: errText,
-    })
+    }).errors
   }
-  return { ok: errText === undefined, summary: errText ? `FAIL(${errText})` : 'PASS (en day0 zero CJK)' }
+  const failureText = errText ?? (receiptErrors.length > 0 ? receiptErrors.join('; ') : undefined)
+  return { ok: failureText === undefined, summary: failureText ? `FAIL(${failureText})` : 'PASS (en day0 zero CJK)' }
 }
 
 async function main(): Promise<void> {
@@ -1540,15 +1700,19 @@ async function main(): Promise<void> {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as RunManifest
     const charter = getCharterById(manifest.scenarioId)
     if (!charter) throw new Error(`Unknown charter id in manifest: ${manifest.scenarioId}`)
+    const replayFixtureDir = join(replayDir, 'fixture')
+    if (!existsSync(replayFixtureDir)) {
+      throw new Error(`Replay fixture bundle is missing: ${replayFixtureDir} (the run bundle is not self-contained)`)
+    }
     const profile = charter.id === 'US-V8-13' ? createSeededProfile('deals-e2e-replay-seeded-') : createReusableProfile('deals-e2e-replay-')
     try {
       const res = await runScenarioWithReplay({
         charter,
         profile,
         outBase,
-        inspector: Boolean(parsed.values.inspector),
+        inspector: Boolean(parsed.values.inspector) || manifest.inspectorEnabled === true,
         localeOverride: localeOverride ?? (manifest.locale === 'en' ? 'en' : 'zh'),
-        replayDataDir: manifest.fixtureDir,
+        replayDataDir: replayFixtureDir,
       })
       console.log(`${res.ok ? '✓' : '✗'} REPLAY ${charter.id}: ${res.summary}\n  bundle: ${res.runDir}`)
       if (!res.ok) process.exitCode = 1

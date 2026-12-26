@@ -34,7 +34,9 @@ export function apply(ctx) {
         return new Response(JSON.stringify(list.map(s => ({
           id: s.id,
           cwd: s.header?.cwd ?? null,
-          proj: ctx.sessionProjections.getProjections(s, ['agentPreset', 'dealsMatter', 'dealsCanvas', 'dealsAudit']),
+          // DSH sessionProjections.getProjections returns { asOfSeq, values, meta }:
+          // expose the flat client-view values this seeder's callers consume.
+          proj: ctx.sessionProjections.getProjections(s, ['agentPreset', 'dealsMatter', 'dealsCanvas', 'dealsAudit']).values,
         }))), { headers: { 'content-type': 'application/json' } });
       }
       const targetId = url.searchParams.get('sessionId') || list[list.length - 1]?.id;

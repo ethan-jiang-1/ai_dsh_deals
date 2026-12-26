@@ -566,6 +566,54 @@ async function main() {
       throw new Error('点击 v8-drawer-back-brief 后未返回单子详情')
     }
 
+    // V9 evidence: actually press Escape twice via CDP and assert focus handoff both ways.
+    await evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="v8-open-evidence-btn"]');
+      if (btn) { btn.focus(); btn.click(); }
+    })()`)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'reopened inline original view' }).catch(() => {})
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    const escState: {
+      one: { readonly originalOpen: boolean; readonly drawerOpen: boolean; readonly activeId: string } | null
+      two: { readonly drawerOpen: boolean; readonly activeId: string } | null
+    } = { one: null, two: null }
+    await waitFor(
+      async () => {
+        const state: { readonly originalOpen: boolean; readonly drawerOpen: boolean; readonly activeId: string } = await evaluate(`({
+          originalOpen: Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]')),
+          drawerOpen: Boolean(document.querySelector('[data-testid="v8-deal-drawer"]')),
+          activeId: document.activeElement?.id ?? '',
+        })`)
+        escState.one = state
+        return !state.originalOpen && state.drawerOpen && state.activeId === 'dbt-v8-ev-trigger-OPP-1101'
+      },
+      { timeoutMs: 4000, intervalMs: 100, label: 'first Escape returns to brief and focuses the evidence trigger' },
+    ).catch(() => {})
+    if (escState.one?.originalOpen || !escState.one?.drawerOpen || escState.one?.activeId !== 'dbt-v8-ev-trigger-OPP-1101') {
+      throw new Error(`first Escape focus recovery failed: ${JSON.stringify(escState.one)}`)
+    }
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await waitFor(
+      async () => {
+        const state: { readonly drawerOpen: boolean; readonly activeId: string } = await evaluate(`({
+          drawerOpen: Boolean(document.querySelector('[data-testid="v8-deal-drawer"]')),
+          activeId: document.activeElement?.id ?? '',
+        })`)
+        escState.two = state
+        return !state.drawerOpen && state.activeId === 'dbt-v8-deal-btn-OPP-1101'
+      },
+      { timeoutMs: 4000, intervalMs: 100, label: 'second Escape closes drawer and focuses the deal card' },
+    ).catch(() => {})
+    if (escState.two?.drawerOpen) throw new Error('second Escape did not close the single DealBriefDrawer')
+    if (escState.two?.activeId !== 'dbt-v8-deal-btn-OPP-1101') {
+      throw new Error(`second Escape focus recovery failed: ${JSON.stringify(escState.two)}`)
+    }
+    // Re-open for the sandbox/workflow assertions below.
+    await evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
+    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'reopened deal drawer' }).catch(() => {})
+
     // Verify L2 sandbox + V7.2 workflow trigger + Studio deep link inside OPP-1101 drawer
     const openedSandbox = await evaluate(`(() => {
       const btn = document.querySelector('[data-testid="v8-toggle-sandbox-btn"]');
@@ -758,6 +806,25 @@ async function main() {
     await waitForFrames(evaluate, 3)
     const narrowOverflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
     if (narrowOverflow) throw new Error('前台 390px 窄屏出现横向溢出')
+    const mobileBottomNav = await evaluate(`(() => {
+      const nav = document.querySelector('[data-testid="deals-mobile-bottom-nav"]');
+      if (!nav) return { present: false };
+      const buttons = [...nav.querySelectorAll('button')];
+      return {
+        present: true,
+        display: getComputedStyle(nav).display,
+        itemCount: buttons.length,
+        labels: buttons.map((b) => (b.textContent || '').trim()),
+        hitTestAll: buttons.every((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return r.width >= 20 && r.height >= 20 && Boolean(hit && (hit === b || b.contains(hit)));
+        }),
+      };
+    })()`)
+    if (!mobileBottomNav.present || mobileBottomNav.display === 'none' || mobileBottomNav.itemCount !== 3 || !mobileBottomNav.hitTestAll) {
+      throw new Error(`page-smoke 390px mobile bottom nav missing or not clickable: ${JSON.stringify(mobileBottomNav)}`)
+    }
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   }
 

@@ -27,12 +27,73 @@ import {
   stopProcessTree,
   tailRedacted,
 } from '../shared/runtime-fixture.ts'
-import { waitFor, waitForFrames } from '../shared/wait-for.ts'
+import { waitFor, waitForFrames, withDeadline } from '../shared/wait-for.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { E2eRecorder } from './recorder.ts'
 
 const HARNESS_TOOL = join(REPO_ROOT, 'tools', 'harness', 'harness.ts')
 const HARNESS_OVERLAY = join(REPO_ROOT, 'tools', 'harness', 'harness.patch.yml')
+export const CDP_COMMAND_TIMEOUT_MS = 30_000
+export const E2E_STEP_TIMEOUT_MS = 120_000
+
+/**
+ * The pending-command table for one CDP websocket. It owns the per-command
+ * deadline and the "connection closed" rejection path so a dead Chrome tab
+ * cannot leave any waiter hanging forever.
+ */
+export class CdpCommandQueue {
+  private readonly pending = new Map<number, {
+    readonly resolve: (value: Record<string, unknown>) => void
+    readonly reject: (reason: Error) => void
+    readonly timer: ReturnType<typeof setTimeout>
+  }>()
+
+  private readonly defaultTimeoutMs: number
+
+  constructor(defaultTimeoutMs: number = CDP_COMMAND_TIMEOUT_MS) {
+    this.defaultTimeoutMs = defaultTimeoutMs
+  }
+
+  get size(): number {
+    return this.pending.size
+  }
+
+  send(id: number, method: string, transmit: () => void, timeoutMs = this.defaultTimeoutMs): Promise<Record<string, unknown>> {
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) {
+          reject(new Error(`CDP command timeout after ${timeoutMs}ms: ${method}`))
+        }
+      }, timeoutMs)
+      this.pending.set(id, { resolve, reject, timer })
+      try {
+        transmit()
+      } catch (error) {
+        clearTimeout(timer)
+        this.pending.delete(id)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      }
+    })
+  }
+
+  settle(id: number, message: Record<string, unknown>): boolean {
+    const entry = this.pending.get(id)
+    if (entry === undefined) return false
+    clearTimeout(entry.timer)
+    this.pending.delete(id)
+    if (message.error) entry.reject(new Error(JSON.stringify(message.error)))
+    else entry.resolve(message)
+    return true
+  }
+
+  failAll(reason: string): void {
+    for (const entry of this.pending.values()) {
+      clearTimeout(entry.timer)
+      entry.reject(new Error(reason))
+    }
+    this.pending.clear()
+  }
+}
 
 export interface ReusableProfile {
   readonly root: string
@@ -280,7 +341,7 @@ async function queryInspectorTargetWs(
     })
 
     let seq = 0
-    const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
+    const pending = new CdpCommandQueue(timeoutMs)
     ws.addEventListener('message', (event) => {
       let msg: Record<string, unknown>
       try {
@@ -288,30 +349,18 @@ async function queryInspectorTargetWs(
       } catch {
         return
       }
-      if (typeof msg.id === 'number' && pending.has(msg.id)) {
-        const p = pending.get(msg.id)!
-        pending.delete(msg.id)
-        if (msg.error) p.reject(new Error(JSON.stringify(msg.error)))
-        else p.resolve(msg)
-        return
-      }
+      if (typeof msg.id === 'number' && pending.settle(msg.id, msg)) return
       if (msg.method === 'Log.entryAdded' && msg.params) {
         logEntries.push(msg.params)
       }
     })
+    ws.addEventListener('close', () => pending.failAll('inspector websocket closed'))
+    ws.addEventListener('error', () => pending.failAll('inspector websocket error'))
 
-    const sendCmd = (method: string, params: Record<string, unknown> = {}) => new Promise<Record<string, unknown>>((resolve, reject) => {
+    const sendCmd = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
       const id = ++seq
-      const timer = setTimeout(() => {
-        pending.delete(id)
-        reject(new Error(`inspector command timeout: ${method}`))
-      }, timeoutMs)
-      pending.set(id, {
-        resolve: (v) => { clearTimeout(timer); resolve(v) },
-        reject: (e) => { clearTimeout(timer); reject(e) },
-      })
-      ws!.send(JSON.stringify({ id, method, params }))
-    })
+      return pending.send(id, method, () => ws!.send(JSON.stringify({ id, method, params })), timeoutMs)
+    }
 
     let cordisSummary: CordisTreeSummary | null = null
     let queryError: string | undefined
@@ -359,6 +408,36 @@ export interface InspectorSummary {
   readonly cordisSummary?: CordisTreeSummary | null
   readonly stallCount?: number | null
   readonly stalls?: readonly string[]
+}
+
+/**
+ * The Inspector oracle stated by a charter is not documentation: it must be
+ * sampled (`--inspector`) and contain real Cordis fibers plus a stall count.
+ */
+export function validateInspectorOracle(summary: unknown): string[] {
+  if (summary === null || typeof summary !== 'object' || Array.isArray(summary)) {
+    return ['INSPECTOR_MISSING: no inspector summary was collected']
+  }
+  const s = summary as Record<string, unknown>
+  const errors: string[] = []
+  if (s.enabled !== true) {
+    errors.push('INSPECTOR_NOT_REQUESTED: the charter requires --inspector sampling; rerun with --inspector')
+  }
+  if (s.mounted !== true) {
+    const reason = typeof s.reason === 'string' && s.reason.trim() !== '' ? s.reason : 'inspector summary has mounted=false'
+    errors.push(`INSPECTOR_NOT_MOUNTED: ${reason}`)
+  }
+  const cordis = s.cordisSummary
+  const hostFiberCount = cordis !== null && typeof cordis === 'object' && !Array.isArray(cordis)
+    ? (cordis as Record<string, unknown>).hostFiberCount
+    : null
+  if (typeof hostFiberCount !== 'number' || !Number.isInteger(hostFiberCount) || hostFiberCount <= 0) {
+    errors.push(`INSPECTOR_NO_HOST_FIBERS: cordisSummary.hostFiberCount must be a positive integer (got ${String(hostFiberCount)})`)
+  }
+  if (typeof s.stallCount !== 'number' || !Number.isFinite(s.stallCount) || s.stallCount < 0) {
+    errors.push(`INSPECTOR_NO_STALL_COUNT: stallCount must be a non-negative number (got ${String(s.stallCount)})`)
+  }
+  return errors
 }
 
 export interface StartedServer {
@@ -558,13 +637,9 @@ export interface E2eSession {
     stepId: string,
     action: string,
     fn: () => Promise<{ readonly value?: T; readonly oracle?: { readonly ok: boolean; readonly summary: string }; readonly screenshotName?: string }>,
+    options?: { readonly timeoutMs?: number },
   ) => Promise<T | undefined>
   readonly close: () => Promise<void>
-}
-
-interface PendingCdp {
-  readonly resolve: (value: Record<string, unknown>) => void
-  readonly reject: (reason: Error) => void
 }
 
 export async function openE2eSession(options: {
@@ -622,7 +697,7 @@ export async function openE2eSession(options: {
   })
 
   let seq = 0
-  const pending = new Map<number, PendingCdp>()
+  const pending = new CdpCommandQueue(CDP_COMMAND_TIMEOUT_MS)
   const requestMethods = new Map<string, string>()
   const runtimeGuard = new PageRuntimeGuard({
     consoleErrorFilter: (text) => RELEVANT_CONSOLE_ERROR_RE.test(text),
@@ -638,13 +713,7 @@ export async function openE2eSession(options: {
 
   ws.addEventListener('message', (event) => {
     const msg = JSON.parse(String(event.data)) as Record<string, unknown>
-    if (typeof msg.id === 'number' && pending.has(msg.id)) {
-      const p = pending.get(msg.id)!
-      pending.delete(msg.id)
-      if (msg.error) p.reject(new Error(JSON.stringify(msg.error)))
-      else p.resolve(msg)
-      return
-    }
+    if (typeof msg.id === 'number' && pending.settle(msg.id, msg)) return
     runtimeGuard.observe(msg)
     const method = msg.method
     const params = msg.params as Record<string, unknown> | undefined
@@ -676,17 +745,23 @@ export async function openE2eSession(options: {
       const level = typeof params?.type === 'string' ? params.type : 'log'
       const args = Array.isArray(params?.args) ? params.args as Record<string, unknown>[] : []
       const text = args.map((a) => (a.value !== undefined ? String(a.value) : String(a.description ?? ''))).join(' ')
-      if (level === 'error' || level === 'warning') {
-        options.recorder.recordConsole(level, text)
-      }
+      options.recorder.recordConsole(level, text)
     }
   })
+  ws.addEventListener('close', () => pending.failAll('CDP websocket closed'))
+  ws.addEventListener('error', () => pending.failAll('CDP websocket error'))
 
-  const send = (method: string, params: Record<string, unknown> = {}) => new Promise<Record<string, unknown>>((resolve, reject) => {
+  const send = (
+    method: string,
+    params: Record<string, unknown> = {},
+    sendOptions?: { readonly timeoutMs?: number },
+  ): Promise<Record<string, unknown>> => {
+    if (ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error(`CDP websocket is not open (readyState=${ws.readyState}); cannot send ${method}`))
+    }
     const id = ++seq
-    pending.set(id, { resolve, reject })
-    ws.send(JSON.stringify({ id, method, params }))
-  })
+    return pending.send(id, method, () => ws.send(JSON.stringify({ id, method, params })), sendOptions?.timeoutMs)
+  }
 
   const evaluate = async <T = unknown>(expression: string): Promise<T> => {
     const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
@@ -1007,11 +1082,13 @@ export async function openE2eSession(options: {
     stepId: string,
     action: string,
     fn: () => Promise<{ readonly value?: T; readonly oracle?: { readonly ok: boolean; readonly summary: string }; readonly screenshotName?: string }>,
+    stepOptions?: { readonly timeoutMs?: number },
   ): Promise<T | undefined> => {
     const startedAt = new Date().toISOString()
     const t0 = Date.now()
+    const timeoutMs = stepOptions?.timeoutMs ?? E2E_STEP_TIMEOUT_MS
     try {
-      const result = await fn()
+      const result = await withDeadline(fn(), timeoutMs, `E2E step ${stepId}`)
       const shotPath = result.screenshotName ? await screenshot(result.screenshotName) : undefined
       options.recorder.recordStep({
         stepId,
@@ -1028,19 +1105,23 @@ export async function openE2eSession(options: {
       return result.value
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : String(error)
+      const stack = error instanceof Error ? (error.stack ?? error.message) : String(error)
       let failShot: string | undefined
-      try { failShot = await screenshot(`FAIL-${stepId}.png`) } catch { /* ignore */ }
+      let screenshotError: string | undefined
+      try {
+        failShot = await screenshot(`FAIL-${stepId}.png`)
+      } catch (shotErr) {
+        screenshotError = shotErr instanceof Error ? shotErr.message : String(shotErr)
+      }
       let bodyExcerpt = ''
       try { bodyExcerpt = (await evaluate<string>('document.body?.innerText ?? ""')).slice(0, 1500) } catch { /* ignore */ }
       let snapshotMeta: Record<string, unknown> | null = null
       try {
-        const snap = await fetchSnapshot()
-        const p = snap.payload as Record<string, unknown> | null
+        const snap = await fetchSnapshot<Record<string, unknown>>()
+        const p = snap.payload
         snapshotMeta = {
           status: snap.status,
-          ok: p?.ok,
-          code: p?.code,
-          ledgerSignature: p?.ledgerSignature,
+          ...(p !== null && typeof p === 'object' && !Array.isArray(p) ? p : {}),
         }
       } catch { /* ignore */ }
       options.recorder.writeFailureDump({
@@ -1048,11 +1129,16 @@ export async function openE2eSession(options: {
         stepId,
         action,
         error: errMsg,
+        stack,
         url: options.url,
         viewport: currentViewport,
         bodyExcerpt,
         snapshotMeta,
         screenshot: failShot,
+        ...(screenshotError === undefined ? {} : { screenshotError }),
+        durationMs: Date.now() - t0,
+        console: options.recorder.consoleTail(),
+        network: options.recorder.networkTail(),
         runtimeIssues: runtimeGuard.list(),
       })
       options.recorder.recordStep({

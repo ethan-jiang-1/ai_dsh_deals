@@ -21,14 +21,25 @@ export async function waitFor<T>(
   const label = options.label ?? 'condition'
   const pause = options.pause ?? sleep
   const started = Date.now()
-  for (;;) {
-    const value = await probe()
-    if (value) return value as T
-    const elapsed = Date.now() - started
-    if (elapsed >= timeoutMs) {
-      throw new Error(`waitFor: ${label} did not become ready within ${timeoutMs}ms (elapsed=${elapsed}ms)`)
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined
+  let rejectDeadline: ((error: Error) => void) | undefined
+  const deadline = new Promise<never>((_, reject) => { rejectDeadline = reject })
+  deadline.catch(() => {})
+  deadlineTimer = setTimeout(() => {
+    rejectDeadline?.(new Error(`waitFor: ${label} did not become ready within ${timeoutMs}ms (elapsed=${Date.now() - started}ms)`))
+  }, timeoutMs)
+  try {
+    for (;;) {
+      const value = await Promise.race([probe(), deadline])
+      if (value) return value as T
+      const elapsed = Date.now() - started
+      if (elapsed >= timeoutMs) {
+        throw new Error(`waitFor: ${label} did not become ready within ${timeoutMs}ms (elapsed=${elapsed}ms)`)
+      }
+      await Promise.race([pause(intervalMs), deadline])
     }
-    await pause(intervalMs)
+  } finally {
+    if (deadlineTimer !== undefined) clearTimeout(deadlineTimer)
   }
 }
 
@@ -70,6 +81,25 @@ export async function waitForCondition(
   options: WaitForOptions = {},
 ): Promise<true> {
   return waitFor(() => (check() ? true : false), options)
+}
+
+/**
+ * Bound an already-started promise by a wall-clock deadline. Unlike `waitFor`,
+ * the work is not re-polled: it is used for a whole E2E step or a single CDP
+ * call whose own promise may never settle.
+ */
+export async function withDeadline<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} exceeded its ${timeoutMs}ms deadline`)), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /**

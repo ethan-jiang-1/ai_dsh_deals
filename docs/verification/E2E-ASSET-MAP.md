@@ -1,24 +1,24 @@
 # 端到端探针资产台账（E2E Asset Map）
 
-> 2026-12-25 起：每个 `check:runtime` 探针都要能回答「观察什么、为什么不能下沉、多贵」。本表是审计入口，只证观察面与成本，不证明探针语义充分。新增探针准入见 [probes/README.md](../../probes/README.md#新探针准入2026-12-25)。上次复核：2026-12-25。
+> 2026-12-25 起：每个 `check:runtime` 探针都要能回答「观察什么、为什么不能下沉、多贵」。本表是审计入口，只证观察面与成本，不证明探针语义充分。新增探针准入见 [probes/README.md](../../probes/README.md#新探针准入2026-12-25)。上次复核：2026-12-27。
 
-## 盘点（2026-12-25）
+## 盘点（2026-12-27）
 
 | 探针 | 行数 | 观察面（不可替代） | 为什么不能下沉 | 实测耗时 |
 |---|---|---|---|---|
-| [dsh-contract-smoke.ts](../../probes/dsh/dsh-contract-smoke.ts) | 165 | 真 DSH `snapshotJsonValue()` 的 8 工具 + 14 个 v2 workflow `outputSchema` 契约 | 真 DSH 的值语义（不可枚举、BigInt、detach 后 `presentationMeta`）不是纯函数测试能替代 | 11s |
-| [harness-smoke.ts](../../probes/dsh/harness-smoke.ts) | 396 | 真安装 + preset/skill/工具可见性（含 child agent scope） | 真 DSH scope/挂载语义；BUG-025 类假绿只能在这里看见 | 27s |
+| [dsh-contract-smoke.ts](../../probes/dsh/dsh-contract-smoke.ts) | 282 | 真 DSH `snapshotJsonValue()` 的 8 工具 + 14 个 v2 workflow `outputSchema` 契约 | 真 DSH 的值语义（不可枚举、BigInt、detach 后 `presentationMeta`）不是纯函数测试能替代 | 11s |
+| [harness-smoke.ts](../../probes/dsh/harness-smoke.ts) | 400 | 真安装 + preset/skill/工具可见性（含 child agent scope） | 真 DSH scope/挂载语义；BUG-025 类假绿只能在这里看见 | 27s |
 | [overlay-dump-smoke.ts](../../probes/dsh/overlay-dump-smoke.ts) | 204 | 真 DSH Config schema | 真配置 schema 解析（BUG-026 类） | 5s |
-| [page-smoke.ts](../../probes/browser/page-smoke.ts) | 637 | 真页面首屏、证据抽屉/原文、网络 200、runtime 零异常 | 真 DOM/路由/首屏旅程；纯文本断言可继续下沉 | 34s |
-| [page-states.ts](../../probes/browser/page-states.ts) + [page-inspect.ts](../../probes/browser/page-inspect.ts) | 76 + 380 | 2 个非 demo 真页面状态（`empty-dir`、`imperfect-reality`） | 真数据读取→页面状态；`missing-opportunities` / `missing-quotes` 已下沉到快照 oracle + SSR 渲染 | 43s |
-| [v2-page-e2e.ts](../../probes/browser/v2-page-e2e.ts) | 1540 | 4 套件：demo / empty / session-fusion / shared-profile；暗色对比度、焦点、窄屏、FTS 搜索、会话融合 | 真 DOM/CSS/焦点/滚动/浏览器语义；纯文本/投影断言可继续下沉 | 118s |
-| [connector-live-e2e.ts](../../probes/browser/connector-live-e2e.ts) | 533 | 真 UI + 本地 Mock MCP + 真 DSH RPC | 真 RPC/协议/挂载 + 真页面 | —（不在 check:runtime） |
-| [schedule-smoke.ts](../../probes/dsh/schedule-smoke.ts) | 192 | Host schedule service 的三任务语义 | 真 Host service + 真 DSH 会话 | 23s |
-| [ledger-quick-refresh.ts](../../probes/browser/ledger-quick-refresh.ts) | 207 | 账本 dock 的重新读取入口（BUG-132） | 真页面点击入口；状态转移可继续下沉（候选） | 29s |
-| [dist-smoke.ts](../../probes/dsh/dist-smoke.ts) | 323 | clean-profile TGZ 安装 + 页面 | 真打包/安装/启动 | —（check:full 的 probe:dist，未单测） |
-| [firefox-link-access.ts](../../probes/browser/firefox-link-access.ts) | 270 | Firefox Fetch Metadata 403 入口 | Chrome 不能替代 Firefox 的 Fetch Metadata 行为；手工证据，不进 `check:runtime` | —（手工） |
+| [page-smoke.ts](../../probes/browser/page-smoke.ts) | 883 | 真页面首屏、证据抽屉/原文、网络 200、runtime 零异常 | 真 DOM/路由/首屏旅程；纯文本断言可继续下沉 | 34s |
+| [page-states.ts](../../probes/browser/page-states.ts) + [page-inspect.ts](../../probes/browser/page-inspect.ts) | 76 + 406 | 2 个非 demo 真页面状态（`empty-dir`、`imperfect-reality`） | 真数据读取→页面状态；`missing-opportunities` / `missing-quotes` 已下沉到快照 oracle + SSR 渲染 | 43s |
+| [v2-page-e2e.ts](../../probes/browser/v2-page-e2e.ts) | 1766 | 4 套件：demo / empty / session-fusion / shared-profile；暗色对比度、焦点、窄屏、FTS 搜索、会话融合 | 真 DOM/CSS/焦点/滚动/浏览器语义；纯文本/投影断言可继续下沉 | 118s |
+| [connector-live-e2e.ts](../../probes/browser/connector-live-e2e.ts) | 519 | 真 UI + 本地 Mock MCP + 真 DSH RPC | 真 RPC/协议/挂载 + 真页面 | —（不在 check:runtime） |
+| [schedule-smoke.ts](../../probes/dsh/schedule-smoke.ts) | 188 | Host schedule service 的三任务语义 | 真 Host service + 真 DSH 会话 | 23s |
+| [ledger-quick-refresh.ts](../../probes/browser/ledger-quick-refresh.ts) | 209 | 账本 dock 的重新读取入口（BUG-132） | 真页面点击入口；状态转移可继续下沉（候选） | 29s |
+| [dist-smoke.ts](../../probes/dsh/dist-smoke.ts) | 420 | clean-profile TGZ 安装 + 页面 | 真打包/安装/启动 | —（check:full 的 probe:dist，未单测） |
+| [firefox-link-access.ts](../../probes/browser/firefox-link-access.ts) | 292 | Firefox Fetch Metadata 403 入口 | Chrome 不能替代 Firefox 的 Fetch Metadata 行为；手工证据，不进 `check:runtime` | —（手工） |
 | `behavior-eval-*.ts` | — | 真 DSH v4 日志 / 盲评 | opt-in，不进默认门 | — |
-| [e2e/](../../probes/e2e/) (`charters` / `fixtures` / `recorder` / `seeder` / `session` / `runner`) | 4373 (490+514+401+297+1057+1614) | 按需 Story Charter 探索与回放工作台（16 条 V8/V7.2/EN/Session/XLSX/Scale/对抗场景、原生 DSH `locale.preference` 切换、LLM-free `seeder.ts` 会话注入、DSH 原生 Inspector `DSHInspector.getCordisTree` + `Log.enable` stall 采样、`slot-inspector` 挂载、脱敏 `trace.jsonl`/`receipt.json`/`failure-dump.json` 与 `--replay` 还原） | 探索/复现工作台，暂不进 `check:runtime`（待单项满足 3 连绿与用户批准） | ~6–13s/场景；Round 2 6 场景含 `--inspector` 70s，回放 `US-V8-16` 7.3s |
+| [e2e/](../../probes/e2e/) (`charters` / `fixtures` / `recorder` / `seeder` / `session` / `runner` / `oracles`) | 4983 (498+514+638+299+1206+1802+26) | 按需 Story Charter 探索与回放工作台（16 条 V8/V7.2/EN/Session/XLSX/Scale/对抗场景、原生 DSH `locale.preference` 切换、LLM-free `seeder.ts` 会话注入、DSH 原生 Inspector `DSHInspector.getCordisTree` + `Log.enable` stall 采样、`slot-inspector` 挂载、脱敏 `trace.jsonl`/`receipt.json`/`failure-dump.json` 与 `--replay` 还原） | 探索/复现工作台，暂不进 `check:runtime`（待单项满足 3 连绿与用户批准） | ~6–13s/场景；Round 2 6 场景含 `--inspector` 70s，回放 `US-V8-16` 7.3s |
 
 ## 断言级 Top 候选（下一次下沉优先）
 
@@ -38,5 +38,5 @@
 
 ## 边界
 
-- 行数为 2026-12-25 `wc -l`；`check:runtime` 外的手工/opt-in 探针不承诺耗时。
+- 行数为 2026-12-27 `wc -l`；`check:runtime` 外的手工/opt-in 探针不承诺耗时。耗时为 2026-12-25 的测量，2026-12-27 行数复核时未重测。
 - 本表只证「观察面 + 成本」，不证明探针语义充分或视觉/可用性；语义充分性看各探针断言与 issue 证据。
