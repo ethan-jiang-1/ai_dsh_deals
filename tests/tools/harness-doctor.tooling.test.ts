@@ -5,10 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { runHarnessDoctor } from '../../tools/harness-doctor.ts'
+import { runHarnessDoctor } from '../../tools/harness/doctor.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const HARNESS_CLI = join(REPO_ROOT, 'tools', 'harness.ts')
+const HARNESS_CLI = join(REPO_ROOT, 'tools', 'harness', 'harness.ts')
 
 test('harness doctor CLI is read-only and emits structured checks for clean repo', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'deals-doctor-clean-'))

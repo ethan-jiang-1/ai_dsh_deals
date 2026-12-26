@@ -6,28 +6,28 @@ import { parse as parseYaml } from 'yaml'
 import { SHELL_CSS } from '../../packages/dsh-deals-butler/src/client/styles.ts'
 import { resolveShellMode } from '../../packages/dsh-deals-butler/src/host/index.ts'
 
-const harnessPatch = parseYaml(readFileSync(new URL('../../tools/harness.patch.yml', import.meta.url), 'utf8')) as any[]
+const harnessPatch = parseYaml(readFileSync(new URL('../../tools/harness/harness.patch.yml', import.meta.url), 'utf8')) as any[]
 const bundlePatch = parseYaml(readFileSync(new URL('../../packages/dsh-deals-butler/cordis.patch.yml', import.meta.url), 'utf8')) as any[]
 
 test('standalone harness.patch.yml defaults to deals preset, disables stock presets, enables first-search, and marks standaloneShell', () => {
   const registry = harnessPatch.find((entry) => entry?.id === 'agent-preset-registry')
-  assert.ok(registry, 'tools/harness.patch.yml must configure agent-preset-registry')
+  assert.ok(registry, 'tools/harness/harness.patch.yml must configure agent-preset-registry')
   assert.equal(registry.disabled, false)
   assert.equal(registry.config?.default, 'deals')
 
   for (const id of ['preset-standard', 'preset-chat', 'preset-ptc', 'preset-minimal', 'preset-cordis']) {
     const row = harnessPatch.find((entry) => entry?.id === id)
-    assert.ok(row, `tools/harness.patch.yml must include ${id}`)
+    assert.ok(row, `tools/harness/harness.patch.yml must include ${id}`)
     assert.equal(row.disabled, true, `${id} must be disabled in standalone shell`)
   }
 
   const sqlite = harnessPatch.find((entry) => entry?.id === 'session-query-sqlite')
-  assert.ok(sqlite, 'tools/harness.patch.yml must configure session-query-sqlite')
+  assert.ok(sqlite, 'tools/harness/harness.patch.yml must configure session-query-sqlite')
   assert.equal(sqlite.config?.path, ':memory:', 'Cordis patch replaces full config, so path must be restated')
   assert.equal(sqlite.config?.openAt, 'first-search')
 
   const butler = harnessPatch.find((entry) => entry?.id === 'deals-butler')
-  assert.ok(butler, 'tools/harness.patch.yml must configure deals-butler')
+  assert.ok(butler, 'tools/harness/harness.patch.yml must configure deals-butler')
   assert.equal(butler.config?.standaloneShell, true)
 })
 

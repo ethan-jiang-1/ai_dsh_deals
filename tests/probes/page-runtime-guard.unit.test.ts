@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../../probes/page-runtime-guard.ts'
+import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../../probes/shared/page-runtime-guard.ts'
 
 test('a clean CDP sequence passes with zero issues', () => {
   const guard = new PageRuntimeGuard()

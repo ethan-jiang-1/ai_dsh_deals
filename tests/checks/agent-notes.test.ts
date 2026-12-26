@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { verifyAgentNotes } from '../../checks/agent-notes.ts'
+import { verifyAgentNotes } from '../../checks/rules/agent-notes.ts'
 
 const NOTE = `# Agent Note: Fixture decision
 

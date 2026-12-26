@@ -19,7 +19,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { verifyContractTestMap } from '../../../../checks/contract-map.ts'
+import { verifyContractTestMap } from '../../../../checks/rules/contract-map.ts'
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'hunt2-gates-docs-contract-map-'))

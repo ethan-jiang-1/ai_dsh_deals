@@ -10,7 +10,7 @@ import { parse as parseYaml } from 'yaml'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { evaluateSingleQuote } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
-import { resolveInstalledDshPackageDir } from '../../tools/dsh-install.ts'
+import { resolveInstalledDshPackageDir } from '../../tools/harness/dsh-install.ts'
 
 const require = createRequire(import.meta.url)
 const React = require('react')
@@ -22,7 +22,7 @@ const { parseFileAddress } = await import(pathToFileURL(dshUtilPath).href) as { 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const demoDataDir = resolve(repoRoot, 'deals-workspace/生意管家')
 const bundleSource = readFileSync(new URL('../../packages/dsh-deals-butler/lib/client/index.js', import.meta.url), 'utf8')
-const harnessPatch = parseYaml(readFileSync(new URL('../../tools/harness.patch.yml', import.meta.url), 'utf8')) as any[]
+const harnessPatch = parseYaml(readFileSync(new URL('../../tools/harness/harness.patch.yml', import.meta.url), 'utf8')) as any[]
 const bundlePatch = parseYaml(readFileSync(new URL('../../packages/dsh-deals-butler/cordis.patch.yml', import.meta.url), 'utf8')) as any[]
 
 const rawRealSnapshot = await buildHomeSnapshot(demoDataDir, { asOf: '2026-12-18', demo: true })

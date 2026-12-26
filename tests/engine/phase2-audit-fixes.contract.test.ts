@@ -12,7 +12,7 @@ import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engi
 import { dealsActionCardDetailsSchema } from '../../packages/dsh-deals-butler/src/engine/action-card-contract.ts'
 import { runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
 import { registerDealCommandUi } from '../../packages/dsh-deals-butler/src/client/deal-command-ui.ts'
-import { parseSimpleLogToComparisonRecord } from '../../probes/l4/archetype-comparison-core.ts'
+import { parseSimpleLogToComparisonRecord } from '../../probes/behavior-eval/archetype-comparison-core.ts'
 import { apply as applyCompanion } from '../../packages/dsh-deals-companion-template/src/index.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -193,7 +193,7 @@ test('companion trade-epc kernel delegates to the host base evaluator instead of
   assert.deepEqual(calls, [ex.dealId])
 })
 
-test('P2-9 / P2-11 / P2-13: Layer 2 quote source message, BiDi rejection, and strict L4 tool-call routing', async () => {
+test('P2-9 / P2-11 / P2-13: Layer 2 quote source message, BiDi rejection, and strict behavior-eval tool-call routing', async () => {
   const dataDir = makeTempDataDir()
   try {
     const registry = createArchetypeRegistry()

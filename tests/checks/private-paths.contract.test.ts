@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { verifyPrivateHostPaths } from '../../checks/private-paths.ts'
+import { verifyPrivateHostPaths } from '../../checks/rules/private-paths.ts'
 
 function withTempRepo(files: Record<string, string>, fn: (root: string) => void) {
   const root = mkdtempSync(join(tmpdir(), 'deals-private-paths-'))

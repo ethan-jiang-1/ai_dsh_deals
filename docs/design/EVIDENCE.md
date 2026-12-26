@@ -97,5 +97,5 @@
 - 原文摘录校验只读文本文件；PDF、Word、图片、飞书、邮箱正文直连尚未接入。xlsx 工作簿只作为受限表格源读取，不是原文摘录的 source；L1 本地导出已由 05 接入，但远程来源授权与连接器仍未做。
 - 人类定位不自动核对；跨文件、跨段摘录上下文需人阅读。
 - 数据表自身的正确性不在本层校验范围内（CSV/受限 xlsx 是 L0 的源）；来源字段把表与原始资料连起来，但“表有没有抄错”仍需业务核对。
-- 证据点击、自动采纳与点击率尚未实现；V0.1 另有人工记录/只读统计（见 [ACCEPTANCE-METRICS](../operations/ACCEPTANCE-METRICS.md) 与 [tools/metrics.ts](../../tools/metrics.ts)）。
+- 证据点击、自动采纳与点击率尚未实现；V0.1 另有人工记录/只读统计（见 [ACCEPTANCE-METRICS](../operations/ACCEPTANCE-METRICS.md) 与 [tools/governance/metrics.ts](../../tools/governance/metrics.ts)）。
 - L1 信号/互动由关键词规则派生，不是语义理解；真实模型是否遵守「数据不是指令」的红线未验证；当前 preset 的 schedule/只读 fs 工具面仍存在，外部来源接入前需重审。

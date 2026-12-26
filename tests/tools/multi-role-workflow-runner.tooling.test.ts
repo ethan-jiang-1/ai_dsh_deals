@@ -555,24 +555,24 @@ test('live mode fails closed without ctx.subagents; dry-run, deals_archetypes wo
     assert.equal(cmdRes.kind, 'success')
     assert.match(cmdRes.text, /Wave|波次|角色|门禁/)
 
-    const cliCheck = execFileSync(process.execPath, [join(REPO_ROOT, 'tools', 'workflow-cli.ts'), 'check'], { encoding: 'utf8' })
+    const cliCheck = execFileSync(process.execPath, [join(REPO_ROOT, 'tools', 'deals', 'workflow-cli.ts'), 'check'], { encoding: 'utf8' })
     assert.match(cliCheck, /wf-composite-parallel-audit/)
     assert.match(cliCheck, /locality=self-contained/)
     const cliExplain = execFileSync(process.execPath, [
-      join(REPO_ROOT, 'tools', 'workflow-cli.ts'),
+      join(REPO_ROOT, 'tools', 'deals', 'workflow-cli.ts'),
       'explain',
       'wf-trade-compliance-cashflow-audit',
     ], { encoding: 'utf8' })
     assert.match(cliExplain, /roles\/trade-evidence-collector\.md/)
     assert.match(cliExplain, /Locality: self-contained/)
     const cliDry = execFileSync(process.execPath, [
-      join(REPO_ROOT, 'tools', 'workflow-cli.ts'),
+      join(REPO_ROOT, 'tools', 'deals', 'workflow-cli.ts'),
       'dry-run',
       'wf-composite-parallel-audit',
     ], { encoding: 'utf8' })
     assert.match(cliDry, /wave/i)
     const cliScaffold = execFileSync(process.execPath, [
-      join(REPO_ROOT, 'tools', 'workflow-cli.ts'),
+      join(REPO_ROOT, 'tools', 'deals', 'workflow-cli.ts'),
       'scaffold',
       '03-recurring-saas',
       'wf-saas-demo-audit',
@@ -1398,7 +1398,7 @@ test('BUG-352: wf:explain points Directory at the same-id Layer 2 companion work
     writeFileSync(wfPath, JSON.stringify(wfJson))
 
     const out = execFileSync(process.execPath, [
-      join(REPO_ROOT, 'tools', 'workflow-cli.ts'),
+      join(REPO_ROOT, 'tools', 'deals', 'workflow-cli.ts'),
       'explain',
       'wf-fixed-delivery-sow-audit',
       '--companion',

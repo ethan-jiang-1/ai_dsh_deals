@@ -186,7 +186,7 @@ fixture
   "changes": ["fixture.txt"],
   "red": { "command": "node --test", "exit": 1 },
   "green": { "command": "node --test", "exit": 0 },
-  "guard": { "path": "checks/backlog.ts" }
+  "guard": { "path": "checks/rules/backlog.ts" }
 }
 \`\`\`
 `

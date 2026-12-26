@@ -7,7 +7,7 @@ import {
   findInternalAgentDocs,
   findMissingArchetypeDistFiles,
   listRequiredArchetypeDistFiles,
-} from '../../probes/dist-diagnostics.ts'
+} from '../../probes/shared/dist-diagnostics.ts'
 
 test('installed package tree must contain no internal AGENTS documents', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-dist-agents-'))

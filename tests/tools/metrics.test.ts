@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { summarizeRecords } from '../../tools/metrics.ts'
+import { summarizeRecords } from '../../tools/governance/metrics.ts'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const SAMPLE = [
@@ -79,7 +79,7 @@ test('metrics CLI is explicit-input, read-only, and supports JSON output', () =>
     const file = join(root, 'records.json')
     writeFileSync(file, JSON.stringify(SAMPLE))
     const before = readFileSync(file, 'utf8')
-    const result = spawnSync(process.execPath, ['tools/metrics.ts', '--input', file, '--json'], {
+    const result = spawnSync(process.execPath, ['tools/governance/metrics.ts', '--input', file, '--json'], {
       cwd: repoRoot,
       encoding: 'utf8',
     })
@@ -89,7 +89,7 @@ test('metrics CLI is explicit-input, read-only, and supports JSON output', () =>
     assert.equal(summary.adoptionRateBps, 5000)
     assert.equal(readFileSync(file, 'utf8'), before)
 
-    const missing = spawnSync(process.execPath, ['tools/metrics.ts'], { cwd: repoRoot, encoding: 'utf8' })
+    const missing = spawnSync(process.execPath, ['tools/governance/metrics.ts'], { cwd: repoRoot, encoding: 'utf8' })
     assert.equal(missing.status, 1)
     assert.match(missing.stderr, /--input/)
   } finally {

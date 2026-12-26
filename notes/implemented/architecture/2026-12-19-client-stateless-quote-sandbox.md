@@ -9,7 +9,7 @@ Status: implemented
 ## Decision
 
 1. 把纯 BigInt 报价计算、求解、格式化、输入校验和防自欺历史压力护栏抽成零 Node 依赖的 [quote-core.ts](../../../packages/dsh-deals-butler/src/engine/quote-core.ts)，把规则默认与校验抽成 [rules-core.ts](../../../packages/dsh-deals-butler/src/engine/rules-core.ts)。
-2. 通过 [build-plugin.ts](../../../tools/build-plugin.ts) 在构建期把 `src/client/*.ts` 及其引用的 `*-core.ts` 打包成单一经典脚本 `lib/client/index.js`，仅保留 `react` 为外部依赖；所有 client helper 采用 `create*(React, ui)` 工厂模式，禁止模块顶层 `require('react')`。
+2. 通过 [build-plugin.ts](../../../tools/build/build-plugin.ts) 在构建期把 `src/client/*.ts` 及其引用的 `*-core.ts` 打包成单一经典脚本 `lib/client/index.js`，仅保留 `react` 为外部依赖；所有 client helper 采用 `create*(React, ui)` 工厂模式，禁止模块顶层 `require('react')`。
 3. 沙盒完全无状态且只读：不写回报价表、不改基准快照；输入错误时保留上一组有效值但显式挂 `data-testid="sandbox-dirty-banner"` 与 `.stale` 态；无有限解（如质保 58 年）时渲染 `data-testid="unsolvable-notice"` 与 `'—'`；首付款比例放进独立的现金流红线区，避免误导老板以为它进入毛利公式。
 4. 跨表联动（`crossBrief`）由 `home.ts` 通用计算：可选列 `商机ID` 优先，其次唯一 `项目 === 商机名称`（歧义或未命中返回 `null`），不写死任何演示 ID；多笔报价保持列表并支持选择推演对象；`0..3` 张优先级警报由真实规则动态触发。
 

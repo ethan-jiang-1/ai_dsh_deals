@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 
-const HARNESS = fileURLToPath(new URL('../../tools/harness.ts', import.meta.url))
-const OVERLAY = fileURLToPath(new URL('../../tools/harness.patch.yml', import.meta.url))
+const HARNESS = fileURLToPath(new URL('../../tools/harness/harness.ts', import.meta.url))
+const OVERLAY = fileURLToPath(new URL('../../tools/harness/harness.patch.yml', import.meta.url))
 const PLUGIN_DIR = fileURLToPath(new URL('../../packages/dsh-deals-butler', import.meta.url))
 const DEMO_DATA_DIR = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 

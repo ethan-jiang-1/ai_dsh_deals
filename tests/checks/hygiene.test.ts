@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { verifyTrackedHygiene } from '../../checks/hygiene.ts'
+import { verifyTrackedHygiene } from '../../checks/rules/hygiene.ts'
 
 function git(root: any, args: any) {
   const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' })

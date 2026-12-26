@@ -1,0 +1,3 @@
+- insert:
+    - id: deals-behavior-eval-session-probe
+      name: '@local/deals-behavior-eval-session-probe'

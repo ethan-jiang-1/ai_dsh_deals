@@ -9,7 +9,7 @@ import { createReadBoundaryGuard, registerTools } from '../../packages/dsh-deals
 import * as guardPolicy from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
-const CLI_PATH = join(REPO_ROOT, 'tools', 'export-overlay.ts')
+const CLI_PATH = join(REPO_ROOT, 'tools', 'deals', 'export-overlay.ts')
 
 test('Gap 3 / BUG-025: registerTools restricts at agent scope and hides unapproved inherited tools', () => {
   const dir = mkdtempSync(join(tmpdir(), 'deals-restrict-'))

@@ -19,7 +19,7 @@ whenToUse: User says 启动/重启/打开插件、harness 或生意管家；or a
 **硬规则：只出 URL，不替用户开浏览器。** 用 `pnpm start`（不加 `--open`），验证通过后把 URL 发给用户，由用户自己决定什么时候、在哪里点开。不要加 `--open`，除非用户当次明确说「帮我打开浏览器」。用户已多次纠正这一条；不要因为 `--open` 看起来方便就默认它。测试/验证一律用 headless 探针（`probe:page`），不要弹用户桌面上的浏览器。
 
 1. **建/更新专用 profile：** `pnpm harness setup`。只写仓库内 `runtime/harness-home/` 的 `business-butler`，避免安装到全局 `web` 或其他共享 profile。已有 profile 重复 setup 会 remove 后重新 add 本包，确保插件改动生效；改过插件文件先重跑，再重启。
-2. **启动（不打开浏览器）：** `pnpm start`。它自动选空闲端口（底层 `--port 0`）并打印带 token 的 URL；本机 3080 上已有别的 DSH 也能启动，不要为此停掉别的 DSH。已有旧实例先停掉（见第 6 步），再 `pnpm start`。harness 叠加 `tools/harness.patch.yml` 关闭首次自动登录引导，启动后首屏应直接是「生意管家」本周三问。token 不写进仓库文件或提交。需要固定端口用 `pnpm start --port <port>`。
+2. **启动（不打开浏览器）：** `pnpm start`。它自动选空闲端口（底层 `--port 0`）并打印带 token 的 URL；本机 3080 上已有别的 DSH 也能启动，不要为此停掉别的 DSH。已有旧实例先停掉（见第 6 步），再 `pnpm start`。harness 叠加 `tools/harness/harness.patch.yml` 关闭首次自动登录引导，启动后首屏应直接是「生意管家」本周三问。token 不写进仓库文件或提交。需要固定端口用 `pnpm start --port <port>`。
 3. **先验证再报告：** 等到 `dsh web:` 行后，先对刚打印的 URL 跑 `pnpm probe:page --url '<完整 URL>'`（headless Chrome，临时 profile）。它断言首屏是生意管家、三个问题、只读标记、数据与口径抽屉、`/deals-butler/snapshot` 200，且无 console/异常/API 错误；token 从本次输出取得并在日志里脱敏。验证通过再把 URL 发给用户；失败就报告失败证据，修好前不要说已启动或可打开。没有 Chrome 时至少跑 `pnpm probe:page` 验证隔离安装，并明确说明实际 URL 未验证。想留截图证据就加 `--screenshot-dir <目录>`。
 4. **后台运行：** `start` 会阻塞，用后台任务运行 `pnpm start`；等到 `dsh web:` 行后先做第 3 步验证，再把 URL 发给用户，**不要 `--open`**。pnpm 会把 `--` 原样传给脚本；脚本用 `parseArgs`，不要写 `pnpm start -- --port`，直接写 `pnpm start --port`。
 5. **数据：** 默认读仓库 `deals-workspace/生意管家/` 并标演示；换真实目录用 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家 pnpm start`，需要演示标记再设 `DEALS_DEMO=1`。

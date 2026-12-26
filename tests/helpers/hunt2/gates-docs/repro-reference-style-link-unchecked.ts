@@ -24,7 +24,8 @@ import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { computeVerificationSourceDigest } from '../../../../checks/verification-current.ts'
+import { computeVerificationSourceDigest } from '../../../../checks/rules/verification-current.ts'
+import { isGeneratedLibPath } from '../../../../checks/lib/shared-fs.ts'
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'hunt2-gates-docs-ref-link-'))
@@ -42,7 +43,7 @@ try {
       if (rel === '') return true
       const parts = rel.split('/')
       if (parts.some((part) => SKIPPED.has(part))) return false
-      if (parts.includes('lib')) return false
+      if (isGeneratedLibPath(rel)) return false
       if (rel.startsWith('runtime/') && rel !== 'runtime/README.md') return false
       return !/\.(?:tsbuildinfo|log|cpuprofile|heapprofile|tgz)$/.test(rel)
     },

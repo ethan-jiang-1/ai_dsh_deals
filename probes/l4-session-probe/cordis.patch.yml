@@ -1,3 +1,0 @@
-- insert:
-    - id: deals-l4-session-probe
-      name: '@local/deals-l4-session-probe'

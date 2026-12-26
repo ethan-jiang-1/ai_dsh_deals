@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "status": "unverified",
+  "verifiedAt": "2026-12-26",
+  "triggerDigest": "54250b1712ea253ad235de6969d826c594f2bad8816184b6d80dacb0a61e483f",
+  "unverifiedReason": "No model credential found in ~/.dsh or environment; live behavior-eval cannot run here. 2026-12-23 pass^2 is historical only and does not cover the current trigger digest."
+}

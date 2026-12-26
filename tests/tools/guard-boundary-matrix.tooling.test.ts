@@ -15,7 +15,7 @@ import {
 import { confineToDirectorySync } from '../../packages/dsh-deals-butler/src/engine/safe-path.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const EXPORT_OVERLAY_CLI = join(REPO_ROOT, 'tools', 'export-overlay.ts')
+const EXPORT_OVERLAY_CLI = join(REPO_ROOT, 'tools', 'deals', 'export-overlay.ts')
 
 const WRITE_VERB_VECTORS: ReadonlyArray<{ name: string; shouldBlock: boolean }> = [
   { name: 'mcp__crm__execute_sql', shouldBlock: true },

@@ -22,8 +22,8 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createBug, archiveBug } from '../../../../tools/bugs.ts'
-import { verifyBacklog } from '../../../../checks/backlog.ts'
+import { createBug, archiveBug } from '../../../../tools/governance/bugs.ts'
+import { verifyBacklog } from '../../../../checks/rules/backlog.ts'
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
 const temp = mkdtempSync(join(tmpdir(), 'hunt2-gates-docs-archive-'))

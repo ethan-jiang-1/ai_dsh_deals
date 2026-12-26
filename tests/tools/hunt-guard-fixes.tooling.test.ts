@@ -84,13 +84,13 @@ test('BUG-068 common write verbs and concatenated delete variants are blocked ev
 
 test('BUG-069 export-overlay does not echo a secret-looking allowlist argument on validation failure', () => {
   const secret = 'sk-gcb07-secret-abcdef12345678901234'
-  const result = spawnSync(process.execPath, ['tools/export-overlay.ts', '--allow-mcp-tool', secret], { cwd: REPO, encoding: 'utf8' })
+  const result = spawnSync(process.execPath, ['tools/deals/export-overlay.ts', '--allow-mcp-tool', secret], { cwd: REPO, encoding: 'utf8' })
   assert.notEqual(result.status, 0)
   assert.equal(`${result.stdout}${result.stderr}`.includes(secret), false)
 })
 
 test('BUG-070 export-overlay fails when a credential/header/arg map names an undeclared server', () => {
-  const result = spawnSync(process.execPath, ['tools/export-overlay.ts', '--mcp-http', 'kingdee=https://example.com/mcp', '--mcp-http-cred', 'kindee=REF'], { cwd: REPO, encoding: 'utf8' })
+  const result = spawnSync(process.execPath, ['tools/deals/export-overlay.ts', '--mcp-http', 'kingdee=https://example.com/mcp', '--mcp-http-cred', 'kindee=REF'], { cwd: REPO, encoding: 'utf8' })
   assert.notEqual(result.status, 0)
   assert.match(`${result.stdout}${result.stderr}`, /未声明/)
 })
@@ -125,17 +125,17 @@ test('BUG-073 equivalent path spellings to the default data dir stay evidence-ro
 
 test('BUG-115 export-overlay does not echo a secret-looking unmatched credential server key', () => {
   const secret = 'sk-live-secret1234567890'
-  const r = spawnSync(process.execPath, ['tools/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
+  const r = spawnSync(process.execPath, ['tools/deals/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
     '--api-key-env', 'DEEPSEEK_API_KEY', '--mcp-http-cred', `${secret}=SOME_REF`], { cwd: REPO, encoding: 'utf8' })
   assert.notEqual(r.status, 0)
   assert.equal(`${r.stdout}${r.stderr}`.includes(secret), false)
 })
 
 test('BUG-116 export-overlay rejects credential/arg maps whose transport does not match the declared server', () => {
-  const r1 = spawnSync(process.execPath, ['tools/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
+  const r1 = spawnSync(process.execPath, ['tools/deals/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
     '--api-key-env', 'DEEPSEEK_API_KEY', '--mcp-stdio', 'localmcp=npx', '--mcp-http-cred', 'localmcp=MY_REF'], { cwd: REPO, encoding: 'utf8' })
   assert.notEqual(r1.status, 0, 'http credential for a stdio server must fail loud')
-  const r2 = spawnSync(process.execPath, ['tools/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
+  const r2 = spawnSync(process.execPath, ['tools/deals/export-overlay.ts', '--provider', 'deepseek', '--model', 'deepseek-chat',
     '--api-key-env', 'DEEPSEEK_API_KEY', '--mcp-http', 'localmcp=https://example.com/mcp', '--mcp-stdio-arg', 'localmcp=--flag'], { cwd: REPO, encoding: 'utf8' })
   assert.notEqual(r2.status, 0, 'stdio arg for an HTTP server must fail loud')
 })

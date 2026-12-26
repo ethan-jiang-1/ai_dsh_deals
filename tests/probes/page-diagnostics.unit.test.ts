@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { diagnoseAccessFailure, isClientAbortedRequest, parsePageProbeOptions, redactToken } from '../../probes/page-diagnostics.ts'
+import { diagnoseAccessFailure, isClientAbortedRequest, parsePageProbeOptions, redactToken } from '../../probes/shared/page-diagnostics.ts'
 
 test('page probe options let the caller verify an already-running harness URL', () => {
   const options = parsePageProbeOptions(['--url', 'http://127.0.0.1:1234/?token=secret', '--keep'])

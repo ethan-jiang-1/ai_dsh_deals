@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { verifyContractTestMap } from '../../checks/contract-map.ts'
+import { verifyContractTestMap } from '../../checks/rules/contract-map.ts'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const MAP = 'docs/verification/CONTRACT-TEST-MAP.md'

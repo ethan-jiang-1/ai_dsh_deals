@@ -72,7 +72,7 @@ Home 的 data/error 以 fusionStore snapshot 为共享源（订阅 snapshot/snap
     "exit": 0
   },
   "guard": {
-    "path": "probes/ledger-quick-refresh.ts"
+    "path": "probes/browser/ledger-quick-refresh.ts"
   }
 }
 ```

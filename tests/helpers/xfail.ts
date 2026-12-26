@@ -67,7 +67,7 @@ export function formatKnownBugDiagnostic(bugId: string, reason: string): string 
 
 /**
  * Register a live, type-checked expected-failure test tied to an active BUG card.
- * `checks/test-architecture.ts` rejects any `knownBug('BUG-NNN')` whose card is
+ * `checks/rules/test-architecture.ts` rejects any `knownBug('BUG-NNN')` whose card is
  * no longer active in `_backlog/bugs/`.
  */
 export function knownBug(

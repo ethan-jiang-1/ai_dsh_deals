@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { verifyCodeInvariants } from '../../checks/code-invariants.ts'
+import { verifyCodeInvariants } from '../../checks/rules/code-invariants.ts'
 import { compareNullableNumericDesc } from '../../packages/dsh-deals-butler/src/engine/schema-boundary.ts'
 import {
   extractChildFinancingCents,
@@ -102,7 +102,7 @@ test('no-nullable-money-coercion is zero-tolerance and ignores positive ratchet 
   const root = mkdtempSync(join(tmpdir(), 'deals-zero-null-money-'))
   try {
     const files: Record<string, string> = {
-      'checks/code-invariants-ratchet.json': JSON.stringify({
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
         schema: 1,
         rules: {
           'no-nullable-money-coercion': {

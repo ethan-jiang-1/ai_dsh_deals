@@ -48,20 +48,20 @@ pnpm harness setup
 pnpm start
 ```
 
-`pnpm harness setup` 与 `pnpm start` 都会先 `pnpm build`。若直接运行 `node tools/harness.ts`，请先自己跑 `pnpm build`。手写源码、测试、工具和探针只收 `.ts`/`.d.ts`；DSH 插件要加载的 JS 是 `lib/` 构建产物，不提交、不手改。
+`pnpm harness setup` 与 `pnpm start` 都会先 `pnpm build`。若直接运行 `node tools/harness/harness.ts`，请先自己跑 `pnpm build`。手写源码、测试、工具和探针只收 `.ts`/`.d.ts`；DSH 插件要加载的 JS 是 `lib/` 构建产物，不提交、不手改。
 
 `start` 是前台长驻 Web 服务；默认不打开浏览器，只打印本机 URL。**给用户的启动只出 URL，由用户自己选择打开**：用 `pnpm start`，不要加 `--open`（只有用户当次明确要求才自动打开）。自动化请放后台或另一个终端。它默认用系统分配的空闲端口，不抢占本机其他 DSH 的端口；需要固定端口时用 `pnpm start --port <port>`。默认 harness 在 `runtime/harness-home/`，有自己的 `DSH_HOME` 与 `business-butler` profile，不触碰全局 profile；`start` 未设 `DEALS_DATA_DIR` 时指向仓库演示目录。看真实数据设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。默认不读取 `~/.dsh` 的凭据；只有显式 `--inherit-default-model`（或 `DEALS_INHERIT_DEFAULT_MODEL=1`）才按最小 allowlist 只读继承当前默认模型 provider 的凭据引用到隔离 home，`--no-inherit-model` 优先。把插件装进已有/共享/全局 profile 仍需用户明确授权；`web`/`desktop`/`sdk` 等 shipped profile 始终拒绝。更多安装、排障与回退见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
 
 把打印的 URL 交出去之前，先跑 `pnpm probe:page --url '<完整 URL>'` 验证这个实际实例的首屏；它不另起 harness，token 不落盘、日志脱敏。启动 URL 从聊天里点（同站/跨站）或地址栏直开都应到「生意管家」首屏：host 的 same-origin bootstrap 处理 token 入口的跨站标记。若页面只有 `forbidden`，那是回归（DSH Host/Origin fence，不是插件报错），用 `pnpm probe:firefox-link --url '<完整 URL>'` 复现并报告。
 
-harness 的 `start` 会叠加 `tools/harness.patch.yml`，不自动弹出模型登录引导；打开修复后的 URL 首屏就是「本周三问」首页。默认不继承 `~/.dsh` 登录态；要跑模型会话请在设置里登录或配置 API key（显式 `--inherit-default-model` 时才按最小 allowlist 继承当前默认 provider）。更新插件文件后先重跑 `pnpm harness setup`（会重新安装本包），再重启 harness。
+harness 的 `start` 会叠加 `tools/harness/harness.patch.yml`，不自动弹出模型登录引导；打开修复后的 URL 首屏就是「本周三问」首页。默认不继承 `~/.dsh` 登录态；要跑模型会话请在设置里登录或配置 API key（显式 `--inherit-default-model` 时才按最小 allowlist 继承当前默认 provider）。更新插件文件后先重跑 `pnpm harness setup`（会重新安装本包），再重启 harness。
 
 打开终端打印的本机 URL；首屏是「生意管家」首页，侧栏也能切换。新建会话时 Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
 
 ### 不用页面，先在终端看演示
 
 ```sh
-node tools/demo.ts --asOf 2026-12-17
+node tools/deals/demo.ts --asOf 2026-12-17
 ```
 
 它会用演示数据打印三问结果、证据和必须谈的条款。
@@ -113,10 +113,10 @@ pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
 | `docs/` | 现行产品、设计/合同、运营与验证记录；按 `product/`、`design/`、`operations/`、`verification/` 分层，子目录 README 是入口 |
 | `notes/` | DSH 原生 Agent Notes：`proposed/implemented/rejected` × 六类的持久决定、被否决的方案与代价 |
 | `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
-| `checks/` | 质量门禁：布局、YAML patch、bundle/preset、skills、链接、notes、backlog、被跟踪文件卫生 |
+| `checks/` | 质量门禁：根入口 `verify.ts`/`gate-negative.ts`，下分 `lib/` 与 `rules/`（详见 [`checks/README.md`](checks/README.md)） |
 | `tests/` | keyless 回归：引擎/工具/Host/client/checks |
-| `probes/` | 运行态探针与辅助脚本（清单见 [`probes/README.md`](probes/README.md)） |
-| `tools/` | 独立 harness 启动与终端演示 |
+| `probes/` | 运行态探针：按 `dsh/`、`browser/`、`e2e/`、`behavior-eval/`、`bundles/`、`shared/` 分层（详见 [`probes/README.md`](probes/README.md)） |
+| `tools/` | 开发与运行工具：按 `harness/`、`build/`、`test/`、`deals/`、`governance/` 分层（详见 [`tools/README.md`](tools/README.md)） |
 | `runtime/` | 运行残留（harness `DSH_HOME`、日志），gitignored |
 | `.agents/skills/` | 开发侧技能（`deals-bug-fix`、`deals-bug-hunt`、`deals-gates`、`deals-issue-landing`、`deals-run`、`deals-tdd-bdd`），和业务 preset 技能隔离 |
 

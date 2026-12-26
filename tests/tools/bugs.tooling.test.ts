@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { archiveBug, bugStats, createBug, refreshBugIndex, slugifyTitle, titleSimilarity } from '../../tools/bugs.ts'
+import { archiveBug, bugStats, createBug, refreshBugIndex, slugifyTitle, titleSimilarity } from '../../tools/governance/bugs.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const README = readFileSync(join(REPO_ROOT, '_backlog', 'bugs', 'README.md'), 'utf8')

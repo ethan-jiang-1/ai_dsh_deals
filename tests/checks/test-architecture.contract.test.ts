@@ -4,9 +4,9 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { walkTsFiles } from '../../checks/shared-fs.ts'
+import { walkTsFiles } from '../../checks/lib/shared-fs.ts'
 import { formatKnownBugDiagnostic } from '../helpers/xfail.ts'
-import { verifyTestArchitecture } from '../../checks/test-architecture.ts'
+import { verifyTestArchitecture } from '../../checks/rules/test-architecture.ts'
 
 function tempRepo() {
   const root = mkdtempSync(join(tmpdir(), 'deals-test-arch-'))

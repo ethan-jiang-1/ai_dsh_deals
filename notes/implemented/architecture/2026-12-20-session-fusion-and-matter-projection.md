@@ -9,7 +9,7 @@ Status: implemented
 ## Decision
 
 1. **独立壳与共享 profile 严格隔离（`shellMode`）**：
-   - 独立启动层 [tools/harness.patch.yml](../../../tools/harness.patch.yml) 设置 `agent-preset-registry.config.default = 'deals'`、禁用 `preset-standard`/`chat`/`ptc`/`minimal`/`cordis`、配置 `session-query-sqlite: { path: ':memory:', openAt: 'first-search' }`（整块覆盖避免丢失 `path`）、并给 Host 传入 `standaloneShell: true`。
+   - 独立启动层 [tools/harness/harness.patch.yml](../../../tools/harness/harness.patch.yml) 设置 `agent-preset-registry.config.default = 'deals'`、禁用 `preset-standard`/`chat`/`ptc`/`minimal`/`cordis`、配置 `session-query-sqlite: { path: ':memory:', openAt: 'first-search' }`（整块覆盖避免丢失 `path`）、并给 Host 传入 `standaloneShell: true`。
    - **不修改** `packages/dsh-deals-butler/presets/deals.patch.yml`；Host `resolveShellMode(config)` 显式返回 `shellMode: 'standalone' | 'shared'`，`sidebar.session.action` HOC 与 `conversation.hero.brand.mark` 仅在 `standalone` 模式接管，共享 profile 完全透传。
    - 移除 `SHELL_CSS` 对 `[data-sidebar-workspace-header]` 与 `[data-row-key^="workspace:"]` 的隐藏规则，恢复原生全文搜索、`ViewOptionsMenu` 归档筛选与窄轨展开搜索。
 2. **原生 Blank Hero 意图启动器与 Paste-to-Anchor 即时预演**：
@@ -18,7 +18,7 @@ Status: implemented
    - [session-matter-core.ts](../../../packages/dsh-deals-butler/src/engine/session-matter-core.ts) 为零外部依赖、零 Node API 纯模块，复用 `quote-core.ts` BigInt 算账实现 `parseWanToCents`、`buildAnchorOptions`、`detectPasteAnchors`、`previewPastedQuote`；草稿便签暂存（`Draft Tray`）与对象优先提示词（`/deals-weekly` 保持前置）取代了工程师向的 `draftMode` 下拉框。
 3. **零依赖 `dealsMatter` 投影、`ledgerSignature` 与非破坏性漂移提示**：
    - [ledger-signature.ts](../../../packages/dsh-deals-butler/src/engine/ledger-signature.ts) 对 `asOf`、`quarter` 与 20 个关键表/规则文件算 16 位 SHA-256 指纹，同源写入 `/deals-butler/snapshot` 与 `deals_overview`/`deals_health`/`deals_quote` 的 `output.presentationMeta`（连同可选 `anchorType`/`anchorId`/`anchorLabel`/`verdict`；`output.render` 保持不变）。
-   - Host 通过 `ctx.inject(['sessionProjections'], ...)` 注册 `dealsMatter` 投影（`wire: { summary: true }`），使用零依赖 `{ parse }` schema；实机 `probes/harness-smoke.ts` 已在 DSH `0.3.0-rc.4` 上验证在线注册与快照读取无错（无需引入 `zod`）。
+   - Host 通过 `ctx.inject(['sessionProjections'], ...)` 注册 `dealsMatter` 投影（`wire: { summary: true }`），使用零依赖 `{ parse }` schema；实机 `probes/dsh/harness-smoke.ts` 已在 DSH `0.3.0-rc.4` 上验证在线注册与快照读取无错（无需引入 `zod`）。
    - 按 DSH 真实 `ToolResultMessage` 契约用 `toolCallId` / `source.callId`（及 `turn/end` `aborted`/`error`/`interrupted` 与 `user/message`）清除 `ask_user_question` 产生的 `pendingAsk`；保持 `Object.is` 引用稳定。
    - 旧会话发现 `lastLedgerSignature !== live.ledgerSignature` 或 `lastAsOf < live.asOf`（且 `evidenceRouteCompatible !== false`）时，仅在输入区上方展示非破坏性 Drift Banner 与可选 `compareRows <= 4` 的 `.dbt-delta-strip`，绝不篡改历史消息。
 4. **双向链接、Smart Router 与 Route C 一期侧栏代谢**：
@@ -29,7 +29,7 @@ Status: implemented
 
 ## Alternatives considered
 
-**修改 `presets/deals.patch.yml` 隐藏内置 preset 或写入共享 `~/.dsh`。** 违反操作权限矩阵与隔离边界；拒绝，改为仅放在 `tools/harness.patch.yml` 并以 `shellMode` 门控。
+**修改 `presets/deals.patch.yml` 隐藏内置 preset 或写入共享 `~/.dsh`。** 违反操作权限矩阵与隔离边界；拒绝，改为仅放在 `tools/harness/harness.patch.yml` 并以 `shellMode` 门控。
 
 **引入 `zod` 满足 `sessionProjections` 类型定义。** 违反运行时零外部 npm 依赖硬约束；实读 DSH 源码与实机 `harness-smoke.ts` 均证实运行期仅调用 `.parse()`，零依赖 `{ parse }` schema 可正常工作。
 
@@ -38,5 +38,5 @@ Status: implemented
 ## Consequences
 
 - `packages/dsh-deals-butler/package.json` 的 `dsh.client.inject` 新增 `@deepseek-ai/dsh-client-ui-conversation` 与 `@deepseek-ai/dsh-client-ui-session-panel`；客户端共注册 20 个官方 slot（卸载后全部归零且可重入）。
-- `probes/harness-smoke.ts` 新增在线 `dealsMatter` 投影断言；`probes/v2-page-e2e.ts` 新增原生侧栏头部可见性、首页快捷追问、空白 `deals` 会话 Intent Launcher + Paste-to-Anchor BigInt 预演 + 内联只读脚注 + 回跳首页与空目录冷启动启动器零泄漏断言。
+- `probes/dsh/harness-smoke.ts` 新增在线 `dealsMatter` 投影断言；`probes/browser/v2-page-e2e.ts` 新增原生侧栏头部可见性、首页快捷追问、空白 `deals` 会话 Intent Launcher + Paste-to-Anchor BigInt 预演 + 内联只读脚注 + 回跳首页与空目录冷启动启动器零泄漏断言。
 - 未验证边界：真实远端 LLM 多轮回合下的 `dealsMatter` 状态流转与 `compareRows` 实机展示、人类老板视觉/可用性走查与真实业务数据/凭证。

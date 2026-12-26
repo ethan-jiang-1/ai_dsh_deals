@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
-import { prepareInheritedModelOverlay } from '../../tools/default-model-inherit.ts'
+import { prepareInheritedModelOverlay } from '../../tools/harness/default-model-inherit.ts'
 
 function writeYamlFile(filePath: string, content: string) {
   writeFileSync(filePath, content, 'utf8')

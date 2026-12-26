@@ -47,6 +47,6 @@ test('backlog lifecycle routes research to issue, landing to archive, bugs to ba
 })
 
 test('backlog sweep is a required method and is linked from the method index', () => {
-  assert.match(read('checks/backlog.ts'), /'backlog-sweep'/)
+  assert.match(read('checks/rules/backlog.ts'), /'backlog-sweep'/)
   assert.match(read('_backlog/methods/README.md'), /\(backlog-sweep\.md\)/)
 })

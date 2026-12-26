@@ -82,7 +82,7 @@ L4 tool/call arguments JSON 字符串先 JSON.parse，坏 JSON fail-closed。
     "exit": 0
   },
   "guard": {
-    "path": "tests/probes/l4-archetype-comparison.unit.test.ts"
+    "path": "tests/probes/behavior-eval-archetype-comparison.unit.test.ts"
   },
   "mistakeClass": "log-shape-mismatch",
   "leverageLayer": "L3",

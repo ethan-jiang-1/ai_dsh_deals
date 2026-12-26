@@ -35,7 +35,7 @@ src/engine/               确定性引擎
 2. 按 L0 数据合同放好 CSV 或同名 `.xlsx`/JSON 文件：`销售/`、`报价/`、`快照/`、`原始资料/` 与可选的 `规则.json`。L1 会议纪要/邮件导出放在 `原始资料/L1/`（`.md`/`.txt`，可选 frontmatter），由引擎只读派生信号/互动。完整表头、xlsx 支持矩阵与 L1 格式在仓库的 `docs/design/DATA-CONTRACT.md`。
 3. 选「生意管家」agent preset 的新会话使用。工具只在该 preset 内注册，普通 coding/chat 会话看不到它们。
 
-演示数据可以在仓库的 `deals-workspace/生意管家/` 找到；终端可用 `node tools/demo.ts --asOf 2026-12-17` 先看结果。
+演示数据可以在仓库的 `deals-workspace/生意管家/` 找到；终端可用 `node tools/deals/demo.ts --asOf 2026-12-17` 先看结果。
 
 ## 边界
 

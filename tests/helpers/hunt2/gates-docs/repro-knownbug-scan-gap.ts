@@ -21,7 +21,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { verifyTestArchitecture } from '../../../../checks/test-architecture.ts'
+import { verifyTestArchitecture } from '../../../../checks/rules/test-architecture.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'hunt2-gates-docs-knownbug-'))
 try {

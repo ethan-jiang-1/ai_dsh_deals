@@ -4,11 +4,12 @@ import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { moduleSpecifiers } from '../../checks/module-specifiers.ts'
-import { scanKnownBugs, verifyTestArchitecture } from '../../checks/test-architecture.ts'
-import { computeVerificationSourceDigest, verifyCurrentVerification } from '../../checks/verification-current.ts'
-import { verifyAgentNotes } from '../../checks/agent-notes.ts'
-import { verifyBacklog } from '../../checks/backlog.ts'
+import { moduleSpecifiers } from '../../checks/lib/module-specifiers.ts'
+import { isGeneratedLibPath } from '../../checks/lib/shared-fs.ts'
+import { scanKnownBugs, verifyTestArchitecture } from '../../checks/rules/test-architecture.ts'
+import { computeVerificationSourceDigest, verifyCurrentVerification } from '../../checks/rules/verification-current.ts'
+import { verifyAgentNotes } from '../../checks/rules/agent-notes.ts'
+import { verifyBacklog } from '../../checks/rules/backlog.ts'
 
 test('BUG-221: scanKnownBugs tracks named import aliases and namespace imports of knownBug', () => {
   const root = mkdtempSync(join(tmpdir(), 'gate-221-'))
@@ -69,7 +70,7 @@ test('BUG-225: hygiene forbids force-added files under _dist/', () => {
     writeFileSync(join(root, '_dist/force-added.txt'), 'oops\n')
     spawnSync('git', ['add', '-f', '_dist/force-added.txt'], { cwd: root })
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
-      import { verifyTrackedHygiene } from ${JSON.stringify(join(process.cwd(), 'checks/hygiene.ts'))};
+      import { verifyTrackedHygiene } from ${JSON.stringify(join(process.cwd(), 'checks/rules/hygiene.ts'))};
       const res = verifyTrackedHygiene({ root: ${JSON.stringify(root)} });
       console.log(JSON.stringify(res));
     `], { encoding: 'utf8' })
@@ -106,7 +107,7 @@ test('BUG-226: verifyAgentNotes rejects required sections hidden inside ~~~ tild
 })
 
 test('BUG-227: run-tests exits non-zero when target glob matches 0 tests', () => {
-  const r = spawnSync(process.execPath, ['tools/run-tests.ts', 'tests/does-not-exist/*.test.ts'], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, ['tools/test/run-tests.ts', 'tests/does-not-exist/*.test.ts'], { encoding: 'utf8' })
   assert.notEqual(r.status, 0, 'expected non-zero exit when 0 tests match')
 })
 
@@ -135,7 +136,7 @@ function snapshotRepoForVerify(): string {
       if (rel === '') return true
       const parts = rel.split('/')
       if (parts.some((part) => skipped.has(part))) return false
-      if (/^(?:packages\/[^/]+\/lib|probes\/[^/]+\/lib|lib)(?:\/|$)/.test(rel)) return false
+      if (isGeneratedLibPath(rel)) return false
       if (rel.startsWith('runtime/') && rel !== 'runtime/README.md') return false
       return !/\.(?:tsbuildinfo|log|cpuprofile|heapprofile|tgz)$/.test(rel)
     },
@@ -268,7 +269,7 @@ test('BUG-321: wf:check fails when a v2 workflow is dropped by loader validation
     const wf = JSON.parse(readFileSync(wfPath, 'utf8')) as { limits: { maxTotalAgents: number } }
     wf.limits.maxTotalAgents = 9
     writeFileSync(wfPath, JSON.stringify(wf))
-    const res = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    const res = spawnSync(process.execPath, ['tools/deals/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
     assert.notEqual(res.status, 0, 'wf:check must fail when a v2 workflow is dropped')
     assert.match(`${res.stdout}\n${res.stderr}`, /Layer 0 v2 工作流校验失败|Warnings/)
   } finally {
@@ -286,13 +287,13 @@ test('BUG-350: an unsupported workflow schemaVersion fails verify and wf:check i
     const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
     assert.notEqual(verify.status, 0)
     assert.match(`${verify.stdout}\n${verify.stderr}`, /schemaVersion 不受支持/)
-    const cli = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    const cli = spawnSync(process.execPath, ['tools/deals/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
     assert.notEqual(cli.status, 0)
 
     // explicit legacy 1.0.0 remains supported
     wf.schemaVersion = '1.0.0'
     writeFileSync(wfPath, JSON.stringify(wf))
-    const legacyOk = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+    const legacyOk = spawnSync(process.execPath, ['tools/deals/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
     assert.equal(legacyOk.status, 0, legacyOk.stderr)
 
     // same schemaVersion bypass through the Layer 2 companion loader must also be rejected
@@ -304,7 +305,7 @@ test('BUG-350: an unsupported workflow schemaVersion fails verify and wf:check i
     compWf.schemaVersion = '2.0.1'
     writeFileSync(compWfPath, JSON.stringify(compWf))
     try {
-      const compRes = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check', '--companion', compCopy], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
+      const compRes = spawnSync(process.execPath, ['tools/deals/workflow-cli.ts', 'check', '--companion', compCopy], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
       assert.notEqual(compRes.status, 0)
       assert.match(`${compRes.stdout}\n${compRes.stderr}`, /schemaVersion 不受支持/)
     } finally {
@@ -317,7 +318,7 @@ test('BUG-350: an unsupported workflow schemaVersion fails verify and wf:check i
 
 test('BUG-349: wf:explain --companion prints replayable --companion commands', () => {
   const res = spawnSync(process.execPath, [
-    'tools/workflow-cli.ts', 'explain', 'wf-companion-med-compliance-audit',
+    'tools/deals/workflow-cli.ts', 'explain', 'wf-companion-med-compliance-audit',
     '--companion', 'packages/dsh-deals-companion-template/archetypes',
   ], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
   assert.equal(res.status, 0, res.stderr)
@@ -330,7 +331,7 @@ test('BUG-349: wf:explain --companion prints replayable --companion commands', (
     const comp = join(tmp, 'my companion')
     cpSync(join(process.cwd(), 'packages', 'dsh-deals-companion-template', 'archetypes'), comp, { recursive: true })
     const spaced = spawnSync(process.execPath, [
-      'tools/workflow-cli.ts', 'explain', 'wf-companion-med-compliance-audit', '--companion', comp,
+      'tools/deals/workflow-cli.ts', 'explain', 'wf-companion-med-compliance-audit', '--companion', comp,
     ], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
     assert.equal(spaced.status, 0, spaced.stderr)
     assert.ok(spaced.stdout.includes("--companion '"), spaced.stdout)
@@ -340,13 +341,13 @@ test('BUG-349: wf:explain --companion prints replayable --companion commands', (
 })
 
 test('BUG-353: wf:check rejects unknown flags and a --companion without a value', () => {
-  const unknown = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check', '--compnion', 'packages/dsh-deals-companion-template/archetypes'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
+  const unknown = spawnSync(process.execPath, ['tools/deals/workflow-cli.ts', 'check', '--compnion', 'packages/dsh-deals-companion-template/archetypes'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
   assert.notEqual(unknown.status, 0)
   assert.match(`${unknown.stdout}\n${unknown.stderr}`, /未知参数/)
-  const missing = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check', '--companion'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
+  const missing = spawnSync(process.execPath, ['tools/deals/workflow-cli.ts', 'check', '--companion'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
   assert.notEqual(missing.status, 0)
   assert.match(`${missing.stdout}\n${missing.stderr}`, /--companion/)
-  const singleDash = spawnSync(process.execPath, ['tools/workflow-cli.ts', 'check', '-companion', 'packages/dsh-deals-companion-template/archetypes'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
+  const singleDash = spawnSync(process.execPath, ['tools/deals/workflow-cli.ts', 'check', '-companion', 'packages/dsh-deals-companion-template/archetypes'], { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000 })
   assert.notEqual(singleDash.status, 0)
   assert.match(`${singleDash.stdout}\n${singleDash.stderr}`, /未知参数/)
 })

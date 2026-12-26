@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { applyProcessNice, hasExplicitConcurrencyFlag, testWorkerBudget } from '../tools/cpu-budget.ts'
+import { applyProcessNice, hasExplicitConcurrencyFlag, testWorkerBudget } from '../tools/test/cpu-budget.ts'
 
 applyProcessNice()
 
@@ -67,7 +67,7 @@ try {
   symlinkSync(join(repoRoot, 'node_modules'), join(copy, 'node_modules'), 'dir')
 
   runGate(['checks/verify.ts'])
-  runGate(['checks/backlog.ts', 'verify'])
+  runGate(['checks/rules/backlog.ts', 'verify'])
 
   expectFailure(
     'ROADMAP 待落地计数与活跃卡不一致',
@@ -106,7 +106,7 @@ try {
   )
   expectFailure(
     '棘轮上限高于实际值会被判 stale',
-    'checks/code-invariants-ratchet.json',
+    'checks/rules/code-invariants-ratchet.json',
     (text: string) => text.replace('"checks/gate-negative.ts": 36', '"checks/gate-negative.ts": 37'),
     ['checks/verify.ts'],
     '棘轮 stale',

@@ -7,11 +7,11 @@
 ## 规则
 
 - 行为改动先写失败样例/邻接变体/负控，再修；类级守卫按 `_backlog/methods/class-level-guards.md`。
-- **零临时复现目录与 `knownBug()`**：禁止创建 `tests/repro/` 或 `_repro/`。只报不修阶段，确定性缺陷用 [helpers/xfail.ts](helpers/xfail.ts) 的 `knownBug('BUG-NNN', ...)` 挂在所属正式测试文件里（修好后 `XPASS` 自动红灯逼你转正）；跨边界缺陷写参数化探针命令进卡内 `## 复现`。归档卡不得残留 `knownBug()`（`checks/test-architecture.ts` 硬拦）。
+- **零临时复现目录与 `knownBug()`**：禁止创建 `tests/repro/` 或 `_repro/`。只报不修阶段，确定性缺陷用 [helpers/xfail.ts](helpers/xfail.ts) 的 `knownBug('BUG-NNN', ...)` 挂在所属正式测试文件里（修好后 `XPASS` 自动红灯逼你转正）；跨边界缺陷写参数化探针命令进卡内 `## 复现`。归档卡不得残留 `knownBug()`（`checks/rules/test-architecture.ts` 硬拦）。
 - **测试文件命名（repo 规矩）**：新测试统一 `<subject>.<type>.test.ts`，`type` 取 `unit` / `contract` / `client` / `host` / `e2e` / `tooling`，且**禁止按历史批次命名**（`bugfix`/`hunt`/`repro`/`vN`），一律归入被测模块或不变量族；既有未带 type 或历史批次命名的文件保持白名单原路径，不批量改名。
 - 测试名和断言描述 Given/When/Then 行为、失败态与边界，不锁实现。agent 可见行为（工具输出、skill/persona 条款、host 载荷、页面）在对应测试面断言实际进入模型/页面的内容；纯模型行为留给真实 preset 会话观察。见 [开发宪章](../CHARTER.md)。
 - 用 `deals-workspace/` 夹具；不要为了让测试变绿静默改夹具（规则见 [deals-workspace/AGENTS.md](../deals-workspace/AGENTS.md)）。
 - 工具测试用 fake host；client 测试用 vm/ReactDOMServer；真实 DSH 安装/页面在 `probes/`。
 - 测试必须确定、可重复、无真实经营数据；不写 token/凭据。
-- 测试与源码一样只用 TypeScript；`pnpm test` 与 `pnpm test:raw` 均经 `tools/run-tests.ts`（`--raw` 跳过遥测/预算）施加共享并发上限与幂等 `nice 10` 让路（`DEALS_TEST_WORKERS`/`DEALS_TEST_NICE` 可覆盖）；`pnpm check` 还会跑 typecheck、verify 与 gate-negative。
+- 测试与源码一样只用 TypeScript；`pnpm test` 与 `pnpm test:raw` 均经 `tools/test/run-tests.ts`（`--raw` 跳过遥测/预算）施加共享并发上限与幂等 `nice 10` 让路（`DEALS_TEST_WORKERS`/`DEALS_TEST_NICE` 可覆盖）；`pnpm check` 还会跑 typecheck、verify 与 gate-negative。
 - 有状态 client 组件不能只交 SSR 首屏快照：用 [client-hooks.ts](helpers/client-hooks.ts) 的 `mount()` 及其 `root.act()`/`root.setProps()` 覆盖 initial、同 id refresh、edit→revert、reset 与 open/close；协议见 [README.md](README.md)。

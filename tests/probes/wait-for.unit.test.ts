@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { waitFor } from '../../probes/wait-for.ts'
+import { waitFor } from '../../probes/shared/wait-for.ts'
 
 test('waitFor returns the first ready value and tolerates delayed state', async () => {
   let calls = 0

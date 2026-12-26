@@ -4,7 +4,7 @@
  * Dual-Perspective Config Bay).
  *
  * Strictly zero top-level React imports and zero Node built-ins so
- * `tools/build-plugin.ts` bundles it cleanly into `lib/client/index.js`.
+ * `tools/build/build-plugin.ts` bundles it cleanly into `lib/client/index.js`.
  */
 import {
   SANDBOX_INPUT_BOUNDS,

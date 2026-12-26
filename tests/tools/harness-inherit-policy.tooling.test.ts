@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { shouldInheritDefaultModel } from '../../tools/harness-inherit-policy.ts'
+import { shouldInheritDefaultModel } from '../../tools/harness/inherit-policy.ts'
 
 test('model inheritance is opt-in: a default isolated harness never reads ~/.dsh credentials', () => {
   assert.equal(shouldInheritDefaultModel({ explicitFlag: false, noInheritFlag: false }), false)

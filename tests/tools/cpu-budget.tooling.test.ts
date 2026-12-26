@@ -11,10 +11,10 @@ import {
   hasExplicitConcurrencyFlag,
   resolveProcessNice,
   testWorkerBudget,
-} from '../../tools/cpu-budget.ts'
+} from '../../tools/test/cpu-budget.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const RUNNER = join(REPO_ROOT, 'tools', 'run-tests.ts')
+const RUNNER = join(REPO_ROOT, 'tools', 'test', 'run-tests.ts')
 
 function childEnv(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
   const { NODE_TEST_CONTEXT: _omit, ...baseEnv } = process.env
@@ -126,7 +126,7 @@ test('applyProcessNice is idempotent, respects opt-out, and swallows unsupported
 test('package.json, run-tests.ts, and gate-negative.ts wire the shared CPU budget unconditionally', () => {
   const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }
   const testRaw = pkg.scripts?.['test:raw'] ?? ''
-  assert.match(testRaw, /node tools\/run-tests\.ts --raw/)
+  assert.match(testRaw, /node tools\/test\/run-tests\.ts --raw/)
   assert.doesNotMatch(testRaw, /node --test/)
 
   const runner = readFileSync(RUNNER, 'utf8')

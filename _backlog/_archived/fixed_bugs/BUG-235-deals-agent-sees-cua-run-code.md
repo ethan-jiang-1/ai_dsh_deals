@@ -73,7 +73,7 @@ dsh-cua tool-registration 在 agent 自己的 scope 注册 cua_run_code（非 pt
     "exit": 0
   },
   "guard": {
-    "path": "probes/harness-smoke.ts"
+    "path": "probes/dsh/harness-smoke.ts"
   }
 }
 ```

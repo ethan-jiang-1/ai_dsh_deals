@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { verifyBacklog, nextBugId } from '../../checks/backlog.ts'
+import { verifyBacklog, nextBugId } from '../../checks/rules/backlog.ts'
 import { addCard, BUG_FULL, cleanup, ISSUE_ARCHIVED, ISSUE_READY, makeBacklog } from './fixtures.ts'
 
 function verify(root: any) {
@@ -299,14 +299,14 @@ test('BUG-306: fixEvidence resolves guard.path against passed root and rejects t
       .replaceAll('BUG-001', 'BUG-998')
       .replace('status: 修复就绪', 'status: 已修')
       .replace('状态：修复就绪', '状态：已修')
-      .replace('checks/backlog.ts', 'only-in-copy.unit.test.ts')
+      .replace('checks/rules/backlog.ts', 'only-in-copy.unit.test.ts')
     addCard(root, 'fixed_bugs', 'BUG-998-root-local.md', validCard)
 
     const escapeCard = BUG_FULL
       .replaceAll('BUG-001', 'BUG-999')
       .replace('status: 修复就绪', 'status: 已修')
       .replace('状态：修复就绪', '状态：已修')
-      .replace('checks/backlog.ts', '../../../../../../../../etc/hosts')
+      .replace('checks/rules/backlog.ts', '../../../../../../../../etc/hosts')
     addCard(root, 'fixed_bugs', 'BUG-999-escape.md', escapeCard)
 
     const result = verify(root)

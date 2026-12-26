@@ -16,7 +16,7 @@ test('the current verified DSH version has one machine-readable source', () => {
   assert.match(current.node, /^>=\d+\.\d+\.\d+$/)
   assert.equal(json('packages/dsh-deals-butler/package.json').engines.dsh, `^${current.verified}`)
   assert.equal(json('packages/dsh-deals-butler/package.json').engines.node, current.node)
-  for (const path of ['probes/harness-preset-probe/package.json', 'probes/schedule-probe/package.json']) {
+  for (const path of ['probes/bundles/harness-preset-probe/package.json', 'probes/bundles/schedule-probe/package.json']) {
     assert.equal(json(path).engines.dsh, `^${current.verified}`)
   }
 })
@@ -28,9 +28,9 @@ test('active handoff docs do not hand-copy the previous verified DSH version', (
     'docs/design/ARCHITECTURE.md',
     'docs/verification/VERIFICATION.md',
     'probes/README.md',
-    'probes/harness-preset-probe/index.ts',
+    'probes/bundles/harness-preset-probe/index.ts',
     '_backlog/triggers.md',
-    'tools/dist-readme.template',
+    'tools/build/dist-readme.template',
   ]
   for (const file of files) {
     const text = readFileSync(join(root, file), 'utf8')

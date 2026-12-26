@@ -8,8 +8,8 @@ Status: implemented
 
 ## Decision
 
-1. **独立壳除终端与默认只读锁仅写在 `tools/harness.patch.yml`**：
-   - 在 [tools/harness.patch.yml](../../../tools/harness.patch.yml) 中禁用 `ui-sidebar-terminal` 与 `terminal-controller`，并完整重申 `permission.config.presets` 将 `defaultPreset` 锁为 `read-only`（经真实 `dsh --profile web --patch --dump-config` 与安装版 Config schema 校验）。
+1. **独立壳除终端与默认只读锁仅写在 `tools/harness/harness.patch.yml`**：
+   - 在 [tools/harness/harness.patch.yml](../../../tools/harness/harness.patch.yml) 中禁用 `ui-sidebar-terminal` 与 `terminal-controller`，并完整重申 `permission.config.presets` 将 `defaultPreset` 锁为 `read-only`（经真实 `dsh --profile web --patch --dump-config` 与安装版 Config schema 校验）。
    - **零修改** `packages/dsh-deals-butler/presets/deals.patch.yml` 与 bundle [cordis.patch.yml](../../../packages/dsh-deals-butler/cordis.patch.yml)；客户端 `conversation.input.permission` 仅在 `shellMode === 'standalone'` 时动态注册不可切换的只读保护徽标，共享模式即时卸载并 100% 透传原生下拉。
 2. **保留 `... 更多` 账号菜单并在其上方落 Seam #1 信任护照**：
    - 保留 `ui-settings-account` 的 `... 更多` 以保护 DeepSeek OAuth 云登录入口；在其正上方注册 `sidebar.footer.action`（`deals-ledger-dock`），底层消费 `LedgerSourceSummary[]` 数组（Issue 01 仅 1 项本地源，Issue 02 原位追加多源与重连按钮）。
@@ -29,7 +29,7 @@ Status: implemented
 
 ## Alternatives considered
 
-**在 bundle `cordis.patch.yml` 里禁终端或锁 `defaultPreset: read-only`。** 会污染并打残用户已有的共享 DSH profile（开发者编程会话失去终端与写权限）；拒绝，严格限定在 `tools/harness.patch.yml`。
+**在 bundle `cordis.patch.yml` 里禁终端或锁 `defaultPreset: read-only`。** 会污染并打残用户已有的共享 DSH profile（开发者编程会话失去终端与写权限）；拒绝，严格限定在 `tools/harness/harness.patch.yml`。
 
 **禁用 `ui-settings-account` 用自定义菜单替代 `... 更多`。** 会丢失 DeepSeek OAuth 云登录入口且与宿主账号体系分裂；拒绝，保留 `... 更多` 并在其上方落 `sidebar.footer.action`。
 

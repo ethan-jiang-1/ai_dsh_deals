@@ -411,7 +411,7 @@ test('Wave 2 interrogate regressions: secret redaction, year>=1, NFKC/bracket he
     [[`--${aiza}`], aiza],
     [['--mcp-http-cred', `${rawSecretKey}=`], rawSecretKey],
   ] as Array<[string[], string]>) {
-    const res = spawnSync(process.execPath, ['tools/export-overlay.ts', ...args], { encoding: 'utf8' })
+    const res = spawnSync(process.execPath, ['tools/deals/export-overlay.ts', ...args], { encoding: 'utf8' })
     assert.notEqual(res.status, 0)
     assert.ok(!`${res.stdout}\n${res.stderr}`.includes(forbidden), `export-overlay leaked ${forbidden}: ${res.stderr}`)
   }

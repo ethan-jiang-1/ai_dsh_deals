@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { verifyBacklog } from '../../checks/backlog.ts'
-import { bugStats, createBug } from '../../tools/bugs.ts'
+import { verifyBacklog } from '../../checks/rules/backlog.ts'
+import { bugStats, createBug } from '../../tools/governance/bugs.ts'
 
 function makeBacklogRoot() {
   const root = mkdtempSync(join(tmpdir(), 'deals-circuit-breaker-'))
@@ -166,7 +166,7 @@ test('bugStats reports byMistakeClass, byLeverageLayer, circuitBreakerTriggered,
     assert.ok(stats.circuitBreakerTriggered.some((item: any) => item.mistakeClass === 'regex-ast-bypass' && item.count === 2))
 
     const run = spawnSync(process.execPath, [
-      'tools/bugs.ts',
+      'tools/governance/bugs.ts',
       'new',
       '--root', root,
       '--title', 'Another regex bypass',

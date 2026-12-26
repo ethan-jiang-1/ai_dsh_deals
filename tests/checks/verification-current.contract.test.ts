@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { computeVerificationSourceDigest, verifyCurrentVerification } from '../../checks/verification-current.ts'
+import { computeVerificationSourceDigest, verifyCurrentVerification } from '../../checks/rules/verification-current.ts'
 
 test('current verification digest covers code and rejects a stale record', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-current-verification-'))

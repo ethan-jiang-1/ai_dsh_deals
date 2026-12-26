@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const RUNNER = join(REPO_ROOT, 'tools', 'run-tests.ts')
+const RUNNER = join(REPO_ROOT, 'tools', 'test', 'run-tests.ts')
 
 function childEnv(overrides: Record<string, string>) {
   const { NODE_TEST_CONTEXT: _omit, ...baseEnv } = process.env

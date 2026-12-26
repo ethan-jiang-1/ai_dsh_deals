@@ -13,13 +13,13 @@ Status: implemented
 
 ## Decision
 
-1. **只读继承默认 DSH 模型与凭据（`tools/default-model-inherit.ts` + `tools/harness.ts`）：**
+1. **只读继承默认 DSH 模型与凭据（`tools/harness/default-model-inherit.ts` + `tools/harness/harness.ts`）：**
    - 默认隔离启动（`runtime/harness-home/`）时，以只读方式读取 `~/.dsh/profiles/web/cordis.patch.yml`（并叠加 `~/.dsh/cordis.patch.yml` 更高优先级）中的 `agent-default-model`、`llm-pi-ai`、`llm-deepseek`/`llm-deepseek-account`，以及非内置/非 `llm-pi-ai` provider 对应的外部 LLM 插件（如 `dsh-agy-link`），生成 `0o600` 的 `runtime/harness-home/inherited-model.patch.yml`。
    - 外部 provider 插件先以纯文件 host-only 副本暂存至 `<targetHome>/profiles/<targetProfile>/.inherited-providers/<entryId>/`（保留 `peerDependencies` 以便 DSH 解析 `@deepseek-ai/*` 依赖，移除 `dsh` 字段并跳过 `client.js` / `client.js.map` / `*.d.ts`，绝不加载第三方 client bundle），再以 `file://` `insert:` 行挂载；对 `dsh-agy-link` 锁定 `imageTool: false`、`askTool: false`、`mcpBridge: false`、`syncAccountCustomizations: false`，同时按普通文件复制非敏感缓存文件（禁用符号链接）。
    - 只读同步 `~/.dsh/.credentials.yaml` 的 `refs` 与非宿主认证 `records`（跳过 `host-authentication-token/*`、`client-connection/*`、`client-remote-connection/*`），以原子 `0o600` 写入目标 home，保留目标 home 自身浏览器登录态；**零写入** `~/.dsh`，日志/摘要零密钥泄露。
    - 支持 `--no-inherit-model` 与 `DEALS_INHERIT_DEFAULT_MODEL=0`；显式传入非默认 `--home` 时默认不继承（除非加 `--inherit-default-model`），保证无密钥探针与 CI 确定性。
 2. **独立壳禁用 `ui-trajectory`，动态挂载 `conversation.view` 决策研判（`deals-session-desk`）：**
-   - 仅在 [tools/harness.patch.yml](../../../tools/harness.patch.yml) 中禁用 `ui-trajectory`；**零修改** `presets/deals.patch.yml` 与 bundle `cordis.patch.yml`。
+   - 仅在 [tools/harness/harness.patch.yml](../../../tools/harness/harness.patch.yml) 中禁用 `ui-trajectory`；**零修改** `presets/deals.patch.yml` 与 bundle `cordis.patch.yml`。
    - 新增零依赖客户端模块 [session-desk-view.ts](../../../packages/dsh-deals-butler/src/client/session-desk-view.ts)，通过 `registerDynamicSessionDeskView` 仅在 `shellMode === 'standalone'` 时动态注册 `conversation.view`（`id: 'deals-session-desk'`，`order: 5`，根节点 `isolation: isolate`），卸载/切回共享模式即刻释放。
    - 决策研判覆盖 `总览` / `报价` / `商机` / `回款` 四种焦点模式、原地证据原文预览与一键「填入对话并切回」（经 `sessions.scope` + `conversation.input.for` + `openView('chat')`）。
 3. **全局 `:root` 语义 token、共享样式与工作台全面精修：**
@@ -33,7 +33,7 @@ Status: implemented
 
 **把外部 provider 插件作为完整 bundle 加装到 `business-butler`。** 会带入第三方客户端工具栏/弹窗/设置页与额外工具（如生图/桥接），破坏老板极简只读边界；拒绝，改为 host-only `file://` `insert:` + 安全只读开关。
 
-**在 bundle `cordis.patch.yml` 中禁用 `ui-trajectory`。** 会影响共享 DSH profile 的研发会话；拒绝，严格放在 `tools/harness.patch.yml` 与 `shellMode === 'standalone'` 动态注册中。
+**在 bundle `cordis.patch.yml` 中禁用 `ui-trajectory`。** 会影响共享 DSH profile 的研发会话；拒绝，严格放在 `tools/harness/harness.patch.yml` 与 `shellMode === 'standalone'` 动态注册中。
 
 ## Consequences
 

@@ -7,7 +7,7 @@ import {
   assertEvidenceSurvivedCleanup,
   captureScratchDirs,
   loadDshToolSchemaOracle,
-} from '../../probes/runtime-fixture.ts'
+} from '../../probes/shared/runtime-fixture.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 
 test('assertEvidenceSurvivedCleanup accepts persistent non-empty files and rejects scratch-nested, missing, or empty files', () => {

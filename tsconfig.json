@@ -31,9 +31,9 @@
     "node_modules",
     "packages/dsh-deals-butler/lib",
     "packages/dsh-deals-companion-template/lib",
-    "probes/harness-preset-probe/lib",
-    "probes/schedule-probe/lib",
-    "probes/l4-session-probe/lib",
+    "probes/bundles/harness-preset-probe/lib",
+    "probes/bundles/schedule-probe/lib",
+    "probes/bundles/behavior-eval-session-probe/lib",
     "_dist",
     "runtime",
     ".pnpm-store"

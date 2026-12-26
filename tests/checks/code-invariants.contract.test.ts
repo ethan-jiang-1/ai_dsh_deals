@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { verifyCodeInvariants } from '../../checks/code-invariants.ts'
+import { verifyCodeInvariants } from '../../checks/rules/code-invariants.ts'
 
 function writeFixtureFiles(root: string, files: Record<string, string>) {
   for (const [rel, content] of Object.entries(files)) {
@@ -26,7 +26,7 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 test('verifyCodeInvariants passes on clean files within ratchet ceilings', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
         schema: 1,
         rules: {
           'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/legacy.ts': 1 },
@@ -56,7 +56,7 @@ test('verifyCodeInvariants passes on clean files within ratchet ceilings', () =>
 test('a stale ratchet ceiling below actual usage fails and points at --print-ratchet', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
         schema: 1,
         rules: {
           'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/clean.ts': 1 },
@@ -74,7 +74,7 @@ test('a stale ratchet ceiling below actual usage fails and points at --print-rat
 test('no-new-explicit-any rejects +1 any above ratchet and any in a new file with AI-friendly fix guidance', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
         schema: 1,
         rules: {
           'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/legacy.ts': 1 },
@@ -94,7 +94,7 @@ test('no-new-explicit-any rejects +1 any above ratchet and any in a new file wit
 test('no-json-stringify-equality rejects strict and loose JSON.stringify comparisons', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
       'packages/dsh-deals-butler/src/tools/tooling.ts': [
         'export const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)',
         'export const neq = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b)',
@@ -111,7 +111,7 @@ test('no-json-stringify-equality rejects strict and loose JSON.stringify compari
 test('no-raw-fs-without-containment rejects new engine files importing node:fs without safe-path.ts', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
       'packages/dsh-deals-butler/src/engine/rogue.ts': [
         "import { readFileSync } from 'node:fs'",
         "export const read = (p: string) => readFileSync(p, 'utf8')",
@@ -127,7 +127,7 @@ test('no-raw-fs-without-containment rejects new engine files importing node:fs w
 test('no-nullable-money-coercion flags formatters wrapped around ?? 0 and ratchets money/days nullish coercion', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
       'packages/dsh-deals-butler/src/client/panel.ts': [
         'export const show = (gapCents: number | null) => formatMoney(gapCents ?? 0)',
         'export const fallback = (profitCents: number | null) => profitCents ?? 0',
@@ -144,7 +144,7 @@ test('no-nullable-money-coercion flags formatters wrapped around ?? 0 and ratche
 test('no-plain-object-untrusted-dict flags plain {} dynamic key maps in boundary engine modules', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
       'packages/dsh-deals-butler/src/engine/guard-policy.ts': [
         'export function index(entries: Array<[string, number]>) {',
         '  const out: Record<string, number> = {}',
@@ -163,8 +163,8 @@ test('no-plain-object-untrusted-dict flags plain {} dynamic key maps in boundary
 test('no-raw-arg-in-error flags raw parameter interpolation in guard-policy and export-overlay errors', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
-      'tools/export-overlay.ts': [
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'tools/deals/export-overlay.ts': [
         'export function parse(rawArg: string) {',
         '  if (!rawArg) throw new Error(`invalid value: ${rawArg}`)',
         '  return rawArg',
@@ -181,7 +181,7 @@ test('no-raw-arg-in-error flags raw parameter interpolation in guard-policy and 
 test('three-lock exemptions accept valid future exemptions and reject malformed or expired exemptions', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
       'packages/dsh-deals-butler/src/tools/exempt-valid.ts': [
         '// allow-no-json-stringify-equality: legacy canonical compare | expires: 2099-01-01 | owner: @deals',
         'export const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)',
@@ -207,7 +207,7 @@ test('three-lock exemptions accept valid future exemptions and reject malformed 
 test('interrogate regression: rejects missing-reason/fake-owner/regex-desync exemptions, bare fs, Object.assign, concat Error, safe* fake sanitizer, and avoids double-counting', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
       'packages/dsh-deals-butler/src/tools/ex-bad.ts': [
         '// allow-no-json-stringify-equality: expires: 2099-01-01 | owner: alice',
         '// allow-no-json-stringify-equality: temp | expires: 2099-01-01 | owner: -',
@@ -227,7 +227,7 @@ test('interrogate regression: rejects missing-reason/fake-owner/regex-desync exe
         '  return d',
         '}',
       ].join('\n'),
-      'tools/export-overlay.ts': [
+      'tools/deals/export-overlay.ts': [
         'const safeEcho = (s: string) => s',
         "export const bad = (rawArg: string) => { throw new Error('bad: ' + safeEcho(rawArg)) }",
       ].join('\n'),
@@ -253,7 +253,7 @@ test('interrogate regression: rejects missing-reason/fake-owner/regex-desync exe
 test('generic arrow <T> in .ts file does not hide subsequent any or nullable money coercion', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 1, rules: {} }),
       'packages/dsh-deals-butler/src/engine/generic-after.ts': [
         'export const id = <T>(x: T): T => x',
         'export const leaked = (v: any) => v',
@@ -271,7 +271,7 @@ test('generic arrow <T> in .ts file does not hide subsequent any or nullable mon
 test('expanded no-nullable-money-coercion catches repo formatters and alternate coercions, rejects non-empty zero-tolerance ratchet, and handles uppercase .TSX', () => {
   withTempRepo(
     {
-      'checks/code-invariants-ratchet.json': JSON.stringify({
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
         schema: 1,
         rules: {
           'no-nullable-money-coercion': { 'packages/dsh-deals-butler/src/engine/clean.ts': 99 },

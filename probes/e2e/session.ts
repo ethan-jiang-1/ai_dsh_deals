@@ -1,0 +1,1057 @@
+/**
+ * Reusable isolated DSH harness + Chrome CDP session driver for `probes/e2e/`.
+ *
+ * Key capabilities:
+ * - Profile reuse: `createReusableProfile()` runs `tools/harness/harness.ts setup` once per suite,
+ *   letting scenarios boot fresh `dsh` processes with distinct data dirs in ~2-4s each.
+ * - Optional DSH native Inspector bridge (`--inspector`): mounts
+ *   `@deepseek-ai/dsh-experimental-inspector`, `@deepseek-ai/dsh-experimental-session-inspector`,
+ *   and `@deepseek-ai/dsh-client-ui-slot-inspector` via a temp `--patch` overlay and dumps
+ *   target/Cordis/stall diagnostics into `inspector.json`.
+ * - Step-level tracing, bounded polling (`waitFor`), dual-track oracle accounting,
+ *   and automatic `FAIL-<stepId>.png` + `failure-dump.json` capture on throw.
+ */
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { diagnoseAccessFailure, redactToken } from '../shared/page-diagnostics.ts'
+import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../shared/page-runtime-guard.ts'
+import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
+import {
+  findChromePath,
+  REPO_ROOT,
+  resolveInstalledDshPackageDir,
+  stopProcessTree,
+  tailRedacted,
+} from '../shared/runtime-fixture.ts'
+import { waitFor } from '../shared/wait-for.ts'
+import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
+import { E2eRecorder } from './recorder.ts'
+
+const HARNESS_TOOL = join(REPO_ROOT, 'tools', 'harness', 'harness.ts')
+const HARNESS_OVERLAY = join(REPO_ROOT, 'tools', 'harness', 'harness.patch.yml')
+
+export interface ReusableProfile {
+  readonly root: string
+  readonly home: string
+  readonly profile: string
+  readonly env: NodeJS.ProcessEnv
+  readonly cleanup: () => void
+}
+
+export function createReusableProfile(prefix = 'deals-e2e-suite-', profileName = 'deals-e2e'): ReusableProfile {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  const home = join(root, 'home')
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    DSH_HOME: home,
+    ...repoPnpmStoreEnv(REPO_ROOT),
+  }
+  const setup = spawnSync(process.execPath, [HARNESS_TOOL, 'setup', '--home', home, '--profile', profileName], {
+    cwd: REPO_ROOT,
+    env,
+    encoding: 'utf8',
+  })
+  if (setup.status !== 0) {
+    rmSync(root, { recursive: true, force: true })
+    throw new Error(`Failed to prepare reusable harness profile:\n${tailRedacted(`${setup.stdout}\n${setup.stderr}`)}`)
+  }
+  return {
+    root,
+    home,
+    profile: profileName,
+    env,
+    cleanup: () => {
+      try {
+        rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 })
+      } catch {
+        // OS temp cleanup fallback
+      }
+    },
+  }
+}
+
+export function createSharedWebProfile(prefix = 'deals-e2e-shared-'): ReusableProfile {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  const home = join(root, 'home')
+  const profile = 'deals-shared-e2e'
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    DSH_HOME: home,
+    ...repoPnpmStoreEnv(REPO_ROOT),
+  }
+  mkdirSync(home, { recursive: true })
+  const pluginDir = join(REPO_ROOT, 'packages', 'dsh-deals-butler')
+  const initRes = spawnSync('dsh', ['--profile', profile, '--from-default-profile', 'web', '--dump-default-config'], {
+    cwd: REPO_ROOT,
+    env,
+    encoding: 'utf8',
+  })
+  if (initRes.status !== 0) {
+    rmSync(root, { recursive: true, force: true })
+    throw new Error(`Failed to create shared web profile:\n${tailRedacted(`${initRes.stdout}\n${initRes.stderr}`)}`)
+  }
+  const addRes = spawnSync('dsh', ['plugin', '--profile', profile, 'add', `file:${pluginDir}`], {
+    cwd: REPO_ROOT,
+    env,
+    encoding: 'utf8',
+  })
+  if (addRes.status !== 0) {
+    rmSync(root, { recursive: true, force: true })
+    throw new Error(`Failed to install plugin into shared profile:\n${tailRedacted(`${addRes.stdout}\n${addRes.stderr}`)}`)
+  }
+  return {
+    root,
+    home,
+    profile,
+    env,
+    cleanup: () => {
+      try {
+        rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 })
+      } catch {
+        // OS temp cleanup fallback
+      }
+    },
+  }
+}
+
+export function buildLocaleOverlayYaml(locale: 'zh' | 'en'): string {
+  return [
+    '- id: locale',
+    '  config:',
+    `    preference: ${locale}`,
+    '',
+  ].join('\n')
+}
+
+export interface CordisTreeSummary {
+  readonly hostNodeCount: number
+  readonly hostFiberCount: number
+  readonly clientCount: number
+  readonly clientNodeCount: number
+  readonly clientFiberCount: number
+  readonly truncated: boolean
+}
+
+function countCordisSubtree(node: unknown, state: { count: number; fibers: number; truncated: boolean }, seen: WeakSet<object>): void {
+  if (node === null || node === undefined || typeof node !== 'object') return
+  if (seen.has(node)) return
+  seen.add(node)
+  if (Array.isArray(node)) {
+    for (const item of node) countCordisSubtree(item, state, seen)
+    return
+  }
+  const obj = node as Record<string, unknown>
+  state.count += 1
+  if (obj.kind === 'fiber') state.fibers += 1
+  if (obj.truncated === true) state.truncated = true
+  for (const childKey of ['children', 'fibers', 'contexts', 'root', 'tree', 'nodes']) {
+    if (childKey in obj) countCordisSubtree(obj[childKey], state, seen)
+  }
+}
+
+export function summarizeCordisTree(tree: unknown): CordisTreeSummary {
+  if (tree === null || typeof tree !== 'object') {
+    return { hostNodeCount: 0, hostFiberCount: 0, clientCount: 0, clientNodeCount: 0, clientFiberCount: 0, truncated: false }
+  }
+  const rootObj = tree as Record<string, unknown>
+  const treeObj = (rootObj.tree && typeof rootObj.tree === 'object') ? rootObj.tree as Record<string, unknown> : rootObj
+  const hostState = { count: 0, fibers: 0, truncated: false }
+  const seen = new WeakSet<object>()
+  countCordisSubtree(treeObj.host, hostState, seen)
+  const clientsRaw = Array.isArray(treeObj.clients) ? treeObj.clients : []
+  const clientState = { count: 0, fibers: 0, truncated: false }
+  for (const client of clientsRaw) {
+    countCordisSubtree(client, clientState, seen)
+  }
+  return {
+    hostNodeCount: hostState.count,
+    hostFiberCount: hostState.fibers,
+    clientCount: clientsRaw.length,
+    clientNodeCount: clientState.count,
+    clientFiberCount: clientState.fibers,
+    truncated: hostState.truncated || clientState.truncated || rootObj.truncated === true,
+  }
+}
+
+export function extractStallLogEntries(entries: readonly unknown[]): readonly string[] {
+  const out: string[] = []
+  for (const item of entries) {
+    if (item === null || typeof item !== 'object') continue
+    const obj = item as Record<string, unknown>
+    const entry = (obj.entry && typeof obj.entry === 'object') ? obj.entry as Record<string, unknown> : obj
+    const text = typeof entry.text === 'string'
+      ? entry.text
+      : (typeof entry.message === 'string' ? entry.message : '')
+    const url = typeof entry.url === 'string' ? entry.url : ''
+    const combined = `${text} ${url}`.trim()
+    if (combined !== '' && /stall|cpuprofile|heartbeat/i.test(combined)) {
+      out.push(redactToken(combined).slice(0, 240))
+    }
+  }
+  return out
+}
+
+function buildInspectorOverlayYaml(outputPath: string): { readonly available: boolean; readonly slotInspectorMounted: boolean } {
+  const dshDir = resolveInstalledDshPackageDir()
+  if (!dshDir) return { available: false, slotInspectorMounted: false }
+  const inspectorPkg = join(dshDir, 'node_modules', '@deepseek-ai', 'dsh-experimental-inspector')
+  if (!existsSync(inspectorPkg)) return { available: false, slotInspectorMounted: false }
+  const slotInspectorPkg = join(dshDir, 'node_modules', '@deepseek-ai', 'dsh-client-ui-slot-inspector')
+  const hasSlotInspector = existsSync(slotInspectorPkg)
+  // Mount the DSH native inspector plugin (and slot inspector if present) via --patch overlay.
+  const lines = [
+    '- insert:',
+    '    - id: e2e-experimental-inspector',
+    "      name: '@deepseek-ai/dsh-experimental-inspector'",
+    '      disabled: false',
+    '      config:',
+    '        captureFetch: true',
+    '        profileStalls: true',
+    '        port: 0',
+    '        traceSkill: false',
+  ]
+  if (hasSlotInspector) {
+    lines.push(
+      '    - id: e2e-slot-inspector',
+      "      name: '@deepseek-ai/dsh-client-ui-slot-inspector'",
+      '      disabled: false',
+    )
+  }
+  lines.push('')
+  writeFileSync(outputPath, lines.join('\n'), 'utf8')
+  return { available: true, slotInspectorMounted: hasSlotInspector }
+}
+
+async function queryInspectorTargetWs(
+  wsUrl: string,
+  timeoutMs = 5_000,
+): Promise<{
+  readonly cordisSummary: CordisTreeSummary | null
+  readonly stallCount: number | null
+  readonly stalls: readonly string[]
+  readonly queryError?: string
+}> {
+  let ws: WebSocket | null = null
+  const logEntries: unknown[] = []
+  try {
+    ws = new WebSocket(wsUrl)
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('inspector WS connect timeout')), timeoutMs)
+      ws!.addEventListener('open', () => { clearTimeout(timer); resolve() }, { once: true })
+      ws!.addEventListener('error', (err) => { clearTimeout(timer); reject(new Error(String(err))) }, { once: true })
+    })
+
+    let seq = 0
+    const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
+    ws.addEventListener('message', (event) => {
+      let msg: Record<string, unknown>
+      try {
+        msg = JSON.parse(String(event.data)) as Record<string, unknown>
+      } catch {
+        return
+      }
+      if (typeof msg.id === 'number' && pending.has(msg.id)) {
+        const p = pending.get(msg.id)!
+        pending.delete(msg.id)
+        if (msg.error) p.reject(new Error(JSON.stringify(msg.error)))
+        else p.resolve(msg)
+        return
+      }
+      if (msg.method === 'Log.entryAdded' && msg.params) {
+        logEntries.push(msg.params)
+      }
+    })
+
+    const sendCmd = (method: string, params: Record<string, unknown> = {}) => new Promise<Record<string, unknown>>((resolve, reject) => {
+      const id = ++seq
+      const timer = setTimeout(() => {
+        pending.delete(id)
+        reject(new Error(`inspector command timeout: ${method}`))
+      }, timeoutMs)
+      pending.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v) },
+        reject: (e) => { clearTimeout(timer); reject(e) },
+      })
+      ws!.send(JSON.stringify({ id, method, params }))
+    })
+
+    let cordisSummary: CordisTreeSummary | null = null
+    let queryError: string | undefined
+    try {
+      const treeRes = await sendCmd('DSHInspector.getCordisTree')
+      cordisSummary = summarizeCordisTree(treeRes.result)
+    } catch (error) {
+      queryError = `DSHInspector.getCordisTree failed: ${error instanceof Error ? error.message : String(error)}`
+    }
+
+    try {
+      await sendCmd('Log.enable')
+      await sleep(350)
+    } catch (error) {
+      const logErr = `Log.enable failed: ${error instanceof Error ? error.message : String(error)}`
+      queryError = queryError ? `${queryError}; ${logErr}` : logErr
+    }
+
+    const stalls = extractStallLogEntries(logEntries)
+    return {
+      cordisSummary,
+      stallCount: stalls.length,
+      stalls,
+      ...(queryError ? { queryError } : {}),
+    }
+  } catch (error) {
+    return {
+      cordisSummary: null,
+      stallCount: null,
+      stalls: [],
+      queryError: error instanceof Error ? error.message : String(error),
+    }
+  } finally {
+    try { ws?.close() } catch { /* ignore */ }
+  }
+}
+
+export interface InspectorSummary {
+  readonly enabled: boolean
+  readonly mounted: boolean
+  readonly slotInspectorMounted?: boolean
+  readonly reason?: string
+  readonly devtoolsUrl?: string
+  readonly targets?: readonly unknown[]
+  readonly cordisSummary?: CordisTreeSummary | null
+  readonly stallCount?: number | null
+  readonly stalls?: readonly string[]
+}
+
+export interface StartedServer {
+  readonly url: string
+  readonly getLog: () => string
+  readonly inspect: () => Promise<InspectorSummary>
+  readonly stop: () => Promise<void>
+}
+
+export async function startScenarioServer(options: {
+  readonly profile: ReusableProfile
+  readonly dataDir: string
+  readonly demo: boolean
+  readonly shellMode: 'standalone' | 'shared'
+  readonly inspector: boolean
+  readonly locale?: 'zh' | 'en'
+  readonly timeoutMs?: number
+}): Promise<StartedServer> {
+  const timeoutMs = options.timeoutMs ?? 90_000
+  const env: NodeJS.ProcessEnv = {
+    ...options.profile.env,
+    DEALS_DATA_DIR: options.dataDir,
+    DEALS_DEMO: options.demo ? '1' : '0',
+    ...(options.shellMode === 'standalone' ? { DEALS_STANDALONE_SHELL: '1' } : {}),
+  }
+  if (options.shellMode === 'shared') {
+    delete env.DEALS_STANDALONE_SHELL
+  }
+
+  let inspectorOverlayPath: string | null = null
+  let inspectorAvailable = false
+  let slotInspectorMounted = false
+  if (options.inspector) {
+    inspectorOverlayPath = join(options.profile.root, `inspector-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.patch.yml`)
+    const built = buildInspectorOverlayYaml(inspectorOverlayPath)
+    inspectorAvailable = built.available
+    slotInspectorMounted = built.slotInspectorMounted
+  }
+
+  let localeOverlayPath: string | null = null
+  if (options.locale) {
+    localeOverlayPath = join(options.profile.root, `locale-${options.locale}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.patch.yml`)
+    writeFileSync(localeOverlayPath, buildLocaleOverlayYaml(options.locale), 'utf8')
+  }
+
+  const args: string[] = ['--profile', options.profile.profile]
+  if (options.shellMode === 'standalone') {
+    args.push('--patch', HARNESS_OVERLAY)
+  }
+  if (localeOverlayPath) {
+    args.push('--patch', localeOverlayPath)
+  }
+  if (inspectorAvailable && inspectorOverlayPath) {
+    args.push('--patch', inspectorOverlayPath)
+  }
+  args.push('--port', '0', '--no-open')
+
+  let serverText = ''
+  const proc: ChildProcess = spawn('dsh', args, {
+    cwd: REPO_ROOT,
+    env,
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  proc.stdout?.setEncoding('utf8')
+  proc.stderr?.setEncoding('utf8')
+  proc.stdout?.on('data', (chunk: string) => { serverText += chunk })
+  proc.stderr?.on('data', (chunk: string) => { serverText += chunk })
+
+  let url: string
+  try {
+    url = await waitFor(async () => {
+      const m = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
+      if (m) return m[1]
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        throw new Error(`dsh exited early (code=${String(proc.exitCode)}):\n${tailRedacted(serverText)}`)
+      }
+      return false
+    }, { timeoutMs, intervalMs: 200, label: 'dsh web startup URL' })
+  } catch (error) {
+    await stopProcessTree(proc)
+    if (inspectorOverlayPath) try { rmSync(inspectorOverlayPath, { force: true }) } catch { /* ignore */ }
+    if (localeOverlayPath) try { rmSync(localeOverlayPath, { force: true }) } catch { /* ignore */ }
+    throw error
+  }
+
+  const inspect = async (): Promise<InspectorSummary> => {
+    if (!options.inspector) {
+      return { enabled: false, mounted: false, reason: 'not requested' }
+    }
+    if (!inspectorAvailable) {
+      return { enabled: true, mounted: false, reason: 'dsh-experimental-inspector package not found in installed DSH' }
+    }
+    const wsMatch = /devtools:\/\/devtools\/bundled\/[^\s]*ws=(127\.0\.0\.1:\d+\/devtools\/page\/[^\s&]+)/.exec(serverText)
+    const httpPortMatch = /http:\/\/127\.0\.0\.1:(\d+)\/devtools\/page\//.exec(serverText)
+      ?? /ws=(127\.0\.0\.1:(\d+))/.exec(serverText)
+    const inspectorPort = httpPortMatch ? (httpPortMatch[2] ?? httpPortMatch[1]) : null
+    if (!inspectorPort) {
+      return {
+        enabled: true,
+        mounted: false,
+        slotInspectorMounted,
+        reason: 'inspector overlay mounted, but no devtools URL was printed in server log (check server.log)',
+      }
+    }
+    const listUrl = `http://127.0.0.1:${inspectorPort}/json/list`
+    try {
+      const res = await fetch(listUrl)
+      if (!res.ok) {
+        return {
+          enabled: true,
+          mounted: true,
+          slotInspectorMounted,
+          devtoolsUrl: wsMatch ? redactToken(`ws://${wsMatch[1]}`) : undefined,
+          reason: `inspector /json/list returned HTTP ${res.status}`,
+        }
+      }
+      const targets = (await res.json()) as Record<string, unknown>[]
+      const firstWsUrl = typeof targets[0]?.webSocketDebuggerUrl === 'string'
+        ? targets[0].webSocketDebuggerUrl
+        : (wsMatch ? `ws://${wsMatch[1]}` : null)
+      const telemetry = firstWsUrl
+        ? await queryInspectorTargetWs(firstWsUrl)
+        : { cordisSummary: null, stallCount: null, stalls: [], queryError: 'no webSocketDebuggerUrl in /json/list' }
+      return {
+        enabled: true,
+        mounted: true,
+        slotInspectorMounted,
+        devtoolsUrl: wsMatch ? redactToken(`ws://${wsMatch[1]}`) : `http://127.0.0.1:${inspectorPort}/json/list`,
+        targets,
+        cordisSummary: telemetry.cordisSummary,
+        stallCount: telemetry.stallCount,
+        stalls: telemetry.stalls,
+        ...(telemetry.queryError ? { reason: telemetry.queryError } : {}),
+      }
+    } catch (error) {
+      return {
+        enabled: true,
+        mounted: true,
+        slotInspectorMounted,
+        reason: `inspector query failed: ${error instanceof Error ? error.message : String(error)}`,
+      }
+    }
+  }
+
+  return {
+    url,
+    getLog: () => serverText,
+    inspect,
+    stop: async () => {
+      await stopProcessTree(proc)
+      if (inspectorOverlayPath) {
+        try { rmSync(inspectorOverlayPath, { force: true }) } catch { /* ignore */ }
+      }
+      if (localeOverlayPath) {
+        try { rmSync(localeOverlayPath, { force: true }) } catch { /* ignore */ }
+      }
+    },
+  }
+}
+
+export interface ContrastAuditItem {
+  readonly selector: string
+  readonly text: string
+  readonly fg: string
+  readonly bg: string
+  readonly ratio: number
+}
+
+export interface E2eSession {
+  readonly url: string
+  readonly recorder: E2eRecorder
+  readonly runtimeGuard: PageRuntimeGuard
+  readonly send: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
+  readonly evaluate: <T = unknown>(expression: string) => Promise<T>
+  readonly navigate: (targetUrl: string) => Promise<void>
+  readonly reload: () => Promise<void>
+  readonly dismissWelcome: () => Promise<void>
+  readonly waitForReady: (timeoutMs?: number) => Promise<string>
+  readonly waitForSelector: (selector: string, timeoutMs?: number) => Promise<boolean>
+  readonly waitForText: (needles: readonly string[], timeoutMs?: number) => Promise<string>
+  readonly click: (selector: string) => Promise<void>
+  readonly fillInput: (selector: string, value: string) => Promise<void>
+  readonly pressKey: (key: string, options?: { readonly shift?: boolean; readonly ctrl?: boolean; readonly meta?: boolean }) => Promise<void>
+  readonly setViewport: (width: number, height: number, mobile?: boolean) => Promise<void>
+  readonly setColorScheme: (scheme: 'light' | 'dark') => Promise<void>
+  readonly setLocale: (locale: 'zh' | 'en') => Promise<void>
+  readonly setOffline: (offline: boolean) => Promise<void>
+  readonly screenshot: (name: string) => Promise<string>
+  readonly fetchSnapshot: <T = Record<string, unknown>>() => Promise<{ readonly status: number; readonly payload: T | null }>
+  readonly fetchEvidence: (evidenceId: string, query?: string) => Promise<{ readonly status: number; readonly payload: Record<string, unknown> | null }>
+  readonly checkOverflow: () => Promise<{ readonly scrollWidth: number; readonly clientWidth: number; readonly overflow: boolean }>
+  readonly hitTest: (selector: string, offsetY?: number) => Promise<{ readonly ok: boolean; readonly hitTag: string | null; readonly hitClass: string | null; readonly targetZ: string | null }>
+  readonly auditContrast: (selectors: readonly string[]) => Promise<ContrastAuditItem[]>
+  readonly allowExpectedHttpError: (matcher: (url: string, status: number) => boolean) => () => void
+  readonly step: <T>(
+    stepId: string,
+    action: string,
+    fn: () => Promise<{ readonly value?: T; readonly oracle?: { readonly ok: boolean; readonly summary: string }; readonly screenshotName?: string }>,
+  ) => Promise<T | undefined>
+  readonly close: () => Promise<void>
+}
+
+interface PendingCdp {
+  readonly resolve: (value: Record<string, unknown>) => void
+  readonly reject: (reason: Error) => void
+}
+
+export async function openE2eSession(options: {
+  readonly url: string
+  readonly recorder: E2eRecorder
+  readonly home?: string
+  readonly profile?: string
+  readonly locale?: 'zh' | 'en'
+  readonly viewport?: { readonly width: number; readonly height: number }
+}): Promise<E2eSession> {
+  const chromeBinary = findChromePath()
+  if (chromeBinary === null) {
+    throw new Error('Chrome binary not found; set CHROME_PATH to run real-browser E2E scenarios')
+  }
+  const chromeDir = mkdtempSync(join(tmpdir(), 'deals-e2e-chrome-'))
+  const chromeArgs = [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-sandbox',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${chromeDir}`,
+    ...(options.locale ? [`--lang=${options.locale === 'en' ? 'en-US' : 'zh-CN'}`] : []),
+    'about:blank',
+  ]
+  const chrome = spawn(chromeBinary, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
+
+  let chromeErr = ''
+  chrome.stderr?.setEncoding('utf8')
+  chrome.stderr?.on('data', (chunk: string) => { chromeErr += chunk })
+
+  let browserWs: string
+  try {
+    browserWs = await waitFor(async () => {
+      const m = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
+      if (m) return m[1]
+      if (chrome.exitCode !== null) throw new Error(`Chrome exited early: ${tailRedacted(chromeErr)}`)
+      return false
+    }, { timeoutMs: 15_000, intervalMs: 100, label: 'Chrome DevTools endpoint' })
+  } catch (error) {
+    chrome.kill('SIGTERM')
+    rmSync(chromeDir, { recursive: true, force: true })
+    throw error
+  }
+
+  const cdpPort = Number(new URL(browserWs).port)
+  const targetRes = await fetch(`http://127.0.0.1:${cdpPort}/json/new?about:blank`, { method: 'PUT' })
+  const target = (await targetRes.json()) as { readonly webSocketDebuggerUrl: string }
+  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener('open', () => resolve(), { once: true })
+    ws.addEventListener('error', (err) => reject(new Error(String(err))), { once: true })
+  })
+
+  let seq = 0
+  const pending = new Map<number, PendingCdp>()
+  const requestMethods = new Map<string, string>()
+  const runtimeGuard = new PageRuntimeGuard({
+    consoleErrorFilter: (text) => RELEVANT_CONSOLE_ERROR_RE.test(text),
+    httpErrorFilter: (url, status) => {
+      if (!url.includes('/deals-butler/')) return false
+      if (expectedHttpFailures.some((rule) => rule.match(url, status))) return false
+      return true
+    },
+    redact: redactToken,
+  })
+  const expectedHttpFailures: { readonly match: (url: string, status: number) => boolean }[] = []
+  let currentViewport = options.viewport ?? { width: 1440, height: 960 }
+
+  ws.addEventListener('message', (event) => {
+    const msg = JSON.parse(String(event.data)) as Record<string, unknown>
+    if (typeof msg.id === 'number' && pending.has(msg.id)) {
+      const p = pending.get(msg.id)!
+      pending.delete(msg.id)
+      if (msg.error) p.reject(new Error(JSON.stringify(msg.error)))
+      else p.resolve(msg)
+      return
+    }
+    runtimeGuard.observe(msg)
+    const method = msg.method
+    const params = msg.params as Record<string, unknown> | undefined
+    if (method === 'Network.requestWillBeSent') {
+      const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
+      const req = params?.request as Record<string, unknown> | undefined
+      if (reqId && typeof req?.method === 'string') requestMethods.set(reqId, req.method)
+    } else if (method === 'Network.responseReceived') {
+      const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
+      const resp = params?.response as Record<string, unknown> | undefined
+      if (typeof resp?.url === 'string' && typeof resp?.status === 'number') {
+        options.recorder.recordRequest({
+          method: requestMethods.get(reqId),
+          url: resp.url,
+          status: resp.status,
+          dealsApi: resp.url.includes('/deals-butler/'),
+        })
+      }
+    } else if (method === 'Network.loadingFailed') {
+      const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
+      const errorText = typeof params?.errorText === 'string' ? params.errorText : 'failed'
+      options.recorder.recordRequest({
+        method: requestMethods.get(reqId),
+        url: 'network://failed',
+        errorText,
+        dealsApi: false,
+      })
+    } else if (method === 'Runtime.consoleAPICalled') {
+      const level = typeof params?.type === 'string' ? params.type : 'log'
+      const args = Array.isArray(params?.args) ? params.args as Record<string, unknown>[] : []
+      const text = args.map((a) => (a.value !== undefined ? String(a.value) : String(a.description ?? ''))).join(' ')
+      if (level === 'error' || level === 'warning') {
+        options.recorder.recordConsole(level, text)
+      }
+    }
+  })
+
+  const send = (method: string, params: Record<string, unknown> = {}) => new Promise<Record<string, unknown>>((resolve, reject) => {
+    const id = ++seq
+    pending.set(id, { resolve, reject })
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+
+  const evaluate = async <T = unknown>(expression: string): Promise<T> => {
+    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    const resultObj = res.result as Record<string, unknown> | undefined
+    if (resultObj?.exceptionDetails) {
+      throw new Error(`page eval error: ${JSON.stringify(resultObj.exceptionDetails)}`)
+    }
+    const inner = resultObj?.result as Record<string, unknown> | undefined
+    return inner?.value as T
+  }
+
+  await send('Network.enable')
+  await send('Page.enable')
+  await send('Runtime.enable')
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: currentViewport.width,
+    height: currentViewport.height,
+    deviceScaleFactor: 1,
+    mobile: currentViewport.width <= 480,
+  })
+
+  const setViewport = async (width: number, height: number, mobile = width <= 480) => {
+    currentViewport = { width, height }
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile })
+    await sleep(120)
+    options.recorder.incrementBareSleep(1)
+  }
+
+  const setColorScheme = async (scheme: 'light' | 'dark') => {
+    await send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-color-scheme', value: scheme }],
+    })
+    await evaluate(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(scheme)}); true;`)
+    await waitFor(async () => {
+      const lum = await evaluate<number | null>(`(() => {
+        const bg = getComputedStyle(document.body).backgroundColor;
+        const m = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/.exec(bg || '');
+        if (!m) return null;
+        const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      })()`)
+      if (lum === null) return false
+      return scheme === 'dark' ? lum < 0.35 : lum > 0.65
+    }, { timeoutMs: 3000, intervalMs: 120, label: `color scheme ${scheme}` }).catch(() => {
+      options.recorder.incrementBareSleep(1)
+    })
+  }
+
+  const setLocale = async (locale: 'zh' | 'en') => {
+    const clicked = await evaluate<boolean>(`(() => {
+      const btn = [...document.querySelectorAll('button, [role="menuitem"], [role="option"]')]
+        .find((el) => {
+          const txt = (el.textContent || '').trim();
+          const aria = (el.getAttribute('aria-label') || '').trim();
+          if (${JSON.stringify(locale)} === 'en') {
+            return txt === 'English' || txt === 'EN' || /English|切换.*英文/i.test(aria);
+          }
+          return txt === '中文' || txt === '简体中文' || txt === 'ZH' || /中文|Chinese/i.test(aria);
+        });
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!clicked) {
+      // Fallback: try toggling via DSH localStorage locale key then reload.
+      await evaluate(`(() => {
+        try {
+          for (const k of Object.keys(localStorage)) {
+            if (/locale|lang/i.test(k)) localStorage.setItem(k, ${JSON.stringify(locale)});
+          }
+          localStorage.setItem('dsh-locale', ${JSON.stringify(locale)});
+          localStorage.setItem('locale', ${JSON.stringify(locale)});
+        } catch {}
+        return true;
+      })()`)
+    }
+    await sleep(250)
+    options.recorder.incrementBareSleep(1)
+  }
+
+  const dismissWelcome = async () => {
+    await dismissWelcomeNotice(evaluate, options.home && options.profile
+      ? { acknowledged: () => welcomeNoticeAcknowledged(options.home!, options.profile!) }
+      : {})
+  }
+
+  const navigate = async (targetUrl: string) => {
+    const nav = await send('Page.navigate', { url: targetUrl })
+    const resObj = nav.result as Record<string, unknown> | undefined
+    if (typeof resObj?.errorText === 'string' && resObj.errorText !== '') {
+      throw new Error(`Page.navigate failed: ${resObj.errorText}`)
+    }
+  }
+
+  const reload = async () => {
+    await send('Page.reload', { ignoreCache: true })
+    await waitForReady()
+  }
+
+  const waitForReady = async (timeoutMs = 30_000): Promise<string> => {
+    const text = await waitFor(async () => {
+      const body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+      const accessFail = diagnoseAccessFailure(body)
+      if (accessFail !== undefined) throw new Error(accessFail)
+      if (
+        body.includes('Continue')
+        || body.includes('预览版说明')
+        || body.includes('眼前生意盘')
+        || body.includes('Deals at a glance')
+        || body.includes('Business butler')
+        || body.includes('生意管家')
+      ) {
+        return body
+      }
+      return false
+    }, { timeoutMs, intervalMs: 250, label: 'page initial shell' })
+    await dismissWelcome()
+    await waitFor(async () => {
+      const body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+      const loading = body.includes('正在读取本地数据') || body.includes('Reading local data') || body.includes('读取中…') || body.includes('Loading…')
+      return !loading ? true : false
+    }, { timeoutMs: 20_000, intervalMs: 200, label: 'data loading complete' })
+    await dismissWelcome()
+    return await evaluate<string>('document.body?.innerText ?? ""').catch(() => text)
+  }
+
+  const waitForSelector = async (selector: string, timeoutMs = 15_000): Promise<boolean> => {
+    return await waitFor(async () => {
+      const exists = await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(selector)}))`).catch(() => false)
+      return exists ? true : false
+    }, { timeoutMs, intervalMs: 120, label: `selector ${selector}` })
+  }
+
+  const waitForText = async (needles: readonly string[], timeoutMs = 15_000): Promise<string> => {
+    return await waitFor(async () => {
+      const body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+      return needles.some((n) => body.includes(n)) ? body : false
+    }, { timeoutMs, intervalMs: 150, label: `text [${needles.join(' | ')}]` })
+  }
+
+  const click = async (selector: string) => {
+    await waitForSelector(selector)
+    const ok = await evaluate<boolean>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      el.click();
+      return true;
+    })()`)
+    if (!ok) throw new Error(`Failed to click ${selector}`)
+  }
+
+  const fillInput = async (selector: string, value: string) => {
+    await waitForSelector(selector)
+    const ok = await evaluate<boolean>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(el, ${JSON.stringify(value)});
+      else el.value = ${JSON.stringify(value)};
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    if (!ok) throw new Error(`Failed to fill ${selector}`)
+  }
+
+  const pressKey = async (
+    key: string,
+    mods: { readonly shift?: boolean; readonly ctrl?: boolean; readonly meta?: boolean } = {},
+  ) => {
+    const modifiers = (mods.shift ? 8 : 0) | (mods.ctrl ? 2 : 0) | (mods.meta ? 4 : 0)
+    const codeMap: Record<string, { readonly code: string; readonly keyCode: number }> = {
+      Escape: { code: 'Escape', keyCode: 27 },
+      Enter: { code: 'Enter', keyCode: 13 },
+      Tab: { code: 'Tab', keyCode: 9 },
+      ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
+      ArrowRight: { code: 'ArrowRight', keyCode: 39 },
+    }
+    const meta = codeMap[key] ?? { code: key, keyCode: key.charCodeAt(0) }
+    await send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key,
+      code: meta.code,
+      windowsVirtualKeyCode: meta.keyCode,
+      modifiers,
+    })
+    await send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key,
+      code: meta.code,
+      windowsVirtualKeyCode: meta.keyCode,
+      modifiers,
+    })
+    await sleep(100)
+    options.recorder.incrementBareSleep(1)
+  }
+
+  const setOffline = async (offline: boolean) => {
+    await send('Network.emulateNetworkConditions', {
+      offline,
+      latency: 0,
+      downloadThroughput: offline ? 0 : -1,
+      uploadThroughput: offline ? 0 : -1,
+    })
+  }
+
+  const screenshot = async (name: string): Promise<string> => {
+    const captured = await send('Page.captureScreenshot', { format: 'png' })
+    const resObj = captured.result as Record<string, unknown> | undefined
+    const data = resObj?.data
+    if (typeof data !== 'string' || data === '') throw new Error(`Empty screenshot for ${name}`)
+    return options.recorder.saveScreenshot(name, Buffer.from(data, 'base64'))
+  }
+
+  const fetchSnapshot = async <T = Record<string, unknown>>() => {
+    return await evaluate<{ readonly status: number; readonly payload: T | null }>(`(async () => {
+      const r = await fetch('/deals-butler/snapshot', { cache: 'no-store' });
+      const payload = await r.json().catch(() => null);
+      return { status: r.status, payload };
+    })()`)
+  }
+
+  const fetchEvidence = async (evidenceId: string, query = '') => {
+    const url = `/deals-butler/evidence?id=${encodeURIComponent(evidenceId)}${query ? `&${query}` : ''}`
+    return await evaluate<{ readonly status: number; readonly payload: Record<string, unknown> | null }>(`(async () => {
+      const r = await fetch(${JSON.stringify(url)}, { cache: 'no-store' });
+      const payload = await r.json().catch(() => null);
+      return { status: r.status, payload };
+    })()`)
+  }
+
+  const allowExpectedHttpError = (matcher: (url: string, status: number) => boolean) => {
+    const entry = { match: matcher }
+    expectedHttpFailures.push(entry)
+    return () => {
+      const idx = expectedHttpFailures.indexOf(entry)
+      if (idx !== -1) expectedHttpFailures.splice(idx, 1)
+    }
+  }
+
+  const checkOverflow = async () => {
+    return await evaluate<{ readonly scrollWidth: number; readonly clientWidth: number; readonly overflow: boolean }>(`(() => {
+      const sw = document.documentElement.scrollWidth;
+      const cw = document.documentElement.clientWidth;
+      return { scrollWidth: sw, clientWidth: cw, overflow: sw > cw + 1 };
+    })()`)
+  }
+
+  const hitTest = async (selector: string, offsetY = 80) => {
+    return await evaluate<{ readonly ok: boolean; readonly hitTag: string | null; readonly hitClass: string | null; readonly targetZ: string | null }>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return { ok: false, hitTag: null, hitClass: null, targetZ: null };
+      const r = el.getBoundingClientRect();
+      const x = Math.max(1, Math.min(window.innerWidth - 2, r.left + r.width / 2));
+      const y = Math.max(1, Math.min(window.innerHeight - 2, r.top + ${JSON.stringify(offsetY)}));
+      const hit = document.elementFromPoint(x, y);
+      return {
+        ok: Boolean(hit && el.contains(hit)),
+        hitTag: hit?.tagName ?? null,
+        hitClass: typeof hit?.className === 'string' ? hit.className : null,
+        targetZ: getComputedStyle(el).zIndex,
+      };
+    })()`)
+  }
+
+  const auditContrast = async (selectors: readonly string[]): Promise<ContrastAuditItem[]> => {
+    return await evaluate<ContrastAuditItem[]>(`(() => {
+      const parseRgb = (c) => {
+        const m = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?/.exec(c || '');
+        if (!m) return null;
+        return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+      };
+      const lum = ([r, g, b]) => {
+        const ch = [r, g, b].map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+      };
+      const effectiveBg = (el) => {
+        let cur = el;
+        while (cur) {
+          const parsed = parseRgb(getComputedStyle(cur).backgroundColor);
+          if (parsed && parsed[3] > 0.1) return parsed;
+          cur = cur.parentElement;
+        }
+        return [255, 255, 255, 1];
+      };
+      const out = [];
+      for (const sel of ${JSON.stringify(selectors)}) {
+        const els = [...document.querySelectorAll(sel)].slice(0, 5);
+        for (const el of els) {
+          const text = (el.textContent || '').trim().slice(0, 40);
+          if (!text) continue;
+          const fg = parseRgb(getComputedStyle(el).color);
+          const bg = effectiveBg(el);
+          if (!fg || !bg) continue;
+          const l1 = lum(fg);
+          const l2 = lum(bg);
+          const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+          out.push({ selector: sel, text, fg: getComputedStyle(el).color, bg: 'rgb(' + bg[0] + ',' + bg[1] + ',' + bg[2] + ')', ratio: Math.round(ratio * 100) / 100 });
+        }
+      }
+      return out;
+    })()`)
+  }
+
+  const step = async <T>(
+    stepId: string,
+    action: string,
+    fn: () => Promise<{ readonly value?: T; readonly oracle?: { readonly ok: boolean; readonly summary: string }; readonly screenshotName?: string }>,
+  ): Promise<T | undefined> => {
+    const startedAt = new Date().toISOString()
+    const t0 = Date.now()
+    try {
+      const result = await fn()
+      const shotPath = result.screenshotName ? await screenshot(result.screenshotName) : undefined
+      options.recorder.recordStep({
+        stepId,
+        action,
+        startedAt,
+        durationMs: Date.now() - t0,
+        status: result.oracle && !result.oracle.ok ? 'fail' : 'pass',
+        ...(result.oracle ? { dualTrackOracle: result.oracle } : {}),
+        ...(shotPath ? { screenshot: shotPath } : {}),
+      })
+      if (result.oracle && !result.oracle.ok) {
+        throw new Error(`Dual-track oracle failed at ${stepId}: ${result.oracle.summary}`)
+      }
+      return result.value
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error)
+      let failShot: string | undefined
+      try { failShot = await screenshot(`FAIL-${stepId}.png`) } catch { /* ignore */ }
+      let bodyExcerpt = ''
+      try { bodyExcerpt = (await evaluate<string>('document.body?.innerText ?? ""')).slice(0, 1500) } catch { /* ignore */ }
+      let snapshotMeta: Record<string, unknown> | null = null
+      try {
+        const snap = await fetchSnapshot()
+        const p = snap.payload as Record<string, unknown> | null
+        snapshotMeta = {
+          status: snap.status,
+          ok: p?.ok,
+          code: p?.code,
+          ledgerSignature: p?.ledgerSignature,
+        }
+      } catch { /* ignore */ }
+      options.recorder.writeFailureDump({
+        scenarioId: options.recorder.scenarioId,
+        stepId,
+        action,
+        error: errMsg,
+        url: options.url,
+        viewport: currentViewport,
+        bodyExcerpt,
+        snapshotMeta,
+        screenshot: failShot,
+        runtimeIssues: runtimeGuard.list(),
+      })
+      options.recorder.recordStep({
+        stepId,
+        action,
+        startedAt,
+        durationMs: Date.now() - t0,
+        status: 'fail',
+        ...(failShot ? { screenshot: failShot } : {}),
+        error: errMsg,
+      })
+      throw error
+    }
+  }
+
+  return {
+    url: options.url,
+    recorder: options.recorder,
+    runtimeGuard,
+    send,
+    evaluate,
+    navigate,
+    reload,
+    dismissWelcome,
+    waitForReady,
+    waitForSelector,
+    waitForText,
+    click,
+    fillInput,
+    pressKey,
+    setViewport,
+    setColorScheme,
+    setLocale,
+    setOffline,
+    screenshot,
+    fetchSnapshot,
+    fetchEvidence,
+    checkOverflow,
+    hitTest,
+    auditContrast,
+    allowExpectedHttpError,
+    step,
+    close: async () => {
+      try { ws.close() } catch { /* ignore */ }
+      try { chrome.kill('SIGTERM') } catch { /* ignore */ }
+      await sleep(150)
+      try { rmSync(chromeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch { /* ignore */ }
+    },
+  }
+}

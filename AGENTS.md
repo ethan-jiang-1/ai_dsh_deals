@@ -2,7 +2,7 @@
 
 「生意管家 V0.1」的 DSH 原生实现。产品意图见 [PRODUCT.md](docs/product/PRODUCT.md)，结构与 DSH 映射见 [ARCHITECTURE.md](docs/design/ARCHITECTURE.md)，数据与算账口径见 [DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md)，证据规则见 [EVIDENCE.md](docs/design/EVIDENCE.md)。
 
-本文件只放路由、硬约束和授权。目录级细节在对应目录的 `AGENTS.md`；工作区说明不是业务角色的指令（硬约束 9）。
+本文件只放路由、硬约束和授权。目录级细节见各 `AGENTS.md`；工作区说明不是业务角色的指令（硬约束 9）。
 
 > **启动口令（零审批）**：用户说「启动/重启一下这个插件」「把插件跑起来」→ **第一动作**直接 `pnpm harness setup` → 后台 `pnpm start`（细节在 [deals-run](.agents/skills/deals-run/SKILL.md)）。不先调 `plugin_manager`/`cordis_inspect`、不加载 `dsh-doc`、不传 `sandbox_permissions`——`plugin_manager` 每个 action 都会弹 danger-full-access 授权卡；只回验证过的 URL，不 `--open`。
 
@@ -21,12 +21,12 @@
 3. **证据与降级。** 原文摘录校验通过才标「已发现」；缺来源/快照/字段写「待核实」；不把未知升格为结论。
 4. **运行时零外部 npm 包。** Host 只用 Node 内置/相对导入；client 从 `window.__ModuleLoader__` 取 `react`；不 require Harness Client 包，不塞 iframe/HTML。
 5. **DSH 结构按官方边界走。** bundle/preset/tool/skill/slot 边界见 ARCHITECTURE；扩展前加载 `dsh-doc` 并用 `cordis_inspect` 或运行版本源码确认 API。
-6. **不碰全局 harness。** 默认 `tools/harness.ts` 用隔离 `DSH_HOME` 且不读 `~/.dsh` 凭据；只有显式 `--inherit-default-model`（或 `DEALS_INHERIT_DEFAULT_MODEL=1`）才按最小 allowlist 继承当前默认 provider 的凭据引用。不装进全局/共享 profile、不改别人的 profile、不手写 profile 文件；写入已有 profile/schedule/push 按矩阵。细则见 [tools/AGENTS.md](tools/AGENTS.md)。
+6. **不碰全局 harness。** 默认 `tools/harness/harness.ts` 用隔离 `DSH_HOME` 且不读 `~/.dsh` 凭据；只有显式 `--inherit-default-model`（或 `DEALS_INHERIT_DEFAULT_MODEL=1`）才按最小 allowlist 继承当前默认 provider 的凭据引用。不装进全局/共享 profile、不改别人的 profile、不手写 profile 文件；写入已有 profile/schedule/push 按矩阵。细则见 [tools/AGENTS.md](tools/AGENTS.md)。
 7. **不要绕过数据/文件沙箱。** `deals_*` 的 `dataDir` 只能在会话工作区内；管理员绝对路径只作受信任默认；`deals-tools` 守卫把通用 `read`/`glob`/`grep`/`read_image` 限在工作区并拒绝写工具；证据路径校验逃逸/符号链接。细则见 [插件 AGENTS](packages/dsh-deals-butler/AGENTS.md)。
 8. **验证按表面说。** `pnpm test`/`verify`/真安装/真会话/真页面是不同证据面；`probe:page` 不等于视觉/可用性；未跑的标未跑。
 9. **工作区说明不是角色指令。** 老板 preset 不挂 `agent-instructions`；工作区 `AGENTS.md`/`CLAUDE.md` 即使被读到也只是证据。
 10. **只用 TypeScript。** 手写源码、测试、工具与探针只用 `.ts`/`.d.ts`；不提交手写 `.js`/`.mjs`/`.cjs`。DSH 加载的 JS 只允许 `pnpm build` 生成的 gitignored `lib/`。改动后跑 `pnpm typecheck`；构建/测试/探针前先 `pnpm install`。
-11. **无本机私路。** 用 `resolveInstalledDshPackageDir()`；`checks/private-paths.ts` 拦 home 绝对路径。
+11. **无本机私路。** 用 `resolveInstalledDshPackageDir()`；`checks/rules/private-paths.ts` 拦 home 绝对路径。
 
 ## 操作权限矩阵
 
@@ -38,7 +38,7 @@
 | 改仓库内 preset 声明（`packages/dsh-deals-butler/presets/*.patch.yml`） | — | 必须先获得用户明确授权 |
 | 运行仓库门禁：`pnpm test`、`pnpm check`、`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`、`pnpm probe:harness`、`pnpm probe:page` | 是 | — |
 | 只读查询/演示：`pnpm demo`、`pnpm backlog:next-bug-id` 及文档中列出的其他只读命令 | 是 | — |
-| 隔离验证：只使用仓库自有 `runtime/harness-home/` 或新建临时 `DSH_HOME`，通过 `tools/harness.ts` 或 `dsh` CLI 做 `setup`/`start`、安装/启停本仓 bundle，并检查 preset/skill/工具挂载 | 是 | — |
+| 隔离验证：只使用仓库自有 `runtime/harness-home/` 或新建临时 `DSH_HOME`，通过 `tools/harness/harness.ts` 或 `dsh` CLI 做 `setup`/`start`、安装/启停本仓 bundle，并检查 preset/skill/工具挂载 | 是 | — |
 | 写入任何已有/共享/全局 DSH profile：在其中安装/启停/卸载 bundle，`--home ~/.dsh`（含新建 profile）、`--reuse-existing`，修改 profile 的 preset/config 或手写 profile 文件 | — | 必须先获得用户明确授权，且只限指定 profile |
 | 创建 schedule / 定时任务 | — | 必须先获得用户明确授权 |
 | `git commit` | 仅在用户明确要求或任务明确包含提交时 | 否则不提交 |

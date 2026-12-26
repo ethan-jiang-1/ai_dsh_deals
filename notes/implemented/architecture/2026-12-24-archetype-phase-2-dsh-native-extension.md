@@ -28,8 +28,8 @@ Phase 1 与单一内核蓝图叠加收口已证明 6+1 类生意的声明式蓝�
 3. **`dsh-action-cards` + `dsh-client-ui-action-cards` 零 `zod` 点选确认卡**：
    - 复用 DSH 仅调用 `kind.details.safeParse()` 的鸭子类型契约，在零外部依赖模块 `src/engine/action-card-contract.ts` 实现严格校验（拒绝非普通对象、`__proto__`/`constructor`/`prototype`、未知字段、超 16 键、超 8 KiB、控制符与 Unicode BiDi 字符、非法 `rrule`）。
    - 两个动作 `ack_checklist` / `confirm_reminder` **均不设置 `writes: true`**，在只读老板会话中安全可用；绝不静默写业务文件或自动调用 `schedule_create`，且 `statusGuidance` 明确 `confirmed` 不构成无当轮请求时建日程的授权。卡片技能 `deals-review-action-card` 仅挂在 `deals-tools` 私有作用域（`provider: 'deals-action-cards'`，`resourceBase: opaque`），零漏 `standard`。
-4. **L4 显性化对照脚本与真人走查清单**：
-   - 新增 opt-in `probes/l4-archetype-comparison.ts`（`pnpm probe:l4:compare`），必需条款 oracle 直接取自 `loadLayer0ExampleDeals` + `evaluateDealEconomics`，首轮命中仅认工具调用（不认正文关键词误判）；无真实凭据时诚实输出 `liveModelStatus: "unverified"`。
+4. **模型行为评测（`behavior-eval`，原称 L4）显性化对照脚本与真人走查清单**：
+   - 新增 opt-in `probes/behavior-eval-archetype-comparison.ts`（`pnpm probe:behavior-eval:compare`），必需条款 oracle 直接取自 `loadLayer0ExampleDeals` + `evaluateDealEconomics`，首轮命中仅认工具调用（不认正文关键词误判）；无真实凭据时诚实输出 `liveModelStatus: "unverified"`。
    - 新增 5 分钟真人走查清单 `docs/verification/ARCHETYPE-WALKTHROUGH-CHECKLIST.md`（当前保持 `human-pending`）。
 
 ## Alternatives considered

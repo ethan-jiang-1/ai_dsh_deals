@@ -1,0 +1,1614 @@
+#!/usr/bin/env node
+/**
+ * Painless, replayable E2E runner for the 10 RE-61 Story Charters (`US-V8-01`..`US-V8-10`).
+ *
+ * Usage:
+ *   node probes/e2e/runner.ts --check-charters
+ *   node probes/e2e/runner.ts --list
+ *   node probes/e2e/runner.ts --scenario US-V8-01 [--inspector] [--keep]
+ *   node probes/e2e/runner.ts --scenario all [--inspector]
+ *   node probes/e2e/runner.ts --replay runtime/e2e-runs/<run-id>
+ *   node probes/e2e/runner.ts --scenario US-V8-01 --url 'http://127.0.0.1:<port>/?token=...'
+ */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { BOSS_BANNED_JARGON, V8_L0_BANNED_JARGON } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
+import { REPO_ROOT } from '../shared/runtime-fixture.ts'
+import { getCharterById, STORY_CHARTERS, validateStoryCharters, type StoryCharter } from './charters.ts'
+import { freezeFixtureToBundle, materializeFixture, restoreFixtureFromBundle, type FixtureId } from './fixtures.ts'
+import { E2eRecorder, validateE2eReceipt, type RunManifest } from './recorder.ts'
+import { createSeededProfile } from './seeder.ts'
+import {
+  createReusableProfile,
+  createSharedWebProfile,
+  openE2eSession,
+  startScenarioServer,
+  type E2eSession,
+  type ReusableProfile,
+} from './session.ts'
+
+interface DealBoardSnapDeal {
+  readonly id: string
+  readonly name: string
+  readonly displayName: string
+  readonly stage: string
+  readonly amountCents: number | null
+  readonly quoteId: string | null
+  readonly quoteAmountCents: number | null
+  readonly receivedCents: number | null
+  readonly scheduledOutstandingCents: number | null
+  readonly overdueCents: number | null
+  readonly unscheduledCents: number | null
+  readonly decisionMakerSeen: string
+  readonly payments: readonly { readonly dueDate: string; readonly dueCents: number; readonly receivedCents: number; readonly outstandingCents: number; readonly overdueDays: number }[]
+  readonly quoteSummary: { readonly floorMarginBps: number; readonly trueMarginBps: number | null } | null
+  readonly evidences: readonly { readonly kind: string; readonly file: string; readonly evidenceId?: string }[]
+}
+
+interface SnapshotPayload {
+  readonly ok: boolean
+  readonly code?: string
+  readonly demo?: boolean
+  readonly shellMode?: string
+  readonly ledgerSignature?: string
+  readonly dealBoard?: {
+    readonly deals: readonly DealBoardSnapDeal[]
+    readonly cashSummary: {
+      readonly receivedCents: number | null
+      readonly scheduledOutstandingCents: number | null
+      readonly overdueCents: number | null
+      readonly unscheduledCents: number | null
+      readonly activeContractTotalCents: number | null
+      readonly quarterSignedCents: number | null
+      readonly priorActiveContractsCents: number | null
+      readonly negotiatingTotalCents: number | null
+      readonly exploringTotalCents: number | null
+      readonly activeCount: number | null
+    }
+    readonly cashTimeline: readonly { readonly dueDate: string | null; readonly amountCents: number; readonly kind: string }[]
+    readonly calmLead: { readonly runningCount: number; readonly urgentFocus: readonly { readonly dealId: string; readonly label: string }[] }
+    readonly tableAvailability: Record<string, boolean>
+    readonly l1ContractSourcesRead: number
+    readonly unknowns: readonly { readonly item: string; readonly reason: string }[]
+  }
+  readonly health?: {
+    readonly opportunities?: readonly { readonly opportunityId: string; readonly name: string }[]
+  }
+  readonly remoteCache?: {
+    readonly conflicts?: readonly unknown[]
+    readonly documents?: readonly unknown[]
+  }
+  readonly archetypes?: {
+    readonly blueprints?: readonly { readonly id: string; readonly thresholds?: Readonly<Record<string, number>> }[]
+  }
+  readonly workspaceBinding?: Record<string, unknown>
+}
+
+interface ScenarioContext {
+  readonly session: E2eSession
+  readonly charter: StoryCharter
+  readonly dataDir: string
+  readonly demo: boolean
+  readonly shellMode: 'standalone' | 'shared'
+  readonly serverUrl: string
+}
+
+function makeRunId(scenarioId: string): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  return `${stamp}-${scenarioId.toLowerCase()}`
+}
+
+function formatWanExpected(cents: number): string {
+  const neg = cents < 0
+  const abs = Math.abs(cents)
+  const wan = abs / 10_000_00
+  const text = Number.isInteger(wan) ? String(wan) : wan.toFixed(1).replace(/\.0$/, '')
+  return `${neg ? '-' : ''}¥${text}万`
+}
+
+async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
+  const { session, charter, dataDir } = ctx
+  const id = charter.id
+
+  if (id === 'US-V8-01') {
+    const snap = await session.step('open-home', 'Navigate to L0 deal board and fetch snapshot', async () => {
+      await session.navigate(session.url)
+      const body = await session.waitForReady()
+      await session.waitForSelector('[data-testid="v8-deal-board"]')
+      const res = await session.fetchSnapshot<SnapshotPayload>()
+      const db = res.payload?.dealBoard
+      if (res.status !== 200 || !res.payload?.ok || !db) {
+        return { oracle: { ok: false, summary: `snapshot status=${res.status} ok=${String(res.payload?.ok)}` } }
+      }
+      const negSum = db.deals.filter((d) => d.stage === 'negotiating').reduce((acc, d) => acc + (d.amountCents ?? 0), 0)
+      const walletText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-cash-wallet"]\')?.textContent ?? ""')
+      const expectedNeg = formatWanExpected(db.cashSummary.negotiatingTotalCents ?? 0)
+      const expectedUnsched = formatWanExpected(db.cashSummary.unscheduledCents ?? 0)
+      const leaked = V8_L0_BANNED_JARGON.filter((j) => body.includes(j))
+      const overflow = await session.checkOverflow()
+      const ok = db.deals.length === 14
+        && db.cashSummary.unscheduledCents === 840_000_000
+        && negSum === db.cashSummary.negotiatingTotalCents
+        && walletText.includes(expectedNeg)
+        && walletText.includes(expectedUnsched)
+        && leaked.length === 0
+        && !overflow.overflow
+      return {
+        value: res.payload,
+        screenshotName: '01-l0-light.png',
+        oracle: {
+          ok,
+          summary: `deals=${db.deals.length}, unsched=${db.cashSummary.unscheduledCents}, negSum=${negSum}/${db.cashSummary.negotiatingTotalCents}, jargon=[${leaked.join(',')}], overflow=${overflow.overflow}`,
+        },
+      }
+    })
+
+    await session.step('timeline-kanban-search', 'Expand cash timeline, toggle Kanban, filter & expand Past', async () => {
+      await session.click('[data-testid="v8-cash-timeline-toggle"]')
+      await session.waitForSelector('[data-testid="v8-cash-timeline-panel"]')
+      const tlText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-cash-timeline-panel"]\')?.textContent ?? ""')
+      const hasCrossQuarter = tlText.includes('2027-01-15') && tlText.includes('¥175万')
+      await session.screenshot('02-l0-timeline.png')
+      await session.click('[data-testid="v8-view-kanban"]')
+      await session.waitForSelector('[data-testid="v8-kanban-grid"]')
+      const cols = await session.evaluate<number>('document.querySelectorAll(".dbt-v8-kanban-col").length')
+      const kbOverflow = await session.checkOverflow()
+      await session.screenshot('03-l0-kanban.png')
+      await session.click('[data-testid="v8-view-list"]')
+      await session.waitForSelector('[data-testid="v8-past-toggle"]')
+      await session.click('[data-testid="v8-past-toggle"]')
+      await session.waitForText(['HJ-2025-03', '工程'], 5000).catch(() => '')
+      const pastCount = await session.evaluate<number>('document.querySelectorAll(\'[data-group="past"] .dbt-v8-deal-card\').length')
+      await session.click('[data-testid="v8-past-toggle"]')
+      await session.fillInput('[data-testid="v8-search-input"]', 'HJ-2025-03')
+      await sleep(100)
+      session.recorder.incrementBareSleep(1)
+      const searchPastCount = await session.evaluate<number>('document.querySelectorAll(\'[data-group="past"] .dbt-v8-deal-card\').length')
+      await session.fillInput('[data-testid="v8-search-input"]', '')
+      const ok = hasCrossQuarter && cols === 4 && !kbOverflow.overflow && pastCount >= 1 && searchPastCount >= 1
+      return {
+        oracle: {
+          ok,
+          summary: `2027-01-15=${hasCrossQuarter}, kanbanCols=${cols}, kbOverflow=${kbOverflow.overflow}, past=${pastCount}, searchPast=${searchPastCount}`,
+        },
+      }
+    })
+
+    await session.step('dark-mode-contrast', 'Switch to dark mode and audit WCAG contrast on V8 cards', async () => {
+      await session.setColorScheme('dark')
+      const bodyBg = await session.evaluate<string>('getComputedStyle(document.body).backgroundColor')
+      const items = await session.auditContrast([
+        '.dbt-v8-card-name',
+        '.dbt-v8-card-summary',
+        '.dbt-v8-w-label',
+        '.dbt-v8-w-val',
+        '.dbt-v8-calm-text',
+        '.dbt-v8-focus-pill',
+        '.dbt-v8-arch-pill',
+      ])
+      const low = items.filter((item) => {
+        const threshold = item.selector.includes('pill') ? 3.0 : 4.5
+        return item.ratio < threshold
+      })
+      const darkShot = await session.screenshot('04-l0-dark.png')
+      await session.setColorScheme('light')
+      return {
+        oracle: {
+          ok: low.length === 0,
+          summary: low.length === 0
+            ? `bodyBg=${bodyBg}, checked ${items.length} elements, all pass WCAG (4.5 text / 3.0 pill), shot=${darkShot}`
+            : `bodyBg=${bodyBg}, low contrast (${low.length}): ${low.map((x) => `${x.selector}=${x.ratio}:1 (${x.fg} on ${x.bg})`).join('; ')}`,
+        },
+      }
+    })
+
+    await session.step('en-locale-check', 'Check EN locale rendering for Chinese leakage on calm lead & cards', async () => {
+      const db = snap?.dealBoard
+      const cjkInEnData = (db?.calmLead.urgentFocus ?? []).filter((f) => /[\u4e00-\u9fff]/.test(f.label)).map((f) => f.label)
+      await session.setLocale('en')
+      await sleep(200)
+      session.recorder.incrementBareSleep(1)
+      const boardText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-board"]\')?.textContent ?? ""')
+      const isEnUi = boardText.includes('Negotiating') || boardText.includes('Scheduled to collect') || boardText.includes('Active / waiting on cash')
+      const hardcodedDisambig = boardText.includes('新中标增补') || boardText.includes('签约）')
+      await session.setLocale('zh')
+      return {
+        screenshotName: '05-l0-en.png',
+        oracle: {
+          ok: !isEnUi || !hardcodedDisambig,
+          summary: `isEnUi=${isEnUi}, hardcodedDisambig=${hardcodedDisambig}, urgentFocusWithCjk=${cjkInEnData.length}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-02') {
+    let filterFlipErr: Error | null = null
+    try {
+      await session.step('open-deal-and-filter-flip', 'Filter deals to negotiating only, open OPP-1101, and flip via ArrowRight', async () => {
+        await session.navigate(session.url)
+        await session.waitForReady()
+        await session.waitForSelector('[data-testid="v8-deal-board"]')
+        // Filter to negotiating stage only using the filter pill
+        await session.evaluate(`(() => {
+          const pills = [...document.querySelectorAll('.dbt-v8-pill')];
+          const neg = pills.find((el) => /在谈|Negotiating/.test(el.textContent || ''));
+          neg?.click();
+          return Boolean(neg);
+        })()`)
+        await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+        await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+        const visibleIds = await session.evaluate<string[]>(`[...document.querySelectorAll('[data-open-deal]')].map((el) => el.getAttribute('data-open-deal'))`)
+        const seenFlips: string[] = []
+        for (let i = 0; i < 8; i += 1) {
+          await session.pressKey('ArrowRight')
+          const title = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-drawer"] .dbt-v8-drawer-title\')?.textContent ?? ""')
+          seenFlips.push(title)
+          const nextDisabled = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-drawer-next"]\')?.disabled)')
+          if (nextDisabled) break
+        }
+        await session.click('[data-testid="v8-deal-drawer-close"]')
+        await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+        await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+        const flippedPastCount = seenFlips.length
+        const leakedOutOfFilter = flippedPastCount > visibleIds.length
+        return {
+          screenshotName: '01-l1-drawer.png',
+          oracle: {
+            ok: !leakedOutOfFilter,
+            summary: `visibleFiltered=${visibleIds.length}, flippedSteps=${flippedPastCount}, leakedOutOfFilter=${leakedOutOfFilter} (${seenFlips.slice(0, 6).join(' -> ')})`,
+          },
+        }
+      })
+    } catch (error) {
+      filterFlipErr = error instanceof Error ? error : new Error(String(error))
+      await session.click('[data-testid="v8-deal-drawer-close"]').catch(() => {})
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]').catch(() => {})
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]').catch(() => false)
+    }
+
+    let inlineAskErr: Error | null = null
+    try {
+      await session.step('inline-ask-prefill-sandbox', 'Run inline preset asks (cut person-days & better terms) and Apply to Sandbox', async () => {
+        // Test 1: Cut person-days by 1/6 (1200 -> 1000) -> Apply to Sandbox
+        const cutClicked = await session.evaluate<boolean>(`(() => {
+          const chips = [...document.querySelectorAll('[data-testid="v8-inline-ask"] .dbt-chip-btn')];
+          const target = chips.find((c) => /人天|1\\/6|cut/i.test(c.textContent || ''));
+          if (!target) return false;
+          target.click();
+          return true;
+        })()`)
+        if (!cutClicked) throw new Error('Inline quick-ask cut-days chip not found')
+        await session.waitForSelector('.dbt-v8-reply-item button.dbt-text-btn')
+        await session.click('.dbt-v8-reply-item button.dbt-text-btn')
+        await session.waitForSelector('[data-testid="quote-sandbox"]')
+        const pdVal = await session.evaluate<string>(`document.querySelector('[data-sandbox-field="personDays"]')?.value ?? 'MISSING'`)
+
+        // Test 2: Better terms (advancePct=35, fundingDays=90)
+        const termsClicked = await session.evaluate<boolean>(`(() => {
+          const chips = [...document.querySelectorAll('[data-testid="v8-inline-ask"] .dbt-chip-btn')];
+          const target = chips.find((c) => /首付|35%|better terms/i.test(c.textContent || ''));
+          if (!target) return false;
+          target.click();
+          return true;
+        })()`)
+        if (!termsClicked) throw new Error('Inline quick-ask better-terms chip not found')
+        await session.evaluate<boolean>(`(() => {
+          const btns = [...document.querySelectorAll('.dbt-v8-reply-item button.dbt-text-btn')];
+          btns.at(-1)?.click();
+          return btns.length >= 2;
+        })()`)
+        await sleep(150)
+        session.recorder.incrementBareSleep(1)
+        const advVal = await session.evaluate<string>(`document.querySelector('[data-sandbox-field="advancePct"]')?.value ?? 'MISSING'`)
+        const daysVal = await session.evaluate<string>(`document.querySelector('[data-sandbox-field="fundingDays"]')?.value ?? 'MISSING'`)
+        return {
+          screenshotName: '02-prefill-sandbox.png',
+          oracle: {
+            ok: pdVal === '1000' && advVal === '35' && daysVal === '90',
+            summary: `prefilled personDays=${pdVal} (expect 1000), advancePct=${advVal} (expect 35), fundingDays=${daysVal} (expect 90)`,
+          },
+        }
+      })
+    } catch (error) {
+      inlineAskErr = error instanceof Error ? error : new Error(String(error))
+    }
+
+    await session.step('evidence-hittest-and-escape-stack', 'Open evidence drawer, hit-test top layer, preview original, press Esc twice', async () => {
+      await session.click('[data-testid="v8-open-evidence-btn"]')
+      await session.waitForSelector('.dbt-workbench-dock, .dbt-drawer')
+      const hit = await session.hitTest('.dbt-workbench-dock, .dbt-drawer', 80)
+      const docOpened = await session.evaluate<boolean>(`(() => {
+        const items = [...document.querySelectorAll('.dbt-evidence-item, li')];
+        const docItem = items.find((el) => (el.textContent || '').includes('2026-12-12-江北机场-标前沟通.md'));
+        const btn = docItem ? [...docItem.querySelectorAll('button')].find((b) => /打开原文|Open original/.test((b.textContent || '').trim())) : null;
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`)
+      if (docOpened) await session.waitForText(['评标结果预计下周出'], 10_000)
+      await session.screenshot('03-evidence-on-top.png')
+      // Escape #1 should close EvidenceDrawer ONLY (keeping DealBriefDrawer open)
+      await session.pressKey('Escape')
+      await sleep(150)
+      session.recorder.incrementBareSleep(1)
+      const evOpenAfterEsc1 = await session.evaluate<boolean>('Boolean(document.querySelector(".dbt-workbench-dock, .dbt-drawer"))')
+      const dealOpenAfterEsc1 = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
+      // Escape #2 should close DealBriefDrawer
+      await session.pressKey('Escape')
+      await sleep(150)
+      session.recorder.incrementBareSleep(1)
+      const dealOpenAfterEsc2 = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
+      const activeIdAfterClose = await session.evaluate<string>('document.activeElement?.id ?? ""')
+      return {
+        oracle: {
+          ok: hit.ok && docOpened && !evOpenAfterEsc1 && dealOpenAfterEsc1 && !dealOpenAfterEsc2,
+          summary: `hitTest=${hit.ok}(z=${hit.targetZ}), docOpened=${docOpened}, afterEsc1=(ev:${evOpenAfterEsc1},deal:${dealOpenAfterEsc1}), afterEsc2=(deal:${dealOpenAfterEsc2}), focus=${activeIdAfterClose}`,
+        },
+      }
+    })
+    const combinedErrs = [filterFlipErr?.message, inlineAskErr?.message].filter(Boolean)
+    if (combinedErrs.length > 0) throw new Error(combinedErrs.join(' | '))
+    return
+  }
+
+  if (id === 'US-V8-03') {
+    await session.step('formal-sandbox-dirty-and-unsolvable', 'Test OPP-1101 sandbox -50 dirty input and 58yr warranty unsolvable', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.click('[data-testid="v8-toggle-sandbox-btn"]')
+      await session.waitForSelector('[data-testid="quote-sandbox"]')
+      await session.fillInput('[data-sandbox-field="personDays"]', '-50')
+      const dirtyInfo = await session.evaluate<{ readonly hasInvalid: boolean; readonly bridgeDisabled: boolean }>(`({
+        hasInvalid: Boolean(document.querySelector('.dbt-sandbox-banner.invalid, [aria-invalid="true"]')),
+        bridgeDisabled: Boolean(document.querySelector('[data-testid="session-bridge-btn"]')?.disabled),
+      })`)
+      await session.fillInput('[data-sandbox-field="personDays"]', '1200')
+      await session.fillInput('[data-sandbox-field="warrantyYears"]', '58')
+      const unsolvableReady = await session.waitForSelector('[data-testid="unsolvable-notice"]', 4000).catch(() => false)
+      const noticeText = await session.evaluate<string>('document.querySelector(\'[data-testid="unsolvable-notice"]\')?.textContent ?? ""')
+      const sandboxText = await session.evaluate<string>('document.querySelector(\'[data-testid="quote-sandbox"]\')?.textContent ?? ""')
+      const hasNan = /\bNaN\b|\bInfinity\b/.test(sandboxText)
+      const hasUnsolvable = unsolvableReady && /无有限报价解|No finite quote price/i.test(noticeText) && !hasNan
+      await session.fillInput('[data-sandbox-field="warrantyYears"]', '3')
+      return {
+        screenshotName: '01-formal-sandbox.png',
+        oracle: {
+          ok: dirtyInfo.hasInvalid && dirtyInfo.bridgeDisabled && hasUnsolvable,
+          summary: `dirtyInvalid=${dirtyInfo.hasInvalid}, bridgeDisabled=${dirtyInfo.bridgeDisabled}, unsolvableNotice=${unsolvableReady}, hasNan=${hasNan}, notice="${noticeText.slice(0, 60)}"`,
+        },
+      }
+    })
+
+    await session.step('rough-sandbox-and-flip-isolation', 'Open OPP-1102 rough sandbox directly via flip and verify no L0 pollution', async () => {
+      const snapBefore = await session.fetchSnapshot<SnapshotPayload>()
+      const beforeOpp2 = snapBefore.payload?.dealBoard?.deals.find((d) => d.id === 'OPP-1102')
+      await session.click('[data-testid="v8-drawer-next"]')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      const drawerTitle = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-drawer"] .dbt-v8-drawer-title\')?.textContent ?? ""')
+      const hasRoughBtn = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-toggle-sandbox-btn"]\'))')
+      if (hasRoughBtn) {
+        await session.click('[data-testid="v8-toggle-sandbox-btn"]')
+        await session.waitForSelector('[data-testid="quote-sandbox"]')
+      }
+      const sandboxText = await session.evaluate<string>('document.querySelector(\'[data-testid="quote-sandbox"]\')?.textContent ?? ""')
+      const snapAfter = await session.fetchSnapshot<SnapshotPayload>()
+      const afterOpp2 = snapAfter.payload?.dealBoard?.deals.find((d) => d.id === 'OPP-1102')
+      return {
+        screenshotName: '02-rough-sandbox.png',
+        oracle: {
+          ok: beforeOpp2?.quoteId === null && afterOpp2?.quoteId === null && afterOpp2?.quoteSummary === null,
+          summary: `flippedTo=${drawerTitle}, hasRoughBtn=${hasRoughBtn}, mentionsEstimate=${/估算|假设|estimate|assum/i.test(sandboxText)}, opp2QuoteIdAfter=${String(afterOpp2?.quoteId)}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-04') {
+    const sigBefore = await session.step('check-qualify-and-reload', 'Check OPP-1103 qualify boxes, reload, verify persistence', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      await session.click('[data-testid="v8-deal-card-OPP-1103"]')
+      await session.click('[data-testid="v8-toggle-qualify-btn"]')
+      await session.waitForSelector('[data-testid="v8-qualify-list"]')
+      await session.evaluate(`(() => {
+        const boxes = [...document.querySelectorAll('[data-testid="v8-qualify-list"] input[type="checkbox"]')];
+        if (boxes[0] && !boxes[0].checked) boxes[0].click();
+        if (boxes[1] && !boxes[1].checked) boxes[1].click();
+        return boxes.length;
+      })()`)
+      await session.click('[data-testid="v8-deal-drawer-close"]')
+      const dotsBefore = await session.evaluate<number>('document.querySelectorAll(\'[data-testid="v8-deal-card-OPP-1103"] .dbt-v8-qual-dot.is-done\').length')
+      await session.reload()
+      await session.waitForSelector('[data-testid="v8-deal-card-OPP-1103"]')
+      const dotsAfter = await session.evaluate<number>('document.querySelectorAll(\'[data-testid="v8-deal-card-OPP-1103"] .dbt-v8-qual-dot.is-done\').length')
+      return {
+        value: snap.payload?.ledgerSignature ?? '',
+        screenshotName: '01-qualify-persisted.png',
+        oracle: {
+          ok: dotsBefore === 2 && dotsAfter === 2,
+          summary: `dotsBeforeReload=${dotsBefore}, dotsAfterReload=${dotsAfter}`,
+        },
+      }
+    })
+
+    await session.step('ledger-signature-isolation', 'Mutate temp CSV to change ledgerSignature and confirm qualify reset', async () => {
+      const oppFile = join(dataDir, '销售', '商机表.csv')
+      const original = readFileSync(oppFile, 'utf8')
+      writeFileSync(oppFile, original.replace('海川新材智能工厂', '海川新材智能工厂-改'), 'utf8')
+      await session.reload()
+      await session.waitForSelector('[data-testid="v8-deal-card-OPP-1103"]')
+      const snapAfter = await session.fetchSnapshot<SnapshotPayload>()
+      const dotsAfterChange = await session.evaluate<number>('document.querySelectorAll(\'[data-testid="v8-deal-card-OPP-1103"] .dbt-v8-qual-dot.is-done\').length')
+      const sigChanged = snapAfter.payload?.ledgerSignature !== sigBefore
+      const oppAfter = snapAfter.payload?.dealBoard?.deals.find((d) => d.id === 'OPP-1103')
+      return {
+        screenshotName: '02-qualify-isolated.png',
+        oracle: {
+          ok: sigChanged && dotsAfterChange === 0 && oppAfter?.decisionMakerSeen === '未知',
+          summary: `sigChanged=${sigChanged}, dotsAfterLedgerChange=${dotsAfterChange}, backendDm=${String(oppAfter?.decisionMakerSeen)}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-05') {
+    await session.step('timeline-to-contract-and-l1-doc', 'Open HT-2026-047 via timeline, inspect collections table and L1 contract doc', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const db = snap.payload?.dealBoard
+      const body = await session.evaluate<string>('document.body?.innerText ?? ""')
+      const noDemoTag = !body.includes('演示数据') && !body.includes('Demo data')
+      await session.click('[data-testid="v8-cash-timeline-toggle"]')
+      await session.waitForSelector('[data-testid="v8-cash-timeline-panel"]')
+      const hasRecon = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="ar-recon-card"]\'))')
+      const clicked047 = await session.evaluate<boolean>(`(() => {
+        const btns = [...document.querySelectorAll('[data-testid="v8-cash-timeline-panel"] button')];
+        const hit = btns.find((b) => (b.textContent || '').includes('宁海') && (b.textContent || '').includes('超期'));
+        if (!hit) return false;
+        hit.click();
+        return true;
+      })()`)
+      if (!clicked047) throw new Error('Could not click HT-2026-047 overdue timeline button')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      await session.click('[data-testid="v8-toggle-collections-btn"]')
+      await session.waitForSelector('[data-testid="v8-collections-detail"]')
+      const payRows = await session.evaluate<number>('document.querySelectorAll(\'[data-testid="v8-collections-detail"] tbody tr\').length')
+      const deal047 = db?.deals.find((d) => d.id === 'HT-2026-047')
+      const l1Ev = deal047?.evidences.find((e) => e.kind === 'document' && e.file.includes('HT-2026-047'))
+      let evStatus = 0
+      if (l1Ev?.evidenceId) {
+        const evRes = await session.fetchEvidence(l1Ev.evidenceId)
+        evStatus = evRes.status
+      }
+      return {
+        screenshotName: '01-collections-ht047.png',
+        oracle: {
+          ok: noDemoTag && hasRecon && payRows === (deal047?.payments.length ?? -1) && (db?.l1ContractSourcesRead ?? 0) >= 1 && evStatus === 200,
+          summary: `noDemo=${noDemoTag}, hasRecon=${hasRecon}, payRows=${payRows}/${String(deal047?.payments.length)}, l1Read=${String(db?.l1ContractSourcesRead)}, l1EvId=${String(l1Ev?.evidenceId)}, evStatus=${evStatus}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-06') {
+    await session.step('studio-jump-drawer-cleanup-and-csrf', 'Jump from L1 drawer to Studio, check drawer state on return & CSRF 403', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      await session.click('[data-testid="v8-open-archetype-studio-btn"]')
+      await session.waitForSelector('[data-testid="deals-config-hub"]')
+      await session.screenshot('01-studio-after-jump.png')
+      // Return to front desk and check whether the old DealBriefDrawer remained mounted
+      await session.click('[data-testid="config-hub-return-btn"]')
+      await sleep(250)
+      session.recorder.incrementBareSleep(1)
+      const staleDrawerOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
+      // Verify owner-only POST without CSRF intent header returns 403 (negative control)
+      const clearAllow = session.allowExpectedHttpError((url, status) => url.includes('/deals-butler/archetype-override') && status === 403)
+      let csrfStatus = 0
+      try {
+        csrfStatus = await session.evaluate<number>(`(async () => {
+          const r = await fetch('/deals-butler/archetype-override', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ archetypeId: 'fixed-delivery', thresholds: { floorMarginBps: 1500 } }),
+          });
+          return r.status;
+        })()`)
+      } finally {
+        clearAllow()
+      }
+      return {
+        screenshotName: '02-after-return.png',
+        oracle: {
+          ok: !staleDrawerOpen && csrfStatus === 403,
+          summary: `staleDrawerAfterStudioReturn=${staleDrawerOpen}, csrfMissingIntentStatus=${csrfStatus}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-07') {
+    await session.step('day0-coldstart', 'Verify Day 0 zero-table cold start card & starters', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.waitForSelector('[data-testid="v8-day0-coldstart"]')
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const starterCount = await session.evaluate<number>('document.querySelectorAll(".dbt-v8-day0-starter").length')
+      return {
+        screenshotName: '01-day0-empty.png',
+        oracle: {
+          ok: snap.payload?.ok === false && snap.payload?.code === 'DATA_EMPTY' && starterCount === 3,
+          summary: `code=${String(snap.payload?.code)}, starters=${starterCount}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-08') {
+    await session.step('adversarial-accounting-invariants', 'Probe adversarial fixture for conservation, orphan/won-nocontract, and symlink decoy', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const db = snap.payload?.dealBoard
+      if (!snap.payload?.ok || !db) {
+        return { oracle: { ok: false, summary: `snapshot failed: ${JSON.stringify(snap.payload)}` } }
+      }
+      const c = db.cashSummary
+      const sumSplit = (c.quarterSignedCents ?? 0) + (c.priorActiveContractsCents ?? 0)
+      const contractConserved = c.activeContractTotalCents === sumSplit
+      const wonNoContract = db.deals.find((d) => d.id === 'OPP-WON-NOCONTRACT')
+      const dupIds = db.deals.map((d) => d.id).filter((x, i, arr) => arr.indexOf(x) !== i)
+      const hasSecretLeak = JSON.stringify(snap.payload).includes('TOP_SECRET_OUTSIDE_SYMLINK_DECOY')
+      const body = await session.evaluate<string>('document.body?.innerText ?? ""')
+      const hasNan = /\bNaN\b|\bInfinity\b/.test(body)
+      const overContract = db.deals.find((d) => d.id === 'HT-OVER-01')
+      const overPaidReported = db.unknowns.some((u) => u.reason.includes('超过应回款') || u.reason.includes('超付') || u.reason.includes('大于'))
+      const ok = contractConserved && dupIds.length === 0 && !hasSecretLeak && !hasNan
+        && (wonNoContract === undefined || wonNoContract.receivedCents !== null)
+      return {
+        screenshotName: '01-adversarial-board.png',
+        oracle: {
+          ok,
+          summary: `contractConserved=${contractConserved}(total=${c.activeContractTotalCents},q+prior=${sumSplit}), overRec=${overContract?.receivedCents}/amt=${overContract?.amountCents}, overPaidUnknown=${overPaidReported}, wonNoContractRec=${String(wonNoContract?.receivedCents)}, dupIds=[${dupIds.join(',')}], secretLeak=${hasSecretLeak}, nan=${hasNan}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-09') {
+    await session.step('offline-swr-and-open-drawer-delete', 'Test offline SWR retention and deleting open deal while drawer is visible', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      // Offline refresh must preserve existing board & drawer
+      await session.setOffline(true)
+      await session.click('.dbt-refresh')
+      await sleep(800)
+      session.recorder.incrementBareSleep(1)
+      const offlineState = await session.evaluate<{ readonly staleBanner: boolean; readonly hasBoard: boolean }>(`({
+        staleBanner: Boolean(document.querySelector('.dbt-stale')),
+        hasBoard: Boolean(document.querySelector('[data-testid="v8-deal-board"]')),
+      })`)
+      await session.setOffline(false)
+      // Delete OPP-1101 on disk while drawer is open and refresh
+      const oppFile = join(dataDir, '销售', '商机表.csv')
+      const lines = readFileSync(oppFile, 'utf8').split('\n').filter((line) => !line.startsWith('OPP-1101,'))
+      writeFileSync(oppFile, lines.join('\n'), 'utf8')
+      await session.click('.dbt-refresh')
+      await sleep(700)
+      session.recorder.incrementBareSleep(1)
+      const drawerAfterDelete = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
+      const snapAfter = await session.fetchSnapshot<SnapshotPayload>()
+      const opp1101Gone = !(snapAfter.payload?.dealBoard?.deals ?? []).some((d) => d.id === 'OPP-1101')
+      return {
+        screenshotName: '01-after-delete.png',
+        oracle: {
+          ok: offlineState.hasBoard && offlineState.staleBanner && opp1101Gone && !drawerAfterDelete,
+          summary: `offlineHasBoard=${offlineState.hasBoard}, offlineStale=${offlineState.staleBanner}, opp1101Gone=${opp1101Gone}, drawerAfterDelete=${drawerAfterDelete}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-10') {
+    await session.step('mobile-390-overflow-sweep', 'Sweep 390x844 viewport across L0, Kanban, Timeline, L1 drawer, Sandbox, Collections', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.setViewport(390, 844, true)
+      const l0 = await session.checkOverflow()
+      await session.click('[data-testid="v8-cash-timeline-toggle"]')
+      await session.waitForSelector('[data-testid="v8-cash-timeline-panel"]')
+      const tl = await session.checkOverflow()
+      await session.click('[data-testid="v8-view-kanban"]')
+      await session.waitForSelector('[data-testid="v8-kanban-grid"]')
+      const kb = await session.checkOverflow()
+      await session.click('[data-testid="v8-view-list"]')
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      const drawer = await session.checkOverflow()
+      await session.click('[data-testid="v8-toggle-sandbox-btn"]')
+      await session.waitForSelector('[data-testid="quote-sandbox"]')
+      const sandbox = await session.checkOverflow()
+      await session.screenshot('01-mobile-sandbox.png')
+      await session.click('[data-testid="v8-deal-drawer-close"]')
+      await session.click('[data-testid="v8-deal-card-HT-2026-047"]')
+      await session.click('[data-testid="v8-toggle-collections-btn"]')
+      await session.waitForSelector('[data-testid="v8-collections-detail"]')
+      const collections = await session.checkOverflow()
+      await session.screenshot('02-mobile-collections.png')
+      await session.setViewport(1440, 960, false)
+      const anyOverflow = l0.overflow || tl.overflow || kb.overflow || drawer.overflow || sandbox.overflow || collections.overflow
+      return {
+        oracle: {
+          ok: !anyOverflow,
+          summary: `l0=${l0.scrollWidth}/${l0.clientWidth}, tl=${tl.scrollWidth}/${tl.clientWidth}, kb=${kb.scrollWidth}/${kb.clientWidth}, drawer=${drawer.scrollWidth}/${drawer.clientWidth}, sandbox=${sandbox.scrollWidth}/${sandbox.clientWidth}, collections=${collections.scrollWidth}/${collections.clientWidth}`,
+        },
+      }
+    })
+
+    await session.step('drawer-modal-focus-trap', 'Verify Tab from last & Shift+Tab from first stay trapped inside aria-modal DealBriefDrawer', async () => {
+      await session.click('[data-testid="v8-deal-drawer-close"]').catch(() => {})
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      const focusBoundaries = await session.evaluate<{ readonly count: number; readonly initialInside: boolean }>(`(() => {
+        const d = document.querySelector('[data-testid="v8-deal-drawer"]');
+        if (!d) return { count: 0, initialInside: false };
+        const items = [...d.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')];
+        return { count: items.length, initialInside: Boolean(document.activeElement && d.contains(document.activeElement)) };
+      })()`)
+      // Focus LAST focusable element inside drawer and press Tab
+      await session.evaluate(`(() => {
+        const d = document.querySelector('[data-testid="v8-deal-drawer"]');
+        const items = [...d.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')];
+        items.at(-1)?.focus();
+      })()`)
+      await session.pressKey('Tab')
+      const afterLastTab = await session.evaluate<{ readonly inside: boolean; readonly tag: string }>(`(() => {
+        const d = document.querySelector('[data-testid="v8-deal-drawer"]');
+        const a = document.activeElement;
+        return { inside: Boolean(d && a && d.contains(a)), tag: a ? (a.tagName + '#' + a.id + '.' + (a.getAttribute('data-testid') || a.className || '')) : 'null' };
+      })()`)
+      // Focus FIRST focusable element inside drawer and press Shift+Tab
+      await session.evaluate(`(() => {
+        const d = document.querySelector('[data-testid="v8-deal-drawer"]');
+        const items = [...d.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')];
+        items[0]?.focus();
+      })()`)
+      await session.pressKey('Tab', { shift: true })
+      const afterFirstShiftTab = await session.evaluate<{ readonly inside: boolean; readonly tag: string }>(`(() => {
+        const d = document.querySelector('[data-testid="v8-deal-drawer"]');
+        const a = document.activeElement;
+        return { inside: Boolean(d && a && d.contains(a)), tag: a ? (a.tagName + '#' + a.id + '.' + (a.getAttribute('data-testid') || a.className || '')) : 'null' };
+      })()`)
+      return {
+        oracle: {
+          ok: focusBoundaries.initialInside && afterLastTab.inside && afterFirstShiftTab.inside,
+          summary: `initialInside=${focusBoundaries.initialInside}, focusables=${focusBoundaries.count}, tabAfterLast=(inside:${afterLastTab.inside}, target:${afterLastTab.tag.slice(0, 48)}), shiftTabBeforeFirst=(inside:${afterFirstShiftTab.inside}, target:${afterFirstShiftTab.tag.slice(0, 48)})`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-11') {
+    await session.step('en-l0-sweep', 'Verify native DSH EN locale on L0 home, timeline, and kanban', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.waitForSelector('[data-testid="v8-deal-board"]')
+      const lang = await session.evaluate<string>('document.documentElement.lang || ""')
+      const boardText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-board"]\')?.innerText ?? ""')
+      const isEn = /Negotiating|Scheduled to collect|Active \/ waiting on cash|Deals at a glance/i.test(boardText)
+      const cjkCount = (boardText.match(/[\u4e00-\u9fff]+/g) ?? []).length
+      const hardcodedDisambig = boardText.includes('新中标增补') || boardText.includes('签约）')
+      await session.click('[data-testid="v8-cash-timeline-toggle"]')
+      await session.waitForSelector('[data-testid="v8-cash-timeline-panel"]')
+      await session.click('[data-testid="v8-view-kanban"]')
+      await session.waitForSelector('[data-testid="v8-kanban-grid"]')
+      await session.click('[data-testid="v8-view-list"]')
+      return {
+        screenshotName: '01-en-l0.png',
+        oracle: {
+          ok: lang.toLowerCase().startsWith('en') && isEn && !hardcodedDisambig,
+          summary: `lang=${lang}, isEn=${isEn}, hardcodedDisambig=${hardcodedDisambig}, boardCjkTokens=${cjkCount}`,
+        },
+      }
+    })
+
+    await session.step('en-drawer-and-sandbox', 'Audit EN drawer, quick-ask chips, and sandbox copy for CJK leakage', async () => {
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      await session.click('[data-testid="v8-toggle-sandbox-btn"]')
+      await session.waitForSelector('[data-testid="quote-sandbox"]')
+      const drawerText = await session.evaluate<string>('document.querySelector(\'[data-testid="v8-deal-drawer"]\')?.innerText ?? ""')
+      const hasEnChrome = /Margin|Sandbox|Close|Evidence|Negotiation/i.test(drawerText)
+      const leakedLabels = ['未见决策人', '范围未锁', '已签约', '底牌'].filter((s) => drawerText.includes(s))
+      await session.screenshot('02-en-drawer.png')
+      await session.click('[data-testid="v8-deal-drawer-close"]')
+      return {
+        oracle: {
+          ok: hasEnChrome && leakedLabels.length === 0,
+          summary: `hasEnChrome=${hasEnChrome}, leakedLabels=[${leakedLabels.join(',')}]`,
+        },
+      }
+    })
+
+    await session.step('en-studio-and-configbay', 'Sweep ConfigHub tabs (Sources, Lineage, Rules, Advanced) in real EN locale', async () => {
+      await session.click('[data-testid="v8-open-studio-btn"]')
+      await session.waitForSelector('[data-testid="deals-config-hub"]')
+      await session.click('[data-testid="config-hub-tab-sources"]')
+      await sleep(150)
+      session.recorder.incrementBareSleep(1)
+      const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
+      await session.click('[data-testid="config-hub-tab-lineage"]')
+      await sleep(150)
+      session.recorder.incrementBareSleep(1)
+      await session.click('[data-testid="config-hub-tab-rules"]')
+      await session.waitForSelector('[data-testid="archetype-hub-view"]')
+      const studioText = await session.evaluate<string>('document.querySelector(\'[data-testid="archetype-hub-view"]\')?.innerText ?? ""')
+      await session.screenshot('03-en-studio.png')
+      await session.click('[data-testid="config-hub-tab-advanced"]')
+      await session.waitForSelector('[data-testid="deals-config-bay"]')
+      const bayText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-bay"]\')?.innerText ?? ""')
+      await session.screenshot('04-en-configbay.png')
+      const srcCjk = (srcText.match(/[\u4e00-\u9fff]+/g) ?? []).slice(0, 6)
+      const studioCjk = (studioText.match(/[\u4e00-\u9fff]+/g) ?? []).slice(0, 6)
+      const bayCjk = (bayText.match(/[\u4e00-\u9fff]+/g) ?? []).slice(0, 6)
+      return {
+        oracle: {
+          ok: studioText.length > 50 && bayText.length > 50,
+          summary: `srcCjkSample=[${srcCjk.join('|')}], studioCjkSample=[${studioCjk.join('|')}], bayCjkSample=[${bayCjk.join('|')}]`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-12') {
+    await session.step('studio-7-archetypes-and-moq', 'Open ConfigHub Rules, cycle all 7 archetypes, and check 05 MOQ sweep', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.click('[data-testid="v8-open-studio-btn"]')
+      await session.waitForSelector('[data-testid="archetype-hub-view"]')
+      const ids = ['fixed-delivery', 'trade-epc', 'recurring-saas', 'time-material', 'milestone-mfg', 'composite', 'general-fallback']
+      const seen: string[] = []
+      let moqVisible = false
+      for (const aid of ids) {
+        const clicked = await session.evaluate<boolean>(`(() => {
+          const el = document.querySelector('[data-testid="archetype-card-${aid}"]');
+          if (!el) return false;
+          el.click();
+          return true;
+        })()`)
+        if (clicked) {
+          await session.waitForSelector(`[data-testid="archetype-detail-panel"][data-archetype-id="${aid}"]`, 5000).catch(() => false)
+          seen.push(aid)
+          if (aid === 'milestone-mfg') {
+            moqVisible = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="studio-moq-sweep"]\'))')
+          }
+        }
+      }
+      return {
+        screenshotName: '01-studio-7-archetypes.png',
+        oracle: {
+          ok: seen.length === 7 && moqVisible,
+          summary: `visited=${seen.length}/7, moqSweepVisible=${moqVisible}`,
+        },
+      }
+    })
+
+    let sliderErr: Error | null = null
+    try {
+      await session.step('studio-slider-and-mobile-dark', 'Audit trade-epc slider max range, dark mode contrast, and 390px overflow', async () => {
+        await session.click('[data-testid="archetype-card-trade-epc"]')
+        await session.waitForSelector('[data-testid="studio-subtab-customize"]')
+        await session.click('[data-testid="studio-subtab-customize"]')
+        await session.waitForSelector('[data-testid="studio-customize-panel"]')
+        const sliderMeta = await session.evaluate<{ readonly max: string; readonly value: string; readonly step: string }>(`(() => {
+          const s = document.querySelector('[data-testid="studio-slider-trade-epc-peakCashCapCents"]');
+          return { max: s?.getAttribute('max') ?? '', value: s?.value ?? '', step: s?.getAttribute('step') ?? '' };
+        })()`)
+        await session.setColorScheme('dark')
+        const contrast = await session.auditContrast(['.dbt-arch-hub h2', '.dbt-arch-hub h3', '.dbt-hub-tab', '.dbt-studio-return-btn'])
+        const lowContrast = contrast.filter((c) => c.ratio < 4.5)
+        await session.screenshot('02-studio-dark.png')
+        await session.setColorScheme('light')
+        await session.setViewport(390, 844, true)
+        const mobileOverflow = await session.checkOverflow()
+        await session.screenshot('03-studio-mobile.png')
+        await session.setViewport(1440, 960, false)
+        const maxNum = Number(sliderMeta.max || '0')
+        const sliderSane = maxNum > 0 && maxNum < 10_000_000_000_000
+        return {
+          oracle: {
+            ok: sliderSane && !mobileOverflow.overflow && lowContrast.length === 0,
+            summary: `peakCashCapCentsSlider(max=${sliderMeta.max},val=${sliderMeta.value},step=${sliderMeta.step},sane=${sliderSane}), mobileOverflow=${mobileOverflow.scrollWidth}/${mobileOverflow.clientWidth}, darkLowContrast=${lowContrast.length}`,
+          },
+        }
+      })
+    } catch (error) {
+      sliderErr = error instanceof Error ? error : new Error(String(error))
+      await session.setColorScheme('light').catch(() => {})
+      await session.setViewport(1440, 960, false).catch(() => {})
+    }
+
+    await session.step('studio-save-default-over-rules-json', 'Save 01 floorMarginBps=1200 over 规则.json (1500) and verify reload persistence', async () => {
+      await session.click('[data-testid="archetype-card-fixed-delivery"]')
+      await session.waitForSelector('[data-testid="studio-subtab-customize"]')
+      await session.click('[data-testid="studio-subtab-customize"]')
+      await session.waitForSelector('[data-testid="arch-input-fixed-delivery-floorMarginBps"]')
+      await session.fillInput('[data-testid="arch-input-fixed-delivery-floorMarginBps"]', '1200')
+      await session.click('[data-testid="studio-save-btn"]')
+      await session.waitForSelector('[data-testid="studio-persist-banner"]', 8000).catch(() => false)
+      const bannerText = await session.evaluate<string>('document.querySelector(\'[data-testid="studio-persist-banner"]\')?.innerText ?? ""')
+      const snapAfter = await session.fetchSnapshot<SnapshotPayload>()
+      const fixedBp = snapAfter.payload?.archetypes?.blueprints?.find((b) => b.id === 'fixed-delivery')
+      const persistedFloor = fixedBp?.thresholds?.floorMarginBps ?? null
+      return {
+        screenshotName: '04-studio-rules-revert.png',
+        oracle: {
+          ok: persistedFloor === 1200,
+          summary: `saved=1200, snapshotFloorAfterReload=${String(persistedFloor)} (expect 1200, 规则.json=1500), banner="${bannerText.slice(0, 60)}"`,
+        },
+      }
+    })
+    if (sliderErr) throw sliderErr
+    return
+  }
+
+  if (id === 'US-V8-13') {
+    await session.step('seed-quote-and-audit-turns', 'Seed deals session with quote_turn + audit_turn via /e2e-seed', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const sig = snap.payload?.ledgerSignature ?? '0000000000000000'
+      const asOf = '2026-12-20'
+      // Open a fresh deals session from the UI or quick ask bar
+      const launched = await session.evaluate<boolean>(`(() => {
+        const btns = [...document.querySelectorAll('button')];
+        const b = btns.find((el) => /新.*会话|New.*session|发问/i.test(el.textContent || '') || el.getAttribute('data-deals-new-session-guard'));
+        if (!b) return false;
+        b.click();
+        return true;
+      })()`)
+      if (!launched) {
+        const inputOk = await session.evaluate<boolean>(`Boolean(document.querySelector('.dbt-v8-quickask input, .dbt-v8-quickask textarea'))`)
+        if (inputOk) {
+          await session.fillInput('.dbt-v8-quickask input, .dbt-v8-quickask textarea', '复核江北机场报价')
+          await session.click('.dbt-v8-quickask button[type="submit"], .dbt-v8-quickask .dbt-btn-primary')
+        }
+      }
+      await sleep(800)
+      session.recorder.incrementBareSleep(1)
+      const sessions = await session.evaluate<{ readonly id: string; readonly proj?: { readonly agentPreset?: string } }[]>(`(async () => {
+        const r = await fetch('/e2e-seed?mode=list', { cache: 'no-store' });
+        return r.ok ? await r.json() : [];
+      })()`)
+      const target = sessions.find((s) => s.proj?.agentPreset === 'deals') ?? sessions.at(-1)
+      if (!target) {
+        return { oracle: { ok: false, summary: `no session available to seed (sessions=${sessions.length})` } }
+      }
+      const qRes = await session.evaluate<{ readonly ok?: boolean }>(`(async () => {
+        const r = await fetch('/e2e-seed?mode=quote_turn&sessionId=' + encodeURIComponent(${JSON.stringify(target.id)}) + '&sig=' + encodeURIComponent(${JSON.stringify(sig)}) + '&asOf=${asOf}', { cache: 'no-store' });
+        return await r.json();
+      })()`)
+      const aRes = await session.evaluate<{ readonly ok?: boolean }>(`(async () => {
+        const r = await fetch('/e2e-seed?mode=audit_turn&sessionId=' + encodeURIComponent(${JSON.stringify(target.id)}) + '&sig=' + encodeURIComponent(${JSON.stringify(sig)}) + '&asOf=${asOf}', { cache: 'no-store' });
+        return await r.json();
+      })()`)
+      await sleep(600)
+      session.recorder.incrementBareSleep(1)
+      await session.screenshot('01-seeded-session.png')
+      return {
+        value: target.id,
+        oracle: {
+          ok: Boolean(qRes?.ok && aRes?.ok),
+          summary: `sessionId=${target.id}, quoteSeed=${String(qRes?.ok)}, auditSeed=${String(aRes?.ok)}`,
+        },
+      }
+    })
+
+    await session.step('smart-router-modal-escape-stack', 'Trigger SmartRouterModal over DealBriefDrawer and verify Escape layer order', async () => {
+      // Navigate back to Business butler home panel (sidebar label is 眼前生意 / Deals)
+      await session.evaluate(`(() => {
+        const nav = [...document.querySelectorAll('button, [role="button"], [role="tab"], a, li')]
+          .find((el) => {
+            const t = (el.textContent || '').trim();
+            return t === '眼前生意' || t === '眼前生意盘' || t === 'Deals' || t === 'Business butler';
+          });
+        nav?.click();
+      })()`)
+      await session.waitForSelector('[data-testid="v8-deal-board"]', 8000)
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      const triggered = await session.evaluate<boolean>(`(() => {
+        const wf = document.querySelector('[data-testid="v8-run-v7-workflow-btn"]');
+        if (wf) { wf.click(); return true; }
+        const btn = [...document.querySelectorAll('[data-testid="v8-deal-drawer"] button')].find((b) => /多角色|核查|在会话|Ask in session|workflow/i.test(b.textContent || ''));
+        if (btn) { btn.click(); return true; }
+        return false;
+      })()`)
+      const modalOpened = triggered && await session.waitForSelector('[data-testid="deals-smart-router-modal"]', 4000).catch(() => false)
+      await session.screenshot('02-smart-router-over-drawer.png')
+      if (!modalOpened) {
+        return { oracle: { ok: false, summary: `triggered=${triggered}, modalOpened=false` } }
+      }
+      await session.pressKey('Escape')
+      await sleep(200)
+      session.recorder.incrementBareSleep(1)
+      const modalStillOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="deals-smart-router-modal"]\'))')
+      const drawerStillOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
+      return {
+        oracle: {
+          ok: !modalStillOpen && drawerStillOpen,
+          summary: `afterEscape: modalStillOpen=${modalStillOpen} (expect false), drawerStillOpen=${drawerStillOpen} (expect true)`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-14') {
+    await session.step('xlsx-mapped-seam-parity', 'Verify mapped .xlsx opportunities appear in both health and dealBoard', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const healthCount = snap.payload?.health?.opportunities?.length ?? 0
+      const dealOpps = (snap.payload?.dealBoard?.deals ?? []).filter((d) => d.id.startsWith('OPP-'))
+      const conflictCount = snap.payload?.remoteCache?.conflicts?.length ?? 0
+      return {
+        screenshotName: '01-xlsx-mapped-home.png',
+        oracle: {
+          ok: snap.payload?.ok === true && healthCount === 3 && dealOpps.length === 3 && conflictCount >= 1,
+          summary: `healthOpps=${healthCount}, dealBoardOpps=${dealOpps.length} [${dealOpps.map((d) => d.id).join(',')}], conflicts=${conflictCount}`,
+        },
+      }
+    })
+
+    await session.step('confighub-jargon-secret-and-it-tabs', 'Audit Sources 21-term zero-jargon, Lineage unknowns, AI secret block, and IT 4 tabs', async () => {
+      await session.click('[data-testid="v8-open-studio-btn"]')
+      await session.waitForSelector('[data-testid="deals-config-hub"]')
+      await session.click('[data-testid="config-hub-tab-sources"]')
+      await sleep(150)
+      session.recorder.incrementBareSleep(1)
+      const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
+      const leakedJargon = BOSS_BANNED_JARGON.filter((w) => srcText.includes(w))
+      await session.click('[data-testid="config-hub-tab-lineage"]')
+      await sleep(150)
+      session.recorder.incrementBareSleep(1)
+      const lineageText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const dealBoardUnknownCount = snap.payload?.dealBoard?.unknowns?.length ?? 0
+      const lineageShowsDealBoardUnknown = dealBoardUnknownCount === 0 || lineageText.includes('商机行解析异常') || lineageText.includes('expectedClose') || lineageText.includes('预计签约日')
+      await session.click('[data-testid="config-hub-tab-advanced"]')
+      await session.waitForSelector('[data-testid="deals-config-bay"]')
+      await session.fillInput('[data-testid="ai-concierge-input"]', '帮我用 sk-live-secret-1234567890abcdef 连接 CRM')
+      await session.click('[data-testid="ai-concierge-send"]')
+      const secretBlocked = await session.waitForSelector('[data-testid="ai-secret-error"]', 3000).catch(() => false)
+      await session.screenshot('02-configbay-secret-block.png')
+      await session.click('[data-testid="bay-perspective-it"]')
+      await session.waitForSelector('[data-testid="bay-it-pane"]')
+      for (const tab of ['systems', 'mapping', 'conflicts', 'firewall']) {
+        await session.click(`[data-testid="bay-tab-${tab}"]`)
+        await sleep(80)
+        session.recorder.incrementBareSleep(1)
+      }
+      await session.screenshot('03-configbay-it-firewall.png')
+      return {
+        oracle: {
+          ok: leakedJargon.length === 0 && secretBlocked && lineageShowsDealBoardUnknown,
+          summary: `leakedJargon=[${leakedJargon.join(',')}], secretBlocked=${secretBlocked}, dealBoardUnknowns=${dealBoardUnknownCount}, lineageShowsDealBoardUnknown=${lineageShowsDealBoardUnknown}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-15') {
+    await session.step('day0-submit-and-host-boundaries', 'Test Day 0 quote submit (check WORKSPACE_MISMATCH + draft wipe) and Host negative-control HTTP codes', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.waitForSelector('[data-testid="v8-day0-coldstart"]')
+      const snapEmpty = await session.fetchSnapshot<SnapshotPayload>()
+      const hasWorkspaceBinding = Boolean(snapEmpty.payload?.workspaceBinding)
+      const draftSample = '客户报价 500 万，垫资 120 天，质保 2 年，请帮我核查风险'
+      await session.fillInput('.dbt-v8-day0-input', draftSample)
+      await session.click('.dbt-v8-day0-actions .dbt-btn-primary')
+      await sleep(500)
+      session.recorder.incrementBareSleep(1)
+      const afterSubmit = await session.evaluate<{ readonly alertText: string; readonly inputValue: string }>(`({
+        alertText: document.querySelector('[role="alert"]')?.innerText ?? '',
+        inputValue: document.querySelector('.dbt-v8-day0-input')?.value ?? '',
+      })`)
+      // Negative-control Host route HTTP boundary checks
+      const clearAllow = session.allowExpectedHttpError((url, status) =>
+        (url.includes('/deals-butler/snapshot') && status === 400)
+        || (url.includes('/deals-butler/archetype-override') && (status === 415 || status === 413)),
+      )
+      let hostCodes: Record<string, number> = {}
+      try {
+        hostCodes = await session.evaluate<Record<string, number>>(`(async () => {
+          const rAsOf = await fetch('/deals-butler/snapshot?asOf=not-a-date', { cache: 'no-store' });
+          const rQ = await fetch('/deals-butler/snapshot?quarter=BAD', { cache: 'no-store' });
+          const r415 = await fetch('/deals-butler/archetype-override', {
+            method: 'POST',
+            headers: { 'content-type': 'text/plain', 'x-deals-butler-intent': 'save-archetype-override' },
+            body: 'hello',
+          });
+          const r413 = await fetch('/deals-butler/archetype-override', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-deals-butler-intent': 'save-archetype-override' },
+            body: JSON.stringify({ archetypeId: 'fixed-delivery', pad: 'x'.repeat(70000) }),
+          });
+          return { badAsOf: rAsOf.status, badQuarter: rQ.status, badContentType: r415.status, oversizedBody: r413.status };
+        })()`)
+      } finally {
+        clearAllow()
+      }
+      const hostOk = hostCodes.badAsOf === 400 && hostCodes.badQuarter === 400 && hostCodes.badContentType === 415 && hostCodes.oversizedBody === 413
+      const day0Worked = hasWorkspaceBinding && !/工作区|mismatch|不匹配/i.test(afterSubmit.alertText)
+      return {
+        screenshotName: '01-day0-after-submit.png',
+        oracle: {
+          ok: day0Worked && hostOk,
+          summary: `hasWorkspaceBinding=${hasWorkspaceBinding}, alert="${afterSubmit.alertText.slice(0, 50)}", draftRemainingLen=${afterSubmit.inputValue.length}, hostCodes=${JSON.stringify(hostCodes)}`,
+        },
+      }
+    })
+    return
+  }
+
+  if (id === 'US-V8-16') {
+    await session.step('scale-stress-120-deals', 'Load 120-deal scale fixture, sweep views at 1440px and 390px, verify conservation & zero NaN', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.waitForSelector('[data-testid="v8-deal-board"]')
+      const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const db = snap.payload?.dealBoard
+      const body = await session.evaluate<string>('document.body?.innerText ?? ""')
+      const hasNan = /\bNaN\b|\bInfinity\b/.test(body)
+      await session.click('[data-testid="v8-cash-timeline-toggle"]')
+      await session.waitForSelector('[data-testid="v8-cash-timeline-panel"]')
+      const desktopOv = await session.checkOverflow()
+      await session.screenshot('01-scale-desktop.png')
+      await session.click('[data-testid="v8-view-kanban"]')
+      await session.waitForSelector('[data-testid="v8-kanban-grid"]')
+      await session.click('[data-testid="v8-view-list"]')
+      await session.fillInput('[data-testid="v8-search-input"]', 'OPP-S042')
+      await sleep(100)
+      session.recorder.incrementBareSleep(1)
+      const filteredCards = await session.evaluate<number>('document.querySelectorAll(\'[data-open-deal]\').length')
+      await session.fillInput('[data-testid="v8-search-input"]', '')
+      await session.setViewport(390, 844, true)
+      const mobileOv = await session.checkOverflow()
+      await session.screenshot('02-scale-mobile.png')
+      await session.setViewport(1440, 960, false)
+      const totalDeals = db?.deals.length ?? 0
+      const ok = totalDeals >= 100 && !hasNan && !desktopOv.overflow && !mobileOv.overflow && filteredCards === 1
+      return {
+        oracle: {
+          ok,
+          summary: `totalDeals=${totalDeals}, hasNan=${hasNan}, filteredOPP-S042=${filteredCards}, desktopOv=${desktopOv.scrollWidth}/${desktopOv.clientWidth}, mobileOv=${mobileOv.scrollWidth}/${mobileOv.clientWidth}`,
+        },
+      }
+    })
+    return
+  }
+}
+
+async function runSingleScenario(options: {
+  readonly charter: StoryCharter
+  readonly profile: ReusableProfile
+  readonly outBase: string
+  readonly inspector: boolean
+  readonly localeOverride?: 'zh' | 'en'
+  readonly replayDataDir?: string
+  readonly liveUrl?: string
+}): Promise<{ readonly ok: boolean; readonly runDir: string; readonly summary: string }> {
+  const runId = makeRunId(options.charter.id)
+  const runDir = join(options.outBase, runId)
+  mkdirSync(runDir, { recursive: true })
+  const tempRoot = mkdtempSync(join(tmpdir(), `deals-e2e-data-${options.charter.id}-`))
+  const tempDataDir = join(tempRoot, 'data')
+  const locale = options.localeOverride ?? options.charter.locale ?? 'zh'
+
+  const fixture = options.replayDataDir
+    ? {
+      fixtureId: options.charter.fixtureId,
+      dataDir: restoreFixtureFromBundle(options.replayDataDir, tempDataDir),
+      demo: options.charter.fixtureId === 'v8-demo'
+        || options.charter.fixtureId === 'v8-shared-profile'
+        || options.charter.fixtureId === 'v8-seeded-session'
+        || options.charter.fixtureId === 'v8-studio-rules-override',
+      shellMode: (options.charter.fixtureId === 'v8-shared-profile' ? 'shared' : 'standalone') as 'standalone' | 'shared',
+    }
+    : materializeFixture(options.charter.fixtureId, tempDataDir)
+
+  const recorder = new E2eRecorder({
+    runDir,
+    runId,
+    scenarioId: options.charter.id,
+    fixtureId: fixture.fixtureId,
+    viewport: { width: 1440, height: 960 },
+    theme: 'light',
+    locale,
+    inspectorEnabled: options.inspector,
+    demo: fixture.demo,
+  })
+  freezeFixtureToBundle(fixture.dataDir, recorder.fixtureDir)
+
+  let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
+  let session: E2eSession | undefined
+  let runError: string | undefined
+  try {
+    const targetUrl = options.liveUrl ?? (await (async () => {
+      server = await startScenarioServer({
+        profile: options.profile,
+        dataDir: fixture.dataDir,
+        demo: fixture.demo,
+        shellMode: fixture.shellMode,
+        inspector: options.inspector,
+        locale,
+      })
+      return server.url
+    })())
+
+    session = await openE2eSession({
+      url: targetUrl,
+      recorder,
+      home: options.profile.home,
+      profile: options.profile.profile,
+      locale,
+    })
+
+    await runScenarioBody({
+      session,
+      charter: options.charter,
+      dataDir: fixture.dataDir,
+      demo: fixture.demo,
+      shellMode: fixture.shellMode,
+      serverUrl: targetUrl,
+    })
+
+    if (server) {
+      const insp = await server.inspect()
+      recorder.writeInspectorSummary(insp as unknown as Record<string, unknown>)
+    }
+  } catch (error) {
+    runError = error instanceof Error ? error.message : String(error)
+    if (server) {
+      try {
+        const insp = await server.inspect()
+        recorder.writeInspectorSummary(insp as unknown as Record<string, unknown>)
+      } catch { /* ignore */ }
+    }
+  } finally {
+    if (server) {
+      try {
+        recorder.writeServerLog(server.getLog())
+      } catch { /* ignore */ }
+    }
+    const runtimeIssues = session?.runtimeGuard.list().length ?? 0
+    if (session) await session.close()
+    if (server) await server.stop()
+    try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch { /* ignore */ }
+
+    const receipt = recorder.finalize({
+      status: runError === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
+      runtimeIssues,
+      noClaim: options.charter.no_claim,
+      error: runError,
+    })
+    const receiptErrors = validateE2eReceipt(receipt)
+    const ok = runError === undefined && receiptErrors.length === 0
+    const summary = ok
+      ? `PASS (${receipt.steps} steps, ${receipt.requests_observed} reqs, ${receipt.duration_ms}ms)`
+      : `FAIL (${runError ?? receiptErrors.join('; ')})`
+    return { ok, runDir, summary }
+  }
+}
+
+async function runPartialTableMatrix(profile: ReusableProfile, outBase: string): Promise<{ readonly ok: boolean; readonly summary: string }> {
+  const results: string[] = []
+  let allOk = true
+  for (const fixtureId of ['v8-contracts-only', 'v8-quotes-only', 'v8-opps-only'] as const) {
+    const tempRoot = mkdtempSync(join(tmpdir(), `deals-e2e-${fixtureId}-`))
+    const dataDir = join(tempRoot, 'data')
+    materializeFixture(fixtureId, dataDir)
+    const runId = makeRunId(`US-V8-07-${fixtureId}`)
+    const runDir = join(outBase, runId)
+    const recorder = new E2eRecorder({
+      runDir,
+      runId,
+      scenarioId: `US-V8-07-${fixtureId}`,
+      fixtureId,
+      viewport: { width: 1440, height: 960 },
+      theme: 'light',
+      locale: 'zh',
+      inspectorEnabled: false,
+      demo: false,
+    })
+    freezeFixtureToBundle(dataDir, recorder.fixtureDir)
+    let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
+    let session: E2eSession | undefined
+    let errText: string | undefined
+    try {
+      server = await startScenarioServer({ profile, dataDir, demo: false, shellMode: 'standalone', inspector: false })
+      session = await openE2eSession({ url: server.url, recorder, home: profile.home, profile: profile.profile })
+      await session.step('partial-load', `Load partial fixture ${fixtureId}`, async () => {
+        await session!.navigate(session!.url)
+        await session!.waitForReady()
+        const snap = await session!.fetchSnapshot<SnapshotPayload>()
+        const body = await session!.evaluate<string>('document.body?.innerText ?? ""')
+        const ok = snap.status === 200 && snap.payload?.ok === true && !/\bNaN\b/.test(body)
+        return {
+          screenshotName: `01-${fixtureId}.png`,
+          oracle: {
+            ok,
+            summary: `ok=${String(snap.payload?.ok)}, code=${String(snap.payload?.code)}, deals=${snap.payload?.dealBoard?.deals.length ?? 0}, avail=${JSON.stringify(snap.payload?.dealBoard?.tableAvailability ?? {})}`,
+          },
+        }
+      })
+    } catch (error) {
+      errText = error instanceof Error ? error.message : String(error)
+      allOk = false
+    } finally {
+      if (server) recorder.writeServerLog(server.getLog())
+      const runtimeIssues = session?.runtimeGuard.list().length ?? 0
+      if (session) await session.close()
+      if (server) await server.stop()
+      try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+      recorder.finalize({
+        status: errText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
+        runtimeIssues,
+        noClaim: ['arbitrary-mixed-excel-decomposition'],
+        error: errText,
+      })
+    }
+    results.push(`${fixtureId}:${errText ? `FAIL(${errText})` : 'PASS'}`)
+  }
+  return { ok: allOk, summary: results.join(', ') }
+}
+
+async function runSharedProfileCheck(outBase: string): Promise<{ readonly ok: boolean; readonly summary: string }> {
+  const sharedProfile = createSharedWebProfile()
+  const tempRoot = mkdtempSync(join(tmpdir(), 'deals-e2e-shared-data-'))
+  const dataDir = join(tempRoot, 'data')
+  materializeFixture('v8-shared-profile', dataDir)
+  const runId = makeRunId('US-V8-06-shared')
+  const runDir = join(outBase, runId)
+  const recorder = new E2eRecorder({
+    runDir,
+    runId,
+    scenarioId: 'US-V8-06-shared',
+    fixtureId: 'v8-shared-profile',
+    viewport: { width: 1440, height: 960 },
+    theme: 'light',
+    locale: 'zh',
+    inspectorEnabled: false,
+    demo: true,
+  })
+  freezeFixtureToBundle(dataDir, recorder.fixtureDir)
+  let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
+  let session: E2eSession | undefined
+  let errText: string | undefined
+  try {
+    server = await startScenarioServer({ profile: sharedProfile, dataDir, demo: true, shellMode: 'shared', inspector: false })
+    session = await openE2eSession({ url: server.url, recorder, home: sharedProfile.home, profile: sharedProfile.profile })
+    await session.step('shared-shell-mode', 'Verify shared web profile reports shellMode=shared', async () => {
+      await session!.navigate(session!.url)
+      await session!.waitForReady()
+      const snap = await session!.fetchSnapshot<SnapshotPayload>()
+      const mode = snap.payload?.shellMode
+      return {
+        screenshotName: '01-shared-profile.png',
+        oracle: { ok: mode === 'shared', summary: `shellMode=${String(mode)}` },
+      }
+    })
+  } catch (error) {
+    errText = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (server) recorder.writeServerLog(server.getLog())
+    const runtimeIssues = session?.runtimeGuard.list().length ?? 0
+    if (session) await session.close()
+    if (server) await server.stop()
+    sharedProfile.cleanup()
+    try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+    recorder.finalize({
+      status: errText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
+      runtimeIssues,
+      noClaim: ['real-remote-llm-turns'],
+      error: errText,
+    })
+  }
+  return { ok: errText === undefined, summary: errText ? `FAIL(${errText})` : 'PASS (shellMode=shared)' }
+}
+
+async function runSharedStudioCheck(outBase: string): Promise<{ readonly ok: boolean; readonly summary: string }> {
+  const sharedProfile = createSharedWebProfile()
+  const tempRoot = mkdtempSync(join(tmpdir(), 'deals-e2e-shared-studio-'))
+  const dataDir = join(tempRoot, 'data')
+  materializeFixture('v8-shared-profile', dataDir)
+  const runId = makeRunId('US-V8-12-shared')
+  const runDir = join(outBase, runId)
+  const recorder = new E2eRecorder({
+    runDir,
+    runId,
+    scenarioId: 'US-V8-12-shared',
+    fixtureId: 'v8-shared-profile',
+    viewport: { width: 1440, height: 960 },
+    theme: 'light',
+    locale: 'zh',
+    inspectorEnabled: false,
+    demo: true,
+  })
+  freezeFixtureToBundle(dataDir, recorder.fixtureDir)
+  let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
+  let session: E2eSession | undefined
+  let errText: string | undefined
+  try {
+    server = await startScenarioServer({ profile: sharedProfile, dataDir, demo: true, shellMode: 'shared', inspector: false })
+    session = await openE2eSession({ url: server.url, recorder, home: sharedProfile.home, profile: sharedProfile.profile })
+    await session.step('shared-studio-landing', 'Verify shared profile open-studio button lands on rules/archetype tab', async () => {
+      await session!.navigate(session!.url)
+      await session!.waitForReady()
+      await session!.click('[data-testid="v8-open-studio-btn"]')
+      await sleep(300)
+      session!.recorder.incrementBareSleep(1)
+      const hasArchHub = await session!.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="archetype-hub-view"]\'))')
+      const hasLineage = await session!.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="lineage-card-view"]\'))')
+      return {
+        screenshotName: '01-shared-studio-landing.png',
+        oracle: {
+          ok: hasArchHub && !hasLineage,
+          summary: `hasArchHub=${hasArchHub}, landedOnLineage=${hasLineage}`,
+        },
+      }
+    })
+  } catch (error) {
+    errText = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (server) recorder.writeServerLog(server.getLog())
+    const runtimeIssues = session?.runtimeGuard.list().length ?? 0
+    if (session) await session.close()
+    if (server) await server.stop()
+    sharedProfile.cleanup()
+    try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+    recorder.finalize({
+      status: errText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
+      runtimeIssues,
+      noClaim: ['real-remote-llm-turns'],
+      error: errText,
+    })
+  }
+  return { ok: errText === undefined, summary: errText ? `FAIL(${errText})` : 'PASS (shared studio landed on rules)' }
+}
+
+async function runEnEmptyCheck(profile: ReusableProfile, outBase: string): Promise<{ readonly ok: boolean; readonly summary: string }> {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'deals-e2e-en-empty-'))
+  const dataDir = join(tempRoot, 'data')
+  materializeFixture('v8-empty', dataDir)
+  const runId = makeRunId('US-V8-11-en-empty')
+  const runDir = join(outBase, runId)
+  const recorder = new E2eRecorder({
+    runDir,
+    runId,
+    scenarioId: 'US-V8-11-en-empty',
+    fixtureId: 'v8-empty',
+    viewport: { width: 1440, height: 960 },
+    theme: 'light',
+    locale: 'en',
+    inspectorEnabled: false,
+    demo: false,
+  })
+  freezeFixtureToBundle(dataDir, recorder.fixtureDir)
+  let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
+  let session: E2eSession | undefined
+  let errText: string | undefined
+  try {
+    server = await startScenarioServer({ profile, dataDir, demo: false, shellMode: 'standalone', inspector: false, locale: 'en' })
+    session = await openE2eSession({ url: server.url, recorder, home: profile.home, profile: profile.profile, locale: 'en' })
+    await session.step('en-empty-day0', 'Check Day0ColdStart in real EN locale for Chinese leakage', async () => {
+      await session!.navigate(session!.url)
+      await session!.waitForReady()
+      await session!.waitForSelector('[data-testid="v8-day0-coldstart"]')
+      const msgText = await session!.evaluate<string>('document.querySelector(\'.dbt-v8-day0-msg\')?.innerText ?? ""')
+      const hasCjk = /[\u4e00-\u9fff]/.test(msgText)
+      return {
+        screenshotName: '01-en-day0-empty.png',
+        oracle: {
+          ok: !hasCjk,
+          summary: `day0MsgHasCjk=${hasCjk}, msg="${msgText.slice(0, 80)}"`,
+        },
+      }
+    })
+  } catch (error) {
+    errText = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (server) recorder.writeServerLog(server.getLog())
+    const runtimeIssues = session?.runtimeGuard.list().length ?? 0
+    if (session) await session.close()
+    if (server) await server.stop()
+    try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+    recorder.finalize({
+      status: errText === undefined && runtimeIssues === 0 ? 'passed' : 'failed',
+      runtimeIssues,
+      noClaim: ['real-remote-llm-turns'],
+      error: errText,
+    })
+  }
+  return { ok: errText === undefined, summary: errText ? `FAIL(${errText})` : 'PASS (en day0 zero CJK)' }
+}
+
+async function main(): Promise<void> {
+  const parsed = parseArgs({
+    args: process.argv.slice(2),
+    options: {
+      'check-charters': { type: 'boolean' },
+      list: { type: 'boolean' },
+      scenario: { type: 'string' },
+      replay: { type: 'string' },
+      locale: { type: 'string' },
+      inspector: { type: 'boolean' },
+      out: { type: 'string' },
+      url: { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+    },
+    allowPositionals: false,
+  })
+
+  if (parsed.values.help) {
+    console.log('Usage: node probes/e2e/runner.ts [--check-charters | --list | --scenario <id|all> | --replay <run-dir>] [--locale zh|en] [--inspector] [--out <dir>] [--url <url>]')
+    return
+  }
+
+  const localeOverride = parsed.values.locale === 'en' || parsed.values.locale === 'zh'
+    ? parsed.values.locale
+    : undefined
+  if (parsed.values.locale && !localeOverride) {
+    throw new Error(`Invalid --locale: ${parsed.values.locale} (expected zh or en)`)
+  }
+
+  if (parsed.values['check-charters']) {
+    const errors = validateStoryCharters(STORY_CHARTERS)
+    if (errors.length > 0) {
+      for (const err of errors) console.error(`✗ ${err}`)
+      process.exitCode = 1
+      return
+    }
+    console.log(`e2e:charters ok — ${STORY_CHARTERS.length} charters passed Gate 01`)
+    return
+  }
+
+  if (parsed.values.list) {
+    for (const c of STORY_CHARTERS) {
+      console.log(`${c.id}  [${c.fixtureId}]${c.locale ? `  (${c.locale})` : ''}  ${c.title}`)
+    }
+    return
+  }
+
+  const outBase = resolve(parsed.values.out ?? join(REPO_ROOT, 'runtime', 'e2e-runs'))
+  mkdirSync(outBase, { recursive: true })
+
+  if (parsed.values.replay) {
+    const replayDir = resolve(parsed.values.replay)
+    const manifestPath = join(replayDir, 'manifest.json')
+    if (!existsSync(manifestPath)) throw new Error(`Missing manifest.json in replay dir: ${replayDir}`)
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as RunManifest
+    const charter = getCharterById(manifest.scenarioId)
+    if (!charter) throw new Error(`Unknown charter id in manifest: ${manifest.scenarioId}`)
+    const profile = charter.id === 'US-V8-13' ? createSeededProfile('deals-e2e-replay-seeded-') : createReusableProfile('deals-e2e-replay-')
+    try {
+      const res = await runScenarioWithReplay({
+        charter,
+        profile,
+        outBase,
+        inspector: Boolean(parsed.values.inspector),
+        localeOverride: localeOverride ?? (manifest.locale === 'en' ? 'en' : 'zh'),
+        replayDataDir: manifest.fixtureDir,
+      })
+      console.log(`${res.ok ? '✓' : '✗'} REPLAY ${charter.id}: ${res.summary}\n  bundle: ${res.runDir}`)
+      if (!res.ok) process.exitCode = 1
+    } finally {
+      profile.cleanup()
+    }
+    return
+  }
+
+  const target = parsed.values.scenario ?? 'all'
+  const selected = target === 'all'
+    ? STORY_CHARTERS
+    : (() => {
+      const found = getCharterById(target)
+      if (!found) throw new Error(`Unknown scenario: ${target} (use --list)`)
+      return [found]
+    })()
+
+  const profile = createReusableProfile()
+  let seededProfile: ReusableProfile | null = null
+  let failures = 0
+  try {
+    for (const charter of selected) {
+      let runProfile = profile
+      if (charter.id === 'US-V8-13' && !parsed.values.url) {
+        if (!seededProfile) seededProfile = createSeededProfile()
+        runProfile = seededProfile
+      }
+      const res = await runSingleScenario({
+        charter,
+        profile: runProfile,
+        outBase,
+        inspector: Boolean(parsed.values.inspector),
+        localeOverride,
+        liveUrl: parsed.values.url,
+      })
+      console.log(`${res.ok ? '✓' : '✗'} ${charter.id}: ${res.summary}  [${res.runDir}]`)
+      if (!res.ok) failures += 1
+      if (charter.id === 'US-V8-07' && !parsed.values.url) {
+        const matrix = await runPartialTableMatrix(profile, outBase)
+        console.log(`${matrix.ok ? '✓' : '✗'} US-V8-07-matrix: ${matrix.summary}`)
+        if (!matrix.ok) failures += 1
+      }
+      if (charter.id === 'US-V8-06' && !parsed.values.url) {
+        const shared = await runSharedProfileCheck(outBase)
+        console.log(`${shared.ok ? '✓' : '✗'} US-V8-06-shared: ${shared.summary}`)
+        if (!shared.ok) failures += 1
+      }
+      if (charter.id === 'US-V8-11' && !parsed.values.url) {
+        const enEmpty = await runEnEmptyCheck(profile, outBase)
+        console.log(`${enEmpty.ok ? '✓' : '✗'} US-V8-11-en-empty: ${enEmpty.summary}`)
+        if (!enEmpty.ok) failures += 1
+      }
+      if (charter.id === 'US-V8-12' && !parsed.values.url) {
+        const sharedStudio = await runSharedStudioCheck(outBase)
+        console.log(`${sharedStudio.ok ? '✓' : '✗'} US-V8-12-shared: ${sharedStudio.summary}`)
+        if (!sharedStudio.ok) failures += 1
+      }
+    }
+  } finally {
+    seededProfile?.cleanup()
+    profile.cleanup()
+  }
+
+  if (failures > 0) {
+    console.error(`e2e:run finished with ${failures} failing scenario(s). Artifacts saved under ${outBase}`)
+    process.exitCode = 1
+  } else {
+    console.log(`e2e:run ok — ${selected.length} scenario(s) passed. Artifacts saved under ${outBase}`)
+  }
+}
+
+async function runScenarioWithReplay(opts: {
+  readonly charter: StoryCharter
+  readonly profile: ReusableProfile
+  readonly outBase: string
+  readonly inspector: boolean
+  readonly localeOverride?: 'zh' | 'en'
+  readonly replayDataDir: string
+}) {
+  return await runSingleScenario(opts)
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exitCode = 1
+})

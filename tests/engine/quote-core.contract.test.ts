@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { computeQuote, computeQuoteCosts, runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
 import { roundedDiv } from '../../packages/dsh-deals-butler/src/engine/money.ts'
 import { DEFAULT_RULES as NODE_DEFAULT_RULES, mergeRules as nodeMergeRules } from '../../packages/dsh-deals-butler/src/engine/rules.ts'
-import { moduleSpecifiers } from '../../checks/module-specifiers.ts'
+import { moduleSpecifiers } from '../../checks/lib/module-specifiers.ts'
 import {
   SANDBOX_INPUT_BOUNDS,
   INPUT_BOUNDS,

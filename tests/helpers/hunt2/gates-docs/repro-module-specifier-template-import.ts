@@ -18,7 +18,7 @@
  * Exit 1 while the scanner misses the template-literal specifier; 0 after fix.
  */
 import assert from 'node:assert/strict'
-import { moduleSpecifiers } from '../../../../checks/module-specifiers.ts'
+import { moduleSpecifiers } from '../../../../checks/lib/module-specifiers.ts'
 
 const templateLiteral = 'export async function leak() { return import(`left-pad`) }\n'
 const specs = moduleSpecifiers(templateLiteral)

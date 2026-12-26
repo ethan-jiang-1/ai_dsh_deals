@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { moduleSpecifiers } from '../../checks/module-specifiers.ts'
+import { moduleSpecifiers } from '../../checks/lib/module-specifiers.ts'
 
 test('module specifier scan catches static, side-effect, dynamic import, and require forms', () => {
   const source = [

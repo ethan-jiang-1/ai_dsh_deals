@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { classifyLinkAccessPage, isLoadedLandingPage, parseLinkAccessProbeOptions } from '../../probes/link-access-diagnostics.ts'
+import { classifyLinkAccessPage, isLoadedLandingPage, parseLinkAccessProbeOptions } from '../../probes/shared/link-access-diagnostics.ts'
 
 test('link-access probe options take a live URL plus optional screenshot, Firefox path and keep flags', () => {
   const options = parseLinkAccessProbeOptions([

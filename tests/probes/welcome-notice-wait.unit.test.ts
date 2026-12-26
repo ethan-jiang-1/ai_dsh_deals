@@ -8,10 +8,10 @@ import {
   dismissWelcomeNotice,
   WELCOME_NOTICE_PROBE_EXPRESSION,
   welcomeNoticeAcknowledged,
-} from '../../probes/page-welcome.ts'
+} from '../../probes/shared/page-welcome.ts'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const PROBES = ['probes/page-smoke.ts', 'probes/page-inspect.ts', 'probes/v2-page-e2e.ts', 'probes/ledger-quick-refresh.ts']
+const PROBES = ['probes/browser/page-smoke.ts', 'probes/browser/page-inspect.ts', 'probes/browser/v2-page-e2e.ts', 'probes/browser/ledger-quick-refresh.ts']
 const noPause = async () => {}
 
 test('welcomeNoticeAcknowledged reads the durable welcomeNoticeVersion from the profile patch', () => {
