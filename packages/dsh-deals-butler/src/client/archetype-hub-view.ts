@@ -184,6 +184,43 @@ function toEvalBlueprintRecord(
   }
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+function isValidIsoDate(value: string): boolean {
+  if (!ISO_DATE_RE.test(value)) return false
+  const [y, m, d] = value.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+}
+
+function appendOptionalAsOf(path: string, asOf: string | undefined): string {
+  const trimmed = typeof asOf === 'string' ? asOf.trim() : ''
+  if (!isValidIsoDate(trimmed)) return path
+  return `${path}?asOf=${encodeURIComponent(trimmed)}`
+}
+
+export function sliderBoundsForThreshold(
+  _key: string,
+  range: ThresholdRange,
+  curVal: number,
+): { readonly min: number; readonly max: number; readonly step: number } {
+  const safeCur = Number.isFinite(curVal) ? curVal : range.min
+  if (range.unit === 'cents' && range.max > 5_000_000_000) {
+    const sliderMax = Math.min(range.max, Math.max(5_000_000_000, safeCur))
+    return { min: range.min, max: sliderMax, step: 10_000_000 }
+  }
+  if (range.unit === 'days' && range.max > 730) {
+    const sliderMax = Math.min(range.max, Math.max(365, safeCur))
+    return { min: range.min, max: sliderMax, step: 1 }
+  }
+  if (range.unit === 'years' && range.max > 10) {
+    const sliderMax = Math.min(range.max, Math.max(10, safeCur))
+    return { min: range.min, max: sliderMax, step: 1 }
+  }
+  const step = range.unit === 'cents' ? 100_000 : range.unit === 'bps' ? 50 : 1
+  return { min: range.min, max: range.max, step }
+}
+
 export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
   const { h, Badge, Icon } = ui
   const { useState } = React
@@ -194,6 +231,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
   return function ArchetypeHubView(props: {
     readonly t: TranslateFn
     readonly projection: ArchetypeProjection
+    readonly asOf?: string
     readonly selectedArchetypeId?: string | null
     readonly onSelectArchetype?: (id: string) => void
     readonly onReturnToFrontDesk?: () => void
@@ -203,6 +241,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     const {
       t,
       projection,
+      asOf,
       selectedArchetypeId,
       onSelectArchetype,
       onReturnToFrontDesk,
@@ -527,7 +566,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
         payload.workflows = { workflowOverrides: { [primaryV2Wf.id]: wfOverrideSaveEntry } }
       }
       try {
-        const res = await fetch('/deals-butler/archetype-override', {
+        const res = await fetch(appendOptionalAsOf('/deals-butler/archetype-override', asOf), {
           method: 'POST',
           credentials: 'same-origin',
           headers: {
@@ -561,7 +600,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       const reqSeq = ++requestSeqRef.current
       setPersistState({ busy: true, kind: 'idle', message: '' })
       try {
-        const res = await fetch('/deals-butler/archetype-override/reset', {
+        const res = await fetch(appendOptionalAsOf('/deals-butler/archetype-override/reset', asOf), {
           method: 'POST',
           credentials: 'same-origin',
           headers: {
@@ -891,7 +930,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             Object.entries(limits).map(([key, range]) => {
               const curVal = effectiveThresholds[key] ?? selected.defaultThresholds[key] ?? range.min
               const isChanged = curVal !== (selected.thresholds[key] ?? selected.defaultThresholds[key])
-              const sliderStep = range.unit === 'cents' ? 100000 : range.unit === 'bps' ? 50 : 1
+              const sliderBounds = sliderBoundsForThreshold(key, range, curVal)
               const inputId = `arch-input-${selected.id}-${key}`
               const labelText = isEn ? range.labelEn : range.labelZh
               return h('div', { key, className: `dbt-arch-field${isChanged ? ' is-changed' : ''}` },
@@ -904,9 +943,9 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   className: 'dbt-range',
                   'aria-label': labelText,
                   'data-testid': `studio-slider-${selected.id}-${key}`,
-                  min: String(range.min),
-                  max: String(range.max),
-                  step: String(sliderStep),
+                  min: String(sliderBounds.min),
+                  max: String(sliderBounds.max),
+                  step: String(sliderBounds.step),
                   value: String(curVal),
                   disabled: persistState.busy,
                   onChange: (ev: { readonly target: { readonly value: string } }) => handleThresholdChange(key, ev.target.value),

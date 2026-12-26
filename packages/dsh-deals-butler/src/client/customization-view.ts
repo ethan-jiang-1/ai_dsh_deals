@@ -7,6 +7,7 @@ import {
 import { buildIncrementalRulesExport, mergeRules } from '../engine/rules-core.ts'
 
 import { formatDateTime } from './helpers.ts'
+import { collectSnapshotSources, collectSnapshotUnknownGroups } from './snapshot-summary.ts'
 
 export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any, ArchetypeHubView?: unknown) {
   const { h, Badge } = ui
@@ -14,47 +15,25 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
   const useMemo = React.useMemo ?? ((fn: any) => fn())
   const useRef = React.useRef ?? ((init: any) => ({ current: init }))
 
-  function collectCategorizedSources(data: any) {
-    const tables = new Map<string, any>()
-    const docs = new Map<string, any>()
-    const snapshots = new Map<string, any>()
-    const skipped = new Map<string, any>()
-    for (const part of [data?.overview, data?.health, data?.quotes]) {
-      for (const item of part?.sources?.read ?? []) {
-        const key = `${item.kind ?? ''}|${item.file}`
-        if (item.kind === 'table' && !tables.has(key)) tables.set(key, item)
-        else if (item.kind === 'document' && !docs.has(key)) docs.set(key, item)
-        else if (item.kind === 'snapshot' && !snapshots.has(key)) snapshots.set(key, item)
-      }
-      for (const item of part?.sources?.skipped ?? []) {
-        const key = `${item.kind ?? ''}|${item.file}|${item.reason ?? ''}`
-        if (!skipped.has(key)) skipped.set(key, item)
-      }
-    }
-    return {
-      tables: [...tables.values()],
-      docs: [...docs.values()],
-      snapshots: [...snapshots.values()],
-      skipped: [...skipped.values()],
-    }
-  }
-
   function LineageCardView({ t, data }: any) {
-    const grouped = collectCategorizedSources(data)
+    const grouped = collectSnapshotSources(data)
     const rules = data?.overview?.rulesSource ?? data?.health?.rulesSource ?? data?.quotes?.rulesSource
     const warnings = [...new Set([
       ...(data?.overview?.rulesWarnings ?? []),
       ...(data?.health?.rulesWarnings ?? []),
       ...(data?.quotes?.rulesWarnings ?? []),
     ])]
+    const unknownGroups = collectSnapshotUnknownGroups(data, {
+      money: t('questions.money'),
+      risk: t('questions.risk'),
+      quote: t('questions.quote'),
+      dealBoard: t('v8.dealBoardUnknownsHeading'),
+    })
     const questions = [
       { label: t('questions.money'), value: data?.overview },
       { label: t('questions.risk'), value: data?.health },
       { label: t('questions.quote'), value: data?.quotes },
     ]
-    const unknownGroups = questions
-      .map(({ label, value }) => ({ label, items: value?.unknowns ?? [] }))
-      .filter((g) => g.items.length > 0)
     const assumptionGroups = questions
       .map(({ label, value }) => ({ label, items: value?.assumptions ?? [] }))
       .filter((g) => g.items.length > 0)
@@ -189,6 +168,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
   function CustomizationStudio({
     t,
     data,
+    asOf = undefined,
     initialTab = 'lineage',
     onlyTab = null,
     splitLayout = false,
@@ -201,7 +181,14 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
   }: any) {
     const [tabState, setTab] = useState((onlyTab ?? initialTab) as 'lineage' | 'rules')
     const tab = onlyTab ?? tabState
+    const activeAsOf = typeof asOf === 'string' ? asOf : (typeof data?.asOf === 'string' ? data.asOf : undefined)
     const [copyStatus, setCopyStatus] = useState(null as 'ok' | 'err' | null)
+
+    useEffect(() => {
+      if (!onlyTab && (initialTab === 'lineage' || initialTab === 'rules')) {
+        setTab(initialTab)
+      }
+    }, [initialTab, onlyTab])
 
     const baseRules = data?.effectiveRules ?? mergeRules({}).rules
     const loadedThreshold = formatBpsAsPercentInput(baseRules.highConfidenceMinBps ?? 6000)
@@ -456,6 +443,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           h(ArchetypeHubView, {
             t,
             projection: data.archetypes,
+            asOf: activeAsOf,
             selectedArchetypeId,
             onSelectArchetype,
             onReturnToFrontDesk,
@@ -496,6 +484,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
               h(ArchetypeHubView, {
                 t,
                 projection: data.archetypes,
+                asOf: activeAsOf,
                 selectedArchetypeId,
                 onSelectArchetype,
                 onReturnToFrontDesk,

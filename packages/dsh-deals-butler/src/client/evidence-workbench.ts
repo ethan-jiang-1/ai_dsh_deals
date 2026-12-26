@@ -1,4 +1,5 @@
 import { evidenceKindKey, formatDateTime } from './helpers.ts'
+import { collectSnapshotSources, collectSnapshotUnknownGroups } from './snapshot-summary.ts'
 
 export function createEvidenceWorkbench(React: any, ui: any) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
@@ -19,22 +20,6 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     const sheet = item.format === 'xlsx' && item.sheet ? ` · ${item.sheet}` : ''
     const warnings = Array.isArray(item.warnings) && item.warnings.length > 0 ? ` · ${item.warnings.join('；')}` : ''
     return `${item.file}${origin}${sourceType}${sheet}${item.kind === 'table' && Number.isInteger(item.rows) ? ` · ${item.rows}` : ''}${item.reason ? ` · ${item.reason}` : ''}${warnings}`
-  }
-
-  function collectSources(data: any) {
-    const read = new Map()
-    const skipped = new Map()
-    for (const part of [data?.overview, data?.health, data?.quotes]) {
-      for (const item of part?.sources?.read ?? []) {
-        const key = `${item.kind ?? ''}|${item.file}`
-        if (!read.has(key)) read.set(key, item)
-      }
-      for (const item of part?.sources?.skipped ?? []) {
-        const key = `${item.kind ?? ''}|${item.file}|${item.reason ?? ''}`
-        if (!skipped.has(key)) skipped.set(key, item)
-      }
-    }
-    return { read: [...read.values()], skipped: [...skipped.values()] }
   }
 
   function HighlightedSource({ text, highlight }: any) {
@@ -202,7 +187,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
   }
 
   function DataDrawer({ t, data }: any) {
-    const sources = collectSources(data)
+    const sources = collectSnapshotSources(data)
     const facts = [
       [t('dataAsOf'), data?.asOf ?? '—'],
       [t('quarter'), data?.quarter ?? '—'],
@@ -210,14 +195,17 @@ export function createEvidenceWorkbench(React: any, ui: any) {
       [t('dataDir'), data?.dataDir ?? '—'],
       [t('dataNature'), data?.ok === true ? (data.demo ? t('demoTag') : t('businessData')) : '—'],
     ]
+    const unknownGroups = collectSnapshotUnknownGroups(data, {
+      money: t('questions.money'),
+      risk: t('questions.risk'),
+      quote: t('questions.quote'),
+      dealBoard: t('v8.dealBoardUnknownsHeading'),
+    })
     const questions = [
       { label: t('questions.money'), value: data?.overview },
       { label: t('questions.risk'), value: data?.health },
       { label: t('questions.quote'), value: data?.quotes },
     ]
-    const unknownGroups = questions
-      .map(({ label, value }) => ({ label, items: value?.unknowns ?? [] }))
-      .filter((group) => group.items.length > 0)
     const assumptionGroups = questions
       .map(({ label, value }) => ({ label, items: value?.assumptions ?? [] }))
       .filter((group) => group.items.length > 0)
@@ -310,6 +298,6 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     EvidenceDrawer,
     DataDrawer,
     DrawerShell,
-    collectSources,
+    collectSources: collectSnapshotSources,
   }
 }
