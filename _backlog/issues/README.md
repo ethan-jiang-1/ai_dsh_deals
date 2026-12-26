@@ -10,9 +10,10 @@
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
+| [V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环](2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md) | Feature | 待落地 | 现在做 |
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
+当前活跃 issue `2` 张（`待落地` 卡 `1` 张）。
 
 ## 最近归档
 
