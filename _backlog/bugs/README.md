@@ -12,9 +12,9 @@
 | `source` | 来源 | 定义 | 本批数量 |
 |---|---|---|---|
 | runtime | 运行态报障 | 用户或运行中的页面/服务直接报告、或在真实使用状态中暴露 | 0 |
-| e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 0 |
-| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 0 |
-| audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 0 |
+| e2e | 端到端测试 | 隔离 harness + 真实浏览器/探针/CDP，在真实页面状态上操作并观察 | 12 |
+| contract | 合同定向探索 | 先读合同/源码，再针对边界输入直接调用引擎、工具或 route resource 的临时脚本 | 11 |
+| audit | 验收/流程审计 | 对照已归档卡的验收标准、现行文档和生成物，发现声明与实现不一致 | 1 |
 | toolchain | 工具链自测 | 对 harness、build-dist、打包等开发工具做隔离自测 | 0 |
 | gate | 既有门禁 | 被现有 `pnpm test`/`verify`/`gate-negative`/probe 当场拦住 | 0 |
 
@@ -34,6 +34,30 @@
 <!-- bug-index:start -->
 | 编号 | 严重级 | 来源 | 标题 | 状态 |
 |---|---|---|---|---|
+| [BUG-480](BUG-480-dossier-business-file-peek-cross-deal.md) | P1 | contract | 业务资料速览串单：OPP-1104 点客户商机台账显示 OPP-1101 原文并打开其证据 | 排查中 |
+| [BUG-481](BUG-481-config-hub-mobile-home-returns-to-null.md) | P2 | contract | 移动端 Config Hub「眼前生意」按钮从会话进入时回空面板（selectPanel null） | 排查中 |
+| [BUG-482](BUG-482-studio-archetype-zero-active-count-hidden.md) | P2 | contract | Tab 3 五类 0 单原型卡不显示在跑单数（archNoActiveDeals 定义未用） | 排查中 |
+| [BUG-483](BUG-483-decision-brief-path-c-does-not-reach-floor.md) | P2 | contract | 决策研判称三条达线路径，但主演示单 Path C 仍低于底线（1127<1200） | 排查中 |
+| [BUG-484](BUG-484-en-fullwidth-colon-leak.md) | P2 | contract | EN 新文案泄漏中文全角冒号 U+FF1A（ArchetypeHub ×2、原文读取失败、evidence-workbench） | 排查中 |
+| [BUG-486](BUG-486-long-deal-name-overflows-board-and-drawer.md) | P2 | e2e | 超长单名把单卡与抽屉横向撑爆（标题 2532px / drawer 2550 vs 680） | 排查中 |
+| [BUG-487](BUG-487-deleted-deal-revives-stale-drawer.md) | P2 | e2e | 被删单子恢复后抽屉无人点击自动复活（selectedDealId 僵尸） | 排查中 |
+| [BUG-488](BUG-488-warn-card-amount-contrast-fails-light.md) | P2 | e2e | 浅色「今日先盯」warn 卡金额对比度 2.15:1（f59e0b on white 12px） | 排查中 |
+| [BUG-489](BUG-489-original-view-focus-drops-to-body.md) | P2 | e2e | 抽屉内钻原文后焦点掉到 BODY，下一次 Tab 落到「下一单」 | 排查中 |
+| [BUG-490](BUG-490-stage-filter-pills-missing-aria-pressed.md) | P2 | e2e | 阶段筛选药丸无 aria-pressed，当前态只用 class 表达 | 排查中 |
+| [BUG-493](BUG-493-evidence-clip-splits-emoji-surrogate.md) | P2 | contract | clip() 按 UTF-16 截 700 切断 emoji 代理对，证据高亮出现孤立 \ud83d | 排查中 |
+| [BUG-499](BUG-499-composite-subkernel-fallback-reason-lost.md) | P2 | contract | composite 子包 custom kernel 失败静默回退，customKernelFallbackReason 丢失 | 排查中 |
+| [BUG-500](BUG-500-ledger-signature-depth-6-blind-spot.md) | P2 | contract | ledgerSignature 的 原始资料/ 只扫 6 层，第 7 层证据可校验但改内容指纹不变 | 排查中 |
+| [BUG-501](BUG-501-ledger-signature-100-file-blind-spot.md) | P2 | contract | 原始资料/ 超过 100 份证据后第 101 份起不入 ledgerSignature，读取器仍可校验 | 排查中 |
+| [BUG-502](BUG-502-crossbrief-evidence-ids-misaligned-after-rename.md) | P2 | contract | deal ID 去重改名后 crossBrief.priorityAlerts.evidenceIds 回退旧 ID，与 dealBoard 对不齐 | 排查中 |
+| [BUG-503](BUG-503-workflow-waves-duplicate-step-id-misreported.md) | P2 | contract | computeWorkflowWaves 不识别重复 stepId：简单图 ok、真实图误报 cycle | 排查中 |
+| [BUG-504](BUG-504-evidence-doc-ledger-signature-scope-stale.md) | P2 | audit | EVIDENCE.md 仍称 ledgerSignature 不含 原始资料/ 原文，与 BUG-451 修复后的实现矛盾 | 排查中 |
+| [BUG-505](BUG-505-drawer-original-back-loses-scroll-position.md) | P2 | e2e | 抽屉内钻原文返回后滚动位置丢失（scrollTop 82→0，Esc 同） | 排查中 |
+| [BUG-506](BUG-506-drawer-next-inherits-scroll-offset.md) | P2 | e2e | 「下一单」继承上一单滚动偏移：scrollTop 165 → 新单落到底部 32 | 排查中 |
+| [BUG-507](BUG-507-en-drawer-verdict-reason-chinese.md) | P2 | e2e | EN 抽屉仍显示引擎中文：verdictReason「真实毛利率 8.86%，低于底线 12.00%。」 | 排查中 |
+| [BUG-508](BUG-508-en-lineage-assumptions-chinese.md) | P2 | e2e | EN 已读资料 Calculation assumptions 整段中文（季度/阶段概率/口径日期） | 排查中 |
+| [BUG-509](BUG-509-en-contract-file-title-untranslated.md) | P2 | e2e | EN 业务表文件标题漏译：销售/合同.csv 显示中文「合同」（其余 7 个英文） | 排查中 |
+| [BUG-510](BUG-510-en-dock-title-clipped.md) | P2 | e2e | EN 左栏唯一入口「Data & Rules」被裁成「Data & R…」（73px vs 62px） | 排查中 |
+| [BUG-511](BUG-511-en-evidence-locator-chinese.md) | P2 | e2e | EN 证据定位仍为引擎中文「第 N 段 / 第 N 行」（Source note · 第 2 段） | 排查中 |
 <!-- bug-index:end -->
 
 ## 最近归档

@@ -460,3 +460,36 @@
 | [BUG-454](BUG-454-home-coldstart-swallows-refresh-error.md) | 冷启动空表态下侧栏账本 forceRefresh 报错被 Home 的 storeError 条件静默吞掉 | 2026-12-26 |
 | [BUG-455](BUG-455-en-deal-command-configbay-day0-cjk-leak.md) | EN 英文界面下 /deal 弹窗工作流、配置舱 AI 代配助手及 Day 0 后端消息泄露硬编码中文 | 2026-12-26 |
 | [BUG-456](BUG-456-en-handoff-prompts-hardcoded-chinese.md) | EN 英文界面下多处会话交接提示词（Dossier/Sandbox/DriftBanner/SessionDesk）硬编码中文 | 2026-12-26 |
+| [BUG-457](BUG-457-replay-ignores-run-bundle.md) | E2E --replay 不从 run 目录自带 fixture 还原，篡改 fixture 仍 PASS | 2026-12-27 |
+| [BUG-458](BUG-458-receipt-gate-accepts-empty-forged-runs.md) | validateE2eReceipt 把 0 步 0 断言的空跑/伪造收据验成绿 | 2026-12-27 |
+| [BUG-459](BUG-459-e2e-subchecks-bypass-receipt-gate.md) | 四个 E2E 副检查绕过 receipt gate：receipt failed 仍打印 PASS 退出 0 | 2026-12-27 |
+| [BUG-460](BUG-460-inspector-oracle-never-asserted.md) | US-V8-10/16 的 Inspector oracle 从不被断言，不加 --inspector 也 PASS | 2026-12-27 |
+| [BUG-461](BUG-461-failure-dump-missing-triage-evidence.md) | E2E failure-dump 缺 stack/console/network，失败现场不足以复盘 | 2026-12-27 |
+| [BUG-462](BUG-462-e2e-artifacts-leak-absolute-user-paths.md) | E2E 产物泄漏本机绝对路径 /Users/…，脱敏只覆盖 token= | 2026-12-27 |
+| [BUG-463](BUG-463-cdp-send-hangs-without-timeout.md) | E2E CDP send() 无超时、ws 关闭不清 pending，Chrome 不回包会永久挂起 | 2026-12-27 |
+| [BUG-464](BUG-464-e2e-asset-map-stale-counts.md) | E2E-ASSET-MAP 行数/合计大面积过期（12/18 行不符） | 2026-12-27 |
+| [BUG-474](BUG-474-charter-v802-stale-double-drawer.md) | US-V8-02 Story Charter 仍固化 V9 已废止的双抽屉/双 Escape，复跑必红 | 2026-12-27 |
+| [BUG-475](BUG-475-charter-stale-open-studio-button.md) | US-V8-11/12/14 仍点击 V9 独立壳已移除的 v8-open-studio-btn | 2026-12-27 |
+| [BUG-476](BUG-476-charter-v806-stale-return-button.md) | US-V8-06 仍等 config-hub-return-btn，但 V9 只在从会话进入时才渲染 | 2026-12-27 |
+| [BUG-477](BUG-477-charter-v812-percent-input-stale.md) | US-V8-12 仍向 V9 百分数输入框填 1200（应为 12），潜伏漂移必红 | 2026-12-27 |
+| [BUG-478](BUG-478-v9-evidence-escape-coverage-claim-false.md) | V9 证据称 page-smoke 覆盖 2 步 Escape 焦点恢复，实际 0 个键盘 Escape 断言 | 2026-12-27 |
+| [BUG-479](BUG-479-v9-mobile-nav-probe-coverage-claim-false.md) | V9 证据称 390px 移动底部导航有探针覆盖，probes 0 命中 | 2026-12-27 |
+| [BUG-512](BUG-512-en-oracle-does-not-gate-cjk-counts.md) | US-V8-11 EN oracle 不 gate 已采集的 cjk 计数（studioCjkAll 漏出 ok，boardCjk 只 summary） | 2026-12-27 |
+| [BUG-513](BUG-513-decision-desk-no-browser-probe-coverage.md) | V9 决策研判利润桥/三条路径无任何 browser/E2E 探针覆盖（grep 0） | 2026-12-27 |
+| [BUG-465](BUG-465-invalid-explicit-threshold-bypasses-layer1-floor.md) | 非法显式 fixedDelivery 阈值绕过公司 Layer-1 底线并翻转判定 | 2026-12-27 |
+| [BUG-466](BUG-466-live-audit-workflow-requires-optional-fields.md) | live deals_audit_workflow 要求 schema 可选字段，删 customer 即 blocked | 2026-12-27 |
+| [BUG-467](BUG-467-composite-subpackage-archetype-alias-rejected.md) | composite.subPackages[].archetypeId 不走 alias 归一化，02/01 代号被拒 | 2026-12-27 |
+| [BUG-468](BUG-468-audit-workflow-entry-rejects-archetype-alias.md) | deals_audit_workflow 入口门禁拒绝 archetype alias 06a | 2026-12-27 |
+| [BUG-469](BUG-469-deal-command-rejects-archetype-aliases.md) | /deal 命令不认 01 代号与大小写 alias，与 list 自证和 resolveArchetypeIdAlias 不一致 | 2026-12-27 |
+| [BUG-470](BUG-470-audit-workflow-mode-coerces-invalid-values.md) | deals_audit_workflow.mode 非法/大小写值静默当 dry-run 且 ok:true | 2026-12-27 |
+| [BUG-471](BUG-471-get-routes-ignore-duplicate-query-params.md) | GET snapshot/evidence 重复 query 静默取首值，非法第二个值仍 200 | 2026-12-27 |
+| [BUG-472](BUG-472-tool-args-coerce-invalid-types-silently.md) | 工具参数 schema 类型违规静默降级：anchorType 未知值变 none、unknowns {}=[] | 2026-12-27 |
+| [BUG-473](BUG-473-host-405-missing-allow-header.md) | deals-butler 写路由 405 缺 Allow 响应头（RFC 9110 §15.5.6） | 2026-12-27 |
+| [BUG-485](BUG-485-percent-threshold-parser-swallows-separators.md) | 百分数阈值解析吞内部空格/逗号/%，"1 2"→1200、"1,5"→1500 静默合法 | 2026-12-27 |
+| [BUG-491](BUG-491-remote-cache-mapping-rescales-standard-table.md) | 远端缓存被数据源映射把标准中文商机表按 wan 缩放，120 元→1,200,000 元（BUG-259 复发） | 2026-12-27 |
+| [BUG-492](BUG-492-money-parser-swallows-invalid-grouping.md) | 金额/百分比解析吞任意位置逗号空白，"1,2,3"→123、"1 2 3"→123、9 5%→9500bp | 2026-12-27 |
+| [BUG-494](BUG-494-normalize-asof-empty-string-means-today.md) | normalizeAsOf('') 把显式空串当未提供，静默改成今天 | 2026-12-27 |
+| [BUG-495](BUG-495-missing-deal-name-customer-silent.md) | 商机表必填的商机名称/客户为空时不校验也不写 unknowns | 2026-12-27 |
+| [BUG-496](BUG-496-xlsx-serial-60-rejects-whole-sheet.md) | xlsx 1900 日期系统 serial 60（2-29 伪闰日）整表拒绝，与日期序列号≥1 合同冲突 | 2026-12-27 |
+| [BUG-497](BUG-497-l1-cap-fractional-not-rejected.md) | L1 上限传非整数 1.5 天不回退默认，按 1.5 天窗口/2 段生效 | 2026-12-27 |
+| [BUG-498](BUG-498-moq-stress-sweep-ignores-layer1-thresholds.md) | 宿主 moq-stress-sweep 被样例旧阈值劫持：Layer 1 floor 9000 时仍判有条件接 | 2026-12-27 |
