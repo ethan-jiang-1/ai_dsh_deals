@@ -19,7 +19,57 @@ import {
   type DealUnknown,
   type DealVerdict,
 } from './deal-economics-core.ts'
-import { ANALYZE_PAYLOAD_SCHEMAS } from '../tools/analyze-schema.ts'
+import { ANALYZE_PAYLOAD_SCHEMAS } from './analyze-payload-schemas.ts'
+import {
+  ENTRY_FAIL_ACTIONS,
+  ENTRY_GATE_CHECK_KINDS,
+  EXIT_FAIL_ACTIONS,
+  EXIT_GATE_CHECK_KINDS,
+  GATE_CHECK_KINDS,
+  HOST_OPERATORS,
+  buildWorkflowOverrideJson,
+  type CheckOverrideEntry,
+  type EntryGateFailAction,
+  type ExitGateFailAction,
+  type GateCheckKind,
+  type HostOperatorId,
+  type HumanApprovalGateSpec,
+  type MultiRoleWorkflowLimits,
+  type MultiRoleWorkflowSpec,
+  type StepOverrideEntry,
+  type WorkflowGateCheckSpec,
+  type WorkflowGateSpec,
+  type WorkflowOverrideEntry,
+  type WorkflowStepInputBinding,
+  type WorkflowStepSpec,
+  type WorkflowStepSummaryProjection,
+  type WorkflowSummaryProjection,
+} from './workflow-contract.ts'
+export {
+  ENTRY_FAIL_ACTIONS,
+  ENTRY_GATE_CHECK_KINDS,
+  EXIT_FAIL_ACTIONS,
+  EXIT_GATE_CHECK_KINDS,
+  GATE_CHECK_KINDS,
+  HOST_OPERATORS,
+  buildWorkflowOverrideJson,
+  type CheckOverrideEntry,
+  type EntryGateFailAction,
+  type ExitGateFailAction,
+  type GateCheckKind,
+  type HostOperatorId,
+  type HumanApprovalGateSpec,
+  type MultiRoleWorkflowLimits,
+  type MultiRoleWorkflowSpec,
+  type StepOverrideEntry,
+  type WorkflowGateCheckSpec,
+  type WorkflowGateSpec,
+  type WorkflowOverrideEntry,
+  type WorkflowStepInputBinding,
+  type WorkflowStepSpec,
+  type WorkflowStepSummaryProjection,
+  type WorkflowSummaryProjection,
+}
 import {
   assertValidEvaluationResult,
   evaluateDealWithBlueprint,
@@ -57,51 +107,13 @@ export const SUBAGENT_FORBIDDEN_TOOLS: readonly string[] = Object.freeze([
 const SUBAGENT_PERMITTED_SET: ReadonlySet<string> = new Set(SUBAGENT_PERMITTED_TOOLS)
 const SUBAGENT_FORBIDDEN_SET: ReadonlySet<string> = new Set(SUBAGENT_FORBIDDEN_TOOLS)
 
-export const HOST_OPERATORS = Object.freeze([
-  'reconcile-composite-locks-and-evaluate',
-  'evaluate-deal-with-audit',
-  'moq-stress-sweep',
-  'aggregate-audit-verdict',
-] as const)
-export type HostOperatorId = (typeof HOST_OPERATORS)[number]
 const HOST_OPERATOR_SET: ReadonlySet<string> = new Set(HOST_OPERATORS)
 
-export const GATE_CHECK_KINDS = Object.freeze([
-  'required-fields',
-  'required-sources',
-  'output-schema',
-  'evidence-verified',
-  'no-mental-math',
-  'unknowns-budget',
-  'accounting-conserved',
-  'verdict-matches-clauses',
-  'predicate',
-] as const)
-export type GateCheckKind = (typeof GATE_CHECK_KINDS)[number]
-
-export const ENTRY_GATE_CHECK_KINDS = Object.freeze([
-  'required-fields',
-  'required-sources',
-  'unknowns-budget',
-  'predicate',
-] as const)
-export const EXIT_GATE_CHECK_KINDS = Object.freeze([
-  'output-schema',
-  'evidence-verified',
-  'no-mental-math',
-  'accounting-conserved',
-  'verdict-matches-clauses',
-  'predicate',
-] as const)
 const ENTRY_CHECK_KIND_SET: ReadonlySet<string> = new Set(ENTRY_GATE_CHECK_KINDS)
 const EXIT_CHECK_KIND_SET: ReadonlySet<string> = new Set(EXIT_GATE_CHECK_KINDS)
 
-export const ENTRY_FAIL_ACTIONS = Object.freeze(['block', 'clarify', 'degrade'] as const)
-export type EntryGateFailAction = (typeof ENTRY_FAIL_ACTIONS)[number]
 const ENTRY_FAIL_SET: ReadonlySet<string> = new Set(ENTRY_FAIL_ACTIONS)
 
-export const EXIT_FAIL_ACTIONS = Object.freeze(['retry', 'downgrade-unverified', 'escalate-boss', 'block'] as const)
-export type ExitGateFailAction = (typeof EXIT_FAIL_ACTIONS)[number]
 const EXIT_FAIL_SET: ReadonlySet<string> = new Set(EXIT_FAIL_ACTIONS)
 
 const VALID_STAGES: ReadonlySet<string> = new Set([
@@ -166,110 +178,6 @@ export interface ValidationIssue {
   readonly fixHint: string
 }
 
-export interface WorkflowGateCheckSpec<TFail extends string = EntryGateFailAction | ExitGateFailAction> {
-  readonly id: string
-  readonly kind: GateCheckKind
-  readonly labelZh: string
-  readonly labelEn: string
-  readonly severity: 'blocker' | 'warn'
-  readonly lockLevel: 'invariant' | 'policy'
-  readonly onFail: TFail
-  readonly enabled?: boolean
-  readonly params?: Readonly<Record<string, unknown>>
-}
-
-export interface WorkflowGateSpec<TFail extends string> {
-  readonly description: string
-  readonly checks: readonly WorkflowGateCheckSpec<TFail>[]
-  readonly maxRetries?: number
-}
-
-export interface WorkflowStepInputBinding {
-  readonly from: string
-  readonly select: readonly string[]
-  readonly required: boolean
-}
-
-export interface WorkflowStepSpec {
-  readonly stepId: string
-  readonly roleId: string
-  readonly titleZh: string
-  readonly titleEn: string
-  readonly kind: 'llm-subagent' | 'host-deterministic'
-  readonly mission: string
-  readonly promptRef?: string
-  readonly roleRef?: string
-  readonly hostOperator?: HostOperatorId
-  readonly dependsOn: readonly string[]
-  readonly runWhen?: ClausePredicate
-  readonly inputs: readonly WorkflowStepInputBinding[]
-  readonly allowedTools?: readonly string[]
-  readonly allowedEvidenceScopes?: readonly string[]
-  readonly outputSchema?: Readonly<Record<string, unknown>>
-  readonly entryGate: WorkflowGateSpec<EntryGateFailAction>
-  readonly exitGate: WorkflowGateSpec<ExitGateFailAction>
-  readonly enabled?: boolean
-}
-
-export interface MultiRoleWorkflowLimits {
-  readonly maxTotalAgents: number
-  readonly maxConcurrentAgents: number
-  readonly maxRetriesPerStep: number
-}
-
-export interface HumanApprovalGateSpec {
-  readonly requiredBeforeStart?: boolean
-  readonly requiredBeforeEscalation?: boolean
-  readonly promptZh: string
-}
-
-export interface MultiRoleWorkflowSpec {
-  readonly schemaVersion: '2.0.0'
-  readonly id: string
-  readonly title: string
-  readonly stage: 'intake-clarify' | 'pre-analyze' | 'analyze-review' | 'post-verdict' | 'cadence-followup'
-  readonly executor: 'guided-sop' | 'host-pipeline' | 'dsh-workflow' | 'schedule-template'
-  readonly summary: string
-  readonly slashTrigger?: string
-  readonly needsPresetAuth: boolean
-  readonly readonlyGuarantee: string
-  readonly applicableArchetypes: readonly DealArchetypeId[]
-  readonly limits: MultiRoleWorkflowLimits
-  readonly humanApprovalGate?: HumanApprovalGateSpec
-  readonly inputContract: {
-    readonly requiredKeys: readonly string[]
-    readonly qualityNotes: string
-  }
-  readonly outputContract: {
-    readonly requiredKeys: readonly string[]
-    readonly qualityNotes: string
-  }
-  readonly steps: readonly WorkflowStepSpec[]
-}
-
-export interface CheckOverrideEntry {
-  readonly enabled?: boolean
-  readonly severity?: 'blocker' | 'warn'
-  readonly onFail?: EntryGateFailAction | ExitGateFailAction
-  readonly params?: Readonly<Record<string, unknown>>
-}
-
-export interface StepOverrideEntry {
-  readonly enabled?: boolean
-  readonly maxRetries?: number
-  readonly extraEntryChecks?: readonly WorkflowGateCheckSpec<EntryGateFailAction>[]
-  readonly extraExitChecks?: readonly WorkflowGateCheckSpec<ExitGateFailAction>[]
-  readonly disabledCheckIds?: readonly string[]
-  readonly checkOverrides?: Readonly<Record<string, CheckOverrideEntry>>
-}
-
-export interface WorkflowOverrideEntry {
-  readonly enabled?: boolean
-  readonly humanApprovalBeforeStart?: boolean
-  readonly humanApprovalBeforeEscalation?: boolean
-  readonly stepOverrides?: Readonly<Record<string, StepOverrideEntry>>
-}
-
 export interface GateCheckResult {
   readonly checkId: string
   readonly kind: GateCheckKind
@@ -299,60 +207,6 @@ export interface GateReceipt {
   readonly downgradedPaths: readonly string[]
   readonly failureDiffs: readonly string[]
   readonly clarifyQuestions?: readonly ClarifyQuestionSpec[]
-}
-
-export interface WorkflowStepSummaryProjection {
-  readonly stepId: string
-  readonly roleId: string
-  readonly titleZh: string
-  readonly titleEn: string
-  readonly kind: 'llm-subagent' | 'host-deterministic'
-  readonly wave: number
-  readonly dependsOn: readonly string[]
-  readonly hostOperator?: HostOperatorId
-  readonly promptRef?: string
-  readonly roleRef?: string
-  readonly entryCheckCount: number
-  readonly exitCheckCount: number
-  readonly invariantCheckCount: number
-  readonly policyCheckCount: number
-  readonly entryChecks: readonly {
-    readonly id: string
-    readonly kind: GateCheckKind
-    readonly labelZh: string
-    readonly labelEn: string
-    readonly lockLevel: 'invariant' | 'policy'
-    readonly severity: 'blocker' | 'warn'
-    readonly onFail: EntryGateFailAction
-  }[]
-  readonly exitChecks: readonly {
-    readonly id: string
-    readonly kind: GateCheckKind
-    readonly labelZh: string
-    readonly labelEn: string
-    readonly lockLevel: 'invariant' | 'policy'
-    readonly severity: 'blocker' | 'warn'
-    readonly onFail: ExitGateFailAction
-  }[]
-  readonly allowedTools: readonly string[]
-  readonly allowedEvidenceScopes: readonly string[]
-  readonly enabled: boolean
-}
-
-export interface WorkflowSummaryProjection {
-  readonly id: string
-  readonly schemaVersion: '2.0.0'
-  readonly title: string
-  readonly roleCount: number
-  readonly stepCount: number
-  readonly waveCount: number
-  readonly gateCheckCount: number
-  readonly invariantCheckCount: number
-  readonly policyCheckCount: number
-  readonly maxTotalAgents: number
-  readonly requiresApprovalBeforeStart: boolean
-  readonly requiresApprovalBeforeEscalation: boolean
-  readonly steps: readonly WorkflowStepSummaryProjection[]
 }
 
 export interface HostOperatorResult {
@@ -2603,21 +2457,4 @@ export function buildWorkflowSummaryProjection(workflow: MultiRoleWorkflowSpec):
     requiresApprovalBeforeEscalation: workflow.humanApprovalGate?.requiredBeforeEscalation ?? true,
     steps: stepSummaries,
   }
-}
-
-export function buildWorkflowOverrideJson(
-  archetypeId: DealArchetypeId,
-  payload: {
-    readonly attach?: readonly string[]
-    readonly detach?: readonly string[]
-    readonly workflowOverrides?: Readonly<Record<string, WorkflowOverrideEntry>>
-  },
-): string {
-  const out: Record<string, unknown> = { archetypeId }
-  if (payload.attach && payload.attach.length > 0) out.attach = [...payload.attach]
-  if (payload.detach && payload.detach.length > 0) out.detach = [...payload.detach]
-  if (payload.workflowOverrides && Object.keys(payload.workflowOverrides).length > 0) {
-    out.workflowOverrides = payload.workflowOverrides
-  }
-  return JSON.stringify(out, null, 2)
 }

@@ -12,7 +12,9 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { walkRepoFiles } from '../lib/shared-fs.ts'
-import { SCENARIO_IDS } from '../../probes/behavior-eval/scenario-ids.ts'
+import { SCENARIO_IDS, type ScenarioId } from '../lib/behavior-eval-scenarios.ts'
+
+export { SCENARIO_IDS, type ScenarioId }
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const RECORD_REL = 'docs/verification/behavior-eval-current.json'
@@ -20,7 +22,9 @@ const BEHAVIOR_EVAL_TRIGGER_PATHS = [
   'packages/dsh-deals-butler/presets',
   'packages/dsh-deals-butler/archetypes',
   'packages/dsh-deals-butler/src/tools',
+  'packages/dsh-deals-butler/src/engine/analyze-payload-schemas.ts',
   'packages/dsh-deals-butler/src/engine/guard-policy.ts',
+  'checks/lib/behavior-eval-scenarios.ts',
   'deals-workspace/生意管家',
   'probes/behavior-eval',
   'probes/bundles/session-replay-probe',

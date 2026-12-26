@@ -11,7 +11,8 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadLayer0ExampleDeals } from './blueprint-loader.ts'
+import { loadLayer0ExampleDeals, type ArchetypeRegistryLike, type Layer2ArchetypeOverride } from './blueprint-loader.ts'
+export type { Layer2ArchetypeOverride }
 import {
   ARCHETYPE_DIR_SLUGS,
   ARCHETYPE_THRESHOLD_LIMITS,
@@ -56,17 +57,6 @@ export type CustomDealKernel = (
   overlay?: DealBlueprintOverlay,
 ) => DealEvaluationResult
 
-export interface Layer2ArchetypeOverride {
-  readonly thresholds?: Readonly<Record<string, number>>
-  readonly costAdjusters?: readonly DeclarativeCostAdjuster[]
-  readonly disabledClauses?: readonly string[]
-  readonly customClauses?: readonly DeclarativeClauseRule[]
-  readonly attachWorkflows?: readonly string[]
-  readonly detachWorkflows?: readonly string[]
-  readonly workflowOverrides?: Readonly<Record<string, WorkflowOverrideEntry>>
-  readonly skillMarkdown?: string
-}
-
 export interface Layer2CompanionRegistration {
   readonly id: string
   readonly label?: string
@@ -99,7 +89,7 @@ export interface Layer2RegistrySnapshot {
   readonly warnings: readonly string[]
 }
 
-export interface DealsArchetypeRegistry {
+export interface DealsArchetypeRegistry extends ArchetypeRegistryLike {
   readonly version: number
   register(registration: Layer2CompanionRegistration): () => void
   list(): readonly RegisteredCompanionSummary[]

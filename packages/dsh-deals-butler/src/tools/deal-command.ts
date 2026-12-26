@@ -7,7 +7,9 @@ import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
 import { loadArchetypeBlueprints } from '../engine/blueprint-loader.ts'
 import { isBlueprintCustomized, sanitizeShortLabel } from '../engine/declarative-eval.ts'
 import { DEALS_ACTION_CARD_ACTION, DEALS_ACTION_CARD_VERBS } from '../engine/action-card-contract.ts'
-import type { DealsToolsConfig, ToolAgentLike } from './tooling.ts'
+export interface DealCommandConfigLike {
+  readonly dataDir?: string
+}
 
 export const DEAL_COMMAND_NAME = 'deal'
 export const DEALS_ACTION_CARD_SKILL_PROVIDER = 'deals-action-cards'
@@ -60,20 +62,20 @@ interface CommandResultLike {
   readonly text: string
 }
 
-interface CommandInvocationLike {
+interface CommandInvocationLike<TAgent = unknown> {
   readonly commandId: string
-  readonly agent: ToolAgentLike
+  readonly agent: TAgent
   readonly rawInput: string
   readonly attachments: readonly unknown[]
   readonly signal: AbortSignal
 }
 
-interface CommandRegistryLike {
+interface CommandRegistryLike<TAgent = unknown> {
   register(definition: {
     readonly name: string
     readonly description: string
     readonly input?: { readonly hint?: string }
-    readonly handler: (invocation: CommandInvocationLike) => Promise<CommandResultLike>
+    readonly handler: (invocation: CommandInvocationLike<TAgent>) => Promise<CommandResultLike>
   }): () => void
 }
 
@@ -104,25 +106,25 @@ interface ActionCardsSkillFactoryLike {
   ) => (control: { readonly signal: AbortSignal; readonly invalidate: () => void }) => unknown
 }
 
-export interface CommandSkillHostContextLike {
-  readonly commands?: CommandRegistryLike
+export interface CommandSkillHostContextLike<TAgent = unknown> {
+  readonly commands?: CommandRegistryLike<TAgent>
   readonly skills?: {
     registerProvider(
       create: (control: { readonly signal: AbortSignal; readonly invalidate: () => void }) => unknown,
     ): () => void
   }
   readonly get?: (key: string) => unknown
-  readonly inject?: (services: string[], callback: (scoped: CommandSkillHostContextLike) => void) => unknown
+  readonly inject?: (services: string[], callback: (scoped: CommandSkillHostContextLike<TAgent>) => void) => unknown
   readonly effect?: (fn: () => unknown, label?: string) => unknown
 }
 
-export function registerDealCommand(
-  ctx: CommandSkillHostContextLike,
-  config: DealsToolsConfig,
-  resolveDataRoot: (exec: { readonly agent?: ToolAgentLike; readonly signal?: AbortSignal }) => Promise<string>,
+export function registerDealCommand<TAgent = unknown>(
+  ctx: CommandSkillHostContextLike<TAgent>,
+  config: DealCommandConfigLike,
+  resolveDataRoot: (exec: { readonly agent?: TAgent; readonly signal?: AbortSignal }) => Promise<string>,
   getRegistry: () => DealsArchetypeRegistry | undefined,
 ): boolean {
-  const registerInto = (commands: CommandRegistryLike, scopeCtx: CommandSkillHostContextLike) => {
+  const registerInto = (commands: CommandRegistryLike<TAgent>, scopeCtx: CommandSkillHostContextLike<TAgent>) => {
     const dispose = commands.register({
       name: DEAL_COMMAND_NAME,
       description: '按 6+1 单型或已挂轻流程快速查看底线口径与核查要点（零模型消耗）',

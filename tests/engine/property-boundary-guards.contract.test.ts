@@ -9,7 +9,7 @@ import { computeQuoteCostsBig, solvePriceAtMarginBig } from '../../packages/dsh-
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
 import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
 import { renderOverview } from '../../packages/dsh-deals-butler/src/tools/render.ts'
-import { buildXlsx, inlineRow, worksheetXml } from '../helpers/xlsx.ts'
+import { buildXlsx, inlineRow, worksheetXml } from '../../tools/test/xlsx-builder.ts'
 
 function seeded(seed = 0x5eed1234) {
   let state = seed >>> 0

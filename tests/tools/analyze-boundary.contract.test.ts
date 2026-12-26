@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
-import { ANALYZE_PAYLOAD_SCHEMAS } from '../../packages/dsh-deals-butler/src/tools/analyze-schema.ts'
+import { ANALYZE_PAYLOAD_SCHEMAS } from '../../packages/dsh-deals-butler/src/engine/analyze-payload-schemas.ts'
 import { renderDealAnalysis } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 
 const WORKSPACE = fileURLToPath(new URL('../../deals-workspace/', import.meta.url))

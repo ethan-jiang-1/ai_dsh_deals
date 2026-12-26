@@ -4,7 +4,7 @@
  * These are the model-visible contract for the six closed archetypes. Amounts
  * are integer cents and ratios are basis points (10000 = 100%) everywhere.
  */
-import { RULE_LIMITS } from '../engine/rules-core.ts'
+import { RULE_LIMITS } from './rules-core.ts'
 
 const quoteInput = {
   type: 'object',

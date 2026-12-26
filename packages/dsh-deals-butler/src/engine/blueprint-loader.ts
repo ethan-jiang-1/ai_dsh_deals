@@ -40,7 +40,6 @@ import {
   type WorkflowStageId,
   type WorkflowStageSpec,
 } from './declarative-eval.ts'
-import type { DealsArchetypeRegistry } from './archetype-registry.ts'
 import {
   MAX_ROLE_MD_BYTES,
   MAX_WORKFLOW_MD_BYTES,
@@ -527,8 +526,33 @@ function loadLayer0Sync(dir: string): Layer0Cache {
   return cachedLayer0
 }
 
+export interface Layer2ArchetypeOverride {
+  readonly thresholds?: Readonly<Record<string, number>>
+  readonly costAdjusters?: readonly DeclarativeCostAdjuster[]
+  readonly disabledClauses?: readonly string[]
+  readonly customClauses?: readonly DeclarativeClauseRule[]
+  readonly attachWorkflows?: readonly string[]
+  readonly detachWorkflows?: readonly string[]
+  readonly workflowOverrides?: Readonly<Record<string, WorkflowOverrideEntry>>
+  readonly skillMarkdown?: string
+}
+
+export interface ArchetypeRegistrySnapshotLike {
+  readonly warnings: readonly string[]
+  readonly activeKernels: ReadonlyMap<DealArchetypeId, unknown>
+  readonly entries: readonly {
+    readonly id: string
+    readonly overrides: ReadonlyMap<DealArchetypeId, Layer2ArchetypeOverride>
+    readonly workflows: readonly WorkflowSpec[]
+  }[]
+}
+
+export interface ArchetypeRegistryLike {
+  getSnapshot(): ArchetypeRegistrySnapshotLike
+}
+
 export interface LoadArchetypeOptions {
-  readonly registry?: DealsArchetypeRegistry
+  readonly registry?: ArchetypeRegistryLike
   readonly skipLayer1?: boolean
   /** Load legacy `<dataDir>/规则.json` quote.* overrides even when `skipLayer1` is true (defaults to `false` when `skipLayer1` is true). */
   readonly includeLegacyRules?: boolean

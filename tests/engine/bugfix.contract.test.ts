@@ -15,7 +15,7 @@ import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview
 import { computeQuoteCosts, runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
 import { captureSnapshot } from '../../packages/dsh-deals-butler/src/engine/snapshot.ts'
 import { parseBoolean } from '../../packages/dsh-deals-butler/src/engine/values.ts'
-import { buildXlsx, inlineRow, worksheetXml } from '../helpers/xlsx.ts'
+import { buildXlsx, inlineRow, worksheetXml } from '../../tools/test/xlsx-builder.ts'
 
 const OPP_HEADER = '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注'
 const INTERACTION_HEADER = '互动ID,商机ID,日期,类型,是否实质,参与角色,摘要,来源文件,定位,原文摘录'

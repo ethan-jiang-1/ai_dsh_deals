@@ -22,7 +22,7 @@ import { parseCsv } from '../packages/dsh-deals-butler/src/engine/csv.ts'
 import { readXlsxTable } from '../packages/dsh-deals-butler/src/engine/xlsx.ts'
 import { buildHomeSnapshot } from '../packages/dsh-deals-butler/src/engine/home.ts'
 import { evaluateDealEconomics, type DealAnalyzeInput } from '../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
-import { buildXlsx, inlineRow, worksheetXml } from '../tests/helpers/xlsx.ts'
+import { buildXlsx, inlineRow, worksheetXml } from '../tools/test/xlsx-builder.ts'
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const CLIENT_BUNDLE = join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'lib', 'client', 'index.js')

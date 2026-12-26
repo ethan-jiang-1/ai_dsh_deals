@@ -7,7 +7,7 @@ import { loadTable } from '../../packages/dsh-deals-butler/src/engine/data.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 import { runScan } from '../../packages/dsh-deals-butler/src/engine/scan.ts'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
-import { buildXlsx, inlineRow, worksheetXml } from '../helpers/xlsx.ts'
+import { buildXlsx, inlineRow, worksheetXml } from '../../tools/test/xlsx-builder.ts'
 
 function makeMappingWorkspace() {
   const root = mkdtempSync(join(tmpdir(), 'deals-b1-engine-'))

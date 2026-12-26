@@ -66,6 +66,7 @@ const ARCHIVED_MOVED_PATHS: ReadonlySet<string> = new Set([
   'tools/harness.patch.yml',
   'tools/harness.ts',
   'tools/metrics.ts',
+  'packages/dsh-deals-butler/src/tools/analyze-schema.ts',
 ])
 
 export function isAllowedArchivedLegacyPath(relSource: string, relTarget: string): boolean {

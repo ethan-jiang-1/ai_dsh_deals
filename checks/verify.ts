@@ -15,6 +15,7 @@ import { verifyCodeInvariants } from './rules/code-invariants.ts'
 import { verifyContractTestMap } from './rules/contract-map.ts'
 import { verifyDocsAndLinks } from './rules/docs-and-links.ts'
 import { verifyTrackedHygiene } from './rules/hygiene.ts'
+import { verifyModuleBoundaries } from './rules/module-boundaries.ts'
 import { verifyPrivateHostPaths } from './rules/private-paths.ts'
 import { verifyRepoLayout } from './rules/repo-layout.ts'
 import { verifyTestArchitecture } from './rules/test-architecture.ts'
@@ -48,6 +49,8 @@ const testArch = verifyTestArchitecture(ROOT)
 problems.push(...testArch.problems)
 const codeInvariants = verifyCodeInvariants(ROOT)
 problems.push(...codeInvariants.problems)
+const moduleBoundaries = verifyModuleBoundaries(ROOT)
+problems.push(...moduleBoundaries.problems)
 const currentVerification = verifyCurrentVerification(ROOT, {
   bugs: backlog.summary.bugs,
   notes: notes.notes.length,
@@ -63,5 +66,5 @@ if (problems.length > 0) {
   console.error(`verify: ${problems.length} problem(s)`)
   process.exitCode = 1
 } else {
-  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch, code-invariants (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows, xfail ${testArch.xfailCount}, repro-dirs ${testArch.forbiddenReproDirs.length}, any ${codeInvariants.counts['no-new-explicit-any']})`)
+  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch, code-invariants, module-boundaries (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows, xfail ${testArch.xfailCount}, repro-dirs ${testArch.forbiddenReproDirs.length}, any ${codeInvariants.counts['no-new-explicit-any']}, cycles ${moduleBoundaries.cycleCount}, client-mods ${moduleBoundaries.clientRuntimeModules})`)
 }

@@ -157,3 +157,44 @@ test('behavior-eval evidence gate accepts an explicitly unverified current-surfa
     else process.env.CODE_INVARIANTS_TODAY = prevToday
   }
 })
+
+test('behavior-eval triggerDigest invalidates when analyze-payload-schemas.ts or behavior-eval-scenarios.ts changes', () => {
+  const prevToday = process.env.CODE_INVARIANTS_TODAY
+  process.env.CODE_INVARIANTS_TODAY = '2026-12-26'
+  try {
+    withRoot((root) => {
+      mkdirSync(join(root, 'packages/dsh-deals-butler/src/engine'), { recursive: true })
+      mkdirSync(join(root, 'checks/lib'), { recursive: true })
+      mkdirSync(join(root, 'docs/verification'), { recursive: true })
+      const schemaFile = join(root, 'packages/dsh-deals-butler/src/engine/analyze-payload-schemas.ts')
+      const scenariosFile = join(root, 'checks/lib/behavior-eval-scenarios.ts')
+      writeFileSync(schemaFile, 'export const ANALYZE_PAYLOAD_SCHEMAS = { v: 1 }\n')
+      writeFileSync(scenariosFile, "export const SCENARIO_IDS = ['S1'] as const\n")
+      const baseDigest = computeBehaviorEvalTriggerDigest(root)
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'unverified',
+        verifiedAt: '2026-12-26',
+        expires: '2027-01-09',
+        owner: '@deals-owner',
+        triggerDigest: baseDigest,
+        unverifiedReason: 'no model credential in this environment',
+      }))
+      assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
+
+      // Mutate analyze-payload-schemas.ts -> triggerDigest must change and fail verification.
+      writeFileSync(schemaFile, 'export const ANALYZE_PAYLOAD_SCHEMAS = { v: 2 }\n')
+      assert.notEqual(computeBehaviorEvalTriggerDigest(root), baseDigest)
+      assert.ok(verifyBehaviorEvalEvidence(root).problems.some((p) => p.includes('triggerDigest')))
+
+      // Restore schema file and mutate behavior-eval-scenarios.ts -> triggerDigest must change and fail.
+      writeFileSync(schemaFile, 'export const ANALYZE_PAYLOAD_SCHEMAS = { v: 1 }\n')
+      writeFileSync(scenariosFile, "export const SCENARIO_IDS = ['S1', 'S2'] as const\n")
+      assert.notEqual(computeBehaviorEvalTriggerDigest(root), baseDigest)
+      assert.ok(verifyBehaviorEvalEvidence(root).problems.some((p) => p.includes('triggerDigest')))
+    })
+  } finally {
+    if (prevToday === undefined) delete process.env.CODE_INVARIANTS_TODAY
+    else process.env.CODE_INVARIANTS_TODAY = prevToday
+  }
+})

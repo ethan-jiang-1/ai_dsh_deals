@@ -5,7 +5,7 @@
 | 路径 | 作用 |
 |---|---|
 | [verify.ts](verify.ts) | 静态门禁总编排入口（`pnpm verify`）：串联 `rules/` 下全部检查模块 |
-| [gate-negative.ts](gate-negative.ts) | 门禁负控变异套件入口（`pnpm gate:negative`）：在临时副本里做 53 条变异，验证门禁会真正变红（启动时经 `tools/test/cpu-budget.ts` 幂等降为 `nice 10` 并限制并发） |
+| [gate-negative.ts](gate-negative.ts) | 门禁负控变异套件入口（`pnpm gate:negative`）：在临时副本里按实时变异套件运行（实时数量见 current-verification.json），验证门禁会真正变红（启动时经 `tools/test/cpu-budget.ts` 幂等降为 `nice 10` 并限制并发） |
 | [lib/shared-fs.ts](lib/shared-fs.ts) | 仓内共享文件遍历器（统一跳过生成 `lib/`、保留 `src/lib` 与 `tests/lib`） |
 | [lib/shared-markdown.ts](lib/shared-markdown.ts) | CommonMark 代码围栏状态机，以及不可变 `_backlog/_archived/` 历史路径豁免单 owner |
 | [lib/module-specifiers.ts](lib/module-specifiers.ts) | 基于 `typescript@5.9.3` AST 的模块说明符扫描（静/动态 import、require、`getBuiltinModule`、`createRequire` 别名） |
@@ -18,7 +18,8 @@
 | [rules/private-paths.ts](rules/private-paths.ts) | 拦截开发者 home 绝对路径；报错点名 `resolveInstalledDshPackageDir()`（`tools/harness/dsh-install.ts`） |
 | [rules/agent-notes.ts](rules/agent-notes.ts) | Agent Note 生命周期、目录、头部与章节检查（`pnpm notes:verify`） |
 | [rules/backlog.ts](rules/backlog.ts) | backlog 形状、状态、索引镜像、活跃 bug 索引、`issue-evidence`/`fix-evidence` 与取号（`pnpm backlog:verify` / `backlog:next-bug-id`） |
-| [rules/code-invariants.ts](rules/code-invariants.ts) | 6 条 AST 代码不变量门禁（显式 `any`、`JSON.stringify` 相等、引擎裸 `fs`、可空金额强转、不可信裸 `{}` 字典、报错直插原始参数），配只降不升棘轮 [rules/code-invariants-ratchet.json](rules/code-invariants-ratchet.json) 与三锁豁免 |
+| [rules/code-invariants.ts](rules/code-invariants.ts) | AST 代码不变量门禁（规则清单以 `INVARIANT_RULE_IDS` 为唯一事实源），配只降不升棘轮 [rules/code-invariants-ratchet.json](rules/code-invariants-ratchet.json) 与三锁豁免 |
+| [rules/module-boundaries.ts](rules/module-boundaries.ts) | TS AST 模块边界门禁（7 条规则：零循环依赖、禁 `src/` `export *` Barrel、单向分层、`client` 传递浏览器安全含裸 `isBuiltin`、`tools/` 禁引 `probes/`、包源码 `package-src-containment`、非测试代码 `tests-folder-is-private`） |
 | [rules/test-architecture.ts](rules/test-architecture.ts) | 测试架构 3.0 单一规则源：禁 `tests/repro`、AST 校验 `knownBug()` 仅绑活跃卡、禁新建批次命名测试文件 |
 | [rules/verification-current.ts](rules/verification-current.ts) | `docs/verification/current-verification.json` 的 `sourceDigest` 与可重算计数 freshness（`pnpm verification:digest`） |
 | [rules/behavior-eval-evidence.ts](rules/behavior-eval-evidence.ts) | `behavior-eval` 的 `triggerDigest` 与 `docs/verification/behavior-eval-current.json` freshness（`pnpm behavior-eval:digest`） |
@@ -47,11 +48,16 @@
 ### 测试架构 3.0 门禁
 - **Authority：** `checks/rules/test-architecture.ts`（被 `checks/verify.ts` 与 `tools/governance/bugs.ts` 共用）。
 - **Bad inputs：** 禁用 repro 目录；残留非活跃卡 `knownBug(...)`；新建批次命名测试；非归档文档链接 `tests/repro/`。
-- **Legacy exit：** 15 个既有批次命名文件白名单；`_backlog/_archived/` 历史只读豁免（含 `shared-markdown.ts` 的 `ARCHIVED_MOVED_PATHS` 闭集）。
+- **Legacy exit：** 既有批次命名文件白名单（三锁清单见 `test-architecture.ts` 的 `LEGACY_BATCH_NAMED_TEST_FILES`）；`_backlog/_archived/` 历史只读豁免（含 `shared-markdown.ts` 的 `ARCHIVED_MOVED_PATHS` 闭集）。
 
 ### 当前验证 / 模型行为评测 freshness 门
 - **Authority：** `checks/rules/verification-current.ts`（`docs/verification/current-verification.json`）与 `checks/rules/behavior-eval-evidence.ts`（`docs/verification/behavior-eval-current.json`）。
 - **Proof：** `tests/checks/verification-current.contract.test.ts`、`tests/checks/behavior-eval-evidence.contract.test.ts`、`gate-negative`。
+
+### 模块边界与反 Barrel 门禁
+- **Authority：** `checks/rules/module-boundaries.ts`（编排于 `checks/verify.ts`，复用 `checks/lib/shared-fs.ts`、`checks/lib/module-specifiers.ts` 与 Node `isBuiltin`）。
+- **Bad inputs：** runtime 或 type-only 相对循环依赖；`packages/dsh-deals-butler/src/` 内的 `export *` 巨型 Barrel；违反单向分层的跨层 import（`engine -> tools/host/client`、`client/host -> tools` 等）；从 `src/client/index.ts` 出发的运行时传递链路引用 `node:*`/裸 Node 内建模块（`isBuiltin`）/`src/host/`/`src/tools/`；`tools/` 引用 `probes/`；`packages/<pkg>/src/` 相对路径逃出所属包 `src/`；`packages/`/`checks/`/`tools/`/`probes/`/`benchmarks/` 引用 `tests/`。
+- **Proof：** `tests/checks/module-boundaries.contract.test.ts` + `checks/gate-negative.ts`（7 条变异）。
 
 ### 本机绝对路径、棘轮收紧与防逃逸 4.0 AST 门禁
 - **Authority：** `checks/rules/private-paths.ts`、`checks/rules/code-invariants.ts`、`checks/rules/code-invariants-ratchet.json`、`checks/lib/shared-fs.ts`、`checks/lib/shared-markdown.ts`、`checks/lib/module-specifiers.ts`。

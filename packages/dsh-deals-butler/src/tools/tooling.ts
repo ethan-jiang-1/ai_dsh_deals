@@ -44,7 +44,7 @@ import {
   runMoqStressSweep,
   type DealArchetypeBlueprintRecord,
 } from '../engine/declarative-eval.ts'
-import { ANALYZE_PAYLOAD_SCHEMAS } from './analyze-schema.ts'
+import { ANALYZE_PAYLOAD_SCHEMAS } from '../engine/analyze-payload-schemas.ts'
 import { registerArchetypeSkillProvider, type SkillHostContextLike } from './archetype-skill-provider.ts'
 import { registerDealCommand, registerDealsActionCardSkillProvider, type CommandSkillHostContextLike } from './deal-command.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'

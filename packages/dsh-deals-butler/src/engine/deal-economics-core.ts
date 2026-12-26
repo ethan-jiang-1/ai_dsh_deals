@@ -34,8 +34,6 @@ import {
   vatSurchargeBig,
 } from './deal-finance-core.ts'
 
-import { assertValidEvaluationResult } from './declarative-eval.ts'
-
 export const KERNEL_ALERT_DEFAULTS = Object.freeze({
   cashTrapAlertDays: 30,
   discountAlertBps: 2000,
@@ -2583,6 +2581,133 @@ export function extractChildFinancingCents(archetypeId: DealArchetypeId, childEv
   return value
 }
 
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const VALID_VERDICTS: ReadonlySet<string> = new Set(['能接', '有条件接', '不能接', '待核实'])
+const VALID_CONFIDENCES: ReadonlySet<string> = new Set(['已证实', '推断', '缺失'])
+const VALID_METRIC_UNITS: ReadonlySet<string> = new Set(['bps', 'tenths-month'])
+const VALID_METRIC_DIRECTIONS: ReadonlySet<string> = new Set(['higher-better', 'lower-better'])
+const VALID_CLAUSE_SEVERITIES: ReadonlySet<string> = new Set(['danger', 'warn', 'info'])
+
+/**
+ * Shared fail-closed validation applied to custom Layer 2 kernels both at
+ * registration time (`validateCustomKernel`) and at runtime inside
+ * `evaluateDealEconomics()` / `evaluateDealWithBlueprint()`.
+ */
+export function assertValidEvaluationResult(
+  expectedArchetypeId: DealArchetypeId,
+  raw: unknown,
+  label = 'kernel',
+): DealEvaluationResult {
+  if (!isPlainRecord(raw)) {
+    throw new Error(`${label} returned non-object`)
+  }
+  if (raw.archetypeId !== expectedArchetypeId) {
+    throw new Error(`${label} returned mismatched archetypeId`)
+  }
+  if (typeof raw.verdict !== 'string' || !VALID_VERDICTS.has(raw.verdict)) {
+    throw new Error(`${label} returned invalid verdict`)
+  }
+  if (typeof raw.confidence !== 'string' || !VALID_CONFIDENCES.has(raw.confidence)) {
+    throw new Error(`${label} returned invalid confidence`)
+  }
+  if (
+    typeof raw.revExVatCents !== 'bigint'
+    || typeof raw.netProfitCents !== 'bigint'
+    || typeof raw.peakCashOutCents !== 'bigint'
+  ) {
+    throw new Error(`${label} must emit bigint money fields`)
+  }
+  if (raw.peakCashOutCents < 0n) {
+    throw new Error(`${label} emitted negative peakCashOutCents`)
+  }
+  if (!isPlainRecord(raw.primaryMetric)) {
+    throw new Error(`${label} missing primaryMetric object`)
+  }
+  const pm = raw.primaryMetric
+  if (typeof pm.unit !== 'string' || !VALID_METRIC_UNITS.has(pm.unit)) {
+    throw new Error(`${label} invalid primaryMetric.unit`)
+  }
+  if (typeof pm.direction !== 'string' || !VALID_METRIC_DIRECTIONS.has(pm.direction)) {
+    throw new Error(`${label} invalid primaryMetric.direction`)
+  }
+  if (pm.valueBps !== null && typeof pm.valueBps !== 'bigint') {
+    throw new Error(`${label} primaryMetric.valueBps must be bigint or null`)
+  }
+  if (pm.valueTenthsMonth !== null && typeof pm.valueTenthsMonth !== 'bigint') {
+    throw new Error(`${label} primaryMetric.valueTenthsMonth must be bigint or null`)
+  }
+  if (typeof pm.floorVal !== 'number' || !Number.isFinite(pm.floorVal) || typeof pm.targetVal !== 'number' || !Number.isFinite(pm.targetVal)) {
+    throw new Error(`${label} primaryMetric floorVal/targetVal must be finite numbers`)
+  }
+  if (!Array.isArray(raw.breakdown) || !Array.isArray(raw.cashflow) || !Array.isArray(raw.clauses)) {
+    throw new Error(`${label} missing breakdown/cashflow/clauses arrays`)
+  }
+  if ((expectedArchetypeId === 'composite' || raw.revExVatCents !== 0n) && raw.breakdown.length === 0) {
+    throw new Error(`${label} breakdown must not be empty`)
+  }
+  for (const item of raw.breakdown) {
+    if (!isPlainRecord(item) || typeof item.key !== 'string' || (item.label !== undefined && typeof item.label !== 'string')) {
+      throw new Error(`${label} breakdown item shape invalid`)
+    }
+    if (typeof item.amountCents !== 'bigint') {
+      throw new Error(`${label} breakdown amountCents must be bigint`)
+    }
+    if (item.shareBps !== null && typeof item.shareBps !== 'bigint') {
+      throw new Error(`${label} breakdown shareBps must be bigint or null`)
+    }
+  }
+  for (const item of raw.cashflow) {
+    if (!isPlainRecord(item) || typeof item.day !== 'number' || !Number.isFinite(item.day)) {
+      throw new Error(`${label} cashflow item day must be finite`)
+    }
+    if (typeof item.deltaCents !== 'bigint' || typeof item.cumulativeCents !== 'bigint') {
+      throw new Error(`${label} cashflow amounts must be bigint`)
+    }
+  }
+  for (const item of raw.clauses) {
+    if (!isPlainRecord(item) || typeof item.key !== 'string' || item.key.trim() === '') {
+      throw new Error(`${label} clause item key invalid`)
+    }
+    if (typeof item.severity !== 'string' || !VALID_CLAUSE_SEVERITIES.has(item.severity)) {
+      throw new Error(`${label} clause item severity invalid`)
+    }
+  }
+  if (expectedArchetypeId === 'composite') {
+    if (!isPlainRecord(raw.composite) || typeof raw.composite.nominalProfitCents !== 'bigint') {
+      throw new Error(`${label} composite summary missing nominalProfitCents bigint`)
+    }
+  }
+  if (raw.verdict === '能接' && raw.clauses.length > 0) {
+    throw new Error(`${label} violated 能接 => 无必谈条款 invariant`)
+  }
+  const primaryMetric: DealEvaluationResult['primaryMetric'] = {
+    unit: pm.unit as DealEvaluationResult['primaryMetric']['unit'],
+    direction: pm.direction as DealEvaluationResult['primaryMetric']['direction'],
+    valueBps: typeof pm.valueBps === 'bigint' ? pm.valueBps : null,
+    valueTenthsMonth: typeof pm.valueTenthsMonth === 'bigint' ? pm.valueTenthsMonth : null,
+    floorVal: typeof pm.floorVal === 'number' ? pm.floorVal : 0,
+    targetVal: typeof pm.targetVal === 'number' ? pm.targetVal : 0,
+    uncertainUpperBoundOnly: Boolean(pm.uncertainUpperBoundOnly),
+  }
+  const typedRaw: DealEvaluationResult = {
+    ...(raw as Partial<DealEvaluationResult>),
+    archetypeId: expectedArchetypeId,
+    verdict: raw.verdict as DealVerdict,
+    confidence: raw.confidence as DealEvaluationResult['confidence'],
+    isModified: Boolean(raw.isModified),
+    revExVatCents: raw.revExVatCents,
+    netProfitCents: raw.netProfitCents,
+    peakCashOutCents: raw.peakCashOutCents,
+    primaryMetric,
+    breakdown: raw.breakdown as DealEvaluationResult['breakdown'],
+    cashflow: raw.cashflow as DealEvaluationResult['cashflow'],
+    clauses: raw.clauses as DealEvaluationResult['clauses'],
+  }
+  return finalizeDealEvaluation(typedRaw)
+}
 
 export function evaluateDealEconomics(
   input: DealAnalyzeInput,

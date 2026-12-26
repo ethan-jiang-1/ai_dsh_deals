@@ -38,7 +38,7 @@ import {
 import {
   buildWorkflowOverrideJson,
   type WorkflowOverrideEntry,
-} from '../engine/workflow-gate-core.ts'
+} from '../engine/workflow-contract.ts'
 import { formatEvidenceScopeLabel } from './helpers.ts'
 
 interface TranslateFn {

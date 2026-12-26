@@ -6,7 +6,7 @@
 |---|---|---|
 | `harness/` | 隔离 DSH 运行环境、启动、体检、模型继承与共享底层 | [harness.ts](harness/harness.ts)（`pnpm harness` / `pnpm start`）、[harness.patch.yml](harness/harness.patch.yml)、[doctor.ts](harness/doctor.ts)（`pnpm harness:doctor`）、[default-model-inherit.ts](harness/default-model-inherit.ts)、[inherit-policy.ts](harness/inherit-policy.ts)、[dsh-install.ts](harness/dsh-install.ts)（`resolveInstalledDshPackageDir()`）、[chrome.ts](harness/chrome.ts)（`findChromePath()`）、[pnpm-store.ts](harness/pnpm-store.ts) |
 | `build/` | 插件编译、Client 打包与本地发布暂存 | [build-plugin.ts](build/build-plugin.ts)（`pnpm build`）、[build-dist.ts](build/build-dist.ts)（`pnpm build:dist`）、[dist-readme.template](build/dist-readme.template) |
-| `test/` | 测试运行器、共享 CPU 预算与遥测 reporter | [run-tests.ts](test/run-tests.ts)（`pnpm test` / `pnpm test:raw`）、[cpu-budget.ts](test/cpu-budget.ts)、[telemetry-reporter.ts](test/telemetry-reporter.ts) |
+| `test/` | 测试运行器、共享 CPU 预算、遥测 reporter 与内存 `.xlsx` 夹具构造器 | [run-tests.ts](test/run-tests.ts)（`pnpm test` / `pnpm test:raw`）、[cpu-budget.ts](test/cpu-budget.ts)、[telemetry-reporter.ts](test/telemetry-reporter.ts)、[xlsx-builder.ts](test/xlsx-builder.ts) |
 | `deals/` | 面向生意管家引擎、工作流与管理员的只读 CLI | [demo.ts](deals/demo.ts)（`pnpm demo`）、[workflow-cli.ts](deals/workflow-cli.ts)（`pnpm wf:*`）、[export-overlay.ts](deals/export-overlay.ts)（生成 Cordis overlay YAML + `readonly-guard-policy.json`） |
 | `governance/` | 仓库缺陷通道、评测证据与人工验收指标 CLI | [bugs.ts](governance/bugs.ts)（`pnpm bug:*`）、[behavior-eval-evidence.ts](governance/behavior-eval-evidence.ts)（`pnpm behavior-eval:evidence`）、[metrics.ts](governance/metrics.ts)（`pnpm metrics`） |
 
@@ -19,7 +19,7 @@
 - [export-overlay.ts](deals/export-overlay.ts)：管理员只读 CLI，生成 DSH `0.3.0-rc.4` Cordis overlay YAML（LLM + 可选只读 MCP `${credential:REF}` + 默认禁用未守卫内置 preset）与校验通过的 `readonly-guard-policy.json`；拒绝明文密钥与写动作动词，不改任何 DSH profile。
 - [workflow-cli.ts](deals/workflow-cli.ts)：零模型 v2 多角色工作流校验（`pnpm wf:check`）、一屏解析（`pnpm wf:explain`）、预演（`pnpm wf:dry-run`）与骨架生成（`pnpm wf:scaffold`）。
 - [bugs.ts](governance/bugs.ts)：缺陷通道脚手架（`new` / `archive` / `index` / `stats`）；`--repro-file` 与 `tests/repro/` 已于 2026-12-22 退役，确定性缺陷用 `knownBug('BUG-NNN', ...)`。
-- [behavior-eval-evidence.ts](governance/behavior-eval-evidence.ts)：在有凭据跑完 `behavior-eval`（模型行为评测）live 后写入 `triggerDigest`、8/8 pass^3 报告与审阅说明；无凭据只允许 `--unverified`。
+- [behavior-eval-evidence.ts](governance/behavior-eval-evidence.ts)：在有凭据跑完 `behavior-eval`（模型行为评测）live 后写入 `triggerDigest`、全场景 pass^3 报告与审阅说明；无凭据只允许 `--unverified`。
 - [build-dist.ts](build/build-dist.ts)：按包 `files` 暂存到 `_dist/`（TGZ、`SHA256SUMS`、README），私有仓不对外发布。
 - [run-tests.ts](test/run-tests.ts) + [cpu-budget.ts](test/cpu-budget.ts)：统一限制并发为 `max(1, min(4, floor(cores / 2)))` 并幂等降为 `nice 10`（`DEALS_TEST_WORKERS` / `DEALS_TEST_NICE` 可覆盖），`--raw` 跳过横幅/遥测/预算检查。
 

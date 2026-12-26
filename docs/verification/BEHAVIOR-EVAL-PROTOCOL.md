@@ -4,7 +4,7 @@
 
 ## 当前证据 freshness（2026-12-26 起）
 
-- `checks/rules/behavior-eval-evidence.ts` 对 model-visible 触发面（preset、业务 skills、archetypes、`src/tools`、guard policy、`behavior-eval` 探针源码）算 `triggerDigest`；[behavior-eval-current.json](behavior-eval-current.json) 必须与当前 digest 一致，否则 `pnpm verify` 红并给出复跑命令。
+- `checks/rules/behavior-eval-evidence.ts` 对 model-visible 触发面（preset、业务 skills、archetypes、`src/tools`、`src/engine/analyze-payload-schemas.ts`、guard policy、`checks/lib/behavior-eval-scenarios.ts`、`behavior-eval` 探针源码）算 `triggerDigest`；[behavior-eval-current.json](behavior-eval-current.json) 必须与当前 digest 一致，否则 `pnpm verify` 红并给出复跑命令。
 - 当前记录是 **`status: unverified`（14 天过期制）**：`unverified` 记录必须同时携带 `owner`（`@handle`）与 `expires`（`YYYY-MM-DD`，不超过 `verifiedAt + 14` 天）；过期即变红。无在线凭据时仅可用 `pnpm behavior-eval:evidence --unverified '<缺什么>' --expires YYYY-MM-DD --owner @deals-owner` 更新未验证状态，不能伪造 pass。
 - 有凭据后：`pnpm probe:behavior-eval:live --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json`；人工审阅保留的脱敏 transcript 后，`pnpm behavior-eval:evidence --record docs/verification/behavior-eval-current-report.json --audit '<审阅结论>'`。
 - `pnpm verify` 只保证“证据记录与触发面一致、未过期且与本文 12 场景表同步”，以及 verified 记录有 `12/12` `pass^3`；它不证明模型行为，真实模型判断仍以 `behavior-eval` 报告与原始 transcript 为准。

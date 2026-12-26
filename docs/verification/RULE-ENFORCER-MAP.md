@@ -5,6 +5,7 @@
 | 规则（人话） | 所属轨道 | 当前强制执行手段 | 状态与后续动作 |
 |---|---|---|---|
 | 运行时零外部 npm 包；client 不引 Node 模块 | 确定性 | L2 `checks/lib/module-specifiers.ts`（TS AST） | **已锁死**（Wave 1 切 AST，终结 `BUG-087/145/223/305`） |
+| 零循环依赖、禁 `src/` `export *` Barrel、单向分层、`client` 传递浏览器安全（含裸内建模块）、`tools/` 禁引 `probes/`、`packages/<pkg>/src/` 防越界、非测试代码禁引 `tests/` | 确定性 | L2 `checks/rules/module-boundaries.ts`（TS AST + 传递图遍历 + `isBuiltin` + 7 条 `gate-negative` 变异） | **已锁死**（零运行时依赖替代 `dependency-cruiser`；`type-only` 跨层仍放行但入环检） |
 | 已归档缺陷不得残留 `knownBug()` | 确定性 | L2 `checks/rules/test-architecture.ts`（TS AST） | **已锁死**（Wave 1 切 AST，终结 `BUG-221/304`） |
 | 合同条款账命令与目标文件真实可执行 | 确定性 | L2 `checks/rules/contract-map.ts` + `checks/lib/shared-markdown.ts` | **已锁死**（Wave 1 补空子命令/环境变量前缀） |
 | 禁止新增显式 `any` 掏空 TS `strict: true` | 确定性 | L2 `checks/rules/code-invariants.ts` `no-new-explicit-any`（`schema: 2` 三锁棘轮，`src/engine/` 已清零为 **0**） | **已锁死增量**（实时上限以 `checks/rules/code-invariants-ratchet.json` 为唯一事实源；逐项带 `reason`/`expires`/`owner`） |
@@ -21,7 +22,7 @@
 | 探针禁止裸 `sleep()` / `timers/promises` / 延时 Promise | 确定性 | L2 `checks/rules/test-architecture.ts` `no-raw-sleep-in-probes`（指路 `probes/shared/wait-for.ts`） | **已锁死**（全 `probes/` 除 `wait-for.ts` 清零） |
 | 测试/工具/探针不得硬编码开发者 home 绝对路径 | 确定性 | L2 `checks/rules/private-paths.ts`（TS 源扫描） | **已锁死**（`resolveInstalledDshPackageDir()`） |
 | 真实经营数据表不得进提交 | 确定性 | L2 `checks/rules/hygiene.ts` tracked CSV/XLSX 检查（仅 `deals-workspace/` 合成夹具放行）+ 人工评审 | **已锁死形态**（文件类型/路径；内容与脱敏仍人审） |
-| `mistakeClass` 闭集收敛；新缺陷记录 `leverageLayer` 及降级理由；复发须证伪前提并 L1 重切 | 确定性 | L2 `checks/rules/backlog.ts` + `checks/rules/mistake-classes.json`（24 canonical + 135 legacyAliases）+ `verifyRecurrence`（活跃区+归档区全扫描） | **已锁死**（`effectiveFrom: 2026-12-26` 后新/活跃卡强制 canonical；历史归档兼容） |
+| `mistakeClass` 闭集收敛；新缺陷记录 `leverageLayer` 及降级理由；复发须证伪前提并 L1 重切 | 确定性 | L2 `checks/rules/backlog.ts` + `checks/rules/mistake-classes.json`（24 canonical + 135 legacyAliases）+ `verifyRecurrence`（活跃区+归档区全扫描） | **已锁死**（`effectiveFrom: 2026-12-27` 后新/活跃卡强制 canonical；历史归档兼容） |
 | `archetypes/**` 与 `presets/deals/skills/**/SKILL.md` 禁考场词 | 确定性 | L2 `checks/rules/archetypes.ts` + `checks/rules/bundle.ts`（复用 `assertNoExamWords`） | **已锁死**（`host-economics-judge`/`*-judge-*`/`裁判` 已清场为 `verdict`/`核验`） |
 | 跨出口数据与投影一致性（overview/health/quote/analyze/evidence/projections） | 确定性 | L3 `tests/tools/cross-exit-oracle.contract.test.ts`（含 `dealsMatter`/`dealsCanvas` 真 `apply()`） | **已锁死** |
 | DSH 工具 schema、20 例差分矩阵、`client.inject` 与载荷兼容安装版 DSH | 确定性 | L3 `probe:dsh-contract`（调用真 `@deepseek-ai/dsh-tools` `assertObjectJsonSchema` / `validateJsonSchemaValue` + `snapshotJsonValue()` + 20 例差分校验） | **已锁死** |

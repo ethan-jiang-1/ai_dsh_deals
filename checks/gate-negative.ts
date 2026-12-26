@@ -789,6 +789,55 @@ try {
     'no-silent-catch-in-host-tools',
   )
   // Pass -> Fail -> Pass bite proofs for checks/rules/module-boundaries.ts (5 rules).
+  expectFailure(
+    '运行时循环依赖会被 module-boundaries no-circular-imports 拦截',
+    'packages/dsh-deals-butler/src/engine/risks.ts',
+    (text: string) => `import { DEFAULT_RULES as _NEG_RULES } from './rules-core.ts'\nvoid _NEG_RULES\n${text}`,
+    ['checks/verify.ts'],
+    'no-circular-imports',
+  )
+  expectFailure(
+    'engine -> tools 越层依赖会被 module-boundaries layer-direction-boundary 拦截',
+    'packages/dsh-deals-butler/src/engine/workflow-gate-core.ts',
+    (text: string) => `import { renderScan as _negRenderScan } from '../tools/render.ts'\nvoid _negRenderScan\n${text}`,
+    ['checks/verify.ts'],
+    'layer-direction-boundary',
+  )
+  expectFailure(
+    'src/ 巨型 export * barrel 会被 module-boundaries no-star-reexport-barrel 拦截',
+    'packages/dsh-deals-butler/src/engine/scan.ts',
+    (text: string) => `${text}\nexport * from './dates.ts'\n`,
+    ['checks/verify.ts'],
+    'no-star-reexport-barrel',
+  )
+  expectFailure(
+    'client 传递依赖引入 node:fs 会被 module-boundaries client-transitive-browser-safety 拦截',
+    'packages/dsh-deals-butler/src/engine/workflow-contract.ts',
+    (text: string) => `import { existsSync as _negExistsSync } from 'node:fs'\nexport const _negFsLeak = _negExistsSync\n${text}`,
+    ['checks/verify.ts'],
+    'client-transitive-browser-safety',
+  )
+  expectFailure(
+    'tools/ 反向引入 probes/ 会被 module-boundaries tools-no-probe-import 拦截',
+    'tools/governance/behavior-eval-evidence.ts',
+    (text: string) => `import { SCENARIO_IDS as _NEG_SCENARIO_IDS } from '../../probes/behavior-eval/scenario-ids.ts'\nvoid _NEG_SCENARIO_IDS\n${text}`,
+    ['checks/verify.ts'],
+    'tools-no-probe-import',
+  )
+  expectFailure(
+    'packages/<pkg>/src/ 相对路径逃出包源码会被 module-boundaries package-src-containment 拦截',
+    'packages/dsh-deals-butler/src/engine/risks.ts',
+    (text: string) => `import { SCENARIO_IDS as _negEscape } from '../../../../checks/lib/behavior-eval-scenarios.ts'\nvoid _negEscape\n${text}`,
+    ['checks/verify.ts'],
+    'package-src-containment',
+  )
+  expectFailure(
+    '非测试代码引用 tests/ 会被 module-boundaries tests-folder-is-private 拦截',
+    'probes/e2e/fixtures.ts',
+    (text: string) => `import { knownBug as _negTestPriv } from '../../tests/helpers/xfail.ts'\nvoid _negTestPriv\n${text}`,
+    ['checks/verify.ts'],
+    'tests-folder-is-private',
+  )
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

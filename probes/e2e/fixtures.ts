@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { buildXlsx, inlineRow, worksheetXml } from '../../tests/helpers/xlsx.ts'
+import { buildXlsx, inlineRow, worksheetXml } from '../../tools/test/xlsx-builder.ts'
 import { REPO_ROOT } from '../shared/runtime-fixture.ts'
 
 export type FixtureId =

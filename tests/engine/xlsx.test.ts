@@ -11,7 +11,7 @@ import { readOriginalEvidence } from '../../packages/dsh-deals-butler/src/engine
 import { runScan } from '../../packages/dsh-deals-butler/src/engine/scan.ts'
 import { sheetNameOf, TABLE_SPECS, xlsxFileOf } from '../../packages/dsh-deals-butler/src/engine/table-specs.ts'
 import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
-import { buildXlsx, inlineRow, makeZip, worksheetXml } from '../helpers/xlsx.ts'
+import { buildXlsx, inlineRow, makeZip, worksheetXml } from '../../tools/test/xlsx-builder.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 const AS_OF = '2026-12-17'

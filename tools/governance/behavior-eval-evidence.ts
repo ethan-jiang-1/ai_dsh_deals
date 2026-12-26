@@ -9,8 +9,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SCENARIO_IDS } from '../../checks/lib/behavior-eval-scenarios.ts'
 import { computeBehaviorEvalTriggerDigest } from '../../checks/rules/behavior-eval-evidence.ts'
-import { SCENARIO_IDS } from '../../probes/behavior-eval/scenario-ids.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const RECORD = 'docs/verification/behavior-eval-current.json'
