@@ -16,7 +16,7 @@
  *   rename + validated undo prevent lost history and partial/tampered restores.
  */
 import { randomBytes } from 'node:crypto'
-import { mkdir, lstat, readdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, lstat, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { DealArchetypeId } from './deal-economics-core.ts'
 import {
@@ -30,7 +30,8 @@ import {
 import { loadArchetypeBlueprints, hasSymlinkSegmentSync } from './blueprint-loader.ts'
 type LoadedArchetypes = Awaited<ReturnType<typeof loadArchetypeBlueprints>>
 import type { DealsArchetypeRegistry } from './archetype-registry.ts'
-import { confineToDirectory, isPathInside } from './safe-path.ts'
+import { assertPathInside, confineRootDir, confineToDirectory, isPathInside, realpathInside, type ConfinedPath } from './safe-path.ts'
+import { createNullProtoDict, redactErrorText } from './schema-boundary.ts'
 import { applyWorkflowOverride, type WorkflowOverrideEntry } from './workflow-gate-core.ts'
 
 export const OVERRIDE_HISTORY_LIMIT = 10
@@ -129,10 +130,10 @@ function safeParsePriorRecord(raw: string | null): Record<string, unknown> | nul
   }
 }
 
-async function assertNoSymlinkChain(dataDir: string, relDir: string): Promise<{ readonly ok: true; readonly absDir: string; readonly realRoot: string } | { readonly ok: false; readonly message: string }> {
-  let realRoot: string
+async function assertNoSymlinkChain(dataDir: string, relDir: string): Promise<{ readonly ok: true; readonly absDir: ConfinedPath; readonly realRoot: ConfinedPath } | { readonly ok: false; readonly message: string }> {
+  let realRoot: ConfinedPath
   try {
-    realRoot = await realpath(dataDir)
+    realRoot = await confineRootDir(dataDir)
   } catch {
     return { ok: false, message: '数据目录不存在或不可访问' }
   }
@@ -142,18 +143,17 @@ async function assertNoSymlinkChain(dataDir: string, relDir: string): Promise<{ 
   try {
     const confined = await confineToDirectory(realRoot, relDir)
     const parts = relDir.split(/[\\/]/).filter(Boolean)
-    let cur = realRoot
-    for (const part of parts) {
+    let cur = realRoot as string
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i]
       cur = join(cur, part)
       try {
-        const lst = await lstat(cur)
+        const confinedCur = await confineToDirectory(realRoot, parts.slice(0, i + 1).join('/'))
+        const lst = await lstat(confinedCur)
         if (lst.isSymbolicLink() || !lst.isDirectory()) {
           return { ok: false, message: '目标目录不是受控普通目录，已拒绝' }
         }
-        const realCur = await realpath(cur)
-        if (!isPathInside(realRoot, realCur)) {
-          return { ok: false, message: '目标目录真实路径越界，已拒绝' }
-        }
+        await realpathInside(realRoot, confinedCur)
       } catch (err) {
         const code = err && typeof err === 'object' && 'code' in err ? (err as { code?: unknown }).code : undefined
         if (code !== 'ENOENT') return { ok: false, message: '无法校验目标目录安全性' }
@@ -165,14 +165,14 @@ async function assertNoSymlinkChain(dataDir: string, relDir: string): Promise<{ 
   }
 }
 
-async function ensureSafeDir(dataDir: string, relDir: string): Promise<{ readonly ok: true; readonly absDir: string; readonly realRoot: string } | { readonly ok: false; readonly message: string }> {
+async function ensureSafeDir(dataDir: string, relDir: string): Promise<{ readonly ok: true; readonly absDir: ConfinedPath; readonly realRoot: ConfinedPath } | { readonly ok: false; readonly message: string }> {
   const checked = await assertNoSymlinkChain(dataDir, relDir)
   if (!checked.ok) return checked
-  await mkdir(checked.absDir, { recursive: true })
+  await mkdir(assertPathInside(checked.realRoot, checked.absDir), { recursive: true })
   return assertNoSymlinkChain(dataDir, relDir)
 }
 
-async function assertTargetFileSafe(realRoot: string, dirPath: string, fileName: string): Promise<string> {
+async function assertTargetFileSafe(realRoot: ConfinedPath, dirPath: ConfinedPath, fileName: string): Promise<ConfinedPath> {
   const targetPath = resolve(dirPath, fileName)
   if (!isPathInside(realRoot, targetPath)) {
     throw new SymlinkRejectedError('目标文件路径越界，已按安全策略拒绝')
@@ -182,25 +182,22 @@ async function assertTargetFileSafe(realRoot: string, dirPath: string, fileName:
     if (existing.isSymbolicLink() || !existing.isFile()) {
       throw new SymlinkRejectedError('目标文件是符号链接或非普通文件，已按安全策略拒绝')
     }
-    const realFile = await realpath(targetPath)
-    if (!isPathInside(realRoot, realFile)) {
-      throw new SymlinkRejectedError('目标文件真实路径越界，已按安全策略拒绝')
-    }
+    const realFile = await realpathInside(realRoot, targetPath)
   } catch (err) {
     if (err instanceof SymlinkRejectedError) throw err
     const code = err && typeof err === 'object' && 'code' in err ? (err as { code?: unknown }).code : undefined
     if (code !== 'ENOENT') throw err
   }
-  return targetPath
+  return targetPath as ConfinedPath
 }
 
-async function atomicWriteUtf8(realRoot: string, dirPath: string, fileName: string, content: string, maxBytes = MAX_STUDIO_OVERRIDE_FILE_BYTES): Promise<void> {
+async function atomicWriteUtf8(realRoot: ConfinedPath, dirPath: ConfinedPath, fileName: string, content: string, maxBytes = MAX_STUDIO_OVERRIDE_FILE_BYTES): Promise<void> {
   if (Buffer.byteLength(content, 'utf8') > maxBytes) {
     throw new Error('配置文件超过安全上限')
   }
   const targetPath = await assertTargetFileSafe(realRoot, dirPath, fileName)
   const tmpName = `.${fileName}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`
-  const tmpPath = resolve(dirPath, tmpName)
+  const tmpPath = await confineToDirectory(dirPath, tmpName)
   await writeFile(tmpPath, content, { encoding: 'utf8', mode: 0o600 })
   try {
     await rename(tmpPath, targetPath)
@@ -211,12 +208,12 @@ async function atomicWriteUtf8(realRoot: string, dirPath: string, fileName: stri
 }
 
 async function applyFileBatchAtomically(
-  realRoot: string,
-  dirPath: string,
+  realRoot: ConfinedPath,
+  dirPath: ConfinedPath,
   writes: ReadonlyMap<string, string | null>,
 ): Promise<string[]> {
   // Phase 1: preflight every target path before touching disk
-  const targetPaths = new Map<string, string>()
+  const targetPaths = new Map<string, ConfinedPath>()
   for (const [fileName, content] of writes.entries()) {
     if (content !== null && Buffer.byteLength(content, 'utf8') > MAX_STUDIO_OVERRIDE_FILE_BYTES) {
       throw new Error('配置文件超过 5 MiB 安全上限')
@@ -224,23 +221,23 @@ async function applyFileBatchAtomically(
     targetPaths.set(fileName, await assertTargetFileSafe(realRoot, dirPath, fileName))
   }
   // Phase 2: stage all temporary files first
-  const staged: Array<{ readonly fileName: string; readonly tmpPath: string; readonly targetPath: string }> = []
+  const staged: Array<{ readonly fileName: string; readonly tmpPath: ConfinedPath; readonly targetPath: ConfinedPath }> = []
   try {
     for (const [fileName, content] of writes.entries()) {
       if (content === null) continue
       const tmpName = `.${fileName}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`
-      const tmpPath = resolve(dirPath, tmpName)
+      const tmpPath = await confineToDirectory(dirPath, tmpName)
       await writeFile(tmpPath, content, { encoding: 'utf8', mode: 0o600 })
       staged.push({ fileName, tmpPath, targetPath: targetPaths.get(fileName)! })
     }
   } catch (err) {
-    for (const s of staged) await unlink(s.tmpPath).catch(() => {})
+    for (const s of staged) await unlink(assertPathInside(dirPath, s.tmpPath)).catch(() => {})
     throw err
   }
   // Phase 3: rename staged files and unlink cleared files
   const savedFiles: string[] = []
   for (const s of staged) {
-    await rename(s.tmpPath, s.targetPath)
+    await rename(assertPathInside(dirPath, s.tmpPath), assertPathInside(realRoot, s.targetPath))
     savedFiles.push(s.fileName)
   }
   for (const [fileName, content] of writes.entries()) {
@@ -251,19 +248,19 @@ async function applyFileBatchAtomically(
   return savedFiles
 }
 
-async function readCurrentOverrideFiles(realRoot: string, slugDir: string): Promise<Record<string, string | null>> {
-  const out: Record<string, string | null> = {}
+async function readCurrentOverrideFiles(realRoot: ConfinedPath, slugDir: ConfinedPath): Promise<Record<string, string | null>> {
+  const out = createNullProtoDict<string | null>()
   for (const name of OVERRIDE_FILENAMES) {
     const abs = join(slugDir, name)
+    if (!isPathInside(realRoot, abs)) {
+      throw new SymlinkRejectedError(`配置文件 ${name} 路径越界，已按安全策略拒绝`)
+    }
     try {
       const lst = await lstat(abs)
       if (lst.isSymbolicLink() || !lst.isFile()) {
         throw new SymlinkRejectedError(`配置文件 ${name} 是符号链接或非普通文件，已按安全策略拒绝`)
       }
-      const realFile = await realpath(abs)
-      if (!isPathInside(realRoot, realFile)) {
-        throw new SymlinkRejectedError(`配置文件 ${name} 真实路径越界，已按安全策略拒绝`)
-      }
+      const realFile = await realpathInside(realRoot, abs)
       out[name] = await readFile(realFile, 'utf8')
     } catch (err) {
       if (err instanceof SymlinkRejectedError) throw err
@@ -278,7 +275,7 @@ async function readCurrentOverrideFiles(realRoot: string, slugDir: string): Prom
   return out
 }
 
-async function listHistoryFiles(histDir: string): Promise<string[]> {
+async function listHistoryFiles(histDir: ConfinedPath): Promise<string[]> {
   try {
     const lst = await lstat(histDir)
     if (lst.isSymbolicLink() || !lst.isDirectory()) return []
@@ -303,14 +300,17 @@ async function pushHistorySnapshot(dataDir: string, slug: string, reason: 'save'
   const all = await listHistoryFiles(histCheck.absDir)
   while (all.length > OVERRIDE_HISTORY_LIMIT) {
     const oldest = all.shift()
-    if (oldest) await rm(join(histCheck.absDir, oldest), { force: true })
+    if (oldest) {
+      const oldestPath = await confineToDirectory(histCheck.absDir, oldest)
+      await rm(oldestPath, { force: true })
+    }
   }
 }
 
 export async function getArchetypeOverrideHistory(
   dataDir: string,
 ): Promise<Partial<Record<DealArchetypeId, ArchetypeOverrideHistorySummary>>> {
-  const out: Partial<Record<DealArchetypeId, ArchetypeOverrideHistorySummary>> = {}
+  const out: Partial<Record<DealArchetypeId, ArchetypeOverrideHistorySummary>> = createNullProtoDict()
   const entries = Object.entries(ARCHETYPE_DIR_SLUGS) as Array<[DealArchetypeId, string]>
   for (const [archId, slug] of entries) {
     let hasOverrides = false
@@ -318,7 +318,8 @@ export async function getArchetypeOverrideHistory(
     if (archCheck.ok) {
       for (const f of OVERRIDE_FILENAMES) {
         try {
-          const lst = await lstat(join(archCheck.absDir, f))
+          const target = await confineToDirectory(archCheck.absDir, f)
+          const lst = await lstat(target)
           if (!lst.isSymbolicLink() && lst.isFile()) {
             hasOverrides = true
             break
@@ -336,15 +337,13 @@ export async function getArchetypeOverrideHistory(
       historyCount = snaps.length
       if (snaps.length > 0) {
         try {
-          const snapAbs = join(histCheck.absDir, snaps[snaps.length - 1])
+          const snapAbs = await confineToDirectory(histCheck.absDir, snaps[snaps.length - 1])
           const sLst = await lstat(snapAbs)
           if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= MAX_HISTORY_SNAPSHOT_BYTES) {
-            const snapReal = await realpath(snapAbs)
-            if (isPathInside(histCheck.realRoot, snapReal)) {
-              const latestRaw = await readFile(snapReal, 'utf8')
-              const parsed = JSON.parse(latestRaw) as { savedAt?: unknown }
-              if (typeof parsed?.savedAt === 'string') lastSavedAt = parsed.savedAt
-            }
+            const snapReal = await realpathInside(histCheck.realRoot, snapAbs)
+            const latestRaw = await readFile(snapReal, 'utf8')
+            const parsed = JSON.parse(latestRaw) as { savedAt?: unknown }
+            if (typeof parsed?.savedAt === 'string') lastSavedAt = parsed.savedAt
           }
         } catch {
           lastSavedAt = null
@@ -417,7 +416,7 @@ function validateEconomicsPayload(
   const out: Record<string, unknown> = { schemaVersion: OVERRIDE_SCHEMA_VERSION, archetypeId: archId }
 
   // Merge thresholds surgically onto existing Layer-1 thresholds when present
-  const mergedTh: Record<string, number> = {}
+  const mergedTh: Record<string, number> = createNullProtoDict()
   if (prior && isPlainRecord(prior.thresholds)) {
     for (const [k, v] of Object.entries(prior.thresholds)) {
       const lim = Object.hasOwn(limits, k) ? limits[k] : undefined
@@ -538,13 +537,13 @@ function validateAndMergeWorkflowEntry(
 ): { readonly ok: true; readonly entry: WorkflowOverrideEntry | null } | { readonly ok: false; readonly message: string } {
   for (const k of Object.keys(rawEntry)) {
     if (!ALLOWED_WF_OVERRIDE_KEYS.has(k)) {
-      return { ok: false, message: `workflowOverrides 包含未允许的字段：${k}` }
+      return { ok: false, message: `workflowOverrides 包含未允许的字段：${redactErrorText(k)}` }
     }
   }
   if (rawEntry.enabled === false) {
     return { ok: false, message: '不允许停用核心多角色核查流程' }
   }
-  const merged: Record<string, unknown> = {}
+  const merged: Record<string, unknown> = createNullProtoDict()
   if (priorEntry) {
     for (const [k, v] of Object.entries(priorEntry)) {
       if (ALLOWED_WF_OVERRIDE_KEYS.has(k) && k !== 'stepOverrides') merged[k] = v
@@ -568,7 +567,7 @@ function validateAndMergeWorkflowEntry(
   }
 
   const stepMap = new Map(wfSpec.steps.map((s) => [s.stepId, s]))
-  const mergedStepOverrides: Record<string, Record<string, unknown>> = {}
+  const mergedStepOverrides: Record<string, Record<string, unknown>> = createNullProtoDict()
   if (priorEntry && isPlainRecord(priorEntry.stepOverrides)) {
     for (const [sid, sVal] of Object.entries(priorEntry.stepOverrides)) {
       if (stepMap.has(sid) && isPlainRecord(sVal)) {
@@ -593,7 +592,13 @@ function validateAndMergeWorkflowEntry(
           return { ok: false, message: `stepOverrides 包含未允许的字段：${sk}` }
         }
       }
-      const nextStepOv: Record<string, unknown> = { ...(mergedStepOverrides[stepId] ?? {}) }
+      const nextStepOv = createNullProtoDict<unknown>()
+      const priorStepOv = mergedStepOverrides[stepId]
+      if (priorStepOv) {
+        for (const [pk, pv] of Object.entries(priorStepOv)) {
+          if (!FORBIDDEN_KEYS.has(pk)) nextStepOv[pk] = pv
+        }
+      }
       if (rawStepOv.enabled !== undefined) {
         if (typeof rawStepOv.enabled !== 'boolean') return { ok: false, message: 'step enabled 必须是布尔值' }
         nextStepOv.enabled = rawStepOv.enabled
@@ -620,9 +625,12 @@ function validateAndMergeWorkflowEntry(
       for (const chk of [...stepSpec.entryGate.checks, ...stepSpec.exitGate.checks]) {
         baseChecks.set(chk.id, { onFail: chk.onFail, severity: chk.severity })
       }
-      const nextCheckOvs: Record<string, unknown> = isPlainRecord(nextStepOv.checkOverrides)
-        ? { ...(nextStepOv.checkOverrides as Record<string, unknown>) }
-        : {}
+          const nextCheckOvs = createNullProtoDict<unknown>()
+          if (isPlainRecord(nextStepOv.checkOverrides)) {
+            for (const [ck, cv] of Object.entries(nextStepOv.checkOverrides)) {
+              if (!FORBIDDEN_KEYS.has(ck)) nextCheckOvs[ck] = cv
+            }
+          }
 
       if (rawStepOv.checkOverrides !== undefined) {
         if (!isPlainRecord(rawStepOv.checkOverrides)) return { ok: false, message: 'checkOverrides 必须是对象' }
@@ -757,7 +765,7 @@ function validateWorkflowsPayload(
   }
 
   // workflowOverrides: merge per workflowId preserving untouched prior workflow entries
-  const cleanOverrides: Record<string, WorkflowOverrideEntry> = {}
+  const cleanOverrides: Record<string, WorkflowOverrideEntry> = createNullProtoDict()
   const priorWfOvs = prior && isPlainRecord(prior.workflowOverrides) ? prior.workflowOverrides : null
   if (priorWfOvs) {
     for (const [rawWfId, rawEntry] of Object.entries(priorWfOvs)) {
@@ -804,7 +812,7 @@ function validateWorkflowsPayload(
   return { ok: true, json }
 }
 
-async function safeUnlinkOverride(realRoot: string, absTarget: string): Promise<void> {
+async function safeUnlinkOverride(realRoot: ConfinedPath, absTarget: ConfinedPath): Promise<void> {
   if (!isPathInside(realRoot, absTarget)) {
     throw new SymlinkRejectedError('目标配置文件路径越界，已拒绝删除')
   }
@@ -813,11 +821,8 @@ async function safeUnlinkOverride(realRoot: string, absTarget: string): Promise<
     if (lst.isSymbolicLink() || !lst.isFile()) {
       throw new SymlinkRejectedError('目标配置文件是符号链接或非普通文件，已拒绝删除')
     }
-    const realFile = await realpath(absTarget)
-    if (!isPathInside(realRoot, realFile)) {
-      throw new SymlinkRejectedError('目标配置文件真实路径越界，已拒绝删除')
-    }
-    await unlink(absTarget)
+    const realFile = await realpathInside(realRoot, absTarget)
+    await unlink(realFile)
   } catch (err) {
     if (err instanceof SymlinkRejectedError) throw err
     const code = err && typeof err === 'object' && 'code' in err ? (err as { code?: unknown }).code : undefined
@@ -982,15 +987,12 @@ export async function resetArchetypeOverride(
           return { ok: false, code: 'NO_HISTORY', message: '没有可撤销的历史保存记录' }
         }
         const latestSnapName = snaps[snaps.length - 1]
-        const snapAbs = join(histCheck.absDir, latestSnapName)
+        const snapAbs = await confineToDirectory(histCheck.absDir, latestSnapName)
         const snapLst = await lstat(snapAbs)
         if (snapLst.isSymbolicLink() || !snapLst.isFile()) {
           return { ok: false, code: 'SYMLINK_REJECTED', message: '历史快照是符号链接或非普通文件，已拒绝回退' }
         }
-        const snapReal = await realpath(snapAbs)
-        if (!isPathInside(histCheck.realRoot, snapReal)) {
-          return { ok: false, code: 'SYMLINK_REJECTED', message: '历史快照真实路径越界，已拒绝回退' }
-        }
+        const snapReal = await realpathInside(histCheck.realRoot, snapAbs)
         let parsed: SnapshotRecord
         try {
           parsed = JSON.parse(await readFile(snapReal, 'utf8')) as SnapshotRecord

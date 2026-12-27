@@ -378,7 +378,7 @@ test('Wave 2 interrogate regressions: secret redaction, year>=1, NFKC/bracket he
   await slow
   assert.equal(calls, 1)
   assert.equal(callsAfter, 1)
-  assert.equal(storeErr.getSnapshot().snapshot.fresh, 2)
+  assert.equal(storeErr.getSnapshot().snapshot?.fresh, 2)
 
   // Finding 10: session-evidence two-level Map prevents null-byte collisions.
   rememberSessionEvidence('/nonexistent-a\u0000ev_1', { evidenceId: '2', kind: 'document', file: 'x', excerpt: 'COLLIDED', verified: true })

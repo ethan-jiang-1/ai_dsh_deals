@@ -6,7 +6,7 @@
  * not truncate), so row counts, chip counts, and excerpt lengths are strictly
  * capped and share `evidenceIdOf` with `home.ts` / `/deals-butler/evidence`.
  */
-import { realpathSync } from 'node:fs'
+import { realpathIfExistsSync } from '../engine/safe-path.ts'
 import { basename, dirname, posix, resolve } from 'node:path'
 import { clipUtf16Safe, evidenceIdOf } from '../engine/evidence.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
@@ -165,13 +165,7 @@ function collectChips(source: unknown, out: EvidenceChip[] = [], seen = new Set<
 }
 
 function isEvidenceRouteCompatible(args: MetaArgsLike | undefined, resolvedDataDir: string, defaultDataDir: string): boolean {
-  const actual = (value: string) => {
-    try {
-      return realpathSync(value)
-    } catch {
-      return resolve(value)
-    }
-  }
+  const actual = (value: string) => realpathIfExistsSync(value) ?? resolve(value)
   const resolvedActual = actual(resolvedDataDir)
   if (resolvedActual !== actual(defaultDataDir)) return false
   const req = typeof args?.dataDir === 'string' ? args.dataDir.trim() : ''

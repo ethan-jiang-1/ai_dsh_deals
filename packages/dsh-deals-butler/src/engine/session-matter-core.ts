@@ -6,6 +6,7 @@
  * zero external npm packages, zero hardcoded demo entity IDs.
  */
 import { parseIsoDate } from './dates.ts'
+import { redactErrorText } from './schema-boundary.ts'
 import {
   evaluateHistoryDeviationBps,
   evaluateSingleQuote,
@@ -107,7 +108,7 @@ function validateDealsMatterObject(value: unknown): DealsMatterState {
     throw new Error('dealsMatter: invalid anchorType')
   }
   for (const key of ['anchorId', 'anchorLabel', 'lastAsOf', 'lastLedgerSignature', 'lastVerdict', 'lastHeadline', 'pendingAskCallId']) {
-    if (typeof obj[key] !== 'string') throw new Error(`dealsMatter: ${key} must be string`)
+    if (typeof obj[key] !== 'string') throw new Error(`dealsMatter: ${redactErrorText(key)} must be string`)
   }
   if (typeof obj.evidenceRouteCompatible !== 'boolean') {
     throw new Error('dealsMatter: evidenceRouteCompatible must be boolean')

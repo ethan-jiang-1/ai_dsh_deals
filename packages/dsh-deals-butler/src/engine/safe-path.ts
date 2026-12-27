@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { lstat, readFile, realpath } from 'node:fs/promises'
+import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
@@ -164,4 +164,73 @@ export function confineToDirectorySync(baseDir: string, requested: string): Conf
 export function readConfinedFileSync(baseDir: string, requested: string): string {
   const confined = confineToDirectorySync(baseDir, requested)
   return readFileSync(confined, 'utf8')
+}
+
+export async function confineRootDir(dir: string): Promise<ConfinedPath> {
+  return (await realpath(resolve(dir))) as ConfinedPath
+}
+
+export function confineRootDirSync(dir: string): ConfinedPath {
+  return realpathSync(resolve(dir)) as ConfinedPath
+}
+
+export function assertPathInside(root: string, target: string, message = '路径不在允许的目录内'): ConfinedPath {
+  if (!isPathInside(root, target)) throw new Error(message)
+  return target as ConfinedPath
+}
+
+export async function realpathInside(root: string, target: string): Promise<ConfinedPath> {
+  const real = await realpath(target)
+  return assertPathInside(root, real, '路径经符号链接指向允许目录之外')
+}
+
+export function realpathInsideSync(root: string, target: string): ConfinedPath {
+  const real = realpathSync(target)
+  return assertPathInside(root, real, '路径经符号链接指向允许目录之外')
+}
+
+export async function statDirectoryIfExists(
+  dir: string,
+): Promise<{ readonly exists: true; readonly isDirectory: boolean; readonly realDir: ConfinedPath } | { readonly exists: false }> {
+  const realDir = await realpathIfExists(dir)
+  if (realDir === null) return { exists: false }
+  try {
+    const info = await stat(realDir)
+    return { exists: true, isDirectory: info.isDirectory(), realDir: realDir as ConfinedPath }
+  } catch {
+    return { exists: false }
+  }
+}
+
+export async function assertDirectoryExists(
+  dir: string,
+  missingMessage = '目录不存在',
+  notDirMessage = '目标路径不是目录',
+): Promise<ConfinedPath> {
+  let realDir: string
+  try {
+    realDir = await realpath(resolve(dir))
+  } catch {
+    throw new Error(missingMessage)
+  }
+  let info
+  try {
+    info = await stat(realDir)
+  } catch {
+    throw new Error(missingMessage)
+  }
+  if (!info.isDirectory()) throw new Error(notDirMessage)
+  return realDir as ConfinedPath
+}
+
+export function assertNonSymlinkDirSync(
+  dir: string,
+  message = '目标目录必须是非符号链接的普通目录',
+): ConfinedPath {
+  const abs = resolve(dir)
+  const lst = lstatSync(abs)
+  if (lst.isSymbolicLink() || !lst.isDirectory()) {
+    throw new Error(message)
+  }
+  return realpathSync(abs) as ConfinedPath
 }

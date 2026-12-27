@@ -69,7 +69,7 @@ test('BUG-446 guard: ConfigBayView decouples configured enabled state from runti
       { id: 'conn-srv', serverName: 'conn_srv', displayName: 'conn_srv', transport: 'streamable-http', url: 'https://a.local/mcp', phase: 'connecting', enabled: true, inherited: false, enabledForTurn: false, tools: [] },
       { id: 'off-srv', serverName: 'off_srv', displayName: 'off_srv', transport: 'streamable-http', url: 'https://b.local/mcp', phase: 'disconnected', enabled: false, inherited: false, enabledForTurn: false, tools: [] },
     ],
-  }
+  } as any
   const tree = BayTree({ t: makeT('en'), state, snapshot: null })
   const legacyBtn = findByTestId(tree, 'mcp-toggle-legacy_srv')
   const connBtn = findByTestId(tree, 'mcp-toggle-conn_srv')

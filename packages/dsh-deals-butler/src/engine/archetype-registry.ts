@@ -9,7 +9,7 @@
  * `能接 ⇒ 无必谈条款` check against Layer 0 example deals before activation.
  */
 import { createHash } from 'node:crypto'
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadLayer0ExampleDeals, type ArchetypeRegistryLike, type Layer2ArchetypeOverride } from './blueprint-loader.ts'
 export type { Layer2ArchetypeOverride }
@@ -49,7 +49,7 @@ import {
   type MultiRoleWorkflowSpec,
   type WorkflowOverrideEntry,
 } from './workflow-gate-core.ts'
-import { isPathInside } from './safe-path.ts'
+import { assertNonSymlinkDirSync, isPathInside, realpathInsideSync } from './safe-path.ts'
 
 export type CustomDealKernel = (
   input: DealAnalyzeInput,
@@ -137,14 +137,14 @@ function isArchetypeId(value: string): value is DealArchetypeId {
 }
 
 function readContainedRegularFile(realBase: string, targetPath: string, maxBytes: number, label: string): string {
+  if (!isPathInside(realBase, targetPath)) {
+    throw new Error(`Layer 2 文件路径越界：${label}`)
+  }
   const lst = lstatSync(targetPath)
   if (lst.isSymbolicLink() || !lst.isFile()) {
     throw new Error(`Layer 2 文件必须是非符号链接的普通文件：${label}`)
   }
-  const realFile = realpathSync(targetPath)
-  if (!isPathInside(realBase, realFile)) {
-    throw new Error(`Layer 2 文件路径越界：${label}`)
-  }
+  const realFile = realpathInsideSync(realBase, targetPath)
   const info = statSync(realFile)
   if (!info.isFile() || info.size > maxBytes) {
     throw new Error(`Layer 2 文件大小超限或非普通文件：${label}`)
@@ -341,6 +341,10 @@ function loadL2SharedRolesFromDir(
 ): Map<string, string> {
   const roles = new Map<string, string>()
   const rolesDir = join(sharedDir, 'roles')
+  if (!isPathInside(realBase, rolesDir)) {
+    warnings.push(`Layer 2 (${regId}): _shared/roles 越界，已拒绝`)
+    return roles
+  }
   let dirStat
   try {
     dirStat = lstatSync(rolesDir)
@@ -351,8 +355,10 @@ function loadL2SharedRolesFromDir(
     warnings.push(`Layer 2 (${regId}): _shared/roles 不是普通目录，已拒绝`)
     return roles
   }
-  const realRolesDir = realpathSync(rolesDir)
-  if (!isPathInside(realBase, realRolesDir)) {
+  let realRolesDir: string
+  try {
+    realRolesDir = realpathInsideSync(realBase, rolesDir)
+  } catch {
     warnings.push(`Layer 2 (${regId}): _shared/roles 越界，已拒绝`)
     return roles
   }
@@ -376,6 +382,10 @@ function loadL2WorkflowDirEntries(
   scopeLabel: string,
   warnings: string[],
 ): WorkflowSpec[] {
+  if (!isPathInside(realBase, wfRoot)) {
+    warnings.push(`Layer 2 (${regId}): ${scopeLabel} 越界，已拒绝`)
+    return []
+  }
   let rootStat
   try {
     rootStat = lstatSync(wfRoot)
@@ -386,14 +396,20 @@ function loadL2WorkflowDirEntries(
     warnings.push(`Layer 2 (${regId}): ${scopeLabel} 不是普通目录，已拒绝`)
     return []
   }
-  const realWfRoot = realpathSync(wfRoot)
-  if (!isPathInside(realBase, realWfRoot)) {
+  let realWfRoot: string
+  try {
+    realWfRoot = realpathInsideSync(realBase, wfRoot)
+  } catch {
     warnings.push(`Layer 2 (${regId}): ${scopeLabel} 越界，已拒绝`)
     return []
   }
   const out: WorkflowSpec[] = []
   for (const name of readdirSync(realWfRoot).sort()) {
     const wfDir = join(realWfRoot, name)
+    if (!isPathInside(realBase, wfDir)) {
+      warnings.push(`Layer 2 (${regId}): 工作流目录越界，已拒绝`)
+      continue
+    }
     let dirStat
     try {
       dirStat = lstatSync(wfDir)
@@ -404,8 +420,10 @@ function loadL2WorkflowDirEntries(
       warnings.push(`Layer 2 (${regId}): 工作流目录 ${sanitizeShortLabel(name, 48)} 非普通目录，已跳过`)
       continue
     }
-    const realWfDir = realpathSync(wfDir)
-    if (!isPathInside(realBase, realWfDir)) {
+    let realWfDir: string
+    try {
+      realWfDir = realpathInsideSync(realBase, wfDir)
+    } catch {
       warnings.push(`Layer 2 (${regId}): 工作流目录越界，已拒绝`)
       continue
     }
@@ -554,18 +572,23 @@ function loadL2SharedFromDir(
   regId: string,
   warnings: string[],
 ): { readonly sharedRoles: Map<string, string>; readonly workflows: WorkflowSpec[] } {
+  if (!isPathInside(realBase, sharedDir)) {
+    warnings.push(`Layer 2 (${regId}): _shared 越界，已拒绝`)
+    return { sharedRoles: new Map(), workflows: [] }
+  }
   try {
     const sharedStat = lstatSync(sharedDir)
     if (sharedStat.isSymbolicLink() || !sharedStat.isDirectory()) {
       warnings.push(`Layer 2 (${regId}): _shared 不是普通目录，已拒绝`)
       return { sharedRoles: new Map(), workflows: [] }
     }
-    const realShared = realpathSync(sharedDir)
-    if (!isPathInside(realBase, realShared)) {
+    realpathInsideSync(realBase, sharedDir)
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (msg.includes('允许目录之外')) {
       warnings.push(`Layer 2 (${regId}): _shared 越界，已拒绝`)
       return { sharedRoles: new Map(), workflows: [] }
     }
-  } catch (error) {
     const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
     if (code !== 'ENOENT') warnings.push(`Layer 2 (${regId}): 读取 _shared 失败`)
     return { sharedRoles: new Map(), workflows: [] }
@@ -582,11 +605,7 @@ function loadL2ArchetypesDir(
   workflows: WorkflowSpec[],
   warnings: string[],
 ): void {
-  const dirLst = lstatSync(archetypesDir)
-  if (dirLst.isSymbolicLink() || !dirLst.isDirectory()) {
-    throw new Error(`Layer 2 (${regId}) archetypesDir 必须是非符号链接的普通目录`)
-  }
-  const realBase = realpathSync(archetypesDir)
+  const realBase = assertNonSymlinkDirSync(archetypesDir, `Layer 2 (${regId}) archetypesDir 必须是非符号链接的普通目录`)
 
   const sharedDir = join(realBase, '_shared')
   const sharedWfDir = join(sharedDir, 'workflows')
@@ -600,6 +619,9 @@ function loadL2ArchetypesDir(
     const archId = SLUG_TO_ARCHETYPE_ID.get(slug)
     if (!archId) continue
     const slugDir = join(realBase, slug)
+    if (!isPathInside(realBase, slugDir)) {
+      throw new Error(`Layer 2 (${regId}) 目录路径越界：${slug}`)
+    }
     let sLst
     try {
       sLst = lstatSync(slugDir)
@@ -610,8 +632,10 @@ function loadL2ArchetypesDir(
       warnings.push(`Layer 2 (${regId}): ${slug} 不是普通目录，已跳过`)
       continue
     }
-    const realSlugDir = realpathSync(slugDir)
-    if (!isPathInside(realBase, realSlugDir)) {
+    let realSlugDir: string
+    try {
+      realSlugDir = realpathInsideSync(realBase, slugDir)
+    } catch {
       throw new Error(`Layer 2 (${regId}) 目录路径越界：${slug}`)
     }
     const target = overrides.get(archId) ?? emptyParsedOverride()
@@ -913,10 +937,11 @@ export function createArchetypeRegistry(options: { readonly onWarn?: (message: s
       const sorted = [...entries.values()].sort((a, b) => a.id.localeCompare(b.id))
       const hash = createHash('sha256')
       for (const entry of sorted) {
-        const overridesObj: Record<string, Layer2ArchetypeOverride> = {}
+        const overridesMap = new Map<string, Layer2ArchetypeOverride>()
         for (const [archId, ov] of [...entry.overrides.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-          overridesObj[archId] = ov
+          overridesMap.set(archId, ov)
         }
+        const overridesObj: Record<string, Layer2ArchetypeOverride> = Object.fromEntries(overridesMap)
         hash.update(stableStringify({
           id: entry.id,
           overrides: overridesObj,

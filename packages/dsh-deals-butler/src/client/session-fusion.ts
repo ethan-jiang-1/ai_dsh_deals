@@ -15,6 +15,7 @@ import {
   parsePastedQuoteTerms,
   previewPastedQuote,
   summarizeSessionActivity,
+  type DealsMatterState,
 } from '../engine/session-matter-core.ts'
 import {
   buildHeroDecisionCards,
@@ -33,6 +34,8 @@ import {
 import { buildDriftFollowupPrompt, buildWeeklyCheckinPrompt } from './handoff-prompts.ts'
 import { formatMoney, formatWanOrMissing } from './helpers.ts'
 import { launchDealsSession } from './session-bridge.ts'
+import type { ClientEventLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
 import { useAskDraftLifecycle } from './ask-draft-lifecycle.ts'
 
 export interface DealsDraftNote {
@@ -140,10 +143,53 @@ export type SnapshotLoadState =
   | { status: 'stale'; loadedAt: number; error: unknown }
   | { status: 'error'; error: unknown }
 
+export type FusionSnapshotLike = ClientSnapshotLike
+
+export interface FusionSessionSummaryLike extends UnknownRecord {
+  readonly id?: string
+  readonly blank?: boolean
+  readonly running?: boolean
+  readonly updatedAt?: number
+  readonly displayTitle?: string
+  readonly title?: string
+  readonly projectionValues?: {
+    readonly agentPreset?: string
+    readonly dealsMatter?: Partial<DealsMatterState>
+  }
+}
+
+type UseSessionsHook = <R>(selector: (s: { readonly ids?: readonly string[]; readonly byId?: Readonly<Record<string, FusionSessionSummaryLike>> }) => R) => R
+type UseWorkspacesHook = <R>(selector: (w: { readonly archivedSessionIds?: readonly unknown[] }) => R) => R
+
+interface FetchResponseLike {
+  readonly ok: boolean
+  readonly status: number
+  readonly json: () => Promise<unknown>
+}
+
+type FusionFetchFn = (url: string, init?: RequestInit) => Promise<FetchResponseLike>
+
+interface FusionSlotProps extends UnknownRecord {
+  readonly children?: unknown
+  readonly wide?: boolean
+  readonly size?: number
+  readonly sessionId?: string
+  readonly t?: TranslatorFn
+  readonly useSessions?: UseSessionsHook
+  readonly useWorkspaces?: UseWorkspacesHook
+  readonly useSession?: <R>(selector: (s: { readonly blank?: boolean }) => R) => R
+  readonly useInput?: <R>(selector: (s: { readonly draft?: string }) => R) => R
+  readonly session?: { readonly blank?: boolean }
+  readonly input?: { readonly draft?: string }
+  readonly inputActions?: { readonly setDraft?: (text: string) => void }
+}
+
+type FusionContextLike = ClientHostContextLike
+
 export interface DealsFusionStoreState {
   shellMode: 'standalone' | 'shared'
-  snapshot: any | null
-  snapshotError: any | null
+  snapshot: FusionSnapshotLike | null
+  snapshotError: FusionSnapshotLike | string | null
   loadState: SnapshotLoadState
   lastLoadedAt: number
   snapshotSettledSeq: number
@@ -158,8 +204,9 @@ export interface DealsFusionStoreState {
   routerPrompt: DealsRouterPrompt | null
 }
 
-function resolvePayloadShellMode(payload: any, fallback: 'standalone' | 'shared'): 'standalone' | 'shared' {
-  if (payload?.shellMode === 'standalone' || payload?.shellMode === 'shared') return payload.shellMode
+function resolvePayloadShellMode(payload: unknown, fallback: 'standalone' | 'shared'): 'standalone' | 'shared' {
+  const mode = payload && typeof payload === 'object' ? (payload as UnknownRecord).shellMode : undefined
+  if (mode === 'standalone' || mode === 'shared') return mode
   return fallback
 }
 
@@ -200,7 +247,7 @@ export function createSessionFusionStore() {
     for (const listener of listeners) listener()
   }
 
-  function setSnapshotData(data: any) {
+  function setSnapshotData(data: FusionSnapshotLike | null) {
     snapshotEpoch += 1
     const shellMode = resolvePayloadShellMode(data, state.shellMode)
     const loadedAt = Date.now()
@@ -216,13 +263,14 @@ export function createSessionFusionStore() {
     emit()
   }
 
-  function normalizeError(err: unknown, fallback: string): unknown {
+  function normalizeError(err: unknown, fallback: string): FusionSnapshotLike | string {
     if (err === null || err === undefined) return fallback
-    if (typeof err === 'string' && err === '') return fallback
-    return err
+    if (typeof err === 'string') return err === '' ? fallback : err
+    if (typeof err === 'object') return err as FusionSnapshotLike
+    return String(err) || fallback
   }
 
-  function setSnapshotError(err: any) {
+  function setSnapshotError(err: unknown) {
     snapshotEpoch += 1
     const normalized = normalizeError(err, 'SNAPSHOT_FAILED')
     const shellMode = resolvePayloadShellMode(normalized, state.shellMode)
@@ -238,7 +286,7 @@ export function createSessionFusionStore() {
     emit()
   }
 
-  function setRefreshError(err: any) {
+  function setRefreshError(err: unknown) {
     snapshotEpoch += 1
     const normalized = normalizeError(err, 'FETCH_FAILED')
     const loadedAt = Date.now()
@@ -289,7 +337,7 @@ export function createSessionFusionStore() {
     settleAfterAbort()
   }
 
-  function runSnapshotRequest(fetchFn: any, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
+  function runSnapshotRequest(fetchFn: FusionFetchFn, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
     const epoch = beginSnapshotRequest()
     state = { ...state, loadState: { status: 'loading', epoch } }
     emit()
@@ -303,22 +351,23 @@ export function createSessionFusionStore() {
           ...(signal ? { signal } : {}),
         })
       })
-      .then(async (response: any) => {
+      .then(async (response: FetchResponseLike | null) => {
         if (response === null || epoch !== snapshotEpoch || signal?.aborted) return
         if (!response || typeof response.json !== 'function') {
           settleMalformed({ ok: false, code: 'MALFORMED_RESPONSE', message: 'Invalid snapshot response' })
           return
         }
-        let payload: any = null
+        let payload: unknown = null
         let parseError: unknown = null
         try { payload = await response.json() } catch (err) { parseError = err; payload = null }
         if (epoch !== snapshotEpoch || signal?.aborted) return
+        const payloadObj = payload && typeof payload === 'object' ? payload as FusionSnapshotLike : null
         if (!response.ok) {
-          if (state.snapshot) setRefreshError(payload?.message || `HTTP ${response.status}`)
-          else setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payload?.message || `HTTP ${response.status}` })
+          if (state.snapshot) setRefreshError(payloadObj?.message || `HTTP ${response.status}`)
+          else setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payloadObj?.message || `HTTP ${response.status}` })
           return
         }
-        if (parseError !== null || !payload || typeof payload !== 'object' || typeof payload.ok !== 'boolean') {
+        if (parseError !== null || !payloadObj || typeof payloadObj.ok !== 'boolean') {
           settleMalformed({
             ok: false,
             code: 'MALFORMED_JSON',
@@ -326,18 +375,18 @@ export function createSessionFusionStore() {
           })
           return
         }
-        if (payload.ok === false) {
+        if (payloadObj.ok === false) {
           // A 200 with ok:false is still a refresh failure: keep the last good
           // snapshot (stale) instead of clearing it to the empty state.
-          if (state.snapshot) setRefreshError(payload.message || payload.code || 'SNAPSHOT_FAILED')
-          else setSnapshotError(payload)
+          if (state.snapshot) setRefreshError(payloadObj.message || payloadObj.code || 'SNAPSHOT_FAILED')
+          else setSnapshotError(payloadObj)
         } else {
-          setSnapshotData(payload)
+          setSnapshotData(payloadObj)
         }
       })
-      .catch((error: any) => {
+      .catch((error: unknown) => {
         if (epoch !== snapshotEpoch) return
-        if (error?.name === 'AbortError') {
+        if (error && typeof error === 'object' && (error as { readonly name?: unknown }).name === 'AbortError') {
           settleAfterAbort()
           return
         }
@@ -364,13 +413,13 @@ export function createSessionFusionStore() {
     beginSnapshotRequest,
     isSnapshotRequestCurrent,
     abortSnapshotRequest,
-    ensureLoaded(fetchFn: any, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
+    ensureLoaded(fetchFn: FusionFetchFn, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
       if (state.lastLoadedAt > 0) return Promise.resolve()
       if (inflight && inflightEpoch === snapshotEpoch) return inflight
       if (typeof fetchFn !== 'function') return Promise.resolve()
       return runSnapshotRequest(fetchFn, snapshotUrl, signal)
     },
-    forceRefresh(fetchFn: any, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
+    forceRefresh(fetchFn: FusionFetchFn, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
       if (inflight && inflightEpoch === snapshotEpoch) return inflight
       if (typeof fetchFn !== 'function') return Promise.resolve()
       return runSnapshotRequest(fetchFn, snapshotUrl, signal)
@@ -470,42 +519,29 @@ export function createSessionFusionStore() {
   }
 }
 
-function readSummary(useSessions: any, sessionId: string | undefined): any {
+function readSummary(useSessions: UseSessionsHook | undefined, sessionId: string | undefined): FusionSessionSummaryLike | undefined {
   if (typeof useSessions !== 'function') return undefined
-  return useSessions((snap: any) => (sessionId ? snap?.byId?.[sessionId] : undefined))
+  return useSessions((snap) => (sessionId ? snap?.byId?.[sessionId] : undefined))
 }
 
-function readAllSessions(useSessions: any): { ids: string[]; byId: Record<string, any> } {
+function readAllSessions(useSessions: UseSessionsHook | undefined): { ids: readonly string[]; byId: Readonly<Record<string, FusionSessionSummaryLike>> } {
   if (typeof useSessions !== 'function') return { ids: [], byId: {} }
-  const rawIds = useSessions((s: any) => (Array.isArray(s?.ids) ? s.ids : []))
-  const rawById = useSessions((s: any) => (s?.byId && typeof s.byId === 'object' ? s.byId : {}))
+  const rawIds = useSessions((s) => (Array.isArray(s?.ids) ? s.ids : []))
+  const rawById = useSessions((s) => (s?.byId && typeof s.byId === 'object' ? s.byId : {}))
   return { ids: Array.isArray(rawIds) ? rawIds : [], byId: rawById ?? {} }
 }
 
-function isActiveDealsSession(s: any): boolean {
+function isActiveDealsSession(s: FusionSessionSummaryLike | null | undefined): boolean {
   if (!s) return false
   return !(s.blank === true && !s.projectionValues?.dealsMatter?.hasTurns && !s.running)
 }
 
-function buildStarterPrompts(snapshot: any): { id: string; eyebrow: string; severity: string; title: string; sub: string; prompt: string }[] {
-  if (!snapshot || snapshot.ok === false) return []
-  const alerts: any[] = Array.isArray(snapshot.crossBrief?.priorityAlerts)
-    ? snapshot.crossBrief.priorityAlerts.slice(0, 3)
-    : []
-  return alerts.map((a) => ({
-    id: String(a.id ?? a.title ?? ''),
-    eyebrow: String(a.eyebrow ?? '').trim(),
-    severity: String(a.severity ?? 'info'),
-    title: String(a.title ?? ''),
-    sub: String(a.summary ?? '').trim(),
-    prompt: `${String(a.title ?? '')}：${String(a.summary ?? '')}`,
-  })).filter((item) => item.title !== '')
-}
-
-export function createSessionFusion(React: any, ui: any, store: ReturnType<typeof createSessionFusionStore>) {
+export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon'>, store: ReturnType<typeof createSessionFusionStore>) {
   const { h, Icon } = ui
   const { useEffect, useState } = React
-  const useRef = React.useRef ?? ((init: unknown) => ({ current: init }))
+  const useRef: <T>(initial: T) => { current: T } = React.useRef
+    ? (<T,>(initial: T) => React.useRef!(initial))
+    : (<T,>(initial: T) => ({ current: initial }))
 
   function useFusionState() {
     const [snap, setSnap] = useState(() => store.getSnapshot())
@@ -513,30 +549,30 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     return snap
   }
 
-  function listDealsSessionsFromHook(useSessions: any): any[] {
+  function listDealsSessionsFromHook(useSessions: UseSessionsHook | undefined): FusionSessionSummaryLike[] {
     const { ids, byId } = readAllSessions(useSessions)
     return ids
       .map((id) => byId[id])
-      .filter((item) => item && item.projectionValues?.agentPreset === 'deals')
+      .filter((item): item is FusionSessionSummaryLike => Boolean(item) && item.projectionValues?.agentPreset === 'deals')
   }
 
-  function listDealsSessionsWithMeta(useSessions: any, useWorkspaces: any): { dealsSessions: any[]; archivedIds: string[] } {
+  function listDealsSessionsWithMeta(useSessions: UseSessionsHook | undefined, useWorkspaces: UseWorkspacesHook | undefined): { dealsSessions: FusionSessionSummaryLike[]; archivedIds: string[] } {
     const dealsSessions = listDealsSessionsFromHook(useSessions)
     const rawArchived = typeof useWorkspaces === 'function'
-      ? useWorkspaces((w: any) => w?.archivedSessionIds)
+      ? useWorkspaces((w) => w?.archivedSessionIds)
       : undefined
     const archivedIds = Array.isArray(rawArchived) ? rawArchived.map(String) : []
     return { dealsSessions, archivedIds }
   }
 
-  async function openFreshDealsSession(ctx: any, binding: any, prompt?: string) {
-    const uiWorkspace = ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace
-    const workspaces = ctx?.get?.('workspaces') ?? ctx?.workspaces
-    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+  async function openFreshDealsSession(ctx: FusionContextLike, binding: FusionSnapshotLike['workspaceBinding'], prompt?: string) {
+    const uiWorkspace = (ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace) as FusionContextLike['uiWorkspace']
+    const workspaces = (ctx?.get?.('workspaces') ?? ctx?.workspaces) as FusionContextLike['workspaces']
+    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as FusionContextLike['sessions']
     if (typeof sessions?.create === 'function' && binding?.expectedWorkspaceDir) {
-      const items: any[] = workspaces?.list?.getSnapshot?.()?.items ?? []
+      const items = workspaces?.list?.getSnapshot?.()?.items ?? []
       const normExpected = String(binding.expectedWorkspaceDir).replace(/\/+$/, '')
-      let matched = items.find((ws: any) => String(ws?.path ?? '').replace(/\/+$/, '') === normExpected)
+      let matched: { readonly path?: string; readonly workspaceId?: string; readonly id?: string } | null | undefined = items.find((ws) => String(ws?.path ?? '').replace(/\/+$/, '') === normExpected)
       if (!matched && binding?.sharedViaEnv && binding?.autoCreateAllowed !== false && typeof workspaces?.create === 'function') {
         try {
           matched = await workspaces.create({ path: binding.expectedWorkspaceDir })
@@ -562,8 +598,14 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         }
       }
     }
-    if (uiWorkspace && binding) {
-      const res = await launchDealsSession({ workspaces, uiWorkspace, binding, prompt, whenDraftExists: 'keep' })
+    if (uiWorkspace && binding && typeof binding.dataDir === 'string' && typeof binding.expectedWorkspaceDir === 'string') {
+      const normalizedBinding = {
+        dataDir: binding.dataDir,
+        expectedWorkspaceDir: binding.expectedWorkspaceDir,
+        sharedViaEnv: binding.sharedViaEnv === true,
+        ...(typeof binding.autoCreateAllowed === 'boolean' ? { autoCreateAllowed: binding.autoCreateAllowed } : {}),
+      }
+      const res = await launchDealsSession({ workspaces, uiWorkspace, binding: normalizedBinding, prompt, whenDraftExists: 'keep' })
       if (!res.ok && typeof prompt === 'string' && prompt.trim() !== '') {
         store.parkDraft({ text: prompt })
       }
@@ -575,8 +617,8 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     return { ok: false as const, code: 'UI_WORKSPACE_UNAVAILABLE', message: 'Unavailable' }
   }
 
-  function openExistingSession(ctx: any, sessionId: string) {
-    const uiWorkspace = ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace
+  function openExistingSession(ctx: FusionContextLike, sessionId: string) {
+    const uiWorkspace = (ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace) as FusionContextLike['uiWorkspace']
     if (typeof uiWorkspace?.openSession === 'function') {
       uiWorkspace.openSession(sessionId)
       return true
@@ -584,11 +626,11 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     return false
   }
 
-  function registerSessionActionHoc(ctx: any, t: (key: string) => string) {
-    return ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
+  function registerSessionActionHoc(ctx: FusionContextLike, t: TranslatorFn) {
+    return ctx.slots?.inject?.('sidebar.session.action', () => ctx.slots?.register?.({
       name: 'sidebar.session.action',
       id: 'deals-new-session',
-    }, function DealsNewSessionAction(props: any) {
+    }, function DealsNewSessionAction(props: FusionSlotProps) {
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const [menuOpen, setMenuOpen] = useState(false)
@@ -625,33 +667,41 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
 
       if (fusion.shellMode !== 'standalone') return props?.children ?? null
       const wide = props?.wide !== false
-      const binding = fusion.snapshot?.workspaceBinding ?? fusion.snapshotError?.workspaceBinding
+      const binding = fusion.snapshot?.workspaceBinding ?? (fusion.snapshotError && typeof fusion.snapshotError === 'object' ? fusion.snapshotError.workspaceBinding : undefined)
+      const launchBinding = binding && typeof binding.dataDir === 'string' && typeof binding.expectedWorkspaceDir === 'string'
+        ? {
+          dataDir: binding.dataDir,
+          expectedWorkspaceDir: binding.expectedWorkspaceDir,
+          ...(typeof binding.sharedViaEnv === 'boolean' ? { sharedViaEnv: binding.sharedViaEnv } : { sharedViaEnv: false }),
+          ...(typeof binding.autoCreateAllowed === 'boolean' ? { autoCreateAllowed: binding.autoCreateAllowed } : {}),
+        }
+        : null
       const hasDraftDot = fusion.drafts.length > 0
       const groups = buildQuickLaunchGroups(fusion.snapshot, fusion.drafts, t)
 
-      const handleClick = (event: any) => {
-        const uiWorkspace = ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace
-        const workspaces = ctx?.get?.('workspaces') ?? ctx?.workspaces
+      const handleClick = (event: ClientEventLike) => {
+        const uiWorkspace = (ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace) as FusionContextLike['uiWorkspace']
+        const workspaces = (ctx?.get?.('workspaces') ?? ctx?.workspaces) as FusionContextLike['workspaces']
         if (!uiWorkspace || typeof uiWorkspace.startSession !== 'function') return
         event?.preventDefault?.()
         event?.stopPropagation?.()
         const startFallback = () => {
-          const pickId = (snap: any) => (Array.isArray(snap?.items) && snap.items.length > 0
+          const pickId = (snap: { readonly items?: readonly { readonly workspaceId?: string; readonly id?: string }[] } | undefined) => (Array.isArray(snap?.items) && snap.items.length > 0
             ? (snap.items[0]?.workspaceId ?? snap.items[0]?.id)
             : undefined)
           const listSnap = workspaces?.list?.getSnapshot?.()
           const immediateId = pickId(listSnap)
           if (immediateId !== undefined || typeof workspaces?.list?.subscribe !== 'function') {
-            uiWorkspace.startSession(immediateId, { agentPreset: 'deals' })
+            uiWorkspace.startSession?.(immediateId, { agentPreset: 'deals' })
             return
           }
           let settled = false
           let unsub: (() => void) | null = null
-          const finish = (wsId: any) => {
+          const finish = (wsId: string | undefined) => {
             if (settled) return
             settled = true
             try { unsub?.() } catch { /* noop */ }
-            uiWorkspace.startSession(wsId, { agentPreset: 'deals' })
+            uiWorkspace.startSession?.(wsId, { agentPreset: 'deals' })
           }
           const timer = setTimeout(() => finish(pickId(workspaces?.list?.getSnapshot?.())), 3000)
           unsub = workspaces.list.subscribe(() => {
@@ -662,7 +712,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
             }
           })
           if (listSnap?.phase === 'ready' && typeof workspaces?.initializeDefault === 'function') {
-            void Promise.resolve(workspaces.initializeDefault()).then((res: any) => {
+            void Promise.resolve(workspaces.initializeDefault()).then((res) => {
               const id = res?.value?.workspaceId ?? res?.value?.id ?? pickId(workspaces?.list?.getSnapshot?.())
               if (id !== undefined) {
                 clearTimeout(timer)
@@ -671,8 +721,8 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
             }).catch(() => {})
           }
         }
-        if (binding?.expectedWorkspaceDir) {
-          void launchDealsSession({ workspaces, uiWorkspace, binding }).then((res) => {
+        if (launchBinding) {
+          void launchDealsSession({ workspaces, uiWorkspace, binding: launchBinding }).then((res) => {
             if (!res.ok) startFallback()
           })
         } else {
@@ -680,7 +730,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         }
       }
 
-      const toggleQuickLaunch = (ev: any) => {
+      const toggleQuickLaunch = (ev: ClientEventLike) => {
         ev?.stopPropagation?.()
         if (!menuOpen && triggerRef.current && typeof triggerRef.current.getBoundingClientRect === 'function') {
           const rect = triggerRef.current.getBoundingClientRect()
@@ -690,7 +740,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         setMenuOpen((v: boolean) => !v)
       }
 
-      const runQuickItem = (item: any) => {
+      const runQuickItem = (item: { readonly draftId?: string; readonly prompt?: string }) => {
         setMenuOpen(false)
         if (item.draftId) store.removeDraft(item.draftId)
         void openFreshDealsSession(ctx, binding, item.prompt || undefined)
@@ -741,57 +791,57 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
           )
           : null,
       )
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerHeroBrandMark(ctx: any) {
-    return ctx.slots.inject('conversation.hero.brand.mark', () => ctx.slots.register({
+  function registerHeroBrandMark(ctx: FusionContextLike) {
+    return ctx.slots?.inject?.('conversation.hero.brand.mark', () => ctx.slots?.register?.({
       name: 'conversation.hero.brand.mark',
       priority: -1,
-    }, function DealsHeroBrandMark(props: any) {
+    }, function DealsHeroBrandMark(props: FusionSlotProps) {
       const fusion = useFusionState()
       if (fusion.shellMode !== 'standalone') return null
       return h(Icon, { name: 'book', size: props?.size ?? 34 })
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerInputPlaceholder(ctx: any, ns: string) {
-    return ctx.slots.inject('conversation.input.placeholder', () => ctx.slots.register({
+  function registerInputPlaceholder(ctx: FusionContextLike, ns: string) {
+    return ctx.slots?.inject?.('conversation.input.placeholder', () => ctx.slots?.register?.({
       name: 'conversation.input.placeholder',
       locale: ns,
       priority: 10,
-      select: (owner: any) => {
-        const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+      select: (owner: { readonly sessionId?: string } | null | undefined) => {
+        const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as FusionContextLike['sessions']
         if (!sessions?.list?.getSnapshot) return null
-        const byId = sessions.list.getSnapshot()?.byId
+        const byId = sessions.list.getSnapshot()?.byId as Readonly<Record<string, FusionSessionSummaryLike>> | undefined
         const preset = owner?.sessionId ? byId?.[owner.sessionId]?.projectionValues?.agentPreset : undefined
         return preset === 'deals' ? true : null
       },
-    }, function DealsInputPlaceholder(props: any) {
+    }, function DealsInputPlaceholder(props: FusionSlotProps) {
       const summary = readSummary(props?.useSessions, props?.sessionId)
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
       return translate('fusionPlaceholder')
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerInputDock(ctx: any, ns: string, panelId: string) {
-    return ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+  function registerInputDock(ctx: FusionContextLike, ns: string, panelId: string) {
+    return ctx.slots?.inject?.('conversation.input.dock', () => ctx.slots?.register?.({
       name: 'conversation.input.dock',
       id: 'deals-intent-dock',
       locale: ns,
       order: 10,
-    }, function DealsInputDock(props: any) {
+    }, function DealsInputDock(props: FusionSlotProps) {
       // Unconditional top-level hooks (Rules of Hooks invariance across all state transitions)
       const fusion = useFusionState()
       const [manualAnchorId, setManualAnchorId] = useState('')
       const [dismissedAuto, setDismissedAuto] = useState(false)
       const summary = readSummary(props?.useSessions, props?.sessionId)
       const sessionSnap = typeof props?.useSession === 'function'
-        ? props.useSession((s: any) => s)
+        ? props.useSession((s) => s)
         : undefined
       const hookDraft = typeof props?.useInput === 'function'
-        ? props.useInput((s: any) => s?.draft)
+        ? props.useInput((s) => s?.draft)
         : undefined
 
       const isDeals = summary?.projectionValues?.agentPreset === 'deals'
@@ -821,7 +871,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
       const liveSnapshot = fusion.snapshot
       if (!isBlank) {
-        if (!liveSnapshot || liveSnapshot.ok === false || !isSessionDrifted(matter, liveSnapshot)) return null
+        if (!liveSnapshot || liveSnapshot.ok === false || !matter || !isSessionDrifted(matter, liveSnapshot)) return null
         const sameDay = Boolean(matter?.lastAsOf && liveSnapshot.asOf && matter.lastAsOf === liveSnapshot.asOf)
         const driftHeading = sameDay
           ? `${translate('fusionDriftSameDay')} (${liveSnapshot.asOf}): `
@@ -876,7 +926,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         ? translate('confidence.missing')
         : (isEnLauncher ? formatMoney(figures.gapCents) : formatWanFromCents(figures.gapCents))
       const rejectQuotes = Array.isArray(snapshot?.quotes?.quotes)
-        ? snapshot.quotes.quotes.filter((q: any) => q.verdict === '不能接').length
+        ? snapshot.quotes.quotes.filter((q) => q.verdict === '不能接').length
         : 0
 
       return h('div', { className: 'dbt-intent-launcher', 'data-testid': 'deals-intent-launcher' },
@@ -945,7 +995,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
                   ...(terms.fundingDays !== undefined ? { fundingDays: String(terms.fundingDays) } : {}),
                   ...(terms.advancePct ? { advancePct: terms.advancePct } : {}),
                 })
-                const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+                const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
                 if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
                   try { sr.openTab?.('deals-sandbox') } catch { /* rightbar unmounted */ }
                 }
@@ -959,7 +1009,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
               className: 'dbt-anchor-select',
               value: manualAnchorId,
               'aria-label': translate('fusionAnchorPickPlaceholder'),
-              onChange: (e: any) => {
+              onChange: (e: ClientEventLike) => {
                 setManualAnchorId(String(e?.target?.value ?? ''))
                 setDismissedAuto(false)
               },
@@ -1041,7 +1091,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
                     'data-testid': `hero-open-${card.rightTabKind}`,
                     onClick: () => {
                       store.setFocusAnchor(card.anchorId, props?.sessionId)
-                      const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+                      const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
                       if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
                         try { sr.openTab?.(card.rightTabKind) } catch { /* rightbar unmounted */ }
                       }
@@ -1061,16 +1111,16 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
               : `${translate('fusionComposerFoot')} ${snapshot.asOf ?? ''} · ${snapshot.demo ? translate('fusionComposerFootDemo') : translate('fusionComposerFootLive')}`)
           : null,
       )
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerComposerDock(ctx: any, ns: string) {
-    return ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+  function registerComposerDock(ctx: FusionContextLike, ns: string) {
+    return ctx.slots?.inject?.('conversation.composer.dock', () => ctx.slots?.register?.({
       name: 'conversation.composer.dock',
       id: 'deals-composer-dock',
       locale: ns,
       order: 10,
-    }, function DealsComposerDock(props: any) {
+    }, function DealsComposerDock(props: FusionSlotProps) {
       const fusion = useFusionState()
       if (fusion.shellMode === 'standalone') return null
       const summary = readSummary(props?.useSessions, props?.sessionId)
@@ -1084,16 +1134,16 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const modeLabel = snap.demo ? translate('fusionComposerFootDemo') : translate('fusionComposerFootLive')
       return h('div', { className: 'dbt-composer-dock-note', 'data-testid': 'deals-composer-dock' },
         `${translate('fusionComposerFoot')} ${snap.asOf ?? ''} · ${modeLabel}`)
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerSessionHeaderAnchor(ctx: any, ns: string, panelId: string) {
-    return ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+  function registerSessionHeaderAnchor(ctx: FusionContextLike, ns: string, panelId: string) {
+    return ctx.slots?.inject?.('conversation.session.header.actions', () => ctx.slots?.register?.({
       name: 'conversation.session.header.actions',
       id: 'deals-anchor-capsule',
       locale: ns,
       order: 20,
-    }, function DealsSessionHeaderAnchor(props: any) {
+    }, function DealsSessionHeaderAnchor(props: FusionSlotProps) {
       const fusion = useFusionState()
       const summary = readSummary(props?.useSessions, props?.sessionId)
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
@@ -1108,10 +1158,10 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         className: 'dbt-header-anchor-capsule',
         'data-testid': 'deals-header-anchor-capsule',
         onClick: () => {
-          store.setFocusAnchor(matter.anchorId, props?.sessionId)
+          store.setFocusAnchor(matter.anchorId ?? null, props?.sessionId)
           if (isStandalone) {
             store.setRightbarSubView('ledger')
-            const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+            const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as FusionContextLike['sidebarRight']
             if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
               try { sr.openTab?.('deals-dossier') } catch { /* rightbar unmounted */ }
             }
@@ -1120,17 +1170,17 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
           }
         },
       }, isStandalone ? label : `${label} ↗ ${translate('fusionHeaderBack')}`)
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerSessionPanelLedger(ctx: any, ns: string, panelId: string) {
-    return ctx.slots.inject('conversation.session.panel.section', () => ctx.slots.register({
+  function registerSessionPanelLedger(ctx: FusionContextLike, ns: string, panelId: string) {
+    return ctx.slots?.inject?.('conversation.session.panel.section', () => ctx.slots?.register?.({
       name: 'conversation.session.panel.section',
       id: 'deals-ledger',
       order: 20,
-      label: () => ctx.locale.bind(ns)('fusionPanelTitle'),
+      label: () => ctx.locale?.bind?.(ns)('fusionPanelTitle') ?? 'fusionPanelTitle',
       locale: ns,
-    }, function DealsSessionPanelLedger(props: any) {
+    }, function DealsSessionPanelLedger(props: FusionSlotProps) {
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const allSessions = readAllSessions(props?.useSessions)
@@ -1152,22 +1202,22 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       let kvs: { label: string; value: string; tone?: 'danger' | 'warn' }[] = [
         { label: translate('fusionPulseGap'), value: fmtPanelAmt(snapGap), tone: typeof snapGap === 'number' && snapGap > 0 ? 'danger' : undefined },
         { label: translate('fusionPulseDanger'), value: String(snapFlagged), tone: snapFlagged > 0 ? 'warn' : undefined },
-        { label: translate('fusionPulseQuotes'), value: String((snap.quotes?.quotes ?? []).filter((q: any) => q.verdict === '不能接').length), tone: (snap.quotes?.quotes ?? []).some((q: any) => q.verdict === '不能接') ? 'danger' : undefined },
+        { label: translate('fusionPulseQuotes'), value: String((snap.quotes?.quotes ?? []).filter((q) => q.verdict === '不能接').length), tone: (snap.quotes?.quotes ?? []).some((q) => q.verdict === '不能接') ? 'danger' : undefined },
         { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
       ]
       if (anchorId) {
-        const q = (snap.quotes?.quotes ?? []).find((item: any) => item.quoteId === anchorId)
-        const o = (snap.health?.opportunities ?? []).find((item: any) => item.opportunityId === anchorId)
+        const q = (snap.quotes?.quotes ?? []).find((item) => item.quoteId === anchorId)
+        const o = (snap.health?.opportunities ?? []).find((item) => item.opportunityId === anchorId)
         if (q) {
           kvs = [
-            { label: q.quoteId, value: fmtPanelAmt(q.inputs?.quoteAmountCents) },
+            { label: String(q.quoteId ?? ''), value: fmtPanelAmt(q.inputs?.quoteAmountCents) },
             { label: translate('quoteTrueMargin'), value: typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—', tone: q.verdict === '不能接' ? 'danger' : undefined },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
             { label: translate('fusionPanelVerdict'), value: String(q.verdict ?? '—'), tone: q.verdict === '不能接' ? 'danger' : (q.verdict === '有条件接' ? 'warn' : undefined) },
           ]
         } else if (o) {
           kvs = [
-            { label: o.opportunityId, value: fmtPanelAmt(o.amountCents) },
+            { label: String(o.opportunityId ?? ''), value: fmtPanelAmt(o.amountCents) },
             { label: translate('fusionPanelHealth'), value: String(o.health?.label ?? '—'), tone: o.health?.label === '危险' ? 'danger' : (o.health?.label === '观察' ? 'warn' : undefined) },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
             { label: translate('fusionPanelStage'), value: String(o.stage ?? '—') },
@@ -1183,7 +1233,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const openFullDossier = () => {
         if (anchorId) store.setFocusAnchor(anchorId, props?.sessionId)
         store.setRightbarSubView('ledger')
-        const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
         if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
           try { sr.openTab?.('deals-dossier') } catch { /* rightbar unmounted */ }
         }
@@ -1221,19 +1271,23 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         anchorId
           ? (siblings.length === 0
             ? h('div', { className: 'dbt-tv-meta' }, translate('fusionPanelNone'))
-            : siblings.slice(0, 5).map((sib: any) => h('button', {
+            : siblings.slice(0, 5).map((sib: FusionSessionSummaryLike) => h('button', {
               key: sib.id,
               type: 'button',
               className: 'dbt-btn',
               style: { justifyContent: 'flex-start' },
-              onClick: () => openExistingSession(ctx, sib.id),
+              onClick: () => openExistingSession(ctx, String(sib.id ?? '')),
             }, sib.displayTitle || sib.title || sib.id)))
           : h('div', { className: 'dbt-tv-meta' }, translate('fusionPanelUnanchoredHint')),
       )
-    }))
+    }) ?? (() => {}))
   }
 
-  function SmartRouterModal({ t, onLaunchPrompt, onOpenSession }: any) {
+  function SmartRouterModal({ t, onLaunchPrompt, onOpenSession }: {
+    readonly t: TranslatorFn
+    readonly onLaunchPrompt?: (prompt: string, meta?: { readonly forceNew?: boolean; readonly autoParkedDraftId?: string }) => unknown
+    readonly onOpenSession?: (sessionId: string) => void
+  }) {
     const fusion = useFusionState()
     const rp = fusion.routerPrompt
     const modalRef = useRef(null as DialogContainerLike | null)
@@ -1266,7 +1320,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     return h('div', {
       className: 'dbt-router-backdrop',
       'data-testid': 'deals-smart-router-modal',
-      onClick: (e: any) => { if (e?.target === e?.currentTarget) store.setRouterPrompt(null) },
+      onClick: (e: ClientEventLike) => { if (e?.target === e?.currentTarget) store.setRouterPrompt(null) },
     },
       h('div', {
         ref: modalRef,
@@ -1320,7 +1374,13 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     )
   }
 
-  function HomeActivityBar({ t, data, sessions, archivedIds = [], onOpenSession }: any) {
+  function HomeActivityBar({ t, data, sessions, archivedIds = [], onOpenSession }: {
+    readonly t: TranslatorFn
+    readonly data?: FusionSnapshotLike | null
+    readonly sessions?: readonly FusionSessionSummaryLike[]
+    readonly archivedIds?: readonly string[]
+    readonly onOpenSession?: (sessionId: string) => void
+  }) {
     if (!data?.ok || !Array.isArray(sessions) || sessions.length === 0) return null
     const archivedSet = new Set<string>(Array.isArray(archivedIds) ? archivedIds.map(String) : [])
     const activeDeals = sessions.filter(isActiveDealsSession)
@@ -1353,7 +1413,15 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     )
   }
 
-  function MatterReverseBadges({ t, anchorId, anchorLabel, data, sessions = [], archivedIds = [], onOpenSession }: any) {
+  function MatterReverseBadges({ t, anchorId, anchorLabel, data, sessions = [], archivedIds = [], onOpenSession }: {
+    readonly t: TranslatorFn
+    readonly anchorId?: string
+    readonly anchorLabel?: string
+    readonly data?: FusionSnapshotLike | null
+    readonly sessions?: readonly FusionSessionSummaryLike[]
+    readonly archivedIds?: readonly string[]
+    readonly onOpenSession?: (sessionId: string) => void
+  }) {
     if (!anchorId || !Array.isArray(sessions) || sessions.length === 0) return null
     const archivedSet = new Set<string>(Array.isArray(archivedIds) ? archivedIds.map(String) : [])
     const matched = sessions
@@ -1390,7 +1458,14 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     )
   }
 
-  function HomeQuickAskBar({ t, data, onLaunchPrompt, draft, onDraftChange, onDraftSubmit }: any) {
+  function HomeQuickAskBar({ t, data, onLaunchPrompt, draft, onDraftChange, onDraftSubmit }: {
+    readonly t: TranslatorFn
+    readonly data?: FusionSnapshotLike | null
+    readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string; readonly autoParkedText?: string }) => unknown
+    readonly draft?: string
+    readonly onDraftChange?: (next: string) => void
+    readonly onDraftSubmit?: (fn: (trimmed: string) => unknown) => unknown
+  }) {
     const [localText, setLocalText] = useState('')
     const isControlled = typeof onDraftChange === 'function'
     const text = isControlled ? String(draft ?? '') : localText
@@ -1398,7 +1473,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       if (isControlled) onDraftChange(next)
       else setLocalText(next)
     }
-    const lifecycle = useAskDraftLifecycle(React, 'home', text, setText)
+    const lifecycle = useAskDraftLifecycle({ useRef, useEffect }, 'home', text, setText)
     if (!data?.ok) return null
     const submit = () => {
       if (typeof onLaunchPrompt !== 'function') return
@@ -1413,20 +1488,20 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         type: 'text',
         value: text,
         placeholder: t('fusionQuickAskPlaceholder'),
-        onChange: (e: any) => lifecycle.edit(String(e?.target?.value ?? '')),
-        onKeyDown: (e: any) => { if (e?.key === 'Enter') { e.preventDefault?.(); submit() } },
+        onChange: (e: ClientEventLike) => lifecycle.edit(String(e?.target?.value ?? '')),
+        onKeyDown: (e: ClientEventLike) => { if (e?.key === 'Enter') { e.preventDefault?.(); submit() } },
       }),
       h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', onClick: submit }, t('fusionQuickAskBtn')),
     )
   }
 
-  function registerPanellistTrailing(ctx: any, ns: string, panelId: string) {
-    return ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+  function registerPanellistTrailing(ctx: FusionContextLike, ns: string, panelId: string) {
+    return ctx.slots?.inject?.('sidebar.panellist.trailing', () => ctx.slots?.register?.({
       name: 'sidebar.panellist.trailing',
       id: panelId,
       order: 10,
       locale: ns,
-    }, function DealsPanellistTrailing(props: any) {
+    }, function DealsPanellistTrailing(props: FusionSlotProps) {
       const fusion = useFusionState()
       const { dealsSessions, archivedIds } = listDealsSessionsWithMeta(props?.useSessions, props?.useWorkspaces)
       const activeDeals = dealsSessions.filter(isActiveDealsSession)
@@ -1434,9 +1509,9 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const archivedSet = new Set<string>(archivedIds)
       const summary = summarizeSessionActivity(
         activeDeals.map((s) => ({
-          id: s.id,
-          archived: archivedSet.has(s.id),
-          running: s.running,
+          id: String(s.id ?? ''),
+          archived: archivedSet.has(String(s.id ?? '')),
+          running: Boolean(s.running),
           pendingAsk: Boolean(s.projectionValues?.dealsMatter?.pendingAsk),
           matter: s.projectionValues?.dealsMatter,
         })),
@@ -1455,16 +1530,16 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         h('span', { 'aria-hidden': true }, String(summary.urgentCount)),
         h('span', { className: 'dbt-sr-only' }, ` ${summary.urgentCount} ${translate('fusionPanellistUrgentSr')}`),
       )
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerSessionRowLeading(ctx: any, ns: string) {
-    return ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
+  function registerSessionRowLeading(ctx: FusionContextLike, ns: string) {
+    return ctx.slots?.inject?.('sidebar.session.row.leading', () => ctx.slots?.register?.({
       name: 'sidebar.session.row.leading',
       id: 'deals-matter-glyph',
       order: 10,
       locale: ns,
-    }, function DealsSessionRowLeading(props: any) {
+    }, function DealsSessionRowLeading(props: FusionSlotProps) {
       const summary = readSummary(props?.useSessions, props?.sessionId)
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
       const matter = summary?.projectionValues?.dealsMatter ?? null
@@ -1485,16 +1560,16 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         'data-testid': 'deals-row-glyph',
         'aria-hidden': true,
       }, translate(glyphKey))
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerSessionRowTrailing(ctx: any, ns: string) {
-    return ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
+  function registerSessionRowTrailing(ctx: FusionContextLike, ns: string) {
+    return ctx.slots?.inject?.('sidebar.session.row.trailing', () => ctx.slots?.register?.({
       name: 'sidebar.session.row.trailing',
       id: 'deals-matter-drift',
       order: 10,
       locale: ns,
-    }, function DealsSessionRowTrailing(props: any) {
+    }, function DealsSessionRowTrailing(props: FusionSlotProps) {
       const fusion = useFusionState()
       const summary = readSummary(props?.useSessions, props?.sessionId)
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
@@ -1506,16 +1581,16 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       return h('span', { className: 'dbt-sb-drift-chip', 'data-testid': 'deals-row-drift' },
         translate('fusionBadgeDrifted'),
       )
-    }))
+    }) ?? (() => {}))
   }
 
-  function registerSessionRowHover(ctx: any, ns: string) {
-    return ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({
+  function registerSessionRowHover(ctx: FusionContextLike, ns: string) {
+    return ctx.slots?.inject?.('sidebar.session.row.hover', () => ctx.slots?.register?.({
       name: 'sidebar.session.row.hover',
       id: 'deals-matter-digest',
       order: 10,
       locale: ns,
-    }, function DealsSessionRowHover(props: any) {
+    }, function DealsSessionRowHover(props: FusionSlotProps) {
       const fusion = useFusionState()
       const summary = readSummary(props?.useSessions, props?.sessionId)
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
@@ -1526,7 +1601,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
       const snap = fusion.snapshot && fusion.snapshot.ok !== false ? fusion.snapshot : null
       const drifted = Boolean(snap && isSessionDrifted(matter, snap))
-      const closed = Boolean(snap && isAnchorClosedInSnapshot(matter.anchorId, snap))
+      const closed = Boolean(snap && matter.anchorId && isAnchorClosedInSnapshot(matter.anchorId, snap))
       return h('div', { className: 'dbt-sb-hover-digest', 'data-testid': 'deals-row-hover-digest' },
         matter.anchorLabel ? h('strong', null, matter.anchorLabel) : null,
         (matter.lastVerdict || matter.lastHeadline)
@@ -1540,7 +1615,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
           : null,
         closed ? h('span', { className: 'dbt-sb-drift-chip' }, translate('fusionDigestClosedHint')) : null,
       )
-    }))
+    }) ?? (() => {}))
   }
 
   return {

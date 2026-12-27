@@ -1,8 +1,8 @@
-import { lstat, readFile, realpath, stat } from 'node:fs/promises'
+import { lstat, readFile, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { DEFAULT_RULES, RULES_FILE, RULE_LIMITS, buildIncrementalRulesExport, mergeRules } from './rules-core.ts'
-import { isPathInside } from './safe-path.ts'
+import { confineRootDir, isPathInside, realpathInside } from './safe-path.ts'
 
 export { DEFAULT_RULES, RULES_FILE, RULE_LIMITS, buildIncrementalRulesExport, mergeRules }
 
@@ -27,6 +27,15 @@ export interface LoadRulesResult {
  */
 export async function loadRules(rootDir: string): Promise<LoadRulesResult> {
   const file = join(rootDir, RULES_FILE)
+  if (!isPathInside(rootDir, file)) {
+    const reason = '规则.json 路径不在数据目录内，已跳过'
+    return {
+      rules: structuredClone(DEFAULT_RULES),
+      overrides: {},
+      warnings: [reason],
+      source: { file: RULES_FILE, status: 'error', reason },
+    }
+  }
   try {
     await lstat(file)
   } catch (error) {
@@ -50,19 +59,13 @@ export async function loadRules(rootDir: string): Promise<LoadRulesResult> {
   let realRoot: string
   let realFile: string
   try {
-    realRoot = await realpath(rootDir)
-    realFile = await realpath(file)
+    realRoot = await confineRootDir(rootDir)
+    realFile = await realpathInside(realRoot, file)
   } catch (error) {
-    const reason = `无法解析规则文件真实路径：${error instanceof Error ? error.message : String(error)}`
-    return {
-      rules: structuredClone(DEFAULT_RULES),
-      overrides: {},
-      warnings: [reason],
-      source: { file: RULES_FILE, status: 'error', reason },
-    }
-  }
-  if (!isPathInside(realRoot, realFile)) {
-    const reason = '规则.json 经符号链接指向数据目录之外，已跳过'
+    const msg = error instanceof Error ? error.message : String(error)
+    const reason = msg.includes('允许目录之外')
+      ? '规则.json 经符号链接指向数据目录之外，已跳过'
+      : `无法解析规则文件真实路径：${msg}`
     return {
       rules: structuredClone(DEFAULT_RULES),
       overrides: {},

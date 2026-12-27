@@ -6,31 +6,41 @@
  * 3. Business Rules (full-width 2-col split form + live BigInt preview + incremental JSON)
  * 4. Advanced & Guided Setup (inline AI Concierge 64/36 + IT 4-tab console)
  */
-import type { ConfigHubTab } from './connector-model.ts'
+import type { ClientComponent, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ConfigHubTab, ConnectorOverlayStore } from './connector-model.ts'
+import type { RulesConfigDraft } from './customization-view.ts'
+import type { UiPrimitives } from './helpers.ts'
 import { collectSnapshotSources, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
+interface FusionStoreLike {
+  getSnapshot(): { readonly shellMode?: string; readonly snapshot?: ClientSnapshotLike | null }
+  subscribe(listener: () => void): () => void
+  setSnapshotData?(next: ClientSnapshotLike | null): void
+  forceRefresh?(fetchFn: typeof fetch, url: string): Promise<unknown> | unknown
+}
+
 export function createConfigHubView(
-  React: any,
-  ui: any,
+  React: ReactLike,
+  ui: Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'>,
   deps: {
-    fusionStore: any
-    connectorStore: any
-    ConnectorIntakeView: any
-    ConfigBayView: any
-    LineageCardView: any
-    RulesStudioView: any
+    fusionStore: FusionStoreLike
+    connectorStore: ConnectorOverlayStore
+    ConnectorIntakeView: ClientComponent
+    ConfigBayView: ClientComponent
+    LineageCardView: ClientComponent
+    RulesStudioView: ClientComponent
   },
 ) {
   const { h, Badge, Icon } = ui
   const { useEffect, useState } = React
 
-  return function ConfigHubView(props: any) {
+  return function ConfigHubView(props: UnknownRecord) {
     const [fusion, setFusion] = useState(() => deps.fusionStore.getSnapshot())
     const [conn, setConn] = useState(() => deps.connectorStore.getSnapshot())
     useEffect(() => deps.fusionStore.subscribe(() => setFusion(deps.fusionStore.getSnapshot())), [])
     useEffect(() => deps.connectorStore.subscribe(() => setConn(deps.connectorStore.getSnapshot())), [])
 
-    const t = typeof props?.t === 'function' ? props.t : (k: string) => k
+    const t: TranslatorFn = typeof props?.t === 'function' ? (props.t as TranslatorFn) : (k: string) => k
     if (fusion.shellMode !== 'standalone') return null
 
     const snapshot = fusion.snapshot
@@ -59,7 +69,7 @@ export function createConfigHubView(
       if (!latestSnapshot?.ok || typeof deps.fusionStore?.setSnapshotData !== 'function') return
       deps.fusionStore.setSnapshotData({
         ...latestSnapshot,
-        archetypes: nextArchetypes,
+        archetypes: nextArchetypes as ClientSnapshotLike['archetypes'],
         ...(typeof nextSignature === 'string' && nextSignature ? { ledgerSignature: nextSignature } : {}),
       })
       if (typeof fetch === 'function' && typeof deps.fusionStore?.forceRefresh === 'function') {
@@ -131,7 +141,7 @@ export function createConfigHubView(
                     data: snapshot,
                     splitLayout: true,
                     draft: conn.rulesDraft ?? null,
-                    onDraftChange: (next: any) => deps.connectorStore.setRulesDraft(next),
+                    onDraftChange: (next: RulesConfigDraft | null) => deps.connectorStore.setRulesDraft(next),
                     selectedArchetypeId: conn.selectedArchetypeId ?? null,
                     onSelectArchetype: (id: string) => deps.connectorStore.setSelectedArchetypeId?.(id),
                     onReturnToFrontDesk: () => deps.connectorStore.returnFromConfigHub(),

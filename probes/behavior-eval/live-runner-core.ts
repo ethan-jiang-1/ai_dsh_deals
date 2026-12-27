@@ -9,7 +9,7 @@ import { computePassAllK } from './blind-ab-protocol.ts'
 import { SCENARIO_IDS, type GradeResult, type ScenarioId } from './organic-scenarios.ts'
 import { parseSessionLogFile, type ParsedTranscript } from './transcript-parser.ts'
 
-const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--timeout-ms', '--out'])
+const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--timeout-ms', '--out', '--provider', '--model'])
 const KNOWN_BOOL_FLAGS = new Set(['--inherit-default-model', '--keep', '--dry-run'])
 const SKIPPED_SCAN_DIRS = new Set(['profiles', 'node_modules'])
 
@@ -21,6 +21,8 @@ export interface LiveRunnerOptions {
   readonly outPath: string | null
   readonly keep: boolean
   readonly dryRun: boolean
+  readonly provider: string | null
+  readonly model: string | null
 }
 
 export interface LiveRunTrialRecord {
@@ -156,6 +158,17 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
   const outPath = values.has('--out') ? values.get('--out')!.trim() : null
   if (outPath === '') throw new Error('--out must be a non-empty path')
 
+  const hasProvider = values.has('--provider')
+  const hasModel = values.has('--model')
+  if (hasProvider !== hasModel) {
+    throw new Error('--provider and --model must be supplied together')
+  }
+  const provider = hasProvider ? values.get('--provider')!.trim() : null
+  const model = hasModel ? values.get('--model')!.trim() : null
+  if (hasProvider && (provider === '' || model === '')) {
+    throw new Error('--provider and --model must be non-empty values')
+  }
+
   const inheritDefaultModel = seen.has('--inherit-default-model')
   const dryRun = seen.has('--dry-run')
   const keep = seen.has('--keep')
@@ -172,6 +185,8 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
     outPath,
     keep,
     dryRun,
+    provider,
+    model,
   }
 }
 

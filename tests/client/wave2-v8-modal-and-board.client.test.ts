@@ -807,12 +807,12 @@ test('BUG-456: QuoteSandboxPanel and DealsInputDock emit English handoff prompts
 
   // Drift banner in DealsInputDock
   const store = createSessionFusionStore()
-  store.setSnapshotData({ ...data, asOf: '2026-12-20', ledgerSignature: 'sig-new' })
+  store.setSnapshotData({ ...data, asOf: '2026-12-20', ledgerSignature: 'sig-new' } as any)
   const fusion = createSessionFusion(hookReact as any, ui, store)
   let dockComponent: any = null
   const fakeCtx = {
     slots: {
-      inject: (_n: string, fn: () => unknown) => fn(),
+      inject: (_n: string, fn: () => unknown) => { fn() },
       register: (_spec: any, comp: any) => { dockComponent = comp; return () => {} },
     },
   }

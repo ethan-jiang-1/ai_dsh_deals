@@ -11,7 +11,7 @@ import {
 } from './connector-mapping.ts'
 import { parseCsv } from './csv.ts'
 import { loadRules } from './rules.ts'
-import { isPathInside } from './safe-path.ts'
+import { confineRootDir, isPathInside, realpathInside } from './safe-path.ts'
 import { createNullProtoDict } from './schema-boundary.ts'
 import { TABLE_NAMES, TABLE_SPECS, requiredHeaders, sheetNameOf, xlsxFileOf } from './table-specs.ts'
 import { readXlsxTable } from './xlsx.ts'
@@ -60,6 +60,9 @@ export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridInt
     l1Caps: null,
     skipped: { file: mappingFileName, kind: 'config', reason },
   })
+  if (!isPathInside(rootDir, mappingFile)) {
+    return fail('路径不在允许的数据目录内')
+  }
   try {
     await lstat(mappingFile)
   } catch (error) {
@@ -72,11 +75,8 @@ export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridInt
     const info = await stat(mappingFile)
     if (!info.isFile()) return fail('目标不是普通文件')
     if (info.size > MAX_MAPPING_BYTES) return fail(`文件超过 512 KiB 上限（实际 ${info.size} 字节）`)
-    const realRoot = await realpath(rootDir)
-    const realFile = await realpath(mappingFile)
-    if (!isPathInside(realRoot, realFile)) {
-      return fail('文件经符号链接指向数据目录之外，已拒绝加载')
-    }
+    const realRoot = await confineRootDir(rootDir)
+    const realFile = await realpathInside(realRoot, mappingFile)
     const raw = await readFile(realFile, 'utf8')
     const parsed = parseMappingJson(raw)
     if (!parsed.ok) return fail(`数据源映射配置无效：${parsed.reason}`)
@@ -174,14 +174,16 @@ function emptyTable(
 }
 
 async function fileInfo(rootDir: string, file: string): Promise<FileInfoResult> {
+  const target = join(rootDir, file)
+  if (!isPathInside(rootDir, target)) return { exists: false, error: '路径不在允许的数据目录内' }
   try {
-    await lstat(join(rootDir, file))
+    await lstat(target)
   } catch (error) {
     if (error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT') return { exists: false }
     return { exists: false, error: `无法读取文件信息：${error instanceof Error ? error.message : String(error)}` }
   }
   try {
-    const info = await stat(join(rootDir, file))
+    const info = await stat(target)
     return { exists: true, info }
   } catch (error) {
     return { exists: true, error: `无法读取文件信息：${error instanceof Error ? error.message : String(error)}` }
@@ -233,13 +235,14 @@ export async function loadTable(rootDir: string, name: string): Promise<LoadedTa
   let realRoot
   let realFile
   try {
-    realRoot = await realpath(rootDir)
-    realFile = await realpath(join(rootDir, chosen.file))
+    realRoot = await confineRootDir(rootDir)
+    realFile = await realpathInside(realRoot, join(rootDir, chosen.file))
   } catch (error) {
-    return emptyTable(name, chosen.file, 'error', `无法解析文件真实路径：${error instanceof Error ? error.message : String(error)}`, extra)
-  }
-  if (!isPathInside(realRoot, realFile)) {
-    return emptyTable(name, chosen.file, 'error', '文件经符号链接指向数据目录之外，已跳过', extra)
+    const msg = error instanceof Error ? error.message : String(error)
+    if (msg.includes('允许目录之外')) {
+      return emptyTable(name, chosen.file, 'error', '文件经符号链接指向数据目录之外，已跳过', extra)
+    }
+    return emptyTable(name, chosen.file, 'error', `无法解析文件真实路径：${msg}`, extra)
   }
 
   let buffer

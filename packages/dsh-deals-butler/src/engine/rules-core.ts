@@ -170,15 +170,15 @@ export function buildIncrementalRulesExport(
     ? JSON.parse(JSON.stringify(existingOverrides)) as Record<string, unknown>
     : {}
 
-  const out: Record<string, unknown> = {}
+  const outMap = new Map<string, unknown>()
   if (isPlainObject(base.stageProbabilitiesBps) && Object.keys(base.stageProbabilitiesBps).length > 0) {
-    const cleanStages: Record<string, number> = {}
+    const cleanStagesMap = new Map<string, number>()
     for (const [stage, bps] of Object.entries(base.stageProbabilitiesBps)) {
       if (typeof bps === 'number' && Number.isSafeInteger(bps) && bps >= 0 && bps <= 10000) {
-        cleanStages[stage] = bps
+        cleanStagesMap.set(stage, bps)
       }
     }
-    if (Object.keys(cleanStages).length > 0) out.stageProbabilitiesBps = cleanStages
+    if (cleanStagesMap.size > 0) outMap.set('stageProbabilitiesBps', Object.fromEntries(cleanStagesMap))
   }
 
   const inLimit = (key: keyof typeof RULE_LIMITS, val: unknown): val is number => {
@@ -187,38 +187,38 @@ export function buildIncrementalRulesExport(
   }
 
   if (inLimit('highConfidenceMinBps', edits.highConfidenceMinBps)) {
-    out.highConfidenceMinBps = edits.highConfidenceMinBps
+    outMap.set('highConfidenceMinBps', edits.highConfidenceMinBps)
   } else if (inLimit('highConfidenceMinBps', base.highConfidenceMinBps)) {
-    out.highConfidenceMinBps = base.highConfidenceMinBps
+    outMap.set('highConfidenceMinBps', base.highConfidenceMinBps)
   }
 
   if (isPlainObject(base.risk)) {
-    const cleanRisk: Record<string, number> = {}
+    const cleanRiskMap = new Map<string, number>()
     for (const [key, val] of Object.entries(base.risk)) {
       const limits = RULE_LIMIT_MAP[`risk.${key}`]
       if (limits && typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max) {
-        cleanRisk[key] = val
+        cleanRiskMap.set(key, val)
       }
     }
-    if (Object.keys(cleanRisk).length > 0) out.risk = cleanRisk
+    if (cleanRiskMap.size > 0) outMap.set('risk', Object.fromEntries(cleanRiskMap))
   }
 
-  const nextQuote: Record<string, number> = {}
+  const nextQuoteMap = new Map<string, number>()
   if (isPlainObject(base.quote)) {
     for (const [key, val] of Object.entries(base.quote)) {
       const limits = RULE_LIMIT_MAP[`quote.${key}`]
       if (limits && typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max) {
-        nextQuote[key] = val
+        nextQuoteMap.set(key, val)
       }
     }
   }
   if (inLimit('quote.floorMarginBps', edits.quote?.floorMarginBps)) {
-    nextQuote.floorMarginBps = edits.quote!.floorMarginBps!
+    nextQuoteMap.set('floorMarginBps', edits.quote!.floorMarginBps!)
   }
   if (inLimit('quote.targetMarginBps', edits.quote?.targetMarginBps)) {
-    nextQuote.targetMarginBps = edits.quote!.targetMarginBps!
+    nextQuoteMap.set('targetMarginBps', edits.quote!.targetMarginBps!)
   }
-  if (Object.keys(nextQuote).length > 0) out.quote = nextQuote
+  if (nextQuoteMap.size > 0) outMap.set('quote', Object.fromEntries(nextQuoteMap))
 
-  return out
+  return Object.fromEntries(outMap)
 }

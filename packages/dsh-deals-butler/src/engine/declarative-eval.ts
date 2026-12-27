@@ -32,6 +32,7 @@ import {
 } from './deal-economics-core.ts'
 
 import { sanitizeShortLabel } from './short-label.ts'
+import { createNullProtoDict, redactErrorText } from './schema-boundary.ts'
 
 export { sanitizeShortLabel }
 
@@ -84,6 +85,38 @@ export const CODE_TO_ARCHETYPE_ID: ReadonlyMap<string, DealArchetypeId> = new Ma
  * Accepts canonical ID (`fixed-delivery`), directory slug (`01-fixed-delivery`),
  * or human numeric code (`01`..`06b`) without minting shadow IDs.
  */
+export function normalizeCanonicalDealInput(raw: unknown, fallbackAsOf: string): unknown {
+  if (!isPlainRecord(raw)) return raw
+  const nextMap = new Map<string, unknown>(Object.entries(raw))
+  if (typeof raw.archetypeId === 'string') {
+    nextMap.set('archetypeId', resolveArchetypeIdAlias(raw.archetypeId) ?? raw.archetypeId)
+  }
+  if (isPlainRecord(raw.composite) && Array.isArray(raw.composite.subPackages)) {
+    nextMap.set('composite', {
+      ...raw.composite,
+      subPackages: raw.composite.subPackages.map((sub) => {
+        if (!isPlainRecord(sub) || typeof sub.archetypeId !== 'string') return sub
+        const canonical = resolveArchetypeIdAlias(sub.archetypeId) ?? sub.archetypeId
+        return canonical === sub.archetypeId ? sub : { ...sub, archetypeId: canonical }
+      }),
+    })
+  }
+  const curCustomer = nextMap.get('customer')
+  if (curCustomer === undefined || curCustomer === null) nextMap.set('customer', '')
+  const curAsOf = nextMap.get('asOf')
+  if (curAsOf === undefined || curAsOf === null) nextMap.set('asOf', fallbackAsOf)
+  const curUnknowns = nextMap.get('unknowns')
+  if (curUnknowns === undefined || curUnknowns === null) nextMap.set('unknowns', [])
+  const curEvidence = nextMap.get('evidence')
+  if (curEvidence === undefined || curEvidence === null) nextMap.set('evidence', [])
+  const curTitle = nextMap.get('title')
+  if (typeof curTitle !== 'string' || curTitle.trim() === '') {
+    const curDealId = nextMap.get('dealId')
+    nextMap.set('title', typeof curDealId === 'string' && curDealId.trim() !== '' ? curDealId : '未命名单据')
+  }
+  return Object.fromEntries(nextMap)
+}
+
 export function resolveArchetypeIdAlias(raw: unknown): DealArchetypeId | undefined {
   if (typeof raw !== 'string') return undefined
   const key = raw.trim().toLowerCase()
@@ -606,7 +639,7 @@ export function hydrateCompositeSubPackageThresholds(
 
 function requireHydratedThreshold(resolved: number | undefined, inputVal: number | undefined, key: string): number {
   const value = resolved ?? inputVal
-  if (value === undefined) throw new Error(`单型蓝图与输入均缺少必填阈值：${key}`)
+  if (value === undefined) throw new Error(`单型蓝图与输入均缺少必填阈值：${redactErrorText(key)}`)
   return value
 }
 
@@ -625,7 +658,7 @@ export function applyBlueprintThresholdsToInput(
 
   if (input.archetypeId === 'fixed-delivery' && input.fixedDelivery) {
     const curRules = input.fixedDelivery.rules ?? {}
-    const nextRules: Record<string, number> = {}
+    const nextRules = createNullProtoDict<number>()
     for (const key of ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert'] as const) {
       const val = resolveThreshold(explicitKeys, overridden, th, key, curRules[key], respect, blueprint.id)
       if (val !== undefined) nextRules[key] = val
@@ -773,7 +806,7 @@ export function extractBlueprintOverlay(
       if (allowedIds && !allowedIds.has(id)) continue
       const item = extractSingleOverlayItem(childBp)
       if (!item) continue
-      if (!childOverlays) childOverlays = {}
+      if (!childOverlays) childOverlays = createNullProtoDict<DealBlueprintOverlayItem>() as Partial<Record<LeafArchetypeId, DealBlueprintOverlayItem>>
       childOverlays[id] = item
     }
   }
@@ -895,7 +928,7 @@ export function runMoqStressSweep(
   let breakEvenQty: bigint | null = null
 
   for (const ratioBps of ratios) {
-    const qty = Math.min(100_000_000, Math.max(1, Math.round((baseQty * ratioBps) / 10000)))
+    const qty = Math.min(100_000_000, Math.max(1, Number((BigInt(baseQty) * BigInt(ratioBps) + 5000n) / 10000n)))
     const scenarioInput: DealAnalyzeInput = {
       archetypeId: 'milestone-mfg',
       dealId: 'MOQ-SWEEP',
@@ -948,7 +981,7 @@ export function buildArchetypeOverrideFiles(
     | 'attachedWorkflowIds'
   >,
 ): ArchetypeOverrideFiles {
-  const diffThresholds: Record<string, number> = {}
+  const diffThresholds = createNullProtoDict<number>()
   for (const [key, val] of Object.entries(blueprint.thresholds)) {
     if (blueprint.defaultThresholds[key] !== val) {
       diffThresholds[key] = val

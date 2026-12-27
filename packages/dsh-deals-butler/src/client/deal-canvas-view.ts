@@ -26,6 +26,17 @@ import {
 import { SANDBOX_INPUT_BOUNDS } from '../engine/quote-core.ts'
 import { localizeEvidenceLocator, VERDICT } from './helpers.ts'
 
+import type { ClientElement, ClientEventLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
+
+export interface DealCanvasEvidenceChip {
+  readonly evidenceId: string
+  readonly file: string
+  readonly locator?: string
+  readonly excerpt?: string
+  readonly verified?: boolean
+}
+
 export type CanvasDensity = 'full' | 'toolview' | 'sidebar'
 
 function clampPct(val: number, min: number, max: number): number {
@@ -193,11 +204,13 @@ export function buildSendToChatText(meta: DealCanvasMeta, res: DealEvaluationRes
   return `${meta.title}（${meta.dealId}）${t('canvasChatSummaryPrefix')}：${verdictLabel}，${primaryText}${leverClause}。${t('canvasChatSummarySuffix')}`
 }
 
-export function createDealCanvasComponents(React: any, ui: any) {
+export function createDealCanvasComponents(React: ReactLike, ui: UiPrimitives) {
   const { h, Badge, ConfidenceBadge, VerdictBadge, Icon } = ui
   const { useState } = React
   const useEffect = React.useEffect ?? (() => {})
-  const useMemo = React.useMemo ?? ((fn: any) => fn())
+  const useMemo: <T>(factory: () => T, deps: readonly unknown[]) => T = React.useMemo
+    ? (<T,>(factory: () => T, deps: readonly unknown[]) => React.useMemo!(factory, deps))
+    : (<T,>(factory: () => T) => factory())
 
   function DealCanvasPanel({
     t,
@@ -207,10 +220,10 @@ export function createDealCanvasComponents(React: any, ui: any) {
     onSendToChat,
     onInspect,
   }: {
-    t: (k: string) => string
+    t: TranslatorFn
     meta: DealCanvasMeta
     density?: CanvasDensity
-    onOpenEvidence?: (ev: any) => void
+    onOpenEvidence?: (ev: DealCanvasEvidenceChip) => void
     onSendToChat?: (prompt: string) => void
     onInspect?: () => void
   }) {
@@ -468,7 +481,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
 
     // 3. Lever Sandbox Controls (purely derived from canonical input)
     const renderLevers = () => {
-      const controls: any[] = []
+      const controls: ClientElement[] = []
       const addRange = (id: string, label: string, current: number, min: number, max: number, step: number, displayText: string) => {
         controls.push(h('div', { key: id, className: 'dbt-canvas-lever' },
           h('div', { className: 'dbt-canvas-lever-head' },
@@ -483,7 +496,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
             max,
             step,
             value: current,
-            onChange: (e: any) => setLever(id, Number(e.target.value)),
+            onChange: (e: ClientEventLike) => setLever(id, Number(e?.target?.value ?? '')),
           }),
         ))
       }
@@ -505,6 +518,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
         return 1
       }
 
+      if (!hydrated) return null
       if (meta.archetypeId === 'fixed-delivery' && hydrated.fixedDelivery) {
         const q = hydrated.fixedDelivery.quoteInput
         const curQuote = patch.quoteAmountCents ?? q.quoteAmountCents
@@ -678,7 +692,7 @@ export function createDealCanvasComponents(React: any, ui: any) {
 
     // 5. Collapsible 2D Sensitivity Matrix (full density only; preserves current lock state!)
     const renderSensitivityMatrix = () => {
-      if (density !== 'full') return null
+      if (density !== 'full' || !hydrated) return null
       let colHeaders: string[] = []
       let rows: Array<{ label: string; cells: Array<{ text: string; tone: string }> }> = []
 

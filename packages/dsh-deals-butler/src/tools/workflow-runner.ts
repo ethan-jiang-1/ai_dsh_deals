@@ -15,14 +15,14 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import type { DealAnalyzeInput, DealArchetypeId, DealClause, DealEvaluationResult, DealUnknown, DealVerdict } from '../engine/deal-economics-core.ts'
 import type { DealArchetypeBlueprintRecord } from '../engine/declarative-eval.ts'
-import { isPlainRecord, resolveArchetypeIdAlias, sanitizeShortLabel, evaluateDealWithBlueprint } from '../engine/declarative-eval.ts'
+import { isPlainRecord, normalizeCanonicalDealInput, resolveArchetypeIdAlias, sanitizeShortLabel, evaluateDealWithBlueprint } from '../engine/declarative-eval.ts'
 import { evaluateDealEconomics, isDealAnalyzeInput } from '../engine/deal-economics-core.ts'
 import { inspectHistoryBaseline, type HistoryBaseline, type QuoteRules } from '../engine/quote-core.ts'
 import { loadRules } from '../engine/rules.ts'
 import { createEvidenceChecker, evidenceIdOf } from '../engine/evidence.ts'
 import { rememberSessionEvidence } from '../engine/session-evidence.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
-import { isPathInside } from '../engine/safe-path.ts'
+import { confineRootDirSync, isPathInside, realpathInsideSync } from '../engine/safe-path.ts'
 import { redactErrorText } from '../engine/schema-boundary.ts'
 import { quarterOfDate } from '../engine/dates.ts'
 import { buildDealMustNegotiateText } from './render.ts'
@@ -71,13 +71,31 @@ export interface ChildRolePolicy {
 
 export class ChildRolePolicyStore {
   private readonly policies = new Map<string, ChildRolePolicy>()
+  private readonly maxEntries: number
+
+  constructor(maxEntries = 512) {
+    if (!Number.isSafeInteger(maxEntries) || maxEntries < 1) {
+      throw new Error('ChildRolePolicyStore maxEntries must be a positive integer')
+    }
+    this.maxEntries = maxEntries
+  }
 
   set(childId: string, policy: ChildRolePolicy): void {
+    if (this.policies.has(childId)) this.policies.delete(childId)
     this.policies.set(childId, policy)
+    while (this.policies.size > this.maxEntries) {
+      const oldest = this.policies.keys().next().value
+      if (oldest === undefined) break
+      this.policies.delete(oldest)
+    }
   }
 
   get(childId: string): ChildRolePolicy | undefined {
-    return this.policies.get(childId)
+    const policy = this.policies.get(childId)
+    if (policy === undefined) return undefined
+    this.policies.delete(childId)
+    this.policies.set(childId, policy)
+    return policy
   }
 
   has(childId: string): boolean {
@@ -223,12 +241,13 @@ export function mintSubagentName(roleId: string, attempt: number, seq?: number):
 export function listWorkspaceSourceFiles(dataDir: string): string[] {
   let realRoot: string
   try {
-    realRoot = realpathSync(dataDir)
+    realRoot = confineRootDirSync(dataDir)
   } catch {
     return []
   }
   const out: string[] = []
   const walk = (absDir: string) => {
+    if (!isPathInside(realRoot, absDir)) return
     let entries: string[]
     try {
       entries = readdirSync(absDir).sort()
@@ -238,6 +257,7 @@ export function listWorkspaceSourceFiles(dataDir: string): string[] {
     for (const name of entries) {
       if (name.startsWith('.') || name === '定制叠加' || name === '快照') continue
       const absPath = join(absDir, name)
+      if (!isPathInside(realRoot, absPath)) continue
       let lst
       try {
         lst = lstatSync(absPath)
@@ -247,11 +267,10 @@ export function listWorkspaceSourceFiles(dataDir: string): string[] {
       if (lst.isSymbolicLink()) continue
       let realEntry: string
       try {
-        realEntry = realpathSync(absPath)
+        realEntry = realpathInsideSync(realRoot, absPath)
       } catch {
         continue
       }
-      if (!isPathInside(realRoot, realEntry)) continue
       if (lst.isDirectory()) {
         walk(realEntry)
       } else if (lst.isFile()) {
@@ -271,42 +290,42 @@ function serializeBoundedInputSlice(inputSlice: Readonly<Record<string, unknown>
   const compact = JSON.stringify(inputSlice, replacer)
   if (Buffer.byteLength(compact, 'utf8') <= MAX_ROLE_INPUT_SLICE_BYTES) return compact
 
-  const summarized: Record<string, unknown> = {}
+  const summarized = new Map<string, unknown>()
   for (const [key, val] of Object.entries(inputSlice)) {
     if (Array.isArray(val)) {
-      summarized[key] = {
+      summarized.set(key, {
         _truncatedArray: true,
         totalItems: val.length,
         sample: val.slice(0, 3).map((item) => {
           if (isPlainRecord(item)) {
-            const slim: Record<string, unknown> = {}
+            const slim = new Map<string, unknown>()
             for (const [ik, iv] of Object.entries(item)) {
-              slim[ik] = typeof iv === 'string' && iv.length > 120 ? `${iv.slice(0, 119)}…` : iv
+              slim.set(ik, typeof iv === 'string' && iv.length > 120 ? `${iv.slice(0, 119)}…` : iv)
             }
-            return slim
+            return Object.fromEntries(slim)
           }
           return typeof item === 'string' && item.length > 120 ? `${item.slice(0, 119)}…` : item
         }),
-      }
+      })
     } else if (typeof val === 'string' && val.length > 400) {
-      summarized[key] = `${val.slice(0, 399)}…`
+      summarized.set(key, `${val.slice(0, 399)}…`)
     } else {
-      summarized[key] = val
+      summarized.set(key, val)
     }
   }
-  let out = JSON.stringify({ ...summarized, _inputSliceTruncated: true }, replacer)
+  let out = JSON.stringify({ ...Object.fromEntries(summarized), _inputSliceTruncated: true }, replacer)
   if (Buffer.byteLength(out, 'utf8') > MAX_ROLE_INPUT_SLICE_BYTES) {
-    const pointersOnly: Record<string, unknown> = { _inputSliceTruncated: true }
+    const pointersOnly = new Map<string, unknown>([['_inputSliceTruncated', true]])
     for (const [key, val] of Object.entries(inputSlice)) {
       if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean' || val === null) {
-        pointersOnly[key] = typeof val === 'string' && val.length > 160 ? `${val.slice(0, 159)}…` : val
+        pointersOnly.set(key, typeof val === 'string' && val.length > 160 ? `${val.slice(0, 159)}…` : val)
       } else if (Array.isArray(val)) {
-        pointersOnly[key] = `[Array(${val.length})]`
+        pointersOnly.set(key, `[Array(${val.length})]`)
       } else if (isPlainRecord(val)) {
-        pointersOnly[key] = `{keys:${Object.keys(val).slice(0, 12).join(',')}}`
+        pointersOnly.set(key, `{keys:${Object.keys(val).slice(0, 12).join(',')}}`)
       }
     }
-    out = JSON.stringify(pointersOnly, replacer)
+    out = JSON.stringify(Object.fromEntries(pointersOnly), replacer)
   }
   return out
 }
@@ -466,29 +485,7 @@ function resolveBlueprintForDeal(
  * canonical archetype aliases top-level + in composite subPackages.
  */
 export function normalizeWorkflowDealInput(raw: unknown, fallbackAsOf: string): unknown {
-  if (!isPlainRecord(raw)) return raw
-  const next: Record<string, unknown> = { ...raw }
-  if (typeof raw.archetypeId === 'string') {
-    next.archetypeId = resolveArchetypeIdAlias(raw.archetypeId) ?? raw.archetypeId
-  }
-  if (isPlainRecord(raw.composite) && Array.isArray(raw.composite.subPackages)) {
-    next.composite = {
-      ...raw.composite,
-      subPackages: raw.composite.subPackages.map((sub) => {
-        if (!isPlainRecord(sub) || typeof sub.archetypeId !== 'string') return sub
-        const canonical = resolveArchetypeIdAlias(sub.archetypeId) ?? sub.archetypeId
-        return canonical === sub.archetypeId ? sub : { ...sub, archetypeId: canonical }
-      }),
-    }
-  }
-  if (next.customer === undefined || next.customer === null) next.customer = ''
-  if (next.asOf === undefined || next.asOf === null) next.asOf = fallbackAsOf
-  if (next.unknowns === undefined || next.unknowns === null) next.unknowns = []
-  if (next.evidence === undefined || next.evidence === null) next.evidence = []
-  if (typeof next.title !== 'string' || next.title.trim() === '') {
-    next.title = typeof next.dealId === 'string' && next.dealId.trim() !== '' ? next.dealId : '未命名单据'
-  }
-  return next
+  return normalizeCanonicalDealInput(raw, fallbackAsOf)
 }
 
 function injectHistoryPolicyIntoFixedDelivery(
@@ -600,6 +597,26 @@ function buildHeadline(
     case 'blocked': return `${title}：门禁阻断，未能继续执行。`
     case 'aborted': return `${title}：已按取消信号中止并释放全部子角色。`
     case 'error': return `${title}：执行异常。`
+  }
+}
+
+function stepBaseFields(step: WorkflowStepSpec, wave: number): {
+  readonly stepId: string
+  readonly roleId: string
+  readonly titleZh: string
+  readonly titleEn?: string
+  readonly allowedEvidenceScopes?: readonly string[]
+  readonly kind: WorkflowStepSpec['kind']
+  readonly wave: number
+} {
+  return {
+    stepId: step.stepId,
+    roleId: step.roleId,
+    titleZh: step.titleZh,
+    ...(step.titleEn !== undefined ? { titleEn: step.titleEn } : {}),
+    ...(step.allowedEvidenceScopes !== undefined ? { allowedEvidenceScopes: step.allowedEvidenceScopes } : {}),
+    kind: step.kind,
+    wave,
   }
 }
 
@@ -771,13 +788,7 @@ export async function runMultiRoleWorkflow(options: {
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       if (signal.aborted) {
         return {
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: waveIndex,
+          ...stepBaseFields(step, waveIndex),
           status: 'aborted',
           attempts: attempt,
         }
@@ -786,13 +797,7 @@ export async function runMultiRoleWorkflow(options: {
         // BUG-334: enforce the declared total activation budget at runtime too.
         hasDegraded = true
         return {
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-          titleEn: step.titleEn,
-          allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: waveIndex,
+          ...stepBaseFields(step, waveIndex),
           status: 'error',
           attempts: attempt,
           note: '总 agent 激活预算已耗尽（limits.maxTotalAgents）',
@@ -874,13 +879,7 @@ export async function runMultiRoleWorkflow(options: {
         }
         if (signal.aborted || childResult.stopReason === 'aborted') {
           return {
-            stepId: step.stepId,
-            roleId: step.roleId,
-            titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-            kind: step.kind,
-            wave: waveIndex,
+            ...stepBaseFields(step, waveIndex),
             status: 'aborted',
             attempts: attempt + 1,
             subagentName: name,
@@ -892,13 +891,7 @@ export async function runMultiRoleWorkflow(options: {
           if (attempt < maxRetries) continue
           hasDegraded = true
           return {
-            stepId: step.stepId,
-            roleId: step.roleId,
-            titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-            kind: step.kind,
-            wave: waveIndex,
+            ...stepBaseFields(step, waveIndex),
             status: 'error',
             attempts: attempt + 1,
             subagentName: name,
@@ -937,13 +930,7 @@ export async function runMultiRoleWorkflow(options: {
         hasEscalated = exitFlags.hasEscalated
         hasDegraded = exitFlags.hasDegraded
         return {
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: waveIndex,
+          ...stepBaseFields(step, waveIndex),
           status: stepStatus,
           attempts: attempt + 1,
           subagentName: name,
@@ -952,13 +939,7 @@ export async function runMultiRoleWorkflow(options: {
       } catch (err) {
         if (signal.aborted) {
           return {
-            stepId: step.stepId,
-            roleId: step.roleId,
-            titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-            kind: step.kind,
-            wave: waveIndex,
+            ...stepBaseFields(step, waveIndex),
             status: 'aborted',
             attempts: attempt + 1,
             subagentName: name,
@@ -967,13 +948,7 @@ export async function runMultiRoleWorkflow(options: {
         const msg = err instanceof Error ? err.message : String(err)
         hasDegraded = true
         return {
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: waveIndex,
+          ...stepBaseFields(step, waveIndex),
           status: 'error',
           attempts: attempt + 1,
           subagentName: name,
@@ -992,13 +967,7 @@ export async function runMultiRoleWorkflow(options: {
     }
 
     return {
-      stepId: step.stepId,
-      roleId: step.roleId,
-      titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-      kind: step.kind,
-      wave: waveIndex,
+      ...stepBaseFields(step, waveIndex),
       status: hasDegraded ? 'degraded' : 'completed',
       attempts: maxRetries + 1,
       subagentName: lastSubagentName,
@@ -1034,13 +1003,7 @@ export async function runMultiRoleWorkflow(options: {
     for (const step of waveSteps) {
       if (step.enabled === false) {
         stepRecords.push({
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: wIdx,
+          ...stepBaseFields(step, wIdx),
           status: 'skipped',
           attempts: 0,
           skipReason: 'disabled-by-override',
@@ -1049,13 +1012,7 @@ export async function runMultiRoleWorkflow(options: {
       }
       if (step.runWhen && !evaluatePredicate(step.runWhen, dealMetrics)) {
         stepRecords.push({
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: wIdx,
+          ...stepBaseFields(step, wIdx),
           status: 'skipped',
           attempts: 0,
           skipReason: 'runWhen-false',
@@ -1073,13 +1030,7 @@ export async function runMultiRoleWorkflow(options: {
       gateReceipts.push(entry)
       if (entry.action === 'block') {
         stepRecords.push({
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: wIdx,
+          ...stepBaseFields(step, wIdx),
           status: 'blocked',
           attempts: 0,
           entryAction: 'block',
@@ -1109,13 +1060,7 @@ export async function runMultiRoleWorkflow(options: {
         sawClarify = true
         clarifiedQuestions.push(...entry.clarifyQuestions)
         stepRecords.push({
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: wIdx,
+          ...stepBaseFields(step, wIdx),
           status: 'clarified',
           attempts: 0,
           entryAction: 'clarify',
@@ -1160,13 +1105,7 @@ export async function runMultiRoleWorkflow(options: {
         stepStatuses[step.stepId] = 'skipped'
         stopTheLineSteps.add(step.stepId)
         stepRecords.push({
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-          titleEn: step.titleEn,
-          allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: wIdx,
+          ...stepBaseFields(step, wIdx),
           status: 'skipped',
           attempts: 0,
           skipReason: `stop-the-line: 上游依赖异常（${brokenDeps.join('、')}）`,
@@ -1196,13 +1135,7 @@ export async function runMultiRoleWorkflow(options: {
       for (const step of llmSteps) {
         stepStatuses[step.stepId] = 'error'
         stepRecords.push({
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-          titleEn: step.titleEn,
-          allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: wIdx,
+          ...stepBaseFields(step, wIdx),
           status: 'error',
           attempts: 0,
           note: '容量不足：subagent 并发池当前无可用槽位，本波未派出子角色。',
@@ -1318,13 +1251,7 @@ export async function runMultiRoleWorkflow(options: {
         notes.push(message)
         finalVerdict = '不能接'
         stepRecords.push({
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-          titleEn: step.titleEn,
-          allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: wIdx,
+          ...stepBaseFields(step, wIdx),
           status: 'blocked',
           attempts: hostAttempts || 1,
           exitAction: 'block',
@@ -1336,13 +1263,7 @@ export async function runMultiRoleWorkflow(options: {
         hasBlocked = true
         finalVerdict = '不能接'
         stepRecords.push({
-          stepId: step.stepId,
-          roleId: step.roleId,
-          titleZh: step.titleZh,
-          titleEn: step.titleEn,
-          allowedEvidenceScopes: step.allowedEvidenceScopes,
-          kind: step.kind,
-          wave: wIdx,
+          ...stepBaseFields(step, wIdx),
           status: 'blocked',
           attempts: hostAttempts || 1,
           exitAction: 'block',
@@ -1401,13 +1322,7 @@ export async function runMultiRoleWorkflow(options: {
         ? '不能接'
         : (hostStatus === 'completed' ? opRes.verdict : (opRes.verdict === '能接' ? '待核实' : opRes.verdict))
       stepRecords.push({
-        stepId: step.stepId,
-        roleId: step.roleId,
-        titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-        kind: step.kind,
-        wave: wIdx,
+        ...stepBaseFields(step, wIdx),
         status: hostStatus,
         attempts: hostAttempts,
         exitAction: exitReceipt.action,

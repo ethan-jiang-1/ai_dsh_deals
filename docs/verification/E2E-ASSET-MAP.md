@@ -6,7 +6,7 @@
 
 | 探针 | 行数 | 观察面（不可替代） | 为什么不能下沉 | 实测耗时 |
 |---|---|---|---|---|
-| [dsh-contract-smoke.ts](../../probes/dsh/dsh-contract-smoke.ts) | 282 | 真 DSH `snapshotJsonValue()` 的 8 工具 + 14 个 v2 workflow `outputSchema` 契约 | 真 DSH 的值语义（不可枚举、BigInt、detach 后 `presentationMeta`）不是纯函数测试能替代 | 11s |
+| [dsh-contract-smoke.ts](../../probes/dsh/dsh-contract-smoke.ts) | 328 | 真 DSH `snapshotJsonValue()` 的 8 工具 + 14 个 v2 workflow `outputSchema` 契约 | 真 DSH 的值语义（不可枚举、BigInt、detach 后 `presentationMeta`）不是纯函数测试能替代 | 11s |
 | [harness-smoke.ts](../../probes/dsh/harness-smoke.ts) | 404 | 真安装 + preset/skill/工具可见性（含 child agent scope 与子角色 persona 隔离） | 真 DSH scope/挂载语义；BUG-025 类假绿只能在这里看见 | 27s |
 | [overlay-dump-smoke.ts](../../probes/dsh/overlay-dump-smoke.ts) | 205 | 真 DSH Config schema | 真配置 schema 解析（BUG-026 类） | 5s |
 | [page-smoke.ts](../../probes/browser/page-smoke.ts) | 883 | 真页面首屏、证据抽屉/原文、网络 200、runtime 零异常 | 真 DOM/路由/首屏旅程；纯文本断言可继续下沉 | 34s |

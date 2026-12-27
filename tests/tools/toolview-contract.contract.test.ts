@@ -102,8 +102,11 @@ test('BUG-266: DealsAnalyzeToolView passes scope=session and EvidenceSidebarTab 
   }
   const fakeReact = {
     ...React,
-    useState: (init: any) => [typeof init === 'function' ? init() : init, () => {}],
-    useEffect: (fn: any) => { const cleanup = fn(); if (typeof cleanup === 'function') cleanup() },
+    createElement(type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): unknown {
+      return (React.createElement as (...args: any[]) => unknown)(type, props, ...children)
+    },
+    useState: <S,>(init: S | (() => S)): [S, (v: S | ((p: S) => S)) => void] => [typeof init === 'function' ? (init as () => S)() : init, () => {}],
+    useEffect: (fn: () => void | (() => void)): void => { const cleanup = fn(); if (typeof cleanup === 'function') cleanup() },
   }
   const mod = createToolviewModule(fakeReact, ui, () => null, undefined, undefined, DealCanvasPanel)
   const fakeCtx = {
@@ -156,11 +159,11 @@ test('BUG-266: DealsAnalyzeToolView passes scope=session and EvidenceSidebarTab 
     return new Response(JSON.stringify({ ok: true }), { status: 200 })
   }) as any
   try {
-    ReactDOMServer.renderToStaticMarkup(h(mod.EvidenceSidebarTab, {
+    ReactDOMServer.renderToStaticMarkup(h(mod.EvidenceSidebarTab as any, {
       t: (k: string) => k,
       params: { evidenceId: 'ev_11111111111111111111', asOf: '2026-12-21', scope: 'session' },
     }))
-    ReactDOMServer.renderToStaticMarkup(h(mod.EvidenceSidebarTab, {
+    ReactDOMServer.renderToStaticMarkup(h(mod.EvidenceSidebarTab as any, {
       t: (k: string) => k,
       params: { evidenceId: 'ev_22222222222222222222', asOf: '2026-12-21' },
     }))

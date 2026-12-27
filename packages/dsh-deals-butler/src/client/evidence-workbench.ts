@@ -1,11 +1,71 @@
+import type { ClientElement, ClientRef, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
 import { evidenceKindKey, formatDateTime, localizeEvidenceLocator } from './helpers.ts'
 import { collectSnapshotSources, collectSnapshotUnknownGroups, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
-export function createEvidenceWorkbench(React: any, ui: any) {
+interface EvidenceItemData {
+  readonly evidenceId?: string
+  readonly kind?: string
+  readonly origin?: string
+  readonly sourceType?: string
+  readonly format?: string
+  readonly sheet?: string
+  readonly file?: string
+  readonly locator?: string
+  readonly excerpt?: string
+  readonly reason?: string
+  readonly rows?: number
+  readonly warnings?: readonly string[]
+  readonly columns?: readonly string[]
+}
+
+interface EvidenceHighlight {
+  readonly start?: number
+  readonly end?: number
+}
+
+interface EvidenceRowData {
+  readonly headers?: readonly string[]
+  readonly values?: readonly string[]
+}
+
+interface OriginalEvidenceResult {
+  readonly ok?: boolean
+  readonly verified?: boolean
+  readonly kind?: string
+  readonly reason?: string
+  readonly message?: string
+  readonly truncated?: boolean
+  readonly row?: EvidenceRowData
+  readonly text?: string
+  readonly highlight?: EvidenceHighlight
+  readonly note?: string
+  readonly provenanceHeader?: UnknownRecord
+}
+
+interface EvidenceGroupData {
+  readonly label?: string
+  readonly confidence?: string
+  readonly state?: string
+  readonly detail?: string
+  readonly reasoning?: string
+  readonly evidence?: readonly EvidenceItemData[]
+}
+
+interface DrawerSpecLike {
+  readonly kicker?: string
+  readonly title?: string
+  readonly sub?: string
+  readonly note?: string
+  readonly focusEvidenceId?: string | null
+  readonly groups?: readonly EvidenceGroupData[]
+}
+
+export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
   const { useEffect, useState } = React
 
-  function sourceTypeLabel(t: any, sourceType: any) {
+  function sourceTypeLabel(t: TranslatorFn, sourceType: unknown) {
     if (sourceType === 'email') return t('sourceEmail')
     if (sourceType === 'meeting') return t('sourceMeeting')
     if (sourceType === 'phone') return t('sourcePhone')
@@ -13,19 +73,19 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     return ''
   }
 
-  function sourceLabel(t: any, item: any) {
+  function sourceLabel(t: TranslatorFn, item: EvidenceItemData) {
     const origin = item.origin === 'l1' ? ' · L1' : ''
     const sourceTypeText = item.sourceType ? sourceTypeLabel(t, item.sourceType) : ''
     const sourceType = item.origin === 'l1' && sourceTypeText ? ` · ${sourceTypeText}` : ''
     const sheet = item.format === 'xlsx' && item.sheet ? ` · ${item.sheet}` : ''
     const warnings = Array.isArray(item.warnings) && item.warnings.length > 0 ? ` · ${item.warnings.join('；')}` : ''
-    return `${item.file}${origin}${sourceType}${sheet}${item.kind === 'table' && Number.isInteger(item.rows) ? ` · ${item.rows}` : ''}${item.reason ? ` · ${item.reason}` : ''}${warnings}`
+    return `${item.file ?? ''}${origin}${sourceType}${sheet}${item.kind === 'table' && Number.isInteger(item.rows) ? ` · ${item.rows}` : ''}${item.reason ? ` · ${item.reason}` : ''}${warnings}`
   }
 
-  function HighlightedSource({ text, highlight }: any) {
+  function HighlightedSource({ text, highlight }: { text: string; highlight?: EvidenceHighlight }) {
     const start = highlight?.start
     const end = highlight?.end
-    if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= text.length && start < end) {
+    if (typeof start === 'number' && typeof end === 'number' && Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= text.length && start < end) {
       return h('pre', { className: 'dbt-original-text' },
         text.slice(0, start),
         h('mark', null, text.slice(start, end)),
@@ -35,7 +95,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     return h('pre', { className: 'dbt-original-text' }, text)
   }
 
-  function OriginalContent({ t, result }: any) {
+  function OriginalContent({ t, result }: { t: TranslatorFn; result: OriginalEvidenceResult | null | undefined }) {
     if (!result || typeof result !== 'object') return null
     const verified = result.verified !== false
     const kindKey = result.kind === 'table'
@@ -54,8 +114,8 @@ export function createEvidenceWorkbench(React: any, ui: any) {
       row && Array.isArray(row.headers) && Array.isArray(row.values)
         ? h('div', { className: 'dbt-original-table-wrap' },
           h('table', { className: 'dbt-original-table' },
-            h('thead', null, h('tr', null, row.headers.map((header: any, index: any) => h('th', { key: index }, header)))),
-            h('tbody', null, h('tr', null, row.headers.map((_header: any, index: any) => h('td', { key: index }, row.values[index] ?? '')))),
+            h('thead', null, h('tr', null, row.headers.map((header, index) => h('th', { key: index }, header)))),
+            h('tbody', null, h('tr', null, row.headers.map((_header, index) => h('td', { key: index }, row.values?.[index] ?? '')))),
           ),
         )
         : (typeof result.text === 'string' ? h(HighlightedSource, { text: result.text, highlight: result.highlight }) : null),
@@ -63,10 +123,16 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     )
   }
 
-  function EvidenceItem({ t, item, asOf, quarter, defaultOpen = false }: any) {
+  function EvidenceItem({ t, item, asOf, quarter, defaultOpen = false }: {
+    t: TranslatorFn
+    item: EvidenceItemData
+    asOf?: string
+    quarter?: string
+    defaultOpen?: boolean
+  }) {
     const isEn = t('archLocale') === 'en'
     const [open, setOpen] = useState(defaultOpen)
-    const [state, setState] = useState({ loading: false, data: null as any, error: null as any })
+    const [state, setState] = useState<{ loading: boolean; data: OriginalEvidenceResult | null; error: string | null }>({ loading: false, data: null, error: null })
     const evidenceId = typeof item?.evidenceId === 'string' ? item.evidenceId : null
     const sourceTypeText = item?.origin === 'l1' && item.sourceType ? `L1 · ${sourceTypeLabel(t, item.sourceType)}` : null
 
@@ -138,7 +204,13 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     )
   }
 
-  function EvidenceGroup({ t, group, asOf, quarter, focusEvidenceId }: any) {
+  function EvidenceGroup({ t, group, asOf, quarter, focusEvidenceId }: {
+    t: TranslatorFn
+    group: EvidenceGroupData
+    asOf?: string
+    quarter?: string
+    focusEvidenceId?: string | null
+  }) {
     const isEn = t('archLocale') === 'en'
     const items = Array.isArray(group.evidence) ? group.evidence : []
     return h('section', { className: 'dbt-drawer-section dbt-evidence-group' },
@@ -151,7 +223,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
       group.reasoning ? h('p', { className: 'dbt-risk-reason' }, `${t('reasoning')}${isEn ? ': ' : '：'}${group.reasoning}`) : null,
       items.length === 0
         ? h('p', { className: 'dbt-drawer-note' }, t('evidenceEmpty'))
-        : h('div', { className: 'dbt-evidence-list' }, items.map((item: any, index: any) => h(EvidenceItem, {
+        : h('div', { className: 'dbt-evidence-list' }, items.map((item, index) => h(EvidenceItem, {
           key: item?.evidenceId ? `${item.evidenceId}-${index}` : index,
           t,
           item,
@@ -162,12 +234,17 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     )
   }
 
-  function EvidenceDrawer({ t, drawer, asOf, quarter }: any) {
+  function EvidenceDrawer({ t, drawer, asOf, quarter }: {
+    t: TranslatorFn
+    drawer: DrawerSpecLike | null | undefined
+    asOf?: string
+    quarter?: string
+  }) {
     const groups = Array.isArray(drawer?.groups) ? drawer.groups : []
     return h('div', { className: 'dbt-drawer-content' },
       groups.length === 0
         ? h('p', { className: 'dbt-drawer-note' }, t('evidenceEmpty'))
-        : groups.map((group: any, index: any) => h(EvidenceGroup, {
+        : groups.map((group, index) => h(EvidenceGroup, {
           key: index,
           t,
           group,
@@ -179,23 +256,23 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     )
   }
 
-  function SourceGroup({ t, title, items }: any) {
+  function SourceGroup({ t, title, items }: { t: TranslatorFn; title: string; items: readonly EvidenceItemData[] }) {
     return h('div', { className: 'dbt-sources-group' },
       h('strong', null, title),
       items.length === 0
         ? h('span', { className: 'dbt-muted' }, '—')
-        : h('ul', null, items.map((item: any, index: any) => h('li', { key: `${item.file}-${index}` }, sourceLabel(t, item)))),
+        : h('ul', null, items.map((item, index) => h('li', { key: `${item.file ?? ''}-${index}` }, sourceLabel(t, item)))),
     )
   }
 
-  function DataDrawer({ t, data }: any) {
+  function DataDrawer({ t, data }: { t: TranslatorFn; data: UnknownRecord | null | undefined }) {
     const isEn = t('archLocale') === 'en'
     const sources = collectSnapshotSources(data)
     const facts = [
-      [t('dataAsOf'), data?.asOf ?? '—'],
-      [t('quarter'), data?.quarter ?? '—'],
+      [t('dataAsOf'), String(data?.asOf ?? '—')],
+      [t('quarter'), String(data?.quarter ?? '—')],
       [t('readAt'), formatDateTime(data?.generatedAt)],
-      [t('dataDir'), data?.dataDir ?? '—'],
+      [t('dataDir'), String(data?.dataDir ?? '—')],
       [t('dataNature'), data?.ok === true ? (data.demo ? t('demoTag') : t('businessData')) : '—'],
     ]
     const unknownGroups = collectSnapshotUnknownGroups(data, {
@@ -204,19 +281,22 @@ export function createEvidenceWorkbench(React: any, ui: any) {
       quote: t('questions.quote'),
       dealBoard: t('v8.dealBoardUnknownsHeading'),
     })
+    const overviewRec = data?.overview && typeof data.overview === 'object' ? data.overview as UnknownRecord : null
+    const healthRec = data?.health && typeof data.health === 'object' ? data.health as UnknownRecord : null
+    const quotesRec = data?.quotes && typeof data.quotes === 'object' ? data.quotes as UnknownRecord : null
     const questions = [
-      { label: t('questions.money'), value: data?.overview },
-      { label: t('questions.risk'), value: data?.health },
-      { label: t('questions.quote'), value: data?.quotes },
+      { label: t('questions.money'), value: overviewRec },
+      { label: t('questions.risk'), value: healthRec },
+      { label: t('questions.quote'), value: quotesRec },
     ]
     const assumptionGroups = questions
-      .map(({ label, value }) => ({ label, items: value?.assumptions ?? [] }))
+      .map(({ label, value }) => ({ label, items: Array.isArray(value?.assumptions) ? value.assumptions.map(String) : [] }))
       .filter((group) => group.items.length > 0)
     const rules = resolveDisplayRulesSource(data)
     const warnings = [...new Set([
-      ...(data?.overview?.rulesWarnings ?? []),
-      ...(data?.health?.rulesWarnings ?? []),
-      ...(data?.quotes?.rulesWarnings ?? []),
+      ...(Array.isArray(overviewRec?.rulesWarnings) ? overviewRec.rulesWarnings.map(String) : []),
+      ...(Array.isArray(healthRec?.rulesWarnings) ? healthRec.rulesWarnings.map(String) : []),
+      ...(Array.isArray(quotesRec?.rulesWarnings) ? quotesRec.rulesWarnings.map(String) : []),
     ])]
     return h('div', { className: 'dbt-drawer-content' },
       h('section', { className: 'dbt-drawer-section' },
@@ -247,7 +327,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
           ? h('p', { className: 'dbt-drawer-note' }, '—')
           : assumptionGroups.map((group) => h('div', { key: group.label },
             h('h4', null, group.label),
-            h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, index: any) => h('li', { key: index }, item))),
+            h('ul', { className: 'dbt-plain-list' }, group.items.map((item, index) => h('li', { key: index }, item))),
           )),
       ),
       h('section', { className: 'dbt-drawer-section' },
@@ -256,7 +336,7 @@ export function createEvidenceWorkbench(React: any, ui: any) {
           ? h('p', { className: 'dbt-drawer-note' }, '—')
           : unknownGroups.map((group) => h('div', { key: group.label },
             h('h4', null, group.label),
-            h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, index: any) => h('li', { key: index },
+            h('ul', { className: 'dbt-plain-list' }, group.items.map((item, index) => h('li', { key: index },
               `${item.item}${isEn ? ': ' : '：'}${item.reason}${item.needed ? ` · ${t('needed')}${isEn ? ': ' : '：'}${item.needed}` : ''}`,
             ))),
           )),
@@ -264,7 +344,15 @@ export function createEvidenceWorkbench(React: any, ui: any) {
     )
   }
 
-  function DrawerShell({ t, drawer, onClose, closeRef, drawerRef, docked = false, children }: any) {
+  function DrawerShell({ t, drawer, onClose, closeRef, drawerRef, docked = false, children }: {
+    t: TranslatorFn
+    drawer: DrawerSpecLike | null | undefined
+    onClose: () => void
+    closeRef?: ClientRef<unknown>
+    drawerRef?: ClientRef<unknown>
+    docked?: boolean
+    children?: ClientElement | readonly ClientElement[] | null
+  }) {
     const aside = h('aside', {
       ref: drawerRef,
       className: docked ? 'dbt-workbench-dock' : 'dbt-drawer',

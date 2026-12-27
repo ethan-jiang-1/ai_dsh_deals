@@ -21,8 +21,10 @@ import {
   collectionInstallmentKey,
   formatAnchorDisplayId,
   isColdStartMissingError,
+  type CockpitSeamExtensions,
   type InputMenuSection,
   type LedgerSourceSummary,
+  type SandboxPrefillParams,
 } from './cockpit-seams.ts'
 import { CONFIG_HUB_PANEL_ID } from './connector-model.ts'
 import { registerDealCommandUi } from './deal-command-ui.ts'
@@ -47,6 +49,11 @@ import {
   promoteSessionDeskInspectionTarget,
   resolveCollectionInstallment,
 } from './session-desk-view.ts'
+import type { ClientComponent, ClientEventLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
+import type { DealCanvasEvidenceChip } from './deal-canvas-view.ts'
+import type { UiPrimitives } from './helpers.ts'
+import type { SandboxProps } from './sandbox-view.ts'
 import { EVIDENCE_TAB_KIND } from './toolview.ts'
 
 export const DOSSIER_TAB_ID = '@local/dsh-deals-butler/dossier'
@@ -68,25 +75,177 @@ function toneOfPrimarySource(sources: readonly LedgerSourceSummary[]): string {
   return 'live'
 }
 
+interface DockEvidenceLike extends UnknownRecord {
+  readonly evidenceId?: string
+  readonly file?: string
+  readonly locator?: string
+  readonly excerpt?: string
+}
+
+interface DockRiskLike extends UnknownRecord {
+  readonly id?: string
+  readonly label?: string
+  readonly state?: string
+  readonly detail?: string
+  readonly evidence?: readonly DockEvidenceLike[]
+}
+
+interface DockDealLike extends UnknownRecord {
+  readonly opportunityId?: string
+  readonly customer?: string
+  readonly name?: string
+  readonly stage?: string
+  readonly amountCents?: number | null
+  readonly archetypeId?: string
+  readonly health?: { readonly label?: string }
+  readonly risks?: readonly DockRiskLike[]
+}
+
+interface DockQuoteLike extends UnknownRecord {
+  readonly quoteId?: string
+  readonly customer?: string
+  readonly project?: string
+  readonly verdict?: string
+  readonly confidence?: string
+  readonly trueMarginBps?: number | null
+  readonly floorMarginBps?: number | null
+  readonly floorPriceCents?: number | null
+  readonly archetypeId?: string
+  readonly costs?: { readonly grossMarginBps?: number | null }
+  readonly inputs?: {
+    readonly advanceRatioBps?: number | null
+    readonly warrantyYears?: number | null
+    readonly fundingDays?: number | null
+    readonly quoteAmountCents?: number | null
+  }
+  readonly quoteRules?: {
+    readonly minAdvanceRatioBps?: number | null
+    readonly maxStandardWarrantyYears?: number | null
+    readonly fundingDaysAlert?: number | null
+  }
+  readonly mustNegotiate?: readonly { readonly key?: string; readonly label?: string; readonly demand?: string }[]
+  readonly evidence?: readonly DockEvidenceLike[]
+}
+
+interface DockCollectionLike extends UnknownRecord {
+  readonly contractId?: string
+  readonly customer?: string
+  readonly dueDate?: string
+  readonly overdue?: boolean
+  readonly overdueDays?: number | null
+  readonly dueCents?: number | null
+  readonly receivedCents?: number | null
+  readonly outstandingCents?: number | null
+  readonly evidence?: readonly DockEvidenceLike[]
+}
+
+interface DockSnapshotLike extends UnknownRecord {
+  readonly ok?: boolean
+  readonly asOf?: string
+  readonly quarter?: string
+  readonly dataDir?: string
+  readonly workspaceBinding?: { readonly dataDir?: string }
+  readonly effectiveRules?: {
+    readonly quote?: {
+      readonly minAdvanceRatioBps?: number | null
+      readonly maxStandardWarrantyYears?: number | null
+      readonly fundingDaysAlert?: number | null
+    }
+  }
+  readonly archetypes?: {
+    readonly blueprints?: readonly { readonly id?: string; readonly code?: string; readonly slug?: string; readonly clauseRules?: readonly { readonly id?: string }[] }[]
+  }
+  readonly overview?: {
+    readonly gapCents?: number | null
+    readonly figures?: { readonly gapCents?: number | null }
+    readonly collections?: {
+      readonly overdueCents?: number | null
+      readonly items?: readonly DockCollectionLike[]
+    }
+  }
+  readonly health?: {
+    readonly flaggedDealCount?: number
+    readonly attention?: readonly DockDealLike[]
+    readonly needsVerification?: readonly DockDealLike[]
+    readonly opportunities?: readonly DockDealLike[]
+  }
+  readonly quotes?: { readonly quotes?: readonly DockQuoteLike[] }
+  readonly dealBoard?: {
+    readonly deals?: readonly {
+      readonly id?: string
+      readonly sourceId?: string
+      readonly quoteId?: string | null
+      readonly alternateQuoteIds?: readonly string[]
+      readonly evidences?: readonly DockEvidenceLike[]
+    }[]
+  }
+}
+
+interface DockFusionStoreLike {
+  getSnapshot(): {
+    readonly shellMode?: 'standalone' | 'shared'
+    readonly snapshot: ClientSnapshotLike | null
+    readonly snapshotError: unknown
+    readonly focusAnchorId?: string | null
+    readonly rightbarSubView?: 'ledger' | 'files'
+    readonly pendingSandboxPrefill?: SandboxPrefillParams | null
+    readonly seamExtensions?: CockpitSeamExtensions
+  }
+  subscribe(listener: () => void): () => void
+  forceRefresh(fetchFn: typeof fetch, url: string): Promise<unknown>
+  setFocusAnchor(anchorId: string | null, sessionId?: string): void
+  focusAnchorForSession?(sessionId: string): string | null | undefined
+  setRightbarSubView?(subView: 'ledger' | 'files'): void
+  setSandboxPrefill(params: SandboxPrefillParams | null): void
+  consumeSandboxPrefill(): unknown
+  setPendingSeedPrompt(sessionId: string, text: string): void
+}
+
+type SidebarRightServiceLike = ClientSidebarRightLike
+type DockContextLike = ClientHostContextLike
+
+interface DockSlotProps extends UnknownRecord {
+  readonly t?: TranslatorFn
+  readonly wide?: boolean
+  readonly children?: unknown
+  readonly sessionId?: string
+  readonly close?: () => void
+  readonly input?: { readonly draft?: string }
+  readonly inputActions?: { readonly setDraft?: (text: string) => void }
+  readonly useSessions?: <R>(selector: (s: { readonly byId?: Readonly<Record<string, { readonly projectionValues?: { readonly agentPreset?: string; readonly dealsMatter?: { readonly anchorId?: string } | null } }>> }) => R) => R
+  readonly useInput?: <R>(selector: (s: { readonly draft?: string }) => R) => R
+}
+
 export function createCockpitDock(
-  React: any,
-  ui: any,
-  store: any,
+  React: ReactLike,
+  ui: UiPrimitives,
+  store: DockFusionStoreLike,
   deps: {
-    QuoteSandboxPanel: any
-    DealCanvasPanel?: any
-    ConfigHubView?: any
-    connectorStore?: any
-    CustomizationStudio: any
-    OriginalContent: any
+    QuoteSandboxPanel: ClientComponent<SandboxProps>
+    DealCanvasPanel?: ClientComponent<{
+      t: TranslatorFn
+      meta: DealCanvasMeta
+      density?: 'full' | 'toolview' | 'sidebar'
+      onOpenEvidence?: (ev: DealCanvasEvidenceChip) => void
+      onSendToChat?: (prompt: string) => void
+    }>
+    ConfigHubView?: ClientComponent<{ readonly t: TranslatorFn }>
+    connectorStore?: {
+      readonly openConfigHub?: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', perspective?: 'ai' | 'it') => void
+      readonly setConfigHubMounted?: (mounted: boolean) => void
+    }
+    CustomizationStudio?: unknown
+    OriginalContent: ClientComponent<{ t: TranslatorFn; result: UnknownRecord | null | undefined }>
     SNAPSHOT_URL: string
     PANEL_ID: string
-    launchDealsSession: any
+    launchDealsSession?: unknown
   },
 ) {
   const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
   const { useEffect, useState } = React
-  const useRef = React.useRef ?? ((init: any) => ({ current: init }))
+  const useRef: <T>(initial: T) => { current: T } = React.useRef
+    ? (<T,>(initial: T) => React.useRef!(initial))
+    : (<T,>(initial: T) => ({ current: initial }))
   const sessionDesk = createSessionDeskView(React, ui, store, {
     QuoteSandboxPanel: deps.QuoteSandboxPanel,
     DealCanvasPanel: deps.DealCanvasPanel,
@@ -113,7 +272,7 @@ export function createCockpitDock(
     return snap
   }
 
-  function isRightbarMounted(sr: any): boolean {
+  function isRightbarMounted(sr: SidebarRightServiceLike | null | undefined): boolean {
     if (!sr) return false
     if (typeof sr.mounted?.getSnapshot === 'function') {
       return sr.mounted.getSnapshot() !== undefined
@@ -121,9 +280,9 @@ export function createCockpitDock(
     return true
   }
 
-  function safeOpenRightTab(ctx: any, kind: string, opts?: any): boolean {
-    const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
-    if (!isRightbarMounted(sr) || typeof sr.openTab !== 'function') return false
+  function safeOpenRightTab(ctx: DockContextLike | null | undefined, kind: string, opts?: UnknownRecord): boolean {
+    const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
+    if (!isRightbarMounted(sr) || typeof sr?.openTab !== 'function') return false
     try {
       sr.openTab(kind, opts)
       return true
@@ -132,41 +291,43 @@ export function createCockpitDock(
     }
   }
 
-  function safeToggleRightbar(ctx: any, fallbackKind = DOSSIER_TAB_KIND): boolean {
-    const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+  function safeToggleRightbar(ctx: DockContextLike | null | undefined, fallbackKind = DOSSIER_TAB_KIND): boolean {
+    const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
     if (!isRightbarMounted(sr)) return false
     try {
-      if (typeof sr.toggleExpanded === 'function') { sr.toggleExpanded(); return true }
-      if (typeof sr.openTab === 'function') { sr.openTab(fallbackKind); return true }
+      if (typeof sr?.toggleExpanded === 'function') { sr.toggleExpanded(); return true }
+      if (typeof sr?.openTab === 'function') { sr.openTab(fallbackKind); return true }
     } catch { /* no mounted session surface */ }
     return false
   }
 
-  function readSessionPreset(props: any, ctx: any): string | undefined {
+  function readSessionPreset(props: DockSlotProps, ctx: DockContextLike | null | undefined): string | undefined {
     const sid = props?.sessionId
     if (typeof props?.useSessions === 'function') {
-      return props.useSessions((s: any) => (sid ? s?.byId?.[sid]?.projectionValues?.agentPreset : undefined))
+      return props.useSessions((s) => (sid ? s?.byId?.[sid]?.projectionValues?.agentPreset : undefined))
     }
-    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
     if (sessions?.list?.getSnapshot && sid) {
-      return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.agentPreset
+      const pv = sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues as { readonly agentPreset?: string } | undefined
+      return pv?.agentPreset
     }
     return undefined
   }
 
-  function readSessionMatter(props: any, ctx: any): any {
+  function readSessionMatter(props: DockSlotProps, ctx: DockContextLike | null | undefined): { readonly anchorId?: string } | null {
     const sid = props?.sessionId
     if (typeof props?.useSessions === 'function') {
-      return props.useSessions((s: any) => (sid ? (s?.byId?.[sid]?.projectionValues?.dealsMatter ?? null) : null))
+      return props.useSessions((s) => (sid ? (s?.byId?.[sid]?.projectionValues?.dealsMatter ?? null) : null))
     }
-    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
     if (sessions?.list?.getSnapshot && sid) {
-      return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.dealsMatter ?? null
+      const pv = sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues as { readonly dealsMatter?: { readonly anchorId?: string } | null } | undefined
+      return pv?.dealsMatter ?? null
     }
     return null
   }
 
-  function openSettingsSection(ctx: any, sectionId = 'deals-butler', sectionLabel?: string) {
+  function openSettingsSection(ctx: DockContextLike | null | undefined, sectionId = 'deals-butler', sectionLabel?: string) {
     if (typeof document === 'undefined') return
     const clickSectionNav = (): boolean => {
       const dialog = document.querySelector<HTMLElement>('[data-shortcut-modal="settings"]')
@@ -210,10 +371,10 @@ export function createCockpitDock(
       if (directBtn) {
         directBtn.click()
       } else if (typeof window !== 'undefined' && typeof KeyboardEvent === 'function') {
-        const shortcuts = ctx?.get?.('shortcuts') ?? ctx?.shortcuts
-        const binding = shortcuts?.catalog?.getSnapshot?.()?.find((r: any) => r.id === 'settings.open')?.binding
+        const shortcuts = (ctx?.get?.('shortcuts') ?? ctx?.shortcuts) as DockContextLike['shortcuts']
+        const binding = shortcuts?.catalog?.getSnapshot?.()?.find((r) => r.id === 'settings.open')?.binding
         const code = binding?.code ?? 'Comma'
-        const modifiers: string[] = Array.isArray(binding?.modifiers)
+        const modifiers: readonly string[] = Array.isArray(binding?.modifiers)
           ? binding.modifiers
           : (shortcuts?.runtime === 'desktop' ? ['primary'] : ['primary', 'alt'])
         const isMac = shortcuts?.platform === 'macos'
@@ -254,16 +415,16 @@ export function createCockpitDock(
   }
 
   /** Seam #1: `sidebar.footer.action` bottom-left icon jump directly to full-width `deals-config-hub` (sits directly above `... 更多`). */
-  function registerFooterLedgerDock(ctx: any, ns: string) {
+  function registerFooterLedgerDock(ctx: DockContextLike, ns: string) {
     if (typeof ctx?.effect === 'function') {
       ctx.effect(() => clearAllTimers, 'deals-butler: cockpit-dock timers')
     }
-    return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+    return ctx.slots?.inject?.('sidebar.footer.action', () => ctx.slots?.register?.({
       name: 'sidebar.footer.action',
       id: 'deals-ledger-dock',
       locale: ns,
       order: 10,
-    }, function DealsFooterLedgerDock(props: any) {
+    }, function DealsFooterLedgerDock(props: DockSlotProps) {
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const [refreshing, setRefreshing] = useState(false)
@@ -306,7 +467,7 @@ export function createCockpitDock(
         else fusion.seamExtensions?.onOpenCommonIntake?.()
       }
 
-      const handleRefresh = (ev?: any) => {
+      const handleRefresh = (ev?: ClientEventLike) => {
         ev?.stopPropagation?.()
         if (typeof fetch !== 'function' || refreshing) return
         setRefreshing(true)
@@ -368,7 +529,7 @@ export function createCockpitDock(
               'data-testid': 'deals-ledger-config-gear',
               'aria-label': t('dockConfigGear'),
               title: t('dockConfigGear'),
-              onClick: (ev: any) => { ev?.stopPropagation?.(); openConfigHub('advanced', 'ai') },
+              onClick: (ev: ClientEventLike) => { ev?.stopPropagation?.(); openConfigHub('advanced', 'ai') },
             }, h(Icon, { name: 'settings', size: 13 }))
             : null,
         ),
@@ -381,13 +542,13 @@ export function createCockpitDock(
                 type: 'button',
                 className: 'dbt-pulse-link',
                 'data-testid': `dock-reconnect-${src.id}`,
-                onClick: (ev: any) => { ev?.stopPropagation?.(); src.reconnectAction!() },
+                onClick: (ev: ClientEventLike) => { ev?.stopPropagation?.(); src.reconnectAction!() },
               }, t('heroReconnect')),
             )),
           )
           : null,
       )
-    }))
+    }) ?? (() => {}))
   }
 
   /**
@@ -395,7 +556,7 @@ export function createCockpitDock(
    * Registered ONLY while `shellMode === 'standalone'` so shared DSH profiles
    * never shadow the native permission selector on coding sessions.
    */
-  function registerDynamicPermissionLock(ctx: any, ns: string) {
+  function registerDynamicPermissionLock(ctx: DockContextLike, ns: string) {
     let activeDispose: (() => void) | null = null
     let mounted = true
     const sync = () => {
@@ -403,12 +564,12 @@ export function createCockpitDock(
       const isStandalone = store.getSnapshot().shellMode === 'standalone'
       if (isStandalone && activeDispose === null) {
         let localDispose: (() => void) | null = null
-        const injectDispose = ctx.slots.inject('conversation.input.permission', () => {
-          localDispose = ctx.slots.register({
+        const injectDispose = ctx.slots?.inject?.('conversation.input.permission', () => {
+          localDispose = ctx.slots?.register?.({
             name: 'conversation.input.permission',
             priority: -1,
             locale: ns,
-          }, function DealsReadOnlyPermissionBadge(props: any) {
+          }, function DealsReadOnlyPermissionBadge(props: DockSlotProps) {
             const t = typeof props?.t === 'function' ? props.t : (k: string) => k
             return h('span', {
               className: 'dbt-ro-perm-badge',
@@ -418,7 +579,7 @@ export function createCockpitDock(
               h(Icon, { name: 'lock', size: 12 }),
               t('permissionLockedLabel'),
             )
-          })
+          }) ?? null
           return () => {
             localDispose?.()
             localDispose = null
@@ -449,25 +610,25 @@ export function createCockpitDock(
   }
 
   /** Calm ambient hero wrapper in standalone mode; untouched passthrough in shared mode. */
-  function registerHeroFrame(ctx: any) {
-    return ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
+  function registerHeroFrame(ctx: DockContextLike) {
+    return ctx.slots?.inject?.('conversation.hero.frame', () => ctx.slots?.register?.({
       name: 'conversation.hero.frame',
       id: 'deals-hero-frame',
-    }, function DealsHeroFrame(props: any) {
+    }, function DealsHeroFrame(props: DockSlotProps) {
       const fusion = useFusionState()
       if (fusion.shellMode !== 'standalone') return props?.children ?? null
       return h('div', { className: 'dbt-hero-calm-frame', 'data-testid': 'deals-hero-calm-frame' }, props?.children ?? null)
-    }))
+    }) ?? (() => {}))
   }
 
   /** Seam #2: Segmented composer `+` menu (`[sources?, commands, anchors]`) & `伴读台` right button. */
-  function registerComposerControls(ctx: any, ns: string) {
-    const d1 = ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+  function registerComposerControls(ctx: DockContextLike, ns: string) {
+    const d1 = ctx.slots?.inject?.('conversation.input.left', () => ctx.slots?.register?.({
       name: 'conversation.input.left',
       id: 'deals-quick-menu',
       locale: ns,
       order: 20,
-    }, function DealsInputQuickMenu(props: any) {
+    }, function DealsInputQuickMenu(props: DockSlotProps) {
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const [open, setOpen] = useState(false)
@@ -476,7 +637,7 @@ export function createCockpitDock(
       const popRef = useRef(null as HTMLElement | null)
       const preset = readSessionPreset(props, ctx)
       const hookDraft = typeof props?.useInput === 'function'
-        ? props.useInput((s: any) => s?.draft)
+        ? props.useInput((s) => s?.draft)
         : undefined
 
       useEffect(() => {
@@ -620,31 +781,31 @@ export function createCockpitDock(
           )
           : null,
       )
-    }))
+    }) ?? (() => {}))
 
-    const d2 = ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+    const d2 = ctx.slots?.inject?.('conversation.input.right', () => ctx.slots?.register?.({
       name: 'conversation.input.right',
       id: 'deals-companion-btn',
       locale: ns,
       order: 10,
-    }, function DealsCompanionToggleButton(props: any) {
+    }, function DealsCompanionToggleButton(props: DockSlotProps) {
       const preset = readSessionPreset(props, ctx)
       if (preset !== 'deals') return null
       const t = typeof props?.t === 'function' ? props.t : (k: string) => k
       const handleOpen = () => {
-        const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
         if (!isRightbarMounted(sr)) return
-        const isExpanded = typeof sr.isExpanded === 'function'
+        const isExpanded = typeof sr?.isExpanded === 'function'
           ? sr.isExpanded() === true
-          : (typeof sr.expanded?.getSnapshot === 'function' ? sr.expanded.getSnapshot() === true : false)
+          : (typeof sr?.expanded?.getSnapshot === 'function' ? sr.expanded.getSnapshot() === true : false)
         try {
           if (isExpanded) {
-            if (typeof sr.setExpanded === 'function') sr.setExpanded(false)
-            else if (typeof sr.toggleExpanded === 'function') sr.toggleExpanded()
-          } else if (typeof sr.openTab === 'function') {
+            if (typeof sr?.setExpanded === 'function') sr.setExpanded(false)
+            else if (typeof sr?.toggleExpanded === 'function') sr.toggleExpanded()
+          } else if (typeof sr?.openTab === 'function') {
             store.setRightbarSubView?.('ledger')
             sr.openTab(DOSSIER_TAB_KIND)
-          } else if (typeof sr.toggleExpanded === 'function') {
+          } else if (typeof sr?.toggleExpanded === 'function') {
             sr.toggleExpanded()
           }
         } catch { /* no mounted session surface */ }
@@ -658,14 +819,14 @@ export function createCockpitDock(
         h(Icon, { name: 'sidebar', size: 13 }),
         t('companionToggleLabel'),
       )
-    }))
+    }) ?? (() => {}))
 
     return () => { d1?.(); d2?.() }
   }
 
   /** Seam #4: Right-sidebar `deals-dossier`, `deals-sandbox` (`keepMounted: true`), and standalone guide chain. */
-  function registerCompanionTabs(ctx: any, ns: string, t: (key: string) => string) {
-    function DealsDossierTab(props: any) {
+  function registerCompanionTabs(ctx: DockContextLike, ns: string, t: TranslatorFn) {
+    function DealsDossierTab(props: DockSlotProps) {
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const matter = readSessionMatter(props, ctx)
@@ -697,13 +858,13 @@ export function createCockpitDock(
         )
       }
 
-      const attention: any[] = Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
-      const unverified: any[] = Array.isArray(snapshot.health?.needsVerification) ? snapshot.health.needsVerification : []
-      const allDeals: any[] = Array.isArray(snapshot.health?.opportunities)
+      const attention: readonly DockDealLike[] = Array.isArray(snapshot.health?.attention) ? (snapshot.health.attention as readonly DockDealLike[]) : []
+      const unverified: readonly DockDealLike[] = Array.isArray(snapshot.health?.needsVerification) ? (snapshot.health.needsVerification as readonly DockDealLike[]) : []
+      const allDeals: readonly DockDealLike[] = Array.isArray(snapshot.health?.opportunities)
         ? snapshot.health.opportunities
         : [...attention, ...unverified]
-      const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
-      const collections: any[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
+      const quotes: readonly DockQuoteLike[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const collections: readonly DockCollectionLike[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
       const indexedCollections = collections.map((item, idx) => ({ item, idx, key: collectionInstallmentKey(item, idx) }))
       const overdueCols = indexedCollections.filter(({ item }) => item?.overdue === true)
       const deal = anchorId && anchorId !== 'overview' ? (allDeals.find((d) => d?.opportunityId === anchorId) ?? null) : null
@@ -726,9 +887,10 @@ export function createCockpitDock(
         Array.isArray(snapshot.archetypes?.blueprints) ? snapshot.archetypes.blueprints : []
       const resolveBlueprint = (archId?: string) => blueprints.find((b) => b.id === (archId || 'fixed-delivery')) ?? blueprints[0] ?? null
 
-      const openEvidence = (ev: any) => {
-        if (!ev?.evidenceId || typeof sr?.openContent !== 'function') return
-        sr.openContent(EVIDENCE_TAB_KIND, {
+      const openEvidence = (ev: DockEvidenceLike | null | undefined) => {
+        const srTyped = sr as SidebarRightServiceLike | undefined
+        if (!ev?.evidenceId || typeof srTyped?.openContent !== 'function') return
+        srTyped.openContent(EVIDENCE_TAB_KIND, {
           evidenceId: ev.evidenceId,
           asOf: snapshot.asOf,
           quarter: snapshot.quarter,
@@ -741,8 +903,8 @@ export function createCockpitDock(
 
       const insertChatDraft = (text: string) => {
         const sid = props?.sessionId
-        const conv = ctx?.get?.('conversation') ?? ctx?.conversation
-        const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+        const conv = (ctx?.get?.('conversation') ?? ctx?.conversation) as DockContextLike['conversation']
+        const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
         if (sid && typeof conv?.input?.for === 'function' && typeof sessions?.scope === 'function') {
           try {
             const actx = sessions.scope(sid)
@@ -797,13 +959,13 @@ export function createCockpitDock(
         return Math.abs(cents) >= 10_000_000 ? formatWanFromCents(cents) : formatMoney(cents)
       }
 
-      const renderDealBody = (d: any) => {
-        const risks: any[] = Array.isArray(d.risks) ? d.risks : []
+      const renderDealBody = (d: DockDealLike) => {
+        const risks: readonly DockRiskLike[] = Array.isArray(d.risks) ? d.risks : []
         const confirmed = risks.filter((r) => r?.state === '已发现')
         const pending = risks.filter((r) => r?.state === '待核实')
         const clean = risks.filter((r) => r?.state !== '已发现' && r?.state !== '待核实')
         const bp = resolveBlueprint(d.archetypeId)
-        const renderRow = (r: any, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
+        const renderRow = (r: DockRiskLike, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
           h('div', { className: 'dbt-dossier-risk-top' },
             h('span', { className: 'dbt-dossier-risk-label' }, r.label),
             h(Badge, { tone: r.state === '已发现' ? 'danger' : (r.state === '待核实' ? 'warn' : 'success') },
@@ -823,7 +985,7 @@ export function createCockpitDock(
               ? h('button', {
                 type: 'button',
                 className: 'dbt-evidence-btn',
-                onClick: () => openEvidence(r.evidence[0]),
+                onClick: () => openEvidence(r.evidence?.[0]),
               }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
               : null,
           ),
@@ -883,7 +1045,7 @@ export function createCockpitDock(
         return 'fixed.terms'
       }
 
-      const renderQuoteBody = (q: any) => {
+      const renderQuoteBody = (q: DockQuoteLike) => {
         const must: readonly { readonly key?: string; readonly label?: string; readonly demand?: string }[] = Array.isArray(q.mustNegotiate) ? q.mustNegotiate : []
         const bp = resolveBlueprint(q.archetypeId)
         const qr = q.quoteRules ?? snapshot.effectiveRules?.quote ?? DEFAULT_RULES.quote
@@ -975,7 +1137,7 @@ export function createCockpitDock(
         )
       }
 
-      const renderCollectionBody = (c: any) => {
+      const renderCollectionBody = (c: DockCollectionLike) => {
         const due = safeIntOrNull(c.dueCents)
         const received = safeIntOrNull(c.receivedCents)
         const outstanding = safeIntOrNull(c.outstandingCents)
@@ -1106,7 +1268,7 @@ export function createCockpitDock(
               if (ev?.file === activeFileEntry.file && ev?.excerpt) return ev
             }
             for (const q of quotes) {
-              if (!anchorQuoteIds.has(q?.quoteId)) continue
+              if (!q?.quoteId || !anchorQuoteIds.has(q.quoteId)) continue
               for (const ev of q?.evidence ?? []) {
                 if (ev?.file === activeFileEntry.file && ev?.excerpt) return ev
               }
@@ -1198,7 +1360,7 @@ export function createCockpitDock(
                   key: 'ev',
                   type: 'button',
                   className: 'dbt-btn',
-                  onClick: () => openEvidence(quote.evidence[0]),
+                  onClick: () => openEvidence(quote.evidence?.[0]),
                 }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
                 : null,
             ]
@@ -1233,7 +1395,7 @@ export function createCockpitDock(
                       key: 'col-ev',
                       type: 'button',
                       className: 'dbt-btn',
-                      onClick: () => openEvidence(collection.evidence[0]),
+                      onClick: () => openEvidence(collection.evidence?.[0]),
                     }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
                     : null,
                 ]
@@ -1305,11 +1467,11 @@ export function createCockpitDock(
       )
     }
 
-    function DealsSandboxTab(props: any) {
+    function DealsSandboxTab(props: DockSlotProps) {
       const fusion = useFusionState()
       const translate = typeof props?.t === 'function' ? props.t : t
       const snapshot = fusion.snapshot
-      const quotes: any[] = Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const quotes: readonly DockQuoteLike[] = Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
       const [selectedQuoteId, setSelectedQuoteId] = useState(() => quotes[0]?.quoteId ?? '')
       const prefill = fusion.pendingSandboxPrefill
 
@@ -1339,8 +1501,8 @@ export function createCockpitDock(
           onPrefillConsumed: () => store.consumeSandboxPrefill(),
           onInsertDraft: (text: string) => {
             const sid = props?.sessionId
-            const conv = ctx?.get?.('conversation') ?? ctx?.conversation
-            const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+            const conv = (ctx?.get?.('conversation') ?? ctx?.conversation) as DockContextLike['conversation']
+            const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
             if (sid && typeof conv?.input?.for === 'function' && typeof sessions?.scope === 'function') {
               try {
                 const actx = sessions.scope(sid)
@@ -1357,16 +1519,16 @@ export function createCockpitDock(
       )
     }
 
-    function DealsCompanionGuide(props: any) {
+    function DealsCompanionGuide(props: DockSlotProps) {
       const fusion = useFusionState()
       const translate = typeof props?.t === 'function' ? props.t : t
       const snapshot = fusion.snapshot
       const hasData = Boolean(snapshot && snapshot.ok !== false)
       const cov = buildCoverageCounts(snapshot)
-      const attention: any[] = hasData && Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
-      const quotes: any[] = hasData && Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const attention: readonly DockDealLike[] = hasData && Array.isArray(snapshot?.health?.attention) ? (snapshot.health.attention as readonly DockDealLike[]) : []
+      const quotes: readonly DockQuoteLike[] = hasData && Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
       const priorityCards = hasData ? buildHeroDecisionCards(snapshot, fusion.seamExtensions?.heroCardMetaByAnchor, translate) : []
-      const figures = hasData ? (snapshot.overview?.figures ?? {}) : {}
+      const figures = hasData && snapshot ? (snapshot.overview?.figures ?? {}) : {}
 
       const cards = [
         {
@@ -1404,9 +1566,9 @@ export function createCockpitDock(
         h('div', { className: 'dbt-guide-head' },
           h('div', { className: 'dbt-dossier-head' },
             h('h3', null, translate('guideTitle')),
-            hasData ? h(Badge, { tone: 'neutral' }, `${snapshot.quarter ?? ''}`) : null,
+            hasData && snapshot ? h(Badge, { tone: 'neutral' }, `${snapshot.quarter ?? ''}`) : null,
           ),
-          h('p', { className: 'dbt-muted dbt-tabular' }, hasData ? `${snapshot.asOf ?? ''} · ${translate('readonly')}` : translate('dockNoData')),
+          h('p', { className: 'dbt-muted dbt-tabular' }, hasData && snapshot ? `${snapshot.asOf ?? ''} · ${translate('readonly')}` : translate('dockNoData')),
         ),
         hasData ? h('div', { className: 'dbt-guide-kpis dbt-tabular' },
           h('div', { className: 'dbt-dossier-kv-card' },
@@ -1472,8 +1634,8 @@ export function createCockpitDock(
       )
     }
 
-    const registerTabs = (targetCtx: any) => {
-      const reg = targetCtx?.get?.('sidebarRightTabs') ?? targetCtx?.sidebarRightTabs
+    const registerTabs = (targetCtx: DockContextLike) => {
+      const reg = (targetCtx?.get?.('sidebarRightTabs') ?? targetCtx?.sidebarRightTabs) as DockContextLike['sidebarRightTabs']
       if (typeof reg?.register !== 'function') return () => {}
       const dA = reg.register({
         id: DOSSIER_TAB_ID,
@@ -1493,12 +1655,12 @@ export function createCockpitDock(
 
     const tabDisposers: Array<() => void> = []
     if (typeof ctx.inject === 'function') {
-      const dInject = ctx.inject(['sidebarRightTabs'], (subCtx: any) => {
-        subCtx.effect(() => registerTabs(subCtx), 'deals-butler: companion sidebarRight tabs')
+      const dInject = ctx.inject(['sidebarRightTabs'], (subCtx: DockContextLike) => {
+        subCtx.effect?.(() => registerTabs(subCtx), 'deals-butler: companion sidebarRight tabs')
       })
       if (typeof dInject === 'function') tabDisposers.push(dInject)
     } else {
-      const dEff = ctx.effect(() => registerTabs(ctx), 'deals-butler: companion sidebarRight tabs')
+      const dEff = ctx.effect?.(() => registerTabs(ctx), 'deals-butler: companion sidebarRight tabs')
       if (typeof dEff === 'function') tabDisposers.push(dEff)
     }
 
@@ -1506,41 +1668,43 @@ export function createCockpitDock(
       [DOSSIER_TAB_ID, DealsDossierTab, 'dossierTitle'],
       [SANDBOX_TAB_ID, DealsSandboxTab, 'sandboxTitle'],
     ] as const) {
-      const dPane = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+      const dPane = ctx.slots?.inject?.('sidebar.right.pane.tab', () => ctx.slots?.register?.({
         name: 'sidebar.right.pane.tab',
         key: id,
         locale: ns,
-      }, Comp))
+      }, Comp) ?? (() => {}))
       if (typeof dPane === 'function') tabDisposers.push(dPane)
-      const dTitle = ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+      const dTitle = ctx.slots?.inject?.('sidebar.right.pane.tab.title', () => ctx.slots?.register?.({
         name: 'sidebar.right.pane.tab.title',
         key: id,
         locale: ns,
-      }, (p: any) => h('span', null, (typeof p?.t === 'function' ? p.t : t)(labelKey))))
+      }, (p: DockSlotProps) => h('span', null, (typeof p?.t === 'function' ? p.t : t)(labelKey))) ?? (() => {}))
       if (typeof dTitle === 'function') tabDisposers.push(dTitle)
     }
 
     // Upstream Gap #1 guard: `sidebar.right.tab.guide` lacks `{ sessionId }`, so ONLY match in standaloneShell.
-    const dGuide = ctx.slots.inject('sidebar.right.tab.guide', () => ctx.slots.register({
+    const dGuide = ctx.slots?.inject?.('sidebar.right.tab.guide', () => ctx.slots?.register?.({
       name: 'sidebar.right.tab.guide',
       priority: -1,
       locale: ns,
       select: () => (store.getSnapshot().shellMode === 'standalone' ? true : null),
-    }, DealsCompanionGuide))
+    }, DealsCompanionGuide) ?? (() => {}))
     if (typeof dGuide === 'function') tabDisposers.push(dGuide)
 
-    return () => { for (const d of tabDisposers.splice(0)) d() }
+    return () => {
+      for (const d of tabDisposers.splice(0)) d()
+    }
   }
 
   /** Seam #5: Slim Native Settings `settings.section` (`id: 'deals-butler'`, `order: -5`) — bridges cleanly to full-width `deals-config-hub` via native `props.close()`. */
-  function registerSettingsSection(ctx: any, ns: string, t: (key: string) => string) {
-    return ctx.slots.inject('settings.section', () => ctx.slots.register({
+  function registerSettingsSection(ctx: DockContextLike, ns: string, t: TranslatorFn) {
+    return ctx.slots?.inject?.('settings.section', () => ctx.slots?.register?.({
       name: 'settings.section',
       id: 'deals-butler',
       order: -5,
       label: () => t('brandName'),
       locale: ns,
-    }, function DealsSettingsSection(props: any) {
+    }, function DealsSettingsSection(props: DockSlotProps) {
       const fusion = useFusionState()
       const translate = typeof props?.t === 'function' ? props.t : t
       const snapshot = fusion.snapshot
@@ -1623,16 +1787,16 @@ export function createCockpitDock(
             h('p', { className: 'dbt-detail-note' }, translate('emptyCopy')),
           ),
       )
-    }))
+    }) ?? (() => {}))
   }
 
   /** Optional native DSH services: `resources`, `inputTriggers`, `shortcuts`, `contextMenus`. */
-  function registerOptionalServices(ctx: any, t: (key: string) => string) {
+  function registerOptionalServices(ctx: DockContextLike, t: TranslatorFn) {
     if (typeof ctx.inject !== 'function') return
 
     // 1. Client resource protocol `dsh-resource://deals-ledger/current`
-    ctx.inject(['resources'], (subCtx: any) => {
-      subCtx.effect(() => subCtx.resources.register({
+    ctx.inject(['resources'], (subCtx: DockContextLike) => {
+      subCtx.effect?.(() => subCtx.resources?.register?.({
         protocol: LEDGER_RESOURCE_PROTOCOL,
         async *open(_address: string, { signal }: { signal?: AbortSignal } = {}) {
           const toFrame = () => {
@@ -1665,18 +1829,19 @@ export function createCockpitDock(
     })
 
     // 2. Native `/` and `@` input trigger sources (scoped to `deals` sessions only)
-    ctx.inject(['inputTriggers'], (subCtx: any) => {
-      const isDealsSession = (session: any) => {
-        const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+    ctx.inject(['inputTriggers'], (subCtx: DockContextLike) => {
+      const isDealsSession = (session: { readonly sessionId?: string } | null | undefined) => {
+        const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
         const sid = session?.sessionId
         if (!sessions?.list?.getSnapshot || !sid) return store.getSnapshot().shellMode === 'standalone'
-        return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.agentPreset === 'deals'
+        const pv = sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues as { readonly agentPreset?: string } | undefined
+        return pv?.agentPreset === 'deals'
       }
-      subCtx.effect(() => subCtx.inputTriggers.registerSource({
+      subCtx.effect?.(() => subCtx.inputTriggers?.registerSource?.({
         trigger: '/',
         name: 'deals-commands',
         order: 20,
-        async candidates(session: any, req: any) {
+        async candidates(session: { readonly sessionId?: string } | null | undefined, req: { readonly query?: string } | null | undefined) {
           if (!isDealsSession(session)) return []
           const q = String(req?.query ?? '').toLowerCase()
           const list = [
@@ -1686,7 +1851,7 @@ export function createCockpitDock(
           ]
           return q ? list.filter((c) => c.name.includes(q) || c.label.toLowerCase().includes(q)) : list
         },
-        onPick(pick: any) {
+        onPick(pick: { readonly candidate?: { readonly value?: string } } | null | undefined) {
           const val = pick?.candidate?.value
           if (val === 'sandbox') {
             safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
@@ -1698,11 +1863,11 @@ export function createCockpitDock(
         },
       }), 'deals-butler: slash trigger source')
 
-      subCtx.effect(() => subCtx.inputTriggers.registerSource({
+      subCtx.effect?.(() => subCtx.inputTriggers?.registerSource?.({
         trigger: '@',
         name: 'deals-anchors',
         order: 30,
-        async candidates(session: any, req: any) {
+        async candidates(session: { readonly sessionId?: string } | null | undefined, req: { readonly query?: string } | null | undefined) {
           if (!isDealsSession(session)) return []
           const snap = store.getSnapshot().snapshot
           if (!snap?.ok) return []
@@ -1712,7 +1877,7 @@ export function createCockpitDock(
             .slice(0, 8)
             .map((o) => ({ name: o.id, label: o.shortLabel, description: o.meta, value: o.id }))
         },
-        onPick(pick: any) {
+        onPick(pick: { readonly candidate?: { readonly label?: string; readonly name?: string } } | null | undefined) {
           const label = pick?.candidate?.label ?? pick?.candidate?.name ?? ''
           return label ? { text: `@${label} ` } : undefined
         },
@@ -1720,9 +1885,9 @@ export function createCockpitDock(
     })
 
     // 3. Native cross-platform shortcuts
-    ctx.inject(['shortcuts'], (subCtx: any) => {
+    ctx.inject(['shortcuts'], (subCtx: DockContextLike) => {
       const registerCmd = (id: string, labelKey: string, code: string, run: () => void) => {
-        subCtx.effect(() => subCtx.shortcuts.register({
+        subCtx.effect?.(() => subCtx.shortcuts?.register?.({
           id,
           label: () => t(labelKey),
           aliases: ['deals'],
@@ -1749,27 +1914,28 @@ export function createCockpitDock(
     })
 
     // 3b. Native `/deal` popupSelect decoration (standalone `deals` sessions only)
-    registerDealCommandUi(ctx, store, t)
+    registerDealCommandUi(ctx as Parameters<typeof registerDealCommandUi>[0], store, t)
 
     // 4. Native session row context menu entries
-    ctx.inject(['contextMenus'], (subCtx: any) => {
-      const isDealsTarget = (target: any) => {
-        const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+    ctx.inject(['contextMenus'], (subCtx: DockContextLike) => {
+      const isDealsTarget = (target: { readonly sessionId?: string } | null | undefined) => {
+        const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
         const sid = target?.sessionId
         if (!sessions?.list?.getSnapshot || !sid) return false
-        return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.agentPreset === 'deals'
+        const pv = sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues as { readonly agentPreset?: string } | undefined
+        return pv?.agentPreset === 'deals'
       }
-      subCtx.effect(() => subCtx.contextMenus.register({
+      subCtx.effect?.(() => subCtx.contextMenus?.register?.({
         id: 'deals.open-dossier',
         target: 'session',
         order: 600,
-        resolve: (target: any) => isDealsTarget(target)
+        resolve: (target: { readonly sessionId?: string } | null | undefined) => isDealsTarget(target)
           ? [{
             id: 'deals-dossier',
             label: t('ctxMenuOpenDossier'),
             run: () => {
-              const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
-              if (typeof sr?.openTabIn === 'function') {
+              const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
+              if (target?.sessionId && typeof sr?.openTabIn === 'function') {
                 try { sr.openTabIn(target.sessionId, DOSSIER_TAB_KIND); return } catch { /* fallback */ }
               }
               safeOpenRightTab(ctx, DOSSIER_TAB_KIND)
@@ -1777,17 +1943,17 @@ export function createCockpitDock(
           }]
           : [],
       }), 'deals-butler: session menu dossier')
-      subCtx.effect(() => subCtx.contextMenus.register({
+      subCtx.effect?.(() => subCtx.contextMenus?.register?.({
         id: 'deals.open-sandbox',
         target: 'session',
         order: 610,
-        resolve: (target: any) => isDealsTarget(target)
+        resolve: (target: { readonly sessionId?: string } | null | undefined) => isDealsTarget(target)
           ? [{
             id: 'deals-sandbox',
             label: t('ctxMenuOpenSandbox'),
             run: () => {
-              const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
-              if (typeof sr?.openTabIn === 'function') {
+              const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
+              if (target?.sessionId && typeof sr?.openTabIn === 'function') {
                 try { sr.openTabIn(target.sessionId, SANDBOX_TAB_KIND); return } catch { /* fallback */ }
               }
               safeOpenRightTab(ctx, SANDBOX_TAB_KIND)
@@ -1802,7 +1968,7 @@ export function createCockpitDock(
    * Dynamic standalone-only `conversation.view` Executive Decision Desk (`决策研判`).
    * Replaces `ui-trajectory` strictly in standalone mode and disposes cleanly on unload / mode switch.
    */
-  function registerDynamicSessionDeskView(ctx: any, ns: string, fallbackT: (key: string) => string) {
+  function registerDynamicSessionDeskView(ctx: DockContextLike, ns: string, fallbackT: TranslatorFn) {
     let activeDispose: (() => void) | null = null
     let mounted = true
     const DeskComponent = sessionDesk.makeSessionDeskComponent(ctx, fallbackT)
@@ -1815,8 +1981,8 @@ export function createCockpitDock(
         let uiConvScopeDispose: (() => void) | null = null
         if (typeof ctx.inject === 'function') {
           try {
-            const scope = ctx.inject(['uiConversation'], (convCtx: any) => {
-              const uiConv = convCtx?.get?.('uiConversation') ?? convCtx?.uiConversation
+            const scope = ctx.inject(['uiConversation'], (convCtx: DockContextLike) => {
+              const uiConv = (convCtx?.get?.('uiConversation') ?? convCtx?.uiConversation) as DockContextLike['uiConversation']
               if (typeof uiConv?.views?.register !== 'function') return undefined
               try {
                 const d = uiConv.views.register({
@@ -1843,22 +2009,23 @@ export function createCockpitDock(
               }
             })
             if (typeof scope === 'function') {
-              uiConvScopeDispose = scope
-            } else if (scope && typeof scope.dispose === 'function') {
-              uiConvScopeDispose = () => { void scope.dispose() }
+              uiConvScopeDispose = scope as () => void
+            } else if (scope && typeof (scope as { readonly dispose?: () => unknown }).dispose === 'function') {
+              const s = scope as { readonly dispose: () => unknown }
+              uiConvScopeDispose = () => { void s.dispose() }
             }
           } catch {
             uiConvScopeDispose = null
           }
         }
-        const injectDispose = ctx.slots.inject('conversation.view', () => {
-          localDispose = ctx.slots.register({
+        const injectDispose = ctx.slots?.inject?.('conversation.view', () => {
+          localDispose = ctx.slots?.register?.({
             name: 'conversation.view',
             id: SESSION_DESK_VIEW_ID,
             order: 5,
             label: () => fallbackT('deskTitle'),
             locale: ns,
-          }, DeskComponent)
+          }, DeskComponent) ?? null
           return () => {
             localDispose?.()
             localDispose = null
@@ -1896,10 +2063,10 @@ export function createCockpitDock(
    * Dynamic standalone-only full-width `main` panel `deals-config-hub`.
    * Zero registration in shared profiles; cleanly disposes on mode switch / unload.
    */
-  function registerDynamicConfigHubPanel(ctx: any, ns: string, fallbackT: (key: string) => string) {
+  function registerDynamicConfigHubPanel(ctx: DockContextLike, ns: string, fallbackT: TranslatorFn) {
     let activeDispose: (() => void) | null = null
     let mounted = true
-    const HubComp = function DealsConfigHubPanel(props: any) {
+    const HubComp = function DealsConfigHubPanel(props: DockSlotProps) {
       if (typeof deps.ConfigHubView !== 'function') return null
       return h(deps.ConfigHubView, { t: typeof props?.t === 'function' ? props.t : fallbackT })
     }
@@ -1908,12 +2075,12 @@ export function createCockpitDock(
       const isStandalone = store.getSnapshot().shellMode === 'standalone'
       if (isStandalone && activeDispose === null) {
         let localDispose: (() => void) | null = null
-        const injectDispose = ctx.slots.inject('main', () => {
-          localDispose = ctx.slots.register({
+        const injectDispose = ctx.slots?.inject?.('main', () => {
+          localDispose = ctx.slots?.register?.({
             name: 'main',
             key: CONFIG_HUB_PANEL_ID,
             locale: ns,
-          }, HubComp)
+          }, HubComp) ?? null
           deps.connectorStore?.setConfigHubMounted?.(true)
           return () => {
             deps.connectorStore?.setConfigHubMounted?.(false)

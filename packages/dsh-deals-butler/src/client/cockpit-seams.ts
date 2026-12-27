@@ -22,6 +22,7 @@ import {
   type QuoteRules,
 } from '../engine/quote-core.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
+import type { UnknownRecord } from './client-types.ts'
 import { compareNullableNumericDesc } from '../engine/schema-boundary.ts'
 import {
   buildHeroDealPrompt,
@@ -217,8 +218,18 @@ export interface CostBreakdownSegment {
   tone: 'direct' | 'labor' | 'warranty' | 'tax' | 'adjuster' | 'credit' | 'profit' | 'loss'
 }
 
-function rulesFromQuote(quote: any, effectiveRules: any): QuoteRules {
-  const rq = quote?.quoteRules ?? effectiveRules?.quote ?? DEFAULT_RULES.quote ?? effectiveRules ?? {}
+function asRec(value: unknown): UnknownRecord {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as UnknownRecord : {}
+}
+
+function asRecList(value: unknown): UnknownRecord[] {
+  return Array.isArray(value) ? value.filter((item): item is UnknownRecord => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : []
+}
+
+function rulesFromQuote(quote: UnknownRecord | null | undefined, effectiveRules: UnknownRecord | null | undefined): QuoteRules {
+  const quoteRules = quote?.quoteRules && typeof quote.quoteRules === 'object' ? quote.quoteRules as UnknownRecord : null
+  const effQuote = effectiveRules?.quote && typeof effectiveRules.quote === 'object' ? effectiveRules.quote as UnknownRecord : null
+  const rq = quoteRules ?? effQuote ?? (DEFAULT_RULES.quote as UnknownRecord) ?? effectiveRules ?? {}
   const pick = (v: unknown, fallback: number) =>
     typeof v === 'number' && Number.isSafeInteger(v) ? v : fallback
   return {
@@ -235,9 +246,9 @@ function rulesFromQuote(quote: any, effectiveRules: any): QuoteRules {
  * Never invent missing financial defaults or round floats — return null if
  * any required integer field is missing or unsafe.
  */
-export function normalizeQuoteCalcInput(quote: any, _effectiveRules?: any): QuoteCalcInput | null {
-  const raw = quote?.inputs
-  if (!raw || typeof raw !== 'object') return null
+export function normalizeQuoteCalcInput(quote: UnknownRecord | null | undefined, _effectiveRules?: object | null): QuoteCalcInput | null {
+  const raw = quote?.inputs && typeof quote.inputs === 'object' && !Array.isArray(quote.inputs) ? quote.inputs as UnknownRecord : null
+  if (!raw) return null
   const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
   if (!isNonNegInt(raw.quoteAmountCents) || !isNonNegInt(raw.personDaysHundredths)) return null
   if (
@@ -286,15 +297,15 @@ function tr(t: ((key: string) => string) | undefined, key: string, fallback: str
 }
 
 /** Cold-start missing-data payloads returned by Host when a user hasn't populated the folder yet (not a refresh error). */
-export function isColdStartMissingError(err: any): boolean {
-  const code = typeof err === 'object' && err !== null ? String(err.code ?? '') : ''
+export function isColdStartMissingError(err: unknown): boolean {
+  const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as UnknownRecord).code ?? '') : ''
   return code === 'DATA_EMPTY' || code === 'DATA_DIR_NOT_FOUND'
 }
 
 /** Build `LedgerSourceSummary[]` for Seam #1 (single local source in Issue 01; appends Issue 02 sources cleanly). */
 export function buildLedgerSources(
-  snapshot: any,
-  snapshotError: any,
+  snapshot: UnknownRecord | null | undefined,
+  snapshotError: unknown,
   extraSources: readonly LedgerSourceSummary[] = [],
   t?: (key: string) => string,
 ): LedgerSourceSummary[] {
@@ -322,7 +333,8 @@ export function buildLedgerSources(
   const l1Set = new Set<string>()
   const snapSet = new Set<string>()
   const skippedSet = new Set<string>()
-  for (const sec of [snapshot.overview, snapshot.health, snapshot.quotes]) {
+  for (const rawSec of [snapshot.overview, snapshot.health, snapshot.quotes]) {
+    const sec = rawSec && typeof rawSec === 'object' ? rawSec as { readonly sources?: { readonly read?: readonly UnknownRecord[]; readonly skipped?: readonly UnknownRecord[] } } : null
     for (const src of Array.isArray(sec?.sources?.read) ? sec.sources.read : []) {
       const f = String(src?.file ?? '')
       if (!f) continue
@@ -334,11 +346,16 @@ export function buildLedgerSources(
       if (sk?.file) skippedSet.add(String(sk.file))
     }
   }
-  const rawLag = snapshot?.freshness?.lagDays
+  const freshness = snapshot?.freshness && typeof snapshot.freshness === 'object'
+    ? snapshot.freshness as { readonly lagDays?: unknown; readonly l1Count?: unknown }
+    : null
+  const rawLag = freshness?.lagDays
   const lagDays = typeof rawLag === 'number' && Number.isFinite(rawLag) ? rawLag : null
   const isLagging = lagDays !== null && lagDays > 0
   const errMsg = snapshotError
-    ? (typeof snapshotError === 'string' ? snapshotError : String(snapshotError?.message ?? '')).trim()
+    ? (typeof snapshotError === 'string'
+      ? snapshotError
+      : String((snapshotError as { readonly message?: unknown })?.message ?? '')).trim()
     : ''
   const status: LedgerSourceStatus = snapshotError
     ? 'error'
@@ -369,14 +386,14 @@ export function buildLedgerSources(
     detail,
     readOnly: true,
     tableCount: readSet.size,
-    l1Count: l1Set.size || Number(snapshot?.freshness?.l1Count ?? 0),
+    l1Count: l1Set.size || Number(freshness?.l1Count ?? 0),
     snapshotCount: snapSet.size,
     skippedCount: skippedSet.size,
   })
   return extraSources.length > 0 ? [...list, ...extraSources] : list
 }
 
-export function buildCoverageCounts(snapshot: any): {
+export function buildCoverageCounts(snapshot: UnknownRecord | null | undefined): {
   tables: number
   l1: number
   snapshots: number
@@ -428,7 +445,7 @@ export function compactWanLabel(cents: number | bigint | null | undefined, local
 
 /** Build up to 3 concise, non-truncated hero decision cards strictly from real snapshot data. */
 export function buildHeroDecisionCards(
-  snapshot: any,
+  snapshot: UnknownRecord | null | undefined,
   metaByAnchor: Readonly<Record<string, HeroCardMeta>> = {},
   t?: (key: string) => string,
 ): HeroDecisionCard[] {
@@ -437,19 +454,20 @@ export function buildHeroDecisionCards(
   const cards: HeroDecisionCard[] = []
 
   // 1. Most urgent below-floor quote
-  const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+  const quotes = asRecList(asRec(snapshot.quotes).quotes)
   const rankedQuotes = [...quotes].sort((a, b) => {
-    const rank = (v: string) => (v === '不能接' ? 0 : v === '有条件接' ? 1 : 2)
-    const am = typeof a?.trueMarginBps === 'number' ? a.trueMarginBps : Number(a?.costs?.grossMarginBps ?? 999999)
-    const bm = typeof b?.trueMarginBps === 'number' ? b.trueMarginBps : Number(b?.costs?.grossMarginBps ?? 999999)
-    return rank(a?.verdict) - rank(b?.verdict) || am - bm || String(a?.quoteId ?? '').localeCompare(String(b?.quoteId ?? ''))
+    const rank = (v: unknown) => (v === '不能接' ? 0 : v === '有条件接' ? 1 : 2)
+    const am = typeof a.trueMarginBps === 'number' ? a.trueMarginBps : Number(asRec(a.costs).grossMarginBps ?? 999999)
+    const bm = typeof b.trueMarginBps === 'number' ? b.trueMarginBps : Number(asRec(b.costs).grossMarginBps ?? 999999)
+    return rank(a.verdict) - rank(b.verdict) || am - bm || String(a.quoteId ?? '').localeCompare(String(b.quoteId ?? ''))
   })
   const topQuote = rankedQuotes[0]
   if (topQuote?.quoteId) {
+    const costsMargin = asRec(topQuote.costs).grossMarginBps
     const rawBps = typeof topQuote.trueMarginBps === 'number'
       ? BigInt(topQuote.trueMarginBps)
-      : typeof topQuote.costs?.grossMarginBps === 'number'
-        ? BigInt(topQuote.costs.grossMarginBps)
+      : typeof costsMargin === 'number'
+        ? BigInt(costsMargin)
         : null
     const marginText = rawBps === null ? '—' : formatBpsBig(rawBps)
     const shortName = String(topQuote.customer || topQuote.project || topQuote.quoteId).slice(0, 10)
@@ -472,24 +490,26 @@ export function buildHeroDecisionCards(
   }
 
   // 2. Highest-amount flagged deal
-  const attention: any[] = Array.isArray(snapshot.health?.attention) ? snapshot.health.attention : []
-  const topDeal = [...attention].sort((a, b) => compareNullableNumericDesc(a?.amountCents, b?.amountCents))[0]
+  const healthRec = asRec(snapshot.health)
+  const attention = asRecList(healthRec.attention)
+  const topDeal = [...attention].sort((a, b) => compareNullableNumericDesc(a.amountCents as number | null | undefined, b.amountCents as number | null | undefined))[0]
   if (topDeal?.opportunityId) {
+    const topRisks = asRecList(topDeal.risks)
     const riskCount = Array.isArray(topDeal.risks)
-      ? topDeal.risks.filter((r: any) => r?.state === '已发现').length
+      ? topRisks.filter((r) => r.state === '已发现').length
       : Number(topDeal.riskCount ?? 0)
     const rawFirstRisk = Array.isArray(topDeal.risks)
-      ? topDeal.risks.find((r: any) => r?.state === '已发现')?.label
+      ? topRisks.find((r) => r.state === '已发现')?.label
       : undefined
     const firstRisk = typeof rawFirstRisk === 'string' && /pipeline/i.test(rawFirstRisk)
       ? tr(t, 'v8.riskPipelineLabel', locale === 'en' ? 'Amount rose, stage flat' : '金额涨了但阶段没动')
-      : rawFirstRisk
+      : (typeof rawFirstRisk === 'string' ? rawFirstRisk : undefined)
     const shortName = String(topDeal.customer || topDeal.name || topDeal.opportunityId).slice(0, 10)
     cards.push({
       id: `hero-deal-${topDeal.opportunityId}`,
       kind: 'deal',
       anchorId: String(topDeal.opportunityId),
-      metric: topDeal.amountCents === null || topDeal.amountCents === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(topDeal.amountCents, locale),
+      metric: topDeal.amountCents === null || topDeal.amountCents === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(topDeal.amountCents as number | bigint, locale),
       severity: 'warn',
       badge: riskCount > 0
         ? `${riskCount} ${tr(t, 'heroBadgeRisksSuffix', '项风险')}`
@@ -506,20 +526,18 @@ export function buildHeroDecisionCards(
   }
 
   // 3. Overdue collection (or fallback unverified deal)
-  const collectionItems: any[] = Array.isArray(snapshot.overview?.collections?.items)
-    ? snapshot.overview.collections.items
-    : []
+  const collectionItems = asRecList(asRec(asRec(snapshot.overview).collections).items)
   const overdueItems = collectionItems
     .map((item, idx) => ({ item, idx }))
-    .filter(({ item }) => item?.overdue === true)
-    .sort((a, b) => compareNullableNumericDesc(a.item?.outstandingCents, b.item?.outstandingCents))
+    .filter(({ item }) => item.overdue === true)
+    .sort((a, b) => compareNullableNumericDesc(a.item.outstandingCents as number | null | undefined, b.item.outstandingCents as number | null | undefined))
   const topOverdueEntry = overdueItems[0]
   if (topOverdueEntry) {
     const { item: topOverdue, idx: topOverdueIdx } = topOverdueEntry
     const anchorKey = collectionInstallmentKey(topOverdue, topOverdueIdx)
     const shortName = String(topOverdue.customer || topOverdue.contractId || 'AR').slice(0, 10)
     const outstanding = topOverdue.outstandingCents
-    const outstandingLabel = outstanding === null || outstanding === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(outstanding, locale)
+    const outstandingLabel = outstanding === null || outstanding === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(outstanding as number | bigint, locale)
     const overdueDaysLabel = topOverdue.overdueDays ?? '—'
     cards.push({
       id: `hero-overdue-${anchorKey}`,
@@ -531,21 +549,21 @@ export function buildHeroDecisionCards(
         ? `${tr(t, 'heroBadgeOverdueMultiPrefix', '逾期 · 共')}${overdueItems.length}${tr(t, 'heroBadgeOverdueMultiSuffix', '笔')}`
         : tr(t, 'heroBadgeOverdue', '回款逾期'),
       title: `${shortName} · ${tr(t, 'heroTitleOverdueSuffix', '回款跟进')}`,
-      subtitle: `${topOverdue.contractId ? `${topOverdue.contractId} · ` : ''}${tr(t, 'heroSubOverduePrefix', '逾期')} ${overdueDaysLabel} ${tr(t, 'heroSubOverdueSuffix', '天待核实')}`,
+      subtitle: `${topOverdue.contractId ? `${topOverdue.contractId} · ` : ''}${tr(t, 'heroSubOverduePrefix', '逾期')} ${String(overdueDaysLabel)} ${tr(t, 'heroSubOverdueSuffix', '天待核实')}`,
       prompt: buildHeroOverduePrompt(t, { shortName, contractId: String(topOverdue.contractId ?? ''), outstandingLabel }),
       rightTabKind: 'deals-dossier',
       rightActionLabel: tr(t, 'heroActionDossier', '台账 →'),
       meta: metaByAnchor[anchorKey] ?? metaByAnchor[String(topOverdue.contractId ?? '')],
     })
   } else {
-    const unverified = Array.isArray(snapshot.health?.needsVerification) ? snapshot.health.needsVerification[0] : null
+    const unverified = asRecList(healthRec.needsVerification)[0] ?? null
     if (unverified?.opportunityId) {
       const shortName = String(unverified.customer || unverified.name || unverified.opportunityId).slice(0, 10)
       cards.push({
         id: `hero-unv-${unverified.opportunityId}`,
         kind: 'deal',
         anchorId: String(unverified.opportunityId),
-        metric: unverified.amountCents === null || unverified.amountCents === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(unverified.amountCents, locale),
+        metric: unverified.amountCents === null || unverified.amountCents === undefined ? tr(t, 'confidence.missing', '缺失') : compactWanLabel(unverified.amountCents as number | bigint, locale),
         severity: 'info',
         badge: tr(t, 'heroBadgeUnverified', '材料待核实'),
         title: `${shortName} · ${tr(t, 'heroTitleUnverifiedSuffix', '补齐线索')}`,
@@ -563,15 +581,15 @@ export function buildHeroDecisionCards(
 
 /** Build 4 structured quick-launch groups for Seam #3 (`sidebar.session.action` split trigger). */
 export function buildQuickLaunchGroups(
-  snapshot: any,
+  snapshot: UnknownRecord | null | undefined,
   drafts: readonly { id: string; anchorId?: string; anchorLabel?: string; text: string }[] = [],
   t?: (key: string) => string,
 ): QuickLaunchGroup[] {
   const hasData = Boolean(snapshot && snapshot.ok !== false)
-  const quotes: any[] = hasData && Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+  const quotes = hasData ? asRecList(asRec(snapshot?.quotes).quotes) : []
   const topQuote = [...quotes].sort((a, b) => {
-    const am = typeof a?.trueMarginBps === 'number' ? a.trueMarginBps : Number(a?.costs?.grossMarginBps ?? 999999)
-    const bm = typeof b?.trueMarginBps === 'number' ? b.trueMarginBps : Number(b?.costs?.grossMarginBps ?? 999999)
+    const am = typeof a.trueMarginBps === 'number' ? a.trueMarginBps : Number(asRec(a.costs).grossMarginBps ?? 999999)
+    const bm = typeof b.trueMarginBps === 'number' ? b.trueMarginBps : Number(asRec(b.costs).grossMarginBps ?? 999999)
     return am - bm
   })[0]
 
@@ -602,7 +620,7 @@ export function buildQuickLaunchGroups(
       items: [{
         id: 'ql-weekly-check',
         label: tr(t, 'qlWeeklyLabel', '全盘经营只读巡检'),
-        detail: hasData
+        detail: hasData && snapshot
           ? `${snapshot.quarter ?? ''} · ${tr(t, 'qlWeeklyDetailPrefix', '账本')} ${snapshot.asOf ?? ''}`
           : tr(t, 'qlWeeklyDetailEmpty', '接入资料后可自动对账'),
         prompt: '/deals-weekly 请按全盘只读巡检口径，先调用 deals_scan，再给资金、风险、报价摘要与待拍板事项。',
@@ -687,12 +705,18 @@ function ensureStrictMarginPrice(
 }
 
 /** Compute 4 negotiation scenario presets via real `quote-core.ts` BigInt arithmetic. */
-export function computeSandboxPresets(quote: any, effectiveRules: any): SandboxScenarioPreset[] {
+export function computeSandboxPresets(quote: UnknownRecord | null | undefined, effectiveRules: object | null | undefined): SandboxScenarioPreset[] {
   const baseInput = normalizeQuoteCalcInput(quote, effectiveRules)
   if (!baseInput) return []
-  const rules = rulesFromQuote(quote, effectiveRules)
-  const overlay = quote?.blueprintOverlay
-  const adjusters = Array.isArray(overlay) ? overlay : overlay?.costAdjusters as readonly QuoteCostAdjusterSpec[] | undefined
+  const effRec = effectiveRules as UnknownRecord | null | undefined
+  const rules = rulesFromQuote(quote, effRec)
+  const rawOverlay = quote?.blueprintOverlay
+  const overlay = Array.isArray(rawOverlay) || (rawOverlay && typeof rawOverlay === 'object')
+    ? rawOverlay as readonly QuoteCostAdjusterSpec[] | { readonly costAdjusters?: readonly QuoteCostAdjusterSpec[] }
+    : undefined
+  const adjusters: readonly QuoteCostAdjusterSpec[] | undefined = Array.isArray(overlay)
+    ? overlay as readonly QuoteCostAdjusterSpec[]
+    : (overlay && 'costAdjusters' in overlay ? overlay.costAdjusters : undefined)
   const baseEval = evaluateSingleQuote(baseInput, rules, overlay)
 
   const floorUnsolvable = baseEval.floor.priceCents === null
@@ -909,10 +933,11 @@ export function buildQuoteDecisionBrief(
   quote: unknown,
   effectiveRules?: unknown,
 ): QuoteDecisionBrief | null {
-  const qObj = quote && typeof quote === 'object' ? quote as { readonly blueprintOverlay?: Parameters<typeof evaluateQuoteSandbox>[4] } : null
-  const baseInput = normalizeQuoteCalcInput(quote, effectiveRules)
+  const qObj = quote && typeof quote === 'object' ? quote as UnknownRecord & { readonly blueprintOverlay?: Parameters<typeof evaluateQuoteSandbox>[4] } : null
+  const effObj = effectiveRules && typeof effectiveRules === 'object' ? effectiveRules as UnknownRecord : null
+  const baseInput = normalizeQuoteCalcInput(qObj, effObj)
   if (!baseInput) return null
-  const rules = rulesFromQuote(quote, effectiveRules)
+  const rules = rulesFromQuote(qObj, effObj)
   const overlay = qObj?.blueprintOverlay
   const baseEval = evaluateQuoteSandbox(baseInput, {}, rules, null, overlay)
   const costs = baseEval.sim.costs

@@ -8,10 +8,10 @@
  * out-of-sandbox files.
  */
 import { createHash } from 'node:crypto'
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, posix, resolve } from 'node:path'
 import { ALLOWED_OVERRIDE_FILES, MAX_OVERRIDE_BYTES, SLUG_TO_ARCHETYPE_ID } from './declarative-eval.ts'
-import { isPathInside } from './safe-path.ts'
+import { confineRootDirSync, isPathInside, realpathInsideSync } from './safe-path.ts'
 import { MAX_SOURCE_BYTES, VERIFIABLE_EXTENSIONS } from './evidence.ts'
 import { MAX_REMOTE_CACHE_FILE_BYTES, parseRemoteFrontmatter } from './remote-cache.ts'
 import { quarterOfDate } from './dates.ts'
@@ -72,7 +72,8 @@ function collectLocalEvidenceTree(
 
   function walk(relDir: string, depth: number): void {
     if (depth > maxDepth || out.length >= maxFiles) return
-    const absDir = resolve(rootDir, relDir)
+    const absDir = resolve(realRoot, relDir)
+    if (!isPathInside(realRoot, absDir)) return
     let lst
     try {
       lst = lstatSync(absDir)
@@ -82,11 +83,10 @@ function collectLocalEvidenceTree(
     if (lst.isSymbolicLink() || !lst.isDirectory()) return
     let realDir: string
     try {
-      realDir = realpathSync(absDir)
+      realDir = realpathInsideSync(realRoot, absDir)
     } catch {
       return
     }
-    if (!isPathInside(realRoot, realDir)) return
     let entries
     try {
       entries = readdirSync(realDir, { withFileTypes: true })
@@ -104,7 +104,8 @@ function collectLocalEvidenceTree(
       } else if (entry.isFile() && VERIFIABLE_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
         if (SIGNATURE_FILES_SET.has(childRel)) continue
         try {
-          const abs = resolve(rootDir, childRel)
+          const abs = resolve(realRoot, childRel)
+          if (!isPathInside(realRoot, abs)) continue
           const fileLst = lstatSync(abs)
           if (fileLst.isSymbolicLink() || !fileLst.isFile() || fileLst.size > MAX_SOURCE_BYTES) continue
           out.push(childRel)
@@ -136,7 +137,8 @@ function collectLocalEvidenceFiles(rootDir: string, realRoot: string): string[] 
 function collectArchetypeOverlayFiles(rootDir: string, realRoot: string): string[] {
   const out: string[] = []
   if (hasSymlinkComponent(rootDir, OVERLAY_ARCHETYPES_DIR)) return out
-  const absBase = resolve(rootDir, OVERLAY_ARCHETYPES_DIR)
+  const absBase = resolve(realRoot, OVERLAY_ARCHETYPES_DIR)
+  if (!isPathInside(realRoot, absBase)) return out
   let baseLst
   try {
     baseLst = lstatSync(absBase)
@@ -146,11 +148,10 @@ function collectArchetypeOverlayFiles(rootDir: string, realRoot: string): string
   if (baseLst.isSymbolicLink() || !baseLst.isDirectory()) return out
   let realBase: string
   try {
-    realBase = realpathSync(absBase)
+    realBase = realpathInsideSync(realRoot, absBase)
   } catch {
     return out
   }
-  if (!isPathInside(realRoot, realBase)) return out
   let slugs: string[]
   try {
     slugs = readdirSync(realBase).sort()
@@ -161,17 +162,18 @@ function collectArchetypeOverlayFiles(rootDir: string, realRoot: string): string
     if (out.length >= MAX_OVERLAY_OVERRIDE_FILES) break
     if (!SLUG_TO_ARCHETYPE_ID.has(slug)) continue
     const slugRel = posix.join(OVERLAY_ARCHETYPES_DIR, slug)
-    const slugAbs = resolve(rootDir, slugRel)
+    const slugAbs = resolve(realRoot, slugRel)
+    if (!isPathInside(realRoot, slugAbs)) continue
     try {
       const slst = lstatSync(slugAbs)
       if (slst.isSymbolicLink() || !slst.isDirectory()) continue
-      const realSlug = realpathSync(slugAbs)
-      if (!isPathInside(realRoot, realSlug)) continue
+      const realSlug = realpathInsideSync(realRoot, slugAbs)
       const files = readdirSync(realSlug).filter((name) => ALLOWED_OVERRIDE_FILES.has(name)).sort()
       for (const file of files) {
         if (out.length >= MAX_OVERLAY_OVERRIDE_FILES) break
         const childRel = posix.join(slugRel, file)
-        const childAbs = resolve(rootDir, childRel)
+        const childAbs = resolve(realRoot, childRel)
+        if (!isPathInside(realRoot, childAbs)) continue
         const clst = lstatSync(childAbs)
         if (clst.isSymbolicLink() || !clst.isFile() || clst.size > MAX_OVERRIDE_BYTES) continue
         out.push(childRel)
@@ -188,6 +190,7 @@ function hasSymlinkComponent(rootDir: string, relPath: string): boolean {
   let current = rootDir
   for (const part of parts) {
     current = join(current, part)
+    if (!isPathInside(rootDir, current)) return true
     try {
       const lst = lstatSync(current)
       if (lst.isSymbolicLink()) return true
@@ -207,8 +210,7 @@ function hashContainedFile(
 ): void {
   const abs = resolve(rootDir, rel)
   try {
-    const realFile = realpathSync(abs)
-    if (!isPathInside(realRoot, realFile)) return
+    const realFile = realpathInsideSync(realRoot, abs)
     const info = statSync(realFile)
     if (!info.isFile()) return
     if (maxBytes !== undefined && info.size > maxBytes) return
@@ -229,11 +231,10 @@ const SNAPSHOT_DIR = '快照'
 function collectSnapshotFiles(rootDir: string, realRoot: string): string[] {
   let realDir: string
   try {
-    realDir = realpathSync(resolve(rootDir, SNAPSHOT_DIR))
+    realDir = realpathInsideSync(realRoot, resolve(rootDir, SNAPSHOT_DIR))
   } catch {
     return []
   }
-  if (!isPathInside(realRoot, realDir)) return []
   let names: string[]
   try {
     names = readdirSync(realDir).filter((name) => name.endsWith('.json')).sort()
@@ -250,7 +251,8 @@ function collectRemoteL1Files(rootDir: string, realRoot: string): string[] {
 
   function walk(relDir: string, depth: number): void {
     if (depth > MAX_REMOTE_L1_DEPTH || validDocs >= MAX_REMOTE_L1_FILES) return
-    const absDir = resolve(rootDir, relDir)
+    const absDir = resolve(realRoot, relDir)
+    if (!isPathInside(realRoot, absDir)) return
     let lst
     try {
       lst = lstatSync(absDir)
@@ -260,11 +262,10 @@ function collectRemoteL1Files(rootDir: string, realRoot: string): string[] {
     if (lst.isSymbolicLink() || !lst.isDirectory()) return
     let realDir: string
     try {
-      realDir = realpathSync(absDir)
+      realDir = realpathInsideSync(realRoot, absDir)
     } catch {
       return
     }
-    if (!isPathInside(realRoot, realDir)) return
     let entries
     try {
       entries = readdirSync(realDir, { withFileTypes: true })
@@ -282,9 +283,12 @@ function collectRemoteL1Files(rootDir: string, realRoot: string): string[] {
         // Match loadRemoteCache's 50 *valid document* cap: empty-body docs are skipped there,
         // so they must not consume the signature's candidate budget.
         try {
-          const abs = resolve(rootDir, childRel)
-          if (lstatSync(abs).size > MAX_REMOTE_CACHE_FILE_BYTES) continue
-          const { body } = parseRemoteFrontmatter(readFileSync(abs, 'utf8'))
+          const abs = resolve(realRoot, childRel)
+          if (!isPathInside(realRoot, abs)) continue
+          const fileLst = lstatSync(abs)
+          if (fileLst.isSymbolicLink() || !fileLst.isFile() || fileLst.size > MAX_REMOTE_CACHE_FILE_BYTES) continue
+          const realFile = realpathInsideSync(realRoot, abs)
+          const { body } = parseRemoteFrontmatter(readFileSync(realFile, 'utf8'))
           if (body.trim() === '') continue
           out.push(childRel)
           validDocs += 1
@@ -320,7 +324,7 @@ export function computeLedgerSignature(
   }
   let realRoot: string
   try {
-    realRoot = realpathSync(dataDir)
+    realRoot = confineRootDirSync(dataDir)
   } catch {
     return hash.digest('hex').slice(0, 16)
   }

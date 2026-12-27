@@ -23,7 +23,7 @@ function readBudget(name: string, fallback: number): number {
   if (raw === undefined || raw.trim() === '') return fallback
   const value = Number(raw)
   if (!Number.isFinite(value) || value <= 0) {
-    throw new Error(`${name} 必须是正数毫秒，收到：${raw}`)
+    throw new Error(`${name} 必须是正数毫秒，收到长度 ${raw.length} 的非法值`)
   }
   return value
 }

@@ -73,3 +73,9 @@
         sandbox: danger-full-access
         approval: never
     defaultPreset: read-only
+
+# DSH 0.3.0-rc.2+ enables ui-cua by default on macOS/Windows, exposing cua / cua_run_code
+# directly on agent scopes. Keep computer use disabled in the read-only business shell.
+- id: ui-cua
+  config:
+    enabled: false

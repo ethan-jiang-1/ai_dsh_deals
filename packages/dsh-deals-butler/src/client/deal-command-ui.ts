@@ -33,7 +33,7 @@ interface DealSnapshotStoreLike {
       readonly archetypes?: {
         readonly blueprints?: readonly DealBlueprintSummaryLike[]
         readonly workflows?: readonly DealWorkflowSummaryLike[]
-      }
+      } | null
     } | null
   }
 }

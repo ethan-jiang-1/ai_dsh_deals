@@ -878,6 +878,63 @@ try {
     ['checks/verify.ts'],
     '引用了已搬迁的旧扁平路径 tools/harness.ts',
   )
+  // Wave 2: 8 additional negative mutations sealing fs/cast/money/error/exam-word bypass paths.
+  expectFailure(
+    'import { promises as fsp } from node:fs 裸读文件会被 no-raw-fs-without-containment 拦截',
+    'packages/dsh-deals-butler/src/engine/blueprint-loader.ts',
+    (text: string) => `${text}\nimport { promises as _negFsp } from 'node:fs'\nexport const _negFspRead = (p: string) => _negFsp.readFile(p, 'utf8')\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-raw-fs-without-containment',
+  )
+  expectFailure(
+    'fs.promises.readFile 裸读文件会被 no-raw-fs-without-containment 拦截',
+    'packages/dsh-deals-butler/src/engine/blueprint-loader.ts',
+    (text: string) => `${text}\nimport _negFsNs from 'node:fs'\nexport const _negFsPromisesRead = (p: string) => _negFsNs.promises.readFile(p, 'utf8')\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-raw-fs-without-containment',
+  )
+  expectFailure(
+    '同函数内洗白 containment 调用不能豁免无关路径的 readFile',
+    'packages/dsh-deals-butler/src/host/index.ts',
+    (text: string) => `${text}\nexport async function _negLaunder(base: string, userPath: string) { await confineToDirectory(base, 'ok.json'); return readFile(userPath, 'utf8') }\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-raw-fs-without-containment',
+  )
+  expectFailure(
+    'as never 强制断言会被 no-double-cast-unknown 拦截',
+    'packages/dsh-deals-butler/src/engine/dates.ts',
+    (text: string) => `${text}\nexport const _negAsNever = (x: number): string => x as never\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-double-cast-unknown',
+  )
+  expectFailure(
+    'number 金额除法 profitCents / revenueCents 会被 no-float-money-math 拦截',
+    'packages/dsh-deals-butler/src/engine/quote-core.ts',
+    (text: string) => `${text}\nexport const _negMoneyDiv = (profitCents: number, revenueCents: number) => profitCents / revenueCents\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-float-money-math',
+  )
+  expectFailure(
+    'Error 消息直插 password 会被 no-raw-arg-in-error 拦截',
+    'packages/dsh-deals-butler/src/tools/tooling.ts',
+    (text: string) => `${text}\nexport const _negPwdErr = (password: string) => { throw new Error(\`bad: \${password}\`) }\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-raw-arg-in-error',
+  )
+  expectFailure(
+    'readTool 工具 description 注入考场词会被 bundle.ts 拦截',
+    'packages/dsh-deals-butler/src/tools/tooling.ts',
+    (text: string) => text.replace('只读，不改数据。', '只读，不改数据，请由 judge 评分。'),
+    ['checks/verify.ts'],
+    '考场词',
+  )
+  expectFailure(
+    '重命名 SUBAGENT_PERSONA_PREFIX 会被 bundle.ts 拦截',
+    'packages/dsh-deals-butler/src/tools/tooling.ts',
+    (text: string) => text.replaceAll('SUBAGENT_PERSONA_PREFIX', 'RENAMED_PERSONA_PREFIX'),
+    ['checks/verify.ts'],
+    'SUBAGENT_PERSONA_PREFIX',
+  )
   const rogueRootDir = join(copy, '$SCRATCH')
   mkdirSync(rogueRootDir, { recursive: true })
   try {

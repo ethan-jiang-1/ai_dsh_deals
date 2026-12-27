@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
-import { confineToDirectory } from '../engine/safe-path.ts'
+import { confineToDirectory, statDirectoryIfExists } from '../engine/safe-path.ts'
 import { redactErrorText } from '../engine/schema-boundary.ts'
 import { loadHybridIntakeConfig } from '../engine/data.ts'
 import { normalizeGuardPolicy } from '../engine/guard-policy.ts'
@@ -463,10 +463,8 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
 
       const dataDir = resolveDataDir(config)
       const shellMode = resolveShellMode(config)
-      let info
-      try {
-        info = await stat(dataDir)
-      } catch {
+      const dirInfo = await statDirectoryIfExists(dataDir)
+      if (!dirInfo.exists) {
         return jsonResponse({
           ok: false,
           code: 'DATA_DIR_NOT_FOUND',
@@ -475,7 +473,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           message: '没有找到数据目录；把「生意管家」文件夹放到工作区，或在插件配置里设置 dataDir。',
         })
       }
-      if (!info.isDirectory()) {
+      if (!dirInfo.isDirectory) {
         return jsonResponse({
           ok: false,
           code: 'DATA_DIR_NOT_DIRECTORY',
@@ -611,13 +609,11 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
       }
 
       const dataDir = resolveDataDir(config)
-      let info
-      try {
-        info = await stat(dataDir)
-      } catch {
+      const dirInfo = await statDirectoryIfExists(dataDir)
+      if (!dirInfo.exists) {
         return jsonResponse({ ok: false, code: 'DATA_DIR_NOT_FOUND', dataDir, message: '没有找到数据目录，无法读取证据原文。' }, 404)
       }
-      if (!info.isDirectory()) {
+      if (!dirInfo.isDirectory) {
         return jsonResponse({ ok: false, code: 'DATA_DIR_NOT_DIRECTORY', dataDir, message: '插件配置的数据目录不是文件夹。' }, 404)
       }
       let snapshot
@@ -689,14 +685,12 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           return
         }
         const dataDir = resolveDataDir(config)
-        let info
-        try {
-          info = await stat(dataDir)
-        } catch {
+        const dirInfo = await statDirectoryIfExists(dataDir)
+        if (!dirInfo.exists) {
           sendNodeJson(res, { ok: false, code: 'DATA_DIR_NOT_FOUND', message: '数据目录不存在，无法保存规矩。' }, 404)
           return
         }
-        if (!info.isDirectory()) {
+        if (!dirInfo.isDirectory) {
           sendNodeJson(res, { ok: false, code: 'DATA_DIR_NOT_DIRECTORY', message: '数据目录不是文件夹。' }, 400)
           return
         }

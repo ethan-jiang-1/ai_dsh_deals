@@ -2,7 +2,12 @@ import { loadContext } from './data.ts'
 import { daysBetween, parseIsoDate, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.ts'
 import { tableEvidence, snapshotEvidence } from './evidence.ts'
 import { formatCents, mulDivRound, parseMoneyToCents } from './money.ts'
-import { dedupeById, parseContractRecords, parseOpportunityRecord, parseReceivableRecord } from './records.ts'
+import {
+  dedupeById,
+  parseOpportunityRecord,
+  summarizeContractRecords,
+  summarizeReceivableRecords,
+} from './records.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
 import { compareNullableNumericDesc } from './schema-boundary.ts'
 
@@ -45,31 +50,30 @@ function parseContracts(table: LoadedTable, quarter: QuarterWindow) {
     evidence: [] as EvidenceLike[],
     problems: [] as string[],
     duplicates: [] as Array<{ id: string; firstRow: number; duplicateRow: number }>,
+    knownContractIds: new Set<string>(),
+    customerById: new Map<string, string>(),
   }
   if (table.status !== 'read') return result
-  let signedBig = 0n
-  const contracts = parseContractRecords(table.rows)
-  for (const duplicate of contracts.duplicates) {
+  const summary = summarizeContractRecords(table.rows, { quarter })
+  result.knownContractIds = new Set(summary.knownContractIds)
+  result.customerById = new Map(summary.customerById)
+  if (summary.duplicates.length > 0) {
     result.partial = true
-    result.duplicates.push({ id: duplicate.id, firstRow: duplicate.first.record.rowNumber, duplicateRow: duplicate.duplicate.record.rowNumber })
+    result.duplicates.push(...summary.duplicates)
   }
-  for (const contract of contracts.unique) {
-    const { record, id, signedMs: date, amount } = contract
-    if (id === '') {
-      result.partial = true
-      result.problems.push(`第 ${record.rowNumber} 行缺少合同ID`)
-      continue
-    }
-    if (date === null || !amount.ok || amount.value === undefined) {
-      result.partial = true
-      result.problems.push(`第 ${record.rowNumber} 行${date === null ? '签约日无效' : ''}${date === null && !amount.ok ? '，' : ''}${!amount.ok ? `合同金额无法解析：${amount.reason}` : ''}`)
-      continue
-    }
-    if (!isInQuarter(date, quarter)) continue
-    signedBig += BigInt(amount.value)
-    result.evidence.push(tableEvidence(table, record, { columns: ['合同ID', '签约日', '合同金额'] }))
+  for (const miss of summary.missingIdRows) {
+    result.partial = true
+    result.problems.push(`第 ${miss.rowNumber} 行缺少合同ID`)
   }
-  result.signedCents = safeNumber(signedBig)
+  for (const inv of summary.invalidRows) {
+    result.partial = true
+    result.problems.push(`第 ${inv.rowNumber} 行${inv.signedDateInvalid ? '签约日无效' : ''}${inv.signedDateInvalid && inv.amountInvalid ? '，' : ''}${inv.amountInvalid ? `合同金额无法解析：${inv.amountReason}` : ''}`)
+  }
+  for (const contract of summary.uniqueValid) {
+    if (!isInQuarter(contract.signedMs, quarter)) continue
+    result.evidence.push(tableEvidence(table, contract.record, { columns: ['合同ID', '签约日', '合同金额'] }))
+  }
+  result.signedCents = summary.totals.quarterOverflow ? null : safeNumber(summary.totals.quarterBig)
   if (result.signedCents === null) result.overflow = true
   return result
 }
@@ -106,6 +110,8 @@ type CollectionsResult =
     readonly available: true
     readonly partial: boolean
     readonly problems: string[]
+    readonly overpaidWarnings: string[]
+    readonly unmatchedContractIds: string[]
     readonly dueCents: number
     readonly receivedCents: number
     readonly outstandingCents: number
@@ -115,69 +121,57 @@ type CollectionsResult =
     reconciliation?: ArReconciliationResult
   }
 
-function parseReceivables(table: LoadedTable, contractsTable: LoadedTable | undefined, quarter: QuarterWindow, asOf: string): CollectionsResult {
+function parseReceivables(
+  table: LoadedTable,
+  contractCustomerById: ReadonlyMap<string, string>,
+  knownContractIds: ReadonlySet<string>,
+  quarter: QuarterWindow,
+  asOf: string,
+): CollectionsResult {
   if (table.status !== 'read') return { available: false, reason: `未读到 ${table.file}：${table.reason}`, rows: [], items: [] }
-  const contractCustomerById = new Map<string, string>()
-  if (contractsTable?.status === 'read') {
-    for (const record of contractsTable.rows) {
-      const cid = typeof record.fields.id === 'string' ? record.fields.id.trim() : ''
-      if (cid === '') continue
-      const label = (record.fields.customer || record.fields.name || cid).trim()
-      if (label !== '' && !contractCustomerById.has(cid)) contractCustomerById.set(cid, label)
-    }
-  }
-  let dueBig = 0n
-  let receivedBig = 0n
-  let outstandingBig = 0n
-  let overdueBig = 0n
-  let partial = false
-  const problems: string[] = []
+  const summary = summarizeReceivableRecords(table.rows, {
+    asOf,
+    quarter,
+    contractCustomerById,
+    knownContractIds,
+  })
+  const problems = summary.rejected.map((rej) => `第 ${rej.rowNumber} 行合同 ${rej.contractId || '(空合同ID)'}：${rej.detail}`)
+  const overpaidWarnings = summary.overpaid.map((op) => {
+    const cents = safeNumber(op.overpaidBig)
+    const text = cents !== null ? formatCents(cents) : `${op.overpaidBig.toString()} 分`
+    return `回款排期第 ${op.rowNumber} 行合同 ${op.contractId || '(空合同ID)'} 在 ${op.dueDate} 发生超付（超付差额 ${text}），待收已钳零为 0`
+  })
   const evidence: EvidenceLike[] = []
   const items: ReceivableCollectionItem[] = []
-  for (const record of table.rows) {
-    const parsed = parseReceivableRecord(record)
-    if (!parsed.ok) {
-      partial = true
-      const cidLabel = parsed.contractId || '(空合同ID)'
-      problems.push(`第 ${record.rowNumber} 行合同 ${cidLabel}：${parsed.detail}`)
-      continue
-    }
-    if (!isInQuarter(parsed.dueMs, quarter)) continue
-    const positiveOutstanding = parsed.outBig
-    const overdue = parsed.dueDate < asOf && positiveOutstanding > 0n
-    dueBig += parsed.dueBig
-    receivedBig += parsed.recBig
-    outstandingBig += positiveOutstanding
-    if (overdue) overdueBig += positiveOutstanding
-    const rowEvidence = tableEvidence(table, record, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] })
+  for (const row of summary.valid) {
+    if (!row.inQuarter) continue
+    const rowEvidence = tableEvidence(table, row.record, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] })
     evidence.push(rowEvidence)
-    const contractId = parsed.contractId
-    const customer = contractId !== '' ? (contractCustomerById.get(contractId) ?? contractId) : '未关联客户'
-    const rawOverdueDays = overdue ? daysBetween(parsed.dueDate, asOf) : 0
-    const overdueDays = rawOverdueDays === null ? null : rawOverdueDays
     items.push({
-      contractId: contractId || null,
-      customer,
-      dueDate: parsed.dueDate,
-      dueCents: safeNumber(parsed.dueBig),
-      receivedCents: safeNumber(parsed.recBig),
-      outstandingCents: safeNumber(positiveOutstanding),
-      overdue,
-      overdueDays,
+      contractId: row.contractId || null,
+      customer: row.customer,
+      dueDate: row.dueDate,
+      dueCents: row.dueCents,
+      receivedCents: row.receivedCents,
+      outstandingCents: row.outstandingCents,
+      overdue: row.overdue,
+      overdueDays: row.overdueDays,
       evidence: [rowEvidence],
     })
   }
-  const dueCents = safeNumber(dueBig)
-  const receivedCents = safeNumber(receivedBig)
-  const outstandingCents = safeNumber(outstandingBig)
-  const overdueCents = safeNumber(overdueBig)
+  const dueCents = safeNumber(summary.totals.dueBig)
+  const receivedCents = safeNumber(summary.totals.recBig)
+  const outstandingCents = safeNumber(summary.totals.outBig)
+  const overdueCents = safeNumber(summary.totals.overdueBig)
   if (dueCents === null || receivedCents === null || outstandingCents === null || overdueCents === null) {
     return { available: false, reason: '回款计划金额合计超出安全整数范围', rows: [], items: [] }
   }
   return {
     available: true,
-    partial,
+    partial: problems.length > 0,
     problems,
+    overpaidWarnings,
+    unmatchedContractIds: [...summary.unmatchedContractIds],
     dueCents,
     receivedCents,
     outstandingCents,
@@ -442,12 +436,30 @@ export function computeOverview(
     unknowns.push(unknown('周环比', weekOverWeek.reason ?? '周环比不可用', '每周固定记录一份快照'))
   }
 
-  const collections: CollectionsResult = parseReceivables(receivables, contracts, quarterInfo, asOf)
+  const collections: CollectionsResult = parseReceivables(
+    receivables,
+    contractsResult.customerById,
+    contractsResult.knownContractIds,
+    quarterInfo,
+    asOf,
+  )
   if (!collections.available) {
     unknowns.push(unknown('回款计划', collections.reason, '补充回款计划'))
-  } else if (collections.partial) {
-    const detail = collections.problems.length > 0 ? `：${collections.problems.slice(0, 3).join('；')}` : ''
-    unknowns.push(unknown('回款计划', `回款计划有无法解析或无效的行，已跳过${detail}`, '核对回款计划相关行'))
+  } else {
+    if (collections.partial) {
+      const detail = collections.problems.length > 0 ? `：${collections.problems.slice(0, 3).join('；')}` : ''
+      unknowns.push(unknown('回款计划', `回款计划有无法解析或无效的行，已跳过${detail}`, '核对回款计划相关行'))
+    }
+    for (const opWarn of collections.overpaidWarnings) {
+      unknowns.push(unknown('回款计划', opWarn, '核对回款计划与到账流水'))
+    }
+    if (collections.unmatchedContractIds.length > 0) {
+      unknowns.push(unknown(
+        '回款计划',
+        `回款计划存在未匹配已签合同的记录：${collections.unmatchedContractIds.slice(0, 5).join('、')}`,
+        '补齐合同表或核对回款计划合同ID',
+      ))
+    }
   }
   const recon = parseArReconciliation(context.tables.arReconciliation, quarterInfo.label)
   if (context.tables.arReconciliation && context.tables.arReconciliation.status !== 'read'

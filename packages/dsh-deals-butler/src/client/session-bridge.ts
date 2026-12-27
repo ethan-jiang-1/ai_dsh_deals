@@ -1,4 +1,31 @@
+import type { ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
 import { formatBpsBig, formatCentsBig, formatPersonDays } from '../engine/quote-core.ts'
+
+interface BridgeStatusLike {
+  readonly ok?: boolean
+  readonly code?: string
+  readonly message?: string
+}
+
+interface WorkspaceItemLike {
+  readonly path?: string
+  readonly workspaceId?: string
+  readonly id?: string
+}
+
+interface WorkspacesServiceLike {
+  readonly list?: { getSnapshot?: () => { readonly items?: readonly WorkspaceItemLike[] } }
+  readonly create?: (input: { readonly path: string }) => Promise<WorkspaceItemLike | null | undefined>
+}
+
+interface UiWorkspaceServiceLike {
+  readonly startSession?: (workspaceId: string, options: {
+    agentPreset: string
+    prompt?: string
+    whenDraftExists?: 'keep' | 'append' | 'replace'
+  }) => void
+}
 
 function normalizePath(value: string): string {
   const s = String(value ?? '').trim().replace(/\\/g, '/')
@@ -7,7 +34,7 @@ function normalizePath(value: string): string {
   return trimmed === '' ? '/' : trimmed
 }
 
-export function formatBridgeStatusMessage(t: (key: string) => string, status: any): string {
+export function formatBridgeStatusMessage(t: (key: string) => string, status: BridgeStatusLike | null | undefined): string {
   if (!status || status.ok) return ''
   switch (status.code) {
     case 'UI_WORKSPACE_UNAVAILABLE': return t('bridgeErrUnavailable')
@@ -25,8 +52,8 @@ export async function launchDealsSession({
   prompt,
   whenDraftExists = 'keep',
 }: {
-  workspaces: any
-  uiWorkspace: any
+  workspaces: WorkspacesServiceLike | null | undefined
+  uiWorkspace: UiWorkspaceServiceLike | null | undefined
   binding: {
     dataDir: string
     sharedViaEnv: boolean
@@ -48,8 +75,8 @@ export async function launchDealsSession({
     }
   }
   const listSnap = workspaces?.list?.getSnapshot?.()
-  const items: any[] = Array.isArray(listSnap?.items) ? listSnap.items : []
-  let matched = items.find((ws: any) => normalizePath(ws?.path ?? '') === expected)
+  const items: readonly WorkspaceItemLike[] = Array.isArray(listSnap?.items) ? listSnap.items : []
+  let matched: WorkspaceItemLike | null | undefined = items.find((ws) => normalizePath(ws?.path ?? '') === expected)
 
   if (!matched) {
     if (binding?.autoCreateAllowed === false || expected === '/') {
@@ -85,8 +112,8 @@ export async function launchDealsSession({
     }
   }
 
-  const workspaceId = matched.workspaceId ?? matched.id
-  const startOptions: any = { agentPreset: 'deals' }
+  const workspaceId = matched.workspaceId ?? matched.id ?? ''
+  const startOptions: { agentPreset: string; prompt?: string; whenDraftExists?: 'keep' | 'append' | 'replace' } = { agentPreset: 'deals' }
   if (typeof prompt === 'string' && prompt !== '') {
     startOptions.prompt = prompt
     startOptions.whenDraftExists = whenDraftExists
@@ -95,8 +122,41 @@ export async function launchDealsSession({
   return { ok: true, workspaceId }
 }
 
-export function buildQuoteHandoffPrompt(quote: any, evalResult: any, freshness?: any): string {
-  const lag = freshness?.lagDays > 0 ? `\n[数据滞后提示：L1 原始资料距今已滞后 ${freshness.lagDays} 天]\n` : ''
+interface QuoteHandoffLike {
+  readonly customer?: string
+  readonly quoteId?: string
+  readonly project?: string
+}
+
+interface QuoteEvalResultLike {
+  readonly sim?: {
+    readonly verdict?: string
+    readonly input?: {
+      readonly quoteAmountCents?: number | bigint | null
+      readonly advanceRatioBps?: number | bigint | null
+      readonly personDaysHundredths?: number | null
+      readonly warrantyYears?: number | null
+      readonly fundingDays?: number | null
+    }
+  }
+  readonly base?: {
+    readonly verdict?: string
+    readonly trueMarginBps?: number | bigint | null
+    readonly costs?: { readonly grossMarginBps?: number | bigint | null }
+  }
+}
+
+interface FreshnessLike {
+  readonly lagDays?: number
+}
+
+interface DealHandoffLike {
+  readonly name?: string
+  readonly opportunityId?: string
+}
+
+export function buildQuoteHandoffPrompt(quote: QuoteHandoffLike | null | undefined, evalResult: QuoteEvalResultLike | null | undefined, freshness?: FreshnessLike | null): string {
+  const lag = typeof freshness?.lagDays === 'number' && freshness.lagDays > 0 ? `\n[数据滞后提示：L1 原始资料距今已滞后 ${freshness.lagDays} 天]\n` : ''
   const sim = evalResult?.sim
   const base = evalResult?.base
   const baseMarginBps = base?.costs?.grossMarginBps ?? base?.trueMarginBps
@@ -111,18 +171,23 @@ export function buildQuoteHandoffPrompt(quote: any, evalResult: any, freshness?:
   ].join('\n')
 }
 
-export function buildDealHandoffPrompt(deal: any, freshness?: any): string {
-  const lag = freshness?.lagDays > 0 ? `（注意：L1 资料已滞后 ${freshness.lagDays} 天）` : ''
+export function buildDealHandoffPrompt(deal: DealHandoffLike | null | undefined, freshness?: FreshnessLike | null): string {
+  const lag = typeof freshness?.lagDays === 'number' && freshness.lagDays > 0 ? `（注意：L1 资料已滞后 ${freshness.lagDays} 天）` : ''
   const titlePrefix = deal?.name
     ? `${deal.name}（${deal?.opportunityId ?? ''}）`
     : `${deal?.opportunityId ?? ''}`
   return `${titlePrefix}风险复核${lag}：请按只读口径核查健康度与原文证据，列出本周最该核实的问题。`
 }
 
-export function createSessionBridge(React: any, ui: any) {
+export function createSessionBridge(_React: ReactLike, ui: UiPrimitives) {
   const { h, Badge, Icon } = ui
 
-  function RhythmView({ t, data, onLaunchPrompt, bridgeStatus }: any) {
+  function RhythmView({ t, data, onLaunchPrompt, bridgeStatus }: {
+    t: TranslatorFn
+    data: UnknownRecord | null | undefined
+    onLaunchPrompt: (prompt: string) => void
+    bridgeStatus?: BridgeStatusLike | null
+  }) {
     const slots = [
       {
         id: 'monday',

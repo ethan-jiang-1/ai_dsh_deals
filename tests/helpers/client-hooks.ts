@@ -59,16 +59,18 @@ function depsChanged(prev: any, next: any) {
 
 export const hookReact = {
   ...React,
-  createElement: React.createElement,
-  useState(initial: any) {
+  createElement(type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): unknown {
+    return (React.createElement as (...args: any[]) => unknown)(type, props, ...children)
+  },
+  useState<S>(initial: S | (() => S)): [S, (next: S | ((prev: S) => S)) => void] {
     const rt = active!
     const i = rt.cursor++
     if (rt.hooks.length <= i) {
-      rt.hooks[i] = { state: typeof initial === 'function' ? initial() : initial }
+      rt.hooks[i] = { state: typeof initial === 'function' ? (initial as () => S)() : initial }
     }
     const slot = rt.hooks[i]
-    const setState = (next: any) => {
-      const value = typeof next === 'function' ? next(slot.state) : next
+    const setState = (next: S | ((prev: S) => S)) => {
+      const value = typeof next === 'function' ? (next as (prev: S) => S)(slot.state) : next
       if (!Object.is(value, slot.state)) {
         slot.state = value
         rt.queued = true
@@ -78,13 +80,13 @@ export const hookReact = {
     }
     return [slot.state, setState]
   },
-  useRef(initial: any) {
+  useRef<T>(initial: T): { current: T } {
     const rt = active!
     const i = rt.cursor++
     if (rt.hooks.length <= i) rt.hooks[i] = { ref: { current: initial } }
     return rt.hooks[i].ref
   },
-  useMemo(factory: any, deps: any) {
+  useMemo<T>(factory: () => T, deps?: readonly unknown[]): T {
     const rt = active!
     const i = rt.cursor++
     if (rt.hooks.length <= i || depsChanged(rt.hooks[i].deps, deps)) {
@@ -93,10 +95,10 @@ export const hookReact = {
     }
     return rt.hooks[i].value
   },
-  useCallback(fn: any, deps: any) {
+  useCallback<T extends (...args: never[]) => unknown>(fn: T, deps?: readonly unknown[]): T {
     return hookReact.useMemo(() => fn, deps)
   },
-  useEffect(create: any, deps: any) {
+  useEffect(create: () => void | (() => void), deps?: readonly unknown[]): void {
     const rt = active!
     const i = rt.cursor++
     rt.effects.push({ index: i, create, deps })

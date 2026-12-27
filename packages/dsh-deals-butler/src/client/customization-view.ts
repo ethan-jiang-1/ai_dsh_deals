@@ -56,13 +56,60 @@ function localizeAssumptions(items: readonly unknown[], t: (key: string) => stri
   }).filter((line) => line !== '')
 }
 
-export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any, ArchetypeHubView?: unknown) {
+import type { ClientComponent, ClientEventLike, ClientSnapshotLike, ReactLike, TranslatorFn } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
+
+export interface RulesConfigDraft {
+  readonly thresholdPct: string
+  readonly floorPct: string
+  readonly targetPct: string
+  readonly edited: boolean
+  readonly loaded: {
+    readonly threshold: string
+    readonly floor: string
+    readonly target: string
+  }
+}
+
+interface LineageItemLike {
+  readonly file: string
+  readonly kind?: string
+  readonly format?: string
+  readonly sheet?: string
+  readonly rows?: number
+  readonly origin?: string
+  readonly sourceType?: string
+  readonly reason?: string
+}
+
+interface UnknownGroupItemLike {
+  readonly item: string
+  readonly reason: string
+  readonly needed?: string
+}
+
+interface CustomizationStudioProps {
+  readonly t: TranslatorFn
+  readonly data?: ClientSnapshotLike | null
+  readonly asOf?: string
+  readonly initialTab?: 'lineage' | 'rules'
+  readonly onlyTab?: 'lineage' | 'rules' | null
+  readonly splitLayout?: boolean
+  readonly draft?: RulesConfigDraft | null
+  readonly onDraftChange?: (next: RulesConfigDraft | null) => void
+  readonly selectedArchetypeId?: string | null
+  readonly onSelectArchetype?: (id: string) => void
+  readonly onReturnToFrontDesk?: () => void
+  readonly onArchetypesUpdated?: (next: unknown, signature?: string) => void
+}
+
+export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Badge'>, _DataDrawer?: unknown, ArchetypeHubView?: ClientComponent | null) {
   const { h, Badge } = ui
   const { useEffect, useState } = React
-  const useMemo = React.useMemo ?? ((fn: any) => fn())
-  const useRef = React.useRef ?? ((init: any) => ({ current: init }))
+  const useMemo = React.useMemo ?? (<T,>(fn: () => T) => fn())
+  const useRef = React.useRef ?? (<T,>(init: T) => ({ current: init }))
 
-  function LineageCardView({ t, data }: any) {
+  function LineageCardView({ t, data }: { readonly t: TranslatorFn; readonly data?: ClientSnapshotLike | null }) {
     const isEn = t('archLocale') === 'en'
     const grouped = collectSnapshotSources(data)
     const rules = resolveDisplayRulesSource(data)
@@ -132,7 +179,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           ),
           grouped.tables.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
-            : h('div', { className: 'dbt-lineage-list' }, grouped.tables.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+            : h('div', { className: 'dbt-lineage-list' }, (grouped.tables as readonly LineageItemLike[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn)),
                 h('span', { className: 'dbt-lineage-file' }, item.file),
@@ -151,7 +198,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           ),
           grouped.docs.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
-            : h('div', { className: 'dbt-lineage-list' }, grouped.docs.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+            : h('div', { className: 'dbt-lineage-list' }, (grouped.docs as readonly LineageItemLike[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn)),
                 h('span', { className: 'dbt-lineage-file' }, item.file),
@@ -176,7 +223,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
               ),
               h(Badge, { tone: warnings.length > 0 ? 'warn' : 'success' }, localizeRulesStatus(rules.status)),
             ) : null,
-            grouped.snapshots.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+            (grouped.snapshots as readonly LineageItemLike[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn)),
                 h('span', { className: 'dbt-lineage-file' }, item.file),
@@ -195,7 +242,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           ),
           grouped.skipped.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
-            : h('div', { className: 'dbt-lineage-list' }, grouped.skipped.map((item: any, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+            : h('div', { className: 'dbt-lineage-list' }, (grouped.skipped as readonly LineageItemLike[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('span', { className: 'dbt-lineage-file' }, item.file),
               h('span', { className: 'dbt-tv-meta' }, item.reason ?? '—'),
             ))),
@@ -207,7 +254,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           h('h3', { className: 'dbt-q-label', style: { margin: '0 0 8px' } }, t('unknowns')),
           unknownGroups.map((group) => h('div', { key: group.label, style: { marginBottom: 8 } },
             h('div', { className: 'dbt-detail-title' }, group.label),
-            h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, idx: number) => h('li', { key: idx },
+            h('ul', { className: 'dbt-plain-list' }, (group.items as readonly UnknownGroupItemLike[]).map((item, idx: number) => h('li', { key: idx },
               `${item.item}：${item.reason}${item.needed ? ` · ${t('needed')}：${item.needed}` : ''}`,
             ))),
           )),
@@ -216,7 +263,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
           h('h3', { className: 'dbt-q-label', style: { margin: '0 0 8px' } }, t('assumptions')),
           assumptionGroups.map((group) => h('div', { key: group.label, style: { marginBottom: 8 } },
             h('div', { className: 'dbt-detail-title' }, group.label),
-            h('ul', { className: 'dbt-plain-list' }, group.items.map((item: any, idx: number) => h('li', { key: idx }, item))),
+            h('ul', { className: 'dbt-plain-list' }, group.items.map((item: string, idx: number) => h('li', { key: idx }, item))),
           )),
         ) : null,
       ) : null,
@@ -244,7 +291,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
     onSelectArchetype,
     onReturnToFrontDesk,
     onArchetypesUpdated,
-  }: any) {
+  }: CustomizationStudioProps) {
     const [tabState, setTab] = useState((onlyTab ?? initialTab) as 'lineage' | 'rules')
     const tab = onlyTab ?? tabState
     const activeAsOf = typeof asOf === 'string' ? asOf : (typeof data?.asOf === 'string' ? data.asOf : undefined)
@@ -416,8 +463,8 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
             type: 'text',
             inputMode: 'decimal',
             value: thresholdPct,
-            onChange: (e: any) => {
-              const v = e.target.value
+            onChange: (e: ClientEventLike) => {
+              const v = e?.target?.value ?? ''
               editedRef.current = true
               setCopyStatus(null)
               setThresholdPct(v)
@@ -433,8 +480,8 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
             type: 'text',
             inputMode: 'decimal',
             value: floorPct,
-            onChange: (e: any) => {
-              const v = e.target.value
+            onChange: (e: ClientEventLike) => {
+              const v = e?.target?.value ?? ''
               editedRef.current = true
               setCopyStatus(null)
               setFloorPct(v)
@@ -450,8 +497,8 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
             type: 'text',
             inputMode: 'decimal',
             value: targetPct,
-            onChange: (e: any) => {
-              const v = e.target.value
+            onChange: (e: ClientEventLike) => {
+              const v = e?.target?.value ?? ''
               editedRef.current = true
               setCopyStatus(null)
               setTargetPct(v)
@@ -575,7 +622,7 @@ export function createCustomizationStudio(React: any, ui: any, _DataDrawer?: any
     )
   }
 
-  function RulesStudioView(props: any) {
+  function RulesStudioView(props: CustomizationStudioProps) {
     return h(CustomizationStudio, { ...props, initialTab: 'rules', onlyTab: 'rules' })
   }
 

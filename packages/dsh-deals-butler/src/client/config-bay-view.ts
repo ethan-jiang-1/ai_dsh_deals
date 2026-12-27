@@ -9,6 +9,9 @@
  *   custom MCP add, L0 column & 10,000x unit mapping, entity alias & cross-source
  *   conflicts, real `guard-policy.ts` firewall + 6 red-team tests + YAML/JSON export).
  */
+import type { ClientEventLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ConnectorOverlayState, ConnectorOverlayStore, HostSnapshotLike } from './connector-model.ts'
+import type { UiPrimitives } from './helpers.ts'
 import {
   buildFirewallEvaluation,
   buildRealConflict,
@@ -16,17 +19,22 @@ import {
 } from './connector-model.ts'
 import { isEnglishTranslator } from './handoff-prompts.ts'
 
-export function createConfigBayView(React: any, ui: any, connectorStore: any) {
+export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Badge'>, connectorStore: ConnectorOverlayStore) {
   const { h, Badge } = ui
   const { useState } = React
 
-  return function ConfigBayView(props: any) {
+  return function ConfigBayView(props: {
+    readonly t?: TranslatorFn
+    readonly state: ConnectorOverlayState
+    readonly snapshot?: HostSnapshotLike | null
+    readonly inline?: boolean
+  }) {
     // Unconditional top-level hook for Rules of Hooks invariance. The form
     // drafts live in connectorStore.advancedDraft, so a Hub tab switch that
     // unmounts this component (or closing the overlay) does not erase them.
     const [copiedBrief, setCopiedBrief] = useState(false)
 
-    const t = typeof props?.t === 'function' ? props.t : (k: string) => k
+    const t: TranslatorFn = typeof props?.t === 'function' ? (props.t as TranslatorFn) : (k: string) => k
     const trOr = (key: string, fallback: string) => {
       const val = t(key)
       return val && val !== key ? val : fallback
@@ -111,7 +119,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                 h('span', null, t('bayAiIsoDesc')),
               ),
               h('div', { className: 'dbt-ai-messages' },
-                state.aiMessages.map((msg: any) => h('div', { key: msg.id, className: `dbt-ai-msg is-${msg.role}` },
+                state.aiMessages.map((msg) => h('div', { key: msg.id, className: `dbt-ai-msg is-${msg.role}` },
                   h('span', { className: 'dbt-ai-msg-role' }, msg.role === 'assistant' ? t('bayPerspectiveAi') : t('bayUserRole')),
                   h('p', { style: { margin: '2px 0 0' } }, msg.id === 'ai-welcome' ? trOr('bayAiWelcome', msg.text) : msg.text),
                 )),
@@ -184,7 +192,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                         h('th', null, t('bayColDue')),
                         h('th', null, t('bayColOutstanding')),
                       )),
-                      h('tbody', null, state.lastDryRunRows.map((r: any, idx: number) => h('tr', { key: `${r.contractId}-${idx}` },
+                      h('tbody', null, state.lastDryRunRows.map((r, idx: number) => h('tr', { key: `${r.contractId}-${idx}` },
                         h('td', { className: 'dbt-tabular' }, r.contractId),
                         h('td', null, isEn && r.customer === '当前未检测到回款计划行'
                           ? 'No receivable schedule rows detected'
@@ -217,8 +225,8 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                   'data-testid': 'ai-concierge-input',
                   value: aiInput,
                   placeholder: t('bayAiPlaceholder'),
-                  onChange: (ev: any) => connectorStore.setAdvancedDraft({ aiInput: String(ev?.target?.value ?? '') }),
-                  onKeyDown: (ev: any) => { if (ev?.key === 'Enter') handleAiSend() },
+                  onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ aiInput: String(ev?.target?.value ?? '') }),
+                  onKeyDown: (ev: ClientEventLike) => { if (ev?.key === 'Enter') handleAiSend() },
                 }),
                 h('button', {
                   type: 'button',
@@ -240,7 +248,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                 state.undoStack.length === 0
                   ? h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } }, t('bayUndoEmpty'))
                   : h('div', { style: { display: 'grid', gap: 6, marginTop: 6 } },
-                    state.undoStack.map((u: any) => h('div', { key: u.id, className: 'dbt-undo-row' },
+                    state.undoStack.map((u) => h('div', { key: u.id, className: 'dbt-undo-row' },
                       h('span', null, `${formatUndoLabel(u)} · ${u.at}`),
                       h('button', {
                         type: 'button',
@@ -305,7 +313,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                 h('div', { className: 'dbt-bay-card' },
                   h('strong', null, t('bayTier1Heading')),
                   h('div', { className: 'dbt-it-list' },
-                    state.official.filter((c: any) => c.tier === 1).map((c: any) => {
+                    state.official.filter((c) => c.tier === 1).map((c) => {
                       const acct = state.accounts?.[c.packageName]
                       const canToggle = c.bundleStatus === 'installed' || c.bundleStatus === 'enabled'
                       const bundleText = c.bundleStatus === 'enabled'
@@ -333,7 +341,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                 h('div', { className: 'dbt-bay-card' },
                   h('strong', null, t('bayTier2Heading')),
                   h('div', { className: 'dbt-it-list' },
-                    state.official.filter((c: any) => c.tier === 2).map((c: any) => {
+                    state.official.filter((c) => c.tier === 2).map((c) => {
                       const acct = state.accounts?.[c.packageName]
                       const canToggle = c.bundleStatus === 'installed' || c.bundleStatus === 'enabled'
                       const bundleText = c.bundleStatus === 'enabled'
@@ -363,7 +371,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                   state.custom.length === 0
                     ? h('p', { className: 'dbt-detail-note', style: { margin: '6px 0 0' } }, t('bayCustomEmpty'))
                     : h('div', { className: 'dbt-it-list' },
-                      state.custom.map((srv: any) => {
+                      state.custom.map((srv) => {
                         const pr = state.probeStates?.[srv.serverName]
                         const isConfiguredEnabled = srv.enabled !== false
                         const isConnected = srv.phase === 'connected'
@@ -416,15 +424,15 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                 h('div', { className: 'dbt-bay-card' },
                   h('strong', null, t('bayCustomAddHeading')),
                   h('div', { className: 'dbt-custom-form' },
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-name', placeholder: 'serverName (e.g. erp_ro)', value: mcpName, onChange: (ev: any) => connectorStore.setAdvancedDraft({ mcpName: String(ev?.target?.value ?? '') }) }),
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-url', placeholder: 'https://erp.example.com/mcp', value: mcpUrl, onChange: (ev: any) => connectorStore.setAdvancedDraft({ mcpUrl: String(ev?.target?.value ?? '') }) }),
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-cred', placeholder: 'CRED_REF (no plaintext secret)', value: mcpCred, onChange: (ev: any) => connectorStore.setAdvancedDraft({ mcpCred: String(ev?.target?.value ?? '') }) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-name', placeholder: 'serverName (e.g. erp_ro)', value: mcpName, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpName: String(ev?.target?.value ?? '') }) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-url', placeholder: 'https://erp.example.com/mcp', value: mcpUrl, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpUrl: String(ev?.target?.value ?? '') }) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-cred', placeholder: 'CRED_REF (no plaintext secret)', value: mcpCred, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpCred: String(ev?.target?.value ?? '') }) }),
                     h('button', {
                       type: 'button',
                       className: 'dbt-btn dbt-btn-primary',
                       'data-testid': 'mcp-add-submit',
                       onClick: () => {
-                        void connectorStore.saveCustomMcpLive({ serverName: mcpName, url: mcpUrl, credentialRef: mcpCred }).then((res: any) => {
+                        void connectorStore.saveCustomMcpLive({ serverName: mcpName, url: mcpUrl, credentialRef: mcpCred }).then((res) => {
                           if (res?.ok) connectorStore.setAdvancedDraft({ mcpName: '', mcpUrl: '', mcpCred: '' })
                         })
                       },
@@ -453,7 +461,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                           h('th', null, t('bayColSource')),
                           h('th', null, t('bayColStatus')),
                         )),
-                        h('tbody', null, Object.values(state.mapping.fields).map((f: any) => h('tr', { key: f.canonicalField },
+                        h('tbody', null, Object.values(state.mapping.fields).map((f) => h('tr', { key: f.canonicalField },
                           h('td', null, f.canonicalLabel),
                           h('td', null, f.sourceColumn ?? '—'),
                           h('td', null, h(Badge, { tone: f.status === 'mapped' ? 'success' : 'warn' }, f.status === 'mapped' ? t('bayMapped') : t('bayUnmapped'))),
@@ -463,7 +471,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                     h('div', { className: 'dbt-bay-table-wrap', style: { marginTop: 10 } },
                       h('table', { className: 'dbt-bay-table' },
                         h('thead', null, h('tr', null, h('th', null, 'ID'), h('th', null, t('bayColCustomer')), h('th', null, t('bayColRaw')), h('th', null, t('bayColCents')))),
-                        h('tbody', null, dryRun.previewRows.map((r: any) => h('tr', { key: r.rowIndex },
+                        h('tbody', null, dryRun.previewRows.map((r) => h('tr', { key: r.rowIndex },
                           h('td', { className: 'dbt-tabular' }, r.id),
                           h('td', null, r.customer),
                           h('td', { className: 'dbt-tabular' }, String(r.rawAmount).replace(/\B(?=(\d{3})+(?!\d))/g, ',')),
@@ -501,7 +509,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                     h('div', { className: 'dbt-bay-card' },
                       h('strong', null, t('bayAliasHeading')),
                       h('div', { className: 'dbt-it-list' },
-                        state.aliases.map((a: any) => h('div', { key: a.alias, className: 'dbt-it-row' },
+                        state.aliases.map((a) => h('div', { key: a.alias, className: 'dbt-it-row' },
                           h('span', null, `${a.alias} → ${a.entityId}`),
                           a.confirmed
                             ? h(Badge, { tone: 'success' }, t('bayAliasConfirmed'))
@@ -514,7 +522,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                     h('div', { className: 'dbt-bay-card' },
                       h('strong', null, t('bayFirewallHeading')),
                       h('div', { className: 'dbt-it-list' },
-                        fw.toolRows.map((row: any) => h('div', { key: row.qualified, className: 'dbt-it-row' },
+                        fw.toolRows.map((row) => h('div', { key: row.qualified, className: 'dbt-it-row' },
                           h('span', { className: 'dbt-tabular', style: { fontSize: 12, minWidth: 0, overflowWrap: 'anywhere' } }, row.qualified),
                           h(Badge, { tone: row.allowed ? 'success' : 'danger' }, row.allowed ? t('bayToolAllowed') : t('bayToolBlocked')),
                         )),
@@ -527,7 +535,7 @@ export function createConfigBayView(React: any, ui: any, connectorStore: any) {
                           `${t('bayRedteamSummaryPrefix')} ${fw.redTeamCases.filter((rt: { readonly blocked?: boolean }) => rt.blocked).length}/${fw.redTeamCases.length} ${t('bayRedteamPassedSuffix')}`),
                       ),
                       h('div', { className: 'dbt-it-list', style: { marginTop: 10 } },
-                        fw.redTeamCases.map((rt: any) => h('div', { key: rt.id, className: 'dbt-it-row' },
+                        fw.redTeamCases.map((rt) => h('div', { key: rt.id, className: 'dbt-it-row' },
                           h('div', null,
                             h('strong', null, rt.title),
                             h('div', { className: 'dbt-detail-note' }, rt.detail),

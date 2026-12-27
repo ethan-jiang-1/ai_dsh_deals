@@ -1257,7 +1257,7 @@ test('quote launch opens SmartRouter when the existing session folded onto the o
   const { createSessionFusion, createSessionFusionStore } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
   const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
   const fusion = createSessionFusion(React, createUiPrimitives(React), createSessionFusionStore())
-  const badgeHtml = render(React.createElement(fusion.MatterReverseBadges, {
+  const badgeHtml = render(React.createElement(fusion.MatterReverseBadges as any, {
     t,
     anchorId: 'BJ-2026-1201',
     anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',

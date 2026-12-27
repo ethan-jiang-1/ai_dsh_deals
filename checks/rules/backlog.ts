@@ -730,6 +730,8 @@ function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: a
 }
 
 function verifyRecurrence(root: string, backlogDir: string, problem: (message: string) => void) {
+  const STRUCTURAL_GUARD_CUTOFF = '2026-12-28'
+  const STRUCTURAL_GUARD_PREFIXES = ['packages/', 'checks/', 'tests/', 'tools/', 'probes/']
   const taxonomy = loadMistakeClassTaxonomy(root)
   const byClass = new Map<string, Array<{
     readonly file: string
@@ -739,6 +741,7 @@ function verifyRecurrence(root: string, backlogDir: string, problem: (message: s
     readonly isArchived: boolean
     readonly leverageLayer: unknown
     readonly premiseFalsified: unknown
+    readonly structuralGuard: unknown
   }>>()
 
   for (const [shelfName, shelf] of Object.entries(SHELVES)) {
@@ -774,6 +777,7 @@ function verifyRecurrence(root: string, backlogDir: string, problem: (message: s
         isArchived,
         leverageLayer: evidence.value.leverageLayer,
         premiseFalsified: evidence.value.premiseFalsified,
+        structuralGuard: evidence.value.structuralGuard,
       }
       const list = byClass.get(mistakeClass) ?? []
       list.push(entry)
@@ -793,10 +797,32 @@ function verifyRecurrence(root: string, backlogDir: string, problem: (message: s
       const premise = typeof card.premiseFalsified === 'string'
         ? card.premiseFalsified.replace(/[^\p{L}\p{N}]+/gu, '')
         : ''
-      if (card.leverageLayer === 'L1' && premise.length >= 12) continue
-      problem(
-        `${card.file}: 二次熔断 mistakeClass=${mistakeClass} 已重复；第 2 次起禁止继续只落 L3 局部补丁，必须写明 premiseFalsified（≥12 个有效字符）并升维到 L1 重切`,
-      )
+      if (card.leverageLayer !== 'L1' || premise.length < 12) {
+        problem(
+          `${card.file}: 二次熔断 mistakeClass=${mistakeClass} 已重复；第 2 次起禁止继续只落 L3 局部补丁，必须写明 premiseFalsified（≥12 个有效字符）并升维到 L1 重切`,
+        )
+        continue
+      }
+      if (card.opened >= STRUCTURAL_GUARD_CUTOFF) {
+        const sg = typeof card.structuralGuard === 'string' ? card.structuralGuard.trim().replaceAll('\\', '/') : ''
+        const allowedPrefix = STRUCTURAL_GUARD_PREFIXES.some((prefix) => sg.startsWith(prefix))
+        const escapes = (base: string, target: string) => {
+          const rel = relative(base, target)
+          return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
+        }
+        const resolved = sg ? resolve(root, sg) : ''
+        const validPath = sg !== ''
+          && !isAbsolute(sg)
+          && allowedPrefix
+          && !escapes(root, resolved)
+          && existsSync(resolved)
+          && !escapes(realpathSync(root), realpathSync(resolved))
+        if (!validPath) {
+          problem(
+            `${card.file}: 二次熔断 mistakeClass=${mistakeClass}（opened ≥ ${STRUCTURAL_GUARD_CUTOFF}）必须提供有效的 structuralGuard（指向 packages/|checks/|tests/|tools/|probes/ 下真实存在的守卫文件）`,
+          )
+        }
+      }
     }
   }
 }

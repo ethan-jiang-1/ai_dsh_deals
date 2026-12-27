@@ -98,11 +98,11 @@ function cleanGeneratedLibDirs(): void {
   for (const sub of GENERATED_LIB_SUBDIRS) {
     const targetDir = resolve(libRoot, sub)
     if (targetDir !== join(libRoot, sub) || !targetDir.startsWith(`${libRoot}${sep}`)) {
-      throw new Error(`build-plugin: refusing to clean path outside lib/: ${targetDir}`)
+      throw new Error(`build-plugin: refusing to clean path outside lib/: ${sub}`)
     }
     if (!existsSync(targetDir)) continue
     if (lstatSync(targetDir).isSymbolicLink()) {
-      throw new Error(`build-plugin: refusing to clean symlinked subdirectory: ${targetDir}`)
+      throw new Error(`build-plugin: refusing to clean symlinked subdirectory: lib/${sub}`)
     }
     cleanStaleArtifactsInDir(targetDir)
   }
@@ -161,7 +161,7 @@ function assertInsideSrcDir(absPath: string, label: string): string {
   const realSrc = realpathSync(SRC_DIR)
   const realTarget = realpathSync(absPath)
   if (realTarget !== realSrc && !realTarget.startsWith(`${realSrc}${sep}`)) {
-    throw new Error(`Client bundle refuses source escaping src/: ${label} -> ${realTarget}`)
+    throw new Error(`Client bundle refuses source escaping src/: ${label}`)
   }
   return realTarget
 }
@@ -179,7 +179,7 @@ function resolveLocalModule(fromFile: string, specifier: string): string {
       return assertInsideSrcDir(candidate, specifier)
     }
   }
-  throw new Error(`Client bundle: cannot resolve relative import "${specifier}" from ${relative(REPO_ROOT, fromFile)}`)
+  throw new Error(`Client bundle: cannot resolve relative import (length ${specifier.length}) from ${relative(REPO_ROOT, fromFile)}`)
 }
 
 function moduleKey(absPath: string): string {

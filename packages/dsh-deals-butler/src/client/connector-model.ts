@@ -97,7 +97,7 @@ export type ConfigPerspective = 'ai' | 'it'
 export type ConfigTab = 'systems' | 'mapping' | 'conflicts' | 'firewall'
 export type OverlayView = 'none' | 'common-intake' | 'config-bay'
 
-export interface OfficialConnectorItem {
+interface OfficialConnectorBase {
   id: string
   packageName: string
   tier: 1 | 2
@@ -109,29 +109,34 @@ export interface OfficialConnectorItem {
   color: string
   glyph: string
   enGlyph: string
-  phase: ConnectorPhase
-  enabledForTurn: boolean
   cacheTag?: string
   kind: LedgerSourceKind
-  bundleStatus?: 'missing' | 'installed' | 'enabled'
 }
 
-export interface CustomMcpItem {
+export type OfficialConnectorItem = OfficialConnectorBase & (
+  | { phase: 'uninstalled'; enabledForTurn: false; bundleStatus?: 'missing' }
+  | { phase: 'connected'; enabledForTurn: boolean; bundleStatus?: 'installed' | 'enabled' }
+  | { phase: 'disconnected' | 'connecting' | 'expired' | 'failed'; enabledForTurn: false; bundleStatus?: 'missing' | 'installed' | 'enabled' }
+)
+
+interface CustomMcpBase {
   id: string
   serverName: string
   displayName: string
-  transport: 'streamable-http' | 'stdio'
-  url?: string
-  credentialRef?: string
-  command?: string
   inherited?: boolean
-  readonly enabled: boolean
-  phase: ConnectorPhase
-  enabledForTurn: boolean
-  /** DSH `state: 'failed'` reason; kept so the UI can show why a server did not start. */
-  error?: string
   tools: Array<{ name: string; description: string }>
 }
+
+type CustomMcpTransport =
+  | { transport: 'streamable-http'; url?: string; credentialRef?: string; command?: undefined }
+  | { transport: 'stdio'; command?: string; url?: undefined; credentialRef?: undefined }
+
+type CustomMcpLifecycle =
+  | { phase: 'connected'; readonly enabled: true; enabledForTurn: boolean; error?: undefined }
+  | { phase: 'failed'; readonly enabled: boolean; enabledForTurn: false; error?: string }
+  | { phase: 'uninstalled' | 'disconnected' | 'connecting' | 'expired'; readonly enabled: boolean; enabledForTurn: false; error?: string }
+
+export type CustomMcpItem = CustomMcpBase & CustomMcpTransport & CustomMcpLifecycle
 
 export interface ConnectorAccountSummary {
   readonly key: string
@@ -375,7 +380,7 @@ interface SnapshotWowChangeLike {
   readonly toStage?: unknown
 }
 
-interface HostSnapshotLike {
+export interface HostSnapshotLike {
   readonly ok?: boolean
   readonly asOf?: unknown
   readonly overview?: {
@@ -384,15 +389,18 @@ interface HostSnapshotLike {
       readonly baselineCapturedAt?: unknown
       readonly changes?: readonly SnapshotWowChangeLike[]
     }
+    readonly [key: string]: unknown
   }
-  readonly remoteCache?: { readonly conflicts?: readonly SnapshotRemoteConflictLike[] }
+  readonly remoteCache?: { readonly conflicts?: readonly SnapshotRemoteConflictLike[]; readonly [key: string]: unknown }
   readonly hybridSources?: {
     readonly configured?: unknown
     readonly hasMapping?: unknown
     readonly mappingUnit?: unknown
     readonly hasGuardPolicy?: unknown
     readonly allowlistedMcpCount?: unknown
+    readonly [key: string]: unknown
   }
+  readonly [key: string]: unknown
 }
 
 interface FusionSnapshotLike {
@@ -1354,8 +1362,10 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         sourceToggleOverrides.delete(id)
         state = {
           ...applyRpcError(null),
-          official: state.official.map((c) => (c.id === id
-            ? { ...c, phase: nextEnabled ? 'connected' : 'disconnected', enabledForTurn: nextEnabled, bundleStatus: nextEnabled ? 'enabled' : 'installed' }
+          official: state.official.map((c): OfficialConnectorItem => (c.id === id
+            ? (nextEnabled
+              ? { ...c, phase: 'connected', enabledForTurn: true, bundleStatus: 'enabled' }
+              : { ...c, phase: 'disconnected', enabledForTurn: false, bundleStatus: 'installed' })
             : c)),
         }
         emit()
@@ -1562,7 +1572,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
                 if (epochBefore === officialEpoch) {
                   state = {
                     ...state,
-                    official: state.official.map((item) => {
+                    official: state.official.map((item): OfficialConnectorItem => {
                       const info = byName.get(item.packageName)
                       const isPresent = Boolean(info && (info.installed === true || info.availability === 'installation'))
                       const bundleStatus = !isPresent
@@ -1572,13 +1582,14 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
                           : ('installed' as const)
                       if (bundleStatus === 'missing') {
                         sourceToggleOverrides.delete(item.id)
-                        return { ...item, bundleStatus, phase: 'disconnected' as const, enabledForTurn: false }
+                        return { ...item, bundleStatus, phase: 'disconnected', enabledForTurn: false }
                       }
-                      const phase: ConnectorPhase = bundleStatus === 'enabled' ? 'connected' : 'disconnected'
-                      // BUG-415: a host-disabled bundle cannot stay enabled via a stale per-turn override.
-                      const enabledForTurn = phase === 'connected'
-                        && (!sourceToggleOverrides.has(item.id) || sourceToggleOverrides.get(item.id) === true)
-                      return { ...item, bundleStatus, phase, enabledForTurn }
+                      if (bundleStatus === 'enabled') {
+                        // BUG-415: a host-disabled bundle cannot stay enabled via a stale per-turn override.
+                        const enabledForTurn = !sourceToggleOverrides.has(item.id) || sourceToggleOverrides.get(item.id) === true
+                        return { ...item, bundleStatus, phase: 'connected', enabledForTurn }
+                      }
+                      return { ...item, bundleStatus, phase: 'disconnected', enabledForTurn: false }
                     }),
                   }
                 }
@@ -1597,10 +1608,11 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           const mapRemoteServerRows = (rows: readonly RemoteServerRowLike[]): CustomMcpItem[] => {
             // BUG-415: rows are identified by id, not serverName — duplicate names must not share tools.
             const prevById = new Map(state.custom.map((item) => [item.id, item]))
-            return rows.map((srv) => {
+            return rows.map((srv): CustomMcpItem => {
               const raw = asUnknownRecord(srv?.raw) ?? {}
-              const transport = (srv?.transport ?? raw.transport) === 'stdio' ? 'stdio' : 'streamable-http'
+              const isStdio = (srv?.transport ?? raw.transport) === 'stdio'
               const url = typeof srv?.url === 'string' ? srv.url : (typeof raw.url === 'string' ? raw.url : undefined)
+              const command = typeof raw.command === 'string' ? raw.command : undefined
               const rawState = typeof srv?.state === 'string' ? srv.state.trim().toLowerCase() : ''
               // BUG-446 + DSH CustomServerView wire contract (`state: 'on' | 'off' | 'failed'`):
               // Preserve configured enabled state independently from runtime failure (`state: 'failed'` stays enabled),
@@ -1608,16 +1620,6 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
               const configuredEnabled = srv?.enabled === false
                 ? false
                 : !(rawState === 'off' || rawState === 'disabled')
-              const phase: ConnectorPhase = !configuredEnabled
-                ? 'disconnected'
-                : rawState === 'failed'
-                  ? 'failed'
-                  : READY_REMOTE_SERVER_STATES.has(rawState)
-                    ? 'connected'
-                    : rawState === 'connecting'
-                      ? 'connecting'
-                      : 'disconnected'
-              const isConnected = phase === 'connected'
               const serverName = String(srv?.name ?? srv?.id ?? 'mcp')
               const itemId = String(srv?.id ?? `custom-${serverName}`)
               const prev = prevById.get(itemId)
@@ -1625,21 +1627,31 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
               const errorText = typeof srv?.error === 'string' && srv.error.trim() !== ''
                 ? srv.error.trim()
                 : (typeof raw.error === 'string' && raw.error.trim() !== '' ? raw.error.trim() : undefined)
-              return {
+              const base: CustomMcpBase = {
                 id: itemId,
                 serverName,
                 displayName: serverName,
-                transport,
-                ...(url ? { url } : {}),
                 inherited: Boolean(srv?.inherited),
-                enabled: configuredEnabled,
-                phase,
-                // BUG-415: a disconnected/failed server cannot stay enabled via a stale override.
-                enabledForTurn: isConnected
-                  && (!sourceToggleOverrides.has(itemId) || sourceToggleOverrides.get(itemId) === true),
-                ...(errorText ? { error: errorText } : {}),
                 tools: prev?.tools ?? [],
               }
+              const transportPart: CustomMcpTransport = isStdio
+                ? { transport: 'stdio', ...(command ? { command } : {}) }
+                : { transport: 'streamable-http', ...(url ? { url } : {}) }
+              if (!configuredEnabled) {
+                return { ...base, ...transportPart, enabled: false, phase: 'disconnected', enabledForTurn: false, ...(errorText ? { error: errorText } : {}) }
+              }
+              if (rawState === 'failed') {
+                return { ...base, ...transportPart, enabled: true, phase: 'failed', enabledForTurn: false, ...(errorText ? { error: errorText } : {}) }
+              }
+              if (READY_REMOTE_SERVER_STATES.has(rawState)) {
+                // BUG-415: a disconnected/failed server cannot stay enabled via a stale override.
+                const enabledForTurn = !sourceToggleOverrides.has(itemId) || sourceToggleOverrides.get(itemId) === true
+                return { ...base, ...transportPart, enabled: true, phase: 'connected', enabledForTurn }
+              }
+              if (rawState === 'connecting') {
+                return { ...base, ...transportPart, enabled: true, phase: 'connecting', enabledForTurn: false, ...(errorText ? { error: errorText } : {}) }
+              }
+              return { ...base, ...transportPart, enabled: true, phase: 'disconnected', enabledForTurn: false, ...(errorText ? { error: errorText } : {}) }
             })
           }
 
@@ -2054,9 +2066,13 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       sourceToggleOverrides.delete(id)
       state = {
         ...state,
-        custom: state.custom.map((item) => (item.id === id
-          ? { ...item, enabled, phase: enabled ? 'connected' : 'disconnected', enabledForTurn: enabled }
-          : item)),
+        custom: state.custom.map((item): CustomMcpItem => {
+          if (item.id !== id) return item
+          if (enabled) {
+            return { ...item, enabled: true, phase: 'connected', enabledForTurn: true, error: undefined }
+          }
+          return { ...item, enabled: false, phase: 'disconnected', enabledForTurn: false }
+        }),
       }
       emit()
       return { ok: true }
@@ -2113,8 +2129,10 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
     seedDemoConnectedState() {
       state = {
         ...state,
-        official: state.official.map((c) => {
-          if (c.id === 'tencent-docs' || c.id === 'wecom') return { ...c, phase: 'connected', enabledForTurn: true }
+        official: state.official.map((c): OfficialConnectorItem => {
+          if (c.id === 'tencent-docs' || c.id === 'wecom') {
+            return { ...c, phase: 'connected', enabledForTurn: true, bundleStatus: c.bundleStatus === 'missing' ? 'installed' : c.bundleStatus }
+          }
           if (c.id === 'feishu') return { ...c, phase: 'expired', enabledForTurn: false, cacheTag: state.lastSyncedAt }
           return c
         }),
@@ -2251,10 +2269,10 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       sourceToggleOverrides.delete(id)
       state = {
         ...state,
-        official: state.official.map((c) => {
+        official: state.official.map((c): OfficialConnectorItem => {
           if (c.id !== id) return c
-          const nextPhase: ConnectorPhase = c.phase === 'connected' ? 'disconnected' : 'connected'
-          return { ...c, phase: nextPhase, enabledForTurn: nextPhase === 'connected' }
+          if (c.phase === 'connected') return { ...c, phase: 'disconnected', enabledForTurn: false }
+          return { ...c, phase: 'connected', enabledForTurn: true, bundleStatus: c.bundleStatus === 'missing' ? 'installed' : c.bundleStatus }
         }),
       }
       emit()
@@ -2267,8 +2285,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       sourceToggleOverrides.set(id, !cur.enabledForTurn)
       state = {
         ...state,
-        official: state.official.map((c) => (c.id === id ? { ...c, enabledForTurn: !c.enabledForTurn } : c)),
-        custom: state.custom.map((c) => (c.id === id ? { ...c, enabledForTurn: !c.enabledForTurn } : c)),
+        official: state.official.map((c): OfficialConnectorItem => (c.id === id && c.phase === 'connected' ? { ...c, enabledForTurn: !c.enabledForTurn } : c)),
+        custom: state.custom.map((c): CustomMcpItem => (c.id === id && c.phase === 'connected' ? { ...c, enabledForTurn: !c.enabledForTurn } : c)),
       }
       emit()
     },
@@ -2428,3 +2446,5 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
 
   return api
 }
+
+export type ConnectorOverlayStore = ReturnType<typeof createConnectorOverlayStore>

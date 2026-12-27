@@ -1,3 +1,4 @@
+import type { ClientChild, ClientElement, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import { formatWanFromCents } from '../engine/quote-core.ts'
 
 export const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 6.5v23" stroke="#1D4ED8" stroke-width="1.8"/><path d="M16.5 13h7.5M16.5 18h7.5M16.5 23h5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="9.7" r="1" fill="#0F766E"/></svg>'
@@ -291,24 +292,24 @@ export function coverageSegments(value: unknown) {
   }
 }
 
-export function createUiPrimitives(React: any) {
+export function createUiPrimitives(React: ReactLike) {
   const h = React.createElement
 
-  function Badge({ tone = 'neutral', children, ...rest }: { tone?: string; children?: unknown; [key: string]: unknown }) {
+  function Badge({ tone = 'neutral', children, ...rest }: { tone?: string; children?: ClientChild; [key: string]: unknown }) {
     return h('span', { className: 'dbt-tag', 'data-tone': tone, ...rest }, children)
   }
 
-  function ConfidenceBadge({ value, t }: { value: string; t: (key: string) => string }) {
+  function ConfidenceBadge({ value, t }: { value: string; t: TranslatorFn }) {
     const item = CONFIDENCE[value]
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
 
-  function HealthBadge({ value, t }: { value: string; t: (key: string) => string }) {
+  function HealthBadge({ value, t }: { value: string; t: TranslatorFn }) {
     const item = HEALTH[value]
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
 
-  function VerdictBadge({ value, t }: { value: string; t: (key: string) => string }) {
+  function VerdictBadge({ value, t }: { value: string; t: TranslatorFn }) {
     const item = VERDICT[value]
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
@@ -392,3 +393,5 @@ export function createUiPrimitives(React: any) {
 
   return { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon }
 }
+
+export type UiPrimitives = ReturnType<typeof createUiPrimitives>

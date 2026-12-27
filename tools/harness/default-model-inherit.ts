@@ -175,7 +175,7 @@ const DEFAULT_TARGET_PROFILE = 'business-butler'
 
 function assertSafeSegment(value: string, label: string): void {
   if (!value || value === '.' || value === '..' || value.includes('/') || value.includes('\\')) {
-    throw new Error(`Invalid ${label} segment for staged provider: ${JSON.stringify(value)}`)
+    throw new Error(`Invalid ${label} segment for staged provider (length ${value.length})`)
   }
 }
 
@@ -522,12 +522,27 @@ export function prepareInheritedModelOverlay({
   targetProfile = DEFAULT_TARGET_PROFILE,
   sourceDshHome,
   sourceProfile = 'web',
+  overrideProvider,
+  overrideModel,
 }: {
   targetHome: string
   targetProfile?: string
   sourceDshHome: string
   sourceProfile?: string
+  overrideProvider?: string
+  overrideModel?: string
 }): InheritedModelResult {
+  const hasOverrideProvider = overrideProvider !== undefined
+  const hasOverrideModel = overrideModel !== undefined
+  if (hasOverrideProvider !== hasOverrideModel) {
+    throw new Error('overrideProvider and overrideModel must be supplied together')
+  }
+  const cleanOverrideProvider = hasOverrideProvider ? overrideProvider.trim() : ''
+  const cleanOverrideModel = hasOverrideModel ? overrideModel.trim() : ''
+  if (hasOverrideProvider && (cleanOverrideProvider === '' || cleanOverrideModel === '')) {
+    throw new Error('overrideProvider and overrideModel must be non-empty strings')
+  }
+
   const emptySummary: InheritedModelSummary = { syncedRefCount: 0, syncedRecordCount: 0 }
   if (!existsSync(sourceDshHome)) {
     return { enabled: false, overlayPath: null, summary: emptySummary, warnings: [] }
@@ -557,13 +572,17 @@ export function prepareInheritedModelOverlay({
 
   const defaultEntry = entriesById.get('agent-default-model')
   const defaultCfg = isPlainObject(defaultEntry?.config) ? defaultEntry.config : undefined
-  const provider = typeof defaultCfg?.provider === 'string' && defaultCfg.provider.trim() !== ''
-    ? defaultCfg.provider.trim()
-    : undefined
-  const model = typeof defaultCfg?.model === 'string' && defaultCfg.model.trim() !== ''
-    ? defaultCfg.model.trim()
-    : undefined
-  const reasoningEffort = typeof defaultCfg?.reasoningEffort === 'string' && defaultCfg.reasoningEffort.trim() !== ''
+  const provider = hasOverrideProvider
+    ? cleanOverrideProvider
+    : (typeof defaultCfg?.provider === 'string' && defaultCfg.provider.trim() !== ''
+      ? defaultCfg.provider.trim()
+      : undefined)
+  const model = hasOverrideModel
+    ? cleanOverrideModel
+    : (typeof defaultCfg?.model === 'string' && defaultCfg.model.trim() !== ''
+      ? defaultCfg.model.trim()
+      : undefined)
+  const reasoningEffort = !hasOverrideProvider && typeof defaultCfg?.reasoningEffort === 'string' && defaultCfg.reasoningEffort.trim() !== ''
     ? defaultCfg.reasoningEffort.trim()
     : undefined
 
@@ -577,7 +596,16 @@ export function prepareInheritedModelOverlay({
   }
 
   const overlayEntries: PatchEntry[] = []
-  const defaultEntryForOverlay = entriesById.get('agent-default-model')
+  const defaultEntryForOverlay = hasOverrideProvider
+    ? {
+      id: 'agent-default-model',
+      ...(typeof defaultEntry?.name === 'string' ? { name: defaultEntry.name } : {}),
+      config: {
+        provider,
+        model,
+      },
+    }
+    : entriesById.get('agent-default-model')
   if (defaultEntryForOverlay) overlayEntries.push(defaultEntryForOverlay)
   if (provider === 'deepseek-official') {
     const entry = entriesById.get('llm-deepseek')

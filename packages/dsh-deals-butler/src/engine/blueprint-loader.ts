@@ -7,8 +7,8 @@
  * - Hard-rejects `.md`, `.js`, `.mjs`, `.cjs`, `.ts`, non-regular files, >5 MiB,
  *   and symlink escapes inside Layer 1 (Hard Constraint 9).
  */
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDealAnalyzeInput, type DealAnalyzeInput, type DealArchetypeId, type DealVerdict } from './deal-economics-core.ts'
@@ -52,7 +52,8 @@ import {
   type WorkflowOverrideEntry,
 } from './workflow-gate-core.ts'
 import { loadRules } from './rules.ts'
-import { isPathInside } from './safe-path.ts'
+import { confineRootDir, confineRootDirSync, isPathInside, realpathInside, realpathInsideSync } from './safe-path.ts'
+import { createNullProtoDict, redactErrorText } from './schema-boundary.ts'
 
 const OVERLAY_REL_DIR = join('定制叠加', 'archetypes')
 
@@ -66,6 +67,7 @@ export function hasSymlinkSegmentSync(rootDir: string, relPath: string): boolean
   let current = rootDir
   for (const part of parts) {
     current = join(current, part)
+    if (!isPathInside(rootDir, current)) return true
     try {
       if (lstatSync(current).isSymbolicLink()) return true
     } catch {
@@ -77,13 +79,13 @@ export function hasSymlinkSegmentSync(rootDir: string, relPath: string): boolean
 
 export function resolveSafeOverlayDirSync(dataDir: string): string | null {
   if (hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)) return null
-  const abs = join(dataDir, OVERLAY_REL_DIR)
   try {
-    const realRoot = realpathSync(dataDir)
+    const realRoot = confineRootDirSync(dataDir)
+    const abs = join(realRoot, OVERLAY_REL_DIR)
+    if (!isPathInside(realRoot, abs)) return null
     const lst = lstatSync(abs)
     if (lst.isSymbolicLink() || !lst.isDirectory()) return null
-    const realOverlay = realpathSync(abs)
-    return isPathInside(realRoot, realOverlay) ? realOverlay : null
+    return realpathInsideSync(realRoot, abs)
   } catch {
     return null
   }
@@ -127,6 +129,9 @@ const FORBIDDEN_DICT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const SAFE_WF_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
 
 function readSafeContainedFileSync(realRoot: string, targetPath: string, maxBytes: number): string | null {
+  if (!isPathInside(realRoot, targetPath)) {
+    throw new Error(`文件路径越界：${redactErrorText(targetPath)}`)
+  }
   let lst
   try {
     lst = lstatSync(targetPath)
@@ -136,15 +141,12 @@ function readSafeContainedFileSync(realRoot: string, targetPath: string, maxByte
     throw error
   }
   if (lst.isSymbolicLink() || !lst.isFile()) {
-    throw new Error(`文件必须是非符号链接的普通文件：${targetPath}`)
+    throw new Error(`文件必须是非符号链接的普通文件：${redactErrorText(targetPath)}`)
   }
-  const realFile = realpathSync(targetPath)
-  if (!isPathInside(realRoot, realFile)) {
-    throw new Error(`文件路径越界：${targetPath}`)
-  }
+  const realFile = realpathInsideSync(realRoot, targetPath)
   const info = statSync(realFile)
   if (!info.isFile() || info.size > maxBytes) {
-    throw new Error(`文件超过 ${maxBytes} 字节上限：${targetPath}`)
+    throw new Error(`文件超过 ${maxBytes} 字节上限：${redactErrorText(targetPath)}`)
   }
   return readFileSync(realFile, 'utf8')
 }
@@ -152,6 +154,10 @@ function readSafeContainedFileSync(realRoot: string, targetPath: string, maxByte
 function loadSharedRolesSync(realLayer0Dir: string, warnings: string[]): Map<string, string> {
   const out = new Map<string, string>()
   const rolesDir = join(realLayer0Dir, '_shared', 'roles')
+  if (!isPathInside(realLayer0Dir, rolesDir)) {
+    warnings.push('Layer 0 _shared/roles 越界，已跳过')
+    return out
+  }
   let dirStat
   try {
     dirStat = lstatSync(rolesDir)
@@ -162,8 +168,10 @@ function loadSharedRolesSync(realLayer0Dir: string, warnings: string[]): Map<str
     warnings.push('Layer 0 _shared/roles 不是普通目录，已跳过')
     return out
   }
-  const realRolesDir = realpathSync(rolesDir)
-  if (!isPathInside(realLayer0Dir, realRolesDir)) {
+  let realRolesDir: string
+  try {
+    realRolesDir = realpathInsideSync(realLayer0Dir, rolesDir)
+  } catch {
     warnings.push('Layer 0 _shared/roles 越界，已跳过')
     return out
   }
@@ -191,8 +199,9 @@ function asStringArray(raw: unknown): string[] {
   return raw.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((s) => s.trim())
 }
 
-function readJsonFileSync(absPath: string): unknown {
-  return JSON.parse(readFileSync(absPath, 'utf8'))
+function readJsonFileSync(realRoot: string, absPath: string): unknown {
+  const realFile = realpathInsideSync(realRoot, absPath)
+  return JSON.parse(readFileSync(realFile, 'utf8'))
 }
 
 function loadWorkflowDirSync(
@@ -201,6 +210,7 @@ function loadWorkflowDirSync(
   sharedRoles: ReadonlyMap<string, string>,
   warnings: string[],
 ): WorkflowSpec[] {
+  if (!isPathInside(realLayer0Dir, baseDir)) return []
   let entries: string[]
   try {
     entries = readdirSync(baseDir).sort()
@@ -211,17 +221,14 @@ function loadWorkflowDirSync(
   for (const name of entries) {
     const wfDir = join(baseDir, name)
     const wfJsonPath = join(wfDir, 'workflow.json')
+    if (!isPathInside(realLayer0Dir, wfDir) || !isPathInside(realLayer0Dir, wfJsonPath)) continue
     try {
       if (!statSync(wfDir).isDirectory() || !statSync(wfJsonPath).isFile()) continue
     } catch {
       continue
     }
     try {
-      const realWfDir = realpathSync(wfDir)
-      if (!isPathInside(realLayer0Dir, realWfDir)) {
-        warnings.push(`Layer 0 工作流目录越界 (${name})`)
-        continue
-      }
+      const realWfDir = realpathInsideSync(realLayer0Dir, wfDir)
       const wfJsonText = readSafeContainedFileSync(realWfDir, join(realWfDir, 'workflow.json'), MAX_OVERRIDE_BYTES)
       if (wfJsonText === null) continue
       const parsed: unknown = JSON.parse(wfJsonText)
@@ -318,10 +325,11 @@ function loadWorkflowDirSync(
         warnings.push(`Layer 0 workflow.json 缺少必填字段: ${wfJsonPath}`)
         continue
       }
-      const skillPath = join(wfDir, 'SKILL.md')
+      const skillPath = join(realWfDir, 'SKILL.md')
       let skillMarkdown: string | undefined
       try {
-        if (statSync(skillPath).isFile()) skillMarkdown = readFileSync(skillPath, 'utf8')
+        const text = readSafeContainedFileSync(realWfDir, skillPath, MAX_OVERRIDE_BYTES)
+        if (text !== null) skillMarkdown = text
       } catch {
         skillMarkdown = undefined
       }
@@ -356,10 +364,10 @@ function loadWorkflowDirSync(
 function loadLayer0Sync(dir: string): Layer0Cache {
   if (cachedLayer0 !== null && cachedLayer0.dir === dir) return cachedLayer0
   const warnings: string[] = []
-  const realLayer0Dir = realpathSync(dir)
+  const realLayer0Dir = confineRootDirSync(dir)
   const sharedRoles = loadSharedRolesSync(realLayer0Dir, warnings)
-  const registryRaw = readJsonFileSync(join(dir, 'registry.json'))
-  const stagesRaw = readJsonFileSync(join(dir, 'stages.json'))
+  const registryRaw = readJsonFileSync(realLayer0Dir, join(realLayer0Dir, 'registry.json'))
+  const stagesRaw = readJsonFileSync(realLayer0Dir, join(realLayer0Dir, 'stages.json'))
   if (!isPlainRecord(registryRaw) || !Array.isArray(registryRaw.entries)) {
     throw new Error(`archetypes/registry.json 格式非法`)
   }
@@ -380,7 +388,7 @@ function loadLayer0Sync(dir: string): Layer0Cache {
     })
   }
 
-  const workflows: WorkflowSpec[] = [...loadWorkflowDirSync(realLayer0Dir, join(dir, '_shared', 'workflows'), sharedRoles, warnings)]
+  const workflows: WorkflowSpec[] = [...loadWorkflowDirSync(realLayer0Dir, join(realLayer0Dir, '_shared', 'workflows'), sharedRoles, warnings)]
   const blueprints: DealArchetypeBlueprintRecord[] = []
 
   for (const entry of registryRaw.entries) {
@@ -388,21 +396,21 @@ function loadLayer0Sync(dir: string): Layer0Cache {
     const idRaw = typeof entry.id === 'string' ? entry.id : ''
     const slug = typeof entry.dir === 'string' ? entry.dir : ''
     if (!Object.hasOwn(ARCHETYPE_DIR_SLUGS, idRaw) || !slug) {
-      throw new Error(`registry.json 包含非法单型条目: ${idRaw}/${slug}`)
+      throw new Error(`registry.json 包含非法单型条目: ${redactErrorText(idRaw)}/${redactErrorText(slug)}`)
     }
     const id = idRaw as DealArchetypeId
-    const archDir = join(dir, slug)
-    const bpRaw = readJsonFileSync(join(archDir, 'blueprint.json'))
-    const econRaw = readJsonFileSync(join(archDir, 'economics.json'))
-    const expRaw = readJsonFileSync(join(archDir, 'experience.json'))
-    const wfRaw = readJsonFileSync(join(archDir, 'workflows.json'))
+    const archDir = join(realLayer0Dir, slug)
+    const bpRaw = readJsonFileSync(realLayer0Dir, join(archDir, 'blueprint.json'))
+    const econRaw = readJsonFileSync(realLayer0Dir, join(archDir, 'economics.json'))
+    const expRaw = readJsonFileSync(realLayer0Dir, join(archDir, 'experience.json'))
+    const wfRaw = readJsonFileSync(realLayer0Dir, join(archDir, 'workflows.json'))
     if (!isPlainRecord(bpRaw) || !isPlainRecord(econRaw) || !isPlainRecord(expRaw) || !isPlainRecord(wfRaw)) {
       throw new Error(`archetypes/${slug}/ 声明文件顶层必须是 JSON 对象`)
     }
 
-    const skillMarkdown = readFileSync(join(archDir, 'SKILL.md'), 'utf8')
+    const skillMarkdown = readSafeContainedFileSync(realLayer0Dir, join(archDir, 'SKILL.md'), MAX_OVERRIDE_BYTES) ?? ''
     const primaryMetric = isPlainRecord(bpRaw.primaryMetric) ? bpRaw.primaryMetric : {}
-    const thresholdsObj: Record<string, number> = {}
+    const thresholdsObj = createNullProtoDict<number>()
     if (isPlainRecord(econRaw.thresholds)) {
       for (const [k, v] of Object.entries(econRaw.thresholds)) {
         if (typeof v === 'number' && Number.isSafeInteger(v)) thresholdsObj[k] = v
@@ -465,9 +473,10 @@ function loadLayer0Sync(dir: string): Layer0Cache {
 
     const examples: ExampleDealSpec[] = []
     const examplesDir = join(archDir, 'examples')
+    if (isPathInside(realLayer0Dir, examplesDir)) {
     try {
       for (const fileName of readdirSync(examplesDir).filter((n) => n.endsWith('.json')).sort()) {
-        const exRaw = readJsonFileSync(join(examplesDir, fileName))
+        const exRaw = readJsonFileSync(realLayer0Dir, join(examplesDir, fileName))
         if (!isPlainRecord(exRaw) || !isDealAnalyzeInput(exRaw.sampleDeal)) continue
         const deal = exRaw.sampleDeal
         examples.push({
@@ -481,6 +490,7 @@ function loadLayer0Sync(dir: string): Layer0Cache {
       }
     } catch {
       // Examples dir checked separately by verify.ts
+    }
     }
 
     blueprints.push({
@@ -601,7 +611,17 @@ function cloneBlueprint(bp: DealArchetypeBlueprintRecord): {
  */
 export function computeArchetypeOverlayStamp(dataDir: string): string {
   const parts: string[] = []
+  let realRoot: string | null = null
+  try {
+    realRoot = confineRootDirSync(dataDir)
+  } catch {
+    realRoot = null
+  }
   const pushStat = (label: string, absPath: string) => {
+    if (realRoot === null || !isPathInside(realRoot, absPath)) {
+      parts.push(`${label}:none`)
+      return
+    }
     try {
       const lst = lstatSync(absPath)
       if (lst.isSymbolicLink()) {
@@ -613,13 +633,13 @@ export function computeArchetypeOverlayStamp(dataDir: string): string {
       parts.push(`${label}:none`)
     }
   }
-  pushStat('rules', join(dataDir, '规则.json'))
+  pushStat('rules', realRoot !== null ? join(realRoot, '规则.json') : join(dataDir, '规则.json'))
   if (hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)) {
     parts.push('overlay:symlink')
     return parts.join('|')
   }
   const overlayRoot = resolveSafeOverlayDirSync(dataDir)
-  if (overlayRoot === null) {
+  if (overlayRoot === null || realRoot === null || !isPathInside(realRoot, overlayRoot)) {
     parts.push('overlay:none')
     return parts.join('|')
   }
@@ -628,6 +648,7 @@ export function computeArchetypeOverlayStamp(dataDir: string): string {
     for (const slug of slugs) {
       if (!SLUG_TO_ARCHETYPE_ID.has(slug)) continue
       const dir = join(overlayRoot, slug)
+      if (!isPathInside(realRoot, dir)) continue
       try {
         const dStat = lstatSync(dir)
         if (dStat.isSymbolicLink() || !dStat.isDirectory()) continue
@@ -777,7 +798,7 @@ export async function loadArchetypeBlueprints(
   }
 
   // Layer 1: strict data-only <dataDir>/定制叠加/archetypes/<slug>/*.override.json
-  const overlayDir = join(dataDir, OVERLAY_REL_DIR)
+  let overlayDir = join(dataDir, OVERLAY_REL_DIR)
   let realRoot: string | null = null
   let hasOverlayDir = false
   if (!options.skipLayer1) {
@@ -785,30 +806,34 @@ export async function loadArchetypeBlueprints(
     warnings.push(`硬约束 9：定制叠加/archetypes 路径含符号链接，已拒绝加载`)
   } else {
     try {
-      realRoot = await realpath(dataDir)
-      const lst = await lstat(overlayDir)
-      if (lst.isSymbolicLink()) {
-        warnings.push(`定制叠加/archetypes 为符号链接，已按硬约束 9 拒绝加载`)
-      } else if (!lst.isDirectory()) {
-        warnings.push(`定制叠加/archetypes 不是目录，已跳过`)
+      realRoot = await confineRootDir(dataDir)
+      overlayDir = join(realRoot, OVERLAY_REL_DIR)
+      if (!isPathInside(realRoot, overlayDir)) {
+        warnings.push(`定制叠加/archetypes 真实路径越出数据目录，已拒绝加载`)
       } else {
-        const realOverlay = await realpath(overlayDir)
-        if (!isPathInside(realRoot, realOverlay)) {
-          warnings.push(`定制叠加/archetypes 真实路径越出数据目录，已拒绝加载`)
+        const lst = await lstat(overlayDir)
+        if (lst.isSymbolicLink()) {
+          warnings.push(`定制叠加/archetypes 为符号链接，已按硬约束 9 拒绝加载`)
+        } else if (!lst.isDirectory()) {
+          warnings.push(`定制叠加/archetypes 不是目录，已跳过`)
         } else {
+          await realpathInside(realRoot, overlayDir)
           hasOverlayDir = true
         }
       }
     } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
       const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
-      if (code !== 'ENOENT') {
-        warnings.push(`无法读取 定制叠加/archetypes：${error instanceof Error ? error.message : String(error)}`)
+      if (msg.includes('允许目录之外')) {
+        warnings.push(`定制叠加/archetypes 真实路径越出数据目录，已拒绝加载`)
+      } else if (code !== 'ENOENT') {
+        warnings.push(`无法读取 定制叠加/archetypes：${msg}`)
       }
     }
   }
   }
 
-  if (hasOverlayDir && realRoot !== null) {
+  if (hasOverlayDir && realRoot !== null && isPathInside(realRoot, overlayDir)) {
     let slugs: string[] = []
     try {
       slugs = (await readdir(overlayDir)).sort()
@@ -818,6 +843,10 @@ export async function loadArchetypeBlueprints(
     for (const slug of slugs) {
       const archId = SLUG_TO_ARCHETYPE_ID.get(slug)
       const slugDir = join(overlayDir, slug)
+      if (!isPathInside(realRoot, slugDir)) {
+        warnings.push(`定制叠加/archetypes/${slug} 真实路径越出数据目录，已拒绝`)
+        continue
+      }
       let slugStat
       try {
         slugStat = await lstat(slugDir)
@@ -836,25 +865,31 @@ export async function loadArchetypeBlueprints(
         warnings.push(`定制叠加/archetypes/${slug} 不是已知单型目录，已忽略`)
         continue
       }
-      const realSlugDir = await realpath(slugDir)
-      if (!isPathInside(realRoot, realSlugDir)) {
+      let realSlugDir: string
+      try {
+        realSlugDir = await realpathInside(realRoot, slugDir)
+      } catch {
         warnings.push(`定制叠加/archetypes/${slug} 真实路径越出数据目录，已拒绝`)
         continue
       }
       const state = mutable.get(archId)
       if (!state) continue
       const limits = ARCHETYPE_THRESHOLD_LIMITS[archId]
-      const files = (await readdir(slugDir)).sort()
+      const files = (await readdir(realSlugDir)).sort()
 
       for (const fileName of files) {
         const relLabel = `定制叠加/archetypes/${slug}/${fileName}`
-        const filePath = join(slugDir, fileName)
+        const filePath = join(realSlugDir, fileName)
         const pushSlugWarning = (msg: string) => {
           warnings.push(msg)
           state.overlayWarningCount += 1
         }
         if (!ALLOWED_OVERRIDE_FILES.has(fileName)) {
           pushSlugWarning(`硬约束 9：${relLabel} 不在 *.override.json 纯数据白名单内，已拒绝加载`)
+          continue
+        }
+        if (!isPathInside(realRoot, filePath)) {
+          pushSlugWarning(`硬约束 9：${relLabel} 指向数据目录之外（符号链接越界），已拒绝加载`)
           continue
         }
         let fileLst
@@ -868,8 +903,10 @@ export async function loadArchetypeBlueprints(
           pushSlugWarning(`硬约束 9：${relLabel} 是符号链接，已拒绝加载`)
           continue
         }
-        const realFile = await realpath(filePath)
-        if (!isPathInside(realRoot, realFile)) {
+        let realFile: string
+        try {
+          realFile = await realpathInside(realRoot, filePath)
+        } catch {
           pushSlugWarning(`硬约束 9：${relLabel} 指向数据目录之外（符号链接越界），已拒绝加载`)
           continue
         }
@@ -1262,14 +1299,22 @@ async function readSlugHistorySummary(dataDir: string, slug: string): Promise<{
   readonly lastSavedAt: string | null
 }> {
   let hasOverrides = false
+  let realRoot: string | null = null
+  try {
+    realRoot = await confineRootDir(dataDir)
+  } catch {
+    return { hasOverrides: false, canUndo: false, historyCount: 0, lastSavedAt: null }
+  }
   if (
     !hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)
     && !hasSymlinkSegmentSync(dataDir, join(OVERLAY_REL_DIR, slug))
   ) {
-    const slugDir = join(dataDir, OVERLAY_REL_DIR, slug)
+    const slugDir = join(realRoot, OVERLAY_REL_DIR, slug)
     for (const fileName of ALLOWED_OVERRIDE_FILES) {
+      const targetFile = join(slugDir, fileName)
+      if (!isPathInside(realRoot, targetFile)) continue
       try {
-        const lst = await lstat(join(slugDir, fileName))
+        const lst = await lstat(targetFile)
         if (!lst.isSymbolicLink() && lst.isFile()) {
           hasOverrides = true
           break
@@ -1284,20 +1329,22 @@ async function readSlugHistorySummary(dataDir: string, slug: string): Promise<{
   const histRel = join('定制叠加', '.history', slug)
   if (!hasSymlinkSegmentSync(dataDir, histRel)) {
     try {
-      const realRoot = await realpath(dataDir)
-      const histDir = join(dataDir, histRel)
-      const hLst = await lstat(histDir)
-      if (!hLst.isSymbolicLink() && hLst.isDirectory() && isPathInside(realRoot, await realpath(histDir))) {
-        const snaps = (await readdir(histDir)).filter((f) => /^[0-9]{13}-[a-f0-9]{6}\.json$/.test(f)).sort()
-        historyCount = snaps.length
-        if (snaps.length > 0) {
-          const snapAbs = join(histDir, snaps[snaps.length - 1])
-          const sLst = await lstat(snapAbs)
-          if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= 64 * 1024 * 1024) {
-            const snapReal = await realpath(snapAbs)
-            if (isPathInside(realRoot, snapReal)) {
-              const parsed = JSON.parse(await readFile(snapReal, 'utf8')) as { savedAt?: unknown }
-              if (typeof parsed?.savedAt === 'string') lastSavedAt = parsed.savedAt
+      const histDir = join(realRoot, histRel)
+      if (isPathInside(realRoot, histDir)) {
+        const hLst = await lstat(histDir)
+        if (!hLst.isSymbolicLink() && hLst.isDirectory()) {
+          const realHistDir = await realpathInside(realRoot, histDir)
+          const snaps = (await readdir(realHistDir)).filter((f) => /^[0-9]{13}-[a-f0-9]{6}\.json$/.test(f)).sort()
+          historyCount = snaps.length
+          if (snaps.length > 0) {
+            const snapAbs = join(realHistDir, snaps[snaps.length - 1])
+            if (isPathInside(realRoot, snapAbs)) {
+              const sLst = await lstat(snapAbs)
+              if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= 64 * 1024 * 1024) {
+                const snapReal = await realpathInside(realRoot, snapAbs)
+                const parsed = JSON.parse(await readFile(snapReal, 'utf8')) as { savedAt?: unknown }
+                if (typeof parsed?.savedAt === 'string') lastSavedAt = parsed.savedAt
+              }
             }
           }
         }
@@ -1371,18 +1418,18 @@ export async function buildArchetypeProjection(
   }
 
   const projectedWorkflows: WorkflowProjectionItem[] = loaded.workflows.map(({ skillMarkdown: _s, workflowMarkdown: _w, roleMarkdownById, v2, ...rest }) => {
-    const roleSummaryByStepId: Record<string, ArchetypeRoleSummarySpec> = {}
+    const roleSummaryMap = new Map<string, ArchetypeRoleSummarySpec>()
     if (v2 && roleMarkdownById) {
       for (const step of v2.steps) {
         if (step.kind !== 'llm-subagent') continue
         const md = roleMarkdownById[step.stepId] ?? roleMarkdownById[step.roleId]
         const summary = summarizeRoleMarkdown(md)
-        if (summary) roleSummaryByStepId[step.stepId] = summary
+        if (summary) roleSummaryMap.set(step.stepId, summary)
       }
     }
     return {
       ...rest,
-      ...(Object.keys(roleSummaryByStepId).length > 0 ? { roleSummaryByStepId } : {}),
+      ...(roleSummaryMap.size > 0 ? { roleSummaryByStepId: Object.fromEntries(roleSummaryMap) } : {}),
     }
   })
 

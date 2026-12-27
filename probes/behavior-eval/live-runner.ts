@@ -241,6 +241,9 @@ async function main(): Promise<number> {
       targetHome: home,
       targetProfile: PROFILE,
       sourceDshHome: join(homedir(), '.dsh'),
+      ...(options.provider && options.model
+        ? { overrideProvider: options.provider, overrideModel: options.model }
+        : {}),
     })
     for (const warning of inherited.warnings) {
       console.error(`behavior-eval-live-runner warning: ${redactForReport(warning)}`)

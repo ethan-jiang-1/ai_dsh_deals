@@ -1,3 +1,5 @@
+import type { ClientEventLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
 import {
   SANDBOX_INPUT_BOUNDS,
   evaluateQuoteSandbox,
@@ -57,8 +59,56 @@ function formatHundredthsDraft(raw: unknown): string {
   return neg ? `-${body}` : body
 }
 
-function draftFromQuote(quote: any) {
-  const inputs = quote?.inputs ?? {}
+interface QuoteDraft {
+  quoteWan: string
+  personDays: string
+  warrantyYears: string
+  fundingDays: string
+  advancePct: string
+}
+
+interface QuoteRecordLike extends UnknownRecord {
+  readonly quoteId?: string
+  readonly project?: string
+  readonly projectType?: string
+  readonly floorMarginBps?: number
+  readonly targetMarginBps?: number
+  readonly inputs?: UnknownRecord
+  readonly quoteRules?: UnknownRecord
+  readonly blueprintOverlay?: Parameters<typeof evaluateQuoteSandbox>[4]
+  readonly historyDeviation?: {
+    readonly available?: boolean
+    readonly projectType?: string
+    readonly sampleSize?: number
+    readonly thresholdBps?: number
+    readonly baseline?: {
+      readonly personDaysHundredths?: number
+      readonly dayRateCents?: number
+      readonly durationDays?: number
+    }
+  }
+}
+
+export interface SandboxProps {
+  t: TranslatorFn
+  quote?: QuoteRecordLike | null
+  quotes?: readonly QuoteRecordLike[]
+  effectiveRules?: object | null
+  onSelectQuote?: (quoteId: string) => void
+  onLaunchAsk?: (quote: QuoteRecordLike | null | undefined, evalResult: unknown) => void
+  initialDraft?: QuoteDraft
+  prefillParams?: UnknownRecord | null
+  onPrefillConsumed?: () => void
+  onSandboxStateChange?: (state: unknown) => void
+  onInsertDraft?: (text: string) => void
+  sessionAction?: ((ctx: { readonly dirty: boolean; readonly evalResult: unknown; readonly draft: QuoteDraft }) => unknown) | null
+  portfolioCashContext?: UnknownRecord | null
+  estimatedMode?: boolean
+  enableBattleCard?: boolean
+}
+
+function draftFromQuote(quote: QuoteRecordLike | null | undefined): QuoteDraft {
+  const inputs = (quote?.inputs ?? {}) as Record<string, unknown>
   return {
     quoteWan: formatWanDraft(inputs.quoteAmountCents),
     personDays: formatHundredthsDraft(inputs.personDaysHundredths),
@@ -68,11 +118,13 @@ function draftFromQuote(quote: any) {
   }
 }
 
-function rulesFromProps(quote: any, effectiveRules: any): QuoteRules {
-  const rq = quote?.quoteRules ?? effectiveRules?.quote ?? DEFAULT_RULES.quote
+function rulesFromProps(quote: QuoteRecordLike | null | undefined, effectiveRules: object | null | undefined): QuoteRules {
+  const effRec = effectiveRules as UnknownRecord | null | undefined
+  const effQuote = effRec?.quote && typeof effRec.quote === 'object' ? effRec.quote as UnknownRecord : null
+  const rq = (quote?.quoteRules ?? effQuote ?? DEFAULT_RULES.quote) as Record<string, unknown>
   return {
-    floorMarginBps: typeof quote?.floorMarginBps === 'number' ? quote.floorMarginBps : rq.floorMarginBps,
-    targetMarginBps: typeof quote?.targetMarginBps === 'number' ? quote.targetMarginBps : rq.targetMarginBps,
+    floorMarginBps: typeof quote?.floorMarginBps === 'number' ? quote.floorMarginBps : Number(rq.floorMarginBps ?? DEFAULT_RULES.quote.floorMarginBps),
+    targetMarginBps: typeof quote?.targetMarginBps === 'number' ? quote.targetMarginBps : Number(rq.targetMarginBps ?? DEFAULT_RULES.quote.targetMarginBps),
     maxStandardWarrantyYears: typeof rq.maxStandardWarrantyYears === 'number' ? rq.maxStandardWarrantyYears : DEFAULT_RULES.quote.maxStandardWarrantyYears,
     minAdvanceRatioBps: typeof rq.minAdvanceRatioBps === 'number' ? rq.minAdvanceRatioBps : DEFAULT_RULES.quote.minAdvanceRatioBps,
     fundingDaysAlert: typeof rq.fundingDaysAlert === 'number' ? rq.fundingDaysAlert : DEFAULT_RULES.quote.fundingDaysAlert,
@@ -83,7 +135,8 @@ function rulesFromProps(quote: any, effectiveRules: any): QuoteRules {
   }
 }
 
-function historyBaselineFromQuote(quote: any, effectiveRules: any): HistoryBaseline | null {
+function historyBaselineFromQuote(quote: QuoteRecordLike | null | undefined, effectiveRules: object | null | undefined): HistoryBaseline | null {
+  const effRec = effectiveRules as UnknownRecord | null | undefined
   const dev = quote?.historyDeviation
   if (!dev?.available || !dev?.baseline) return null
   const pd = dev.baseline.personDaysHundredths
@@ -96,15 +149,17 @@ function historyBaselineFromQuote(quote: any, effectiveRules: any): HistoryBasel
   ) {
     return null
   }
+  const effQuote = effRec?.quote && typeof effRec.quote === 'object' ? effRec.quote as UnknownRecord : null
+  const effThresh = typeof effQuote?.historyDeviationThresholdBps === 'number' ? effQuote.historyDeviationThresholdBps : undefined
   return {
     projectType: String(dev.projectType ?? quote?.projectType ?? ''),
-    sampleSize: Number.isInteger(dev.sampleSize) ? dev.sampleSize : 0,
+    sampleSize: Number.isInteger(dev.sampleSize) ? (dev.sampleSize ?? 0) : 0,
     personDaysHundredths: pd,
     dayRateCents,
     durationDays,
     thresholdBps: Number.isSafeInteger(dev.thresholdBps)
-      ? dev.thresholdBps
-      : (effectiveRules?.quote?.historyDeviationThresholdBps ?? DEFAULT_RULES.quote.historyDeviationThresholdBps),
+      ? (dev.thresholdBps ?? DEFAULT_RULES.quote.historyDeviationThresholdBps)
+      : (effThresh ?? DEFAULT_RULES.quote.historyDeviationThresholdBps),
   }
 }
 
@@ -115,13 +170,24 @@ function tagStyleForPercent(pct: number, staggerBottom = false) {
   return { left: `${clamped}%`, transform: 'translateX(-50%)', top: staggerBottom ? '20px' : '0' }
 }
 
-export function createSandboxComponents(React: any, ui: any) {
+export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
   const { h, Badge, VerdictBadge } = ui
   const { useEffect, useState } = React
-  const useMemo = React.useMemo ?? ((fn: any) => fn())
-  const useRef = React.useRef ?? ((init: any) => ({ current: init }))
+  const useMemo: <T>(factory: () => T, deps: readonly unknown[]) => T = React.useMemo
+    ? (<T,>(factory: () => T, deps: readonly unknown[]) => React.useMemo!(factory, deps))
+    : (<T,>(factory: () => T) => factory())
+  const useRef: <T>(initial: T) => { current: T } = React.useRef
+    ? (<T,>(initial: T) => React.useRef!(initial))
+    : (<T,>(initial: T) => ({ current: initial }))
 
-  function MarginRuler({ t, baseMarginBps, simMarginBps, stressMarginBps = null, floorMarginBps, targetMarginBps }: any) {
+  function MarginRuler({ t, baseMarginBps, simMarginBps, stressMarginBps = null, floorMarginBps, targetMarginBps }: {
+    t: TranslatorFn
+    baseMarginBps: number | null
+    simMarginBps: number | null
+    stressMarginBps?: number | null
+    floorMarginBps: number
+    targetMarginBps: number
+  }) {
     const layout = rulerLayout({ baseMarginBps, simMarginBps, floorMarginBps, targetMarginBps })
     const stressLayout = rulerLayout({ baseMarginBps: stressMarginBps, simMarginBps: null, floorMarginBps, targetMarginBps }).base
     const segNeg = layout.zeroPercent
@@ -205,13 +271,13 @@ export function createSandboxComponents(React: any, ui: any) {
     portfolioCashContext,
     estimatedMode = false,
     enableBattleCard = false,
-  }: any) {
+  }: SandboxProps) {
     const quoteInputKey = JSON.stringify(quote?.inputs ?? null)
     const baseDraft = useMemo(() => draftFromQuote(quote), [quote?.quoteId, quoteInputKey])
-    const [draft, setDraft] = useState(() => initialDraft ?? baseDraft)
+    const [draft, setDraft] = useState<QuoteDraft>(() => initialDraft ?? baseDraft)
     const [showBattleCard, setShowBattleCard] = useState(false)
     const [battleCopied, setBattleCopied] = useState(false)
-    const lastGoodRef = useRef(null as any)
+    const lastGoodRef = useRef<ReturnType<typeof evaluateQuoteSandbox> | null>(null)
     const lastQuoteIdRef = useRef(quote?.quoteId)
     const lastQuoteInputRef = useRef(quoteInputKey)
 
@@ -236,7 +302,7 @@ export function createSandboxComponents(React: any, ui: any) {
         }
       }
       if (Object.keys(patch).length > 0) {
-        setDraft((prev: Record<string, string>) => ({ ...prev, ...patch }))
+        setDraft((prev) => ({ ...prev, ...patch }))
       }
       if (typeof onPrefillConsumed === 'function') onPrefillConsumed()
     }, [prefillParams, quote?.quoteId])
@@ -310,20 +376,18 @@ export function createSandboxComponents(React: any, ui: any) {
 
     if (!quote || !baseInput || !evalResult) return null
 
-    const errMap = new Map(validation.errors.map((e: any) => [e.field, e.message]))
+    const errMap = new Map(validation.errors.map((e) => [e.field, e.message]))
     const isDirty = !validation.ok
     const unsolvable = evalResult.sim.floor.priceCents === null || evalResult.sim.target.priceCents === null
-    const setField = (key: string, value: string) => setDraft((prev: any) => ({ ...prev, [key]: value }))
+    const setField = (key: keyof QuoteDraft, value: string) => setDraft((prev) => ({ ...prev, [key]: value }))
     const baseMarginNum = evalResult.base.costs.grossMarginBps === null ? null : Number(evalResult.base.costs.grossMarginBps)
     const simMarginNum = evalResult.sim.costs.grossMarginBps === null ? null : Number(evalResult.sim.costs.grossMarginBps)
     const stressMarginNum = evalResult.historyStress?.triggered && evalResult.historyStress.stressMarginBps !== null
       ? Number(evalResult.historyStress.stressMarginBps)
       : null
-    const hasPortfolioPressure = Boolean(
-      portfolioCashContext
-      && ((typeof portfolioCashContext.overdueCents === 'number' && portfolioCashContext.overdueCents > 0)
-        || (typeof portfolioCashContext.unscheduledCents === 'number' && portfolioCashContext.unscheduledCents > 0)),
-    )
+    const cashCtx = portfolioCashContext && typeof portfolioCashContext === 'object' ? portfolioCashContext : null
+    const overdueCash = typeof cashCtx?.overdueCents === 'number' && cashCtx.overdueCents > 0 ? cashCtx.overdueCents : null
+    const unscheduledCash = typeof cashCtx?.unscheduledCents === 'number' && cashCtx.unscheduledCents > 0 ? cashCtx.unscheduledCents : null
     const quoteList = Array.isArray(quotes) ? quotes : []
     const buildBattleCardText = (): string => {
       const simIn = evalResult.sim.input
@@ -353,18 +417,17 @@ export function createSandboxComponents(React: any, ui: any) {
         ' ',
         t('v8.roughNote'),
       ) : null,
-      hasPortfolioPressure ? h('div', { className: 'dbt-v8-cash-pressure', role: 'note', 'data-testid': 'v8-portfolio-cash-note' },
+      overdueCash !== null || unscheduledCash !== null ? h('div', { className: 'dbt-v8-cash-pressure', role: 'note', 'data-testid': 'v8-portfolio-cash-note' },
         h('strong', null, t('v8.portfolioCashTitle')),
         ' ',
-        typeof portfolioCashContext.overdueCents === 'number' && portfolioCashContext.overdueCents > 0
-          ? `${t('v8.portfolioOverduePrefix')} ${formatCentsBig(portfolioCashContext.overdueCents, true)}`
+        overdueCash !== null
+          ? `${t('v8.portfolioOverduePrefix')} ${formatCentsBig(overdueCash, true)}`
           : null,
-        typeof portfolioCashContext.overdueCents === 'number' && portfolioCashContext.overdueCents > 0
-          && typeof portfolioCashContext.unscheduledCents === 'number' && portfolioCashContext.unscheduledCents > 0
+        overdueCash !== null && unscheduledCash !== null
           ? ' · '
           : null,
-        typeof portfolioCashContext.unscheduledCents === 'number' && portfolioCashContext.unscheduledCents > 0
-          ? `${t('v8.portfolioUnscheduledPrefix')} ${formatCentsBig(portfolioCashContext.unscheduledCents, true)}`
+        unscheduledCash !== null
+          ? `${t('v8.portfolioUnscheduledPrefix')} ${formatCentsBig(unscheduledCash, true)}`
           : null,
       ) : null,
       h('div', { className: 'dbt-sandbox-head' },
@@ -380,8 +443,8 @@ export function createSandboxComponents(React: any, ui: any) {
                 className: 'dbt-input',
                 style: { width: 'auto', padding: '3px 6px', fontSize: 'var(--dbt-fs-11)' },
                 value: quote.quoteId,
-                onChange: (e: any) => onSelectQuote(e.target.value),
-              }, quoteList.map((q: any) => h('option', { key: q.quoteId, value: q.quoteId }, `${q.quoteId} · ${q.project}`))),
+                onChange: (e: ClientEventLike) => onSelectQuote?.(String(e.target?.value ?? '')),
+              }, quoteList.map((q) => h('option', { key: q.quoteId, value: q.quoteId }, `${q.quoteId} · ${q.project}`))),
             )
             : null,
           h('button', {
@@ -429,7 +492,7 @@ export function createSandboxComponents(React: any, ui: any) {
       ) : null,
 
       scenarioPresets.length > 0 ? h('div', { className: 'dbt-scenario-row', 'data-testid': 'sandbox-scenario-pills' },
-        scenarioPresets.map((preset: any) => {
+        scenarioPresets.map((preset) => {
           const scenarioLabel = preset.id === 'base'
             ? t('sandboxScenarioBase')
             : preset.id === 'floor'
@@ -447,7 +510,7 @@ export function createSandboxComponents(React: any, ui: any) {
               if (preset.unsolvable || preset.quoteAmountCents === null) return
               const wholeWan = preset.quoteAmountCents / 1_000_000n
               const fracWan = (preset.quoteAmountCents % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
-              setDraft((prev: any) => ({
+              setDraft((prev) => ({
                 ...prev,
                 quoteWan: fracWan === '' ? wholeWan.toString() : `${wholeWan.toString()}.${fracWan}`,
                 warrantyYears: String(preset.warrantyYears),
@@ -473,7 +536,7 @@ export function createSandboxComponents(React: any, ui: any) {
             'data-sandbox-field': 'quoteWan',
             'aria-invalid': errMap.has('quoteWan') ? 'true' : undefined,
             value: draft.quoteWan,
-            onChange: (e: any) => setField('quoteWan', e.target.value),
+            onChange: (e: ClientEventLike) => setField('quoteWan', String(e.target?.value ?? '')),
           }),
           h('div', { className: 'dbt-chip-row' },
             (() => {
@@ -504,7 +567,7 @@ export function createSandboxComponents(React: any, ui: any) {
             'data-sandbox-field': 'personDays',
             'aria-invalid': errMap.has('personDays') ? 'true' : undefined,
             value: draft.personDays,
-            onChange: (e: any) => setField('personDays', e.target.value),
+            onChange: (e: ClientEventLike) => setField('personDays', String(e.target?.value ?? '')),
           }),
           h('div', { className: 'dbt-chip-row' },
             (() => {
@@ -534,7 +597,7 @@ export function createSandboxComponents(React: any, ui: any) {
             'data-sandbox-field': 'warrantyYears',
             'aria-invalid': errMap.has('warrantyYears') ? 'true' : undefined,
             value: draft.warrantyYears,
-            onChange: (e: any) => setField('warrantyYears', e.target.value),
+            onChange: (e: ClientEventLike) => setField('warrantyYears', String(e.target?.value ?? '')),
           }),
           h('div', { className: 'dbt-chip-row' },
             ['1', '2', '3', '5'].map((preset) => h('button', {
@@ -556,7 +619,7 @@ export function createSandboxComponents(React: any, ui: any) {
             'data-sandbox-field': 'fundingDays',
             'aria-invalid': errMap.has('fundingDays') ? 'true' : undefined,
             value: draft.fundingDays,
-            onChange: (e: any) => setField('fundingDays', e.target.value),
+            onChange: (e: ClientEventLike) => setField('fundingDays', String(e.target?.value ?? '')),
           }),
           h('div', { className: 'dbt-chip-row' },
             ['60', '120', '180'].map((preset) => h('button', {
@@ -582,7 +645,7 @@ export function createSandboxComponents(React: any, ui: any) {
             'data-sandbox-field': 'advancePct',
             'aria-invalid': errMap.has('advancePct') ? 'true' : undefined,
             value: draft.advancePct,
-            onChange: (e: any) => setField('advancePct', e.target.value),
+            onChange: (e: ClientEventLike) => setField('advancePct', String(e.target?.value ?? '')),
           }),
           errMap.has('advancePct') ? h('span', { className: 'dbt-field-err' }, errMap.get('advancePct')) : null,
         ),
@@ -591,7 +654,7 @@ export function createSandboxComponents(React: any, ui: any) {
       isDirty ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', 'data-testid': 'sandbox-dirty-banner' },
         h('strong', null, t('sandboxDirtyBanner')),
         ' ',
-        validation.errors.map((err: any) => err.message).join('；'),
+        validation.errors.map((err) => err.message).join('；'),
       ) : null,
 
       unsolvable ? h('div', { className: 'dbt-sandbox-banner unsolvable', role: 'status', 'data-testid': 'unsolvable-notice' },
@@ -643,10 +706,10 @@ export function createSandboxComponents(React: any, ui: any) {
         (() => {
           const bars = computeCostBreakdownBars(evalResult.sim)
           if (bars.length === 0) return null
-          const hasLoss = bars.some((seg: any) => seg.tone === 'loss')
+          const hasLoss = bars.some((seg) => seg.tone === 'loss')
           return h('div', { className: 'dbt-cost-bars', 'data-testid': 'sandbox-cost-bars' },
             h('div', { className: `dbt-cost-track${hasLoss ? ' is-loss' : ''}` },
-              bars.filter((seg: any) => seg.cents > 0n && seg.tone !== 'loss').map((seg: any) => h('span', {
+              bars.filter((seg) => seg.cents > 0n && seg.tone !== 'loss').map((seg) => h('span', {
                 key: seg.key,
                 className: `dbt-cost-seg is-${seg.tone}`,
                 style: { width: `${Math.max(2, seg.pctTenths / 10)}%` },
@@ -654,7 +717,7 @@ export function createSandboxComponents(React: any, ui: any) {
               })),
             ),
             h('div', { className: 'dbt-cost-legend' },
-              bars.map((seg: any) => h('span', { key: seg.key, className: `dbt-cost-item is-${seg.tone}` },
+              bars.map((seg) => h('span', { key: seg.key, className: `dbt-cost-item is-${seg.tone}` },
                 h('i', { className: 'dbt-cost-dot', 'aria-hidden': true }),
                 `${t(seg.labelKey)} `,
                 h('strong', { className: 'dbt-tabular' }, `${seg.tone === 'loss' || seg.tone === 'credit' ? '-' : ''}${(seg.pctTenths / 10).toFixed(1)}%`),
@@ -665,7 +728,7 @@ export function createSandboxComponents(React: any, ui: any) {
         evalResult.sim.mustNegotiate.length > 0 && typeof onInsertDraft === 'function' ? h('div', { className: 'dbt-must-list', 'data-testid': 'sandbox-must-negotiate' },
           h('div', { className: 'dbt-detail-title' }, t('mustNegotiate')),
           h('ul', null,
-            evalResult.sim.mustNegotiate.map((item: any) => h('li', { key: item.key },
+            evalResult.sim.mustNegotiate.map((item) => h('li', { key: item.key },
               h('strong', null, `${item.label}：`),
               item.demand,
             )),

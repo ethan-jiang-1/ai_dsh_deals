@@ -13,7 +13,13 @@ import type { DealArchetypeId } from './deal-economics-core.ts'
 import { createEvidenceChecker, documentEvidence, tableEvidence } from './evidence.ts'
 import { loadL1Sources } from './l1.ts'
 import { parseHistoryRecord } from './quote.ts'
-import { MISSING_EXPECTED_CLOSE_ERROR, dedupeById, parseContractRecords, parseOpportunityRecord, parseReceivableRecord } from './records.ts'
+import {
+  MISSING_EXPECTED_CLOSE_ERROR,
+  dedupeById,
+  parseOpportunityRecord,
+  summarizeContractRecords,
+  summarizeReceivableRecords,
+} from './records.ts'
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
 const MIN_SAFE_BIG = -MAX_SAFE_BIG
@@ -401,70 +407,6 @@ function quoteEvidences(quote: SnapshotQuoteLike): DealBoardEvidenceItem[] {
   ]
 }
 
-type ReceivableValidationResult =
-  | {
-    readonly ok: true
-    readonly contractId: string
-    readonly dueDate: string
-    readonly dueBig: bigint
-    readonly recBig: bigint
-    readonly outBig: bigint
-    readonly dueCents: number
-    readonly receivedCents: number
-    readonly outstandingCents: number
-    readonly warnings: readonly DealBoardUnknown[]
-  }
-  | {
-    readonly ok: false
-    readonly warning: DealBoardUnknown
-  }
-
-function validateReceivableRow(row: TableRowLike): ReceivableValidationResult {
-  const parsed = parseReceivableRecord(row)
-  if (!parsed.ok) {
-    const cidLabel = parsed.contractId || '(空合同ID)'
-    const suffix = parsed.reason === 'negative-amount'
-      ? `（${parsed.detail}），未计入回款合计与未排期余额`
-      : '，已跳过'
-    const reason = parsed.reason === 'negative-amount'
-      ? `合同 ${cidLabel} 存在负金额${suffix}`
-      : `合同 ${cidLabel} ${parsed.detail}${suffix}`
-    const needed = parsed.reason === 'negative-amount' ? '核对回款计划或冲红记录' : '核对回款计划'
-    return { ok: false, warning: unknown(`回款排期第 ${row.rowNumber} 行`, reason, needed) }
-  }
-  const cidLabel = parsed.contractId || '(空合同ID)'
-  const dueCents = toSafeNumber(parsed.dueBig)
-  const receivedCents = toSafeNumber(parsed.recBig)
-  const outstandingCents = toSafeNumber(parsed.outBig)
-  if (dueCents === null || receivedCents === null || outstandingCents === null) {
-    return {
-      ok: false,
-      warning: unknown(`回款排期第 ${row.rowNumber} 行`, `合同 ${cidLabel} 金额超出安全整数范围，已跳过`, '核对回款金额'),
-    }
-  }
-  const warnings: DealBoardUnknown[] = []
-  if (parsed.overpaidBig > 0n) {
-    const overpaidText = formatCentsBigYuan(parsed.overpaidBig)
-    warnings.push(unknown(
-      `回款排期第 ${row.rowNumber} 行`,
-      `合同 ${cidLabel} 在 ${parsed.dueDate} 发生超付（已回款大于应回款，超付差额 ${overpaidText}），待收已钳零为 0，请核对是否录错或需冲红退回`,
-      '核对回款计划与到账流水',
-    ))
-  }
-  return {
-    ok: true,
-    contractId: parsed.contractId,
-    dueDate: parsed.dueDate,
-    dueBig: parsed.dueBig,
-    recBig: parsed.recBig,
-    outBig: parsed.outBig,
-    dueCents,
-    receivedCents,
-    outstandingCents,
-    warnings,
-  }
-}
-
 function disambiguateDealIds(entries: readonly DealEntry[]): DealBoardItem[] {
   const rawCounts = new Map<string, number>()
   const entityRawCounts = new Map<string, number>()
@@ -702,96 +644,116 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
     contractsByCustomerName.set(key, list)
   }
   if (contractsTable.status === 'read') {
-    const contracts = parseContractRecords(contractsTable.rows)
-    for (const duplicate of contracts.duplicates) {
-      const { id, first, duplicate: row } = duplicate
+    const summary = summarizeContractRecords(contractsTable.rows, { quarter: quarterInfo })
+    for (const duplicate of summary.duplicates) {
       unknowns.push(unknown(
-        `合同 ${id}（第 ${row.record.rowNumber} 行）`,
-        `合同表存在重复合同ID ${id}（第 ${row.record.rowNumber} 行与第 ${first.record.rowNumber} 行重复，已保留第 ${first.record.rowNumber} 行，跳过第 ${row.record.rowNumber} 行）`,
+        `合同 ${duplicate.id}（第 ${duplicate.duplicateRow} 行）`,
+        `合同表存在重复合同ID ${duplicate.id}（第 ${duplicate.duplicateRow} 行与第 ${duplicate.firstRow} 行重复，已保留第 ${duplicate.firstRow} 行，跳过第 ${duplicate.duplicateRow} 行）`,
         '核对重复合同ID',
       ))
     }
-    for (const contract of contracts.unique) {
-      const { record: row, id, signedDate, signedMs, amount: parsedAmount } = contract
-      if (id === '') {
-        unknowns.push(unknown(`合同表第 ${row.rowNumber} 行`, '合同行缺少合同ID，未纳入全盘合同', '补齐合同ID'))
-        continue
+    for (const miss of summary.missingIdRows) {
+      unknowns.push(unknown(`合同表第 ${miss.rowNumber} 行`, '合同行缺少合同ID，未纳入全盘合同', '补齐合同ID'))
+    }
+    for (const inv of summary.invalidRows) {
+      unknowns.push(unknown(`合同 ${inv.id}`, '签约日或合同金额无法解析，未纳入全盘合同', '核对合同表'))
+    }
+    for (const c of summary.uniqueInvalidAmountWithDate) {
+      contractIdsSeen.add(c.id)
+      const parsedContract: ParsedContract = {
+        id: c.id,
+        oppId: c.oppId,
+        customer: c.customer,
+        name: c.name,
+        signedDate: c.signedDate,
+        signedMs: c.signedMs,
+        amountCents: null,
+        amountBig: null,
+        record: c.record,
       }
-      if (signedMs === null || !parsedAmount.ok || parsedAmount.value === undefined) {
-        unknowns.push(unknown(`合同 ${id}`, '签约日或合同金额无法解析，未纳入全盘合同', '核对合同表'))
-        if (signedMs !== null && !parsedAmount.ok) {
-          contractIdsSeen.add(id)
-          const name = String(row.fields.name || row.fields.customer || id).trim()
-          const customer = String(row.fields.customer || '').trim()
-          const oppId = String(row.fields.oppId ?? '').trim()
-          const parsedContract: ParsedContract = { id, oppId, customer, name, signedDate, signedMs, amountCents: null, amountBig: null, record: row }
-          parsedContracts.push(parsedContract)
-          pushContractMatch(parsedContract)
-          if (name !== '') contractNames.add(name)
-          if (oppId !== '') contractOppIds.add(oppId)
-        }
-        continue
-      }
-      contractIdsSeen.add(id)
-      const name = String(row.fields.name || row.fields.customer || id).trim()
-      const customer = String(row.fields.customer || '').trim()
-      const oppId = String(row.fields.oppId ?? '').trim()
-      const amountBig = typeof parsedAmount.value === 'bigint'
-        ? parsedAmount.value
-        : BigInt(parsedAmount.value)
-      const amountCents = toSafeNumber(amountBig)
-      if (amountCents === null) {
-        unknowns.push(unknown(`合同 ${id}`, '合同金额超出安全整数范围，合计不可用', '核对合同金额'))
-      }
-      const parsedContract: ParsedContract = { id, oppId, customer, name, signedDate, signedMs, amountCents, amountBig, record: row }
       parsedContracts.push(parsedContract)
       pushContractMatch(parsedContract)
-      if (name !== '') contractNames.add(name)
-      if (oppId !== '') contractOppIds.add(oppId)
+      if (c.name !== '') contractNames.add(c.name)
+      if (c.oppId !== '') contractOppIds.add(c.oppId)
+    }
+    for (const c of summary.uniqueValid) {
+      contractIdsSeen.add(c.id)
+      if (c.overflow) {
+        unknowns.push(unknown(`合同 ${c.id}`, '合同金额超出安全整数范围，合计不可用', '核对合同金额'))
+      }
+      const parsedContract: ParsedContract = {
+        id: c.id,
+        oppId: c.oppId,
+        customer: c.customer,
+        name: c.name,
+        signedDate: c.signedDate,
+        signedMs: c.signedMs,
+        amountCents: c.amountCents,
+        amountBig: c.amountBig,
+        record: c.record,
+      }
+      parsedContracts.push(parsedContract)
+      pushContractMatch(parsedContract)
+      if (c.name !== '') contractNames.add(c.name)
+      if (c.oppId !== '') contractOppIds.add(c.oppId)
     }
   }
 
-  // Parse all valid receivables (across ALL quarters) via unified validator
+  // Parse all valid receivables (across ALL quarters) via single-owner records.ts summary
   const paymentsByContract = new Map<string, { milestone: DealBoardPaymentMilestone; dueBig: bigint; recBig: bigint; outBig: bigint; rowNumber: number; ev: DealBoardEvidenceItem }[]>()
+  let hasUnmatchedReceivable = false
   if (receivablesTable.status === 'read') {
-    for (const row of receivablesTable.rows) {
-      const validated = validateReceivableRow(row)
-      if (!validated.ok) {
-        unknowns.push(validated.warning)
-        continue
-      }
-      for (const warning of validated.warnings) unknowns.push(warning)
-      const isOverdue = validated.dueDate < asOf && validated.outBig > 0n
-      const rawOverdue = isOverdue ? daysBetween(validated.dueDate, asOf) : 0
-      const overdueDays = typeof rawOverdue === 'number' && rawOverdue > 0 ? rawOverdue : 0
-      const ev = tableEvidence(receivablesTable, row, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] }) as DealBoardEvidenceItem
-      const list = paymentsByContract.get(validated.contractId) ?? []
+    const recSummary = summarizeReceivableRecords(receivablesTable.rows, {
+      asOf,
+      quarter: quarterInfo,
+      knownContractIds: contractIdsSeen,
+    })
+    for (const rej of recSummary.rejected) {
+      const cidLabel = rej.contractId || '(空合同ID)'
+      const suffix = rej.reason === 'negative-amount'
+        ? `（${rej.detail}），未计入回款合计与未排期余额`
+        : '，已跳过'
+      const reason = rej.reason === 'negative-amount'
+        ? `合同 ${cidLabel} 存在负金额${suffix}`
+        : `合同 ${cidLabel} ${rej.detail}${suffix}`
+      const needed = rej.reason === 'negative-amount'
+        ? '核对回款计划或冲红记录'
+        : rej.reason === 'overflow'
+          ? '核对回款金额'
+          : '核对回款计划'
+      unknowns.push(unknown(`回款排期第 ${rej.rowNumber} 行`, reason, needed))
+    }
+    for (const op of recSummary.overpaid) {
+      const cidLabel = op.contractId || '(空合同ID)'
+      const overpaidText = formatCentsBigYuan(op.overpaidBig)
+      unknowns.push(unknown(
+        `回款排期第 ${op.rowNumber} 行`,
+        `合同 ${cidLabel} 在 ${op.dueDate} 发生超付（已回款大于应回款，超付差额 ${overpaidText}），待收已钳零为 0，请核对是否录错或需冲红退回`,
+        '核对回款计划与到账流水',
+      ))
+    }
+    for (const row of recSummary.valid) {
+      const overdueDays = typeof row.overdueDays === 'number' && row.overdueDays > 0 ? row.overdueDays : 0
+      const ev = tableEvidence(receivablesTable, row.record, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] }) as DealBoardEvidenceItem
+      const list = paymentsByContract.get(row.contractId) ?? []
       list.push({
         milestone: {
-          contractId: validated.contractId,
-          dueDate: validated.dueDate,
-          dueCents: validated.dueCents,
-          receivedCents: validated.receivedCents,
-          outstandingCents: validated.outstandingCents,
+          contractId: row.contractId,
+          dueDate: row.dueDate,
+          dueCents: row.dueCents,
+          receivedCents: row.receivedCents,
+          outstandingCents: row.outstandingCents,
           overdueDays,
         },
-        dueBig: validated.dueBig,
-        recBig: validated.recBig,
-        outBig: validated.outBig,
+        dueBig: row.dueBig,
+        recBig: row.recBig,
+        outBig: row.outBig,
         rowNumber: row.rowNumber,
         ev,
       })
-      paymentsByContract.set(validated.contractId, list)
+      paymentsByContract.set(row.contractId, list)
     }
-  }
-
-  // 口径 B：空合同ID 或未匹配已签合同的可解析回款行，不得把丢掉的金额呈现为确定合计
-  let hasUnmatchedReceivable = false
-  for (const cid of paymentsByContract.keys()) {
-    if (cid === '' || !contractIdsSeen.has(cid)) {
-      hasUnmatchedReceivable = true
-      break
-    }
+    hasUnmatchedReceivable = recSummary.unmatchedContractIds.length > 0
   }
 
   // Parse all opportunities once for classification & collision detection

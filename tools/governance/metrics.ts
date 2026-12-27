@@ -100,7 +100,7 @@ async function main(argv: any) {
       input = arg.slice('--input='.length)
       continue
     }
-    throw new Error(`未知参数：${arg}\n${usage()}`)
+    throw new Error(`未知参数（长度 ${String(arg ?? '').length}）\n${usage()}`)
   }
   if (!isNonEmptyString(input)) throw new Error(usage())
   const file = resolve(input)

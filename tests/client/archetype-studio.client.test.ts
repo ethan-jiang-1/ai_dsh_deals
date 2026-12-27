@@ -528,8 +528,8 @@ test('BUG-367: applyArchetypesUpdate reads the latest store snapshot instead of 
   assert.ok(el)
   fusion.setSnapshotData({ ...fusion.getSnapshot().snapshot, asOf: '2026-12-24', ledgerSignature: 'sig-new' })
   el.props.onArchetypesUpdated(['archetypes'], 'sig-saved')
-  assert.equal(fusion.getSnapshot().snapshot.asOf, '2026-12-24', 'refresh asOf must not roll back')
-  assert.equal(fusion.getSnapshot().snapshot.ledgerSignature, 'sig-saved')
+  assert.equal(fusion.getSnapshot().snapshot?.asOf, '2026-12-24', 'refresh asOf must not roll back')
+  assert.equal(fusion.getSnapshot().snapshot?.ledgerSignature, 'sig-saved')
 })
 
 test('BUG-360: phase:start uses DSH block.time as startedAt and lights a running step', () => {
@@ -539,9 +539,9 @@ test('BUG-360: phase:start uses DSH block.time as startedAt and lights a running
   const mod = createToolviewModule(hookReact as never, ui, () => null, undefined, fusion, () => null, undefined)
   const fakeCtx = {
     get: () => undefined,
-    effect: (fn: () => unknown) => fn(),
+    effect: (fn: () => unknown) => { fn() },
     slots: {
-      inject: (_name: string, fn: () => unknown) => fn(),
+      inject: (_name: string, fn: () => unknown) => { fn() },
       register: (opts: { key?: string }, comp: unknown) => { if (opts.key === 'deals_audit_workflow') AuditView = comp; return () => {} },
     },
   }
@@ -562,9 +562,9 @@ test('BUG-382: useSessions selector returns a stable empty catalog reference (no
   const mod = createToolviewModule(hookReact as never, ui, () => null, undefined, undefined, () => null, undefined)
   const fakeCtx = {
     get: () => undefined,
-    effect: (fn: () => unknown) => fn(),
+    effect: (fn: () => unknown) => { fn() },
     slots: {
-      inject: (_name: string, fn: () => unknown) => fn(),
+      inject: (_name: string, fn: () => unknown) => { fn() },
       register: (opts: { key?: string }, comp: unknown) => { if (opts.key === 'deals_audit_workflow') AuditView = comp; return () => {} },
     },
   }

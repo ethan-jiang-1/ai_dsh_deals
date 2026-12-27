@@ -29,31 +29,83 @@ function parseArgsRawWorkflowId(raw: unknown): string {
 // BUG-382: stable reference returned when a session has no subagentCatalog (useSyncExternalStore selector must not loop).
 const EMPTY_SUBAGENT_CATALOG: readonly SubagentCatalogEntryLike[] = Object.freeze([])
 
+import type { ClientComponent, ClientHostContextLike, ClientRef, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
+import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
+import type { DealCanvasEvidenceChip } from './deal-canvas-view.ts'
+
+interface ToolviewFusionStoreLike {
+  getSnapshot(): { readonly snapshot?: ClientSnapshotLike | null; readonly shellMode?: string }
+  subscribe?(listener: () => void): () => void
+  setSelectedAnchorId?(id: string): void
+}
+
+interface ToolviewBlockLike {
+  readonly content?: readonly unknown[]
+  readonly meta?: UnknownRecord
+  readonly isError?: boolean
+  readonly argsRaw?: string
+  readonly startedAt?: number
+  readonly time?: number
+}
+
+interface ToolviewSnapshotLike extends UnknownRecord {
+  readonly dataDir?: string
+  readonly workspaceBinding?: { readonly dataDir?: string }
+  readonly archetypes?: { readonly workflows?: readonly { readonly id: string; readonly v2Summary?: { readonly steps?: readonly unknown[] } }[] }
+}
+
+interface ToolviewPropsLike {
+  readonly t?: TranslatorFn
+  readonly phase?: string
+  readonly block?: ToolviewBlockLike
+  readonly toolName?: string
+  readonly useTabInfo?: () => UnknownRecord
+  readonly tabInfo?: UnknownRecord
+  readonly params?: UnknownRecord
+  readonly useSessions?: <R>(selector: (s: UnknownRecord) => R) => R
+  readonly sessionId?: string
+  readonly ctx?: ClientHostContextLike | null
+  readonly inspect?: () => void
+}
+
+interface SidebarRightLike {
+  openContent?: (kind: string, params: UnknownRecord, opts?: UnknownRecord) => void
+  openResource?: (address: string, opts?: UnknownRecord) => void
+}
+
 export function createToolviewModule(
-  React: any,
-  ui: any,
-  OriginalContent: any,
-  ctxRef?: any,
-  fusionStore?: any,
-  DealCanvasPanel?: any,
+  React: ReactLike,
+  ui: Pick<UiPrimitives, 'h' | 'Badge' | 'ConfidenceBadge' | 'Icon'>,
+  OriginalContent: ClientComponent<{ t: TranslatorFn; result: UnknownRecord | null | undefined }>,
+  ctxRef?: ClientRef<ClientHostContextLike | null>,
+  fusionStore?: ToolviewFusionStoreLike,
+  DealCanvasPanel?: ClientComponent<{
+    t: TranslatorFn
+    meta: DealCanvasMeta
+    density?: 'full' | 'toolview' | 'sidebar'
+    onOpenEvidence?: (ev: DealCanvasEvidenceChip) => void
+    onSendToChat?: (prompt: string) => void
+    onInspect?: () => void
+  }>,
   connectorStore?: ConnectorStoreNavLike,
 ) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
   const { useEffect, useState } = React
   const useCallback = React.useCallback
 
-  function fallbackText(block: any): string {
+  function fallbackText(block: ToolviewBlockLike | null | undefined): string {
     const content = Array.isArray(block?.content) ? block.content : []
     const text = content
-      .filter((part: any) => part && part.type === 'text' && typeof part.text === 'string')
-      .map((part: any) => part.text)
+      .filter((part): part is UnknownRecord & { text: string } => Boolean(part) && typeof part === 'object' && (part as UnknownRecord).type === 'text' && typeof (part as UnknownRecord).text === 'string')
+      .map((part) => part.text)
       .join('\n')
     return text || ''
   }
 
-  function createDealsToolView(ctx: any, defaultTitleKey: string) {
-    return function DealsToolView(props: any) {
-      const t = props?.t ?? ((k: string) => k)
+  function createDealsToolView(ctx: ClientHostContextLike | null | undefined, defaultTitleKey: string) {
+    return function DealsToolView(props: ToolviewPropsLike) {
+      const t: TranslatorFn = props?.t ?? ((k: string) => k)
       const phase = props?.phase ?? 'result'
       const block = props?.block
       if (phase === 'preparing' || phase === 'start') {
@@ -67,6 +119,7 @@ export function createToolviewModule(
       const isError = block?.isError === true
       const validMeta = !isError
         && meta !== null
+        && meta !== undefined
         && typeof meta === 'object'
         && meta.schemaVersion === 1
         && Array.isArray(meta.rows)
@@ -81,13 +134,14 @@ export function createToolviewModule(
         )
       }
 
-      const chips = Array.isArray(meta.evidenceChips) ? meta.evidenceChips : []
+      const chips = (Array.isArray(meta.evidenceChips) ? meta.evidenceChips : []) as readonly UnknownRecord[]
       const compatible = meta.evidenceRouteCompatible === true
-      const sidebarRight = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+      const sidebarRight = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightLike | undefined
 
-      const openEvidenceChip = (chip: any) => {
+      const openEvidenceChip = (chip: UnknownRecord) => {
         if (!compatible || typeof sidebarRight?.openContent !== 'function') return
         const snap = fusionStore?.getSnapshot?.()?.snapshot
+        const binding = snap?.workspaceBinding && typeof snap.workspaceBinding === 'object' ? snap.workspaceBinding as UnknownRecord : null
         sidebarRight.openContent(
           EVIDENCE_TAB_KIND,
           {
@@ -97,30 +151,31 @@ export function createToolviewModule(
             file: chip.file,
             locator: chip.locator,
             excerpt: chip.excerpt,
-            workspaceDir: snap?.dataDir ?? snap?.workspaceBinding?.dataDir,
+            workspaceDir: snap?.dataDir ?? binding?.dataDir,
           },
           { key: chip.evidenceId },
         )
       }
 
-      const compareRows = Array.isArray(meta.compareRows) ? meta.compareRows.slice(0, 4) : []
+      const compareRows = (Array.isArray(meta.compareRows) ? meta.compareRows.slice(0, 4) : []) as readonly UnknownRecord[]
+      const metaRows = meta.rows as readonly UnknownRecord[]
       return h('div', { className: 'dbt-tv-card', 'data-toolview': props?.toolName ?? meta.kind },
         h('div', { className: 'dbt-tv-head' },
           h('strong', null, t(defaultTitleKey)),
-          meta.confidence ? h(ConfidenceBadge, { value: meta.confidence, t }) : null,
-          meta.asOf ? h('span', { className: 'dbt-tv-meta' }, meta.asOf) : null,
-          meta.quarter ? h('span', { className: 'dbt-tv-meta' }, meta.quarter) : null,
+          meta.confidence ? h(ConfidenceBadge, { value: String(meta.confidence), t }) : null,
+          meta.asOf ? h('span', { className: 'dbt-tv-meta' }, String(meta.asOf)) : null,
+          meta.quarter ? h('span', { className: 'dbt-tv-meta' }, String(meta.quarter)) : null,
         ),
-        meta.headline ? h('p', { className: 'dbt-tv-headline' }, meta.headline) : null,
+        meta.headline ? h('p', { className: 'dbt-tv-headline' }, String(meta.headline)) : null,
         compareRows.length > 0 ? h('div', { className: 'dbt-delta-strip', 'data-testid': 'deals-delta-strip' },
-          compareRows.map((cr: any, idx: number) => h('div', { key: `cr-${idx}`, className: 'dbt-delta-cell' },
+          compareRows.map((cr, idx: number) => h('div', { key: `cr-${idx}`, className: 'dbt-delta-cell' },
             h('div', { className: 'dbt-tv-meta' }, String(cr?.label ?? '')),
             h('div', null, `${String(cr?.before ?? '—')} → `, h('strong', null, String(cr?.after ?? '—'))),
             cr?.delta ? h('div', { className: cr?.tone === 'danger' ? 'dbt-danger-text' : undefined }, String(cr.delta)) : null,
           )),
         ) : null,
-        meta.rows.length > 0 ? h('dl', { className: 'dbt-kv dbt-tv-rows' },
-          meta.rows.flatMap((row: any, idx: number) => [
+        metaRows.length > 0 ? h('dl', { className: 'dbt-kv dbt-tv-rows' },
+          metaRows.flatMap((row, idx: number) => [
             h('dt', { key: `dt-${idx}` }, String(row?.label ?? '')),
             h('dd', {
               key: `dd-${idx}`,
@@ -131,37 +186,38 @@ export function createToolviewModule(
         chips.length > 0 ? h('div', { className: 'dbt-tv-chips' },
           !compatible ? h('div', { className: 'dbt-detail-note' }, t('toolviewExternalDirNote')) : null,
           h('div', { className: 'dbt-chip-row' },
-            chips.map((chip: any, idx: number) => compatible && typeof sidebarRight?.openContent === 'function'
+            chips.map((chip, idx: number) => compatible && typeof sidebarRight?.openContent === 'function'
               ? h('button', {
-                key: chip.evidenceId ?? idx,
+                key: String(chip.evidenceId ?? idx),
                 type: 'button',
                 className: 'dbt-evidence-btn dbt-tv-chip',
                 'data-evidence-chip': chip.evidenceId,
                 onClick: () => openEvidenceChip(chip),
-              }, h(Icon, { name: 'doc', size: 12 }), `${chip.file}${chip.locator ? ` · ${localizeEvidenceLocator(chip.locator, t)}` : ''}`)
+              }, h(Icon, { name: 'doc', size: 12 }), `${String(chip.file ?? '')}${chip.locator ? ` · ${localizeEvidenceLocator(String(chip.locator), t)}` : ''}`)
               : h('span', {
-                key: chip.evidenceId ?? idx,
+                key: String(chip.evidenceId ?? idx),
                 className: 'dbt-tag dbt-tv-chip',
                 'data-tone': chip.verified ? 'success' : 'muted',
-              }, `${chip.file}${chip.locator ? ` · ${localizeEvidenceLocator(chip.locator, t)}` : ''}`)),
+              }, `${String(chip.file ?? '')}${chip.locator ? ` · ${localizeEvidenceLocator(String(chip.locator), t)}` : ''}`)),
           ),
         ) : null,
       )
     }
   }
 
-  function EvidenceSidebarTab(props: any) {
+  function EvidenceSidebarTab(props: ToolviewPropsLike) {
     // Unconditional top-level hooks for Rules of Hooks invariance
-    const t = props?.t ?? ((k: string) => k)
+    const t: TranslatorFn = props?.t ?? ((k: string) => k)
     const tabInfo = typeof props?.useTabInfo === 'function' ? props.useTabInfo() : props?.tabInfo
-    const params = tabInfo?.tab?.navigation?.params ?? props?.params
+    const tabNav = tabInfo?.tab && typeof tabInfo.tab === 'object' ? (tabInfo.tab as UnknownRecord).navigation : null
+    const params = ((tabNav && typeof tabNav === 'object' ? (tabNav as UnknownRecord).params : null) ?? props?.params) as UnknownRecord | undefined
     const evidenceId = typeof params?.evidenceId === 'string' ? params.evidenceId : null
     const asOf = typeof params?.asOf === 'string' ? params.asOf : undefined
     const quarter = typeof params?.quarter === 'string' ? params.quarter : undefined
     const scope = typeof params?.scope === 'string' && params.scope !== '' ? params.scope : undefined
-    const tabs: Array<{ id: string; label: string; content?: string }> = Array.isArray(params?.tabs) ? params.tabs : []
+    const tabs: Array<{ id: string; label: string; content?: string }> = Array.isArray(params?.tabs) ? params.tabs as Array<{ id: string; label: string; content?: string }> : []
     const [activeTabId, setActiveTabId] = useState(() => tabs[0]?.id ?? 'original')
-    const [state, setState] = useState({ loading: false, data: null as any, error: null as any })
+    const [state, setState] = useState<{ loading: boolean; data: UnknownRecord | null; error: string | null }>({ loading: false, data: null, error: null })
     const remoteProvenance = params?.remoteProvenance && typeof params.remoteProvenance === 'object'
       ? params.remoteProvenance
       : (state.data?.provenanceHeader && typeof state.data.provenanceHeader === 'object'
@@ -211,25 +267,32 @@ export function createToolviewModule(
 
     const activeTabObj = tabs.find((item) => item.id === activeTabId)
     const runtimeCtx = props?.ctx ?? ctxRef?.current
-    const sidebarRight = runtimeCtx?.get?.('sidebarRight') ?? runtimeCtx?.sidebarRight
-    const snap = fusionStore?.getSnapshot?.()?.snapshot
-    const workspaceDir = params?.workspaceDir ?? snap?.dataDir ?? snap?.workspaceBinding?.dataDir
-    const relFile = params?.relativeFile ?? params?.file
+    const sidebarRight = (runtimeCtx?.get?.('sidebarRight') ?? runtimeCtx?.sidebarRight) as SidebarRightLike | undefined
+    const snap = fusionStore?.getSnapshot?.()?.snapshot as ToolviewSnapshotLike | null | undefined
+    const workspaceDir = typeof params?.workspaceDir === 'string'
+      ? params.workspaceDir
+      : (snap?.dataDir ?? snap?.workspaceBinding?.dataDir)
+    const relFile = typeof params?.relativeFile === 'string'
+      ? params.relativeFile
+      : (typeof params?.file === 'string' ? params.file : undefined)
     const fileAddress = buildSessionFileAddress(props?.sessionId, workspaceDir, relFile)
     const canSplitOriginal = Boolean(fileAddress && typeof sidebarRight?.openResource === 'function')
+    const prov = remoteProvenance && typeof remoteProvenance === 'object'
+      ? remoteProvenance as UnknownRecord
+      : null
 
     return h('div', { className: 'dbt-sidebar-evidence', style: { padding: 12 } },
-      remoteProvenance ? h('div', { className: 'dbt-ev-provenance', 'data-testid': 'evidence-remote-provenance' },
+      prov ? h('div', { className: 'dbt-ev-provenance', 'data-testid': 'evidence-remote-provenance' },
         h('div', { className: 'dbt-ev-prov-row' },
-          h('strong', null, String(remoteProvenance.providerLabel ?? '')),
-          remoteProvenance.fetchedAt ? h('span', { className: 'dbt-muted dbt-tabular' }, String(remoteProvenance.fetchedAt)) : null,
-          remoteProvenance.cacheTag ? h(Badge, { tone: 'warn' }, String(remoteProvenance.cacheTag)) : null,
-          remoteProvenance.readOnlyVerified ? h(Badge, { tone: 'success' }, t('readonly')) : null,
+          h('strong', null, String(prov.providerLabel ?? '')),
+          prov.fetchedAt ? h('span', { className: 'dbt-muted dbt-tabular' }, String(prov.fetchedAt)) : null,
+          prov.cacheTag ? h(Badge, { tone: 'warn' }, String(prov.cacheTag)) : null,
+          prov.readOnlyVerified ? h(Badge, { tone: 'success' }, t('readonly')) : null,
         ),
-        remoteProvenance.untrustedExternal ? h('div', { className: 'dbt-ev-untrusted' }, t('evidenceUntrustedNote')) : null,
-        remoteProvenance.truncated ? h('div', { className: 'dbt-detail-note', 'data-testid': 'evidence-truncated-note' }, t('evidenceTruncatedNote')) : null,
-        remoteProvenance.sourceUri && /^https?:\/\//.test(String(remoteProvenance.sourceUri))
-          ? h('a', { className: 'dbt-ev-prov-link', href: String(remoteProvenance.sourceUri), target: '_blank', rel: 'noreferrer noopener' }, t('evidenceOpenSource'))
+        prov.untrustedExternal ? h('div', { className: 'dbt-ev-untrusted' }, t('evidenceUntrustedNote')) : null,
+        prov.truncated ? h('div', { className: 'dbt-detail-note', 'data-testid': 'evidence-truncated-note' }, t('evidenceTruncatedNote')) : null,
+        prov.sourceUri && /^https?:\/\//.test(String(prov.sourceUri))
+          ? h('a', { className: 'dbt-ev-prov-link', href: String(prov.sourceUri), target: '_blank', rel: 'noreferrer noopener' }, t('evidenceOpenSource'))
           : null,
       ) : null,
       tabs.length > 1 ? h('div', { className: 'dbt-ev-tabs', role: 'tablist', 'data-testid': 'evidence-tab-bar' },
@@ -243,21 +306,21 @@ export function createToolviewModule(
         }, tab.label)),
       ) : null,
       h('div', { className: 'dbt-evidence-meta' },
-        h('span', { className: 'dbt-evidence-file' }, params?.file ?? evidenceId),
-        params?.locator ? h('span', { className: 'dbt-muted' }, localizeEvidenceLocator(params.locator, t)) : null,
+        h('span', { className: 'dbt-evidence-file' }, String(params?.file ?? evidenceId)),
+        params?.locator ? h('span', { className: 'dbt-muted' }, localizeEvidenceLocator(String(params.locator), t)) : null,
         canSplitOriginal ? h('button', {
           type: 'button',
           className: 'dbt-btn dbt-btn-ghost',
           'data-testid': 'evidence-split-original-btn',
           onClick: () => {
-            try { sidebarRight.openResource(fileAddress, { preferNewPane: true, destination: 'sidebar' }) } catch { /* unmounted */ }
+            try { sidebarRight?.openResource?.(fileAddress!, { preferNewPane: true, destination: 'sidebar' }) } catch { /* unmounted */ }
           },
         }, t('evidenceSplitOriginal')) : null,
       ),
       activeTabObj && activeTabObj.id !== 'original' && activeTabObj.content
         ? h('div', { className: 'dbt-ev-compare-body', 'data-testid': 'evidence-compare-body' }, activeTabObj.content)
         : h('div', null,
-          params?.excerpt ? h('p', { className: 'dbt-evidence-excerpt' }, params.excerpt) : null,
+          params?.excerpt ? h('p', { className: 'dbt-evidence-excerpt' }, String(params.excerpt)) : null,
           state.loading
             ? h('p', { className: 'dbt-original-note' }, t('originalLoading'))
             : state.error
@@ -271,17 +334,17 @@ export function createToolviewModule(
     )
   }
 
-  function EvidenceSidebarTitle(props: any) {
-    const t = props?.t ?? ((k: string) => k)
+  function EvidenceSidebarTitle(props: ToolviewPropsLike) {
+    const t: TranslatorFn = props?.t ?? ((k: string) => k)
     return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
       h(Icon, { name: 'doc', size: 13 }),
       t('evidence'),
     )
   }
 
-  function createAnalyzeDealToolView(ctx: any) {
-    return function DealsAnalyzeToolView(props: any) {
-      const t = props?.t ?? ((k: string) => k)
+  function createAnalyzeDealToolView(ctx: ClientHostContextLike | null | undefined) {
+    return function DealsAnalyzeToolView(props: ToolviewPropsLike) {
+      const t: TranslatorFn = props?.t ?? ((k: string) => k)
       const phase = props?.phase ?? 'result'
       const block = props?.block
       if (phase === 'preparing' || phase === 'start') {
@@ -303,11 +366,11 @@ export function createToolviewModule(
           text ? h('pre', { className: 'dbt-tv-fallback' }, text) : null,
         )
       }
-      const sidebarRight = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+      const sidebarRight = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightLike | undefined
       const compatible = meta.evidenceRouteCompatible === true
-      const openEvidence = (ev: any) => {
+      const openEvidence = (ev: DealCanvasEvidenceChip) => {
         if (!compatible || typeof sidebarRight?.openContent !== 'function') return
-        const snap = fusionStore?.getSnapshot?.()?.snapshot
+        const snap = fusionStore?.getSnapshot?.()?.snapshot as ToolviewSnapshotLike | null | undefined
         sidebarRight.openContent(
           EVIDENCE_TAB_KIND,
           {
@@ -516,7 +579,7 @@ export function createToolviewModule(
         : undefined
       const openChip = (chip: { readonly evidenceId: string; readonly file: string; readonly locator: string; readonly excerpt: string }) => {
         if (!compatible || typeof sidebarRight?.openContent !== 'function') return
-        const snap = fusionStore?.getSnapshot?.()?.snapshot
+        const snap = fusionStore?.getSnapshot?.()?.snapshot as ToolviewSnapshotLike | null | undefined
         sidebarRight.openContent(
           EVIDENCE_TAB_KIND,
           {
@@ -705,14 +768,14 @@ export function createToolviewModule(
     }
   }
 
-  function registerToolviews(ctx: any, ns: string, t: (key: string) => string) {
+  function registerToolviews(ctx: ClientHostContextLike, ns: string, t: TranslatorFn) {
     const toolEntries: [string, string][] = [
       ['deals_overview', 'questions.money'],
       ['deals_health', 'questions.risk'],
       ['deals_quote', 'questions.quote'],
     ]
-    const registerTabDef = (targetCtx: any) => {
-      const tabs = targetCtx?.get?.('sidebarRightTabs') ?? targetCtx?.sidebarRightTabs
+    const registerTabDef = (targetCtx: ClientHostContextLike) => {
+      const tabs = (targetCtx?.get?.('sidebarRightTabs') ?? targetCtx?.sidebarRightTabs) as { register?: (def: UnknownRecord) => () => void } | undefined
       if (typeof tabs?.register !== 'function') return () => {}
       return tabs.register({
         id: EVIDENCE_TAB_ID,
@@ -722,40 +785,40 @@ export function createToolviewModule(
       })
     }
     if (typeof ctx.inject === 'function') {
-      ctx.inject(['sidebarRightTabs'], (subCtx: any) => {
-        subCtx.effect(() => registerTabDef(subCtx), 'deals-butler: sidebarRight evidence tab')
+      ctx.inject(['sidebarRightTabs'], (subCtx) => {
+        subCtx.effect?.(() => registerTabDef(subCtx), 'deals-butler: sidebarRight evidence tab')
       })
     } else {
-      ctx.effect(() => registerTabDef(ctx), 'deals-butler: sidebarRight evidence tab')
+      ctx.effect?.(() => registerTabDef(ctx), 'deals-butler: sidebarRight evidence tab')
     }
 
     for (const [toolName, titleKey] of toolEntries) {
-      ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+      ctx.slots?.inject?.('tool.call.toolview', () => ctx.slots?.register?.({
         name: 'tool.call.toolview',
         key: toolName,
         locale: ns,
-      }, createDealsToolView(ctx, titleKey)))
+      }, createDealsToolView(ctx, titleKey)) ?? (() => {}))
     }
-    ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+    ctx.slots?.inject?.('tool.call.toolview', () => ctx.slots?.register?.({
       name: 'tool.call.toolview',
       key: 'deals_analyze_deal',
       locale: ns,
-    }, createAnalyzeDealToolView(ctx)))
-    ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+    }, createAnalyzeDealToolView(ctx)) ?? (() => {}))
+    ctx.slots?.inject?.('tool.call.toolview', () => ctx.slots?.register?.({
       name: 'tool.call.toolview',
       key: 'deals_audit_workflow',
       locale: ns,
-    }, createWorkflowAuditToolView(ctx)))
-    ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+    }, createWorkflowAuditToolView(ctx)) ?? (() => {}))
+    ctx.slots?.inject?.('sidebar.right.pane.tab', () => ctx.slots?.register?.({
       name: 'sidebar.right.pane.tab',
       key: EVIDENCE_TAB_ID,
       locale: ns,
-    }, EvidenceSidebarTab))
-    ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+    }, EvidenceSidebarTab) ?? (() => {}))
+    ctx.slots?.inject?.('sidebar.right.pane.tab.title', () => ctx.slots?.register?.({
       name: 'sidebar.right.pane.tab.title',
       key: EVIDENCE_TAB_ID,
       locale: ns,
-    }, EvidenceSidebarTitle))
+    }, EvidenceSidebarTitle) ?? (() => {}))
   }
 
   return { createDealsToolView, EvidenceSidebarTab, EvidenceSidebarTitle, registerToolviews }

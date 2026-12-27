@@ -1,3 +1,13 @@
+import type {
+  ClientComponent,
+  ClientElement,
+  ClientEventLike,
+  ReactLike,
+  TranslatorFn,
+  UnknownRecord,
+} from './client-types.ts'
+import type { ConnectorOverlayStore } from './connector-model.ts'
+import type { UiPrimitives } from './helpers.ts'
 import { collectSnapshotSources } from './snapshot-summary.ts'
 
 /**
@@ -8,16 +18,16 @@ import { collectSnapshotSources } from './snapshot-summary.ts'
  *   (fail-closed disabled when uninstalled; NO Notion, NO Linear, NO jargon).
  * - Single clean bridge CTA to Layer 3 (AI Concierge / Advanced Config Bay).
  */
-export function createConnectorIntakeView(React: any, ui: any, connectorStore: any) {
+export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon'>, connectorStore: ConnectorOverlayStore) {
   const { h, Icon } = ui
 
-  return function ConnectorIntakeView(props: any) {
-    const t = typeof props?.t === 'function' ? props.t : (k: string) => k
-    const state = props.state
-    const snapshot = props.snapshot
+  return function ConnectorIntakeView(props: UnknownRecord) {
+    const t: TranslatorFn = typeof props?.t === 'function' ? (props.t as TranslatorFn) : (k: string) => k
+    const state = props.state as ReturnType<ConnectorOverlayStore['getSnapshot']>
+    const snapshot = props.snapshot as UnknownRecord | null | undefined
     const inline = Boolean(props?.inline)
-    const bossApps = state.official.filter((item: any) => item.bossVisible)
-    const connectedCount = bossApps.filter((item: any) => item.phase === 'connected').length
+    const bossApps = state.official.filter((item) => item.bossVisible)
+    const connectedCount = bossApps.filter((item) => item.phase === 'connected').length
     const collected = snapshot?.ok ? collectSnapshotSources(snapshot) : null
     const localCountText = collected
       ? `${t('intakeLocalCountsPrefix')} ${collected.tables.length} ${t('dockTablesUnit')} · ${collected.docs.length} ${t('dockDocsUnit')}`
@@ -65,14 +75,14 @@ export function createConnectorIntakeView(React: any, ui: any, connectorStore: a
               type: 'checkbox',
               checked: state.offlineMode,
               'data-testid': 'intake-offline-toggle',
-              onChange: (ev: any) => connectorStore.setOfflineMode(Boolean(ev?.target?.checked)),
+              onChange: (ev: ClientEventLike) => connectorStore.setOfflineMode(Boolean(ev?.target?.checked)),
             }),
             t('intakeOfflineLabel'),
           ),
         ),
 
         h('div', { className: 'dbt-intake-grid is-compact', 'data-testid': 'intake-3x2-grid' },
-          bossApps.map((app: any) => {
+          bossApps.map((app) => {
             const isConn = app.phase === 'connected'
             const isExp = app.phase === 'expired'
             const isInstalled = app.bundleStatus === 'installed' || app.bundleStatus === 'enabled'

@@ -270,7 +270,53 @@ async function main() {
       throw new Error(`validateDshSubsetValue parity mismatch vs real DSH:\n${parityMismatches.join('\n')}`)
     }
 
-    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) + ${checkedSchemas} v2 workflow outputSchema(s) + ${injectDeps.length} client.inject package(s) + ${parityCases.length}-case parity matrix passed real DSH schema + snapshotJsonValue()`)
+    // Verify tools/harness/harness.patch.yml config overrides match shipped upstream DSH config blocks.
+    const harnessPatchPath = join(REPO_ROOT, 'tools', 'harness', 'harness.patch.yml')
+    const harnessPatchDoc = parseDocument(readFileSync(harnessPatchPath, 'utf8'), { schema: 'core', customTags: [YAML_JS_TAG] }).toJS() as unknown[]
+    const upstreamPatches = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'].map((pkg) => {
+      const patchPath = join(dshPackageDir, 'node_modules', ...pkg.split('/'), 'cordis.patch.yml')
+      assert.ok(existsSync(patchPath), `upstream cordis.patch.yml missing: ${pkg}`)
+      return {
+        pkg,
+        doc: parseDocument(readFileSync(patchPath, 'utf8'), { schema: 'core', customTags: [YAML_JS_TAG] }).toJS(),
+      }
+    })
+    const harnessConfigOverrideIds = ['permission', 'session-query-sqlite', 'agent-preset-registry', 'ui-settings-models'] as const
+    for (const overrideId of harnessConfigOverrideIds) {
+      const localRow = findPatchRow(harnessPatchDoc, overrideId)
+      assert.ok(localRow !== null, `tools/harness/harness.patch.yml missing override block: ${overrideId}`)
+      const localCfg = localRow.config && typeof localRow.config === 'object' && !Array.isArray(localRow.config)
+        ? localRow.config as Record<string, unknown>
+        : {}
+      const matchingUpstream = upstreamPatches
+        .map(({ pkg, doc }) => ({ pkg, row: findPatchRow(doc, overrideId) }))
+        .filter((entry): entry is { pkg: string; row: Record<string, unknown> } => entry.row !== null)
+      assert.ok(matchingUpstream.length > 0, `upstream DSH no longer defines config block id "${overrideId}" overridden by harness.patch.yml`)
+      for (const { pkg, row } of matchingUpstream) {
+        const upCfg = row.config && typeof row.config === 'object' && !Array.isArray(row.config)
+          ? row.config as Record<string, unknown>
+          : {}
+        for (const key of Object.keys(upCfg)) {
+          assert.ok(
+            Object.hasOwn(localCfg, key),
+            `harness.patch.yml override "${overrideId}" omits upstream config key "${key}" from ${pkg} (Cordis replaces full config object)`,
+          )
+        }
+        if (overrideId === 'permission' && upCfg.presets && typeof upCfg.presets === 'object' && !Array.isArray(upCfg.presets)) {
+          const localPresets = localCfg.presets && typeof localCfg.presets === 'object' && !Array.isArray(localCfg.presets)
+            ? localCfg.presets as Record<string, unknown>
+            : {}
+          for (const presetKey of Object.keys(upCfg.presets as Record<string, unknown>)) {
+            assert.ok(
+              Object.hasOwn(localPresets, presetKey),
+              `harness.patch.yml permission.presets omits upstream preset "${presetKey}" from ${pkg}`,
+            )
+          }
+        }
+      }
+    }
+
+    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) + ${checkedSchemas} v2 workflow outputSchema(s) + ${injectDeps.length} client.inject package(s) + ${harnessConfigOverrideIds.length} harness.patch.yml upstream override(s) + ${parityCases.length}-case parity matrix passed real DSH schema + snapshotJsonValue()`)
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }

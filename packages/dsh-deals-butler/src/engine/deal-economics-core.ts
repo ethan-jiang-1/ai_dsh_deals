@@ -1034,9 +1034,10 @@ function evalFixedDelivery(
   const lossPeak = sim.costs.grossProfitCents < 0n ? -sim.costs.grossProfitCents : 0n
   const peakCashOut = costPeak > lossPeak ? costPeak : lossPeak
   const peakNeg = -peakCashOut
+  const halfFundingDay = Math.max(1, Number((BigInt(Math.max(0, sim.input.fundingDays)) + 1n) / 2n))
   const cashflow: CashflowMilestone[] = [
     { day: 0, dayLabel: 'T+0', kind: 'advance', deltaCents: advIn, cumulativeCents: advIn },
-    { day: Math.max(1, Math.round(sim.input.fundingDays / 2)), dayLabel: `T+${Math.max(1, Math.round(sim.input.fundingDays / 2))}d`, kind: 'deliveryPeak', deltaCents: peakNeg - advIn, cumulativeCents: peakNeg },
+    { day: halfFundingDay, dayLabel: `T+${halfFundingDay}d`, kind: 'deliveryPeak', deltaCents: peakNeg - advIn, cumulativeCents: peakNeg },
     { day: Math.max(2, sim.input.fundingDays), dayLabel: `T+${Math.max(2, sim.input.fundingDays)}d`, kind: 'settlement', deltaCents: sim.costs.grossProfitCents - peakNeg, cumulativeCents: sim.costs.grossProfitCents },
   ]
 

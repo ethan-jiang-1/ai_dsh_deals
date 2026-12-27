@@ -572,3 +572,95 @@ test('BUG-301: rejects traversal/invalid pkgName, symlinked target credentials, 
     }
   }
 })
+
+test('overrideProvider and overrideModel switch external default to a single llm-pi-ai provider or built-in deepseek-official', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-override-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetPi = join(root, 'target-pi')
+  const targetBuiltin = join(root, 'target-builtin')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  try {
+    mkdirSync(webDir, { recursive: true })
+    mkdirSync(targetPi, { recursive: true })
+    mkdirSync(targetBuiltin, { recursive: true })
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: llm-pi-ai
+  config:
+    providers:
+      custom-gw:
+        apiKeyEnv: CUSTOM_GW_KEY
+        api: openai-completions
+        baseURL: https://gw.example.com/v1
+        models:
+          - id: gw-fast
+      other-gw:
+        apiKeyEnv: OTHER_GW_KEY
+        api: openai-completions
+        baseURL: https://other.example.com/v1
+        models:
+          - id: other-fast
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: antigravity
+    model: gemini-pro-orchestrator-neon
+`)
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), `
+version: 1
+refs:
+  CUSTOM_GW_KEY: sk-custom-secret-1
+  OTHER_GW_KEY: sk-other-secret-2
+  DEEPSEEK_API_KEY: sk-ds-secret-3
+records: {}
+`)
+
+    const piRes = prepareInheritedModelOverlay({
+      targetHome: targetPi,
+      sourceDshHome: sourceHome,
+      sourceProfile: 'web',
+      overrideProvider: 'custom-gw',
+      overrideModel: 'gw-fast',
+    })
+    assert.equal(piRes.enabled, true)
+    assert.equal(piRes.summary.provider, 'custom-gw')
+    assert.equal(piRes.summary.model, 'gw-fast')
+    assert.equal(piRes.summary.providerPlugin, undefined)
+    assert.equal(piRes.summary.syncedRefCount, 1)
+    assert.equal(existsSync(join(targetPi, 'profiles', 'business-butler', '.inherited-providers')), false)
+    const piOverlay = parseYaml(readFileSync(piRes.overlayPath!, 'utf8')) as Array<{ id?: string; config?: Record<string, unknown> }>
+    assert.equal(piOverlay.find((e) => e.id === 'agent-default-model')?.config?.provider, 'custom-gw')
+    assert.equal(piOverlay.find((e) => e.id === 'agent-default-model')?.config?.model, 'gw-fast')
+    const piProviders = (piOverlay.find((e) => e.id === 'llm-pi-ai')?.config?.providers ?? {}) as Record<string, unknown>
+    assert.deepEqual(Object.keys(piProviders), ['custom-gw'])
+    const piCreds = parseYaml(readFileSync(join(targetPi, '.credentials.yaml'), 'utf8')) as { refs: Record<string, string> }
+    assert.deepEqual(Object.keys(piCreds.refs), ['CUSTOM_GW_KEY'])
+
+    const dsRes = prepareInheritedModelOverlay({
+      targetHome: targetBuiltin,
+      sourceDshHome: sourceHome,
+      sourceProfile: 'web',
+      overrideProvider: 'deepseek-official',
+      overrideModel: 'deepseek-chat',
+    })
+    assert.equal(dsRes.enabled, true)
+    assert.equal(dsRes.summary.provider, 'deepseek-official')
+    assert.equal(dsRes.summary.model, 'deepseek-chat')
+    assert.equal(dsRes.summary.syncedRefCount, 1)
+    const dsOverlay = parseYaml(readFileSync(dsRes.overlayPath!, 'utf8')) as Array<{ id?: string; config?: Record<string, unknown> }>
+    assert.equal(dsOverlay.find((e) => e.id === 'agent-default-model')?.config?.provider, 'deepseek-official')
+    assert.equal(dsOverlay.find((e) => e.id === 'agent-default-model')?.config?.model, 'deepseek-chat')
+    const dsCreds = parseYaml(readFileSync(join(targetBuiltin, '.credentials.yaml'), 'utf8')) as { refs: Record<string, string> }
+    assert.deepEqual(Object.keys(dsCreds.refs), ['DEEPSEEK_API_KEY'])
+
+    assert.throws(
+      () => prepareInheritedModelOverlay({ targetHome: targetPi, sourceDshHome: sourceHome, overrideProvider: 'custom-gw' }),
+      /overrideProvider.*overrideModel|together/i,
+    )
+    assert.throws(
+      () => prepareInheritedModelOverlay({ targetHome: targetPi, sourceDshHome: sourceHome, overrideModel: 'gw-fast' }),
+      /overrideProvider.*overrideModel|together/i,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

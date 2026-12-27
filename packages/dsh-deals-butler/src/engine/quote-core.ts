@@ -13,6 +13,7 @@
 
 import { normalizeGroupedDecimalText } from './money.ts'
 import { DEFAULT_RULES, RULE_LIMITS } from './rules-core.ts'
+import { redactErrorText } from './schema-boundary.ts'
 
 export interface QuoteCalcInput {
   quoteAmountCents: number
@@ -477,14 +478,14 @@ export function parseMoneyYuanToCents(raw: string): number {
   }
   const [whole, frac = ''] = input.split('.')
   if (whole.length > 20) {
-    throw new Error(`金额超出安全整数分范围：${raw}`)
+    throw new Error(`金额超出安全整数分范围：${redactErrorText(raw)}`)
   }
   const padded = `${frac}000`.slice(0, 3)
   let magnitude = BigInt(whole) * 100n + BigInt(padded.slice(0, 2))
   if (padded[2] >= '5') magnitude += 1n
   const signed = sign * magnitude
   if (signed > MAX_SAFE || signed < -MAX_SAFE) {
-    throw new Error(`金额超出安全整数分范围：${raw}`)
+    throw new Error(`金额超出安全整数分范围：${redactErrorText(raw)}`)
   }
   return Number(signed)
 }

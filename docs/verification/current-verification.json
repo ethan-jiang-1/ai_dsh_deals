@@ -1,23 +1,23 @@
 {
   "schema": 2,
-  "verifiedAt": "2026-12-27",
+  "verifiedAt": "2026-12-28",
   "command": "pnpm check:full",
   "exit": 0,
   "dsh": "0.3.0-rc.4",
   "node": "24.23.0",
-  "sourceDigest": "0490640c7b3d3572a876a979efc7584593bc2602e532ea3fca7231758d8f693f",
+  "sourceDigest": "39c9bb5525328a11eb6a5334b021f16a0fa811e68a35e092d130852f3617e5d2",
   "counts": {
-    "tests": 1258,
-    "pass": 1258,
+    "tests": 1275,
+    "pass": 1275,
     "fail": 0,
     "xfail": 0,
     "bugs": 542,
     "activeBugs": 0,
     "notes": 43,
-    "issues": 46,
+    "issues": 47,
     "methods": 14,
     "contractRows": 24,
-    "gateNegative": 86,
-    "testFiles": 177
+    "gateNegative": 94,
+    "testFiles": 181
   }
 }

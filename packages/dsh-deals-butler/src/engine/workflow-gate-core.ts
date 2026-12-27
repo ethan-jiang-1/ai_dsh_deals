@@ -21,6 +21,7 @@ import {
   type DealVerdict,
 } from './deal-economics-core.ts'
 import { ANALYZE_PAYLOAD_SCHEMAS } from './analyze-payload-schemas.ts'
+import { SUBAGENT_FORBIDDEN_TOOLS } from './guard-policy.ts'
 import {
   ENTRY_FAIL_ACTIONS,
   ENTRY_GATE_CHECK_KINDS,
@@ -99,13 +100,7 @@ export const SUBAGENT_PERMITTED_TOOLS: readonly string[] = Object.freeze([
   'deals_archetypes',
   'structured_output',
 ])
-export const SUBAGENT_FORBIDDEN_TOOLS: readonly string[] = Object.freeze([
-  'schedule_create',
-  'schedule_edit',
-  'deals_snapshot',
-  'ask_user_question',
-  'deals_audit_workflow',
-])
+export { SUBAGENT_FORBIDDEN_TOOLS }
 const SUBAGENT_PERMITTED_SET: ReadonlySet<string> = new Set(SUBAGENT_PERMITTED_TOOLS)
 const SUBAGENT_FORBIDDEN_SET: ReadonlySet<string> = new Set(SUBAGENT_FORBIDDEN_TOOLS)
 
@@ -1843,25 +1838,25 @@ export function stripDowngradedStepOutput(
   downgradedPaths: readonly string[],
 ): unknown {
   if (!isPlainRecord(stepOutput) || downgradedPaths.length === 0) return stepOutput
-  const cloned: Record<string, unknown> = { ...stepOutput }
+  const clonedMap = new Map<string, unknown>(Object.entries(stepOutput))
   for (const path of downgradedPaths) {
     const indexed = /^([A-Za-z0-9_]+)\[(\d+)\]\.([A-Za-z0-9_]+)$/.exec(path)
     if (indexed) {
       const [, listKey, rawIdx, fieldKey] = indexed
       const idx = Number(rawIdx)
-      const list = cloned[listKey]
+      const list = clonedMap.get(listKey)
       if (Array.isArray(list) && idx >= 0 && idx < list.length && isPlainRecord(list[idx])) {
         const nextList = list.slice()
         nextList[idx] = { ...(list[idx] as Record<string, unknown>), [fieldKey]: false }
-        cloned[listKey] = nextList
+        clonedMap.set(listKey, nextList)
       }
       continue
     }
-    if (/^[A-Za-z0-9_]+$/.test(path) && Object.hasOwn(cloned, path)) {
-      cloned[path] = false
+    if (/^[A-Za-z0-9_]+$/.test(path) && clonedMap.has(path)) {
+      clonedMap.set(path, false)
     }
   }
-  return cloned
+  return Object.fromEntries(clonedMap)
 }
 
 interface SecondaryFlagRule {

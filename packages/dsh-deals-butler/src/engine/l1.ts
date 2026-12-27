@@ -447,6 +447,14 @@ async function collectFiles(rootDir: string): Promise<{ read: L1FileRef[]; skipp
 
   const files: L1FileRef[] = []
   async function walk(dir: string, relativeDir: string, depth: number): Promise<void> {
+    if (!isPathInside(rootReal, dir)) {
+      skipped.push({
+        file: relativeDir === '' ? L1_DIR : posix.join(L1_DIR, relativeDir),
+        kind: 'document',
+        reason: 'L1 目录越出数据目录，已跳过',
+      })
+      return
+    }
     let entries
     try {
       entries = await readdir(dir, { withFileTypes: true })

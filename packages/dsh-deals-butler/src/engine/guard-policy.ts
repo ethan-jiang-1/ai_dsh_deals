@@ -25,13 +25,15 @@ export const PRESET_BUILTIN_ALLOWLIST: readonly string[] = Object.freeze([
   'ask_user_question',
 ])
 
-const DELEGATED_SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
+export const SUBAGENT_FORBIDDEN_TOOLS: readonly string[] = Object.freeze([
   'schedule_create',
   'schedule_edit',
   'deals_snapshot',
   'ask_user_question',
   'deals_audit_workflow',
 ])
+
+const DELEGATED_SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set(SUBAGENT_FORBIDDEN_TOOLS)
 
 export const STOCK_PRESET_IDS: readonly string[] = Object.freeze([
   'preset-standard',

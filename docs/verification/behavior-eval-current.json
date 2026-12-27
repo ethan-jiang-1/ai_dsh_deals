@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "status": "unverified",
-  "verifiedAt": "2026-12-27",
+  "verifiedAt": "2026-12-28",
   "expires": "2027-01-10",
   "owner": "@deals-owner",
-  "triggerDigest": "76c7f5eb7e733c90691d4c7f76982635171374470ef6079405562459d58bb5ce",
-  "unverifiedReason": "S1/S5/preset 触发面已更新，本机无双厂商实时模型凭据；12 场景 pass^3 与 Tier 2 跨厂商盲评待真凭据实跑"
+  "triggerDigest": "cfcdadf756ffb4049aa5e3687387fc24430f3d2c3e50dabde217c031b77b52db",
+  "unverifiedReason": "已按当前触发面完成两家实模隔离实跑（deepseek-official/deepseek-chat 35/36 与 micu/gpt-6.3-astra 30/36［S1-S8/U1-U2 全通，N1/N2 超 6 次调用］），暴露并修复 deals_audit_workflow live 非 lossless JSON 与 DSH ui-cua 暴露 cua_run_code 两项真缺陷；单模 12/12 pass^3 与 Tier 2 跨厂商盲评仍保持 unverified"
 }

@@ -484,15 +484,15 @@ export function matchLiveWorkflowSubagents(
   callStartedAtMs: number | null,
   expectedNonce?: string | null,
 ): Readonly<Record<string, LiveStepMatch>> {
-  const out: Record<string, LiveStepMatch> = {}
+  const out = new Map<string, LiveStepMatch>()
   const bestByStep = new Map<string, { attempt: number; seq: number; phase: LiveStepMatch['phase']; name: string }>()
 
   for (const step of steps) {
-    out[step.stepId] = { stepId: step.stepId, phase: 'waiting', attempt: 0 }
+    out.set(step.stepId, { stepId: step.stepId, phase: 'waiting', attempt: 0 })
   }
 
   if (callStartedAtMs === null || !Number.isFinite(callStartedAtMs)) {
-    return out
+    return Object.fromEntries(out)
   }
   const nonceFilter = typeof expectedNonce === 'string' && expectedNonce.trim() !== ''
     ? expectedNonce.trim().toLowerCase()
@@ -536,14 +536,14 @@ export function matchLiveWorkflowSubagents(
   }
 
   for (const [stepId, best] of bestByStep.entries()) {
-    out[stepId] = {
+    out.set(stepId, {
       stepId,
       phase: best.phase,
       attempt: best.attempt,
       subagentName: best.name,
-    }
+    })
   }
-  return out
+  return Object.fromEntries(out)
 }
 
 export function measureUtf8Bytes(value: unknown): number {

@@ -441,8 +441,8 @@ function checkEdges(
     }
   }
   const client = readText(join(bundleDir, 'src', 'client', 'index.ts')) ?? ''
-  if (!client.includes("ctx.slots.inject('main'")) fail('client 入口没有注册 main 面板')
-  if (!client.includes("ctx.slots.inject('sidebar.panellist'")) fail('client 入口没有注册侧栏入口')
+  if (!/\bctx\.slots(?:\?\.|\.)inject(?:\?\.)?\(\s*['"]main['"]/.test(client)) fail('client 入口没有注册 main 面板')
+  if (!/\bctx\.slots(?:\?\.|\.)inject(?:\?\.)?\(\s*['"]sidebar\.panellist['"]/.test(client)) fail('client 入口没有注册侧栏入口')
   if (/require\(['"]@deepseek-ai\//.test(client)) fail('client 入口不得直接 require Harness Client 包')
   if (/<script|onload=|onerror=/.test(client)) fail('client 入口不得注入脚本')
   if (/window\.__ModuleLoader__\.load/.test(client) === false) fail('client 入口缺少模块加载入口')
@@ -585,23 +585,164 @@ function checkPhase2NativeAndCompanion(
   }
 }
 
+function staticStringValue(expr: ts.Expression): string | null {
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+    return expr.text
+  }
+  if (ts.isTemplateExpression(expr)) {
+    return [expr.head.text, ...expr.templateSpans.map((span) => span.literal.text)].join('')
+  }
+  if (
+    ts.isCallExpression(expr)
+    && ts.isPropertyAccessExpression(expr.expression)
+    && expr.expression.name.text === 'join'
+    && ts.isArrayLiteralExpression(expr.expression.expression)
+  ) {
+    const sep = expr.arguments[0] ? (staticStringValue(expr.arguments[0]) ?? '') : ','
+    const parts: string[] = []
+    for (const el of expr.expression.expression.elements) {
+      if (ts.isSpreadElement(el)) continue
+      const part = staticStringValue(el)
+      if (part !== null) parts.push(part)
+    }
+    return parts.join(sep)
+  }
+  return null
+}
+
 function extractStaticStringConstants(source: string, fileName: string, names: ReadonlySet<string>): Array<readonly [string, string]> {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const out: Array<readonly [string, string]> = []
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && names.has(node.name.text) && node.initializer) {
-      const init = node.initializer
-      if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
-        out.push([node.name.text, init.text])
-      } else if (ts.isTemplateExpression(init)) {
-        const parts = [init.head.text, ...init.templateSpans.map((span) => span.literal.text)]
-        out.push([node.name.text, parts.join('')])
-      }
+      const val = staticStringValue(node.initializer)
+      if (val !== null) out.push([node.name.text, val])
     }
     ts.forEachChild(node, visit)
   }
   visit(sf)
   return out
+}
+
+function collectStringLiteralsInSubtree(root: ts.Node, out: string[]): void {
+  const walk = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      out.push(node.text)
+      return
+    }
+    if (ts.isTemplateExpression(node)) {
+      out.push(node.head.text)
+      for (const span of node.templateSpans) {
+        walk(span.expression)
+        out.push(span.literal.text)
+      }
+      return
+    }
+    ts.forEachChild(node, walk)
+  }
+  walk(root)
+}
+
+function checkExtractedText(text: string, label: string, fail: (msg: string) => void): void {
+  try {
+    assertNoExamWords(text, label)
+  } catch (error) {
+    fail(`模型可见常量含考场词：${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function extractReadToolDescriptions(source: string, fileName: string): { readonly count: number; readonly items: Array<readonly [string, string]> } {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  let count = 0
+  const items: Array<readonly [string, string]> = []
+
+  const collectPropDescriptions = (obj: ts.ObjectLiteralExpression, prefix: string): void => {
+    for (const prop of obj.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue
+      const key = ts.isIdentifier(prop.name) ? prop.name.text : (ts.isStringLiteral(prop.name) ? prop.name.text : '')
+      if (key === 'description') {
+        const texts: string[] = []
+        collectStringLiteralsInSubtree(prop.initializer, texts)
+        for (const t of texts) items.push([`${prefix}.description`, t])
+      } else if (ts.isObjectLiteralExpression(prop.initializer)) {
+        collectPropDescriptions(prop.initializer, `${prefix}.${key}`)
+      }
+    }
+  }
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node)
+      && ts.isIdentifier(node.expression)
+      && node.expression.text === 'readTool'
+      && node.arguments.length >= 1
+      && ts.isObjectLiteralExpression(node.arguments[0])
+    ) {
+      count += 1
+      const obj = node.arguments[0]
+      let toolName = `readTool#${count}`
+      for (const prop of obj.properties) {
+        if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === 'name' && ts.isStringLiteral(prop.initializer)) {
+          toolName = prop.initializer.text
+        }
+      }
+      for (const prop of obj.properties) {
+        if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) continue
+        if (prop.name.text === 'description') {
+          const texts: string[] = []
+          collectStringLiteralsInSubtree(prop.initializer, texts)
+          for (const t of texts) items.push([`${toolName}.description`, t])
+        } else if (prop.name.text === 'parameters' && ts.isObjectLiteralExpression(prop.initializer)) {
+          collectPropDescriptions(prop.initializer, `${toolName}.parameters`)
+        }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return { count, items }
+}
+
+function extractStatusGuidanceStrings(source: string, fileName: string): string[] {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const out: string[] = []
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isPropertyAssignment(node) || ts.isVariableDeclaration(node))
+      && ((ts.isIdentifier(node.name) && node.name.text === 'statusGuidance') || (ts.isStringLiteral(node.name) && node.name.text === 'statusGuidance'))
+      && node.initializer
+    ) {
+      collectStringLiteralsInSubtree(node.initializer, out)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return out
+}
+
+function extractNamedFunctionStrings(
+  source: string,
+  fileName: string,
+  matchFn: (name: string, isExported: boolean) => boolean,
+): { readonly fnCount: number; readonly items: Array<readonly [string, string]> } {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  let fnCount = 0
+  const items: Array<readonly [string, string]> = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+      const isExported = Boolean(node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword))
+      if (matchFn(node.name.text, isExported)) {
+        fnCount += 1
+        const texts: string[] = []
+        collectStringLiteralsInSubtree(node.body, texts)
+        for (const t of texts) items.push([node.name.text, t])
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return { fnCount, items }
 }
 
 function checkModelVisibleToolConstants(bundleDir: string, fail: (msg: string) => void): void {
@@ -613,13 +754,73 @@ function checkModelVisibleToolConstants(bundleDir: string, fail: (msg: string) =
   for (const target of targets) {
     const abs = join(bundleDir, target.rel)
     const source = readText(abs)
-    if (source === null) continue
-    for (const [name, text] of extractStaticStringConstants(source, target.rel, target.names)) {
-      try {
-        assertNoExamWords(text, `${target.rel} ${name}`)
-      } catch (error) {
-        fail(`模型可见常量含考场词：${error instanceof Error ? error.message : String(error)}`)
+    if (source === null) {
+      fail(`缺少模型可见常量文件：${target.rel}`)
+      continue
+    }
+    const extracted = extractStaticStringConstants(source, target.rel, target.names)
+    const foundNames = new Set(extracted.map(([name]) => name))
+    for (const requiredName of target.names) {
+      if (!foundNames.has(requiredName)) {
+        fail(`模型可见常量缺失或已重命名：${target.rel} ${requiredName}`)
       }
+    }
+    for (const [name, text] of extracted) {
+      checkExtractedText(text, `${target.rel} ${name}`, fail)
+    }
+  }
+
+  const toolingSrc = readText(join(bundleDir, 'src/tools/tooling.ts'))
+  if (toolingSrc !== null) {
+    const tools = extractReadToolDescriptions(toolingSrc, 'src/tools/tooling.ts')
+    if (tools.count < 8) {
+      fail(`src/tools/tooling.ts 仅解析到 ${tools.count} 个 readTool 声明（预期 >= 8）`)
+    }
+    for (const [label, text] of tools.items) {
+      checkExtractedText(text, `src/tools/tooling.ts ${label}`, fail)
+    }
+  }
+
+  const hostSrc = readText(join(bundleDir, 'src/host/index.ts'))
+  if (hostSrc === null) {
+    fail('缺少模型可见文案文件：src/host/index.ts')
+  } else {
+    const guidance = extractStatusGuidanceStrings(hostSrc, 'src/host/index.ts')
+    if (guidance.length < 1) {
+      fail('src/host/index.ts 未找到 statusGuidance 模型可见提示文案')
+    }
+    for (const text of guidance) {
+      checkExtractedText(text, 'src/host/index.ts statusGuidance', fail)
+    }
+  }
+
+  const wfRunnerSrc = readText(join(bundleDir, 'src/tools/workflow-runner.ts'))
+  if (wfRunnerSrc === null) {
+    fail('缺少模型可见提示文件：src/tools/workflow-runner.ts')
+  } else {
+    const promptRes = extractNamedFunctionStrings(wfRunnerSrc, 'src/tools/workflow-runner.ts', (name) => name === 'buildRoleTaskPrompt')
+    if (promptRes.fnCount < 1) {
+      fail('src/tools/workflow-runner.ts 未找到 buildRoleTaskPrompt 函数')
+    }
+    for (const [name, text] of promptRes.items) {
+      checkExtractedText(text, `src/tools/workflow-runner.ts ${name}`, fail)
+    }
+  }
+
+  const renderSrc = readText(join(bundleDir, 'src/tools/render.ts'))
+  if (renderSrc === null) {
+    fail('缺少模型可见渲染文件：src/tools/render.ts')
+  } else {
+    const renderRes = extractNamedFunctionStrings(
+      renderSrc,
+      'src/tools/render.ts',
+      (name, isExported) => isExported && (name.startsWith('render') || name === 'buildDealMustNegotiateText'),
+    )
+    if (renderRes.fnCount < 8) {
+      fail(`src/tools/render.ts 仅解析到 ${renderRes.fnCount} 个导出 render*/buildDealMustNegotiateText 函数（预期 >= 8）`)
+    }
+    for (const [name, text] of renderRes.items) {
+      checkExtractedText(text, `src/tools/render.ts ${name}`, fail)
     }
   }
 }

@@ -247,10 +247,11 @@ function deriveCrossBrief({
     }
   }
 
-  const quoteOpportunityLinks: Record<string, string | null> = {}
+  const quoteOpportunityLinksMap = new Map<string, string | null>()
   for (const quote of quotes?.quotes ?? []) {
-    quoteOpportunityLinks[quote.quoteId] = resolveQuoteOpportunityId(quote, opportunities)
+    quoteOpportunityLinksMap.set(quote.quoteId, resolveQuoteOpportunityId(quote, opportunities))
   }
+  const quoteOpportunityLinks: Record<string, string | null> = Object.fromEntries(quoteOpportunityLinksMap)
 
   const gapDealsJoined = (overview?.gapCoverage?.deals ?? []).map((deal) => {
     const h = oppById.get(deal.opportunityId)
@@ -511,10 +512,10 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
   const fixedBp = Array.isArray(archetypes?.blueprints)
     ? archetypes.blueprints.find((b) => b.id === 'fixed-delivery')
     : undefined
-  const quoteRuleOverrides: Partial<Record<
+  const quoteRuleOverrides = new Map<
     'floorMarginBps' | 'targetMarginBps' | 'maxStandardWarrantyYears' | 'minAdvanceRatioBps' | 'fundingDaysAlert',
     number
-  >> = {}
+  >()
   if (fixedBp?.thresholds && baseRules?.quote) {
     const quoteRuleKeys = [
       'floorMarginBps',
@@ -526,19 +527,20 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
     for (const key of quoteRuleKeys) {
       const value = fixedBp.thresholds[key]
       if (typeof value === 'number' && Number.isSafeInteger(value)) {
-        quoteRuleOverrides[key] = value
+        quoteRuleOverrides.set(key, value)
       }
     }
   }
   const effectiveRules = fixedBp?.thresholds && baseRules?.quote
-    ? { ...baseRules, quote: { ...baseRules.quote, ...quoteRuleOverrides } }
+    ? { ...baseRules, quote: { ...baseRules.quote, ...Object.fromEntries(quoteRuleOverrides) } }
     : baseRules
   const opportunitiesForLink: readonly { opportunityId?: string; name?: string; customer?: string }[] =
     Array.isArray(health?.opportunities) ? health.opportunities : []
-  const quoteOpportunityLinks: Record<string, string | null> = {}
+  const quoteOpportunityLinksMap = new Map<string, string | null>()
   for (const quote of quotes?.quotes ?? []) {
-    quoteOpportunityLinks[quote.quoteId] = resolveQuoteOpportunityId(quote, opportunitiesForLink)
+    quoteOpportunityLinksMap.set(quote.quoteId, resolveQuoteOpportunityId(quote, opportunitiesForLink))
   }
+  const quoteOpportunityLinks: Record<string, string | null> = Object.fromEntries(quoteOpportunityLinksMap)
   const normalizeHealthForBoard = (h: typeof health) => ({
     ...h,
     opportunities: h.opportunities.map((opp) => ({

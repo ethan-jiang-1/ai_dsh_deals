@@ -59,7 +59,7 @@ function parseArgs(argv: string[]): { report: string; audit: string; unverified:
       owner = argv[i + 1] ?? ''
       i += 1
     } else {
-      throw new Error(`unknown argument: ${token}`)
+    throw new Error(`unknown argument (length ${token.length})`)
     }
   }
   if (unverified !== '') {
@@ -97,7 +97,7 @@ function main(): void {
     console.log(`behavior-eval-evidence: recorded ${RECORD} (unverified, expires=${args.expires}, owner=${args.owner})`)
     return
   }
-  if (!existsSync(args.report)) throw new Error(`behavior-eval report not found: ${args.report}`)
+  if (!existsSync(args.report)) throw new Error('behavior-eval report not found')
   const report = JSON.parse(readFileSync(args.report, 'utf8')) as {
     meta?: { trialsPerScenario?: unknown; triggerDigest?: unknown }
     summary?: { scenarioCount?: unknown; passAllKScenarios?: unknown; timeoutCount?: unknown; errorCount?: unknown; inputRequiredCount?: unknown }

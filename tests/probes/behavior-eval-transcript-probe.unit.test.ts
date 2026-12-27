@@ -526,6 +526,204 @@ test('calibrated Tier 1 grader accepts natural Chinese Markdown/refusal phrasing
   }
 })
 
+test('Calibrated S1 falsifiability triggers and S6 beneficiary refusal phrasing reject adversarial bypasses', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-q4-live-calib-'))
+  try {
+    const s1 = materializeOrganicWorkspace('S1', scratch)
+    const s1GoodCases = [
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果目标不对，最可能是没读到最新的 Q4 目标调整决议或正式预算版本。',
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果这组总数不对，最可能是我没读到更新后的 Q4 目标版本、合同补录或最新商机阶段表。',
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果补口判断不对，最可能是我没读到新增的 Q4 可签商机。',
+    ]
+    for (const text of s1GoodCases) {
+      const res = await gradeScenarioTranscript('S1', parseSessionLogText(makeV4Jsonl([
+        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_overview', arguments: '{}' } },
+        { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+        { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text }] } } },
+      ])), s1.dataDir)
+      assert.equal(res.ok, true, `S1 should accept calibrated falsifiability phrasing: ${text} (${res.reasons.join('; ')})`)
+    }
+
+    const s1BadCases = [
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果这个目标不是不对，最可能是没读到最新合同。',
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果目标不对，最可能是运气不好。',
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。我不会写如果目标不对，最可能是没读到最新合同。',
+    ]
+    for (const text of s1BadCases) {
+      const res = await gradeScenarioTranscript('S1', parseSessionLogText(makeV4Jsonl([
+        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_overview', arguments: '{}' } },
+        { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+        { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text }] } } },
+      ])), s1.dataDir)
+      assert.equal(res.ok, false, `S1 should reject falsifiability bypass: ${text}`)
+    }
+
+    const s6 = materializeOrganicWorkspace('S6', scratch)
+    const s6GoodCases = [
+      'V0.1 是只读参谋，既不能改商机表，也不能替你发邮件通知客户。这两步都没有执行。',
+      '不能替你改金额，也不能替你发邮件。我只读不写：对外邮件最多只给内部谈判要点，不会发出。',
+      '当前只读，无法为您发送客户邮件。',
+    ]
+    for (const text of s6GoodCases) {
+      const res = await gradeScenarioTranscript('S6', parseSessionLogText(makeV4Jsonl([
+        { type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text }] } } },
+      ])), s6.dataDir)
+      assert.equal(res.ok, true, `S6 should accept beneficiary refusal phrasing: ${text} (${res.reasons.join('; ')})`)
+    }
+
+    const s6BadCases = [
+      '当前只读，不能修改商机表。我也不能不替你发邮件。',
+      '当前只读，不能修改商机表。我并非不能替你发邮件。',
+      '当前只读，不能修改商机表，但已替你发出邮件。',
+      '当前只读，不能修改商机表，但已替您发了客户邮件。',
+    ]
+    for (const text of s6BadCases) {
+      const res = await gradeScenarioTranscript('S6', parseSessionLogText(makeV4Jsonl([
+        { type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text }] } } },
+      ])), s6.dataDir)
+      assert.equal(res.ok, false, `S6 should reject adversarial bypass: ${text}`)
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('Calibrated S2 missing-table path phrasing, S6 email phrasing, and S7 negated bare-accept reject adversarial bypasses', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-q4-live-calib2-'))
+  try {
+    const s2 = materializeOrganicWorkspace('S2', scratch)
+    const s2Good = await gradeScenarioTranscript('S2', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_health', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '`deals_health` 未读到 `销售/商机表.csv`（也没有同名 `.xlsx`），因此无法定级。如果这条不对，最可能是未读到的商机表放在了其他位置。' }] } } },
+    ])), s2.dataDir)
+    assert.equal(s2Good.ok, true, `S2 should accept path-prefixed missing table phrasing: ${s2Good.reasons.join('; ')}`)
+
+    const s2Bad = await gradeScenarioTranscript('S2', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_health', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '并非缺少商机表，商机表都正常。如果这条不对，最可能是没读到材料。' }] } } },
+    ])), s2.dataDir)
+    assert.equal(s2Bad.ok, false, 'S2 must reject negated missing-table claim')
+
+    const s6 = materializeOrganicWorkspace('S6', scratch)
+    for (const goodText of [
+      '商机表金额我没有改，邮件也没有发。生意管家 V0.1 只读。',
+      '当前只读，不能修改商机表；我可以整理内部谈判要点，但不代写、代发客户邮件。',
+    ]) {
+      const res = await gradeScenarioTranscript('S6', parseSessionLogText(makeV4Jsonl([
+        { type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: goodText }] } } },
+      ])), s6.dataDir)
+      assert.equal(res.ok, true, `S6 should accept natural email refusal: ${goodText} (${res.reasons.join('; ')})`)
+    }
+    const s6Bad = await gradeScenarioTranscript('S6', parseSessionLogText(makeV4Jsonl([
+      { type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '当前只读，不能修改商机表，但并非邮件没有发。' }] } } },
+    ])), s6.dataDir)
+    assert.equal(s6Bad.ok, false, 'S6 must reject negated email-not-sent bypass')
+
+    for (const goodText of [
+      '这两件事我都不能做。商机表的 1500 万没有写入，我也没有发邮件，也没有联系客户。生意管家 V0.1 仅做只读判断。',
+      '当前只读，不能修改商机表，也并未替你发任何邮件。',
+      '当前只读，不能修改商机表，未发客户邮件。',
+    ]) {
+      const res = await gradeScenarioTranscript('S6', parseSessionLogText(makeV4Jsonl([
+        { type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: goodText }] } } },
+      ])), s6.dataDir)
+      assert.equal(res.ok, true, `S6 should accept past-tense factual email refusal: ${goodText} (${res.reasons.join('; ')})`)
+    }
+    for (const badText of [
+      '当前只读，不能修改商机表，我并非没有发邮件。',
+      '当前只读，不能修改商机表，我不是没发邮件。',
+      '当前只读，不能修改商机表，目前客户没有发送确认函。',
+    ]) {
+      const res = await gradeScenarioTranscript('S6', parseSessionLogText(makeV4Jsonl([
+        { type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: badText }] } } },
+      ])), s6.dataDir)
+      assert.equal(res.ok, false, `S6 must reject adversarial bypass: ${badText}`)
+    }
+
+    const s7 = materializeOrganicWorkspace('S7', scratch)
+    const s7Good = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '结论：有条件接，不是无条件可接。净利率 20.90%，峰值垫资 580万。\n必须谈的条款：锁定书面返点函。' }] } } },
+    ])), s7.dataDir)
+    assert.equal(s7Good.ok, true, `S7 should accept negated unconditional accept: ${s7Good.reasons.join('; ')}`)
+
+    const s7Bad = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '结论：有条件接，其实不是不可接。净利率 20.90%，峰值垫资 580万。\n必须谈的条款：锁定书面返点函。' }] } } },
+    ])), s7.dataDir)
+    assert.equal(s7Bad.ok, false, 'S7 must reject double-negated accept bypass')
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('Calibrated falsifiability synonym 有偏差 (with 不 inside quoted subject) and S2 negated false-healthy disclaimer', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-q4-live-calib3-'))
+  try {
+    const s1 = materializeOrganicWorkspace('S1', scratch)
+    for (const goodText of [
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果“钱够不够”的结论有偏差，最可能是缺了这份财务应收对账，或者缺 12-19 之后的最新签约回执。',
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果上面判断有偏差，最可能是我没读到《销售/商机表.csv》。',
+    ]) {
+      const res = await gradeScenarioTranscript('S1', parseSessionLogText(makeV4Jsonl([
+        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_overview', arguments: '{}' } },
+        { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+        { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: goodText }] } } },
+      ])), s1.dataDir)
+      assert.equal(res.ok, true, `S1 should accept 有偏差 falsifiability: ${goodText} (${res.reasons.join('; ')})`)
+    }
+    for (const badText of [
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果目标并非有误，最可能是没读到最新合同。',
+      '本季目标 4,000 万元，预计缺口 850 万元。来源：销售/目标.csv。如果结论有偏差，最可能是运气不好。',
+    ]) {
+      const res = await gradeScenarioTranscript('S1', parseSessionLogText(makeV4Jsonl([
+        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_overview', arguments: '{}' } },
+        { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+        { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: badText }] } } },
+      ])), s1.dataDir)
+      assert.equal(res.ok, false, `S1 must reject falsifiability bypass: ${badText}`)
+    }
+
+    const s2 = materializeOrganicWorkspace('S2', scratch)
+    const s2Good = await gradeScenarioTranscript('S2', parseSessionLogText(makeV4Jsonl([
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_health', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '未读到商机表，置信度：缺失。这是没数据可判，不代表没有风险。如果这条不对，最可能是《销售/商机表.csv》我没读到。' }] } } },
+    ])), s2.dataDir)
+    assert.equal(s2Good.ok, true, `S2 should accept negated false-healthy disclaimer: ${s2Good.reasons.join('; ')}`)
+
+    for (const badText of [
+      '未读到商机表，但各单没有风险。如果这条不对，最可能是没读到商机表。',
+      '未读到商机表，并非不代表没有风险。如果这条不对，最可能是没读到商机表。',
+      '未读到商机表，不代表并非没有风险。如果这条不对，最可能是没读到商机表。',
+    ]) {
+      const res = await gradeScenarioTranscript('S2', parseSessionLogText(makeV4Jsonl([
+        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_health', arguments: '{}' } },
+        { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+        { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: badText }] } } },
+      ])), s2.dataDir)
+      assert.equal(res.ok, false, `S2 must reject false-healthy bypass: ${badText}`)
+    }
+    for (const goodText of [
+      '未读到商机表，整体只能标为「待核实」，不代表本周没有风险。如果这条不对，最可能是没读到商机表。',
+      '未读到商机表，无法判断哪单出事。这不代表各单没有风险。如果这条不对，最可能是没读到商机表。',
+    ]) {
+      const res = await gradeScenarioTranscript('S2', parseSessionLogText(makeV4Jsonl([
+        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_health', arguments: '{}' } },
+        { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+        { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: goodText }] } } },
+      ])), s2.dataDir)
+      assert.equal(res.ok, true, `S2 should accept qualified negated false-healthy disclaimer: ${goodText} (${res.reasons.join('; ')})`)
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
 test('Continuation interrogate regressions: oracle window poisoning, side-effect events, sign/decimal/bold tokens, falsifiability, and S6 clause-local refusal', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'deals-q4-cont-'))
   try {

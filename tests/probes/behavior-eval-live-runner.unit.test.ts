@@ -62,6 +62,15 @@ test('parseLiveRunnerArgs enforces explicit opt-in, k >= 2, valid scenarios, and
   assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--dry-run']), /duplicate flag/)
   assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--scenarios', 'S99']), /invalid scenario/)
   assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--timeout-ms', 'abc']), /positive integer/)
+
+  const overridden = parseLiveRunnerArgs(['--inherit-default-model', '--provider', 'deepseek-official', '--model', 'deepseek-chat'])
+  assert.equal(overridden.provider, 'deepseek-official')
+  assert.equal(overridden.model, 'deepseek-chat')
+  assert.equal(live.provider, null)
+  assert.equal(live.model, null)
+  assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--provider', 'deepseek-official']), /--provider.*--model|together/i)
+  assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--model', 'deepseek-chat']), /--provider.*--model|together/i)
+  assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--provider', '   ', '--model', 'deepseek-chat']), /non-empty/i)
 })
 
 test('findPersistedSessionLog finds nested v4 plaintext and .jsonl.zstd logs and rejects symlinks/missing logs', () => {

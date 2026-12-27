@@ -40,6 +40,7 @@ import {
   extractBlueprintOverlay,
   hydrateCompositeSubPackageThresholds,
   isBlueprintCustomized,
+  normalizeCanonicalDealInput,
   resolveArchetypeIdAlias,
   runMoqStressSweep,
   type DealArchetypeBlueprintRecord,
@@ -55,7 +56,7 @@ import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.t
 import { inspectHistoryBaseline } from '../engine/quote-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
-import { createSafeError, redactErrorText } from '../engine/schema-boundary.ts'
+import { createNullProtoDict, createSafeError, redactErrorText } from '../engine/schema-boundary.ts'
 import {
   buildDealMustNegotiateText,
   renderArchetypes,
@@ -594,16 +595,16 @@ function assertArgs(args: unknown, allowed: readonly string[]): asserts args is 
 function optionalString(args: ToolArgs, key: string): string | undefined {
   const value = args[key]
   if (value === undefined) return undefined
-  if (typeof value !== 'string') throw new Error(`${key} 必须是字符串`)
+  if (typeof value !== 'string') throw new Error(`${redactErrorText(key)} 必须是字符串`)
   const trimmed = value.trim()
   return trimmed === '' ? undefined : trimmed
 }
 
 function optionalSelector(args: ToolArgs, key: string): string | undefined {
   if (args[key] === undefined) return undefined
-  if (typeof args[key] !== 'string') throw new Error(`${key} 必须是字符串`)
+  if (typeof args[key] !== 'string') throw new Error(`${redactErrorText(key)} 必须是字符串`)
   const trimmed = args[key].trim()
-  if (trimmed === '') throw new Error(`${key} 不能为空字符串`)
+  if (trimmed === '') throw new Error(`${redactErrorText(key)} 不能为空字符串`)
   return trimmed
 }
 
@@ -885,7 +886,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool<RenderDealAnalysisValue & { readonly canonicalInput: DealAnalyzeInput }>({
     name: 'deals_analyze_deal',
-    description: '对任意商业形态单据执行确定性整数分/基点经济测算（支持定制交付 fixed-delivery、设备分销 trade-epc、订阅运维 recurring-saas、按人月驻场 time-material、定制生产 milestone-mfg、混合拆包 composite、以及未知长尾单 general-fallback）。只读不改底表；原文摘录自动做工作区校验；缺关键成本/口径时严守「待核实」不编造；回答最后一句必须是工具返回的 mustNegotiateText。',
+    description: '对任意商业形态单据执行确定性整数分/基点经济测算（支持定制交付 fixed-delivery、设备分销 trade-epc、订阅运维 recurring-saas、按人月驻场 time-material、定制生产 milestone-mfg、混合拆包 composite、以及未知长尾单 general-fallback）。只读不改底表；原文摘录自动做工作区校验；缺关键成本/口径时严守「待核实」不编造；回答必须原样保留工具返回的裁决词 verdict（能接／有条件接／不能接／待核实），不得改写为「可以接」等近似措辞，且回答最后一句必须是工具返回的 mustNegotiateText。',
     allowed: [
       'dataDir', 'asOf', 'dealId', 'title', 'customer', 'archetypeId',
       'anchorType', 'anchorId', 'fixedDelivery', 'tradeEpc', 'recurringSaas',
@@ -975,7 +976,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       }
       const archetypeId = resolveArchetypeIdAlias(args.archetypeId)
       if (!archetypeId) {
-        throw new Error(`archetypeId 非法：${String(args.archetypeId)}`)
+        throw new Error(`archetypeId 非法：${redactErrorText(String(args.archetypeId))}`)
       }
       const rawUnknowns = Array.isArray(args.unknowns) ? args.unknowns : []
       const unknowns: DealUnknown[] = rawUnknowns.map((entry: unknown) => {
@@ -1038,7 +1039,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         const fdBpThresholds = blueprintById.get('fixed-delivery')?.thresholds ?? {}
         const mergeFdRules = (fd: FixedDeliveryInput): FixedDeliveryInput => {
           if (fd === null || typeof fd !== 'object') return fd
-          const merged: Record<string, unknown> = {}
+          const merged = createNullProtoDict<unknown>()
           // Only legacy non-blueprint keys come from 规则.json directly; the 5
           // blueprint threshold keys strictly follow Layer 0 -> 规则.json -> Layer 1 -> caller.
           if (companyQuote) {
@@ -1072,17 +1073,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         }
       }
 
-      if (composite !== null && typeof composite === 'object' && Array.isArray(composite.subPackages)) {
-        composite = {
-          ...composite,
-          subPackages: composite.subPackages.map((sp) => {
-            if (sp === null || typeof sp !== 'object' || typeof sp.archetypeId !== 'string') return sp
-            const canonical = resolveArchetypeIdAlias(sp.archetypeId)
-            return canonical !== undefined && canonical !== sp.archetypeId ? { ...sp, archetypeId: canonical } : sp
-          }),
-        }
-      }
-      const rawCanonicalInput: RawDealAnalyzeInput = {
+      const rawCanonicalInput = normalizeCanonicalDealInput({
         archetypeId,
         dealId: args.dealId.trim(),
         title: args.title.trim(),
@@ -1097,7 +1088,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         ...(args.generalFallback ? { generalFallback: args.generalFallback as RawGeneralFallbackInput } : {}),
         unknowns,
         evidence: verifiedEvidence.map(({ reason: _reason, ...rest }) => rest),
-      }
+      }, asOf) as RawDealAnalyzeInput
 
       const explicitSubKeys = collectExplicitCompositeSubKeysFromDeal(args)
       const topHydrated: DealAnalyzeInput = activeBlueprint
@@ -1437,7 +1428,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           throw new Error('action=get 必须提供合法的 archetypeId')
         }
         const bp = loaded.blueprints.find((item) => item.id === targetArchId)
-        if (!bp) throw new Error(`未找到蓝图 ${targetArchId}`)
+        if (!bp) throw new Error(`未找到蓝图 ${redactErrorText(targetArchId)}`)
         return {
           ok: true,
           dataDir: root,
@@ -1486,7 +1477,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool<RenderWorkflowAuditValue & Record<string, unknown>>({
     name: 'deals_audit_workflow',
-    description: '执行只读显性多角色核查工作流（支持 dry-run 零模型预演，或 live 经宿主 ctx.subagents 波次并行编排并由宿主门禁交错核验原文与确定性算账）。不写业务系统、不创建日程或快照。',
+    description: '执行只读显性多角色核查工作流（支持 dry-run 零模型预演，或 live 经宿主 ctx.subagents 波次并行编排并由宿主门禁交错核验原文与确定性算账）。当用户仅要求预演或试跑时只调用 mode="dry-run"，不得自行升级为 mode="live"。不写业务系统、不创建日程或快照。',
     allowed: ['dataDir', 'asOf', 'workflowId', 'mode', 'dealInput', 'humanApproved'],
     parameters: {
       type: 'object',
@@ -1494,7 +1485,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         dataDir: DATA_DIR,
         asOf: AS_OF,
         workflowId: { type: 'string', description: '目标多角色工作流 ID（如 wf-composite-parallel-audit）。' },
-        mode: { type: 'string', enum: ['dry-run', 'live'], description: '执行模式：dry-run（零模型预演，默认）或 live（需运行态挂载 ctx.subagents）。' },
+        mode: { type: 'string', enum: ['dry-run', 'live'], description: '执行模式：dry-run（零模型预演，默认；用户要求预演时仅用此模式，不追加 live）或 live（仅在用户明确要求正式派出子角色实跑时使用，需运行态挂载 ctx.subagents）。' },
         dealInput: { type: 'object', description: '结构化单据输入（与 deals_analyze_deal 字段一致）。' },
         humanApproved: { type: 'boolean', description: '当流程要求启动前人工确认时，仅在老板明确确认后置为 true。' },
       },

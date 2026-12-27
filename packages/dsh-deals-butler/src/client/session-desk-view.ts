@@ -10,6 +10,11 @@
  * Strictly zero top-level React imports and zero Node built-ins.
  */
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from '../engine/quote-core.ts'
+import type { ClientComponent, ClientEvidenceLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
+import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
+import type { DealCanvasEvidenceChip } from './deal-canvas-view.ts'
+import type { SandboxProps } from './sandbox-view.ts'
 import type { AuditStepRecord, NormalizedWorkflowAuditMeta } from '../engine/workflow-audit-core.ts'
 import {
   buildHeroDecisionCards,
@@ -17,6 +22,7 @@ import {
   collectionInstallmentKey,
   formatAnchorDisplayId,
   type CollectionInstallmentLike,
+  type HeroCardMeta,
 } from './cockpit-seams.ts'
 import {
   buildCollectionFollowupPrompt,
@@ -162,19 +168,143 @@ export function promoteSessionDeskInspectionTarget(views: unknown): void {
   }
 }
 
+interface DeskEvidenceLike extends UnknownRecord {
+  readonly evidenceId?: string
+  readonly file?: string
+  readonly locator?: string
+  readonly excerpt?: string
+  readonly verified?: boolean
+}
+
+interface DeskQuoteLike extends UnknownRecord {
+  readonly quoteId?: string
+  readonly customer?: string
+  readonly project?: string
+  readonly projectType?: string
+  readonly verdict?: string
+  readonly verdictReason?: string
+  readonly confidence?: string
+  readonly trueMarginBps?: number
+  readonly floorMarginBps?: number
+  readonly floorPriceCents?: number
+  readonly targetMarginBps?: number
+  readonly targetPriceCents?: number
+  readonly inputs?: { readonly quoteAmountCents?: number }
+  readonly mustNegotiate?: readonly { readonly key?: string; readonly label?: string; readonly demand?: string }[]
+  readonly historyDeviation?: { readonly available?: boolean; readonly projectType?: string; readonly sampleSize?: number }
+  readonly evidence?: readonly DeskEvidenceLike[]
+}
+
+interface DeskRiskLike extends UnknownRecord {
+  readonly id?: string
+  readonly label?: string
+  readonly state?: string
+  readonly confidence?: string
+  readonly detail?: string
+  readonly reasoning?: string
+  readonly evidence?: readonly DeskEvidenceLike[]
+}
+
+interface DeskDealLike extends UnknownRecord {
+  readonly opportunityId?: string
+  readonly customer?: string
+  readonly name?: string
+  readonly stage?: string
+  readonly amountCents?: number
+  readonly health?: { readonly label?: string }
+  readonly risks?: readonly DeskRiskLike[]
+}
+
+interface DeskCollectionLike extends CollectionInstallmentLike, UnknownRecord {
+  readonly customer?: string
+  readonly dueCents?: number
+  readonly receivedCents?: number
+  readonly evidence?: readonly DeskEvidenceLike[]
+}
+
+interface DeskSnapshotLike extends UnknownRecord {
+  readonly ok?: boolean
+  readonly demo?: boolean
+  readonly asOf?: string
+  readonly quarter?: string
+  readonly generatedAt?: string
+  readonly effectiveRules?: UnknownRecord
+  readonly quotes?: { readonly quotes?: readonly DeskQuoteLike[] }
+  readonly health?: {
+    readonly flaggedDealCount?: number
+    readonly opportunities?: readonly DeskDealLike[]
+    readonly attention?: readonly DeskDealLike[]
+    readonly needsVerification?: readonly DeskDealLike[]
+  }
+  readonly overview?: {
+    readonly figures?: {
+      readonly gapCents?: number | null
+      readonly targetCents?: number | null
+      readonly signedCents?: number | null
+      readonly highConfidenceCents?: number | null
+    }
+    readonly collections?: {
+      readonly overdueCents?: number | null
+      readonly items?: readonly DeskCollectionLike[]
+    }
+    readonly gapCoverage?: {
+      readonly deals?: readonly { readonly opportunityId?: string; readonly name?: string; readonly stage?: string; readonly amountCents?: number }[]
+    }
+  }
+}
+
+interface DeskStoreLike {
+  getSnapshot(): {
+    readonly snapshot: ClientSnapshotLike | null
+    readonly focusAnchorId?: string | null
+    readonly seamExtensions?: { readonly heroCardMetaByAnchor?: Readonly<Record<string, HeroCardMeta>> }
+  }
+  subscribe(listener: () => void): () => void
+  focusAnchorForSession?(sessionId: string): string | null | undefined
+  setPendingSeedPrompt?(sessionId: string, text: string): void
+}
+
+interface DeskViewProps extends UnknownRecord {
+  readonly sessionId?: string
+  readonly t?: TranslatorFn
+  readonly useSessions?: <R>(selector: (s: UnknownRecord) => R) => R
+  readonly viewRequest?: { readonly view?: string; readonly focus?: { readonly kind?: string; readonly callId?: string } }
+  readonly completeViewRequest?: () => void
+  readonly openView?: (view: string, focus?: UnknownRecord) => void
+}
+
+type DeskCanvasEntryLike = DealCanvasMeta
+
+interface DeskEvidenceSelection {
+  readonly item: ClientEvidenceLike
+  readonly snapshot: ClientSnapshotLike | null
+  readonly sessionId: string
+  readonly sourceKey: string
+  readonly source: unknown
+}
+
 export function createSessionDeskView(
-  React: any,
-  ui: any,
-  store: any,
+  React: ReactLike,
+  ui: UiPrimitives,
+  store: DeskStoreLike,
   deps: {
-    QuoteSandboxPanel: any
-    DealCanvasPanel?: any
-    OriginalContent: any
+    QuoteSandboxPanel: ClientComponent<SandboxProps>
+    DealCanvasPanel?: ClientComponent<{
+      t: TranslatorFn
+      meta: DealCanvasMeta
+      density?: 'full' | 'toolview' | 'sidebar'
+      onOpenEvidence?: (ev: DealCanvasEvidenceChip) => void
+      onSendToChat?: (prompt: string) => void
+    }>
+    OriginalContent: ClientComponent<{ t: TranslatorFn; result: UnknownRecord | null | undefined }>
     PANEL_ID: string
   },
 ) {
   const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
-  const { useEffect, useRef, useState } = React
+  const { useEffect, useState } = React
+  const useRef: <T>(initial: T) => { current: T } = React.useRef
+    ? (<T,>(initial: T) => React.useRef!(initial))
+    : (<T,>(initial: T) => ({ current: initial }))
   const useEvidenceLoad = createEvidenceLoader(React)
 
   function useFusionState() {
@@ -183,55 +313,40 @@ export function createSessionDeskView(
     return snap
   }
 
-  function readMatter(props: any, ctx: any): any {
+  function readSessionProjection<T>(props: DeskViewProps, ctx: ClientHostContextLike | null | undefined, key: string): T | null {
     const sid = props?.sessionId
-    if (typeof props?.useSessions === 'function') {
-      return props.useSessions((s: any) => (sid ? (s?.byId?.[sid]?.projectionValues?.dealsMatter ?? null) : null))
-    }
-    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
-    if (sessions?.list?.getSnapshot && sid) {
-      return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.dealsMatter ?? null
-    }
-    return null
-  }
-
-  function readCanvas(props: any, ctx: any): any {
-    const sid = props?.sessionId
-    if (typeof props?.useSessions === 'function') {
-      return props.useSessions((s: any) => (sid ? (s?.byId?.[sid]?.projectionValues?.dealsCanvas ?? null) : null))
-    }
-    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
-    if (sessions?.list?.getSnapshot && sid) {
-      return sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues?.dealsCanvas ?? null
-    }
-    return null
-  }
-
-  function readAudit(props: Record<string, unknown>, ctx: Record<string, unknown>): { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } | null {
-    const sid = typeof props?.sessionId === 'string' ? props.sessionId : ''
-    if (!sid) return null
-    const extract = (s: unknown): { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } | null => {
-      if (!s || typeof s !== 'object') return null
-      const byId = (s as { readonly byId?: Record<string, { readonly projectionValues?: { readonly dealsAudit?: { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } } }> }).byId
-      return byId?.[sid]?.projectionValues?.dealsAudit ?? null
+    const extract = (s: unknown): T | null => {
+      if (!s || typeof s !== 'object' || !sid) return null
+      const byId = (s as { readonly byId?: Record<string, { readonly projectionValues?: Record<string, unknown> }> }).byId
+      const val = byId?.[sid]?.projectionValues?.[key]
+      return (val ?? null) as T | null
     }
     if (typeof props?.useSessions === 'function') {
-      return (props.useSessions as (fn: (s: unknown) => unknown) => { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } | null)(extract)
+      return props.useSessions(extract)
     }
-    const getter = typeof ctx?.get === 'function' ? (ctx.get as (k: string) => unknown)('sessions') : ctx?.sessions
-    const sessions = getter && typeof getter === 'object'
-      ? (getter as { readonly list?: { readonly getSnapshot?: () => unknown } })
-      : null
+    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as { readonly list?: { readonly getSnapshot?: () => unknown } } | undefined
     if (typeof sessions?.list?.getSnapshot === 'function') {
       return extract(sessions.list.getSnapshot())
     }
     return null
   }
 
-  function sendDraftAndReturnToChat(ctx: any, props: any, text: string) {
+  function readMatter(props: DeskViewProps, ctx: ClientHostContextLike | null | undefined): { readonly anchorId?: string } | null {
+    return readSessionProjection<{ readonly anchorId?: string }>(props, ctx, 'dealsMatter')
+  }
+
+  function readCanvas(props: DeskViewProps, ctx: ClientHostContextLike | null | undefined): { readonly entries?: readonly DeskCanvasEntryLike[] } | null {
+    return readSessionProjection<{ readonly entries?: readonly DeskCanvasEntryLike[] }>(props, ctx, 'dealsCanvas')
+  }
+
+  function readAudit(props: DeskViewProps, ctx: ClientHostContextLike | null | undefined): { readonly entries?: readonly NormalizedWorkflowAuditMeta[] } | null {
+    return readSessionProjection<{ readonly entries?: readonly NormalizedWorkflowAuditMeta[] }>(props, ctx, 'dealsAudit')
+  }
+
+  function sendDraftAndReturnToChat(ctx: ClientHostContextLike | null | undefined, props: DeskViewProps, text: string) {
     const sid = props?.sessionId
-    const conv = ctx?.get?.('conversation') ?? ctx?.conversation
-    const sessions = ctx?.get?.('sessions') ?? ctx?.sessions
+    const conv = (ctx?.get?.('conversation') ?? ctx?.conversation) as { readonly input?: { readonly for?: (actx: unknown) => { readonly setDraft?: (t: string) => void } | null } } | undefined
+    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as { readonly scope?: (id: string) => unknown } | undefined
     let drafted = false
     if (sid && typeof conv?.input?.for === 'function' && typeof sessions?.scope === 'function') {
       try {
@@ -263,34 +378,43 @@ export function createSessionDeskView(
     }
   }
 
-  function resolveDeskTarget(snapshot: any, anchorId: string): {
+  function resolveDeskTarget(snapshot: ClientSnapshotLike | null, anchorId: string): {
     mode: 'overview' | 'quote' | 'deal' | 'collection'
-    quote: any | null
-    deal: any | null
-    collection: any | null
+    quote: DeskQuoteLike | null
+    deal: DeskDealLike | null
+    collection: DeskCollectionLike | null
     collectionKey: string | null
   } {
     if (!snapshot || snapshot.ok === false || !anchorId || anchorId === 'overview') {
       return { mode: 'overview', quote: null, deal: null, collection: null, collectionKey: null }
     }
-    const quotes: any[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+    const quotes: readonly DeskQuoteLike[] = Array.isArray(snapshot.quotes?.quotes) ? (snapshot.quotes.quotes as readonly DeskQuoteLike[]) : []
     const q = quotes.find((item) => item?.quoteId === anchorId) ?? null
     if (q) return { mode: 'quote', quote: q, deal: null, collection: null, collectionKey: null }
 
-    const opps: any[] = Array.isArray(snapshot.health?.opportunities)
-      ? snapshot.health.opportunities
-      : [...(snapshot.health?.attention ?? []), ...(snapshot.health?.needsVerification ?? [])]
+    const opps: readonly DeskDealLike[] = Array.isArray(snapshot.health?.opportunities)
+      ? (snapshot.health.opportunities as readonly DeskDealLike[])
+      : [...((snapshot.health?.attention ?? []) as readonly DeskDealLike[]), ...((snapshot.health?.needsVerification ?? []) as readonly DeskDealLike[])]
     const d = opps.find((item) => item?.opportunityId === anchorId) ?? null
     if (d) return { mode: 'deal', quote: null, deal: d, collection: null, collectionKey: null }
 
-    const cols: any[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
+    const cols: readonly DeskCollectionLike[] = Array.isArray(snapshot.overview?.collections?.items) ? (snapshot.overview.collections.items as readonly DeskCollectionLike[]) : []
     const resolvedCol = resolveCollectionInstallment(cols, anchorId)
     if (resolvedCol) return { mode: 'collection', quote: null, deal: null, collection: resolvedCol.item, collectionKey: resolvedCol.key }
 
     return { mode: 'overview', quote: null, deal: null, collection: null, collectionKey: null }
   }
 
-  function InlineEvidenceViewer({ t, item, asOf, quarter, scope, version, owner, onClose }: any) {
+  function InlineEvidenceViewer({ t, item, asOf, quarter, scope, version, owner, onClose }: {
+    readonly t: TranslatorFn
+    readonly item: ClientEvidenceLike | null
+    readonly asOf?: string
+    readonly quarter?: string
+    readonly scope?: string
+    readonly version?: unknown
+    readonly owner?: string
+    readonly onClose: () => void
+  }) {
     const evidenceId = item?.evidenceId
     const state = useEvidenceLoad(evidenceId, asOf, quarter, scope, version, owner)
 
@@ -316,13 +440,13 @@ export function createSessionDeskView(
     )
   }
 
-  function makeSessionDeskComponent(ctx: any, fallbackT: (key: string) => string) {
-    return function DealsSessionDeskView(props: any) {
+  function makeSessionDeskComponent(ctx: ClientHostContextLike | null | undefined, fallbackT: TranslatorFn) {
+    return function DealsSessionDeskView(props: DeskViewProps) {
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const matter = readMatter(props, ctx)
       const canvasProj = readCanvas(props, ctx)
-      const canvasEntries: any[] = Array.isArray(canvasProj?.entries) ? canvasProj.entries : []
+      const canvasEntries: readonly DeskCanvasEntryLike[] = Array.isArray(canvasProj?.entries) ? canvasProj.entries : []
       const auditProj = readAudit(props, ctx)
       const auditEntries: readonly NormalizedWorkflowAuditMeta[] = Array.isArray(auditProj?.entries) ? auditProj.entries : []
 
@@ -355,7 +479,7 @@ export function createSessionDeskView(
               ? `canvas:${canvasEntries[0].callId}`
               : (matter?.anchorId || sessionFocusAnchorId || (auditEntries[0] ? `audit:${auditEntries[0].callId}` : (canvasEntries[0] ? `canvas:${canvasEntries[0].callId}` : 'overview')))))
       const [selectedAnchorId, setSelectedAnchorId] = useState(initialAnchor)
-      const [evidenceSelection, setActiveEvidence] = useState(null as any)
+      const [evidenceSelection, setActiveEvidence] = useState<DeskEvidenceSelection | null>(null)
       const [selectedAuditStepId, setSelectedAuditStepId] = useState(null as string | null)
       const focusLockedRef = useRef(Boolean(matchedFocusCanvas || matchedFocusAudit))
       const prevAnchorRef = useRef(matter?.anchorId || sessionFocusAnchorId || '')
@@ -366,7 +490,7 @@ export function createSessionDeskView(
       // the full-width canvas never echoes the same quote/deal alongside the rightbar dossier.
       // Real DSH 0.3.0-rc.4 `sidebarRight` API exposes `isExpanded(): boolean` + `toggleExpanded(): void`.
       useEffect(() => {
-        const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
+        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
         if (!sr) return
         const isExpanded = typeof sr.isExpanded === 'function'
           ? sr.isExpanded() === true
@@ -508,11 +632,11 @@ export function createSessionDeskView(
         )
       }
 
-      const quotes: any[] = Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
-      const attention: any[] = Array.isArray(snapshot?.health?.attention) ? snapshot.health.attention : []
+      const quotes: readonly DeskQuoteLike[] = Array.isArray(snapshot?.quotes?.quotes) ? (snapshot.quotes.quotes as readonly DeskQuoteLike[]) : []
+      const attention: readonly DeskDealLike[] = Array.isArray(snapshot?.health?.attention) ? (snapshot.health.attention as readonly DeskDealLike[]) : []
       const flaggedDealCount = typeof snapshot?.health?.flaggedDealCount === 'number' ? snapshot.health.flaggedDealCount : attention.length
-      const unverified: any[] = Array.isArray(snapshot?.health?.needsVerification) ? snapshot.health.needsVerification : []
-      const collections: any[] = Array.isArray(snapshot?.overview?.collections?.items) ? snapshot.overview.collections.items : []
+      const unverified: readonly DeskDealLike[] = Array.isArray(snapshot?.health?.needsVerification) ? (snapshot.health.needsVerification as readonly DeskDealLike[]) : []
+      const collections: readonly DeskCollectionLike[] = Array.isArray(snapshot?.overview?.collections?.items) ? (snapshot.overview.collections.items as readonly DeskCollectionLike[]) : []
       const indexedCollections = collections.map((item, idx) => ({ item, idx, key: collectionInstallmentKey(item, idx) }))
       const overdueCols = indexedCollections.filter(({ item }) => item?.overdue === true)
       const figures = snapshot?.overview?.figures ?? {}
@@ -539,7 +663,7 @@ export function createSessionDeskView(
       // Always keep the active/session anchor in the switcher so exactly one tab
       // carries aria-selected="true" and users can return to it after navigating (BUG-220).
       if (effectiveAnchorId && effectiveAnchorId !== 'overview' && !switchItems.some((item) => item.id === effectiveAnchorId)) {
-        const allOpps: any[] = Array.isArray(snapshot?.health?.opportunities) ? snapshot.health.opportunities : []
+        const allOpps: readonly DeskDealLike[] = Array.isArray(snapshot?.health?.opportunities) ? snapshot.health.opportunities : []
         const extraQuote = quotes.find((q) => String(q.quoteId) === effectiveAnchorId)
         const extraDeal = allOpps.find((d) => String(d.opportunityId) === effectiveAnchorId)
         const extraCol = resolveCollectionInstallment(collections, selectedAnchorId)
@@ -566,14 +690,14 @@ export function createSessionDeskView(
         setActiveEvidence(null)
       }
 
-      const openEvidenceInline = (ev: any) => {
+      const openEvidenceInline = (ev: ClientEvidenceLike | null | undefined) => {
         if (!ev) return
         setActiveEvidence({ item: ev, snapshot, sessionId, sourceKey: evidenceSourceKey, source: evidenceSource })
       }
 
       const renderOverview = () => {
         const heroCards = buildHeroDecisionCards(snapshot, fusion.seamExtensions?.heroCardMetaByAnchor, t)
-        const gapDeals: any[] = Array.isArray(snapshot?.overview?.gapCoverage?.deals) ? snapshot.overview.gapCoverage.deals : []
+        const gapDeals = Array.isArray(snapshot?.overview?.gapCoverage?.deals) ? snapshot.overview.gapCoverage.deals : []
         return h('div', { className: 'dbt-desk-stack' },
           h('div', { className: 'dbt-desk-kpi-grid dbt-tabular' },
             h('div', { className: 'dbt-desk-kpi' },
@@ -593,7 +717,7 @@ export function createSessionDeskView(
             ),
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, t('overdue')),
-              h('strong', { className: `dbt-desk-kpi-val${overdueCols.length > 0 ? ' is-danger' : ''}` }, moneyOrMissing(snapshot.overview?.collections?.overdueCents)),
+              h('strong', { className: `dbt-desk-kpi-val${overdueCols.length > 0 ? ' is-danger' : ''}` }, moneyOrMissing(snapshot?.overview?.collections?.overdueCents)),
               h('span', { className: 'dbt-desk-kpi-meta' }, `${overdueCols.length} ${t('mustCount')}`),
             ),
           ),
@@ -661,10 +785,10 @@ export function createSessionDeskView(
         )
       }
 
-      const renderQuote = (quote: any) => {
-        const must: any[] = Array.isArray(quote.mustNegotiate) ? quote.mustNegotiate : []
+      const renderQuote = (quote: DeskQuoteLike) => {
+        const must = Array.isArray(quote.mustNegotiate) ? quote.mustNegotiate : []
         const history = quote.historyDeviation
-        const decisionBrief = buildQuoteDecisionBrief(quote, snapshot.effectiveRules)
+        const decisionBrief = buildQuoteDecisionBrief(quote, snapshot?.effectiveRules)
         const verdictEntry = VERDICT[String(quote.verdict ?? '')]
         const verdictText = verdictEntry ? t(verdictEntry.key) : String(quote.verdict ?? '')
         const quotePrompt = buildQuoteDeskPrompt(t, {
@@ -794,7 +918,7 @@ export function createSessionDeskView(
               quote,
               quotes,
               onSelectQuote: pickAnchor,
-              effectiveRules: snapshot.effectiveRules,
+              effectiveRules: snapshot?.effectiveRules,
               onInsertDraft: (text: string) => sendDraftAndReturnToChat(ctx, props, text),
             }),
           ),
@@ -813,7 +937,7 @@ export function createSessionDeskView(
               h('h3', null, t('quoteEvidence')),
               history?.available ? h('p', { className: 'dbt-detail-note', style: { marginTop: 0 } }, `${t('quoteHistory')} · ${history.projectType ?? ''} · ${t('quoteHistorySample')} ${history.sampleSize ?? '—'}`) : null,
               h('div', { className: 'dbt-chip-row', style: { marginTop: 8 } },
-                (Array.isArray(quote.evidence) ? quote.evidence : []).map((ev: any, idx: number) => h('button', {
+                (Array.isArray(quote.evidence) ? quote.evidence : []).map((ev: DeskEvidenceLike, idx: number) => h('button', {
                   key: `${ev.evidenceId ?? idx}`,
                   type: 'button',
                   className: 'dbt-evidence-btn',
@@ -825,8 +949,8 @@ export function createSessionDeskView(
         )
       }
 
-      const renderDeal = (deal: any) => {
-        const risks: any[] = Array.isArray(deal.risks) ? deal.risks : []
+      const renderDeal = (deal: DeskDealLike) => {
+        const risks: readonly DeskRiskLike[] = Array.isArray(deal.risks) ? deal.risks : []
         const confirmedRisks = risks.filter((r) => r?.state === '已发现')
         const pendingRisks = risks.filter((r) => r?.state === '待核实')
         const cleanRisks = risks.filter((r) => r?.state !== '已发现' && r?.state !== '待核实')
@@ -836,7 +960,7 @@ export function createSessionDeskView(
           confirmedRiskCount: confirmedRisks.length,
         })
 
-        const renderRiskRow = (r: any, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-desk-risk-card', 'data-state': r.state },
+        const renderRiskRow = (r: DeskRiskLike, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-desk-risk-card', 'data-state': r.state },
           h('div', { className: 'dbt-desk-card-head' },
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
               h('strong', null, r.label),
@@ -847,7 +971,7 @@ export function createSessionDeskView(
               ? h('button', {
                 type: 'button',
                 className: 'dbt-evidence-btn',
-                onClick: () => openEvidenceInline(r.evidence[0]),
+                onClick: () => openEvidenceInline(r.evidence?.[0]),
               }, h(Icon, { name: 'doc', size: 12 }), t('openOriginal'))
               : null,
           ),
@@ -902,7 +1026,7 @@ export function createSessionDeskView(
         )
       }
 
-      const renderCollection = (col: any) => {
+      const renderCollection = (col: DeskCollectionLike) => {
         const due = safeIntOrNull(col.dueCents)
         const received = safeIntOrNull(col.receivedCents)
         const outstanding = safeIntOrNull(col.outstandingCents)
@@ -955,7 +1079,7 @@ export function createSessionDeskView(
               pct === null ? null : h('span', { className: 'dbt-desk-progress-fill', style: { width: `${pct}%` } }),
             ),
             Array.isArray(col.evidence) && col.evidence.length > 0 ? h('div', { className: 'dbt-chip-row', style: { marginTop: 10 } },
-              col.evidence.map((ev: any, idx: number) => h('button', {
+              col.evidence.map((ev: DeskEvidenceLike, idx: number) => h('button', {
                 key: `${ev.evidenceId ?? idx}`,
                 type: 'button',
                 className: 'dbt-evidence-btn',

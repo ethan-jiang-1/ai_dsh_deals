@@ -40,7 +40,7 @@ const RULE_ID_SET: ReadonlySet<string> = new Set(INVARIANT_RULE_IDS)
 const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
   'no-new-explicit-any': '改用精确域类型，或 unknown + src/engine/schema-boundary.ts 边界解析器（严禁新增显式 any 掏空 strict: true）',
   'no-json-stringify-equality': '改用规范化字段比较或 canonical key helper（禁止 JSON.stringify 判语义相等，防键序漂移 BUG-270）',
-  'no-raw-fs-without-containment': '改用 src/engine/safe-path.ts 的 confineToDirectory*/readSafeContained*/readConfinedFile*/isPathInside/realpathIfExists 在执行 fs I/O 的同一函数内约束路径',
+  'no-raw-fs-without-containment': '改用 src/engine/safe-path.ts 的 confineToDirectory*/assertDirectoryExists/assertNonSymlinkDirSync/realpathInside*/assertPathInside/isPathInside 在执行 fs I/O 的同一作用域约束路径参数',
   'no-nullable-money-coercion': '改用 src/client/helpers.ts 的 formatWanOrMissing / safeIntOrNull（禁止将缺失金额/毛利静默强转为 0）',
   'no-plain-object-untrusted-dict': '改用 new Map() 或 Object.create(null) + Object.hasOwn（禁止裸 {} 动态键索引防 __proto__ 污染）',
   'no-raw-arg-in-error': '改用精确脱敏辅助函数（redactToken/redactSecret/redactErrorText/sanitizeForLog/maskSecret）或仅输出长度/错误码，禁止在报错里直插原始参数/凭据',
@@ -48,7 +48,7 @@ const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
   'no-double-cast-unknown': '禁止 `as unknown as` 双重强制转换；改用窄化 type guard、泛型接口或运行时校验',
   'no-float-money-math': '禁止在引擎对金额/费率执行浮点乘除或 parseFloat；改用 BigInt/整数分/基点与 src/engine/money.ts',
   'no-raw-escape-keydown': '禁止在 dialog-focus-trap.ts 之外手写 Escape keydown 监听；改用 src/client/dialog-focus-trap.ts 的 registerStackedDialog / handleStackedDialogKeyDown',
-  'no-silent-catch-in-host-tools': '禁止在 src/host/ 或 src/tools/ 中留空 catch 或仅注释吞错；改用 ctx.logger.warn、结构化错误返回或显式 ENOENT 分支',
+  'no-silent-catch-in-host-tools': 'src/host/ 与 src/tools/ 严禁任何空/纯注释 catch 及 .catch(() => {})；src/engine/ 与 src/client/ 严禁无原因说明的空 catch {}；改用 ctx.logger.warn、结构化错误返回、显式 ENOENT 分支或说明忽略原因',
   'no-discarded-wait-for-selector': '禁止丢弃 waitForSelector(...).catch(...) 返回值；改用布尔接收并断言/记录（BUG-518）',
   'no-jsdoc-type-tags': '禁止在 .ts JSDoc 中写 @param/@returns/@type/@typedef {type} 第二类型源；直接以 TypeScript 签名作为唯一类型事实源，注释仅解释反直觉不变量或边界原因',
   'no-dangling-bug-ref': '源码注释中的 BUG-NNN 外键必须指向 _backlog/bugs/ 或 _backlog/_archived/fixed_bugs/ 中真实存在的缺陷卡；勿编造或拼错编号',
@@ -56,7 +56,10 @@ const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
 
 const ZERO_TOLERANCE_RULES: ReadonlySet<InvariantRuleId> = new Set([
   'no-json-stringify-equality',
+  'no-raw-fs-without-containment',
   'no-nullable-money-coercion',
+  'no-plain-object-untrusted-dict',
+  'no-raw-arg-in-error',
   'no-ts-suppression',
   'no-double-cast-unknown',
   'no-float-money-math',
@@ -113,9 +116,27 @@ const RAW_FS_IO_CALLS: ReadonlySet<string> = new Set([
   'createReadStream', 'createWriteStream',
 ])
 
+const TWO_PATH_FS_CALLS: ReadonlySet<string> = new Set([
+  'rename', 'renameSync',
+  'copyFile', 'copyFileSync',
+  'cp', 'cpSync',
+  'link', 'linkSync',
+  'symlink', 'symlinkSync',
+])
+
+const HOST_JSON_RESPONSE_FNS: ReadonlySet<string> = new Set([
+  'jsonResponse',
+  'sendNodeJson',
+])
+
 const CONTAINMENT_HELPERS: ReadonlySet<string> = new Set([
   'confineToDirectory',
   'confineToDirectorySync',
+  'assertDirectoryExists',
+  'assertNonSymlinkDirSync',
+  'assertPathInside',
+  'realpathInside',
+  'realpathInsideSync',
   'readSafeContainedFile',
   'readSafeContainedFileSync',
   'readConfinedFile',
@@ -124,14 +145,11 @@ const CONTAINMENT_HELPERS: ReadonlySet<string> = new Set([
   'resolveSafeSubpathSync',
   'resolveSafeDataDir',
   'isPathInside',
-  'realpathIfExists',
-  'realpathIfExistsSync',
-  'nearestExistingRealpathSync',
 ])
 
 const MONEY_IDENT_RE = /(?:Cents|Bps|Margin|Profit|Gap|Delta|Amount|Overdue|Received|Due|Days|daysLeft|Qty|Years|Price|daysBetween|Cash|Cost|Revenue|Fee|Rate|Pct|Subtotal|Balance|Funding|Deposit|Advance|Retention|Warranty|Discount|Rebate)(?!Count\b|Size\b|Ms\b|Index\b|Length\b|Port\b|Timeout\b)\b/i
 const MONEY_FLOAT_IDENT_RE = /(?:Cents|Bps|Margin|Profit|Gap|Delta|Amount|Overdue|Received|Due|Price|Cash|Cost|Revenue|Fee|Rate|Pct|Subtotal|Balance|Funding|Deposit|Advance|Retention|Warranty|Discount|Rebate)/i
-const RAW_ARG_IDENT_RE = /(?:raw|arg|value|cred|token|secret|key|header|url|input|entry|flag)/i
+const RAW_ARG_IDENT_RE = /(?:raw|arg|value|cred|token|secret|key|header|url|input|entry|flag|password|passwd|cookie|auth|authorization|bearer|pem|credential)/i
 const SAFE_META_PROP_RE = /^(?:length|size|code|type|kind|line|column|index|count)$/
 const ALLOW_DIRECTIVE_RE = /\ballow-([a-z0-9-]+)\s*:(.*)$/
 const TS_SUPPRESSION_RE = /@ts-(?:ignore|expect-error|nocheck)\b/
@@ -539,10 +557,14 @@ function extractGuardTargetIdent(cond: ts.Expression, sf: ts.SourceFile): string
   return null
 }
 
-function isConfinedPathParam(fn: ts.FunctionLikeDeclarationBase, confinedPathTypeAliases: ReadonlySet<string>): boolean {
-  if (confinedPathTypeAliases.size === 0) return false
-  return fn.parameters.some((p) => {
-    if (!p.type) return false
+function collectConfinedParamNames(
+  fn: ts.FunctionLikeDeclarationBase,
+  confinedPathTypeAliases: ReadonlySet<string>,
+): Set<string> {
+  const names = new Set<string>()
+  if (confinedPathTypeAliases.size === 0) return names
+  const refsConfined = (typeNode: ts.TypeNode | undefined): boolean => {
+    if (!typeNode) return false
     let matched = false
     const checkType = (node: ts.Node): void => {
       if (matched) return
@@ -552,9 +574,146 @@ function isConfinedPathParam(fn: ts.FunctionLikeDeclarationBase, confinedPathTyp
       }
       ts.forEachChild(node, checkType)
     }
-    checkType(p.type)
+    checkType(typeNode)
     return matched
-  })
+  }
+  for (const p of fn.parameters) {
+    if (ts.isIdentifier(p.name) && refsConfined(p.type)) names.add(p.name.text)
+  }
+  return names
+}
+
+function collectConfinedReturnProps(
+  sf: ts.SourceFile,
+  confinedPathTypeAliases: ReadonlySet<string>,
+): Map<string, Set<string>> {
+  const result = new Map<string, Set<string>>()
+  if (confinedPathTypeAliases.size === 0) return result
+  const refsConfined = (typeNode: ts.TypeNode | undefined): boolean => {
+    if (!typeNode) return false
+    let matched = false
+    const checkType = (node: ts.Node): void => {
+      if (matched) return
+      if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName) && confinedPathTypeAliases.has(node.typeName.text)) {
+        matched = true
+        return
+      }
+      ts.forEachChild(node, checkType)
+    }
+    checkType(typeNode)
+    return matched
+  }
+  const collectProps = (typeNode: ts.TypeNode, props: Set<string>): void => {
+    if (ts.isTypeReferenceNode(typeNode) && ts.isIdentifier(typeNode.typeName) && typeNode.typeName.text === 'Promise' && typeNode.typeArguments?.[0]) {
+      collectProps(typeNode.typeArguments[0], props)
+      return
+    }
+    if (ts.isUnionTypeNode(typeNode) || ts.isIntersectionTypeNode(typeNode)) {
+      for (const member of typeNode.types) collectProps(member, props)
+      return
+    }
+    if (ts.isTypeLiteralNode(typeNode)) {
+      for (const member of typeNode.members) {
+        if (ts.isPropertySignature(member) && member.name && ts.isIdentifier(member.name) && refsConfined(member.type)) {
+          props.add(member.name.text)
+        }
+      }
+    }
+  }
+  const walk = (node: ts.Node): void => {
+    if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.name && ts.isIdentifier(node.name) && node.type) {
+      const props = new Set<string>()
+      if (refsConfined(node.type)) {
+        props.add('__self__')
+      }
+      collectProps(node.type, props)
+      if (props.size > 0) result.set(node.name.text, props)
+    }
+    ts.forEachChild(node, walk)
+  }
+  walk(sf)
+  return result
+}
+
+function unwrapAwaitAndParens(expr: ts.Expression): ts.Expression {
+  let cur = unwrap(expr)
+  while (ts.isAwaitExpression(cur)) {
+    cur = unwrap(cur.expression)
+  }
+  return cur
+}
+
+function isContainmentHelperCall(expr: ts.Expression): boolean {
+  const node = unwrapAwaitAndParens(expr)
+  if (!ts.isCallExpression(node)) return false
+  const callee = unwrap(node.expression)
+  if (ts.isIdentifier(callee)) return CONTAINMENT_HELPERS.has(callee.text)
+  if (ts.isPropertyAccessExpression(callee)) return CONTAINMENT_HELPERS.has(callee.name.text)
+  return false
+}
+
+function isIsPathInsideCall(expr: ts.Expression): ts.CallExpression | null {
+  const node = unwrap(expr)
+  if (!ts.isCallExpression(node)) return null
+  const callee = unwrap(node.expression)
+  const name = ts.isIdentifier(callee) ? callee.text : (ts.isPropertyAccessExpression(callee) ? callee.name.text : '')
+  return name === 'isPathInside' && node.arguments.length >= 2 ? node : null
+}
+
+function extractPositivePathGuards(expr: ts.Expression, sf: ts.SourceFile): string[] {
+  const node = unwrap(expr)
+  const insideCall = isIsPathInsideCall(node)
+  if (insideCall) return [unwrap(insideCall.arguments[1]).getText(sf)]
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+    return [...extractPositivePathGuards(node.left, sf), ...extractPositivePathGuards(node.right, sf)]
+  }
+  return []
+}
+
+function extractNegativePathGuards(expr: ts.Expression, sf: ts.SourceFile): string[] {
+  const node = unwrap(expr)
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    const insideCall = isIsPathInsideCall(node.operand)
+    if (insideCall) return [unwrap(insideCall.arguments[1]).getText(sf)]
+  }
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+    return [...extractNegativePathGuards(node.left, sf), ...extractNegativePathGuards(node.right, sf)]
+  }
+  return []
+}
+
+function statementAlwaysExits(stmt: ts.Statement): boolean {
+  if (ts.isReturnStatement(stmt) || ts.isThrowStatement(stmt) || ts.isContinueStatement(stmt) || ts.isBreakStatement(stmt)) {
+    return true
+  }
+  if (ts.isBlock(stmt)) {
+    return stmt.statements.some((s) => statementAlwaysExits(s))
+  }
+  if (ts.isIfStatement(stmt) && stmt.elseStatement) {
+    return statementAlwaysExits(stmt.thenStatement) && statementAlwaysExits(stmt.elseStatement)
+  }
+  return false
+}
+
+function isBigIntTypeNode(typeNode: ts.TypeNode | undefined): boolean {
+  return typeNode !== undefined && typeNode.kind === ts.SyntaxKind.BigIntKeyword
+}
+
+function isNumberTypeNode(typeNode: ts.TypeNode | undefined): boolean {
+  return typeNode !== undefined && typeNode.kind === ts.SyntaxKind.NumberKeyword
+}
+
+function isMathRoundingCall(node: ts.Node): boolean {
+  let cur = node.parent
+  while (cur && (ts.isParenthesizedExpression(cur) || ts.isAsExpression(cur))) {
+    cur = cur.parent
+  }
+  if (!cur || !ts.isCallExpression(cur)) return false
+  const callee = unwrap(cur.expression)
+  return ts.isPropertyAccessExpression(callee)
+    && ts.isIdentifier(callee.expression)
+    && callee.expression.text === 'Math'
+    && (callee.name.text === 'round' || callee.name.text === 'floor' || callee.name.text === 'ceil' || callee.name.text === 'trunc')
 }
 
 function collectValidBugIds(root: string): ReadonlySet<string> | null {
@@ -573,6 +732,7 @@ function collectValidBugIds(root: string): ReadonlySet<string> | null {
 
 function scanFile(
   sf: ts.SourceFile,
+  source: string,
   fileRel: string,
   comments: readonly CommentRecord[],
   findings: Finding[],
@@ -582,6 +742,7 @@ function scanFile(
   const inBugRefScope = inPkgSrc || fileRel.startsWith('tools/') || fileRel.startsWith('probes/')
   const inEngine = /^packages\/[^/]+\/src\/engine\//.test(fileRel) && !fileRel.endsWith('/src/engine/safe-path.ts')
   const inClient = /^packages\/[^/]+\/src\/client\//.test(fileRel)
+  const inHost = /^packages\/[^/]+\/src\/host\//.test(fileRel)
   const inHostOrTools = /^packages\/[^/]+\/src\/(?:host|tools)\//.test(fileRel)
   const inAnyScope = inPkgSrc || fileRel.startsWith('checks/') || fileRel.startsWith('tools/') || fileRel.startsWith('probes/')
   const inUntrustedDictScope = /^packages\/[^/]+\/src\/(?:engine|host|tools)\//.test(fileRel)
@@ -643,20 +804,46 @@ function scanFile(
   const confinedPathTypeAliases = new Set<string>()
   const fsImportedNames = new Set<string>()
   const fsNamespaceNames = new Set<string>()
+  const fsPromisesAliasNames = new Set<string>()
   const jsonStringVars = new Set<string>()
   const zeroVars = new Set<string>()
   const floatVars = new Set<string>()
-  const plainObjVars = new Map<string, number>()
-  const flaggedPlainDictVars = new Set<string>()
+  const flaggedPlainDictKeys = new Set<string>()
   const flaggedCoercions = new Set<ts.Node>()
-  const fnRawFsCalls = new Map<ts.Node | 'module', Array<{ line: number; name: string }>>()
-  const fnHasContainment = new Map<ts.Node | 'module', boolean>()
   const parentScope = new Map<ts.Node | 'module', ts.Node | 'module'>()
   const scopeStack: Array<ts.Node | 'module'> = ['module']
+  const scopePlainObjVars = new Map<ts.Node | 'module', Map<string, number>>()
+  const scopeBigIntVars = new Map<ts.Node | 'module', Set<string>>()
+  const scopeNumberVars = new Map<ts.Node | 'module', Set<string>>()
+  const scopeConfinedVars = new Map<ts.Node | 'module', Set<string>>()
+  const scopeTaintedConfinedVars = new Map<ts.Node | 'module', Set<string>>()
+  const scopeConfinedObjVars = new Map<ts.Node | 'module', Map<string, Set<string>>>()
+  const guardPathStack: Array<Set<string>> = []
+  const blockGuardStack: Array<Set<string>> = []
+  const confinedReturnProps = new Map<string, Set<string>>()
+  const fnRawFsCalls: Array<{ scope: ts.Node | 'module'; line: number; name: string; confined: boolean }> = []
+
+  const getOrCreateSet = <K, V>(map: Map<K, Set<V>>, key: K): Set<V> => {
+    let set = map.get(key)
+    if (!set) {
+      set = new Set<V>()
+      map.set(key, set)
+    }
+    return set
+  }
+
+  const getOrCreateMap = <K, MK, MV>(map: Map<K, Map<MK, MV>>, key: K): Map<MK, MV> => {
+    let inner = map.get(key)
+    if (!inner) {
+      inner = new Map<MK, MV>()
+      map.set(key, inner)
+    }
+    return inner
+  }
 
   const isFsSpec = (spec: string) => /^(?:node:)?fs(?:\/promises)?$/.test(spec)
 
-  // Pre-pass for imports, const-zero aliases, JSON.stringify vars, plain object vars
+  // Pre-pass for imports, const-zero aliases, JSON.stringify vars, and ConfinedPath return contracts
   const preVisit = (node: ts.Node) => {
     if (inFsScope) {
       if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -671,7 +858,8 @@ function scanFile(
             for (const el of bindings.elements) {
               if (el.isTypeOnly) continue
               const orig = el.propertyName ? el.propertyName.text : el.name.text
-              if (RAW_FS_IO_CALLS.has(orig)) fsImportedNames.add(el.name.text)
+              if (orig === 'promises') fsNamespaceNames.add(el.name.text)
+              else if (RAW_FS_IO_CALLS.has(orig)) fsImportedNames.add(el.name.text)
             }
           } else if (bindings && ts.isNamespaceImport(bindings)) {
             fsNamespaceNames.add(bindings.name.text)
@@ -710,39 +898,211 @@ function scanFile(
       if (isJsonStringifyCall(init, jsonStringVars)) {
         jsonStringVars.add(node.name.text)
       }
-      if (inUntrustedDictScope) {
-        if (ts.isObjectLiteralExpression(init)) {
-          plainObjVars.set(node.name.text, lineOf(sf, node))
-        } else if (ts.isIdentifier(init) && plainObjVars.has(init.text)) {
-          plainObjVars.set(node.name.text, plainObjVars.get(init.text)!)
-        }
+      if (
+        inFsScope
+        && ts.isPropertyAccessExpression(init)
+        && ts.isIdentifier(init.expression)
+        && fsNamespaceNames.has(init.expression.text)
+        && init.name.text === 'promises'
+      ) {
+        fsPromisesAliasNames.add(node.name.text)
       }
     }
     ts.forEachChild(node, preVisit)
   }
   preVisit(sf)
+  if (inFsScope) {
+    for (const [k, v] of collectConfinedReturnProps(sf, confinedPathTypeAliases)) {
+      confinedReturnProps.set(k, v)
+    }
+  }
 
-  const recordPlainDict = (varName: string, node: ts.Node, detail: string) => {
-    if (flaggedPlainDictVars.has(varName)) return
-    flaggedPlainDictVars.add(varName)
+  const lookupPlainObjLine = (scope: ts.Node | 'module', varName: string): number | null => {
+    let cur: ts.Node | 'module' | undefined = scope
+    while (cur !== undefined) {
+      const line = scopePlainObjVars.get(cur)?.get(varName)
+      if (line !== undefined) return line
+      if (cur === 'module') break
+      cur = parentScope.get(cur)
+    }
+    return null
+  }
+
+  const isInScopeSet = (map: Map<ts.Node | 'module', Set<string>>, scope: ts.Node | 'module', name: string): boolean => {
+    let cur: ts.Node | 'module' | undefined = scope
+    while (cur !== undefined) {
+      if (map.get(cur)?.has(name)) return true
+      if (cur === 'module') break
+      cur = parentScope.get(cur)
+    }
+    return false
+  }
+
+  const isConfinedObjProp = (scope: ts.Node | 'module', objName: string, propName: string): boolean => {
+    let cur: ts.Node | 'module' | undefined = scope
+    while (cur !== undefined) {
+      const props = scopeConfinedObjVars.get(cur)?.get(objName)
+      if (props?.has(propName)) return true
+      if (cur === 'module') break
+      cur = parentScope.get(cur)
+    }
+    return false
+  }
+
+  const isGuardActive = (text: string): boolean => {
+    for (const s of guardPathStack) {
+      if (s.has(text)) return true
+    }
+    for (const s of blockGuardStack) {
+      if (s.has(text)) return true
+    }
+    return false
+  }
+
+  const isConfinedArgExpr = (scope: ts.Node | 'module', expr: ts.Expression): boolean => {
+    const node = unwrapAwaitAndParens(expr)
+    if (isContainmentHelperCall(node)) return true
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression)
+      const fnName = ts.isIdentifier(callee) ? callee.text : (ts.isPropertyAccessExpression(callee) ? callee.name.text : '')
+      if (confinedReturnProps.get(fnName)?.has('__self__')) return true
+    }
+    const text = node.getText(sf)
+    if (isGuardActive(text)) return true
+    if (ts.isIdentifier(node)) {
+      return isInScopeSet(scopeConfinedVars, scope, node.text) && !isInScopeSet(scopeTaintedConfinedVars, scope, node.text)
+    }
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+      return isConfinedObjProp(scope, node.expression.text, node.name.text)
+    }
+    return false
+  }
+
+  const isBigIntExpr = (scope: ts.Node | 'module', expr: ts.Expression): boolean => {
+    const node = unwrap(expr)
+    if (ts.isBigIntLiteral(node)) return true
+    if (ts.isCallExpression(node) && ts.isIdentifier(unwrap(node.expression)) && unwrap(node.expression).getText(sf) === 'BigInt') return true
+    if (ts.isIdentifier(node)) return isInScopeSet(scopeBigIntVars, scope, node.text)
+    if (ts.isBinaryExpression(node)) return isBigIntExpr(scope, node.left) && isBigIntExpr(scope, node.right)
+    if (ts.isPrefixUnaryExpression(node)) return isBigIntExpr(scope, node.operand)
+    return false
+  }
+
+  const isNumberExpr = (scope: ts.Node | 'module', expr: ts.Expression): boolean => {
+    const node = unwrap(expr)
+    if (ts.isNumericLiteral(node)) return true
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression)
+      if (ts.isIdentifier(callee) && (callee.text === 'Number' || callee.text === 'parseInt' || callee.text === 'parseFloat')) return true
+    }
+    if (ts.isIdentifier(node)) return isInScopeSet(scopeNumberVars, scope, node.text)
+    if (ts.isPrefixUnaryExpression(node)) return isNumberExpr(scope, node.operand)
+    return false
+  }
+
+  const recordPlainDict = (scope: ts.Node | 'module', varName: string, node: ts.Node, line: number, detail: string) => {
+    const key = `${line}:${varName}`
+    if (flaggedPlainDictKeys.has(key)) return
+    flaggedPlainDictKeys.add(key)
     findings.push({
       rule: 'no-plain-object-untrusted-dict',
       file: fileRel,
-      line: plainObjVars.get(varName) ?? lineOf(sf, node),
+      line,
       detail,
     })
   }
+
+  // First per-scope pre-pass for confined variable tainting so out-of-order reassignments cannot launder
+  const collectTaintedVars = (node: ts.Node, scope: ts.Node | 'module'): void => {
+    const nextScope = isFunctionLike(node) ? node : scope
+    if (isFunctionLike(node)) parentScope.set(node, scope)
+    if (inFsScope && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left)) {
+      const rhs = unwrapAwaitAndParens(node.right)
+      const isCallToConfinedFn = ts.isCallExpression(rhs)
+        && ts.isIdentifier(unwrap(rhs.expression))
+        && confinedReturnProps.get(unwrap(rhs.expression).getText(sf))?.has('__self__') === true
+      const isSafeAssign = isContainmentHelperCall(rhs) || isCallToConfinedFn
+      if (!isSafeAssign) {
+        getOrCreateSet(scopeTaintedConfinedVars, nextScope).add(node.left.text)
+      }
+    }
+    ts.forEachChild(node, (child) => collectTaintedVars(child, nextScope))
+  }
+  collectTaintedVars(sf, 'module')
 
   const visit = (node: ts.Node) => {
     const pushedFn = isFunctionLike(node)
     if (pushedFn) {
       parentScope.set(node, scopeStack[scopeStack.length - 1])
       scopeStack.push(node)
-      if (inFsScope && isConfinedPathParam(node, confinedPathTypeAliases)) {
-        fnHasContainment.set(node, true)
+      if (inFsScope) {
+        for (const pName of collectConfinedParamNames(node, confinedPathTypeAliases)) {
+          getOrCreateSet(scopeConfinedVars, node).add(pName)
+        }
+      }
+      if (inEngine) {
+        for (const p of node.parameters) {
+          if (!ts.isIdentifier(p.name)) continue
+          if (isBigIntTypeNode(p.type)) getOrCreateSet(scopeBigIntVars, node).add(p.name.text)
+          if (isNumberTypeNode(p.type)) getOrCreateSet(scopeNumberVars, node).add(p.name.text)
+        }
       }
     }
     const currentScope = scopeStack[scopeStack.length - 1]
+
+    // Track per-scope variable declarations for plain-dict, confined paths, and numeric types
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const varName = node.name.text
+      const init = node.initializer ? unwrapAwaitAndParens(node.initializer) : undefined
+      if (inUntrustedDictScope && init) {
+        if (ts.isObjectLiteralExpression(init)) {
+          getOrCreateMap(scopePlainObjVars, currentScope).set(varName, lineOf(sf, node))
+        } else if (ts.isIdentifier(init)) {
+          const prevLine = lookupPlainObjLine(currentScope, init.text)
+          if (prevLine !== null) getOrCreateMap(scopePlainObjVars, currentScope).set(varName, prevLine)
+        }
+      }
+      if (inFsScope && init) {
+        if (isConfinedArgExpr(currentScope, init)) {
+          getOrCreateSet(scopeConfinedVars, currentScope).add(varName)
+        } else if (ts.isCallExpression(init)) {
+          const callee = unwrap(init.expression)
+          const fnName = ts.isIdentifier(callee) ? callee.text : (ts.isPropertyAccessExpression(callee) ? callee.name.text : '')
+          const props = confinedReturnProps.get(fnName)
+          if (props) {
+            if (props.has('__self__')) getOrCreateSet(scopeConfinedVars, currentScope).add(varName)
+            const objProps = new Set([...props].filter((p) => p !== '__self__'))
+            if (objProps.size > 0) getOrCreateMap(scopeConfinedObjVars, currentScope).set(varName, objProps)
+          }
+        }
+      }
+      if (inEngine) {
+        if (isBigIntTypeNode(node.type) || (init && isBigIntExpr(currentScope, init))) {
+          getOrCreateSet(scopeBigIntVars, currentScope).add(varName)
+        } else if (isNumberTypeNode(node.type) || (init && isNumberExpr(currentScope, init))) {
+          getOrCreateSet(scopeNumberVars, currentScope).add(varName)
+        }
+      }
+    }
+
+    if (inFsScope && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left)) {
+      const rhs = unwrapAwaitAndParens(node.right)
+      if (isContainmentHelperCall(rhs)) {
+        getOrCreateSet(scopeConfinedVars, currentScope).add(node.left.text)
+      } else if (ts.isCallExpression(rhs)) {
+        const callee = unwrap(rhs.expression)
+        const fnName = ts.isIdentifier(callee) ? callee.text : (ts.isPropertyAccessExpression(callee) ? callee.name.text : '')
+        const props = confinedReturnProps.get(fnName)
+        if (props?.has('__self__')) getOrCreateSet(scopeConfinedVars, currentScope).add(node.left.text)
+        if (props) {
+          const objProps = new Set([...props].filter((p) => p !== '__self__'))
+          if (objProps.size > 0) getOrCreateMap(scopeConfinedObjVars, currentScope).set(node.left.text, objProps)
+        }
+      }
+    }
+
+    // Block/branch/short-circuit guards apply during child traversal at the end of visit()
+    // so every AST rule still inspects the statement/expression node itself first.
 
     // 1. no-new-explicit-any
     if (inAnyScope && node.kind === ts.SyntaxKind.AnyKeyword) {
@@ -795,7 +1155,7 @@ function scanFile(
       }
     }
 
-    // 3. no-raw-fs-without-containment (per-function call-site tracking)
+    // 3. no-raw-fs-without-containment (argument-level containment tracking)
     if (inFsScope && ts.isCallExpression(node)) {
       const arg0 = node.arguments[0] ? unwrap(node.arguments[0]) : null
       const callee = unwrap(node.expression)
@@ -809,28 +1169,34 @@ function scanFile(
           if (fsImportLine === 0) fsImportLine = lineOf(sf, node)
         }
       }
-      let calleeName = ''
-      if (ts.isIdentifier(callee)) {
-        calleeName = callee.text
-        if (CONTAINMENT_HELPERS.has(calleeName)) {
-          // Containment applies ONLY to the current scope (and descendants checked via parentScope);
-          // an inner callback must never retroactively exempt an enclosing function.
-          fnHasContainment.set(currentScope, true)
+      let matchedFsOp: { display: string; op: string } | null = null
+      if (ts.isIdentifier(callee) && fsImportedNames.has(callee.text)) {
+        matchedFsOp = { display: callee.text, op: callee.text }
+      } else if (ts.isPropertyAccessExpression(callee) && RAW_FS_IO_CALLS.has(callee.name.text)) {
+        if (
+          ts.isIdentifier(callee.expression)
+          && (fsNamespaceNames.has(callee.expression.text) || fsPromisesAliasNames.has(callee.expression.text))
+        ) {
+          matchedFsOp = { display: `${callee.expression.text}.${callee.name.text}`, op: callee.name.text }
+        } else if (
+          ts.isPropertyAccessExpression(callee.expression)
+          && ts.isIdentifier(callee.expression.expression)
+          && fsNamespaceNames.has(callee.expression.expression.text)
+          && callee.expression.name.text === 'promises'
+        ) {
+          matchedFsOp = { display: `${callee.expression.expression.text}.promises.${callee.name.text}`, op: callee.name.text }
         }
-        if (fsImportedNames.has(calleeName)) {
-          const list = fnRawFsCalls.get(currentScope) ?? []
-          list.push({ line: lineOf(sf, node), name: calleeName })
-          fnRawFsCalls.set(currentScope, list)
-        }
-      } else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)) {
-        if (CONTAINMENT_HELPERS.has(callee.name.text)) {
-          fnHasContainment.set(currentScope, true)
-        }
-        if (fsNamespaceNames.has(callee.expression.text) && RAW_FS_IO_CALLS.has(callee.name.text)) {
-          const list = fnRawFsCalls.get(currentScope) ?? []
-          list.push({ line: lineOf(sf, node), name: `${callee.expression.text}.${callee.name.text}` })
-          fnRawFsCalls.set(currentScope, list)
-        }
+      }
+      if (matchedFsOp !== null) {
+        const arg0Confined = node.arguments[0] !== undefined && isConfinedArgExpr(currentScope, node.arguments[0])
+        const arg1Confined = !TWO_PATH_FS_CALLS.has(matchedFsOp.op)
+          || (node.arguments[1] !== undefined && isConfinedArgExpr(currentScope, node.arguments[1]))
+        fnRawFsCalls.push({
+          scope: currentScope,
+          line: lineOf(sf, node),
+          name: matchedFsOp.display,
+          confined: arg0Confined && arg1Confined,
+        })
       }
     }
 
@@ -952,8 +1318,9 @@ function scanFile(
         && !isStaticKeyExpr(node.left.argumentExpression)
       ) {
         const varName = node.left.expression.text
-        if (plainObjVars.has(varName)) {
-          recordPlainDict(varName, node, `plain object ${varName} 使用动态键赋值`)
+        const declLine = lookupPlainObjLine(currentScope, varName)
+        if (declLine !== null) {
+          recordPlainDict(currentScope, varName, node, declLine, `plain object ${varName} 使用动态键赋值`)
         }
       }
       if (ts.isCallExpression(node)) {
@@ -965,14 +1332,20 @@ function scanFile(
             const target = unwrap(node.arguments[0])
             const srcObj = unwrap(node.arguments[1])
             const hasComputed = ts.isObjectLiteralExpression(srcObj) && srcObj.properties.some((p) => p.name && ts.isComputedPropertyName(p.name))
-            if (ts.isIdentifier(target) && plainObjVars.has(target.text) && hasComputed) {
-              recordPlainDict(target.text, node, `Object.assign(${target.text}, { [dynamic]: ... })`)
+            if (ts.isIdentifier(target) && hasComputed) {
+              const declLine = lookupPlainObjLine(currentScope, target.text)
+              if (declLine !== null) {
+                recordPlainDict(currentScope, target.text, node, declLine, `Object.assign(${target.text}, { [dynamic]: ... })`)
+              }
             }
           }
           if (ownerName === 'Reflect' && method === 'set' && node.arguments.length >= 2) {
             const target = unwrap(node.arguments[0])
-            if (ts.isIdentifier(target) && plainObjVars.has(target.text) && !isStaticKeyExpr(node.arguments[1])) {
-              recordPlainDict(target.text, node, `Reflect.set(${target.text}, dynamicKey, ...)`)
+            if (ts.isIdentifier(target) && !isStaticKeyExpr(node.arguments[1])) {
+              const declLine = lookupPlainObjLine(currentScope, target.text)
+              if (declLine !== null) {
+                recordPlainDict(currentScope, target.text, node, declLine, `Reflect.set(${target.text}, dynamicKey, ...)`)
+              }
             }
           }
         }
@@ -990,6 +1363,7 @@ function scanFile(
             file: fileRel,
             line: lineOf(sf, msgArg),
             detail: `Error 消息直插未脱敏表达式 ${msgArg.getText(sf).slice(0, 48)}`,
+            zeroTolerance: true,
           })
         }
       }
@@ -997,13 +1371,34 @@ function scanFile(
         checkErrorArgs(node.arguments)
       } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && ERROR_CTORS.has(node.expression.text)) {
         checkErrorArgs(node.arguments)
+      } else if (inHost && ts.isCallExpression(node) && ts.isIdentifier(node.expression) && HOST_JSON_RESPONSE_FNS.has(node.expression.text)) {
+        for (const arg of node.arguments) {
+          const obj = unwrap(arg)
+          if (!ts.isObjectLiteralExpression(obj)) continue
+          for (const prop of obj.properties) {
+            if (!ts.isPropertyAssignment(prop)) continue
+            const propKey = ts.isIdentifier(prop.name) ? prop.name.text : (ts.isStringLiteral(prop.name) ? prop.name.text : '')
+            if ((propKey === 'message' || propKey === 'error') && isRawSensitiveExpr(prop.initializer)) {
+              findings.push({
+                rule: 'no-raw-arg-in-error',
+                file: fileRel,
+                line: lineOf(sf, prop.initializer),
+                detail: `${node.expression.text} ${propKey} 直插未脱敏表达式 ${prop.initializer.getText(sf).slice(0, 48)}`,
+                zeroTolerance: true,
+              })
+            }
+          }
+        }
       }
     }
 
-    // 8. no-double-cast-unknown
+    // 8. no-double-cast-unknown (also bans `as never` and chained `as A as B`)
     if (inPkgSrc && ts.isAsExpression(node)) {
       const inner = node.expression
-      if (ts.isAsExpression(inner) && inner.type.kind === ts.SyntaxKind.UnknownKeyword) {
+      if (
+        node.type.kind === ts.SyntaxKind.NeverKeyword
+        || ts.isAsExpression(inner)
+      ) {
         findings.push({
           rule: 'no-double-cast-unknown',
           file: fileRel,
@@ -1026,17 +1421,23 @@ function scanFile(
         }
         const leftIsFloat = isFloatOperand(node.left)
         const rightIsFloat = isFloatOperand(node.right)
-        if (leftIsFloat || rightIsFloat) {
-          const otherText = (leftIsFloat ? node.right : node.left).getText(sf)
-          if (MONEY_FLOAT_IDENT_RE.test(otherText)) {
-            findings.push({
-              rule: 'no-float-money-math',
-              file: fileRel,
-              line: lineOf(sf, node),
-              detail: node.getText(sf).slice(0, 60),
-              zeroTolerance: true,
-            })
-          }
+        const flaggedFloatLit = (leftIsFloat || rightIsFloat)
+          && MONEY_FLOAT_IDENT_RE.test((leftIsFloat ? node.right : node.left).getText(sf))
+        const leftText = node.left.getText(sf)
+        const rightText = node.right.getText(sf)
+        const isNonBigIntMoneyDiv = node.operatorToken.kind === ts.SyntaxKind.SlashToken
+          && (MONEY_FLOAT_IDENT_RE.test(leftText) || MONEY_FLOAT_IDENT_RE.test(rightText))
+          && !isBigIntExpr(currentScope, node.left)
+          && !isBigIntExpr(currentScope, node.right)
+          && (isNumberExpr(currentScope, node.left) || isNumberExpr(currentScope, node.right) || isMathRoundingCall(node))
+        if (flaggedFloatLit || isNonBigIntMoneyDiv) {
+          findings.push({
+            rule: 'no-float-money-math',
+            file: fileRel,
+            line: lineOf(sf, node),
+            detail: node.getText(sf).slice(0, 60),
+            zeroTolerance: true,
+          })
         }
       }
       if (ts.isCallExpression(node)) {
@@ -1112,33 +1513,35 @@ function scanFile(
       }
     }
 
-    // 11. no-silent-catch-in-host-tools
-    if (inHostOrTools) {
-      if (ts.isCatchClause(node) && node.block.statements.length === 0) {
+    // 11. no-silent-catch-in-host-tools (zero empty/comment-only catch & .catch(() => {}) in host/tools;
+    // zero unexplained empty catch {} with no inner comment in engine/client)
+    if (inPkgSrc && ts.isCatchClause(node) && node.block.statements.length === 0) {
+      const innerText = source.slice(node.block.getStart(sf) + 1, node.block.getEnd() - 1).trim()
+      if (inHostOrTools || innerText === '') {
         findings.push({
           rule: 'no-silent-catch-in-host-tools',
           file: fileRel,
           line: lineOf(sf, node),
-          detail: '空 catch 块静默吞错',
+          detail: inHostOrTools ? '空 catch 块静默吞错' : '未说明原因的空 catch 块静默吞错',
           zeroTolerance: true,
         })
-      } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
-        const callee = unwrap(node.expression)
-        if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'catch') {
-          const handler = unwrap(node.arguments[0])
-          if (
-            (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))
-            && ts.isBlock(handler.body)
-            && handler.body.statements.length === 0
-          ) {
-            findings.push({
-              rule: 'no-silent-catch-in-host-tools',
-              file: fileRel,
-              line: lineOf(sf, node),
-              detail: '空 .catch(() => {}) 静默吞错',
-              zeroTolerance: true,
-            })
-          }
+      }
+    } else if (inHostOrTools && ts.isCallExpression(node) && node.arguments.length >= 1) {
+      const callee = unwrap(node.expression)
+      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'catch') {
+        const handler = unwrap(node.arguments[0])
+        if (
+          (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))
+          && ts.isBlock(handler.body)
+          && handler.body.statements.length === 0
+        ) {
+          findings.push({
+            rule: 'no-silent-catch-in-host-tools',
+            file: fileRel,
+            line: lineOf(sf, node),
+            detail: '空 .catch(() => {}) 静默吞错',
+            zeroTolerance: true,
+          })
         }
       }
     }
@@ -1167,20 +1570,72 @@ function scanFile(
       }
     }
 
-    ts.forEachChild(node, visit)
+    if (inFsScope && ts.isBlock(node)) {
+      const addedBlockGuards = new Set<string>()
+      blockGuardStack.push(addedBlockGuards)
+      for (const stmt of node.statements) {
+        visit(stmt)
+        if (ts.isIfStatement(stmt) && !stmt.elseStatement && statementAlwaysExits(stmt.thenStatement)) {
+          for (const g of extractNegativePathGuards(stmt.expression, sf)) {
+            addedBlockGuards.add(g)
+          }
+        }
+      }
+      blockGuardStack.pop()
+    } else if (inFsScope && ts.isIfStatement(node)) {
+      const posGuards = extractPositivePathGuards(node.expression, sf)
+      const negGuards = extractNegativePathGuards(node.expression, sf)
+      visit(node.expression)
+      if (posGuards.length > 0) {
+        guardPathStack.push(new Set(posGuards))
+        visit(node.thenStatement)
+        guardPathStack.pop()
+      } else {
+        visit(node.thenStatement)
+      }
+      if (node.elseStatement) {
+        if (negGuards.length > 0) {
+          guardPathStack.push(new Set(negGuards))
+          visit(node.elseStatement)
+          guardPathStack.pop()
+        } else {
+          visit(node.elseStatement)
+        }
+      }
+    } else if (inFsScope && ts.isConditionalExpression(node)) {
+      const posGuards = extractPositivePathGuards(node.condition, sf)
+      const negGuards = extractNegativePathGuards(node.condition, sf)
+      visit(node.condition)
+      if (posGuards.length > 0) {
+        guardPathStack.push(new Set(posGuards))
+        visit(node.whenTrue)
+        guardPathStack.pop()
+      } else {
+        visit(node.whenTrue)
+      }
+      if (negGuards.length > 0) {
+        guardPathStack.push(new Set(negGuards))
+        visit(node.whenFalse)
+        guardPathStack.pop()
+      } else {
+        visit(node.whenFalse)
+      }
+    } else if (inFsScope && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      const posGuards = extractPositivePathGuards(node.left, sf)
+      visit(node.left)
+      if (posGuards.length > 0) {
+        guardPathStack.push(new Set(posGuards))
+        visit(node.right)
+        guardPathStack.pop()
+      } else {
+        visit(node.right)
+      }
+    } else {
+      ts.forEachChild(node, visit)
+    }
     if (pushedFn) scopeStack.pop()
   }
   visit(sf)
-
-  const isScopeContained = (scope: ts.Node | 'module'): boolean => {
-    let cur: ts.Node | 'module' | undefined = scope
-    while (cur !== undefined) {
-      if (fnHasContainment.get(cur) === true) return true
-      if (cur === 'module') break
-      cur = parentScope.get(cur)
-    }
-    return false
-  }
 
   if (inFsScope && hasFsImport) {
     if (!hasSafePathImport) {
@@ -1189,18 +1644,18 @@ function scanFile(
         file: fileRel,
         line: fsImportLine || 1,
         detail: '导入 node:fs/fs 但未导入 safe-path.ts 的运行时绑定',
+        zeroTolerance: true,
       })
     } else {
-      for (const [scope, calls] of fnRawFsCalls) {
-        if (isScopeContained(scope)) continue
-        for (const c of calls) {
-          findings.push({
-            rule: 'no-raw-fs-without-containment',
-            file: fileRel,
-            line: c.line,
-            detail: `函数内调用 ${c.name}() 但未在同一函数内调用 safe-path.ts 约束函数（或接收自 safe-path.ts 导入的 ConfinedPath）`,
-          })
-        }
+      for (const c of fnRawFsCalls) {
+        if (c.confined) continue
+        findings.push({
+          rule: 'no-raw-fs-without-containment',
+          file: fileRel,
+          line: c.line,
+          detail: `调用 ${c.name}() 的路径参数未在同一作用域内经 safe-path.ts 约束（confineToDirectory*/assertDirectoryExists/assertNonSymlinkDirSync/realpathInside*/assertPathInside/isPathInside 或 ConfinedPath 形参）`,
+          zeroTolerance: true,
+        })
       }
     }
   }
@@ -1305,7 +1760,7 @@ export function verifyCodeInvariants(
     const comments = collectAstComments(sf, source)
     const exempt = parseExemptions(comments, rel, today, problems)
     const findings: Finding[] = []
-    scanFile(sf, rel, comments, findings, validBugIds)
+    scanFile(sf, source, rel, comments, findings, validBugIds)
 
     const active = findings.filter((finding) => !exempt.get(finding.rule)?.has(finding.line))
     for (const finding of active) {

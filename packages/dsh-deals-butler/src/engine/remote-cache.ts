@@ -13,7 +13,7 @@
  *   `<= 32 KiB` UTF-8 text truncation.
  */
 import { constants } from 'node:fs'
-import { lstat, open, readdir, realpath } from 'node:fs/promises'
+import { lstat, open, readdir } from 'node:fs/promises'
 import { extname, join, posix, relative, sep } from 'node:path'
 import {
   applyConfirmedMappingDeterministic,
@@ -25,7 +25,7 @@ import { parseCsv } from './csv.ts'
 import { stripYamlInlineComment } from './values.ts'
 import { effectiveOpportunityMapping, loadHybridIntakeConfig, mappedSourceColumns } from './data.ts'
 import { parseMoneyToCents } from './money.ts'
-import { isPathInside } from './safe-path.ts'
+import { confineRootDir, isPathInside, realpathInside } from './safe-path.ts'
 import { requiredHeaders } from './table-specs.ts'
 import { createNullProtoDict } from './schema-boundary.ts'
 
@@ -184,6 +184,9 @@ async function checkNoSymlinkSegments(rootDir: string, relPath: string): Promise
   let current = rootDir
   for (let i = 0; i < parts.length; i += 1) {
     current = join(current, parts[i])
+    if (!isPathInside(rootDir, current)) {
+      return { ok: false, missing: false, reason: '远端缓存路径越出数据目录，已拒绝' }
+    }
     try {
       const lst = await lstat(current)
       if (lst.isSymbolicLink()) {
@@ -221,16 +224,17 @@ async function safeReadContainedFile(
   if (!segCheck.ok) return segCheck
 
   const target = join(rootDir, relPath)
-  let realRoot: string
-  let realTarget: string
+  let realRoot
+  let realTarget
   try {
-    realRoot = await realpath(rootDir)
-    realTarget = await realpath(target)
-  } catch {
+    realRoot = await confineRootDir(rootDir)
+    realTarget = await realpathInside(realRoot, target)
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (msg.includes('允许目录之外')) {
+      return { ok: false, missing: false, reason: '文件经符号链接指向数据目录之外，已拒绝' }
+    }
     return { ok: false, missing: false, reason: '无法解析文件真实路径' }
-  }
-  if (!isPathInside(realRoot, realTarget)) {
-    return { ok: false, missing: false, reason: '文件经符号链接指向数据目录之外，已拒绝' }
   }
   const relReal = relative(realRoot, realTarget).split(sep).join('/')
   if (!relReal.startsWith(`${REMOTE_CACHE_L0_DIR}/`) && !relReal.startsWith(`${REMOTE_CACHE_L1_DIR}/`)) {
@@ -291,14 +295,18 @@ async function scanRemoteL1Docs(
   const baseAbs = join(rootDir, REMOTE_CACHE_L1_DIR)
   let realRoot: string
   try {
-    realRoot = await realpath(rootDir)
+    realRoot = await confineRootDir(rootDir)
   } catch {
     return docs
   }
 
   async function walk(relDir: string, depth: number): Promise<void> {
     if (depth > MAX_SCAN_DEPTH || docs.length >= MAX_REMOTE_DOCS) return
-    const absDir = join(rootDir, relDir)
+    const absDir = join(realRoot, relDir)
+    if (!isPathInside(realRoot, absDir)) {
+      skipped.push({ file: relDir, reason: '远端缓存目录越出数据目录，已跳过' })
+      return
+    }
     let dirLstat
     try {
       dirLstat = await lstat(absDir)
@@ -309,13 +317,10 @@ async function scanRemoteL1Docs(
       skipped.push({ file: relDir, reason: '远端缓存子目录为符号链接或非目录，已跳过' })
       return
     }
-    let realDir: string
+    let realDir
     try {
-      realDir = await realpath(absDir)
+      realDir = await realpathInside(realRoot, absDir)
     } catch {
-      return
-    }
-    if (!isPathInside(realRoot, realDir)) {
       skipped.push({ file: relDir, reason: '远端缓存目录越出数据目录，已跳过' })
       return
     }

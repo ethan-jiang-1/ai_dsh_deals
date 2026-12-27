@@ -53,7 +53,7 @@ function decodeXmlText(text: string): string {
 }
 
 function parseAttrs(text: string): Record<string, string> {
-  const attrs: Record<string, string> = {}
+  const attrs = Object.create(null) as Record<string, string>
   const re = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
   let match: RegExpExecArray | null
   while ((match = re.exec(text)) !== null) {

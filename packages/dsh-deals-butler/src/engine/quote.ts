@@ -603,11 +603,11 @@ export async function runQuotes(rootDir: string, options: RunQuotesOptions = {})
   ])
   const fixedBp = loadedBlueprints.blueprints.find((b) => b.id === 'fixed-delivery')
   const fixedOverlay = fixedBp ? extractBlueprintOverlay(fixedBp) : undefined
-  const quoteRuleOverrides: Partial<Record<'floorMarginBps' | 'targetMarginBps' | 'maxStandardWarrantyYears' | 'minAdvanceRatioBps' | 'fundingDaysAlert', number>> = {}
+  const quoteRuleOverrides = new Map<'floorMarginBps' | 'targetMarginBps' | 'maxStandardWarrantyYears' | 'minAdvanceRatioBps' | 'fundingDaysAlert', number>()
   if (fixedBp) {
     for (const key of ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert'] as const) {
       if (Object.hasOwn(fixedBp.thresholds, key)) {
-        quoteRuleOverrides[key] = fixedBp.thresholds[key]
+        quoteRuleOverrides.set(key, fixedBp.thresholds[key])
       }
     }
   }
@@ -615,7 +615,7 @@ export async function runQuotes(rootDir: string, options: RunQuotesOptions = {})
     ...structuredClone(context.rules),
     quote: {
       ...context.rules.quote,
-      ...quoteRuleOverrides,
+      ...Object.fromEntries(quoteRuleOverrides),
     },
   }
   const effectiveQuoteMap = effectiveRules.quote as Record<string, number>

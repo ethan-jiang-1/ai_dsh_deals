@@ -5,7 +5,7 @@ import { parseIsoDate } from './dates.ts'
 import { loadTable } from './data.ts'
 import { parseMoneyToCents } from './money.ts'
 import { dedupeById } from './records.ts'
-import { isPathInside, realpathIfExists } from './safe-path.ts'
+import { assertDirectoryExists, assertPathInside, isPathInside, realpathIfExists } from './safe-path.ts'
 
 export const SNAPSHOT_DIR = '快照'
 
@@ -190,19 +190,7 @@ export async function latestSnapshotBefore(rootDir: string, asOf: string) {
  */
 export async function captureSnapshot(rootDir: string, asOf: string) {
   if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
-  let rootReal
-  try {
-    rootReal = await realpath(rootDir)
-  } catch {
-    throw new Error('数据目录不存在，无法创建快照')
-  }
-  let info
-  try {
-    info = await stat(rootReal)
-  } catch {
-    throw new Error('数据目录不存在，无法创建快照')
-  }
-  if (!info.isDirectory()) throw new Error('数据目录不是文件夹，无法创建快照')
+  const rootReal = await assertDirectoryExists(rootDir, '数据目录不存在，无法创建快照', '数据目录不是文件夹，无法创建快照')
   const table = await loadTable(rootDir, 'opportunities')
   if (table.status !== 'read') throw new Error(`${table.file}: ${table.reason}`)
 
@@ -238,17 +226,25 @@ export async function captureSnapshot(rootDir: string, asOf: string) {
   if (existingSnapshotDir !== null && !isPathInside(rootReal, existingSnapshotDir)) {
     throw new Error('快照目录经符号链接指向数据目录之外，拒绝写入')
   }
-  await mkdir(existingSnapshotDir ?? snapshotDirCandidate, { recursive: true })
-  const snapshotDir = (await realpathIfExists(existingSnapshotDir ?? snapshotDirCandidate)) ?? snapshotDirCandidate
-  if (!isPathInside(rootReal, snapshotDir)) throw new Error('快照目录不在数据目录内，拒绝写入')
-  const absolute = join(snapshotDir, `${asOf}.json`)
+  const mkdirTarget = assertPathInside(rootReal, existingSnapshotDir ?? snapshotDirCandidate, '快照目录不在数据目录内，拒绝写入')
+  await mkdir(mkdirTarget, { recursive: true })
+  const snapshotDir = assertPathInside(
+    rootReal,
+    (await realpathIfExists(mkdirTarget)) ?? mkdirTarget,
+    '快照目录不在数据目录内，拒绝写入',
+  )
+  const absolute = assertPathInside(rootReal, join(snapshotDir, `${asOf}.json`), '快照文件路径不在数据目录内，拒绝写入')
   const payload = {
     format: 1,
     capturedAt: asOf,
     note: '生意管家本地分析快照；不是业务系统写回',
     opportunities: entries,
   }
-  const tempPath = join(snapshotDir, `.${asOf}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`)
+  const tempPath = assertPathInside(
+    rootReal,
+    join(snapshotDir, `.${asOf}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`),
+    '快照临时路径不在数据目录内，拒绝写入',
+  )
   const serialized = `${JSON.stringify(payload, null, 2)}\n`
   try {
     const handle = await open(tempPath, 'wx', 0o600)

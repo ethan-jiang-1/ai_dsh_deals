@@ -19,7 +19,7 @@ import {
 import { createSandboxComponents } from './sandbox-view.ts'
 import { createDealCanvasComponents } from './deal-canvas-view.ts'
 import { computeVisibleBoardDeals, createDealBoardViews } from './deal-board-view.ts'
-import type { DealBoardStage } from '../engine/deal-board.ts'
+import type { DealBoardProjection, DealBoardStage } from '../engine/deal-board.ts'
 import { createDealBriefDrawer } from './deal-brief-drawer.ts'
 import {
   focusInitialInsideDialog,
@@ -53,6 +53,8 @@ import { createConfigBayView } from './config-bay-view.ts'
 import { createConfigHubView } from './config-hub-view.ts'
 import * as connectorMapping from '../engine/connector-mapping.ts'
 import * as guardPolicy from '../engine/guard-policy.ts'
+import type { ClientEvidenceLike, ClientEventLike, ClientHostContextLike, ClientRef, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { RulesConfigDraft } from './customization-view.ts'
 import {
   buildDealHandoffPrompt,
   buildQuoteHandoffPrompt,
@@ -61,20 +63,222 @@ import {
   launchDealsSession,
 } from './session-bridge.ts'
 
-declare const window: any
+interface HomeUnknownItem {
+  readonly item: string
+  readonly reason: string
+  readonly needed?: string
+}
+
+interface HomeEvidenceGroup {
+  readonly label?: string
+  readonly detail?: string
+  readonly state?: string | null
+  readonly confidence?: string | null
+  readonly evidence?: readonly unknown[]
+}
+
+interface HomeEvidencePayload extends UnknownRecord {
+  readonly kicker?: string
+  readonly title?: string
+  readonly sub?: string
+  readonly triggerId?: string
+  readonly groups?: readonly HomeEvidenceGroup[]
+}
+
+interface HomeDrawerState extends UnknownRecord {
+  readonly type: 'data' | 'evidence'
+  readonly docked?: boolean
+  readonly kicker?: string
+  readonly title?: string
+  readonly sub?: string
+  readonly triggerId?: string
+  readonly groups?: readonly HomeEvidenceGroup[]
+}
+
+interface HomeRiskItem extends UnknownRecord {
+  readonly id?: string
+  readonly label?: string
+  readonly state?: string
+  readonly confidence?: string
+  readonly detail?: string
+  readonly reasoning?: string
+  readonly evidence?: readonly ClientEvidenceLike[]
+}
+
+interface HomeDealItem extends UnknownRecord {
+  readonly opportunityId?: string
+  readonly name?: string
+  readonly stage?: string
+  readonly amountCents?: number | null
+  readonly health?: { readonly label?: string; readonly flaggedCount?: number; readonly unknownCount?: number }
+  readonly risks?: readonly HomeRiskItem[]
+  readonly evidence?: readonly ClientEvidenceLike[]
+}
+
+interface HomeQuoteItem extends UnknownRecord {
+  readonly quoteId?: string
+  readonly customer?: string
+  readonly project?: string
+  readonly projectType?: string
+  readonly verdict?: string
+  readonly verdictReason?: string
+  readonly confidence?: string
+  readonly trueMarginBps?: number | null
+  readonly floorMarginBps?: number | null
+  readonly targetMarginBps?: number | null
+  readonly floorPriceCents?: number | null
+  readonly targetPriceCents?: number | null
+  readonly inputs?: { readonly quoteAmountCents?: number | null }
+  readonly costs?: {
+    readonly categories?: readonly { readonly label?: string; readonly cents?: number | null }[]
+    readonly totalCents?: number | null
+    readonly revenueExVatCents?: number | null
+  }
+  readonly mustNegotiate?: readonly { readonly key?: string; readonly label?: string; readonly demand?: string }[]
+  readonly sensitivity?: readonly { readonly key?: string; readonly label?: string; readonly marginBps?: number | null; readonly deltaBps?: number | null }[]
+  readonly historyDeviation?: {
+    readonly available?: boolean
+    readonly reason?: string
+    readonly projectType?: string
+    readonly sampleSize?: number
+    readonly evidence?: readonly unknown[]
+    readonly items?: readonly {
+      readonly key?: string
+      readonly label?: string
+      readonly currentText?: string
+      readonly baselineText?: string
+      readonly deviationBps?: number | null
+      readonly direction?: string
+      readonly flagged?: boolean
+    }[]
+  }
+  readonly evidence?: readonly ClientEvidenceLike[]
+  readonly unknowns?: readonly HomeUnknownItem[]
+}
+
+interface HomeCollectionItem extends UnknownRecord {
+  readonly customer?: string
+  readonly contractId?: string
+  readonly dueDate?: string
+  readonly overdue?: boolean
+  readonly overdueDays?: number
+  readonly outstandingCents?: number | null
+  readonly evidence?: readonly ClientEvidenceLike[]
+}
+
+interface HomeSnapshotData extends UnknownRecord {
+  readonly ok?: boolean
+  readonly code?: string
+  readonly message?: string
+  readonly asOf?: string
+  readonly quarter?: string
+  readonly generatedAt?: string
+  readonly demo?: boolean
+  readonly ledgerSignature?: string
+  readonly workspaceBinding?: { readonly dataDir?: string; readonly expectedWorkspaceDir?: string; readonly sharedViaEnv?: boolean; readonly autoCreateAllowed?: boolean }
+  readonly freshness?: { readonly available?: boolean; readonly lagDays?: number; readonly source?: string; readonly lastCoveredDate?: string }
+  readonly effectiveRules?: UnknownRecord
+  readonly dealBoard?: { readonly deals?: readonly { readonly id?: string; readonly quoteId?: string | null; readonly [key: string]: unknown }[] }
+  readonly crossBrief?: { readonly priorityAlerts?: readonly HomeAlertItem[] }
+  readonly overview?: {
+    readonly headline?: string
+    readonly quarter?: string
+    readonly asOf?: string
+    readonly figures?: {
+      readonly gapCents?: number | null
+      readonly signedCents?: number | null
+      readonly highConfidenceCents?: number | null
+      readonly targetCents?: number | null
+      readonly confidence?: { readonly gap?: string; readonly signed?: string; readonly highConfidence?: string; readonly target?: string }
+    }
+    readonly figureEvidence?: { readonly target?: readonly unknown[]; readonly signed?: readonly unknown[]; readonly highConfidence?: readonly unknown[] }
+    readonly gapCoverage?: { readonly deals?: readonly { readonly opportunityId?: string; readonly name?: string; readonly stage?: string; readonly amountCents?: number | null; readonly probabilityBps?: number | null; readonly missingCondition?: string; readonly evidence?: readonly unknown[] }[] }
+    readonly weekOverWeek?: {
+      readonly available?: boolean
+      readonly reason?: string
+      readonly baselineCapturedAt?: string
+      readonly changes?: readonly { readonly opportunityId?: string; readonly name?: string; readonly field?: string; readonly deltaCents?: number | null; readonly fromStage?: string; readonly toStage?: string; readonly fromCents?: number | null; readonly toCents?: number | null; readonly reason?: string; readonly evidence?: readonly unknown[] }[]
+    }
+    readonly collections?: {
+      readonly available?: boolean
+      readonly reason?: string
+      readonly dueCents?: number | null
+      readonly receivedCents?: number | null
+      readonly outstandingCents?: number | null
+      readonly overdueCents?: number | null
+      readonly evidence?: readonly unknown[]
+      readonly items?: readonly HomeCollectionItem[]
+      readonly reconciliation?: { readonly available?: boolean; readonly items?: readonly { readonly sourceSystem?: string; readonly period?: string; readonly accountingArCents?: number | null; readonly note?: string; readonly evidence?: readonly unknown[] }[] }
+    }
+    readonly unknowns?: readonly HomeUnknownItem[]
+  }
+  readonly health?: {
+    readonly opportunityTableRead?: boolean
+    readonly checkedCount?: number
+    readonly flaggedDealCount?: number
+    readonly unknownDealCount?: number
+    readonly headline?: string
+    readonly attention?: readonly HomeDealItem[]
+    readonly needsVerification?: readonly HomeDealItem[]
+    readonly opportunities?: readonly HomeDealItem[]
+    readonly unknowns?: readonly HomeUnknownItem[]
+  }
+  readonly quotes?: {
+    readonly quotesTableRead?: boolean
+    readonly confidence?: string
+    readonly headline?: string
+    readonly quotes?: readonly HomeQuoteItem[]
+    readonly invalidQuotes?: readonly { readonly quoteId?: string; readonly row?: number; readonly reason?: string }[]
+    readonly unknowns?: readonly HomeUnknownItem[]
+  }
+}
+
+interface HomeAlertItem extends UnknownRecord {
+  readonly id?: string
+  readonly severity?: string
+  readonly eyebrow?: string
+  readonly title?: string
+  readonly summary?: string
+  readonly linkedBadges?: readonly string[]
+  readonly primaryAction?: { readonly kind?: string; readonly quoteId?: string }
+}
+
+interface HomeSessionLike extends UnknownRecord {
+  readonly id?: string
+  readonly updatedAt?: number
+  readonly displayTitle?: string
+  readonly title?: string
+  readonly projectionValues?: {
+    readonly dealsMatter?: {
+      readonly anchorId?: string
+      readonly lastAsOf?: string
+      readonly lastVerdict?: string
+    }
+  }
+}
+
+interface HomeBridgeStatus {
+  readonly ok?: boolean
+  readonly code?: string
+  readonly message?: string
+}
+
+type HomeHostContext = ClientHostContextLike
 
 window.__ModuleLoader__.load({
   id: '@local/dsh-deals-butler',
-  factory(require: any) {
-    const React = require('react')
+  factory(require: (specifier: string) => unknown) {
+    const React = require('react') as ReactLike
     const { useCallback, useEffect, useState } = React
-    const useRef = React.useRef ?? ((init: any) => ({ current: init }))
+    const useRef: <T>(initial: T) => ClientRef<T> = React.useRef
+      ? (<T,>(initial: T) => React.useRef!(initial))
+      : (<T,>(initial: T) => ({ current: initial }))
     const ui = createUiPrimitives(React)
     const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
     const { QuoteSandboxPanel } = createSandboxComponents(React, ui)
     const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
     const { DealBoardHome, Day0ColdStart } = createDealBoardViews(React, ui)
-    const ctxRef = { current: null as any }
+    const ctxRef: ClientRef<ClientHostContextLike | null> = { current: null }
     const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui)
     const { DealBriefDrawer } = createDealBriefDrawer(React, ui, { QuoteSandboxPanel, OriginalContent })
     const fusionStore = createSessionFusionStore()
@@ -111,11 +315,11 @@ window.__ModuleLoader__.load({
       launchDealsSession,
     })
 
-    function BrandMark({ size = 24 }: any) {
+    function BrandMark({ size = 24 }: { readonly size?: number }) {
       return h(Icon, { name: 'book', size })
     }
 
-    function BrandName({ t }: any) {
+    function BrandName({ t }: { readonly t: TranslatorFn }) {
       return h('span', {
         style: {
           fontSize: 18,
@@ -127,18 +331,25 @@ window.__ModuleLoader__.load({
       }, t('brandName'))
     }
 
-    function UnknownList({ t, items, title }: any) {
+    function UnknownList({ t, items, title }: { readonly t: TranslatorFn; readonly items?: readonly HomeUnknownItem[]; readonly title?: string }) {
       const list = Array.isArray(items) ? items : []
       if (list.length === 0) return null
       return h('div', { className: 'dbt-unknowns' },
         h('strong', null, title ?? t('unknowns')),
-        h('ul', null, list.map((item: any, index: number) => h('li', { key: `${item.item}-${index}` },
+        h('ul', null, list.map((item, index: number) => h('li', { key: `${item.item}-${index}` },
           `${item.item}：${item.reason}${item.needed ? ` · ${t('needed')}：${item.needed}` : ''}`,
         ))),
       )
     }
 
-    function QuestionHead({ t, index, title, open, onToggle, controls }: any) {
+    function QuestionHead({ t, index, title, open, onToggle, controls }: {
+      readonly t: TranslatorFn
+      readonly index: string
+      readonly title: string
+      readonly open: boolean
+      readonly onToggle: () => void
+      readonly controls: string
+    }) {
       return h('div', { className: 'dbt-question-head' },
         h('div', { className: 'dbt-question-title' },
           h('span', { className: 'dbt-q-index' }, index),
@@ -154,14 +365,25 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EvidenceButton({ t, id, onClick, label }: any) {
+    function EvidenceButton({ t, id, onClick, label }: { readonly t: TranslatorFn; readonly id?: string; readonly onClick: () => void; readonly label?: string }) {
       return h('button', { id, type: 'button', className: 'dbt-evidence-btn', onClick },
         h(Icon, { name: 'doc' }),
         label ?? t('evidence'),
       )
     }
 
-    function OverviewSection({ t, value, open, onToggle, onOpenEvidence, onOpenData, snapshotData, dealsSessions = [], archivedIds = [], onOpenSession }: any) {
+    function OverviewSection({ t, value, open, onToggle, onOpenEvidence, onOpenData, snapshotData, dealsSessions = [], archivedIds = [], onOpenSession }: {
+      readonly t: TranslatorFn
+      readonly value?: HomeSnapshotData['overview'] | null
+      readonly open: boolean
+      readonly onToggle: () => void
+      readonly onOpenEvidence: (payload: HomeEvidencePayload) => void
+      readonly onOpenData: () => void
+      readonly snapshotData?: HomeSnapshotData | null
+      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly archivedIds?: readonly string[]
+      readonly onOpenSession?: (sessionId: string) => void
+    }) {
       const figures = value?.figures ?? {}
       const gap = figures.gapCents
       let answer
@@ -176,7 +398,7 @@ window.__ModuleLoader__.load({
       const week = value?.weekOverWeek
       const collections = value?.collections
       const overdueItems = Array.isArray(collections?.items)
-        ? collections.items.filter((item: any) => item.overdue)
+        ? collections.items.filter((item) => item.overdue)
         : []
       const unknowns = value?.unknowns ?? []
 
@@ -194,7 +416,7 @@ window.__ModuleLoader__.load({
         kicker: t('evidence'),
         title: t('coverageTitle'),
         sub: '',
-        groups: deals.map((deal: any) => ({
+        groups: deals.map((deal) => ({
           label: deal.name,
           detail: `${t('missingCondition')}：${deal.missingCondition}`,
           state: deal.stage,
@@ -206,7 +428,7 @@ window.__ModuleLoader__.load({
         kicker: t('evidence'),
         title: t('weekTitle'),
         sub: week?.baselineCapturedAt ?? '',
-        groups: (week?.changes ?? []).map((change: any) => ({
+        groups: (week?.changes ?? []).map((change) => ({
           label: `${change.name} · ${change.field}`,
           detail: change.reason ?? '',
           evidence: change.evidence ?? [],
@@ -258,7 +480,7 @@ window.__ModuleLoader__.load({
               h('h3', { className: 'dbt-detail-title' }, t('coverageTitle')),
               h(EvidenceButton, { t, label: t('evidence'), onClick: openGap }),
             ),
-            h('ul', { className: 'dbt-compact-list' }, deals.map((deal: any) => h('li', { key: deal.opportunityId },
+            h('ul', { className: 'dbt-compact-list' }, deals.map((deal) => h('li', { key: deal.opportunityId },
               h('div', { className: 'dbt-row-line' },
                 h('span', { className: 'dbt-row-name' }, deal.name),
                 h('span', { className: 'dbt-row-amount' }, formatMoney(deal.amountCents)),
@@ -276,7 +498,7 @@ window.__ModuleLoader__.load({
               ? h('p', { className: 'dbt-detail-note' }, week.reason ?? '')
               : (week.changes?.length ?? 0) === 0
                 ? h('p', { className: 'dbt-detail-note' }, t('weekNoChanges'))
-                : h('ul', { className: 'dbt-compact-list' }, week.changes.map((change: any, index: any) => h('li', { key: `${change.opportunityId}-${change.field}-${index}` },
+                : h('ul', { className: 'dbt-compact-list' }, (week.changes ?? []).map((change, index: number) => h('li', { key: `${change.opportunityId}-${change.field}-${index}` },
                   h('div', { className: 'dbt-row-line' },
                     h('span', { className: 'dbt-row-name' }, change.name),
                     h('span', { className: 'dbt-row-amount' }, change.field === '金额'
@@ -301,11 +523,11 @@ window.__ModuleLoader__.load({
                   h('span', null, `${t('due')} `, h('strong', null, formatMoney(collections.dueCents))),
                   h('span', null, `${t('received')} `, h('strong', null, formatMoney(collections.receivedCents))),
                   h('span', null, `${t('outstanding')} `, h('strong', null, formatMoney(collections.outstandingCents))),
-                  h('span', null, `${t('overdue')} `, h('strong', { className: collections.overdueCents > 0 ? 'dbt-danger-text' : undefined }, formatMoney(collections.overdueCents))),
+                  h('span', null, `${t('overdue')} `, h('strong', { className: typeof collections.overdueCents === 'number' && collections.overdueCents > 0 ? 'dbt-danger-text' : undefined }, formatMoney(collections.overdueCents))),
                 ),
                 overdueItems.length > 0 ? h('div', { key: 'overdue', style: { marginTop: 10 } },
                   h('div', { className: 'dbt-detail-title', style: { marginBottom: 4 } }, t('overdueItems')),
-                  h('ul', { className: 'dbt-compact-list' }, overdueItems.map((item: any, idx: number) => h('li', { key: `${item.contractId ?? 'c'}-${idx}` },
+                  h('ul', { className: 'dbt-compact-list' }, overdueItems.map((item, idx: number) => h('li', { key: `${item.contractId ?? 'c'}-${idx}` },
                     h('div', { className: 'dbt-row-line' },
                       h('span', { className: 'dbt-row-name' }, `${item.customer}${item.contractId ? ` · ${item.contractId}` : ''}`),
                       h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
@@ -327,7 +549,7 @@ window.__ModuleLoader__.load({
                 collections.reconciliation?.available ? h('div', { key: 'recon', className: 'dbt-recon-card', 'data-testid': 'ar-recon-card' },
                   h('div', { className: 'dbt-detail-title' }, t('reconTitle')),
                   h('div', { className: 'dbt-recon-grid' },
-                    collections.reconciliation.items.map((item: any, idx: number) => h('div', { key: idx },
+                    (collections.reconciliation.items ?? []).map((item, idx: number) => h('div', { key: idx },
                       h('div', { className: 'dbt-row-name' }, `${item.sourceSystem} · ${item.period}`),
                       h('div', { className: 'dbt-row-amount' }, formatMoney(item.accountingArCents)),
                       item.note ? h('div', { className: 'dbt-detail-note', style: { marginTop: 2 } }, item.note) : null,
@@ -343,10 +565,10 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function dealGroups(deal: any, pendingOnly = false) {
+    function dealGroups(deal: HomeDealItem | null | undefined, pendingOnly = false) {
       return (deal?.risks ?? [])
-        .filter((risk: any) => !pendingOnly || risk.state === '待核实')
-        .map((risk: any) => ({
+        .filter((risk) => !pendingOnly || risk.state === '待核实')
+        .map((risk) => ({
           label: risk.label,
           state: risk.state,
           confidence: risk.confidence,
@@ -356,7 +578,19 @@ window.__ModuleLoader__.load({
         }))
     }
 
-    function DealArticle({ t, deal, onOpenEvidence, onLaunchPrompt, freshness, snapshotData, dealsSessions = [], archivedIds = [], onOpenSession, highlighted = false, pendingOnly = false }: any) {
+    function DealArticle({ t, deal, onOpenEvidence, onLaunchPrompt, freshness, snapshotData, dealsSessions = [], archivedIds = [], onOpenSession, highlighted = false, pendingOnly = false }: {
+      readonly t: TranslatorFn
+      readonly deal: HomeDealItem
+      readonly onOpenEvidence: (payload: HomeEvidencePayload) => void
+      readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string }) => unknown
+      readonly freshness?: HomeSnapshotData['freshness']
+      readonly snapshotData?: HomeSnapshotData | null
+      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly archivedIds?: readonly string[]
+      readonly onOpenSession?: (sessionId: string) => void
+      readonly highlighted?: boolean
+      readonly pendingOnly?: boolean
+    }) {
       const flagged = deal?.health?.flaggedCount ?? 0
       const unknownCount = deal?.health?.unknownCount ?? 0
       const primary = pendingOnly ? null : primaryRiskOf(deal?.risks)
@@ -408,18 +642,32 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dbt-risk-text' }, primary.detail),
         ) : null,
         pendingOnly ? h('div', { className: 'dbt-deal-note' },
-          (deal.risks ?? []).filter((risk: any) => risk.state === '待核实').map((risk: any, index: any) => h('div', { key: `${risk.id}-${index}` },
+          (deal.risks ?? []).filter((risk) => risk.state === '待核实').map((risk, index: number) => h('div', { key: `${risk.id}-${index}` },
             h('strong', null, risk.label), `：${risk.detail}`,
           )),
         ) : null,
       )
     }
 
-    function RiskSection({ t, value, open, onToggle, onOpenEvidence, onOpenData, onLaunchPrompt, freshness, snapshotData, dealsSessions = [], archivedIds = [], onOpenSession, highlightAnchorId }: any) {
+    function RiskSection({ t, value, open, onToggle, onOpenEvidence, onOpenData, onLaunchPrompt, freshness, snapshotData, dealsSessions = [], archivedIds = [], onOpenSession, highlightAnchorId }: {
+      readonly t: TranslatorFn
+      readonly value?: HomeSnapshotData['health'] | null
+      readonly open: boolean
+      readonly onToggle: () => void
+      readonly onOpenEvidence: (payload: HomeEvidencePayload) => void
+      readonly onOpenData: () => void
+      readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string }) => unknown
+      readonly freshness?: HomeSnapshotData['freshness']
+      readonly snapshotData?: HomeSnapshotData | null
+      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly archivedIds?: readonly string[]
+      readonly onOpenSession?: (sessionId: string) => void
+      readonly highlightAnchorId?: string | null
+    }) {
       const tableRead = value?.opportunityTableRead === true
-      const checked = Number.isInteger(value?.checkedCount) && value.checkedCount > 0
-      const flagged = Number.isInteger(value?.flaggedDealCount) ? value.flaggedDealCount : 0
-      const unknownCount = Number.isInteger(value?.unknownDealCount) ? value.unknownDealCount : 0
+      const checked = Number.isInteger(value?.checkedCount) && (value?.checkedCount ?? 0) > 0
+      const flagged = Number.isInteger(value?.flaggedDealCount) ? (value?.flaggedDealCount ?? 0) : 0
+      const unknownCount = Number.isInteger(value?.unknownDealCount) ? (value?.unknownDealCount ?? 0) : 0
       const noRisksKey = healthNoRisksMessageKey(value)
       let answer
       if (!tableRead || !checked) answer = t('risk.cannotJudge')
@@ -431,7 +679,7 @@ window.__ModuleLoader__.load({
       const attention = Array.isArray(value?.attention) ? value.attention : []
       const pending = Array.isArray(value?.needsVerification) ? value.needsVerification : []
       const unknowns = value?.unknowns ?? []
-      const others = (value?.opportunities ?? []).filter((deal: any) => (deal?.health?.flaggedCount ?? 0) === 0 && (deal?.health?.unknownCount ?? 0) === 0)
+      const others = (value?.opportunities ?? []).filter((deal) => (deal?.health?.flaggedCount ?? 0) === 0 && (deal?.health?.unknownCount ?? 0) === 0)
 
       return h('section', { id: 'dbt-section-risk', className: 'dbt-question', 'aria-labelledby': 'dbt-q-risk' },
         h('div', { id: 'dbt-q-risk' },
@@ -449,10 +697,10 @@ window.__ModuleLoader__.load({
           flagged > 0 && unknownCount > 0 ? h(Badge, { tone: 'warn' }, countPhrase(t, unknownCount, 'risk.pendingCount', 'risk.pendingCountOne')) : null,
         ),
         (!tableRead || !checked) && value?.headline ? h('div', { className: 'dbt-support-line' }, h('span', null, value.headline)) : null,
-        attention.length > 0 ? h('div', { className: 'dbt-support-line' }, h('span', null, attention.map((deal: any) => deal.name).join(' · '))) : null,
+        attention.length > 0 ? h('div', { className: 'dbt-support-line' }, h('span', null, attention.map((deal) => deal.name).join(' · '))) : null,
         pending.length > 0 ? h('div', { className: 'dbt-support-line' },
           h('span', { className: 'dbt-support-label' }, `${t('needsVerification')}：`),
-          h('span', null, pending.map((deal: any) => deal.name).join(' · ')),
+          h('span', null, pending.map((deal) => deal.name).join(' · ')),
         ) : null,
         unknowns.length > 0 ? h('button', { type: 'button', className: 'dbt-unknown-link', onClick: onOpenData }, `${t('unknowns')} · ${unknowns.length}`) : null,
         h('div', { id: 'dbt-details-risk', className: 'dbt-details', hidden: !open },
@@ -460,25 +708,25 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dbt-detail-head' },
               h('h3', { className: 'dbt-detail-title' }, t('attention'), h('span', { className: 'dbt-detail-hint' }, `${attention.length}`)),
             ),
-            h('div', null, attention.map((deal: any) => h(DealArticle, { key: deal.opportunityId, t, deal, onOpenEvidence, onLaunchPrompt, freshness, snapshotData, dealsSessions, archivedIds, onOpenSession, highlighted: highlightAnchorId === deal.opportunityId }))),
+            h('div', null, attention.map((deal) => h(DealArticle, { key: deal.opportunityId, t, deal, onOpenEvidence, onLaunchPrompt, freshness, snapshotData, dealsSessions, archivedIds, onOpenSession, highlighted: highlightAnchorId === deal.opportunityId }))),
           ) : null,
           pending.length > 0 ? h('div', { className: 'dbt-detail-block' },
             h('div', { className: 'dbt-detail-head' },
               h('h3', { className: 'dbt-detail-title' }, t('needsVerification'), h('span', { className: 'dbt-detail-hint' }, `${pending.length}`)),
             ),
-            h('div', null, pending.map((deal: any) => h(DealArticle, { key: deal.opportunityId, t, deal, onOpenEvidence, onLaunchPrompt, freshness, snapshotData, dealsSessions, archivedIds, onOpenSession, highlighted: highlightAnchorId === deal.opportunityId, pendingOnly: true }))),
+            h('div', null, pending.map((deal) => h(DealArticle, { key: deal.opportunityId, t, deal, onOpenEvidence, onLaunchPrompt, freshness, snapshotData, dealsSessions, archivedIds, onOpenSession, highlighted: highlightAnchorId === deal.opportunityId, pendingOnly: true }))),
           ) : null,
-          others.length > 0 && tableRead ? h('p', { className: 'dbt-detail-note' }, `${t('riskOthers')}：${others.map((deal: any) => deal.name).join('、')}`) : null,
+          others.length > 0 && tableRead ? h('p', { className: 'dbt-detail-note' }, `${t('riskOthers')}：${others.map((deal) => deal.name).join('、')}`) : null,
           h(UnknownList, { t, items: unknowns }),
         ),
       )
     }
 
-    function CostBreakdown({ t, quote }: any) {
+    function CostBreakdown({ t, quote }: { readonly t: TranslatorFn; readonly quote?: HomeQuoteItem | null }) {
       const rows = [
-        ...((quote?.costs?.categories ?? []).map((item: any) => [item.label, item.cents])),
-        [t('quoteTotalCost'), quote?.costs?.totalCents],
-        [t('quoteRevenueExVat'), quote?.costs?.revenueExVatCents],
+        ...((quote?.costs?.categories ?? []).map((item) => [item.label, item.cents] as const)),
+        [t('quoteTotalCost'), quote?.costs?.totalCents] as const,
+        [t('quoteRevenueExVat'), quote?.costs?.revenueExVatCents] as const,
       ]
       return h('dl', { className: 'dbt-kv' },
         rows.flatMap(([label, cents], index) => [
@@ -488,11 +736,11 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function HistoryBlock({ t, value }: any) {
+    function HistoryBlock({ t, value }: { readonly t: TranslatorFn; readonly value?: HomeQuoteItem['historyDeviation'] | null }) {
       if (!value?.available) return h('p', { className: 'dbt-detail-note' }, value?.reason ?? t('quoteHistoryUnavailable'))
       return h('div', null,
         h('div', { className: 'dbt-detail-note' }, `${value.projectType ?? ''} · ${t('quoteHistorySample')} ${value.sampleSize ?? '—'}`),
-        h('ul', { className: 'dbt-plain-list' }, (value.items ?? []).map((item: any) => h('li', { key: item.key },
+        h('ul', { className: 'dbt-plain-list' }, (value.items ?? []).map((item) => h('li', { key: item.key },
           `${item.label}：${item.currentText} / ${item.baselineText}`,
           item.deviationBps === null || item.deviationBps === undefined ? '' : ` · ${item.direction} ${formatPct(Math.abs(item.deviationBps))}`,
           item.flagged ? h('strong', { className: 'dbt-muted' }, ` · ${t('historyFlag')}`) : null,
@@ -500,7 +748,16 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QuoteDetail({ t, quote, onOpenEvidence, snapshotData, dealsSessions = [], archivedIds = [], onOpenSession, highlighted = false }: any) {
+    function QuoteDetail({ t, quote, onOpenEvidence, snapshotData, dealsSessions = [], archivedIds = [], onOpenSession, highlighted = false }: {
+      readonly t: TranslatorFn
+      readonly quote: HomeQuoteItem
+      readonly onOpenEvidence: (payload: HomeEvidencePayload) => void
+      readonly snapshotData?: HomeSnapshotData | null
+      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly archivedIds?: readonly string[]
+      readonly onOpenSession?: (sessionId: string) => void
+      readonly highlighted?: boolean
+    }) {
       const must = Array.isArray(quote?.mustNegotiate) ? quote.mustNegotiate : []
       const history = quote?.historyDeviation
       return h('div', { id: `dbt-anchor-${quote.quoteId}`, className: `dbt-quote-detail${highlighted ? ' dbt-focus-highlight' : ''}` },
@@ -550,7 +807,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dbt-must-count' }, `${must.length} ${t('mustCount')}`),
           ),
           must.length > 0
-            ? h('ol', { className: 'dbt-must-list' }, must.map((item: any, index: any) => h('li', { key: item.key ?? index },
+            ? h('ol', { className: 'dbt-must-list' }, must.map((item, index: number) => h('li', { key: item.key ?? index },
               h('span', { className: 'dbt-must-num' }, String(index + 1)),
               h('span', null, `${item.label}：${item.demand}`),
             )))
@@ -565,7 +822,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dbt-detail-head' }, h('h3', { className: 'dbt-detail-title' }, t('quoteCosts'))),
             h(CostBreakdown, { t, quote }),
             h('div', { className: 'dbt-detail-head' }, h('h3', { className: 'dbt-detail-title' }, t('quoteSensitivity'))),
-            h('ul', { className: 'dbt-plain-list' }, (quote.sensitivity ?? []).map((item: any) => h('li', { key: item.key },
+            h('ul', { className: 'dbt-plain-list' }, (quote.sensitivity ?? []).map((item) => h('li', { key: item.key },
               `${item.label}：${formatPct(item.marginBps)}（`,
               h('span', { className: 'dbt-delta' }, `${item.deltaBps === null || item.deltaBps === undefined ? '—' : `${item.deltaBps >= 0 ? '+' : ''}${formatPct(item.deltaBps)}`}`),
               '）',
@@ -588,7 +845,7 @@ window.__ModuleLoader__.load({
                   kicker: t('evidence'),
                   title: t('quoteHistoryEvidence'),
                   sub: quote.project ?? '',
-                  groups: [{ label: t('quoteHistory'), evidence: history.evidence }],
+                  groups: [{ label: t('quoteHistory'), evidence: history?.evidence ?? [] }],
                 }),
               }),
             ) : null,
@@ -627,15 +884,32 @@ window.__ModuleLoader__.load({
       archivedIds = [],
       onOpenSession,
       highlightAnchorId,
-    }: any) {
+    }: {
+      readonly t: TranslatorFn
+      readonly value?: HomeSnapshotData['quotes'] | null
+      readonly effectiveRules?: UnknownRecord | null
+      readonly open: boolean
+      readonly onToggle: () => void
+      readonly selectedQuoteId?: string | null
+      readonly onSelectQuote?: (quoteId: string) => void
+      readonly onOpenEvidence: (payload: HomeEvidencePayload) => void
+      readonly onOpenData: () => void
+      readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string }) => unknown
+      readonly freshness?: HomeSnapshotData['freshness']
+      readonly snapshotData?: HomeSnapshotData | null
+      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly archivedIds?: readonly string[]
+      readonly onOpenSession?: (sessionId: string) => void
+      readonly highlightAnchorId?: string | null
+    }) {
       const quotes = Array.isArray(value?.quotes) ? value.quotes : []
       const single = quotes.length === 1 ? quotes[0] : null
-      const activeQuote = quotes.find((q: any) => q.quoteId === selectedQuoteId) ?? quotes[0] ?? null
+      const activeQuote = quotes.find((q) => q.quoteId === selectedQuoteId) ?? quotes[0] ?? null
       let answer = value?.quotesTableRead === false ? t('quoteTableMissing') : t('quoteNone')
       let answerConfidence = value?.confidence
       if (single) {
-        const info = VERDICT[single.verdict]
-        answer = info ? t(info.key) : single.verdict
+        const info = VERDICT[String(single.verdict ?? '')]
+        answer = info ? t(info.key) : String(single.verdict ?? '')
         answerConfidence = single.confidence
       } else if (quotes.length > 1) {
         answer = `${quotes.length} ${t('quoteCount')}`
@@ -670,13 +944,13 @@ window.__ModuleLoader__.load({
         h('div', { id: 'dbt-details-quote', className: 'dbt-details', hidden: !open },
           invalid.length > 0 ? h('div', { className: 'dbt-detail-block' },
             h('div', { className: 'dbt-detail-head' }, h('h3', { className: 'dbt-detail-title' }, t('quoteInvalid'))),
-            h('ul', { className: 'dbt-compact-list' }, invalid.map((item: any, index: any) => h('li', { key: `${item.quoteId ?? 'row'}-${index}` },
+            h('ul', { className: 'dbt-compact-list' }, invalid.map((item, index: number) => h('li', { key: `${item.quoteId ?? 'row'}-${index}` },
               h('div', { className: 'dbt-row-name' }, item.quoteId || `#${item.row}`),
               h('div', { className: 'dbt-row-meta' }, item.reason),
             ))),
           ) : null,
           quotes.length === 1 ? h(QuoteDetail, { t, quote: quotes[0], onOpenEvidence, snapshotData, dealsSessions, archivedIds, onOpenSession, highlighted: highlightAnchorId === quotes[0].quoteId }) : null,
-          quotes.length > 1 ? h('div', { className: 'dbt-quote-list' }, quotes.map((quote: any, index: any) => h('details', {
+          quotes.length > 1 ? h('div', { className: 'dbt-quote-list' }, quotes.map((quote, index: number) => h('details', {
             key: quote.quoteId ?? index,
             className: 'dbt-quote-folder',
             ...(highlightAnchorId === quote.quoteId ? { open: true } : {}),
@@ -694,7 +968,7 @@ window.__ModuleLoader__.load({
             quotes,
             onSelectQuote,
             effectiveRules,
-            sessionAction: typeof onLaunchPrompt === 'function' ? ({ dirty, evalResult }: any) => h('button', {
+            sessionAction: typeof onLaunchPrompt === 'function' ? ({ dirty, evalResult }: { readonly dirty?: boolean; readonly evalResult?: Parameters<typeof buildQuoteHandoffPrompt>[1] }) => h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-primary',
               'data-testid': 'session-bridge-btn',
@@ -710,7 +984,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EmptyState({ t, data, onOpenData }: any) {
+    function EmptyState({ t, data, onOpenData }: { readonly t: TranslatorFn; readonly data?: HomeSnapshotData | null; readonly onOpenData: () => void }) {
       return h('section', { className: 'dbt-empty' },
         h('div', { className: 'dbt-empty-mark' }, h(Icon, { name: 'book', size: 22 })),
         h('h2', { className: 'dbt-empty-title' }, t('emptyTitle')),
@@ -727,7 +1001,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ErrorState({ t, error, onRefresh }: any) {
+    function ErrorState({ t, error, onRefresh }: { readonly t: TranslatorFn; readonly error: string; readonly onRefresh: () => void }) {
       return h('section', { className: 'dbt-error', role: 'alert' },
         h('strong', null, t('loadFailed')),
         h('p', null, error === 'INVALID_SNAPSHOT' ? t('invalidSnapshot') : error),
@@ -735,13 +1009,13 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function findEvidenceGroupsForIds(data: any, ids: string[], t: any) {
+    function findEvidenceGroupsForIds(data: HomeSnapshotData | null | undefined, ids: readonly string[], t: TranslatorFn) {
       const want = new Set(ids.filter(Boolean))
       if (want.size === 0) return []
-      const groups: any[] = []
-      const pushMatching = (label: string, list: any[], detail?: string) => {
-        const matched = (Array.isArray(list) ? list : []).filter((item: any) => item?.evidenceId && want.has(item.evidenceId))
-        if (matched.length > 0) groups.push({ label, detail, evidence: matched })
+      const groups: HomeEvidenceGroup[] = []
+      const pushMatching = (label: string | undefined, list: readonly unknown[] | undefined, detail?: string) => {
+        const matched = (Array.isArray(list) ? list : []).filter((item) => Boolean(item) && typeof item === 'object' && typeof (item as UnknownRecord).evidenceId === 'string' && want.has((item as UnknownRecord).evidenceId as string))
+        if (matched.length > 0) groups.push({ label: label ?? '', detail, evidence: matched })
       }
       const fe = data?.overview?.figureEvidence ?? {}
       pushMatching(t('figures.target'), fe.target)
@@ -773,7 +1047,12 @@ window.__ModuleLoader__.load({
       return groups
     }
 
-    function AlertStrip({ t, data, onOpenSandbox, onOpenAlertEvidence }: any) {
+    function AlertStrip({ t, data, onOpenSandbox, onOpenAlertEvidence }: {
+      readonly t: TranslatorFn
+      readonly data?: HomeSnapshotData | null
+      readonly onOpenSandbox: (quoteId?: string) => void
+      readonly onOpenAlertEvidence: (alert: HomeAlertItem, triggerId: string) => void
+    }) {
       const alerts = Array.isArray(data?.crossBrief?.priorityAlerts) ? data.crossBrief.priorityAlerts : []
       if (alerts.length === 0) {
         return null
@@ -781,7 +1060,7 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'dbt-alerts-wrap', 'aria-label': t('alertsHeading') },
         h('h2', { className: 'dbt-alerts-heading' }, t('alertsHeading')),
         h('div', { className: 'dbt-alert-grid', 'data-count': String(alerts.length) },
-          alerts.map((alert: any, idx: number) => {
+          alerts.map((alert, idx: number) => {
             const triggerId = `dbt-alert-btn-${alert.id ?? idx}`
             return h('article', {
               key: alert.id ?? idx,
@@ -820,9 +1099,23 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function HomeView({ t, data, error, loading, onRefresh, onLaunchPrompt, draftMode = 'keep', onDraftModeChange, bridgeStatus, dealsSessions = [], archivedIds = [], onOpenSession, onOpenConfigHub }: any) {
-      const fusionState = fusion.useFusionState() || {}
-      const [drawer, setDrawer] = useState(null as any)
+    function HomeView({ t, data, error, loading, onRefresh, onLaunchPrompt, draftMode = 'keep', onDraftModeChange, bridgeStatus, dealsSessions = [], archivedIds = [], onOpenSession, onOpenConfigHub }: {
+      readonly t: TranslatorFn
+      readonly data: HomeSnapshotData | null
+      readonly error: string | null
+      readonly loading: boolean
+      readonly onRefresh: () => void
+      readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string; readonly autoParkedText?: string; readonly autoParkedDraftId?: string; readonly forceNew?: boolean }) => unknown
+      readonly draftMode?: 'keep' | 'append' | 'replace'
+      readonly onDraftModeChange?: (mode: 'keep' | 'append' | 'replace') => void
+      readonly bridgeStatus?: HomeBridgeStatus | null
+      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly archivedIds?: readonly string[]
+      readonly onOpenSession?: (sessionId: string) => void
+      readonly onOpenConfigHub?: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', archetypeId?: string) => void
+    }) {
+      const fusionState = fusion.useFusionState()
+      const [drawer, setDrawer] = useState<HomeDrawerState | null>(null)
       const [activeView, setActiveView] = useState('brief' as 'brief' | 'data' | 'rhythm')
       const [studioInitialTab, setStudioInitialTab] = useState('lineage' as 'lineage' | 'rules')
       const [studioArchetypeId, setStudioArchetypeId] = useState(null as string | null)
@@ -837,17 +1130,17 @@ window.__ModuleLoader__.load({
       const askOwner = askDraftOwner.current
       const [, setAskDraftVersion] = useState(0)
       useEffect(() => askOwner.subscribe(() => setAskDraftVersion((version: number) => version + 1)), [askOwner])
-      const [rulesDraft, setRulesDraft] = useState(null as any)
-      const closeRef = useRef(null as any)
-      const drawerRef = useRef(null as any)
-      const lastTriggerIdRef = useRef(null as string | null)
-      const lastTriggerElRef = useRef(null as any)
+      const [rulesDraft, setRulesDraft] = useState<RulesConfigDraft | null>(null)
+      const closeRef = useRef<HTMLElement | null>(null)
+      const drawerRef = useRef<HTMLElement | null>(null)
+      const lastTriggerIdRef = useRef<string | null>(null)
+      const lastTriggerElRef = useRef<Element | null>(null)
       const dealTriggerIdRef = useRef(null as string | null)
       const dealTriggerElRef = useRef(null as Element | null)
 
       const ready = data?.ok === true
       const empty = data !== null && data !== undefined && data.ok === false
-      const board = ready ? (data.dealBoard ?? null) : null
+      const board = ready ? ((data.dealBoard ?? null) as DealBoardProjection | null) : null
       const qualifyStorageKey = ready && data.ledgerSignature ? `dealsButler:v8:qualify:${String(data.ledgerSignature)}` : ''
 
       useEffect(() => {
@@ -947,7 +1240,7 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const openEvidence = (value: any) => {
+      const openEvidence = (value: HomeEvidencePayload) => {
         captureTrigger(value?.triggerId)
         setDrawer({ type: 'evidence', docked: true, ...value })
       }
@@ -969,7 +1262,7 @@ window.__ModuleLoader__.load({
         if (!latestSnapshot?.ok) return
         fusionStore.setSnapshotData({
           ...latestSnapshot,
-          archetypes: nextArchetypes,
+          archetypes: (nextArchetypes && typeof nextArchetypes === 'object' ? nextArchetypes : null) as ClientSnapshotLike['archetypes'],
           ...(typeof nextSignature === 'string' && nextSignature ? { ledgerSignature: nextSignature } : {}),
         })
         if (typeof fetch === 'function') {
@@ -1041,7 +1334,7 @@ window.__ModuleLoader__.load({
               ),
             ),
 
-            ready && data.freshness?.available && data.freshness.lagDays > 0 ? h('div', { className: 'dbt-lag-banner', role: 'status', 'data-testid': 'l1-lag-banner' },
+            ready && data.freshness?.available && typeof data.freshness.lagDays === 'number' && data.freshness.lagDays > 0 ? h('div', { className: 'dbt-lag-banner', role: 'status', 'data-testid': 'l1-lag-banner' },
               h('strong', null, t('lagBannerPrefix')),
               h('span', null, `${data.freshness.source} · ${t('lagBannerCoveredUntil')} ${data.freshness.lastCoveredDate} (${data.freshness.lagDays} ${t('lagBannerDays')})`),
             ) : null,
@@ -1182,13 +1475,13 @@ window.__ModuleLoader__.load({
     }
 
     type HomeLoadState =
-      | { readonly kind: 'loading'; readonly staleData: unknown | null }
-      | { readonly kind: 'ready'; readonly data: unknown }
-      | { readonly kind: 'error'; readonly error: string; readonly staleData: unknown | null }
+      | { readonly kind: 'loading'; readonly staleData: ClientSnapshotLike | null }
+      | { readonly kind: 'ready'; readonly data: ClientSnapshotLike | null }
+      | { readonly kind: 'error'; readonly error: string; readonly staleData: ClientSnapshotLike | null }
 
     function nextHomeLoadStateFromStore(
       previous: HomeLoadState,
-      next: { readonly snapshot: unknown; readonly snapshotError: unknown },
+      next: { readonly snapshot: ClientSnapshotLike | null; readonly snapshotError: ClientSnapshotLike | string | null },
     ): HomeLoadState {
       const errString = typeof next.snapshotError === 'string' && next.snapshotError.trim() !== ''
         ? next.snapshotError.trim()
@@ -1213,11 +1506,15 @@ window.__ModuleLoader__.load({
       return { kind: 'ready', data: null }
     }
 
-    function makeHomeComponent(ctx: any) {
-      return function Home({ t, useSessions, useWorkspaces }: any) {
+    function makeHomeComponent(ctx: HomeHostContext) {
+      return function Home({ t, useSessions, useWorkspaces }: {
+        readonly t: TranslatorFn
+        readonly useSessions?: Parameters<typeof fusion.listDealsSessionsWithMeta>[0]
+        readonly useWorkspaces?: Parameters<typeof fusion.listDealsSessionsWithMeta>[1]
+      }) {
         const [state, setState] = useState({ kind: 'loading', staleData: null } as HomeLoadState)
         const [draftMode, setDraftMode] = useState('keep' as 'keep' | 'append' | 'replace')
-        const [bridgeStatus, setBridgeStatus] = useState(null as any)
+        const [bridgeStatus, setBridgeStatus] = useState<HomeBridgeStatus | null>(null)
         const { dealsSessions, archivedIds } = fusion.listDealsSessionsWithMeta(useSessions, useWorkspaces)
         // The fusion store is the shared snapshot source: a ledger dock refresh
         // updates it, so Home must read the same snapshot instead of only its
@@ -1255,12 +1552,12 @@ window.__ModuleLoader__.load({
           const launchAnchorId = anchorMeta?.anchorId
           if (!anchorMeta?.forceNew && launchAnchorId) {
             const matched = dealsSessions
-              .filter((s: any) => !archivedSet.has(s.id) && sessionMatchesMatterAnchor(
+              .filter((s) => !archivedSet.has(String(s.id ?? '')) && sessionMatchesMatterAnchor(
                 s.projectionValues?.dealsMatter?.anchorId,
                 launchAnchorId,
                 data,
               ))
-              .sort((a: any, b: any) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
+              .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
             if (matched.length > 0) {
               const latest = matched[0]
               const parked = anchorMeta.autoParkedText
@@ -1274,8 +1571,8 @@ window.__ModuleLoader__.load({
                 anchorId: launchAnchorId,
                 anchorLabel: anchorMeta.anchorLabel || launchAnchorId,
                 prompt,
-                existingSessionId: latest.id,
-                existingTitle: latest.displayTitle || latest.title || latest.id,
+                existingSessionId: String(latest.id ?? ''),
+                existingTitle: String(latest.displayTitle || latest.title || latest.id || ''),
                 existingUpdatedAt: latest.updatedAt,
                 existingAsOf: latest.projectionValues?.dealsMatter?.lastAsOf || '',
                 existingVerdict: latest.projectionValues?.dealsMatter?.lastVerdict || '',
@@ -1287,9 +1584,16 @@ window.__ModuleLoader__.load({
           const res = anchorMeta?.forceNew
             ? await fusion.openFreshDealsSession(ctx, data?.workspaceBinding, prompt || undefined)
             : await launchDealsSession({
-              workspaces: ctx.get?.('workspaces') ?? ctx.workspaces,
-              uiWorkspace: ctx.get?.('uiWorkspace') ?? ctx.uiWorkspace,
-              binding: data?.workspaceBinding,
+              workspaces: (ctx.get?.('workspaces') ?? ctx.workspaces) as Parameters<typeof launchDealsSession>[0]['workspaces'],
+              uiWorkspace: (ctx.get?.('uiWorkspace') ?? ctx.uiWorkspace) as Parameters<typeof launchDealsSession>[0]['uiWorkspace'],
+              binding: data?.workspaceBinding && typeof data.workspaceBinding.dataDir === 'string' && typeof data.workspaceBinding.expectedWorkspaceDir === 'string'
+                ? {
+                  dataDir: data.workspaceBinding.dataDir,
+                  expectedWorkspaceDir: data.workspaceBinding.expectedWorkspaceDir,
+                  sharedViaEnv: data.workspaceBinding.sharedViaEnv === true,
+                  ...(typeof data.workspaceBinding.autoCreateAllowed === 'boolean' ? { autoCreateAllowed: data.workspaceBinding.autoCreateAllowed } : {}),
+                }
+                : null,
               prompt: prompt || undefined,
               whenDraftExists: draftMode,
             })
@@ -1300,7 +1604,7 @@ window.__ModuleLoader__.load({
           return res
         }, [data, draftMode, dealsSessions, archivedIds])
 
-        const load = useCallback(async (signal: any) => {
+        const load = useCallback(async (signal?: AbortSignal) => {
           setState((previous: HomeLoadState) => ({
             kind: 'loading',
             staleData: previous.kind === 'ready' ? previous.data : previous.staleData,
@@ -1344,7 +1648,7 @@ window.__ModuleLoader__.load({
               setState({ kind: 'ready', data: payload })
             }
           } catch (error) {
-            if ((error as any)?.name === 'AbortError') {
+            if (error && typeof error === 'object' && (error as { readonly name?: unknown }).name === 'AbortError') {
               fusionStore.abortSnapshotRequest(epoch)
               return
             }
@@ -1396,7 +1700,7 @@ window.__ModuleLoader__.load({
           dealsSessions,
           archivedIds,
           onOpenSession: handleOpenSession,
-          onOpenConfigHub: (tab: any, archetypeId?: string) => connectorStore.openConfigHub(tab, undefined, archetypeId),
+          onOpenConfigHub: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', archetypeId?: string) => connectorStore.openConfigHub(tab, undefined, archetypeId),
           t,
         })
       }
@@ -1454,8 +1758,8 @@ window.__ModuleLoader__.load({
         RhythmView,
         SmartRouterModal,
       },
-      apply(ctx: any) {
-        ctx.effect(() => {
+      apply(ctx: HomeHostContext) {
+        ctx.effect?.(() => {
           ctxRef.current = ctx
           return () => {
             if (ctxRef.current === ctx) ctxRef.current = null
@@ -1463,7 +1767,7 @@ window.__ModuleLoader__.load({
         }, 'deals-butler: ctxRef')
         const Home = makeHomeComponent(ctx)
         if (typeof fetch === 'function') {
-          ctx.effect(() => {
+          ctx.effect?.(() => {
             const controller = typeof AbortController === 'function' ? new AbortController() : null
             void fusionStore.ensureLoaded(fetch, SNAPSHOT_URL, controller?.signal)
             return () => {
@@ -1471,12 +1775,12 @@ window.__ModuleLoader__.load({
             }
           }, 'deals-butler: initial snapshot load')
         }
-        ctx.effect(() => ctx.locale.register(NS, { en: flattenLocale(en), zh: flattenLocale(zh) }), 'deals-butler: dictionaries')
-        const t = ctx.locale.bind(NS)
+        ctx.effect?.(() => ctx.locale?.register?.(NS, { en: flattenLocale(en), zh: flattenLocale(zh) }), 'deals-butler: dictionaries')
+        const t = ctx.locale?.bind?.(NS) ?? ((k: string) => k)
         connectorStore.bindContext(ctx)
         connectorStore.bindTranslator(t)
-        ctx.effect(() => fusionStore.subscribe(() => connectorStore.syncWithShell()), 'deals-butler: connector shell sync')
-        ctx.effect(() => {
+        ctx.effect?.(() => fusionStore.subscribe(() => connectorStore.syncWithShell()), 'deals-butler: connector shell sync')
+        ctx.effect?.(() => {
           if (typeof document === 'undefined') return () => {}
           const style = document.createElement('style')
           style.setAttribute('data-deals-butler-shell', '')
@@ -1501,7 +1805,7 @@ window.__ModuleLoader__.load({
             if (next !== current) document.title = next
           }
           replaceTitle()
-          const offLocale = typeof ctx.locale.subscribe === 'function' ? ctx.locale.subscribe(replaceTitle) : null
+          const offLocale = typeof ctx.locale?.subscribe === 'function' ? ctx.locale.subscribe(replaceTitle) : null
           const titleNode = document.querySelector('title')
           let observer: MutationObserver | null = null
           if (typeof MutationObserver === 'function' && titleNode !== null) {
@@ -1523,27 +1827,27 @@ window.__ModuleLoader__.load({
             }
           }
         }, 'deals-butler: simplified shell')
-        ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
+        ctx.slots?.inject?.('sidebar.brand.mark', () => ctx.slots?.register?.({
           name: 'sidebar.brand.mark',
           priority: -1,
         }, BrandMark))
-        ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({
+        ctx.slots?.inject?.('sidebar.brand.name', () => ctx.slots?.register?.({
           name: 'sidebar.brand.name',
           priority: -1,
           locale: NS,
         }, BrandName))
-        ctx.slots.inject('main', () => {
-          const dispose = ctx.slots.register({
+        ctx.slots?.inject?.('main', () => {
+          const dispose = ctx.slots?.register?.({
             name: 'main',
             key: PANEL_ID,
             locale: NS,
           }, Home)
-          if (ctx.layout.panelInfo.getSnapshot().activePanelId === null) {
-            ctx.layout.selectPanel(PANEL_ID)
+          if (ctx.layout?.panelInfo?.getSnapshot?.().activePanelId === null) {
+            ctx.layout?.selectPanel?.(PANEL_ID)
           }
           return dispose
         })
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        ctx.slots?.inject?.('sidebar.panellist', () => ctx.slots?.register?.({
           name: 'sidebar.panellist',
           id: PANEL_ID,
           order: 5,
@@ -1563,20 +1867,20 @@ window.__ModuleLoader__.load({
         fusion.registerSessionRowTrailing(ctx, NS)
         fusion.registerSessionRowHover(ctx, NS)
         cockpitDock.registerFooterLedgerDock(ctx, NS)
-        ctx.effect(() => cockpitDock.registerDynamicPermissionLock(ctx, NS), 'deals-butler: standalone permission lock')
-        ctx.effect(() => cockpitDock.registerDynamicSessionDeskView(ctx, NS, t), 'deals-butler: standalone session desk view')
-        ctx.effect(() => cockpitDock.registerDynamicConfigHubPanel(ctx, NS, t), 'deals-butler: standalone config hub panel')
+        ctx.effect?.(() => cockpitDock.registerDynamicPermissionLock(ctx, NS), 'deals-butler: standalone permission lock')
+        ctx.effect?.(() => cockpitDock.registerDynamicSessionDeskView(ctx, NS, t), 'deals-butler: standalone session desk view')
+        ctx.effect?.(() => cockpitDock.registerDynamicConfigHubPanel(ctx, NS, t), 'deals-butler: standalone config hub panel')
         cockpitDock.registerHeroFrame(ctx)
         cockpitDock.registerComposerControls(ctx, NS)
         cockpitDock.registerCompanionTabs(ctx, NS, t)
         cockpitDock.registerSettingsSection(ctx, NS, t)
         cockpitDock.registerOptionalServices(ctx, t)
         registerDealsActionCard(ctx, NS, React, ui)
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+        ctx.slots?.inject?.('shell.overlay', () => ctx.slots?.register?.({
           name: 'shell.overlay',
           id: 'deals-connector-overlay',
           locale: NS,
-        }, function DealsConnectorOverlay(props: any) {
+        }, function DealsConnectorOverlay(props: { readonly t?: TranslatorFn }) {
           // Unconditional top-level hooks for Rules of Hooks invariance
           const [fusionState, setFusionState] = useState(() => fusionStore.getSnapshot())
           const [connState, setConnState] = useState(() => connectorStore.getSnapshot())

@@ -627,3 +627,108 @@ test('no-dangling-bug-ref is a true ZERO_TOLERANCE rule scoped to packages/*/src
     },
   )
 })
+
+test('Wave 1 security hardening: blocks fs.promises/fsp aliases, same-function containment laundering, as never/chained casts, number money division, password/cookie/response leaks, and engine/client empty catch', () => {
+  withTempRepo(
+    {
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
+      'packages/dsh-deals-butler/src/engine/safe-path.ts': [
+        'declare const CONFINED_PATH_BRAND: unique symbol',
+        'export type ConfinedPath = string & { readonly [CONFINED_PATH_BRAND]: true }',
+        'export async function confineToDirectory(_r: string, p: string): Promise<ConfinedPath> { return p as ConfinedPath }',
+        'export async function realpathIfExists(p: string): Promise<string | null> { return p }',
+        'export async function confineRootDir(p: string): Promise<ConfinedPath> { return p as ConfinedPath }',
+        'export function isPathInside(_r: string, _t: string) { return true }',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/fs-bypasses.ts': [
+        "import fs, { promises as fsp } from 'node:fs'",
+        "import { readFile } from 'node:fs/promises'",
+        "import { confineRootDir, confineToDirectory, realpathIfExists } from './safe-path.ts'",
+        'export async function viaFsp(p: string) {',
+        "  return fsp.readFile(p, 'utf8')",
+        '}',
+        'export async function viaFsPromises(p: string) {',
+        "  return fs.promises.readFile(p, 'utf8')",
+        '}',
+        'export async function laundered(base: string, userPath: string) {',
+        "  await confineToDirectory(base, 'ok.json')",
+        "  return readFile(userPath, 'utf8')",
+        '}',
+        'export async function viaRealpathIfExists(userPath: string) {',
+        '  const p = await realpathIfExists(userPath)',
+        "  return p ? readFile(p, 'utf8') : ''",
+        '}',
+        'export async function viaConfineRootDir(userPath: string) {',
+        '  const p = await confineRootDir(userPath)',
+        "  return readFile(p, 'utf8')",
+        '}',
+        'export async function safeRead(base: string, rel: string) {',
+        '  const safe = await confineToDirectory(base, rel)',
+        "  return readFile(safe, 'utf8')",
+        '}',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/casts.ts': [
+        'export const badNever = (x: number): string => x as never',
+        'export const badChain = (x: number): string => x as object as string',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/money-div.ts': [
+        'export const badMargin = (profitCents: number, revenueCents: number): number => profitCents / revenueCents',
+        'export const badRound = (amountCents: number): number => Math.round(amountCents / 100)',
+        'export const okBig = (profitCents: bigint, revenueCents: bigint): bigint => profitCents / revenueCents',
+        'export const okBigLit = (amountBig: bigint): bigint => amountBig / 100n',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/host/err-leaks.ts': [
+        'const jsonResponse = (payload: unknown, _status = 200) => payload',
+        'const sendNodeJson = (_res: unknown, payload: unknown) => payload',
+        'const redactErrorText = (s: string) => s',
+        'export function badErrs(password: string, cookie: string, authorization: string, rawToken: string, rawSecret: string) {',
+        '  if (!password) throw new Error(`bad: ${password}`)',
+        '  if (!cookie) throw new Error(`bad: ${cookie}`)',
+        '  if (!authorization) throw new Error(`bad: ${authorization}`)',
+        '  if (!rawToken) return jsonResponse({ ok: false, message: `bad: ${rawToken}` }, 400)',
+        '  return sendNodeJson(null, { message: rawSecret })',
+        '}',
+        'export function goodErr(password: string, rawToken: string) {',
+        '  if (!password) throw new Error(redactErrorText(`bad: ${password}`))',
+        '  return jsonResponse({ ok: false, message: redactErrorText(rawToken) }, 400)',
+        '}',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/empty-catch.ts': 'export function f() { try { return 1 } catch {} }\n',
+      'packages/dsh-deals-butler/src/client/empty-catch.ts': 'export function g() { try { return 1 } catch {} }\n',
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-27' })
+      assert.equal(
+        report.byFile['no-raw-fs-without-containment']['packages/dsh-deals-butler/src/engine/fs-bypasses.ts'],
+        5,
+        `expected fsp.readFile, fs.promises.readFile, laundered readFile, realpathIfExists, and confineRootDir flagged (not safeRead): ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-double-cast-unknown']['packages/dsh-deals-butler/src/engine/casts.ts'],
+        2,
+        `expected as never and chained as flagged: ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-float-money-math']['packages/dsh-deals-butler/src/engine/money-div.ts'],
+        2,
+        `expected 2 float money divisions flagged (not BigInt divisions): ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-raw-arg-in-error']['packages/dsh-deals-butler/src/host/err-leaks.ts'],
+        5,
+        `expected password/cookie/authorization/jsonResponse/sendNodeJson leaks flagged (not redacted): ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-silent-catch-in-host-tools']['packages/dsh-deals-butler/src/engine/empty-catch.ts'],
+        1,
+        `expected engine empty catch flagged: ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-silent-catch-in-host-tools']['packages/dsh-deals-butler/src/client/empty-catch.ts'],
+        1,
+        `expected client empty catch flagged: ${JSON.stringify(report.problems)}`,
+      )
+    },
+  )
+})
+

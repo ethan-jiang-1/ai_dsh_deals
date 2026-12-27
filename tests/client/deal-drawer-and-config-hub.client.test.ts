@@ -177,7 +177,7 @@ test('Wave B-2: Config Hub unifies name to 资料与规程, cleans Tab 1/2/3/4, 
     LineageCardView,
     RulesStudioView,
   })
-  const renderHub = (translator: (k: string) => string) => renderToStaticMarkup(React.createElement(Hub, { t: translator }))
+  const renderHub = (translator: (k: string) => string) => renderToStaticMarkup(React.createElement(Hub as any, { t: translator }))
 
   // Unified name across locales
   assert.equal(zh.hubNavTitle, '资料与规程')

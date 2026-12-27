@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { verifyBacklog, nextBugId } from '../../checks/rules/backlog.ts'
 import { addCard, BUG_FULL, cleanup, ISSUE_ARCHIVED, ISSUE_READY, makeBacklog } from './fixtures.ts'
@@ -319,6 +319,49 @@ test('BUG-306: fixEvidence resolves guard.path against passed root and rejects t
       result.problems.some((p: string) => p.includes('BUG-999') && p.includes('越界')),
       `traversal guard.path must be rejected: ${JSON.stringify(result.problems)}`,
     )
+  } finally {
+    cleanup(root)
+  }
+})
+
+test('recurring bug cards opened >= 2026-12-28 require a valid structuralGuard path under packages/checks/tests/tools/probes', () => {
+  const { root } = makeBacklog()
+  try {
+    mkdirSync(join(root, 'checks', 'rules'), { recursive: true })
+    writeFileSync(join(root, 'checks', 'rules', 'backlog.ts'), 'export {}\n')
+    writeFileSync(join(root, 'README.md'), '# fixture\n')
+    const first = BUG_FULL
+      .replaceAll('BUG-001', 'BUG-901')
+      .replaceAll('2026-12-17', '2026-12-27')
+      .replace('status: 修复就绪', 'status: 已修')
+      .replace('状态：修复就绪', '状态：已修')
+      .replace('"guard": {', '"mistakeClass": "ledger-sync-drift", "leverageLayer": "L1", "premiseFalsified": "旧逻辑在两个模块里各自聚合导致口径漂移", "guard": {')
+    addCard(root, 'fixed_bugs', 'BUG-901-first.md', first)
+
+    const makeRecurring = (id: string, opened: string, extraFields: string) => BUG_FULL
+      .replaceAll('BUG-001', id)
+      .replaceAll('2026-12-17', opened)
+      .replace('status: 修复就绪', 'status: 已修')
+      .replace('状态：修复就绪', '状态：已修')
+      .replace('"guard": {', `"mistakeClass": "ledger-sync-drift", "leverageLayer": "L1", "premiseFalsified": "二次发生后改成单一权威模块并加门禁拦截", ${extraFields}"guard": {`)
+
+    // Missing structuralGuard on opened >= 2026-12-28 must fail
+    addCard(root, 'fixed_bugs', 'BUG-902-missing.md', makeRecurring('BUG-902', '2026-12-28', ''))
+    // Out-of-scope structuralGuard must fail
+    addCard(root, 'fixed_bugs', 'BUG-903-badprefix.md', makeRecurring('BUG-903', '2026-12-28', '"structuralGuard": "README.md", '))
+    // Missing file structuralGuard must fail
+    addCard(root, 'fixed_bugs', 'BUG-904-nofile.md', makeRecurring('BUG-904', '2026-12-28', '"structuralGuard": "checks/rules/does-not-exist.ts", '))
+    // Valid structuralGuard must pass
+    addCard(root, 'fixed_bugs', 'BUG-905-valid.md', makeRecurring('BUG-905', '2026-12-28', '"structuralGuard": "checks/rules/backlog.ts", '))
+    // Historical card opened <= 2026-12-27 without structuralGuard must remain untouched and pass
+    addCard(root, 'fixed_bugs', 'BUG-900-legacy.md', makeRecurring('BUG-900', '2026-12-27', ''))
+
+    const result = verify(root)
+    assert.ok(result.problems.some((p: string) => p.includes('BUG-902') && p.includes('structuralGuard')), JSON.stringify(result.problems))
+    assert.ok(result.problems.some((p: string) => p.includes('BUG-903') && p.includes('structuralGuard')), JSON.stringify(result.problems))
+    assert.ok(result.problems.some((p: string) => p.includes('BUG-904') && p.includes('structuralGuard')), JSON.stringify(result.problems))
+    assert.equal(result.problems.some((p: string) => p.includes('BUG-905') && p.includes('structuralGuard')), false, JSON.stringify(result.problems))
+    assert.equal(result.problems.some((p: string) => p.includes('BUG-900') && p.includes('structuralGuard')), false, JSON.stringify(result.problems))
   } finally {
     cleanup(root)
   }

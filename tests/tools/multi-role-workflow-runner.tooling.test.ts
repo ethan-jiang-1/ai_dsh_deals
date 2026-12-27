@@ -1521,3 +1521,82 @@ test('S5: agent/created overrides deployment:persona-prefix only for subagents a
     rmSync(workspace, { recursive: true, force: true })
   }
 })
+
+test('ChildRolePolicyStore enforces bounded LRU eviction and defaults to maxEntries=512', () => {
+  const defaultStore = new ChildRolePolicyStore()
+  for (let i = 0; i < 600; i += 1) {
+    defaultStore.set(`c-${i}`, { roleId: 'r', allowedTools: ['read'], allowedEvidenceScopes: [], dataDir: '/tmp' })
+  }
+  assert.equal(defaultStore.size, 512)
+  assert.equal(defaultStore.has('c-0'), false, 'oldest entries must evict once cap is exceeded')
+  assert.equal(defaultStore.has('c-599'), true)
+
+  const tiny = new ChildRolePolicyStore(3)
+  tiny.set('a', { roleId: 'r', allowedTools: ['read'], allowedEvidenceScopes: [], dataDir: '/tmp' })
+  tiny.set('b', { roleId: 'r', allowedTools: ['read'], allowedEvidenceScopes: [], dataDir: '/tmp' })
+  tiny.set('c', { roleId: 'r', allowedTools: ['read'], allowedEvidenceScopes: [], dataDir: '/tmp' })
+  assert.ok(tiny.get('a'), 'touching a marks it most recently used')
+  tiny.set('d', { roleId: 'r', allowedTools: ['read'], allowedEvidenceScopes: [], dataDir: '/tmp' })
+  assert.equal(tiny.size, 3)
+  assert.equal(tiny.has('b'), false, 'least recently used entry b must evict before touched a')
+  assert.equal(tiny.has('a'), true)
+  assert.equal(tiny.has('c'), true)
+  assert.equal(tiny.has('d'), true)
+})
+
+test('runMultiRoleWorkflow returns strictly lossless JSON for wf-fixed-delivery-sow-audit (no explicit undefined keys)', async () => {
+  const { workspace, dataDir } = makeTempWorkspace()
+  try {
+    const loaded = await loadArchetypeBlueprints(dataDir)
+    const wf = loaded.workflows.find((w) => w.id === 'wf-fixed-delivery-sow-audit')!
+    const fake = createFakeSubagents(async () => ({
+      structured: { findings: [], missingItems: ['scope'], evidence: [] },
+    }))
+    const res = await runMultiRoleWorkflow({
+      workflow: wf.v2!,
+      roleMarkdownById: wf.roleMarkdownById ?? {},
+      dealInput: {
+        dealId: 'BJ-2026-1201',
+        title: '江北机场智慧运维一期',
+        archetypeId: 'fixed-delivery',
+        customer: '江北机场',
+        fixedDelivery: {
+          quoteInput: {
+            quoteAmountCents: 880_000_000,
+            vatRateBps: 900,
+            directCostCents: 460_000_000,
+            personDaysHundredths: 120_000,
+            dayRateCents: 180_000,
+            warrantyYears: 3,
+            warrantyRateBps: 150,
+            avgFundedCents: 500_000_000,
+            annualCapitalRateBps: 600,
+            fundingDays: 180,
+            surchargeRateBps: 1200,
+            advanceRatioBps: 2000,
+            scopeDefined: false,
+            plannedDurationDays: 150,
+          },
+          rules: {
+            floorMarginBps: 1200,
+            targetMarginBps: 1800,
+            maxStandardWarrantyYears: 2,
+            minAdvanceRatioBps: 3000,
+            fundingDaysAlert: 120,
+          },
+        },
+      },
+      dataDir,
+      workspace,
+      blueprints: loaded.blueprints,
+      parentAgent: { id: 'root', session: { id: 'r-lossless' } },
+      subagents: fake.service,
+      policyStore: new ChildRolePolicyStore(),
+      signal: new AbortController().signal,
+      asOf: '2026-12-27',
+    })
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(res)), res)
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
