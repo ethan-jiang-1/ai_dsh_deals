@@ -11,8 +11,9 @@
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
+| [对外发布级根部 README、品牌叙事升级与视觉门面重塑](2026-12-28-public-readme-and-brand-showcase.md) | Task | 等人拍板 | 现在做 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
+当前活跃 issue `2` 张（`待落地` 卡 `0` 张）。
 
 ## 最近归档
 
