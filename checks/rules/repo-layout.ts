@@ -2,7 +2,7 @@
  * Repository layout, TypeScript-only source enforcement, typed test naming,
  * and required docs/demo-data presence checks.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { DEFAULT_SKIPPED_DIRS, walkRepoFiles } from '../lib/shared-fs.ts'
 
@@ -190,9 +190,41 @@ function checkDocsAndData(root: string, fail: (msg: string) => void): void {
   }
 }
 
+export const ALLOWED_ROOT_DIRS: ReadonlySet<string> = new Set([
+  '.agents',
+  '.git',
+  '.github',
+  '.pi',
+  '.pnpm-store',
+  '_backlog',
+  '_dist',
+  'benchmarks',
+  'checks',
+  'deals-workspace',
+  'docs',
+  'node_modules',
+  'notes',
+  'packages',
+  'probes',
+  'runtime',
+  'tests',
+  'tools',
+])
+
+function checkRootDirs(root: string, fail: (msg: string) => void): void {
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const isTopDir = entry.isDirectory() || (entry.isSymbolicLink() && isDir(join(root, entry.name)))
+    if (!isTopDir) continue
+    if (!ALLOWED_ROOT_DIRS.has(entry.name)) {
+      fail(`仓库根目录出现未经人工批准的新增目录：${entry.name}；新建顶层目录必须先获用户明确批准并登记 checks/rules/repo-layout.ts 的 ALLOWED_ROOT_DIRS`)
+    }
+  }
+}
+
 export function verifyRepoLayout(root: string): string[] {
   const problems: string[] = []
   const fail = (msg: string): void => { problems.push(msg) }
+  checkRootDirs(root, fail)
   checkTypeScriptOnly(root, fail)
   checkTestNaming(root, fail)
   checkDocsAndData(root, fail)

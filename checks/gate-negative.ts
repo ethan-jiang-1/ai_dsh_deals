@@ -838,6 +838,19 @@ try {
     ['checks/verify.ts'],
     'tests-folder-is-private',
   )
+  const rogueRootDir = join(copy, '$SCRATCH')
+  mkdirSync(rogueRootDir, { recursive: true })
+  try {
+    const result = run(['checks/verify.ts'])
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status === 0) throw new Error('unapproved root dir: gate still passed')
+    if (!output.includes('未经人工批准的新增目录')) {
+      throw new Error(`unapproved root dir: gate failed without the expected message\n${output}`)
+    }
+    console.log('ok - 根目录禁止未经人工批准的新增目录')
+  } finally {
+    rmSync(rogueRootDir, { recursive: true, force: true })
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1
