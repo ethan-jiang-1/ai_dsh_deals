@@ -32,7 +32,7 @@ const BUNDLED_RANK = 600
 const MAX_SKILL_BYTES = 6144
 // DSH dsh-skill's SKILL_NAME regex: an invalid candidate name rejects the whole skills catalog.
 const DSH_SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const OPAQUE_RESOURCE_DESC = '生意管家随包蓝图（完整样例与参数请调用只读工具 deals_archetypes；禁止尝试读取工作区外路径）'
+export const OPAQUE_RESOURCE_DESC = '生意管家随包蓝图（完整样例与参数请调用只读工具 deals_archetypes；禁止尝试读取工作区外路径）'
 
 export interface SkillResourceBaseOpaque {
   readonly kind: 'opaque'

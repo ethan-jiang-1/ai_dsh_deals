@@ -455,3 +455,175 @@ test('Precision polish: blocks spoofed ConfinedPath, inner-to-outer fs exemption
     },
   )
 })
+
+test('S2: no-discarded-wait-for-selector is a true ZERO_TOLERANCE rule (omitted from --print-ratchet, rejects ratchet quota, single error)', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const printedRaw = execFileSync(process.execPath, ['checks/rules/code-invariants.ts', '--print-ratchet'], { encoding: 'utf8' })
+  const printed = JSON.parse(printedRaw) as { rules: Record<string, unknown> }
+  assert.equal(
+    Object.hasOwn(printed.rules, 'no-discarded-wait-for-selector'),
+    false,
+    `--print-ratchet must not emit empty zero-tolerance bucket for no-discarded-wait-for-selector`,
+  )
+
+  withTempRepo(
+    {
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
+        schema: 2,
+        rules: {
+          'no-discarded-wait-for-selector': { 'probes/e2e/bad.ts': rLock(1) },
+        },
+      }),
+      'probes/e2e/bad.ts': 'export async function f(p: { waitForSelector: (s: string) => Promise<unknown> }) { await p.waitForSelector("x").catch(() => false) }\n',
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-27' })
+      assert.ok(
+        report.problems.some((p) => p.includes('零容忍') && p.includes('no-discarded-wait-for-selector') && p.includes('棘轮')),
+        `ratchet quota for no-discarded-wait-for-selector must be rejected: ${JSON.stringify(report.problems)}`,
+      )
+      const violationProblems = report.problems.filter((p) => p.includes('probes/e2e/bad.ts') && p.includes('no-discarded-wait-for-selector'))
+      assert.equal(violationProblems.length, 1, `expected single zero-tolerance error without double-report, got: ${JSON.stringify(report.problems)}`)
+    },
+  )
+})
+
+test('no-jsdoc-type-tags is a true ZERO_TOLERANCE rule blocking .ts JSDoc shadow type annotations only', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const printedRaw = execFileSync(process.execPath, ['checks/rules/code-invariants.ts', '--print-ratchet'], { encoding: 'utf8' })
+  const printed = JSON.parse(printedRaw) as { rules: Record<string, unknown> }
+  assert.equal(
+    Object.hasOwn(printed.rules, 'no-jsdoc-type-tags'),
+    false,
+    '--print-ratchet must not emit empty zero-tolerance bucket for no-jsdoc-type-tags',
+  )
+
+  withTempRepo(
+    {
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
+      'packages/dsh-deals-butler/src/engine/bad-jsdoc.ts': [
+        '/**',
+        ' * @param {string} x',
+        ' * @returns {number}',
+        ' */',
+        'export const f = (x: string): number => x.length',
+        '/** @return {boolean} */',
+        'export const g = (): boolean => true',
+        '/** @type {string} */',
+        'export const h = "ok"',
+        '/** @typedef {object} Foo */',
+        'export type Foo = Record<string, never>',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/good-comments.ts': [
+        '/** Explains invariant without shadow types (BUG-255). */',
+        'export const ok = (x: string): string => x',
+        '// mentions @param {string} as documentation text',
+        "export const s = '/** @param {string} x */'",
+      ].join('\n'),
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-27' })
+      assert.equal(
+        report.byFile['no-jsdoc-type-tags']['packages/dsh-deals-butler/src/engine/bad-jsdoc.ts'],
+        5,
+        `expected 5 JSDoc type tag findings: ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-jsdoc-type-tags']['packages/dsh-deals-butler/src/engine/good-comments.ts'] ?? 0,
+        0,
+        `good comments and string literals must not trigger: ${JSON.stringify(report.problems)}`,
+      )
+      const violationProblems = report.problems.filter((p) => p.includes('bad-jsdoc.ts') && p.includes('no-jsdoc-type-tags'))
+      assert.equal(violationProblems.length, 5, `expected single zero-tolerance error per violation without double-report, got: ${JSON.stringify(report.problems)}`)
+    },
+  )
+
+  withTempRepo(
+    {
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
+        schema: 2,
+        rules: {
+          'no-jsdoc-type-tags': { 'packages/dsh-deals-butler/src/engine/bad.ts': rLock(1) },
+        },
+      }),
+      'packages/dsh-deals-butler/src/engine/bad.ts': '/** @param {string} x */\nexport const f = (x: string) => x\n',
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-27' })
+      assert.ok(
+        report.problems.some((p) => p.includes('零容忍') && p.includes('no-jsdoc-type-tags') && p.includes('棘轮')),
+        `ratchet quota for no-jsdoc-type-tags must be rejected: ${JSON.stringify(report.problems)}`,
+      )
+      const violationProblems = report.problems.filter((p) => p.includes('bad.ts') && p.includes('no-jsdoc-type-tags'))
+      assert.equal(violationProblems.length, 1, `expected single zero-tolerance error without double-report, got: ${JSON.stringify(report.problems)}`)
+    },
+  )
+})
+
+test('no-dangling-bug-ref is a true ZERO_TOLERANCE rule scoped to packages/*/src, tools, and probes comments', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const printedRaw = execFileSync(process.execPath, ['checks/rules/code-invariants.ts', '--print-ratchet'], { encoding: 'utf8' })
+  const printed = JSON.parse(printedRaw) as { rules: Record<string, unknown> }
+  assert.equal(
+    Object.hasOwn(printed.rules, 'no-dangling-bug-ref'),
+    false,
+    '--print-ratchet must not emit empty zero-tolerance bucket for no-dangling-bug-ref',
+  )
+
+  withTempRepo(
+    {
+      '_backlog/bugs/BUG-543-active-fixture.md': 'fixture\n',
+      '_backlog/_archived/fixed_bugs/BUG-255-archived-fixture.md': 'fixture\n',
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
+      'packages/dsh-deals-butler/src/engine/bug-refs.ts': [
+        '// BUG-255',
+        '// BUG-543',
+        '// BUG-9999',
+        '/* BUG-8888 */',
+        "export const lit = 'BUG-7777'",
+      ].join('\n'),
+      'checks/gate-negative.ts': '// BUG-999 synthetic negative test\nexport const n = 1\n',
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-27' })
+      assert.equal(
+        report.byFile['no-dangling-bug-ref']['packages/dsh-deals-butler/src/engine/bug-refs.ts'],
+        2,
+        `expected 2 dangling BUG-NNN findings: ${JSON.stringify(report.problems)}`,
+      )
+      assert.equal(
+        report.byFile['no-dangling-bug-ref']['checks/gate-negative.ts'] ?? 0,
+        0,
+        `checks/ must be excluded from no-dangling-bug-ref: ${JSON.stringify(report.problems)}`,
+      )
+      assert.ok(
+        !report.problems.some((p) => p.includes('BUG-7777')),
+        `string literal BUG-7777 must not be flagged: ${JSON.stringify(report.problems)}`,
+      )
+      const violationProblems = report.problems.filter((p) => p.includes('bug-refs.ts') && p.includes('no-dangling-bug-ref'))
+      assert.equal(violationProblems.length, 2, `expected single zero-tolerance error per violation without double-report, got: ${JSON.stringify(report.problems)}`)
+    },
+  )
+
+  withTempRepo(
+    {
+      '_backlog/bugs/BUG-543-active-fixture.md': 'fixture\n',
+      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
+        schema: 2,
+        rules: {
+          'no-dangling-bug-ref': { 'packages/dsh-deals-butler/src/engine/bad-ref.ts': rLock(1) },
+        },
+      }),
+      'packages/dsh-deals-butler/src/engine/bad-ref.ts': '// BUG-9999 dangling\nexport const bad = 1\n',
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-27' })
+      assert.ok(
+        report.problems.some((p) => p.includes('零容忍') && p.includes('no-dangling-bug-ref') && p.includes('棘轮')),
+        `ratchet quota for no-dangling-bug-ref must be rejected: ${JSON.stringify(report.problems)}`,
+      )
+      const violationProblems = report.problems.filter((p) => p.includes('bad-ref.ts') && p.includes('no-dangling-bug-ref'))
+      assert.equal(violationProblems.length, 1, `expected single zero-tolerance error without double-report, got: ${JSON.stringify(report.problems)}`)
+    },
+  )
+})

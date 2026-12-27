@@ -8,6 +8,7 @@ import { parseDocument } from 'yaml'
 import { moduleSpecifiers } from '../lib/module-specifiers.ts'
 import { DEFAULT_SKIPPED_DIRS, walkRepoFiles } from '../lib/shared-fs.ts'
 import { resolveInstalledDshPackageDir } from '../../tools/harness/dsh-install.ts'
+import ts from 'typescript'
 import { assertNoExamWords } from '../../probes/behavior-eval/exam-words.ts'
 
 const YAML_JS_TAG = { tag: 'tag:yaml.org,2002:js', resolve: (value: unknown) => value }
@@ -142,6 +143,13 @@ function validateBundlePatches(root: string, manifest: JsonRecord, fail: (msg: s
   if (config.id !== 'deals') fail('preset-deals.config.id 必须是 deals')
   if (config.name !== '生意管家') fail('preset-deals.config.name 必须是 生意管家')
   if (typeof config.description !== 'string' || config.description.trim() === '') fail('preset-deals.config.description 不能为空')
+  else {
+    try {
+      assertNoExamWords(config.description, 'presets/deals.patch.yml config.description')
+    } catch (error) {
+      fail(`deals.patch.yml description 含模型可见考场词：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
   if (!Number.isInteger(config.order)) fail('preset-deals.config.order 必须是整数')
   if (!Array.isArray(config.plugins)) {
     fail('preset-deals.config.plugins 必须是数组')
@@ -158,6 +166,12 @@ function validateBundlePatches(root: string, manifest: JsonRecord, fail: (msg: s
     const pConfig = isRecord(persona.config) ? persona.config : null
     if (typeof pConfig?.prefix !== 'string' || pConfig.prefix.trim() === '') {
       fail('preset-deals 的 persona 缺少 prefix')
+    } else {
+      try {
+        assertNoExamWords(pConfig.prefix, 'presets/deals.patch.yml persona.config.prefix')
+      } catch (error) {
+        fail(`deals.patch.yml persona.config.prefix 含模型可见考场词：${error instanceof Error ? error.message : String(error)}`)
+      }
     }
   }
   const toolFs = presetPlugin(config, 'tool-fs')
@@ -571,6 +585,45 @@ function checkPhase2NativeAndCompanion(
   }
 }
 
+function extractStaticStringConstants(source: string, fileName: string, names: ReadonlySet<string>): Array<readonly [string, string]> {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const out: Array<readonly [string, string]> = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && names.has(node.name.text) && node.initializer) {
+      const init = node.initializer
+      if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
+        out.push([node.name.text, init.text])
+      } else if (ts.isTemplateExpression(init)) {
+        const parts = [init.head.text, ...init.templateSpans.map((span) => span.literal.text)]
+        out.push([node.name.text, parts.join('')])
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return out
+}
+
+function checkModelVisibleToolConstants(bundleDir: string, fail: (msg: string) => void): void {
+  const targets: ReadonlyArray<{ readonly rel: string; readonly names: ReadonlySet<string> }> = [
+    { rel: 'src/tools/deal-command.ts', names: new Set(['OPAQUE_CARD_DESC', 'CARD_SKILL_BODY']) },
+    { rel: 'src/tools/archetype-skill-provider.ts', names: new Set(['OPAQUE_RESOURCE_DESC']) },
+    { rel: 'src/tools/tooling.ts', names: new Set(['SUBAGENT_PERSONA_PREFIX']) },
+  ]
+  for (const target of targets) {
+    const abs = join(bundleDir, target.rel)
+    const source = readText(abs)
+    if (source === null) continue
+    for (const [name, text] of extractStaticStringConstants(source, target.rel, target.names)) {
+      try {
+        assertNoExamWords(text, `${target.rel} ${name}`)
+      } catch (error) {
+        fail(`模型可见常量含考场词：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+  }
+}
+
 export function verifyBundle(root: string): string[] {
   const problems: string[] = []
   const fail = (msg: string): void => { problems.push(msg) }
@@ -588,5 +641,6 @@ export function verifyBundle(root: string): string[] {
   checkSkills(bundleDir, fail)
   checkEdges(root, bundleDir, fail, getSpecs)
   checkPhase2NativeAndCompanion(root, bundleDir, fail, getSpecs)
+  checkModelVisibleToolConstants(bundleDir, fail)
   return problems
 }

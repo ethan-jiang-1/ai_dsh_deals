@@ -6,7 +6,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { parseDocument } from 'yaml'
 import { DEFAULT_SKIPPED_DIRS, walkRepoFiles } from '../lib/shared-fs.ts'
-import { isAllowedArchivedLegacyPath, stripFencedCode } from '../lib/shared-markdown.ts'
+import { ARCHIVED_MOVED_PATHS, isAllowedArchivedLegacyPath, stripFencedCode } from '../lib/shared-markdown.ts'
+import { INVARIANT_RULE_IDS } from './code-invariants.ts'
 
 const AGENTS_MAX_LINES = 70
 const AGENTS_MAX_BYTES = 8 * 1024
@@ -228,6 +229,61 @@ function checkPackagesReadmeParity(root: string, fail: (msg: string) => void): v
   }
 }
 
+function escapeRegExp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+const MOVED_PATH_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [...ARCHIVED_MOVED_PATHS].map((path) => [
+  path,
+  new RegExp(`(?<![A-Za-z0-9_./-])${escapeRegExp(path)}(?![A-Za-z0-9_./-])`),
+])
+
+function checkRuleEnforcerMapSync(root: string, fail: (msg: string) => void): void {
+  const mapRel = 'docs/verification/RULE-ENFORCER-MAP.md'
+  const mapText = readText(join(root, mapRel))
+  if (mapText === null) return
+  for (const ruleId of INVARIANT_RULE_IDS) {
+    if (!mapText.includes(ruleId)) {
+      fail(`${mapRel} 缺少 code-invariants 规则：${ruleId}`)
+    }
+  }
+  const classesRaw = readText(join(root, 'checks/rules/mistake-classes.json'))
+  if (classesRaw === null) return
+  try {
+    const parsed = JSON.parse(classesRaw) as { effectiveFrom?: unknown }
+    if (typeof parsed.effectiveFrom === 'string' && parsed.effectiveFrom.trim() !== '') {
+      const expected = parsed.effectiveFrom.trim()
+      const hit = /effectiveFrom:\s*(\d{4}-\d{2}-\d{2})/.exec(mapText)
+      if (!hit || hit[1] !== expected) {
+        fail(`${mapRel} 的 effectiveFrom（${hit ? hit[1] : '缺失'}）与 checks/rules/mistake-classes.json（${expected}）不一致`)
+      }
+    }
+  } catch (error) {
+    fail(`checks/rules/mistake-classes.json 解析失败：${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function checkActiveMovedPaths(root: string, fail: (msg: string) => void): void {
+  const scanDirs = [join(root, 'notes', 'implemented'), join(root, 'docs')]
+  for (const dir of scanDirs) {
+    if (!isDir(dir)) continue
+    const files = walkRepoFiles(root, dir, {
+      skippedDirs: DEFAULT_SKIPPED_DIRS,
+      predicate: (file) => file.endsWith('.md'),
+    })
+    for (const file of files) {
+      const rel = relative(root, file).replaceAll('\\', '/')
+      if (rel === 'docs/verification/VERIFICATION.md') continue
+      const prose = stripFencedCode(readText(file) ?? '')
+      for (const [movedPath, pattern] of MOVED_PATH_PATTERNS) {
+        if (pattern.test(prose)) {
+          fail(`${rel}: 引用了已搬迁的旧扁平路径 ${movedPath}（请更新为现行路径）`)
+        }
+      }
+    }
+  }
+}
+
 export function verifyDocsAndLinks(root: string): string[] {
   const problems: string[] = []
   const fail = (msg: string): void => { problems.push(msg) }
@@ -235,6 +291,8 @@ export function verifyDocsAndLinks(root: string): string[] {
   checkAgents(root, fail)
   checkRoadmapPhase(root, fail)
   checkPackagesReadmeParity(root, fail)
+  checkRuleEnforcerMapSync(root, fail)
+  checkActiveMovedPaths(root, fail)
   checkLinks(root, fail)
   return problems
 }

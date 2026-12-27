@@ -113,7 +113,7 @@ try {
   expectFailure(
     '棘轮上限高于实际值会被判 stale',
     'checks/rules/code-invariants-ratchet.json',
-    (text: string) => text.replace('"max": 36,', '"max": 37,'),
+    (text: string) => text.replace(/"max":\s*(\d+),/, (_m, n) => `"max": ${Number(n) + 1},`),
     ['checks/verify.ts'],
     '棘轮 stale',
   )
@@ -800,6 +800,20 @@ try {
     ['checks/rules/code-invariants.ts'],
     'no-discarded-wait-for-selector',
   )
+  expectFailure(
+    'ts JSDoc 影子类型标注会被 no-jsdoc-type-tags 拦截',
+    'packages/dsh-deals-butler/src/engine/dates.ts',
+    (text: string) => `${text}\n/** @param {string} raw */\nexport const _negJsdocType = (raw: string) => raw\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-jsdoc-type-tags',
+  )
+  expectFailure(
+    '源码注释中的悬空 BUG-NNN 外键会被 no-dangling-bug-ref 拦截',
+    'packages/dsh-deals-butler/src/engine/dates.ts',
+    (text: string) => `${text}\n// BUG-99999 synthetic dangling ref\nexport const _negDanglingBug = 1\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-dangling-bug-ref',
+  )
   // Pass -> Fail -> Pass bite proofs for checks/rules/module-boundaries.ts (5 rules).
   expectFailure(
     '运行时循环依赖会被 module-boundaries no-circular-imports 拦截',
@@ -849,6 +863,20 @@ try {
     (text: string) => `import { knownBug as _negTestPriv } from '../../tests/helpers/xfail.ts'\nvoid _negTestPriv\n${text}`,
     ['checks/verify.ts'],
     'tests-folder-is-private',
+  )
+  expectFailure(
+    'RULE-ENFORCER-MAP.md 漏列 code-invariants 规则会被 docs-and-links 拦截',
+    'docs/verification/RULE-ENFORCER-MAP.md',
+    (text: string) => text.replaceAll('no-discarded-wait-for-selector', 'removed-rule-placeholder'),
+    ['checks/verify.ts'],
+    '缺少 code-invariants 规则：no-discarded-wait-for-selector',
+  )
+  expectFailure(
+    'notes/implemented/ 重新写入已搬迁旧扁平路径会被 docs-and-links 拦截',
+    'notes/implemented/process/2026-12-17-plugin-provides-own-harness.md',
+    (text: string) => text.replace('tools/harness/harness.ts', 'tools/harness.ts'),
+    ['checks/verify.ts'],
+    '引用了已搬迁的旧扁平路径 tools/harness.ts',
   )
   const rogueRootDir = join(copy, '$SCRATCH')
   mkdirSync(rogueRootDir, { recursive: true })

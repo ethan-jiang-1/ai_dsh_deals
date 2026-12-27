@@ -331,3 +331,28 @@ test('compare-cli --live exits with status 2 and ok:false when unverified', () =
     assert.equal(payload.liveModelStatus, 'unverified')
   }
 })
+
+test('deriveAsOfFromTranscript uses session header.createdAt instead of end-of-batch clock', async () => {
+  const { deriveAsOfFromTranscript } = await import('../../probes/behavior-eval/live-runner-core.ts')
+  const ts = new Date(2026, 11, 31, 23, 59, 0).getTime()
+  const derived = deriveAsOfFromTranscript({
+    header: { type: 'session', version: 4, id: 's-mid', createdAt: ts, isSeeded: false, delegationDepth: 0 },
+    userTexts: [],
+    assistantTexts: [],
+    toolCalls: [],
+    toolResults: [],
+    turnEnds: [],
+    sideEffectEvents: [],
+  }, '2027-01-01')
+  assert.equal(derived, '2026-12-31')
+  const fallback = deriveAsOfFromTranscript({
+    header: { type: 'session', version: 4, id: 's-bad', createdAt: Number.NaN, isSeeded: false, delegationDepth: 0 },
+    userTexts: [],
+    assistantTexts: [],
+    toolCalls: [],
+    toolResults: [],
+    turnEnds: [],
+    sideEffectEvents: [],
+  }, '2026-12-27')
+  assert.equal(fallback, '2026-12-27')
+})

@@ -17,6 +17,12 @@
 - 新增工具通常不需要改 preset 的 `deals-tools` 行（它挂载整个工具插件）；但工具名/参数/输出是公共行为，仍按上面授权。
 - 新增/删除 preset 强制 skill 会改 `checks/verify.ts` 的 `required`（门禁/验收合同），需用户授权。
 
+## 注释纪律
+
+- **只写“为什么”与外键**：注释只记录反直觉不变量、协议/兼容边界与真实存在的 `BUG-NNN` 外键；勿机械剥除有效 `BUG-NNN`（详见 [负知识 Note](../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md)）。
+- **禁留第二事实源（L2 零容忍硬拦）**：禁止 `.ts` JSDoc 中的 `@param/@returns/@type/@typedef {type}`（`no-jsdoc-type-tags`）、禁止 `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`（`no-ts-suppression`）、禁止悬空或编造 `BUG-NNN`（`no-dangling-bug-ref`）。
+- **禁写噪音与过期叙事**：不写复述函数名/签名的流水账、不留注释掉的死代码；改签名、阈值或状态机时同步审视相邻注释，与实现矛盾时立即删改而非叠加补丁。
+
 ## 子目录指令
 
 - [src/engine/AGENTS.md](src/engine/AGENTS.md)

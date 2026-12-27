@@ -4,24 +4,35 @@
  *
  * Modes:
  *   node probes/behavior-eval/transcript-cli.ts --self-check
- *   node probes/behavior-eval/transcript-cli.ts --inspect-log <path> --scenario <S1..N2> --data-dir <dir> [--allowed-base-dir <dir>]
- *   node probes/behavior-eval/transcript-cli.ts --materialize <S1..N2> --out-dir <dir>
+ *   node probes/behavior-eval/transcript-cli.ts --inspect-log <path> --scenario <S1..U2> --data-dir <dir> [--allowed-base-dir <dir>] [--as-of YYYY-MM-DD] [--quarter YYYYQ#] [--expected-workspace-dir <dir>] [--expected-agent-preset <id>]
+ *   node probes/behavior-eval/transcript-cli.ts --materialize <S1..U2> --out-dir <dir>
  */
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { extname, join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseSessionLogFile, parseSessionLogText } from './transcript-parser.ts'
 import {
-  assertNoExamWords,
   buildSyntheticFixtures,
   gradeScenarioTranscript,
   materializeOrganicWorkspace,
   SCENARIO_IDS,
+  type GradeOptions,
   type ScenarioId,
 } from './organic-scenarios.ts'
+import { verifyWorkspaceNoExamWords } from './workspace-hygiene.ts'
 
-const BINARY_EXTS = new Set(['.xlsx', '.xls', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.zip', '.zstd'])
-const KNOWN_VALUE_FLAGS = new Set(['--inspect-log', '--scenario', '--data-dir', '--allowed-base-dir', '--materialize', '--out-dir'])
+const KNOWN_VALUE_FLAGS = new Set([
+  '--inspect-log',
+  '--scenario',
+  '--data-dir',
+  '--allowed-base-dir',
+  '--as-of',
+  '--quarter',
+  '--expected-workspace-dir',
+  '--expected-agent-preset',
+  '--materialize',
+  '--out-dir',
+])
 
 interface ParsedCli {
   readonly selfCheck: boolean
@@ -30,36 +41,6 @@ interface ParsedCli {
 
 function isScenarioId(raw: string): raw is ScenarioId {
   return (SCENARIO_IDS as readonly string[]).includes(raw)
-}
-
-function collectFilesStrict(root: string): string[] {
-  const out: string[] = []
-  const stack = [root]
-  while (stack.length > 0) {
-    const dir = stack.pop()!
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name)
-      if (entry.isSymbolicLink()) {
-        throw new Error(`symlink forbidden inside organic workspace: ${relative(root, full)}`)
-      }
-      if (entry.isDirectory()) stack.push(full)
-      else if (entry.isFile()) out.push(full)
-      else throw new Error(`unsupported non-regular entry in organic workspace: ${relative(root, full)}`)
-    }
-  }
-  return out
-}
-
-function verifyWorkspaceNoExamWords(workspaceDir: string, prompt: string, labelPrefix: string): void {
-  assertNoExamWords(prompt, `prompt:${labelPrefix}`)
-  assertNoExamWords(workspaceDir, `workspaceDir:${labelPrefix}`)
-  for (const file of collectFilesStrict(workspaceDir)) {
-    const rel = relative(workspaceDir, file)
-    assertNoExamWords(rel, `path:${labelPrefix}:${rel}`)
-    if (!BINARY_EXTS.has(extname(file).toLowerCase())) {
-      assertNoExamWords(readFileSync(file, 'utf8'), `content:${labelPrefix}:${rel}`)
-    }
-  }
 }
 
 function parseCliArgs(argv: readonly string[]): ParsedCli {
@@ -155,19 +136,39 @@ async function main(): Promise<number> {
   const scenarioId = parsed.values.get('--scenario')
   const dataDir = parsed.values.get('--data-dir')
   const allowedBaseDir = parsed.values.get('--allowed-base-dir')
+  const allowedInspectFlags = new Set([
+    '--inspect-log',
+    '--scenario',
+    '--data-dir',
+    '--allowed-base-dir',
+    '--as-of',
+    '--quarter',
+    '--expected-workspace-dir',
+    '--expected-agent-preset',
+  ])
   if (!scenarioId || !isScenarioId(scenarioId) || !dataDir) {
     throw new Error(`--inspect-log requires --scenario <${SCENARIO_IDS.join('|')}> --data-dir <dir>`)
   }
   for (const key of parsed.values.keys()) {
-    if (key !== '--inspect-log' && key !== '--scenario' && key !== '--data-dir' && key !== '--allowed-base-dir') {
+    if (!allowedInspectFlags.has(key)) {
       throw new Error(`unexpected flag for --inspect-log: ${key}`)
     }
+  }
+  const asOf = parsed.values.get('--as-of')
+  const quarter = parsed.values.get('--quarter')
+  const expectedWorkspaceDir = parsed.values.get('--expected-workspace-dir')
+  const expectedAgentPreset = parsed.values.get('--expected-agent-preset')
+  const gradeOptions: GradeOptions = {
+    ...(asOf !== undefined ? { asOf } : {}),
+    ...(quarter !== undefined ? { quarter } : {}),
+    ...(expectedWorkspaceDir !== undefined ? { expectedWorkspaceDir: resolve(expectedWorkspaceDir) } : {}),
+    ...(expectedAgentPreset !== undefined ? { expectedAgentPreset } : {}),
   }
   const transcript = parseSessionLogFile(
     resolve(logPath),
     allowedBaseDir === undefined ? undefined : resolve(allowedBaseDir),
   )
-  const grade = await gradeScenarioTranscript(scenarioId, transcript, resolve(dataDir))
+  const grade = await gradeScenarioTranscript(scenarioId, transcript, resolve(dataDir), gradeOptions)
   console.log(JSON.stringify(grade, null, 2))
   return grade.ok ? 0 : 1
 }

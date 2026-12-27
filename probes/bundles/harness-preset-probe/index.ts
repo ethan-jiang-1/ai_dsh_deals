@@ -296,8 +296,36 @@ export function apply(ctx: any) {
         let subAllowStructured = false
         let subDeniesDangerous = false
         let subVisibleNames: string[] = []
+        let parentHasBossPersona = false
+        let subHasIsolatedPersona = false
+        let subLacksDealsScanCue = false
+        let parentCleanAfterSubDispose = false
+        const readPersonaPrefix = async (targetAgent: {
+          readonly ctx?: {
+            readonly systemPrompt?: {
+              readonly assemble?: (input: unknown) => Promise<{
+                readonly sections?: ReadonlyArray<{ readonly name?: unknown; readonly text?: unknown }>
+              }>
+            }
+          }
+          readonly session?: unknown
+        }): Promise<string> => {
+          const sp = targetAgent?.ctx?.systemPrompt
+          if (!sp || typeof sp.assemble !== 'function') return ''
+          const assembled = await sp.assemble({
+            agent: targetAgent,
+            scope: targetAgent,
+            session: targetAgent.session,
+            modelSelection: { provider: 'probe', model: 'probe-model' },
+          })
+          const sections = Array.isArray(assembled?.sections) ? assembled.sections : []
+          const hit = sections.find((s) => s?.name === 'deployment:persona-prefix')
+          return typeof hit?.text === 'string' ? hit.text : ''
+        }
         if (typeof agentTools.checkGuards === 'function') {
           rootDenyStructured = agentTools.checkGuards({ name: 'structured_output', arguments: {}, agent: agentHandle.agent }) !== undefined
+          const parentBeforeText = await readPersonaPrefix(agentHandle.agent)
+          parentHasBossPersona = parentBeforeText.includes('deals_scan') && parentBeforeText.includes('生意管家')
           let subHandle: any
           try {
             subHandle = await ctx.agents.create({
@@ -331,11 +359,18 @@ export function apply(ctx: any) {
               && subTools.checkGuards({ name: 'deals_overview', arguments: {}, agent: subHandle.agent }) !== undefined
             subDeniesDangerous = ['schedule_create', 'deals_snapshot', 'ask_user_question', 'deals_audit_workflow']
               .every((name) => subTools.checkGuards({ name, arguments: {}, agent: subHandle.agent }) !== undefined)
+            const subPersonaText = await readPersonaPrefix(subHandle.agent)
+            subHasIsolatedPersona = subPersonaText.includes('只读专项核查子角色')
+            subLacksDealsScanCue = subPersonaText !== '' && !subPersonaText.includes('deals_scan')
           } finally {
             if (subHandle !== undefined) {
               try { await subHandle.dispose() } catch { /* ignore */ }
             }
           }
+          const parentAfterText = await readPersonaPrefix(agentHandle.agent)
+          parentCleanAfterSubDispose = parentAfterText.includes('deals_scan')
+            && parentAfterText.includes('生意管家')
+            && !parentAfterText.includes('只读专项核查子角色')
           guardSubagentChecks = rootDenyStructured && subAllowStructured && subDeniesDangerous
         }
         console.log(`MULTI_ROLE_WORKFLOW_PROBE ${JSON.stringify({
@@ -350,6 +385,10 @@ export function apply(ctx: any) {
           subVisibleNames,
           subDeniesDangerous,
           guardSubagentChecks,
+          parentHasBossPersona,
+          subHasIsolatedPersona,
+          subLacksDealsScanCue,
+          parentCleanAfterSubDispose,
           error: null,
         })}`)
       } catch (mrErr) {

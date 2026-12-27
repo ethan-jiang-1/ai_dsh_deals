@@ -914,11 +914,7 @@ function verifyLinks(backlogDir: any, summary: any) {
   }
 }
 
-/**
- * Check the backlog's mechanical contracts.
- * @param {{ root?: string, backlog?: string }} [options]
- * @returns {{ problems: string[], summary: Record<string, number> }}
- */
+/** Check the backlog's mechanical contracts. */
 export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_DIR) } = {}) {
   const summary = {
     root,
@@ -976,9 +972,7 @@ export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_D
 /**
  * Allocate the next BUG number from active and archived cards, and from an
  * optional floor field in `_archived/ledger.json` if a later archive program
- * introduces one.
- * @param {{ root?: string, backlog?: string }} [options]
- * @returns {string} e.g. BUG-001
+ * introduces one (returns e.g. `BUG-001`).
  */
 export function nextBugId({ root = REPO_ROOT, backlog = join(root, BACKLOG_DIR) } = {}) {
   const numbers = []

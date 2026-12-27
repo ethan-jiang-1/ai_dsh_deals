@@ -4,6 +4,6 @@
   "verifiedAt": "2026-12-27",
   "expires": "2027-01-10",
   "owner": "@deals-owner",
-  "triggerDigest": "3fdedf1e8a0bddd132ac705fd137b72cceebd13f8e9cfe5d2de491b1a92619ce",
-  "unverifiedReason": "同步 engines.node 至 ^24.22.3 || >=26.13.1 与 NODE_COMPILE_CACHE 接入，未改动模型可见提示/工具语义；12 场景真实模型行为评测尚未复跑。"
+  "triggerDigest": "76c7f5eb7e733c90691d4c7f76982635171374470ef6079405562459d58bb5ce",
+  "unverifiedReason": "S1/S5/preset 触发面已更新，本机无双厂商实时模型凭据；12 场景 pass^3 与 Tier 2 跨厂商盲评待真凭据实跑"
 }

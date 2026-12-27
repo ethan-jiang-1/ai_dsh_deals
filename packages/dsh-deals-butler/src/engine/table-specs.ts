@@ -138,11 +138,7 @@ export const TABLE_SPECS = {
 
 export const TABLE_NAMES = Object.freeze(Object.keys(TABLE_SPECS))
 
-/**
- * Required headers for a table.
- * @param {string} tableName
- * @returns {string[]}
- */
+/** Required headers for a table. */
 export function requiredHeaders(tableName: string): string[] {
   const specs: Readonly<Record<string, { readonly file: string; readonly fields: Readonly<Record<string, string>>; readonly optional?: readonly string[] }>> = TABLE_SPECS
   const spec = Object.hasOwn(specs, tableName) ? specs[tableName] : undefined

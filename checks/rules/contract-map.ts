@@ -85,9 +85,6 @@ function commandLinesOf(cell: any) {
  * match the fingerprints recorded in the map. This proves the trace is live
  * and has the right shape; it does not prove the assertion is semantically
  * sufficient.
- *
- * @param {string} root
- * @returns {{ rows: number, problems: string[] }}
  */
 export function verifyContractTestMap(root: any) {
   const mapFile = join(root, MAP)

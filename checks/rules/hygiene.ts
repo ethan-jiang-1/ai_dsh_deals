@@ -23,9 +23,6 @@ const TRACKED_FORBIDDEN: ReadonlyArray<{ pattern: RegExp; reason: string; allow?
  * ignored is fine, while a generated file that was force-added is the real
  * hazard. Skips cleanly outside a git checkout so the gate remains usable for
  * source tarballs.
- *
- * @param {{ root?: string }} [options]
- * @returns {{ skipped: boolean, problems: string[], tracked: number }}
  */
 export function verifyTrackedHygiene({ root = process.cwd() } = {}) {
   const problems: any[] = []

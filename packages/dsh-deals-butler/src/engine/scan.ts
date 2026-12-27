@@ -7,15 +7,14 @@ const MONEY_TABLES = ['targets', 'opportunities', 'contracts']
 const RISK_TABLES = ['opportunities', 'interactions', 'signals']
 const QUOTE_TABLES = ['quotes', 'history']
 
-/**
- * Report which files can be read, which were skipped, and why. This is the
- * "what did you actually read?" entry point for the agent.
- * @param {string} rootDir
- */
 export interface ScanOptions {
   readonly asOf?: string
 }
 
+/**
+ * Report which files can be read, which were skipped, and why. This is the
+ * "what did you actually read?" entry point for the agent.
+ */
 export async function runScan(rootDir: string, options: ScanOptions = {}) {
   const [context, hybrid] = await Promise.all([
     loadContext(rootDir, TABLE_NAMES),

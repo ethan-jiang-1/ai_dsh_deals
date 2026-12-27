@@ -6,7 +6,7 @@
  * `schema: 2`), and three-lock exemptions
  * (`// allow-<rule>: <reason> | expires: YYYY-MM-DD | owner: <owner>`).
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -30,6 +30,8 @@ export const INVARIANT_RULE_IDS = [
   'no-raw-escape-keydown',
   'no-silent-catch-in-host-tools',
   'no-discarded-wait-for-selector',
+  'no-jsdoc-type-tags',
+  'no-dangling-bug-ref',
 ] as const
 
 export type InvariantRuleId = (typeof INVARIANT_RULE_IDS)[number]
@@ -48,6 +50,8 @@ const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
   'no-raw-escape-keydown': '禁止在 dialog-focus-trap.ts 之外手写 Escape keydown 监听；改用 src/client/dialog-focus-trap.ts 的 registerStackedDialog / handleStackedDialogKeyDown',
   'no-silent-catch-in-host-tools': '禁止在 src/host/ 或 src/tools/ 中留空 catch 或仅注释吞错；改用 ctx.logger.warn、结构化错误返回或显式 ENOENT 分支',
   'no-discarded-wait-for-selector': '禁止丢弃 waitForSelector(...).catch(...) 返回值；改用布尔接收并断言/记录（BUG-518）',
+  'no-jsdoc-type-tags': '禁止在 .ts JSDoc 中写 @param/@returns/@type/@typedef {type} 第二类型源；直接以 TypeScript 签名作为唯一类型事实源，注释仅解释反直觉不变量或边界原因',
+  'no-dangling-bug-ref': '源码注释中的 BUG-NNN 外键必须指向 _backlog/bugs/ 或 _backlog/_archived/fixed_bugs/ 中真实存在的缺陷卡；勿编造或拼错编号',
 }
 
 const ZERO_TOLERANCE_RULES: ReadonlySet<InvariantRuleId> = new Set([
@@ -58,6 +62,9 @@ const ZERO_TOLERANCE_RULES: ReadonlySet<InvariantRuleId> = new Set([
   'no-float-money-math',
   'no-raw-escape-keydown',
   'no-silent-catch-in-host-tools',
+  'no-discarded-wait-for-selector',
+  'no-jsdoc-type-tags',
+  'no-dangling-bug-ref',
 ])
 
 const MONEY_FORMATTERS: ReadonlySet<string> = new Set([
@@ -128,6 +135,9 @@ const RAW_ARG_IDENT_RE = /(?:raw|arg|value|cred|token|secret|key|header|url|inpu
 const SAFE_META_PROP_RE = /^(?:length|size|code|type|kind|line|column|index|count)$/
 const ALLOW_DIRECTIVE_RE = /\ballow-([a-z0-9-]+)\s*:(.*)$/
 const TS_SUPPRESSION_RE = /@ts-(?:ignore|expect-error|nocheck)\b/
+const JSDOC_TYPE_TAG_RE = /@(?:param|returns?|type|typedef)\s*\{/
+const BUG_REF_GLOBAL_RE = /\bBUG-\d+\b/g
+const BUG_CARD_ID_RE = /^(BUG-\d+)(?:-[^.]+)?\.md$/
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const MEANINGFUL_TOKEN_RE = /[\p{L}\p{N}]{2}/u
 
@@ -179,6 +189,7 @@ interface CommentRecord {
   readonly end: number
   readonly line: number
   readonly standalone: boolean
+  readonly isJsDoc: boolean
   readonly text: string
 }
 
@@ -192,6 +203,7 @@ function collectAstComments(sf: ts.SourceFile, source: string): CommentRecord[] 
     if (seen.has(key)) return
     seen.add(key)
     const raw = source.slice(range.pos, range.end)
+    const isJsDoc = range.kind === ts.SyntaxKind.MultiLineCommentTrivia && raw.startsWith('/**')
     const startPos = sf.getLineAndCharacterOfPosition(range.pos)
     const linePrefix = (sourceLines[startPos.line] ?? '').slice(0, startPos.character)
     const isStandaloneLine = linePrefix.trim() === ''
@@ -202,6 +214,7 @@ function collectAstComments(sf: ts.SourceFile, source: string): CommentRecord[] 
         end: range.end,
         line: startPos.line + 1 + i,
         standalone: i === 0 ? isStandaloneLine : false,
+        isJsDoc,
         text: parts[i],
       })
     }
@@ -544,8 +557,29 @@ function isConfinedPathParam(fn: ts.FunctionLikeDeclarationBase, confinedPathTyp
   })
 }
 
-function scanFile(sf: ts.SourceFile, fileRel: string, comments: readonly CommentRecord[], findings: Finding[]): void {
+function collectValidBugIds(root: string): ReadonlySet<string> | null {
+  const backlogDir = join(root, '_backlog')
+  if (!existsSync(backlogDir)) return null
+  const ids = new Set<string>()
+  for (const dir of [join(backlogDir, 'bugs'), join(backlogDir, '_archived', 'fixed_bugs')]) {
+    if (!existsSync(dir)) continue
+    for (const entry of readdirSync(dir)) {
+      const match = BUG_CARD_ID_RE.exec(entry)
+      if (match) ids.add(match[1])
+    }
+  }
+  return ids
+}
+
+function scanFile(
+  sf: ts.SourceFile,
+  fileRel: string,
+  comments: readonly CommentRecord[],
+  findings: Finding[],
+  validBugIds: ReadonlySet<string> | null,
+): void {
   const inPkgSrc = /^packages\/[^/]+\/src\//.test(fileRel)
+  const inBugRefScope = inPkgSrc || fileRel.startsWith('tools/') || fileRel.startsWith('probes/')
   const inEngine = /^packages\/[^/]+\/src\/engine\//.test(fileRel) && !fileRel.endsWith('/src/engine/safe-path.ts')
   const inClient = /^packages\/[^/]+\/src\/client\//.test(fileRel)
   const inHostOrTools = /^packages\/[^/]+\/src\/(?:host|tools)\//.test(fileRel)
@@ -566,6 +600,40 @@ function scanFile(sf: ts.SourceFile, fileRel: string, comments: readonly Comment
         detail: `禁止 TS 抑制注释：${comment.text.trim().slice(0, 60)}`,
         zeroTolerance: true,
       })
+    }
+  }
+
+  // 13. no-jsdoc-type-tags (JSDoc AST comments only — ignores line comments and string literals)
+  for (const comment of comments) {
+    if (comment.isJsDoc && JSDOC_TYPE_TAG_RE.test(comment.text)) {
+      findings.push({
+        rule: 'no-jsdoc-type-tags',
+        file: fileRel,
+        line: comment.line,
+        detail: `禁止 .ts JSDoc 影子类型标注：${comment.text.trim().slice(0, 60)}`,
+        zeroTolerance: true,
+      })
+    }
+  }
+
+  // 14. no-dangling-bug-ref (packages/*/src/, tools/, probes/ AST comments only)
+  if (inBugRefScope && validBugIds !== null) {
+    for (const comment of comments) {
+      const seenIds = new Set<string>()
+      for (const match of comment.text.matchAll(BUG_REF_GLOBAL_RE)) {
+        const id = match[0]
+        if (seenIds.has(id)) continue
+        seenIds.add(id)
+        if (!validBugIds.has(id)) {
+          findings.push({
+            rule: 'no-dangling-bug-ref',
+            file: fileRel,
+            line: comment.line,
+            detail: `悬空或不存在的缺陷外键：${id}`,
+            zeroTolerance: true,
+          })
+        }
+      }
     }
   }
 
@@ -1228,6 +1296,7 @@ export function verifyCodeInvariants(
     }
   }
 
+  const validBugIds = collectValidBugIds(root)
   for (const file of collectTargetFiles(root)) {
     const rel = relative(root, file).replaceAll('\\', '/')
     const source = readFileSync(file, 'utf8')
@@ -1236,7 +1305,7 @@ export function verifyCodeInvariants(
     const comments = collectAstComments(sf, source)
     const exempt = parseExemptions(comments, rel, today, problems)
     const findings: Finding[] = []
-    scanFile(sf, rel, comments, findings)
+    scanFile(sf, rel, comments, findings, validBugIds)
 
     const active = findings.filter((finding) => !exempt.get(finding.rule)?.has(finding.line))
     for (const finding of active) {

@@ -37,3 +37,11 @@ Do not reopen settled requirements because implementation was inconvenient. If a
 A failed criterion becomes a bug or a follow-up under the existing owner; it does not create a second validation queue. A pass does not automatically authorize merge, release, or product acceptance. Record skipped reviews and why; never write a skip as verified.
 
 **Done:** every criterion has a result and an evidence pointer; unresolved items are visible and not hidden by a clean code diff.
+
+## 4. EVOI graded verification & L0 adversarial boundary
+
+- **L0 red-blue debate generates hypotheses, never proof.** Before accepting any claim about runtime APIs, prompt behavior, or defect severity, verify against primary source (`vendor`/installed DSH), deterministic probes, or real session logs.
+- **Route by EVOI track:**
+  - *Deterministic structure/contract defects* → fix via L1 architecture/single-owner or L2 AST/contract gates (zero probabilistic guesswork).
+  - *Probabilistic prompt/skill edits* → require evidence of improvement (or explicit opt-in `non-inferiority` ablation with `minSamples` and zero negative flips) before cutting or weakening live guardrails.
+  - *Refuted "tidy shortcuts"* → persist in `notes/rejected/` with explicit restart conditions instead of repeating the debate.

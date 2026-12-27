@@ -241,6 +241,10 @@ async function main() {
     || multiRoleInfo.auditGuardAllowed !== true
     || multiRoleInfo.auditDryRunOk !== true
     || multiRoleInfo.guardSubagentChecks !== true
+    || multiRoleInfo.parentHasBossPersona !== true
+    || multiRoleInfo.subHasIsolatedPersona !== true
+    || multiRoleInfo.subLacksDealsScanCue !== true
+    || multiRoleInfo.parentCleanAfterSubDispose !== true
   ) {
     throw new Error(`多角色工作流运行态探针失败：${JSON.stringify(multiRoleInfo)}`)
   }

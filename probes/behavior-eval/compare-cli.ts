@@ -12,14 +12,17 @@
  */
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   COMPARISON_CASE_IDS,
   evaluateComparisonCase,
   getComparisonCaseSpec,
-  parseSimpleLogToComparisonRecord,
   runComparisonSelfCheck,
+  transcriptToComparisonRecord,
   type ComparisonCaseId,
+  type ComparisonMode,
 } from './archetype-comparison-core.ts'
+import { parseSessionLogFile } from './transcript-parser.ts'
 import {
   assertCrossVendorJudge,
   buildBlindComparisonPacket,
@@ -37,6 +40,23 @@ function isCaseId(raw: string): raw is ComparisonCaseId {
 function readFlagValue(argv: readonly string[], flag: string): string {
   const idx = argv.indexOf(flag)
   return idx >= 0 ? (argv[idx + 1] ?? '') : ''
+}
+
+function readModeFlag(argv: readonly string[]): ComparisonMode {
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i]
+    if (token === '--mode') {
+      const next = argv[i + 1]
+      if (next === 'superiority' || next === 'non-inferiority') return next
+      throw new Error(`无效 --mode: "${String(next ?? '')}"（允许 superiority | non-inferiority）`)
+    }
+    if (token.startsWith('--mode=')) {
+      const value = token.slice('--mode='.length)
+      if (value === 'superiority' || value === 'non-inferiority') return value
+      throw new Error(`无效 --mode: "${value}"（允许 superiority | non-inferiority）`)
+    }
+  }
+  return 'superiority'
 }
 
 function readRepeatedFlagValues(argv: readonly string[], flag: string): string[] {
@@ -159,15 +179,22 @@ function main(): number {
     const baseFile = argv[idx + 1]
     const expFile = argv[idx + 2]
     const caseIdRaw = readFlagValue(argv, '--case')
+    let mode: ComparisonMode
+    try {
+      mode = readModeFlag(argv)
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error))
+      return 1
+    }
     if (!baseFile || !expFile || !isCaseId(caseIdRaw)) {
-      console.error(`用法: --compare-logs <baseline.jsonl> <explicit.jsonl> --case <${COMPARISON_CASE_IDS.join('|')}>`)
+      console.error(`用法: --compare-logs <baseline.jsonl[.zstd]> <explicit.jsonl[.zstd]> --case <${COMPARISON_CASE_IDS.join('|')}> [--mode superiority|non-inferiority]`)
       return 1
     }
     const spec = getComparisonCaseSpec(caseIdRaw)
-    const baseRec = parseSimpleLogToComparisonRecord(readFileSync(baseFile, 'utf8'), spec.archetypeId)
-    const expRec = parseSimpleLogToComparisonRecord(readFileSync(expFile, 'utf8'), spec.archetypeId)
-    const result = evaluateComparisonCase(caseIdRaw, baseRec, expRec)
-    console.log(JSON.stringify({ mode: 'offline-log-compare', liveModelStatus: 'recorded-log', result }, null, 2))
+    const baseRec = transcriptToComparisonRecord(parseSessionLogFile(resolve(baseFile)), spec.archetypeId)
+    const expRec = transcriptToComparisonRecord(parseSessionLogFile(resolve(expFile)), spec.archetypeId)
+    const result = evaluateComparisonCase(caseIdRaw, baseRec, expRec, { mode })
+    console.log(JSON.stringify({ mode: 'offline-log-compare', comparisonMode: mode, liveModelStatus: 'recorded-log', result }, null, 2))
     return result.improved ? 0 : 1
   }
 

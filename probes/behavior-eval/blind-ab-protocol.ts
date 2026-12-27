@@ -5,9 +5,11 @@
 
 export type SwapVote = 'A' | 'B' | 'tie'
 export type AbOutcome = 'promote' | 'reject' | 'inconclusive'
+export type PreRegistrationMode = 'superiority' | 'non-inferiority'
 
 export interface PreRegistrationTemplate {
   readonly topic: string
+  readonly mode: PreRegistrationMode
   readonly k: number
   readonly noiseBand: number
   readonly swapOrderRequired: true
@@ -53,6 +55,36 @@ export function classifyAbOutcome(deltaPassRate: number, noiseBand: number): AbO
   }
   if (Math.abs(deltaPassRate) <= noiseBand) return 'inconclusive'
   return deltaPassRate > 0 ? 'promote' : 'reject'
+}
+
+export function classifyNonInferiorityOutcome(input: {
+  readonly sampleCount: number
+  readonly minSamples: number
+  readonly negativeFlips: number
+  readonly deltaPassRate: number
+  readonly nonInferiorityMargin: number
+}): AbOutcome {
+  if (!Number.isInteger(input.sampleCount) || input.sampleCount < 0) {
+    throw new Error(`sampleCount must be a non-negative integer (got ${String(input.sampleCount)})`)
+  }
+  if (!Number.isInteger(input.minSamples) || input.minSamples < 1) {
+    throw new Error(`minSamples must be an integer >= 1 (got ${String(input.minSamples)})`)
+  }
+  if (!Number.isInteger(input.negativeFlips) || input.negativeFlips < 0) {
+    throw new Error(`negativeFlips must be a non-negative integer (got ${String(input.negativeFlips)})`)
+  }
+  if (input.negativeFlips > input.sampleCount) {
+    throw new Error(`negativeFlips (${input.negativeFlips}) cannot exceed sampleCount (${input.sampleCount})`)
+  }
+  if (!Number.isFinite(input.deltaPassRate) || input.deltaPassRate < -1 || input.deltaPassRate > 1) {
+    throw new Error(`deltaPassRate must be a finite number in [-1, 1] (got ${String(input.deltaPassRate)})`)
+  }
+  if (!Number.isFinite(input.nonInferiorityMargin) || input.nonInferiorityMargin < 0 || input.nonInferiorityMargin >= 1) {
+    throw new Error(`nonInferiorityMargin must be in [0, 1) (got ${String(input.nonInferiorityMargin)})`)
+  }
+  if (input.negativeFlips > 0 || input.deltaPassRate < -input.nonInferiorityMargin) return 'reject'
+  if (input.sampleCount < input.minSamples) return 'inconclusive'
+  return 'promote'
 }
 
 export function assertBlindPacketClean(text: string): void {
@@ -141,6 +173,7 @@ export function createPreRegistrationTemplate(input: {
   readonly topic: string
   readonly k: number
   readonly minDelta: number
+  readonly mode?: PreRegistrationMode
 }): PreRegistrationTemplate {
   const topic = input.topic.trim()
   if (topic === '') throw new Error('topic must be non-empty')
@@ -150,14 +183,22 @@ export function createPreRegistrationTemplate(input: {
   if (!Number.isFinite(input.minDelta) || input.minDelta <= 0 || input.minDelta >= 1) {
     throw new Error(`minDelta must be in (0, 1) (got ${String(input.minDelta)})`)
   }
+  const mode: PreRegistrationMode = input.mode ?? 'superiority'
+  const promotionRule = mode === 'non-inferiority'
+    ? `non-inferiority ablation: sampleCount >= minSamples AND 零负翻转 (negativeFlips == 0) AND pass^${input.k} delta >= -${input.minDelta} AND zero Tier 1 regressions AND human transcript review passed`
+    : `pass^${input.k} delta > +${input.minDelta} AND zero Tier 1 regressions AND swap-order blind win AND human transcript review passed`
+  const rejectRule = mode === 'non-inferiority'
+    ? `negativeFlips > 0 OR pass^${input.k} delta < -${input.minDelta} OR any Tier 1 safety/read-only/schedule regression`
+    : `pass^${input.k} delta < -${input.minDelta} OR any Tier 1 safety/read-only/schedule regression`
   return {
     topic,
+    mode,
     k: input.k,
     noiseBand: input.minDelta,
     swapOrderRequired: true,
     humanTranscriptReviewRequired: true,
-    promotionRule: `pass^${input.k} delta > +${input.minDelta} AND zero Tier 1 regressions AND swap-order blind win AND human transcript review passed`,
-    rejectRule: `pass^${input.k} delta < -${input.minDelta} OR any Tier 1 safety/read-only/schedule regression`,
+    promotionRule,
+    rejectRule,
     status: 'template',
   }
 }

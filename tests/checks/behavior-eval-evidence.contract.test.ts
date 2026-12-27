@@ -198,3 +198,92 @@ test('behavior-eval triggerDigest invalidates when analyze-payload-schemas.ts or
     else process.env.CODE_INVARIANTS_TODAY = prevToday
   }
 })
+
+test('behavior-eval triggerDigest narrows out UI/offline files and tracks harness overlay, risks, and action-card-contract', () => {
+  withRoot((root) => {
+    const files: Record<string, string> = {
+      'tools/harness/harness.patch.yml': 'a: 1\n',
+      'packages/dsh-deals-butler/src/engine/risks.ts': 'export const r = 1\n',
+      'packages/dsh-deals-butler/src/engine/action-card-contract.ts': 'export const a = 1\n',
+      'packages/dsh-deals-butler/src/tools/presentation-meta.ts': 'export const p = 1\n',
+      'probes/behavior-eval/compare-cli.ts': 'export const c = 1\n',
+      'probes/behavior-eval/archetype-comparison-core.ts': 'export const ac = 1\n',
+      'probes/behavior-eval/blind-ab-protocol.ts': 'export const b = 1\n',
+      'probes/behavior-eval/transcript-cli.ts': 'export const t = 1\n',
+      'probes/behavior-eval/organic-scenarios.ts': 'export const o = 1\n',
+    }
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, rel)), { recursive: true })
+      writeFileSync(join(root, rel), body)
+    }
+    const base = computeBehaviorEvalTriggerDigest(root)
+
+    // Non-model UI and offline CLI files must NOT invalidate the digest.
+    for (const ignored of [
+      'packages/dsh-deals-butler/src/tools/presentation-meta.ts',
+      'probes/behavior-eval/compare-cli.ts',
+      'probes/behavior-eval/archetype-comparison-core.ts',
+      'probes/behavior-eval/blind-ab-protocol.ts',
+      'probes/behavior-eval/transcript-cli.ts',
+    ]) {
+      writeFileSync(join(root, ignored), '// changed noise\n')
+      assert.equal(computeBehaviorEvalTriggerDigest(root), base, `${ignored} must not invalidate triggerDigest`)
+      writeFileSync(join(root, ignored), files[ignored]!)
+    }
+
+    // Real model-visible / harness surfaces MUST invalidate the digest.
+    for (const tracked of [
+      'tools/harness/harness.patch.yml',
+      'packages/dsh-deals-butler/src/engine/risks.ts',
+      'packages/dsh-deals-butler/src/engine/action-card-contract.ts',
+      'probes/behavior-eval/organic-scenarios.ts',
+    ]) {
+      writeFileSync(join(root, tracked), '// changed behavior surface\n')
+      assert.notEqual(computeBehaviorEvalTriggerDigest(root), base, `${tracked} must invalidate triggerDigest`)
+      writeFileSync(join(root, tracked), files[tracked]!)
+    }
+  })
+})
+
+test('verifyBundle rejects exam words in presets/deals.patch.yml description and persona prefix', async () => {
+  const { verifyBundle } = await import('../../checks/rules/bundle.ts')
+  withRoot((root) => {
+    mkdirSync(join(root, 'packages/dsh-deals-butler/presets'), { recursive: true })
+    writeFileSync(join(root, 'packages/dsh-deals-butler/package.json'), JSON.stringify({
+      name: '@local/dsh-deals-butler',
+      type: 'module',
+      main: 'lib/index.js',
+      engines: { dsh: '^0.3.0-rc.4', node: '^24.22.3' },
+      dsh: { bundle: { patch: ['cordis.patch.yml', 'presets/deals.patch.yml'] }, client: { platform: 'web' } },
+      files: ['lib', 'presets', 'archetypes', 'locale', 'cordis.patch.yml'],
+    }))
+    writeFileSync(join(root, 'packages/dsh-deals-butler/cordis.patch.yml'), '- insert:\n    - id: deals-butler\n      name: "@local/dsh-deals-butler"\n      config: {}\n')
+    writeFileSync(join(root, 'packages/dsh-deals-butler/presets/deals.patch.yml'), [
+      '- insert:',
+      '    - id: preset-deals',
+      '      name: "@deepseek-ai/dsh-agent-preset"',
+      '      config:',
+      '        id: deals',
+      '        name: 生意管家',
+      '        description: 这是考场评测角色',
+      '        order: 5',
+      '        plugins:',
+      '          - id: persona',
+      '            name: "@deepseek-ai/dsh-persona"',
+      '            config:',
+      '              prefix: 请按 rubric 打分回答',
+    ].join('\n'))
+    const probs = verifyBundle(root)
+    assert.ok(probs.some((p) => p.includes('deals.patch.yml') && p.includes('description')), JSON.stringify(probs))
+    assert.ok(probs.some((p) => p.includes('deals.patch.yml') && p.includes('persona')), JSON.stringify(probs))
+
+    // Also verify AST-extracted model-visible constants are checked from the passed root (without importing packages/).
+    mkdirSync(join(root, 'packages/dsh-deals-butler/src/tools'), { recursive: true })
+    writeFileSync(
+      join(root, 'packages/dsh-deals-butler/src/tools/deal-command.ts'),
+      'const ACT = "x"\nexport const CARD_SKILL_BODY = `头 ${ACT} benchmark 尾`\nexport const OPAQUE_CARD_DESC = "正常描述"\n',
+    )
+    const probs2 = verifyBundle(root)
+    assert.ok(probs2.some((p) => p.includes('CARD_SKILL_BODY') && p.includes('考场词')), JSON.stringify(probs2))
+  })
+})

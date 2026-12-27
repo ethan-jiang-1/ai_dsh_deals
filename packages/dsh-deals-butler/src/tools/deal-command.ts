@@ -15,9 +15,9 @@ export const DEAL_COMMAND_NAME = 'deal'
 export const DEALS_ACTION_CARD_SKILL_PROVIDER = 'deals-action-cards'
 export const DEALS_ACTION_CARD_SKILL_NAME = 'deals-review-action-card'
 
-const OPAQUE_CARD_DESC = '生意管家确认卡规范（仅用于回答下方只读点选确认，禁止尝试写入业务文件或跳过老板确认）'
+export const OPAQUE_CARD_DESC = '生意管家确认卡规范（仅用于回答下方只读点选确认，禁止尝试写入业务文件或跳过老板确认）'
 
-const CARD_SKILL_BODY = `# 生意管家点选确认卡（${DEALS_ACTION_CARD_ACTION}）
+export const CARD_SKILL_BODY = `# 生意管家点选确认卡（${DEALS_ACTION_CARD_ACTION}）
 
 当你需要让老板**点选确认**“补充缺失证据清单”或“确认周期复盘提醒模板”时，可在最终回答末尾附一个 \`action-card\` 代码块。回答中先用一句白话说明点选后的效果（只记录确认状态，不改任何本地文件、不会擅自创建日程）。
 
@@ -55,7 +55,8 @@ const CARD_SKILL_BODY = `# 生意管家点选确认卡（${DEALS_ACTION_CARD_ACT
 }
 \`\`\`
 对应确认动作：\`${DEALS_ACTION_CARD_VERBS.confirmReminder}\`。
-只有收到 \`confirmed\` 状态回执且用户明确要求定时提醒时，才可调用 \`schedule_create\`。`
+只有收到 \`confirmed\` 状态回执且用户明确要求定时提醒时，才可调用 \`schedule_create\`。
+若报价回复以 \`必须谈的条款：\` 结尾，不要在 \`必须谈的条款：\` 之后追加 \`action-card\`（\`action-card\` 仅用于缺证清单或提醒模板点选确认）。`
 
 interface CommandResultLike {
   readonly kind: 'success' | 'error'

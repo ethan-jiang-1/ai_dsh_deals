@@ -4,7 +4,8 @@
 
 ## 当前阶段
 
-**2026-12-26：** 活跃 backlog 中 `待落地` 卡为 0 张。近期已归档里程碑：
+**2026-12-27：** 活跃 backlog 中 `待落地` 卡为 0 张。近期已归档里程碑：
+- [三面散文卫生、评测尺子修复与“先证有效再动手”治理落地（S1–S5 + 决策项 A）](../../_backlog/_archived/settled_issues/2026-12-27-three-plane-prose-and-agent-control-hygiene.md)（支撑研究 [three-plane-prose-and-agent-control-hygiene](../../_backlog/_archived/research/three-plane-prose-and-agent-control-hygiene/README.md)，[负知识 Note](../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md)）。
 - [两头 Schema、多角色回执闭环、双编辑行为测与零泄题 Eval 加固（Wave 1–4）](../../_backlog/_archived/settled_issues/2026-12-26-shape-data-and-evals-hardening.md)（支撑研究 [shape-data-and-evals-adoption](../../_backlog/_archived/research/shape-data-and-evals-adoption/README.md)，[架构 Note](../../notes/implemented/architecture/2026-12-26-shape-data-and-evals-hardening.md)）。
 - [V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环](../../_backlog/_archived/settled_issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)（支撑研究 [v9-ux-coherence-and-surface-audit](../../_backlog/_archived/research/v9-ux-coherence-and-surface-audit/README.md)，[V9 Note](../../notes/implemented/architecture/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)）。
 - [V8 眼前生意盘与渐进深潜](../../_backlog/_archived/settled_issues/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md)（[V8.2 Note](../../notes/implemented/architecture/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md)）。
@@ -12,7 +13,7 @@
 
 - **当前防腐加固（2026-12-26）：** 围绕只读 15 维体检缺口完成 Waves 1–6（`src/engine/` 显式 `any` 清零、`schema: 2` 三锁棘轮 + 5 条零容忍 AST 门、闭集 `mistake-classes.json`、12 场景 `behavior-eval` 与 14 天过期制、探针 `waitFor`/`waitForDom`/`waitForFrames` 去 `sleep()`、20 例 DSH schema 差分矩阵与伴生模板安装校验）。在线双厂商 LLM `behavior-eval` 仍诚实标注为 `unverified`。
 
-- **下一步：** 2026-12-17 用户要求按阶段一计划推进；01 已结并归档（真实 DSH 首页、证据抽屉、数据与口径与演示事实），02 已结并归档（`DEALS_DATA_DIR` 统一首页与会话工具）。08 已结并归档，06 已结并归档，07 已结并归档；阶段一执行卡与计划卡全部收口；最终验证见 [VERIFICATION.md](../verification/VERIFICATION.md)，发布暂存 `_dist/README.md` 在 `pnpm build:dist` 后生成。L1 远程连接器另需来源授权与工具面评审，真实用户 schedule 创建需明确请求，自动验收记录需用户同意。其他执行卡按 [阶段一计划](../../_backlog/_archived/settled_issues/2026-12-17-00-v01-stage-one-plan.md) 的顺序和各自前置门推进。对照与 DSH 能力依据见 [_backlog/_archived/research/requirements-v01-review/](../../_backlog/_archived/research/requirements-v01-review/README.md)。
+- **下一步：** 阶段一执行卡与计划卡（`00a`/`01–08`）、V2、会话融合、V6–V9 及两轮 E2E 缺陷清扫（`BUG-001–542`）均已收口归档；当前阶段验证见 [VERIFICATION.md](../verification/VERIFICATION.md)，发布暂存 `_dist/README.md` 在 `pnpm build:dist` 后生成。仍保留为独立授权门的事项：L1 远程连接器真实来源授权与工具面评审、真实用户 `schedule` 创建、自动验收记录，以及在线双厂商 `behavior-eval` `pass^3`（`unverified`）。对照与 DSH 能力依据见 [_backlog/_archived/research/requirements-v01-review/](../../_backlog/_archived/research/requirements-v01-review/README.md)。
 - **缺陷通道：** 发现 P1/P2 缺陷可以建 bug 卡；卡到 `修复就绪` 且不触碰 [AGENTS.md 操作权限矩阵](../../AGENTS.md#操作权限矩阵) 右侧、门禁/验收合同、公共行为等需用户决策的面时，可按矩阵自授权修复。P0 或需用户决策的触碰面转 `等人拍板`。
 - **不允许：** 没有用户授权时，不自行开始内容迭代、不自行改门禁或公共行为；只读查证可以随时做，但写仓库仍按上面两类授权。
 
@@ -35,7 +36,6 @@
 1. 邮箱/飞书连接器的只读采证与真实来源授权（本地 `原始资料/L1/` 导出已由 [05](../../_backlog/_archived/settled_issues/2026-12-17-05-l1-evidence-intake.md) 交付；权限/保留期/撤回与 prompt-injection 工具面评审仍未做）。
 2. 真实用户明确要求后的三条 schedule 创建与首两轮验证（06 已交付创建流程/隔离探针；未替老板创建）。
 3. 自动采纳信号、证据点击率、真实验收试验与 M3/M4 指标（V0.1 纸面模板/只读统计工具已交付；自动记录/本地存储需用户同意后另开卡）。
-4. 框架交付评审遗留的首页信任项已由 [01](../../_backlog/_archived/settled_issues/2026-12-17-01-first-version-ux.md) 交付；引擎/证据与回放回归项由 [08](../../_backlog/_archived/settled_issues/2026-12-17-08-engine-evidence-hardening.md) 交付；原汇总见 [归档](../../_backlog/_archived/settled_issues/2026-12-17-post-framework-review-iteration.md)。
 
 ## V0.2 · M3 标前判断
 

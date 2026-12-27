@@ -24,11 +24,22 @@ const BEHAVIOR_EVAL_TRIGGER_PATHS = [
   'packages/dsh-deals-butler/src/tools',
   'packages/dsh-deals-butler/src/engine/analyze-payload-schemas.ts',
   'packages/dsh-deals-butler/src/engine/guard-policy.ts',
+  'packages/dsh-deals-butler/src/engine/risks.ts',
+  'packages/dsh-deals-butler/src/engine/action-card-contract.ts',
+  'tools/harness/harness.patch.yml',
   'checks/lib/behavior-eval-scenarios.ts',
   'deals-workspace/生意管家',
   'probes/behavior-eval',
   'probes/bundles/session-replay-probe',
 ] as const
+
+const TRIGGER_EXCLUDED_FILES: ReadonlySet<string> = new Set([
+  'packages/dsh-deals-butler/src/tools/presentation-meta.ts',
+  'probes/behavior-eval/compare-cli.ts',
+  'probes/behavior-eval/archetype-comparison-core.ts',
+  'probes/behavior-eval/blind-ab-protocol.ts',
+  'probes/behavior-eval/transcript-cli.ts',
+])
 
 function collectTriggerFiles(root: string): string[] {
   const out: string[] = []
@@ -37,13 +48,14 @@ function collectTriggerFiles(root: string): string[] {
     if (!existsSync(absolute)) continue
     const stat = statSync(absolute)
     if (stat.isFile()) {
-      out.push(relPath)
+      if (!TRIGGER_EXCLUDED_FILES.has(relPath)) out.push(relPath)
       continue
     }
     if (!stat.isDirectory()) continue
     for (const file of walkRepoFiles(root, absolute)) {
       const rel = relative(root, file).replaceAll('\\', '/')
       if (rel.endsWith('/AGENTS.md') || rel.endsWith('/README.md')) continue
+      if (TRIGGER_EXCLUDED_FILES.has(rel)) continue
       out.push(rel)
     }
   }

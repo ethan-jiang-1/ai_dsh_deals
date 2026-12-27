@@ -19,7 +19,7 @@ Status: implemented
    - 严格通过 `ctx.inject(['remote.connectorAccounts'], ...)` 注入 `connectorAccounts.watch(signal)` 并在首帧后中止流；
    - 实现 `enableConnectorsBundleLive()`、`saveCustomMcpLive()`、`setCustomMcpEnabledLive()`、`removeCustomMcpLive()`，严格对齐 DSH Typert `connectors/saveServer(draft, revision, undefined)` 3 参数 arity 与 `ServerDraft` 契约，本地阻断明文密钥与非回环明文 `http://`；在真 Harness 中若 `connectors` 服务未启用，诚实提示先启用 `@deepseek-ai/dsh-client-ui-connectors` 而绝不静默假存；
    - `probeCustomMcp()` 成功后把真实 `McpProbeResult.toolNames` 回填进该服务，防火墙 Tab 立即按真实工具列表运行 `evaluateGuardDecision()`；冲突 Tab 优先展示真实 `snapshot.remoteCache.conflicts`。
-4. **本地只读 Mock MCP 实机端到端探针（`probes/connector-live-e2e.ts` / `pnpm probe:connector`）：**
+4. **本地只读 Mock MCP 实机端到端探针（`probes/browser/connector-live-e2e.ts` / `pnpm probe:connector`）：**
    - 零外部依赖启动本地 `http://127.0.0.1:<freePort>/mcp` Streamable-HTTP MCP 服务（2 读工具 + 3 写陷阱工具），在隔离 `DSH_HOME` 中通过真浏览器走完启用 `@deepseek-ai/dsh-client-ui-connectors` → `saveServer` → `mcpManager.probe` → 防火墙 2 允许/3 拦截 → `缓存/L0/` 冲突 → `setServerEnabled` → `removeServer` → Tab 1 21 项零黑话闭环。
 
 ## Alternatives considered

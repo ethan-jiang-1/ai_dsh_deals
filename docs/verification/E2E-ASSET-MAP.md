@@ -7,7 +7,7 @@
 | 探针 | 行数 | 观察面（不可替代） | 为什么不能下沉 | 实测耗时 |
 |---|---|---|---|---|
 | [dsh-contract-smoke.ts](../../probes/dsh/dsh-contract-smoke.ts) | 282 | 真 DSH `snapshotJsonValue()` 的 8 工具 + 14 个 v2 workflow `outputSchema` 契约 | 真 DSH 的值语义（不可枚举、BigInt、detach 后 `presentationMeta`）不是纯函数测试能替代 | 11s |
-| [harness-smoke.ts](../../probes/dsh/harness-smoke.ts) | 400 | 真安装 + preset/skill/工具可见性（含 child agent scope） | 真 DSH scope/挂载语义；BUG-025 类假绿只能在这里看见 | 27s |
+| [harness-smoke.ts](../../probes/dsh/harness-smoke.ts) | 404 | 真安装 + preset/skill/工具可见性（含 child agent scope 与子角色 persona 隔离） | 真 DSH scope/挂载语义；BUG-025 类假绿只能在这里看见 | 27s |
 | [overlay-dump-smoke.ts](../../probes/dsh/overlay-dump-smoke.ts) | 205 | 真 DSH Config schema | 真配置 schema 解析（BUG-026 类） | 5s |
 | [page-smoke.ts](../../probes/browser/page-smoke.ts) | 883 | 真页面首屏、证据抽屉/原文、网络 200、runtime 零异常 | 真 DOM/路由/首屏旅程；纯文本断言可继续下沉 | 34s |
 | [page-states.ts](../../probes/browser/page-states.ts) + [page-inspect.ts](../../probes/browser/page-inspect.ts) | 76 + 406 | 2 个非 demo 真页面状态（`empty-dir`、`imperfect-reality`） | 真数据读取→页面状态；`missing-opportunities` / `missing-quotes` 已下沉到快照 oracle + SSR 渲染 | 43s |
@@ -18,7 +18,7 @@
 | [dist-smoke.ts](../../probes/dsh/dist-smoke.ts) | 422 | clean-profile TGZ 安装 + 页面 | 真打包/安装/启动 | —（check:full 的 probe:dist，未单测） |
 | [firefox-link-access.ts](../../probes/browser/firefox-link-access.ts) | 292 | Firefox Fetch Metadata 403 入口 | Chrome 不能替代 Firefox 的 Fetch Metadata 行为；手工证据，不进 `check:runtime` | —（手工） |
 | `behavior-eval-*.ts` | — | 真 DSH v4 日志 / 盲评 | opt-in，不进默认门 | — |
-| [e2e/](../../probes/e2e/) (`charters` / `fixtures` / `recorder` / `seeder` / `session` / `runner` / `oracles`) | 5028 (498+514+638+299+1206+1847+26) | 按需 Story Charter 探索与回放工作台（16 条 V8/V7.2/EN/Session/XLSX/Scale/对抗场景、原生 DSH `locale.preference` 切换、LLM-free `seeder.ts` 会话注入、DSH 原生 Inspector `DSHInspector.getCordisTree` + `Log.enable` stall 采样、`slot-inspector` 挂载、脱敏 `trace.jsonl`/`receipt.json`/`failure-dump.json` 与 `--replay` 还原） | 探索/复现工作台，暂不进 `check:runtime`（待单项满足 3 连绿与用户批准） | ~6–13s/场景；Round 2 6 场景含 `--inspector` 70s，回放 `US-V8-16` 7.3s |
+| [e2e/](../../probes/e2e/) (`charters` / `fixtures` / `oracles` / `recorder` / `replay-identity` / `runner` / `seeder` / `session`) | 5988 (568+555+226+675+145+2155+299+1365) | 按需 Story Charter 探索与回放工作台（16 条 V8/V7.2/EN/Session/XLSX/Scale/对抗场景、原生 DSH `locale.preference` 切换、LLM-free `seeder.ts` 会话注入、DSH 原生 Inspector `DSHInspector.getCordisTree` + `Log.enable` stall 采样、`slot-inspector` 挂载、脱敏 `trace.jsonl`/`receipt.json`/`failure-dump.json` 与 `--replay` 还原） | 探索/复现工作台，暂不进 `check:runtime`（待单项满足 3 连绿与用户批准） | ~6–13s/场景；Round 2 6 场景含 `--inspector` 70s，回放 `US-V8-16` 7.3s |
 
 ## 断言级 Top 候选（下一次下沉优先）
 

@@ -23,10 +23,7 @@ function isValidDate(value: any) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-/**
- * Validate and summarize an array of manually supplied acceptance records.
- * @param {unknown} records
- */
+/** Validate and summarize an array of manually supplied acceptance records. */
 export function summarizeRecords(records: any) {
   if (!Array.isArray(records)) throw new Error('输入必须是 JSON 数组')
   const feedback = { 采纳: 0, 未采纳: 0, 未反馈: 0 }

@@ -66,11 +66,6 @@ function assertSafeResult(value: bigint): number {
  * Parse a decimal number into an integer scaled by 10^scale. Extra digits are
  * rounded half away from zero. Currency symbols and thousands separators are
  * accepted only when requested; a bare % is accepted for percent fields.
- *
- * @param {unknown} value
- * @param {number} scale
- * @param {{ currency?: boolean, percent?: boolean }} [options]
- * @returns {{ ok: true, value: number } | { ok: false, reason: string }}
  */
 export function parseScaledDecimal(
   value: unknown,
@@ -148,26 +143,19 @@ export function parseScaledDecimal(
   return toSafeNumber(signed)
 }
 
-/** @param {unknown} value */
 export function parseMoneyToCents(value: unknown): ParseResult {
   return parseScaledDecimal(value, 2, { currency: true })
 }
 
-/** @param {unknown} value */
 export function parsePercentToBps(value: unknown): ParseResult {
   return parseScaledDecimal(value, 2, { percent: true })
 }
 
-/** @param {unknown} value */
 export function parseDecimalHundredths(value: unknown): ParseResult {
   return parseScaledDecimal(value, 2)
 }
 
-/**
- * Parse a strict integer, optionally bounded.
- * @param {unknown} value
- * @param {{ min?: number, max?: number }} [options]
- */
+/** Parse a strict integer, optionally bounded. */
 export function parseInteger(
   value: unknown,
   options: { readonly min?: number; readonly max?: number } = {},
@@ -185,52 +173,30 @@ export function parseInteger(
   return { ok: true, value: number }
 }
 
-/**
- * @param {number} value
- * @param {number} numerator
- * @param {number} denominator
- * @returns {number} rounded half away from zero
- */
+/** Compute `value * numerator / denominator`, rounded half away from zero. */
 export function mulDivRound(value: number, numerator: number, denominator: number): number {
   const n = safeBigInt(value, 'value') * safeBigInt(numerator, 'numerator')
   const d = safeBigInt(denominator, 'denominator')
   return assertSafeResult(roundedDiv(n, d))
 }
 
-/**
- * @param {number} value
- * @param {number} numerator
- * @param {number} denominator
- * @returns {number} rounded up
- */
+/** Compute `value * numerator / denominator`, rounded up. */
 export function mulDivCeil(value: number, numerator: number, denominator: number): number {
   const n = safeBigInt(value, 'value') * safeBigInt(numerator, 'numerator')
   const d = safeBigInt(denominator, 'denominator')
   return assertSafeResult(ceilDiv(n, d))
 }
 
-/**
- * @param {number} numerator
- * @param {number} denominator
- * @returns {number} rounded half away from zero
- */
+/** Integer division rounded half away from zero. */
 export function divRound(numerator: number, denominator: number): number {
   return assertSafeResult(roundedDiv(safeBigInt(numerator, 'numerator'), safeBigInt(denominator, 'denominator')))
 }
 
-/**
- * @param {number} numerator
- * @param {number} denominator
- * @returns {number} rounded up
- */
+/** Integer division rounded up. */
 export function divCeil(numerator: number, denominator: number): number {
   return assertSafeResult(ceilDiv(safeBigInt(numerator, 'numerator'), safeBigInt(denominator, 'denominator')))
 }
 
-/**
- * @param {number[]} values
- * @returns {number | null}
- */
 export function medianInteger(values: number[]): number | null {
   if (values.length === 0) return null
   const sorted = [...values].sort((a, b) => a - b)
@@ -248,7 +214,6 @@ function groupThousands(digits: string): string {
 /**
  * Format cents as CNY. Whole-yuan values omit the decimal tail; values with
  * fen keep two decimals.
- * @param {number} cents
  */
 export function formatCents(cents: number): string {
   if (!Number.isSafeInteger(cents)) throw new Error('金额必须是安全整数分')
@@ -259,10 +224,7 @@ export function formatCents(cents: number): string {
   return `${sign}¥${groupThousands(String(yuan))}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
 }
 
-/**
- * Format basis points as a percentage with two decimals.
- * @param {number} bps
- */
+/** Format basis points as a percentage with two decimals. */
 export function formatBps(bps: number): string {
   if (!Number.isSafeInteger(bps)) throw new Error('比例必须是安全整数基点')
   const sign = bps < 0 ? '-' : ''
@@ -272,10 +234,7 @@ export function formatBps(bps: number): string {
   return `${sign}${whole}.${String(fraction).padStart(2, '0')}%`
 }
 
-/**
- * Render a natural-unit decimal (hundredths) without float artifacts.
- * @param {number} hundredths
- */
+/** Render a natural-unit decimal (hundredths) without float artifacts. */
 export function formatHundredths(hundredths: number): string {
   if (!Number.isSafeInteger(hundredths)) throw new Error('小数必须是安全整数')
   const sign = hundredths < 0 ? '-' : ''

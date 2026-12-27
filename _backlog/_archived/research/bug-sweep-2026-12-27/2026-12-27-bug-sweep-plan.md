@@ -9,7 +9,7 @@ intent: 把 57 张 V9 E2E 猎人轮活跃缺陷按共享机制分成四个宽波
 
 - 活跃：**57 张** BUG-457–513，全部 `排查中`；P1 5 张（465 / 466 / 480 / 491 / 498），P2 52 张；来源 e2e 12 / contract 31 / audit 10 / toolchain 4。
 - 现有 `knownBug()` xfail 12 条：`tests/engine/e2e-hunt-known-bugs.contract.test.ts`（492 / 494 / 500 / 501 / 503 / 491 / 498）与 `tests/client/e2e-hunt-known-bugs.client.test.ts`（484 / 480 / 482 / 485 / 483）。修好一条即转正为普通 `test()`，否则 XPASS 会红。
-- 基线 `pnpm check`（typecheck + test + verify + gate:negative）已跑：1053/1053 pass、xfail 12、verify ok、gate-negative 80/80，见 [current-verification.json](../../../docs/verification/current-verification.json)。
+- 基线 `pnpm check`（typecheck + test + verify + gate:negative）已跑：1053/1053 pass、xfail 12、verify ok、gate-negative 80/80，见 [current-verification.json](../../../../docs/verification/current-verification.json)。
 - `pnpm check:full` 的 npm-cache 环境坑沿用猎人轮：`npm_config_cache=/tmp/deals-npm-cache pnpm check:full`。
 - 开工时工作树含猎人轮未提交产物（57 卡、2 个 knownBug 测试、E2E-HUNT 文档、索引/计数更新）；按波次收口时再按失败类分原子提交，**不 push**。
 

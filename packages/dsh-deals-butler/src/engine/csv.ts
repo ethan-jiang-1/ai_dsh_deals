@@ -7,9 +7,6 @@
  */
 
 export class CsvError extends Error {
-  /**
-   * @param {string} message
-   */
   constructor(message: string) {
     super(message)
     this.name = 'CsvError'
@@ -22,9 +19,6 @@ export class CsvError extends Error {
  * The first non-empty record is the header. Blank records are skipped, but the
  * original record position is kept so evidence can point at the logical row
  * number (header = row 1).
- *
- * @param {string} text
- * @returns {{ headers: string[], records: { rowNumber: number, values: string[] }[] }}
  */
 export function parseCsv(text: string): { headers: string[]; records: { rowNumber: number; values: string[] }[] } {
   if (typeof text !== 'string') throw new CsvError('CSV 内容必须是文本')

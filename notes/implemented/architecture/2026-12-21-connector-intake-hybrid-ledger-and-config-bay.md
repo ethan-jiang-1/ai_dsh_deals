@@ -8,9 +8,9 @@ Status: implemented
 
 ## Decision
 
-1. **只读防火墙加固与默认 `dsh-mcp-client` 行模式（`src/engine/guard-policy.ts` + `src/tools/tooling.ts` + `tools/export-overlay.ts`）：**
+1. **只读防火墙加固与默认 `dsh-mcp-client` 行模式（`src/engine/guard-policy.ts` + `src/tools/tooling.ts` + `tools/deals/export-overlay.ts`）：**
    - `WRITE_VERB_LIST` 扩增 20 个副作用动词及 `add`，同时收紧前缀（移除易误伤 `get_preset` 的 `pre`）与常见无分隔紧凑后缀；`detectPlaintextSecret()` 改用 `[^A-Za-z0-9]` 边界并覆盖 `github_pat_`，拦截中文/全角标点语境下的明文密钥。
-   - `generateCordisOverlayYaml()` 与 `tools/export-overlay.ts` 默认 `--mcp-row-mode mcp-client`（发出 `@deepseek-ai/dsh-mcp-client`、`maxInstructionBytes: 1`、`expandTemplates`、`failOnStartupError: false`）：由于 DSH 把非空 instructions 包装为 ``### MCP server: <name>\n\n<text>``，`1` 既通过 `.min(1)` 真实 schema 校验，又拦截一切非空远端 instructions。`--mcp-row-mode manager-server` 保留为显式可选项，并在生成的 YAML 内写入缺少 `maxInstructionBytes` 的 `# WARNING:` 注释。
+   - `generateCordisOverlayYaml()` 与 `tools/deals/export-overlay.ts` 默认 `--mcp-row-mode mcp-client`（发出 `@deepseek-ai/dsh-mcp-client`、`maxInstructionBytes: 1`、`expandTemplates`、`failOnStartupError: false`）：由于 DSH 把非空 instructions 包装为 ``### MCP server: <name>\n\n<text>``，`1` 既通过 `.min(1)` 真实 schema 校验，又拦截一切非空远端 instructions。`--mcp-row-mode manager-server` 保留为显式可选项，并在生成的 YAML 内写入缺少 `maxInstructionBytes` 的 `# WARNING:` 注释。
    - `toolCatalogHashes` 改为 fail-closed：`tooling.ts` 按真实 DSH `ToolExecution` 契约读取 `exec.definition ?? exec.tool ?? ctx.tools.get(exec.name, exec.agent)` 计算 SHA-256，与配置舱使用完全一致的限定公开名 `mcp__<server>__<tool>`；缺失或不一致一律拒绝。
    - `sessionConnectorScopes` 配置非空时对未登记或缺失 `sessionId` 的会话默认拒绝（除非显式配置 `'*'`），配合会话级 `guard(exec)` 冻结全局工具 Schema 前缀实现零 KV-Cache 击穿；`createHotPolicyLoader()` 与 `resolveGuardPolicyRoot()` 统一用 `confineToDirectorySync` 封堵文件、目录符号链接及相对 `config.dataDir` 越界。
    - `AI_CONFIG_CONCIERGE_ALLOWLIST` 改为显式默认拒绝白名单（仅允许 `probe_mcp_schema`、`validate_guard_policy`、`draft_column_mapping`、`generate_overlay_preview`），切断 AI 配置助手读取群聊/邮件/经营原表的间接提示注入路径。
@@ -40,5 +40,5 @@ Status: implemented
 
 - `packages/dsh-deals-butler/src/engine/connector-mapping.ts` 成为混合账本映射、别名、冲突仲裁、SWR 与 L1 封顶的唯一零依赖 owner；`guard-policy.ts` 保持为防火墙、密钥拦截与 overlay 生成的唯一 owner。
 - 客户端注册 31 个官方 slot（含根 `shell.overlay`），卸载后全部归零；Layer 1/2/3 与 Issue 01 接缝无缝协作且共享 profile 零污染。
-- 实机 `probes/overlay-dump-smoke.ts` 与 `probes/v2-page-e2e.ts` 永久守护 `dsh-mcp-client` `maxInstructionBytes: 1`、21 项老板层禁词、AI 密钥拦截、方案卡干跑与撤销、离线 `+` 菜单禁点、Tab 焦点环与 Escape 归还。（注：Tab 1 主卡弱化未装软件、Tab 4 干净空态 + 显式「载入接入示例」opt-in 及 6 项红队自检默认折叠详见 [V9 跨页体验收口与单锚点导航](2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)。）
+- 实机 `probes/dsh/overlay-dump-smoke.ts` 与 `probes/browser/v2-page-e2e.ts` 永久守护 `dsh-mcp-client` `maxInstructionBytes: 1`、21 项老板层禁词、AI 密钥拦截、方案卡干跑与撤销、离线 `+` 菜单禁点、Tab 焦点环与 Escape 归还。（注：Tab 1 主卡弱化未装软件、Tab 4 干净空态 + 显式「载入接入示例」opt-in 及 6 项红队自检默认折叠详见 [V9 跨页体验收口与单锚点导航](2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)。）
 - 未验证边界：真实企业 OAuth 授权与远程 MCP 服务联调、`dsh-mcp-manager/server` 上游补齐 `maxInstructionBytes` 前的替代方案、真实远端 LLM 驱动的 AI 代配多轮会话、`scan.ts`/`health.ts` 接入真实远程 `aliases`/`caps` 调用以及真人老板可用性签收。

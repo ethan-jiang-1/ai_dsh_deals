@@ -27,6 +27,7 @@ whenToUse: Any behavior change to engine, tools, host, client, presets, skills, 
 - 给失败类加一个类级守卫（见 [class-level-guards](../../../_backlog/methods/class-level-guards.md)）；真实边界缺陷在真实边界验证。
 - **两编辑标尺（Two-Edit Ruler）**：守卫必须测外部可见契约/行为，不把私有实现细节（局部正则、行号、私有函数名）钉进测试——合法重构不应迫使你同步改测试。
 - **反形式主义**：不做无收益改写；不把失败归咎环境自我合理化；每个改动必须能指明保护的契约或消除的失败类。
+- **注释卫生**：注释只写反直觉不变量、边界原因与真实 `BUG-NNN` 外键；禁写 `.ts` JSDoc `{type}` 影子类型、流水账或死代码注释（L2 `no-jsdoc-type-tags` / `no-dangling-bug-ref` 零容忍拦截）。
 - 页面/模型/业务验收没跑就写未验证，不拿组件测试或静态检查冒充。
 
 ## 4. 收口

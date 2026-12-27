@@ -8,8 +8,8 @@ Status: implemented
 
 ## Decision
 
-1. **默认不继承。** `tools/harness.ts` 只在显式 `--inherit-default-model` 或 `DEALS_INHERIT_DEFAULT_MODEL=1` 时调用继承；`--no-inherit-model` 与 `DEALS_INHERIT_DEFAULT_MODEL=0` 优先。默认隔离 home 与自定义 `--home` 使用同一策略，不再因 `isolatedHome` 自动读取 `~/.dsh`。策略由 `tools/harness-inherit-policy.ts` 单一 owner 导出，测试直接覆盖默认、显式 flag、环境变量与禁用优先级。
-2. **只复制当前默认 provider 需要的最小凭据。** `tools/default-model-inherit.ts` 只把选中 provider 的配置写进 overlay：`deepseek-official` 只取 `llm-deepseek`（`apiKeyEnv` 缺省为 `DEEPSEEK_API_KEY`），`deepseek-account` 只取 `llm-deepseek-account`，pi-ai provider 只保留 `llm-pi-ai.providers[provider]`。credentials 只复制这些配置声明的 `apiKeyEnv` ref，以及 `deepseek-account-platform/*` 或 `llm-pi-ai/<provider>` 的授权 record；其他 refs/records（MCP、其他 provider、宿主认证）不复制。没有默认 provider 时即使源有凭据也不复制、不生成 overlay。
+1. **默认不继承。** `tools/harness/harness.ts` 只在显式 `--inherit-default-model` 或 `DEALS_INHERIT_DEFAULT_MODEL=1` 时调用继承；`--no-inherit-model` 与 `DEALS_INHERIT_DEFAULT_MODEL=0` 优先。默认隔离 home 与自定义 `--home` 使用同一策略，不再因 `isolatedHome` 自动读取 `~/.dsh`。策略由 `tools/harness/inherit-policy.ts` 单一 owner 导出，测试直接覆盖默认、显式 flag、环境变量与禁用优先级。
+2. **只复制当前默认 provider 需要的最小凭据。** `tools/harness/default-model-inherit.ts` 只把选中 provider 的配置写进 overlay：`deepseek-official` 只取 `llm-deepseek`（`apiKeyEnv` 缺省为 `DEEPSEEK_API_KEY`），`deepseek-account` 只取 `llm-deepseek-account`，pi-ai provider 只保留 `llm-pi-ai.providers[provider]`。credentials 只复制这些配置声明的 `apiKeyEnv` ref，以及 `deepseek-account-platform/*` 或 `llm-pi-ai/<provider>` 的授权 record；其他 refs/records（MCP、其他 provider、宿主认证）不复制。没有默认 provider 时即使源有凭据也不复制、不生成 overlay。
 3. **显式继承仍是只读源、最小目标写入。** 继续零写入 `~/.dsh`，目标 `.credentials.yaml` 与 overlay 使用 0600 原子写，日志/摘要零密钥。外部 provider 插件（如 `dsh-agy-link`）只在显式 opt-in 下以 host-only 文件副本暂存；其授权若不在已知 scope 内，需要在隔离 harness 重新登录。`pnpm start` 默认只在设置里登录/配置 API key。
 4. **文档与门禁同变。** README、OPERATIONS、tools/README、tools/AGENTS 与根 AGENTS 统一为「默认不读 `~/.dsh`；显式 opt-in 才按最小 allowlist」；新增 `harness-inherit-policy.tooling.test.ts` 与 default-model-inherit 的 allowlist 正反例，保留凭据不进日志的断言。
 

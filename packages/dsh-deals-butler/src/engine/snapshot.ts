@@ -42,9 +42,6 @@ function sourceOfSnapshot(snapshot: SnapshotRecord) {
 /**
  * Read and validate all weekly snapshots. Malformed files are reported as
  * skipped; they never silently become an empty baseline.
- *
- * @param {string} rootDir
- * @returns {Promise<{ snapshots: { file: string, capturedAt: string, entries: Record<string, { amountCents: number, stage: string }>, bytes: number, sha256: string, modifiedAt: string }[], skipped: { file: string, reason: string }[] }>}
  */
 export async function listSnapshots(rootDir: string): Promise<{ snapshots: SnapshotRecord[]; skipped: { file: string; reason: string }[] }> {
   let rootReal: string
@@ -165,9 +162,6 @@ export async function listSnapshots(rootDir: string): Promise<{ snapshots: Snaps
 /**
  * Latest snapshot captured strictly before `asOf`. A snapshot from the same day
  * is not a previous-week baseline.
- *
- * @param {string} rootDir
- * @param {string} asOf
  */
 export async function latestSnapshotBefore(rootDir: string, asOf: string) {
   if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')
@@ -191,10 +185,8 @@ export async function latestSnapshotBefore(rootDir: string, asOf: string) {
 
 /**
  * Record the current opportunity amounts/stages as the week's local baseline.
- * This is the only write in V0.1 and stays inside `<data>/快照/`.
- *
- * @param {string} rootDir
- * @param {string} asOf
+ * This is the only local write performed by AI/LLM tools in V0.1 and stays
+ * inside `<data>/快照/` (owner-only studio saves write `<data>/定制叠加/`).
  */
 export async function captureSnapshot(rootDir: string, asOf: string) {
   if (parseIsoDate(asOf) === null) throw new Error('asOf 必须是有效的 YYYY-MM-DD 日期')

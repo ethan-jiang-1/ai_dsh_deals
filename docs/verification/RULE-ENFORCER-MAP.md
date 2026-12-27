@@ -1,6 +1,6 @@
 # 本仓规则 ↔ 强制器对照表
 
-> 铁律：凡是「强制执行手段」标为 `无（高危）` 的规则一旦再犯，**禁止再往文档/Prompt 里加粗提醒**，必须当场升维到 L1–L4。本表只列仍需强制器/验证器兜底的规则；已由 L1 架构彻底消灭的规则不再重复，见 `docs/design/ARCHITECTURE.md` 与代码。关联推进卡：[防逃逸 4.0](../../_backlog/_archived/settled_issues/2026-12-23-stop-recurring-bugs-v4.md)。
+> 铁律：凡是「强制执行手段」标为 `无（高危）` 的规则一旦再犯，**禁止再往文档/Prompt 里加粗提醒**，必须当场升维到 L1–L4。本表只列仍需强制器/验证器兜底的规则；已由 L1 架构彻底消灭的规则不再重复，见 `docs/design/ARCHITECTURE.md` 与代码。关联推进卡：[防逃逸 4.0](../../_backlog/_archived/settled_issues/2026-12-23-stop-recurring-bugs-v4.md) · 否决的治理捷径与重启条件见 [负知识 Note](../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md) · EVOI 三轨制与 L0 对抗边界见 [validation-judgment.md](../../_backlog/methods/validation-judgment.md)。
 
 | 规则（人话） | 所属轨道 | 当前强制执行手段 | 状态与后续动作 |
 |---|---|---|---|
@@ -15,18 +15,21 @@
 | 不可信边界字典禁止用裸 `{}` 动态键索引 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-plain-object-untrusted-dict` + `schema-boundary.ts` `createNullProtoDict()` | **已锁死**（覆盖 `{engine,host,tools}` 与 `companion-template/src`，`schema: 2` 棘轮） |
 | 守卫/导出报错禁止直插原始参数/凭据 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-raw-arg-in-error` + `schema-boundary.ts` `createSafeError()` + `guard-policy.ts` | **已锁死**（覆盖 `packages/*/src` 与 `tools/`，`schema: 2` 棘轮） |
 | 禁止 `@ts-ignore` / `@ts-expect-error` / `@ts-nocheck` 抑制类型检查 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-ts-suppression`（注释级扫描，零容忍） | **已锁死（零容忍）**（存量 **0**） |
+| 禁止在 .ts JSDoc 注释中写 @param/@returns/@type/@typedef {type} 影子类型 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-jsdoc-type-tags`（JSDoc AST 注释扫描，零容忍） | **已锁死（零容忍）**（存量 **0**，防注释与 TS 签名脱节撒谎） |
+| 源码/工具/探针注释中的 BUG-NNN 外键必须指向真实缺陷卡 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-dangling-bug-ref`（AST 注释扫描 + `_backlog` 核对，零容忍） | **已锁死（零容忍）**（存量 **0**，护外键真有效、防编造/拼错编号） |
 | 禁止 `as unknown as` 双重断言绕过类型系统 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-double-cast-unknown`（零容忍） | **已锁死（零容忍）**（存量 **0**） |
 | 禁止浮点金额/基点乘法与除法运算 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-float-money-math`（零容忍） | **已锁死（零容忍）**（存量 **0**） |
 | 客户端禁止裸听 `Escape` 按键绕过弹窗栈 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-raw-escape-keydown`（零容忍，统一走 `registerStackedDialog`） | **已锁死（零容忍）**（存量 **0**） |
 | Host 与 Tools 禁止空 `catch` 静默吞错 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-silent-catch-in-host-tools`（零容忍） | **已锁死（零容忍）**（存量 **0**） |
+| 探针禁止丢弃 `waitForSelector(...).catch(...)` 返回值 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-discarded-wait-for-selector`（零容忍，拒棘轮） | **已锁死（零容忍）**（存量 **0**，防 `BUG-518`） |
 | 探针禁止裸 `sleep()` / `timers/promises` / 延时 Promise | 确定性 | L2 `checks/rules/test-architecture.ts` `no-raw-sleep-in-probes`（指路 `probes/shared/wait-for.ts`） | **已锁死**（全 `probes/` 除 `wait-for.ts` 清零） |
 | 测试/工具/探针不得硬编码开发者 home 绝对路径 | 确定性 | L2 `checks/rules/private-paths.ts`（TS 源扫描） | **已锁死**（`resolveInstalledDshPackageDir()`） |
 | 真实经营数据表不得进提交 | 确定性 | L2 `checks/rules/hygiene.ts` tracked CSV/XLSX 检查（仅 `deals-workspace/` 合成夹具放行）+ 人工评审 | **已锁死形态**（文件类型/路径；内容与脱敏仍人审） |
-| `mistakeClass` 闭集收敛；新缺陷记录 `leverageLayer` 及降级理由；复发须证伪前提并 L1 重切 | 确定性 | L2 `checks/rules/backlog.ts` + `checks/rules/mistake-classes.json`（24 canonical + 135 legacyAliases）+ `verifyRecurrence`（活跃区+归档区全扫描） | **已锁死**（`effectiveFrom: 2026-12-27` 后新/活跃卡强制 canonical；历史归档兼容） |
+| `mistakeClass` 闭集收敛；新缺陷记录 `leverageLayer` 及降级理由；复发须证伪前提并 L1 重切 | 确定性 | L2 `checks/rules/backlog.ts` + `checks/rules/mistake-classes.json`（24 canonical + 135 legacyAliases）+ `verifyRecurrence`（活跃区+归档区全扫描） | **已锁死**（`effectiveFrom: 2026-12-26` 后新/活跃卡强制 canonical；历史归档兼容） |
 | `archetypes/**` 与 `presets/deals/skills/**/SKILL.md` 禁考场词 | 确定性 | L2 `checks/rules/archetypes.ts` + `checks/rules/bundle.ts`（复用 `assertNoExamWords`） | **已锁死**（`host-economics-judge`/`*-judge-*`/`裁判` 已清场为 `verdict`/`核验`） |
 | 跨出口数据与投影一致性（overview/health/quote/analyze/evidence/projections） | 确定性 | L3 `tests/tools/cross-exit-oracle.contract.test.ts`（含 `dealsMatter`/`dealsCanvas` 真 `apply()`） | **已锁死** |
 | DSH 工具 schema、20 例差分矩阵、`client.inject` 与载荷兼容安装版 DSH | 确定性 | L3 `probe:dsh-contract`（调用真 `@deepseek-ai/dsh-tools` `assertObjectJsonSchema` / `validateJsonSchemaValue` + `snapshotJsonValue()` + 20 例差分校验） | **已锁死** |
-| 隔离 Harness 环境健康与 6 旅程索引 | 确定性 | L3 `tools/harness/doctor.ts`（只读 `pnpm harness:doctor`）+ `docs/verification/FEATURE-MAP.md` | **已锁死** |
+| 隔离 Harness 环境健康与 7 旅程索引 | 确定性 | L3 `tools/harness/doctor.ts`（只读 `pnpm harness:doctor`）+ `docs/verification/FEATURE-MAP.md` | **已锁死** |
 | 探针清理不得删掉截图/证据文件 | 确定性 | L3 `probes/shared/runtime-fixture.ts` `captureScratchDirs()` + `assertEvidenceSurvivedCleanup()` + `safeRemoveScratch()` | **已锁死** |
 | 测试与打包工具链防假绿与防越界 | 确定性 | L3 `tools/test/run-tests.ts` + `build-plugin.ts`（TS AST `rewriteRequires`）+ `build-dist.ts` + `dist-smoke.ts`（含伴生模板 pack/install） | **已锁死** |
 | 老板默认视图零 AI/开发黑话、EN 零中文、前台零配置泄露 | 确定性 | L2 `tests/client/archetype-studio.client.test.ts` + `tests/client/multi-role-workflow-ui.client.test.ts`（37 词 `WORKFLOW_BOSS_BANNED_JARGON`）+ `probes/browser/page-smoke.ts` | **已锁死**（`studioRulesNote` 已同步去黑话，不再保留例外） |

@@ -17,10 +17,7 @@ function utcMidnight(year: number, monthIndex: number, day: number): number {
   return date.getTime()
 }
 
-/**
- * @param {string} value
- * @returns {number | null} UTC midnight epoch milliseconds, or null when invalid
- */
+/** Parse an ISO YYYY-MM-DD date string to UTC midnight epoch milliseconds, or null when invalid. */
 export function parseIsoDate(value: unknown): number | null {
   if (typeof value !== 'string') return null
   const match = DATE_RE.exec(value.trim())
@@ -34,10 +31,7 @@ export function parseIsoDate(value: unknown): number | null {
   return ms
 }
 
-/**
- * @param {Date} date
- * @returns {string} local YYYY-MM-DD
- */
+/** Format a `Date` as local `YYYY-MM-DD`. */
 export function formatLocalDate(date: Date): string {
   const year = String(date.getFullYear()).padStart(4, '0')
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -45,7 +39,7 @@ export function formatLocalDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
-/** @returns {string} today's local date */
+/** Today's local `YYYY-MM-DD` date. */
 export function todayIso() {
   return formatLocalDate(new Date())
 }
@@ -53,9 +47,6 @@ export function todayIso() {
 /**
  * Normalize a caller-supplied `asOf` date. An omitted value means today in the
  * host time zone; an invalid explicit value is an argument error.
- *
- * @param {unknown} value
- * @returns {string}
  */
 export function normalizeAsOf(value: unknown): string {
   if (value === undefined || value === null) return todayIso()
@@ -65,10 +56,7 @@ export function normalizeAsOf(value: unknown): string {
   return value.trim()
 }
 
-/**
- * @param {string} label e.g. 2026Q4
- * @returns {{ label: string, startMs: number, endMs: number }}
- */
+/** Parse a quarter label such as `2026Q4` into UTC start/end bounds. */
 export function parseQuarter(label: unknown): { label: string; startMs: number; endMs: number } {
   if (typeof label !== 'string') throw new Error('季度格式必须是 YYYYQ1..YYYYQ4')
   const match = /^(\d{4})Q([1-4])$/.exec(label.trim())
@@ -82,10 +70,7 @@ export function parseQuarter(label: unknown): { label: string; startMs: number; 
   }
 }
 
-/**
- * @param {number} ms epoch milliseconds
- * @returns {{ label: string, startMs: number, endMs: number }}
- */
+/** Derive UTC quarter bounds from epoch milliseconds. */
 export function quarterOfMs(ms: number): { label: string; startMs: number; endMs: number } {
   const date = new Date(ms)
   const year = date.getUTCFullYear()
@@ -93,30 +78,18 @@ export function quarterOfMs(ms: number): { label: string; startMs: number; endMs
   return parseQuarter(`${String(year).padStart(4, '0')}Q${quarter}`)
 }
 
-/**
- * @param {string} isoDate
- * @returns {{ label: string, startMs: number, endMs: number }}
- */
+/** Derive the quarter bounds containing an ISO YYYY-MM-DD date. */
 export function quarterOfDate(isoDate: unknown): { label: string; startMs: number; endMs: number } {
   const ms = parseIsoDate(isoDate)
   if (ms === null) throw new Error('无效日期，无法计算季度')
   return quarterOfMs(ms)
 }
 
-/**
- * @param {number} ms
- * @param {{ startMs: number, endMs: number }} quarter
- */
 export function isInQuarter(ms: number, quarter: { readonly startMs: number; readonly endMs: number }): boolean {
   return ms >= quarter.startMs && ms < quarter.endMs
 }
 
-/**
- * Whole days from earlier to later; negative when later is before earlier.
- * @param {string} earlierIso
- * @param {string} laterIso
- * @returns {number | null}
- */
+/** Whole days from earlier to later; negative when later is before earlier. */
 export function daysBetween(earlierIso: unknown, laterIso: unknown): number | null {
   const earlier = parseIsoDate(earlierIso)
   const later = parseIsoDate(laterIso)
@@ -124,11 +97,7 @@ export function daysBetween(earlierIso: unknown, laterIso: unknown): number | nu
   return Math.floor((later - earlier) / DAY_MS)
 }
 
-/**
- * @param {string} left
- * @param {string} right
- * @returns {number | null}
- */
+/** Compare two ISO YYYY-MM-DD dates; returns -1, 0, 1, or null when either input is invalid. */
 export function compareIsoDates(left: unknown, right: unknown): number | null {
   const l = parseIsoDate(left)
   const r = parseIsoDate(right)

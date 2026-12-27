@@ -9,8 +9,8 @@ Status: implemented
 ## Decision
 
 - 新增 [escape-surface 方法](../../../_backlog/methods/escape-surface.md) 与 issue 模板的 `## 逃逸面清单`：合同、状态、边界、多出口、信任边界、漂移六格；每格要么有测试/命令证据，要么写人工/未验证 + 原因。本卡自身作为 pilot。
-- 合同—测试账升为条款级：[CONTRACT-TEST-MAP.md](../../../docs/verification/CONTRACT-TEST-MAP.md) 每行是 anchor → 行为 → 断言/命令或未覆盖原因；`checks/contract-map.ts` 还校验边界台账每行有证据，并用 SHA-256 合同指纹拒绝「合同改了账没改」。
-- 新 issue 卡（opened ≥ 2026-12-19，不按 `类型` 自报豁免）收口前必须有 `## 逃逸面清单`（六格）与 `## 反例走查`（执行者/命令/结果/发现/未覆盖），`checks/backlog.ts` 硬门；纯文档/形状卡写「不适用 — 理由」，旧卡豁免。走查由非实现者（另一个 agent 或用户指定的人）做，发现走 bug 通道。
+- 合同—测试账升为条款级：[CONTRACT-TEST-MAP.md](../../../docs/verification/CONTRACT-TEST-MAP.md) 每行是 anchor → 行为 → 断言/命令或未覆盖原因；`checks/rules/contract-map.ts` 还校验边界台账每行有证据，并用 SHA-256 合同指纹拒绝「合同改了账没改」。
+- 新 issue 卡（opened ≥ 2026-12-19，不按 `类型` 自报豁免）收口前必须有 `## 逃逸面清单`（六格）与 `## 反例走查`（执行者/命令/结果/发现/未覆盖），`checks/rules/backlog.ts` 硬门；纯文档/形状卡写「不适用 — 理由」，旧卡豁免。走查由非实现者（另一个 agent 或用户指定的人）做，发现走 bug 通道。
 - 非 demo 页面状态进入 `check:runtime`：`probe:page:states` 固定跑 `missing-opportunities` 与 `empty-dir` 两个真实 fixture；`probe:page` 仍只覆盖 demo。
 - 同一事实一个 owner 的结构规则写在 [ARCHITECTURE](../../../docs/design/ARCHITECTURE.md#同一事实一个-owner)，首个跨出口等价断言在 [same-fact.contract.test.ts](../../../tests/engine/same-fact.contract.test.ts)（快照写/读与 health 对重复商机一致）。
 - Retro 每条可执行建议必须有载体（issue/bug/Note 或不做 + 理由/触发），下次 Retro 回访；本次 6 项预防项已在 [research 题名页](../../../_backlog/_archived/research/bug-batch-retro/README.md) 回访表登记。
@@ -30,6 +30,6 @@ Status: implemented
 ## Consequences
 
 - 新 Feature 卡多两步：开工前填六格、收口前非实现者走查；不做/未验证要写原因。旧卡不追溯。
-- 改合同必须同改条款账并更新 `## 合同指纹`（`node checks/contract-map.ts --print-fingerprints`）；指纹是形状门，不证明语义。
+- 改合同必须同改条款账并更新 `## 合同指纹`（`node checks/rules/contract-map.ts --print-fingerprints`）；指纹是形状门，不证明语义。
 - 门禁只覆盖 `missing-opportunities` 与 `empty-dir` 两个页面状态；其他状态仍需 fixture/测试补。真实模型、人工视觉、真实数据仍未验证。
 - 逃逸类统计/复发触发仍未做（本次没有把 bug 卡加结构化逃逸类字段）。

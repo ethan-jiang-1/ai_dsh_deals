@@ -1451,3 +1451,73 @@ test('BUG-334: runner enforces limits.maxTotalAgents as a hard cap on actual act
     rmSync(workspace, { recursive: true, force: true })
   }
 })
+
+test('S5: agent/created overrides deployment:persona-prefix only for subagents and disposes cleanly without touching parent', async () => {
+  const { workspace } = makeTempWorkspace()
+  try {
+    const toolingMod = await import('../../packages/dsh-deals-butler/src/tools/tooling.ts')
+    const { assertNoExamWords } = await import('../../probes/behavior-eval/exam-words.ts')
+    const prefix = (toolingMod as Record<string, unknown>).SUBAGENT_PERSONA_PREFIX
+    assert.equal(typeof prefix, 'string', 'tooling.ts must export SUBAGENT_PERSONA_PREFIX')
+    assert.ok((prefix as string).trim().length >= 20, 'SUBAGENT_PERSONA_PREFIX must be non-empty guidance')
+    assert.equal((prefix as string).includes('deals_scan'), false, 'subagent persona must not instruct calling deals_scan')
+    assert.doesNotThrow(() => assertNoExamWords(prefix as string, 'SUBAGENT_PERSONA_PREFIX'))
+
+    const harness = setupHarnessCtx(workspace)
+    const registered: Array<{ owner: string; spec: Record<string, unknown>; disposed: boolean }> = []
+    const makeSysPrompt = (owner: string) => ({
+      getSectionOrder(name: string) {
+        return name === 'DEPLOYMENT_PERSONA_PREFIX' ? 200 : 999
+      },
+      section(spec: Record<string, unknown>) {
+        const entry = { owner, spec, disposed: false }
+        registered.push(entry)
+        return () => {
+          if (entry.disposed) throw new Error('double-dispose detected on systemPrompt.section()')
+          entry.disposed = true
+        }
+      },
+    })
+
+    const emitCreated = (payload: Record<string, unknown>) => {
+      for (const listener of harness.listeners.get('agent/created') ?? []) {
+        listener(payload)
+      }
+    }
+
+    const parentEffects: Array<() => void> = []
+    emitCreated({
+      agent: {
+        session: { id: 'boss-1', header: { id: 'boss-1', origin: 'user' } },
+        ctx: {
+          tools: { getAll: () => ['read', 'glob', 'grep', 'deals_scan'], restrict: () => () => {} },
+          systemPrompt: makeSysPrompt('parent'),
+          effect(fn: () => () => void) { parentEffects.push(fn()) },
+        },
+      },
+    })
+    assert.equal(registered.filter((r) => r.owner === 'parent').length, 0, 'parent boss session must keep deals.patch.yml persona untouched')
+
+    const subEffects: Array<() => void> = []
+    emitCreated({
+      agent: {
+        session: { id: 'sub-1', header: { id: 'sub-1', origin: 'subagent' } },
+        ctx: {
+          tools: { getAll: () => ['read', 'glob', 'grep', 'deals_scan'], restrict: () => () => {} },
+          systemPrompt: makeSysPrompt('sub'),
+          effect(fn: () => () => void) { subEffects.push(fn()) },
+        },
+      },
+    })
+    const subSections = registered.filter((r) => r.owner === 'sub')
+    assert.equal(subSections.length, 1, 'subagent must receive scoped persona override')
+    assert.equal(subSections[0]!.spec.name, 'deployment:persona-prefix')
+    assert.equal(subSections[0]!.spec.order, 200)
+    assert.equal(subSections[0]!.spec.text, prefix)
+    for (const dispose of subEffects) dispose()
+    for (const dispose of subEffects) dispose()
+    assert.equal(subSections[0]!.disposed, true, 'subagent persona override must dispose cleanly and idempotently on teardown')
+  } finally {
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})

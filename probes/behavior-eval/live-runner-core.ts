@@ -242,6 +242,19 @@ export function redactForReport(text: string): string {
     .replace(/\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL)|api_key|password|secret|token)\s*=\s*[^\s&"']+/gi, '$1=<redacted>')
 }
 
+export function deriveAsOfFromTranscript(transcript: ParsedTranscript, fallbackIso: string): string {
+  const createdAt = transcript.header.createdAt
+  if (typeof createdAt !== 'number' || !Number.isFinite(createdAt) || createdAt <= 0) {
+    return fallbackIso
+  }
+  const dt = new Date(createdAt)
+  if (!Number.isFinite(dt.getTime())) return fallbackIso
+  const y = dt.getFullYear()
+  const m = String(dt.getMonth() + 1).padStart(2, '0')
+  const d = String(dt.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
 export function gradeToTrialRecord(
   meta: {
     readonly runKey: string

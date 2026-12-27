@@ -42,9 +42,12 @@ export function stripFencedCode(text: string): string {
 // probes/{dsh,browser,behavior-eval,bundles,shared}, and
 // tools/{harness,build,test,deals,governance} (2026-12-26). Only immutable
 // `_backlog/_archived/` prose may retain these historical destinations.
-const ARCHIVED_MOVED_PATHS: ReadonlySet<string> = new Set([
+export const ARCHIVED_MOVED_PATHS: ReadonlySet<string> = new Set([
+  'checks/agent-notes.ts',
+  'checks/backlog.ts',
   'checks/contract-map.ts',
   'checks/module-specifiers.ts',
+  'probes/behavior-eval-archetype-comparison.ts',
   'probes/connector-live-e2e.ts',
   'probes/dist-smoke.ts',
   'probes/dsh-contract-smoke.ts',
@@ -61,8 +64,10 @@ const ARCHIVED_MOVED_PATHS: ReadonlySet<string> = new Set([
   'probes/v2-page-e2e.ts',
   'tools/build-dist.ts',
   'tools/build-plugin.ts',
+  'tools/default-model-inherit.ts',
   'tools/dist-readme.template',
   'tools/export-overlay.ts',
+  'tools/harness-inherit-policy.ts',
   'tools/harness.patch.yml',
   'tools/harness.ts',
   'tools/metrics.ts',

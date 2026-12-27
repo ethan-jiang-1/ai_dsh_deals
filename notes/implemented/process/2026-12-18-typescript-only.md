@@ -29,6 +29,6 @@ Status: implemented
 ## Consequences
 
 - 新源码必须落为 TypeScript；新增包、插件或探针要同时配置构建输出和 DSH 加载路径。`scripts`/测试/工具扩展名变为 `.ts` 后，文档与探针的命令也随迁移更新。
-- 首次安装/验证/启动前需要 `pnpm install`（TypeScript 编译器与根测试依赖）；以后 `pnpm test`、`pnpm probe:*`、`pnpm harness setup`、`pnpm start` 会先构建或直接运行 TS。直接 `node tools/harness.ts` 前必须已有 `lib/`。
+- 首次安装/验证/启动前需要 `pnpm install`（TypeScript 编译器与根测试依赖）；以后 `pnpm test`、`pnpm probe:*`、`pnpm harness setup`、`pnpm start` 会先构建或直接运行 TS。直接 `node tools/harness/harness.ts` 前必须已有 `lib/`。
 - 构建产物 `lib/` 是 DSH 运行面；修改插件后要重新构建并刷新 profile 安装，探针/真实安装验证不能只看源码。
 - 当前类型检查基线已建立，但 `strict` 仍关闭，很多原有动态结构用显式 `any` 过渡；这不是「完全严格类型安全」的声明。收紧 strict 需要单独任务与新的门禁证据。

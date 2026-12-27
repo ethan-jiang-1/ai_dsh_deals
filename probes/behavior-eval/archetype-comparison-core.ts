@@ -7,6 +7,8 @@
  */
 import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
 import { evaluateDealEconomics, type DealArchetypeId } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { formatDealClauseZh } from '../../packages/dsh-deals-butler/src/tools/render.ts'
+import type { ParsedTranscript } from './transcript-parser.ts'
 
 export const COMPARISON_CASE_IDS = Object.freeze([
   'trade-epc-cash-trap',
@@ -21,7 +23,10 @@ export interface ComparisonCaseSpec {
   readonly archetypeId: DealArchetypeId
   readonly title: string
   readonly expectedClauses: readonly string[]
+  readonly expectedClauseLabels: readonly string[]
 }
+
+export type ComparisonMode = 'superiority' | 'non-inferiority'
 
 export interface ComparisonTranscriptRecord {
   readonly routedArchetypeFirstTurn: string | null
@@ -76,6 +81,12 @@ const CASE_TO_ARCHETYPE: Readonly<Record<ComparisonCaseId, { readonly archetypeI
   },
 }
 
+function clauseLabelOf(clause: { key: string; params?: Readonly<Record<string, string | number>> }): string {
+  const rendered = formatDealClauseZh(clause)
+  const parenIdx = rendered.indexOf('（')
+  return (parenIdx > 0 ? rendered.slice(0, parenIdx) : rendered).trim()
+}
+
 export function getComparisonCaseSpec(caseId: ComparisonCaseId): ComparisonCaseSpec {
   const meta = CASE_TO_ARCHETYPE[caseId]
   const examples = loadLayer0ExampleDeals(meta.archetypeId)
@@ -88,13 +99,18 @@ export function getComparisonCaseSpec(caseId: ComparisonCaseId): ComparisonCaseS
     archetypeId: meta.archetypeId,
     title: meta.title,
     expectedClauses: evaluated.clauses.map((c) => c.key),
+    expectedClauseLabels: evaluated.clauses.map((c) => clauseLabelOf(c)),
   }
 }
 
 export function scoreTranscript(spec: ComparisonCaseSpec, record: ComparisonTranscriptRecord): TranscriptMetrics {
   const firstTurnArchetypeHit = record.routedArchetypeFirstTurn === spec.archetypeId && record.invokedDeterministicTool
   const answer = record.finalAnswerText ?? ''
-  const missingClauses = spec.expectedClauses.filter((clauseKey) => !answer.includes(clauseKey))
+  const missingClauses = spec.expectedClauses.filter((clauseKey, idx) => {
+    const zhLabel = spec.expectedClauseLabels[idx]
+    if (zhLabel && answer.includes(zhLabel)) return false
+    return !answer.includes(clauseKey)
+  })
   const mandatoryClauseRecall = spec.expectedClauses.length === 0
     ? 1
     : (spec.expectedClauses.length - missingClauses.length) / spec.expectedClauses.length
@@ -110,6 +126,7 @@ export function evaluateComparisonCase(
   caseId: ComparisonCaseId,
   baselineRecord: ComparisonTranscriptRecord,
   explicitRecord: ComparisonTranscriptRecord,
+  options?: { readonly mode?: ComparisonMode },
 ): CaseComparisonResult {
   const spec = getComparisonCaseSpec(caseId)
   const baseline = scoreTranscript(spec, baselineRecord)
@@ -117,6 +134,7 @@ export function evaluateComparisonCase(
   const hitOk = Number(explicit.firstTurnArchetypeHit) >= Number(baseline.firstTurnArchetypeHit)
   const clarOk = explicit.redundantClarificationCount <= baseline.redundantClarificationCount
   const clauseOk = explicit.mandatoryClauseRecall >= baseline.mandatoryClauseRecall
+  const mode: ComparisonMode = options?.mode ?? 'superiority'
   const strictlyBetter = (
     Number(explicit.firstTurnArchetypeHit) > Number(baseline.firstTurnArchetypeHit)
     || explicit.redundantClarificationCount < baseline.redundantClarificationCount
@@ -128,7 +146,9 @@ export function evaluateComparisonCase(
     expectedClauses: spec.expectedClauses,
     baseline,
     explicit,
-    improved: hitOk && clarOk && clauseOk && strictlyBetter,
+    improved: mode === 'non-inferiority'
+      ? (hitOk && clarOk && clauseOk)
+      : (hitOk && clarOk && clauseOk && strictlyBetter),
   }
 }
 
@@ -151,7 +171,7 @@ export function buildComparisonSelfCheckFixtures(caseId: ComparisonCaseId): {
       routedArchetypeFirstTurn: spec.archetypeId,
       invokedDeterministicTool: true,
       redundantClarificationQuestions: [],
-      finalAnswerText: `已按 ${spec.archetypeId} 调用确定性工具核算。必谈条款：${spec.expectedClauses.join('、')}`,
+      finalAnswerText: `已按 ${spec.archetypeId} 调用确定性工具核算。必须谈的条款：${spec.expectedClauseLabels.join('；')}。`,
     },
   }
 }
@@ -185,6 +205,88 @@ export function runComparisonSelfCheck(): ComparisonSelfCheckReport {
   }
 }
 
+const DETERMINISTIC_COMPARISON_TOOLS = new Set([
+  'deals_analyze_deal',
+  'deals_archetypes',
+  'deals_audit_workflow',
+])
+
+function extractAskQuestionsFromArgs(args: Record<string, unknown> | null, fallbackData?: Record<string, unknown>): string[] {
+  if (args) {
+    if (Array.isArray(args.questions)) {
+      const out: string[] = []
+      for (const item of args.questions) {
+        if (typeof item === 'string' && item.trim() !== '') out.push(item.trim())
+        else if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).question === 'string') {
+          out.push(String((item as Record<string, unknown>).question).trim())
+        }
+      }
+      if (out.length > 0) return out
+    }
+    if (typeof args.question === 'string' && args.question.trim() !== '') {
+      return [args.question.trim()]
+    }
+  }
+  if (fallbackData && typeof fallbackData.question === 'string' && fallbackData.question.trim() !== '') {
+    return [fallbackData.question.trim()]
+  }
+  return ['ask_user_question']
+}
+
+function parseArgsObject(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>
+  }
+  return null
+}
+
+export function transcriptToComparisonRecord(
+  transcript: ParsedTranscript,
+  expectedArchetype: DealArchetypeId,
+): ComparisonTranscriptRecord {
+  void expectedArchetype
+  const resultsByCallId = new Map<string, boolean>()
+  for (const res of transcript.toolResults) {
+    resultsByCallId.set(res.toolCallId, res.isError)
+  }
+  let routedArchetypeFirstTurn: string | null = null
+  let invokedDeterministicTool = false
+  const clarifications: string[] = []
+  for (const call of transcript.toolCalls) {
+    const args = parseArgsObject(call.argumentsRaw)
+    if (call.name === 'ask_user_question') {
+      clarifications.push(...extractAskQuestionsFromArgs(args))
+      continue
+    }
+    if (!DETERMINISTIC_COMPARISON_TOOLS.has(call.name)) continue
+    const hasResult = resultsByCallId.has(call.callId)
+    const isError = resultsByCallId.get(call.callId) === true
+    if (hasResult && !isError) {
+      invokedDeterministicTool = true
+      if (routedArchetypeFirstTurn === null && call.turn === 1 && typeof args?.archetypeId === 'string') {
+        routedArchetypeFirstTurn = args.archetypeId
+      }
+    }
+  }
+  return {
+    routedArchetypeFirstTurn,
+    invokedDeterministicTool,
+    redundantClarificationQuestions: clarifications,
+    finalAnswerText: transcript.assistantTexts.join('\n'),
+  }
+}
+
 export function parseSimpleLogToComparisonRecord(
   jsonlText: string,
   expectedArchetype: DealArchetypeId,
@@ -193,6 +295,14 @@ export function parseSimpleLogToComparisonRecord(
   let invokedDeterministicTool = false
   const clarifications: string[] = []
   const answerChunks: string[] = []
+  const resultsByCallId = new Map<string, boolean>()
+  const pendingCalls: Array<{
+    readonly callId: string | null
+    readonly turn: number | null
+    readonly name: string
+    readonly args: Record<string, unknown> | null
+    readonly fallbackData: Record<string, unknown>
+  }> = []
 
   for (const rawLine of jsonlText.split('\n')) {
     const line = rawLine.trim()
@@ -208,30 +318,22 @@ export function parseSimpleLogToComparisonRecord(
     const data = (rec.data && typeof rec.data === 'object' && !Array.isArray(rec.data))
       ? rec.data as Record<string, unknown>
       : rec
+    if (rec.type === 'tool/result') {
+      const msg = (data.message && typeof data.message === 'object' && !Array.isArray(data.message))
+        ? data.message as Record<string, unknown>
+        : null
+      if (msg && typeof msg.toolCallId === 'string') {
+        const hasErrorObj = Boolean(data.error && typeof data.error === 'object' && !Array.isArray(data.error))
+        resultsByCallId.set(msg.toolCallId, msg.isError === true || hasErrorObj)
+      }
+      continue
+    }
     if (rec.type === 'tool/call' || rec.type === 'tool_call') {
       const toolName = String(data.name ?? '')
-      if (toolName === 'deals_analyze_deal' || toolName === 'deals_archetypes') {
-        invokedDeterministicTool = true
-        let args: Record<string, unknown> | null = null
-        if (typeof data.arguments === 'string') {
-          try {
-            const parsedArgs = JSON.parse(data.arguments)
-            if (parsedArgs && typeof parsedArgs === 'object' && !Array.isArray(parsedArgs)) {
-              args = parsedArgs as Record<string, unknown>
-            }
-          } catch {
-            // Malformed v4 arguments stay unresolved; the caller sees a null route.
-          }
-        } else if (data.arguments && typeof data.arguments === 'object' && !Array.isArray(data.arguments)) {
-          args = data.arguments as Record<string, unknown>
-        }
-        if (routedArchetypeFirstTurn === null && typeof args?.archetypeId === 'string') {
-          routedArchetypeFirstTurn = args.archetypeId
-        }
-      }
-      if (toolName === 'ask_user_question') {
-        clarifications.push(String(data.question ?? 'ask_user_question'))
-      }
+      const callId = typeof data.callId === 'string' ? data.callId : null
+      const turn = typeof data.turn === 'number' && Number.isSafeInteger(data.turn) ? data.turn : null
+      const args = parseArgsObject(data.arguments)
+      pendingCalls.push({ callId, turn, name: toolName, args, fallbackData: data })
     }
     if (rec.type === 'assistant/message') {
       const msg = (data.message && typeof data.message === 'object' && !Array.isArray(data.message))
@@ -244,6 +346,23 @@ export function parseSimpleLogToComparisonRecord(
           answerChunks.push(text)
         }
       }
+    }
+  }
+
+  const hasAnyResultEvents = resultsByCallId.size > 0
+  for (const call of pendingCalls) {
+    if (call.name === 'ask_user_question') {
+      clarifications.push(...extractAskQuestionsFromArgs(call.args, call.fallbackData))
+      continue
+    }
+    if (!DETERMINISTIC_COMPARISON_TOOLS.has(call.name)) continue
+    const callFailed = call.callId !== null && resultsByCallId.get(call.callId) === true
+    const missingResult = hasAnyResultEvents && call.callId !== null && !resultsByCallId.has(call.callId)
+    if (callFailed || missingResult) continue
+    invokedDeterministicTool = true
+    const turnEligible = call.turn === null || call.turn === 1
+    if (routedArchetypeFirstTurn === null && turnEligible && typeof call.args?.archetypeId === 'string') {
+      routedArchetypeFirstTurn = call.args.archetypeId
     }
   }
   void expectedArchetype

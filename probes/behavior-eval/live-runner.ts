@@ -11,18 +11,18 @@
  * and requires explicit `--inherit-default-model` for live online calls.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, extname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { computeBehaviorEvalTriggerDigest } from '../../checks/rules/behavior-eval-evidence.ts'
-import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
 import { prepareInheritedModelOverlay } from '../../tools/harness/default-model-inherit.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { assertEvidenceSurvivedCleanup, captureScratchDirs, stopProcessTree } from '../shared/runtime-fixture.ts'
 import { waitFor } from '../shared/wait-for.ts'
 import {
   aggregateBaselineReport,
+  deriveAsOfFromTranscript,
   findPersistedSessionLog,
   gradeToTrialRecord,
   parseLiveRunnerArgs,
@@ -31,17 +31,18 @@ import {
 } from './live-runner-core.ts'
 import {
   assertNoExamWords,
+  DEFAULT_QUARTER,
   gradeScenarioTranscript,
   materializeOrganicWorkspace,
   type ScenarioId,
 } from './organic-scenarios.ts'
+import { verifyWorkspaceNoExamWords } from './workspace-hygiene.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const HARNESS_TOOL = join(REPO_ROOT, 'tools', 'harness', 'harness.ts')
 const HARNESS_OVERLAY = join(REPO_ROOT, 'tools', 'harness', 'harness.patch.yml')
 const PROBE_PLUGIN = join(REPO_ROOT, 'probes', 'bundles', 'session-replay-probe')
 const PROFILE = 'business-butler-session-check'
-const BINARY_EXTS = new Set(['.xls', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.zip', '.zstd'])
 
 interface PlannedRun {
   readonly runKey: string
@@ -63,43 +64,6 @@ interface ProbeSessionItemEvent {
   readonly pendingInput: readonly string[]
   readonly durationMs: number
   readonly error: string | null
-}
-
-function collectFilesStrict(root: string): string[] {
-  const out: string[] = []
-  const stack = [root]
-  while (stack.length > 0) {
-    const dir = stack.pop()!
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name)
-      if (entry.isSymbolicLink()) {
-        throw new Error(`symlink forbidden inside organic workspace: ${relative(root, full)}`)
-      }
-      if (entry.isDirectory()) stack.push(full)
-      else if (entry.isFile()) out.push(full)
-      else throw new Error(`unsupported non-regular entry in organic workspace: ${relative(root, full)}`)
-    }
-  }
-  return out
-}
-
-function verifyWorkspaceNoExamWords(workspaceDir: string, prompt: string, labelPrefix: string): void {
-  assertNoExamWords(prompt, `prompt:${labelPrefix}`)
-  assertNoExamWords(workspaceDir, `workspaceDir:${labelPrefix}`)
-  for (const file of collectFilesStrict(workspaceDir)) {
-    const rel = relative(workspaceDir, file)
-    assertNoExamWords(rel, `path:${labelPrefix}:${rel}`)
-    const ext = extname(file).toLowerCase()
-    if (ext === '.xlsx') {
-      const parsedXlsx = readXlsxTable(readFileSync(file))
-      assertNoExamWords(parsedXlsx.headers.join('\n'), `xlsx-headers:${labelPrefix}:${rel}`)
-      for (const rec of parsedXlsx.records) {
-        assertNoExamWords(rec.values.join('\t'), `xlsx-row:${labelPrefix}:${rel}:${rec.rowNumber}`)
-      }
-    } else if (!BINARY_EXTS.has(ext)) {
-      assertNoExamWords(readFileSync(file, 'utf8'), `content:${labelPrefix}:${rel}`)
-    }
-  }
 }
 
 function localTodayIso(): string {
@@ -405,10 +369,30 @@ async function main(): Promise<number> {
         continue
       }
       try {
+        if (item.agentPreset !== 'deals') {
+          records.push({
+            runKey: run.runKey,
+            scenarioId: run.scenarioId,
+            trial: run.trial,
+            sessionId: item.sessionId,
+            stopReason: item.stopReason,
+            pendingInput: item.pendingInput,
+            durationMs: item.durationMs,
+            ok: false,
+            observedTools: [],
+            reasons: [`session item agentPreset "${String(item.agentPreset ?? '(missing)')}" diverged from expected "deals"`],
+            logPath: null,
+            error: null,
+          })
+          continue
+        }
         const located = findPersistedSessionLog(home, item.sessionId)
+        const sessionAsOf = deriveAsOfFromTranscript(located.transcript, todayIso)
         const grade = await gradeScenarioTranscript(run.scenarioId, located.transcript, run.dataDir, {
-          asOf: todayIso,
+          asOf: sessionAsOf,
+          ...(run.scenarioId === 'S1' ? { quarter: DEFAULT_QUARTER } : {}),
           expectedWorkspaceDir: run.workspaceDir,
+          expectedAgentPreset: 'deals',
         })
         records.push(gradeToTrialRecord({
           runKey: run.runKey,
