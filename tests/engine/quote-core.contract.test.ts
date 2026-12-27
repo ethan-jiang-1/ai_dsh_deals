@@ -262,3 +262,50 @@ test('sandbox history stress guard fires when person-days drop below threshold v
   const noStress = evaluateQuoteSandbox(BASE, { personDaysHundredths: 160_000 }, RULES, baseline)
   assert.equal(noStress.historyStress, null)
 })
+
+test('sandbox history stress refuses a baseline whose sampleSize is below minHistoricalSamples', () => {
+  const baseline = {
+    projectType: '工程',
+    sampleSize: 1,
+    personDaysHundredths: 160_000,
+    dayRateCents: 200_000,
+    durationDays: 230,
+    thresholdBps: 1500,
+  }
+  const below = evaluateQuoteSandbox(BASE, { quoteAmountCents: 940_000_000, warrantyYears: 2, fundingDays: 120 }, RULES, baseline)
+  assert.equal(below.historyStress, null, 'sampleSize=1 < minHistoricalSamples=2 must not fire history stress')
+
+  const atMin = evaluateQuoteSandbox(
+    BASE,
+    { quoteAmountCents: 940_000_000, warrantyYears: 2, fundingDays: 120 },
+    RULES,
+    { ...baseline, sampleSize: 2 },
+  )
+  assert.equal(atMin.historyStress?.triggered, true, 'sampleSize=2 meets the default minimum and may fire')
+})
+
+test('sandbox history stress uses company historyDeviationThresholdBps rather than payload thresholdBps', () => {
+  const baseline = {
+    projectType: '工程',
+    sampleSize: 3,
+    personDaysHundredths: 160_000,
+    dayRateCents: 200_000,
+    durationDays: 230,
+    thresholdBps: 9000,
+  }
+  const rules = {
+    ...RULES,
+    minHistoricalSamples: 2,
+    historyDeviationThresholdBps: 1500,
+  }
+  const evalSim = evaluateQuoteSandbox(BASE, { quoteAmountCents: 940_000_000, warrantyYears: 2, fundingDays: 120 }, rules, baseline)
+  assert.equal(evalSim.historyStress?.triggered, true, 'payload 9000bps must not override company 1500bps')
+
+  const raisedMin = evaluateQuoteSandbox(
+    BASE,
+    { quoteAmountCents: 940_000_000, warrantyYears: 2, fundingDays: 120 },
+    { ...rules, minHistoricalSamples: 3 },
+    { ...baseline, sampleSize: 2 },
+  )
+  assert.equal(raisedMin.historyStress, null, 'company minHistoricalSamples=3 must reject sampleSize=2')
+})

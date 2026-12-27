@@ -48,6 +48,7 @@ test('BUG-024: a symlinked default harness home is refused before setup can touc
   const log = join(root, 'calls.txt')
   try {
     mkdirSync(join(root, 'tools', 'harness'), { recursive: true })
+    mkdirSync(join(root, 'tools', 'test'), { recursive: true })
     mkdirSync(join(root, 'tools', 'build'), { recursive: true })
     mkdirSync(join(root, 'packages', 'dsh-deals-butler'), { recursive: true })
     mkdirSync(join(root, 'runtime'), { recursive: true })
@@ -56,6 +57,7 @@ test('BUG-024: a symlinked default harness home is refused before setup can touc
     cpSync(HARNESS, join(root, 'tools', 'harness', 'harness.ts'))
     cpSync(fileURLToPath(new URL('../../tools/harness/pnpm-store.ts', import.meta.url)), join(root, 'tools', 'harness', 'pnpm-store.ts'))
     cpSync(fileURLToPath(new URL('../../tools/harness/inherit-policy.ts', import.meta.url)), join(root, 'tools', 'harness', 'inherit-policy.ts'))
+    cpSync(fileURLToPath(new URL('../../tools/test/compile-cache.ts', import.meta.url)), join(root, 'tools', 'test', 'compile-cache.ts'))
     cpSync(PLUGIN_PACKAGE, join(root, 'packages', 'dsh-deals-butler', 'package.json'))
     writeFileSync(join(externalHome, 'profiles', 'business-butler', 'package.json'), '{"name":"external-profile"}\n')
     symlinkSync(externalHome, join(root, 'runtime', 'harness-home'), 'dir')

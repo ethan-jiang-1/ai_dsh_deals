@@ -485,7 +485,7 @@ test('DeskEvidenceLoadState transitions idle -> loading -> ready / error cleanly
 
     // loading -> ready
     for (const d of pending.splice(0)) {
-      d.resolve(new Response(JSON.stringify({ ok: true, kind: 'document', text: 'verified-body' }), {
+      d.resolve(new Response(JSON.stringify({ ok: true, evidenceId: 'ev_0123456789abcdef0123', kind: 'document', text: 'verified-body' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }))

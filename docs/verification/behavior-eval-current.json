@@ -2,8 +2,8 @@
   "schema": 1,
   "status": "unverified",
   "verifiedAt": "2026-12-27",
-  "expires": "2027-01-09",
+  "expires": "2027-01-10",
   "owner": "@deals-owner",
-  "triggerDigest": "809d3b0ab77f6ed1f850186548add68887d21ee748bc6e991bd0ba57d99c1075",
-  "unverifiedReason": "No live dual-vendor LLM credentials configured in isolated local harness; offline 12-scenario transcript probe and swapped blind-AB self-check verified."
+  "triggerDigest": "3fdedf1e8a0bddd132ac705fd137b72cceebd13f8e9cfe5d2de491b1a92619ce",
+  "unverifiedReason": "同步 engines.node 至 ^24.22.3 || >=26.13.1 与 NODE_COMPILE_CACHE 接入，未改动模型可见提示/工具语义；12 场景真实模型行为评测尚未复跑。"
 }

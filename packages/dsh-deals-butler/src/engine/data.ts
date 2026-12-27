@@ -34,6 +34,22 @@ export interface HybridIntakeConfig {
   readonly skipped?: { readonly file: string; readonly kind: 'config'; readonly reason: string }
 }
 
+/** Decide once from headers whether a configured mapping is actually used. */
+export function effectiveOpportunityMapping(headers: readonly string[], mapping: DataSourceMappingSpec | null): DataSourceMappingSpec | null {
+  if (mapping === null || requiredHeaders('opportunities').every((header) => headers.includes(header))) return null
+  const core: Array<keyof DataSourceMappingSpec['fields']> = ['id', 'name', 'customer', 'amount', 'stage']
+  return core.every((key) => {
+    const column = mapping.fields[key]?.sourceColumn
+    return typeof column === 'string' && headers.includes(column)
+  }) ? mapping : null
+}
+
+export function mappedSourceColumns(mapping: DataSourceMappingSpec | null): string[] {
+  return mapping === null ? [] : Object.values(mapping.fields)
+    .map((field) => field?.sourceColumn)
+    .filter((column): column is string => typeof column === 'string' && column !== '')
+}
+
 /** Safely load optional `<rootDir>/数据源映射.json` inside dataDir containment (fail-closed on symlinks/bad JSON). */
 export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridIntakeConfig> {
   const mappingFileName = '数据源映射.json'
@@ -234,11 +250,11 @@ export async function loadTable(rootDir: string, name: string): Promise<LoadedTa
   }
 
   const hybridForOpp = name === 'opportunities' ? await loadHybridIntakeConfig(rootDir) : null
-  const extraMappedCols = hybridForOpp?.mapping
-    ? Object.values(hybridForOpp.mapping.fields)
-      .map((f) => f?.sourceColumn)
-      .filter((col): col is string => typeof col === 'string' && col !== '')
-    : []
+  const selection: { mapping: DataSourceMappingSpec | null } = { mapping: null }
+  const chooseMapping = (headers: readonly string[]) => {
+    selection.mapping = name === 'opportunities' ? effectiveOpportunityMapping(headers, hybridForOpp?.mapping ?? null) : null
+    return [...new Set([...(Object.values(spec.fields) as string[]), ...mappedSourceColumns(selection.mapping)])]
+  }
 
   let parsed: {
     sheet?: string
@@ -251,7 +267,7 @@ export async function loadTable(rootDir: string, name: string): Promise<LoadedTa
     try {
       const xlsx = readXlsxTable(buffer, {
         sheetName,
-        columns: [...new Set([...Object.values(spec.fields), ...extraMappedCols])],
+        selectColumns: chooseMapping,
       })
       parsed = {
         sheet: xlsx.sheet,
@@ -278,27 +294,19 @@ export async function loadTable(rootDir: string, name: string): Promise<LoadedTa
   }
 
   if (parsed.headers.length === 0) return emptyTable(name, chosen.file, 'error', '文件为空或没有表头', extra)
+  const relevantHeaders = new Set<string>(chosen.format === 'xlsx'
+    ? [...(Object.values(spec.fields) as string[]), ...mappedSourceColumns(selection.mapping)]
+    : chooseMapping(parsed.headers))
+  const activeMapping = selection.mapping
   // Extra columns are ignored (xlsx filters to contract/mapped columns before
   // its duplicate check). Mirror that here: duplicate EXTRA headers must not
   // reject the table, while duplicate contract or mapped source columns still do.
-  const relevantHeaders = new Set<string>([...(Object.values(spec.fields) as string[]), ...extraMappedCols])
   const duplicateHeaders = parsed.headers.filter((header, index, all) => all.indexOf(header) !== index && relevantHeaders.has(header))
   if (duplicateHeaders.length > 0) {
     return emptyTable(name, chosen.file, 'error', `表头重复：${[...new Set(duplicateHeaders)].join('、')}`, extra)
   }
 
   const missing = requiredHeaders(name).filter((header) => !parsed.headers.includes(header))
-  let activeMapping: DataSourceMappingSpec | null = null
-  if (name === 'opportunities' && missing.length > 0 && hybridForOpp?.mapping !== null && hybridForOpp !== null) {
-    const coreKeys: Array<keyof DataSourceMappingSpec['fields']> = ['id', 'name', 'customer', 'amount', 'stage']
-    const allCorePresent = coreKeys.every((k) => {
-      const col = hybridForOpp.mapping!.fields[k]?.sourceColumn
-      return typeof col === 'string' && parsed.headers.includes(col)
-    })
-    if (allCorePresent) {
-      activeMapping = hybridForOpp.mapping
-    }
-  }
   if (missing.length > 0 && activeMapping === null) {
     return emptyTable(name, chosen.file, 'error', `缺少必需列：${missing.join('、')}`, extra)
   }

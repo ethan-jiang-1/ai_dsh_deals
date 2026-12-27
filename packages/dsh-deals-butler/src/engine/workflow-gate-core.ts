@@ -11,6 +11,7 @@ import {
   DEAL_ARCHETYPE_IDS,
   evaluateDealEconomics,
   evaluatePredicate,
+  isDealAnalyzeInput,
   type ClausePredicate,
   type DealAnalyzeInput,
   type DealArchetypeId,
@@ -823,6 +824,26 @@ export function validateMultiRoleWorkflowSpec(
   if (typeof raw.executor !== 'string' || !VALID_EXECUTORS.has(raw.executor)) {
     issues.push({ jsonPath: 'executor', message: `invalid executor "${String(raw.executor)}"`, allowed: [...VALID_EXECUTORS].join(', '), fixHint: 'Use "dsh-workflow" for multi-role DAG workflows.' })
   }
+  if (!Array.isArray(raw.applicableArchetypes) || raw.applicableArchetypes.length === 0) {
+    issues.push({
+      jsonPath: 'applicableArchetypes',
+      message: 'applicableArchetypes must be a non-empty array of archetype ids',
+      allowed: DEAL_ARCHETYPE_IDS.join(', '),
+      fixHint: 'Declare at least one closed-set archetype id such as "trade-epc".',
+    })
+  } else {
+    raw.applicableArchetypes.forEach((rawId, idx) => {
+      const canonical = typeof rawId === 'string' ? (resolveArchetypeIdAlias(rawId) ?? rawId.trim()) : ''
+      if (canonical === '' || !DEAL_ARCHETYPE_ID_SET.has(canonical)) {
+        issues.push({
+          jsonPath: `applicableArchetypes[${idx}]`,
+          message: `invalid applicableArchetypes id "${String(rawId)}"`,
+          allowed: DEAL_ARCHETYPE_IDS.join(', '),
+          fixHint: 'Use a closed-set archetype id or a documented alias.',
+        })
+      }
+    })
+  }
   if (!isPlainRecord(raw.limits)) {
     issues.push({ jsonPath: 'limits', message: 'limits object is required', fixHint: 'Add limits: { maxTotalAgents, maxConcurrentAgents, maxRetriesPerStep }.' })
   } else {
@@ -1043,6 +1064,229 @@ const ANALYZE_ARCHETYPE_PAYLOAD_KEY: Readonly<Record<string, string>> = {
   'general-fallback': 'generalFallback',
 }
 
+const OPTIONAL_THRESHOLD_DEFAULTS: Readonly<Record<string, number>> = {
+  floorMarginBps: 0,
+  targetMarginBps: 0,
+  maxStandardWarrantyYears: 0,
+  minAdvanceRatioBps: 0,
+  fundingDaysAlert: 0,
+  floorNetMarginBps: 0,
+  targetNetMarginBps: 0,
+  peakCashCapCents: 0,
+  logisticsVatRateBps: 0,
+  retentionExtraDays: 0,
+  maxPaybackMonthsTenths: 120,
+  targetPaybackMonthsTenths: 120,
+}
+
+const FIXED_DELIVERY_THRESHOLD_KEYS = ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert'] as const
+const TRADE_EPC_THRESHOLD_KEYS = ['floorNetMarginBps', 'targetNetMarginBps', 'peakCashCapCents', 'logisticsVatRateBps', 'retentionExtraDays'] as const
+const SAAS_THRESHOLD_KEYS = ['maxPaybackMonthsTenths', 'targetPaybackMonthsTenths', 'floorMarginBps', 'targetMarginBps'] as const
+const MARGIN_THRESHOLD_KEYS = ['floorMarginBps', 'targetMarginBps'] as const
+
+/** Layer 0 company-threshold defaults. Sample deals carry these values; they are not caller overrides. */
+const LAYER0_THRESHOLD_DEFAULTS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  'fixed-delivery': {
+    floorMarginBps: 1200,
+    targetMarginBps: 1800,
+    maxStandardWarrantyYears: 2,
+    minAdvanceRatioBps: 3000,
+    fundingDaysAlert: 120,
+  },
+  'trade-epc': {
+    floorNetMarginBps: 600,
+    targetNetMarginBps: 1200,
+    peakCashCapCents: 500_000_000,
+    logisticsVatRateBps: 600,
+    retentionExtraDays: 60,
+  },
+  'recurring-saas': {
+    maxPaybackMonthsTenths: 120,
+    targetPaybackMonthsTenths: 80,
+    floorMarginBps: 2500,
+    targetMarginBps: 4500,
+  },
+  'time-material': {
+    floorMarginBps: 2000,
+    targetMarginBps: 3000,
+  },
+  'milestone-mfg': {
+    floorMarginBps: 1500,
+    targetMarginBps: 2400,
+  },
+  composite: {
+    floorMarginBps: 1200,
+    targetMarginBps: 1800,
+  },
+  'general-fallback': {
+    floorMarginBps: 1500,
+    targetMarginBps: 2500,
+  },
+}
+
+function clonePlainValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => clonePlainValue(item))
+  if (!isPlainRecord(value)) return value
+  const out: Record<string, unknown> = Object.create(null)
+  for (const [key, child] of Object.entries(value)) out[key] = clonePlainValue(child)
+  return out
+}
+
+/**
+ * Collect caller overrides: a present key counts only when its value differs from
+ * the Layer 0 default. Hydrated sample defaults must not bypass Layer 1.
+ */
+function collectOverrideKeysFromObject(
+  obj: unknown,
+  fields: readonly string[],
+  layer0: Readonly<Record<string, number>> | undefined,
+): Set<string> {
+  const keys = new Set<string>()
+  if (!isPlainRecord(obj)) return keys
+  for (const field of fields) {
+    if (!Object.hasOwn(obj, field) || obj[field] === undefined) continue
+    if (layer0 !== undefined && Object.hasOwn(layer0, field) && obj[field] === layer0[field]) continue
+    keys.add(field)
+  }
+  return keys
+}
+
+function fillMissingThresholds(target: Record<string, unknown>, keys: readonly string[]): void {
+  for (const key of keys) {
+    if (target[key] === undefined || target[key] === null) {
+      target[key] = OPTIONAL_THRESHOLD_DEFAULTS[key] ?? 0
+    }
+  }
+}
+
+function fillPayloadThresholds(archetypeId: string, payload: unknown): void {
+  if (!isPlainRecord(payload)) return
+  if (archetypeId === 'fixed-delivery') {
+    if (isPlainRecord(payload.rules)) fillMissingThresholds(payload.rules, FIXED_DELIVERY_THRESHOLD_KEYS)
+    return
+  }
+  if (archetypeId === 'trade-epc') {
+    fillMissingThresholds(payload, TRADE_EPC_THRESHOLD_KEYS)
+    return
+  }
+  if (archetypeId === 'recurring-saas') {
+    fillMissingThresholds(payload, SAAS_THRESHOLD_KEYS)
+    return
+  }
+  if (archetypeId === 'time-material' || archetypeId === 'milestone-mfg' || archetypeId === 'general-fallback') {
+    fillMissingThresholds(payload, MARGIN_THRESHOLD_KEYS)
+  }
+}
+
+/**
+ * Collect caller threshold overrides from a deal payload.
+ * Present Layer 0 defaults are treated as undeclared so Layer 1 overlays still apply;
+ * values that differ from Layer 0 win key-by-key, matching deals_analyze_deal explicit overrides.
+ */
+export function collectExplicitThresholdKeysFromDeal(dealInput: unknown): Set<string> {
+  const keys = new Set<string>()
+  if (!isPlainRecord(dealInput)) return keys
+  const merge = (next: ReadonlySet<string>) => { for (const key of next) keys.add(key) }
+  const fd = isPlainRecord(dealInput.fixedDelivery) ? dealInput.fixedDelivery : undefined
+  merge(collectOverrideKeysFromObject(fd?.rules, FIXED_DELIVERY_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['fixed-delivery']))
+  merge(collectOverrideKeysFromObject(dealInput.tradeEpc, TRADE_EPC_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['trade-epc']))
+  merge(collectOverrideKeysFromObject(dealInput.recurringSaas, SAAS_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['recurring-saas']))
+  merge(collectOverrideKeysFromObject(dealInput.timeMaterial, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['time-material']))
+  merge(collectOverrideKeysFromObject(dealInput.milestoneMfg, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['milestone-mfg']))
+  merge(collectOverrideKeysFromObject(dealInput.composite, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS.composite))
+  merge(collectOverrideKeysFromObject(dealInput.generalFallback, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['general-fallback']))
+  return keys
+}
+
+export function collectExplicitCompositeSubKeysFromDeal(dealInput: unknown): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>()
+  if (!isPlainRecord(dealInput) || !isPlainRecord(dealInput.composite) || !Array.isArray(dealInput.composite.subPackages)) {
+    return out
+  }
+  dealInput.composite.subPackages.forEach((rawSp, idx) => {
+    if (!isPlainRecord(rawSp)) return
+    const keys = new Set<string>()
+    const merge = (next: ReadonlySet<string>) => { for (const key of next) keys.add(key) }
+    const fd = isPlainRecord(rawSp.fixedDelivery) ? rawSp.fixedDelivery : undefined
+    merge(collectOverrideKeysFromObject(fd?.rules, FIXED_DELIVERY_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['fixed-delivery']))
+    merge(collectOverrideKeysFromObject(rawSp.tradeEpc, TRADE_EPC_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['trade-epc']))
+    merge(collectOverrideKeysFromObject(rawSp.recurringSaas, SAAS_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['recurring-saas']))
+    merge(collectOverrideKeysFromObject(rawSp.timeMaterial, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['time-material']))
+    merge(collectOverrideKeysFromObject(rawSp.milestoneMfg, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['milestone-mfg']))
+    merge(collectOverrideKeysFromObject(rawSp.generalFallback, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['general-fallback']))
+    if (keys.size > 0) out.set(idx, keys)
+  })
+  return out
+}
+
+/**
+ * Runtime applicableArchetypes check. Missing or blank deal archetypeId is a
+ * mismatch: a restricted workflow must not run until the deal names a type.
+ */
+export function workflowDealArchetypeMismatch(
+  workflow: Pick<MultiRoleWorkflowSpec, 'id' | 'applicableArchetypes'>,
+  dealInput: unknown,
+): string | undefined {
+  const allowed = Array.isArray(workflow.applicableArchetypes) ? workflow.applicableArchetypes : []
+  const canonicalAllowed = allowed
+    .map((id) => (typeof id === 'string' ? (resolveArchetypeIdAlias(id) ?? id.trim()) : ''))
+    .filter((id) => id !== '')
+  if (canonicalAllowed.length === 0) {
+    return `工作流 ${workflow.id} 未声明适用单型`
+  }
+  if (!isPlainRecord(dealInput) || typeof dealInput.archetypeId !== 'string' || dealInput.archetypeId.trim() === '') {
+    return `工作流 ${workflow.id} 仅适用于 ${canonicalAllowed.join('、')}，当前单据缺少 archetypeId`
+  }
+  const dealArch = resolveArchetypeIdAlias(dealInput.archetypeId) ?? dealInput.archetypeId.trim()
+  if (!canonicalAllowed.includes(dealArch)) {
+    return `工作流 ${workflow.id} 仅适用于 ${canonicalAllowed.join('、')}，当前单据是 ${dealArch}`
+  }
+  return undefined
+}
+
+function hydrateDealInputForKernelProbe(dealInput: unknown): unknown {
+  if (!isPlainRecord(dealInput)) return dealInput
+  const probe = clonePlainValue(dealInput) as Record<string, unknown>
+  if (typeof probe.archetypeId === 'string') {
+    probe.archetypeId = resolveArchetypeIdAlias(probe.archetypeId) ?? probe.archetypeId
+  }
+  if (typeof probe.title !== 'string' || probe.title.trim() === '') {
+    probe.title = typeof probe.dealId === 'string' && probe.dealId.trim() !== '' ? probe.dealId : '未命名单据'
+  }
+  if (typeof probe.customer !== 'string') probe.customer = ''
+  if (typeof probe.asOf !== 'string' || probe.asOf.trim() === '') probe.asOf = '1970-01-01'
+  if (!Array.isArray(probe.unknowns)) probe.unknowns = []
+  if (!Array.isArray(probe.evidence)) probe.evidence = []
+  const archetypeId = typeof probe.archetypeId === 'string' ? probe.archetypeId : ''
+  if (archetypeId === 'composite' && isPlainRecord(probe.composite)) {
+    fillMissingThresholds(probe.composite, MARGIN_THRESHOLD_KEYS)
+    const subs = Array.isArray(probe.composite.subPackages) ? probe.composite.subPackages : []
+    for (const rawSp of subs) {
+      if (!isPlainRecord(rawSp) || typeof rawSp.archetypeId !== 'string') continue
+      const subId = resolveArchetypeIdAlias(rawSp.archetypeId) ?? rawSp.archetypeId
+      rawSp.archetypeId = subId
+      const payloadKey = ANALYZE_ARCHETYPE_PAYLOAD_KEY[subId]
+      if (payloadKey) fillPayloadThresholds(subId, rawSp[payloadKey])
+    }
+  } else {
+    const payloadKey = ANALYZE_ARCHETYPE_PAYLOAD_KEY[archetypeId]
+    if (payloadKey) fillPayloadThresholds(archetypeId, probe[payloadKey])
+  }
+  return probe
+}
+
+function analyzeKernelSemanticErrors(dealInput: unknown): string[] {
+  const probe = hydrateDealInputForKernelProbe(dealInput)
+  if (!isDealAnalyzeInput(probe)) return ['analyze semantic: 单据未满足核算输入合同']
+  try {
+    evaluateDealEconomics(probe)
+    return []
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    return [`analyze semantic: ${message}`]
+  }
+}
+
 /** Array-cardinality rules declared in the analyze schema descriptions (BUG-378). */
 function analyzeArrayCardinalityErrors(archetypeId: string, payload: unknown, prefix: string): string[] {
   const out: string[] = []
@@ -1092,14 +1336,18 @@ function analyzeRequiredMissingPaths(dealInput: unknown): string[] {
       }
       validateOne(subId, schemaMap[payloadKey], payload, `composite.subPackages[${i}].${payloadKey}`)
     }
-    return [...new Set(out)]
+    const compositeStructural = [...new Set(out)]
+    if (compositeStructural.length > 0) return compositeStructural
+    return analyzeKernelSemanticErrors(dealInput)
   }
   const payloadKey = ANALYZE_ARCHETYPE_PAYLOAD_KEY[archetypeId]
   if (!payloadKey) return [`archetypeId must be one of the supported archetypes (got ${archetypeId})`]
   const payload = dealInput[payloadKey]
   if (!isPlainRecord(payload)) return [`${payloadKey}`]
   validateOne(archetypeId, schemaMap[payloadKey], payload, payloadKey)
-  return [...new Set(out)]
+  const structural = [...new Set(out)]
+  if (structural.length > 0) return structural
+  return analyzeKernelSemanticErrors(dealInput)
 }
 
 function getByPath(root: unknown, path: string): unknown {
@@ -1899,6 +2147,10 @@ export function runHostDeterministicOperator(
     readonly stepStatuses?: Readonly<Record<string, string>>
   },
 ): HostOperatorResult {
+  const explicitThresholdKeys = ctx.explicitThresholdKeys
+    ?? (ctx.dealInput ? collectExplicitThresholdKeysFromDeal(ctx.dealInput) : undefined)
+  const explicitSubKeys = ctx.explicitSubKeys
+    ?? (ctx.dealInput ? collectExplicitCompositeSubKeysFromDeal(ctx.dealInput) : undefined)
   const injectedUnknowns: DealUnknown[] = []
   const notes: string[] = []
   const flippedLocks: string[] = []
@@ -1968,8 +2220,8 @@ export function runHostDeterministicOperator(
       }
     }
     const sweep = runMoqStressSweep(ctx.dealInput.milestoneMfg, ctx.blueprint, ctx.customKernels?.get('milestone-mfg'), {
-      respectInputThresholds: ctx.explicitThresholdKeys !== undefined,
-      ...(ctx.explicitThresholdKeys ? { explicitThresholdKeys: ctx.explicitThresholdKeys } : {}),
+      respectInputThresholds: explicitThresholdKeys !== undefined,
+      ...(explicitThresholdKeys ? { explicitThresholdKeys } : {}),
     })
     const baseScenario = sweep.scenarios.find((s) => s.ratioBps === 10000) ?? sweep.scenarios[0]
     const verdict: DealVerdict = hasBlock
@@ -2252,9 +2504,9 @@ export function runHostDeterministicOperator(
 
   const evaluation = ctx.blueprint
     ? evaluateDealWithBlueprint(reconciled, ctx.blueprint, {}, {
-      respectInputThresholds: ctx.explicitThresholdKeys !== undefined,
-      ...(ctx.explicitThresholdKeys ? { explicitThresholdKeys: ctx.explicitThresholdKeys } : {}),
-      ...(ctx.explicitSubKeys ? { explicitSubKeys: ctx.explicitSubKeys } : {}),
+      respectInputThresholds: explicitThresholdKeys !== undefined,
+      ...(explicitThresholdKeys ? { explicitThresholdKeys } : {}),
+      ...(explicitSubKeys ? { explicitSubKeys } : {}),
       blueprintById: ctx.blueprintById,
       ...(ctx.customKernels ? { customKernels: ctx.customKernels } : {}),
     }).result
@@ -2396,6 +2648,18 @@ export function dryRunMultiRoleWorkflow(
     waves.push(wavePlans)
     if (!approvalRequired && (waveBlocked || waveClarified)) dryRunStopped = true
   })
+
+  const archetypeMismatch = workflowDealArchetypeMismatch(workflow, dealInput)
+  if (archetypeMismatch) {
+    predictedAction = 'clarify'
+    estimatedLlmCalls = 0
+    clarifyQuestions.unshift({
+      id: 'workflow_archetype_mismatch',
+      header: '适用单型',
+      question: archetypeMismatch,
+      fieldPath: 'archetypeId',
+    })
+  }
 
   return {
     workflowId: workflow.id,

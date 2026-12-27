@@ -126,8 +126,14 @@ export function tableEvidence(
     ? Object.keys(spec.fields).find((key) => spec.fields[key] === header)
     : undefined
   const valueOf = (header: string): string | undefined => {
-    if (record.raw[header] !== undefined) return record.raw[header]
     const key = canonicalField(header)
+    // When mapping is applied, calculations read record.fields. Canonical
+    // excerpts must use that same source even if raw still has the pre-mapping
+    // cell under a colliding standard header.
+    if (table.mappingApplied && key !== undefined && record.fields) {
+      return record.fields[key]
+    }
+    if (record.raw[header] !== undefined) return record.raw[header]
     return key !== undefined && record.fields ? record.fields[key] : undefined
   }
   const excerpt = headers

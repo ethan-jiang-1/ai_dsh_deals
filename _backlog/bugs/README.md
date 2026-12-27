@@ -38,7 +38,7 @@
 
 ## 最近归档
 
-当前 0 张活跃 bug 卡；第四轮 67 张（BUG-245–311，2 P0 + 65 P1）及历史已修卡只在 [fixed_bugs 索引](../_archived/fixed_bugs/README.md)。
+活跃缺陷以「活跃列表」为准；第四轮 67 张（BUG-245–311，2 P0 + 65 P1）及历史已修卡只在 [fixed_bugs 索引](../_archived/fixed_bugs/README.md)。
 
 完整归档目录见 [_archived/fixed_bugs/README.md](../_archived/fixed_bugs/README.md) 与 [_archived/suspended_bugs/README.md](../_archived/suspended_bugs/README.md)。
 

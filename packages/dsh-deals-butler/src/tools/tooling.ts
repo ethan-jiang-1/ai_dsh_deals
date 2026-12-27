@@ -45,9 +45,14 @@ import {
   type DealArchetypeBlueprintRecord,
 } from '../engine/declarative-eval.ts'
 import { ANALYZE_PAYLOAD_SCHEMAS } from '../engine/analyze-payload-schemas.ts'
+import {
+  collectExplicitCompositeSubKeysFromDeal,
+  collectExplicitThresholdKeysFromDeal,
+} from '../engine/workflow-gate-core.ts'
 import { registerArchetypeSkillProvider, type SkillHostContextLike } from './archetype-skill-provider.ts'
 import { registerDealCommand, registerDealsActionCardSkillProvider, type CommandSkillHostContextLike } from './deal-command.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
+import { inspectHistoryBaseline } from '../engine/quote-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
 import { createSafeError, redactErrorText } from '../engine/schema-boundary.ts'
@@ -714,51 +719,6 @@ function readTool<TResult>({
 /**
  * Register the 生意管家 tools in the calling (preset) scope.
  */
-function collectKeysFromObject(obj: unknown, fields: readonly string[]): Set<string> {
-  const keys = new Set<string>()
-  const rec = asRawRecord(obj)
-  if (!rec) return keys
-  for (const f of fields) {
-    if (Object.hasOwn(rec, f) && rec[f] !== undefined) keys.add(f)
-  }
-  return keys
-}
-
-function collectExplicitThresholdKeys(args: ToolArgs): Set<string> {
-  const keys = new Set<string>()
-  const merge = (s: ReadonlySet<string>) => { for (const k of s) keys.add(k) }
-  const fd = asRawRecord(args.fixedDelivery)
-  merge(collectKeysFromObject(fd?.rules, ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert']))
-  merge(collectKeysFromObject(args.tradeEpc, ['floorNetMarginBps', 'targetNetMarginBps', 'peakCashCapCents', 'logisticsVatRateBps', 'retentionExtraDays']))
-  merge(collectKeysFromObject(args.recurringSaas, ['maxPaybackMonthsTenths', 'targetPaybackMonthsTenths', 'floorMarginBps', 'targetMarginBps']))
-  merge(collectKeysFromObject(args.timeMaterial, ['floorMarginBps', 'targetMarginBps']))
-  merge(collectKeysFromObject(args.milestoneMfg, ['floorMarginBps', 'targetMarginBps']))
-  merge(collectKeysFromObject(args.composite, ['floorMarginBps', 'targetMarginBps']))
-  merge(collectKeysFromObject(args.generalFallback, ['floorMarginBps', 'targetMarginBps']))
-  return keys
-}
-
-function collectExplicitCompositeSubKeys(args: ToolArgs): Map<number, Set<string>> {
-  const out = new Map<number, Set<string>>()
-  const comp = asRawRecord(args.composite)
-  if (!comp || !Array.isArray(comp.subPackages)) return out
-  comp.subPackages.forEach((rawSp, idx) => {
-    const sp = asRawRecord(rawSp)
-    if (!sp) return
-    const keys = new Set<string>()
-    const merge = (s: ReadonlySet<string>) => { for (const k of s) keys.add(k) }
-    const fd = asRawRecord(sp.fixedDelivery)
-    merge(collectKeysFromObject(fd?.rules, ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert']))
-    merge(collectKeysFromObject(sp.tradeEpc, ['floorNetMarginBps', 'targetNetMarginBps', 'peakCashCapCents', 'logisticsVatRateBps', 'retentionExtraDays']))
-    merge(collectKeysFromObject(sp.recurringSaas, ['maxPaybackMonthsTenths', 'targetPaybackMonthsTenths', 'floorMarginBps', 'targetMarginBps']))
-    merge(collectKeysFromObject(sp.timeMaterial, ['floorMarginBps', 'targetMarginBps']))
-    merge(collectKeysFromObject(sp.milestoneMfg, ['floorMarginBps', 'targetMarginBps']))
-    merge(collectKeysFromObject(sp.generalFallback, ['floorMarginBps', 'targetMarginBps']))
-    if (keys.size > 0) out.set(idx, keys)
-  })
-  return out
-}
-
 export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig = {}) {
   const register = (tool: RegisteredToolShape) => ctx.tools.register(tool)
   const rootByResult = new WeakMap<object, string>()
@@ -1047,8 +1007,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
       // fixed-delivery is 100% quote-core. deals_quote reads the workspace
       // 规则.json; analyze must use the same rules (including inside composite
-      // subPackages), with explicit fixedDelivery.rules taking precedence key-by-key,
-      // and report the rules source.
+      // subPackages). Caller fixedDelivery.rules may overlay other keys, but
+      // minHistoricalSamples and historyDeviationThresholdBps stay company-owned.
       let fixedDelivery = args.fixedDelivery as FixedDeliveryInput | undefined
       let composite = args.composite as RawCompositeInput | undefined
       const hasTopFixed = fixedDelivery !== null && typeof fixedDelivery === 'object'
@@ -1062,21 +1022,19 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         loadedBlueprints.blueprints.map((bp) => [bp.id, bp]),
       )
       const activeBlueprint = blueprintById.get(archetypeId)
-      const explicitThresholdKeys = collectExplicitThresholdKeys({ ...args, archetypeId })
+      const explicitThresholdKeys = collectExplicitThresholdKeysFromDeal({ ...args, archetypeId })
 
       if (hasTopFixed || hasCompositeFixed) {
         rulesResult = (await loadRules(root)) as RulesLoadResult
-        const legacyQuote = rulesResult?.source?.status === 'read' && rulesResult.rules?.quote
-          ? rulesResult.rules.quote
-          : null
+        const companyQuote = rulesResult?.rules?.quote ?? null
         const fdBpThresholds = blueprintById.get('fixed-delivery')?.thresholds ?? {}
         const mergeFdRules = (fd: FixedDeliveryInput): FixedDeliveryInput => {
           if (fd === null || typeof fd !== 'object') return fd
           const merged: Record<string, unknown> = {}
           // Only legacy non-blueprint keys come from 规则.json directly; the 5
           // blueprint threshold keys strictly follow Layer 0 -> 规则.json -> Layer 1 -> caller.
-          if (legacyQuote) {
-            for (const [k, v] of Object.entries(legacyQuote)) {
+          if (companyQuote) {
+            for (const [k, v] of Object.entries(companyQuote)) {
               if (k === 'historyDeviationThresholdBps' || k === 'minHistoricalSamples') merged[k] = v
             }
           }
@@ -1085,6 +1043,11 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           }
           for (const [k, v] of Object.entries(fd.rules ?? {})) {
             if (v !== undefined) merged[k] = v
+          }
+          // History sample gates stay company-owned; caller rules cannot lower them.
+          if (companyQuote) {
+            merged.minHistoricalSamples = companyQuote.minHistoricalSamples
+            merged.historyDeviationThresholdBps = companyQuote.historyDeviationThresholdBps
           }
           return { ...fd, rules: merged }
         }
@@ -1128,7 +1091,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         evidence: verifiedEvidence.map(({ reason: _reason, ...rest }) => rest),
       }
 
-      const explicitSubKeys = collectExplicitCompositeSubKeys(args)
+      const explicitSubKeys = collectExplicitCompositeSubKeysFromDeal(args)
       const topHydrated: DealAnalyzeInput = activeBlueprint
         ? applyBlueprintThresholdsToInput(rawCanonicalInput, activeBlueprint, {
           respectInputThresholds: true,
@@ -1188,6 +1151,14 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
             needed: '核对含税报价与税率',
           })
         }
+        const claimedBaseline = canonicalInput.fixedDelivery?.historyBaseline ?? fixedDelivery?.historyBaseline
+        if (claimedBaseline) {
+          const inspection = inspectHistoryBaseline(
+            claimedBaseline,
+            canonicalInput.fixedDelivery?.rules ?? fixedDelivery?.rules,
+          )
+          if (inspection.unknown) pushUnknown(inspection.unknown)
+        }
         if (!fixedDelivery?.historyBaseline && fixedDelivery?.quoteInput) {
           try {
             const quoteOut = await runQuotes(root, {
@@ -1211,6 +1182,14 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
               ctx.logger.warn(`deals_analyze_deal: optional history lookup skipped: ${redactErrorText(error instanceof Error ? error.message : String(error))}`)
             }
           }
+        }
+      }
+      if (canonicalInput.archetypeId === 'composite' && canonicalInput.composite) {
+        for (const sp of canonicalInput.composite.subPackages) {
+          const baseline = sp.fixedDelivery?.historyBaseline
+          if (!baseline) continue
+          const inspection = inspectHistoryBaseline(baseline, sp.fixedDelivery?.rules)
+          if (inspection.unknown) pushUnknown(inspection.unknown)
         }
       }
       const finalCanonicalInput: DealAnalyzeInput = mergedUnknowns.length === unknowns.length

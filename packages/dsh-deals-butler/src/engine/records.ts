@@ -64,6 +64,19 @@ export interface RawTableRecord {
   readonly fields: Record<string, string>
 }
 
+/** One contract identity and parsing policy for every consumer. Identity is
+ * reserved before validation so an invalid first row cannot promote a duplicate. */
+export function parseContractRecords(rows: readonly RawTableRecord[]) {
+  const parsed = rows.map((record) => ({
+    record,
+    id: String(record.fields.id ?? '').trim(),
+    signedDate: String(record.fields.signedDate ?? '').trim(),
+    signedMs: parseIsoDate(record.fields.signedDate),
+    amount: parseMoneyToCents(record.fields.amount),
+  }))
+  return dedupeById(parsed)
+}
+
 export interface OpportunityRulesInput {
   readonly stageProbabilitiesBps: Record<string, number>
 }

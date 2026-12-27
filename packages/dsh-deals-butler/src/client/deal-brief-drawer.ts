@@ -35,6 +35,8 @@ import {
   type QualifyOverridesMap,
 } from './deal-board-view.ts'
 import type { QuoteSandboxPrefill } from './sandbox-view.ts'
+import { useAskDraftLifecycle } from './ask-draft-lifecycle.ts'
+import { createEvidenceLoader } from './evidence-load.ts'
 
 type TranslateFn = (key: string) => string
 type CreateElementFn = (
@@ -110,6 +112,9 @@ interface DealBriefDrawerProps {
   readonly initialL2Mode?: L2Mode
   readonly qualifyOverrides: QualifyOverridesMap
   readonly outerDrawerOpen?: boolean
+  readonly askDraft?: string
+  readonly onAskDraftChange?: (value: string) => void
+  readonly onAskDraftSubmit?: (launch: (text: string) => unknown) => Promise<void>
   readonly onToggleQualify: (dealId: string, itemId: string, checked: boolean) => void
   readonly onSelectDeal: (dealId: string) => void
   readonly onClose: () => void
@@ -117,7 +122,7 @@ interface DealBriefDrawerProps {
   readonly onLaunchPrompt?: (
     prompt: string,
     anchorMeta?: { anchorId?: string; anchorLabel?: string; autoParkedText?: string },
-  ) => void
+  ) => unknown
   readonly onOpenStudioArchetype?: (archetypeId: string) => void
 }
 
@@ -379,6 +384,7 @@ export function createDealBriefDrawer(
   const useRef = React.useRef ?? (<T,>(init: T) => ({ current: init }))
   const QuoteSandboxComp = deps.QuoteSandboxPanel as (props: Record<string, unknown>) => unknown
   const OriginalContentComp = deps.OriginalContent as ((props: Record<string, unknown>) => unknown) | undefined
+  const useEvidenceLoad = createEvidenceLoader(React)
 
   function DealBriefDrawer({
     t,
@@ -394,18 +400,28 @@ export function createDealBriefDrawer(
     onOpenEvidence,
     onLaunchPrompt,
     onOpenStudioArchetype,
+    askDraft: controlledAskDraft,
+    onAskDraftChange,
+    onAskDraftSubmit,
   }: DealBriefDrawerProps) {
     const [l2Mode, setL2Mode] = useState<L2Mode>(initialL2Mode)
-    const [askDraft, setAskDraft] = useState('')
+    const [localAskDraft, setLocalAskDraft] = useState('')
+    const isAskControlled = typeof onAskDraftChange === 'function' && typeof onAskDraftSubmit === 'function'
+    const askDraft = isAskControlled ? controlledAskDraft ?? '' : localAskDraft
+    const askLifecycle = useAskDraftLifecycle({ useRef, useEffect }, deal.id, askDraft, setLocalAskDraft)
     const [replies, setReplies] = useState<readonly InlineReply[]>([])
     const [prefill, setPrefill] = useState<QuoteSandboxPrefill | null>(null)
     const [outlineCopied, setOutlineCopied] = useState(false)
     const [originalEvId, setOriginalEvId] = useState<string | null>(null)
-    const [originalFetch, setOriginalFetch] = useState<{
-      readonly loading: boolean
-      readonly data: unknown
-      readonly error: string | null
-    }>({ loading: false, data: null, error: null })
+    const originalDealRef = useRef(deal.id)
+    const sortedEvidences = [...deal.evidences].sort((a, b) => {
+      const rank = (ev: DealBoardEvidenceItem) => (ev.kind === 'document' ? 0 : ev.kind === 'snapshot' ? 2 : 1)
+      return rank(a) - rank(b)
+    })
+    const activeOriginalEv = originalEvId && originalDealRef.current === deal.id
+      ? sortedEvidences.find((ev) => ev.evidenceId === originalEvId) ?? sortedEvidences.find((ev) => ev.evidenceId) ?? null
+      : null
+    const originalFetch = useEvidenceLoad(activeOriginalEv?.evidenceId, data.asOf, data.quarter, undefined, data, deal.id)
     const drawerRef = useRef<DialogContainerLike | null>(null)
     const closeBtnRef = useRef<DialogFocusableLike | null>(null)
     const bodyRef = useRef<HTMLElement | null>(null)
@@ -414,7 +430,7 @@ export function createDealBriefDrawer(
     const onCloseRef = useRef(onClose)
     const originalEvIdRef = useRef(originalEvId)
     onCloseRef.current = onClose
-    originalEvIdRef.current = originalEvId
+    originalEvIdRef.current = activeOriginalEv ? originalEvId : null
 
     const dealIndex = allDeals.findIndex((d) => d.id === deal.id)
     const prevDeal = dealIndex > 0 ? allDeals[dealIndex - 1] : null
@@ -423,46 +439,17 @@ export function createDealBriefDrawer(
     useEffect(() => {
       setL2Mode(initialL2Mode)
       setReplies([])
-      setAskDraft('')
+      if (!isAskControlled) setLocalAskDraft('')
       setPrefill(null)
       setOutlineCopied(false)
       setOriginalEvId(null)
-      setOriginalFetch({ loading: false, data: null, error: null })
       briefScrollRef.current = 0
       if (bodyRef.current !== null) bodyRef.current.scrollTop = 0
     }, [deal.id, initialL2Mode])
 
     useEffect(() => {
-      if (!originalEvId || typeof fetch !== 'function') return undefined
-      const controller = new AbortController()
-      setOriginalFetch({ loading: true, data: null, error: null })
-      const qsParts = [`id=${encodeURIComponent(originalEvId)}`]
-      if (data.asOf) qsParts.push(`asOf=${encodeURIComponent(data.asOf)}`)
-      if (data.quarter) qsParts.push(`quarter=${encodeURIComponent(data.quarter)}`)
-      fetch(`/deals-butler/evidence?${qsParts.join('&')}`, {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal: controller.signal,
-      })
-        .then(async (response) => {
-          let payload: { readonly ok?: boolean; readonly message?: string } | null = null
-          try {
-            payload = (await response.json()) as { readonly ok?: boolean; readonly message?: string }
-          } catch {
-            payload = null
-          }
-          if (!response.ok || !payload || payload.ok !== true) {
-            throw new Error(payload?.message || `HTTP ${response.status}`)
-          }
-          setOriginalFetch({ loading: false, data: payload, error: null })
-        })
-        .catch((err: unknown) => {
-          if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') return
-          setOriginalFetch({ loading: false, data: null, error: err instanceof Error ? err.message : String(err) })
-        })
-      return () => controller.abort()
-    }, [originalEvId, data.asOf, data.quarter])
+      if (originalEvId && !activeOriginalEv) setOriginalEvId(null)
+    }, [originalEvId, activeOriginalEv?.evidenceId, deal.id])
 
     const prevOrigEvRef = useRef<string | null>(null)
     useEffect(() => {
@@ -603,17 +590,16 @@ export function createDealBriefDrawer(
     const localizedStage = localizeStageText(deal, t)
 
     const submitFreeAsk = () => {
-      const trimmed = askDraft.trim()
-      if (!trimmed || !onLaunchPrompt) return
-      setAskDraft('')
-      onLaunchPrompt(
+      if (!onLaunchPrompt) return
+      const submit = isAskControlled ? onAskDraftSubmit : askLifecycle.submit
+      void submit((trimmed) => onLaunchPrompt(
         isEn ? `${deal.name} (${anchorDisplayId}): ${trimmed}` : `${deal.name}（${anchorDisplayId}）：${trimmed}`,
         {
           anchorId: deal.quoteId ?? deal.id,
           anchorLabel: `${localizedTitle} (${anchorDisplayId})`,
           autoParkedText: trimmed,
         },
-      )
+      ))
     }
 
     const handleRunWorkflow = () => {
@@ -700,16 +686,10 @@ export function createDealBriefDrawer(
       }
     }
 
-    const sortedEvidences = [...deal.evidences].sort((a, b) => {
-      const rank = (ev: DealBoardEvidenceItem) => (ev.kind === 'document' ? 0 : ev.kind === 'snapshot' ? 2 : 1)
-      return rank(a) - rank(b)
-    })
-    const activeOriginalEv = originalEvId
-      ? sortedEvidences.find((ev) => ev.evidenceId === originalEvId) ?? sortedEvidences[0] ?? null
-      : null
     const openOriginalInDrawer = (evId: string | null) => {
       const targetId = evId ?? sortedEvidences[0]?.evidenceId ?? null
       if (OriginalContentComp && targetId) {
+        originalDealRef.current = deal.id
         briefScrollRef.current = bodyRef.current?.scrollTop ?? 0
         setOriginalEvId(targetId)
         return
@@ -823,11 +803,11 @@ export function createDealBriefDrawer(
                 h('span', null, activeOriginalEv.file),
                 activeOriginalEv.locator ? h('span', null, ` · ${localizeEvidenceLocator(activeOriginalEv.locator, t)}`) : null,
               ),
-              originalFetch.loading
+              originalFetch.kind === 'loading'
                 ? h('p', { className: 'dbt-detail-note' }, t('originalLoading'))
-                : originalFetch.error
+                : originalFetch.kind === 'error'
                   ? h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}${isEn ? ': ' : '：'}${originalFetch.error}`)
-                  : originalFetch.data
+                  : originalFetch.kind === 'ready'
                     ? h(OriginalContentComp, { t, result: originalFetch.data })
                     : h('div', { className: 'dbt-v8-ev-excerpt' }, formatReadableExcerpt(activeOriginalEv.excerpt, t, activeOriginalEv.kind)),
             ),
@@ -1042,7 +1022,11 @@ export function createDealBriefDrawer(
                 className: 'dbt-input',
                 value: askDraft,
                 placeholder: t('v8.inlineAskPlaceholder'),
-                onChange: (ev: { target?: { value?: string } }) => setAskDraft(String(ev?.target?.value ?? '')),
+                onChange: (ev: { target?: { value?: string } }) => {
+                  const value = String(ev?.target?.value ?? '')
+                  if (isAskControlled) onAskDraftChange(value)
+                  else askLifecycle.edit(value)
+                },
                 onKeyDown: (ev: { key?: string; preventDefault?: () => void }) => {
                   if (ev?.key === 'Enter') {
                     ev.preventDefault?.()

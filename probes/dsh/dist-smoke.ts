@@ -21,6 +21,7 @@ import {
   listRequiredArchetypeDistFiles,
 } from '../shared/dist-diagnostics.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
+import { compileCacheEnv } from '../../tools/test/compile-cache.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const distDir = join(repoRoot, '_dist')
@@ -35,6 +36,7 @@ const home = join(root, 'home')
 const dataDir = join(repoRoot, 'deals-workspace', '生意管家')
 const env: NodeJS.ProcessEnv = {
   ...process.env,
+  ...compileCacheEnv(),
   DSH_HOME: home,
   DEALS_DATA_DIR: dataDir,
   DEALS_DEMO: '1',
@@ -177,7 +179,7 @@ async function main() {
 
   const pageProbe = spawnSync(process.execPath, ['probes/browser/page-smoke.ts', '--url', url], {
     cwd: repoRoot,
-    env: { ...process.env, DSH_HOME: home },
+    env: { ...process.env, ...compileCacheEnv(), DSH_HOME: home },
     encoding: 'utf8',
     timeout: timeoutMs,
   })

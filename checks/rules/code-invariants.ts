@@ -29,6 +29,7 @@ export const INVARIANT_RULE_IDS = [
   'no-float-money-math',
   'no-raw-escape-keydown',
   'no-silent-catch-in-host-tools',
+  'no-discarded-wait-for-selector',
 ] as const
 
 export type InvariantRuleId = (typeof INVARIANT_RULE_IDS)[number]
@@ -46,6 +47,7 @@ const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
   'no-float-money-math': '禁止在引擎对金额/费率执行浮点乘除或 parseFloat；改用 BigInt/整数分/基点与 src/engine/money.ts',
   'no-raw-escape-keydown': '禁止在 dialog-focus-trap.ts 之外手写 Escape keydown 监听；改用 src/client/dialog-focus-trap.ts 的 registerStackedDialog / handleStackedDialogKeyDown',
   'no-silent-catch-in-host-tools': '禁止在 src/host/ 或 src/tools/ 中留空 catch 或仅注释吞错；改用 ctx.logger.warn、结构化错误返回或显式 ENOENT 分支',
+  'no-discarded-wait-for-selector': '禁止丢弃 waitForSelector(...).catch(...) 返回值；改用布尔接收并断言/记录（BUG-518）',
 }
 
 const ZERO_TOLERANCE_RULES: ReadonlySet<InvariantRuleId> = new Set([
@@ -1068,6 +1070,30 @@ function scanFile(sf: ts.SourceFile, fileRel: string, comments: readonly Comment
               detail: '空 .catch(() => {}) 静默吞错',
               zeroTolerance: true,
             })
+          }
+        }
+      }
+    }
+
+    // 12. no-discarded-wait-for-selector (probes/)
+    if (fileRel.startsWith('probes/') && ts.isExpressionStatement(node)) {
+      let expr: ts.Expression = unwrap(node.expression)
+      while (ts.isAwaitExpression(expr)) expr = unwrap(expr.expression)
+      if (ts.isCallExpression(expr)) {
+        const catchCallee = unwrap(expr.expression)
+        if (ts.isPropertyAccessExpression(catchCallee) && catchCallee.name.text === 'catch') {
+          const inner = unwrap(catchCallee.expression)
+          if (ts.isCallExpression(inner)) {
+            const innerCallee = unwrap(inner.expression)
+            if (ts.isPropertyAccessExpression(innerCallee) && innerCallee.name.text === 'waitForSelector') {
+              findings.push({
+                rule: 'no-discarded-wait-for-selector',
+                file: fileRel,
+                line: lineOf(sf, node),
+                detail: '丢弃了 waitForSelector(...).catch(...) 的返回值',
+                zeroTolerance: true,
+              })
+            }
           }
         }
       }

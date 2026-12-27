@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writ
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { diagnoseAccessFailure, redactToken } from '../shared/page-diagnostics.ts'
-import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../shared/page-runtime-guard.ts'
+import { PageRuntimeGuard, type PageRuntimeIssue } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
 import {
   assertEvidenceSurvivedCleanup,
@@ -186,6 +186,138 @@ export function buildLocaleOverlayYaml(locale: 'zh' | 'en'): string {
     `    preference: ${locale}`,
     '',
   ].join('\n')
+}
+
+/** E2E counts every console.error; shared probes keep their own relevance bar. */
+export function e2eConsoleErrorFilter(_text: string): boolean {
+  return true
+}
+
+/** Same-origin E2E HTTP failures: /api/* and /deals-butler/*. */
+export function e2eHttpErrorFilter(url: string, _status: number): boolean {
+  return url.includes('/deals-butler/') || url.includes('/api/')
+}
+
+/** Day0 submit must observe a real session create, not session/list or a URL containing "session". */
+export function isDay0SessionCreateRequest(url: string, status?: number): boolean {
+  if (!url.includes('/api/session/create')) return false
+  return status === undefined || status < 400
+}
+
+/** Count same-origin loadingFailed, ignoring canceled navigations and intentional offline disconnects. */
+export function shouldCountE2eLoadingFailed(
+  url: string,
+  canceled: boolean,
+  options?: { readonly offline?: boolean; readonly errorText?: string },
+): boolean {
+  if (canceled) return false
+  if (
+    options?.offline === true
+    && /ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_ADDRESS_UNREACHABLE|ERR_NAME_NOT_RESOLVED/i.test(options.errorText ?? '')
+  ) {
+    return false
+  }
+  if (url === '' || url === 'network://failed') return true
+  return e2eHttpErrorFilter(url, 0)
+}
+
+export function evaluateDay0SubmitOracle(input: {
+  readonly hasWorkspaceBinding: boolean
+  readonly alertText: string
+  readonly draftRemainingLen: number
+  readonly leftDay0: boolean
+  readonly sessionStarted: boolean
+}): { readonly ok: boolean; readonly summary: string } {
+  const mismatch = /工作区|mismatch|不匹配/i.test(input.alertText)
+  const draftCleared = input.draftRemainingLen === 0
+  const transitioned = draftCleared || input.leftDay0 || input.sessionStarted
+  const ok = input.hasWorkspaceBinding
+    && input.alertText === ''
+    && !mismatch
+    && transitioned
+    && (draftCleared || input.leftDay0)
+    && (input.sessionStarted || input.leftDay0)
+  return {
+    ok,
+    summary: `hasWorkspaceBinding=${input.hasWorkspaceBinding}, alert=${JSON.stringify(input.alertText.slice(0, 50))}, draftRemainingLen=${input.draftRemainingLen}, leftDay0=${input.leftDay0}, sessionStarted=${input.sessionStarted}`,
+  }
+}
+
+/** Day0 wait must not settle on draft-clear alone: startSession returns before /api/session/create. */
+export function isDay0SubmitWaitReady(input: {
+  readonly alertText: string
+  readonly draftRemainingLen: number
+  readonly leftDay0: boolean
+  readonly sessionStarted: boolean
+}): boolean {
+  if (input.alertText !== '') return true
+  if (input.leftDay0) return true
+  return input.draftRemainingLen === 0 && input.sessionStarted
+}
+
+export function evaluateContrastOracle(input: {
+  readonly lightItems: readonly { readonly selector: string; readonly ratio: number }[]
+  readonly darkItems: readonly { readonly selector: string; readonly ratio: number }[]
+  readonly requireLight?: boolean
+  readonly missingSelectors?: readonly string[]
+}): { readonly ok: boolean; readonly summary: string } {
+  const requireLight = input.requireLight !== false
+  if (input.missingSelectors === undefined) {
+    return {
+      ok: false,
+      summary: 'missingSelectors omitted; contrast oracle fails closed',
+    }
+  }
+  const missingSelectors = input.missingSelectors
+  if (missingSelectors.length > 0) {
+    return {
+      ok: false,
+      summary: `missing contrast selectors: ${missingSelectors.join(',')}`,
+    }
+  }
+  if ((requireLight && input.lightItems.length === 0) || input.darkItems.length === 0) {
+    return {
+      ok: false,
+      summary: `zero-sample contrast lightChecked=${input.lightItems.length}, darkChecked=${input.darkItems.length}`,
+    }
+  }
+  const isLow = (item: { readonly selector: string; readonly ratio: number }) => {
+    const threshold = item.selector.includes('pill') ? 3.0 : 4.5
+    return item.ratio < threshold
+  }
+  const lightLow = input.lightItems.filter(isLow)
+  const darkLow = input.darkItems.filter(isLow)
+  const ok = lightLow.length === 0 && darkLow.length === 0
+  return {
+    ok,
+    summary: ok
+      ? `lightChecked=${input.lightItems.length}, darkChecked=${input.darkItems.length}, all pass WCAG (4.5 text / 3.0 pill)`
+      : `lightLow=${lightLow.length}, darkLow=${darkLow.length}`,
+  }
+}
+
+export function evaluateStaticLocaleOracle(input: {
+  readonly locale: 'zh' | 'en'
+  readonly lang: string
+  readonly boardText: string
+  readonly hardcodedDisambig: boolean
+}): { readonly ok: boolean; readonly summary: string } {
+  const lang = input.lang.toLowerCase()
+  const isEnUi = input.boardText.includes('Negotiating')
+    || input.boardText.includes('Scheduled to collect')
+    || input.boardText.includes('Active / waiting on cash')
+  if (input.locale === 'en') {
+    const ok = lang.startsWith('en') && isEnUi && !input.hardcodedDisambig
+    return {
+      ok,
+      summary: `locale=en, lang=${input.lang}, isEnUi=${isEnUi}, hardcodedDisambig=${input.hardcodedDisambig}`,
+    }
+  }
+  const ok = (lang.startsWith('zh') || lang === '') && !isEnUi
+  return {
+    ok,
+    summary: `locale=zh, lang=${input.lang}, isEnUi=${isEnUi}, hardcodedDisambig=${input.hardcodedDisambig}`,
+  }
 }
 
 export function compositeRgbaLayers(
@@ -699,17 +831,22 @@ export async function openE2eSession(options: {
   let seq = 0
   const pending = new CdpCommandQueue(CDP_COMMAND_TIMEOUT_MS)
   const requestMethods = new Map<string, string>()
+  const requestUrls = new Map<string, string>()
+  const expectedHttpFailures: { readonly match: (url: string, status: number) => boolean }[] = []
+  const extraRuntimeIssues: PageRuntimeIssue[] = []
   const runtimeGuard = new PageRuntimeGuard({
-    consoleErrorFilter: (text) => RELEVANT_CONSOLE_ERROR_RE.test(text),
+    consoleErrorFilter: e2eConsoleErrorFilter,
     httpErrorFilter: (url, status) => {
-      if (!url.includes('/deals-butler/')) return false
+      if (!e2eHttpErrorFilter(url, status)) return false
       if (expectedHttpFailures.some((rule) => rule.match(url, status))) return false
       return true
     },
     redact: redactToken,
   })
-  const expectedHttpFailures: { readonly match: (url: string, status: number) => boolean }[] = []
+  const originalList = runtimeGuard.list.bind(runtimeGuard)
+  runtimeGuard.list = () => [...originalList(), ...extraRuntimeIssues]
   let currentViewport = options.viewport ?? { width: 1440, height: 960 }
+  let networkOffline = false
 
   ws.addEventListener('message', (event) => {
     const msg = JSON.parse(String(event.data)) as Record<string, unknown>
@@ -721,6 +858,7 @@ export async function openE2eSession(options: {
       const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
       const req = params?.request as Record<string, unknown> | undefined
       if (reqId && typeof req?.method === 'string') requestMethods.set(reqId, req.method)
+      if (reqId && typeof req?.url === 'string') requestUrls.set(reqId, req.url)
     } else if (method === 'Network.responseReceived') {
       const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
       const resp = params?.response as Record<string, unknown> | undefined
@@ -735,12 +873,24 @@ export async function openE2eSession(options: {
     } else if (method === 'Network.loadingFailed') {
       const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
       const errorText = typeof params?.errorText === 'string' ? params.errorText : 'failed'
+      const canceled = params?.canceled === true
+      const failedUrl = requestUrls.get(reqId) ?? 'network://failed'
       options.recorder.recordRequest({
         method: requestMethods.get(reqId),
-        url: 'network://failed',
+        url: failedUrl,
         errorText,
-        dealsApi: false,
+        dealsApi: failedUrl.includes('/deals-butler/'),
       })
+      if (
+        shouldCountE2eLoadingFailed(failedUrl, canceled, { offline: networkOffline, errorText })
+        && !expectedHttpFailures.some((rule) => rule.match(failedUrl, 0))
+      ) {
+        extraRuntimeIssues.push({
+          kind: 'http-error',
+          text: redactToken(`loadingFailed ${errorText} ${failedUrl}`),
+          url: redactToken(failedUrl),
+        })
+      }
     } else if (method === 'Runtime.consoleAPICalled') {
       const level = typeof params?.type === 'string' ? params.type : 'log'
       const args = Array.isArray(params?.args) ? params.args as Record<string, unknown>[] : []
@@ -810,32 +960,35 @@ export async function openE2eSession(options: {
   }
 
   const setLocale = async (locale: 'zh' | 'en') => {
-    const clicked = await evaluate<boolean>(`(() => {
-      const btn = [...document.querySelectorAll('button, [role="menuitem"], [role="option"]')]
-        .find((el) => {
+    const switched = await evaluate<boolean>(`(async () => {
+      const wanted = ${JSON.stringify(locale)};
+      const langNow = () => (document.documentElement.lang || '').toLowerCase();
+      const matches = () => wanted === 'en' ? langNow().startsWith('en') : (langNow().startsWith('zh') || langNow() === '');
+      if (matches()) return true;
+      const clickText = (needles) => {
+        const nodes = [...document.querySelectorAll('button, [role="menuitem"], [role="option"], [role="button"], a')];
+        const hit = nodes.find((el) => {
           const txt = (el.textContent || '').trim();
           const aria = (el.getAttribute('aria-label') || '').trim();
-          if (${JSON.stringify(locale)} === 'en') {
-            return txt === 'English' || txt === 'EN' || /English|切换.*英文/i.test(aria);
-          }
-          return txt === '中文' || txt === '简体中文' || txt === 'ZH' || /中文|Chinese/i.test(aria);
+          return needles.some((n) => txt === n || aria === n || txt.includes(n) || aria.includes(n));
         });
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })()`)
-    if (!clicked) {
-      // Fallback: try toggling via DSH localStorage locale key then reload.
-      await evaluate(`(() => {
-        try {
-          for (const k of Object.keys(localStorage)) {
-            if (/locale|lang/i.test(k)) localStorage.setItem(k, ${JSON.stringify(locale)});
-          }
-          localStorage.setItem('dsh-locale', ${JSON.stringify(locale)});
-          localStorage.setItem('locale', ${JSON.stringify(locale)});
-        } catch {}
+        if (!hit) return false;
+        hit.click();
         return true;
-      })()`)
+      };
+      clickText(['设置', 'Settings', '账号', 'Account']);
+      await new Promise((r) => setTimeout(r, 150));
+      clickText(['通用设置', 'General', '通用']);
+      await new Promise((r) => setTimeout(r, 150));
+      clickText(['语言', 'Language']);
+      await new Promise((r) => setTimeout(r, 150));
+      if (wanted === 'en') clickText(['English', 'EN']);
+      else clickText(['中文', '简体中文', 'Chinese']);
+      await new Promise((r) => setTimeout(r, 250));
+      return matches();
+    })()`)
+    if (!switched) {
+      throw new Error(`setLocale(${locale}) failed: documentElement.lang did not switch via 设置→通用设置→语言`)
     }
     await waitForFrames(evaluate, 3)
   }
@@ -959,6 +1112,7 @@ export async function openE2eSession(options: {
   }
 
   const setOffline = async (offline: boolean) => {
+    networkOffline = offline
     await send('Network.emulateNetworkConditions', {
       offline,
       latency: 0,
@@ -1059,8 +1213,10 @@ export async function openE2eSession(options: {
         return composite(layers, baseCanvas);
       };
       const out = [];
+      const missingSelectors = [];
       for (const sel of ${JSON.stringify(selectors)}) {
         const els = [...document.querySelectorAll(sel)].slice(0, 5);
+        let sampled = 0;
         for (const el of els) {
           const text = (el.textContent || '').trim().slice(0, 40);
           if (!text) continue;
@@ -1072,8 +1228,11 @@ export async function openE2eSession(options: {
           const l2 = lum(bg);
           const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
           out.push({ selector: sel, text, fg: getComputedStyle(el).color, bg: 'rgb(' + bg[0] + ',' + bg[1] + ',' + bg[2] + ')', ratio: Math.round(ratio * 100) / 100 });
+          sampled += 1;
         }
+        if (sampled === 0) missingSelectors.push(sel);
       }
+      out.missingSelectors = missingSelectors;
       return out;
     })()`)
   }

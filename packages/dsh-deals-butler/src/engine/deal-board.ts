@@ -8,13 +8,12 @@
  * - Never truncates contracts or receivables to a single quarter.
  */
 import { loadContext, loadHybridIntakeConfig } from './data.ts'
-import { daysBetween, isInQuarter, normalizeAsOf, parseIsoDate, parseQuarter, quarterOfDate } from './dates.ts'
+import { daysBetween, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.ts'
 import type { DealArchetypeId } from './deal-economics-core.ts'
 import { createEvidenceChecker, documentEvidence, tableEvidence } from './evidence.ts'
 import { loadL1Sources } from './l1.ts'
-import { parseMoneyToCents } from './money.ts'
 import { parseHistoryRecord } from './quote.ts'
-import { MISSING_EXPECTED_CLOSE_ERROR, dedupeById, parseOpportunityRecord, parseReceivableRecord } from './records.ts'
+import { MISSING_EXPECTED_CLOSE_ERROR, dedupeById, parseContractRecords, parseOpportunityRecord, parseReceivableRecord } from './records.ts'
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
 const MIN_SAFE_BIG = -MAX_SAFE_BIG
@@ -685,7 +684,6 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
   }
   const parsedContracts: ParsedContract[] = []
   const contractIdsSeen = new Set<string>()
-  const contractFirstRowById = new Map<string, number>()
   const contractNames = new Set<string>()
   const contractOppIds = new Set<string>()
   const contractsByOppId = new Map<string, ParsedContract[]>()
@@ -704,29 +702,25 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
     contractsByCustomerName.set(key, list)
   }
   if (contractsTable.status === 'read') {
-    for (const row of contractsTable.rows) {
-      const id = String(row.fields.id ?? '').trim()
+    const contracts = parseContractRecords(contractsTable.rows)
+    for (const duplicate of contracts.duplicates) {
+      const { id, first, duplicate: row } = duplicate
+      unknowns.push(unknown(
+        `合同 ${id}（第 ${row.record.rowNumber} 行）`,
+        `合同表存在重复合同ID ${id}（第 ${row.record.rowNumber} 行与第 ${first.record.rowNumber} 行重复，已保留第 ${first.record.rowNumber} 行，跳过第 ${row.record.rowNumber} 行）`,
+        '核对重复合同ID',
+      ))
+    }
+    for (const contract of contracts.unique) {
+      const { record: row, id, signedDate, signedMs, amount: parsedAmount } = contract
       if (id === '') {
         unknowns.push(unknown(`合同表第 ${row.rowNumber} 行`, '合同行缺少合同ID，未纳入全盘合同', '补齐合同ID'))
         continue
       }
-      if (contractIdsSeen.has(id)) {
-        const firstRow = contractFirstRowById.get(id)
-        unknowns.push(unknown(
-          `合同 ${id}（第 ${row.rowNumber} 行）`,
-          `合同表存在重复合同ID ${id}（第 ${row.rowNumber} 行与第 ${firstRow ?? '?'} 行重复，已保留第 ${firstRow ?? '?'} 行，跳过第 ${row.rowNumber} 行）`,
-          '核对重复合同ID',
-        ))
-        continue
-      }
-      const signedDate = String(row.fields.signedDate ?? '').trim()
-      const signedMs = parseIsoDate(signedDate)
-      const parsedAmount = parseMoneyToCents(row.fields.amount)
       if (signedMs === null || !parsedAmount.ok || parsedAmount.value === undefined) {
         unknowns.push(unknown(`合同 ${id}`, '签约日或合同金额无法解析，未纳入全盘合同', '核对合同表'))
         if (signedMs !== null && !parsedAmount.ok) {
           contractIdsSeen.add(id)
-          contractFirstRowById.set(id, row.rowNumber)
           const name = String(row.fields.name || row.fields.customer || id).trim()
           const customer = String(row.fields.customer || '').trim()
           const oppId = String(row.fields.oppId ?? '').trim()
@@ -739,7 +733,6 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         continue
       }
       contractIdsSeen.add(id)
-      contractFirstRowById.set(id, row.rowNumber)
       const name = String(row.fields.name || row.fields.customer || id).trim()
       const customer = String(row.fields.customer || '').trim()
       const oppId = String(row.fields.oppId ?? '').trim()
@@ -789,6 +782,15 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         ev,
       })
       paymentsByContract.set(validated.contractId, list)
+    }
+  }
+
+  // 口径 B：空合同ID 或未匹配已签合同的可解析回款行，不得把丢掉的金额呈现为确定合计
+  let hasUnmatchedReceivable = false
+  for (const cid of paymentsByContract.keys()) {
+    if (cid === '' || !contractIdsSeen.has(cid)) {
+      hasUnmatchedReceivable = true
+      break
     }
   }
 
@@ -1394,7 +1396,7 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
     ...timelineOverdue.map(rewriteTimelineContractIds),
     ...timelineUpcoming.map(rewriteTimelineContractIds),
   ]
-  const totalUnscheduledCents = receivablesTable.status === 'read' && contractsTable.status === 'read' && !cashOverflow
+  const totalUnscheduledCents = receivablesTable.status === 'read' && contractsTable.status === 'read' && !cashOverflow && !hasUnmatchedReceivable
     ? toSafeNumber(totalUnscheduledBig)
     : null
   if (totalUnscheduledCents !== null && totalUnscheduledCents > 0) {
@@ -1453,9 +1455,10 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
   const quarterSignedCents = contractsRead && !quarterSignedOverflow ? toSafeNumber(quarterSignedBig) : null
   const priorActiveContractsCents = contractsRead && !priorActiveOverflow ? toSafeNumber(priorActiveBig) : null
   const futureSignedContractsCents = contractsRead && !futureSignedOverflow ? toSafeNumber(futureSignedBig) : null
-  const receivedCents = receivablesRead && !cashOverflow ? toSafeNumber(totalReceivedBig) : null
-  const scheduledOutstandingCents = receivablesRead && !cashOverflow ? toSafeNumber(totalScheduledOutBig) : null
-  const overdueCents = receivablesRead && !cashOverflow ? toSafeNumber(totalOverdueBig) : null
+  const cashAvailable = contractsRead && receivablesRead && !cashOverflow && !hasUnmatchedReceivable
+  const receivedCents = cashAvailable ? toSafeNumber(totalReceivedBig) : null
+  const scheduledOutstandingCents = cashAvailable ? toSafeNumber(totalScheduledOutBig) : null
+  const overdueCents = cashAvailable ? toSafeNumber(totalOverdueBig) : null
   const negotiatingTotalCents = (oppsRead || quotesRead) && !negotiatingOverflow ? toSafeNumber(negotiatingTotalBig) : null
   const exploringTotalCents = oppsRead && !exploringOverflow ? toSafeNumber(exploringTotalBig) : null
   if (negotiatingTotalCents === null && (oppsRead || quotesRead)) negotiatingOverflow = true

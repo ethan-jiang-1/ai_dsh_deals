@@ -19,7 +19,16 @@ import {
   dealsMatterStateSchema,
   dealsMatterViewSchema,
 } from '../../packages/dsh-deals-butler/src/engine/session-matter-core.ts'
-import { buildHealthMeta } from '../../packages/dsh-deals-butler/src/tools/presentation-meta.ts'
+import {
+  buildHealthMeta,
+  buildOverviewMeta,
+  buildQuoteMeta,
+} from '../../packages/dsh-deals-butler/src/tools/presentation-meta.ts'
+import { buildWorkflowAuditMeta } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
+import {
+  INITIAL_DEALS_AUDIT,
+  foldDealsAuditEvent,
+} from '../../packages/dsh-deals-butler/src/engine/workflow-audit-core.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家', import.meta.url))
 
@@ -207,6 +216,303 @@ test('previewPastedQuote parses comma-grouped 万 amounts as the whole number (B
   const p = previewPastedQuote('客户预算 1,250 万，质保 3 年、垫资 150 天', snap, quote.quoteId)
   assert.ok(p)
   assert.equal(p.simAmountLabel, '1,250 万')
+})
+
+test('BUG-536: schemaVersion 2 workflow-audit result folds into dealsMatter and a changed ledger signature can drift', () => {
+  const auditMeta: any = buildWorkflowAuditMeta(
+    { workflowId: 'wf-fixed-delivery-sow-audit', asOf: '2026-12-18' },
+    {
+      workflowId: 'wf-fixed-delivery-sow-audit',
+      title: '固定包干范围与毛利双岗核查',
+      mode: 'dry-run',
+      status: 'completed',
+      verdict: '不能接',
+      dealId: 'OPP-1101',
+      dealTitle: '江北机场智慧运维一期',
+      customer: '江北机场',
+      asOf: '2026-12-18',
+      headline: '固定包干范围核查完成',
+      steps: [],
+      gateReceipts: [],
+      evidenceChips: [],
+      askUserQuestions: [],
+    },
+    DEMO,
+    DEMO,
+  )
+  assert.equal(auditMeta.schemaVersion, 2)
+  assert.equal(auditMeta.kind, 'workflow-audit')
+  const event = { type: 'tool/result', data: { message: { toolCallId: 'call_audit_536' }, meta: auditMeta } }
+  assert.equal(
+    foldDealsAuditEvent(INITIAL_DEALS_AUDIT, event).entries.length,
+    1,
+    'fixture: the real v2 workflow-audit meta must already reach the dealsAudit projection',
+  )
+
+  const next = foldDealsMatterEvent(INITIAL_DEALS_MATTER, event)
+  assert.notEqual(next, INITIAL_DEALS_MATTER, 'BUG-536 schemaVersion 2 workflow-audit result must change dealsMatter')
+  assert.equal(next.hasTurns, true, 'BUG-536 schemaVersion 2 workflow-audit result must fold hasTurns')
+  assert.equal(next.lastAsOf, auditMeta.asOf, 'BUG-536 schemaVersion 2 workflow-audit result must fold lastAsOf')
+  assert.equal(
+    next.lastLedgerSignature,
+    auditMeta.ledgerSignature,
+    'BUG-536 schemaVersion 2 workflow-audit result must fold lastLedgerSignature',
+  )
+  assert.equal(
+    isSessionDrifted(next, { asOf: String(auditMeta.asOf), ledgerSignature: 'other-signature-0000' }),
+    true,
+    'BUG-536 a dealsMatter projected from a v2 workflow-audit must report drift when the ledger signature changes',
+  )
+})
+
+test('BUG-536: v1 quote and v2 deal-canvas still fold; unknown v2 kind stays unchanged', () => {
+  const v1 = foldDealsMatterEvent(INITIAL_DEALS_MATTER, {
+    type: 'tool/result',
+    data: {
+      meta: {
+        schemaVersion: 1,
+        kind: 'quote',
+        asOf: '2026-12-18',
+        ledgerSignature: 'sig-v1-quote',
+        anchorType: 'quote',
+        anchorId: 'BJ-2026-1201',
+        anchorLabel: '江北机场',
+        headline: '8.86% 不能接',
+        verdict: '不能接',
+        evidenceRouteCompatible: true,
+      },
+    },
+  })
+  assert.equal(v1.matterKind, 'quote')
+  assert.equal(v1.hasTurns, true)
+  assert.equal(v1.lastLedgerSignature, 'sig-v1-quote')
+
+  const v2Canvas = foldDealsMatterEvent(INITIAL_DEALS_MATTER, {
+    type: 'tool/result',
+    data: {
+      meta: {
+        schemaVersion: 2,
+        kind: 'deal-canvas',
+        anchorType: 'opportunity',
+        anchorId: 'OPP-1102',
+        anchorLabel: '岚山港',
+        title: '岚山港设备数字孪生',
+        asOf: '2026-12-18',
+        ledgerSignature: 'sig-v2-canvas',
+        verdict: '不能接',
+        evidenceRouteCompatible: true,
+      },
+    },
+  })
+  assert.equal(v2Canvas.matterKind, 'deal')
+  assert.equal(v2Canvas.anchorId, 'OPP-1102')
+  assert.equal(v2Canvas.hasTurns, true)
+  assert.equal(v2Canvas.lastLedgerSignature, 'sig-v2-canvas')
+
+  const unknown = foldDealsMatterEvent(INITIAL_DEALS_MATTER, {
+    type: 'tool/result',
+    data: {
+      meta: {
+        schemaVersion: 2,
+        kind: 'unknown-kind',
+        asOf: '2026-12-18',
+        ledgerSignature: 'sig-unknown',
+        verdict: '不能接',
+        headline: 'should-not-fold',
+      },
+    },
+  })
+  assert.equal(unknown, INITIAL_DEALS_MATTER, 'unknown schemaVersion 2 kind must not fold into dealsMatter')
+
+  const v1Audit = foldDealsMatterEvent(INITIAL_DEALS_MATTER, {
+    type: 'tool/result',
+    data: {
+      meta: {
+        schemaVersion: 1,
+        kind: 'workflow-audit',
+        workflowId: 'wf-fixed-delivery-sow-audit',
+        title: '固定包干范围与毛利双岗核查',
+        asOf: '2026-12-18',
+        ledgerSignature: 'sig-v1-audit',
+        verdict: '不能接',
+        headline: '固定包干范围核查完成',
+        dealId: 'OPP-1101',
+        dealTitle: '江北机场智慧运维一期',
+        evidenceRouteCompatible: true,
+      },
+    },
+  })
+  assert.equal(v1Audit.hasTurns, true, 'v1 workflow-audit must fold hasTurns')
+  assert.equal(v1Audit.lastAsOf, '2026-12-18')
+  assert.equal(v1Audit.lastLedgerSignature, 'sig-v1-audit')
+  assert.equal(
+    isSessionDrifted(v1Audit, { asOf: '2026-12-18', ledgerSignature: 'other-signature-0000' }),
+    true,
+    'v1 workflow-audit projection must report drift when the ledger signature changes',
+  )
+})
+
+function foldToolResult(state: typeof INITIAL_DEALS_MATTER, meta: unknown, callId: string) {
+  return foldDealsMatterEvent(state, {
+    type: 'tool/result',
+    data: { message: { toolCallId: callId }, meta },
+  })
+}
+
+function buildAuditMeta(opts: { dealId?: string; dealTitle?: string }) {
+  return buildWorkflowAuditMeta(
+    { workflowId: 'wf-fixed-delivery-sow-audit', asOf: '2026-12-18' },
+    {
+      workflowId: 'wf-fixed-delivery-sow-audit',
+      title: '固定包干范围与毛利双岗核查',
+      mode: 'dry-run',
+      status: 'completed',
+      verdict: '不能接',
+      ...(opts.dealId ? { dealId: opts.dealId } : {}),
+      ...(opts.dealTitle ? { dealTitle: opts.dealTitle } : {}),
+      customer: '江北机场',
+      asOf: '2026-12-18',
+      headline: '固定包干范围核查完成',
+      steps: [],
+      gateReceipts: [],
+      evidenceChips: [],
+      askUserQuestions: [],
+    },
+    DEMO,
+    DEMO,
+  )
+}
+
+test('quote session then workflow-audit with a dealId writes a consistent opportunity anchor', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const quoteMeta: any = buildQuoteMeta({ asOf: '2026-12-18' }, snap.quotes, DEMO, DEMO)
+  const quoted = foldToolResult(INITIAL_DEALS_MATTER, quoteMeta, 'call_quote_536_mix')
+  assert.equal(quoted.matterKind, 'quote')
+  assert.equal(quoted.anchorType, 'quote')
+  assert.equal(quoted.anchorId, 'BJ-2026-1201')
+
+  const auditMeta: any = buildAuditMeta({ dealId: 'OPP-1101', dealTitle: '江北机场智慧运维一期' })
+  assert.equal(auditMeta.schemaVersion, 2)
+  assert.equal(auditMeta.kind, 'workflow-audit')
+  assert.equal(auditMeta.dealId, 'OPP-1101')
+  assert.equal(auditMeta.anchorType, undefined, 'fixture: real workflow-audit meta currently has no anchorType')
+
+  const audited = foldToolResult(quoted, auditMeta, 'call_audit_536_quote_deal')
+  assert.equal(audited.matterKind, 'deal')
+  assert.equal(audited.anchorType, 'opportunity', 'quote then audit with dealId must not keep the quote type on an opportunity id')
+  assert.equal(audited.anchorId, 'OPP-1101')
+  assert.equal(audited.anchorLabel, '江北机场智慧运维一期')
+  assert.equal(audited.lastLedgerSignature, auditMeta.ledgerSignature)
+  assert.equal(
+    isSessionDrifted(audited, { asOf: String(auditMeta.asOf), ledgerSignature: 'other-signature-0000' }),
+    true,
+  )
+})
+
+test('overview session then workflow-audit with a dealId writes a consistent opportunity anchor', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const overviewMeta: any = buildOverviewMeta({ asOf: '2026-12-18' }, snap.overview, DEMO, DEMO)
+  const overview = foldToolResult(INITIAL_DEALS_MATTER, overviewMeta, 'call_overview_536_mix')
+  assert.equal(overview.matterKind, 'overview')
+  assert.equal(overview.anchorType, 'contract')
+  assert.equal(overview.anchorId, 'HT-2026-047')
+
+  const auditMeta: any = buildAuditMeta({ dealId: 'OPP-1101', dealTitle: '江北机场智慧运维一期' })
+  const audited = foldToolResult(overview, auditMeta, 'call_audit_536_overview_deal')
+  assert.equal(audited.matterKind, 'deal')
+  assert.equal(audited.anchorType, 'opportunity', 'overview then audit with dealId must not keep the contract type on an opportunity id')
+  assert.equal(audited.anchorId, 'OPP-1101')
+  assert.equal(audited.anchorLabel, '江北机场智慧运维一期')
+})
+
+test('quote session then workflow-audit without a dealId keeps the quote anchor and still updates drift fields', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const quoteMeta: any = buildQuoteMeta({ asOf: '2026-12-18' }, snap.quotes, DEMO, DEMO)
+  const quoted = foldToolResult(INITIAL_DEALS_MATTER, quoteMeta, 'call_quote_536_keep')
+  const quoteLabel = quoted.anchorLabel
+
+  const auditMeta: any = buildAuditMeta({})
+  assert.equal(auditMeta.dealId, undefined, 'fixture: audit without a deal must omit dealId')
+  assert.equal(auditMeta.title, '固定包干范围与毛利双岗核查')
+
+  const audited = foldToolResult(quoted, auditMeta, 'call_audit_536_quote_nodeal')
+  assert.equal(audited.matterKind, 'deal')
+  assert.equal(audited.anchorType, 'quote', 'audit without dealId must not replace the existing quote type')
+  assert.equal(audited.anchorId, 'BJ-2026-1201')
+  assert.equal(audited.anchorLabel, quoteLabel, 'audit without dealId must not overwrite the quote label with the workflow title')
+  assert.equal(audited.lastAsOf, auditMeta.asOf)
+  assert.equal(audited.lastLedgerSignature, auditMeta.ledgerSignature)
+  assert.equal(audited.lastVerdict, auditMeta.verdict)
+  assert.equal(audited.lastHeadline, auditMeta.headline)
+  assert.equal(
+    isSessionDrifted(audited, { asOf: String(auditMeta.asOf), ledgerSignature: 'other-signature-0000' }),
+    true,
+  )
+})
+
+test('initial session then workflow-audit without a dealId does not invent an opportunity anchor', () => {
+  const auditMeta: any = buildAuditMeta({})
+  assert.equal(auditMeta.dealId, undefined)
+
+  const audited = foldToolResult(INITIAL_DEALS_MATTER, auditMeta, 'call_audit_536_initial_nodeal')
+  assert.equal(audited.hasTurns, true)
+  assert.equal(audited.matterKind, 'deal')
+  assert.equal(audited.anchorType, 'none', 'audit-only session without dealId must keep anchorType none')
+  assert.equal(audited.anchorId, '')
+  assert.equal(audited.anchorLabel, '', 'audit-only session without dealId must not invent a label from the workflow title')
+  assert.equal(audited.lastAsOf, auditMeta.asOf)
+  assert.equal(audited.lastLedgerSignature, auditMeta.ledgerSignature)
+  assert.equal(audited.lastVerdict, auditMeta.verdict)
+  assert.equal(audited.lastHeadline, auditMeta.headline)
+  assert.equal(
+    isSessionDrifted(audited, { asOf: String(auditMeta.asOf), ledgerSignature: 'other-signature-0000' }),
+    true,
+    'audit-only session without dealId must still drift when the ledger signature changes',
+  )
+})
+
+test('v1 workflow-audit after a quote follows the same mixed-session anchor rules', async () => {
+  const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })
+  const quoteMeta: any = buildQuoteMeta({ asOf: '2026-12-18' }, snap.quotes, DEMO, DEMO)
+  const quoted = foldToolResult(INITIAL_DEALS_MATTER, quoteMeta, 'call_quote_536_v1')
+  const quoteLabel = quoted.anchorLabel
+
+  const withDeal = foldToolResult(quoted, {
+    schemaVersion: 1,
+    kind: 'workflow-audit',
+    workflowId: 'wf-fixed-delivery-sow-audit',
+    title: '固定包干范围与毛利双岗核查',
+    asOf: '2026-12-18',
+    ledgerSignature: 'sig-v1-audit-deal',
+    verdict: '不能接',
+    headline: '固定包干范围核查完成',
+    dealId: 'OPP-1101',
+    dealTitle: '江北机场智慧运维一期',
+    evidenceRouteCompatible: true,
+  }, 'call_audit_536_v1_deal')
+  assert.equal(withDeal.anchorType, 'opportunity')
+  assert.equal(withDeal.anchorId, 'OPP-1101')
+  assert.equal(withDeal.anchorLabel, '江北机场智慧运维一期')
+
+  const withoutDeal = foldToolResult(quoted, {
+    schemaVersion: 1,
+    kind: 'workflow-audit',
+    workflowId: 'wf-fixed-delivery-sow-audit',
+    title: '固定包干范围与毛利双岗核查',
+    asOf: '2026-12-18',
+    ledgerSignature: 'sig-v1-audit-nodeal',
+    verdict: '不能接',
+    headline: '固定包干范围核查完成',
+    evidenceRouteCompatible: true,
+  }, 'call_audit_536_v1_nodeal')
+  assert.equal(withoutDeal.anchorType, 'quote')
+  assert.equal(withoutDeal.anchorId, 'BJ-2026-1201')
+  assert.equal(withoutDeal.anchorLabel, quoteLabel)
+  assert.equal(withoutDeal.lastLedgerSignature, 'sig-v1-audit-nodeal')
+  assert.equal(
+    isSessionDrifted(withoutDeal, { asOf: '2026-12-18', ledgerSignature: 'other-signature-0000' }),
+    true,
+  )
 })
 
 test('schemaVersion 2 deal-canvas with anchorType none clears stale anchorId and label (BUG-107)', () => {

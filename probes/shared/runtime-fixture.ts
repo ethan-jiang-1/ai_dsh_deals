@@ -11,6 +11,7 @@ import { redactToken } from './page-diagnostics.ts'
 import { waitFor } from './wait-for.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { resolveInstalledDshPackageDir } from '../../tools/harness/dsh-install.ts'
+import { compileCacheEnv } from '../../tools/test/compile-cache.ts'
 
 export { resolveInstalledDshPackageDir } from '../../tools/harness/dsh-install.ts'
 export { findChromePath } from '../../tools/harness/chrome.ts'
@@ -179,6 +180,7 @@ export function createIsolatedHarnessDir(prefix: string): {
   const home = join(root, 'home')
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    ...compileCacheEnv(),
     DSH_HOME: home,
     ...repoPnpmStoreEnv(REPO_ROOT),
   }

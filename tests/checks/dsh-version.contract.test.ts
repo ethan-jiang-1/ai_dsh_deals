@@ -13,11 +13,17 @@ function json(path: any) {
 test('the current verified DSH version has one machine-readable source', () => {
   const current = json('docs/verification/current-dsh.json')
   assert.match(current.verified, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/)
-  assert.match(current.node, /^>=\d+\.\d+\.\d+$/)
+  assert.match(current.node, /^(?:\^|>=)\d+\.\d+\.\d+(?:\s*\|\|\s*(?:\^|>=)\d+\.\d+\.\d+)*$/)
+  assert.equal(json('package.json').engines?.node, current.node)
   assert.equal(json('packages/dsh-deals-butler/package.json').engines.dsh, `^${current.verified}`)
   assert.equal(json('packages/dsh-deals-butler/package.json').engines.node, current.node)
-  for (const path of ['probes/bundles/harness-preset-probe/package.json', 'probes/bundles/schedule-probe/package.json']) {
+  for (const path of [
+    'probes/bundles/harness-preset-probe/package.json',
+    'probes/bundles/schedule-probe/package.json',
+    'probes/bundles/session-replay-probe/package.json',
+  ]) {
     assert.equal(json(path).engines.dsh, `^${current.verified}`)
+    assert.equal(json(path).engines.node, current.node)
   }
 })
 

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { STORY_CHARTERS, validateStoryCharters } from '../../probes/e2e/charters.ts'
-import { freezeFixtureToBundle, materializeFixture, restoreFixtureFromBundle } from '../../probes/e2e/fixtures.ts'
+import { STORY_CHARTERS, validateCharterRunnerCoverage, validateStoryCharters } from '../../probes/e2e/charters.ts'
+import { evaluateWonNoContractOracle, freezeFixtureToBundle, materializeFixture, restoreFixtureFromBundle } from '../../probes/e2e/fixtures.ts'
 import { cjkTokens, residualCjkTokens } from '../../probes/e2e/oracles.ts'
 import {
   E2eRecorder,
@@ -16,12 +16,22 @@ import {
   buildLocaleOverlayYaml,
   CdpCommandQueue,
   compositeRgbaLayers,
+  e2eConsoleErrorFilter,
+  e2eHttpErrorFilter,
+  evaluateContrastOracle,
+  evaluateDay0SubmitOracle,
+  evaluateStaticLocaleOracle,
   extractStallLogEntries,
+  isDay0SessionCreateRequest,
+  isDay0SubmitWaitReady,
+  shouldCountE2eLoadingFailed,
   summarizeCordisTree,
   validateInspectorOracle,
   wcagContrastRatio,
 } from '../../probes/e2e/session.ts'
+import { PageRuntimeGuard, RELEVANT_CONSOLE_ERROR_RE } from '../../probes/shared/page-runtime-guard.ts'
 import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
+import { buildDealBoard } from '../../packages/dsh-deals-butler/src/engine/deal-board.ts'
 
 const FAKE_USER_PATH = ['', 'Users', 'alice', 'private'].join('/')
 
@@ -256,16 +266,19 @@ test('fixture factory materializes isolated fixtures and freeze/restore handles 
     materializeFixture('v8-adversarial-edge', advDir)
     assert.equal(existsSync(join(advDir, '销售', '合同.csv')), true)
     assert.equal(existsSync(join(advDir, '销售', '回款计划.csv')), true)
+    assert.equal(existsSync(join(advDir, '规则.json')), true, 'BUG-514 adversarial fixture must ship fixture-local 规则.json')
 
     const bundleDir = join(root, 'bundle')
     freezeFixtureToBundle(advDir, bundleDir)
     // Freeze must NOT copy symlink targets into the bundle.
     assert.equal(existsSync(join(bundleDir, '原始资料', 'L1', 'decoy-escape.md')), false)
     assert.equal(existsSync(join(bundleDir, '.e2e-symlinks.json')), true)
+    assert.equal(existsSync(join(bundleDir, '规则.json')), true, 'BUG-514 freeze must keep fixture-local 规则.json')
 
     const restoredDir = join(root, 'restored')
     restoreFixtureFromBundle(bundleDir, restoredDir)
     assert.equal(existsSync(join(restoredDir, '销售', '合同.csv')), true)
+    assert.equal(existsSync(join(restoredDir, '规则.json')), true, 'BUG-514 restore must keep fixture-local 规则.json')
     const decoyStat = lstatSync(join(restoredDir, '原始资料', 'L1', 'decoy-escape.md'))
     assert.equal(decoyStat.isSymbolicLink(), true)
   } finally {
@@ -577,4 +590,315 @@ test('E2E asset map line counts match the working tree (BUG-464)', () => {
     }
   }
   assert.ok(checked >= 10, `expected at least 10 per-probe line counts in the asset map, checked ${checked}`)
+})
+
+test('BUG-514 won-no-contract oracle fails closed when the target deal is missing', () => {
+  const missing = evaluateWonNoContractOracle(undefined)
+  assert.equal(missing.ok, false, 'BUG-514 missing OPP-WON-NOCONTRACT must FAIL, not wash green via undefined')
+  assert.match(missing.summary, /missing|absent|undefined|OPP-WON-NOCONTRACT/i)
+
+  const wrongDirection = evaluateWonNoContractOracle({ id: 'OPP-WON-NOCONTRACT', receivedCents: 0 })
+  assert.equal(wrongDirection.ok, false, 'BUG-514 charter requires receivedCents==null, not a numeric fallback')
+
+  const missingStage = evaluateWonNoContractOracle({
+    id: 'OPP-WON-NOCONTRACT',
+    receivedCents: null,
+    missingContractRecord: true,
+  })
+  assert.equal(missingStage.ok, false, 'BUG-514 present deal must carry stageCode=won-pending-contract')
+
+  const missingFlag = evaluateWonNoContractOracle({
+    id: 'OPP-WON-NOCONTRACT',
+    receivedCents: null,
+    missingContractRecord: false,
+    stageCode: 'won-pending-contract',
+  })
+  assert.equal(missingFlag.ok, false, 'BUG-514 present deal must still carry missingContractRecord')
+
+  const honest = evaluateWonNoContractOracle({
+    id: 'OPP-WON-NOCONTRACT',
+    receivedCents: null,
+    missingContractRecord: true,
+    stageCode: 'won-pending-contract',
+  })
+  assert.equal(honest.ok, true, 'BUG-514 present won-no-contract deal with receivedCents==null is the complementary pass')
+})
+
+test('BUG-514 adversarial fixture keeps OPP-WON-NOCONTRACT on the deal board', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deals-e2e-won-nocontract-'))
+  try {
+    const fixture = materializeFixture('v8-adversarial-edge', dir)
+    const board = await buildDealBoard(fixture.dataDir, { asOf: '2026-12-27' })
+    const deal = board.deals.find((entry) => entry.id === 'OPP-WON-NOCONTRACT')
+    assert.ok(deal, 'BUG-514 OPP-WON-NOCONTRACT must appear in dealBoard.deals')
+    assert.equal(deal?.stageCode, 'won-pending-contract')
+    assert.equal(deal?.missingContractRecord, true)
+    assert.equal(deal?.receivedCents, null)
+    assert.equal(
+      board.unknowns.some((item) => item.reason.includes('阶段不在规则中：已赢单')),
+      false,
+      'fixture-local 规则.json must admit 已赢单 without changing product DEFAULT_RULES',
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('BUG-515 Day0 submit oracle fails closed on a no-op submit', () => {
+  const noop = evaluateDay0SubmitOracle({
+    hasWorkspaceBinding: true,
+    alertText: '',
+    draftRemainingLen: 34,
+    leftDay0: false,
+    sessionStarted: false,
+  })
+  assert.equal(noop.ok, false, 'BUG-515 submit no-op with leftover draft must FAIL')
+
+  const mismatch = evaluateDay0SubmitOracle({
+    hasWorkspaceBinding: true,
+    alertText: 'WORKSPACE_MISMATCH 工作区不匹配',
+    draftRemainingLen: 34,
+    leftDay0: false,
+    sessionStarted: false,
+  })
+  assert.equal(mismatch.ok, false, 'BUG-515 workspace mismatch must FAIL')
+
+  const worked = evaluateDay0SubmitOracle({
+    hasWorkspaceBinding: true,
+    alertText: '',
+    draftRemainingLen: 0,
+    leftDay0: true,
+    sessionStarted: true,
+  })
+  assert.equal(worked.ok, true, 'BUG-515 real state transition is the complementary pass')
+
+  const leftoverWithList = evaluateDay0SubmitOracle({
+    hasWorkspaceBinding: true,
+    alertText: '',
+    draftRemainingLen: 34,
+    leftDay0: false,
+    sessionStarted: true,
+  })
+  assert.equal(leftoverWithList.ok, false, 'BUG-515 leftover draft must FAIL even if a session URL was observed')
+
+  assert.equal(isDay0SessionCreateRequest('http://127.0.0.1:9/api/session/create', 200), true)
+  assert.equal(isDay0SessionCreateRequest('http://127.0.0.1:9/api/session/list', 200), false)
+  assert.equal(isDay0SessionCreateRequest('http://127.0.0.1:9/api/session/create', 500), false)
+
+  assert.equal(isDay0SubmitWaitReady({
+    alertText: '',
+    draftRemainingLen: 0,
+    leftDay0: false,
+    sessionStarted: false,
+  }), false, 'BUG-515 draft clear alone must not settle the wait before session/create')
+  assert.equal(isDay0SubmitWaitReady({
+    alertText: '',
+    draftRemainingLen: 0,
+    leftDay0: false,
+    sessionStarted: true,
+  }), true, 'BUG-515 wait settles once draft is cleared and session/create succeeded')
+})
+
+test('BUG-516 e2e runtime filters count ordinary console.error and same-origin /api HTTP failures', () => {
+  const ordinary = 'Encountered two children with the same key, `deal-row`.'
+  const resource = 'Failed to load resource: the server responded with a status of 500'
+  const typed = 'Uncaught TypeError: Cannot read properties of undefined (reading id)'
+  assert.equal(RELEVANT_CONSOLE_ERROR_RE.test(ordinary), false, 'shared guard relevance bar still drops ordinary console.error')
+  assert.equal(e2eConsoleErrorFilter(ordinary), true)
+  assert.equal(e2eConsoleErrorFilter(resource), true)
+  assert.equal(e2eConsoleErrorFilter(typed), true)
+
+  assert.equal(e2eHttpErrorFilter('http://127.0.0.1:9/api/session/create', 500), true)
+  assert.equal(e2eHttpErrorFilter('http://127.0.0.1:9/deals-butler/snapshot', 404), true)
+  assert.equal(e2eHttpErrorFilter('http://127.0.0.1:9/favicon.ico', 404), false)
+
+  const shared = new PageRuntimeGuard({
+    consoleErrorFilter: (text) => RELEVANT_CONSOLE_ERROR_RE.test(text),
+    httpErrorFilter: (url) => url.includes('/deals-butler/'),
+  })
+  shared.observe({
+    method: 'Runtime.consoleAPICalled',
+    params: { type: 'error', args: [{ value: ordinary }] },
+  })
+  shared.observe({
+    method: 'Runtime.consoleAPICalled',
+    params: { type: 'error', args: [{ value: resource }] },
+  })
+  shared.observe({
+    method: 'Runtime.consoleAPICalled',
+    params: { type: 'error', args: [{ value: typed }] },
+  })
+  assert.equal(shared.list().length, 1, 'shared default/relevance path stays narrow')
+
+  const e2e = new PageRuntimeGuard({
+    consoleErrorFilter: e2eConsoleErrorFilter,
+    httpErrorFilter: e2eHttpErrorFilter,
+  })
+  e2e.observe({
+    method: 'Runtime.consoleAPICalled',
+    params: { type: 'error', args: [{ value: ordinary }] },
+  })
+  e2e.observe({
+    method: 'Runtime.consoleAPICalled',
+    params: { type: 'error', args: [{ value: resource }] },
+  })
+  e2e.observe({
+    method: 'Runtime.consoleAPICalled',
+    params: { type: 'error', args: [{ value: typed }] },
+  })
+  e2e.recordResponse('http://127.0.0.1:9/api/session/create', 500)
+  assert.equal(e2e.list().filter((issue) => issue.kind === 'console-error').length, 3)
+  assert.equal(e2e.list().some((issue) => issue.kind === 'http-error' && issue.status === 500), true)
+
+  assert.equal(shouldCountE2eLoadingFailed('http://127.0.0.1:9/api/session/create', false), true)
+  assert.equal(shouldCountE2eLoadingFailed('http://127.0.0.1:9/deals-butler/snapshot', false), true)
+  assert.equal(shouldCountE2eLoadingFailed('http://127.0.0.1:9/favicon.ico', false), false)
+  assert.equal(shouldCountE2eLoadingFailed('http://127.0.0.1:9/api/session/create', true), false)
+  assert.equal(
+    shouldCountE2eLoadingFailed('http://127.0.0.1:9/deals-butler/snapshot', false, {
+      offline: true,
+      errorText: 'net::ERR_INTERNET_DISCONNECTED',
+    }),
+    false,
+    'BUG-516 intentional offline disconnect must not count as a runtime issue',
+  )
+  assert.equal(
+    shouldCountE2eLoadingFailed('http://127.0.0.1:9/deals-butler/snapshot', false, {
+      offline: false,
+      errorText: 'net::ERR_INTERNET_DISCONNECTED',
+    }),
+    true,
+    'BUG-516 the same disconnect while online must still count',
+  )
+  assert.equal(
+    shouldCountE2eLoadingFailed('network://failed', false),
+    true,
+    'BUG-516 loadingFailed with an unresolved URL must fail closed',
+  )
+})
+
+test('BUG-516 receipt turns red when console.jsonl recorded an ordinary console.error', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-e2e-console-receipt-'))
+  try {
+    const recorder = new E2eRecorder({
+      runDir: root,
+      runId: 'console-receipt-run',
+      scenarioId: 'US-V8-13',
+      fixtureId: 'v8-seeded-session',
+      viewport: { width: 1440, height: 960 },
+      theme: 'light',
+      locale: 'zh',
+      inspectorEnabled: false,
+      demo: true,
+    })
+    recorder.recordRequest({ method: 'GET', url: 'http://127.0.0.1/deals-butler/snapshot', status: 200, dealsApi: true })
+    recorder.recordConsole('error', 'Encountered two children with the same key, `deal-row`.')
+    recorder.recordStep({
+      stepId: 's1',
+      action: 'load page',
+      startedAt: new Date().toISOString(),
+      durationMs: 12,
+      status: 'pass',
+      dualTrackOracle: { ok: true, summary: 'ready' },
+    })
+    const washed = finalizeValidatedE2eRun(recorder, {
+      status: 'passed',
+      runtimeIssues: 0,
+      noClaim: ['real-llm'],
+    })
+    assert.ok(
+      washed.errors.some((error) => error.includes('CONSOLE_ERROR') || error.includes('RUNTIME_ISSUES') || error.includes('runtime_issues')),
+      'ordinary console.error must make the receipt/artifacts fail closed',
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('BUG-517 contrast oracle fails closed on zero samples and runner drops the dead focus-pill selector', () => {
+  const empty = evaluateContrastOracle({ lightItems: [], darkItems: [], missingSelectors: [] })
+  assert.equal(empty.ok, false, 'BUG-517 zero contrast samples must FAIL')
+
+  const missingDark = evaluateContrastOracle({
+    lightItems: [{ selector: '.dbt-v8-card-name', ratio: 7.2 }],
+    darkItems: [],
+    missingSelectors: [],
+  })
+  assert.equal(missingDark.ok, false, 'BUG-517 a missing scheme sample set must FAIL')
+
+  const pass = evaluateContrastOracle({
+    lightItems: [{ selector: '.dbt-v8-card-name', ratio: 7.2 }],
+    darkItems: [{ selector: '.dbt-v8-card-name', ratio: 8.1 }],
+    missingSelectors: [],
+  })
+  assert.equal(pass.ok, true)
+
+  const omittedMissing = evaluateContrastOracle({
+    lightItems: [{ selector: '.dbt-v8-card-name', ratio: 7.2 }],
+    darkItems: [{ selector: '.dbt-v8-card-name', ratio: 8.1 }],
+  })
+  assert.equal(omittedMissing.ok, false, 'BUG-517 omitted missingSelectors must FAIL closed')
+
+  const runnerSrc = readFileSync(new URL('../../probes/e2e/runner.ts', import.meta.url), 'utf8')
+  assert.equal(runnerSrc.includes('.dbt-v8-focus-pill'), false, 'dead .dbt-v8-focus-pill selector must be removed')
+  assert.equal(runnerSrc.includes('.dbt-arch-hub h2'), false, 'US-V8-12 must not require unrendered .dbt-arch-hub h2')
+  assert.equal(runnerSrc.includes('.dbt-studio-return-btn'), false, 'US-V8-12 must not require the conditional studio return button')
+
+  const missingSelector = evaluateContrastOracle({
+    lightItems: [{ selector: '.dbt-v8-card-name', ratio: 7.2 }],
+    darkItems: [{ selector: '.dbt-v8-card-name', ratio: 8.1 }],
+    missingSelectors: ['.dbt-v8-urgent-meta'],
+  })
+  assert.equal(missingSelector.ok, false, 'BUG-517 a requested selector with zero hits must FAIL even if other samples exist')
+
+  const sessionSrc = readFileSync(new URL('../../probes/e2e/session.ts', import.meta.url), 'utf8')
+  assert.match(sessionSrc, /missingSelectors/, 'auditContrast must surface unmatched selectors instead of silently continuing')
+})
+
+test('BUG-533 US-V8-01 EN check is a static locale oracle, not an in-run setLocale switch', () => {
+  const pinnedZh = evaluateStaticLocaleOracle({
+    locale: 'zh',
+    lang: 'zh-CN',
+    boardText: '在谈 已排期回款',
+    hardcodedDisambig: false,
+  })
+  assert.equal(pinnedZh.ok, true, 'zh static run must not require an EN switch')
+
+  const failedSwitch = evaluateStaticLocaleOracle({
+    locale: 'en',
+    lang: 'zh-CN',
+    boardText: '在谈 新中标增补',
+    hardcodedDisambig: true,
+  })
+  assert.equal(failedSwitch.ok, false, 'EN static run must FAIL when the page is still zh')
+
+  const enOk = evaluateStaticLocaleOracle({
+    locale: 'en',
+    lang: 'en',
+    boardText: 'Negotiating Scheduled to collect',
+    hardcodedDisambig: false,
+  })
+  assert.equal(enOk.ok, true)
+
+  const runnerSrc = readFileSync(new URL('../../probes/e2e/runner.ts', import.meta.url), 'utf8')
+  const usV801 = runnerSrc.slice(runnerSrc.indexOf("if (id === 'US-V8-01')"), runnerSrc.indexOf("if (id === 'US-V8-02')"))
+  assert.equal(usV801.includes('setLocale('), false, 'US-V8-01 must not call setLocale inside a locale-pinned run')
+  assert.match(runnerSrc, /localeOverride:\s*'en'/, 'BUG-533 --scenario all must also run US-V8-01 as a static --locale en check')
+})
+
+test('BUG-518: every repository charter declares runnerStepIds that exist in runner.ts', () => {
+  const runnerSrc = readFileSync(new URL('../../probes/e2e/runner.ts', import.meta.url), 'utf8')
+  assert.deepEqual(validateCharterRunnerCoverage(STORY_CHARTERS, runnerSrc), [])
+
+  const missingStepErrors = validateCharterRunnerCoverage(
+    [{ ...STORY_CHARTERS[0], runnerStepIds: ['non-existent-step'] }],
+    runnerSrc,
+  )
+  assert.ok(missingStepErrors.some((e) => e.includes('non-existent-step')))
+
+  const emptyStepErrors = validateCharterRunnerCoverage(
+    [{ ...STORY_CHARTERS[0], runnerStepIds: [] }],
+    runnerSrc,
+  )
+  assert.ok(emptyStepErrors.some((e) => e.includes('missing non-empty runnerStepIds')))
 })

@@ -2,7 +2,7 @@ import { loadContext } from './data.ts'
 import { daysBetween, parseIsoDate, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.ts'
 import { tableEvidence, snapshotEvidence } from './evidence.ts'
 import { formatCents, mulDivRound, parseMoneyToCents } from './money.ts'
-import { dedupeById, parseOpportunityRecord, parseReceivableRecord } from './records.ts'
+import { dedupeById, parseContractRecords, parseOpportunityRecord, parseReceivableRecord } from './records.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
 import { compareNullableNumericDesc } from './schema-boundary.ts'
 
@@ -48,20 +48,18 @@ function parseContracts(table: LoadedTable, quarter: QuarterWindow) {
   }
   if (table.status !== 'read') return result
   let signedBig = 0n
-  const seenIds = new Map<string, number>()
-  for (const record of table.rows) {
-    const id = typeof record.fields.id === 'string' ? record.fields.id.trim() : ''
-    if (id !== '') {
-      const firstRow = seenIds.get(id)
-      if (firstRow !== undefined) {
-        result.partial = true
-        result.duplicates.push({ id, firstRow, duplicateRow: record.rowNumber })
-        continue
-      }
-      seenIds.set(id, record.rowNumber)
+  const contracts = parseContractRecords(table.rows)
+  for (const duplicate of contracts.duplicates) {
+    result.partial = true
+    result.duplicates.push({ id: duplicate.id, firstRow: duplicate.first.record.rowNumber, duplicateRow: duplicate.duplicate.record.rowNumber })
+  }
+  for (const contract of contracts.unique) {
+    const { record, id, signedMs: date, amount } = contract
+    if (id === '') {
+      result.partial = true
+      result.problems.push(`第 ${record.rowNumber} 行缺少合同ID`)
+      continue
     }
-    const date = parseIsoDate(record.fields.signedDate)
-    const amount = parseMoneyToCents(record.fields.amount)
     if (date === null || !amount.ok || amount.value === undefined) {
       result.partial = true
       result.problems.push(`第 ${record.rowNumber} 行${date === null ? '签约日无效' : ''}${date === null && !amount.ok ? '，' : ''}${!amount.ok ? `合同金额无法解析：${amount.reason}` : ''}`)

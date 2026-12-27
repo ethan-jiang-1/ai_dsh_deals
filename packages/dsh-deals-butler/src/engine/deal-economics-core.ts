@@ -929,6 +929,8 @@ function mergeQuoteRules(override?: Partial<QuoteRules>): QuoteRules {
     maxStandardWarrantyYears: pick('maxStandardWarrantyYears'),
     minAdvanceRatioBps: pick('minAdvanceRatioBps'),
     fundingDaysAlert: pick('fundingDaysAlert'),
+    minHistoricalSamples: pick('minHistoricalSamples'),
+    historyDeviationThresholdBps: pick('historyDeviationThresholdBps'),
   }
 }
 
@@ -955,7 +957,8 @@ function evalFixedDelivery(
   overlay?: DealBlueprintOverlayItem,
 ): DealEvaluationResult {
   const rules = mergeQuoteRules(fd.rules)
-  const q = fd.quoteInput
+  // The tool schema permits omission; normalize it once for all quote consumers.
+  const q = { ...fd.quoteInput, scopeDefined: fd.quoteInput.scopeDefined ?? null }
   // fixed-delivery is 100% delegated to quote-core: its legal ranges are the quote.ts CSV
   // ranges (vatRate / warrantyRate / annualCapitalRate / surchargeRate are 0..10000 bps).
   assertSafeInt(q.quoteAmountCents, 'quoteAmountCents', { min: 0, max: QUOTE_CSV_MAX_MONEY_CENTS })

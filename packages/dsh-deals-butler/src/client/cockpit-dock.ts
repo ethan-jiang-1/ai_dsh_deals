@@ -673,14 +673,22 @@ export function createCockpitDock(
       const [selectedFile, setSelectedFile] = useState(null as string | null)
       const translate = typeof props?.t === 'function' ? props.t : t
       const snapshot = fusion.snapshot
-      const derivedAnchor = matter?.anchorId || fusion.focusAnchorId || 'overview'
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const sessionFocusAnchorId = typeof store.focusAnchorForSession === 'function'
+        ? store.focusAnchorForSession(sessionId)
+        : fusion.focusAnchorId
+      const derivedAnchor = matter?.anchorId || sessionFocusAnchorId || 'overview'
       const anchorId = localAnchor !== null ? localAnchor : derivedAnchor
       const activeSubView: 'ledger' | 'files' = fusion.rightbarSubView === 'files' ? 'files' : 'ledger'
       const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
 
       useEffect(() => {
-        if (fusion.focusAnchorId) setLocalAnchor(null)
-      }, [fusion.focusAnchorId])
+        setLocalAnchor(null)
+      }, [sessionId])
+
+      useEffect(() => {
+        if (sessionFocusAnchorId) setLocalAnchor(null)
+      }, [sessionFocusAnchorId])
 
       if (!snapshot || snapshot.ok === false) {
         return h('div', { className: 'dbt-dossier', 'data-testid': 'deals-dossier-tab' },
@@ -1444,7 +1452,7 @@ export function createCockpitDock(
               type: 'button',
               className: 'dbt-dossier-list-btn',
               onClick: () => {
-                store.setFocusAnchor(pc.anchorId)
+                store.setFocusAnchor(pc.anchorId, props?.sessionId)
                 if (pc.rightTabKind === 'deals-sandbox') {
                   store.setSandboxPrefill({ quoteId: pc.anchorId })
                   safeOpenRightTab(ctx, SANDBOX_TAB_KIND)

@@ -17,6 +17,8 @@ import type { DealAnalyzeInput, DealArchetypeId, DealClause, DealEvaluationResul
 import type { DealArchetypeBlueprintRecord } from '../engine/declarative-eval.ts'
 import { isPlainRecord, resolveArchetypeIdAlias, sanitizeShortLabel, evaluateDealWithBlueprint } from '../engine/declarative-eval.ts'
 import { evaluateDealEconomics, isDealAnalyzeInput } from '../engine/deal-economics-core.ts'
+import { inspectHistoryBaseline, type HistoryBaseline, type QuoteRules } from '../engine/quote-core.ts'
+import { loadRules } from '../engine/rules.ts'
 import { createEvidenceChecker, evidenceIdOf } from '../engine/evidence.ts'
 import { rememberSessionEvidence } from '../engine/session-evidence.ts'
 import { computeLedgerSignature } from '../engine/ledger-signature.ts'
@@ -36,10 +38,14 @@ import {
   buildStepInputSlice,
   runHostDeterministicOperator,
   stripDowngradedStepOutput,
+  workflowDealArchetypeMismatch,
+  collectExplicitThresholdKeysFromDeal,
+  collectExplicitCompositeSubKeysFromDeal,
   type ClarifyQuestionSpec,
   type EvidenceRefCandidate,
   type EvidenceVerifyOutcome,
   type GateReceipt,
+  type HostOperatorResult,
   type MultiRoleWorkflowSpec,
   type WorkflowStepSpec,
 } from '../engine/workflow-gate-core.ts'
@@ -479,7 +485,103 @@ export function normalizeWorkflowDealInput(raw: unknown, fallbackAsOf: string): 
   if (next.asOf === undefined || next.asOf === null) next.asOf = fallbackAsOf
   if (next.unknowns === undefined || next.unknowns === null) next.unknowns = []
   if (next.evidence === undefined || next.evidence === null) next.evidence = []
+  if (typeof next.title !== 'string' || next.title.trim() === '') {
+    next.title = typeof next.dealId === 'string' && next.dealId.trim() !== '' ? next.dealId : '未命名单据'
+  }
   return next
+}
+
+function injectHistoryPolicyIntoFixedDelivery(
+  fd: unknown,
+  policy: { readonly minHistoricalSamples: number; readonly historyDeviationThresholdBps: number },
+): unknown {
+  if (!isPlainRecord(fd)) return fd
+  const rules = isPlainRecord(fd.rules) ? { ...fd.rules } : {}
+  rules.minHistoricalSamples = policy.minHistoricalSamples
+  rules.historyDeviationThresholdBps = policy.historyDeviationThresholdBps
+  return { ...fd, rules }
+}
+
+async function loadWorkspaceHistoryPolicy(dataDir: string): Promise<{
+  readonly minHistoricalSamples: number
+  readonly historyDeviationThresholdBps: number
+} | undefined> {
+  const loaded = await loadRules(dataDir)
+  const quote = loaded.rules?.quote
+  if (!quote) return undefined
+  return {
+    minHistoricalSamples: quote.minHistoricalSamples,
+    historyDeviationThresholdBps: quote.historyDeviationThresholdBps,
+  }
+}
+
+function applyWorkspaceHistoryPolicy(
+  dealInput: unknown,
+  policy: { readonly minHistoricalSamples: number; readonly historyDeviationThresholdBps: number } | undefined,
+): unknown {
+  if (!policy || !isPlainRecord(dealInput)) return dealInput
+  const next: Record<string, unknown> = { ...dealInput }
+  if (isPlainRecord(next.fixedDelivery)) {
+    next.fixedDelivery = injectHistoryPolicyIntoFixedDelivery(next.fixedDelivery, policy)
+  }
+  if (isPlainRecord(next.composite) && Array.isArray(next.composite.subPackages)) {
+    next.composite = {
+      ...next.composite,
+      subPackages: next.composite.subPackages.map((rawSp) => {
+        if (!isPlainRecord(rawSp) || !isPlainRecord(rawSp.fixedDelivery)) return rawSp
+        return { ...rawSp, fixedDelivery: injectHistoryPolicyIntoFixedDelivery(rawSp.fixedDelivery, policy) }
+      }),
+    }
+  }
+  return next
+}
+
+function pushHistoryBaselineUnknowns(dealInput: unknown, unknowns: DealUnknown[]): void {
+  if (!isPlainRecord(dealInput)) return
+  const seen = new Set(unknowns.map((item) => `${item.item}\u0000${item.reason}`))
+  const push = (unknown: DealUnknown | null) => {
+    if (!unknown) return
+    const key = `${unknown.item}\u0000${unknown.reason}`
+    if (seen.has(key)) return
+    seen.add(key)
+    unknowns.push(unknown)
+  }
+  if (isPlainRecord(dealInput.fixedDelivery)) {
+    const inspection = inspectHistoryBaseline(
+      (dealInput.fixedDelivery.historyBaseline ?? null) as HistoryBaseline | null,
+      isPlainRecord(dealInput.fixedDelivery.rules) ? dealInput.fixedDelivery.rules as Pick<QuoteRules, 'minHistoricalSamples' | 'historyDeviationThresholdBps'> : null,
+    )
+    push(inspection.unknown)
+  }
+  if (isPlainRecord(dealInput.composite) && Array.isArray(dealInput.composite.subPackages)) {
+    for (const rawSp of dealInput.composite.subPackages) {
+      if (!isPlainRecord(rawSp) || !isPlainRecord(rawSp.fixedDelivery)) continue
+      const inspection = inspectHistoryBaseline(
+        (rawSp.fixedDelivery.historyBaseline ?? null) as HistoryBaseline | null,
+        isPlainRecord(rawSp.fixedDelivery.rules) ? rawSp.fixedDelivery.rules as Pick<QuoteRules, 'minHistoricalSamples' | 'historyDeviationThresholdBps'> : null,
+      )
+      push(inspection.unknown)
+    }
+  }
+}
+
+function applyWorkflowExitAction(
+  action: string,
+  flags: { hasBlocked: boolean; hasEscalated: boolean; hasDegraded: boolean },
+): 'blocked' | 'escalated' | 'degraded' | 'completed' {
+  if (action === 'block') {
+    flags.hasBlocked = true
+    return 'blocked'
+  }
+  if (action === 'escalate-boss') {
+    flags.hasEscalated = true
+    return 'escalated'
+  }
+  if (action === 'downgrade-unverified' || action === 'retry') {
+    flags.hasDegraded = true
+    return 'degraded'
+  }
+  return 'completed'
 }
 
 function buildHeadline(
@@ -534,6 +636,8 @@ export async function runMultiRoleWorkflow(options: {
   } = options
   const asOf = options.asOf ?? new Date().toISOString().slice(0, 10)
   const dealInput = normalizeWorkflowDealInput(rawDealInput, asOf)
+  const historyPolicy = await loadWorkspaceHistoryPolicy(dataDir)
+  const hostDealInput = applyWorkspaceHistoryPolicy(dealInput, historyPolicy)
   const stepRecords: WorkflowStepExecutionRecord[] = []
   const gateReceipts: GateReceipt[] = []
   const stepOutputs: Record<string, unknown> = Object.create(null)
@@ -590,6 +694,35 @@ export async function runMultiRoleWorkflow(options: {
       askUserQuestions: [],
       notes: [],
       error: waveCheck.issues.map((i) => `${i.jsonPath}: ${i.message}`).join('；'),
+    }
+  }
+
+  const archetypeMismatch = workflowDealArchetypeMismatch(workflow, dealInput)
+  if (archetypeMismatch) {
+    const question: ClarifyQuestionSpec = {
+      id: 'workflow_archetype_mismatch',
+      header: '适用单型',
+      question: archetypeMismatch,
+      fieldPath: 'archetypeId',
+    }
+    return {
+      ok: true,
+      workflowId: workflow.id,
+      title: workflow.title,
+      mode: 'live',
+      status: 'clarified',
+      verdict: '待核实',
+      escalated: false,
+      humanApprovalNeeded: false,
+      asOf,
+      dataDir,
+      headline: buildHeadline(workflow.title, 'clarified', '待核实', 0, false),
+      steps: stepRecords,
+      gateReceipts,
+      unknowns,
+      evidenceChips,
+      askUserQuestions: [question],
+      notes: [archetypeMismatch],
     }
   }
 
@@ -798,54 +931,11 @@ export async function runMultiRoleWorkflow(options: {
         stepOutputs[step.stepId] = receipt.downgradedPaths.length > 0
           ? stripDowngradedStepOutput(structured, receipt.downgradedPaths)
           : structured
-        if (receipt.action === 'block') {
-          hasBlocked = true
-          return {
-            stepId: step.stepId,
-            roleId: step.roleId,
-            titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-            kind: step.kind,
-            wave: waveIndex,
-            status: 'blocked',
-            attempts: attempt + 1,
-            subagentName: name,
-            exitAction: receipt.action,
-          }
-        }
-        if (receipt.action === 'escalate-boss') {
-          hasEscalated = true
-          return {
-            stepId: step.stepId,
-            roleId: step.roleId,
-            titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-            kind: step.kind,
-            wave: waveIndex,
-            status: 'escalated',
-            attempts: attempt + 1,
-            subagentName: name,
-            exitAction: receipt.action,
-          }
-        }
-        if (receipt.action === 'downgrade-unverified') {
-          hasDegraded = true
-          return {
-            stepId: step.stepId,
-            roleId: step.roleId,
-            titleZh: step.titleZh,
-      titleEn: step.titleEn,
-      allowedEvidenceScopes: step.allowedEvidenceScopes,
-            kind: step.kind,
-            wave: waveIndex,
-            status: 'degraded',
-            attempts: attempt + 1,
-            subagentName: name,
-            exitAction: receipt.action,
-          }
-        }
+        const exitFlags = { hasBlocked, hasEscalated, hasDegraded }
+        const stepStatus = applyWorkflowExitAction(receipt.action, exitFlags)
+        hasBlocked = exitFlags.hasBlocked
+        hasEscalated = exitFlags.hasEscalated
+        hasDegraded = exitFlags.hasDegraded
         return {
           stepId: step.stepId,
           roleId: step.roleId,
@@ -854,7 +944,7 @@ export async function runMultiRoleWorkflow(options: {
       allowedEvidenceScopes: step.allowedEvidenceScopes,
           kind: step.kind,
           wave: waveIndex,
-          status: 'completed',
+          status: stepStatus,
           attempts: attempt + 1,
           subagentName: name,
           exitAction: receipt.action,
@@ -1171,35 +1261,103 @@ export async function runMultiRoleWorkflow(options: {
 
     for (const step of hostSteps) {
       if (!step.hostOperator) continue
+      const stepMaxRetries = Math.min(MAX_WORKFLOW_RETRIES, Math.max(0, step.exitGate.maxRetries ?? 0))
+      const workflowMaxRetries = Math.min(
+        MAX_WORKFLOW_RETRIES,
+        Math.max(0, workflow.limits.maxRetriesPerStep ?? MAX_WORKFLOW_RETRIES),
+      )
+      const maxRetries = Math.min(stepMaxRetries, workflowMaxRetries)
+      const gateStep = maxRetries === stepMaxRetries
+        ? step
+        : { ...step, exitGate: { ...step.exitGate, maxRetries } }
       const bp = resolveBlueprintForDeal(dealInput, blueprints)
-      const typedDealInput: DealAnalyzeInput | undefined = isDealAnalyzeInput(dealInput) ? dealInput : undefined
-      const opRes = runHostDeterministicOperator(step.hostOperator, {
-        dealInput: typedDealInput,
-        blueprint: bp,
-        blueprintById,
-        ...(customKernels ? { customKernels } : {}),
-        stepOutputs,
-        gateReceipts,
-        stepStatuses,
-      })
-      const exitPayload = {
-        verdict: opRes.verdict,
-        evaluation: opRes.evaluation,
-        clauses: opRes.evaluation?.clauses ?? [],
-        injectedUnknowns: opRes.injectedUnknowns,
-        notes: opRes.notes,
+      const typedDealInput: DealAnalyzeInput | undefined = isDealAnalyzeInput(hostDealInput) ? hostDealInput : undefined
+      let opRes: HostOperatorResult | undefined
+      let exitReceipt: GateReceipt | undefined
+      let hostAttempts = 0
+      try {
+        for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+          hostAttempts = attempt + 1
+          opRes = runHostDeterministicOperator(step.hostOperator, {
+            dealInput: typedDealInput,
+            blueprint: bp,
+            blueprintById,
+            ...(customKernels ? { customKernels } : {}),
+            stepOutputs,
+            gateReceipts,
+            stepStatuses,
+          })
+          const exitPayload = {
+            verdict: opRes.verdict,
+            evaluation: opRes.evaluation,
+            clauses: opRes.evaluation?.clauses ?? [],
+            injectedUnknowns: opRes.injectedUnknowns,
+            notes: opRes.notes,
+          }
+          exitReceipt = evaluateExitGate(gateStep, exitPayload, {
+            attempt,
+            dealInput,
+            evidenceVerifier: () => ({ verified: true }),
+          })
+          gateReceipts.push(exitReceipt)
+          if (exitReceipt.action === 'retry' && attempt < maxRetries) continue
+          stepOutputs[step.stepId] = exitReceipt.downgradedPaths.length > 0
+            ? stripDowngradedStepOutput(exitPayload, exitReceipt.downgradedPaths)
+            : exitPayload
+          break
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        hasBlocked = true
+        unknowns.push({
+          item: '宿主算子执行失败',
+          reason: message,
+          needed: '修正单据语义后再核查',
+          impactsEconomics: true,
+        })
+        notes.push(message)
+        finalVerdict = '不能接'
+        stepRecords.push({
+          stepId: step.stepId,
+          roleId: step.roleId,
+          titleZh: step.titleZh,
+          titleEn: step.titleEn,
+          allowedEvidenceScopes: step.allowedEvidenceScopes,
+          kind: step.kind,
+          wave: wIdx,
+          status: 'blocked',
+          attempts: hostAttempts || 1,
+          exitAction: 'block',
+          note: message,
+        })
+        continue
       }
-      const exitReceipt = evaluateExitGate(step, exitPayload, {
-        attempt: 0,
-        dealInput,
-        evidenceVerifier: () => ({ verified: true }),
-      })
-      gateReceipts.push(exitReceipt)
-      stepOutputs[step.stepId] = exitPayload
+      if (!opRes || !exitReceipt) {
+        hasBlocked = true
+        finalVerdict = '不能接'
+        stepRecords.push({
+          stepId: step.stepId,
+          roleId: step.roleId,
+          titleZh: step.titleZh,
+          titleEn: step.titleEn,
+          allowedEvidenceScopes: step.allowedEvidenceScopes,
+          kind: step.kind,
+          wave: wIdx,
+          status: 'blocked',
+          attempts: hostAttempts || 1,
+          exitAction: 'block',
+          note: '宿主步骤未产出出口回执',
+        })
+        continue
+      }
       unknowns.push(...opRes.injectedUnknowns)
       notes.push(...opRes.notes)
       if (opRes.escalated) hasEscalated = true
-      if (exitReceipt.action === 'block') hasBlocked = true
+      const hostFlags: { hasBlocked: boolean; hasEscalated: boolean; hasDegraded: boolean } = { hasBlocked, hasEscalated, hasDegraded }
+      const hostStatus = applyWorkflowExitAction(exitReceipt.action, hostFlags)
+      hasBlocked = hostFlags.hasBlocked
+      hasEscalated = hostFlags.hasEscalated
+      hasDegraded = hostFlags.hasDegraded
       if (opRes.evaluation) {
         finalEvaluation = serializeEvaluation(opRes.evaluation)
         finalClauses = opRes.evaluation.clauses
@@ -1209,9 +1367,13 @@ export async function runMultiRoleWorkflow(options: {
       if (opRes.flippedLocks && opRes.flippedLocks.length > 0 && opRes.evaluation && typedDealInput !== undefined) {
         try {
           const typedInput = typedDealInput
+          const explicitThresholdKeys = collectExplicitThresholdKeysFromDeal(typedInput)
+          const explicitSubKeys = collectExplicitCompositeSubKeysFromDeal(typedInput)
           const preEval = bp
             ? evaluateDealWithBlueprint(typedInput, bp, {}, {
-              respectInputThresholds: false,
+              respectInputThresholds: true,
+              explicitThresholdKeys,
+              explicitSubKeys,
               blueprintById,
               ...(customKernels ? { customKernels } : {}),
             }).result
@@ -1222,7 +1384,7 @@ export async function runMultiRoleWorkflow(options: {
           const postPrim = unit === 'tenths-month' ? opRes.evaluation.primaryMetric.valueTenthsMonth : opRes.evaluation.primaryMetric.valueBps
           finalAuditDelta = {
             preVerdict: preEval.verdict,
-            postVerdict: exitReceipt.action === 'block' ? '不能接' : opRes.verdict,
+            postVerdict: exitReceipt.action === 'block' ? '不能接' : (hostStatus === 'completed' ? opRes.verdict : '待核实'),
             preNetProfitCents: preEval.netProfitCents.toString(),
             postNetProfitCents: opRes.evaluation.netProfitCents.toString(),
             preventedOverstatementCents: prevented.toString(),
@@ -1235,7 +1397,9 @@ export async function runMultiRoleWorkflow(options: {
           finalAuditDelta = undefined
         }
       }
-      finalVerdict = exitReceipt.action === 'block' ? '不能接' : opRes.verdict
+      finalVerdict = exitReceipt.action === 'block'
+        ? '不能接'
+        : (hostStatus === 'completed' ? opRes.verdict : (opRes.verdict === '能接' ? '待核实' : opRes.verdict))
       stepRecords.push({
         stepId: step.stepId,
         roleId: step.roleId,
@@ -1244,8 +1408,8 @@ export async function runMultiRoleWorkflow(options: {
       allowedEvidenceScopes: step.allowedEvidenceScopes,
         kind: step.kind,
         wave: wIdx,
-        status: exitReceipt.action === 'block' ? 'blocked' : (hasEscalated ? 'escalated' : (hasDegraded ? 'degraded' : 'completed')),
-        attempts: 1,
+        status: hostStatus,
+        attempts: hostAttempts,
         exitAction: exitReceipt.action,
         note: opRes.notes.join('；'),
       })
@@ -1267,6 +1431,7 @@ export async function runMultiRoleWorkflow(options: {
     finalAuditDelta = { ...finalAuditDelta, postVerdict: finalVerdict }
   }
   const humanApprovalNeeded = hasEscalated && (workflow.humanApprovalGate?.requiredBeforeEscalation ?? true)
+  pushHistoryBaselineUnknowns(hostDealInput, unknowns)
 
   return {
     ok: true,

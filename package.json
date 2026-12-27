@@ -5,6 +5,9 @@
   "description": "生意管家 V0.1 framework for DeepSeek Harness: deterministic deal judgment, evidence, skills, and a three-question home panel.",
   "type": "module",
   "packageManager": "pnpm@11.28.5",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
   "scripts": {
     "build": "node tools/build/build-plugin.ts && tsc -p packages/dsh-deals-companion-template/tsconfig.build.json && tsc -p probes/bundles/harness-preset-probe/tsconfig.build.json && tsc -p probes/bundles/schedule-probe/tsconfig.build.json && tsc -p probes/bundles/session-replay-probe/tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",

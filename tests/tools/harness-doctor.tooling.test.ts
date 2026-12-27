@@ -5,10 +5,26 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { runHarnessDoctor } from '../../tools/harness/doctor.ts'
+import { runHarnessDoctor, satisfiesNodeEngine } from '../../tools/harness/doctor.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const HARNESS_CLI = join(REPO_ROOT, 'tools', 'harness', 'harness.ts')
+
+test('satisfiesNodeEngine matches caret, >=, and || branches and rejects non-LTS Node 25.x', () => {
+  const engine = '^24.22.3 || >=26.13.1'
+  for (const ok of ['24.22.3', '24.23.0', 'v24.99.0', '26.13.1', '27.0.0']) {
+    assert.equal(satisfiesNodeEngine(ok, engine), true, `expected ${ok} to satisfy ${engine}`)
+  }
+  for (const bad of ['24.22.2', '22.15.0', '25.0.0', '25.9.9', '26.13.0', '', 'bogus']) {
+    assert.equal(satisfiesNodeEngine(bad, engine), false, `expected ${bad} to be rejected by ${engine}`)
+  }
+  assert.equal(satisfiesNodeEngine('24.22.3', '>=24.22.3'), true)
+  assert.equal(satisfiesNodeEngine('25.0.0', '>=24.22.3'), true)
+  assert.equal(satisfiesNodeEngine('24.22.2', '>=24.22.3'), false)
+  for (const malformed of ['', '^24.22.3 || ', '~24.22.3', '>=abc']) {
+    assert.equal(satisfiesNodeEngine('24.23.0', malformed), false, `expected malformed spec ${JSON.stringify(malformed)} to fail closed`)
+  }
+})
 
 test('harness doctor CLI is read-only and emits structured checks for clean repo', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'deals-doctor-clean-'))

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyProcessNice, hasExplicitConcurrencyFlag, testWorkerBudget } from '../tools/test/cpu-budget.ts'
+import { compileCacheEnv } from '../tools/test/compile-cache.ts'
 import { verifyTrackedHygiene } from './rules/hygiene.ts'
 
 applyProcessNice()
@@ -12,6 +13,10 @@ applyProcessNice()
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const scratch = mkdtempSync(join(tmpdir(), 'deals-gate-negative-'))
 const copy = join(scratch, 'repo')
+const gateChildEnv: NodeJS.ProcessEnv = {
+  ...process.env,
+  ...compileCacheEnv({ ephemeralDir: join(scratch, 'compile-cache') }),
+}
 
 function copyFilter(source: any) {
   const rel = relative(repoRoot, source)
@@ -30,7 +35,7 @@ function run(args: string[]) {
   const finalArgs = args[0] === '--test' && !hasExplicitConcurrencyFlag(args)
     ? ['--test', `--test-concurrency=${testWorkerBudget()}`, ...args.slice(1)]
     : args
-  return spawnSync(process.execPath, finalArgs, { cwd: copy, encoding: 'utf8' })
+  return spawnSync(process.execPath, finalArgs, { cwd: copy, env: gateChildEnv, encoding: 'utf8' })
 }
 
 function runGate(args: any) {
@@ -787,6 +792,13 @@ try {
     (text: string) => `${text}\nexport const _negDotCatch = (p: Promise<void>) => p.catch(() => {})\n`,
     ['checks/rules/code-invariants.ts'],
     'no-silent-catch-in-host-tools',
+  )
+  expectFailure(
+    'probes 丢弃 waitForSelector(...).catch(...) 返回值会被 no-discarded-wait-for-selector 拦截',
+    'probes/e2e/runner.ts',
+    (text: string) => `${text}\nexport async function _negDiscardedWait(s: { waitForSelector: (sel: string) => Promise<boolean> }) { await s.waitForSelector('[data-testid="x"]').catch(() => false) }\n`,
+    ['checks/rules/code-invariants.ts'],
+    'no-discarded-wait-for-selector',
   )
   // Pass -> Fail -> Pass bite proofs for checks/rules/module-boundaries.ts (5 rules).
   expectFailure(

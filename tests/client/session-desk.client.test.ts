@@ -10,7 +10,7 @@ import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/ho
 import { zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
 import { flattenLocale } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
 import { SHELL_CSS } from '../../packages/dsh-deals-butler/src/client/styles.ts'
-import { findAll, find, hookReact, mount } from '../helpers/client-hooks.ts'
+import { findAll, find, hookReact, html, mount } from '../helpers/client-hooks.ts'
 
 const require = createRequire(import.meta.url)
 const React = require('react')
@@ -269,17 +269,34 @@ test('BUG-276 (desk): missing overdue/collection amounts render 缺失/— inste
 })
 
 test('BUG-286: InlineEvidenceViewer refetches when scope changes with same evidenceId/asOf/quarter', async () => {
-  const { readFileSync: rfs } = await import('node:fs')
-  const deskSrc = rfs(new URL('../../packages/dsh-deals-butler/src/client/session-desk-view.ts', import.meta.url), 'utf8')
-  const viewerStart = deskSrc.indexOf('function InlineEvidenceViewer')
-  assert.ok(viewerStart >= 0, 'InlineEvidenceViewer must exist')
-  const viewerSlice = deskSrc.slice(viewerStart, viewerStart + 1800)
-  const depMatch = viewerSlice.match(/useEffect\([\s\S]*?},\s*\[([^\]]+)\]\)/)
-  assert.ok(depMatch, 'InlineEvidenceViewer useEffect dep array must exist')
-  assert.match(depMatch[1], /\bscope\b/, `InlineEvidenceViewer useEffect must depend on scope (got [${depMatch[1]}])`)
-  assert.match(depMatch[1], /\bevidenceId\b/)
-  assert.match(depMatch[1], /\basOf\b/)
-  assert.match(depMatch[1], /\bquarter\b/)
+  const { createSessionDeskView } = await import('../../packages/dsh-deals-butler/src/client/session-desk-view.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const { createSessionFusionStore } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
+  const previous = globalThis.fetch
+  const pending: Array<{ url: string; resolve: (value: Response) => void; reject: (error: Error) => void }> = []
+  globalThis.fetch = ((url: string) => new Promise<Response>((resolve, reject) => pending.push({ url, resolve, reject }))) as typeof fetch
+  const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)) }
+  try {
+    const desk = createSessionDeskView(hookReact, createUiPrimitives(hookReact), createSessionFusionStore(), {
+      OriginalContent: ({ result }: any) => hookReact.createElement('span', null, result.text), QuoteSandboxPanel: () => null, DealCanvasPanel: () => null, PANEL_ID: 'deals',
+    })
+    const props = { t: (key: string) => key, item: { evidenceId: 'ev_1', file: 'a.md' }, asOf: '2026-12-21', quarter: '2026Q4', onClose() {} }
+    const root = mount(desk.InlineEvidenceViewer, props)
+    pending[0].resolve(new Response(JSON.stringify({ ok: true, evidenceId: 'ev_1', text: 'SNAPSHOT BODY' }))); await flush()
+    assert.match(html(root.element), /SNAPSHOT BODY/)
+    root.setProps({ ...props, scope: 'session' })
+    assert.doesNotMatch(html(root.element), /SNAPSHOT BODY/)
+    assert.match(pending[1].url, /scope=session/)
+    pending[1].reject(new Error('scope failed')); await flush()
+    assert.match(html(root.element), /scope failed/)
+    root.setProps({ ...props, scope: 'session-2' })
+    root.setProps({ ...props, scope: 'session-3' })
+    pending[2].resolve(new Response(JSON.stringify({ ok: true, evidenceId: 'ev_1', text: 'LATE BODY' }))); await flush()
+    assert.doesNotMatch(html(root.element), /LATE BODY/)
+    pending[3].resolve(new Response(JSON.stringify({ ok: true, evidenceId: 'ev_1', text: 'CURRENT BODY' }))); await flush()
+    assert.match(html(root.element), /CURRENT BODY/)
+    root.unmount()
+  } finally { globalThis.fetch = previous }
 })
 
 function makeAuditEntry(over: Record<string, any> = {}) {

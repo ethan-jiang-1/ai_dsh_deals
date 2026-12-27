@@ -21,6 +21,8 @@ export interface StoryCharter {
   readonly no_claim: readonly string[]
   /** The backend oracle cannot be met without real DSH Inspector sampling (`--inspector`). */
   readonly requiresInspector?: boolean
+  /** Runner `session.step('<id>', ...)` IDs that enforce this charter's steps and oracles. */
+  readonly runnerStepIds?: readonly string[]
 }
 
 const VAGUE_ORACLES = new Set([
@@ -118,6 +120,58 @@ export function validateStoryCharters(payload: unknown): string[] {
     if (item.requiresInspector !== undefined && typeof item.requiresInspector !== 'boolean') {
       errors.push(`${label}: 'requiresInspector' must be a boolean when present`)
     }
+    if (item.runnerStepIds !== undefined) {
+      if (
+        !Array.isArray(item.runnerStepIds)
+        || item.runnerStepIds.length === 0
+        || !item.runnerStepIds.every((x) => typeof x === 'string' && x.trim() !== '')
+      ) {
+        errors.push(`${label}: 'runnerStepIds' must be a non-empty list of non-blank strings when present`)
+      } else {
+        const seenStepIds = new Set<string>()
+        for (const stepId of item.runnerStepIds) {
+          if (seenStepIds.has(stepId)) errors.push(`${label}: duplicate runnerStepId '${stepId}'`)
+          seenStepIds.add(stepId)
+        }
+      }
+    }
+  }
+  return errors
+}
+
+/**
+ * Extract literal `session.step('<id>', ...)` step IDs from runner source and verify
+ * every charter declares at least one mapped runner step that actually exists.
+ */
+export function extractRunnerStepIds(runnerSource: string): Set<string> {
+  const ids = new Set<string>()
+  const re = /\bsession\.step\(\s*['"]([^'"]+)['"]/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(runnerSource)) !== null) {
+    if (match[1]) ids.add(match[1])
+  }
+  return ids
+}
+
+export function validateCharterRunnerCoverage(
+  charters: readonly StoryCharter[],
+  runnerSource: string,
+): string[] {
+  const errors: string[] = []
+  const runnerSteps = extractRunnerStepIds(runnerSource)
+  for (const charter of charters) {
+    if (!runnerSource.includes(`'${charter.id}'`) && !runnerSource.includes(`"${charter.id}"`)) {
+      errors.push(`${charter.id}: missing scenario handler in runner.ts`)
+    }
+    if (!Array.isArray(charter.runnerStepIds) || charter.runnerStepIds.length === 0) {
+      errors.push(`${charter.id}: missing non-empty runnerStepIds mapping`)
+      continue
+    }
+    for (const stepId of charter.runnerStepIds) {
+      if (!runnerSteps.has(stepId)) {
+        errors.push(`${charter.id}: runnerStepId '${stepId}' not found in runner.ts session.step(...)`)
+      }
+    }
   }
   return errors
 }
@@ -136,7 +190,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '首屏直接落到眼前生意盘，核对定心总调、三格钱袋子与 14 单卡片',
       '展开跨季度回款时间线，断言 2027-01-15 宁海回款与未排期汇总可见',
       '切换四列看板与清单视图，按阶段筛选并输入关键字搜索，展开过去已结',
-      '切换深色主题审计文字对比度，检查 L0 零黑话与英文态零中文泄露',
+      '切换深色主题审计文字对比度，并在独立 --locale 静态运行中检查当前 locale 的 L0 文案',
     ],
     user_visible_oracle: '首屏三格钱包与 /deals-butler/snapshot 整数分精确对齐；2027-01-15 与四列看板无溢出；L0 零 V8_L0_BANNED_JARGON；深色模式正文对比度达标；EN 模式界面与关键业务标签无意外中文泄露',
     backend_state_oracle: 'snapshot.dealBoard.deals.length==14 AND cashSummary.unscheduledCents==840000000 AND cashSummary.negotiatingTotalCents equals sum(negotiating deal.amountCents) AND cashTimeline contains 2027-01-15',
@@ -145,6 +199,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '搜索仅匹配过去已结项目时验证是否自动展开过去分组',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['open-home', 'timeline-kanban-search', 'dark-mode-contrast', 'en-locale-check'],
     no_claim: ['real-remote-llm-turns', 'real-enterprise-data', 'human-aesthetic-signoff'],
   },
   {
@@ -168,6 +223,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '从单层抽屉内钻原文后按 Escape 是否直接关闭整个抽屉而丢掉简报上下文',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['open-deal-and-filter-flip', 'inline-ask-prefill-sandbox'],
     no_claim: ['real-remote-llm-turns', 'screen-reader-full-audit'],
   },
   {
@@ -190,6 +246,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '在 OPP-1101 沙盒打开时直接点下一单切到 OPP-1102 是否串用草稿状态',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['evidence-inline-view-and-escape-stack', 'formal-sandbox-dirty-and-unsolvable', 'rough-sandbox-and-flip-isolation'],
     no_claim: ['real-remote-llm-turns', 'clipboard-os-permission-in-headless'],
   },
   {
@@ -212,6 +269,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '原型键或伪造 dealId 键名不得污染原型链',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['check-qualify-and-reload', 'ledger-signature-isolation'],
     no_claim: ['cross-device-sync', 'real-enterprise-data'],
   },
   {
@@ -234,6 +292,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '外部源滞后与应收对账在非 demo 模式不得出现演示数据标记',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['timeline-to-contract-and-l1-doc'],
     no_claim: ['real-email-feishu-connector', 'real-bank-statement'],
   },
   {
@@ -257,6 +316,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '无 CSRF intent 头的 POST /deals-butler/archetype-override 必须返回 403',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['studio-jump-drawer-cleanup-and-csrf', 'studio-save-1500-and-restore'],
     no_claim: ['real-remote-llm-turns', 'multi-user-concurrent-save'],
   },
   {
@@ -279,6 +339,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '仅存在 报价/历史项目.csv 时 Host 是否仍能正常返回 ok==true',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['day0-coldstart', 'partial-load'],
     no_claim: ['arbitrary-mixed-excel-decomposition', 'real-remote-llm-turns'],
   },
   {
@@ -303,6 +364,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '已赢单但无合同行的商机在回款表已读时是否仍输出 receivedCents==null 并显示缺表',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['adversarial-accounting-invariants'],
     no_claim: ['real-erp-sync', 'multi-currency-fx'],
   },
   {
@@ -325,6 +387,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '正在查看的单子从盘上消失时不得留存僵尸抽屉或抛 undefined 异常',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['amount-refresh-offline-swr-and-open-drawer-delete'],
     no_claim: ['service-worker-offline-mode', 'multi-tab-conflict'],
   },
   {
@@ -348,6 +411,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       'DealBriefDrawer 打开时按 Tab 是否直接跑到背景页按钮上',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['mobile-390-overflow-sweep', 'drawer-modal-focus-trap'],
     no_claim: ['real-ios-safari-touch', 'full-wcag-aaa-certification'],
   },
   {
@@ -373,6 +437,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       'EN 态下顺口问与交接提示词是否仍注入中文',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['en-l0-sweep', 'en-drawer-and-sandbox', 'en-studio-and-configbay'],
     no_claim: ['human-english-copyediting-signoff', 'real-remote-llm-turns'],
   },
   {
@@ -396,6 +461,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       'trade-epc.peakCashCapCents 滑块 max==1e14 导致拖动 1px 跳变数十亿',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['studio-7-archetypes-and-moq', 'studio-slider-and-mobile-dark', 'studio-save-default-over-rules-json'],
     no_claim: ['real-remote-llm-turns', 'concurrent-multi-owner-save'],
   },
   {
@@ -414,12 +480,13 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '回到预置会话的决策研判总览点击 HT-2026-041 逾期提醒，断言打开的是逾期期次而非已结清第 1 期',
     ],
     user_visible_oracle: '决策研判显示真实毛利利润桥与三条均显示达线的谈判路径；按 Escape 先关闭顶层 SmartRouterModal 且不误关底层 DealBriefDrawer；点击 HT-2026-041 逾期提醒显示真实未付金额与逾期天数而非 ¥0 绿色已结清；无 React 重复 key 错误',
-    backend_state_oracle: '/e2e-seed 注入后 dealsMatter.anchorId==BJ-2026-1201 且 dealsAudit.entries.length==1；snapshot 中 HT-2026-041 存在多条回款行且逾期金额 > 0',
+    backend_state_oracle: '/e2e-seed 注入 quote_turn 后 dealsMatter.anchorId==BJ-2026-1201；再注入带 dealId 的 audit_turn 后 dealsMatter.anchorId==OPP-1101 且 dealsAudit.entries.length==1；snapshot 中 HT-2026-041 存在多条回款行且逾期金额 > 0',
     misuse_variants: [
       'SmartRouterModal 盖在 DealBriefDrawer 之上时按 Escape 是否关闭底层抽屉并把弹窗卡死',
       '同一合同首期已付次期逾期时按 contractId.find() 是否误开已付期次',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['seed-quote-and-audit-turns', 'decision-desk-profit-bridge-and-three-paths', 'overdue-reminder-opens-unpaid-installment', 'smart-router-modal-escape-stack'],
     no_claim: ['real-remote-llm-turns', 'real-subagent-execution'],
   },
   {
@@ -443,6 +510,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '在 AI 代配输入 sk-live-secret-1234567890abcdef 是否在本地被拦截且不回显',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['xlsx-mapped-seam-parity', 'confighub-jargon-secret-and-it-tabs'],
     no_claim: ['real-feishu-erp-credentials', 'arbitrary-multi-sheet-excel'],
   },
   {
@@ -466,6 +534,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '冷启动态侧栏 forceRefresh 失败时 Home 是否静默吞错',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['day0-submit-and-host-boundaries'],
     no_claim: ['real-remote-llm-turns', 'tls-reverse-proxy-deployment'],
   },
   {
@@ -489,6 +558,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
       '120 期回款展开后是否触发宿主主线程长卡顿（>200ms stall）或页面溢出',
     ],
     derived_from_sut_code: false,
+    runnerStepIds: ['scale-stress-120-deals'],
     no_claim: ['production-10000-row-benchmark', 'browser-fps-profiling-signoff'],
   },
 ])

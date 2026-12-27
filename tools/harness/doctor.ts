@@ -41,21 +41,54 @@ function lstatOrNull(targetPath: string) {
   }
 }
 
+const DEFAULT_NODE_ENGINE = '^24.22.3 || >=26.13.1'
+const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+const COMPARATOR_RE = /^(>=|<=|>|<|\^|=)?(\d+)\.(\d+)\.(\d+)$/
+
 function parseSemver(raw: string): [number, number, number] | null {
-  const m = /(\d+)\.(\d+)\.(\d+)/.exec(raw)
+  const m = SEMVER_RE.exec(raw.trim())
   if (!m) return null
   return [Number(m[1]), Number(m[2]), Number(m[3])]
 }
 
-function meetsMinVersion(current: string, minSpec: string): boolean {
-  const cur = parseSemver(current)
-  const req = parseSemver(minSpec)
-  if (!cur || !req) return false
+function compareSemver(a: readonly [number, number, number], b: readonly [number, number, number]): number {
   for (let i = 0; i < 3; i += 1) {
-    if (cur[i] > req[i]) return true
-    if (cur[i] < req[i]) return false
+    if (a[i] > b[i]) return 1
+    if (a[i] < b[i]) return -1
   }
-  return true
+  return 0
+}
+
+function matchesComparator(cur: readonly [number, number, number], token: string): boolean {
+  const m = COMPARATOR_RE.exec(token)
+  if (!m) return false
+  const op = m[1] ?? '='
+  const target: [number, number, number] = [Number(m[2]), Number(m[3]), Number(m[4])]
+  const cmp = compareSemver(cur, target)
+  if (op === '>=') return cmp >= 0
+  if (op === '>') return cmp > 0
+  if (op === '<=') return cmp <= 0
+  if (op === '<') return cmp < 0
+  if (op === '=') return cmp === 0
+  if (cmp < 0) return false
+  if (target[0] > 0) return compareSemver(cur, [target[0] + 1, 0, 0]) < 0
+  if (target[1] > 0) return compareSemver(cur, [0, target[1] + 1, 0]) < 0
+  return compareSemver(cur, [0, 0, target[2]]) === 0
+}
+
+export function satisfiesNodeEngine(current: string, rangeSpec: string): boolean {
+  const cur = parseSemver(current)
+  if (!cur) return false
+  const branches = rangeSpec.split('||').map((branch) => branch.trim())
+  if (branches.length === 0 || branches.some((branch) => branch === '')) return false
+  for (const branch of branches) {
+    const tokens = branch.split(/\s+/).filter(Boolean)
+    if (tokens.length === 0) return false
+    if (tokens.every((token) => !COMPARATOR_RE.test(token) ? false : matchesComparator(cur, token))) {
+      return true
+    }
+  }
+  return false
 }
 
 function isInsideLexical(baseDir: string, targetPath: string): boolean {
@@ -79,15 +112,15 @@ function symlinkedSegmentBelowBase(baseDir: string, targetPath: string): string 
 
 function readCurrentDshMeta(repoRoot: string): { verified: string; node: string } {
   const file = join(repoRoot, 'docs', 'verification', 'current-dsh.json')
-  if (!existsSync(file)) return { verified: '', node: '>=24.22.3' }
+  if (!existsSync(file)) return { verified: '', node: DEFAULT_NODE_ENGINE }
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as { verified?: unknown; node?: unknown }
     return {
       verified: typeof parsed.verified === 'string' ? parsed.verified : '',
-      node: typeof parsed.node === 'string' ? parsed.node : '>=24.22.3',
+      node: typeof parsed.node === 'string' ? parsed.node : DEFAULT_NODE_ENGINE,
     }
   } catch {
-    return { verified: '', node: '>=24.22.3' }
+    return { verified: '', node: DEFAULT_NODE_ENGINE }
   }
 }
 
@@ -100,7 +133,7 @@ export function runHarnessDoctor(options: HarnessDoctorOptions = {}): HarnessDoc
   const checks: DoctorCheckItem[] = []
 
   // 1. Node version
-  const nodeOk = meetsMinVersion(process.versions.node, expected.node)
+  const nodeOk = satisfiesNodeEngine(process.versions.node, expected.node)
   checks.push(nodeOk
     ? { name: 'node', status: 'ok', detail: `v${process.versions.node} (meets ${expected.node})` }
     : { name: 'node', status: 'fail', detail: `v${process.versions.node} < ${expected.node}`, fix: `升级 Node 至 ${expected.node}` })

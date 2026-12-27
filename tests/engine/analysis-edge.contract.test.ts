@@ -10,7 +10,6 @@ import {
   INITIAL_DEALS_MATTER,
   previewPastedQuote,
 } from '../../packages/dsh-deals-butler/src/engine/session-matter-core.ts'
-import { SANDBOX_INPUT_BOUNDS } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
 import { renderOverview } from '../../packages/dsh-deals-butler/src/tools/render.ts'
@@ -24,7 +23,7 @@ const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import
 
 function iso(ms: number) { return new Date(ms).toISOString().slice(0, 10) }
 
-test('BUG-140: previewPastedQuote 使用 quote-core 合法域，30 年/5000 天不再被静默截断', async () => {
+test('BUG-140: previewPastedQuote 使用 quote-core 合法域，30 年/5000 天不再被静默截断；超界拒绝预演', async () => {
   const snap: any = await buildHomeSnapshot(DEMO, { asOf: '2026-12-17' })
   const q = snap.quotes.quotes[0]
   q.inputs.quoteAmountCents = 1_330_000_000
@@ -32,10 +31,7 @@ test('BUG-140: previewPastedQuote 使用 quote-core 合法域，30 年/5000 天�
   assert.ok(legal)
   assert.equal(legal.simWarrantyYears, 30)
   assert.equal(legal.simFundingDays, 5000)
-  const clamped: any = previewPastedQuote('质保 999 年、垫资 99999 天', snap, q.quoteId)
-  assert.ok(clamped)
-  assert.equal(clamped.simWarrantyYears, SANDBOX_INPUT_BOUNDS.warrantyYearsMax)
-  assert.equal(clamped.simFundingDays, SANDBOX_INPUT_BOUNDS.fundingDaysMax)
+  assert.equal(previewPastedQuote('质保 999 年、垫资 99999 天', snap, q.quoteId), null)
 })
 
 test('BUG-141: 无法归属的坏互动态行让停滞风险降为待核实，无坏行仍按旧接触判已发现', async () => {

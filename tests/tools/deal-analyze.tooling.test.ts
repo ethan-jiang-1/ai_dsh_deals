@@ -301,7 +301,7 @@ test('BUG-395/396: deals_archetypes get render keeps overlay warnings and marks 
 test('BUG-397: dry-run audit meta fills steps[].titleEn from the workflow definition', async () => {
   const { tools } = mockTools()
   const audit = tools.find((t) => t.name === 'deals_audit_workflow')
-  const args = { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run' }
+  const args = { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run', dealInput: { archetypeId: 'composite' } }
   const value = await execTool(audit, args, 'call_dry_title_en')
   const meta = audit.output.presentationMeta(args, value) as { steps?: Array<{ titleEn?: string }> }
   assert.ok(Array.isArray(meta.steps) && meta.steps.length > 0)

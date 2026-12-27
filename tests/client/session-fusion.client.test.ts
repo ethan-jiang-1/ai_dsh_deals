@@ -1130,3 +1130,174 @@ test('BUG-277: pasted quote preflight preview and sandbox prefill agree on 账�
   assert.equal(preview.simVerdict, directEval.verdict)
   assert.equal(preview.simMarginBps, directEval.costs.grossMarginBps === null ? null : Number(directEval.costs.grossMarginBps))
 })
+
+test('quote launch opens SmartRouter when the existing session folded onto the opportunity', async () => {
+  const snap: any = {
+    ok: true,
+    shellMode: 'standalone',
+    ledgerSignature: 'sig-live-20261220',
+    workspaceBinding: { dataDir: DEMO, sharedViaEnv: true, expectedWorkspaceDir: DEMO, autoCreateAllowed: true },
+    ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-20', demo: true })),
+  }
+  const foldedSession = {
+    id: 's-folded',
+    displayTitle: '江北机场风险体检',
+    blank: false,
+    running: false,
+    updatedAt: 200,
+    projectionValues: {
+      agentPreset: 'deals',
+      dealsMatter: {
+        matterKind: 'deal',
+        anchorType: 'opportunity',
+        anchorId: 'OPP-1101',
+        anchorLabel: '江北机场智慧运维一期',
+        lastAsOf: '2026-12-20',
+        lastLedgerSignature: 'sig-live-20261220',
+        lastVerdict: '不能接',
+        lastHeadline: '8.86% 不能接',
+        evidenceRouteCompatible: true,
+        pendingAsk: false,
+        pendingAskCallId: '',
+        hasTurns: true,
+      },
+    },
+  }
+
+  let capturedHomeProps: any = null
+  const homeStates: any[] = [{ data: snap, error: null, loading: false }, 'keep', null]
+  let stateIdx = 0
+  const spyReact: any = {
+    ...React,
+    createElement(type: any, props: any, ...children: any[]) {
+      if (type?.name === 'HomeView') capturedHomeProps = props
+      return React.createElement(type, props, ...children)
+    },
+    useState: (init: any) => [homeStates[stateIdx++ % homeStates.length] ?? (typeof init === 'function' ? init() : init), () => {}],
+    useEffect: () => {},
+    useCallback: (fn: any) => fn,
+    useRef: (init: any) => ({ current: init }),
+  }
+  let def: any
+  vm.runInNewContext(source, {
+    window: { __ModuleLoader__: { load: (v: any) => { def = v } } },
+    fetch: async () => new Response(JSON.stringify(snap), { status: 200 }),
+    AbortController,
+    console,
+  })
+  const plugin = def.factory((name: string) => { if (name === 'react') return spyReact; throw new Error(name) })
+  const regs: any[] = []
+  plugin.apply({
+    effect: (fn: any) => fn(),
+    get: () => undefined,
+    locale: { register: () => () => {}, bind: () => t },
+    slots: { inject: (_n: string, fn: any) => fn(), register: (opts: any, comp: any) => { regs.push({ opts, comp }); return () => {} } },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'deals' }) }, selectPanel: () => {} },
+  })
+  plugin.fusionStore.setSnapshotData(snap)
+  const homeReg = regs.find((r) => r.opts.name === 'main' && r.opts.key === 'deals')
+  homeReg.comp({
+    t,
+    useSessions: (sel: any) => sel({ ids: ['s-folded'], byId: { 's-folded': foldedSession } }),
+    useWorkspaces: (sel: any) => sel({ archivedSessionIds: [] }),
+  })
+  assert.ok(capturedHomeProps, 'HomeView props must be captured')
+
+  await capturedHomeProps.onLaunchPrompt('请针对江北机场执行只读核查', {
+    anchorId: 'BJ-2026-1201',
+    anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',
+  })
+  const quoteLaunch = plugin.fusionStore.getSnapshot().routerPrompt
+  assert.equal(quoteLaunch?.existingSessionId, 's-folded', 'drawer quote launch must reopen the opportunity-folded session')
+
+  plugin.fusionStore.setRouterPrompt(null)
+  await capturedHomeProps.onLaunchPrompt('商机追问', {
+    anchorId: 'OPP-1101',
+    anchorLabel: '江北机场智慧运维一期（OPP-1101）',
+  })
+  const dealLaunch = plugin.fusionStore.getSnapshot().routerPrompt
+  assert.equal(dealLaunch?.existingSessionId, 's-folded', 'opportunity launch must still match the folded session')
+
+  plugin.fusionStore.setRouterPrompt(null)
+  const quoteSession = {
+    ...foldedSession,
+    id: 's-quote',
+    projectionValues: {
+      ...foldedSession.projectionValues,
+      dealsMatter: {
+        ...foldedSession.projectionValues.dealsMatter,
+        matterKind: 'quote',
+        anchorType: 'quote',
+        anchorId: 'BJ-2026-1201',
+        anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',
+      },
+    },
+  }
+  stateIdx = 0
+  capturedHomeProps = null
+  homeReg.comp({
+    t,
+    useSessions: (sel: any) => sel({ ids: ['s-quote'], byId: { 's-quote': quoteSession } }),
+    useWorkspaces: (sel: any) => sel({ archivedSessionIds: [] }),
+  })
+  await capturedHomeProps.onLaunchPrompt('商机追问', {
+    anchorId: 'OPP-1101',
+    anchorLabel: '江北机场智慧运维一期（OPP-1101）',
+  })
+  const reverseLaunch = plugin.fusionStore.getSnapshot().routerPrompt
+  assert.equal(reverseLaunch?.existingSessionId, 's-quote', 'opportunity launch must match the still-quoted session for the same deal')
+
+  plugin.fusionStore.setRouterPrompt(null)
+  await capturedHomeProps.onLaunchPrompt('无关报价', {
+    anchorId: 'BJ-UNRELATED',
+    anchorLabel: '无关报价（BJ-UNRELATED）',
+  })
+  assert.equal(plugin.fusionStore.getSnapshot().routerPrompt, null, 'unrelated quote must not open SmartRouter for this session')
+
+  const { createSessionFusion, createSessionFusionStore } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
+  const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
+  const fusion = createSessionFusion(React, createUiPrimitives(React), createSessionFusionStore())
+  const badgeHtml = render(React.createElement(fusion.MatterReverseBadges, {
+    t,
+    anchorId: 'BJ-2026-1201',
+    anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',
+    data: snap,
+    sessions: [foldedSession],
+    archivedIds: [],
+    onOpenSession: () => {},
+  }))
+  assert.match(badgeHtml, /fusionBadgeLinked/, 'quote reverse badge must still see the opportunity-folded session')
+})
+
+test('same-deal quote and opportunity ids stay one family even when the board is missing', async () => {
+  const { relatedMatterAnchorIds, sessionMatchesMatterAnchor } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
+  const quotesOnly = {
+    quotes: {
+      quotes: [
+        { quoteId: 'BJ-ALT', opportunityId: 'OPP-1101' },
+        { quoteId: 'BJ-2026-1201', opportunityId: 'OPP-1101' },
+      ],
+    },
+  }
+  const family = relatedMatterAnchorIds('BJ-2026-1201', quotesOnly)
+  assert.equal(family.has('OPP-1101'), true, 'quote launch must include the opportunity')
+  assert.equal(family.has('BJ-ALT'), true, 'quote launch must include the sibling quote on the same opportunity')
+  assert.equal(sessionMatchesMatterAnchor('BJ-ALT', 'BJ-2026-1201', quotesOnly), true)
+  assert.equal(sessionMatchesMatterAnchor('OPP-1101', 'BJ-ALT', quotesOnly), true)
+
+  const withBoard = {
+    dealBoard: {
+      deals: [{
+        id: 'OPP-1101',
+        sourceId: 'OPP-1101',
+        quoteId: 'BJ-2026-1201',
+        alternateQuoteIds: ['BJ-ALT'],
+      }],
+    },
+    ...quotesOnly,
+  }
+  assert.equal(sessionMatchesMatterAnchor('BJ-ALT', 'OPP-1101', withBoard), true)
+  assert.equal(sessionMatchesMatterAnchor('BJ-UNRELATED', 'BJ-2026-1201', withBoard), false)
+  assert.deepEqual([...relatedMatterAnchorIds('BJ-UNRELATED', withBoard)], ['BJ-UNRELATED'])
+  assert.deepEqual([...relatedMatterAnchorIds('BJ-2026-1201', null)], ['BJ-2026-1201'])
+})

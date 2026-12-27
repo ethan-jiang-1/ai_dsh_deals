@@ -517,3 +517,32 @@
 | [BUG-509](BUG-509-en-contract-file-title-untranslated.md) | EN 业务表文件标题漏译：销售/合同.csv 显示中文「合同」（其余 7 个英文） | 2026-12-27 |
 | [BUG-510](BUG-510-en-dock-title-clipped.md) | EN 左栏唯一入口「Data & Rules」被裁成「Data & R…」（73px vs 62px） | 2026-12-27 |
 | [BUG-511](BUG-511-en-evidence-locator-chinese.md) | EN 证据定位仍为引擎中文「第 N 段 / 第 N 行」（Source note · 第 2 段） | 2026-12-27 |
+| [BUG-519](BUG-519-subcheck-replay-unknown-charter-id.md) | 6 个副检查 run 的 replayCommand 不可执行：--replay 反查 charter 抛 Unknown charter id | 2026-12-27 |
+| [BUG-521](BUG-521-dealboard-missing-contracts-cash-zero.md) | 缺 合同.csv 但 回款计划.csv 可读时 dealBoard 把已回/待回/逾期伪造成 0（overview 仍给真实逾期） | 2026-12-27 |
+| [BUG-522](BUG-522-overview-dealboard-contract-dedupe-divergence.md) | 合同ID 为空或首行签约日无效：overview 与 dealBoard 的已签数打架（300万 vs 200万；0 vs 100万） | 2026-12-27 |
+| [BUG-526](BUG-526-mapped-evidence-excerpt-uses-raw-amount.md) | 映射生效时源列名撞标准列名，table 证据摘录仍读映射前 raw（金额 120 vs amountCents 120000000，阶段 Negotiation） | 2026-12-27 |
+| [BUG-527](BUG-527-inactive-mapping-extra-column-rejects-standard-table.md) | 标准表头齐全 + 遗留数据源映射：额外映射源列的 error 格/重复表头仍整表拒绝（xlsx/CSV/remote-cache） | 2026-12-27 |
+| [BUG-528](BUG-528-cny-tax-qualified-amount-header-foreign-currency.md) | 常见人民币表头「金额（含税）」被 classifyAmountHeader 判为 foreign-currency，阻断映射主路径 | 2026-12-27 |
+| [BUG-531](BUG-531-scope-defined-omitted-confidence-proven.md) | fixed-delivery 省略 scopeDefined：confidence 仍已证实、unknowns 漏范围边界（BUG-253 修复不完整） | 2026-12-27 |
+| [BUG-534](BUG-534-guard-policy-top-level-type-fail-open.md) | readonly-guard-policy.json 顶层 sessionConnectorScopes/toolCatalogHashes 类型写错被静默丢弃，守卫 fail-open | 2026-12-27 |
+| [BUG-536](BUG-536-dealsmatter-ignores-v2-workflow-audit.md) | dealsMatter 对 schemaVersion 2 workflow-audit 结果完全不折叠：审计后投影仍初始态、漂移检测永远 false | 2026-12-27 |
+| [BUG-539](BUG-539-drawer-original-view-stale-evidence-after-refresh.md) | 同 asOf 刷新后单子抽屉原文视图把旧证据正文挂到新证据标题下（fetch 不重跑） | 2026-12-27 |
+| [BUG-540](BUG-540-quick-ask-optimistic-clear-loses-draft.md) | 快捷追问/抽屉内追问在异步 launch 结果前清空草稿，失败即丢整句（Day0 之外的 optimistic-clear 残留） | 2026-12-27 |
+| [BUG-523](BUG-523-receivables-blank-contractid-overview-board-divergence.md) | 回款计划 合同ID 为空（合法可选列）时 overview 计入、dealBoard 排除，差 40 万 | 2026-12-27 |
+| [BUG-535](BUG-535-focus-anchor-cross-session-leak.md) | focusAnchorId 不按会话隔离：会话 A 的锚点漏进无锚点会话 B 的本单台账/决策研判 | 2026-12-27 |
+| [BUG-537](BUG-537-stale-lastverdict-hover-anchor-mismatch.md) | v1 quote→overview 后 lastVerdict 不重置：侧栏 hover 把上一单的不能接挂在宁海化工（HT-2026-047）名下 | 2026-12-27 |
+| [BUG-538](BUG-538-paste-preview-prefill-out-of-bounds-mismatch.md) | Paste-to-Anchor 预演与预填不同源：超界质保 101 年被 clamp 成 100 出结论，沙盒拿 101 报错 | 2026-12-27 |
+| [BUG-514](BUG-514-v808-won-no-contract-oracle-undefined.md) | US-V8-08 已赢单无合同夹具被阶段规则跳过，oracle 用 undefined 兜底洗绿 | 2026-12-27 |
+| [BUG-515](BUG-515-v815-day0-submit-oracle-always-true.md) | US-V8-15 Day0 提交 oracle 恒真：wait 命中固定状态节点，no-op 提交也 PASS | 2026-12-27 |
+| [BUG-516](BUG-516-e2e-runtime-issues-narrow-filter.md) | E2E runtime_issues 只计 7 个正则 console.error 与 /deals-butler/ HTTP 错，普通 console error 与 /api 4xx/5xx 不计 | 2026-12-27 |
+| [BUG-517](BUG-517-contrast-oracle-zero-sample-fail-open.md) | US-V8-01/12 对比度 oracle 零样本 fail-open，selector 改名后 0 checked 仍判 PASS | 2026-12-27 |
+| [BUG-533](BUG-533-v801-en-locale-check-pinned-locale-conflict.md) | US-V8-01 en-locale-check 与 locale overlay 固定偏好冲突：--scenario all 恒红，动态 locale 测试无效 | 2026-12-27 |
+| [BUG-520](BUG-520-host-step-exit-gate-downgrade-ignored.md) | 宿主确定性步骤的出口门禁非 block 失败被吞：downgrade-unverified 后仍 completed/能接 | 2026-12-27 |
+| [BUG-524](BUG-524-entry-gate-semantic-invalid-trade-payload.md) | 入口门禁只做结构校验：trade 跨字段越界 dry-run ready，live 派生 3 个子角色后宿主算子抛错 | 2026-12-27 |
+| [BUG-525](BUG-525-workflow-missing-title-blocked-verdict.md) | 入口门禁不要求 title，isDealAnalyzeInput 硬要求：dry-run ready → live blocked 不能接（BUG-466 修复不完整） | 2026-12-27 |
+| [BUG-530](BUG-530-workflow-applicable-archetypes-unenforced-runtime.md) | workflow applicableArchetypes 运行期未强制：trade-epc 专属伴生流程在 fixed-delivery 单据上跑出 completed/能接 | 2026-12-27 |
+| [BUG-532](BUG-532-analyze-history-baseline-ignores-minsamples.md) | analyze 的 historyBaseline 不看 sampleSize：1 样本（< minHistoricalSamples=2）仍触发历史压力 | 2026-12-27 |
+| [BUG-541](BUG-541-smart-router-misses-folded-opportunity-anchor.md) | 审计折叠后 SmartRouter 只按精确 anchorId 匹配，同对象会话不再推荐续聊 | 2026-12-27 |
+| [BUG-542](BUG-542-dry-run-archetype-mismatch-empty-waves.md) | dry-run 单型不匹配提前返回空波次：harness-smoke auditDryRunOk=false | 2026-12-27 |
+| [BUG-518](BUG-518-charter-declared-steps-missing-from-runner.md) | 多条 Story Charter 声明的步骤/oracle 在 runner 无对应断言，整步缺失仍 PASS | 2026-12-27 |
+| [BUG-529](BUG-529-workflow-host-ignores-explicit-thresholds.md) | 工作流宿主算子忽略显式阈值：同 dealInput deals_analyze_deal=不能接 vs workflow host=有条件接 | 2026-12-27 |

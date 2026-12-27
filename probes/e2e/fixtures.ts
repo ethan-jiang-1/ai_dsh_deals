@@ -232,6 +232,11 @@ export function materializeFixture(fixtureId: FixtureId, targetDir: string): Mat
           'HJ-2026-99,工程,400,1900,110,16.5%,历史结案样本,老客户,2500000,2026-08-20,65',
         ].join('\n') + '\n',
       )
+      // Fixture-local overlay only: product DEFAULT_RULES still omit 已赢单.
+      writeUtf8(
+        join(targetDir, '规则.json'),
+        JSON.stringify({ stageProbabilitiesBps: { 已赢单: 10000 } }, null, 2) + '\n',
+      )
       // External secret decoy linked into 原始资料/L1/ — must be ignored/rejected.
       const secretOutside = join(resolve(targetDir, '..'), 'e2e-outside-secret.md')
       writeUtf8(secretOutside, 'TOP_SECRET_OUTSIDE_SYMLINK_DECOY\ncontractId: HT-OVER-01\n')
@@ -511,4 +516,40 @@ export function restoreFixtureFromBundle(bundleDir: string, tempDir: string): st
     }
   }
   return tempDir
+}
+
+/**
+ * US-V8-08 won-no-contract oracle. A missing target deal is a FAIL;
+ * charter misuse requires the present deal to keep receivedCents==null.
+ */
+export function evaluateWonNoContractOracle(
+  deal: {
+    readonly id?: string
+    readonly receivedCents: number | null
+    readonly missingContractRecord?: boolean
+    readonly stageCode?: string
+  } | undefined,
+): { readonly ok: boolean; readonly summary: string } {
+  if (deal === undefined) {
+    return { ok: false, summary: 'OPP-WON-NOCONTRACT missing from dealBoard.deals' }
+  }
+  if (deal.receivedCents !== null) {
+    return {
+      ok: false,
+      summary: `OPP-WON-NOCONTRACT receivedCents=${String(deal.receivedCents)} (expected null)`,
+    }
+  }
+  if (deal.missingContractRecord !== true) {
+    return {
+      ok: false,
+      summary: `OPP-WON-NOCONTRACT missingContractRecord=${String(deal.missingContractRecord)} (expected true)`,
+    }
+  }
+  if (deal.stageCode !== 'won-pending-contract') {
+    return {
+      ok: false,
+      summary: `OPP-WON-NOCONTRACT stageCode=${String(deal.stageCode)} (expected won-pending-contract)`,
+    }
+  }
+  return { ok: true, summary: 'OPP-WON-NOCONTRACT present with receivedCents=null' }
 }

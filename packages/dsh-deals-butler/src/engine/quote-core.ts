@@ -12,6 +12,7 @@
  */
 
 import { normalizeGroupedDecimalText } from './money.ts'
+import { DEFAULT_RULES, RULE_LIMITS } from './rules-core.ts'
 
 export interface QuoteCalcInput {
   quoteAmountCents: number
@@ -36,6 +37,10 @@ export interface QuoteRules {
   maxStandardWarrantyYears: number
   minAdvanceRatioBps: number
   fundingDaysAlert: number
+  /** Company 规则.json sample floor. Optional so existing QuoteRules literals stay valid. */
+  minHistoricalSamples?: number
+  /** Company 规则.json history deviation threshold. Payload thresholdBps must not override this. */
+  historyDeviationThresholdBps?: number
 }
 
 export interface QuoteCostsBig {
@@ -142,6 +147,97 @@ export interface HistoryBaseline {
   dayRateCents: number
   durationDays: number
   thresholdBps: number
+}
+
+export interface HistoryPolicyUnknown {
+  readonly item: string
+  readonly reason: string
+  readonly needed: string
+}
+
+export interface ResolvedHistoryPolicy {
+  readonly minHistoricalSamples: number
+  readonly historyDeviationThresholdBps: number
+}
+
+export interface HistoryBaselineInspection {
+  readonly usable: boolean
+  readonly rejected: boolean
+  readonly unknown: HistoryPolicyUnknown | null
+  readonly minHistoricalSamples: number
+  readonly historyDeviationThresholdBps: number
+}
+
+function resolvePolicyInt(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : fallback
+}
+
+/**
+ * Resolve the company history policy from already-merged quote rules.
+ * Caller payload fields never supply these gates.
+ */
+export function resolveHistoryPolicy(
+  rules?: Pick<QuoteRules, 'minHistoricalSamples' | 'historyDeviationThresholdBps'> | null,
+): ResolvedHistoryPolicy {
+  return {
+    minHistoricalSamples: resolvePolicyInt(
+      rules?.minHistoricalSamples,
+      DEFAULT_RULES.quote.minHistoricalSamples,
+      RULE_LIMITS['quote.minHistoricalSamples'].min,
+      RULE_LIMITS['quote.minHistoricalSamples'].max,
+    ),
+    historyDeviationThresholdBps: resolvePolicyInt(
+      rules?.historyDeviationThresholdBps,
+      DEFAULT_RULES.quote.historyDeviationThresholdBps,
+      RULE_LIMITS['quote.historyDeviationThresholdBps'].min,
+      RULE_LIMITS['quote.historyDeviationThresholdBps'].max,
+    ),
+  }
+}
+
+/**
+ * Decide whether a caller-supplied historyBaseline may drive stress.
+ * sampleSize is a claimed count, not verified history-table evidence.
+ */
+export function inspectHistoryBaseline(
+  baseline: HistoryBaseline | null | undefined,
+  rules?: Pick<QuoteRules, 'minHistoricalSamples' | 'historyDeviationThresholdBps'> | null,
+): HistoryBaselineInspection {
+  const policy = resolveHistoryPolicy(rules)
+  if (baseline === null || baseline === undefined) {
+    return { usable: false, rejected: false, unknown: null, ...policy }
+  }
+  const claimed = Number.isSafeInteger(baseline.sampleSize) ? baseline.sampleSize : 0
+  if (claimed < policy.minHistoricalSamples) {
+    return {
+      usable: false,
+      rejected: true,
+      unknown: {
+        item: '历史同类样本',
+        reason: `来访历史基线声称样本 ${claimed} 条，少于规则要求的 ${policy.minHistoricalSamples} 条；来访 sampleSize 不能当作已核实历史`,
+        needed: '按工作区历史项目表补齐同类样本后再做历史人天对照',
+      },
+      ...policy,
+    }
+  }
+  const complete =
+    Number.isSafeInteger(baseline.personDaysHundredths)
+    && baseline.personDaysHundredths > 0
+    && Number.isSafeInteger(baseline.dayRateCents)
+    && Number.isSafeInteger(baseline.durationDays)
+  return {
+    usable: complete,
+    rejected: false,
+    unknown: null,
+    ...policy,
+  }
 }
 
 export interface EvaluatedQuote {
@@ -954,11 +1050,12 @@ export function evaluateQuoteSandbox(
   let historyStress: HistoryStressSummary | null = null
   // A partial historyBaseline (e.g. only personDaysHundredths) must never reach BigInt(undefined):
   // only run the stress guard when the fields it reads are complete, safe integers.
-  const devCheck = historyBaseline
+  const historyInspection = inspectHistoryBaseline(historyBaseline, rules)
+  const devCheck = historyInspection.usable && historyBaseline
     ? evaluateHistoryDeviationBps(
       simInput.personDaysHundredths,
       historyBaseline.personDaysHundredths,
-      historyBaseline.thresholdBps,
+      historyInspection.historyDeviationThresholdBps,
     )
     : null
   if (devCheck?.triggered && historyBaseline) {

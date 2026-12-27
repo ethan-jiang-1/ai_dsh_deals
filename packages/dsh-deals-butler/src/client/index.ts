@@ -32,7 +32,8 @@ import { createEvidenceWorkbench } from './evidence-workbench.ts'
 import { createToolviewModule } from './toolview.ts'
 import { createCustomizationStudio } from './customization-view.ts'
 import { createArchetypeHubView } from './archetype-hub-view.ts'
-import { createSessionFusion, createSessionFusionStore } from './session-fusion.ts'
+import { createSessionFusion, createSessionFusionStore, sessionMatchesMatterAnchor } from './session-fusion.ts'
+import { createAskDraftOwner } from './ask-draft-lifecycle.ts'
 import {
   buildHeroDecisionCards,
   buildLedgerSources,
@@ -831,7 +832,11 @@ window.__ModuleLoader__.load({
       const [searchQuery, setSearchQuery] = useState('')
       const [pastExpanded, setPastExpanded] = useState(false)
       const [qualifyOverrides, setQualifyOverrides] = useState({} as Record<string, Record<string, boolean>>)
-      const [quickAskDraft, setQuickAskDraft] = useState('')
+      const askDraftOwner = useRef(null as ReturnType<typeof createAskDraftOwner> | null)
+      if (!askDraftOwner.current) askDraftOwner.current = createAskDraftOwner()
+      const askOwner = askDraftOwner.current
+      const [, setAskDraftVersion] = useState(0)
+      useEffect(() => askOwner.subscribe(() => setAskDraftVersion((version: number) => version + 1)), [askOwner])
       const [rulesDraft, setRulesDraft] = useState(null as any)
       const closeRef = useRef(null as any)
       const drawerRef = useRef(null as any)
@@ -1122,8 +1127,9 @@ window.__ModuleLoader__.load({
                 t,
                 data,
                 onLaunchPrompt,
-                draft: quickAskDraft,
-                onDraftChange: setQuickAskDraft,
+                draft: askOwner.get(`quick\u0000${data?.workspaceBinding?.dataDir ?? ''}`),
+                onDraftChange: (value: string) => askOwner.edit(`quick\u0000${data?.workspaceBinding?.dataDir ?? ''}`, value),
+                onDraftSubmit: (launch: (text: string) => unknown) => askOwner.submit(`quick\u0000${data?.workspaceBinding?.dataDir ?? ''}`, launch),
               }),
               h('footer', { key: 'footer', className: 'dbt-footer' }, h('p', null, t('footerNote'))),
             ] : null,
@@ -1133,6 +1139,9 @@ window.__ModuleLoader__.load({
         selectedDeal ? h(DealBriefDrawer, {
           t,
           deal: selectedDeal,
+          askDraft: askOwner.get(`deal\u0000${data?.workspaceBinding?.dataDir ?? ''}\u0000${selectedDeal.id}`),
+          onAskDraftChange: (value: string) => askOwner.edit(`deal\u0000${data?.workspaceBinding?.dataDir ?? ''}\u0000${selectedDeal.id}`, value),
+          onAskDraftSubmit: (launch: (text: string) => unknown) => askOwner.submit(`deal\u0000${data?.workspaceBinding?.dataDir ?? ''}\u0000${selectedDeal.id}`, launch),
           allDeals: visibleBoardDeals,
           data,
           qualifyOverrides,
@@ -1243,22 +1252,27 @@ window.__ModuleLoader__.load({
         ) => {
           setBridgeStatus(null)
           const archivedSet = new Set<string>(archivedIds)
-          if (!anchorMeta?.forceNew && anchorMeta?.anchorId) {
+          const launchAnchorId = anchorMeta?.anchorId
+          if (!anchorMeta?.forceNew && launchAnchorId) {
             const matched = dealsSessions
-              .filter((s: any) => !archivedSet.has(s.id) && s.projectionValues?.dealsMatter?.anchorId === anchorMeta.anchorId)
+              .filter((s: any) => !archivedSet.has(s.id) && sessionMatchesMatterAnchor(
+                s.projectionValues?.dealsMatter?.anchorId,
+                launchAnchorId,
+                data,
+              ))
               .sort((a: any, b: any) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
             if (matched.length > 0) {
               const latest = matched[0]
               const parked = anchorMeta.autoParkedText
                 ? fusionStore.parkDraft({
-                  anchorId: anchorMeta.anchorId,
-                  anchorLabel: anchorMeta.anchorLabel || anchorMeta.anchorId,
+                  anchorId: launchAnchorId,
+                  anchorLabel: anchorMeta.anchorLabel || launchAnchorId,
                   text: anchorMeta.autoParkedText,
                 })
                 : null
               fusionStore.setRouterPrompt({
-                anchorId: anchorMeta.anchorId,
-                anchorLabel: anchorMeta.anchorLabel || anchorMeta.anchorId,
+                anchorId: launchAnchorId,
+                anchorLabel: anchorMeta.anchorLabel || launchAnchorId,
                 prompt,
                 existingSessionId: latest.id,
                 existingTitle: latest.displayTitle || latest.title || latest.id,
@@ -1267,7 +1281,7 @@ window.__ModuleLoader__.load({
                 existingVerdict: latest.projectionValues?.dealsMatter?.lastVerdict || '',
                 ...(parked ? { autoParkedDraftId: parked.id } : {}),
               })
-              return
+              return parked ? { status: 'parked' as const, draftId: parked.id } : { status: 'router-open' as const }
             }
           }
           const res = anchorMeta?.forceNew

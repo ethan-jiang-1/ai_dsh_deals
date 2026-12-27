@@ -6,7 +6,7 @@
 |---|---|---|
 | `harness/` | 隔离 DSH 运行环境、启动、体检、模型继承与共享底层 | [harness.ts](harness/harness.ts)（`pnpm harness` / `pnpm start`）、[harness.patch.yml](harness/harness.patch.yml)、[doctor.ts](harness/doctor.ts)（`pnpm harness:doctor`）、[default-model-inherit.ts](harness/default-model-inherit.ts)、[inherit-policy.ts](harness/inherit-policy.ts)、[dsh-install.ts](harness/dsh-install.ts)（`resolveInstalledDshPackageDir()`）、[chrome.ts](harness/chrome.ts)（`findChromePath()`）、[pnpm-store.ts](harness/pnpm-store.ts) |
 | `build/` | 插件编译、Client 打包与本地发布暂存 | [build-plugin.ts](build/build-plugin.ts)（`pnpm build`）、[build-dist.ts](build/build-dist.ts)（`pnpm build:dist`）、[dist-readme.template](build/dist-readme.template) |
-| `test/` | 测试运行器、共享 CPU 预算、遥测 reporter 与内存 `.xlsx` 夹具构造器 | [run-tests.ts](test/run-tests.ts)（`pnpm test` / `pnpm test:raw`）、[cpu-budget.ts](test/cpu-budget.ts)、[telemetry-reporter.ts](test/telemetry-reporter.ts)、[xlsx-builder.ts](test/xlsx-builder.ts) |
+| `test/` | 测试运行器、共享 CPU 预算、编译缓存、遥测 reporter 与内存 `.xlsx` 夹具构造器 | [run-tests.ts](test/run-tests.ts)（`pnpm test` / `pnpm test:raw`）、[cpu-budget.ts](test/cpu-budget.ts)、[compile-cache.ts](test/compile-cache.ts)、[telemetry-reporter.ts](test/telemetry-reporter.ts)、[xlsx-builder.ts](test/xlsx-builder.ts) |
 | `deals/` | 面向生意管家引擎、工作流与管理员的只读 CLI | [demo.ts](deals/demo.ts)（`pnpm demo`）、[workflow-cli.ts](deals/workflow-cli.ts)（`pnpm wf:*`）、[export-overlay.ts](deals/export-overlay.ts)（生成 Cordis overlay YAML + `readonly-guard-policy.json`） |
 | `governance/` | 仓库缺陷通道、评测证据与人工验收指标 CLI | [bugs.ts](governance/bugs.ts)（`pnpm bug:*`）、[behavior-eval-evidence.ts](governance/behavior-eval-evidence.ts)（`pnpm behavior-eval:evidence`）、[metrics.ts](governance/metrics.ts)（`pnpm metrics`） |
 
@@ -22,5 +22,6 @@
 - [behavior-eval-evidence.ts](governance/behavior-eval-evidence.ts)：在有凭据跑完 `behavior-eval`（模型行为评测）live 后写入 `triggerDigest`、全场景 pass^3 报告与审阅说明；无凭据只允许 `--unverified`。
 - [build-dist.ts](build/build-dist.ts)：按包 `files` 暂存到 `_dist/`（TGZ、`SHA256SUMS`、README），私有仓不对外发布。
 - [run-tests.ts](test/run-tests.ts) + [cpu-budget.ts](test/cpu-budget.ts)：统一限制并发为 `max(1, min(4, floor(cores / 2)))` 并幂等降为 `nice 10`（`DEALS_TEST_WORKERS` / `DEALS_TEST_NICE` 可覆盖），`--raw` 跳过横幅/遥测/预算检查。
+- [compile-cache.ts](test/compile-cache.ts)：项目级 `NODE_COMPILE_CACHE` 解析器，仅在未显式设置且未设 `NODE_DISABLE_COMPILE_CACHE=1` 时回落 `${XDG_CACHE_HOME:-$HOME/.cache}/node-compile-cache`（或 `ephemeralDir`），不覆盖 CI 与显式 `""` 关闭。
 
 本目录全部为 TypeScript；直接运行 `node tools/<dir>/<file>.ts` 前请先 `pnpm build`。`DEALS_DATA_DIR` 优先级与共享规则见 [DATA-CONTRACT.md](../docs/design/DATA-CONTRACT.md#目录与读取面)；操作授权边界见 [AGENTS.md 的操作权限矩阵](../AGENTS.md#操作权限矩阵)。

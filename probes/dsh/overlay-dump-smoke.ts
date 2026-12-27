@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse } from 'yaml'
 import { generateCordisOverlayYaml } from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
+import { compileCacheEnv } from '../../tools/test/compile-cache.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const exportCli = join(repoRoot, 'tools', 'deals', 'export-overlay.ts')
@@ -70,7 +71,7 @@ try {
     writeFileSync(patchPath, generated.yaml, 'utf8')
     const result = spawnSync('dsh', ['--profile', 'web', '--patch', patchPath, '--dump-config'], {
       encoding: 'utf8',
-      env: { ...process.env, DSH_HOME: join(root, 'dsh-home') },
+      env: { ...process.env, ...compileCacheEnv(), DSH_HOME: join(root, 'dsh-home') },
     })
     if (result.error) throw result.error
     if (result.status !== 0) {
@@ -126,7 +127,7 @@ try {
   }
   const clientDump = spawnSync('dsh', ['--profile', 'web', '--patch', mcpOverlayPath, '--dump-config'], {
     encoding: 'utf8',
-    env: { ...process.env, DSH_HOME: join(root, 'dsh-home') },
+    env: { ...process.env, ...compileCacheEnv(), DSH_HOME: join(root, 'dsh-home') },
   })
   if (clientDump.status !== 0) {
     throw new Error(`dsh --dump-config (default mcp-client overlay) exited ${clientDump.status}:\n${(clientDump.stdout + '\n' + clientDump.stderr).slice(-1200)}`)
@@ -159,7 +160,7 @@ try {
   managerServerConfig(managerRow.config)
   const mcpDump = spawnSync('dsh', ['--profile', 'web', '--patch', managerOverlayPath, '--dump-config'], {
     encoding: 'utf8',
-    env: { ...process.env, DSH_HOME: join(root, 'dsh-home') },
+    env: { ...process.env, ...compileCacheEnv(), DSH_HOME: join(root, 'dsh-home') },
   })
   if (mcpDump.status !== 0) {
     throw new Error(`dsh --dump-config (mcp manager-server overlay) exited ${mcpDump.status}:\n${(mcpDump.stdout + '\n' + mcpDump.stderr).slice(-1200)}`)
@@ -169,7 +170,7 @@ try {
   const harnessPatch = join(repoRoot, 'tools', 'harness', 'harness.patch.yml')
   const harnessDump = spawnSync('dsh', ['--profile', 'web', '--patch', harnessPatch, '--dump-config'], {
     encoding: 'utf8',
-    env: { ...process.env, DSH_HOME: join(root, 'dsh-home') },
+    env: { ...process.env, ...compileCacheEnv(), DSH_HOME: join(root, 'dsh-home') },
   })
   if (harnessDump.status !== 0) {
     throw new Error(`dsh --dump-config (tools/harness/harness.patch.yml) exited ${harnessDump.status}:\n${(harnessDump.stdout + '\n' + harnessDump.stderr).slice(-1200)}`)

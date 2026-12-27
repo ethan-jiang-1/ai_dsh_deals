@@ -13,6 +13,8 @@ import {
   formatCentsBig,
   formatWanFromCents,
   parsePercentInputToBps,
+  parseStrictInt,
+  parseWanInputToCents,
   SANDBOX_INPUT_BOUNDS,
   type QuoteCalcInput,
   type QuoteOverlaySpec,
@@ -84,6 +86,8 @@ export const INITIAL_DEALS_MATTER: DealsMatterState = Object.freeze({
 
 const MATTER_KINDS = new Set<MatterKind>(['overview', 'deal', 'quote', 'rhythm', 'general'])
 const ANCHOR_TYPES = new Set<AnchorType>(['opportunity', 'quote', 'contract', 'week', 'none'])
+/** Closed set of schemaVersion 2 presentation kinds that dealsMatter folds. */
+const V2_MATTER_META_KINDS = new Set(['deal-canvas', 'workflow-audit'])
 const MAX_TEXT_FIELD = 160
 
 function clipStr(value: unknown, maxLen = MAX_TEXT_FIELD): string {
@@ -164,6 +168,83 @@ function extractUserText(eventData: MatterEventDataLike | undefined): string {
   return out.trim()
 }
 
+/** Keep a verdict only when the incoming meta still owns the same matter identity. */
+function resolveFoldedLastVerdict(
+  meta: Record<string, unknown>,
+  state: DealsMatterState,
+  nextMatterKind: MatterKind,
+  nextAnchorType: AnchorType,
+  nextAnchorId: string,
+): string {
+  if (typeof meta.verdict === 'string') return clipStr(meta.verdict, 32)
+  const identityChanged =
+    nextMatterKind !== state.matterKind
+    || nextAnchorType !== state.anchorType
+    || nextAnchorId !== state.anchorId
+  return identityChanged ? '' : state.lastVerdict
+}
+
+/** Fold a workflow-audit tool/result (schemaVersion 1 or 2) into the shared matter projection. */
+function foldWorkflowAuditMatter(
+  state: DealsMatterState,
+  meta: Record<string, unknown>,
+  clearsAsk: boolean,
+): DealsMatterState {
+  const lastAsOf = typeof meta.asOf === 'string' ? clipStr(meta.asOf, 16) : state.lastAsOf
+  const lastLedgerSignature = typeof meta.ledgerSignature === 'string'
+    ? clipStr(meta.ledgerSignature, 64)
+    : state.lastLedgerSignature
+  const dealId = typeof meta.dealId === 'string' ? clipStr(meta.dealId, 64) : ''
+  const dealTitle = typeof meta.dealTitle === 'string' && meta.dealTitle !== ''
+    ? clipStr(meta.dealTitle, 120)
+    : ''
+  // A dealId is an opportunity identity. Never keep a previous quote/contract/week
+  // type with a new opportunity id, and never invent an opportunity from the
+  // workflow title when the audit carries no dealId.
+  const anchorType: AnchorType = dealId !== '' ? 'opportunity' : state.anchorType
+  const anchorId = dealId !== '' ? dealId : state.anchorId
+  const anchorLabel = dealId !== ''
+    ? (dealTitle !== ''
+      ? dealTitle
+      : (state.anchorType === 'opportunity' && state.anchorId === dealId ? state.anchorLabel : ''))
+    : state.anchorLabel
+  const nextMatterKind: MatterKind = 'deal'
+  const lastVerdict = resolveFoldedLastVerdict(meta, state, nextMatterKind, anchorType, anchorId)
+  const lastHeadline = typeof meta.headline === 'string' && meta.headline !== ''
+    ? clipStr(meta.headline, MAX_TEXT_FIELD)
+    : clipStr(`${meta.title ?? ''} · ${lastVerdict}`, MAX_TEXT_FIELD)
+  const evidenceRouteCompatible = typeof meta.evidenceRouteCompatible === 'boolean'
+    ? meta.evidenceRouteCompatible
+    : state.evidenceRouteCompatible
+  const same =
+    !clearsAsk
+    && state.matterKind === nextMatterKind
+    && anchorType === state.anchorType
+    && anchorId === state.anchorId
+    && anchorLabel === state.anchorLabel
+    && lastAsOf === state.lastAsOf
+    && lastLedgerSignature === state.lastLedgerSignature
+    && lastHeadline === state.lastHeadline
+    && lastVerdict === state.lastVerdict
+    && evidenceRouteCompatible === state.evidenceRouteCompatible
+  if (same) return state
+  return {
+    ...state,
+    matterKind: nextMatterKind,
+    anchorType,
+    anchorId,
+    anchorLabel,
+    lastAsOf,
+    lastLedgerSignature,
+    lastHeadline,
+    lastVerdict,
+    evidenceRouteCompatible,
+    pendingAsk: clearsAsk ? false : state.pendingAsk,
+    pendingAskCallId: clearsAsk ? '' : state.pendingAskCallId,
+    hasTurns: true,
+  }
+}
+
 /** Pure synchronous event fold for `ctx.sessionProjections` (returns same ref when unchanged). */
 export function foldDealsMatterEvent(state: DealsMatterState, rawEvent: unknown): DealsMatterState {
   if (!rawEvent || typeof rawEvent !== 'object') return state
@@ -212,7 +293,13 @@ export function foldDealsMatterEvent(state: DealsMatterState, rawEvent: unknown)
       || event.data?.message?.source?.name === 'ask_user_question'
     )
     const meta = event.data?.meta
-    if (meta && typeof meta === 'object' && meta.schemaVersion === 2 && meta.kind === 'deal-canvas') {
+    if (
+      meta && typeof meta === 'object'
+      && meta.schemaVersion === 2
+      && typeof meta.kind === 'string'
+      && V2_MATTER_META_KINDS.has(meta.kind)
+      && meta.kind === 'deal-canvas'
+    ) {
       const anchorType = typeof meta.anchorType === 'string' && ANCHOR_TYPES.has(meta.anchorType as AnchorType)
         ? (meta.anchorType as AnchorType)
         : state.anchorType
@@ -232,7 +319,7 @@ export function foldDealsMatterEvent(state: DealsMatterState, rawEvent: unknown)
       const lastLedgerSignature = typeof meta.ledgerSignature === 'string'
         ? clipStr(meta.ledgerSignature, 64)
         : state.lastLedgerSignature
-      const lastVerdict = typeof meta.verdict === 'string' ? clipStr(meta.verdict, 32) : state.lastVerdict
+      const lastVerdict = resolveFoldedLastVerdict(meta, state, nextMatterKind, anchorType, anchorId)
       const lastHeadline = clipStr(`${meta.title ?? ''} · ${lastVerdict}`, MAX_TEXT_FIELD)
       const evidenceRouteCompatible = typeof meta.evidenceRouteCompatible === 'boolean'
         ? meta.evidenceRouteCompatible
@@ -265,6 +352,16 @@ export function foldDealsMatterEvent(state: DealsMatterState, rawEvent: unknown)
         hasTurns: true,
       }
     }
+    if (
+      meta && typeof meta === 'object'
+      && meta.kind === 'workflow-audit'
+      && (
+        meta.schemaVersion === 1
+        || (meta.schemaVersion === 2 && V2_MATTER_META_KINDS.has(meta.kind))
+      )
+    ) {
+      return foldWorkflowAuditMatter(state, meta, clearsAsk)
+    }
     if (meta && typeof meta === 'object' && meta.schemaVersion === 1) {
       const normalizedKind = meta.kind === 'health' ? 'deal' : meta.kind
       const kind = typeof normalizedKind === 'string' && MATTER_KINDS.has(normalizedKind as MatterKind)
@@ -283,9 +380,7 @@ export function foldDealsMatterEvent(state: DealsMatterState, rawEvent: unknown)
       const evidenceRouteCompatible = typeof meta.evidenceRouteCompatible === 'boolean'
         ? meta.evidenceRouteCompatible
         : state.evidenceRouteCompatible
-      const lastVerdict = typeof meta.verdict === 'string'
-        ? clipStr(meta.verdict, 32)
-        : state.lastVerdict
+      const lastVerdict = resolveFoldedLastVerdict(meta, state, kind, anchorType, anchorId)
       const same =
         !clearsAsk
         && kind === state.matterKind
@@ -495,6 +590,71 @@ function evaluateSnapshotQuote(
 }
 
 /** Real `quote-core.ts` BigInt pre-flight preview when pasted text cites quote parameters. */
+export interface PastedQuoteTerms {
+  readonly quoteWan?: string
+  readonly quoteAmountCents?: number
+  readonly warrantyYears?: number
+  readonly fundingDays?: number
+  readonly advancePct?: string
+  readonly advanceRatioBps?: number
+}
+
+/**
+ * Parse pasted quote terms with the same sandbox parsers and bounds.
+ * Returns null when no term is present, or when any present term is out of bounds.
+ */
+export function parsePastedQuoteTerms(text: string): PastedQuoteTerms | null {
+  const wanMatch = text.match(/(?:^|[^\d.,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,6})?)\s*万/)
+  const warrantyMatch = text.match(/质保\s*(\d+)\s*年/)
+  const fundingMatch = text.match(/(?:垫资|账期)\s*(\d+)\s*天/)
+  const advanceMatch = text.match(/(?:首付|预付)\s*(\d+(?:\.\d{1,2})?)\s*%/)
+  if (!wanMatch && !warrantyMatch && !fundingMatch && !advanceMatch) return null
+
+  const terms: {
+    quoteWan?: string
+    quoteAmountCents?: number
+    warrantyYears?: number
+    fundingDays?: number
+    advancePct?: string
+    advanceRatioBps?: number
+  } = {}
+
+  if (wanMatch) {
+    const quoteWan = wanMatch[1].replace(/,/g, '')
+    const parsed = parseWanInputToCents(quoteWan)
+    if (!parsed.ok) return null
+    terms.quoteWan = quoteWan
+    terms.quoteAmountCents = parsed.value
+  }
+  if (warrantyMatch) {
+    const parsed = parseStrictInt(
+      warrantyMatch[1],
+      SANDBOX_INPUT_BOUNDS.warrantyYearsMin,
+      SANDBOX_INPUT_BOUNDS.warrantyYearsMax,
+      '质保年数',
+    )
+    if (!parsed.ok) return null
+    terms.warrantyYears = parsed.value
+  }
+  if (fundingMatch) {
+    const parsed = parseStrictInt(
+      fundingMatch[1],
+      SANDBOX_INPUT_BOUNDS.fundingDaysMin,
+      SANDBOX_INPUT_BOUNDS.fundingDaysMax,
+      '垫资天数',
+    )
+    if (!parsed.ok) return null
+    terms.fundingDays = parsed.value
+  }
+  if (advanceMatch) {
+    const parsed = parsePercentInputToBps(advanceMatch[1])
+    if (!parsed.ok) return null
+    terms.advancePct = advanceMatch[1]
+    terms.advanceRatioBps = parsed.value
+  }
+  return terms
+}
+
 export function previewPastedQuote(
   text: string,
   rawSnapshot: unknown,
@@ -507,25 +667,15 @@ export function previewPastedQuote(
   const q = quoteId ? quotes.find((item) => item.quoteId === quoteId) : quotes[0]
   if (!q?.inputs || !snapshot.effectiveRules?.quote) return null
 
-  const wanMatch = text.match(/(?:^|[^\d.,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,6})?)\s*万/)
-  const warrantyMatch = text.match(/质保\s*(\d+)\s*年/)
-  // BUG-277: match the exact same 垫资/账期 and 首付/预付 patterns as session-fusion.ts prefill.
-  const fundingMatch = text.match(/(?:垫资|账期)\s*(\d+)\s*天/)
-  const advanceMatch = text.match(/(?:首付|预付)\s*(\d+(?:\.\d{1,2})?)\s*%/)
-  if (!wanMatch && !warrantyMatch && !fundingMatch && !advanceMatch) return null
+  const terms = parsePastedQuoteTerms(text)
+  if (!terms) return null
 
   const rules: QuoteRules = snapshot.effectiveRules.quote
   const baseInput: QuoteCalcInput = q.inputs
-  const parsedCents = wanMatch ? parseWanToCents(wanMatch[1].replace(/,/g, '')) : baseInput.quoteAmountCents
-  if (parsedCents === null) return null
-  const warrantyYears = warrantyMatch
-    ? Math.min(SANDBOX_INPUT_BOUNDS.warrantyYearsMax, Math.max(SANDBOX_INPUT_BOUNDS.warrantyYearsMin, Number(warrantyMatch[1])))
-    : baseInput.warrantyYears
-  const fundingDays = fundingMatch
-    ? Math.min(SANDBOX_INPUT_BOUNDS.fundingDaysMax, Math.max(SANDBOX_INPUT_BOUNDS.fundingDaysMin, Number(fundingMatch[1])))
-    : baseInput.fundingDays
-  const parsedAdvance = advanceMatch ? parsePercentInputToBps(advanceMatch[1]) : null
-  const advanceRatioBps = parsedAdvance?.ok ? parsedAdvance.value : baseInput.advanceRatioBps
+  const parsedCents = terms.quoteAmountCents ?? baseInput.quoteAmountCents
+  const warrantyYears = terms.warrantyYears ?? baseInput.warrantyYears
+  const fundingDays = terms.fundingDays ?? baseInput.fundingDays
+  const advanceRatioBps = terms.advanceRatioBps ?? baseInput.advanceRatioBps
 
   const baseEval = evaluateSnapshotQuote(q, baseInput, rules)
   const simInput: QuoteCalcInput = {

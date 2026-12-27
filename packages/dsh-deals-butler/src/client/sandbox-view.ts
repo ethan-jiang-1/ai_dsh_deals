@@ -76,6 +76,10 @@ function rulesFromProps(quote: any, effectiveRules: any): QuoteRules {
     maxStandardWarrantyYears: typeof rq.maxStandardWarrantyYears === 'number' ? rq.maxStandardWarrantyYears : DEFAULT_RULES.quote.maxStandardWarrantyYears,
     minAdvanceRatioBps: typeof rq.minAdvanceRatioBps === 'number' ? rq.minAdvanceRatioBps : DEFAULT_RULES.quote.minAdvanceRatioBps,
     fundingDaysAlert: typeof rq.fundingDaysAlert === 'number' ? rq.fundingDaysAlert : DEFAULT_RULES.quote.fundingDaysAlert,
+    minHistoricalSamples: typeof rq.minHistoricalSamples === 'number' ? rq.minHistoricalSamples : DEFAULT_RULES.quote.minHistoricalSamples,
+    historyDeviationThresholdBps: typeof rq.historyDeviationThresholdBps === 'number'
+      ? rq.historyDeviationThresholdBps
+      : DEFAULT_RULES.quote.historyDeviationThresholdBps,
   }
 }
 

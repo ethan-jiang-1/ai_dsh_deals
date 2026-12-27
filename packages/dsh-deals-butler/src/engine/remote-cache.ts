@@ -20,11 +20,10 @@ import {
   arbitrateL0Conflict,
   dryRunMappingRows,
   evaluateSourceFreshnessAndSwr,
-  type DataSourceMappingSpec,
 } from './connector-mapping.ts'
 import { parseCsv } from './csv.ts'
 import { stripYamlInlineComment } from './values.ts'
-import { loadHybridIntakeConfig } from './data.ts'
+import { effectiveOpportunityMapping, loadHybridIntakeConfig, mappedSourceColumns } from './data.ts'
 import { parseMoneyToCents } from './money.ts'
 import { isPathInside } from './safe-path.ts'
 import { requiredHeaders } from './table-specs.ts'
@@ -458,13 +457,9 @@ export async function loadRemoteCache(
     }
     if (parsedCsv && parsedCsv.headers.length > 0) {
       const hybrid = await loadHybridIntakeConfig(rootDir)
-      let activeMapping: DataSourceMappingSpec | null = null
-      const standardCols = ['商机ID', '商机名称', '客户', '金额', '阶段']
-      const extraMappedCols = hybrid.mapping
-        ? Object.values(hybrid.mapping.fields)
-          .map((f) => f?.sourceColumn)
-          .filter((col): col is string => typeof col === 'string' && col !== '')
-        : []
+      const activeMapping = effectiveOpportunityMapping(parsedCsv.headers, hybrid.mapping)
+      const standardCols = requiredHeaders('opportunities')
+      const extraMappedCols = mappedSourceColumns(activeMapping)
       const relevantHeaders = new Set<string>([...standardCols, ...extraMappedCols])
       const duplicateHeaders = parsedCsv.headers.filter((h: string, i: number, all: string[]) => all.indexOf(h) !== i && relevantHeaders.has(h))
       if (duplicateHeaders.length > 0) {
@@ -473,18 +468,6 @@ export async function loadRemoteCache(
       }
       if (parsedCsv) {
       const hasStandard = requiredHeaders('opportunities').every((c) => parsedCsv!.headers.includes(c))
-      // Match data.ts precedence exactly: the 5 standard Chinese columns win and
-      // must be read directly. Only missing-standard-header tables may use the
-      // hybrid mapping (otherwise a standard table gets rescaled 10,000x).
-      if (!hasStandard && hybrid.mapping !== null) {
-        const coreKeys: Array<keyof DataSourceMappingSpec['fields']> = ['id', 'name', 'customer', 'amount', 'stage']
-        if (coreKeys.every((k) => {
-          const col = hybrid.mapping!.fields[k]?.sourceColumn
-          return typeof col === 'string' && parsedCsv!.headers.includes(col)
-        })) {
-          activeMapping = hybrid.mapping
-        }
-      }
 
       if (!hasStandard && activeMapping === null) {
         skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: '远端商机表缺少标准列且未命中 数据源映射.json' })

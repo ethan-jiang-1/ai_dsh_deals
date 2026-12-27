@@ -22,6 +22,7 @@ export function loadPlugin(reactImpl: any = React, fetchImpl?: (...args: any[]) 
     window,
     fetch: fetchImpl ?? (async () => new Response('{}', { status: 200 })),
     AbortController,
+    URLSearchParams,
     console,
   })
   return definition.factory((name: any) => {

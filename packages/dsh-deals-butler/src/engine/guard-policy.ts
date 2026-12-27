@@ -207,6 +207,11 @@ export interface ReadonlyGuardPolicy {
   sessionConnectorScopes?: Readonly<Record<string, readonly string[]>>
 }
 
+// Internal, non-JSON state: malformed configured maps must not become an
+// absent optional map when the hot loader and evaluator normalize twice.
+const INVALID_POLICY = Symbol('invalid guard policy')
+type InternalGuardPolicy = ReadonlyGuardPolicy & { [INVALID_POLICY]?: string }
+
 export interface GuardRuntimeContext {
   sessionId?: string
   liveToolHash?: string
@@ -267,6 +272,22 @@ export function normalizeGuardPolicy(raw: unknown): ReadonlyGuardPolicy {
     return { allowedMcpTools: [], allowedMcpResourceServers: [] }
   }
   const obj = raw as Record<string, unknown>
+  const previousError = (raw as InternalGuardPolicy)[INVALID_POLICY]
+  const invalidField = previousError ?? (['toolCatalogHashes', 'sessionConnectorScopes'] as const).find((field) => {
+    if (!Object.hasOwn(obj, field)) return false
+    const value = obj[field]
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return true
+    const prototype = Object.getPrototypeOf(value)
+    return prototype !== Object.prototype && prototype !== null
+  })
+  if (invalidField) {
+    const invalid: InternalGuardPolicy = {
+      allowedMcpTools: [],
+      allowedMcpResourceServers: [],
+      [INVALID_POLICY]: invalidField,
+    }
+    return invalid
+  }
   const tools = Array.isArray(obj.allowedMcpTools)
     ? obj.allowedMcpTools.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((s) => s.trim())
     : []
@@ -525,6 +546,8 @@ export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
   | { ok: true; policy: ReadonlyGuardPolicy; json: string }
   | { ok: false; reason: string } {
   const normalized = normalizeGuardPolicy(input)
+  const invalidField = (normalized as InternalGuardPolicy)[INVALID_POLICY]
+  if (invalidField) return { ok: false, reason: `${invalidField} 必须是对象。` }
   for (const toolName of normalized.allowedMcpTools ?? []) {
     if (MCP_LOADER_TOOL_PATTERN.test(toolName) || toolName.endsWith('__load_tools')) {
       return { ok: false, reason: '禁止将 MCP 按需加载器直接写入白名单（请仅列出具体只读工具）。' }

@@ -258,6 +258,10 @@ const RAW_YUAN_SUFFIX_RE = /^元(?:人民币|CNY|RMB)?$/i
 const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g
 const SCALE_TOKEN_RE = /(?:万亿|亿|千万|百万|十万|千|百|十)|^(?:k|m|b|bn|mn|thousand|million|billion)$/i
 const VALID_QUALIFIER_TOKEN_RE = /^(?:(?:人民币|RMB|CNY|¥|￥)(?:万元?|元)?|万元?|元|万元?人民币)$/i
+// Descriptive qualifiers carry no currency or magnitude. Keep this vocabulary
+// separate from unit tokens so adding one cannot alter scale inference, and
+// continue to reject every unknown token rather than assuming it is CNY.
+const NEUTRAL_AMOUNT_QUALIFIERS = new Set(['含税', '不含税', '未税', '含税价', '预估', '实际'])
 const FORBIDDEN_STAGE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const NEUTRAL_HEADER_WORDS = new Set([
   'amount', 'amt', 'deal', 'quote', 'est', 'estimated', 'total', 'value', 'price',
@@ -352,6 +356,7 @@ export function classifyAmountHeader(header: string | null | undefined): { kind:
     const tokens = inner.split(/[/／,，、|;；:：·+\s]+/).filter(Boolean)
     if (tokens.length === 0) return { kind: 'foreign-currency' }
     for (const token of tokens) {
+      if (NEUTRAL_AMOUNT_QUALIFIERS.has(token)) continue
       if (!VALID_QUALIFIER_TOKEN_RE.test(token)) {
         if (SCALE_TOKEN_RE.test(token)) return { kind: 'unsupported-scale' }
         return { kind: 'foreign-currency' }
@@ -388,12 +393,16 @@ export function classifyAmountHeader(header: string | null | undefined): { kind:
     }
   }
 
-  const hasQualifierWan = qualifierTokens.some((tok) => tok.includes('万'))
-  const hasQualifierYuan = qualifierTokens.some((tok) => tok.includes('元'))
-  if (hasQualifierWan) return { kind: 'valid-wan' }
-  if (hasQualifierYuan) return { kind: 'valid-yuan' }
-  if (outer.includes('万') || outerWords.some((w) => w.toLowerCase() === 'wan')) return { kind: 'valid-wan' }
-  if (outer.includes('元') || outerWords.some((w) => w.toLowerCase() === 'yuan')) return { kind: 'valid-yuan' }
+  // Collect scale declarations from both planes before choosing one. 万元 is
+  // one wan token, not separate 万 and 元 declarations; a separate 元 or
+  // yuan alongside it is genuinely ambiguous and must never be rescaled.
+  const hasWan = qualifierTokens.some((tok) => tok.includes('万'))
+    || outer.includes('万') || outerWords.some((w) => w.toLowerCase() === 'wan')
+  const hasYuan = qualifierTokens.some((tok) => tok.includes('元') && !tok.includes('万'))
+    || outer.replace(/万元?/g, '').includes('元') || outerWords.some((w) => w.toLowerCase() === 'yuan')
+  if (hasWan && hasYuan) return { kind: 'unsupported-scale' }
+  if (hasWan) return { kind: 'valid-wan' }
+  if (hasYuan) return { kind: 'valid-yuan' }
   return { kind: 'valid-unspecified' }
 }
 

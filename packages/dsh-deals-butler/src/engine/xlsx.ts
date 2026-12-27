@@ -375,6 +375,7 @@ interface XlsxReadContext {
   readonly styles: ReadonlyArray<'percent' | 'date' | 'number'>
   formulaCount: number
   readonly columns?: ReadonlySet<string>
+  readonly selectColumns?: (headers: readonly string[]) => readonly string[]
 }
 
 function cellValue(cellAttrs: Record<string, string>, content: string, context: XlsxReadContext, cellReference: string): string {
@@ -467,11 +468,14 @@ function readWorksheet(sheetXml: string, context: XlsxReadContext) {
 
   if (!rows.has(1)) fail('工作表第一行必须是表头')
   const headerRow = rowCells(1, undefined, true)
+  const selectedColumns = context.selectColumns === undefined ? context.columns : new Set(context.selectColumns(
+    [...headerRow.entries()].sort((left, right) => left[0] - right[0]).map(([, name]) => name.trim()).filter(Boolean),
+  ))
   const headers: Array<{ name: string; column: number; letter: string }> = []
   for (const [column, name] of [...headerRow.entries()].sort((left, right) => left[0] - right[0])) {
     if (typeof name === 'string' && name.trim() !== '') {
       const headerName = name.trim()
-      if (context.columns === undefined || context.columns.has(headerName)) {
+      if (selectedColumns === undefined || selectedColumns.has(headerName)) {
         headers.push({ name: headerName, column, letter: columnLetter(column) })
       }
     }
@@ -501,6 +505,7 @@ function readWorksheet(sheetXml: string, context: XlsxReadContext) {
 export interface ReadXlsxTableOptions {
   readonly sheetName?: string
   readonly columns?: readonly string[]
+  readonly selectColumns?: (headers: readonly string[]) => readonly string[]
 }
 
 export function readXlsxTable(buffer: Buffer, options: ReadXlsxTableOptions = {}) {
@@ -525,6 +530,7 @@ export function readXlsxTable(buffer: Buffer, options: ReadXlsxTableOptions = {}
     styles,
     formulaCount: 0,
     ...(Array.isArray(options.columns) ? { columns: new Set(options.columns) } : {}),
+    ...(options.selectColumns === undefined ? {} : { selectColumns: options.selectColumns }),
   }
   return readWorksheet(sheetXml, context)
 }

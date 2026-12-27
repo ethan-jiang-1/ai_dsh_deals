@@ -66,6 +66,8 @@ export interface E2eReceipt {
   readonly requests_observed: number
   readonly deals_api_requests: number
   readonly runtime_issues: number
+  readonly console_errors?: number
+  readonly network_http_errors?: number
   readonly steps: number
   readonly bare_sleep_count: number
   readonly dual_track_checks: number
@@ -163,6 +165,12 @@ export function validateE2eReceipt(receipt: unknown, maxFrozenSteps = 25): strin
     errors.push('INVALID_RUNTIME_ISSUES: runtime_issues must be int >= 0')
   } else if (r.runtime_issues > 0) {
     errors.push(`RUNTIME_ISSUES: ${r.runtime_issues} uncaught/console/HTTP errors observed`)
+  }
+  if (r.console_errors !== undefined && (!isNonBoolInt(r.console_errors) || r.console_errors < 0)) {
+    errors.push('INVALID_CONSOLE_ERRORS: console_errors must be int >= 0')
+  }
+  if (r.network_http_errors !== undefined && (!isNonBoolInt(r.network_http_errors) || r.network_http_errors < 0)) {
+    errors.push('INVALID_NETWORK_HTTP_ERRORS: network_http_errors must be int >= 0')
   }
   if (!isNonBoolInt(r.steps) || r.steps < 1) {
     errors.push('INVALID_STEPS: steps must be int >= 1 (empty runs are not Gate 03 passes)')
@@ -366,6 +374,31 @@ export function validateE2eRunArtifacts(runDir: string, receiptOverride?: unknow
       if (isNonBoolInt(r.deals_api_requests) && dealsApi !== r.deals_api_requests) {
         errors.push(`NETWORK_DEALS_API_MISMATCH: network.jsonl has ${dealsApi} deals API entries, receipt.deals_api_requests=${r.deals_api_requests}`)
       }
+      const httpErrors = entries.filter((entry) => typeof entry.status === 'number' && entry.status >= 400).length
+        + entries.filter((entry) => typeof entry.errorText === 'string' && entry.errorText !== '').length
+      if (isNonBoolInt(r.network_http_errors) && httpErrors !== r.network_http_errors) {
+        errors.push(`NETWORK_HTTP_ERROR_MISMATCH: network.jsonl has ${httpErrors} HTTP/load failures, receipt.network_http_errors=${r.network_http_errors}`)
+      }
+    }
+  }
+
+  const consolePath = join(runDir, 'console.jsonl')
+  if (existsSync(consolePath)) {
+    const lines = readFileSync(consolePath, 'utf8').split('\n').map((line) => line.trim()).filter((line) => line !== '')
+    let consoleErrors = 0
+    for (let i = 0; i < lines.length; i += 1) {
+      try {
+        const parsed = JSON.parse(lines[i]) as unknown
+        if (isRecord(parsed) && parsed.level === 'error') consoleErrors += 1
+      } catch {
+        errors.push(`INVALID_CONSOLE_JSON: console line ${i + 1} is not JSON`)
+      }
+    }
+    if (isNonBoolInt(r.console_errors) && consoleErrors !== r.console_errors) {
+      errors.push(`CONSOLE_ERROR_MISMATCH: console.jsonl has ${consoleErrors} error lines, receipt.console_errors=${r.console_errors}`)
+    }
+    if (consoleErrors > 0 && isNonBoolInt(r.runtime_issues) && r.runtime_issues < consoleErrors) {
+      errors.push(`CONSOLE_ERROR_NOT_GATED: console.jsonl has ${consoleErrors} error line(s) but runtime_issues=${r.runtime_issues}`)
     }
   }
   return errors
@@ -428,6 +461,8 @@ export class E2eRecorder {
     this.startedMs = Date.now()
     mkdirSync(this.shotsDir, { recursive: true })
     mkdirSync(this.fixtureDir, { recursive: true })
+    writeFileSync(join(this.runDir, 'console.jsonl'), '', 'utf8')
+    writeFileSync(join(this.runDir, 'network.jsonl'), '', 'utf8')
 
     this.manifestBase = {
       schema: 1,
@@ -584,6 +619,8 @@ export class E2eRecorder {
       requests_observed: this.requestsObserved,
       deals_api_requests: this.dealsApiRequests,
       runtime_issues: options.runtimeIssues,
+      console_errors: this.consoleEntries.filter((entry) => entry.level === 'error').length,
+      network_http_errors: this.networkEntries.filter((entry) => (typeof entry.status === 'number' && entry.status >= 400) || (typeof entry.errorText === 'string' && entry.errorText !== '')).length,
       steps: stepsCount,
       bare_sleep_count: this.bareSleepCount,
       dual_track_checks: this.dualTrackChecks,

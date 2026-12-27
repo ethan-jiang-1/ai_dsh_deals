@@ -1350,6 +1350,7 @@ test('BUG-331: dryRun stops at the first blocked/complaint wave and does not est
   const dry = dryRunMultiRoleWorkflow(wf, {}, { sourceFiles: [] })
   assert.notEqual(dry.predictedAction, 'ready')
   assert.equal(dry.estimatedLlmCalls, 0)
+  assert.ok(dry.waves.length >= 1, 'empty dealInput dry-run must still plan waves')
 
   // same-wave block via supported Layer-1 policy tightening: later llm step in the same wave must not count
   const tightened = applyWorkflowOverride(wf, {

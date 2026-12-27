@@ -13,6 +13,7 @@ import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { applyProcessNice, hasExplicitConcurrencyFlag, testWorkerBudget } from './cpu-budget.ts'
+import { compileCacheEnv } from './compile-cache.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const REPORTER_URL = pathToFileURL(join(REPO_ROOT, 'tools', 'test', 'telemetry-reporter.ts')).href
@@ -37,12 +38,13 @@ function main() {
   const maxWorkers = testWorkerBudget()
   const explicitConcurrency = hasExplicitConcurrencyFlag(userArgs)
   const concurrencyArgs = explicitConcurrency ? [] : [`--test-concurrency=${maxWorkers}`]
+  const testEnv: NodeJS.ProcessEnv = { ...process.env, ...compileCacheEnv() }
 
   if (rawMode) {
     const result = spawnSync(
       process.execPath,
       ['--test', ...concurrencyArgs, ...targets],
-      { cwd: REPO_ROOT, stdio: 'inherit' },
+      { cwd: REPO_ROOT, env: testEnv, stdio: 'inherit' },
     )
     process.exitCode = result.signal !== null ? 1 : (result.status ?? 1)
     return
@@ -94,7 +96,7 @@ function main() {
         `--test-reporter-destination=${telemetryPath}`,
         ...targets,
       ],
-      { cwd: REPO_ROOT, stdio: 'inherit' },
+      { cwd: REPO_ROOT, env: testEnv, stdio: 'inherit' },
     )
     wallMs = Math.round(performance.now() - start)
     signal = result.signal ?? null

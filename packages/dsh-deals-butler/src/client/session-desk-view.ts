@@ -24,6 +24,7 @@ import {
   buildQuoteDeskPrompt,
 } from './handoff-prompts.ts'
 import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, localizeEvidenceLocator, safeIntOrNull, VERDICT } from './helpers.ts'
+import { createEvidenceLoader } from './evidence-load.ts'
 
 export { collectionInstallmentKey, type CollectionInstallmentLike }
 
@@ -174,6 +175,7 @@ export function createSessionDeskView(
 ) {
   const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
   const { useEffect, useRef, useState } = React
+  const useEvidenceLoad = createEvidenceLoader(React)
 
   function useFusionState() {
     const [snap, setSnap] = useState(() => store.getSnapshot())
@@ -288,46 +290,9 @@ export function createSessionDeskView(
     return { mode: 'overview', quote: null, deal: null, collection: null, collectionKey: null }
   }
 
-  type DeskEvidenceLoadState =
-    | { readonly kind: 'idle' }
-    | { readonly kind: 'loading' }
-    | { readonly kind: 'ready'; readonly data: unknown }
-    | { readonly kind: 'error'; readonly error: string }
-
-  function InlineEvidenceViewer({ t, item, asOf, quarter, scope, onClose }: any) {
-    const [state, setState] = useState({ kind: 'idle' } as DeskEvidenceLoadState)
+  function InlineEvidenceViewer({ t, item, asOf, quarter, scope, version, owner, onClose }: any) {
     const evidenceId = item?.evidenceId
-
-    useEffect(() => {
-      if (!evidenceId || typeof fetch !== 'function') return undefined
-      const controller = new AbortController()
-      setState({ kind: 'loading' })
-      const params = new URLSearchParams()
-      params.set('id', String(evidenceId))
-      if (asOf) params.set('asOf', String(asOf))
-      if (quarter) params.set('quarter', String(quarter))
-      if (scope) params.set('scope', String(scope))
-      fetch(`/deals-butler/evidence?${params.toString()}`, {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal: controller.signal,
-      })
-        .then(async (res) => {
-          let payload: any = null
-          try { payload = await res.json() } catch { payload = null }
-          if (!res.ok) throw new Error(payload?.message || `HTTP ${res.status}`)
-          if (!payload || typeof payload !== 'object' || payload.ok !== true) {
-            throw new Error(payload?.message || 'EVIDENCE_FAILED')
-          }
-          setState({ kind: 'ready', data: payload })
-        })
-        .catch((err) => {
-          if (err?.name === 'AbortError') return
-          setState({ kind: 'error', error: err instanceof Error ? err.message : String(err) })
-        })
-      return () => controller.abort()
-    }, [evidenceId, asOf, quarter, scope])
+    const state = useEvidenceLoad(evidenceId, asOf, quarter, scope, version, owner)
 
     if (!item) return null
     return h('aside', { className: 'dbt-desk-evidence-card', 'data-testid': 'desk-inline-evidence' },
@@ -342,7 +307,7 @@ export function createSessionDeskView(
       state.kind === 'loading'
         ? h('p', { className: 'dbt-detail-note' }, t('originalLoading'))
         : state.kind === 'error'
-          ? (item.verified && /EVIDENCE_NOT_FOUND|当前快照里没有这条证据|404/.test(state.error)
+          ? (item.verified && /EVIDENCE_NOT_FOUND|当前快照里没有这条证据|404/.test(state.error ?? '')
             ? h('p', { className: 'dbt-detail-note' }, t('canvasAdHocEvidenceNote'))
             : h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`))
           : state.kind === 'ready'
@@ -375,7 +340,11 @@ export function createSessionDeskView(
       const t = typeof props?.t === 'function' ? props.t : fallbackT
       const isEn = t('archLocale') === 'en'
       const snapshot = fusion.snapshot
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const hasSnapshot = Boolean(snapshot && snapshot.ok !== false)
+      const sessionFocusAnchorId = typeof store.focusAnchorForSession === 'function'
+        ? store.focusAnchorForSession(sessionId)
+        : fusion.focusAnchorId
       const initialAnchor = matchedFocusAudit
         ? `audit:${matchedFocusAudit.callId}`
         : matchedFocusCanvas
@@ -384,13 +353,14 @@ export function createSessionDeskView(
             ? `audit:${auditEntries[0].callId}`
             : (!hasSnapshot && canvasEntries[0]
               ? `canvas:${canvasEntries[0].callId}`
-              : (matter?.anchorId || fusion.focusAnchorId || (auditEntries[0] ? `audit:${auditEntries[0].callId}` : (canvasEntries[0] ? `canvas:${canvasEntries[0].callId}` : 'overview')))))
+              : (matter?.anchorId || sessionFocusAnchorId || (auditEntries[0] ? `audit:${auditEntries[0].callId}` : (canvasEntries[0] ? `canvas:${canvasEntries[0].callId}` : 'overview')))))
       const [selectedAnchorId, setSelectedAnchorId] = useState(initialAnchor)
-      const [activeEvidence, setActiveEvidence] = useState(null as any)
+      const [evidenceSelection, setActiveEvidence] = useState(null as any)
       const [selectedAuditStepId, setSelectedAuditStepId] = useState(null as string | null)
       const focusLockedRef = useRef(Boolean(matchedFocusCanvas || matchedFocusAudit))
-      const prevAnchorRef = useRef(matter?.anchorId || fusion.focusAnchorId || '')
+      const prevAnchorRef = useRef(matter?.anchorId || sessionFocusAnchorId || '')
       const manualAnchorRef = useRef(false)
+      const prevSessionRef = useRef(sessionId)
 
       // V9 single-focus rule: entering Decision Desk auto-collapses an expanded rightbar so
       // the full-width canvas never echoes the same quote/deal alongside the rightbar dossier.
@@ -414,7 +384,20 @@ export function createSessionDeskView(
           ? `audit:${auditEntries[0].callId}`
           : (!hasSnapshot && canvasEntries[0]
             ? `canvas:${canvasEntries[0].callId}`
-            : (matter?.anchorId || fusion.focusAnchorId || ''))
+            : (matter?.anchorId || sessionFocusAnchorId || ''))
+        if (prevSessionRef.current !== sessionId) {
+          prevSessionRef.current = sessionId
+          focusLockedRef.current = Boolean(matchedFocusCanvas || matchedFocusAudit)
+          manualAnchorRef.current = false
+          const switchedAnchor = nextAnchor || (hasSnapshot ? 'overview' : selectedAnchorId)
+          prevAnchorRef.current = matter?.anchorId || sessionFocusAnchorId || ''
+          if (switchedAnchor && switchedAnchor !== selectedAnchorId) {
+            setSelectedAnchorId(switchedAnchor)
+            setActiveEvidence(null)
+            setSelectedAuditStepId(null)
+          }
+          return
+        }
         if (focusCallId) {
           if (matchedFocusAudit) {
             focusLockedRef.current = true
@@ -440,20 +423,27 @@ export function createSessionDeskView(
         }
         // Keep the consumed viewRequest canvas/audit focused until the session anchor
         // actually changes (BUG-202); clearing viewRequest must not revert it.
-        const sessionAnchor = matter?.anchorId || fusion.focusAnchorId || ''
+        const sessionAnchor = matter?.anchorId || sessionFocusAnchorId || ''
         const anchorChanged = Boolean(sessionAnchor && sessionAnchor !== prevAnchorRef.current)
         prevAnchorRef.current = sessionAnchor
         if (focusLockedRef.current && !anchorChanged) return
         // BUG-383: a new audit/canvas head arriving in the background must not
         // steal a tab the user explicitly picked (pickAnchor sets manualAnchorRef).
         if (manualAnchorRef.current && !anchorChanged) return
+        if (!sessionAnchor && hasSnapshot && !manualAnchorRef.current && selectedAnchorId !== 'overview'
+          && !selectedAnchorId.startsWith('audit:') && !selectedAnchorId.startsWith('canvas:')) {
+          focusLockedRef.current = false
+          setSelectedAnchorId('overview')
+          setActiveEvidence(null)
+          return
+        }
         if (nextAnchor && nextAnchor !== selectedAnchorId) {
           focusLockedRef.current = false
           manualAnchorRef.current = false
           setSelectedAnchorId(nextAnchor)
           setActiveEvidence(null)
         }
-      }, [focusCallId, matchedFocusAudit?.callId, matchedFocusCanvas?.callId, matter?.anchorId, fusion.focusAnchorId, hasSnapshot, auditEntries[0]?.callId, canvasEntries[0]?.callId])
+      }, [sessionId, focusCallId, matchedFocusAudit?.callId, matchedFocusCanvas?.callId, matter?.anchorId, sessionFocusAnchorId, hasSnapshot, auditEntries[0]?.callId, canvasEntries[0]?.callId])
 
       const activeAudit: NormalizedWorkflowAuditMeta | null = selectedAnchorId.startsWith('audit:')
         ? auditEntries.find((e) => `audit:${e.callId}` === selectedAnchorId) ?? (!hasSnapshot ? (auditEntries[0] ?? null) : null)
@@ -463,6 +453,32 @@ export function createSessionDeskView(
         : selectedAnchorId.startsWith('canvas:')
           ? canvasEntries.find((e) => `canvas:${e.callId}` === selectedAnchorId) ?? (!hasSnapshot ? (canvasEntries[0] ?? null) : null)
           : (matchedFocusCanvas ?? (!hasSnapshot ? (canvasEntries[0] ?? null) : null))
+      const canvasEnabled = typeof deps.DealCanvasPanel === 'function'
+      const evidenceSource = activeAudit
+        ? activeAudit
+        : (activeCanvas && canvasEnabled ? activeCanvas : snapshot)
+      const evidenceSourceKey = activeAudit
+        ? `${sessionId}\0audit\0${activeAudit.callId}`
+        : (activeCanvas && canvasEnabled
+          ? `${sessionId}\0canvas\0${activeCanvas.callId}`
+          : `${sessionId}\0snapshot\0${selectedAnchorId}`)
+      const activeEvidence = evidenceSelection
+        && evidenceSelection.snapshot === snapshot
+        && evidenceSelection.sessionId === sessionId
+        && evidenceSelection.sourceKey === evidenceSourceKey
+        && evidenceSelection.source === evidenceSource
+        ? evidenceSelection.item
+        : null
+
+      useEffect(() => {
+        if (!evidenceSelection) return
+        if (evidenceSelection.snapshot !== snapshot
+          || evidenceSelection.sessionId !== sessionId
+          || evidenceSelection.sourceKey !== evidenceSourceKey
+          || evidenceSelection.source !== evidenceSource) {
+          setActiveEvidence(null)
+        }
+      }, [snapshot, sessionId, evidenceSourceKey, evidenceSource, evidenceSelection])
 
       // Cold-start empty state (still allows rendering session-level dealsAudit / dealsCanvas analyses!)
       if ((!snapshot || snapshot.ok === false) && !activeAudit && !activeCanvas && auditEntries.length === 0 && canvasEntries.length === 0) {
@@ -552,7 +568,7 @@ export function createSessionDeskView(
 
       const openEvidenceInline = (ev: any) => {
         if (!ev) return
-        setActiveEvidence(ev)
+        setActiveEvidence({ item: ev, snapshot, sessionId, sourceKey: evidenceSourceKey, source: evidenceSource })
       }
 
       const renderOverview = () => {
@@ -1205,6 +1221,8 @@ export function createSessionDeskView(
               item: activeEvidence,
               asOf: snapshot?.asOf ?? activeCanvas?.asOf ?? activeAudit?.asOf ?? '',
               quarter: snapshot?.quarter ?? '',
+              version: snapshot,
+              owner: evidenceSourceKey,
               // BUG-265 / BUG-421 / BUG-444: only session-level audit/canvas views
               // request scope='session'; snapshot-backed Quote/Deal/Collection tabs
               // must omit scope so host prefers verified snapshotEvidence.

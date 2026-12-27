@@ -12,6 +12,7 @@ import {
   detectPasteAnchors,
   isAnchorClosedInSnapshot,
   isSessionDrifted,
+  parsePastedQuoteTerms,
   previewPastedQuote,
   summarizeSessionActivity,
 } from '../engine/session-matter-core.ts'
@@ -32,6 +33,7 @@ import {
 import { buildDriftFollowupPrompt, buildWeeklyCheckinPrompt } from './handoff-prompts.ts'
 import { formatMoney, formatWanOrMissing } from './helpers.ts'
 import { launchDealsSession } from './session-bridge.ts'
+import { useAskDraftLifecycle } from './ask-draft-lifecycle.ts'
 
 export interface DealsDraftNote {
   id: string
@@ -54,6 +56,83 @@ export interface DealsRouterPrompt {
   autoParkedDraftId?: string
 }
 
+export interface MatterIdentityDeal {
+  readonly id?: string
+  readonly sourceId?: string
+  readonly quoteId?: string | null
+  readonly alternateQuoteIds?: readonly string[]
+}
+
+export interface MatterIdentitySnapshot {
+  readonly dealBoard?: { readonly deals?: readonly MatterIdentityDeal[] }
+  readonly quotes?: {
+    readonly quotes?: readonly {
+      readonly quoteId?: string
+      readonly opportunityId?: string | null
+    }[]
+  }
+}
+
+function trimmedId(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** Quote, opportunity, and contract ids that belong to one board object. */
+export function relatedMatterAnchorIds(
+  anchorId: string,
+  snapshot?: MatterIdentitySnapshot | null,
+): ReadonlySet<string> {
+  const key = trimmedId(anchorId)
+  const ids = new Set<string>()
+  if (!key) return ids
+  ids.add(key)
+  const deals = snapshot?.dealBoard?.deals ?? []
+  const quotes = snapshot?.quotes?.quotes ?? []
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const deal of deals) {
+      const family = [
+        deal.id,
+        deal.sourceId,
+        deal.quoteId,
+        ...(deal.alternateQuoteIds ?? []),
+      ].map(trimmedId).filter(Boolean)
+      if (!family.some((id) => ids.has(id))) continue
+      for (const id of family) {
+        if (ids.has(id)) continue
+        ids.add(id)
+        grew = true
+      }
+    }
+    for (const quote of quotes) {
+      const quoteId = trimmedId(quote.quoteId)
+      const opportunityId = trimmedId(quote.opportunityId)
+      if (!quoteId) continue
+      if (!ids.has(quoteId) && !(opportunityId && ids.has(opportunityId))) continue
+      if (!ids.has(quoteId)) {
+        ids.add(quoteId)
+        grew = true
+      }
+      if (opportunityId && !ids.has(opportunityId)) {
+        ids.add(opportunityId)
+        grew = true
+      }
+    }
+  }
+  return ids
+}
+
+export function sessionMatchesMatterAnchor(
+  sessionAnchorId: unknown,
+  launchAnchorId: string,
+  snapshot?: MatterIdentitySnapshot | null,
+): boolean {
+  const sessionId = trimmedId(sessionAnchorId)
+  if (!sessionId) return false
+  return relatedMatterAnchorIds(launchAnchorId, snapshot).has(sessionId)
+}
+
 export type SnapshotLoadState =
   | { status: 'idle' }
   | { status: 'loading'; epoch: number }
@@ -73,6 +152,8 @@ export interface DealsFusionStoreState {
   pendingSandboxPrefill: SandboxPrefillParams | null
   seamExtensions: CockpitSeamExtensions
   focusAnchorId: string | null
+  focusAnchors: Record<string, string | null>
+  focusAnchorOwner: string | null
   rightbarSubView: 'ledger' | 'files'
   routerPrompt: DealsRouterPrompt | null
 }
@@ -106,6 +187,8 @@ export function createSessionFusionStore() {
     pendingSandboxPrefill: null,
     seamExtensions: {},
     focusAnchorId: null,
+    focusAnchors: {},
+    focusAnchorOwner: null,
     rightbarSubView: 'ledger',
     routerPrompt: null,
   }
@@ -348,9 +431,32 @@ export function createSessionFusionStore() {
       emit()
       return existing
     },
-    setFocusAnchor(anchorId: string | null) {
-      state = { ...state, focusAnchorId: anchorId }
+    setFocusAnchor(anchorId: string | null, sessionId?: string) {
+      const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+      if (sid) {
+        state = {
+          ...state,
+          focusAnchorId: anchorId,
+          focusAnchorOwner: sid,
+          focusAnchors: { ...state.focusAnchors, [sid]: anchorId },
+        }
+      } else {
+        // Untagged writes stay globally visible, and HomeView can clear the
+        // global slot without wiping per-session focus restored on return.
+        state = { ...state, focusAnchorId: anchorId, focusAnchorOwner: null }
+      }
       emit()
+    },
+    focusAnchorForSession(sessionId?: string | null) {
+      const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+      if (!sid) return state.focusAnchorId
+      if (Object.prototype.hasOwnProperty.call(state.focusAnchors, sid)) {
+        return state.focusAnchors[sid]
+      }
+      if (!state.focusAnchorOwner || state.focusAnchorOwner === sid) {
+        return state.focusAnchorId
+      }
+      return null
     },
     setRightbarSubView(subView: 'ledger' | 'files') {
       if (state.rightbarSubView === subView) return
@@ -830,16 +936,14 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
               className: 'dbt-pulse-link',
               'data-testid': 'deals-paste-to-sandbox-btn',
               onClick: () => {
-                const quoteWan = matchWanAmount(draftText)
-                const warMatch = draftText.match(/质保\s*(\d+)\s*年/)
-                const fundMatch = draftText.match(/(?:垫资|账期)\s*(\d+)\s*天/)
-                const advMatch = draftText.match(/(?:首付|预付)\s*(\d+(?:\.\d{1,2})?)\s*%/)
+                const terms = parsePastedQuoteTerms(draftText)
+                if (!terms) return
                 store.setSandboxPrefill({
                   quoteId: quotePreview.quoteId,
-                  ...(quoteWan ? { quoteWan } : {}),
-                  ...(warMatch ? { warrantyYears: warMatch[1] } : {}),
-                  ...(fundMatch ? { fundingDays: fundMatch[1] } : {}),
-                  ...(advMatch ? { advancePct: advMatch[1] } : {}),
+                  ...(terms.quoteWan ? { quoteWan: terms.quoteWan } : {}),
+                  ...(terms.warrantyYears !== undefined ? { warrantyYears: String(terms.warrantyYears) } : {}),
+                  ...(terms.fundingDays !== undefined ? { fundingDays: String(terms.fundingDays) } : {}),
+                  ...(terms.advancePct ? { advancePct: terms.advancePct } : {}),
                 })
                 const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
                 if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
@@ -936,7 +1040,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
                     className: 'dbt-pulse-link',
                     'data-testid': `hero-open-${card.rightTabKind}`,
                     onClick: () => {
-                      store.setFocusAnchor(card.anchorId)
+                      store.setFocusAnchor(card.anchorId, props?.sessionId)
                       const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
                       if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
                         try { sr.openTab?.(card.rightTabKind) } catch { /* rightbar unmounted */ }
@@ -1004,7 +1108,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
         className: 'dbt-header-anchor-capsule',
         'data-testid': 'deals-header-anchor-capsule',
         onClick: () => {
-          store.setFocusAnchor(matter.anchorId)
+          store.setFocusAnchor(matter.anchorId, props?.sessionId)
           if (isStandalone) {
             store.setRightbarSubView('ledger')
             const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
@@ -1073,11 +1177,11 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       const siblings = anchorId
         ? allSessions.ids
           .map((id) => allSessions.byId[id])
-          .filter((s) => s && s.id !== props?.sessionId && s.projectionValues?.agentPreset === 'deals' && s.projectionValues?.dealsMatter?.anchorId === anchorId)
+          .filter((s) => s && s.id !== props?.sessionId && s.projectionValues?.agentPreset === 'deals' && sessionMatchesMatterAnchor(s.projectionValues?.dealsMatter?.anchorId, anchorId, snap))
         : []
 
       const openFullDossier = () => {
-        if (anchorId) store.setFocusAnchor(anchorId)
+        if (anchorId) store.setFocusAnchor(anchorId, props?.sessionId)
         store.setRightbarSubView('ledger')
         const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
         if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
@@ -1108,7 +1212,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
             type: 'button',
             className: 'dbt-btn',
             onClick: () => {
-              store.setFocusAnchor(anchorId)
+              store.setFocusAnchor(anchorId, props?.sessionId)
               ctx?.layout?.selectPanel?.(panelId)
             },
           }, translate('fusionPanelBackHome'), ' ↗') : null,
@@ -1253,7 +1357,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     if (!anchorId || !Array.isArray(sessions) || sessions.length === 0) return null
     const archivedSet = new Set<string>(Array.isArray(archivedIds) ? archivedIds.map(String) : [])
     const matched = sessions
-      .filter((s) => !archivedSet.has(s.id) && s.projectionValues?.dealsMatter?.anchorId === anchorId)
+      .filter((s) => !archivedSet.has(s.id) && sessionMatchesMatterAnchor(s.projectionValues?.dealsMatter?.anchorId, anchorId, data))
       .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
     if (matched.length === 0) return null
     const anyDrifted = matched.some((s) => isSessionDrifted(s.projectionValues?.dealsMatter, data))
@@ -1286,7 +1390,7 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
     )
   }
 
-  function HomeQuickAskBar({ t, data, onLaunchPrompt, draft, onDraftChange }: any) {
+  function HomeQuickAskBar({ t, data, onLaunchPrompt, draft, onDraftChange, onDraftSubmit }: any) {
     const [localText, setLocalText] = useState('')
     const isControlled = typeof onDraftChange === 'function'
     const text = isControlled ? String(draft ?? '') : localText
@@ -1294,21 +1398,22 @@ export function createSessionFusion(React: any, ui: any, store: ReturnType<typeo
       if (isControlled) onDraftChange(next)
       else setLocalText(next)
     }
+    const lifecycle = useAskDraftLifecycle(React, 'home', text, setText)
     if (!data?.ok) return null
     const submit = () => {
-      const trimmed = text.trim()
-      if (!trimmed) return
-      setText('')
-      const detected = detectPasteAnchors(trimmed, data)
-      const anchor = detected[0]
-      void onLaunchPrompt?.(trimmed, anchor ? { anchorId: anchor.id, anchorLabel: anchor.label, autoParkedText: trimmed } : undefined)
+      if (typeof onLaunchPrompt !== 'function') return
+      const submitDraft = typeof onDraftSubmit === 'function' ? onDraftSubmit : lifecycle.submit
+      void submitDraft((trimmed: string) => {
+        const anchor = detectPasteAnchors(trimmed, data)[0]
+        return onLaunchPrompt(trimmed, anchor ? { anchorId: anchor.id, anchorLabel: anchor.label, autoParkedText: trimmed } : undefined)
+      })
     }
     return h('div', { className: 'dbt-quick-ask-bar', 'data-testid': 'deals-home-quick-ask' },
       h('input', {
         type: 'text',
         value: text,
         placeholder: t('fusionQuickAskPlaceholder'),
-        onChange: (e: any) => setText(String(e?.target?.value ?? '')),
+        onChange: (e: any) => lifecycle.edit(String(e?.target?.value ?? '')),
         onKeyDown: (e: any) => { if (e?.key === 'Enter') { e.preventDefault?.(); submit() } },
       }),
       h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', onClick: submit }, t('fusionQuickAskBtn')),

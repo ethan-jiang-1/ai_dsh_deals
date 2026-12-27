@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { repoPnpmStoreEnv } from './pnpm-store.ts'
 import { shouldInheritDefaultModel } from './inherit-policy.ts'
+import { compileCacheEnv } from '../test/compile-cache.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const pluginDir = join(repoRoot, 'packages', 'dsh-deals-butler')
@@ -147,7 +148,7 @@ if (requestedHome === defaultHomePath && (defaultHomeUsesSymlink || defaultHomeH
   process.exit(1)
 }
 const isolatedHome = requestedHome === defaultHomePath
-const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, ...repoPnpmStoreEnv(repoRoot) }
+const env: NodeJS.ProcessEnv = { ...process.env, ...compileCacheEnv(), DSH_HOME: home, ...repoPnpmStoreEnv(repoRoot) }
 
 function runDsh(args: any, { quiet = false, env: commandEnv = env } = {}) {
   const result = spawnSync('dsh', args, {

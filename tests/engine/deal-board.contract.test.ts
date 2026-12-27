@@ -64,6 +64,7 @@ test('dealBoard demo snapshot builds 14 cross-quarter deals with exact BigInt ca
   assert.ok(unscheduled)
   assert.equal(unscheduled.amountCents, 840_000_000)
   assert.deepEqual([...unscheduled.contractIds].sort(), ['HT-2026-039', 'HT-2026-041'])
+  assert.equal(unscheduled.contractId, unscheduled.contractIds[0], 'unscheduled contractId must match sorted contractIds[0]')
 
   // Merged quote + opportunity
   const jb = byStage.negotiating.find((d) => d.id === 'OPP-1101')
@@ -272,10 +273,10 @@ test('dealBoard adversarial guards: secondary/won/errored quotes preserved, orph
     const ghostWarned = snap.dealBoard.unknowns.some((u: { source?: string; reason?: string }) =>
       String(u.source ?? '').includes('HT-GHOST') || String(u.reason ?? '').includes('HT-GHOST'))
     assert.equal(ghostWarned, true, 'orphan receivable HT-GHOST must emit an unknown warning')
-
-    const unsItem = snap.dealBoard.cashTimeline.find((item: { kind: string }) => item.kind === 'unscheduled')
-    assert.ok(unsItem)
-    assert.equal(unsItem.contractId, unsItem.contractIds[0], 'unscheduled contractId must match sorted contractIds[0]')
+    assert.equal(snap.dealBoard.cashSummary.receivedCents, null, 'orphan receivable must degrade dealBoard receivedCents to null')
+    assert.equal(snap.dealBoard.cashSummary.scheduledOutstandingCents, null, 'orphan receivable must degrade dealBoard scheduledOutstandingCents to null')
+    assert.equal(snap.dealBoard.cashSummary.overdueCents, null, 'orphan receivable must degrade dealBoard overdueCents to null')
+    assert.equal(snap.dealBoard.cashSummary.unscheduledCents, null, 'orphan receivable must degrade dealBoard unscheduledCents to null')
 
     const qhContract = snap.dealBoard.deals.find((d: { id: string }) => d.id === 'HT-2026-039')
     assert.ok(qhContract)
