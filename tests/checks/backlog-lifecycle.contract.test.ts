@@ -50,3 +50,14 @@ test('backlog sweep is a required method and is linked from the method index', (
   assert.match(read('checks/rules/backlog.ts'), /'backlog-sweep'/)
   assert.match(read('_backlog/methods/README.md'), /\(backlog-sweep\.md\)/)
 })
+
+test('landing guidance no longer makes experience internalization a mandatory per-card step', () => {
+  const issueLanding = read('_backlog/methods/issue-to-landing.md')
+  const issueSkill = read('.agents/skills/deals-issue-landing/SKILL.md')
+  for (const text of [issueLanding, issueSkill]) {
+    assert.equal(text.includes('归档前必问'), false, 'old mandatory step must be gone')
+    assert.equal(text.includes('highest fitting durable lever'), false, 'old mandatory routing sentence must be gone')
+  }
+  assert.match(issueSkill, /Retro[^\n]*仅[^\n]*人类明确要求时做/, 'skill must gate Retro on explicit human request')
+  assert.match(issueLanding, /Retro[^\n]*only when a human explicitly asks/i, 'method must gate Retro on explicit human request')
+})

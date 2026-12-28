@@ -78,7 +78,6 @@ Then add the machine-readable block. The verifier checks its shape, not whether 
 
 Only when every criterion is `pass` (or a human has explicitly accepted a `human-pending` result):
 
-0. **经验内化（归档前必问）：** review pitfalls and reusable patterns discovered during implementation and Two-Axis Review; route each generalizable lesson to the highest fitting durable lever (L1 shared primitive → L2 static/AST gate → Review-only `CODING_STANDARDS.md` → owning subtree `AGENTS.md` → living Agent Note), never leaving it only in chat or an archived card.
 1. set `可关闭：是` and `status: 已结` in the card;
 2. `git mv` the card to `_backlog/_archived/settled_issues/`;
 3. update the active issue index and the archive index;
@@ -87,6 +86,8 @@ Only when every criterion is `pass` (or a human has explicitly accepted a `human
 6. if the change produced a durable decision, write/update the Agent Note (see [issue-to-note](issue-to-note.md)); if it produced delivery evidence, update [docs/verification/VERIFICATION.md](../../docs/verification/VERIFICATION.md) honestly;
 7. close the carrier in the same change when the `去向` is `implemented`;
 8. **archive the supporting research in the same change.** For every active research title page whose `消费者` links this issue: if this issue was its last live consumer (check the other consumer links, including shared topics), `git mv` the whole topic directory to `_backlog/_archived/research/<slug>/`, add `> 归档：YYYY-MM-DD` (status stays `已定性`), and update both research indexes. If another live consumer remains, keep the topic active and record the remaining consumer. Do not leave a research topic alone after the issue it supported is archived.
+
+Retro is not a per-card requirement: do it only when a human explicitly asks. See [Batch Retro in bug-to-fix](bug-to-fix.md#7-batch-retro-absorbed-from-retro) for the batch-triggered variant.
 
 A `已结` card with a non-empty `## 落地记录` is checked for a valid `json issue-evidence` block and a `审查：` line. Older cards without `## 落地记录` are grandfathered; do not rewrite them.
 

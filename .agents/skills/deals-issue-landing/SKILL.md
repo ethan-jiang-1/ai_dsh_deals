@@ -13,7 +13,8 @@ whenToUse: The issue card is 待落地 and the user authorized the work, or the 
 3. **按表面改。** 引擎/测试 → tools → host → client → preset/skills；改 DSH 结构前加载 `dsh-doc`。同步 owning docs、skills、夹具与 Note。
 4. **逐条验收。** 每条验收标准对应真实证据面：`pnpm test`、`pnpm verify`、`pnpm probe:harness`、`pnpm probe:page`、真实会话/页面；没跑就写未验证，不写 verified。
 5. **收口。** 在 `## 落地记录` 填变更、逐条结果（pass/fail/blocked/human-pending）、验证命令、`审查：通过/跳过`、未验证边界，并放 `json issue-evidence`（changes/criteria/gates/unverified）。有 fail/blocked 不关。
-6. **经验内化（归档前必问）。** 归档前盘点本次实现与审查踩到的通用陷阱或可复用模式，逐条落到最匹配的长效杠杆（L1 共享代码原语 → L2 静态/AST 门禁 → Review 专用 `CODING_STANDARDS.md` → 归属子目录 `AGENTS.md` → 活体 Agent Note），不把重要经验只留在对话或归档卡片里。
-7. **归档。** `可关闭：是`、`status: 已结`、`git mv` 到 `_backlog/_archived/settled_issues/`，更新 issue 索引、归档索引、`docs/product/ROADMAP.md#当前阶段`；UI 变化追加设计演进；持久决定写 Agent Note；交付证据更新 `docs/verification/VERIFICATION.md`。同一次变更里，把题名页 `消费者` 指向这张 issue 且已无其他活跃消费者的支撑 research 整目录 `git mv` 到 `_backlog/_archived/research/`，补 `归档：` 行并更新两侧索引；共享 research 仍留。不确定是否还有消费者时按 [backlog 收口清扫](../../../_backlog/methods/backlog-sweep.md) 全量扫，不等用户点名。
+6. **归档。** `可关闭：是`、`status: 已结`、`git mv` 到 `_backlog/_archived/settled_issues/`，更新 issue 索引、归档索引、`docs/product/ROADMAP.md#当前阶段`；UI 变化追加设计演进；持久决定写 Agent Note；交付证据更新 `docs/verification/VERIFICATION.md`。同一次变更里，把题名页 `消费者` 指向这张 issue 且已无其他活跃消费者的支撑 research 整目录 `git mv` 到 `_backlog/_archived/research/`，补 `归档：` 行并更新两侧索引；共享 research 仍留。不确定是否还有消费者时按 [backlog 收口清扫](../../../_backlog/methods/backlog-sweep.md) 全量扫，不等用户点名。
+
+Retro 不是每张卡的必做步骤：仅在人类明确要求时做（人工触发；[bug-to-fix 的 Batch Retro](../../../_backlog/methods/bug-to-fix.md#7-batch-retro-absorbed-from-retro) 另按批次触发条件）。
 
 机械门禁只查形状，不证明判断或证据质量；业务验收由用户拍板。
