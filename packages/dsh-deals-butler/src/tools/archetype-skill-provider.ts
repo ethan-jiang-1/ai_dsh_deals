@@ -18,13 +18,13 @@ import {
   computeArchetypeOverlayStamp,
   loadArchetypeBlueprints,
   resolveSafeOverlayDirSync,
-} from '../engine/blueprint-loader.ts'
+} from '../engine/policy/loader.ts'
 import { resolveDefaultDataDir } from '../engine/data-dir.ts'
 import {
   sanitizeShortLabel,
   type DealArchetypeBlueprintRecord,
   type WorkflowSpec,
-} from '../engine/declarative-eval.ts'
+} from '../engine/policy/index.ts'
 import { confineToDirectorySync } from '../engine/safe-path.ts'
 
 export const ARCHETYPE_SKILL_PROVIDER_NAME = 'deals-archetypes'

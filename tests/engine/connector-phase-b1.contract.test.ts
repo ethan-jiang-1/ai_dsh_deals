@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadTable } from '../../packages/dsh-deals-butler/src/engine/data.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 import { runScan } from '../../packages/dsh-deals-butler/src/engine/scan.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 import { buildXlsx, inlineRow, worksheetXml } from '../../tools/test/xlsx-builder.ts'
 
 function makeMappingWorkspace() {

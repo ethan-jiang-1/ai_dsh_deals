@@ -1,5 +1,23 @@
 import type { ClientChild, ClientElement, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import {
+  confidenceToCode,
+  healthToCode,
+  inferEvidenceScopeCode,
+  inferSourceCodeFromPath,
+  riskStateToCode,
+  verdictToCode,
+  type EvidenceScopeCode,
+  type SourceCode,
+} from '../engine/i18n-codes.ts'
+import type { EvidenceLocator } from '../engine/ledger/contract.ts'
 import { formatWanFromCents } from '../engine/quote-core.ts'
+import {
+  en,
+  formatEvidenceLocatorObject,
+  formatEvidenceScopeByCode,
+  formatFriendlySourceByCode,
+  zh,
+} from './locales.ts'
 
 export const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 6.5v23" stroke="#1D4ED8" stroke-width="1.8"/><path d="M16.5 13h7.5M16.5 18h7.5M16.5 23h5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="9.7" r="1" fill="#0F766E"/></svg>'
 export const FAVICON_URL = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`
@@ -54,23 +72,23 @@ export function formatCollectionRatio(receivedCents: unknown, dueCents: unknown)
 }
 
 export const CONFIDENCE: Record<string, { key: string; tone: string }> = {
-  '已证实': { key: 'confidence.confirmed', tone: 'success' },
-  '推断': { key: 'confidence.inferred', tone: 'brand' },
-  '缺失': { key: 'confidence.missing', tone: 'muted' },
+  confirmed: { key: 'confidence.confirmed', tone: 'success' },
+  inferred: { key: 'confidence.inferred', tone: 'brand' },
+  missing: { key: 'confidence.missing', tone: 'muted' },
 }
 
 export const VERDICT: Record<string, { key: string; tone: string }> = {
-  '能接': { key: 'verdict.accept', tone: 'success' },
-  '有条件接': { key: 'verdict.conditional', tone: 'warn' },
-  '不能接': { key: 'verdict.reject', tone: 'danger' },
-  '待核实': { key: 'needsVerification', tone: 'warn' },
+  accept: { key: 'verdict.accept', tone: 'success' },
+  conditional: { key: 'verdict.conditional', tone: 'warn' },
+  reject: { key: 'verdict.reject', tone: 'danger' },
+  unverified: { key: 'needsVerification', tone: 'warn' },
 }
 
 export const HEALTH: Record<string, { key: string; tone: string }> = {
-  '危险': { key: 'health.danger', tone: 'danger' },
-  '观察': { key: 'health.watch', tone: 'warn' },
-  '健康': { key: 'health.healthy', tone: 'success' },
-  '待核实': { key: 'health.unverified', tone: 'muted' },
+  danger: { key: 'health.danger', tone: 'danger' },
+  watch: { key: 'health.watch', tone: 'warn' },
+  healthy: { key: 'health.healthy', tone: 'success' },
+  unverified: { key: 'health.unverified', tone: 'muted' },
 }
 
 export function formatMoney(cents: unknown): string {
@@ -176,64 +194,57 @@ export function healthNoRisksMessageKey(value: unknown) {
   return 'noRisks'
 }
 
-export function primaryRiskOf(risks: unknown) {
-  const flagged = (Array.isArray(risks) ? risks : []).filter((risk): risk is Record<string, unknown> => (
-    risk !== null && typeof risk === 'object' && (risk as Record<string, unknown>).state === '已发现'
-  ))
-  return flagged.find((risk) => risk.confidence === '已证实') ?? flagged[0] ?? null
+let cachedFlatZh: Record<string, string> | null = null
+let cachedFlatEn: Record<string, string> | null = null
+
+function localeTranslator(isEn: boolean): (key: string) => string {
+  if (isEn) {
+    if (!cachedFlatEn) cachedFlatEn = flattenLocale(en)
+    const table = cachedFlatEn
+    return (key: string) => table[key] ?? key
+  }
+  if (!cachedFlatZh) cachedFlatZh = flattenLocale(zh)
+  const table = cachedFlatZh
+  return (key: string) => table[key] ?? key
 }
 
-export function formatEvidenceScopeLabel(raw: string, isEn: boolean): string {
+export function primaryRiskOf(risks: unknown) {
+  const isFlagged = (risk: Record<string, unknown>): boolean => (
+    risk.stateCode !== undefined
+      ? risk.stateCode === 'flagged'
+      : (typeof risk.state === 'string' && riskStateToCode(risk.state) === 'flagged')
+  )
+  const isConfirmed = (risk: Record<string, unknown>): boolean => (
+    risk.confidenceCode !== undefined
+      ? risk.confidenceCode === 'confirmed'
+      : (typeof risk.confidence === 'string' && confidenceToCode(risk.confidence) === 'confirmed')
+  )
+  const flagged = (Array.isArray(risks) ? risks : []).filter((risk): risk is Record<string, unknown> => (
+    risk !== null && typeof risk === 'object' && isFlagged(risk as Record<string, unknown>)
+  ))
+  return flagged.find(isConfirmed) ?? flagged[0] ?? null
+}
+
+export function formatEvidenceScopeLabel(raw: string, isEn: boolean, scopeCode?: EvidenceScopeCode): string {
   const norm = raw.replace(/\\/g, '/').replace(/\/+$/g, '')
   if (!isEn) return norm || raw
-  if (norm === '原始资料') return 'Raw docs'
-  if (norm === '报价') return 'Quotes'
-  if (norm === '销售') return 'Sales'
-  if (norm === '财务') return 'Finance'
-  if (norm === '回款') return 'Collections'
-  if (norm === '目标') return 'Targets'
-  if (norm === '快照') return 'Snapshots'
-  return /[\u4e00-\u9fff]/.test(norm) ? 'Allowed docs' : norm
+  const code = scopeCode ?? inferEvidenceScopeCode(norm)
+  if (code === 'other' && scopeCode === undefined && norm !== '' && !/[^\x00-\x7f]/.test(norm)) {
+    return norm
+  }
+  return formatEvidenceScopeByCode(code, localeTranslator(true))
 }
 
-export function localizeEvidenceLocator(locator: string, t: (key: string) => string): string {
-  if (t('archLocale') !== 'en') return locator
-  const sheet = /^工作表「(.+?)」第 (\d+) 行$/.exec(locator)
-  if (sheet) return `Sheet "${sheet[1]}" · row ${sheet[2]}`
-  const paragraph = /^第 (\d+) 段$/.exec(locator)
-  if (paragraph) return `Paragraph ${paragraph[1]}`
-  const line = /^第 (\d+) 行$/.exec(locator)
-  if (line) return `Line ${line[1]}`
-  return locator
+export function localizeEvidenceLocator(locator: EvidenceLocator | string, t: (key: string) => string): string {
+  if (locator && typeof locator === 'object' && typeof locator.kind === 'string') {
+    return formatEvidenceLocatorObject(locator, t)
+  }
+  return typeof locator === 'string' ? locator : ''
 }
 
-export function friendlyFileTitle(file: string, kind: string | undefined, isEn: boolean): string {
-  const norm = String(file ?? '').replace(/\\/g, '/')
-  const base = norm.split('/').pop() ?? norm
-  const noExt = base.replace(/\.(csv|xlsx|xls|md|txt|json)$/i, '')
-  if (kind === 'document' || /\.(md|txt)$/i.test(base)) {
-    const dated = /^(\d{4})-(\d{2})-(\d{2})-(.+)$/.exec(noExt)
-    if (dated) {
-      const mmdd = `${dated[2]}-${dated[3]}`
-      const rest = dated[4]!.replace(/-/g, ' · ')
-      return isEn ? `${mmdd} Note (${rest})` : `${mmdd} ${rest}`
-    }
-    return isEn ? `Note · ${noExt}` : noExt
-  }
-  if (kind === 'snapshot' || norm.startsWith('快照/')) {
-    return isEn ? `Snapshot · ${noExt}` : `经营快照 · ${noExt}`
-  }
-  if (base.includes('商机表')) return isEn ? 'Opportunities Ledger' : '客户商机台账'
-  if (base.includes('合同台账') || base.includes('合同表') || noExt === '合同') return isEn ? 'Signed Contracts Ledger' : '已签合同台账'
-  if (base.includes('回款计划')) return isEn ? 'Receivables Schedule' : '合同回款排期表'
-  if (base.includes('应收余额') || base.includes('财务')) return isEn ? 'Accounting Receivables' : '财务应收余额表'
-  if (base.includes('报价单')) return isEn ? 'Formal Quotes Sheet' : '正式报价表'
-  if (base.includes('历史项目')) return isEn ? 'Historical Projects' : '历史结案老账表'
-  if (base.includes('季度目标') || base.includes('目标')) return isEn ? 'Quarterly Targets' : '季度经营目标表'
-  if (base.includes('互动态')) return isEn ? 'Customer Interactions' : '客户跟进记录'
-  if (base.includes('信号')) return isEn ? 'Market & Account Signals' : '客户动态信号'
-  if (base.includes('规则')) return isEn ? 'Business Rules Config' : '经营口径规则'
-  return noExt || norm
+export function friendlyFileTitle(file: string, kind: string | undefined, isEn: boolean, sourceCode?: SourceCode): string {
+  const code = sourceCode ?? inferSourceCodeFromPath(file, kind)
+  return formatFriendlySourceByCode(code, file, localeTranslator(isEn))
 }
 
 export function parseTableExcerptKvs(excerpt: string): ReadonlyArray<{ readonly key: string; readonly value: string }> {
@@ -300,17 +311,23 @@ export function createUiPrimitives(React: ReactLike) {
   }
 
   function ConfidenceBadge({ value, t }: { value: string; t: TranslatorFn }) {
-    const item = CONFIDENCE[value]
+    const item = typeof value === 'string' && value !== ''
+      ? CONFIDENCE[Object.hasOwn(CONFIDENCE, value) ? value : confidenceToCode(value)]
+      : undefined
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
 
   function HealthBadge({ value, t }: { value: string; t: TranslatorFn }) {
-    const item = HEALTH[value]
+    const item = typeof value === 'string' && value !== ''
+      ? HEALTH[Object.hasOwn(HEALTH, value) ? value : healthToCode(value)]
+      : undefined
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
 
   function VerdictBadge({ value, t }: { value: string; t: TranslatorFn }) {
-    const item = VERDICT[value]
+    const item = typeof value === 'string' && value !== ''
+      ? VERDICT[Object.hasOwn(VERDICT, value) ? value : verdictToCode(value)]
+      : undefined
     return h(Badge, { tone: item?.tone ?? 'muted' }, item ? t(item.key) : value)
   }
 

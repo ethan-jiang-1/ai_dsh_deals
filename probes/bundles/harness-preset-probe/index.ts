@@ -11,8 +11,85 @@ export const inject = ['agentPresets', 'skills', 'tools', 'agents']
  * installed only into the temporary profile created by
  * probes/dsh/harness-smoke.ts; it is not part of the product preset.
  */
-export function apply(ctx: any) {
-  let agentHandle: any
+interface ProbeToolEntry {
+  readonly name?: unknown
+  readonly execute?: (args: unknown, exec: { readonly agent: unknown; readonly signal: AbortSignal }) => Promise<unknown>
+  readonly output?: {
+    readonly render?: (args: unknown, value: unknown) => ReadonlyArray<{ readonly text?: unknown }>
+  }
+}
+
+interface ProbeToolsService {
+  readonly getAll: (scope: unknown) => readonly ProbeToolEntry[]
+  readonly checkGuards?: (input: {
+    readonly name: string
+    readonly arguments: Record<string, unknown>
+    readonly agent: unknown
+    readonly definition?: unknown
+  }) => unknown
+}
+
+interface ProbeAgentInstance {
+  readonly ctx: {
+    readonly tools: ProbeToolsService
+    readonly get?: (name: string) => unknown
+    readonly systemPrompt?: {
+      readonly assemble?: (input: unknown) => Promise<{
+        readonly sections?: ReadonlyArray<{ readonly name?: unknown; readonly text?: unknown }>
+      }>
+    }
+  }
+  readonly session?: {
+    readonly header?: { readonly id?: unknown }
+  }
+}
+
+interface ProbeAgentHandle {
+  readonly agent: ProbeAgentInstance
+  readonly dispose: () => Promise<void>
+}
+
+interface ProbePresetEntry {
+  readonly id?: unknown
+  readonly name?: unknown
+  readonly broken?: unknown
+}
+
+interface ProbeSkillEntry {
+  readonly name?: unknown
+  readonly source?: unknown
+  readonly provider?: unknown
+  readonly resourceBase?: { readonly kind?: unknown }
+  readonly content?: unknown
+}
+
+interface ProbeContext {
+  readonly agentPresets: {
+    readonly mount: (agentCtx: unknown, presetId: string) => Promise<void>
+    readonly list: () => Promise<readonly ProbePresetEntry[]>
+    readonly definitions?: {
+      readonly get?: (id: string) => { readonly generation?: { readonly key?: unknown } } | undefined
+    }
+  }
+  readonly agents: {
+    readonly create: (input: {
+      readonly sessionId: string
+      readonly meta: Record<string, unknown>
+      readonly setup: (agentCtx: unknown) => Promise<void>
+    }) => Promise<ProbeAgentHandle>
+  }
+  readonly skills: {
+    readonly list: (input: { readonly scope?: unknown; readonly cwd?: string }) => Promise<readonly ProbeSkillEntry[]>
+    readonly get: (name: string, input: { readonly scope?: unknown; readonly cwd?: string }) => Promise<ProbeSkillEntry | undefined>
+  }
+  readonly tools: ProbeToolsService
+  readonly get?: (name: string) => unknown
+  readonly sessionProjections?: unknown
+  readonly effect: (fn: () => () => Promise<void> | void) => void
+}
+
+export function apply(ctx: ProbeContext) {
+  let agentHandle: ProbeAgentHandle | undefined
   let creatingAgent = false
   const createAgent = async () => {
     if (creatingAgent || agentHandle !== undefined) return
@@ -24,12 +101,12 @@ export function apply(ctx: any) {
           ...(process.env.DEALS_PROBE_WORKSPACE === undefined ? {} : { cwd: process.env.DEALS_PROBE_WORKSPACE }),
           agentPreset: 'deals',
         },
-        setup: async (agentCtx: any) => {
+        setup: async (agentCtx: unknown) => {
           await ctx.agentPresets.mount(agentCtx, 'deals')
         },
       })
       const tools = agentHandle.agent.ctx.tools.getAll(agentHandle.agent)
-      console.log(`AGENT_TOOL_PROBE ${JSON.stringify(tools.map((tool: any) => tool.name).sort())}`)
+      console.log(`AGENT_TOOL_PROBE ${JSON.stringify(tools.map((tool) => tool.name).sort())}`)
       try {
         interface ExecutableToolLike {
           readonly name?: unknown
@@ -124,7 +201,14 @@ export function apply(ctx: any) {
         })}`)
       }
       try {
-        const proj = ctx.get?.('sessionProjections') ?? ctx.sessionProjections ?? agentHandle.agent.ctx.get?.('sessionProjections')
+        const proj = (ctx.get?.('sessionProjections') ?? ctx.sessionProjections ?? agentHandle.agent.ctx.get?.('sessionProjections')) as {
+          readonly summaryKeys?: () => Iterable<string>
+          readonly getProjections?: (session: unknown, keys: readonly string[]) => {
+            readonly meta?: { readonly dealsMatter?: { readonly registered?: boolean }; readonly dealsCanvas?: { readonly registered?: boolean } }
+            readonly error?: unknown
+            readonly values?: { readonly dealsMatter?: { readonly matterKind?: unknown } }
+          } | null
+        } | undefined
         if (!proj) {
           console.log(`PROJECTION_PROBE ${JSON.stringify({ missing: true })}`)
         } else {
@@ -147,11 +231,21 @@ export function apply(ctx: any) {
         console.log(`PROJECTION_PROBE ${JSON.stringify({ missing: false, threw: projErr instanceof Error ? projErr.message : String(projErr) })}`)
       }
       try {
-        const reg = ctx.get?.('dealsArchetypes') ?? agentHandle.agent.ctx.get?.('dealsArchetypes')
-        const hostActionCards = ctx.get?.('actionCards')
-        const commandsSvc = ctx.get?.('commands') ?? agentHandle.agent.ctx.get?.('commands')
+        const reg = (ctx.get?.('dealsArchetypes') ?? agentHandle.agent.ctx.get?.('dealsArchetypes')) as {
+          readonly register?: (input: Record<string, unknown>) => () => void
+          readonly getKernel?: (id: string) => unknown
+          readonly getWarnings?: () => readonly unknown[]
+        } | undefined
+        const hostActionCards = ctx.get?.('actionCards') as {
+          readonly register?: unknown
+          readonly act?: (agent: unknown, cardId: string, verb: string) => Promise<{ readonly status?: unknown } | undefined>
+        } | undefined
+        const commandsSvc = (ctx.get?.('commands') ?? agentHandle.agent.ctx.get?.('commands')) as {
+          readonly list?: (agent: unknown) => ReadonlyArray<{ readonly name?: unknown }>
+          readonly execute?: (agent: unknown, cmd: string, args: readonly string[], signal: AbortSignal) => Promise<{ readonly result?: { readonly kind?: unknown; readonly text?: unknown } } | undefined>
+        } | undefined
         const dealsCmdList = commandsSvc && typeof commandsSvc.list === 'function'
-          ? (commandsSvc.list(agentHandle.agent) as ReadonlyArray<{ name?: unknown }>).map((c) => String(c.name ?? ''))
+          ? commandsSvc.list(agentHandle.agent).map((c) => String(c.name ?? ''))
           : []
         let dealCmdOk = false
         let dealCmdTextHasSlug = false
@@ -167,7 +261,7 @@ export function apply(ctx: any) {
           dealCmdTextHasSlug = typeof r?.text === 'string' && r.text.includes('02-trade-epc')
         }
         let stdHasDealCmd = false
-        let stdAgent: any
+        let stdAgent: ProbeAgentHandle | undefined
         try {
           stdAgent = await ctx.agents.create({
             sessionId: `probe-std-${randomUUID()}`,
@@ -175,12 +269,12 @@ export function apply(ctx: any) {
               ...(process.env.DEALS_PROBE_WORKSPACE === undefined ? {} : { cwd: process.env.DEALS_PROBE_WORKSPACE }),
               agentPreset: 'standard',
             },
-            setup: async (stdCtx: any) => {
+            setup: async (stdCtx: unknown) => {
               await ctx.agentPresets.mount(stdCtx, 'standard')
             },
           })
           const stdCmds = commandsSvc && typeof commandsSvc.list === 'function'
-            ? (commandsSvc.list(stdAgent.agent) as ReadonlyArray<{ name?: unknown }>).map((c) => String(c.name ?? ''))
+            ? commandsSvc.list(stdAgent.agent).map((c) => String(c.name ?? ''))
             : []
           stdHasDealCmd = stdCmds.includes('deal')
         } finally {
@@ -196,10 +290,17 @@ export function apply(ctx: any) {
         const preset = ctx.agentPresets?.definitions?.get?.('deals')
         const scope = preset?.generation?.key
         const cwd = process.env.DEALS_PROBE_WORKSPACE
-        const archTool = tools.find((t: any) => t.name === 'deals_archetypes')
+        const archTool = tools.find((t) => t.name === 'deals_archetypes')
         const companionDir = process.env.DEALS_COMPANION_ARCHETYPES_DIR
-        if (reg && typeof reg.register === 'function' && archTool && companionDir) {
-          const baseGet = await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })
+        interface ArchGetShape {
+          readonly blueprint?: {
+            readonly defaultThresholds?: { readonly floorNetMarginBps?: unknown }
+            readonly thresholds?: { readonly floorNetMarginBps?: unknown }
+            readonly attachedWorkflowIds?: readonly unknown[]
+          }
+        }
+        if (reg && typeof reg.register === 'function' && archTool && typeof archTool.execute === 'function' && companionDir) {
+          const baseGet = (await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })) as ArchGetShape | null
           const defaultFloor = baseGet?.blueprint?.defaultThresholds?.floorNetMarginBps ?? null
           const disposeValid = reg.register({
             id: 'probe-companion-valid',
@@ -212,13 +313,15 @@ export function apply(ctx: any) {
             },
           })
           try {
-            const afterGet = await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })
+            const afterGet = (await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })) as ArchGetShape | null
             l2FloorBps = typeof afterGet?.blueprint?.thresholds?.floorNetMarginBps === 'number'
               ? afterGet.blueprint.thresholds.floorNetMarginBps
               : null
             l2HasWf = Array.isArray(afterGet?.blueprint?.attachedWorkflowIds)
               && afterGet.blueprint.attachedWorkflowIds.includes('wf-companion-epc-margin-guard')
-            l2BrokenKernelRejected = reg.getKernel('trade-epc') === undefined
+            l2BrokenKernelRejected = typeof reg.getKernel === 'function'
+              && reg.getKernel('trade-epc') === undefined
+              && typeof reg.getWarnings === 'function'
               && Array.isArray(reg.getWarnings())
               && reg.getWarnings().some((w: unknown) => typeof w === 'string' && w.includes('probe-companion-broken'))
             if (scope !== undefined) {
@@ -229,7 +332,7 @@ export function apply(ctx: any) {
             disposeBroken()
             disposeValid()
           }
-          const rollbackGet = await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })
+          const rollbackGet = (await archTool.execute({ action: 'get', archetypeId: 'trade-epc' }, { agent: agentHandle.agent, signal: new AbortController().signal })) as ArchGetShape | null
           l2RolledBackFloorBps = typeof rollbackGet?.blueprint?.thresholds?.floorNetMarginBps === 'number'
             ? rollbackGet.blueprint.thresholds.floorNetMarginBps
             : null
@@ -326,39 +429,35 @@ export function apply(ctx: any) {
           rootDenyStructured = agentTools.checkGuards({ name: 'structured_output', arguments: {}, agent: agentHandle.agent }) !== undefined
           const parentBeforeText = await readPersonaPrefix(agentHandle.agent)
           parentHasBossPersona = parentBeforeText.includes('deals_scan') && parentBeforeText.includes('生意管家')
-          let subHandle: any
+          let subHandle: ProbeAgentHandle | undefined
           try {
             subHandle = await ctx.agents.create({
               sessionId: `probe-sub-${randomUUID()}`,
               meta: {
                 ...(process.env.DEALS_PROBE_WORKSPACE === undefined ? {} : { cwd: process.env.DEALS_PROBE_WORKSPACE }),
                 agentPreset: 'deals',
-                parentSession: agentHandle.agent.session.header.id,
+                parentSession: agentHandle.agent.session?.header?.id,
                 origin: 'subagent',
                 delegationDepth: 1,
               },
-              setup: async (subCtx: any) => {
+              setup: async (subCtx: unknown) => {
                 await ctx.agentPresets.mount(subCtx, 'deals')
               },
             })
             const subTools = subHandle.agent.ctx.tools
-            subVisibleNames = subTools.getAll(subHandle.agent).map((t: { readonly name?: unknown }) => String(t.name ?? '')).sort()
+            subVisibleNames = subTools.getAll(subHandle.agent).map((t) => String(t.name ?? '')).sort()
             const subPresetVisible = subVisibleNames.filter((n) => n !== 'cua_run_code')
             const subVisibilityNarrowed = subPresetVisible.length === 3
               && subPresetVisible[0] === 'glob'
               && subPresetVisible[1] === 'grep'
               && subPresetVisible[2] === 'read'
-              && subTools.checkGuards({ name: 'cua_run_code', arguments: {}, agent: subHandle.agent }) !== undefined
-            // An unmapped subagent (without ChildRolePolicyStore entry) MUST be
-            // denied structured_output, dangerous tools, and deals_overview even
-            // when session.header.origin === 'subagent' (P1-1 defense-in-depth),
-            // AND its Layer 1 visible tools (excluding DSH's own-scope cua_run_code,
-            // which checkGuards denies) must narrow to read/glob/grep only.
+              && subTools.checkGuards?.({ name: 'cua_run_code', arguments: {}, agent: subHandle.agent }) !== undefined
             subAllowStructured = subVisibilityNarrowed
-              && subTools.checkGuards({ name: 'structured_output', arguments: {}, agent: subHandle.agent }) !== undefined
-              && subTools.checkGuards({ name: 'deals_overview', arguments: {}, agent: subHandle.agent }) !== undefined
+              && subTools.checkGuards?.({ name: 'structured_output', arguments: {}, agent: subHandle.agent }) !== undefined
+              && subTools.checkGuards?.({ name: 'deals_overview', arguments: {}, agent: subHandle.agent }) !== undefined
+            const activeSub = subHandle
             subDeniesDangerous = ['schedule_create', 'deals_snapshot', 'ask_user_question', 'deals_audit_workflow']
-              .every((name) => subTools.checkGuards({ name, arguments: {}, agent: subHandle.agent }) !== undefined)
+              .every((name) => subTools.checkGuards?.({ name, arguments: {}, agent: activeSub.agent }) !== undefined)
             const subPersonaText = await readPersonaPrefix(subHandle.agent)
             subHasIsolatedPersona = subPersonaText.includes('只读专项核查子角色')
             subLacksDealsScanCue = subPersonaText !== '' && !subPersonaText.includes('deals_scan')
@@ -406,7 +505,7 @@ export function apply(ctx: any) {
     let presets
     try {
       presets = await ctx.agentPresets.list()
-      const rows = presets.map((preset: any) => ({ id: preset.id, name: preset.name ?? null, broken: preset.broken ?? null }))
+      const rows = presets.map((preset) => ({ id: preset.id, name: preset.name ?? null, broken: preset.broken ?? null }))
       console.log(`PRESET_PROBE ${JSON.stringify(rows)}`)
     } catch (error) {
       console.log(`PRESET_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
@@ -422,7 +521,7 @@ export function apply(ctx: any) {
       if (scope === undefined) throw new Error('deals preset has no live generation scope')
       const cwd = process.env.DEALS_PROBE_WORKSPACE
       const skills = await ctx.skills.list({ scope, ...(cwd === undefined ? {} : { cwd }) })
-      console.log(`SKILL_PROBE ${JSON.stringify(skills.map((skill: any) => ({
+      console.log(`SKILL_PROBE ${JSON.stringify(skills.map((skill) => ({
         name: skill.name,
         source: skill.source,
         provider: skill.provider,
@@ -435,7 +534,7 @@ export function apply(ctx: any) {
           ...(stdScope === undefined ? {} : { scope: stdScope }),
           ...(cwd === undefined ? {} : { cwd }),
         })
-        console.log(`STANDARD_SKILL_PROBE ${JSON.stringify(stdSkills.map((skill: any) => ({
+        console.log(`STANDARD_SKILL_PROBE ${JSON.stringify(stdSkills.map((skill) => ({
           name: skill.name,
           source: skill.source,
           provider: skill.provider,
@@ -457,7 +556,7 @@ export function apply(ctx: any) {
         console.log(`ARCHETYPE_SKILL_GET_PROBE_ERROR ${getErr instanceof Error ? getErr.message : String(getErr)}`)
       }
       const tools = ctx.tools.getAll(scope)
-      console.log(`TOOL_PROBE ${JSON.stringify(tools.map((tool: any) => tool.name).sort())}`)
+      console.log(`TOOL_PROBE ${JSON.stringify(tools.map((tool) => tool.name).sort())}`)
     } catch (error) {
       console.log(`SKILL_PROBE_ERROR ${error instanceof Error ? error.message : String(error)}`)
     }

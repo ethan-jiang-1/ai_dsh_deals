@@ -5,7 +5,7 @@
  * Mandatory-clause oracles are computed directly from the real engine
  * (`loadLayer0ExampleDeals` + `evaluateDealEconomics`) — zero shadow lists.
  */
-import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { evaluateDealEconomics, type DealArchetypeId } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { formatDealClauseZh } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import type { ParsedTranscript } from './transcript-parser.ts'

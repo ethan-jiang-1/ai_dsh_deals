@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { loadHybridIntakeConfig } from '../../packages/dsh-deals-butler/src/engine/data.ts'
+import { loadHybridIntakeConfig } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 import { isDealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 import { loadL1Sources } from '../../packages/dsh-deals-butler/src/engine/l1.ts'

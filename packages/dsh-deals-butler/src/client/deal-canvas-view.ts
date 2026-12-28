@@ -27,6 +27,7 @@ import { SANDBOX_INPUT_BOUNDS } from '../engine/quote-core.ts'
 import { localizeEvidenceLocator, VERDICT } from './helpers.ts'
 import { createInstanceIdHook } from './interaction-primitives.ts'
 
+import { verdictToCode } from '../engine/i18n-codes.ts'
 import type { ClientElement, ClientEventLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
 
@@ -47,9 +48,10 @@ function clampPct(val: number, min: number, max: number): number {
 }
 
 function verdictTone(verdict: string): 'success' | 'warn' | 'danger' | 'neutral' {
-  if (verdict === '能接') return 'success'
-  if (verdict === '不能接') return 'danger'
-  if (verdict === '有条件接') return 'warn'
+  const code = verdictToCode(verdict)
+  if (code === 'accept') return 'success'
+  if (code === 'reject') return 'danger'
+  if (code === 'conditional') return 'warn'
   return 'neutral'
 }
 
@@ -190,7 +192,7 @@ function formatModifiedLevers(patch: DealLeverPatch | undefined, meta: DealCanva
 
 export function buildSendToChatText(meta: DealCanvasMeta, res: DealEvaluationResult, t: (k: string) => string, patch?: DealLeverPatch): string {
   const isEn = t('canvasClauseLocale') === 'en'
-  const verdictKey = VERDICT[res.verdict]?.key ?? 'needsVerification'
+  const verdictKey = VERDICT[verdictToCode(res.verdict)]?.key ?? 'needsVerification'
   const verdictLabel = t(verdictKey)
   const primaryText = res.primaryMetric.unit === 'tenths-month'
     ? `${formatTenthsMonths(res.primaryMetric.valueTenthsMonth)} ${t('canvasUnitMonths')}`
@@ -261,7 +263,7 @@ export function createDealCanvasComponents(React: ReactLike, ui: UiPrimitives) {
           ? `${t('needsVerification')} (${t('canvasUpperBoundLabel')} ≤ ${formatBpsBig(s.primaryValueBps)})`
           : formatBpsBig(s.primaryValueBps)
       const degradedKpis = [
-        { label: s.primaryUnit === 'tenths-month' ? t('canvasKpiPayback') : t('canvasKpiTrueMargin'), value: degradedPrimary, tone: verdictTone(meta.verdict) },
+        { label: s.primaryUnit === 'tenths-month' ? t('canvasKpiPayback') : t('canvasKpiTrueMargin'), value: degradedPrimary, tone: verdictTone(meta.verdictCode ?? meta.verdict) },
         { label: t('canvasKpiNetProfit'), value: degradedMoney(s.netProfitCents), tone: 'neutral' },
       ]
       return h('div', {

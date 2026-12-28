@@ -17,7 +17,7 @@ import {
   serializeMappingJson,
 } from '../../packages/dsh-deals-butler/src/engine/connector-mapping.ts'
 import { loadL1Sources } from '../../packages/dsh-deals-butler/src/engine/l1.ts'
-import { loadTable } from '../../packages/dsh-deals-butler/src/engine/data.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 import { loadRemoteCache } from '../../packages/dsh-deals-butler/src/engine/remote-cache.ts'
 
 test('L0 heterogeneous column mapper drafts columns, keeps missing fields unmapped, and blocks 10,000x unit mismatch', () => {

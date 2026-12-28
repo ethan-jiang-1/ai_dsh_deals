@@ -26,13 +26,13 @@ import {
   validateClauseRule,
   validateCostAdjuster,
   type DealArchetypeBlueprintRecord,
-} from './declarative-eval.ts'
-import { loadArchetypeBlueprints, hasSymlinkSegmentSync } from './blueprint-loader.ts'
+} from './policy/index.ts'
+import { loadArchetypeBlueprints, hasSymlinkSegmentSync } from './policy/loader.ts'
 type LoadedArchetypes = Awaited<ReturnType<typeof loadArchetypeBlueprints>>
 import type { DealsArchetypeRegistry } from './archetype-registry.ts'
 import { assertPathInside, confineRootDir, confineToDirectory, isPathInside, realpathInside, type ConfinedPath } from './safe-path.ts'
 import { createNullProtoDict, redactErrorText } from './schema-boundary.ts'
-import { applyWorkflowOverride, type WorkflowOverrideEntry } from './workflow-gate-core.ts'
+import { applyWorkflowOverride, type WorkflowOverrideEntry } from './workflow/index.ts'
 
 export const OVERRIDE_HISTORY_LIMIT = 10
 export const MAX_STUDIO_OVERRIDE_FILE_BYTES = 5 * 1024 * 1024

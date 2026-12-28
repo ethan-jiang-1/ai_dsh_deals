@@ -8,10 +8,17 @@
  */
 import { formatBpsBig, formatWanFromCents } from '../engine/quote-core.ts'
 import {
+  relatedEntityIds,
+  sessionMatchesMatterAnchor,
+  type EntityIdentityRecord,
+  type SnapshotIdentityLike,
+} from '../engine/ledger/contract.ts'
+import {
   buildAnchorOptions,
   detectPasteAnchors,
   isAnchorClosedInSnapshot,
   isSessionDrifted,
+  matchWanAmount,
   parsePastedQuoteTerms,
   previewPastedQuote,
   summarizeSessionActivity,
@@ -44,118 +51,26 @@ import {
 import type { ClientDocumentPortalLike, ClientEventLike, ClientHostContextLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
 import { useAskDraftLifecycle } from './ask-draft-lifecycle.ts'
+import {
+  createSessionStore,
+  createSessionStoreHook,
+  type DealsDraftNote,
+  type DealsRouterPrompt,
+  type FetchResponseLike,
+  type SessionFetchFn,
+  type SessionStoreState,
+  type SnapshotLoadState,
+} from './session-store/index.ts'
 
-export interface DealsDraftNote {
-  id: string
-  anchorId: string
-  anchorLabel: string
-  anchorType: string
-  text: string
-  savedAt: string
+export { matchWanAmount, relatedEntityIds as relatedMatterAnchorIds, sessionMatchesMatterAnchor }
+export type {
+  DealsDraftNote,
+  DealsRouterPrompt,
+  EntityIdentityRecord as MatterIdentityDeal,
+  SessionStoreState as DealsFusionStoreState,
+  SnapshotIdentityLike as MatterIdentitySnapshot,
+  SnapshotLoadState,
 }
-
-export interface DealsRouterPrompt {
-  anchorId: string
-  anchorLabel: string
-  prompt: string
-  existingSessionId: string
-  existingTitle: string
-  existingUpdatedAt?: number
-  existingAsOf?: string
-  existingVerdict?: string
-  existingSessions?: readonly {
-    readonly id: string
-    readonly title: string
-    readonly updatedAt?: number
-    readonly asOf?: string
-    readonly verdict?: string
-  }[]
-  autoParkedDraftId?: string
-}
-
-export interface MatterIdentityDeal {
-  readonly id?: string
-  readonly sourceId?: string
-  readonly quoteId?: string | null
-  readonly alternateQuoteIds?: readonly string[]
-}
-
-export interface MatterIdentitySnapshot {
-  readonly dealBoard?: { readonly deals?: readonly MatterIdentityDeal[] }
-  readonly quotes?: {
-    readonly quotes?: readonly {
-      readonly quoteId?: string
-      readonly opportunityId?: string | null
-    }[]
-  }
-}
-
-function trimmedId(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-/** Quote, opportunity, and contract ids that belong to one board object. */
-export function relatedMatterAnchorIds(
-  anchorId: string,
-  snapshot?: MatterIdentitySnapshot | null,
-): ReadonlySet<string> {
-  const key = trimmedId(anchorId)
-  const ids = new Set<string>()
-  if (!key) return ids
-  ids.add(key)
-  const deals = snapshot?.dealBoard?.deals ?? []
-  const quotes = snapshot?.quotes?.quotes ?? []
-  let grew = true
-  while (grew) {
-    grew = false
-    for (const deal of deals) {
-      const family = [
-        deal.id,
-        deal.sourceId,
-        deal.quoteId,
-        ...(deal.alternateQuoteIds ?? []),
-      ].map(trimmedId).filter(Boolean)
-      if (!family.some((id) => ids.has(id))) continue
-      for (const id of family) {
-        if (ids.has(id)) continue
-        ids.add(id)
-        grew = true
-      }
-    }
-    for (const quote of quotes) {
-      const quoteId = trimmedId(quote.quoteId)
-      const opportunityId = trimmedId(quote.opportunityId)
-      if (!quoteId) continue
-      if (!ids.has(quoteId) && !(opportunityId && ids.has(opportunityId))) continue
-      if (!ids.has(quoteId)) {
-        ids.add(quoteId)
-        grew = true
-      }
-      if (opportunityId && !ids.has(opportunityId)) {
-        ids.add(opportunityId)
-        grew = true
-      }
-    }
-  }
-  return ids
-}
-
-export function sessionMatchesMatterAnchor(
-  sessionAnchorId: unknown,
-  launchAnchorId: string,
-  snapshot?: MatterIdentitySnapshot | null,
-): boolean {
-  const sessionId = trimmedId(sessionAnchorId)
-  if (!sessionId) return false
-  return relatedMatterAnchorIds(launchAnchorId, snapshot).has(sessionId)
-}
-
-export type SnapshotLoadState =
-  | { status: 'idle' }
-  | { status: 'loading'; epoch: number }
-  | { status: 'ready'; loadedAt: number }
-  | { status: 'stale'; loadedAt: number; error: unknown }
-  | { status: 'error'; error: unknown }
 
 export type FusionSnapshotLike = ClientSnapshotLike
 
@@ -175,13 +90,8 @@ export interface FusionSessionSummaryLike extends UnknownRecord {
 type UseSessionsHook = <R>(selector: (s: { readonly ids?: readonly string[]; readonly byId?: Readonly<Record<string, FusionSessionSummaryLike>> }) => R) => R
 type UseWorkspacesHook = <R>(selector: (w: { readonly archivedSessionIds?: readonly unknown[] }) => R) => R
 
-interface FetchResponseLike {
-  readonly ok: boolean
-  readonly status: number
-  readonly json: () => Promise<unknown>
-}
-
-type FusionFetchFn = (url: string, init?: RequestInit) => Promise<FetchResponseLike>
+type FusionFetchFn = SessionFetchFn
+export type { FetchResponseLike }
 
 interface FusionSlotProps extends UnknownRecord {
   readonly children?: unknown
@@ -203,366 +113,8 @@ interface FusionSlotProps extends UnknownRecord {
 
 type FusionContextLike = ClientHostContextLike
 
-export interface DealsFusionStoreState {
-  shellMode: 'standalone' | 'shared'
-  snapshot: FusionSnapshotLike | null
-  snapshotError: FusionSnapshotLike | string | null
-  loadState: SnapshotLoadState
-  lastLoadedAt: number
-  snapshotSettledSeq: number
-  drafts: DealsDraftNote[]
-  pendingSeedPrompts: Record<string, string>
-  pendingSeedDraftIds: Record<string, string>
-  pendingSandboxPrefill: SandboxPrefillParams | null
-  seamExtensions: CockpitSeamExtensions
-  focusAnchorId: string | null
-  focusAnchors: Record<string, string | null>
-  focusAnchorOwner: string | null
-  rightbarSubView: 'ledger' | 'files'
-  routerPrompt: DealsRouterPrompt | null
-}
-
-function resolvePayloadShellMode(payload: unknown, fallback: 'standalone' | 'shared'): 'standalone' | 'shared' {
-  const mode = payload && typeof payload === 'object' ? (payload as UnknownRecord).shellMode : undefined
-  if (mode === 'standalone' || mode === 'shared') return mode
-  return fallback
-}
-
-/**
- * Extract a 万-denominated amount from pasted draft text. This is the same
- * grammar as engine previewPastedQuote (comma-grouped thousands included), so
- * the preflight pill and the sandbox prefill never disagree about the amount.
- * Returns the comma-free numeric string: "1,250 万" -> "1250".
- */
-export function matchWanAmount(text: string): string | undefined {
-  const match = String(text ?? '').match(/(?:^|[^\d.,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,6})?)\s*万/)
-  return match === null ? undefined : match[1].replace(/,/g, '')
-}
-
-export function createSessionFusionStore() {
-  let state: DealsFusionStoreState = {
-    shellMode: 'shared',
-    snapshot: null,
-    snapshotError: null,
-    loadState: { status: 'idle' },
-    lastLoadedAt: 0,
-    snapshotSettledSeq: 0,
-    drafts: [],
-    pendingSeedPrompts: {},
-    pendingSeedDraftIds: {},
-    pendingSandboxPrefill: null,
-    seamExtensions: {},
-    focusAnchorId: null,
-    focusAnchors: {},
-    focusAnchorOwner: null,
-    rightbarSubView: 'ledger',
-    routerPrompt: null,
-  }
-  let inflight: Promise<void> | null = null
-  let inflightEpoch = 0
-  let snapshotEpoch = 0
-  const listeners = new Set<() => void>()
-  const emit = () => {
-    for (const listener of listeners) listener()
-  }
-
-  function setSnapshotData(data: FusionSnapshotLike | null) {
-    snapshotEpoch += 1
-    const shellMode = resolvePayloadShellMode(data, state.shellMode)
-    const loadedAt = Date.now()
-    state = {
-      ...state,
-      shellMode,
-      snapshot: data,
-      snapshotError: null,
-      loadState: { status: 'ready', loadedAt },
-      lastLoadedAt: loadedAt,
-      snapshotSettledSeq: state.snapshotSettledSeq + 1,
-    }
-    emit()
-  }
-
-  function normalizeError(err: unknown, fallback: string): FusionSnapshotLike | string {
-    if (err === null || err === undefined) return fallback
-    if (typeof err === 'string') return err === '' ? fallback : err
-    if (typeof err === 'object') return err as FusionSnapshotLike
-    return String(err) || fallback
-  }
-
-  function setSnapshotError(err: unknown) {
-    snapshotEpoch += 1
-    const normalized = normalizeError(err, 'SNAPSHOT_FAILED')
-    const shellMode = resolvePayloadShellMode(normalized, state.shellMode)
-    state = {
-      ...state,
-      shellMode,
-      snapshot: null,
-      snapshotError: normalized,
-      loadState: { status: 'error', error: normalized },
-      lastLoadedAt: Date.now(),
-      snapshotSettledSeq: state.snapshotSettledSeq + 1,
-    }
-    emit()
-  }
-
-  function setRefreshError(err: unknown) {
-    snapshotEpoch += 1
-    const normalized = normalizeError(err, 'FETCH_FAILED')
-    const loadedAt = Date.now()
-    state = {
-      ...state,
-      snapshotError: normalized,
-      loadState: state.snapshot
-        ? { status: 'stale', loadedAt, error: normalized }
-        : { status: 'error', error: normalized },
-      lastLoadedAt: loadedAt,
-      snapshotSettledSeq: state.snapshotSettledSeq + 1,
-    }
-    emit()
-  }
-
-  function settleAfterAbort() {
-    const hasError = state.snapshotError !== null && state.snapshotError !== undefined
-    const nextLoadState: SnapshotLoadState = state.snapshot
-      ? (hasError
-          ? { status: 'stale', loadedAt: state.lastLoadedAt, error: state.snapshotError }
-          : { status: 'ready', loadedAt: state.lastLoadedAt })
-      : (hasError
-          ? { status: 'error', error: state.snapshotError }
-          : { status: 'idle' })
-    state = { ...state, loadState: nextLoadState, snapshotSettledSeq: state.snapshotSettledSeq + 1 }
-    emit()
-  }
-
-  function settleMalformed(err: unknown) {
-    if (state.snapshot) setRefreshError(err)
-    else setSnapshotError(err)
-  }
-
-  /** Every snapshot fetch (store or HomeView) claims a new epoch; only the
-   * latest request may write snapshot/snapshotError, so a slow older response
-   * can never overwrite a newer one. */
-  function beginSnapshotRequest(): number {
-    snapshotEpoch += 1
-    return snapshotEpoch
-  }
-
-  function isSnapshotRequestCurrent(epoch: number): boolean {
-    return epoch === snapshotEpoch
-  }
-
-  function abortSnapshotRequest(epoch: number): void {
-    if (epoch !== snapshotEpoch) return
-    settleAfterAbort()
-  }
-
-  function runSnapshotRequest(fetchFn: FusionFetchFn, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
-    const epoch = beginSnapshotRequest()
-    state = { ...state, loadState: { status: 'loading', epoch } }
-    emit()
-    const request = Promise.resolve()
-      .then(() => {
-        if (epoch !== snapshotEpoch || signal?.aborted) return null
-        return fetchFn(snapshotUrl, {
-          method: 'GET',
-          cache: 'no-store',
-          credentials: 'same-origin',
-          ...(signal ? { signal } : {}),
-        })
-      })
-      .then(async (response: FetchResponseLike | null) => {
-        if (response === null || epoch !== snapshotEpoch || signal?.aborted) return
-        if (!response || typeof response.json !== 'function') {
-          settleMalformed({ ok: false, code: 'MALFORMED_RESPONSE', message: 'Invalid snapshot response' })
-          return
-        }
-        let payload: unknown = null
-        let parseError: unknown = null
-        try { payload = await response.json() } catch (err) { parseError = err; payload = null }
-        if (epoch !== snapshotEpoch || signal?.aborted) return
-        const payloadObj = payload && typeof payload === 'object' ? payload as FusionSnapshotLike : null
-        if (!response.ok) {
-          if (state.snapshot) setRefreshError(payloadObj?.message || `HTTP ${response.status}`)
-          else setSnapshotError({ ok: false, code: `HTTP_${response.status}`, message: payloadObj?.message || `HTTP ${response.status}` })
-          return
-        }
-        if (parseError !== null || !payloadObj || typeof payloadObj.ok !== 'boolean') {
-          settleMalformed({
-            ok: false,
-            code: 'MALFORMED_JSON',
-            message: parseError instanceof Error ? parseError.message : 'Malformed snapshot payload',
-          })
-          return
-        }
-        if (payloadObj.ok === false) {
-          // A 200 with ok:false is still a refresh failure: keep the last good
-          // snapshot (stale) instead of clearing it to the empty state.
-          if (state.snapshot) setRefreshError(payloadObj.message || payloadObj.code || 'SNAPSHOT_FAILED')
-          else setSnapshotError(payloadObj)
-        } else {
-          setSnapshotData(payloadObj)
-        }
-      })
-      .catch((error: unknown) => {
-        if (epoch !== snapshotEpoch) return
-        if (error && typeof error === 'object' && (error as { readonly name?: unknown }).name === 'AbortError') {
-          settleAfterAbort()
-          return
-        }
-        if (state.snapshot) setRefreshError(error instanceof Error ? (error.message || 'FETCH_FAILED') : (String(error) || 'FETCH_FAILED'))
-        else setSnapshotError({ ok: false, code: 'FETCH_FAILED', message: error instanceof Error ? (error.message || 'FETCH_FAILED') : (String(error) || 'FETCH_FAILED') })
-      })
-      .finally(() => {
-        if (inflight === request) { inflight = null; inflightEpoch = 0 }
-      })
-    inflight = request
-    inflightEpoch = epoch
-    return request
-  }
-
-  return {
-    getSnapshot: () => state,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener)
-      return () => { listeners.delete(listener) }
-    },
-    setSnapshotData,
-    setSnapshotError,
-    setRefreshError,
-    beginSnapshotRequest,
-    isSnapshotRequestCurrent,
-    abortSnapshotRequest,
-    ensureLoaded(fetchFn: FusionFetchFn, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
-      if (state.lastLoadedAt > 0) return Promise.resolve()
-      if (inflight && inflightEpoch === snapshotEpoch) return inflight
-      if (typeof fetchFn !== 'function') return Promise.resolve()
-      return runSnapshotRequest(fetchFn, snapshotUrl, signal)
-    },
-    forceRefresh(fetchFn: FusionFetchFn, snapshotUrl: string, signal?: AbortSignal): Promise<void> {
-      if (inflight && inflightEpoch === snapshotEpoch) return inflight
-      if (typeof fetchFn !== 'function') return Promise.resolve()
-      return runSnapshotRequest(fetchFn, snapshotUrl, signal)
-    },
-    addDraft(note: DealsDraftNote) {
-      state = { ...state, drafts: [note, ...state.drafts].slice(0, 12) }
-      emit()
-      return note
-    },
-    setSandboxPrefill(params: SandboxPrefillParams | null) {
-      state = { ...state, pendingSandboxPrefill: params }
-      emit()
-    },
-    consumeSandboxPrefill(): SandboxPrefillParams | null {
-      const current = state.pendingSandboxPrefill
-      if (!current) return null
-      state = { ...state, pendingSandboxPrefill: null }
-      emit()
-      return current
-    },
-    setSeamExtensions(patch: Partial<CockpitSeamExtensions>) {
-      state = { ...state, seamExtensions: { ...state.seamExtensions, ...patch } }
-      emit()
-    },
-    parkDraft(item: { anchorId?: string; anchorLabel?: string; anchorType?: string; text: string }) {
-      const trimmed = String(item.text ?? '').trim()
-      if (!trimmed) return null
-      const note: DealsDraftNote = {
-        id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        anchorId: item.anchorId ?? '',
-        anchorLabel: item.anchorLabel ?? '',
-        anchorType: item.anchorType ?? 'none',
-        text: trimmed,
-        savedAt: new Date().toTimeString().slice(0, 5),
-      }
-      state = { ...state, drafts: [note, ...state.drafts].slice(0, 12) }
-      emit()
-      return note
-    },
-    removeDraft(id: string) {
-      const next = state.drafts.filter((d) => d.id !== id)
-      if (next.length === state.drafts.length) return
-      state = { ...state, drafts: next }
-      emit()
-    },
-    setPendingSeedPrompt(sessionId: string, prompt: string, autoParkedDraftId?: string) {
-      const trimmed = String(prompt ?? '').trim()
-      if (!sessionId || !trimmed) return
-      const nextDraftIds = autoParkedDraftId
-        ? { ...state.pendingSeedDraftIds, [sessionId]: autoParkedDraftId }
-        : state.pendingSeedDraftIds
-      state = {
-        ...state,
-        pendingSeedPrompts: { ...state.pendingSeedPrompts, [sessionId]: trimmed },
-        pendingSeedDraftIds: nextDraftIds,
-      }
-      emit()
-    },
-    consumePendingSeedPrompt(sessionId: string): string | null {
-      const existing = state.pendingSeedPrompts[sessionId]
-      if (!existing) return null
-      const next = { ...state.pendingSeedPrompts }
-      delete next[sessionId]
-      const draftId = state.pendingSeedDraftIds[sessionId]
-      let nextDraftIds = state.pendingSeedDraftIds
-      let nextDrafts = state.drafts
-      if (draftId) {
-        nextDraftIds = { ...state.pendingSeedDraftIds }
-        delete nextDraftIds[sessionId]
-        nextDrafts = state.drafts.filter((d) => d.id !== draftId)
-      }
-      state = { ...state, pendingSeedPrompts: next, pendingSeedDraftIds: nextDraftIds, drafts: nextDrafts }
-      emit()
-      return existing
-    },
-    cancelPendingSeedPrompt(sessionId: string): void {
-      const hasPrompt = Object.prototype.hasOwnProperty.call(state.pendingSeedPrompts, sessionId)
-      const hasDraftId = Object.prototype.hasOwnProperty.call(state.pendingSeedDraftIds, sessionId)
-      if (!hasPrompt && !hasDraftId) return
-      const next = { ...state.pendingSeedPrompts }
-      delete next[sessionId]
-      const nextDraftIds = { ...state.pendingSeedDraftIds }
-      delete nextDraftIds[sessionId]
-      state = { ...state, pendingSeedPrompts: next, pendingSeedDraftIds: nextDraftIds }
-      emit()
-    },
-    setFocusAnchor(anchorId: string | null, sessionId?: string) {
-      const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
-      if (sid) {
-        state = {
-          ...state,
-          focusAnchorId: anchorId,
-          focusAnchorOwner: sid,
-          focusAnchors: { ...state.focusAnchors, [sid]: anchorId },
-        }
-      } else {
-        // Untagged writes stay globally visible, and HomeView can clear the
-        // global slot without wiping per-session focus restored on return.
-        state = { ...state, focusAnchorId: anchorId, focusAnchorOwner: null }
-      }
-      emit()
-    },
-    focusAnchorForSession(sessionId?: string | null) {
-      const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
-      if (!sid) return state.focusAnchorId
-      if (Object.prototype.hasOwnProperty.call(state.focusAnchors, sid)) {
-        return state.focusAnchors[sid]
-      }
-      if (!state.focusAnchorOwner || state.focusAnchorOwner === sid) {
-        return state.focusAnchorId
-      }
-      return null
-    },
-    setRightbarSubView(subView: 'ledger' | 'files') {
-      if (state.rightbarSubView === subView) return
-      state = { ...state, rightbarSubView: subView }
-      emit()
-    },
-    setRouterPrompt(prompt: DealsRouterPrompt | null) {
-      state = { ...state, routerPrompt: prompt }
-      emit()
-    },
-  }
-}
+export const createSessionFusionStore = createSessionStore
+export { createSessionStore }
 
 function readSummary(useSessions: UseSessionsHook | undefined, sessionId: string | undefined): FusionSessionSummaryLike | undefined {
   if (typeof useSessions !== 'function') return undefined
@@ -589,20 +141,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     ? (<T,>(initial: T) => React.useRef!(initial))
     : (<T,>(initial: T) => ({ current: initial }))
 
-  const useFusionState = typeof React.useSyncExternalStore === 'function'
-    ? () => React.useSyncExternalStore!(store.subscribe, store.getSnapshot, store.getSnapshot)
-    : () => {
-      const [snap, setSnap] = useState(() => store.getSnapshot())
-      useEffect(() => {
-        const off = store.subscribe(() => setSnap(store.getSnapshot()))
-        setSnap((prev) => {
-          const cur = store.getSnapshot()
-          return cur === prev ? prev : cur
-        })
-        return off
-      }, [])
-      return snap
-    }
+  const useFusionState = createSessionStoreHook(React, store)
 
   function listDealsSessionsFromHook(useSessions: UseSessionsHook | undefined): FusionSessionSummaryLike[] {
     const { ids, byId } = readAllSessions(useSessions)
@@ -968,7 +507,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         ? translate('confidence.missing')
         : (isEnLauncher ? formatMoney(figures.gapCents) : formatWanFromCents(figures.gapCents))
       const rejectQuotes = Array.isArray(snapshot?.quotes?.quotes)
-        ? snapshot.quotes.quotes.filter((q) => q.verdict === '不能接').length
+        ? snapshot.quotes.quotes.filter((q) => (q as { readonly verdictCode?: string }).verdictCode === 'reject').length
         : 0
 
       return h('div', { className: 'dbt-intent-launcher', 'data-testid': 'deals-intent-launcher' },
@@ -1019,7 +558,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
           ? h('div', { className: 'dbt-preflight-pill', 'data-testid': 'deals-preflight-preview' },
             h('strong', null, translate('fusionPreflightLabel')),
             h('span', null, `${quotePreview.baseMargin}(${quotePreview.baseVerdict}) → ${quotePreview.simAmountLabel}/${quotePreview.simWarrantyYears}${translate('fusionPreflightYears')}/${quotePreview.simFundingDays}${translate('fusionPreflightDays')}: `),
-            h('strong', { className: quotePreview.simVerdict === '不能接' ? 'dbt-pulse-bad' : '' }, `${quotePreview.simMargin}(${quotePreview.simVerdict})`),
+            h('strong', { className: quotePreview.simVerdictCode === 'reject' ? 'dbt-pulse-bad' : '' }, `${quotePreview.simMargin}(${quotePreview.simVerdict})`),
             quotePreview.stressLow
               ? h('span', null, ` · ${translate('fusionPreflightStress')} ${quotePreview.stressMargin}(${quotePreview.stressVerdict})`)
               : null,
@@ -1205,11 +744,15 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         className: 'dbt-header-anchor-capsule',
         'data-testid': 'deals-header-anchor-capsule',
         onClick: () => {
-          store.setFocusAnchor(matter.anchorId ?? null, props?.sessionId)
           if (isStandalone) {
-            store.setRightbarSubView('ledger')
+            const sid = typeof props?.sessionId === 'string' ? props.sessionId.trim() : ''
+            if (sid) {
+              store.setFocusAnchor(matter.anchorId ?? null, sid)
+              store.setRightbarSubView('ledger', sid)
+            }
             openRightbarTab(ctx, 'deals-dossier')
           } else {
+            store.requestHomeReveal(matter.anchorId ?? null)
             ctx?.layout?.selectPanel?.(panelId)
           }
         },
@@ -1243,26 +786,28 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         : (isEnPanel ? formatMoney(cents) : formatWanOrMissing(cents, translate('confidence.missing'))))
       const snapGap = snap.overview?.figures?.gapCents
       const snapFlagged = typeof snap.health?.flaggedDealCount === 'number' ? snap.health.flaggedDealCount : (snap.health?.attention ?? []).length
+      const snapQuotes = snap.quotes?.quotes ?? []
+      const hasRejectQuote = snapQuotes.some((q) => (q as { readonly verdictCode?: string }).verdictCode === 'reject')
       let kvs: { label: string; value: string; tone?: 'danger' | 'warn' }[] = [
         { label: translate('fusionPulseGap'), value: fmtPanelAmt(snapGap), tone: typeof snapGap === 'number' && snapGap > 0 ? 'danger' : undefined },
         { label: translate('fusionPulseDanger'), value: String(snapFlagged), tone: snapFlagged > 0 ? 'warn' : undefined },
-        { label: translate('fusionPulseQuotes'), value: String((snap.quotes?.quotes ?? []).filter((q) => q.verdict === '不能接').length), tone: (snap.quotes?.quotes ?? []).some((q) => q.verdict === '不能接') ? 'danger' : undefined },
+        { label: translate('fusionPulseQuotes'), value: String(snapQuotes.filter((q) => (q as { readonly verdictCode?: string }).verdictCode === 'reject').length), tone: hasRejectQuote ? 'danger' : undefined },
         { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
       ]
       if (anchorId) {
-        const q = (snap.quotes?.quotes ?? []).find((item) => item.quoteId === anchorId)
-        const o = (snap.health?.opportunities ?? []).find((item) => item.opportunityId === anchorId)
+        const q = snapQuotes.find((item) => item.quoteId === anchorId) as ({ readonly quoteId?: string; readonly inputs?: { readonly quoteAmountCents?: number | null }; readonly trueMarginBps?: number | null; readonly verdict?: string; readonly verdictCode?: string } | undefined)
+        const o = (snap.health?.opportunities ?? []).find((item) => item.opportunityId === anchorId) as ({ readonly opportunityId?: string; readonly amountCents?: number | null; readonly health?: { readonly label?: string; readonly code?: string }; readonly stage?: string } | undefined)
         if (q) {
           kvs = [
             { label: String(q.quoteId ?? ''), value: fmtPanelAmt(q.inputs?.quoteAmountCents) },
-            { label: translate('quoteTrueMargin'), value: typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—', tone: q.verdict === '不能接' ? 'danger' : undefined },
+            { label: translate('quoteTrueMargin'), value: typeof q.trueMarginBps === 'number' ? formatBpsBig(BigInt(q.trueMarginBps)) : '—', tone: q.verdictCode === 'reject' ? 'danger' : undefined },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
-            { label: translate('fusionPanelVerdict'), value: String(q.verdict ?? '—'), tone: q.verdict === '不能接' ? 'danger' : (q.verdict === '有条件接' ? 'warn' : undefined) },
+            { label: translate('fusionPanelVerdict'), value: String(q.verdict ?? '—'), tone: q.verdictCode === 'reject' ? 'danger' : (q.verdictCode === 'conditional' ? 'warn' : undefined) },
           ]
         } else if (o) {
           kvs = [
             { label: String(o.opportunityId ?? ''), value: fmtPanelAmt(o.amountCents) },
-            { label: translate('fusionPanelHealth'), value: String(o.health?.label ?? '—'), tone: o.health?.label === '危险' ? 'danger' : (o.health?.label === '观察' ? 'warn' : undefined) },
+            { label: translate('fusionPanelHealth'), value: String(o.health?.label ?? '—'), tone: o.health?.code === 'danger' ? 'danger' : (o.health?.code === 'watch' ? 'warn' : undefined) },
             { label: translate('fusionDigestAsOf'), value: String(snap.asOf ?? '—') },
             { label: translate('fusionPanelStage'), value: String(o.stage ?? '—') },
           ]
@@ -1307,7 +852,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
             type: 'button',
             className: 'dbt-btn',
             onClick: () => {
-              store.setFocusAnchor(anchorId, props?.sessionId)
+              store.requestHomeReveal(anchorId)
               ctx?.layout?.selectPanel?.(panelId)
               if (props?.presentation === 'overlay' && typeof props?.dismissOverlay === 'function') {
                 props.dismissOverlay()

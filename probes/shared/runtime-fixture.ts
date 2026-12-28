@@ -2,7 +2,7 @@
  * Shared L2 runtime probe fixture base.
  * Zero hardcoded user paths; token output is always redacted via page-diagnostics.
  */
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
+import { spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node:child_process'
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -112,7 +112,7 @@ export function tailRedacted(text: string, lines = 30): string {
   return redactToken(String(text)).split('\n').slice(-lines).join('\n')
 }
 
-export async function stopProcessTree(proc: any): Promise<void> {
+export async function stopProcessTree(proc: ChildProcess | null | undefined): Promise<void> {
   if (!proc || proc.exitCode !== null || proc.signalCode !== null) return
   const sendSig = (sig: NodeJS.Signals) => {
     try {

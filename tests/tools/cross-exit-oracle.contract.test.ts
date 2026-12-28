@@ -14,7 +14,7 @@ import { evaluateDealEconomics, type DealAnalyzeInput } from '../../packages/dsh
 import { evaluateQuoteSandbox } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import { hydrateCanvasInput, type DealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import { computeSandboxPresets } from '../../packages/dsh-deals-butler/src/client/cockpit-seams.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 import {
   INITIAL_DEALS_MATTER,
   foldDealsMatterEvent,

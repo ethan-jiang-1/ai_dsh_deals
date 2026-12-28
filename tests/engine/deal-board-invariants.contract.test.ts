@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { buildDealBoard } from '../../packages/dsh-deals-butler/src/engine/deal-board.ts'
-import { MISSING_EXPECTED_CLOSE_ERROR } from '../../packages/dsh-deals-butler/src/engine/records.ts'
+import { MISSING_EXPECTED_CLOSE_ERROR } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
 const QUOTE_HEADER = '报价ID,项目,客户,项目类型,含税报价,增值税率,直接成本,实施人天,人天单价,质保年数,质保费率,平均垫资额,年化资金成本率,垫资天数,附加税费率,首付款比例,范围边界是否明确,计划工期天,报价日期'

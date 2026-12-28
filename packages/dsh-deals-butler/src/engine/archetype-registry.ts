@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadLayer0ExampleDeals, type ArchetypeRegistryLike, type Layer2ArchetypeOverride } from './blueprint-loader.ts'
+import { loadLayer0ExampleDeals, type ArchetypeRegistryLike, type Layer2ArchetypeOverride } from './policy/loader.ts'
 export type { Layer2ArchetypeOverride }
 import {
   ARCHETYPE_DIR_SLUGS,
@@ -29,7 +29,7 @@ import {
   type WorkflowExecutorKind,
   type WorkflowSpec,
   type WorkflowStageId,
-} from './declarative-eval.ts'
+} from './policy/index.ts'
 import {
   DEAL_ARCHETYPE_IDS,
   evaluateDealEconomics,
@@ -48,7 +48,7 @@ import {
   isMultiRoleWorkflowSpec,
   type MultiRoleWorkflowSpec,
   type WorkflowOverrideEntry,
-} from './workflow-gate-core.ts'
+} from './workflow/index.ts'
 import { assertNonSymlinkDirSync, isPathInside, realpathInsideSync } from './safe-path.ts'
 
 export type CustomDealKernel = (

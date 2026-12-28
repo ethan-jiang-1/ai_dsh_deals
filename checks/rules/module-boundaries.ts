@@ -2,7 +2,7 @@
 /**
  * Zero-dependency TypeScript AST module boundary gate.
  *
- * Enforces seven structural rules deterministically (replacing prose-only rules
+ * Enforces ten structural rules deterministically (replacing prose-only rules
  * and avoiding external tools like `dependency-cruiser` or `.cjs` configs):
  *   1. `no-circular-imports`: zero runtime or type-only relative import cycles.
  *   2. `no-star-reexport-barrel`: zero `export * from '...'` barrels in `src/`.
@@ -19,8 +19,17 @@
  *      import relative targets inside their own `packages/<pkg>/src/`.
  *   7. `tests-folder-is-private`: non-test code (`packages/`, `checks/`,
  *      `tools/`, `probes/`, `benchmarks/`) may never import from `tests/`.
+ *   8. `deep-module-entrypoint-boundary`: once a domain folder adopts a private
+ *      `lib/` subtree (`packages/<pkg>/src/<layer>/<domain>/lib/**`), external
+ *      non-test modules outside `<domain>/` may only import its top-level
+ *      public entrypoint files (never `<domain>/lib/**`).
+ *   9. `deep-module-tests-through-entrypoints`: `tests/` files may not import
+ *      deep into any `packages/<pkg>/src/<layer>/<domain>/lib/**` private file.
+ *  10. `ai-first-file-length-budget`: non-declaration `.ts` files inside any
+ *      deep-module `lib/` subtree must stay <= 800 lines (split by Divergent
+ *      Change into cohesive 200-600 line files).
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +49,19 @@ const SCAN_ROOTS = [
 
 const SRC_PREFIX = 'packages/dsh-deals-butler/src/'
 const CLIENT_ENTRY_REL = 'packages/dsh-deals-butler/src/client/index.ts'
+const DEEP_MODULE_LIB_RE = /^(packages\/[^/]+\/src\/(?:engine|client|host|tools)\/[^/]+)\/lib\/.+$/
+const DEEP_MODULE_LIB_MAX_LINES = 800
+
+function deepModuleLibDomainOf(rel: string): string | null {
+  const match = DEEP_MODULE_LIB_RE.exec(rel)
+  return match ? match[1] : null
+}
+
+function sourceLineCount(text: string): number {
+  const normalized = text.replace(/\r\n?/g, '\n')
+  if (normalized.length === 0) return 0
+  return normalized.endsWith('\n') ? normalized.split('\n').length - 1 : normalized.split('\n').length
+}
 
 type SrcLayer = 'engine' | 'client' | 'host' | 'tools'
 
@@ -89,8 +111,12 @@ function resolveRelativeTarget(fromAbs: string, rawSpec: string, root: string): 
     base.replace(/\.cjs$/, '.cts'),
     join(base, 'index.ts'),
   ]
+  const realRoot = existsSync(root) ? realpathSync(root) : root
   for (const candidate of candidates) {
     if (existsSync(candidate) && !candidate.endsWith('.d.ts')) {
+      const realCandidate = realpathSync(candidate)
+      const relReal = relative(realRoot, realCandidate).replaceAll('\\', '/')
+      if (relReal !== '' && !relReal.startsWith('..')) return relReal
       return relative(root, candidate).replaceAll('\\', '/')
     }
   }
@@ -314,52 +340,98 @@ export function verifyModuleBoundaries(root: string = REPO_ROOT): ModuleBoundari
           `${mod.rel}:${edge.line}: [tests-folder-is-private] 非测试代码禁止引用 tests/ 目录（目标 ${edge.to}；共享测试夹具构造器请放到 tools/test/）`,
         )
       }
+      // Rule 8: deep-module-entrypoint-boundary
+      const targetDomain = deepModuleLibDomainOf(edge.to)
+      if (targetDomain !== null && !mod.rel.startsWith(`${targetDomain}/`)) {
+        problems.push(
+          `${mod.rel}:${edge.line}: [deep-module-entrypoint-boundary] 禁止绕过深模块公开入口深引私有实现 ${edge.to}（请改从 ${targetDomain}/index.ts 或该域根目录公开入口导入）`,
+        )
+      }
+    }
+    // Rule 10: ai-first-file-length-budget (private deep-module lib/ files)
+    if (deepModuleLibDomainOf(mod.rel) !== null) {
+      const lines = sourceLineCount(mod.source)
+      if (lines > DEEP_MODULE_LIB_MAX_LINES) {
+        problems.push(
+          `${mod.rel}: [ai-first-file-length-budget] 深模块私有文件有 ${lines} 行，超过 AI-First 上限 ${DEEP_MODULE_LIB_MAX_LINES}（按 Divergent Change 拆为 200-600 行高内聚私有文件）`,
+        )
+      }
     }
   }
 
-  // Rule 4: client-transitive-browser-safety (runtime edges from src/client/index.ts)
-  let clientRuntimeModules = 0
-  if (modules.has(CLIENT_ENTRY_REL)) {
-    const visited = new Set<string>()
-    const reportedLeaks = new Set<string>()
-    const walkClientRuntime = (rel: string, chain: readonly string[]): void => {
-      if (visited.has(rel)) return
-      visited.add(rel)
-      const mod = modules.get(rel)
-      if (!mod) return
-
-      for (const spec of moduleSpecifiers(mod.source, mod.abs)) {
-        if (spec.startsWith('node:') || isBuiltin(spec)) {
-          const key = `node:${rel}:${spec}`
-          if (!reportedLeaks.has(key)) {
-            reportedLeaks.add(key)
-            problems.push(
-              `${rel}: [client-transitive-browser-safety] client 运行时链路引入 Node 内置模块 "${spec}"（路径：${chain.join(' -> ')}；请改用 import type 或将纯计算拆到无 Node 依赖叶模块）`,
-            )
-          }
-        }
-      }
-
-      for (const edge of mod.edges) {
-        if (edge.typeOnly) continue
-        const targetLayer = srcLayerOf(edge.to)
-        if (targetLayer === 'host' || targetLayer === 'tools') {
-          const key = `layer:${rel}:${edge.to}`
-          if (!reportedLeaks.has(key)) {
-            reportedLeaks.add(key)
-            problems.push(
-              `${rel}:${edge.line}: [client-transitive-browser-safety] client 运行时链路越界引用 ${edge.to}（路径：${[...chain, edge.to].join(' -> ')}）`,
-            )
-          }
-          continue
-        }
-        if (modules.has(edge.to)) {
-          walkClientRuntime(edge.to, [...chain, edge.to])
+  // Rule 9: deep-module-tests-through-entrypoints
+  const testsRoot = join(root, 'tests')
+  if (existsSync(testsRoot)) {
+    for (const abs of walkTsFiles(root, testsRoot)) {
+      if (abs.endsWith('.d.ts')) continue
+      const parsed = parseModule(root, abs)
+      for (const edge of parsed.edges) {
+        const targetDomain = deepModuleLibDomainOf(edge.to)
+        if (targetDomain !== null) {
+          problems.push(
+            `${parsed.rel}:${edge.line}: [deep-module-tests-through-entrypoints] 测试必须穿过深模块公开入口（目标 ${edge.to}；请改从 ${targetDomain}/index.ts 导入，The interface is the test surface）`,
+          )
         }
       }
     }
+  }
+
+  // Rule 4: client-transitive-browser-safety (runtime edges from all browser-safe entrypoints)
+  const browserSafeRoots = [
+    CLIENT_ENTRY_REL,
+    'packages/dsh-deals-butler/src/client/session-store/index.ts',
+    'packages/dsh-deals-butler/src/engine/i18n-codes.ts',
+    'packages/dsh-deals-butler/src/engine/ledger/contract.ts',
+    'packages/dsh-deals-butler/src/engine/policy/index.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/contract.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/index.ts',
+    'packages/dsh-deals-butler/src/engine/deal-clause-text.ts',
+  ]
+  const visited = new Set<string>()
+  const reportedLeaks = new Set<string>()
+  let clientRuntimeModules = 0
+  const walkClientRuntime = (rel: string, chain: readonly string[]): void => {
+    if (visited.has(rel)) return
+    visited.add(rel)
+    const mod = modules.get(rel)
+    if (!mod) return
+
+    for (const spec of moduleSpecifiers(mod.source, mod.abs)) {
+      if (spec.startsWith('node:') || isBuiltin(spec)) {
+        const key = `node:${rel}:${spec}`
+        if (!reportedLeaks.has(key)) {
+          reportedLeaks.add(key)
+          problems.push(
+            `${rel}: [client-transitive-browser-safety] client/浏览器安全运行时链路引入 Node 内置模块 "${spec}"（路径：${chain.join(' -> ')}；请改用 import type 或将纯计算拆到无 Node 依赖叶模块）`,
+          )
+        }
+      }
+    }
+
+    for (const edge of mod.edges) {
+      if (edge.typeOnly) continue
+      const targetLayer = srcLayerOf(edge.to)
+      if (targetLayer === 'host' || targetLayer === 'tools') {
+        const key = `layer:${rel}:${edge.to}`
+        if (!reportedLeaks.has(key)) {
+          reportedLeaks.add(key)
+          problems.push(
+            `${rel}:${edge.line}: [client-transitive-browser-safety] client/浏览器安全运行时链路越界引用 ${edge.to}（路径：${[...chain, edge.to].join(' -> ')}）`,
+          )
+        }
+        continue
+      }
+      if (modules.has(edge.to)) {
+        walkClientRuntime(edge.to, [...chain, edge.to])
+      }
+    }
+  }
+  if (modules.has(CLIENT_ENTRY_REL)) {
     walkClientRuntime(CLIENT_ENTRY_REL, [CLIENT_ENTRY_REL])
     clientRuntimeModules = visited.size
+  }
+  for (const extraRoot of browserSafeRoots.slice(1)) {
+    if (modules.has(extraRoot)) walkClientRuntime(extraRoot, [extraRoot])
   }
 
   return {

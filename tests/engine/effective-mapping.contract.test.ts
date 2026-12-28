@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadTable } from '../../packages/dsh-deals-butler/src/engine/data.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 import { loadRemoteCache } from '../../packages/dsh-deals-butler/src/engine/remote-cache.ts'
 import { buildXlsx, inlineRow, worksheetXml } from '../../tools/test/xlsx-builder.ts'
 

@@ -4,13 +4,13 @@ Status: implemented
 
 ## Problem
 
-[Issue 02（Layer A）](../../../_backlog/_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 交付了混合账本纯内核（`connector-mapping.ts`）、只读防火墙与 Layer 2/3 双视角界面，但 2026-12-21 实码审计确认三处运行态断口：`engine/data.ts` 读表完全忽略 `<dataDir>/数据源映射.json`、`scan.ts` 与 `health.ts` 调用 `loadL1Sources` 时未传入已确认 `aliases` 与 `l1Caps`、`ledger-signature.ts` 未覆盖 `数据源映射.json` 与 `readonly-guard-policy.json`，且客户端 `connector-model.ts` 对官方连接器、自定义 MCP 与探针停留在内存态干跑，未接入 DSH `0.3.0-rc.4` 的 `remote.pluginManager` / `remote.connectors` / `remote.mcpManager` RPC 与 Host `snapshot.hybridSources`。
+[Issue 02（Layer A）](../../../_backlog/_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 交付了混合账本纯内核（`connector-mapping.ts`）、只读防火墙与 Layer 2/3 双视角界面，但 2026-12-21 实码审计确认三处运行态断口：读表逻辑（现收敛于 `src/engine/ledger/io.ts`）完全忽略 `<dataDir>/数据源映射.json`、`scan.ts` 与 `health.ts` 调用 `loadL1Sources` 时未传入已确认 `aliases` 与 `l1Caps`、账本签名（现收敛于 `src/engine/ledger/index.ts`）未覆盖 `数据源映射.json` 与 `readonly-guard-policy.json`，且客户端 `connector-model.ts` 对官方连接器、自定义 MCP 与探针停留在内存态干跑，未接入 DSH `0.3.0-rc.4` 的 `remote.pluginManager` / `remote.connectors` / `remote.mcpManager` RPC 与 Host `snapshot.hybridSources`。
 
 ## Decision
 
 1. **拆分 Phase B1（无企业 OAuth 门槛的运行态接线）与 Phase B2（按户授权的真实企业连接）：**
    - Phase B1 专注打通本地混合账本与 DSH 远端 RPC 真实接线，零修改 `presets/deals.patch.yml`，零写入已有/共享 DSH profile 或明文凭据；Phase B2（企业 OAuth 凭据、受控 preset 写入、远端 `schedule` Prompt Injection 评审）保留在原 `等人拍板` 卡。
-2. **引擎混合账本与 L1 接线（`src/engine/data.ts` + `scan.ts` + `health.ts` + `ledger-signature.ts`）：**
+2. **引擎混合账本与 L1 接线（`src/engine/ledger/{io,index}.ts` + `scan.ts` + `health.ts`，Wave 4 由原 `data.ts`/`ledger-signature.ts` 收敛）：**
    - `loadHybridIntakeConfig(rootDir)` 在目录边界内（`lstat`/`realpath` + `isPathInside`，≤512 KiB，fail-closed 阻断符号链接逃逸）安全读取 `<rootDir>/数据源映射.json`，复用 `parseMappingJson()` 提取映射规格、已确认 `aliases` 与可选 `l1Caps`。
    - `loadTable(rootDir, 'opportunities')` 在缺失标准中文表头且存在合法映射时，复用 `applyConfirmedMappingDeterministic()` 做纯 BigInt `wan`/`yuan` 缩放与 `stageMap` 转换，未映射字段保持空值自然降级为待核实（绝不填默认「是/否」）；标准中文表头继续优先直读零回归。
    - `scan.ts` 与 `health.ts` 将已确认 `aliases` 与可选 `l1Caps`（按 `asOf`）传入 `loadL1Sources()`；未配置 `l1Caps` 时保持既有本地 L1 行为不变。

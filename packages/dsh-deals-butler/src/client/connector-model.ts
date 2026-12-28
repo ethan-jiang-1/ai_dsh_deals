@@ -171,6 +171,8 @@ export interface DryRunVerificationRow {
   dueDate: string
   outstandingYuan: string
   note: string
+  emptyRow?: boolean
+  outstandingPending?: boolean
 }
 
 export interface UndoStackEntry {
@@ -178,6 +180,7 @@ export interface UndoStackEntry {
   label: string
   serverName: string
   at: string
+  actionCode?: 'connected-yonyou-ro'
 }
 
 export interface RedTeamCase {
@@ -820,6 +823,7 @@ export function extractRealDryRunRows(
         customer: String(item?.customer ?? '—'),
         dueDate: String(item?.dueDate ?? '—'),
         outstandingYuan: formatted,
+        outstandingPending: cents === null,
         note: cents === null
           ? (item?.overdue
             ? (isEn ? `${overdueNote} · amount pending` : `${overdueNote} · 金额待核实`)
@@ -830,8 +834,8 @@ export function extractRealDryRunRows(
   }
   return [
     isEn
-      ? { contractId: '—', customer: 'No receivable schedule rows detected', dueDate: '—', outstandingYuan: '—', note: 'Pending verification' }
-      : { contractId: '—', customer: '当前未检测到回款计划行', dueDate: '—', outstandingYuan: '¥0', note: '待核实' },
+      ? { contractId: '—', customer: 'No receivable schedule rows detected', dueDate: '—', outstandingYuan: '—', note: 'Pending verification', emptyRow: true, outstandingPending: true }
+      : { contractId: '—', customer: '当前未检测到回款计划行', dueDate: '—', outstandingYuan: '¥0', note: '待核实', emptyRow: true, outstandingPending: true },
   ]
 }
 
@@ -2374,6 +2378,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         label: isEn ? `Connected ${displayName}` : `接入 ${newItem.displayName}`,
         serverName: prop.serverName,
         at: '09:46',
+        ...(prop.serverName === 'yonyou_fin' ? { actionCode: 'connected-yonyou-ro' as const } : {}),
       }
       state = {
         ...state,

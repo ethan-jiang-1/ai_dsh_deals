@@ -95,7 +95,7 @@ test('contract-map: evidence links must point at files, not directories', () => 
   withRoot((root: any) => {
     const file = join(root, MAP)
     const text = readFileSync(file, 'utf8').replace(
-      '[tooling.test.ts](../../tests/tools/tooling.test.ts)',
+      '[tooling.tooling.test.ts](../../tests/tools/tooling.tooling.test.ts)',
       '[tests](../../tests/engine/)',
     )
     writeFileSync(file, text)
@@ -126,7 +126,7 @@ test('contract-map: a command whose pnpm script does not exist is rejected', () 
     writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }))
     const file = join(root, MAP)
     const text = readFileSync(file, 'utf8').replace(
-      '[tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |',
+      '[tooling.tooling.test.ts](../../tests/tools/tooling.tooling.test.ts)、[host-route.host.test.ts](../../tests/host/host-route.host.test.ts) | — |',
       'pnpm no-such-script-xyz | — |',
     )
     writeFileSync(file, text)
@@ -140,7 +140,7 @@ test('contract-map: existing pnpm scripts and node --test targets are accepted a
     writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }))
     const file = join(root, MAP)
     const original = readFileSync(file, 'utf8')
-    const evidence = '[tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |'
+    const evidence = '[tooling.tooling.test.ts](../../tests/tools/tooling.tooling.test.ts)、[host-route.host.test.ts](../../tests/host/host-route.host.test.ts) | — |'
     for (const command of ['pnpm test', 'node --test tests/checks/contract-map.contract.test.ts']) {
       writeFileSync(file, original.replace(evidence, `${command} | — |`))
       assert.deepEqual(verifyContractTestMap(root).problems, [], command)
@@ -153,7 +153,7 @@ test('BUG-308: contract-map checks chained commands, pnpm exec/dlx, node --test 
     writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }))
     const file = join(root, MAP)
     const original = readFileSync(file, 'utf8')
-    const evidence = '[tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |'
+    const evidence = '[tooling.tooling.test.ts](../../tests/tools/tooling.tooling.test.ts)、[host-route.host.test.ts](../../tests/host/host-route.host.test.ts) | — |'
 
     writeFileSync(file, original.replace(evidence, 'pnpm test && pnpm no-such-script-xyz | — |'))
     assert.ok(verifyContractTestMap(root).problems.some((p: string) => p.includes('no-such-script-xyz')), '&& chained fake pnpm script')

@@ -7,6 +7,11 @@
  * `tools/build/build-plugin.ts` bundles it cleanly into `lib/client/index.js`.
  */
 import {
+  riskStateToCode,
+  verdictToCode,
+  type VerdictCode,
+} from '../engine/i18n-codes.ts'
+import {
   SANDBOX_INPUT_BOUNDS,
   computeQuoteCostsWithAdjustersBig,
   evaluateQuoteSandbox,
@@ -29,6 +34,7 @@ import {
   buildHeroOverduePrompt,
   buildHeroQuotePrompt,
 } from './handoff-prompts.ts'
+import { RISK_LABEL_KEYS } from './locales.ts'
 
 export interface CollectionInstallmentLike {
   readonly contractId?: string | null
@@ -207,6 +213,7 @@ export interface SandboxScenarioPreset {
   warrantyYears: number
   grossMarginBps: bigint | null
   verdict: '能接' | '有条件接' | '不能接'
+  verdictCode: VerdictCode
   unsolvable?: boolean
 }
 
@@ -455,11 +462,16 @@ export function buildHeroDecisionCards(
 
   // 1. Most urgent below-floor quote
   const quotes = asRecList(asRec(snapshot.quotes).quotes)
+  const quoteVerdictCode = (q: UnknownRecord): VerdictCode => (
+    typeof q.verdictCode === 'string'
+      ? verdictToCode(q.verdictCode)
+      : verdictToCode(typeof q.verdict === 'string' ? q.verdict : undefined)
+  )
   const rankedQuotes = [...quotes].sort((a, b) => {
-    const rank = (v: unknown) => (v === '不能接' ? 0 : v === '有条件接' ? 1 : 2)
+    const rank = (vc: VerdictCode) => (vc === 'reject' ? 0 : vc === 'conditional' ? 1 : 2)
     const am = typeof a.trueMarginBps === 'number' ? a.trueMarginBps : Number(asRec(a.costs).grossMarginBps ?? 999999)
     const bm = typeof b.trueMarginBps === 'number' ? b.trueMarginBps : Number(asRec(b.costs).grossMarginBps ?? 999999)
-    return rank(a.verdict) - rank(b.verdict) || am - bm || String(a.quoteId ?? '').localeCompare(String(b.quoteId ?? ''))
+    return rank(quoteVerdictCode(a)) - rank(quoteVerdictCode(b)) || am - bm || String(a.quoteId ?? '').localeCompare(String(b.quoteId ?? ''))
   })
   const topQuote = rankedQuotes[0]
   if (topQuote?.quoteId) {
@@ -472,7 +484,7 @@ export function buildHeroDecisionCards(
     const marginText = rawBps === null ? '—' : formatBpsBig(rawBps)
     const shortName = String(topQuote.customer || topQuote.project || topQuote.quoteId).slice(0, 10)
     const verdict = String(topQuote.verdict ?? '')
-    const isReject = verdict === '不能接'
+    const isReject = quoteVerdictCode(topQuote) === 'reject'
     cards.push({
       id: `hero-quote-${topQuote.quoteId}`,
       kind: 'quote',
@@ -494,16 +506,23 @@ export function buildHeroDecisionCards(
   const attention = asRecList(healthRec.attention)
   const topDeal = [...attention].sort((a, b) => compareNullableNumericDesc(a.amountCents as number | null | undefined, b.amountCents as number | null | undefined))[0]
   if (topDeal?.opportunityId) {
+    const isFlaggedRisk = (r: UnknownRecord): boolean => (
+      r.stateCode !== undefined
+        ? r.stateCode === 'flagged'
+        : (typeof r.state === 'string' && riskStateToCode(r.state) === 'flagged')
+    )
     const topRisks = asRecList(topDeal.risks)
+    const flaggedRisks = topRisks.filter(isFlaggedRisk)
     const riskCount = Array.isArray(topDeal.risks)
-      ? topRisks.filter((r) => r.state === '已发现').length
+      ? flaggedRisks.length
       : Number(topDeal.riskCount ?? 0)
-    const rawFirstRisk = Array.isArray(topDeal.risks)
-      ? topRisks.find((r) => r.state === '已发现')?.label
-      : undefined
-    const firstRisk = typeof rawFirstRisk === 'string' && /pipeline/i.test(rawFirstRisk)
-      ? tr(t, 'v8.riskPipelineLabel', locale === 'en' ? 'Amount rose, stage flat' : '金额涨了但阶段没动')
-      : (typeof rawFirstRisk === 'string' ? rawFirstRisk : undefined)
+    const primaryRisk = flaggedRisks[0]
+    const primaryRiskId = typeof primaryRisk?.id === 'string' ? primaryRisk.id : ''
+    const riskLabelKey = primaryRiskId && Object.hasOwn(RISK_LABEL_KEYS, primaryRiskId) ? RISK_LABEL_KEYS[primaryRiskId] : undefined
+    const rawFirstRisk = typeof primaryRisk?.label === 'string' ? primaryRisk.label : undefined
+    const firstRisk = riskLabelKey
+      ? tr(t, riskLabelKey, rawFirstRisk ?? primaryRiskId)
+      : rawFirstRisk
     const shortName = String(topDeal.customer || topDeal.name || topDeal.opportunityId).slice(0, 10)
     cards.push({
       id: `hero-deal-${topDeal.opportunityId}`,
@@ -755,6 +774,7 @@ export function computeSandboxPresets(quote: UnknownRecord | null | undefined, e
       warrantyYears: baseInput.warrantyYears,
       grossMarginBps: baseEval.costs.grossMarginBps,
       verdict: baseEval.verdict,
+      verdictCode: verdictToCode(baseEval.verdict),
     },
     {
       id: 'floor',
@@ -766,6 +786,7 @@ export function computeSandboxPresets(quote: UnknownRecord | null | undefined, e
       warrantyYears: baseInput.warrantyYears,
       grossMarginBps: floorEval?.costs.grossMarginBps ?? null,
       verdict: floorEval?.verdict ?? '不能接',
+      verdictCode: verdictToCode(floorEval?.verdict),
       ...(floorUnsolvable ? { unsolvable: true } : {}),
     },
     {
@@ -778,6 +799,7 @@ export function computeSandboxPresets(quote: UnknownRecord | null | undefined, e
       warrantyYears: baseInput.warrantyYears,
       grossMarginBps: targetEval?.costs.grossMarginBps ?? null,
       verdict: targetEval?.verdict ?? '不能接',
+      verdictCode: verdictToCode(targetEval?.verdict),
       ...(targetUnsolvable ? { unsolvable: true } : {}),
     },
     {
@@ -790,6 +812,7 @@ export function computeSandboxPresets(quote: UnknownRecord | null | undefined, e
       warrantyYears: baseInput.warrantyYears,
       grossMarginBps: stressEval.costs.grossMarginBps,
       verdict: stressEval.verdict,
+      verdictCode: verdictToCode(stressEval.verdict),
     },
   ]
 }
@@ -916,6 +939,7 @@ export interface QuoteNegotiationPath {
   readonly grossProfitCents: bigint
   readonly marginBps: bigint | null
   readonly verdict: '能接' | '有条件接' | '不能接'
+  readonly verdictCode: VerdictCode
   readonly reachesFloor: boolean
 }
 
@@ -1021,6 +1045,7 @@ export function buildQuoteDecisionBrief(
       grossProfitCents: ev.sim.costs.grossProfitCents,
       marginBps: m,
       verdict: ev.sim.verdict,
+      verdictCode: ev.sim.verdictCode,
       reachesFloor: m !== null && m >= BigInt(rules.floorMarginBps),
     }
   }

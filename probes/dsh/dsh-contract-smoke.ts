@@ -14,9 +14,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ts from 'typescript'
 import { parseDocument } from 'yaml'
-import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
+import { registerTools, type RegisteredToolShape } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { MAX_CANVAS_META_BYTES } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
-import { validateDshSubsetValue } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { validateDshSubsetValue } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 import {
   loadDshSnapshotJsonValue,
   loadDshToolSchemaOracle,
@@ -149,10 +149,10 @@ async function main() {
   const workspace = mkdtempSync(join(tmpdir(), 'deals-dsh-contract-'))
   try {
     cpSync(join(REPO_ROOT, 'deals-workspace', '生意管家'), join(workspace, '生意管家'), { recursive: true })
-    const tools: any[] = []
+    const tools: RegisteredToolShape[] = []
     registerTools({
       tools: {
-        register(tool: any) { tools.push(tool); return () => {} },
+        register(tool: RegisteredToolShape) { tools.push(tool); return () => {} },
         guard() { return () => {} },
       },
       workingDirectory: {
@@ -179,7 +179,10 @@ async function main() {
         throw new Error(`dsh-contract-smoke: ${tool.name} render() returned empty output on detached snapshot`)
       }
       if (typeof tool.output.presentationMeta === 'function') {
-        const meta = tool.output.presentationMeta(args, snapshot)
+        const snapshotRecord = (typeof snapshot === 'object' && snapshot !== null && !Array.isArray(snapshot))
+          ? snapshot as Record<string, unknown>
+          : {}
+        const meta = tool.output.presentationMeta(args, snapshotRecord)
         if (snapshotJsonValue(meta) === undefined) {
           throw new Error(`dsh-contract-smoke: ${tool.name} presentationMeta rejected by real DSH snapshotJsonValue()`)
         }

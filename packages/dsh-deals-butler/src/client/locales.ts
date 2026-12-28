@@ -1,3 +1,11 @@
+import type {
+  EvidenceScopeCode,
+  SignalTypeCode,
+  SourceCode,
+  StructuredMessage,
+} from '../engine/i18n-codes.ts'
+import type { EvidenceLocator } from '../engine/ledger/contract.ts'
+
 export const en = {
   panel: 'Business butler',
   brandName: 'Business butler',
@@ -1212,6 +1220,191 @@ export const en = {
   mcpCredAria: 'Credential reference',
   routerChooseSession: 'Or pick another linked thread',
   actionCardUnavailable: 'Action handler unavailable in this view',
+  evidenceScope: {
+    'raw-docs': 'Raw docs',
+    quotes: 'Quotes',
+    sales: 'Sales',
+    finance: 'Finance',
+    collections: 'Collections',
+    targets: 'Targets',
+    snapshots: 'Snapshots',
+    other: 'Allowed docs',
+  },
+  fileTitle: {
+    targets: 'Quarterly Targets',
+    opportunities: 'Opportunities Ledger',
+    contracts: 'Signed Contracts Ledger',
+    receivables: 'Receivables Schedule',
+    interactions: 'Customer Interactions',
+    signals: 'Market & Account Signals',
+    quotes: 'Formal Quotes Sheet',
+    history: 'Historical Projects',
+    arReconciliation: 'Accounting Receivables',
+    rules: 'Business Rules Config',
+    snapshot: 'Snapshot · {name}',
+    document: 'Note · {name}',
+    datedNote: '{mmdd} Note ({rest})',
+    overlay: 'Policy Overlay',
+    other: '{name}',
+  },
+  fieldLabel: {
+    opportunityId: 'Opportunity ID',
+    name: 'Name',
+    contractId: 'Contract ID',
+    quoteId: 'Quote ID',
+    projectId: 'Project ID',
+    project: 'Project',
+    projectType: 'Project type',
+    customer: 'Customer',
+    owner: 'Owner',
+    quarter: 'Quarter',
+    targetAmount: 'Target',
+    amount: 'Amount',
+    quoteAmount: 'Quote',
+    directCost: 'Direct cost',
+    personDays: 'Person-days',
+    dayRate: 'Day rate',
+    warrantyYears: 'Warranty years',
+    warrantyRate: 'Warranty rate',
+    avgFunded: 'Avg funded',
+    fundingDays: 'Funding days',
+    advanceRatio: 'Advance ratio',
+    scopeDefined: 'Scope defined',
+    plannedDurationDays: 'Planned duration (days)',
+    durationDays: 'Duration (days)',
+    stage: 'Stage',
+    expectedClose: 'Expected close',
+    signedDate: 'Signed date',
+    contractAmount: 'Contract amount',
+    dueDate: 'Due date',
+    dueAmount: 'Due amount',
+    receivedAmount: 'Received amount',
+    decisionMakerSeen: 'Decision maker seen',
+    budgetSeen: 'Budget owner seen',
+    missingCondition: 'Missing condition',
+    amountChangeReason: 'Amount change reason',
+    period: 'Period',
+    sourceSystem: 'Source system',
+    accountingAr: 'Accounting AR',
+    notes: 'Notes',
+    other: 'Field',
+  },
+  locatorFmt: {
+    xlsxRow: 'Sheet "{sheet}" · row {row}',
+    csvRow: 'Line {row}',
+    paragraph: 'Paragraph {paragraph}',
+    line: 'Line {line}',
+    pdfPage: 'PDF page {page}',
+    remoteRow: '{provider} · row {row}',
+    remoteParagraph: '{provider} · paragraph {paragraph}',
+    remoteDoc: '{provider} · cached excerpt',
+    snapshot: 'opportunities.{opportunityId}',
+  },
+  signalType: {
+    'competitor-mention': 'competitor mention',
+    'price-comparison': 'price comparison',
+    'key-contact-lost': 'key contact lost',
+    'sales-promise': 'sales promise',
+    'factual-progress': 'factual progress',
+    other: 'signal',
+  },
+  decisionRole: {
+    decisionMaker: 'decision maker',
+    budgetOwner: 'budget owner',
+  },
+  bayUndoConnectedYonyouRo: 'Connected Yonyou Finance (read-only)',
+  bayDryRunNoRows: 'No receivable schedule rows detected',
+  bayDryRunPending: 'Pending verification',
+  riskState: {
+    flagged: 'Flagged',
+    clear: 'No anomaly',
+    unverified: 'Pending verification',
+  },
+  structuredMsg: {
+    quote: {
+      verdictReason: {
+        marginUnavailable: 'True gross margin cannot be computed; no conclusion.',
+        marginOutOfRange: 'True gross margin is outside the safe integer range; treated as reject.',
+        belowFloor: 'True gross margin {margin}, below the floor {floor}.',
+        aboveFloorBelowTarget: 'True gross margin {margin} is above the floor {floor} but below the target {target}.',
+        targetButTerms: 'True gross margin reaches the target, but there are still mandatory terms to negotiate.',
+        atTarget: 'True gross margin {margin} reaches the target {target}, with no mandatory terms to negotiate.',
+      },
+    },
+    risk: {
+      detail: {
+        stagnation: {
+          noTable: 'Interactions table not loaded; cannot check for stalled contact.',
+          csvError: 'Interactions CSV could not be read; later substantive contact may be missing.',
+          unattributed: '{count} interaction row(s) lack an opportunity ID and cannot be attributed.',
+          malformedOwn: 'Some interaction rows for this deal could not be parsed (date or ID).',
+          missingSubstantive: 'Some interaction rows for this deal omit the substantive flag.',
+          noSubstantive: 'No substantive contact recorded for this deal.',
+          evidenceUnverified: 'The latest substantive contact citation failed source verification.',
+          contactDays: 'Last substantive contact was on {date}, {days} days before {asOf} (threshold {threshold} days).',
+        },
+        signal: {
+          noTable: 'Signals table not loaded; cannot verify this risk.',
+          csvError: 'Signals CSV could not be read; cannot confirm absence of signals.',
+          malformed: '{count} relevant signal row(s) could not be parsed.',
+          none: 'No matching signal in the last {windowDays} days of loaded signals.',
+          found: '{prefix}: {items}.',
+          unverified: '{prefix}: {count} candidate signal(s) failed original source verification.',
+        },
+        promise: {
+          noTable: 'Signals table not loaded; cannot compare promises with factual progress.',
+          csvError: 'Signals CSV could not be read; cannot compare promises with factual progress.',
+          malformedPromise: 'Unparsed sales promise record(s) exist in signals; cannot evaluate promise bubble.',
+          none: 'No sales promise signal found in loaded signals.',
+          unverifiedPromise: 'Latest sales promise citation failed source verification.',
+          malformedFact: 'Unparsed factual progress record(s) exist; cannot confirm progress after the promise.',
+          factAfter: 'Factual progress ({factDate}) followed the latest sales promise ({promiseDate}).',
+          unverifiedFact: 'Factual progress after the promise failed source verification.',
+          invalidDate: 'Cannot compute elapsed days from the latest sales promise date.',
+          openDays: 'Latest sales promise on {date} ("{preview}"), no factual progress since; {days} days from {asOf} (threshold {threshold} days).',
+        },
+        pipeline: {
+          noSnapshot: 'No prior weekly snapshot available to compare amount and stage.',
+          missingInSnapshot: 'This deal was absent from the previous snapshot; cannot compare.',
+          invalidAmount: 'Current or previous snapshot amount is invalid; cannot compute increase.',
+          invalidStage: 'Current or previous snapshot stage is missing from rules.',
+          overflow: 'Amount increase exceeded safe integer range.',
+          change: 'Amount changed from {fromAmount} to {toAmount} ({rate}), stage from "{fromStage}" to "{toStage}".',
+        },
+        decision: {
+          missing: 'Not yet seen: {missing}.',
+          unknown: 'Unfilled decision role field(s): {unknown}.',
+          complete: 'Decision maker and budget owner both seen.',
+        },
+      },
+    },
+    assumption: {
+      overview: {
+        quarter: 'Quarter: {quarter}; signed contracts counted by signing date in this quarter.',
+        highConfidence: 'High-confidence pipeline: open opportunities expected to close this quarter with stage probability ≥ {thresholdBps} bps; classified as inference.',
+        gapFormula: 'Gap = quarterly target − signed − high-confidence pipeline.',
+        stageProbabilities: 'Stage probabilities (bps): {entries}',
+      },
+      health: {
+        stagnation: 'Stagnation: last substantive contact is more than {days} days before {asOf}.',
+        competitor: 'Competitor signals: signals table mentions competitor or price comparison in the last {days} days.',
+        keyContact: 'Key contact lost: signals table shows key contact lost in the last {days} days.',
+        promiseBubble: 'Promise bubble: no factual progress after the latest sales promise, and {days} days have passed.',
+        pipelineInflation: 'Pipeline inflation: amount rose ≥ {bps} bps with no stage progress vs the previous snapshot.',
+        decisionChain: 'Decision chain gap: decision maker seen or budget seen is "No".',
+        healthRule: 'Health: {minRisks} flagged risks = Danger; fewer = Watch; no flagged risks but pending verification = Pending verification; otherwise Healthy.',
+        evidenceOnly: 'Risk conclusions use only evidence verified against the original excerpt; risks without evidence are downgraded to pending verification.',
+        l1KeywordRule: 'L1 local exports extract signals/interactions using fixed keyword rules; absence does not prove no signal exists.',
+      },
+      quote: {
+        basisDate: 'Basis date: {asOf}; quotes are entered tax-included.',
+        vatExcl: 'Revenue excl. VAT = tax-included quote / (1 + VAT rate); VAT itself is not a cost — only surcharges calculated on VAT are included in cost.',
+        costFormula: 'Direct cost and person-day cost are excl. VAT; warranty cost = revenue excl. VAT × warranty rate × warranty years; funding cost = average funded amount × annual funding rate × funding days / 365.',
+        marginFormula: 'True gross margin = (revenue excl. VAT − four cost categories) / revenue excl. VAT; all amounts and ratios use integer cents/bps and are rounded.',
+        thresholds: 'Floor margin {floor}, target margin {target}; standard warranty {warrantyYears} years, minimum advance {minAdvance}, funding alert {fundingDays} days, history deviation threshold {historyDeviation}.',
+      },
+    },
+  },
 }
 
 export const zh = {
@@ -2428,4 +2621,402 @@ export const zh = {
   mcpCredAria: '凭据变量名',
   routerChooseSession: '或选择其他关联会话',
   actionCardUnavailable: '当前视图暂不支持点选确认',
+  evidenceScope: {
+    'raw-docs': '原始资料',
+    quotes: '报价',
+    sales: '销售',
+    finance: '财务',
+    collections: '回款',
+    targets: '目标',
+    snapshots: '快照',
+    other: '原始资料',
+  },
+  fileTitle: {
+    targets: '季度经营目标表',
+    opportunities: '客户商机台账',
+    contracts: '已签合同台账',
+    receivables: '合同回款排期表',
+    interactions: '客户跟进记录',
+    signals: '客户动态信号',
+    quotes: '正式报价表',
+    history: '历史结案老账表',
+    arReconciliation: '财务应收余额表',
+    rules: '经营口径规则',
+    snapshot: '经营快照 · {name}',
+    document: '{name}',
+    datedNote: '{mmdd} {rest}',
+    overlay: '定制叠加口径',
+    other: '{name}',
+  },
+  fieldLabel: {
+    opportunityId: '商机ID',
+    name: '商机名称',
+    contractId: '合同ID',
+    quoteId: '报价ID',
+    projectId: '项目ID',
+    project: '项目',
+    projectType: '项目类型',
+    customer: '客户',
+    owner: '负责人',
+    quarter: '季度',
+    targetAmount: '目标金额',
+    amount: '金额',
+    quoteAmount: '报价',
+    directCost: '直接成本',
+    personDays: '实施人天',
+    dayRate: '人天单价',
+    warrantyYears: '质保年数',
+    warrantyRate: '质保费率',
+    avgFunded: '垫资额',
+    fundingDays: '垫资天数',
+    advanceRatio: '首付款比例',
+    scopeDefined: '范围边界是否明确',
+    plannedDurationDays: '计划工期天',
+    durationDays: '工期天',
+    stage: '阶段',
+    expectedClose: '预计签约日',
+    signedDate: '签约日',
+    contractAmount: '合同金额',
+    dueDate: '应回款日',
+    dueAmount: '应回款金额',
+    receivedAmount: '已回款金额',
+    decisionMakerSeen: '已见决策人',
+    budgetSeen: '已见预算口',
+    missingCondition: '还差什么',
+    amountChangeReason: '金额变化原因',
+    period: '期间',
+    sourceSystem: '来源系统',
+    accountingAr: '会计应收余额',
+    notes: '备注',
+    other: '字段',
+  },
+  locatorFmt: {
+    xlsxRow: '工作表「{sheet}」第 {row} 行',
+    csvRow: '第 {row} 行',
+    paragraph: '第 {paragraph} 段',
+    line: '第 {line} 行',
+    pdfPage: 'PDF 第 {page} 页',
+    remoteRow: '{provider} · 第 {row} 行',
+    remoteParagraph: '{provider} · 第 {paragraph} 段',
+    remoteDoc: '{provider} · 远端缓存原文',
+    snapshot: 'opportunities.{opportunityId}',
+  },
+  signalType: {
+    'competitor-mention': '竞品提及',
+    'price-comparison': '比价',
+    'key-contact-lost': '关键人失联',
+    'sales-promise': '销售承诺',
+    'factual-progress': '事实进展',
+    other: '信号',
+  },
+  decisionRole: {
+    decisionMaker: '拍板人',
+    budgetOwner: '预算口',
+  },
+  bayUndoConnectedYonyouRo: '接入 用友财务（只读）',
+  bayDryRunNoRows: '当前未检测到回款计划行',
+  bayDryRunPending: '待核实',
+  riskState: {
+    flagged: '已发现',
+    clear: '未见异常',
+    unverified: '待核实',
+  },
+  structuredMsg: {
+    quote: {
+      verdictReason: {
+        marginUnavailable: '真实毛利率无法计算，不能下结论。',
+        marginOutOfRange: '真实毛利率超出安全整数范围，无法给出数值，按不能接处理。',
+        belowFloor: '真实毛利率 {margin}，低于底线 {floor}。',
+        aboveFloorBelowTarget: '真实毛利率 {margin}，高于底线 {floor} 但低于目标 {target}。',
+        targetButTerms: '真实毛利率达到目标，但仍有必须谈的条款。',
+        atTarget: '真实毛利率 {margin} 达到目标 {target}，且没有必须谈的条款。',
+      },
+    },
+    risk: {
+      detail: {
+        stagnation: {
+          noTable: '没有读到互动态，无法判断实质接触是否停滞。',
+          csvError: '互动态 CSV 读取失败，可能包含更晚的实质接触，无法判断是否停滞。',
+          unattributed: '互动态有 {count} 行无法归属到商机（缺少商机ID），可能包含更晚的实质接触，无法判断是否停滞。',
+          malformedOwn: '互动态中有本商机的记录无法解析（日期或商机ID）。',
+          missingSubstantive: '互动态中有本商机的记录没有写明「是否实质」。',
+          noSubstantive: '互动态中没有本商机的实质接触记录。',
+          evidenceUnverified: '最近一次实质接触的出处未通过校验。',
+          contactDays: '最近一次实质接触在 {date}，距 {asOf} 已 {days} 天（阈值 {threshold} 天）。',
+        },
+        signal: {
+          noTable: '没有读到信号表，无法核对该类风险。',
+          csvError: '信号表 CSV 读取失败，无法判断是否没有该类信号。',
+          malformed: '信号表有 {count} 条相关记录无法解析，无法判断是否没有该类信号。',
+          none: '已读信号表的最近 {windowDays} 天未见对应信号。',
+          found: '{prefix}：{items}。',
+          unverified: '{prefix}：有 {count} 条候选信号，但原文未通过校验。',
+        },
+        promise: {
+          noTable: '没有读到信号表，无法比较承诺与事实进展。',
+          csvError: '信号表 CSV 读取失败，无法完整比较承诺与事实进展。',
+          malformedPromise: '信号表中有尚未解析清楚的销售承诺记录，无法判断是否存在承诺泡沫。',
+          none: '已读信号表中未见销售承诺信号。',
+          unverifiedPromise: '最新销售承诺的出处未通过校验。',
+          malformedFact: '信号表中有尚未解析清楚的事实进展记录，无法确认承诺之后是否有事实进展。',
+          factAfter: '最新销售承诺（{promiseDate}）之后已有事实进展（{factDate}）。',
+          unverifiedFact: '承诺之后有事实进展记录，但其原文出处未通过校验。',
+          invalidDate: '最新销售承诺日期或基准日无法计算间隔天数。',
+          openDays: '最新销售承诺在 {date}（「{preview}」），之后未见事实进展；距 {asOf} 已 {days} 天（阈值 {threshold} 天）。',
+        },
+        pipeline: {
+          noSnapshot: '没有早于当天的快照，无法判断金额上涨是否伴随阶段推进。',
+          missingInSnapshot: '上一份快照没有这单商机，无法比较。',
+          invalidAmount: '当前金额或上一份快照金额无效，无法计算涨幅。',
+          invalidStage: '当前或上一份快照的阶段不在规则中，无法判断阶段是否推进。',
+          overflow: '金额涨幅超出安全整数范围，无法判断 Pipeline 是否虚高。',
+          change: '金额从 {fromAmount} 变为 {toAmount}（{rate}），阶段从「{fromStage}」到「{toStage}」。',
+        },
+        decision: {
+          missing: '尚未见到：{missing}。',
+          unknown: '{unknown}字段未填写，无法判断决策链是否完整。',
+          complete: '已见决策人与预算口。',
+        },
+      },
+    },
+    assumption: {
+      overview: {
+        quarter: '季度：{quarter}；已签按签约日在本季的合同统计。',
+        highConfidence: '高置信在途：预计签约日在本季且阶段概率 ≥ {thresholdBps} bps 的在途商机金额，属于推断。',
+        gapFormula: '缺口 = 本季目标 - 已签 - 高置信在途。',
+        stageProbabilities: '阶段概率（bps）：{entries}',
+      },
+      health: {
+        stagnation: '进度停滞：最近一次实质接触距 {asOf} 超过 {days} 天。',
+        competitor: '竞品渗透：最近 {days} 天内信号表出现「竞品提及」或「比价」。',
+        keyContact: '关键人失联：最近 {days} 天内信号表出现「关键人失联」。',
+        promiseBubble: '承诺泡沫：最新「销售承诺」之后没有「事实进展」，且已过 {days} 天。',
+        pipelineInflation: 'Pipeline 虚高：对比上一份快照，金额涨幅 ≥ {bps} bps 且阶段未推进。',
+        decisionChain: '决策链缺口：已见决策人或已见预算口为「否」。',
+        healthRule: '健康度：已发现风险达到 {minRisks} 项为危险，少于该数为观察；无任何已发现风险但有待核实为待核实，否则为健康。',
+        evidenceOnly: '风险结论只采用通过原文摘录校验的证据；给不出证据的风险降至待核实。',
+        l1KeywordRule: 'L1 本地导出按固定关键词规则提取信号/互动；未提取到不等于没有（规则见 DATA-CONTRACT）。',
+      },
+      quote: {
+        basisDate: '口径日期：{asOf}；报价按含税口径输入。',
+        vatExcl: '不含税收入 = 含税报价 / (1 + 增值税率)；增值税本身不作为成本，只把按增值税额计的附加税费计入成本。',
+        costFormula: '直接成本与人天成本按不含税口径；质保成本 = 不含税收入 × 质保费率 × 质保年数；资金成本 = 平均垫资额 × 年化资金成本率 × 垫资天数 / 365。',
+        marginFormula: '真实毛利率 = (不含税收入 - 四类成本) / 不含税收入；所有金额与比例用整数分和基点计算，四舍五入。',
+        thresholds: '底线毛利率 {floor}，目标毛利率 {target}；标准质保 {warrantyYears} 年，首付款下限 {minAdvance}，垫资提醒 {fundingDays} 天，历史偏差阈值 {historyDeviation}。',
+      },
+    },
+  },
+}
+
+type LocaleTranslateFn = (key: string) => string
+
+function formatStageLabel(stage: string, t: LocaleTranslateFn): string {
+  const key = `v8.oppStageText.${stage}`
+  const translated = t(key)
+  return translated && translated !== key ? translated : stage
+}
+
+function formatCentsSimple(cents: number, isEn: boolean): string {
+  const sign = cents < 0 ? '-' : ''
+  const abs = Math.abs(cents)
+  const yuan = Math.floor(abs / 100)
+  const fen = abs % 100
+  const grouped = String(yuan).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  if (isEn) return `${sign}¥${grouped}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
+  return `${sign}¥${grouped}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
+}
+
+function formatBpsRate(bps: number, belowThreshold: boolean, thresholdBps: number | null, isEn: boolean): string {
+  if (belowThreshold) {
+    if (thresholdBps === null) return isEn ? 'just below threshold' : '略低于阈值'
+    const tPct = thresholdBps / 100
+    const tText = `${Number.isInteger(tPct) ? String(tPct) : tPct.toFixed(1)}%`
+    return isEn ? `just below ${tText}` : `略低于 ${thresholdBps} bps`
+  }
+  const pct = bps / 100
+  return `${bps > 0 ? '+' : ''}${Number.isInteger(pct) ? String(pct) : pct.toFixed(1)}%`
+}
+
+export const RISK_LABEL_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  stagnation: 'v8.riskStagnationLabel',
+  competitor: 'v8.riskCompetitorLabel',
+  keyContact: 'v8.riskKeyContactLabel',
+  promiseBubble: 'v8.riskPromiseBubbleLabel',
+  pipelineInflation: 'v8.riskPipelineLabel',
+  decisionChain: 'v8.riskDecisionChainLabel',
+})
+
+function interpolateTemplate(template: string, values: Readonly<Record<string, string>>): string {
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => (
+    Object.hasOwn(values, name) ? values[name]! : match
+  ))
+}
+
+export function formatStructuredMessage(
+  msg: StructuredMessage | null | undefined,
+  t: LocaleTranslateFn,
+): string {
+  if (!msg || typeof msg.code !== 'string' || msg.code === '') return ''
+  const isEn = t('archLocale') === 'en'
+  const key = `structuredMsg.${msg.code}`
+  const template = t(key)
+  if (!template || template === key) return ''
+  const params = msg.params ?? {}
+  const resolved: Record<string, string> = {}
+  const sep = isEn ? ', ' : '、'
+  const semi = isEn ? '; ' : '；'
+  for (const [k, v] of Object.entries(params)) {
+    if (v === null || v === undefined) {
+      resolved[k] = ''
+    } else if (k === 'fromStage' || k === 'toStage') {
+      resolved[k] = formatStageLabel(String(v), t)
+    } else if (k === 'entries' && Array.isArray(v)) {
+      resolved[k] = v
+        .map((entry) => {
+          const rec = entry as Readonly<Record<string, string | number | boolean | null>>
+          return `${formatStageLabel(String(rec.stage ?? ''), t)}=${String(rec.bps ?? '')}`
+        })
+        .join(sep)
+    } else if (k === 'items' && Array.isArray(v)) {
+      resolved[k] = v
+        .map((entry) => {
+          const rec = entry as Readonly<Record<string, string | number | boolean | null>>
+          const typeCode = String(rec.typeCode ?? 'other') as SignalTypeCode
+          const typeKey = `signalType.${typeCode}`
+          const typeLabel = t(typeKey)
+          return `${String(rec.date ?? '')} ${typeLabel && typeLabel !== typeKey ? typeLabel : typeCode}`
+        })
+        .join(semi)
+    } else if ((k === 'missing' || k === 'unknown') && Array.isArray(v)) {
+      resolved[k] = v
+        .map((role) => {
+          const roleKey = `decisionRole.${String(role)}`
+          const label = t(roleKey)
+          return label && label !== roleKey ? label : String(role)
+        })
+        .join(sep)
+    } else if (k === 'riskId') {
+      const labelKey = RISK_LABEL_KEYS[String(v)]
+      resolved.prefix = labelKey ? t(labelKey) : String(v)
+      resolved[k] = String(v)
+    } else {
+      resolved[k] = String(v)
+    }
+  }
+  if (typeof params.fromCents === 'number') {
+    resolved.fromAmount = formatCentsSimple(params.fromCents, isEn)
+  }
+  if (typeof params.toCents === 'number') {
+    resolved.toAmount = formatCentsSimple(params.toCents, isEn)
+  }
+  if (typeof params.increaseBps === 'number') {
+    resolved.rate = formatBpsRate(
+      params.increaseBps,
+      params.belowThreshold === true,
+      typeof params.thresholdBps === 'number' ? params.thresholdBps : null,
+      isEn,
+    )
+  }
+  if (Array.isArray(params.missing) && Array.isArray(params.unknown) && params.unknown.length > 0 && msg.code === 'risk.detail.decision.missing') {
+    const base = interpolateTemplate(template, resolved)
+    const unkTpl = interpolateTemplate(t('structuredMsg.risk.detail.decision.unknown'), resolved)
+    return `${base.replace(/[。.]+$/, '')}${semi}${unkTpl}`
+  }
+  return interpolateTemplate(template, resolved)
+}
+
+export function formatEvidenceScopeByCode(code: EvidenceScopeCode, t: LocaleTranslateFn): string {
+  const key = `evidenceScope.${code}`
+  const val = t(key)
+  return val && val !== key ? val : t('evidenceScope.other')
+}
+
+export function formatEvidenceLocatorObject(loc: EvidenceLocator, t: LocaleTranslateFn): string {
+  switch (loc.kind) {
+    case 'table':
+      return loc.format === 'xlsx' && loc.sheet
+        ? interpolateTemplate(t('locatorFmt.xlsxRow'), { sheet: loc.sheet, row: String(loc.row) })
+        : interpolateTemplate(t('locatorFmt.csvRow'), { row: String(loc.row) })
+    case 'document':
+      if (loc.paragraph !== undefined) {
+        return interpolateTemplate(t('locatorFmt.paragraph'), { paragraph: String(loc.paragraph) })
+      }
+      if (loc.line !== undefined) {
+        return interpolateTemplate(t('locatorFmt.line'), { line: String(loc.line) })
+      }
+      return ''
+    case 'pdf-page':
+      return interpolateTemplate(t('locatorFmt.pdfPage'), { page: String(loc.page) })
+    case 'remote-excerpt':
+      if (loc.row !== undefined) {
+        return interpolateTemplate(t('locatorFmt.remoteRow'), { provider: loc.provider, row: String(loc.row) })
+      }
+      if (loc.paragraph !== undefined) {
+        return interpolateTemplate(t('locatorFmt.remoteParagraph'), { provider: loc.provider, paragraph: String(loc.paragraph) })
+      }
+      return interpolateTemplate(t('locatorFmt.remoteDoc'), { provider: loc.provider })
+    case 'snapshot':
+      return interpolateTemplate(t('locatorFmt.snapshot'), { opportunityId: loc.opportunityId })
+  }
+}
+
+export function formatFriendlySourceByCode(
+  code: SourceCode,
+  file: string,
+  t: LocaleTranslateFn,
+): string {
+  const norm = String(file ?? '').replace(/\\/g, '/')
+  const base = norm.split('/').pop() ?? norm
+  const noExt = base.replace(/\.(csv|xlsx|xls|md|txt|json|pdf)$/i, '')
+  if (code === 'document') {
+    const dated = /^(\d{4})-(\d{2})-(\d{2})-(.+)$/.exec(noExt)
+    if (dated) {
+      return interpolateTemplate(t('fileTitle.datedNote'), {
+        mmdd: `${dated[2]}-${dated[3]}`,
+        rest: dated[4]!.replace(/-/g, ' · '),
+      })
+    }
+    return interpolateTemplate(t('fileTitle.document'), { name: noExt })
+  }
+  if (code === 'snapshot') {
+    return interpolateTemplate(t('fileTitle.snapshot'), { name: noExt })
+  }
+  if (code === 'other') {
+    return interpolateTemplate(t('fileTitle.other'), { name: noExt || norm })
+  }
+  const key = `fileTitle.${code}`
+  const label = t(key)
+  return label && label !== key ? label : (noExt || norm)
+}
+
+export function formatSourceFriendlyByCode(
+  code: SourceCode,
+  file: string,
+  t: LocaleTranslateFn,
+): string {
+  if (code === 'snapshot') return t('originalSnapshot')
+  const key = `v8.sourceFriendly.${code}`
+  const label = t(key)
+  if (label && label !== key) return label
+  if (code !== 'other') {
+    const titleKey = `fileTitle.${code}`
+    const title = t(titleKey)
+    if (title && title !== titleKey) return title
+  }
+  return file
+}
+
+export function formatFieldLabelByCode(fieldCode: string, fallbackKey: string, t: LocaleTranslateFn): string {
+  if (t('archLocale') !== 'en') return fallbackKey
+  const key = `fieldLabel.${fieldCode}`
+  const label = t(key)
+  return label && label !== key ? label : fallbackKey
+}
+
+export function formatRiskLabelById(riskId: string | undefined, fallback: string, t: LocaleTranslateFn): string {
+  if (riskId && Object.hasOwn(RISK_LABEL_KEYS, riskId)) {
+    const label = t(RISK_LABEL_KEYS[riskId]!)
+    if (label && label !== RISK_LABEL_KEYS[riskId]) return label
+  }
+  return fallback
 }

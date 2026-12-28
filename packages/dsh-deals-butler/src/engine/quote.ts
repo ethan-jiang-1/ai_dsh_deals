@@ -1,6 +1,19 @@
-import { loadContext } from './data.ts'
 import { normalizeAsOf, parseIsoDate } from './dates.ts'
-import { tableEvidence } from './evidence.ts'
+import {
+  structuredMessage,
+  verdictToCode,
+  type AssumptionMessageCode,
+  type QuoteVerdictMessageCode,
+  type StructuredMessage,
+  type VerdictCode,
+} from './i18n-codes.ts'
+import {
+  dedupeById,
+  loadContext,
+  tableEvidence,
+  type LoadedTable,
+  type TableRowRecord,
+} from './ledger/index.ts'
 import {
   formatBps,
   formatCents,
@@ -19,10 +32,9 @@ import {
   type QuoteCalcInput,
   type QuoteCostAdjusterSpec,
 } from './quote-core.ts'
-import { loadArchetypeBlueprints } from './blueprint-loader.ts'
-import { extractBlueprintOverlay } from './declarative-eval.ts'
+import { loadArchetypeBlueprints } from './policy/loader.ts'
+import { FIXED_DELIVERY_THRESHOLD_KEYS, extractBlueprintOverlay, resolveEffectivePolicy } from './policy/index.ts'
 import { applyOverlayClauses, type DealBlueprintOverlayItem, type DealClause } from './deal-economics-core.ts'
-import { dedupeById } from './records.ts'
 import { parseBoolean } from './values.ts'
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
@@ -41,8 +53,6 @@ function toSafeNumberOrNull(value: bigint | null): number | null {
   return Number(value)
 }
 
-import type { LoadedTable } from './data.ts'
-import type { TableRowRecord } from './data.ts'
 import type { QuoteRules } from './quote-core.ts'
 import type { DealsArchetypeRegistry } from './archetype-registry.ts'
 
@@ -377,6 +387,27 @@ function assumptionLines(rules: { readonly quote: FullQuoteRules }, asOf: string
   ]
 }
 
+function assumptionMessagesForQuote(
+  rules: { readonly quote: FullQuoteRules },
+  asOf: string,
+): readonly StructuredMessage<AssumptionMessageCode>[] {
+  const quoteRules = rules.quote
+  return [
+    structuredMessage('assumption.quote.basisDate', { asOf }),
+    structuredMessage('assumption.quote.vatExcl'),
+    structuredMessage('assumption.quote.costFormula'),
+    structuredMessage('assumption.quote.marginFormula'),
+    structuredMessage('assumption.quote.thresholds', {
+      floor: formatBps(quoteRules.floorMarginBps),
+      target: formatBps(quoteRules.targetMarginBps),
+      warrantyYears: quoteRules.maxStandardWarrantyYears,
+      minAdvance: formatBps(quoteRules.minAdvanceRatioBps),
+      fundingDays: quoteRules.fundingDaysAlert,
+      historyDeviation: formatBps(quoteRules.historyDeviationThresholdBps),
+    }),
+  ]
+}
+
 export interface ComputeQuoteContext {
   readonly rules: { readonly quote: FullQuoteRules }
   readonly history: QuoteTableLike
@@ -459,25 +490,45 @@ export function computeQuote(quote: ParsedQuoteRecord, context: ComputeQuoteCont
         : '必须谈的条款：无（按当前条款和假设，已达到目标毛利）')
     : `必须谈的条款：${mustNegotiate.map((item) => `${item.label}（${item.demand}）`).join('；')}`
 
-  let verdict
-  let verdictReason
+  let verdict: string
+  let verdictReason: string
+  let verdictMessage: StructuredMessage<QuoteVerdictMessageCode>
   if (base.grossMarginBps === null) {
     verdict = '不能接'
     verdictReason = base.revenueExVatCents === 0
       ? '真实毛利率无法计算，不能下结论。'
       : '真实毛利率超出安全整数范围，无法给出数值，按不能接处理。'
+    verdictMessage = base.revenueExVatCents === 0
+      ? structuredMessage('quote.verdictReason.marginUnavailable')
+      : structuredMessage('quote.verdictReason.marginOutOfRange')
   } else if (base.grossMarginBps < quoteRules.floorMarginBps) {
     verdict = '不能接'
     verdictReason = `真实毛利率 ${formatBps(base.grossMarginBps)}，低于底线 ${formatBps(quoteRules.floorMarginBps)}。`
+    verdictMessage = structuredMessage('quote.verdictReason.belowFloor', {
+      margin: formatBps(base.grossMarginBps),
+      floor: formatBps(quoteRules.floorMarginBps),
+    })
   } else if (base.grossMarginBps < quoteRules.targetMarginBps || mustNegotiate.length > 0) {
     verdict = '有条件接'
     verdictReason = base.grossMarginBps < quoteRules.targetMarginBps
       ? `真实毛利率 ${formatBps(base.grossMarginBps)}，高于底线 ${formatBps(quoteRules.floorMarginBps)} 但低于目标 ${formatBps(quoteRules.targetMarginBps)}。`
       : `真实毛利率达到目标，但仍有必须谈的条款。`
+    verdictMessage = base.grossMarginBps < quoteRules.targetMarginBps
+      ? structuredMessage('quote.verdictReason.aboveFloorBelowTarget', {
+          margin: formatBps(base.grossMarginBps),
+          floor: formatBps(quoteRules.floorMarginBps),
+          target: formatBps(quoteRules.targetMarginBps),
+        })
+      : structuredMessage('quote.verdictReason.targetButTerms')
   } else {
     verdict = '能接'
     verdictReason = `真实毛利率 ${formatBps(base.grossMarginBps)} 达到目标 ${formatBps(quoteRules.targetMarginBps)}，且没有必须谈的条款。`
+    verdictMessage = structuredMessage('quote.verdictReason.atTarget', {
+      margin: formatBps(base.grossMarginBps),
+      target: formatBps(quoteRules.targetMarginBps),
+    })
   }
+  const verdictCode: VerdictCode = verdictToCode(verdict)
 
   const sensitivity = [
     {
@@ -547,8 +598,11 @@ export function computeQuote(quote: ParsedQuoteRecord, context: ComputeQuoteCont
       plannedDurationDays: values.plannedDurationDays,
     },
     verdict,
+    verdictCode,
     verdictReason,
+    verdictMessage,
     confidence: '推断',
+    confidenceCode: 'inferred' as const,
     trueMarginBps: base.grossMarginBps,
     targetMarginBps: quoteRules.targetMarginBps,
     floorMarginBps: quoteRules.floorMarginBps,
@@ -602,12 +656,13 @@ export async function runQuotes(rootDir: string, options: RunQuotesOptions = {})
     loadArchetypeBlueprints(rootDir, options.archetypeRegistry ? { registry: options.archetypeRegistry } : {}),
   ])
   const fixedBp = loadedBlueprints.blueprints.find((b) => b.id === 'fixed-delivery')
+  const fixedPolicy = fixedBp ? resolveEffectivePolicy(fixedBp) : undefined
   const fixedOverlay = fixedBp ? extractBlueprintOverlay(fixedBp) : undefined
-  const quoteRuleOverrides = new Map<'floorMarginBps' | 'targetMarginBps' | 'maxStandardWarrantyYears' | 'minAdvanceRatioBps' | 'fundingDaysAlert', number>()
-  if (fixedBp) {
-    for (const key of ['floorMarginBps', 'targetMarginBps', 'maxStandardWarrantyYears', 'minAdvanceRatioBps', 'fundingDaysAlert'] as const) {
-      if (Object.hasOwn(fixedBp.thresholds, key)) {
-        quoteRuleOverrides.set(key, fixedBp.thresholds[key])
+  const quoteRuleOverrides = new Map<(typeof FIXED_DELIVERY_THRESHOLD_KEYS)[number], number>()
+  if (fixedPolicy) {
+    for (const key of FIXED_DELIVERY_THRESHOLD_KEYS) {
+      if (Object.hasOwn(fixedPolicy.thresholds, key)) {
+        quoteRuleOverrides.set(key, fixedPolicy.thresholds[key])
       }
     }
   }
@@ -653,6 +708,7 @@ export async function runQuotes(rootDir: string, options: RunQuotesOptions = {})
         ...(hasLayer1Warnings ? { status: 'warning' } : {}),
         file: `${String(rawRulesSource.file ?? '规则.json')} + ${bpSource.file}`,
         reason: bpSource.reason,
+        overlayApplied: true,
       }
       : rawRulesSource.status === 'error'
         ? {
@@ -660,11 +716,12 @@ export async function runQuotes(rootDir: string, options: RunQuotesOptions = {})
           status: 'warning',
           file: `${String(rawRulesSource.file ?? '规则.json')} + ${bpSource.file}`,
           reason: `${rawRulesSource.reason ? `${rawRulesSource.reason}；` : ''}${bpSource.reason}`,
+          overlayApplied: true,
         }
-        : bpSource)
+        : { ...bpSource, overlayApplied: true })
     : (hasLayer1Warnings && rawRulesSource.status === 'read'
-      ? { ...rawRulesSource, status: 'warning', reason: '定制叠加存在告警' }
-      : rawRulesSource)
+      ? { ...rawRulesSource, status: 'warning', reason: '定制叠加存在告警', overlayApplied: false }
+      : { ...rawRulesSource, overlayApplied: false })
   const mergedRulesWarnings = [
     ...context.rulesInfo.warnings,
     ...(loadedBlueprints.warnings ?? []),
@@ -754,6 +811,7 @@ export async function runQuotes(rootDir: string, options: RunQuotesOptions = {})
     invalidQuotes,
     unknowns,
     assumptions: assumptionLines(effectiveRules, asOf),
+    assumptionMessages: assumptionMessagesForQuote(effectiveRules, asOf),
     rulesSource: mergedRulesSource,
     rulesWarnings: mergedRulesWarnings,
     sources: context.sources,

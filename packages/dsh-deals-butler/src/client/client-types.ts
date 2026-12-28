@@ -273,6 +273,7 @@ export interface ClientSnapshotLike {
   }
   readonly crossBrief?: {
     readonly priorityAlerts?: readonly UnknownRecord[]
+    readonly quoteOpportunityLinks?: Readonly<Record<string, string | null>>
     readonly [key: string]: unknown
   }
   readonly dealBoard?: {

@@ -12,17 +12,17 @@ import {
   buildArchetypeProjection,
   loadArchetypeBlueprints,
   loadLayer0ExampleDeals,
-} from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+} from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import {
   evaluateDealWithBlueprint,
-} from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+} from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import {
   evaluateDealEconomics,
   type DealAnalyzeInput,
   type DealEvaluationResult,
 } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 import { runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
 import { createArchetypeSkillProvider } from '../../packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts'
 import { apply as applyCompanionTemplate } from '../../packages/dsh-deals-companion-template/src/index.ts'

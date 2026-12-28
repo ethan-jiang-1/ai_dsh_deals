@@ -55,6 +55,7 @@ const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
 }
 
 const ZERO_TOLERANCE_RULES: ReadonlySet<InvariantRuleId> = new Set([
+  'no-new-explicit-any',
   'no-json-stringify-equality',
   'no-raw-fs-without-containment',
   'no-nullable-money-coercion',
@@ -1746,9 +1747,8 @@ export function verifyCodeInvariants(
     } catch (error) {
       problems.push(`${RATCHET_REL} 解析失败：${error instanceof Error ? error.message : String(error)}`)
     }
-    if (ratchet === null && problems.length === 0) {
-      problems.push(`缺少 ${RATCHET_REL}；请运行 node checks/rules/code-invariants.ts --print-ratchet 生成基线`)
-    }
+    // Missing ratchet file is the expected steady state once every rule is zero-tolerance.
+    // If a ratchet file IS reintroduced, loadRatchet + the loop below reject any non-empty entry.
   }
 
   const validBugIds = collectValidBugIds(root)

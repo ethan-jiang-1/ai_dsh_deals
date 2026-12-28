@@ -7,19 +7,36 @@
  * - Zero nullable money coercion (`missing !== 0`).
  * - Never truncates contracts or receivables to a single quarter.
  */
-import { loadContext, loadHybridIntakeConfig } from './data.ts'
 import { daysBetween, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.ts'
 import type { DealArchetypeId } from './deal-economics-core.ts'
-import { createEvidenceChecker, documentEvidence, tableEvidence } from './evidence.ts'
-import { loadL1Sources } from './l1.ts'
-import { parseHistoryRecord } from './quote.ts'
 import {
-  MISSING_EXPECTED_CLOSE_ERROR,
-  dedupeById,
-  parseOpportunityRecord,
+  boolToCode,
+  confidenceToCode,
+  healthToCode,
+  riskStateToCode,
+  verdictToCode,
+  type BoolCode,
+  type ConfidenceCode,
+  type HealthCode,
+  type RiskDetailMessageCode,
+  type RiskStateCode,
+  type StructuredMessage,
+  type VerdictCode,
+} from './i18n-codes.ts'
+import { loadL1Sources } from './l1.ts'
+import {
+  createEvidenceChecker,
+  disambiguateEntityIds,
+  documentEvidence,
+  loadContext,
+  loadHybridIntakeConfig,
   summarizeContractRecords,
+  summarizeOpportunityRecords,
   summarizeReceivableRecords,
-} from './records.ts'
+  tableEvidence,
+  type SummarizedValidReceivable,
+} from './ledger/index.ts'
+import { parseHistoryRecord } from './quote.ts'
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
 const MIN_SAFE_BIG = -MAX_SAFE_BIG
@@ -135,7 +152,9 @@ export interface DealBoardCalmLead {
 export interface DealBoardQuoteSummary {
   readonly quoteId: string
   readonly verdict: string
+  readonly verdictCode: VerdictCode
   readonly verdictReason: string
+  readonly verdictMessage?: StructuredMessage<string>
   readonly trueMarginBps: number | null
   readonly floorMarginBps: number
   readonly targetMarginBps: number
@@ -146,6 +165,7 @@ export interface DealBoardQuoteSummary {
   readonly warrantyYears: number | null
   readonly stressMarginBps: number | null
   readonly stressVerdict: string | null
+  readonly stressVerdictCode?: VerdictCode | null
   readonly mustNegotiateCount: number
 }
 
@@ -153,14 +173,18 @@ export interface DealBoardRiskItem {
   readonly id: string
   readonly label: string
   readonly state: string
+  readonly stateCode: RiskStateCode
   readonly confidence: string
+  readonly confidenceCode: ConfidenceCode
   readonly detail: string
+  readonly detailMessage?: StructuredMessage<RiskDetailMessageCode>
 }
 
 export interface DealBoardQualificationItem {
   readonly id: 'dm' | 'budget' | 'blocker' | 'cap'
   readonly checked: boolean
   readonly valueText: string
+  readonly status?: BoolCode
 }
 
 export interface DealBoardPastMeta {
@@ -193,13 +217,16 @@ export interface DealBoardItem {
   readonly expectedDate: string | null
   readonly signedDate: string | null
   readonly decisionMakerSeen: string
+  readonly decisionMakerStatus: BoolCode
   readonly budgetSeen: string
+  readonly budgetStatus: BoolCode
   readonly missingCondition: string
   readonly tone: DealBoardTone
   readonly archetypeId: DealArchetypeId
   readonly hasV2Workflow: boolean
   readonly primaryWorkflowId: string | null
   readonly healthLabel: string | null
+  readonly healthCode: HealthCode | null
   readonly flaggedRiskCount: number
   readonly unknownRiskCount: number
   readonly risks: readonly DealBoardRiskItem[]
@@ -408,36 +435,7 @@ function quoteEvidences(quote: SnapshotQuoteLike): DealBoardEvidenceItem[] {
 }
 
 function disambiguateDealIds(entries: readonly DealEntry[]): DealBoardItem[] {
-  const rawCounts = new Map<string, number>()
-  const entityRawCounts = new Map<string, number>()
-  for (const entry of entries) {
-    const rawId = entry.deal.id
-    rawCounts.set(rawId, (rawCounts.get(rawId) ?? 0) + 1)
-    const ek = `${entry.entityKind}\0${rawId}`
-    entityRawCounts.set(ek, (entityRawCounts.get(ek) ?? 0) + 1)
-  }
-  const assignedIds = new Set<string>()
-  for (const [rawId, count] of rawCounts.entries()) {
-    if (count === 1) assignedIds.add(rawId)
-  }
-  return entries.map((entry) => {
-    const rawId = entry.deal.id
-    if ((rawCounts.get(rawId) ?? 0) === 1) {
-      return { ...entry.deal, sourceId: rawId }
-    }
-    const ek = `${entry.entityKind}\0${rawId}`
-    const base = (entityRawCounts.get(ek) ?? 0) === 1
-      ? `${entry.entityKind}:${rawId}`
-      : `${entry.entityKind}:${rawId}#r${entry.sourceRowNumber}`
-    let candidate = base
-    let seq = 2
-    while (assignedIds.has(candidate)) {
-      candidate = `${base}-${seq}`
-      seq += 1
-    }
-    assignedIds.add(candidate)
-    return { ...entry.deal, id: candidate, sourceId: rawId }
-  })
+  return disambiguateEntityIds(entries)
 }
 
 function toUrgentFocus(
@@ -699,8 +697,9 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
     }
   }
 
-  // Parse all valid receivables (across ALL quarters) via single-owner records.ts summary
-  const paymentsByContract = new Map<string, { milestone: DealBoardPaymentMilestone; dueBig: bigint; recBig: bigint; outBig: bigint; rowNumber: number; ev: DealBoardEvidenceItem }[]>()
+  // Parse all valid receivables (across ALL quarters) via single-owner records.ts summary (BUG-523 口径 B)
+  let recByContractId: ReadonlyMap<string, readonly SummarizedValidReceivable[]> = new Map()
+  let unmatchedReceivableRows: readonly { readonly contractId: string; readonly kind: 'blank-contract-id' | 'unknown-contract-id'; readonly rowNumber: number }[] = []
   let hasUnmatchedReceivable = false
   if (receivablesTable.status === 'read') {
     const recSummary = summarizeReceivableRecords(receivablesTable.rows, {
@@ -732,31 +731,12 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         '核对回款计划与到账流水',
       ))
     }
-    for (const row of recSummary.valid) {
-      const overdueDays = typeof row.overdueDays === 'number' && row.overdueDays > 0 ? row.overdueDays : 0
-      const ev = tableEvidence(receivablesTable, row.record, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] }) as DealBoardEvidenceItem
-      const list = paymentsByContract.get(row.contractId) ?? []
-      list.push({
-        milestone: {
-          contractId: row.contractId,
-          dueDate: row.dueDate,
-          dueCents: row.dueCents,
-          receivedCents: row.receivedCents,
-          outstandingCents: row.outstandingCents,
-          overdueDays,
-        },
-        dueBig: row.dueBig,
-        recBig: row.recBig,
-        outBig: row.outBig,
-        rowNumber: row.rowNumber,
-        ev,
-      })
-      paymentsByContract.set(row.contractId, list)
-    }
-    hasUnmatchedReceivable = recSummary.unmatchedContractIds.length > 0
+    recByContractId = recSummary.byContractId
+    unmatchedReceivableRows = recSummary.unmatchedRows
+    hasUnmatchedReceivable = recSummary.hasUnmatchedContractIds
   }
 
-  // Parse all opportunities once for classification & collision detection
+  // Parse all opportunities once via single-owner summarizeOpportunityRecords
   const oppEntries: DealEntry[] = []
   const openOppNames = new Set<string>()
   let negotiatingTotalBig = 0n
@@ -765,16 +745,24 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
   let exploringOverflow = false
 
   if (oppTable.status === 'read') {
-    const parsedAll = oppTable.rows.map((row) => parseOpportunityRecord(row, rulesForOpp))
-    const deduped = dedupeById(parsedAll)
-    for (const opp of deduped.unique) {
+    const oppSummary = summarizeOpportunityRecords(oppTable.rows, rulesForOpp, { allowMissingExpectedClose: true })
+    if (oppSummary.duplicates.length > 0) {
+      unknowns.push(unknown(
+        '商机表',
+        `商机表有重复商机ID：${oppSummary.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicate.record.rowNumber} 行与第 ${item.first.record.rowNumber} 行重复，保留第 ${item.first.record.rowNumber} 行）`).join('；')}`,
+        '核对重复商机ID',
+      ))
+    }
+    const blockingSet = new Set(oppSummary.blockingInvalidRows)
+    const missingCloseSet = new Set(oppSummary.missingExpectedCloseRows)
+    for (const opp of oppSummary.unique) {
       const rawExpectedClose = String(opp.record.fields.expectedClose ?? '').trim()
-      const blockingErrors = opp.errors.filter((err: string) => !(err === MISSING_EXPECTED_CLOSE_ERROR && rawExpectedClose === ''))
-      if (blockingErrors.length > 0) {
+      if (blockingSet.has(opp)) {
+        const blockingErrors = opp.errors.filter((err) => err !== '预计签约日不是有效的 YYYY-MM-DD 日期' || rawExpectedClose !== '')
         unknowns.push(unknown(`商机 ${opp.id || '未知'}`, `商机行解析异常已跳过：${blockingErrors.join('；')}`, '核对商机表'))
         continue
       }
-      const hasMissingExpectedClose = opp.errors.includes(MISSING_EXPECTED_CLOSE_ERROR) && rawExpectedClose === ''
+      const hasMissingExpectedClose = missingCloseSet.has(opp)
       const isLost = opp.probabilityBps !== null && isStageLost(opp.stage, opp.probabilityBps)
       const isWon = !isLost && opp.probabilityBps !== null && isStageWon(opp.stage, opp.probabilityBps)
       const linkedQuotes = quotesByOppId.get(opp.id) ?? []
@@ -800,20 +788,33 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
       const healthOpp = healthById.get(opp.id)
       const riskItems: DealBoardRiskItem[] = (healthOpp?.risks ?? [])
         .filter((r) => typeof r.id === 'string' && typeof r.state === 'string')
-        .map((r) => ({
-          id: String(r.id),
-          label: String(r.label ?? r.id),
-          state: String(r.state),
-          confidence: String(r.confidence ?? '缺失'),
-          detail: String(r.detail ?? ''),
-        }))
+        .map((r) => {
+          const stateText = String(r.state)
+          const confText = String(r.confidence ?? '缺失')
+          const rec = r as {
+            readonly stateCode?: RiskStateCode
+            readonly confidenceCode?: ConfidenceCode
+            readonly detailMessage?: StructuredMessage<RiskDetailMessageCode>
+          }
+          return {
+            id: String(r.id),
+            label: String(r.label ?? r.id),
+            state: stateText,
+            stateCode: rec.stateCode ?? riskStateToCode(stateText),
+            confidence: confText,
+            confidenceCode: rec.confidenceCode ?? confidenceToCode(confText),
+            detail: String(r.detail ?? ''),
+            ...(rec.detailMessage !== undefined ? { detailMessage: rec.detailMessage } : {}),
+          }
+        })
       const flaggedRiskCount = typeof healthOpp?.health?.flaggedCount === 'number'
         ? healthOpp.health.flaggedCount
-        : riskItems.filter((r) => r.state === '已发现').length
+        : riskItems.filter((r) => r.stateCode === 'flagged').length
       const unknownRiskCount = typeof healthOpp?.health?.unknownCount === 'number'
         ? healthOpp.health.unknownCount
-        : riskItems.filter((r) => r.state === '待核实').length
+        : riskItems.filter((r) => r.stateCode === 'unverified').length
       const healthLabel = typeof healthOpp?.health?.label === 'string' ? healthOpp.health.label : null
+      const healthCode: HealthCode | null = healthLabel !== null ? healthToCode(healthLabel) : null
 
       const decisionSeen = String(opp.record.fields.decisionMakerSeen ?? '').trim() || '未知'
       const budgetSeen = String(opp.record.fields.budgetSeen ?? '').trim() || '未知'
@@ -855,7 +856,11 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         ? {
           quoteId: String(primaryQuote.quoteId ?? ''),
           verdict: String(primaryQuote.verdict ?? '待核实'),
+          verdictCode: verdictToCode(typeof primaryQuote.verdict === 'string' ? primaryQuote.verdict : undefined),
           verdictReason: String(primaryQuote.verdictReason ?? ''),
+          ...((primaryQuote as { readonly verdictMessage?: StructuredMessage<string> }).verdictMessage !== undefined
+            ? { verdictMessage: (primaryQuote as { readonly verdictMessage?: StructuredMessage<string> }).verdictMessage }
+            : {}),
           trueMarginBps: typeof primaryQuote.trueMarginBps === 'number' ? primaryQuote.trueMarginBps : null,
           floorMarginBps: typeof primaryQuote.floorMarginBps === 'number'
             ? primaryQuote.floorMarginBps
@@ -876,9 +881,9 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
 
       const tone: DealBoardTone = isLost
         ? 'neutral'
-        : quoteSummary?.verdict === '不能接' || healthLabel === '危险'
+        : quoteSummary?.verdictCode === 'reject' || healthCode === 'danger'
           ? 'danger'
-          : quoteSummary?.verdict === '有条件接' || healthLabel === '观察' || flaggedRiskCount > 0 || missingCondition.includes('离职')
+          : quoteSummary?.verdictCode === 'conditional' || healthCode === 'watch' || flaggedRiskCount > 0 || missingCondition.includes('离职')
             ? 'warn'
             : stage === 'exploring'
               ? 'neutral'
@@ -926,13 +931,16 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
           expectedDate,
           signedDate: null,
           decisionMakerSeen: decisionSeen,
+          decisionMakerStatus: opp.decisionMakerStatus,
           budgetSeen,
+          budgetStatus: opp.budgetStatus,
           missingCondition,
           tone,
           archetypeId,
           hasV2Workflow: bpHasV2.get(archetypeId) === true,
           primaryWorkflowId: bpPrimaryWfId.get(archetypeId) ?? null,
           healthLabel,
+          healthCode,
           flaggedRiskCount,
           unknownRiskCount,
           risks: riskItems,
@@ -944,8 +952,8 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
           maxOverdueDays: 0,
           unscheduledCents: null,
           qualification: [
-            { id: 'dm', checked: decisionSeen === '是', valueText: decisionSeen },
-            { id: 'budget', checked: budgetSeen === '是', valueText: budgetSeen },
+            { id: 'dm', checked: opp.decisionMakerStatus === 'yes', valueText: decisionSeen, status: opp.decisionMakerStatus },
+            { id: 'budget', checked: opp.budgetStatus === 'yes', valueText: budgetSeen, status: opp.budgetStatus },
             { id: 'blocker', checked: false, valueText: missingCondition },
             { id: 'cap', checked: false, valueText: '' },
           ],
@@ -998,7 +1006,11 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
     const quoteSummary: DealBoardQuoteSummary = {
       quoteId: qid,
       verdict: String(quote.verdict ?? '待核实'),
+      verdictCode: verdictToCode(typeof quote.verdict === 'string' ? quote.verdict : undefined),
       verdictReason: String(quote.verdictReason ?? ''),
+      ...((quote as { readonly verdictMessage?: StructuredMessage<string> }).verdictMessage !== undefined
+        ? { verdictMessage: (quote as { readonly verdictMessage?: StructuredMessage<string> }).verdictMessage }
+        : {}),
       trueMarginBps: typeof quote.trueMarginBps === 'number' ? quote.trueMarginBps : null,
       floorMarginBps: typeof quote.floorMarginBps === 'number'
         ? quote.floorMarginBps
@@ -1034,13 +1046,16 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         expectedDate: typeof quote.quoteDate === 'string' ? quote.quoteDate : null,
         signedDate: null,
         decisionMakerSeen: '未知',
+        decisionMakerStatus: 'unknown',
         budgetSeen: '未知',
+        budgetStatus: 'unknown',
         missingCondition: '',
-        tone: quoteSummary.verdict === '不能接' ? 'danger' : quoteSummary.verdict === '有条件接' ? 'warn' : 'ok',
+        tone: quoteSummary.verdictCode === 'reject' ? 'danger' : quoteSummary.verdictCode === 'conditional' ? 'warn' : 'ok',
         archetypeId,
         hasV2Workflow: bpHasV2.get(archetypeId) === true,
         primaryWorkflowId: bpPrimaryWfId.get(archetypeId) ?? null,
         healthLabel: null,
+        healthCode: null,
         flaggedRiskCount: 0,
         unknownRiskCount: 0,
         risks: [],
@@ -1104,8 +1119,26 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
       }
     }
 
-    const entries = (paymentsByContract.get(contract.id) ?? [])
-      .slice()
+    const entries = (recByContractId.get(contract.id) ?? [])
+      .map((row) => {
+        const overdueDays = typeof row.overdueDays === 'number' && row.overdueDays > 0 ? row.overdueDays : 0
+        const ev = tableEvidence(receivablesTable, row.record, { columns: ['合同ID', '应回款日', '应回款金额', '已回款金额'] }) as DealBoardEvidenceItem
+        return {
+          milestone: {
+            contractId: row.contractId,
+            dueDate: row.dueDate,
+            dueCents: row.dueCents,
+            receivedCents: row.receivedCents,
+            outstandingCents: row.outstandingCents,
+            overdueDays,
+          },
+          dueBig: row.dueBig,
+          recBig: row.recBig,
+          outBig: row.outBig,
+          rowNumber: row.rowNumber,
+          ev,
+        }
+      })
       .sort((a, b) => a.milestone.dueDate.localeCompare(b.milestone.dueDate) || a.rowNumber - b.rowNumber)
     let dueSumBig = 0n
     let recSumBig = 0n
@@ -1203,13 +1236,16 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         expectedDate: entries.find((e) => e.milestone.outstandingCents > 0)?.milestone.dueDate ?? null,
         signedDate: contract.signedDate,
         decisionMakerSeen: '是',
+        decisionMakerStatus: 'yes',
         budgetSeen: '是',
+        budgetStatus: 'yes',
         missingCondition: '',
         tone,
         archetypeId,
         hasV2Workflow: bpHasV2.get(archetypeId) === true,
         primaryWorkflowId: bpPrimaryWfId.get(archetypeId) ?? null,
         healthLabel: null,
+        healthCode: null,
         flaggedRiskCount: overdueSumBig > 0n ? 1 : 0,
         unknownRiskCount: 0,
         risks: [],
@@ -1268,13 +1304,16 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
           expectedDate: parsed.closedDate,
           signedDate: null,
           decisionMakerSeen: '是',
+          decisionMakerStatus: 'yes',
           budgetSeen: '是',
+          budgetStatus: 'yes',
           missingCondition: '',
           tone: 'neutral',
           archetypeId,
           hasV2Workflow: bpHasV2.get(archetypeId) === true,
           primaryWorkflowId: bpPrimaryWfId.get(archetypeId) ?? null,
           healthLabel: null,
+          healthCode: null,
           flaggedRiskCount: 0,
           unknownRiskCount: 0,
           risks: [],
@@ -1344,11 +1383,13 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
   const allDeals = [...negotiating, ...active, ...exploring, ...past]
 
   // Report orphan receivable rows whose contractId does not match any parsed contract
-  for (const [cid, rows] of paymentsByContract.entries()) {
-    if (cid === '' || !contractIdsSeen.has(cid)) {
-      const label = cid || '(空合同ID)'
-      unknowns.push(unknown(`回款排期 ${label}`, `回款计划中合同 ${label} 的 ${rows.length} 行未匹配到任何已签合同，未计入在手应收合计`, '核对回款计划与合同表'))
-    }
+  const unmatchedCountByCid = new Map<string, number>()
+  for (const unmatched of unmatchedReceivableRows) {
+    unmatchedCountByCid.set(unmatched.contractId, (unmatchedCountByCid.get(unmatched.contractId) ?? 0) + 1)
+  }
+  for (const [cid, count] of unmatchedCountByCid.entries()) {
+    const label = cid || '(空合同ID)'
+    unknowns.push(unknown(`回款排期 ${label}`, `回款计划中合同 ${label} 的 ${count} 行未匹配到任何已签合同，未计入在手应收合计`, '核对回款计划与合同表'))
   }
 
   // Build ordered cross-quarter cash timeline using disambiguated contract deal IDs
@@ -1383,12 +1424,12 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
     }
   }
   for (const d of negotiating) {
-    if (d.quoteSummary?.verdict === '不能接') {
+    if (d.quoteSummary?.verdictCode === 'reject') {
       urgentFocus.push(toUrgentFocus(d, 'quote-breach', d.quoteAmountCents ?? d.amountCents, null))
     }
   }
   for (const d of negotiating) {
-    if (d.quoteSummary?.verdict !== '不能接' && d.healthLabel === '危险') {
+    if (d.quoteSummary?.verdictCode !== 'reject' && d.healthCode === 'danger') {
       urgentFocus.push(toUrgentFocus(d, 'risk-danger', d.amountCents, null))
     }
   }

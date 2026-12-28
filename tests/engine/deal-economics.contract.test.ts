@@ -20,7 +20,7 @@ import { evaluateQuoteSandbox, formatPersonDays } from '../../packages/dsh-deals
 import { computeQuote } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
 import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
 import { buildDealMustNegotiateText } from '../../packages/dsh-deals-butler/src/tools/render.ts'
-import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { capitalCostBig } from '../../packages/dsh-deals-butler/src/engine/deal-finance-core.ts'
 
 const BJ_1201_QUOTE_INPUT = {

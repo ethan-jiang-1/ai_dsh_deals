@@ -2,8 +2,8 @@
   "schema": 1,
   "status": "unverified",
   "verifiedAt": "2026-12-28",
-  "expires": "2027-01-10",
   "owner": "@deals-owner",
-  "triggerDigest": "cfcdadf756ffb4049aa5e3687387fc24430f3d2c3e50dabde217c031b77b52db",
-  "unverifiedReason": "已按当前触发面完成两家实模隔离实跑（deepseek-official/deepseek-chat 35/36 与 micu/gpt-6.3-astra 30/36［S1-S8/U1-U2 全通，N1/N2 超 6 次调用］），暴露并修复 deals_audit_workflow live 非 lossless JSON 与 DSH ui-cua 暴露 cua_run_code 两项真缺陷；单模 12/12 pass^3 与 Tier 2 跨厂商盲评仍保持 unverified"
+  "triggerDigest": "4109fa80ad9c995e501786fa98f2687e88fd30674daf84add6642739e57652b0",
+  "unverifiedReason": "已按上一触发面完成两家实模隔离实跑（deepseek-official/deepseek-chat 35/36 与 micu/gpt-6.3-astra 30/36［S1-S8/U1-U2 全通，N1/N2 超 6 次调用］），暴露并修复 deals_audit_workflow live 非 lossless JSON 与 DSH ui-cua 暴露 cua_run_code 两项真缺陷；Wave 5 已落地 Runtime AI Eval v2（18 场景 / 5 能力切片 / 四态证据与失败回流 / 多轮 Seam / 真跨厂商 compare-cli --live），无实时模型凭据时单模 18/18 pass^3 与 Tier 2 跨厂商盲评如实保持 unverified，可由 rerunCommand 一键复跑",
+  "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

@@ -25,20 +25,9 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 
 const rLock = (max: number, expires = '2099-01-01', owner = '@deals-owner', reason = 'legacy baseline') => ({ max, reason, expires, owner })
 
-test('verifyCodeInvariants passes on clean files within ratchet ceilings', () => {
+test('verifyCodeInvariants passes on clean files with no ratchet file and rejects reintroduced explicit-any ratchet entries', () => {
   withTempRepo(
     {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
-        schema: 2,
-        rules: {
-          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/legacy.ts': rLock(1) },
-          'no-raw-fs-without-containment': {},
-          'no-nullable-money-coercion': {},
-          'no-plain-object-untrusted-dict': {},
-          'no-raw-arg-in-error': {},
-        },
-      }),
-      'packages/dsh-deals-butler/src/engine/legacy.ts': 'export const ok = (x: any) => String(x)\n',
       'packages/dsh-deals-butler/src/engine/clean.ts': [
         "import { confineToDirectorySync } from './safe-path.ts'",
         "import { readFileSync } from 'node:fs'",
@@ -48,32 +37,12 @@ test('verifyCodeInvariants passes on clean files within ratchet ceilings', () =>
       ].join('\n'),
     },
     (root) => {
-      const report = verifyCodeInvariants(root, { today: '2026-12-23' })
+      const report = verifyCodeInvariants(root, { today: '2026-12-28' })
       assert.deepEqual(report.problems, [])
-      assert.equal(report.counts['no-new-explicit-any'], 1)
+      assert.equal(report.counts['no-new-explicit-any'], 0)
     },
   )
-})
 
-test('a stale ratchet ceiling below actual usage fails and points at --print-ratchet', () => {
-  withTempRepo(
-    {
-      'checks/rules/code-invariants-ratchet.json': JSON.stringify({
-        schema: 2,
-        rules: {
-          'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/clean.ts': rLock(1) },
-        },
-      }),
-      'packages/dsh-deals-butler/src/engine/clean.ts': 'export const clean = (x: unknown) => x\n',
-    },
-    (root) => {
-      const report = verifyCodeInvariants(root, { today: '2026-12-25' })
-      assert.ok(report.problems.some((p) => p.includes('棘轮 stale') && p.includes('--print-ratchet')))
-    },
-  )
-})
-
-test('no-new-explicit-any rejects +1 any above ratchet and any in a new file with AI-friendly fix guidance', () => {
   withTempRepo(
     {
       'checks/rules/code-invariants-ratchet.json': JSON.stringify({
@@ -82,13 +51,29 @@ test('no-new-explicit-any rejects +1 any above ratchet and any in a new file wit
           'no-new-explicit-any': { 'packages/dsh-deals-butler/src/engine/legacy.ts': rLock(1) },
         },
       }),
+      'packages/dsh-deals-butler/src/engine/legacy.ts': 'export const ok = (x: unknown) => String(x)\n',
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root, { today: '2026-12-28' })
+      assert.ok(
+        report.problems.some((p) => p.includes('零容忍') && p.includes('no-new-explicit-any') && p.includes('棘轮')),
+        `expected zero-tolerance ratchet rejection: ${JSON.stringify(report.problems)}`,
+      )
+    },
+  )
+})
+
+test('no-new-explicit-any is zero-tolerance and rejects explicit any in any scanned file with AI-friendly fix guidance', () => {
+  withTempRepo(
+    {
       'packages/dsh-deals-butler/src/engine/legacy.ts': 'export const a = (x: any, y: any) => [x, y]\n',
       'packages/dsh-deals-butler/src/engine/new-file.ts': 'export const b = (z: unknown) => z as any\n',
     },
     (root) => {
-      const report = verifyCodeInvariants(root, { today: '2026-12-23' })
+      const report = verifyCodeInvariants(root, { today: '2026-12-28' })
       assert.ok(report.problems.some((p) => p.includes('no-new-explicit-any') && p.includes('legacy.ts') && p.includes('unknown')))
       assert.ok(report.problems.some((p) => p.includes('no-new-explicit-any') && p.includes('new-file.ts') && p.includes('schema-boundary')))
+      assert.equal(report.counts['no-new-explicit-any'], 3)
     },
   )
 })
@@ -328,7 +313,7 @@ test('expanded no-nullable-money-coercion catches repo formatters and alternate 
 
 const lock = (max: number, expires = '2099-01-01') => ({ max, reason: 'legacy baseline', expires, owner: '@deals-owner' })
 
-test('Wave 3: schema 2 three-lock ratchet, per-function fs containment, 5 new zero-tolerance rules, and hardened nullable money coercion', () => {
+test('zero-tolerance explicit-any ratchet rejection, per-function fs containment, 5 new zero-tolerance rules, and hardened nullable money coercion', () => {
   withTempRepo(
     {
       'checks/rules/code-invariants-ratchet.json': JSON.stringify({
@@ -376,8 +361,8 @@ test('Wave 3: schema 2 three-lock ratchet, per-function fs containment, 5 new ze
     },
     (root) => {
       const report = verifyCodeInvariants(root, { today: '2026-12-26' })
-      assert.ok(report.problems.some((p) => p.includes('expired.ts') && p.includes('过期')), `expired ratchet: ${JSON.stringify(report.problems)}`)
-      assert.ok(report.problems.some((p) => p.includes('zero-stale.ts') && p.includes('0')), `zero stale ratchet: ${JSON.stringify(report.problems)}`)
+      assert.ok(report.problems.some((p) => p.includes('零容忍') && p.includes('no-new-explicit-any') && p.includes('棘轮')), `zero-tolerance ratchet rejection: ${JSON.stringify(report.problems)}`)
+      assert.ok(report.problems.some((p) => p.includes('expired.ts') && p.includes('no-new-explicit-any')), `expired explicit any rejected: ${JSON.stringify(report.problems)}`)
       assert.ok(report.problems.some((p) => p.includes('no-double-cast-unknown') && p.includes('companion-template')), `double cast in companion: ${JSON.stringify(report.problems)}`)
       assert.equal(report.byFile['no-raw-fs-without-containment']['packages/dsh-deals-butler/src/engine/rogue-fn.ts'], 1, `per-function fs: ${JSON.stringify(report.byFile['no-raw-fs-without-containment'])}`)
       assert.equal(report.byFile['no-float-money-math']['packages/dsh-deals-butler/src/engine/float-money.ts'], 2, `float money math: ${JSON.stringify(report.byFile['no-float-money-math'])}`)

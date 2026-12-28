@@ -6,6 +6,6 @@
 - `tools/` 保持单向依赖，禁止从 `probes/` 导入代码（浏览器查找复用 [chrome.ts](harness/chrome.ts)）。
 - 源码只用 TypeScript；插件/探针的 `lib/` 是 `pnpm build` 生成的 gitignored 构建产物，不要手改或提交。
 - `start` 是前台长驻，自动化放后台或另一个终端；未设 `DEALS_DATA_DIR` 时默认指向仓库演示目录。
-- 改 harness 参数/默认值同步 `docs/operations/OPERATIONS.md`、根 `README.md`、`tools/README.md`、`tests/tools/harness.test.ts` 与 `probes/browser/page-smoke.ts`；保留 shipped profile/既有 profile 的拒绝测试。重复 `setup` 要刷新已安装插件（remove + add），`start` 默认不自动打开浏览器并叠加 `tools/harness/harness.patch.yml`。
+- 改 harness 参数/默认值同步 `docs/operations/OPERATIONS.md`、根 `README.md`、`tools/README.md`、`tests/tools/harness.tooling.test.ts` 与 `probes/browser/page-smoke.ts`；保留 shipped profile/既有 profile 的拒绝测试。重复 `setup` 要刷新已安装插件（remove + add），`start` 默认不自动打开浏览器并叠加 `tools/harness/harness.patch.yml`。
 - `tools/deals/workflow-cli.ts`（`pnpm wf:check` / `explain` / `dry-run` / `scaffold`）是零模型 v2 多角色工作流 CLI；对外稳定入口一律走 `package.json` 的 `pnpm` script。
 - 不引入外部依赖、不发网络请求；默认不读取真实凭据，只有显式 `--inherit-default-model` 才按最小 allowlist 读取当前默认 provider 的凭据引用；测试用临时 home 和 fake dsh。

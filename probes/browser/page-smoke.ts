@@ -22,14 +22,14 @@
  *   pnpm probe:page --url '<url>' --screenshot-dir /tmp/shots   # + PNG evidence for the live page
  *   pnpm probe:page -- --keep
  */
-import { spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
+import { createCdpPage, runHarnessSetup, startIsolatedHarness, type CdpMessage, type IsolatedHarnessHandle } from '../shared/cdp-driver.ts'
 import { diagnoseAccessFailure, isClientAbortedRequest, parsePageProbeOptions, redactToken } from '../shared/page-diagnostics.ts'
 import { PageRuntimeGuard } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
-import { assertEvidenceSurvivedCleanup, captureScratchDirs, findChromePath, REPO_ROOT as repoRoot, runChecked, stopProcessTree, tailRedacted, type CapturedScratchDir } from '../shared/runtime-fixture.ts'
+import { assertEvidenceSurvivedCleanup, captureScratchDirs, findChromePath, REPO_ROOT as repoRoot, tailRedacted, type CapturedScratchDir } from '../shared/runtime-fixture.ts'
 import { waitFor, waitForDom, waitForFrames } from '../shared/wait-for.ts'
 
 const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
@@ -52,35 +52,25 @@ if (!explicitDataDir && liveUrl === undefined) {
 }
 const env = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: dataDir, DEALS_DEMO: '1' }
 
-let server: any
-let chrome
-let failure = null
-let serverText = ''
+let harness: IsolatedHarnessHandle | null = null
+let failure: unknown = null
 const savedScreenshots: string[] = []
 let capturedScratches: CapturedScratchDir[] = captureScratchDirs([root])
 
-function redact(text: any) {
+function redact(text: unknown): string {
   return redactToken(String(text))
 }
 
-function tail(text: any, lines = 30) {
+function tail(text: unknown, lines = 30): string {
   return tailRedacted(String(text), lines)
 }
 
-function chromePath() {
+function chromePath(): string | null {
   return findChromePath()
 }
 
-function run(label: any, command: any, args: any, commandEnv = env) {
-  return runChecked(label, command, args, commandEnv)
-}
-
-function serverRunning() {
-  return server !== undefined && server.exitCode === null && server.signalCode === null
-}
-
-async function stopServer() {
-  await stopProcessTree(server)
+async function stopServer(): Promise<void> {
+  await harness?.stop()
 }
 
 async function main() {
@@ -88,38 +78,14 @@ async function main() {
   const chromeBinary = chromePath()
   if (chromeBinary === null) throw new Error('找不到 Chrome；设置 CHROME_PATH 后重试')
 
-  let url
+  let url: string
   if (liveUrl === undefined) {
     if (!existsSync(harnessTool)) throw new Error(`缺少 ${harnessTool}`)
-    run('创建临时 harness', process.execPath, [harnessTool, 'setup', '--home', home, '--profile', profile])
-
-    server = spawn(process.execPath, [harnessTool, 'start', '--home', home, '--profile', profile], {
-      cwd: repoRoot,
-      env,
-      detached: process.platform !== 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    server.stdout.setEncoding('utf8')
-    server.stderr.setEncoding('utf8')
-    server.stdout.on('data', (chunk: any) => { serverText += chunk })
-    server.stderr.on('data', (chunk: any) => { serverText += chunk })
-
-    const matched = await waitFor<string>(
-      () => {
-        const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/.exec(serverText)
-        if (match !== null) return match[1]
-        if (!serverRunning()) throw new Error(`harness 在启动完成前退出：\n${tail(serverText)}`)
-        return false
-      },
-      { timeoutMs, intervalMs: 250, label: 'dsh web URL' },
-    ).catch((err) => {
-      const msg = err instanceof Error ? err.message : String(err)
-      if (msg.startsWith('waitFor:')) throw new Error(`等待 dsh web 启动超时（${timeoutMs}ms）：\n${tail(serverText)}`)
-      throw err
-    })
-    url = matched
+    runHarnessSetup({ home, profile, env })
+    harness = await startIsolatedHarness({ home, profile, env, timeoutMs })
+    url = harness.url
   } else {
-    let parsed
+    let parsed: URL
     try {
       parsed = new URL(liveUrl)
     } catch {
@@ -129,125 +95,70 @@ async function main() {
     url = liveUrl
   }
 
-  const chromeDir = mkdtempSync(join(tmpdir(), 'deals-page-chrome-'))
-  capturedScratches = captureScratchDirs([root, chromeDir])
-  chrome = spawn((chromeBinary as any), [
-    '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0',
-    `--user-data-dir=${chromeDir}`, 'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] })
-  let chromeErr = ('' as any)
-  ;(chrome as any).stderr.setEncoding('utf8')
-  ;(chrome as any).stderr.on('data', (chunk: any) => { chromeErr += chunk })
-  const browserWs = await waitFor<string>(
-    () => {
-      const match = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
-      return match ? match[1] : false
-    },
-    { timeoutMs: 10_000, intervalMs: 100, label: 'Chrome DevTools WS' },
-  ).catch(() => undefined)
-  if (browserWs === undefined) throw new Error(`Chrome 没有暴露 DevTools：\n${tail(chromeErr)}`)
-
-  const port = new URL(browserWs).port
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-  const page = targets.find((target: any) => target.type === 'page')
-  if (page === undefined) throw new Error('Chrome 没有 page target')
-
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
-  let id = 0
-  const pending = new Map<number, (message: any) => void>()
   const runtimeGuard = new PageRuntimeGuard({
     consoleErrorFilter: (text) => /deals-butler|dsh-deals-butler|ERR_MODULE_NOT_FOUND|slot|Cannot read properties/i.test(text),
-    httpErrorFilter: (url) => url.includes('/deals-butler/'),
+    httpErrorFilter: (reqUrl) => reqUrl.includes('/deals-butler/'),
   })
-  const apiResponses: any[] = []
-  const networkFailures: any[] = []
-  const requestUrls = new Map()
-  ws.onmessage = (event) => {
-    const message = JSON.parse(event.data)
-    if (message.id && pending.has(message.id)) {
-      (pending.get(message.id) as any)(message)
-      pending.delete(message.id)
-      return
-    }
-    runtimeGuard.observe(message)
-    if (message.method === 'Network.requestWillBeSent') {
-      const url = message.params?.request?.url
-      if (typeof url === 'string' && url.includes('/deals-butler/')) requestUrls.set(message.params.requestId, url)
-    }
-    if (message.method === 'Network.responseReceived') {
-      const url = message.params?.response?.url
-      if (typeof url === 'string' && url.includes('/deals-butler/')) {
-        apiResponses.push({ url, status: message.params.response.status })
-      }
-    }
-    if (message.method === 'Network.loadingFailed') {
-      const url = requestUrls.get(message.params?.requestId)
-      if (typeof url === 'string' && url.includes('/deals-butler/')) {
-        if (!isClientAbortedRequest(message.params?.errorText, message.params?.canceled)) {
-          networkFailures.push({ url, error: message.params?.errorText ?? 'unknown' })
+  const apiResponses: Array<{ url: string; status: number }> = []
+  const networkFailures: Array<{ url: string; error: string }> = []
+  const requestUrls = new Map<string, string>()
+  const pageHandle = await createCdpPage({
+    chromeBinary,
+    chromeDirPrefix: 'deals-page-chrome-',
+    runtimeGuard,
+    enableDomains: false,
+    screenshotDir,
+    forbiddenScratchDirs: [root],
+    onEvent: (message: CdpMessage) => {
+      const params = message.params
+      if (message.method === 'Network.requestWillBeSent') {
+        const req = params?.request as { url?: unknown } | undefined
+        const reqUrl = req?.url
+        if (typeof reqUrl === 'string' && reqUrl.includes('/deals-butler/') && typeof params?.requestId === 'string') {
+          requestUrls.set(params.requestId, reqUrl)
         }
       }
-    }
-  }
-  function send(method: string, params: Record<string, unknown> = {}): Promise<any> {
-    return new Promise<any>((resolve) => {
-      const messageId = ++id
-      pending.set(messageId, resolve)
-      ws.send(JSON.stringify({ id: messageId, method, params }))
-    })
-  }
-  async function evaluate(expression: any) {
-    const response = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-    if (response.result?.exceptionDetails) throw new Error(JSON.stringify(response.result.exceptionDetails))
-    return response.result?.result?.value
-  }
+      if (message.method === 'Network.responseReceived') {
+        const resp = params?.response as { url?: unknown; status?: unknown } | undefined
+        if (typeof resp?.url === 'string' && resp.url.includes('/deals-butler/') && typeof resp.status === 'number') {
+          apiResponses.push({ url: resp.url, status: resp.status })
+        }
+      }
+      if (message.method === 'Network.loadingFailed') {
+        const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
+        const reqUrl = requestUrls.get(reqId)
+        if (typeof reqUrl === 'string' && reqUrl.includes('/deals-butler/')) {
+          if (!isClientAbortedRequest(params?.errorText, params?.canceled)) {
+            networkFailures.push({ url: reqUrl, error: typeof params?.errorText === 'string' ? params.errorText : 'unknown' })
+          }
+        }
+      }
+    },
+  })
+  capturedScratches = captureScratchDirs([root, pageHandle.chromeDir])
+  const send = pageHandle.send
+  const evaluate = pageHandle.evaluate
 
-  async function waitForText(needles: any, attempts = 20) {
+  try {
+  async function waitForText(needles: readonly string[], attempts = 20): Promise<string> {
     let text = ''
     await waitFor(
       async () => {
-        text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
-        return needles.some((needle: any) => text.includes(needle))
+        text = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+        return needles.some((needle) => text.includes(needle))
       },
       { timeoutMs: attempts * 250, intervalMs: 250, label: `text ${JSON.stringify(needles)}` },
     ).catch(() => {})
     return text
   }
 
-  async function screenshot(name: any) {
-    if (screenshotDir === null) return
-    const lexDir = resolve(screenshotDir)
-    let ancestor = lexDir
-    while (!existsSync(ancestor)) {
-      const parent = dirname(ancestor)
-      if (parent === ancestor) break
-      ancestor = parent
-    }
-    let realDir = lexDir
-    try {
-      const realAnc = realpathSync(ancestor)
-      realDir = ancestor === lexDir ? realAnc : resolve(realAnc, lexDir.slice(ancestor.length + 1))
-    } catch { /* fallback to lex */ }
-    for (const sc of capturedScratches) {
-      if (
-        lexDir === sc.lex || lexDir.startsWith(`${sc.lex}${sep}`)
-        || realDir === sc.real || realDir.startsWith(`${sc.real}${sep}`)
-      ) {
-        throw new Error(`screenshotDir 不能位于临时清理目录内：${screenshotDir}`)
-      }
-    }
-    const captured = await send('Page.captureScreenshot', { format: 'png' })
-    const data = captured.result?.data
-    if (typeof data !== 'string' || data === '') throw new Error(`截图失败：${name}`)
-    mkdirSync(screenshotDir, { recursive: true })
-    const outPath = join(screenshotDir, name)
-    writeFileSync(outPath, Buffer.from(data, 'base64'))
-    savedScreenshots.push(outPath)
+  async function screenshot(name: string): Promise<void> {
+    const outPath = await pageHandle.screenshot(name)
+    if (outPath !== undefined) savedScreenshots.push(outPath)
   }
 
-  async function clickButton(labels: any) {
-    return evaluate(`(() => {
+  async function clickButton(labels: readonly string[]): Promise<boolean> {
+    return evaluate<boolean>(`(() => {
       const labels = ${JSON.stringify(labels)};
       const button = [...document.querySelectorAll('button, a, [role="button"]')]
         .find((element) => labels.includes((element.textContent || '').trim()));
@@ -258,7 +169,7 @@ async function main() {
   }
 
   async function closeDrawer() {
-    return evaluate(`(() => {
+    return evaluate<boolean>(`(() => {
       const topCandidates = [...document.querySelectorAll('.dbt-drawer button[aria-label], .dbt-workbench-dock button[aria-label]')]
         .filter((element) => ['Close', '关闭'].includes((element.getAttribute('aria-label') || '').trim()));
       const allCandidates = [...document.querySelectorAll('button')]
@@ -271,7 +182,7 @@ async function main() {
   }
 
   async function assertNoOnboarding() {
-    const text = await evaluate('document.body?.innerText ?? ""')
+    const text = await evaluate<string>('document.body?.innerText ?? ""')
     const blocked = text.includes('Sign in to your DeepSeek account or add an API Key')
       || text.includes('登录 DeepSeek 账号，或添加 API Key')
       || text.includes('Get started') && text.includes('Add API Key')
@@ -300,7 +211,7 @@ async function main() {
       throw new Error(`打开跨站入口测试页失败：${navigation.result.errorText}`)
     }
     const clicked = await waitFor(
-      () => evaluate(`(() => {
+      () => evaluate<boolean>(`(() => {
         const link = document.getElementById('link');
         if (!link) return false;
         link.click();
@@ -312,7 +223,7 @@ async function main() {
     let text = ''
     const landed = await waitFor(
       async () => {
-        text = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+        text = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
         const failure = diagnoseAccessFailure(text)
         if (failure !== undefined) throw new Error(`从另一个本地页面点击启动 URL 没有进入生意管家：${failure}`)
         return (
@@ -347,7 +258,7 @@ async function main() {
   let accessFailure
   await waitFor(
     async () => {
-      body = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+      body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
       accessFailure = diagnoseAccessFailure(body)
       if (accessFailure !== undefined) return true
       return body.includes('Continue') || body.includes('Business butler') || body.includes('生意管家')
@@ -366,7 +277,7 @@ async function main() {
   let panelText = ''
   await waitFor(
     async () => {
-      panelText = await evaluate('document.body?.innerText ?? ""').catch(() => '')
+      panelText = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
       return panelText.includes('在谈待拍板')
         || panelText.includes('Negotiating')
         || panelText.includes('已排期应收')
@@ -382,7 +293,18 @@ async function main() {
   ) {
     throw new Error(`启动后首屏不是 V8.2 生意管家眼前生意盘（没有点击侧栏）：\n${tail(panelText, 15)}`)
   }
-  const snapshotProbe = await evaluate(`(async () => {
+  interface SnapshotProbeResult {
+    readonly error?: string
+    readonly ok?: boolean
+    readonly demo?: boolean
+    readonly dataDir?: string | null
+    readonly quarter?: string | null
+    readonly dealCount?: number
+    readonly unscheduledCents?: number | null
+    readonly timelineDates?: string[]
+    readonly archetypeIds?: string[]
+  }
+  const snapshotProbe = await evaluate<SnapshotProbeResult>(`(async () => {
     const response = await fetch('/deals-butler/snapshot');
     const payload = await response.json().catch(() => null);
     return {
@@ -400,7 +322,7 @@ async function main() {
         ? payload.archetypes.blueprints.map((b) => b?.id).filter((id) => typeof id === 'string')
         : [],
     };
-  })()`).catch((error) => ({ error: String(error) }))
+  })()`).catch((error): SnapshotProbeResult => ({ error: String(error) }))
   if (snapshotProbe === undefined || snapshotProbe.error !== undefined || snapshotProbe.ok !== true) {
     throw new Error(`页面没有读到可用的 /deals-butler/snapshot：${JSON.stringify(snapshotProbe ?? null)}`)
   }
@@ -444,7 +366,7 @@ async function main() {
     if (!panelText.includes('Demo data') && !panelText.includes('演示数据')) throw new Error('首页没有显示演示数据标记')
     if (!panelText.includes('This is example data') && !panelText.includes('示例数据')) throw new Error('首页没有解释演示数据来自哪里')
   }
-  const overflowHome1440 = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
+  const overflowHome1440 = await evaluate<boolean>(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
   if (overflowHome1440) throw new Error('V8.2 L0 首屏 1440px 出现横向溢出')
   await dismissWelcome()
   await assertNoOnboarding()
@@ -466,7 +388,7 @@ async function main() {
 
   if (liveUrl === undefined) {
     // V8.2: expand cross-quarter cash timeline and verify 2027-01-15 / ¥175万
-    const expandedTimeline = await evaluate(`(() => {
+    const expandedTimeline = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="v8-cash-timeline-toggle"]');
       if (!btn) return false;
       btn.click();
@@ -479,7 +401,7 @@ async function main() {
     }
 
     // V8.2: toggle Kanban view (4 lifecycle columns, 0 overflow), then return to List view
-    const toggledKanban = await evaluate(`(() => {
+    const toggledKanban = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="v8-view-kanban"]');
       if (!btn) return false;
       btn.click();
@@ -487,7 +409,7 @@ async function main() {
     })()`)
     if (!toggledKanban) throw new Error('没有找到看板切换按钮 v8-view-kanban')
     await waitForDom(evaluate, `document.querySelectorAll('.dbt-v8-kanban-col').length === 4`, { timeoutMs: 3000, intervalMs: 50, label: '4 kanban columns' }).catch(() => {})
-    const kanbanInfo = await evaluate(`({
+    const kanbanInfo = await evaluate<{ cols: number; overflow: boolean }>(`({
       cols: document.querySelectorAll('.dbt-v8-kanban-col').length,
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     })`)
@@ -498,7 +420,7 @@ async function main() {
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-card-OPP-1101"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'list view OPP-1101' }).catch(() => {})
 
     // V8.2: open OPP-1101 deal drawer -> evidence drawer -> original preview
-    const openedDeal = await evaluate(`(() => {
+    const openedDeal = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="v8-deal-card-OPP-1101"]');
       if (!btn) return false;
       btn.click();
@@ -506,9 +428,9 @@ async function main() {
     })()`)
     if (!openedDeal) throw new Error('没有找到 OPP-1101 商机卡片')
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-deal-drawer' }).catch(() => {})
-    const drawerReady = await evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)
+    const drawerReady = await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)
     if (!drawerReady) throw new Error('点击 OPP-1101 后未打开 v8-deal-drawer')
-    const openedEvidence = await evaluate(`(() => {
+    const openedEvidence = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="v8-open-evidence-btn"]');
       if (!btn) return false;
       btn.click();
@@ -517,7 +439,7 @@ async function main() {
     if (!openedEvidence) throw new Error('OPP-1101 抽屉缺少 v8-open-evidence-btn')
     // V9 single-layer DealBriefDrawer inline Level-2 original view (zero stacked double drawer)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]') && !document.querySelector('.dbt-workbench-dock'))`, { timeoutMs: 4500, intervalMs: 100, label: 'v8-drawer-original-view' }).catch(() => {})
-    const inlineOrigAudit = await evaluate(`(() => {
+    const inlineOrigAudit = await evaluate<{ ok: boolean; stacked: boolean; tabs: number }>(`(() => {
       const orig = document.querySelector('[data-testid="v8-drawer-original-view"]');
       const drawer = document.querySelector('[data-testid="v8-deal-drawer"]');
       const stacked = document.querySelector('.dbt-workbench-dock');
@@ -537,7 +459,7 @@ async function main() {
     await screenshot('01-risk-evidence.png')
 
     // Select the 2026-12-12-江北机场-标前沟通.md evidence tab (or confirm already active) and verify real original excerpt
-    const clickedDocTab = await evaluate(`(() => {
+    const clickedDocTab = await evaluate<boolean>(`(() => {
       const orig = document.querySelector('[data-testid="v8-drawer-original-view"]');
       if (!orig) return false;
       if ((orig.textContent || '').includes('2026-12-12-江北机场-标前沟通.md')) return true;
@@ -554,7 +476,7 @@ async function main() {
     }
     await waitForFrames(evaluate, 3)
     await screenshot('03-evidence-original.png')
-    const returnedToBrief = await evaluate(`(() => {
+    const returnedToBrief = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="v8-drawer-back-brief"]');
       if (!btn) return false;
       btn.click();
@@ -562,7 +484,7 @@ async function main() {
     })()`)
     if (!returnedToBrief) throw new Error('单层抽屉原文视图缺少 v8-drawer-back-brief 返回按钮')
     await waitForDom(evaluate, `!document.querySelector('[data-testid="v8-drawer-original-view"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'original view closed' }).catch(() => {})
-    if (await evaluate(`Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]'))`)) {
+    if (await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]'))`)) {
       throw new Error('点击 v8-drawer-back-brief 后未返回单子详情')
     }
 
@@ -615,7 +537,7 @@ async function main() {
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'reopened deal drawer' }).catch(() => {})
 
     // Verify L2 sandbox + V7.2 workflow trigger + Studio deep link inside OPP-1101 drawer
-    const openedSandbox = await evaluate(`(() => {
+    const openedSandbox = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="v8-toggle-sandbox-btn"]');
       if (!btn) return false;
       btn.click();
@@ -623,7 +545,7 @@ async function main() {
     })()`)
     if (!openedSandbox) throw new Error('OPP-1101 抽屉缺少 v8-toggle-sandbox-btn')
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="quote-sandbox"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quote-sandbox' }).catch(() => {})
-    const l2Controls = await evaluate(`({
+    const l2Controls = await evaluate<{ sandbox: boolean; workflowBtn: boolean; studioBtn: boolean }>(`({
       sandbox: Boolean(document.querySelector('[data-testid="quote-sandbox"]')),
       workflowBtn: Boolean(document.querySelector('[data-testid="v8-run-v7-workflow-btn"]')),
       studioBtn: Boolean(document.querySelector('[data-testid="v8-open-archetype-studio-btn"]')),
@@ -631,7 +553,7 @@ async function main() {
     if (!l2Controls.sandbox || !l2Controls.workflowBtn || !l2Controls.studioBtn) {
       throw new Error(`OPP-1101 抽屉 L2/V7.2 控件缺失：${JSON.stringify(l2Controls)}`)
     }
-    const closedDeal1 = await evaluate(`(() => {
+    const closedDeal1 = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="v8-deal-drawer-close"]');
       if (!btn) return false;
       btn.click();
@@ -639,12 +561,12 @@ async function main() {
     })()`)
     if (!closedDeal1) throw new Error('OPP-1101 抽屉缺少 v8-deal-drawer-close 关闭按钮')
     await waitForDom(evaluate, `!document.querySelector('[data-testid="v8-deal-drawer"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-deal-drawer unmounted' }).catch(() => {})
-    if (await evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)) {
+    if (await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)) {
       throw new Error('点击 v8-deal-drawer-close 后 OPP-1101 抽屉未卸载')
     }
 
     // V7.2 Dual-Mode Isolation + Live Studio Save/Reset + Responsive Overflow checks
-    const frontDeskCheck = await evaluate(`(() => ({
+    const frontDeskCheck = await evaluate<{ hasHub: boolean; sliderCount: number; overflow1440: boolean }>(`(() => ({
       hasHub: Boolean(document.querySelector('[data-testid="deals-config-hub"]')),
       sliderCount: document.querySelectorAll('input[type="range"]').length,
       overflow1440: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
@@ -653,7 +575,7 @@ async function main() {
     if (frontDeskCheck.sliderCount > 0) throw new Error('前台首屏不应泄露任何配置滑块')
     if (frontDeskCheck.overflow1440) throw new Error('前台首屏 1440px 出现横向溢出')
 
-    const openedDock = await evaluate(`(() => {
+    const openedDock = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="deals-ledger-dock"] button');
       if (!btn) return false;
       btn.click();
@@ -661,12 +583,12 @@ async function main() {
     })()`)
     if (!openedDock) throw new Error('没有找到左下角规程工作室入口')
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-mode-topbar"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'studio-mode-topbar' }).catch(() => {})
-    const studioEntered = await evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]') && document.querySelector('[data-testid="studio-mode-topbar"]'))`)
+    const studioEntered = await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]') && document.querySelector('[data-testid="studio-mode-topbar"]'))`)
     if (!studioEntered) throw new Error('进入后台工作室后未显示隔离深色顶栏')
 
     await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'archetype-hub-view' }).catch(() => {})
-    const pickedMfg = await evaluate(`(() => {
+    const pickedMfg = await evaluate<boolean>(`(() => {
       const card = document.querySelector('[data-testid="archetype-card-milestone-mfg"]');
       if (!card) return false;
       card.click();
@@ -674,7 +596,7 @@ async function main() {
     })()`)
     if (!pickedMfg) throw new Error('后台工作室缺少 05-milestone-mfg 卡片')
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-step-card-moq-tooling-audit"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'moq-tooling-audit step card' }).catch(() => {})
-    const clickedStep = await evaluate(`(() => {
+    const clickedStep = await evaluate<boolean>(`(() => {
       const step = document.querySelector('[data-testid="studio-step-card-moq-tooling-audit"]');
       if (!step) return false;
       step.click();
@@ -682,12 +604,12 @@ async function main() {
     })()`)
     if (!clickedStep) throw new Error('后台工作室 05 缺少可点击岗位卡片 moq-tooling-audit')
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-step-inspector"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'studio-step-inspector' }).catch(() => {})
-    const inspectorOpen = await evaluate(`Boolean(document.querySelector('[data-testid="studio-step-inspector"]'))`)
+    const inspectorOpen = await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="studio-step-inspector"]'))`)
     if (!inspectorOpen) throw new Error('点击岗位卡后未展开关卡详情检视器')
 
     await evaluate(`document.querySelector('[data-testid="studio-subtab-customize"]')?.click()`)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-save-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'studio-save-btn' }).catch(() => {})
-    const adjusted = await evaluate(`(() => {
+    const adjusted = await evaluate<boolean>(`(() => {
       const input = document.querySelector('[data-testid="arch-input-milestone-mfg-floorMarginBps"]');
       if (!input) return false;
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -705,7 +627,7 @@ async function main() {
     if (!savedOk) throw new Error('后台工作室点击保存未成功生效')
 
     // Confirm real snapshot reflects saved override
-    const afterSaveSnap = await evaluate(`(async () => {
+    const afterSaveSnap = await evaluate<number | null>(`(async () => {
       const r = await fetch('/deals-butler/snapshot');
       const p = await r.json();
       const bp = p?.archetypes?.blueprints?.find((b) => b.id === 'milestone-mfg');
@@ -723,7 +645,7 @@ async function main() {
     await waitForFrames(evaluate, 2)
     await evaluate(`document.querySelector('[data-testid="studio-subtab-customize"]')?.click()`)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="arch-input-fixed-delivery-floorMarginBps"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'fixed-delivery floor input' }).catch(() => {})
-    const adjFixed = await evaluate(`(() => {
+    const adjFixed = await evaluate<boolean>(`(() => {
       const input = document.querySelector('[data-testid="arch-input-fixed-delivery-floorMarginBps"]');
       if (!input) return false;
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -738,7 +660,7 @@ async function main() {
     await evaluate(`document.querySelector('[data-testid="studio-save-btn"]')?.click()`)
     const fixedSaved = await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-persist-banner"]')?.className.includes('ok'))`, { timeoutMs: 6000, intervalMs: 100, label: 'fixed save banner' }).then(() => true).catch(() => false)
     if (!fixedSaved) throw new Error('01-fixed-delivery 阈值保存未成功')
-    const livePropagated = await evaluate(`(async () => {
+    const livePropagated = await evaluate<number | null>(`(async () => {
       const r = await fetch('/deals-butler/snapshot');
       const p = await r.json();
       const jb = p?.dealBoard?.deals?.find((d) => d.id === 'OPP-1101');
@@ -758,7 +680,7 @@ async function main() {
     let liveFloorText = ''
     await waitFor(
       async () => {
-        liveFloorText = await evaluate(`document.querySelector('[data-testid="margin-ruler"]')?.textContent || document.querySelector('[data-testid="quote-sandbox"]')?.textContent || ''`)
+        liveFloorText = await evaluate<string>(`document.querySelector('[data-testid="margin-ruler"]')?.textContent || document.querySelector('[data-testid="quote-sandbox"]')?.textContent || ''`)
         return liveFloorText.includes('15.00%') || liveFloorText.includes('15.0%') || liveFloorText.includes('15%')
       },
       { timeoutMs: 6000, intervalMs: 100, label: 'live floor 15%' },
@@ -766,7 +688,7 @@ async function main() {
     if (!liveFloorText.includes('15.00%') && !liveFloorText.includes('15.0%') && !liveFloorText.includes('15%')) {
       throw new Error(`01-fixed-delivery 保存后前台 UI 未实时刷新至 15.00% 底线：${liveFloorText.slice(0, 200)}`)
     }
-    const closedDeal2 = await evaluate(`(() => {
+    const closedDeal2 = await evaluate<boolean>(`(() => {
       const btn = document.querySelector('[data-testid="v8-deal-drawer-close"]');
       if (!btn) return false;
       btn.click();
@@ -787,7 +709,7 @@ async function main() {
     const fixedReset = await waitForDom(evaluate, `(() => { const b = document.querySelector('[data-testid="studio-persist-banner"]'); return Boolean(b && b.className.includes('ok') && /default|默认/i.test(b.textContent || '')); })()`, { timeoutMs: 6000, intervalMs: 100, label: 'fixed reset banner' }).then(() => true).catch(() => false)
     if (!fixedReset) throw new Error('01-fixed-delivery 恢复出厂默认未成功')
 
-    const studioOverflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
+    const studioOverflow = await evaluate<boolean>(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
     if (studioOverflow) throw new Error('后台工作室 1440px 出现横向溢出')
     await screenshot('04-backstage-studio.png')
 
@@ -798,15 +720,15 @@ async function main() {
       btn?.click();
     })()`)
     await waitForDom(evaluate, `!document.querySelector('[data-testid="studio-mode-topbar"]')`, { timeoutMs: 4000, intervalMs: 100, label: 'studio exited' }).catch(() => {})
-    const exitedClean = await evaluate(`!document.querySelector('[data-testid="studio-mode-topbar"]')`)
+    const exitedClean = await evaluate<boolean>(`!document.querySelector('[data-testid="studio-mode-topbar"]')`)
     if (!exitedClean) throw new Error('点击返回日常审单后未退出后台工作室')
 
     // 390px narrow mobile check
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await waitForFrames(evaluate, 3)
-    const narrowOverflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
+    const narrowOverflow = await evaluate<boolean>(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
     if (narrowOverflow) throw new Error('前台 390px 窄屏出现横向溢出')
-    const mobileBottomNav = await evaluate(`(() => {
+    const mobileBottomNav = await evaluate<{ present: boolean; display?: string; itemCount?: number; labels?: string[]; hitTestAll?: boolean }>(`(() => {
       const nav = document.querySelector('[data-testid="deals-mobile-bottom-nav"]');
       if (!nav) return { present: false };
       const buttons = [...nav.querySelectorAll('button')];
@@ -841,16 +763,13 @@ async function main() {
     throw new Error('没有观察到 /deals-butler/evidence 200')
   }
 
-  ws.close()
   if (liveUrl === undefined) {
     console.log('page-smoke: ok — isolated harness started through the owner start command; the Business butler panel was the landing view without a sidebar click or credentials onboarding; brief, demo banner, data drawer, risk evidence drawer and original evidence preview rendered; console/exceptions and /deals-butler/ API 200 monitored (page render only; visual design still needs a human/browser checklist)')
   } else {
     console.log('page-smoke: ok (live URL) — the already-running harness landing view rendered without a sidebar click or credentials onboarding; brief, data drawer and /deals-butler/snapshot 200 monitored with no console exceptions or /deals-butler/ API errors (start-page verification only; the isolated probe keeps the full fixture walkthrough; visual design still needs a human/browser checklist)')
   }
-  try {
-    rmSync(chromeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
-  } catch {
-    // Chrome may still hold a lock; the OS temp area is the fallback.
+  } finally {
+    await pageHandle.close()
   }
 }
 
@@ -861,7 +780,6 @@ try {
   console.error(`page-smoke: failed — ${redact(error instanceof Error ? error.message : String(error))}`)
 } finally {
   await stopServer()
-  if (chrome !== undefined) (chrome as any).kill('SIGTERM')
   if (keep && liveUrl === undefined) {
     console.error(`page-smoke: kept temp home at ${root}`)
   } else {

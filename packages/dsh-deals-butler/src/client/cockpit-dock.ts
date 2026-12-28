@@ -94,6 +94,7 @@ interface DockRiskLike extends UnknownRecord {
   readonly id?: string
   readonly label?: string
   readonly state?: string
+  readonly stateCode?: string
   readonly detail?: string
   readonly evidence?: readonly DockEvidenceLike[]
 }
@@ -114,6 +115,7 @@ interface DockQuoteLike extends UnknownRecord {
   readonly customer?: string
   readonly project?: string
   readonly verdict?: string
+  readonly verdictCode?: string
   readonly confidence?: string
   readonly trueMarginBps?: number | null
   readonly floorMarginBps?: number | null
@@ -194,16 +196,16 @@ interface DockFusionStoreLike {
     readonly shellMode?: 'standalone' | 'shared'
     readonly snapshot: ClientSnapshotLike | null
     readonly snapshotError: unknown
-    readonly focusAnchorId?: string | null
-    readonly rightbarSubView?: 'ledger' | 'files'
+    readonly snapshotVersion: string
     readonly pendingSandboxPrefill?: SandboxPrefillParams | null
     readonly seamExtensions?: CockpitSeamExtensions
   }
   subscribe(listener: () => void): () => void
   forceRefresh(fetchFn: typeof fetch, url: string): Promise<unknown>
-  setFocusAnchor(anchorId: string | null, sessionId?: string): void
-  focusAnchorForSession?(sessionId: string): string | null | undefined
-  setRightbarSubView?(subView: 'ledger' | 'files'): void
+  setFocusAnchor(anchorId: string | null, sessionId: string): void
+  focusAnchorForSession(sessionId: string): string | null | undefined
+  rightbarSubViewForSession(sessionId?: string | null): 'ledger' | 'files'
+  setRightbarSubView?(subView: 'ledger' | 'files', sessionId?: string): void
   setSandboxPrefill(params: SandboxPrefillParams | null): void
   consumeSandboxPrefill(): unknown
   setPendingSeedPrompt(sessionId: string, text: string): void
@@ -679,7 +681,8 @@ export function createCockpitDock(
           const res = collapseRightbar(ctx)
           if (res.ok) setExpandedNow(false)
         } else {
-          store.setRightbarSubView?.('ledger')
+          const toggleSid = typeof props?.sessionId === 'string' && props.sessionId.trim() ? props.sessionId.trim() : undefined
+          store.setRightbarSubView?.('ledger', toggleSid)
           const res = openRightbarTab(ctx, DOSSIER_TAB_KIND)
           if (res.ok) setExpandedNow(true)
         }
@@ -718,12 +721,10 @@ export function createCockpitDock(
       const translate = typeof props?.t === 'function' ? props.t : t
       const snapshot = fusion.snapshot
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
-      const sessionFocusAnchorId = typeof store.focusAnchorForSession === 'function'
-        ? store.focusAnchorForSession(sessionId)
-        : fusion.focusAnchorId
+      const sessionFocusAnchorId = store.focusAnchorForSession(sessionId)
       const derivedAnchor = matter?.anchorId || sessionFocusAnchorId || 'overview'
       const anchorId = localAnchor !== null ? localAnchor : derivedAnchor
-      const activeSubView: 'ledger' | 'files' = fusion.rightbarSubView === 'files' ? 'files' : 'ledger'
+      const activeSubView: 'ledger' | 'files' = store.rightbarSubViewForSession(sessionId) === 'files' ? 'files' : 'ledger'
       const sr = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
 
       useEffect(() => {
@@ -842,10 +843,10 @@ export function createCockpitDock(
         }),
       )
 
-      const localizeRiskState = (rawState: unknown): string => {
-        if (rawState === '已发现') return translate('confidence.confirmed')
-        if (rawState === '待核实') return translate('needsVerification')
-        return isEnDossier ? translate('deskCleanChecks') : String(rawState ?? '—')
+      const localizeRiskState = (risk: DockRiskLike): string => {
+        if (risk.stateCode === 'flagged') return translate('confidence.confirmed')
+        if (risk.stateCode === 'unverified') return translate('needsVerification')
+        return isEnDossier ? translate('deskCleanChecks') : String(risk.state ?? '—')
       }
 
       const formatExecAmt = (cents: number | null | undefined): string => {
@@ -856,19 +857,19 @@ export function createCockpitDock(
 
       const renderDealBody = (d: DockDealLike) => {
         const risks: readonly DockRiskLike[] = Array.isArray(d.risks) ? d.risks : []
-        const confirmed = risks.filter((r) => r?.state === '已发现')
-        const pending = risks.filter((r) => r?.state === '待核实')
-        const clean = risks.filter((r) => r?.state !== '已发现' && r?.state !== '待核实')
+        const confirmed = risks.filter((r) => r?.stateCode === 'flagged')
+        const pending = risks.filter((r) => r?.stateCode === 'unverified')
+        const clean = risks.filter((r) => r?.stateCode !== 'flagged' && r?.stateCode !== 'unverified')
         const bp = resolveBlueprint(d.archetypeId)
         const renderRow = (r: DockRiskLike, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
           h('div', { className: 'dbt-dossier-risk-top' },
             h('span', { className: 'dbt-dossier-risk-label' }, r.label),
-            h(Badge, { tone: r.state === '已发现' ? 'danger' : (r.state === '待核实' ? 'warn' : 'success') },
-              isEnDossier ? localizeRiskState(r.state) : r.state),
+            h(Badge, { tone: r.stateCode === 'flagged' ? 'danger' : (r.stateCode === 'unverified' ? 'warn' : 'success') },
+              isEnDossier ? localizeRiskState(r) : r.state),
           ),
           r.detail ? h('p', { className: 'dbt-dossier-risk-detail' }, r.detail) : null,
           h('div', { className: 'dbt-dossier-risk-actions' },
-            r.state === '待核实' && reconnectHook
+            r.stateCode === 'unverified' && reconnectHook
               ? h('button', {
                 type: 'button',
                 className: 'dbt-pulse-link',
@@ -966,7 +967,7 @@ export function createCockpitDock(
           h('div', { className: 'dbt-dossier-kpi-pair dbt-tabular' },
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('quoteTrueMargin')),
-              h('strong', { className: q.verdict === '不能接' ? 'dbt-danger-text' : undefined }, (() => {
+              h('strong', { className: q.verdictCode === 'reject' ? 'dbt-danger-text' : undefined }, (() => {
                 const rawMargin = q.trueMarginBps ?? q.costs?.grossMarginBps
                 return formatBpsBig(rawMargin === null || rawMargin === undefined ? null : BigInt(rawMargin))
               })()),
@@ -1076,8 +1077,8 @@ export function createCockpitDock(
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseQuotes')),
-            h('strong', { className: quotes.some((q) => q.verdict === '不能接') ? 'dbt-danger-text' : undefined },
-              String(quotes.filter((q) => q.verdict === '不能接').length)),
+            h('strong', { className: quotes.some((q) => q.verdictCode === 'reject') ? 'dbt-danger-text' : undefined },
+              String(quotes.filter((q) => q.verdictCode === 'reject').length)),
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('overdue')),
@@ -1094,7 +1095,7 @@ export function createCockpitDock(
             onClick: () => setLocalAnchor(String(q.quoteId)),
           },
             h('span', null, `${q.customer || q.project} · ${q.quoteId}`),
-            h('strong', { className: q.verdict === '不能接' ? 'dbt-danger-text dbt-tabular' : 'dbt-tabular' }, formatPct(q.trueMarginBps)),
+            h('strong', { className: q.verdictCode === 'reject' ? 'dbt-danger-text dbt-tabular' : 'dbt-tabular' }, formatPct(q.trueMarginBps)),
           )),
         ) : null,
         attention.length > 0 ? h('div', { className: 'dbt-dossier-group' },
@@ -1274,7 +1275,7 @@ export function createCockpitDock(
                   onClick: () => insertChatDraft(buildDealRiskHandoffPrompt(translate, {
                     name: String(deal.name ?? deal.opportunityId),
                     opportunityId: String(deal.opportunityId),
-                    confirmedRiskCount: Array.isArray(deal.risks) ? (deal.risks as readonly { readonly state?: string }[]).filter((r) => r?.state === '已发现').length : 0,
+                    confirmedRiskCount: Array.isArray(deal.risks) ? deal.risks.filter((r) => r?.stateCode === 'flagged').length : 0,
                   })),
                 }, translate('sessionAskBtn')),
               ]
@@ -1340,7 +1341,7 @@ export function createCockpitDock(
               'aria-selected': activeSubView === 'ledger',
               className: `dbt-dossier-subtab${activeSubView === 'ledger' ? ' is-active' : ''}`,
               'data-testid': 'dossier-subtab-ledger',
-              onClick: () => store.setRightbarSubView?.('ledger'),
+              onClick: () => store.setRightbarSubView?.('ledger', sessionId || undefined),
             }, translate('dossierTitle')),
             h('button', {
               type: 'button',
@@ -1348,7 +1349,7 @@ export function createCockpitDock(
               'aria-selected': activeSubView === 'files',
               className: `dbt-dossier-subtab${activeSubView === 'files' ? ' is-active' : ''}`,
               'data-testid': 'dossier-subtab-files',
-              onClick: () => store.setRightbarSubView?.('files'),
+              onClick: () => store.setRightbarSubView?.('files', sessionId || undefined),
             }, `${translate('dossierSubtabFiles')} (${totalBusinessFiles})`),
           ),
           activeSubView === 'files'
@@ -1487,7 +1488,8 @@ export function createCockpitDock(
           badge: hasData ? `${typeof snapshot?.health?.flaggedDealCount === 'number' ? snapshot.health.flaggedDealCount : attention.length} ${translate('guideCardCountDeals')}` : '',
           desc: translate('guideDossierDesc'),
           onOpen: () => {
-            store.setRightbarSubView?.('ledger')
+            const guideSid = typeof props?.sessionId === 'string' && props.sessionId.trim() ? props.sessionId.trim() : undefined
+            store.setRightbarSubView?.('ledger', guideSid)
             replaceGuideTab(tabInfo, ctx, DOSSIER_TAB_KIND)
           },
         },
@@ -1506,7 +1508,8 @@ export function createCockpitDock(
           badge: hasData ? `${cov.tables + cov.l1} ${translate('guideCardCountDocs')}` : '',
           desc: translate('guideFilesDesc'),
           onOpen: () => {
-            store.setRightbarSubView?.('files')
+            const guideSid = typeof props?.sessionId === 'string' && props.sessionId.trim() ? props.sessionId.trim() : undefined
+            store.setRightbarSubView?.('files', guideSid)
             replaceGuideTab(tabInfo, ctx, DOSSIER_TAB_KIND)
           },
         },
@@ -1533,8 +1536,8 @@ export function createCockpitDock(
           ),
           h('div', { className: 'dbt-dossier-kv-card' },
             h('span', { className: 'dbt-cov-label' }, translate('fusionPulseQuotes')),
-            h('strong', { className: quotes.some((q) => q.verdict === '不能接') ? 'dbt-danger-text' : undefined },
-              String(quotes.filter((q) => q.verdict === '不能接').length)),
+            h('strong', { className: quotes.some((q) => q.verdictCode === 'reject') ? 'dbt-danger-text' : undefined },
+              String(quotes.filter((q) => q.verdictCode === 'reject').length)),
           ),
         ) : null,
         h('div', { className: 'dbt-guide-cards' },

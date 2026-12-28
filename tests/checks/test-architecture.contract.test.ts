@@ -112,8 +112,13 @@ test('verifyTestArchitecture rejects forbidden repro dirs, stale knownBug refere
       join(root, 'tests/engine/phase9-feature.contract.test.ts'),
       "export const ok = true\n",
     )
-    // Grandfathered legacy batch-named file must NOT trigger a naming violation.
-    writeFileSync(join(root, 'tests/engine/bugfix.contract.test.ts'), 'export const legacy = true\n')
+    // Prefix-bypassed wave/hunt/hardening names must also be rejected.
+    writeFileSync(join(root, 'tests/engine/e2e-hunt-bypass.contract.test.ts'), 'export const bad = true\n')
+    writeFileSync(join(root, 'tests/engine/w4-bypass.contract.test.ts'), 'export const bad = true\n')
+    writeFileSync(join(root, 'tests/engine/workflow-wave2-bypass.contract.test.ts'), 'export const bad = true\n')
+    writeFileSync(join(root, 'tests/engine/core-hardening.contract.test.ts'), 'export const bad = true\n')
+    // Genuine domain name must NOT trigger a naming violation.
+    writeFileSync(join(root, 'tests/engine/bug-circuit-breaker.contract.test.ts'), 'export const domain = true\n')
 
     const result = verifyTestArchitecture(root)
     assert.deepEqual(result.forbiddenReproDirs, ['tests/repro', 'tests/helpers/hunt2', '_backlog/repro', '_backlog/bugs/_repro'])
@@ -127,7 +132,11 @@ test('verifyTestArchitecture rejects forbidden repro dirs, stale knownBug refere
     assert.ok(result.problems.some((p) => p.includes('v7-feature.contract.test.ts')))
     assert.ok(result.problems.some((p) => p.includes('wave99-feature.contract.test.ts')))
     assert.ok(result.problems.some((p) => p.includes('phase9-feature.contract.test.ts')))
-    assert.equal(result.problems.some((p) => p.includes('bugfix.contract.test.ts')), false)
+    assert.ok(result.problems.some((p) => p.includes('e2e-hunt-bypass.contract.test.ts')))
+    assert.ok(result.problems.some((p) => p.includes('w4-bypass.contract.test.ts')))
+    assert.ok(result.problems.some((p) => p.includes('workflow-wave2-bypass.contract.test.ts')))
+    assert.ok(result.problems.some((p) => p.includes('core-hardening.contract.test.ts')))
+    assert.equal(result.problems.some((p) => p.includes('bug-circuit-breaker.contract.test.ts')), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

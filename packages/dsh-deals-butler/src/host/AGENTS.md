@@ -13,5 +13,5 @@
 
 ## 测试
 
-- `tests/host/host-route.test.ts`：owner 校验、快照、非法日期、缺目录；改行为补正反例。
+- `tests/host/host-route.host.test.ts`：owner 校验、快照、非法日期、缺目录；改行为补正反例。
 - 真实安装/认证请求仍按 `docs/verification/VERIFICATION.md` 记录边界；`probe:harness` 不等于带认证浏览器请求。

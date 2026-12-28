@@ -14,6 +14,7 @@ import type {
   DealBoardStage,
   DealBoardTone,
 } from '../engine/deal-board.ts'
+import type { BoolCode } from '../engine/i18n-codes.ts'
 import { isEnglishTranslator } from './handoff-prompts.ts'
 import { isImeEnter } from './interaction-primitives.ts'
 import { formatCompactMoney, formatMoney, formatPct, safeIntOrNull } from './helpers.ts'
@@ -163,12 +164,12 @@ interface Day0ColdStartProps {
 function dealToneBadge(deal: DealBoardItem, t: TranslateFn): { readonly label: string; readonly tone: string } {
   if (deal.stage === 'negotiating') {
     if (deal.quoteSummary) {
-      if (deal.quoteSummary.verdict === '不能接') return { label: t('v8.verdictRejectShort'), tone: 'danger' }
-      if (deal.quoteSummary.verdict === '有条件接') return { label: t('v8.verdictCondShort'), tone: 'warn' }
+      if (deal.quoteSummary.verdictCode === 'reject') return { label: t('v8.verdictRejectShort'), tone: 'danger' }
+      if (deal.quoteSummary.verdictCode === 'conditional') return { label: t('v8.verdictCondShort'), tone: 'warn' }
       return { label: t('v8.verdictOkShort'), tone: 'success' }
     }
-    if (deal.healthLabel === '危险') return { label: t('v8.badgeRiskDanger'), tone: 'danger' }
-    if (deal.healthLabel === '观察' || deal.flaggedRiskCount > 0) return { label: t('v8.badgeRiskWatch'), tone: 'warn' }
+    if (deal.healthCode === 'danger') return { label: t('v8.badgeRiskDanger'), tone: 'danger' }
+    if (deal.healthCode === 'watch' || deal.flaggedRiskCount > 0) return { label: t('v8.badgeRiskWatch'), tone: 'warn' }
     return { label: t('v8.badgeNoQuote'), tone: 'neutral' }
   }
   if (deal.stage === 'active') {
@@ -202,11 +203,10 @@ function localizedDealTitle(deal: DealBoardItem, t: TranslateFn): string {
   )
 }
 
-function localizeBool(value: string, t: TranslateFn): string {
-  if (value === '是') return t('v8.boolYes')
-  if (value === '否') return t('v8.boolNo')
-  if (value === '未知') return t('v8.boolUnknown')
-  return value
+function localizeBool(code: BoolCode, t: TranslateFn): string {
+  if (code === 'yes') return t('v8.boolYes')
+  if (code === 'no') return t('v8.boolNo')
+  return t('v8.boolUnknown')
 }
 
 function dealOneLineSummary(deal: DealBoardItem, t: TranslateFn): string {
@@ -241,7 +241,7 @@ function dealOneLineSummary(deal: DealBoardItem, t: TranslateFn): string {
   }
   if (deal.stage === 'exploring') {
     if (deal.missingCondition) return deal.missingCondition
-    return `${t('v8.qualDm')}: ${localizeBool(deal.decisionMakerSeen, t)} · ${t('v8.qualBudget')}: ${localizeBool(deal.budgetSeen, t)}`
+    return `${t('v8.qualDm')}: ${localizeBool(deal.decisionMakerStatus, t)} · ${t('v8.qualBudget')}: ${localizeBool(deal.budgetStatus, t)}`
   }
   if (deal.pastMeta) {
     if (deal.pastMeta.pastKind === 'lost') return t('v8.badgePastLost')

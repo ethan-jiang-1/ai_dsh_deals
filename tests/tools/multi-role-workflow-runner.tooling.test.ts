@@ -15,12 +15,12 @@ import {
   listWorkspaceSourceFiles,
   mintSubagentName,
   runMultiRoleWorkflow,
-} from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
-import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+} from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
+import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
-import { evaluateDealWithBlueprint, runMoqStressSweep } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { evaluateDealWithBlueprint, runMoqStressSweep } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
-import { buildWorkflowOverrideJson, dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { buildWorkflowOverrideJson, dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 import { findSessionEvidence } from '../../packages/dsh-deals-butler/src/engine/session-evidence.ts'
 import { renderArchetypes, renderWorkflowAudit } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
@@ -201,7 +201,7 @@ test('adversarial review regressions: P1-2 cross-restart name uniqueness, P1-3 e
   assert.notEqual(mintSubagentName('scope-auditor', 0, 1), mintSubagentName('scope-auditor', 0, 1))
 
   // P2-1: pathological long strings in buildWorkflowAuditMeta stay <= 16_384 bytes
-  const { buildWorkflowAuditMeta, MAX_WORKFLOW_AUDIT_META_BYTES } = await import('../../packages/dsh-deals-butler/src/tools/workflow-runner.ts')
+  const { buildWorkflowAuditMeta, MAX_WORKFLOW_AUDIT_META_BYTES } = await import('../../packages/dsh-deals-butler/src/engine/workflow/runner.ts')
   const { workspace, dataDir } = makeTempWorkspace()
   try {
     const giant = 'x'.repeat(20_000)
@@ -473,9 +473,14 @@ test('Sample B with Layer 1 escalate-boss override, Entry clarify (0 spawns), ap
     assert.equal(approvalRes.status, 'approval-required')
     assert.equal(fake.calls.length, callsBeforeApproval)
 
-    // AbortSignal cancels & disposes cleanly
+    // AbortSignal cancels & disposes cleanly (abort deterministically once activation starts)
     const abortCtrl = new AbortController()
+    let abortTriggered = false
     const abortFake = createFakeSubagents(async (spec) => {
+      if (!abortTriggered) {
+        abortTriggered = true
+        setTimeout(() => abortCtrl.abort(), 5)
+      }
       await new Promise((resolveDone) => {
         spec.signal.addEventListener('abort', () => resolveDone(null), { once: true })
         setTimeout(() => resolveDone(null), 500)
@@ -485,7 +490,6 @@ test('Sample B with Layer 1 escalate-boss override, Entry clarify (0 spawns), ap
     const loaded = await loadArchetypeBlueprints(dataDir)
     const compWf = loaded.workflows.find((w) => w.id === 'wf-composite-parallel-audit')!
     const policyStore = new ChildRolePolicyStore()
-    setTimeout(() => abortCtrl.abort(), 20)
     const abortRes = await runMultiRoleWorkflow({
       workflow: compWf.v2!,
       roleMarkdownById: compWf.roleMarkdownById ?? {},
@@ -581,7 +585,7 @@ test('live mode fails closed without ctx.subagents; dry-run, deals_archetypes wo
     const scaffoldWf = scaffoldParsed.files['workflow.json'] as { schemaVersion?: string; steps?: Array<{ kind?: string; promptRef?: string; roleRef?: string }> }
     assert.equal(scaffoldWf.schemaVersion, '2.0.0')
     assert.ok(scaffoldWf.steps?.filter((s) => s.kind === 'llm-subagent').every((s) => s.promptRef?.startsWith('roles/') && !s.roleRef))
-    const { validateMultiRoleWorkflowSpec } = await import('../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts')
+    const { validateMultiRoleWorkflowSpec } = await import('../../packages/dsh-deals-butler/src/engine/workflow/index.ts')
     assert.equal(validateMultiRoleWorkflowSpec(scaffoldWf).ok, true)
   } finally {
     rmSync(workspace, { recursive: true, force: true })

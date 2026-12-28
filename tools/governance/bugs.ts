@@ -35,14 +35,31 @@ const SOURCE_LABELS = Object.freeze({
   gate: '既有门禁',
 })
 
-function fail(message: any) {
+type BugSource = (typeof BUG_SOURCES)[number]
+type BugSeverity = 'P0' | 'P1' | 'P2'
+
+interface BugCardRecord {
+  readonly file: string
+  readonly name: string
+  readonly number: string
+  readonly id: string
+  readonly title: string
+  readonly status: string
+  readonly severity: BugSeverity
+  readonly opened: string
+  readonly source: BugSource
+  readonly mistakeClass: string | null
+  readonly leverageLayer: string | null
+}
+
+function fail(message: string): never {
   throw new Error(message)
 }
 
-function parseFrontmatter(text: any) {
+function parseFrontmatter(text: string): Map<string, string> | null {
   const match = /^---\n([\s\S]*?)\n---\n/.exec(text.replace(/\r\n?/g, '\n'))
   if (match === null) return null
-  const fields = new Map()
+  const fields = new Map<string, string>()
   for (const line of match[1].split('\n')) {
     const colon = line.indexOf(':')
     if (colon === -1) continue
@@ -51,31 +68,32 @@ function parseFrontmatter(text: any) {
   return fields
 }
 
-function readCard(file: any) {
+function readCard(file: string): BugCardRecord {
   const text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n')
   const fields = parseFrontmatter(text)
   if (fields === null) fail(`${file}: 缺少 frontmatter`)
   const titleMatch = /^#\s+BUG-(\d{3,5})[：:]\s*(.+)$/m.exec(text)
   if (titleMatch === null) fail(`${file}: 缺少「# BUG-<NNN>：标题」`)
-  const status = fields!.get('status') ?? ''
-  const severity = fields!.get('severity') ?? ''
-  const opened = fields!.get('opened') ?? ''
-  const source = fields!.get('source') ?? ''
-  if (!['P0', 'P1', 'P2'].includes(severity)) fail(`${file}: severity 无效`)
-  if (!(SOURCE_LABELS as any)[source]) fail(`${file}: source 必须是 ${BUG_SOURCES.join('/')}`)
+  const status = fields.get('status') ?? ''
+  const severity = fields.get('severity') ?? ''
+  const opened = fields.get('opened') ?? ''
+  const source = fields.get('source') ?? ''
+  if (severity !== 'P0' && severity !== 'P1' && severity !== 'P2') fail(`${file}: severity 无效`)
+  if (!Object.hasOwn(SOURCE_LABELS, source)) fail(`${file}: source 必须是 ${BUG_SOURCES.join('/')}`)
   if (parseIsoDate(opened) === null) fail(`${file}: opened 无效`)
   let mistakeClass: string | null = null
   let leverageLayer: string | null = null
   const feMatch = /```json\s+fix-evidence\s*\n([\s\S]*?)\n```/.exec(text)
   if (feMatch !== null) {
     try {
-      const parsed = JSON.parse(feMatch[1])
+      const parsed: unknown = JSON.parse(feMatch[1])
       if (parsed && typeof parsed === 'object') {
-        if (typeof parsed.mistakeClass === 'string' && parsed.mistakeClass.trim() !== '') {
-          mistakeClass = parsed.mistakeClass.trim()
+        const rec = parsed as Record<string, unknown>
+        if (typeof rec.mistakeClass === 'string' && rec.mistakeClass.trim() !== '') {
+          mistakeClass = rec.mistakeClass.trim()
         }
-        if (typeof parsed.leverageLayer === 'string' && parsed.leverageLayer.trim() !== '') {
-          leverageLayer = parsed.leverageLayer.trim()
+        if (typeof rec.leverageLayer === 'string' && rec.leverageLayer.trim() !== '') {
+          leverageLayer = rec.leverageLayer.trim()
         }
       }
     } catch {
@@ -90,19 +108,19 @@ function readCard(file: any) {
   return {
     file,
     name: file.split('/').at(-1) ?? '',
-    number: titleMatch![1],
-    id: `BUG-${titleMatch![1]}`,
-    title: titleMatch![2].trim(),
+    number: titleMatch[1],
+    id: `BUG-${titleMatch[1]}`,
+    title: titleMatch[2].trim(),
     status,
     severity,
     opened,
-    source,
+    source: source as BugSource,
     mistakeClass,
     leverageLayer,
   }
 }
 
-function loadCards(root: any, directory: any, { required = false } = {}) {
+function loadCards(root: string, directory: string, { required = false } = {}): BugCardRecord[] {
   const dir = join(root, directory)
   if (!existsSync(dir)) {
     if (required) fail(`缺少 ${directory}`)
@@ -114,15 +132,15 @@ function loadCards(root: any, directory: any, { required = false } = {}) {
     .map((name) => readCard(join(dir, name)))
 }
 
-function activeCards(root: any) {
+function activeCards(root: string): BugCardRecord[] {
   return loadCards(root, ACTIVE_DIR)
 }
 
-function archivedCards(root: any) {
+function archivedCards(root: string): BugCardRecord[] {
   return ARCHIVED_DIRS.flatMap((directory) => loadCards(root, directory))
 }
 
-export function slugifyTitle(title: any) {
+export function slugifyTitle(title: string): string {
   const slug = String(title)
     .normalize('NFKD')
     .toLowerCase()
@@ -132,16 +150,16 @@ export function slugifyTitle(title: any) {
   return slug === '' ? 'bug' : slug
 }
 
-function normalizedTitle(title: any) {
+function normalizedTitle(title: string): string {
   return String(title).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 }
 
-export function titleSimilarity(left: any, right: any) {
+export function titleSimilarity(left: string, right: string): number {
   const a = [...normalizedTitle(left)]
   const b = [...normalizedTitle(right)]
   if (a.length === 0 || b.length === 0) return 0
-  const leftSet = new Set()
-  const rightSet = new Set()
+  const leftSet = new Set<string>()
+  const rightSet = new Set<string>()
   for (let index = 0; index + 1 < a.length; index += 1) leftSet.add(a[index] + a[index + 1])
   for (let index = 0; index + 1 < b.length; index += 1) rightSet.add(b[index] + b[index + 1])
   if (leftSet.size === 0 || rightSet.size === 0) return normalizedTitle(left) === normalizedTitle(right) ? 1 : 0
@@ -150,9 +168,9 @@ export function titleSimilarity(left: any, right: any) {
   return (2 * intersection) / (leftSet.size + rightSet.size)
 }
 
-function duplicateCandidates(title: any, cards: any) {
-  const exact = []
-  const similar = []
+function duplicateCandidates(title: string, cards: readonly BugCardRecord[]) {
+  const exact: BugCardRecord[] = []
+  const similar: Array<{ card: BugCardRecord; score: number }> = []
   for (const card of cards) {
     if (normalizedTitle(card.title) === normalizedTitle(title)) exact.push(card)
     else {
@@ -164,13 +182,13 @@ function duplicateCandidates(title: any, cards: any) {
   return { exact, similar: similar.slice(0, 5) }
 }
 
-function sourceCounts(cards: any) {
-  const counts = Object.fromEntries(BUG_SOURCES.map((source) => [source, 0]))
+function sourceCounts(cards: readonly BugCardRecord[]): Record<string, number> {
+  const counts: Record<string, number> = Object.fromEntries(BUG_SOURCES.map((source) => [source, 0]))
   for (const card of cards) counts[card.source] = (counts[card.source] ?? 0) + 1
   return counts
 }
 
-function updateSourceCounts(text: any, counts: any) {
+function updateSourceCounts(text: string, counts: Readonly<Record<string, number>>): string {
   const lines = text.split('\n')
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
@@ -212,7 +230,28 @@ export function refreshBugIndex(root = REPO_ROOT) {
   return { count: cards.length, bySource: sourceCounts(cards) }
 }
 
-function readBody(options: any, severity: any, root = REPO_ROOT) {
+interface BugCreateOptions {
+  readonly title?: string
+  readonly severity?: string
+  readonly source?: string
+  readonly how?: string
+  readonly symptom?: string
+  readonly 'body-file'?: string
+  readonly 'repro-file'?: string | readonly string[]
+  readonly 'mistake-class'?: string
+  readonly slug?: string
+  readonly opened?: string
+  readonly force?: boolean
+}
+
+interface BugArchiveOptions {
+  readonly id?: string
+  readonly to?: string
+  readonly reason?: string
+  readonly date?: string
+}
+
+function readBody(options: BugCreateOptions, severity: string, root = REPO_ROOT): string {
   const mistakeClass = typeof options['mistake-class'] === 'string' ? options['mistake-class'].trim() : ''
   if (mistakeClass !== '' && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(mistakeClass)) {
     fail('--mistake-class 必须是 kebab-case（a-z0-9）')
@@ -244,16 +283,16 @@ function readBody(options: any, severity: any, root = REPO_ROOT) {
   return `## 症状\n\n${symptom.trim()}\n\n## 分诊与授权\n\n- 严重级：${severity} — 待补\n- 表面 / 边界：待补\n- DSH 不变量：待补\n- 触及面：待补\n- 授权：待补\n\n## 复现\n\n待补。${classSection}`
 }
 
-function asList(value: any) {
+function asList(value: string | readonly string[] | undefined): readonly string[] {
   if (value === undefined) return []
-  return Array.isArray(value) ? value : [value]
+  return Array.isArray(value) ? value : [value as string]
 }
 
-function createBugUnlocked(options: any, root = REPO_ROOT) {
+function createBugUnlocked(options: BugCreateOptions, root = REPO_ROOT) {
   const title = typeof options.title === 'string' ? options.title.trim() : ''
   if (title === '' || /[\r\n]/.test(title)) fail('--title 必须是非空单行字符串')
   const severity = options.severity
-  if (!['P0', 'P1', 'P2'].includes(severity ?? '')) fail('--severity 必须是 P0/P1/P2')
+  if (severity !== 'P0' && severity !== 'P1' && severity !== 'P2') fail('--severity 必须是 P0/P1/P2')
   const source = options.source
   if (!BUG_SOURCES.includes(source ?? '')) fail(`--source 必须是 ${BUG_SOURCES.join('/')}`)
   const how = typeof options.how === 'string' ? options.how.trim() : ''
@@ -298,11 +337,11 @@ function createBugUnlocked(options: any, root = REPO_ROOT) {
   return { id, file: cardPath, source, severity, title, index }
 }
 
-function normalizeBugId(raw: any): string {
+function normalizeBugId(raw: unknown): string {
   const text = String(raw ?? '').trim().toUpperCase()
   const match = /^(?:BUG-)?(\d{3,5})$/.exec(text)
   if (match === null) fail(`BUG 编号无效：${String(raw ?? '')}（示例：BUG-129）`)
-  return `BUG-${match![1]}`
+  return `BUG-${match[1]}`
 }
 
 function escapeTableCell(value: string): string {
@@ -342,7 +381,7 @@ function moveCardFile(root: string, fromRel: string, toRel: string) {
   renameSync(fromAbs, toAbs)
 }
 
-function archiveBugUnlocked(options: any, root = REPO_ROOT) {
+function archiveBugUnlocked(options: BugArchiveOptions, root = REPO_ROOT) {
   const id = normalizeBugId(options.id)
   const targetKind = options.to ?? 'fixed'
   if (targetKind !== 'fixed' && targetKind !== 'suspended') {
@@ -460,7 +499,7 @@ function rollbackArchive(root: string, state: {
   return problems
 }
 
-export function archiveBug(options: any, root = REPO_ROOT) {
+export function archiveBug(options: BugArchiveOptions, root = REPO_ROOT) {
   const release = acquireBugLock(root)
   try {
     return archiveBugUnlocked(options, root)
@@ -469,7 +508,7 @@ export function archiveBug(options: any, root = REPO_ROOT) {
   }
 }
 
-function acquireBugLock(root: any) {
+function acquireBugLock(root: string): () => void {
   const lockDir = join(root, ACTIVE_DIR, '.new.lock')
   const deadline = Date.now() + 10_000
   while (true) {
@@ -477,14 +516,14 @@ function acquireBugLock(root: any) {
       mkdirSync(lockDir)
       return () => rmSync(lockDir, { recursive: true, force: true })
     } catch (error) {
-      if (!(error && typeof error === 'object' && (error as any).code === 'EEXIST')) throw error
+      if (!(error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'EEXIST')) throw error
       if (Date.now() > deadline) fail(`等待 bug:new 锁超时：${lockDir}`)
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
     }
   }
 }
 
-export function createBug(options: any, root = REPO_ROOT) {
+export function createBug(options: BugCreateOptions, root = REPO_ROOT) {
   const release = acquireBugLock(root)
   try {
     return createBugUnlocked(options, root)
@@ -497,13 +536,13 @@ export function bugStats(root = REPO_ROOT, { all = false } = {}) {
   const active = activeCards(root)
   const cards = all ? [...active, ...archivedCards(root)] : active
   const bySource = sourceCounts(cards)
-  const bySeverity = { P0: 0, P1: 0, P2: 0 }
+  const bySeverity: Record<BugSeverity, number> = { P0: 0, P1: 0, P2: 0 }
   const byStatus: Record<string, number> = {}
   const byMistakeClass: Record<string, number> = {}
   const byLeverageLayer: Record<string, number> = { L1: 0, L2: 0, L3: 0, L4: 0, L5: 0 }
   const tax = loadMistakeClassTaxonomy(root)
   for (const card of cards) {
-    ;(bySeverity as any)[card.severity] += 1
+    bySeverity[card.severity] += 1
     byStatus[card.status] = (byStatus[card.status] ?? 0) + 1
     if (card.mistakeClass) {
       const normalized = normalizeMistakeClass(card.mistakeClass, tax)
@@ -553,7 +592,7 @@ archive 校验无残留 knownBug()、移动卡片到归档目录、更新归档�
 同一活跃标题默认拒绝新建，标题相近的卡会打印提示。`
 }
 
-async function main(argv: any) {
+async function main(argv: readonly string[]): Promise<number> {
   const command = argv[0]
   if (!['new', 'archive', 'index', 'stats'].includes(command)) {
     console.error(usage())

@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildDealBoard } from '../../packages/dsh-deals-butler/src/engine/deal-board.ts'
+import { readOriginalEvidence } from '../../packages/dsh-deals-butler/src/engine/evidence-view.ts'
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
-import { summarizeContractRecords, summarizeReceivableRecords } from '../../packages/dsh-deals-butler/src/engine/records.ts'
+import {
+  createEvidenceChecker,
+  summarizeContractRecords,
+  summarizeReceivableRecords,
+  validateEvidenceLocator,
+} from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 
 function writeTable(dir: string, rel: string, content: string): void {
   const full = join(dir, rel)
@@ -55,8 +61,13 @@ test('summarizeContractRecords and summarizeReceivableRecords enforce identical 
     assert.equal(board.cashSummary.quarterSignedCents, overview.figures.signedCents)
     assert.equal(board.cashSummary.priorActiveContractsCents, 30000000)
     assert.equal(overview.collections.available, true)
+    assert.equal(overview.collections.dueCents, 11000000, 'BUG-523 口径 B: overview sums all valid in-quarter rows including blank contractId')
     assert.equal(overview.collections.outstandingCents, 1000000)
     assert.equal(overview.collections.overdueCents, 1000000)
+    assert.equal(board.cashSummary.receivedCents, null, 'BUG-523 口径 B: dealBoard marks receivedCents null when unmatched/blank contractId exists')
+    assert.equal(board.cashSummary.scheduledOutstandingCents, null, 'BUG-523 口径 B: dealBoard marks scheduledOutstandingCents null when unmatched/blank contractId exists')
+    assert.equal(board.cashSummary.overdueCents, null, 'BUG-523 口径 B: dealBoard marks overdueCents null when unmatched/blank contractId exists')
+    assert.equal(board.cashSummary.unscheduledCents, null, 'BUG-523 口径 B: dealBoard marks unscheduledCents null when unmatched/blank contractId exists')
     assert.ok(overview.unknowns.some((u) => u.reason.includes('C-DUP')), 'overview must flag duplicate C-DUP')
     assert.ok(board.unknowns.some((u) => u.reason.includes('C-DUP')), 'dealBoard must flag duplicate C-DUP')
     assert.ok(overview.unknowns.some((u) => u.reason.includes('超付')), 'overview must warn about overpayment via shared owner')
@@ -64,6 +75,109 @@ test('summarizeContractRecords and summarizeReceivableRecords enforce identical 
 
   assert.equal(typeof summarizeContractRecords, 'function')
   assert.equal(typeof summarizeReceivableRecords, 'function')
+})
+
+test('EvidenceLocator fails closed on traversal, NUL, absolute paths, page < 1, non-http(s) sourceUri, symlinked pdf, and pdf-page read', async () => {
+  const traversal = validateEvidenceLocator({ kind: 'document', file: '../secret.md' })
+  assert.equal(traversal.ok, false)
+  if (!traversal.ok) assert.equal(traversal.code, 'EVIDENCE_LOCATOR_TRAVERSAL')
+
+  const nulByte = validateEvidenceLocator({ kind: 'document', file: '原始资料/bad\0name.md' })
+  assert.equal(nulByte.ok, false)
+  if (!nulByte.ok) assert.equal(nulByte.code, 'EVIDENCE_LOCATOR_INVALID')
+
+  const absPath = validateEvidenceLocator({ kind: 'document', file: '/etc/passwd' })
+  assert.equal(absPath.ok, false)
+  if (!absPath.ok) assert.equal(absPath.code, 'EVIDENCE_LOCATOR_TRAVERSAL')
+
+  const badPageZero = validateEvidenceLocator({ kind: 'pdf-page', file: '原始资料/doc.pdf', page: 0 })
+  assert.equal(badPageZero.ok, false)
+  if (!badPageZero.ok) assert.equal(badPageZero.code, 'EVIDENCE_LOCATOR_INVALID')
+
+  const badPageNeg = validateEvidenceLocator({ kind: 'pdf-page', file: '原始资料/doc.pdf', page: -2 })
+  assert.equal(badPageNeg.ok, false)
+  if (!badPageNeg.ok) assert.equal(badPageNeg.code, 'EVIDENCE_LOCATOR_INVALID')
+
+  const jsUri = validateEvidenceLocator({
+    kind: 'remote-excerpt',
+    file: '缓存/L1/note.md',
+    provider: 'feishu',
+    remoteKind: 'remote-document',
+    sourceUri: 'javascript:alert(1)',
+  })
+  assert.equal(jsUri.ok, false)
+  if (!jsUri.ok) assert.equal(jsUri.code, 'EVIDENCE_LOCATOR_INVALID')
+
+  const fileUri = validateEvidenceLocator({
+    kind: 'remote-excerpt',
+    file: '缓存/L1/note.md',
+    provider: 'feishu',
+    remoteKind: 'remote-document',
+    sourceUri: 'file:///etc/passwd',
+  })
+  assert.equal(fileUri.ok, false)
+  if (!fileUri.ok) assert.equal(fileUri.code, 'EVIDENCE_LOCATOR_INVALID')
+
+  const outsideDir = mkdtempSync(join(tmpdir(), 'deals-outside-pdf-'))
+  try {
+    const outsidePdf = join(outsideDir, 'outside.pdf')
+    writeFileSync(outsidePdf, '%PDF-1.4\nsecret', 'utf8')
+    await withDataDir(
+      {
+        '原始资料/regular.pdf': '%PDF-1.4\ncontent',
+      },
+      async (dir) => {
+        const linkedPdf = join(dir, '原始资料', 'linked.pdf')
+        symlinkSync(outsidePdf, linkedPdf)
+
+        const checker = createEvidenceChecker(dir)
+        const symlinkRes = await checker.inspect({ file: '原始资料/linked.pdf', excerpt: 'secret' })
+        assert.equal(symlinkRes.verified, false)
+        assert.match(symlinkRes.reason, /符号链接|数据目录之外/)
+
+        const regularPdfRes = await checker.inspect({ file: '原始资料/regular.pdf', excerpt: 'content' })
+        assert.equal(regularPdfRes.verified, false)
+        if (!regularPdfRes.verified) assert.equal(regularPdfRes.code, 'EVIDENCE_KIND_UNSUPPORTED')
+
+        const viewPdfPage = await readOriginalEvidence(dir, {
+          kind: 'document',
+          file: '原始资料/regular.pdf',
+          locatorMeta: { kind: 'pdf-page', file: '原始资料/regular.pdf', page: 1 },
+          excerpt: 'content',
+          verified: false,
+        })
+        assert.equal(viewPdfPage.ok, false)
+        if (!viewPdfPage.ok) assert.equal(viewPdfPage.code, 'EVIDENCE_KIND_UNSUPPORTED')
+      },
+    )
+  } finally {
+    rmSync(outsideDir, { recursive: true, force: true })
+  }
+})
+
+test('deal-board surfaces duplicate opportunity unknowns instead of dropping them silently', async () => {
+  await withDataDir(
+    {
+      '销售/目标.csv': '季度,目标金额\n2026Q4,1000000\n',
+      '销售/商机表.csv': [
+        '商机ID,商机名称,客户,负责人,金额,阶段,预计签约日,已见决策人,已见预算口,还差什么,金额变化原因,备注',
+        'OPP-DUP,重复商机A,甲客户,张三,200000,方案报价,2026-12-25,是,是,,,',
+        'OPP-DUP,重复商机B,甲客户,张三,300000,方案报价,2026-12-28,是,是,,,',
+      ].join('\n'),
+    },
+    async (dir) => {
+      const overview = await runOverview(dir, { asOf: '2026-12-20', quarter: '2026Q4' })
+      const board = await buildDealBoard(dir, { asOf: '2026-12-20', quarter: '2026Q4', overview })
+      assert.ok(
+        board.unknowns.some((u) => u.item === '商机表' && u.reason.includes('OPP-DUP') && u.reason.includes('重复')),
+        `dealBoard must surface duplicate opportunity OPP-DUP unknown, got ${JSON.stringify(board.unknowns)}`,
+      )
+      assert.ok(
+        overview.unknowns.some((u) => u.item === '商机表' && u.reason.includes('OPP-DUP')),
+        'overview must surface duplicate opportunity OPP-DUP unknown',
+      )
+    },
+  )
 })
 
 test('missing 合同.csv with readable 回款计划.csv surfaces unmatched contract warnings in both overview and dealBoard', async () => {

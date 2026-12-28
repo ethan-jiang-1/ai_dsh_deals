@@ -4,13 +4,29 @@ import { readFileSync } from 'node:fs'
 export const name = 'deals-session-replay-probe'
 export const inject = ['sessionController']
 
+export interface ProbeScriptTurn {
+  readonly prompt: string
+  readonly timeoutMs?: number
+  readonly inputRequiredReply?: string
+}
+
 interface ProbeRunItem {
   readonly runKey: string
   readonly scenarioId: string
   readonly trial: number
   readonly workspaceDir: string
-  readonly prompt: string
+  readonly prompt?: string
+  readonly turns?: readonly ProbeScriptTurn[]
   readonly timeoutMs: number
+}
+
+interface ProbeTurnResult {
+  readonly turnIndex: number
+  readonly stopReason: 'idle' | 'input-required' | 'timeout'
+  readonly pendingInput: readonly string[]
+  readonly cursor: number
+  readonly durationMs: number
+  readonly usedInputReply: boolean
 }
 
 interface ProbeManifest {
@@ -46,6 +62,23 @@ interface ProbeContextLike {
   readonly effect: (fn: () => () => void) => void
 }
 
+function isValidScriptTurn(value: unknown): value is ProbeScriptTurn {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const t = value as Record<string, unknown>
+  if (typeof t.prompt !== 'string' || t.prompt.trim() === '') return false
+  if (t.timeoutMs !== undefined) {
+    if (typeof t.timeoutMs !== 'number' || !Number.isFinite(t.timeoutMs) || t.timeoutMs <= 0 || t.timeoutMs > 2_147_483_647) {
+      return false
+    }
+  }
+  if (t.inputRequiredReply !== undefined) {
+    if (typeof t.inputRequiredReply !== 'string' || t.inputRequiredReply.trim() === '') {
+      return false
+    }
+  }
+  return true
+}
+
 function isManifest(value: unknown): value is ProbeManifest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const runs = (value as { runs?: unknown }).runs
@@ -56,11 +89,18 @@ function isManifest(value: unknown): value is ProbeManifest {
     const r = item as Record<string, unknown>
     if (typeof r.runKey !== 'string' || r.runKey === '' || seenKeys.has(r.runKey)) return false
     seenKeys.add(r.runKey)
+    const hasPrompt = typeof r.prompt === 'string' && r.prompt.trim() !== ''
+    const hasTurns = r.turns !== undefined
+    if (r.prompt !== undefined && !hasPrompt) return false
+    if (hasPrompt === hasTurns) return false
+    if (hasTurns) {
+      if (!Array.isArray(r.turns) || r.turns.length < 1 || r.turns.length > 20) return false
+      if (!r.turns.every(isValidScriptTurn)) return false
+    }
     return (
       typeof r.scenarioId === 'string' && r.scenarioId !== ''
       && typeof r.trial === 'number' && Number.isInteger(r.trial) && r.trial >= 1
       && typeof r.workspaceDir === 'string' && r.workspaceDir !== ''
-      && typeof r.prompt === 'string' && r.prompt.trim() !== ''
       && typeof r.timeoutMs === 'number' && Number.isFinite(r.timeoutMs) && r.timeoutMs > 0 && r.timeoutMs <= 2_147_483_647
     )
   })
@@ -112,30 +152,65 @@ export function apply(ctx: ProbeContextLike): void {
         activeControllers.add(ctrl)
         let sessionId: string | null = null
         let agentPreset: string | null = null
+        const scriptTurns: readonly ProbeScriptTurn[] = run.turns
+          ?? (run.prompt !== undefined ? [{ prompt: run.prompt }] : [])
         try {
+          if (scriptTurns.length === 0) {
+            throw new Error('run has no prompt or turns')
+          }
           const created = await ctx.sessionController.create({
             cwd: run.workspaceDir,
             agentPreset: 'deals',
           })
           sessionId = created.sessionId
           agentPreset = created.agentPreset ?? null
-          await ctx.sessionController.prompt({
-            requestId: randomUUID(),
-            sessionId: created.sessionId,
-            mode: 'queue',
-            content: [{ type: 'text', text: run.prompt }],
-          }, ctrl.signal)
-          const waitRes = await ctx.sessionController.wait({
-            sessionId: created.sessionId,
-            timeoutMs: run.timeoutMs,
-          }, ctrl.signal)
-          if (waitRes.reason === 'input-required' || waitRes.reason === 'timeout') {
-            try {
-              ctx.sessionController.cancel({ sessionId: created.sessionId })
-            } catch {
-              // Best-effort cancellation on stuck/timed-out turn.
+          const turnResults: ProbeTurnResult[] = []
+          for (let t = 0; t < scriptTurns.length; t += 1) {
+            const turn = scriptTurns[t]
+            const turnStartedAt = Date.now()
+            const turnTimeoutMs = turn.timeoutMs ?? run.timeoutMs
+            await ctx.sessionController.prompt({
+              requestId: randomUUID(),
+              sessionId: created.sessionId,
+              mode: 'queue',
+              content: [{ type: 'text', text: turn.prompt }],
+            }, ctrl.signal)
+            let waitRes = await ctx.sessionController.wait({
+              sessionId: created.sessionId,
+              timeoutMs: turnTimeoutMs,
+            }, ctrl.signal)
+            let usedInputReply = false
+            if (waitRes.reason === 'input-required' && turn.inputRequiredReply !== undefined) {
+              usedInputReply = true
+              await ctx.sessionController.prompt({
+                requestId: randomUUID(),
+                sessionId: created.sessionId,
+                mode: 'queue',
+                content: [{ type: 'text', text: turn.inputRequiredReply }],
+              }, ctrl.signal)
+              waitRes = await ctx.sessionController.wait({
+                sessionId: created.sessionId,
+                timeoutMs: turnTimeoutMs,
+              }, ctrl.signal)
+            }
+            turnResults.push({
+              turnIndex: t + 1,
+              stopReason: waitRes.reason,
+              pendingInput: [...waitRes.state.pendingInput],
+              cursor: waitRes.state.cursor,
+              durationMs: Date.now() - turnStartedAt,
+              usedInputReply,
+            })
+            if (waitRes.reason !== 'idle') {
+              try {
+                ctx.sessionController.cancel({ sessionId: created.sessionId })
+              } catch {
+                // Best-effort cancellation on stuck/timed-out turn.
+              }
+              break
             }
           }
+          const lastTurn = turnResults[turnResults.length - 1]
           completed += 1
           console.log(`BEHAVIOR_EVAL_SESSION_ITEM ${JSON.stringify({
             runKey: run.runKey,
@@ -143,10 +218,13 @@ export function apply(ctx: ProbeContextLike): void {
             trial: run.trial,
             sessionId,
             agentPreset,
-            stopReason: waitRes.reason,
-            pendingInput: [...waitRes.state.pendingInput],
-            cursor: waitRes.state.cursor,
+            stopReason: lastTurn.stopReason,
+            pendingInput: [...lastTurn.pendingInput],
+            cursor: lastTurn.cursor,
             durationMs: Date.now() - startedAt,
+            turnsPlanned: scriptTurns.length,
+            turnsCompleted: turnResults.length,
+            turnResults,
             error: null,
           })}`)
         } catch (error) {
@@ -161,6 +239,9 @@ export function apply(ctx: ProbeContextLike): void {
             pendingInput: [],
             cursor: null,
             durationMs: Date.now() - startedAt,
+            turnsPlanned: scriptTurns.length,
+            turnsCompleted: 0,
+            turnResults: [],
             error: error instanceof Error ? error.message : String(error),
           })}`)
         } finally {

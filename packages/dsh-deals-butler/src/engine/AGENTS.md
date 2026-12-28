@@ -11,9 +11,12 @@
 - 证据只有在原文摘录校验通过后才能标「已发现」；校验目录逃逸、符号链接和自引用；中间表/快照不能当原文证据。
 - `RISK_DEFINITIONS` 是风险类别唯一登记表；上限与工具说明由此自动派生，不手写第二份数字。
 - 同一事实只有一个 owner：算账、蓝图合并、工作流双门禁与眼前生意盘均在唯一内核 helper 内推导，外层不得复制第二套状态机；新出口加跨出口等价断言。
-- 严守单向分层与浏览器安全：禁止从 `tools/`、`host/`、`client/` 导入，禁止 `export *` Barrel 与循环依赖（`checks/rules/module-boundaries.ts`）；被 `client/` 运行时引入的 `*-core.ts` / `workflow-contract.ts` 不得引入 `node:*`。
+- 严守单向分层与浏览器安全：禁止从 `tools/`、`host/`、`client/` 导入，禁止 `export *` Barrel 与循环依赖（`checks/rules/module-boundaries.ts`）；被 `client/` 运行时引入及浏览器安全深模块入口（`policy/index.ts`、`workflow/{contract,index}.ts`、`deal-clause-text.ts`）均不得传递引入 `node:*`。
+- **深模块 DAG 契约（Wave 3–4）**：`policy/` 对外暴露 `index.ts`（浏览器安全，统一 `EffectivePolicy`、禁双标志 `respectInputThresholds`、`runMoqStressSweep` 默认 `company-policy-wins`）、`loader.ts`（Node 只读）与 `store.ts`（Node 原子写 `mutateCompanyOverlay`）；`workflow/` 对外暴露 `contract.ts`（纯叶，严禁导入 `policy/` 防 type-only 环）、`index.ts`（浏览器安全，与 `runner.ts` 共享单轨 `preflightWorkflowExecution` + `partitionWaveSteps`）与 `runner.ts`（Node 执行器，注入 `SubagentRunnerPort`）；`ledger/` 对外暴露 `contract.ts`（浏览器安全，含 `EvidenceLocator` 判别联合与不动点 `while (grew)` 版 `relatedEntityIds`）、`io.ts`（Node 底层读表/证据，严禁导入 `l1.ts`/`snapshot.ts`/`remote-cache.ts`）与 `index.ts`（Node 门面 `loadWorkspaceLedger`/`computeLedgerSignature`），保留 `BUG-523` 口径 B。共享纯文本格式化（`deal-clause-text.ts`）与结构化消息码（`i18n-codes.ts`）驻留 `engine/`。
+- **结构化 i18n 与投影转发（Wave 4）**：引擎新增文案/原因/定位同步输出 `{ code, params }`、`*Code`、`locatorMeta` 与 `sourceCode`（`tableFieldCodeFromHeader` 优先于 `canonicalField` 防 `商机ID` 退回 `'id'`）；任何中间映射（如 `home.ts` `normalizeHealthForBoard`）必须转发 `sourceCode`/`locatorMeta`/`structuredFields`/`origin`/`sourceType`；`validateEvidenceLocator` 须先判 `typeof rec.file === 'string'` 再做词法校验。
+- 私有 `lib/` 文件按高内聚拆分（软目标 ≤600 行，Rule 10 硬顶 800 行）；跨测试文件只准导入域根公开入口（Rule 9）。
 - 改规则/阈值/口径时同步 `DATA-CONTRACT.md`、`EVIDENCE.md`、`docs/GLOSSARY.md`、`deals-workspace/生意管家/规则.json`、`presets/deals/skills/deals-health-triage/SKILL.md` 与测试。
-- 改表格字段/解析时同步 `table-specs.ts`、`data.ts`、`records.ts`、`DATA-CONTRACT.md`、`EVIDENCE.md`、`deals-workspace/`、`tests/engine/` 与 `deals-data-contract/SKILL.md`。
+- 改表格字段/解析时同步 `table-specs.ts`、`ledger/{contract,io,index}.ts`、`DATA-CONTRACT.md`、`EVIDENCE.md`、`deals-workspace/`、`tests/engine/` 与 `deals-data-contract/SKILL.md`。
 
 ## 测试
 

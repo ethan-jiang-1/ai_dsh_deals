@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
-import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
-import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
-import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
+import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
+import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 
 const quote = {
   quoteAmountCents: 1_000_000, vatRateBps: 900, directCostCents: 500_000,

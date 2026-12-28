@@ -4,8 +4,8 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
-import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
-import { ChildRolePolicyStore, runMultiRoleWorkflow } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
+import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
+import { ChildRolePolicyStore, runMultiRoleWorkflow } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 
 const demo = resolve('deals-workspace/生意管家')
 const baseline = (sampleSize: number, thresholdBps = 9000) => ({ projectType: '工程', sampleSize, personDaysHundredths: 160000, dayRateCents: 180000, durationDays: 150, thresholdBps })

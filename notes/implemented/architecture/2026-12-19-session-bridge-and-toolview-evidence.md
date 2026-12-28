@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-1. **`evidenceIdOf` 单一事实源**：把 `EVIDENCE_ID_PATTERN`、`evidenceIdOf`、`decorateEvidenceIds` 下沉到 [evidence.ts](../../../packages/dsh-deals-butler/src/engine/evidence.ts)，由 `home.ts` 与 `src/tools/presentation-meta.ts` 共用，确保会话工具卡片的证据 ID 与 `/deals-butler/evidence` 完全一致。
+1. **`evidenceIdOf` 单一事实源**：把 `EVIDENCE_ID_PATTERN`、`evidenceIdOf`、`decorateEvidenceIds` 下沉到 [ledger/io.ts](../../../packages/dsh-deals-butler/src/engine/ledger/io.ts)（Wave 4 由原 `evidence.ts` 收敛），由 `home.ts` 与 `src/tools/presentation-meta.ts` 共用，确保会话工具卡片的证据 ID 与 `/deals-butler/evidence` 完全一致。
 2. **有界 `output.presentationMeta`**：只在 `deals_overview`、`deals_health`、`deals_quote` 上挂 `output.presentationMeta(args, value)`，输出 `schemaVersion: 1`、`asOf`、`quarter`、`dataDir`、`evidenceRouteCompatible`、`rows <= 8`、`evidenceChips <= 12`、`excerpt <= 160` 字符。`output.render` 保持不变，防止未经修剪的 `ToolResultNode.meta` 膨胀会话日志。
 3. **非默认目录显式降级**：工具调用了与当前 Host 默认数据目录不一致的 `dataDir` 时，`evidenceRouteCompatible` 置为 `false`，`tool.call.toolview` 将证据标签渲染为不可点击文本，杜绝跳到错误目录或假 404。
 4. **DSH `0.3.0-rc.4` 原生联动**：

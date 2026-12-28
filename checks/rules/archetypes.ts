@@ -269,19 +269,19 @@ export async function verifyArchetypes(
 
   if (options.skipDynamicImports) return problems
 
-  let declarativeEvalMod: typeof import('../../packages/dsh-deals-butler/src/engine/declarative-eval.ts')
-  let blueprintLoaderMod: typeof import('../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts')
+  let declarativeEvalMod: typeof import('../../packages/dsh-deals-butler/src/engine/policy/index.ts')
+  let blueprintLoaderMod: typeof import('../../packages/dsh-deals-butler/src/engine/policy/loader.ts')
   let dealEconMod: typeof import('../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts')
   let rulesCoreMod: typeof import('../../packages/dsh-deals-butler/src/engine/rules-core.ts')
-  let workflowGateMod: typeof import('../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts')
+  let workflowGateMod: typeof import('../../packages/dsh-deals-butler/src/engine/workflow/index.ts')
   try {
     const engineDir = join(root, 'packages', 'dsh-deals-butler', 'src', 'engine')
     const importEngine = (file: string): Promise<unknown> => import(pathToFileURL(join(engineDir, file)).href)
-    declarativeEvalMod = await importEngine('declarative-eval.ts') as typeof declarativeEvalMod
-    blueprintLoaderMod = await importEngine('blueprint-loader.ts') as typeof blueprintLoaderMod
+    declarativeEvalMod = await importEngine('policy/index.ts') as typeof declarativeEvalMod
+    blueprintLoaderMod = await importEngine('policy/loader.ts') as typeof blueprintLoaderMod
     dealEconMod = await importEngine('deal-economics-core.ts') as typeof dealEconMod
     rulesCoreMod = await importEngine('rules-core.ts') as typeof rulesCoreMod
-    workflowGateMod = await importEngine('workflow-gate-core.ts') as typeof workflowGateMod
+    workflowGateMod = await importEngine('workflow/index.ts') as typeof workflowGateMod
   } catch (error) {
     fail(`archetypes 动态加载评估器失败：${error instanceof Error ? error.message : String(error)}`)
     return problems

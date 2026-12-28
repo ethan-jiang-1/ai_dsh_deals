@@ -34,19 +34,26 @@ export interface PageRuntimeGuardOptions {
   readonly maxSamples?: number
 }
 
-function isRecord(value: unknown): value is Record<string, any> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function exceptionText(details: any): string {
-  const description = details?.exception?.description
-  if (typeof description === 'string' && description.trim() !== '') return description
-  const text = details?.text
+function exceptionText(details: unknown): string {
+  if (!isRecord(details)) return 'unknown exception'
+  const exception = details.exception
+  if (isRecord(exception) && typeof exception.description === 'string' && exception.description.trim() !== '') {
+    return exception.description
+  }
+  const text = details.text
   return typeof text === 'string' && text.trim() !== '' ? text : 'unknown exception'
 }
 
-function isUnhandledRejection(details: any): boolean {
-  return /Uncaught \(in promise\)|unhandled promise/i.test(`${details?.text ?? ''} ${details?.exception?.description ?? ''}`)
+function isUnhandledRejection(details: unknown): boolean {
+  if (!isRecord(details)) return false
+  const text = typeof details.text === 'string' ? details.text : ''
+  const exception = details.exception
+  const description = isRecord(exception) && typeof exception.description === 'string' ? exception.description : ''
+  return /Uncaught \(in promise\)|unhandled promise/i.test(`${text} ${description}`)
 }
 
 /**
@@ -71,26 +78,32 @@ export class PageRuntimeGuard {
   observe(message: unknown): void {
     if (!isRecord(message)) return
     const method = message.method
+    const params = isRecord(message.params) ? message.params : undefined
     if (method === 'Runtime.exceptionThrown') {
-      const details = message.params?.exceptionDetails
+      const details = params?.exceptionDetails
       this.issues.push({
         kind: isUnhandledRejection(details) ? 'unhandled-rejection' : 'uncaught-exception',
         text: this.redact(exceptionText(details)),
       })
       return
     }
-    if (method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
-      const text = (message.params.args ?? [])
-        .map((arg: any) => (arg?.value !== undefined ? arg.value : arg?.description ?? ''))
+    if (method === 'Runtime.consoleAPICalled' && params?.type === 'error') {
+      const rawArgs = Array.isArray(params.args) ? params.args : []
+      const text = rawArgs
+        .map((arg: unknown) => {
+          if (!isRecord(arg)) return ''
+          if (arg.value !== undefined) return String(arg.value)
+          return typeof arg.description === 'string' ? arg.description : ''
+        })
         .join(' ')
-      if (this.consoleErrorFilter(String(text))) {
-        this.issues.push({ kind: 'console-error', text: this.redact(String(text)) })
+      if (this.consoleErrorFilter(text)) {
+        this.issues.push({ kind: 'console-error', text: this.redact(text) })
       }
       return
     }
     if (method === 'Network.responseReceived') {
-      const response = message.params?.response
-      if (typeof response?.url === 'string' && typeof response?.status === 'number') {
+      const response = params?.response
+      if (isRecord(response) && typeof response.url === 'string' && typeof response.status === 'number') {
         this.recordResponse(response.url, response.status)
       }
     }

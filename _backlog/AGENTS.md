@@ -30,7 +30,7 @@
 ## 状态即下一步
 
 - `推敲中` → 查证/收敛；`现在做` 票齐 → `待落地`；`以后做/不做/并入已有` → `已结`（去向）；缺用户判断 → `等人拍板`。
-- `待落地` 前先写去向（`proposed` 评审 / `implemented` 交付）；`待落地` 不是授权；交付/载体成立 → `已结`。
+- `待落地` 前先写去向（`proposed` 评审 / `implemented` 交付）与预约定公开 Seam（附 1 行权衡）；`待落地` 不是授权；交付/载体成立 → `已结`。
 - `排查中` → `修复就绪`（根因 + 修法 + 判据；P1/P2 可按 [AGENTS 操作权限矩阵](../AGENTS.md#操作权限矩阵) 自授权，P0/矩阵列为需用户决定的触碰面 → `等人拍板`）；`修复落地` → 跑判据/记证据/审查 → `已修`。
 - `调研中` → 结论写入 `> 结论：` + `产出的卡` → `已定性`；无活跃消费者 → 整目录归档。
 - `已结/已修` 只在归档池；与去向载体同变更；永不重开（复发 = 引用旧卡的新卡）。
@@ -43,7 +43,7 @@
 
 - `待落地` = `结论倾向：现在做` + 非空 `## 验收标准` + `## 方案与取舍` + `## 关闭条件` + `## 落地记录`（开工/进行中）+ `去向`（proposed/implemented）+ 方案。只用于现在做。
 - `修复就绪` = `## 复现` + `## 根因` + `## 修法` + `## 牵出的失败类` + 非空 `## 修复判据` + `授权：` 行；P1/P2 修理型的授权范围与不可自授权的触碰面以 [AGENTS 操作权限矩阵](../AGENTS.md#操作权限矩阵) 为准。
-- `修复落地`/`已修` = 另有 `json fix-evidence` 块（changes/red/green/guard；`opened >= 2026-12-23` 另必填 `mistakeClass`、`leverageLayer` L1–L5，落 L3–L5 必填 `whyHigherLayerFailed`；同类 ≥2 次触发二次熔断打前提）、`## 修复落地` 与 `去向` 行（`none` 或 `implemented` + live Agent Note link）；`已修` 还要判据满足、证据记录、`审查：` 通过或跳过已记（P0/P1 与批次收口走非实现者只报告 `interrogate` 实跑破壁验收）、去向成立，并与归档同变更。Notes 资格按 [notes/README.md](../notes/README.md#什么时候写)（不按严重级/大小；机械性/局部修改豁免）。
+- `修复落地`/`已修` = 另有 `json fix-evidence` 块（changes/red/green/guard；`opened >= 2026-12-23` 另必填 `mistakeClass`、`leverageLayer` L1–L5，落 L3–L5 必填 `whyHigherLayerFailed`；同类 ≥2 次须升维至 L1/L2 并填 `premiseFalsified`，`opened >= 2026-12-28` 另必填 `structuralGuard`）、`## 修复落地` 与 `去向` 行（`none` 或 `implemented` + live Agent Note link）；`已修` 还要判据满足、证据记录、`审查：` 通过（P0/P1 与批次收口走 Fresh-Context `Spec ∥ Standards` 双轴审查，参考 [CODING_STANDARDS.md](../CODING_STANDARDS.md)）或跳过已记、去向成立，并与归档同变更。Notes 资格按 [notes/README.md](../notes/README.md#什么时候写)。
 - `已结` = 有 `## 落地记录` 的卡另有非空 `## 验收标准` + `json issue-evidence`（changes/criteria/gates/unverified）+ `审查：` 行；`去向` 必须是 live Markdown link（载体成立）；审查或跳过已记 + 业务验收（如需）+ 归档同变更。活跃卡 `可关闭：否`，`是` 只随归档翻转。旧卡没有 `## 落地记录` 的按历史卡处理，不重写。
 - issue `opened ≥ 2026-12-25` 另需非空 `## 真实面`（真实 DSH/页面面由哪条 probe 覆盖，或未验证及原因）；形状门见 `checks/rules/backlog.ts`。
 - `已定性` = 结论 + 证据评审 + `产出的卡` 已链；归档靠目录，不设独立状态。

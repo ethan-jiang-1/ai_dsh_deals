@@ -34,36 +34,8 @@ export interface ThreeLockLegacyExemption {
   readonly owner: string
 }
 
-const LEGACY_TEST_EXEMPTION_LOCK: ThreeLockLegacyExemption = {
-  reason: 'pre-v4 batch-named test file kept for historical card references',
-  expires: '2027-02-28',
-  owner: '@deals-owner',
-}
-
-export const LEGACY_BATCH_NAMED_TEST_FILES: Readonly<Record<string, ThreeLockLegacyExemption>> = {
-  'tests/checks/bugfix.contract.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/checks/hunt-doc-fixes.contract.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/bugfix.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/hunt-client-fixes.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/phase2-dsh-native.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/v2-brief-sandbox.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/v2-session-toolview.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/v2-seven-gaps-ui.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/wave2-configbay-and-command.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/wave2-session-desk-and-dock.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/wave2-studio-lineage-drawer.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/client/wave2-v8-modal-and-board.client.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/engine/bugfix.contract.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/engine/hunt-fixes.contract.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/engine/hunt-parser-fixes.contract.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/engine/phase2-audit-fixes.contract.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/host/bugfix.host.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/host/hunt-host-fixes.host.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/host/wave1-signature-binding.host.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/tools/bugfix.tooling.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/tools/hunt-guard-fixes.tooling.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-  'tests/tools/hunt-tool-fixes.tooling.test.ts': LEGACY_TEST_EXEMPTION_LOCK,
-}
+// All legacy batch-named test files were migrated to domain names in Wave 2 (2026-12-28).
+export const LEGACY_BATCH_NAMED_TEST_FILES: Readonly<Record<string, ThreeLockLegacyExemption>> = {}
 
 function todayLocalIso(): string {
   const override = process.env.CODE_INVARIANTS_TODAY
@@ -72,7 +44,7 @@ function todayLocalIso(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
-export const BATCH_TEST_NAME_RE = /^(?:bugfix|hunt\d*|repro|v\d+|wave\d+|phase\d+)(?:-|\.)/
+export const BATCH_TEST_NAME_RE = /(?:^|-)(?:bugfix|hunt\d*|repro|v\d+|wave\d+|w\d+|phase\d+|hardening|seven-gaps)(?:-|\.)/
 
 const ACTIVE_BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const BUG_ID_RE = /^BUG-\d{3,5}$/
@@ -541,15 +513,51 @@ function buildXfailExportGraph(files: XfailFileInfo[], root: string): Map<string
 }
 
 function scanKnownBugCalls(root: string = REPO_ROOT): KnownBugCall[] {
-  const files: XfailFileInfo[] = []
+  const rawEntries: Array<{ file: string; rel: string; raw: string }> = []
+  const byRel = new Map<string, { file: string; rel: string; raw: string }>()
   for (const sub of ['tests', 'probes']) {
     const base = join(root, sub)
     for (const file of walkTsFiles(root, base)) {
       const rel = relative(root, file).replaceAll('\\', '/')
       const raw = readFileSync(file, 'utf8')
-      const sf = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true, /\.(?:tsx|jsx)$/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
-      files.push({ file, rel, sf, constStrings: collectConstStrings(sf) })
+      const entry = { file, rel, raw }
+      rawEntries.push(entry)
+      byRel.set(rel, entry)
     }
+  }
+  // Cheap text pre-filter: only AST-parse files that mention knownBug/evaluateKnownBug/xfail
+  // or transitively import/re-export a candidate file. Cuts xfail=0 runs from ~228 parses to 0-1.
+  const XFAIL_TEXT_SEED_RE = /\b(?:knownBug|evaluateKnownBug|xfail)\b/
+  const REL_SPEC_RE = /['"]([^'"]*\.?\.\/[^'"]+)['"]/g
+  const candidates = new Set<string>()
+  for (const entry of rawEntries) {
+    if (entry.rel === XFAIL_REL_PATH || XFAIL_TEXT_SEED_RE.test(entry.raw)) {
+      candidates.add(entry.rel)
+    }
+  }
+  const hasRealCandidate = [...candidates].some((rel) => rel !== XFAIL_REL_PATH)
+  if (!hasRealCandidate) return []
+  while (true) {
+    let added = false
+    for (const entry of rawEntries) {
+      if (candidates.has(entry.rel)) continue
+      for (const match of entry.raw.matchAll(REL_SPEC_RE)) {
+        const resolved = resolveRelativeModule(entry.file, match[1], root)
+        if (resolved !== null && candidates.has(resolved)) {
+          candidates.add(entry.rel)
+          added = true
+          break
+        }
+      }
+    }
+    if (!added) break
+  }
+  const files: XfailFileInfo[] = []
+  for (const rel of candidates) {
+    const entry = byRel.get(rel)
+    if (!entry) continue
+    const sf = ts.createSourceFile(entry.file, entry.raw, ts.ScriptTarget.Latest, true, /\.(?:tsx|jsx)$/i.test(entry.file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    files.push({ file: entry.file, rel: entry.rel, sf, constStrings: collectConstStrings(sf) })
   }
   const exportsByRel = buildXfailExportGraph(files, root)
   const refs: KnownBugCall[] = []

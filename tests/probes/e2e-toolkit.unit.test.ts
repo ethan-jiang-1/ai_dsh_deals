@@ -572,46 +572,44 @@ test('every E2E finalize site goes through the single validated receipt gate', (
   )
 })
 
-test('E2E asset map line counts match the working tree (BUG-464)', () => {
+test('E2E asset map references live probe paths and covers every check:runtime probe (no brittle line-count lock)', () => {
   const mapUrl = new URL('../../docs/verification/E2E-ASSET-MAP.md', import.meta.url)
   const map = readFileSync(mapUrl, 'utf8')
-  let checked = 0
-  let checkedDir = false
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+    scripts: Record<string, string>
+  }
+  const runtimeProbes = [...pkg.scripts['check:runtime']!.matchAll(/node\s+(probes\/[^\s&]+\.ts)/g)].map((m) => m[1]!)
+  assert.ok(runtimeProbes.length >= 8, `expected check:runtime to run >=8 probes, found ${runtimeProbes.length}`)
+  for (const probeRel of runtimeProbes) {
+    assert.ok(
+      map.includes(`../../${probeRel}`),
+      `E2E-ASSET-MAP.md must document check:runtime probe ${probeRel}`,
+    )
+  }
+  let checkedLinks = 0
+  let checkedE2eDir = false
   for (const line of map.split('\n')) {
     if (!line.startsWith('| [')) continue
     const cells = line.split('|').map((cell) => cell.trim())
     const links = [...cells[1]!.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)].map((m) => m[1]!)
     if (links.length === 0 || !links.every((href) => href.startsWith('../../probes/'))) continue
-    if (links.length === 1 && links[0]!.endsWith('/')) {
-      const dirUrl = new URL(links[0]!, mapUrl)
-      const tsFiles = readdirSync(dirUrl).filter((name: string) => name.endsWith('.ts')).sort()
-      const totalMatch = /^(\d+)/.exec(cells[2]!)
-      assert.ok(totalMatch, `directory probe row must start with integer total line count: ${cells[2]}`)
-      const listedNames = [...cells[1]!.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.replace(/\.ts$/, '')).sort()
-      const actualNames = tsFiles.map((name: string) => name.replace(/\.ts$/, '')).sort()
-      assert.deepEqual(listedNames, actualNames, `E2E asset map directory row must list every .ts file under ${links[0]}`)
-      const fileCounts = tsFiles.map((name: string) => (readFileSync(new URL(name, dirUrl), 'utf8').match(/\n/g) ?? []).length)
-      const sum = fileCounts.reduce((acc, n) => acc + n, 0)
-      assert.equal(Number(totalMatch[1]), sum, `E2E asset map total line count is stale for ${links[0]}`)
-      const breakdownMatch = /\(([^)]+)\)/.exec(cells[2]!)
-      assert.ok(breakdownMatch, `directory probe row must carry per-file breakdown: ${cells[2]}`)
-      const parts = breakdownMatch[1]!.split('+').map((part) => Number(part.trim()))
-      assert.deepEqual(parts, fileCounts, `per-file breakdown must match sorted files (${tsFiles.join(', ')}) for ${links[0]}`)
-      checkedDir = true
-      checked += tsFiles.length
-      continue
-    }
-    const counts = cells[2]!.split('+').map((part) => Number(part.trim()))
-    if (counts.length !== links.length || counts.some((n) => !Number.isInteger(n))) continue
-    for (let i = 0; i < links.length; i += 1) {
-      const abs = new URL(links[i]!, mapUrl)
-      const actual = (readFileSync(abs, 'utf8').match(/\n/g) ?? []).length
-      assert.equal(counts[i], actual, `E2E asset map line count is stale for ${links[i]}`)
-      checked += 1
+    assert.ok((cells[3] ?? '').trim().length > 0, `asset map row must describe observation surface: ${cells[1]}`)
+    assert.ok((cells[4] ?? '').trim().length > 0, `asset map row must explain why not downshifted: ${cells[1]}`)
+    for (const href of links) {
+      const targetUrl = new URL(href, mapUrl)
+      assert.equal(existsSync(targetUrl), true, `E2E-ASSET-MAP.md target does not exist: ${href}`)
+      checkedLinks += 1
+      if (href === '../../probes/e2e/') {
+        const tsFiles = readdirSync(targetUrl).filter((name: string) => name.endsWith('.ts')).sort()
+        const listedNames = [...cells[1]!.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.replace(/\.ts$/, '')).sort()
+        const actualNames = tsFiles.map((name: string) => name.replace(/\.ts$/, '')).sort()
+        assert.deepEqual(listedNames, actualNames, `E2E asset map directory row must list every .ts file under ${href}`)
+        checkedE2eDir = true
+      }
     }
   }
-  assert.equal(checkedDir, true, 'expected directory row check for ../../probes/e2e/ to run (no silent skip)')
-  assert.ok(checked >= 18, `expected at least 18 per-probe line counts in the asset map, checked ${checked}`)
+  assert.equal(checkedE2eDir, true, 'expected directory row check for ../../probes/e2e/ to run')
+  assert.ok(checkedLinks >= runtimeProbes.length, `expected >= ${runtimeProbes.length} live probe links, checked ${checkedLinks}`)
 })
 
 test('BUG-514 won-no-contract oracle fails closed when the target deal is missing', () => {

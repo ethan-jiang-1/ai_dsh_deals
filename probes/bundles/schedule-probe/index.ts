@@ -27,7 +27,27 @@ const SPECS = [
  * RRULE schedules targeting that session, print their records, then delete the
  * schedules. It never runs when DEALS_SCHEDULE_PROBE is not exactly "1".
  */
-export function apply(ctx: any) {
+interface ScheduleProbeContext {
+  readonly sessionController: {
+    readonly create: (input: { readonly cwd: string | undefined; readonly agentPreset: string }) => Promise<{
+      readonly sessionId: string
+      readonly agentPreset?: string
+    }>
+  }
+  readonly schedule: {
+    readonly create: (input: {
+      readonly title: string
+      readonly prompt: string
+      readonly timing: { readonly kind: 'rrule'; readonly rrule: string }
+      readonly target: { readonly kind: 'session'; readonly sessionId: string }
+    }) => Promise<Record<string, unknown> & { readonly id: string }>
+    readonly edit: (input: { readonly id: string; readonly action: 'delete' }) => Promise<unknown>
+    readonly list: (input: { readonly active: boolean }) => Promise<{ readonly total: number }>
+  }
+  readonly effect: (fn: () => () => void) => void
+}
+
+export function apply(ctx: ScheduleProbeContext) {
   if (process.env.DEALS_SCHEDULE_PROBE !== '1') return
   let done = false
   const timer = setInterval(async () => {

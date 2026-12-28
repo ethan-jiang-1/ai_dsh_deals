@@ -10,6 +10,7 @@
  * Strictly zero top-level React imports and zero Node built-ins.
  */
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from '../engine/quote-core.ts'
+import { verdictToCode, type VerdictCode } from '../engine/i18n-codes.ts'
 import type { ClientComponent, ClientEvidenceLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
 import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
@@ -29,7 +30,7 @@ import {
   buildDealRiskHandoffPrompt,
   buildQuoteDeskPrompt,
 } from './handoff-prompts.ts'
-import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, localizeEvidenceLocator, safeIntOrNull, VERDICT } from './helpers.ts'
+import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, localizeEvidenceLocator, safeIntOrNull } from './helpers.ts'
 import { collapseRightbar } from './dsh-bridge.ts'
 import { createEvidenceLoader } from './evidence-load.ts'
 import { handleStackedDialogKeyDown, registerStackedDialog, type DialogContainerLike } from './dialog-focus-trap.ts'
@@ -37,6 +38,13 @@ import { handleStackedDialogKeyDown, registerStackedDialog, type DialogContainer
 export { collectionInstallmentKey, type CollectionInstallmentLike }
 
 export const SESSION_DESK_VIEW_ID = 'deals-session-desk'
+
+const VERDICT_CODE_KEY: Readonly<Record<VerdictCode, string>> = Object.freeze({
+  accept: 'verdict.accept',
+  conditional: 'verdict.conditional',
+  reject: 'verdict.reject',
+  unverified: 'needsVerification',
+})
 
 /**
  * Resolve a collection anchor against the ORIGINAL `collections` array (BUG-443):
@@ -184,6 +192,7 @@ interface DeskQuoteLike extends UnknownRecord {
   readonly project?: string
   readonly projectType?: string
   readonly verdict?: string
+  readonly verdictCode?: string
   readonly verdictReason?: string
   readonly confidence?: string
   readonly trueMarginBps?: number
@@ -201,6 +210,7 @@ interface DeskRiskLike extends UnknownRecord {
   readonly id?: string
   readonly label?: string
   readonly state?: string
+  readonly stateCode?: string
   readonly confidence?: string
   readonly detail?: string
   readonly reasoning?: string
@@ -258,11 +268,11 @@ interface DeskSnapshotLike extends UnknownRecord {
 interface DeskStoreLike {
   getSnapshot(): {
     readonly snapshot: ClientSnapshotLike | null
-    readonly focusAnchorId?: string | null
+    readonly snapshotVersion: string
     readonly seamExtensions?: { readonly heroCardMetaByAnchor?: Readonly<Record<string, HeroCardMeta>> }
   }
   subscribe(listener: () => void): () => void
-  focusAnchorForSession?(sessionId: string): string | null | undefined
+  focusAnchorForSession(sessionId: string): string | null | undefined
   setPendingSeedPrompt?(sessionId: string, text: string): void
 }
 
@@ -463,7 +473,7 @@ export function createSessionDeskView(
       state.kind === 'loading'
         ? h('p', { className: 'dbt-detail-note' }, t('originalLoading'))
         : state.kind === 'error'
-          ? (item.verified && /EVIDENCE_NOT_FOUND|当前快照里没有这条证据|404/.test(state.error ?? '')
+          ? (item.verified && (state.errorCode === 'EVIDENCE_NOT_FOUND' || state.errorCode === 'HTTP_404')
             ? h('p', { className: 'dbt-detail-note' }, t('canvasAdHocEvidenceNote'))
             : h('div', null,
               h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`),
@@ -501,9 +511,7 @@ export function createSessionDeskView(
       const snapshot = fusion.snapshot
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const hasSnapshot = Boolean(snapshot && snapshot.ok !== false)
-      const sessionFocusAnchorId = typeof store.focusAnchorForSession === 'function'
-        ? store.focusAnchorForSession(sessionId)
-        : fusion.focusAnchorId
+      const sessionFocusAnchorId = store.focusAnchorForSession(sessionId)
       const initialAnchor = matchedFocusAudit
         ? `audit:${matchedFocusAudit.callId}`
         : matchedFocusCanvas
@@ -814,8 +822,13 @@ export function createSessionDeskView(
         const must = Array.isArray(quote.mustNegotiate) ? quote.mustNegotiate : []
         const history = quote.historyDeviation
         const decisionBrief = buildQuoteDecisionBrief(quote, snapshot?.effectiveRules)
-        const verdictEntry = VERDICT[String(quote.verdict ?? '')]
-        const verdictText = verdictEntry ? t(verdictEntry.key) : String(quote.verdict ?? '')
+        const resolvedVerdictCode = quote.verdictCode && Object.hasOwn(VERDICT_CODE_KEY, quote.verdictCode)
+          ? (quote.verdictCode as VerdictCode)
+          : verdictToCode(quote.verdict)
+        const verdictKey = resolvedVerdictCode && Object.hasOwn(VERDICT_CODE_KEY, resolvedVerdictCode)
+          ? VERDICT_CODE_KEY[resolvedVerdictCode]
+          : undefined
+        const verdictText = verdictKey ? t(verdictKey) : String(quote.verdict ?? '')
         const quotePrompt = buildQuoteDeskPrompt(t, {
           subject: String(quote.customer || quote.project || quote.quoteId),
           quoteId: String(quote.quoteId),
@@ -852,7 +865,7 @@ export function createSessionDeskView(
             h('div', { className: 'dbt-desk-kpi-grid dbt-tabular' },
               h('div', { className: 'dbt-desk-kpi' },
                 h('span', { className: 'dbt-desk-kpi-label' }, t('quoteTrueMargin')),
-                h('strong', { className: `dbt-desk-kpi-val${quote.verdict === '不能接' ? ' is-danger' : ''}` }, formatPct(quote.trueMarginBps)),
+                h('strong', { className: `dbt-desk-kpi-val${quote.verdictCode === 'reject' ? ' is-danger' : ''}` }, formatPct(quote.trueMarginBps)),
               ),
               h('div', { className: 'dbt-desk-kpi' },
                 h('span', { className: 'dbt-desk-kpi-label' }, t('quoteFloorMargin')),
@@ -875,7 +888,7 @@ export function createSessionDeskView(
             h('div', { className: 'dbt-desk-card', 'data-testid': 'desk-profit-bridge' },
               h('div', { className: 'dbt-desk-card-head' },
                 h('h3', null, t('deskProfitBridgeTitle')),
-                h(Badge, { tone: quote.verdict === '不能接' ? 'danger' : quote.verdict === '有条件接' ? 'warn' : 'success' },
+                h(Badge, { tone: quote.verdictCode === 'reject' ? 'danger' : quote.verdictCode === 'conditional' ? 'warn' : 'success' },
                   formatBpsBig(decisionBrief.bridge.grossMarginBps)),
               ),
               h('div', { className: 'dbt-bridge-list dbt-tabular' },
@@ -911,8 +924,11 @@ export function createSessionDeskView(
                   const pTitle = formatPathTitle(p)
                   const pAmt = formatDeskMoney(p.quoteAmountCents)
                   const pMargin = formatBpsBig(p.marginBps)
-                  const pVerdictEntry = VERDICT[String(p.verdict ?? '')]
-                  const pVerdictText = pVerdictEntry ? t(pVerdictEntry.key) : String(p.verdict ?? '')
+                  const rawPathCode = (p as { readonly verdictCode?: string; readonly verdict?: string }).verdictCode
+                  const pathCode: VerdictCode = rawPathCode && Object.hasOwn(VERDICT_CODE_KEY, rawPathCode)
+                    ? (rawPathCode as VerdictCode)
+                    : verdictToCode(p.verdict)
+                  const pVerdictText = t(VERDICT_CODE_KEY[pathCode])
                   const pPrompt = isEn
                     ? `${quote.customer || quote.project} (${quote.quoteId}): Draft negotiation talking points and must-swap conditions for "${pTitle}" (tax-included ${pAmt}, true margin ${pMargin}, verdict ${pVerdictText}).`
                     : `${quote.customer || quote.project} (${quote.quoteId})：按「${pTitle}」（含税 ${pAmt}，试算真实毛利 ${pMargin}，结论 ${pVerdictText}）整理对客谈判话术与必须换回条件。`
@@ -976,9 +992,9 @@ export function createSessionDeskView(
 
       const renderDeal = (deal: DeskDealLike) => {
         const risks: readonly DeskRiskLike[] = Array.isArray(deal.risks) ? deal.risks : []
-        const confirmedRisks = risks.filter((r) => r?.state === '已发现')
-        const pendingRisks = risks.filter((r) => r?.state === '待核实')
-        const cleanRisks = risks.filter((r) => r?.state !== '已发现' && r?.state !== '待核实')
+        const confirmedRisks = risks.filter((r) => r?.stateCode === 'flagged')
+        const pendingRisks = risks.filter((r) => r?.stateCode === 'unverified')
+        const cleanRisks = risks.filter((r) => r?.stateCode !== 'flagged' && r?.stateCode !== 'unverified')
         const dealPrompt = buildDealRiskHandoffPrompt(t, {
           name: String(deal.name ?? deal.opportunityId),
           opportunityId: String(deal.opportunityId),
@@ -989,7 +1005,7 @@ export function createSessionDeskView(
           h('div', { className: 'dbt-desk-card-head' },
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
               h('strong', null, r.label),
-              h(Badge, { tone: r.state === '已发现' ? 'danger' : (r.state === '待核实' ? 'warn' : 'success') }, r.state),
+              h(Badge, { tone: r.stateCode === 'flagged' ? 'danger' : (r.stateCode === 'unverified' ? 'warn' : 'success') }, r.state),
               r.confidence ? h(ConfidenceBadge, { value: r.confidence, t }) : null,
             ),
             Array.isArray(r.evidence) && r.evidence[0]
@@ -1129,11 +1145,11 @@ export function createSessionDeskView(
         const focusedStep = selectedAuditStepId
           ? audit.steps.find((s) => s.stepId === selectedAuditStepId) ?? audit.steps[0] ?? null
           : audit.steps[0] ?? null
-        const verdictText = audit.verdict === '能接'
+        const verdictText = audit.verdictCode === 'accept'
           ? t('verdict.accept')
-          : audit.verdict === '有条件接'
+          : audit.verdictCode === 'conditional'
             ? t('verdict.conditional')
-            : audit.verdict === '不能接'
+            : audit.verdictCode === 'reject'
               ? t('verdict.reject')
               : t('health.unverified')
         const isPositiveIntStr = (raw: string): boolean => {
@@ -1168,7 +1184,7 @@ export function createSessionDeskView(
                 h('h3', { className: 'dbt-desk-item-title' }, audit.dealTitle || audit.title),
               ),
               h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
-                h(Badge, { tone: audit.verdict === '不能接' ? 'danger' : audit.verdict === '能接' ? 'success' : 'warn' }, verdictText),
+                h(Badge, { tone: audit.verdictCode === 'reject' ? 'danger' : audit.verdictCode === 'accept' ? 'success' : 'warn' }, verdictText),
                 h(Badge, { tone: 'neutral' }, `${t('wfAuditChecksLabel')} ${audit.gateSummary.total} · ${t('wfAuditHardFloor')} ${audit.gateSummary.invariantTotal}`),
               ),
             ),
@@ -1371,7 +1387,7 @@ export function createSessionDeskView(
               item: activeEvidence,
               asOf: snapshot?.asOf ?? activeCanvas?.asOf ?? activeAudit?.asOf ?? '',
               quarter: snapshot?.quarter ?? '',
-              version: snapshot,
+              version: fusion.snapshotVersion,
               owner: evidenceSourceKey,
               // BUG-265 / BUG-421 / BUG-444: only session-level audit/canvas views
               // request scope='session'; snapshot-backed Quote/Deal/Collection tabs

@@ -1105,16 +1105,16 @@ test('BUG-276 (dossier & ledger): null overdue/collection/deal/quote amounts ren
   const dossierReg = dockRegs.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === DOSSIER_TAB_ID)
   assert.ok(dossierReg, 'deals-dossier tab must register')
 
-  store.setFocusAnchor('')
-  const dossierOverview = render(React.createElement(dossierReg.comp, { t: tZh }))
+  store.setFocusAnchor('', 's-null')
+  const dossierOverview = render(React.createElement(dossierReg.comp, { sessionId: 's-null', t: tZh }))
   assert.doesNotMatch(dossierOverview, />0 万<\/strong>/, 'dossier overview overdueCents=null / amountCents=null must not render 0 万')
 
-  store.setFocusAnchor('OPP-NULL')
-  const dossierDeal = render(React.createElement(dossierReg.comp, { t: tZh }))
+  store.setFocusAnchor('OPP-NULL', 's-null')
+  const dossierDeal = render(React.createElement(dossierReg.comp, { sessionId: 's-null', t: tZh }))
   assert.doesNotMatch(dossierDeal, />0 万<\/strong>/, 'dossier deal amountCents=null must not render 0 万')
 
-  store.setFocusAnchor('HT-NULL')
-  const dossierCol = render(React.createElement(dossierReg.comp, { t: tZh }))
+  store.setFocusAnchor('HT-NULL', 's-null')
+  const dossierCol = render(React.createElement(dossierReg.comp, { sessionId: 's-null', t: tZh }))
   assert.doesNotMatch(dossierCol, /¥0(?!\d)/, 'dossier collection null amounts must not render ¥0')
   assert.doesNotMatch(dossierCol, /\(0%\)/, 'dossier collection null ratio must not render 0%')
 })

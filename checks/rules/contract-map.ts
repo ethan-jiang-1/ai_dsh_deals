@@ -10,25 +10,31 @@ const CLAUSE_ID = /^[A-Z]{2}-\d{2}$/
 const LINK = /\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
 const COMMAND_LINE = /^(?:node --test\s+\S|pnpm \S|npm run \S|npx \S)/
 
-function sha256(text: any) {
+interface ParsedLink {
+  readonly destination: string
+  readonly path: string
+  readonly fragment: string
+}
+
+function sha256(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
-function sectionOf(text: any, heading: any) {
+function sectionOf(text: string, heading: string): string | null {
   const lines = text.split('\n')
-  const start = lines.findIndex((line: any) => line.trim() === `## ${heading}`)
+  const start = lines.findIndex((line) => line.trim() === `## ${heading}`)
   if (start === -1) return null
-  let end = lines.findIndex((line: any, index: any) => index > start && /^##\s+/.test(line))
+  let end = lines.findIndex((line, index) => index > start && /^##\s+/.test(line))
   if (end === -1) end = lines.length
   return lines.slice(start + 1, end).join('\n')
 }
 
-function cellsOf(line: any) {
-  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell: any) => cell.trim())
+function cellsOf(line: string): string[] {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
 }
 
-function linksOf(text: any) {
-  return [...text.matchAll(LINK)].map((match: any) => {
+function linksOf(text: string): ParsedLink[] {
+  return [...text.matchAll(LINK)].map((match) => {
     let destination = match[1]
     if (destination.startsWith('<') && destination.endsWith('>')) destination = destination.slice(1, -1)
     const hash = destination.indexOf('#')
@@ -40,7 +46,7 @@ function linksOf(text: any) {
   })
 }
 
-function slugify(text: any) {
+function slugify(text: string): string {
   return text
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -50,24 +56,24 @@ function slugify(text: any) {
     .replace(/\s+/g, '-')
 }
 
-function anchorsOf(text: any) {
-  const anchors = new Set()
+function anchorsOf(text: string): Set<string> {
+  const anchors = new Set<string>()
   for (const match of stripFencedCode(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
     anchors.add(slugify(match[1]))
   }
   return anchors
 }
 
-function resolveLink(mapFile: any, link: any) {
+function resolveLink(mapFile: string, link: ParsedLink): string | null {
   const clean = link.path.split(/[?#]/)[0]
   return clean === '' ? null : resolve(dirname(mapFile), clean)
 }
 
-function relativePath(root: any, target: any) {
+function relativePath(root: string, target: string): string {
   return relative(root, target).split(sep).join('/')
 }
 
-function isFile(target: any) {
+function isFile(target: string): boolean {
   try {
     return statSync(target).isFile()
   } catch {
@@ -75,8 +81,8 @@ function isFile(target: any) {
   }
 }
 
-function commandLinesOf(cell: any) {
-  return String(cell).split('\n').map((line: any) => line.trim()).filter((line: any) => COMMAND_LINE.test(line))
+function commandLinesOf(cell: string): string[] {
+  return String(cell).split('\n').map((line) => line.trim()).filter((line) => COMMAND_LINE.test(line))
 }
 
 /**
@@ -86,15 +92,15 @@ function commandLinesOf(cell: any) {
  * and has the right shape; it does not prove the assertion is semantically
  * sufficient.
  */
-export function verifyContractTestMap(root: any) {
+export function verifyContractTestMap(root: string) {
   const mapFile = join(root, MAP)
-  const problems = []
+  const problems: string[] = []
   if (!existsSync(mapFile)) return { rows: 0, problems: [`缺少 ${MAP}`] }
   const text = readFileSync(mapFile, 'utf8')
   const ledger = sectionOf(text, '条款账')
   if (ledger === null) return { rows: 0, problems: [`${MAP}: 缺少 ## 条款账`] }
 
-  const contractAnchors = new Map()
+  const contractAnchors = new Map<string, Set<string>>()
   for (const contract of CONTRACTS) {
     const file = join(root, contract)
     if (!existsSync(file)) {
@@ -178,7 +184,7 @@ function globMatchesAny(root: string, rawPattern: string): boolean {
   return walk(startDir)
 }
 
-const checkCommands = (label: any, cell: any) => {
+const checkCommands = (label: string, cell: string): string[] => {
     const commandProblems: string[] = []
     for (const commandLine of commandLinesOf(cell)) {
       const subcommands = commandLine.split(/\s*(?:&&|\|\||;|\|)\s*/).map((part: string) => part.trim())
@@ -259,8 +265,8 @@ const checkCommands = (label: any, cell: any) => {
     return commandProblems
   }
 
-  const ids = new Set()
-  const covered = new Set()
+  const ids = new Set<string>()
+  const covered = new Set<string>()
   let rows = 0
   for (const line of ledger.split('\n')) {
     if (!line.trim().startsWith('|')) continue
@@ -277,7 +283,7 @@ const checkCommands = (label: any, cell: any) => {
     if (cells[2].trim() === '') problems.push(`${MAP}: ${id} 的「必须成立的行为」不能为空`)
 
     const anchorLinks = linksOf(cells[1])
-    const contractLinks = anchorLinks.filter((link: any) => {
+    const contractLinks = anchorLinks.filter((link) => {
       const target = resolveLink(mapFile, link)
       return target !== null && CONTRACTS.includes(relativePath(root, target))
     })
@@ -286,6 +292,7 @@ const checkCommands = (label: any, cell: any) => {
     } else {
       for (const link of contractLinks) {
         const target = resolveLink(mapFile, link)
+        if (target === null) continue
         const contract = relativePath(root, target)
         covered.add(contract)
         if (link.fragment === '') {
@@ -305,7 +312,7 @@ const checkCommands = (label: any, cell: any) => {
       }
     }
 
-    const evidenceLinks = linksOf(cells[3]).filter((link: any) => {
+    const evidenceLinks = linksOf(cells[3]).filter((link) => {
       const target = resolveLink(mapFile, link)
       if (target === null) return false
       const rel = relativePath(root, target)
@@ -338,13 +345,13 @@ const checkCommands = (label: any, cell: any) => {
     problems.push(`${MAP}: 缺少 ## 边界输入台账`)
   } else {
     const boundaryRows = boundary.split('\n')
-      .filter((line: any) => line.trim().startsWith('|'))
+      .filter((line) => line.trim().startsWith('|'))
       .map(cellsOf)
-      .filter((cells: any) => cells.length >= 4 && cells[0] !== '边界类' && !/^[-:]+$/.test(cells[0]))
+      .filter((cells) => cells.length >= 4 && cells[0] !== '边界类' && !/^[-:]+$/.test(cells[0]))
     if (boundaryRows.length < 6) problems.push(`${MAP}: 边界输入台账只有 ${boundaryRows.length} 行，至少需要 6 行`)
     for (const cells of boundaryRows) {
       if (cells[2].trim() === '') problems.push(`${MAP}: 边界台账「${cells[0]}」的「应有结果」不能为空`)
-      const evidence = linksOf(cells[3]).filter((link: any) => {
+      const evidence = linksOf(cells[3]).filter((link) => {
         const target = resolveLink(mapFile, link)
         if (target === null) return false
         const rel = relativePath(root, target)

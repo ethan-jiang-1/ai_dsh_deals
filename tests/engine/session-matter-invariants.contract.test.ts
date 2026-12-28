@@ -32,7 +32,7 @@ import {
   buildOverviewMeta,
   buildQuoteMeta,
 } from '../../packages/dsh-deals-butler/src/tools/presentation-meta.ts'
-import { buildWorkflowAuditMeta } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
+import { buildWorkflowAuditMeta } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 import { find, hookReact, loadPlugin, mount } from '../helpers/client-hooks.ts'
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家', import.meta.url))
 

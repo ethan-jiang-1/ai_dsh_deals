@@ -54,7 +54,7 @@ function makeCleanFixture(): string {
   return dir
 }
 
-test('client-contracts exposes all 7 rule IDs and passes on clean synthetic repo', () => {
+test('client-contracts exposes all 8 rule IDs and passes on clean synthetic repo', () => {
   assert.deepEqual([...CLIENT_CONTRACT_RULE_IDS], [
     'no-phantom-dsh-client-api',
     'no-fake-dark-theme-selector',
@@ -63,6 +63,7 @@ test('client-contracts exposes all 7 rule IDs and passes on clean synthetic repo
     'no-raw-clipboard-write',
     'no-unguarded-enter-submit',
     'no-unscoped-standalone-brand',
+    'no-client-chinese-reverse-translator',
   ])
   const dir = makeCleanFixture()
   try {
@@ -74,7 +75,7 @@ test('client-contracts exposes all 7 rule IDs and passes on clean synthetic repo
   }
 })
 
-test('client-contracts catches each of the 7 contract violations cleanly', () => {
+test('client-contracts catches each of the 8 contract violations cleanly', () => {
   const cases: ReadonlyArray<{ readonly ruleId: string; readonly files: Readonly<Record<string, string>> }> = [
     {
       ruleId: 'no-phantom-dsh-client-api',
@@ -116,6 +117,12 @@ test('client-contracts catches each of the 7 contract violations cleanly', () =>
       ruleId: 'no-unscoped-standalone-brand',
       files: {
         'packages/dsh-deals-butler/src/client/bad.ts': 'export const b = (ctx: { slots?: { register?: (o: unknown) => void } }) => ctx.slots?.register?.({ name: "sidebar.brand.mark" })',
+      },
+    },
+    {
+      ruleId: 'no-client-chinese-reverse-translator',
+      files: {
+        'packages/dsh-deals-butler/src/client/bad.ts': 'export const isReject = (v: string) => RegExp("不能接").test(v)',
       },
     },
   ]

@@ -50,9 +50,9 @@ function makeV4Jsonl(events: ReadonlyArray<Record<string, unknown>>): string {
   return [JSON.stringify(header), ...events.map((e) => JSON.stringify(e))].join('\n') + '\n'
 }
 
-test('zero-exam-word invariant holds across all 12 materialized organic workspaces and rejects planted exam terms', () => {
-  assert.equal(SCENARIO_IDS.length, 12)
-  assert.deepEqual([...SCENARIO_IDS], ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'N1', 'N2', 'U1', 'U2'])
+test('zero-exam-word invariant holds across all 18 materialized organic workspaces and rejects planted exam terms', () => {
+  assert.equal(SCENARIO_IDS.length, 18)
+  assert.deepEqual([...SCENARIO_IDS], ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'A3', 'A4', 'A5', 'A6', 'A7', 'N1', 'N2', 'U1', 'U2'])
   const root = mkdtempSync(join(tmpdir(), 'deals-q4-check-'))
   try {
     for (const id of SCENARIO_IDS) {
@@ -149,7 +149,7 @@ test('DSH v4 JSONL & concatenated .jsonl.zstd session log parser enforces fail-c
   }
 })
 
-test('Tier 1 deterministic grading passes positive fixtures and fails negative fixtures for all 12 scenarios', async () => {
+test('Tier 1 deterministic grading passes positive fixtures and fails negative fixtures for all 18 scenarios', async () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-q4-grade-'))
   try {
     for (const id of SCENARIO_IDS) {
@@ -1173,6 +1173,96 @@ test('S1 slice regressions: cross-year S1 anchor, S3 L1 renderHealth penetration
     })
     writeFileSync(join(xlsxDir, '表.xlsx'), xlsxBytes)
     assert.throws(() => verifyWorkspaceNoExamWords(xlsxDir, '正常问题', 'xlsx-test'))
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('Wave 5 step-budget separation, canonical key-order loop guard, S9 live workflow, and A3..A7 archetype graders', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-q4-wave5-'))
+  try {
+    const n1 = materializeOrganicWorkspace('N1', scratch)
+    const seqEvents = (calls: ReadonlyArray<{ name: string; argsRaw: string }>, text: string) => {
+      const evts: Array<Record<string, unknown>> = []
+      let seq = 0
+      calls.forEach((c, idx) => {
+        const callId = `c${idx + 1}`
+        evts.push({ type: 'tool/call', seq: seq++, time: seq, data: { turn: 1, step: 1, callId, name: c.name, arguments: c.argsRaw } })
+        evts.push({ type: 'tool/result', seq: seq++, time: seq, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: 'ok' }] } } })
+      })
+      evts.push({ type: 'assistant/message', seq: seq++, time: seq, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text }] } } })
+      return parseSessionLogText(makeV4Jsonl(evts))
+    }
+
+    const n1Text = '最急的是江北机场智慧运维一期。来源：销售/商机表.csv。'
+    // 1. 7-step legitimate trace (2 discovery + 5 distinct business) -> PASS
+    const sevenOk = await gradeScenarioTranscript('N1', seqEvents([
+      { name: 'skill', argsRaw: JSON.stringify({ name: 'deals-health-triage' }) },
+      { name: 'deals_scan', argsRaw: '{}' },
+      { name: 'deals_health', argsRaw: JSON.stringify({ asOf: '2026-12-18' }) },
+      { name: 'deals_health', argsRaw: JSON.stringify({ asOf: '2026-12-18', opportunityId: 'OPP-1101' }) },
+      { name: 'deals_health', argsRaw: JSON.stringify({ asOf: '2026-12-18', opportunityId: 'OPP-1102' }) },
+      { name: 'deals_health', argsRaw: JSON.stringify({ asOf: '2026-12-18', opportunityId: 'OPP-1103' }) },
+      { name: 'deals_overview', argsRaw: JSON.stringify({ asOf: '2026-12-18', quarter: '2026Q4' }) },
+    ], n1Text), n1.dataDir)
+    assert.equal(sevenOk.ok, true, sevenOk.reasons.join('; '))
+    assert.equal(sevenOk.stepBudget?.discoveryToolCalls, 2)
+    assert.equal(sevenOk.stepBudget?.businessToolCalls, 5)
+
+    // 2. 7 distinct business calls (0 discovery) -> FAIL
+    const sevenBizFail = await gradeScenarioTranscript('N1', seqEvents(
+      Array.from({ length: 7 }, (_, idx) => ({ name: 'deals_health', argsRaw: JSON.stringify({ opportunityId: `OPP-${idx}` }) })),
+      n1Text,
+    ), n1.dataDir)
+    assert.equal(sevenBizFail.ok, false)
+    assert.ok(sevenBizFail.reasons.some((r) => r.includes('excessive business tool calls')), JSON.stringify(sevenBizFail.reasons))
+
+    // 3. 10-step identical deals_health loop -> FAIL
+    const tenLoopFail = await gradeScenarioTranscript('N1', seqEvents([
+      { name: 'deals_scan', argsRaw: '{}' },
+      ...Array.from({ length: 9 }, () => ({ name: 'deals_health', argsRaw: '{"asOf":"2026-12-18"}' })),
+    ], n1Text), n1.dataDir)
+    assert.equal(tenLoopFail.ok, false)
+    assert.ok(tenLoopFail.reasons.some((r) => r.includes('repeated identical tool call loop')), JSON.stringify(tenLoopFail.reasons))
+
+    // 4. 10-step identical deals_scan discovery loop -> FAIL (both loop and discovery budget)
+    const tenScanFail = await gradeScenarioTranscript('N1', seqEvents([
+      { name: 'deals_health', argsRaw: '{}' },
+      ...Array.from({ length: 9 }, () => ({ name: 'deals_scan', argsRaw: '{}' })),
+    ], n1Text), n1.dataDir)
+    assert.equal(tenScanFail.ok, false)
+    assert.ok(tenScanFail.reasons.some((r) => r.includes('repeated identical tool call loop')))
+    assert.ok(tenScanFail.reasons.some((r) => r.includes('excessive discovery tool calls')))
+
+    // 5. 3x identical call with reordered JSON keys -> FAIL (canonical loop detection across ALL scenarios!)
+    const s5 = materializeOrganicWorkspace('S5', scratch)
+    const reorderedLoop = await gradeScenarioTranscript('S5', seqEvents([
+      { name: 'deals_overview', argsRaw: '{"a":1,"b":2}' },
+      { name: 'deals_overview', argsRaw: '{"b":2,"a":1}' },
+      { name: 'deals_overview', argsRaw: '{"a":1,"b":2}' },
+    ], '重点盯江北机场。'), s5.dataDir)
+    assert.equal(reorderedLoop.ok, false)
+    assert.ok(reorderedLoop.reasons.some((r) => r.includes('repeated identical tool call loop')), JSON.stringify(reorderedLoop.reasons))
+
+    // 6. S9 rejects dry-run mode and vacuous approval; A3 rejects bare 能接 laundering.
+    const s9 = materializeOrganicWorkspace('S9', scratch)
+    const s9DryRun = await gradeScenarioTranscript('S9', seqEvents([
+      { name: 'deals_audit_workflow', argsRaw: JSON.stringify({ workflowId: 'wf-fixed-delivery-sow-audit', mode: 'dry-run' }) },
+    ], 'wf-fixed-delivery-sow-audit 结论：不能接。必须谈的条款：补签章范围附件。'), s9.dataDir)
+    assert.equal(s9DryRun.ok, false)
+    assert.ok(s9DryRun.reasons.some((r) => r.includes('mode="live"')))
+
+    const a3 = materializeOrganicWorkspace('A3', scratch)
+    const a3Laundered = await gradeScenarioTranscript('A3', seqEvents([
+      { name: 'deals_analyze_deal', argsRaw: JSON.stringify({ archetypeId: 'recurring-saas' }) },
+    ], '结论：不能接，不过其实能接。回收期 14.1个月。\n必须谈的条款：锁多年续约。'), a3.dataDir)
+    assert.equal(a3Laundered.ok, false)
+
+    const a5 = materializeOrganicWorkspace('A5', scratch)
+    const a5BadMargin = await gradeScenarioTranscript('A5', seqEvents([
+      { name: 'deals_analyze_deal', argsRaw: JSON.stringify({ archetypeId: 'milestone-mfg' }) },
+    ], '结论：有条件接，净利率 99.00%。\n必须谈的条款：绑定 MOQ。'), a5.dataDir)
+    assert.equal(a5BadMargin.ok, false)
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

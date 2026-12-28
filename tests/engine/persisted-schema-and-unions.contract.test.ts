@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 import * as schemaBoundary from '../../packages/dsh-deals-butler/src/engine/schema-boundary.ts'
 import { saveArchetypeOverride, resetArchetypeOverride } from '../../packages/dsh-deals-butler/src/engine/archetype-override-store.ts'
-import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { loadRemoteCache } from '../../packages/dsh-deals-butler/src/engine/remote-cache.ts'
 
 test('persisted override JSON and history snapshots stamp schemaVersion: 1 and fail closed on unknown future versions', async () => {

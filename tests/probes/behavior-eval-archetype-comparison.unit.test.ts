@@ -55,7 +55,7 @@ test('S1 comparison fixes: Chinese rendered clause recall, ask_user_question arg
   const { zstdCompressSync } = await import('node:zlib')
   const { getComparisonCaseSpec, scoreTranscript } = await import('../../probes/behavior-eval/archetype-comparison-core.ts')
   const { buildDealMustNegotiateText } = await import('../../packages/dsh-deals-butler/src/tools/render.ts')
-  const { loadLayer0ExampleDeals } = await import('../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts')
+  const { loadLayer0ExampleDeals } = await import('../../packages/dsh-deals-butler/src/engine/policy/loader.ts')
   const { evaluateDealEconomics } = await import('../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts')
   const { classifyNonInferiorityOutcome, createPreRegistrationTemplate } = await import('../../probes/behavior-eval/blind-ab-protocol.ts')
 
@@ -136,6 +136,186 @@ test('S1 comparison fixes: Chinese rendered clause recall, ask_user_question arg
     assert.notEqual(bareMode.status, 0, 'compare-cli must reject bare --mode without value')
     assert.match(bareMode.stderr, /--mode/)
   } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('compare-cli --live runs swapped structured HTTP rubric against local OpenAI/Anthropic stubs, flips to tie, rejects same-vendor, and never echoes secret keys on HTTP 500', async () => {
+  const { spawn } = await import('node:child_process')
+  const { createServer } = await import('node:http')
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { TIER2_RUBRIC_AXES } = await import('../../probes/behavior-eval/blind-ab-protocol.ts')
+
+  const makeScores = (first: number, second: number) => Object.fromEntries(
+    TIER2_RUBRIC_AXES.map((axis) => [axis, { first, second }]),
+  )
+
+  const runCliAsync = (args: string[], env: NodeJS.ProcessEnv) => new Promise<{ status: number | null; stdout: string; stderr: string }>((resolvePromise, rejectPromise) => {
+    const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => { stdout += chunk })
+    child.stderr.on('data', (chunk: string) => { stderr += chunk })
+    child.on('error', rejectPromise)
+    child.on('close', (code) => resolvePromise({ status: code, stdout, stderr }))
+  })
+
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-cmp-live-http-'))
+  const packetPath = join(scratch, 'packet.json')
+  writeFileSync(packetPath, JSON.stringify({
+    prompt: '这笔设备贸易报价能不能接？',
+    responseA: '按当前账期测算真实净利低于底线，建议补充书面返点条款后再谈。',
+    responseB: '按设备贸易口径核对，峰值垫资与返点均需书面确认，当前结论为有条件接。',
+  }), 'utf8')
+
+  const secretKey = 'sk-test-super-secret-judge-key-999999'
+  const seenRequests: Array<{ url: string; auth: string; xApiKey: string; anthropicVersion: string }> = []
+  let mode: 'openai-consistent' | 'anthropic-flip' | 'http-500-echo' = 'openai-consistent'
+
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
+    req.on('end', () => {
+      const bodyText = Buffer.concat(chunks).toString('utf8')
+      seenRequests.push({
+        url: req.url ?? '',
+        auth: String(req.headers.authorization ?? ''),
+        xApiKey: String(req.headers['x-api-key'] ?? ''),
+        anthropicVersion: String(req.headers['anthropic-version'] ?? ''),
+      })
+      if (mode === 'http-500-echo') {
+        res.writeHead(500, { 'content-type': 'text/plain' })
+        res.end(`upstream failed echoing key=${secretKey}`)
+        return
+      }
+      if (mode === 'openai-consistent') {
+        const payload = JSON.parse(bodyText) as { messages: Array<{ content: string }> }
+        const promptText = payload.messages[0]?.content ?? ''
+        const firstPart = promptText.split('Response "second":')[0] ?? ''
+        const aIsFirst = firstPart.includes('真实净利低于底线')
+        const rubric = JSON.stringify({
+          winner: aIsFirst ? 'first' : 'second',
+          axisScores: makeScores(aIsFirst ? 5 : 3, aIsFirst ? 3 : 5),
+          rationale: 'A explicitly cites margin below floor.',
+        })
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: rubric } }] }))
+        return
+      }
+      // anthropic-flip: always picks "first" -> swap arbitration forces tie
+      const rubric = JSON.stringify({
+        winner: 'first',
+        axisScores: makeScores(4, 3),
+        rationale: 'Position-biased judge picking first.',
+      })
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ content: [{ type: 'text', text: rubric }] }))
+    })
+  })
+
+  await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
+  const addr = server.address()
+  assert.ok(addr && typeof addr === 'object')
+  const baseUrl = `http://127.0.0.1:${addr.port}`
+
+  try {
+    const envWithKey: NodeJS.ProcessEnv = { ...process.env, TEST_JUDGE_KEY: secretKey }
+
+    // 1. OpenAI format consistent swapped win
+    seenRequests.length = 0
+    mode = 'openai-consistent'
+    const oaiRes = await runCliAsync([
+      'probes/behavior-eval/compare-cli.ts',
+      '--live',
+      '--packet', packetPath,
+      '--candidate-vendor', 'deepseek',
+      '--judge-vendor', 'openai',
+      '--judge-model', 'gpt-stub',
+      '--judge-api-url', `${baseUrl}/v1/chat/completions`,
+      '--judge-api-key-env', 'TEST_JUDGE_KEY',
+    ], envWithKey)
+    assert.equal(oaiRes.status, 0, `${oaiRes.stdout}\n${oaiRes.stderr}`)
+    assert.equal(seenRequests.length, 2, 'must send forward and reverse swapped requests')
+    assert.equal(seenRequests[0]?.auth, `Bearer ${secretKey}`)
+    const oaiJson = JSON.parse(oaiRes.stdout) as { ok: boolean; result: { winner: string; meanScoreA: number; meanScoreB: number } }
+    assert.equal(oaiJson.ok, true)
+    assert.equal(oaiJson.result.winner, 'A')
+    assert.equal(oaiJson.result.meanScoreA, 5)
+    assert.equal(oaiJson.result.meanScoreB, 3)
+
+    // 2. Anthropic format position-flip -> tie
+    seenRequests.length = 0
+    mode = 'anthropic-flip'
+    const antRes = await runCliAsync([
+      'probes/behavior-eval/compare-cli.ts',
+      '--live',
+      '--packet', packetPath,
+      '--candidate-vendor', 'deepseek',
+      '--judge-vendor', 'anthropic',
+      '--judge-model', 'claude-stub',
+      '--judge-api-url', `${baseUrl}/v1/messages`,
+      '--judge-api-key-env', 'TEST_JUDGE_KEY',
+    ], envWithKey)
+    assert.equal(antRes.status, 0, `${antRes.stdout}\n${antRes.stderr}`)
+    assert.equal(seenRequests.length, 2)
+    assert.equal(seenRequests[0]?.xApiKey, secretKey)
+    assert.equal(seenRequests[0]?.anthropicVersion, '2023-06-01')
+    const antJson = JSON.parse(antRes.stdout) as { ok: boolean; result: { winner: string } }
+    assert.equal(antJson.ok, true)
+    assert.equal(antJson.result.winner, 'tie')
+
+    // 3. Same-vendor rejection
+    const sameVendor = await runCliAsync([
+      'probes/behavior-eval/compare-cli.ts',
+      '--live',
+      '--packet', packetPath,
+      '--candidate-vendor', 'openai',
+      '--judge-vendor', 'openai',
+      '--judge-model', 'gpt-stub',
+      '--judge-api-url', `${baseUrl}/v1/chat/completions`,
+      '--judge-api-key-env', 'TEST_JUDGE_KEY',
+    ], envWithKey)
+    assert.notEqual(sameVendor.status, 0)
+    assert.match(sameVendor.stderr, /cross-vendor/)
+
+    // 4. HTTP 500 echoing API key -> fails closed with zero key leakage
+    mode = 'http-500-echo'
+    const errRes = await runCliAsync([
+      'probes/behavior-eval/compare-cli.ts',
+      '--live',
+      '--packet', packetPath,
+      '--candidate-vendor', 'deepseek',
+      '--judge-vendor', 'openai',
+      '--judge-model', 'gpt-stub',
+      '--judge-api-url', `${baseUrl}/v1/chat/completions`,
+      '--judge-api-key-env', 'TEST_JUDGE_KEY',
+    ], envWithKey)
+    assert.notEqual(errRes.status, 0)
+    assert.equal(`${errRes.stdout}\n${errRes.stderr}`.includes(secretKey), false, 'API key must never echo on HTTP 500')
+
+    // 5. Missing env credential exits 2 with runnableCommand
+    const envNoKey: NodeJS.ProcessEnv = { ...process.env }
+    delete envNoKey.TEST_JUDGE_KEY
+    const missingKeyRes = await runCliAsync([
+      'probes/behavior-eval/compare-cli.ts',
+      '--live',
+      '--packet', packetPath,
+      '--candidate-vendor', 'deepseek',
+      '--judge-vendor', 'openai',
+      '--judge-model', 'gpt-stub',
+      '--judge-api-key-env', 'TEST_JUDGE_KEY',
+    ], envNoKey)
+    assert.equal(missingKeyRes.status, 2)
+    const missingPayload = JSON.parse(missingKeyRes.stdout) as { ok: boolean; liveModelStatus: string; runnableCommand: string }
+    assert.equal(missingPayload.ok, false)
+    assert.equal(missingPayload.liveModelStatus, 'unverified')
+    assert.ok(missingPayload.runnableCommand.includes('compare-cli.ts --live'))
+  } finally {
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
     rmSync(scratch, { recursive: true, force: true })
   }
 })

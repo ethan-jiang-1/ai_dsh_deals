@@ -11,7 +11,18 @@
  * - L2-D: Full cross-quarter payment milestones & read-only copyable follow-up draft.
  */
 import type { DealBoardEvidenceItem, DealBoardItem, DealBoardProjection } from '../engine/deal-board.ts'
-import { ARCHETYPE_DIR_SLUGS } from '../engine/declarative-eval.ts'
+import {
+  boolToCode,
+  inferSourceCodeFromPath,
+  riskStateToCode,
+  verdictToCode,
+  type BoolCode,
+  type EvidenceStructuredField,
+  type SourceCode,
+  type VerdictCode,
+} from '../engine/i18n-codes.ts'
+import type { EvidenceLocator } from '../engine/ledger/contract.ts'
+import { ARCHETYPE_DIR_SLUGS } from '../engine/policy/index.ts'
 import {
   evaluateQuoteSandbox,
   formatBpsBig,
@@ -29,6 +40,12 @@ import {
   type DialogFocusableLike,
 } from './dialog-focus-trap.ts'
 import { VERDICT, formatCompactMoney, formatMoney, formatPct, localizeEvidenceLocator, parseTableExcerptKvs } from './helpers.ts'
+import {
+  formatFieldLabelByCode,
+  formatRiskLabelById,
+  formatSourceFriendlyByCode,
+  formatStructuredMessage,
+} from './locales.ts'
 import { copyTextWithFeedback, isImeEnter } from './interaction-primitives.ts'
 import {
   formatLocalizedDealName,
@@ -171,20 +188,21 @@ function buildRoughQuote(deal: DealBoardItem, data: SnapshotDataLike): QuoteReco
   }
 }
 
-function friendlySourceLabel(file: string, kind: string, t: TranslateFn): string {
-  // Always honor document/snapshot kind BEFORE keyword matching on filenames
-  // so e.g. `2026-12-15-北岸医院-合同沟通.md` never gets mislabeled as `已签合同表`.
-  if (kind === 'document' || /\.(md|txt)$/i.test(file)) return t('v8.sourceFriendly.document')
-  if (kind === 'snapshot') return t('originalSnapshot')
-  if (file.includes('商机表')) return t('v8.sourceFriendly.opportunities')
-  if (file.includes('合同')) return t('v8.sourceFriendly.contracts')
-  if (file.includes('回款计划')) return t('v8.sourceFriendly.receivables')
-  if (file.includes('报价单')) return t('v8.sourceFriendly.quotes')
-  if (file.includes('历史项目')) return t('v8.sourceFriendly.history')
-  if (file.includes('目标')) return t('v8.sourceFriendly.targets')
-  if (file.includes('互动态')) return t('v8.sourceFriendly.interactions')
-  if (file.includes('信号')) return t('v8.sourceFriendly.signals')
-  return file
+type EvidenceItemWithMeta = DealBoardEvidenceItem & {
+  readonly sourceCode?: SourceCode
+  readonly locatorMeta?: EvidenceLocator
+  readonly structuredFields?: readonly EvidenceStructuredField[]
+}
+
+const BOOL_FIELD_CODES: ReadonlySet<string> = new Set([
+  'decisionMakerSeen',
+  'budgetSeen',
+  'scopeDefined',
+])
+
+function friendlySourceLabel(ev: EvidenceItemWithMeta, t: TranslateFn): string {
+  const code = ev.sourceCode ?? inferSourceCodeFromPath(ev.file, ev.kind)
+  return formatSourceFriendlyByCode(code, ev.file, t)
 }
 
 function archetypeCodeOf(archetypeId: string): string {
@@ -195,145 +213,55 @@ function archetypeCodeOf(archetypeId: string): string {
   return dash > 0 ? slug.slice(0, dash) : ''
 }
 
-function humanizeQualStatus(kind: 'dm' | 'budget', raw: string, t: TranslateFn): string {
+function humanizeQualStatus(kind: 'dm' | 'budget', status: BoolCode, t: TranslateFn): string {
   if (kind === 'dm') {
-    if (raw === '是') return t('v8.qualDmYes')
-    if (raw === '否') return t('v8.qualDmNo')
+    if (status === 'yes') return t('v8.qualDmYes')
+    if (status === 'no') return t('v8.qualDmNo')
     return t('v8.qualDmUnknown')
   }
-  if (raw === '是') return t('v8.qualBudgetYes')
-  if (raw === '否') return t('v8.qualBudgetNo')
+  if (status === 'yes') return t('v8.qualBudgetYes')
+  if (status === 'no') return t('v8.qualBudgetNo')
   return t('v8.qualBudgetUnknown')
 }
 
-function localizeVerdict(verdict: string, t: TranslateFn): string {
-  const entry = VERDICT[verdict]
-  return entry ? t(entry.key) : verdict
+function localizeVerdict(codeOrRaw: VerdictCode | string, t: TranslateFn): string {
+  const code = Object.hasOwn(VERDICT, codeOrRaw) ? codeOrRaw : verdictToCode(codeOrRaw)
+  const entry = VERDICT[code]
+  return entry ? t(entry.key) : codeOrRaw
 }
 
-function formatReadableExcerpt(excerpt: string, t: TranslateFn, kind?: string): string {
-  // Snapshot excerpts already store amounts in cents ("金额=1000000000 分"); never multiply them by 100 again.
-  if (kind === 'snapshot') {
-    return excerpt.replace(/(金额|报价|直接成本|垫资额|合同金额|应回款金额|已回款金额)=([0-9]+)\s*分/g, (_m, key: string, numStr: string) => {
-      try {
-        const cents = BigInt(numStr)
-        if (cents <= BigInt(Number.MAX_SAFE_INTEGER)) {
-          return `${key} ${formatCompactMoney(Number(cents), t('v8.walletTableMissing'), t('v8.moneyStyle'))}`
-        }
-        return `${key} ${numStr}`
-      } catch {
-        return `${key} ${numStr}`
-      }
-    })
-  }
+function formatStructuredFieldKvs(
+  fields: readonly EvidenceStructuredField[] | undefined,
+  t: TranslateFn,
+): ReadonlyArray<{ readonly key: string; readonly value: string }> {
+  if (!Array.isArray(fields) || fields.length === 0) return []
   const missing = t('v8.walletTableMissing')
   const style = t('v8.moneyStyle')
-  return excerpt.replace(/(金额|报价|直接成本|垫资额|合同金额|应回款金额|已回款金额)=([0-9]{5,})(?![0-9.]|\s*分)/g, (_m, key: string, numStr: string) => {
-    try {
-      const cents = BigInt(numStr) * 100n
-      if (cents <= BigInt(Number.MAX_SAFE_INTEGER)) {
-        return `${key} ${formatCompactMoney(Number(cents), missing, style)}`
-      }
-      return `${key} ¥${numStr}`
-    } catch {
-      return `${key} ${numStr}`
+  return fields.map((field) => {
+    const label = formatFieldLabelByCode(field.fieldCode, field.key, t)
+    if (typeof field.amountCents === 'number' && Number.isSafeInteger(field.amountCents)) {
+      return { key: label, value: formatCompactMoney(field.amountCents, missing, style) }
     }
+    if (field.fieldCode === 'stage') {
+      return { key: label, value: localizeStageName(field.rawValue, t) }
+    }
+    if (BOOL_FIELD_CODES.has(field.fieldCode)) {
+      return { key: label, value: localizeBool(boolToCode(field.rawValue), t) }
+    }
+    return { key: label, value: field.rawValue || '—' }
   })
 }
 
-function formatTableKvValue(key: string, value: string, t: TranslateFn): string {
-  const moneyKeys = new Set(['金额', '报价', '直接成本', '垫资额', '合同金额', '应回款金额', '已回款金额'])
-  if (moneyKeys.has(key) && /^[0-9]{5,}$/.test(value.trim())) {
-    try {
-      const cents = BigInt(value.trim()) * 100n
-      if (cents <= BigInt(Number.MAX_SAFE_INTEGER)) {
-        return formatCompactMoney(Number(cents), t('v8.walletTableMissing'), t('v8.moneyStyle'))
-      }
-      return `¥${value.trim()}`
-    } catch {
-      return value
-    }
-  }
-  return value
-}
-
-function localizeBool(value: string, t: TranslateFn): string {
-  if (value === '是') return t('v8.boolYes')
-  if (value === '否') return t('v8.boolNo')
-  if (value === '未知') return t('v8.boolUnknown')
-  return value
-}
-
-function humanizeRiskLabel(label: string, t: TranslateFn): string {
-  if (/pipeline/i.test(label)) return t('v8.riskPipelineLabel')
-  if (label === '进度停滞') return t('v8.riskStagnationLabel')
-  if (label === '竞品渗透') return t('v8.riskCompetitorLabel')
-  if (label === '关键人失联') return t('v8.riskKeyContactLabel')
-  if (label === '承诺泡沫') return t('v8.riskPromiseBubbleLabel')
-  if (label === '决策链缺口') return t('v8.riskDecisionChainLabel')
-  return label
-}
-
-function humanizeRiskDetail(detail: string): string {
-  return detail.replace(/([+-]?\d+)\s*bps/gi, (_m, raw: string) => {
-    const n = Number(raw)
-    if (!Number.isFinite(n)) return _m
-    const pct = n / 100
-    return `${n > 0 ? '+' : ''}${Number.isInteger(pct) ? String(pct) : pct.toFixed(1)}%`
-  })
+function localizeBool(code: BoolCode, t: TranslateFn): string {
+  if (code === 'yes') return t('v8.boolYes')
+  if (code === 'no') return t('v8.boolNo')
+  return t('v8.boolUnknown')
 }
 
 function localizeStageName(stage: string, t: TranslateFn): string {
   const key = `v8.oppStageText.${stage}`
   const translated = t(key)
   return translated && translated !== key ? translated : stage
-}
-
-/** Engine verdict reasons are Chinese by contract; EN drawer must not leak them (BUG-507). */
-function localizeVerdictReason(reason: string, t: TranslateFn): string {
-  if (t('archLocale') !== 'en' || reason === '') return reason
-  if (reason === '真实毛利率无法计算，不能下结论。') return t('v8.verdictReasonMarginUnavailable')
-  if (reason === '真实毛利率超出安全整数范围，无法给出数值，按不能接处理。') return t('v8.verdictReasonMarginOutOfRange')
-  if (reason === '真实毛利率达到目标，但仍有必须谈的条款。') return t('v8.verdictReasonTargetButTerms')
-  let match = /^真实毛利率 (.+?)，低于底线 (.+?)。$/.exec(reason)
-  if (match) return t('v8.verdictReasonBelowFloor').replace('{margin}', match[1]).replace('{floor}', match[2])
-  match = /^真实毛利率 (.+?)，高于底线 (.+?) 但低于目标 (.+?)。$/.exec(reason)
-  if (match) return t('v8.verdictReasonAboveFloorBelowTarget').replace('{margin}', match[1]).replace('{floor}', match[2]).replace('{target}', match[3])
-  match = /^真实毛利率 (.+?) 达到目标 (.+?)，且没有必须谈的条款。$/.exec(reason)
-  if (match) return t('v8.verdictReasonAtTarget').replace('{margin}', match[1]).replace('{target}', match[2])
-  return reason
-}
-
-/** Translate the engine's Chinese risk-detail sentence for the EN drawer; unknown text is omitted rather than leaked. */
-function localizeRiskDetail(detail: string, t: TranslateFn): string {
-  const humanized = humanizeRiskDetail(detail)
-  if (t('archLocale') !== 'en') return humanized
-  let match = /^金额从 (.+?) 变为 (.+?)（(.+?)），阶段从「(.+?)」到「(.+?)」。$/.exec(humanized)
-  if (match) {
-    return `Amount changed from ${match[1]} to ${match[2]} (${match[3]}), stage from "${localizeStageName(match[4], t)}" to "${localizeStageName(match[5], t)}".`
-  }
-  match = /^最近一次实质接触在 (.+?)，距 (.+?) 已 (\d+) 天（阈值 (\d+) 天）。$/.exec(humanized)
-  if (match) {
-    return `Last substantive contact was on ${match[1]}, ${match[3]} days before ${match[2]} (threshold ${match[4]} days).`
-  }
-  match = /^最新销售承诺在 (.+?)（「(.+?)」），之后未见事实进展；距 (.+?) 已 (\d+) 天（阈值 (\d+) 天）。$/.exec(humanized)
-  if (match) {
-    return `Latest sales promise on ${match[1]} ("${match[2]}"), no factual progress since; ${match[4]} days from ${match[3]} (threshold ${match[5]} days).`
-  }
-  const signalText = (text: string): string => text
-    .replace(/竞品提及/g, 'competitor mention')
-    .replace(/比价/g, 'price comparison')
-    .replace(/关键人失联/g, 'key contact lost')
-  match = /^出现友商提及或比价：(.+)。$/.exec(humanized)
-  if (match) return `Competitor mention or price comparison: ${signalText(match[1])}.`
-  match = /^出现关键人失联信号：(.+)。$/.exec(humanized)
-  if (match) return `Key contact lost signal: ${signalText(match[1])}.`
-  match = /^尚未见到：(.+?)。$/.exec(humanized)
-  if (match) {
-    const missing = match[1].split('、').map((part) => part.replace('拍板人', 'decision maker').replace('预算口', 'budget owner'))
-    return `Not yet seen: ${missing.join(', ')}.`
-  }
-  return ''
 }
 
 function toFullQuoteInput(raw: Partial<QuoteCalcInput> | undefined): QuoteCalcInput | null {
@@ -417,7 +345,7 @@ export function createDealBriefDrawer(
     const [outlineCopied, setOutlineCopied] = useState<'idle' | 'ok' | 'err'>('idle')
     const [originalEvId, setOriginalEvId] = useState<string | null>(null)
     const originalDealRef = useRef(deal.id)
-    const sortedEvidences = [...deal.evidences].sort((a, b) => {
+    const sortedEvidences: EvidenceItemWithMeta[] = [...deal.evidences].sort((a, b) => {
       const rank = (ev: DealBoardEvidenceItem) => (ev.kind === 'document' ? 0 : ev.kind === 'snapshot' ? 2 : 1)
       return rank(a) - rank(b)
     })
@@ -578,7 +506,7 @@ export function createDealBriefDrawer(
       }
       const evalRes = evaluateQuoteSandbox(fullInput, patch, calcRules, null, formalQuote?.blueprintOverlay)
       const marginText = formatBpsBig(evalRes.sim.costs.grossMarginBps)
-      const verdictText = localizeVerdict(evalRes.sim.verdict, t)
+      const verdictText = localizeVerdict(evalRes.sim.verdictCode, t)
       setReplies((prev) => {
         const next = {
           question,
@@ -637,11 +565,13 @@ export function createDealBriefDrawer(
     const hasUnresolvedCondition = deal.stage !== 'past' && Boolean(deal.missingCondition && deal.missingCondition.trim() !== '')
     const effectiveTone = deal.tone === 'ok' && hasUnresolvedCondition ? 'warn' : deal.tone
     const toneClass = effectiveTone === 'danger' ? 'is-danger' : effectiveTone === 'warn' ? 'is-warn' : effectiveTone === 'ok' ? 'is-ok' : 'is-neutral'
-    const rawHeadline = deal.quoteSummary?.verdictReason
-      || (typeof deal.overdueCents === 'number' && deal.overdueCents > 0
-        ? `${t('v8.badgeOverdue')} ${formatCompactMoney(deal.overdueCents, missing, moneyStyle)} (${deal.maxOverdueDays}${t('v8.daysUnit')})`
-        : deal.missingCondition || localizedStage)
-    const headline = localizeVerdictReason(rawHeadline, t)
+    const headline = deal.quoteSummary?.verdictMessage
+      ? formatStructuredMessage(deal.quoteSummary.verdictMessage, t)
+      : deal.quoteSummary
+        ? localizeVerdict(deal.quoteSummary.verdictCode, t)
+        : (typeof deal.overdueCents === 'number' && deal.overdueCents > 0
+          ? `${t('v8.badgeOverdue')} ${formatCompactMoney(deal.overdueCents, missing, moneyStyle)} (${deal.maxOverdueDays}${t('v8.daysUnit')})`
+          : deal.missingCondition || localizedStage)
 
     const factItems: { readonly label: string; readonly main: string; readonly sub?: string }[] = []
     if (deal.stage === 'past' && deal.pastMeta) {
@@ -684,22 +614,22 @@ export function createDealBriefDrawer(
         const days = deal.quoteSummary.fundingDays !== null ? `${deal.quoteSummary.fundingDays}${t('v8.daysUnit')}` : '—'
         factItems.push({
           label: t('v8.drawerFactCash'),
-          main: `${formatPct(deal.quoteSummary.trueMarginBps)} (${localizeVerdict(deal.quoteSummary.verdict, t)})`,
+          main: `${formatPct(deal.quoteSummary.trueMarginBps)} (${localizeVerdict(deal.quoteSummary.verdictCode, t)})`,
           sub: `${adv} / ${days}`,
         })
       } else {
         factItems.push({
           label: t('v8.drawerFactQualify'),
-          main: humanizeQualStatus('dm', deal.decisionMakerSeen, t),
-          sub: humanizeQualStatus('budget', deal.budgetSeen, t),
+          main: humanizeQualStatus('dm', deal.decisionMakerStatus, t),
+          sub: humanizeQualStatus('budget', deal.budgetStatus, t),
         })
       }
-      const activeRisks = deal.risks.filter((r) => r.state === '已发现')
+      const activeRisks = deal.risks.filter((r) => (r.stateCode ?? riskStateToCode(r.state)) === 'flagged')
       if (activeRisks.length > 0 || deal.missingCondition) {
         factItems.push({
           label: t('v8.drawerFactStatus'),
-          main: activeRisks[0] ? humanizeRiskLabel(activeRisks[0].label, t) : deal.missingCondition,
-          sub: activeRisks[0]?.detail ? (localizeRiskDetail(activeRisks[0].detail, t) || undefined) : undefined,
+          main: activeRisks[0] ? formatRiskLabelById(activeRisks[0].id, activeRisks[0].label, t) : deal.missingCondition,
+          sub: activeRisks[0]?.detailMessage ? (formatStructuredMessage(activeRisks[0].detailMessage, t) || undefined) : undefined,
         })
       }
     }
@@ -801,6 +731,7 @@ export function createDealBriefDrawer(
                 sortedEvidences.map((ev, idx) => {
                   const evId = ev.evidenceId ?? String(idx)
                   const isActive = ev.evidenceId === activeOriginalEv.evidenceId
+                  const evLoc = ev.locatorMeta ?? ev.locator
                   return h('button', {
                     key: `${evId}-${idx}`,
                     type: 'button',
@@ -809,17 +740,21 @@ export function createDealBriefDrawer(
                     'data-evidence-id': ev.evidenceId ?? undefined,
                     className: `dbt-chip-btn${isActive ? ' is-active' : ''}`,
                     onClick: () => { if (ev.evidenceId) setOriginalEvId(ev.evidenceId) },
-                  }, `${friendlySourceLabel(ev.file, ev.kind, t)}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)
+                  }, `${friendlySourceLabel(ev, t)}${evLoc ? ` · ${localizeEvidenceLocator(evLoc, t)}` : ''}`)
                 }),
               )
               : h('div', { className: 'dbt-v8-ev-meta', 'data-evidence-id': activeOriginalEv.evidenceId ?? undefined },
-                h('span', null, friendlySourceLabel(activeOriginalEv.file, activeOriginalEv.kind, t)),
-                activeOriginalEv.locator ? h('span', null, ` · ${localizeEvidenceLocator(activeOriginalEv.locator, t)}`) : null,
+                h('span', null, friendlySourceLabel(activeOriginalEv, t)),
+                (activeOriginalEv.locatorMeta ?? activeOriginalEv.locator)
+                  ? h('span', null, ` · ${localizeEvidenceLocator(activeOriginalEv.locatorMeta ?? activeOriginalEv.locator, t)}`)
+                  : null,
               ),
             h('div', { className: 'dbt-v8-orig-card' },
               h('div', { className: 'dbt-v8-ev-meta' },
                 h('span', null, activeOriginalEv.file),
-                activeOriginalEv.locator ? h('span', null, ` · ${localizeEvidenceLocator(activeOriginalEv.locator, t)}`) : null,
+                (activeOriginalEv.locatorMeta ?? activeOriginalEv.locator)
+                  ? h('span', null, ` · ${localizeEvidenceLocator(activeOriginalEv.locatorMeta ?? activeOriginalEv.locator, t)}`)
+                  : null,
               ),
               originalFetch.kind === 'loading'
                 ? h('p', { className: 'dbt-detail-note' }, t('originalLoading'))
@@ -827,7 +762,7 @@ export function createDealBriefDrawer(
                   ? h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}${isEn ? ': ' : '：'}${originalFetch.error}`)
                   : originalFetch.kind === 'ready'
                     ? h(OriginalContentComp, { t, result: originalFetch.data })
-                    : h('div', { className: 'dbt-v8-ev-excerpt' }, formatReadableExcerpt(activeOriginalEv.excerpt, t, activeOriginalEv.kind)),
+                    : h('div', { className: 'dbt-v8-ev-excerpt' }, activeOriginalEv.excerpt),
             ),
           )
           : h('div', { ref: bodyRef, className: 'dbt-v8-drawer-body' },
@@ -902,14 +837,14 @@ export function createDealBriefDrawer(
                 estimatedMode: Boolean(roughQuote),
                 enableBattleCard: true,
                 sessionAction: onLaunchPrompt
-                  ? ({ dirty, evalResult }: { dirty: boolean; evalResult: { sim: { input: { quoteAmountCents: number; fundingDays: number; warrantyYears: number }; verdict: string; costs: { grossMarginBps: bigint | null } } } }) => h('button', {
+                  ? ({ dirty, evalResult }: { dirty: boolean; evalResult: { sim: { input: { quoteAmountCents: number; fundingDays: number; warrantyYears: number }; verdict: string; verdictCode?: VerdictCode; costs: { grossMarginBps: bigint | null } } } }) => h('button', {
                     type: 'button',
                     className: 'dbt-btn dbt-btn-primary',
                     'data-testid': 'session-bridge-btn',
                     disabled: dirty,
                     onClick: () => {
                       const sim = evalResult.sim
-                      const verdictText = localizeVerdict(sim.verdict, t)
+                      const verdictText = localizeVerdict(sim.verdictCode ?? verdictToCode(sim.verdict), t)
                       const prompt = isEn
                         ? `${deal.name} (${activeSandboxQuote.quoteId ?? deal.id}) quote simulation: incl. tax ${formatCompactMoney(sim.input.quoteAmountCents, missing, moneyStyle)}, funding ${sim.input.fundingDays}${t('v8.daysUnit')}, warranty ${sim.input.warrantyYears}${t('v8.yearsUnit')}, true margin ${formatBpsBig(sim.costs.grossMarginBps)} (${verdictText}). Please suggest negotiation priorities in read-only mode.`
                         : `${deal.name}（${activeSandboxQuote.quoteId ?? deal.id}）报价推演：含税 ${formatCompactMoney(sim.input.quoteAmountCents, missing, moneyStyle)}，账期 ${sim.input.fundingDays} 天，质保 ${sim.input.warrantyYears} 年，真实毛利 ${formatBpsBig(sim.costs.grossMarginBps)}（${sim.verdict}）。请按只读口径给出谈判优先级与依据。`
@@ -941,7 +876,7 @@ export function createDealBriefDrawer(
                     }),
                     h('span', null,
                       h('strong', null, qualHints[item.id] ?? item.id),
-                      item.valueText ? h('span', { className: 'dbt-v8-qual-meta' }, ` · ${localizeBool(item.valueText, t)}`) : null,
+                      item.valueText ? h('span', { className: 'dbt-v8-qual-meta' }, ` · ${localizeBool(item.status ?? boolToCode(item.valueText), t)}`) : null,
                     ),
                   )
                 }),
@@ -1083,13 +1018,15 @@ export function createDealBriefDrawer(
                 sortedEvidences
                   .slice(0, 4)
                   .map((ev, idx) => {
-                    const rawKvs = ev.kind === 'table' ? parseTableExcerptKvs(ev.excerpt) : []
-                    const kvs = rawKvs.map((kv) => ({ key: kv.key, value: formatTableKvValue(kv.key, kv.value, t) }))
-                    const formatted = kvs.length > 0 ? '' : formatReadableExcerpt(ev.excerpt, t, ev.kind)
+                    const structuredKvs = formatStructuredFieldKvs(ev.structuredFields, t)
+                    const kvs = structuredKvs.length > 0
+                      ? structuredKvs
+                      : (ev.kind === 'table' ? parseTableExcerptKvs(ev.excerpt) : [])
+                    const evLoc = ev.locatorMeta ?? ev.locator
                     return h('li', { key: ev.evidenceId ?? idx, className: 'dbt-v8-ev-item' },
                       h('div', { className: 'dbt-v8-ev-meta' },
-                        h('span', null, friendlySourceLabel(ev.file, ev.kind, t)),
-                        ev.locator ? h('span', null, ` · ${localizeEvidenceLocator(ev.locator, t)}`) : null,
+                        h('span', null, friendlySourceLabel(ev, t)),
+                        evLoc ? h('span', null, ` · ${localizeEvidenceLocator(evLoc, t)}`) : null,
                       ),
                       kvs.length > 0
                         ? h('div', { className: 'dbt-v8-ev-kvs' },
@@ -1098,7 +1035,7 @@ export function createDealBriefDrawer(
                             h('strong', null, kv.value),
                           )),
                         )
-                        : h('div', { className: 'dbt-v8-ev-excerpt' }, formatted),
+                        : h('div', { className: 'dbt-v8-ev-excerpt' }, ev.excerpt),
                     )
                   }),
               )

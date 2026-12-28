@@ -11,6 +11,7 @@
  *   exponential bracketing + integer binary search (never a hard-coded cap).
  */
 
+import { verdictToCode, type VerdictCode } from './i18n-codes.ts'
 import { normalizeGroupedDecimalText } from './money.ts'
 import { DEFAULT_RULES, RULE_LIMITS } from './rules-core.ts'
 import { redactErrorText } from './schema-boundary.ts'
@@ -248,6 +249,7 @@ export interface EvaluatedQuote {
   target: SolvePriceResult
   mustNegotiate: MustNegotiateItem[]
   verdict: '能接' | '有条件接' | '不能接'
+  verdictCode: VerdictCode
   verdictReason: string
 }
 
@@ -977,7 +979,7 @@ export function evaluateSingleQuote(
     verdictReason = `真实毛利率 ${formatBpsBig(costs.grossMarginBps)} 达到目标 ${formatBpsBig(rules.targetMarginBps)}，且没有必须谈的条款。`
   }
 
-  return { input, costs, floor, target, mustNegotiate, verdict, verdictReason }
+  return { input, costs, floor, target, mustNegotiate, verdict, verdictCode: verdictToCode(verdict), verdictReason }
 }
 
 /**

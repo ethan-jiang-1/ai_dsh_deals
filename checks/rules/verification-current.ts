@@ -33,6 +33,7 @@ function collectFiles(root: string, dir: string, out: string[]): void {
   for (const full of walkRepoFiles(root, start, { skippedDirs: SKIPPED_DIRS })) {
     const relativePath = relative(root, full).replaceAll('\\', '/')
     if (EXCLUDED_DIGEST_FILES.has(relativePath)) continue
+    if (relativePath.startsWith('_backlog/research/') && !/\.ts$/i.test(relativePath)) continue
     if (relativePath.startsWith('_backlog/') && !BACKLOG_TEXT_RE.test(relativePath)) continue
     out.push(relativePath)
   }

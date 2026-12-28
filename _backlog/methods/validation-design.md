@@ -38,8 +38,29 @@ Put the criteria under `## 验收标准` on the issue. For a small scope a short
 
 Negative and recovery states matter: missing files must be reported, not defaulted; unknown evidence must not be promoted to a finding; a missing permission must fail closed.
 
-## 3. Keep human and technical judges separate
+## 3. Route to real evidence owners (absorbed from `validation-evidence`)
 
-Business acceptance (worth, taste, risk tolerance, authority) belongs to the user. Technical evidence (tests, verification, installed behavior) belongs to the agent. A green test does not approve a product decision.
+| Behavior | Evidence route | Proves | Does not prove |
+|---|---|---|---|
+| Engine arithmetic, parsing, risk rules, evidence checks | Focused `node --test`, then `pnpm test` | Exercised deterministic behavior and contract | DSH mounting, model behavior, browser rendering |
+| Repository shape, manifests, links, backlog structure | `pnpm verify` / `pnpm backlog:verify` | Registered mechanical checks and fixtures | Semantic sufficiency of the checks |
+| Bundle/preset/tool visibility | `pnpm harness:doctor` + `pnpm probe:harness` (isolated temp `DSH_HOME`) | Installed package, preset activation, tool visibility in that scope | Rendered client behavior, model judgment quality |
+| Client panel UI & browser invariants | `pnpm probe:page`, `pnpm probe:page:states`, `pnpm probe:v2`, `pnpm probe:ledger-refresh`, `pnpm probe:invariants`, `pnpm e2e:run` | Page load, DOM state, API 200, physics/contrast invariants, zero console/runtime errors | Visual aesthetics, layout polish, human usability |
+| Model behavior | Isolated preset session (`pnpm probe:behavior-eval:live` + offline `--self-check`) | What reached the model/output in that scenario | General reliability from one run |
+| Backlog card quality | Human review / card evidence links | Quality judgment itself | Implementation acceptance |
 
-**Done:** every criterion names a real evidence owner from [validation-evidence](validation-evidence.md); no criterion depends only on the word "verified" or on the model saying it succeeded.
+When no owner exists, name a reading protocol (assertion object, input/state, inspectable command/file, limitation) rather than disguising a missing test as a screenshot.
+
+## 4. Machine judgment shape (absorbed from `judgment-design`)
+
+Whenever adding/modifying a gate, status derivation, or check over free-form input, record `## 判据形状` before coding: **Authority** (single structured writer), **Readers** (who acts on it), **Bad inputs** (missing/invalid/contradictory → red or explicit unknown, never a plausible default), **Legacy exit** (removal condition, no open-ended grandfathering), and **Proof** (mutation matrix covering canonical, missing, malformed, contradictory, legacy, adversarial).
+
+## 5. Judge delivery & EVOI track (absorbed from `validation-judgment`)
+
+Re-run the stated command or inspect the retained artifact at the stated baseline. Record **pass / fail / blocked / human-pending** per criterion, keeping Contract/Spec, Technical evidence, and Human product judgment separate.
+- **L0 red-blue debate generates hypotheses, never proof.** Verify against installed DSH source, deterministic probes, or real session logs.
+- **Deterministic structure/contract defects** → L1 architecture/single-owner or L2 AST/contract gates.
+- **Probabilistic prompt/skill edits** → require improvement evidence (or explicit opt-in `non-inferiority` ablation) before cutting live guardrails.
+- **Refuted shortcuts** → persist in `notes/rejected/` with explicit restart conditions.
+
+**Done:** every criterion names a real evidence owner, has a clear pass/fail/blocked/human-pending result, and no criterion depends only on the word "verified" or on a model's self-report.

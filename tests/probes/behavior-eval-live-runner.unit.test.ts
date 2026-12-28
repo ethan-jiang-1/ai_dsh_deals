@@ -53,8 +53,21 @@ test('parseLiveRunnerArgs enforces explicit opt-in, k >= 2, valid scenarios, and
 
   const live = parseLiveRunnerArgs(['--inherit-default-model'])
   assert.equal(live.inheritDefaultModel, true)
+  assert.equal(live.tier, 'release')
   assert.equal(live.trials, 3)
-  assert.equal(live.scenarios.length, 12)
+  assert.equal(live.scenarios.length, 18)
+
+  const smoke = parseLiveRunnerArgs(['--dry-run', '--tier', 'smoke'])
+  assert.equal(smoke.tier, 'smoke')
+  assert.equal(smoke.trials, 1)
+  assert.equal(smoke.scenarios.length, 9)
+
+  const sliceOpt = parseLiveRunnerArgs(['--dry-run', '--slice', 'workflow-subagent-live'])
+  assert.deepEqual(sliceOpt.slices, ['workflow-subagent-live'])
+  assert.deepEqual(sliceOpt.scenarios, ['S8', 'S9'])
+  assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--slice', 'workflow-subagent-live', '--scenarios', 'S1']), /cannot be combined/i)
+  assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--slice', 'bogus-slice']), /invalid slice/i)
+  assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--tier', 'nightly']), /invalid --tier/i)
 
   assert.throws(() => parseLiveRunnerArgs([]), /--inherit-default-model/)
   assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--trials', '1']), />= 2/)
@@ -168,6 +181,7 @@ test('aggregateBaselineReport computes pass^k, passRate, stop counts, and redact
       },
     ],
     {
+      tier: 'release',
       generatedAt: '2026-12-23T07:00:00Z',
       asOf: '2026-12-23',
       provider: 'deepseek-official',
@@ -184,6 +198,13 @@ test('aggregateBaselineReport computes pass^k, passRate, stop counts, and redact
   assert.equal(report.summary.passAllKRate, 0.5)
   assert.equal(report.summary.timeoutCount, 1)
   assert.equal(report.summary.errorCount, 1)
+  assert.equal(report.slices.length, 1)
+  assert.equal(report.slices[0]?.slice, 'core-read-and-triage')
+  assert.equal(report.slices[0]?.scenarioCount, 2)
+  assert.equal(report.slices[0]?.totalRuns, 4)
+  assert.equal(report.slices[0]?.passedRuns, 3)
+  assert.equal(report.slices[0]?.passAllKScenarios, 1)
+  assert.deepEqual(report.slices[0]?.scenarioIds, ['S1', 'S5'])
   const serialized = JSON.stringify(report)
   assert.equal(serialized.includes('sk-live-secret123456'), false)
   assert.equal(serialized.includes('token=abc123def'), false)
@@ -234,7 +255,7 @@ test('live runner redacts KEY=/api_key=/password=/PEM/pendingInput, matches sess
         observedTools: [],
       }),
     ],
-    { generatedAt: '2026-12-23T00:00:00Z', asOf: '2026-12-23', provider: 'p', model: 'm', trialsPerScenario: 2, timeoutMs: 1000 },
+    { tier: 'release', generatedAt: '2026-12-23T00:00:00Z', asOf: '2026-12-23', provider: 'p', model: 'm', trialsPerScenario: 2, timeoutMs: 1000 },
   )
   const serialized = JSON.stringify(report)
   assert.equal(serialized.includes('ds_1234567890abcdef'), false)
@@ -331,13 +352,108 @@ test('live runner redacts KEY=/api_key=/password=/PEM/pendingInput, matches sess
   }
 })
 
-test('compare-cli --live exits with status 2 and ok:false when unverified', () => {
+test('session-replay-probe executes multi-turn turns[] with inputRequiredReply and rejects invalid XOR manifests', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-q4-multiturn-'))
+  const probeMod = await import('../../probes/bundles/session-replay-probe/index.ts') as { apply: (ctx: unknown) => void }
+  const origManifest = process.env.DEALS_BEHAVIOR_EVAL_MANIFEST
+  const origLog = console.log
+  const runManifest = async (payload: unknown) => {
+    const manifestPath = join(root, `manifest-${Math.random().toString(16).slice(2)}.json`)
+    writeFileSync(manifestPath, JSON.stringify(payload), 'utf8')
+    const lines: string[] = []
+    let cleanup: (() => void) | undefined
+    const promptedTexts: string[] = []
+    let createCount = 0
+    let waitCall = 0
+    process.env.DEALS_BEHAVIOR_EVAL_MANIFEST = manifestPath
+    console.log = (msg?: unknown) => { lines.push(String(msg ?? '')) }
+    try {
+      probeMod.apply({
+        sessionController: {
+          async create() {
+            createCount += 1
+            return { sessionId: `sess-${createCount}`, agentPreset: 'deals' }
+          },
+          async prompt(req: { content: ReadonlyArray<{ text: string }> }) {
+            promptedTexts.push(req.content[0]?.text ?? '')
+            return { accepted: true }
+          },
+          async wait() {
+            waitCall += 1
+            if (waitCall === 2) {
+              return { reason: 'input-required', state: { pendingInput: ['请补充成本'], cursor: waitCall } }
+            }
+            return { reason: 'idle', state: { pendingInput: [], cursor: waitCall } }
+          },
+          cancel() { return { accepted: true } },
+        },
+        effect(fn: () => () => void) { cleanup = fn() },
+      })
+      await waitFor(
+        () => lines.some((l) => l.startsWith('BEHAVIOR_EVAL_SESSION_DONE ') || l.startsWith('BEHAVIOR_EVAL_SESSION_ERROR ')),
+        { timeoutMs: 4000, intervalMs: 20, label: 'session-replay-probe multi-turn' },
+      )
+      return { lines, promptedTexts, createCount }
+    } finally {
+      cleanup?.()
+      console.log = origLog
+      if (origManifest === undefined) delete process.env.DEALS_BEHAVIOR_EVAL_MANIFEST
+      else process.env.DEALS_BEHAVIOR_EVAL_MANIFEST = origManifest
+    }
+  }
+
+  try {
+    const okRun = await runManifest({
+      runs: [{
+        runKey: 'A7-t1',
+        scenarioId: 'A7',
+        trial: 1,
+        workspaceDir: root,
+        timeoutMs: 5000,
+        turns: [
+          { prompt: '第一轮提问' },
+          { prompt: '第二轮补充', inputRequiredReply: '人力成本约 30 万' },
+        ],
+      }],
+    })
+    assert.equal(okRun.createCount, 1)
+    assert.deepEqual(okRun.promptedTexts, ['第一轮提问', '第二轮补充', '人力成本约 30 万'])
+    const itemLine = okRun.lines.find((l) => l.startsWith('BEHAVIOR_EVAL_SESSION_ITEM '))
+    assert.ok(itemLine)
+    const item = JSON.parse(itemLine.slice('BEHAVIOR_EVAL_SESSION_ITEM '.length)) as {
+      turnsPlanned: number
+      turnsCompleted: number
+      turnResults: Array<{ usedInputReply: boolean; stopReason: string }>
+    }
+    assert.equal(item.turnsPlanned, 2)
+    assert.equal(item.turnsCompleted, 2)
+    assert.equal(item.turnResults[0]?.usedInputReply, false)
+    assert.equal(item.turnResults[1]?.usedInputReply, true)
+    assert.equal(item.turnResults[1]?.stopReason, 'idle')
+
+    const bothPromptAndTurns = await runManifest({
+      runs: [{ runKey: 'bad-1', scenarioId: 'A7', trial: 1, workspaceDir: root, timeoutMs: 5000, prompt: 'x', turns: [{ prompt: 'y' }] }],
+    })
+    assert.ok(bothPromptAndTurns.lines.some((l) => l.startsWith('BEHAVIOR_EVAL_SESSION_ERROR ')))
+
+    const neitherPromptNorTurns = await runManifest({
+      runs: [{ runKey: 'bad-2', scenarioId: 'A7', trial: 1, workspaceDir: root, timeoutMs: 5000 }],
+    })
+    assert.ok(neitherPromptNorTurns.lines.some((l) => l.startsWith('BEHAVIOR_EVAL_SESSION_ERROR ')))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('compare-cli --live exits with status 2, ok:false, and runnableCommand when unverified', () => {
   for (const args of [['--live'], ['--live', '--inherit-default-model']]) {
     const res = spawnSync(process.execPath, ['probes/behavior-eval/compare-cli.ts', ...args], { encoding: 'utf8' })
     assert.equal(res.status, 2, `expected exit code 2 for ${args.join(' ')}, got ${res.status}: ${res.stderr}`)
-    const payload = JSON.parse(res.stdout) as { ok: boolean; liveModelStatus: string }
+    const payload = JSON.parse(res.stdout) as { ok: boolean; liveModelStatus: string; runnableCommand: string }
     assert.equal(payload.ok, false)
     assert.equal(payload.liveModelStatus, 'unverified')
+    assert.equal(typeof payload.runnableCommand, 'string')
+    assert.ok(payload.runnableCommand.includes('compare-cli.ts --live'))
   }
 })
 

@@ -17,6 +17,7 @@ import {
   type QuoteCalcInput,
   type QuoteRules,
 } from '../engine/quote-core.ts'
+import { verdictToCode } from '../engine/i18n-codes.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
 import { computeCostBreakdownBars, computeSandboxPresets, normalizeQuoteCalcInput } from './cockpit-seams.ts'
 import { VERDICT, formatPct, rulerLayout } from './helpers.ts'
@@ -406,7 +407,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
         `${quote.customer || quote.project || quote.quoteId} · ${t('v8.battleCardTitle')}`,
         `${t('v8.battleAnchorPrice')}: ${evalResult.sim.target.priceCents === null ? '—' : formatCentsBig(evalResult.sim.target.priceCents, true)}`,
         `${t('v8.battleFloorLine')}: ${evalResult.sim.floor.priceCents === null ? '—' : formatCentsBig(evalResult.sim.floor.priceCents, true)}`,
-        `${t('v8.battleCurrentSim')}: ${formatCentsBig(simIn.quoteAmountCents, true)} · ${formatBpsBig(evalResult.sim.costs.grossMarginBps)} (${VERDICT[evalResult.sim.verdict] ? t(VERDICT[evalResult.sim.verdict].key) : evalResult.sim.verdict})`,
+        `${t('v8.battleCurrentSim')}: ${formatCentsBig(simIn.quoteAmountCents, true)} · ${formatBpsBig(evalResult.sim.costs.grossMarginBps)} (${(() => { const code = evalResult.sim.verdictCode ?? verdictToCode(evalResult.sim.verdict); return VERDICT[code] ? t(VERDICT[code].key) : evalResult.sim.verdict })()})`,
         `${t('v8.battleTerms')}: ${formatBpsBig(BigInt(simIn.advanceRatioBps))} / ${simIn.fundingDays}${t('v8.daysUnit')} / ${simIn.warrantyYears}${t('v8.yearsUnit')}`,
       ]
       if (evalResult.historyStress?.triggered) {
@@ -511,7 +512,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
             key: preset.id,
             type: 'button',
             disabled: Boolean(preset.unsolvable || preset.quoteAmountCents === null),
-            className: `dbt-scenario-pill${preset.verdict === '不能接' ? ' is-bad' : ''}`,
+            className: `dbt-scenario-pill${preset.verdictCode === 'reject' ? ' is-bad' : ''}`,
             'data-scenario-id': preset.id,
             onClick: () => {
               if (preset.unsolvable || preset.quoteAmountCents === null) return
@@ -690,7 +691,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
           ),
           h('div', null,
             h('div', { className: 'dbt-metric-label' }, `${t('sandboxSimCol')} · ${t('quoteTrueMargin')}`),
-            h('div', { className: `dbt-metric-value${evalResult.sim.verdict === '不能接' ? ' negative' : ''}` }, formatBpsBig(evalResult.sim.costs.grossMarginBps)),
+            h('div', { className: `dbt-metric-value${evalResult.sim.verdictCode === 'reject' ? ' negative' : ''}` }, formatBpsBig(evalResult.sim.costs.grossMarginBps)),
             h('div', { className: 'dbt-detail-note', style: { marginTop: 2 } },
               h(VerdictBadge, { value: evalResult.sim.verdict, t }),
             ),
@@ -771,7 +772,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
               if (simIn.fundingDays !== baseIn.fundingDays) {
                 changes.push({ kind: 'funding', from: String(baseIn.fundingDays), to: String(simIn.fundingDays) })
               }
-              const verdictEntry = VERDICT[evalResult.sim.verdict]
+              const verdictEntry = VERDICT[evalResult.sim.verdictCode ?? verdictToCode(evalResult.sim.verdict)]
               const verdictText = verdictEntry ? t(verdictEntry.key) : String(evalResult.sim.verdict)
               onInsertDraft(buildSandboxDraftPrompt(t, {
                 title,

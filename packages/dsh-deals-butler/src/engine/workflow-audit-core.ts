@@ -6,6 +6,7 @@
  * Strictly zero `node:*` imports, zero external packages (no zod), zero explicit `any`.
  */
 import { utf8ByteLength } from './deal-finance-core.ts'
+import { verdictToCode, type VerdictCode } from './i18n-codes.ts'
 
 export const WORKFLOW_AUDIT_V2_SCHEMA_VERSION = 2
 export const MAX_AUDIT_ENTRIES = 5
@@ -106,6 +107,7 @@ export interface NormalizedWorkflowAuditMeta {
   readonly mode: string
   readonly status: string
   readonly verdict: string
+  readonly verdictCode: VerdictCode
   readonly archetypeId?: string
   readonly dealId?: string
   readonly dealTitle?: string
@@ -316,6 +318,10 @@ export function normalizeWorkflowAuditMeta(raw: unknown): NormalizedWorkflowAudi
   }
 
   const auditDelta = parseAuditDelta(raw.auditDelta)
+  const verdict = asString(raw.verdict, '待核实')
+  const verdictCode: VerdictCode = typeof raw.verdictCode === 'string'
+    ? verdictToCode(raw.verdictCode)
+    : verdictToCode(verdict)
   return {
     schemaVersion: isV2 ? 2 : 1,
     kind: 'workflow-audit',
@@ -324,7 +330,8 @@ export function normalizeWorkflowAuditMeta(raw: unknown): NormalizedWorkflowAudi
     title: asString(raw.title),
     mode: asString(raw.mode, 'dry-run'),
     status: asString(raw.status, 'completed'),
-    verdict: asString(raw.verdict, '待核实'),
+    verdict,
+    verdictCode,
     ...(typeof raw.archetypeId === 'string' && raw.archetypeId !== '' ? { archetypeId: raw.archetypeId } : {}),
     ...(typeof raw.dealId === 'string' && raw.dealId !== '' ? { dealId: raw.dealId } : {}),
     ...(typeof raw.dealTitle === 'string' && raw.dealTitle !== '' ? { dealTitle: raw.dealTitle } : {}),
@@ -416,7 +423,7 @@ export interface ParsedSubagentRunName {
 const MINTED_SUBAGENT_RE = /^w(\d+)-([0-9a-f]{4})-([a-z0-9-]+)-a(\d+)$/
 
 /**
- * Match the exact `mintSubagentName()` format emitted by `workflow-runner.ts`:
+ * Match the exact `mintSubagentName()` format emitted by `workflow/runner.ts`:
  * `w<seq>-<4hex>-<truncatedRoleSlug>-a<attempt>` (max 32 chars).
  */
 export function parseSubagentRunName(rawName: unknown): ParsedSubagentRunName | null {

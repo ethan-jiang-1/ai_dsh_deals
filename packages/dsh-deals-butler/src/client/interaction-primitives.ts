@@ -168,9 +168,9 @@ export function insertDraftWithFeedback(
 }
 
 export interface RightbarNavStoreLike {
-  readonly setFocusAnchor?: (anchorId: string | null, sessionId?: string) => void
+  readonly setFocusAnchor?: (anchorId: string | null, sessionId: string) => void
   readonly setSandboxPrefill?: (prefill: { readonly quoteId: string }) => void
-  readonly setRightbarSubView?: (view: 'ledger' | 'files') => void
+  readonly setRightbarSubView?: (view: 'ledger' | 'files', sessionId?: string) => void
 }
 
 /**
@@ -189,14 +189,15 @@ export function createRightbarNavigationHelper(
     readonly quoteId?: string | null
     readonly dismissOverlay?: () => void
   }): { readonly ok: boolean; readonly error?: string } {
-    if (opts.anchorId !== undefined && typeof store?.setFocusAnchor === 'function') {
-      store.setFocusAnchor(opts.anchorId, opts.sessionId)
+    const sid = typeof opts.sessionId === 'string' ? opts.sessionId.trim() : ''
+    if (opts.anchorId !== undefined && sid && typeof store?.setFocusAnchor === 'function') {
+      store.setFocusAnchor(opts.anchorId, sid)
     }
     if (opts.tabKind === 'deals-sandbox' && opts.quoteId && typeof store?.setSandboxPrefill === 'function') {
       store.setSandboxPrefill({ quoteId: opts.quoteId })
     }
     if (opts.tabKind === 'deals-dossier' && typeof store?.setRightbarSubView === 'function') {
-      store.setRightbarSubView(opts.subView ?? 'ledger')
+      store.setRightbarSubView(opts.subView ?? 'ledger', sid || undefined)
     }
     const res = openRightbarTab(ctx, opts.tabKind)
     if (typeof opts.dismissOverlay === 'function') {

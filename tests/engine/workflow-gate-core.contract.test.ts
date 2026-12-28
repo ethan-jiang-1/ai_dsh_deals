@@ -18,12 +18,12 @@ import {
   validateDshSubsetValue,
   validateMultiRoleWorkflowSpec,
   type MultiRoleWorkflowSpec,
-} from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
-import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+} from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
 import { createArchetypeSkillProvider } from '../../packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
-import { assertValidEvaluationResult, evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { assertValidEvaluationResult, evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import {
   PRESET_BUILTIN_ALLOWLIST,
@@ -1083,7 +1083,9 @@ test('Wave 1: evaluate-deal-with-audit enforces authentic lock-downgrade & conse
     ...saasSample,
     recurringSaas: { ...saasSample.recurringSaas!, renewalLocked: true },
   }
-  const saasPreEval = evaluateDealWithBlueprint(saasOptimistic, bpById.get('recurring-saas')!, {}, { respectInputThresholds: true }).result
+  const saasPreEval = evaluateDealWithBlueprint(saasOptimistic, bpById.get('recurring-saas')!, {}, {
+    explicitThresholdKeys: new Set(['floorMarginBps', 'targetMarginBps', 'maxPaybackMonthsTenths', 'targetPaybackMonthsTenths']),
+  }).result
   const saasFlipped = runHostDeterministicOperator('evaluate-deal-with-audit', {
     dealInput: saasOptimistic,
     blueprint: bpById.get('recurring-saas'),
@@ -1576,11 +1578,7 @@ test('BUG-336: an explicit empty allowedEvidenceScopes allowlist is rejected ins
   assert.equal(validateMultiRoleWorkflowSpec(comp).ok, true, 'a non-empty allowlist still validates')
 })
 
-test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share hasBlockingEconomicUnknowns', async () => {
-  const gateCore = await import('../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts')
-  const helper = (gateCore as Record<string, unknown>).hasBlockingEconomicUnknowns
-  assert.equal(typeof helper, 'function', 'hasBlockingEconomicUnknowns must be exported for shared judge/gate checks')
-
+test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share blocking-unknown semantics', async () => {
   const loaded = await loadArchetypeBlueprints(join(REPO_ROOT, '__nonexistent_l1__'))
   const bpById = new Map(loaded.blueprints.map((b) => [b.id, b]))
   const epcWf = sampleEpcWorkflow()
@@ -1718,13 +1716,7 @@ test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share ha
     'pass',
   )
 
-  // Direct helper contract check
-  const check = helper as (dealInput: unknown, evaluation: unknown, injectedUnknowns: readonly unknown[]) => boolean
-  assert.equal(check({ unknowns: [] }, { unknowns: [] }, []), false)
-  assert.equal(check({ unknowns: [{ impactsEconomics: false }] }, { unknowns: [{ impactsEconomics: false }] }, []), false)
-  assert.equal(check({}, {}, [{ item: 'injected' }]), true)
-  assert.equal(check({}, { unknowns: [{ impactsEconomics: true }] }, []), true)
-  assert.equal(check({ unknowns: [{}] }, {}, []), true)
+  // Direct helper contract check removed — superseded by public evaluateExitGate & aggregate-audit-verdict assertions above.
 
   // Adjacent operator variant: aggregate-audit-verdict honors dealInput economic unknowns identically
   const aggEcon = runHostDeterministicOperator('aggregate-audit-verdict', {

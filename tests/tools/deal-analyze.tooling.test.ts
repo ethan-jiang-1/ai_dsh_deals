@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { renderArchetypes, renderWorkflowAudit } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import { INITIAL_DEALS_AUDIT, foldDealsAuditEvent, normalizeWorkflowAuditMeta } from '../../packages/dsh-deals-butler/src/engine/workflow-audit-core.ts'
-import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 import { apply as applyHost } from '../../packages/dsh-deals-butler/src/host/index.ts'
 import { evaluateGuardDecision, PRESET_BUILTIN_ALLOWLIST } from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
 import { MAX_CANVAS_META_BYTES, isDealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import { INITIAL_DEALS_MATTER, foldDealsMatterEvent } from '../../packages/dsh-deals-butler/src/engine/session-matter-core.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
-import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 
 const WORKSPACE = fileURLToPath(new URL('../../deals-workspace/', import.meta.url))
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家', import.meta.url))

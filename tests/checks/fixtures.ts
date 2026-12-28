@@ -4,18 +4,12 @@ import { join } from 'node:path'
 
 export const REQUIRED_METHODS = [
   'requirements-elicitation',
-  'requirements-probes',
-  'requirements-synthesis',
   'validation-design',
-  'validation-evidence',
-  'validation-judgment',
   'escape-surface',
   'issue-to-landing',
   'issue-to-note',
   'bug-to-fix',
   'backlog-sweep',
-  'judgment-design',
-  'class-level-guards',
 ]
 
 const REQUIRED_FILES = [

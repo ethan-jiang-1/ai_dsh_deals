@@ -3,7 +3,6 @@ import { CSS, SHELL_CSS } from './styles.ts'
 import { createMainViewPersistenceController, createStandaloneSlotController } from './dsh-bridge.ts'
 import {
   FAVICON_URL,
-  VERDICT,
   countPhrase,
   coverageSegments,
   createUiPrimitives,
@@ -33,8 +32,8 @@ import { createEvidenceWorkbench } from './evidence-workbench.ts'
 import { createToolviewModule } from './toolview.ts'
 import { createCustomizationStudio } from './customization-view.ts'
 import { createArchetypeHubView } from './archetype-hub-view.ts'
-import { createSessionFusion, createSessionFusionStore, sessionMatchesMatterAnchor } from './session-fusion.ts'
-import { createAskDraftOwner } from './ask-draft-lifecycle.ts'
+import { createSessionFusion, sessionMatchesMatterAnchor } from './session-fusion.ts'
+import { createAskDraftOwner, createSessionStore } from './session-store/index.ts'
 import {
   buildHeroDecisionCards,
   buildLedgerSources,
@@ -100,6 +99,7 @@ interface HomeRiskItem extends UnknownRecord {
   readonly id?: string
   readonly label?: string
   readonly state?: string
+  readonly stateCode?: string
   readonly confidence?: string
   readonly detail?: string
   readonly reasoning?: string
@@ -122,6 +122,7 @@ interface HomeQuoteItem extends UnknownRecord {
   readonly project?: string
   readonly projectType?: string
   readonly verdict?: string
+  readonly verdictCode?: string
   readonly verdictReason?: string
   readonly confidence?: string
   readonly trueMarginBps?: number | null
@@ -198,7 +199,7 @@ interface HomeSnapshotData extends UnknownRecord {
       readonly available?: boolean
       readonly reason?: string
       readonly baselineCapturedAt?: string
-      readonly changes?: readonly { readonly opportunityId?: string; readonly name?: string; readonly field?: string; readonly deltaCents?: number | null; readonly fromStage?: string; readonly toStage?: string; readonly fromCents?: number | null; readonly toCents?: number | null; readonly reason?: string; readonly evidence?: readonly unknown[] }[]
+      readonly changes?: readonly { readonly opportunityId?: string; readonly name?: string; readonly field?: string; readonly fieldCode?: string; readonly deltaCents?: number | null; readonly fromStage?: string; readonly toStage?: string; readonly fromCents?: number | null; readonly toCents?: number | null; readonly reason?: string; readonly evidence?: readonly unknown[] }[]
     }
     readonly collections?: {
       readonly available?: boolean
@@ -282,7 +283,7 @@ window.__ModuleLoader__.load({
     const ctxRef: ClientRef<ClientHostContextLike | null> = { current: null }
     const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui)
     const { DealBriefDrawer } = createDealBriefDrawer(React, ui, { QuoteSandboxPanel, OriginalContent })
-    const fusionStore = createSessionFusionStore()
+    const fusionStore = createSessionStore()
     const connectorStore = createConnectorOverlayStore(fusionStore)
     const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore, DealCanvasPanel, connectorStore)
     const { RhythmView } = createSessionBridge(React, ui)
@@ -502,13 +503,13 @@ window.__ModuleLoader__.load({
                 : h('ul', { className: 'dbt-compact-list' }, (week.changes ?? []).map((change, index: number) => h('li', { key: `${change.opportunityId}-${change.field}-${index}` },
                   h('div', { className: 'dbt-row-line' },
                     h('span', { className: 'dbt-row-name' }, change.name),
-                    h('span', { className: 'dbt-row-amount' }, change.field === '金额'
+                    h('span', { className: 'dbt-row-amount' }, change.fieldCode === 'amount'
                       ? (change.deltaCents === null || change.deltaCents === undefined || !Number.isFinite(change.deltaCents)
                         ? '—'
                         : `${change.deltaCents >= 0 ? '+' : '−'}${formatMoney(Math.abs(change.deltaCents))}`)
                       : `${change.fromStage} → ${change.toStage}`),
                   ),
-                  h('div', { className: 'dbt-row-meta' }, change.field === '金额'
+                  h('div', { className: 'dbt-row-meta' }, change.fieldCode === 'amount'
                     ? `${t('amount')} ${formatMoney(change.fromCents)} → ${formatMoney(change.toCents)}${change.reason ? ` · ${change.reason}` : ''}`
                     : `${change.reason ?? ''}`),
                 ))),
@@ -568,7 +569,7 @@ window.__ModuleLoader__.load({
 
     function dealGroups(deal: HomeDealItem | null | undefined, pendingOnly = false) {
       return (deal?.risks ?? [])
-        .filter((risk) => !pendingOnly || risk.state === '待核实')
+        .filter((risk) => !pendingOnly || risk.stateCode === 'unverified')
         .map((risk) => ({
           label: risk.label,
           state: risk.state,
@@ -643,7 +644,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dbt-risk-text' }, primary.detail),
         ) : null,
         pendingOnly ? h('div', { className: 'dbt-deal-note' },
-          (deal.risks ?? []).filter((risk) => risk.state === '待核实').map((risk, index: number) => h('div', { key: `${risk.id}-${index}` },
+          (deal.risks ?? []).filter((risk) => risk.stateCode === 'unverified').map((risk, index: number) => h('div', { key: `${risk.id}-${index}` },
             h('strong', null, risk.label), `：${risk.detail}`,
           )),
         ) : null,
@@ -909,8 +910,16 @@ window.__ModuleLoader__.load({
       let answer = value?.quotesTableRead === false ? t('quoteTableMissing') : t('quoteNone')
       let answerConfidence = value?.confidence
       if (single) {
-        const info = VERDICT[String(single.verdict ?? '')]
-        answer = info ? t(info.key) : String(single.verdict ?? '')
+        const verdictKeyMap: Readonly<Record<string, string>> = {
+          accept: 'verdict.accept',
+          conditional: 'verdict.conditional',
+          reject: 'verdict.reject',
+          unverified: 'needsVerification',
+        }
+        const key = single.verdictCode && Object.hasOwn(verdictKeyMap, single.verdictCode)
+          ? verdictKeyMap[single.verdictCode]
+          : undefined
+        answer = key ? t(key) : String(single.verdict ?? '')
         answerConfidence = single.confidence
       } else if (quotes.length > 1) {
         answer = `${quotes.length} ${t('quoteCount')}`
@@ -930,7 +939,7 @@ window.__ModuleLoader__.load({
           }),
         ),
         h('div', { className: 'dbt-answer-line' },
-          h('p', { className: `dbt-answer-main${single && single.verdict === '不能接' ? ' dbt-answer-negative' : ''}` }, answer),
+          h('p', { className: `dbt-answer-main${single && single.verdictCode === 'reject' ? ' dbt-answer-negative' : ''}` }, answer),
           h(ConfidenceBadge, { value: answerConfidence, t }),
         ),
         single ? h('div', { className: 'dbt-support-line' },
@@ -1183,15 +1192,15 @@ window.__ModuleLoader__.load({
       }, [qualifyStorageKey])
 
       useEffect(() => {
-        const target = fusionState?.focusAnchorId
+        const target = fusionState?.pendingHomeRevealAnchor
         if (!target || !ready) return
         setActiveView('brief')
         if (board && Array.isArray(board.deals)) {
           const hit = board.deals.find((d: { id?: string; quoteId?: string | null }) => d.id === target || d.quoteId === target)
           if (hit) setSelectedDealId(hit.id)
         }
-        fusionStore.setFocusAnchor(null)
-      }, [fusionState?.focusAnchorId, ready, board])
+        fusionStore.consumeHomeReveal()
+      }, [fusionState?.pendingHomeRevealAnchor, ready, board])
 
       useEffect(() => {
         if (selectedDealId === null || !board || !Array.isArray(board.deals)) return

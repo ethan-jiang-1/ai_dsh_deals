@@ -19,7 +19,7 @@ import {
   type DealAnalyzeInput,
 } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import type { QuoteCalcInput } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
-import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 
 const WORKSPACE = fileURLToPath(new URL('../../deals-workspace/', import.meta.url))

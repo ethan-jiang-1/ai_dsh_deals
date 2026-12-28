@@ -12,24 +12,25 @@ import {
 import { isDealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
 import { computeQuoteAdjusterDeltaBig, solvePriceAtMarginBig } from '../../packages/dsh-deals-butler/src/engine/quote-core.ts'
 import { DEFAULT_RULES } from '../../packages/dsh-deals-butler/src/engine/rules-core.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger-signature.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
 import {
   ARCHETYPE_DIR_SLUGS,
   ARCHETYPE_THRESHOLD_LIMITS,
+  applyEffectivePolicyToInput,
   buildArchetypeOverrideFiles,
   evaluateDealWithBlueprint,
-  hydrateCompositeSubPackageThresholds,
+  resolveEffectivePolicy,
   runMoqStressSweep,
   sanitizeShortLabel,
   validateClauseRule,
   type DealArchetypeBlueprintRecord,
-} from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+} from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import {
   buildArchetypeProjection,
   computeArchetypeOverlayStamp,
   loadArchetypeBlueprints,
   resolveLayer0ArchetypesDir,
-} from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+} from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const DEMO_DATA_DIR = join(REPO_ROOT, 'deals-workspace', '生意管家')
@@ -474,11 +475,16 @@ test('BUG-388: composite child hydration respects Layer1 overrides unless the ca
   })
   const deal = BENCHMARK_DEALS[5]
 
-  const direct = hydrateCompositeSubPackageThresholds(deal, byIdWithOverride) as DealAnalyzeInput
+  const directPolicy = resolveEffectivePolicy(byId.get('composite')!, { blueprintById: byIdWithOverride })
+  const direct = applyEffectivePolicyToInput(deal, directPolicy)
   assert.equal(direct.composite!.subPackages[0].tradeEpc!.floorNetMarginBps, 3000, 'omitted explicit keys must let the child Layer1 override win')
 
   const explicit = new Map<number, ReadonlySet<string>>([[0, new Set(['floorNetMarginBps'])]])
-  const kept = hydrateCompositeSubPackageThresholds(deal, byIdWithOverride, explicit, true) as DealAnalyzeInput
+  const keptPolicy = resolveEffectivePolicy(byId.get('composite')!, {
+    blueprintById: byIdWithOverride,
+    explicitSubKeys: explicit,
+  })
+  const kept = applyEffectivePolicyToInput(deal, keptPolicy)
   assert.equal(kept.composite!.subPackages[0].tradeEpc!.floorNetMarginBps, 600, 'explicit caller keys must still win')
 
   let captured: DealAnalyzeInput | undefined
@@ -617,7 +623,7 @@ test('Audit P1-1/P1-2/P2-7: prevents verdict laundering, ReDoS, nested drift, mi
   const tradeRes = evaluateDealWithBlueprint(cappedTrade, disabledTradeBp, {}).result
   assert.notEqual(tradeRes.verdict, '能接', 'trade-epc exceeding peakCashCapCents or unlocked rebate must never become 能接')
 
-  // P1-1c: recurring-saas respects effectiveInput.recurringSaas.floorMarginBps when respectInputThresholds=true
+  // P1-1c: recurring-saas respects effectiveInput.recurringSaas.floorMarginBps when explicitly passed
   const saasDeal = BENCHMARK_DEALS[2]
   const strictSaas: DealAnalyzeInput = {
     ...saasDeal,
@@ -629,7 +635,6 @@ test('Audit P1-1/P1-2/P2-7: prevents verdict laundering, ReDoS, nested drift, mi
   }
   assert.equal(evaluateDealEconomics(strictSaas, {}).verdict, '不能接')
   const saasEval = evaluateDealWithBlueprint(strictSaas, saasAdjBp, {}, {
-    respectInputThresholds: true,
     explicitThresholdKeys: new Set(['floorMarginBps', 'targetMarginBps']),
   }).result
   assert.equal(saasEval.verdict, '不能接')

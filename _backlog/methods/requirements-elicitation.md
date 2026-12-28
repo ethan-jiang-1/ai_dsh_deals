@@ -17,13 +17,32 @@ Facts are the agent's job: inspect accessible code, docs, DSH behavior, or run a
 
 ## Load the useful skills
 
-When available, use `grilling` (relentless questioning of a plan/decision) and `domain-modeling` (sharpen terms, glossary, Agent Note discipline). Use their instructions, but write the result back into this repository's issue card rather than creating a tracker, BRD, or parallel document.
+When available, use `grilling` (relentless questioning of a plan/decision) and `domain-modeling` (sharpen terms, glossary, Agent Note discipline). Use their instructions, but write the result back into this repository's own containers — **NEVER create root `GLOSSARY.md` or `docs/adr/`** (blocked by `checks/rules/repo-layout.ts`); use `docs/GLOSSARY.md`, `notes/`, and `_backlog/issues/` instead. Before entering implementation, lock failure-path User Stories, `Out of Scope`, and pre-agreed public seams (with 1-line trade-off each).
+
+## Probe unknowns before deciding (absorbed from `requirements-probes`)
+
+| Unknown | Move | Returned evidence |
+|---|---|---|
+| External fact or version | `research` with primary sources | Cited answer, counterevidence, limits |
+| Company data / private file shape | Read the actual authorized sample, or ask owner | Concrete file/schema example and constraints |
+| Logic, state, or UI shape | Bounded `prototype` on one design question | Runnable artifact + observed behavior (human taste verified separately) |
+| Human knowledge / business risk | `ask_user_question` / short questionnaire | Attributed answers, not guessed preferences |
+
+Verify every load-bearing claim against installed DSH docs/source or an isolated probe — never rely on memory or web prose alone for local DSH behavior. Short findings return to the card; longer evidence goes under [research](../research/README.md).
+
+## Synthesize options & prepare the exit (absorbed from `requirements-synthesis`)
+
+Compare only real alternatives actually considered (why attractive, cost, evidence for/against), keeping facts, assumptions, and recommendations visibly separate. When `结论倾向` is `现在做`, fill before moving to `待落地`:
+- `## 方案与取舍` (including `Out of Scope` and pre-agreed public seams)
+- `## 验收标准` (per [validation-design](validation-design.md))
+- `## 关闭条件`
+- `去向：` line (via [issue-to-note](issue-to-note.md))
 
 ## Record the result
 
 - Put the problem, scope, exclusions, current facts, assumptions, and open questions on the issue card.
 - Record confirmed answers as answers, not conclusions the agent inferred.
 - Move the card to `等人拍板` when the next step is a user decision; otherwise keep it `推敲中`.
-- Do not write an implementation plan just because a question was answered. Use [requirements-synthesis](requirements-synthesis.md) when enough is known.
+- Do not split a small problem into invented tickets; candidate steps are not authorization.
 
-**Done:** another agent can reconstruct the intended result, scope, and constraints from the card without the conversation, and every remaining unknown has a named owner or a specific question.
+**Done:** another agent can reconstruct the intended result, scope, chosen direction, rejected alternatives, and acceptance criteria from the card alone, and every remaining unknown has a named owner or question.

@@ -12,15 +12,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
-import { SLUG_TO_ARCHETYPE_ID } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { SLUG_TO_ARCHETYPE_ID } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import {
   dryRunMultiRoleWorkflow,
   validateMultiRoleWorkflowSpec,
   type MultiRoleWorkflowSpec,
-} from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
-import { listWorkspaceSourceFiles } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
+} from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { listWorkspaceSourceFiles } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const DEFAULT_DATA_DIR = join(REPO_ROOT, 'deals-workspace', '生意管家')

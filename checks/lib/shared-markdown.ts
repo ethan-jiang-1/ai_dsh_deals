@@ -72,12 +72,92 @@ export const ARCHIVED_MOVED_PATHS: ReadonlySet<string> = new Set([
   'tools/harness.ts',
   'tools/metrics.ts',
   'packages/dsh-deals-butler/src/tools/analyze-schema.ts',
+  // Retired Wave 2 ratchet baseline (2026-12-28)
+  'checks/rules/code-invariants-ratchet.json',
+  // Consolidated Wave 2 _backlog/methods/ protocols (2026-12-28)
+  '_backlog/methods/class-level-guards.md',
+  '_backlog/methods/judgment-design.md',
+  '_backlog/methods/requirements-probes.md',
+  '_backlog/methods/requirements-synthesis.md',
+  '_backlog/methods/retro.md',
+  '_backlog/methods/validation-evidence.md',
+  '_backlog/methods/validation-judgment.md',
+  // Consolidated Wave 3 deep-module monoliths (2026-12-28)
+  'packages/dsh-deals-butler/src/engine/declarative-eval.ts',
+  'packages/dsh-deals-butler/src/engine/blueprint-loader.ts',
+  'packages/dsh-deals-butler/src/engine/workflow-gate-core.ts',
+  'packages/dsh-deals-butler/src/engine/workflow-contract.ts',
+  'packages/dsh-deals-butler/src/tools/workflow-runner.ts',
+  // Consolidated Wave 4 ledger deep-module monoliths (2026-12-28)
+  'packages/dsh-deals-butler/src/engine/data.ts',
+  'packages/dsh-deals-butler/src/engine/records.ts',
+  'packages/dsh-deals-butler/src/engine/evidence.ts',
+  'packages/dsh-deals-butler/src/engine/ledger-signature.ts',
 ])
+
+// Redirect map from retired pre-v4 / batch-named test filenames to their live
+// domain-named successors (Wave 2, 2026-12-28). Archived bug cards keep
+// immutable history and resolve through this map instead of being rewritten.
+export const CONSOLIDATED_GUARD_REDIRECTS: Readonly<Record<string, string>> = Object.freeze({
+  'tests/checks/agent-notes.test.ts': 'tests/checks/agent-notes.contract.test.ts',
+  'tests/checks/backlog.test.ts': 'tests/checks/backlog.contract.test.ts',
+  'tests/checks/development-charter.test.ts': 'tests/checks/development-charter.contract.test.ts',
+  'tests/checks/hygiene.test.ts': 'tests/checks/hygiene.contract.test.ts',
+  'tests/checks/module-specifiers.test.ts': 'tests/checks/module-specifiers.contract.test.ts',
+  'tests/checks/weekly-rhythm.test.ts': 'tests/checks/weekly-rhythm.contract.test.ts',
+  'tests/checks/bugfix.contract.test.ts': 'tests/checks/backlog-and-gate-regressions.contract.test.ts',
+  'tests/checks/hunt-doc-fixes.contract.test.ts': 'tests/checks/doc-and-link-regressions.contract.test.ts',
+  'tests/checks/gate-hardening.contract.test.ts': 'tests/checks/gate-invariants.contract.test.ts',
+  'tests/client/client-module.test.ts': 'tests/client/client-module.client.test.ts',
+  'tests/client/view-render.test.ts': 'tests/client/view-render.client.test.ts',
+  'tests/client/bugfix.client.test.ts': 'tests/client/panel-and-drawer-regressions.client.test.ts',
+  'tests/client/hunt-client-fixes.client.test.ts': 'tests/client/locale-and-focus-regressions.client.test.ts',
+  'tests/client/phase2-dsh-native.client.test.ts': 'tests/client/companion-and-command-ui.client.test.ts',
+  'tests/client/v2-brief-sandbox.client.test.ts': 'tests/client/boss-brief-and-sandbox.client.test.ts',
+  'tests/client/v2-session-toolview.client.test.ts': 'tests/client/session-toolview-and-bridge.client.test.ts',
+  'tests/client/v2-seven-gaps-ui.client.test.ts': 'tests/client/sandbox-theme-and-gaps.client.test.ts',
+  'tests/client/wave2-configbay-and-command.client.test.ts': 'tests/client/configbay-and-command-state.client.test.ts',
+  'tests/client/wave2-session-desk-and-dock.client.test.ts': 'tests/client/session-desk-and-dock-state.client.test.ts',
+  'tests/client/wave2-studio-lineage-drawer.client.test.ts': 'tests/client/studio-lineage-drawer-state.client.test.ts',
+  'tests/client/wave2-v8-modal-and-board.client.test.ts': 'tests/client/deal-board-modal-state.client.test.ts',
+  'tests/client/e2e-hunt-known-bugs.client.test.ts': 'tests/client/browser-state-regressions.client.test.ts',
+  'tests/client/w4-client-contract-hardening.client.test.ts': 'tests/client/en-locale-and-a11y-contracts.client.test.ts',
+  'tests/engine/csv.test.ts': 'tests/engine/csv.unit.test.ts',
+  'tests/engine/hardening.test.ts': 'tests/engine/evidence-and-ledger-integrity.contract.test.ts',
+  'tests/engine/health.test.ts': 'tests/engine/health.unit.test.ts',
+  'tests/engine/home.test.ts': 'tests/engine/home.contract.test.ts',
+  'tests/engine/l1.test.ts': 'tests/engine/l1.unit.test.ts',
+  'tests/engine/money.test.ts': 'tests/engine/money.unit.test.ts',
+  'tests/engine/overview.test.ts': 'tests/engine/overview.unit.test.ts',
+  'tests/engine/quote.test.ts': 'tests/engine/quote.unit.test.ts',
+  'tests/engine/rules.test.ts': 'tests/engine/rules.unit.test.ts',
+  'tests/engine/snapshot.test.ts': 'tests/engine/snapshot.unit.test.ts',
+  'tests/engine/xlsx.test.ts': 'tests/engine/xlsx.unit.test.ts',
+  'tests/engine/bugfix.contract.test.ts': 'tests/engine/ledger-edge-regressions.contract.test.ts',
+  'tests/engine/hunt-fixes.contract.test.ts': 'tests/engine/deal-core-regressions.contract.test.ts',
+  'tests/engine/hunt-parser-fixes.contract.test.ts': 'tests/engine/parser-edge-regressions.contract.test.ts',
+  'tests/engine/phase2-audit-fixes.contract.test.ts': 'tests/engine/archetype-audit-regressions.contract.test.ts',
+  'tests/engine/e2e-hunt-known-bugs.contract.test.ts': 'tests/engine/board-and-quote-regressions.contract.test.ts',
+  'tests/engine/input-contract-hardening.contract.test.ts': 'tests/engine/input-contract-invariants.contract.test.ts',
+  'tests/engine/seven-gaps-core.contract.test.ts': 'tests/engine/decimal-days-and-rules-core.contract.test.ts',
+  'tests/engine/workflow-wave2-hardening.contract.test.ts': 'tests/engine/workflow-execution-invariants.contract.test.ts',
+  'tests/host/host-route.test.ts': 'tests/host/host-route.host.test.ts',
+  'tests/host/bugfix.host.test.ts': 'tests/host/host-route-regressions.host.test.ts',
+  'tests/host/hunt-host-fixes.host.test.ts': 'tests/host/host-boundary-regressions.host.test.ts',
+  'tests/host/wave1-signature-binding.host.test.ts': 'tests/host/ledger-signature-binding.host.test.ts',
+  'tests/tools/harness.test.ts': 'tests/tools/harness.tooling.test.ts',
+  'tests/tools/metrics.test.ts': 'tests/tools/metrics.tooling.test.ts',
+  'tests/tools/tooling.test.ts': 'tests/tools/tooling.tooling.test.ts',
+  'tests/tools/bugfix.tooling.test.ts': 'tests/tools/tool-guard-regressions.tooling.test.ts',
+  'tests/tools/hunt-guard-fixes.tooling.test.ts': 'tests/tools/readonly-guard-regressions.tooling.test.ts',
+  'tests/tools/hunt-tool-fixes.tooling.test.ts': 'tests/tools/deal-tools-regressions.tooling.test.ts',
+  'tests/tools/input-contract-hardening.tooling.test.ts': 'tests/tools/input-schema-invariants.tooling.test.ts',
+})
 
 export function isAllowedArchivedLegacyPath(relSource: string, relTarget: string): boolean {
   const normSource = relSource.replaceAll('\\', '/')
   const normTarget = relTarget.replaceAll('\\', '/')
   if (!normSource.startsWith('_backlog/_archived/')) return false
   if (normTarget === 'tests/repro' || normTarget.startsWith('tests/repro/')) return true
-  return ARCHIVED_MOVED_PATHS.has(normTarget)
+  return ARCHIVED_MOVED_PATHS.has(normTarget) || Object.hasOwn(CONSOLIDATED_GUARD_REDIRECTS, normTarget)
 }

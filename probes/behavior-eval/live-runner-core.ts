@@ -4,16 +4,26 @@
  */
 import { lstatSync, readdirSync } from 'node:fs'
 import { basename, join, relative } from 'node:path'
-import { redactErrorText } from '../../packages/dsh-deals-butler/src/engine/schema-boundary.ts'
+import { redactSecrets } from '../../tools/governance/behavior-eval-redact.ts'
 import { computePassAllK } from './blind-ab-protocol.ts'
 import { SCENARIO_IDS, type GradeResult, type ScenarioId } from './organic-scenarios.ts'
+import {
+  CAPABILITY_SLICE_IDS,
+  SCENARIO_META,
+  SMOKE_SCENARIO_IDS,
+  scenariosForSlice,
+  type CapabilitySliceId,
+  type EvalTier,
+} from './scenario-ids.ts'
 import { parseSessionLogFile, type ParsedTranscript } from './transcript-parser.ts'
 
-const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--timeout-ms', '--out', '--provider', '--model'])
+const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--tier', '--slice', '--timeout-ms', '--out', '--provider', '--model'])
 const KNOWN_BOOL_FLAGS = new Set(['--inherit-default-model', '--keep', '--dry-run'])
 const SKIPPED_SCAN_DIRS = new Set(['profiles', 'node_modules'])
 
 export interface LiveRunnerOptions {
+  readonly tier: EvalTier
+  readonly slices: readonly CapabilitySliceId[] | null
   readonly trials: number
   readonly scenarios: readonly ScenarioId[]
   readonly inheritDefaultModel: boolean
@@ -53,6 +63,7 @@ export interface ScenarioAggregate {
 }
 
 export interface BaselineReportMeta {
+  readonly tier: EvalTier
   readonly generatedAt: string
   readonly asOf: string
   readonly provider: string | null
@@ -60,6 +71,16 @@ export interface BaselineReportMeta {
   readonly trialsPerScenario: number
   readonly timeoutMs: number
   readonly triggerDigest?: string
+}
+
+export interface SliceAggregate {
+  readonly slice: CapabilitySliceId
+  readonly scenarioCount: number
+  readonly totalRuns: number
+  readonly passedRuns: number
+  readonly passRate: number
+  readonly passAllKScenarios: number
+  readonly scenarioIds: readonly ScenarioId[]
 }
 
 export interface LatencySpreadSummary {
@@ -87,12 +108,17 @@ export interface BaselineReport {
     readonly perProtocolPassRate: number
     readonly latencySpread: LatencySpreadSummary
   }
+  readonly slices: readonly SliceAggregate[]
   readonly scenarios: readonly ScenarioAggregate[]
   readonly runs: readonly LiveRunTrialRecord[]
 }
 
 function isScenarioId(raw: string): raw is ScenarioId {
   return (SCENARIO_IDS as readonly string[]).includes(raw)
+}
+
+function isCapabilitySliceId(raw: string): raw is CapabilitySliceId {
+  return (CAPABILITY_SLICE_IDS as readonly string[]).includes(raw)
 }
 
 function parsePositiveInt(raw: string, flag: string, min: number): number {
@@ -129,15 +155,52 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
     i += 1
   }
 
+  let tier: EvalTier = 'release'
+  if (values.has('--tier')) {
+    const rawTier = values.get('--tier')!.trim()
+    if (rawTier !== 'smoke' && rawTier !== 'release') {
+      throw new Error(`invalid --tier "${rawTier}" (expected smoke|release)`)
+    }
+    tier = rawTier
+  }
+
+  if (values.has('--scenarios') && values.has('--slice')) {
+    throw new Error('--scenarios and --slice cannot be combined')
+  }
+
+  const defaultTrials = tier === 'smoke' ? 1 : 3
+  const minTrials = tier === 'smoke' ? 1 : 2
   const trials = values.has('--trials')
-    ? parsePositiveInt(values.get('--trials')!, '--trials', 2)
-    : 3
+    ? parsePositiveInt(values.get('--trials')!, '--trials', minTrials)
+    : defaultTrials
   const timeoutMs = values.has('--timeout-ms')
     ? parsePositiveInt(values.get('--timeout-ms')!, '--timeout-ms', 1000)
     : 120_000
 
-  let scenarios: ScenarioId[] = [...SCENARIO_IDS]
-  if (values.has('--scenarios')) {
+  let slices: CapabilitySliceId[] | null = null
+  let scenarios: ScenarioId[] = tier === 'smoke' ? [...SMOKE_SCENARIO_IDS] : [...SCENARIO_IDS]
+  if (values.has('--slice')) {
+    const rawSliceCsv = values.get('--slice')!.trim()
+    if (rawSliceCsv === '') throw new Error('--slice must not be empty')
+    const parsedSlices: CapabilitySliceId[] = []
+    const uniqueSlices = new Set<string>()
+    for (const part of rawSliceCsv.split(',')) {
+      const sliceId = part.trim()
+      if (!isCapabilitySliceId(sliceId)) {
+        throw new Error(`invalid slice "${sliceId}" (expected ${CAPABILITY_SLICE_IDS.join('|')})`)
+      }
+      if (!uniqueSlices.has(sliceId)) {
+        uniqueSlices.add(sliceId)
+        parsedSlices.push(sliceId)
+      }
+    }
+    slices = parsedSlices
+    const selected = new Set<ScenarioId>()
+    for (const sliceId of parsedSlices) {
+      for (const id of scenariosForSlice(sliceId)) selected.add(id)
+    }
+    scenarios = SCENARIO_IDS.filter((id) => selected.has(id))
+  } else if (values.has('--scenarios')) {
     const rawCsv = values.get('--scenarios')!.trim()
     if (rawCsv === '') throw new Error('--scenarios must not be empty')
     const parsed: ScenarioId[] = []
@@ -178,6 +241,8 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
   }
 
   return {
+    tier,
+    slices,
     trials,
     scenarios,
     inheritDefaultModel,
@@ -250,12 +315,7 @@ export function findPersistedSessionLog(
   return matches[0]
 }
 
-export function redactForReport(text: string): string {
-  return redactErrorText(text)
-    .replace(/token=[^\s&"']+/gi, 'token=<redacted>')
-    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi, '<redacted-pem>')
-    .replace(/\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL)|api_key|password|secret|token)\s*=\s*[^\s&"']+/gi, '$1=<redacted>')
-}
+export const redactForReport = redactSecrets
 
 export function deriveAsOfFromTranscript(transcript: ParsedTranscript, fallbackIso: string): string {
   const createdAt = transcript.header.createdAt
@@ -376,6 +436,24 @@ export function aggregateBaselineReport(
   const perProtocolPassed = perProtocolList.filter((r) => r.ok).length
   const overallPassRate = totalRuns === 0 ? 0 : Number((passedRuns / totalRuns).toFixed(4))
 
+  const sliceAggregates: SliceAggregate[] = []
+  for (const sliceId of CAPABILITY_SLICE_IDS) {
+    const sliceScenarios = scenarios.filter((s) => SCENARIO_META[s.scenarioId].slice === sliceId)
+    if (sliceScenarios.length === 0) continue
+    const sliceTotalRuns = sliceScenarios.reduce((sum, s) => sum + s.trials, 0)
+    const slicePassedRuns = sliceScenarios.reduce((sum, s) => sum + s.passed, 0)
+    const slicePassAllK = sliceScenarios.reduce((sum, s) => sum + s.passAllK, 0)
+    sliceAggregates.push({
+      slice: sliceId,
+      scenarioCount: sliceScenarios.length,
+      totalRuns: sliceTotalRuns,
+      passedRuns: slicePassedRuns,
+      passRate: sliceTotalRuns === 0 ? 0 : Number((slicePassedRuns / sliceTotalRuns).toFixed(4)),
+      passAllKScenarios: slicePassAllK,
+      scenarioIds: sliceScenarios.map((s) => s.scenarioId),
+    })
+  }
+
   return {
     schema: 1,
     meta: {
@@ -398,6 +476,7 @@ export function aggregateBaselineReport(
       perProtocolPassRate: perProtocolList.length === 0 ? 0 : Number((perProtocolPassed / perProtocolList.length).toFixed(4)),
       latencySpread,
     },
+    slices: sliceAggregates,
     scenarios,
     runs: sanitizedRuns,
   }

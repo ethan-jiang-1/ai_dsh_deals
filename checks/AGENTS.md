@@ -8,5 +8,8 @@
 - 新增静态门禁规则时直接在 `checks/rules/` 下新增独立模块（严格零显式 `any`），由 `checks/verify.ts` 编排调用，避免重新膨胀 `verify.ts`。
 - 先写 `## 判据形状`（Authority/Readers/Bad inputs/Legacy exit/Proof）与变异矩阵；缺输入/非法/矛盾必须红，不回落默认。
 - `gate-negative` 不得依赖当前卡状态（不要 mutate 某张活跃卡/某一行索引）；用合成 fixture 或动态定位。
+- `gate-negative` 进程内运行器遇到带模块级单例缓存（如 `policy/lib/blueprint-fs.ts` 的 `cachedLayer0`）或动态 ESM `import()` 的变异时，必须显式走子进程隔离（不要缓存污染同进程变异）。
+- 零命中高频路径的 AST 扫描（如 `test-architecture.ts` `xfail === 0`）应先做廉价原文关键字预筛，再决定是否 `ts.createSourceFile()`，避免无谓解析开销。
+- 迁移/退役被 `_backlog/_archived/` 历史卡引用的路径时，严禁改写归档卡；一律登记到 `checks/lib/shared-markdown.ts` 的 `CONSOLIDATED_GUARD_REDIRECTS` / `ARCHIVED_MOVED_PATHS` 并由 `realpathSync` fail-closed 校验活目标。
 - 改门禁同步 `checks/README.md`、根 `AGENTS.md`、`docs/verification/VERIFICATION.md`；新增门禁要能被 `pnpm check` 跑到。
 - 门禁不能启动服务、改业务数据或访问网络；真实安装/页面在 `probes/`。

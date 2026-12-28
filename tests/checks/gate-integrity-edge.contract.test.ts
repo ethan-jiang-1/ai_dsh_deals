@@ -129,7 +129,7 @@ test('BUG-146: contract map rejects a fabricated pnpm script as evidence', () =>
     assert.deepEqual(verifyContractTestMap(temp).problems, [])
     const mapPath = join(temp, 'docs', 'verification', 'CONTRACT-TEST-MAP.md')
     const map = readFileSync(mapPath, 'utf8')
-    const row = '| DC-01 | [目录与读取面](../design/DATA-CONTRACT.md#目录与读取面) | Host、工具与 `DEALS_DATA_DIR` 的优先级与 basename 共享一致 | [tooling.test.ts](../../tests/tools/tooling.test.ts)、[host-route.test.ts](../../tests/host/host-route.test.ts) | — |'
+    const row = '| DC-01 | [目录与读取面](../design/DATA-CONTRACT.md#目录与读取面) | Host、工具与 `DEALS_DATA_DIR` 的优先级与 basename 共享一致 | [tooling.tooling.test.ts](../../tests/tools/tooling.tooling.test.ts)、[host-route.host.test.ts](../../tests/host/host-route.host.test.ts) | — |'
     assert.ok(map.includes(row))
     writeFileSync(mapPath, map.replace(row, '| DC-01 | [目录与读取面](../design/DATA-CONTRACT.md#目录与读取面) | Host、工具与 `DEALS_DATA_DIR` 的优先级与 basename 共享一致 | pnpm no-such-script-xyz | — |'))
     assert.ok(verifyContractTestMap(temp).problems.length > 0)

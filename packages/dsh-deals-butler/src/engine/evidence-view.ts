@@ -1,5 +1,9 @@
-import { loadTable } from './data.ts'
-import { createEvidenceChecker, readSourceFile } from './evidence.ts'
+import {
+  createEvidenceChecker,
+  loadTable,
+  readSourceFile,
+  validateEvidenceLocator,
+} from './ledger/io.ts'
 import { readRemoteCachedEvidence } from './remote-cache.ts'
 import { TABLE_SPECS, xlsxFileOf } from './table-specs.ts'
 
@@ -84,11 +88,22 @@ export async function readOriginalEvidence(rootDir: string, evidence: EvidenceVi
     return failure('EVIDENCE_INVALID', '证据缺少来源文件')
   }
 
+  if (evidence.locatorMeta !== undefined) {
+    const locCheck = validateEvidenceLocator(evidence.locatorMeta)
+    if (!locCheck.ok) {
+      return failure(locCheck.code, locCheck.reason)
+    }
+    if (locCheck.locator.kind === 'pdf-page') {
+      return failure('EVIDENCE_KIND_UNSUPPORTED', '暂不支持打开 pdf-page 证据（需 V0.2 M3 二进制解析器）')
+    }
+  }
+
   if (evidence.kind === 'document') {
     const checker = createEvidenceChecker(rootDir)
     const result = await checker.inspect(evidence, { allowClippedPrefix: evidence.verified === true })
     if (result.content === undefined) {
-      return failure('EVIDENCE_SOURCE_UNAVAILABLE', result.reason ?? '原文文件不可读取')
+      const code = result.verified === false ? result.code : undefined
+      return failure(code ?? 'EVIDENCE_SOURCE_UNAVAILABLE', result.reason ?? '原文文件不可读取')
     }
     return {
       ok: true,

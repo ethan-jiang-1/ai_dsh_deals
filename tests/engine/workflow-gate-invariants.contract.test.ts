@@ -10,21 +10,21 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
-import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
-import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import {
   applyWorkflowOverride,
   dryRunMultiRoleWorkflow,
   runHostDeterministicOperator,
   validateMultiRoleWorkflowSpec,
-} from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+} from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import {
   ChildRolePolicyStore,
   normalizeWorkflowDealInput,
   runMultiRoleWorkflow,
-} from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
+} from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const ARCH_ROOT = join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'archetypes')
@@ -482,7 +482,6 @@ test('BUG-529: workflow host operator must honor explicit thresholds like deals_
     const deal = readSampleDeal('02-trade-epc/examples/DEAL-EPC-204.json')
     deal.tradeEpc.floorNetMarginBps = 5000
     const analyze = evaluateDealWithBlueprint(deal, bp, {}, {
-      respectInputThresholds: true,
       explicitThresholdKeys: new Set(['floorNetMarginBps']),
       blueprintById: byId,
     }).result
@@ -520,7 +519,6 @@ test('BUG-529: omitted threshold still reads Layer 1, and live workflow matches 
     const omitted = readSampleDeal('02-trade-epc/examples/DEAL-EPC-204.json')
     delete omitted.tradeEpc.floorNetMarginBps
     const analyzeOmitted = evaluateDealWithBlueprint(omitted, bp, {}, {
-      respectInputThresholds: true,
       explicitThresholdKeys: new Set(),
       blueprintById: byId,
     }).result
@@ -538,7 +536,6 @@ test('BUG-529: omitted threshold still reads Layer 1, and live workflow matches 
     const explicit = readSampleDeal('02-trade-epc/examples/DEAL-EPC-204.json')
     explicit.tradeEpc.floorNetMarginBps = 5000
     const analyze = evaluateDealWithBlueprint(explicit, bp, {}, {
-      respectInputThresholds: true,
       explicitThresholdKeys: new Set(['floorNetMarginBps', 'targetNetMarginBps', 'peakCashCapCents', 'logisticsVatRateBps', 'retentionExtraDays']),
       blueprintById: byId,
     }).result

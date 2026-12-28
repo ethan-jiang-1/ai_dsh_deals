@@ -3,7 +3,7 @@
  * Zero-dependency TypeScript AST static contract gate for `src/client/`,
  * `tests/client/`, and `probes/` (Stage 3 L2 client parity with `code-invariants.ts`).
  *
- * Enforces 7 client contract rules:
+ * Enforces 8 client contract rules:
  *   1. `no-phantom-dsh-client-api`: ban invented `setExpanded`, `sidebarRight.expanded`,
  *      `initializeDefault().value`, boolean `sidebarRight.openTab(..., { replaceTab })`,
  *      and `openResource` passing both `preferNewPane` and `destination`.
@@ -21,6 +21,10 @@
  *      favicon mutations, and boot `layout.selectPanel()` calls to be gated by
  *      `createStandaloneSlotController` / `shellMode === 'standalone'` (or live in
  *      `dsh-bridge.ts`).
+ *   8. `no-client-chinese-reverse-translator`: ban CJK/`\u4e00` regexes and Chinese
+ *      verdict/risk/health/label string comparisons, switch cases, and map keys in
+ *      `src/client/` (recursive) outside `locales.ts`, `handoff-prompts.ts`, and `styles.ts`
+ *      (allowing `connector-model.ts` `DEFAULT_SAMPLE_ROWS` CSV headers narrowly).
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -36,6 +40,7 @@ export const CLIENT_CONTRACT_RULE_IDS = [
   'no-raw-clipboard-write',
   'no-unguarded-enter-submit',
   'no-unscoped-standalone-brand',
+  'no-client-chinese-reverse-translator',
 ] as const
 
 export type ClientContractRuleId = (typeof CLIENT_CONTRACT_RULE_IDS)[number]
@@ -50,6 +55,31 @@ const CLIENT_DIR_REL = 'packages/dsh-deals-butler/src/client'
 const STYLES_REL = `${CLIENT_DIR_REL}/styles.ts`
 const INTERACTION_PRIMITIVES_REL = `${CLIENT_DIR_REL}/interaction-primitives.ts`
 const DSH_BRIDGE_REL = `${CLIENT_DIR_REL}/dsh-bridge.ts`
+const CONNECTOR_MODEL_REL = `${CLIENT_DIR_REL}/connector-model.ts`
+const CLIENT_CJK_ALLOWED_FILES: ReadonlySet<string> = new Set([
+  `${CLIENT_DIR_REL}/locales.ts`,
+  `${CLIENT_DIR_REL}/handoff-prompts.ts`,
+  STYLES_REL,
+])
+const CJK_CHAR_RE = /[\u4e00-\u9fff]/
+const CJK_ESCAPE_RE = /\\u(?:4e00|9fff|\{4e00\}|\{9fff\})|\\p\{(?:Script=)?Han\}/i
+const STRING_COMPARE_OPS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+])
+const STRING_MATCH_METHODS: ReadonlySet<string> = new Set([
+  'includes',
+  'startsWith',
+  'endsWith',
+  'match',
+  'search',
+  'indexOf',
+  'lastIndexOf',
+  'replace',
+  'replaceAll',
+])
 const STANDALONE_ONLY_SLOTS: ReadonlySet<string> = new Set([
   'sidebar.brand.mark',
   'sidebar.brand.name',
@@ -539,6 +569,25 @@ function isClipboardProp(node: ts.Expression): boolean {
   return false
 }
 
+function isStaticStringWithCjk(node: ts.Expression | undefined): string | null {
+  if (!node) return null
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return CJK_CHAR_RE.test(node.text) ? node.text : null
+  }
+  return null
+}
+
+function isInsideDefaultSampleRows(node: ts.Node): boolean {
+  let cur: ts.Node | undefined = node.parent
+  while (cur) {
+    if (ts.isVariableDeclaration(cur) && ts.isIdentifier(cur.name) && cur.name.text === 'DEFAULT_SAMPLE_ROWS') {
+      return true
+    }
+    cur = cur.parent
+  }
+  return false
+}
+
 export function verifyClientContracts(root: string = REPO_ROOT): ClientContractsReport {
   const problems: string[] = []
   const fail = (ruleId: ClientContractRuleId, rel: string, line: number, message: string): void => {
@@ -568,6 +617,8 @@ export function verifyClientContracts(root: string = REPO_ROOT): ClientContracts
     const isStyles = rel === STYLES_REL
     const isPrimitives = rel === INTERACTION_PRIMITIVES_REL
     const isBridge = rel === DSH_BRIDGE_REL
+    const isConnectorModel = rel === CONNECTOR_MODEL_REL
+    const checkChineseReverseTranslator = isClient && !CLIENT_CJK_ALLOWED_FILES.has(rel)
 
     if (isClient) {
       checkRootDbtTokenFreeze(rel, sf, fail)
@@ -859,6 +910,83 @@ export function verifyClientContracts(root: string = REPO_ROOT): ClientContracts
             && !isStandaloneGuarded(node, sf)
           ) {
             fail('no-unscoped-standalone-brand', rel, lineOf(sf, node.getStart(sf)), '修改 `document.title` 必须受 standalone 守卫约束')
+          }
+        }
+
+        if (checkChineseReverseTranslator) {
+          if (ts.isRegularExpressionLiteral(node) && (CJK_CHAR_RE.test(node.text) || CJK_ESCAPE_RE.test(node.text))) {
+            fail(
+              'no-client-chinese-reverse-translator',
+              rel,
+              lineOf(sf, node.getStart(sf)),
+              `禁止在非 locale 客户端文件中使用中文/\\u4e00 正则反译：${node.text}`,
+            )
+          } else if (
+            (ts.isNewExpression(node) || ts.isCallExpression(node))
+            && ts.isIdentifier(node.expression)
+            && node.expression.text === 'RegExp'
+            && node.arguments?.[0]
+            && (ts.isStringLiteral(node.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]) || ts.isTemplateExpression(node.arguments[0]))
+            && (() => {
+              const arg0 = node.arguments[0]
+              const sample = ts.isTemplateExpression(arg0)
+                ? [arg0.head.text, ...arg0.templateSpans.map((s) => s.literal.text)].join('')
+                : arg0.text
+              return CJK_CHAR_RE.test(sample) || CJK_ESCAPE_RE.test(sample)
+            })()
+          ) {
+            fail(
+              'no-client-chinese-reverse-translator',
+              rel,
+              lineOf(sf, node.getStart(sf)),
+              '禁止在非 locale 客户端文件中构造中文/\\u4e00 RegExp',
+            )
+          } else if (ts.isBinaryExpression(node) && STRING_COMPARE_OPS.has(node.operatorToken.kind)) {
+            const hit = isStaticStringWithCjk(node.left) ?? isStaticStringWithCjk(node.right)
+            if (hit !== null) {
+              fail(
+                'no-client-chinese-reverse-translator',
+                rel,
+                lineOf(sf, node.getStart(sf)),
+                `禁止在非 locale 客户端文件中比较中文字符串 "${hit}"（请改读结构化 *Code/*Message 字段）`,
+              )
+            }
+          } else if (
+            ts.isCallExpression(node)
+            && ts.isPropertyAccessExpression(node.expression)
+            && STRING_MATCH_METHODS.has(node.expression.name.text)
+          ) {
+            const hit = isStaticStringWithCjk(node.arguments[0])
+            if (hit !== null) {
+              fail(
+                'no-client-chinese-reverse-translator',
+                rel,
+                lineOf(sf, node.getStart(sf)),
+                `禁止在非 locale 客户端文件中调用 .${node.expression.name.text}("${hit}")（请改读结构化 *Code 字段）`,
+              )
+            }
+          } else if (ts.isCaseClause(node)) {
+            const hit = isStaticStringWithCjk(node.expression)
+            if (hit !== null) {
+              fail(
+                'no-client-chinese-reverse-translator',
+                rel,
+                lineOf(sf, node.getStart(sf)),
+                `禁止在非 locale 客户端文件中 switch 匹配中文字符串 "${hit}"（请改读结构化 *Code 字段）`,
+              )
+            }
+          } else if (
+            ts.isPropertyAssignment(node)
+            && ts.isStringLiteral(node.name)
+            && CJK_CHAR_RE.test(node.name.text)
+            && !(isConnectorModel && isInsideDefaultSampleRows(node))
+          ) {
+            fail(
+              'no-client-chinese-reverse-translator',
+              rel,
+              lineOf(sf, node.getStart(sf)),
+              `禁止在非 locale 客户端文件中使用中文对象键 "${node.name.text}"（请改用英文 code 键）`,
+            )
           }
         }
 

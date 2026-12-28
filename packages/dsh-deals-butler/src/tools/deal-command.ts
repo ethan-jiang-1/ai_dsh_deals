@@ -4,8 +4,8 @@
  * so `standard` / `chat` presets remain completely isolated).
  */
 import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
-import { loadArchetypeBlueprints } from '../engine/blueprint-loader.ts'
-import { isBlueprintCustomized, resolveArchetypeIdAlias, sanitizeShortLabel } from '../engine/declarative-eval.ts'
+import { loadArchetypeBlueprints } from '../engine/policy/loader.ts'
+import { isBlueprintCustomized, resolveArchetypeIdAlias, sanitizeShortLabel } from '../engine/policy/index.ts'
 import { DEALS_ACTION_CARD_ACTION, DEALS_ACTION_CARD_VERBS } from '../engine/action-card-contract.ts'
 export interface DealCommandConfigLike {
   readonly dataDir?: string

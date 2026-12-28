@@ -24,7 +24,7 @@ import {
   buildOverviewMeta,
   buildQuoteMeta,
 } from '../../packages/dsh-deals-butler/src/tools/presentation-meta.ts'
-import { buildWorkflowAuditMeta } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
+import { buildWorkflowAuditMeta } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 import {
   INITIAL_DEALS_AUDIT,
   foldDealsAuditEvent,

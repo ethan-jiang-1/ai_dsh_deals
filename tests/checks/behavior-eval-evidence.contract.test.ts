@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { computeBehaviorEvalTriggerDigest, verifyBehaviorEvalEvidence } from '../../checks/rules/behavior-eval-evidence.ts'
@@ -15,11 +16,14 @@ function withRoot(fn: (root: string) => void) {
   }
 }
 
-function writeReport(root: string, digest?: string): void {
+function writeReport(root: string, digest?: string, tier: 'release' | 'smoke' = 'release'): void {
   writeFileSync(join(root, 'report.json'), JSON.stringify({
-    meta: { trialsPerScenario: 3, ...(digest !== undefined ? { triggerDigest: digest } : {}) },
+    schema: 1,
+    meta: { tier, trialsPerScenario: 3, ...(digest !== undefined ? { triggerDigest: digest } : {}) },
     summary: {
       scenarioCount: SCENARIO_IDS.length,
+      totalRuns: SCENARIO_IDS.length * 3,
+      passedRuns: SCENARIO_IDS.length * 3,
       passAllKScenarios: SCENARIO_IDS.length,
       timeoutCount: 0,
       errorCount: 0,
@@ -78,83 +82,244 @@ test('behavior-eval evidence gate rejects partial pass^k and n<3 evidence', () =
   })
 })
 
-test('behavior-eval evidence gate accepts an explicitly unverified current-surface record with reason, owner, and <=14d expires', () => {
+test('behavior-eval evidence gate accepts four-state records without 14-day expiry churn and enforces diagnostic/release invariants', () => {
   const prevToday = process.env.CODE_INVARIANTS_TODAY
-  process.env.CODE_INVARIANTS_TODAY = '2026-12-26'
+  process.env.CODE_INVARIANTS_TODAY = '2026-12-28'
   try {
     withRoot((root) => {
       mkdirSync(join(root, 'packages/dsh-deals-butler/presets'), { recursive: true })
       writeFileSync(join(root, 'packages/dsh-deals-butler/presets/deals.patch.yml'), 'prefix: a\n')
       mkdirSync(join(root, 'docs/verification'), { recursive: true })
       const digest = computeBehaviorEvalTriggerDigest(root)
+      const rerunCommand = 'pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model'
+
+      // 1. unverified WITHOUT expires and with old verifiedAt passes (no 14-day expiry churn).
       writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
         schema: 1,
         status: 'unverified',
-        verifiedAt: '2026-12-26',
-        expires: '2027-01-09',
+        verifiedAt: '2026-01-01',
         owner: '@deals-owner',
         triggerDigest: digest,
         unverifiedReason: 'no model credential in this environment',
+        rerunCommand,
       }))
       assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
 
-      // Missing expires / owner fails.
+      // 2. Missing owner / unverifiedReason / invalid rerunCommand fails.
       writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
         schema: 1,
         status: 'unverified',
-        verifiedAt: '2026-12-26',
+        verifiedAt: '2026-12-28',
         triggerDigest: digest,
-        unverifiedReason: 'no model credential in this environment',
+        unverifiedReason: '   ',
+        rerunCommand: 'echo nope',
       }))
       let probs = verifyBehaviorEvalEvidence(root).problems
-      assert.ok(probs.some((p) => p.includes('expires')), JSON.stringify(probs))
       assert.ok(probs.some((p) => p.includes('owner')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('unverifiedReason')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('rerunCommand')), JSON.stringify(probs))
 
-      // Expired (< today) fails.
+      // 3. status: 'partial' (partial release AND 100% smoke) and status: 'failed' pass when consistent.
+      writeFileSync(join(root, 'partial-report.json'), JSON.stringify({
+        schema: 1,
+        meta: { tier: 'release', trialsPerScenario: 3, triggerDigest: digest },
+        summary: { scenarioCount: SCENARIO_IDS.length, totalRuns: 54, passedRuns: 50, passAllKScenarios: 16, timeoutCount: 0, errorCount: 0, inputRequiredCount: 0 },
+      }))
       writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
         schema: 1,
-        status: 'unverified',
-        verifiedAt: '2026-12-01',
-        expires: '2026-12-10',
+        status: 'partial',
+        verifiedAt: '2026-12-28',
         owner: '@deals-owner',
         triggerDigest: digest,
-        unverifiedReason: 'no model credential in this environment',
+        report: 'partial-report.json',
+        unverifiedReason: '2 release scenarios failed',
+        rerunCommand,
+      }))
+      assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
+
+      writeFileSync(join(root, 'smoke-ok-report.json'), JSON.stringify({
+        schema: 1,
+        meta: { tier: 'smoke', trialsPerScenario: 1, triggerDigest: digest },
+        summary: { scenarioCount: 9, totalRuns: 9, passedRuns: 9, passAllKScenarios: 9, timeoutCount: 0, errorCount: 0, inputRequiredCount: 0 },
+      }))
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'partial',
+        verifiedAt: '2026-12-28',
+        owner: '@deals-owner',
+        triggerDigest: digest,
+        report: 'smoke-ok-report.json',
+        unverifiedReason: 'smoke 9/9 passed; release pending',
+        rerunCommand,
+      }))
+      assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
+
+      writeFileSync(join(root, 'failed-report.json'), JSON.stringify({
+        schema: 1,
+        meta: { tier: 'smoke', trialsPerScenario: 1, triggerDigest: digest },
+        summary: { scenarioCount: 9, totalRuns: 9, passedRuns: 0, passAllKScenarios: 0, timeoutCount: 1, errorCount: 8, inputRequiredCount: 0 },
+      }))
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'failed',
+        verifiedAt: '2026-12-28',
+        owner: '@deals-owner',
+        triggerDigest: digest,
+        report: 'failed-report.json',
+        unverifiedReason: 'all smoke runs failed',
+        rerunCommand,
+      }))
+      assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
+
+      // 4. Inconsistent statuses MUST fail closed.
+      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
+        schema: 1,
+        status: 'partial',
+        verifiedAt: '2026-12-28',
+        owner: '@deals-owner',
+        triggerDigest: digest,
+        report: 'failed-report.json',
+        unverifiedReason: 'invalid partial with 0 passed',
+        rerunCommand,
       }))
       probs = verifyBehaviorEvalEvidence(root).problems
-      assert.ok(probs.some((p) => p.includes('过期') || p.includes('expires')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('partial')), JSON.stringify(probs))
 
-      // > verifiedAt + 14 days fails.
       writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
         schema: 1,
-        status: 'unverified',
-        verifiedAt: '2026-12-26',
-        expires: '2027-01-20',
+        status: 'failed',
+        verifiedAt: '2026-12-28',
         owner: '@deals-owner',
         triggerDigest: digest,
-        unverifiedReason: 'no model credential in this environment',
+        report: 'smoke-ok-report.json',
+        unverifiedReason: 'invalid failed on clean report',
+        rerunCommand,
       }))
       probs = verifyBehaviorEvalEvidence(root).problems
-      assert.ok(probs.some((p) => p.includes('14')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('failed')), JSON.stringify(probs))
 
-      // Protocol doc parity: missing SCENARIO_IDS entry or stale 8/8 / 6 核心场景 + 2 负向控制 fails.
+      // smoke report cannot masquerade as verified.
+      writeReport(root, digest, 'smoke')
+      writeRecord(root, digest)
+      probs = verifyBehaviorEvalEvidence(root).problems
+      assert.ok(probs.some((p) => p.includes('smoke') || p.includes('release')), JSON.stringify(probs))
+
+      // 5. Protocol doc parity: missing SCENARIO_IDS/CAPABILITY_SLICE_IDS or stale 8/8 / 6 核心场景 + 2 负向控制 / 14 天过期制 fails.
       writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
         schema: 1,
         status: 'unverified',
-        verifiedAt: '2026-12-26',
-        expires: '2027-01-09',
+        verifiedAt: '2026-12-28',
         owner: '@deals-owner',
         triggerDigest: digest,
         unverifiedReason: 'no model credential in this environment',
+        rerunCommand,
       }))
-      writeFileSync(join(root, 'docs/verification/BEHAVIOR-EVAL-PROTOCOL.md'), '# 6 核心场景 + 2 负向控制\n8/8\n`S1`\n')
+      writeFileSync(join(root, 'docs/verification/BEHAVIOR-EVAL-PROTOCOL.md'), '# 6 核心场景 + 2 负向控制\n14 天过期制\n8/8\n`S1`\n')
       probs = verifyBehaviorEvalEvidence(root).problems
       assert.ok(probs.some((p) => p.includes('BEHAVIOR-EVAL-PROTOCOL.md') && p.includes('U2')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('BEHAVIOR-EVAL-PROTOCOL.md') && p.includes('workflow-subagent-live')), JSON.stringify(probs))
       assert.ok(probs.some((p) => p.includes('8/8')), JSON.stringify(probs))
       assert.ok(probs.some((p) => p.includes('6 核心场景 + 2 负向控制')), JSON.stringify(probs))
+      assert.ok(probs.some((p) => p.includes('14 天过期制')), JSON.stringify(probs))
     })
+
+    // 6. --ingest-self-check exits 0 and verifies redacted failure bundle.
+    const selfCheck = spawnSync(
+      process.execPath,
+      ['tools/governance/behavior-eval-evidence.ts', '--ingest-self-check'],
+      { encoding: 'utf8' },
+    )
+    assert.equal(selfCheck.status, 0, `${selfCheck.stdout}\n${selfCheck.stderr}`)
+    const checkJson = JSON.parse(selfCheck.stdout) as { ok: boolean; ingestedCount: number; redactedVerified: boolean }
+    assert.equal(checkJson.ok, true)
+    assert.equal(checkJson.ingestedCount, 1)
+    assert.equal(checkJson.redactedVerified, true)
   } finally {
     if (prevToday === undefined) delete process.env.CODE_INVARIANTS_TODAY
     else process.env.CODE_INVARIANTS_TODAY = prevToday
+  }
+})
+
+test('behavior-eval-evidence CLI --record-diagnostic fails closed on bad inputs and ingestBehaviorEvalFailures rejects symlinks & handles zstd', async () => {
+  const { zstdCompressSync } = await import('node:zlib')
+  const { symlinkSync } = await import('node:fs')
+  const { ingestBehaviorEvalFailures } = await import('../../tools/governance/behavior-eval-evidence.ts')
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-diag-cli-'))
+  try {
+    // 1. CLI rejects invalid --status and cross-commit digest without mutating repo record.
+    const badReport = join(scratch, 'stale.json')
+    writeFileSync(badReport, JSON.stringify({
+      schema: 1,
+      meta: { tier: 'smoke', trialsPerScenario: 1, triggerDigest: 'a'.repeat(64) },
+      summary: { scenarioCount: 9, totalRuns: 9, passedRuns: 6, passAllKScenarios: 6, timeoutCount: 0, errorCount: 0, inputRequiredCount: 0 },
+      runs: [],
+    }), 'utf8')
+    const staleRes = spawnSync(
+      process.execPath,
+      [
+        'tools/governance/behavior-eval-evidence.ts',
+        '--record-diagnostic', badReport,
+        '--owner', '@deals-owner',
+        '--reason', 'stale digest test',
+      ],
+      { encoding: 'utf8' },
+    )
+    assert.notEqual(staleRes.status, 0)
+    assert.match(staleRes.stderr, /triggerDigest/)
+
+    const badStatusRes = spawnSync(
+      process.execPath,
+      [
+        'tools/governance/behavior-eval-evidence.ts',
+        '--record-diagnostic', badReport,
+        '--owner', '@deals-owner',
+        '--reason', 'bad status test',
+        '--status', 'verified',
+      ],
+      { encoding: 'utf8' },
+    )
+    assert.notEqual(badStatusRes.status, 0)
+    assert.match(badStatusRes.stderr, /partial.*failed/i)
+
+    // 2. ingestBehaviorEvalFailures decompresses .jsonl.zstd, redacts secrets + homedir, and rejects symlinks.
+    const sourceRoot = join(scratch, 'src')
+    const outDir = join(scratch, 'out')
+    mkdirSync(join(sourceRoot, 'sessions'), { recursive: true })
+    const logContent = JSON.stringify({
+      type: 'assistant/message',
+      seq: 0,
+      data: { text: 'token=super_secret_token_value api_key=raw_key_999999' },
+    }) + '\n'
+    const zstdPath = join(sourceRoot, 'sessions', 's9-t1.jsonl.zstd')
+    writeFileSync(zstdPath, zstdCompressSync(Buffer.from(logContent, 'utf8')))
+    const reportPath = join(scratch, 'report.json')
+    writeFileSync(reportPath, JSON.stringify({
+      schema: 1,
+      meta: { tier: 'smoke', provider: 'p', model: 'm', asOf: '2026-12-28', triggerDigest: 'b'.repeat(64) },
+      runs: [{ runKey: 'S9-t1', scenarioId: 'S9', trial: 1, stopReason: 'idle', ok: false, observedTools: [], reasons: ['fail'], logPath: 'sessions/s9-t1.jsonl.zstd' }],
+    }), 'utf8')
+    const manifest = ingestBehaviorEvalFailures({ reportPath, outDir, sourceRoot })
+    assert.equal(manifest.ingestedCount, 1)
+    assert.equal(manifest.fixtures[0]?.slice, 'workflow-subagent-live')
+    const redacted = readFileSync(join(outDir, 'S9-t1', 'transcript.redacted.jsonl'), 'utf8')
+    assert.equal(redacted.includes('super_secret_token_value'), false)
+    assert.equal(redacted.includes('raw_key_999999'), false)
+
+    const symReport = join(scratch, 'sym-report.json')
+    symlinkSync(reportPath, symReport)
+    assert.throws(() => ingestBehaviorEvalFailures({ reportPath: symReport, outDir: join(scratch, 'out2'), sourceRoot }), /symlink/)
+
+    const symLog = join(sourceRoot, 'sessions', 'sym.jsonl')
+    symlinkSync(zstdPath, symLog)
+    const symLogReport = join(scratch, 'sym-log-report.json')
+    writeFileSync(symLogReport, JSON.stringify({
+      schema: 1,
+      meta: { tier: 'smoke' },
+      runs: [{ runKey: 'S9-t2', scenarioId: 'S9', trial: 2, stopReason: 'idle', ok: false, observedTools: [], reasons: ['fail'], logPath: 'sessions/sym.jsonl' }],
+    }), 'utf8')
+    assert.throws(() => ingestBehaviorEvalFailures({ reportPath: symLogReport, outDir: join(scratch, 'out3'), sourceRoot }), /symlink/)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
   }
 })
 
@@ -175,10 +340,10 @@ test('behavior-eval triggerDigest invalidates when analyze-payload-schemas.ts or
         schema: 1,
         status: 'unverified',
         verifiedAt: '2026-12-26',
-        expires: '2027-01-09',
         owner: '@deals-owner',
         triggerDigest: baseDigest,
         unverifiedReason: 'no model credential in this environment',
+        rerunCommand: 'pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model',
       }))
       assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
 

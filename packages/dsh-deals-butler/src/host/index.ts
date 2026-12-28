@@ -2,12 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { confineToDirectory, statDirectoryIfExists } from '../engine/safe-path.ts'
 import { redactErrorText } from '../engine/schema-boundary.ts'
-import { loadHybridIntakeConfig } from '../engine/data.ts'
+import { computeLedgerSignature, loadHybridIntakeConfig } from '../engine/ledger/index.ts'
 import { normalizeGuardPolicy } from '../engine/guard-policy.ts'
 import { normalizeAsOf, parseIsoDate, parseQuarter } from '../engine/dates.ts'
 import { resolveDefaultDataDir, resolveExpectedWorkspaceDir } from '../engine/data-dir.ts'
 import { buildHomeSnapshot, findEvidenceById } from '../engine/home.ts'
-import { computeLedgerSignature } from '../engine/ledger-signature.ts'
 import { readOriginalEvidence } from '../engine/evidence-view.ts'
 import { findSessionEvidence } from '../engine/session-evidence.ts'
 import { buildEntryBootstrapHtml, shouldBootstrapSameOriginEntry } from './entry-bootstrap.ts'
@@ -37,11 +36,8 @@ import {
   dealsAuditViewSchema,
   foldDealsAuditEvent,
 } from '../engine/workflow-audit-core.ts'
-import { buildArchetypeProjection } from '../engine/blueprint-loader.ts'
-import {
-  resetArchetypeOverride,
-  saveArchetypeOverride,
-} from '../engine/archetype-override-store.ts'
+import { buildArchetypeProjection } from '../engine/policy/loader.ts'
+import { mutateCompanyOverlay } from '../engine/policy/store.ts'
 
 const HOME_PATH = '/deals-butler/snapshot'
 const EVIDENCE_PATH = '/deals-butler/evidence'
@@ -715,12 +711,12 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
   registerOverrideRoute(
     OVERRIDE_SAVE_PATH,
     EXPECTED_SAVE_INTENT,
-    (dataDir, body) => saveArchetypeOverride(dataDir, body, { registry: archetypeRegistry }),
+    (dataDir, body) => mutateCompanyOverlay(dataDir, { action: 'save', payload: body }, { registry: archetypeRegistry }),
   )
   registerOverrideRoute(
     OVERRIDE_RESET_PATH,
     EXPECTED_RESET_INTENT,
-    (dataDir, body) => resetArchetypeOverride(dataDir, body, { registry: archetypeRegistry }),
+    (dataDir, body) => mutateCompanyOverlay(dataDir, { action: 'reset', payload: body }, { registry: archetypeRegistry }),
   )
 
   if (typeof ctx.inject !== 'function') {

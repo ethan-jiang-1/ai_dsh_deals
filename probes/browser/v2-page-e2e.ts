@@ -3,239 +3,97 @@
  * Real-browser V2 E2E probe against isolated throwaway DSH harnesses.
  * Never touches user/global profiles or browser state; redacts harness tokens.
  *
- * Suites:
+ * Suites (empty-dir coldstart launcher and shared-profile New Session isolation live once
+ * as superset checks in `probes/browser/interaction-invariants.ts` to avoid redundant cold starts):
  * 1. runDemoAssertions: icons bounded, ruler no overlap, 58yr unsolvable, dirty .stale,
  *    topbar no clip, Escape focus recovery, cold-boot no false activity bar, clean starter copy,
  *    session-bridge + Paste-to-Anchor BigInt preflight, mobile 390x844 no overflow.
- * 2. runEmptyColdstartAssertions: empty-dir home + new-session launcher zero demo leakage.
- * 3. runSessionFusionE2E: v4-seeded active deals_quote session in a temp data copy verifying
+ * 2. runSessionFusionE2E: v4-seeded active deals_quote session in a temp data copy verifying
  *    live SHELL_CSS styling (.dbt-tv-card/.dbt-delta-strip/.dbt-kv/.dbt-btn-primary),
  *    header capsule + 390px clamp, unanchored-free panel ledger, HoverCard dark-bg contrast,
  *    SQLite full-text body search, Home activity count=1, SmartRouter forceNew creates a real
  *    independent session, CSV mutation same-day Drift Banner & sidebar row drift chip, and
  *    390x844 mobile launcher no overflow.
- * 4. runSharedProfileAssertions: default web profile with ONLY @local/dsh-deals-butler (no
- *    harness.patch.yml, no DEALS_STANDALONE_SHELL) verifies shellMode==='shared', no new-session
- *    guard, and native New Session opens standard preset with zero deals slots.
  *
+ * Each suite clones the single template profile via `cloneReusableProfile()` so installing
+ * `@local/e2e-deals-seeder` or acknowledging welcome notices never leaks across suites.
  * Optional env: V2_E2E_SCREENSHOT_DIR=/abs/dir captures PNG screenshots for visual inspection.
  */
-import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createReusableProfile, type ReusableProfile } from '../e2e/session.ts'
+import {
+  cloneReusableProfile,
+  createCdpPage,
+  cssContrastRatio as contrastRatio,
+  parseCssRgbLuminance as parseRgbLuminance,
+  startIsolatedHarness,
+  type IsolatedHarnessHandle,
+} from '../shared/cdp-driver.ts'
 import { redactToken } from '../shared/page-diagnostics.ts'
-import { PageRuntimeGuard } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
-import { FAVICON_URL } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
-import { assertEvidenceSurvivedCleanup, captureScratchDirs, stopProcessTree } from '../shared/runtime-fixture.ts'
-import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
+import { findChromePath } from '../shared/runtime-fixture.ts'
 import { waitFor, waitForDom, waitForFrames } from '../shared/wait-for.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const harnessTool = join(repoRoot, 'tools', 'harness', 'harness.ts')
-const pluginDir = join(repoRoot, 'packages', 'dsh-deals-butler')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
 const timeoutMs = Number(process.env.V2_E2E_TIMEOUT_MS ?? 90000)
 const screenshotDir = process.env.V2_E2E_SCREENSHOT_DIR?.trim() || null
 const CONSOLE_ERROR_RE = /deals-butler|dsh-deals-butler|Cannot read properties|ERR_MODULE_NOT_FOUND|Minified React error|Hooks/i
 
 function chromePath(): string | null {
-  const candidates = [
-    process.env.CHROME_PATH,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    'google-chrome',
-    'chromium',
-    'chromium-browser',
-  ].filter(Boolean) as string[]
-  for (const candidate of candidates) {
-    if (candidate.includes('/') && existsSync(candidate)) return candidate
-    const found = spawnSync('which', [candidate], { encoding: 'utf8' })
-    if (found.status === 0 && found.stdout.trim() !== '') return found.stdout.trim()
-  }
-  return null
+  return findChromePath()
 }
 
 function tail(text: string, lines = 30) {
   return redactToken(String(text)).split('\n').slice(-lines).join('\n')
 }
 
-async function stopProc(proc: any) {
-  await stopProcessTree(proc)
-}
-
-async function waitForUrl(getText: () => string, isExited: () => boolean, pattern: RegExp) {
-  return waitFor<string>(
-    () => {
-      const m = pattern.exec(getText())
-      if (m) return m[1]
-      if (isExited()) throw new Error(`harness exited early:\n${tail(getText())}`)
-      return false
-    },
-    { timeoutMs, intervalMs: 250, label: 'harness URL' },
-  ).catch((err) => {
-    const msg = err instanceof Error ? err.message : String(err)
-    if (msg.startsWith('waitFor:')) throw new Error(`harness timed out:\n${tail(getText())}`)
-    throw err
-  })
-}
-
 async function startHarness(
+  reusable: ReusableProfile,
   dataDir: string,
   demo: boolean,
-  profile: string,
-  setupExtra?: (home: string, env: NodeJS.ProcessEnv) => void,
+  setupExtra?: (home: string, profile: string, env: NodeJS.ProcessEnv) => void,
 ) {
-  const root = mkdtempSync(join(tmpdir(), 'deals-v2-e2e-'))
-  const home = join(root, 'home')
-  const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: dataDir, DEALS_DEMO: demo ? '1' : '0', ...repoPnpmStoreEnv(repoRoot) }
-  const setup = spawnSync(process.execPath, [harnessTool, 'setup', '--home', home, '--profile', profile], {
-    cwd: repoRoot, env, encoding: 'utf8',
+  const env: NodeJS.ProcessEnv = { ...reusable.env, DEALS_DATA_DIR: dataDir, DEALS_DEMO: demo ? '1' : '0' }
+  if (setupExtra) setupExtra(reusable.home, reusable.profile, env)
+  const harness: IsolatedHarnessHandle = await startIsolatedHarness({
+    home: reusable.home,
+    profile: reusable.profile,
+    env,
+    timeoutMs,
   })
-  if (setup.status !== 0) throw new Error(`setup failed:\n${tail(setup.stdout + '\n' + setup.stderr)}`)
-  if (setupExtra) setupExtra(home, env)
-
-  let serverText = ''
-  const server = spawn(process.execPath, [harnessTool, 'start', '--home', home, '--profile', profile], {
-    cwd: repoRoot, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  server.stdout.setEncoding('utf8')
-  server.stderr.setEncoding('utf8')
-  server.stdout.on('data', (c: string) => { serverText += c })
-  server.stderr.on('data', (c: string) => { serverText += c })
-
-  const url = await waitForUrl(
-    () => serverText,
-    () => server.exitCode !== null,
-    /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/,
-  )
-  return { root, home, server, url }
+  return { home: reusable.home, profile: reusable.profile, harness, url: harness.url }
 }
 
 async function openChrome(chromeBinary: string) {
-  const chromeDir = mkdtempSync(join(tmpdir(), 'deals-v2-chrome-'))
-  const chrome = spawn(chromeBinary, [
-    '--headless=new', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0',
-    `--user-data-dir=${chromeDir}`, 'about:blank',
-  ], { detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
-  let chromeErr = ''
-  chrome.stderr.setEncoding('utf8')
-  chrome.stderr.on('data', (c: string) => { chromeErr += c })
-  const browserWs = await waitFor<string>(
-    () => {
-      const m = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
-      return m ? m[1] : false
-    },
-    { timeoutMs: 10_000, intervalMs: 100, label: 'Chrome DevTools WS' },
-  )
-
-  const port = Number(new URL(browserWs).port)
-  const targetRes = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })
-  const target = await targetRes.json() as any
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise<void>((resolve, reject) => {
-    ws.addEventListener('open', () => resolve(), { once: true })
-    ws.addEventListener('error', (err) => reject(err), { once: true })
-  })
-
-  let seq = 0
-  const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>()
-  const runtimeGuard = new PageRuntimeGuard({
+  const page = await createCdpPage({
+    chromeBinary,
+    chromeDirPrefix: 'deals-v2-chrome-',
     consoleErrorFilter: (text) => CONSOLE_ERROR_RE.test(text),
     httpErrorFilter: (url) => url.includes('/deals-butler/'),
-    redact: redactToken,
+    enableDomains: false,
+    screenshotDir,
   })
-  ws.addEventListener('message', (event: any) => {
-    const msg = JSON.parse(String(event.data))
-    if (typeof msg.id === 'number' && pending.has(msg.id)) {
-      const p = pending.get(msg.id)!
-      pending.delete(msg.id)
-      if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)))
-      else p.resolve(msg)
-      return
-    }
-    runtimeGuard.observe(msg)
-  })
-  const send = (method: string, params: Record<string, any> = {}) => new Promise<any>((resolve, reject) => {
-    const id = ++seq
-    pending.set(id, { resolve, reject })
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-  const evaluate = async (expression: string) => {
-    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-    if (res.result?.exceptionDetails) {
-      throw new Error(`page eval error: ${JSON.stringify(res.result.exceptionDetails)}`)
-    }
-    return res.result?.result?.value
-  }
-  const capturedScreenshots: string[] = []
-  const screenshot = async (name: string) => {
-    if (!screenshotDir) return
-    mkdirSync(screenshotDir, { recursive: true })
-    const res = await send('Page.captureScreenshot', { format: 'png' })
-    if (typeof res.result?.data === 'string' && res.result.data !== '') {
-      const targetPath = join(screenshotDir, name)
-      writeFileSync(targetPath, Buffer.from(res.result.data, 'base64'))
-      capturedScreenshots.push(targetPath)
-    }
-  }
-  const assertCleanRuntime = (suite: string) => {
-    runtimeGuard.assertClean(suite)
-  }
-  await send('Network.enable')
+  await page.send('Network.enable')
   return {
-    chrome, chromeDir, ws, send, evaluate, screenshot, assertCleanRuntime,
-    close: async () => {
-      try { ws.close() } catch {}
-      await stopProcessTree(chrome)
-      const scratchSnapshot = captureScratchDirs([chromeDir])
-      try { rmSync(chromeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
-      if (capturedScreenshots.length > 0) {
-        assertEvidenceSurvivedCleanup(capturedScreenshots, scratchSnapshot)
-      }
-    },
+    send: page.send,
+    evaluate: page.evaluate,
+    screenshot: async (name: string) => { await page.screenshot(name) },
+    assertCleanRuntime: (suite: string) => page.runtimeGuard.assertClean(suite),
+    close: page.close,
   }
 }
 
-async function dismissWelcome(evaluate: (expr: string) => Promise<any>, acknowledged?: () => boolean) {
+async function dismissWelcome(evaluate: (expr: string) => Promise<unknown>, acknowledged?: () => boolean) {
   await dismissWelcomeNotice(evaluate, acknowledged ? { acknowledged } : {})
 }
 
-function parseRgb(color: string): [number, number, number] | null {
-  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color)
-  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])]
-  const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(color)
-  if (srgb) return [Math.round(Number(srgb[1]) * 255), Math.round(Number(srgb[2]) * 255), Math.round(Number(srgb[3]) * 255)]
-  return null
-}
-
-function parseRgbLuminance(color: string): number | null {
-  const rgb = parseRgb(color)
-  if (!rgb) return null
-  const [r, g, b] = rgb
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
-}
-
-function wcagLuminance(rgb: [number, number, number]): number {
-  const chan = rgb.map((v) => {
-    const c = v / 255
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2]
-}
-
-function contrastRatio(fg: string, bg: string): number | null {
-  const fgRgb = parseRgb(fg)
-  const bgRgb = parseRgb(bg)
-  if (!fgRgb || !bgRgb) return null
-  const l1 = wcagLuminance(fgRgb)
-  const l2 = wcagLuminance(bgRgb)
-  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
-}
-
-async function runDemoAssertions(chromeBinary: string) {
-  const h = await startHarness(demoDataDir, true, 'v2-e2e-demo')
+async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile) {
+  const h = await startHarness(reusable, demoDataDir, true)
   const browser = await openChrome(chromeBinary)
   try {
     await browser.send('Page.enable')
@@ -246,18 +104,18 @@ async function runDemoAssertions(chromeBinary: string) {
     let ready = false
     await waitFor(
       async () => {
-        const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
+        const txt = await browser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
         return txt.includes('Continue') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')
       },
       { timeoutMs: 30_000, intervalMs: 300, label: 'demo initial paint' },
     ).catch(() => {})
-    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-demo'))
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, h.profile))
     await waitForFrames(browser.evaluate, 4)
-    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-demo'))
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, h.profile))
 
     await waitFor(
       async () => {
-        const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
+        const txt = await browser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
         if (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) {
           ready = true
           return true
@@ -280,7 +138,7 @@ async function runDemoAssertions(chromeBinary: string) {
     await browser.screenshot('01-cold-home-1440.png')
 
     // 1. assertIconsBounded
-    const oversized = await browser.evaluate(`(() => {
+    const oversized = await browser.evaluate<string[]>(`(() => {
       const root = document.querySelector('.dbt-root');
       if (!root) return ['missing .dbt-root'];
       return [...root.querySelectorAll('svg')]
@@ -293,7 +151,7 @@ async function runDemoAssertions(chromeBinary: string) {
     if (oversized.length > 0) throw new Error(`assertIconsBounded failed: ${oversized.join(', ')}`)
 
     // 1.5 Native sidebar workspace header & search remain visible (SHELL_CSS no longer hides them)
-    const sidebarHeader = await browser.evaluate(`(() => {
+    const sidebarHeader = await browser.evaluate<{ found: boolean; display?: string; width?: number; height?: number }>(`(() => {
       const el = document.querySelector('[data-sidebar-workspace-header]');
       if (!el) return { found: false };
       const st = window.getComputedStyle(el);
@@ -352,7 +210,7 @@ async function runDemoAssertions(chromeBinary: string) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="unsolvable-notice"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'unsolvable-notice' }).catch(() => {})
-    const unsolvableCheck = await browser.evaluate(`(() => {
+    const unsolvableCheck = await browser.evaluate<{ hasNotice: boolean; hasBad: boolean; text: string }>(`(() => {
       const box = document.querySelector('[data-testid="quote-sandbox"]');
       const notice = document.querySelector('[data-testid="unsolvable-notice"]');
       const text = box?.innerText ?? '';
@@ -369,7 +227,7 @@ async function runDemoAssertions(chromeBinary: string) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="sandbox-dirty-banner"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'sandbox-dirty-banner' }).catch(() => {})
-    const dirtyCheck = await browser.evaluate(`(() => ({
+    const dirtyCheck = await browser.evaluate<{ hasBanner: boolean; hasStale: boolean }>(`(() => ({
       hasBanner: Boolean(document.querySelector('[data-testid="sandbox-dirty-banner"]')),
       hasStale: Boolean(document.querySelector('.dbt-sandbox-results.stale')),
     }))()`)
@@ -390,7 +248,7 @@ async function runDemoAssertions(chromeBinary: string) {
     if (!hasBattleCard) throw new Error('v8-battle-card did not render after clicking toggle')
 
     // 5. Open single-layer inline original view inside drawer, check topbar no clip & zero stacked drawer, then Escape focus recovery
-    const triggerCheck = await browser.evaluate(`(() => {
+    const triggerCheck = await browser.evaluate<string | null>(`(() => {
       const btn = document.querySelector('[data-testid="v8-open-evidence-btn"]');
       if (!btn) return null;
       btn.focus();
@@ -400,7 +258,7 @@ async function runDemoAssertions(chromeBinary: string) {
     if (!triggerCheck) throw new Error('evidence trigger button not found')
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-drawer-original-view' }).catch(() => {})
 
-    const topbarClip = await browser.evaluate(`(() => {
+    const topbarClip = await browser.evaluate<{ missing: true } | { missing: false; overflow: boolean; scrollWidth: number; clientWidth: number; clippedButtons: Array<string | null>; hasInlineOrig: boolean; hasStackedDock: boolean }>(`(() => {
       const bar = document.querySelector('.dbt-topbar');
       if (!bar) return { missing: true };
       const barRect = bar.getBoundingClientRect();
@@ -421,20 +279,22 @@ async function runDemoAssertions(chromeBinary: string) {
     }
 
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
-    let focusAfterEsc: any = null
+    let focusAfterEsc: { origStillOpen: boolean; activeId: string | null } | null = null
     await waitFor(
       async () => {
-        focusAfterEsc = await browser.evaluate(`({
+        const next = await browser.evaluate<{ origStillOpen: boolean; activeId: string | null }>(`({
           origStillOpen: Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]')),
           activeId: document.activeElement?.id || null,
         })`)
-        return !focusAfterEsc.origStillOpen && focusAfterEsc.activeId === triggerCheck
+        focusAfterEsc = next
+        return !next.origStillOpen && next.activeId === triggerCheck
       },
       { timeoutMs: 4000, intervalMs: 100, label: 'Escape focus recovery' },
     ).catch(() => {})
-    if (focusAfterEsc.origStillOpen) throw new Error('Escape did not exit inline original view back to deal brief')
-    if (focusAfterEsc.activeId !== triggerCheck) {
-      throw new Error(`Escape focus recovery failed: expected ${triggerCheck}, got ${focusAfterEsc.activeId}`)
+    const finalFocusAfterEsc = focusAfterEsc as { origStillOpen: boolean; activeId: string | null } | null
+    if (!finalFocusAfterEsc || finalFocusAfterEsc.origStillOpen) throw new Error('Escape did not exit inline original view back to deal brief')
+    if (finalFocusAfterEsc.activeId !== triggerCheck) {
+      throw new Error(`Escape focus recovery failed: expected ${triggerCheck}, got ${finalFocusAfterEsc.activeId}`)
     }
 
     // Second Escape closes the single DealBriefDrawer and restores focus to the deal card.
@@ -494,10 +354,23 @@ async function runDemoAssertions(chromeBinary: string) {
       if (!draftCheck.includes('BJ-2026-1201')) {
         throw new Error('session-bridge click did not fill composer draft with BJ-2026-1201: ' + draftCheck.slice(0, 200))
       }
-      let launcherState: any = null
+      let launcherState: {
+        hasLauncher: boolean
+        hasComposerDock: boolean
+        hasLedgerDock: boolean
+        hasQuickLaunch: boolean
+        hasRoPerm: boolean
+        hasAnchor: boolean
+        hasPreflight: boolean
+        eyebrowCount: number
+        arrowCount: number
+        heroCardCount: number
+        starterSubs: string[]
+        bodyText: string
+      } | null = null
       await waitFor(
         async () => {
-          launcherState = await browser.evaluate(`(() => ({
+          const next = await browser.evaluate<{ hasLauncher: boolean; hasComposerDock: boolean; hasLedgerDock: boolean; hasQuickLaunch: boolean; hasRoPerm: boolean; hasAnchor: boolean; hasPreflight: boolean; eyebrowCount: number; arrowCount: number; heroCardCount: number; starterSubs: string[]; bodyText: string }>(`(() => ({
             hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
             hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
             hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
@@ -511,26 +384,28 @@ async function runDemoAssertions(chromeBinary: string) {
             starterSubs: [...document.querySelectorAll('.dbt-starter-sub')].map((el) => el.textContent || ''),
             bodyText: document.body?.innerText ?? '',
           }))()`)
-          return launcherState.hasLauncher && launcherState.hasLedgerDock && launcherState.hasAnchor
+          launcherState = next
+          return next.hasLauncher && next.hasLedgerDock && next.hasAnchor
         },
         { timeoutMs: 4000, intervalMs: 150, label: 'launcher and detected anchor' },
       ).catch(() => {})
-      if (!launcherState?.hasLauncher || !launcherState?.hasLedgerDock || !launcherState?.hasQuickLaunch) {
+      const finalLauncher = launcherState as { hasLauncher: boolean; hasComposerDock: boolean; hasLedgerDock: boolean; hasQuickLaunch: boolean; hasRoPerm: boolean; hasAnchor: boolean; hasPreflight: boolean; eyebrowCount: number; arrowCount: number; heroCardCount: number; starterSubs: string[]; bodyText: string } | null
+      if (!finalLauncher?.hasLauncher || !finalLauncher.hasLedgerDock || !finalLauncher.hasQuickLaunch) {
         throw new Error(`intent launcher, ledger dock, or ⚡ quick-launch missing on standalone blank deals session: ${JSON.stringify(launcherState)}`)
       }
-      if (launcherState.hasComposerDock) {
+      if (finalLauncher.hasComposerDock) {
         throw new Error('standalone blank deals session must NOT duplicate inline composer dock footnote')
       }
-      if (!launcherState.hasRoPerm) {
-        throw new Error(`standalone session missing static 🔒 只读保护 badge: ${JSON.stringify(launcherState.bodyText.slice(0, 200))}`)
+      if (!finalLauncher.hasRoPerm) {
+        throw new Error(`standalone session missing static 🔒 只读保护 badge: ${JSON.stringify(finalLauncher.bodyText.slice(0, 200))}`)
       }
-      if (launcherState.bodyText.includes('工作区内修改') || launcherState.bodyText.includes('新建终端')) {
+      if (finalLauncher.bodyText.includes('工作区内修改') || finalLauncher.bodyText.includes('新建终端')) {
         throw new Error('standalone shell leaked 工作区内修改 or 新建终端')
       }
-      if (!launcherState.hasAnchor) {
+      if (!finalLauncher.hasAnchor) {
         throw new Error(`Paste-to-Anchor pill did not detect BJ-2026-1201: ${JSON.stringify(launcherState)}`)
       }
-      if (launcherState.eyebrowCount < 1 || launcherState.arrowCount < 1 || launcherState.heroCardCount < 2) {
+      if (finalLauncher.eyebrowCount < 1 || finalLauncher.arrowCount < 1 || finalLauncher.heroCardCount < 2) {
         throw new Error(`hero starter cards/eyebrows/arrows missing: ${JSON.stringify(launcherState)}`)
       }
       // Exercise ⚡ quick-launch popover & Escape focus return, plus bottom-left 1-click jump to full-width Config Hub & return
@@ -548,11 +423,11 @@ async function runDemoAssertions(chromeBinary: string) {
       await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub closed' }).catch(() => {})
       const hubReturned = await browser.evaluate(`!document.querySelector('[data-testid="deals-config-hub"]')`)
       if (!hubReturned) throw new Error('config-hub-return-btn did not return from deals-config-hub')
-      for (const sub of launcherState.starterSubs ?? []) {
+      for (const sub of finalLauncher.starterSubs ?? []) {
         if (/[。，]{2}|。。/.test(sub)) throw new Error(`starter card sub has double punctuation: ${sub}`)
         if (/¥335(?!,165)/.test(sub)) throw new Error(`starter card sub sliced currency mid-number: ${sub}`)
       }
-      if (!launcherState.hasPreflight) {
+      if (!finalLauncher.hasPreflight) {
         await browser.evaluate(`(() => {
           const el = document.querySelector('[data-composer-input], textarea');
           if (!el) return;
@@ -586,7 +461,7 @@ async function runDemoAssertions(chromeBinary: string) {
         throw new Error('composer + menu did not offer /deals-weekly command item')
       }
       await waitForDom(browser.evaluate, `(() => { const els = [...document.querySelectorAll('[data-composer-input], textarea')]; return els.some((el) => ((el.value ?? el.innerText ?? el.textContent ?? '').trim()).startsWith('/deals-weekly')); })()`, { timeoutMs: 3000, intervalMs: 50, label: '/deals-weekly draft' }).catch(() => {})
-      const weeklyDraft = await browser.evaluate(`(() => {
+      const weeklyDraft = await browser.evaluate<string>(`(() => {
         const els = [...document.querySelectorAll('[data-composer-input], textarea')];
         return els.map((el) => (el.value ?? el.innerText ?? el.textContent ?? '').trim()).filter(Boolean).join('\\n');
       })()`)
@@ -611,13 +486,13 @@ async function runDemoAssertions(chromeBinary: string) {
     await browser.send('Page.navigate', { url: h.url })
     await waitFor(
       async () => {
-        const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
+        const txt = await browser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
         return txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')
       },
       { timeoutMs: 12_000, intervalMs: 250, label: 'mobile home load' },
     ).catch(() => {})
     await waitForFrames(browser.evaluate, 3)
-    const mobileOverflow = await browser.evaluate(`({
+    const mobileOverflow = await browser.evaluate<{ scrollWidth: number; innerWidth: number; rootScrollWidth: number; rootClientWidth: number }>(`({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
       rootScrollWidth: document.querySelector('.dbt-scroll')?.scrollWidth ?? 0,
@@ -628,7 +503,7 @@ async function runDemoAssertions(chromeBinary: string) {
     }
 
     // V9 mobile bottom nav: real DOM, real hit targets, and real navigation (not just a CSS hide rule).
-    const mobileNav = await browser.evaluate(`(() => {
+    const mobileNav = await browser.evaluate<{ present: false } | { present: true; display: string; visibility: string; bottom: number; viewportHeight: number; itemCount: number; labels: string[]; hitTestAll: boolean }>(`(() => {
       const nav = document.querySelector('[data-testid="deals-mobile-bottom-nav"]');
       if (!nav) return { present: false };
       const style = getComputedStyle(nav);
@@ -685,75 +560,11 @@ async function runDemoAssertions(chromeBinary: string) {
     console.log(`v2-page-e2e: ok — demo (cold-boot no false activity bar, clean alert/starter copy, icons bounded, ruler no overlap, 58yr unsolvable, dirty .stale, topbar no clip, Escape focus -> ${triggerCheck}, 390px no overflow${hasSessionBtn ? ', session-bridge draft filled' : ''})`)
   } finally {
     await browser.close()
-    await stopProc(h.server)
-    try { rmSync(h.root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+    await h.harness.stop()
   }
 }
 
-async function runEmptyColdstartAssertions(chromeBinary: string) {
-  const emptyDir = mkdtempSync(join(tmpdir(), 'deals-v2-empty-'))
-  mkdirSync(emptyDir, { recursive: true })
-  const h = await startHarness(emptyDir, false, 'v2-e2e-empty')
-  const browser = await openChrome(chromeBinary)
-  try {
-    await browser.send('Page.enable')
-    await browser.send('Runtime.enable')
-    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await browser.send('Page.navigate', { url: h.url })
-    await waitFor(
-      async () => {
-        const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-        return txt.includes('Continue') || txt.includes('还没有读到生意数据') || txt.includes('No business data')
-      },
-      { timeoutMs: 24_000, intervalMs: 300, label: 'empty-dir initial paint' },
-    ).catch(() => {})
-    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-empty'))
-    let txt = ''
-    await waitFor(
-      async () => {
-        txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-        return txt.includes('还没有读到生意数据') || txt.includes('No business data')
-      },
-      { timeoutMs: 10_000, intervalMs: 250, label: 'empty-dir coldstart text' },
-    ).catch(() => {})
-    const leaked = ['演示数据', '2026Q4', '2026-12-18', 'BJ-2026-1201', 'OPP-1102'].filter((s) => txt.includes(s))
-    if (leaked.length > 0) throw new Error(`empty-dir leaked demo strings: ${leaked.join(', ')}`)
-    if (!txt.includes('还没有读到生意数据') && !txt.includes('No business data')) {
-      throw new Error(`empty-dir did not render coldstart state: ${tail(txt, 15)}`)
-    }
-    const clickedNew = await browser.evaluate(`(() => {
-      const btn = document.querySelector('[data-deals-new-session-guard="standalone"] button');
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })()`)
-    if (!clickedNew) {
-      throw new Error('empty-dir New Session guard button missing; refusing to skip coldstart launcher demo-leakage check')
-    }
-    {
-      let coldLauncher = ''
-      await waitFor(
-        async () => {
-          coldLauncher = await browser.evaluate(`document.querySelector('[data-testid="deals-launcher-coldstart"]')?.innerText ?? ''`)
-          return Boolean(coldLauncher)
-        },
-        { timeoutMs: 6000, intervalMs: 200, label: 'coldstart launcher' },
-      ).catch(() => {})
-      if (!coldLauncher) throw new Error('empty-dir New Session did not show deals-launcher-coldstart')
-      const coldLeaked = ['江北机场', '岚山港', '宁海化工', 'BJ-2026-1201', 'OPP-1102'].filter((s) => coldLauncher.includes(s))
-      if (coldLeaked.length > 0) throw new Error(`empty-dir launcher leaked demo names: ${coldLeaked.join(', ')}`)
-    }
-    browser.assertCleanRuntime('empty-coldstart')
-    console.log('v2-page-e2e: ok — empty-dir coldstart (home + launcher) has zero demo leakage')
-  } finally {
-    await browser.close()
-    await stopProc(h.server)
-    try { rmSync(h.root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
-    try { rmSync(emptyDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
-  }
-}
-
-async function runSessionFusionE2E(chromeBinary: string) {
+async function runSessionFusionE2E(chromeBinary: string, reusable: ReusableProfile) {
   const dataRoot = mkdtempSync(join(tmpdir(), 'deals-v2-fusion-data-'))
   const dataCopy = join(dataRoot, '生意管家')
   cpSync(demoDataDir, dataCopy, { recursive: true })
@@ -872,8 +683,7 @@ export function apply(ctx) {
 }
 `, 'utf8')
 
-  const profile = 'v2-e2e-fusion'
-  const h = await startHarness(dataCopy, true, profile, (_home, env) => {
+  const h = await startHarness(reusable, dataCopy, true, (_home, profile, env) => {
     const res = spawnSync('dsh', ['plugin', '--profile', profile, 'add', `file:${seederDir}`], {
       cwd: repoRoot, env, encoding: 'utf8',
     })
@@ -887,34 +697,38 @@ export function apply(ctx) {
     await browser.send('Page.navigate', { url: h.url })
     await waitFor(
       async () => {
-        const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
+        const txt = await browser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
         return txt.includes('Continue') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')
       },
       { timeoutMs: 24_000, intervalMs: 300, label: 'fusion initial paint' },
     ).catch(() => {})
-    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-fusion'))
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, h.profile))
     await waitForFrames(browser.evaluate, 4)
-    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, 'v2-e2e-fusion'))
+    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, h.profile))
     await waitFor(
       async () => {
-        const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
+        const txt = await browser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
         return txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')
       },
       { timeoutMs: 12_000, intervalMs: 300, label: 'fusion landing ready' },
     ).catch(() => {})
 
-    const snap1 = await browser.evaluate(`(async () => (await fetch('/deals-butler/snapshot')).json())()`)
+    const snap1 = await browser.evaluate<{ ok?: boolean; ledgerSignature?: string; asOf?: string }>(`(async () => (await fetch('/deals-butler/snapshot')).json())()`)
     if (!snap1?.ok) throw new Error(`fusion snapshot failed: ${JSON.stringify(snap1)}`)
 
     // 1. Open blank deals session via sidebar guard and seed v4-valid completed quote turn
     const beforeList = await browser.evaluate(`(async () => (await fetch('/e2e-seed?mode=list')).json())()`)
-    const beforeIds = new Set(Array.isArray(beforeList) ? beforeList.map((s: any) => s?.id).filter(Boolean) : [])
+    const beforeIds = new Set(
+      Array.isArray(beforeList)
+        ? beforeList.map((s) => (s && typeof s === 'object' ? (s as { id?: string }).id : undefined)).filter((id): id is string => Boolean(id))
+        : [],
+    )
     await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
-    const createdSession = await waitFor(
+    const createdSession = await waitFor<{ id: string }>(
       async () => {
-        const arr = await browser.evaluate(`(async () => (await fetch('/e2e-seed?mode=list')).json())()`)
+        const arr = await browser.evaluate<unknown>(`(async () => (await fetch('/e2e-seed?mode=list')).json())()`)
         if (!Array.isArray(arr) || arr.length === 0) return false
-        const fresh = arr.find((s: any) => s?.id && !beforeIds.has(s.id))
+        const fresh = arr.find((s): s is { id: string } => Boolean(s && typeof s === 'object' && typeof (s as { id?: unknown }).id === 'string' && !beforeIds.has((s as { id: string }).id)))
         return fresh ?? false
       },
       { timeoutMs: 8000, intervalMs: 150, label: 'new session created after clicking guard' },
@@ -922,7 +736,7 @@ export function apply(ctx) {
     const s1Id = createdSession?.id
     if (!s1Id) throw new Error('no live session created after clicking New Session')
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'blank session launcher mounted' }).catch(() => {})
-    const seeded1 = await browser.evaluate(`(async () => (await fetch('/e2e-seed?mode=quote_turn&sessionId=${s1Id}&sig=${snap1.ledgerSignature}&asOf=${snap1.asOf}')).json())()`)
+    const seeded1 = await browser.evaluate<{ ok?: boolean; proj?: { values?: { dealsMatter?: { anchorId?: string } } } }>(`(async () => (await fetch('/e2e-seed?mode=quote_turn&sessionId=${s1Id}&sig=${snap1.ledgerSignature}&asOf=${snap1.asOf}')).json())()`)
     if (!seeded1?.ok || seeded1.proj?.values?.dealsMatter?.anchorId !== 'BJ-2026-1201') {
       throw new Error(`v4 quote seed failed: ${JSON.stringify(seeded1)}`)
     }
@@ -933,7 +747,7 @@ export function apply(ctx) {
     ).catch(() => {})
 
     // 2. Verify active session UI & live SHELL_CSS styling outside .dbt-root
-    const activeAudit = await browser.evaluate(`(() => {
+    const activeAudit = await browser.evaluate<{ hasLauncher: boolean; composerDockCount: number; hasHeaderCapsule: boolean; hasDeltaStrip: boolean; hasPanelLedger: boolean; panelHasDuplicateHeading: boolean; panelText: string; cardBorderTop: string | null; headDisplay: string | null; kvDisplay: string | null }>(`(() => {
       const card = document.querySelector('.dbt-tv-card');
       const head = document.querySelector('.dbt-tv-head');
       const kv = document.querySelector('.dbt-kv');
@@ -969,7 +783,7 @@ export function apply(ctx) {
     // 3. Check mobile 390x844 header capsule right-edge clipping
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await waitForFrames(browser.evaluate, 4)
-    const capsuleRect = await browser.evaluate(`document.querySelector('[data-testid="deals-header-anchor-capsule"]')?.getBoundingClientRect().toJSON() ?? null`)
+    const capsuleRect = await browser.evaluate<{ right: number } | null>(`document.querySelector('[data-testid="deals-header-anchor-capsule"]')?.getBoundingClientRect().toJSON() ?? null`)
     if (!capsuleRect || capsuleRect.right > 391) {
       throw new Error(`mobile 390px header capsule clipped: ${JSON.stringify(capsuleRect)}`)
     }
@@ -978,7 +792,7 @@ export function apply(ctx) {
     await waitForFrames(browser.evaluate, 4)
 
     // 4. Hover sidebar session row -> verify HoverCard digest readable contrast on dark background
-    const rowPos = await browser.evaluate(`(() => {
+    const rowPos = await browser.evaluate<{ x: number; y: number } | null>(`(() => {
       const row = [...document.querySelectorAll('[data-row-key^="session:"]')].find((el) => (el.innerText || '').includes('江北机场'));
       if (!row) return null;
       const r = row.getBoundingClientRect();
@@ -987,7 +801,7 @@ export function apply(ctx) {
     if (!rowPos) throw new Error('sidebar session row for 江北机场 not found')
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rowPos.x, y: rowPos.y })
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-row-hover-digest"]'))`, { timeoutMs: 3000, intervalMs: 100, label: 'sidebar hover digest' }).catch(() => {})
-    const hoverInfo = await browser.evaluate(`(() => {
+    const hoverInfo = await browser.evaluate<{ text: string; strongColor: string | null } | null>(`(() => {
       const el = document.querySelector('[data-testid="deals-row-hover-digest"]');
       if (!el) return null;
       const strong = el.querySelector('strong');
@@ -1022,7 +836,7 @@ export function apply(ctx) {
     let searchText = ''
     await waitFor(
       async () => {
-        searchText = await browser.evaluate(`(() => {
+        searchText = await browser.evaluate<string>(`(() => {
           const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || ''));
           const sb = inp?.closest('[class*="sidebar"], aside, nav') || inp?.parentElement?.parentElement?.parentElement;
           return sb?.innerText ?? '';
@@ -1055,7 +869,7 @@ export function apply(ctx) {
     await waitFor(async () => browser.evaluate(
       `Boolean(document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText.includes('1 条活跃议题'))`,
     ), { timeoutMs: 5000, label: 'home activity bar after left sidebar single-anchor return' })
-    const homeLinked = await browser.evaluate(`({
+    const homeLinked = await browser.evaluate<{ activityText: string | null; badgeText: string | null }>(`({
       activityText: document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText ?? null,
       badgeText: document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.innerText ?? null,
     })`)
@@ -1077,20 +891,20 @@ export function apply(ctx) {
     await waitForFrames(browser.evaluate, 2)
     await browser.evaluate(`document.querySelector('[data-testid="deals-home-quick-ask"] button')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-smart-router-modal"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'SmartRouterModal' }).catch(() => {})
-    const modalText = await browser.evaluate(`document.querySelector('[data-testid="deals-smart-router-modal"]')?.innerText ?? ''`)
+    const modalText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-smart-router-modal"]')?.innerText ?? ''`)
     if (!modalText) throw new Error('SmartRouterModal did not open for existing anchored quote')
     if (!/口径|As of/.test(modalText) || !modalText.includes('不能接') || !/不混入历史对话|Keep prior context separate/.test(modalText)) {
       throw new Error(`SmartRouterModal missing enriched metadata or secondary subtitle: ${modalText}`)
     }
     await browser.screenshot('06-smart-router-modal.png')
 
-    const beforeNewCount = (await browser.evaluate(`(async () => (await fetch('/e2e-seed?mode=list')).json())()`)).length
+    const beforeNewCount = (await browser.evaluate<unknown[]>(`(async () => (await fetch('/e2e-seed?mode=list')).json())()`)).length
     await browser.evaluate(`(() => {
       const opts = [...document.querySelectorAll('[data-testid="deals-smart-router-modal"] .dbt-router-opt')];
       opts[1]?.click();
     })()`)
     const afterForceNew = await waitFor(async () => {
-      const value = await browser.evaluate(`(async () => {
+      const value = await browser.evaluate<{ afterCount: number; draft: string; hasLauncher: boolean }>(`(async () => {
         const list = await (await fetch('/e2e-seed?mode=list')).json();
         const input = document.querySelector('[data-composer-input], textarea');
         return {
@@ -1118,7 +932,7 @@ export function apply(ctx) {
     })
     await browser.evaluate(`document.querySelector('.dbt-refresh')?.click()`)
     const driftHome = await waitFor(async () => {
-      const value = await browser.evaluate(`({
+      const value = await browser.evaluate<{ rowDrift: string | null; badgeText: string | null; activityText: string | null }>(`({
         rowDrift: document.querySelector('[data-testid="deals-row-drift"]')?.innerText ?? null,
         badgeText: document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.innerText ?? null,
         activityText: document.querySelector('[data-testid="deals-home-activity-bar"]')?.innerText ?? null,
@@ -1132,7 +946,7 @@ export function apply(ctx) {
 
     await browser.evaluate(`document.querySelector('[data-testid="deals-matter-badge-BJ-2026-1201"]')?.click()`)
     const driftSession = await waitFor(async () => {
-      const value = await browser.evaluate(`(() => {
+      const value = await browser.evaluate<{ text: string; primaryBg: string | null }>(`(() => {
         const banner = document.querySelector('[data-testid="deals-drift-banner"]');
         const primaryBtn = banner?.querySelector('.dbt-btn-primary');
         return {
@@ -1152,7 +966,7 @@ export function apply(ctx) {
     await browser.screenshot('08-drifted-session-banner.png')
     await browser.evaluate(`document.querySelector('[data-testid="deals-drift-continue-btn"]')?.click()`)
     const driftDraft = await waitFor(async () => {
-      const value = await browser.evaluate(`(() => {
+      const value = await browser.evaluate<string>(`(() => {
         const el = document.querySelector('[data-composer-input], textarea');
         return el ? (el.value ?? el.innerText ?? '') : '';
       })()`)
@@ -1167,7 +981,7 @@ export function apply(ctx) {
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'blank intent launcher' }).catch(() => {})
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await waitForFrames(browser.evaluate, 4)
-    const mobileLauncher = await browser.evaluate(`({
+    const mobileLauncher = await browser.evaluate<{ scrollWidth: number; innerWidth: number; hasLauncher: boolean }>(`({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
       hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
@@ -1182,7 +996,8 @@ export function apply(ctx) {
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /眼前生意|Deals|本周三问|This week/.test(b.textContent || '')))?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('.dbt-quick-ask-bar .dbt-btn-primary'))`, { timeoutMs: 5000, intervalMs: 100, label: 'dark mode home' }).catch(() => {})
-    const darkHomeButtons = await browser.evaluate(`(() => {
+    interface ContrastSample { readonly fg: string; readonly bg: string; readonly text?: string }
+    const darkHomeButtons = await browser.evaluate<Record<string, ContrastSample | null>>(`(() => {
       const readBtn = (sel) => {
         const el = document.querySelector(sel);
         if (!el) return null;
@@ -1193,7 +1008,7 @@ export function apply(ctx) {
         quickAskPrimary: readBtn('.dbt-quick-ask-bar .dbt-btn-primary'),
       };
     })()`)
-    for (const [label, btn] of Object.entries(darkHomeButtons) as [string, any][]) {
+    for (const [label, btn] of Object.entries(darkHomeButtons)) {
       if (!btn) throw new Error(`dark mode Home missing ${label}`)
       const ratio = contrastRatio(btn.fg, btn.bg)
       if (ratio === null || ratio < 4.5) {
@@ -1203,7 +1018,7 @@ export function apply(ctx) {
     // Also verify dark-mode primary button inside OPP-1101 DealBriefDrawer meets WCAG >= 4.5:1
     await browser.evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'dark OPP-1101 drawer' }).catch(() => {})
-    const darkDrawerBtn = await browser.evaluate(`(() => {
+    const darkDrawerBtn = await browser.evaluate<ContrastSample | null>(`(() => {
       const el = document.querySelector('[data-testid="v8-deal-drawer"] .dbt-btn-primary');
       if (!el) return null;
       const st = getComputedStyle(el);
@@ -1239,7 +1054,7 @@ export function apply(ctx) {
       document.execCommand('insertText', false, '江北机场 850万 质保3年 垫资180天');
     })()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]') || document.querySelector('[data-testid="deals-preflight-preview"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'dark paste preflight' }).catch(() => {})
-    const darkLauncherCheck = await browser.evaluate(`({
+    const darkLauncherCheck = await browser.evaluate<{ eyebrows: number; hasQuickLaunch: boolean; hasRoPerm: boolean; hasLedgerDock: boolean; hasPasteToSandbox: boolean }>(`({
       eyebrows: document.querySelectorAll('.dbt-starter-eyebrow').length,
       hasQuickLaunch: Boolean(document.querySelector('[data-testid="deals-quick-launch-trigger"]')),
       hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
@@ -1293,7 +1108,7 @@ export function apply(ctx) {
       })`)
       throw new Error(`slim Settings check: deals-settings-section did not appear inside Settings modal: ${JSON.stringify(diag)}`)
     }
-    const slimAudit = await browser.evaluate(`({
+    const slimAudit = await browser.evaluate<{ hasJump: boolean; hasCrampedLineage: boolean; hasCrampedRules: boolean }>(`({
       hasJump: Boolean(document.querySelector('[data-testid="settings-open-config-hub-btn"]')),
       hasCrampedLineage: Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="lineage-card-view"]')),
       hasCrampedRules: Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="rules-json-preview"]')),
@@ -1304,7 +1119,7 @@ export function apply(ctx) {
     await browser.screenshot('18-slim-settings-modal.png')
     await browser.evaluate(`document.querySelector('[data-testid="settings-open-config-hub-btn"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]') && !document.querySelector('[data-shortcut-modal="settings"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub from settings' }).catch(() => {})
-    const jumpAudit = await browser.evaluate(`({
+    const jumpAudit = await browser.evaluate<{ modalClosed: boolean; hubOpened: boolean }>(`({
       modalClosed: !document.querySelector('[data-shortcut-modal="settings"]'),
       hubOpened: Boolean(document.querySelector('[data-testid="deals-config-hub"]')),
     })`)
@@ -1328,7 +1143,7 @@ export function apply(ctx) {
       toolBtn?.click();
     })()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('.dbt-tv-card') && document.querySelector('[data-testid="deals-delta-strip"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'expanded toolview and delta strip' }).catch(() => {})
-    const expandedDark = await browser.evaluate(`(() => {
+    const expandedDark = await browser.evaluate<{ cardRect: { w: number; h: number } | null; deltaRect: { w: number; h: number } | null; driftBtn: ContrastSample | null }>(`(() => {
       const card = document.querySelector('.dbt-tv-card');
       const delta = document.querySelector('[data-testid="deals-delta-strip"]');
       const driftBtn = document.querySelector('[data-testid="deals-drift-banner"] .dbt-btn-primary');
@@ -1374,7 +1189,7 @@ export function apply(ctx) {
       `[...document.querySelectorAll('input')].some((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0 && i === document.activeElement)`,
       { timeoutMs: 4000, intervalMs: 100, label: 'rail search expanded and focused' },
     ).catch(() => {})
-    const railSearch = await browser.evaluate(`(() => {
+    const railSearch = await browser.evaluate<{ inputVisible: boolean; focused: boolean }>(`(() => {
       const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0);
       return { inputVisible: Boolean(inp), focused: inp === document.activeElement };
     })()`)
@@ -1400,24 +1215,24 @@ export function apply(ctx) {
     // Open a clean standalone blank session for Layer 1 check
     await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'Layer 1 launcher' }).catch(() => {})
-    const l1LauncherText = await browser.evaluate(`document.querySelector('[data-testid="deals-intent-launcher"]')?.innerText ?? ''`)
+    const l1LauncherText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-intent-launcher"]')?.innerText ?? ''`)
     assertNoBossJargon(l1LauncherText, 'Layer 1 blank cockpit launcher')
 
     // Check + menu zero jargon
     await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-input-menu-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'Layer 1 + menu' }).catch(() => {})
-    const l1PlusText = await browser.evaluate(`document.querySelector('[data-testid="deals-input-menu-popover"]')?.innerText ?? ''`)
+    const l1PlusText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-input-menu-popover"]')?.innerText ?? ''`)
     if (!l1PlusText) throw new Error('Layer 1 composer + menu did not open')
     assertNoBossJargon(l1PlusText, 'Layer 1 composer + menu')
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
     await waitForFrames(browser.evaluate, 2)
 
     // Click bottom-left icon dock -> verify 1-click full-width deals-config-hub Tab 1 (zero jargon, 3x2 grid, zero overflow)
-    const l1DockBtnText = await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"]')?.innerText ?? ''`)
+    const l1DockBtnText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-ledger-dock"]')?.innerText ?? ''`)
     assertNoBossJargon(l1DockBtnText, 'Layer 1 bottom-left config dock')
     await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-common-intake"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'Config Hub Tab 1' }).catch(() => {})
-    const l2Audit = await browser.evaluate(`(() => {
+    const l2Audit = await browser.evaluate<{ hubPresent: boolean; present: boolean; cards: number; overflow: number; text: string }>(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
       const el = document.querySelector('[data-testid="deals-common-intake"]');
       const cards = el ? el.querySelectorAll('[data-testid="intake-3x2-grid"] > div').length : 0;
@@ -1432,7 +1247,7 @@ export function apply(ctx) {
       throw new Error(`Tab 1 common intake must omit Notion/Linear: ${l2Audit.text.slice(0, 300)}`)
     }
     // Dark-mode WCAG >= 4.5 contrast guard on Config Hub secondary buttons & bottom-left dock title
-    const darkHubContrast = await browser.evaluate(`(() => {
+    const darkHubContrast = await browser.evaluate<Record<string, ContrastSample | null>>(`(() => {
       const readStyle = (sel) => {
         const el = document.querySelector(sel);
         if (!el) return null;
@@ -1471,7 +1286,7 @@ export function apply(ctx) {
         dockTitle: readStyle('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-title'),
       };
     })()`)
-    for (const [k, s] of Object.entries(darkHubContrast) as [string, any][]) {
+    for (const [k, s] of Object.entries(darkHubContrast)) {
       if (!s) throw new Error(`dark mode Config Hub contrast probe missing ${k}`)
       const r = contrastRatio(s.fg, s.bg)
       if (r === null || r < 4.5) {
@@ -1483,7 +1298,7 @@ export function apply(ctx) {
     // Verify Tab 2 (Read Ledger) & Tab 3 (Business Rules) render full-width with 0 horizontal overflow
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-lineage"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="lineage-card-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'lineage-card-view' }).catch(() => {})
-    const lineageAudit = await browser.evaluate(`(() => {
+    const lineageAudit = await browser.evaluate<{ present: boolean; overflow: number }>(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
       return {
         present: Boolean(document.querySelector('[data-testid="lineage-card-view"]')),
@@ -1495,7 +1310,7 @@ export function apply(ctx) {
     }
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'archetype-hub-view' }).catch(() => {})
-    const rulesAudit = await browser.evaluate(`(() => {
+    const rulesAudit = await browser.evaluate<{ present: boolean; archPresent: boolean; cardCount: number; drawerPresent: boolean; drawerCollapsed: boolean; leaked: string[]; overflow: number }>(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
       const archHub = document.querySelector('[data-testid="archetype-hub-view"]');
       const cardCount = document.querySelectorAll('[data-testid^="archetype-card-"]').length;
@@ -1532,7 +1347,7 @@ export function apply(ctx) {
     }
     await browser.evaluate(`document.querySelector('[data-testid="archetype-card-trade-epc"]')?.click()`)
     await waitForDom(browser.evaluate, `document.querySelector('[data-testid="archetype-card-trade-epc"]')?.getAttribute('aria-selected') === 'true'`, { timeoutMs: 3000, intervalMs: 50, label: 'trade-epc selected' }).catch(() => {})
-    const tradeSwitchAudit = await browser.evaluate(`(() => {
+    const tradeSwitchAudit = await browser.evaluate<{ selected: boolean; hasTradeName: boolean; hasCode02: boolean }>(`(() => {
       const card = document.querySelector('[data-testid="archetype-card-trade-epc"]');
       const detail = document.querySelector('[data-testid="archetype-detail-panel"]');
       const text = detail?.innerText ?? '';
@@ -1574,7 +1389,7 @@ export function apply(ctx) {
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="ai-confirm-proposal-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'ai-confirm-proposal-btn' }).catch(() => {})
     await browser.evaluate(`document.querySelector('[data-testid="ai-confirm-proposal-btn"]')?.click()`)
     await waitForDom(browser.evaluate, `document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length === 3`, { timeoutMs: 3000, intervalMs: 50, label: '3 dry-run rows' }).catch(() => {})
-    const dryRunRows = await browser.evaluate(`document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length`)
+    const dryRunRows = await browser.evaluate<number>(`document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length`)
     if (dryRunRows !== 3) throw new Error(`AI proposal post-apply expected 3 dry-run rows, got ${dryRunRows}`)
     await browser.screenshot('16-layer3-ai-concierge.png')
     await browser.evaluate(`document.querySelector('[data-testid="ai-undo-btn"]')?.click()`)
@@ -1588,7 +1403,7 @@ export function apply(ctx) {
     for (const tabKey of ['systems', 'mapping', 'conflicts', 'firewall'] as const) {
       await browser.evaluate(`document.querySelector('[data-testid="bay-tab-${tabKey}"]')?.click()`)
       await waitForFrames(browser.evaluate, 3)
-      const tabText = await browser.evaluate(`document.querySelector('[data-testid="bay-it-pane"]')?.innerText ?? ''`)
+      const tabText = await browser.evaluate<string>(`document.querySelector('[data-testid="bay-it-pane"]')?.innerText ?? ''`)
       if (tabKey === 'systems' && (!tabText.includes('Notion') || !tabText.includes('Linear'))) {
         throw new Error('IT Console systems tab missing Notion/Linear')
       }
@@ -1606,7 +1421,7 @@ export function apply(ctx) {
         if (!redteamCollapsed) throw new Error('IT Console firewall 6 red-team checks must be collapsed by default')
         await browser.evaluate(`document.querySelector('[data-testid="bay-redteam-details"] > summary')?.click()`)
         await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-redteam-details"]')?.open)`, { timeoutMs: 2000, intervalMs: 50, label: 'redteam details open' }).catch(() => {})
-        const expandedFwText = await browser.evaluate(`document.querySelector('[data-testid="bay-it-pane"]')?.innerText ?? ''`)
+        const expandedFwText = await browser.evaluate<string>(`document.querySelector('[data-testid="bay-it-pane"]')?.innerText ?? ''`)
         if (!expandedFwText.includes('真引擎拦截') || !expandedFwText.includes('dsh-mcp-client') || !expandedFwText.includes('maxInstructionBytes: 1')) {
           throw new Error('IT Console firewall tab missing real-engine label or hardened dsh-mcp-client overlay')
         }
@@ -1624,7 +1439,7 @@ export function apply(ctx) {
         await browser.evaluate(`document.querySelector('[data-testid="bay-tab-mapping"]')?.click()`)
         await waitForFrames(browser.evaluate, 2)
       }
-      const mobOverflow = await browser.evaluate(`(() => {
+      const mobOverflow = await browser.evaluate<{ tab: string; docOverflow: number; hubOverflow: number }>(`(() => {
         const hub = document.querySelector('[data-testid="deals-config-hub"]');
         return {
           tab: '${tabKey}',
@@ -1643,7 +1458,7 @@ export function apply(ctx) {
     // disabled and must not fake-connect. (Offline disabled-source menu is covered by client unit tests.)
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-sources"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="intake-toggle-tencent-docs"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'intake-toggle-tencent-docs' }).catch(() => {})
-    const missingBundleAudit = await browser.evaluate(`(() => {
+    const missingBundleAudit = await browser.evaluate<{ disabled: boolean; label: string }>(`(() => {
       const btn = document.querySelector('[data-testid="intake-toggle-tencent-docs"]');
       return { disabled: Boolean(btn && btn.disabled), label: btn?.textContent ?? '' };
     })()`)
@@ -1659,133 +1474,32 @@ export function apply(ctx) {
     console.log('v2-page-e2e: ok — session-fusion E2E (v4 toolview CSS, capsule 390px clamp, dark hover contrast, SQLite FTS body search, activity count=1, SmartRouter forceNew + metadata, same-day drift banner, mobile launcher, dark mode WCAG>=4.5 + expanded ToolView + narrow-rail search focus + Issue 02 Layer 1/2 21-term zero-jargon + Layer 3 AI Concierge & IT 4-tab console)')
   } finally {
     await browser.close()
-    await stopProc(h.server)
-    try { rmSync(h.root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+    await h.harness.stop()
     try { rmSync(dataRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
     try { rmSync(seederDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
-  }
-}
-
-async function runSharedProfileAssertions(chromeBinary: string) {
-  const root = mkdtempSync(join(tmpdir(), 'deals-v2-shared-'))
-  const home = join(root, 'home')
-  mkdirSync(home, { recursive: true })
-  const profile = 'v2-e2e-shared'
-  const env: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: home, DEALS_DATA_DIR: demoDataDir, DEALS_DEMO: '1', ...repoPnpmStoreEnv(repoRoot) }
-  const init = spawnSync('dsh', ['--profile', profile, '--from-default-profile', 'web', '--dump-default-config'], {
-    cwd: repoRoot, env, encoding: 'utf8',
-  })
-  if (init.status !== 0) throw new Error(`shared profile init failed:\n${tail(init.stdout + '\n' + init.stderr)}`)
-  const add = spawnSync('dsh', ['plugin', '--profile', profile, 'add', `file:${pluginDir}`], {
-    cwd: repoRoot, env, encoding: 'utf8',
-  })
-  if (add.status !== 0) throw new Error(`shared plugin add failed:\n${tail(add.stdout + '\n' + add.stderr)}`)
-  const minimalPatch = join(root, 'no-onboard.patch.yml')
-  writeFileSync(minimalPatch, `- id: ui-settings-models\n  name: '@deepseek-ai/dsh-client-ui-settings-models'\n  config:\n    credentialOnboarding: false\n`, 'utf8')
-
-  let serverText = ''
-  const server = spawn('dsh', ['--profile', profile, '--patch', minimalPatch, '--port', '0', '--no-open'], {
-    cwd: repoRoot, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  server.stdout.setEncoding('utf8')
-  server.stderr.setEncoding('utf8')
-  server.stdout.on('data', (c: string) => { serverText += c })
-  server.stderr.on('data', (c: string) => { serverText += c })
-
-  const browser = await openChrome(chromeBinary)
-  try {
-    const url = await waitForUrl(
-      () => serverText,
-      () => server.exitCode !== null,
-      /(http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)/,
-    )
-    await browser.send('Page.enable')
-    await browser.send('Runtime.enable')
-    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-    await browser.send('Page.navigate', { url })
-    await waitFor(
-      async () => {
-        const txt = await browser.evaluate('document.body?.innerText ?? ""').catch(() => '')
-        return txt.includes('Continue') || txt.includes('钱够不够') || txt.includes('Is the quarter covered?')
-      },
-      { timeoutMs: 24_000, intervalMs: 300, label: 'shared profile initial paint' },
-    ).catch(() => {})
-    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(home, 'v2-e2e-shared'))
-    await waitForFrames(browser.evaluate, 4)
-    await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(home, 'v2-e2e-shared'))
-
-    const snap = await browser.evaluate(`(async () => (await fetch('/deals-butler/snapshot')).json())()`)
-    if (snap?.shellMode !== 'shared') throw new Error(`shared profile returned shellMode=${snap?.shellMode}`)
-    const hijack = await browser.evaluate(`(() => {
-      const iconHrefs = [...document.querySelectorAll('link[rel="icon"]')].map((el) => el.getAttribute('href') || '');
-      const title = document.title || '';
-      const hasGuard = Boolean(document.querySelector('[data-deals-new-session-guard]'));
-      const dealsHomeActive = Boolean(document.querySelector('[data-testid="v8-deal-board"]'));
-      const brandOverrides = Boolean(document.querySelector('[data-testid="deals-brand-mark"], [data-testid="deals-brand-name"]'));
-      const bodyHeaderText = (document.querySelector('header, nav, [class*="brand"]')?.textContent || '').trim();
-      return {
-        title,
-        iconHrefs,
-        hasGuard,
-        dealsHomeActive,
-        brandOverrides,
-        bodyHasDealsBrand: bodyHeaderText.includes('生意管家') || bodyHeaderText.includes('Business butler'),
-      };
-    })()`)
-    if (hijack.hasGuard) throw new Error('shared profile unexpectedly mounted standalone new-session guard')
-    if (hijack.title.includes('生意管家') || hijack.title.includes('Business butler')) {
-      throw new Error(`shared profile hijacked document.title: ${hijack.title}`)
-    }
-    if (hijack.iconHrefs.includes(FAVICON_URL)) {
-      throw new Error(`shared profile hijacked favicon: ${JSON.stringify(hijack.iconHrefs)}`)
-    }
-    if (hijack.dealsHomeActive) {
-      throw new Error('shared profile forced deals home panel as initial view')
-    }
-    if (hijack.brandOverrides || hijack.bodyHasDealsBrand) {
-      throw new Error(`shared profile leaked deals brand override: ${JSON.stringify(hijack)}`)
-    }
-
-    const clicked = await browser.evaluate(`(() => {
-      const btn = document.querySelector('button[aria-label="新建会话"], button[aria-label="New session"]');
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })()`)
-    if (!clicked) throw new Error('shared profile New Session button not found')
-    await waitForDom(browser.evaluate, `(() => { const t = document.body?.innerText ?? ''; return t.includes('标准模式') || t.includes('Standard'); })()`, { timeoutMs: 6000, intervalMs: 150, label: 'standard preset loaded' }).catch(() => {})
-    const afterNew = await browser.evaluate(`({
-      hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
-      hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
-      hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
-      hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
-      hasCommonIntake: Boolean(document.querySelector('[data-testid="deals-common-intake"]')),
-      hasConfigBay: Boolean(document.querySelector('[data-testid="deals-config-bay"]')),
-      hasConfigGear: Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]')),
-      bodyText: document.body?.innerText ?? '',
-    })`)
-    if (afterNew.hasLauncher || afterNew.hasComposerDock || afterNew.hasLedgerDock || afterNew.hasRoPerm || afterNew.hasCommonIntake || afterNew.hasConfigBay || afterNew.hasConfigGear) {
-      throw new Error(`shared profile leaked deals slots into non-deals session: ${JSON.stringify({ hasLauncher: afterNew.hasLauncher, hasComposerDock: afterNew.hasComposerDock, hasLedgerDock: afterNew.hasLedgerDock, hasRoPerm: afterNew.hasRoPerm, hasCommonIntake: afterNew.hasCommonIntake, hasConfigBay: afterNew.hasConfigBay, hasConfigGear: afterNew.hasConfigGear })}`)
-    }
-    if (!afterNew.bodyText.includes('标准模式') && !afterNew.bodyText.includes('Standard')) {
-      throw new Error('shared profile New Session did not open standard preset')
-    }
-    browser.assertCleanRuntime('shared-profile')
-    console.log('v2-page-e2e: ok — shared profile isolation (shellMode=shared, no guard, standard new session, zero deals slots)')
-  } finally {
-    await browser.close()
-    await stopProc(server)
-    try { rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
   }
 }
 
 async function main() {
   const chromeBinary = chromePath()
   if (!chromeBinary) throw new Error('Chrome not found; set CHROME_PATH')
-  await runDemoAssertions(chromeBinary)
-  await runEmptyColdstartAssertions(chromeBinary)
-  await runSessionFusionE2E(chromeBinary)
-  await runSharedProfileAssertions(chromeBinary)
+  const template = createReusableProfile('deals-v2-tpl-', 'v2-e2e-suite')
+  try {
+    const demoClone = cloneReusableProfile(template, 'deals-v2-demo-')
+    try {
+      await runDemoAssertions(chromeBinary, demoClone)
+    } finally {
+      demoClone.cleanup()
+    }
+    const fusionClone = cloneReusableProfile(template, 'deals-v2-fusion-')
+    try {
+      await runSessionFusionE2E(chromeBinary, fusionClone)
+    } finally {
+      fusionClone.cleanup()
+    }
+  } finally {
+    template.cleanup()
+  }
 }
 
 main().catch((err) => {

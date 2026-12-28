@@ -3,10 +3,10 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
+import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
-import * as declarativeEval from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
-import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import * as policyIndex from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
+import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 import { renderArchetypes, renderDealAnalysis } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { resolveDisplayRulesSource } from '../../packages/dsh-deals-butler/src/client/snapshot-summary.ts'
@@ -19,7 +19,7 @@ test('V9 Wave A-1: demo 规则.json matching Layer 0 defaults must NOT falsely m
   assert.ok(fixed, 'fixed-delivery blueprint must load')
   assert.equal(fixed.origin, 'builtin', 'identical default quote.* values in 规则.json must keep origin=builtin')
   assert.deepEqual(fixed.overriddenThresholdKeys, [], 'identical values must not enter overriddenThresholdKeys')
-  assert.equal(declarativeEval.isBlueprintCustomized(fixed), false, 'demo 01-fixed-delivery must NOT show as customized')
+  assert.equal(policyIndex.isBlueprintCustomized(fixed), false, 'demo 01-fixed-delivery must NOT show as customized')
 
   // Negative/positive counterpart: a genuine difference in 规则.json MUST still mark customized!
   const tmp = mkdtempSync(join(tmpdir(), 'v9-rules-diff-'))
@@ -33,7 +33,7 @@ test('V9 Wave A-1: demo 规则.json matching Layer 0 defaults must NOT falsely m
     const fixedCustom = loadedCustom.blueprints.find((b) => b.id === 'fixed-delivery')!
     assert.equal(fixedCustom.origin, 'company-config')
     assert.ok(fixedCustom.overriddenThresholdKeys.includes('floorMarginBps'))
-    assert.equal(declarativeEval.isBlueprintCustomized(fixedCustom), true)
+    assert.equal(policyIndex.isBlueprintCustomized(fixedCustom), true)
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
@@ -128,16 +128,14 @@ test('V9 Wave A-3: workflow host operator enforces Layer 1 customized thresholds
 })
 
 test('V9 Wave A-4: canonical human+Agent IDs normalize code/slug/id aliases and echo in tool renderers', async () => {
-  const resolveAlias = (declarativeEval as unknown as {
-    resolveArchetypeIdAlias?: (raw: unknown) => string | undefined
-  }).resolveArchetypeIdAlias
-  assert.equal(typeof resolveAlias, 'function', 'declarative-eval.ts must export resolveArchetypeIdAlias')
-  assert.equal(resolveAlias!('01'), 'fixed-delivery')
-  assert.equal(resolveAlias!('01-fixed-delivery'), 'fixed-delivery')
-  assert.equal(resolveAlias!('fixed-delivery'), 'fixed-delivery')
-  assert.equal(resolveAlias!('06a'), 'composite')
-  assert.equal(resolveAlias!('06b-general-fallback'), 'general-fallback')
-  assert.equal(resolveAlias!('nonexistent'), undefined)
+  const resolveAlias = policyIndex.resolveArchetypeIdAlias
+  assert.equal(typeof resolveAlias, 'function', 'policy/index.ts must export resolveArchetypeIdAlias')
+  assert.equal(resolveAlias('01'), 'fixed-delivery')
+  assert.equal(resolveAlias('01-fixed-delivery'), 'fixed-delivery')
+  assert.equal(resolveAlias('fixed-delivery'), 'fixed-delivery')
+  assert.equal(resolveAlias('06a'), 'composite')
+  assert.equal(resolveAlias('06b-general-fallback'), 'general-fallback')
+  assert.equal(resolveAlias('nonexistent'), undefined)
 
   // Tool runtime accepts code/slug alias cleanly
   const registered = new Map<string, { execute: (args: Record<string, unknown>, exec: Record<string, unknown>) => Promise<unknown> }>()

@@ -30,6 +30,7 @@ export interface SnapshotRulesSourceEntry {
   readonly file: string
   readonly status?: string
   readonly reason?: string
+  readonly overlayApplied?: boolean
 }
 
 export interface SnapshotSectionLike {
@@ -154,7 +155,7 @@ export function resolveDisplayRulesSource(
     data?.health?.rulesSource,
   ].filter((entry): entry is SnapshotRulesSourceEntry => Boolean(entry && typeof entry.file === 'string' && entry.file.trim() !== ''))
   if (candidates.length === 0) return null
-  const overlayPreferred = candidates.find((entry) => entry.file.includes('定制叠加') || entry.file.includes(' + '))
+  const overlayPreferred = candidates.find((entry) => entry.overlayApplied === true || entry.file.includes(' + '))
   if (overlayPreferred) return overlayPreferred
   const distinctFiles = [...new Set(candidates.map((entry) => entry.file.trim()))]
   if (distinctFiles.length === 1) return candidates[0]!

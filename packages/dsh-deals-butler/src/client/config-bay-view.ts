@@ -43,10 +43,9 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       return val && val !== key ? val : fallback
     }
     const isEn = isEnglishTranslator(t)
-    const formatUndoLabel = (entry: { readonly serverName?: string; readonly label?: string }) => {
-      if (entry?.serverName === 'yonyou_fin') {
-        if (isEn && entry?.label === '接入 用友财务（只读）') return 'Connected Yonyou Finance (read-only)'
-        if (!isEn && entry?.label === 'Connected Yonyou Finance (read-only)') return '接入 用友财务（只读）'
+    const formatUndoLabel = (entry: { readonly serverName?: string; readonly label?: string; readonly actionCode?: 'connected-yonyou-ro' }) => {
+      if (entry?.actionCode === 'connected-yonyou-ro') {
+        return t('bayUndoConnectedYonyouRo')
       }
       return entry?.label ?? ''
     }
@@ -201,13 +200,9 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                       )),
                       h('tbody', null, state.lastDryRunRows.map((r, idx: number) => h('tr', { key: `${r.contractId}-${idx}` },
                         h('td', { className: 'dbt-tabular' }, r.contractId),
-                        h('td', null, isEn && r.customer === '当前未检测到回款计划行'
-                          ? 'No receivable schedule rows detected'
-                          : (!isEn && r.customer === 'No receivable schedule rows detected' ? '当前未检测到回款计划行' : r.customer)),
+                        h('td', null, r.emptyRow ? t('bayDryRunNoRows') : r.customer),
                         h('td', { className: 'dbt-tabular' }, r.dueDate),
-                        h('td', { className: 'dbt-tabular' }, isEn && r.outstandingYuan === '待核实'
-                          ? 'Pending verification'
-                          : (!isEn && r.outstandingYuan === 'Pending verification' ? '待核实' : r.outstandingYuan)),
+                        h('td', { className: 'dbt-tabular' }, r.outstandingPending ? t('bayDryRunPending') : r.outstandingYuan),
                       ))),
                     ),
                   ),

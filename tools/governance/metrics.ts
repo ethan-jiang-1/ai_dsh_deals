@@ -13,42 +13,50 @@ import { fileURLToPath } from 'node:url'
 export const FEEDBACK_VALUES = Object.freeze(['采纳', '未采纳', '未反馈'])
 export const CONFIDENCE_VALUES = Object.freeze(['已证实', '推断', '缺失'])
 
-function isNonEmptyString(value: any) {
+function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== ''
 }
 
-function isValidDate(value: any) {
+function isValidDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const date = new Date(`${value}T00:00:00.000Z`)
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
+type FeedbackValue = (typeof FEEDBACK_VALUES)[number]
+type ConfidenceValue = (typeof CONFIDENCE_VALUES)[number]
+
 /** Validate and summarize an array of manually supplied acceptance records. */
-export function summarizeRecords(records: any) {
+export function summarizeRecords(records: unknown) {
   if (!Array.isArray(records)) throw new Error('输入必须是 JSON 数组')
-  const feedback = { 采纳: 0, 未采纳: 0, 未反馈: 0 }
-  const confidence = { 已证实: 0, 推断: 0, 缺失: 0 }
-  const invalid = []
+  const feedback: Record<FeedbackValue, number> = { 采纳: 0, 未采纳: 0, 未反馈: 0 }
+  const confidence: Record<ConfidenceValue, number> = { 已证实: 0, 推断: 0, 缺失: 0 }
+  const invalid: Array<{ index: number; id: string | null; reasons: string[] }> = []
   let valid = 0
   let evidenceRefs = 0
   let actualPresent = 0
   let actualMissing = 0
-  for (const [index, record] of records.entries()) {
-    const reasons = []
-    if (record === null || typeof record !== 'object' || Array.isArray(record)) {
+  for (const [index, rawRecord] of records.entries()) {
+    const reasons: string[] = []
+    if (rawRecord === null || typeof rawRecord !== 'object' || Array.isArray(rawRecord)) {
       invalid.push({ index, id: null, reasons: ['记录不是对象'] })
       continue
     }
+    const record = rawRecord as Record<string, unknown>
     const id = typeof record.id === 'string' ? record.id : ''
     if (!isNonEmptyString(record.id)) reasons.push('id 必须是非空字符串')
     if (!isNonEmptyString(record.subject)) reasons.push('subject 必须是非空字符串')
     if (!isNonEmptyString(record.judgment)) reasons.push('judgment 必须是非空字符串')
-    if (!CONFIDENCE_VALUES.includes(record.confidence)) reasons.push(`confidence 必须是 ${CONFIDENCE_VALUES.join('/')}`)
+    if (typeof record.confidence !== 'string' || !CONFIDENCE_VALUES.includes(record.confidence as ConfidenceValue)) {
+      reasons.push(`confidence 必须是 ${CONFIDENCE_VALUES.join('/')}`)
+    }
     if (!Array.isArray(record.evidence) || record.evidence.length === 0
-      || record.evidence.some((item: any) => !isNonEmptyString(item))) {
+      || record.evidence.some((item: unknown) => !isNonEmptyString(item))) {
       reasons.push('evidence 必须是至少一条非空引用')
     }
-    if (!FEEDBACK_VALUES.includes(record.feedback)) reasons.push(`feedback 必须是 ${FEEDBACK_VALUES.join('/')}`)
+    if (typeof record.feedback !== 'string' || !FEEDBACK_VALUES.includes(record.feedback as FeedbackValue)) {
+      reasons.push(`feedback 必须是 ${FEEDBACK_VALUES.join('/')}`)
+    }
     if (typeof record.actualResult !== 'string') reasons.push('actualResult 必须是字符串（未出结果可写空字符串或「待补」）')
     if (record.recordedAt !== undefined && !isValidDate(record.recordedAt)) reasons.push('recordedAt 必须是 YYYY-MM-DD')
     if (record.recordedBy !== undefined && !isNonEmptyString(record.recordedBy)) reasons.push('recordedBy 必须是非空字符串')
@@ -56,11 +64,11 @@ export function summarizeRecords(records: any) {
       invalid.push({ index, id, reasons })
       continue
     }
-    valid += (1 as any)
-    ;(feedback as any)[record.feedback] += (1 as any)
-    ;(confidence as any)[record.confidence] += 1
-    evidenceRefs += record.evidence.length
-    const actual = record.actualResult.trim()
+    valid += 1
+    feedback[record.feedback as FeedbackValue] += 1
+    confidence[record.confidence as ConfidenceValue] += 1
+    evidenceRefs += (record.evidence as unknown[]).length
+    const actual = (record.actualResult as string).trim()
     if (actual === '' || actual === '待补') actualMissing += 1
     else actualPresent += 1
   }
@@ -82,7 +90,7 @@ function usage() {
   return '用法：node tools/governance/metrics.ts --input <records.json> [--json]\nrecords.json 是人工填写的验收记录数组；工具只读、显式输入、无默认路径。'
 }
 
-async function main(argv: any) {
+async function main(argv: readonly string[]) {
   let input
   let json = false
   for (let index = 0; index < argv.length; index += 1) {

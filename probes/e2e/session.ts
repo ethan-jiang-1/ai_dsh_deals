@@ -31,69 +31,23 @@ import { waitFor, waitForFrames, withDeadline } from '../shared/wait-for.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { E2eRecorder } from './recorder.ts'
 
+import {
+  CDP_COMMAND_TIMEOUT_MS,
+  CdpCommandQueue,
+  compositeRgbaLayers,
+  createCdpPage,
+  wcagContrastRatio,
+  type CdpMessage,
+} from '../shared/cdp-driver.ts'
+export {
+  CDP_COMMAND_TIMEOUT_MS,
+  CdpCommandQueue,
+  compositeRgbaLayers,
+  wcagContrastRatio,
+}
 const HARNESS_TOOL = join(REPO_ROOT, 'tools', 'harness', 'harness.ts')
 const HARNESS_OVERLAY = join(REPO_ROOT, 'tools', 'harness', 'harness.patch.yml')
-export const CDP_COMMAND_TIMEOUT_MS = 30_000
 export const E2E_STEP_TIMEOUT_MS = 120_000
-
-/**
- * The pending-command table for one CDP websocket. It owns the per-command
- * deadline and the "connection closed" rejection path so a dead Chrome tab
- * cannot leave any waiter hanging forever.
- */
-export class CdpCommandQueue {
-  private readonly pending = new Map<number, {
-    readonly resolve: (value: Record<string, unknown>) => void
-    readonly reject: (reason: Error) => void
-    readonly timer: ReturnType<typeof setTimeout>
-  }>()
-
-  private readonly defaultTimeoutMs: number
-
-  constructor(defaultTimeoutMs: number = CDP_COMMAND_TIMEOUT_MS) {
-    this.defaultTimeoutMs = defaultTimeoutMs
-  }
-
-  get size(): number {
-    return this.pending.size
-  }
-
-  send(id: number, method: string, transmit: () => void, timeoutMs = this.defaultTimeoutMs): Promise<Record<string, unknown>> {
-    return new Promise<Record<string, unknown>>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pending.delete(id)) {
-          reject(new Error(`CDP command timeout after ${timeoutMs}ms: ${method}`))
-        }
-      }, timeoutMs)
-      this.pending.set(id, { resolve, reject, timer })
-      try {
-        transmit()
-      } catch (error) {
-        clearTimeout(timer)
-        this.pending.delete(id)
-        reject(error instanceof Error ? error : new Error(String(error)))
-      }
-    })
-  }
-
-  settle(id: number, message: Record<string, unknown>): boolean {
-    const entry = this.pending.get(id)
-    if (entry === undefined) return false
-    clearTimeout(entry.timer)
-    this.pending.delete(id)
-    if (message.error) entry.reject(new Error(JSON.stringify(message.error)))
-    else entry.resolve(message)
-    return true
-  }
-
-  failAll(reason: string): void {
-    for (const entry of this.pending.values()) {
-      clearTimeout(entry.timer)
-      entry.reject(new Error(reason))
-    }
-    this.pending.clear()
-  }
-}
 
 export interface ReusableProfile {
   readonly root: string
@@ -318,40 +272,6 @@ export function evaluateStaticLocaleOracle(input: {
     ok,
     summary: `locale=zh, lang=${input.lang}, isEnUi=${isEnUi}, hardcodedDisambig=${input.hardcodedDisambig}`,
   }
-}
-
-export function compositeRgbaLayers(
-  layers: readonly (readonly [number, number, number, number])[],
-  canvasRgb: readonly [number, number, number] = [255, 255, 255],
-): readonly [number, number, number] {
-  let out: [number, number, number] = [canvasRgb[0], canvasRgb[1], canvasRgb[2]]
-  for (let i = layers.length - 1; i >= 0; i -= 1) {
-    const [r, g, b, a] = layers[i]
-    const alpha = Math.max(0, Math.min(1, a))
-    out = [
-      r * alpha + out[0] * (1 - alpha),
-      g * alpha + out[1] * (1 - alpha),
-      b * alpha + out[2] * (1 - alpha),
-    ]
-  }
-  return [Math.round(out[0]), Math.round(out[1]), Math.round(out[2])]
-}
-
-function srgbChannelLuminance(value: number): number {
-  const x = value / 255
-  return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
-}
-
-export function wcagContrastRatio(
-  fg: readonly [number, number, number, number],
-  bg: readonly [number, number, number],
-): number {
-  const effectiveFg = fg[3] < 1 ? compositeRgbaLayers([fg], bg) : [fg[0], fg[1], fg[2]] as const
-  const lum = (rgb: readonly [number, number, number]) =>
-    0.2126 * srgbChannelLuminance(rgb[0]) + 0.7152 * srgbChannelLuminance(rgb[1]) + 0.0722 * srgbChannelLuminance(rgb[2])
-  const l1 = lum(effectiveFg)
-  const l2 = lum(bg)
-  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
 }
 
 export interface CordisTreeSummary {
@@ -812,54 +732,6 @@ export async function openE2eSession(options: {
   readonly locale?: 'zh' | 'en'
   readonly viewport?: { readonly width: number; readonly height: number }
 }): Promise<E2eSession> {
-  const chromeBinary = findChromePath()
-  if (chromeBinary === null) {
-    throw new Error('Chrome binary not found; set CHROME_PATH to run real-browser E2E scenarios')
-  }
-  const chromeDir = mkdtempSync(join(tmpdir(), 'deals-e2e-chrome-'))
-  const chromeArgs = [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-sandbox',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${chromeDir}`,
-    ...(options.locale ? [`--lang=${options.locale === 'en' ? 'en-US' : 'zh-CN'}`] : []),
-    'about:blank',
-  ]
-  const chrome = spawn(chromeBinary, chromeArgs, {
-    detached: process.platform !== 'win32',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-
-  let chromeErr = ''
-  chrome.stderr?.setEncoding('utf8')
-  chrome.stderr?.on('data', (chunk: string) => { chromeErr += chunk })
-
-  let browserWs: string
-  try {
-    browserWs = await waitFor(async () => {
-      const m = /DevTools listening on (ws:\/\/\S+)/.exec(chromeErr)
-      if (m) return m[1]
-      if (chrome.exitCode !== null) throw new Error(`Chrome exited early: ${tailRedacted(chromeErr)}`)
-      return false
-    }, { timeoutMs: 15_000, intervalMs: 100, label: 'Chrome DevTools endpoint' })
-  } catch (error) {
-    chrome.kill('SIGTERM')
-    rmSync(chromeDir, { recursive: true, force: true })
-    throw error
-  }
-
-  const cdpPort = Number(new URL(browserWs).port)
-  const targetRes = await fetch(`http://127.0.0.1:${cdpPort}/json/new?about:blank`, { method: 'PUT' })
-  const target = (await targetRes.json()) as { readonly webSocketDebuggerUrl: string }
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise<void>((resolve, reject) => {
-    ws.addEventListener('open', () => resolve(), { once: true })
-    ws.addEventListener('error', (err) => reject(new Error(String(err))), { once: true })
-  })
-
-  let seq = 0
-  const pending = new CdpCommandQueue(CDP_COMMAND_TIMEOUT_MS)
   const requestMethods = new Map<string, string>()
   const requestUrls = new Map<string, string>()
   const expectedHttpFailures: { readonly match: (url: string, status: number) => boolean }[] = []
@@ -878,58 +750,61 @@ export async function openE2eSession(options: {
   let currentViewport = options.viewport ?? { width: 1440, height: 960 }
   let networkOffline = false
 
-  ws.addEventListener('message', (event) => {
-    const msg = JSON.parse(String(event.data)) as Record<string, unknown>
-    if (typeof msg.id === 'number' && pending.settle(msg.id, msg)) return
-    runtimeGuard.observe(msg)
-    const method = msg.method
-    const params = msg.params as Record<string, unknown> | undefined
-    if (method === 'Network.requestWillBeSent') {
-      const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
-      const req = params?.request as Record<string, unknown> | undefined
-      if (reqId && typeof req?.method === 'string') requestMethods.set(reqId, req.method)
-      if (reqId && typeof req?.url === 'string') requestUrls.set(reqId, req.url)
-    } else if (method === 'Network.responseReceived') {
-      const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
-      const resp = params?.response as Record<string, unknown> | undefined
-      if (typeof resp?.url === 'string' && typeof resp?.status === 'number') {
+  const page = await createCdpPage({
+    chromeDirPrefix: 'deals-e2e-chrome-',
+    locale: options.locale,
+    runtimeGuard,
+    enableDomains: false,
+    checkScreenshotSurvival: false,
+    onEvent: (msg: CdpMessage) => {
+      const method = msg.method
+      const params = msg.params
+      if (method === 'Network.requestWillBeSent') {
+        const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
+        const req = params?.request as Record<string, unknown> | undefined
+        if (reqId && typeof req?.method === 'string') requestMethods.set(reqId, req.method)
+        if (reqId && typeof req?.url === 'string') requestUrls.set(reqId, req.url)
+      } else if (method === 'Network.responseReceived') {
+        const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
+        const resp = params?.response as Record<string, unknown> | undefined
+        if (typeof resp?.url === 'string' && typeof resp?.status === 'number') {
+          options.recorder.recordRequest({
+            method: requestMethods.get(reqId),
+            url: resp.url,
+            status: resp.status,
+            dealsApi: resp.url.includes('/deals-butler/'),
+          })
+        }
+      } else if (method === 'Network.loadingFailed') {
+        const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
+        const errorText = typeof params?.errorText === 'string' ? params.errorText : 'failed'
+        const canceled = params?.canceled === true
+        const failedUrl = requestUrls.get(reqId) ?? 'network://failed'
         options.recorder.recordRequest({
           method: requestMethods.get(reqId),
-          url: resp.url,
-          status: resp.status,
-          dealsApi: resp.url.includes('/deals-butler/'),
+          url: failedUrl,
+          errorText,
+          dealsApi: failedUrl.includes('/deals-butler/'),
         })
+        if (
+          shouldCountE2eLoadingFailed(failedUrl, canceled, { offline: networkOffline, errorText })
+          && !expectedHttpFailures.some((rule) => rule.match(failedUrl, 0))
+        ) {
+          extraRuntimeIssues.push({
+            kind: 'http-error',
+            text: redactToken(`loadingFailed ${errorText} ${failedUrl}`),
+            url: redactToken(failedUrl),
+          })
+        }
+      } else if (method === 'Runtime.consoleAPICalled') {
+        const level = typeof params?.type === 'string' ? params.type : 'log'
+        const args = Array.isArray(params?.args) ? params.args as Record<string, unknown>[] : []
+        const text = args.map((a) => (a.value !== undefined ? String(a.value) : String(a.description ?? ''))).join(' ')
+        options.recorder.recordConsole(level, text)
       }
-    } else if (method === 'Network.loadingFailed') {
-      const reqId = typeof params?.requestId === 'string' ? params.requestId : ''
-      const errorText = typeof params?.errorText === 'string' ? params.errorText : 'failed'
-      const canceled = params?.canceled === true
-      const failedUrl = requestUrls.get(reqId) ?? 'network://failed'
-      options.recorder.recordRequest({
-        method: requestMethods.get(reqId),
-        url: failedUrl,
-        errorText,
-        dealsApi: failedUrl.includes('/deals-butler/'),
-      })
-      if (
-        shouldCountE2eLoadingFailed(failedUrl, canceled, { offline: networkOffline, errorText })
-        && !expectedHttpFailures.some((rule) => rule.match(failedUrl, 0))
-      ) {
-        extraRuntimeIssues.push({
-          kind: 'http-error',
-          text: redactToken(`loadingFailed ${errorText} ${failedUrl}`),
-          url: redactToken(failedUrl),
-        })
-      }
-    } else if (method === 'Runtime.consoleAPICalled') {
-      const level = typeof params?.type === 'string' ? params.type : 'log'
-      const args = Array.isArray(params?.args) ? params.args as Record<string, unknown>[] : []
-      const text = args.map((a) => (a.value !== undefined ? String(a.value) : String(a.description ?? ''))).join(' ')
-      options.recorder.recordConsole(level, text)
-    }
+    },
   })
-  ws.addEventListener('close', () => pending.failAll('CDP websocket closed'))
-  ws.addEventListener('error', () => pending.failAll('CDP websocket error'))
+  const { ws, chromeDir } = page
 
   const send = (
     method: string,
@@ -939,19 +814,10 @@ export async function openE2eSession(options: {
     if (ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error(`CDP websocket is not open (readyState=${ws.readyState}); cannot send ${method}`))
     }
-    const id = ++seq
-    return pending.send(id, method, () => ws.send(JSON.stringify({ id, method, params })), sendOptions?.timeoutMs)
+    return page.send(method, params, sendOptions?.timeoutMs)
   }
 
-  const evaluate = async <T = unknown>(expression: string): Promise<T> => {
-    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-    const resultObj = res.result as Record<string, unknown> | undefined
-    if (resultObj?.exceptionDetails) {
-      throw new Error(`page eval error: ${JSON.stringify(resultObj.exceptionDetails)}`)
-    }
-    const inner = resultObj?.result as Record<string, unknown> | undefined
-    return inner?.value as T
-  }
+  const evaluate = page.evaluate
 
   await send('Network.enable')
   await send('Page.enable')
@@ -1541,10 +1407,8 @@ export async function openE2eSession(options: {
     allowExpectedHttpError,
     step,
     close: async () => {
-      try { ws.close() } catch { /* ignore */ }
-      await stopProcessTree(chrome)
       const scratchSnapshot = captureScratchDirs([chromeDir])
-      try { rmSync(chromeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch { /* ignore */ }
+      await page.close()
       if (existsSync(options.recorder.runDir)) {
         const artifactFiles = readdirSync(options.recorder.runDir)
           .map((name) => join(options.recorder.runDir, name))

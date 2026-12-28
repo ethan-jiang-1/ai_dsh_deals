@@ -12,7 +12,7 @@ import {
 import { runHealth } from '../engine/health.ts'
 import { runOverview } from '../engine/overview.ts'
 import { runQuotes } from '../engine/quote.ts'
-import { createEvidenceChecker, evidenceIdOf } from '../engine/evidence.ts'
+import { createEvidenceChecker, evidenceIdOf } from '../engine/ledger/index.ts'
 import { rememberSessionEvidence } from '../engine/session-evidence.ts'
 import {
   DEAL_ARCHETYPE_IDS,
@@ -33,23 +33,21 @@ import {
   type RawTradeEpcInput,
 } from '../engine/deal-economics-core.ts'
 import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
-import { loadArchetypeBlueprints } from '../engine/blueprint-loader.ts'
+import { loadArchetypeBlueprints } from '../engine/policy/loader.ts'
 import {
-  applyBlueprintThresholdsToInput,
-  evaluateDealWithBlueprint,
+  applyEffectivePolicyToInput,
+  collectExplicitCompositeSubKeysFromDeal,
+  collectExplicitThresholdKeysFromDeal,
+  evaluateDealWithPolicy,
   extractBlueprintOverlay,
-  hydrateCompositeSubPackageThresholds,
   isBlueprintCustomized,
   normalizeCanonicalDealInput,
   resolveArchetypeIdAlias,
+  resolveEffectivePolicy,
   runMoqStressSweep,
   type DealArchetypeBlueprintRecord,
-} from '../engine/declarative-eval.ts'
+} from '../engine/policy/index.ts'
 import { ANALYZE_PAYLOAD_SCHEMAS } from '../engine/analyze-payload-schemas.ts'
-import {
-  collectExplicitCompositeSubKeysFromDeal,
-  collectExplicitThresholdKeysFromDeal,
-} from '../engine/workflow-gate-core.ts'
 import { registerArchetypeSkillProvider, type SkillHostContextLike } from './archetype-skill-provider.ts'
 import { registerDealCommand, registerDealsActionCardSkillProvider, type CommandSkillHostContextLike } from './deal-command.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
@@ -74,13 +72,14 @@ import {
 import {
   ChildRolePolicyStore,
   buildWorkflowAuditMeta,
+  createDshSubagentRunnerPort,
   isEvidencePathAllowedByScopes,
   listWorkspaceSourceFiles,
   normalizeWorkflowDealInput,
-  runMultiRoleWorkflow,
+  runWorkflow,
   type SubagentsServiceLike,
-} from './workflow-runner.ts'
-import { SUBAGENT_FORBIDDEN_TOOLS, dryRunMultiRoleWorkflow } from '../engine/workflow-gate-core.ts'
+} from '../engine/workflow/runner.ts'
+import { SUBAGENT_FORBIDDEN_TOOLS, dryRunMultiRoleWorkflow } from '../engine/workflow/index.ts'
 import { buildDealCanvasMeta, buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'
@@ -1091,15 +1090,16 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       }, asOf) as RawDealAnalyzeInput
 
       const explicitSubKeys = collectExplicitCompositeSubKeysFromDeal(args)
-      const topHydrated: DealAnalyzeInput = activeBlueprint
-        ? applyBlueprintThresholdsToInput(rawCanonicalInput, activeBlueprint, {
-          respectInputThresholds: true,
-          explicitThresholdKeys,
+      const activePolicy = activeBlueprint
+        ? resolveEffectivePolicy(activeBlueprint, {
+          blueprintById,
+          explicitKeys: explicitThresholdKeys,
+          explicitSubKeys,
         })
+        : undefined
+      const canonicalInput: DealAnalyzeInput = activePolicy
+        ? applyEffectivePolicyToInput(rawCanonicalInput, activePolicy)
         : (rawCanonicalInput as DealAnalyzeInput)
-      const canonicalInput: DealAnalyzeInput = topHydrated.archetypeId === 'composite'
-        ? hydrateCompositeSubPackageThresholds(topHydrated, blueprintById, explicitSubKeys)
-        : topHydrated
 
       const blueprintOverlay = activeBlueprint
         ? extractBlueprintOverlay(activeBlueprint, blueprintById, canonicalInput)
@@ -1107,14 +1107,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const customKernels = getCustomKernels()
       let customKernelFallbackReason: string | undefined
       const evalWithBp = (inputObj: DealAnalyzeInput) => {
-        if (activeBlueprint) {
-          const outcome = evaluateDealWithBlueprint(inputObj, activeBlueprint, {}, {
-            respectInputThresholds: true,
-            explicitThresholdKeys,
-            blueprintById,
-            explicitSubKeys,
-            ...(customKernels ? { customKernels } : {}),
-          })
+        if (activePolicy) {
+          const outcome = evaluateDealWithPolicy(inputObj, activePolicy, {}, customKernels ? { customKernels } : {})
           if (outcome.customKernelFallbackReason) {
             customKernelFallbackReason = outcome.customKernelFallbackReason
           }
@@ -1393,6 +1387,15 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         const activeRegistry = getRegistry()
         const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
         const mfgBp = loaded.blueprints.find((b) => b.id === 'milestone-mfg')
+        const explicitKeys = collectExplicitThresholdKeysFromDeal({ milestoneMfg: rawMfg })
+        for (const key of ['floorMarginBps', 'targetMarginBps'] as const) {
+          if (Object.hasOwn(rawMfg, key) && rawMfg[key] !== undefined && (typeof rawMfg[key] !== 'number' || !Number.isFinite(rawMfg[key]))) {
+            throw new Error('action=stress 的阈值参数必须是合法数字')
+          }
+        }
+        const mfgPolicy = mfgBp
+          ? resolveEffectivePolicy(mfgBp, { explicitKeys })
+          : undefined
         const withDefaults: MilestoneMfgInput = {
           ...(args.milestoneMfg as RawMilestoneMfgInput),
           floorMarginBps: typeof rawMfg.floorMarginBps === 'number'
@@ -1402,7 +1405,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
             ? rawMfg.targetMarginBps
             : (mfgBp?.thresholds.targetMarginBps ?? 2400),
         }
-        const sweep = runMoqStressSweep(withDefaults, mfgBp, getCustomKernels()?.get('milestone-mfg'))
+        const sweep = runMoqStressSweep(withDefaults, mfgPolicy, getCustomKernels()?.get('milestone-mfg'))
         return {
           ok: true,
           dataDir: root,
@@ -1605,16 +1608,18 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         ? process.cwd()
         : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
       const workflowKernels = getCustomKernels()
-      const result = await runMultiRoleWorkflow({
+      const result = await runWorkflow({
         workflow: wf.v2,
         roleMarkdownById: wf.roleMarkdownById ?? {},
         dealInput: args.dealInput ?? {},
         dataDir: root,
         workspace,
         blueprints: loaded.blueprints,
-        parentAgent: exec.agent,
-        subagents: subagentsRaw as SubagentsServiceLike,
-        policyStore,
+        runnerPort: createDshSubagentRunnerPort(subagentsRaw as SubagentsServiceLike, {
+          parentAgent: exec.agent,
+          policyStore,
+          dataDir: root,
+        }),
         signal: exec.signal ?? new AbortController().signal,
         asOf,
         humanApproved: args.humanApproved === true,

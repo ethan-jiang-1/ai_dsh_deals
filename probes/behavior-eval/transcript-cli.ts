@@ -7,9 +7,10 @@
  *   node probes/behavior-eval/transcript-cli.ts --inspect-log <path> --scenario <S1..U2> --data-dir <dir> [--allowed-base-dir <dir>] [--as-of YYYY-MM-DD] [--quarter YYYYQ#] [--expected-workspace-dir <dir>] [--expected-agent-preset <id>]
  *   node probes/behavior-eval/transcript-cli.ts --materialize <S1..U2> --out-dir <dir>
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseSessionLogFile, parseSessionLogText } from './transcript-parser.ts'
 import {
   buildSyntheticFixtures,
@@ -173,10 +174,15 @@ async function main(): Promise<number> {
   return grade.ok ? 0 : 1
 }
 
-main().then(
-  (code) => { process.exitCode = code },
-  (error: unknown) => {
-    console.error(`behavior-eval-transcript-probe: ${error instanceof Error ? error.message : String(error)}`)
-    process.exitCode = 1
-  },
-)
+const invokedAsScript = process.argv[1] !== undefined
+  && existsSync(process.argv[1])
+  && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+if (invokedAsScript) {
+  main().then(
+    (code) => { process.exitCode = code },
+    (error: unknown) => {
+      console.error(`behavior-eval-transcript-probe: ${error instanceof Error ? error.message : String(error)}`)
+      process.exitCode = 1
+    },
+  )
+}

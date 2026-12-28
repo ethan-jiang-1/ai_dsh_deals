@@ -11,7 +11,7 @@
  *
  *   pnpm probe:schedule
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -41,23 +41,23 @@ const expected = [
   { key: 'quote', title: '报价与条款回看', weekday: 'Fri', hour: '16', minute: '30', tool: 'deals_quote', day: 'FR' },
 ]
 
-let server: any
+let server: ChildProcess | undefined
 let stdoutText = ''
 let stderrText = ''
 
-function redact(text: any) {
+function redact(text: unknown): string {
   return String(text).replace(/token=[^\s&]+/g, 'token=<redacted>')
 }
 
-function tail(text: any, lines = 30) {
+function tail(text: unknown, lines = 30): string {
   return redact(String(text)).split('\n').slice(-lines).join('\n')
 }
 
-function latestJsonLine(text: any, prefix: any) {
+function latestJsonLine<T = unknown>(text: string, prefix: string): T | undefined {
   const lines = String(text).split('\n').filter((line) => line.startsWith(`${prefix} `))
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     try {
-      return JSON.parse(lines[index].slice(prefix.length + 1))
+      return JSON.parse(lines[index].slice(prefix.length + 1)) as T
     } catch {
       // An incomplete final line while the probe is writing is ignored.
     }
@@ -65,7 +65,7 @@ function latestJsonLine(text: any, prefix: any) {
   return undefined
 }
 
-function run(label: any, command: any, args: any) {
+function run(label: string, command: string, args: string[]) {
   const result = spawnSync(command, args, { cwd: repoRoot, env, encoding: 'utf8' })
   if (result.error) throw new Error(`${label}：无法启动命令 (${result.error.message})`)
   if (result.status !== 0) {
@@ -83,7 +83,7 @@ async function stopServer() {
   await stopProcessTree(server)
 }
 
-function localParts(iso: any) {
+function localParts(iso: string) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Shanghai',
     weekday: 'short',
@@ -108,10 +108,10 @@ async function main() {
     detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
-  server.stdout.setEncoding('utf8')
-  server.stderr.setEncoding('utf8')
-  server.stdout.on('data', (chunk: any) => { stdoutText += chunk })
-  server.stderr.on('data', (chunk: any) => { stderrText += chunk })
+  server.stdout?.setEncoding('utf8')
+  server.stderr?.setEncoding('utf8')
+  server.stdout?.on('data', (chunk: string) => { stdoutText += chunk })
+  server.stderr?.on('data', (chunk: string) => { stderrText += chunk })
 
   let probe: {
     readonly sessionId?: string
@@ -130,8 +130,8 @@ async function main() {
   let error: unknown
   await waitFor(
     () => {
-      probe = latestJsonLine(stdoutText, 'SCHEDULE_PROBE')
-      done = latestJsonLine(stdoutText, 'SCHEDULE_PROBE_DONE')
+      probe = latestJsonLine<typeof probe>(stdoutText, 'SCHEDULE_PROBE')
+      done = latestJsonLine<typeof done>(stdoutText, 'SCHEDULE_PROBE_DONE')
       error = latestJsonLine(stdoutText, 'SCHEDULE_PROBE_ERROR')
       if (error !== undefined) return true
       if (probe !== undefined && done !== undefined) return true
@@ -154,7 +154,7 @@ async function main() {
   if (probe.tasks.length !== 3) throw new Error(`期望 3 条任务，实际 ${probe.tasks.length}`)
   if (done.remainingActive !== 0) throw new Error(`删除后仍有 ${done.remainingActive} 条活动任务`)
   for (const spec of expected) {
-    const task = probe.tasks.find((item: any) => item.key === spec.key)
+    const task = probe.tasks.find((item) => item.key === spec.key)
     if (task === undefined) throw new Error(`缺少任务 ${spec.key}`)
     if (task.title !== spec.title) throw new Error(`任务 ${spec.key} 标题不符：${task.title}`)
     if (task.kind !== 'rrule') throw new Error(`任务 ${spec.key} 不是 rrule：${task.kind}`)

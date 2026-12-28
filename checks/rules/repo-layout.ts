@@ -14,42 +14,8 @@ function isDir(file: string): boolean {
   }
 }
 
-// Legacy tests were written before the repo adopted typed test filenames. Keep
-// them addressable for historical cards and evidence; every new test file must
-// carry a type segment so `tests/**/*.<type>.test.ts` can select a test asset
-// class (mirroring DSH's .client.spec.ts / .host.spec.ts / .e2e.ts split while
-// keeping this Node repo's node:test `.test.ts` entrypoint).
-const LEGACY_UNTYPED_LOCK = {
-  reason: 'pre-v4 untyped test file kept for historical card references',
-  expires: '2027-02-28',
-  owner: '@deals-owner',
-} as const
-
-const LEGACY_UNTYPED_TEST_FILES: Readonly<Record<string, { readonly reason: string; readonly expires: string; readonly owner: string }>> = {
-  'tests/checks/agent-notes.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/checks/backlog.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/checks/development-charter.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/checks/hygiene.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/checks/module-specifiers.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/checks/weekly-rhythm.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/client/client-module.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/client/view-render.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/csv.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/hardening.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/health.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/home.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/l1.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/money.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/overview.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/quote.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/rules.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/snapshot.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/engine/xlsx.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/host/host-route.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/tools/harness.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/tools/metrics.test.ts': LEGACY_UNTYPED_LOCK,
-  'tests/tools/tooling.test.ts': LEGACY_UNTYPED_LOCK,
-}
+// All legacy untyped test files were migrated to <subject>.<type>.test.ts in Wave 2 (2026-12-28).
+const LEGACY_UNTYPED_TEST_FILES: Readonly<Record<string, { readonly reason: string; readonly expires: string; readonly owner: string }>> = {}
 
 function todayLocalIso(): string {
   const override = process.env.CODE_INVARIANTS_TODAY
@@ -90,7 +56,7 @@ function checkTestNaming(root: string, fail: (msg: string) => void): void {
     } else if (meta.expires < today) {
       fail(`LEGACY_UNTYPED_TEST_FILES['${exemptRel}'] 三锁豁免已过期（${meta.expires} < ${today}）`)
     }
-    if (existsSync(join(root, 'tests/checks/agent-notes.test.ts')) && !testFileSet.has(exemptRel)) {
+    if (!testFileSet.has(exemptRel)) {
       fail(`LEGACY_UNTYPED_TEST_FILES['${exemptRel}'] 文件已不存在，请删除过期豁免`)
     }
   }

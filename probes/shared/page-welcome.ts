@@ -53,7 +53,7 @@ export const WELCOME_NOTICE_PROBE_EXPRESSION = `(() => {
  * close. Throws when a fresh profile never settles within the deadline.
  */
 export async function dismissWelcomeNotice(
-  evaluate: (expression: string) => Promise<any>,
+  evaluate: (expression: string) => Promise<unknown>,
   options: DismissWelcomeOptions = {},
 ): Promise<void> {
   const acknowledged = options.acknowledged
@@ -65,7 +65,10 @@ export async function dismissWelcomeNotice(
 
   await waitFor(
     async () => {
-      const state = await evaluate(WELCOME_NOTICE_PROBE_EXPRESSION)
+      const raw = await evaluate(WELCOME_NOTICE_PROBE_EXPRESSION)
+      const state = (typeof raw === 'object' && raw !== null)
+        ? (raw as { present?: unknown; clicked?: unknown })
+        : undefined
       if (state?.present) sawNotice = true
       lastClicked = Boolean(state?.clicked)
       if (!state?.present) {

@@ -16,7 +16,7 @@ owner 2026-12-17 决定：V0.1 不自动记录点击/采纳，不新增本地账
 - 只读统计工具 [`tools/governance/metrics.ts`](../../../tools/governance/metrics.ts) 只在用户显式 `--input` 时读取人工 JSON，校验字段并汇总反馈计数、采纳率（仅采纳/(采纳+未采纳)）、置信度计数、实际结果已填/待补、证据引用和无效记录；没有默认数据目录、没有网络、没有写入。
 - 指标按版本拆：V0.1 只看人工采纳/反馈和记录完整性；标前判断命中率、方案人天、报价偏差后置到 M3/M4 或真实结算；证据点击率/自动采纳信号需要用户同意和单独卡。
 - 任何长期保存验收记录到本地的做法都需要用户明确同意，并先确定范围、访问者、保留期和撤回方式；V0.1 不做。
-- 没有新增 UI；没有改动业务数据合同、工具 schema、preset 或只读边界。测试先红（`tools/governance/metrics.ts` 不存在，`tests/tools/metrics.test.ts` ERR_MODULE_NOT_FOUND），后绿 3/3。
+- 没有新增 UI；没有改动业务数据合同、工具 schema、preset 或只读边界。测试先红（`tools/governance/metrics.ts` 不存在，`tests/tools/metrics.tooling.test.ts` ERR_MODULE_NOT_FOUND），后绿 3/3。
 
 ## Alternatives considered
 

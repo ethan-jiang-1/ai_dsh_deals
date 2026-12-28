@@ -17,13 +17,13 @@ whenToUse: User asks to 抓 bug、探索性测试、只报 bug 先不修、做 b
 ## 2. 抓：用 DSH 原生能力
 
 - **并行探索**：用 `subagent`（或用户明确要求大扇出时的 `workflow`）按表面分派。每个子任务只读、不改仓库；临时数据用独立 `/tmp/...` 前缀；回来时交“精确命令或脚本 + 实际输出 + 预期合同 + 来源分类”。不要只交口头猜测。
-- **运行时事实**：DSH 结构/工具/插件事实先加载 `dsh-doc`；用 `cordis_inspect` 只读查工具、服务、事件、Config、Slot 与主题，不拿记忆当 API。安装/挂载事实用 `plugin_manager` 的只读查询或隔离探针；不要为查事实改 profile。
+- **运行时事实**：DSH 结构/工具/插件事实先加载 `dsh-doc`；用 `cordis_inspect` 只读查工具、服务、事件、Config、Slot 与主题，不拿记忆当 API。安装/挂载事实统一用 `pnpm harness:doctor` 与 `pnpm probe:harness` 等隔离探针；不要为查事实改 profile。
 - **真实页面**：默认用隔离 harness。`pnpm probe:page` 是 demo 正常路径回归；换数据目录或缺失/空/失败状态用 `pnpm probe:page:inspect`（打印页面文本、可截图、模拟离线刷新）；做 V8 多场景故事探索、留痕、截图、回放、真实 EN 巡检或挂载 DSH 原生 Inspector 用 `pnpm e2e:run --scenario <id|all> [--locale zh|en] [--inspector]` 与 `pnpm e2e:run --replay <run-dir>`（16 条 Story Charter 校验：`pnpm e2e:charters`，产物只落 `runtime/e2e-runs/`）。
   - **EN 实测**：不要靠改 `localStorage` 切语言；`probes/e2e/session.ts` 通过原生 `--patch` 写入 `locale.preference: en` 并给 Chrome 传 `--lang=en-US`。
   - **Inspector 采样**：`--inspector` 同时挂载 `dsh-experimental-inspector` 与 `dsh-client-ui-slot-inspector`，经 WS 调 `DSHInspector.getCordisTree`（真实节点仅有 `kind/uid/children`，无插件名）与 `Log.enable` 收集 Host 主线程 >200ms stall（`inspector.json`）。
   - **无 LLM 会话融合**：`probes/e2e/seeder.ts` 在 `os.tmpdir()` 装临时插件暴露 `/e2e-seed` 注入 `deals_quote` / `deals_audit_workflow` 轮次，用于打穿 `SessionDeskView` / `SmartRouterModal` 叠层。
-  - **跨模块接缝清单**：每次大改后优先扫 ① `DATA_EMPTY` / 异常分支与 `workspaceBinding` 对称性、② `数据源映射.json` / `.xlsx` / 合同级 L1 文档在各消费者的一致性、③ `规则.json` × Layer-1 叠加 × `blueprintOverlay` 三层优先级、④ 跨 `asOf` 的 `ledgerSignature` 覆盖面、⑤ 多期回款/同名实体 `.find()` 与 React `key`、⑥ 所有 `aria-modal` 叠层的 LIFO `Escape`/焦点陷阱。
-  需要人工视觉、键盘或桌面应用判断时，才考虑加载 `computer-use` 后使用 `cua_run_code`，并遵守其权限与前台说明。
+  - **跨模块接缝清单**：见 [CODING_STANDARDS.md](../../../CODING_STANDARDS.md) §二第 7 条。
+  需要真实页面视觉、物理滚动/点击或对比度校验时，用隔离无头 Chrome 探针 `pnpm probe:invariants` / `pnpm e2e:run`；主观审美仍标 `human-pending`。
 - **可复现反馈环优先**：借 DSH `diagnosing-bugs` 的 Phase 1：每个候选 bug 要有一条**能红、确定、快、agent 可独立运行**的复现；确定性缺陷优先在所属测试文件加 `knownBug('BUG-NNN', { expectError }, fn)`（`tests/helpers/xfail.ts`，修好自动 `XPASS` 催转正）；跨边界缺陷用参数化 `probes/` 命令写在卡内 `## 复现`；禁止创建 `tests/repro/` 或 `_repro/` 临时目录。
 - **流程证据**：归档卡验收、文档/生成物、发布 README、计数漂移用验收/流程审计，不要把它混同为真实页面测试。性能/卡顿才用 `inspector-trace`；查资料用 `research`。
 

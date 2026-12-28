@@ -52,12 +52,12 @@ When the card reaches `修复就绪` with a filled `## 修复判据`, a P1/P2 re
 
 ## 5. Red, green, guard (L1 → L5 hierarchy & 2-strike circuit breaker)
 
-1. Make the criterion fail at the same boundary for the right reason (exit ≠ 0).
+1. Make the criterion fail at the same boundary (pre-agreed public seam with 1-line trade-off) for the right reason (exit ≠ 0).
 2. Fix the owning mechanism at the **highest viable leverage layer**: **L1** architecture/type/boundary redesign → **L2** compiler/AST/CI/runtime gate → **L3** behavior/E2E guard → **L4** blinded LLM eval probe → **L5** prompt/doc rule.
-3. **2-strike premise-attack circuit breaker:** if the same `mistakeClass` has already appeared ≥ 2 times (check `pnpm bug:stats --all` or `bug:new --mistake-class` warning), **do NOT write patch #3**. Write down the shared hidden premise in one sentence, run a falsifying observation, and redesign at L1/L2 (if it touches authorization-matrix surfaces, stop at `等人拍板`).
+3. **2-strike premise-attack circuit breaker:** if the same `mistakeClass` has already appeared ≥ 2 times (check `pnpm bug:stats --all` or `bug:new --mistake-class` warning), **do NOT write patch #3**. Write down the shared hidden premise in one sentence, run a falsifying observation, and redesign at **L1 or L2** (architecture/type boundary OR deterministic AST/CI gate; if it touches authorization-matrix surfaces, stop at `等人拍板`).
 4. Add a permanent guard at the same boundary. Follow the **Two-Edit Ruler**: assert observable contract/behavior rather than private implementation trivia (source regexes, line numbers) so behavior-preserving refactors never break the guard. Use `{ "notMechanizable": "...", "trigger": "..." }` only when a durable mechanism truly cannot exist.
 5. Put the pieces into the card's `json fix-evidence` block: `changes`, `red` (`exit ≠ 0`), `green` (`exit === 0`), `guard`, plus (for cards with `opened >= 2026-12-23`) `mistakeClass` (kebab-case), `leverageLayer` (`L1`–`L5`), and `whyHigherLayerFailed` (required when `leverageLayer` is `L3`–`L5`; name the specific constraint and which decision it changed — no generic slogans).
-6. **Ban mega-commits & require `interrogate` review:** fix batches should be split into small atomic commits per `mistakeClass` (never 50+ bug mega-commits). Every P0/P1 fix and multi-card batch must pass a non-implementer read-only `interrogate` run (exact failing command + real output; `no verified findings` is valid) before closeout.
+6. **Ban mega-commits & require Two-Axis Review:** fix batches should be split into small atomic commits per `mistakeClass` (never 50+ bug mega-commits). Every P0/P1 fix and multi-card batch must pass Fresh-Context `Spec ∥ Standards` Two-Axis Review (reading `CODING_STANDARDS.md`) plus non-implementer `interrogate` evidence (exact failing command + real output; `no verified findings` is valid) before closeout.
 
 ## 6. Close
 
@@ -71,4 +71,10 @@ The `修复就绪` guard requires non-empty `## 复现`, `## 根因`, `## 修法
 
 **Done:** the bug(s) are reproduced at the real boundary, fixed, guarded, and archived with usable evidence.
 
-When a batch of fixes exposes many escaped defects or a repeated failure class, run a short [batch Retro](retro.md) and leave the result under `_backlog/research/<slug>/` rather than writing a separate retrospective for every card.
+## 7. Batch Retro (absorbed from `retro`)
+
+When a batch exposes ≥3 defects, any P0/P1 escapes a green gate, or the same `mistakeClass` recurs, write one short batch Retro under `_backlog/research/<slug>/` (not one postmortem per bug):
+1. **Gather counts** from card `## 根因`, `## 牵出的失败类`, `fix-evidence`, source, and severity — plus what gates actually ran and were green.
+2. **Cluster by escape mechanism** (which contract/gate/test should have caught it and why it stayed silent), not by directory or severity.
+3. **Acknowledge working defenses** and assign every actionable prevention item an owner (`issue`, `bug`, `Agent Note`, or explicit "do not do + reason/trigger" — never leave "be careful next time").
+4. **Revisit prior Retro items** (landed / pending / falsified + evidence) and archive the research topic once all consumers close.

@@ -32,7 +32,9 @@ import {
   openE2eSession,
   startScenarioServer,
   type E2eSession,
+  type ReusableProfile,
 } from '../e2e/session.ts'
+import { cloneReusableProfile } from '../shared/cdp-driver.ts'
 import { FAVICON_URL } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
 import { redactToken } from '../shared/page-diagnostics.ts'
 import { waitFor, waitForFrames } from '../shared/wait-for.ts'
@@ -252,8 +254,8 @@ async function waitForMainDealsLoaded(session: E2eSession): Promise<void> {
   await waitForFrames(session.evaluate, 3)
 }
 
-async function runStandaloneMatrix(runBase: string): Promise<void> {
-  const profile = createSeededProfile('deals-inv-seeded-', 'deals-inv-seeded')
+async function runStandaloneMatrix(runBase: string, templateProfile: ReusableProfile): Promise<void> {
+  const profile = cloneReusableProfile(templateProfile, 'deals-inv-standalone-')
   const dataRoot = mkdtempSync(join(tmpdir(), 'deals-inv-data-'))
   const fixture = materializeFixture('v8-demo', dataRoot)
   let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
@@ -570,8 +572,8 @@ async function runStandaloneMatrix(runBase: string): Promise<void> {
   }
 }
 
-async function runColdstartCheck(runBase: string): Promise<void> {
-  const profile = createSeededProfile('deals-inv-empty-', 'deals-inv-empty')
+async function runColdstartCheck(runBase: string, templateProfile: ReusableProfile): Promise<void> {
+  const profile = cloneReusableProfile(templateProfile, 'deals-inv-empty-')
   const dataRoot = mkdtempSync(join(tmpdir(), 'deals-inv-empty-data-'))
   const fixture = materializeFixture('v8-empty', dataRoot)
   let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
@@ -587,10 +589,26 @@ async function runColdstartCheck(runBase: string): Promise<void> {
     })
     await session.navigate(session.url)
     await waitForMainDealsLoaded(session)
+    const homeText = await session.evaluate<string>('document.body?.innerText ?? ""')
+    const leaked = ['演示数据', '2026Q4', '2026-12-18', 'BJ-2026-1201', 'OPP-1102'].filter((s) => homeText.includes(s))
+    if (leaked.length > 0) throw new Error(`Inv7(coldstart): empty-dir home leaked demo strings: ${leaked.join(', ')}`)
     await auditSurfaceInvariants(session, 'coldstart@1346x779', {
       contrastSelectors: ['[data-testid="v8-day0-coldstart"] h1, [data-testid="v8-day0-coldstart"] h2, [data-testid="v8-day0-coldstart"] button'],
       requireLightAndDark: true,
     })
+    // Empty-dir New Session launcher zero demo leakage (absorbed from v2-page-e2e).
+    const clickedNew = await session.evaluate<boolean>(`(() => {
+      const btn = document.querySelector('[data-deals-new-session-guard="standalone"] button');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!clickedNew) throw new Error('Inv7(coldstart): empty-dir New Session guard button missing')
+    await session.waitForSelector('[data-testid="deals-launcher-coldstart"]', 6000)
+    const coldLauncher = await session.evaluate<string>(`document.querySelector('[data-testid="deals-launcher-coldstart"]')?.innerText ?? ''`)
+    const coldLeaked = ['江北机场', '岚山港', '宁海化工', 'BJ-2026-1201', 'OPP-1102'].filter((s) => coldLauncher.includes(s))
+    if (coldLeaked.length > 0) throw new Error(`Inv7(coldstart): empty-dir launcher leaked demo names: ${coldLeaked.join(', ')}`)
+    console.log('  ok - coldstart-launcher-zero-demo-leak')
     session.runtimeGuard.assertClean('interaction-invariants-coldstart')
   } catch (error) {
     if (session) {
@@ -651,8 +669,43 @@ async function runSharedIsolationCheck(runBase: string): Promise<void> {
     if (hijack.hasGuard || hijack.hasBoardHome || hijack.hasBrandOverride) {
       throw new Error(`Inv7(shared): leaked standalone UI ${JSON.stringify(hijack)}`)
     }
+    // New Session -> Standard preset isolation (absorbed from v2-page-e2e).
+    const clickedSharedNew = await session.evaluate<boolean>(`(() => {
+      const btn = document.querySelector('button[aria-label="新建会话"], button[aria-label="New session"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    if (!clickedSharedNew) throw new Error('Inv7(shared): New Session button not found')
+    await waitFor(
+      async () => {
+        const text = await session!.evaluate<string>('document.body?.innerText ?? ""')
+        return text.includes('标准模式') || text.includes('Standard')
+      },
+      { timeoutMs: 6000, intervalMs: 150, label: 'shared standard preset loaded' },
+    )
+    const afterNew = await session.evaluate<{
+      readonly hasLauncher: boolean
+      readonly hasComposerDock: boolean
+      readonly hasLedgerDock: boolean
+      readonly hasRoPerm: boolean
+      readonly hasCommonIntake: boolean
+      readonly hasConfigBay: boolean
+      readonly hasConfigGear: boolean
+    }>(`({
+      hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
+      hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
+      hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
+      hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
+      hasCommonIntake: Boolean(document.querySelector('[data-testid="deals-common-intake"]')),
+      hasConfigBay: Boolean(document.querySelector('[data-testid="deals-config-bay"]')),
+      hasConfigGear: Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]')),
+    })`)
+    if (afterNew.hasLauncher || afterNew.hasComposerDock || afterNew.hasLedgerDock || afterNew.hasRoPerm || afterNew.hasCommonIntake || afterNew.hasConfigBay || afterNew.hasConfigGear) {
+      throw new Error(`Inv7(shared): leaked deals slots into standard session: ${JSON.stringify(afterNew)}`)
+    }
     session.runtimeGuard.assertClean('interaction-invariants-shared')
-    console.log('  ok - shared-zero-hijack@1346x779')
+    console.log('  ok - shared-zero-hijack-and-standard-session@1346x779')
   } catch (error) {
     if (session) {
       const issues = session.runtimeGuard.list()
@@ -672,13 +725,15 @@ async function runSharedIsolationCheck(runBase: string): Promise<void> {
 async function main(): Promise<void> {
   const startedAt = Date.now()
   const runBase = mkdtempSync(join(tmpdir(), 'deals-inv-runs-'))
+  const templateProfile = createSeededProfile('deals-inv-tpl-', 'deals-inv-tpl')
   try {
-    await runStandaloneMatrix(runBase)
-    await runColdstartCheck(runBase)
+    await runStandaloneMatrix(runBase, templateProfile)
+    await runColdstartCheck(runBase, templateProfile)
     await runSharedIsolationCheck(runBase)
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1)
     console.log(`interaction-invariants: ok — 7 physical invariants across 9 surface classes (including 5 rightbar sub-surfaces), 4 viewports, light + body[data-ds-dark-theme] (${elapsedSec}s)`)
   } finally {
+    templateProfile.cleanup()
     try { rmSync(runBase, { recursive: true, force: true }) } catch { /* ignore */ }
   }
 }

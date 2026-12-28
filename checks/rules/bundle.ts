@@ -477,8 +477,13 @@ function checkPhase2NativeAndCompanion(
         }
         if (
           (rel.endsWith('/src/engine/action-card-contract.ts')
-            || rel.endsWith('/src/engine/workflow-gate-core.ts')
+            || rel.endsWith('/src/engine/i18n-codes.ts')
+            || rel.endsWith('/src/engine/ledger/contract.ts')
+            || rel.endsWith('/src/engine/workflow/index.ts')
+            || rel.endsWith('/src/engine/workflow/contract.ts')
+            || rel.endsWith('/src/engine/deal-clause-text.ts')
             || rel.endsWith('/src/engine/workflow-audit-core.ts')
+            || rel.endsWith('/src/client/session-store/index.ts')
             || rel.endsWith('/src/client/deal-command-ui.ts')
             || rel.endsWith('/src/client/action-card-view.ts'))
           && spec.startsWith('node:')
@@ -794,16 +799,33 @@ function checkModelVisibleToolConstants(bundleDir: string, fail: (msg: string) =
     }
   }
 
-  const wfRunnerSrc = readText(join(bundleDir, 'src/tools/workflow-runner.ts'))
-  if (wfRunnerSrc === null) {
-    fail('缺少模型可见提示文件：src/tools/workflow-runner.ts')
+  const rolePromptSrc = readText(join(bundleDir, 'src/engine/workflow/lib/role-prompt.ts'))
+  if (rolePromptSrc === null) {
+    fail('缺少模型可见提示文件：src/engine/workflow/lib/role-prompt.ts')
   } else {
-    const promptRes = extractNamedFunctionStrings(wfRunnerSrc, 'src/tools/workflow-runner.ts', (name) => name === 'buildRoleTaskPrompt')
+    const promptRes = extractNamedFunctionStrings(rolePromptSrc, 'src/engine/workflow/lib/role-prompt.ts', (name) => name === 'buildRoleTaskPrompt')
     if (promptRes.fnCount < 1) {
-      fail('src/tools/workflow-runner.ts 未找到 buildRoleTaskPrompt 函数')
+      fail('src/engine/workflow/lib/role-prompt.ts 未找到 buildRoleTaskPrompt 函数')
     }
     for (const [name, text] of promptRes.items) {
-      checkExtractedText(text, `src/tools/workflow-runner.ts ${name}`, fail)
+      checkExtractedText(text, `src/engine/workflow/lib/role-prompt.ts ${name}`, fail)
+    }
+  }
+
+  const clauseTextSrc = readText(join(bundleDir, 'src/engine/deal-clause-text.ts'))
+  if (clauseTextSrc === null) {
+    fail('缺少模型可见条款文案文件：src/engine/deal-clause-text.ts')
+  } else {
+    const clauseRes = extractNamedFunctionStrings(
+      clauseTextSrc,
+      'src/engine/deal-clause-text.ts',
+      (name, isExported) => isExported && (name === 'formatDealClauseZh' || name === 'buildDealMustNegotiateText'),
+    )
+    if (clauseRes.fnCount < 2) {
+      fail(`src/engine/deal-clause-text.ts 仅解析到 ${clauseRes.fnCount} 个导出文案函数（预期 >= 2）`)
+    }
+    for (const [name, text] of clauseRes.items) {
+      checkExtractedText(text, `src/engine/deal-clause-text.ts ${name}`, fail)
     }
   }
 

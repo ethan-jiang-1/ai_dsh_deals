@@ -25,7 +25,7 @@ const TRACKED_FORBIDDEN: ReadonlyArray<{ pattern: RegExp; reason: string; allow?
  * source tarballs.
  */
 export function verifyTrackedHygiene({ root = process.cwd() } = {}) {
-  const problems: any[] = []
+  const problems: string[] = []
   if (!existsSync(join(root, '.git'))) return { skipped: true, problems, tracked: 0 }
   const result = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
   if (result.error || result.status !== 0) {

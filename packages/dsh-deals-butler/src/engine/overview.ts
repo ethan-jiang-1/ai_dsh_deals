@@ -1,18 +1,30 @@
-import { loadContext } from './data.ts'
 import { daysBetween, parseIsoDate, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.ts'
-import { tableEvidence, snapshotEvidence } from './evidence.ts'
-import { formatCents, mulDivRound, parseMoneyToCents } from './money.ts'
 import {
-  dedupeById,
-  parseOpportunityRecord,
+  confidenceToCode,
+  structuredMessage,
+  type AssumptionMessageCode,
+  type ChangeFieldCode,
+  type ConfidenceCode,
+  type StructuredMessage,
+} from './i18n-codes.ts'
+import {
+  loadContext,
+  snapshotEvidence,
   summarizeContractRecords,
+  summarizeOpportunityRecords,
   summarizeReceivableRecords,
-} from './records.ts'
+  tableEvidence,
+  type EvidenceLike,
+  type LoadedContext,
+  type LoadedTable,
+  type ParsedOpportunityRecord,
+  type TableRowRecord,
+  type TableSourceEntry,
+} from './ledger/index.ts'
+import { formatCents, mulDivRound, parseMoneyToCents } from './money.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
 import { compareNullableNumericDesc } from './schema-boundary.ts'
 
-import type { LoadedContext, LoadedTable, TableRowRecord, TableSourceEntry } from './data.ts'
-import type { EvidenceLike } from './evidence.ts'
 import type { SnapshotRecord } from './snapshot.ts'
 
 interface QuarterWindow {
@@ -206,7 +218,7 @@ function parseArReconciliation(table: LoadedTable | undefined, quarterLabel: str
 }
 
 function weeklyChanges(
-  parsedOpportunities: readonly ReturnType<typeof parseOpportunityRecord>[],
+  parsedOpportunities: readonly ParsedOpportunityRecord[],
   opportunitiesTable: LoadedTable,
   snapshot: SnapshotRecord | null,
   _asOf: string,
@@ -229,7 +241,19 @@ function weeklyChanges(
       comparedCount: 0,
     }
   }
-  const changes = []
+  const changes: Array<{
+    readonly opportunityId: string
+    readonly name: string
+    readonly field: string
+    readonly fieldCode: ChangeFieldCode
+    readonly fromCents?: number
+    readonly toCents?: number
+    readonly deltaCents?: number | null
+    readonly fromStage?: string
+    readonly toStage?: string
+    readonly reason: string | null
+    readonly evidence: readonly EvidenceLike[]
+  }> = []
   let comparedCount = 0
   for (const opportunity of parsedOpportunities) {
     const previous = snapshot.entries[opportunity.id]
@@ -246,6 +270,7 @@ function weeklyChanges(
         opportunityId: opportunity.id,
         name: opportunity.name,
         field: '金额',
+        fieldCode: 'amount',
         fromCents: previous.amountCents,
         toCents: opportunity.amountCents,
         deltaCents: delta,
@@ -261,6 +286,7 @@ function weeklyChanges(
         opportunityId: opportunity.id,
         name: opportunity.name,
         field: '阶段',
+        fieldCode: 'stage',
         fromStage: previous.stage,
         toStage: opportunity.stage,
         reason: opportunity.amountChangeReason || opportunity.notes || null,
@@ -272,10 +298,10 @@ function weeklyChanges(
     }
   }
   changes.sort((a, b) => {
-    const aWeight = a.field === '金额' && typeof a.deltaCents === 'number' && Number.isFinite(a.deltaCents)
+    const aWeight = a.fieldCode === 'amount' && typeof a.deltaCents === 'number' && Number.isFinite(a.deltaCents)
       ? Math.abs(a.deltaCents)
       : null
-    const bWeight = b.field === '金额' && typeof b.deltaCents === 'number' && Number.isFinite(b.deltaCents)
+    const bWeight = b.fieldCode === 'amount' && typeof b.deltaCents === 'number' && Number.isFinite(b.deltaCents)
       ? Math.abs(b.deltaCents)
       : null
     return compareNullableNumericDesc(aWeight, bWeight) || a.opportunityId.localeCompare(b.opportunityId) || a.field.localeCompare(b.field)
@@ -352,17 +378,15 @@ export function computeOverview(
     }
   }
 
-  let parsedOpportunities: ReturnType<typeof parseOpportunityRecord>[] = []
+  let parsedOpportunities: readonly ParsedOpportunityRecord[] = []
   let opportunityProblems: string[] = []
   if (opportunities.status === 'read') {
-    const parsedAll = opportunities.rows.map((record: TableRowRecord) => parseOpportunityRecord(record, rules))
-    const deduped = dedupeById(parsedAll)
-    parsedOpportunities = deduped.unique
-    if (deduped.duplicates.length > 0) {
-      unknowns.push(unknown('商机表', `商机表有重复商机ID：${deduped.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicate.record.rowNumber} 行与第 ${item.first.record.rowNumber} 行重复，保留第 ${item.first.record.rowNumber} 行）`).join('；')}`, '核对重复商机ID'))
+    const oppSummary = summarizeOpportunityRecords(opportunities.rows, rules)
+    parsedOpportunities = oppSummary.unique
+    if (oppSummary.duplicates.length > 0) {
+      unknowns.push(unknown('商机表', `商机表有重复商机ID：${oppSummary.duplicates.slice(0, 3).map((item) => `${item.id}（第 ${item.duplicate.record.rowNumber} 行与第 ${item.first.record.rowNumber} 行重复，保留第 ${item.first.record.rowNumber} 行）`).join('；')}`, '核对重复商机ID'))
     }
-    opportunityProblems = parsedOpportunities
-      .filter((item) => item.errors.length > 0)
+    opportunityProblems = oppSummary.allProblemRows
       .map((item) => `第 ${item.record.rowNumber} 行：${item.errors.join('、')}`)
     if (opportunityProblems.length > 0) {
       unknowns.push(unknown('在途商机', `商机表有 ${opportunityProblems.length} 行无法完整解析：${opportunityProblems.slice(0, 3).join('；')}`, '核对商机表相关行'))
@@ -375,7 +399,7 @@ export function computeOverview(
   let highConfidenceBig = 0n
   let highConfidencePartial = opportunityProblems.length > 0
   const highConfidenceEvidence: EvidenceLike[] = []
-  const coverageCandidates: Array<ReturnType<typeof parseOpportunityRecord> & { readonly amountCents: number; readonly probabilityBps: number }> = []
+  const coverageCandidates: Array<ParsedOpportunityRecord & { readonly amountCents: number; readonly probabilityBps: number }> = []
   for (const parsed of parsedOpportunities) {
     if (parsed.errors.length > 0 || parsed.probabilityBps === null || parsed.amountCents === null || parsed.amountCents === undefined || parsed.expectedCloseMs === null) continue
     if (parsed.probabilityBps <= 0 || parsed.probabilityBps >= 10000) continue
@@ -384,7 +408,7 @@ export function computeOverview(
       highConfidenceBig += BigInt(parsed.amountCents)
       highConfidenceEvidence.push(tableEvidence(opportunities, parsed.record, { columns: ['商机ID', '商机名称', '金额', '阶段'] }))
     } else {
-      coverageCandidates.push(parsed as ReturnType<typeof parseOpportunityRecord> & { readonly amountCents: number; readonly probabilityBps: number })
+      coverageCandidates.push(parsed as ParsedOpportunityRecord & { readonly amountCents: number; readonly probabilityBps: number })
     }
   }
   coverageCandidates.sort((a, b) => b.amountCents - a.amountCents || a.id.localeCompare(b.id))
@@ -490,7 +514,19 @@ export function computeOverview(
     highConfidence: highConfidenceCents === null ? '缺失' : highConfidencePartial ? '推断' : '推断',
     gap: gapCents === null ? '缺失' : '推断',
   }
+  const figureConfidenceCode: {
+    readonly target: ConfidenceCode
+    readonly signed: ConfidenceCode
+    readonly highConfidence: ConfidenceCode
+    readonly gap: ConfidenceCode
+  } = {
+    target: confidenceToCode(figureConfidence.target),
+    signed: confidenceToCode(figureConfidence.signed),
+    highConfidence: confidenceToCode(figureConfidence.highConfidence),
+    gap: confidenceToCode(figureConfidence.gap),
+  }
   const confidence = gapCents === null ? '缺失' : '推断'
+  const confidenceCode: ConfidenceCode = confidenceToCode(confidence)
 
   let headline
   if (gapCents === null) {
@@ -518,6 +554,14 @@ export function computeOverview(
     `缺口 = 本季目标 - 已签 - 高置信在途。`,
     `阶段概率（bps）：${Object.entries(rules.stageProbabilitiesBps).map(([stage, bps]) => `${stage}=${bps}`).join('，')}`,
   ]
+  const assumptionMessages: readonly StructuredMessage<AssumptionMessageCode>[] = [
+    structuredMessage('assumption.overview.quarter', { quarter: quarterInfo.label }),
+    structuredMessage('assumption.overview.highConfidence', { thresholdBps: threshold }),
+    structuredMessage('assumption.overview.gapFormula'),
+    structuredMessage('assumption.overview.stageProbabilities', {
+      entries: Object.entries(rules.stageProbabilitiesBps).map(([stage, bps]) => ({ stage, bps })),
+    }),
+  ]
 
   return {
     question: '钱够不够',
@@ -525,12 +569,14 @@ export function computeOverview(
     quarter: quarterInfo.label,
     headline,
     confidence,
+    confidenceCode,
     figures: {
       targetCents,
       signedCents,
       highConfidenceCents,
       gapCents,
       confidence: figureConfidence,
+      confidenceCode: figureConfidenceCode,
     },
     figureEvidence: {
       target: targetEvidence,
@@ -548,6 +594,7 @@ export function computeOverview(
     thresholdPreviewPool,
     unknowns,
     assumptions,
+    assumptionMessages,
     sources: context.sources,
   }
 }

@@ -27,6 +27,7 @@ import {
   ARCHETYPE_THRESHOLD_LIMITS,
   buildArchetypeOverrideFiles,
   evaluateDealWithBlueprint,
+  resolveEffectivePolicy,
   runMoqStressSweep,
   type ArchetypeProjection,
   type ArchetypeProjectionItem,
@@ -34,11 +35,12 @@ import {
   type ThresholdRange,
   type WorkflowProjectionItem,
   type WorkflowStageId,
-} from '../engine/declarative-eval.ts'
+} from '../engine/policy/index.ts'
 import {
   buildWorkflowOverrideJson,
   type WorkflowOverrideEntry,
-} from '../engine/workflow-contract.ts'
+} from '../engine/workflow/contract.ts'
+import { verdictToCode } from '../engine/i18n-codes.ts'
 import { formatEvidenceScopeLabel } from './helpers.ts'
 import { copyTextWithFeedback } from './interaction-primitives.ts'
 
@@ -136,11 +138,11 @@ function formatPrimaryMetricBig(val: bigint | null, unit: 'bps' | 'tenths-month'
 }
 
 function verdictLabelOf(raw: string, t: TranslateFn): string {
-  if (raw === '能接') return t('verdict.accept')
-  if (raw === '有条件接') return t('verdict.conditional')
-  if (raw === '不能接') return t('verdict.reject')
-  if (raw === '待核实') return t('health.unverified')
-  return raw
+  const code = verdictToCode(raw)
+  if (code === 'accept') return t('verdict.accept')
+  if (code === 'conditional') return t('verdict.conditional')
+  if (code === 'reject') return t('verdict.reject')
+  return t('health.unverified')
 }
 
 function downloadTextFile(fileName: string, content: string): void {
@@ -520,9 +522,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       if (!selected || selected.id !== 'milestone-mfg' || !trialDeal?.milestoneMfg || customKernelActive) return null
       try {
         const bpRec = toEvalBlueprintRecord(selected, effectiveThresholds, effectiveDisabledClauses)
-        // BUG-365: the example deal carries sample floor/target; the studio sweep must follow the blueprint/thresholds.
-        const { floorMarginBps: _sampleFloor, targetMarginBps: _sampleTarget, ...sweepInput } = trialDeal.milestoneMfg
-        return runMoqStressSweep(sweepInput as typeof trialDeal.milestoneMfg, bpRec)
+        return runMoqStressSweep(trialDeal.milestoneMfg, resolveEffectivePolicy(bpRec, { explicitKeys: new Set() }))
       } catch {
         return null
       }

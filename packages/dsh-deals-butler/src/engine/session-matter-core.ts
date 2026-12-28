@@ -6,6 +6,7 @@
  * zero external npm packages, zero hardcoded demo entity IDs.
  */
 import { parseIsoDate } from './dates.ts'
+import { verdictToCode, type VerdictCode } from './i18n-codes.ts'
 import { redactErrorText } from './schema-boundary.ts'
 import {
   evaluateHistoryDeviationBps,
@@ -41,15 +42,18 @@ export interface PreflightQuotePreview {
   baseMarginBps: number | null
   baseMargin: string
   baseVerdict: '能接' | '有条件接' | '不能接'
+  baseVerdictCode: VerdictCode
   simAmountLabel: string
   simWarrantyYears: number
   simFundingDays: number
   simMarginBps: number | null
   simMargin: string
   simVerdict: '能接' | '有条件接' | '不能接'
+  simVerdictCode: VerdictCode
   stressMarginBps: number | null
   stressMargin: string
   stressVerdict: '能接' | '有条件接' | '不能接'
+  stressVerdictCode: VerdictCode
   stressLow: boolean
 }
 
@@ -714,17 +718,29 @@ export function previewPastedQuote(
     baseMarginBps: baseEval.costs.grossMarginBps === null ? null : Number(baseEval.costs.grossMarginBps),
     baseMargin: baseEval.costs.grossMarginBps === null ? '—' : formatBpsBig(baseEval.costs.grossMarginBps),
     baseVerdict: baseEval.verdict,
+    baseVerdictCode: verdictToCode(baseEval.verdict),
     simAmountLabel: formatWanFromCents(parsedCents),
     simWarrantyYears: warrantyYears,
     simFundingDays: fundingDays,
     simMarginBps: simEval.costs.grossMarginBps === null ? null : Number(simEval.costs.grossMarginBps),
     simMargin: simEval.costs.grossMarginBps === null ? '—' : formatBpsBig(simEval.costs.grossMarginBps),
     simVerdict: simEval.verdict,
+    simVerdictCode: verdictToCode(simEval.verdict),
     stressMarginBps: stressEval.costs.grossMarginBps === null ? null : Number(stressEval.costs.grossMarginBps),
     stressMargin: stressEval.costs.grossMarginBps === null ? '—' : formatBpsBig(stressEval.costs.grossMarginBps),
     stressVerdict: stressEval.verdict,
+    stressVerdictCode: verdictToCode(stressEval.verdict),
     stressLow,
   }
+}
+
+/**
+ * Extract a 万-denominated amount from pasted draft text. Moved here from
+ * `src/client/session-fusion.ts` so non-locale client files hold zero Chinese regexes.
+ */
+export function matchWanAmount(text: string): string | undefined {
+  const match = String(text ?? '').match(/(?:^|[^\d.,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,6})?)\s*万/)
+  return match === null ? undefined : match[1].replace(/,/g, '')
 }
 
 export function isSessionDrifted(

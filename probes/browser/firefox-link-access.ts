@@ -42,10 +42,30 @@ let server: Server | undefined
 let socket: WebSocket | undefined
 let sessionStarted = false
 let nextId = 0
-const pending = new Map<number, (message: any) => void>()
+interface BidiMessage {
+  readonly id?: number
+  readonly type?: string
+  readonly message?: string
+  readonly error?: string
+  readonly __error?: string
+  readonly result?: {
+    readonly type?: string
+    readonly data?: unknown
+    readonly contexts?: BidiContext[]
+    readonly result?: { readonly value?: unknown }
+  }
+}
+
+interface BidiContext {
+  readonly context: string
+  readonly url?: string
+  readonly children?: BidiContext[]
+}
+
+const pending = new Map<number, (message: BidiMessage) => void>()
 
 /** Send one BiDi command; reject on an error response or its own deadline. */
-function send(method: string, params: Record<string, unknown> = {}, timeoutMs = 15000): Promise<any> {
+function send(method: string, params: Record<string, unknown> = {}, timeoutMs = 15000): Promise<BidiMessage> {
   return new Promise((resolve, reject) => {
     const id = ++nextId
     pending.set(id, resolve)
@@ -58,8 +78,8 @@ function send(method: string, params: Record<string, unknown> = {}, timeoutMs = 
   })
 }
 
-function flatten(contexts: any[]): any[] {
-  const out: any[] = []
+function flatten(contexts: readonly BidiContext[]): BidiContext[] {
+  const out: BidiContext[] = []
   for (const entry of contexts) {
     out.push(entry)
     if (Array.isArray(entry.children)) out.push(...flatten(entry.children))
@@ -67,8 +87,8 @@ function flatten(contexts: any[]): any[] {
   return out
 }
 
-async function getTree(): Promise<any[]> {
-  return flatten((await send('browsingContext.getTree', {})).result.contexts)
+async function getTree(): Promise<BidiContext[]> {
+  return flatten((await send('browsingContext.getTree', {})).result?.contexts ?? [])
 }
 
 /** Run an expression in a browsing context and return its string value. */

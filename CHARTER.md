@@ -33,7 +33,7 @@ Agent 的「代码」包括工具定义与模型可见文本、preset/persona、
 1. 在 issue/bug 卡写行为、验收与失败/降级状态；需要用户选择的先留 `等人拍板`。
 2. 写红：最小失败样例或 BDD 场景；记录命令、失败信号与证据面。
 3. 最小实现：按拥有该行为的表面推进（engine → tools → host → client → preset/skill → docs/fixtures）。
-4. 加类级守卫（见 [class-level-guards](_backlog/methods/class-level-guards.md)）：一个失败类至少一个邻接变体；真实边界缺陷在真实边界留守卫。
+4. 加类级守卫（见 [class-level-guards](_backlog/methods/escape-surface.md)）：一个失败类至少一个邻接变体；真实边界缺陷在真实边界留守卫。
 5. 复跑绿：`pnpm check`；涉及安装/页面/模型再跑对应探针或真会话。
 6. 把红命令/信号、绿命令/退出码、未验证边界写进卡的 `## 落地记录` 与 `json issue-evidence`（bug 用 `fix-evidence`）。
 

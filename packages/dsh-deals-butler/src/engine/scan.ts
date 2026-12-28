@@ -1,4 +1,4 @@
-import { loadContext, loadHybridIntakeConfig } from './data.ts'
+import { loadContext, loadHybridIntakeConfig } from './ledger/index.ts'
 import { loadL1Sources } from './l1.ts'
 import { TABLE_NAMES } from './table-specs.ts'
 import { normalizeAsOf } from './dates.ts'

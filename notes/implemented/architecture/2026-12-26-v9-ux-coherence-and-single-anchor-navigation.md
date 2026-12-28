@@ -17,10 +17,10 @@ Status: implemented
 在**零改 `presets/deals.patch.yml`**、**严格守住 33 个静态官方 slot 与 `sidebar.panellist === 1`** 的边界下，分三波完成引擎收口、单层抽屉/配置收口与单锚点导航：
 
 1. **引擎与工具零影子契约修复（Wave A）**：
-   - [blueprint-loader.ts](../../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts)：仅在实测阈值 `!== defaultThresholds[k]` 时标记 `company-config` 与 `overriddenKeys`。
+   - [policy/loader.ts](../../../packages/dsh-deals-butler/src/engine/policy/loader.ts)（原 `blueprint-loader.ts`，Wave 3 收口）：仅在实测阈值 `!== defaultThresholds[k]` 时标记 `company-config` 与 `overriddenKeys`。
    - [deal-board.ts](../../../packages/dsh-deals-butler/src/engine/deal-board.ts) 与 [home.ts](../../../packages/dsh-deals-butler/src/engine/home.ts)：表格证据按 `(kind, file, sheet, locator)` 去重并优先保留 `verified` 与最宽摘录，同时将 `crossBrief.priorityAlerts` 的表行 `evidenceIds` 对齐至规范去重 ID。
-   - [workflow-gate-core.ts](../../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts) 与 [workflow-runner.ts](../../../packages/dsh-deals-butler/src/tools/workflow-runner.ts)：宿主算子仅对调用方显式覆写的阈值键启用 `respectInputThresholds`，确保 Layer 1 `定制叠加/` 在未显式传参时生效。
-   - [declarative-eval.ts](../../../packages/dsh-deals-butler/src/engine/declarative-eval.ts)、[tooling.ts](../../../packages/dsh-deals-butler/src/tools/tooling.ts) 与 [render.ts](../../../packages/dsh-deals-butler/src/tools/render.ts)：以现有 `code`/`id`/`slug`（如 `01` / `fixed-delivery` / `01-fixed-delivery`）与条款键（如 `fixed.warranty`）为唯一人机通用编码，新增零影子 `resolveArchetypeIdAlias()` 归一化入参并在工具输出稳定回显。
+   - [workflow/index.ts](../../../packages/dsh-deals-butler/src/engine/workflow/index.ts)（原 `workflow-gate-core.ts`，Wave 3 收口）与 [workflow/runner.ts](../../../packages/dsh-deals-butler/src/engine/workflow/runner.ts)（原 `workflow-runner.ts`，Wave 3 收口）：宿主算子仅对调用方显式覆写的阈值键启用 `respectInputThresholds`，确保 Layer 1 `定制叠加/` 在未显式传参时生效。
+   - [policy/index.ts](../../../packages/dsh-deals-butler/src/engine/policy/index.ts)（原 `declarative-eval.ts`，Wave 3 收口）、[tooling.ts](../../../packages/dsh-deals-butler/src/tools/tooling.ts) 与 [render.ts](../../../packages/dsh-deals-butler/src/tools/render.ts)：以现有 `code`/`id`/`slug`（如 `01` / `fixed-delivery` / `01-fixed-delivery`）与条款键（如 `fixed.warranty`）为唯一人机通用编码，新增零影子 `resolveArchetypeIdAlias()` 归一化入参并在工具输出稳定回显。
    - [snapshot-summary.ts](../../../packages/dsh-deals-butler/src/client/snapshot-summary.ts)：新增 `resolveDisplayRulesSource()`，优先呈现 `定制叠加/` 生效来源，消除 `LineageCardView` 遮蔽。
 2. **单层抽屉与统一浅色「资料与规程」（Wave B）**：
    - **单层抽屉原地看原文**：[deal-brief-drawer.ts](../../../packages/dsh-deals-butler/src/client/deal-brief-drawer.ts) 点击「看完整原文 →」原地切换为内嵌二级视图（`v8-drawer-original-view` + `← 返回单子详情`），彻底替代双层叠抽屉；修复表格分号串为键值标签、降级有争议条款为琥珀态、去重「眼下卡点与风险」并显性展示 `01 · 固定交付`。

@@ -20,6 +20,7 @@ import {
   type DealVerdict,
 } from './deal-economics-core.ts'
 import { safeBigToNumber, utf8ByteLength } from './deal-finance-core.ts'
+import { verdictToCode, type VerdictCode } from './i18n-codes.ts'
 
 export const CANVAS_SCHEMA_VERSION = 2
 export const MAX_CANVAS_ENTRIES = 5
@@ -52,6 +53,7 @@ export interface DealCanvasMeta {
   readonly asOf: string
   readonly archetypeId: DealArchetypeId
   readonly verdict: DealVerdict
+  readonly verdictCode?: VerdictCode
   readonly confidence: DealConfidence
   readonly ledgerSignature: string
   readonly dataDir: string
@@ -205,6 +207,7 @@ export function serializeBoundedCanvasMeta(params: {
     asOf: leanInput.asOf,
     archetypeId: input.archetypeId,
     verdict: evaluated.verdict,
+    verdictCode: verdictToCode(evaluated.verdict),
     confidence: evaluated.confidence,
     ledgerSignature: clipStr(params.ledgerSignature, 32),
     dataDir: clipStr(params.dataDir, 240),

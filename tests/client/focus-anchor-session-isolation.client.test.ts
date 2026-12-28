@@ -243,10 +243,19 @@ test('a focus anchor set from session A header capsule never leaks into unanchor
   for (const dispose of disposers.splice(0)) dispose()
 })
 
-test('untagged setFocusAnchor remains visible to a session consumer that has no tagged owner', async () => {
+test('global focusAnchorId/focusAnchorOwner slots are absent and requestHomeReveal never leaks into a session dossier', async () => {
   const { plugin, regs, disposers } = await bootStandalone()
   const sessionB = sessionOf('sB', matterB)
-  plugin.fusionStore.setFocusAnchor('BJ-2026-1201')
+  const state = plugin.fusionStore.getSnapshot()
+  assert.equal('focusAnchorId' in state, false, 'SessionStoreState must not expose global focusAnchorId')
+  assert.equal('focusAnchorOwner' in state, false, 'SessionStoreState must not expose global focusAnchorOwner')
+
+  plugin.fusionStore.setFocusAnchor('BJ-2026-1201', '')
+  assert.equal(plugin.fusionStore.focusAnchorForSession('sB'), null, 'empty sessionId must be a strict no-op')
+
+  plugin.fusionStore.requestHomeReveal('BJ-2026-1201')
+  assert.equal(plugin.fusionStore.getSnapshot().pendingHomeRevealAnchor, 'BJ-2026-1201')
+  assert.equal(plugin.fusionStore.focusAnchorForSession('sB'), null, 'Home reveal handoff must never leak into session focus')
 
   const dossierSlot = regs.find((entry: any) =>
     entry.opts.name === 'sidebar.right.pane.tab' && entry.opts.key === '@local/dsh-deals-butler/dossier')
@@ -255,8 +264,8 @@ test('untagged setFocusAnchor remains visible to a session consumer that has no 
   try {
     assert.match(
       html(dossierView.element),
-      /BJ-2026-1201/,
-      'legacy untagged setFocusAnchor must still focus a session consumer',
+      /dossierOverviewFallback/,
+      'session B dossier must stay on overview when only requestHomeReveal is set',
     )
   } finally {
     dossierView.unmount()

@@ -1,7 +1,13 @@
-import { buildArchetypeProjection } from './blueprint-loader.ts'
+import { buildArchetypeProjection } from './policy/loader.ts'
 import { daysBetween, normalizeAsOf, parseIsoDate, quarterOfDate } from './dates.ts'
 import { buildDealBoard } from './deal-board.ts'
-import { EVIDENCE_ID_PATTERN, decorateEvidenceIds, evidenceIdOf, readSourceFile } from './evidence.ts'
+import {
+  EVIDENCE_ID_PATTERN,
+  decorateEvidenceIds,
+  evidenceIdOf,
+  readSourceFile,
+  resolveQuoteOpportunityId,
+} from './ledger/index.ts'
 import { runHealth } from './health.ts'
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from './quote-core.ts'
 import { runOverview } from './overview.ts'
@@ -175,29 +181,6 @@ export function findEvidenceById(snapshot: unknown, id: unknown): EvidenceNode |
   }
   visit(snapshot)
   return found
-}
-
-function resolveQuoteOpportunityId(
-  quote: { readonly opportunityId?: string | null; readonly project?: string; readonly customer?: string },
-  opportunities: readonly { readonly opportunityId?: string; readonly name?: string; readonly customer?: string }[],
-): string | null {
-  const byId = new Map<string, { readonly opportunityId?: string; readonly name?: string; readonly customer?: string }>(
-    opportunities.filter((o): o is { readonly opportunityId: string; readonly name?: string; readonly customer?: string } => typeof o.opportunityId === 'string').map((o) => [o.opportunityId, o]),
-  )
-  if (typeof quote.opportunityId === 'string' && quote.opportunityId !== '') {
-    return byId.has(quote.opportunityId) ? quote.opportunityId : null
-  }
-  const project = typeof quote.project === 'string' ? quote.project.trim() : ''
-  const customer = typeof quote.customer === 'string' ? quote.customer.trim() : ''
-  if (project === '') return null
-  const exactMatches = opportunities.filter((opp) => {
-    const oppName = typeof opp.name === 'string' ? opp.name.trim() : ''
-    const oppCustomer = typeof opp.customer === 'string' ? opp.customer.trim() : ''
-    if (oppName !== project) return false
-    if (customer !== '' && oppCustomer !== customer) return false
-    return true
-  })
-  return exactMatches.length === 1 && typeof exactMatches[0].opportunityId === 'string' ? exactMatches[0].opportunityId : null
 }
 
 function deriveCrossBrief({
@@ -562,7 +545,12 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
               ...(ev.row === undefined ? {} : { row: ev.row }),
               ...(ev.columns === undefined ? {} : { columns: ev.columns }),
               ...(ev.reason === undefined ? {} : { reason: ev.reason }),
+              ...(ev.origin === undefined ? {} : { origin: ev.origin }),
+              ...(ev.sourceType === undefined ? {} : { sourceType: ev.sourceType }),
               ...(ev.evidenceId === undefined ? {} : { evidenceId: ev.evidenceId }),
+              ...(ev.sourceCode === undefined ? {} : { sourceCode: ev.sourceCode }),
+              ...(ev.locatorMeta === undefined ? {} : { locatorMeta: ev.locatorMeta }),
+              ...(ev.structuredFields === undefined ? {} : { structuredFields: ev.structuredFields }),
             })),
           } : {}),
         }

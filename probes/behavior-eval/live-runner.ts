@@ -34,8 +34,10 @@ import {
   DEFAULT_QUARTER,
   gradeScenarioTranscript,
   materializeOrganicWorkspace,
+  type MaterializedScenarioTurn,
   type ScenarioId,
 } from './organic-scenarios.ts'
+import { SCENARIO_META } from './scenario-ids.ts'
 import { verifyWorkspaceNoExamWords } from './workspace-hygiene.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -51,6 +53,7 @@ interface PlannedRun {
   readonly workspaceDir: string
   readonly dataDir: string
   readonly prompt: string
+  readonly turns?: readonly MaterializedScenarioTurn[]
   readonly timeoutMs: number
 }
 
@@ -175,6 +178,15 @@ async function main(): Promise<number> {
       for (const scenarioId of options.scenarios) {
         const mat = materializeOrganicWorkspace(scenarioId, workspaceRoot)
         verifyWorkspaceNoExamWords(mat.workspaceDir, mat.prompt, `${scenarioId}#${trial}`)
+        if (mat.turns) {
+          for (let ti = 0; ti < mat.turns.length; ti += 1) {
+            const turn = mat.turns[ti]
+            assertNoExamWords(turn.prompt, `${scenarioId}#${trial}.turn[${ti}].prompt`)
+            if (turn.inputRequiredReply !== undefined) {
+              assertNoExamWords(turn.inputRequiredReply, `${scenarioId}#${trial}.turn[${ti}].inputRequiredReply`)
+            }
+          }
+        }
         plannedRuns.push({
           runKey: `${scenarioId}-t${trial}`,
           scenarioId,
@@ -182,6 +194,7 @@ async function main(): Promise<number> {
           workspaceDir: mat.workspaceDir,
           dataDir: mat.dataDir,
           prompt: mat.prompt,
+          ...(mat.turns ? { turns: mat.turns } : {}),
           timeoutMs: options.timeoutMs,
         })
       }
@@ -195,8 +208,13 @@ async function main(): Promise<number> {
     const triggerDigest = computeBehaviorEvalTriggerDigest(REPO_ROOT)
 
     if (options.dryRun) {
+      const slices = options.slices !== null
+        ? [...options.slices]
+        : [...new Set(options.scenarios.map((id) => SCENARIO_META[id].slice))]
       const payload = {
         mode: 'dry-run',
+        tier: options.tier,
+        slices,
         trials: options.trials,
         scenarios: options.scenarios,
         timeoutMs: options.timeoutMs,
@@ -207,8 +225,10 @@ async function main(): Promise<number> {
         runs: plannedRuns.map((r) => ({
           runKey: r.runKey,
           scenarioId: r.scenarioId,
+          slice: SCENARIO_META[r.scenarioId].slice,
           trial: r.trial,
           prompt: r.prompt,
+          ...(r.turns ? { turns: r.turns } : {}),
         })),
       }
       const json = `${JSON.stringify(payload, null, 2)}\n`
@@ -259,7 +279,7 @@ async function main(): Promise<number> {
         scenarioId: r.scenarioId,
         trial: r.trial,
         workspaceDir: r.workspaceDir,
-        prompt: r.prompt,
+        ...(r.turns ? { turns: r.turns } : { prompt: r.prompt }),
         timeoutMs: r.timeoutMs,
       })),
     }, null, 2), 'utf8')
@@ -427,6 +447,7 @@ async function main(): Promise<number> {
     }
 
     const report = aggregateBaselineReport(records, {
+      tier: options.tier,
       generatedAt: new Date().toISOString(),
       asOf: todayIso,
       provider: inherited.summary.provider ?? null,

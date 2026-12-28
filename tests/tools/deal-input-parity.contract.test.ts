@@ -4,19 +4,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
-import { normalizeCanonicalDealInput } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
-import { SUBAGENT_FORBIDDEN_TOOLS as GUARD_FORBIDDEN } from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
-import { SUBAGENT_FORBIDDEN_TOOLS as WF_FORBIDDEN } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
-import { normalizeWorkflowDealInput } from '../../packages/dsh-deals-butler/src/tools/workflow-runner.ts'
+import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
+import { normalizeCanonicalDealInput } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
+import { normalizeWorkflowDealInput } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const DEMO_SOURCE = join(REPO_ROOT, 'deals-workspace', '生意管家')
-
-test('SUBAGENT_FORBIDDEN_TOOLS has a single owner in guard-policy.ts re-exported by workflow-gate-core.ts', () => {
-  assert.strictEqual(WF_FORBIDDEN, GUARD_FORBIDDEN)
-})
 
 test('normalizeCanonicalDealInput guarantees parity across deals_analyze_deal, workflow dry-run, and workflow-runner', async () => {
   const sample = JSON.parse(JSON.stringify(loadLayer0ExampleDeals('composite')[0]!.sampleDeal)) as Record<string, unknown>

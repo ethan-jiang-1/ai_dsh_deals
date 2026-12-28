@@ -10,7 +10,7 @@ function withTempBundle(mutate: (root: string) => void, check: (problems: string
   try {
     cpSync(join(process.cwd(), 'packages'), join(temp, 'packages'), {
       recursive: true,
-      filter: (src) => !src.includes('/node_modules') && !src.includes('/lib'),
+      filter: (src) => !src.includes('/node_modules') && !/\/packages\/[^/]+\/lib(\/|$)/.test(src.replaceAll('\\', '/')),
     })
     mutate(temp)
     check(verifyBundle(temp))
@@ -73,13 +73,13 @@ test('verifyBundle blocks exam words injected into readTool description and para
 test('verifyBundle blocks exam words injected into buildRoleTaskPrompt, statusGuidance, and render outputs', () => {
   withTempBundle(
     (root) => {
-      const file = join(root, 'packages/dsh-deals-butler/src/tools/workflow-runner.ts')
+      const file = join(root, 'packages/dsh-deals-butler/src/engine/workflow/lib/role-prompt.ts')
       const src = readFileSync(file, 'utf8')
       writeFileSync(file, src.replace('## 本步任务', '## 本步任务（rubric 打分）'))
     },
     (problems) => {
       assert.ok(
-        problems.some((p) => p.includes('workflow-runner.ts') && p.includes('考场词')),
+        problems.some((p) => p.includes('role-prompt.ts') && p.includes('考场词')),
         `expected buildRoleTaskPrompt exam-word failure, got: ${JSON.stringify(problems)}`,
       )
     },
@@ -107,6 +107,19 @@ test('verifyBundle blocks exam words injected into buildRoleTaskPrompt, statusGu
       assert.ok(
         problems.some((p) => p.includes('render.ts') && p.includes('考场词')),
         `expected render.ts exam-word failure, got: ${JSON.stringify(problems)}`,
+      )
+    },
+  )
+  withTempBundle(
+    (root) => {
+      const file = join(root, 'packages/dsh-deals-butler/src/engine/deal-clause-text.ts')
+      const src = readFileSync(file, 'utf8')
+      writeFileSync(file, src.replace('必须谈的条款：', '必须谈的条款（judge 评分）：'))
+    },
+    (problems) => {
+      assert.ok(
+        problems.some((p) => p.includes('deal-clause-text.ts') && p.includes('考场词')),
+        `expected deal-clause-text.ts exam-word failure, got: ${JSON.stringify(problems)}`,
       )
     },
   )

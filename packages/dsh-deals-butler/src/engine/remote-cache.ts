@@ -23,7 +23,8 @@ import {
 } from './connector-mapping.ts'
 import { parseCsv } from './csv.ts'
 import { stripYamlInlineComment } from './values.ts'
-import { effectiveOpportunityMapping, loadHybridIntakeConfig, mappedSourceColumns } from './data.ts'
+import { effectiveOpportunityMapping, loadHybridIntakeConfig, mappedSourceColumns, type EvidenceLocator } from './ledger/io.ts'
+import { inferSourceCodeFromPath, type SourceCode } from './i18n-codes.ts'
 import { parseMoneyToCents } from './money.ts'
 import { confineRootDir, isPathInside, realpathInside } from './safe-path.ts'
 import { requiredHeaders } from './table-specs.ts'
@@ -85,6 +86,8 @@ export interface RemoteCacheConflictItem {
     readonly file: string
     readonly row: number
     readonly locator: string
+    readonly locatorMeta?: EvidenceLocator
+    readonly sourceCode?: SourceCode
     readonly excerpt: string
     readonly verified: true
     readonly provenanceHeader: RemoteProvenanceHeader
@@ -96,6 +99,8 @@ export interface RemoteCacheDocumentItem {
   readonly kind: 'remote-document'
   readonly file: string
   readonly locator: string
+  readonly locatorMeta?: EvidenceLocator
+  readonly sourceCode?: SourceCode
   readonly excerpt: string
   readonly verified: true
   readonly opportunityId?: string
@@ -365,6 +370,15 @@ async function scanRemoteL1Docs(
         kind: 'remote-document',
         file: childRel,
         locator: '远端缓存原文',
+        locatorMeta: {
+          kind: 'remote-excerpt',
+          file: childRel,
+          provider: providerLabel,
+          remoteKind: 'remote-document',
+          ...(sourceUri ? { sourceUri } : {}),
+          ...(fetchedAt ? { fetchedAt } : {}),
+        },
+        sourceCode: inferSourceCodeFromPath(childRel, 'document'),
         excerpt: firstExcerpt(body),
         verified: true,
         ...(opportunityId ? { opportunityId } : {}),
@@ -619,6 +633,16 @@ export async function loadRemoteCache(
                 file: REMOTE_CACHE_L0_TABLE,
                 row: rec.rowNumber,
                 locator: `第 ${rec.rowNumber} 行`,
+                locatorMeta: {
+                  kind: 'remote-excerpt',
+                  file: REMOTE_CACHE_L0_TABLE,
+                  provider: meta.providerLabel,
+                  remoteKind: 'remote-table',
+                  row: rec.rowNumber,
+                  ...(meta.sourceUri ? { sourceUri: meta.sourceUri } : {}),
+                  ...(fetchedAt ? { fetchedAt } : {}),
+                },
+                sourceCode: 'opportunities',
                 excerpt: excerpt.length <= 500 ? excerpt : `${excerpt.slice(0, 500)}…`,
                 verified: true,
                 provenanceHeader: {

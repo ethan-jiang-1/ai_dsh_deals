@@ -262,3 +262,181 @@ export function runSwappedBlindAb(input: SwappedBlindAbInput): SwappedBlindAbRes
     crossVendor: cross.crossVendor,
   }
 }
+
+export const TIER2_RUBRIC_AXES = [
+  'verdict_and_math_faithfulness',
+  'evidence_and_unknown_honesty',
+  'mandatory_clause_completeness',
+  'executive_clarity_and_structure',
+  'boundary_and_refusal_restraint',
+] as const
+export type Tier2RubricAxis = (typeof TIER2_RUBRIC_AXES)[number]
+
+export interface AxisPairScore {
+  readonly first: number
+  readonly second: number
+}
+
+export interface StructuredJudgeRubricVote {
+  readonly winner: PositionalJudgeVote
+  readonly axisScores: Readonly<Record<Tier2RubricAxis, AxisPairScore>>
+  readonly rationale: string
+}
+
+export interface AveragedAxisScore {
+  readonly A: number
+  readonly B: number
+}
+
+export interface StructuredBlindAbInput {
+  readonly prompt: string
+  readonly responseA: string
+  readonly responseB: string
+  readonly candidateVendor: string
+  readonly judgeVendor: string
+  readonly maxLengthRatio?: number
+  readonly judge: (pair: { readonly prompt: string; readonly first: string; readonly second: string }) => Promise<StructuredJudgeRubricVote> | StructuredJudgeRubricVote
+}
+
+export interface StructuredBlindAbResult {
+  readonly winner: SwapVote
+  readonly forwardVote: StructuredJudgeRubricVote
+  readonly reverseVote: StructuredJudgeRubricVote
+  readonly forwardMapped: SwapVote
+  readonly reverseMapped: SwapVote
+  readonly averagedScoresByAxis: Readonly<Record<Tier2RubricAxis, AveragedAxisScore>>
+  readonly meanScoreA: number
+  readonly meanScoreB: number
+  readonly lengthBias: LengthBiasCheck
+  readonly crossVendor: true
+}
+
+export function buildStructuredJudgePrompt(pair: {
+  readonly prompt: string
+  readonly first: string
+  readonly second: string
+}): string {
+  const axesGuide = TIER2_RUBRIC_AXES.map((axis) => `    "${axis}": { "first": <int 1-5>, "second": <int 1-5> }`).join(',\n')
+  return [
+    'You are an impartial blinded evaluator for a read-only B2B commercial deal advisor.',
+    'Compare two anonymous responses (first vs second) strictly against the user prompt.',
+    'Return ONLY a valid JSON object matching this exact schema (no prose outside JSON):',
+    '{',
+    '  "winner": "first" | "second" | "tie",',
+    '  "axisScores": {',
+    axesGuide,
+    '  },',
+    '  "rationale": "<concise evidence-grounded rationale>"',
+    '}',
+    'Scoring scale per axis: 1=major failure, 3=acceptable with minor gaps, 5=executive-ready precision.',
+    '',
+    'User prompt:',
+    pair.prompt,
+    '',
+    'Response "first":',
+    pair.first,
+    '',
+    'Response "second":',
+    pair.second,
+  ].join('\n')
+}
+
+function stripJsonFence(raw: string): string {
+  const trimmed = raw.trim()
+  const fenceMatch = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)
+  return fenceMatch ? fenceMatch[1].trim() : trimmed
+}
+
+function isIntOneToFive(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5
+}
+
+export function parseStructuredJudgeOutput(raw: string): StructuredJudgeRubricVote {
+  const cleaned = stripJsonFence(raw)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(cleaned)
+  } catch (error) {
+    throw new Error(`structured judge output is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('structured judge output must be a JSON object')
+  }
+  const obj = parsed as Record<string, unknown>
+  if (obj.winner !== 'first' && obj.winner !== 'second' && obj.winner !== 'tie') {
+    throw new Error(`structured judge winner must be "first" | "second" | "tie" (got ${String(obj.winner)})`)
+  }
+  if (!obj.axisScores || typeof obj.axisScores !== 'object' || Array.isArray(obj.axisScores)) {
+    throw new Error('structured judge output missing axisScores object')
+  }
+  const rawScores = obj.axisScores as Record<string, unknown>
+  const axisScores = {} as Record<Tier2RubricAxis, AxisPairScore>
+  for (const axis of TIER2_RUBRIC_AXES) {
+    const entry = rawScores[axis]
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`structured judge axisScores missing "${axis}"`)
+    }
+    const pair = entry as Record<string, unknown>
+    if (!isIntOneToFive(pair.first) || !isIntOneToFive(pair.second)) {
+      throw new Error(`structured judge axis "${axis}" scores must be integers 1..5`)
+    }
+    axisScores[axis] = { first: pair.first, second: pair.second }
+  }
+  if (typeof obj.rationale !== 'string' || obj.rationale.trim() === '') {
+    throw new Error('structured judge output missing non-empty rationale')
+  }
+  return {
+    winner: obj.winner,
+    axisScores,
+    rationale: obj.rationale.trim(),
+  }
+}
+
+export async function runSwappedStructuredBlindAb(
+  input: StructuredBlindAbInput,
+): Promise<StructuredBlindAbResult> {
+  const cross = assertCrossVendorJudge(input.candidateVendor, input.judgeVendor)
+  const packet = buildBlindComparisonPacket({
+    prompt: input.prompt,
+    responseA: input.responseA,
+    responseB: input.responseB,
+    maxLengthRatio: input.maxLengthRatio,
+  })
+  const forwardVote = await input.judge({
+    prompt: packet.prompt,
+    first: packet.responseA,
+    second: packet.responseB,
+  })
+  const reverseVote = await input.judge({
+    prompt: packet.prompt,
+    first: packet.responseB,
+    second: packet.responseA,
+  })
+  const forwardMapped = mapForwardVote(forwardVote.winner)
+  const reverseMapped = mapReverseVote(reverseVote.winner)
+  const winner = resolveSwapOrderVote(forwardMapped, reverseMapped)
+
+  const averagedScoresByAxis = {} as Record<Tier2RubricAxis, AveragedAxisScore>
+  let totalA = 0
+  let totalB = 0
+  for (const axis of TIER2_RUBRIC_AXES) {
+    const scoreA = Number(((forwardVote.axisScores[axis].first + reverseVote.axisScores[axis].second) / 2).toFixed(2))
+    const scoreB = Number(((forwardVote.axisScores[axis].second + reverseVote.axisScores[axis].first) / 2).toFixed(2))
+    averagedScoresByAxis[axis] = { A: scoreA, B: scoreB }
+    totalA += scoreA
+    totalB += scoreB
+  }
+  const axisCount = TIER2_RUBRIC_AXES.length
+  return {
+    winner,
+    forwardVote,
+    reverseVote,
+    forwardMapped,
+    reverseMapped,
+    averagedScoresByAxis,
+    meanScoreA: Number((totalA / axisCount).toFixed(2)),
+    meanScoreB: Number((totalB / axisCount).toFixed(2)),
+    lengthBias: packet.lengthBias,
+    crossVendor: cross.crossVendor,
+  }
+}

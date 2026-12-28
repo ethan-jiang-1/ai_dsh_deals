@@ -22,16 +22,40 @@ const dshRoot = dirname(dirname(realpathSync(whichDsh.stdout.trim())))
 const piAiConfig = (await import(pathToFileURL(join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-llm-pi-ai', 'lib', 'index.js')).href)).Config
 const deepseekConfig = (await import(pathToFileURL(join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-llm-deepseek-api-key', 'lib', 'index.js')).href)).Config
 
-function assertEffectiveLlmConfig(id: any, input: any, yaml: any) {
-  const entries = parse(yaml)
-  const entry = Array.isArray(entries) ? entries.find((candidate: any) => candidate?.id === id) : undefined
+interface OverlayPatchRow {
+  readonly id?: string
+  readonly name?: string
+  readonly disabled?: boolean
+  readonly config?: Record<string, unknown>
+  readonly insert?: readonly OverlayPatchRow[]
+}
+
+function asOverlayRows(value: unknown): readonly OverlayPatchRow[] {
+  return Array.isArray(value) ? (value as readonly OverlayPatchRow[]) : []
+}
+
+function findOverlayEntry(value: unknown, id: string): OverlayPatchRow | undefined {
+  return asOverlayRows(value).find((candidate) => candidate?.id === id)
+}
+
+function findOverlayInsertEntry(value: unknown, id: string): OverlayPatchRow | undefined {
+  const insertBlock = asOverlayRows(value).find((r) => Array.isArray(r?.insert))?.insert ?? []
+  return insertBlock.find((r) => r?.id === id)
+}
+
+function assertEffectiveLlmConfig(
+  id: 'llm-deepseek' | 'llm-pi-ai',
+  input: { readonly apiKeyEnv: string; readonly model: string; readonly baseUrl?: string },
+  yaml: string,
+) {
+  const entry = findOverlayEntry(parse(yaml), id)
   if (entry === undefined) throw new Error(`schema probe: generated overlay has no ${id} entry`)
   if (id === 'llm-deepseek') {
     const config = deepseekConfig(entry.config)
     if (config.apiKeyEnv.get() !== input.apiKeyEnv) {
       throw new Error(`schema probe: llm-deepseek apiKeyEnv is ${config.apiKeyEnv.get()} instead of ${input.apiKeyEnv}`)
     }
-    const modelIds = config.models.get().map((model: any) => model.id)
+    const modelIds = (config.models.get() as ReadonlyArray<{ readonly id: string }>).map((model) => model.id)
     if (!modelIds.includes(input.model)) throw new Error(`schema probe: llm-deepseek models missing ${input.model}`)
   } else {
     const config = piAiConfig(entry.config)
@@ -40,7 +64,7 @@ function assertEffectiveLlmConfig(id: any, input: any, yaml: any) {
     if (provider === undefined) throw new Error('schema probe: llm-pi-ai has no openai-compatible provider')
     if (provider.apiKeyEnv !== input.apiKeyEnv) throw new Error(`schema probe: llm-pi-ai apiKeyEnv mismatch`)
     if (provider.baseURL !== input.baseUrl) throw new Error(`schema probe: llm-pi-ai baseURL mismatch`)
-    if (!provider.models.some((model: any) => model.id === input.model)) throw new Error(`schema probe: llm-pi-ai models missing ${input.model}`)
+    if (!(provider.models as ReadonlyArray<{ readonly id: string }>).some((model) => model.id === input.model)) throw new Error(`schema probe: llm-pi-ai models missing ${input.model}`)
     if (config.apiKey !== undefined || config.model !== undefined) throw new Error('schema probe: llm-pi-ai still has top-level apiKey/model')
   }
 }
@@ -58,9 +82,14 @@ for (const c of badCases) {
   }
 }
 
-const okVariants = [
-  { id: 'llm-deepseek', input: { provider: 'deepseek' as const, model: 'deepseek-chat', apiKeyEnv: 'CUSTOM_DS_KEY' } },
-  { id: 'llm-pi-ai', input: { provider: 'openai-compatible' as const, model: 'gpt-4.1-mini', apiKeyEnv: 'CUSTOM_GATEWAY_KEY', baseUrl: 'https://api.example.com/v1' } },
+const okVariants: ReadonlyArray<{
+  readonly id: 'llm-deepseek' | 'llm-pi-ai'
+  readonly input:
+    | { readonly provider: 'deepseek'; readonly model: string; readonly apiKeyEnv: string }
+    | { readonly provider: 'openai-compatible'; readonly model: string; readonly apiKeyEnv: string; readonly baseUrl: string }
+}> = [
+  { id: 'llm-deepseek', input: { provider: 'deepseek', model: 'deepseek-chat', apiKeyEnv: 'CUSTOM_DS_KEY' } },
+  { id: 'llm-pi-ai', input: { provider: 'openai-compatible', model: 'gpt-4.1-mini', apiKeyEnv: 'CUSTOM_GATEWAY_KEY', baseUrl: 'https://api.example.com/v1' } },
 ]
 const root = mkdtempSync(join(tmpdir(), 'deals-overlay-smoke-'))
 try {
@@ -112,9 +141,7 @@ try {
   if (!policyText.includes('mcp__kingdee__erp_query_receivables')) {
     throw new Error('export-overlay CLI did not write allowlisted read-only tool')
   }
-  const mcpRows = parse(readFileSync(mcpOverlayPath, 'utf8'))
-  const insertBlock = Array.isArray(mcpRows) ? mcpRows.find((r: any) => Array.isArray(r?.insert))?.insert ?? [] : []
-  const defaultClientRow = insertBlock.find((r: any) => r?.id === 'mcp-deals-kingdee')
+  const defaultClientRow = findOverlayInsertEntry(parse(readFileSync(mcpOverlayPath, 'utf8')), 'mcp-deals-kingdee')
   if (defaultClientRow?.name !== '@deepseek-ai/dsh-mcp-client') {
     throw new Error(`expected default @deepseek-ai/dsh-mcp-client row, got ${String(defaultClientRow?.name)}`)
   }
@@ -151,9 +178,7 @@ try {
   if (managerCliRes.status !== 0) {
     throw new Error(`export-overlay CLI (manager-server) failed: ${managerCliRes.stderr}`)
   }
-  const managerRows = parse(readFileSync(managerOverlayPath, 'utf8'))
-  const managerInsert = Array.isArray(managerRows) ? managerRows.find((r: any) => Array.isArray(r?.insert))?.insert ?? [] : []
-  const managerRow = managerInsert.find((r: any) => r?.id === 'mcp-deals-kingdee')
+  const managerRow = findOverlayInsertEntry(parse(readFileSync(managerOverlayPath, 'utf8')), 'mcp-deals-kingdee')
   if (managerRow?.name !== '@deepseek-ai/dsh-mcp-manager/server') {
     throw new Error(`expected @deepseek-ai/dsh-mcp-manager/server row, got ${String(managerRow?.name)}`)
   }
@@ -179,9 +204,9 @@ try {
     throw new Error('dsh --dump-config (tools/harness/harness.patch.yml) missing default: deals or openAt: first-search')
   }
   const harnessRows = parse(readFileSync(harnessPatch, 'utf8'))
-  const uiTerminal = Array.isArray(harnessRows) ? harnessRows.find((r: any) => r?.id === 'ui-sidebar-terminal') : undefined
-  const terminalCtrl = Array.isArray(harnessRows) ? harnessRows.find((r: any) => r?.id === 'terminal-controller') : undefined
-  const permRow = Array.isArray(harnessRows) ? harnessRows.find((r: any) => r?.id === 'permission') : undefined
+  const uiTerminal = findOverlayEntry(harnessRows, 'ui-sidebar-terminal')
+  const terminalCtrl = findOverlayEntry(harnessRows, 'terminal-controller')
+  const permRow = findOverlayEntry(harnessRows, 'permission')
   if (uiTerminal?.disabled !== true || terminalCtrl?.disabled !== true) {
     throw new Error('tools/harness/harness.patch.yml must disable ui-sidebar-terminal and terminal-controller')
   }

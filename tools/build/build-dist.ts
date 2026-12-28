@@ -103,33 +103,33 @@ const source = join(repoRoot, 'packages', 'dsh-deals-butler')
 const dist = join(repoRoot, '_dist')
 const target = join(dist, 'dsh-deals-butler')
 const templateFile = join(repoRoot, 'tools', 'build', 'dist-readme.template')
-function fail(message: any): never {
+function fail(message: string): never {
   throw new Error(message)
 }
 
-function walk(dir: any, found: any[] = []) {
+function walk(dir: string, found: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name === '.DS_Store' || entry.name === '.git') continue
     const child = join(dir, entry.name)
     const st = lstatSync(child)
     if (st.isSymbolicLink()) fail(`拒绝打包符号链接：${relative(repoRoot, child)}`)
     if (st.isDirectory()) walk(child, found)
-    else if (st.isFile()) found.push((child as any))
+    else if (st.isFile()) found.push(child)
     else fail(`不支持的非常规文件类型：${relative(repoRoot, child)}`)
   }
   return found
 }
 
-function countMarkdown(dir: any, skip: any) {
+function countMarkdown(dir: string, skip: ReadonlySet<string>): number {
   if (!existsSync(dir)) return 0
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && !skip.has(entry.name))
     .length
 }
 
-function countNotes() {
+function countNotes(): number {
   return walk(join(repoRoot, 'notes'), [])
-    .filter((file) => (file as any).endsWith('.md'))
+    .filter((file) => file.endsWith('.md'))
     .filter((file) => !['AGENTS.md', 'README.md'].includes(basename(file)))
     .length
 }
@@ -223,7 +223,13 @@ function copyPackage() {
   return manifest
 }
 
-function createTarball(manifest: any) {
+interface PackageManifest {
+  readonly name?: unknown
+  readonly version?: unknown
+  readonly files?: unknown
+}
+
+function createTarball(manifest: PackageManifest) {
   if (typeof manifest.name !== 'string' || typeof manifest.version !== 'string') {
     fail('package.json 缺少 name/version，无法命名 TGZ')
   }
@@ -242,7 +248,7 @@ function createTarball(manifest: any) {
   return { name, path }
 }
 
-function writeChecksums(tgz: any, stagedFiles: any[]) {
+function writeChecksums(tgz: { readonly name: string; readonly path: string }, stagedFiles: readonly string[]) {
   const files = [...stagedFiles, tgz.path].sort()
   const lines = files.map((file) => {
     const relativePath = relative(dist, file).split(sep).join('/')
@@ -253,12 +259,12 @@ function writeChecksums(tgz: any, stagedFiles: any[]) {
   return lines.length
 }
 
-function writeReadme(manifest: any, tgz: any) {
+function writeReadme(manifest: PackageManifest, tgz: { readonly name: string; readonly path: string }) {
   if (!existsSync(templateFile)) fail('缺少 tools/build/dist-readme.template')
   const issues = countIssues()
   const replacements = {
     __BUILD_DATE__: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
-    __VERSION__: manifest.version ?? 'unknown',
+    __VERSION__: typeof manifest.version === 'string' ? manifest.version : 'unknown',
     __TGZ_NAME__: tgz.name,
     __NOTES_COUNT__: String(countNotes()),
     __ISSUES_TOTAL__: String(issues.active + issues.archived),

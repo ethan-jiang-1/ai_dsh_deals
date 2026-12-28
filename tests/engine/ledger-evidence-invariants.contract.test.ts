@@ -4,13 +4,13 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { documentEvidence } from '../../packages/dsh-deals-butler/src/engine/evidence.ts'
-import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/blueprint-loader.ts'
-import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/declarative-eval.ts'
+import { documentEvidence } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
+import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import type { DealCustomKernelFn } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { buildOverviewMeta } from '../../packages/dsh-deals-butler/src/tools/presentation-meta.ts'
-import { validateMultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow-gate-core.ts'
+import { validateMultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const DEMO_DIR = join(REPO_ROOT, 'deals-workspace', '生意管家')

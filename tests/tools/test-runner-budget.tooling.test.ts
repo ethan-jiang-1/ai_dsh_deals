@@ -17,7 +17,7 @@ function childEnv(overrides: Record<string, string>) {
 test('test runner emits health telemetry line and exits 0 within budget', () => {
   const res = spawnSync(
     process.execPath,
-    [RUNNER, 'tests/engine/money.test.ts'],
+    [RUNNER, 'tests/engine/money.unit.test.ts'],
     {
       cwd: REPO_ROOT,
       encoding: 'utf8',
@@ -34,7 +34,7 @@ test('test runner emits health telemetry line and exits 0 within budget', () => 
 test('test runner fails loud when wall-clock exceeds DEALS_TEST_WALL_BUDGET_MS', () => {
   const res = spawnSync(
     process.execPath,
-    [RUNNER, 'tests/engine/money.test.ts'],
+    [RUNNER, 'tests/engine/money.unit.test.ts'],
     {
       cwd: REPO_ROOT,
       encoding: 'utf8',

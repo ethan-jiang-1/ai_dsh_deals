@@ -12,7 +12,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isAllowedArchivedLegacyPath, stripFencedCode } from '../lib/shared-markdown.ts'
+import { CONSOLIDATED_GUARD_REDIRECTS, isAllowedArchivedLegacyPath, stripFencedCode } from '../lib/shared-markdown.ts'
 import { MISTAKE_CLASSES_REL, loadMistakeClassTaxonomy, normalizeMistakeClass } from '../lib/mistake-class-taxonomy.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -50,21 +50,15 @@ const REQUIRED_PATHS = [
 
 const REQUIRED_METHODS = [
   'requirements-elicitation',
-  'requirements-probes',
-  'requirements-synthesis',
   'validation-design',
-  'validation-evidence',
-  'validation-judgment',
   'escape-surface',
   'issue-to-landing',
   'issue-to-note',
   'bug-to-fix',
   'backlog-sweep',
-  'judgment-design',
-  'class-level-guards',
 ]
 
-const SHELVES: Record<string, { kind: string; states: Set<string>; index: string; dir?: string }> = {
+const SHELVES: Record<string, BacklogShelf> = {
   issues: {
     kind: 'issue',
     states: ACTIVE_ISSUE_STATES,
@@ -101,11 +95,27 @@ const SHELVES: Record<string, { kind: string; states: Set<string>; index: string
   },
 }
 
-function normalizeText(text: any) {
+interface BacklogSummary {
+  readonly root: string
+  readonly problems: string[]
+  issues: number
+  bugs: number
+  methods: number
+  research: number
+}
+
+interface BacklogShelf {
+  readonly kind: 'issue' | 'bug'
+  readonly states: Set<string>
+  readonly index: string
+  readonly dir?: string
+}
+
+function normalizeText(text: string): string {
   return text.replace(/\r\n?/g, '\n')
 }
 
-function readText(filePath: any) {
+function readText(filePath: string): string | null {
   try {
     return readFileSync(filePath, 'utf8')
   } catch {
@@ -113,7 +123,7 @@ function readText(filePath: any) {
   }
 }
 
-function isDirectory(filePath: any) {
+function isDirectory(filePath: string): boolean {
   try {
     return statSync(filePath).isDirectory()
   } catch {
@@ -121,7 +131,7 @@ function isDirectory(filePath: any) {
   }
 }
 
-function markdownFiles(dirPath: any) {
+function markdownFiles(dirPath: string): string[] {
   if (!isDirectory(dirPath)) return []
   return readdirSync(dirPath, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md')
@@ -129,7 +139,7 @@ function markdownFiles(dirPath: any) {
     .sort()
 }
 
-function directoryNames(dirPath: any) {
+function directoryNames(dirPath: string): string[] {
   if (!isDirectory(dirPath)) return []
   return readdirSync(dirPath, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_') && !entry.name.startsWith('.'))
@@ -137,8 +147,8 @@ function directoryNames(dirPath: any) {
     .sort()
 }
 
-function allMarkdownFiles(dirPath: any) : any[]{
-  const found: any[] = []
+function allMarkdownFiles(dirPath: string): string[] {
+  const found: string[] = []
   if (!isDirectory(dirPath)) return found
   for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue
@@ -149,18 +159,18 @@ function allMarkdownFiles(dirPath: any) : any[]{
   return found
 }
 
-function isValidDate(value: any) {
+function isValidDate(value: string): boolean {
   if (!DATE_RE.test(value)) return false
   const date = new Date(`${value}T00:00:00Z`)
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-function parseFrontmatter(text: any) {
+function parseFrontmatter(text: string): { error: string; fields?: undefined; keys?: undefined } | { error?: undefined; fields: Map<string, string>; keys: string[] } {
   const normalized = normalizeText(text)
   const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized)
   if (match === null) return { error: '缺少 frontmatter（文件必须从 --- 开始）' }
-  const fields = new Map()
-  const keys = []
+  const fields = new Map<string, string>()
+  const keys: string[] = []
   for (const line of match[1].split('\n')) {
     if (!line.trim() || /^\s*#/.test(line)) continue
     const field = /^([A-Za-z][A-Za-z0-9_-]*):[ \t]*(.*)$/.exec(line)
@@ -179,29 +189,29 @@ function parseFrontmatter(text: any) {
   return { fields, keys }
 }
 
-function titleOf(text: any) {
-  return normalizeText(text).split('\n').find((line: any) => line.startsWith('# ')) ?? null
+function titleOf(text: string): string | null {
+  return normalizeText(text).split('\n').find((line) => line.startsWith('# ')) ?? null
 }
 
-function headerOf(text: any) {
+function headerOf(text: string): { readonly line: string; readonly fields: Map<string, string> } | null {
   const lines = normalizeText(text).split('\n').slice(0, 12)
-  const index = lines.findIndex((line: any) => /^>\s*.*状态[：:]/.test(line))
+  const index = lines.findIndex((line) => /^>\s*.*状态[：:]/.test(line))
   if (index === -1) return null
   const line = lines[index].replaceAll('**', '').replace(/^>\s*/, '')
-  const fields = new Map()
-  for (const segment of line.split(/[｜|]/).map((part: any) => part.trim()).filter(Boolean)) {
+  const fields = new Map<string, string>()
+  for (const segment of line.split(/[｜|]/).map((part) => part.trim()).filter(Boolean)) {
     const pair = /^([^：:]+)[：:]\s*(.*)$/.exec(segment)
     if (pair !== null) fields.set(pair[1].trim(), pair[2].trim())
   }
   return { line, fields }
 }
 
-function headToken(value: any) {
+function headToken(value: string | undefined): string {
   if (typeof value !== 'string') return ''
   return value.replaceAll('🔒', '').split(/[\s（(]/)[0].trim()
 }
 
-function sectionOf(text: any, heading: any) {
+function sectionOf(text: string, heading: string): string | null {
   const normalized = normalizeText(text)
   const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const match = new RegExp(`^##\\s*${escaped}[^\\n]*$`, 'm').exec(normalized)
@@ -211,15 +221,15 @@ function sectionOf(text: any, heading: any) {
   return (next === -1 ? rest : rest.slice(0, next)).trim()
 }
 
-function reviewRecorded(text: any) {
+function reviewRecorded(text: string): boolean {
   return /^审查[：:]\s*(通过|跳过)(?:\s|—|-|$)/m.test(stripFencedCode(text))
 }
 
-function authorizationRecorded(text: any) {
+function authorizationRecorded(text: string): boolean {
   return /(^|\n)\s*(?:[-*]\s*)?(?:\*\*)?授权[：:]\s*\S/.test(stripFencedCode(text))
 }
 
-function dispositionOf(text: any) {
+function dispositionOf(text: string): string | null {
   for (const line of normalizeText(text).split('\n')) {
     const clean = line.replaceAll('**', '')
     const match = /^(?:>\s*)?去向[：:]\s*(.+)$/.exec(clean.trim())
@@ -228,7 +238,7 @@ function dispositionOf(text: any) {
   return null
 }
 
-function dispositionValue(value: any) {
+function dispositionValue(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null
   for (const disposition of DISPOSITIONS) {
     if (value === disposition || value.startsWith(`${disposition} `) || value.startsWith(`${disposition}—`)
@@ -238,12 +248,12 @@ function dispositionValue(value: any) {
   return null
 }
 
-function markdownLinks(text: any) {
+function markdownLinks(text: string): string[] {
   const withoutFences = stripFencedCode(normalizeText(text))
   const withoutInline = withoutFences.replace(/`[^`\n]*`/g, '')
-  const links = []
+  const links: string[] = []
   const pattern = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
-  let match
+  let match: RegExpExecArray | null
   while ((match = pattern.exec(withoutInline)) !== null) {
     let destination = match[1]
     if (destination.startsWith('<') && destination.endsWith('>')) destination = destination.slice(1, -1)
@@ -255,11 +265,11 @@ function markdownLinks(text: any) {
   return links
 }
 
-function markdownLinkTargets(text: any, sourceFile: any) {
+function markdownLinkTargets(text: string, sourceFile: string): string[] {
   return markdownLinks(text).map((destination) => resolve(dirname(sourceFile), destination))
 }
 
-function indexProblems(backlogDir: any, shelf: any, summary: any) {
+function indexProblems(backlogDir: string, shelf: BacklogShelf, summary: BacklogSummary): void {
   const index = join(backlogDir, shelf.index)
   const indexText = readText(index)
   if (indexText === null) return
@@ -271,14 +281,14 @@ function indexProblems(backlogDir: any, shelf: any, summary: any) {
   }
 }
 
-function activeIssueIndexProblems(backlogDir: any, summary: any) {
+function activeIssueIndexProblems(backlogDir: string, summary: BacklogSummary): void {
   const index = join(backlogDir, 'issues', 'README.md')
   const indexText = readText(index)
   if (indexText === null) return
-  const rows = new Map()
+  const rows = new Map<string, { type: string; status: string; tendency: string }>()
   for (const line of normalizeText(indexText).split('\n')) {
     if (!line.trim().startsWith('|')) continue
-    const cells = line.split('|').slice(1, -1).map((cell: any) => cell.trim())
+    const cells = line.split('|').slice(1, -1).map((cell) => cell.trim())
     if (cells.length < 4) continue
     const link = /^\[[^\]]+\]\(([^)]+)\)$/.exec(cells[0].replaceAll('**', '').replaceAll('`', ''))
     if (link === null) continue
@@ -315,7 +325,7 @@ function activeIssueIndexProblems(backlogDir: any, summary: any) {
   }
 }
 
-function activeBugIndexProblems(backlogDir: any, summary: any) {
+function activeBugIndexProblems(backlogDir: string, summary: BacklogSummary): void {
   const index = join(backlogDir, 'bugs', 'README.md')
   const indexText = readText(index)
   if (indexText === null) return
@@ -337,7 +347,7 @@ function activeBugIndexProblems(backlogDir: any, summary: any) {
   }
 }
 
-function cardNames(dirPath: any) {
+function cardNames(dirPath: string): string[] {
   if (!isDirectory(dirPath)) return []
   return readdirSync(dirPath, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md')
@@ -345,7 +355,13 @@ function cardNames(dirPath: any) {
     .sort()
 }
 
-function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates: any, backlogDir: any) {
+function verifyIssueCard(
+  problem: (message: string) => void,
+  file: string,
+  shelfName: string,
+  allowedStates: ReadonlySet<string>,
+  backlogDir: string,
+): void {
   const text = readText(file)
   if (text === null) {
     problem('无法读取卡片')
@@ -420,7 +436,7 @@ function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates:
     if (!(sectionOf(text, '关闭条件') ?? '').trim()) problem('待落地 需要非空的 ## 关闭条件')
     if (!(sectionOf(text, '落地记录') ?? '').trim()) problem('待落地 需要非空的 ## 落地记录（开工/进行中记录）')
     if (disposition === null) problem('待落地 需要一行 去向：')
-    else if (!['proposed', 'implemented'].includes((dispositionValue(disposition) as any))) {
+    else if (!['proposed', 'implemented'].includes(dispositionValue(disposition) ?? '')) {
       problem('待落地的 去向 只能是 proposed 或 implemented')
     }
   }
@@ -430,20 +446,20 @@ function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates:
     problem('已结卡的 去向 需要 live Markdown link（载体成立）')
   }
   const landing = sectionOf(text, '落地记录')
-  if (opened >= '2026-12-25') {
+  if (opened !== undefined && opened >= '2026-12-25') {
     const realSurface = sectionOf(stripFencedCode(text), '真实面') ?? ''
     if (realSurface.trim() === '') {
       problem('opened ≥ 2026-12-25 的 issue 需要非空的 ## 真实面（写明真实 DSH/页面面由哪条 probe 覆盖，或未验证及原因）')
     }
   }
-  if (status === '已结' && opened >= '2026-12-19') {
+  if (status === '已结' && opened !== undefined && opened >= '2026-12-19') {
     if (landing === null || landing.trim() === '') {
       problem('已结 issue（opened ≥ 2026-12-19）需要非空的 ## 落地记录')
     }
     const unfenced = stripFencedCode(text)
     const surface = sectionOf(unfenced, '逃逸面清单') ?? ''
     const walkthrough = sectionOf(unfenced, '反例走查') ?? ''
-    const notApplicable = (value: any) => {
+    const notApplicable = (value: unknown) => {
       const trimmed = String(value ?? '').trim()
       if (!trimmed.startsWith('不适用')) return false
       return trimmed.slice(3).replace(/^[\s—–:：-]+/, '').trim().length > 0
@@ -465,7 +481,7 @@ function verifyIssueCard(problem: any, file: any, shelfName: any, allowedStates:
     if (!(sectionOf(text, '验收标准') ?? '').trim()) problem('有 ## 落地记录 的已结 issue 需要非空的 ## 验收标准')
     const evidence = issueEvidence(text)
     if (evidence.error) problem(evidence.error)
-    else if (evidence.value.criteria.some((item: any) => item.result === 'fail' || item.result === 'blocked')) {
+    else if (evidence.value.criteria.some((item: { result: string }) => item.result === 'fail' || item.result === 'blocked')) {
       problem('已结 issue 的 issue-evidence 不能有 fail/blocked 判据')
     }
     if (!reviewRecorded(text)) problem('已结 issue 需要 `审查：通过 — …` 或 `审查：跳过 — 理由`')
@@ -492,7 +508,7 @@ function requiresV4FixEvidence(opened: unknown, bugId: unknown): boolean {
   return true
 }
 
-function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; bugId?: string; opened?: string } = {}) {
+function fixEvidence(text: string, options: { root?: string; isArchived?: boolean; bugId?: string; opened?: string } = {}) {
   const root = resolve(options.root ?? REPO_ROOT)
   // Strip outer fenced blocks before locating `json fix-evidence` so a fake block
   // nested inside a 4-backtick/tilde documentation fence cannot shadow the real block.
@@ -539,7 +555,7 @@ function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; 
   try {
     const value = JSON.parse(match[1])
     if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'fix-evidence 必须是 JSON 对象' }
-    if (!Array.isArray(value.changes) || value.changes.length === 0 || value.changes.some((item: any) => typeof item !== 'string' || item.length === 0)) {
+    if (!Array.isArray(value.changes) || value.changes.length === 0 || value.changes.some((item: unknown) => typeof item !== 'string' || item.length === 0)) {
       return { error: 'fix-evidence.changes 必须是非空字符串数组' }
     }
     for (const key of ['red', 'green']) {
@@ -562,16 +578,24 @@ function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; 
       if (isAbsolute(guard.path) || escapes(root, resolvedGuard)) {
         return { error: `fix-evidence.guard.path 越界（超出仓库根）：${guard.path}` }
       }
+      const normalizedRelGuard = relGuard.replaceAll('\\', '/')
+      const effectiveRelGuard = (options.isArchived === true && Object.hasOwn(CONSOLIDATED_GUARD_REDIRECTS, normalizedRelGuard))
+        ? CONSOLIDATED_GUARD_REDIRECTS[normalizedRelGuard]
+        : normalizedRelGuard
+      const effectiveGuardPath = resolve(root, effectiveRelGuard)
+      if (escapes(root, effectiveGuardPath)) {
+        return { error: `fix-evidence.guard.path 越界（超出仓库根）：${guard.path}` }
+      }
       const retiredLegacyGuard = options.isArchived === true
         && typeof options.bugId === 'string'
         && LEGACY_RETIRED_REPRO_GUARD_BUG_IDS.has(options.bugId)
-        && (relGuard === 'tests/repro' || relGuard.startsWith(`tests${sep}repro${sep}`) || relGuard.startsWith('tests/repro/'))
+        && (normalizedRelGuard === 'tests/repro' || normalizedRelGuard.startsWith('tests/repro/'))
       if (!retiredLegacyGuard) {
-        if (!existsSync(resolvedGuard)) {
-          return { error: `fix-evidence.guard.path 不存在：${guard.path}` }
+        if (!existsSync(effectiveGuardPath)) {
+          return { error: `fix-evidence.guard.path 不存在：${guard.path}${effectiveRelGuard !== normalizedRelGuard ? ` -> ${effectiveRelGuard}` : ''}` }
         }
         try {
-          if (escapes(realpathSync(root), realpathSync(resolvedGuard))) {
+          if (escapes(realpathSync(root), realpathSync(effectiveGuardPath))) {
             return { error: `fix-evidence.guard.path 符号链接越界（超出仓库根）：${guard.path}` }
           }
         } catch {
@@ -617,14 +641,14 @@ function fixEvidence(text: any, options: { root?: string; isArchived?: boolean; 
   }
 }
 
-function issueEvidence(text: any) {
+function issueEvidence(text: string) {
   const match = /```json\s+issue-evidence\s*\n([\s\S]*?)\n```/.exec(normalizeText(text))
   if (match === null) return { error: '缺少 json issue-evidence 代码块' }
   try {
     const value = JSON.parse(match[1])
     if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'issue-evidence 必须是 JSON 对象' }
     if (!Array.isArray(value.changes) || value.changes.length === 0
-      || value.changes.some((item: any) => typeof item !== 'string' || item.length === 0)) {
+      || value.changes.some((item: unknown) => typeof item !== 'string' || item.length === 0)) {
       return { error: 'issue-evidence.changes 必须是非空字符串数组' }
     }
     if (!Array.isArray(value.criteria) || value.criteria.length === 0) {
@@ -643,7 +667,7 @@ function issueEvidence(text: any) {
       if (typeof gate.command !== 'string' || gate.command.trim() === '') return { error: 'issue-evidence.gates 需要非空 command' }
       if (!Number.isInteger(gate.exit)) return { error: 'issue-evidence.gates 需要整数 exit' }
     }
-    if (!Array.isArray(value.unverified) || value.unverified.some((item: any) => typeof item !== 'string')) {
+    if (!Array.isArray(value.unverified) || value.unverified.some((item: unknown) => typeof item !== 'string')) {
       return { error: 'issue-evidence.unverified 必须是字符串数组' }
     }
     return { value }
@@ -652,7 +676,15 @@ function issueEvidence(text: any) {
   }
 }
 
-function verifyBugCard(problem: any, file: any, shelfName: any, allowedStates: any, backlogDir: any, seenBugIds: any, root: any = REPO_ROOT) {
+function verifyBugCard(
+  problem: (message: string) => void,
+  file: string,
+  shelfName: string,
+  allowedStates: ReadonlySet<string>,
+  backlogDir: string,
+  seenBugIds: Set<string>,
+  root = REPO_ROOT,
+): void {
   const text = readText(file)
   if (text === null) {
     problem('无法读取卡片')
@@ -797,9 +829,15 @@ function verifyRecurrence(root: string, backlogDir: string, problem: (message: s
       const premise = typeof card.premiseFalsified === 'string'
         ? card.premiseFalsified.replace(/[^\p{L}\p{N}]+/gu, '')
         : ''
-      if (card.leverageLayer !== 'L1' || premise.length < 12) {
+      if (card.leverageLayer !== 'L1' && card.leverageLayer !== 'L2') {
         problem(
-          `${card.file}: 二次熔断 mistakeClass=${mistakeClass} 已重复；第 2 次起禁止继续只落 L3 局部补丁，必须写明 premiseFalsified（≥12 个有效字符）并升维到 L1 重切`,
+          `${card.file}: 二次熔断 mistakeClass=${mistakeClass} 已重复；第 2 次起禁止继续只落 L3–L5 局部补丁，必须写明 premiseFalsified（≥12 个有效字符）并升维到 L1/L2 重切`,
+        )
+        continue
+      }
+      if (premise.length < 12) {
+        problem(
+          `${card.file}: 二次熔断 mistakeClass=${mistakeClass} 已重复；必须写明 premiseFalsified（≥12 个有效字符）说明已证伪的旧前提`,
         )
         continue
       }
@@ -827,7 +865,7 @@ function verifyRecurrence(root: string, backlogDir: string, problem: (message: s
   }
 }
 
-function verifyResearch(backlogDir: any, summary: any) {
+function verifyResearch(backlogDir: string, summary: BacklogSummary): void {
   for (const [relativeDir, active] of [['research', true], ['_archived/research', false]] as const) {
     const root = join(backlogDir, relativeDir)
     for (const slug of directoryNames(root)) {
@@ -891,7 +929,7 @@ function verifyResearch(backlogDir: any, summary: any) {
   }
 }
 
-function verifyMethods(backlogDir: any, summary: any) {
+function verifyMethods(backlogDir: string, summary: BacklogSummary): void {
   const methodsDir = join(backlogDir, 'methods')
   const index = join(methodsDir, 'README.md')
   const indexText = readText(index) ?? ''
@@ -923,7 +961,7 @@ function verifyMethods(backlogDir: any, summary: any) {
   }
 }
 
-function verifyLinks(backlogDir: any, summary: any) {
+function verifyLinks(backlogDir: string, summary: BacklogSummary): void {
   for (const file of allMarkdownFiles(backlogDir)) {
     const text = readText(file) ?? ''
     const relSource = relative(summary.root, file).replaceAll('\\', '/')
@@ -942,17 +980,17 @@ function verifyLinks(backlogDir: any, summary: any) {
 
 /** Check the backlog's mechanical contracts. */
 export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_DIR) } = {}) {
-  const summary = {
+  const summary: BacklogSummary = {
     root,
-    problems: [] as any[],
+    problems: [],
     issues: 0,
     bugs: 0,
     methods: 0,
     research: 0,
   }
-  const problem = (message: any) => summary.problems.push((message as any))
+  const problem = (message: string) => { summary.problems.push(message) }
   const backlogDir = backlog
-  const seenBugIds = new Set()
+  const seenBugIds = new Set<string>()
 
   for (const required of REQUIRED_PATHS) {
     const file = join(backlogDir, required)
@@ -969,7 +1007,7 @@ export function verifyBacklog({ root = REPO_ROOT, backlog = join(root, BACKLOG_D
     for (const name of cardNames(dir)) {
       const file = join(dir, name)
       const relativePath = relative(root, file)
-      const cardProblem = (message: any) => problem(`${relativePath}: ${message}`)
+      const cardProblem = (message: string) => problem(`${relativePath}: ${message}`)
       const canonicalShelf = shelf.dir ?? shelfName
       if (shelf.kind === 'issue') {
         verifyIssueCard(cardProblem, file, canonicalShelf, shelf.states, backlogDir)
@@ -1022,7 +1060,7 @@ export function nextBugId({ root = REPO_ROOT, backlog = join(root, BACKLOG_DIR) 
   return `BUG-${String(next).padStart(3, '0')}`
 }
 
-function runCli(argv: any) {
+function runCli(argv: readonly string[]): number {
   const command = argv[2] ?? 'verify'
   if (command === 'verify') {
     const { problems, summary } = verifyBacklog()

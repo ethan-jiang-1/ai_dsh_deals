@@ -19,7 +19,7 @@ If the work reveals a product choice that is not in the card, return to the card
 
 ### 1.5 Write the red example before the implementation
 
-For behavior changes, add the failing test, probe, or Given/When/Then BDD scenario first and observe it fail; record the red command and failure signal in the landing record. Follow the **Two-Edit Ruler** (assert observable contract, not internal code structure so legal refactors stay green) and keep rationale concrete (name the exact principle/constraint and which decision it changed). Agent-facing contracts (tool output, render text, skill/persona clauses, route payloads, page states) must assert what the model or page actually sees; pure model behavior is observed in a real preset session and never claimed from a unit test. See [CHARTER](../../CHARTER.md) and the [deals-tdd-bdd skill](../../.agents/skills/deals-tdd-bdd/SKILL.md).
+For behavior changes, confirm the pre-agreed public seam (1-line trade-off each) first, then add the failing test, probe, or Given/When/Then BDD scenario and observe it fail; record the red command and failure signal in the landing record. Follow the **Two-Edit Ruler** (assert observable contract, not internal code structure so legal refactors stay green) and keep rationale concrete (name the exact principle/constraint and which decision it changed). Agent-facing contracts (tool output, render text, skill/persona clauses, route payloads, page states) must assert what the model or page actually sees; pure model behavior is observed in a real preset session and never claimed from a unit test. See [CHARTER](../../CHARTER.md) and the [deals-tdd-bdd skill](../../.agents/skills/deals-tdd-bdd/SKILL.md).
 
 ## 2. Implement at the right surface
 
@@ -34,7 +34,7 @@ Load `dsh-doc` before touching DSH APIs, preset rows, tools, or the client. Do n
 
 ## 3. Collect evidence, not claims
 
-For each acceptance criterion, name the real evidence owner (see [validation-evidence](validation-evidence.md)) and run it. Do not use one end-to-end demo as proof for engine, model, and page behavior.
+For each acceptance criterion, name the real evidence owner (see [validation-evidence](validation-design.md)) and run it. Do not use one end-to-end demo as proof for engine, model, and page behavior.
 
 | Surface | Evidence route |
 |---|---|
@@ -54,14 +54,14 @@ In `## 落地记录` write:
 - **变更：** the files/surfaces changed.
 - **逐条验收：** one row per criterion with `pass` / `fail` / `blocked` / `human-pending` and its evidence pointer.
 - **验证命令：** commands actually run and their exit status.
-- **审查：** `审查：通过 — <reviewer/date/scope>` or `审查：跳过 — <reason>`. A skipped review is not `verified`.
+- **审查：** run Fresh-Context `Spec ∥ Standards` Two-Axis Review (using `CODING_STANDARDS.md`, keeping both axes separate and cited) and record `审查：通过 — <reviewer/date/scope>` or `审查：跳过 — <reason>`. A skipped review is not `verified`.
 - **未验证边界：** what the evidence does not prove.
 
 Then add the machine-readable block. The verifier checks its shape, not whether the claims are true:
 
 ````json issue-evidence
 {
-  "changes": ["packages/dsh-deals-butler/src/client/index.ts", "tests/client/view-render.test.ts"],
+  "changes": ["packages/dsh-deals-butler/src/client/index.ts", "tests/client/view-render.client.test.ts"],
   "criteria": [
     { "criterion": "<the acceptance criterion>", "result": "pass", "evidence": "<command or artifact>" }
   ],
@@ -78,6 +78,7 @@ Then add the machine-readable block. The verifier checks its shape, not whether 
 
 Only when every criterion is `pass` (or a human has explicitly accepted a `human-pending` result):
 
+0. **经验内化（归档前必问）：** review pitfalls and reusable patterns discovered during implementation and Two-Axis Review; route each generalizable lesson to the highest fitting durable lever (L1 shared primitive → L2 static/AST gate → Review-only `CODING_STANDARDS.md` → owning subtree `AGENTS.md` → living Agent Note), never leaving it only in chat or an archived card.
 1. set `可关闭：是` and `status: 已结` in the card;
 2. `git mv` the card to `_backlog/_archived/settled_issues/`;
 3. update the active issue index and the archive index;

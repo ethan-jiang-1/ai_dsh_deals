@@ -4,7 +4,18 @@
  */
 const XFAIL_DIAG_RE = /XFAIL BUG-\d{3,5}:/
 
-export default async function* testTelemetryReporter(source: AsyncIterable<any>) {
+export default async function* testTelemetryReporter(source: AsyncIterable<{
+  readonly type?: string
+  readonly data?: {
+    readonly message?: unknown
+    readonly name?: unknown
+    readonly file?: unknown
+    readonly nesting?: number
+    readonly details?: { readonly type?: unknown; readonly duration_ms?: unknown }
+    readonly duration_ms?: unknown
+    readonly counts?: Record<string, unknown>
+  }
+}>) {
   const leafTests: Array<{ name: string; file: string; durationMs: number; status: 'pass' | 'fail' }> = []
   const hollowFiles: string[] = []
   let xfailCount = 0

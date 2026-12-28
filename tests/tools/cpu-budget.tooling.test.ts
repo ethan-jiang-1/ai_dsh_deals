@@ -48,9 +48,9 @@ test('DEALS_TEST_WORKERS overrides the budget and junk values fall back to defau
 })
 
 test('hasExplicitConcurrencyFlag detects --test-concurrency before -- separator only', () => {
-  assert.equal(hasExplicitConcurrencyFlag(['--test-concurrency=2', 'tests/engine/money.test.ts']), true)
-  assert.equal(hasExplicitConcurrencyFlag(['--test-concurrency', '2', 'tests/engine/money.test.ts']), true)
-  assert.equal(hasExplicitConcurrencyFlag(['tests/engine/money.test.ts']), false)
+  assert.equal(hasExplicitConcurrencyFlag(['--test-concurrency=2', 'tests/engine/money.unit.test.ts']), true)
+  assert.equal(hasExplicitConcurrencyFlag(['--test-concurrency', '2', 'tests/engine/money.unit.test.ts']), true)
+  assert.equal(hasExplicitConcurrencyFlag(['tests/engine/money.unit.test.ts']), false)
   assert.equal(hasExplicitConcurrencyFlag(['--', '--test-concurrency=2']), false)
 })
 

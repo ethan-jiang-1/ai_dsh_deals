@@ -2,6 +2,7 @@ import { buildSessionFileAddress } from './cockpit-seams.ts'
 import { openRightbarResourceSplit } from './dsh-bridge.ts'
 import { formatEvidenceScopeLabel, localizeEvidenceLocator } from './helpers.ts'
 import { isDealCanvasMeta } from '../engine/deal-canvas-core.ts'
+import { verdictToCode, type VerdictCode } from '../engine/i18n-codes.ts'
 import {
   matchLiveWorkflowSubagents,
   normalizeWorkflowAuditMeta,
@@ -578,12 +579,12 @@ export function createToolviewModule(
       }
 
       const stInfo = statusMap[normalized.status] ?? statusMap.completed
-      const verdictLabel = (raw: string): string => {
-        if (raw === '能接') return t('verdict.accept')
-        if (raw === '有条件接') return t('verdict.conditional')
-        if (raw === '不能接') return t('verdict.reject')
-        if (raw === '待核实') return t('health.unverified')
-        return raw
+      const verdictLabel = (codeOrRaw: VerdictCode | string): string => {
+        const code = verdictToCode(codeOrRaw)
+        if (code === 'accept') return t('verdict.accept')
+        if (code === 'conditional') return t('verdict.conditional')
+        if (code === 'reject') return t('verdict.reject')
+        return t('health.unverified')
       }
       const compatible = normalized.evidenceRouteCompatible
       const rawSidebar = ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight
@@ -634,7 +635,7 @@ export function createToolviewModule(
           h('strong', null, normalized.title || t('wfAuditTitle')),
           h(Badge, { tone: stInfo.tone }, t(stInfo.labelKey)),
           normalized.verdict
-            ? h(Badge, { tone: normalized.verdict === '不能接' ? 'danger' : normalized.verdict === '能接' ? 'success' : 'warn' }, verdictLabel(normalized.verdict))
+            ? h(Badge, { tone: normalized.verdictCode === 'reject' ? 'danger' : normalized.verdictCode === 'accept' ? 'success' : 'warn' }, verdictLabel(normalized.verdictCode))
             : null,
           normalized.asOf ? h('span', { className: 'dbt-tv-meta dbt-tabular' }, normalized.asOf) : null,
           isStandalone && typeof props?.inspect === 'function'

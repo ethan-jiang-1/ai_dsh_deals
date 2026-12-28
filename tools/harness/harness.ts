@@ -45,18 +45,18 @@ The default home is isolated under this repository; re-running setup there
 updates its own harness without --reuse-existing.`)
 }
 
-function expandHome(value: any) {
+function expandHome(value: string): string {
   if (value === '~') return process.env.HOME ?? value
   if (value.startsWith('~/')) return join(process.env.HOME ?? '', value.slice(2))
   return value
 }
 
-function resolveHome(value: any) {
+function resolveHome(value: string): string {
   return resolve(isAbsolute(value) ? value : join(repoRoot, value))
 }
 
 /** Return the first lexical component that is a symlink or resolves elsewhere. */
-function symlinkedPathComponent(value: any): string | null {
+function symlinkedPathComponent(value: string): string | null {
   let current = resolve(value)
   while (true) {
     try {
@@ -65,7 +65,7 @@ function symlinkedPathComponent(value: any): string | null {
       if (realpathSync(current) !== current) return current
       return null
     } catch (error) {
-      if (error && typeof error === 'object' && (error as any).code === 'ENOENT') {
+      if (error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT') {
         const parent = dirname(current)
         if (parent === current) return null
         current = parent
@@ -150,7 +150,7 @@ if (requestedHome === defaultHomePath && (defaultHomeUsesSymlink || defaultHomeH
 const isolatedHome = requestedHome === defaultHomePath
 const env: NodeJS.ProcessEnv = { ...process.env, ...compileCacheEnv(), DSH_HOME: home, ...repoPnpmStoreEnv(repoRoot) }
 
-function runDsh(args: any, { quiet = false, env: commandEnv = env } = {}) {
+function runDsh(args: string[], { quiet = false, env: commandEnv = env } = {}) {
   const result = spawnSync('dsh', args, {
     cwd: repoRoot,
     env: commandEnv,

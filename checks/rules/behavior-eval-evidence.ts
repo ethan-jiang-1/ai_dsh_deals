@@ -8,13 +8,25 @@
  * with the exact rerun command.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { walkRepoFiles } from '../lib/shared-fs.ts'
-import { SCENARIO_IDS, type ScenarioId } from '../lib/behavior-eval-scenarios.ts'
+import {
+  CAPABILITY_SLICE_IDS,
+  CORE_RELEASE_MIN_SCENARIOS,
+  SCENARIO_IDS,
+  type CapabilitySliceId,
+  type ScenarioId,
+} from '../lib/behavior-eval-scenarios.ts'
 
-export { SCENARIO_IDS, type ScenarioId }
+export {
+  CAPABILITY_SLICE_IDS,
+  CORE_RELEASE_MIN_SCENARIOS,
+  SCENARIO_IDS,
+  type CapabilitySliceId,
+  type ScenarioId,
+}
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const RECORD_REL = 'docs/verification/behavior-eval-current.json'
@@ -22,6 +34,10 @@ const BEHAVIOR_EVAL_TRIGGER_PATHS = [
   'packages/dsh-deals-butler/presets',
   'packages/dsh-deals-butler/archetypes',
   'packages/dsh-deals-butler/src/tools',
+  'packages/dsh-deals-butler/src/engine/deal-clause-text.ts',
+  'packages/dsh-deals-butler/src/engine/workflow/lib/role-prompt.ts',
+  'packages/dsh-deals-butler/src/engine/workflow/lib/runner-loop.ts',
+  'packages/dsh-deals-butler/src/engine/workflow/lib/host-step.ts',
   'packages/dsh-deals-butler/src/engine/analyze-payload-schemas.ts',
   'packages/dsh-deals-butler/src/engine/guard-policy.ts',
   'packages/dsh-deals-butler/src/engine/risks.ts',
@@ -84,7 +100,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const OWNER_RE = /^@[a-z0-9._-]+$/i
-const MAX_UNVERIFIED_DAYS = 14
+const MIN_RELEASE_SCENARIOS = CORE_RELEASE_MIN_SCENARIOS
+const VALID_STATUSES: ReadonlySet<string> = new Set(['verified', 'partial', 'failed', 'unverified'])
 const PROTOCOL_REL = 'docs/verification/BEHAVIOR-EVAL-PROTOCOL.md'
 
 function parseIsoDateUtcMs(raw: string): number | null {
@@ -99,11 +116,21 @@ function parseIsoDateUtcMs(raw: string): number | null {
   return ms
 }
 
-function todayLocalIso(): string {
-  const override = process.env.CODE_INVARIANTS_TODAY
-  if (override && parseIsoDateUtcMs(override) !== null) return override
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+function isFullCleanReleaseReport(report: Record<string, unknown>, meta: Record<string, unknown>, summary: Record<string, unknown>): boolean {
+  return summary.scenarioCount === SCENARIO_IDS.length
+    && summary.passAllKScenarios === summary.scenarioCount
+    && Number(meta.trialsPerScenario ?? 0) >= 3
+    && Number(summary.timeoutCount ?? 0) === 0
+    && Number(summary.errorCount ?? 0) === 0
+    && Number(summary.inputRequiredCount ?? 0) === 0
+    && meta.tier !== 'smoke'
+    && report.schema === 1
+}
+
+function validateRerunCommand(record: Record<string, unknown>, problems: string[]): void {
+  if (typeof record.rerunCommand !== 'string' || !record.rerunCommand.includes('probe:behavior-eval:live')) {
+    problems.push(`${RECORD_REL} 为 ${String(record.status)} 时必须写包含 probe:behavior-eval:live 的 rerunCommand`)
+  }
 }
 
 export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEvalEvidenceReport {
@@ -123,8 +150,8 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
   }
   if (!isPlainObject(record)) return { problems: [`${RECORD_REL} 顶层必须是对象`], record: null }
   if (record.schema !== 1) problems.push(`${RECORD_REL} 的 schema 必须是 1`)
-  if (record.status !== 'verified' && record.status !== 'unverified') {
-    problems.push(`${RECORD_REL} 的 status 必须是 verified 或 unverified`)
+  if (typeof record.status !== 'string' || !VALID_STATUSES.has(record.status)) {
+    problems.push(`${RECORD_REL} 的 status 必须是 verified、partial、failed 或 unverified`)
   }
   const verifiedAtMs = typeof record.verifiedAt === 'string' ? parseIsoDateUtcMs(record.verifiedAt) : null
   if (verifiedAtMs === null) {
@@ -134,7 +161,7 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
     problems.push(`${RECORD_REL} 缺少 64 位 triggerDigest`)
   } else if (record.triggerDigest !== computeBehaviorEvalTriggerDigest(root)) {
     problems.push(
-      `${RECORD_REL} 的 triggerDigest 与当前 model-visible 触发面不一致；复跑 pnpm probe:behavior-eval:live --trials 3 --inherit-default-model 后更新记录`,
+      `${RECORD_REL} 的 triggerDigest 与当前 model-visible 触发面不一致；复跑 pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model 后更新记录`,
     )
   }
   if (record.status === 'unverified') {
@@ -144,54 +171,128 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
     if (typeof record.owner !== 'string' || !OWNER_RE.test(record.owner)) {
       problems.push(`${RECORD_REL} 为 unverified 时必须写合法 owner（如 @deals-owner）`)
     }
-    const expiresMs = typeof record.expires === 'string' ? parseIsoDateUtcMs(record.expires) : null
-    if (expiresMs === null) {
-      problems.push(`${RECORD_REL} 为 unverified 时必须写合法 YYYY-MM-DD expires（不超过 verifiedAt + ${MAX_UNVERIFIED_DAYS} 天）`)
+    validateRerunCommand(record, problems)
+  } else if (record.status === 'partial' || record.status === 'failed') {
+    if (typeof record.unverifiedReason !== 'string' || record.unverifiedReason.trim() === '') {
+      problems.push(`${RECORD_REL} 为 ${record.status} 时必须写 unverifiedReason`)
+    }
+    if (typeof record.owner !== 'string' || !OWNER_RE.test(record.owner)) {
+      problems.push(`${RECORD_REL} 为 ${record.status} 时必须写合法 owner（如 @deals-owner）`)
+    }
+    validateRerunCommand(record, problems)
+    if (typeof record.report !== 'string' || record.report.trim() === '') {
+      problems.push(`${RECORD_REL} 为 ${record.status} 时缺少 report 相对路径`)
+    } else if (isAbsolute(record.report)) {
+      problems.push(`${RECORD_REL} 的 report 必须是相对路径`)
     } else {
-      const todayMs = parseIsoDateUtcMs(todayLocalIso()) ?? Date.now()
-      if (expiresMs < todayMs) {
-        problems.push(`${RECORD_REL} 的 unverified 记录已过期（expires=${String(record.expires)} < today=${todayLocalIso()}）`)
-      }
-      if (verifiedAtMs !== null && expiresMs > verifiedAtMs + MAX_UNVERIFIED_DAYS * 86_400_000) {
-        problems.push(`${RECORD_REL} 的 unverified expires=${String(record.expires)} 超过 verifiedAt + ${MAX_UNVERIFIED_DAYS} 天上限`)
+      const reportPath = resolve(root, record.report)
+      const relReport = relative(root, reportPath)
+      if (relReport.startsWith('..') || !existsSync(reportPath) || lstatSync(reportPath).isSymbolicLink()) {
+        problems.push(`${RECORD_REL} 的 report 不存在、为符号链接或越出仓库根目录：${record.report}`)
+      } else {
+        try {
+          const parsed = JSON.parse(readFileSync(reportPath, 'utf8')) as unknown
+          if (!isPlainObject(parsed)) {
+            problems.push(`${record.report} 顶层必须是对象`)
+          } else {
+            const meta = isPlainObject(parsed.meta) ? parsed.meta : null
+            const summary = isPlainObject(parsed.summary) ? parsed.summary : null
+            if (meta === null || typeof meta.triggerDigest !== 'string' || meta.triggerDigest !== record.triggerDigest) {
+              problems.push(`${record.report} 的 meta.triggerDigest 缺失或与 ${RECORD_REL} 的 triggerDigest 不一致`)
+            }
+            if (summary === null) {
+              problems.push(`${record.report} 缺少 summary`)
+            } else {
+              const totalRuns = Number(summary.totalRuns)
+              const passedRuns = Number(summary.passedRuns)
+              const scenarioCount = Number(summary.scenarioCount)
+              const readNonNegInt = (val: unknown, field: string): number | null => {
+                if (typeof val !== 'number' || !Number.isInteger(val) || val < 0) {
+                  problems.push(`${record.report} 的 summary.${field} 必须是非负整数`)
+                  return null
+                }
+                return val
+              }
+              const timeoutCount = readNonNegInt(summary.timeoutCount, 'timeoutCount')
+              const errorCount = readNonNegInt(summary.errorCount, 'errorCount')
+              const inputRequiredCount = readNonNegInt(summary.inputRequiredCount, 'inputRequiredCount')
+              if (!Number.isInteger(totalRuns) || totalRuns <= 0) {
+                problems.push(`${record.report} 的 summary.totalRuns 必须是正整数`)
+              }
+              if (!Number.isInteger(passedRuns) || passedRuns < 0 || passedRuns > totalRuns) {
+                problems.push(`${record.report} 的 summary.passedRuns 必须是 0..totalRuns 的整数`)
+              }
+              if (!Number.isInteger(scenarioCount) || scenarioCount <= 0) {
+                problems.push(`${record.report} 的 summary.scenarioCount 必须是正整数`)
+              }
+              if (record.status === 'partial') {
+                if (passedRuns <= 0) {
+                  problems.push(`${record.report} 的 passedRuns 为 0，不应标为 partial（应标为 failed）`)
+                }
+                if (meta !== null && isFullCleanReleaseReport(parsed, meta, summary)) {
+                  problems.push(`${record.report} 已满足完整 Release pass^3，不应标为 partial（请用 --record 记录为 verified）`)
+                }
+              } else {
+                const hasAnyFailure = passedRuns < totalRuns
+                  || (timeoutCount !== null && timeoutCount > 0)
+                  || (errorCount !== null && errorCount > 0)
+                  || (inputRequiredCount !== null && inputRequiredCount > 0)
+                if (!hasAnyFailure) {
+                  problems.push(`${record.report} 无任何失败/超时/错误/input-required，不应标为 failed`)
+                }
+              }
+            }
+          }
+        } catch (error) {
+          problems.push(`${record.report} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
+        }
       }
     }
   } else if (record.status === 'verified') {
+    if (SCENARIO_IDS.length < MIN_RELEASE_SCENARIOS) {
+      problems.push(`SCENARIO_IDS 数量 (${SCENARIO_IDS.length}) 低于 Release 最低门槛 (${MIN_RELEASE_SCENARIOS})`)
+    }
     if (typeof record.report !== 'string' || record.report.trim() === '') {
       problems.push(`${RECORD_REL} 缺少 report 相对路径`)
+    } else if (isAbsolute(record.report)) {
+      problems.push(`${RECORD_REL} 的 report 必须是相对路径`)
     } else {
-    const reportPath = resolve(root, record.report)
-    if (!existsSync(reportPath)) {
-      problems.push(`${RECORD_REL} 的 report 不存在：${record.report}`)
-    } else {
-      try {
-        const report = JSON.parse(readFileSync(reportPath, 'utf8')) as Record<string, unknown>
-        const summary = isPlainObject(report.summary) ? report.summary : null
-        if (summary === null) {
-          problems.push(`${record.report} 缺少 summary`)
-        } else {
-          if (summary.scenarioCount !== SCENARIO_IDS.length) {
-            problems.push(`${record.report} 的 scenarioCount 必须是 ${SCENARIO_IDS.length}`)
+      const reportPath = resolve(root, record.report)
+      const relReport = relative(root, reportPath)
+      if (relReport.startsWith('..') || !existsSync(reportPath) || lstatSync(reportPath).isSymbolicLink()) {
+        problems.push(`${RECORD_REL} 的 report 不存在或为符号链接：${record.report}`)
+      } else {
+        try {
+          const report = JSON.parse(readFileSync(reportPath, 'utf8')) as Record<string, unknown>
+          const summary = isPlainObject(report.summary) ? report.summary : null
+          if (summary === null) {
+            problems.push(`${record.report} 缺少 summary`)
+          } else {
+            if (summary.scenarioCount !== SCENARIO_IDS.length) {
+              problems.push(`${record.report} 的 scenarioCount 必须是 ${SCENARIO_IDS.length}`)
+            }
+            if (summary.passAllKScenarios !== summary.scenarioCount) {
+              problems.push(`${record.report} 不是全场景 pass^k：${String(summary.passAllKScenarios)}/${String(summary.scenarioCount)}`)
+            }
+            if (Number(summary.timeoutCount ?? 0) !== 0) problems.push(`${record.report} 记录了 timeout`)
+            if (Number(summary.errorCount ?? 0) !== 0) problems.push(`${record.report} 记录了 error`)
+            if (Number(summary.inputRequiredCount ?? 0) !== 0) problems.push(`${record.report} 记录了 input-required`)
           }
-          if (summary.passAllKScenarios !== summary.scenarioCount) {
-            problems.push(`${record.report} 不是全场景 pass^k：${String(summary.passAllKScenarios)}/${String(summary.scenarioCount)}`)
+          const meta = isPlainObject(report.meta) ? report.meta : null
+          if (meta === null || Number(meta.trialsPerScenario ?? 0) < 3) {
+            problems.push(`${record.report} 的 trialsPerScenario 必须 ≥ 3（pass^k 的 k 不得低于 3）`)
           }
-          if (Number(summary.timeoutCount ?? 0) !== 0) problems.push(`${record.report} 记录了 timeout`)
-          if (Number(summary.errorCount ?? 0) !== 0) problems.push(`${record.report} 记录了 error`)
-          if (Number(summary.inputRequiredCount ?? 0) !== 0) problems.push(`${record.report} 记录了 input-required`)
+          if (meta !== null && meta.tier !== undefined && meta.tier !== 'release') {
+            problems.push(`${record.report} 的 verified 记录仅允许 release 档报告，禁止用 smoke 档冒充 verified`)
+          }
+          if (meta === null || typeof meta.triggerDigest !== 'string' || meta.triggerDigest !== record.triggerDigest) {
+            problems.push(`${record.report} 的 meta.triggerDigest 缺失或与 ${RECORD_REL} 的 triggerDigest 不一致`)
+          }
+        } catch (error) {
+          problems.push(`${record.report} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
         }
-        const meta = isPlainObject(report.meta) ? report.meta : null
-        if (meta === null || Number(meta.trialsPerScenario ?? 0) < 3) {
-          problems.push(`${record.report} 的 trialsPerScenario 必须 ≥ 3（pass^k 的 k 不得低于 3）`)
-        }
-        if (meta === null || typeof meta.triggerDigest !== 'string' || meta.triggerDigest !== record.triggerDigest) {
-          problems.push(`${record.report} 的 meta.triggerDigest 缺失或与 ${RECORD_REL} 的 triggerDigest 不一致`)
-        }
-      } catch (error) {
-        problems.push(`${record.report} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
       }
     }
-  }
     if (typeof record.rawTranscriptAudit !== 'string' || record.rawTranscriptAudit.trim() === '') {
       problems.push(`${RECORD_REL} 缺少 rawTranscriptAudit（审过原始 transcript 的说明）`)
     }
@@ -204,17 +305,27 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
         problems.push(`${PROTOCOL_REL} 缺少当前 SCENARIO_IDS 场景说明：\`${id}\``)
       }
     }
+    for (const slice of CAPABILITY_SLICE_IDS) {
+      if (!protocolText.includes(`\`${slice}\``)) {
+        problems.push(`${PROTOCOL_REL} 缺少当前 CAPABILITY_SLICE_IDS 切片说明：\`${slice}\``)
+      }
+    }
     if (protocolText.includes('8/8')) {
       problems.push(`${PROTOCOL_REL} 仍残留过期口径 "8/8"；请同步为当前 ${SCENARIO_IDS.length}/${SCENARIO_IDS.length}`)
     }
     if (protocolText.includes('6 核心场景 + 2 负向控制')) {
-      problems.push(`${PROTOCOL_REL} 仍残留过期标题 "6 核心场景 + 2 负向控制"；请同步为 12 场景`)
+      problems.push(`${PROTOCOL_REL} 仍残留过期标题 "6 核心场景 + 2 负向控制"；请同步为 ${SCENARIO_IDS.length} 场景`)
+    }
+    if (protocolText.includes('14 天过期制')) {
+      problems.push(`${PROTOCOL_REL} 仍残留过期口径 "14 天过期制"；请同步为四态证据模型`)
     }
   }
   return { problems, record }
 }
 
-const invokedAsScript = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const invokedAsScript = process.argv[1] !== undefined
+  && existsSync(process.argv[1])
+  && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 if (invokedAsScript) {
   if (process.argv.includes('--print-digest')) {
     console.log(computeBehaviorEvalTriggerDigest())

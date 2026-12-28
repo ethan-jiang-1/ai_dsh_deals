@@ -617,7 +617,7 @@ test('Issue 01 P1 #3/#4/#5/#7/#8/#9: Cordis scope, PickOutcome, draft preserve, 
     },
   })
   dossierEnv.plugin.fusionStore.setSnapshotData(SAMPLE_SNAPSHOT)
-  dossierEnv.plugin.fusionStore.setFocusAnchor('OPP-1102')
+  dossierEnv.plugin.fusionStore.setFocusAnchor('OPP-1102', 's1')
   const dossierReg = dossierEnv.activeRegs().find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-deals-butler/dossier')!
   const dossierTree = renderTreeWithHooks(dossierReg.comp, { sessionId: 's1', t: (k: string) => k })
   const evBtns = findElements(dossierTree, (el) => el.type === 'button' && el.props?.className === 'dbt-evidence-btn')
