@@ -717,3 +717,27 @@ test('Wave 1 security hardening: blocks fs.promises/fsp aliases, same-function c
   )
 })
 
+
+
+test('no-discarded-wait-for-selector also blocks standalone waitFor/waitForDom/withDeadline catches', () => {
+  withTempRepo(
+    {
+      'probes/e2e/bad-waits.ts': [
+        "import { waitForDom, waitFor, withDeadline } from './shared/wait-for.ts'",
+        'export async function f() {',
+        '  await waitForDom(() => true, "x").catch(() => {})',
+        '  await waitFor(() => true).catch(() => false)',
+        '  await withDeadline(Promise.resolve(1), 10, "x").catch(() => null)',
+        '  await waitFor(() => true).catch((err) => { throw err })',
+        '  const kept = await waitForDom(() => true, "x").catch(() => false)',
+        '  return kept',
+        '}',
+      ].join('\n'),
+    },
+    (root) => {
+      const report = verifyCodeInvariants(root)
+      const hits = report.problems.filter((p) => p.includes('no-discarded-wait-for-selector') && p.includes('bad-waits.ts'))
+      assert.equal(hits.length, 4, JSON.stringify(report.problems))
+    },
+  )
+})

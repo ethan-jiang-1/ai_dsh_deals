@@ -161,18 +161,20 @@ export async function inspectPage(options: InspectPageOptions): Promise<InspectP
         throw new Error(`打开 URL 失败：${navError}`)
       }
       let text = ''
-      await waitFor(
-        async () => {
-          text = await page.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
-          const diagnosis = diagnoseAccessFailure(text)
-          if (diagnosis !== undefined) throw new Error(diagnosis)
-          return text.includes('Business butler') || text.includes("This week's three questions") || text.includes('生意管家')
-        },
-        { timeoutMs: 30_000, intervalMs: 250, label: '生意管家 page load' },
-      ).catch((err) => {
+      try {
+        await waitFor(
+          async () => {
+            text = await page.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+            const diagnosis = diagnoseAccessFailure(text)
+            if (diagnosis !== undefined) throw new Error(diagnosis)
+            return text.includes('Business butler') || text.includes("This week's three questions") || text.includes('生意管家')
+          },
+          { timeoutMs: 30_000, intervalMs: 250, label: '生意管家 page load' },
+        )
+      } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         if (!msg.startsWith('waitFor:')) throw err
-      })
+      }
       if (!text.includes('Business butler') && !text.includes("This week's three questions") && !text.includes('生意管家')) {
         throw new Error(`页面没有进入生意管家：\n${tailRedacted(text)}`)
       }
@@ -188,7 +190,7 @@ export async function inspectPage(options: InspectPageOptions): Promise<InspectP
             && !body.includes('读取中…') && !body.includes('Loading…');
         })()`,
         { timeoutMs: 20_000, intervalMs: 250, label: 'page-inspect loading settle' },
-      ).catch(() => {})
+      )
       const EXPAND_ALL_EXPR = `(() => {
         for (const button of document.querySelectorAll('button.dbt-expand-btn[aria-expanded="false"]')) button.click();
         for (const details of document.querySelectorAll('details')) details.open = true;
@@ -208,7 +210,7 @@ export async function inspectPage(options: InspectPageOptions): Promise<InspectP
             return ${expectedJson}.every((n) => body.includes(n));
           })()`,
           { timeoutMs: 20_000, intervalMs: 250, label: 'expected text' },
-        ).catch(() => {})
+        )
       }
       initialText = await page.evaluate<string>('document.body?.innerText ?? ""')
       const homeShot = await page.screenshot('home.png')
@@ -239,7 +241,7 @@ export async function inspectPage(options: InspectPageOptions): Promise<InspectP
               return /Could not|刷新失败|未读取|离线|连接失败|network|fetch/i.test(body);
             })()`,
             { timeoutMs: 10_000, intervalMs: 150, label: 'offline refresh outcome' },
-          ).catch(() => {})
+          )
           await dismissWelcome()
           afterText = await page.evaluate<string>('document.body?.innerText ?? ""')
           const afterShot = await page.screenshot('after-refresh.png')

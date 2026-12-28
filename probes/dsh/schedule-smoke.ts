@@ -128,24 +128,26 @@ async function main() {
   } | undefined
   let done: { readonly remainingActive?: number } | undefined
   let error: unknown
-  await waitFor(
-    () => {
-      probe = latestJsonLine<typeof probe>(stdoutText, 'SCHEDULE_PROBE')
-      done = latestJsonLine<typeof done>(stdoutText, 'SCHEDULE_PROBE_DONE')
-      error = latestJsonLine(stdoutText, 'SCHEDULE_PROBE_ERROR')
-      if (error !== undefined) return true
-      if (probe !== undefined && done !== undefined) return true
-      if (!serverRunning()) {
-        const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
-        throw new Error(`harness 在 schedule 探针完成前退出：\n${tail(detail)}`)
-      }
-      return false
-    },
-    { timeoutMs, intervalMs: 250, label: 'schedule probe' },
-  ).catch((err) => {
+  try {
+    await waitFor(
+      () => {
+        probe = latestJsonLine<typeof probe>(stdoutText, 'SCHEDULE_PROBE')
+        done = latestJsonLine<typeof done>(stdoutText, 'SCHEDULE_PROBE_DONE')
+        error = latestJsonLine(stdoutText, 'SCHEDULE_PROBE_ERROR')
+        if (error !== undefined) return true
+        if (probe !== undefined && done !== undefined) return true
+        if (!serverRunning()) {
+          const detail = [stdoutText, stderrText].filter(Boolean).join('\n')
+          throw new Error(`harness 在 schedule 探针完成前退出：\n${tail(detail)}`)
+        }
+        return false
+      },
+      { timeoutMs, intervalMs: 250, label: 'schedule probe' },
+    )
+  } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (!message.startsWith('waitFor:')) throw err
-  })
+  }
   if (error !== undefined) throw new Error(`schedule 探针失败：${JSON.stringify(error)}`)
   if (probe === undefined || done === undefined) {
     const detail = [stdoutText, stderrText].filter(Boolean).join('\n')

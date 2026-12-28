@@ -56,7 +56,7 @@ async function main(): Promise<void> {
       page.evaluate,
       `(() => { const text = document.body?.innerText ?? ''; return text.includes('眼前生意盘') || text.includes('Deals at a glance') || text.includes('本周三问') || text.includes("This week's three questions"); })()`,
       { timeoutMs: 30_000, intervalMs: 250, label: 'home heading' },
-    ).catch(() => {})
+    )
     await dismissWelcome()
     await waitForFrames(page.evaluate, 3)
     await dismissWelcome()
@@ -64,7 +64,7 @@ async function main(): Promise<void> {
       page.evaluate,
       `(() => { const text = document.body?.innerText ?? ''; return !text.includes('正在读取本地数据') && !text.includes('Reading local data'); })()`,
       { timeoutMs: 20_000, intervalMs: 250, label: 'initial snapshot loaded' },
-    ).catch(() => {})
+    )
 
     const initial = await bodyText()
     must(
@@ -93,7 +93,7 @@ async function main(): Promise<void> {
     await waitFor(
       async () => (await homeText()).includes(marker),
       { timeoutMs: 15_000, intervalMs: 250, label: `quick refresh marker ${marker}` },
-    ).catch(() => {})
+    )
     const afterQuick = await homeText()
     const afterQuickBody = await bodyText()
     const quickChanged = afterQuick.includes(marker)
@@ -110,7 +110,7 @@ async function main(): Promise<void> {
     await waitFor(
       async () => (await homeText()).includes(marker),
       { timeoutMs: 15_000, intervalMs: 250, label: `topbar refresh marker ${marker}` },
-    ).catch(() => {})
+    )
     const afterTop = await homeText()
     console.log(`topbar refresh after quick: marker visible = ${afterTop.includes(marker)}`)
     page.runtimeGuard.assertClean('ledger-quick-refresh')

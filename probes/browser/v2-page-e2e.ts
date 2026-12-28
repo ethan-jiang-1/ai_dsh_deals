@@ -108,7 +108,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
         return txt.includes('Continue') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')
       },
       { timeoutMs: 30_000, intervalMs: 300, label: 'demo initial paint' },
-    ).catch(() => {})
+    )
     await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, h.profile))
     await waitForFrames(browser.evaluate, 4)
     await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, h.profile))
@@ -123,7 +123,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
         return false
       },
       { timeoutMs: 16_000, intervalMs: 300, label: 'demo landing ready' },
-    ).catch(() => {})
+    )
     if (!ready) throw new Error('demo landing page did not render')
 
     // 0. Cold-boot untouched blank session must NOT produce a false HomeActivityBar
@@ -174,7 +174,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       return true;
     })()`)
     if (!clickedDeal) throw new Error('OPP-1101 deal card not found on V8.2 board')
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-toggle-sandbox-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'sandbox toggle button' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-toggle-sandbox-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'sandbox toggle button' })
     const clickedSandbox = await browser.evaluate(`(() => {
       const btn = document.querySelector('[data-testid="v8-toggle-sandbox-btn"]');
       if (!btn) return false;
@@ -182,7 +182,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       return true;
     })()`)
     if (!clickedSandbox) throw new Error('v8-toggle-sandbox-btn not found in OPP-1101 drawer')
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="margin-ruler"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'margin-ruler' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="margin-ruler"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'margin-ruler' })
 
     const rulerOverlap = await browser.evaluate(`(() => {
       const checkGroup = (selector) => {
@@ -209,7 +209,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       setter.call(input, '58');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="unsolvable-notice"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'unsolvable-notice' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="unsolvable-notice"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'unsolvable-notice' })
     const unsolvableCheck = await browser.evaluate<{ hasNotice: boolean; hasBad: boolean; text: string }>(`(() => {
       const box = document.querySelector('[data-testid="quote-sandbox"]');
       const notice = document.querySelector('[data-testid="unsolvable-notice"]');
@@ -226,7 +226,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       setter.call(input, '-50');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="sandbox-dirty-banner"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'sandbox-dirty-banner' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="sandbox-dirty-banner"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'sandbox-dirty-banner' })
     const dirtyCheck = await browser.evaluate<{ hasBanner: boolean; hasStale: boolean }>(`(() => ({
       hasBanner: Boolean(document.querySelector('[data-testid="sandbox-dirty-banner"]')),
       hasStale: Boolean(document.querySelector('.dbt-sandbox-results.stale')),
@@ -243,7 +243,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       return true;
     })()`)
     if (!battleCardOk) throw new Error('v8-battle-card-toggle missing in sandbox')
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-battle-card"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-battle-card' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-battle-card"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-battle-card' })
     const hasBattleCard = await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-battle-card"]'))`)
     if (!hasBattleCard) throw new Error('v8-battle-card did not render after clicking toggle')
 
@@ -256,7 +256,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       return btn.id || null;
     })()`)
     if (!triggerCheck) throw new Error('evidence trigger button not found')
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-drawer-original-view' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'v8-drawer-original-view' })
 
     const topbarClip = await browser.evaluate<{ missing: true } | { missing: false; overflow: boolean; scrollWidth: number; clientWidth: number; clippedButtons: Array<string | null>; hasInlineOrig: boolean; hasStackedDock: boolean }>(`(() => {
       const bar = document.querySelector('.dbt-topbar');
@@ -290,7 +290,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
         return !next.origStillOpen && next.activeId === triggerCheck
       },
       { timeoutMs: 4000, intervalMs: 100, label: 'Escape focus recovery' },
-    ).catch(() => {})
+    )
     const finalFocusAfterEsc = focusAfterEsc as { origStillOpen: boolean; activeId: string | null } | null
     if (!finalFocusAfterEsc || finalFocusAfterEsc.origStillOpen) throw new Error('Escape did not exit inline original view back to deal brief')
     if (finalFocusAfterEsc.activeId !== triggerCheck) {
@@ -310,7 +310,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
         return !state.drawerOpen && state.activeId === 'dbt-v8-deal-btn-OPP-1101'
       },
       { timeoutMs: 4000, intervalMs: 100, label: 'second Escape closes drawer and restores deal-card focus' },
-    ).catch(() => {})
+    )
     if (secondEscState.value?.drawerOpen) throw new Error('second Escape did not close the single DealBriefDrawer')
     if (secondEscState.value?.activeId !== 'dbt-v8-deal-btn-OPP-1101') {
       throw new Error(`second Escape focus recovery failed: expected dbt-v8-deal-btn-OPP-1101, got ${secondEscState.value?.activeId}`)
@@ -318,12 +318,12 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
 
     // Re-open the drawer for the remaining session-bridge assertions (the single drawer was closed by Esc).
     await browser.evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'reopened OPP-1101 drawer' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'reopened OPP-1101 drawer' })
     if (!(await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`))) {
       throw new Error('could not reopen OPP-1101 drawer after the Escape focus assertions')
     }
     await browser.evaluate(`document.querySelector('[data-testid="v8-toggle-sandbox-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="quote-sandbox"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quote-sandbox after reopen' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="quote-sandbox"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quote-sandbox after reopen' })
 
     // 6. Session-bridge handoff probe + starter copy integrity + Paste-to-Anchor BigInt preflight
     const hasSessionBtn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="session-bridge-btn"]'))`)
@@ -350,7 +350,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
           return draftCheck.includes('BJ-2026-1201')
         },
         { timeoutMs: 6000, intervalMs: 150, label: 'session-bridge composer draft' },
-      ).catch(() => {})
+      )
       if (!draftCheck.includes('BJ-2026-1201')) {
         throw new Error('session-bridge click did not fill composer draft with BJ-2026-1201: ' + draftCheck.slice(0, 200))
       }
@@ -388,7 +388,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
           return next.hasLauncher && next.hasLedgerDock && next.hasAnchor
         },
         { timeoutMs: 4000, intervalMs: 150, label: 'launcher and detected anchor' },
-      ).catch(() => {})
+      )
       const finalLauncher = launcherState as { hasLauncher: boolean; hasComposerDock: boolean; hasLedgerDock: boolean; hasQuickLaunch: boolean; hasRoPerm: boolean; hasAnchor: boolean; hasPreflight: boolean; eyebrowCount: number; arrowCount: number; heroCardCount: number; starterSubs: string[]; bodyText: string } | null
       if (!finalLauncher?.hasLauncher || !finalLauncher.hasLedgerDock || !finalLauncher.hasQuickLaunch) {
         throw new Error(`intent launcher, ledger dock, or ⚡ quick-launch missing on standalone blank deals session: ${JSON.stringify(launcherState)}`)
@@ -410,17 +410,17 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       }
       // Exercise ⚡ quick-launch popover & Escape focus return, plus bottom-left 1-click jump to full-width Config Hub & return
       await browser.evaluate(`document.querySelector('[data-testid="deals-quick-launch-trigger"]')?.click()`)
-      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-quick-launch-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quick-launch popover' }).catch(() => {})
+      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-quick-launch-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quick-launch popover' })
       const hasQuickPop = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-quick-launch-popover"]'))`)
       if (!hasQuickPop) throw new Error('quick-launch ⚡ popover did not open')
       await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
       await waitForFrames(browser.evaluate, 2)
       await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
-      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'deals-config-hub' }).catch(() => {})
+      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'deals-config-hub' })
       const hasConfigHub = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
       if (!hasConfigHub) throw new Error('bottom-left footer dock did not jump directly to full-width deals-config-hub')
       await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
-      await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub closed' }).catch(() => {})
+      await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub closed' })
       const hubReturned = await browser.evaluate(`!document.querySelector('[data-testid="deals-config-hub"]')`)
       if (!hubReturned) throw new Error('config-hub-return-btn did not return from deals-config-hub')
       for (const sub of finalLauncher.starterSubs ?? []) {
@@ -440,7 +440,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
             document.execCommand('insertText', false, ' 850万 垫资180天');
           }
         })()`)
-        await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-preflight-preview"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'preflight preview' }).catch(() => {})
+        await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-preflight-preview"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'preflight preview' })
         const hasPreflightAfter = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-preflight-preview"]'))`)
         if (!hasPreflightAfter) {
           throw new Error('Paste-to-Anchor BigInt pre-flight preview did not render after typing quote parameters')
@@ -449,7 +449,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       await browser.screenshot('02-blank-launcher-paste.png')
       // Issue 01: in standalone mode, /deals-weekly quick launch lives in the composer `+` menu (and ⚡ split menu).
       await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
-      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-input-menu-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'input menu popover' }).catch(() => {})
+      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-input-menu-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'input menu popover' })
       const clickedPlusWeekly = await browser.evaluate(`(() => {
         const items = [...document.querySelectorAll('[data-testid="deals-input-menu-popover"] [role="menuitem"]')];
         const weekly = items.find((el) => (el.textContent || '').includes('/deals-weekly'));
@@ -460,7 +460,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       if (!clickedPlusWeekly) {
         throw new Error('composer + menu did not offer /deals-weekly command item')
       }
-      await waitForDom(browser.evaluate, `(() => { const els = [...document.querySelectorAll('[data-composer-input], textarea')]; return els.some((el) => ((el.value ?? el.innerText ?? el.textContent ?? '').trim()).startsWith('/deals-weekly')); })()`, { timeoutMs: 3000, intervalMs: 50, label: '/deals-weekly draft' }).catch(() => {})
+      await waitForDom(browser.evaluate, `(() => { const els = [...document.querySelectorAll('[data-composer-input], textarea')]; return els.some((el) => ((el.value ?? el.innerText ?? el.textContent ?? '').trim()).startsWith('/deals-weekly')); })()`, { timeoutMs: 3000, intervalMs: 50, label: '/deals-weekly draft' })
       const weeklyDraft = await browser.evaluate<string>(`(() => {
         const els = [...document.querySelectorAll('[data-composer-input], textarea')];
         return els.map((el) => (el.value ?? el.innerText ?? el.textContent ?? '').trim()).filter(Boolean).join('\\n');
@@ -475,7 +475,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
         return true;
       })()`)
       if (clickedBackHome) {
-        await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-home-quick-ask"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'back to home quick-ask' }).catch(() => {})
+        await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-home-quick-ask"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'back to home quick-ask' })
         const backOk = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-home-quick-ask"]'))`)
         if (!backOk) throw new Error('pulse link did not navigate back to Home panel')
       }
@@ -490,7 +490,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
         return txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')
       },
       { timeoutMs: 12_000, intervalMs: 250, label: 'mobile home load' },
-    ).catch(() => {})
+    )
     await waitForFrames(browser.evaluate, 3)
     const mobileOverflow = await browser.evaluate<{ scrollWidth: number; innerWidth: number; rootScrollWidth: number; rootClientWidth: number }>(`({
       scrollWidth: document.documentElement.scrollWidth,
@@ -539,7 +539,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       return true;
     })()`)
     if (!mobileConfigClicked) throw new Error('390px mobile bottom nav had no 资料与规程 button')
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'mobile bottom nav -> ConfigHub' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'mobile bottom nav -> ConfigHub' })
     if (!(await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`))) {
       throw new Error('390px mobile bottom nav 资料与规程 button did not open ConfigHub')
     }
@@ -551,7 +551,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       return true;
     })()`)
     if (!mobileHomeClicked) throw new Error('ConfigHub mobile bottom nav had no 眼前生意 button')
-    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 5000, intervalMs: 100, label: 'mobile bottom nav -> home' }).catch(() => {})
+    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 5000, intervalMs: 100, label: 'mobile bottom nav -> home' })
     if (!(await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-board"]'))`))) {
       throw new Error('ConfigHub mobile bottom nav 眼前生意 button did not return to the deal board')
     }
@@ -701,7 +701,7 @@ export function apply(ctx) {
         return txt.includes('Continue') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')
       },
       { timeoutMs: 24_000, intervalMs: 300, label: 'fusion initial paint' },
-    ).catch(() => {})
+    )
     await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, h.profile))
     await waitForFrames(browser.evaluate, 4)
     await dismissWelcome(browser.evaluate, () => welcomeNoticeAcknowledged(h.home, h.profile))
@@ -711,7 +711,7 @@ export function apply(ctx) {
         return txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')
       },
       { timeoutMs: 12_000, intervalMs: 300, label: 'fusion landing ready' },
-    ).catch(() => {})
+    )
 
     const snap1 = await browser.evaluate<{ ok?: boolean; ledgerSignature?: string; asOf?: string }>(`(async () => (await fetch('/deals-butler/snapshot')).json())()`)
     if (!snap1?.ok) throw new Error(`fusion snapshot failed: ${JSON.stringify(snap1)}`)
@@ -735,7 +735,7 @@ export function apply(ctx) {
     )
     const s1Id = createdSession?.id
     if (!s1Id) throw new Error('no live session created after clicking New Session')
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'blank session launcher mounted' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'blank session launcher mounted' })
     const seeded1 = await browser.evaluate<{ ok?: boolean; proj?: { values?: { dealsMatter?: { anchorId?: string } } } }>(`(async () => (await fetch('/e2e-seed?mode=quote_turn&sessionId=${s1Id}&sig=${snap1.ledgerSignature}&asOf=${snap1.asOf}')).json())()`)
     if (!seeded1?.ok || seeded1.proj?.values?.dealsMatter?.anchorId !== 'BJ-2026-1201') {
       throw new Error(`v4 quote seed failed: ${JSON.stringify(seeded1)}`)
@@ -744,7 +744,7 @@ export function apply(ctx) {
       browser.evaluate,
       `Boolean(!document.querySelector('[data-testid="deals-intent-launcher"]') && document.querySelector('[data-testid="deals-header-anchor-capsule"]') && document.querySelector('[data-testid="deals-session-panel-ledger"]'))`,
       { timeoutMs: 8000, intervalMs: 150, label: 'seeded quote session rendered' },
-    ).catch(() => {})
+    )
 
     // 2. Verify active session UI & live SHELL_CSS styling outside .dbt-root
     const activeAudit = await browser.evaluate<{ hasLauncher: boolean; composerDockCount: number; hasHeaderCapsule: boolean; hasDeltaStrip: boolean; hasPanelLedger: boolean; panelHasDuplicateHeading: boolean; panelText: string; cardBorderTop: string | null; headDisplay: string | null; kvDisplay: string | null }>(`(() => {
@@ -800,7 +800,7 @@ export function apply(ctx) {
     })()`)
     if (!rowPos) throw new Error('sidebar session row for 江北机场 not found')
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rowPos.x, y: rowPos.y })
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-row-hover-digest"]'))`, { timeoutMs: 3000, intervalMs: 100, label: 'sidebar hover digest' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-row-hover-digest"]'))`, { timeoutMs: 3000, intervalMs: 100, label: 'sidebar hover digest' })
     const hoverInfo = await browser.evaluate<{ text: string; strongColor: string | null } | null>(`(() => {
       const el = document.querySelector('[data-testid="deals-row-hover-digest"]');
       if (!el) return null;
@@ -825,7 +825,7 @@ export function apply(ctx) {
       const btn = [...(hdr?.querySelectorAll('button') || [])].find((b) => /search|搜索/i.test(b.getAttribute('aria-label') || ''));
       btn?.click();
     })()`)
-    await waitForDom(browser.evaluate, `[...document.querySelectorAll('input')].some((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0)`, { timeoutMs: 4000, intervalMs: 100, label: 'sidebar search input' }).catch(() => {})
+    await waitForDom(browser.evaluate, `[...document.querySelectorAll('input')].some((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0)`, { timeoutMs: 4000, intervalMs: 100, label: 'sidebar search input' })
     await browser.evaluate(`(() => {
       const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0);
       if (!inp) throw new Error('sidebar search input missing');
@@ -844,7 +844,7 @@ export function apply(ctx) {
         return searchText.includes('8.86%') || searchText.includes('BJ-2026-1201')
       },
       { timeoutMs: 15_000, intervalMs: 250, label: 'SQLite full-text body search' },
-    ).catch(() => {})
+    )
     if (!searchText.includes('8.86%') && !searchText.includes('BJ-2026-1201')) {
       throw new Error(`full-text body search did not return assistant snippet for BJ-2026-1201: ${searchText}`)
     }
@@ -890,7 +890,7 @@ export function apply(ctx) {
     })()`)
     await waitForFrames(browser.evaluate, 2)
     await browser.evaluate(`document.querySelector('[data-testid="deals-home-quick-ask"] button')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-smart-router-modal"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'SmartRouterModal' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-smart-router-modal"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'SmartRouterModal' })
     const modalText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-smart-router-modal"]')?.innerText ?? ''`)
     if (!modalText) throw new Error('SmartRouterModal did not open for existing anchored quote')
     if (!/口径|As of/.test(modalText) || !modalText.includes('不能接') || !/不混入历史对话|Keep prior context separate/.test(modalText)) {
@@ -978,7 +978,7 @@ export function apply(ctx) {
 
     // 9. Mobile 390x844 horizontal overflow check on blank deals session Intent Launcher
     await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'blank intent launcher' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'blank intent launcher' })
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await waitForFrames(browser.evaluate, 4)
     const mobileLauncher = await browser.evaluate<{ scrollWidth: number; innerWidth: number; hasLauncher: boolean }>(`({
@@ -995,7 +995,7 @@ export function apply(ctx) {
     await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await browser.evaluate(`([...document.querySelectorAll('button')].find((b) => /眼前生意|Deals|本周三问|This week/.test(b.textContent || '')))?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('.dbt-quick-ask-bar .dbt-btn-primary'))`, { timeoutMs: 5000, intervalMs: 100, label: 'dark mode home' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('.dbt-quick-ask-bar .dbt-btn-primary'))`, { timeoutMs: 5000, intervalMs: 100, label: 'dark mode home' })
     interface ContrastSample { readonly fg: string; readonly bg: string; readonly text?: string }
     const darkHomeButtons = await browser.evaluate<Record<string, ContrastSample | null>>(`(() => {
       const readBtn = (sel) => {
@@ -1017,7 +1017,7 @@ export function apply(ctx) {
     }
     // Also verify dark-mode primary button inside OPP-1101 DealBriefDrawer meets WCAG >= 4.5:1
     await browser.evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'dark OPP-1101 drawer' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'dark OPP-1101 drawer' })
     const darkDrawerBtn = await browser.evaluate<ContrastSample | null>(`(() => {
       const el = document.querySelector('[data-testid="v8-deal-drawer"] .dbt-btn-primary');
       if (!el) return null;
@@ -1037,7 +1037,7 @@ export function apply(ctx) {
       return true;
     })()`)
     if (!closedDarkDrawer) throw new Error('dark mode drawer missing v8-deal-drawer-close button')
-    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="v8-deal-drawer"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'dark drawer closed' }).catch(() => {})
+    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="v8-deal-drawer"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'dark drawer closed' })
     if (await browser.evaluate(`Boolean(document.querySelector('[data-testid="v8-deal-drawer"]'))`)) {
       throw new Error('dark mode v8-deal-drawer stayed mounted after close click')
     }
@@ -1045,7 +1045,7 @@ export function apply(ctx) {
 
     // 10.1 Dark mode Blank Launcher with quote paste, eyebrow badges, and /deals-weekly quick pill
     await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-composer-input], textarea'))`, { timeoutMs: 5000, intervalMs: 100, label: 'dark launcher composer' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-composer-input], textarea'))`, { timeoutMs: 5000, intervalMs: 100, label: 'dark launcher composer' })
     await browser.evaluate(`(() => {
       const el = document.querySelector('[data-composer-input], textarea');
       if (!el) return;
@@ -1053,7 +1053,7 @@ export function apply(ctx) {
       document.execCommand('selectAll', false, null);
       document.execCommand('insertText', false, '江北机场 850万 质保3年 垫资180天');
     })()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]') || document.querySelector('[data-testid="deals-preflight-preview"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'dark paste preflight' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]') || document.querySelector('[data-testid="deals-preflight-preview"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'dark paste preflight' })
     const darkLauncherCheck = await browser.evaluate<{ eyebrows: number; hasQuickLaunch: boolean; hasRoPerm: boolean; hasLedgerDock: boolean; hasPasteToSandbox: boolean }>(`({
       eyebrows: document.querySelectorAll('.dbt-starter-eyebrow').length,
       hasQuickLaunch: Boolean(document.querySelector('[data-testid="deals-quick-launch-trigger"]')),
@@ -1066,7 +1066,7 @@ export function apply(ctx) {
     }
     if (darkLauncherCheck.hasPasteToSandbox) {
       await browser.evaluate(`document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]')?.click()`)
-      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-sandbox-tab"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'deals-sandbox-tab' }).catch(() => {})
+      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-sandbox-tab"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'deals-sandbox-tab' })
       const sandboxOpen = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-sandbox-tab"]'))`)
       if (!sandboxOpen) throw new Error('Paste-to-Sandbox did not open right-sidebar deals-sandbox tab')
     }
@@ -1081,7 +1081,7 @@ export function apply(ctx) {
       return true;
     })()`)
     if (!openedSettingsViaNav) throw new Error('slim Settings check: sidebar Settings/More trigger button not found')
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-shortcut-modal="settings"]') || [...document.querySelectorAll('[role="menuitem"]')].some((el) => /设置|Settings/i.test(el.textContent || '')))`, { timeoutMs: 3000, intervalMs: 100, label: 'settings menu or modal' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-shortcut-modal="settings"]') || [...document.querySelectorAll('[role="menuitem"]')].some((el) => /设置|Settings/i.test(el.textContent || '')))`, { timeoutMs: 3000, intervalMs: 100, label: 'settings menu or modal' })
     await browser.evaluate(`(() => {
       const menuItem = [...document.querySelectorAll('[role="menuitem"]')].find((el) => /设置|Settings/i.test(el.textContent || ''))
         || [...document.querySelectorAll('button')].find((el) => /^(设置|Settings)\b/i.test((el.textContent || '').trim()));
@@ -1100,7 +1100,7 @@ export function apply(ctx) {
         return settingsReady
       },
       { timeoutMs: 4000, intervalMs: 120, label: 'deals-settings-section' },
-    ).catch(() => {})
+    )
     if (!settingsReady) {
       const diag = await browser.evaluate(`({
         hasModal: Boolean(document.querySelector('[data-shortcut-modal="settings"]')),
@@ -1118,7 +1118,7 @@ export function apply(ctx) {
     }
     await browser.screenshot('18-slim-settings-modal.png')
     await browser.evaluate(`document.querySelector('[data-testid="settings-open-config-hub-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]') && !document.querySelector('[data-shortcut-modal="settings"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub from settings' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]') && !document.querySelector('[data-shortcut-modal="settings"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub from settings' })
     const jumpAudit = await browser.evaluate<{ modalClosed: boolean; hubOpened: boolean }>(`({
       modalClosed: !document.querySelector('[data-shortcut-modal="settings"]'),
       hubOpened: Boolean(document.querySelector('[data-testid="deals-config-hub"]')),
@@ -1127,22 +1127,22 @@ export function apply(ctx) {
       throw new Error(`slim Settings jump did not close modal and open Config Hub: ${JSON.stringify(jumpAudit)}`)
     }
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'return from settings hub' }).catch(() => {})
+    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'return from settings hub' })
     await browser.screenshot('11-dark-launcher-paste.png')
 
     // 10.2 Dark mode drifted active session: expand BOTH "已完成" and "已调用工具" to verify visible ToolView + DeltaStrip + Drift contrast
     await browser.evaluate(`([...document.querySelectorAll('[data-row-key^="session:"]')].find((el) => (el.innerText || '').includes('江北机场')))?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-drift-banner"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'dark drifted session' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-drift-banner"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'dark drifted session' })
     await browser.evaluate(`(() => {
       const doneBtn = [...document.querySelectorAll('button')].find((b) => /已完成|Completed/.test(b.textContent || ''));
       doneBtn?.click();
     })()`)
-    await waitForDom(browser.evaluate, `[...document.querySelectorAll('button')].some((b) => /已调用工具|Called tools/.test(b.textContent || ''))`, { timeoutMs: 4000, intervalMs: 100, label: 'called tools button' }).catch(() => {})
+    await waitForDom(browser.evaluate, `[...document.querySelectorAll('button')].some((b) => /已调用工具|Called tools/.test(b.textContent || ''))`, { timeoutMs: 4000, intervalMs: 100, label: 'called tools button' })
     await browser.evaluate(`(() => {
       const toolBtn = [...document.querySelectorAll('button')].find((b) => /已调用工具|Called tools/.test(b.textContent || ''));
       toolBtn?.click();
     })()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('.dbt-tv-card') && document.querySelector('[data-testid="deals-delta-strip"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'expanded toolview and delta strip' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('.dbt-tv-card') && document.querySelector('[data-testid="deals-delta-strip"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'expanded toolview and delta strip' })
     const expandedDark = await browser.evaluate<{ cardRect: { w: number; h: number } | null; deltaRect: { w: number; h: number } | null; driftBtn: ContrastSample | null }>(`(() => {
       const card = document.querySelector('.dbt-tv-card');
       const delta = document.querySelector('[data-testid="deals-delta-strip"]');
@@ -1173,7 +1173,7 @@ export function apply(ctx) {
       const btn = [...document.querySelectorAll('button')].find((b) => /收起侧边栏|collapse sidebar|toggle sidebar/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || ''));
       btn?.click();
     })()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-ledger-dock"][data-rail="true"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'collapsed rail dock' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-ledger-dock"][data-rail="true"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'collapsed rail dock' })
     const railDockCheck = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-ledger-dock"][data-rail="true"]'))`)
     if (!railDockCheck) throw new Error('narrow-rail collapsed sidebar missing deals-ledger-dock[data-rail="true"]')
     await browser.screenshot('13-dark-collapsed-rail.png')
@@ -1188,7 +1188,7 @@ export function apply(ctx) {
       browser.evaluate,
       `[...document.querySelectorAll('input')].some((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0 && i === document.activeElement)`,
       { timeoutMs: 4000, intervalMs: 100, label: 'rail search expanded and focused' },
-    ).catch(() => {})
+    )
     const railSearch = await browser.evaluate<{ inputVisible: boolean; focused: boolean }>(`(() => {
       const inp = [...document.querySelectorAll('input')].find((i) => /search|搜索/i.test(i.placeholder || i.getAttribute('aria-label') || '') && i.getClientRects().length > 0);
       return { inputVisible: Boolean(inp), focused: inp === document.activeElement };
@@ -1214,13 +1214,13 @@ export function apply(ctx) {
     }
     // Open a clean standalone blank session for Layer 1 check
     await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'Layer 1 launcher' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'Layer 1 launcher' })
     const l1LauncherText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-intent-launcher"]')?.innerText ?? ''`)
     assertNoBossJargon(l1LauncherText, 'Layer 1 blank cockpit launcher')
 
     // Check + menu zero jargon
     await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-input-menu-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'Layer 1 + menu' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-input-menu-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'Layer 1 + menu' })
     const l1PlusText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-input-menu-popover"]')?.innerText ?? ''`)
     if (!l1PlusText) throw new Error('Layer 1 composer + menu did not open')
     assertNoBossJargon(l1PlusText, 'Layer 1 composer + menu')
@@ -1231,7 +1231,7 @@ export function apply(ctx) {
     const l1DockBtnText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-ledger-dock"]')?.innerText ?? ''`)
     assertNoBossJargon(l1DockBtnText, 'Layer 1 bottom-left config dock')
     await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-common-intake"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'Config Hub Tab 1' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-common-intake"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'Config Hub Tab 1' })
     const l2Audit = await browser.evaluate<{ hubPresent: boolean; present: boolean; cards: number; overflow: number; text: string }>(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
       const el = document.querySelector('[data-testid="deals-common-intake"]');
@@ -1297,7 +1297,7 @@ export function apply(ctx) {
 
     // Verify Tab 2 (Read Ledger) & Tab 3 (Business Rules) render full-width with 0 horizontal overflow
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-lineage"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="lineage-card-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'lineage-card-view' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="lineage-card-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'lineage-card-view' })
     const lineageAudit = await browser.evaluate<{ present: boolean; overflow: number }>(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
       return {
@@ -1309,7 +1309,7 @@ export function apply(ctx) {
       throw new Error(`Config Hub Tab 2 lineage failed or overflowed: ${JSON.stringify(lineageAudit)}`)
     }
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'archetype-hub-view' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'archetype-hub-view' })
     const rulesAudit = await browser.evaluate<{ present: boolean; archPresent: boolean; cardCount: number; drawerPresent: boolean; drawerCollapsed: boolean; leaked: string[]; overflow: number }>(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
       const archHub = document.querySelector('[data-testid="archetype-hub-view"]');
@@ -1346,7 +1346,7 @@ export function apply(ctx) {
       throw new Error(`Config Hub Tab 3 rules/archetypes failed or overflowed: ${JSON.stringify(rulesAudit)}`)
     }
     await browser.evaluate(`document.querySelector('[data-testid="archetype-card-trade-epc"]')?.click()`)
-    await waitForDom(browser.evaluate, `document.querySelector('[data-testid="archetype-card-trade-epc"]')?.getAttribute('aria-selected') === 'true'`, { timeoutMs: 3000, intervalMs: 50, label: 'trade-epc selected' }).catch(() => {})
+    await waitForDom(browser.evaluate, `document.querySelector('[data-testid="archetype-card-trade-epc"]')?.getAttribute('aria-selected') === 'true'`, { timeoutMs: 3000, intervalMs: 50, label: 'trade-epc selected' })
     const tradeSwitchAudit = await browser.evaluate<{ selected: boolean; hasTradeName: boolean; hasCode02: boolean }>(`(() => {
       const card = document.querySelector('[data-testid="archetype-card-trade-epc"]');
       const detail = document.querySelector('[data-testid="archetype-detail-panel"]');
@@ -1363,9 +1363,9 @@ export function apply(ctx) {
 
     // Return to Tab 1 and click "让 AI 帮我接 →" -> Tab 4 AI Concierge
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-sources"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="intake-open-ai-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'intake-open-ai-btn' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="intake-open-ai-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'intake-open-ai-btn' })
     await browser.evaluate(`document.querySelector('[data-testid="intake-open-ai-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-bay"] [data-testid="bay-ai-pane"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'bay-ai-pane' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-bay"] [data-testid="bay-ai-pane"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'bay-ai-pane' })
     const aiPresent = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-bay"] [data-testid="bay-ai-pane"]'))`)
     if (!aiPresent) throw new Error('Tab 4 AI Concierge pane did not open')
 
@@ -1378,7 +1378,7 @@ export function apply(ctx) {
     })()`)
     await waitForFrames(browser.evaluate, 2)
     await browser.evaluate(`document.querySelector('[data-testid="ai-concierge-send"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="ai-secret-error"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'ai-secret-error' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="ai-secret-error"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'ai-secret-error' })
     const secretBlocked = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-secret-error"]'))`)
     if (!secretBlocked) throw new Error('AI Concierge did not block plaintext secret sk-live-secret123456 locally')
 
@@ -1386,20 +1386,20 @@ export function apply(ctx) {
     const emptyDefaultOk = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-empty-proposal-state"]') && document.querySelector('[data-testid="ai-load-demo-proposal-btn"]'))`)
     if (!emptyDefaultOk) throw new Error('Tab 4 AI Concierge must render clean empty default state with explicit demo opt-in')
     await browser.evaluate(`document.querySelector('[data-testid="ai-load-demo-proposal-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="ai-confirm-proposal-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'ai-confirm-proposal-btn' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="ai-confirm-proposal-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'ai-confirm-proposal-btn' })
     await browser.evaluate(`document.querySelector('[data-testid="ai-confirm-proposal-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length === 3`, { timeoutMs: 3000, intervalMs: 50, label: '3 dry-run rows' }).catch(() => {})
+    await waitForDom(browser.evaluate, `document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length === 3`, { timeoutMs: 3000, intervalMs: 50, label: '3 dry-run rows' })
     const dryRunRows = await browser.evaluate<number>(`document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length`)
     if (dryRunRows !== 3) throw new Error(`AI proposal post-apply expected 3 dry-run rows, got ${dryRunRows}`)
     await browser.screenshot('16-layer3-ai-concierge.png')
     await browser.evaluate(`document.querySelector('[data-testid="ai-undo-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="ai-dryrun-rows"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'ai dry-run rolled back' }).catch(() => {})
+    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="ai-dryrun-rows"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'ai dry-run rolled back' })
     const afterUndoDryRun = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-dryrun-rows"]'))`)
     if (afterUndoDryRun) throw new Error('AI Concierge Undo did not roll back dry-run verification box')
 
     // Switch to IT Advanced Console and verify all 4 tabs
     await browser.evaluate(`document.querySelector('[data-testid="bay-perspective-it"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-tab-systems"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'IT console tabs' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-tab-systems"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'IT console tabs' })
     for (const tabKey of ['systems', 'mapping', 'conflicts', 'firewall'] as const) {
       await browser.evaluate(`document.querySelector('[data-testid="bay-tab-${tabKey}"]')?.click()`)
       await waitForFrames(browser.evaluate, 3)
@@ -1420,7 +1420,7 @@ export function apply(ctx) {
         })()`)
         if (!redteamCollapsed) throw new Error('IT Console firewall 6 red-team checks must be collapsed by default')
         await browser.evaluate(`document.querySelector('[data-testid="bay-redteam-details"] > summary')?.click()`)
-        await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-redteam-details"]')?.open)`, { timeoutMs: 2000, intervalMs: 50, label: 'redteam details open' }).catch(() => {})
+        await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-redteam-details"]')?.open)`, { timeoutMs: 2000, intervalMs: 50, label: 'redteam details open' })
         const expandedFwText = await browser.evaluate<string>(`document.querySelector('[data-testid="bay-it-pane"]')?.innerText ?? ''`)
         if (!expandedFwText.includes('真引擎拦截') || !expandedFwText.includes('dsh-mcp-client') || !expandedFwText.includes('maxInstructionBytes: 1')) {
           throw new Error('IT Console firewall tab missing real-engine label or hardened dsh-mcp-client overlay')
@@ -1457,14 +1457,14 @@ export function apply(ctx) {
     // Connector bundle is absent in this isolated harness (BUG-108): the intake connect button must be
     // disabled and must not fake-connect. (Offline disabled-source menu is covered by client unit tests.)
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-sources"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="intake-toggle-tencent-docs"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'intake-toggle-tencent-docs' }).catch(() => {})
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="intake-toggle-tencent-docs"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'intake-toggle-tencent-docs' })
     const missingBundleAudit = await browser.evaluate<{ disabled: boolean; label: string }>(`(() => {
       const btn = document.querySelector('[data-testid="intake-toggle-tencent-docs"]');
       return { disabled: Boolean(btn && btn.disabled), label: btn?.textContent ?? '' };
     })()`)
     if (!missingBundleAudit.disabled) throw new Error(`missing connector bundle connect button must be disabled (BUG-108): ${JSON.stringify(missingBundleAudit)}`)
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'returned from hub' }).catch(() => {})
+    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'returned from hub' })
     const hubAfterReturn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
     if (hubAfterReturn) throw new Error('config-hub-return-btn did not return to session from deals-config-hub')
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)

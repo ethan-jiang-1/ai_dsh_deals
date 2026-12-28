@@ -29,7 +29,7 @@ Round 2 的 9 个切片只落了一个 E1（`gate-negative`收窄）；Round 3 �
 | **B4** | 收编剩余巨石：`deal-economics-core`/`connector-model`/`styles`/`locales`/`*Like`/`useState` | 卷一 §三–§四；仍存在 | 按需 Strangler 渐进，不做一次性大搬家；每触及一处收编一处 |
 | **R3-余** | 第三轮残余 P2：`status===1` 未排除 loader 失败误判、timeout/signal 无回归测、floor 1201 侧未列、`1348→1349` 文字已修 | [主报告 §6](../../_archived/research/what-and-eval-round-3-test-teeth/2026-12-28-test-teeth-probe.md) / 审查二轮 | 补 canary 的失败可辨识性与 timeout/signal 回归；补 floor+1 侧；no stale count |
 
-> **进度 2026-12-29：** A1-1/A1-2 已落（A1-余：verified counter + gate-invariants `only` 提速；吞超时与整体 test 提速仍余）。 E2 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e2-home-single-source.md)）：9 表 1×、rules 7→1；E3 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e3-s9-falsifiable.md)）：S9 读 res.text + completed 回执。下一步 A1-余（吞超时 / test 提速）。
+> **进度 2026-12-29：** A1-1/A1-2/A1-3 已落（A1-余 = verified counter + gate-invariants `only` 提速 + 120 standalone 吞超时清零；余 `--record` CLI `?? 0` 写侧）。 E2 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e2-home-single-source.md)）：9 表 1×、rules 7→1；E3 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e3-s9-falsifiable.md)）：S9 读 res.text + completed 回执。下一步 A1-余（吞超时 / test 提速）。
 
 ## 2. 推进顺序（每 slice 单独走 issue → 先红后绿 → 双轴 → VERIFICATION/归档/提交）
 

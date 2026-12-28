@@ -347,7 +347,7 @@ async function main(): Promise<number> {
         return !isRunning(server)
       },
       { timeoutMs: totalBudgetMs, intervalMs: 300, label: 'session-replay-probe completion' },
-    ).catch(() => {})
+    )
 
     await stopServerGracefully(server)
     server = undefined

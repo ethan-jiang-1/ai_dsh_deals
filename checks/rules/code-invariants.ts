@@ -49,7 +49,7 @@ const RULE_GUIDANCE: Record<InvariantRuleId, string> = {
   'no-float-money-math': '禁止在引擎对金额/费率执行浮点乘除或 parseFloat；改用 BigInt/整数分/基点与 src/engine/money.ts',
   'no-raw-escape-keydown': '禁止在 dialog-focus-trap.ts 之外手写 Escape keydown 监听；改用 src/client/dialog-focus-trap.ts 的 registerStackedDialog / handleStackedDialogKeyDown',
   'no-silent-catch-in-host-tools': 'src/host/ 与 src/tools/ 严禁任何空/纯注释 catch 及 .catch(() => {})；src/engine/ 与 src/client/ 严禁无原因说明的空 catch {}；改用 ctx.logger.warn、结构化错误返回、显式 ENOENT 分支或说明忽略原因',
-  'no-discarded-wait-for-selector': '禁止丢弃 waitForSelector(...).catch(...) 返回值；改用布尔接收并断言/记录（BUG-518）',
+  'no-discarded-wait-for-selector': '禁止丢弃 waitFor*/withDeadline(...).catch(...) 返回值；改用布尔接收并断言/记录（BUG-518）',
   'no-jsdoc-type-tags': '禁止在 .ts JSDoc 中写 @param/@returns/@type/@typedef {type} 第二类型源；直接以 TypeScript 签名作为唯一类型事实源，注释仅解释反直觉不变量或边界原因',
   'no-dangling-bug-ref': '源码注释中的 BUG-NNN 外键必须指向 _backlog/bugs/ 或 _backlog/_archived/fixed_bugs/ 中真实存在的缺陷卡；勿编造或拼错编号',
 }
@@ -1557,12 +1557,15 @@ function scanFile(
           const inner = unwrap(catchCallee.expression)
           if (ts.isCallExpression(inner)) {
             const innerCallee = unwrap(inner.expression)
-            if (ts.isPropertyAccessExpression(innerCallee) && innerCallee.name.text === 'waitForSelector') {
+            const calleeName = ts.isPropertyAccessExpression(innerCallee)
+              ? innerCallee.name.text
+              : ts.isIdentifier(innerCallee) ? innerCallee.text : ''
+            if (calleeName.startsWith('waitFor') || calleeName === 'withDeadline') {
               findings.push({
                 rule: 'no-discarded-wait-for-selector',
                 file: fileRel,
                 line: lineOf(sf, node),
-                detail: '丢弃了 waitForSelector(...).catch(...) 的返回值',
+                detail: `丢弃了 ${calleeName}(...).catch(...) 的返回值`,
                 zeroTolerance: true,
               })
             }

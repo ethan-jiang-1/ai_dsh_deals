@@ -16,6 +16,8 @@
 
 ## 最近归档
 
+- [What & Eval 第四轮 A1-3：清零 probes 的 120 处独立 waitFor 吞超时并扩 rule 12](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a1-3-swallowed-waits.md) — 已结；120 standalone `.catch` 清零，rule 12 扩 waitFor*/withDeadline（无豁免），check:runtime/e2e 同基线，1358/1358，双轴 PASS。
+
 - [What & Eval 第四轮 A1-2：gate-invariants 的 8 次 cold verify 子进程改同进程 runVerify](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a1-2-gate-invariants-inprocess.md) — 已结；`runVerify(temp,{only})` 规则剪裁后单文件 42.93→6.03s，18/18；1357/1357；双轴 PASS。
 
 - [What & Eval 第四轮 A1-1：verified 评测证据缺 timeout/error/input-required 计数时不能默认 0](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a1-verified-counter-fail-open.md) — 已结；verified 三项计数改严格非负整数（缺省/字符串/负数/小数全红）；1357/1357；双轴通过。

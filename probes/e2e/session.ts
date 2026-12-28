@@ -425,7 +425,11 @@ async function queryInspectorTargetWs(
 
     try {
       await sendCmd('Log.enable')
-      await waitFor(() => logEntries.length > 0, { timeoutMs: 350, intervalMs: 50, label: 'inspector log entries' }).catch(() => {})
+      try {
+        await waitFor(() => logEntries.length > 0, { timeoutMs: 350, intervalMs: 50, label: 'inspector log entries' })
+      } catch {
+        // No log entries within the sample window is not a query failure.
+      }
     } catch (error) {
       const logErr = `Log.enable failed: ${error instanceof Error ? error.message : String(error)}`
       queryError = queryError ? `${queryError}; ${logErr}` : logErr
@@ -934,14 +938,16 @@ export async function openE2eSession(options: {
       throw new Error(`${err instanceof Error ? err.message : String(err)} (${ctx})`)
     })
     await dismissWelcome()
-    await waitFor(async () => {
-      const body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
-      const loading = body.includes('正在读取本地数据') || body.includes('Reading local data') || body.includes('读取中…') || body.includes('Loading…')
-      return !loading ? true : false
-    }, { timeoutMs: 20_000, intervalMs: 200, label: 'data loading complete' }).catch(async (err: unknown) => {
+    try {
+      await waitFor(async () => {
+        const body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+        const loading = body.includes('正在读取本地数据') || body.includes('Reading local data') || body.includes('读取中…') || body.includes('Loading…')
+        return !loading ? true : false
+      }, { timeoutMs: 20_000, intervalMs: 200, label: 'data loading complete' })
+    } catch (err) {
       const ctx = await formatWaitTimeoutContext()
       throw new Error(`${err instanceof Error ? err.message : String(err)} (${ctx})`)
-    })
+    }
     await dismissWelcome()
     return await evaluate<string>('document.body?.innerText ?? ""').catch(() => text)
   }

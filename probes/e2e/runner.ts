@@ -157,12 +157,12 @@ async function returnToDealsPanel(session: E2eSession): Promise<boolean> {
     return true;
   })()`)
   if (!clicked) return false
-  await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-config-hub"]')`), {
+  const leftConfigHub = await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-config-hub"]')`), {
     timeoutMs: 3000,
     intervalMs: 50,
     label: 'deals panel after sidebar single-anchor return',
-  }).catch(() => {})
-  return await session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-config-hub"]')`)
+  }).then(() => true).catch(() => false)
+  return leftConfigHub && await session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-config-hub"]')`)
 }
 
 async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
@@ -218,7 +218,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.click('[data-testid="v8-view-list"]')
       await session.waitForSelector('[data-testid="v8-past-toggle"]')
       await session.click('[data-testid="v8-past-toggle"]')
-      await session.waitForText(['HJ-2025-03', '工程'], 5000).catch(() => '')
+      await session.waitForText(['HJ-2025-03', '工程'], 5000)
       const pastCount = await session.evaluate<number>('document.querySelectorAll(\'[data-group="past"] .dbt-v8-deal-card\').length')
       await session.click('[data-testid="v8-past-toggle"]')
       await session.fillInput('[data-testid="v8-search-input"]', 'HJ-2025-03')
@@ -377,7 +377,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
           btns.at(-1)?.click();
           return btns.length >= 2;
         })()`)
-        await waitFor(() => session.evaluate<boolean>(`Boolean(document.querySelector('[data-sandbox-field="advancePct"]'))`), { timeoutMs: 3000, intervalMs: 50, label: 'sandbox advancePct' }).catch(() => {})
+        await waitFor(() => session.evaluate<boolean>(`Boolean(document.querySelector('[data-sandbox-field="advancePct"]'))`), { timeoutMs: 3000, intervalMs: 50, label: 'sandbox advancePct' })
         const advVal = await session.evaluate<string>(`document.querySelector('[data-sandbox-field="advancePct"]')?.value ?? 'MISSING'`)
         const daysVal = await session.evaluate<string>(`document.querySelector('[data-sandbox-field="fundingDays"]')?.value ?? 'MISSING'`)
         return {
@@ -401,8 +401,8 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.screenshot('03-evidence-on-top.png')
       // Escape #1 returns from the inline original view to the same DealBriefDrawer (no second drawer).
       await session.pressKey('Escape')
-      await waitFor(() => session.evaluate<boolean>('!document.querySelector(\'[data-testid="v8-drawer-original-view"]\')'), { timeoutMs: 3000, intervalMs: 50, label: 'inline original closed' }).catch(() => {})
-      await waitFor(() => session.evaluate<boolean>('document.activeElement?.id === "dbt-v8-ev-trigger-OPP-1101"'), { timeoutMs: 3000, intervalMs: 50, label: 'focus return to inline trigger' }).catch(() => {})
+      await waitFor(() => session.evaluate<boolean>('!document.querySelector(\'[data-testid="v8-drawer-original-view"]\')'), { timeoutMs: 3000, intervalMs: 50, label: 'inline original closed' })
+      await waitFor(() => session.evaluate<boolean>('document.activeElement?.id === "dbt-v8-ev-trigger-OPP-1101"'), { timeoutMs: 3000, intervalMs: 50, label: 'focus return to inline trigger' })
       const afterEsc1 = await session.evaluate<{ readonly originalOpen: boolean; readonly drawerOpen: boolean; readonly activeId: string; readonly triggerFocused: boolean }>(`(() => ({
         originalOpen: Boolean(document.querySelector('[data-testid="v8-drawer-original-view"]')),
         drawerOpen: Boolean(document.querySelector('[data-testid="v8-deal-drawer"]')),
@@ -795,7 +795,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       // Offline refresh must preserve existing board & drawer
       await session.setOffline(true)
       await session.click('.dbt-refresh')
-      await waitFor(() => session.evaluate<boolean>(`Boolean(document.querySelector('.dbt-stale-banner, .dbt-stale, [data-testid="v8-stale-banner"]')) || /失败|离线|未能刷新|stale|offline/i.test(document.body?.innerText ?? '')`), { timeoutMs: 5000, intervalMs: 100, label: 'offline stale banner' }).catch(() => {})
+      await waitFor(() => session.evaluate<boolean>(`Boolean(document.querySelector('.dbt-stale-banner, .dbt-stale, [data-testid="v8-stale-banner"]')) || /失败|离线|未能刷新|stale|offline/i.test(document.body?.innerText ?? '')`), { timeoutMs: 5000, intervalMs: 100, label: 'offline stale banner' })
       const offlineState = await session.evaluate<{ readonly staleBanner: boolean; readonly hasBoard: boolean }>(`({
         staleBanner: Boolean(document.querySelector('.dbt-stale')),
         hasBoard: Boolean(document.querySelector('[data-testid="v8-deal-board"]')),
@@ -805,7 +805,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const lines = readFileSync(oppFile, 'utf8').split('\n').filter((line) => !line.startsWith('OPP-1101,'))
       writeFileSync(oppFile, lines.join('\n'), 'utf8')
       await session.click('.dbt-refresh')
-      await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="v8-deal-drawer"]')`), { timeoutMs: 5000, intervalMs: 100, label: 'drawer closed after delete' }).catch(() => {})
+      await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="v8-deal-drawer"]')`), { timeoutMs: 5000, intervalMs: 100, label: 'drawer closed after delete' })
       const drawerAfterDelete = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       const snapAfter = await session.fetchSnapshot<SnapshotPayload>()
       const opp1101Gone = !(snapAfter.payload?.dealBoard?.deals ?? []).some((d) => d.id === 'OPP-1101')
@@ -1160,7 +1160,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         const seeded = rows.find((s) => s.id === target.id)
         quoteAnchorId = seeded?.proj?.dealsMatter?.anchorId ?? ''
         return quoteAnchorId === 'BJ-2026-1201'
-      }, { timeoutMs: 8000, intervalMs: 200, label: 'quote_turn dealsMatter anchor' }).catch(() => {})
+      }, { timeoutMs: 8000, intervalMs: 200, label: 'quote_turn dealsMatter anchor' })
       const aRes = await session.evaluate<{ readonly ok?: boolean }>(`(async () => {
         const r = await fetch('/e2e-seed?mode=audit_turn&sessionId=' + encodeURIComponent(${JSON.stringify(target.id)}) + '&sig=' + encodeURIComponent(${JSON.stringify(sig)}) + '&asOf=${asOf}', { cache: 'no-store' });
         return await r.json();
@@ -1183,7 +1183,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         auditCount = seeded?.proj?.dealsAudit?.entries?.length ?? 0
         // BUG-536: quote then workflow-audit with dealId folds matter to the opportunity.
         return matterAnchorId === 'OPP-1101' && auditCount >= 1
-      }, { timeoutMs: 8000, intervalMs: 200, label: 'audit_turn dealsMatter and dealsAudit' }).catch(() => {})
+      }, { timeoutMs: 8000, intervalMs: 200, label: 'audit_turn dealsMatter and dealsAudit' })
       const ht041 = (snap.payload?.dealBoard?.deals ?? []).find((d) => d.id === 'HT-2026-041')
       const overdueHt041 = (ht041?.payments ?? []).filter(
         (p) => p.overdueDays > 0 && p.outstandingCents > 0,
@@ -1301,7 +1301,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         row.click();
         return true;
       })()`)
-      await waitFor(() => session.evaluate<boolean>(`(document.querySelector('[data-testid="deals-session-desk"] .dbt-desk-item-eyebrow')?.textContent || '').includes(${JSON.stringify(expected.dueDate)})`), { timeoutMs: 4000, intervalMs: 100, label: 'overdue installment due date' }).catch(() => {})
+      await waitFor(() => session.evaluate<boolean>(`(document.querySelector('[data-testid="deals-session-desk"] .dbt-desk-item-eyebrow')?.textContent || '').includes(${JSON.stringify(expected.dueDate)})`), { timeoutMs: 4000, intervalMs: 100, label: 'overdue installment due date' })
       const view = await session.evaluate<{
         readonly eyebrow: string
         readonly kpis: readonly string[]
@@ -1353,7 +1353,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         return { oracle: { ok: false, summary: `triggered=${triggered}, modalOpened=false` } }
       }
       await session.pressKey('Escape')
-      await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-smart-router-modal"]')`), { timeoutMs: 3000, intervalMs: 50, label: 'smart router modal closed' }).catch(() => {})
+      await waitFor(() => session.evaluate<boolean>(`!document.querySelector('[data-testid="deals-smart-router-modal"]')`), { timeoutMs: 3000, intervalMs: 50, label: 'smart router modal closed' })
       const modalStillOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="deals-smart-router-modal"]\'))')
       const drawerStillOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
       return {
@@ -1453,7 +1453,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
           leftDay0: state.leftDay0,
           sessionStarted: state.sessionStarted,
         })
-      }, { timeoutMs: 8000, intervalMs: 50, label: 'day0 submit state transition' }).catch(() => {})
+      }, { timeoutMs: 8000, intervalMs: 50, label: 'day0 submit state transition' })
       const afterSubmit = await readDay0SubmitState()
       const sessionStarted = afterSubmit.sessionStarted
       // Negative-control Host route HTTP boundary checks
@@ -1851,7 +1851,7 @@ async function runSharedStudioCheck(
       await session!.navigate(session!.url)
       await session!.waitForReady()
       await session!.click('[data-testid="v8-open-studio-btn"]')
-      await waitFor(() => session!.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`), { timeoutMs: 3000, intervalMs: 50, label: 'archetype-hub-view' }).catch(() => {})
+      await waitFor(() => session!.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`), { timeoutMs: 3000, intervalMs: 50, label: 'archetype-hub-view' })
       const hasArchHub = await session!.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="archetype-hub-view"]\'))')
       const hasLineage = await session!.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="lineage-card-view"]\'))')
       return {

@@ -116,27 +116,31 @@ async function capture(context: string, name: string): Promise<void> {
 
 async function waitForLanding(context: string, attempts = 60): Promise<LinkAccessPageKind | undefined> {
   let resultKind: LinkAccessPageKind | undefined
-  await waitFor(
-    async () => {
-      let text: string
-      try {
-        text = await pageText(context)
-      } catch {
+  try {
+    await waitFor(
+      async () => {
+        let text: string
+        try {
+          text = await pageText(context)
+        } catch {
+          return false
+        }
+        const kind = classifyLinkAccessPage(text)
+        if (isLoadedLandingPage(text)) {
+          resultKind = 'landing'
+          return true
+        }
+        if (kind === 'forbidden' || kind === 'login') {
+          resultKind = kind
+          return true
+        }
         return false
-      }
-      const kind = classifyLinkAccessPage(text)
-      if (isLoadedLandingPage(text)) {
-        resultKind = 'landing'
-        return true
-      }
-      if (kind === 'forbidden' || kind === 'login') {
-        resultKind = kind
-        return true
-      }
-      return false
-    },
-    { timeoutMs: attempts * 250, intervalMs: 250, label: 'Firefox landing page' },
-  ).catch(() => {})
+      },
+      { timeoutMs: attempts * 250, intervalMs: 250, label: 'Firefox landing page' },
+    )
+  } catch {
+    // Timeout is an explicit `undefined` result: the caller reports the page kind.
+  }
   return resultKind
 }
 
@@ -186,23 +190,25 @@ async function main(): Promise<void> {
   firefox.stderr?.on('data', (chunk: string) => { firefoxLog += chunk })
 
   let ready = false
-  await waitFor(
-    async () => {
-      if (firefox!.exitCode !== null) throw new Error(`Firefox 提前退出（status ${firefox!.exitCode}）`)
-      try {
-        const response = await fetch(`http://127.0.0.1:${debugPort}/session`)
-        await response.text()
-        ready = response.status !== undefined
-        return ready
-      } catch {
-        return false
-      }
-    },
-    { timeoutMs: 30_000, intervalMs: 200, label: 'Firefox remote agent' },
-  ).catch((err) => {
+  try {
+    await waitFor(
+      async () => {
+        if (firefox!.exitCode !== null) throw new Error(`Firefox 提前退出（status ${firefox!.exitCode}）`)
+        try {
+          const response = await fetch(`http://127.0.0.1:${debugPort}/session`)
+          await response.text()
+          ready = response.status !== undefined
+          return ready
+        } catch {
+          return false
+        }
+      },
+      { timeoutMs: 30_000, intervalMs: 200, label: 'Firefox remote agent' },
+    )
+  } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     if (!msg.startsWith('waitFor:')) throw err
-  })
+  }
   if (!ready) throw new Error(`Firefox remote agent 未就绪：\n${redactToken(firefoxLog.slice(-800))}`)
 
   socket = new WebSocket(`ws://127.0.0.1:${debugPort}/session`)
@@ -263,7 +269,7 @@ async function main(): Promise<void> {
       return false
     },
     { timeoutMs: 30_000, intervalMs: 250, label: 'Firefox link click outcome' },
-  ).catch(() => {})
+  )
   if (linkOutcome === undefined) throw new Error('点击链接后既没有 landing 也没有 403/登录页（Firefox 未按预期导航）')
 
   if (linkOutcome.kind === 'forbidden') await capture(linkOutcome.context, 'firefox-link-click-403.png')

@@ -31,7 +31,7 @@
 | 客户端引用的全部 `--dsw-*` 令牌、注册 slot 与 `ISidebarRight` 方法必须真实存在于安装版 DSH | 确定性 | L3 `probe:dsh-contract`（直读安装版 `design-platform.css`、`SlotMap` 与 `ISidebarRight`） | **已锁死** |
 | 真实浏览器 7 条物理不变量（滚动、视口/裁切、亮暗双主题 WCAG AA `>=4.5:1`、空 SVG、横向溢出/移动层叠、零异常、`reload` 与 `shared` 隔离） | 确定性 | L3 第 5 支柱 `probe:invariants`（[interaction-invariants.ts](../../probes/browser/interaction-invariants.ts)，纳入 `pnpm check:runtime`） | **已锁死**（9 类表面含 5 个右栏子表面 × 4 视口 × 真亮暗双主题，零 `sleep()`） |
 | Host 与 Tools 禁止空 `catch`/`.catch(() => {})` 静默吞错；Engine 与 Client 禁止无说明空 `catch {}` | 确定性 | L2 `checks/rules/code-invariants.ts` `no-silent-catch-in-host-tools`（零容忍） | **已锁死（零容忍）**（存量 **0**） |
-| 探针禁止丢弃 `waitForSelector(...).catch(...)` 返回值 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-discarded-wait-for-selector`（零容忍，拒棘轮） | **已锁死（零容忍）**（存量 **0**，防 `BUG-518`） |
+| 探针禁止丢弃 `waitFor*/withDeadline(...).catch(...)` 返回值 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-discarded-wait-for-selector`（零容忍，拒棘轮） | **已锁死（零容忍）**（存量 **0**，防 `BUG-518`） |
 | 探针禁止裸 `sleep()` / `timers/promises` / 延时 Promise | 确定性 | L2 `checks/rules/test-architecture.ts` `no-raw-sleep-in-probes`（指路 `probes/shared/wait-for.ts`） | **已锁死**（全 `probes/` 除 `wait-for.ts` 清零） |
 | 测试/工具/探针不得硬编码开发者 home 绝对路径 | 确定性 | L2 `checks/rules/private-paths.ts`（TS 源扫描） | **已锁死**（`resolveInstalledDshPackageDir()`） |
 | 真实经营数据表不得进提交 | 确定性 | L2 `checks/rules/hygiene.ts` tracked CSV/XLSX 检查（仅 `deals-workspace/` 合成夹具放行）+ 人工评审 | **已锁死形态**（文件类型/路径；内容与脱敏仍人审） |

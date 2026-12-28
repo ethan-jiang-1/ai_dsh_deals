@@ -213,44 +213,46 @@ async function main() {
   let toolRows: readonly string[] | undefined
   let agentToolRows: readonly string[] | undefined
   let archExecInfo: Record<string, unknown> | undefined
-  await waitFor(
-    () => {
-      const presets = latestJsonLine(serverText, 'PRESET_PROBE')
-      if (Array.isArray(presets)) {
-        deals = (presets as readonly PresetProbeRow[]).find((candidate) => candidate?.id === 'deals')
-      }
-      const skills = latestJsonLine(serverText, 'SKILL_PROBE')
-      if (Array.isArray(skills)) skillRows = skills as readonly SkillProbeRow[]
-      const stdSkills = latestJsonLine(serverText, 'STANDARD_SKILL_PROBE')
-      if (Array.isArray(stdSkills)) stdSkillRows = stdSkills as readonly SkillProbeRow[]
-      const tools = latestJsonLine(serverText, 'TOOL_PROBE')
-      if (Array.isArray(tools)) toolRows = tools as readonly string[]
-      const agentTools = latestJsonLine(serverText, 'AGENT_TOOL_PROBE')
-      if (Array.isArray(agentTools)) agentToolRows = agentTools as readonly string[]
-      const archExec = latestJsonLine(serverText, 'ARCHETYPE_TOOL_EXEC_PROBE')
-      if (archExec && typeof archExec === 'object' && !Array.isArray(archExec)) {
-        archExecInfo = archExec as Record<string, unknown>
-      }
-      if (
-        deals !== undefined
-        && skillRows !== undefined
-        && stdSkillRows !== undefined
-        && toolRows !== undefined
-        && agentToolRows !== undefined
-        && archExecInfo !== undefined
-      ) {
-        return true
-      }
-      if (!serverRunning()) {
-        throw new Error(`TGZ Phase B 探针进程提前退出：\n${tail(serverText + serverError)}`)
-      }
-      return false
-    },
-    { timeoutMs, intervalMs: 250, label: 'TGZ Phase B agent/skill probes' },
-  ).catch((error) => {
+  try {
+    await waitFor(
+      () => {
+        const presets = latestJsonLine(serverText, 'PRESET_PROBE')
+        if (Array.isArray(presets)) {
+          deals = (presets as readonly PresetProbeRow[]).find((candidate) => candidate?.id === 'deals')
+        }
+        const skills = latestJsonLine(serverText, 'SKILL_PROBE')
+        if (Array.isArray(skills)) skillRows = skills as readonly SkillProbeRow[]
+        const stdSkills = latestJsonLine(serverText, 'STANDARD_SKILL_PROBE')
+        if (Array.isArray(stdSkills)) stdSkillRows = stdSkills as readonly SkillProbeRow[]
+        const tools = latestJsonLine(serverText, 'TOOL_PROBE')
+        if (Array.isArray(tools)) toolRows = tools as readonly string[]
+        const agentTools = latestJsonLine(serverText, 'AGENT_TOOL_PROBE')
+        if (Array.isArray(agentTools)) agentToolRows = agentTools as readonly string[]
+        const archExec = latestJsonLine(serverText, 'ARCHETYPE_TOOL_EXEC_PROBE')
+        if (archExec && typeof archExec === 'object' && !Array.isArray(archExec)) {
+          archExecInfo = archExec as Record<string, unknown>
+        }
+        if (
+          deals !== undefined
+          && skillRows !== undefined
+          && stdSkillRows !== undefined
+          && toolRows !== undefined
+          && agentToolRows !== undefined
+          && archExecInfo !== undefined
+        ) {
+          return true
+        }
+        if (!serverRunning()) {
+          throw new Error(`TGZ Phase B 探针进程提前退出：\n${tail(serverText + serverError)}`)
+        }
+        return false
+      },
+      { timeoutMs, intervalMs: 250, label: 'TGZ Phase B agent/skill probes' },
+    )
+  } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (!message.startsWith('waitFor:')) throw error
-  })
+  }
   if (
     deals === undefined
     || skillRows === undefined

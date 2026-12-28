@@ -260,21 +260,19 @@ async function main() {
     if (needsEnable) {
       await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-enable-connectors-btn"]')?.click()`)
       // Wait up to 12s for hot-mount; if DSH client bundle needs reload after enabling, reload page once cleanly
-      let liveReady = false
-      await waitFor(
+      const liveReady = await waitFor(
         async () => {
           const status = await activeBrowser.evaluate<{ hasBtn: boolean; rpcText: string }>(`({
             hasBtn: Boolean(document.querySelector('[data-testid="bay-enable-connectors-btn"]')),
             rpcText: document.querySelector('[data-testid="bay-rpc-status"]')?.textContent || '',
           })`)
           if (!status.hasBtn && /实时 RPC|Live DSH RPC/i.test(status.rpcText)) {
-            liveReady = true
             return true
           }
           return false
         },
         { timeoutMs: 12_000, intervalMs: 300, label: 'connectors hot-mount' },
-      ).catch(() => {})
+      ).then(() => true).catch(() => false)
       if (!liveReady) {
         // Reload browser tab so DSH loads newly enabled @deepseek-ai/dsh-client-ui-connectors client bundle
         await activeBrowser.send('Page.reload', { ignoreCache: true })
@@ -337,7 +335,7 @@ async function main() {
 
     // 5. Switch to Firewall tab -> verify guard-policy allows ONLY read tools and blocks ALL 3 write traps
     await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-tab-firewall"]')?.click()`)
-    await waitForDom(activeBrowser.evaluate, `document.querySelectorAll('.dbt-it-row').length > 0`, { timeoutMs: 5000, intervalMs: 100, label: 'firewall rows' }).catch(() => {})
+    await waitForDom(activeBrowser.evaluate, `document.querySelectorAll('.dbt-it-row').length > 0`, { timeoutMs: 5000, intervalMs: 100, label: 'firewall rows' })
     const fwRows = await activeBrowser.evaluate<Array<{ text: string }>>(`(() => {
       const rows = [...document.querySelectorAll('.dbt-it-row')].map((row) => ({
         text: (row.textContent || '').trim(),
@@ -360,7 +358,7 @@ async function main() {
 
     // 6. Switch to Conflicts tab -> verify real 缓存/L0/ reconciliation badge
     await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-tab-conflicts"]')?.click()`)
-    await waitForDom(activeBrowser.evaluate, `Boolean(document.querySelector('[data-testid="bay-conflict-origin"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'conflict origin badge' }).catch(() => {})
+    await waitForDom(activeBrowser.evaluate, `Boolean(document.querySelector('[data-testid="bay-conflict-origin"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'conflict origin badge' })
     const conflictOrigin = await activeBrowser.evaluate<string>(`document.querySelector('[data-testid="bay-conflict-origin"]')?.textContent || ''`)
     if (!/缓存\/L0|remote L0/i.test(conflictOrigin)) {
       throw new Error(`expected real 缓存/L0/ conflict origin badge, got: ${JSON.stringify(conflictOrigin)}`)
