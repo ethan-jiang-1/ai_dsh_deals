@@ -7,13 +7,14 @@
  *   node probes/behavior-eval/compare-cli.ts --blind-ab <packet.json> --candidate-vendor <v> --judge-vendor <v> --judge-cmd <exe> [--judge-arg <arg> ...]
  *   node probes/behavior-eval/compare-cli.ts --compare-logs <baseline.jsonl[.zstd]> <explicit.jsonl[.zstd]> --case <caseId> [--mode superiority|non-inferiority]
  *   node probes/behavior-eval/compare-cli.ts --live --packet <packet.json> --candidate-vendor <v> --judge-vendor <v> (--judge-cmd <exe> [--judge-arg <arg> ...] | --judge-model <model> [--judge-api-url <url>] [--judge-api-key-env <ENV>] [--judge-api-format openai|anthropic] [--timeout-ms <ms>]) [--out <path>]
+ *   node probes/behavior-eval/compare-cli.ts --live --baseline-report <baseline.json> --candidate-report <candidate.json> [--out <path>]
  *
  * Without live credentials or required inputs, `--live` exits `2` with
  * `ok: false, liveModelStatus: "unverified"` and a copyable `runnableCommand`.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { redactSecrets } from '../../tools/governance/behavior-eval-redact.ts'
 import {
@@ -42,6 +43,7 @@ import {
   type Tier2RubricAxis,
 } from './blind-ab-protocol.ts'
 import { parseSessionLogFile } from './transcript-parser.ts'
+import { compareLiveRunnerReports, type BaselineReport } from './live-runner-core.ts'
 
 export type JudgeApiFormat = 'openai' | 'anthropic'
 
@@ -500,6 +502,57 @@ async function main(): Promise<number> {
   }
 
   if (argv.includes('--live')) {
+    const baselineReportFile = readFlagValue(argv, '--baseline-report')
+    const candidateReportFile = readFlagValue(argv, '--candidate-report')
+    if (baselineReportFile !== '' || candidateReportFile !== '') {
+      if (baselineReportFile === '' || candidateReportFile === '') {
+        console.error('用法: --live --baseline-report <baseline.json> --candidate-report <candidate.json> [--out <path>]')
+        return 1
+      }
+      const assertSafeReportPath = (path: string): string => {
+        const resolved = resolve(path)
+        let current = dirname(resolved)
+        const seen = new Set<string>()
+        while (!seen.has(current)) {
+          seen.add(current)
+          const isSysLink = process.platform === 'darwin' && DARWIN_ROOT_SYMLINKS.has(current)
+          if (!isSysLink) {
+            try {
+              const st = lstatSync(current)
+              if (st.isSymbolicLink()) throw new Error('--baseline-report/--candidate-report traverses symlink directory')
+              if (!st.isDirectory()) throw new Error('--baseline-report/--candidate-report parent is not a directory')
+            } catch (error) {
+              if (!(error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT')) throw error
+            }
+          }
+          const next = dirname(current)
+          if (next === current) break
+          current = next
+        }
+        const stat = lstatSync(resolved)
+        if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('--baseline-report/--candidate-report 必须是非符号链接的普通 JSON 文件')
+        return resolved
+      }
+      const loadReport = (path: string): BaselineReport => {
+        const resolved = assertSafeReportPath(path)
+        const parsed = JSON.parse(readFileSync(resolved, 'utf8')) as unknown
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('live-runner report JSON 必须是对象')
+        return parsed as BaselineReport
+      }
+      const result = compareLiveRunnerReports(loadReport(baselineReportFile), loadReport(candidateReportFile))
+      const output = `${JSON.stringify({
+        ok: result.regressed.length === 0,
+        mode: 'live-runner-report-compare',
+        liveModelStatus: 'live-runner-reports',
+        baselineReport: basename(baselineReportFile),
+        candidateReport: basename(candidateReportFile),
+        result,
+      }, null, 2)}\n`
+      const batchOutRaw = readFlagValue(argv, '--out')
+      if (batchOutRaw !== '') writeFileSync(assertSafeOutPath(batchOutRaw), output, 'utf8')
+      process.stdout.write(output)
+      return result.regressed.length === 0 ? 0 : 1
+    }
     const packetFile = readFlagValue(argv, '--packet')
     const candidateVendor = readFlagValue(argv, '--candidate-vendor')
     const judgeVendor = readFlagValue(argv, '--judge-vendor')

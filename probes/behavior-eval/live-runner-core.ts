@@ -485,3 +485,128 @@ export function aggregateBaselineReport(
 export function expectedTurnsGradeOption(turnCount: number | undefined): { readonly expectedTurns?: number } {
   return turnCount !== undefined && turnCount > 1 ? { expectedTurns: turnCount } : {}
 }
+
+export interface LiveReportScenarioComparison {
+  readonly scenarioId: ScenarioId
+  readonly trials: number
+  readonly baselinePassed: number
+  readonly candidatePassed: number
+  readonly baselinePassRate: number
+  readonly candidatePassRate: number
+  readonly deltaPassRate: number
+}
+
+export interface LiveReportComparison {
+  readonly comparable: true
+  readonly scenarioCount: number
+  readonly baselineOverallPassRate: number
+  readonly candidateOverallPassRate: number
+  readonly deltaOverallPassRate: number
+  readonly baselinePassedRuns: number
+  readonly candidatePassedRuns: number
+  readonly totalRuns: number
+  readonly improved: readonly ScenarioId[]
+  readonly regressed: readonly ScenarioId[]
+  readonly unchanged: readonly ScenarioId[]
+  readonly scenarios: readonly LiveReportScenarioComparison[]
+  readonly verdict: 'candidate-better' | 'candidate-worse' | 'tie'
+}
+
+export function compareLiveRunnerReports(baseline: BaselineReport, candidate: BaselineReport): LiveReportComparison {
+  if (baseline.schema !== 1 || candidate.schema !== 1) throw new Error('live-runner reports must have schema:1')
+  if (!Array.isArray(baseline.runs) || !Array.isArray(candidate.runs)) throw new Error('live-runner reports must contain runs[]')
+  for (const report of [baseline, candidate]) {
+    const runKeys = new Set<string>()
+    const trialsByScenario = new Map<ScenarioId, Set<number>>()
+    for (const run of report.runs) {
+      if (run === null || typeof run !== 'object') throw new Error('report runs[] entries must be objects')
+      if (typeof run.scenarioId !== 'string' || !SCENARIO_IDS.includes(run.scenarioId)) throw new Error(`unknown scenarioId in report: ${String(run.scenarioId)}`)
+      if (!Number.isSafeInteger(run.trial) || run.trial < 1) throw new Error(`invalid trial in report for ${run.scenarioId}`)
+      if (typeof run.ok !== 'boolean') throw new Error(`invalid ok flag in report for ${run.scenarioId}`)
+      if (typeof run.runKey !== 'string' || run.runKey.trim() === '') throw new Error(`invalid runKey in report for ${run.scenarioId}`)
+      if (runKeys.has(run.runKey)) throw new Error(`duplicate runKey in report: ${run.runKey}`)
+      runKeys.add(run.runKey)
+      const trials = trialsByScenario.get(run.scenarioId) ?? new Set<number>()
+      if (trials.has(run.trial)) throw new Error(`duplicate trial ${run.trial} for ${run.scenarioId} in report`)
+      trials.add(run.trial)
+      trialsByScenario.set(run.scenarioId, trials)
+    }
+    for (const [scenarioId, trials] of trialsByScenario) {
+      for (let trial = 1; trial <= trials.size; trial += 1) {
+        if (!trials.has(trial)) throw new Error(`trial sequence for ${scenarioId} must be contiguous 1..${trials.size}`)
+      }
+    }
+  }
+  const group = (report: BaselineReport): Map<ScenarioId, { passed: number; trials: number }> => {
+    const map = new Map<ScenarioId, { passed: number; trials: number }>()
+    for (const run of report.runs) {
+      const entry = map.get(run.scenarioId) ?? { passed: 0, trials: 0 }
+      entry.trials += 1
+      if (run.ok) entry.passed += 1
+      map.set(run.scenarioId, entry)
+    }
+    return map
+  }
+  const baseGroups = group(baseline)
+  const candGroups = group(candidate)
+  const baselineIds = [...baseGroups.keys()].sort()
+  const candidateIds = [...candGroups.keys()].sort()
+  if (baselineIds.length === 0) throw new Error('baseline live-runner report has no runs')
+  if (baselineIds.join('\u0000') !== candidateIds.join('\u0000')) {
+    throw new Error(`baseline and candidate report scenarios differ (baseline=${baselineIds.join(',')}; candidate=${candidateIds.join(',')})`)
+  }
+  const trialSets = (report: BaselineReport): Map<ScenarioId, readonly number[]> => {
+    const map = new Map<ScenarioId, Set<number>>()
+    for (const run of report.runs) {
+      const set = map.get(run.scenarioId) ?? new Set<number>()
+      set.add(run.trial)
+      map.set(run.scenarioId, set)
+    }
+    return new Map([...map.entries()].map(([id, set]) => [id, [...set].sort((a, b) => a - b)]))
+  }
+  const baselineTrials = trialSets(baseline)
+  const candidateTrials = trialSets(candidate)
+  for (const scenarioId of baselineIds) {
+    const a = baselineTrials.get(scenarioId)?.join(',') ?? ''
+    const b = candidateTrials.get(scenarioId)?.join(',') ?? ''
+    if (a !== b) throw new Error(`baseline and candidate trial sets differ for ${scenarioId} (baseline=[${a}]; candidate=[${b}])`)
+  }
+  const scenarios: LiveReportScenarioComparison[] = []
+  for (const scenarioId of baselineIds) {
+    const base = baseGroups.get(scenarioId)
+    const cand = candGroups.get(scenarioId)
+    if (base === undefined || cand === undefined) throw new Error(`missing scenario ${scenarioId} in report`)
+    if (base.trials !== cand.trials) throw new Error(`baseline and candidate trial counts differ for ${scenarioId} (${base.trials} vs ${cand.trials})`)
+    if (base.trials === 0) throw new Error(`scenario ${scenarioId} has no trials`)
+    scenarios.push({
+      scenarioId,
+      trials: base.trials,
+      baselinePassed: base.passed,
+      candidatePassed: cand.passed,
+      baselinePassRate: base.passed / base.trials,
+      candidatePassRate: cand.passed / cand.trials,
+      deltaPassRate: (cand.passed - base.passed) / base.trials,
+    })
+  }
+  const improved = scenarios.filter((item) => item.deltaPassRate > 0).map((item) => item.scenarioId)
+  const regressed = scenarios.filter((item) => item.deltaPassRate < 0).map((item) => item.scenarioId)
+  const unchanged = scenarios.filter((item) => item.deltaPassRate === 0).map((item) => item.scenarioId)
+  const baselinePassedRuns = scenarios.reduce((total, item) => total + item.baselinePassed, 0)
+  const candidatePassedRuns = scenarios.reduce((total, item) => total + item.candidatePassed, 0)
+  const totalRuns = scenarios.reduce((total, item) => total + item.trials, 0)
+  return {
+    comparable: true,
+    scenarioCount: scenarios.length,
+    baselineOverallPassRate: baselinePassedRuns / totalRuns,
+    candidateOverallPassRate: candidatePassedRuns / totalRuns,
+    deltaOverallPassRate: (candidatePassedRuns - baselinePassedRuns) / totalRuns,
+    baselinePassedRuns,
+    candidatePassedRuns,
+    totalRuns,
+    improved,
+    regressed,
+    unchanged,
+    scenarios,
+    verdict: regressed.length > 0 ? 'candidate-worse' : improved.length > 0 ? 'candidate-better' : 'tie',
+  }
+}
