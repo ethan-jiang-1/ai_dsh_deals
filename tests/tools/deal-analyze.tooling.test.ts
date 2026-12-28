@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -371,4 +371,84 @@ test('BUG-400: failed audit meta keeps the error through presentationMeta, norma
   assert.equal(state.entries.length, 1)
   assert.equal(state.entries[0].error, value.error)
   assert.match(renderWorkflowAudit(value), /未找到/)
+})
+
+test('C1: deals_audit_workflow({ quoteId }) hydrates fixed-delivery dealInput from 报价单.csv and needs no missing-field prompts', async () => {
+  const { tools } = mockTools()
+  const audit = tools.find((t) => t.name === 'deals_audit_workflow')
+  assert.ok(audit.parameters.properties.quoteId, 'quoteId must be in the audit workflow schema')
+  const value: any = await execTool(audit, {
+    workflowId: 'wf-fixed-delivery-sow-audit',
+    mode: 'dry-run',
+    asOf: '2026-12-17',
+    quoteId: 'BJ-2026-1201',
+  }, 'call_quote_hydrate')
+  assert.equal(value.ok, true, JSON.stringify(value).slice(0, 500))
+  assert.equal(value.quoteId, 'BJ-2026-1201')
+  const missingPaths = (value.askUserQuestions ?? []).map((q: any) => String(q.fieldPath ?? ''))
+  for (const path of ['archetypeId', 'dealId', 'fixedDelivery.quoteInput.quoteAmountCents', 'fixedDelivery.quoteInput']) {
+    assert.equal(missingPaths.includes(path), false, `hydrated quote must not ask for ${path}`)
+  }
+  assert.equal(value.headline.includes('动作 ready'), true, value.headline)
+
+  const quoteTool = tools.find((t) => t.name === 'deals_quote')
+  const quoteValue: any = await execTool(quoteTool, { asOf: '2026-12-17', quoteId: 'BJ-2026-1201' }, 'call_quote_view')
+  const q = quoteValue.quotes[0]
+  const manual: any = await execTool(audit, {
+    workflowId: 'wf-fixed-delivery-sow-audit',
+    mode: 'dry-run',
+    asOf: '2026-12-17',
+    dealInput: {
+      dealId: q.quoteId,
+      title: q.project,
+      customer: q.customer,
+      archetypeId: 'fixed-delivery',
+      fixedDelivery: { quoteInput: q.inputs },
+    },
+  }, 'call_manual_dealinput')
+  assert.deepEqual(value.dryRun, manual.dryRun, 'quoteId hydration must equal the explicit canonical dealInput path')
+})
+
+test('C1: deals_audit_workflow({ quoteId }) rejects explicit dealInput and unknown quote IDs', async () => {
+  const { tools } = mockTools()
+  const audit = tools.find((t) => t.name === 'deals_audit_workflow')
+  await assert.rejects(
+    execTool(audit, { workflowId: 'wf-fixed-delivery-sow-audit', mode: 'dry-run', quoteId: 'BJ-2026-1201', dealInput: { archetypeId: 'fixed-delivery' } }, 'call_quote_exclusive'),
+    /互斥/,
+  )
+  await assert.rejects(
+    execTool(audit, { workflowId: 'wf-fixed-delivery-sow-audit', mode: 'dry-run', quoteId: 'NO-SUCH-QUOTE' }, 'call_quote_missing'),
+    /未找到报价/,
+  )
+  await assert.rejects(
+    execTool(audit, { workflowId: 'wf-composite-parallel-audit', mode: 'dry-run', quoteId: 'BJ-2026-1201' }, 'call_quote_nonfixed'),
+    /quoteId 仅支持 fixed-delivery 工作流/,
+  )
+})
+
+test('C1: quoteId hydration distinguishes invalid quote rows from a missing quote table', async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'deals-quote-hydrate-'))
+  try {
+    const dataDir = join(temp, '生意管家')
+    cpSync(DEMO, dataDir, { recursive: true })
+    const csvPath = join(dataDir, '报价', '报价单.csv')
+    const lines = readFileSync(csvPath, 'utf8').split('\n')
+    const cells = lines[1].split(',')
+    cells[4] = 'not-a-number'
+    lines[1] = cells.join(',')
+    writeFileSync(csvPath, lines.join('\n'))
+    const { tools } = mockTools({ dataDir })
+    const audit = tools.find((t) => t.name === 'deals_audit_workflow')
+    await assert.rejects(
+      execTool(audit, { workflowId: 'wf-fixed-delivery-sow-audit', mode: 'dry-run', asOf: '2026-12-17', quoteId: 'BJ-2026-1201' }, 'call_quote_invalid'),
+      /无法水合.*含税报价/,
+    )
+    rmSync(csvPath)
+    await assert.rejects(
+      execTool(audit, { workflowId: 'wf-fixed-delivery-sow-audit', mode: 'dry-run', asOf: '2026-12-17', quoteId: 'BJ-2026-1201' }, 'call_quote_notable'),
+      /未读到报价单/,
+    )
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
 })

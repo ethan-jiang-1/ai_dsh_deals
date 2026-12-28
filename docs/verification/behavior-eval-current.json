@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "eb3bc9374a4e8f4c6dcb1f9f77370efa66300b04b4ad2ecbe25e5c83748793dd",
-  "unverifiedReason": "A1-3 去掉了 probes 独立 waitFor 吞超时（含 behavior-eval/live-runner 的 1 处）；模型触发面文本未变但 triggerDigest 覆盖该目录，故重签。未重跑真实模型，status 保持 unverified。",
+  "triggerDigest": "6d777033ed2c0a18fbe64a9af7ba77c990ec4859ef3f499f1df3f7a0389fdac1",
+  "unverifiedReason": "C1-1 给 deals_audit_workflow 增 quoteId 并限定 fixed-delivery 工作流；同步 skill 指引。模型可见文本变，未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

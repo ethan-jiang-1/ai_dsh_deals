@@ -1481,7 +1481,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
   register(readTool<RenderWorkflowAuditValue & Record<string, unknown>>({
     name: 'deals_audit_workflow',
     description: '执行只读显性多角色核查工作流（支持 dry-run 零模型预演，或 live 经宿主 ctx.subagents 波次并行编排并由宿主门禁交错核验原文与确定性算账）。当用户仅要求预演或试跑时只调用 mode="dry-run"，不得自行升级为 mode="live"。不写业务系统、不创建日程或快照。',
-    allowed: ['dataDir', 'asOf', 'workflowId', 'mode', 'dealInput', 'humanApproved'],
+    allowed: ['dataDir', 'asOf', 'workflowId', 'mode', 'quoteId', 'dealInput', 'humanApproved'],
     parameters: {
       type: 'object',
       properties: {
@@ -1489,7 +1489,8 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         asOf: AS_OF,
         workflowId: { type: 'string', description: '目标多角色工作流 ID（如 wf-composite-parallel-audit）。' },
         mode: { type: 'string', enum: ['dry-run', 'live'], description: '执行模式：dry-run（零模型预演，默认；用户要求预演时仅用此模式，不追加 live）或 live（仅在用户明确要求正式派出子角色实跑时使用，需运行态挂载 ctx.subagents）。' },
-        dealInput: { type: 'object', description: '结构化单据输入（与 deals_analyze_deal 字段一致）。' },
+        quoteId: { type: 'string', description: '可选。从 报价单.csv 按报价ID 自动水合 fixed-delivery 单据输入（dealId/title/customer/quoteInput）；与 dealInput 互斥。' },
+        dealInput: { type: 'object', description: '结构化单据输入（与 deals_analyze_deal 字段一致；传 quoteId 时不要传它）。' },
         humanApproved: { type: 'boolean', description: '当流程要求启动前人工确认时，仅在老板明确确认后置为 true。' },
       },
       required: ['workflowId'],
@@ -1523,6 +1524,32 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         throw new Error('invalid argument: mode 必须是 "dry-run" 或 "live"')
       }
       const mode: 'dry-run' | 'live' = args.mode === 'live' ? 'live' : 'dry-run'
+      const quoteId = optionalSelector(args, 'quoteId')
+      if (quoteId !== undefined && args.dealInput !== undefined) {
+        throw new Error('invalid argument: quoteId 与 dealInput 互斥；二选一')
+      }
+      let rawDealInput: unknown = args.dealInput
+      let hydratedQuoteId: string | undefined
+      if (quoteId !== undefined) {
+        const quoteView = await runQuotes(root, { asOf, quoteId })
+        if (!quoteView.quotesTableRead) {
+          throw new Error(`未读到报价单，无法按 quoteId ${quoteId} 水合：${quoteView.headline}`)
+        }
+        const quote = quoteView.quotes.find((item) => item.quoteId === quoteId)
+        if (quote === undefined) {
+          const invalid = quoteView.invalidQuotes.find((item) => item.quoteId === quoteId)
+          if (invalid !== undefined) throw new Error(`报价 ${quoteId} 无法水合：${invalid.reason}`)
+          throw new Error(`未找到报价 ${quoteId}`)
+        }
+        rawDealInput = {
+          dealId: quote.quoteId,
+          title: quote.project?.trim() ? quote.project : quote.quoteId,
+          ...(quote.customer?.trim() ? { customer: quote.customer } : {}),
+          archetypeId: 'fixed-delivery',
+          fixedDelivery: { quoteInput: quote.inputs },
+        }
+        hydratedQuoteId = quote.quoteId
+      }
       const activeRegistry = getRegistry()
       const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
       const wf = loaded.workflows.find((item) => item.id === workflowId)
@@ -1538,6 +1565,9 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           dataDir: root,
           error: wf ? `工作流 ${workflowId} 不是 v2 多角色工作流` : `未找到多角色工作流 ${workflowId}`,
         }, root, args)
+      }
+      if (quoteId !== undefined && !wf.applicableArchetypes.includes('fixed-delivery')) {
+        throw new Error(`quoteId 仅支持 fixed-delivery 工作流；${workflowId} 的适用单型为 ${wf.applicableArchetypes.join(', ')}`)
       }
       if (wf.disabledByOverride === true || wf.workflowOverridesApplied?.enabled === false) {
         return rememberRoot({
@@ -1556,7 +1586,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         const v2StepTitleEn = new Map(
           (wf.v2.steps ?? []).map((step) => [step.stepId, typeof step.titleEn === 'string' ? step.titleEn : ''] as const),
         )
-        const dryRun = dryRunMultiRoleWorkflow(wf.v2, normalizeWorkflowDealInput(args.dealInput ?? {}, asOf), {
+        const dryRun = dryRunMultiRoleWorkflow(wf.v2, normalizeWorkflowDealInput(rawDealInput ?? {}, asOf), {
           sourceFiles: listWorkspaceSourceFiles(root),
           humanApproved: args.humanApproved === true,
         })
@@ -1570,6 +1600,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           verdict: '待核实',
           asOf,
           dataDir: root,
+          ...(hydratedQuoteId !== undefined ? { quoteId: hydratedQuoteId } : {}),
           headline: `${wf.title}：预演完成（${dryRun.waves.length} 波次，预计子角色 ${dryRun.estimatedLlmCalls} 次，动作 ${dryRun.predictedAction}）。`,
           humanApprovalNeeded: dryRun.predictedAction === 'approval-required',
           steps: dryRun.waves.flat().map((s) => ({
@@ -1611,7 +1642,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const result = await runWorkflow({
         workflow: wf.v2,
         roleMarkdownById: wf.roleMarkdownById ?? {},
-        dealInput: args.dealInput ?? {},
+        dealInput: rawDealInput ?? {},
         dataDir: root,
         workspace,
         blueprints: loaded.blueprints,
