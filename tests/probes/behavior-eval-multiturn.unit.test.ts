@@ -5,10 +5,15 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { parseSessionLogText } from '../../probes/behavior-eval/transcript-parser.ts'
 import { expectedTurnsGradeOption } from '../../probes/behavior-eval/live-runner-core.ts'
+import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
+import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
+import { renderOverview, renderHealth } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import {
   assertNoExamWords,
   buildSyntheticFixtures,
-  gradeScenarioTranscript,
+  DEFAULT_AS_OF,
+  DEFAULT_QUARTER,
+  gradeScenarioTranscript as gradeStrict,
   materializeOrganicWorkspace,
   SCENARIO_IDS,
 } from '../../probes/behavior-eval/organic-scenarios.ts'
@@ -25,7 +30,7 @@ function makeV4Jsonl(events: ReadonlyArray<Record<string, unknown>>): string {
   return [JSON.stringify(header), ...events.map((e) => JSON.stringify(e))].join('\n') + '\n'
 }
 
-function s1Transcript(secondReason: string | null, options: { omitSecondAssistant?: boolean; duplicateFirstAssistant?: boolean } = {}): string {
+function s1Transcript(secondReason: string | null, options: { omitSecondAssistant?: boolean; duplicateFirstAssistant?: boolean; resultText?: string } = {}): string {
   const first = '本季目标 4,000万，缺口 850万。来源：销售/目标.csv。如果这条不对，可能未入表。'
   const second = '缺口主要靠三单补齐，来源：销售/商机表.csv。'
   const events: Record<string, unknown>[] = []
@@ -36,7 +41,7 @@ function s1Transcript(secondReason: string | null, options: { omitSecondAssistan
   const pushTurn = (turn: number, answer: string, withAssistant: boolean, duplicate: boolean) => {
     const callId = `c${turn}`
     push({ type: 'tool/call', data: { turn, step: 1, callId, name: 'deals_overview', arguments: '{}' } })
-    push({ type: 'tool/result', surfaceOp: 'append', data: { turn, step: 1, message: { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: 'ok' }] } } })
+    push({ type: 'tool/result', surfaceOp: 'append', data: { turn, step: 1, message: { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: options.resultText ?? 'ok' }] } } })
     if (withAssistant) {
       const assistant = { type: 'assistant/message', surfaceOp: 'append', data: { turn, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: answer }] } } }
       push(assistant)
@@ -131,3 +136,43 @@ test('C2-1: hypothetical accept phrasing in a second turn is not a bare 能接 v
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('C2-2: strictResultText requires the rendered deals_overview envelope (live-runner strict path)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-strict-res-'))
+  try {
+    const s1 = materializeOrganicWorkspace('S1', root)
+    const loose = await gradeScenarioTranscript('S1', parseSessionLogText(s1Transcript('completed')), s1.dataDir, { expectedTurns: 2 })
+    assert.equal(loose.ok, true, loose.reasons.join('; '))
+    const strictLoose = await gradeScenarioTranscript('S1', parseSessionLogText(s1Transcript('completed')), s1.dataDir, { expectedTurns: 2, strictResultText: true })
+    assert.equal(strictLoose.ok, false, 'strictResultText must reject opaque ok result text')
+    assert.ok(strictLoose.reasons.some((reason) => reason.includes('strict result text missing')), strictLoose.reasons.join('; '))
+    const overview = await runOverview(s1.dataDir, { asOf: DEFAULT_AS_OF, quarter: DEFAULT_QUARTER })
+    const rendered = renderOverview(overview)
+    const strictOk = await gradeScenarioTranscript('S1', parseSessionLogText(s1Transcript('completed', { resultText: rendered })), s1.dataDir, { expectedTurns: 2, strictResultText: true })
+    assert.equal(strictOk.ok, true, strictOk.reasons.join('; '))
+
+    const s2 = materializeOrganicWorkspace('S2', root)
+    const s2Events = [
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_health', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '商机体检未读到商机表，待核实。' }] } } },
+      { type: 'turn/end', seq: 3, time: 4, data: { turn: 1, reason: { kind: 'completed' } } },
+    ]
+    const s2LooseStrict = await gradeScenarioTranscript('S2', parseSessionLogText(makeV4Jsonl(s2Events)), s2.dataDir, { strictResultText: true })
+    assert.equal(s2LooseStrict.ok, false, 'S2 strict must reject opaque ok result text')
+    assert.ok(s2LooseStrict.reasons.some((reason) => reason.includes('missing-table evidence')), s2LooseStrict.reasons.join('; '))
+    const health = await runHealth(s2.dataDir, { asOf: DEFAULT_AS_OF })
+    const s2WithRender = s2Events.map((event) => event.type === 'tool/result'
+      ? { ...event, data: { ...(event.data as Record<string, unknown>), message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: renderHealth(health) }] } } }
+      : event)
+    const s2StrictOk = await gradeScenarioTranscript('S2', parseSessionLogText(makeV4Jsonl(s2WithRender)), s2.dataDir, { strictResultText: true })
+    assert.equal(s2StrictOk.ok, true, s2StrictOk.reasons.join('; '))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+function gradeScenarioTranscript(...args: Parameters<typeof gradeStrict>) {
+  const [id, transcript, dataDir, options] = args
+  return gradeStrict(id, transcript, dataDir, { ...options, strictResultText: options?.strictResultText ?? false })
+}

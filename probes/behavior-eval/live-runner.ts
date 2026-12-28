@@ -417,6 +417,7 @@ async function main(): Promise<number> {
           ...(run.scenarioId === 'S1' ? { quarter: DEFAULT_QUARTER } : {}),
           expectedWorkspaceDir: run.workspaceDir,
           expectedAgentPreset: 'deals',
+          strictResultText: true,
           ...expectedTurnsGradeOption(run.turns?.length),
         })
         records.push(gradeToTrialRecord({

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseSessionLogText } from '../../probes/behavior-eval/transcript-parser.ts'
 import {
-  gradeScenarioTranscript,
+  gradeScenarioTranscript as gradeStrict,
   materializeOrganicWorkspace,
 } from '../../probes/behavior-eval/organic-scenarios.ts'
 
@@ -87,3 +87,8 @@ test('S9 live workflow must read the tool result text and require a completed wo
     rmSync(scratch, { recursive: true, force: true })
   }
 })
+
+function gradeScenarioTranscript(...args: Parameters<typeof gradeStrict>) {
+  const [id, transcript, dataDir, options] = args
+  return gradeStrict(id, transcript, dataDir, { ...options, strictResultText: options?.strictResultText ?? false })
+}

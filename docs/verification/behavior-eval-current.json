@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "1743d0638abacbd47b5a2e40dd1faabc4e6f784204dc46deae99dde3e87dca89",
-  "unverifiedReason": "C2-1 激活 S1/S4/A7 多轮 turns[]；expectedTurns 按 completed turnEnds + assistantTurns 逐轮校验；hasBareAcceptVerdict 修假设句。未重跑真模型，保持 unverified。",
+  "triggerDigest": "4240afa4cce62c0a1139e42c6d6c5f486a0ceac437b311c81f36bfea2f23bf2b",
+  "unverifiedReason": "C2-2 移除 S1/S2 falsifiability cue；strictResultText 改为默认 fail-closed（单测包装显式 loose）、S1 对齐 oracle 数字、S2 缺表证据；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

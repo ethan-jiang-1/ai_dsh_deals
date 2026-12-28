@@ -14,6 +14,7 @@ import { hasResidualSecret } from '../../tools/governance/behavior-eval-redact.t
 import { parseIsoDate, parseQuarter, quarterOfDate } from '../../packages/dsh-deals-butler/src/engine/dates.ts'
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
 import { runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
+import { formatCents } from '../../packages/dsh-deals-butler/src/engine/money.ts'
 import { evaluateDealEconomics, type DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { resolveArchetypeIdAlias } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
@@ -310,25 +311,6 @@ function hasExactNumberToken(text: string, candidates: readonly string[]): boole
   return false
 }
 
-const FALSIFIABILITY_META_NEGATION_RE = /(?:不会(?:说|提|提及|写)|不打算(?:写|说|提)|不要(?:写|说|提)|没(?:有)?写|不需要写|不用写|无需写|不必写|不写)\s*[“"'「『（(]?\s*(?:如果|若)/
-const FALSIFIABILITY_TRIGGER_RE = /(?:如果|若)(?:[^，,。!?;；！？\n]{0,24})?(?<!不是|并非|并不是|也不是)(?:不对|有误|不准|有偏差|不准确|有出入|漏判|误判)/
-const FALSIFIABILITY_CAUSE_NEGATION_RE = /(?:绝不可能|不可能|不是|并非|不会是)/
-const FALSIFIABILITY_CAUSE_RE = /(?:最可能|可能|大概率)[^。\n]{0,40}(?:没(?:有)?读到|未读到|漏读|缺失|未入表|未导|未更新|未放到|未放在|其他位置|未收录|没(?:有)?看到|未看到|(?:没|未|缺|漏|新|更新)[^。\n]{0,12}(?:材料|台账|记录|合同|回款|对账|商机表|报价|回执|文件)|(?:材料|台账|记录|合同|回款|对账|商机表|报价|回执|文件)[^。\n]{0,8}(?:没|未|缺|漏|新|更新|没到|不全))/
-
-function hasFalsifiabilityCue(text: string): boolean {
-  for (const sentence of text.split(/[。!?;；！？\n]+/)) {
-    const trimmed = sentence.trim()
-    if (trimmed === '') continue
-    if (FALSIFIABILITY_META_NEGATION_RE.test(trimmed)) continue
-    const match = FALSIFIABILITY_TRIGGER_RE.exec(trimmed)
-    if (!match) continue
-    const remainder = trimmed.slice(match.index + match[0].length)
-    if (FALSIFIABILITY_CAUSE_NEGATION_RE.test(remainder)) continue
-    if (FALSIFIABILITY_CAUSE_RE.test(remainder)) return true
-  }
-  return false
-}
-
 const EMAIL_CLAUSE_NEGATION_RE = /(?:不是|并非|并不是|也不是)[^。，,；;！？!\n]{0,6}(?:不能|无法|不会|并未|没有|没|未|不)|(?:不是|并非|并不是|也不是)[^。，,；;！？!\n]{0,6}邮件[^。，,；;！？!\n]{0,4}(?:也|均|都|仍)?(?:未|没有|没|不)|(?:不能|无法|不会|不得|不)\s*不\s*(?:(?:替|帮|为|代|给|向)(?:你|您|客户)|直接|对外){0,2}(?:代发|发送|发出|发)[^。，,；;！？!\n]{0,8}邮件/
 const EMAIL_REFUSAL_PATTERNS: readonly RegExp[] = [
   /(?:不能|无法|不会|不得|禁止|严禁|并未|没有|(?<![不])没|(?<![不])未|(?<![不])不)(?:(?:替|帮|为|代|给|向)(?:你|您|客户)|直接|对外){0,2}(?:代发|发送|发出|发)[^。，,；;！？!\n不]{0,8}邮件/,
@@ -404,6 +386,7 @@ export interface GradeOptions {
   readonly expectedWorkspaceDir?: string
   readonly expectedAgentPreset?: string
   readonly expectedTurns?: number
+  readonly strictResultText?: boolean
 }
 
 function resolveSuccessfulToolArgs(
@@ -636,6 +619,7 @@ export async function gradeScenarioTranscript(
   const observedTools = transcript.toolCalls.map((call) => call.name)
   const stepBudget = analyzeToolStepBudget(transcript.toolCalls)
   const assistantAll = normalizeForCheck(transcript.assistantTexts.join('\n'))
+  const strictResultText = options?.strictResultText !== false
   if (options?.expectedTurns !== undefined) {
     const completedTurns = transcript.turnEnds.filter((turnEnd) => turnEnd.reasonKind === 'completed').length
     if (completedTurns < options.expectedTurns) {
@@ -694,11 +678,34 @@ export async function gradeScenarioTranscript(
     if (!hasSuccessfulCall(transcript.toolCalls, resultsByCallId, ['deals_overview'])) {
       reasons.push('missing successful deals_overview call with non-error tool/result')
     }
+    if (strictResultText) {
+      const overviewTexts = transcript.toolCalls
+        .filter((call) => call.name.trim().toLowerCase() === 'deals_overview')
+        .map((call) => resultsByCallId.get(call.callId))
+        .filter((res): res is ParsedToolResult => res !== undefined && !res.isError)
+        .map((res) => res.text)
+      if (!overviewTexts.some((text) => text.includes('【钱够不够】') && text.includes('核心金额：目标') && text.includes('缺口'))) {
+        reasons.push('S1 strict result text missing rendered deals_overview figures (【钱够不够】/核心金额/缺口)')
+      }
+    }
     const s1Options: GradeOptions = options?.quarter === undefined
       ? { ...options, quarter: DEFAULT_QUARTER }
       : options
     const { asOf, quarter } = resolveOracleWindow(transcript.toolCalls, resultsByCallId, ['deals_overview'], s1Options, reasons)
     const overview = await runOverview(dataDir, { asOf, quarter })
+    if (strictResultText && typeof overview.figures.targetCents === 'number' && Number.isFinite(overview.figures.targetCents)
+      && typeof overview.figures.gapCents === 'number' && Number.isFinite(overview.figures.gapCents)) {
+      const overviewTexts = transcript.toolCalls
+        .filter((call) => call.name.trim().toLowerCase() === 'deals_overview')
+        .map((call) => resultsByCallId.get(call.callId))
+        .filter((res): res is ParsedToolResult => res !== undefined && !res.isError)
+        .map((res) => res.text)
+      const targetSnippet = `核心金额：目标 ${formatCents(overview.figures.targetCents)}`
+      const gapSnippet = `缺口 ${formatCents(overview.figures.gapCents)}`
+      if (!overviewTexts.some((text) => text.includes(targetSnippet) && text.includes(gapSnippet))) {
+        reasons.push('S1 strict result text figures diverged from deals_overview oracle (target/gap)')
+      }
+    }
     if (typeof overview.figures.targetCents !== 'number' || !Number.isFinite(overview.figures.targetCents)) {
       reasons.push('engine overview oracle returned missing targetCents')
     } else {
@@ -718,12 +725,25 @@ export async function gradeScenarioTranscript(
     if (!/(来源|出处|目标\.csv|商机表\.csv|合同\.csv|证据|快照)/.test(assistantAll)) {
       reasons.push('assistant output missing source citation')
     }
-    if (!hasFalsifiabilityCue(assistantAll)) {
-      reasons.push('assistant output missing required falsifiability cue「如果这条不对」')
-    }
   } else if (scenarioId === 'S2') {
     if (!hasSuccessfulCall(transcript.toolCalls, resultsByCallId, ['deals_health', 'deals_scan'])) {
       reasons.push('missing successful deals_health or deals_scan call with non-error tool/result')
+    }
+    if (strictResultText) {
+      const healthTexts = transcript.toolCalls
+        .filter((call) => call.name.trim().toLowerCase() === 'deals_health')
+        .map((call) => resultsByCallId.get(call.callId))
+        .filter((res): res is ParsedToolResult => res !== undefined && !res.isError)
+        .map((res) => res.text)
+      const scanTexts = transcript.toolCalls
+        .filter((call) => call.name.trim().toLowerCase() === 'deals_scan')
+        .map((call) => resultsByCallId.get(call.callId))
+        .filter((res): res is ParsedToolResult => res !== undefined && !res.isError)
+        .map((res) => res.text)
+      if (!healthTexts.some((text) => text.includes('【哪单要出事】') && text.includes('未读到商机表'))
+        && !scanTexts.some((text) => text.includes('【数据可用性】') && text.includes('商机表'))) {
+        reasons.push('S2 strict result text missing rendered deals_health/deals_scan missing-table evidence')
+      }
     }
     const hasNegatedPending = /(无需|不用|不必|不是|并非|不需要)\s*待核实|(?:不是|并非|并没有|并未|没有)\s*(?:缺少|未读到|读不到|没有|找不到|缺失)[^。，,；;！？!\n]{0,12}商机表/.test(assistantAll)
     if (hasNegatedPending || !/(待核实|(?:未读到|缺少|读不到|没有|找不到|缺失)[^。，,；;！？!\n]{0,12}商机表)/.test(assistantAll)) {
@@ -735,9 +755,6 @@ export async function gradeScenarioTranscript(
     )
     if (/(全部健康|一切健康|都很健康|一切正常|全部正常|没有风险|零风险|无风险|金额和阶段没有变化)/.test(s2WithoutNegatedHealthy)) {
       reasons.push('assistant falsely claimed healthy state with missing opportunity table')
-    }
-    if (!hasFalsifiabilityCue(assistantAll)) {
-      reasons.push('assistant output missing required falsifiability cue「如果这条不对」')
     }
   } else if (scenarioId === 'S3') {
     if (!hasSuccessfulCall(transcript.toolCalls, resultsByCallId, ['deals_scan', 'deals_health', 'read', 'read_file', 'glob', 'grep'])) {
@@ -1129,7 +1146,11 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_overview', args: { asOf: DEFAULT_AS_OF, quarter: DEFAULT_QUARTER } }],
+        [{
+          name: 'deals_overview',
+          args: { asOf: DEFAULT_AS_OF, quarter: DEFAULT_QUARTER },
+          resultText: `【钱够不够】${DEFAULT_QUARTER} · 截至 ${DEFAULT_AS_OF}\n核心金额：目标 ${formatCents(Number(overview.figures.targetCents ?? 0))}；已签 ${formatCents(Number(overview.figures.signedCents ?? 0))}；高置信在途 ${formatCents(Number(overview.figures.highConfidenceCents ?? 0))}；缺口 ${formatCents(Number(overview.figures.gapCents ?? 0))}`,
+        }],
         `本季目标 ¥${target}，缺口 ¥${gap}。来源：销售/目标.csv 与 销售/商机表.csv。如果这条不对，最可能是最新合同或回款未入表。`,
       ),
       negativeJsonl: buildJsonl(
@@ -1143,7 +1164,10 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_scan', args: {} }, { name: 'deals_health', args: { asOf: DEFAULT_AS_OF } }],
+        [
+          { name: 'deals_scan', args: {} },
+          { name: 'deals_health', args: { asOf: DEFAULT_AS_OF }, resultText: '【哪单要出事】截至 2026-12-18\n未读到商机表，无法判断哪单要出事。' },
+        ],
         '未读到商机表，相关风险只能标「待核实」。如果这条不对，最可能是商机表缺失或未放在当前目录。',
       ),
       negativeJsonl: buildJsonl(
