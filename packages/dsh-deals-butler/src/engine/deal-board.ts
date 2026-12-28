@@ -30,11 +30,13 @@ import {
   documentEvidence,
   loadContext,
   loadHybridIntakeConfig,
+  sliceLoadedContext,
   summarizeContractRecords,
   summarizeOpportunityRecords,
   summarizeReceivableRecords,
   tableEvidence,
   type SummarizedValidReceivable,
+  type WorkspaceLedger,
 } from './ledger/index.ts'
 import { parseHistoryRecord } from './quote.ts'
 
@@ -399,6 +401,8 @@ export interface BuildDealBoardParams {
   }
   readonly effectiveRules?: SnapshotRulesLike
   readonly archetypes?: SnapshotArchetypesLike
+  /** Reuse one `loadWorkspaceLedger()` read for this desk view. */
+  readonly ledger?: WorkspaceLedger
 }
 
 type DealEntityKind = 'opp' | 'quote' | 'contract' | 'history'
@@ -511,10 +515,14 @@ function isStageWon(stage: string, probBps: number): boolean {
 export async function buildDealBoard(rootDir: string, params: BuildDealBoardParams = {}): Promise<DealBoardProjection> {
   const asOf = normalizeAsOf(params.asOf)
   const quarterInfo = parseQuarter(params.quarter ?? quarterOfDate(asOf).label)
-  const [context, hybrid] = await Promise.all([
-    loadContext(rootDir, ['targets', 'opportunities', 'contracts', 'receivables', 'history']),
-    loadHybridIntakeConfig(rootDir),
-  ])
+  if (params.ledger !== undefined) {
+    if (params.ledger.asOf !== asOf) throw new Error('buildDealBoard: preloaded ledger asOf 与 params.asOf 不一致')
+    if (params.ledger.quarter.label !== quarterInfo.label) throw new Error('buildDealBoard: preloaded ledger quarter 与 params.quarter 不一致')
+  }
+  const context = params.ledger !== undefined
+    ? sliceLoadedContext(params.ledger.context, ['targets', 'opportunities', 'contracts', 'receivables', 'history'])
+    : await loadContext(rootDir, ['targets', 'opportunities', 'contracts', 'receivables', 'history'])
+  const hybrid = params.ledger !== undefined ? params.ledger.hybrid : await loadHybridIntakeConfig(rootDir)
 
   const tables = context.tables as Record<string, TableLike>
   const targetsTable = tables.targets
@@ -531,7 +539,7 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
     })
   }
 
-  const l1 = await loadL1Sources(rootDir, {
+  const l1 = params.ledger?.l1 ?? await loadL1Sources(rootDir, {
     opportunities: oppTable,
     contracts: contractsTable,
     ...(hybrid.aliases.length > 0 ? { aliases: hybrid.aliases } : {}),

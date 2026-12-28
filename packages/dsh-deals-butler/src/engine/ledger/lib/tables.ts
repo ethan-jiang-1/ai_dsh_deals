@@ -16,6 +16,7 @@ import {
 import { parseCsv } from '../../csv.ts'
 import { sourceCodeFromTableName, type SourceCode } from '../../i18n-codes.ts'
 import { loadRules } from '../../rules.ts'
+import { recordTableRead } from '../../read-audit.ts'
 import { confineRootDir, isPathInside, realpathInside } from '../../safe-path.ts'
 import { createNullProtoDict } from '../../schema-boundary.ts'
 import { TABLE_NAMES, TABLE_SPECS, requiredHeaders, sheetNameOf, xlsxFileOf } from '../../table-specs.ts'
@@ -159,6 +160,8 @@ export interface LoadedContext {
     readonly warnings: string[]
     readonly source: Awaited<ReturnType<typeof loadRules>>['source']
   }
+  /** Raw `规则.json` overrides (same value as `loadRules().overrides`). */
+  readonly rulesOverrides: Record<string, unknown>
   readonly sources: {
     readonly read: TableSourceEntry[]
     readonly skipped: TableSourceEntry[]
@@ -204,6 +207,7 @@ async function fileInfo(rootDir: string, file: string): Promise<FileInfoResult> 
  * should be able to say "this file was skipped and why".
  */
 export async function loadTable(rootDir: string, name: string): Promise<LoadedTable> {
+  recordTableRead(name)
   const specMap = TABLE_SPECS as Record<string, (typeof TABLE_SPECS)[keyof typeof TABLE_SPECS]>
   const spec = Object.hasOwn(specMap, name) ? specMap[name] : undefined
   if (spec === undefined) throw new Error(`未知的数据表：${name}`)
@@ -483,7 +487,46 @@ export async function loadContext(rootDir: string, tableNames: readonly string[]
       warnings: rulesResult.warnings,
       source: rulesResult.source,
     },
+    rulesOverrides: rulesResult.overrides,
     sources: { read, skipped },
+  }
+}
+
+/**
+ * Derive the exact `loadContext(rootDir, tableNames)` view from a context that
+ * already loaded all tables: same table objects, same rules, and source lists
+ * filtered/reordered to the requested table order.
+ */
+export function sliceLoadedContext(context: LoadedContext, tableNames: readonly string[]): LoadedContext {
+  const wanted = new Set(tableNames)
+  const tables = createNullProtoDict<LoadedTable>()
+  for (const name of tableNames) {
+    const table = context.tables[name]
+    if (table === undefined) throw new Error(`sliceLoadedContext: 未加载的数据表 ${name}`)
+    tables[name] = table
+  }
+  const rank = new Map(tableNames.map((name, index) => [name, index] as const))
+  const orderEntries = (entries: readonly TableSourceEntry[]): TableSourceEntry[] => {
+    const selected = entries
+      .map((entry, index) => ({ entry, index }))
+      .filter(({ entry }) => entry.kind === 'rules' || (entry.tableName !== undefined && wanted.has(entry.tableName)))
+    selected.sort((a, b) => {
+      const rankA = a.entry.kind === 'rules' ? tableNames.length : (rank.get(a.entry.tableName ?? '') ?? -1)
+      const rankB = b.entry.kind === 'rules' ? tableNames.length : (rank.get(b.entry.tableName ?? '') ?? -1)
+      return rankA - rankB || a.index - b.index
+    })
+    return selected.map(({ entry }) => entry)
+  }
+  return {
+    rootDir: context.rootDir,
+    tables,
+    rules: context.rules,
+    rulesInfo: context.rulesInfo,
+    rulesOverrides: context.rulesOverrides,
+    sources: {
+      read: orderEntries(context.sources.read),
+      skipped: orderEntries(context.sources.skipped),
+    },
   }
 }
 

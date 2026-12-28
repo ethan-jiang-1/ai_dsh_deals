@@ -17,6 +17,7 @@ import {
   documentEvidence,
   loadContext,
   loadHybridIntakeConfig,
+  sliceLoadedContext,
   parseInteractionRecord,
   parseSignalRecord,
   snapshotEvidence,
@@ -25,6 +26,7 @@ import {
   type EvidenceLike,
   type LoadedContext,
   type LoadedTable,
+  type WorkspaceLedger,
   type ParsedOpportunityRecord,
   type TableRowRecord,
   type TableSourceEntry,
@@ -572,6 +574,8 @@ export interface ComputeHealthOptions {
 export interface RunHealthOptions {
   readonly asOf?: string
   readonly opportunityId?: string
+  /** Reuse one `loadWorkspaceLedger()` read for this health view. */
+  readonly ledger?: WorkspaceLedger
 }
 
 export async function computeHealth(
@@ -797,11 +801,13 @@ export async function computeHealth(
 
 export async function runHealth(rootDir: string, options: RunHealthOptions = {}) {
   const asOf = normalizeAsOf(options.asOf)
-  const [context, hybrid] = await Promise.all([
-    loadContext(rootDir, ['opportunities', 'interactions', 'signals', 'contracts']),
-    loadHybridIntakeConfig(rootDir),
-  ])
-  const l1 = await loadL1Sources(rootDir, {
+  const context = options.ledger !== undefined
+    ? sliceLoadedContext(options.ledger.context, ['opportunities', 'interactions', 'signals', 'contracts'])
+    : await loadContext(rootDir, ['opportunities', 'interactions', 'signals', 'contracts'])
+  const hybrid = options.ledger !== undefined
+    ? options.ledger.hybrid
+    : await loadHybridIntakeConfig(rootDir)
+  const l1 = options.ledger?.l1 ?? await loadL1Sources(rootDir, {
     opportunities: context.tables.opportunities,
     contracts: context.tables.contracts,
     ...(hybrid.aliases.length > 0 ? { aliases: hybrid.aliases } : {}),
@@ -826,7 +832,16 @@ export async function runHealth(rootDir: string, options: RunHealthOptions = {})
     tables,
     sources: mergedSources,
   }
-  const { snapshot, skipped, reason: snapshotReason } = await latestSnapshotBefore(rootDir, asOf)
+  if (options.ledger !== undefined && options.ledger.asOf !== asOf) {
+    throw new Error('runHealth: preloaded ledger asOf 与 options.asOf 不一致')
+  }
+  const snapshotInput = options.ledger?.snapshotLoaded === true
+    ? { snapshot: options.ledger.snapshot, skipped: options.ledger.snapshotSkipped, snapshotReason: options.ledger.snapshotReason }
+    : await (async () => {
+      const { snapshot, skipped, reason: snapshotReason } = await latestSnapshotBefore(rootDir, asOf)
+      return { snapshot, skipped, snapshotReason }
+    })()
+  const { snapshot, skipped, snapshotReason } = snapshotInput
   const checker = createEvidenceChecker(rootDir)
   const result = await computeHealth(mergedContext, {
     asOf,

@@ -10,9 +10,11 @@ import {
 import {
   dedupeById,
   loadContext,
+  sliceLoadedContext,
   tableEvidence,
   type LoadedTable,
   type TableRowRecord,
+  type WorkspaceLedger,
 } from './ledger/index.ts'
 import {
   formatBps,
@@ -32,7 +34,7 @@ import {
   type QuoteCalcInput,
   type QuoteCostAdjusterSpec,
 } from './quote-core.ts'
-import { loadArchetypeBlueprints } from './policy/loader.ts'
+import { loadArchetypeBlueprints, type LoadedArchetypesBundle } from './policy/loader.ts'
 import { FIXED_DELIVERY_THRESHOLD_KEYS, extractBlueprintOverlay, resolveEffectivePolicy } from './policy/index.ts'
 import { applyOverlayClauses, type DealBlueprintOverlayItem, type DealClause } from './deal-economics-core.ts'
 import { parseBoolean } from './values.ts'
@@ -647,14 +649,22 @@ export interface RunQuotesOptions {
   readonly asOf?: string
   readonly quoteId?: string
   readonly archetypeRegistry?: DealsArchetypeRegistry
+  /** Reuse one `loadWorkspaceLedger()` read for this quote view. */
+  readonly ledger?: WorkspaceLedger
+  /** Reuse already loaded archetypes (one read for the whole home snapshot). */
+  readonly loadedBlueprints?: LoadedArchetypesBundle
 }
 
 export async function runQuotes(rootDir: string, options: RunQuotesOptions = {}) {
   const asOf = normalizeAsOf(options.asOf)
-  const [context, loadedBlueprints] = await Promise.all([
-    loadContext(rootDir, ['quotes', 'history']),
-    loadArchetypeBlueprints(rootDir, options.archetypeRegistry ? { registry: options.archetypeRegistry } : {}),
-  ])
+  if (options.ledger !== undefined && options.ledger.asOf !== asOf) {
+    throw new Error('runQuotes: preloaded ledger asOf 与 options.asOf 不一致')
+  }
+  const context = options.ledger !== undefined
+    ? sliceLoadedContext(options.ledger.context, ['quotes', 'history'])
+    : await loadContext(rootDir, ['quotes', 'history'])
+  const loadedBlueprints = options.loadedBlueprints
+    ?? await loadArchetypeBlueprints(rootDir, options.archetypeRegistry ? { registry: options.archetypeRegistry } : {})
   const fixedBp = loadedBlueprints.blueprints.find((b) => b.id === 'fixed-delivery')
   const fixedPolicy = fixedBp ? resolveEffectivePolicy(fixedBp) : undefined
   const fixedOverlay = fixedBp ? extractBlueprintOverlay(fixedBp) : undefined

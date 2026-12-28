@@ -14,7 +14,7 @@ import {
 } from './types-and-aliases.ts'
 import { isBlueprintCustomized } from './effective-policy.ts'
 import { OVERLAY_REL_DIR, hasSymlinkSegmentSync } from './blueprint-fs.ts'
-import { loadArchetypeBlueprints, type LoadArchetypeOptions } from './blueprint-merge.ts'
+import { loadArchetypeBlueprints, type LoadArchetypeOptions, type LoadedArchetypesBundle } from './blueprint-merge.ts'
 import { confineRootDir, isPathInside, realpathInside } from '../../safe-path.ts'
 
 const ROLE_SUMMARY_TECH_RE = /`[^`]*(?:[A-Za-z0-9_.\/[\]{}:<>-])[^`]*`|\b[a-z][a-z0-9_-]*\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[A-Za-z]+_[A-Za-z0-9_]+\b|\b\d{2}[a-z]?-[a-z][a-z-]*\b|\[\]|\{|\}|→/
@@ -178,9 +178,9 @@ async function readSlugHistorySummary(dataDir: string, slug: string): Promise<{
 
 export async function buildArchetypeProjection(
   dataDir: string,
-  options: LoadArchetypeOptions = {},
+  options: LoadArchetypeOptions & { readonly loaded?: LoadedArchetypesBundle } = {},
 ): Promise<ArchetypeProjection> {
-  const loaded = await loadArchetypeBlueprints(dataDir, options)
+  const loaded = options.loaded ?? await loadArchetypeBlueprints(dataDir, options)
   const wfById = new Map(loaded.workflows.map((w) => [w.id, w]))
   const items: ArchetypeProjectionItem[] = []
   for (const bp of loaded.blueprints) {

@@ -32,7 +32,7 @@ import {
   buildWorkflowSummaryProjection,
   type WorkflowOverrideEntry,
 } from '../../workflow/index.ts'
-import { loadRules } from '../../rules.ts'
+import { loadRules, type LoadRulesResult } from '../../rules.ts'
 import { confineRootDir, isPathInside, realpathInside } from '../../safe-path.ts'
 
 export interface LoadedArchetypesBundle {
@@ -75,6 +75,8 @@ export interface LoadArchetypeOptions {
   readonly registry?: ArchetypeRegistryLike
   readonly skipLayer1?: boolean
   readonly includeLegacyRules?: boolean
+  /** Reuse a rules.json result already loaded by the caller (avoids a second read). */
+  readonly legacyRules?: LoadRulesResult
 }
 
 const FORBIDDEN_DICT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -197,7 +199,7 @@ export async function loadArchetypeBlueprints(
 
   if (!options.skipLayer1 || options.includeLegacyRules) {
     try {
-      const legacyRules = await loadRules(dataDir)
+      const legacyRules = options.legacyRules ?? await loadRules(dataDir)
       if (Array.isArray(legacyRules.warnings)) warnings.push(...legacyRules.warnings)
       const quoteOverrides = isPlainRecord(legacyRules.overrides) && isPlainRecord(legacyRules.overrides.quote)
         ? legacyRules.overrides.quote

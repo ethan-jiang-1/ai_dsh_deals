@@ -9,6 +9,7 @@ import {
 } from './i18n-codes.ts'
 import {
   loadContext,
+  sliceLoadedContext,
   snapshotEvidence,
   summarizeContractRecords,
   summarizeOpportunityRecords,
@@ -16,6 +17,7 @@ import {
   tableEvidence,
   type EvidenceLike,
   type LoadedContext,
+  type WorkspaceLedger,
   type LoadedTable,
   type ParsedOpportunityRecord,
   type TableRowRecord,
@@ -328,6 +330,8 @@ export interface ComputeOverviewOptions {
 export interface RunOverviewOptions {
   readonly asOf?: string
   readonly quarter?: string
+  /** Reuse one `loadWorkspaceLedger()` read for this whole-overview view. */
+  readonly ledger?: WorkspaceLedger
 }
 
 export function computeOverview(
@@ -604,8 +608,20 @@ export async function runOverview(rootDir: string, options: RunOverviewOptions =
   const quarter = options.quarter === undefined
     ? quarterOfDate(asOf).label
     : parseQuarter(options.quarter).label
-  const context = await loadContext(rootDir, ['targets', 'opportunities', 'contracts', 'receivables', 'arReconciliation'])
-  const { snapshot, skipped, reason: snapshotReason } = await latestSnapshotBefore(rootDir, asOf)
+  if (options.ledger !== undefined) {
+    if (options.ledger.asOf !== asOf) throw new Error('runOverview: preloaded ledger asOf 与 options.asOf 不一致')
+    if (options.ledger.quarter.label !== quarter) throw new Error('runOverview: preloaded ledger quarter 与 options.quarter 不一致')
+  }
+  const context = options.ledger !== undefined
+    ? sliceLoadedContext(options.ledger.context, ['targets', 'opportunities', 'contracts', 'receivables', 'arReconciliation'])
+    : await loadContext(rootDir, ['targets', 'opportunities', 'contracts', 'receivables', 'arReconciliation'])
+  const snapshotInput = options.ledger?.snapshotLoaded === true
+    ? { snapshot: options.ledger.snapshot, skipped: options.ledger.snapshotSkipped, snapshotReason: options.ledger.snapshotReason }
+    : await (async () => {
+      const { snapshot, skipped, reason: snapshotReason } = await latestSnapshotBefore(rootDir, asOf)
+      return { snapshot, skipped, snapshotReason }
+    })()
+  const { snapshot, skipped, snapshotReason } = snapshotInput
   const computed = computeOverview(context, { asOf, quarter, snapshot, ...(snapshotReason === undefined ? {} : { snapshotReason }) })
   // Optional dual-book table: keep a missing file silent, but keep real read errors visible.
   let sources: { read: TableSourceEntry[]; skipped: TableSourceEntry[] } = context.tables.arReconciliation?.status === 'missing'

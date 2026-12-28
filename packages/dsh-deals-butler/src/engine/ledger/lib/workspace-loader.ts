@@ -43,6 +43,8 @@ export interface WorkspaceLedger {
   readonly snapshot: Awaited<ReturnType<typeof latestSnapshotBefore>>['snapshot']
   readonly snapshotSkipped: readonly { readonly file: string; readonly reason: string }[]
   readonly snapshotReason?: string
+  /** True only when includeSnapshot was requested; null snapshot alone cannot tell. */
+  readonly snapshotLoaded: boolean
   readonly opportunities: OpportunitySummary | null
   readonly contracts: ContractSummary | null
   readonly receivables: ReceivableSummary | null
@@ -69,7 +71,8 @@ export async function loadWorkspaceLedger(
         ...(hybrid.l1Caps !== null ? { caps: { asOf, ...hybrid.l1Caps } } : {}),
       })
     : null
-  const snapResult = options.includeSnapshot === true
+  const snapshotLoaded = options.includeSnapshot === true
+  const snapResult = snapshotLoaded
     ? await latestSnapshotBefore(rootDir, asOf)
     : { snapshot: null, skipped: [] as { file: string; reason: string }[] }
   const opportunitiesTable = context.tables.opportunities
@@ -100,6 +103,7 @@ export async function loadWorkspaceLedger(
     l1,
     snapshot: snapResult.snapshot,
     snapshotSkipped: snapResult.skipped,
+    snapshotLoaded,
     ...(snapResult.reason !== undefined ? { snapshotReason: snapResult.reason } : {}),
     opportunities,
     contracts,

@@ -16,7 +16,7 @@ Round 2 的 9 个切片只落了一个 E1（`gate-negative`收窄）；Round 3 �
 
 | ID | 是什么 | 现状 / 证据 | 第一步的退出标准（方向性，落地前实测） |
 |---|---|---|---|
-| **E2** | 单源接线（卷五 E2，B1 的最小刀）：把 `home.ts` 的重复 `rules.json`/商机表读取收敛到现有 `loadWorkspaceLedger()` | 卷五 §四；`loadWorkspaceLedger` 生产调用仍 0；`home.ts` 每张表仍读 2–7× | 用 instrument 证明 `buildHomeSnapshot` 每张表只读 1×；跨出口 oracle 全绿；不破行为 |
+| **E2 ✅** | 单源接线（卷五 E2，B1 的最小刀）：把 `home.ts` 的重复 `rules.json`/商机表读取收敛到现有 `loadWorkspaceLedger()` | 卷五 §四；`loadWorkspaceLedger` 生产调用仍 0；`home.ts` 每张表仍读 2–7× | 用 instrument 证明 `buildHomeSnapshot` 每张表只读 1×；跨出口 oracle 全绿；不破行为 |
 | **E3** | 让 S9 可被证伪（卷五 E3，C2 的最小刀）：`ctx.subagents` 缺失/子代理失败时 S9 必须红；读 `ParsedToolResult.text` | 卷五 §四；Round 2 卷四 §2.2 | 删/坏 `ctx.subagents` → S9 红；`res.text` 的结构化检查写进评分器 |
 | **A1-余** | 反馈环与假绿洞：吞超时 `.catch`（~111）、`behavior-eval-evidence` 的 `?? 0` fail-open、`pnpm test` ~90s 的全仓 `cpSync`/spawn、死 `--print-ratchet` | Round 2 卷二 §2–§3；仍存在 | 吞超时 ~111→0；`verified` 分支不再默认 0；`pnpm test` 实测下降；`pnpm check` 仍绿 |
 | **A2** | 拆除官僚锁与控制面瘦身：`contract-map` 4 份文档 SHA、`verification-current` 散文哈希、`AGENTS_MAX_LINES`、`ROADMAP` 句式正则、`agent-notes` 排版锁、自动「经验内化」 | Round 2 总纲 §4 / 卷三 §2；仍存在 | 控制面字节净减 ≥35%；拆锁后 `verify` 仍守安全/契约/AST 门；AGENTS 越用越短 |
@@ -28,6 +28,8 @@ Round 2 的 9 个切片只落了一个 E1（`gate-negative`收窄）；Round 3 �
 | **C3** | 并发 <3min Smoke + V0.2 预埋：18 场景 ×3 串行 54 Host 冷启（预算 122.5 min）、真模型仍 `unverified`、V0.2 SDK Seam | 卷四 §2.4 / 卷五 §四；仍存在 | 产出首份一手真模型 Smoke 记录（无凭据如实 blocked）；<3min 并发；≥3 工作流覆盖；只读 `--inherit-default-model` 不碰 `~/.dsh` 以外的全局 |
 | **B4** | 收编剩余巨石：`deal-economics-core`/`connector-model`/`styles`/`locales`/`*Like`/`useState` | 卷一 §三–§四；仍存在 | 按需 Strangler 渐进，不做一次性大搬家；每触及一处收编一处 |
 | **R3-余** | 第三轮残余 P2：`status===1` 未排除 loader 失败误判、timeout/signal 无回归测、floor 1201 侧未列、`1348→1349` 文字已修 | [主报告 §6](../../_archived/research/what-and-eval-round-3-test-teeth/2026-12-28-test-teeth-probe.md) / 审查二轮 | 补 canary 的失败可辨识性与 timeout/signal 回归；补 floor+1 侧；no stale count |
+
+> **进度 2026-12-29：** E2 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e2-home-single-source.md)）：9 表 1×、rules 7→1。下一步 E3。
 
 ## 2. 推进顺序（每 slice 单独走 issue → 先红后绿 → 双轴 → VERIFICATION/归档/提交）
 

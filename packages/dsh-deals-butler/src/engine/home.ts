@@ -1,10 +1,11 @@
-import { buildArchetypeProjection } from './policy/loader.ts'
+import { buildArchetypeProjection, loadArchetypeBlueprints } from './policy/loader.ts'
 import { daysBetween, normalizeAsOf, parseIsoDate, quarterOfDate } from './dates.ts'
 import { buildDealBoard } from './deal-board.ts'
 import {
   EVIDENCE_ID_PATTERN,
   decorateEvidenceIds,
   evidenceIdOf,
+  loadWorkspaceLedger,
   readSourceFile,
   resolveQuoteOpportunityId,
 } from './ledger/index.ts'
@@ -13,7 +14,6 @@ import { formatBpsBig, formatCentsBig, formatWanFromCents } from './quote-core.t
 import { runOverview } from './overview.ts'
 import { runQuotes } from './quote.ts'
 import { loadRemoteCache } from './remote-cache.ts'
-import { loadRules } from './rules.ts'
 import { compareNullableNumericDesc } from './schema-boundary.ts'
 
 export { EVIDENCE_ID_PATTERN, decorateEvidenceIds, evidenceIdOf }
@@ -473,17 +473,33 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
   const quarter = options.quarter === undefined
     ? quarterOfDate(asOf).label
     : options.quarter
-  const [loadedRules, overview, health, quotes, freshness, archetypes] = await Promise.all([
-    loadRules(rootDir),
-    runOverview(rootDir, { asOf, quarter }),
-    runHealth(rootDir, { asOf }),
+  // E2 single source: one ledger load feeds every view of one home snapshot
+  // (tables, rules, hybrid intake, L1 and snapshot once).
+  const ledger = await loadWorkspaceLedger(rootDir, { asOf, quarter, includeL1: true, includeSnapshot: true })
+  const legacyRules = {
+    rules: ledger.context.rules,
+    overrides: ledger.context.rulesOverrides,
+    warnings: ledger.context.rulesInfo.warnings,
+    source: ledger.context.rulesInfo.source,
+  }
+  const archetypeBundle = await loadArchetypeBlueprints(rootDir, {
+    ...(options.archetypeRegistry ? { registry: options.archetypeRegistry } : {}),
+    legacyRules,
+  })
+  const [overview, health, quotes, freshness, archetypes] = await Promise.all([
+    runOverview(rootDir, { asOf, quarter, ledger }),
+    runHealth(rootDir, { asOf, ledger }),
     runQuotes(rootDir, {
       asOf,
       ...(options.quoteId === undefined ? {} : { quoteId: options.quoteId }),
       ...(options.archetypeRegistry === undefined ? {} : { archetypeRegistry: options.archetypeRegistry }),
+      ledger,
+      loadedBlueprints: archetypeBundle,
     }),
     loadL1Freshness(rootDir, asOf),
-    buildArchetypeProjection(rootDir, options.archetypeRegistry ? { registry: options.archetypeRegistry } : {}),
+    buildArchetypeProjection(rootDir, options.archetypeRegistry
+      ? { registry: options.archetypeRegistry, loaded: archetypeBundle }
+      : { loaded: archetypeBundle }),
   ])
   const remoteCache = await loadRemoteCache(rootDir, {
     asOf,
@@ -491,7 +507,7 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
   })
   // BUG-380 / BUG-449: snapshot.effectiveRules.quote must reflect the authoritative loaded
   // fixed-delivery archetype thresholds directly, even when 报价单.csv is missing or empty.
-  const baseRules = structuredClone(loadedRules.rules)
+  const baseRules = structuredClone(ledger.context.rules)
   const fixedBp = Array.isArray(archetypes?.blueprints)
     ? archetypes.blueprints.find((b) => b.id === 'fixed-delivery')
     : undefined
@@ -560,6 +576,7 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
   const normalizedHealth = normalizeHealthForBoard(health)
   const dealBoard = await buildDealBoard(rootDir, {
     asOf,
+    ledger,
     quarter: overview.quarter,
     overview,
     health: normalizedHealth,
@@ -576,7 +593,7 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
     dataDir: rootDir,
     demo: options.demo === true,
     effectiveRules,
-    rulesOverrides: loadedRules.overrides ?? {},
+    rulesOverrides: ledger.context.rulesOverrides ?? {},
     archetypes,
     freshness,
     remoteCache,

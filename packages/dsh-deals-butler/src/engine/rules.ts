@@ -1,3 +1,4 @@
+import { recordRulesRead } from './read-audit.ts'
 import { lstat, readFile, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -26,6 +27,7 @@ export interface LoadRulesResult {
  * JSON are reported to the caller and the default rules stay in effect.
  */
 export async function loadRules(rootDir: string): Promise<LoadRulesResult> {
+  recordRulesRead()
   const file = join(rootDir, RULES_FILE)
   if (!isPathInside(rootDir, file)) {
     const reason = '规则.json 路径不在数据目录内，已跳过'

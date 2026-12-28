@@ -25,6 +25,7 @@ export {
   loadHybridIntakeConfig,
   loadTable,
   mappedSourceColumns,
+  sliceLoadedContext,
   type HybridIntakeConfig,
   type LoadedContext,
   type LoadedTable,

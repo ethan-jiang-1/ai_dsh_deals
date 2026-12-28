@@ -62,6 +62,7 @@ export {
   loadTable,
   mappedSourceColumns,
   readSourceFile,
+  sliceLoadedContext,
   snapshotEvidence,
   tableEvidence,
   type EvidenceLike,
@@ -81,3 +82,5 @@ export {
   type LoadWorkspaceLedgerOptions,
   type WorkspaceLedger,
 } from './lib/workspace-loader.ts'
+
+export { withLedgerReadAudit, type LedgerReadAudit } from '../read-audit.ts'
