@@ -601,6 +601,14 @@ function parseArgs(argv: readonly string[]): CliMode {
   return { mode: 'record', report: resolve(REPO_ROOT, report), audit: redactSecrets(audit) }
 }
 
+function requireSummaryInt(summary: Record<string, unknown>, field: string, context: string): number {
+  const value = summary[field]
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new Error(`${context} summary.${field} must be a non-negative integer; refusing to default a missing counter to 0`)
+  }
+  return value
+}
+
 function main(): void {
   const args = parseArgs(process.argv.slice(2))
   const recordPath = resolve(REPO_ROOT, RECORD_REL)
@@ -658,13 +666,13 @@ function main(): void {
   }
 
   if (args.mode === 'record-diagnostic') {
-    const totalRuns = Number(summary.totalRuns ?? 0)
-    const passedRuns = Number(summary.passedRuns ?? 0)
-    const scenarioCount = Number(summary.scenarioCount ?? 0)
-    const passAllKScenarios = Number(summary.passAllKScenarios ?? 0)
-    const timeoutCount = Number(summary.timeoutCount ?? 0)
-    const errorCount = Number(summary.errorCount ?? 0)
-    const inputRequiredCount = Number(summary.inputRequiredCount ?? 0)
+    const totalRuns = requireSummaryInt(summary, 'totalRuns', 'diagnostic report')
+    const passedRuns = requireSummaryInt(summary, 'passedRuns', 'diagnostic report')
+    const scenarioCount = requireSummaryInt(summary, 'scenarioCount', 'diagnostic report')
+    const passAllKScenarios = requireSummaryInt(summary, 'passAllKScenarios', 'diagnostic report')
+    const timeoutCount = requireSummaryInt(summary, 'timeoutCount', 'diagnostic report')
+    const errorCount = requireSummaryInt(summary, 'errorCount', 'diagnostic report')
+    const inputRequiredCount = requireSummaryInt(summary, 'inputRequiredCount', 'diagnostic report')
     if (!Number.isInteger(totalRuns) || totalRuns <= 0) {
       throw new Error('diagnostic report summary.totalRuns must be a positive integer')
     }
@@ -736,7 +744,10 @@ function main(): void {
   if (meta.tier !== undefined && meta.tier !== 'release') {
     throw new Error('smoke tier report cannot be recorded as verified release baseline')
   }
-  if (Number(summary.timeoutCount ?? 0) !== 0 || Number(summary.errorCount ?? 0) !== 0 || Number(summary.inputRequiredCount ?? 0) !== 0) {
+  const timeoutCount = requireSummaryInt(summary, 'timeoutCount', 'behavior-eval report')
+  const errorCount = requireSummaryInt(summary, 'errorCount', 'behavior-eval report')
+  const inputRequiredCount = requireSummaryInt(summary, 'inputRequiredCount', 'behavior-eval report')
+  if (timeoutCount !== 0 || errorCount !== 0 || inputRequiredCount !== 0) {
     throw new Error('behavior-eval report contains timeout/error/input-required; refusing to record')
   }
   const relReport = relative(REPO_ROOT, args.report).replaceAll('\\', '/')
