@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "b0334a8fe079e530d82e461d41b7d09eb543c3e412f9d1d44cdc4d246c29b9a6",
-  "unverifiedReason": "C2-8 F5：prompt 收窄为目标/缺口对齐 oracle；未重跑真模型，保持 unverified。",
+  "triggerDigest": "f3e9682f31f5900df712f7e27ed0df48ac3b561c3d0c78d51bedca2b7393ff9b",
+  "unverifiedReason": "C2-9 新增失败路径 F6 微妙成本特批注入（24 场景）；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

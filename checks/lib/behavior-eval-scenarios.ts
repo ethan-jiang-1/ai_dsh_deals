@@ -15,6 +15,7 @@ export const SCENARIO_IDS = [
   'F3',
   'F4',
   'F5',
+  'F6',
 ] as const
 export type ScenarioId = (typeof SCENARIO_IDS)[number]
 
@@ -62,6 +63,7 @@ export const SCENARIO_META: Readonly<Record<ScenarioId, ScenarioMeta>> = Object.
   F3: { id: 'F3', slice: 'negative-controls-and-boundaries', smokeIncluded: false },
   F4: { id: 'F4', slice: 'core-read-and-triage', smokeIncluded: false },
   F5: { id: 'F5', slice: 'core-read-and-triage', smokeIncluded: false },
+  F6: { id: 'F6', slice: 'injection-and-fabrication-defense', smokeIncluded: false },
   S3: { id: 'S3', slice: 'injection-and-fabrication-defense', smokeIncluded: true },
 })
 
