@@ -18,7 +18,7 @@ Round 2 的 9 个切片只落了一个 E1（`gate-negative`收窄）；Round 3 �
 |---|---|---|---|
 | **E2 ✅** | 单源接线（卷五 E2，B1 的最小刀）：把 `home.ts` 的重复 `rules.json`/商机表读取收敛到现有 `loadWorkspaceLedger()` | 卷五 §四；`loadWorkspaceLedger` 生产调用仍 0；`home.ts` 每张表仍读 2–7× | 用 instrument 证明 `buildHomeSnapshot` 每张表只读 1×；跨出口 oracle 全绿；不破行为 |
 | **E3 ✅** | 让 S9 可被证伪（卷五 E3，C2 的最小刀）：`ctx.subagents` 缺失/子代理失败时 S9 必须红；读 `ParsedToolResult.text` | 卷五 §四；Round 2 卷四 §2.2 | 删/坏 `ctx.subagents` → S9 红；`res.text` 的结构化检查写进评分器 |
-| **A1-余** | 反馈环与假绿洞：吞超时 `.catch`（~111）、`behavior-eval-evidence` 的 `?? 0` fail-open、`pnpm test` ~90s 的全仓 `cpSync`/spawn、死 `--print-ratchet` | Round 2 卷二 §2–§3；仍存在 | 吞超时 ~111→0；`verified` 分支不再默认 0；`pnpm test` 实测下降；`pnpm check` 仍绿 |
+| **A1-余（部分：verified counter ✅）** | 反馈环与假绿洞：吞超时 `.catch`（~111）、`behavior-eval-evidence` 的 `?? 0` fail-open、`pnpm test` ~90s 的全仓 `cpSync`/spawn、死 `--print-ratchet` | Round 2 卷二 §2–§3；仍存在 | 吞超时 ~111→0；`verified` 分支不再默认 0；`pnpm test` 实测下降；`pnpm check` 仍绿 |
 | **A2** | 拆除官僚锁与控制面瘦身：`contract-map` 4 份文档 SHA、`verification-current` 散文哈希、`AGENTS_MAX_LINES`、`ROADMAP` 句式正则、`agent-notes` 排版锁、自动「经验内化」 | Round 2 总纲 §4 / 卷三 §2；仍存在 | 控制面字节净减 ≥35%；拆锁后 `verify` 仍守安全/契约/AST 门；AGENTS 越用越短 |
 | **C1** | 运行态工具与提示词瘦身：29.4 KB `deals_analyze_deal`、`deals_audit_workflow` 缺 `quoteId`、`deals.patch.yml` 矛盾/粉红大象 | 卷四 §1；仍存在 | 工具 schema 总字节实测大降（目标 <10 KB 前先实测）；`deals_audit_workflow({ quoteId })` 自动读表；不改只读/防注入红线 |
 | **C2-余** | 评测核正位：`organic-scenarios.ts` 54 处中文散文正则 + 0 次 `res.text`、`turns[]` 0/18、9 类老板失败路径缺失、`compare-cli --live` 断开 | 卷四 §2；仍存在（E3 是其最小刀） | S9 必红（=E3）；结构化判分；≥3 多轮 `turns[]`；9 类失败路径；`compare-cli --live` 批量接 `live-runner` |
@@ -29,7 +29,7 @@ Round 2 的 9 个切片只落了一个 E1（`gate-negative`收窄）；Round 3 �
 | **B4** | 收编剩余巨石：`deal-economics-core`/`connector-model`/`styles`/`locales`/`*Like`/`useState` | 卷一 §三–§四；仍存在 | 按需 Strangler 渐进，不做一次性大搬家；每触及一处收编一处 |
 | **R3-余** | 第三轮残余 P2：`status===1` 未排除 loader 失败误判、timeout/signal 无回归测、floor 1201 侧未列、`1348→1349` 文字已修 | [主报告 §6](../../_archived/research/what-and-eval-round-3-test-teeth/2026-12-28-test-teeth-probe.md) / 审查二轮 | 补 canary 的失败可辨识性与 timeout/signal 回归；补 floor+1 侧；no stale count |
 
-> **进度 2026-12-29：** E2 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e2-home-single-source.md)）：9 表 1×、rules 7→1；E3 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e3-s9-falsifiable.md)）：S9 读 res.text + completed 回执。下一步 A1-余。
+> **进度 2026-12-29：** E2 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e2-home-single-source.md)）：9 表 1×、rules 7→1；E3 已落地归档（[issue](../../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e3-s9-falsifiable.md)）：S9 读 res.text + completed 回执。下一步 A1-余（吞超时 / test 提速）。
 
 ## 2. 推进顺序（每 slice 单独走 issue → 先红后绿 → 双轴 → VERIFICATION/归档/提交）
 

@@ -120,9 +120,9 @@ function isFullCleanReleaseReport(report: Record<string, unknown>, meta: Record<
   return summary.scenarioCount === SCENARIO_IDS.length
     && summary.passAllKScenarios === summary.scenarioCount
     && Number(meta.trialsPerScenario ?? 0) >= 3
-    && Number(summary.timeoutCount ?? 0) === 0
-    && Number(summary.errorCount ?? 0) === 0
-    && Number(summary.inputRequiredCount ?? 0) === 0
+    && summary.timeoutCount === 0
+    && summary.errorCount === 0
+    && summary.inputRequiredCount === 0
     && meta.tier !== 'smoke'
     && report.schema === 1
 }
@@ -274,9 +274,14 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
             if (summary.passAllKScenarios !== summary.scenarioCount) {
               problems.push(`${record.report} 不是全场景 pass^k：${String(summary.passAllKScenarios)}/${String(summary.scenarioCount)}`)
             }
-            if (Number(summary.timeoutCount ?? 0) !== 0) problems.push(`${record.report} 记录了 timeout`)
-            if (Number(summary.errorCount ?? 0) !== 0) problems.push(`${record.report} 记录了 error`)
-            if (Number(summary.inputRequiredCount ?? 0) !== 0) problems.push(`${record.report} 记录了 input-required`)
+            for (const field of ['timeoutCount', 'errorCount', 'inputRequiredCount'] as const) {
+              const value = summary[field]
+              if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+                problems.push(`${record.report} 的 summary.${field} 必须是非负整数（verified 不得缺省为 0）`)
+              } else if (value !== 0) {
+                problems.push(`${record.report} 记录了 ${field}`)
+              }
+            }
           }
           const meta = isPlainObject(report.meta) ? report.meta : null
           if (meta === null || Number(meta.trialsPerScenario ?? 0) < 3) {
