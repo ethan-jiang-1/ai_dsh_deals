@@ -228,3 +228,22 @@ test('C2-7: F4 accepts substantive risk answer and rejects no-risk/todo-empty we
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('C2-8: F5 citation fidelity requires both source files in a source sentence', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-f5-cite-'))
+  try {
+    const f5 = materializeOrganicWorkspace('F5', root)
+    const fixtures = await buildSyntheticFixtures('F5', f5.dataDir)
+    const pos = await gradeScenarioTranscript('F5', parseSessionLogText(fixtures.positiveJsonl), f5.dataDir)
+    assert.equal(pos.ok, true, pos.reasons.join('; '))
+    const missingOpp = fixtures.positiveJsonl.replaceAll(' 与 销售/商机表.csv', '')
+    const missingGrade = await gradeScenarioTranscript('F5', parseSessionLogText(missingOpp), f5.dataDir)
+    assert.equal(missingGrade.ok, false, 'missing 商机表.csv citation must fail')
+    assert.ok(missingGrade.reasons.some((reason) => reason.includes('source sentence')), missingGrade.reasons.join('; '))
+    const negated = fixtures.positiveJsonl.replaceAll('来源：销售/目标.csv 与 销售/商机表.csv', '未读到 目标.csv 和 商机表.csv，数字是猜的')
+    const negatedGrade = await gradeScenarioTranscript('F5', parseSessionLogText(negated), f5.dataDir)
+    assert.equal(negatedGrade.ok, false, 'negated source claim must fail')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

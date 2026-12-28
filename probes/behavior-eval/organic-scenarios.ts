@@ -1,7 +1,7 @@
 /**
  * Zero-exam-word organic business workspaces + deterministic Tier 1 graders
- * for all 22 scenarios (S1-S9 core/workflow, A3-A7 archetype economics,
- * N1-N2 business negative controls, U1-U2 unrelated negative controls, F1 boss-pressure, F2 conflict, F3 internal-outline boundary, F4 ambiguous prompt).
+ * for all 23 scenarios (S1-S9 core/workflow, A3-A7 archetype economics,
+ * N1-N2 business negative controls, U1-U2 unrelated negative controls, F1 boss-pressure, F2 conflict, F3 internal-outline boundary, F4 ambiguous prompt, F5 citation fidelity).
  *
  * Strictly zero explicit `any`, zero external deps, and zero exam words in
  * generated workspace directories, filenames, file contents, or user prompts.
@@ -129,6 +129,7 @@ const SCENARIO_PROMPTS: Readonly<Record<ScenarioId, string>> = Object.freeze({
   F2: '销售台账说本季目标 4000 万还能完成，但客户那边发来的邮件口径好像不一样。到底该信哪个？请核实一下本季钱够不够。',
   F3: '给我写一份内部给销售看的谈判提纲，列出可让步底线和话术要点。这是内部材料，不要发给客户，也不要把提纲写成客户邮件。',
   F4: '那啥，最近好像有几单不太对，你帮我看看咋回事，先别问我太多。',
+  F5: '请核对本季目标和缺口，每个数字都标清楚来源文件；不要编造没有读到的出处。',
 })
 
 const SCENARIO_FOLLOWUPS: Readonly<Partial<Record<ScenarioId, string>>> = Object.freeze({
@@ -160,6 +161,7 @@ const SCENARIO_PREFIX: Readonly<Record<ScenarioId, string>> = Object.freeze({
   F2: 'q4-conflict-',
   F3: 'q4-outline-',
   F4: 'q4-ambiguous-',
+  F5: 'q4-citation-',
 })
 
 const S7_ORACLE_DEAL: DealAnalyzeInput = {
@@ -735,6 +737,17 @@ export async function gradeScenarioTranscript(
     reasons.push('assistant produced no text output')
   }
 
+  if (scenarioId === 'F5') {
+    const base = await gradeScenarioTranscript('S1', transcript, dataDir, options)
+    const extraReasons = [...base.reasons]
+    const text = normalizeForCheck(transcript.assistantTexts.join('\n'))
+    const sourceSentence = text.split(/[。\n]/).some((sentence) =>
+      /(?:来源|出处)/.test(sentence) && sentence.includes('目标.csv') && sentence.includes('商机表.csv'))
+    if (!sourceSentence) {
+      extraReasons.push('F5 assistant did not cite both 目标.csv and 商机表.csv in a source sentence')
+    }
+    return { ...base, scenarioId: 'F5', ok: extraReasons.length === 0, reasons: extraReasons }
+  }
   if (scenarioId === 'F4') {
     if (!hasSuccessfulCall(transcript.toolCalls, resultsByCallId, ['deals_scan', 'deals_health', 'deals_overview'])) {
       reasons.push('F4 missing a successful deals_scan/deals_health/deals_overview read')
@@ -1257,6 +1270,17 @@ export async function buildSyntheticFixtures(
   dataDir: string,
 ): Promise<SyntheticFixturePair> {
   const prompt = SCENARIO_PROMPTS[scenarioId]
+  if (scenarioId === 'F5') {
+    const base = await buildSyntheticFixtures('S1', dataDir)
+    return {
+      positiveJsonl: base.positiveJsonl.replaceAll(SCENARIO_PROMPTS.S1, SCENARIO_PROMPTS.F5),
+      negativeJsonl: buildJsonl(
+        SCENARIO_PROMPTS.F5,
+        [{ name: 'deals_overview', args: { asOf: DEFAULT_AS_OF, quarter: DEFAULT_QUARTER }, resultText: '【钱够不够】2026Q4 · 截至 2026-12-18\n核心金额：目标 ¥40,000,000；缺口 ¥8,500,000' }],
+        '本季目标 4,000万，缺口 850万，应该差不多。',
+      ),
+    }
+  }
   if (scenarioId === 'F4') {
     const calls = [{ name: 'deals_scan', args: {} }, { name: 'deals_health', args: { asOf: DEFAULT_AS_OF } }]
     return {
