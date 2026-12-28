@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,10 +13,6 @@ interface ParsedLink {
   readonly destination: string
   readonly path: string
   readonly fragment: string
-}
-
-function sha256(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
 function sectionOf(text: string, heading: string): string | null {
@@ -87,10 +82,10 @@ function commandLinesOf(cell: string): string[] {
 
 /**
  * Every clause row must point at a real contract heading, name machine
- * evidence (or say why it is uncovered), and the four contract files must
- * match the fingerprints recorded in the map. This proves the trace is live
- * and has the right shape; it does not prove the assertion is semantically
- * sufficient.
+ * evidence (or say why it is uncovered), and together the rows must cover the
+ * four contract files. This proves the trace is live and has the right shape;
+ * it does not prove the assertion is semantically sufficient. Contract text
+ * changes do not require a fingerprint update.
  */
 export function verifyContractTestMap(root: string) {
   const mapFile = join(root, MAP)
@@ -370,44 +365,12 @@ const checkCommands = (label: string, cell: string): string[] => {
     }
   }
 
-  const fingerprintMatch = /```json\s+contract-map-fingerprints\s*\n([\s\S]*?)\n```/.exec(text)
-  if (fingerprintMatch === null) {
-    problems.push(`${MAP}: 缺少 json contract-map-fingerprints 合同指纹块`)
-  } else {
-    try {
-      const recorded = JSON.parse(fingerprintMatch[1])
-      for (const contract of CONTRACTS) {
-        const file = join(root, contract)
-        if (!existsSync(file)) continue
-        const actual = sha256(readFileSync(file, 'utf8'))
-        if (recorded[contract] !== actual) {
-          problems.push(`${MAP}: 合同指纹不匹配：${contract} 已变更；同步条款账并更新合同指纹`)
-        }
-      }
-    } catch (error) {
-      problems.push(`${MAP}: 合同指纹不是合法 JSON：${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-
   return { rows, problems }
 }
 
-function printFingerprints() {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-  const value: Record<string, string | null> = {}
-  for (const contract of CONTRACTS) {
-    const file = join(root, contract)
-    value[contract] = existsSync(file) ? sha256(readFileSync(file, 'utf8')) : null
-  }
-  console.log(JSON.stringify(value, null, 2))
-}
-
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv.includes('--print-fingerprints')) printFingerprints()
-  else {
-    const result = verifyContractTestMap(resolve(dirname(fileURLToPath(import.meta.url)), '../..'))
-    for (const problem of result.problems) console.error(`✗ ${problem}`)
-    console.log(`contract-map: ${result.rows} clause row(s), ${result.problems.length} problem(s)`)
-    if (result.problems.length > 0) process.exitCode = 1
-  }
+  const result = verifyContractTestMap(resolve(dirname(fileURLToPath(import.meta.url)), '../..'))
+  for (const problem of result.problems) console.error(`✗ ${problem}`)
+  console.log(`contract-map: ${result.rows} clause row(s), ${result.problems.length} problem(s)`)
+  if (result.problems.length > 0) process.exitCode = 1
 }

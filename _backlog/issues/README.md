@@ -16,6 +16,8 @@
 
 ## 最近归档
 
+- [What & Eval 第四轮 A2-1：拆掉 contract-map 的 4 份合同 SHA-256 指纹锁](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a2-1-contract-map-fingerprints.md) — 已结；删 4 合同 SHA 指纹锁/--print-fingerprints，保留 anchor/证据/覆盖门；gate 109→108；1360/1360；双轴 PASS。
+
 - [What & Eval 第四轮 A1-4：--record 写侧计数缺省不得默认 0](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a1-4-record-cli-counters.md) — 已结；`requireSummaryInt` 收紧 record 3 计数 + diagnostic 7 字段；正控/非法值/record 不变/诊断覆盖；1360/1360；双轴 PASS。
 
 - [What & Eval 第四轮 A1-3：清零 probes 的 120 处独立 waitFor 吞超时并扩 rule 12](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a1-3-swallowed-waits.md) — 已结；120 standalone `.catch` 清零，rule 12 扩 waitFor*/withDeadline（无豁免），check:runtime/e2e 同基线，1358/1358，双轴 PASS。

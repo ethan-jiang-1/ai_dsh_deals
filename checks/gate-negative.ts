@@ -80,7 +80,7 @@ function inferVerifyRules(expected: string): readonly VerifyRuleId[] | undefined
   if (expected.includes('triggerDigest 与当前 model-visible') || expected.includes('status 必须是 verified') || expected.includes('14 天过期制')) return ['behavior-eval-evidence']
   if (expected.includes('no-client-chinese-reverse-translator')) return ['client-contracts']
   if (expected.includes('sourceDigest 与当前源码不一致') || expected.includes('counts.bugs')) return ['verification-current']
-  if (expected.includes('找不到标题') || expected.includes('合同指纹不匹配') || expected.includes('断言链接') || expected.includes('「必须成立的行为」不能为空') || expected.includes('不存在的 pnpm script')) return ['contract-map']
+  if (expected.includes('找不到标题') || expected.includes('断言链接') || expected.includes('「必须成立的行为」不能为空') || expected.includes('不存在的 pnpm script')) return ['contract-map']
   if (expected.includes('archetypes/registry.json') || expected.includes('expectedNetProfitCents 漂移') || expected.includes('billingAlertDays=90 与内核默认 60 漂移') || expected.includes('promptRef 指向缺失') || expected.includes('unsupported exitGate check kind') || expected === 'cycle' || expected === 'minLength' || expected === 'maxTotalAgents') return ['archetypes']
   if (expected.includes('当前阶段写待落地卡') || expected.includes('AGENTS.md') || expected.includes('本地链接不存在') || expected.includes('RULE-ENFORCER-MAP') || expected.includes('缺少 code-invariants 规则') || expected.includes('缺少 client-contracts 规则') || expected.includes('引用了已搬迁的旧扁平路径')) return ['docs-and-links']
   if (expected.includes('未声明的外部模块') || expected.includes('client 代码不得引用') || expected.includes('preset-deals 不得启用') || expected.includes('禁止除 locale/*.json 外的通配符') || expected.includes('不得覆盖') || expected.includes('zod') || expected.includes('浏览器安全模块') || expected.includes('考场词') || expected.includes('SUBAGENT_PERSONA_PREFIX')) return ['bundle']
@@ -237,13 +237,6 @@ try {
     (text: string) => text.replace('DATA-CONTRACT.md#目录与读取面', 'DATA-CONTRACT.md#不存在的标题'),
     ['checks/verify.ts'],
     '找不到标题',
-  )
-  await expectFailure(
-    '合同正文变更但未更新合同指纹',
-    'docs/design/DATA-CONTRACT.md',
-    (text: string) => `${text}\n新增一条未同步的规则。\n`,
-    ['checks/verify.ts'],
-    '合同指纹不匹配',
   )
   await expectFailure(
     '合同条款既无断言也没有未覆盖原因',

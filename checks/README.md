@@ -14,7 +14,7 @@
 | [rules/archetypes.ts](rules/archetypes.ts) | 随包 `archetypes/` 声明、v2 多角色工作流、阈值与内核默认一致及示例单回归 |
 | [rules/repo-layout.ts](rules/repo-layout.ts) | 仓目录布局、纯 TypeScript 源文件、新测试命名 `<subject>.<type>.test.ts` 与必需文档/演示数据存在性 |
 | [rules/docs-and-links.ts](rules/docs-and-links.ts) | 开发侧 `.agents/skills/`、根与目录级 `AGENTS.md` 行数/字节/路由、ROADMAP `待落地` 计数及全仓 Markdown 行内/引用式链接 |
-| [rules/contract-map.ts](rules/contract-map.ts) | [合同—测试追踪账](../docs/verification/CONTRACT-TEST-MAP.md) 的条款级 anchor、断言/命令/未覆盖原因、边界台账与合同指纹 |
+| [rules/contract-map.ts](rules/contract-map.ts) | [合同—测试追踪账](../docs/verification/CONTRACT-TEST-MAP.md) 的条款级 anchor、断言/命令/未覆盖原因与边界台账（无合同 SHA 指纹锁） |
 | [rules/hygiene.ts](rules/hygiene.ts) | `git ls-files` 卫生检查（拒收 `node_modules`/`.pnpm-store`/非 README `runtime/`/凭据/生成物/非夹具 CSV/XLSX） |
 | [rules/private-paths.ts](rules/private-paths.ts) | 拦截开发者 home 绝对路径；报错点名 `resolveInstalledDshPackageDir()`（`tools/harness/dsh-install.ts`） |
 | [rules/agent-notes.ts](rules/agent-notes.ts) | Agent Note 生命周期、目录、头部与章节检查（`pnpm notes:verify`） |
@@ -39,8 +39,8 @@
 ### 合同—测试追踪账
 - **Authority：** [CONTRACT-TEST-MAP.md](../docs/verification/CONTRACT-TEST-MAP.md)；owner = `checks/rules/contract-map.ts`。
 - **Readers：** `checks/verify.ts`、`tests/checks/contract-map.contract.test.ts`、`checks/gate-negative.ts`。
-- **Bad inputs：** 缺 `## 条款账`、ID 重复、anchor 无 `#` 或找不到标题、既无证据也无「未覆盖 + 原因」、引用不存在的 pnpm script 或 `node --test` 目标、边界台账缺证据、任一合同未覆盖、指纹缺失/与正文 SHA-256 不一致。
-- **Proof：** `tests/checks/contract-map.contract.test.ts` + `gate-negative` 4 个变异。
+- **Bad inputs：** 缺 `## 条款账`、ID 重复、anchor 无 `#` 或找不到标题、既无证据也无「未覆盖 + 原因」、引用不存在的 pnpm script 或 `node --test` 目标、边界台账缺证据、任一合同未覆盖。
+- **Proof：** `tests/checks/contract-map.contract.test.ts` + `gate-negative` 5 个变异。
 
 ### issue 逃逸面、反例走查与真实面字段门
 - **Authority：** [_backlog/AGENTS.md](../_backlog/AGENTS.md) 与 `checks/rules/backlog.ts` 的 `verifyIssueCard`。

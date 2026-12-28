@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -56,13 +55,20 @@ test('contract-map: a clause without evidence must say uncovered and why', () =>
   })
 })
 
-test('contract-map: a changed contract without a fingerprint update is rejected', () => {
-  withRoot((root: any) => {
-    const contract = join(root, 'docs/design/DATA-CONTRACT.md')
-    writeFileSync(contract, `${readFileSync(contract, 'utf8')}\n新增一条未同步的规则。\n`)
-    const result = verifyContractTestMap(root)
-    assert.ok(result.problems.some((problem: string) => problem.includes('合同指纹不匹配')))
-  })
+test('contract-map: a changed contract body is accepted without a fingerprint update for all four contracts', () => {
+  for (const contractRel of [
+    'docs/design/DATA-CONTRACT.md',
+    'docs/design/EVIDENCE.md',
+    'docs/design/ARCHITECTURE.md',
+    'docs/operations/OPERATIONS.md',
+  ]) {
+    withRoot((root: any) => {
+      const contract = join(root, contractRel)
+      writeFileSync(contract, `${readFileSync(contract, 'utf8')}\n新增一条未同步的规则。\n`)
+      const result = verifyContractTestMap(root)
+      assert.deepEqual(result.problems, [], contractRel)
+    })
+  }
 })
 
 test('contract-map: every boundary ledger row needs a test or a command', () => {
@@ -110,11 +116,8 @@ test('contract-map: a heading inside a code fence is not a valid anchor', () => 
     const contract = readFileSync(contractFile, 'utf8')
       + '\n```\n## 围栏里的假标题\n```\n'
     writeFileSync(contractFile, contract)
-    const hash = createHash('sha256').update(contract, 'utf8').digest('hex')
     const file = join(root, MAP)
-    let text = readFileSync(file, 'utf8')
-      .replace('DATA-CONTRACT.md#目录与读取面', 'DATA-CONTRACT.md#围栏里的假标题')
-      .replace(/"docs\/design\/DATA-CONTRACT.md": "[a-f0-9]+"/, `"docs/design/DATA-CONTRACT.md": "${hash}"`)
+    const text = readFileSync(file, 'utf8').replace('DATA-CONTRACT.md#目录与读取面', 'DATA-CONTRACT.md#围栏里的假标题')
     writeFileSync(file, text)
     const result = verifyContractTestMap(root)
     assert.ok(result.problems.some((problem: string) => problem.includes('找不到标题')))

@@ -2,7 +2,7 @@
 
 本表把核心合同的规范句子钉到机器证据。每行是一个可证伪的条款：合同 anchor → 必须成立的行为 → 断言/复跑；不能证明的写「未覆盖 + 原因」，不拿 mock 单测代替。
 
-`verify` 检查：每行有可解析的合同 anchor（链接到四份合同之一的具体标题）、有断言/命令或未覆盖原因、条款 ID 唯一，四份合同均被覆盖，且合同正文的 SHA-256 与本文件末尾的「合同指纹」一致。改合同必须同改本表并重算指纹；它只证明账的形状，不证明断言语义足够——语义仍由评审与独立反例走查负责。
+`verify` 检查：每行有可解析的合同 anchor（链接到四份合同之一的具体标题）、有断言/命令或未覆盖原因、条款 ID 唯一，四份合同均被覆盖。它只证明账的形状，不证明断言语义足够——语义仍由评审与独立反例走查负责。
 
 ## 条款账
 
@@ -49,15 +49,3 @@
 
 见条款账的 AR-04、OP-06、DC-08 行；原因写在最后一列。它们不能由 mock 单测替代：模型走真实 preset 会话，视觉走人工浏览器检查单，真实数据/来源授权等用户提供。
 
-## 合同指纹
-
-改合同必须同改条款账并重算指纹。`node checks/rules/contract-map.ts --print-fingerprints` 打印当前值。
-
-```json contract-map-fingerprints
-{
-  "docs/design/DATA-CONTRACT.md": "729abfc3991956c5454035c58d41b8c1f88d95ffbc782e2c0af076a7aff1c767",
-  "docs/design/EVIDENCE.md": "fa49ec653f16d6268dc6558e33693050666d0f66acfc461a18b638980e77460d",
-  "docs/design/ARCHITECTURE.md": "6750cdefde1b4ed98acaa6fa3ca2cbfa0e0d404de1a2670e6e67cbe62ebc9032",
-  "docs/operations/OPERATIONS.md": "f0631ee70786b9cc36941dc864db4ffeea7281713467ec476805cc0199fcb69d"
-}
-```

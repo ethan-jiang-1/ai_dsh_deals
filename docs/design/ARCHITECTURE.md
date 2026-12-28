@@ -196,7 +196,7 @@ runtime/                    本地运行残留（gitignored；仅 README）
 ## 验证层级与已知限制
 
 - `pnpm test` 跑 `tests/` 下引擎、工具、Host 与 client 的 keyless 回归（Node 内置测试运行器）。
-- `pnpm verify` 跑目录布局、YAML patch 结构、bundle 元数据、preset、skills 源目录/frontmatter、locale、图标、客户端存在性、外部依赖边界、本地链接、Agent Notes、backlog 形状、条款级合同—测试账与合同指纹，以及新 Feature 卡的逃逸面/反例走查硬门。
+- `pnpm verify` 跑目录布局、YAML patch 结构、bundle 元数据、preset、skills 源目录/frontmatter、locale、图标、客户端存在性、外部依赖边界、本地链接、Agent Notes、backlog 形状、条款级合同—测试账，以及新 Feature 卡的逃逸面/反例走查硬门。
 - `pnpm probe:harness` 在临时 `DSH_HOME` 里实际安装、导出配置、启动，读取 Host preset roster 与 deals generation scope 的 skill 发现结果；它是独立探针，不在默认 `pnpm check` 里。
 - 安装/挂载和真实 UI 渲染要在独立 harness/profile 中观察；`pnpm probe:page` 在隔离 harness 下检查本周三问首屏、演示横幅、数据与口径抽屉、风险展开、证据抽屉与原地打开原文预览，并可输出截图；`pnpm probe:page:states` 固定检查 `missing-opportunities`、`empty-dir`、`missing-quotes`、`imperfect-reality` 四个非 demo 页面状态。它们仍不证明浅/深色、窄屏、键盘焦点或真人可用性。没有人工视觉走查时不能把「文件写好了」或「探针通过」说成「页面已视觉验证」。
 - 当前未做的：邮箱/飞书连接器、采纳/点击指标、schedule 自动创建、对外文件生成；xlsx 支持矩阵之外的 Excel 特性仍会跳过；L1 远程来源的授权/保留期/防注入工具面重审未做。
