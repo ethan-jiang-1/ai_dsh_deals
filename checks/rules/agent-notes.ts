@@ -79,16 +79,18 @@ export function verifyAgentNotes(root = repoRoot) {
   for (const note of notes) {
     const file = join(notesRoot, note.rel)
     const text = readFileSync(file, 'utf8')
-    const lines = text.split('\n')
     const prose = linesOutsideFences(text)
     const fail = (message: string) => errors.push(`notes: ${NOTES_DIR}/${note.rel} — ${message}`)
-    if (!/^# Agent Note: \S/.test(lines[0] ?? '')) fail('line 1 must be `# Agent Note: <title>`')
-    if (lines[1] !== '') fail('line 2 must be blank')
+    if (!prose.some((line) => /^# Agent Note: \S/.test(line))) fail('must contain a `# Agent Note: <title>` heading')
     const status = STATUS_GRAMMAR[note.lifecycle]
-    if (!status.test(lines[2] ?? '')) fail(`line 3 must match the ${note.lifecycle} status grammar`)
-    if (lines[3] !== '') fail('line 4 must be blank')
     const statusLines = prose.filter((line) => line.startsWith('Status:'))
-    if (statusLines.length !== 1 || statusLines[0] !== lines[2]) fail('the line-3 Status line must be the only Status line in the note')
+    if (statusLines.length === 0) {
+      fail('missing a `Status:` line')
+    } else if (statusLines.length > 1) {
+      fail('the Status line must be the only Status line in the note')
+    } else if (!status.test(statusLines[0])) {
+      fail(`the Status line must match the ${note.lifecycle} status grammar`)
+    }
     const headings = prose.filter((line) => line.startsWith('## ')).map((line) => line.trimEnd())
     if (headings[0] !== '## Problem') fail('the first section must be `## Problem`')
     for (const required of REQUIRED_SECTIONS[note.lifecycle]) {

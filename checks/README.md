@@ -17,7 +17,7 @@
 | [rules/contract-map.ts](rules/contract-map.ts) | [合同—测试追踪账](../docs/verification/CONTRACT-TEST-MAP.md) 的条款级 anchor、断言/命令/未覆盖原因与边界台账（无合同 SHA 指纹锁） |
 | [rules/hygiene.ts](rules/hygiene.ts) | `git ls-files` 卫生检查（拒收 `node_modules`/`.pnpm-store`/非 README `runtime/`/凭据/生成物/非夹具 CSV/XLSX） |
 | [rules/private-paths.ts](rules/private-paths.ts) | 拦截开发者 home 绝对路径；报错点名 `resolveInstalledDshPackageDir()`（`tools/harness/dsh-install.ts`） |
-| [rules/agent-notes.ts](rules/agent-notes.ts) | Agent Note 生命周期、目录、头部与章节检查（`pnpm notes:verify`） |
+| [rules/agent-notes.ts](rules/agent-notes.ts) | Agent Note 生命周期、目录、Status 语法/唯一与章节骨架检查（不锁空行/行号排版；`pnpm notes:verify`） |
 | [rules/backlog.ts](rules/backlog.ts) | backlog 形状、状态、索引镜像、活跃 bug 索引、`issue-evidence`/`fix-evidence` 与取号（`pnpm backlog:verify` / `backlog:next-bug-id`） |
 | [rules/code-invariants.ts](rules/code-invariants.ts) | AST 代码不变量门禁（规则清单以 `INVARIANT_RULE_IDS` 为唯一事实源；14 条规则全部零容忍，`code-invariants-ratchet.json` 已于 2026-12-28 清零退役） |
 | [rules/client-contracts.ts](rules/client-contracts.ts) | 客户端 TS AST 契约门禁（7 条零容忍规则，清单以 `CLIENT_CONTRACT_RULE_IDS` 为唯一事实源）：虚构 DSH API、假暗色选择器、`:root` `--dbt-*` 冻结、未定义 `dbt-*` 类名、直调剪贴板、未守卫 Enter、未隔离 standalone 品牌/启动跳转 |

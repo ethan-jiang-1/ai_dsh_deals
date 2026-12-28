@@ -107,3 +107,44 @@ test('BUG-309: Agent Note gate does not treat single-line closed backticks as an
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('Agent Note gate accepts a compact note without blank-line or fixed-line typography', () => {
+  const compact = [
+    '# Agent Note: Compact layout decision',
+    'Status: implemented',
+    '## Problem',
+    'fixture',
+    '## Decision',
+    'fixture',
+    '## Alternatives considered',
+    'fixture',
+    '## Consequences',
+    'fixture',
+    '',
+  ].join('\n')
+  const root = makeNotes(compact)
+  try {
+    assert.deepEqual(errors(root), [])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+  const reordered = [
+    'Status: implemented',
+    '## Problem',
+    'fixture',
+    '## Decision',
+    'fixture',
+    '## Alternatives considered',
+    'fixture',
+    '## Consequences',
+    'fixture',
+    '# Agent Note: Title may live after the body',
+    '',
+  ].join('\n')
+  const reorderedRoot = makeNotes(reordered)
+  try {
+    assert.deepEqual(errors(reorderedRoot), [])
+  } finally {
+    rmSync(reorderedRoot, { recursive: true, force: true })
+  }
+})

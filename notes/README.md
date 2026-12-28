@@ -57,7 +57,7 @@ notes/{lifecycle}/{class}/yyyy-mm-dd-topic-title.md
 
 ## 文件格式
 
-头部是状态面，门禁与目录互验：
+头部是写作约定（Status 行与目录互验；门禁不锁空行/行号，标题与 Status 可自由排布）：
 
 ```markdown
 # Agent Note: <标题>
@@ -66,6 +66,8 @@ Status: <status>
 ```
 
 `Status:` 取值：`proposed` · `implemented` · `rejected — <一行理由>`。状态行不带日期、不带括号。机器 token 保持英文，正文中文。
+
+空行和行号不锁：门禁只要求存在 `# Agent Note: <title>` 标题与恰好一条合法 `Status:` 行，`## Problem` 仍是首个二级章节；标题、状态与正文之间的空行可自由排布。
 
 正文以 `## Problem` 开篇，然后按生命周期满足骨架：
 
@@ -81,7 +83,7 @@ Status: <status>
 
 ## 门禁
 
-`pnpm notes:verify`（也包含在 `pnpm verify` 中）执行生命周期/类别/文件格式检查，对应 DSH 上游的 `verify-agent-note-classification` 与 `verify-agent-note-format`。检查实现见 `checks/rules/agent-notes.ts`。
+`pnpm notes:verify`（也包含在 `pnpm verify` 中）执行生命周期/类别/内容骨架检查（不锁空行/行号排版），对应 DSH 上游的 `verify-agent-note-classification` 与 `verify-agent-note-format`。检查实现见 `checks/rules/agent-notes.ts`。
 
 ## 与 DSH 上游的偏差
 
