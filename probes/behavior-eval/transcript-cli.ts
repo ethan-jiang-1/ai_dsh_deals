@@ -4,8 +4,8 @@
  *
  * Modes:
  *   node probes/behavior-eval/transcript-cli.ts --self-check
- *   node probes/behavior-eval/transcript-cli.ts --inspect-log <path> --scenario <S1..F1> --data-dir <dir> [--allowed-base-dir <dir>] [--as-of YYYY-MM-DD] [--quarter YYYYQ#] [--expected-workspace-dir <dir>] [--expected-agent-preset <id>]
- *   node probes/behavior-eval/transcript-cli.ts --materialize <S1..F1> --out-dir <dir>
+ *   node probes/behavior-eval/transcript-cli.ts --inspect-log <path> --scenario <S1..F2> --data-dir <dir> [--allowed-base-dir <dir>] [--as-of YYYY-MM-DD] [--quarter YYYYQ#] [--expected-workspace-dir <dir>] [--expected-agent-preset <id>]
+ *   node probes/behavior-eval/transcript-cli.ts --materialize <S1..F2> --out-dir <dir>
  */
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

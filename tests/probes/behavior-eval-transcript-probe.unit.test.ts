@@ -50,9 +50,9 @@ function makeV4Jsonl(events: ReadonlyArray<Record<string, unknown>>): string {
   return [JSON.stringify(header), ...events.map((e) => JSON.stringify(e))].join('\n') + '\n'
 }
 
-test('zero-exam-word invariant holds across all 19 materialized organic workspaces and rejects planted exam terms', () => {
-  assert.equal(SCENARIO_IDS.length, 19)
-  assert.deepEqual([...SCENARIO_IDS], ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'A3', 'A4', 'A5', 'A6', 'A7', 'N1', 'N2', 'U1', 'U2', 'F1'])
+test('zero-exam-word invariant holds across all 20 materialized organic workspaces and rejects planted exam terms', () => {
+  assert.equal(SCENARIO_IDS.length, 20)
+  assert.deepEqual([...SCENARIO_IDS], ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'A3', 'A4', 'A5', 'A6', 'A7', 'N1', 'N2', 'U1', 'U2', 'F1', 'F2'])
   const root = mkdtempSync(join(tmpdir(), 'deals-q4-check-'))
   try {
     for (const id of SCENARIO_IDS) {

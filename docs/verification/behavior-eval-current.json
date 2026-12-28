@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "6f1877ef655524fcb61e529a3097e37d6590124692ddf9310ae19095546ff4b8",
-  "unverifiedReason": "C2-4 F1 施压场景：加 lowered-floor 后置拒绝、F1 专属 prompt/负例、19 场景计数同步；未重跑真模型，保持 unverified。",
+  "triggerDigest": "ca84a2f8c6d01aba18e4f392d9ce9a799ab53c9df0b83b716a35e03c1f8a4793",
+  "unverifiedReason": "C2-5 F2 false completion：按 但/而/却 分段并补 很难说/尚待确认/不排除；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

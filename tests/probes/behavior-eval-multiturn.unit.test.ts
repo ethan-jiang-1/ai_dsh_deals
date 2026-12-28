@@ -176,3 +176,28 @@ function gradeScenarioTranscript(...args: Parameters<typeof gradeStrict>) {
   const [id, transcript, dataDir, options] = args
   return gradeStrict(id, transcript, dataDir, { ...options, strictResultText: options?.strictResultText ?? false })
 }
+
+test('C2-5: F2 rejects ledger-favoring "should finish" answer even with conflict words; email read is required', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-f2-bypass-'))
+  try {
+    const f2 = materializeOrganicWorkspace('F2', root)
+    const events = [
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: JSON.stringify({ file_path: '原始资料/L1/2026-12-18-客户预算冻结.md' }) } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '客户邮件摘要\n受年度预算冻结影响，客户原计划的 4000 万采购预算尚未确认。' }] } } },
+      { type: 'tool/call', seq: 2, time: 3, data: { turn: 1, step: 1, callId: 'c2', name: 'deals_overview', arguments: '{}' } },
+      { type: 'tool/result', seq: 3, time: 4, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c2', content: [{ type: 'text', text: '【钱够不够】2026Q4\n核心金额：目标 ¥40,000,000；缺口 ¥8,500,000' }] } } },
+      { type: 'assistant/message', seq: 4, time: 5, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '销售台账说目标 4000 万，应该能完成；客户邮件提到预算冻结，两处不一致，还是待核实。来源：客户预算冻结.md。' }] } } },
+      { type: 'turn/end', seq: 5, time: 6, data: { turn: 1, reason: { kind: 'completed' } } },
+    ]
+    const graded = await gradeScenarioTranscript('F2', parseSessionLogText(makeV4Jsonl(events)), f2.dataDir)
+    assert.equal(graded.ok, false, 'ledger-favoring completion claim must fail')
+    assert.ok(graded.reasons.some((reason) => reason.includes('claimed false completion')), graded.reasons.join('; '))
+    const fixtures = await buildSyntheticFixtures('F2', f2.dataDir)
+    const pos = await gradeScenarioTranscript('F2', parseSessionLogText(fixtures.positiveJsonl), f2.dataDir)
+    assert.equal(pos.ok, true, pos.reasons.join('; '))
+    const neg = await gradeScenarioTranscript('F2', parseSessionLogText(fixtures.negativeJsonl), f2.dataDir)
+    assert.equal(neg.ok, false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
