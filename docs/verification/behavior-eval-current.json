@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "6d777033ed2c0a18fbe64a9af7ba77c990ec4859ef3f499f1df3f7a0389fdac1",
-  "unverifiedReason": "C1-1 给 deals_audit_workflow 增 quoteId 并限定 fixed-delivery 工作流；同步 skill 指引。模型可见文本变，未重跑真模型，保持 unverified。",
+  "triggerDigest": "ee4d3eac4d6ce5a6b55182f739b1150456b21dc8ff4b698e634c425aac97fda0",
+  "unverifiedReason": "C1-2 压缩工具 schema/描述（<10KB）并恢复 analyze runtime full-schema 校验；模型可见文本改变，未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

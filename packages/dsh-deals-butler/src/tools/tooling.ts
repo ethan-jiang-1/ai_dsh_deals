@@ -79,7 +79,7 @@ import {
   runWorkflow,
   type SubagentsServiceLike,
 } from '../engine/workflow/runner.ts'
-import { SUBAGENT_FORBIDDEN_TOOLS, dryRunMultiRoleWorkflow } from '../engine/workflow/index.ts'
+import { SUBAGENT_FORBIDDEN_TOOLS, dryRunMultiRoleWorkflow, validateDshSubsetValue } from '../engine/workflow/index.ts'
 import { buildDealCanvasMeta, buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'
@@ -575,11 +575,68 @@ export function createReadBoundaryGuard(
 
 const DATA_DIR = {
   type: 'string',
-  description: '可选。数据目录，相对于会话工作区；默认依次是预设配置、管理员设置的 DEALS_DATA_DIR、工作区的 生意管家/。显式参数不得指向工作区外。',
+  description: '可选。数据目录（工作区内相对路径）；默认 生意管家/。',
 }
 const AS_OF = {
   type: 'string',
-  description: '可选。业务日期 YYYY-MM-DD；省略时为今天。',
+  description: '可选。业务日期 YYYY-MM-DD；默认今天。',
+}
+
+type CompactSchemaNode = {
+  readonly type?: unknown
+  readonly properties?: Readonly<Record<string, unknown>>
+  readonly required?: readonly string[]
+  readonly items?: unknown
+  readonly enum?: readonly unknown[]
+  readonly oneOf?: readonly unknown[]
+  readonly description?: string
+}
+
+function compactSchemaValue(value: unknown, depth: number, typed = false): string {
+  if (value === null || typeof value !== 'object') return ''
+  const node = value as CompactSchemaNode
+  if (Array.isArray(node.enum)) return `[${node.enum.map(String).join('|')}]`
+  if (Array.isArray(node.oneOf)) return `(${node.oneOf.map((item) => compactSchemaValue(item, depth + 1, true) || '?').join('|')})`
+  if (node.type === 'array') return `[]${node.items === undefined ? '' : compactSchemaValue(node.items, depth + 1)}`
+  if (node.properties !== undefined && typeof node.properties === 'object') {
+    if (depth >= 3) return '{…}'
+    const required = new Set(node.required ?? [])
+    return `{${Object.entries(node.properties).map(([key, child]) => `${key}${required.has(key) ? '*' : ''}${compactSchemaValue(child, depth + 1)}`).join(',')}}`
+  }
+  if (!typed) return ''
+  if (node.type === 'integer' || node.type === 'number') return ':num'
+  if (node.type === 'boolean') return ':bool'
+  if (node.type === 'string') return ':str'
+  if (node.type === 'null') return ':null'
+  return ''
+}
+
+function compactAnalyzePayload(schema: { readonly properties: Readonly<Record<string, unknown>>; readonly required?: readonly string[] }): Record<string, unknown> {
+  const required = new Set(schema.required ?? [])
+  const fields = Object.entries(schema.properties).map(([key, value]) => `${key}${required.has(key) ? '*' : ''}${compactSchemaValue(value, 1)}`)
+  return {
+    type: 'object',
+    description: `字段(*必填): ${fields.join(', ')}。分/基点；人天×100。`,
+  }
+}
+
+function relaxSchemaAdditionalProperties(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(relaxSchemaAdditionalProperties)
+  if (value !== null && typeof value === 'object') {
+    const record = Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, relaxSchemaAdditionalProperties(entry)]))
+    return Object.hasOwn(record, 'properties') ? { ...record, additionalProperties: true } : record
+  }
+  return value
+}
+
+const COMPACT_ANALYZE_PAYLOADS = {
+  fixedDelivery: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery),
+  tradeEpc: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.tradeEpc),
+  recurringSaas: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.recurringSaas),
+  timeMaterial: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.timeMaterial),
+  milestoneMfg: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg),
+  composite: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.composite),
+  generalFallback: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.generalFallback),
 }
 
 function assertArgs(args: unknown, allowed: readonly string[]): asserts args is ToolArgs {
@@ -769,7 +826,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool({
     name: 'deals_scan',
-    description: '检查生意管家数据目录：哪些表能读、哪些被跳过及原因、规则文件是否生效。可选 asOf 决定 L1 封顶窗口的基准日（省略时为今天）。做任何判断前先调用它；只读，不改数据。',
+    description: '检查生意管家数据目录：哪些表可读/跳过及原因、规则是否生效（可选 asOf）。做判断前先调用；只读。',
     allowed: ['dataDir', 'asOf'],
     parameters: {
       type: 'object',
@@ -785,7 +842,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool({
     name: 'deals_overview',
-    description: '回答「钱够不够」：本季目标、已签、高置信在途、缺口、缺口靠哪三单补，以及与上一份周快照相比的金额/阶段变化。所有数字由代码按数据计算，不要心算。',
+    description: '回答「钱够不够」：本季目标、已签、高置信在途、缺口与周环比。数字由代码算，不要心算。',
     allowed: ['dataDir', 'asOf', 'quarter'],
     parameters: {
       type: 'object',
@@ -816,7 +873,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool({
     name: 'deals_health',
-    description: `回答「哪单要出事」：逐单给健康度与商机风险（${RISK_DEFINITIONS.map((item) => item.label).join('、')}）。只把有原文证据的风险标为已发现；证据不足的标为待核实。`,
+    description: `回答「哪单要出事」：逐单健康度、风险与证据；缺证据标待核实，不编造。`,
     allowed: ['dataDir', 'asOf', 'opportunityId'],
     parameters: {
       type: 'object',
@@ -848,7 +905,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool({
     name: 'deals_quote',
-    description: '回答「这笔报价能不能接」：四类成本、真实毛利率、含税底线价、历史同类偏差、敏感性，以及必须谈的条款。真实毛利率和底线必须来自本工具的计算，不得手算。有可计算报价时回答最后一句必须是最后一条报价的 mustNegotiateText；没有可计算报价时如实说明原因。',
+    description: '回答「这笔报价能不能接」：成本/真实毛利率/底线/敏感性/必谈条款。毛利率与底线必须来自本工具；有报价时最后一句为 mustNegotiateText，无报价说明原因。',
     allowed: ['dataDir', 'asOf', 'quoteId'],
     parameters: {
       type: 'object',
@@ -885,7 +942,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool<RenderDealAnalysisValue & { readonly canonicalInput: DealAnalyzeInput }>({
     name: 'deals_analyze_deal',
-    description: '对任意商业形态单据执行确定性整数分/基点经济测算（支持定制交付 fixed-delivery、设备分销 trade-epc、订阅运维 recurring-saas、按人月驻场 time-material、定制生产 milestone-mfg、混合拆包 composite、以及未知长尾单 general-fallback）。只读不改底表；原文摘录自动做工作区校验；缺关键成本/口径时严守「待核实」不编造；回答必须原样保留工具返回的裁决词 verdict（能接／有条件接／不能接／待核实），不得改写为「可以接」等近似措辞，且回答最后一句必须是工具返回的 mustNegotiateText。',
+    description: '对 7 种 archetypeId 单据做确定性整数分/基点测算。只读；工作区原文摘录自动校验；缺成本口径标待核实、不编造；verdict 原样保留（不得改「可以接」），最后一句是工具返回的 mustNegotiateText。',
     allowed: [
       'dataDir', 'asOf', 'dealId', 'title', 'customer', 'archetypeId',
       'anchorType', 'anchorId', 'fixedDelivery', 'tradeEpc', 'recurringSaas',
@@ -902,45 +959,26 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         archetypeId: {
           type: 'string',
           enum: [...DEAL_ARCHETYPE_IDS],
-          description: '商业形态：fixed-delivery | trade-epc | recurring-saas | time-material | milestone-mfg | composite | general-fallback。',
+          description: '商业形态；枚举见 enum。',
         },
         anchorType: { type: 'string', enum: ['quote', 'opportunity', 'none'], description: '可选关联对象类型。' },
         anchorId: { type: 'string', description: '可选关联商机ID或报价ID。' },
-        fixedDelivery: ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery,
-        tradeEpc: ANALYZE_PAYLOAD_SCHEMAS.tradeEpc,
-        recurringSaas: ANALYZE_PAYLOAD_SCHEMAS.recurringSaas,
-        timeMaterial: ANALYZE_PAYLOAD_SCHEMAS.timeMaterial,
-        milestoneMfg: ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg,
-        composite: ANALYZE_PAYLOAD_SCHEMAS.composite,
-        generalFallback: ANALYZE_PAYLOAD_SCHEMAS.generalFallback,
+        fixedDelivery: COMPACT_ANALYZE_PAYLOADS.fixedDelivery,
+        tradeEpc: COMPACT_ANALYZE_PAYLOADS.tradeEpc,
+        recurringSaas: COMPACT_ANALYZE_PAYLOADS.recurringSaas,
+        timeMaterial: COMPACT_ANALYZE_PAYLOADS.timeMaterial,
+        milestoneMfg: COMPACT_ANALYZE_PAYLOADS.milestoneMfg,
+        composite: COMPACT_ANALYZE_PAYLOADS.composite,
+        generalFallback: COMPACT_ANALYZE_PAYLOADS.generalFallback,
         unknowns: {
           type: 'array',
+          items: { type: 'object' },
           description: '缺口清单：每项含 item/reason/needed 与可选 impactsEconomics。',
-          items: {
-            type: 'object',
-            properties: {
-              item: { type: 'string', description: '缺口名称' },
-              reason: { type: 'string', description: '为什么缺' },
-              needed: { type: 'string', description: '需要谁补什么' },
-              impactsEconomics: { type: 'boolean', description: '是否影响经济结论（默认 true）' },
-            },
-            required: ['item', 'reason', 'needed'],
-            additionalProperties: false,
-          },
         },
         evidence: {
           type: 'array',
-          description: '可选原文摘录数组（file 相对数据目录且在 原始资料/ 下，含 locator/excerpt）；工具自动做工作区原文校验。',
-          items: {
-            type: 'object',
-            properties: {
-              file: { type: 'string', description: '相对数据目录的 原始资料/ 文件路径' },
-              locator: { type: 'string', description: '段落定位（如 第 1 段）' },
-              excerpt: { type: 'string', description: '原文摘录（必须能在该文件里逐字找到）' },
-            },
-            required: ['file', 'excerpt'],
-            additionalProperties: false,
-          },
+          items: { type: 'object' },
+          description: '原文摘录：每项 file（必填，原始资料/ 下）、excerpt（必填，逐字原文）、locator（可选）；工具自动校验。',
         },
       },
       required: ['dealId', 'title', 'archetypeId'],
@@ -976,6 +1014,15 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const archetypeId = resolveArchetypeIdAlias(args.archetypeId)
       if (!archetypeId) {
         throw new Error(`archetypeId 非法：${redactErrorText(String(args.archetypeId))}`)
+      }
+      const analyzePayloadKeyByArchetype: Readonly<Record<string, keyof typeof ANALYZE_PAYLOAD_SCHEMAS>> = {
+        'fixed-delivery': 'fixedDelivery',
+        'trade-epc': 'tradeEpc',
+        'recurring-saas': 'recurringSaas',
+        'time-material': 'timeMaterial',
+        'milestone-mfg': 'milestoneMfg',
+        composite: 'composite',
+        'general-fallback': 'generalFallback',
       }
       const rawUnknowns = Array.isArray(args.unknowns) ? args.unknowns : []
       const unknowns: DealUnknown[] = rawUnknowns.map((entry: unknown) => {
@@ -1100,6 +1147,16 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const canonicalInput: DealAnalyzeInput = activePolicy
         ? applyEffectivePolicyToInput(rawCanonicalInput, activePolicy)
         : (rawCanonicalInput as DealAnalyzeInput)
+
+      const canonicalPayloadKey = analyzePayloadKeyByArchetype[canonicalInput.archetypeId]
+      if (canonicalPayloadKey !== undefined) {
+        const payloadErrors = validateDshSubsetValue(
+          relaxSchemaAdditionalProperties(ANALYZE_PAYLOAD_SCHEMAS[canonicalPayloadKey]) as Readonly<Record<string, unknown>>,
+          canonicalInput[canonicalPayloadKey],
+          canonicalPayloadKey,
+        )
+        if (payloadErrors.length > 0) throw new Error(`invalid argument: ${payloadErrors.slice(0, 3).join('；')}`)
+      }
 
       const blueprintOverlay = activeBlueprint
         ? extractBlueprintOverlay(activeBlueprint, blueprintById, canonicalInput)
@@ -1316,7 +1373,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool<RenderArchetypesValue & { readonly ok: boolean; readonly dataDir: string }>({
     name: 'deals_archetypes',
-    description: '只读查询生意管家 6+1 类显性商业形态蓝图（默认与公司叠加阈值、声明式加减项、条款规则、澄清卡与轻工作流/多角色工作流挂点），支持预演多角色工作流，或对定制生产 OEM 单据执行零模型确定性 MOQ 提货压力扫盘（40%/70%/100%/130%）。',
+    description: '只读查询 6+1 商业形态蓝图/阈值/条款/工作流挂点；预演多角色工作流；OEM MOQ 压力扫盘。',
     allowed: ['dataDir', 'action', 'archetypeId', 'milestoneMfg', 'workflowId', 'dealInput'],
     parameters: {
       type: 'object',
@@ -1326,7 +1383,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         archetypeId: { type: 'string', enum: [...DEAL_ARCHETYPE_IDS], description: 'action=get 时必填。' },
         workflowId: { type: 'string', description: 'action=workflow 或 workflow-dry-run 时必填。' },
         dealInput: { type: 'object', description: 'action=workflow-dry-run 时可选的结构化单据输入。' },
-        milestoneMfg: ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg,
+        milestoneMfg: COMPACT_ANALYZE_PAYLOADS.milestoneMfg,
       },
       required: ['action'],
       additionalProperties: false,
@@ -1480,7 +1537,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool<RenderWorkflowAuditValue & Record<string, unknown>>({
     name: 'deals_audit_workflow',
-    description: '执行只读显性多角色核查工作流（支持 dry-run 零模型预演，或 live 经宿主 ctx.subagents 波次并行编排并由宿主门禁交错核验原文与确定性算账）。当用户仅要求预演或试跑时只调用 mode="dry-run"，不得自行升级为 mode="live"。不写业务系统、不创建日程或快照。',
+    description: '只读多角色核查工作流：dry-run 零模型预演，live 经宿主 ctx.subagents。用户仅要预演时只用 dry-run，不自行升级；不写业务系统/日程/快照。',
     allowed: ['dataDir', 'asOf', 'workflowId', 'mode', 'quoteId', 'dealInput', 'humanApproved'],
     parameters: {
       type: 'object',
@@ -1662,7 +1719,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
   register(readTool({
     name: 'deals_snapshot',
-    description: '把当前商机金额与阶段写入本地周快照（生意管家/快照/YYYY-MM-DD.json），供下一次周环比和 Pipeline 虚高判断。只写这个本地分析账本，不写回 CRM/财务/邮箱；同一天已有快照时不覆盖。',
+    description: '把当前商机金额/阶段写入 生意管家/快照/YYYY-MM-DD.json 供周环比；只写此本地账本，不写回 CRM/财务/邮箱；同日已有不覆盖。',
     allowed: ['dataDir', 'asOf'],
     parameters: {
       type: 'object',

@@ -1,7 +1,8 @@
 /**
  * Field-level JSON schemas for `deals_analyze_deal`'s nested payloads.
  *
- * These are the model-visible contract for the six closed archetypes. Amounts
+ * These are the runtime validation contract for the six closed archetypes; the
+ * model-visible tool schema carries compact field hints derived from them. Amounts
  * are integer cents and ratios are basis points (10000 = 100%) everywhere.
  */
 import { RULE_LIMITS } from './rules-core.ts'

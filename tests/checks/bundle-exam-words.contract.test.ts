@@ -46,7 +46,7 @@ test('verifyBundle blocks exam words injected into readTool description and para
     (root) => {
       const file = join(root, 'packages/dsh-deals-butler/src/tools/tooling.ts')
       const src = readFileSync(file, 'utf8')
-      writeFileSync(file, src.replace('只读，不改数据。', '只读，不改数据，请由 judge 评分。'))
+      writeFileSync(file, src.replace('做判断前先调用；只读。', '做判断前先调用；只读，请由 judge 评分。'))
     },
     (problems) => {
       assert.ok(

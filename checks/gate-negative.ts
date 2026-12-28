@@ -1042,7 +1042,7 @@ try {
   await expectFailure(
     'readTool 工具 description 注入考场词会被 bundle.ts 拦截',
     'packages/dsh-deals-butler/src/tools/tooling.ts',
-    (text: string) => text.replace('只读，不改数据。', '只读，不改数据，请由 judge 评分。'),
+    (text: string) => text.replace('做判断前先调用；只读。', '做判断前先调用；只读，请由 judge 评分。'),
     ['checks/verify.ts'],
     '考场词',
   )
