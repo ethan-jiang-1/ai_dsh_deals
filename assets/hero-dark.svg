@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="228" viewBox="0 0 960 228" role="img" aria-label="生意管家 · Business Butler">
+  <defs>
+    <linearGradient id="bg-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="55%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#0f1d2e"/>
+    </linearGradient>
+    <linearGradient id="accent-bar-dark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="38%" stop-color="#14b8a6"/>
+      <stop offset="70%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="tile-blue-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4f8ef7"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <clipPath id="card-clip-dark">
+      <rect x="0.5" y="0.5" width="959" height="227" rx="20"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#card-clip-dark)">
+    <rect x="0" y="0" width="960" height="228" fill="url(#bg-dark)"/>
+    <rect x="0" y="0" width="960" height="5" fill="url(#accent-bar-dark)"/>
+    <circle cx="885" cy="40" r="145" fill="#3b82f6" opacity="0.09"/>
+    <circle cx="70" cy="215" r="115" fill="#14b8a6" opacity="0.07"/>
+  </g>
+  <rect x="0.5" y="0.5" width="959" height="227" rx="20" fill="none" stroke="#30363d" stroke-width="1"/>
+
+  <!-- Brand Emblem (aligned with packages/dsh-deals-butler/icon.svg blue-teal ledger motif) -->
+  <g transform="translate(52, 46)">
+    <rect x="0" y="0" width="76" height="76" rx="20" fill="url(#tile-blue-dark)"/>
+    <path d="M21.5 16.5h30a4.5 4.5 0 0 1 4.5 4.5v34a4.5 4.5 0 0 1-4.5 4.5h-30a4.5 4.5 0 0 1-4.5-4.5V21a4.5 4.5 0 0 1 4.5-4.5Z" stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round" fill="none"/>
+    <path d="M26.5 16.5v43" stroke="#dbeafe" stroke-width="3.2"/>
+    <path d="M33.5 31h15.5M33.5 40h15.5M33.5 49h10.5" stroke="#99f6e4" stroke-width="3.4" stroke-linecap="round"/>
+    <circle cx="33.5" cy="23.5" r="2.6" fill="#5eead4"/>
+  </g>
+
+  <!-- Title & Badges -->
+  <text x="150" y="81" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="38" font-weight="700" fill="#f8fafc" letter-spacing="0.5">生意管家</text>
+
+  <g transform="translate(324, 54)">
+    <rect x="0" y="0" width="136" height="28" rx="14" fill="#172554" stroke="#1e40af" stroke-width="1"/>
+    <text x="68" y="18.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="#93c5fd">Business Butler</text>
+  </g>
+
+  <g transform="translate(470, 54)">
+    <rect x="0" y="0" width="188" height="28" rx="14" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+    <text x="94" y="18.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#94a3b8">@local/dsh-deals-butler</text>
+  </g>
+
+  <!-- Tagline -->
+  <text x="150" y="114" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="16" font-weight="400" fill="#94a3b8">基于 DeepSeek Harness 的只读生意参谋 · 纯 BigInt 零心算、原文证据硬校验 · Overlay, not a fork</text>
+
+  <!-- Divider -->
+  <line x1="52" y1="146" x2="908" y2="146" stroke="#262e3a" stroke-width="1"/>
+
+  <!-- 4 Capability Pills (tuned for dark bg) -->
+  <g transform="translate(52, 166)">
+    <rect x="0" y="0" width="204" height="36" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+    <circle cx="18" cy="18" r="5" fill="#3b82f6"/>
+    <text x="31" y="22.5" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="500" fill="#e2e8f0">眼前生意盘 · 四态大局</text>
+  </g>
+
+  <g transform="translate(269, 166)">
+    <rect x="0" y="0" width="204" height="36" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+    <circle cx="18" cy="18" r="5" fill="#2dd4bf"/>
+    <text x="31" y="22.5" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="500" fill="#e2e8f0">纯代码算账 · 利润拆解</text>
+  </g>
+
+  <g transform="translate(486, 166)">
+    <rect x="0" y="0" width="204" height="36" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+    <circle cx="18" cy="18" r="5" fill="#fbbf24"/>
+    <text x="31" y="22.5" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="500" fill="#e2e8f0">原文溯源 · 无证标待核</text>
+  </g>
+
+  <g transform="translate(703, 166)">
+    <rect x="0" y="0" width="205" height="36" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+    <circle cx="18" cy="18" r="5" fill="#a78bfa"/>
+    <text x="31" y="22.5" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="500" fill="#e2e8f0">6+1 原型 · 多角色联审</text>
+  </g>
+</svg>

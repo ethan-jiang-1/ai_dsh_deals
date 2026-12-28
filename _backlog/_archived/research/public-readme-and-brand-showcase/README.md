@@ -1,13 +1,13 @@
 ---
-status: 调研中
+status: 已定性
 opened: 2026-12-28
 ---
 
 # 对外根部 README、品牌叙事升级与视觉门面重塑：五类 DSH 风格样板与本仓实码盘点
 
-> 状态：调研中 ｜ 问题：优秀 DSH 插件/发行版根部 README 有哪些成熟风格与生态底线？本仓当前根部 README、包内元信息、品牌标识、视觉资产与开源/私有门禁之间有哪些具体差距，该如何收敛为一套符合「生意管家」V9 真实能力的对外门面与可拍板方案？ ｜ 消费者：[2026-12-28-public-readme-and-brand-showcase.md](../../issues/2026-12-28-public-readme-and-brand-showcase.md) ｜ 产出的卡：[2026-12-28-public-readme-and-brand-showcase.md](../../issues/2026-12-28-public-readme-and-brand-showcase.md) ｜ 结论：已完成五类 DSH 生态风格库提炼与本仓 7 项实码盘点，推荐「风格 A 为骨 + 风格 C 为魂 + 风格 B 补安装防坑」的纯中文门面方案（沿用现有蓝青简约账本图标母题），并整理 6 项需 Owner 拍板事项至对应 issue 卡。
+> 状态：已定性 ｜ 问题：优秀 DSH 插件/发行版根部 README 有哪些成熟风格与生态底线？本仓当前根部 README、包内元信息、品牌标识、视觉资产与开源/私有门禁之间有哪些具体差距，该如何收敛为一套符合「生意管家」V9 真实能力的对外门面与可拍板方案？ ｜ 消费者：[2026-12-28-public-readme-and-brand-showcase.md](../../settled_issues/2026-12-28-public-readme-and-brand-showcase.md) ｜ 产出的卡：[2026-12-28-public-readme-and-brand-showcase.md](../../settled_issues/2026-12-28-public-readme-and-brand-showcase.md) ｜ 结论：已定性并完成落地——采用「风格 A 为骨 + 风格 C 为魂 + 风格 B 补安装防坑」的纯中文门面方案（沿用蓝青简约账本图标母题派生明暗 Hero Banner、采出 5 张 1440×900 合成演示实拍图、补齐仓根 MIT LICENSE 与顶层 assets/），随消费者卡结案一并归档冻结。 ｜ 归档：2026-12-28
 
-当前仓根 [README.md](../../../README.md) 仍停留在「生意管家 V0.1 · 阶段一已交付 · 三问首页」的开发便签形态，未能体现仓库已经落地的 V6.1–V9 产品能力（眼前生意盘 L0→L3 渐进深潜、纯 BigInt 6+1 生意原型经济核、局部性优先多角色联审会签、前台纯净跑单 ⇄ 后台规程工作室、单层抽屉原地原文视图、决策研判利润拆解桥与纯本单伴读台），也缺少 Hero Banner 与脱敏界面实拍图。同时，本仓与开源 DSH 插件发行版不同，存在 `UNLICENSED`、`@local/`、`ALLOWED_ROOT_DIRS` 与 `package-manifest.contract.test.ts` 等多处私有仓硬锁与机械门禁，因此需要把风格调研、实码差距与 6 项授权拍板集中收敛后交由 Owner 定夺。
+当前仓根 [README.md](../../../../README.md) 仍停留在「生意管家 V0.1 · 阶段一已交付 · 三问首页」的开发便签形态，未能体现仓库已经落地的 V6.1–V9 产品能力（眼前生意盘 L0→L3 渐进深潜、纯 BigInt 6+1 生意原型经济核、局部性优先多角色联审会签、前台纯净跑单 ⇄ 后台规程工作室、单层抽屉原地原文视图、决策研判利润拆解桥与纯本单伴读台），也缺少 Hero Banner 与脱敏界面实拍图。同时，本仓与开源 DSH 插件发行版不同，存在 `UNLICENSED`、`@local/`、`ALLOWED_ROOT_DIRS` 与 `package-manifest.contract.test.ts` 等多处私有仓硬锁与机械门禁，因此需要把风格调研、实码差距与 6 项授权拍板集中收敛后交由 Owner 定夺。
 
 ## 导读
 

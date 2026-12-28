@@ -43,4 +43,4 @@
 
 ## 日常流程与常用命令
 
-先红后绿；未定先 research、bug 并组、收口见 [backlog-sweep.md](_backlog/methods/backlog-sweep.md)；改前后对齐活跃 backlog 与目录 AGENTS；持久决定写 Agent Note；`_backlog/_archived/` 历史不重写不重开；私有仓无 LICENSE 不外发、不提交真实经营数据。`pnpm install` 后：`pnpm check`（typecheck+test+verify+gate-negative）、`pnpm check:full`、`pnpm harness setup` → `pnpm start`（详见 [OPERATIONS.md](docs/operations/OPERATIONS.md)）。
+先红后绿；未定先 research、bug 并组、收口见 [backlog-sweep.md](_backlog/methods/backlog-sweep.md)；改前后对齐活跃 backlog 与目录 AGENTS；持久决定写 Agent Note；`_backlog/_archived/` 历史不重写不重开；MIT 开源（见 [LICENSE](LICENSE)）；不提交真实经营数据。`pnpm install` 后：`pnpm check`（typecheck+test+verify+gate-negative）、`pnpm check:full`、`pnpm harness setup` → `pnpm start`（详见 [OPERATIONS.md](docs/operations/OPERATIONS.md)）。

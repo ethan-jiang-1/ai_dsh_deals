@@ -11,26 +11,26 @@ intent: 对照 DSH 生态标杆与五类风格库，实码盘点本仓根部 REA
 
 ### 1. 叙事严重滞后于真实产品
 
-当前根部 [README.md](../../../README.md)（138 行）与包内双语元数据 [locale/zh.json](../../../packages/dsh-deals-butler/locale/zh.json)、[locale/en.json](../../../packages/dsh-deals-butler/locale/en.json) 仍停留在早期「生意管家 V0.1 · 三问首页（M1/M2/M5）· 阶段一已交付」口径，**几乎完全漏掉了后续已经全量落地归档的核心体验**：
+当前根部 [README.md](../../../../README.md)（138 行）与包内双语元数据 [locale/zh.json](../../../../packages/dsh-deals-butler/locale/zh.json)、[locale/en.json](../../../../packages/dsh-deals-butler/locale/en.json) 仍停留在早期「生意管家 V0.1 · 三问首页（M1/M2/M5）· 阶段一已交付」口径，**几乎完全漏掉了后续已经全量落地归档的核心体验**：
 
 - **V6.1 自适应单型经济核与配置中心**：6+1 类封闭正交纯 BigInt 经济核（`01-fixed-delivery` 至 `06b-general-fallback`）、`deals_analyze_deal`、双语决策画布与全幅 4 Tab 配置中心；
 - **V7.2 双模式联审会签与规程工作室**：全 6 类局部性优先（Locality-First）v2 多角色流水线齐平、前台纯净会签单 ⇄ 后台深色规程工作室、owner-only 同源防 CSRF 保存/撤销 `定制叠加/`（AI 工具零写权限）；
 - **V8.2 眼前生意盘与渐进深潜**：告别「周报节拍大门」，升级为 L0 眼前生意盘四态（探索 / 在谈待拍板 / 正在做等回款 / 过去已结）+ 跨季回款底座 + Day 0 零表冷启动；
 - **V9 跨页体验收口**：左栏单锚点全局导航（+ 390px 移动底栏）、单层抽屉原地二级原文视图（零双层叠抽屉）、会话「决策研判」真 BigInt 利润拆解桥与三条达线谈判路径（自动收起右栏防重影）、纯本单 `伴读台` 与只读 `业务资料` 速览；
-- **会话融合、连接器 Phase B1.5 与伴生模板**：对象级续聊路由 / 漂移灯、混合账本 `数据源映射.json` 与 `缓存/L0/`、`缓存/L1/` 只读消费、以及零依赖 Layer 2 [伴生模板](../../../packages/dsh-deals-companion-template/README.md)。
+- **会话融合、连接器 Phase B1.5 与伴生模板**：对象级续聊路由 / 漂移灯、混合账本 `数据源映射.json` 与 `缓存/L0/`、`缓存/L1/` 只读消费、以及零依赖 Layer 2 [伴生模板](../../../../packages/dsh-deals-companion-template/README.md)。
 
-> 真实产品定位正本已更新在 [PRODUCT.md](../../../docs/product/PRODUCT.md) 与 [ROADMAP.md](../../../docs/product/ROADMAP.md)，但根部 README 与 locale 元数据尚未跟上。
+> 真实产品定位正本已更新在 [PRODUCT.md](../../../../docs/product/PRODUCT.md) 与 [ROADMAP.md](../../../../docs/product/ROADMAP.md)，但根部 README 与 locale 元数据尚未跟上。
 
 ### 2. 读者严重错位
 
-原 [README.md](../../../README.md) 把大量主屏篇幅花在维护者内部便签上：如 `same-origin bootstrap`、`pnpm probe:firefox-link`、`DEALS_TEST_WORKERS` / `DEALS_TEST_NICE`、`pnpm bug:new` / `pnpm bug:stats`、以及「`pnpm verify` 不能替代真页面观察」等开发门禁区分。陌生访客或老板/架构师评估者在首屏找不到直观界面、产品差异与 3 分钟体验路径。
+原 [README.md](../../../../README.md) 把大量主屏篇幅花在维护者内部便签上：如 `same-origin bootstrap`、`pnpm probe:firefox-link`、`DEALS_TEST_WORKERS` / `DEALS_TEST_NICE`、`pnpm bug:new` / `pnpm bug:stats`、以及「`pnpm verify` 不能替代真页面观察」等开发门禁区分。陌生访客或老板/架构师评估者在首屏找不到直观界面、产品差异与 3 分钟体验路径。
 
 ### 3. 品牌、命名与版本口径盘点（天然具备图标同源优势）
 
-- **包名与版本**：根包 `ai-dsh-deals@0.1.0`，主包 `@local/dsh-deals-butler@0.1.0`，伴生包 `@local/dsh-deals-companion-template@0.1.0`；当前验证 DSH 版本在 [current-dsh.json](../../../docs/verification/current-dsh.json) 维护（`0.3.0-rc.4`，Node `^24.22.3 || >=26.13.1`）。
+- **包名与版本**：根包 `ai-dsh-deals@0.1.0`，主包 `@local/dsh-deals-butler@0.1.0`，伴生包 `@local/dsh-deals-companion-template@0.1.0`；当前验证 DSH 版本在 [current-dsh.json](../../../../docs/verification/current-dsh.json) 维护（`0.3.0-rc.4`，Node `^24.22.3 || >=26.13.1`）。
 - **中文名**：统一为「生意管家」，但根 README 一级标题仍挂着过时的 `V0.1` 后缀（建议门面主标题去后缀，版本/阶段在徽章或边界节诚实说明）。
-- **英文名大小写不统一**：现行 [locale/en.json](../../../packages/dsh-deals-butler/locale/en.json)、[src/client/locales.ts](../../../packages/dsh-deals-butler/src/client/locales.ts) 与 [src/client/cockpit-dock.ts](../../../packages/dsh-deals-butler/src/client/cockpit-dock.ts) 使用 `Business butler`（首字母小写 `b`），且 [link-access-diagnostics.unit.test.ts](../../../tests/probes/link-access-diagnostics.unit.test.ts) 有对应字面量断言。若仅规范 README/Hero 展示为 `Business Butler`，对客户端测试零影响；若同步改运行时 locale，须一并更新断言并复跑门禁。
-- **天然优势（无需重造 Logo）**：[icon.svg](../../../packages/dsh-deals-butler/icon.svg)（6 行、`36×36`、纯矢量几何无文字）、[src/client/helpers.ts](../../../packages/dsh-deals-butler/src/client/helpers.ts) 的 `FAVICON_SVG` 与 `BrandMark`（`Icon name='book'`，[src/client/index.ts](../../../packages/dsh-deals-butler/src/client/index.ts)）**已经完全同源**——均采用**蓝青双色简约账本母题**（主描边 `#2563EB` / `#1D4ED8`，内页横线与圆点 `#0F766E`）。本轮无需淘汰重画图标，只需以该母题直接派生明暗双态 Hero Banner SVG 即可。
+- **英文名大小写不统一**：现行 [locale/en.json](../../../../packages/dsh-deals-butler/locale/en.json)、[src/client/locales.ts](../../../../packages/dsh-deals-butler/src/client/locales.ts) 与 [src/client/cockpit-dock.ts](../../../../packages/dsh-deals-butler/src/client/cockpit-dock.ts) 使用 `Business butler`（首字母小写 `b`），且 [link-access-diagnostics.unit.test.ts](../../../../tests/probes/link-access-diagnostics.unit.test.ts) 有对应字面量断言。若仅规范 README/Hero 展示为 `Business Butler`，对客户端测试零影响；若同步改运行时 locale，须一并更新断言并复跑门禁。
+- **天然优势（无需重造 Logo）**：[icon.svg](../../../../packages/dsh-deals-butler/icon.svg)（6 行、`36×36`、纯矢量几何无文字）、[src/client/helpers.ts](../../../../packages/dsh-deals-butler/src/client/helpers.ts) 的 `FAVICON_SVG` 与 `BrandMark`（`Icon name='book'`，[src/client/index.ts](../../../../packages/dsh-deals-butler/src/client/index.ts)）**已经完全同源**——均采用**蓝青双色简约账本母题**（主描边 `#2563EB` / `#1D4ED8`，内页横线与圆点 `#0F766E`）。本轮无需淘汰重画图标，只需以该母题直接派生明暗双态 Hero Banner SVG 即可。
 
 ### 4. 零视觉资产，但具备极佳脱敏出图底座
 
@@ -52,20 +52,20 @@ intent: 对照 DSH 生态标杆与五类风格库，实码盘点本仓根部 REA
 
 | 位置 | 当前硬锁事实 |
 |---|---|
-| [AGENTS.md](../../../AGENTS.md) | 声明「私有仓无 LICENSE 不外发、不提交真实经营数据」 |
-| [packages/dsh-deals-butler/package.json](../../../packages/dsh-deals-butler/package.json) | `"name": "@local/dsh-deals-butler"`、`"private": true`、`"license": "UNLICENSED"` |
-| [packages/dsh-deals-companion-template/package.json](../../../packages/dsh-deals-companion-template/package.json) | `"name": "@local/dsh-deals-companion-template"`、`"private": true`、`"license": "UNLICENSED"` |
-| [package-manifest.contract.test.ts](../../../tests/checks/package-manifest.contract.test.ts) | 显式断言两个包均为 `private === true` 且 `license === 'UNLICENSED'` |
-| [bundle.ts](../../../checks/rules/bundle.ts) | 强制校验主包名匹配正则 `/^@local\/[a-z0-9-]+$/` |
-| [dist-readme.template](../../../tools/build/dist-readme.template) | 明确写出「私有仓、无 LICENSE；不要公开分发/tarball/registry」 |
+| [AGENTS.md](../../../../AGENTS.md) | 声明「私有仓无 LICENSE 不外发、不提交真实经营数据」 |
+| [packages/dsh-deals-butler/package.json](../../../../packages/dsh-deals-butler/package.json) | `"name": "@local/dsh-deals-butler"`、`"private": true`、`"license": "UNLICENSED"` |
+| [packages/dsh-deals-companion-template/package.json](../../../../packages/dsh-deals-companion-template/package.json) | `"name": "@local/dsh-deals-companion-template"`、`"private": true`、`"license": "UNLICENSED"` |
+| [package-manifest.contract.test.ts](../../../../tests/checks/package-manifest.contract.test.ts) | 显式断言两个包均为 `private === true` 且 `license === 'UNLICENSED'` |
+| [bundle.ts](../../../../checks/rules/bundle.ts) | 强制校验主包名匹配正则 `/^@local\/[a-z0-9-]+$/` |
+| [dist-readme.template](../../../../tools/build/dist-readme.template) | 明确写出「私有仓、无 LICENSE；不要公开分发/tarball/registry」 |
 
 因此，是否补齐仓根 `LICENSE`（例如 MIT）、是否放开 `UNLICENSED` 与 `@local/` 合同、以及对外安装口径怎么写，**不能由执行者擅自决定，必须由 Owner 明确拍板**。
 
 ### 7. 三份文档分工与同步缺口
 
-- **仓根 [README.md](../../../README.md)**：对外产品门面、视觉展示、差异化与快速上手（本次重塑主目标）；
-- **随包 [packages/dsh-deals-butler/README.md](../../../packages/dsh-deals-butler/README.md)**：随 tarball 分发的自闭装包契约（同样滞留在旧「三问首页」口径，且文末含 `../../docs/verification/VERIFICATION.md` 跨包根链接）；
-- **发布暂存模板 [tools/build/dist-readme.template](../../../tools/build/dist-readme.template)**：`pnpm build:dist` 生成 `_dist/README.md` 的来源模板（仍写着旧「私有仓无 LICENSE」与旧工具列表，需与 Owner 拍板后的许可/工具口径保持一致）。
+- **仓根 [README.md](../../../../README.md)**：对外产品门面、视觉展示、差异化与快速上手（本次重塑主目标）；
+- **随包 [packages/dsh-deals-butler/README.md](../../../../packages/dsh-deals-butler/README.md)**：随 tarball 分发的自闭装包契约（同样滞留在旧「三问首页」口径，且文末含 `../../docs/verification/VERIFICATION.md` 跨包根链接）；
+- **发布暂存模板 [tools/build/dist-readme.template](../../../../tools/build/dist-readme.template)**：`pnpm build:dist` 生成 `_dist/README.md` 的来源模板（仍写着旧「私有仓无 LICENSE」与旧工具列表，需与 Owner 拍板后的许可/工具口径保持一致）。
 
 ## 二、本仓机械门禁与历史 Agent Notes 约束清单
 
@@ -73,22 +73,22 @@ intent: 对照 DSH 生态标杆与五类风格库，实码盘点本仓根部 REA
 
 | 门禁文件 | 具体约束 | 对本任务的直接影响 |
 |---|---|---|
-| [repo-layout.ts](../../../checks/rules/repo-layout.ts) | `ALLOWED_ROOT_DIRS` 闭集检查仓库顶层目录 | 若新建顶层 `assets/`，**必须先获用户明确批准**并登记 `ALLOWED_ROOT_DIRS`（同步 [AGENTS.md](../../../AGENTS.md) 硬约束 12）；或改放 `docs/assets/` 免增顶层目录 |
-| [docs-and-links.ts](../../../checks/rules/docs-and-links.ts) | `checkPackagesReadmeParity`、`checkLinks`、`checkAgents`（根 `AGENTS.md` ≤ 70 行 / 8 KiB）、`checkRoadmapPhase` | 重写后的根 `README.md` **必须提及 `packages/dsh-deals-butler` 与 `packages/dsh-deals-companion-template`**；所有相对链接零死链；不改 `待落地` 计数或同步更新 [ROADMAP.md](../../../docs/product/ROADMAP.md) |
-| [bundle.ts](../../../checks/rules/bundle.ts) | 包名 `/^@local\/[a-z0-9-]+$/`、`icon.svg` ≤ 256 KiB 且禁 `<script>`/事件/外链、`locale/{zh,en}.json` `meta.title` 非空且互异、preset 只读/禁写工具校验 | 绝不擅改 [presets/deals.patch.yml](../../../packages/dsh-deals-butler/presets/deals.patch.yml)；保留现有安全 `icon.svg`；改包名或元数据须过门禁 |
-| [hygiene.ts](../../../checks/rules/hygiene.ts) | 禁提交非 `deals-workspace/` 的 `.csv/.xlsx/.xls`、禁提交 `runtime/`（除 `README.md`）与 `.tgz` | 截图与 Hero 只存 SVG/PNG，绝不混入临时表格、日志、运行残留或 tarball |
-| [verification-current.ts](../../../checks/rules/verification-current.ts) | `DIGEST_FILES` 包含 `README.md` | 落地修改根 `README.md` 后须完整复跑验证并刷新 [current-verification.json](../../../docs/verification/current-verification.json) |
-| `package-manifest.contract.test.ts` | 见 [测试文件](../../../tests/checks/package-manifest.contract.test.ts) | 若拍板改 MIT 开源，必须同步更新该合同测试与两份包清单；若维持私有则保留原样 |
+| [repo-layout.ts](../../../../checks/rules/repo-layout.ts) | `ALLOWED_ROOT_DIRS` 闭集检查仓库顶层目录 | 若新建顶层 `assets/`，**必须先获用户明确批准**并登记 `ALLOWED_ROOT_DIRS`（同步 [AGENTS.md](../../../../AGENTS.md) 硬约束 12）；或改放 `docs/assets/` 免增顶层目录 |
+| [docs-and-links.ts](../../../../checks/rules/docs-and-links.ts) | `checkPackagesReadmeParity`、`checkLinks`、`checkAgents`（根 `AGENTS.md` ≤ 70 行 / 8 KiB）、`checkRoadmapPhase` | 重写后的根 `README.md` **必须提及 `packages/dsh-deals-butler` 与 `packages/dsh-deals-companion-template`**；所有相对链接零死链；不改 `待落地` 计数或同步更新 [ROADMAP.md](../../../../docs/product/ROADMAP.md) |
+| [bundle.ts](../../../../checks/rules/bundle.ts) | 包名 `/^@local\/[a-z0-9-]+$/`、`icon.svg` ≤ 256 KiB 且禁 `<script>`/事件/外链、`locale/{zh,en}.json` `meta.title` 非空且互异、preset 只读/禁写工具校验 | 绝不擅改 [presets/deals.patch.yml](../../../../packages/dsh-deals-butler/presets/deals.patch.yml)；保留现有安全 `icon.svg`；改包名或元数据须过门禁 |
+| [hygiene.ts](../../../../checks/rules/hygiene.ts) | 禁提交非 `deals-workspace/` 的 `.csv/.xlsx/.xls`、禁提交 `runtime/`（除 `README.md`）与 `.tgz` | 截图与 Hero 只存 SVG/PNG，绝不混入临时表格、日志、运行残留或 tarball |
+| [verification-current.ts](../../../../checks/rules/verification-current.ts) | `DIGEST_FILES` 包含 `README.md` | 落地修改根 `README.md` 后须完整复跑验证并刷新 [current-verification.json](../../../../docs/verification/current-verification.json) |
+| `package-manifest.contract.test.ts` | 见 [测试文件](../../../../tests/checks/package-manifest.contract.test.ts) | 若拍板改 MIT 开源，必须同步更新该合同测试与两份包清单；若维持私有则保留原样 |
 
 ### 2. 历史 Agent Notes 与术语约束核对
 
-- [插件交付自己的 harness](../../../notes/implemented/process/2026-12-17-plugin-provides-own-harness.md)：安装与启动主路径必须优先教用户用隔离 `DSH_HOME` / 专用 profile（`pnpm harness setup` → `pnpm start` 或 `dsh plugin --profile <专用> add <tgz>`），严禁诱导装进全局 `web` profile。
-- [授权边界 Note](../../../notes/implemented/process/2026-12-17-harness-authorization-boundary.md)：默认不读 `~/.dsh`，显式 `--inherit-default-model` 才按最小 allowlist 继承；给用户的启动只出 URL，不自动 `--open`。
-- [数字由代码算](../../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md) & [V0.1 只读边界](../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)：对外文案不得承诺 AI 预测准确率，必须准确区分只读边界与两处有限本地写（`deals_snapshot` → `快照/`；老板同源点击保存 → `定制叠加/`）。
-- [老板专属保存 Note](../../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)：写清 AI 工具无权调用规程保存路由。
-- [V8.2 Note](../../../notes/implemented/architecture/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md) & [V9 Note](../../../notes/implemented/architecture/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)：门面叙事以「眼前生意盘 + 单锚点导航 + 单层原文抽屉 + 利润拆解桥」为准，不再把「本周三问」当作压迫老板的唯一首屏。
-- [GLOSSARY.md](../../../docs/GLOSSARY.md)：严格区分「老板 / 客户 / 商机 / 在途 / 待核实」，并避免混用四套 `L` 编号（数据层级 / 界面展示深度 / 规程定制层级 / `behavior-eval` 与 `leverageLayer`）。
-- [triggers.md](../../triggers.md)：无与本次 README 门面重塑冲突的已触发项；门面需如实反映「连接器 Phase B2 真实企业 OAuth 仍挂起」「真双厂商模型 `behavior-eval` 与真人视觉签收仍未验证」。
+- [插件交付自己的 harness](../../../../notes/implemented/process/2026-12-17-plugin-provides-own-harness.md)：安装与启动主路径必须优先教用户用隔离 `DSH_HOME` / 专用 profile（`pnpm harness setup` → `pnpm start` 或 `dsh plugin --profile <专用> add <tgz>`），严禁诱导装进全局 `web` profile。
+- [授权边界 Note](../../../../notes/implemented/process/2026-12-17-harness-authorization-boundary.md)：默认不读 `~/.dsh`，显式 `--inherit-default-model` 才按最小 allowlist 继承；给用户的启动只出 URL，不自动 `--open`。
+- [数字由代码算](../../../../notes/implemented/architecture/2026-12-17-numbers-run-in-code.md) & [V0.1 只读边界](../../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)：对外文案不得承诺 AI 预测准确率，必须准确区分只读边界与两处有限本地写（`deals_snapshot` → `快照/`；老板同源点击保存 → `定制叠加/`）。
+- [老板专属保存 Note](../../../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)：写清 AI 工具无权调用规程保存路由。
+- [V8.2 Note](../../../../notes/implemented/architecture/2026-12-26-v8-owner-deal-desk-and-progressive-depth.md) & [V9 Note](../../../../notes/implemented/architecture/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)：门面叙事以「眼前生意盘 + 单锚点导航 + 单层原文抽屉 + 利润拆解桥」为准，不再把「本周三问」当作压迫老板的唯一首屏。
+- [GLOSSARY.md](../../../../docs/GLOSSARY.md)：严格区分「老板 / 客户 / 商机 / 在途 / 待核实」，并避免混用四套 `L` 编号（数据层级 / 界面展示深度 / 规程定制层级 / `behavior-eval` 与 `leverageLayer`）。
+- [triggers.md](../../../triggers.md)：无与本次 README 门面重塑冲突的已触发项；门面需如实反映「连接器 Phase B2 真实企业 OAuth 仍挂起」「真双厂商模型 `behavior-eval` 与真人视觉签收仍未验证」。
 
 ## 三、风格选型与根部 README 9 段推荐蓝图
 
@@ -115,7 +115,7 @@ intent: 对照 DSH 生态标杆与五类风格库，实码盘点本仓根部 REA
    - 每条风险都能点回原文（单层抽屉原地高亮原文，找不到就诚实标「待核实」）；
    - 前台纯净跑单，后台 30 秒改规程（局部性优先多角色联审 + 规程工作室老板一键保存/撤销）。
 6. **快速开始与上手（终端用户 / 隔离体验优先）**：前置要求表（DSH `^0.3.0-rc.4` / Node `^24.22.3 || >=26.13.1` / pnpm `11.28.5`）→ 路径 A 仓库隔离 harness（`pnpm harness setup` → `pnpm start`）→ 路径 B 本地导出 TGZ 装进专用 profile（`pnpm build:dist` + `dsh plugin --profile <专用> add ...` + 硬刷新提醒）→ 路径 C 零浏览器终端演示（`node tools/deals/demo.ts --asOf 2026-12-17`）→ 「首次打开，试试这 3 句话」→ 升级/卸载说明。
-7. **30 秒声明式定制 & 伴生扩展**：精简 `<dataDir>/定制叠加/archetypes/` 覆盖理念与 `pnpm wf:explain` / `pnpm wf:dry-run` 一秒闭环，同时显式链接 [packages/dsh-deals-butler/README.md](../../../packages/dsh-deals-butler/README.md) 与 [packages/dsh-deals-companion-template/README.md](../../../packages/dsh-deals-companion-template/README.md)（守住 `checkPackagesReadmeParity`）。
+7. **30 秒声明式定制 & 伴生扩展**：精简 `<dataDir>/定制叠加/archetypes/` 覆盖理念与 `pnpm wf:explain` / `pnpm wf:dry-run` 一秒闭环，同时显式链接 [packages/dsh-deals-butler/README.md](../../../../packages/dsh-deals-butler/README.md) 与 [packages/dsh-deals-companion-template/README.md](../../../../packages/dsh-deals-companion-template/README.md)（守住 `checkPackagesReadmeParity`）。
 8. **安全、隐私与已知边界**：本地目录与数据留存、只读红线与两处有限本地写、双层默认拒绝防火墙、不碰全局 DSH、以及诚实已知边界（`xlsx` 受限矩阵、L1 仅本地导出 / 连接器 Phase B2 待企业授权、不自动建 `schedule`、英文模式下后端引擎结论句暂为中文、真人视觉签收与在线双厂商模型 `behavior-eval` 仍未验证）。
 9. **源码开发、文档地图、致谢与许可**：`<details>` 折叠全部研发/门禁命令（`typecheck`/`build`/`check`/`check:full`/`probe:*`/`bug:*`），文档地图链接 `AGENTS.md` / `CHARTER.md` / `docs/README.md` / `PRODUCT.md` / `ARCHITECTURE.md` / `DATA-CONTRACT.md` / `OPERATIONS.md` / `VERIFICATION.md` / `notes/README.md`，致谢 DeepSeek Harness 并按 Owner 拍板标注 MIT License 或私有声明。
 

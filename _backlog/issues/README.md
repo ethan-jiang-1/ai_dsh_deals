@@ -11,11 +11,12 @@
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
-| [对外发布级根部 README、品牌叙事升级与视觉门面重塑](2026-12-28-public-readme-and-brand-showcase.md) | Task | 等人拍板 | 现在做 |
 
-当前活跃 issue `2` 张（`待落地` 卡 `0` 张）。
+当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
 
 ## 最近归档
+
+- [对外发布级根部 README、品牌叙事升级与视觉门面重塑](../_archived/settled_issues/2026-12-28-public-readme-and-brand-showcase.md) — 已结；纯中文 9 段根部 `README.md`（风格 A 为骨 + C 为魂 + B 补防坑）、蓝青账本母题明暗双态 Hero SVG（`5.2 KiB`）与 5 张合成演示 `1440×900` 实拍图（`161–212 KiB`，批准并登记顶层 `assets/`）、补齐仓根 MIT `LICENSE` 并同步两包清单/`package-manifest.contract.test.ts`/`AGENTS.md`/包内 README/`locale/{zh,en}.json` 简介/`dist-readme.template`（保留 `@local/` 与 `private: true`，零改 `presets/deals.patch.yml`），见 [process Note](../../notes/implemented/process/2026-12-28-public-readme-assets-and-mit-license.md)
 
 - [三面散文卫生、评测尺子修复与“先证有效再动手”治理落地](../_archived/settled_issues/2026-12-27-three-plane-prose-and-agent-control-hygiene.md) — 已结；S1–S5 与决策项 A 全量落地（修复 `behavior-eval` 6 项 P0/P1 尺子缺陷、触发面精确收窄、非劣效消融与模型可见串 `assertNoExamWords`；DSH `0.3.0-rc.4` 原生 `deployment:persona-prefix` 子角色隔离零泄漏；`deals.patch.yml` 2 行协调；11 块坏 JSDoc + Rule #12 零容忍 + `gate-negative` 正则变异 + `E2E-ASSET-MAP` 真校验；归档 `bug-sweep-2026-12-27`、清洗 `triggers.md`、清零 `notes/implemented/` 21 处旧路径 + 2 条零误报 L2 守卫；消解 `ARCHITECTURE.md`/`OPERATIONS.md` 矛盾并刷新指纹；落首篇 `notes/rejected/process/` 负知识与 EVOI 分级边界；独立只读审查 1 P1 + 5 P2 + 2 细节全修），见 [负知识 Note](../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md)
 

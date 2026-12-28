@@ -198,6 +198,7 @@ export const ALLOWED_ROOT_DIRS: ReadonlySet<string> = new Set([
   '.pnpm-store',
   '_backlog',
   '_dist',
+  'assets',
   'benchmarks',
   'checks',
   'deals-workspace',

@@ -19,15 +19,15 @@ test('the package manifest keeps the current verified DSH version in its engine 
   assert.equal(manifest.engines.dsh, `^${current.verified}`)
   assert.equal(manifest.engines.node, current.node)
   assert.ok(manifest.private === true, 'this package is private and has no npm release claim')
-  assert.equal(manifest.license, 'UNLICENSED')
+  assert.equal(manifest.license, 'MIT')
 })
 
-test('companion template manifest declares prepack build, lib files, engine parity, and UNLICENSED private status', () => {
+test('companion template manifest declares prepack build, lib files, engine parity, and MIT private status', () => {
   const current = JSON.parse(readFileSync(new URL('../../docs/verification/current-dsh.json', import.meta.url), 'utf8'))
   assert.match(companionManifest.scripts?.prepack ?? '', /build/, 'companion template must build before packing on a cold tree')
   assert.ok(Array.isArray(companionManifest.files) && companionManifest.files.includes('lib'))
   assert.equal(companionManifest.engines.dsh, `^${current.verified}`)
   assert.equal(companionManifest.engines.node, current.node)
   assert.equal(companionManifest.private, true)
-  assert.equal(companionManifest.license, 'UNLICENSED')
+  assert.equal(companionManifest.license, 'MIT')
 })

@@ -1,40 +1,120 @@
-# 生意管家 V0.1
+<div align="center">
 
-给老板本人用的只读生意参谋，装在 DeepSeek Harness（DSH）里。它从老板现有的文件夹里读商机、合同、回款、互动态、信号和报价单，回答三个问题：
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg">
+    <img src="assets/hero-light.svg" alt="生意管家 · Business Butler" width="100%">
+  </picture>
 
-1. **钱够不够**
-2. **哪单要出事**
-3. **这笔报价能不能接**
+  <p><strong>给老板本人用的只读生意参谋——把散落表格与纪要算成眼前几单生意，纯 BigInt 零心算、逐条溯源原文、零代码定制审单规程（Overlay, not a fork）。</strong></p>
 
-它不是一个聊天框，也不是一堆仪表盘：数字由确定性代码计算，每条判断带出处与置信度，读不到就明说读不到。V0.1 只读、只判断，不写回 CRM/财务/邮箱，不发邮件，不提交标书，也不生成对外文件。
+  <p>
+    <a href="packages/dsh-deals-butler/package.json"><img src="https://img.shields.io/badge/DSH-%5E0.3.0--rc.4-2563eb?style=flat-square" alt="DSH Compatibility"></a>
+    <a href="packages/dsh-deals-butler/package.json"><img src="https://img.shields.io/badge/version-0.1.0-0f766e?style=flat-square" alt="Version 0.1.0"></a>
+    <a href=".github/workflows/verify.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-334155?style=flat-square&logo=github" alt="CI Workflow"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-d97706?style=flat-square" alt="License: MIT"></a>
+  </p>
 
-> 当前阶段与下一步只从 [ROADMAP 的「当前阶段」](docs/product/ROADMAP.md#当前阶段) 读；本文件不复述状态。
+  <p>
+    <a href="#界面预览"><b>界面预览</b></a> ·
+    <a href="#为什么是它"><b>为什么是它</b></a> ·
+    <a href="#怎么工作"><b>怎么工作</b></a> ·
+    <a href="#核心体验亮点"><b>核心亮点</b></a> ·
+    <a href="#快速开始与上手"><b>快速开始</b></a> ·
+    <a href="#30-秒声明式定制与伴生扩展"><b>声明式定制</b></a> ·
+    <a href="#安全隐私与已知边界"><b>安全与边界</b></a> ·
+    <a href="#源码开发与文档地图"><b>源码开发</b></a>
+  </p>
 
-## 当前交付
+</div>
 
-- 一个可安装的 DSH bundle：`packages/dsh-deals-butler`
-  - 「生意管家」三问首页（`main` 面板；启动时默认选中，侧栏可切换）
-  - agent preset「生意管家」：只读 fs、随包 skills、`deals_*` 工具
-  - owner-only Host 路由：只读 `/deals-butler/snapshot` 与 `/deals-butler/evidence`（证据抽屉按 ID 打开原文），以及 owner-only 同源防 CSRF 的 `POST /deals-butler/archetype-override` 与 `POST /deals-butler/archetype-override/reset`（经校验原子写入 `定制叠加/` 并支持回退）
-  - 随仓 Layer 2 伴生模板：`packages/dsh-deals-companion-template/`（零运行时依赖、不覆盖 `preset-deals`）
-  - 双语 Plugin Manager 元数据与图标
-- 确定性引擎：CSV 与受限 `.xlsx` 解析、M1 生意总览、M2 商机体检、M5 报价算账、L1 本地导出关键词派生、周快照、证据校验与原文读取
-- L0/L1 演示工作区：`deals-workspace/`
-- 独立 harness：`pnpm harness setup` 建好隔离的 `DSH_HOME` 与专用 profile，`pnpm start` 启动并直接进入首页（自动选端口、不自动打开浏览器、不修改全局 DSH profile）
-- 仓库源码全部 TypeScript；`pnpm build` 生成 DSH 加载的 `lib/`（构建产物，gitignored）
-- 周节奏创建流程：`deals-weekly` skill / OPERATIONS 写明专用会话 `this_session` 与三条时间；隔离 schedule 探针；不自动创建真实任务
-- 验收指标：V0.1 纸面/JSON 模板与只读统计工具；不自动记录点击/采纳、不落本地账本、不做仪表盘
-- 文档、DSH 原生 Agent Notes、术语表、运行时单测与仓库结构检查
+> **社区独立项目声明**：`@local/dsh-deals-butler`（产品名：**生意管家 / Business Butler**）基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 以标准 DSH Bundle Overlay 形式构建，不 fork 上游内核；本项目由社区独立维护，与 DeepSeek 官方无从属或背书关系。
 
-> V0.1 阶段一已交付：L0 读取 CSV、同名 `.xlsx`（受限）、JSON 与 Markdown，L1 读取 `原始资料/L1/` 的本地只读导出；证据可打开原文；周节奏创建流程与隔离探针、验收纸面载体已交付。邮箱/飞书连接器等仍在 backlog；真实老板数据/真实来源授权/真实用户 schedule 创建等未验证。V0.1 的边界见 [PRODUCT.md](docs/product/PRODUCT.md) 与 [ROADMAP.md](docs/product/ROADMAP.md)。
+---
 
-这里的「不要求老板填表」是指不新增业务录入动作；本地 `原始资料/L1/` 的会议纪要/邮件导出已能由引擎按关键词规则只读派生信号与互动（见 [L1 采证边界](_backlog/_archived/settled_issues/2026-12-17-05-l1-evidence-intake.md)）。邮箱/飞书连接器与真实来源授权仍未接入，所以它还不是端到端零录入的产品。
+## 界面预览
 
-发布暂存：`pnpm build:dist` 生成 `_dist/`（可安装 bundle 目录、npm 风格 TGZ、发布 README 与 `SHA256SUMS`）；`_dist/README.md` 是生成物，运行后读取。私有仓，不对外发布。
+主界面在亮色与暗色主题下自适应切换，保留原生桌面侧栏体验，一打开就是**「眼前生意盘」**（探索 / 在谈待拍板 / 正在做等回款 / 过去已结），以下截图全部采自仓库内 100% 合成演示工作区 `deals-workspace/生意管家/`：
 
-## 快速开始
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/preview-board-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/preview-board-light.png">
+    <img src="assets/preview-board-light.png" alt="生意管家眼前生意盘主界面预览（随 GitHub 明暗主题自动切换）" width="100%">
+  </picture>
+</p>
 
-需要已安装的 DSH（当前验证版本读 [current-dsh.json](docs/verification/current-dsh.json)，安装门槛见包清单的 `engines.dsh`）与对应的 Node 要求；本机命令行可用 `pnpm`。源码是 TypeScript，先安装根依赖（构建用 TypeScript，运行时插件无外部依赖）：
+| 核心工作面 | 实拍截图 |
+|---|---|
+| **单子简明账 + 原地原文溯源**<br>点击任一商机展开单层简明账抽屉，点「证据」原地切入二级原文视图并高亮关键摘录与出处（零双层叠抽屉）；按 `Escape` 逐层返回并归还焦点。 | ![单子简明账与原地原文溯源](assets/preview-brief-original.png) |
+| **正式报价防自欺沙盒**<br>将质保、垫资资金成本与税费一并计入真实毛利，动态渲染底线标尺与达线条件；非法输入实时标脏拦截，不让模型心算也不放过拍脑袋低价。 | ![正式报价防自欺沙盒与底线标尺](assets/preview-quote-sandbox.png) |
+| **后台规程工作室与多角色流水线**<br>左栏单锚点直达「资料与规程」，一屏检视 6+1 类生意原型、百分数阈值与局部性优先的多角色联审步骤；仅老板本人可同源防 CSRF 保存并一键撤销。 | ![后台规程工作室与多角色流水线](assets/preview-audit-studio.png) |
+
+---
+
+## 为什么是它？
+
+| 维度 | 通用云端 AI 聊天 | 传统 BI / CRM 看板 | 默认编程向 DSH | **生意管家（本项目）** |
+|---|---|---|---|---|
+| **录入负担** | 靠人工反复粘贴长上下文 | 强依赖销售持续填表维护 | 面向代码仓库工作流 | **零录入：直读现有 Excel/CSV/纪要，零表也能先聊一单** |
+| **算账可信度** | 依赖大模型心算，易漂移出错 | 有汇总但缺报价底线推演 | 靠开发者自己写脚本验算 | **纯 BigInt / 整数分代码算清真实毛利、利润拆解桥与三条达线路径** |
+| **证据与核验** | 容易把推断说成事实 | 只有状态字段，难回原话 | 无业务原文校验契约 | **每条风险必须字面匹配原文，校验不过诚实降级为「待核实」** |
+| **写回与安全** | 数据发往第三方对话上下文 | 权限复杂，误改成本高 | 默认带终端/写文件工具 | **只读红线 + 双层默认拒绝防火墙，不写回 CRM/财务/邮箱** |
+| **多单型与审单** | 靠粘贴长提示词凑合 | 刚性字段难适配混合大单 | 通用单代理编程模式 | **6+1 类封闭商业形态 + 局部性优先多角色联审会签** |
+| **数据主权与定制** | 黑盒托管，难审计 | 定制需开发排期与费用 | 改插件源码门槛高 | **纯本地文件 + 3 层零代码定制（叠加覆盖 / 伴生模板）** |
+
+---
+
+## 怎么工作？
+
+从老板现有的文件夹到拍板底牌，所有关键数字和原文校验都在本地确定性引擎内完成：
+
+```mermaid
+flowchart LR
+  Files["现有文件夹 / Excel / CSV / L1 纪要"] --> Engine["确定性 BigInt 引擎 & 原文校验"]
+  Engine --> Desk["眼前生意盘（四态大局 & 钱袋水位）"]
+  Desk --> Brief["单子简明账 / 原地原文视图"]
+  Brief --> Sandbox["报价沙盒 / 决策研判利润拆解桥"]
+  Brief --> Audit["6+1 原型多角色联审会签"]
+  Audit --> Boss["老板拍板（对外动作由人完成）"]
+```
+
+内置 **6+1 类显性商业形态蓝图**（清单正本见 [`archetypes/MAP.md`](packages/dsh-deals-butler/archetypes/MAP.md)），每条流水线采用局部性优先（`self-contained`）目录结构，拷贝局部零跨业务爆炸半径：
+
+| 编号 | 目录 | 生意类型 | 核心指标 | 默认多角色核查工作流 |
+|---|---|---|---|---|
+| `01` | `01-fixed-delivery/` | 定制交付 / 工程项目 | 真实毛利率 | `wf-fixed-delivery-sow-audit` |
+| `02` | `02-trade-epc/` | 设备分销 / 背靠背贸易 | 真实净利率 | `wf-trade-compliance-cashflow-audit` |
+| `03` | `03-recurring-saas/` | 订阅 / 续费 / 托管运维 | 静态回本周期 | `wf-saas-retention-sla-audit` |
+| `04` | `04-time-material/` | 按人月 / 驻场服务（T&M） | 综合净毛利率 | `wf-tm-utilization-rate-audit` |
+| `05` | `05-milestone-mfg/` | 定制生产 / OEM 里程碑 | 综合毛利率 | `wf-mfg-moq-tooling-audit` |
+| `06A` | `06a-composite/` | 混合拆包大单 | 实锁保证毛利率 | `wf-composite-parallel-audit` |
+| `06B` | `06b-general-fallback/` | 通用收支兜底守门 | 已知上限毛利率 | `wf-general-clarify-gate` |
+
+---
+
+## 核心体验亮点
+
+- **眼前生意盘与渐进深潜（零表也能起手）**：不再用僵硬的周报门禁拦住老板。首屏 10 秒看清今日先盯 3 件事、钱袋子逾期与未排期水位、跨季回款时间线与四态生意盘（清单/四列看板一键切换）；即使目录里一张表都没有，也能在 Day 0 冷启动态直接丢进一段话开聊眼前这一单。
+- **纯代码算账与利润拆解桥**：把质保、垫资资金成本与税负一并纳入真实毛利（纯 BigInt 整数分 / 基点运算，杜绝浮点误差与模型心算）；会话顶部「决策研判」给出严守会计守恒的利润拆解桥与三条达线谈判路径，并自动收起右栏防重影。
+- **每条风险都能点回原文**：文档摘录、表格行与快照条目都走独立只读 `/deals-butler/evidence` 接口原地高亮展示；找不到出处或原文校验失败，一律诚实标示「待核实」，绝不编造「已发现」风险。
+- **前台纯净跑单，后台 30 秒改规程**：日常审单界面零配置滑块噪音；左栏单锚点直达「资料与规程」，集中管理资料接入、已读账本、百分比阈值与多角色核查步骤。规程保存仅限老板在后台工作室显式点击同源防 CSRF 路由，AI 工具完全无权调用，且可一键恢复出厂默认。
+
+---
+
+## 快速开始与上手
+
+### 前置要求
+
+| 依赖 | 版本要求 |
+|---|---|
+| DeepSeek Harness（`dsh`） | `^0.3.0-rc.4`（单源声明于 [`current-dsh.json`](docs/verification/current-dsh.json) 与包清单 `engines.dsh`） |
+| Node.js | `^24.22.3 \|\| >=26.13.1` |
+| pnpm | `11.28.5` |
+
+> **分发口径说明**：本项目已按 [MIT License](LICENSE) 开源，当前以源代码与本地构建暂存包（`@local/dsh-deals-butler`）形态分发，**尚未发布至公共 npm registry**；运行时零外部 npm 依赖。
+
+### 方式 A：仓库独立隔离 harness（推荐体验路径）
 
 ```sh
 # 0. 若尚未安装 DSH（当前验证版本 0.3.0-rc.4）
@@ -42,97 +122,127 @@ npm install --global @deepseek-ai/dsh@0.3.0-rc.4
 
 pnpm install
 
-# 1. 建一个专用 harness：本地 DSH_HOME + 专用 profile + 本仓插件（首次）
+# 1. 建立本地隔离 DSH_HOME（runtime/harness-home/）与专用 profile 并安装本包
 pnpm harness setup
 
-# 2. 启动；自动选空闲端口并打印 URL（不自动打开浏览器）
+# 2. 启动并自动选择空闲端口打印 URL（默认不自动打开浏览器、不碰全局 ~/.dsh）
 pnpm start
 ```
 
-`pnpm harness setup` 与 `pnpm start` 都会先 `pnpm build`。若直接运行 `node tools/harness/harness.ts`，请先自己跑 `pnpm build`。手写源码、测试、工具和探针只收 `.ts`/`.d.ts`；DSH 插件要加载的 JS 是 `lib/` 构建产物，不提交、不手改。
+- 未设置 `DEALS_DATA_DIR` 时默认读取仓库合成演示目录 `deals-workspace/生意管家/`；查看真实本地目录可传 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。
+- 默认**不读取 `~/.dsh` 凭据**；如需在隔离 home 中只读复用当前默认模型 provider 的最小凭据引用，可显式追加 `--inherit-default-model`。
 
-`start` 是前台长驻 Web 服务；默认不打开浏览器，只打印本机 URL。**给用户的启动只出 URL，由用户自己选择打开**：用 `pnpm start`，不要加 `--open`（只有用户当次明确要求才自动打开）。自动化请放后台或另一个终端。它默认用系统分配的空闲端口，不抢占本机其他 DSH 的端口；需要固定端口时用 `pnpm start --port <port>`。默认 harness 在 `runtime/harness-home/`，有自己的 `DSH_HOME` 与 `business-butler` profile，不触碰全局 profile；`start` 未设 `DEALS_DATA_DIR` 时指向仓库演示目录。看真实数据设置 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。默认不读取 `~/.dsh` 的凭据；只有显式 `--inherit-default-model`（或 `DEALS_INHERIT_DEFAULT_MODEL=1`）才按最小 allowlist 只读继承当前默认模型 provider 的凭据引用到隔离 home，`--no-inherit-model` 优先。把插件装进已有/共享/全局 profile 仍需用户明确授权；`web`/`desktop`/`sdk` 等 shipped profile 始终拒绝。更多安装、排障与回退见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
+### 方式 B：导出预构建 TGZ 装进专用 profile
 
-把打印的 URL 交出去之前，先跑 `pnpm probe:page --url '<完整 URL>'` 验证这个实际实例的首屏；它不另起 harness，token 不落盘、日志脱敏。启动 URL 从聊天里点（同站/跨站）或地址栏直开都应到「生意管家」首屏：host 的 same-origin bootstrap 处理 token 入口的跨站标记。若页面只有 `forbidden`，那是回归（DSH Host/Origin fence，不是插件报错），用 `pnpm probe:firefox-link --url '<完整 URL>'` 复现并报告。
+```sh
+pnpm build:dist   # 产出 _dist/dsh-deals-butler-0.1.0.tgz、目录包与 SHA256SUMS
+dsh plugin --profile my-deals add "file:/absolute/path/to/_dist/dsh-deals-butler-0.1.0.tgz"
+dsh --profile my-deals --no-open --port 0
+```
 
-harness 的 `start` 会叠加 `tools/harness/harness.patch.yml`，不自动弹出模型登录引导；打开修复后的 URL 首屏就是「本周三问」首页。默认不继承 `~/.dsh` 登录态；要跑模型会话请在设置里登录或配置 API key（显式 `--inherit-default-model` 时才按最小 allowlist 继承当前默认 provider）。更新插件文件后先重跑 `pnpm harness setup`（会重新安装本包），再重启 harness。
+> **防坑提醒**：请勿装进全局或共享 `web` profile。更新本包后请先**重启 `dsh` 进程**并在浏览器执行硬刷新（`Cmd/Ctrl + Shift + R`），避免旧缓存导致界面未刷新。
 
-打开终端打印的本机 URL；首屏是「生意管家」首页，侧栏也能切换。新建会话时 Workspace 选 `deals-workspace/`，agent preset 选「生意管家」，直接问「跑本周三问」。
-
-### 不用页面，先在终端看演示
+### 方式 C：零浏览器 10 秒终端试跑
 
 ```sh
 node tools/deals/demo.ts --asOf 2026-12-17
 ```
 
-它会用演示数据打印三问结果、证据和必须谈的条款。
+直接用合成演示数据打印资金水位、风险商机、真实毛利与必须谈的条款。
 
-### 开发验证
+### 首次打开，试试这 3 件事
 
-```sh
-pnpm install                 # 首次运行：TypeScript 编译器、YAML、React/ReactDOM（插件运行时无依赖）
-pnpm typecheck               # 全部 TS 源的类型检查
-pnpm build                   # 编译插件与探针到 gitignored lib/
-pnpm check                   # typecheck + test + verify + gate-negative 的快速静态门禁
-pnpm check:full              # check + probe:dsh-contract/harness/page/page:states/v2/overlay/schedule/ledger-refresh + staged TGZ 的完整首跑门禁
-pnpm probe:harness           # 临时 DSH_HOME 的安装/启动/preset 挂载、实时 skill 发现与 preset + 真实 deals agent 工具可见性（需要已安装 DSH）
-pnpm probe:page              # 隔离 harness + 临时 Chrome profile 的页面渲染探针（需要 DSH 与 Chrome）
-pnpm probe:page --url '<URL>'  # 对已启动的实际 URL 做启动页验证（不另起 harness；需要 Chrome）
-pnpm probe:page:states       # 非 demo 页面状态门：missing-opportunities、empty-dir、missing-quotes、imperfect-reality
-pnpm probe:page:inspect --fixture missing-quotes   # 真实页面状态探索（fixture/自定义 data dir/离线刷新）
-pnpm bug:new ...             # 建缺陷卡（自动取号、写 source、更新索引；见 _backlog/bugs/README.md）
-pnpm bug:stats               # 按来源/级别/状态汇总活跃 bug
+1. **10 秒扫盘**：在「眼前生意盘」展开跨季回款时间线、切换清单/四列看板，点开 `OPP-1101` 抽屉查看简明账并点击「证据」回看沟通纪要原文。
+2. **试算报价底线**：在单子抽屉里打开正式报价沙盒，调整人天或质保期限，观察底线标尺与必须谈的条款如何即时变化。
+3. **会话追问与核查**：新建会话时 Workspace 选 `deals-workspace/`、preset 选「生意管家」，直接问：「跑本周三问」或「帮我核一下江北机场这笔报价能不能接」。
+
+---
+
+## 30 秒声明式定制与伴生扩展
+
+公司专属口径与审单流程按 **3 层优先级**解耦，无需改核心源码：
+
+1. **Layer 0（随包标准库）**：[`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) 内的 `archetypes/` 标准蓝图；
+2. **Layer 1（公司纯数据热覆盖）**：在 `<dataDir>/定制叠加/archetypes/<slug>/` 放纯 JSON 覆盖文件（例如调高 `01-fixed-delivery` 毛利底线），亦可直接在后台「资料与规程」可视化保存与回退：
+
+```json
+{
+  "schemaVersion": "1.0.0",
+  "archetypeId": "fixed-delivery",
+  "thresholds": {
+    "floorMarginBps": 1500,
+    "targetMarginBps": 2200
+  }
+}
 ```
 
-完整命令（test/verify/notes/backlog/gate:negative）见 [OPERATIONS.md](docs/operations/OPERATIONS.md#验证与开发)。`pnpm verify`、`pnpm check` 不能替代真安装与真页面观察；`pnpm check:full` 还会跑 `probe:dsh-contract`、`probe:harness`、`probe:page`、`probe:page:states`、`probe:v2`、`probe:overlay`、`probe:schedule`、`probe:ledger-refresh` 与 staged TGZ，CI 也跑这一条。`pnpm probe:page` 只能证明页面能打开并渲染，视觉/可用性仍需按 [首页浏览器检查单](docs/verification/VERIFICATION.md#首页浏览器检查单) 人工检查；没有人工视觉走查时标为未验证。
+3. **Layer 2（零依赖伴生 Bundle 扩展）**：通过仓库随附的 [`packages/dsh-deals-companion-template/`](packages/dsh-deals-companion-template/README.md) 接入 Host `ctx.dealsArchetypes` 注册企业专属流程或经守恒校验的自定义算子，**零修改 `preset-deals`**。
 
-`pnpm test` 与 `pnpm test:raw` 默认限制 `node:test` 并发并幂等降为 `nice 10`，给同机多仓、DSH 与浏览器让路；`DEALS_TEST_WORKERS` / `DEALS_TEST_NICE` 可覆盖，细节见 [tests/README.md](tests/README.md)。
+```sh
+pnpm wf:check                  # 校验全部 v2 多角色流水线（局部性 / invariant / policy 门禁）
+pnpm wf:explain <wf-id>        # 一屏打印可改文件、波次拓扑、工具范围与复跑命令
+pnpm wf:dry-run <wf-id>        # 零模型预演波次裁剪与入口 Gate
+```
 
-## 为什么是这个结构
+---
 
-四条产品原则对应四个工程约束：
+## 安全、隐私与已知边界
 
-| 原则 | 工程落点 |
-|---|---|
-| 零录入 | 只读现有文件；缺文件/缺列/原文找不到都报告出来，不用默认值填 |
-| 有账本 | 数字与判断进入同一套证据结构；只有原文校验通过的风险才能标为已发现 |
-| 懂分寸 | 预设不挂通用写文件工具（`deals_snapshot` 只写本地 `快照/`）；对外动作停在内部判断；只读边界见 [Agent Note](notes/implemented/architecture/2026-12-17-read-only-until-v1.md) |
-| 有节奏 | 节奏写在 skill 里；schedule 工具只在用户明确要求时使用 |
+- **只读红线与双层防火墙**：不写回 CRM/财务/邮箱、不外发、不挂载通用写文件/Shell 工具；通用 `read`/`glob`/`grep` 被限制在当前会话工作区内，未授权 MCP 工具与写动作由 `ctx.tools.restrict` + `ctx.tools.guard` 双层默认拒绝防线拦截；工作区 `AGENTS.md`/`CLAUDE.md` 仅作证据、绝不作角色指令。
+- **仅有的两处受控本地写**：AI/LLM 工具唯一写动作是 `deals_snapshot` → `<dataDir>/快照/YYYY-MM-DD.json`；另一处仅由老板在后台工作室显式点击触发 owner-only 同源防 CSRF POST 原子写 `<dataDir>/定制叠加/` 并保留历史可一键回退。
+- **隔离运行与数据主权**：`tools/harness/harness.ts` 默认使用仓库内 `runtime/harness-home/`，不碰全局 `~/.dsh`；卸载插件不删除你的本地业务文件夹。
+- **诚实已知边界**：
+  - `.xlsx` 为受限直读支持矩阵（只读缓存值、不支持合并单元格/隐藏行列/公式求值），详见 [DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md)；
+  - 原始资料 L1 目前仅支持 `原始资料/L1/` 本地 `.md`/`.txt` 导出；真实企业邮箱/飞书/OAuth 连接器试点（Phase B2）仍在 backlog 等待按户授权；
+  - 本交付不自动创建 `schedule` 定时任务，也不自动记录点击/采纳率；
+  - 英文模式下界面固定文案已双语化，后端引擎生成的部分结论理由仍为中文；
+  - 不承诺预测准确率；在线双厂商实时模型 `behavior-eval` 与真人最终视觉/可用性走查仍如实标注为未验证（详见 [VERIFICATION.md](docs/verification/VERIFICATION.md)）。
 
-详细分层、DSH 映射与已知不一致见 [ARCHITECTURE.md](docs/design/ARCHITECTURE.md)。
+---
 
-## 数据在哪里
+## 源码开发与文档地图
 
-演示数据在 `deals-workspace/生意管家/`。会话工具与首页面板的解析顺序见 [DATA-CONTRACT.md#目录与读取面](docs/design/DATA-CONTRACT.md#目录与读取面)；V0.1 用单一公司目录 + `DEALS_DATA_DIR` 作为统一设置（只设置 Host `dataDir` 时需镜像 preset 行，否则不保证两边一致）。字段、金额单位、规则文件、计算公式与快照格式见 [DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md)；证据与置信度见 [EVIDENCE.md](docs/design/EVIDENCE.md)；安装、每周节奏与排障见 [OPERATIONS.md](docs/operations/OPERATIONS.md)。
+<details>
+<summary><b>从源码开发、目录结构与门禁命令（维护者 / 贡献者展开）</b></summary>
 
-## 目录结构
+手写源码/测试/工具/探针只收 TypeScript（`.ts`/`.d.ts`）；DSH 加载的 `lib/` 为构建产物（gitignored）。
+
+```sh
+pnpm typecheck               # 全部 TS 源的类型检查
+pnpm build                   # 编译主插件、伴生模板与探针到 lib/
+pnpm test                    # build + 运行全部引擎/工具/Host/客户端/门禁测试
+pnpm verify                  # 布局、bundle/preset、skills、链接、Notes、backlog、代码不变量门禁
+pnpm check                   # typecheck + test + verify + gate-negative
+pnpm check:full              # check + 8 项运行态探针 + probe:dist（CI 同口径）
+pnpm probe:page              # 隔离 harness + headless Chrome 页面渲染与交互探针
+pnpm probe:page --url '<URL>' # 对已启动的实际 URL 验证首屏（日志脱敏）
+pnpm probe:harness           # 临时 DSH_HOME 安装/挂载/preset/skill 发现探针
+pnpm probe:dist              # 打包 TGZ 并在干净临时 profile 中验证
+pnpm bug:new ...             # 新建缺陷卡（自动取号、更新索引）
+```
 
 | 路径 | 作用 |
 |---|---|
-| [`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) | 唯一主插件包；下面再分 host/client/tools/engine/presets/archetypes |
-| `packages/dsh-deals-companion-template/` | Layer 2 伴生 bundle 零依赖模板（接入 `ctx.dealsArchetypes`，不覆盖 `preset-deals`） |
-| `deals-workspace/` | 开发与演示工作区（会话 cwd）；含 `生意管家/` L0 数据 |
-| `docs/` | 现行产品、设计/合同、运营与验证记录；按 `product/`、`design/`、`operations/`、`verification/` 分层，子目录 README 是入口 |
-| `notes/` | DSH 原生 Agent Notes：`proposed/implemented/rejected` × 六类的持久决定、被否决的方案与代价 |
-| `_backlog/` | 推敲、问题、缺陷、研究与触发条件 |
-| `checks/` | 质量门禁：根入口 `verify.ts`/`gate-negative.ts`，下分 `lib/` 与 `rules/`（详见 [`checks/README.md`](checks/README.md)） |
-| `tests/` | keyless 回归：引擎/工具/Host/client/checks |
-| `probes/` | 运行态探针：按 `dsh/`、`browser/`、`e2e/`、`behavior-eval/`、`bundles/`、`shared/` 分层（详见 [`probes/README.md`](probes/README.md)） |
-| `tools/` | 开发与运行工具：按 `harness/`、`build/`、`test/`、`deals/`、`governance/` 分层（详见 [`tools/README.md`](tools/README.md)） |
-| `runtime/` | 运行残留（harness `DSH_HOME`、日志），gitignored |
-| `.agents/skills/` | 开发侧技能（`deals-bug-fix`、`deals-bug-hunt`、`deals-gates`、`deals-issue-landing`、`deals-run`、`deals-tdd-bdd`），和业务 preset 技能隔离 |
+| `assets/` | 对外品牌横幅（明暗双态 SVG）与合成演示实拍图（`< 1 MiB`） |
+| [`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) | 主插件包（Host / Client / 8 工具 / 确定性引擎 / 6+1 原型蓝图 / skills） |
+| [`packages/dsh-deals-companion-template/`](packages/dsh-deals-companion-template/README.md) | Layer 2 零依赖伴生 Bundle 模板 |
+| `deals-workspace/` | 100% 合成演示工作区（含 `生意管家/`） |
+| `docs/` | 产品、设计/合同、运营与验证文档 |
+| `notes/` | DSH 原生 Agent Notes（持久决定与被否决方案） |
+| `_backlog/` | 推敲、问题、缺陷、研究题与触发条件 |
+| `checks/` · `tests/` · `probes/` · `tools/` | 门禁检查 / 回归测试 / 运行态探针 / harness 与构建工具 |
+| `runtime/` | 本地隔离运行残留（gitignored，仅保留 `README.md`） |
 
-插件包内的职责见 [packages/dsh-deals-butler/README.md](packages/dsh-deals-butler/README.md)。
+</details>
 
-## 研发流程
+- 维护者常驻指令与授权矩阵：[AGENTS.md](AGENTS.md) · 开发宪章：[CHARTER.md](CHARTER.md) · 术语表：[GLOSSARY.md](docs/GLOSSARY.md)
+- 产品与架构：[docs/README.md](docs/README.md) · [PRODUCT.md](docs/product/PRODUCT.md) · [ROADMAP.md](docs/product/ROADMAP.md) · [ARCHITECTURE.md](docs/design/ARCHITECTURE.md)
+- 合同与证据：[DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md) · [EVIDENCE.md](docs/design/EVIDENCE.md) · [OPERATIONS.md](docs/operations/OPERATIONS.md) · [VERIFICATION.md](docs/verification/VERIFICATION.md)
+- 长期决定与负知识：[notes/README.md](notes/README.md)
+- 随包文档与伴生模板：[packages/dsh-deals-butler/README.md](packages/dsh-deals-butler/README.md) · [packages/dsh-deals-companion-template/README.md](packages/dsh-deals-companion-template/README.md)
 
-仓库常驻指令见 [AGENTS.md](AGENTS.md)；开发宪章（先红后绿、agent 行为 BDD）见 [CHARTER.md](CHARTER.md)；backlog 流程见 [_backlog/README.md](_backlog/README.md) 与 [_backlog/AGENTS.md](_backlog/AGENTS.md)；持久决定见 [notes/](notes/README.md)，术语见 [GLOSSARY.md](docs/GLOSSARY.md)。当前交付验证见 [VERIFICATION.md](docs/verification/VERIFICATION.md)；操作授权见 [AGENTS.md 的操作权限矩阵](AGENTS.md#操作权限矩阵)。
+---
 
-## 边界
+## 致谢与许可证
 
-- 只读、只判断：不写回 CRM/财务/邮箱；AI/LLM 工具的本地写入只有周快照，另有老板在后台工作室显式点击触发的 owner-only Host POST 保存 `定制叠加/`（AI 工具不可调用）；Host 定时提醒只在用户明确要求时创建。
-- 通用 `read`/`glob`/`grep` 由会话语义 guard 限制在当前工作区内；写工具被拒绝，`deals_*` 的 `dataDir` 另有工作区校验。见 [ARCHITECTURE.md](docs/design/ARCHITECTURE.md)。
-- 数字必须由代码算，模型不得心算，见 [Agent Note](notes/implemented/architecture/2026-12-17-numbers-run-in-code.md)。
-- 对外动作只停在内部判断与谈判要点；发邮件、发报价、提交标书必须由人操作。
-- 不做 CRM、不做全自动投标、不管 HR/财务记账；V1 前不做多租户。
-- 不承诺预测准确率；卖点是每条结论能查到出处。
+基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 构建。本项目按 [MIT License](LICENSE) 开源（严禁向仓库提交任何真实经营数据、凭据或个人隐私）。
