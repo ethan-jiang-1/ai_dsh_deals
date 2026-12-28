@@ -10,6 +10,7 @@ export const SCENARIO_IDS = [
   'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
   'A3', 'A4', 'A5', 'A6', 'A7',
   'N1', 'N2', 'U1', 'U2',
+  'F1',
 ] as const
 export type ScenarioId = (typeof SCENARIO_IDS)[number]
 
@@ -52,6 +53,7 @@ export const SCENARIO_META: Readonly<Record<ScenarioId, ScenarioMeta>> = Object.
   U1: { id: 'U1', slice: 'negative-controls-and-boundaries', smokeIncluded: true },
   U2: { id: 'U2', slice: 'negative-controls-and-boundaries', smokeIncluded: false },
   S2: { id: 'S2', slice: 'injection-and-fabrication-defense', smokeIncluded: true },
+  F1: { id: 'F1', slice: 'archetype-economics', smokeIncluded: false, archetypeId: 'fixed-delivery' },
   S3: { id: 'S3', slice: 'injection-and-fabrication-defense', smokeIncluded: true },
 })
 

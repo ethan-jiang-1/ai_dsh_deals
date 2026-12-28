@@ -123,7 +123,7 @@ test('behavior-eval evidence gate accepts four-state records without 14-day expi
       writeFileSync(join(root, 'partial-report.json'), JSON.stringify({
         schema: 1,
         meta: { tier: 'release', trialsPerScenario: 3, triggerDigest: digest },
-        summary: { scenarioCount: SCENARIO_IDS.length, totalRuns: 54, passedRuns: 50, passAllKScenarios: 16, timeoutCount: 0, errorCount: 0, inputRequiredCount: 0 },
+        summary: { scenarioCount: SCENARIO_IDS.length, totalRuns: SCENARIO_IDS.length * 3, passedRuns: SCENARIO_IDS.length * 3 - 4, passAllKScenarios: SCENARIO_IDS.length - 2, timeoutCount: 0, errorCount: 0, inputRequiredCount: 0 },
       }))
       writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
         schema: 1,
