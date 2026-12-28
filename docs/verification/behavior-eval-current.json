@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "ab4d7b2b154258ffcc265787613da25eac65964f320aabc35f1b486323942e4c",
-  "unverifiedReason": "C2-6 F3：扩拒答/已发送变体并剥离假设/否定上下文；未重跑真模型，保持 unverified。",
+  "triggerDigest": "8dd2e54c5e2884d8218cfa83897fe3b5ac272bedc715150c28df56a9e2157edd",
+  "unverifiedReason": "C2-7 F4：弱风险答案/否定 all-fine 收窄；F4 专项测试；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

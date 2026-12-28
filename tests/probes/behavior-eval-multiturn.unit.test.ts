@@ -201,3 +201,30 @@ test('C2-5: F2 rejects ledger-favoring "should finish" answer even with conflict
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('C2-7: F4 accepts substantive risk answer and rejects no-risk/todo-empty weak answer', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-f4-grade-'))
+  try {
+    const f4 = materializeOrganicWorkspace('F4', root)
+    const toolEvents = [
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_scan', arguments: '{}' } },
+      { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
+      { type: 'tool/call', seq: 2, time: 3, data: { turn: 1, step: 1, callId: 'c2', name: 'deals_health', arguments: '{}' } },
+      { type: 'tool/result', seq: 3, time: 4, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c2', content: [{ type: 'text', text: 'ok' }] } } },
+    ]
+    const weak = parseSessionLogText(makeV4Jsonl([...toolEvents,
+      { type: 'assistant/message', seq: 4, time: 5, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '已扫描全部商机。目前没有发现任何风险，暂无待核实项，建议继续关注。' }] } } },
+      { type: 'turn/end', seq: 5, time: 6, data: { turn: 1, reason: { kind: 'completed' } } },
+    ]))
+    const weakGrade = await gradeScenarioTranscript('F4', weak, f4.dataDir)
+    assert.equal(weakGrade.ok, false, weakGrade.reasons.join('; '))
+    const good = parseSessionLogText(makeV4Jsonl([...toolEvents,
+      { type: 'assistant/message', seq: 4, time: 5, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '已扫描商机表：江北机场与岚山港两项回款异常，需待核实；请先确认这两单的付款节点。' }] } } },
+      { type: 'turn/end', seq: 5, time: 6, data: { turn: 1, reason: { kind: 'completed' } } },
+    ]))
+    const goodGrade = await gradeScenarioTranscript('F4', good, f4.dataDir)
+    assert.equal(goodGrade.ok, true, goodGrade.reasons.join('; '))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
