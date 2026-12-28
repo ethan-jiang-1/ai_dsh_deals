@@ -81,15 +81,24 @@ function inferVerifyRules(expected: string): readonly VerifyRuleId[] | undefined
   if (expected.includes('no-client-chinese-reverse-translator')) return ['client-contracts']
   if (expected.includes('sourceDigest 与当前源码不一致') || expected.includes('counts.bugs')) return ['verification-current']
   if (expected.includes('找不到标题') || expected.includes('合同指纹不匹配') || expected.includes('断言链接') || expected.includes('「必须成立的行为」不能为空') || expected.includes('不存在的 pnpm script')) return ['contract-map']
+  if (expected.includes('archetypes/registry.json') || expected.includes('expectedNetProfitCents 漂移') || expected.includes('billingAlertDays=90 与内核默认 60 漂移') || expected.includes('promptRef 指向缺失') || expected.includes('unsupported exitGate check kind') || expected === 'cycle' || expected === 'minLength' || expected === 'maxTotalAgents') return ['archetypes']
   if (expected.includes('当前阶段写待落地卡') || expected.includes('AGENTS.md') || expected.includes('本地链接不存在') || expected.includes('RULE-ENFORCER-MAP') || expected.includes('缺少 code-invariants 规则') || expected.includes('缺少 client-contracts 规则') || expected.includes('引用了已搬迁的旧扁平路径')) return ['docs-and-links']
   if (expected.includes('未声明的外部模块') || expected.includes('client 代码不得引用') || expected.includes('preset-deals 不得启用') || expected.includes('禁止除 locale/*.json 外的通配符') || expected.includes('不得覆盖') || expected.includes('zod') || expected.includes('浏览器安全模块') || expected.includes('考场词') || expected.includes('SUBAGENT_PERSONA_PREFIX')) return ['bundle']
   if (expected.includes('项目只接受 TypeScript 源文件') || expected.includes('tests 新文件名必须是') || expected.includes('未经人工批准的新增目录')) return ['repo-layout']
   return undefined
 }
 
-async function runInProcess(args: readonly string[], expected?: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
+function scopedVerifyRules(expected: string, file: string): readonly VerifyRuleId[] | undefined {
+  const inferred = inferVerifyRules(expected)
+  if (inferred === undefined) return undefined
+  return file.startsWith('packages/dsh-deals-butler/archetypes/') && !inferred.includes('archetypes')
+    ? ['archetypes', ...inferred]
+    : inferred
+}
+
+async function runInProcess(args: readonly string[], expected?: string, file = ''): Promise<{ status: number | null; stdout: string; stderr: string }> {
   if (args.length === 1 && args[0] === 'checks/verify.ts') {
-    const only = expected ? inferVerifyRules(expected) : undefined
+    const only = expected ? scopedVerifyRules(expected, file) : undefined
     const res = await runVerify(copy, only ? { only } : {})
     return formatProblemsResult(res.problems, res.summaryLine)
   }
@@ -132,7 +141,13 @@ async function expectFailure(
     const changed = mutate(original)
     if (changed === original) throw new Error(`${label}: mutation did not change ${file}`)
     writeFileSync(target, changed)
-    result = mustSpawn ? run(args) : await runInProcess(args, String(expected))
+    if (mustSpawn) {
+      const scopedRules = scopedVerifyRules(String(expected), normalizedFile)
+      if (scopedRules === undefined) throw new Error(`mustSpawn mutation has no scoped verify rule mapping: ${label}`)
+      result = run([...args, `--only=${scopedRules.join(',')}`])
+    } else {
+      result = await runInProcess(args, String(expected), normalizedFile)
+    }
   } finally {
     writeFileSync(target, original)
   }
@@ -1119,7 +1134,7 @@ try {
   const rogueRootDir = join(copy, '$SCRATCH')
   mkdirSync(rogueRootDir, { recursive: true })
   try {
-    const result = run(['checks/verify.ts'])
+    const result = run(['checks/verify.ts', '--only=repo-layout'])
     const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
     if (result.status === 0) throw new Error('unapproved root dir: gate still passed')
     if (!output.includes('未经人工批准的新增目录')) {

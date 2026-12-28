@@ -27,6 +27,8 @@
 
 入口来自根 `package.json`：`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`；日常完整本地门禁用 `pnpm check`（typecheck + test + verify + gate-negative）。本目录只做静态/源目录检查，真实安装/页面由 [`probes/`](../probes/README.md) 负责。
 
+`checks/verify.ts` 支持 `--only=<VerifyRuleId,...>` 做子集审计（`gate-negative` 的 mustSpawn 子进程只传该变异需要的规则）：未知或空规则名必须退出非 0（fail-closed），无参数时仍是全量 `pnpm verify`。实测数字与证据见 [issue](../_backlog/_archived/settled_issues/2026-12-28-what-and-eval-round-2-e1-gate-negative-speed.md) 与 [VERIFICATION.md](../docs/verification/VERIFICATION.md)。
+
 门禁/验收合同变更（`REQUIRED_*`、状态闭集、`required` 列表、`pnpm check` 组成）需要用户明确授权；改门禁先补正反例。本目录的接口变更要同步根 [AGENTS.md](../AGENTS.md) 与 [docs/verification/VERIFICATION.md](../docs/verification/VERIFICATION.md)。
 
 ## 判据形状（摘要）

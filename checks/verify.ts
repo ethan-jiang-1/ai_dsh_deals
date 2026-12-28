@@ -24,22 +24,50 @@ import { verifyCurrentVerification } from './rules/verification-current.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-export type VerifyRuleId =
-  | 'bundle'
-  | 'repo-layout'
-  | 'docs-and-links'
-  | 'archetypes'
-  | 'backlog'
-  | 'agent-notes'
-  | 'hygiene'
-  | 'private-paths'
-  | 'behavior-eval-evidence'
-  | 'contract-map'
-  | 'test-architecture'
-  | 'code-invariants'
-  | 'client-contracts'
-  | 'module-boundaries'
-  | 'verification-current'
+export const VERIFY_RULE_IDS = [
+  'bundle',
+  'repo-layout',
+  'docs-and-links',
+  'archetypes',
+  'backlog',
+  'agent-notes',
+  'hygiene',
+  'private-paths',
+  'behavior-eval-evidence',
+  'contract-map',
+  'test-architecture',
+  'code-invariants',
+  'client-contracts',
+  'module-boundaries',
+  'verification-current',
+] as const
+
+export type VerifyRuleId = (typeof VERIFY_RULE_IDS)[number]
+
+const VERIFY_RULE_ID_SET: ReadonlySet<string> = new Set(VERIFY_RULE_IDS)
+
+/** Parse `--only=a,b` for scripted subset runs; unknown or empty input fails closed. */
+export function parseVerifyOnlyArgument(argv: readonly string[]): readonly VerifyRuleId[] | undefined {
+  const onlyArgs = argv.filter((arg) => arg === '--only' || arg.startsWith('--only='))
+  if (onlyArgs.length === 0) return undefined
+  if (onlyArgs.length > 1) throw new Error('verify: --only 只能出现一次')
+  const onlyArg = onlyArgs[0]
+  if (!onlyArg.startsWith('--only=')) {
+    throw new Error(`verify: --only 必须写成 --only=<规则名>（可用：${VERIFY_RULE_IDS.join(', ')}）`)
+  }
+  const names = onlyArg.slice('--only='.length).split(',').map((name) => name.trim())
+  if (names.some((name) => name === '')) {
+    throw new Error(`verify: --only 需要逗号分隔的非空规则名（可用：${VERIFY_RULE_IDS.join(', ')}）`)
+  }
+  const unknown = names.filter((name) => !VERIFY_RULE_ID_SET.has(name))
+  if (unknown.length > 0) {
+    throw new Error(`verify: 未知的 --only 规则名：${unknown.join(', ')}（可用：${VERIFY_RULE_IDS.join(', ')}）`)
+  }
+  if (new Set(names).size !== names.length) {
+    throw new Error(`verify: --only 规则名不能重复：${names.join(', ')}`)
+  }
+  return names as VerifyRuleId[]
+}
 
 export interface VerifyRunResult {
   readonly problems: string[]
@@ -52,6 +80,11 @@ export interface VerifyRunOptions {
 }
 
 export async function runVerify(root: string = ROOT, options: VerifyRunOptions = {}): Promise<VerifyRunResult> {
+  if (options.only !== undefined) {
+    if (options.only.length === 0) throw new Error('runVerify: only 不能为空数组')
+    const unknown = options.only.filter((id) => !VERIFY_RULE_ID_SET.has(id))
+    if (unknown.length > 0) throw new Error(`runVerify: 未知的 only 规则名：${unknown.join(', ')}`)
+  }
   const onlySet = options.only ? new Set<VerifyRuleId>(options.only) : null
   const wants = (id: VerifyRuleId): boolean => onlySet === null || onlySet.has(id)
   const problems: string[] = []
@@ -98,18 +131,26 @@ export async function runVerify(root: string = ROOT, options: VerifyRunOptions =
     problems.push(...verifyCurrentVerification(root, counts).problems)
   }
 
-  const summaryLine = `verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch, code-invariants, client-contracts, module-boundaries (${notes?.notes.length ?? '-'} notes, ${backlog?.summary.issues ?? '-'} issues, ${backlog?.summary.bugs ?? '-'} bugs, ${backlog?.summary.methods ?? '-'} methods, ${trace?.rows ?? '-'} contract rows, xfail ${testArch?.xfailCount ?? '-'}, repro-dirs ${testArch?.forbiddenReproDirs.length ?? '-'}, any ${codeInvariants?.counts['no-new-explicit-any'] ?? '-'}, cycles ${moduleBoundaries?.cycleCount ?? '-'}, client-mods ${moduleBoundaries?.clientRuntimeModules ?? '-'}, client-scanned ${clientContracts?.scanned ?? '-'})`
+  const summaryLine = options.only
+    ? `verify: ok — only: ${options.only.join(', ')}`
+    : `verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch, code-invariants, client-contracts, module-boundaries (${notes?.notes.length ?? '-'} notes, ${backlog?.summary.issues ?? '-'} issues, ${backlog?.summary.bugs ?? '-'} bugs, ${backlog?.summary.methods ?? '-'} methods, ${trace?.rows ?? '-'} contract rows, xfail ${testArch?.xfailCount ?? '-'}, repro-dirs ${testArch?.forbiddenReproDirs.length ?? '-'}, any ${codeInvariants?.counts['no-new-explicit-any'] ?? '-'}, cycles ${moduleBoundaries?.cycleCount ?? '-'}, client-mods ${moduleBoundaries?.clientRuntimeModules ?? '-'}, client-scanned ${clientContracts?.scanned ?? '-'})`
   return { problems, summaryLine }
 }
 
 const invokedAsScript = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (invokedAsScript) {
-  const result = await runVerify(ROOT)
-  if (result.problems.length > 0) {
-    for (const message of result.problems) console.error(`✗ ${message}`)
-    console.error(`verify: ${result.problems.length} problem(s)`)
+  try {
+    const only = parseVerifyOnlyArgument(process.argv.slice(2))
+    const result = await runVerify(ROOT, only === undefined ? {} : { only })
+    if (result.problems.length > 0) {
+      for (const message of result.problems) console.error(`✗ ${message}`)
+      console.error(`verify: ${result.problems.length} problem(s)`)
+      process.exitCode = 1
+    } else {
+      console.log(result.summaryLine)
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1
-  } else {
-    console.log(result.summaryLine)
   }
 }
