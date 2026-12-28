@@ -82,7 +82,7 @@ Only when every criterion is `pass` (or a human has explicitly accepted a `human
 1. set `可关闭：是` and `status: 已结` in the card;
 2. `git mv` the card to `_backlog/_archived/settled_issues/`;
 3. update the active issue index and the archive index;
-4. if the `待落地` count changed, update the current phase in [docs/product/ROADMAP.md](../../docs/product/ROADMAP.md#当前阶段);
+4. (optional) the ROADMAP pending-count sentence is no longer gate-checked; update it only if useful;
 5. if the UI changed, append the implementation record to the [UI/UX design ledger](../_archived/research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md);
 6. if the change produced a durable decision, write/update the Agent Note (see [issue-to-note](issue-to-note.md)); if it produced delivery evidence, update [docs/verification/VERIFICATION.md](../../docs/verification/VERIFICATION.md) honestly;
 7. close the carrier in the same change when the `去向` is `implemented`;

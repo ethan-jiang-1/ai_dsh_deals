@@ -13,7 +13,7 @@
 | [rules/bundle.ts](rules/bundle.ts) | bundle manifest、Cordis YAML patch、preset 只读隔离、locale、随包 skills、模块边界与伴生模板检查 |
 | [rules/archetypes.ts](rules/archetypes.ts) | 随包 `archetypes/` 声明、v2 多角色工作流、阈值与内核默认一致及示例单回归 |
 | [rules/repo-layout.ts](rules/repo-layout.ts) | 仓目录布局、纯 TypeScript 源文件、新测试命名 `<subject>.<type>.test.ts` 与必需文档/演示数据存在性 |
-| [rules/docs-and-links.ts](rules/docs-and-links.ts) | 开发侧 `.agents/skills/`、根与目录级 `AGENTS.md` 行数/字节/路由、ROADMAP `待落地` 计数及全仓 Markdown 行内/引用式链接 |
+| [rules/docs-and-links.ts](rules/docs-and-links.ts) | 开发侧 `.agents/skills/`、`REQUIRED_AGENTS` 存在、根 `AGENTS.md` 的必填路由（不再有行数/字节上限）及全仓 Markdown 行内/引用式链接（不再解析 ROADMAP 待落地句式） |
 | [rules/contract-map.ts](rules/contract-map.ts) | [合同—测试追踪账](../docs/verification/CONTRACT-TEST-MAP.md) 的条款级 anchor、断言/命令/未覆盖原因与边界台账（无合同 SHA 指纹锁） |
 | [rules/hygiene.ts](rules/hygiene.ts) | `git ls-files` 卫生检查（拒收 `node_modules`/`.pnpm-store`/非 README `runtime/`/凭据/生成物/非夹具 CSV/XLSX） |
 | [rules/private-paths.ts](rules/private-paths.ts) | 拦截开发者 home 绝对路径；报错点名 `resolveInstalledDshPackageDir()`（`tools/harness/dsh-install.ts`） |

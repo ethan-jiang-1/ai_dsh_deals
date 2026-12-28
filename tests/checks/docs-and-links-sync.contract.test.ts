@@ -75,3 +75,39 @@ test('active moved-path check blocks closed-set pre-reorg flat paths in notes/im
     },
   )
 })
+
+test('oversized AGENTS.md files and a ROADMAP without a pending-count sentence are no longer rejected', () => {
+  const longLine = 'x'.repeat(200)
+  withTempRoot(
+    {
+      'AGENTS.md': ['# agents', ...Array.from({ length: 90 }, (_, index) => `- ${longLine} ${index}`)].join('\n'),
+      'checks/AGENTS.md': ['# checks', ...Array.from({ length: 90 }, (_, index) => `- ${longLine} ${index}`)].join('\n'),
+      'docs/product/ROADMAP.md': '# Roadmap\n\n## 当前阶段\n\nCurrent phase prose without a count marker.\n',
+    },
+    (root) => {
+      const problems = verifyDocsAndLinks(root)
+      assert.equal(
+        problems.some((p) => p.includes('超过上限') || p.includes('超过目录级 AGENTS 上限')),
+        false,
+        `AGENTS size caps must be gone: ${JSON.stringify(problems)}`,
+      )
+      assert.equal(
+        problems.some((p) => p.includes('ROADMAP')),
+        false,
+        `ROADMAP sentence regex must be gone: ${JSON.stringify(problems)}`,
+      )
+
+      writeFileSync(join(root, 'AGENTS.md'), '# no routes\n')
+      const brokenRoutes = verifyDocsAndLinks(root)
+      assert.ok(brokenRoutes.some((p) => p.includes('AGENTS.md 没有路由到')), 'root route check must remain')
+
+      rmSync(join(root, 'checks/AGENTS.md'))
+      const missingRequired = verifyDocsAndLinks(root)
+      assert.ok(missingRequired.some((p) => p.includes('缺少目录级 AGENTS：checks/AGENTS.md')), 'required AGENTS check must remain')
+
+      rmSync(join(root, 'AGENTS.md'))
+      const missingRoot = verifyDocsAndLinks(root)
+      assert.ok(missingRoot.some((p) => p.includes('缺少根 AGENTS.md')), 'missing root AGENTS must fail closed')
+    },
+  )
+})

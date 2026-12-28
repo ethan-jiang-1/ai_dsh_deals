@@ -1,6 +1,7 @@
 /**
- * Dev skills, AGENTS.md routing/size budgets, ROADMAP phase sync, and
- * repository-wide Markdown inline/reference-style link integrity.
+ * Dev skills, AGENTS.md required routing, and repository-wide Markdown
+ * inline/reference-style link integrity. AGENTS size is not capped and ROADMAP
+ * prose is not parsed; those were removed as bureaucratic locks (A2-3).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -10,10 +11,6 @@ import { ARCHIVED_MOVED_PATHS, isAllowedArchivedLegacyPath, stripFencedCode } fr
 import { CLIENT_CONTRACT_RULE_IDS } from './client-contracts.ts'
 import { INVARIANT_RULE_IDS } from './code-invariants.ts'
 
-const AGENTS_MAX_LINES = 70
-const AGENTS_MAX_BYTES = 8 * 1024
-const AGENTS_SUBDIR_MAX_LINES = 80
-const AGENTS_SUBDIR_MAX_BYTES = 8 * 1024
 const REQUIRED_AGENTS = [
   'docs/AGENTS.md',
   'docs/design/AGENTS.md',
@@ -68,11 +65,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function lineCount(text: string): number {
-  const normalized = text.replace(/\r\n?/g, '\n')
-  return normalized.endsWith('\n') ? normalized.split('\n').length - 1 : normalized.split('\n').length
-}
-
 function checkDevSkills(root: string, fail: (msg: string) => void): void {
   const skillsDir = join(root, '.agents', 'skills')
   if (!isDir(skillsDir)) return
@@ -116,66 +108,12 @@ function checkAgents(root: string, fail: (msg: string) => void): void {
     if (!existsSync(join(root, file))) fail(`缺少目录级 AGENTS：${file}`)
   }
   const text = readText(join(root, 'AGENTS.md'))
-  if (text === null) return
-  const lines = lineCount(text)
-  const bytes = Buffer.byteLength(text, 'utf8')
-  if (lines > AGENTS_MAX_LINES) fail(`AGENTS.md 有 ${lines} 行，超过上限 ${AGENTS_MAX_LINES}；把细节分流到目录级 AGENTS.md/README`)
-  if (bytes > AGENTS_MAX_BYTES) fail(`AGENTS.md 有 ${bytes} 字节，超过上限 ${AGENTS_MAX_BYTES}；把细节分流到目录级 AGENTS.md/README`)
+  if (text === null) {
+    fail('缺少根 AGENTS.md')
+    return
+  }
   for (const link of ROOT_AGENTS_LINKS) {
     if (!text.includes(link)) fail(`AGENTS.md 没有路由到 ${link}`)
-  }
-  const agentFiles = walkRepoFiles(root, root, {
-    skippedDirs: DEFAULT_SKIPPED_DIRS,
-    predicate: (candidate) => candidate.endsWith('AGENTS.md'),
-  })
-  for (const file of agentFiles) {
-    const rel = relative(root, file)
-    if (rel === 'AGENTS.md') continue
-    const content = readText(file) ?? ''
-    const fileLines = lineCount(content)
-    const fileBytes = Buffer.byteLength(content, 'utf8')
-    if (fileLines > AGENTS_SUBDIR_MAX_LINES) fail(`${rel} 有 ${fileLines} 行，超过目录级 AGENTS 上限 ${AGENTS_SUBDIR_MAX_LINES}`)
-    if (fileBytes > AGENTS_SUBDIR_MAX_BYTES) fail(`${rel} 有 ${fileBytes} 字节，超过目录级 AGENTS 上限 ${AGENTS_SUBDIR_MAX_BYTES}`)
-  }
-}
-
-function activeWaitingIssueCount(root: string): number | null {
-  const issuesDir = join(root, '_backlog', 'issues')
-  if (!isDir(issuesDir)) return null
-  let count = 0
-  for (const entry of readdirSync(issuesDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.md') || entry.name === 'README.md') continue
-    const text = readText(join(issuesDir, entry.name)) ?? ''
-    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1]
-    if (frontmatter !== undefined && /^status:\s*"?待落地"?\s*$/m.test(frontmatter)) count += 1
-  }
-  return count
-}
-
-function checkRoadmapPhase(root: string, fail: (msg: string) => void): void {
-  const roadmap = readText(join(root, 'docs', 'product', 'ROADMAP.md'))
-  if (roadmap === null) return
-  const lines = roadmap.split(/\r?\n/)
-  const start = lines.findIndex((line) => /^## 当前阶段\s*$/.test(line))
-  if (start === -1) {
-    fail('docs/product/ROADMAP.md 缺少 ## 当前阶段')
-    return
-  }
-  let end = lines.findIndex((line, index) => index > start && /^## /.test(line))
-  if (end === -1) end = lines.length
-  const section = lines.slice(start + 1, end).join('\n')
-  const match = /活跃 backlog 中 `待落地` 卡为 (\d+) 张/.exec(section)
-  const actual = activeWaitingIssueCount(root)
-  if (match === null) {
-    fail('docs/product/ROADMAP.md 的当前阶段缺少“活跃 backlog 中 `待落地` 卡为 N 张”标记')
-    return
-  }
-  if (actual === null) {
-    fail('无法读取 _backlog/issues/ 来核对 ROADMAP 当前阶段')
-    return
-  }
-  if (Number(match[1]) !== actual) {
-    fail(`docs/product/ROADMAP.md 当前阶段写待落地卡 ${match[1]} 张，但 active issue 中有 ${actual} 张`)
   }
 }
 
@@ -295,7 +233,6 @@ export function verifyDocsAndLinks(root: string): string[] {
   const fail = (msg: string): void => { problems.push(msg) }
   checkDevSkills(root, fail)
   checkAgents(root, fail)
-  checkRoadmapPhase(root, fail)
   checkPackagesReadmeParity(root, fail)
   checkRuleEnforcerMapSync(root, fail)
   checkActiveMovedPaths(root, fail)

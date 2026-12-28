@@ -82,7 +82,7 @@ function inferVerifyRules(expected: string): readonly VerifyRuleId[] | undefined
   if (expected.includes('sourceDigest 与当前源码不一致') || expected.includes('counts.bugs')) return ['verification-current']
   if (expected.includes('找不到标题') || expected.includes('断言链接') || expected.includes('「必须成立的行为」不能为空') || expected.includes('不存在的 pnpm script')) return ['contract-map']
   if (expected.includes('archetypes/registry.json') || expected.includes('expectedNetProfitCents 漂移') || expected.includes('billingAlertDays=90 与内核默认 60 漂移') || expected.includes('promptRef 指向缺失') || expected.includes('unsupported exitGate check kind') || expected === 'cycle' || expected === 'minLength' || expected === 'maxTotalAgents') return ['archetypes']
-  if (expected.includes('当前阶段写待落地卡') || expected.includes('AGENTS.md') || expected.includes('本地链接不存在') || expected.includes('RULE-ENFORCER-MAP') || expected.includes('缺少 code-invariants 规则') || expected.includes('缺少 client-contracts 规则') || expected.includes('引用了已搬迁的旧扁平路径')) return ['docs-and-links']
+  if (expected.includes('AGENTS.md') || expected.includes('本地链接不存在') || expected.includes('RULE-ENFORCER-MAP') || expected.includes('缺少 code-invariants 规则') || expected.includes('缺少 client-contracts 规则') || expected.includes('引用了已搬迁的旧扁平路径')) return ['docs-and-links']
   if (expected.includes('未声明的外部模块') || expected.includes('client 代码不得引用') || expected.includes('preset-deals 不得启用') || expected.includes('禁止除 locale/*.json 外的通配符') || expected.includes('不得覆盖') || expected.includes('zod') || expected.includes('浏览器安全模块') || expected.includes('考场词') || expected.includes('SUBAGENT_PERSONA_PREFIX')) return ['bundle']
   if (expected.includes('项目只接受 TypeScript 源文件') || expected.includes('tests 新文件名必须是') || expected.includes('未经人工批准的新增目录')) return ['repo-layout']
   return undefined
@@ -169,20 +169,6 @@ try {
   runGate(['checks/verify.ts'])
   runGate(['checks/rules/backlog.ts', 'verify'])
 
-  await expectFailure(
-    'ROADMAP 待落地计数与活跃卡不一致',
-    'docs/product/ROADMAP.md',
-    (text: string) => text.replace(/卡为 (\d+) 张/, (_: string, count: string) => `卡为 ${Number(count) + 1} 张`),
-    ['checks/verify.ts'],
-    '当前阶段写待落地卡',
-  )
-  await expectFailure(
-    '根 AGENTS.md 超过行数上限',
-    'AGENTS.md',
-    (text: string) => `${text}${'补充行\n'.repeat(40)}`,
-    ['checks/verify.ts'],
-    'AGENTS.md 有',
-  )
   await expectFailure(
     '根 AGENTS.md 没有路由到开发宪章',
     'AGENTS.md',

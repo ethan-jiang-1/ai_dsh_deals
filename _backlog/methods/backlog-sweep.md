@@ -21,7 +21,7 @@ whenToUse: 用户说「收口」「告一段落」「把 backlog 打扫干净」
 
 ## 2. 归档已落地的 issue
 
-逐张核对活跃 issue：`status` 仍在 `待落地` 但 `## 落地记录` 已满足关闭条件的，按 [issue-to-landing](issue-to-landing.md) 第 5 节完成 `可关闭：是`、`status: 已结`，`git mv` 到 `_backlog/_archived/settled_issues/`，更新活跃与归档 issue 索引；若活跃 `待落地` 计数改变，同步 `docs/product/ROADMAP.md#当前阶段`。验收未全 pass、审查或证据未记的留在活跃区，不能因为「收口」洗白。
+逐张核对活跃 issue：`status` 仍在 `待落地` 但 `## 落地记录` 已满足关闭条件的，按 [issue-to-landing](issue-to-landing.md) 第 5 节完成 `可关闭：是`、`status: 已结`，`git mv` 到 `_backlog/_archived/settled_issues/`，更新活跃与归档 issue 索引（ROADMAP 的计数句不再由门禁强制，可顺带更新）。验收未全 pass、审查或证据未记的留在活跃区，不能因为「收口」洗白。
 
 ## 3. 归档已修的 bug
 

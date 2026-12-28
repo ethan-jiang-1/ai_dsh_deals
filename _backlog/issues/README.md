@@ -16,6 +16,8 @@
 
 ## 最近归档
 
+- [What & Eval 第四轮 A2-3：拆 AGENTS 行/字节上限与 ROADMAP 待落地句式正则](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a2-3-agents-roadmap-locks.md) — 已结；删 70/80L+8KiB 上限与 ROADMAP 句式门，保留 required/路由/链接；gate 106；1361/1361；双轴 PASS。
+
 - [What & Eval 第四轮 A2-2：verification-current sourceDigest 只哈希代码/配置/4 份契约，不再哈希散文](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a2-2-digest-prose-scope.md) — 已结；digest 仅 code/config/4 契约（+嵌套 AGENTS/README 排除）；prose 不 stale；1360/1360；双轴 PASS。
 
 - [What & Eval 第四轮 A2-1：拆掉 contract-map 的 4 份合同 SHA-256 指纹锁](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a2-1-contract-map-fingerprints.md) — 已结；删 4 合同 SHA 指纹锁/--print-fingerprints，保留 anchor/证据/覆盖门；gate 109→108；1360/1360；双轴 PASS。
