@@ -10,6 +10,10 @@ import { scanKnownBugs, verifyTestArchitecture } from '../../checks/rules/test-a
 import { computeVerificationSourceDigest, verifyCurrentVerification } from '../../checks/rules/verification-current.ts'
 import { verifyAgentNotes } from '../../checks/rules/agent-notes.ts'
 import { verifyBacklog } from '../../checks/rules/backlog.ts'
+import { runVerify } from '../../checks/verify.ts'
+// These 8 cases scope runVerify to the rule that emits the injected violation
+// (same `only` contract as gate-negative). Default full-rule wiring is covered
+// by `pnpm verify` / gate-negative.
 
 test('BUG-221: scanKnownBugs tracks named import aliases and namespace imports of knownBug', () => {
   const root = mkdtempSync(join(tmpdir(), 'gate-221-'))
@@ -111,15 +115,15 @@ test('BUG-227: run-tests exits non-zero when target glob matches 0 tests', () =>
   assert.notEqual(r.status, 0, 'expected non-zero exit when 0 tests match')
 })
 
-test('BUG-228: checkTestNaming validates .test.ts files inside tests/helpers/', () => {
+test('BUG-228: checkTestNaming validates .test.ts files inside tests/helpers/', async () => {
   // 在快照副本里验证，避免向真实仓写入临时 .test.ts 与并发跑 verify 的 repro 撞车（曾在 BUG-147 repro 的工作树基线里出现 tmp-untagged-check.test.ts）
   const temp = snapshotRepoForVerify()
   try {
     const target = join(temp, 'tests/helpers/tmp-untagged-check.test.ts')
     writeFileSync(target, 'export const noop = 1\n')
-    const r = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
-    assert.notEqual(r.status, 0, 'expected verify to reject an untagged .test.ts inside tests/helpers/')
-    assert.match(`${r.stdout}\n${r.stderr}`, /tmp-untagged-check\.test\.ts/)
+    const { problems } = await runVerify(temp, { only: ['repo-layout'] })
+    assert.ok(problems.length > 0, 'expected verify to reject an untagged .test.ts inside tests/helpers/')
+    assert.match(problems.join('\n'), /tmp-untagged-check\.test\.ts/)
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }
@@ -145,7 +149,7 @@ function snapshotRepoForVerify(): string {
   return temp
 }
 
-test('BUG-303: verify, test-architecture, and verification-current scan nested src/lib and tests/lib', () => {
+test('BUG-303: verify, test-architecture, and verification-current scan nested src/lib and tests/lib', async () => {
   const archRoot = mkdtempSync(join(tmpdir(), 'gate-303-arch-'))
   try {
     mkdirSync(join(archRoot, 'tests/lib'), { recursive: true })
@@ -182,16 +186,16 @@ test('BUG-303: verify, test-architecture, and verification-current scan nested s
   try {
     mkdirSync(join(temp, 'packages/dsh-deals-butler/src/lib'), { recursive: true })
     writeFileSync(join(temp, 'packages/dsh-deals-butler/src/lib/sneaky.js'), 'export const x = 1\n')
-    const r = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
-    const out = `${r.stdout}\n${r.stderr}`
-    assert.notEqual(r.status, 0)
+    const { problems } = await runVerify(temp, { only: ['repo-layout'] })
+    const out = problems.join('\n')
+    assert.ok(problems.length > 0)
     assert.match(out, /src\/lib\/sneaky\.js/)
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }
 })
 
-test('BUG-305: verify rejects client node: imports, .mts external imports, interpolated templates, getBuiltinModule, and aliased createRequire', () => {
+test('BUG-305: verify rejects client node: imports, .mts external imports, interpolated templates, getBuiltinModule, and aliased createRequire', async () => {
   const temp = snapshotRepoForVerify()
   try {
     writeFileSync(
@@ -212,9 +216,9 @@ test('BUG-305: verify rejects client node: imports, .mts external imports, inter
         "export const c = req('evil-pkg')",
       ].join('\n'),
     )
-    const r = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
-    const out = `${r.stdout}\n${r.stderr}`
-    assert.notEqual(r.status, 0)
+    const { problems } = await runVerify(temp, { only: ['bundle'] })
+    const out = problems.join('\n')
+    assert.ok(problems.length > 0)
     assert.match(out, /bad-node\.ts.*node:child_process/)
     assert.match(out, /bad-mts\.mts.*left-pad/)
     assert.match(out, /bad-dyn\.ts.*child_process/)
@@ -225,7 +229,7 @@ test('BUG-305: verify rejects client node: imports, .mts external imports, inter
   }
 })
 
-test('BUG-307: verify rejects dsh-tool-exec/tool-code/cua_run_code in preset and validates conditional exports objects recursively', () => {
+test('BUG-307: verify rejects dsh-tool-exec/tool-code/cua_run_code in preset and validates conditional exports objects recursively', async () => {
   const temp = snapshotRepoForVerify()
   try {
     const presetFile = join(temp, 'packages/dsh-deals-butler/presets/deals.patch.yml')
@@ -249,9 +253,9 @@ test('BUG-307: verify rejects dsh-tool-exec/tool-code/cua_run_code in preset and
     pkg.exports['./conditional'] = { import: './lib/nonexistent.js', default: './does-not-exist.ts' }
     writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`)
 
-    const r = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8' })
-    const out = `${r.stdout}\n${r.stderr}`
-    assert.notEqual(r.status, 0)
+    const { problems } = await runVerify(temp, { only: ['bundle'] })
+    const out = problems.join('\n')
+    assert.ok(problems.length > 0)
     assert.match(out, /dsh-tool-exec/)
     assert.match(out, /cua_run_code/)
     assert.match(out, /exports\['\.\/conditional\.import'\]/)
@@ -277,16 +281,16 @@ test('BUG-321: wf:check fails when a v2 workflow is dropped by loader validation
   }
 })
 
-test('BUG-350: an unsupported workflow schemaVersion fails verify and wf:check instead of falling back to v1', () => {
+test('BUG-350: an unsupported workflow schemaVersion fails verify and wf:check instead of falling back to v1', async () => {
   const temp = snapshotRepoForVerify()
   try {
     const wfPath = join(temp, 'packages', 'dsh-deals-butler', 'archetypes', '01-fixed-delivery', 'workflows', 'fixed-delivery-sow-audit', 'workflow.json')
     const wf = JSON.parse(readFileSync(wfPath, 'utf8')) as { schemaVersion: string }
     wf.schemaVersion = '2.0.1'
     writeFileSync(wfPath, JSON.stringify(wf))
-    const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
-    assert.notEqual(verify.status, 0)
-    assert.match(`${verify.stdout}\n${verify.stderr}`, /schemaVersion 不受支持/)
+    const { problems } = await runVerify(temp, { only: ['archetypes'] })
+    assert.ok(problems.length > 0)
+    assert.match(problems.join('\n'), /schemaVersion 不受支持/)
     const cli = spawnSync(process.execPath, ['tools/deals/workflow-cli.ts', 'check'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
     assert.notEqual(cli.status, 0)
 
@@ -352,7 +356,7 @@ test('BUG-353: wf:check rejects unknown flags and a --companion without a value'
   assert.match(`${singleDash.stdout}\n${singleDash.stderr}`, /未知参数/)
 })
 
-test('BUG-389: verify rejects a workflow slot whose applicableArchetypes excludes the archetype', () => {
+test('BUG-389: verify rejects a workflow slot whose applicableArchetypes excludes the archetype', async () => {
   const temp = snapshotRepoForVerify()
   try {
     const slotsPath = join(temp, 'packages', 'dsh-deals-butler', 'archetypes', '04-time-material', 'workflows.json')
@@ -363,15 +367,15 @@ test('BUG-389: verify rejects a workflow slot whose applicableArchetypes exclude
     const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { sourceDigest: string }
     record.sourceDigest = computeVerificationSourceDigest(temp)
     writeFileSync(recordPath, JSON.stringify(record))
-    const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
-    assert.notEqual(verify.status, 0, 'verify must reject an applicability mismatch')
-    assert.match(`${verify.stdout}\n${verify.stderr}`, /applicableArchetypes|适用/)
+    const { problems } = await runVerify(temp, { only: ['archetypes'] })
+    assert.ok(problems.length > 0, 'verify must reject an applicability mismatch')
+    assert.match(problems.join('\n'), /applicableArchetypes|适用/)
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }
 })
 
-test('BUG-391: verify catches blueprint threshold drift even when examples embed inline thresholds', () => {
+test('BUG-391: verify catches blueprint threshold drift even when examples embed inline thresholds', async () => {
   const temp = snapshotRepoForVerify()
   try {
     const econPath = join(temp, 'packages', 'dsh-deals-butler', 'archetypes', '02-trade-epc', 'economics.json')
@@ -383,15 +387,15 @@ test('BUG-391: verify catches blueprint threshold drift even when examples embed
     const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { sourceDigest: string }
     record.sourceDigest = computeVerificationSourceDigest(temp)
     writeFileSync(recordPath, JSON.stringify(record))
-    const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
-    assert.notEqual(verify.status, 0, 'verify must fail when blueprint thresholds drift away from the example expectations')
-    assert.match(`${verify.stdout}\n${verify.stderr}`, /阈值|threshold|样例/)
+    const { problems } = await runVerify(temp, { only: ['archetypes'] })
+    assert.ok(problems.length > 0, 'verify must fail when blueprint thresholds drift away from the example expectations')
+    assert.match(problems.join('\n'), /阈值|threshold|样例/)
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }
 })
 
-test('BUG-419: verify rejects a companion template dsh.bundle.patch string pointing to a missing file', () => {
+test('BUG-419: verify rejects a companion template dsh.bundle.patch string pointing to a missing file', async () => {
   const temp = snapshotRepoForVerify()
   try {
     const pkgPath = join(temp, 'packages', 'dsh-deals-companion-template', 'package.json')
@@ -402,9 +406,9 @@ test('BUG-419: verify rejects a companion template dsh.bundle.patch string point
     const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { sourceDigest: string }
     record.sourceDigest = computeVerificationSourceDigest(temp)
     writeFileSync(recordPath, JSON.stringify(record))
-    const verify = spawnSync(process.execPath, ['checks/verify.ts'], { cwd: temp, encoding: 'utf8', timeout: 120_000 })
-    assert.notEqual(verify.status, 0, 'verify must fail when the string patch target does not exist')
-    assert.match(`${verify.stdout}\n${verify.stderr}`, /missing-cordis\.patch\.yml/)
+    const { problems } = await runVerify(temp, { only: ['bundle'] })
+    assert.ok(problems.length > 0, 'verify must fail when the string patch target does not exist')
+    assert.match(problems.join('\n'), /missing-cordis\.patch\.yml/)
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }
