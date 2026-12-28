@@ -27,19 +27,7 @@
 
 ## 操作权限矩阵
 
-细则见 [AUTHORIZATION.md](docs/operations/AUTHORIZATION.md) 与 [授权边界 Note](notes/implemented/process/2026-12-17-harness-authorization-boundary.md)。
-
-| 操作 | 已授权任务内可直接做 | 必须用户明确授权 |
-|---|---|---|
-| 改非 preset 源文件（`packages/` host/client/tools/engine/skills、`docs/`、`tests/`、`notes/`、`_backlog/`） | 按范围与缺陷卡规则 | 超范围；改已记录决定/门禁合同/公共行为 |
-| 改 preset 声明（`packages/dsh-deals-butler/presets/*.patch.yml`） | — | 必须先获用户明确授权 |
-| 仓库门禁与只读命令（`pnpm check`/`verify`/`notes:verify`/`backlog:verify`/`gate:negative`/`probe:*`/`demo`） | 是 | — |
-| 隔离验证（仓内 `runtime/harness-home/` 或临时 `DSH_HOME`） | 是 | — |
-| 写入已有/共享/全局 profile（含 `--home ~/.dsh`、`--reuse-existing`、手写 profile） | — | 必须先获用户明确授权 |
-| 创建仓库根目录下的新顶层目录 | — | 必须先获用户明确批准并登记 `ALLOWED_ROOT_DIRS` |
-| 创建 schedule / 定时任务 | — | 必须先获用户明确授权 |
-| `git commit` | 仅用户明确要求或任务包含提交时 | 否则不提交 |
-| `git push` | — | 必须单独明确授权 |
+细则与授权边界见 [AUTHORIZATION.md](docs/operations/AUTHORIZATION.md) 与 [授权边界 Note](notes/implemented/process/2026-12-17-harness-authorization-boundary.md)。已授权任务内可直接改非 preset 源文件/普通命令/隔离验证；**必须用户明确授权**：改 preset 声明、超范围/改已记录决定/门禁合同/公共行为、写入共享/全局 profile（含 `--home ~/.dsh`/`--reuse-existing`）、新建仓根顶层目录、创建 schedule、`git push`；`git commit` 仅用户明确要求或任务包含提交时。
 
 ## 日常流程与常用命令
 

@@ -1,24 +1,20 @@
 # issues/ · 还没结束的问题
 
-一文件一张卡。先找已有问题；缺陷记在 [bugs](../bugs/README.md)。完整流程与关闭条件在 [backlog 入口](../README.md)；本区子树指令 = [门牌](../AGENTS.md)。
+一文件一张卡。先找已有问题；缺陷记在 [bugs](../bugs/README.md)。流程与关闭条件见 [backlog 入口](../README.md)；本区协议 = [门牌](../AGENTS.md)。
 
 ## 活跃清单
 
-当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡是否有 `待落地` 状态看下面的卡片 frontmatter。索引表里的类型、状态和结论倾向由 `pnpm backlog:verify` 对照卡片检查。
-
-执行顺序：**`两头 Schema、多角色回执闭环、双编辑行为测与零泄题 Eval 加固（Wave 1–4）` 与 `V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环` 均已结并归档（2026-12-26）**，此前 `V8 眼前生意盘与渐进深潜`、`V7.2 双模式联审会签与规程工作室`、`Multi-Role Workflow (Part A + B)`、`Phase 2`、`01 → 02`（Layer A）、会话融合序列 `00–04`、V2 序列 `00–05`、阶段一 `00/00a/01–08` 与两张 Feature 防逃逸卡均已结并归档，见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth 凭证、改 `presets/deals.patch.yml`、写入共享 profile、远端 `schedule`）保持为按户独立授权门。
+当前阶段以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 为唯一正本；每张卡状态看 frontmatter。索引表的类型、状态与结论倾向由 `pnpm backlog:verify` 对照卡片检查。
 
 | 卡 | 类型 | 状态 | 结论倾向 |
 |---|---|---|---|
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。
+当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。历史已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth、改 preset、共享 profile、远端 `schedule`）保持按户独立授权门。
 
 ## 写一张卡
 
-文件名为 `YYYY-MM-DD-<slug>.md`。有序序列的活跃卡在日期后编号（如当前 V2 序列 `00` 总计划 + `01–04` 执行卡，历史阶段一为 `00/00a/01–08`）；序号与依赖顺序以对应总计划卡为准。设计/汇总输入并入研究或已有执行卡后归档，不留在活跃区。开头先让下一位读者知道：解决什么、现在什么情况、还缺什么、下一步是什么。讨论中的事实、假设和建议分别写清。
-
-`Feature` 表示可观察行为会变，`Task` 表示要交出代码、文档、配置或结论；还分不清就写 `未定`。新卡参考骨架：
+文件名 `YYYY-MM-DD-<slug>.md`。开头让下一位读者知道：解决什么、当前情况、还缺什么、下一步；事实、假设、建议分开写。`Feature` = 可观察行为会变；`Task` = 交代码/文档/配置/结论；分不清写 `未定`。
 
 ```markdown
 ---
@@ -30,88 +26,34 @@ opened: YYYY-MM-DD
 
 > 立卡：YYYY-MM-DD ｜ 状态：推敲中 ｜ 类型：未定 ｜ 结论倾向：未定 ｜ 可关闭：否
 
-**问题与期望结果：** 什么情况引出问题，用户应得到什么，怎么算完成。
-**当前情况：** 已经确定什么。
-**未决问题：** 还缺什么事实或选择。
-**下一步：** 谁来做什么，或等待什么具体条件。
+**问题与期望结果：** … **当前情况：** … **未决问题：** … **下一步：** …
 
 ## 已知与未决
-
-- **历史 Agent Note 与否决边界核对：** 相关 Agent Note、`docs/GLOSSARY.md` 或所属文档的核对结果
-
 ## 方案与取舍
-
 ## 逃逸面清单
-
-（Feature / 行为改动开工前按 [逃逸面清单](../methods/escape-surface.md) 填；纯文档/形状卡写「不适用 — 理由」。）
-
-| 逃逸面 | 结论 / 证据 |
-|---|---|
-| 合同 | |
-| 状态 | |
-| 边界 | |
-| 多出口 | |
-| 信任边界 | |
-| 漂移 | |
-
+（Feature / 行为改动按 [escape-surface](../methods/escape-surface.md) 填六格；纯文档写「不适用 — 理由」。）
 ## 真实面
-
-（opened ≥ 2026-12-25 必填：真实 DSH 挂载/工具可见/配置 schema 与真实页面由哪条 probe 覆盖；未验证的写原因。）
-
+（opened ≥ 2026-12-25 必填：真实 DSH/工具/页面由哪条 probe 覆盖；未验证写原因。）
 ## 验收标准
-
 ## 落地记录
-
-（开工时写开始日期、范围与预期触及面；实现后写变更、逐条验收结果、验证命令、审查与未验证边界；收口时补 `json issue-evidence` 和 `审查：` 行。）
-
 ## 反例走查
-
-（Feature 卡收口前由非实现者填写：日期/执行者、试过的输入/状态/命令、结果、发现、未覆盖。）
-
 ## 关闭条件
 ```
 
-**结论倾向**是状态行上的闭集值（`pnpm backlog:verify` 检查）：`未定 | 现在做 | 以后做 | 不做 | 并入已有`。它是推敲期的出口命名，不是状态；`frontmatter.status` 仍是当前阶段的唯一家。`现在做` 且票齐 → `待落地`（准备进开发，不是授权）。`## 验收标准` 描述做成什么样算合格；它不是授权，也不要求未来检查已经执行。
-
-**已结 issue 的逃逸面硬门（opened ≥ 2026-12-19）：** 所有该日及之后 `opened` 的 `已结` issue 卡必须有 `## 逃逸面清单`（六格）与 `## 反例走查`（执行者/命令/结果/发现/未覆盖）；纯文档/形状卡写「不适用 — 理由」。`pnpm backlog:verify` 会拒绝缺项的卡，不按 `类型` 自报豁免；旧卡按历史卡豁免。见 [逃逸面清单](../methods/escape-surface.md)。
-
-**真实面字段（opened ≥ 2026-12-25）：** 所有该日及之后 `opened` 的 issue 卡（任何状态）必须有非空 `## 真实面`，写明真实 DSH 挂载/工具可见/配置 schema 与真实页面由哪条 probe 覆盖，或写「未验证 — 原因」。它只检查形状，不证明该 probe 真跑过。
-
-**落地记录与 `json issue-evidence`：** 有 `## 落地记录` 的 `待落地` 卡开工后保持活跃，收口时在记录里放：
-
+- **结论倾向**闭集 `未定 | 现在做 | 以后做 | 不做 | 并入已有`，是推敲期出口命名，不是状态。`现在做` 且票齐 → `待落地`（准备进开发，不是授权）。
+- **逃逸面硬门**（`opened ≥ 2026-12-19` 的已结 issue）：必须有 `## 逃逸面清单`（六格）与 `## 反例走查`（执行者/命令/结果/发现/未覆盖）；纯文档写「不适用 — 理由」，不按类型自报豁免；旧卡豁免。
+- **真实面字段**（`opened ≥ 2026-12-25`，任何状态）：必须有非空 `## 真实面`——真实 DSH 挂载/工具可见/配置 schema 与页面由哪条 probe 覆盖，或「未验证 — 原因」。只查形状，不证明跑过。
+- **落地记录与 `json issue-evidence`**：有 `## 落地记录` 的卡收口时放：
 ````json issue-evidence
 {
-  "changes": ["<仓内文件路径>", "<对应测试/文档路径>"],
-  "criteria": [
-    { "criterion": "<验收标准>", "result": "pass", "evidence": "<命令/产物>" }
-  ],
-  "gates": [
-    { "command": "pnpm check", "exit": 0 }
-  ],
-  "unverified": ["<没有观察到的边界>"]
+  "changes": ["<仓内路径>"],
+  "criteria": [{ "criterion": "<验收标准>", "result": "pass", "evidence": "<命令/产物>" }],
+  "gates": [{ "command": "pnpm check", "exit": 0 }],
+  "unverified": ["<没观察到的边界>"]
 }
 ````
+`result` ∈ `pass|fail|blocked|human-pending`；fail/blocked 不能关。`已结` 卡另需 `审查：通过 — …` 或 `审查：跳过 — 理由`。行为改动先写红样例/BDD 与失败信号，再写绿证据（纯文档写豁免理由）。旧卡无 `## 落地记录` 不回填。方法见 [issue 落地](../methods/issue-to-landing.md)。
 
-`result` 只能是 `pass`、`fail`、`blocked`、`human-pending`；有 `fail`/`blocked` 的卡不能关。`已结` 卡还需要 `审查：通过 — …` 或 `审查：跳过 — 理由`。行为改动先在落地记录里写红样例/BDD 场景与失败信号，再写绿证据（纯文档/形状改动写明豁免理由）；agent 行为按 [开发宪章](../../CHARTER.md) 在模型/页面真实可见面取证。旧卡没有 `## 落地记录` 的不回填。方法见 [issue 落地](../methods/issue-to-landing.md)。
+## frontmatter 与状态
 
-## 状态生命周期
-
-frontmatter `status` 是当前阶段的唯一家；状态行 `状态：` 镜像它。翻转表与守卫 = [_backlog/AGENTS](../AGENTS.md) 与 [backlog 入口](../README.md)。新卡字段顺序固定为 `status`、`opened`；离开活跃区时只改本目录内的 `status`（归档时改为 `已结`/`叫停`）并保留正文。
-
-## frontmatter
-
-```yaml
----
-status: 推敲中
-opened: YYYY-MM-DD
----
-```
-
-| 字段 | 内容 |
-|---|---|
-| `status` | 活跃区：`推敲中` / `待落地` / `等人拍板`；归档区：`已结` / `叫停` |
-| `opened` | 立卡日，与文件名日期与状态行一致 |
-
-## 🔒 只有用户能判定触发
-
-状态行带 🔒 的卡，agent 只报告和建议，不自行判定触发、删卡或实施。
+`status` 是当前阶段唯一家；卡片 `状态：` 行是镜像。`status` 顺序固定 `status`、`opened`。活跃：`推敲中` / `待落地` / `等人拍板`；归档：`已结` / `叫停`。状态带 🔒 的卡只有用户能判触发，agent 只报告与建议。

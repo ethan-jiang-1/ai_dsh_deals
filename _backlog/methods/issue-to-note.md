@@ -9,32 +9,30 @@ whenToUse: An issue or bug has a confirmed conclusion and needs a durable home, 
 **Input:** a confirmed conclusion on a scoped card, its evidence, and, for implemented decisions, the acceptance criteria.
 **Output:** one `去向：<value> — <target>` line, the durable artifact (if any), and a closed/archived card when its conditions are met.
 
-## 1. Which mode?
+## 1. Mode
 
-- **Decision-only:** the conclusion is the deliverable. Close at conclusion.
-- **Implementation-bound:** the conclusion authorizes a change. The issue moves to `待落地` when ready and stays active until the change lands; at delivery the durable carrier and card close in the same change. `待落地` is readiness, not authorization.
-- **Review-bound:** the conclusion needs explicit review before implementation. A proposed record is enough; the card may close when that record exists.
+- **Decision-only:** conclusion is the deliverable; close at conclusion.
+- **Implementation-bound:** `待落地` is readiness, not authorization; keep active until the change lands, then close carrier + card together.
+- **Review-bound:** needs explicit review before implementation — a proposed record is enough to close.
 
-Before `proposed` or `implemented`, the card needs testable acceptance criteria. If they are missing or untestable, fix that first.
+Before `proposed`/`implemented` the card needs testable acceptance criteria; if missing, fix that first.
 
-## 2. Choose where the durable decision lives
+## 2. Where the durable decision lives
 
-This repo uses DSH-native Agent Notes. Use:
+- `notes/implemented/<class>/yyyy-mm-dd-topic.md` — hard-to-reverse decision with a real trade-off that a future reader would not understand without context. Include rationale, rejected alternatives, consequences, verification. Proposed records belong in `notes/proposed/`.
+- `docs/GLOSSARY.md` — settled domain term/anti-term (no implementation detail).
+- owning `docs/*.md` — active contract/runbook/operational rule.
+- `none` — mechanical/local issue already captured by code, tests or the card.
 
-- `notes/implemented/<class>/yyyy-mm-dd-topic.md` — a hard-to-reverse decision that was a real trade-off and would surprise a future reader without context. Put the rationale, alternatives actually rejected, consequences, and verification in it. Before implementation, the proposed record lives under `notes/proposed/`.
-- `docs/GLOSSARY.md` — a settled domain term or anti-term. Keep implementation details out.
-- the owning `docs/*.md` — an active contract, runbook, or operational rule that future work will read.
-- `none` — a mechanical or local issue whose conclusion is already captured by code, tests, or the issue itself.
-
-Do not write an Agent Note for every issue. The admission test is marginal value, a rule rather than an inventory, and a named surface that will read it. Link the card from the durable artifact only when the context is still useful; do not copy the discussion.
+Do not write an Agent Note for every issue: admission = marginal value + rule (not inventory) + named reader. Link the card from the carrier only when useful; don't copy discussion.
 
 ## 3. Record and close
 
-- Put the `去向` line on the card. Values: `none`, `rejected`, `proposed`, `implemented`, `deferred`.
-- For `implemented`, wait until the change lands; carrier and card close in the same change.
-- Set `可关闭：是` only when the conditions are met, then `git mv` to the matching archive pool and update both indexes.
-- If the conclusion was "later", record the observable re-open condition; if "not doing", record the reason and scope.
-- If the conclusion was `并入已有`, use `去向：proposed — <live link to the target card/research>` or `none` when only a merge record remains; the target must be a live link, and no separate ledger is created.
-- If the issue resulted in an Agent Note/GLOSSARY/docs change, link it from the card and ensure the card's evidence points to the actual verification.
+- Card line `去向` ∈ `none`, `rejected`, `proposed`, `implemented`, `deferred`.
+- For `implemented`: wait until the change lands; carrier + card close in the same change.
+- Set `可关闭：是` only when conditions are met; `git mv` to the matching archive pool and update both indexes.
+- `later`: record an observable re-open condition. `not doing`: record why and scope.
+- `并入已有`: `去向：proposed — <live link>` (or `none` if only a merge record remains); target must be a live link.
+- If an Agent Note/GLOSSARY/docs changed, link it from the card and point evidence to the real verification.
 
-**Done:** a future reader can start from the card or the carrier and find the decision, the alternatives that died, and the evidence — without the original conversation.
+**Done:** a future reader finds the decision, dead alternatives and evidence from the card or carrier without the conversation.
