@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "ee4d3eac4d6ce5a6b55182f739b1150456b21dc8ff4b698e634c425aac97fda0",
-  "unverifiedReason": "C1-2 压缩工具 schema/描述（<10KB）并恢复 analyze runtime full-schema 校验；模型可见文本改变，未重跑真模型，保持 unverified。",
+  "triggerDigest": "de895dde0b79bb870b6e85c1ea8c8d6771bd1352834196b58f6eb9171e5adb26",
+  "unverifiedReason": "C1-3 最小精炼 preset persona / weekly skill（去矛盾与粉红大象），补回零录入/非生意可直答；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }
