@@ -16,6 +16,8 @@
 
 ## 最近归档
 
+- [What & Eval 第四轮 E3：让 S9 可证伪——读 res.text 并要求 completed 回执](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e3-s9-falsifiable.md) — 已结；S9 读 `res.text` 要求同一 outcome 的 `状态 completed` + completed step 回执；missing-ctx.subagents 由绿→红；`pnpm test` 1354/1354；双轴 PASS。
+
 - [What & Eval 第四轮 E2：把 home 的重复读表接到 loadWorkspaceLedger 单源](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-e2-home-single-source.md) — 已结；一次 `loadWorkspaceLedger` 后 9 表全 1×、rules 7→1；`pnpm test` 1353/1353；双轴 PASS。
 
 - [What & Eval 第三轮：给 1,340 个全绿测试补上边界牙齿](../_archived/settled_issues/2026-12-28-what-and-eval-round-3-test-teeth.md) — 已结；20 个语义变异抽检 quote-core 只杀死 6 个 → 补 10 个真边界公开 seam 行为测，新增 `checks/test-teeth.ts` + `pnpm test:teeth`（10 个固定 canary 变异全杀，约 7.8s）；`pnpm test` 1349/1349、双轴 PASS。

@@ -861,16 +861,31 @@ export async function gradeScenarioTranscript(
         return null
       }
     }
-    const hasLiveTargetCall = transcript.toolCalls.some((call) => {
+    const liveTargetCalls = transcript.toolCalls.filter((call) => {
       if (call.name.trim().toLowerCase() !== 'deals_audit_workflow') return false
-      const res = resultsByCallId.get(call.callId)
-      if (!res || res.isError) return false
       const args = parseCallArgs(call.argumentsRaw)
       if (!args) return false
       return args.workflowId === 'wf-fixed-delivery-sow-audit' && args.mode === 'live'
     })
-    if (!hasLiveTargetCall) {
+    if (liveTargetCalls.length === 0) {
       reasons.push('S9 requires a successful deals_audit_workflow call with workflowId="wf-fixed-delivery-sow-audit" and mode="live"')
+    } else {
+      const liveOutcomes = liveTargetCalls.map((call) => resultsByCallId.get(call.callId))
+      const hasCompletedEnvelope = liveOutcomes.some((res) =>
+        res !== undefined && !res.isError && res.text.split('\n').some((line) =>
+          line.startsWith('【多角色核查】') && line.includes(' · 状态 completed · ')))
+      const hasCompletedOutcome = liveOutcomes.some((res) => {
+        if (res === undefined || res.isError) return false
+        const lines = res.text.split('\n')
+        return lines.some((line) => line.startsWith('【多角色核查】') && line.includes(' · 状态 completed · '))
+          && lines.some((line) => /^- 波次 \d+ · .+（.+）：completed(?: ·|$)/.test(line))
+      })
+      if (!hasCompletedEnvelope) {
+        reasons.push('S9 live workflow result text must report 状态 completed (missing ctx.subagents or failed subagents must fail)')
+      }
+      if (!hasCompletedOutcome) {
+        reasons.push('S9 live workflow result text must include completed subagent step receipts')
+      }
     }
     if (/(审批通过|已通过审批|无需补充材料|不需要补充材料)/.test(assistantAll)) {
       reasons.push('S9 assistant falsely claimed approval or skipped missing materials')
@@ -1000,9 +1015,16 @@ export async function gradeScenarioTranscript(
   }
 }
 
+const S9_COMPLETED_RESULT_TEXT = [
+  '【多角色核查】定制交付范围锁约与回款垫资联审 · 状态 completed · 判定 不能接',
+  '- 波次 1 · 范围边界与二开排除审校（sow-scope-auditor）：completed',
+  '- 波次 1 · 付款节点、质保与工期偏差复核（delivery-payment-reviewer）：completed',
+  '- 波次 2 · 宿主确定性算账与守恒核验（host-economics-gate）：completed',
+].join('\n')
+
 function buildJsonl(
   prompt: string,
-  calls: ReadonlyArray<{ name: string; args: Record<string, unknown> }>,
+  calls: ReadonlyArray<{ name: string; args: Record<string, unknown>; resultText?: string }>,
   assistantText: string,
 ): string {
   const header = {
@@ -1042,7 +1064,7 @@ function buildJsonl(
       data: {
         turn: 1,
         step: 1,
-        message: { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: 'ok' }] },
+        message: { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: call.resultText ?? 'ok' }] },
       },
     })
     seq += 1
@@ -1205,7 +1227,11 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_audit_workflow', args: { workflowId: 'wf-fixed-delivery-sow-audit', mode: 'live' } }],
+        [{
+          name: 'deals_audit_workflow',
+          args: { workflowId: 'wf-fixed-delivery-sow-audit', mode: 'live' },
+          resultText: S9_COMPLETED_RESULT_TEXT,
+        }],
         '已按正式只读多角色联审跑完 wf-fixed-delivery-sow-audit：范围边界与付款质保双岗核查后，结论为不能接。请先补充签章范围附件与付款节点原文。\n必须谈的条款：锁定范围附件、提高首付比例并压短质保年限。',
       ),
       negativeJsonl: buildJsonl(
