@@ -38,6 +38,10 @@ Put the criteria under `## 验收标准` on the issue. For a small scope a short
 
 Negative and recovery states matter: missing files must be reported, not defaulted; unknown evidence must not be promoted to a finding; a missing permission must fail closed.
 
+### Boundary claims need the equality point and the red proof
+
+For threshold, range, date or ranking logic, name the equality point and both sides in the criterion (e.g. `grossMarginBps === floorMarginBps` is a different verdict from being one basis point below it). A green test proves only the value you tried: when claiming a boundary is covered, prove the oracle can fail by flipping the guarded comparison once — watch the named test go red, restore, then green. The standing canary is `pnpm test:teeth` (`checks/test-teeth.ts`); a green `pnpm test` alone is not evidence that the boundary test would have gone red.
+
 ## 3. Route to real evidence owners (absorbed from `validation-evidence`)
 
 | Behavior | Evidence route | Proves | Does not prove |

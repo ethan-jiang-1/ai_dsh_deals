@@ -105,6 +105,7 @@ pnpm build                     # 编译插件与探针的 lib/ 构建产物（gi
 pnpm test                      # 先 build，再跑引擎/工具/客户端/门禁测试（Node 内置运行器）
 pnpm verify                    # 布局、YAML patch、preset、skills 源目录、locale、图标、链接、notes、backlog
 pnpm check                     # typecheck + test + verify + gate-negative
+pnpm test:teeth                # 10 个语义变异 canary：quote-core 边界行为测必须变红（约 8s）
 pnpm check:full                # check + probe:dsh-contract + probe:harness + probe:page + probe:page:states + probe:v2 + probe:overlay + probe:schedule + probe:ledger-refresh + probe:dist
 pnpm notes:verify              # Agent Note 格式门禁
 pnpm wf:check                  # 零模型校验全部 v2 多角色工作流（含 locality / invariant / policy）

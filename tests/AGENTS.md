@@ -7,6 +7,7 @@
 ## 规则
 
 - 行为改动先写失败样例/邻接变体/负控，再修；类级守卫按 `_backlog/methods/escape-surface.md`。
+- **边界断言要成对**：阈值/区间/排序类行为至少断言「恰好等于」与「刚好两侧」；声称覆盖边界时，须用比较符翻转实测对应断言会红（`pnpm test:teeth` 的 canary 或等价红证），不能只凭 `pnpm test` 全绿。
 - 深模块临时拷贝过滤严禁写 `!src.includes('/lib')`（会误删 `src/engine/*/lib/`），须用 `/\/packages\/[^/]+\/lib(\/|$)/` 精确跳过构建产物；中止测试禁止在异步 setup 前盲写 `setTimeout(() => abort(), 20)`，应在 port/activation 回调内确定性触发。
 - **零临时复现目录与 `knownBug()`**：禁止创建 `tests/repro/` 或 `_repro/`。只报不修阶段，确定性缺陷用 [helpers/xfail.ts](helpers/xfail.ts) 的 `knownBug('BUG-NNN', ...)` 挂在所属正式测试文件里（修好后 `XPASS` 自动红灯逼你转正）；跨边界缺陷写参数化探针命令进卡内 `## 复现`。归档卡不得残留 `knownBug()`（`checks/rules/test-architecture.ts` 硬拦）。
 - **测试文件命名（repo 规矩）**：新测试统一 `<subject>.<type>.test.ts`，`type` 取 `unit` / `contract` / `client` / `host` / `e2e` / `tooling`，且**禁止按历史批次命名**；历史遗留白名单已全量清零；`BATCH_TEST_NAME_RE` 拦截任意位置出现的 `bugfix`/`hunt*`/`repro`/`vN`/`waveN`/`wN`/`phaseN`/`hardening`/`seven-gaps`；因合并/改名导致归档卡外键变更时登记 `CONSOLIDATED_GUARD_REDIRECTS`（不重写 `_archived/`）。

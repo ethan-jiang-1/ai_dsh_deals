@@ -26,6 +26,7 @@
     "bug:index": "node tools/governance/bugs.ts index",
     "bug:stats": "node tools/governance/bugs.ts stats",
     "gate:negative": "node checks/gate-negative.ts",
+    "test:teeth": "node checks/test-teeth.ts",
     "demo": "node tools/deals/demo.ts",
     "harness": "pnpm build && node tools/harness/harness.ts",
     "harness:doctor": "node tools/harness/harness.ts doctor",

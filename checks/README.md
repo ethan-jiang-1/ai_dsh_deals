@@ -1,11 +1,12 @@
 # checks/ · 质量门禁
 
-`checks/` 根目录只放两个总编排入口；共享扫描器放 `lib/`，每类门禁规则放 `rules/`。它不启动服务、不修改业务数据、也不替代真实浏览器/模型会话验证。
+`checks/` 根目录只放总编排入口；共享扫描器放 `lib/`，每类门禁规则放 `rules/`。它不启动服务、不修改业务数据、也不替代真实浏览器/模型会话验证。
 
 | 路径 | 作用 |
 |---|---|
 | [verify.ts](verify.ts) | 静态门禁总编排入口（`pnpm verify`）：串联 `rules/` 下全部检查模块 |
 | [gate-negative.ts](gate-negative.ts) | 门禁负控变异套件入口（`pnpm gate:negative`）：在临时副本里按实时变异套件运行（实时数量见 current-verification.json），验证门禁会真正变红（启动时经 `tools/test/cpu-budget.ts` 幂等降为 `nice 10` 并限制并发） |
+| [test-teeth.ts](test-teeth.ts) | 测试敏感度 canary（`pnpm test:teeth`）：固定 10 个语义变异，每个严格唯一源码子串替换 → 跑 `tests/engine/quote-core-boundary.contract.test.ts` → 必须变红 → 还原源码；源码片段失配或变异存活均退出非 0 |
 | [lib/shared-fs.ts](lib/shared-fs.ts) | 仓内共享文件遍历器（统一跳过生成 `lib/`、保留 `src/lib` 与 `tests/lib`） |
 | [lib/shared-markdown.ts](lib/shared-markdown.ts) | CommonMark 代码围栏状态机，以及不可变 `_backlog/_archived/` 历史路径豁免单 owner |
 | [lib/module-specifiers.ts](lib/module-specifiers.ts) | 基于 `typescript@5.9.3` AST 的模块说明符扫描（静/动态 import、require、`getBuiltinModule`、`createRequire` 别名） |
@@ -25,7 +26,9 @@
 | [rules/verification-current.ts](rules/verification-current.ts) | `docs/verification/current-verification.json` 的 `sourceDigest` 与可重算计数 freshness（`pnpm verification:digest`） |
 | [rules/behavior-eval-evidence.ts](rules/behavior-eval-evidence.ts) | `behavior-eval` 的 `triggerDigest` 与 `docs/verification/behavior-eval-current.json` freshness（`pnpm behavior-eval:digest`） |
 
-入口来自根 `package.json`：`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`；日常完整本地门禁用 `pnpm check`（typecheck + test + verify + gate-negative）。本目录只做静态/源目录检查，真实安装/页面由 [`probes/`](../probes/README.md) 负责。
+入口来自根 `package.json`：`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`、`pnpm test:teeth`；日常完整本地门禁用 `pnpm check`（typecheck + test + verify + gate-negative）。本目录只做静态/源目录检查，真实安装/页面由 [`probes/`](../probes/README.md) 负责。
+
+`pnpm test:teeth` 是独立的测试敏感度 canary（不在 `pnpm check` 内，按 issue 的 Out of Scope）：10 个固定语义变异必须让边界行为测变红。
 
 `checks/verify.ts` 支持 `--only=<VerifyRuleId,...>` 做子集审计（`gate-negative` 的 mustSpawn 子进程只传该变异需要的规则）：未知或空规则名必须退出非 0（fail-closed），无参数时仍是全量 `pnpm verify`。实测数字与证据见 [issue](../_backlog/_archived/settled_issues/2026-12-28-what-and-eval-round-2-e1-gate-negative-speed.md) 与 [VERIFICATION.md](../docs/verification/VERIFICATION.md)。
 

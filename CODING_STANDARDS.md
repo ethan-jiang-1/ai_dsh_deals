@@ -19,7 +19,7 @@
 - **Middle Man**：模块大部分只做原样转交 → 通过 Deletion Test 后删或内联。
 - **Refused Bequest**：子类忽略或覆写大部分继承内容 → 放弃继承改用组合。
 
-## 二、本仓 7 条专属判断标准
+## 二、本仓 8 条专属判断标准
 
 1. **Two-Edit Ruler（抗重构测试）**：测试必须断言公开 Seam 的外部可观察契约，不得把局部正则、源码文本、行号或私有函数名钉进测试；重命名内部实现而行为不变时，测试须全绿。
 2. **单一事实源 & Deletion Test（拒绝兼容叠层）**：修结构缺陷时删除旧根因（如无归属全局单槽 `focusAnchorId`），严禁保留旧洞再叠新表充当「L1 修复」。
@@ -28,6 +28,7 @@
 5. **Fail-Closed Oracle 与变异证咬合**：任何新增/修改的测试 oracle、E2E 断言或探针必须经「故意弄坏目标一次 → 亲眼看红 → 恢复变绿」确认咬合；严禁空样本 pass、恒真等待或 `undefined` 兜底洗绿。
 6. **Replace, Don't Layer**：严禁新建 `bugfix`/`hunt`/`wave`/`phase`/`hardening` 命名的层叠测试文件；深模块合并后，用公开 Seam 新测试替换（删除）被覆盖的旧浅层单测。
 7. **注释卫生与 6 项跨模块接缝自检**：注释只解释反直觉不变量、边界原因与真实 `BUG-NNN` 外键（禁流水账/死代码）；审查大改时重点扫描：① `DATA_EMPTY`/异常态与 `workspaceBinding` 对称性、② `数据源映射.json`/`.xlsx`/L1 在各消费者口径一致、③ 优先级覆盖链、④ 跨 `asOf` `ledgerSignature` 覆盖、⑤ 同名实体/多期回款 `.find()` 与 React `key`、⑥ 所有 `aria-modal` 叠层 LIFO `Escape` 与焦点陷阱。
+8. **边界相等点先要红**：阈值/区间/排序边界要有「相等点 + 两侧」断言；声称已覆盖的边界须以比较符翻转实测证明对应测试会红（`pnpm test:teeth` 或等价红证），全绿不等于会红。
 
 ## 三、Fresh-Context 双轴隔离审查协议（`Spec ∥ Standards`）
 

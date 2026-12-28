@@ -16,6 +16,8 @@
 
 ## 最近归档
 
+- [What & Eval 第三轮：给 1,340 个全绿测试补上边界牙齿](../_archived/settled_issues/2026-12-28-what-and-eval-round-3-test-teeth.md) — 已结；20 个语义变异抽检 quote-core 只杀死 6 个 → 补 10 个真边界公开 seam 行为测，新增 `checks/test-teeth.ts` + `pnpm test:teeth`（10 个固定 canary 变异全杀，约 7.8s）；`pnpm test` 1348/1348、双轴 PASS。
+
 - [What & Eval 第二轮第一刀：gate-negative 收窄 mustSpawn 的规则面，把 109 变异压进 60 秒](../_archived/settled_issues/2026-12-28-what-and-eval-round-2-e1-gate-negative-speed.md) — 已结；`checks/verify.ts` 新增 fail-closed `--only`，`gate-negative` 13 条 mustSpawn 子进程只传所需规则；109 变异 86.3s→50.3s（同命令 pnpm），`pnpm check:full` exit 0；双轴 PASS。
 
 - [What & Eval 工程重置 Wave 5：Runtime AI Eval v2（修步数/存档/能力切片/双档/裁判）](../_archived/settled_issues/2026-12-28-05-what-and-eval-wave-5-runtime-ai-eval-v2.md) — 已结；`N1/N2` 分离发现步/业务步/死循环（18/18 自检过）、共享脱敏 `redactSecrets`/`hasResidualSecret`（去 `/g` 根治 fail-open）、四态证据取消 14 天机械改日期并保留 `triggerDigest` 与 Release `12+ pass^3` 硬门槛、失败回流 CLI、18 场景 5 条能力切片覆盖 `deals_audit_workflow(mode="live")` 与全部 7 形态、多轮 `turns[]` Seam、真跨厂商互换盲评 `compare-cli.ts --live`（`redirect: 'error'`、缺凭据退码 `2`）、Tier 3 五维老板品味量表与共享 profile `cua_run_code` 防护测试；双轴终审（Standards `89c057ec` ∥ Spec `0e7d176b`）均 `PASS`，支撑研究题整目录归档，详见 [架构 Note](../../notes/implemented/architecture/2026-12-28-what-and-eval-engineering-reset.md)

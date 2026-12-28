@@ -43,6 +43,7 @@
 | 重复 ID / 坏行 | 重复商机、重复报价、非契约布尔、坏相关信号 | 首行胜出且进 unknown；坏行不让风险误降级 | [evidence-and-ledger-integrity.contract.test.ts](../../tests/engine/evidence-and-ledger-integrity.contract.test.ts)、[ledger-edge-regressions.contract.test.ts](../../tests/engine/ledger-edge-regressions.contract.test.ts) |
 | 路径与来源 | `../`、绝对路径、工作区外符号链接、非 `原始资料/` 来源 | read/search/证据读取拒绝且说明原因 | [read-boundary.tooling.test.ts](../../tests/tools/read-boundary.tooling.test.ts)、[evidence-and-ledger-integrity.contract.test.ts](../../tests/engine/evidence-and-ledger-integrity.contract.test.ts) |
 | 页面缺失/失败 | 空数据、缺商机表、缺报价表、首次加载失败、刷新 stale | 明确空态/错误/重试；不宣称健康或成功 | [view-render.test.ts](../../tests/client/view-render.client.test.ts)、[page-smoke.ts](../../probes/browser/page-smoke.ts) |
+| 阈值相等点 | 毛利率=底线、垫资=警戒线、人天/金额最大值、Q1/Q4 季度末日、gte 谓词相等、安全整数边界 | 相等点落在契约规定的一侧；边界值不被误拒；季度末日仍计入 | [quote-core-boundary.contract.test.ts](../../tests/engine/quote-core-boundary.contract.test.ts)、`pnpm test:teeth`（10 个语义变异必须红） |
 
 ## 尚未由 keyless 测试证明的表面
 
@@ -57,6 +58,6 @@
   "docs/design/DATA-CONTRACT.md": "729abfc3991956c5454035c58d41b8c1f88d95ffbc782e2c0af076a7aff1c767",
   "docs/design/EVIDENCE.md": "fa49ec653f16d6268dc6558e33693050666d0f66acfc461a18b638980e77460d",
   "docs/design/ARCHITECTURE.md": "6750cdefde1b4ed98acaa6fa3ca2cbfa0e0d404de1a2670e6e67cbe62ebc9032",
-  "docs/operations/OPERATIONS.md": "c8fc8db421344c458531b6b44936aff7dae2ae6e1d4914aee6f96c624fb38ca3"
+  "docs/operations/OPERATIONS.md": "f0631ee70786b9cc36941dc864db4ffeea7281713467ec476805cc0199fcb69d"
 }
 ```
