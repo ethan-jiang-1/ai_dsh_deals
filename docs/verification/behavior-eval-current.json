@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "de895dde0b79bb870b6e85c1ea8c8d6771bd1352834196b58f6eb9171e5adb26",
-  "unverifiedReason": "C1-3 最小精炼 preset persona / weekly skill（去矛盾与粉红大象），补回零录入/非生意可直答；未重跑真模型，保持 unverified。",
+  "triggerDigest": "1743d0638abacbd47b5a2e40dd1faabc4e6f784204dc46deae99dde3e87dca89",
+  "unverifiedReason": "C2-1 激活 S1/S4/A7 多轮 turns[]；expectedTurns 按 completed turnEnds + assistantTurns 逐轮校验；hasBareAcceptVerdict 修假设句。未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

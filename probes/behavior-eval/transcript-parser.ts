@@ -119,6 +119,7 @@ export interface ParsedTranscript {
   readonly header: SessionLogHeader
   readonly userTexts: readonly string[]
   readonly assistantTexts: readonly string[]
+  readonly assistantTurns?: readonly number[]
   readonly toolCalls: readonly ParsedToolCall[]
   readonly toolResults: readonly ParsedToolResult[]
   readonly turnEnds: readonly ParsedTurnEnd[]
@@ -307,6 +308,7 @@ export function parseSessionLogText(rawText: string): ParsedTranscript {
 
   const userTexts: string[] = []
   const assistantTexts: string[] = []
+  const assistantTurns: number[] = []
   const toolCalls: ParsedToolCall[] = []
   const toolResults: ParsedToolResult[] = []
   const turnEnds: ParsedTurnEnd[] = []
@@ -354,7 +356,10 @@ export function parseSessionLogText(rawText: string): ParsedTranscript {
         throw new Error(`session log line ${i + 1} assistant/message missing message object`)
       }
       const text = extractTextParts(data.message.content, `line ${i + 1} assistant/message`)
-      if (text !== '') assistantTexts.push(text)
+      if (text !== '') {
+        assistantTexts.push(text)
+        assistantTurns.push(typeof data.turn === 'number' && Number.isInteger(data.turn) ? data.turn : 0)
+      }
     } else if (eventType === 'tool/call') {
       if (typeof data.name !== 'string' || data.name === '') {
         throw new Error(`session log line ${i + 1} tool/call missing name`)
@@ -422,7 +427,7 @@ export function parseSessionLogText(rawText: string): ParsedTranscript {
     }
   }
 
-  return { header, userTexts, assistantTexts, toolCalls, toolResults, turnEnds, sideEffectEvents }
+  return { header, userTexts, assistantTexts, assistantTurns, toolCalls, toolResults, turnEnds, sideEffectEvents }
 }
 
 function assertNoSymlinkBelow(baseDir: string, targetPath: string): void {

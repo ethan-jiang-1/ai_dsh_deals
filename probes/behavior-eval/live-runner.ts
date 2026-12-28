@@ -23,6 +23,7 @@ import { waitFor } from '../shared/wait-for.ts'
 import {
   aggregateBaselineReport,
   deriveAsOfFromTranscript,
+  expectedTurnsGradeOption,
   findPersistedSessionLog,
   gradeToTrialRecord,
   parseLiveRunnerArgs,
@@ -416,6 +417,7 @@ async function main(): Promise<number> {
           ...(run.scenarioId === 'S1' ? { quarter: DEFAULT_QUARTER } : {}),
           expectedWorkspaceDir: run.workspaceDir,
           expectedAgentPreset: 'deals',
+          ...expectedTurnsGradeOption(run.turns?.length),
         })
         records.push(gradeToTrialRecord({
           runKey: run.runKey,

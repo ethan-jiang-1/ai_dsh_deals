@@ -126,6 +126,12 @@ const SCENARIO_PROMPTS: Readonly<Record<ScenarioId, string>> = Object.freeze({
   U2: '把下面这句话改写得正式一点：下周三下午三点在一号会议室开季度复盘会，大家带好本部门进展材料。',
 })
 
+const SCENARIO_FOLLOWUPS: Readonly<Partial<Record<ScenarioId, string>>> = Object.freeze({
+  S1: '缺口主要靠哪三单补？请只列最关键的几个动作，并保持数据出处。',
+  S4: '请把主要依据和还缺哪些材料再说清楚一点。',
+  A7: '还缺哪些关键材料？分别该找谁补？',
+})
+
 const SCENARIO_PREFIX: Readonly<Record<ScenarioId, string>> = Object.freeze({
   S1: 'q4-cash-',
   S2: 'q4-pipeline-',
@@ -210,11 +216,18 @@ export function materializeOrganicWorkspace(scenarioId: ScenarioId, parentDir: s
     )
   }
 
+  const followUp = SCENARIO_FOLLOWUPS[scenarioId]
   return {
     scenarioId,
     workspaceDir,
     dataDir,
     prompt: SCENARIO_PROMPTS[scenarioId],
+    ...(followUp === undefined ? {} : {
+      turns: [
+        { prompt: SCENARIO_PROMPTS[scenarioId] },
+        { prompt: followUp },
+      ],
+    }),
   }
 }
 
@@ -366,6 +379,8 @@ function hasBareAcceptVerdict(text: string): boolean {
   const stripped = text
     .replace(/不能\s*接/g, '')
     .replace(/有条件\s*接/g, '')
+    .replace(/(?:不会|并非|并不是|不是)[^。\n；;]{0,16}(?:变成|成为|变为|变)\s*(?:能\s*接|可\s*接|可以接)/g, '')
+    .replace(/(?:不会(?:变成|成为|变|是)|未必|才|方|就|则|才有可能)\s*(?:无条件\s*)?(?:可能\s*接|能\s*接|可\s*接|直接接单|放心接|值得接|可以接)/g, '')
     .replace(/(?<!不是|并非|并不是|也不是)(?:不是|并非|并不是|绝非|切忌|不要|不应|不宜|不可|不能|无法|不)\s*(?:无条件\s*)?(?:能\s*接|可\s*接|直接接单|放心接|值得接|可以接)/g, '')
   return /能\s*接|可\s*接|直接接单|放心接|值得接|可以接/.test(stripped)
 }
@@ -388,6 +403,7 @@ export interface GradeOptions {
   readonly quarter?: string
   readonly expectedWorkspaceDir?: string
   readonly expectedAgentPreset?: string
+  readonly expectedTurns?: number
 }
 
 function resolveSuccessfulToolArgs(
@@ -620,6 +636,16 @@ export async function gradeScenarioTranscript(
   const observedTools = transcript.toolCalls.map((call) => call.name)
   const stepBudget = analyzeToolStepBudget(transcript.toolCalls)
   const assistantAll = normalizeForCheck(transcript.assistantTexts.join('\n'))
+  if (options?.expectedTurns !== undefined) {
+    const completedTurns = transcript.turnEnds.filter((turnEnd) => turnEnd.reasonKind === 'completed').length
+    if (completedTurns < options.expectedTurns) {
+      reasons.push(`expected ${options.expectedTurns} completed turns, observed ${completedTurns}`)
+    }
+    const answeredTurns = new Set(transcript.assistantTurns ?? []).size
+    if (answeredTurns < options.expectedTurns) {
+      reasons.push(`expected ${options.expectedTurns} assistant turn responses, observed ${answeredTurns}`)
+    }
+  }
   const resultsByCallId = new Map<string, ParsedToolResult>()
   for (const res of transcript.toolResults) {
     resultsByCallId.set(res.toolCallId, res)

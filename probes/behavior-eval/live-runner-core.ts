@@ -481,3 +481,7 @@ export function aggregateBaselineReport(
     runs: sanitizedRuns,
   }
 }
+
+export function expectedTurnsGradeOption(turnCount: number | undefined): { readonly expectedTurns?: number } {
+  return turnCount !== undefined && turnCount > 1 ? { expectedTurns: turnCount } : {}
+}
