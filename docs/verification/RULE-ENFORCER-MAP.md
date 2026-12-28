@@ -20,6 +20,15 @@
 | 禁止 `as unknown as`、`as never` 及链式双重断言 `as A as B` 绕过类型系统 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-double-cast-unknown`（零容忍 + `gate-negative` 变异） | **已锁死（零容忍）**（存量 **0**） |
 | 禁止浮点金额/基点乘法与非 BigInt 除法运算 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-float-money-math`（零容忍；覆盖非 BigInt `/` 及 `Math.round`/`floor`/`ceil`/`trunc` 金额除法 + `gate-negative` 变异） | **已锁死（零容忍）**（存量 **0**） |
 | 客户端禁止裸听 `Escape` 按键绕过弹窗栈 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-raw-escape-keydown`（零容忍，统一走 `registerStackedDialog`） | **已锁死（零容忍）**（存量 **0**） |
+| 禁止虚构 DSH 客户端 API（`setExpanded`/`sidebarRight.expanded`/`initializeDefault().value`/boolean `sidebarRight.openTab` `replaceTab`/`openResource` 双传冲突项） | 确定性 | L2 `checks/rules/client-contracts.ts` `no-phantom-dsh-client-api` + L3 `probe:dsh-contract`（真 `ISidebarRight` 核对） | **已锁死（零容忍）** |
+| 禁止假暗色选择器 `[data-theme="dark"]` 与人工注入 `data-theme`（强制真 `body[data-ds-dark-theme]`） | 确定性 | L2 `checks/rules/client-contracts.ts` `no-fake-dark-theme-selector` | **已锁死（零容忍）** |
+| 禁止在 `:root` 下冻结 `--dbt-*` 自定义属性（必须挂 `body` 同步真暗色） | 确定性 | L2 `checks/rules/client-contracts.ts` `no-root-dbt-token-freeze` | **已锁死（零容忍）** |
+| `src/client/*.ts` 的字面量 `dbt-*` 类名必须均在 `styles.ts` 定义 | 确定性 | L2 `checks/rules/client-contracts.ts` `no-undefined-dbt-class` | **已锁死（零容忍）** |
+| 禁止在 `copyTextWithFeedback` 之外直调 `clipboard.writeText` | 确定性 | L2 `checks/rules/client-contracts.ts` `no-raw-clipboard-write` | **已锁死（零容忍）** |
+| Enter 提交回调必须经 `isImeEnter` / `isComposing` 守卫（防中文输入法误提交） | 确定性 | L2 `checks/rules/client-contracts.ts` `no-unguarded-enter-submit` | **已锁死（零容忍）** |
+| standalone 品牌槽位、`document.title`、favicon 与启动 `layout.selectPanel()` 必须受 standalone 守卫约束 | 确定性 | L2 `checks/rules/client-contracts.ts` `no-unscoped-standalone-brand` | **已锁死（零容忍）** |
+| 客户端引用的全部 `--dsw-*` 令牌、注册 slot 与 `ISidebarRight` 方法必须真实存在于安装版 DSH | 确定性 | L3 `probe:dsh-contract`（直读安装版 `design-platform.css`、`SlotMap` 与 `ISidebarRight`） | **已锁死** |
+| 真实浏览器 7 条物理不变量（滚动、视口/裁切、亮暗双主题 WCAG AA `>=4.5:1`、空 SVG、横向溢出/移动层叠、零异常、`reload` 与 `shared` 隔离） | 确定性 | L3 第 5 支柱 `probe:invariants`（[interaction-invariants.ts](../../probes/browser/interaction-invariants.ts)，纳入 `pnpm check:runtime`） | **已锁死**（9 类表面含 5 个右栏子表面 × 4 视口 × 真亮暗双主题，零 `sleep()`） |
 | Host 与 Tools 禁止空 `catch`/`.catch(() => {})` 静默吞错；Engine 与 Client 禁止无说明空 `catch {}` | 确定性 | L2 `checks/rules/code-invariants.ts` `no-silent-catch-in-host-tools`（零容忍） | **已锁死（零容忍）**（存量 **0**） |
 | 探针禁止丢弃 `waitForSelector(...).catch(...)` 返回值 | 确定性 | L2 `checks/rules/code-invariants.ts` `no-discarded-wait-for-selector`（零容忍，拒棘轮） | **已锁死（零容忍）**（存量 **0**，防 `BUG-518`） |
 | 探针禁止裸 `sleep()` / `timers/promises` / 延时 Promise | 确定性 | L2 `checks/rules/test-architecture.ts` `no-raw-sleep-in-probes`（指路 `probes/shared/wait-for.ts`） | **已锁死**（全 `probes/` 除 `wait-for.ts` 清零） |

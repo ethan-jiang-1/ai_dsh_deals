@@ -29,6 +29,7 @@ import {
   type DialogFocusableLike,
 } from './dialog-focus-trap.ts'
 import { VERDICT, formatCompactMoney, formatMoney, formatPct, localizeEvidenceLocator, parseTableExcerptKvs } from './helpers.ts'
+import { copyTextWithFeedback, isImeEnter } from './interaction-primitives.ts'
 import {
   formatLocalizedDealName,
   localizeStageText,
@@ -112,6 +113,7 @@ interface DealBriefDrawerProps {
   readonly initialL2Mode?: L2Mode
   readonly qualifyOverrides: QualifyOverridesMap
   readonly outerDrawerOpen?: boolean
+  readonly restoreFocusTargetId?: string | null
   readonly askDraft?: string
   readonly onAskDraftChange?: (value: string) => void
   readonly onAskDraftSubmit?: (launch: (text: string) => unknown) => Promise<void>
@@ -394,6 +396,7 @@ export function createDealBriefDrawer(
     initialL2Mode = 'none',
     qualifyOverrides,
     outerDrawerOpen = false,
+    restoreFocusTargetId = null,
     onToggleQualify,
     onSelectDeal,
     onClose,
@@ -411,7 +414,7 @@ export function createDealBriefDrawer(
     const askLifecycle = useAskDraftLifecycle({ useRef, useEffect }, deal.id, askDraft, setLocalAskDraft)
     const [replies, setReplies] = useState<readonly InlineReply[]>([])
     const [prefill, setPrefill] = useState<QuoteSandboxPrefill | null>(null)
-    const [outlineCopied, setOutlineCopied] = useState(false)
+    const [outlineCopied, setOutlineCopied] = useState<'idle' | 'ok' | 'err'>('idle')
     const [originalEvId, setOriginalEvId] = useState<string | null>(null)
     const originalDealRef = useRef(deal.id)
     const sortedEvidences = [...deal.evidences].sort((a, b) => {
@@ -429,8 +432,10 @@ export function createDealBriefDrawer(
     const briefScrollRef = useRef(0)
     const onCloseRef = useRef(onClose)
     const originalEvIdRef = useRef(originalEvId)
+    const restoreFocusIdRef = useRef<string | null>(restoreFocusTargetId)
     onCloseRef.current = onClose
     originalEvIdRef.current = activeOriginalEv ? originalEvId : null
+    restoreFocusIdRef.current = restoreFocusTargetId
 
     const dealIndex = allDeals.findIndex((d) => d.id === deal.id)
     const prevDeal = dealIndex > 0 ? allDeals[dealIndex - 1] : null
@@ -441,7 +446,7 @@ export function createDealBriefDrawer(
       setReplies([])
       if (!isAskControlled) setLocalAskDraft('')
       setPrefill(null)
-      setOutlineCopied(false)
+      setOutlineCopied('idle')
       setOriginalEvId(null)
       briefScrollRef.current = 0
       if (bodyRef.current !== null) bodyRef.current.scrollTop = 0
@@ -457,6 +462,7 @@ export function createDealBriefDrawer(
       prevOrigEvRef.current = originalEvId
       if (typeof document === 'undefined') return
       if (prev === null && originalEvId !== null) {
+        if (bodyRef.current !== null) bodyRef.current.scrollTop = 0
         // Entering the single-layer original view must move focus into it
         // (BUG-489); Esc still returns to the brief trigger.
         const back = backBtnRef.current
@@ -472,7 +478,7 @@ export function createDealBriefDrawer(
 
     useEffect(() => {
       if (typeof document === 'undefined') return undefined
-      const restoreFocusTarget = (document.activeElement as DialogFocusableLike | null) ?? null
+      const prevActive = (document.activeElement as DialogFocusableLike | null) ?? null
       const entry = {
         id: 'v8-deal-drawer',
         getContainer: () => drawerRef.current,
@@ -484,7 +490,13 @@ export function createDealBriefDrawer(
             onCloseRef.current()
           }
         },
-        restoreFocusTarget,
+        restoreFocusTarget: {
+          focus: () => {
+            const byId = restoreFocusIdRef.current ? document.getElementById(restoreFocusIdRef.current) : null
+            const target = (byId ?? prevActive) as DialogFocusableLike | null
+            target?.focus?.()
+          },
+        },
       }
       const handle = registerStackedDialog(entry)
       focusInitialInsideDialog(entry)
@@ -558,22 +570,28 @@ export function createDealBriefDrawer(
     const runInlinePreset = (question: string, patch: { personDaysHundredths?: number; advanceRatioBps?: number; fundingDays?: number }) => {
       const fullInput = toFullQuoteInput(formalQuote?.inputs)
       if (!fullInput) {
-        setReplies((prev) => [...prev, { question, answer: t('v8.inlineAskNoFormalQuote') }])
+        setReplies((prev) => {
+          const next = { question, answer: t('v8.inlineAskNoFormalQuote') }
+          return [...prev.filter((r) => r.question !== question), next]
+        })
         return
       }
       const evalRes = evaluateQuoteSandbox(fullInput, patch, calcRules, null, formalQuote?.blueprintOverlay)
       const marginText = formatBpsBig(evalRes.sim.costs.grossMarginBps)
       const verdictText = localizeVerdict(evalRes.sim.verdict, t)
-      setReplies((prev) => [...prev, {
-        question,
-        answer: `${t('v8.inlineAskResultPrefix')} ${marginText} (${verdictText})`,
-        prefill: {
-          quoteId: formalQuote?.quoteId,
-          ...(patch.personDaysHundredths !== undefined ? { personDays: String(patch.personDaysHundredths / 100) } : {}),
-          ...(patch.advanceRatioBps !== undefined ? { advancePct: String(Math.round(patch.advanceRatioBps / 100)) } : {}),
-          ...(patch.fundingDays !== undefined ? { fundingDays: String(patch.fundingDays) } : {}),
-        },
-      }])
+      setReplies((prev) => {
+        const next = {
+          question,
+          answer: `${t('v8.inlineAskResultPrefix')} ${marginText} (${verdictText})`,
+          prefill: {
+            quoteId: formalQuote?.quoteId,
+            ...(patch.personDaysHundredths !== undefined ? { personDays: String(patch.personDaysHundredths / 100) } : {}),
+            ...(patch.advanceRatioBps !== undefined ? { advancePct: String(Math.round(patch.advanceRatioBps / 100)) } : {}),
+            ...(patch.fundingDays !== undefined ? { fundingDays: String(patch.fundingDays) } : {}),
+          },
+        }
+        return [...prev.filter((r) => r.question !== question), next]
+      })
     }
 
     const isEn = t('v8.moneyStyle') === 'en'
@@ -941,25 +959,27 @@ export function createDealBriefDrawer(
                 )
                 : null,
               deal.payments.length > 0
-                ? h('table', { className: 'dbt-v8-pay-table' },
-                  h('thead', null,
-                    h('tr', null,
-                      h('th', null, t('v8.collectionsDueDate')),
-                      h('th', null, t('v8.collectionsDue')),
-                      h('th', null, t('v8.collectionsReceived')),
-                      h('th', null, t('v8.collectionsRemaining')),
-                    ),
-                  ),
-                  h('tbody', null,
-                    deal.payments.map((p, idx) => h('tr', { key: `${p.dueDate}-${idx}`, className: p.overdueDays > 0 ? 'is-danger' : undefined },
-                      h('td', { className: 'dbt-tabular' },
-                        p.dueDate,
-                        p.overdueDays > 0 ? h(Badge, { tone: 'danger', style: { marginLeft: 6 } }, `${p.overdueDays}${t('v8.daysUnit')}`) : null,
+                ? h('div', { className: 'dbt-table-scroll' },
+                  h('table', { className: 'dbt-v8-pay-table' },
+                    h('thead', null,
+                      h('tr', null,
+                        h('th', null, t('v8.collectionsDueDate')),
+                        h('th', null, t('v8.collectionsDue')),
+                        h('th', null, t('v8.collectionsReceived')),
+                        h('th', null, t('v8.collectionsRemaining')),
                       ),
-                      h('td', { className: 'dbt-tabular' }, formatMoney(p.dueCents)),
-                      h('td', { className: 'dbt-tabular' }, formatMoney(p.receivedCents)),
-                      h('td', { className: 'dbt-tabular' }, formatMoney(p.outstandingCents)),
-                    )),
+                    ),
+                    h('tbody', null,
+                      deal.payments.map((p, idx) => h('tr', { key: `${p.dueDate}-${idx}`, className: p.overdueDays > 0 ? 'is-danger' : undefined },
+                        h('td', { className: 'dbt-tabular' },
+                          p.dueDate,
+                          p.overdueDays > 0 ? h(Badge, { tone: 'danger', style: { marginLeft: 6 } }, `${p.overdueDays}${t('v8.daysUnit')}`) : null,
+                        ),
+                        h('td', { className: 'dbt-tabular' }, formatMoney(p.dueCents)),
+                        h('td', { className: 'dbt-tabular' }, formatMoney(p.receivedCents)),
+                        h('td', { className: 'dbt-tabular' }, formatMoney(p.outstandingCents)),
+                      )),
+                    ),
                   ),
                 )
                 : h('p', { className: 'dbt-detail-note' }, t('v8.badgeUnscheduled')),
@@ -971,13 +991,9 @@ export function createDealBriefDrawer(
                     className: 'dbt-btn',
                     onClick: () => {
                       const text = `${deal.name} (${displayId})\n${t('v8.collectionsOutlineBody')}`
-                      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                        void navigator.clipboard.writeText(text).then(() => setOutlineCopied(true)).catch(() => setOutlineCopied(false))
-                      } else {
-                        setOutlineCopied(false)
-                      }
+                      void copyTextWithFeedback(text).then((res) => setOutlineCopied(res.ok ? 'ok' : 'err'))
                     },
-                  }, outlineCopied ? t('v8.copied') : t('v8.copyOutlineBtn')),
+                  }, outlineCopied === 'err' ? t('copyFailed') : (outlineCopied === 'ok' ? t('v8.copied') : t('v8.copyOutlineBtn'))),
                 ),
                 h('p', { className: 'dbt-detail-note' }, t('v8.collectionsOutlineBody')),
               ),
@@ -1010,7 +1026,11 @@ export function createDealBriefDrawer(
                     ? h('button', {
                       type: 'button',
                       className: 'dbt-text-btn',
-                      onClick: () => { setPrefill(r.prefill ?? null); setL2Mode('sandbox') },
+                      onClick: () => {
+                        setPrefill(r.prefill ?? null)
+                        setL2Mode('sandbox')
+                        if (bodyRef.current !== null) bodyRef.current.scrollTop = 0
+                      },
                     }, t('v8.inlineAskApplySandbox'))
                     : null,
                 )),
@@ -1020,6 +1040,7 @@ export function createDealBriefDrawer(
               h('input', {
                 type: 'text',
                 className: 'dbt-input',
+                'aria-label': t('drawerAskAria'),
                 value: askDraft,
                 placeholder: t('v8.inlineAskPlaceholder'),
                 onChange: (ev: { target?: { value?: string } }) => {
@@ -1027,8 +1048,8 @@ export function createDealBriefDrawer(
                   if (isAskControlled) onAskDraftChange(value)
                   else askLifecycle.edit(value)
                 },
-                onKeyDown: (ev: { key?: string; preventDefault?: () => void }) => {
-                  if (ev?.key === 'Enter') {
+                onKeyDown: (ev: { key?: string; isComposing?: boolean; keyCode?: number; nativeEvent?: { isComposing?: boolean; keyCode?: number }; preventDefault?: () => void }) => {
+                  if (isImeEnter(ev)) {
                     ev.preventDefault?.()
                     submitFreeAsk()
                   }

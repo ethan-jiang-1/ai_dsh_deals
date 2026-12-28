@@ -21,6 +21,7 @@ import { DEFAULT_RULES } from '../engine/rules-core.ts'
 import { computeCostBreakdownBars, computeSandboxPresets, normalizeQuoteCalcInput } from './cockpit-seams.ts'
 import { VERDICT, formatPct, rulerLayout } from './helpers.ts'
 import { buildSandboxDraftPrompt, isEnglishTranslator, type SandboxDraftChange } from './handoff-prompts.ts'
+import { copyTextWithFeedback, createInstanceIdHook } from './interaction-primitives.ts'
 
 export const SANDBOX_PREFILL_FIELDS = [
   'quoteWan',
@@ -165,14 +166,15 @@ function historyBaselineFromQuote(quote: QuoteRecordLike | null | undefined, eff
 
 function tagStyleForPercent(pct: number, staggerBottom = false) {
   const clamped = Math.max(0, Math.min(100, pct))
-  if (clamped <= 12) return { left: '0%', transform: 'none', top: staggerBottom ? '20px' : '0' }
-  if (clamped >= 88) return { right: '0%', transform: 'none', top: staggerBottom ? '20px' : '0' }
-  return { left: `${clamped}%`, transform: 'translateX(-50%)', top: staggerBottom ? '20px' : '0' }
+  if (clamped <= 14) return { left: '0%', transform: 'none', top: staggerBottom ? '20px' : '0', maxWidth: '100%' }
+  if (clamped >= 86) return { right: '0%', transform: 'none', top: staggerBottom ? '20px' : '0', maxWidth: '100%' }
+  return { left: `${Math.max(4, Math.min(96, clamped))}%`, transform: 'translateX(-50%)', top: staggerBottom ? '20px' : '0', maxWidth: '100%' }
 }
 
 export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
   const { h, Badge, VerdictBadge } = ui
   const { useEffect, useState } = React
+  const useInstanceId = createInstanceIdHook(React)
   const useMemo: <T>(factory: () => T, deps: readonly unknown[]) => T = React.useMemo
     ? (<T,>(factory: () => T, deps: readonly unknown[]) => React.useMemo!(factory, deps))
     : (<T,>(factory: () => T) => factory())
@@ -273,10 +275,12 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
     enableBattleCard = false,
   }: SandboxProps) {
     const quoteInputKey = JSON.stringify(quote?.inputs ?? null)
+    const instanceId = useInstanceId('dbt-sb')
     const baseDraft = useMemo(() => draftFromQuote(quote), [quote?.quoteId, quoteInputKey])
     const [draft, setDraft] = useState<QuoteDraft>(() => initialDraft ?? baseDraft)
     const [showBattleCard, setShowBattleCard] = useState(false)
-    const [battleCopied, setBattleCopied] = useState(false)
+    const [battleCopied, setBattleCopied] = useState<'idle' | 'ok' | 'err'>('idle')
+    const [draftFeedback, setDraftFeedback] = useState<string | null>(null)
     const lastGoodRef = useRef<ReturnType<typeof evaluateQuoteSandbox> | null>(null)
     const lastQuoteIdRef = useRef(quote?.quoteId)
     const lastQuoteInputRef = useRef(quoteInputKey)
@@ -287,6 +291,9 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
         lastQuoteIdRef.current = quote?.quoteId
         lastQuoteInputRef.current = quoteInputKey
         setDraft(draftFromQuote(quote))
+        setShowBattleCard(false)
+        setBattleCopied('idle')
+        setDraftFeedback(null)
         lastGoodRef.current = null
       }
     }, [quote?.quoteId, quoteInputKey, initialDraft])
@@ -379,7 +386,11 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
     const errMap = new Map(validation.errors.map((e) => [e.field, e.message]))
     const isDirty = !validation.ok
     const unsolvable = evalResult.sim.floor.priceCents === null || evalResult.sim.target.priceCents === null
-    const setField = (key: keyof QuoteDraft, value: string) => setDraft((prev) => ({ ...prev, [key]: value }))
+    const setField = (key: keyof QuoteDraft, value: string) => {
+      setBattleCopied('idle')
+      setDraftFeedback(null)
+      setDraft((prev) => ({ ...prev, [key]: value }))
+    }
     const baseMarginNum = evalResult.base.costs.grossMarginBps === null ? null : Number(evalResult.base.costs.grossMarginBps)
     const simMarginNum = evalResult.sim.costs.grossMarginBps === null ? null : Number(evalResult.sim.costs.grossMarginBps)
     const stressMarginNum = evalResult.historyStress?.triggered && evalResult.historyStress.stressMarginBps !== null
@@ -457,7 +468,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
             className: 'dbt-btn',
             'data-testid': 'v8-battle-card-toggle',
             'aria-expanded': showBattleCard,
-            onClick: () => { setShowBattleCard((v: boolean) => !v); setBattleCopied(false) },
+            onClick: () => { setShowBattleCard((v: boolean) => !v); setBattleCopied('idle') },
           }, t('v8.battleCardToggle')) : null,
           sessionAction ? sessionAction({ dirty: isDirty, evalResult, draft }) : null,
         ),
@@ -479,13 +490,9 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
             className: 'dbt-btn',
             onClick: () => {
               const text = buildBattleCardText()
-              if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                void navigator.clipboard.writeText(text).then(() => setBattleCopied(true)).catch(() => setBattleCopied(false))
-              } else {
-                setBattleCopied(false)
-              }
+              void copyTextWithFeedback(text).then((res) => setBattleCopied(res.ok ? 'ok' : 'err'))
             },
-          }, battleCopied ? t('v8.copied') : t('v8.copyBtn')),
+          }, battleCopied === 'ok' ? t('v8.copied') : (battleCopied === 'err' ? t('copyFailed') : t('v8.copyBtn'))),
         ),
         h('pre', { className: 'dbt-v8-battle-pre' }, buildBattleCardText()),
         h('p', { className: 'dbt-detail-note' }, t('v8.battleReadonlyNote')),
@@ -510,12 +517,14 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
               if (preset.unsolvable || preset.quoteAmountCents === null) return
               const wholeWan = preset.quoteAmountCents / 1_000_000n
               const fracWan = (preset.quoteAmountCents % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
-              setDraft((prev) => ({
-                ...prev,
+              setBattleCopied('idle')
+              setDraftFeedback(null)
+              setDraft({
+                ...baseDraft,
                 quoteWan: fracWan === '' ? wholeWan.toString() : `${wholeWan.toString()}.${fracWan}`,
                 warrantyYears: String(preset.warrantyYears),
                 fundingDays: String(preset.fundingDays),
-              }))
+              })
             },
           },
             h('span', null, scenarioLabel),
@@ -527,9 +536,9 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
       h('div', { className: 'dbt-detail-title' }, t('sandboxFormulaGroup')),
       h('div', { className: 'dbt-sandbox-grid' },
         h('div', { className: 'dbt-field' },
-          h('label', { htmlFor: `dbt-sb-wan-${quote.quoteId}` }, t('sandboxQuoteWan')),
+          h('label', { htmlFor: `${instanceId}-wan-${quote.quoteId}` }, t('sandboxQuoteWan')),
           h('input', {
-            id: `dbt-sb-wan-${quote.quoteId}`,
+            id: `${instanceId}-wan-${quote.quoteId}`,
             type: 'text',
             inputMode: 'decimal',
             className: 'dbt-input',
@@ -558,9 +567,9 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
           errMap.has('quoteWan') ? h('span', { className: 'dbt-field-err' }, errMap.get('quoteWan')) : null,
         ),
         h('div', { className: 'dbt-field' },
-          h('label', { htmlFor: `dbt-sb-pd-${quote.quoteId}` }, t('sandboxPersonDays')),
+          h('label', { htmlFor: `${instanceId}-pd-${quote.quoteId}` }, t('sandboxPersonDays')),
           h('input', {
-            id: `dbt-sb-pd-${quote.quoteId}`,
+            id: `${instanceId}-pd-${quote.quoteId}`,
             type: 'text',
             inputMode: 'decimal',
             className: 'dbt-input',
@@ -588,9 +597,9 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
           errMap.has('personDays') ? h('span', { className: 'dbt-field-err' }, errMap.get('personDays')) : null,
         ),
         h('div', { className: 'dbt-field' },
-          h('label', { htmlFor: `dbt-sb-war-${quote.quoteId}` }, t('sandboxWarrantyYears')),
+          h('label', { htmlFor: `${instanceId}-war-${quote.quoteId}` }, t('sandboxWarrantyYears')),
           h('input', {
-            id: `dbt-sb-war-${quote.quoteId}`,
+            id: `${instanceId}-war-${quote.quoteId}`,
             type: 'text',
             inputMode: 'numeric',
             className: 'dbt-input',
@@ -610,9 +619,9 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
           errMap.has('warrantyYears') ? h('span', { className: 'dbt-field-err' }, errMap.get('warrantyYears')) : null,
         ),
         h('div', { className: 'dbt-field' },
-          h('label', { htmlFor: `dbt-sb-fund-${quote.quoteId}` }, t('sandboxFundingDays')),
+          h('label', { htmlFor: `${instanceId}-fund-${quote.quoteId}` }, t('sandboxFundingDays')),
           h('input', {
-            id: `dbt-sb-fund-${quote.quoteId}`,
+            id: `${instanceId}-fund-${quote.quoteId}`,
             type: 'text',
             inputMode: 'numeric',
             className: 'dbt-input',
@@ -636,9 +645,9 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
       h('div', { className: 'dbt-cashflow-group', 'data-testid': 'sandbox-cashflow-group' },
         h('span', { className: 'dbt-cashflow-label' }, t('sandboxCashflowGroup')),
         h('div', { className: 'dbt-field', style: { maxWidth: 260 } },
-          h('label', { htmlFor: `dbt-sb-adv-${quote.quoteId}` }, t('sandboxAdvancePct')),
+          h('label', { htmlFor: `${instanceId}-adv-${quote.quoteId}` }, t('sandboxAdvancePct')),
           h('input', {
-            id: `dbt-sb-adv-${quote.quoteId}`,
+            id: `${instanceId}-adv-${quote.quoteId}`,
             type: 'text',
             inputMode: 'decimal',
             className: 'dbt-input',
@@ -775,8 +784,9 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
                 verdictText,
                 changes,
               }))
+              setDraftFeedback(t('draftInserted'))
             },
-          }, t('sandboxInsertDraft')),
+          }, draftFeedback ? `${draftFeedback} ✓` : t('sandboxInsertDraft')),
         ) : null,
       ),
     )

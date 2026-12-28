@@ -15,6 +15,7 @@ import type {
   DealBoardTone,
 } from '../engine/deal-board.ts'
 import { isEnglishTranslator } from './handoff-prompts.ts'
+import { isImeEnter } from './interaction-primitives.ts'
 import { formatCompactMoney, formatMoney, formatPct, safeIntOrNull } from './helpers.ts'
 
 type TranslateFn = (key: string) => string
@@ -553,9 +554,10 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
               return h('button', {
                 key: `${item.kind}-${item.dealId}`,
                 type: 'button',
+                id: `dbt-v8-focus-${item.dealId}`,
                 className: `dbt-v8-urgent-card ${isDanger ? 'is-danger' : 'is-warn'}`,
                 'data-testid': `v8-focus-pill-${item.dealId}`,
-                onClick: () => onSelectDeal(item.dealId),
+                onClick: () => onSelectDeal(item.dealId, `dbt-v8-focus-${item.dealId}`),
               },
                 h('span', { className: 'dbt-v8-urgent-top' },
                   h('span', { className: 'dbt-v8-focus-dot', 'aria-hidden': true }),
@@ -667,6 +669,7 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             type: 'search',
             className: 'dbt-input dbt-v8-search',
             'data-testid': 'v8-search-input',
+            'aria-label': t('searchDealsAria'),
             value: searchQuery,
             placeholder: t('v8.searchPlaceholder'),
             onChange: (ev: { target?: { value?: string } }) => setSearchQuery(String(ev?.target?.value ?? '')),
@@ -752,6 +755,7 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
   }: Day0ColdStartProps) {
     const [draft, setDraft] = useState('')
     const [submitting, setSubmitting] = useState(false)
+    const [launchError, setLaunchError] = useState<string | null>(null)
     const isEn = isEnglishTranslator(t)
     const displayMessage = isEn
       ? (data?.code === 'DATA_EMPTY'
@@ -766,13 +770,20 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
       const trimmed = draft.trim()
       if (!trimmed || !onLaunchPrompt || submitting) return
       setSubmitting(true)
+      setLaunchError(null)
       try {
         const result = await onLaunchPrompt(trimmed)
         if (result !== null && typeof result === 'object' && (result as { readonly ok?: unknown }).ok === true) {
           setDraft('')
+          setLaunchError(null)
+        } else if (result && typeof result === 'object') {
+          const msg = (result as { readonly message?: unknown; readonly code?: unknown }).message
+            ?? (result as { readonly code?: unknown }).code
+          setLaunchError(typeof msg === 'string' && msg.trim() ? msg.trim() : t('loadFailed'))
         }
-      } catch {
+      } catch (err) {
         // Keep the user's draft intact when launching fails or throws.
+        setLaunchError(err instanceof Error ? err.message : String(err))
       } finally {
         setSubmitting(false)
       }
@@ -796,16 +807,21 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
           h('textarea', {
             className: 'dbt-input dbt-v8-day0-input',
             rows: 3,
+            'aria-label': t('day0InputAria'),
             value: draft,
             placeholder: t('v8.day0Placeholder'),
-            onChange: (ev: { target?: { value?: string } }) => setDraft(String(ev?.target?.value ?? '')),
-            onKeyDown: (ev: { key?: string; metaKey?: boolean; ctrlKey?: boolean; preventDefault?: () => void }) => {
-              if (ev?.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+            onChange: (ev: { target?: { value?: string } }) => {
+              setLaunchError(null)
+              setDraft(String(ev?.target?.value ?? ''))
+            },
+            onKeyDown: (ev: { key?: string; metaKey?: boolean; ctrlKey?: boolean; isComposing?: boolean; keyCode?: number; nativeEvent?: { isComposing?: boolean; keyCode?: number }; preventDefault?: () => void }) => {
+              if (isImeEnter(ev) && (ev.metaKey || ev.ctrlKey)) {
                 ev.preventDefault?.()
                 void submit()
               }
             },
           }),
+          launchError ? h('p', { className: 'dbt-inline-error', role: 'alert' }, launchError) : null,
           h('div', { className: 'dbt-v8-day0-actions' },
             h('button', {
               type: 'button',

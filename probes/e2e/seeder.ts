@@ -241,6 +241,192 @@ export function apply(ctx) {
           session.append('step/end', { turn: 2, step: 2 });
           session.append('turn/end', { turn: 2, reason: { kind: 'completed' } });
           await ctx.sessions.flush(session);
+        } else if (mode === 'long_thread') {
+          const turns = Math.max(4, Math.min(24, Number(url.searchParams.get('turns') || '12')));
+          const evidenceId = url.searchParams.get('evidenceId') || '';
+          const evidenceFile = url.searchParams.get('evidenceFile') || '销售/报价单.csv';
+          const evChips = evidenceId ? [{ evidenceId, kind: 'table', file: evidenceFile, locator: 'BJ-2026-1201', excerpt: '报价金额 880 万', verified: true }] : [];
+          for (let turn = 1; turn <= turns; turn += 1) {
+            const baseTs = now + turn * 100;
+            session.append('turn/start', { turn });
+            session.append('user/message', {
+              id: 'msg_u_' + turn + '_' + randomUUID().slice(0, 6),
+              role: 'user',
+              createdAt: baseTs,
+              source: { kind: 'user' },
+              content: [{ type: 'text', text: '第 ' + turn + ' 轮追问：核查江北机场固定包干报价、现金流峰值、质保条款与回款节点风险。' }],
+            }, { surfaceOp: 'append' });
+            if (turn === 1) {
+              const callId = 'call_e2e_lt_quote_' + randomUUID().slice(0, 6);
+              session.append('step/start', { turn, step: 1 });
+              session.append('tool/call', {
+                turn, step: 1, callId, name: 'deals_quote',
+                arguments: JSON.stringify({ quoteId: 'BJ-2026-1201' }),
+              });
+              session.append('tool/result', {
+                turn, step: 1,
+                message: {
+                  id: 'msg_t_' + turn + '_' + randomUUID().slice(0, 6),
+                  role: 'tool',
+                  createdAt: baseTs + 10,
+                  source: { kind: 'tool', callId },
+                  toolCallId: callId,
+                  content: [{ type: 'text', text: 'BJ-2026-1201 真实毛利 8.86%，不能接' }],
+                },
+                meta: {
+                  schemaVersion: 1,
+                  kind: 'quote',
+                  asOf,
+                  quarter: '2026Q4',
+                  ledgerSignature: sig,
+                  anchorType: 'quote',
+                  anchorId: 'BJ-2026-1201',
+                  anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',
+                  verdict: '不能接',
+                  headline: '江北机场报价 880 万真实毛利 8.86%，低于底线 12.00%',
+                  evidenceRouteCompatible: true,
+                  rows: [
+                    { label: '报价单', value: 'BJ-2026-1201' },
+                    { label: '真实毛利', value: '8.86%', tone: 'danger' },
+                    { label: '判定', value: '不能接', tone: 'danger' },
+                  ],
+                  compareRows: [
+                    { label: '报价金额', before: '880 万', after: '850 万', delta: '-30 万' },
+                    { label: '真实毛利', before: '8.86%', after: '5.84%', delta: '-3.02%' },
+                  ],
+                  evidenceChips: evChips,
+                },
+              }, { surfaceOp: 'append' });
+              session.append('step/end', { turn, step: 1 });
+            } else if (turn === 2) {
+              const callId = 'call_e2e_lt_audit_' + randomUUID().slice(0, 6);
+              session.append('step/start', { turn, step: 1 });
+              session.append('tool/call', {
+                turn, step: 1, callId, name: 'deals_audit_workflow',
+                arguments: JSON.stringify({ workflowId: 'wf-fixed-delivery-sow-audit', dealId: 'OPP-1101' }),
+              });
+              session.append('tool/result', {
+                turn, step: 1,
+                message: {
+                  id: 'msg_t_' + turn + '_' + randomUUID().slice(0, 6),
+                  role: 'tool',
+                  createdAt: baseTs + 10,
+                  source: { kind: 'tool', callId },
+                  toolCallId: callId,
+                  content: [{ type: 'text', text: 'wf-fixed-delivery-sow-audit 核查完成：不能接（毛利低于底线）' }],
+                },
+                meta: {
+                  schemaVersion: 2,
+                  kind: 'workflow-audit',
+                  callId,
+                  workflowId: 'wf-fixed-delivery-sow-audit',
+                  title: '固定包干范围与毛利双岗核查',
+                  mode: 'live',
+                  status: 'completed',
+                  verdict: '不能接',
+                  archetypeId: 'fixed-delivery',
+                  dealId: 'OPP-1101',
+                  dealTitle: '江北机场智慧运维一期',
+                  customer: '江北机场',
+                  asOf,
+                  quarter: '2026Q4',
+                  ledgerSignature: sig,
+                  dataDir: '',
+                  evidenceRouteCompatible: true,
+                  headline: '江北机场固定包干双岗核查完成：真实毛利 8.86% 低于底线 12.00%',
+                  humanApprovalNeeded: false,
+                  steps: [
+                    {
+                      stepId: 'scope-review',
+                      roleId: 'delivery-lead',
+                      titleZh: '交付范围核查',
+                      titleEn: 'Scope review',
+                      kind: 'llm-subagent',
+                      wave: 1,
+                      status: 'passed',
+                      attempts: 1,
+                      allowedEvidenceScopes: ['opportunity', 'quote'],
+                      checks: [
+                        {
+                          checkId: 'sow-clarity',
+                          phase: 'exit',
+                          labelZh: '范围边界已书面确认',
+                          labelEn: 'SOW boundary confirmed',
+                          lockLevel: 'policy',
+                          severity: 'warn',
+                          passed: false,
+                          action: 'downgrade',
+                          detail: '范围边界字段为「否」',
+                        },
+                      ],
+                    },
+                    {
+                      stepId: 'host-judge',
+                      roleId: 'host-calculator',
+                      titleZh: '确定性算账判定',
+                      titleEn: 'Deterministic verdict',
+                      kind: 'host-deterministic',
+                      wave: 2,
+                      status: 'passed',
+                      attempts: 1,
+                      allowedEvidenceScopes: ['quote'],
+                      checks: [
+                        {
+                          checkId: 'floor-margin',
+                          phase: 'exit',
+                          labelZh: '毛利率不低于底线',
+                          labelEn: 'Margin meets floor',
+                          lockLevel: 'invariant',
+                          severity: 'blocker',
+                          passed: false,
+                          action: 'reject',
+                          detail: '8.86% < 12.00%',
+                        },
+                      ],
+                    },
+                  ],
+                  gateSummary: {
+                    total: 2, passed: 0, retried: 0, downgraded: 1, escalated: 0, blocked: 1, invariantTotal: 1, policyTotal: 1,
+                  },
+                  clarifyQuestions: [],
+                  evidenceChips: evChips,
+                },
+              }, { surfaceOp: 'append' });
+              session.append('step/end', { turn, step: 1 });
+            }
+            const assistantStep = turn <= 2 ? 2 : 1;
+            const actionCardBlock = turn === turns
+              ? '\\n\\n\`\`\`action-card\\n' + JSON.stringify({
+                action: 'deals_review_action',
+                title: '补齐江北机场范围边界与预算确认',
+                brief: '当前毛利 8.86% 低于底线，建议先收集缺失证据。',
+                details: {
+                  kind: 'collect-missing-evidence',
+                  archetypeId: 'fixed-delivery',
+                  dealTitle: '江北机场智慧运维一期',
+                  missingItems: ['书面范围边界确认', '客户预算口确认'],
+                },
+              }) + '\\n\`\`\`'
+              : '';
+            session.append('step/start', { turn, step: assistantStep });
+            session.append('assistant/message', {
+              turn, step: assistantStep,
+              message: {
+                id: 'msg_a_' + turn + '_' + randomUUID().slice(0, 6),
+                role: 'assistant',
+                createdAt: baseTs + 30,
+                source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-chat' },
+                content: [{
+                  type: 'text',
+                  text: '第 ' + turn + ' 轮只读复核结论：BJ-2026-1201 当前真实毛利 8.86%，低于底线 12.00%。若维持 180 天账期与 3 年质保，资金占用及质保成本会进一步侵蚀利润。建议优先锁定范围边界、把预付款提到 30% 以上，并复核交付人天假设。' + actionCardBlock,
+                }],
+              },
+              stream: [],
+            }, { surfaceOp: 'append' });
+            session.append('step/end', { turn, step: assistantStep });
+            session.append('turn/end', { turn, reason: { kind: 'completed' } });
+          }
+          await ctx.sessions.flush(session);
         }
       } catch (err) {
         return new Response(JSON.stringify({ ok: false, error: String(err) }), {

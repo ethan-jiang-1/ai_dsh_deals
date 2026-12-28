@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url'
 import { redactToken } from '../shared/page-diagnostics.ts'
 import { PageRuntimeGuard } from '../shared/page-runtime-guard.ts'
 import { dismissWelcomeNotice, welcomeNoticeAcknowledged } from '../shared/page-welcome.ts'
+import { FAVICON_URL } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
 import { assertEvidenceSurvivedCleanup, captureScratchDirs, stopProcessTree } from '../shared/runtime-fixture.ts'
 import { repoPnpmStoreEnv } from '../../tools/harness/pnpm-store.ts'
 import { waitFor, waitForDom, waitForFrames } from '../shared/wait-for.ts'
@@ -1715,8 +1716,35 @@ async function runSharedProfileAssertions(chromeBinary: string) {
 
     const snap = await browser.evaluate(`(async () => (await fetch('/deals-butler/snapshot')).json())()`)
     if (snap?.shellMode !== 'shared') throw new Error(`shared profile returned shellMode=${snap?.shellMode}`)
-    const hasGuard = await browser.evaluate(`Boolean(document.querySelector('[data-deals-new-session-guard]'))`)
-    if (hasGuard) throw new Error('shared profile unexpectedly mounted standalone new-session guard')
+    const hijack = await browser.evaluate(`(() => {
+      const iconHrefs = [...document.querySelectorAll('link[rel="icon"]')].map((el) => el.getAttribute('href') || '');
+      const title = document.title || '';
+      const hasGuard = Boolean(document.querySelector('[data-deals-new-session-guard]'));
+      const dealsHomeActive = Boolean(document.querySelector('[data-testid="v8-deal-board"]'));
+      const brandOverrides = Boolean(document.querySelector('[data-testid="deals-brand-mark"], [data-testid="deals-brand-name"]'));
+      const bodyHeaderText = (document.querySelector('header, nav, [class*="brand"]')?.textContent || '').trim();
+      return {
+        title,
+        iconHrefs,
+        hasGuard,
+        dealsHomeActive,
+        brandOverrides,
+        bodyHasDealsBrand: bodyHeaderText.includes('生意管家') || bodyHeaderText.includes('Business butler'),
+      };
+    })()`)
+    if (hijack.hasGuard) throw new Error('shared profile unexpectedly mounted standalone new-session guard')
+    if (hijack.title.includes('生意管家') || hijack.title.includes('Business butler')) {
+      throw new Error(`shared profile hijacked document.title: ${hijack.title}`)
+    }
+    if (hijack.iconHrefs.includes(FAVICON_URL)) {
+      throw new Error(`shared profile hijacked favicon: ${JSON.stringify(hijack.iconHrefs)}`)
+    }
+    if (hijack.dealsHomeActive) {
+      throw new Error('shared profile forced deals home panel as initial view')
+    }
+    if (hijack.brandOverrides || hijack.bodyHasDealsBrand) {
+      throw new Error(`shared profile leaked deals brand override: ${JSON.stringify(hijack)}`)
+    }
 
     const clicked = await browser.evaluate(`(() => {
       const btn = document.querySelector('button[aria-label="新建会话"], button[aria-label="New session"]');

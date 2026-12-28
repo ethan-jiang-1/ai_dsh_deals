@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { verifyDocsAndLinks } from '../../checks/rules/docs-and-links.ts'
+import { CLIENT_CONTRACT_RULE_IDS } from '../../checks/rules/client-contracts.ts'
 import { INVARIANT_RULE_IDS } from '../../checks/rules/code-invariants.ts'
 
 function withTempRoot(files: Record<string, string>, fn: (root: string) => void): void {
@@ -20,8 +21,8 @@ function withTempRoot(files: Record<string, string>, fn: (root: string) => void)
   }
 }
 
-test('RULE-ENFORCER-MAP sync check flags missing INVARIANT_RULE_IDS and mismatched effectiveFrom', () => {
-  const allRules = INVARIANT_RULE_IDS.map((id) => `| ${id} | 确定性 | L2 | ok |`).join('\n')
+test('RULE-ENFORCER-MAP sync check flags missing INVARIANT_RULE_IDS, CLIENT_CONTRACT_RULE_IDS and mismatched effectiveFrom', () => {
+  const allRules = [...INVARIANT_RULE_IDS, ...CLIENT_CONTRACT_RULE_IDS].map((id) => `| ${id} | 确定性 | L2 | ok |`).join('\n')
   withTempRoot(
     {
       'checks/rules/mistake-classes.json': JSON.stringify({ schema: 1, effectiveFrom: '2026-12-26', canonical: [], legacyAliases: {} }),
@@ -32,12 +33,14 @@ test('RULE-ENFORCER-MAP sync check flags missing INVARIANT_RULE_IDS and mismatch
       assert.equal(ok.some((p) => p.includes('RULE-ENFORCER-MAP.md')), false, JSON.stringify(ok))
 
       const dropped = INVARIANT_RULE_IDS[INVARIANT_RULE_IDS.length - 1]
+      const droppedClient = CLIENT_CONTRACT_RULE_IDS[CLIENT_CONTRACT_RULE_IDS.length - 1]
       writeFileSync(
         join(root, 'docs/verification/RULE-ENFORCER-MAP.md'),
-        `# map\n${INVARIANT_RULE_IDS.slice(0, -1).map((id) => `| ${id} |`).join('\n')}\n\`effectiveFrom: 2026-12-27\`\n`,
+        `# map\n${[...INVARIANT_RULE_IDS.slice(0, -1), ...CLIENT_CONTRACT_RULE_IDS.slice(0, -1)].map((id) => `| ${id} |`).join('\n')}\n\`effectiveFrom: 2026-12-27\`\n`,
       )
       const bad = verifyDocsAndLinks(root)
       assert.ok(bad.some((p) => p.includes('RULE-ENFORCER-MAP.md') && p.includes(dropped)), JSON.stringify(bad))
+      assert.ok(bad.some((p) => p.includes('RULE-ENFORCER-MAP.md') && p.includes(droppedClient)), JSON.stringify(bad))
       assert.ok(bad.some((p) => p.includes('RULE-ENFORCER-MAP.md') && p.includes('effectiveFrom')), JSON.stringify(bad))
     },
   )

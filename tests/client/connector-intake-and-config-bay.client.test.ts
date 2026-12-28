@@ -118,9 +118,9 @@ test('Issue 02 Layer A: plugin exposes connectorStore, connectorApi, 31 slots, a
   assert.equal(panellistItems.length, 1, 'must NOT add any new left-sidebar primary nav item')
   assert.equal(panellistItems[0].opts.id, 'deals')
 
-  // Single root shell.overlay slot registered (33 total static slots incl. deals_analyze_deal & deals_audit_workflow toolviews)
+  // Single root shell.overlay slot registered (29 static shared-safe slots; brand/guide/permission/desk/hub mount dynamically in standalone)
   assert.equal(env.activeRegs().filter((r) => r.opts.name === 'shell.overlay' && r.opts.id === 'deals-connector-overlay').length, 1)
-  assert.equal(env.activeRegs().length, 33)
+  assert.equal(env.activeRegs().length, 29)
 
   // Shared mode: overlay stays null and Seam #1/#2 extensions remain empty
   env.plugin.fusionStore.setSnapshotData({ ...STANDALONE_SNAPSHOT, shellMode: 'shared' })

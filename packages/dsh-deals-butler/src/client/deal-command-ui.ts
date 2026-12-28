@@ -6,6 +6,7 @@
  * non-`deals` sessions. Zero external dependencies, zero explicit `any`.
  */
 import { isEnglishTranslator } from './handoff-prompts.ts'
+import { formatRemoteCommandError } from './dsh-bridge.ts'
 
 interface DealBlueprintSummaryLike {
   readonly id?: string
@@ -206,7 +207,7 @@ export function registerDealCommandUi(
           if (res && typeof res === 'object' && 'ok' in res) {
             const rr = res as { readonly ok?: boolean; readonly value?: unknown; readonly error?: unknown }
             if (rr.ok === false || rr.value === undefined) {
-              throw new Error(rr.error ? String(rr.error) : 'deal command failed')
+              throw new Error(rr.error ? formatRemoteCommandError(rr.error) : 'deal command failed')
             }
           }
           // Intentionally do NOT call commandUi.dismiss('deal') here:
@@ -223,6 +224,7 @@ export function registerDealCommandUi(
   if (typeof ctx?.inject === 'function') {
     let attached = false
     ctx.inject(['commandUi'], (scoped) => {
+      if (attached) return
       if (scoped.commandUi && typeof scoped.commandUi.decorate === 'function') {
         attach(scoped.commandUi, scoped)
         attached = true

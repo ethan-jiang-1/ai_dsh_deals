@@ -19,6 +19,7 @@
 | [rules/agent-notes.ts](rules/agent-notes.ts) | Agent Note 生命周期、目录、头部与章节检查（`pnpm notes:verify`） |
 | [rules/backlog.ts](rules/backlog.ts) | backlog 形状、状态、索引镜像、活跃 bug 索引、`issue-evidence`/`fix-evidence` 与取号（`pnpm backlog:verify` / `backlog:next-bug-id`） |
 | [rules/code-invariants.ts](rules/code-invariants.ts) | AST 代码不变量门禁（规则清单以 `INVARIANT_RULE_IDS` 为唯一事实源），配只降不升棘轮 [rules/code-invariants-ratchet.json](rules/code-invariants-ratchet.json) 与三锁豁免 |
+| [rules/client-contracts.ts](rules/client-contracts.ts) | 客户端 TS AST 契约门禁（7 条零容忍规则，清单以 `CLIENT_CONTRACT_RULE_IDS` 为唯一事实源）：虚构 DSH API、假暗色选择器、`:root` `--dbt-*` 冻结、未定义 `dbt-*` 类名、直调剪贴板、未守卫 Enter、未隔离 standalone 品牌/启动跳转 |
 | [rules/module-boundaries.ts](rules/module-boundaries.ts) | TS AST 模块边界门禁（7 条规则：零循环依赖、禁 `src/` `export *` Barrel、单向分层、`client` 传递浏览器安全含裸 `isBuiltin`、`tools/` 禁引 `probes/`、包源码 `package-src-containment`、非测试代码 `tests-folder-is-private`） |
 | [rules/test-architecture.ts](rules/test-architecture.ts) | 测试架构 3.0 单一规则源：禁 `tests/repro`、AST 校验 `knownBug()` 仅绑活跃卡、禁新建批次命名测试文件 |
 | [rules/verification-current.ts](rules/verification-current.ts) | `docs/verification/current-verification.json` 的 `sourceDigest` 与可重算计数 freshness（`pnpm verification:digest`） |
@@ -58,6 +59,11 @@
 - **Authority：** `checks/rules/module-boundaries.ts`（编排于 `checks/verify.ts`，复用 `checks/lib/shared-fs.ts`、`checks/lib/module-specifiers.ts` 与 Node `isBuiltin`）。
 - **Bad inputs：** runtime 或 type-only 相对循环依赖；`packages/dsh-deals-butler/src/` 内的 `export *` 巨型 Barrel；违反单向分层的跨层 import（`engine -> tools/host/client`、`client/host -> tools` 等）；从 `src/client/index.ts` 出发的运行时传递链路引用 `node:*`/裸 Node 内建模块（`isBuiltin`）/`src/host/`/`src/tools/`；`tools/` 引用 `probes/`；`packages/<pkg>/src/` 相对路径逃出所属包 `src/`；`packages/`/`checks/`/`tools/`/`probes/`/`benchmarks/` 引用 `tests/`。
 - **Proof：** `tests/checks/module-boundaries.contract.test.ts` + `checks/gate-negative.ts`（7 条变异）。
+
+### 客户端 AST 契约门禁
+- **Authority：** `checks/rules/client-contracts.ts`（编排于 `checks/verify.ts`，规则清单 `CLIENT_CONTRACT_RULE_IDS`）。
+- **Bad inputs：** 虚构 `setExpanded`/`sidebarRight.expanded`/`initializeDefault().value`/boolean `replaceTab`/`openResource` 冲突参数；`[data-theme="dark"]` 与人工注入 `data-theme`；任意 `src/client/*.ts` 内 `:root` 冻结 `--dbt-*`（含 CSS 嵌套）；未在 `styles.ts` 定义的字面量 `dbt-*` 类名；`interaction-primitives.ts` 外的 `clipboard.writeText`（含方括号与解构）；未按分支守卫 IME 的 Enter 或 `switch(ev.key)`；未受 standalone 守卫的 brand/permission/view 槽位、favicon、`document.title` 或启动期 `layout.selectPanel()`。
+- **Proof：** `tests/checks/client-contracts.contract.test.ts` + `checks/gate-negative.ts`（+7 规则变异 + 1 `RULE-ENFORCER-MAP` 同步变异）+ `pnpm probe:dsh-contract`（真 DSH 令牌/`SlotMap`/`ISidebarRight`）。
 
 ### 本机绝对路径、棘轮收紧与防逃逸 4.0 AST 门禁
 - **Authority：** `checks/rules/private-paths.ts`、`checks/rules/code-invariants.ts`、`checks/rules/code-invariants-ratchet.json`、`checks/lib/shared-fs.ts`、`checks/lib/shared-markdown.ts`、`checks/lib/module-specifiers.ts`。

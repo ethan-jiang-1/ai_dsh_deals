@@ -224,10 +224,15 @@ export function createSessionBridge(_React: ReactLike, ui: UiPrimitives) {
           ),
           data?.ok ? h(Badge, { tone: 'neutral' }, `${t('rhythmContextPrefix')} · ${data.quarter ?? ''} · ${data.asOf ?? ''}`) : null,
         ),
-        bridgeStatus ? h('div', {
-          className: `dbt-sandbox-banner ${bridgeStatus.ok ? '' : 'invalid'}`,
-          role: bridgeStatus.ok ? 'status' : 'alert',
-        }, formatBridgeStatusMessage(t, bridgeStatus)) : null,
+        (() => {
+          if (!bridgeStatus) return null
+          const msg = formatBridgeStatusMessage(t, bridgeStatus)
+          if (!msg) return null
+          return h('div', {
+            className: `dbt-sandbox-banner ${bridgeStatus.ok ? 'ok' : 'invalid'}`,
+            role: bridgeStatus.ok ? 'status' : 'alert',
+          }, msg)
+        })(),
       ),
       h('div', { className: 'dbt-rhythm-grid' },
         slots.map((slot) => h('article', { key: slot.id, className: 'dbt-rhythm-card' },

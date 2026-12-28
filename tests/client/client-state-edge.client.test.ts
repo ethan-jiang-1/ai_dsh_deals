@@ -86,8 +86,9 @@ test('BUG-179: the time-material scale slider covers the engine scaleBps domain 
   const ui: any = createUiPrimitives(React)
   const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
   const markup = renderToStaticMarkup(React.createElement(DealCanvasPanel as any, { t: (k: string) => k, meta, density: 'full' }))
-  const tag = markup.match(/<input[^>]*id="lever-scaleBps"[^>]*>/)?.[0]
+  const tag = markup.match(/<input[^>]*data-lever-id="scaleBps"[^>]*>/)?.[0]
   assert.ok(tag)
+  assert.match(tag, /id="dbt-cv-\d+-lever-scaleBps"/)
   const attr = (name: string) => tag!.match(new RegExp(`${name}="([^"]+)"`))?.[1]
   assert.equal(attr('value'), '50000')
   assert.ok(Number(attr('max')) >= 50000)

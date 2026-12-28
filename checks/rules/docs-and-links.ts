@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { parseDocument } from 'yaml'
 import { DEFAULT_SKIPPED_DIRS, walkRepoFiles } from '../lib/shared-fs.ts'
 import { ARCHIVED_MOVED_PATHS, isAllowedArchivedLegacyPath, stripFencedCode } from '../lib/shared-markdown.ts'
+import { CLIENT_CONTRACT_RULE_IDS } from './client-contracts.ts'
 import { INVARIANT_RULE_IDS } from './code-invariants.ts'
 
 const AGENTS_MAX_LINES = 70
@@ -245,6 +246,11 @@ function checkRuleEnforcerMapSync(root: string, fail: (msg: string) => void): vo
   for (const ruleId of INVARIANT_RULE_IDS) {
     if (!mapText.includes(ruleId)) {
       fail(`${mapRel} 缺少 code-invariants 规则：${ruleId}`)
+    }
+  }
+  for (const ruleId of CLIENT_CONTRACT_RULE_IDS) {
+    if (!mapText.includes(ruleId)) {
+      fail(`${mapRel} 缺少 client-contracts 规则：${ruleId}`)
     }
   }
   const classesRaw = readText(join(root, 'checks/rules/mistake-classes.json'))

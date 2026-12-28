@@ -4,7 +4,8 @@
 
 ## 当前阶段
 
-**2026-12-27：** 活跃 backlog 中 `待落地` 卡为 0 张。近期已归档里程碑：
+**2026-12-28：** 活跃 backlog 中 `待落地` 卡为 0 张。近期已归档里程碑：
+- [客户端契约底座、基础交互修复、L2 静态/真 DSH 门禁与浏览器物理不变量引擎](../../_backlog/_archived/settled_issues/2026-12-28-client-interaction-scroll-and-e2e-fundamentals.md)（支撑研究 [client-interaction-scroll-and-e2e-fundamentals](../../_backlog/_archived/research/client-interaction-scroll-and-e2e-fundamentals/README.md)，[架构 Note](../../notes/implemented/architecture/2026-12-28-client-contract-primitives-and-browser-invariants.md)，正式取代 2026-12-25 `source: e2e <5%` 停止线）。
 - [三面散文卫生、评测尺子修复与“先证有效再动手”治理落地（S1–S5 + 决策项 A）](../../_backlog/_archived/settled_issues/2026-12-27-three-plane-prose-and-agent-control-hygiene.md)（支撑研究 [three-plane-prose-and-agent-control-hygiene](../../_backlog/_archived/research/three-plane-prose-and-agent-control-hygiene/README.md)，[负知识 Note](../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md)）。
 - [两头 Schema、多角色回执闭环、双编辑行为测与零泄题 Eval 加固（Wave 1–4）](../../_backlog/_archived/settled_issues/2026-12-26-shape-data-and-evals-hardening.md)（支撑研究 [shape-data-and-evals-adoption](../../_backlog/_archived/research/shape-data-and-evals-adoption/README.md)，[架构 Note](../../notes/implemented/architecture/2026-12-26-shape-data-and-evals-hardening.md)）。
 - [V9 跨页体验收口、单锚点导航、人机唯一编码与底层缺陷闭环](../../_backlog/_archived/settled_issues/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)（支撑研究 [v9-ux-coherence-and-surface-audit](../../_backlog/_archived/research/v9-ux-coherence-and-surface-audit/README.md)，[V9 Note](../../notes/implemented/architecture/2026-12-26-v9-ux-coherence-and-single-anchor-navigation.md)）。

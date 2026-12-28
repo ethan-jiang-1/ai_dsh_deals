@@ -18,6 +18,7 @@ import {
   buildVendorReadonlyBrief,
 } from './connector-model.ts'
 import { isEnglishTranslator } from './handoff-prompts.ts'
+import { copyTextWithFeedback, isImeEnter } from './interaction-primitives.ts'
 
 export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Badge'>, connectorStore: ConnectorOverlayStore) {
   const { h, Badge } = ui
@@ -32,7 +33,9 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     // Unconditional top-level hook for Rules of Hooks invariance. The form
     // drafts live in connectorStore.advancedDraft, so a Hub tab switch that
     // unmounts this component (or closing the overlay) does not erase them.
-    const [copiedBrief, setCopiedBrief] = useState(false)
+    const [copiedBrief, setCopiedBrief] = useState<'idle' | 'ok' | 'err'>('idle')
+    const [copiedFirewall, setCopiedFirewall] = useState<'idle' | 'ok' | 'err'>('idle')
+    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
     const t: TranslatorFn = typeof props?.t === 'function' ? (props.t as TranslatorFn) : (k: string) => k
     const trOr = (key: string, fallback: string) => {
@@ -67,12 +70,16 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     }
 
     const handleCopyBrief = () => {
-      try {
-        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-          void navigator.clipboard.writeText(vendorBrief)
-        }
-      } catch { /* offline clipboard fallback */ }
-      setCopiedBrief(true)
+      void copyTextWithFeedback(vendorBrief).then((res) => {
+        setCopiedBrief(res.ok ? 'ok' : 'err')
+      })
+    }
+
+    const handleMcpSubmit = () => {
+      if (!mcpName.trim() || !mcpUrl.trim()) return
+      void connectorStore.saveCustomMcpLive({ serverName: mcpName, url: mcpUrl, credentialRef: mcpCred }).then((res) => {
+        if (res?.ok) connectorStore.setAdvancedDraft({ mcpName: '', mcpUrl: '', mcpCred: '' })
+      })
     }
 
     const content = h('div', {
@@ -223,15 +230,17 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                   type: 'text',
                   className: 'dbt-input',
                   'data-testid': 'ai-concierge-input',
+                  'aria-label': t('aiConciergeAria'),
                   value: aiInput,
                   placeholder: t('bayAiPlaceholder'),
                   onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ aiInput: String(ev?.target?.value ?? '') }),
-                  onKeyDown: (ev: ClientEventLike) => { if (ev?.key === 'Enter') handleAiSend() },
+                  onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleAiSend() },
                 }),
                 h('button', {
                   type: 'button',
                   className: 'dbt-btn dbt-btn-primary',
                   'data-testid': 'ai-concierge-send',
+                  disabled: !aiInput.trim(),
                   onClick: handleAiSend,
                 }, t('bayAiSend')),
               ),
@@ -248,14 +257,14 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                 state.undoStack.length === 0
                   ? h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } }, t('bayUndoEmpty'))
                   : h('div', { style: { display: 'grid', gap: 6, marginTop: 6 } },
-                    state.undoStack.map((u) => h('div', { key: u.id, className: 'dbt-undo-row' },
+                    state.undoStack.map((u, idx) => h('div', { key: u.id, className: 'dbt-undo-row' },
                       h('span', null, `${formatUndoLabel(u)} · ${u.at}`),
-                      h('button', {
+                      idx === 0 ? h('button', {
                         type: 'button',
                         className: 'dbt-btn',
                         'data-testid': 'ai-undo-btn',
                         onClick: () => connectorStore.undoLastChange(),
-                      }, t('bayUndoBtn')),
+                      }, t('bayUndoBtn')) : null,
                     )),
                   ),
               ),
@@ -410,12 +419,29 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                               'data-testid': `mcp-toggle-${srv.serverName}`,
                               onClick: () => { void connectorStore.setCustomMcpEnabledLive(srv.id, !isConfiguredEnabled) },
                             }, isConfiguredEnabled ? t('bayDisableBtn') : t('bayEnableBtn')),
-                            !srv.inherited ? h('button', {
-                              type: 'button',
-                              className: 'dbt-btn',
-                              'data-testid': `mcp-remove-${srv.serverName}`,
-                              onClick: () => { void connectorStore.removeCustomMcpLive(srv.id) },
-                            }, t('bayRemoveBtn')) : null,
+                            !srv.inherited ? (confirmDeleteId === srv.id
+                              ? h('span', { className: 'dbt-confirm-row' },
+                                h('button', {
+                                  type: 'button',
+                                  className: 'dbt-btn dbt-btn-primary',
+                                  'data-testid': `mcp-remove-confirm-${srv.serverName}`,
+                                  onClick: () => {
+                                    setConfirmDeleteId(null)
+                                    void connectorStore.removeCustomMcpLive(srv.id)
+                                  },
+                                }, t('confirmDeleteBtn')),
+                                h('button', {
+                                  type: 'button',
+                                  className: 'dbt-btn',
+                                  onClick: () => setConfirmDeleteId(null),
+                                }, t('cancelDeleteBtn')),
+                              )
+                              : h('button', {
+                                type: 'button',
+                                className: 'dbt-btn',
+                                'data-testid': `mcp-remove-${srv.serverName}`,
+                                onClick: () => setConfirmDeleteId(srv.id),
+                              }, t('bayRemoveBtn'))) : null,
                           ),
                         )
                       }),
@@ -424,18 +450,15 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                 h('div', { className: 'dbt-bay-card' },
                   h('strong', null, t('bayCustomAddHeading')),
                   h('div', { className: 'dbt-custom-form' },
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-name', placeholder: 'serverName (e.g. erp_ro)', value: mcpName, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpName: String(ev?.target?.value ?? '') }) }),
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-url', placeholder: 'https://erp.example.com/mcp', value: mcpUrl, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpUrl: String(ev?.target?.value ?? '') }) }),
-                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-cred', placeholder: 'CRED_REF (no plaintext secret)', value: mcpCred, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpCred: String(ev?.target?.value ?? '') }) }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-name', 'aria-label': t('mcpNameAria'), placeholder: 'serverName (e.g. erp_ro)', value: mcpName, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpName: String(ev?.target?.value ?? '') }), onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleMcpSubmit() } }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-url', 'aria-label': t('mcpUrlAria'), placeholder: 'https://erp.example.com/mcp', value: mcpUrl, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpUrl: String(ev?.target?.value ?? '') }), onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleMcpSubmit() } }),
+                    h('input', { type: 'text', className: 'dbt-input', 'data-testid': 'mcp-add-cred', 'aria-label': t('mcpCredAria'), placeholder: 'CRED_REF (no plaintext secret)', value: mcpCred, onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ mcpCred: String(ev?.target?.value ?? '') }), onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleMcpSubmit() } }),
                     h('button', {
                       type: 'button',
                       className: 'dbt-btn dbt-btn-primary',
                       'data-testid': 'mcp-add-submit',
-                      onClick: () => {
-                        void connectorStore.saveCustomMcpLive({ serverName: mcpName, url: mcpUrl, credentialRef: mcpCred }).then((res) => {
-                          if (res?.ok) connectorStore.setAdvancedDraft({ mcpName: '', mcpUrl: '', mcpCred: '' })
-                        })
-                      },
+                      disabled: !mcpName.trim() || !mcpUrl.trim(),
+                      onClick: handleMcpSubmit,
                     }, t('bayAddMcpBtn')),
                   ),
                   state.addFormError ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert', 'data-testid': 'mcp-add-error' }, state.addFormError) : null,
@@ -548,7 +571,16 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                       ),
                     ),
                     h('div', { className: 'dbt-bay-card' },
-                      h('strong', null, 'readonly-guard-policy.json'),
+                      h('div', { className: 'dbt-proposal-head' },
+                        h('strong', null, 'readonly-guard-policy.json'),
+                        h('button', {
+                          type: 'button',
+                          className: 'dbt-btn',
+                          onClick: () => {
+                            void copyTextWithFeedback(fw.policyJson).then((res) => setCopiedFirewall(res.ok ? 'ok' : 'err'))
+                          },
+                        }, copiedFirewall === 'ok' ? t('v8.copied') : (copiedFirewall === 'err' ? t('copyFailed') : t('copyFirewallBtn'))),
+                      ),
                       h('pre', { className: 'dbt-bay-pre' }, fw.policyJson),
                     ),
                     h('div', { className: 'dbt-bay-card' },
@@ -566,6 +598,7 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       'aria-modal': 'true',
       'aria-label': t('bayTitle'),
       'data-testid': 'deals-config-bay',
+      onClick: (ev: ClientEventLike) => { if (ev?.target === ev?.currentTarget) connectorStore.closeOverlay() },
     }, content)
   }
 }

@@ -41,6 +41,7 @@ export interface StackedDialogHandle {
 const FOCUSABLE_SELECTOR = [
   'button:not([disabled])',
   '[href]',
+  'summary',
   'input:not([disabled])',
   'select:not([disabled])',
   'textarea:not([disabled])',
@@ -71,6 +72,34 @@ export function hasAnyStackedDialogOpen(): boolean {
   return modalStack.length > 0
 }
 
+function isHiddenOrInsideClosedDetails(el: DialogFocusableLike): boolean {
+  const domEl = el as {
+    readonly tagName?: string
+    readonly hasAttribute?: (name: string) => boolean
+    readonly parentElement?: { readonly tagName?: string; readonly hasAttribute?: (name: string) => boolean } | null
+    readonly closest?: (selector: string) => { readonly tagName?: string; readonly hasAttribute?: (name: string) => boolean } | null
+  }
+  if (typeof domEl.hasAttribute === 'function' && domEl.hasAttribute('hidden')) return true
+  if (typeof domEl.closest === 'function') {
+    const hiddenAnc = domEl.closest('[hidden]')
+    if (hiddenAnc) return true
+    const detailsAnc = domEl.closest('details')
+    if (detailsAnc && typeof detailsAnc.hasAttribute === 'function' && !detailsAnc.hasAttribute('open')) {
+      const isDirectSummary = String(domEl.tagName ?? '').toUpperCase() === 'SUMMARY' && domEl.parentElement === detailsAnc
+      if (!isDirectSummary) return true
+    }
+  }
+  if (typeof getComputedStyle === 'function') {
+    try {
+      const cs = getComputedStyle(el as Element)
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return true
+    } catch {
+      /* non-DOM unit mock element */
+    }
+  }
+  return false
+}
+
 function listFocusable(container: DialogContainerLike | null): DialogFocusableLike[] {
   if (!container || typeof container.querySelectorAll !== 'function') return []
   const raw = container.querySelectorAll(FOCUSABLE_SELECTOR)
@@ -80,6 +109,7 @@ function listFocusable(container: DialogContainerLike | null): DialogFocusableLi
     if (!el || el.disabled === true) continue
     const tabAttr = typeof el.getAttribute === 'function' ? el.getAttribute('tabindex') : null
     if (tabAttr === '-1') continue
+    if (isHiddenOrInsideClosedDetails(el)) continue
     out.push(el)
   }
   return out

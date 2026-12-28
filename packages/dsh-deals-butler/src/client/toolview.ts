@@ -1,4 +1,5 @@
 import { buildSessionFileAddress } from './cockpit-seams.ts'
+import { openRightbarResourceSplit } from './dsh-bridge.ts'
 import { formatEvidenceScopeLabel, localizeEvidenceLocator } from './helpers.ts'
 import { isDealCanvasMeta } from '../engine/deal-canvas-core.ts'
 import {
@@ -217,6 +218,7 @@ export function createToolviewModule(
     const scope = typeof params?.scope === 'string' && params.scope !== '' ? params.scope : undefined
     const tabs: Array<{ id: string; label: string; content?: string }> = Array.isArray(params?.tabs) ? params.tabs as Array<{ id: string; label: string; content?: string }> : []
     const [activeTabId, setActiveTabId] = useState(() => tabs[0]?.id ?? 'original')
+    const [reloadTick, setReloadTick] = useState(0)
     const [state, setState] = useState<{ loading: boolean; data: UnknownRecord | null; error: string | null }>({ loading: false, data: null, error: null })
     const remoteProvenance = params?.remoteProvenance && typeof params.remoteProvenance === 'object'
       ? params.remoteProvenance
@@ -256,12 +258,14 @@ export function createToolviewModule(
           setState({ loading: false, data: null, error: err instanceof Error ? err.message : String(err) })
         })
       return () => controller.abort()
-    }, [evidenceId, asOf, quarter, scope])
+    }, [evidenceId, asOf, quarter, scope, reloadTick])
 
     if (!evidenceId) {
-      return h('div', { className: 'dbt-tv-card', style: { margin: 12 } },
-        h('strong', null, t('evidence')),
-        h('p', { className: 'dbt-detail-note' }, t('sidebarEvidenceReloaded')),
+      return h('div', { className: 'dbt-rb-scroll-pane' },
+        h('div', { className: 'dbt-tv-card' },
+          h('strong', null, t('evidence')),
+          h('p', { className: 'dbt-detail-note' }, t('sidebarEvidenceReloaded')),
+        ),
       )
     }
 
@@ -313,11 +317,14 @@ export function createToolviewModule(
           className: 'dbt-btn dbt-btn-ghost',
           'data-testid': 'evidence-split-original-btn',
           onClick: () => {
-            try { sidebarRight?.openResource?.(fileAddress!, { preferNewPane: true, destination: 'sidebar' }) } catch { /* unmounted */ }
+            const res = openRightbarResourceSplit(runtimeCtx, fileAddress!)
+            if (!res.ok) {
+              /* rightbar unmounted */
+            }
           },
         }, t('evidenceSplitOriginal')) : null,
       ),
-      activeTabObj && activeTabObj.id !== 'original' && activeTabObj.content
+      activeTabObj && activeTabObj.id !== 'original' && activeTabObj.content !== undefined
         ? h('div', { className: 'dbt-ev-compare-body', 'data-testid': 'evidence-compare-body' }, activeTabObj.content)
         : h('div', null,
           params?.excerpt ? h('p', { className: 'dbt-evidence-excerpt' }, String(params.excerpt)) : null,
@@ -326,6 +333,12 @@ export function createToolviewModule(
             : state.error
               ? h('div', { className: 'dbt-original' },
                 h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`),
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-btn',
+                  'data-testid': 'evidence-retry-btn',
+                  onClick: () => setReloadTick((n: number) => n + 1),
+                }, t('refresh')),
               )
               : state.data
                 ? h(OriginalContent, { t, result: state.data })

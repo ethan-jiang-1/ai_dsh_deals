@@ -40,6 +40,7 @@ import {
   type WorkflowOverrideEntry,
 } from '../engine/workflow-contract.ts'
 import { formatEvidenceScopeLabel } from './helpers.ts'
+import { copyTextWithFeedback } from './interaction-primitives.ts'
 
 interface TranslateFn {
   (key: string): string
@@ -466,9 +467,24 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
       })
     }, [selected, effectiveThresholds, effectiveDisabledClauses])
 
-    const hasDraftEdits = Object.keys(draftTextForSelected).length > 0
-      || (selected ? draftDisabledClauses[selected.id] !== undefined : false)
-      || Object.keys(policyEditsForSelected).length > 0
+    const hasDraftEdits = useMemo(() => {
+      if (!selected) return false
+      const thresholdChanged = Object.entries(draftTextForSelected).some(([k]) => {
+        const baseline = selected.thresholds[k] ?? selected.defaultThresholds[k]
+        return effectiveThresholds[k] !== baseline
+      })
+      const draftClauses = draftDisabledClauses[selected.id]
+      const baseSet = new Set(selected.disabledClauseIds)
+      const clausesChanged = Array.isArray(draftClauses)
+        && (draftClauses.length !== selected.disabledClauseIds.length || draftClauses.some((c) => !baseSet.has(c)))
+      const policiesChanged = Object.entries(policyEditsForSelected).some(([chkId, chosen]) => {
+        const orig = primaryV2Wf?.v2Summary?.steps
+          .flatMap((s: { readonly exitChecks?: readonly { readonly id?: string; readonly onFail?: string }[] }) => s.exitChecks ?? [])
+          .find((chk: { readonly id?: string; readonly onFail?: string }) => chk.id === chkId)?.onFail
+        return orig !== undefined && chosen !== orig
+      })
+      return thresholdChanged || clausesChanged || policiesChanged
+    }, [selected, draftTextForSelected, effectiveThresholds, draftDisabledClauses, policyEditsForSelected, primaryV2Wf])
 
     // Live 0ms BigInt benchmark trial preview
     const trialDeal = selected?.exampleDeals?.[0]?.sampleDeal ?? null
@@ -672,14 +688,8 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
     }
 
     const handleCopy = async (label: string, content: string) => {
-      try {
-        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(content)
-          setCopyState(label)
-        }
-      } catch {
-        setCopyState(null)
-      }
+      const res = await copyTextWithFeedback(content)
+      setCopyState(res.ok ? label : `err:${label}`)
     }
 
     // Group primary v2 steps by round for the Flow sub-tab
@@ -731,6 +741,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             type: 'button',
             role: 'tab',
             'aria-selected': isSelected,
+            disabled: isBusy,
             className: `dbt-arch-card${isSelected ? ' is-active' : ''}${item.isFallback ? ' is-fallback' : ''}`,
             'data-testid': `archetype-card-${item.id}`,
             onClick: () => pickArchetype(item.id),
@@ -823,9 +834,18 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                     return h('button', {
                       key: step.stepId,
                       type: 'button',
+                      'aria-pressed': isPicked,
                       className: `dbt-wf-step-btn${isPicked ? ' is-selected' : ''}`,
                       'data-testid': `studio-step-card-${step.stepId}`,
-                      onClick: () => setSelectedStepKey(step.stepId),
+                      onClick: () => {
+                        setSelectedStepKey(step.stepId)
+                        if (typeof document !== 'undefined' && typeof window !== 'undefined' && window.innerWidth <= 820) {
+                          const inspector = document.querySelector<HTMLElement>('[data-testid="studio-step-inspector"]')
+                          if (inspector && typeof inspector.scrollIntoView === 'function') {
+                            inspector.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                          }
+                        }
+                      },
                     },
                       h('span', { className: 'dbt-wf-step-title' }, isEn ? step.titleEn : step.titleZh),
                       h('span', { className: 'dbt-tv-meta' },
@@ -1034,6 +1054,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                     inputMode: isBps ? 'decimal' : 'numeric',
                     className: 'dbt-input dbt-tabular',
                     'aria-label': labelText,
+                    'aria-invalid': invalidThresholdKeys.includes(key) ? 'true' : undefined,
                     'data-testid': `arch-input-${selected.id}-${key}`,
                     ...(isBps ? {} : { min: String(range.min), max: String(range.max) }),
                     value: displayValue,
@@ -1042,6 +1063,9 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                   }),
                   isBps ? h('span', { className: 'dbt-arch-input-unit', 'aria-hidden': true }, '%') : null,
                 ),
+                invalidThresholdKeys.includes(key)
+                  ? h('span', { className: 'dbt-inline-error', role: 'alert' }, t('studioThresholdInvalid'))
+                  : null,
               )
             }),
           ),
@@ -1118,8 +1142,12 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
               className: 'dbt-btn dbt-btn-primary',
               'data-testid': 'studio-save-btn',
               disabled: isBusy || validationError || !hasDraftEdits,
+              title: isBusy ? t('studioSaveDisabledBusy') : (!hasDraftEdits ? t('studioSaveDisabledDirty') : undefined),
               onClick: () => { void handleSaveLive() },
             }, isBusy ? t('studioSavingBtn') : t('studioSaveBtn')) : null,
+            canPersistOverrides && !isBusy && !validationError && !hasDraftEdits
+              ? h('span', { className: 'dbt-detail-note', style: { marginTop: 0 } }, t('studioSaveDisabledDirty'))
+              : null,
             canPersistOverrides && hist?.canUndo ? h('button', {
               type: 'button',
               className: 'dbt-btn',
@@ -1174,11 +1202,18 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
               wfOverridePreview ? h('div', { className: 'dbt-arch-export-block' },
                 h('div', { className: 'dbt-sandbox-head' },
                   h('code', null, `${overridePathRoot}/${selected.slug}/workflows.override.json`),
-                  h('button', {
-                    type: 'button',
-                    className: 'dbt-btn',
-                    onClick: () => { void handleCopy('workflows.override.json', wfOverridePreview) },
-                  }, copyState === 'workflows.override.json' ? t('studioCopied') : t('studioCopyJson')),
+                  h('div', { style: { display: 'flex', gap: 6 } },
+                    h('button', {
+                      type: 'button',
+                      className: 'dbt-btn',
+                      onClick: () => { void handleCopy('workflows.override.json', wfOverridePreview) },
+                    }, copyState === 'workflows.override.json' ? t('studioCopied') : (copyState === 'err:workflows.override.json' ? t('copyFailed') : t('studioCopyJson'))),
+                    h('button', {
+                      type: 'button',
+                      className: 'dbt-btn',
+                      onClick: () => downloadTextFile('workflows.override.json', wfOverridePreview),
+                    }, t('studioDownloadJson')),
+                  ),
                 ),
                 h('pre', { className: 'dbt-code-pre' }, wfOverridePreview),
               ) : null,
@@ -1191,7 +1226,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                     type: 'button',
                     className: 'dbt-btn',
                     onClick: () => { void handleCopy('economics.override.json', overrideFiles.economics!) },
-                  }, copyState === 'economics.override.json' ? t('studioCopied') : t('studioCopyJson')),
+                  }, copyState === 'economics.override.json' ? t('studioCopied') : (copyState === 'err:economics.override.json' ? t('copyFailed') : t('studioCopyJson'))),
                   h('button', {
                     type: 'button',
                     className: 'dbt-btn',
@@ -1204,11 +1239,18 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             overrideFiles.experience ? h('div', { className: 'dbt-arch-export-block' },
               h('div', { className: 'dbt-sandbox-head' },
                 h('code', null, `${overridePathRoot}/${selected.slug}/experience.override.json`),
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-btn',
-                  onClick: () => { void handleCopy('experience.override.json', overrideFiles.experience!) },
-                }, copyState === 'experience.override.json' ? t('studioCopied') : t('studioCopyJson')),
+                h('div', { style: { display: 'flex', gap: 6 } },
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-btn',
+                    onClick: () => { void handleCopy('experience.override.json', overrideFiles.experience!) },
+                  }, copyState === 'experience.override.json' ? t('studioCopied') : (copyState === 'err:experience.override.json' ? t('copyFailed') : t('studioCopyJson'))),
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-btn',
+                    onClick: () => downloadTextFile('experience.override.json', overrideFiles.experience!),
+                  }, t('studioDownloadJson')),
+                ),
               ),
               h('pre', { className: 'dbt-code-pre' }, overrideFiles.experience),
             ) : null,

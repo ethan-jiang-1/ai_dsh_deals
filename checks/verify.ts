@@ -11,6 +11,7 @@ import { verifyArchetypes } from './rules/archetypes.ts'
 import { verifyBacklog } from './rules/backlog.ts'
 import { verifyBehaviorEvalEvidence } from './rules/behavior-eval-evidence.ts'
 import { verifyBundle } from './rules/bundle.ts'
+import { verifyClientContracts } from './rules/client-contracts.ts'
 import { verifyCodeInvariants } from './rules/code-invariants.ts'
 import { verifyContractTestMap } from './rules/contract-map.ts'
 import { verifyDocsAndLinks } from './rules/docs-and-links.ts'
@@ -49,6 +50,8 @@ const testArch = verifyTestArchitecture(ROOT)
 problems.push(...testArch.problems)
 const codeInvariants = verifyCodeInvariants(ROOT)
 problems.push(...codeInvariants.problems)
+const clientContracts = verifyClientContracts(ROOT)
+problems.push(...clientContracts.problems)
 const moduleBoundaries = verifyModuleBoundaries(ROOT)
 problems.push(...moduleBoundaries.problems)
 const currentVerification = verifyCurrentVerification(ROOT, {
@@ -66,5 +69,5 @@ if (problems.length > 0) {
   console.error(`verify: ${problems.length} problem(s)`)
   process.exitCode = 1
 } else {
-  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch, code-invariants, module-boundaries (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows, xfail ${testArch.xfailCount}, repro-dirs ${testArch.forbiddenReproDirs.length}, any ${codeInvariants.counts['no-new-explicit-any']}, cycles ${moduleBoundaries.cycleCount}, client-mods ${moduleBoundaries.clientRuntimeModules})`)
+  console.log(`verify: ok — layout, bundle, YAML patches, preset, skills, docs, links, Agent Notes, backlog, contract trace, test-arch, code-invariants, client-contracts, module-boundaries (${notes.notes.length} notes, ${backlog.summary.issues} issues, ${backlog.summary.bugs} bugs, ${backlog.summary.methods} methods, ${trace.rows} contract rows, xfail ${testArch.xfailCount}, repro-dirs ${testArch.forbiddenReproDirs.length}, any ${codeInvariants.counts['no-new-explicit-any']}, cycles ${moduleBoundaries.cycleCount}, client-mods ${moduleBoundaries.clientRuntimeModules}, client-scanned ${clientContracts.scanned})`)
 }

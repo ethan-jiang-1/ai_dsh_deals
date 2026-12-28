@@ -294,10 +294,11 @@ test('V6.1 Settings Section & Bottom-Left Dock: slim Settings calls props.close(
   assert.doesNotMatch(sharedSettingsHtml, /data-testid="settings-open-config-hub-btn"/)
   assert.match(sharedSettingsHtml, /共享模式/)
 
-  // P1-1 & dark-mode regression: SHELL_CSS must re-bind --dbt-* tokens on .dbt-hub-root/.dbt-ledger-dock and define .dbt-metrics-row/.dbt-q-label/.dbt-bay-table-wrap
+  // Unified stylesheet anchors --dbt-* on body (matches DSH design-platform.css) and defines shared classes
   const stylesSrc = readFileSync(new URL('../../packages/dsh-deals-butler/src/client/styles.ts', import.meta.url), 'utf8')
   const shellCssPart = stylesSrc.slice(stylesSrc.indexOf('export const SHELL_CSS'))
-  assert.match(shellCssPart, /\.dbt-hub-root,\s*\.dbt-ledger-dock,/)
+  assert.match(shellCssPart, /body\s*\{[^}]*--dbt-ink:/)
+  assert.equal(/:root\s*\{[^}]*--dbt-/.test(shellCssPart), false, 'must not freeze --dbt-* on :root')
   assert.match(shellCssPart, /\.dbt-metrics-row\s*\{/)
   assert.match(shellCssPart, /\.dbt-q-label\s*\{/)
   assert.match(shellCssPart, /\.dbt-bay-table-wrap\s*\{/)

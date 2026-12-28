@@ -935,6 +935,63 @@ try {
     ['checks/verify.ts'],
     'SUBAGENT_PERSONA_PREFIX',
   )
+  // Stage 3: 7 client-contracts negative mutations + RULE-ENFORCER-MAP sync check.
+  expectFailure(
+    '虚构 sidebarRight.setExpanded 会被 client-contracts no-phantom-dsh-client-api 拦截',
+    'packages/dsh-deals-butler/src/client/dsh-bridge.ts',
+    (text: string) => `${text}\nexport const _negPhantom = (sr: { setExpanded: (v: boolean) => void }) => sr.setExpanded(true)\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-phantom-dsh-client-api]',
+  )
+  expectFailure(
+    '假暗色选择器 data-theme 会被 client-contracts no-fake-dark-theme-selector 拦截',
+    'probes/browser/page-smoke.ts',
+    (text: string) => `${text}\nexport const _negFakeDark = (d: Document) => d.documentElement.setAttribute('data-theme', 'dark')\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-fake-dark-theme-selector]',
+  )
+  expectFailure(
+    '在 :root 下冻结 --dbt-* 会被 client-contracts no-root-dbt-token-freeze 拦截',
+    'packages/dsh-deals-butler/src/client/styles.ts',
+    (text: string) => text.replace('body {', ':root { --dbt-neg-freeze: #000; }\nbody {'),
+    ['checks/rules/client-contracts.ts'],
+    '[no-root-dbt-token-freeze]',
+  )
+  expectFailure(
+    '未在 styles.ts 定义的 dbt-* 类名会被 client-contracts no-undefined-dbt-class 拦截',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negGhostClass = { className: 'dbt-neg-ghost-undefined-class' }\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-undefined-dbt-class]',
+  )
+  expectFailure(
+    '直调 clipboard.writeText 会被 client-contracts no-raw-clipboard-write 拦截',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negRawClip = () => navigator.clipboard.writeText('x')\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-raw-clipboard-write]',
+  )
+  expectFailure(
+    '无 IME 守卫的 Enter 提交会被 client-contracts no-unguarded-enter-submit 拦截',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negEnter = (ev: { key: string }) => { if (ev.key === 'Enter') return 1; return 0 }\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-unguarded-enter-submit]',
+  )
+  expectFailure(
+    '无 standalone 守卫的品牌槽位注册会被 client-contracts no-unscoped-standalone-brand 拦截',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negBrand = (ctx: { slots?: { register?: (o: unknown) => void } }) => ctx.slots?.register?.({ name: 'sidebar.brand.mark' })\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-unscoped-standalone-brand]',
+  )
+  expectFailure(
+    'RULE-ENFORCER-MAP.md 漏列 client-contracts 规则会被 docs-and-links 拦截',
+    'docs/verification/RULE-ENFORCER-MAP.md',
+    (text: string) => text.replaceAll('no-unscoped-standalone-brand', 'removed-client-rule-placeholder'),
+    ['checks/verify.ts'],
+    '缺少 client-contracts 规则：no-unscoped-standalone-brand',
+  )
   const rogueRootDir = join(copy, '$SCRATCH')
   mkdirSync(rogueRootDir, { recursive: true })
   try {

@@ -104,6 +104,23 @@ export const hookReact = {
     rt.effects.push({ index: i, create, deps })
     return undefined
   },
+  useSyncExternalStore<T>(
+    subscribe: (onStoreChange: () => void) => () => void,
+    getSnapshot: () => T,
+    _getServerSnapshot?: () => T,
+  ): T {
+    const [snap, setSnap] = hookReact.useState<T>(() => getSnapshot())
+    hookReact.useEffect(() => {
+      const check = () => {
+        const next = getSnapshot()
+        setSnap((prev) => (Object.is(prev, next) ? prev : next))
+      }
+      const unsub = subscribe(check)
+      check()
+      return unsub
+    }, [subscribe, getSnapshot])
+    return Object.is(snap, getSnapshot()) ? snap : getSnapshot()
+  },
 }
 
 /**

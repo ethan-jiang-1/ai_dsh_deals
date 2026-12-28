@@ -34,11 +34,38 @@ export function createConfigHubView(
   const { h, Badge, Icon } = ui
   const { useEffect, useState } = React
 
+  const useFusionState = typeof React.useSyncExternalStore === 'function'
+    ? () => React.useSyncExternalStore!(deps.fusionStore.subscribe, deps.fusionStore.getSnapshot, deps.fusionStore.getSnapshot)
+    : () => {
+      const [fusion, setFusion] = useState(() => deps.fusionStore.getSnapshot())
+      useEffect(() => {
+        const off = deps.fusionStore.subscribe(() => setFusion(deps.fusionStore.getSnapshot()))
+        setFusion((prev) => {
+          const cur = deps.fusionStore.getSnapshot()
+          return cur === prev ? prev : cur
+        })
+        return off
+      }, [])
+      return fusion
+    }
+  const useConnectorState = typeof React.useSyncExternalStore === 'function'
+    ? () => React.useSyncExternalStore!(deps.connectorStore.subscribe, deps.connectorStore.getSnapshot, deps.connectorStore.getSnapshot)
+    : () => {
+      const [conn, setConn] = useState(() => deps.connectorStore.getSnapshot())
+      useEffect(() => {
+        const off = deps.connectorStore.subscribe(() => setConn(deps.connectorStore.getSnapshot()))
+        setConn((prev) => {
+          const cur = deps.connectorStore.getSnapshot()
+          return cur === prev ? prev : cur
+        })
+        return off
+      }, [])
+      return conn
+    }
+
   return function ConfigHubView(props: UnknownRecord) {
-    const [fusion, setFusion] = useState(() => deps.fusionStore.getSnapshot())
-    const [conn, setConn] = useState(() => deps.connectorStore.getSnapshot())
-    useEffect(() => deps.fusionStore.subscribe(() => setFusion(deps.fusionStore.getSnapshot())), [])
-    useEffect(() => deps.connectorStore.subscribe(() => setConn(deps.connectorStore.getSnapshot())), [])
+    const fusion = useFusionState()
+    const conn = useConnectorState()
 
     const t: TranslatorFn = typeof props?.t === 'function' ? (props.t as TranslatorFn) : (k: string) => k
     if (fusion.shellMode !== 'standalone') return null
@@ -80,12 +107,12 @@ export function createConfigHubView(
     return h('div', { className: 'dbt-hub-root dbt-studio-shell', 'data-testid': 'deals-config-hub' },
       h('header', { className: 'dbt-studio-topbar is-light', 'data-testid': 'studio-mode-topbar' },
         h('div', { className: 'dbt-studio-topbar-left' },
-          conn.previousPanelId === null ? h('button', {
+          h('button', {
             type: 'button',
             className: 'dbt-btn dbt-studio-return-btn',
             'data-testid': 'config-hub-return-btn',
             onClick: () => deps.connectorStore.returnFromConfigHub(),
-          }, returnLabel) : null,
+          }, returnLabel),
           h('div', { className: 'dbt-studio-topbar-copy' },
             h('div', { className: 'dbt-hub-title-row' },
               h('h1', { className: 'dbt-hub-title' }, t('studioModeTitle')),
@@ -172,8 +199,13 @@ export function createConfigHubView(
         }, t('mobileNavHome')),
         h('button', {
           type: 'button',
+          className: 'dbt-mobile-nav-btn',
+          onClick: () => deps.connectorStore.returnFromConfigHub('deals', false),
+        }, t('mobileNavChat')),
+        h('button', {
+          type: 'button',
           className: 'dbt-mobile-nav-btn is-active',
-          onClick: () => deps.connectorStore.setHubTab('sources'),
+          onClick: () => deps.connectorStore.setHubTab(activeTab),
         }, t('mobileNavConfig')),
       ),
     )

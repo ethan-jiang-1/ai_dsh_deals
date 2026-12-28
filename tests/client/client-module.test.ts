@@ -75,9 +75,9 @@ test('client module registers the panel and sidebar entry and uses the configure
     },
   }
   plugin.apply(ctx)
+  // Initial/shared mode registers only the 29 shared-safe static slots (zero brand or landing hijack)
   assert.deepEqual(registrations.map((item) => [item.name, item.key ?? item.id ?? '']).sort(), [
     ['conversation.composer.dock', 'deals-composer-dock'],
-    ['conversation.hero.brand.mark', ''],
     ['conversation.hero.frame', 'deals-hero-frame'],
     ['conversation.input.dock', 'deals-intent-dock'],
     ['conversation.input.left', 'deals-quick-menu'],
@@ -88,8 +88,6 @@ test('client module registers the panel and sidebar entry and uses the configure
     ['main', 'deals'],
     ['settings.section', 'deals-butler'],
     ['shell.overlay', 'deals-connector-overlay'],
-    ['sidebar.brand.mark', ''],
-    ['sidebar.brand.name', ''],
     ['sidebar.footer.action', 'deals-ledger-dock'],
     ['sidebar.panellist', 'deals'],
     ['sidebar.panellist.trailing', 'deals'],
@@ -99,7 +97,6 @@ test('client module registers the panel and sidebar entry and uses the configure
     ['sidebar.right.pane.tab.title', '@local/dsh-deals-butler/dossier'],
     ['sidebar.right.pane.tab.title', '@local/dsh-deals-butler/evidence'],
     ['sidebar.right.pane.tab.title', '@local/dsh-deals-butler/sandbox'],
-    ['sidebar.right.tab.guide', ''],
     ['sidebar.session.action', 'deals-new-session'],
     ['sidebar.session.row.hover', 'deals-matter-digest'],
     ['sidebar.session.row.leading', 'deals-matter-glyph'],
@@ -110,16 +107,21 @@ test('client module registers the panel and sidebar entry and uses the configure
     ['tool.call.toolview', 'deals_overview'],
     ['tool.call.toolview', 'deals_quote'],
   ])
+  assert.deepEqual(selectedPanels, [], 'initial/shared mode must NOT hijack active panel')
+
+  // Switching to standalone mounts the 7 dynamic standalone slots (29 + 7 = 36) and lands on deals
+  plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
+  assert.equal(registrations.length, 36, 'standalone mode must register 29 static + 7 dynamic slots')
   const placeholderReg = registrations.find((item) => item.name === 'conversation.input.placeholder')
   assert.equal(typeof placeholderReg?.select, 'function', 'chain slot conversation.input.placeholder must provide select()')
-  assert.equal(placeholderReg?.priority, 10)
+  assert.equal(placeholderReg?.priority, -1)
   const panelSection = registrations.find((item) => item.name === 'conversation.session.panel.section')
   assert.equal(typeof panelSection?.label, 'function', 'session panel section must provide a label thunk')
   const brandMark = registrations.find((item) => item.name === 'sidebar.brand.mark')
   const brandName = registrations.find((item) => item.name === 'sidebar.brand.name')
-  assert.ok(brandMark && brandMark.priority < 0, 'the brand mark must outrank the official brand occupant')
-  assert.ok(brandName && brandName.priority < 0, 'the brand name must outrank the official brand occupant')
-  assert.deepEqual(selectedPanels, ['deals'], 'the home panel is the landing view when no panel is active')
+  assert.ok(brandMark && brandMark.priority < 0, 'the brand mark must outrank the official brand occupant in standalone')
+  assert.ok(brandName && brandName.priority < 0, 'the brand name must outrank the official brand occupant in standalone')
+  assert.deepEqual(selectedPanels, ['deals'], 'the home panel is the landing view in standalone when no panel is active')
   assert.ok(localeDicts)
   const en = (localeDicts as any).en
   const zh = (localeDicts as any).zh
@@ -272,13 +274,13 @@ test('client plugin registration unwinds on dispose and reapplies without duplic
 
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 33, 'all deals slots including Issue 01 cockpit seams, Issue 02 shell.overlay, V6.1 deals_analyze_deal, and deals_audit_workflow toolview each register once')
+  assert.equal(slots, 29, 'initial/shared mode registers 29 shared-safe static slots once')
   for (const dispose of disposers.splice(0)) dispose()
   assert.equal(locales, 0)
   assert.equal(slots, 0)
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 33, 'reapplying must not double-register any slot')
+  assert.equal(slots, 29, 'reapplying must not double-register any slot')
 })
 
 test('view model does not call missing/empty or unverified risk data a clean bill of health', () => {
@@ -331,10 +333,12 @@ test('SHELL_CSS carries shared session/sidebar/toolview styles, real DSH blue ac
   assert.ok(hoverMatch, '.dbt-sb-hover-digest rule missing from SHELL_CSS')
   assert.match(hoverMatch[0], /--dsw-alias-hovercard-label-/, '.dbt-sb-hover-digest must use DSH hovercard label token for dark-on-dark readability')
 
+  const bodyBrandText = /--dbt-brand-text\s*:\s*color-mix\(in srgb,\s*var\(--dsw-alias-button-info-fill/.exec(shellCss)
+  assert.ok(bodyBrandText, 'body --dbt-brand-text must derive from --dsw-alias-button-info-fill for WCAG AA contrast')
   for (const selector of ['.dbt-anchor-pill', '.dbt-matter-badge', '.dbt-pulse-link']) {
     const rule = new RegExp(`\\${selector}\\s*\\{[^}]*\\}`).exec(shellCss)
     assert.ok(rule, `${selector} rule missing from SHELL_CSS`)
-    assert.match(rule[0], /--dsw-alias-button-info-fill|--dsw-alias-trajectory-accent/, `${selector} must use DSH real blue accent token`)
+    assert.match(rule[0], /--dsw-alias-button-info-fill|--dsw-alias-trajectory-accent|--dbt-brand-text/, `${selector} must use DSH real blue accent token or --dbt-brand-text`)
     assert.doesNotMatch(rule[0], /--dsw-alias-brand-primary/, `${selector} must not use #0f1115 --dsw-alias-brand-primary`)
   }
 
@@ -345,30 +349,23 @@ test('SHELL_CSS carries shared session/sidebar/toolview styles, real DSH blue ac
   assert.match(capsuleRule[0], /text-overflow\s*:\s*ellipsis/, '.dbt-header-anchor-capsule must set text-overflow: ellipsis')
 })
 
-test('CSS and SHELL_CSS ensure dark-mode WCAG contrast on primary buttons and carry prototype starter/quick-action styles', () => {
-  const stylesSource = readFileSync(new URL('../../packages/dsh-deals-butler/src/client/styles.ts', import.meta.url), 'utf8')
-  const shellMarker = 'export const SHELL_CSS = `'
-  const shellStart = stylesSource.indexOf(shellMarker)
-  assert.ok(shellStart >= 0, 'SHELL_CSS export missing')
-  const css = stylesSource.slice(0, shellStart)
-  const shellCss = stylesSource.slice(shellStart + shellMarker.length)
+test('CSS and SHELL_CSS share a unified body-anchored stylesheet with dark-mode WCAG contrast on primary buttons', async () => {
+  const { CSS, SHELL_CSS } = await import('../../packages/dsh-deals-butler/src/client/styles.ts')
+  assert.equal(CSS, SHELL_CSS, 'CSS and SHELL_CSS must be unified')
+  const bodyRule = /body\s*\{[^}]*\}/.exec(SHELL_CSS)
+  assert.ok(bodyRule, 'body token rule missing from unified stylesheet')
+  assert.match(bodyRule[0], /--dbt-brand\s*:\s*var\(--dsw-alias-button-info-fill/, 'body --dbt-brand must use --dsw-alias-button-info-fill (never #f9fafb dark-mode --dsw-alias-brand-primary)')
+  assert.doesNotMatch(bodyRule[0], /--dbt-brand\s*:\s*var\(--dsw-alias-brand-primary/, 'body --dbt-brand must not point at --dsw-alias-brand-primary')
 
-  const rootRule = /\.dbt-root\s*\{[^}]*\}/.exec(css)
-  assert.ok(rootRule, '.dbt-root rule missing from CSS')
-  assert.match(rootRule[0], /--dbt-brand\s*:\s*var\(--dsw-alias-button-info-fill/, '.dbt-root --dbt-brand must use --dsw-alias-button-info-fill (never #f9fafb dark-mode --dsw-alias-brand-primary)')
-  assert.doesNotMatch(rootRule[0], /--dbt-brand\s*:\s*var\(--dsw-alias-brand-primary/, '.dbt-root --dbt-brand must not point at --dsw-alias-brand-primary')
-
-  for (const [label, block] of [['CSS', css], ['SHELL_CSS', shellCss]] as const) {
-    const primaryMatches = [...block.matchAll(/\.dbt-btn-primary\s*\{([^}]*)\}/g)]
-    assert.ok(primaryMatches.length >= 1, `${label} must define .dbt-btn-primary`)
-    for (const match of primaryMatches) {
-      assert.match(match[1], /--dsw-alias-label-primary-inverted/, `${label} .dbt-btn-primary must use --dsw-alias-label-primary-inverted for dark-mode AAA contrast`)
-      assert.doesNotMatch(match[1], /color\s*:\s*#fff\b/i, `${label} .dbt-btn-primary must not hardcode color: #fff`)
-      assert.match(match[1], /--dsw-alias-button-info-fill|--dbt-brand/, `${label} .dbt-btn-primary must use blue info fill or --dbt-brand background`)
-    }
+  const primaryMatches = [...SHELL_CSS.matchAll(/\.dbt-btn-primary\s*\{([^}]*)\}/g)]
+  assert.ok(primaryMatches.length >= 1, 'SHELL_CSS must define .dbt-btn-primary')
+  for (const match of primaryMatches) {
+    assert.match(match[1], /--dsw-alias-label-primary-inverted/, 'SHELL_CSS .dbt-btn-primary must use --dsw-alias-label-primary-inverted for dark-mode AAA contrast')
+    assert.doesNotMatch(match[1], /color\s*:\s*#fff\b/i, 'SHELL_CSS .dbt-btn-primary must not hardcode color: #fff')
+    assert.match(match[1], /--dsw-alias-button-info-fill|--dbt-brand/, 'SHELL_CSS .dbt-btn-primary must use blue info fill or --dbt-brand background')
   }
 
   for (const selector of ['.dbt-starter-head', '.dbt-starter-eyebrow', '.dbt-starter-arrow', '.dbt-anchor-action-btn']) {
-    assert.ok(shellCss.includes(selector), `SHELL_CSS must include ${selector}`)
+    assert.ok(SHELL_CSS.includes(selector), `SHELL_CSS must include ${selector}`)
   }
 })

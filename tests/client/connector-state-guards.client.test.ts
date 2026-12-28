@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createConnectorOverlayStore, extractRealDryRunRows } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
 import { createSessionFusionStore } from '../../packages/dsh-deals-butler/src/client/session-fusion.ts'
+import { hookReact, mount } from '../helpers/client-hooks.ts'
 
 function makeEnv(remote: any = {}) {
   const fusionStore = createSessionFusionStore()
@@ -76,20 +77,25 @@ test('missing connector bundle cannot be fake-connected from the intake card (BU
   await env.store.syncRemoteRuntime()
   let c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
   assert.equal(c.bundleStatus, 'missing')
-  const IntakeView = createConnectorIntakeView(React, { h: React.createElement, Icon: () => null }, env.store)
-  const tree: any = IntakeView({ t: (k: string) => k, state: env.store.getSnapshot(), inline: true })
-  function find(node: any, testid: string): any {
-    if (!node || typeof node !== 'object') return null
-    if (Array.isArray(node)) { for (const n of node) { const r = find(n, testid); if (r) return r }; return null }
-    if (node.props?.['data-testid'] === testid) return node
-    return find(node.props?.children, testid)
+  const IntakeView = createConnectorIntakeView(hookReact as never, { h: hookReact.createElement, Icon: () => null }, env.store)
+  const mounted = mount(IntakeView, { t: (k: string) => k, state: env.store.getSnapshot(), inline: true })
+  const tree: any = mounted.element
+  try {
+    function find(node: any, testid: string): any {
+      if (!node || typeof node !== 'object') return null
+      if (Array.isArray(node)) { for (const n of node) { const r = find(n, testid); if (r) return r }; return null }
+      if (node.props?.['data-testid'] === testid) return node
+      return find(node.props?.children, testid)
+    }
+    const btn = find(tree, 'intake-toggle-tencent-docs')
+    assert.ok(btn)
+    btn.props.onClick()
+    c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
+    assert.notEqual(c.phase, 'connected')
+    assert.equal(c.enabledForTurn, false)
+  } finally {
+    mounted.unmount()
   }
-  const btn = find(tree, 'intake-toggle-tencent-docs')
-  assert.ok(btn)
-  btn.props.onClick()
-  c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
-  assert.notEqual(c.phase, 'connected')
-  assert.equal(c.enabledForTurn, false)
 })
 
 test('a failed official connector toggle does not poison later listBundles truth (BUG-109)', async () => {
@@ -307,13 +313,17 @@ test('BUG-370: a failed listBundles leaves the intake connect button fail-closed
   await env.store.syncRemoteRuntime()
   let c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
   assert.equal(c.bundleStatus, undefined)
-  const IntakeView = createConnectorIntakeView(React, { h: React.createElement, Icon: () => null }, env.store)
-  const tree: any = IntakeView({ t: (k: string) => k, state: env.store.getSnapshot(), inline: true })
-  const btn = findIntakeNode(tree, 'intake-toggle-tencent-docs')
-  assert.ok(btn)
-  assert.equal(btn.props.disabled, true, 'unknown bundleStatus must disable the connect button')
-  assert.ok(btn.props.title && btn.props.title !== 'bayBundleMissing', 'unknown status needs a refresh hint')
-  btn.props.onClick()
+  const IntakeView = createConnectorIntakeView(hookReact as never, { h: hookReact.createElement, Icon: () => null }, env.store)
+  const mounted = mount(IntakeView, { t: (k: string) => k, state: env.store.getSnapshot(), inline: true })
+  try {
+    const btn = findIntakeNode(mounted.element, 'intake-toggle-tencent-docs')
+    assert.ok(btn)
+    assert.equal(btn.props.disabled, true, 'unknown bundleStatus must disable the connect button')
+    assert.ok(btn.props.title && btn.props.title !== 'bayBundleMissing', 'unknown status needs a refresh hint')
+    btn.props.onClick()
+  } finally {
+    mounted.unmount()
+  }
   c = env.store.getSnapshot().official.find((x: any) => x.id === 'tencent-docs')!
   assert.notEqual(c.phase, 'connected')
   assert.equal(c.enabledForTurn, false)

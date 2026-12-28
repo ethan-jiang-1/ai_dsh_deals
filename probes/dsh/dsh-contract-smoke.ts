@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { parseDocument } from 'yaml'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { MAX_CANVAS_META_BYTES } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
@@ -316,7 +317,150 @@ async function main() {
       }
     }
 
-    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) + ${checkedSchemas} v2 workflow outputSchema(s) + ${injectDeps.length} client.inject package(s) + ${harnessConfigOverrideIds.length} harness.patch.yml upstream override(s) + ${parityCases.length}-case parity matrix passed real DSH schema + snapshotJsonValue()`)
+    // Verify client CSS tokens (--dsw-*), registered SlotMap names, and ISidebarRight methods against installed DSH.
+    const clientDir = join(REPO_ROOT, 'packages', 'dsh-deals-butler', 'src', 'client')
+    const clientFiles = readdirSync(clientDir).filter((name) => name.endsWith('.ts')).sort()
+
+    const themeCssPath = join(
+      dshPackageDir,
+      'node_modules',
+      '@deepseek-ai',
+      'dsh-client-ui-theme',
+      'src',
+      'styles',
+      'design-platform.css',
+    )
+    assert.ok(existsSync(themeCssPath), `installed DSH design-platform.css missing: ${themeCssPath}`)
+    const themeCss = readFileSync(themeCssPath, 'utf8')
+    const dshTokens = new Set([...themeCss.matchAll(/(--dsw-[a-z0-9-]+)\s*:/g)].map((m) => m[1]!))
+    assert.ok(dshTokens.size >= 200, `expected >= 200 --dsw-* tokens in design-platform.css, got ${dshTokens.size}`)
+    assert.equal(
+      dshTokens.has('--dsw-alias-state-warning-primary'),
+      false,
+      'DSH token self-check failed: phantom --dsw-alias-state-warning-primary unexpectedly present',
+    )
+    const referencedTokens = new Set<string>()
+    const missingTokens: string[] = []
+    const parsedClientFiles = clientFiles.map((file) => {
+      const src = readFileSync(join(clientDir, file), 'utf8')
+      return { file, sf: ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS) }
+    })
+    for (const { file, sf } of parsedClientFiles) {
+      const inspectText = (raw: string) => {
+        for (const m of raw.matchAll(/var\(\s*(--dsw-[a-z0-9-]+)/g)) {
+          const tok = m[1]!
+          referencedTokens.add(tok)
+          if (!dshTokens.has(tok)) missingTokens.push(`${file}:${tok}`)
+        }
+      }
+      const visitTokens = (node: ts.Node) => {
+        if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+          inspectText(node.text)
+          return
+        }
+        if (ts.isTemplateExpression(node)) {
+          inspectText(node.head.text)
+          for (const span of node.templateSpans) {
+            inspectText(span.literal.text)
+            visitTokens(span.expression)
+          }
+          return
+        }
+        ts.forEachChild(node, visitTokens)
+      }
+      visitTokens(sf)
+    }
+    assert.ok(referencedTokens.size >= 10, `expected >= 10 referenced --dsw-* tokens, got ${referencedTokens.size}`)
+    assert.deepEqual(missingTokens, [], `client references undefined DSH CSS tokens: ${missingTokens.join(', ')}`)
+
+    const dshScopeDir = join(dshPackageDir, 'node_modules', '@deepseek-ai')
+    const dshClientPkgs = readdirSync(dshScopeDir).filter((name) => name.startsWith('dsh-client-') || name === 'dsh-web-app')
+    const slotNames = new Set<string>()
+    const walkSlotFiles = (dir: string) => {
+      if (!existsSync(dir)) return
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const abs = join(dir, entry.name)
+        if (entry.isDirectory()) walkSlotFiles(abs)
+        else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
+          const text = readFileSync(abs, 'utf8')
+          if (!text.includes('interface SlotMap')) continue
+          for (const block of text.matchAll(/interface SlotMap\s*\{([\s\S]*?)\n\}/g)) {
+            for (const m of block[1]!.matchAll(/^\s*['"]([a-z][a-z0-9_.-]+)['"]\s*:/gm)) {
+              slotNames.add(m[1]!)
+            }
+          }
+        }
+      }
+    }
+    for (const pkg of dshClientPkgs) walkSlotFiles(join(dshScopeDir, pkg, 'src'))
+    assert.ok(slotNames.size >= 80, `expected >= 80 real DSH SlotMap entries, got ${slotNames.size}`)
+    const registeredSlots = new Set<string>()
+    const extractAstSlotName = (call: ts.CallExpression): string | null => {
+      if (!ts.isPropertyAccessExpression(call.expression)) return null
+      const method = call.expression.name.text
+      if (method !== 'register' && method !== 'inject') return null
+      const receiver = call.expression.expression
+      const isSlots = (ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'slots')
+        || (ts.isIdentifier(receiver) && receiver.text === 'slots')
+      if (!isSlots) return null
+      const first = call.arguments[0]
+      if (!first) return null
+      if (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first)) return first.text
+      if (ts.isObjectLiteralExpression(first)) {
+        for (const prop of first.properties) {
+          if (
+            ts.isPropertyAssignment(prop)
+            && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))
+            && prop.name.text === 'name'
+            && (ts.isStringLiteral(prop.initializer) || ts.isNoSubstitutionTemplateLiteral(prop.initializer))
+          ) {
+            return prop.initializer.text
+          }
+        }
+      }
+      return null
+    }
+    for (const { sf } of parsedClientFiles) {
+      const visitSlots = (node: ts.Node) => {
+        if (ts.isCallExpression(node)) {
+          const slot = extractAstSlotName(node)
+          if (slot !== null) registeredSlots.add(slot)
+        }
+        ts.forEachChild(node, visitSlots)
+      }
+      visitSlots(sf)
+    }
+    const missingSlots = [...registeredSlots].filter((slot) => !slotNames.has(slot)).sort()
+    assert.ok(registeredSlots.size >= 20, `expected >= 20 registered client slots, got ${registeredSlots.size}`)
+    assert.deepEqual(missingSlots, [], `client registers slots missing from installed DSH SlotMap: ${missingSlots.join(', ')}`)
+
+    const sidebarRightServicePath = join(
+      dshScopeDir,
+      'dsh-client-ui-sidebar-right',
+      'src',
+      'client',
+      'service.ts',
+    )
+    assert.ok(existsSync(sidebarRightServicePath), `installed DSH ISidebarRight source missing: ${sidebarRightServicePath}`)
+    const sidebarRightSrc = readFileSync(sidebarRightServicePath, 'utf8')
+    const ifaceMatch = /export interface ISidebarRight\s*\{([\s\S]*?)\n\}/.exec(sidebarRightSrc)
+    assert.ok(ifaceMatch, 'could not locate export interface ISidebarRight in installed DSH service.ts')
+    const ifaceBody = ifaceMatch[1]!
+    const requiredRightbarMembers = ['mounted', 'isExpanded', 'toggleExpanded', 'openTab', 'openContent', 'openResource'] as const
+    for (const member of requiredRightbarMembers) {
+      assert.match(
+        ifaceBody,
+        new RegExp(`\\b${member}\\b\\s*(?::|\\(|<)`),
+        `ISidebarRight in installed DSH no longer exposes "${member}" used by dsh-bridge.ts`,
+      )
+    }
+    assert.equal(
+      /\bsetExpanded\b/.test(ifaceBody),
+      false,
+      'ISidebarRight self-check: setExpanded unexpectedly exists in installed DSH',
+    )
+
+    console.log(`dsh-contract-smoke: ok — ${tools.length} registered tool(s) + ${checkedSchemas} v2 workflow outputSchema(s) + ${injectDeps.length} client.inject package(s) + ${harnessConfigOverrideIds.length} harness.patch.yml upstream override(s) + ${parityCases.length}-case parity matrix + ${referencedTokens.size}/${dshTokens.size} --dsw-* token(s) + ${registeredSlots.size}/${slotNames.size} SlotMap slot(s) + ${requiredRightbarMembers.length} ISidebarRight member(s) passed real DSH schema + snapshotJsonValue()`)
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }

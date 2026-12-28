@@ -20,8 +20,10 @@ import { collectSnapshotSources } from './snapshot-summary.ts'
  */
 export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon'>, connectorStore: ConnectorOverlayStore) {
   const { h, Icon } = ui
+  const { useState } = React
 
   return function ConnectorIntakeView(props: UnknownRecord) {
+    const [pendingId, setPendingId] = useState<string | null>(null)
     const t: TranslatorFn = typeof props?.t === 'function' ? (props.t as TranslatorFn) : (k: string) => k
     const state = props.state as ReturnType<ConnectorOverlayStore['getSnapshot']>
     const snapshot = props.snapshot as UnknownRecord | null | undefined
@@ -81,6 +83,8 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
           ),
         ),
 
+        state.rpcError ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', 'data-testid': 'intake-rpc-error' }, state.rpcError) : null,
+
         h('div', { className: 'dbt-intake-grid is-compact', 'data-testid': 'intake-3x2-grid' },
           bossApps.map((app) => {
             const isConn = app.phase === 'connected'
@@ -108,16 +112,18 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
                 type: 'button',
                 className: `dbt-btn${isConn || !isInstalled ? '' : ' dbt-btn-primary'}`,
                 'data-testid': `intake-toggle-${app.id}`,
-                disabled: !isInstalled,
+                disabled: !isInstalled || pendingId === app.id,
                 title: app.bundleStatus === 'missing'
                   ? t('bayBundleMissing')
                   : (app.bundleStatus === undefined ? t('bayBundleUnknown') : undefined),
                 onClick: () => {
                   // Unknown bundle status means no successful listBundles yet: never fake a local connected source.
-                  if (!isInstalled) return
-                  void connectorStore.toggleOfficialConnectLive(app.id)
+                  if (!isInstalled || pendingId === app.id) return
+                  setPendingId(app.id)
+                  void Promise.resolve(connectorStore.toggleOfficialConnectLive(app.id)).finally(() => setPendingId(null))
                 },
               }, btnLabel),
+              !isInstalled ? h('span', { className: 'dbt-detail-note', style: { marginTop: 0 } }, t('intakeDisabledReason')) : null,
             )
           }),
           h('div', { className: 'dbt-intake-card is-bridge', 'data-testid': 'intake-bridge-card' },
@@ -156,6 +162,7 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
       'aria-modal': 'true',
       'aria-label': t('intakeTitle'),
       'data-testid': 'deals-common-intake',
+      onClick: (ev: ClientEventLike) => { if (ev?.target === ev?.currentTarget) connectorStore.closeOverlay() },
     }, content)
   }
 }

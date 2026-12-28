@@ -138,7 +138,10 @@ export function createDealsActionCardBody(React: ReactLike, ui: UiPrimitivesLike
       props?.summary ?? null,
       ...bodyContent,
       h('p', { className: 'dbt-ac-notice' }, translate('actionCard.readonlyNote')),
-      actionError ? h('p', { className: 'dbt-ac-notice', role: 'alert' }, actionError) : null,
+      typeof props?.act !== 'function' && !decision
+        ? h('p', { className: 'dbt-ac-notice', role: 'status' }, translate('actionCardUnavailable'))
+        : null,
+      actionError ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert' }, actionError) : null,
       decision
         ? h('div', { className: 'dbt-ac-status' },
           h(Badge, { tone: decision.phase === 'dismissed' ? 'neutral' : 'success' },
@@ -148,14 +151,14 @@ export function createDealsActionCardBody(React: ReactLike, ui: UiPrimitivesLike
           h('button', {
             type: 'button',
             className: 'dbt-btn dbt-btn-primary',
-            disabled: busy,
+            disabled: busy || typeof props?.act !== 'function',
             'data-action-verb': primaryVerb,
             onClick: () => runVerb(primaryVerb),
           }, busy ? translate('actionCard.busyLabel') : primaryLabel),
           h('button', {
             type: 'button',
             className: 'dbt-btn',
-            disabled: busy,
+            disabled: busy || typeof props?.act !== 'function',
             'data-action-verb': 'dismiss',
             onClick: () => runVerb('dismiss'),
           }, translate('actionCard.dismissBtn')),

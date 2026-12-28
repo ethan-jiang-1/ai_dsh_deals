@@ -25,6 +25,7 @@ import {
 } from '../engine/deal-finance-core.ts'
 import { SANDBOX_INPUT_BOUNDS } from '../engine/quote-core.ts'
 import { localizeEvidenceLocator, VERDICT } from './helpers.ts'
+import { createInstanceIdHook } from './interaction-primitives.ts'
 
 import type { ClientElement, ClientEventLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
@@ -207,6 +208,7 @@ export function buildSendToChatText(meta: DealCanvasMeta, res: DealEvaluationRes
 export function createDealCanvasComponents(React: ReactLike, ui: UiPrimitives) {
   const { h, Badge, ConfidenceBadge, VerdictBadge, Icon } = ui
   const { useState } = React
+  const useInstanceId = createInstanceIdHook(React)
   const useEffect = React.useEffect ?? (() => {})
   const useMemo: <T>(factory: () => T, deps: readonly unknown[]) => T = React.useMemo
     ? (<T,>(factory: () => T, deps: readonly unknown[]) => React.useMemo!(factory, deps))
@@ -227,6 +229,7 @@ export function createDealCanvasComponents(React: ReactLike, ui: UiPrimitives) {
     onSendToChat?: (prompt: string) => void
     onInspect?: () => void
   }) {
+    const instanceId = useInstanceId('dbt-cv')
     const [patch, setPatch] = useState({} as DealLeverPatch)
     useEffect(() => { setPatch({}) }, [meta.callId])
     const hydrated = useMemo(() => (meta.input && meta.kernelApplied !== true ? hydrateCanvasInput(meta) : null), [meta])
@@ -298,12 +301,17 @@ export function createDealCanvasComponents(React: ReactLike, ui: UiPrimitives) {
           ? h('section', { className: 'dbt-canvas-card', 'data-widget': 'clause-and-evidence' },
               h('div', { className: 'dbt-desk-card-head' }, h('strong', null, `${t('mustNegotiate')} / ${t('evidence')}`)),
               h('div', { className: 'dbt-chip-row' },
-                meta.evidenceRefs.map((ev, idx) => h('button', {
-                  key: ev.evidenceId ?? idx,
-                  type: 'button',
-                  className: 'dbt-evidence-btn',
-                  onClick: () => onOpenEvidence?.(ev),
-                }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
+                meta.evidenceRefs.map((ev, idx) => typeof onOpenEvidence === 'function'
+                  ? h('button', {
+                    key: ev.evidenceId ?? idx,
+                    type: 'button',
+                    className: 'dbt-evidence-btn',
+                    onClick: () => onOpenEvidence(ev),
+                  }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)
+                  : h('span', {
+                    key: ev.evidenceId ?? idx,
+                    className: 'dbt-tv-chip',
+                  }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
               ),
             )
           : null,
@@ -469,12 +477,17 @@ export function createDealCanvasComponents(React: ReactLike, ui: UiPrimitives) {
         ),
         rulerWidget,
         chips.length > 0 ? h('div', { className: 'dbt-chip-row', style: { marginTop: 6 } },
-          chips.map((ev, idx) => h('button', {
-            key: ev.evidenceId ?? idx,
-            type: 'button',
-            className: 'dbt-evidence-btn dbt-tv-chip',
-            onClick: () => onOpenEvidence?.(ev),
-          }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
+          chips.map((ev, idx) => typeof onOpenEvidence === 'function'
+            ? h('button', {
+              key: ev.evidenceId ?? idx,
+              type: 'button',
+              className: 'dbt-evidence-btn dbt-tv-chip',
+              onClick: () => onOpenEvidence(ev),
+            }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)
+            : h('span', {
+              key: ev.evidenceId ?? idx,
+              className: 'dbt-tv-chip',
+            }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
         ) : null,
       )
     }
@@ -485,11 +498,12 @@ export function createDealCanvasComponents(React: ReactLike, ui: UiPrimitives) {
       const addRange = (id: string, label: string, current: number, min: number, max: number, step: number, displayText: string) => {
         controls.push(h('div', { key: id, className: 'dbt-canvas-lever' },
           h('div', { className: 'dbt-canvas-lever-head' },
-            h('label', { htmlFor: `lever-${id}` }, label),
+            h('label', { htmlFor: `${instanceId}-lever-${id}` }, label),
             h('strong', { className: 'dbt-tabular' }, displayText),
           ),
           h('input', {
-            id: `lever-${id}`,
+            id: `${instanceId}-lever-${id}`,
+            'data-lever-id': id,
             type: 'range',
             className: 'dbt-canvas-range',
             min,
@@ -778,12 +792,17 @@ export function createDealCanvasComponents(React: ReactLike, ui: UiPrimitives) {
           )),
         ),
       meta.evidenceRefs.length > 0 ? h('div', { className: 'dbt-chip-row', style: { marginTop: 10 } },
-        meta.evidenceRefs.map((ev, idx) => h('button', {
-          key: ev.evidenceId ?? idx,
-          type: 'button',
-          className: 'dbt-evidence-btn',
-          onClick: () => onOpenEvidence?.(ev),
-        }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
+        meta.evidenceRefs.map((ev, idx) => typeof onOpenEvidence === 'function'
+          ? h('button', {
+            key: ev.evidenceId ?? idx,
+            type: 'button',
+            className: 'dbt-evidence-btn',
+            onClick: () => onOpenEvidence(ev),
+          }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)
+          : h('span', {
+            key: ev.evidenceId ?? idx,
+            className: 'dbt-tv-chip',
+          }, h(Icon, { name: 'doc', size: 12 }), `${ev.file}${ev.locator ? ` · ${localizeEvidenceLocator(ev.locator, t)}` : ''}`)),
       ) : null,
       (meta.truncated?.evidence ?? 0) > 0 ? h('p', { className: 'dbt-detail-note', 'data-testid': 'canvas-truncated-evidence' },
         isEn

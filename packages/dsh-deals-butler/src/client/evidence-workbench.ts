@@ -133,6 +133,7 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
     const isEn = t('archLocale') === 'en'
     const [open, setOpen] = useState(defaultOpen)
     const [state, setState] = useState<{ loading: boolean; data: OriginalEvidenceResult | null; error: string | null }>({ loading: false, data: null, error: null })
+    const [reloadTick, setReloadTick] = useState(0)
     const evidenceId = typeof item?.evidenceId === 'string' ? item.evidenceId : null
     const sourceTypeText = item?.origin === 'l1' && item.sourceType ? `L1 · ${sourceTypeLabel(t, item.sourceType)}` : null
 
@@ -175,7 +176,7 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
           setState({ loading: false, data: null, error: error instanceof Error ? error.message : String(error) })
         })
       return () => controller.abort()
-    }, [open, evidenceId, asOf, quarter])
+    }, [open, evidenceId, asOf, quarter, reloadTick])
 
     return h('div', { className: 'dbt-evidence-item', 'data-evidence-id': evidenceId ?? undefined },
       h('div', { className: 'dbt-evidence-meta' },
@@ -196,7 +197,15 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
       open ? (state.loading
         ? h('div', { className: 'dbt-original' }, h('p', { className: 'dbt-original-note' }, t('originalLoading')))
         : state.error
-          ? h('div', { className: 'dbt-original' }, h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}${isEn ? ': ' : '：'}${state.error}`))
+          ? h('div', { className: 'dbt-original' },
+            h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}${isEn ? ': ' : '：'}${state.error}`),
+            h('button', {
+              type: 'button',
+              className: 'dbt-btn',
+              style: { marginTop: 6 },
+              onClick: () => setReloadTick((n) => n + 1),
+            }, t('retry')),
+          )
           : state.data
             ? h(OriginalContent, { t, result: state.data })
             : null)

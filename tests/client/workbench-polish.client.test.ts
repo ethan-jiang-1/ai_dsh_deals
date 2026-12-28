@@ -146,7 +146,7 @@ test('DealsDossierTab renders rich overview, deal details with collapsed clean c
 test('DealsCompanionGuide shows live KPI pulse pills, enriched counts, and clickable priority items', () => {
   const env = loadClientPlugin()
   const store = env.plugin.fusionStore
-  store.setSnapshotData(SAMPLE_SNAPSHOT)
+  store.setSnapshotData({ ...SAMPLE_SNAPSHOT, shellMode: 'standalone' })
   const guideReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.right.tab.guide')
   assert.ok(guideReg)
   const html = render(React.createElement(guideReg.comp, { t: tZh }))
@@ -163,10 +163,11 @@ test('buildLedgerSources and buildCoverageCounts count ALL read documents (not o
   assert.ok(counts.l1 >= 9, `expected >= 9 read docs on demo workspace, got ${counts.l1}`)
 })
 
-test('SHELL_CSS defines global :root --dbt-* tokens and includes shared ruler/sandbox/badge/dossier/lineage styles', () => {
-  assert.match(SHELL_CSS, /:root\s*\{[^}]*--dbt-ink:/)
-  assert.match(SHELL_CSS, /:root\s*\{[^}]*--dbt-line:/)
-  assert.match(SHELL_CSS, /:root\s*\{[^}]*--dbt-raised:/)
+test('SHELL_CSS defines global body --dbt-* tokens (no :root freeze) and includes shared ruler/sandbox/badge/dossier/lineage styles', () => {
+  assert.equal(/:root\s*\{[^}]*--dbt-/.test(SHELL_CSS), false, 'SHELL_CSS must not freeze --dbt-* on :root')
+  assert.match(SHELL_CSS, /body\s*\{[^}]*--dbt-ink:/)
+  assert.match(SHELL_CSS, /body\s*\{[^}]*--dbt-line:/)
+  assert.match(SHELL_CSS, /body\s*\{[^}]*--dbt-raised:/)
   for (const selector of [
     '.dbt-ruler-wrap',
     '.dbt-sandbox-grid',

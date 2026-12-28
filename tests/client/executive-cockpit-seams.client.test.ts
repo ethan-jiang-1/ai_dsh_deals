@@ -289,9 +289,7 @@ test('Issue 01 Seam #1/#3/#5 and dynamic permission lock respect shared vs stand
   assert.match(sharedActionHtml, /data-native="true"/)
   assert.doesNotMatch(sharedActionHtml, /data-testid="deals-quick-launch-trigger"/)
 
-  const guideReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.right.tab.guide')
-  assert.ok(guideReg, 'standalone companion guide chain must be registered')
-  assert.equal(guideReg.opts.select({}), null, 'guide chain must NOT capture shared sessions')
+  assert.equal(env.activeRegs().some((r) => r.opts.name === 'sidebar.right.tab.guide'), false, 'guide chain must NOT mount in shared mode')
 
   const settingsReg = env.activeRegs().find((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler')
   assert.ok(settingsReg, 'Seam #5 must register settings.section deals-butler')
@@ -302,7 +300,8 @@ test('Issue 01 Seam #1/#3/#5 and dynamic permission lock respect shared vs stand
   assert.ok(permReg, 'standalone mode must dynamically register conversation.input.permission')
   assert.equal(permReg.opts.priority, -1)
   assert.match(renderToStaticMarkup(React.createElement(permReg.comp, { t: (k: string) => k })), /data-testid="deals-readonly-permission-badge"/)
-  assert.equal(guideReg.opts.select({}), true, 'guide chain captures standalone shell')
+  const guideReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.right.tab.guide')
+  assert.ok(guideReg, 'standalone companion guide chain must be registered dynamically in standalone mode')
 
   const wideFooterHtml = renderToStaticMarkup(React.createElement(footerReg.comp, { wide: true, t: (k: string) => k }))
   assert.match(wideFooterHtml, /data-testid="deals-ledger-dock"/)
@@ -512,7 +511,10 @@ test('Issue 01 P1 #3/#4/#5/#7/#8/#9: Cordis scope, PickOutcome, draft preserve, 
   const slashTrigger = env.triggerSources.find((s) => s.trigger === '/')
   const atTrigger = env.triggerSources.find((s) => s.trigger === '@')
   assert.ok(slashTrigger && atTrigger)
-  assert.equal(slashTrigger.onPick({ candidate: { value: 'sandbox' } }), 'handled')
+  const sandboxPick = slashTrigger.onPick({ candidate: { value: 'sandbox' } })
+  assert.equal(sandboxPick?.text, '')
+  assert.equal('kind' in sandboxPick, false)
+  assert.equal(typeof slashTrigger.matchEnter, 'function', 'slash trigger must expose matchEnter for /sandbox')
   const weeklyPick = slashTrigger.onPick({ candidate: { value: 'weekly' } })
   assert.equal(typeof weeklyPick?.text, 'string')
   assert.equal('kind' in weeklyPick, false, 'PickOutcome must NOT contain kind field')

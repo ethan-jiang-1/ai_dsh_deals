@@ -205,20 +205,25 @@ test('client apply(ctx) dispose restores document.title, favicon href, and abort
   })
   const env = loadClientBundle(doc, fetchImpl)
 
-  assert.equal(doc.title, zh.brandName, 'mount should replace title with brandName')
-  assert.notEqual(doc.__iconEl.getAttribute('href'), '/orig.ico', 'mount should replace favicon href')
+  assert.equal(doc.title, 'DeepSeek Harness', 'initial pre-standalone/shared state must preserve host document.title')
+  assert.equal(doc.__iconEl.getAttribute('href'), '/orig.ico', 'initial pre-standalone/shared state must preserve host favicon href')
 
   // Let the initial ensureLoaded microtask fire fetchImpl before disposing
   await Promise.resolve()
+  env.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
+  assert.equal(doc.title, zh.brandName, 'standalone mode should replace title with brandName')
+  assert.notEqual(doc.__iconEl.getAttribute('href'), '/orig.ico', 'standalone mode should replace favicon href')
+
+  const snapBeforeDispose = env.plugin.fusionStore.getSnapshot().snapshot
   env.disposeAll()
 
   assert.equal(doc.title, 'DeepSeek Harness', 'dispose must restore original document.title')
   assert.equal(doc.__iconEl.getAttribute('href'), '/orig.ico', 'dispose must restore original favicon href')
   assert.equal(capturedSignal?.aborted, true, 'dispose must abort in-flight initial ensureLoaded fetch')
 
-  resolveFetch?.(new Response(JSON.stringify({ ok: true, shellMode: 'standalone' }), { status: 200 }))
+  resolveFetch?.(new Response(JSON.stringify({ ok: true, shellMode: 'standalone', fromAborted: true }), { status: 200 }))
   await new Promise((r) => setTimeout(r, 0))
-  assert.equal(env.plugin.fusionStore.getSnapshot().snapshot, null, 'aborted fetch after dispose must not mutate fusionStore')
+  assert.equal(env.plugin.fusionStore.getSnapshot().snapshot, snapBeforeDispose, 'aborted fetch after dispose must not mutate fusionStore')
 })
 
 test('studioRulesNote in both EN and ZH contains zero banned boss jargon, MCP, CLI, or export-overlay.ts', () => {

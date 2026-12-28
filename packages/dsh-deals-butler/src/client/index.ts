@@ -1,5 +1,6 @@
 import { en, zh } from './locales.ts'
 import { CSS, SHELL_CSS } from './styles.ts'
+import { createMainViewPersistenceController, createStandaloneSlotController } from './dsh-bridge.ts'
 import {
   FAVICON_URL,
   VERDICT,
@@ -1289,7 +1290,6 @@ window.__ModuleLoader__.load({
         : null
 
       return h('div', { className: `dbt-root${drawer ? ' has-drawer' : ''}` },
-        h('style', null, CSS),
         h('div', { className: `dbt-scroll${drawer && !drawer.docked ? ' dbt-scroll-locked' : ''}` },
           h('div', { className: 'dbt-topbar' },
             h('div', { className: 'dbt-topbar-left' },
@@ -1382,7 +1382,7 @@ window.__ModuleLoader__.load({
               onDraftModeChange: onDraftModeChange ?? (() => {}),
               bridgeStatus,
             }) : null,
-            bridgeStatus && !bridgeStatus.ok && activeView === 'brief' ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', style: { marginTop: 12 } }, formatBridgeStatusMessage(t, bridgeStatus)) : null,
+            bridgeStatus && !bridgeStatus.ok ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', style: { marginTop: 12 } }, formatBridgeStatusMessage(t, bridgeStatus)) : null,
 
             ready && activeView === 'brief' ? [
               h(HomeActivityBar, {
@@ -1421,6 +1421,7 @@ window.__ModuleLoader__.load({
                 data,
                 onLaunchPrompt,
                 draft: askOwner.get(`quick\u0000${data?.workspaceBinding?.dataDir ?? ''}`),
+                error: askOwner.getError(`quick\u0000${data?.workspaceBinding?.dataDir ?? ''}`),
                 onDraftChange: (value: string) => askOwner.edit(`quick\u0000${data?.workspaceBinding?.dataDir ?? ''}`, value),
                 onDraftSubmit: (launch: (text: string) => unknown) => askOwner.submit(`quick\u0000${data?.workspaceBinding?.dataDir ?? ''}`, launch),
               }),
@@ -1439,13 +1440,11 @@ window.__ModuleLoader__.load({
           data,
           qualifyOverrides,
           outerDrawerOpen: Boolean(drawer || fusionState.routerPrompt),
+          restoreFocusTargetId: dealTriggerIdRef.current,
           onToggleQualify: handleToggleQualify,
           onSelectDeal: (nextId: string) => setSelectedDealId(nextId),
           onClose: () => {
             setSelectedDealId(null)
-            const byId = dealTriggerIdRef.current && typeof document !== 'undefined' ? document.getElementById(dealTriggerIdRef.current) : null
-            const target = (byId ?? dealTriggerElRef.current) as HTMLElement | null
-            if (target && typeof target.focus === 'function') target.focus()
           },
           onOpenEvidence: openEvidence,
           onLaunchPrompt,
@@ -1466,7 +1465,7 @@ window.__ModuleLoader__.load({
             'data-testid': 'deals-mobile-bottom-nav',
             'aria-label': t('title'),
           },
-            h('button', { type: 'button', className: 'dbt-mobile-nav-btn is-active', onClick: () => setActiveView('brief') }, t('mobileNavHome')),
+            h('button', { type: 'button', className: `dbt-mobile-nav-btn${activeView === 'brief' ? ' is-active' : ''}`, onClick: () => setActiveView('brief') }, t('mobileNavHome')),
             h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => { void onLaunchPrompt?.('') } }, t('mobileNavChat')),
             h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => onOpenConfigHub?.('sources') }, t('mobileNavConfig')),
           )
@@ -1512,7 +1511,14 @@ window.__ModuleLoader__.load({
         readonly useSessions?: Parameters<typeof fusion.listDealsSessionsWithMeta>[0]
         readonly useWorkspaces?: Parameters<typeof fusion.listDealsSessionsWithMeta>[1]
       }) {
-        const [state, setState] = useState({ kind: 'loading', staleData: null } as HomeLoadState)
+        const [state, setState] = useState<HomeLoadState>(() => {
+          const initial = fusionStore.getSnapshot()
+          if (initial.snapshot) return { kind: 'ready', data: initial.snapshot }
+          if (initial.snapshotError && typeof initial.snapshotError === 'object') {
+            return { kind: 'ready', data: initial.snapshotError }
+          }
+          return { kind: 'loading', staleData: null }
+        })
         const [draftMode, setDraftMode] = useState('keep' as 'keep' | 'append' | 'replace')
         const [bridgeStatus, setBridgeStatus] = useState<HomeBridgeStatus | null>(null)
         const { dealsSessions, archivedIds } = fusion.listDealsSessionsWithMeta(useSessions, useWorkspaces)
@@ -1576,6 +1582,17 @@ window.__ModuleLoader__.load({
                 existingUpdatedAt: latest.updatedAt,
                 existingAsOf: latest.projectionValues?.dealsMatter?.lastAsOf || '',
                 existingVerdict: latest.projectionValues?.dealsMatter?.lastVerdict || '',
+                ...(matched.length > 1
+                  ? {
+                    existingSessions: matched.map((s) => ({
+                      id: String(s.id ?? ''),
+                      title: String(s.displayTitle || s.title || s.id || ''),
+                      updatedAt: s.updatedAt,
+                      asOf: s.projectionValues?.dealsMatter?.lastAsOf || '',
+                      verdict: s.projectionValues?.dealsMatter?.lastVerdict || '',
+                    })),
+                  }
+                  : {}),
                 ...(parked ? { autoParkedDraftId: parked.id } : {}),
               })
               return parked ? { status: 'parked' as const, draftId: parked.id } : { status: 'router-open' as const }
@@ -1623,7 +1640,13 @@ window.__ModuleLoader__.load({
             } catch {
               payload = null
             }
-            if (!fusionStore.isSnapshotRequestCurrent(epoch)) return
+            if (!fusionStore.isSnapshotRequestCurrent(epoch)) {
+              const latest = fusionStore.getSnapshot()
+              if (latest.loadState.status !== 'loading') {
+                setState((previous: HomeLoadState) => nextHomeLoadStateFromStore(previous, latest))
+              }
+              return
+            }
             if (!response.ok) {
               throw new Error(payload?.message || `HTTP ${response.status}`)
             }
@@ -1650,9 +1673,19 @@ window.__ModuleLoader__.load({
           } catch (error) {
             if (error && typeof error === 'object' && (error as { readonly name?: unknown }).name === 'AbortError') {
               fusionStore.abortSnapshotRequest(epoch)
+              const latest = fusionStore.getSnapshot()
+              if (latest.loadState.status !== 'loading') {
+                setState((previous: HomeLoadState) => nextHomeLoadStateFromStore(previous, latest))
+              }
               return
             }
-            if (!fusionStore.isSnapshotRequestCurrent(epoch)) return
+            if (!fusionStore.isSnapshotRequestCurrent(epoch)) {
+              const latest = fusionStore.getSnapshot()
+              if (latest.loadState.status !== 'loading') {
+                setState((previous: HomeLoadState) => nextHomeLoadStateFromStore(previous, latest))
+              }
+              return
+            }
             const message = error instanceof Error ? error.message : String(error)
             fusionStore.setRefreshError(message)
             setState((previous: HomeLoadState) => ({
@@ -1664,6 +1697,8 @@ window.__ModuleLoader__.load({
         }, [])
 
         useEffect(() => {
+          const cur = fusionStore.getSnapshot()
+          if (cur.lastLoadedAt > 0 || cur.loadState.status === 'loading' || cur.snapshotError !== null) return undefined
           const controller = new AbortController()
           void load(controller.signal)
           return () => controller.abort()
@@ -1675,7 +1710,7 @@ window.__ModuleLoader__.load({
           let lastSnapshot = fusionStore.getSnapshot().snapshot
           let lastError = fusionStore.getSnapshot().snapshotError
           let lastSettledSeq = fusionStore.getSnapshot().snapshotSettledSeq
-          return fusionStore.subscribe(() => {
+          const off = fusionStore.subscribe(() => {
             const next = fusionStore.getSnapshot()
             if (next.snapshot === lastSnapshot && next.snapshotError === lastError && next.snapshotSettledSeq === lastSettledSeq) return
             lastSnapshot = next.snapshot
@@ -1686,6 +1721,11 @@ window.__ModuleLoader__.load({
             // always re-renders Home, and stale loads cannot leave it loading.
             setState((previous: HomeLoadState) => nextHomeLoadStateFromStore(previous, next))
           })
+          const cur = fusionStore.getSnapshot()
+          if (cur.loadState.status !== 'loading' && (cur.snapshot !== null || cur.snapshotError !== null)) {
+            setState((previous: HomeLoadState) => previous.kind === 'loading' ? nextHomeLoadStateFromStore(previous, cur) : previous)
+          }
+          return off
         }, [])
 
         return h(HomeView, {
@@ -1786,6 +1826,12 @@ window.__ModuleLoader__.load({
           style.setAttribute('data-deals-butler-shell', '')
           style.textContent = SHELL_CSS
           document.head.appendChild(style)
+          return () => {
+            style.remove()
+          }
+        }, 'deals-butler: unified stylesheet')
+        ctx.effect?.(() => createStandaloneSlotController(fusionStore, () => {
+          if (typeof document === 'undefined') return () => {}
           const origIcons = [...document.querySelectorAll('link[rel="icon"]')].map((link) => [link, link.getAttribute('href')] as const)
           for (const [link] of origIcons) link.setAttribute('href', FAVICON_URL)
           const legacyTitle = 'DeepSeek Harness'
@@ -1815,7 +1861,6 @@ window.__ModuleLoader__.load({
           return () => {
             offLocale?.()
             observer?.disconnect()
-            style.remove()
             for (const [link, href] of origIcons) {
               if (href === null) link.removeAttribute('href')
               else link.setAttribute('href', href)
@@ -1826,37 +1871,49 @@ window.__ModuleLoader__.load({
               document.title = `${document.title.slice(0, -brandTitle.length - 3)} — ${legacyTitle}`
             }
           }
-        }, 'deals-butler: simplified shell')
-        ctx.slots?.inject?.('sidebar.brand.mark', () => ctx.slots?.register?.({
-          name: 'sidebar.brand.mark',
-          priority: -1,
-        }, BrandMark))
-        ctx.slots?.inject?.('sidebar.brand.name', () => ctx.slots?.register?.({
-          name: 'sidebar.brand.name',
-          priority: -1,
-          locale: NS,
-        }, BrandName))
-        ctx.slots?.inject?.('main', () => {
-          const dispose = ctx.slots?.register?.({
-            name: 'main',
-            key: PANEL_ID,
-            locale: NS,
-          }, Home)
-          if (ctx.layout?.panelInfo?.getSnapshot?.().activePanelId === null) {
-            ctx.layout?.selectPanel?.(PANEL_ID)
+        }), 'deals-butler: standalone document branding')
+        ctx.effect?.(() => createStandaloneSlotController(fusionStore, () => {
+          let markDispose: (() => void) | null = null
+          let nameDispose: (() => void) | null = null
+          const dMark = ctx.slots?.inject?.('sidebar.brand.mark', () => {
+            markDispose = ctx.slots?.register?.({
+              name: 'sidebar.brand.mark',
+              priority: -1,
+            }, BrandMark) ?? null
+            return () => { markDispose?.(); markDispose = null }
+          })
+          const dName = ctx.slots?.inject?.('sidebar.brand.name', () => {
+            nameDispose = ctx.slots?.register?.({
+              name: 'sidebar.brand.name',
+              priority: -1,
+              locale: NS,
+            }, BrandName) ?? null
+            return () => { nameDispose?.(); nameDispose = null }
+          })
+          return () => {
+            markDispose?.(); markDispose = null
+            nameDispose?.(); nameDispose = null
+            if (typeof dMark === 'function') dMark()
+            if (typeof dName === 'function') dName()
           }
-          return dispose
-        })
+        }), 'deals-butler: standalone sidebar brand')
+        ctx.slots?.inject?.('main', () => ctx.slots?.register?.({
+          name: 'main',
+          key: PANEL_ID,
+          locale: NS,
+        }, Home))
         ctx.slots?.inject?.('sidebar.panellist', () => ctx.slots?.register?.({
           name: 'sidebar.panellist',
           id: PANEL_ID,
           order: 5,
           label: () => t('sidebarLabel'),
           locale: NS,
-        }, Icon))
+        }, function DealsPanelListIcon({ size = 16 }: { readonly size?: number }) {
+          return h(Icon, { name: 'book', size })
+        }))
         registerToolviews(ctx, NS, t)
         fusion.registerSessionActionHoc(ctx, t)
-        fusion.registerHeroBrandMark(ctx)
+        ctx.effect?.(() => fusion.registerHeroBrandMark(ctx), 'deals-butler: standalone hero brand mark')
         fusion.registerInputPlaceholder(ctx, NS)
         fusion.registerInputDock(ctx, NS, PANEL_ID)
         fusion.registerComposerDock(ctx, NS)
@@ -1870,24 +1927,46 @@ window.__ModuleLoader__.load({
         ctx.effect?.(() => cockpitDock.registerDynamicPermissionLock(ctx, NS), 'deals-butler: standalone permission lock')
         ctx.effect?.(() => cockpitDock.registerDynamicSessionDeskView(ctx, NS, t), 'deals-butler: standalone session desk view')
         ctx.effect?.(() => cockpitDock.registerDynamicConfigHubPanel(ctx, NS, t), 'deals-butler: standalone config hub panel')
+        ctx.effect?.(() => createMainViewPersistenceController(ctx, fusionStore, PANEL_ID, 'deals-config-hub'), 'deals-butler: standalone main view persistence')
         cockpitDock.registerHeroFrame(ctx)
         cockpitDock.registerComposerControls(ctx, NS)
         cockpitDock.registerCompanionTabs(ctx, NS, t)
         cockpitDock.registerSettingsSection(ctx, NS, t)
         cockpitDock.registerOptionalServices(ctx, t)
         registerDealsActionCard(ctx, NS, React, ui)
+        const useOverlayFusion = typeof React.useSyncExternalStore === 'function'
+          ? () => React.useSyncExternalStore!(fusionStore.subscribe, fusionStore.getSnapshot, fusionStore.getSnapshot)
+          : () => {
+            const [s, setS] = useState(() => fusionStore.getSnapshot())
+            useEffect(() => {
+              const off = fusionStore.subscribe(() => setS(fusionStore.getSnapshot()))
+              setS((prev) => { const cur = fusionStore.getSnapshot(); return cur === prev ? prev : cur })
+              return off
+            }, [])
+            return s
+          }
+        const useOverlayConn = typeof React.useSyncExternalStore === 'function'
+          ? () => React.useSyncExternalStore!(connectorStore.subscribe, connectorStore.getSnapshot, connectorStore.getSnapshot)
+          : () => {
+            const [s, setS] = useState(() => connectorStore.getSnapshot())
+            useEffect(() => {
+              const off = connectorStore.subscribe(() => setS(connectorStore.getSnapshot()))
+              setS((prev) => { const cur = connectorStore.getSnapshot(); return cur === prev ? prev : cur })
+              return off
+            }, [])
+            return s
+          }
         ctx.slots?.inject?.('shell.overlay', () => ctx.slots?.register?.({
           name: 'shell.overlay',
           id: 'deals-connector-overlay',
           locale: NS,
-        }, function DealsConnectorOverlay(props: { readonly t?: TranslatorFn }) {
+        }, function DealsConnectorOverlay(props: { readonly t?: TranslatorFn; readonly useDocumentPortal?: () => ((p: { readonly children?: unknown }) => unknown) }) {
           // Unconditional top-level hooks for Rules of Hooks invariance
-          const [fusionState, setFusionState] = useState(() => fusionStore.getSnapshot())
-          const [connState, setConnState] = useState(() => connectorStore.getSnapshot())
+          const DocumentPortal = typeof props?.useDocumentPortal === 'function' ? props.useDocumentPortal() : null
+          const fusionState = useOverlayFusion()
+          const connState = useOverlayConn()
           const prevFocusRef = useRef(null as HTMLElement | null)
           const wasOpenRef = useRef(false)
-          useEffect(() => fusionStore.subscribe(() => setFusionState(fusionStore.getSnapshot())), [])
-          useEffect(() => connectorStore.subscribe(() => setConnState(connectorStore.getSnapshot())), [])
           useEffect(() => {
             const isOpen = connState.activeView !== 'none'
             if (!isOpen || typeof document === 'undefined') {
@@ -1932,10 +2011,10 @@ window.__ModuleLoader__.load({
           }, [connState.activeView])
           if (fusionState.shellMode !== 'standalone' || connState.activeView === 'none') return null
           const translate = typeof props?.t === 'function' ? props.t : t
-          if (connState.activeView === 'common-intake') {
-            return h(ConnectorIntakeView, { t: translate, state: connState, snapshot: fusionState.snapshot })
-          }
-          return h(ConfigBayView, { t: translate, state: connState, snapshot: fusionState.snapshot })
+          const overlayEl = connState.activeView === 'common-intake'
+            ? h(ConnectorIntakeView, { t: translate, state: connState, snapshot: fusionState.snapshot })
+            : h(ConfigBayView, { t: translate, state: connState, snapshot: fusionState.snapshot })
+          return typeof DocumentPortal === 'function' ? h(DocumentPortal, null, overlayEl) : overlayEl
         }))
       },
     }

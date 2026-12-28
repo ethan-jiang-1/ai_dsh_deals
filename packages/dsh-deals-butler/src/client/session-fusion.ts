@@ -34,7 +34,14 @@ import {
 import { buildDriftFollowupPrompt, buildWeeklyCheckinPrompt } from './handoff-prompts.ts'
 import { formatMoney, formatWanOrMissing } from './helpers.ts'
 import { launchDealsSession } from './session-bridge.ts'
-import type { ClientEventLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import { createStandaloneSlotController, openRightbarTab, resolveInitializedWorkspaceId } from './dsh-bridge.ts'
+import {
+  createPortalPopover,
+  createRightbarNavigationHelper,
+  insertDraftWithFeedback,
+  isImeEnter,
+} from './interaction-primitives.ts'
+import type { ClientDocumentPortalLike, ClientEventLike, ClientHostContextLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
 import { useAskDraftLifecycle } from './ask-draft-lifecycle.ts'
 
@@ -56,6 +63,13 @@ export interface DealsRouterPrompt {
   existingUpdatedAt?: number
   existingAsOf?: string
   existingVerdict?: string
+  existingSessions?: readonly {
+    readonly id: string
+    readonly title: string
+    readonly updatedAt?: number
+    readonly asOf?: string
+    readonly verdict?: string
+  }[]
   autoParkedDraftId?: string
 }
 
@@ -177,9 +191,12 @@ interface FusionSlotProps extends UnknownRecord {
   readonly t?: TranslatorFn
   readonly useSessions?: UseSessionsHook
   readonly useWorkspaces?: UseWorkspacesHook
+  readonly useDocumentPortal?: () => ClientDocumentPortalLike
   readonly useSession?: <R>(selector: (s: { readonly blank?: boolean }) => R) => R
   readonly useInput?: <R>(selector: (s: { readonly draft?: string }) => R) => R
   readonly session?: { readonly blank?: boolean }
+  readonly presentation?: string
+  readonly dismissOverlay?: () => void
   readonly input?: { readonly draft?: string }
   readonly inputActions?: { readonly setDraft?: (text: string) => void }
 }
@@ -195,6 +212,7 @@ export interface DealsFusionStoreState {
   snapshotSettledSeq: number
   drafts: DealsDraftNote[]
   pendingSeedPrompts: Record<string, string>
+  pendingSeedDraftIds: Record<string, string>
   pendingSandboxPrefill: SandboxPrefillParams | null
   seamExtensions: CockpitSeamExtensions
   focusAnchorId: string | null
@@ -231,6 +249,7 @@ export function createSessionFusionStore() {
     snapshotSettledSeq: 0,
     drafts: [],
     pendingSeedPrompts: {},
+    pendingSeedDraftIds: {},
     pendingSandboxPrefill: null,
     seamExtensions: {},
     focusAnchorId: null,
@@ -465,10 +484,17 @@ export function createSessionFusionStore() {
       state = { ...state, drafts: next }
       emit()
     },
-    setPendingSeedPrompt(sessionId: string, prompt: string) {
+    setPendingSeedPrompt(sessionId: string, prompt: string, autoParkedDraftId?: string) {
       const trimmed = String(prompt ?? '').trim()
       if (!sessionId || !trimmed) return
-      state = { ...state, pendingSeedPrompts: { ...state.pendingSeedPrompts, [sessionId]: trimmed } }
+      const nextDraftIds = autoParkedDraftId
+        ? { ...state.pendingSeedDraftIds, [sessionId]: autoParkedDraftId }
+        : state.pendingSeedDraftIds
+      state = {
+        ...state,
+        pendingSeedPrompts: { ...state.pendingSeedPrompts, [sessionId]: trimmed },
+        pendingSeedDraftIds: nextDraftIds,
+      }
       emit()
     },
     consumePendingSeedPrompt(sessionId: string): string | null {
@@ -476,9 +502,28 @@ export function createSessionFusionStore() {
       if (!existing) return null
       const next = { ...state.pendingSeedPrompts }
       delete next[sessionId]
-      state = { ...state, pendingSeedPrompts: next }
+      const draftId = state.pendingSeedDraftIds[sessionId]
+      let nextDraftIds = state.pendingSeedDraftIds
+      let nextDrafts = state.drafts
+      if (draftId) {
+        nextDraftIds = { ...state.pendingSeedDraftIds }
+        delete nextDraftIds[sessionId]
+        nextDrafts = state.drafts.filter((d) => d.id !== draftId)
+      }
+      state = { ...state, pendingSeedPrompts: next, pendingSeedDraftIds: nextDraftIds, drafts: nextDrafts }
       emit()
       return existing
+    },
+    cancelPendingSeedPrompt(sessionId: string): void {
+      const hasPrompt = Object.prototype.hasOwnProperty.call(state.pendingSeedPrompts, sessionId)
+      const hasDraftId = Object.prototype.hasOwnProperty.call(state.pendingSeedDraftIds, sessionId)
+      if (!hasPrompt && !hasDraftId) return
+      const next = { ...state.pendingSeedPrompts }
+      delete next[sessionId]
+      const nextDraftIds = { ...state.pendingSeedDraftIds }
+      delete nextDraftIds[sessionId]
+      state = { ...state, pendingSeedPrompts: next, pendingSeedDraftIds: nextDraftIds }
+      emit()
     },
     setFocusAnchor(anchorId: string | null, sessionId?: string) {
       const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
@@ -539,15 +584,25 @@ function isActiveDealsSession(s: FusionSessionSummaryLike | null | undefined): b
 export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon'>, store: ReturnType<typeof createSessionFusionStore>) {
   const { h, Icon } = ui
   const { useEffect, useState } = React
+  const PortalPopover = createPortalPopover(React)
   const useRef: <T>(initial: T) => { current: T } = React.useRef
     ? (<T,>(initial: T) => React.useRef!(initial))
     : (<T,>(initial: T) => ({ current: initial }))
 
-  function useFusionState() {
-    const [snap, setSnap] = useState(() => store.getSnapshot())
-    useEffect(() => store.subscribe(() => setSnap(store.getSnapshot())), [])
-    return snap
-  }
+  const useFusionState = typeof React.useSyncExternalStore === 'function'
+    ? () => React.useSyncExternalStore!(store.subscribe, store.getSnapshot, store.getSnapshot)
+    : () => {
+      const [snap, setSnap] = useState(() => store.getSnapshot())
+      useEffect(() => {
+        const off = store.subscribe(() => setSnap(store.getSnapshot()))
+        setSnap((prev) => {
+          const cur = store.getSnapshot()
+          return cur === prev ? prev : cur
+        })
+        return off
+      }, [])
+      return snap
+    }
 
   function listDealsSessionsFromHook(useSessions: UseSessionsHook | undefined): FusionSessionSummaryLike[] {
     const { ids, byId } = readAllSessions(useSessions)
@@ -634,36 +689,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       // Unconditional top-level hooks
       const fusion = useFusionState()
       const [menuOpen, setMenuOpen] = useState(false)
-      const [menuPos, setMenuPos] = useState({ left: 264, top: 52 })
       const triggerRef = React.useRef ? React.useRef(null as HTMLElement | null) : { current: null }
-      const popRef = React.useRef ? React.useRef(null as HTMLElement | null) : { current: null }
-
-      useEffect(() => {
-        if (!menuOpen || typeof document === 'undefined') return undefined
-        const entry = {
-          id: 'session-fusion-popover',
-          getContainer: () => popRef.current as DialogContainerLike | null,
-          onEscape: () => setMenuOpen(false),
-          restoreFocusTarget: triggerRef.current as DialogFocusableLike | null,
-        }
-        const handle = registerStackedDialog(entry)
-        const onKey = (ev: KeyboardEvent) => {
-          handleStackedDialogKeyDown('session-fusion-popover', ev)
-        }
-        const onDown = (ev: MouseEvent) => {
-          const target = ev.target as Node | null
-          if (!target) return
-          if (popRef.current?.contains(target) || triggerRef.current?.contains(target)) return
-          setMenuOpen(false)
-        }
-        document.addEventListener('keydown', onKey, true)
-        document.addEventListener('mousedown', onDown, true)
-        return () => {
-          document.removeEventListener('keydown', onKey, true)
-          document.removeEventListener('mousedown', onDown, true)
-          handle.unregister()
-        }
-      }, [menuOpen])
 
       if (fusion.shellMode !== 'standalone') return props?.children ?? null
       const wide = props?.wide !== false
@@ -713,12 +739,12 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
           })
           if (listSnap?.phase === 'ready' && typeof workspaces?.initializeDefault === 'function') {
             void Promise.resolve(workspaces.initializeDefault()).then((res) => {
-              const id = res?.value?.workspaceId ?? res?.value?.id ?? pickId(workspaces?.list?.getSnapshot?.())
+              const id = resolveInitializedWorkspaceId(res) ?? pickId(workspaces?.list?.getSnapshot?.())
               if (id !== undefined) {
                 clearTimeout(timer)
                 finish(id)
               }
-            }).catch(() => {})
+            }).catch(() => { /* fallback subscription handles workspace readiness */ })
           }
         }
         if (launchBinding) {
@@ -732,11 +758,6 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
 
       const toggleQuickLaunch = (ev: ClientEventLike) => {
         ev?.stopPropagation?.()
-        if (!menuOpen && triggerRef.current && typeof triggerRef.current.getBoundingClientRect === 'function') {
-          const rect = triggerRef.current.getBoundingClientRect()
-          const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
-          setMenuPos({ left: Math.max(12, Math.min(rect.right + 10, vw - 296)), top: Math.max(12, rect.top) })
-        }
         setMenuOpen((v: boolean) => !v)
       }
 
@@ -767,49 +788,64 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
           h('span', { 'aria-hidden': true }, '⚡'),
           hasDraftDot ? h('span', { className: 'dbt-quick-launch-dot', 'data-testid': 'deals-quick-launch-dot', 'aria-hidden': true }) : null,
         ),
-        menuOpen
-          ? h('div', {
-            ref: popRef,
-            role: 'menu',
-            className: 'dbt-quick-launch-popover',
-            'data-testid': 'deals-quick-launch-popover',
-            style: { left: `${menuPos.left}px`, top: `${menuPos.top}px` },
-          },
-            groups.map((grp) => h('div', { key: grp.id, className: 'dbt-ql-group' },
-              h('div', { className: 'dbt-ql-title' }, grp.title),
-              grp.items.map((item) => h('button', {
-                key: item.id,
-                type: 'button',
-                role: 'menuitem',
-                className: 'dbt-ql-item',
-                onClick: () => runQuickItem(item),
-              },
-                h('span', { className: 'dbt-ql-item-label' }, item.label),
-                item.detail ? h('span', { className: 'dbt-ql-item-detail' }, item.detail) : null,
-              )),
+        h(PortalPopover, {
+          id: 'session-fusion-popover',
+          open: menuOpen,
+          anchorRef: triggerRef,
+          placement: 'right',
+          width: 280,
+          role: 'menu',
+          className: 'dbt-quick-launch-popover',
+          'data-testid': 'deals-quick-launch-popover',
+          useDocumentPortal: props?.useDocumentPortal,
+          onClose: () => setMenuOpen(false),
+        },
+          groups.map((grp) => h('div', { key: grp.id, className: 'dbt-ql-group' },
+            h('div', { className: 'dbt-ql-title' }, grp.title),
+            grp.items.map((item) => h('button', {
+              key: item.id,
+              type: 'button',
+              role: 'menuitem',
+              className: 'dbt-ql-item',
+              onClick: () => runQuickItem(item),
+            },
+              h('span', { className: 'dbt-ql-item-label' }, item.label),
+              item.detail ? h('span', { className: 'dbt-ql-item-detail' }, item.detail) : null,
             )),
-          )
-          : null,
+          )),
+        ),
       )
     }) ?? (() => {}))
   }
 
   function registerHeroBrandMark(ctx: FusionContextLike) {
-    return ctx.slots?.inject?.('conversation.hero.brand.mark', () => ctx.slots?.register?.({
-      name: 'conversation.hero.brand.mark',
-      priority: -1,
-    }, function DealsHeroBrandMark(props: FusionSlotProps) {
-      const fusion = useFusionState()
-      if (fusion.shellMode !== 'standalone') return null
-      return h(Icon, { name: 'book', size: props?.size ?? 34 })
-    }) ?? (() => {}))
+    return createStandaloneSlotController(store, () => {
+      let localDispose: (() => void) | null = null
+      const injectDispose = ctx.slots?.inject?.('conversation.hero.brand.mark', () => {
+        localDispose = ctx.slots?.register?.({
+          name: 'conversation.hero.brand.mark',
+          priority: -1,
+        }, function DealsHeroBrandMark(props: FusionSlotProps) {
+          return h(Icon, { name: 'book', size: props?.size ?? 34 })
+        }) ?? null
+        return () => {
+          localDispose?.()
+          localDispose = null
+        }
+      })
+      return () => {
+        localDispose?.()
+        localDispose = null
+        if (typeof injectDispose === 'function') injectDispose()
+      }
+    })
   }
 
   function registerInputPlaceholder(ctx: FusionContextLike, ns: string) {
     return ctx.slots?.inject?.('conversation.input.placeholder', () => ctx.slots?.register?.({
       name: 'conversation.input.placeholder',
       locale: ns,
-      priority: 10,
+      priority: -1,
       select: (owner: { readonly sessionId?: string } | null | undefined) => {
         const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as FusionContextLike['sessions']
         if (!sessions?.list?.getSnapshot) return null
@@ -836,6 +872,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       const fusion = useFusionState()
       const [manualAnchorId, setManualAnchorId] = useState('')
       const [dismissedAuto, setDismissedAuto] = useState(false)
+      const [pasteUnparsed, setPasteUnparsed] = useState(false)
       const summary = readSummary(props?.useSessions, props?.sessionId)
       const sessionSnap = typeof props?.useSession === 'function'
         ? props.useSession((s) => s)
@@ -857,13 +894,18 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
 
       useEffect(() => {
         if (draftText.trim() === '' && dismissedAuto) setDismissedAuto(false)
+        if (pasteUnparsed) setPasteUnparsed(false)
       }, [draftText, dismissedAuto])
 
       useEffect(() => {
         if (!isDeals || !props?.sessionId || !seedPrompt) return
         if (typeof props?.inputActions?.setDraft !== 'function') return
         const text = store.consumePendingSeedPrompt(props.sessionId)
-        if (text) props.inputActions.setDraft(text)
+        if (!text) return
+        const nextDraft = draftText.trim() !== '' && draftText.trim() !== text.trim()
+          ? `${draftText.trimEnd()}\n\n${text}`
+          : text
+        props.inputActions.setDraft(nextDraft)
       }, [isDeals, props?.sessionId, seedPrompt])
 
       if (!isDeals) return null
@@ -987,7 +1029,11 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
               'data-testid': 'deals-paste-to-sandbox-btn',
               onClick: () => {
                 const terms = parsePastedQuoteTerms(draftText)
-                if (!terms) return
+                if (!terms) {
+                  setPasteUnparsed(true)
+                  return
+                }
+                setPasteUnparsed(false)
                 store.setSandboxPrefill({
                   quoteId: quotePreview.quoteId,
                   ...(terms.quoteWan ? { quoteWan: terms.quoteWan } : {}),
@@ -995,12 +1041,10 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                   ...(terms.fundingDays !== undefined ? { fundingDays: String(terms.fundingDays) } : {}),
                   ...(terms.advancePct ? { advancePct: terms.advancePct } : {}),
                 })
-                const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
-                if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
-                  try { sr.openTab?.('deals-sandbox') } catch { /* rightbar unmounted */ }
-                }
+                openRightbarTab(ctx, 'deals-sandbox')
               },
             }, translate('preflightOpenSandbox'), ' →'),
+            pasteUnparsed ? h('span', { className: 'dbt-field-error', role: 'status' }, translate('pasteUnparsedHint')) : null,
           )
           : null,
         !isEmpty && !isStandalone && anchorOptions.length > 0
@@ -1090,11 +1134,13 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                     className: 'dbt-pulse-link',
                     'data-testid': `hero-open-${card.rightTabKind}`,
                     onClick: () => {
-                      store.setFocusAnchor(card.anchorId, props?.sessionId)
-                      const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
-                      if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
-                        try { sr.openTab?.(card.rightTabKind) } catch { /* rightbar unmounted */ }
-                      }
+                      createRightbarNavigationHelper(ctx, store)({
+                        sessionId: props?.sessionId,
+                        anchorId: card.anchorId,
+                        tabKind: card.rightTabKind,
+                        quoteId: card.rightTabKind === 'deals-sandbox' ? card.anchorId : undefined,
+                        subView: card.rightTabKind === 'deals-dossier' ? 'ledger' : undefined,
+                      })
                     },
                   }, card.rightActionLabel),
                 ),
@@ -1121,9 +1167,10 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       locale: ns,
       order: 10,
     }, function DealsComposerDock(props: FusionSlotProps) {
+      // Unconditional top-level hooks for Rules of Hooks invariance
       const fusion = useFusionState()
-      if (fusion.shellMode === 'standalone') return null
       const summary = readSummary(props?.useSessions, props?.sessionId)
+      if (fusion.shellMode === 'standalone') return null
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
       const snap = fusion.snapshot
@@ -1161,10 +1208,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
           store.setFocusAnchor(matter.anchorId ?? null, props?.sessionId)
           if (isStandalone) {
             store.setRightbarSubView('ledger')
-            const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as FusionContextLike['sidebarRight']
-            if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
-              try { sr.openTab?.('deals-dossier') } catch { /* rightbar unmounted */ }
-            }
+            openRightbarTab(ctx, 'deals-dossier')
           } else {
             ctx?.layout?.selectPanel?.(panelId)
           }
@@ -1231,12 +1275,13 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         : []
 
       const openFullDossier = () => {
-        if (anchorId) store.setFocusAnchor(anchorId, props?.sessionId)
-        store.setRightbarSubView('ledger')
-        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
-        if (sr && (typeof sr.mounted?.getSnapshot !== 'function' || sr.mounted.getSnapshot() !== undefined)) {
-          try { sr.openTab?.('deals-dossier') } catch { /* rightbar unmounted */ }
-        }
+        createRightbarNavigationHelper(ctx, store)({
+          sessionId: props?.sessionId,
+          anchorId: anchorId || undefined,
+          tabKind: 'deals-dossier',
+          subView: 'ledger',
+          dismissOverlay: props?.presentation === 'overlay' ? props?.dismissOverlay : undefined,
+        })
       }
 
       const isStandalone = fusion.shellMode === 'standalone'
@@ -1264,6 +1309,9 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
             onClick: () => {
               store.setFocusAnchor(anchorId, props?.sessionId)
               ctx?.layout?.selectPanel?.(panelId)
+              if (props?.presentation === 'overlay' && typeof props?.dismissOverlay === 'function') {
+                props.dismissOverlay()
+              }
             },
           }, translate('fusionPanelBackHome'), ' ↗') : null,
         ),
@@ -1334,23 +1382,63 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         rp.autoParkedDraftId
           ? h('div', { className: 'dbt-anchor-pill', 'data-testid': 'deals-router-parked' }, t('fusionRouterParked'))
           : null,
-        h('button', {
-          ref: primaryBtnRef,
-          type: 'button',
-          className: 'dbt-router-opt primary',
-          onClick: () => {
-            const targetId = rp.existingSessionId
-            store.setRouterPrompt(null)
-            onOpenSession?.(targetId)
+        rp.existingSessions && rp.existingSessions.length > 1
+          ? h('div', { className: 'dbt-router-session-list', 'data-testid': 'deals-router-session-list' },
+            h('span', { className: 'dbt-tv-meta' }, t('routerChooseSession')),
+            rp.existingSessions.map((sess, idx) => h('button', {
+              key: sess.id,
+              ref: idx === 0 ? primaryBtnRef : undefined,
+              type: 'button',
+              className: `dbt-router-opt${idx === 0 ? ' primary' : ''}`,
+              onClick: () => {
+                const carryPrompt = rp.prompt
+                const autoParkedDraftId = rp.autoParkedDraftId
+                store.setRouterPrompt(null)
+                if (carryPrompt.trim()) {
+                  store.setPendingSeedPrompt(sess.id, carryPrompt, autoParkedDraftId)
+                }
+                try {
+                  onOpenSession?.(sess.id)
+                } catch {
+                  // Keep autoParkedDraftId parked so a failed session switch cannot lose the user's draft.
+                  if (carryPrompt.trim()) store.cancelPendingSeedPrompt?.(sess.id)
+                }
+              },
+            },
+              h('strong', null, sess.title),
+              h('span', { className: 'dbt-tv-meta' }, [
+                sess.asOf ? `${t('fusionDigestAsOf')} ${sess.asOf}` : '',
+                sess.verdict,
+              ].filter(Boolean).join(' · ')),
+            )),
+          )
+          : h('button', {
+            ref: primaryBtnRef,
+            type: 'button',
+            className: 'dbt-router-opt primary',
+            onClick: () => {
+              const targetId = rp.existingSessionId
+              const carryPrompt = rp.prompt
+              const autoParkedDraftId = rp.autoParkedDraftId
+              store.setRouterPrompt(null)
+              if (carryPrompt.trim()) {
+                store.setPendingSeedPrompt(targetId, carryPrompt, autoParkedDraftId)
+              }
+              try {
+                onOpenSession?.(targetId)
+              } catch {
+                // Keep autoParkedDraftId parked so a failed session switch cannot lose the user's draft.
+                if (carryPrompt.trim()) store.cancelPendingSeedPrompt?.(targetId)
+              }
+            },
           },
-        },
-          h('strong', null, t('fusionRouterContinue')),
-          h('span', { className: 'dbt-tv-meta' }, [
-            rp.existingTitle,
-            rp.existingAsOf ? `${t('fusionDigestAsOf')} ${rp.existingAsOf}` : '',
-            rp.existingVerdict,
-          ].filter(Boolean).join(' · ')),
-        ),
+            h('strong', null, t('fusionRouterContinue')),
+            h('span', { className: 'dbt-tv-meta' }, [
+              rp.existingTitle,
+              rp.existingAsOf ? `${t('fusionDigestAsOf')} ${rp.existingAsOf}` : '',
+              rp.existingVerdict,
+            ].filter(Boolean).join(' · ')),
+          ),
         h('button', {
           type: 'button',
           className: 'dbt-router-opt',
@@ -1448,6 +1536,13 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
             existingUpdatedAt: latest.updatedAt,
             existingAsOf: latest.projectionValues?.dealsMatter?.lastAsOf || '',
             existingVerdict: latest.projectionValues?.dealsMatter?.lastVerdict || '',
+            existingSessions: matched.map((s) => ({
+              id: s.id,
+              title: s.displayTitle || s.title || s.id,
+              updatedAt: s.updatedAt,
+              asOf: s.projectionValues?.dealsMatter?.lastAsOf || '',
+              verdict: s.projectionValues?.dealsMatter?.lastVerdict || '',
+            })),
           })
         }
       },
@@ -1458,11 +1553,12 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     )
   }
 
-  function HomeQuickAskBar({ t, data, onLaunchPrompt, draft, onDraftChange, onDraftSubmit }: {
+  function HomeQuickAskBar({ t, data, onLaunchPrompt, draft, error, onDraftChange, onDraftSubmit }: {
     readonly t: TranslatorFn
     readonly data?: FusionSnapshotLike | null
     readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string; readonly autoParkedText?: string }) => unknown
     readonly draft?: string
+    readonly error?: string | null
     readonly onDraftChange?: (next: string) => void
     readonly onDraftSubmit?: (fn: (trimmed: string) => unknown) => unknown
   }) {
@@ -1476,22 +1572,27 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     const lifecycle = useAskDraftLifecycle({ useRef, useEffect }, 'home', text, setText)
     if (!data?.ok) return null
     const submit = () => {
-      if (typeof onLaunchPrompt !== 'function') return
+      if (typeof onLaunchPrompt !== 'function' || !text.trim()) return
       const submitDraft = typeof onDraftSubmit === 'function' ? onDraftSubmit : lifecycle.submit
       void submitDraft((trimmed: string) => {
         const anchor = detectPasteAnchors(trimmed, data)[0]
         return onLaunchPrompt(trimmed, anchor ? { anchorId: anchor.id, anchorLabel: anchor.label, autoParkedText: trimmed } : undefined)
       })
     }
-    return h('div', { className: 'dbt-quick-ask-bar', 'data-testid': 'deals-home-quick-ask' },
-      h('input', {
-        type: 'text',
-        value: text,
-        placeholder: t('fusionQuickAskPlaceholder'),
-        onChange: (e: ClientEventLike) => lifecycle.edit(String(e?.target?.value ?? '')),
-        onKeyDown: (e: ClientEventLike) => { if (e?.key === 'Enter') { e.preventDefault?.(); submit() } },
-      }),
-      h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', onClick: submit }, t('fusionQuickAskBtn')),
+    const displayErr = error || lifecycle.error
+    return h('div', { className: 'dbt-quick-ask-wrap' },
+      h('div', { className: 'dbt-quick-ask-bar', 'data-testid': 'deals-home-quick-ask' },
+        h('input', {
+          type: 'text',
+          value: text,
+          'aria-label': t('quickAskAria'),
+          placeholder: t('fusionQuickAskPlaceholder'),
+          onChange: (e: ClientEventLike) => lifecycle.edit(String(e?.target?.value ?? '')),
+          onKeyDown: (e: ClientEventLike) => { if (isImeEnter(e)) { e.preventDefault?.(); submit() } },
+        }),
+        h('button', { type: 'button', className: 'dbt-btn dbt-btn-primary', disabled: !text.trim(), onClick: submit }, t('fusionQuickAskBtn')),
+      ),
+      displayErr ? h('div', { className: 'dbt-field-error', role: 'alert', 'data-testid': 'deals-home-quick-ask-error' }, displayErr) : null,
     )
   }
 

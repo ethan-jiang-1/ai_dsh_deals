@@ -739,6 +739,32 @@ export interface ContrastAuditItem {
   readonly ratio: number
 }
 
+export interface ViewportCheckResult {
+  readonly ok: boolean
+  readonly present: boolean
+  readonly width: number
+  readonly height: number
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+  readonly viewportWidth: number
+  readonly viewportHeight: number
+}
+
+export interface ClipCheckResult {
+  readonly ok: boolean
+  readonly clippedBy: string | null
+}
+
+export interface WheelScrollResult {
+  readonly before: number
+  readonly after: number
+  readonly scrollHeight: number
+  readonly clientHeight: number
+  readonly moved: boolean
+}
+
 export interface E2eSession {
   readonly url: string
   readonly recorder: E2eRecorder
@@ -752,6 +778,10 @@ export interface E2eSession {
   readonly waitForSelector: (selector: string, timeoutMs?: number) => Promise<boolean>
   readonly waitForText: (needles: readonly string[], timeoutMs?: number) => Promise<string>
   readonly click: (selector: string) => Promise<void>
+  readonly realClick: (selector: string) => Promise<void>
+  readonly wheelScroll: (selector: string, deltaY: number) => Promise<WheelScrollResult>
+  readonly assertInViewport: (selector: string) => Promise<ViewportCheckResult>
+  readonly assertNotClipped: (selector: string) => Promise<ClipCheckResult>
   readonly fillInput: (selector: string, value: string) => Promise<void>
   readonly pressKey: (key: string, options?: { readonly shift?: boolean; readonly ctrl?: boolean; readonly meta?: boolean }) => Promise<void>
   readonly setViewport: (width: number, height: number, mobile?: boolean) => Promise<void>
@@ -943,20 +973,19 @@ export async function openE2eSession(options: {
     await send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-color-scheme', value: scheme }],
     })
-    await evaluate(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(scheme)}); true;`)
     await waitFor(async () => {
-      const lum = await evaluate<number | null>(`(() => {
+      const state = await evaluate<{ readonly hasDarkAttr: boolean; readonly lum: number | null }>(`(() => {
+        const hasDarkAttr = document.body.hasAttribute('data-ds-dark-theme');
         const bg = getComputedStyle(document.body).backgroundColor;
         const m = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/.exec(bg || '');
-        if (!m) return null;
+        if (!m) return { hasDarkAttr, lum: null };
         const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
-        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        return { hasDarkAttr, lum: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 };
       })()`)
-      if (lum === null) return false
-      return scheme === 'dark' ? lum < 0.35 : lum > 0.65
-    }, { timeoutMs: 3000, intervalMs: 120, label: `color scheme ${scheme}` }).catch(() => {
-      options.recorder.incrementBareSleep(1)
-    })
+      if (state.hasDarkAttr !== (scheme === 'dark')) return false
+      if (state.lum === null) return false
+      return scheme === 'dark' ? state.lum < 0.35 : state.lum > 0.65
+    }, { timeoutMs: 4000, intervalMs: 120, label: `real color scheme ${scheme} (body[data-ds-dark-theme])` })
   }
 
   const setLocale = async (locale: 'zh' | 'en') => {
@@ -1012,6 +1041,12 @@ export async function openE2eSession(options: {
     await waitForReady()
   }
 
+  const formatWaitTimeoutContext = async (): Promise<string> => {
+    const body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+    const excerpt = redactToken(body.replace(/\s+/g, ' ').trim()).slice(0, 240)
+    return `runtimeIssues=${runtimeGuard.list().length} body=${JSON.stringify(excerpt)}`
+  }
+
   const waitForReady = async (timeoutMs = 30_000): Promise<string> => {
     const text = await waitFor(async () => {
       const body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
@@ -1028,13 +1063,19 @@ export async function openE2eSession(options: {
         return body
       }
       return false
-    }, { timeoutMs, intervalMs: 250, label: 'page initial shell' })
+    }, { timeoutMs, intervalMs: 250, label: 'page initial shell' }).catch(async (err: unknown) => {
+      const ctx = await formatWaitTimeoutContext()
+      throw new Error(`${err instanceof Error ? err.message : String(err)} (${ctx})`)
+    })
     await dismissWelcome()
     await waitFor(async () => {
       const body = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
       const loading = body.includes('正在读取本地数据') || body.includes('Reading local data') || body.includes('读取中…') || body.includes('Loading…')
       return !loading ? true : false
-    }, { timeoutMs: 20_000, intervalMs: 200, label: 'data loading complete' })
+    }, { timeoutMs: 20_000, intervalMs: 200, label: 'data loading complete' }).catch(async (err: unknown) => {
+      const ctx = await formatWaitTimeoutContext()
+      throw new Error(`${err instanceof Error ? err.message : String(err)} (${ctx})`)
+    })
     await dismissWelcome()
     return await evaluate<string>('document.body?.innerText ?? ""').catch(() => text)
   }
@@ -1043,7 +1084,10 @@ export async function openE2eSession(options: {
     return await waitFor(async () => {
       const exists = await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(selector)}))`).catch(() => false)
       return exists ? true : false
-    }, { timeoutMs, intervalMs: 120, label: `selector ${selector}` })
+    }, { timeoutMs, intervalMs: 120, label: `selector ${selector}` }).catch(async (err: unknown) => {
+      const ctx = await formatWaitTimeoutContext()
+      throw new Error(`${err instanceof Error ? err.message : String(err)} (${ctx})`)
+    })
   }
 
   const waitForText = async (needles: readonly string[], timeoutMs = 15_000): Promise<string> => {
@@ -1063,6 +1107,151 @@ export async function openE2eSession(options: {
       return true;
     })()`)
     if (!ok) throw new Error(`Failed to click ${selector}`)
+  }
+
+  const assertInViewport = async (selector: string): Promise<ViewportCheckResult> => {
+    const res = await evaluate<ViewportCheckResult>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (!el) {
+        return { ok: false, present: false, width: 0, height: 0, left: 0, top: 0, right: 0, bottom: 0, viewportWidth: vw, viewportHeight: vh };
+      }
+      const r = el.getBoundingClientRect();
+      const inView = r.width > 0 && r.height > 0 && r.left >= -1 && r.top >= -1 && r.right <= vw + 1 && r.bottom <= vh + 1;
+      return {
+        ok: inView,
+        present: true,
+        width: r.width,
+        height: r.height,
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+        viewportWidth: vw,
+        viewportHeight: vh,
+      };
+    })()`)
+    return res
+  }
+
+  const assertNotClipped = async (selector: string): Promise<ClipCheckResult> => {
+    return await evaluate<ClipCheckResult>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return { ok: false, clippedBy: 'missing' };
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return { ok: false, clippedBy: 'zero-area' };
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const createsFixedContainingBlock = (cs) => (
+        (cs.transform && cs.transform !== 'none')
+        || (cs.filter && cs.filter !== 'none')
+        || (cs.perspective && cs.perspective !== 'none')
+        || (cs.backdropFilter && cs.backdropFilter !== 'none')
+        || /layout|paint|strict|content/.test(cs.contain || '')
+        || /transform|filter|perspective/.test(cs.willChange || '')
+      );
+      let passedFixed = getComputedStyle(el).position === 'fixed';
+      for (let cur = el.parentElement; cur && cur !== document.documentElement; cur = cur.parentElement) {
+        const cs = getComputedStyle(cur);
+        if (passedFixed) {
+          if (!createsFixedContainingBlock(cs)) continue;
+          passedFixed = false;
+        }
+        const clipsX = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.overflowX === 'scroll' || cs.overflowX === 'auto';
+        const clipsY = cs.overflowY === 'hidden' || cs.overflowY === 'clip' || cs.overflowY === 'scroll' || cs.overflowY === 'auto';
+        if (clipsX || clipsY) {
+          const pr = cur.getBoundingClientRect();
+          if (clipsX && (cx < pr.left - 1 || cx > pr.right + 1)) {
+            return { ok: false, clippedBy: cur.tagName.toLowerCase() + (typeof cur.className === 'string' && cur.className.trim() ? '.' + cur.className.trim().split(/\\s+/)[0] : '') };
+          }
+          if (clipsY && (cy < pr.top - 1 || cy > pr.bottom + 1)) {
+            return { ok: false, clippedBy: cur.tagName.toLowerCase() + (typeof cur.className === 'string' && cur.className.trim() ? '.' + cur.className.trim().split(/\\s+/)[0] : '') };
+          }
+        }
+        if (cs.position === 'fixed') passedFixed = true;
+      }
+      return { ok: true, clippedBy: null };
+    })()`)
+  }
+
+  const realClick = async (selector: string) => {
+    await waitForSelector(selector)
+    const vp = await assertInViewport(selector)
+    if (!vp.ok) {
+      throw new Error(`realClick(${selector}): element not fully in viewport (${JSON.stringify(vp)})`)
+    }
+    const clip = await assertNotClipped(selector)
+    if (!clip.ok) {
+      throw new Error(`realClick(${selector}): element clipped by ${clip.clippedBy}`)
+    }
+    const center = await evaluate<{ readonly ok: boolean; readonly x: number; readonly y: number; readonly hitTag: string | null; readonly hitClass: string | null }>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return { ok: false, x: 0, y: 0, hitTag: null, hitClass: null };
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return {
+        ok: Boolean(hit && (el === hit || el.contains(hit))),
+        x,
+        y,
+        hitTag: hit?.tagName ?? null,
+        hitClass: typeof hit?.className === 'string' ? hit.className : null,
+      };
+    })()`)
+    if (!center.ok) {
+      throw new Error(`realClick(${selector}): hit-test occluded by <${center.hitTag}> (${center.hitClass}) at (${Math.round(center.x)},${Math.round(center.y)})`)
+    }
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: center.x, y: center.y, button: 'none' })
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: center.x, y: center.y, button: 'left', clickCount: 1 })
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: center.x, y: center.y, button: 'left', clickCount: 1 })
+    await waitForFrames(evaluate, 2)
+  }
+
+  const wheelScroll = async (selector: string, deltaY: number): Promise<WheelScrollResult> => {
+    await waitForSelector(selector)
+    const info = await evaluate<{ readonly ok: boolean; readonly x: number; readonly y: number; readonly before: number; readonly scrollHeight: number; readonly clientHeight: number }>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return { ok: false, x: 0, y: 0, before: 0, scrollHeight: 0, clientHeight: 0 };
+      const r = el.getBoundingClientRect();
+      const visLeft = Math.max(0, r.left);
+      const visRight = Math.min(window.innerWidth, r.right);
+      const visTop = Math.max(0, r.top);
+      const visBottom = Math.min(window.innerHeight, r.bottom);
+      const x = (visLeft + visRight) / 2;
+      const y = (visTop + visBottom) / 2;
+      return {
+        ok: visRight > visLeft && visBottom > visTop,
+        x,
+        y,
+        before: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      };
+    })()`)
+    if (!info.ok) {
+      return { before: info.before, after: info.before, scrollHeight: info.scrollHeight, clientHeight: info.clientHeight, moved: false }
+    }
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: info.x,
+      y: info.y,
+      deltaX: 0,
+      deltaY,
+    })
+    await waitForFrames(evaluate, 3)
+    const after = await evaluate<{ readonly scrollTop: number; readonly scrollHeight: number; readonly clientHeight: number }>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      return el ? { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight } : { scrollTop: 0, scrollHeight: 0, clientHeight: 0 };
+    })()`)
+    return {
+      before: info.before,
+      after: after.scrollTop,
+      scrollHeight: after.scrollHeight,
+      clientHeight: after.clientHeight,
+      moved: after.scrollTop !== info.before,
+    }
   }
 
   const fillInput = async (selector: string, value: string) => {
@@ -1168,14 +1357,19 @@ export async function openE2eSession(options: {
       const el = document.querySelector(${JSON.stringify(selector)});
       if (!el) return { ok: false, hitTag: null, hitClass: null, targetZ: null };
       const r = el.getBoundingClientRect();
-      const x = Math.max(1, Math.min(window.innerWidth - 2, r.left + r.width / 2));
-      const y = Math.max(1, Math.min(window.innerHeight - 2, r.top + ${JSON.stringify(offsetY)}));
+      const targetZ = getComputedStyle(el).zIndex;
+      if (r.width <= 0 || r.height <= 0) return { ok: false, hitTag: null, hitClass: null, targetZ };
+      const x = r.left + r.width / 2;
+      const y = r.top + (r.height > ${JSON.stringify(offsetY)} ? ${JSON.stringify(offsetY)} : r.height / 2);
+      if (x < 0 || x >= window.innerWidth || y < 0 || y >= window.innerHeight) {
+        return { ok: false, hitTag: null, hitClass: null, targetZ };
+      }
       const hit = document.elementFromPoint(x, y);
       return {
         ok: Boolean(hit && el.contains(hit)),
         hitTag: hit?.tagName ?? null,
         hitClass: typeof hit?.className === 'string' ? hit.className : null,
-        targetZ: getComputedStyle(el).zIndex,
+        targetZ,
       };
     })()`)
   }
@@ -1184,8 +1378,10 @@ export async function openE2eSession(options: {
     return await evaluate<ContrastAuditItem[]>(`(() => {
       const parseRgb = (c) => {
         const m = /rgba?\\((\\d+(?:\\.\\d+)?),\\s*(\\d+(?:\\.\\d+)?),\\s*(\\d+(?:\\.\\d+)?)(?:,\\s*([\\d.]+))?/.exec(c || '');
-        if (!m) return null;
-        return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+        if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+        const s = /color\\(srgb\\s+([\\d.]+)\\s+([\\d.]+)\\s+([\\d.]+)(?:\\s*\\/\\s*([\\d.]+))?/.exec(c || '');
+        if (s) return [Math.round(Number(s[1]) * 255), Math.round(Number(s[2]) * 255), Math.round(Number(s[3]) * 255), s[4] === undefined ? 1 : Number(s[4])];
+        return null;
       };
       const composite = (layers, canvas) => {
         let out = [canvas[0], canvas[1], canvas[2]];
@@ -1200,7 +1396,7 @@ export async function openE2eSession(options: {
         const ch = [r, g, b].map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
         return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
       };
-      const baseCanvas = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? [15, 23, 42] : [255, 255, 255];
+      const baseCanvas = document.body.hasAttribute('data-ds-dark-theme') ? [21, 21, 23] : [255, 255, 255];
       const effectiveBg = (el) => {
         const layers = [];
         for (let cur = el; cur; cur = cur.parentElement) {
@@ -1326,6 +1522,10 @@ export async function openE2eSession(options: {
     waitForSelector,
     waitForText,
     click,
+    realClick,
+    wheelScroll,
+    assertInViewport,
+    assertNotClipped,
     fillInput,
     pressKey,
     setViewport,

@@ -30,8 +30,8 @@ test('BUG-486/488/510: long-name wrapping, warn contrast token, and ledger dock 
   assert.match(CSS, /\.dbt-v8-urgent-card\.is-warn \.dbt-v8-urgent-meta\s*\{[^}]*color:\s*#b45309/, 'light warn-card amount must use the measured accessible amber-700')
   assert.match(
     CSS,
-    /\[data-theme="dark"\] \.dbt-v8-urgent-card\.is-warn \.dbt-v8-urgent-meta\s*\{[^}]*--dsw-alias-state-warn-label/,
-    'dark warn-card amount must use the accessible dark warn token',
+    /body\[data-ds-dark-theme\] \.dbt-v8-urgent-card\.is-warn \.dbt-v8-urgent-meta[^{]*\{[^}]*--dsw-alias-state-warn-primary/,
+    'dark warn-card amount must use the accessible real DSH dark warn token under body[data-ds-dark-theme]',
   )
   const dockTitleRule = /\.dbt-ledger-dock-title\s*\{([^}]*)\}/.exec(SHELL_CSS)?.[1] ?? ''
   assert.equal(dockTitleRule.includes('white-space: nowrap'), false, 'EN Data & Rules dock title must not be clipped by nowrap')

@@ -224,3 +224,166 @@ export function evaluateArchetypeDetailCycle(
   }
   return { ok: true, summary: `rendered=${visits.length}/${expectedIds.length}` }
 }
+
+export interface ScrollabilitySample {
+  readonly selector: string
+  readonly scrollHeight: number
+  readonly clientHeight: number
+  readonly before: number
+  readonly afterDown: number
+  readonly afterUp: number
+}
+
+export function evaluateScrollabilityOracle(
+  samples: readonly ScrollabilitySample[],
+  minOverflowPx = 8,
+  opts?: { readonly requireChecked?: boolean; readonly requireOverflow?: boolean },
+): { readonly ok: boolean; readonly summary: string } {
+  if (opts?.requireChecked && samples.length === 0) {
+    return { ok: false, summary: 'scrollability audit checked 0 containers' }
+  }
+  const failures: string[] = []
+  let checkedOverflowing = 0
+  for (const s of samples) {
+    if (s.scrollHeight <= s.clientHeight + minOverflowPx) continue
+    checkedOverflowing += 1
+    if (s.afterDown <= s.before) {
+      failures.push(`${s.selector} did not scroll down (${s.before}->${s.afterDown}, ${s.scrollHeight}/${s.clientHeight})`)
+    } else if (s.afterUp >= s.afterDown) {
+      failures.push(`${s.selector} did not scroll back up (${s.afterDown}->${s.afterUp})`)
+    }
+  }
+  if (opts?.requireOverflow && checkedOverflowing === 0) {
+    return { ok: false, summary: `scrollability expected at least 1 overflowing container (checked ${samples.length})` }
+  }
+  return {
+    ok: failures.length === 0,
+    summary: failures.length === 0
+      ? `scrollability ok (${checkedOverflowing}/${samples.length} overflowing container(s) moved down and back)`
+      : failures.join('; '),
+  }
+}
+
+export interface ViewportAndClipSample {
+  readonly selector: string
+  readonly present: boolean
+  readonly width: number
+  readonly height: number
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+  readonly viewportWidth: number
+  readonly viewportHeight: number
+  readonly clippedBy: string | null
+}
+
+export function evaluateViewportAndClipOracle(
+  samples: readonly ViewportAndClipSample[],
+): { readonly ok: boolean; readonly summary: string } {
+  const failures: string[] = []
+  for (const s of samples) {
+    if (!s.present) {
+      failures.push(`${s.selector} missing`)
+      continue
+    }
+    if (s.width <= 0 || s.height <= 0) {
+      failures.push(`${s.selector} zero area (${s.width}x${s.height})`)
+      continue
+    }
+    const outOfViewport = s.left < -1
+      || s.top < -1
+      || s.right > s.viewportWidth + 1
+      || s.bottom > s.viewportHeight + 1
+    if (outOfViewport) {
+      failures.push(`${s.selector} outside viewport ([${Math.round(s.left)},${Math.round(s.top)},${Math.round(s.right)},${Math.round(s.bottom)}] vs ${s.viewportWidth}x${s.viewportHeight})`)
+    }
+    if (s.clippedBy !== null) {
+      failures.push(`${s.selector} clipped by ${s.clippedBy}`)
+    }
+  }
+  return {
+    ok: failures.length === 0,
+    summary: failures.length === 0
+      ? `viewport+clip ok (${samples.length} element(s) visible and unclipped)`
+      : failures.join('; '),
+  }
+}
+
+export interface SvgIconSample {
+  readonly label: string
+  readonly width: number
+  readonly height: number
+  readonly primitiveCount: number
+}
+
+export function evaluateEmptySvgOracle(
+  samples: readonly SvgIconSample[],
+): { readonly ok: boolean; readonly summary: string } {
+  const failures: string[] = []
+  for (const s of samples) {
+    if (s.primitiveCount <= 0) {
+      failures.push(`empty svg: ${s.label} (0 primitives)`)
+    } else if (s.width <= 0 || s.height <= 0) {
+      failures.push(`zero-area svg: ${s.label} (${s.width}x${s.height})`)
+    }
+  }
+  return {
+    ok: failures.length === 0,
+    summary: failures.length === 0
+      ? `svgs ok (${samples.length} icon(s) non-empty)`
+      : failures.join('; '),
+  }
+}
+
+export interface ContrastThresholdSample {
+  readonly selector: string
+  readonly text: string
+  readonly fg: string
+  readonly bg: string
+  readonly ratio: number
+}
+
+export function evaluateContrastThresholdOracle(
+  samples: readonly ContrastThresholdSample[],
+  minRatio = 4.5,
+): { readonly ok: boolean; readonly summary: string } {
+  if (samples.length === 0) {
+    return { ok: false, summary: 'contrast audit sampled 0 elements' }
+  }
+  const low = samples.filter((s) => !Number.isFinite(s.ratio) || s.ratio < minRatio)
+  if (low.length > 0) {
+    const detail = low
+      .slice(0, 6)
+      .map((s) => `${s.selector}("${s.text}")=${s.ratio}:1 (${s.fg} on ${s.bg})`)
+      .join(', ')
+    return { ok: false, summary: `contrast < ${minRatio}:1 (${low.length}/${samples.length}): ${detail}` }
+  }
+  const worst = Math.min(...samples.map((s) => s.ratio))
+  return { ok: true, summary: `contrast ok (${samples.length} samples, min=${worst}:1 >= ${minRatio}:1)` }
+}
+
+export function evaluateHorizontalOverflowOracle(input: {
+  readonly scrollWidth: number
+  readonly clientWidth: number
+  readonly mobileDrawerZ?: number | null
+  readonly mobileNavZ?: number | null
+}): { readonly ok: boolean; readonly summary: string } {
+  const failures: string[] = []
+  if (input.scrollWidth > input.clientWidth + 1) {
+    failures.push(`horizontal overflow ${input.scrollWidth} > ${input.clientWidth}`)
+  }
+  if (
+    typeof input.mobileDrawerZ === 'number'
+    && typeof input.mobileNavZ === 'number'
+    && input.mobileDrawerZ <= input.mobileNavZ
+  ) {
+    failures.push(`mobile drawer z-index ${input.mobileDrawerZ} <= mobile bottom nav z-index ${input.mobileNavZ}`)
+  }
+  return {
+    ok: failures.length === 0,
+    summary: failures.length === 0
+      ? `overflow ok (${input.scrollWidth}/${input.clientWidth})`
+      : failures.join('; '),
+  }
+}

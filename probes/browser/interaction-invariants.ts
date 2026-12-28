@@ -1,0 +1,689 @@
+#!/usr/bin/env node
+/**
+ * 5th Pillar Browser Physical Invariants Engine (zero external deps, zero sleep()).
+ *
+ * Audits 7 deterministic physical invariants across:
+ *   - 9 surface classes: Home, DealBriefDrawer, ConfigHub (4 tabs), Blank Hero,
+ *     12-turn long active conversation, Decision Desk, Rightbar (dossier/files/
+ *     sandbox/guide/evidence split), shared profile mode, and coldstart empty state.
+ *   - 4 viewports: 1346x779, 1440x900, 1024x700, 390x844.
+ *   - 2 real themes: light + real DSH body[data-ds-dark-theme].
+ *
+ *   pnpm probe:invariants
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { materializeFixture, type FixtureId } from '../e2e/fixtures.ts'
+import {
+  evaluateContrastThresholdOracle,
+  evaluateEmptySvgOracle,
+  evaluateHorizontalOverflowOracle,
+  evaluateScrollabilityOracle,
+  evaluateViewportAndClipOracle,
+  type ScrollabilitySample,
+  type SvgIconSample,
+  type ViewportAndClipSample,
+} from '../e2e/oracles.ts'
+import { E2eRecorder } from '../e2e/recorder.ts'
+import { createSeededProfile } from '../e2e/seeder.ts'
+import {
+  createSharedWebProfile,
+  openE2eSession,
+  startScenarioServer,
+  type E2eSession,
+} from '../e2e/session.ts'
+import { FAVICON_URL } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
+import { redactToken } from '../shared/page-diagnostics.ts'
+import { waitFor, waitForFrames } from '../shared/wait-for.ts'
+
+interface SurfaceAuditSpec {
+  readonly scrollSelectors?: readonly string[]
+  readonly requireScrollOverflow?: boolean
+  readonly keySelectors?: readonly string[]
+  readonly contrastSelectors?: readonly string[]
+  readonly checkMobileLayers?: boolean
+  readonly requireLightAndDark?: boolean
+}
+
+interface SnapshotMini {
+  readonly ok?: boolean
+  readonly shellMode?: string
+  readonly asOf?: string
+  readonly ledgerSignature?: string
+  readonly dealBoard?: {
+    readonly deals?: readonly {
+      readonly id?: string
+      readonly evidences?: readonly { readonly evidenceId?: string; readonly file?: string }[]
+    }[]
+  }
+}
+
+async function sampleEmptySvgs(session: E2eSession): Promise<readonly SvgIconSample[]> {
+  return await session.evaluate<SvgIconSample[]>(`(() => {
+    const out = [];
+    const svgs = [...document.querySelectorAll('svg')];
+    for (const svg of svgs) {
+      const style = getComputedStyle(svg);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+      const r = svg.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0 && svg.closest('[hidden], [aria-hidden="true"]')) continue;
+      const inPlugin = Boolean(
+        svg.closest('[data-testid], [class*="dbt-"], button[aria-label*="眼前"], button[aria-label*="Deals"], [data-panel-id="deals"]')
+      );
+      if (!inPlugin) continue;
+      const primitives = svg.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse, use').length;
+      const btn = svg.closest('button, [data-testid]');
+      const label = btn?.getAttribute('data-testid')
+        || btn?.getAttribute('aria-label')
+        || (typeof svg.className === 'string' ? svg.className : svg.getAttribute('class'))
+        || 'plugin-svg';
+      out.push({ label: String(label).slice(0, 60), width: r.width, height: r.height, primitiveCount: primitives });
+    }
+    return out;
+  })()`)
+}
+
+async function sampleViewportAndClip(
+  session: E2eSession,
+  selectors: readonly string[],
+): Promise<readonly ViewportAndClipSample[]> {
+  const out: ViewportAndClipSample[] = []
+  for (const selector of selectors) {
+    const vp = await session.assertInViewport(selector)
+    const clip = vp.present ? await session.assertNotClipped(selector) : { ok: false, clippedBy: 'missing' }
+    out.push({
+      selector,
+      present: vp.present,
+      width: vp.width,
+      height: vp.height,
+      left: vp.left,
+      top: vp.top,
+      right: vp.right,
+      bottom: vp.bottom,
+      viewportWidth: vp.viewportWidth,
+      viewportHeight: vp.viewportHeight,
+      clippedBy: clip.clippedBy,
+    })
+  }
+  return out
+}
+
+async function sampleScrollability(
+  session: E2eSession,
+  selectors: readonly string[],
+): Promise<readonly ScrollabilitySample[]> {
+  const out: ScrollabilitySample[] = []
+  for (const selector of selectors) {
+    const metrics = await session.evaluate<{ readonly exists: boolean; readonly scrollTop: number; readonly scrollHeight: number; readonly clientHeight: number }>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return { exists: false, scrollTop: 0, scrollHeight: 0, clientHeight: 0 };
+      return { exists: true, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+    })()`)
+    if (!metrics.exists) {
+      throw new Error(`Inv1(scroll): required scroll selector missing: ${selector}`)
+    }
+    const nearBottom = metrics.scrollHeight > metrics.clientHeight + 8
+      && metrics.scrollTop >= metrics.scrollHeight - metrics.clientHeight - 4
+    if (nearBottom) {
+      const up = await session.wheelScroll(selector, -420)
+      const down = await session.wheelScroll(selector, 600)
+      out.push({
+        selector,
+        scrollHeight: down.scrollHeight,
+        clientHeight: down.clientHeight,
+        before: up.after,
+        afterDown: down.after,
+        afterUp: up.after,
+      })
+    } else {
+      const down = await session.wheelScroll(selector, 420)
+      const up = await session.wheelScroll(selector, -600)
+      out.push({
+        selector,
+        scrollHeight: down.scrollHeight,
+        clientHeight: down.clientHeight,
+        before: down.before,
+        afterDown: down.after,
+        afterUp: up.after,
+      })
+    }
+  }
+  return out
+}
+
+async function auditSurfaceInvariants(
+  session: E2eSession,
+  surfaceLabel: string,
+  spec: SurfaceAuditSpec,
+): Promise<void> {
+  const failures: string[] = []
+
+  // Inv 1: Overflowing scroll areas must respond to real CDP wheel scroll.
+  if (spec.scrollSelectors && spec.scrollSelectors.length > 0) {
+    const scrollSamples = await sampleScrollability(session, spec.scrollSelectors)
+    const res = evaluateScrollabilityOracle(scrollSamples, 8, {
+      requireChecked: true,
+      requireOverflow: spec.requireScrollOverflow,
+    })
+    if (!res.ok) failures.push(`Inv1(scroll): ${res.summary}`)
+  }
+
+  // Inv 2: Key inputs / CTAs / return buttons must be in viewport and unclipped.
+  if (spec.keySelectors && spec.keySelectors.length > 0) {
+    const vpSamples = await sampleViewportAndClip(session, spec.keySelectors)
+    const res = evaluateViewportAndClipOracle(vpSamples)
+    if (!res.ok) failures.push(`Inv2(viewport/clip): ${res.summary}`)
+  }
+
+  // Inv 4: Zero empty <svg> icons.
+  const svgSamples = await sampleEmptySvgs(session)
+  const svgRes = evaluateEmptySvgOracle(svgSamples)
+  if (!svgRes.ok) failures.push(`Inv4(svg): ${svgRes.summary}`)
+
+  // Inv 5: Zero horizontal overflow (+ mobile drawer z-index above bottom nav).
+  const ov = await session.checkOverflow()
+  let mobileDrawerZ: number | null = null
+  let mobileNavZ: number | null = null
+  if (spec.checkMobileLayers) {
+    const zInfo = await session.evaluate<{ readonly drawerZ: number | null; readonly navZ: number | null }>(`(() => {
+      const parseZ = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const n = Number(getComputedStyle(el).zIndex);
+        return Number.isFinite(n) ? n : null;
+      };
+      return {
+        drawerZ: parseZ('.dbt-v8-drawer-backdrop'),
+        navZ: parseZ('.dbt-mobile-bottom-nav'),
+      };
+    })()`)
+    mobileDrawerZ = zInfo.drawerZ
+    mobileNavZ = zInfo.navZ
+  }
+  const ovRes = evaluateHorizontalOverflowOracle({
+    scrollWidth: ov.scrollWidth,
+    clientWidth: ov.clientWidth,
+    mobileDrawerZ,
+    mobileNavZ,
+  })
+  if (!ovRes.ok) failures.push(`Inv5(overflow/z): ${ovRes.summary}`)
+
+  // Inv 3: Real light + real body[data-ds-dark-theme] WCAG AA >= 4.5:1 contrast.
+  if (spec.contrastSelectors && spec.contrastSelectors.length > 0) {
+    const lightItems = await session.auditContrast(spec.contrastSelectors)
+    const lightRes = evaluateContrastThresholdOracle(lightItems, 4.5)
+    if (!lightRes.ok) failures.push(`Inv3(contrast-light): ${lightRes.summary}`)
+
+    if (spec.requireLightAndDark) {
+      await session.setColorScheme('dark')
+      await waitForFrames(session.evaluate, 2)
+      const darkItems = await session.auditContrast(spec.contrastSelectors)
+      const darkRes = evaluateContrastThresholdOracle(darkItems, 4.5)
+      if (!darkRes.ok) failures.push(`Inv3(contrast-dark): ${darkRes.summary}`)
+      await session.setColorScheme('light')
+      await waitForFrames(session.evaluate, 2)
+    }
+  }
+
+  if (failures.length > 0) {
+    throw new Error(`[${surfaceLabel}] invariant failure(s):\n  - ${failures.join('\n  - ')}`)
+  }
+  console.log(`  ok - ${surfaceLabel}`)
+}
+
+function makeTempRecorder(runBase: string, id: string, fixtureId: FixtureId): E2eRecorder {
+  return new E2eRecorder({
+    runDir: join(runBase, id),
+    runId: id,
+    scenarioId: id,
+    fixtureId,
+    viewport: { width: 1346, height: 779 },
+    theme: 'light',
+    locale: 'zh',
+    inspectorEnabled: false,
+    demo: fixtureId !== 'v8-empty',
+  })
+}
+
+async function waitForMainDealsLoaded(session: E2eSession): Promise<void> {
+  await session.waitForReady()
+  await session.waitForSelector('[data-testid="v8-deal-board"], [data-testid="v8-day0-coldstart"]', 15_000)
+  await waitForFrames(session.evaluate, 3)
+}
+
+async function runStandaloneMatrix(runBase: string): Promise<void> {
+  const profile = createSeededProfile('deals-inv-seeded-', 'deals-inv-seeded')
+  const dataRoot = mkdtempSync(join(tmpdir(), 'deals-inv-data-'))
+  const fixture = materializeFixture('v8-demo', dataRoot)
+  let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
+  let session: E2eSession | undefined
+  try {
+    server = await startScenarioServer({ profile, dataDir: fixture.dataDir, demo: true, shellMode: 'standalone', inspector: false })
+    session = await openE2eSession({
+      url: server.url,
+      recorder: makeTempRecorder(runBase, 'standalone', 'v8-demo'),
+      home: profile.home,
+      profile: profile.profile,
+      viewport: { width: 1346, height: 779 },
+    })
+    await session.navigate(session.url)
+    await waitForMainDealsLoaded(session)
+
+    // Verify sidebar.panellist button has non-empty SVG icon.
+    const navIconRes = await session.evaluate<SvgIconSample[]>(`(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => {
+        const label = (b.getAttribute('aria-label') || '') + (b.textContent || '');
+        return label.includes('眼前生意') || label.includes('Deals');
+      });
+      if (!btn) return [{ label: 'sidebar.panellist', width: 0, height: 0, primitiveCount: 0 }];
+      const svg = btn.querySelector('svg');
+      if (!svg) return [{ label: 'sidebar.panellist', width: 0, height: 0, primitiveCount: 0 }];
+      const r = svg.getBoundingClientRect();
+      return [{ label: 'sidebar.panellist', width: r.width, height: r.height, primitiveCount: svg.querySelectorAll('path,rect,circle,line,polyline,polygon,ellipse,use').length }];
+    })()`)
+    const navIconCheck = evaluateEmptySvgOracle(navIconRes)
+    if (!navIconCheck.ok) throw new Error(`[sidebar.panellist] ${navIconCheck.summary}`)
+
+    // 1. Home @ 1346x779 (laptop viewport), 1440x900, 1024x700, 390x844 (light + true dark).
+    await auditSurfaceInvariants(session, 'home@1346x779', {
+      keySelectors: ['[data-testid="v8-search-input"]', '[data-testid="deals-ledger-config-gear"]'],
+      contrastSelectors: ['.dbt-v8-title', '.dbt-v8-w-label', '.dbt-v8-pill'],
+      requireLightAndDark: true,
+    })
+
+    for (const vp of [
+      { w: 1440, h: 900, mobile: false, keys: ['[data-testid="v8-search-input"]'], scroll: [] as readonly string[] },
+      { w: 1024, h: 700, mobile: false, keys: ['[data-testid="v8-search-input"]'], scroll: [] as readonly string[] },
+      { w: 390, h: 844, mobile: true, keys: ['[data-testid="deals-mobile-bottom-nav"]'], scroll: ['.dbt-scroll'] as readonly string[] },
+    ]) {
+      await session.setViewport(vp.w, vp.h, vp.mobile)
+      await auditSurfaceInvariants(session, `home@${vp.w}x${vp.h}`, {
+        scrollSelectors: vp.scroll.length > 0 ? vp.scroll : undefined,
+        keySelectors: vp.keys,
+        contrastSelectors: ['.dbt-v8-title', '.dbt-v8-w-label'],
+      })
+    }
+
+    // 2. DealBriefDrawer @ 1346x779 & 390x844 (mobile z-index above bottom nav).
+    await session.setViewport(1346, 779, false)
+    const firstCardSelector = '[data-testid="v8-deal-card-OPP-1101"]'
+    await session.realClick(firstCardSelector)
+    await session.waitForSelector('[data-testid="v8-deal-drawer-close"]', 8000)
+    await auditSurfaceInvariants(session, 'deal-drawer@1346x779', {
+      scrollSelectors: ['.dbt-v8-drawer-body'],
+      keySelectors: ['[data-testid="v8-deal-drawer-close"]', '[data-testid="v8-toggle-sandbox-btn"]'],
+      contrastSelectors: ['.dbt-v8-drawer-title', '.dbt-v8-drawer-body button'],
+      requireLightAndDark: true,
+    })
+    await session.setViewport(390, 844, true)
+    await auditSurfaceInvariants(session, 'deal-drawer@390x844', {
+      scrollSelectors: ['.dbt-v8-drawer-body'],
+      keySelectors: ['[data-testid="v8-deal-drawer-close"]'],
+      checkMobileLayers: true,
+      contrastSelectors: ['.dbt-v8-drawer-title', '.dbt-v8-drawer-body button'],
+      requireLightAndDark: true,
+    })
+    await session.setViewport(1346, 779, false)
+    await session.realClick('[data-testid="v8-deal-drawer-close"]')
+    await waitFor(
+      async () => !(await session!.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-drawer-close"]'))`)),
+      { timeoutMs: 4000, intervalMs: 100, label: 'drawer closed' },
+    )
+
+    // 3. ConfigHub (4 tabs) @ 1346x779 light + true dark.
+    await session.realClick('[data-testid="deals-ledger-config-gear"]')
+    await session.waitForSelector('[data-testid="deals-config-hub"]', 8000)
+    for (const tabId of ['sources', 'lineage', 'rules', 'advanced'] as const) {
+      await session.realClick(`[data-testid="config-hub-tab-${tabId}"]`)
+      await waitForFrames(session.evaluate, 2)
+      await auditSurfaceInvariants(session, `config-hub-${tabId}@1346x779`, {
+        keySelectors: [`[data-testid="config-hub-tab-${tabId}"]`],
+        contrastSelectors: ['.dbt-hub-title', '.dbt-hub-tab'],
+        requireLightAndDark: tabId === 'sources' || tabId === 'rules',
+      })
+    }
+
+    // 4. Blank Hero (new session) — diff session IDs before vs after creation (no length-1 assumption).
+    const beforeSessions = await session.evaluate<Array<{ readonly id: string }>>(`(async () => {
+      const r = await fetch('/e2e-seed?mode=list', { cache: 'no-store' });
+      return await r.json();
+    })()`)
+    const beforeIds = new Set(beforeSessions.map((s) => s.id))
+    await session.realClick('button[aria-label="新建会话"], button[aria-label="New session"]')
+    await session.waitForSelector('[data-testid="deals-intent-launcher"], [data-testid="deals-composer-dock"]', 10_000)
+    await auditSurfaceInvariants(session, 'blank-hero@1346x779', {
+      keySelectors: ['textarea, [contenteditable="true"]'],
+      contrastSelectors: ['.dbt-hero-title, .dbt-starter-eyebrow, .dbt-btn'],
+      requireLightAndDark: true,
+    })
+
+    // 5. Seed 12-turn long active conversation (quote + audit + turn-12 action card + drift banner).
+    const snapRes = await session.fetchSnapshot<SnapshotMini>()
+    const asOf = snapRes.payload?.asOf || '2026-12-20'
+    const firstEv = snapRes.payload?.dealBoard?.deals?.flatMap((d) => d.evidences ?? []).find((e) => typeof e.evidenceId === 'string' && e.evidenceId)
+    const afterSessions = await session.evaluate<Array<{ readonly id: string }>>(`(async () => {
+      const r = await fetch('/e2e-seed?mode=list', { cache: 'no-store' });
+      return await r.json();
+    })()`)
+    const targetSession = afterSessions.find((s) => !beforeIds.has(s.id)) ?? afterSessions[afterSessions.length - 1]
+    if (!targetSession?.id) throw new Error('long_thread seed: no newly created session found')
+    const evParams = firstEv?.evidenceId
+      ? `&evidenceId=${encodeURIComponent(firstEv.evidenceId)}&evidenceFile=${encodeURIComponent(firstEv.file ?? '销售/报价单.csv')}`
+      : ''
+    const seedRes = await session.evaluate<{ readonly ok: boolean; readonly error?: string }>(`(async () => {
+      const r = await fetch('/e2e-seed?mode=long_thread&turns=12&sessionId=' + encodeURIComponent(${JSON.stringify(targetSession.id)}) + '&sig=stale-sig-drift&asOf=' + encodeURIComponent(${JSON.stringify(asOf)}) + ${JSON.stringify(evParams)}, { cache: 'no-store' });
+      return await r.json();
+    })()`)
+    if (!seedRes.ok) throw new Error(`long_thread seed failed: ${seedRes.error ?? 'unknown'}`)
+
+    // Reload active conversation and verify Inv 7: NOT kicked back to Home panel!
+    await session.reload()
+    await waitFor(
+      async () => await session!.evaluate<boolean>(`(document.body?.innerText || '').includes('第 12 轮只读复核结论')`),
+      { timeoutMs: 15_000, intervalMs: 200, label: 'reloaded 12-turn conversation visible' },
+    )
+    const kickedHome = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-board"]'))`)
+    if (kickedHome) throw new Error('Inv7(reload): active 12-turn conversation was hijacked back to Home on reload')
+    console.log('  ok - reload-keeps-active-conversation')
+
+    // Dynamically find the actual scrollable thread container from the deepest matching text node.
+    const threadScrollClass = await session.evaluate<string | null>(`(() => {
+      const matches = [...document.querySelectorAll('div, p, span, li')].filter((el) => (el.textContent || '').includes('第 12 轮只读复核结论'));
+      const marker = matches[matches.length - 1];
+      if (!marker) return null;
+      for (let cur = marker.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+        const cs = getComputedStyle(cur);
+        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 50) {
+          cur.setAttribute('data-inv-thread-scroll', '1');
+          return '[data-inv-thread-scroll="1"]';
+        }
+      }
+      return null;
+    })()`)
+    if (!threadScrollClass) {
+      throw new Error('Inv1(scroll): 12-turn conversation has no overflowing scrollable ancestor')
+    }
+    await session.waitForSelector('.dbt-ac-card', 8000)
+    await auditSurfaceInvariants(session, 'long-thread-12-turns@1346x779', {
+      scrollSelectors: [threadScrollClass],
+      requireScrollOverflow: true,
+      keySelectors: ['textarea, [contenteditable="true"]'],
+      contrastSelectors: ['.dbt-ac-card .dbt-btn', '.dbt-ac-card .dbt-btn-primary', '.dbt-tv-card'],
+      requireLightAndDark: true,
+    })
+
+    // 6. Decision Desk (决策研判) via real CDP click + real wheel scroll + composer in viewport.
+    await waitFor(
+      async () => await session!.evaluate<boolean>(`(() => {
+        const el = [...document.querySelectorAll('button, [role="tab"]')]
+          .find((node) => /^(决策研判|Decision desk)$/i.test((node.textContent || '').trim()));
+        if (!el) return false;
+        el.setAttribute('data-inv-desk-tab', '1');
+        return true;
+      })()`),
+      { timeoutMs: 8000, intervalMs: 150, label: 'Decision Desk tab button mounted' },
+    )
+    await session.realClick('[data-inv-desk-tab="1"]')
+    await session.waitForSelector('[data-testid="deals-session-desk"]', 8000)
+    const hasOverlayAttr = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-session-desk"][data-conversation-composer-overlay]'))`)
+    if (!hasOverlayAttr) throw new Error('Inv7(desk): Decision Desk missing data-conversation-composer-overlay')
+    await auditSurfaceInvariants(session, 'decision-desk@1346x779', {
+      scrollSelectors: ['[data-testid="deals-session-desk"]'],
+      keySelectors: ['textarea, [contenteditable="true"]'],
+      contrastSelectors: ['.dbt-desk-kpi-val', '.dbt-desk-card'],
+      requireLightAndDark: true,
+    })
+
+    // Switch back to chat via real CDP click so Rightbar can be opened cleanly.
+    const chatTabTagged = await session.evaluate<boolean>(`(() => {
+      const el = [...document.querySelectorAll('button, [role="tab"]')]
+        .find((node) => /^(对话|Chat)$/i.test((node.textContent || '').trim()));
+      if (!el) return false;
+      el.setAttribute('data-inv-chat-tab', '1');
+      return true;
+    })()`)
+    if (!chatTabTagged) throw new Error('Inv7(desk): could not locate Chat tab button')
+    await session.realClick('[data-inv-chat-tab="1"]')
+    await waitForFrames(session.evaluate, 2)
+
+    // 7. Rightbar: ALL 5 sub-surfaces (dossier, files, guide, sandbox, evidence-split) — fail loud on missing trigger.
+    const toggleSel = '[data-testid="deals-companion-toggle-btn"]'
+    await session.waitForSelector(toggleSel, 6000)
+    await session.realClick(toggleSel)
+    await session.waitForSelector('[data-testid="deals-dossier-tab"]', 6000)
+    await waitFor(
+      async () => (await session!.assertInViewport('[data-testid="dossier-subtab-files"]')).ok,
+      { timeoutMs: 2500, intervalMs: 100, label: 'rightbar dossier settled in viewport' },
+    )
+    await auditSurfaceInvariants(session, 'rightbar-dossier@1346x779', {
+      scrollSelectors: ['.dbt-dossier-scroll'],
+      contrastSelectors: ['.dbt-dossier'],
+      requireLightAndDark: true,
+    })
+
+    await session.realClick('[data-testid="dossier-subtab-files"]')
+    await session.waitForSelector('[data-testid="dossier-business-files"]', 5000)
+    await auditSurfaceInvariants(session, 'rightbar-files@1346x779', {
+      scrollSelectors: ['.dbt-dossier-scroll'],
+      contrastSelectors: ['[data-testid="dossier-business-files"]'],
+    })
+
+    // Rightbar evidence split (open an evidence tab from visible dossier ledger `原文` button, verify split button, realClick)
+    await session.realClick('[data-testid="dossier-subtab-ledger"]')
+    await session.waitForSelector('.dbt-dossier-switcher', 5000)
+    const evBtnTagged = await session.evaluate<boolean>(`(() => {
+      const pickVisible = () => [...document.querySelectorAll('[data-testid="deals-dossier-tab"] button.dbt-evidence-btn, [data-testid="dossier-bottom-dock"] button')]
+        .find((node) => {
+          const r = node.getBoundingClientRect();
+          const text = (node.textContent || '').trim();
+          return r.width > 0 && r.height > 0 && (node.classList.contains('dbt-evidence-btn') || /原文|Original/i.test(text));
+        });
+      const existing = pickVisible();
+      if (existing) { existing.setAttribute('data-inv-open-ev', '1'); return true; }
+      return false;
+    })()`)
+    if (!evBtnTagged) {
+      const chipTagged = await session.evaluate<boolean>(`(() => {
+        const chip = [...document.querySelectorAll('.dbt-dossier-switcher button')]
+          .find((node) => /BJ-|OPP-/.test((node.textContent || '').trim()) && node.getBoundingClientRect().width > 0);
+        if (!chip) return false;
+        chip.setAttribute('data-inv-ev-chip', '1');
+        return true;
+      })()`)
+      if (!chipTagged) throw new Error('Inv7(rightbar-evidence-split): could not locate quote/deal switcher chip in dossier')
+      await session.realClick('[data-inv-ev-chip="1"]')
+      await waitForFrames(session.evaluate, 2)
+      const evAfterChip = await session.evaluate<boolean>(`(() => {
+        const btn = [...document.querySelectorAll('[data-testid="deals-dossier-tab"] button.dbt-evidence-btn, [data-testid="dossier-bottom-dock"] button')]
+          .find((node) => {
+            const r = node.getBoundingClientRect();
+            const text = (node.textContent || '').trim();
+            return r.width > 0 && r.height > 0 && (node.classList.contains('dbt-evidence-btn') || /原文|Original/i.test(text));
+          });
+        if (!btn) return false;
+        btn.setAttribute('data-inv-open-ev', '1');
+        return true;
+      })()`)
+      if (!evAfterChip) throw new Error('Inv7(rightbar-evidence-split): could not locate visible openOriginal button in dossier')
+    }
+    await session.evaluate<void>(`document.querySelector('[data-inv-open-ev="1"]')?.scrollIntoView({ block: 'center' })`)
+    await waitFor(
+      async () => (await session!.assertInViewport('[data-inv-open-ev="1"]')).ok,
+      { timeoutMs: 2500, intervalMs: 100, label: 'evidence button settled in viewport' },
+    )
+    await session.realClick('[data-inv-open-ev="1"]')
+    await session.waitForSelector('[data-testid="evidence-split-original-btn"]', 6000)
+    await waitFor(
+      async () => (await session!.assertInViewport('[data-testid="evidence-split-original-btn"]')).ok,
+      { timeoutMs: 2500, intervalMs: 100, label: 'evidence-split-original-btn in viewport' },
+    )
+    await auditSurfaceInvariants(session, 'rightbar-evidence-split@1346x779', {
+      scrollSelectors: ['.dbt-sidebar-evidence'],
+      keySelectors: ['[data-testid="evidence-split-original-btn"]'],
+      contrastSelectors: ['[data-testid="evidence-split-original-btn"]'],
+    })
+    await session.realClick('[data-testid="evidence-split-original-btn"]')
+    await waitForFrames(session.evaluate, 2)
+
+    // Rightbar guide (`+` New tab)
+    const addTabSel = 'button[aria-label="新标签页"], button[aria-label="New tab"]'
+    await session.waitForSelector(addTabSel, 5000)
+    await waitFor(
+      async () => (await session!.assertInViewport(addTabSel)).ok,
+      { timeoutMs: 2500, intervalMs: 100, label: 'rightbar add-tab button in viewport' },
+    )
+    await session.realClick(addTabSel)
+    await session.waitForSelector('[data-testid="deals-companion-guide"]', 6000)
+    await auditSurfaceInvariants(session, 'rightbar-guide@1346x779', {
+      scrollSelectors: ['.dbt-companion-guide'],
+      keySelectors: ['[data-guide-card="sandbox"]'],
+      contrastSelectors: ['[data-testid="deals-companion-guide"]'],
+      requireLightAndDark: true,
+    })
+
+    // Rightbar sandbox (opened by replacing guide card)
+    await session.realClick('[data-guide-card="sandbox"]')
+    await session.waitForSelector('[data-testid="deals-sandbox-tab"]', 6000)
+    await auditSurfaceInvariants(session, 'rightbar-sandbox@1346x779', {
+      scrollSelectors: ['.dbt-sidebar-sandbox'],
+      contrastSelectors: ['[data-testid="deals-sandbox-tab"] button', '[data-testid="deals-sandbox-tab"]'],
+      requireLightAndDark: true,
+    })
+
+    // Inv 6: Verify runtime stayed completely clean through all real clicks & scrolls.
+    session.runtimeGuard.assertClean('interaction-invariants-standalone')
+    console.log('  ok - runtime-clean-after-real-clicks')
+  } catch (error) {
+    if (session) {
+      const issues = session.runtimeGuard.list()
+      const text = await session.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+      const snap = await session.fetchSnapshot<SnapshotMini>().catch(() => null)
+      console.error(redactToken(`DIAGNOSTIC(standalone): issues=${JSON.stringify(issues.slice(0, 8))} consoleTail=${JSON.stringify(session.recorder.consoleTail(10))} snapStatus=${snap?.status ?? 'none'} shellMode=${snap?.payload?.shellMode ?? 'none'} body=${JSON.stringify(text.slice(0, 300))}`))
+    }
+    throw error
+  } finally {
+    if (session) await session.close()
+    if (server) await server.stop()
+    profile.cleanup()
+    try { rmSync(dataRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+  }
+}
+
+async function runColdstartCheck(runBase: string): Promise<void> {
+  const profile = createSeededProfile('deals-inv-empty-', 'deals-inv-empty')
+  const dataRoot = mkdtempSync(join(tmpdir(), 'deals-inv-empty-data-'))
+  const fixture = materializeFixture('v8-empty', dataRoot)
+  let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
+  let session: E2eSession | undefined
+  try {
+    server = await startScenarioServer({ profile, dataDir: fixture.dataDir, demo: false, shellMode: 'standalone', inspector: false })
+    session = await openE2eSession({
+      url: server.url,
+      recorder: makeTempRecorder(runBase, 'coldstart', 'v8-empty'),
+      home: profile.home,
+      profile: profile.profile,
+      viewport: { width: 1346, height: 779 },
+    })
+    await session.navigate(session.url)
+    await waitForMainDealsLoaded(session)
+    await auditSurfaceInvariants(session, 'coldstart@1346x779', {
+      contrastSelectors: ['[data-testid="v8-day0-coldstart"] h1, [data-testid="v8-day0-coldstart"] h2, [data-testid="v8-day0-coldstart"] button'],
+      requireLightAndDark: true,
+    })
+    session.runtimeGuard.assertClean('interaction-invariants-coldstart')
+  } catch (error) {
+    if (session) {
+      const issues = session.runtimeGuard.list()
+      const text = await session.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+      const snap = await session.fetchSnapshot<SnapshotMini>().catch(() => null)
+      console.error(redactToken(`DIAGNOSTIC(coldstart): issues=${JSON.stringify(issues.slice(0, 8))} consoleTail=${JSON.stringify(session.recorder.consoleTail(10))} snapStatus=${snap?.status ?? 'none'} shellMode=${snap?.payload?.shellMode ?? 'none'} body=${JSON.stringify(text.slice(0, 300))}`))
+    }
+    throw error
+  } finally {
+    if (session) await session.close()
+    if (server) await server.stop()
+    profile.cleanup()
+    try { rmSync(dataRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+  }
+}
+
+async function runSharedIsolationCheck(runBase: string): Promise<void> {
+  const profile = createSharedWebProfile('deals-inv-shared-')
+  const dataRoot = mkdtempSync(join(tmpdir(), 'deals-inv-shared-data-'))
+  const fixture = materializeFixture('v8-demo', dataRoot)
+  let server: Awaited<ReturnType<typeof startScenarioServer>> | undefined
+  let session: E2eSession | undefined
+  try {
+    server = await startScenarioServer({ profile, dataDir: fixture.dataDir, demo: true, shellMode: 'shared', inspector: false })
+    session = await openE2eSession({
+      url: server.url,
+      recorder: makeTempRecorder(runBase, 'shared', 'v8-demo'),
+      home: profile.home,
+      profile: profile.profile,
+      viewport: { width: 1346, height: 779 },
+    })
+    await session.navigate(session.url)
+    await session.waitForReady()
+    const snap = await session.fetchSnapshot<SnapshotMini>()
+    if (snap.payload?.shellMode !== 'shared') {
+      throw new Error(`shared mode returned shellMode=${String(snap.payload?.shellMode)}`)
+    }
+    const hijack = await session.evaluate<{
+      readonly title: string
+      readonly iconHrefs: readonly string[]
+      readonly hasGuard: boolean
+      readonly hasBoardHome: boolean
+      readonly hasBrandOverride: boolean
+    }>(`({
+      title: document.title || '',
+      iconHrefs: [...document.querySelectorAll('link[rel="icon"]')].map((el) => el.getAttribute('href') || ''),
+      hasGuard: Boolean(document.querySelector('[data-deals-new-session-guard]')),
+      hasBoardHome: Boolean(document.querySelector('[data-testid="v8-deal-board"]')),
+      hasBrandOverride: Boolean(document.querySelector('[data-testid="deals-brand-mark"], [data-testid="deals-brand-name"]')),
+    })`)
+    if (hijack.title.includes('生意管家') || hijack.title.includes('Business butler')) {
+      throw new Error(`Inv7(shared): hijacked document.title=${hijack.title}`)
+    }
+    if (hijack.iconHrefs.includes(FAVICON_URL)) {
+      throw new Error(`Inv7(shared): hijacked favicon=${JSON.stringify(hijack.iconHrefs)}`)
+    }
+    if (hijack.hasGuard || hijack.hasBoardHome || hijack.hasBrandOverride) {
+      throw new Error(`Inv7(shared): leaked standalone UI ${JSON.stringify(hijack)}`)
+    }
+    session.runtimeGuard.assertClean('interaction-invariants-shared')
+    console.log('  ok - shared-zero-hijack@1346x779')
+  } catch (error) {
+    if (session) {
+      const issues = session.runtimeGuard.list()
+      const text = await session.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+      const snap = await session.fetchSnapshot<SnapshotMini>().catch(() => null)
+      console.error(redactToken(`DIAGNOSTIC(shared): issues=${JSON.stringify(issues.slice(0, 8))} consoleTail=${JSON.stringify(session.recorder.consoleTail(10))} snapStatus=${snap?.status ?? 'none'} shellMode=${snap?.payload?.shellMode ?? 'none'} body=${JSON.stringify(text.slice(0, 300))}`))
+    }
+    throw error
+  } finally {
+    if (session) await session.close()
+    if (server) await server.stop()
+    profile.cleanup()
+    try { rmSync(dataRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+  }
+}
+
+async function main(): Promise<void> {
+  const startedAt = Date.now()
+  const runBase = mkdtempSync(join(tmpdir(), 'deals-inv-runs-'))
+  try {
+    await runStandaloneMatrix(runBase)
+    await runColdstartCheck(runBase)
+    await runSharedIsolationCheck(runBase)
+    const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1)
+    console.log(`interaction-invariants: ok — 7 physical invariants across 9 surface classes (including 5 rightbar sub-surfaces), 4 viewports, light + body[data-ds-dark-theme] (${elapsedSec}s)`)
+  } finally {
+    try { rmSync(runBase, { recursive: true, force: true }) } catch { /* ignore */ }
+  }
+}
+
+main().catch((error) => {
+  console.error(`interaction-invariants: failed — ${error instanceof Error ? error.message : String(error)}`)
+  process.exitCode = 1
+})

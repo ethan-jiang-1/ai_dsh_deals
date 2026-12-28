@@ -30,7 +30,9 @@ import {
   buildQuoteDeskPrompt,
 } from './handoff-prompts.ts'
 import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, localizeEvidenceLocator, safeIntOrNull, VERDICT } from './helpers.ts'
+import { collapseRightbar } from './dsh-bridge.ts'
 import { createEvidenceLoader } from './evidence-load.ts'
+import { handleStackedDialogKeyDown, registerStackedDialog, type DialogContainerLike } from './dialog-focus-trap.ts'
 
 export { collectionInstallmentKey, type CollectionInstallmentLike }
 
@@ -307,11 +309,20 @@ export function createSessionDeskView(
     : (<T,>(initial: T) => ({ current: initial }))
   const useEvidenceLoad = createEvidenceLoader(React)
 
-  function useFusionState() {
-    const [snap, setSnap] = useState(() => store.getSnapshot())
-    useEffect(() => store.subscribe(() => setSnap(store.getSnapshot())), [])
-    return snap
-  }
+  const useFusionState = typeof React.useSyncExternalStore === 'function'
+    ? () => React.useSyncExternalStore!(store.subscribe, store.getSnapshot, store.getSnapshot)
+    : () => {
+      const [snap, setSnap] = useState(() => store.getSnapshot())
+      useEffect(() => {
+        const off = store.subscribe(() => setSnap(store.getSnapshot()))
+        setSnap((prev) => {
+          const cur = store.getSnapshot()
+          return cur === prev ? prev : cur
+        })
+        return off
+      }, [])
+      return snap
+    }
 
   function readSessionProjection<T>(props: DeskViewProps, ctx: ClientHostContextLike | null | undefined, key: string): T | null {
     const sid = props?.sessionId
@@ -418,6 +429,27 @@ export function createSessionDeskView(
     const evidenceId = item?.evidenceId
     const state = useEvidenceLoad(evidenceId, asOf, quarter, scope, version, owner)
 
+    useEffect(() => {
+      if (!item || typeof document === 'undefined') return undefined
+      const handle = registerStackedDialog({
+        id: 'desk-inline-evidence',
+        getContainer: () => document.querySelector('[data-testid="desk-inline-evidence"]') as DialogContainerLike | null,
+        onEscape: onClose,
+      })
+      const onKey = (ev: KeyboardEvent) => {
+        handleStackedDialogKeyDown('desk-inline-evidence', ev)
+      }
+      document.addEventListener('keydown', onKey, true)
+      if (typeof window !== 'undefined' && window.innerWidth <= 720) {
+        const card = document.querySelector<HTMLElement>('[data-testid="desk-inline-evidence"]')
+        if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' })
+      }
+      return () => {
+        document.removeEventListener('keydown', onKey, true)
+        handle.unregister()
+      }
+    }, [item?.evidenceId])
+
     if (!item) return null
     return h('aside', { className: 'dbt-desk-evidence-card', 'data-testid': 'desk-inline-evidence' },
       h('div', { className: 'dbt-desk-card-head' },
@@ -433,7 +465,10 @@ export function createSessionDeskView(
         : state.kind === 'error'
           ? (item.verified && /EVIDENCE_NOT_FOUND|当前快照里没有这条证据|404/.test(state.error ?? '')
             ? h('p', { className: 'dbt-detail-note' }, t('canvasAdHocEvidenceNote'))
-            : h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`))
+            : h('div', null,
+              h('p', { className: 'dbt-original-error' }, `${t('originalFailed')}：${state.error}`),
+              h('button', { type: 'button', className: 'dbt-btn', style: { marginTop: 6 }, onClick: () => state.retry() }, t('retry')),
+            ))
           : state.kind === 'ready'
             ? h(deps.OriginalContent, { t, result: state.data })
             : null,
@@ -486,22 +521,11 @@ export function createSessionDeskView(
       const manualAnchorRef = useRef(false)
       const prevSessionRef = useRef(sessionId)
 
-      // V9 single-focus rule: entering Decision Desk auto-collapses an expanded rightbar so
-      // the full-width canvas never echoes the same quote/deal alongside the rightbar dossier.
-      // Real DSH 0.3.0-rc.4 `sidebarRight` API exposes `isExpanded(): boolean` + `toggleExpanded(): void`.
+      // V9 single-focus rule: entering Decision Desk (or switching sessions while in it)
+      // auto-collapses an expanded rightbar using ONLY real DSH `isExpanded()` + `toggleExpanded()`.
       useEffect(() => {
-        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
-        if (!sr) return
-        const isExpanded = typeof sr.isExpanded === 'function'
-          ? sr.isExpanded() === true
-          : (typeof sr.expanded?.getSnapshot === 'function' ? sr.expanded.getSnapshot() === true : false)
-        if (isExpanded) {
-          try {
-            if (typeof sr.setExpanded === 'function') sr.setExpanded(false)
-            else if (typeof sr.toggleExpanded === 'function') sr.toggleExpanded()
-          } catch { /* noop */ }
-        }
-      }, [])
+        collapseRightbar(ctx)
+      }, [sessionId])
 
       useEffect(() => {
         const nextAnchor = !hasSnapshot && auditEntries[0]
@@ -609,6 +633,7 @@ export function createSessionDeskView(
         return h('div', {
           className: 'dbt-desk-root',
           style: { isolation: 'isolate' },
+          'data-conversation-composer-overlay': '',
           'data-testid': 'deals-session-desk',
         },
           h('div', { className: 'dbt-desk-inner' },
@@ -1281,6 +1306,7 @@ export function createSessionDeskView(
       return h('div', {
         className: 'dbt-desk-root',
         style: { isolation: 'isolate' },
+        'data-conversation-composer-overlay': '',
         'data-testid': 'deals-session-desk',
       },
         h('div', { className: 'dbt-desk-inner' },

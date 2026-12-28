@@ -7,6 +7,7 @@ import {
 import { buildIncrementalRulesExport, mergeRules } from '../engine/rules-core.ts'
 
 import { formatDateTime, friendlyFileTitle } from './helpers.ts'
+import { copyTextWithFeedback } from './interaction-primitives.ts'
 import { collectSnapshotSources, collectSnapshotUnknownGroups, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
 
@@ -400,16 +401,8 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
     }
 
     const handleCopy = async () => {
-      try {
-        if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          await navigator.clipboard.writeText(serializedJson)
-          setCopyStatus('ok')
-          return
-        }
-        setCopyStatus('err')
-      } catch {
-        setCopyStatus('err')
-      }
+      const res = await copyTextWithFeedback(serializedJson)
+      setCopyStatus(res.ok ? 'ok' : 'err')
     }
 
     const handleDownload = () => {
@@ -435,25 +428,26 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
           h('button', {
             type: 'button',
             className: 'dbt-btn',
+            disabled: !editedRef.current && thresholdPct === loadedThreshold && floorPct === loadedFloor && targetPct === loadedTarget,
             onClick: handleReset,
           }, t('studioResetRules')),
           !splitLayout ? h('button', {
             type: 'button',
             className: 'dbt-btn',
             'data-testid': 'copy-rules-btn',
-            disabled: ruleValidation.errors.length > 0,
+            disabled: ruleValidation.errors.length > 0 || targetBelowFloor,
             onClick: () => { void handleCopy() },
           }, copyStatus === 'ok' ? t('studioCopied') : t('studioCopyJson')) : null,
           !splitLayout ? h('button', {
             type: 'button',
             className: 'dbt-btn dbt-btn-primary',
             'data-testid': 'download-rules-btn',
-            disabled: ruleValidation.errors.length > 0,
+            disabled: ruleValidation.errors.length > 0 || targetBelowFloor,
             onClick: handleDownload,
           }, t('studioDownloadJson')) : null,
         ),
       ),
-      copyStatus === 'err' ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'status' }, t('studioCopyFailed')) : null,
+      !splitLayout && copyStatus === 'err' ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert' }, t('studioCopyFailed')) : null,
       h('div', { className: 'dbt-sandbox-grid dbt-rules-input-grid' },
         h('div', { className: 'dbt-field' },
           h('label', { htmlFor: 'dbt-rule-th' }, t('studioHighConfLabel')),
@@ -462,6 +456,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
             className: 'dbt-input',
             type: 'text',
             inputMode: 'decimal',
+            'aria-invalid': ruleValidation.errors.some((msg) => /置信|confidence|high/i.test(msg)) ? 'true' : undefined,
             value: thresholdPct,
             onChange: (e: ClientEventLike) => {
               const v = e?.target?.value ?? ''
@@ -479,6 +474,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
             className: 'dbt-input',
             type: 'text',
             inputMode: 'decimal',
+            'aria-invalid': ruleValidation.errors.some((msg) => /底线|floor/i.test(msg)) ? 'true' : undefined,
             value: floorPct,
             onChange: (e: ClientEventLike) => {
               const v = e?.target?.value ?? ''
@@ -496,6 +492,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
             className: 'dbt-input',
             type: 'text',
             inputMode: 'decimal',
+            'aria-invalid': targetBelowFloor || ruleValidation.errors.some((msg) => /目标|target/i.test(msg)) ? 'true' : undefined,
             value: targetPct,
             onChange: (e: ClientEventLike) => {
               const v = e?.target?.value ?? ''
@@ -533,18 +530,19 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
                 type: 'button',
                 className: 'dbt-btn',
                 'data-testid': 'copy-rules-btn',
-                disabled: ruleValidation.errors.length > 0,
+                disabled: ruleValidation.errors.length > 0 || targetBelowFloor,
                 onClick: () => { void handleCopy() },
               }, copyStatus === 'ok' ? t('studioCopied') : t('studioCopyJson')),
               h('button', {
                 type: 'button',
                 className: 'dbt-btn dbt-btn-primary',
                 'data-testid': 'download-rules-btn',
-                disabled: ruleValidation.errors.length > 0,
+                disabled: ruleValidation.errors.length > 0 || targetBelowFloor,
                 onClick: handleDownload,
               }, t('studioDownloadJson')),
             ),
           ),
+          copyStatus === 'err' ? h('div', { className: 'dbt-sandbox-banner invalid', role: 'alert', style: { marginBottom: 8 } }, t('studioCopyFailed')) : null,
           h('pre', { className: `dbt-code-pre${ruleValidation.errors.length > 0 ? ' stale' : ''}`, 'data-testid': 'rules-json-preview' }, serializedJson),
         ),
       )

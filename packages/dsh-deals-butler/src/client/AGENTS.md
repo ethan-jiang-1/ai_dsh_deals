@@ -4,7 +4,9 @@
 
 ## 硬约束
 
-- 不引入外部 npm 包，不 require Harness Client 包，不塞 iframe/HTML/自绘应用根；只用 DSH `--dsw-alias-*` 主题 token 与宿主字体/字号。
+- 不引入外部 npm 包，不 require Harness Client 包，不塞 iframe/HTML/自绘应用根；只用 DSH `--dsw-alias-*` 主题 token 与宿主字体/字号；全部 `--dbt-*` 必须定义在 `body`（严禁 `:root` 冻结或写死 `[data-theme="dark"]`），暗色统一跟随真实 `body[data-ds-dark-theme]`，对比度令牌使用单源 `--dbt-brand-text` / `--dbt-danger-text` / `--dbt-warn-text`。
+- 宿主服务与槽位生命周期统一经 [`dsh-bridge.ts`](../../../../packages/dsh-deals-butler/src/client/dsh-bridge.ts)（`createStandaloneSlotController`、`createMainViewPersistenceController`、`openRightbarResourceSplit` 不传冲突 `destination`、`replaceGuideTab` 仅收顶层读取的 `tabInfo` 快照）；剪贴板、非破坏草稿写入、`PortalPopover`、IME Enter 守卫、实例 ID 与右栏滚动/导航统一经 [`interaction-primitives.ts`](../../../../packages/dsh-deals-butler/src/client/interaction-primitives.ts)。
+- 跨槽位 external store 订阅统一走工厂选定的 `React.useSyncExternalStore`（避免 React 19 `SlotOutlet` 下 sibling slot `lanes: 32` 停滞）；`sidebar.right.tab.guide` 等 `chain` 槽位必须带纯 `select`。
 - `tools/build/build-plugin.ts` 把 `src/client/*.ts` 打包为单文件 `lib/client/index.js`：子模块禁止顶层 `import React`，统一经 `create*(React, ui)` 工厂初始化；仅可 runtime import 无 `node:*` 的 `engine/` 叶模块（`checks/rules/module-boundaries.ts` 硬拦传递 `node:*`）。
 - 老板默认视图严过 jargon 门禁（`V8_L0_BANNED_JARGON` / `WORKFLOW_BOSS_BANNED_JARGON`），英文模式零中文泄漏；`shared` 壳保持只读且禁保存，`deals-config-hub` 等独立壳动态面板零泄漏；工作区资料子视图严禁暴露 `AGENTS.md`/`README.md`。
 - 只读 UI：不放当前不能兑现的按钮、假会话或假 LLM 入口；演示标记由 Host `demo` 事实给出，空目录冷启动不得泄漏演示字样或示例 ID。
@@ -16,4 +18,4 @@
 ## 测试与验收
 
 - `tests/client/`：view-model、ReactDOMServer 渲染、`t()` 双语字典检查、沙盒脏输入/无解/冷启动与有状态组件 `mount()` 行为测试。
-- `pnpm probe:page`、`node probes/browser/page-states.ts` 与 `node probes/browser/v2-page-e2e.ts` 验证隔离 harness 真页面；视觉/人工可用性仍按 [首页浏览器检查单](../../../../docs/verification/VERIFICATION.md#首页浏览器检查单) 单列。
+- `pnpm probe:page`、`node probes/browser/page-states.ts`、`node probes/browser/v2-page-e2e.ts` 与 `pnpm probe:invariants`（第 5 支柱物理不变量）验证隔离 harness 真页面；L2 契约由 `checks/rules/client-contracts.ts`（7 规则）与 `pnpm probe:dsh-contract`（真 DSH `--dsw-*`/`SlotMap`/`ISidebarRight`）把关；视觉/人工可用性仍按 [首页浏览器检查单](../../../../docs/verification/VERIFICATION.md#首页浏览器检查单) 单列。

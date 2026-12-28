@@ -434,6 +434,7 @@ test('adversarial P1/P2 guards: hooks order invariance, router real parking, ope
       useEffect: () => { activeCount += 1 },
       useCallback: (fn: any) => { activeCount += 1; return fn },
       useRef: (init: any) => { activeCount += 1; return { current: init } },
+      useSyncExternalStore: (_sub: any, getSnap: any) => { activeCount += 1; return getSnap() },
     }
     const call = (comp: any, props: any) => {
       activeCount = 0
@@ -602,6 +603,7 @@ test('E2E audit regressions: SmartRouter forceNew, untouched blank exclusion, un
     useEffect: () => {},
     useCallback: (fn: any) => fn,
     useRef: (init: any) => ({ current: init }),
+    useSyncExternalStore: (_sub: any, getSnap: any) => getSnap(),
   }
   const plugin = def.factory((name: string) => {
     if (name === 'react') return captureReact
@@ -683,6 +685,7 @@ test('E2E audit regressions: SmartRouter forceNew, untouched blank exclusion, un
     useEffect: () => {},
     useCallback: (fn: any) => fn,
     useRef: (init: any) => ({ current: init }),
+    useSyncExternalStore: (_sub: any, getSnap: any) => getSnap(),
   }
   const regs2: any[] = []
   let def2: any
@@ -866,6 +869,7 @@ test('prototype parity: starter eyebrow badges, /deals-weekly quick pill, and en
     useEffect: () => {},
     useCallback: (fn: any) => fn,
     useRef: (init: any) => ({ current: init }),
+    useSyncExternalStore: (_sub: any, getSnap: any) => getSnap(),
   }
   let def: any
   vm.runInNewContext(source, {
@@ -952,6 +956,7 @@ test('prototype parity: starter eyebrow badges, /deals-weekly quick pill, and en
     useEffect: () => {},
     useCallback: (fn: any) => fn,
     useRef: (init: any) => ({ current: init }),
+    useSyncExternalStore: (_sub: any, getSnap: any) => getSnap(),
   }
   const dockPlugin = defDock.factory((name: string) => { if (name === 'react') return dockReact; throw new Error(name) })
   const dockRegs: any[] = []
@@ -1177,6 +1182,7 @@ test('quote launch opens SmartRouter when the existing session folded onto the o
     useEffect: () => {},
     useCallback: (fn: any) => fn,
     useRef: (init: any) => ({ current: init }),
+    useSyncExternalStore: (_sub: any, getSnap: any) => getSnap(),
   }
   let def: any
   vm.runInNewContext(source, {

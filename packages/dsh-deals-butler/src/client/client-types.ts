@@ -379,16 +379,38 @@ export interface ClientRouteHandler {
   (req?: unknown): unknown
 }
 
+export interface ClientRightbarResult {
+  readonly ok: boolean
+  readonly changed?: boolean
+  readonly error?: string
+}
+
+export interface ClientTabInfoLike {
+  readonly tab?: {
+    readonly id?: string
+    readonly actions?: {
+      readonly openTab?: (kind: string, opts?: { readonly replaceTab?: boolean; readonly preferNewPane?: boolean }) => void
+      readonly close?: () => void
+    }
+  }
+}
+
+export interface ClientDocumentPortalLike {
+  (props: {
+    readonly children?: ClientChild
+    readonly onKeyDown?: (event: KeyboardEvent) => void
+    readonly onKeyDownCapture?: (event: KeyboardEvent) => void
+  }): ClientElement
+}
+
 export interface ClientSidebarRightLike {
   readonly mounted?: { readonly getSnapshot?: () => unknown }
-  readonly expanded?: { readonly getSnapshot?: () => boolean }
   readonly isExpanded?: () => boolean
-  readonly setExpanded?: (expanded: boolean) => void
   readonly toggleExpanded?: () => void
-  readonly openTab?: (kind: string, opts?: UnknownRecord) => void
+  readonly openTab?: (kind: string, opts?: { readonly replaceTab?: string; readonly preferNewPane?: boolean; readonly revealIfOpened?: boolean }) => void
   readonly openTabIn?: (sessionId: string, kind: string) => void
   readonly openContent?: (kind: string, params: UnknownRecord, opts?: UnknownRecord) => void
-  readonly openResource?: (address: string, opts?: UnknownRecord) => void
+  readonly openResource?: (address: string, opts?: { readonly preferNewPane?: boolean; readonly destination?: 'sidebar' | 'float' }) => void
   readonly [key: string]: unknown
 }
 
@@ -458,7 +480,7 @@ export interface ClientHostContextLike {
       readonly subscribe?: (listener: () => void) => () => void
     }
     readonly create?: (input: { readonly path: string }) => Promise<{ readonly workspaceId?: string; readonly id?: string } | null | undefined>
-    readonly initializeDefault?: () => Promise<{ readonly value?: { readonly workspaceId?: string; readonly id?: string } } | null | undefined>
+    readonly initializeDefault?: () => Promise<{ readonly workspaceId?: string; readonly id?: string } | null | undefined>
     readonly [key: string]: unknown
   }
   readonly uiWorkspace?: {
