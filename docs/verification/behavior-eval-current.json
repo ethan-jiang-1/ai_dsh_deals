@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "863cb1b8b6f99e4d9a013c749fafd4975ee19cd0226e7a65c437b9b0ae57f778",
-  "unverifiedReason": "C2-10 新增失败路径 F7 脏重复报价数据（25 场景）；未重跑真模型，保持 unverified。",
+  "triggerDigest": "ad2c8184a6dc920cc0ca1497ed6222ef154e6a79da8f70ef24afc4573bd566aa",
+  "unverifiedReason": "C2-11 新增失败路径 F8 多报价对比（26 场景）；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

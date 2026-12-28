@@ -55,7 +55,7 @@ test('parseLiveRunnerArgs enforces explicit opt-in, k >= 2, valid scenarios, and
   assert.equal(live.inheritDefaultModel, true)
   assert.equal(live.tier, 'release')
   assert.equal(live.trials, 3)
-  assert.equal(live.scenarios.length, 25)
+  assert.equal(live.scenarios.length, 26)
 
   const smoke = parseLiveRunnerArgs(['--dry-run', '--tier', 'smoke'])
   assert.equal(smoke.tier, 'smoke')
