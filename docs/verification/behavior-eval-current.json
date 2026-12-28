@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "ca84a2f8c6d01aba18e4f392d9ce9a799ab53c9df0b83b716a35e03c1f8a4793",
-  "unverifiedReason": "C2-5 F2 false completion：按 但/而/却 分段并补 很难说/尚待确认/不排除；未重跑真模型，保持 unverified。",
+  "triggerDigest": "ab4d7b2b154258ffcc265787613da25eac65964f320aabc35f1b486323942e4c",
+  "unverifiedReason": "C2-6 F3：扩拒答/已发送变体并剥离假设/否定上下文；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }
