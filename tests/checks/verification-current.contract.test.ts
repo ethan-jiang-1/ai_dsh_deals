@@ -5,15 +5,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { computeVerificationSourceDigest, verifyCurrentVerification } from '../../checks/rules/verification-current.ts'
 
-test('current verification digest covers code and rejects a stale record', () => {
+test('current verification digest covers code, config and contract docs but ignores prose docs', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-current-verification-'))
   try {
     mkdirSync(join(root, 'packages', 'demo'), { recursive: true })
     mkdirSync(join(root, 'docs', 'verification'), { recursive: true })
+    mkdirSync(join(root, 'docs', 'design'), { recursive: true })
     mkdirSync(join(root, 'tests'), { recursive: true })
     mkdirSync(join(root, '_backlog', 'bugs'), { recursive: true })
     writeFileSync(join(root, 'packages', 'demo', 'index.ts'), 'export const value = 1\n')
     writeFileSync(join(root, 'tests', 'demo.test.ts'), 'export const test = true\n')
+    writeFileSync(join(root, 'docs', 'design', 'DATA-CONTRACT.md'), '# Data contract\n')
     writeFileSync(join(root, 'README.md'), '# demo\n')
     writeFileSync(join(root, '.gitignore'), 'node_modules/\n')
     writeFileSync(join(root, '_backlog', 'bugs', 'BUG-001-demo.md'), '---\nstatus: 排查中\n---\n')
@@ -48,11 +50,12 @@ test('current verification digest covers code and rejects a stale record', () =>
     assert.ok(stale.problems.some((problem) => problem.includes('sourceDigest 与当前源码不一致')))
     writeFileSync(join(root, 'packages', 'demo', 'index.ts'), 'export const value = 1\n')
     writeFileSync(join(root, 'README.md'), '# changed documentation\n')
-    assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')))
-    writeFileSync(join(root, 'README.md'), '# demo\n')
+    assert.deepEqual(verifyCurrentVerification(root, actualCounts).problems, [], 'README prose must not invalidate the digest')
     writeFileSync(join(root, '_backlog', 'bugs', 'BUG-001-demo.md'), '---\nstatus: 排查中\n---\nchanged\n')
-    assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')))
-    writeFileSync(join(root, '_backlog', 'bugs', 'BUG-001-demo.md'), '---\nstatus: 排查中\n---\n')
+    assert.deepEqual(verifyCurrentVerification(root, actualCounts).problems, [], 'backlog prose must not invalidate the digest')
+    writeFileSync(join(root, 'docs', 'design', 'DATA-CONTRACT.md'), '# Data contract changed\n')
+    assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')), 'contract doc change must invalidate the digest')
+    writeFileSync(join(root, 'docs', 'design', 'DATA-CONTRACT.md'), '# Data contract\n')
     writeFileSync(join(root, '.gitignore'), 'node_modules/\nchanged\n')
     assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')))
     writeFileSync(join(root, '.gitignore'), 'node_modules/\n')

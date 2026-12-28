@@ -23,7 +23,7 @@
 | [rules/client-contracts.ts](rules/client-contracts.ts) | 客户端 TS AST 契约门禁（7 条零容忍规则，清单以 `CLIENT_CONTRACT_RULE_IDS` 为唯一事实源）：虚构 DSH API、假暗色选择器、`:root` `--dbt-*` 冻结、未定义 `dbt-*` 类名、直调剪贴板、未守卫 Enter、未隔离 standalone 品牌/启动跳转 |
 | [rules/module-boundaries.ts](rules/module-boundaries.ts) | TS AST 模块边界门禁（7 条规则：零循环依赖、禁 `src/` `export *` Barrel、单向分层、`client` 传递浏览器安全含裸 `isBuiltin`、`tools/` 禁引 `probes/`、包源码 `package-src-containment`、非测试代码 `tests-folder-is-private`） |
 | [rules/test-architecture.ts](rules/test-architecture.ts) | 测试架构 3.0 单一规则源：禁 `tests/repro`、AST 校验 `knownBug()` 仅绑活跃卡、禁新建批次命名测试文件 |
-| [rules/verification-current.ts](rules/verification-current.ts) | `docs/verification/current-verification.json` 的 `sourceDigest` 与可重算计数 freshness（`pnpm verification:digest`） |
+| [rules/verification-current.ts](rules/verification-current.ts) | `docs/verification/current-verification.json` 的 `sourceDigest` 与可重算计数 freshness（`pnpm verification:digest`）；sourceDigest 只哈希代码/配置/4 份契约文档，不哈希 docs 散文/notes/.agents/_backlog/AGENTS/README/CHARTER |
 | [rules/behavior-eval-evidence.ts](rules/behavior-eval-evidence.ts) | `behavior-eval` 的 `triggerDigest` 与 `docs/verification/behavior-eval-current.json` freshness（`pnpm behavior-eval:digest`） |
 
 入口来自根 `package.json`：`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`、`pnpm test:teeth`；日常完整本地门禁用 `pnpm check`（typecheck + test + verify + gate-negative）。本目录只做静态/源目录检查，真实安装/页面由 [`probes/`](../probes/README.md) 负责。
@@ -58,7 +58,8 @@
 
 ### 当前验证 / 模型行为评测 freshness 门
 - **Authority：** `checks/rules/verification-current.ts`（`docs/verification/current-verification.json`）与 `checks/rules/behavior-eval-evidence.ts`（`docs/verification/behavior-eval-current.json`）。
-- **Proof：** `tests/checks/verification-current.contract.test.ts`、`tests/checks/behavior-eval-evidence.contract.test.ts`、`gate-negative`。
+- **Scope：** verification sourceDigest 只含 code dirs + `package.json`/`tsconfig.json`/`pnpm-lock.yaml`/`.gitignore` + 4 份契约（`docs/design/{DATA-CONTRACT,EVIDENCE,ARCHITECTURE}.md`、`docs/operations/OPERATIONS.md`）；文档/期刊/回顾散文改动不令记录 stale（文档一致性由链接检查/评审）。
+- **Proof：** `tests/checks/verification-current.contract.test.ts`、`tests/checks/deep-module-and-fast-gates.contract.test.ts`、`tests/checks/behavior-eval-evidence.contract.test.ts`、`gate-negative`。
 
 ### 模块边界与反 Barrel 门禁
 - **Authority：** `checks/rules/module-boundaries.ts`（编排于 `checks/verify.ts`，复用 `checks/lib/shared-fs.ts`、`checks/lib/module-specifiers.ts` 与 Node `isBuiltin`）。

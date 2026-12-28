@@ -85,47 +85,77 @@ function bugCard(id: string, opened: string, status: string, fixEvidence: Record
   ].join('\n')
 }
 
-test('sourceDigest excludes _backlog/research/ prose while keeping code, bugs, issues, tests, README, and .gitignore hashed', () => {
-  withTmp('deals-digest-research-', (root) => {
-    mkdirSync(join(root, '_backlog/research/sample'), { recursive: true })
-    mkdirSync(join(root, '_backlog/bugs'), { recursive: true })
-    mkdirSync(join(root, '_backlog/issues'), { recursive: true })
-    mkdirSync(join(root, 'packages/demo'), { recursive: true })
-    mkdirSync(join(root, 'tests'), { recursive: true })
-    writeFileSync(join(root, 'packages/demo/index.ts'), 'export const v = 1\n')
-    writeFileSync(join(root, 'tests/demo.unit.test.ts'), 'export const t = true\n')
-    writeFileSync(join(root, '_backlog/bugs/BUG-001-a.md'), '---\nstatus: 排查中\n---\n')
-    writeFileSync(join(root, '_backlog/issues/2026-12-28-sample.md'), '---\nstatus: 待落地\n---\n')
-    writeFileSync(join(root, '_backlog/research/README.md'), '# research\n')
-    writeFileSync(join(root, '_backlog/research/sample/note.md'), 'draft 1\n')
-    writeFileSync(join(root, 'README.md'), '# root\n')
-    writeFileSync(join(root, '.gitignore'), 'node_modules/\n')
-
+test('sourceDigest hashes code, config and four contract docs but ignores backlog, docs, notes and agent prose', () => {
+  withTmp('deals-digest-scope-', (root) => {
+    const dirs = [
+      '_backlog/research/sample', '_backlog/bugs', '_backlog/issues', '_backlog/methods',
+      'packages/demo', 'tests', 'tools', 'checks', 'probes', 'benchmarks', 'deals-workspace', '.github/workflows',
+      'docs/design', 'docs/product', 'docs/verification', 'docs/operations',
+      'notes/implemented/process', '.agents/skills/demo',
+    ]
+    for (const dir of dirs) mkdirSync(join(root, dir), { recursive: true })
+    const files: Record<string, string> = {
+      'packages/demo/index.ts': 'export const v = 1\n',
+      'tests/demo.unit.test.ts': 'export const t = true\n',
+      'package.json': '{"name":"demo"}\n',
+      'tsconfig.json': '{"compilerOptions":{}}\n',
+      'pnpm-lock.yaml': 'lockfileVersion: 9\n',
+      '.gitignore': 'node_modules/\n',
+      'tools/t.ts': 'export const t = 1\n',
+      'checks/c.ts': 'export const c = 1\n',
+      'probes/p.ts': 'export const p = 1\n',
+      'benchmarks/b.ts': 'export const b = 1\n',
+      'deals-workspace/d.ts': 'export const d = 1\n',
+      '.github/workflows/ci.yml': 'name: ci\n',
+      'checks/AGENTS.md': '# checks agents\n',
+      'packages/demo/README.md': '# package readme\n',
+      'tools/AGENTS.md': '# tools agents\n',
+      'probes/AGENTS.md': '# probes agents\n',
+      'deals-workspace/README.md': '# workspace readme\n',
+      'docs/design/DATA-CONTRACT.md': '# data contract\n',
+      'docs/design/EVIDENCE.md': '# evidence\n',
+      'docs/design/ARCHITECTURE.md': '# architecture\n',
+      'docs/operations/OPERATIONS.md': '# operations\n',
+      'docs/product/ROADMAP.md': '# roadmap\n',
+      'docs/AGENTS.md': '# docs agents\n',
+      'docs/verification/VERIFICATION.md': '# historical log\n',
+      'notes/implemented/process/note.md': '# note\n',
+      '.agents/skills/demo/SKILL.md': '# skill\n',
+      'README.md': '# root\n',
+      'AGENTS.md': '# agents\n',
+      'CHARTER.md': '# charter\n',
+      '_backlog/bugs/BUG-001-a.md': '---\nstatus: 排查中\n---\n',
+      '_backlog/issues/2026-12-28-sample.md': '---\nstatus: 待落地\n---\n',
+      '_backlog/methods/validation-design.md': '# method\n',
+      '_backlog/research/README.md': '# research\n',
+      '_backlog/research/sample/note.md': 'draft 1\n',
+    }
+    for (const [rel, content] of Object.entries(files)) writeFileSync(join(root, rel), content)
     const base = computeVerificationSourceDigest(root)
 
-    writeFileSync(join(root, '_backlog/research/sample/note.md'), 'draft 2 — pure research prose\n')
-    assert.equal(computeVerificationSourceDigest(root), base, '_backlog/research/ prose edits must not invalidate sourceDigest')
-
-    writeFileSync(join(root, '_backlog/research/README.md'), '# research updated\n')
-    assert.equal(computeVerificationSourceDigest(root), base, '_backlog/research/README.md edits must not invalidate sourceDigest')
-
-    // Non-prose .ts inside _backlog/research/ remains hashed.
-    writeFileSync(join(root, '_backlog/research/sample/script.ts'), 'export const x = 1\n')
-    assert.notEqual(computeVerificationSourceDigest(root), base, '.ts files in _backlog/research/ must remain hashed')
-    rmSync(join(root, '_backlog/research/sample/script.ts'))
-
-    const mutations: Array<[string, string, string]> = [
-      ['packages/demo/index.ts', 'export const v = 2\n', 'export const v = 1\n'],
-      ['tests/demo.unit.test.ts', 'export const t = false\n', 'export const t = true\n'],
-      ['_backlog/bugs/BUG-001-a.md', '---\nstatus: 排查中\n---\nupdated\n', '---\nstatus: 排查中\n---\n'],
-      ['_backlog/issues/2026-12-28-sample.md', '---\nstatus: 待落地\n---\nupdated\n', '---\nstatus: 待落地\n---\n'],
-      ['README.md', '# root updated\n', '# root\n'],
-      ['.gitignore', 'node_modules/\ndist/\n', 'node_modules/\n'],
+    const proseMutations = [
+      'README.md', 'AGENTS.md', 'CHARTER.md', 'docs/product/ROADMAP.md', 'docs/AGENTS.md',
+      'docs/verification/VERIFICATION.md', 'notes/implemented/process/note.md', '.agents/skills/demo/SKILL.md',
+      '_backlog/bugs/BUG-001-a.md', '_backlog/issues/2026-12-28-sample.md', '_backlog/methods/validation-design.md',
+      '_backlog/research/README.md', '_backlog/research/sample/note.md',
+      'checks/AGENTS.md', 'packages/demo/README.md', 'tools/AGENTS.md', 'probes/AGENTS.md', 'deals-workspace/README.md',
     ]
-    for (const [rel, mutated, orig] of mutations) {
-      writeFileSync(join(root, rel), mutated)
+    for (const rel of proseMutations) {
+      writeFileSync(join(root, rel), `${files[rel]}\nprose change\n`)
+      assert.equal(computeVerificationSourceDigest(root), base, `${rel} prose must not invalidate sourceDigest`)
+    }
+    writeFileSync(join(root, '_backlog/research/sample/script.ts'), 'export const x = 1\n')
+    assert.equal(computeVerificationSourceDigest(root), base, '_backlog is out of scope even for .ts files')
+
+    const hashedMutations = [
+      'packages/demo/index.ts', 'tests/demo.unit.test.ts', 'tools/t.ts', 'checks/c.ts', 'probes/p.ts', 'benchmarks/b.ts',
+      'deals-workspace/d.ts', '.github/workflows/ci.yml', 'package.json', 'tsconfig.json', 'pnpm-lock.yaml', '.gitignore',
+      'docs/design/DATA-CONTRACT.md', 'docs/design/EVIDENCE.md', 'docs/design/ARCHITECTURE.md', 'docs/operations/OPERATIONS.md',
+    ]
+    for (const rel of hashedMutations) {
+      writeFileSync(join(root, rel), `${files[rel]}\nmutated\n`)
       assert.notEqual(computeVerificationSourceDigest(root), base, `${rel} must remain hashed`)
-      writeFileSync(join(root, rel), orig)
+      writeFileSync(join(root, rel), files[rel])
     }
   })
 })

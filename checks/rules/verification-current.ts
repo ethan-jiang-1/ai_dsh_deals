@@ -3,12 +3,14 @@
  *
  * The dated VERIFICATION.md log is historical; the machine-readable
  * `current-verification.json` is the only "current" state. Its sourceDigest
- * covers code, tests, tools, checks, probes, benchmarks, config, docs, notes,
- * agent instructions, backlog text and .gitignore (everything except the record
- * itself), so a later
- * change cannot silently keep an old green record. The record also carries the
- * cheap counts that `verify` can rederive; tests/pass/fail/gateNegative remain
- * self-reported and are treated as an asserted run summary.
+ * covers code (packages/tests/tools/checks/probes/benchmarks/deals-workspace/.github),
+ * config (package.json/tsconfig/pnpm-lock/.gitignore), the four contract
+ * documents and model-visible skill/workflow markdown inside code dirs. Prose
+ * (AGENTS.md/README.md anywhere, CHARTER, notes, .agents, backlog, non-contract
+ * docs) is intentionally out: documentation consistency is checked by links and
+ * review, and editing prose must not invalidate a verification run. The record
+ * also carries the cheap counts that `verify` can rederive; tests/pass/fail/
+ * gateNegative remain self-reported and are treated as an asserted run summary.
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -16,25 +18,23 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { verifyAgentNotes } from './agent-notes.ts'
 import { verifyBacklog } from './backlog.ts'
-import { verifyContractTestMap } from './contract-map.ts'
+import { CONTRACTS as CONTRACT_DOCS, verifyContractTestMap } from './contract-map.ts'
 import { isGeneratedLibPath, walkRepoFiles } from '../lib/shared-fs.ts'
 import { verifyTestArchitecture } from './test-architecture.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const DIGEST_DIRS = ['packages', 'tests', 'tools', 'checks', 'probes', 'benchmarks', 'deals-workspace', '.github', 'docs', 'notes', '.agents', '_backlog']
-const DIGEST_FILES = ['package.json', 'tsconfig.json', 'pnpm-lock.yaml', 'AGENTS.md', 'README.md', 'CHARTER.md', '.gitignore']
+const DIGEST_DIRS = ['packages', 'tests', 'tools', 'checks', 'probes', 'benchmarks', 'deals-workspace', '.github']
+const DIGEST_FILES = ['package.json', 'tsconfig.json', 'pnpm-lock.yaml', '.gitignore']
+const DIGEST_CONTRACT_FILES = CONTRACT_DOCS
 const SKIPPED_DIRS = new Set(['.git', 'node_modules', '.pnpm-store', 'runtime', '_dist', 'dist', 'coverage', '.cache', '.vite'])
-const EXCLUDED_DIGEST_FILES = new Set(['docs/verification/current-verification.json'])
-const BACKLOG_TEXT_RE = /\.(?:md|json|ya?ml|ts|txt)$/i
 
 function collectFiles(root: string, dir: string, out: string[]): void {
   const start = join(root, dir)
   if (!existsSync(start)) return
   for (const full of walkRepoFiles(root, start, { skippedDirs: SKIPPED_DIRS })) {
     const relativePath = relative(root, full).replaceAll('\\', '/')
-    if (EXCLUDED_DIGEST_FILES.has(relativePath)) continue
-    if (relativePath.startsWith('_backlog/research/') && !/\.ts$/i.test(relativePath)) continue
-    if (relativePath.startsWith('_backlog/') && !BACKLOG_TEXT_RE.test(relativePath)) continue
+    const basename = relativePath.slice(relativePath.lastIndexOf('/') + 1)
+    if (basename === 'AGENTS.md' || basename === 'README.md') continue
     out.push(relativePath)
   }
 }
@@ -42,7 +42,7 @@ function collectFiles(root: string, dir: string, out: string[]): void {
 export function computeVerificationSourceDigest(root: string = REPO_ROOT): string {
   const files: string[] = []
   for (const dir of DIGEST_DIRS) collectFiles(root, dir, files)
-  for (const file of DIGEST_FILES) {
+  for (const file of [...DIGEST_FILES, ...DIGEST_CONTRACT_FILES]) {
     if (existsSync(join(root, file))) files.push(file)
   }
   const unique = [...new Set(files)].sort()

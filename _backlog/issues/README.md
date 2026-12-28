@@ -16,6 +16,8 @@
 
 ## 最近归档
 
+- [What & Eval 第四轮 A2-2：verification-current sourceDigest 只哈希代码/配置/4 份契约，不再哈希散文](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a2-2-digest-prose-scope.md) — 已结；digest 仅 code/config/4 契约（+嵌套 AGENTS/README 排除）；prose 不 stale；1360/1360；双轴 PASS。
+
 - [What & Eval 第四轮 A2-1：拆掉 contract-map 的 4 份合同 SHA-256 指纹锁](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a2-1-contract-map-fingerprints.md) — 已结；删 4 合同 SHA 指纹锁/--print-fingerprints，保留 anchor/证据/覆盖门；gate 109→108；1360/1360；双轴 PASS。
 
 - [What & Eval 第四轮 A1-4：--record 写侧计数缺省不得默认 0](../_archived/settled_issues/2026-12-29-what-and-eval-round-4-a1-4-record-cli-counters.md) — 已结；`requireSummaryInt` 收紧 record 3 计数 + diagnostic 7 字段；正控/非法值/record 不变/诊断覆盖；1360/1360；双轴 PASS。

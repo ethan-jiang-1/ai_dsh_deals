@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { stripFencedCode } from '../lib/shared-markdown.ts'
 
 const MAP = join('docs', 'verification', 'CONTRACT-TEST-MAP.md')
-const CONTRACTS = ['docs/design/DATA-CONTRACT.md', 'docs/design/EVIDENCE.md', 'docs/design/ARCHITECTURE.md', 'docs/operations/OPERATIONS.md']
+export const CONTRACTS = ['docs/design/DATA-CONTRACT.md', 'docs/design/EVIDENCE.md', 'docs/design/ARCHITECTURE.md', 'docs/operations/OPERATIONS.md']
 const CLAUSE_ID = /^[A-Z]{2}-\d{2}$/
 const LINK = /\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g
 const COMMAND_LINE = /^(?:node --test\s+\S|pnpm \S|npm run \S|npx \S)/
