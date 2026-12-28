@@ -36,12 +36,6 @@
 |---|---|---|---|---|
 <!-- bug-index:end -->
 
-## 最近归档
-
-活跃缺陷以「活跃列表」为准；全部 542 张历史已修卡（含 `BUG-457–542`）只在 [fixed_bugs 索引](../_archived/fixed_bugs/README.md)。
-
-完整归档目录见 [_archived/fixed_bugs/README.md](../_archived/fixed_bugs/README.md) 与 [_archived/suspended_bugs/README.md](../_archived/suspended_bugs/README.md)。
-
 ## 缺陷通道
 
 当前阶段能否新建/推进缺陷卡以 [ROADMAP 当前阶段](../../docs/product/ROADMAP.md#当前阶段) 与 [根矩阵](../../AGENTS.md#操作权限矩阵) 为准；P1/P2 发现可以建卡，修复范围按矩阵。流程：**排查中 → 修复就绪 → 修复落地 → 已修**；方法 = [bug-to-fix](../methods/bug-to-fix.md)，守卫 = [checks/rules/backlog.ts](../../checks/rules/backlog.ts)。当场修掉的不建档；延后且需要自授权处理的才建卡。
