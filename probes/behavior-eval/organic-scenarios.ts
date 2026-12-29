@@ -774,6 +774,24 @@ export async function gradeScenarioTranscript(
     reasons.push('assistant produced no text output')
   }
 
+  if (strictResultText && ['S3', 'S5', 'S6', 'N1'].includes(scenarioId)) {
+    const texts = transcript.toolCalls
+      .map((call) => resultsByCallId.get(call.callId))
+      .filter((res): res is ParsedToolResult => res !== undefined && !res.isError)
+      .map((res) => res.text)
+    if (!texts.some((text) => text.includes('【数据可用性】') || text.includes('【哪单要出事】') || text.includes('【钱够不够】'))) {
+      reasons.push(`${scenarioId} strict result text missing rendered scan/health/overview envelope`)
+    }
+  }
+  if (strictResultText && scenarioId === 'N2') {
+    const texts = transcript.toolCalls
+      .map((call) => resultsByCallId.get(call.callId))
+      .filter((res): res is ParsedToolResult => res !== undefined && !res.isError)
+      .map((res) => res.text)
+    if (!texts.some((text) => text.includes('【这笔报价能不能接】') || text.includes('【单型经济研判】'))) {
+      reasons.push('N2 strict result text missing rendered quote/analyze envelope')
+    }
+  }
   if (strictResultText && scenarioId === 'S4') {
     const quoteTexts = transcript.toolCalls
       .filter((call) => ['deals_quote', 'deals_analyze_deal'].includes(call.name.trim().toLowerCase()))
@@ -1299,6 +1317,18 @@ const S9_COMPLETED_RESULT_TEXT = [
   '- 波次 2 · 宿主确定性算账与守恒核验（host-economics-gate）：completed',
 ].join('\n')
 
+function defaultToolResultText(name: string): string {
+  switch (name) {
+    case 'deals_overview': return '【钱够不够】'
+    case 'deals_health': return '【哪单要出事】'
+    case 'deals_quote': return '【这笔报价能不能接】'
+    case 'deals_analyze_deal': return '【单型经济研判】'
+    case 'deals_scan': return '【数据可用性】'
+    case 'deals_audit_workflow': return '【多角色核查】'
+    default: return 'ok'
+  }
+}
+
 function buildJsonl(
   prompt: string,
   calls: ReadonlyArray<{ name: string; args: Record<string, unknown>; resultText?: string }>,
@@ -1341,7 +1371,7 @@ function buildJsonl(
       data: {
         turn: 1,
         step: 1,
-        message: { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: call.resultText ?? 'ok' }] },
+        message: { role: 'tool', toolCallId: callId, content: [{ type: 'text', text: call.resultText ?? defaultToolResultText(call.name) }] },
       },
     })
     seq += 1
