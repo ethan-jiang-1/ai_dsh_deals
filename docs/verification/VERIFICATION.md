@@ -2,6 +2,8 @@
 
 > 本文件是按日期追加的历史验证日志；较早段落只代表当时 commit，不覆盖后续结果。**当前机器可读状态只看 [current-verification.json](current-verification.json)**：它绑定当前源码 digest，`pnpm verify` 会拒绝过期记录。最新日期条目提供上下文；计数以复跑命令输出为准。检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。
 
+**2026-12-29 What & Eval 第四轮 B2-3：`ledger` 入口导出 71→34（删无调用宽桶）** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b2-3-ledger-exports.md)。`ledger/index.ts` 71→34 导出槽（26 值 + 8 type），保留动态 `computeLedgerSignature`；删 37 个无调用 re-export；未改 caller、未 deep import。`test` 1381/1381、verify ok、gate 106/38.0s、check:full exit0（tests 32.80s、interaction 24.0s、dist ok）；未派生双轴（审查：跳过）。三入口仍 23/40/34 >15；死门面/三分身/品牌类型未做。
+
 **2026-12-29 What & Eval 第四轮 B2-2：`policy` 入口导出 64→40（删无调用宽桶）** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b2-2-policy-exports.md)。`policy/index.ts` 64→40 导出槽（types-and-aliases 25 / effective-policy 11 / evaluator 4），保留动态 import 的 `validateBuiltinClauseCatalogEntry`；删 24 个无调用 re-export；未改 caller、未 deep import。`test` 1381/1381、verify ok、gate 106/48.1s、check:full exit0（tests 31.51s、interaction 17.9s、dist ok）；未派生双轴（审查：跳过）。B2 目标 ≤15 未达，ledger 宽桶/死门面/三分身/品牌类型未做。
 
 **2026-12-29 What & Eval 第四轮 B2-1：`workflow` 入口导出 63→23（删无调用宽桶）** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b2-1-workflow-exports.md)。`workflow/index.ts` 从 63 导出槽裁到 **23**（contract 4 / dsh-schema 2 / waves 10 / gates 2 / override 2 / host 1 / dry-run 2），只删除全仓无 import 的 40 个 re-export；未改 caller、未新增 deep import（尝试 deep import 被 module-boundaries 拒后回退）。`test` 1381/1381、verify ok、gate 106/35.6s、check:full exit0（tests 32.70s、interaction 19.5s、dist ok；BUG-347/dist-smoke 高负载 flake 重试后通过）；未派生双轴（审查：跳过）。B2 目标 ≤15 未达，policy/ledger 宽桶、死门面、三分身、品牌类型未做。
