@@ -21,26 +21,26 @@ If the work reveals a product choice not in the card, return to the card or `_ba
 
 ## 2. Implement at the right surface
 
-Follow the owning directory's `AGENTS.md`: engine → tools → host → client → preset/skills → docs; preset declarations need explicit authorization. Update owning docs, skills, fixtures and any Agent Note/GLOSSARY in the same change. Load `dsh-doc` before touching DSH APIs/preset/tools/client; never patch global DSH or a shared profile.
+Follow the owning directory's `AGENTS.md`: engine → tools → host → client → preset/skills → docs; preset declarations need explicit authorization. Independent `待落地` cards with disjoint file ownership may execute in parallel Waves (`Wave 0 foundation → parallel implementation → convergence`), integrated back to `master` before closing. Avoid splitting tiny fixes into ceremony-heavy micro-cards. Update owning docs, skills, fixtures and any Agent Note/GLOSSARY in the same change. Load `dsh-doc` before touching DSH APIs/preset/tools/client; never patch global DSH or a shared profile.
 
 ## 3. Collect evidence, not claims
 
-For each criterion name the real evidence owner and run it:
+For each criterion name the real evidence owner and run it (use inner-loop focused `node --test` / `checks/verify.ts --only=<rule>` while iterating, then outer-loop `pnpm check` / `pnpm check:full` before closing; always record `uptime`/`loadavg` alongside wall-clock times):
 
 | Surface | Evidence route |
 |---|---|
-| Engine/tools/host/client logic | focused `node --test`, then `pnpm test` |
+| Engine/tools/host/client logic | focused `node --test`, then `pnpm test` + `pnpm test:teeth` |
 | Repo shape, links, backlog, notes | `pnpm verify` / `backlog:verify` / `notes:verify` |
 | Bundle/preset/skills/tool visibility | `pnpm probe:harness` (isolated temp `DSH_HOME`) |
 | Client page | `pnpm probe:page`; browser checklist when a real browser exists |
-| Model behavior/skill wording | real 生意管家 session; record observed and unobserved |
+| Model behavior/skill wording | Tier 1 real preset session (`live-runner` via `process.env`); `--self-check` is synthetic unit-check only, never live evidence |
 | Human product judgment | leave `human-pending`, record the question |
 
-`pnpm check` (test + verify + gate-negative) must be green. Not run → say so; never call a skipped check verified.
+`pnpm check` (typecheck + test + verify + gate-negative + test-teeth) must be green. Not run → say so; never call a skipped check verified.
 
 ## 4. Write the landing record
 
-In `## 落地记录` write: **变更** (files/surfaces), **逐条验收** (pass/fail/blocked/human-pending + evidence pointer), **验证命令** (actually run + exit), **审查** (Fresh-Context `Spec ∥ Standards` Two-Axis Review using `CODING_STANDARDS.md`, both axes separate; `审查：通过 — <reviewer/date/scope>` or `审查：跳过 — <reason>`), **未验证边界**. Then add a machine-readable block; the verifier checks shape, not truth:
+In `## 落地记录` write: **变更** (files/surfaces), **逐条验收** (pass/fail/blocked/human-pending + evidence pointer), **验证命令** (actually run + exit), **审查** (Fresh-Context `Spec ∥ Standards` Two-Axis Review using `CODING_STANDARDS.md`, both axes separate; `审查：通过 — <reviewer/date/scope>`; code-changing cards opened `>= 2026-12-29` may never use `审查：跳过`), **未验证边界**. Then add a machine-readable block; the verifier checks shape, not truth:
 
 ```json issue-evidence
 {

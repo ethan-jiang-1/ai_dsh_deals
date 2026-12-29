@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
+import { createReadBoundaryGuard, registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
+import { ChildRolePolicyStore } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 
 const WORKSPACE = fileURLToPath(new URL('../../deals-workspace/', import.meta.url))
 
@@ -126,5 +127,46 @@ test('BUG-268: read/read_image/glob/grep fail closed on missing/non-string/escap
   ]
   for (const [tool, args] of allowed) {
     assert.equal(guard(execution(tool, args)), undefined, `${tool}(${JSON.stringify(args)}) should remain allowed`)
+  }
+})
+
+test('Wave 2 teeth: subagent glob blocks symlinked subdir escape, missing path, Windows drive, and brace cap', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-subagent-glob-'))
+  const workspace = join(root, 'workspace')
+  const dataDir = join(workspace, '生意管家')
+  const rawDir = join(dataDir, '原始资料')
+  const outside = join(root, 'outside')
+  try {
+    mkdirSync(rawDir, { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'secret.md'), 'classified\n')
+    symlinkSync(outside, join(rawDir, 'escape_link'))
+
+    const policyStore = new ChildRolePolicyStore()
+    policyStore.set('child-glob-1', {
+      roleId: 'evidence-collector',
+      allowedTools: ['glob', 'read'],
+      allowedEvidenceScopes: ['原始资料/'],
+      dataDir,
+    })
+    const guard = createReadBoundaryGuard({
+      workingDirectory: { get: () => workspace, ensure: async () => workspace },
+    }, { dataDir }, policyStore)
+    const childSession = { id: 'child-glob-1', header: { origin: 'subagent' } }
+
+    const symlinkGlob = guard(execution('glob', { path: '生意管家/原始资料', pattern: 'escape_link/*.md' }, childSession))
+    assert.equal(typeof symlinkGlob, 'string', 'subagent glob following symlinked subdir outside workspace must be denied')
+    assert.match(symlinkGlob ?? '', /越出允许范围/)
+
+    const missingPath = guard(execution('glob', { pattern: '*.md' }, childSession))
+    assert.equal(typeof missingPath, 'string', 'subagent glob without explicit path must be denied')
+
+    const winDrive = guard(execution('read', { file_path: 'C:/secret.txt' }, childSession))
+    assert.equal(typeof winDrive, 'string', 'Windows drive path must be denied')
+
+    const braceBomb = guard(execution('glob', { path: '生意管家/原始资料', pattern: '{a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n}.md' }, childSession))
+    assert.equal(typeof braceBomb, 'string', 'brace expansion above cap must be denied')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

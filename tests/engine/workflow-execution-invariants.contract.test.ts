@@ -290,7 +290,7 @@ describe('Wave 2 multi-role workflow receipt, retry, stop-the-line & CLI hardeni
               onFail: 'escalate-boss' as const,
               labelZh: '触发升级',
               labelEn: 'Trigger escalate',
-              params: { predicate: { op: 'eq', metric: 'always', value: false } },
+              params: { when: { op: 'eq', metric: 'always', value: false } },
             },
           ],
         },

@@ -9,14 +9,29 @@ import {
   classifyTestResult,
   mutateSource,
   runTestTeeth,
+  runTestTeethParallel,
   type TestTeethMutation,
 } from '../../checks/test-teeth.ts'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
-test('test-teeth manifest: ten distinct teeth whose source snippet occurs exactly once', () => {
-  assert.equal(TEST_TEETH_MUTATIONS.length, 10)
-  assert.equal(new Set(TEST_TEETH_MUTATIONS.map((mutation) => mutation.id)).size, 10)
+test('test-teeth manifest: 25 distinct teeth across 6 critical modules whose source snippet occurs exactly once', () => {
+  assert.equal(TEST_TEETH_MUTATIONS.length, 25)
+  assert.equal(new Set(TEST_TEETH_MUTATIONS.map((mutation) => mutation.id)).size, 25)
+  const files = new Set(TEST_TEETH_MUTATIONS.map((m) => m.file))
+  for (const requiredFile of [
+    'packages/dsh-deals-butler/src/engine/quote-core.ts',
+    'packages/dsh-deals-butler/src/engine/deal-economics-core.ts',
+    'packages/dsh-deals-butler/src/host/index.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/lib/gates.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/lib/host-operators.ts',
+    'packages/dsh-deals-butler/src/engine/ledger/lib/entity-identity.ts',
+    'packages/dsh-deals-butler/src/engine/ledger/lib/tables.ts',
+    'packages/dsh-deals-butler/src/engine/safe-path.ts',
+    'packages/dsh-deals-butler/src/tools/tooling.ts',
+  ]) {
+    assert.equal(files.has(requiredFile), true, `manifest must cover ${requiredFile}`)
+  }
   for (const mutation of TEST_TEETH_MUTATIONS) {
     const source = readFileSync(join(ROOT, mutation.file), 'utf8')
     assert.equal(source.split(mutation.find).length - 1, 1, `${mutation.id} must match exactly once`)
@@ -186,6 +201,52 @@ test('R3-余: runTestTeeth reports a timeout/signal run as an error, not survive
     assert.equal(outcome.errors.length, 1)
     assert.match(outcome.errors[0]!, /ended without a pass\/fail verdict.*SIGTERM/)
     assert.equal(readFileSync(join(root, 'subject.ts'), 'utf8'), 'export const value = 1\n')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('runTestTeethParallel runs concurrent isolated clones, preserves order, and restores source', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-test-teeth-par-'))
+  try {
+    const source = 'export const a = 1\nexport const b = 2\n'
+    writeFileSync(join(root, 'subject.ts'), source)
+    writeFileSync(
+      join(root, 'subject.test.ts'),
+      "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { a } from './subject.ts'\ntest('a equals 1', () => { assert.equal(a, 1) })\n",
+    )
+    const mutations: TestTeethMutation[] = [
+      { id: 'kill-a', file: 'subject.ts', find: 'a = 1', replace: 'a = 9', testFile: 'subject.test.ts' },
+      { id: 'survive-b', file: 'subject.ts', find: 'b = 2', replace: 'b = 8', testFile: 'subject.test.ts' },
+    ]
+    const outcome = await runTestTeethParallel(root, mutations, { workers: 2 })
+    assert.deepEqual(outcome.killed, ['kill-a'])
+    assert.deepEqual(outcome.survived, ['survive-b'])
+    assert.deepEqual(outcome.errors, [])
+    assert.equal(readFileSync(join(root, 'subject.ts'), 'utf8'), source)
+
+    const empty = await runTestTeethParallel(root, [], { workers: 2 })
+    assert.equal(empty.errors.length, 1)
+
+    const redBaseline = await runTestTeethParallel(root, mutations, {
+      workers: 2,
+      runTest: async () => ({ status: 1, signal: null, stderr: 'boom-baseline' }),
+    })
+    assert.equal(redBaseline.killed.length, 0)
+    assert.match(redBaseline.errors[0] ?? '', /baseline test run failed.*boom-baseline/)
+
+    let callIdx = 0
+    const timeoutRun = await runTestTeethParallel(root, [mutations[0]!], {
+      workers: 1,
+      runTest: async () => {
+        callIdx += 1
+        return callIdx === 1
+          ? { status: 0, signal: null, stderr: '' }
+          : { status: null, signal: 'SIGTERM', stderr: '' }
+      },
+    })
+    assert.equal(timeoutRun.killed.length, 0)
+    assert.match(timeoutRun.errors[0] ?? '', /ended without a pass\/fail verdict.*SIGTERM/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

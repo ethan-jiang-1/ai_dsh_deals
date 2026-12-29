@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part C](../../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
+去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part C](../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
 
 **问题与期望结果：** `HEAD = 4943dd6` 的确定性核心仍存在多处影响商业判断真值的 live P0/P1/P2 缺陷与平行真相分裂：5 个叶子原型忽略阻塞性 `unknowns` 返回 `能接`、Layer 0 相等值吞掉老板显式覆盖、磁盘手写 Layer 1 绕过 `floor <= target` 与跨单型工作流守卫、`hostSteps` 漏写 `stepStatuses`/止停线、`pushHistoryBaselineUnknowns` 跑在判定之后、`workspace-loader` 重复算零调用汇总且缺 `rootDir` 校验，以及 `policy` 三分身与 `quote.ts`/`quote-core.ts` 双套判定引擎。本卡一次收敛引擎/Policy/Workflow 真相单源。
 

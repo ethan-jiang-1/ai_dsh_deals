@@ -1810,3 +1810,96 @@ test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share bl
   })
   assert.equal(moqBlocked.verdict, '不能接', 'BUG-440 P1-1: moq-stress-sweep must honor hasBlock gate receipt')
 })
+
+test('Wave 2 teeth: claimStatus enum, blank list items, escalate-boss beats retry, and downgraded secondary flag', () => {
+  const wf = sampleEpcWorkflow()
+  const stepWithSchema = wf.steps[0]!
+  const schemaCheckStep = {
+    ...stepWithSchema,
+    outputSchema: { type: 'object' as const, properties: {} },
+    exitGate: {
+      ...stepWithSchema.exitGate,
+      maxRetries: 2,
+      checks: [
+        {
+          id: 'schema-check',
+          kind: 'output-schema' as const,
+          severity: 'blocker' as const,
+          lockLevel: 'policy' as const,
+          onFail: 'retry' as const,
+          labelZh: '输出结构',
+          labelEn: 'Output schema',
+        },
+      ],
+    },
+  }
+  const verifyPass = () => ({ verified: true as const })
+  const invalidClaim = evaluateExitGate(schemaCheckStep, { claimStatus: 'invented' }, { attempt: 0, evidenceVerifier: verifyPass })
+  assert.equal(invalidClaim.checks[0]?.passed, false, 'invalid claimStatus must fail output-schema gate')
+  assert.match(invalidClaim.checks[0]?.detail ?? '', /claimStatus/)
+  for (const okStatus of ['verified', 'not-found', 'blocked'] as const) {
+    const ok = evaluateExitGate(schemaCheckStep, { claimStatus: okStatus }, { attempt: 0, evidenceVerifier: verifyPass })
+    assert.equal(ok.checks[0]?.passed, true, `claimStatus=${okStatus} must pass`)
+  }
+  const blankMissing = evaluateExitGate(schemaCheckStep, { missingDocs: ['   '] }, { attempt: 0, evidenceVerifier: verifyPass })
+  assert.equal(blankMissing.checks[0]?.passed, false, 'blank missingDocs item must fail')
+  const blankInspected = evaluateExitGate(schemaCheckStep, { filesInspected: [''] }, { attempt: 0, evidenceVerifier: verifyPass })
+  assert.equal(blankInspected.checks[0]?.passed, false, 'blank filesInspected item must fail')
+
+  const escalateAndRetryStep = {
+    ...stepWithSchema,
+    outputSchema: { type: 'object' as const, properties: {} },
+    exitGate: {
+      ...stepWithSchema.exitGate,
+      maxRetries: 2,
+      checks: [
+        {
+          id: 'retry-fail',
+          kind: 'output-schema' as const,
+          severity: 'blocker' as const,
+          lockLevel: 'policy' as const,
+          onFail: 'retry' as const,
+          labelZh: '可重试项',
+          labelEn: 'Retryable check',
+        },
+        {
+          id: 'escalate-fail',
+          kind: 'predicate' as const,
+          severity: 'blocker' as const,
+          lockLevel: 'policy' as const,
+          onFail: 'escalate-boss' as const,
+          labelZh: '必须升级',
+          labelEn: 'Must escalate',
+          params: { when: { op: 'eq', metric: 'always', value: false } },
+        },
+      ],
+    },
+  }
+  const escReceipt = evaluateExitGate(escalateAndRetryStep, { claimStatus: 'invented' }, { attempt: 0, evidenceVerifier: verifyPass })
+  assert.equal(escReceipt.action, 'escalate-boss', 'escalate-boss must override retry even when attempt < maxRetries')
+
+  const deal = sampleEpcDeal()
+  const downgradedSecondary = runHostDeterministicOperator('evaluate-deal-with-audit', {
+    dealInput: deal,
+    stepOutputs: {
+      'cashflow-risk-review': { backToBackAligned: true, arrivalAcceptanceOnly: true },
+    },
+    gateReceipts: [
+      {
+        stepId: 'cashflow-risk-review',
+        roleId: 'cashflow-risk-reviewer',
+        phase: 'exit',
+        action: 'downgrade-unverified',
+        attempt: 0,
+        checks: [],
+        downgradedPaths: ['backToBackAligned'],
+        failureDiffs: ['未核验背靠背条款'],
+      },
+    ],
+  })
+  assert.equal(
+    downgradedSecondary.injectedUnknowns.some((u) => u.item.includes('上下游账期未背靠背对齐')),
+    true,
+    'downgraded secondary flag must inject unknown even if raw output claims true',
+  )
+})

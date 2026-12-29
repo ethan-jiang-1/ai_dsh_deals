@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账](../../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
+去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账](../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
 
 **问题与期望结果：** Round 4 证明当前门禁和反馈环正在主动制造文书剧场、刷榜和慢速 flake（52/54 提交改 `current-verification.json`、32 次 `unverified` 盖章、29 连跳 `审查：跳过`、B2-6 分片刷榜、`nice +10` 饥饿与 3 次重复 `pnpm build`）。本卡在 Wave 0 一次修好反馈环速度、flake 根因与激励机制，为 Wave 1 三路并行卡铺平高速且诚实的底座。
 

@@ -50,3 +50,11 @@
 - **有状态 `/g` 正则、`redirect: 'error'`、单源脱敏**：模块级 `/g` 的 `.test()` 会隔次 fail-open（如 `hasResidualSecret` 必须去 `g`）；校验过 URL 的 `fetch()` 必须 `redirect: 'error'`；先 `lstatSync` 查大小/软链，再读并验魔数。
 - **结构化 i18n 与会话单源 Store**：`{ code, params }` 后跑「篡改中文→EN 零 CJK」变异证；跨会话 Store 写入按 `sessionId` 隔离，读取端对称调 `*ForSession(sessionId)`，证据缓存键含 `(snapshotVersion, evidenceId, scope)`。
 - **只读子集 fail-closed**：`checks/verify.ts --only=<id,...>` 只收闭集规则名，未知/空退出非 0；`gate-negative` mustSpawn 仍各自起子进程；速度结论须同机同命令 before/after。
+
+## 六、Round 4 沉淀的 5 条审查判断准则
+
+1. **反指标刷榜（域级唯一导出与真删除）**：重构拆文件后必看**域级唯一导出数**与调用方迁移是否删掉旧门面/重复 re-export；禁靠分片凑单文件数字达标却留影子转发层。
+2. **工具 Schema 与 constrained-decoding 完整性**：模型调用的工具 schema 须保留标量类型、单位/范围、枚举与 `additionalProperties: false` fail-loud；禁压成无类型 `{ type: 'object' }`、用 `{…}` 截断嵌套结构或靠 `relaxSchemaAdditionalProperties` 静默吞拼错字段；`stress`/旁路动作必须走同一套运行态校验。
+3. **评测判分 FP/FN 与真引擎正例核验**：自动 Tier 1 判分只验机械可证伪不变量（工具调用/参数忠实度、归一化引擎真值/verdict/条款、禁写工具）；禁靠脆弱中文散文正则代真值；黄金正例须核对真实引擎输出防止事实颠倒；合成 `--self-check` 必须显式标 `NOT live model evidence`。
+4. **单源非条件 Hook 与完整 Cache Key**：严禁在分支/条件内切换 Hook 序列（`no-conditional-hook-call`）；客户端异步加载收口单一 Hook，`useRef` 持稳定回调，缓存键必含全部影响结果的维度（`snapshotVersion`、`evidenceId`、`scope`、`asOf`、`quarter`），并正确处理 abort/unmount 与切换 ID 时的错误复位。
+5. **禁纯仪式 / 空转记账微卡**：单张有代码变更的新卡（`opened >= 2026-12-29`）不得填写 `审查：跳过`；合并同波次同类修复与文档回写，避免为几行改动重复刷爆元文件或制造纯散文记账提交。

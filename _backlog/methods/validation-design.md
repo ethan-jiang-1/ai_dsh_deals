@@ -23,10 +23,10 @@ Each numbered criterion says the observable result (not implementation): `criter
 
 | Claim | Real evidence |
 |---|---|
-| engine/数值/规则 | deterministic test through the owning public seam |
-| tool/host/路由 | registered tool or Host route via a faithful host harness |
+| engine/数值/规则 | deterministic test through the owning public seam + boundary equality (`<` vs `<=`) & mutation teeth (`pnpm test:teeth`) |
+| tool/host/路由 | registered tool or Host route via a faithful host harness (strict schema `additionalProperties: false`, CSRF/auth negative paths) |
 | page/交互 | real browser probe + checklist for taste/visuals |
-| model behavior/skill | real preset session; never a unit test |
+| model behavior/skill | 3-tier split: Tier 1 mechanical invariants in real preset session, Tier 2 cross-vendor rubric, Tier 3 human taste; `--self-check` is synthetic unit-check only, never live evidence |
 | repo shape/contract | verify rules and their negative mutations |
 
 Run the strongest layer that actually sees the failure. A lower-level green is not proof of a higher-level claim. If a surface was not run, write unverified; when no owner exists, name a **reading protocol** (assertion object, input/state, inspectable command/file, limitation) instead of disguising a missing test as a screenshot.

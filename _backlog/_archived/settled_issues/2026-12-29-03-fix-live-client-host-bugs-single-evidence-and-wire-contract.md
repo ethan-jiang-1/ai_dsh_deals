@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part C & D](../../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
+去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part C & D](../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
 
 **问题与期望结果：** `HEAD = 4943dd6` 的客户端与 Host 存在 Round 4 B1-3 新引入的 **P0 条件 Hook 崩溃**、多项 `session-store` 竞态/永久锁死、`cockpit-dock` 幻影 `archetypeId` 导致自定义条款全错标为 `fixed.terms`、4 套并行证据加载器、96 个 `src/client/` `*Like` 影子接口（全仓 165 个）、`host/index.ts` 点证据重扫全盘与大小写敏感 Origin 校验、21 份假 `client-hooks.ts` 测试，以及 L3「AI 代配顾问」假桩的诚实标注问题。本卡一次打穿客户端/Host 单源底座并做首批真 `Replace, Don't Layer` 测试替换。
 

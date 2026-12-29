@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { documentEvidence } from '../../packages/dsh-deals-butler/src/engine/ledger/evidence.ts'
+import { loadHybridIntakeConfig, loadTable, readSourceFile } from '../../packages/dsh-deals-butler/src/engine/ledger/context.ts'
+import { confineToDirectory } from '../../packages/dsh-deals-butler/src/engine/safe-path.ts'
 import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import type { DealCustomKernelFn } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
@@ -131,4 +133,63 @@ test('BUG-503: validateMultiRoleWorkflowSpec reports one duplicate stepId issue,
   dup.steps.push(structuredClone(dup.steps[0]))
   const res = validateMultiRoleWorkflowSpec(dup)
   assert.equal(res.issues.filter((i) => i.message.includes('duplicate stepId')).length, 1)
+})
+
+test('Wave 2 teeth: foreign currency / unsupported unit / size caps and async dangling symlink fail closed', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-ledger-teeth-'))
+  try {
+    mkdirSync(join(root, '销售'), { recursive: true })
+    mkdirSync(join(root, '原始资料'), { recursive: true })
+    const mappingBase = {
+      schemaVersion: 1,
+      unit: 'wan',
+      fields: {
+        id: { sourceColumn: 'deal_code' },
+        name: { sourceColumn: 'deal_title' },
+        customer: { sourceColumn: 'account_name' },
+        amount: { sourceColumn: 'amount_wan' },
+        stage: { sourceColumn: 'deal_stage' },
+        budgetSeen: { sourceColumn: null },
+        decisionMakerSeen: { sourceColumn: null },
+      },
+      stageMap: { Negotiation: '商务谈判' },
+    }
+    writeFileSync(join(root, '数据源映射.json'), JSON.stringify(mappingBase))
+    writeFileSync(join(root, '销售', '商机表.csv'), 'deal_code,deal_title,account_name,amount_wan,deal_stage,预计签约日\nO1,港口,客户A,$120,Negotiation,2026-12-28\n')
+    const foreign = await loadTable(root, 'opportunities')
+    assert.equal(foreign.status, 'error')
+    assert.match(foreign.reason ?? '', /单位守卫拦截/)
+
+    writeFileSync(join(root, '销售', '商机表.csv'), 'deal_code,deal_title,account_name,amount_wan,deal_stage,预计签约日\nO1,港口,客户A,2亿,Negotiation,2026-12-28\n')
+    const unsupported = await loadTable(root, 'opportunities')
+    assert.equal(unsupported.status, 'error')
+    assert.match(unsupported.reason ?? '', /单位守卫拦截/)
+
+    const hugeMap = join(root, '数据源映射.json')
+    writeFileSync(hugeMap, '{}')
+    truncateSync(hugeMap, 512 * 1024 + 1)
+    const mapCfg = await loadHybridIntakeConfig(root)
+    assert.equal(mapCfg.mapping, null)
+    assert.match(mapCfg.skipped?.reason ?? '', /512 KiB/)
+
+    rmSync(hugeMap)
+    const hugeCsv = join(root, '销售', '商机表.csv')
+    writeFileSync(hugeCsv, 'a,b\n')
+    truncateSync(hugeCsv, 5 * 1024 * 1024 + 1)
+    const csvTooBig = await loadTable(root, 'opportunities')
+    assert.equal(csvTooBig.status, 'error')
+    assert.match(csvTooBig.reason ?? '', /5MB/)
+
+    symlinkSync('/nonexistent/outside-deals-target', join(root, 'dangling.md'))
+    await assert.rejects(() => confineToDirectory(root, 'dangling.md'), /符号链接/)
+
+    const bigSrc = join(root, '原始资料', 'big.md')
+    writeFileSync(bigSrc, 'x')
+    truncateSync(bigSrc, 2 * 1024 * 1024 + 1)
+    const srcRes = await readSourceFile(root, '原始资料/big.md')
+    assert.equal(srcRes.ok, false)
+    assert.match(srcRes.ok ? '' : srcRes.reason, /MB/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

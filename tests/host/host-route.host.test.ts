@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
 import { apply, resolveDataDir, EVIDENCE_PATH, OVERRIDE_SAVE_PATH, OVERRIDE_RESET_PATH } from '../../packages/dsh-deals-butler/src/host/index.ts'
+import { DEALS_ACTION_CARD_VERBS } from '../../packages/dsh-deals-butler/src/engine/action-card-contract.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))
@@ -602,6 +603,135 @@ test('Wave 1B: scope=session evidence resolves O(1) from RAM without buildHomeSn
       assert.equal(r.status, 403, `expected 403 for bad Host ${badHost}`)
       assert.equal(r.json().code, 'ORIGIN_MISMATCH')
     }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Wave 2 teeth: actionCards refuses non-deals preset, evidence PDF returns 422, NO_HISTORY is 404, INVALID_QUARTER is 400', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-host-teeth-'))
+  const dataDir = join(root, '生意管家')
+  cpSync(DEMO, dataDir, { recursive: true })
+  const owner = { principal: { kind: 'owner' } }
+  try {
+    type HostCtx = Parameters<typeof apply>[0]
+    type RegisteredRoute = Parameters<HostCtx['webServer']['register']>[0]
+    type ActionCardService = NonNullable<HostCtx['actionCards']>
+    type ActionCardSpec = Parameters<ActionCardService['register']>[0]
+    type ActionCardAgent = Parameters<ActionCardSpec['act']>[0]
+    type ActionCardProposal = Parameters<ActionCardSpec['act']>[1]
+    let capturedCard: ActionCardSpec | undefined
+    const recorded: Array<Parameters<ActionCardService['record']>[1]> = []
+    const routes = new Map<string, RegisteredRoute>()
+    const webServer: HostCtx['webServer'] = {
+      register(value) { routes.set(value.path, value); return () => {} },
+    }
+    const hostCtx: HostCtx = {
+      effect(fn) { fn() },
+      webServer,
+      inject(deps, cb) {
+        if (deps.includes('actionCards')) {
+          cb({
+            effect(fn) { fn() },
+            webServer,
+            actionCards: {
+              register(spec) { capturedCard = spec as ActionCardSpec; return () => {} },
+              view() { return { decisions: {} } },
+              record(_agent, entry) { recorded.push(entry) },
+            },
+          })
+        }
+      },
+    }
+    apply(hostCtx, { dataDir })
+    assert.ok(capturedCard, 'host must register actionCards handler')
+    const proposal = {
+      cardId: 'card-1',
+      details: { kind: 'collect-missing-evidence', archetypeId: 'fixed-delivery', missingItems: ['缺授权书'] },
+    } as ActionCardProposal
+    const refused = await capturedCard.act(
+      { session: { id: 's-other', header: { agentPreset: 'other' } } } as ActionCardAgent,
+      proposal,
+      DEALS_ACTION_CARD_VERBS.ackChecklist,
+    )
+    assert.deepEqual(refused, { status: 'refused', reason: 'unavailable' })
+    const accepted = await capturedCard.act(
+      { session: { id: 's-deals', header: { agentPreset: 'deals' } } } as ActionCardAgent,
+      proposal,
+      DEALS_ACTION_CARD_VERBS.ackChecklist,
+    )
+    assert.equal(accepted.status, 'accepted')
+    assert.equal(recorded.length, 1)
+
+    // Write a PDF file under 原始资料/ and seed session evidence to hit BOTH fastResult (L646) and result (L683) 422 paths.
+    writeFileSync(join(dataDir, '原始资料', 'sample.pdf'), '%PDF-1.4\n', 'utf8')
+    type RegisteredTool = {
+      name: string
+      execute: (args: Record<string, unknown>, ctx: Record<string, unknown>) => Promise<Record<string, unknown>>
+      output?: { presentationMeta?: (args: Record<string, unknown>, val: Record<string, unknown>) => Record<string, unknown> }
+    }
+    const registered = new Map<string, RegisteredTool>()
+    registerTools({
+      workingDirectory: { get: () => root, ensure: async () => root },
+      tools: { guard() {}, register(tool) { registered.set(tool.name, tool); return () => {} } },
+    }, { dataDir })
+    const analyze = registered.get('deals_analyze_deal')!
+    const args: Record<string, unknown> = {
+      asOf: '2026-12-21', dealId: 'DEAL-PDF-422', title: 'PDF 证据', customer: '测试',
+      archetypeId: 'general-fallback',
+      generalFallback: {
+        grossRevenueCents: 200_000_000, vatRateBps: 600, surchargeRateBps: 1200,
+        knownCosts: [{ label: '基础成本', amountCents: 50_000_000, verified: true }],
+        knownFundingDays: 30, annualCapitalRateBps: 600,
+        floorMarginBps: 1000, targetMarginBps: 2000, hasCriticalCostUnknown: false,
+      },
+      evidence: [{ file: '原始资料/sample.pdf', locator: 'p.1', excerpt: 'x' }],
+      unknowns: [],
+    }
+    const value = await analyze.execute(args, { agent: {}, callId: 'call_pdf_422', signal: new AbortController().signal })
+    const meta = analyze.output!.presentationMeta!(args, value) as { evidenceRefs: Array<{ evidenceId: string }> }
+    const evId = meta.evidenceRefs[0]!.evidenceId
+    const evidenceRoute = routes.get(EVIDENCE_PATH)!
+    assert.ok('resource' in evidenceRoute, 'evidence route must expose resource')
+
+    const fastRes = await evidenceRoute.resource(
+      new Request(`http://localhost${EVIDENCE_PATH}?id=${evId}&scope=session&asOf=2026-12-21`),
+      owner,
+    )
+    assert.equal(fastRes.status, 422, 'session fast-path PDF evidence must return 422')
+    assert.equal((await fastRes.json()).code, 'EVIDENCE_KIND_UNSUPPORTED')
+
+    const fullRes = await evidenceRoute.resource(
+      new Request(`http://localhost${EVIDENCE_PATH}?id=${evId}&asOf=2026-12-21`),
+      owner,
+    )
+    assert.equal(fullRes.status, 422, 'full snapshot PDF evidence fallback must return 422')
+    assert.equal((await fullRes.json()).code, 'EVIDENCE_KIND_UNSUPPORTED')
+
+    // Clean directory rollback returns 404 NO_HISTORY.
+    const resetRoute = routes.get(OVERRIDE_RESET_PATH)!
+    assert.ok('handler' in resetRoute, 'reset route must expose handler')
+    const noHistoryRes = makeFakeRes()
+    await resetRoute.handler(
+      makeFakePostReq({
+        headers: { 'x-deals-butler-intent': 'reset-archetype-override' },
+        body: JSON.stringify({ archetypeId: 'milestone-mfg', mode: 'undo' }),
+      }) as unknown as Parameters<typeof resetRoute.handler>[0],
+      noHistoryRes as unknown as Parameters<typeof resetRoute.handler>[1],
+      owner,
+    )
+    assert.equal(noHistoryRes.status, 404)
+    assert.equal(noHistoryRes.json().code, 'NO_HISTORY')
+
+    // Invalid quarter returns 400 INVALID_QUARTER.
+    const snapRoute = routes.get('/deals-butler/snapshot')!
+    assert.ok('resource' in snapRoute, 'snapshot route must expose resource')
+    const badQuarter = await snapRoute.resource(
+      new Request('http://localhost/deals-butler/snapshot?quarter=not-a-quarter'),
+      owner,
+    )
+    assert.equal(badQuarter.status, 400)
+    assert.equal((await badQuarter.json()).code, 'INVALID_QUARTER')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

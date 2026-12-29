@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { KERNEL_ALERT_DEFAULTS, evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
 import { renderOverview } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 
@@ -212,4 +212,142 @@ test('BUG-208: milestone-mfg breakdown uses whole-order surcharge so sum equals 
   })
   const sum = r.breakdown.reduce((acc, item) => acc + item.amountCents, 0n)
   assert.equal(sum, r.revExVatCents)
+})
+
+test('Wave 2 teeth: trade-epc, recurring-saas, time-material, milestone-mfg equalities and composite anti-laundering', () => {
+  const meta = { dealId: 'T-TEETH', title: 'teeth', customer: 'C', asOf: '2026-12-22', unknowns: [], evidence: [] }
+
+  // 1) trade-epc floor net margin equality
+  const tradeBase = {
+    quoteAmountCents: 10_000_000, vatRateBps: 0, bomCostCents: 8_000_000, bomVatRateBps: 0,
+    logisticsAndInstallCents: 0, surchargeRateBps: 0, rebateRateBps: 0, rebateLocked: true,
+    customerAdvanceBps: 10_000, retentionBps: 0, upstreamPrepayBps: 0, supplierPayDays: 0,
+    customerPayDays: 0, annualCapitalRateBps: 0, floorNetMarginBps: 2000, targetNetMarginBps: 2000,
+    peakCashCapCents: 10_000_000,
+  }
+  const tradeEq = evaluateDealEconomics({ ...meta, archetypeId: 'trade-epc', tradeEpc: tradeBase })
+  assert.equal(tradeEq.primaryMetric.valueBps, 2000n)
+  assert.equal(tradeEq.verdict, '能接', 'netMarginBps === floorNetMarginBps must stay 能接')
+  const tradeBelow = evaluateDealEconomics({ ...meta, archetypeId: 'trade-epc', tradeEpc: { ...tradeBase, floorNetMarginBps: 2001, targetNetMarginBps: 2001 } })
+  assert.equal(tradeBelow.verdict, '不能接')
+
+  // 2) all 4 alert threshold equalities (=== alert -> not triggered; alert + 1 -> triggered)
+  const trapBase = { ...tradeBase, customerAdvanceBps: 0, upstreamPrepayBps: 10_000, peakCashCapCents: 20_000_000 }
+  const trapEq = evaluateDealEconomics({
+    ...meta, archetypeId: 'trade-epc',
+    tradeEpc: { ...trapBase, customerPayDays: KERNEL_ALERT_DEFAULTS.cashTrapAlertDays },
+  })
+  assert.equal(trapEq.clauses.some((c) => c.key === 'trade.backToBackTerms'), false, 'cashTrapDays === alert must not trigger')
+  const trapOver = evaluateDealEconomics({
+    ...meta, archetypeId: 'trade-epc',
+    tradeEpc: { ...trapBase, customerPayDays: KERNEL_ALERT_DEFAULTS.cashTrapAlertDays + 1 },
+  })
+  assert.equal(trapOver.clauses.some((c) => c.key === 'trade.backToBackTerms'), true, 'cashTrapDays === alert + 1 must trigger')
+
+  // 3) recurring-saas max payback equality + floor margin equality + discount alert equality
+  const saasBase = {
+    seats: 12, listAnnualPriceCents: 1_000_000, discountBps: 0, contractYears: 2, renewalLocked: true,
+    onboardingFeeCents: 0, onboardingCostCents: 0, cacCents: 12_000_000, variableCloudOpsBps: 0,
+    vatRateBps: 0, surchargeRateBps: 0, billingFrequency: 'annual' as const, annualCapitalRateBps: 0,
+    maxPaybackMonthsTenths: 120, targetPaybackMonthsTenths: 120, floorMarginBps: 0, targetMarginBps: 0,
+  }
+  const saasEq = evaluateDealEconomics({ ...meta, archetypeId: 'recurring-saas', recurringSaas: saasBase })
+  assert.equal(saasEq.recurringSaas?.paybackTenths, 120n)
+  assert.equal(saasEq.verdict, '有条件接', 'paybackTenths === maxPaybackMonthsTenths must NOT flip to 不能接 (onboardingFee keeps 有条件接)')
+  const saasOver = evaluateDealEconomics({
+    ...meta, archetypeId: 'recurring-saas',
+    recurringSaas: { ...saasBase, maxPaybackMonthsTenths: 119, targetPaybackMonthsTenths: 119 },
+  })
+  assert.equal(saasOver.verdict, '不能接')
+  const saasFloorEq = evaluateDealEconomics({
+    ...meta, archetypeId: 'recurring-saas',
+    recurringSaas: { ...saasBase, floorMarginBps: 5000, targetMarginBps: 5000 },
+  })
+  assert.equal(saasFloorEq.verdict, '有条件接', 'SaaS lockedMarginBps === floorMarginBps must NOT flip to 不能接')
+  const saasFloorOver = evaluateDealEconomics({
+    ...meta, archetypeId: 'recurring-saas',
+    recurringSaas: { ...saasBase, floorMarginBps: 5001, targetMarginBps: 5001 },
+  })
+  assert.equal(saasFloorOver.verdict, '不能接')
+  const saasDiscEq = evaluateDealEconomics({
+    ...meta, archetypeId: 'recurring-saas',
+    recurringSaas: { ...saasBase, cacCents: 0, discountBps: KERNEL_ALERT_DEFAULTS.discountAlertBps },
+  })
+  assert.equal(saasDiscEq.clauses.some((c) => c.key === 'saas.discountCap'), false)
+  const saasDiscOver = evaluateDealEconomics({
+    ...meta, archetypeId: 'recurring-saas',
+    recurringSaas: { ...saasBase, cacCents: 0, discountBps: KERNEL_ALERT_DEFAULTS.discountAlertBps + 1 },
+  })
+  assert.equal(saasDiscOver.clauses.some((c) => c.key === 'saas.discountCap'), true)
+
+  // time-material billing alert equality
+  const tmBase = {
+    roles: [{ role: 'dev', count: 1, months: 6, monthlyRateCents: 2_000_000, monthlyCostCents: 1_000_000 }],
+    scaleBps: 10_000, discountBps: 0, idleRateBps: 0, billingCycleDays: KERNEL_ALERT_DEFAULTS.billingAlertDays,
+    vatRateBps: 0, surchargeRateBps: 0, annualCapitalRateBps: 0, overtimeCappedFree: false,
+    floorMarginBps: 0, targetMarginBps: 0,
+  }
+  const tmEq = evaluateDealEconomics({ ...meta, archetypeId: 'time-material', timeMaterial: tmBase })
+  assert.equal(tmEq.clauses.find((c) => c.key === 'tm.monthlyTimesheet')?.severity, 'warn')
+  const tmOver = evaluateDealEconomics({
+    ...meta, archetypeId: 'time-material',
+    timeMaterial: { ...tmBase, billingCycleDays: KERNEL_ALERT_DEFAULTS.billingAlertDays + 1 },
+  })
+  assert.equal(tmOver.clauses.find((c) => c.key === 'tm.monthlyTimesheet')?.severity, 'danger')
+
+  // 4) milestone-mfg break-even qty equality + scrap alert equality
+  const mfgBase = {
+    orderQty: 10, unitPriceCents: 200_000, unitMaterialProcessCostCents: 100_000, scrapRateBps: 0,
+    nreCostCents: 1_000_000, customerNreShareBps: 0, vatRateBps: 0, surchargeRateBps: 0,
+    customerAdvanceBps: 10_000, prepayMaterialDays: 0, annualCapitalRateBps: 0,
+    moqBindingClause: true, floorMarginBps: 0, targetMarginBps: 0,
+  }
+  const mfgEq = evaluateDealEconomics({ ...meta, archetypeId: 'milestone-mfg', milestoneMfg: mfgBase })
+  assert.equal(mfgEq.milestoneMfg?.breakEvenQty, 10n)
+  assert.equal(mfgEq.verdict, '有条件接', 'orderQty === breakEvenQty must NOT flip to 不能接 (unrecoveredNre keeps 有条件接)')
+  const mfgBelow = evaluateDealEconomics({ ...meta, archetypeId: 'milestone-mfg', milestoneMfg: { ...mfgBase, orderQty: 9 } })
+  assert.equal(mfgBelow.verdict, '不能接')
+  const mfgScrapEq = evaluateDealEconomics({
+    ...meta, archetypeId: 'milestone-mfg',
+    milestoneMfg: { ...mfgBase, orderQty: 100, scrapRateBps: KERNEL_ALERT_DEFAULTS.scrapAlertBps },
+  })
+  assert.equal(mfgScrapEq.clauses.some((c) => c.key === 'mfg.yieldStandard'), false)
+  const mfgScrapOver = evaluateDealEconomics({
+    ...meta, archetypeId: 'milestone-mfg',
+    milestoneMfg: { ...mfgBase, orderQty: 100, scrapRateBps: KERNEL_ALERT_DEFAULTS.scrapAlertBps + 1 },
+  })
+  assert.equal(mfgScrapOver.clauses.some((c) => c.key === 'mfg.yieldStandard'), true)
+
+  // 5) composite locked child that is profitable yet 不能接 must NOT launder into 能接 when slaBoundary is disabled
+  const compRes = evaluateDealEconomics({
+    ...meta,
+    archetypeId: 'composite',
+    composite: {
+      floorMarginBps: 1000,
+      targetMarginBps: 2000,
+      subPackages: [
+        {
+          id: 'ok-trade',
+          label: '盈利贸易包',
+          lockedByContract: true,
+          archetypeId: 'trade-epc',
+          tradeEpc: { ...tradeBase, quoteAmountCents: 100_000_000, bomCostCents: 20_000_000, peakCashCapCents: 100_000_000 },
+        },
+        {
+          id: 'bad-saas',
+          label: '盈利但回本超限SaaS包',
+          lockedByContract: true,
+          archetypeId: 'recurring-saas',
+          recurringSaas: { ...saasBase, contractYears: 3, maxPaybackMonthsTenths: 100, targetPaybackMonthsTenths: 100 },
+        },
+      ],
+    },
+  }, {}, { disabledClauseIds: ['composite.slaBoundary', 'saas.onboardingFee'] })
+  const subA = compRes.composite?.subPackages.find((s) => s.id === 'ok-trade')
+  const subB = compRes.composite?.subPackages.find((s) => s.id === 'bad-saas')
+  assert.equal(subA?.verdict, '能接')
+  assert.equal(subB?.verdict, '不能接')
+  assert.equal((subB?.profitCents ?? 0n) > 0n, true, 'subB must be profitable so lockedHasLossLeader does not mask lockedCannotAccept')
+  assert.equal(compRes.clauses.length, 0, 'composite.slaBoundary disabled so verdict depends on lockedCannotAccept')
+  assert.equal(compRes.verdict, '有条件接', 'locked 不能接 child must prevent composite from laundering into 能接')
 })

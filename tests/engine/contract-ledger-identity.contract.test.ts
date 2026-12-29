@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
+import { resolveQuoteOpportunityId } from '../../packages/dsh-deals-butler/src/engine/ledger/contract.ts'
 
 const contractHeader = '合同ID,商机ID,客户,合同名称,签约日,合同金额'
 const paymentHeader = '合同ID,应回款日,应回款金额,已回款金额'
@@ -78,4 +79,13 @@ test('缺回款表时即使合同可读，现金合计也保持未知', async ()
   assert.equal(s.dealBoard.cashSummary.receivedCents, null)
   assert.equal(s.dealBoard.cashSummary.scheduledOutstandingCents, null)
   assert.equal(s.dealBoard.cashSummary.overdueCents, null)
+})
+
+test('Wave 2 teeth: unknown explicit quote opportunityId resolves to null rather than dangling link', () => {
+  const opps = [{ opportunityId: 'OPP-REAL', name: '智慧港口', customer: '岚山港务' }]
+  assert.equal(
+    resolveQuoteOpportunityId({ opportunityId: 'OPP-DOES-NOT-EXIST', project: '智慧港口', customer: '岚山港务' }, opps),
+    null,
+  )
+  assert.equal(resolveQuoteOpportunityId({ opportunityId: 'OPP-REAL', project: '其他', customer: '其他' }, opps), 'OPP-REAL')
 })

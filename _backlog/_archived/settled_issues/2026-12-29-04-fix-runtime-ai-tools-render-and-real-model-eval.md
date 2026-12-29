@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part E](../../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
+去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part E](../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
 
 **问题与期望结果：** Round 4 在运行态 AI 面制造了三重倒退：① C1-2 拆掉 `deals_analyze_deal` 的强类型 JSON Schema、洗白 `additionalProperties: false` 且让 `stress` 零校验；② C1-1 `quoteId` 水合漏 `archetypeRegistry`/`historyBaseline`/`unknowns` 且 `render.ts` 丢 `auditDelta` 与 `composite` 子包拆解并逼近 `tool-result-pruner` 8,192 字符；③ `behavior-eval` 膨至 10,001L（80 条中文正则）却含 20 个实测 FP/FN 与事实颠倒的 `F8` 正例，且 `live-runner.ts` 人为锁死 DSH 原生支持的 `process.env` API Key 通路。本卡一次性修对运行态工具面、评测正位与真模型入口。
 
