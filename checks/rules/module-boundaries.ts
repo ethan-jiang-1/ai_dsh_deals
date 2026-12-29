@@ -90,6 +90,32 @@ export interface ModuleBoundariesReport {
   readonly problems: string[]
   readonly cycleCount: number
   readonly clientRuntimeModules: number
+  readonly entryExportWidths: Readonly<Record<string, number>>
+}
+
+/** B2 export-width ratchet: no entry may grow past its measured baseline (target <=15). */
+const ENTRY_EXPORT_BASELINES: Readonly<Record<string, number>> = {
+  'packages/dsh-deals-butler/src/engine/workflow/index.ts': 23,
+  'packages/dsh-deals-butler/src/engine/policy/index.ts': 40,
+  'packages/dsh-deals-butler/src/engine/ledger/index.ts': 34,
+}
+
+function countEntryExports(root: string, rel: string): number {
+  const abs = join(root, rel)
+  if (!existsSync(abs)) return 0
+  const sf = ts.createSourceFile(abs, readFileSync(abs, 'utf8'), ts.ScriptTarget.Latest, true)
+  let count = 0
+  for (const statement of sf.statements) {
+    if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+      count += statement.exportClause.elements.length
+    } else if (ts.isExportAssignment(statement)) {
+      count += 1
+    } else if ((ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+      if (ts.isVariableStatement(statement)) count += statement.declarationList.declarations.length
+      else count += 1
+    }
+  }
+  return count
 }
 
 function stripSpecQuery(spec: string): string {
@@ -434,10 +460,22 @@ export function verifyModuleBoundaries(root: string = REPO_ROOT): ModuleBoundari
     if (modules.has(extraRoot)) walkClientRuntime(extraRoot, [extraRoot])
   }
 
+  const entryExportWidths: Record<string, number> = {}
+  for (const [entry, baseline] of Object.entries(ENTRY_EXPORT_BASELINES)) {
+    const width = countEntryExports(root, entry)
+    entryExportWidths[entry] = width
+    if (width > baseline) {
+      problems.push(
+        `${entry}: [export-width-ratchet] 入口导出 ${width} 槽超过 B2 基线 ${baseline}（目标 <=15；不得增长）`,
+      )
+    }
+  }
+
   return {
     problems,
     cycleCount: cycles.length,
     clientRuntimeModules,
+    entryExportWidths,
   }
 }
 
