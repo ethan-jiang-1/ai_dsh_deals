@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   TEST_TEETH_MUTATIONS,
+  classifyTestResult,
   mutateSource,
   runTestTeeth,
   type TestTeethMutation,
@@ -118,6 +119,73 @@ test('runTestTeeth refuses a red baseline and an empty manifest instead of scori
     const empty = runTestTeeth(root, [])
     assert.equal(empty.errors.length, 1)
     assert.equal(empty.killed.length, 0)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('R3-余: status 1 loader failures are errors, not kills; timeout/signal are errors too', () => {
+  const loaderVerdict = classifyTestResult({ status: 1, signal: null, stderr: 'SyntaxError: Unexpected token' })
+  assert.equal(loaderVerdict.kind, 'error')
+  assert.match(loaderVerdict.error ?? '', /loader failure.*SyntaxError: Unexpected token/)
+  const loaderOnStdout = classifyTestResult({ status: 1, signal: null, stderr: '', stdout: 'SyntaxError [ERR_INVALID_TYPESCRIPT_SYNTAX]: Expression expected' })
+  assert.equal(loaderOnStdout.kind, 'error')
+  assert.match(loaderOnStdout.error ?? '', /loader failure/)
+  assert.deepEqual(classifyTestResult({ status: 1, signal: null, stderr: 'normal assertion failure' }), { kind: 'killed' })
+  assert.deepEqual(classifyTestResult({ status: 0, signal: null, stderr: '' }), { kind: 'survived' })
+  assert.deepEqual(classifyTestResult({ status: null, signal: 'SIGTERM', stderr: '' }), {
+    kind: 'error',
+    error: 'ended without a pass/fail verdict (status null, signal SIGTERM)',
+  })
+})
+
+test('R3-余: runTestTeeth does not score a mutated-source loader crash as killed', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-test-teeth-loader-'))
+  try {
+    writeFileSync(join(root, 'subject.ts'), 'export const value = 1\n')
+    writeFileSync(
+      join(root, 'subject.test.ts'),
+      "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { value } from './subject.ts'\ntest('green baseline', () => { assert.equal(value, 1) })\n",
+    )
+    const mutation: TestTeethMutation = {
+      id: 'syntax-break',
+      file: 'subject.ts',
+      find: 'value = 1',
+      replace: 'value = (',
+      testFile: 'subject.test.ts',
+    }
+    const outcome = runTestTeeth(root, [mutation])
+    assert.deepEqual(outcome.killed, [])
+    assert.deepEqual(outcome.survived, [])
+    assert.equal(outcome.errors.length, 1)
+    assert.match(outcome.errors[0]!, /loader failure|SyntaxError/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('R3-余: runTestTeeth reports a timeout/signal run as an error, not survived or killed', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-test-teeth-timeout-'))
+  try {
+    writeFileSync(join(root, 'subject.ts'), 'export const value = 1\n')
+    writeFileSync(join(root, 'subject.test.ts'), '// baseline placeholder\n')
+    const mutation: TestTeethMutation = {
+      id: 'timeout-case',
+      file: 'subject.ts',
+      find: 'value = 1',
+      replace: 'value = 2',
+      testFile: 'subject.test.ts',
+    }
+    let calls = 0
+    const outcome = runTestTeeth(root, [mutation], () => {
+      calls += 1
+      return calls === 1 ? { status: 0, signal: null, stderr: '' } : { status: null, signal: 'SIGTERM', stderr: '' }
+    })
+    assert.deepEqual(outcome.killed, [])
+    assert.deepEqual(outcome.survived, [])
+    assert.equal(outcome.errors.length, 1)
+    assert.match(outcome.errors[0]!, /ended without a pass\/fail verdict.*SIGTERM/)
+    assert.equal(readFileSync(join(root, 'subject.ts'), 'utf8'), 'export const value = 1\n')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

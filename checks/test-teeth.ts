@@ -25,6 +25,34 @@ export interface TestTeethMutation {
   readonly testFile: string
 }
 
+export interface TestTeethRunResult {
+  readonly status: number | null
+  readonly signal: string | null
+  readonly stderr: string | null
+  readonly stdout?: string | null
+}
+
+export interface TestTeethVerdict {
+  readonly kind: 'killed' | 'survived' | 'error'
+  readonly error?: string
+}
+
+const LOADER_FAILURE_RE = /(?:SyntaxError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|ERR_INVALID_MODULE_SPECIFIER|Cannot find module)/
+
+/** Classify a child test run: status 1 only counts as a kill when it is not a loader crash. */
+export function classifyTestResult(result: TestTeethRunResult): TestTeethVerdict {
+  if (result.status === 1) {
+    const output = `${result.stderr ?? ''}\n${result.stdout ?? ''}`
+    if (LOADER_FAILURE_RE.test(output)) {
+      const firstLine = output.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? ''
+      return { kind: 'error', error: `loader failure (status 1, signal ${String(result.signal)}; output ${firstLine})` }
+    }
+    return { kind: 'killed' }
+  }
+  if (result.status === 0) return { kind: 'survived' }
+  return { kind: 'error', error: `ended without a pass/fail verdict (status ${String(result.status)}, signal ${String(result.signal)})` }
+}
+
 const BOUNDARY_TEST = 'tests/engine/quote-core-boundary.contract.test.ts'
 const QUOTE_CORE = 'packages/dsh-deals-butler/src/engine/quote-core.ts'
 
@@ -141,6 +169,7 @@ export interface TeethOutcome {
 export function runTestTeeth(
   root: string = ROOT,
   mutations: readonly TestTeethMutation[] = TEST_TEETH_MUTATIONS,
+  runTest: (root: string, testFile: string) => TestTeethRunResult = runNodeTest,
 ): TeethOutcome {
   const killed: string[] = []
   const survived: string[] = []
@@ -152,7 +181,7 @@ export function runTestTeeth(
       errors.push(`test-teeth: missing test file ${testFile}`)
       continue
     }
-    const baseline = runNodeTest(root, testFile)
+    const baseline = runTest(root, testFile)
     if (baseline.status !== 0) errors.push(`test-teeth: baseline test run failed for ${testFile}`)
   }
   if (errors.length > 0) return { killed, survived, errors }
@@ -166,12 +195,11 @@ export function runTestTeeth(
     const original = readFileSync(target, 'utf8')
     try {
       writeFileSync(target, mutateSource(original, mutation))
-      const result = runNodeTest(root, mutation.testFile)
-      if (result.status === 1) killed.push(mutation.id)
-      else if (result.status === 0) survived.push(mutation.id)
-      else {
-        errors.push(`test-teeth: ${mutation.id} ended without a pass/fail verdict (status ${String(result.status)}, signal ${String(result.signal)})`)
-      }
+      const result = runTest(root, mutation.testFile)
+      const verdict = classifyTestResult(result)
+      if (verdict.kind === 'killed') killed.push(mutation.id)
+      else if (verdict.kind === 'survived') survived.push(mutation.id)
+      else errors.push(`test-teeth: ${mutation.id} ${verdict.error ?? 'ended without a pass/fail verdict'}`)
     } catch (error) {
       errors.push(`${mutation.id}: ${error instanceof Error ? error.message : String(error)}`)
     } finally {

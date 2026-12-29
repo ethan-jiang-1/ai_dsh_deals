@@ -139,6 +139,9 @@ test('threshold equality: fundingDays at the alert line adds no term; the exact 
   const atFloor = evaluateQuoteVerdictOnly({ ...BASE, quoteAmountCents: 913_516_565 }, RULES)
   assert.equal(atFloor.costs.grossMarginBps, BigInt(RULES.floorMarginBps))
   assert.equal(atFloor.verdict, '有条件接')
+  const aboveFloor = evaluateQuoteVerdictOnly({ ...BASE, quoteAmountCents: 913_627_565 }, RULES)
+  assert.equal(aboveFloor.costs.grossMarginBps, BigInt(RULES.floorMarginBps + 1))
+  assert.equal(aboveFloor.verdict, '有条件接')
 })
 
 test('quarter-end equality: Q1 3/31 and Q4 12/31 are inside the window; a -MAX_SAFE gap is representable', () => {
